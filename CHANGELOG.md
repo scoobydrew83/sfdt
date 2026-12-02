@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.28.3] - 2026-12-02
+
+Security release: the AI flows that read commit history no longer give the model tools that can
+write files or run commands. No new commands, flags, MCP tools or config keys.
+
+> **Versions:** `@sfdt/cli` and `@sfdt/plugin` → **0.28.3**. `@sfdt/flow-core` stays at
+> **0.16.0**. The Chrome extension (**0.17.0**) and the VS Code extension (**0.7.1**) are not
+> re-released.
+
 ### Security
 
 - **AI changelog and release-notes generation no longer grant the model `git log` or
@@ -21,6 +30,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   execution through git aliases, and publishing local files with `gh`. The script now gathers
   the commit list itself, asks the model for the PR body only (with no tools), shows that body
   for confirmation, and runs `git push` and `gh pr create` itself.
+
+### Changed
+
+- **Dependencies:** `hono` → 4.13.23 and `@hono/node-server` → 2.1.11 (transitive, through
+  `@modelcontextprotocol/sdk`); `glob` 14 → 15. The options sfdt passes to `glob` are unchanged
+  in 15, and its Node engine range (`20 || >=22`) still covers sfdt's.
 
 ## [0.28.2] - 2026-12-01
 
