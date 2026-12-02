@@ -3,7 +3,7 @@ import fs from 'fs-extra';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { loadConfig } from '../lib/config.js';
-import { isAiAvailable, runAiPrompt, providerSupportsAgenticTools } from '../lib/ai.js';
+import { isAiAvailable, runAiPrompt } from '../lib/ai.js';
 import { gatherGitLog, frameProvidedContext } from '../lib/ai-context.js';
 import { getPrompt, interpolate } from '../lib/prompts.js';
 import { print } from '../lib/output.js';
@@ -98,21 +98,21 @@ export function registerChangelogCommand(program) {
           ...(pkg ? { packagePath: pkg.path, packageName: pkg.name } : {}),
         });
 
-        // HTTP providers can't run `git log` themselves — pre-gather it.
-        if (!providerSupportsAgenticTools(config)) {
-          const gitLog = await gatherGitLog(projectRoot, {
-            limit: options.limit,
-            pkgPath: pkg?.path,
-          });
-          prompt += frameProvidedContext('Git history', gitLog);
-        }
+        // Always pre-gather the history, for every provider. Granting the model
+        // `git log` is granting it a file write (`--output=<file>`), and what it reads
+        // here is commit text authored by whoever wrote the history.
+        const gitLog = await gatherGitLog(projectRoot, {
+          limit: options.limit,
+          pkgPath: pkg?.path,
+        });
+        prompt += frameProvidedContext('Git history', gitLog);
 
         print.header('AI Changelog Generation');
         // Capture (not interactive) so the generated entries are returned on
         // stdout and can be appended to the changelog.
         const response = await runAiPrompt(prompt, {
           config,
-          allowedTools: ['Bash(git log:*)', 'Read'],
+          allowedTools: ['Read'],
           cwd: projectRoot,
           aiEnabled: true,
           interactive: false,

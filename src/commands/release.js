@@ -4,7 +4,7 @@ import { execa } from 'execa';
 import inquirer from 'inquirer';
 import { loadConfig } from '../lib/config.js';
 import { runScript } from '../lib/script-runner.js';
-import { isAiAvailable, runAiPrompt, providerSupportsAgenticTools } from '../lib/ai.js';
+import { isAiAvailable, runAiPrompt } from '../lib/ai.js';
 import { gatherGitLog, frameProvidedContext } from '../lib/ai-context.js';
 import { getPrompt, interpolate } from '../lib/prompts.js';
 import { print } from '../lib/output.js';
@@ -95,12 +95,11 @@ export function registerReleaseCommand(program) {
               ...(pkgTarget !== 'all' ? { packageName: pkgTarget } : {}),
             });
 
-            // HTTP providers can neither run `git log` nor Write the file.
-            const httpMode = !providerSupportsAgenticTools(config);
-            if (httpMode) {
-              const gitLog = await gatherGitLog(projectRoot, { limit: 30 });
-              prompt += frameProvidedContext('Git history', gitLog);
-            }
+            // Always pre-gather the history, for every provider. Granting the model
+            // `git log` is granting it a file write (`--output=<file>`), and what it
+            // reads here is commit text authored by whoever wrote the history.
+            const gitLog = await gatherGitLog(projectRoot, { limit: 30 });
+            prompt += frameProvidedContext('Git history', gitLog);
 
             // No `Write`. This was the only site granting the model write access outside the
             // SFDT_ALLOW_AI_WRITE-gated agent loop, and the content it reasons over is
@@ -113,7 +112,7 @@ export function registerReleaseCommand(program) {
             // code writes the one file that should be written.
             const notesResponse = await runAiPrompt(prompt, {
               config,
-              allowedTools: ['Bash(git log:*)', 'Read'],
+              allowedTools: ['Read'],
               cwd: projectRoot,
               aiEnabled: true,
               interactive: false,

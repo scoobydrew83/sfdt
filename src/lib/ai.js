@@ -266,7 +266,7 @@ async function runGeminiPrompt(prompt, options) {
   const execOptions = { cwd, reject: false, timeout: 300_000 };
   if (interactive) execOptions.stdio = 'inherit';
   const args = ['-p', prompt];
-  // Claude's allowedTools are read-only patterns (`Bash(git log:*)`, `Read`, `Grep`).
+  // Claude's allowedTools are read-only tool names (`Read`, `Grep`, `Glob`).
   // Gemini does not honour the same patterns, so we map any presence of an
   // allowedTools restriction to Gemini's `plan` approval mode (read-only).
   //
