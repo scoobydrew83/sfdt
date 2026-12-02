@@ -16,6 +16,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   two dashboard routes now gather the history themselves for every provider and pass it in the
   prompt, as they already did for the HTTP provider; the model keeps `Read` only. Release notes
   are written from the log and its `--stat` summary rather than a model-run diff.
+- **The deploy assistant's "Create PR with Claude" option no longer grants the model `git` and
+  `gh`.** It passed `--allowedTools "Bash(git*),Bash(gh*)"`, which covers file writes, command
+  execution through git aliases, and publishing local files with `gh`. The script now gathers
+  the commit list itself, asks the model for the PR body only (with no tools), shows that body
+  for confirmation, and runs `git push` and `gh pr create` itself.
 
 ## [0.28.2] - 2026-12-01
 
