@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.28.2] - 2026-12-01
+
+Bundled-skill corrections and dependency security updates. No new commands, flags, MCP tools or
+config keys.
+
+> **Versions:** `@sfdt/cli` and `@sfdt/plugin` → **0.28.2**. `@sfdt/flow-core` stays at
+> **0.16.0**. The Chrome extension (**0.17.0**) and the VS Code extension (**0.7.1**) are not
+> re-released.
+
+### Security
+
+- **`cross-spawn` 7.0.6 → 7.1.2.** Clears the critical advisory GHSA-ghv9-86vm-4v8m (command
+  injection on Windows when spawning batch files). It reaches the CLI through `execa` and
+  `@modelcontextprotocol/sdk`.
+- **`minimatch` → 11.0.10** in the production tree (the copies under `@oclif/core` and `glob`).
+  Clears GHSA-cf2h-pxjq-68xw (quadratic compile time for long wildcard patterns) and
+  GHSA-hqmv-qgp3-jx75.
+- **`@hono/node-server` 2.1.5 → 2.1.8** and **`glob` 14.0.4 → 14.0.6**, both clearing open
+  advisories.
+
 ### Changed
 
 - **Bundled skills audited against Anthropic's skill authoring guidance.** Every skill now
@@ -19,6 +39,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   requires validate → quick-deploy, and asks for explicit confirmation before destructive
   changes or rollback against production. `sf-data` and `sf-scratch-org` now warn before
   bulk delete, anonymous Apex, `--ignore-conflicts`, and `--no-prompt`.
+- **Dependency updates.** `ora` 9 → 10 (the terminal spinner; no change to output), plus routine
+  patch and minor updates to `express-rate-limit`, `inquirer`, `nodemailer`, `@oclif/core` and
+  `d3`.
 
 ### Fixed
 
