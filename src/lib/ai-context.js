@@ -241,9 +241,10 @@ export function formatDeployHistorySection(history) {
 /**
  * Collect recent git history as plain text, optionally scoped to a path.
  *
- * Used by the HTTP (OpenAI-compatible) AI provider, which cannot run `git log`
- * itself. CLI providers let the model fetch this; for `http` the caller
- * pre-gathers it and injects it into the prompt via frameProvidedContext().
+ * Callers pre-gather this for every AI provider and inject it into the prompt via
+ * frameProvidedContext(). The model is never granted `git log` or `git diff`: both
+ * accept `--output=<file>`, so the grant is a file write
+ * (test/lib/ai-tool-grants.test.js).
  *
  * @param {string} projectRoot - Repo working directory
  * @param {object} [opts]
@@ -311,8 +312,8 @@ export async function gatherLatestTestResults(config, maxChars = 20000) {
 }
 
 /**
- * Frame pre-gathered context for a non-agentic HTTP model so it uses the
- * provided text instead of trying to run a command to fetch it.
+ * Frame pre-gathered context so the model uses the provided text instead of
+ * trying to run a command to fetch it.
  *
  * @param {string} label - Human label, e.g. "Git history"
  * @param {string} content - The gathered text

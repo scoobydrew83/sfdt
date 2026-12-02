@@ -2373,7 +2373,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
     };
 
     try {
-      const { isAiAvailable: checkAi, runAiPrompt: runAi, providerSupportsAgenticTools } = await import('../ai.js');
+      const { isAiAvailable: checkAi, runAiPrompt: runAi } = await import('../ai.js');
       const { gatherGitLog, frameProvidedContext } = await import('../ai-context.js');
       const available = await checkAi(config);
       if (!available) {
@@ -2392,18 +2392,18 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
         ...(pkg ? { packagePath: pkg.path, packageName: pkg.name } : {}),
       });
 
-      // HTTP providers can't run `git log` — pre-gather it.
-      if (!providerSupportsAgenticTools(config)) {
-        const gitLog = await gatherGitLog(projectRoot, { limit, pkgPath: pkg?.path });
-        prompt += frameProvidedContext('Git history', gitLog);
-      }
+      // Always pre-gather the history, for every provider. Granting the model `git log`
+      // is granting it a file write (`--output=<file>`), and what it reads here is commit
+      // text authored by whoever wrote the history.
+      const gitLog = await gatherGitLog(projectRoot, { limit, pkgPath: pkg?.path });
+      prompt += frameProvidedContext('Git history', gitLog);
 
       const scopeDesc = pkg ? ` for package "${pkg.name}"` : '';
       send({ type: 'log', line: `Analyzing recent commits${scopeDesc} with AI...`, ts: new Date().toISOString() });
 
       const result = await runAi(prompt, {
         config,
-        allowedTools: ['Bash(git log:*)', 'Read'],
+        allowedTools: ['Read'],
         cwd: projectRoot,
         aiEnabled: true,
       });
@@ -2435,7 +2435,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
     };
 
     try {
-      const { isAiAvailable: checkAi, runAiPrompt: runAi, providerSupportsAgenticTools } = await import('../ai.js');
+      const { isAiAvailable: checkAi, runAiPrompt: runAi } = await import('../ai.js');
       const { gatherGitLog, frameProvidedContext } = await import('../ai-context.js');
       const available = await checkAi(config);
       if (!available) {
@@ -2454,17 +2454,16 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
         ...(pkg ? { packageName: pkg.name } : {}),
       });
 
-      // HTTP providers can't run `git log` — pre-gather it.
-      if (!providerSupportsAgenticTools(config)) {
-        const gitLog = await gatherGitLog(projectRoot, { limit: 30, pkgPath: pkg?.path });
-        prompt += frameProvidedContext('Git history', gitLog);
-      }
+      // Always pre-gather the history, for every provider (see the changelog route above).
+      // `git diff` is not replaced: `gatherGitLog` already includes `--stat`.
+      const gitLog = await gatherGitLog(projectRoot, { limit: 30, pkgPath: pkg?.path });
+      prompt += frameProvidedContext('Git history', gitLog);
 
       send({ type: 'log', line: 'Generating release notes with AI...', ts: new Date().toISOString() });
 
       const result = await runAi(prompt, {
         config,
-        allowedTools: ['Bash(git log:*)', 'Bash(git diff:*)', 'Read'],
+        allowedTools: ['Read'],
         cwd: projectRoot,
         aiEnabled: true,
       });

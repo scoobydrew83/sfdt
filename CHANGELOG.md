@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- **AI changelog and release-notes generation no longer grant the model `git log` or
+  `git diff`.** Both commands accept `--output=<file>`, so the grant amounted to a file write,
+  and the text the model reads in these flows is commit history, which in a cloned repository
+  is written by whoever authored the commits. `sfdt changelog generate`, `sfdt release` and the
+  two dashboard routes now gather the history themselves for every provider and pass it in the
+  prompt, as they already did for the HTTP provider; the model keeps `Read` only. Release notes
+  are written from the log and its `--stat` summary rather than a model-run diff.
+
 ## [0.28.2] - 2026-12-01
 
 Bundled-skill corrections and dependency security updates. No new commands, flags, MCP tools or

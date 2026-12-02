@@ -199,7 +199,9 @@ describe('POST /api/changelog/generate — AI available', () => {
 
     expect(res.status).toBe(200);
     expect(runAiPrompt).toHaveBeenCalledOnce();
-    expect(gatherGitLog).not.toHaveBeenCalled(); // agentic → no pre-gather
+    // Agentic providers get the history pre-gathered too, and no git tool grant.
+    expect(gatherGitLog).toHaveBeenCalledOnce();
+    expect(runAiPrompt.mock.calls[0][1].allowedTools).toEqual(['Read']);
     const events = collectSse(res.text);
     expect(events.at(-1)).toMatchObject({ type: 'result', exitCode: 0 });
   });
