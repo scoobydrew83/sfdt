@@ -40,8 +40,11 @@ config keys.
   changes or rollback against production. `sf-data` and `sf-scratch-org` now warn before
   bulk delete, anonymous Apex, `--ignore-conflicts`, and `--no-prompt`.
 - **Dependency updates.** `ora` 9 → 10 (the terminal spinner; no change to output), plus routine
-  patch and minor updates to `express-rate-limit`, `inquirer`, `nodemailer`, `@oclif/core` and
-  `d3`.
+  patch and minor updates to `express-rate-limit`, `nodemailer`, `@oclif/core` and `d3`.
+- **`inquirer` is held below 14.3.0.** 14.3.0 and its prompt packages require Node
+  `^22.22.2 || ^24.15.0 || >=26.0.0`, which would stop `engine-strict` installs on Node versions
+  this CLI supports (>= 22.15.0). The range is now `>=14.2.3 <14.3.0`, and `check:node` fails if
+  any locked production dependency excludes the advertised minimum.
 
 ### Fixed
 

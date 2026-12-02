@@ -7,6 +7,7 @@
  *  - the CI generator default (src/commands/ci.js) and action.yml default
  *  - prose claims of unsupported majors ("Node 18", "Node 20" as
  *    a minimum/default) outside the allowlist
+ *  - every production dependency in package-lock.json accepts that minimum
  *
  * Exits 1 with a violation list on any mismatch.
  */
@@ -15,6 +16,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import fs from 'fs-extra';
 import { glob } from 'glob';
+import semver from 'semver';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const violations = [];
@@ -56,6 +58,21 @@ if (!new RegExp(`node-version:[\\s\\S]{0,200}default:\\s*'(${requiredMajor}|\\d\
   const d = actionYml.match(/node-version:[\s\S]{0,220}?default:\s*'(\d+)'/);
   if (!d || Number(d[1]) < requiredMajor) {
     violations.push(`action.yml: node-version default "${d?.[1] ?? '?'}" is below required major ${requiredMajor}`);
+  }
+}
+
+// Locked production dependencies must install on the advertised minimum. A
+// dependency that raises its own engines.node past ours makes `engine-strict`
+// installs fail on a Node version we claim to support (inquirer 14.3.0, v0.28.2).
+// ponytail: checks the locked tree only. A consumer resolves our ranges fresh, so a
+// range that admits a stricter release still needs a cap in package.json.
+const lock = await fs.readJson(path.join(ROOT, 'package-lock.json'));
+for (const [key, pkg] of Object.entries(lock.packages ?? {})) {
+  const range = pkg.engines?.node;
+  // Optional packages (platform binaries) are skipped by npm on a mismatch, not fatal.
+  if (!key.includes('node_modules/') || pkg.dev || pkg.optional || typeof range !== 'string') continue;
+  if (!semver.satisfies(required, range)) {
+    violations.push(`package-lock.json: ${key.split('node_modules/').pop()}@${pkg.version} requires node "${range}", which excludes ${required}`);
   }
 }
 
