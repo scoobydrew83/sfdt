@@ -26,6 +26,6 @@
     "@types/react-dom": "^19.3.0",
     "typescript": "^5.7.3",
     "vitest": "^4.1.4",
-    "wrangler": "^4.168.0"
+    "wrangler": "^4.171.0"
   }
 }
