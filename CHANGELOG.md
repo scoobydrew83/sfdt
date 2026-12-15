@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.28.4] - 2026-12-14
+
+Dependency maintenance release. No new commands, flags, MCP tools or config keys.
+
+> **Versions:** `@sfdt/cli` and `@sfdt/plugin` → **0.28.4**. `@sfdt/flow-core` stays at
+> **0.16.0**. The Chrome extension (**0.17.0**) and the VS Code extension (**0.7.1**) are not
+> re-released.
+
+### Changed
+
+- **Runtime dependencies updated:** `inquirer` 14.2.5 → 14.3.1 (range now `>=14.2.3 <14.4.0`;
+  14.3.1 restores the `^22.13.0` Node range that 14.3.0 dropped, so Node 22.15 stays
+  installable), `express-rate-limit` 8.7.6, `glob` 15.0.3, `minimatch` 11.0.13, `lru-cache`
+  11.6.0, `nodemailer` 10.6.6. `@sfdt/plugin`: `@oclif/core` 5.1.17.
+
+### Security
+
+- **Development-only dependency advisories cleared** (none ship in the published packages):
+  `css-what` 8.1.0, `terser` 5.51.4 (override; `@node-minify/terser` pins an older exact
+  version), and `minimatch` 11 for `@vscode/vsce` (override; vsce 4.1.1 still declares `^10`
+  and no patched 10.x exists).
+
 ## [0.28.3] - 2026-12-02
 
 Security release: the AI flows that read commit history no longer give the model tools that can
