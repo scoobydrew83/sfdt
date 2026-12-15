@@ -20,7 +20,7 @@
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
-    "@opennextjs/cloudflare": "^1.20.20",
+    "@opennextjs/cloudflare": "^1.21.0",
     "@types/node": "^25.9.13",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
