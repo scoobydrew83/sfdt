@@ -47,6 +47,14 @@ updates:
       # deliberately. tools/check-workspace-deps.mjs enforces the pairing.
       - dependency-name: "@types/vscode"
         update-types: ["version-update:semver-minor", "version-update:semver-major"]
+      # inquirer >=14.3.0 requires Node ^22.22.2 || ^24.15.0, above our
+      # advertised >=22.15.0 floor (see private PR #46). Lift together with
+      # engines.node; `npm run check:node` enforces the pairing.
+      - dependency-name: "inquirer"
+        versions: [">=14.3.0"]
+      # jest-dom 8 supports only vitest >=5, and vitest majors are held above.
+      - dependency-name: "@testing-library/jest-dom"
+        update-types: ["version-update:semver-major"]
 
   # GitHub Actions workflows
   - package-ecosystem: "github-actions"
