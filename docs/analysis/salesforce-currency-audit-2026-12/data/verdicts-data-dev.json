@@ -1,0 +1,517 @@
+{
+  "group": "data-dev",
+  "status": "complete",
+  "verdicts": [
+    {
+      "family": "apex-cli-observability",
+      "title": "Apex trace flags, debug logs and Anonymous Apex (CLI)",
+      "covers": ["cli:apex", "cli:apex trace", "cli:apex trace start", "cli:apex trace list", "cli:apex trace stop", "cli:apex logs", "cli:apex logs list", "cli:apex logs get", "cli:apex logs watch", "cli:apex run"],
+      "verdict": "thin-wrap",
+      "confidence": "high",
+      "whatItDoes": "Starts, lists and stops USER_DEBUG trace flags for any user, lists and fetches debug logs, tails new logs within a time or count bound, and runs Anonymous Apex from a file or stdin, all with a JSON envelope.",
+      "salesforceToday": "sf apex trace create, list and delete (GA, added October 2026), sf apex tail log, get log and list log (GA), and sf apex run with --debug-level and --category-level (GA). Trace create needs an existing debug level; tail log has no JSON output and no stop bound.",
+      "addedValue": "Creates its own SFDT_Trace debug level on demand, resolves the user from a username, deletes flags per user or for all users, and gives a bounded, CI-safe log tail with JSON, which sf apex tail log cannot.",
+      "rationale": "Logs and run already shell out to sf. Trace flags are still hand-built with sf data create record on the Tooling API although first-party commands now exist. Move trace create, list and delete onto sf apex trace and keep only the debug-level bootstrap, user lookup and bounded watch.",
+      "sfdtEvidence": [
+        { "ref": "src/lib/apex-runner.js:166", "note": "TraceFlag is created through sf data create record --use-tooling-api, not sf apex trace create." },
+        { "ref": "src/lib/apex-runner.js:114", "note": "ensureDebugLevel creates the sfdt-owned DebugLevel when it is missing." },
+        { "ref": "src/lib/apex-runner.js:308", "note": "watchLogs polls sf apex list log, bounded by durationMs and maxLogs." },
+        { "ref": "src/lib/apex-runner.js:374", "note": "Anonymous Apex runs via sf apex run --file with no debug-level flags." }
+      ],
+      "salesforceEvidence": [
+        { "ref": "testing-debug-09", "maturity": "GA", "note": "sf apex trace create, list, delete exist; create requires an existing debug level; default expiry 30 minutes." },
+        { "ref": "testing-debug-10", "maturity": "GA", "note": "sf apex tail log, get log and list log are in installed CLI 2.161.16." },
+        { "ref": "sf-cli-011", "maturity": "GA", "note": "sf apex run accepts --debug-level or repeatable --category-level." },
+        { "ref": "installed: sf apex tail log", "maturity": "GA", "note": "Flags are --color, --debug-level, --skip-trace-flag only; no --json and no duration bound." }
+      ],
+      "upgrades": [
+        { "item": "Create, list and delete trace flags through sf apex trace create, list and delete instead of sf data create and delete record on TraceFlag.", "ref": "src/lib/apex-runner.js:166", "why": "testing-debug-09", "effort": "S", "severity": "stale" },
+        { "item": "Add --debug-level and --category-level pass-through to sfdt apex run so callers control the returned log.", "ref": "src/lib/apex-runner.js:374", "why": "sf-cli-011", "effort": "S", "severity": "gap" },
+        { "item": "Allow tracing an Apex class or trigger, which sf apex trace create supports and sfdt limits to users.", "ref": "src/lib/apex-runner.js:151", "why": "testing-debug-09", "effort": "S", "severity": "gap" }
+      ],
+      "deprecationPath": "No command is removed. The trace subcommands keep their names and switch transport to sf apex trace in the next minor release.",
+      "audiences": ["teams", "solo", "agents"],
+      "impact": "medium",
+      "effort": "S",
+      "risk": "Whether sf apex trace create takes a debug-level name or id, and its duration unit, must be checked before switching.",
+      "perSurfaceNotes": "The MCP tools sfdt_apex_logs, sfdt_apex_trace and sfdt_apex_run use the same runner and were judged thin-wrap in agent-surface."
+    },
+    {
+      "family": "chrome-apex-debug-workbench",
+      "title": "Chrome: Anonymous Apex, trace flags and debug log analyzer",
+      "covers": ["chrome:apex-anonymous", "chrome:debug-log-viewer", "chrome:trace-flags"],
+      "verdict": "keep",
+      "confidence": "medium",
+      "whatItDoes": "In-browser Anonymous Apex runner with history and named snippets, a trace-flag manager with presets for any user, and a debug-log list with a local parser that shows the call tree, a flame layout, SOQL, DML and governor limits.",
+      "salesforceToday": "Web Console (GA September 2026, all editions, on by default for admins) has anonymous Apex, trace flags and debug logs; log analysis is listed as coming soon. The VS Code Apex Debug Logs panel (GA, 68.20.0) lists logs and starts tracing for the connected user only.",
+      "addedValue": "Log analysis today: a pure parser with invocation tree, flame layout and limit snapshots; offline analysis of a local log file; one-click Run and analyze; tracing for other users with reusable debug-level presets.",
+      "rationale": "Salesforce covers run, trace and list at GA but not analysis, which is the part developers lack. The three features share one trace-flag library and one analyzer, so splitting them would break the loop. Re-judge when Web Console ships its log analyzer.",
+      "sfdtEvidence": [
+        { "ref": "extension/lib/apex-log/README.md:3", "note": "Pure synchronous parser builds the invocation tree, SOQL/DML inventories and governor-limit snapshots." },
+        { "ref": "extension/features/apex-anonymous.ts:339", "note": "Run & analyze forces log capture and opens the result in the analyzer." },
+        { "ref": "extension/features/debug-log-viewer.ts:65", "note": "A local log file is analyzed with zero Salesforce calls." },
+        { "ref": "extension/features/trace-flags.ts:146", "note": "User lookup lets a trace session start for any user, with managed presets." }
+      ],
+      "salesforceEvidence": [
+        { "ref": "testing-debug-11", "maturity": "GA", "note": "Web Console GA; log analysis listed as coming soon via Certinia Apex Log Analyzer." },
+        { "ref": "setup-admin-03", "maturity": "GA", "note": "Web Console is available in all orgs including Free and Starter." },
+        { "ref": "vscode-ide-05", "maturity": "GA", "note": "Apex Debug Logs panel: list logs, start or extend tracing for the connected user." },
+        { "ref": "testing-debug-13", "maturity": "CommunityOSS", "note": "Certinia Apex Log Analyzer and its MCP package are the open-source reference for log analysis." }
+      ],
+      "upgrades": [],
+      "audiences": ["solo", "teams"],
+      "impact": "medium",
+      "effort": "S",
+      "risk": "Running Apex from an extension on the browser session fails in orgs with API Access Control and is a sensitive surface in production.",
+      "perSurfaceNotes": "All three call the API at the extension's fixed v62.0; that shared item is listed once under the Chrome SOQL verdict."
+    },
+    {
+      "family": "data-set-seeding",
+      "title": "Data sets: tree export and import, bulk load, bulk delete",
+      "covers": ["cli:data", "cli:data list", "cli:data export", "cli:data import", "cli:data load", "cli:data delete", "gui:data"],
+      "verdict": "upgrade",
+      "confidence": "high",
+      "whatItDoes": "Named, reusable data sets kept with the project: tree export and import for small related sets, Bulk API 2.0 insert and upsert from CSV with a header field map, and a confirmed bulk delete. The GUI page lists the sets.",
+      "salesforceToday": "sf data export tree and import tree (GA) are the CLI's only relational seeding primitive. The Bulk API 2.0 family (import, upsert, update, delete and export bulk, resume, results) is GA. Data Mask & Seed is a native sandbox seeding and masking app; licence not stated, historically an add-on.",
+      "addedValue": "Data sets as versioned project files, a bulk.json spec with CSV header mapping that sf lacks, ordered multi-object loads, and confirmation plus production acknowledgement gates before load and delete.",
+      "rationale": "The wrapper adds real structure over raw sf data commands, but two paths pass flags the installed CLI does not have: delete uses --query (M1) and load --async passes a flag removed in CLI 2.103.7. Both fail closed. Fix them and add bulk export for large sets.",
+      "sfdtEvidence": [
+        { "ref": "src/lib/data-runner.js:173", "note": "sf data delete bulk is called with --query, which the installed command does not define." },
+        { "ref": "src/lib/data-runner.js:434", "note": "--async is pushed onto sf data import bulk; line 450 does the same for upsert bulk." },
+        { "ref": "src/lib/data-runner.js:199", "note": "bulk.json fieldMap rewrites CSV headers because sf data import bulk has no mapping flag." },
+        { "ref": "src/commands/data.js:89", "note": "A non-interactive bulk delete is refused without --yes." },
+        { "ref": "gui/src/pages/Data.jsx:14", "note": "The GUI page loads the data set list through api.data()." }
+      ],
+      "salesforceEvidence": [
+        { "ref": "sf-cli-057", "maturity": "GA", "note": "Tree export and import are the CLI's only relational data-seeding primitive." },
+        { "ref": "sf-cli-054", "maturity": "GA", "note": "Complete Bulk API 2.0 command family in plugin-data 5.1.32." },
+        { "ref": "sf-cli-040", "maturity": "GA", "note": "--async removed from the bulk data commands in CLI 2.103.7; they are asynchronous by default." },
+        { "ref": "installed: sf data delete bulk", "maturity": "GA", "note": "Flags: --file, --sobject, --wait, --line-ending, --hard-delete. No --query." },
+        { "ref": "installed: sf data import bulk", "maturity": "GA", "note": "Flags: --file, --sobject, --wait, --line-ending, --column-delimiter. No --async, also none on upsert bulk." },
+        { "ref": "devops-12", "maturity": "GA", "note": "Data Mask & Seed: licence and edition not stated; historically an add-on, so not a solo replacement." }
+      ],
+      "upgrades": [
+        { "item": "Replace the --query delete with sf data export bulk --query to a CSV of Ids followed by sf data delete bulk --file. Today every sfdt data delete fails.", "ref": "src/lib/data-runner.js:173", "why": "M1", "effort": "S", "severity": "broken" },
+        { "item": "Stop passing --async to sf data import bulk and upsert bulk. Omit --wait instead and return the job id for sf data import resume.", "ref": "src/lib/data-runner.js:434", "why": "sf-cli-040", "effort": "S", "severity": "broken" },
+        { "item": "Add sf data export bulk as the export path for bulk data sets; tree export tops out in the low thousands of records.", "ref": "src/lib/data-runner.js:69", "why": "sf-cli-054", "effort": "M", "severity": "gap" }
+      ],
+      "audiences": ["teams", "solo", "agents"],
+      "impact": "high",
+      "effort": "S",
+      "risk": "Delete fails closed today, so nothing is lost. Once fixed it is a real destructive path; the existing confirmation gates must stay.",
+      "perSurfaceNotes": "The --async defect is new in this audit, checked against the installed flag list. MCP tools sfdt_data_load and sfdt_data_delete inherit both defects."
+    },
+    {
+      "family": "scratch-org-lifecycle",
+      "title": "Scratch org create, delete and list",
+      "covers": ["cli:scratch", "cli:scratch create", "cli:scratch delete", "cli:scratch list", "gui:scratch"],
+      "verdict": "thin-wrap",
+      "confidence": "medium",
+      "whatItDoes": "Creates a scratch org from the configured definition file and default lifetime, deletes one after a confirmation, and lists scratch orgs. The GUI page shows the same list.",
+      "salesforceToday": "sf org create scratch (GA) supports --snapshot, --source-org, --release preview or previous, --edition, --target-dev-hub and --async. sf org delete scratch, org resume scratch and org list are GA. Scratch org snapshot and org shape commands ship without a beta marker in the just-in-time signups plugin.",
+      "addedValue": "Config defaults for the definition file and lifetime, a delete confirmation that non-interactive runs must acknowledge, and one JSON shape shared by the GUI, VS Code and MCP tools. Nothing beyond that.",
+      "rationale": "The code is already a pass-through of three sf commands with three flags. Keep it as the plumbing the GUI, agents and the pool need, pass the missing sf flags straight through, and do not grow a second scratch-org feature set beside the CLI.",
+      "sfdtEvidence": [
+        { "ref": "src/lib/scratch-pool.js:21", "note": "Create passes only --definition-file, --alias and --duration-days to sf org create scratch." },
+        { "ref": "src/lib/scratch-pool.js:55", "note": "List reads scratchOrgs from sf org list --json." },
+        { "ref": "src/commands/scratch.js:53", "note": "Delete requires --yes when the run is not interactive." },
+        { "ref": "gui/src/pages/Scratch.jsx:15", "note": "The GUI page loads its data through api.scratch()." }
+      ],
+      "salesforceEvidence": [
+        { "ref": "devops-14", "maturity": "GA", "note": "sf org create scratch supports snapshot, source-org, release, track-source and edition; no first-party pooling." },
+        { "ref": "sf-cli-059", "maturity": "GA", "note": "Snapshot and org shape commands in plugin-signups carry no beta marker." },
+        { "ref": "sf-cli-020", "maturity": "GA", "note": "A Dev Hub authorised with an external client app needs SF_SCRATCH_SIGNUP_CONNECTED_APP set for scratch creation." }
+      ],
+      "upgrades": [
+        { "item": "Pass through --target-dev-hub, --snapshot, --release, --source-org and --edition, from flags or config.scratch, instead of only alias and days.", "ref": "src/lib/scratch-pool.js:21", "why": "devops-14", "effort": "S", "severity": "gap" },
+        { "item": "When create fails on a Dev Hub authorised with an external client app, print the SF_SCRATCH_SIGNUP_CONNECTED_APP and callback URL workaround.", "ref": "src/lib/scratch-pool.js:31", "why": "sf-cli-020", "effort": "S", "severity": "gap" }
+      ],
+      "deprecationPath": "Nothing is removed. Docs state that sfdt scratch is a convenience over sf org create scratch and that new sf flags are passed through, not reimplemented.",
+      "audiences": ["solo", "agents", "teams"],
+      "impact": "low",
+      "effort": "S",
+      "risk": "Low. Removing it outright would take the shared create and list helpers away from the GUI page, MCP scratch tools and the pool.",
+      "perSurfaceNotes": "gui:scratch is a view over the same helpers. The MCP scratch tools were judged keep in agent-surface."
+    },
+    {
+      "family": "scratch-pool",
+      "title": "Scratch org pool (fill and status)",
+      "covers": ["cli:scratch pool", "cli:scratch pool status", "cli:scratch pool fill"],
+      "verdict": "upgrade",
+      "confidence": "medium",
+      "whatItDoes": "pool fill creates empty scratch orgs one after another until a target count is reached and records them in .sfdt/scratch-pool.json. pool status prints that file. There is no command to take an org out of the pool.",
+      "salesforceToday": "No first-party scratch org pooling command exists. Scratch org snapshots (GA, 90-day expiry, bound to a Dev Hub) give fast pre-built orgs through sf org create scratch --snapshot but are not a pool. The community sfp edition that offered pooling was archived in May 2026.",
+      "addedValue": "A pool concept Salesforce does not ship, but only the fill half today: no claim, no pruning of expired or deleted orgs, and no provisioning of source, packages or data after creation.",
+      "rationale": "With no Salesforce equivalent and the main open-source pooler gone, a pool is worth having for CI teams. As written it only counts orgs it once created, so status goes stale and nothing consumes the pool. Finish it, or remove the two commands.",
+      "sfdtEvidence": [
+        { "ref": "src/lib/scratch-pool.js:91", "note": "ensurePool creates orgs serially up to the size and appends them to the pool file." },
+        { "ref": "src/lib/scratch-pool.js:83", "note": "The deficit counts file members only; expired or deleted orgs are never reconciled." },
+        { "ref": "src/commands/scratch.js:117", "note": "pool status only reads the pool file; no claim or prune command exists in the file." }
+      ],
+      "salesforceEvidence": [
+        { "ref": "devops-14", "maturity": "GA", "note": "No first-party scratch-org pooling command found in the installed CLI." },
+        { "ref": "devops-13", "maturity": "GA", "note": "Snapshots expire after 90 days, share scratch allocation, and are not a pooling feature." },
+        { "ref": "oss-peers-18", "maturity": "Retired", "note": "flxbl sfp community edition archived May 2026; development moved to proprietary sfp pro." }
+      ],
+      "upgrades": [
+        { "item": "Add pool claim: hand out one member, set its alias, remove it from the file, and top the pool up on the next fill.", "ref": "src/lib/scratch-pool.js:91", "why": "devops-14", "effort": "M", "severity": "gap" },
+        { "item": "Reconcile the pool file with sf org list before status and fill so expired and deleted orgs are dropped.", "ref": "src/lib/scratch-pool.js:83", "why": "devops-14", "effort": "S", "severity": "gap" },
+        { "item": "Provision each pooled org after creation (deploy source, assign permission sets, load a data set) or create it from a snapshot.", "ref": "src/lib/scratch-pool.js:100", "why": "devops-13", "effort": "M", "severity": "gap" },
+        { "item": "Check ActiveScratchOrgs and DailyScratchOrgs with sf org list limits before filling.", "ref": "src/lib/scratch-pool.js:98", "why": "sf-cli-060", "effort": "S", "severity": "gap" }
+      ],
+      "audiences": ["teams"],
+      "impact": "medium",
+      "effort": "M",
+      "risk": "A filled pool consumes active and daily scratch org allocation; a half-built pool can exhaust a Dev Hub with nobody using the orgs.",
+      "perSurfaceNotes": "If the owner does not fund the claim and reconcile work, remove pool fill and pool status rather than leave a pool nothing can draw from."
+    },
+    {
+      "family": "soql-toolkit",
+      "title": "SOQL and SOSL toolkit (CLI and GUI console)",
+      "covers": ["cli:soql", "cli:soql search", "cli:soql describe", "cli:soql relationships", "cli:soql validate", "cli:soql plan", "cli:soql query", "cli:soql sosl", "gui:soql"],
+      "verdict": "upgrade",
+      "confidence": "high",
+      "whatItDoes": "Schema search and describe, parent and child relationship discovery, local plus LIMIT 0 validation, query plans from the REST explain resource, and SOQL or SOSL execution that always carries a row limit, with CSV or JSON export. The GUI console calls the same routes.",
+      "salesforceToday": "sf data query, data search, sobject list and describe, and api request rest are GA. The local DX MCP server with run_soql_query reached end of life on 2 November 2026. Web Console (GA) has SOQL Builder and query plans in the browser. The hosted Salesforce MCP Server needs usage-based billing in production.",
+      "addedValue": "Validation without running the query, query plans from the command line, a hard row ceiling (default 200, maximum 2000) that protects agent context, and relationship discovery in one call. sf data query offers none of these.",
+      "rationale": "Keep in substance. It is already built on sf commands, so nothing is reimplemented, and the guard rails plus the validate and plan verbs are what agents and reviewers need. The only currency item is the fallback API version used for query plans.",
+      "sfdtEvidence": [
+        { "ref": "src/lib/soql-runner.js:187", "note": "validateQuery runs local checks, then a LIMIT 0 round-trip against the org." },
+        { "ref": "src/lib/soql-runner.js:362", "note": "Query plans come from /query/?explain= through sf api request rest." },
+        { "ref": "src/lib/soql-runner.js:29", "note": "Row bounds default to 200 with a maximum of 2000." },
+        { "ref": "src/lib/soql-runner.js:35", "note": "DEFAULT_PLAN_API_VERSION is 64.0." },
+        { "ref": "gui/src/pages/SoqlConsole.jsx:10", "note": "The GUI console is a thin caller of the /api/soql routes." }
+      ],
+      "salesforceEvidence": [
+        { "ref": "installed: sf data query", "maturity": "GA", "note": "Flags: --query, --file, --use-tooling-api, --all-rows, --result-format, --output-file. No plan, validate or row cap." },
+        { "ref": "platform-api-10", "maturity": "GA", "note": "sf api request rest and graphql are GA." },
+        { "ref": "dx-mcp-skills-02", "maturity": "Deprecated", "note": "The local DX MCP server is unsupported after 2026-11-02." },
+        { "ref": "setup-admin-02", "maturity": "GA", "note": "Web Console has SOQL Builder and query plan; in-browser, single org." },
+        { "ref": "dx-mcp-skills-20", "maturity": "GA", "note": "Hosted Salesforce MCP Server: production use needs usage-based billing." },
+        { "ref": "platform-api-06", "maturity": "GA", "note": "REST URIs accept 'latest' in place of a version number from Winter '27." }
+      ],
+      "upgrades": [
+        { "item": "Replace the 64.0 fallback for query plans with the API version registry maximum (68) or the REST 'latest' alias.", "ref": "src/lib/soql-runner.js:35", "why": "F; platform-api-06", "effort": "S", "severity": "stale" }
+      ],
+      "audiences": ["agents", "solo", "teams"],
+      "impact": "medium",
+      "effort": "S",
+      "risk": "Low. The row ceiling must stay enforced on every surface, including the GUI console and MCP tools.",
+      "perSurfaceNotes": "The MCP SOQL tools were judged keep in agent-surface; this verdict differs only by the one-line version fix."
+    },
+    {
+      "family": "chrome-soql-schema-workbench",
+      "title": "Chrome: SOQL runner, saved queries, schema browser, bulk delete, AI query generation",
+      "covers": ["chrome:soql-runner", "chrome:saved-soql", "chrome:soql-nl-generate", "chrome:soql-bulk-delete", "chrome:schema-browser"],
+      "verdict": "upgrade",
+      "confidence": "medium",
+      "whatItDoes": "Browser SOQL and SOSL editor with autocomplete, query plans and CSV, JSON and Excel-copy export; saved queries, templates and history; a schema browser that feeds the query draft; opt-in guarded bulk delete of results; opt-in natural-language to SOQL through the local CLI.",
+      "salesforceToday": "Web Console (GA September 2026, every edition, on by default for admins) includes SOQL Builder, query plans and an Org Browser, for one org and without AI. The research found no Salesforce admin or developer browser extension. Setup with Agentforce (GA) needs Agentforce and Data 360.",
+      "addedValue": "Works on any Salesforce page without opening an IDE; SOSL with per-object grouping; result rows open in the record inspector; a forced backup before bulk delete; saved queries and built-in templates; AI generation from schema only, which never runs the query it wrote.",
+      "rationale": "Core query and plan overlap Web Console, but the evidence does not show Web Console matching the SOSL, saved-query, inspector hand-off and guarded-delete layer. Keep, raise the fixed API version, and plan an OAuth path because session-cookie reuse fails under API Access Control.",
+      "sfdtEvidence": [
+        { "ref": "extension/features/soql-runner.ts:615", "note": "explainQuery fetches query plans through the ?explain= parameter." },
+        { "ref": "extension/features/soql-runner.ts:2246", "note": "A result row can be opened in the record inspector; the runner itself does not edit rows." },
+        { "ref": "extension/features/saved-soql.ts:153", "note": "Built-in read-only query templates sit beside user bookmarks and history." },
+        { "ref": "extension/features/soql-runner.ts:75", "note": "SOSL is detected by a leading FIND, the same rule as the CLI and GUI." },
+        { "ref": "extension/features/soql-bulk-delete.ts:13", "note": "The backup step must resolve true before the confirmation is even shown." },
+        { "ref": "extension/features/soql-nl-generate.ts:15", "note": "The prompt is built from an allowlist of five describe properties; no record data." },
+        { "ref": "extension/features/schema-browser.ts:5", "note": "All describes go through one shared describe cache." },
+        { "ref": "extension/lib/api-version.ts:6", "note": "SF_API_VERSION is fixed at v62.0 for every extension API call." }
+      ],
+      "salesforceEvidence": [
+        { "ref": "setup-admin-02", "maturity": "GA", "note": "Web Console: SOQL Builder, query plan, Org Browser; single org, no AI." },
+        { "ref": "browser-ext-17", "maturity": "GA", "note": "API Access Control blocks session-cookie tools unless an approved app pre-authorises the user." },
+        { "ref": "platform-api-01", "maturity": "GA", "note": "Winter '27 ships API version 68.0." },
+        { "ref": "browser-ext-03", "maturity": "CommunityOSS", "note": "Inspector Reloaded 2.0 added OAuth web-server flow with PKCE through an External Client App." },
+        { "ref": "browser-ext-05", "maturity": "CommunityOSS", "note": "Inspector's natural-language SOQL depends on an Agentforce-enabled org." },
+        { "ref": "browser-ext-20", "maturity": "GA", "note": "Only Sales Cloud Everywhere found as an official extension; no admin or developer one (weak evidence)." }
+      ],
+      "upgrades": [
+        { "item": "Move SF_API_VERSION from v62.0 to 68.0, or read the org's highest version at session start. Applies to every Chrome feature in this group.", "ref": "extension/lib/api-version.ts:6", "why": "F; platform-api-01", "effort": "S", "severity": "stale" },
+        { "item": "Add an OAuth web-server flow with PKCE against a user-created External Client App for orgs with API Access Control, where session-cookie reuse fails.", "ref": "extension/wxt.config.ts:28", "why": "browser-ext-17; browser-ext-03", "effort": "L", "severity": "gap" }
+      ],
+      "audiences": ["solo", "teams"],
+      "impact": "medium",
+      "effort": "M",
+      "risk": "Bulk delete acts with the user's full browser session; it and AI generation must stay off by default.",
+      "perSurfaceNotes": "soql-bulk-delete and soql-nl-generate are off by default; AI generation also needs the local CLI bridge. Both upgrade items are extension-wide, not specific to SOQL."
+    },
+    {
+      "family": "record-inspect-edit",
+      "title": "Single-record read, edit and clone (CLI, shared model, Chrome inspector)",
+      "covers": ["cli:record", "cli:record get", "cli:record edit", "cli:record clone", "flow-core:record-edit", "chrome:inspect-record", "chrome:context-menu-inspect", "chrome:record-delete", "chrome:show-api-names"],
+      "verdict": "upgrade",
+      "confidence": "medium",
+      "whatItDoes": "Reads one record with a per-field verdict on whether it can be edited and why not, patches only changed fields, and clones from createable fields, with dry-run. The Chrome inspector uses the same model and adds right-click inspect, API-name labels and opt-in delete.",
+      "salesforceToday": "sf data get record, update record, create record and delete record are GA, with --skip-assignment-rules since CLI 2.148.3. They take raw field=value pairs and report the org's error after the call. The research found no Salesforce admin or developer browser extension for record inspection.",
+      "addedValue": "One editability classifier shared by CLI, MCP and extension: non-editable fields are refused locally with a named reason, the PATCH body is a dirty diff, clone builds from createable fields, and save errors map back to fields.",
+      "rationale": "The sf record commands cover transport only. The shared editability model is concrete value for agents (fewer failed writes) and for the inspector. The CLI falls back to API v62.0, and the record-page label overlay depends on Lightning markup that changed in Winter '27 for a peer tool.",
+      "sfdtEvidence": [
+        { "ref": "packages/flow-core/src/record-edit.ts:185", "note": "classifyFieldEditability returns editable or a named reason." },
+        { "ref": "src/lib/record-runner.js:194", "note": "Non-editable fields are refused before any org call, with the reason." },
+        { "ref": "src/lib/record-runner.js:26", "note": "DEFAULT_API_VERSION is v62.0." },
+        { "ref": "extension/features/inspect-record.ts:612", "note": "The inspector calls the same classifyFieldEditability from flow-core." },
+        { "ref": "extension/features/show-api-names.ts:357", "note": "The API-name overlay is driven by DOM selectors and a MutationObserver on record pages." },
+        { "ref": "extension/features/record-delete.ts:16", "note": "Delete is its own feature id, disabled by default and remotely kill-switchable." }
+      ],
+      "salesforceEvidence": [
+        { "ref": "installed: sf data update record", "maturity": "GA", "note": "Flags: --sobject, --record-id, --where, --values, --use-tooling-api, --skip-assignment-rules." },
+        { "ref": "sf-cli-014", "maturity": "GA", "note": "create record and update record gained --skip-assignment-rules in CLI 2.148.3." },
+        { "ref": "platform-api-01", "maturity": "GA", "note": "Current GA API version is 68.0." },
+        { "ref": "browser-ext-06", "maturity": "CommunityOSS", "note": "Inspector 2.0 needed a fix for missing record details in Winter '27." }
+      ],
+      "upgrades": [
+        { "item": "Replace the v62.0 fallback in record-runner with the API version registry maximum or the REST 'latest' alias.", "ref": "src/lib/record-runner.js:26", "why": "platform-api-01; platform-api-06", "effort": "S", "severity": "stale" },
+        { "item": "Re-verify show-api-names selectors on Winter '27 record pages and show a 'layout not recognised' state instead of doing nothing.", "ref": "extension/features/show-api-names.ts:220", "why": "browser-ext-06", "effort": "S", "severity": "gap" },
+        { "item": "Offer a skip-assignment-rules option on record edit and clone, matching sf data update record.", "ref": "src/lib/record-runner.js:216", "why": "sf-cli-014", "effort": "S", "severity": "gap" }
+      ],
+      "audiences": ["agents", "solo", "teams"],
+      "impact": "medium",
+      "effort": "S",
+      "risk": "The DOM-dependent overlay can break silently on a Salesforce release; record writes from the extension use the browser session.",
+      "perSurfaceNotes": "chrome:record-delete is off by default. chrome:show-api-names is a rebuilt clone of a Web Store extension and covers Lightning record pages only."
+    },
+    {
+      "family": "events-streaming",
+      "title": "Platform Events and Change Data Capture: list, tail, publish",
+      "covers": ["cli:events", "cli:events list", "cli:events tail", "cli:events publish", "flow-core:streaming", "chrome:event-monitor"],
+      "verdict": "upgrade",
+      "confidence": "high",
+      "whatItDoes": "Lists subscribable Platform Event and Change Data Capture channels, tails a channel over CometD with replay, timeout, count and field expectations, and publishes one event by REST. The Chrome monitor runs the same Bayeux client in its service worker.",
+      "salesforceToday": "The installed CLI has no command that subscribes to or publishes events; only sf schema generate platformevent exists. Since CLI 2.136.8 sf org display no longer returns access tokens; sf org auth show-access-token does. Docs recommend Pub/Sub API for new work; no CometD retirement was found.",
+      "addedValue": "The only scriptable event tail in the toolchain: bounded by --timeout and --max, --expect turns it into a CI assertion, replay ids are supported, and one protocol client serves CLI and extension.",
+      "rationale": "There is no first-party replacement and it is useful for testing event-driven automation. But sfdt events tail takes its token from sf org display, which now returns a redaction string, so the CLI path cannot authenticate (M6). Fix the token source first, then assess a Pub/Sub transport.",
+      "sfdtEvidence": [
+        { "ref": "src/lib/org-session.js:144", "note": "accessToken is read from the sf org display result." },
+        { "ref": "src/lib/events-runner.js:208", "note": "tailEvents takes its bearer token from getOrgSession." },
+        { "ref": "src/lib/org-session.js:159", "note": "The CometD API version falls back to 62.0." },
+        { "ref": "packages/flow-core/src/streaming.ts:1", "note": "Shared CometD/Bayeux client with replay extension and reconnect backoff." },
+        { "ref": "src/lib/events-runner.js:133", "note": "Publish is a REST POST to the event sObject; it needs no streaming token." },
+        { "ref": "extension/features/event-monitor.ts:23", "note": "The Chrome monitor keeps the session id and long-poll inside the service worker." }
+      ],
+      "salesforceEvidence": [
+        { "ref": "sf-cli-012", "maturity": "GA", "note": "Tokens removed from org display output since CLI 2.136.8; the override was removed in 2.156.8." },
+        { "ref": "platform-api-11", "maturity": "GA", "note": "Tools that parse accessToken from sf org display get 401s." },
+        { "ref": "installed: sf org auth show-access-token", "maturity": "GA", "note": "Present in CLI 2.161.16 with --target-org and --no-prompt." },
+        { "ref": "installed: sf schema generate platformevent", "maturity": "GA", "note": "The only event-related command in the installed CLI; nothing subscribes or publishes." }
+      ],
+      "upgrades": [
+        { "item": "Read the token from sf org auth show-access-token --json --no-prompt instead of sf org display. Until then sfdt events tail cannot authenticate.", "ref": "src/lib/org-session.js:144", "why": "M6", "effort": "S", "severity": "broken" },
+        { "item": "Replace the 62.0 CometD fallback with the org's reported version or the registry maximum.", "ref": "src/lib/org-session.js:159", "why": "F", "effort": "S", "severity": "stale" },
+        { "item": "Assess a Pub/Sub API transport for the CLI tail; Salesforce docs recommend Pub/Sub for new work.", "ref": "packages/flow-core/src/streaming.ts:1", "why": "platform-api digest note (Pub/Sub recommended, no CometD retirement found)", "effort": "L", "severity": "gap" }
+      ],
+      "audiences": ["teams", "agents", "solo"],
+      "impact": "high",
+      "effort": "S",
+      "risk": "The token must now be requested explicitly; keep it in memory only and out of logs and JSON output.",
+      "perSurfaceNotes": "The Chrome event monitor is not hit by M6; it uses the browser session. events list (SOQL through sf) and publish (sf api request rest) need no token and still work. MCP events tools were judged upgrade."
+    },
+    {
+      "family": "chrome-api-explorers",
+      "title": "Chrome: REST and SOAP API explorers",
+      "covers": ["chrome:rest-explore", "chrome:soap-explore"],
+      "verdict": "keep",
+      "confidence": "medium",
+      "whatItDoes": "In-browser request builders with history: a REST explorer for any method with a confirmation on DELETE, PATCH and PUT, and a SOAP explorer with sample operations for the Partner, Enterprise, Metadata, Tooling and Apex WSDLs.",
+      "salesforceToday": "sf api request rest and graphql are GA on the command line. SOAP login() for API 31.0 to 64.0 retires in Summer '27 and API versions 31.0 to 40.0 stop working in Summer '28; the SOAP API itself continues and accepts JWT access tokens. The evidence shows no first-party in-browser explorer.",
+      "addedValue": "Ad hoc REST and SOAP calls against the current org with no terminal or client app, with request history and a confirmation before writes.",
+      "rationale": "The REST explorer is a cheap, standard inspector feature with no first-party browser equivalent in the evidence. The SOAP explorer sends the session id and never calls login(), so the retirement does not break it, but its use is narrow: freeze it rather than invest.",
+      "sfdtEvidence": [
+        { "ref": "extension/features/rest-explore.ts:65", "note": "DELETE, PATCH and PUT go through a confirmation (test seam documents it)." },
+        { "ref": "extension/features/soap-explore.ts:31", "note": "Supports the Partner, Metadata, Tooling, Enterprise and Apex WSDLs." },
+        { "ref": "extension/features/soap-explore.ts:19", "note": "SOAP version is derived from the shared SF_API_VERSION, currently 62.0." }
+      ],
+      "salesforceEvidence": [
+        { "ref": "platform-api-10", "maturity": "GA", "note": "sf api request rest and graphql are GA, command line only." },
+        { "ref": "platform-api-03", "maturity": "Retired", "note": "SOAP login() for API 31.0 to 64.0 retires in Summer '27." },
+        { "ref": "platform-api-09", "maturity": "GA", "note": "SOAP API accepts JWT access tokens in the sessionId header." },
+        { "ref": "browser-ext-04", "maturity": "CommunityOSS", "note": "Inspector Reloaded 2.0 ships a REST Explorer." }
+      ],
+      "upgrades": [],
+      "audiences": ["solo", "teams"],
+      "impact": "low",
+      "effort": "S",
+      "risk": "An open request builder on a live session can change org data; the write confirmation must stay.",
+      "perSurfaceNotes": "soap-explore: freeze. Its Apex executeAnonymous sample overlaps the Anonymous Apex feature. Both explorers inherit the v62.0 constant listed under the Chrome SOQL verdict."
+    },
+    {
+      "family": "chrome-data-import",
+      "title": "Chrome: paste-and-load data import",
+      "covers": ["chrome:data-import"],
+      "verdict": "keep",
+      "confidence": "low",
+      "whatItDoes": "Paste CSV or TSV into the browser, map columns to fields, and run create, update, upsert, delete or undelete in batches of up to 200 with configurable concurrency, then download an errors CSV.",
+      "salesforceToday": "sf data import bulk, upsert bulk, update bulk and delete bulk are GA on the command line. The research found no new first-party in-browser import tooling beyond the long-standing Data Import Wizard and Data Loader, and did not assess those two.",
+      "addedValue": "Quick paste-and-load for small corrections from any Salesforce page, including delete and undelete, with no client install.",
+      "rationale": "A defer cannot be justified: the evidence does not cover Salesforce's own Data Import Wizard or Data Loader. Keep as is and do not extend until that comparison exists. The feature carries the same name as Salesforce's Setup tool, which will confuse users.",
+      "sfdtEvidence": [
+        { "ref": "extension/features/data-import.ts:133", "note": "Operations are create, update, upsert, delete and undelete." },
+        { "ref": "extension/features/data-import.ts:480", "note": "Batch size is capped at 200; line 484 caps concurrency at 10." },
+        { "ref": "extension/features/data-import.ts:374", "note": "The view title is 'Data Import Wizard', the name of Salesforce's own Setup tool." }
+      ],
+      "salesforceEvidence": [
+        { "ref": "sf-cli-054", "maturity": "GA", "note": "Bulk API 2.0 import, upsert, update and delete commands are GA in the CLI." },
+        { "ref": "browser-ext-04", "maturity": "CommunityOSS", "note": "Inspector Reloaded 2.0 includes data import." }
+      ],
+      "upgrades": [],
+      "audiences": ["solo"],
+      "impact": "low",
+      "effort": "S",
+      "risk": "No confirmation or backup wording was found in the file, yet it can delete in bulk; the SOQL bulk delete has three gates.",
+      "perSurfaceNotes": "Rename it (for example 'Paste Import') and give delete the same backup-then-confirm gate as soql-bulk-delete if it stays on by default."
+    },
+    {
+      "family": "chrome-field-creator",
+      "title": "Chrome: bulk custom field creator",
+      "covers": ["chrome:field-creator"],
+      "verdict": "keep",
+      "confidence": "low",
+      "whatItDoes": "Table-driven creation of many custom fields on an object through the Tooling API, with field-level security set per profile or permission set in the same pass.",
+      "salesforceToday": "Setup with Agentforce (GA May 2026) creates objects from a prompt but needs Agentforce and Data 360 enabled. sf schema generate field (GA) writes local source for one field. Salesforce's Claude Code plugin has custom object and field generation skills that work in source.",
+      "addedValue": "Many fields plus their field-level security in one pass, in the browser, with no Agentforce requirement.",
+      "rationale": "The GA Salesforce routes are either gated on Agentforce and Data 360 or one field at a time in source, so this is not a clean defer. It does write metadata straight to the org outside source control, against the toolkit's deploy discipline. Keep, do not extend.",
+      "sfdtEvidence": [
+        { "ref": "extension/features/field-creator.ts:896", "note": "Fields are created by POST to tooling/sobjects/CustomField." },
+        { "ref": "extension/features/field-creator.ts:820", "note": "Field-level security is written by POST to sobjects/FieldPermissions per permission set." }
+      ],
+      "salesforceEvidence": [
+        { "ref": "setup-admin-01", "maturity": "GA", "note": "Setup with Agentforce GA 2026-05-26; requires Agentforce and Data 360 enabled." },
+        { "ref": "installed: sf schema generate field", "maturity": "GA", "note": "Generates metadata source files for a new custom field on an object." },
+        { "ref": "dx-mcp-skills-09", "maturity": "GA", "note": "The official plugin bundles custom object, field and metadata generation skills." },
+        { "ref": "browser-ext-04", "maturity": "CommunityOSS", "note": "Inspector Reloaded 2.0 includes a Field Creator." }
+      ],
+      "upgrades": [],
+      "audiences": ["solo"],
+      "impact": "low",
+      "effort": "S",
+      "risk": "Direct org metadata writes on the browser session bypass source control and review; drift shows up on the next retrieve.",
+      "perSurfaceNotes": "Not a full replacement by Salesforce for solo developers because Setup with Agentforce needs Agentforce and Data 360. See the source-export build idea."
+    },
+    {
+      "family": "flow-api-name-generator",
+      "title": "Flow Builder API name generator",
+      "covers": ["chrome:api-name-generator", "flow-core:api-name", "flow-core:api-name-defaults"],
+      "verdict": "keep",
+      "confidence": "medium",
+      "whatItDoes": "In Flow Builder, generates element and resource API names from a label using a team naming pattern (Snake_Case, PascalCase or camelCase) and a per-element-type prefix table that can be imported and exported.",
+      "salesforceToday": "Winter '27 Flow Builder shows the element type and API name in a hover tooltip and adds an unused-resources filter (GA). Nothing in the evidence generates or enforces API names by convention.",
+      "addedValue": "Consistent, prefix-by-type Flow API names with a shareable prefix file: a naming-convention aid Flow Builder does not have.",
+      "rationale": "Small, self-contained, with no Salesforce equivalent in the evidence and no API version to go stale. It depends on Flow Builder markup, so each Salesforce release needs a smoke check. It derives from the MIT SF Flow Utility Toolkit, with the notice in place.",
+      "sfdtEvidence": [
+        { "ref": "packages/flow-core/src/api-name.ts:11", "note": "NamingPattern is Snake_Case, PascalCase or camelCase." },
+        { "ref": "packages/flow-core/src/api-name-defaults.ts:8", "note": "PrefixEntry holds one prefix per element type and pattern." },
+        { "ref": "extension/features/api-name-generator.ts:1", "note": "Derived from SF Flow Utility Toolkit, MIT, with a third-party notice." }
+      ],
+      "salesforceEvidence": [
+        { "ref": "setup-admin-07", "maturity": "GA", "note": "Winter '27 Flow Builder shows element type and API name in a hover tooltip." },
+        { "ref": "browser-ext-06", "maturity": "CommunityOSS", "note": "Winter '27 UI changes broke a DOM-dependent feature in a peer extension." }
+      ],
+      "upgrades": [],
+      "audiences": ["solo", "teams"],
+      "impact": "low",
+      "effort": "S",
+      "risk": "Flow Builder markup changes can break injection without any API error."
+    },
+    {
+      "family": "skills-data-scratch",
+      "title": "Agent skills: sf-data and sf-scratch-org",
+      "covers": ["skill:sf-data", "skill:sf-scratch-org"],
+      "verdict": "thin-wrap",
+      "confidence": "medium",
+      "whatItDoes": "Two agent skills of sf command recipes: SOQL writing, CSV and tree import and export, bulk upsert and delete, anonymous Apex data fixes; and scratch org create, push and pull, permission sets, seeding and delete.",
+      "salesforceToday": "Salesforce's salesforce-development plugin for Claude Code (v2.11.0, GA) bundles SOQL authoring, data manage, anonymous Apex, and scratch org and snapshot skills. Its hooks block raw sf data writes until its own skill runs. The sf-skills README warns that skills may be renamed or removed between releases.",
+      "addedValue": "Pointers to sfdt data sets, safety wording on confirming the org before deletes, and coverage for agents that cannot install the Salesforce plugin.",
+      "rationale": "Generic sf recipes now duplicate Salesforce's own skills, and where both are installed Salesforce's skills-first hook will block this skill's raw data writes. Cut each skill down to the sfdt-specific layer plus a short raw-sf fallback. One old command name remains.",
+      "sfdtEvidence": [
+        { "ref": "skills/sf-data/SKILL.md:119", "note": "Raw sf data delete bulk recipe, in the correct --file form." },
+        { "ref": "skills/sf-scratch-org/SKILL.md:38", "note": "Generic sf org create scratch recipes with no sfdt-specific content." },
+        { "ref": "skills/sf-scratch-org/SKILL.md:185", "note": "Uses the old spelling sf limits api display." }
+      ],
+      "salesforceEvidence": [
+        { "ref": "dx-mcp-skills-09", "maturity": "GA", "note": "Plugin bundles SOQL authoring, data manage, anonymous Apex, scratch org and snapshot skills." },
+        { "ref": "dx-mcp-skills-15", "maturity": "GA", "note": "Skills-first hook blocks raw sf data writes and anonymous Apex until the owning skill runs." },
+        { "ref": "dx-mcp-skills-05", "maturity": "GA", "note": "afv-skills 1.75.0; README warns skills may be renamed or removed, no stability guarantee." },
+        { "ref": "sf-cli-060", "maturity": "GA", "note": "limits api display was renamed sf org list limits; the old name is a deprecated alias." }
+      ],
+      "upgrades": [
+        { "item": "Replace sf limits api display with sf org list limits.", "ref": "skills/sf-scratch-org/SKILL.md:185", "why": "B; sf-cli-060", "effort": "S", "severity": "stale" },
+        { "item": "Add sf data export bulk and snapshot-based scratch creation (--snapshot) to the fallback recipes.", "ref": "skills/sf-data/SKILL.md:119", "why": "sf-cli-054; devops-14", "effort": "S", "severity": "gap" },
+        { "item": "State that where Salesforce's plugin is installed its skills own raw data writes, and route sfdt users to sfdt data commands.", "ref": "skills/sf-data/SKILL.md:119", "why": "dx-mcp-skills-15", "effort": "S", "severity": "gap" }
+      ],
+      "deprecationPath": "Keep both skill names. In the next minor release shrink the generic recipes and point Claude Code users to Salesforce's plugin for them; keep a short raw-sf fallback for other agents.",
+      "audiences": ["agents"],
+      "impact": "low",
+      "effort": "S",
+      "risk": "Salesforce's skills carry no stability guarantee, so the fallback recipes must stay correct for agents without the plugin.",
+      "perSurfaceNotes": "Same treatment as skill-sf-deploy in deploy-core. skill:sf-data's bulk recipes are current; sfdt's own runner is the part that is broken (M1)."
+    }
+  ],
+  "buildIdeas": [
+    {
+      "idea": "Move the extension's Apex log parser into flow-core and add sfdt apex logs analyze plus an MCP tool returning call tree, SOQL and DML counts and limit usage.",
+      "why": "Salesforce lists Web Console log analysis as coming soon, and its skills cover log debugging without an analyzer. The parser already exists and is pure, so agents and CI could use it.",
+      "audiences": ["agents", "solo", "teams"],
+      "evidence": ["testing-debug-11", "testing-debug-13", "dx-mcp-skills-09", "Certinia Apex Log Analyzer"],
+      "dependsOnMaturity": "GA",
+      "effort": "M",
+      "impact": "high"
+    },
+    {
+      "idea": "sfdt apex capture: start a trace, run a given command (test run, deploy, anonymous script), collect only the logs it produced, stop the trace, save them as artifacts.",
+      "why": "The CLI now has trace create, list and delete but no command that ties a trace window to one action; CI failures would arrive with their logs attached.",
+      "audiences": ["teams", "agents"],
+      "evidence": ["testing-debug-09", "testing-debug-10", "sf-cli-053"],
+      "dependsOnMaturity": "GA",
+      "effort": "M",
+      "impact": "medium"
+    },
+    {
+      "idea": "sfdt scratch up: one command that creates the org (optionally from a snapshot), deploys source, assigns permission sets and loads a named data set.",
+      "why": "Salesforce ships the separate steps and snapshots but no single recipe; sfdt already owns data sets and config, and the same routine is what a real pool needs.",
+      "audiences": ["solo", "teams", "agents"],
+      "evidence": ["devops-13", "devops-14", "sf-cli-057", "sf-cli-059"],
+      "dependsOnMaturity": "GA",
+      "effort": "M",
+      "impact": "medium"
+    },
+    {
+      "idea": "Optional SFDMU engine for data sets: run a declared multi-object migration with external-id matching between two orgs from the same data set folder.",
+      "why": "Tree import is the CLI's only relational primitive and tops out in the low thousands; Data Mask & Seed has unclear licensing. SFDMU is maintained and listed in sf plugins discover.",
+      "audiences": ["teams", "solo"],
+      "evidence": ["oss-peers-19", "sf-cli-057", "sf-cli-066", "devops-12", "SFDMU"],
+      "dependsOnMaturity": "CommunityOSS",
+      "effort": "M",
+      "impact": "medium"
+    },
+    {
+      "idea": "Field creator source export: produce CustomField and permission set source files for download or a pull request, as an alternative to writing to the org.",
+      "why": "Keeps the bulk-entry convenience while putting the change under source control, in line with Salesforce's own source-first field generation command and skills.",
+      "audiences": ["teams", "solo"],
+      "evidence": ["installed: sf schema generate field", "dx-mcp-skills-09"],
+      "dependsOnMaturity": "GA",
+      "effort": "M",
+      "impact": "medium"
+    },
+    {
+      "idea": "Add record counts to sfdt soql search and describe output using sf org list sobject record-counts, so agents can judge table size before querying.",
+      "why": "The command is GA and sfdt never calls it. Size is the missing input when an agent chooses filters and limits, and it complements the existing plan verb.",
+      "audiences": ["agents", "solo"],
+      "evidence": ["sf-cli-060", "mechanical findings section E"],
+      "dependsOnMaturity": "GA",
+      "effort": "S",
+      "impact": "medium"
+    }
+  ],
+  "needsResearch": [
+    "Web Console feature depth: does its SOQL Builder offer SOSL, export, saved queries and a guarded bulk delete, can it run anonymous Apex in production, and can it trace other users? This decides whether any Chrome SOQL or Apex feature can later be deferred.",
+    "When Web Console log analysis (via Certinia Apex Log Analyzer) ships and at what maturity; it is the trigger to re-judge the Chrome log analyzer.",
+    "Exact semantics of sf apex trace create: whether --debug-level takes a name or an id, and the unit of --duration, before the wrapper switches to it.",
+    "Salesforce's own Data Import Wizard and Data Loader were not assessed; needed before chrome:data-import can be judged for defer.",
+    "Whether API Access Control blocks session-id bearer calls from browser extensions as official policy in Winter '27 (the official page was not retrievable), and whether Salesforce plans to bind or hide the sid cookie.",
+    "Pub/Sub API versus CometD: no retirement announcement was found; confirm before investing in a second transport for sfdt events tail.",
+    "Data Mask & Seed licence and edition requirements (not stated in the source), to say plainly whether it replaces sfdt data sets for teams.",
+    "Licence terms of Certinia's Apex Log Analyzer and @certinia/apex-log-mcp, in case adopting them beats maintaining sfdt's own parser.",
+    "First GA release and edition availability of scratch org snapshots, before the pool or scratch up is built on them."
+  ]
+}

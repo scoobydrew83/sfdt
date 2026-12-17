@@ -1,0 +1,5 @@
+{
+  "G18": { "dependsOnMaturity": "GA; snapshot option unconfirmed" },
+  "G26": { "dependsOnMaturity": "Unconfirmed (third-party source)" },
+  "G30": { "dependsOnMaturity": "Unconfirmed (no data source found)" }
+}

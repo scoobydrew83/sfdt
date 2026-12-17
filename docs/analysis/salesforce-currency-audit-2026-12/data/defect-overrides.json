@@ -1,0 +1,19 @@
+{
+  "D01": { "note": "Read src/lib/smart-deploy.js:309 (returns NoTestRun) and the installed validate command's flag list: its test-level choices are RunAllTestsInOrg, RunLocalTests, RunSpecifiedTests and RunRelevantTests." },
+  "D05": { "note": "Read src/lib/parallel-retrieve.js:31: the sf project retrieve start call has no --target-org argument." },
+  "D09": { "note": "Read the installed plugin-deploy-retrieve lib/utils/previewOutput.js:138-141 (result is an object with ignored, conflicts, toDeploy, toRetrieve, toDelete). Ran both jq filters from scripts/ops/drift.sh:61-72 on a sample of that shape: both error, and the script's `|| true` leaves the list empty." },
+  "D14": { "note": "Read the installed apex-node lib/src/tests/utils.js:148-177: orgWideCoverage is set only inside `if (codeCoverage)`. scripts/ops/preflight.sh:109-114 runs the tests without --code-coverage." },
+  "D15": { "note": "Read the installed plugin-apex lib/reporters/jsonReporter.js:24-38 (keys are Outcome, FullName, Message) and scripts/ops/smoke.sh:119-122 (reads outcome, fullName, message)." },
+  "D16": { "note": "The installed CLI's command list has no `sf apex list`; the only match is `sf apex list log`." },
+  "D18": { "note": "The installed CLI's command list has `sf apex run test`; `apex test run` is not a command." },
+  "D22": { "note": "Read the installed plugin-agent lib/commands/agent/test/run.js:142-148: the comment and code set exit code 1 only for test cases with status ERROR. src/commands/agent-test.js sets passed from the exit code when no threshold is given." },
+  "D25": { "note": "Same check as D18 against the installed CLI's command list." },
+  "D27": { "note": "Same call as D05: src/lib/monitor-runner.js:326-346 passes the alias to the inventory step only." },
+  "D29": { "note": "The installed `sf data delete bulk` flag list has no --query." },
+  "D30": { "note": "The installed `sf data import bulk` and `sf data upsert bulk` flag lists have no --async; src/lib/data-runner.js:434 and :450 pass it." },
+  "D31": { "note": "Read the installed plugin-org lib/commands/org/display.js:51,72: accessToken is always a fixed redaction string." },
+  "D34": { "note": "The installed CLI's command list has no `sf mcp` topic; src/lib/mcp-client.js:26 defaults to it. The checker's correction on tool-name patterns stands." },
+  "D35": { "note": "Same source as D31." },
+  "D36": { "note": "Same source as D29." },
+  "D38": { "note": "Read src/commands/init.js:189 and src/templates/sfdt.config.json:69-70; no `sf mcp` in the installed CLI." }
+}
