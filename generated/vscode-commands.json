@@ -210,7 +210,7 @@
     {
       "id": "rollback",
       "label": "Rollback",
-      "detail": "Roll back the last deployment",
+      "detail": "Redeploy previous manifest (does not restore earlier content)",
       "args": [
         "rollback"
       ],

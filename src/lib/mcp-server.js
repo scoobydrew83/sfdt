@@ -171,14 +171,20 @@ export const TOOLS = [
   },
   {
     name: 'sfdt_rollback',
-    description: 'Roll back the last successful deployment using org backup snapshots.',
+    description: 'Redeploy the previous manifest: deploys an archived package.xml from manifest/release/deployed to the org. It does not restore earlier content and does not undo later deploys. A production org needs confirmOrg set to the org alias; an org not listed as a sandbox or scratch org (or whose status cannot be read) counts as production. Sandbox and scratch orgs deploy with NoTestRun, all others with RunLocalTests.',
     inputSchema: {
       type: 'object',
       properties: {
+        org: { type: 'string', description: 'Salesforce org alias to redeploy to. Defaults to config defaultOrg.' },
+        manifest: { type: 'string', description: 'Archived manifest to redeploy, for example manifest/release/deployed/package-1.0.xml. Defaults to the previous deployed manifest.' },
+        confirmOrg: { type: 'string', description: 'Required when the org is production (an org not listed as a sandbox or scratch org counts as production): repeat the org alias.' },
         confirmExecution: { type: 'boolean', description: 'Must be set to true to acknowledge safety and execute.' }
       },
       required: ['confirmExecution']
-    }
+    },
+    examples: [
+      { description: 'Redeploy the previous manifest to a production org', input: { org: 'prod', confirmOrg: 'prod', confirmExecution: true } }
+    ]
   },
   {
     name: 'sfdt_audit',
@@ -1881,10 +1887,13 @@ export class SfdtMcpServer {
 
       case 'sfdt_rollback': {
         if (!args.confirmExecution) {
-          throw new Error('Rollback is a destructive state reversion. You must pass confirmExecution: true to acknowledge authorization.');
+          throw new Error('Redeploying the previous manifest changes the org. You must pass confirmExecution: true to acknowledge authorization.');
         }
 
         const cmdArgs = ['rollback', '--json'];
+        if (args.org) cmdArgs.push('--org', args.org);
+        if (args.manifest) cmdArgs.push('--manifest', args.manifest);
+        if (args.confirmOrg) cmdArgs.push('--confirm-org', args.confirmOrg);
         const { stdout } = await this.#runCliCommand(cmdArgs);
         return this.#parseCliJson(stdout);
       }

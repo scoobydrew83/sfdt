@@ -113,11 +113,14 @@
     },
     {
       "name": "sfdt_rollback",
-      "description": "Roll back the last successful deployment using org backup snapshots.",
+      "description": "Redeploy the previous manifest: deploys an archived package.xml from manifest/release/deployed to the org. It does not restore earlier content and does not undo later deploys. A production org needs confirmOrg set to the org alias; an org not listed as a sandbox or scratch org (or whose status cannot be read) counts as production. Sandbox and scratch orgs deploy with NoTestRun, all others with RunLocalTests.",
       "confirmExecution": true,
       "internal": false,
       "inputProperties": [
         "projectRoot",
+        "org",
+        "manifest",
+        "confirmOrg",
         "confirmExecution"
       ]
     },

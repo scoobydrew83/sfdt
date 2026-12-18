@@ -25,3 +25,6 @@
 {"type":"verdict","timestamp":"2026-12-18T04:29:30.492Z","status":"pass","summary":{"phase":"N4 Remove the dead Salesforce MCP client defaults","verdict":"PASS","criteriaCount":2}}
 {"type":"verdict","timestamp":"2026-12-18T05:16:07.475Z","status":"fail","summary":{"phase":"N6 Correct the agent skills and docs","verdict":"FAIL","criteriaCount":10}}
 {"type":"verdict","timestamp":"2026-12-18T05:22:20.561Z","status":"pass","summary":{"phase":"N6 Correct the agent skills and docs","verdict":"PASS","criteriaCount":10}}
+{"type":"verdict","timestamp":"2026-12-18T04:55:49.995Z","status":"fail","summary":{"phase":"N5 Call rollback what it is","verdict":"FAIL","criteriaCount":5}}
+{"type":"verdict","timestamp":"2026-12-18T06:01:09.912Z","status":"fail","summary":{"phase":"N5 Call rollback what it is","verdict":"FAIL","criteriaCount":5}}
+{"type":"verdict","timestamp":"2026-12-18T06:27:12.825Z","status":"pass","summary":{"phase":"N5 Call rollback what it is","verdict":"PASS","criteriaCount":5}}

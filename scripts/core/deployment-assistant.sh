@@ -1462,7 +1462,7 @@ if [[ -n "${SFDT_DEPLOY_SOURCE_DIR:-}" ]]; then
         --output-dir "$snapshot_dir" >/dev/null 2>&1; then
         print_success "Archived deployment manifest: ${snapshot_dir}/${snapshot_name}.xml"
     else
-        print_warning "Could not generate manifest snapshot from ${SFDT_DEPLOY_SOURCE_DIR} (rollback will not be available for this deploy)"
+        print_warning "Could not generate manifest snapshot from ${SFDT_DEPLOY_SOURCE_DIR} (sfdt rollback cannot redeploy this manifest later)"
     fi
     exit 0
 fi

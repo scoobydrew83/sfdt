@@ -194,10 +194,11 @@ sfdt versions --org "$SCRATCH_ORG_ALIAS"
 step "sfdt audit api-versions"
 sfdt audit api-versions --org "$SCRATCH_ORG_ALIAS"
 
-# 4. Rollback sequence
-#    v1 state  → deploy (creates backup)
-#    patch XML → deploy (creates backup of v1, now at v2)
-#    rollback  → should revert to v1
+# 4. Redeploy-previous-manifest sequence (sfdt rollback)
+#    v1 state  → deploy (archives the v1 manifest snapshot)
+#    patch XML → deploy (archives the v2 manifest snapshot)
+#    rollback  → redeploys the v1 manifest from the current source; it does not
+#                restore v1 content, and the v2 field stays in the org
 step "Rollback sequence — deploy v1 baseline"
 sfdt deploy --source-dir force-app/main/default
 
@@ -218,7 +219,7 @@ EOF
 step "Rollback sequence — deploy v2"
 sfdt deploy --source-dir force-app/main/default
 
-step "Rollback sequence — rollback to v1"
+step "Rollback sequence — redeploy the previous (v1) manifest"
 sfdt rollback
 
 step "Rollback sequence — cleaning up temp field file"

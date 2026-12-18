@@ -32,6 +32,11 @@ export function buildScriptEnv(config) {
   env.SFDT_API_VERSION = config.sourceApiVersion || defaultApiVersion();
   env.SFDT_COVERAGE_THRESHOLD = String(config.deployment?.coverageThreshold || 75);
   env.SFDT_LOG_DIR = config.logDir || '';
+  // Per-run rollback inputs: blanked here so an exported value in the server's
+  // environment can neither pre-confirm a production redeploy nor redirect it.
+  // `sfdt rollback` sets them per run from --manifest and --confirm-org.
+  env.SFDT_ROLLBACK_MANIFEST = '';
+  env.SFDT_CONFIRM_ORG = '';
   // User-exported env wins over config for passthrough tunables the scripts
   // historically read straight from the environment.
   env.SFDT_DEFAULT_BRANCH = process.env.SFDT_DEFAULT_BRANCH || config.defaultBranch || 'main';

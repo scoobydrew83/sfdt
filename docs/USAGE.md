@@ -303,11 +303,13 @@ The preflight result is written to `logs/preflight-latest.json` and is visible i
 
 ### sfdt rollback
 
-Rolls back a deployment to a target org. By default, takes a backup of the org's current state before rolling back (configurable).
+Redeploy previous manifest: deploys an archived `package.xml` from `<manifestDir>/deployed/` to a target org. The command keeps its name, but it does **not** restore earlier content and does **not** undo later deploys: a manifest only names components, so the org receives the project's current source for them, and anything deployed since stays. Real rollback of earlier content is not built yet.
 
 ```bash
 sfdt rollback
 sfdt rollback --org staging
+sfdt rollback --manifest manifest/release/deployed/package-1.0.xml
+sfdt rollback --org prod --confirm-org prod    # non-interactive production
 ```
 
 **Options:**
@@ -315,8 +317,18 @@ sfdt rollback --org staging
 | Option | Description |
 |---|---|
 | `--org <alias>` | Target org alias (defaults to `config.defaultOrg`) |
+| `--manifest <path>` | Redeploy this archived manifest instead of the previous one |
+| `--confirm-org <alias>` | Required when the run is non-interactive and the org is production: repeat the org alias, or the command refuses. An org that is not listed as a sandbox or scratch org by `sf org list --json` (including one whose status cannot be read) counts as production |
 
-**Backup behavior:** `deployment.backupBeforeRollback` in `.sfdt/config.json` controls whether the rollback script takes an org snapshot before rolling back. Default: `true`. Set to `false` to skip the backup.
+**Which manifest:** candidates are the `*.xml` files under `deployed/`, newest deploy last. `*-destructiveChanges.xml` files are never candidates. The order is the commit time that archived each file (file modification time for a file git does not know); files with the same time, as in a shallow clone (`git clone --depth 1`, the `actions/checkout` default), are ordered by `sort -V` on their paths: the `.xml` suffix is ignored and the numbers in a name compare field by field, a missing field counting as lower, so `package-1.9.xml` < `package-1.9.1.xml` < `package-1.10.xml` < `package-2.0.xml` (the same for `rl-<version>-package.xml`), and `source-dir-YYYYMMDD_HHMMSS.xml` snapshots order by their timestamp. Tied files of different naming forms are ordered by name (`package-` before `rl-` before `source-dir-`), which says nothing about which was deployed later; name the manifest with `--manifest` in that case. Non-interactive runs pick the second newest.
+
+**Which orgs need confirmation:** sandbox status is read from `sf org list --json` (`isSandbox` on the org entry; `sf org display` does not return it). Sandboxes and scratch orgs (always disposable, never production) need no confirmation; every other org needs `--confirm-org` when non-interactive. An interactive run still asks `Redeploy this manifest? (y/N)`.
+
+**Tests:** the deploy always passes an explicit `--test-level`: `NoTestRun` for a sandbox or scratch org, `RunLocalTests` for anything else (production, or an org whose status cannot be read).
+
+A manifest named with `--manifest` that is a `*destructiveChanges*.xml` file is refused.
+
+**Backup behavior:** `deployment.backupBeforeRollback` in `.sfdt/config.json` controls whether the script retrieves the org's current copy of the manifest's components before redeploying. Default: `true`. Set to `false` to skip the backup.
 
 ---
 

@@ -1034,7 +1034,7 @@
       "path": [
         "rollback"
       ],
-      "description": "Roll back a deployment to a target org",
+      "description": "Redeploy previous manifest to a target org (does not restore earlier content or undo later deploys)",
       "aliases": [],
       "hidden": false,
       "arguments": [],
@@ -1044,7 +1044,21 @@
           "name": "org",
           "required": false,
           "default": null,
-          "description": "Target org alias for rollback"
+          "description": "Target org alias for the redeploy"
+        },
+        {
+          "flags": "--manifest <path>",
+          "name": "manifest",
+          "required": false,
+          "default": null,
+          "description": "Redeploy this archived manifest instead of the previous one"
+        },
+        {
+          "flags": "--confirm-org <alias>",
+          "name": "confirmOrg",
+          "required": false,
+          "default": null,
+          "description": "Required for a non-interactive redeploy to production: repeat the org alias"
         },
         {
           "flags": "--dry-run",

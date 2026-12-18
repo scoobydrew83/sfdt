@@ -172,17 +172,20 @@ Run pre-deployment validation checks.
 
 ## sfdt rollback
 
-Roll back a deployment to a target org.
+Redeploy previous manifest to a target org. The command name is kept, but it only deploys an archived
+`package.xml`; it does not restore earlier content and does not undo later deploys.
 
-**Usage**: `sfdt rollback [--org <alias>] [--json]`
+**Usage**: `sfdt rollback [--org <alias>] [--manifest <path>] [--confirm-org <alias>] [--json]`
 
 **Options**:
 | Flag | Description |
 |------|-------------|
 | `--org <alias>` | Target org alias (default: config.defaultOrg) |
+| `--manifest <path>` | Redeploy this archived manifest instead of the previous one |
+| `--confirm-org <alias>` | Required when the run is non-interactive and the org is production: repeat the org alias, or the command refuses. An org that is not listed as a sandbox or scratch org by `sf org list --json` (including one whose status cannot be read) counts as production |
 | `--json` | Emit structured JSON to stdout (CI mode) |
 
-**Environment**: Sets `SFDT_TARGET_ORG` to specified or default org.
+**Environment**: Sets `SFDT_TARGET_ORG` to specified or default org, `SFDT_ROLLBACK_MANIFEST` and `SFDT_CONFIRM_ORG`.
 
 **Script invoked**: `scripts/ops/rollback.sh`
 

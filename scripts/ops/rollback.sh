@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Rollback to a previous release manifest
-# Redeploys a previously archived package.xml to a target org
+# Redeploy previous manifest
+# Redeploys a previously archived package.xml to a target org. This does NOT
+# restore earlier content: a manifest names components, it does not carry their
+# earlier versions, so whatever the org holds for those components is redeployed
+# from the project's current source, and nothing deployed since is removed.
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${SCRIPT_DIR}/../utils/shared.sh"
@@ -19,6 +22,8 @@ DEPLOYED_DIR="${MANIFEST_DIR}/deployed"
 if [[ -z "$TARGET_ORG" ]]; then
     TARGET_ORG="${SFDT_DEFAULT_ORG:-}"
 fi
+SELECTED_OVERRIDE="${SFDT_ROLLBACK_MANIFEST:-}"
+CONFIRM_ORG="${SFDT_CONFIRM_ORG:-}"
 BACKUP_BEFORE_ROLLBACK="${SFDT_BACKUP_BEFORE_ROLLBACK:-true}"
 TIMESTAMP=$(date +"%Y%m%d_%H%M%S")
 BACKUP_DIR="${SFDT_LOG_DIR:-${SFDT_PROJECT_ROOT:-.}/logs}/rollback-backups"
@@ -26,7 +31,8 @@ BACKUP_DIR="${SFDT_LOG_DIR:-${SFDT_PROJECT_ROOT:-.}/logs}/rollback-backups"
 # jq is required for manifest parsing in shared.sh / rollback logic
 require_jq || exit 1
 
-print_header "Rollback Deployment: ${PROJECT_NAME}"
+print_header "Redeploy previous manifest: ${PROJECT_NAME}"
+print_warning "This redeploys a manifest. It does not restore earlier content and does not undo later deploys."
 if [[ -z "$TARGET_ORG" ]]; then
     # already checked above, this if block was redundant for the guard
     :
@@ -39,7 +45,7 @@ if [[ ! -d "$DEPLOYED_DIR" ]]; then
     exit 1
 fi
 
-# ── Step 2: List last 5 deployed manifests (sorted by version) ───────────────
+# ── Step 2: List last 5 deployed manifests (newest deploy last) ──────────────
 print_step "Scanning deployed manifests..."
 
 # Match every *.xml under deployed/. Source-dir deploys archive snapshots as
@@ -47,9 +53,77 @@ print_step "Scanning deployed manifests..."
 # releases archive as package-<version>.xml. A narrower glob (e.g. package*.xml)
 # silently skips the source-dir snapshots and aborts rollback even though
 # valid manifests exist on disk.
-mapfile -t MANIFESTS < <(
-    find "$DEPLOYED_DIR" -maxdepth 2 -name "*.xml" -type f | sort -V | tail -5
+#
+# *-destructiveChanges.xml files are archived next to the manifests but are not
+# manifests: redeploying one as a package.xml is wrong, so they are never
+# candidates. Order is by deploy time, not by version-sorting the names (a name
+# like package-1.10.xml sorts before package-1.9.xml by time but not by version,
+# and source-dir snapshots do not sort with named releases at all). The deploy
+# time is the commit that archived the file; a file git does not know falls back
+# to its modification time.
+deploy_time() {
+    local file="$1" t=""
+    t=$(git log -1 --format=%ct -- "$file" 2>/dev/null || true)
+    if [[ -z "$t" ]]; then
+        t=$(stat -c %Y "$file" 2>/dev/null || stat -f %m "$file" 2>/dev/null || echo 0)
+    fi
+    echo "$t"
+}
+
+# Sort "<time> <path>" lines by deploy time (oldest first). Equal times are
+# common: in a depth-1 clone (the actions/checkout default) every file has the
+# same commit time, so the tie-break decides which manifest is "previous".
+#
+# Ties are broken by `sort -V` on the path, the same version sort that
+# deployment-assistant.sh already relies on to list manifests. What it guarantees:
+#   - the trailing .xml is ignored, and the digit runs in a name compare as
+#     numbers, field by field, with a missing field counting as lower:
+#     1.9 < 1.9.1 < 1.9.1.1 < 1.9.2 < 1.10 < 2.0 < 2.0.1, for package-<version>.xml
+#     and rl-<version>-package.xml alike;
+#   - source-dir-YYYYMMDD_HHMMSS.xml snapshots order by their timestamp.
+# What it does not: across naming forms (package-*, rl-*, source-dir-*) a tie is
+# ordered by the text of the name (package- before rl- before source-dir-), which
+# says nothing about which was deployed later. Name the manifest with --manifest
+# when one directory mixes forms in a shallow clone.
+#
+# The paths are ranked once with plain `sort -V` (no key options, so the file
+# suffix is handled as sort -V handles file names), then the lines are sorted
+# numerically by time and rank. Output keeps the "<time> <path>" form.
+sort_by_time_then_version() {
+    local input ranked
+    input=$(cat)
+    [[ -z "$input" ]] && return 0
+    ranked=$(printf '%s\n' "$input" | cut -d ' ' -f 2- | LC_ALL=C sort -V | awk '{ print NR "\t" $0 }')
+    awk -F '\t' '
+        NR == FNR { rank[substr($0, length($1) + 2)] = $1; next }
+        { t = $0; sub(/ .*/, "", t); path = substr($0, length(t) + 2); printf "%s\t%s\t%s\n", t, rank[path], $0 }
+    ' <(printf '%s\n' "$ranked") <(printf '%s\n' "$input") \
+        | LC_ALL=C sort -t "$(printf '\t')" -k1,1n -k2,2n | cut -f 3-
+}
+
+MANIFESTS=()
+while IFS= read -r line; do
+    MANIFESTS+=("${line#* }")
+done < <(
+    while IFS= read -r f; do
+        printf '%s %s\n' "$(deploy_time "$f")" "$f"
+    done < <(find "$DEPLOYED_DIR" -maxdepth 2 -name "*.xml" ! -name "*-destructiveChanges.xml" -type f) \
+        | sort_by_time_then_version | tail -5
 )
+
+if [[ -n "$SELECTED_OVERRIDE" ]]; then
+    if [[ ! -f "$SELECTED_OVERRIDE" ]]; then
+        print_error "Manifest not found: ${SELECTED_OVERRIDE}"
+        exit 1
+    fi
+    case "$(basename "$SELECTED_OVERRIDE")" in
+        *destructiveChanges*.xml)
+            print_error "${SELECTED_OVERRIDE} is a destructiveChanges file, not a manifest. It is never redeployed as a package.xml."
+            exit 1
+            ;;
+    esac
+    MANIFESTS=("$SELECTED_OVERRIDE")
+fi
 
 if [[ ${#MANIFESTS[@]} -eq 0 ]]; then
     print_error "No deployed manifests (*.xml) found in ${DEPLOYED_DIR}/"
@@ -57,12 +131,14 @@ if [[ ${#MANIFESTS[@]} -eq 0 ]]; then
 fi
 
 echo ""
-print_info "Available manifests for rollback (last ${#MANIFESTS[@]}):"
+print_info "Manifests available to redeploy (last ${#MANIFESTS[@]}):"
 echo ""
 
-if [[ "$NON_INTERACTIVE" == "true" ]]; then
-    # Rollback means reverting to the PREVIOUS state, so prefer the second-most-recent
-    # manifest. Fall back to the only available one when nothing older exists.
+if [[ -n "$SELECTED_OVERRIDE" ]]; then
+    SELECTED_MANIFEST="$SELECTED_OVERRIDE"
+    print_info "Using the manifest named with --manifest: ${SELECTED_MANIFEST}"
+elif [[ "$NON_INTERACTIVE" == "true" ]]; then
+    # Prefer the second-most-recent deployed manifest as the "previous" one. Fall back to the only available one when nothing older exists.
     if [[ ${#MANIFESTS[@]} -ge 2 ]]; then
         SELECTED_MANIFEST="${MANIFESTS[-2]}"
         print_info "Non-interactive mode: auto-selected previous manifest: ${SELECTED_MANIFEST}"
@@ -71,7 +147,7 @@ if [[ "$NON_INTERACTIVE" == "true" ]]; then
         print_info "Non-interactive mode: only one manifest available, selecting: ${SELECTED_MANIFEST}"
     fi
 else
-    PS3=$'\nSelect manifest to rollback to (number): '
+    PS3=$'\nSelect manifest to redeploy (number): '
     select SELECTED_MANIFEST in "${MANIFESTS[@]}"; do
         if [[ -n "$SELECTED_MANIFEST" ]]; then
             break
@@ -120,49 +196,71 @@ else
     echo "  Total members: ${member_count}"
 fi
 
+# ── Step 4b: Production needs a named confirmation when nobody can be asked ───
+# Sandbox status comes from `sf org list --json`: its entries carry isSandbox
+# from the stored auth fields (`sf org display --json` never returns it). The
+# target is non-production only when it is listed as a sandbox, or as a scratch
+# org (always disposable, never production). Anything else counts as production:
+# an org not in the list, a failed or unparseable list, a missing jq result.
+ORG_KIND=$(sf org list --json --skip-connection-status 2>/dev/null | jq -r --arg o "$TARGET_ORG" '
+    [ (.result.nonScratchOrgs[]? | select(.isSandbox == true)),
+      (.result.scratchOrgs[]?) ]
+    | map(select(.alias == $o or .username == $o)) | if length > 0 then "nonprod" else "prod" end' 2>/dev/null || echo "")
+if [[ "$ORG_KIND" == "nonprod" ]]; then
+    TEST_LEVEL="NoTestRun"
+else
+    TEST_LEVEL="RunLocalTests"
+    if [[ "$NON_INTERACTIVE" == "true" && "$CONFIRM_ORG" != "$TARGET_ORG" ]]; then
+        print_error "\"${TARGET_ORG}\" looks like a production org (an org that is not listed as a sandbox or scratch org counts as production)."
+        print_error "A non-interactive redeploy to production needs --confirm-org ${TARGET_ORG} (the org alias, repeated)."
+        exit 1
+    fi
+fi
+
 # ── Step 5: Confirm before proceeding ────────────────────────────────────────
 echo ""
 print_warning "This will deploy ${SELECTED_MANIFEST} to org: ${TARGET_ORG}"
 if [[ "$NON_INTERACTIVE" == "true" ]]; then
-    print_info "Non-interactive mode: auto-confirming rollback."
+    print_info "Non-interactive mode: auto-confirming the redeploy."
 else
-    read -rp "Proceed with rollback? (y/N): " confirm
+    read -rp "Redeploy this manifest? (y/N): " confirm
     if [[ ! "$confirm" =~ ^[Yy]$ ]]; then
-        print_info "Rollback cancelled."
+        print_info "Redeploy cancelled."
         exit 0
     fi
 fi
 
-# ── Step 5b: Backup current org state ────────────────────────────────────────
+# ── Step 5b: Backup the org's current copy of the manifest's components ────────────────────────────────────────
 if [[ "$BACKUP_BEFORE_ROLLBACK" == "true" ]]; then
-    print_step "Creating pre-rollback backup of current org state..."
+    print_step "Creating pre-redeploy backup of the manifest components in the org..."
     BACKUP_PATH="${BACKUP_DIR}/pre_rollback_${TIMESTAMP}"
     mkdir -p "$BACKUP_PATH"
     if sf project retrieve start \
         --manifest "$SELECTED_MANIFEST" \
         --target-org "$TARGET_ORG" \
         --output-dir "$BACKUP_PATH" 2>/dev/null; then
-        print_success "Pre-rollback backup saved to: ${BACKUP_PATH}"
+        print_success "Pre-redeploy backup saved to: ${BACKUP_PATH}"
     else
-        print_warning "Pre-rollback backup failed — continuing with rollback"
+        print_warning "Pre-redeploy backup failed — continuing with the redeploy"
     fi
 fi
 
 # ── Step 6: Execute deployment ───────────────────────────────────────────────
 echo ""
-print_step "Deploying manifest to ${TARGET_ORG}..."
+print_step "Redeploying manifest to ${TARGET_ORG}..."
 
 if sf project deploy start \
     --manifest "$SELECTED_MANIFEST" \
     --target-org "$TARGET_ORG" \
+    --test-level "$TEST_LEVEL" \
     --wait 30; then
     echo ""
-    print_success "Rollback deployment succeeded."
+    print_success "Redeploy of the previous manifest succeeded (earlier content was not restored)."
     print_info "Manifest: ${SELECTED_MANIFEST}"
     print_info "Target org: ${TARGET_ORG}"
 else
     echo ""
-    print_error "Rollback deployment failed."
+    print_error "Redeploy of the previous manifest failed."
     print_info "Check deployment errors above and retry if needed."
     exit 1
 fi

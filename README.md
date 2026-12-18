@@ -8,8 +8,8 @@
 
 `@sfdt/cli` is the command-line core of the SFDT suite. It diagnoses org health and technical
 debt (audit, monitoring, drift, dependencies, permissions, coverage), groups that evidence
-under the AI-Readiness Index, and ships changes with preflight, testing and rollback. Pairs with
-the SFDT Chrome extension and the [VS Code extension](https://marketplace.visualstudio.com/items?itemName=sfdt.sfdt-devtools).
+under the AI-Readiness Index, and ships changes with preflight, testing and redeploy of a previous
+manifest. Pairs with the SFDT Chrome extension and the [VS Code extension](https://marketplace.visualstudio.com/items?itemName=sfdt.sfdt-devtools).
 
 📖 **[Read the docs at sfdt.dev →](https://sfdt.dev/)**  ·  [npm](https://www.npmjs.com/package/@sfdt/cli)  ·  [Usage guide](docs/USAGE.md)
 
@@ -33,7 +33,7 @@ the SFDT Chrome extension and the [VS Code extension](https://marketplace.visual
 - Parallel Apex test execution with configurable coverage enforcement
 - Code and test quality analysis with AI-powered fix plans
 - Pre-release validation checklist (`sfdt preflight`)
-- Deployment rollback with pre-rollback org state backup
+- Redeploy previous manifest (`sfdt rollback`) with a pre-redeploy backup of the org's copy of the components
 - Post-deploy smoke testing
 - Org metadata drift detection
 - **Multi-package project support** — scope manifests and deploys to individual `packageDirectories` with `--package` and `--name`; deploy source folders directly with `--source-dir`
@@ -125,7 +125,7 @@ command registry so it can never drift — lives at
 By area:
 
 - **Deploy & release** — smart git-delta deploys with overwrite protection and automatic
-  test-level selection, preflight validation, rollback with pre-rollback backup, smoke tests,
+  test-level selection, preflight validation, redeploy previous manifest with a pre-redeploy backup, smoke tests,
   release manifests + AI release notes, CI pipeline generation for four providers, and
   PR decoration.
 - **Metadata & source** — incremental pull with a SQLite delta cache, drift detection,

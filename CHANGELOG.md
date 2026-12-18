@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **`sfdt rollback` is called what it is: redeploy previous manifest.** The command name stays, but
+  its help, `docs/USAGE.md`, the `sfdt_rollback` MCP tool description and the `sf-deploy` and
+  `sfdt-cli` skills now say that it deploys an archived `package.xml`, does not restore earlier
+  content and does not undo later deploys. The README and `sfdt-cli` skill introductions, the
+  `docs/MCP.md` heading ("Deployment & Redeploy") and the deployment assistant's missing-snapshot
+  warning no longer list rollback as a capability.
+- **`sfdt rollback` has `--manifest <path>` and `--confirm-org <alias>`.** The MCP tool `sfdt_rollback`
+  takes `org`, `manifest` and `confirmOrg`; before, it could not name an org at all.
+- **`sfdt rollback` passes an explicit `--test-level`:** `RunLocalTests` for production,
+  `NoTestRun` for a sandbox or scratch org (as listed by `sf org list --json`).
+
+
 ### Removed
 
 - **The bundled Salesforce MCP client and the `mcp.enabled` / `mcp.salesforce.*` config keys**
@@ -22,6 +36,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   question started `sf mcp start`, which is not a Salesforce CLI command. New `.sfdt/config.json`
   files no longer get `mcp.enabled` or `mcp.salesforce`; `mcp.parking` is unchanged.
 ### Fixed
+
+- **`sfdt rollback` candidates.** `*-destructiveChanges.xml` files archived next to the manifests are
+  no longer offered or auto-selected (redeploying one as a `package.xml` was wrong), and manifests
+  are ordered by deploy time, not by a version sort of their file names; manifests with the same
+  deploy time (a shallow clone) are ordered by `sort -V` on their paths, so `package-1.9.xml` precedes
+  `package-1.9.1.xml`, which precedes `package-1.10.xml` (the same for `rl-<version>-package.xml`), and
+  `source-dir-*` snapshots follow their timestamp. Tied files of different naming forms are ordered by
+  name (`package-`, `rl-`, `source-dir-`), not by when they were deployed.
+  A `*destructiveChanges*.xml` file named with `--manifest` is refused.
+- **`sfdt rollback` to production needs a named confirmation when non-interactive.** The run
+  refuses unless `--confirm-org` repeats the org alias. Sandbox status is read from `sf org list --json`
+  (`sf org display` never returns it); sandboxes and scratch orgs need no confirmation, and an org
+  that is not listed as one, or whose status cannot be read, counts as production. The dashboard
+  no longer takes `SFDT_CONFIRM_ORG` or `SFDT_ROLLBACK_MANIFEST` from its environment.
 
 - **Agent skills and docs name current Salesforce CLI commands.** `sf-deploy` and `sf-test`
   use `sf apex run test` (was the retired `sf apex test run`); `sf-flow-review` falls back to

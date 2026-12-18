@@ -13,7 +13,7 @@ triggers:
 
 # sfdt CLI — Salesforce DevTools
 
-`@sfdt/cli` is a Node.js CLI that wraps Salesforce DX workflows into opinionated, configurable commands. It handles deployment (including smart delta deploys), testing, quality analysis, release management, metadata pulls, rollback, drift detection, org health audits and monitoring, documentation generation, data seeding, scratch-org pooling, notifications, and AI-powered code review for any Salesforce DX project. It also ships a web dashboard (`sfdt ui`), an MCP server (`sfdt mcp`), a VS Code extension, and an `sf` CLI plugin (`sf sfdt <command>`).
+`@sfdt/cli` is a Node.js CLI that wraps Salesforce DX workflows into opinionated, configurable commands. It handles deployment (including smart delta deploys), testing, quality analysis, release management, metadata pulls, redeploy of a previous manifest (`sfdt rollback`, which does not restore earlier content), drift detection, org health audits and monitoring, documentation generation, data seeding, scratch-org pooling, notifications, and AI-powered code review for any Salesforce DX project. It also ships a web dashboard (`sfdt ui`), an MCP server (`sfdt mcp`), a VS Code extension, and an `sf` CLI plugin (`sf sfdt <command>`).
 
 ## How sfdt works
 
@@ -33,7 +33,7 @@ User runs command → Load .sfdt/ config → Set SFDT_* env vars → Execute she
 |---------|-------------|
 | `sfdt deploy [--managed] [--smart] [--source-dir <path>]` | Deploy to an org; `--smart` computes a git delta with smart test selection; `--source-dir` deploys a folder without a manifest |
 | `sfdt preflight [--strict]` | Pre-deployment validation gates |
-| `sfdt rollback [--org <alias>] [--json]` | Roll back a deployment |
+| `sfdt rollback [--org <alias>] [--manifest <path>] [--confirm-org <alias>] [--json]` | Redeploy previous manifest (does not restore earlier content; production needs `--confirm-org` when non-interactive) |
 | `sfdt smoke [--org <alias>]` | Post-deploy smoke tests |
 | `sfdt manifest [--package <name\|all>] [--name <label>] [--destructive <path>]` | Generate scoped `package.xml` (and destructive manifest) from git diff |
 | `sfdt release [--package <name\|all>] [--name <label>]` | Release manifest + optional AI release notes |

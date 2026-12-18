@@ -15,13 +15,13 @@ triggers:
 
 Handles Salesforce CLI (sf) deployment operations for a Salesforce DX project. Use the `sf` CLI, not the deprecated `sfdx` commands. Paths below use `force-app/main/default`; substitute the `packageDirectories` from `sfdx-project.json`.
 
-If the project uses the sfdt CLI (`.sfdt/` directory present), prefer its deployment flow — it adds preflight checks, delta computation, smart test selection, and rollback:
+If the project uses the sfdt CLI (`.sfdt/` directory present), prefer its deployment flow — it adds preflight checks, delta computation, and smart test selection:
 
 ```bash
 sfdt preflight              # pre-deploy validation gates
 sfdt deploy --smart         # delta deploy: only changed metadata, minimal safe test level
 sfdt deploy --smart --dry-run   # validate-only
-sfdt rollback               # roll back a deployment
+sfdt rollback               # redeploy previous manifest; does not restore earlier content
 ```
 
 Use the raw `sf` commands below when sfdt is not configured or for one-off operations.
@@ -58,7 +58,7 @@ before each of these steps, stating the org alias and what will change:
 ```
 
 Never deploy straight to production without a passing validation, and never add
-`--pre-destructive-changes` / `--post-destructive-changes` or run `sfdt rollback`
+`--pre-destructive-changes` / `--post-destructive-changes` or run `sfdt rollback` (redeploy previous manifest; it does not restore earlier content)
 against production without a fresh confirmation for that step.
 
 ## Common Deployment Commands

@@ -119,7 +119,7 @@ Performs a dry-run metadata deployment on Salesforce.
 
 ---
 
-### 2. Deployment & Rollback (Safety Guarded)
+### 2. Deployment & Redeploy (Safety Guarded)
 
 > [!CAUTION]
 > Dangerous and modifying operations require passing `confirmExecution: true` as an explicit safety gate. If omitted or set to false, the tool will return a validation error and abort execution.
@@ -158,8 +158,11 @@ Promotes a previously validated metadata validation job.
   * `confirmExecution` (boolean, required): Set to `true` to acknowledge authorization.
 
 #### `sfdt_rollback`
-Rolls back the last successful deployment using state backups.
+Redeploy previous manifest: deploys an archived `package.xml` to the org. It does not restore earlier content and does not undo later deploys.
 * **Arguments:**
+  * `org` (string, optional): Org alias to redeploy to. Defaults to `config.defaultOrg`.
+  * `manifest` (string, optional): Archived manifest to redeploy. Defaults to the previous deployed manifest.
+  * `confirmOrg` (string, optional): Required when the org is production: repeat the org alias. An org not listed as a sandbox or scratch org by `sf org list` (or whose status cannot be read) counts as production; sandboxes and scratch orgs need no confirmation. The deploy uses `NoTestRun` for sandbox and scratch orgs and `RunLocalTests` otherwise.
   * `confirmExecution` (boolean, required): Set to `true` to acknowledge authorization.
 
 ---

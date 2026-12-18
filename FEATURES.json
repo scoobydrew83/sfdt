@@ -100,8 +100,8 @@
         "U030: npx vitest run -t \"U030:\" runs at least one test and passes",
         "U031: npx vitest run -t \"U031:\" runs at least one test and passes"
       ],
-      "passes": false,
-      "evidence": ""
+      "passes": true,
+      "evidence": "2026-12-18: verified on branch claude/build-n5-rollback-wording at 58de368684316de92773b637ccc64c62e49809f1 by an independent verifier (round 3). Tests in test/lib/rollback-redeploy.test.js and test/lib/mcp-server.test.js. U032 pass; U033 pass; U049 pass; U030 pass; U031 pass: each id's tests (npx vitest run -t \"<id>:\") pass on the branch (34 in all) and the failing-first ones fail on develop. npm test 6570 passed, lint, check:all-contracts, build:plugin, test:vscode and the skills validation pass. No org check applies."
     },
     {
       "id": "F-N6",

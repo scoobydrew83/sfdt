@@ -798,6 +798,33 @@ describe('SfdtMcpServer', () => {
       expect(result.content[0].text).toContain('rollbackStatus');
     });
 
+    it('U032: sfdt_rollback is described as a redeploy of the previous manifest and takes org, manifest and confirmOrg', () => {
+      const tool = TOOLS.find((t) => t.name === 'sfdt_rollback');
+      expect(tool.description.toLowerCase()).toContain('redeploy');
+      expect(tool.description.toLowerCase()).toContain('previous manifest');
+      expect(tool.description).not.toMatch(/backup snapshot/i);
+      expect(tool.description).toMatch(/does not restore/i);
+      expect(Object.keys(tool.inputSchema.properties)).toEqual(
+        expect.arrayContaining(['org', 'manifest', 'confirmOrg', 'confirmExecution']),
+      );
+      expect(tool.inputSchema.required).toEqual(['confirmExecution']);
+    });
+
+    it('U032: sfdt_rollback passes the org, manifest and org confirmation to the CLI', async () => {
+      execa.mockResolvedValueOnce({ exitCode: 0, stdout: JSON.stringify({ ok: true }), stderr: '' });
+      await callTool('sfdt_rollback', {
+        confirmExecution: true,
+        org: 'prod',
+        manifest: 'manifest/release/deployed/package-1.0.xml',
+        confirmOrg: 'prod',
+      });
+      const cliArgs = execa.mock.calls.at(-1)[1];
+      expect(cliArgs).toEqual(expect.arrayContaining(['rollback', '--json']));
+      expect(cliArgs).toEqual(expect.arrayContaining(['--org', 'prod']));
+      expect(cliArgs).toEqual(expect.arrayContaining(['--manifest', 'manifest/release/deployed/package-1.0.xml']));
+      expect(cliArgs).toEqual(expect.arrayContaining(['--confirm-org', 'prod']));
+    });
+
     it('executes sfdt_get_parked_result tool', async () => {
       const result = await callTool('sfdt_get_parked_result', { ref: 'parked://uuid' });
       expect(getParkedResult).toHaveBeenCalledWith('parked://uuid', expect.anything());
