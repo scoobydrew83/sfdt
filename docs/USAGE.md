@@ -963,6 +963,7 @@ sfdt notify snapshot --type monitor        # push the latest monitor snapshot
 | `--version <ver>` | Version label to include in the notification |
 | `--org <alias>` | Org alias to display (defaults to `config.defaultOrg`) |
 | `--message <msg>` | Custom message body |
+| `--json` | Print only a JSON envelope on stdout (no human text), for `snapshot` and for every lifecycle event. Success: `{ status: 0, result: { type, org, severity, attempted, sent, failed }, warnings }`; `type` is `audit`/`monitor` for a snapshot and the event name otherwise, and `severity` is `null` for a lifecycle event. `attempted` and `sent` list channel names; `failed` lists `{ channel, error }`. If any channel fails, notifications are not configured, there is no snapshot or the event is unknown, the output is an error envelope (`status` 1) and the exit code is 1; for a failed send its `data` holds the same summary. Each `error` is a short classified reason (for example `http 404`, `dns lookup failed`, `recipient rejected`): it never copies a response body or SMTP reply, and the channel's own webhook URL, header values, SMTP host, user and password, and sender and recipient addresses are masked from it (whole values of four characters or more, parts such as path segments of six or more). Channel names are printed as configured. |
 
 **Setup:** Channels are configured under the `notifications` block (`enabled` + a `channels[]` array). Each channel has an `events` filter and a `severityThreshold` that decides whether a given snapshot/event is loud enough to send. Channel secrets are referenced **by env-var NAME** (`webhookUrlEnv`, `headersEnv`, the SMTP `*Env` keys) — never inline.
 
@@ -978,6 +979,8 @@ For a webhook that requires authentication, use `headersEnv` — it maps a heade
 ```
 
 `headersEnv` wins over a literal `headers` entry of the same name. If a named env var is unset, that channel fails with an error naming the variable rather than sending the request unauthenticated.
+
+A webhook URL must be a full `http://` or `https://` URL; any other value fails that channel before a request is made, with `webhook URL is not a valid http(s) URL`. When a channel fails, the human output shows the underlying error with that channel's own URL, header values, SMTP host, user and password, and addresses replaced by `[redacted]` (with the same length limits); text a remote service sent back (a response body, an SMTP reply) is otherwise shown as received.
 
 ```json
 {

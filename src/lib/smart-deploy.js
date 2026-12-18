@@ -16,21 +16,13 @@ import { defaultApiVersion } from './api-version-default.js';
 
 export const DEFAULT_IMPACTING_TYPES = ['ApexClass', 'ApexTrigger', 'Flow'];
 
-/** API version that introduced RunRelevantTests as a beta (Spring '26). */
-export const RELEVANT_TESTS_BETA_API = 66;
 /**
- * API version at which RunRelevantTests is treated as GA. Verified 2026-07:
- * still Beta as of Summer '26 (API 67, now GA as a platform) — the Summer '26
- * release notes carry no RunRelevantTests GA announcement, so the platform
- * release GA'ing does NOT mean this feature did. Spring '27 (API 68) is the
- * earliest release it could GA, so that remains the projected value — adjust
- * (likely down to 67) only once Salesforce publishes an actual GA note. GA
- * detection is what drops the non-prod gate: an opted-in project
- * (`deployment.smart.useRelevantTests`) whose `sourceApiVersion` is at or past
- * this version may use RunRelevantTests on production deploys too (below it,
- * prod always falls back to RunLocalTests).
+ * API version that introduced RunRelevantTests as a beta (Spring '26). The test
+ * level stays Beta: it is opt-in (`deployment.smart.useRelevantTests`) and never
+ * used for production, whatever the project's API version. There is no GA switch
+ * here; add one only when Salesforce announces GA.
  */
-export const RELEVANT_TESTS_GA_API = 68;
+export const RELEVANT_TESTS_BETA_API = 66;
 
 function diffPathsForConfig(config) {
   const sourcePath = config.defaultSourcePath || 'force-app/main/default';
@@ -279,10 +271,8 @@ export async function runTestForHintsCheck(projectRoot, config) {
 /**
  * Choose the test level for a delta deploy.
  *
- * - Production (or downgrade disabled) → RunLocalTests, never skipped —
- *   except when `useRelevantTests` is opted in AND `relevantTestsGa` says the
- *   feature is GA (see `RELEVANT_TESTS_GA_API`), in which case Salesforce's
- *   own server-side selection (RunRelevantTests) is allowed on production.
+ * - Production (or downgrade disabled) → RunLocalTests, never skipped.
+ *   RunRelevantTests is Beta and is never used here.
  * - No impacting metadata changed → NoTestRun.
  * - Only Apex *test* classes changed → RunSpecifiedTests (those tests).
  * - Any other impacting change (non-test Apex, triggers, flows) → RunLocalTests,
@@ -296,13 +286,9 @@ export function selectTestLevel(
     downgradeTestsOnNonProd = true,
     isProd = false,
     useRelevantTests = false,
-    relevantTestsGa = false,
   } = {},
 ) {
   if (isProd || !downgradeTestsOnNonProd) {
-    if (useRelevantTests && relevantTestsGa) {
-      return { testLevel: 'RunRelevantTests', tests: [], reason: 'relevant tests (GA)' };
-    }
     return { testLevel: 'RunLocalTests', tests: [], reason: isProd ? 'production deploy' : 'test downgrade disabled' };
   }
   const impacted = Object.keys(additive).filter((t) => impactingTypes.includes(t));
@@ -317,11 +303,7 @@ export function selectTestLevel(
     return { testLevel: 'RunSpecifiedTests', tests: testClasses, reason: 'only Apex test classes changed' };
   }
   if (useRelevantTests) {
-    return {
-      testLevel: 'RunRelevantTests',
-      tests: [],
-      reason: relevantTestsGa ? 'relevant tests (GA)' : 'relevant tests (beta)',
-    };
+    return { testLevel: 'RunRelevantTests', tests: [], reason: 'relevant tests (beta)' };
   }
   return { testLevel: 'RunLocalTests', tests: [], reason: `impacting types changed: ${impacted.join(', ')}` };
 }
@@ -378,17 +360,14 @@ export async function prepareSmartDeploy({
   const impactingTypes = smart.impactingTypes || DEFAULT_IMPACTING_TYPES;
   const downgradeTestsOnNonProd = smart.downgradeTestsOnNonProd !== false;
   // RunRelevantTests requires API 66+ (Spring '26 beta); below that, fall back
-  // silently. GA detection is API-version based: at RELEVANT_TESTS_GA_API and
-  // later the non-prod gate is dropped inside selectTestLevel.
+  // silently. It is Beta, so selectTestLevel never uses it for production.
   const apiNumber = parseFloat(apiVersion);
   const useRelevantTests = smart.useRelevantTests === true && apiNumber >= RELEVANT_TESTS_BETA_API;
-  const relevantTestsGa = apiNumber >= RELEVANT_TESTS_GA_API;
   const selection = selectTestLevel(additive, {
     impactingTypes,
     downgradeTestsOnNonProd,
     isProd,
     useRelevantTests,
-    relevantTestsGa,
   });
   const { testLevel, reason } = selection;
   let { tests } = selection;

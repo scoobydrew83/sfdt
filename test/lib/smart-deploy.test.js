@@ -30,8 +30,8 @@ import {
   runTestForHintsCheck,
   prepareSmartDeploy,
   RELEVANT_TESTS_BETA_API,
-  RELEVANT_TESTS_GA_API,
 } from '../../src/lib/smart-deploy.js';
+import * as smartDeployModule from '../../src/lib/smart-deploy.js';
 
 const config = { defaultSourcePath: 'force-app/main/default', packageDirectories: [{ path: 'force-app/main/default' }] };
 
@@ -127,31 +127,31 @@ describe('selectTestLevel', () => {
     expect(r.tests).toEqual([]);
   });
 
-  it('never emits RunRelevantTests for production while beta (no GA)', () => {
+  it('never emits RunRelevantTests for production (Beta)', () => {
     const r = selectTestLevel({ ApexClass: ['Foo'] }, { isProd: true, useRelevantTests: true });
     expect(r.testLevel).toBe('RunLocalTests');
   });
 
-  it('allows RunRelevantTests on production once GA is detected', () => {
-    const r = selectTestLevel(
+  it('U004: has no version-projected GA switch for RunRelevantTests', () => {
+    expect(smartDeployModule.RELEVANT_TESTS_GA_API).toBeUndefined();
+    // A stale caller passing the old flag must not unlock production.
+    const prod = selectTestLevel(
       { ApexClass: ['Foo'] },
       { isProd: true, useRelevantTests: true, relevantTestsGa: true },
     );
-    expect(r.testLevel).toBe('RunRelevantTests');
-    expect(r.reason).toContain('GA');
-  });
-
-  it('GA alone (no opt-in) keeps RunLocalTests on production', () => {
-    const r = selectTestLevel({ ApexClass: ['Foo'] }, { isProd: true, relevantTestsGa: true });
-    expect(r.testLevel).toBe('RunLocalTests');
-  });
-
-  it('GA + opt-in also overrides downgradeTestsOnNonProd=false', () => {
-    const r = selectTestLevel(
+    expect(prod.testLevel).toBe('RunLocalTests');
+    const noDowngrade = selectTestLevel(
       { ApexClass: ['Foo'] },
       { isProd: false, downgradeTestsOnNonProd: false, useRelevantTests: true, relevantTestsGa: true },
     );
+    expect(noDowngrade.testLevel).toBe('RunLocalTests');
+  });
+
+  it('U004: the non-prod reason says beta, never GA', () => {
+    const r = selectTestLevel({ ApexClass: ['Foo'] }, { isProd: false, useRelevantTests: true, relevantTestsGa: true });
     expect(r.testLevel).toBe('RunRelevantTests');
+    expect(r.reason).toContain('beta');
+    expect(r.reason).not.toContain('GA');
   });
 
   it('keeps the more-minimal branches when opted in', () => {
@@ -179,6 +179,13 @@ describe('prepareSmartDeploy useRelevantTests API gate', () => {
     const cfg = { ...config, sourceApiVersion: '66.0', deployment: { smart: { useRelevantTests: true } } };
     const prep = await prepareSmartDeploy({ base: 'main', projectRoot: '/p', config: cfg });
     expect(prep.testLevel).toBe('RunRelevantTests');
+  });
+
+  it('U004: a production deploy stays on RunLocalTests even on a project at API 68 or later', async () => {
+    mockApexDiff();
+    const cfg = { ...config, sourceApiVersion: '68.0', deployment: { smart: { useRelevantTests: true } } };
+    const prep = await prepareSmartDeploy({ base: 'main', projectRoot: '/p', config: cfg, isProd: true });
+    expect(prep.testLevel).toBe('RunLocalTests');
   });
 
   it('falls back to RunLocalTests when sourceApiVersion < 66', async () => {

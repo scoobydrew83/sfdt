@@ -31,3 +31,6 @@
 {"type":"verdict","timestamp":"2026-12-18T06:03:13.594Z","status":"fail","summary":{"phase":"N10 sfdt doctor checks what sfdt depends on","verdict":"FAIL","criteriaCount":3}}
 {"type":"verdict","timestamp":"2026-12-18T06:16:58.303Z","status":"fail","summary":{"phase":"N10 sfdt doctor checks what sfdt depends on","verdict":"FAIL","criteriaCount":3}}
 {"type":"verdict","timestamp":"2026-12-18T06:34:10.947Z","status":"pass","summary":{"phase":"N10 sfdt doctor checks what sfdt depends on","verdict":"PASS","criteriaCount":3}}
+{"type":"verdict","timestamp":"2026-12-18T06:38:14.661Z","status":"fail","summary":{"phase":"N11 Small MCP safety fixes","verdict":"FAIL","criteriaCount":3}}
+{"type":"verdict","timestamp":"2026-12-18T06:51:11.912Z","status":"fail","summary":{"phase":"N11 Small MCP safety fixes","verdict":"FAIL","criteriaCount":3}}
+{"type":"verdict","timestamp":"2026-12-18T07:43:10.675Z","status":"pass","summary":{"phase":"N11 Small MCP safety fixes","verdict":"PASS","criteriaCount":3}}

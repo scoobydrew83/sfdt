@@ -253,7 +253,7 @@ Detect metadata drift between local source and a target org.
 
 Send a notification through the configured channels (Slack, MS Teams, Google Chat, generic webhook, Grafana Loki, email).
 
-**Usage**: `sfdt notify <event> [--version <ver>] [--org <alias>] [--message <msg>]`
+**Usage**: `sfdt notify <event> [--version <ver>] [--org <alias>] [--message <msg>] [--json]`
 
 **Arguments**:
 | Argument | Required | Description |
@@ -267,6 +267,7 @@ Send a notification through the configured channels (Slack, MS Teams, Google Cha
 | `--org <alias>` | Org alias to include in notification |
 | `--message <msg>` | Custom message text |
 | `--type audit\|monitor` | With the `snapshot` event: which latest snapshot to dispatch |
+| `--json` | Print a JSON envelope only, for any event (channels attempted, sent, failed with a short classified reason that never quotes a response body or the channel's URL, header values, SMTP credentials or addresses) |
 
 **Requirements**: `notifications.enabled` with at least one entry in `notifications.channels[]`. Channel secrets are referenced by env-var **name** (`webhookUrlEnv`, SMTP `*Env`) — never stored inline. The legacy `notifications.slack.webhookUrl` shape is still honoured for back-compat.
 

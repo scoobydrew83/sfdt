@@ -114,7 +114,7 @@ Performs a dry-run metadata deployment on Salesforce.
 * **Arguments:**
   * `targetOrg` (string, required): Org alias.
   * `manifest` (string, optional): Path to package.xml manifest.
-  * `testLevel` (enum, optional): `NoTestRun` | `RunSpecifiedTests` | `RunLocalTests` | `RunAllTestsInOrg`.
+  * `testLevel` (enum, optional): `NoTestRun` | `RunSpecifiedTests` | `RunLocalTests` | `RunAllTestsInOrg` | `RunRelevantTests`. `RunRelevantTests` is Beta, and Salesforce material advises against it in production pipelines; prefer `RunLocalTests` for production.
   * `testClasses` (array of strings, optional): Specific test classes to execute.
 
 ---
@@ -145,7 +145,7 @@ Performs a full metadata deployment to the target org.
 * **Arguments:**
   * `targetOrg` (string, required): Org alias.
   * `manifest` (string, optional): Path to package.xml manifest.
-  * `testLevel` (enum, optional): Test level.
+  * `testLevel` (enum, optional): Test level. `RunRelevantTests` is Beta, and Salesforce material advises against it in production pipelines; smart deploy never uses it for production. Prefer `RunLocalTests` for production.
   * `testClasses` (array of strings, optional): Apex test classes.
   * `destructiveTiming` (enum, optional): `pre` | `post` | `none` | `only`.
   * `confirmExecution` (boolean, required): Set to `true` to acknowledge authorization.
@@ -164,6 +164,16 @@ Redeploy previous manifest: deploys an archived `package.xml` to the org. It doe
   * `manifest` (string, optional): Archived manifest to redeploy. Defaults to the previous deployed manifest.
   * `confirmOrg` (string, optional): Required when the org is production: repeat the org alias. An org not listed as a sandbox or scratch org by `sf org list` (or whose status cannot be read) counts as production; sandboxes and scratch orgs need no confirmation. The deploy uses `NoTestRun` for sandbox and scratch orgs and `RunLocalTests` otherwise.
   * `confirmExecution` (boolean, required): Set to `true` to acknowledge authorization.
+
+#### `sfdt_notify`
+Sends the latest audit or monitor snapshot to the configured notification channels (Slack, Teams, Google Chat, email, webhook). **Mutating: requires `confirmExecution`.** The snapshot is an org report and it leaves the machine.
+* **Arguments:**
+  * `type` (enum, optional): `audit` | `monitor` (default `monitor`).
+  * `confirmExecution` (boolean, **required**): Set to `true` to acknowledge that the snapshot is published to external channels.
+
+Runs `sfdt notify snapshot --json` and returns its `result`: `{ type, org, severity, attempted, sent, failed }`, where `attempted` and `sent` list channel names and `failed` lists `{ channel, error }`. If a channel fails or notifications are not configured, it returns the command's error envelope (`status`, `message`, and for a failed send `data` with the same summary). If the output is not JSON (the command could not start), it returns `{ exitCode, stdout, stderr }` unfiltered.
+
+Each `failed[].error` is a short classified reason such as `http 404`, `http 307 redirect refused`, `dns lookup failed`, `timed out`, `tls error`, `recipient rejected`, `smtp authentication failed` or `webhook URL is not a valid http(s) URL`. It is built from fixed words, status numbers and error codes, never from a response body, SMTP reply or resolver message, and every value the channel resolved (webhook URL and its host and path, header values, SMTP host, user and password, sender and recipient addresses; whole values of four characters or more, and parts such as path segments of six or more) is masked from it. Not covered: channel names are returned as configured, and the `message` of a configuration error can name local file paths.
 
 ---
 

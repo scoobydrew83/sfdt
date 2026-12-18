@@ -177,11 +177,12 @@
     {
       "name": "sfdt_notify",
       "description": "Send the latest audit or monitor snapshot to configured notification channels (Slack/Teams/Google Chat/email/webhook), applying each channel's event filter and severity threshold. Run an audit/monitor first so a snapshot exists.",
-      "confirmExecution": false,
+      "confirmExecution": true,
       "internal": false,
       "inputProperties": [
         "projectRoot",
-        "type"
+        "type",
+        "confirmExecution"
       ]
     },
     {

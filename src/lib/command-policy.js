@@ -8,7 +8,9 @@
  *                    installs). Read-only analysis that writes regenerable
  *                    output files (manifest, docs, quality reports) is NOT
  *                    mutating. Additive external posts (notifications, PR
- *                    comments) are recorded in `sideEffects` instead.
+ *                    comments) keep the command `mutating: false` and are noted
+ *                    in `sideEffects`; the MCP tool that sends them is still
+ *                    `mutating: true` and gated by confirmExecution.
  * - requiresProject: needs an initialized .sfdt project to run.
  * - requiresOrg:     needs a resolvable org (--org or defaultOrg) for its
  *                    primary path.
@@ -164,10 +166,10 @@ export const COMMAND_POLICY = {
     sideEffects: 'sends notifications to configured channels',
     requiresProject: true,
     requiresOrg: false,
-    supportsJson: false,
+    supportsJson: true,
     docsCategory: 'org-health',
     surfaces: { gui: true, vscode: true, chrome: false },
-    mcpTools: { sfdt_notify: { mutating: false } },
+    mcpTools: { sfdt_notify: { mutating: true } },
   },
   drift: {
     mutating: false,

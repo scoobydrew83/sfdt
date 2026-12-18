@@ -201,8 +201,8 @@
         "U004: npx vitest run -t \"U004:\" runs at least one test and passes",
         "U160: npx vitest run -t \"U160:\" runs at least one test and passes"
       ],
-      "passes": false,
-      "evidence": ""
+      "passes": true,
+      "evidence": "2026-12-18: verified on branch claude/build-n11-mcp-safety at 08f6d89e4c3f023bc917780a72afae2f561aa740 by an independent verifier (round 3). Tests in test/lib/mcp-server.test.js, test/lib/notifier.test.js, test/commands/notify-json.test.js, test/commands/notify-json-secrets.test.js and test/lib/smart-deploy.test.js. U161 pass (31 tests); U004 pass (3 tests); U160 pass (2 tests): npx vitest run -t \"<id>:\" passes on the branch and the failing-first tests fail on develop. The notify --json and MCP output was probed with placeholder secrets across every channel type and error source; none appeared. npm test 6581 passed, lint, check:all-contracts, build:plugin and the skills validation pass. No org check applies."
     },
     {
       "id": "F-N12",

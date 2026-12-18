@@ -1222,6 +1222,13 @@
           "required": false,
           "default": "monitor",
           "description": "For the \"snapshot\" event: audit | monitor"
+        },
+        {
+          "flags": "--json",
+          "name": "json",
+          "required": false,
+          "default": null,
+          "description": "Emit the result as a JSON envelope (channels attempted, sent, failed)"
         }
       ],
       "subcommands": [],
@@ -1229,7 +1236,7 @@
       "sideEffects": "sends notifications to configured channels",
       "requiresProject": true,
       "requiresOrg": false,
-      "supportsJson": false,
+      "supportsJson": true,
       "docsCategory": "org-health",
       "surfaces": {
         "cli": true,
@@ -1241,7 +1248,7 @@
       "mcpTools": [
         {
           "name": "sfdt_notify",
-          "mutating": false
+          "mutating": true
         }
       ],
       "source": "src/commands/notify.js"

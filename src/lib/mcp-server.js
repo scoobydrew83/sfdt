@@ -119,7 +119,7 @@ export const TOOLS = [
       properties: {
         manifest: { type: 'string', description: 'Path to package.xml manifest.' },
         targetOrg: { type: 'string', description: 'Org alias.' },
-        testLevel: { type: 'string', enum: ['NoTestRun', 'RunSpecifiedTests', 'RunLocalTests', 'RunAllTestsInOrg', 'RunRelevantTests'] },
+        testLevel: { type: 'string', enum: ['NoTestRun', 'RunSpecifiedTests', 'RunLocalTests', 'RunAllTestsInOrg', 'RunRelevantTests'], description: 'Test level. RunRelevantTests is Beta, and Salesforce material advises against it in production pipelines; prefer RunLocalTests for production.' },
         testClasses: { type: 'array', items: { type: 'string' }, description: 'Specific test classes to run.' }
       },
       required: ['targetOrg']
@@ -137,7 +137,7 @@ export const TOOLS = [
       properties: {
         manifest: { type: 'string', description: 'Path to package.xml manifest (ignored when smart=true).' },
         targetOrg: { type: 'string', description: 'Org alias.' },
-        testLevel: { type: 'string', enum: ['NoTestRun', 'RunSpecifiedTests', 'RunLocalTests', 'RunAllTestsInOrg', 'RunRelevantTests'] },
+        testLevel: { type: 'string', enum: ['NoTestRun', 'RunSpecifiedTests', 'RunLocalTests', 'RunAllTestsInOrg', 'RunRelevantTests'], description: 'Test level. RunRelevantTests is Beta, and Salesforce material advises against it in production pipelines; prefer RunLocalTests for production.' },
         testClasses: { type: 'array', items: { type: 'string' }, description: 'Specific test classes to run.' },
         destructiveTiming: { type: 'string', enum: ['pre', 'post', 'none', 'only'] },
         smart: { type: 'boolean', description: 'Smart delta deploy: only metadata changed between deltaBase and deltaHead, with smart test selection.' },
@@ -276,12 +276,14 @@ export const TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
-        type: { type: 'string', enum: ['audit', 'monitor'], description: 'Which snapshot to send (default: monitor).' }
-      }
+        type: { type: 'string', enum: ['audit', 'monitor'], description: 'Which snapshot to send (default: monitor).' },
+        confirmExecution: { type: 'boolean', description: 'Required. Sending publishes an org snapshot to external channels.' }
+      },
+      required: ['confirmExecution']
     },
     examples: [
-      { description: 'Send the latest monitor snapshot to configured channels', input: { type: 'monitor' } },
-      { description: 'Send the audit snapshot instead', input: { type: 'audit' } }
+      { description: 'Send the latest monitor snapshot to configured channels', input: { type: 'monitor', confirmExecution: true } },
+      { description: 'Send the audit snapshot instead', input: { type: 'audit', confirmExecution: true } }
     ]
   },
   {
@@ -1918,11 +1920,21 @@ export class SfdtMcpServer {
       }
 
       case 'sfdt_notify': {
+        if (!args.confirmExecution) {
+          throw new Error('Sending a notification publishes an org snapshot to external channels (Slack/Teams/Google Chat/email/webhook). Pass confirmExecution: true.');
+        }
         const type = args.type === 'audit' ? 'audit' : 'monitor';
-        const { exitCode, stdout, stderr } = await this.#runCliCommand(['notify', 'snapshot', '--type', type], {
+        const { exitCode, stdout, stderr } = await this.#runCliCommand(['notify', 'snapshot', '--type', type, '--json'], {
           SFDT_NON_INTERACTIVE: 'true',
         });
-        return { exitCode, stdout, stderr };
+        // Success envelope -> its `result`; error envelope (a channel failed, no
+        // channels configured) is returned whole so `data` and `message` survive.
+        try {
+          const parsed = JSON.parse(stdout);
+          return parsed && typeof parsed === 'object' && 'result' in parsed ? parsed.result : parsed;
+        } catch {
+          return { exitCode, stdout, stderr };
+        }
       }
 
       case 'sfdt_retrofit': {

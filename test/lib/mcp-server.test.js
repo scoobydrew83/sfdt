@@ -779,6 +779,58 @@ describe('SfdtMcpServer', () => {
       expect(result.content[0].text).toContain('quick deploy complete');
     });
 
+    it('U161: sfdt_notify refuses to send without confirmExecution', async () => {
+      const result = await callTool('sfdt_notify', { type: 'monitor' });
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain('confirmExecution');
+      expect(execa).not.toHaveBeenCalled();
+    });
+
+    it('U161: sfdt_notify runs notify snapshot --json and returns the parsed result', async () => {
+      // The shape `sfdt notify snapshot --json` really prints (emitJson envelope).
+      const envelope = {
+        status: 0,
+        result: { type: 'audit', org: 'dev', severity: 'warn', attempted: ['slack'], sent: ['slack'], failed: [] },
+        warnings: [],
+      };
+      execa.mockResolvedValueOnce({ exitCode: 0, stdout: JSON.stringify(envelope), stderr: '' });
+
+      const result = await callTool('sfdt_notify', { type: 'audit', confirmExecution: true });
+      expect(result.isError).toBeFalsy();
+      expect(execa).toHaveBeenCalledWith(
+        'node',
+        expect.arrayContaining(['notify', 'snapshot', '--type', 'audit', '--json']),
+        expect.anything()
+      );
+      expect(JSON.parse(result.content[0].text)).toEqual(envelope.result);
+    });
+
+    it('U161: sfdt_notify returns the error envelope data when a channel failed', async () => {
+      const envelope = {
+        status: 1,
+        name: 'Error',
+        message: 'Failed to send to: hook',
+        exitCode: 1,
+        warnings: [],
+        data: { attempted: ['hook'], sent: [], failed: [{ channel: 'hook', error: 'fetch failed' }] },
+      };
+      execa.mockResolvedValueOnce({ exitCode: 1, stdout: JSON.stringify(envelope), stderr: '' });
+      const result = await callTool('sfdt_notify', { confirmExecution: true });
+      expect(JSON.parse(result.content[0].text)).toEqual(envelope);
+    });
+
+    it('U161: sfdt_notify falls back to the raw output when the command prints no JSON', async () => {
+      execa.mockResolvedValueOnce({ exitCode: 2, stdout: 'boom', stderr: 'bad' });
+      const result = await callTool('sfdt_notify', { confirmExecution: true });
+      expect(JSON.parse(result.content[0].text)).toEqual({ exitCode: 2, stdout: 'boom', stderr: 'bad' });
+    });
+
+    it('U161: sfdt_notify declares confirmExecution as required in its schema', () => {
+      const tool = TOOLS.find((t) => t.name === 'sfdt_notify');
+      expect(tool.inputSchema.required).toContain('confirmExecution');
+      expect(tool.inputSchema.properties.confirmExecution.type).toBe('boolean');
+    });
+
     it('executes sfdt_rollback tool and throws if confirmExecution is not true', async () => {
       const result = await callTool('sfdt_rollback', {});
       expect(result.isError).toBe(true);
@@ -1056,5 +1108,15 @@ describe('MCP tool examples (advanced tool use)', () => {
         }
       }
     }
+  });
+});
+
+describe('RunRelevantTests is labelled Beta in the MCP schemas', () => {
+  it.each(['sfdt_validate', 'sfdt_deploy'])('U160: %s testLevel description marks RunRelevantTests as Beta', (name) => {
+    const tool = TOOLS.find((t) => t.name === name);
+    const desc = tool.inputSchema.properties.testLevel.description ?? '';
+    expect(desc).toMatch(/RunRelevantTests/);
+    expect(desc).toMatch(/Beta/);
+    expect(desc).toMatch(/production/i);
   });
 });
