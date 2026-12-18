@@ -15,6 +15,218 @@
       ],
       "passes": true,
       "evidence": "2026-07-29, develop@c03aa30 (PR #287): step-1 grep -r 'sf scanner run' scripts/quality/ → empty (exit 1); step-2 grep -r 'allow-legacy-analyzer|allowLegacyV4|SFDT_ANALYZER_ALLOW_LEGACY' src/ scripts/ → empty (exit 1); npm test 4193 passed / check:all-contracts pass. Reviewer additionally proved via instrumented stub that sf scanner run is never invoked (PR #287 review)."
+    },
+    {
+      "id": "F-N1",
+      "category": "currency-wrong-results",
+      "description": "Stop reporting the wrong result: Drift result parser (U021, V03); quick deploy that cancels itself and is reported as deployed (U005); Agentforce test grading and unfinished runs (U082, U083); quality result parser (U087); smoke result keys and class listing (U037, U038); preflight coverage gate (U034); MCP validate that validates nothing (U002); deprecated-API monitor that warns on any log (U113)",
+      "source": "docs/analysis/salesforce-currency-audit-2026-12.md section 9 (roadmap), item N1; issue #52",
+      "steps": [
+        "U021: npx vitest run -t \"U021:\" runs at least one test and passes",
+        "V03: review confirms that nothing user-facing was removed: the commands, flags and outputs of \"Org drift detection (CLI, script, GUI page, Chrome tool)\" still exist",
+        "U005: npx vitest run -t \"U005:\" runs at least one test and passes",
+        "U082: npx vitest run -t \"U082:\" runs at least one test and passes",
+        "U083: npx vitest run -t \"U083:\" runs at least one test and passes",
+        "U087: npx vitest run -t \"U087:\" runs at least one test and passes",
+        "U037: npx vitest run -t \"U037:\" runs at least one test and passes",
+        "U038: npx vitest run -t \"U038:\" runs at least one test and passes",
+        "U034: npx vitest run -t \"U034:\" runs at least one test and passes",
+        "U002: npx vitest run -t \"U002:\" runs at least one test and passes",
+        "U113: npx vitest run -t \"U113:\" runs at least one test and passes"
+      ],
+      "passes": false,
+      "evidence": ""
+    },
+    {
+      "id": "F-N2",
+      "category": "currency-named-org",
+      "description": "Act on the org the user named: `deploy --org` (U003); batched retrieve for pull and backup (U015, U115, U116); retrofit source org (U041); bridge deploy and flow activation carry the browser org's id (U150, U151)",
+      "source": "docs/analysis/salesforce-currency-audit-2026-12.md section 9 (roadmap), item N2; issue #53",
+      "steps": [
+        "U003: npx vitest run -t \"U003:\" runs at least one test and passes",
+        "U015: npx vitest run -t \"U015:\" runs at least one test and passes",
+        "U115: npx vitest run -t \"U115:\" runs at least one test and passes",
+        "U116: npx vitest run -t \"U116:\" runs at least one test and passes",
+        "U041: npx vitest run -t \"U041:\" runs at least one test and passes",
+        "U150: npx vitest run -t \"U150:\" runs at least one test and passes",
+        "U151: npx vitest run -t \"U151:\" runs at least one test and passes"
+      ],
+      "passes": false,
+      "evidence": ""
+    },
+    {
+      "id": "F-N3",
+      "category": "currency-broken-today",
+      "description": "Repair what is broken today: Data delete (U125, U164); `data load --async` (U126); event tail token source (U140, U162); smart validate with NoTestRun (U001); pull menu flags and cache pruning (U016, U017, U018); test class targeting (U076); AI test command grant (U079); VS Code colour settings overwrite (U174)",
+      "source": "docs/analysis/salesforce-currency-audit-2026-12.md section 9 (roadmap), item N3; issue #54",
+      "steps": [
+        "U125: npx vitest run -t \"U125:\" runs at least one test and passes",
+        "U164: npx vitest run -t \"U164:\" runs at least one test and passes",
+        "U126: npx vitest run -t \"U126:\" runs at least one test and passes",
+        "U140: npx vitest run -t \"U140:\" runs at least one test and passes",
+        "U162: npx vitest run -t \"U162:\" runs at least one test and passes",
+        "U001: npx vitest run -t \"U001:\" runs at least one test and passes",
+        "U016: npx vitest run -t \"U016:\" runs at least one test and passes",
+        "U017: npx vitest run -t \"U017:\" runs at least one test and passes",
+        "U018: npx vitest run -t \"U018:\" runs at least one test and passes",
+        "U076: npx vitest run -t \"U076:\" runs at least one test and passes",
+        "U079: npx vitest run -t \"U079:\" runs at least one test and passes",
+        "U174: npx vitest run -t \"U174:\" runs at least one test and passes"
+      ],
+      "passes": false,
+      "evidence": ""
+    },
+    {
+      "id": "F-N4",
+      "category": "currency-dead-mcp-defaults",
+      "description": "Remove the dead Salesforce MCP client defaults: Bundled client and `sfdt init` prompt that start `sf mcp start` (U153, U180)",
+      "source": "docs/analysis/salesforce-currency-audit-2026-12.md section 9 (roadmap), item N4; issue #55",
+      "steps": [
+        "U153: npx vitest run -t \"U153:\" runs at least one test and passes",
+        "U180: npx vitest run -t \"U180:\" runs at least one test and passes"
+      ],
+      "passes": false,
+      "evidence": ""
+    },
+    {
+      "id": "F-N5",
+      "category": "currency-rollback-wording",
+      "description": "Call rollback what it is: Rename to \"redeploy previous manifest\" in help, the MCP tool description and the skill (U032, U033, U049); fix candidate ordering (U030); require confirmation for production (U031). The rebuild is L1",
+      "source": "docs/analysis/salesforce-currency-audit-2026-12.md section 9 (roadmap), item N5; issue #56",
+      "steps": [
+        "U032: npx vitest run -t \"U032:\" runs at least one test and passes",
+        "U033: npx vitest run -t \"U033:\" runs at least one test and passes",
+        "U049: npx vitest run -t \"U049:\" runs at least one test and passes",
+        "U030: npx vitest run -t \"U030:\" runs at least one test and passes",
+        "U031: npx vitest run -t \"U031:\" runs at least one test and passes"
+      ],
+      "passes": false,
+      "evidence": ""
+    },
+    {
+      "id": "F-N6",
+      "category": "currency-skills-docs",
+      "description": "Correct the agent skills and docs: Wrong or retired command names and tools (U048, U104, U105, U106, U107, U143, U169); docs fixes (U067, U157, U181)",
+      "source": "docs/analysis/salesforce-currency-audit-2026-12.md section 9 (roadmap), item N6; issue #57",
+      "steps": [
+        "U048: npx vitest run -t \"U048:\" runs at least one test and passes",
+        "U104: npx vitest run -t \"U104:\" runs at least one test and passes",
+        "U105: npx vitest run -t \"U105:\" runs at least one test and passes",
+        "U106: npx vitest run -t \"U106:\" runs at least one test and passes",
+        "U107: npx vitest run -t \"U107:\" runs at least one test and passes",
+        "U143: npx vitest run -t \"U143:\" runs at least one test and passes",
+        "U169: npx vitest run -t \"U169:\" runs at least one test and passes",
+        "U067: npx vitest run -t \"U067:\" runs at least one test and passes",
+        "U157: npx vitest run -t \"U157:\" runs at least one test and passes",
+        "U181: npx vitest run -t \"U181:\" runs at least one test and passes"
+      ],
+      "passes": false,
+      "evidence": ""
+    },
+    {
+      "id": "F-N7",
+      "category": "currency-api-version-source",
+      "description": "One source for the API version: Replace the 62.0 to 65.0 fallbacks with the version registry or the org's own value, in the CLI, dashboard, bridge, flow-core and extension (U008, U012, U027, U046, U054, U095, U134, U135, U137, U141, U146, U152, U163, U178, U190, U191); add the Spring '27 entry to the registry once Salesforce confirms its API number (U101)",
+      "source": "docs/analysis/salesforce-currency-audit-2026-12.md section 9 (roadmap), item N7; issue #58",
+      "steps": [
+        "U008: npx vitest run -t \"U008:\" runs at least one test and passes",
+        "U012: npx vitest run -t \"U012:\" runs at least one test and passes",
+        "U027: npx vitest run -t \"U027:\" runs at least one test and passes",
+        "U046: npx vitest run -t \"U046:\" runs at least one test and passes",
+        "U054: npx vitest run -t \"U054:\" runs at least one test and passes",
+        "U095: npx vitest run -t \"U095:\" runs at least one test and passes",
+        "U134: npx vitest run -t \"U134:\" runs at least one test and passes",
+        "U135: npx vitest run -t \"U135:\" runs at least one test and passes",
+        "U137: npx vitest run -t \"U137:\" runs at least one test and passes",
+        "U141: npx vitest run -t \"U141:\" runs at least one test and passes",
+        "U146: npx vitest run -t \"U146:\" runs at least one test and passes",
+        "U152: npx vitest run -t \"U152:\" runs at least one test and passes",
+        "U163: npx vitest run -t \"U163:\" runs at least one test and passes",
+        "U178: npx vitest run -t \"U178:\" runs at least one test and passes",
+        "U190: npx vitest run -t \"U190:\" runs at least one test and passes",
+        "U191: npx vitest run -t \"U191:\" runs at least one test and passes",
+        "U101: npx vitest run -t \"U101:\" runs at least one test and passes"
+      ],
+      "passes": false,
+      "evidence": ""
+    },
+    {
+      "id": "F-N8",
+      "category": "currency-sign-in-audit",
+      "description": "Audit checks for the dated sign-in changes: Logins still using the username-password or user-agent flows, which stop on 20 Feb 2027 (U111); SOAP `login()` users without the Use Any API Auth permission (U109); External Client App inventory beside connected apps (U110); one dated registry of Salesforce retirements that reports exposure and days left per org (G01)",
+      "source": "docs/analysis/salesforce-currency-audit-2026-12.md section 9 (roadmap), item N8; issue #59",
+      "steps": [
+        "U111: npx vitest run -t \"U111:\" runs at least one test and passes",
+        "U109: npx vitest run -t \"U109:\" runs at least one test and passes",
+        "U110: npx vitest run -t \"U110:\" runs at least one test and passes",
+        "G01: npx vitest run -t \"G01:\" runs at least one test and passes"
+      ],
+      "passes": false,
+      "evidence": ""
+    },
+    {
+      "id": "F-N9",
+      "category": "currency-ci-sign-in",
+      "description": "CI sign-in that survives the 2026 rules: JWT as the documented default, with a warning about refresh-token rotation (U068); Dev Hubs authorised through an External Client App (U069, U129); a `ci doctor` check that the stored CI secret still logs in and flags expiring certificates (G02)",
+      "source": "docs/analysis/salesforce-currency-audit-2026-12.md section 9 (roadmap), item N9; issue #60",
+      "steps": [
+        "U068: npx vitest run -t \"U068:\" runs at least one test and passes",
+        "U069: npx vitest run -t \"U069:\" runs at least one test and passes",
+        "U129: npx vitest run -t \"U129:\" runs at least one test and passes",
+        "G02: npx vitest run -t \"G02:\" runs at least one test and passes"
+      ],
+      "passes": false,
+      "evidence": ""
+    },
+    {
+      "id": "F-N10",
+      "category": "currency-doctor",
+      "description": "sfdt doctor checks what sfdt depends on: Probe the `sf` capabilities sfdt needs and point to `sf doctor` for CLI faults (U183, U184); compare the Node.js version with the Salesforce CLI's own floor",
+      "source": "docs/analysis/salesforce-currency-audit-2026-12.md section 9 (roadmap), item N10; issue #61",
+      "steps": [
+        "U183: npx vitest run -t \"U183:\" runs at least one test and passes",
+        "U184: npx vitest run -t \"U184:\" runs at least one test and passes",
+        "N10-a: npx vitest run -t \"N10-a:\" runs at least one test and passes"
+      ],
+      "passes": false,
+      "evidence": ""
+    },
+    {
+      "id": "F-N11",
+      "category": "currency-mcp-safety",
+      "description": "Small MCP safety fixes: Confirmation gate on `sfdt_notify` (U161); label RunRelevantTests as Beta and stop projecting its GA date (U004, U160)",
+      "source": "docs/analysis/salesforce-currency-audit-2026-12.md section 9 (roadmap), item N11; issue #62",
+      "steps": [
+        "U161: npx vitest run -t \"U161:\" runs at least one test and passes",
+        "U004: npx vitest run -t \"U004:\" runs at least one test and passes",
+        "U160: npx vitest run -t \"U160:\" runs at least one test and passes"
+      ],
+      "passes": false,
+      "evidence": ""
+    },
+    {
+      "id": "F-N12",
+      "category": "currency-deprecation-notices",
+      "description": "Start the deprecation notices: `deploy --managed` (V01); legacy test runner, test analyzer and stub generator (V08); Chrome Apex Test Runner label (V10)",
+      "source": "docs/analysis/salesforce-currency-audit-2026-12.md section 9 (roadmap), item N12; issue #63",
+      "steps": [
+        "V01: npx vitest run -t \"V01:\" runs at least one test and passes",
+        "V08: npx vitest run -t \"V08:\" runs at least one test and passes",
+        "V10: npx vitest run -t \"V10:\" runs at least one test and passes"
+      ],
+      "passes": false,
+      "evidence": ""
+    },
+    {
+      "id": "F-N13",
+      "category": "currency-spring-27-readiness",
+      "description": "Spring '27 readiness run: Run the integration smoke suite against a preview scratch org and check every extension page selector in a preview sandbox before Spring '27 reaches production on 15 Jan 2027 (G05)",
+      "source": "docs/analysis/salesforce-currency-audit-2026-12.md section 9 (roadmap), item N13; issue #64",
+      "steps": [
+        "G05: npx vitest run -t \"G05:\" runs at least one test and passes"
+      ],
+      "passes": false,
+      "evidence": ""
     }
   ]
 }
