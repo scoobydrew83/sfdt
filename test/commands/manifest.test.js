@@ -95,6 +95,21 @@ describe('manifest command', () => {
     );
   });
 
+  it('U012: a project without sourceApiVersion gets the api-version registry value, not 63.0', async () => {
+    const { CURRENT_API_VERSION } = await import('../helpers/current-api-version.js');
+    const { sourceApiVersion: _omit, ...noVersion } = defaultConfig;
+    loadConfig.mockResolvedValue(noVersion);
+    execa
+      .mockResolvedValueOnce({ exitCode: 0, stdout: 'abc1234' }) // merge-base
+      .mockResolvedValueOnce({ exitCode: 0, stdout: 'A\tforce-app/main/default/classes/Foo.cls' });
+
+    await createProgram().parseAsync(['node', 'sfdt', 'manifest']);
+
+    const [, xml] = fs.writeFile.mock.calls.find(([p]) => String(p).endsWith('preview-package.xml'));
+    expect(xml).toContain(`<version>${CURRENT_API_VERSION}</version>`);
+    expect(xml).not.toContain('<version>63.0</version>');
+  });
+
   it('warns when no metadata changes detected', async () => {
     execa
       .mockResolvedValueOnce({ exitCode: 0, stdout: 'abc1234' }) // merge-base

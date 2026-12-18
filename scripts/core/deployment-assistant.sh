@@ -7,6 +7,7 @@ set -euo pipefail  # Exit on error, undefined vars, pipe failures
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${SCRIPT_DIR}/../lib/changelog-utils.sh"
+source "${SCRIPT_DIR}/../lib/api-version.sh"
 
 # Color codes for better readability
 RED='\033[0;31m'
@@ -958,7 +959,7 @@ run_validation() {
         cat > "$tmp_empty_manifest" <<XML
 <?xml version="1.0" encoding="UTF-8"?>
 <Package xmlns="http://soap.sforce.com/2006/04/metadata">
-    <version>${SFDT_API_VERSION:-62.0}</version>
+    <version>$(sfdt_api_version)</version>
 </Package>
 XML
         manifest_for_cmd="$tmp_empty_manifest"
@@ -1206,7 +1207,7 @@ run_full_deployment() {
         cat > "$tmp_empty_manifest" <<XML
 <?xml version="1.0" encoding="UTF-8"?>
 <Package xmlns="http://soap.sforce.com/2006/04/metadata">
-    <version>${SFDT_API_VERSION:-62.0}</version>
+    <version>$(sfdt_api_version)</version>
 </Package>
 XML
         manifest_for_cmd="$tmp_empty_manifest"

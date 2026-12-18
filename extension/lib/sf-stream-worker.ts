@@ -13,7 +13,7 @@
 import { SalesforceBayeuxClient } from '@sfdt/flow-core';
 import type { BayeuxMessage } from '@sfdt/flow-core';
 import { mySalesforceHostname } from './hostname.js';
-import { SF_API_VERSION } from './api-version.js';
+import { SF_API_VERSION, isApiVersion } from './api-version.js';
 
 // Re-exported so existing importers (and the test suite) keep working unchanged.
 export { SalesforceBayeuxClient };
@@ -85,6 +85,10 @@ interface SubscribeCommand {
   channelPath: string;
   replayId?: number;
   targetOrigin?: string;
+  // The page's session API version (the org's highest, once read). The worker
+  // has no session of its own to read it from; a malformed value falls back to
+  // the baseline (the release before GA, lib/api-version.ts).
+  apiVersion?: string;
 }
 
 // Wires a single sfApiStream Port to a worker-side Bayeux client. The feature
@@ -158,7 +162,7 @@ export function handleStreamPort(port: StreamPort, deps: StreamProxyDeps): void 
       client = new SalesforceBayeuxClient(
         session.baseUrl,
         session.sid,
-        SF_API_VERSION,
+        isApiVersion(cmd.apiVersion) ? cmd.apiVersion : SF_API_VERSION,
         deps.fetchImpl,
       );
       client.onStatus((status, isError) => sendStatus(status, isError));

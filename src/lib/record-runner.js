@@ -6,6 +6,7 @@ import {
 } from '@sfdt/flow-core';
 import { orgRest, restErrorMessage, restErrorDetails } from './org-rest.js';
 import { assertApiName } from './safe-path.js';
+import { defaultRestApiVersion } from './api-version-default.js';
 
 /**
  * Single-record read / edit / clone.
@@ -23,7 +24,9 @@ import { assertApiName } from './safe-path.js';
  * unit-tested without an org.
  */
 
-const DEFAULT_API_VERSION = 'v62.0';
+// The api-version registry value as a REST segment, e.g. `v68.0`
+// (src/lib/api-version-default.js).
+const DEFAULT_API_VERSION = defaultRestApiVersion();
 
 /** Salesforce record Id shape check — 15 or 18 chars, not the null Id. */
 export function isRecordId(id) {
@@ -34,7 +37,8 @@ export function isRecordId(id) {
 }
 
 /**
- * `config.sourceApiVersion` as a REST path segment (`v62.0`), or the default.
+ * `config.sourceApiVersion` as a REST path segment (`v62.0`), or the
+ * api-version registry default.
  *
  * Exported because `events-runner.js` builds `/sobjects/<Event>__e/` paths too,
  * and two copies of this normalisation would eventually disagree about whether

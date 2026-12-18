@@ -42,6 +42,7 @@ vi.mock('../../src/lib/config.js', () => ({
 
 import { registerFlowCommand } from '../../src/commands/flow.js';
 import fs from 'fs-extra';
+import { CURRENT_API_NUMBER } from '../helpers/current-api-version.js';
 
 function buildProgram() {
   const program = new Command();
@@ -84,7 +85,8 @@ describe('sfdt flow scan', () => {
                   Metadata: {
                     label: 'My Flow',
                     description: 'present',
-                    apiVersion: 62,
+                    // Current, so the outdated-version rule stays quiet.
+                    apiVersion: CURRENT_API_NUMBER,
                     processType: 'Flow',
                   },
                 },

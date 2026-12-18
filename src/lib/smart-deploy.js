@@ -4,6 +4,7 @@ import fs from 'fs-extra';
 import { resolveBaseRef, diffNameStatus, isSafeGitRef } from './git-utils.js';
 import { parseDiffToMetadata, renderPackageXml, countMembers } from './metadata-mapper.js';
 import { sanitizeApexSource } from './api-readiness.js';
+import { defaultApiVersion } from './api-version-default.js';
 
 /**
  * Smart-deploy planning: compute a changed-metadata delta from git, apply
@@ -340,7 +341,7 @@ export async function prepareSmartDeploy({
   tmpDir,
 } = {}) {
   const smart = config.deployment?.smart || {};
-  const apiVersion = config.sourceApiVersion || '63.0';
+  const apiVersion = config.sourceApiVersion || defaultApiVersion();
   const delta = await computeDelta({ base, head, projectRoot, config });
 
   let additive = delta.additive;

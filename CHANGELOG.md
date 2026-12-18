@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **One default for the Salesforce API version.** When a project declares no
+  `sourceApiVersion`, every surface now falls back to the newest version in the API-version
+  registry that is generally available today (68.0 for Winter '27), from one place
+  (`src/lib/api-version-default.js`). Before, the fallbacks were hard-coded and two to six
+  releases old: 63.0 in `sfdt manifest`, `sfdt compare --output`, `sfdt deploy --smart`, release
+  manifests, the dashboard's manifest builder and the bridge's `manifest.render`; 62.0 in the
+  deployment assistant, `sfdt record` and the `sfdt events` CometD session; 64.0 in
+  `sfdt soql plan`. `SFDT_API_VERSION` is now always set for scripts, and
+  `scripts/lib/api-version.sh` gives a script run outside the CLI the same value.
+- **Flow quality scores against a current version.** `@sfdt/flow-core`'s outdated-API-version
+  rule measured flows against a fixed 65; its default is now the GA release's version
+  (`expectedGaApiVersion()`). The dashboard's `/api/flow/quality` and the bridge's `quality`
+  call now pass the project's `sourceApiVersion`, as `sfdt flow scan` already did.
+- **API-version registry:** the v68 (Winter '27) Flow and LWC lists are filled. Flow: the
+  `UserMode` run mode and the End, node-group and Start-element data-lookup elements. LWC: no
+  version-specific changes at 68.0. The Spring '27 (API 69.0) entry follows once Salesforce's
+  release notes confirm the number.
+
 ## [0.28.4] - 2026-12-14
 
 Dependency maintenance release. No new commands, flags, MCP tools or config keys.

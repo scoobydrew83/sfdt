@@ -15,6 +15,7 @@ import type {
   Severity,
 } from './types.js';
 import type { Dependency, NormalizedFlow, NormalizedNode, NormalizedResource } from './normalize.js';
+import { expectedGaApiVersion } from './org-release.js';
 
 export interface RulesConfig {
   namingConventions?: {
@@ -383,7 +384,7 @@ function checkOutdatedApiVersion(
   finding: ReturnType<typeof makeFindingFactory>,
 ): Finding[] {
   const threshold = Number(config.outdatedApiVersionThreshold ?? 6);
-  const currentTarget = Number(config.currentApiVersion ?? 65);
+  const currentTarget = Number(config.currentApiVersion ?? expectedGaApiVersion());
   if (!flow.meta.apiVersion) return [];
   const gap = currentTarget - Number(flow.meta.apiVersion);
   if (gap < threshold) return [];

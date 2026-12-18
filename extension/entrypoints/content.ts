@@ -5,6 +5,7 @@ import {
   setContextSource,
 } from '../lib/context-detector.js';
 import { createFeatureRegistry } from '../lib/feature-registry.js';
+import { resolveSessionApiVersion } from '../lib/salesforce-api.js';
 import { createSpaRouter } from '../lib/spa-router.js';
 import { isFeatureEnabled, loadSettings, onSettingsChange } from '../lib/settings.js';
 import { createBridgeClient } from '../lib/sfdt-bridge.js';
@@ -100,6 +101,12 @@ export default defineContentScript({
     // the host `:root` (above) and inherit across the boundary, so dark mode
     // keeps working. From here, the UI helpers read this root via getContentRoot().
     setContentRoot(getShadowHost(document).mount);
+
+    // Session start: read the org's highest API version once (best-effort,
+    // non-blocking) so every feature on this page uses it instead of the
+    // baseline. Calls made before it answers use the baseline, which every org
+    // serves; a failed read is retried on a later call.
+    void resolveSessionApiVersion();
 
     const settings = await loadSettings();
     let currentSettings = settings;

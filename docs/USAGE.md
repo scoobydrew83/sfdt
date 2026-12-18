@@ -536,6 +536,8 @@ sfdt manifest --no-ai-cleanup                    # skip AI check even when AI is
 | `--no-ai-cleanup` | Skip AI dependency analysis even when `features.ai` is enabled |
 | `--print` | Print `package.xml` to stdout instead of writing a file |
 
+**API version:** the `<version>` in the generated `package.xml` is the project's `sourceApiVersion` (from `sfdx-project.json` or `.sfdt/config.json`). Without one, sfdt uses the newest version in its API-version registry that is generally available today (68.0 for Winter '27). Every surface that needs a version and finds none in the project uses the same default: `sfdt compare --output`, `sfdt deploy --smart` and the deployment assistant, `sfdt release` manifests, `sfdt soql plan`, `sfdt record`, `sfdt events`, the dashboard's manifest builder and the bridge's `manifest.render`. `sfdt events tail` prefers the version the org reports.
+
 **Output filename convention:**
 
 | Scenario | Output path |
@@ -677,7 +679,7 @@ sfdt soql sosl "FIND {Acme} IN ALL FIELDS RETURNING Account(Id, Name)"
 | `describe <sobject>` | Fields (type, picklists, references), key prefix, and child relationships (`--filter <term>`, `--tooling`) |
 | `relationships <sobject>` | Parent lookups (dot notation) and child relationships (subqueries) (`--direction parent\|child\|both`) |
 | `validate <query>` | Local static checks plus an org `LIMIT 0` round-trip; exits non-zero when invalid (`--local-only`, `--tooling`) |
-| `plan <query>` | Org query plans via the REST explain endpoint — the query is never executed (`--api-version <ver>`) |
+| `plan <query>` | Org query plans via the REST explain endpoint — the query is never executed (`--api-version <ver>`; default: the project's `sourceApiVersion`, else the registry default described under [sfdt manifest](#sfdt-manifest)) |
 | `query <soql>` | Bounded SOQL execution (`--limit <n>`, `--tooling`, `--all-rows`, `--out <file>`, `--format json\|csv`) |
 | `sosl <search>` | Bounded SOSL execution (`--limit <n>`, `--out <file>`, `--format json\|csv`) |
 

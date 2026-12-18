@@ -66,6 +66,12 @@ describe('buildScriptEnv', () => {
     expect(env.SFDT_COVERAGE_THRESHOLD).toBe('75');
   });
 
+  it('U008: hands the deployment assistant the api-version registry value when the project declares none', async () => {
+    const { CURRENT_API_VERSION } = await import('./helpers/current-api-version.js');
+    const env = buildScriptEnv({ features: {} });
+    expect(env.SFDT_API_VERSION).toBe(CURRENT_API_VERSION);
+  });
+
   it('flattens features into SFDT_FEATURE_ vars', () => {
     const config = {
       features: {

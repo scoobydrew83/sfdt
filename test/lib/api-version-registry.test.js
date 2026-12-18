@@ -50,3 +50,14 @@ describe('api-version-registry', () => {
     }
   });
 });
+
+describe('api-version-registry v68 (Winter \'27)', () => {
+  it('U101: the v68 Flow and LWC lists are filled from Salesforce sources', () => {
+    const v68 = registry.versions['68'];
+    expect(v68.flow.changes.length, 'v68.flow.changes').toBeGreaterThan(0);
+    expect(v68.lwc.changes.length, 'v68.lwc.changes').toBeGreaterThan(0);
+    // The facts are cited: the Flow metadata reference and the LWC release coverage.
+    expect(v68.sources.some((s) => s.includes('api_meta'))).toBe(true);
+    expect(v68.sources.some((s) => s.includes('winter-27'))).toBe(true);
+  });
+});

@@ -11,7 +11,7 @@
 | `SFDT_SOURCE_PATH` | `config.defaultSourcePath` (default: `"force-app/main/default"`) |
 | `SFDT_MANIFEST_DIR` | `config.manifestDir` (default: `"manifest/release"`) |
 | `SFDT_RELEASE_NOTES_DIR` | `config.releaseNotesDir` (default: `"release-notes"`) |
-| `SFDT_API_VERSION` | `config.sourceApiVersion` |
+| `SFDT_API_VERSION` | `config.sourceApiVersion` (default: the newest API-version registry version that is GA today, from `src/lib/api-version-default.js`; a script run outside the CLI gets the same value from `scripts/lib/api-version.sh`) |
 | `SFDT_COVERAGE_THRESHOLD` | `config.deployment.coverageThreshold` (default: `75`) |
 | `SFDT_LOG_DIR` | `config.logDir` (optional; scripts fall back to `${SFDT_PROJECT_ROOT}/logs`) |
 | `SFDT_TARGET_ORG` | Set by `gui-server.js` when running drift/preflight from the GUI; overrides `SFDT_DEFAULT_ORG` for that run |

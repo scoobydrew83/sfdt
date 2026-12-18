@@ -1,5 +1,6 @@
 import { execa } from 'execa';
 import { safeParse } from './org-query.js';
+import { defaultApiVersion } from './api-version-default.js';
 
 /**
  * The ONE place anything is read out of `sf org display --json`.
@@ -154,8 +155,11 @@ export async function getOrgSession(orgAlias) {
   return {
     accessToken,
     instanceUrl: String(instanceUrl).replace(/\/+$/, ''),
-    // `sf` reports this as e.g. "62.0"; the CometD endpoint wants the same
-    // number, and the Bayeux client strips a leading `v` if one is present.
-    apiVersion: String(result.apiVersion ?? '').trim() || '62.0',
+    // `sf` reports the org's version as e.g. "68.0" (plugin-org copies it from
+    // the auth file's instanceApiVersion, which is unset until the CLI has
+    // asked the org). The CometD endpoint wants the same number, and the Bayeux
+    // client strips a leading `v` if one is present. Without one, use the
+    // api-version registry value (src/lib/api-version-default.js).
+    apiVersion: String(result.apiVersion ?? '').trim() || defaultApiVersion(),
   };
 }

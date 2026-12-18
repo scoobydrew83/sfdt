@@ -364,3 +364,21 @@ describe('prepareSmartDeploy temp-dir cleanup', () => {
     expect(fs.remove).toHaveBeenCalledWith('/tmp/sfdt-smart-x');
   });
 });
+
+describe('prepareSmartDeploy API version fallback', () => {
+  it('U008: a project without sourceApiVersion gets the api-version registry value, not 63.0', async () => {
+    const { CURRENT_API_VERSION } = await import('../helpers/current-api-version.js');
+    diffNameStatus.mockResolvedValueOnce({
+      exitCode: 0,
+      stdout: 'A\tforce-app/main/default/classes/Foo.cls',
+      stderr: '',
+    });
+    fs.mkdtemp.mockResolvedValue('/tmp/sfdt-smart-x');
+    fs.pathExists.mockResolvedValue(false);
+    fs.writeFile.mockResolvedValue(undefined);
+    await prepareSmartDeploy({ base: 'main', projectRoot: '/p', config });
+    const [, xml] = fs.writeFile.mock.calls.find(([p]) => String(p).endsWith('package.xml'));
+    expect(xml).toContain(`<version>${CURRENT_API_VERSION}</version>`);
+    expect(xml).not.toContain('<version>63.0</version>');
+  });
+});

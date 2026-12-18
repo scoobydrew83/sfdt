@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { normalize, type RawFlowMetadata } from '../src/normalize.js';
 import { evaluate, type RulesConfig } from '../src/rules.js';
+import { expectedGaApiVersion } from '../src/org-release.js';
 
 function run(meta: RawFlowMetadata, config?: RulesConfig) {
   return evaluate(normalize(meta), config);
@@ -160,6 +161,17 @@ describe('flow-core/rules', () => {
       { currentApiVersion: 65, outdatedApiVersionThreshold: 6 },
     );
     expect(findings.find((f) => f.ruleId === 'OUTDATED_API_VERSION')).toBeDefined();
+  });
+
+  it('U190: with no currentApiVersion configured, the outdated-version rule measures against the GA version, not 65', () => {
+    const ga = expectedGaApiVersion(new Date());
+    const findings = run(
+      { apiVersion: ga - 6, start: { recordTriggerType: 'Create', object: 'Account', filters: [{}] } },
+      { outdatedApiVersionThreshold: 6 },
+    );
+    const finding = findings.find((f) => f.ruleId === 'OUTDATED_API_VERSION');
+    expect(finding).toBeDefined();
+    expect(finding?.message).toContain(`configured target of ${ga}`);
   });
 
   it('does not flag a recent API version', () => {

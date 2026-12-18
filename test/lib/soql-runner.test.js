@@ -312,6 +312,15 @@ describe('explainQuery', () => {
     expect(r.plans[0]).toMatchObject({ leadingOperationType: 'Index', relativeCost: 0.2 });
   });
 
+  it('U134: a project without sourceApiVersion explains at the api-version registry value, not 64.0', async () => {
+    const { CURRENT_API_VERSION } = await import('../helpers/current-api-version.js');
+    execa.mockResolvedValueOnce({ stdout: JSON.stringify(PLAN) });
+    const { sourceApiVersion: _omit, ...noVersion } = CONFIG;
+    await explainQuery(noVersion, 'SELECT Id FROM Account', {});
+    expect(execa.mock.calls[0][1][3]).toContain(`/services/data/v${CURRENT_API_VERSION}/query/`);
+    expect(DEFAULT_PLAN_API_VERSION).toBe(CURRENT_API_VERSION);
+  });
+
   it('prefers the project sourceApiVersion and normalises bare majors', async () => {
     execa.mockResolvedValueOnce({ stdout: JSON.stringify(PLAN) });
     await explainQuery({ ...CONFIG, sourceApiVersion: '63' }, 'SELECT Id FROM Account', {});

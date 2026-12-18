@@ -421,3 +421,42 @@ describe('POST /api/manifest/save', () => {
     expect(res.status).toBe(403);
   });
 });
+
+// ─── API version fallback when the project declares none ─────────────────────
+
+describe('dashboard manifest routes without a project sourceApiVersion', () => {
+  let bareApp;
+  let bareCsrf;
+  let CURRENT_API_VERSION;
+  beforeAll(async () => {
+    ({ CURRENT_API_VERSION } = await import('../helpers/current-api-version.js'));
+    const { sourceApiVersion: _omit, ...noVersion } = MOCK_CONFIG;
+    bareApp = createGuiApp(noVersion, '0.0.0', 7654);
+    bareCsrf = (await request(bareApp).get('/api/csrf-token')).body.token;
+  });
+
+  it("U178: /api/manifest/render uses the api-version registry value, not '63.0'", async () => {
+    const res = await request(bareApp)
+      .post('/api/manifest/render')
+      .set('X-SFDT-CSRF', bareCsrf)
+      .send({ items: [{ type: 'ApexClass', member: 'Foo' }] });
+    expect(res.status).toBe(200);
+    expect(res.body.xml).toContain(`<version>${CURRENT_API_VERSION}</version>`);
+  });
+
+  it("U178: /api/manifest/save and /api/compare/manifest use the registry value, not '63.0'", async () => {
+    const saved = await request(bareApp)
+      .post('/api/manifest/save')
+      .set('X-SFDT-CSRF', bareCsrf)
+      .send({ name: '9.9.9', items: [{ type: 'ApexClass', member: 'Foo' }] });
+    expect(saved.status).toBe(200);
+    expect(fs.writeFile.mock.calls[0][1]).toContain(`<version>${CURRENT_API_VERSION}</version>`);
+
+    const compared = await request(bareApp)
+      .post('/api/compare/manifest')
+      .set('X-SFDT-CSRF', bareCsrf)
+      .send({ items: [{ type: 'ApexClass', member: 'Foo' }] });
+    expect(compared.status).toBe(200);
+    expect(compared.body.xml).toContain(`<version>${CURRENT_API_VERSION}</version>`);
+  });
+});

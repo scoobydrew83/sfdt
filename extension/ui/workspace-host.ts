@@ -13,6 +13,7 @@ import { createFeatureRegistry, type Feature } from '../lib/feature-registry.js'
 import { lightningHostname, orgDisplayName } from '../lib/hostname.js';
 import {
   configureSalesforceApi,
+  resolveSessionApiVersion,
   SalesforceApiClient,
 } from '../lib/salesforce-api.js';
 import { releaseFromVersionList } from '@sfdt/flow-core';
@@ -705,6 +706,10 @@ export function bootHost(root: HTMLElement, orgHost: string, opts: HostOptions):
   // directly (bypassing options.api) get an org-bound client.
   configureSalesforceApi({ targetOrigin: orgOrigin });
   const api = new SalesforceApiClient({ win: syntheticWin, targetOrigin: orgOrigin });
+  // Session start: read this org's highest API version once (best-effort,
+  // non-blocking) so every tool uses it instead of the baseline. Calls made
+  // before it answers use the baseline, which every org serves.
+  void resolveSessionApiVersion(api);
   void persistLastOrg(orgHost);
 
   const registry = createFeatureRegistry();

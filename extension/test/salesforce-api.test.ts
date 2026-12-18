@@ -12,6 +12,10 @@ import {
   type MessageBus,
 } from '../lib/salesforce-api.js';
 import type { SfApiFetchResponse } from '../lib/sf-api-proxy.js';
+import { expectedGaApiVersion } from '@sfdt/flow-core';
+
+// The client's baseline API version before the org has answered (the release before GA).
+const BASELINE_VERSION = `${expectedGaApiVersion(new Date()) - 1}.0`;
 
 // Pinned as literals on purpose: importing the constants from the module under
 // test would make every budget assertion tautological. If someone changes a
@@ -91,7 +95,7 @@ describe('extension/lib/salesforce-api (thin client over sfApiFetch)', () => {
       expect(sent.action).toBe('sfApiFetch');
       expect(sent.kind).toBe('json');
       expect(sent.method).toBe('GET');
-      expect(sent.endpoint).toBe('/services/data/v62.0/query');
+      expect(sent.endpoint).toBe(`/services/data/v${BASELINE_VERSION}/query`);
       expect(sent.query).toEqual({ q: 'SELECT Id FROM Account' });
       expect(sent.targetOrigin).toBe('https://x.lightning.force.com');
       // The client must never send a sid or an Authorization header.
@@ -99,7 +103,7 @@ describe('extension/lib/salesforce-api (thin client over sfApiFetch)', () => {
       expect(JSON.stringify(sent).toLowerCase()).not.toContain('bearer');
     });
 
-    // SOAP service paths take a bare version ("62.0"); REST paths take the "v"
+    // SOAP service paths take a bare version ("68.0"); REST paths take the "v"
     // prefix. Concatenating apiVersion raw shipped /services/Soap/m/v62.0, which
     // SF rejects with "Invalid Api version specified on URL".
     it.each([
@@ -129,9 +133,9 @@ describe('extension/lib/salesforce-api (thin client over sfApiFetch)', () => {
         unknown
       >;
       expect(sent.endpoint).toMatch(
-        new RegExp(`^/services/Soap/${slug}/62\\.0(\\?|$)`),
+        new RegExp(`^/services/Soap/${slug}/${BASELINE_VERSION.replace('.', '\\.')}(\\?|$)`),
       );
-      expect(sent.endpoint).not.toContain('/v62.0');
+      expect(sent.endpoint).not.toContain(`/v${BASELINE_VERSION}`);
     });
 
     it('serialises the request body for apiRequest', async () => {

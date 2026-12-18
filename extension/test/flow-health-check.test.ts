@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
+import { expectedGaApiVersion } from '@sfdt/flow-core';
 import {
   _flowHealthCheckTestApi,
   createFlowHealthCheckFeature,
@@ -178,7 +179,8 @@ describe('extension/features/flow-health-check', () => {
         Metadata: {
           label: 'Demo Flow',
           description: 'A demo flow.',
-          apiVersion: 60,
+          // Saved at the current API version so the outdated-version rule stays quiet.
+          apiVersion: expectedGaApiVersion(new Date()),
           processType: 'Flow',
           start: { recordTriggerType: 'CreateAndUpdate', object: 'Account', filters: [{}] },
           assignments: [{ name: 'A', label: 'Set Owner', description: 'documented' }],
@@ -207,6 +209,28 @@ describe('extension/features/flow-health-check', () => {
       expect(report.meta.flowLabel).toBe('Demo Flow');
       expect(report.summary.overallScore).toBe(100);
       expect(report.issueFamilies).toHaveLength(0);
+    });
+
+    it("U095: measures the flow's API version against the org's, not a fixed 65", async () => {
+      // Six versions behind an org on v70.0; only one behind the old fixed 65.
+      const flow = {
+        Id: '301abc',
+        MasterLabel: 'Lagging Flow',
+        Status: 'Active',
+        Metadata: { label: 'Lagging Flow', description: 'A flow.', apiVersion: 64, processType: 'Flow' },
+      };
+      const { modal, calls } = spyModal();
+      const api = new SalesforceApiClient({
+        win: fakeWin(FLOW_BUILDER_URL),
+        messageBus: recordsBus([flow]),
+        apiVersion: 'v70.0',
+      });
+      const feature = createFlowHealthCheckFeature({ win: fakeWin(FLOW_BUILDER_URL), modal, api });
+      await feature.onActivate?.();
+
+      const report = calls.find((c) => c.kind === 'report')!.payload as HealthReport;
+      const text = JSON.stringify(report.issueFamilies);
+      expect(text).toContain('configured target of 70');
     });
 
     it('produces a low score on a flow with DML inside a loop', async () => {

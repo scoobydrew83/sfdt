@@ -1,4 +1,5 @@
 import path from 'path';
+import { defaultApiVersion } from './api-version-default.js';
 
 /**
  * Map a file path to a Salesforce metadata type name.
@@ -175,10 +176,11 @@ function sortBuckets(map) {
  * Render a metadata map into package.xml format.
  *
  * @param {Record<string, string[]>} metadata - Map of type → members[]
- * @param {string} apiVersion - e.g. "63.0"
+ * @param {string} [apiVersion] - e.g. "68.0"; defaults to the api-version
+ *   registry value (src/lib/api-version-default.js)
  * @returns {string} package.xml content
  */
-export function renderPackageXml(metadata, apiVersion = '63.0') {
+export function renderPackageXml(metadata, apiVersion = defaultApiVersion()) {
   const types = Object.keys(metadata).sort();
   const body = types
     .map((type) => {

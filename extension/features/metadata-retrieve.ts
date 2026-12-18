@@ -34,7 +34,7 @@ import { showToast } from '../ui/toast.js';
 import { recordActivity } from '../lib/activity-log.js';
 import { presentView, type ViewHandle } from '../ui/present-view.js';
 import { glyph, setTone, toolbar } from '../lib/ui-controls.js';
-import { SF_API_VERSION } from '../lib/api-version.js';
+import { currentApiVersion, onApiVersionChange } from '../lib/api-version.js';
 import { copyToClipboard } from '../ui/clipboard.js';
 import { triggerDownload, triggerDownloadBlob } from '../lib/download.js';
 
@@ -1565,7 +1565,11 @@ export function createMetadataRetrieveFeature(options: {
     bridgeStatusEl = bridgeLine;
     const apiLine = doc.createElement('span');
     apiLine.className = 'sfdt-muted sfdt-toolbar-end';
-    apiLine.textContent = `Salesforce API ${SF_API_VERSION}`;
+    apiLine.textContent = `Salesforce API ${currentApiVersion()}`;
+    // The session's version read can answer after the view mounts.
+    const stopApiLine = onApiVersionChange(() => {
+      apiLine.textContent = `Salesforce API ${currentApiVersion()}`;
+    });
     statusBar.append(bridgeLine, apiLine);
     body.appendChild(statusBar);
 
@@ -1593,7 +1597,7 @@ export function createMetadataRetrieveFeature(options: {
       body,
       doc,
       width: '960px',
-      onClose: () => { isWorking = false; view = null; bridge = null; },
+      onClose: () => { isWorking = false; view = null; bridge = null; stopApiLine(); },
     });
 
     applyModeDom();

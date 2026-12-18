@@ -21,6 +21,7 @@ import { setNestedValue, coerceConfigValue } from '../config-utils.js';
 import { loadConfig } from '../config.js';
 import { getPrompt, getAllPrompts, setPromptOverride, resetPromptOverride, interpolate } from '../prompts.js';
 import { buildScriptEnv } from '../script-runner.js';
+import { defaultApiVersion } from '../api-version-default.js';
 import { fetchOrgInventory, fetchInventory, listMetadataTypes, listMetadataMembers } from '../org-inventory.js';
 import { isSafeGitRef, resolveBaseRef } from '../git-utils.js';
 import { buildSourceDirArgs } from '../source-dirs.js';
@@ -659,6 +660,9 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
       const report = runFlowQuality(metadata, {
         flowApiName: req.body?.flowApiName,
         flowVersionId: req.body?.flowVersionId,
+        // The project's API version is the target the outdated-version rule
+        // measures against; flow-core falls back to the GA version without it.
+        currentApiVersion: config.sourceApiVersion || undefined,
       });
       res.json(report);
     } catch (err) {
@@ -1700,7 +1704,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
           if (!metaMap.has(type)) metaMap.set(type, []);
           metaMap.get(type).push(member);
         }
-        const resolvedVersion = apiVersion ?? config.sourceApiVersion ?? '63.0';
+        const resolvedVersion = apiVersion ?? (config.sourceApiVersion || defaultApiVersion());
         xml = renderPackageXml(Object.fromEntries(metaMap), resolvedVersion);
       }
 
@@ -1897,7 +1901,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
       const packages = config.packageDirectories ?? [];
       const projectRoot = config._projectRoot ?? process.cwd();
       const sourcePath = config.defaultSourcePath ?? 'force-app/main/default';
-      const apiVersion = config.sourceApiVersion ?? '63.0';
+      const apiVersion = config.sourceApiVersion || defaultApiVersion();
 
       const { parseDiffToMetadata, renderPackageXml: renderXml, countMembers } = await import('../metadata-mapper.js');
 
@@ -2708,7 +2712,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
         return res.status(413).json({ error: 'Too many items (max 20000)' });
       }
       if (apiVersion !== undefined && !/^\d+\.\d+$/.test(String(apiVersion))) {
-        return res.status(400).json({ error: 'Invalid apiVersion. Expected e.g. "63.0".' });
+        return res.status(400).json({ error: `Invalid apiVersion. Expected e.g. "${defaultApiVersion()}".` });
       }
 
       const metadata = collectManifestItems(items);
@@ -2717,7 +2721,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
       }
 
       const { renderPackageXml } = await import('../metadata-mapper.js');
-      const resolvedVersion = apiVersion ?? config.sourceApiVersion ?? '63.0';
+      const resolvedVersion = apiVersion ?? (config.sourceApiVersion || defaultApiVersion());
 
       if (mode === 'destructive') {
         // Destructive deploys need the pair: the destructiveChanges.xml plus
@@ -2748,7 +2752,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
         return res.status(413).json({ error: 'Too many items (max 20000)' });
       }
       if (apiVersion !== undefined && !/^\d+\.\d+$/.test(String(apiVersion))) {
-        return res.status(400).json({ error: 'Invalid apiVersion. Expected e.g. "63.0".' });
+        return res.status(400).json({ error: `Invalid apiVersion. Expected e.g. "${defaultApiVersion()}".` });
       }
 
       const metadata = collectManifestItems(items);
@@ -2791,7 +2795,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
       }
 
       const { renderPackageXml } = await import('../metadata-mapper.js');
-      const resolvedVersion = apiVersion ?? config.sourceApiVersion ?? '63.0';
+      const resolvedVersion = apiVersion ?? (config.sourceApiVersion || defaultApiVersion());
 
       const packageFilename = path.basename(`rl-${name}-package.xml`);
       const packagePath = path.join(manifestBase, packageFilename);
@@ -2977,7 +2981,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
       if (!checkSoqlOrg(org, res)) return;
       if (!checkSoqlQueryText(query, res)) return;
       if (apiVersion !== undefined && !/^\d+(\.\d+)?$/.test(String(apiVersion))) {
-        return res.status(400).json({ error: 'Invalid apiVersion. Expected e.g. "64.0".' });
+        return res.status(400).json({ error: `Invalid apiVersion. Expected e.g. "${defaultApiVersion()}".` });
       }
       const result = await explainQuery(config, query, {
         org: org || undefined,

@@ -24,7 +24,7 @@ import {
 } from '../lib/schema-viewmodel.js';
 import { presentView, type ViewHandle } from '../ui/present-view.js';
 import { showToast } from '../ui/toast.js';
-import { SF_API_VERSION } from '../lib/api-version.js';
+import { currentApiVersion, onApiVersionChange } from '../lib/api-version.js';
 import { escapeSoql } from '../lib/escape.js';
 import { button, field, glyph, toolbar } from '../lib/ui-controls.js';
 import { buildNodeGraphSvg } from '../ui/node-graph.js';
@@ -62,7 +62,7 @@ export interface SchemaBrowserOptions {
 
 /** Row-count endpoint. Replies `{ sObjects: [{ name, count }] }`. */
 export function buildRecordCountEndpoint(sobjectName: string): string {
-  return `/services/data/${SF_API_VERSION}/limits/recordCount?sObjects=${encodeURIComponent(sobjectName)}`;
+  return `/services/data/${currentApiVersion()}/limits/recordCount?sObjects=${encodeURIComponent(sobjectName)}`;
 }
 
 /**
@@ -142,6 +142,7 @@ export function createSchemaBrowserFeature(options: SchemaBrowserOptions = {}): 
 
   let view: ViewHandle | null = null;
   let unsubscribe: (() => void) | null = null;
+  let stopApiLine: (() => void) | null = null;
   let previouslyFocused: Element | null = null;
 
   // View-scoped renderers, wired up in open(). openFor() calls selectObject when
@@ -151,6 +152,8 @@ export function createSchemaBrowserFeature(options: SchemaBrowserOptions = {}): 
   function teardown(): void {
     unsubscribe?.();
     unsubscribe = null;
+    stopApiLine?.();
+    stopApiLine = null;
     selectObject = null;
   }
 
@@ -248,7 +251,11 @@ export function createSchemaBrowserFeature(options: SchemaBrowserOptions = {}): 
     const statusBar = toolbar(doc, true);
     const apiLine = doc.createElement('span');
     apiLine.className = 'sfdt-muted';
-    apiLine.textContent = `Salesforce API ${SF_API_VERSION}`;
+    apiLine.textContent = `Salesforce API ${currentApiVersion()}`;
+    // The session's version read can answer after the view mounts.
+    stopApiLine = onApiVersionChange(() => {
+      apiLine.textContent = `Salesforce API ${currentApiVersion()}`;
+    });
     const scopeLine = doc.createElement('span');
     scopeLine.className = 'sfdt-muted sfdt-toolbar-end';
     statusBar.append(apiLine, scopeLine);

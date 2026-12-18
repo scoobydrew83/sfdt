@@ -19,6 +19,7 @@
 import path from 'node:path';
 import { createBridgeAuthMiddleware, createBridgeCorsMiddleware } from './middleware.js';
 import { readDisabledFeatures } from './feature-flags.js';
+import { defaultApiVersion } from '../api-version-default.js';
 
 // Hard cap on `quality.flowXml` payloads. Salesforce Flow JSON is typically
 // tens of KB; the largest realistic flow we've measured is ~800 KB. 5 MB is a
@@ -228,7 +229,8 @@ async function dispatch(request, { version, config, projectRoot, logDir, makeSuc
           'REQUEST_INVALID',
         );
       }
-      const report = runFlowQuality(metadata);
+      // Measure the flow's API version against the project's, not a default.
+      const report = runFlowQuality(metadata, { currentApiVersion: config?.sourceApiVersion || undefined });
       return makeSuccessResponse(request.requestId, {
         overallScore: report.summary.overallScore,
         rating: report.summary.rating,
@@ -509,7 +511,7 @@ async function dispatch(request, { version, config, projectRoot, logDir, makeSuc
       }
       const { renderPackageXml } = await import('../metadata-mapper.js');
       const mode = request.mode ?? 'additive';
-      const resolvedVersion = request.apiVersion ?? config?.sourceApiVersion ?? '63.0';
+      const resolvedVersion = request.apiVersion ?? (config?.sourceApiVersion || defaultApiVersion());
       if (mode === 'destructive') {
         return makeSuccessResponse(request.requestId, {
           mode,
