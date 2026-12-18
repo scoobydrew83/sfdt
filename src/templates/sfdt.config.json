@@ -63,12 +63,6 @@
     "autoDiscover": false
   },
   "mcp": {
-    "enabled": false,
-    "salesforce": {
-      "transport": "stdio",
-      "command": "sf",
-      "args": ["mcp", "start"]
-    },
     "parking": {
       "enabled": true,
       "thresholdBytes": 51200,

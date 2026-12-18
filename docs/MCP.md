@@ -83,7 +83,6 @@ Configure the MCP server in your `.sfdt/config.json` under the `mcp` key:
 ```json
 {
   "mcp": {
-    "enabled": true,
     "parking": {
       "enabled": true,
       "thresholdBytes": 50000,
@@ -94,7 +93,6 @@ Configure the MCP server in your `.sfdt/config.json` under the `mcp` key:
 }
 ```
 
-* **`mcp.enabled`:** Toggle MCP integration.
 * **`mcp.parking.enabled`:** Enables context budget governance.
 * **`mcp.parking.thresholdBytes`:** Size limit above which response payloads are parked (default: 50 KB).
 * **`mcp.parking.ttlSeconds`:** Time-to-live before parked cache files are deleted (default: 24 hours). The `ttlMs` field in parked envelopes is derived from this value.
@@ -515,7 +513,7 @@ The server is aligned with the MCP 2026-07-28 release candidate at the applicati
 * **SEP-2549 cache metadata.** `tools/list` responses include `ttlMs: 86400000, cacheScope: "global"` (the catalog is static per process). Parked envelopes carry `ttlMs`/`cacheScope` instead of `expiresAt`. If a strict non-SDK client ever rejects the top-level fields on `tools/list`, relocating them into `_meta` is a one-line change.
 * **W3C Trace Context (SEP-414).** `traceparent`/`tracestate` are read from `params._meta` on `tools/call`, validated, included in stderr audit logs for correlation, and echoed back in the result `_meta`.
 * **Redacted audit logging.** Tool-call logs record the tool name, argument keys, payload size, and traceparent — never argument values.
-* **Deferred until an RC-aware SDK ships:** consuming server-advertised `ttlMs` in `src/lib/mcp-client.js` (which currently uses a local 30s cache), and any Streamable HTTP transport (which would require `Mcp-Method`/`Mcp-Name` header enforcement plus an OAuth/OIDC story).
+* **Deferred until an RC-aware SDK ships:** consuming server-advertised `ttlMs` (sfdt has no MCP client of its own), and any Streamable HTTP transport (which would require `Mcp-Method`/`Mcp-Name` header enforcement plus an OAuth/OIDC story).
 
 ---
 

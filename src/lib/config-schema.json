@@ -165,16 +165,6 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "enabled": { "type": "boolean" },
-        "salesforce": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "transport": { "type": "string" },
-            "command": { "type": "string" },
-            "args": { "type": "array", "items": { "type": "string" } }
-          }
-        },
         "parking": {
           "type": "object",
           "additionalProperties": false,

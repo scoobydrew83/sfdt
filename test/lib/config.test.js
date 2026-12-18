@@ -196,8 +196,6 @@ describe('validateConfig', () => {
     const config = {
       ...VALID_CONFIG,
       mcp: {
-        enabled: true,
-        salesforce: { transport: 'stdio', command: 'sf', args: ['mcp', 'start'] },
         parking: { enabled: true, thresholdBytes: 51200, ttlSeconds: 86400, cacheScope: 'session' },
       },
     };

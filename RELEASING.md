@@ -202,7 +202,7 @@ All on the release ref, before the release PR merges:
 - [ ] `/pre-release-ui-test` run if anything in `gui/` changed.
 - [ ] `/validate-npm-paths` run — package-internal paths must resolve via `import.meta.url`.
 - [ ] `CHANGELOG.md` updated (Keep a Changelog format; move `[Unreleased]` into `## [X.Y.Z] - YYYY-MM-DD`). If the bridge contract changed, call it out and reference the new `PROTOCOL_VERSION`.
-- [ ] If `@modelcontextprotocol/sdk` was bumped past 1.29.x: manual smoke of `sf mcp start` (client side) and `sfdt mcp start` (server side) — at minimum `tools/list` plus one `tools/call` round-trip.
+- [ ] If `@modelcontextprotocol/sdk` was bumped past 1.29.x: manual smoke of `sfdt mcp start` (server side) — at minimum `tools/list` plus one `tools/call` round-trip.
 
 The skills are user-invoked — they are not auto-runnable from CI.
 

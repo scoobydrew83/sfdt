@@ -99,6 +99,29 @@ function formatAjvErrors(errors) {
 }
 
 /**
+ * Config keys that an earlier release read and this one does not. A committed
+ * `.sfdt/config.json` may still carry them (older `sfdt init` wrote both), and
+ * the schema rejects unknown keys, so they are dropped here before validation
+ * instead of failing the load. Returns the dotted paths that were present.
+ */
+const REMOVED_CONFIG_KEYS = [
+  { path: 'mcp.enabled', parent: 'mcp', key: 'enabled' },
+  { path: 'mcp.salesforce', parent: 'mcp', key: 'salesforce' },
+];
+
+export function dropRemovedConfigKeys(config) {
+  const dropped = [];
+  for (const { path: dotted, parent, key } of REMOVED_CONFIG_KEYS) {
+    const holder = config?.[parent];
+    if (holder && typeof holder === 'object' && key in holder) {
+      delete holder[key];
+      dropped.push(dotted);
+    }
+  }
+  return dropped;
+}
+
+/**
  * Error subclass for configuration problems.
  * Carries exitCode 2 so the CLI entry point can set the correct exit status.
  */
@@ -143,6 +166,14 @@ export async function loadConfig(startDir) {
   } catch (err) {
     throw new ConfigError(
       `Failed to parse ${configPath}: ${err.message}\nEnsure the file contains valid JSON.`,
+    );
+  }
+
+  const dropped = dropRemovedConfigKeys(config);
+  if (dropped.length > 0) {
+    console.warn(
+      `Warning: ${configPath} sets ${dropped.join(', ')}, which sfdt no longer reads ` +
+        `(the bundled Salesforce MCP client was removed). The setting is ignored; delete it from the file.`,
     );
   }
 

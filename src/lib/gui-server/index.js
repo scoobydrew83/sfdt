@@ -142,8 +142,6 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
   app.use('/api/bridge', express.json({ limit: '6mb' }));
   app.use(express.json({ limit: '2mb' }));
 
-  let mcpClient = null;
-
   const logDir =
     config.logDir ||
     path.join(config._projectRoot || process.cwd(), 'logs');
@@ -248,8 +246,6 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
   // *write*, which nothing should override. `defaultOrg` is API-blocked here but
   // deliberately not load-blocked there — every project legitimately sets it.
   const BLOCKED_CONFIG_KEY_PREFIXES = [
-    'mcp.salesforce.command',
-    'mcp.salesforce.args',
     'defaultOrg',
     // `plugins` entries are dynamically import()ed at CLI startup, so allowing
     // the API to set them would be an arbitrary-code-execution path.
@@ -3453,28 +3449,6 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
       const contextStr = rawContext.length > 32768 ? rawContext.slice(0, 32768) + '\n...(truncated)' : rawContext;
       const safePage = String(pageContext?.page || 'Dashboard').slice(0, 64);
 
-      let devOpsSection = '';
-      if (config.mcp?.enabled) {
-        try {
-          if (!mcpClient) {
-            const { SalesforceMcpClient } = await import('../mcp-client.js');
-            mcpClient = new SalesforceMcpClient(config);
-          }
-          const devOpsContext = await mcpClient.getDevOpsCenterContext();
-          if (devOpsContext) {
-            const cap = (str) => (str.length > 4096 ? str.slice(0, 4096) + '\n...(truncated)' : str);
-            if (devOpsContext.pipeline) {
-              devOpsSection += `\n\n--- DEVOPS CENTER: PIPELINE STATUS ---\n${cap(JSON.stringify(devOpsContext.pipeline, null, 2))}`;
-            }
-            if (devOpsContext.workItems) {
-              devOpsSection += `\n\n--- DEVOPS CENTER: WORK ITEMS ---\n${cap(JSON.stringify(devOpsContext.workItems, null, 2))}`;
-            }
-          }
-        } catch {
-          // MCP unavailable — continue without it
-        }
-      }
-
       const chatTemplate = await getPrompt('ai-chat', config._configDir);
       const systemPrompt = interpolate(chatTemplate, {
         projectName: config.projectName || 'Salesforce Project',
@@ -3482,7 +3456,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
         sourceApiVersion: config.sourceApiVersion || 'not set',
         safePage,
         contextStr,
-      }) + devOpsSection;
+      });
 
       const { isAiAvailable, streamAiResponse } = await import('../ai.js');
       if (!(await isAiAvailable(config))) {
@@ -4001,12 +3975,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
     });
   }
 
-  app.cleanup = async () => {
-    if (mcpClient) {
-      await mcpClient.disconnect();
-      mcpClient = null;
-    }
-  };
+  app.cleanup = async () => {};
 
   return app;
 }

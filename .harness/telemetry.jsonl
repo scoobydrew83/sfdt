@@ -22,3 +22,4 @@
 {"type":"verdict","timestamp":"2026-12-18T01:47:14.081Z","status":"pass","summary":{"phase":"Salesforce currency build hand-off (playbook and tracking, no product code)","verdict":"PASS","criteriaCount":8}}
 {"type":"verdict","timestamp":"2026-12-18T02:55:23.434Z","status":"fail","summary":{"phase":"N7 One source for the API version","verdict":"FAIL","criteriaCount":17}}
 {"type":"verdict","timestamp":"2026-12-18T03:43:28.319Z","status":"pass","summary":{"phase":"N7 One source for the API version","verdict":"PASS","criteriaCount":17}}
+{"type":"verdict","timestamp":"2026-12-18T04:29:30.492Z","status":"pass","summary":{"phase":"N4 Remove the dead Salesforce MCP client defaults","verdict":"PASS","criteriaCount":2}}

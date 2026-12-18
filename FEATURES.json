@@ -85,8 +85,8 @@
         "U153: npx vitest run -t \"U153:\" runs at least one test and passes",
         "U180: npx vitest run -t \"U180:\" runs at least one test and passes"
       ],
-      "passes": false,
-      "evidence": ""
+      "passes": true,
+      "evidence": "2026-12-18, branch claude/build-n4-dead-mcp-defaults, verifier pass at 05ed74f (round 1), re-run after merging develop. U153: npx vitest run -t \"U153:\" -> 5 passed (test/lib/dead-mcp-client.test.js; 3 of them fail on develop, 2 are guards). U180: npx vitest run -t \"U180:\" -> 1 passed (test/commands/init.test.js; fails on develop). npm test 6502 passed, lint clean, check:all-contracts pass, gui tests 96 passed and gui build ok. DEC-20: remove."
     },
     {
       "id": "F-N5",

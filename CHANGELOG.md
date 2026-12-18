@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+
+- **The bundled Salesforce MCP client and the `mcp.enabled` / `mcp.salesforce.*` config keys**
+  (U153, DEC-20). The client started `sf mcp start`, which is not a Salesforce CLI command, and its
+  work-item tool patterns called tools of a different Salesforce server with the wrong argument
+  name, so the DevOps Center pipeline and work-item context in the dashboard AI chat was always empty.
+  The chat no longer tries to load it, the Settings page no longer shows the "DevOps Center MCP"
+  section, and `mcp.salesforce.command` / `args` are gone from the config-trust checks. The
+  `sfdt mcp` server and `mcp.parking.*` are unchanged. An existing `.sfdt/config.json` that still
+  sets `mcp.enabled` or `mcp.salesforce` keeps loading: sfdt ignores the keys and prints a warning
+  naming them; delete them from the file to silence it.
+- **`sfdt init` no longer asks "Enable Salesforce DevOps Center MCP integration?"** (U180). The
+  question started `sf mcp start`, which is not a Salesforce CLI command. New `.sfdt/config.json`
+  files no longer get `mcp.enabled` or `mcp.salesforce`; `mcp.parking` is unchanged.
 ### Fixed
 
 - **One default for the Salesforce API version.** When a project declares no
