@@ -506,7 +506,7 @@ Retrieves the full content of an oversized payload cached under `.sfdt/cache/par
 
 ## MCP RC Alignment (2026-07-28)
 
-The server is aligned with the MCP 2026-07-28 release candidate at the application level. The pinned SDK (`~1.29.0`) predates the RC, so protocol-level negotiation is unchanged; the items below are sfdt's own surface:
+The server is aligned with the MCP 2026-07-28 release candidate at the application level. The pinned SDK (`~1.32.1`) predates the RC, so protocol-level negotiation is unchanged; the items below are sfdt's own surface:
 
 * **No deprecated primitives.** The server advertises a tools-only capability — `Roots`, `Sampling`, and `Logging` (deprecated in the RC with a 12-month removal runway) are not exposed and must not be added.
 * **Stateless per-request design.** Every tool call shells out to the sfdt CLI; no session state exists beyond the parked-file cache, matching the RC's stateless posture (SEP-2567).
@@ -521,7 +521,13 @@ The server is aligned with the MCP 2026-07-28 release candidate at the applicati
 
 ### Claude Code
 
-Add this entry to your `~/.claudecode/config.json` or project-local configurations:
+Register the server with the `claude mcp add` command (add `--scope project` to write it to the project's `.mcp.json`, or `--scope user` for all projects):
+
+```bash
+claude mcp add sfdt -- node /absolute/path/to/sfdt/bin/sfdt.js mcp start
+```
+
+Or put this entry in the project's `.mcp.json`:
 
 ```json
 {

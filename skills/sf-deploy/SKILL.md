@@ -177,7 +177,7 @@ Before deploying to Production (in addition to the production gate):
 
 - **INVALID_TYPE** errors: metadata type not in package.xml or API version mismatch
 - **CANNOT_EXECUTE_FLOW_TRIGGER**: Flow version active in org conflicts with deployed version
-- **Test failure on deploy**: Run `sf apex test run --target-org <alias>` to see details
+- **Test failure on deploy**: Run `sf apex run test --target-org <alias>` to see details
 - **Deploy stuck**: Use `sf project deploy cancel` then retry
 
 **Next steps:** When a deploy fails on tests or coverage, hand off to `sf-test`. Before a production deploy of Apex that hasn't been reviewed, suggest `sf-apex-review` (and `sf-pmd-scan` for a static-analysis gate). Skip if the deploy succeeded and the user is done.

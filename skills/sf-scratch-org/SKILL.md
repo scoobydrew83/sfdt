@@ -182,7 +182,7 @@ sf project retrieve start --target-org dev-scratch --ignore-conflicts
 ## Scratch Org Limits
 
 - Active-org and daily-creation allocations vary by Dev Hub edition (e.g. Developer Edition allows far fewer than Enterprise/Unlimited)
-- Check the actual allocation: `sf limits api display --target-org <devHubAlias>` (look for `ActiveScratchOrgs` and `DailyScratchOrgs`)
+- Check the actual allocation: `sf org list limits --target-org <devHubAlias>` (look for `ActiveScratchOrgs` and `DailyScratchOrgs`)
 - Max scratch org duration: 30 days
 - Always delete expired/unused orgs: `sf org delete scratch`
 

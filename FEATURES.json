@@ -120,8 +120,8 @@
         "U157: npx vitest run -t \"U157:\" runs at least one test and passes",
         "U181: npx vitest run -t \"U181:\" runs at least one test and passes"
       ],
-      "passes": false,
-      "evidence": ""
+      "passes": true,
+      "evidence": "2026-12-18: verified on branch claude/build-n6-skills-docs at af40e8685ec2bc0534e8ee47253865b41603fd30 by an independent verifier (round 2). Tests in test/commands/skills-currency.test.js. U048 pass; U104 pass; U105 pass; U106 pass; U107 pass; U143 pass; U169 pass; U067 pass; U157 pass; U181 pass: each id's test (npx vitest run -t \"<id>:\") runs one test and passes on the branch and fails on develop at 5d586c8. npm test 6559 passed, lint and check:all-contracts pass."
     },
     {
       "id": "F-N7",

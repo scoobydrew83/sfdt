@@ -10,7 +10,7 @@
     {
       "id": 2,
       "prompt": "sf org create scratch is failing with a limit error and I can't make new orgs anymore, what do I do",
-      "expected_output": "Checks ActiveScratchOrgs/DailyScratchOrgs via sf limits api display on the Dev Hub, lists and deletes expired/unused orgs",
+      "expected_output": "Checks ActiveScratchOrgs/DailyScratchOrgs via sf org list limits on the Dev Hub, lists and deletes expired/unused orgs",
       "files": []
     },
     {

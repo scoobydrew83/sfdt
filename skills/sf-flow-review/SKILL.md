@@ -107,18 +107,18 @@ sfdt flow scan --org <alias> --json
 sfdt flow conflicts --org <alias> --json
 ```
 
-Alternatively, the Lightning Flow Scanner sf plugin:
+Alternatively, Salesforce Code Analyzer v5 scans Flows through its Flow Scanner engine (see `sf-pmd-scan` for setup):
 ```bash
-# Install flow scanner plugin
-sf plugins install lightning-flow-scanner
+# Install Code Analyzer plugin (once)
+sf plugins install code-analyzer@latest
 
-# Scan all flows in the default directory (JSON output for parsing)
-sf flow scan --json
+# Scan Flows in the default directory (JSON output for parsing)
+sf code-analyzer run --rule-selector flow --workspace force-app --output-file flow-findings.json
 
-# Scan specific flows and fail CI on errors
-sf flow scan \
-  --files force-app/main/default/flows/MyFlow.flow-meta.xml \
-  --failon error
+# Scan specific flows and fail CI on high-severity findings
+sf code-analyzer run --rule-selector flow \
+  --workspace force-app/main/default/flows/MyFlow.flow-meta.xml \
+  --severity-threshold 2
 ```
 
 ## Flow Metadata Quick Reference

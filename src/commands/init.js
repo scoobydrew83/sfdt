@@ -84,7 +84,7 @@ export function registerInitCommand(program) {
           print.error(
             'No sfdx-project.json found in this directory or any parent.\n' +
               '  Make sure you are inside a Salesforce DX project.\n' +
-              '  Create one with: sf project generate --name my-project',
+              '  Create one with: sf template generate project --name my-project',
           );
           process.exitCode = 1;
           return;

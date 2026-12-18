@@ -803,7 +803,7 @@ Analyzes a Salesforce deployment error log. Always runs a fast heuristic scan fi
 sfdt explain                          # analyze the most recent log file in logs/
 sfdt explain logs/deploy-2026-04.log  # analyze a specific file
 sfdt explain --from-stdin             # pipe a log from another command
-sf deploy metadata ... 2>&1 | sfdt explain --from-stdin
+sf project deploy start ... 2>&1 | sfdt explain --from-stdin
 sfdt explain --latest                 # explicit: use most recent log (same as default)
 ```
 

@@ -23,6 +23,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   files no longer get `mcp.enabled` or `mcp.salesforce`; `mcp.parking` is unchanged.
 ### Fixed
 
+- **Agent skills and docs name current Salesforce CLI commands.** `sf-deploy` and `sf-test`
+  use `sf apex run test` (was the retired `sf apex test run`); `sf-flow-review` falls back to
+  `sf code-analyzer run --rule-selector flow` instead of the community `sf flow scan` plugin;
+  `sf-pmd-scan` drops the `sf scanner` trigger and tells agents to call `sf code-analyzer run`
+  directly for findings, because `sfdt quality` does not yet print or gate on violations;
+  `sf-scratch-org` checks allocations with `sf org list limits`; `sfdt-cli` names
+  `sf data export tree` and `sf data import tree` and no longer advertises `sfdt data delete`.
+  `docs/USAGE.md` uses `sf project deploy start`, `sfdt init` suggests
+  `sf template generate project`, and `docs/MCP.md` states the pinned SDK (`~1.32.1`) and the
+  current Claude Code setup (`claude mcp add`, `.mcp.json`).
 - **One default for the Salesforce API version.** When a project declares no
   `sourceApiVersion`, every surface now falls back to the newest version in the API-version
   registry that is generally available today (68.0 for Winter '27), from one place
