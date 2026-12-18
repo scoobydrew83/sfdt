@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`sfdt doctor` checks what sfdt depends on.** It now probes the `sf` capabilities sfdt relies
+  on (`sf org auth show-access-token`, `sf agent test run`, the Code Analyzer v5 plugin) by listing
+  them, without installing or running anything, and warns with the fix when one is missing. When
+  the CLI itself looks broken it points to `sf doctor`. It also warns when the running Node.js is
+  below the Salesforce CLI's own floor (22.20, or 24.5 on the 24 line), which sfdt's own 22.15
+  floor does not catch (a version between the supported lines, such as 23.x, is reported as outside
+  the range). The `sf` listings deliver their result within the org check's five-second budget,
+  even when `sf` does not stop when asked, and report a timeout as a warning; on a timeout doctor
+  stops waiting for them, so they do not keep it running after the report (a process that `sf`
+  itself started may outlive doctor briefly). All of these are warnings; none fails the command.
+
 ### Changed
 
 - **`sfdt rollback` is called what it is: redeploy previous manifest.** The command name stays, but

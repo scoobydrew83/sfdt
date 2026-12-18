@@ -188,8 +188,8 @@
         "U184: npx vitest run -t \"U184:\" runs at least one test and passes",
         "N10-a: npx vitest run -t \"N10-a:\" runs at least one test and passes"
       ],
-      "passes": false,
-      "evidence": ""
+      "passes": true,
+      "evidence": "2026-12-18: verified on branch claude/build-n10-doctor at 825d709e45c48d3ae6de3d037fc7f9a804f425ba by an independent verifier (round 3). Tests in test/lib/doctor-runner.test.js. U183 pass (12 tests); U184 pass (4 tests); N10-a pass (6 tests): npx vitest run -t \"<id>:\" passes on the branch and the failing-first tests fail on develop. The probe was timed against stub sf binaries that hang: result at the five-second budget, process exit right after. npm test 6558 passed, lint and check:all-contracts pass. No org check applies."
     },
     {
       "id": "F-N11",

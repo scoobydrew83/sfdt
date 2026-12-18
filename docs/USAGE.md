@@ -2139,7 +2139,16 @@ End-to-end local diagnostic. The **environment** group checks that `sf`, `node`,
 and `git` are present, that `.sfdt/` config is valid, that the configured AI
 provider is reachable (when enabled), and that the default org is reachable
 (always run, but warn-only — it never fails the command and is bounded by a
-timeout). The **extension** group checks the bridge, native host, kill-switch
+timeout). It also probes the `sf` capabilities sfdt relies on (`sf org auth show-access-token`,
+`sf agent test run`, and the Code Analyzer v5 plugin) and warns with the fix when one is missing,
+and it warns when the running Node.js is below or outside the Salesforce CLI's own range (22.20 on the 22 line,
+24.5 on the 24 line; the Salesforce installers bundle their own Node.js). These probes only list what
+`sf` offers; they never install anything or fail the command. The `sf` listings run alongside the org
+check and deliver their result within the same five-second budget (counted from when the `sf --version`
+check returns), even when `sf` does not stop when asked; a timeout is reported as a warning. On a timeout
+doctor stops the listings and does not wait for them, so they do not keep it running after the report
+(a process that `sf` itself started may outlive doctor briefly). When `sf` itself misbehaves, doctor
+points you to `sf doctor` rather than duplicating its checks. The **extension** group checks the bridge, native host, kill-switch
 file, and telemetry snapshot. With no flag both groups run.
 
 ```bash

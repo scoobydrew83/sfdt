@@ -1,0 +1,197 @@
+[
+  {
+    "name": "@salesforce/cli",
+    "version": "2.161.16",
+    "type": "core"
+  },
+  {
+    "name": "@oclif/plugin-autocomplete",
+    "version": "4.0.6",
+    "type": "core"
+  },
+  {
+    "name": "@oclif/plugin-commands",
+    "version": "5.0.13",
+    "type": "core"
+  },
+  {
+    "name": "@oclif/plugin-help",
+    "version": "7.0.10",
+    "type": "core"
+  },
+  {
+    "name": "@oclif/plugin-not-found",
+    "version": "4.0.7",
+    "type": "core"
+  },
+  {
+    "name": "@oclif/plugin-plugins",
+    "version": "7.0.18",
+    "type": "core"
+  },
+  {
+    "name": "@oclif/plugin-search",
+    "version": "2.0.14",
+    "type": "core"
+  },
+  {
+    "name": "@oclif/plugin-update",
+    "version": "5.0.15",
+    "type": "core"
+  },
+  {
+    "name": "@oclif/plugin-version",
+    "version": "3.0.11",
+    "type": "core"
+  },
+  {
+    "name": "@oclif/plugin-warn-if-update-available",
+    "version": "4.0.5",
+    "type": "core"
+  },
+  {
+    "name": "@oclif/plugin-which",
+    "version": "4.0.11",
+    "type": "core"
+  },
+  {
+    "name": "@salesforce/plugin-apex",
+    "version": "4.4.7",
+    "type": "core"
+  },
+  {
+    "name": "@salesforce/plugin-agent",
+    "version": "2.4.1",
+    "type": "core"
+  },
+  {
+    "name": "@salesforce/plugin-api",
+    "version": "2.0.34",
+    "type": "core"
+  },
+  {
+    "name": "@salesforce/plugin-auth",
+    "version": "6.0.7",
+    "type": "core"
+  },
+  {
+    "name": "@salesforce/plugin-info",
+    "version": "4.0.31",
+    "type": "core"
+  },
+  {
+    "name": "@salesforce/plugin-limits",
+    "version": "4.0.6",
+    "type": "core"
+  },
+  {
+    "name": "@salesforce/plugin-marketplace",
+    "version": "2.0.33",
+    "type": "core"
+  },
+  {
+    "name": "@salesforce/plugin-deploy-retrieve",
+    "version": "4.4.7",
+    "type": "core"
+  },
+  {
+    "name": "@salesforce/plugin-org",
+    "version": "7.0.20",
+    "type": "core"
+  },
+  {
+    "name": "@salesforce/plugin-settings",
+    "version": "3.0.31",
+    "type": "core"
+  },
+  {
+    "name": "@salesforce/plugin-telemetry",
+    "version": "4.2.12",
+    "type": "core"
+  },
+  {
+    "name": "@salesforce/plugin-templates",
+    "version": "57.8.1",
+    "type": "core"
+  },
+  {
+    "name": "@salesforce/plugin-sobject",
+    "version": "2.0.29",
+    "type": "core"
+  },
+  {
+    "name": "@salesforce/plugin-trust",
+    "version": "4.1.11",
+    "type": "core"
+  },
+  {
+    "name": "@salesforce/plugin-user",
+    "version": "6.0.13",
+    "type": "core"
+  },
+  {
+    "name": "@salesforce/plugin-schema",
+    "version": "4.0.17",
+    "type": "core"
+  },
+  {
+    "name": "@salesforce/plugin-data",
+    "version": "5.1.32",
+    "type": "core"
+  },
+  {
+    "name": "@salesforce/plugin-packaging",
+    "version": "3.0.17",
+    "type": "core"
+  },
+  {
+    "name": "@salesforce/plugin-code-analyzer",
+    "version": "5.17.0",
+    "type": "jit"
+  },
+  {
+    "name": "@salesforce/plugin-community",
+    "version": "4.0.28",
+    "type": "jit"
+  },
+  {
+    "name": "@salesforce/plugin-custom-metadata",
+    "version": "4.0.20",
+    "type": "jit"
+  },
+  {
+    "name": "@salesforce/plugin-dev",
+    "version": "2.5.24",
+    "type": "jit"
+  },
+  {
+    "name": "@salesforce/plugin-devops-center",
+    "version": "2.3.18",
+    "type": "jit"
+  },
+  {
+    "name": "@salesforce/plugin-flow",
+    "version": "2.0.2",
+    "type": "jit"
+  },
+  {
+    "name": "@salesforce/plugin-lightning-dev",
+    "version": "6.2.24",
+    "type": "jit"
+  },
+  {
+    "name": "@salesforce/plugin-signups",
+    "version": "3.0.20",
+    "type": "jit"
+  },
+  {
+    "name": "@salesforce/plugin-ui-bundle-dev",
+    "version": "1.2.5",
+    "type": "jit"
+  },
+  {
+    "name": "@salesforce/sfdx-plugin-lwc-test",
+    "version": "1.2.6",
+    "type": "jit"
+  }
+]
