@@ -838,7 +838,7 @@ sfdt explain --latest                 # explicit: use most recent log (same as d
 **AI analysis (when enabled):** Produces a structured report with:
 - **Root Cause** — one or two sentences on the most likely failure cause
 - **Failing Components** — bulleted list of component names and their specific errors
-- **Suggested Fixes** — ordered, actionable steps with file paths and commands
+- **Suggested Fixes** — ordered, actionable steps with file paths and commands. The prompt lists the current `sf` commands (checked against Salesforce CLI 2.161.16) and the model may name only those, so it does not suggest retired names such as `sf deploy metadata`
 - **References** — relevant metadata types or Salesforce documentation
 
 Large logs (>512 KB) are automatically truncated to the tail before being sent to the AI, since deployment errors appear at the bottom.

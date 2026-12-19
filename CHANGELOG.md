@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **`sfdt explain` gives the model the current `sf` command names** (U066). The explain prompt used
+  to ask the model to recall a command; it now lists the `sf` commands a deployment fix may need
+  (`sf project deploy start|validate|quick|report|resume|preview`, `sf project retrieve start`,
+  `sf apex run test`, `sf apex get test`, `sf org list metadata`, `sf data query`), checked against
+  Salesforce CLI 2.161.16, and tells the model to name no other command.
 - **`sfdt review` recommends user mode, not `WITH SECURITY_ENFORCED`** (U059). The Security rule of
   the review prompt now suggests `WITH USER_MODE` in SOQL and `AccessLevel.USER_MODE` on `Database`
   methods, and tells the model never to recommend `WITH SECURITY_ENFORCED`, which does not compile at

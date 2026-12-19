@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import fs from 'fs';
 import * as prompts from '../../src/lib/prompts.js';
 
 const { getPrompt } = prompts;
@@ -43,5 +44,51 @@ describe('review prompt: security guidance (U059)', () => {
     expect(unknown).toMatch(/unknown/i);
     expect(unknown).toContain('WITH USER_MODE');
     expect(unknown).toMatch(/WITH SECURITY_ENFORCED[^\n]*does not compile at API 67\.0/);
+  });
+});
+
+// `sf commands --json` captured from the installed Salesforce CLI 2.161.16 (see doctor-runner.test.js).
+const SF_COMMAND_IDS = new Set(
+  JSON.parse(fs.readFileSync(new URL('../fixtures/sf-2.161.16/commands.json', import.meta.url), 'utf8')).map((c) => c.id),
+);
+
+/** `sf project deploy report --job-id <id>` → `project:deploy:report` */
+function commandIds(text) {
+  const ids = [];
+  for (const m of text.matchAll(/`sf ([^`]+)`/g)) {
+    const words = [];
+    for (const w of m[1].split(/\s+/)) {
+      if (!/^[a-z][a-z-]*$/.test(w)) break;
+      words.push(w);
+    }
+    ids.push(words.join(':'));
+  }
+  return ids;
+}
+
+describe('explain prompt: current sf command names (U066)', () => {
+  it('U066: the explain prompt gives the current sf commands instead of asking the model to recall them', async () => {
+    const text = await getPrompt('explain');
+    expect(text).not.toContain('Give the sf CLI command if applicable');
+    expect(text).toContain('CURRENT SF COMMANDS');
+    const ids = commandIds(text);
+    for (const id of [
+      'project:deploy:start',
+      'project:deploy:validate',
+      'project:deploy:quick',
+      'project:deploy:report',
+      'project:retrieve:start',
+      'apex:run:test',
+    ]) {
+      expect(ids).toContain(id);
+    }
+  });
+
+  it('U066: every sf command the explain prompt names exists in the installed Salesforce CLI 2.161.16', async () => {
+    const ids = commandIds(await getPrompt('explain'));
+    expect(ids.length).toBeGreaterThan(5);
+    for (const id of ids) expect(SF_COMMAND_IDS.has(id), id).toBe(true);
+    expect(prompts.CURRENT_SF_COMMANDS.length).toBeGreaterThan(5);
+    for (const c of prompts.CURRENT_SF_COMMANDS) expect(SF_COMMAND_IDS.has(commandIds(`\`${c.command}\``)[0]), c.command).toBe(true);
   });
 });

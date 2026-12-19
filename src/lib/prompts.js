@@ -97,6 +97,30 @@ export const PROMPT_META = {
   },
 };
 
+// ─── Current Salesforce CLI commands ──────────────────────────────────────────
+
+/**
+ * The `sf` commands a deployment fix may need, named for the model so it does not recall
+ * them (command names change: `sf deploy metadata` and `sf apex test run` are gone).
+ * Checked against `sf commands --json` and the command flags of Salesforce CLI 2.161.16;
+ * test/lib/grounded-prompts.test.js keeps every name in the captured command list.
+ */
+export const CURRENT_SF_COMMANDS = [
+  { command: 'sf project deploy start --source-dir <path> | --metadata <Type:Name> | --manifest <package.xml>', use: 'deploy source' },
+  { command: 'sf project deploy validate --manifest <package.xml> --test-level RunLocalTests', use: 'check-only deploy with tests; returns a job id' },
+  { command: 'sf project deploy quick --job-id <id>', use: 'deploy a validation that passed' },
+  { command: 'sf project deploy report --job-id <id> --json', use: 'the structured result of a deploy (componentFailures, test failures)' },
+  { command: 'sf project deploy resume --job-id <id>', use: 'wait again for a deploy that is still running' },
+  { command: 'sf project deploy preview --manifest <package.xml>', use: 'what a deploy would change, without deploying' },
+  { command: 'sf project retrieve start --metadata <Type:Name>', use: 'pull a component from the org' },
+  { command: 'sf apex run test --class-names <Class> --test-level RunSpecifiedTests', use: 'run Apex tests' },
+  { command: 'sf apex get test --test-run-id <id>', use: 'results of an Apex test run' },
+  { command: 'sf org list metadata --metadata-type <Type>', use: 'check whether a component exists in the org' },
+  { command: 'sf data query --query "<SOQL>"', use: 'read records or setup data' },
+];
+
+const SF_COMMANDS_BLOCK = CURRENT_SF_COMMANDS.map((c) => `- \`${c.command}\` — ${c.use}`).join('\n');
+
 // ─── Default prompts ──────────────────────────────────────────────────────────
 
 const DEFAULTS = {
@@ -159,7 +183,7 @@ List at most 10. If more exist: "…and N more errors of the same type."
 ## Suggested Fixes
 Numbered list, most impactful first:
 - Name the exact file or component to change
-- Give the sf CLI command if applicable
+- Give a command only from CURRENT SF COMMANDS below, with its flags as shown; if none fits, give no command
 - Call out anything requiring an org admin separately
 
 ## Deployment Notes
@@ -171,6 +195,10 @@ RULES:
 - If the log is truncated, say so in Root Cause.
 - Use Read/Grep/Glob to inspect metadata files in the repo when a fix requires it.
 - Distinguish sandbox vs. production deployment errors where the log makes it clear.
+- Never name an sf or sfdx command that is not in CURRENT SF COMMANDS; do not recall commands from memory.
+
+CURRENT SF COMMANDS (Salesforce CLI 2.161.16):
+${SF_COMMANDS_BLOCK}
 
 --- DEPLOYMENT LOG ---
 `,
