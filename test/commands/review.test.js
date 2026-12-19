@@ -118,4 +118,21 @@ describe('review command', () => {
     expect(print.error).toHaveBeenCalledWith(expect.stringContaining('git error'));
     expect(process.exitCode).toBe(1);
   });
+
+  it("U059: review sends the security guidance for the project's sourceApiVersion", async () => {
+    loadConfig.mockResolvedValue({
+      _projectRoot: '/project',
+      features: { ai: true },
+      sourceApiVersion: '67.0',
+    });
+    isAiAvailable.mockResolvedValue(true);
+    execa.mockResolvedValue({ stdout: 'M\tforce-app/main/default/classes/A.cls', stderr: '' });
+    runAiPrompt.mockResolvedValue({ stdout: '', exitCode: 0 });
+
+    await createProgram().parseAsync(['node', 'sfdt', 'review']);
+
+    const prompt = runAiPrompt.mock.calls[0][0];
+    expect(prompt).toContain('## API VERSION SECURITY (sourceApiVersion: API 67.0)');
+    expect(prompt).toMatch(/user mode by default/);
+  });
 });

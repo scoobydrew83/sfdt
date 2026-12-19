@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **`sfdt review` recommends user mode, not `WITH SECURITY_ENFORCED`** (U059). The Security rule of
+  the review prompt now suggests `WITH USER_MODE` in SOQL and `AccessLevel.USER_MODE` on `Database`
+  methods, and tells the model never to recommend `WITH SECURITY_ENFORCED`, which does not compile at
+  API 67.0 and later and which `sfdt quality --api67` already flags. The review also gets an
+  API VERSION SECURITY section built from the project's `sourceApiVersion`: below 67.0 Apex runs in
+  system mode by default, from 67.0 in user mode, and an unknown version gets both rules.
 - **MCP `sfdt_notify` now requires `confirmExecution: true`** (U161). It sends an org snapshot to
   external channels (Slack, Teams, Google Chat, email, webhook), so it is gated like `sfdt_pr_comment`;
   without it the tool returns an error and nothing is sent. Callers that did not pass the flag must

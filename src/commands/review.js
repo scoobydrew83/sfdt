@@ -1,7 +1,7 @@
 import { execa } from 'execa';
 import { loadConfig } from '../lib/config.js';
 import { isAiAvailable, aiUnavailableMessage, runAiPrompt } from '../lib/ai.js';
-import { getPrompt } from '../lib/prompts.js';
+import { getPrompt, reviewSecurityGuidance } from '../lib/prompts.js';
 import { print } from '../lib/output.js';
 import { resolveExitCode } from '../lib/exit-codes.js';
 import { parseDiffToMetadata } from '../lib/metadata-mapper.js';
@@ -81,6 +81,7 @@ export function registerReviewCommand(program) {
           metadataTypes,
           formatTestRunsSection(testRuns),
           formatPreflightSection(preflight),
+          reviewSecurityGuidance(config.sourceApiVersion),
         ]);
 
         const reviewPrompt = await getPrompt('review', config._configDir);

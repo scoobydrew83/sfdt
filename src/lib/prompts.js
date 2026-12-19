@@ -119,7 +119,7 @@ Fix: Concrete code change, 1–3 lines. Show the corrected snippet.
 
 CATEGORIES:
 - Governor Limits: SOQL/DML inside loops, missing LIMIT clause, trigger not handling 200+ records
-- Security: missing WITH SECURITY_ENFORCED or Security.stripInaccessible, SOQL injection via string concat, PII in debug logs
+- Security: SOQL or DML that skips the running user's access checks (recommend WITH USER_MODE in SOQL and AccessLevel.USER_MODE on Database methods, or Security.stripInaccessible), without sharing or SYSTEM_MODE with no stated reason, SOQL injection via string concat, PII in debug logs; follow the API VERSION SECURITY section when present
 - Null Safety: property access without null check, AuraEnabled methods without try/catch, DML outside try/catch
 - Test Coverage: changed Apex class without paired test change, missing System.assert*, no bulk scenario (200 records)
 - LWC: imperative call without error handling, missing disconnectedCallback cleanup, boolean logic in template (use getter)
@@ -136,6 +136,7 @@ RULES:
 - If a pattern appears safe (e.g., SOQL in a constructor guarded by a size check), note it as acceptable and move on.
 - Do not report issues in unmodified files unless they are directly triggered by a change in the diff.
 - Do not invent issues.
+- Never recommend WITH SECURITY_ENFORCED: it does not compile at API 67.0 and later, so report its use as a finding and suggest WITH USER_MODE instead.
 
 --- DIFF ---
 `,
@@ -707,4 +708,46 @@ export async function resetPromptOverride(key, configDir) {
  */
 export function interpolate(template, vars) {
   return template.replace(/\{\{(\w+)\}\}/g, (_, k) => (vars[k] != null ? String(vars[k]) : `{{${k}}}`));
+}
+
+// ─── Version-aware guidance ───────────────────────────────────────────────────
+
+/** The API version at which Apex runs in user mode by default (see api-readiness.js). */
+const USER_MODE_DEFAULT_API = 67;
+
+/**
+ * The API VERSION SECURITY section of the review prompt, written for the project's
+ * sourceApiVersion. At API 67.0 and later Apex runs in user mode by default and
+ * `WITH SECURITY_ENFORCED` no longer compiles (sfdt's own readiness scan flags it);
+ * below 67.0 Apex runs in system mode, so a query or DML without user-mode enforcement
+ * is a real finding. An unknown version gets both rules, named as such.
+ *
+ * @param {string|number|undefined} sourceApiVersion - e.g. '66.0'
+ * @returns {string} A markdown section for the review context block
+ */
+export function reviewSecurityGuidance(sourceApiVersion) {
+  const major = parseInt(String(sourceApiVersion ?? ''), 10);
+  const known = Number.isInteger(major) && major > 0;
+  const shown = known ? `API ${major}.0` : 'API version unknown';
+  const header = `## API VERSION SECURITY (sourceApiVersion: ${shown})`;
+  const never =
+    '- Never recommend WITH SECURITY_ENFORCED: it does not compile at API 67.0 and later. Report each use and suggest WITH USER_MODE.';
+  if (known && major >= USER_MODE_DEFAULT_API) {
+    return [
+      header,
+      '- Apex at this version runs in user mode by default: a query or DML without WITH USER_MODE or AccessLevel.USER_MODE is not a finding on its own.',
+      '- WITH SECURITY_ENFORCED does not compile at this version: report every use as a deployment blocker.',
+      '- Report WITH SYSTEM_MODE, AccessLevel.SYSTEM_MODE and without sharing that have no stated reason; queries in without sharing classes now throw when the running user lacks field or object access.',
+      never,
+    ].join('\n');
+  }
+  const lead = known
+    ? `- Apex at this version runs in system mode by default: recommend WITH USER_MODE in SOQL and AccessLevel.USER_MODE on Database methods where the code acts for a user.`
+    : '- The project API version is unknown. Below API 67.0 Apex runs in system mode by default: recommend WITH USER_MODE in SOQL and AccessLevel.USER_MODE on Database methods where the code acts for a user. At API 67.0 and later user mode is the default.';
+  return [
+    header,
+    lead,
+    '- Raising the version to 67.0 or later makes user mode the default; code that relies on system mode needs WITH SYSTEM_MODE or AccessLevel.SYSTEM_MODE with a stated reason.',
+    never,
+  ].join('\n');
 }

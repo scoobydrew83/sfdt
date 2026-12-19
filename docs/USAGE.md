@@ -865,7 +865,7 @@ Requires `features.ai: true` and a configured provider.
 **What it checks:**
 
 - **Governor Limits & Performance** — SOQL/DML inside loops, unbulkified operations, missing LIMIT clauses, inefficient collections
-- **Security** — Missing CRUD/FLS checks, SOQL injection via string concatenation, sensitive data in debug logs
+- **Security** — SOQL and DML that skip the running user's access checks (the fix it suggests is `WITH USER_MODE` in SOQL and `AccessLevel.USER_MODE` on `Database` methods, never `WITH SECURITY_ENFORCED`, which does not compile at API 67.0 and later), `without sharing` or `SYSTEM_MODE` with no stated reason, SOQL injection via string concatenation, sensitive data in debug logs. The guidance follows the project's `sourceApiVersion`: below 67.0 Apex runs in system mode by default, from 67.0 in user mode
 - **Null Safety & Error Handling** — Missing null checks, unhandled exceptions in `@AuraEnabled` methods, missing try/catch around DML
 - **Test Coverage** — Changed Apex classes without corresponding test class updates, missing assertions, no bulk test scenarios
 - **LWC Best Practices** — Wire vs imperative Apex misuse, missing error handling, inline boolean expressions in templates, missing `disconnectedCallback` cleanup
