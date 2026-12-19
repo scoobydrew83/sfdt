@@ -1166,7 +1166,7 @@
           "name": "maxDiffKb",
           "required": false,
           "default": null,
-          "description": "Cap on the diff sent to the AI, in KB; files past it are named but left out (default 256)"
+          "description": "Cap on the diff sent to the AI, in KB; files past it are named but left out (default 96)"
         },
         {
           "flags": "--no-code-analyzer",

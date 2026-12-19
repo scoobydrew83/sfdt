@@ -872,16 +872,18 @@ sfdt review --json > review.json
 |---|---|
 | `--base <branch>` | Base branch to diff against (default: `main`) |
 | `--agent` | Non-interactive agent mode (do not block waiting on the AI session) |
-| `--max-diff-kb <n>` | Cap on the diff sent to the AI, in KB (default `256`). Whole files that do not fit are left out and named to the model; a single file larger than the cap is cut |
+| `--max-diff-kb <n>` | Cap on the diff sent to the AI, in KB: a whole number above 0 (default `96`; `0`, negatives, fractions and words are refused). Whole files that do not fit are left out and named to the model; a single file larger than the cap is cut. With the `claude`, `gemini` and `openai` providers, which get the whole prompt as one command-line argument (at most 128 KB on Linux), the cap is lowered as needed so the whole prompt fits, and the review says so |
 | `--no-code-analyzer` | Do not run Salesforce Code Analyzer v5 on the changed files first |
 | `--json` | Print one JSON envelope on stdout: `reviewed`, `excluded`, `omitted` and `truncated` files, the Code Analyzer result, `findings` (severity, category, file, line, what, why, fix), `counts` per severity, the `gate` result, the `comment` result and the review text |
-| `--fail-on <severity>` | Exit `1` when a finding is at or above `critical`, `high`, `medium` or `low`. A review whose findings cannot be read (it does not follow the review format) also fails |
+| `--fail-on <severity>` | Exit `1` when a finding is at or above `critical`, `high`, `medium` or `low`. A review that cannot be read reliably also fails, with a warning that says why: a finding heading that cannot be read, findings that disagree with the counts in the review's own Summary, or no findings and no "No issues found" |
 | `--comment` | Post the review as a comment on the pull request, through the same sink as `sfdt pr comment` (needs the GitHub CLI, `gh`); exit `1` if it cannot be posted |
 | `--pr <number>` | Pull request number for `--comment` (default: the PR of the current branch) |
 
-Only files under the project's package directories (`packageDirectories` in `sfdx-project.json`) are sent; lockfiles, CI files and other files outside them, and static resources, are not. The prompt names what was left out.
+Only files under the project's package directories (`packageDirectories` in `sfdx-project.json`) are sent; lockfiles, CI files and other files outside them, and static resources, are not. Any file name works, including names with spaces or non-ASCII characters. The prompt names what was left out.
 
-**Code Analyzer findings as grounding.** Before the AI pass, `sfdt review` runs `sf code-analyzer run` (Recommended rules) on the changed files that still exist, with the package directories as the workspace, and gives the findings to the model. The model is told to confirm or dismiss each one and explain it, and to spend its own review on what rules cannot see, rather than hunting for rule-detectable issues itself. Code Analyzer v5 is a just-in-time plugin of the Salesforce CLI; `sfdt review` runs it only when it is already installed (`sf plugins install code-analyzer`), so a review never installs a plugin. When it is not installed, or its run fails, the review says so and goes on without rule-based findings.
+If git cannot compute the diff (for example a `--base` that does not exist, as on a shallow CI clone without the base branch fetched), the review stops with git's error and exits `1`; it never reports "No changes found" for a failed git call.
+
+**Code Analyzer findings as grounding.** Before the AI pass, `sfdt review` runs `sf code-analyzer run` (Recommended rules) on the changed files that still exist, with the package directories as the workspace, and gives the model the findings on those files (violations in files the change did not touch are dropped). The model is told to confirm or dismiss each one and explain it, and to spend its own review on what rules cannot see, rather than hunting for rule-detectable issues itself. Code Analyzer v5 is a just-in-time plugin of the Salesforce CLI; `sfdt review` runs it only when it is already installed (`sf plugins install code-analyzer`), so a review never installs a plugin. When it is not installed, or its run fails, the review says so and goes on without rule-based findings.
 
 Requires `features.ai: true` and a configured provider.
 
@@ -895,7 +897,7 @@ Requires `features.ai: true` and a configured provider.
 
 Each finding is rated CRITICAL, HIGH, MEDIUM, or LOW with a specific line reference from the diff. The AI can also read the full source files for additional context.
 
-With `--json`, `--fail-on` or `--comment` the AI provider runs without blocking (as with `--agent`) and sfdt reads its answer: the findings come from the `**[SEVERITY] Category — File:Line**` lines the review prompt asks for. Without `--fail-on` the exit code does not depend on the findings.
+With `--json`, `--fail-on` or `--comment` the AI provider runs without blocking (as with `--agent`) and sfdt reads its answer: the findings come from the `**[SEVERITY] Category — File:Line**` lines the review prompt asks for (also written as a `###` heading, a list item or a numbered item), checked against the counts in the review's Summary. Without `--fail-on` the exit code does not depend on the findings.
 
 ---
 

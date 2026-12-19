@@ -14,6 +14,7 @@ vi.mock('../../src/lib/ai.js', () => ({
   isAiAvailable: vi.fn(),
   aiUnavailableMessage: vi.fn().mockReturnValue('AI provider not available'),
   runAiPrompt: vi.fn(),
+  promptArgumentLimitBytes: vi.fn(),
 }));
 
 vi.mock('../../src/lib/github-pr.js', () => ({
@@ -34,7 +35,7 @@ vi.mock('../../src/lib/output.js', async (importOriginal) => ({
 
 import { execa } from 'execa';
 import { loadConfig } from '../../src/lib/config.js';
-import { isAiAvailable, aiUnavailableMessage, runAiPrompt } from '../../src/lib/ai.js';
+import { isAiAvailable, aiUnavailableMessage, runAiPrompt, promptArgumentLimitBytes } from '../../src/lib/ai.js';
 import { print } from '../../src/lib/output.js';
 import { postPrComment } from '../../src/lib/github-pr.js';
 import { registerReviewCommand } from '../../src/commands/review.js';
@@ -121,7 +122,7 @@ describe('review command', () => {
 
     await createProgram().parseAsync(['node', 'sfdt', 'review', '--base', 'develop']);
 
-    expect(execa).toHaveBeenCalledWith('git', ['diff', '--name-status', 'develop...HEAD'], expect.any(Object));
+    expect(execa).toHaveBeenCalledWith('git', ['diff', '--name-status', '-z', 'develop...HEAD'], expect.any(Object));
     expect(execa).toHaveBeenCalledWith(
       'git',
       ['diff', 'develop...HEAD', '--', 'force-app/main/default/classes/A.cls'],
@@ -221,7 +222,8 @@ describe('review command', () => {
       execa.mockImplementation(async (cmd, args) => {
         if (cmd === 'sf' && args[0] === 'plugins') return { exitCode: 0, stdout: JSON.stringify(plugins) };
         if (cmd === 'sf' && args[0] === 'code-analyzer') {
-          fs.writeFileSync(args[args.indexOf('--output-file') + 1], results);
+          // runDir is the working directory of the run, as with the real plugin.
+          fs.writeFileSync(args[args.indexOf('--output-file') + 1], JSON.stringify({ ...JSON.parse(results), runDir: '/project/' }));
           return { exitCode: 0, stdout: '' };
         }
         if (args.includes('--name-status')) return { stdout: 'M\tforce-app/main/default/classes/AccountService.cls' };
@@ -380,6 +382,97 @@ describe('review command', () => {
       expect(env.status).toBe(1);
       expect(env.message).toContain('AI features are disabled');
       expect(process.exitCode).toBe(1);
+    });
+  });
+
+  describe('round 2: git errors, size limits and the fail-closed gate', () => {
+    function captureStdout() {
+      const chunks = [];
+      const spy = vi.spyOn(process.stdout, 'write').mockImplementation((c) => {
+        chunks.push(String(c));
+        return true;
+      });
+      return { text: () => chunks.join(''), restore: () => spy.mockRestore() };
+    }
+
+    const unknownBase = {
+      exitCode: 128,
+      failed: true,
+      stdout: '',
+      stderr: "fatal: ambiguous argument 'origin/does-not-exist...HEAD': unknown revision or path not in the working tree.",
+    };
+
+    it('U061: an unknown base branch reports git\'s error and exits 1, never "No changes found"', async () => {
+      isAiAvailable.mockResolvedValue(true);
+      execa.mockResolvedValue(unknownBase);
+      await createProgram().parseAsync(['node', 'sfdt', 'review', '--base', 'origin/does-not-exist', '--fail-on', 'low']);
+      expect(print.warning).not.toHaveBeenCalledWith(expect.stringContaining('No changes found'));
+      expect(print.error).toHaveBeenCalledWith(expect.stringContaining('unknown revision'));
+      expect(runAiPrompt).not.toHaveBeenCalled();
+      expect(process.exitCode).toBe(1);
+    });
+
+    it('U061: with --json an unknown base branch is an error envelope with status 1', async () => {
+      isAiAvailable.mockResolvedValue(true);
+      execa.mockResolvedValue(unknownBase);
+      const out = captureStdout();
+      try {
+        await createProgram().parseAsync(['node', 'sfdt', 'review', '--base', 'origin/does-not-exist', '--json']);
+      } finally {
+        out.restore();
+      }
+      const env = JSON.parse(out.text());
+      expect(env.status).toBe(1);
+      expect(env.message).toContain('unknown revision');
+      expect(process.exitCode).toBe(1);
+    });
+
+    it('U061: --fail-on fails, with a warning saying why, when the review\'s Summary disagrees with what was read', async () => {
+      isAiAvailable.mockResolvedValue(true);
+      execa.mockImplementation(async (cmd, args) => {
+        if (cmd === 'sf') return { exitCode: 0, stdout: '[]' };
+        if (args.includes('--name-status')) return { stdout: 'M\tforce-app/main/default/classes/A.cls' };
+        return { stdout: 'diff --git a/x b/x\n+change' };
+      });
+      runAiPrompt.mockResolvedValue({
+        exitCode: 0,
+        stdout: '## Summary\n1 issues found (1 critical, 0 high, 0 medium, 0 low).\n\n## Findings\n\nCRITICAL: Security in A.cls line 12\n',
+      });
+      await createProgram().parseAsync(['node', 'sfdt', 'review', '--fail-on', 'critical']);
+      expect(print.warning).toHaveBeenCalledWith(expect.stringMatching(/Summary says 1 critical/));
+      expect(print.error).toHaveBeenCalledWith(expect.stringContaining('Review gate (--fail-on critical) failed'));
+      expect(process.exitCode).toBe(1);
+    });
+
+    it('U062: --max-diff-kb rejects 0, negatives, non-numbers and fractions before any work', async () => {
+      for (const bad of ['0', '-5', 'abc', '1.5']) {
+        vi.clearAllMocks();
+        process.exitCode = undefined;
+        await createProgram().parseAsync(['node', 'sfdt', 'review', `--max-diff-kb=${bad}`]);
+        expect(print.error, bad).toHaveBeenCalledWith(expect.stringContaining('--max-diff-kb'));
+        expect(loadConfig, bad).not.toHaveBeenCalled();
+        expect(execa, bad).not.toHaveBeenCalled();
+        expect(process.exitCode, bad).toBe(1);
+      }
+    });
+
+    it('U062: with a provider that takes the prompt as one argument, the whole prompt stays under its limit', async () => {
+      isAiAvailable.mockResolvedValue(true);
+      promptArgumentLimitBytes.mockReturnValue(48 * 1024);
+      const files = ['A', 'B', 'C', 'D'].map((n) => `force-app/main/default/classes/${n}.cls`);
+      execa.mockImplementation(async (cmd, args) => {
+        if (cmd === 'sf') return { exitCode: 0, stdout: '[]' };
+        if (args.includes('--name-status')) return { exitCode: 0, stdout: files.map((f) => `M\0${f}\0`).join('') };
+        const f = args[args.length - 1];
+        return { exitCode: 0, stdout: `diff --git a/${f} b/${f}\n--- a/${f}\n+++ b/${f}\n${'+'.repeat(20 * 1024)}\n` };
+      });
+      runAiPrompt.mockResolvedValue({ stdout: '## Summary\nNo issues found in this diff.', exitCode: 0 });
+      await createProgram().parseAsync(['node', 'sfdt', 'review', '--fail-on', 'high']);
+      const prompt = runAiPrompt.mock.calls[0][0];
+      expect(Buffer.byteLength(prompt)).toBeLessThanOrEqual(48 * 1024);
+      expect(prompt).toContain('Left out by the');
+      expect(print.warning).toHaveBeenCalledWith(expect.stringMatching(/one command-line argument/));
+      expect(process.exitCode).toBeUndefined();
     });
   });
 });

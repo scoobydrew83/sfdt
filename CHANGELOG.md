@@ -36,16 +36,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the review on the pull request through the same sink as `sfdt pr comment`. With any of the three the
   AI provider runs without blocking; an AI run that returns nothing now fails the command. `emitJson`
   takes an optional `status` so a JSON result that fails a gate carries exit code 1 in `status`.
+  The gate fails closed: findings are read from `**[SEVERITY] …**`, `### [SEVERITY] …`, list and
+  numbered headings, and a review with a heading that cannot be read, or whose findings disagree with
+  its own Summary counts, fails `--fail-on` with a warning that says why ("No issues found" no longer
+  counts as clean when findings or counts say otherwise). A `git diff` that fails (an unknown
+  `--base`) now stops the review with git's error and exit 1 instead of "No changes found".
 - **`sfdt review` grounds the AI pass in Code Analyzer findings** (U060). When Code Analyzer v5 is
   installed, the review first runs `sf code-analyzer run` (Recommended rules) on the changed files
   and passes the violations to the model, which is told to confirm or dismiss each one and to review
   what rules cannot see instead of hunting for rule-detectable issues. A just-in-time plugin that is
   not installed yet is not run (the review never installs it); the review then says it ran without
-  rule-based findings. `--no-code-analyzer` skips the run.
+  rule-based findings. `--no-code-analyzer` skips the run. Violations in files the change did not
+  touch are dropped, and the counts are those of the changed files.
 - **`sfdt review` sends only the package-directory diff, capped in size** (U062). Files outside the
   `packageDirectories` of `sfdx-project.json` (lockfiles, CI files, scripts) and static resources no
-  longer go to the AI provider, and the diff is capped at 256 KB by default (`--max-diff-kb <n>`):
-  whole files that do not fit are left out, a single larger file is cut, and the prompt names both.
+  longer go to the AI provider, and the diff is capped at 96 KB by default (`--max-diff-kb <n>`, a
+  whole number above 0; other values are refused before any work): whole files that do not fit are
+  left out, a single larger file is cut, and the prompt names both. Providers that get the prompt as
+  one command-line argument (`claude`, `gemini`, `openai`; at most 128 KB on Linux) get a lower cap
+  when needed so the whole prompt fits, instead of failing. File names are read NUL-separated from
+  git and each file is diffed on its own, so names with spaces or non-ASCII characters are reviewed
+  and named correctly. `promptArgumentLimitBytes()` in `src/lib/ai.js` gives that limit.
 - **`sfdt explain` gives the model the current `sf` command names** (U066). The explain prompt used
   to ask the model to recall a command; it now lists the `sf` commands a deployment fix may need
   (`sf project deploy start|validate|quick|report|resume|preview`, `sf project retrieve start`,
