@@ -251,6 +251,30 @@ sfdt deploy --smart --ai-fix                     # analyse failures with the edi
 | `--pr-comment` | Decorate the current PR with the computed delta and the deploy outcome |
 | `--ai-fix` | On failure, analyse the deploy errors via the editable `deploy-error` prompt |
 | `--agent` | Run a non-interactive AI session for the deploy |
+| `--overwrite-guard <mode>` | `off`, `warn` or `block`: what to do when the org copy of a delta member changed since the last recorded sync (overrides `deployment.smart.overwriteGuard`; default `warn`) |
+
+**Overwrite guard.** Salesforce's own conflict detection only works on orgs that allow source
+tracking, and production orgs never do, so a delta deploy can silently replace a change an admin
+made in the org. Before deploying, the smart path lists each changed and deleted member in the
+target org (`sf org list metadata`, read-only) and compares its last-modified date and user with
+the last recorded sync for that org:
+
+- **changed**: the org copy was modified after the last recorded sync (or by a different user);
+- **unverified**: it cannot tell — no recorded sync, no date from the org, a type the org cannot
+  list, a folder, or a listing that came back empty;
+- **not in the org**: the type was listed but the member is not there, so it deploys as new.
+
+`warn` (the default) prints the changed and unverified members and deploys. `block` stops before
+the deploy when any member is changed or unverified, and deploys nothing; re-run with
+`--overwrite-guard warn` once you have reviewed or retrieved the org changes. A validate-only run
+(`--dry-run`) reports but is never stopped, because it writes nothing. `off` skips the check.
+
+The record of the last sync is the per-org cache in `.sfdt/cache/<org>.db`: `sfdt pull` records
+the date it retrieved each member of the default org, and a successful smart deploy records the date and user the org
+reports for each member it deployed (and forgets the members it deleted). A fresh checkout, such as
+a CI runner, has no record, so every member that exists in the org shows as unverified there.
+After a sandbox refresh, expect changed members until the next pull or deploy records them again.
+The guard never retrieves, deploys or deletes anything itself.
 
 The bounded coding-agent auto-fix loop is **default-off**. It requires `SFDT_ALLOW_AI_WRITE=1` in your
 environment (CLI providers only), and re-validates via a dry-run each turn — it never deploys.

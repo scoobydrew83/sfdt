@@ -139,7 +139,8 @@
             "impactingTypes": { "type": "array", "items": { "type": "string" } },
             "downgradeTestsOnNonProd": { "type": "boolean" },
             "useRelevantTests": { "type": "boolean" },
-            "assumeProd": { "type": "boolean" }
+            "assumeProd": { "type": "boolean" },
+            "overwriteGuard": { "type": "string", "enum": ["off", "warn", "block"] }
           }
         }
       }

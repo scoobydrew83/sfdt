@@ -26,7 +26,8 @@
       "impactingTypes": ["ApexClass", "ApexTrigger", "Flow"],
       "downgradeTestsOnNonProd": true,
       "useRelevantTests": false,
-      "assumeProd": false
+      "assumeProd": false,
+      "overwriteGuard": "warn"
     }
   },
   "features": {

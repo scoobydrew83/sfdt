@@ -1,0 +1,32 @@
+{
+  "status": 0,
+  "result": [
+    {
+      "createdById": "005000000000001AAA",
+      "createdByName": "Placeholder Creator",
+      "createdDate": "2025-01-02T03:04:05.000Z",
+      "fileName": "x/AccountService",
+      "fullName": "AccountService",
+      "id": "01p000000000001AAA",
+      "lastModifiedById": "005000000000002AAA",
+      "lastModifiedByName": "Placeholder Admin",
+      "lastModifiedDate": "2026-11-30T10:11:12.000Z",
+      "manageableState": "unmanaged",
+      "type": "ApexClass"
+    },
+    {
+      "createdById": "005000000000001AAA",
+      "createdByName": "Placeholder Creator",
+      "createdDate": "2025-01-02T03:04:05.000Z",
+      "fileName": "x/OrderService",
+      "fullName": "OrderService",
+      "id": "01p000000000001AAA",
+      "lastModifiedById": "005000000000003AAA",
+      "lastModifiedByName": "Placeholder Deployer",
+      "lastModifiedDate": "2026-10-01T00:00:00.000Z",
+      "manageableState": "unmanaged",
+      "type": "ApexClass"
+    }
+  ],
+  "warnings": []
+}

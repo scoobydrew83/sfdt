@@ -1,0 +1,14 @@
+{
+  "name": "sf:INVALID_TYPE",
+  "message": "INVALID_TYPE: Unknown type name 'NotAType' specified in package.xml",
+  "exitCode": 1,
+  "context": "ListMetadata",
+  "data": {
+    "errorCode": "sf:INVALID_TYPE",
+    "message": "INVALID_TYPE: Unknown type name 'NotAType' specified in package.xml"
+  },
+  "warnings": [],
+  "code": "1",
+  "status": 1,
+  "commandName": "ListMetadata"
+}

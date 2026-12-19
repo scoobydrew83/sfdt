@@ -1,5 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { Command } from 'commander';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
 vi.mock('../../src/lib/config.js', () => ({
   loadConfig: vi.fn(),
@@ -39,6 +42,7 @@ import { print } from '../../src/lib/output.js';
 import { writeRawLog } from '../../src/lib/log-writer.js';
 import { prepareSmartDeploy } from '../../src/lib/smart-deploy.js';
 import { registerDeployCommand } from '../../src/commands/deploy.js';
+import { initCache, recordMembers, getRecordedMembers } from '../../src/lib/pull-cache.js';
 
 function createProgram() {
   const program = new Command();
@@ -210,5 +214,102 @@ describe('deploy command', () => {
     );
     expect(print.error).not.toHaveBeenCalled();
     expect(process.exitCode).toBeUndefined();
+  });
+
+  describe('overwrite guard (smart deploy)', () => {
+    // `sf org list metadata --json` stdout captured from the installed CLI 2.161.16
+    // (see test/lib/overwrite-guard.test.js for how it was produced).
+    const apexListing = fs.readFileSync(
+      new URL('../fixtures/sf-2.161.16/org-list-metadata/apexclass.json', import.meta.url),
+      'utf8',
+    );
+    let configDir;
+
+    beforeEach(() => {
+      configDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sfdt-deploy-guard-'));
+      const db = initCache(path.join(configDir, 'cache'), 'uat');
+      recordMembers(db, [{ type: 'ApexClass', name: 'AccountService', lastModified: '2026-11-01T00:00:00.000Z' }]);
+      db.close();
+      prepareSmartDeploy.mockResolvedValue({
+        addCount: 1,
+        delCount: 0,
+        removed: [],
+        unknown: [],
+        tests: [],
+        testLevel: 'NoTestRun',
+        testReason: 'no impacting metadata changed',
+        additive: { ApexClass: ['AccountService'] },
+        destructive: {},
+        manifestPath: '/tmp/none/package.xml',
+        destructivePath: null,
+        tmpDir: null,
+      });
+      execa.mockImplementation(async (cmd, args) => {
+        if (args[0] === 'org' && args[1] === 'list' && args[2] === 'metadata') return { stdout: apexListing };
+        return { stdout: '' };
+      });
+    });
+
+    const deployCalls = () => execa.mock.calls.filter(([, args]) => args[0] === 'project' && args[1] === 'deploy');
+
+    it('G09: stops before sf project deploy when the org copy changed since the last recorded sync (block)', async () => {
+      loadConfig.mockResolvedValue({
+        _projectRoot: '/project',
+        _configDir: configDir,
+        defaultOrg: 'uat',
+        features: {},
+        deployment: { smart: { overwriteGuard: 'block' } },
+      });
+
+      await createProgram().parseAsync(['node', 'sfdt', 'deploy', '--smart', '--skip-preflight', '--prod']);
+
+      expect(deployCalls()).toHaveLength(0);
+      expect(print.error).toHaveBeenCalledWith(expect.stringMatching(/changed in the org/i));
+      expect(process.exitCode).toBe(1);
+      fs.rmSync(configDir, { recursive: true, force: true });
+    });
+
+    it('G09: warn mode deploys, warns, and records the sync afterwards', async () => {
+      loadConfig.mockResolvedValue({
+        _projectRoot: '/project',
+        _configDir: configDir,
+        defaultOrg: 'uat',
+        features: {},
+        deployment: { smart: { overwriteGuard: 'block' } },
+      });
+
+      await createProgram().parseAsync([
+        'node', 'sfdt', 'deploy', '--smart', '--skip-preflight', '--prod', '--overwrite-guard', 'warn',
+      ]);
+
+      expect(deployCalls()).toHaveLength(1);
+      expect(print.warning).toHaveBeenCalledWith(expect.stringMatching(/changed in the org/i));
+      const db = initCache(path.join(configDir, 'cache'), 'uat');
+      expect(getRecordedMembers(db, 'ApexClass').get('accountservice')).toMatchObject({
+        lastModified: '2026-11-30T10:11:12.000Z',
+        lastModifiedByName: 'Placeholder Admin',
+      });
+      db.close();
+      fs.rmSync(configDir, { recursive: true, force: true });
+    });
+
+    it('G09: a validate-only run reports but never records a sync', async () => {
+      loadConfig.mockResolvedValue({
+        _projectRoot: '/project',
+        _configDir: configDir,
+        defaultOrg: 'uat',
+        features: {},
+        deployment: { smart: { overwriteGuard: 'block' } },
+      });
+
+      await createProgram().parseAsync(['node', 'sfdt', 'deploy', '--smart', '--skip-preflight', '--prod', '--dry-run']);
+
+      expect(deployCalls()).toHaveLength(1);
+      expect(deployCalls()[0][1][2]).toBe('validate');
+      const db = initCache(path.join(configDir, 'cache'), 'uat');
+      expect(getRecordedMembers(db, 'ApexClass').get('accountservice').lastModified).toBe('2026-11-01T00:00:00.000Z');
+      db.close();
+      fs.rmSync(configDir, { recursive: true, force: true });
+    });
   });
 });

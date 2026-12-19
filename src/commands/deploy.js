@@ -13,6 +13,7 @@ import { runFixLoop } from '../lib/agent-loop.js';
 import { postPrComment } from '../lib/github-pr.js';
 import { dispatch, notificationsConfigured } from '../lib/notifier.js';
 import { isProductionOrg } from '../lib/org-facts.js';
+import { resolveOverwriteGuardMode, runOverwriteGuard, recordDeploySync } from '../lib/overwrite-guard.js';
 
 async function runPreflight(config, { dryRun } = {}) {
   print.info('Running preflight checks...');
@@ -44,6 +45,8 @@ async function runSmartDeploy(config, options) {
   if (!org) {
     throw new Error('No org specified — pass --org <alias> or set defaultOrg in .sfdt/config.json');
   }
+  // Validate the overwrite-guard mode before anything runs.
+  resolveOverwriteGuardMode(config, options);
 
   if (!options.skipPreflight) {
     try {
@@ -81,6 +84,12 @@ async function runSmartDeploy(config, options) {
     print.info(`Test level: ${prep.testLevel}${prep.tests.length ? ` (${prep.tests.join(', ')})` : ''} — ${prep.testReason}`);
     if (prep.unknown.length) print.warning(`${prep.unknown.length} changed file(s) could not be mapped to a metadata type (skipped).`);
 
+    const guard = await runOverwriteGuard({ config, org, prep, options });
+    if (guard.blocked) {
+      process.exitCode = 1;
+      return;
+    }
+
     // Optional AI dependency cleanup (reuses the manifest-dependency prompt).
     if (options.aiDeps && config.features?.ai && (await isAiAvailable(config))) {
       print.header('AI Dependency Cleanup');
@@ -115,6 +124,7 @@ async function runSmartDeploy(config, options) {
       if (useCapture && res.all) console.log(res.all);
       deployOk = true;
       print.success(options.dryRun ? 'Validation succeeded — no changes applied.' : 'Smart deploy completed successfully.');
+      if (!options.dryRun && guard.mode !== 'off') await recordDeploySync({ config, org, prep });
     } catch (deployErr) {
       if (useCapture && deployErr.all) console.log(deployErr.all);
       print.error('Smart deploy failed.');
@@ -235,6 +245,7 @@ export function registerDeployCommand(program) {
     .option('--delta-base <ref>', 'Base git ref for the smart delta (default: config or "main")')
     .option('--delta-head <ref>', 'Head git ref for the smart delta', 'HEAD')
     .option('--overwrite-manifest <path>', 'Path to package-no-overwrite.xml (overrides config)')
+    .option('--overwrite-guard <mode>', 'Smart mode: off, warn or block when the org copy of a delta member changed since the last recorded sync (overrides config; default warn)')
     .option('--prod', 'Treat the target org as production (never downgrade tests)')
     .option('--ai-deps', 'Run AI dependency cleanup on the computed delta before deploying')
     .option('--ai-fix', 'On failure, run AI deploy-error analysis, or the bounded write-capable auto-fix loop when SFDT_ALLOW_AI_WRITE=1 (CLI providers only)')
