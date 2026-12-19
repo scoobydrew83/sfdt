@@ -862,8 +862,11 @@ sfdt review --max-diff-kb 512
 | `--base <branch>` | Base branch to diff against (default: `main`) |
 | `--agent` | Non-interactive agent mode (do not block waiting on the AI session) |
 | `--max-diff-kb <n>` | Cap on the diff sent to the AI, in KB (default `256`). Whole files that do not fit are left out and named to the model; a single file larger than the cap is cut |
+| `--no-code-analyzer` | Do not run Salesforce Code Analyzer v5 on the changed files first |
 
 Only files under the project's package directories (`packageDirectories` in `sfdx-project.json`) are sent; lockfiles, CI files and other files outside them, and static resources, are not. The prompt names what was left out.
+
+**Code Analyzer findings as grounding.** Before the AI pass, `sfdt review` runs `sf code-analyzer run` (Recommended rules) on the changed files that still exist, with the package directories as the workspace, and gives the findings to the model. The model is told to confirm or dismiss each one and explain it, and to spend its own review on what rules cannot see, rather than hunting for rule-detectable issues itself. Code Analyzer v5 is a just-in-time plugin of the Salesforce CLI; `sfdt review` runs it only when it is already installed (`sf plugins install code-analyzer`), so a review never installs a plugin. When it is not installed, or its run fails, the review says so and goes on without rule-based findings.
 
 Requires `features.ai: true` and a configured provider.
 

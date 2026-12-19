@@ -1167,6 +1167,13 @@
           "required": false,
           "default": null,
           "description": "Cap on the diff sent to the AI, in KB; files past it are named but left out (default 256)"
+        },
+        {
+          "flags": "--no-code-analyzer",
+          "name": "codeAnalyzer",
+          "required": false,
+          "default": null,
+          "description": "Do not run Salesforce Code Analyzer v5 on the changed files before the review"
         }
       ],
       "subcommands": [],

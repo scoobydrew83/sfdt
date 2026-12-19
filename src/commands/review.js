@@ -10,5 +10,6 @@ export function registerReviewCommand(program) {
       '--max-diff-kb <n>',
       `Cap on the diff sent to the AI, in KB; files past it are named but left out (default ${DEFAULT_MAX_DIFF_KB})`,
     )
+    .option('--no-code-analyzer', 'Do not run Salesforce Code Analyzer v5 on the changed files before the review')
     .action((options) => runReview(options));
 }

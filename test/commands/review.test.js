@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { Command } from 'commander';
+import fs from 'fs';
 
 vi.mock('execa', () => ({
   execa: vi.fn(),
@@ -201,5 +202,53 @@ describe('review command', () => {
     const prompt = runAiPrompt.mock.calls[0][0];
     expect(prompt).toContain('cut at the size cap');
     expect(prompt).toContain('1 KB');
+  });
+
+  describe('Code Analyzer grounding', () => {
+    // Captured `sf plugins --json` (CLI 2.161.16), with Code Analyzer marked installed.
+    const plugins = JSON.parse(
+      fs.readFileSync(new URL('../fixtures/sf-2.161.16/plugins.json', import.meta.url), 'utf8'),
+    ).map((p) => (p.name === '@salesforce/plugin-code-analyzer' ? { ...p, type: 'user' } : p));
+    const results = fs.readFileSync(new URL('../fixtures/code-analyzer-5.17.0/run-results.json', import.meta.url), 'utf8');
+
+    function stubGitAndSf() {
+      execa.mockImplementation(async (cmd, args) => {
+        if (cmd === 'sf' && args[0] === 'plugins') return { exitCode: 0, stdout: JSON.stringify(plugins) };
+        if (cmd === 'sf' && args[0] === 'code-analyzer') {
+          fs.writeFileSync(args[args.indexOf('--output-file') + 1], results);
+          return { exitCode: 0, stdout: '' };
+        }
+        if (args.includes('--name-status')) return { stdout: 'M\tforce-app/main/default/classes/AccountService.cls' };
+        return { stdout: 'diff --git a/x b/x\n+change' };
+      });
+    }
+
+    it('U060: review runs Code Analyzer on the changed files and passes its findings to the model', async () => {
+      isAiAvailable.mockResolvedValue(true);
+      stubGitAndSf();
+      runAiPrompt.mockResolvedValue({ stdout: '', exitCode: 0 });
+
+      await createProgram().parseAsync(['node', 'sfdt', 'review']);
+
+      expect(execa).toHaveBeenCalledWith(
+        'sf',
+        expect.arrayContaining(['code-analyzer', 'run', '--target', 'force-app/main/default/classes/AccountService.cls']),
+        expect.objectContaining({ cwd: '/project' }),
+      );
+      const prompt = runAiPrompt.mock.calls[0][0];
+      expect(prompt).toContain('## CODE ANALYZER FINDINGS');
+      expect(prompt).toContain('pmd:ApexCRUDViolation force-app/main/default/classes/AccountService.cls:12');
+    });
+
+    it('U060: --no-code-analyzer skips the run', async () => {
+      isAiAvailable.mockResolvedValue(true);
+      stubGitAndSf();
+      runAiPrompt.mockResolvedValue({ stdout: '', exitCode: 0 });
+
+      await createProgram().parseAsync(['node', 'sfdt', 'review', '--no-code-analyzer']);
+
+      expect(execa.mock.calls.some(([cmd]) => cmd === 'sf')).toBe(false);
+      expect(runAiPrompt.mock.calls[0][0]).not.toContain('## CODE ANALYZER FINDINGS');
+    });
   });
 });

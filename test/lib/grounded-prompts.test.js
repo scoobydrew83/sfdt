@@ -6,6 +6,16 @@ const { getPrompt } = prompts;
 
 // The built-in review and explain prompts, read without a config dir (no overrides).
 
+describe('review prompt: Code Analyzer findings (U060)', () => {
+  it('U060: the review prompt tells the model to triage Code Analyzer findings instead of hunting for them', async () => {
+    const text = await getPrompt('review');
+    const rule = text.split('\n').find((l) => l.includes('CODE ANALYZER FINDINGS'));
+    expect(rule).toBeDefined();
+    expect(rule).toMatch(/confirm or dismiss/);
+    expect(rule).toMatch(/do not hunt/i);
+  });
+});
+
 describe('review prompt: security guidance (U059)', () => {
   it('U059: the Security rubric line recommends WITH USER_MODE and AccessLevel.USER_MODE, not WITH SECURITY_ENFORCED', async () => {
     const text = await getPrompt('review');

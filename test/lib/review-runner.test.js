@@ -1,10 +1,33 @@
 import { describe, it, expect, vi } from 'vitest';
-import {
-  parseNameStatus,
-  selectReviewFiles,
-  collectReviewDiff,
-  formatDiffScopeSection,
-} from '../../src/lib/review-runner.js';
+import fs from 'fs';
+import * as runner from '../../src/lib/review-runner.js';
+
+const { parseNameStatus, selectReviewFiles, collectReviewDiff, formatDiffScopeSection } = runner;
+
+// `sf plugins --json` captured from the installed Salesforce CLI 2.161.16: Code Analyzer is a
+// just-in-time plugin there (listed, `type: "jit"`, installed on first use).
+const PLUGINS = JSON.parse(fs.readFileSync(new URL('../fixtures/sf-2.161.16/plugins.json', import.meta.url), 'utf8'));
+// Code Analyzer v5 JSON results (`--output-file x.json`), in the JsonResultsOutput shape of
+// @salesforce/code-analyzer-core 0.54.0, the core of plugin-code-analyzer 5.17.0. Written from
+// the package's published type, not run: the plugin is installed on first use and is not run here.
+const CA_RESULTS = fs.readFileSync(new URL('../fixtures/code-analyzer-5.17.0/run-results.json', import.meta.url), 'utf8');
+
+function pluginsWith(type) {
+  return PLUGINS.map((p) => (p.name === '@salesforce/plugin-code-analyzer' ? { ...p, type } : p));
+}
+
+/** execa stand-in: `sf plugins --json` returns `plugins`; `sf code-analyzer run` writes the fixture. */
+function sfStub(plugins) {
+  return vi.fn(async (cmd, args) => {
+    if (cmd === 'sf' && args[0] === 'plugins') return { exitCode: 0, stdout: JSON.stringify(plugins) };
+    if (cmd === 'sf' && args[0] === 'code-analyzer') {
+      const out = args[args.indexOf('--output-file') + 1];
+      fs.writeFileSync(out, CA_RESULTS);
+      return { exitCode: 0, stdout: '' };
+    }
+    throw new Error(`unexpected call ${cmd} ${args.join(' ')}`);
+  });
+}
 
 const NAME_STATUS = [
   'M\tforce-app/main/default/classes/AccountService.cls',
@@ -97,5 +120,70 @@ describe('review diff scope (U062)', () => {
     expect(text).toContain('1 static resource');
     expect(text).toContain('force-app/classes/B.cls');
     expect(text).toContain('256 KB');
+  });
+});
+
+describe('Code Analyzer grounding (U060)', () => {
+  const files = [
+    { status: 'M', path: 'force-app/main/default/classes/AccountService.cls' },
+    { status: 'D', path: 'force-app/main/default/classes/Gone.cls' },
+  ];
+
+  it('U060: a just-in-time Code Analyzer (not installed) is not run, so review never installs it', async () => {
+    const execaFn = sfStub(PLUGINS);
+    const result = await runner.runCodeAnalyzer({ projectRoot: '/p', packageDirs: ['force-app'], files, execaFn });
+    expect(result.status).toBe('skipped');
+    expect(result.reason).toMatch(/not installed/);
+    expect(result.reason).toContain('sf plugins install code-analyzer');
+    expect(execaFn).toHaveBeenCalledTimes(1);
+    expect(execaFn.mock.calls[0][1]).toEqual(['plugins', '--json']);
+  });
+
+  it('U060: an installed Code Analyzer v5 runs on the changed files only and its findings are parsed', async () => {
+    const execaFn = sfStub(pluginsWith('user'));
+    const result = await runner.runCodeAnalyzer({ projectRoot: '/p', packageDirs: ['force-app'], files, execaFn });
+    const run = execaFn.mock.calls.find((c) => c[1][0] === 'code-analyzer');
+    expect(run[1].slice(0, 6)).toEqual([
+      'code-analyzer',
+      'run',
+      '--workspace',
+      'force-app',
+      '--target',
+      'force-app/main/default/classes/AccountService.cls',
+    ]);
+    expect(run[1]).not.toContain('force-app/main/default/classes/Gone.cls');
+    expect(run[1]).toContain('--output-file');
+    expect(run[2]).toMatchObject({ cwd: '/p' });
+    expect(result.status).toBe('ok');
+    expect(result.violationCounts.total).toBe(3);
+    expect(result.violations[0]).toEqual({
+      rule: 'ApexCRUDViolation',
+      engine: 'pmd',
+      severity: 2,
+      file: 'force-app/main/default/classes/AccountService.cls',
+      line: 12,
+      message: 'Validate CRUD permission before SOQL/DML operation or enforce user mode',
+    });
+  });
+
+  it('U060: a run that writes no results is reported as skipped, never as clean', async () => {
+    const execaFn = vi.fn(async (cmd, args) =>
+      args[0] === 'plugins' ? { exitCode: 0, stdout: JSON.stringify(pluginsWith('user')) } : { exitCode: 1, stdout: '', stderr: 'boom' },
+    );
+    const result = await runner.runCodeAnalyzer({ projectRoot: '/p', packageDirs: ['force-app'], files, execaFn });
+    expect(result.status).toBe('skipped');
+    expect(result.reason).toMatch(/failed/);
+  });
+
+  it('U060: the findings section lists each violation and tells the model to triage, not re-hunt', () => {
+    const section = runner.formatCodeAnalyzerSection({
+      status: 'ok',
+      violationCounts: { total: 1, sev1: 0, sev2: 1, sev3: 0, sev4: 0, sev5: 0 },
+      violations: [{ rule: 'ApexCRUDViolation', engine: 'pmd', severity: 2, file: 'a.cls', line: 12, message: 'm' }],
+    });
+    expect(section).toContain('## CODE ANALYZER FINDINGS');
+    expect(section).toContain('[sev2 High] pmd:ApexCRUDViolation a.cls:12 — m');
+    const skipped = runner.formatCodeAnalyzerSection({ status: 'skipped', reason: 'Code Analyzer v5 is not installed' });
+    expect(skipped).toContain('Not run: Code Analyzer v5 is not installed');
   });
 });

@@ -160,6 +160,7 @@ RULES:
 - If a pattern appears safe (e.g., SOQL in a constructor guarded by a size check), note it as acceptable and move on.
 - Do not report issues in unmodified files unless they are directly triggered by a change in the diff.
 - Do not invent issues.
+- When a CODE ANALYZER FINDINGS section is present, do not hunt for what its rules already report: confirm or dismiss each finding on a changed line (say why), explain its real risk in this code, and spend your own review on what rules cannot see (logic, bulk behaviour, test intent, security design). Report a confirmed finding once, with its rule name.
 - Never recommend WITH SECURITY_ENFORCED: it does not compile at API 67.0 and later, so report its use as a finding and suggest WITH USER_MODE instead.
 
 --- DIFF ---

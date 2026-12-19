@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **`sfdt review` grounds the AI pass in Code Analyzer findings** (U060). When Code Analyzer v5 is
+  installed, the review first runs `sf code-analyzer run` (Recommended rules) on the changed files
+  and passes the violations to the model, which is told to confirm or dismiss each one and to review
+  what rules cannot see instead of hunting for rule-detectable issues. A just-in-time plugin that is
+  not installed yet is not run (the review never installs it); the review then says it ran without
+  rule-based findings. `--no-code-analyzer` skips the run.
 - **`sfdt review` sends only the package-directory diff, capped in size** (U062). Files outside the
   `packageDirectories` of `sfdx-project.json` (lockfiles, CI files, scripts) and static resources no
   longer go to the AI provider, and the diff is capped at 256 KB by default (`--max-diff-kb <n>`):
