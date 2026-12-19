@@ -17,9 +17,12 @@ import {
   formatPreflightSection,
   formatDeployHistorySection,
 } from '../lib/ai-context.js';
-import { runHeuristicAnalysis, NO_MATCH_MESSAGE } from '../lib/explain-heuristics.js';
+import { runHeuristicAnalysis, formatStructuredForAi, NO_MATCH_MESSAGE } from '../lib/explain-heuristics.js';
 
 const MAX_LOG_SIZE_BYTES = 512 * 1024; // 512 KB cap sent to the model
+// A structured deploy result is parsed whole up to this size (componentSuccesses and coverage
+// make a large deploy's JSON big); only its failures go to the model.
+const MAX_STRUCTURED_BYTES = 64 * 1024 * 1024;
 
 export function registerExplainCommand(program) {
   program
@@ -38,18 +41,25 @@ export function registerExplainCommand(program) {
 
         const trimmed = truncateLog(logContent);
 
-        if (trimmed.truncated) {
+        // Always print the offline summary first — it is fast and works offline. A structured
+        // deploy result (`sf project deploy ... --json`) is read first; patterns are for pasted text.
+        // The structured read uses the whole content: cutting JSON to its tail would break it.
+        const analysis = runHeuristicAnalysis(logContent.length <= MAX_STRUCTURED_BYTES ? logContent : trimmed.content);
+        const { found, findings, structured } = analysis;
+
+        if (trimmed.truncated && !structured) {
           print.warning(
             `Log is larger than ${Math.floor(MAX_LOG_SIZE_BYTES / 1024)} KB — only the tail will be analyzed.`,
           );
         }
 
-        print.info(`Analyzing ${trimmed.content.split('\n').length} lines of log output...`);
-
-        // Always print the heuristic summary first — it is fast and works offline.
-        const { found, findings } = runHeuristicAnalysis(trimmed.content);
+        print.info(
+          structured
+            ? 'Reading the structured deploy result (componentFailures, test failures)...'
+            : `Analyzing ${trimmed.content.split('\n').length} lines of log output...`,
+        );
         if (found) {
-          print.header('Heuristic Summary');
+          print.header(structured ? 'Deploy Result (structured)' : 'Heuristic Summary');
           for (const h of findings) print.step(`• ${h}`);
           console.log('');
         } else {
@@ -86,8 +96,15 @@ export function registerExplainCommand(program) {
         ]);
 
         const explainPrompt = await getPrompt('explain', config._configDir);
+        // With a structured result, the model gets its failures (not successes, coverage
+        // data or file lists) and is told where they came from.
+        const structuredBlock = structured
+          ? '## STRUCTURED DEPLOY RESULT\nThe deployment log below is the structured result of `sf project deploy ... --json`, reduced to its failures, test failures, coverage warnings and notifications.'
+          : '';
+        const fullContext = buildContextBlock([contextBlock, structuredBlock]);
+        const logForAi = structured ? formatStructuredForAi(structured) : trimmed.content;
         await runAiPrompt(
-          (contextBlock ? contextBlock + '\n\n' : '') + explainPrompt + trimmed.content,
+          (fullContext ? fullContext + '\n\n' : '') + explainPrompt + logForAi,
           {
             config,
             allowedTools: ['Read', 'Grep', 'Glob'],

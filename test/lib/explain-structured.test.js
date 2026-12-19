@@ -56,3 +56,65 @@ describe('offline catalogue (U064)', () => {
     expect(all).toMatch(/API version 30 or lower/);
   });
 });
+
+describe('structured deploy result first (U063)', () => {
+  it('U063: the --json result is read from componentFailures and runTestResult, not from English text', () => {
+    const r = runHeuristicAnalysis(FAILED_JSON);
+    expect(r.source).toBe('deploy-result');
+    expect(r.structured.status).toBe('Failed');
+    expect(r.structured.componentFailures).toEqual([
+      expect.objectContaining({ type: 'ApexClass', name: 'AccountService', file: 'classes/AccountService.cls', line: 12, column: 9, problem: 'Variable does not exist: accountRepo' }),
+      expect.objectContaining({ type: 'PermissionSet', name: 'Invoice_Access', problem: 'In field: field - no CustomField named Invoice__c.Amount__c found' }),
+    ]);
+    expect(r.structured.testFailures).toEqual([
+      expect.objectContaining({ name: 'AccountServiceTest', methodName: 'createsInvoice', stackTrace: 'Class.AccountServiceTest.createsInvoice: line 14, column 1' }),
+    ]);
+    const all = r.findings.join('\n');
+    expect(all).toContain('ApexClass AccountService (classes/AccountService.cls:12:9): Variable does not exist: accountRepo');
+    expect(all).toContain('Test AccountServiceTest.createsInvoice failed');
+    expect(all).toContain('Average test coverage across all Apex Classes and Triggers is 61%');
+    // catalogue hints still attach to the structured problem text
+    expect(all).toContain('`CustomField Invoice__c.Amount__c` is not in the org');
+    expect(r.markdown).toContain('structured deploy result');
+  });
+
+  it('U063: a failure in wording no pattern knows is still reported from the structured result', () => {
+    const env = JSON.parse(FAILED_JSON);
+    env.result.details.componentFailures = { ...env.result.details.componentFailures[0], problem: 'Erreur inconnue dans la classe' };
+    delete env.result.details.runTestResult;
+    delete env.result.notifications;
+    const r = runHeuristicAnalysis(JSON.stringify(env));
+    expect(r.found).toBe(true);
+    expect(r.findings).toEqual(['ApexClass AccountService (classes/AccountService.cls:12:9): Erreur inconnue dans la classe']);
+  });
+
+  it('U063: JSON after CLI warning lines (as with 2>&1) and an sfdt deploy archive are read too', () => {
+    const piped = ' ›   Warning: @salesforce/cli update available from 2.161.16 to 2.162.7.\n' + FAILED_JSON;
+    expect(runHeuristicAnalysis(piped).source).toBe('deploy-result');
+    const archive = JSON.stringify({ schemaVersion: 'raw-1', type: 'deploy', rawOutput: FAILED_JSON });
+    expect(runHeuristicAnalysis(archive).structured.componentFailures).toHaveLength(2);
+  });
+
+  it('U063: an sf error envelope is reported by its name and message', () => {
+    const r = runHeuristicAnalysis(NO_ORG_JSON);
+    expect(r.source).toBe('deploy-result');
+    expect(r.findings[0]).toBe(
+      'sf reported NoDefaultEnvError: No default environment found. Use -o or --target-org to specify an environment.',
+    );
+  });
+
+  it('U063: pasted terminal text keeps the pattern pass', () => {
+    const r = runHeuristicAnalysis(FAILED_TEXT);
+    expect(r.source).toBe('text');
+    expect(r.structured).toBeNull();
+  });
+
+  it('U063: the AI gets the failures of the structured result, not the whole JSON', () => {
+    const r = runHeuristicAnalysis(FAILED_JSON);
+    const text = heuristics.formatStructuredForAi(r.structured);
+    expect(text).toContain('AccountService');
+    expect(text).toContain('createsInvoice');
+    expect(text).not.toContain('componentSuccesses');
+    expect(text).not.toContain('AccountServiceTest.cls-meta.xml');
+  });
+});

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { Command } from 'commander';
+import realFs from 'node:fs';
 
 vi.mock('../../src/lib/config.js', () => ({
   loadConfig: vi.fn(),
@@ -146,5 +147,25 @@ describe('explain command', () => {
 
     expect(print.error).toHaveBeenCalledWith(expect.stringContaining('no config'));
     expect(process.exitCode).toBe(1);
+  });
+
+  it('U063: a --json deploy result is read structurally and the AI gets its failures, not the raw JSON', async () => {
+    // `sf project deploy start --json` result captured with Salesforce CLI 2.161.16 (see test/lib/explain-structured.test.js).
+    const json = realFs.readFileSync(new URL('../fixtures/sf-2.161.16/deploy-start-failed.json', import.meta.url), 'utf8');
+    fs.pathExists.mockResolvedValue(true);
+    fs.readFile.mockResolvedValue(json);
+    isAiAvailable.mockResolvedValue(true);
+    runAiPrompt.mockResolvedValue({ stdout: 'analysis', exitCode: 0 });
+
+    await createProgram().parseAsync(['node', 'sfdt', 'explain', 'logs/deploy.json']);
+
+    expect(print.header).toHaveBeenCalledWith('Deploy Result (structured)');
+    expect(print.step).toHaveBeenCalledWith(
+      expect.stringContaining('ApexClass AccountService (classes/AccountService.cls:12:9): Variable does not exist: accountRepo'),
+    );
+    const prompt = runAiPrompt.mock.calls[0][0];
+    expect(prompt).toContain('## STRUCTURED DEPLOY RESULT');
+    expect(prompt).toContain('"methodName": "createsInvoice"');
+    expect(prompt).not.toContain('componentSuccesses');
   });
 });

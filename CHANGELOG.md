@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **`sfdt explain` reads the structured deploy result first** (U063). Given the output of
+  `sf project deploy start|validate|report|resume|quick --json` (also after CLI warning lines, as with
+  `2>&1`, or inside an sfdt deploy archive), it reports every component failure from
+  `details.componentFailures` (type, name, file, line, problem), every test failure and coverage
+  warning from `details.runTestResult`, and the deploy notifications, whatever their wording; an sf
+  error envelope is reported by name and message. The regex catalogue now runs on pasted text, and on
+  the problem text of each structured failure. The AI pass gets the failures instead of the whole JSON.
+  `runHeuristicAnalysis()` also returns `source` (`deploy-result` or `text`) and `structured`.
 - **`sfdt explain` knows more deploy errors offline** (U064): dependency order (`no <Type> named
   <Name> found`, `Entity of type ... cannot be found`, `INVALID_CROSS_REFERENCE_KEY`),
   `CANNOT_INSERT_UPDATE_ACTIVATE_ENTITY` (naming the trigger, flow or validation rule), Apex test

@@ -811,10 +811,13 @@ Use this as a pre-commit or CI check to enforce that changes are documented befo
 
 Analyzes a Salesforce deployment error log. Always runs a fast heuristic scan first (offline-capable), then optionally passes the log to AI for a deeper analysis with root cause identification, failing component list, and suggested fixes.
 
+The best input is the structured result: `sf project deploy start|validate|report|resume|quick --json`. `sfdt explain` reads it first, from `result.details.componentFailures` and `result.details.runTestResult` (failures, coverage warnings) plus the deploy notifications, so every failure is reported whatever its wording, with its component, file and line. An sf error envelope is reported by its name and message, and an sfdt deploy archive (`logs/deploy-results/*.json`) holding such a result is read the same way. With a structured result the AI gets these failures rather than the whole JSON. The pattern list below is used for pasted terminal text, and on the problem text of each structured failure.
+
 ```bash
 sfdt explain                          # analyze the most recent log file in logs/
 sfdt explain logs/deploy-2026-04.log  # analyze a specific file
 sfdt explain --from-stdin             # pipe a log from another command
+sf project deploy report --job-id <id> --json | sfdt explain --from-stdin   # structured result (best)
 sf project deploy start ... 2>&1 | sfdt explain --from-stdin
 sfdt explain --latest                 # explicit: use most recent log (same as default)
 ```
