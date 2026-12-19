@@ -154,9 +154,10 @@ export const COMMAND_POLICY = {
   },
   review: {
     mutating: false,
+    sideEffects: 'with --comment, posts the review as a comment on the current pull request',
     requiresProject: true,
     requiresOrg: false,
-    supportsJson: false,
+    supportsJson: true,
     docsCategory: 'ai',
     surfaces: { gui: false, vscode: true, chrome: false },
     mcpTools: {},

@@ -1206,9 +1206,10 @@
       ],
       "subcommands": [],
       "mutating": false,
+      "sideEffects": "with --comment, posts the review as a comment on the current pull request",
       "requiresProject": true,
       "requiresOrg": false,
-      "supportsJson": false,
+      "supportsJson": true,
       "docsCategory": "ai",
       "surfaces": {
         "cli": true,
