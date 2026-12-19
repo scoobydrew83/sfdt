@@ -1160,6 +1160,13 @@
           "required": false,
           "default": null,
           "description": "Non-interactive agent mode (do not block waiting on the AI session)"
+        },
+        {
+          "flags": "--max-diff-kb <n>",
+          "name": "maxDiffKb",
+          "required": false,
+          "default": null,
+          "description": "Cap on the diff sent to the AI, in KB; files past it are named but left out (default 256)"
         }
       ],
       "subcommands": [],

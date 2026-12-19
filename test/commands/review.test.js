@@ -83,14 +83,18 @@ describe('review command', () => {
 
   it('sends diff to AI for review', async () => {
     isAiAvailable.mockResolvedValue(true);
-    execa.mockResolvedValue({ stdout: '+ added line\n- removed line', stderr: '' });
+    execa.mockImplementation(async (cmd, args) =>
+      args.includes('--name-status')
+        ? { stdout: 'M\tforce-app/main/default/classes/A.cls', stderr: '' }
+        : { stdout: '+ added line\n- removed line', stderr: '' },
+    );
     runAiPrompt.mockResolvedValue({ stdout: 'review', exitCode: 0 });
 
     await createProgram().parseAsync(['node', 'sfdt', 'review']);
 
     expect(execa).toHaveBeenCalledWith(
       'git',
-      ['diff', 'main...HEAD'],
+      ['diff', 'main...HEAD', '--', 'force-app/main/default/classes/A.cls'],
       expect.objectContaining({ cwd: '/project' }),
     );
     expect(runAiPrompt).toHaveBeenCalledWith(
@@ -101,12 +105,21 @@ describe('review command', () => {
 
   it('uses custom base branch with --base', async () => {
     isAiAvailable.mockResolvedValue(true);
-    execa.mockResolvedValue({ stdout: 'diff content', stderr: '' });
+    execa.mockImplementation(async (cmd, args) =>
+      args.includes('--name-status')
+        ? { stdout: 'M\tforce-app/main/default/classes/A.cls', stderr: '' }
+        : { stdout: 'diff content', stderr: '' },
+    );
     runAiPrompt.mockResolvedValue({ stdout: '', exitCode: 0 });
 
     await createProgram().parseAsync(['node', 'sfdt', 'review', '--base', 'develop']);
 
-    expect(execa).toHaveBeenCalledWith('git', ['diff', 'develop...HEAD'], expect.any(Object));
+    expect(execa).toHaveBeenCalledWith('git', ['diff', '--name-status', 'develop...HEAD'], expect.any(Object));
+    expect(execa).toHaveBeenCalledWith(
+      'git',
+      ['diff', 'develop...HEAD', '--', 'force-app/main/default/classes/A.cls'],
+      expect.any(Object),
+    );
   });
 
   it('sets exitCode 1 on failure', async () => {
@@ -134,5 +147,59 @@ describe('review command', () => {
     const prompt = runAiPrompt.mock.calls[0][0];
     expect(prompt).toContain('## API VERSION SECURITY (sourceApiVersion: API 67.0)');
     expect(prompt).toMatch(/user mode by default/);
+  });
+
+  it('U062: review sends only the package-directory diff, not lockfiles or static resources', async () => {
+    loadConfig.mockResolvedValue({
+      _projectRoot: '/project',
+      features: { ai: true },
+      packageDirectories: [{ path: 'force-app' }],
+    });
+    isAiAvailable.mockResolvedValue(true);
+    execa.mockImplementation(async (cmd, args) => {
+      if (args.includes('--name-status')) {
+        return {
+          stdout: [
+            'M\tforce-app/main/default/classes/A.cls',
+            'M\tforce-app/main/default/staticresources/lib.resource',
+            'M\tpackage-lock.json',
+          ].join('\n'),
+        };
+      }
+      if (args[0] === 'diff') {
+        return { stdout: 'diff --git a/force-app/main/default/classes/A.cls b/force-app/main/default/classes/A.cls\n+apex change' };
+      }
+      return { stdout: '' };
+    });
+    runAiPrompt.mockResolvedValue({ stdout: '', exitCode: 0 });
+
+    await createProgram().parseAsync(['node', 'sfdt', 'review']);
+
+    expect(execa).toHaveBeenCalledWith(
+      'git',
+      ['diff', 'main...HEAD', '--', 'force-app/main/default/classes/A.cls'],
+      expect.objectContaining({ cwd: '/project' }),
+    );
+    const prompt = runAiPrompt.mock.calls[0][0];
+    expect(prompt).toContain('+apex change');
+    expect(prompt).toContain('## DIFF SCOPE');
+    expect(prompt).toContain('package-lock.json');
+  });
+
+  it('U062: --max-diff-kb sets the size cap', async () => {
+    loadConfig.mockResolvedValue({ _projectRoot: '/project', features: { ai: true } });
+    isAiAvailable.mockResolvedValue(true);
+    execa.mockImplementation(async (cmd, args) => {
+      if (args.includes('--name-status')) return { stdout: 'M\tforce-app/main/default/classes/A.cls' };
+      if (args[0] === 'diff') return { stdout: 'diff --git a/x b/x\n' + '+y\n'.repeat(2000) };
+      return { stdout: '' };
+    });
+    runAiPrompt.mockResolvedValue({ stdout: '', exitCode: 0 });
+
+    await createProgram().parseAsync(['node', 'sfdt', 'review', '--max-diff-kb', '1']);
+
+    const prompt = runAiPrompt.mock.calls[0][0];
+    expect(prompt).toContain('cut at the size cap');
+    expect(prompt).toContain('1 KB');
   });
 });

@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **`sfdt review` sends only the package-directory diff, capped in size** (U062). Files outside the
+  `packageDirectories` of `sfdx-project.json` (lockfiles, CI files, scripts) and static resources no
+  longer go to the AI provider, and the diff is capped at 256 KB by default (`--max-diff-kb <n>`):
+  whole files that do not fit are left out, a single larger file is cut, and the prompt names both.
 - **`sfdt explain` gives the model the current `sf` command names** (U066). The explain prompt used
   to ask the model to recall a command; it now lists the `sf` commands a deployment fix may need
   (`sf project deploy start|validate|quick|report|resume|preview`, `sf project retrieve start`,

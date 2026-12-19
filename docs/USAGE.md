@@ -852,6 +852,7 @@ AI-powered code review of your current branch changes versus a base branch. Anal
 ```bash
 sfdt review
 sfdt review --base develop
+sfdt review --max-diff-kb 512
 ```
 
 **Options:**
@@ -859,6 +860,10 @@ sfdt review --base develop
 | Option | Description |
 |---|---|
 | `--base <branch>` | Base branch to diff against (default: `main`) |
+| `--agent` | Non-interactive agent mode (do not block waiting on the AI session) |
+| `--max-diff-kb <n>` | Cap on the diff sent to the AI, in KB (default `256`). Whole files that do not fit are left out and named to the model; a single file larger than the cap is cut |
+
+Only files under the project's package directories (`packageDirectories` in `sfdx-project.json`) are sent; lockfiles, CI files and other files outside them, and static resources, are not. The prompt names what was left out.
 
 Requires `features.ai: true` and a configured provider.
 
