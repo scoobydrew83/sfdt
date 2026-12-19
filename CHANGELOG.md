@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **`sfdt review --json`, `--fail-on <severity>` and `--comment`** (U061). `--json` prints one
+  envelope with the reviewed and left-out files, the Code Analyzer result, the findings read from the
+  review (severity, category, file, line, what, why, fix), counts per severity, the gate result and
+  the review text. `--fail-on critical|high|medium|low` exits 1 when a finding is at or above that
+  severity, and also when the review cannot be read. `--comment` (with optional `--pr <number>`) posts
+  the review on the pull request through the same sink as `sfdt pr comment`. With any of the three the
+  AI provider runs without blocking; an AI run that returns nothing now fails the command. `emitJson`
+  takes an optional `status` so a JSON result that fails a gate carries exit code 1 in `status`.
 - **`sfdt review` grounds the AI pass in Code Analyzer findings** (U060). When Code Analyzer v5 is
   installed, the review first runs `sf code-analyzer run` (Recommended rules) on the changed files
   and passes the violations to the model, which is told to confirm or dismiss each one and to review

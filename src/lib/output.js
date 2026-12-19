@@ -105,9 +105,11 @@ export const print = {
  * @param {*} result - The command payload (previously the top-level object).
  * @param {object} [opts]
  * @param {string[]} [opts.warnings=[]] - Non-fatal warnings to surface.
+ * @param {number} [opts.status=0] - The exit code the command sets, for a result that is
+ *   complete but fails a gate the caller asked for (the command sets process.exitCode itself).
  */
-export function emitJson(result, { warnings = [] } = {}) {
-  process.stdout.write(JSON.stringify({ status: 0, result, warnings }, null, 2) + '\n');
+export function emitJson(result, { warnings = [], status = 0 } = {}) {
+  process.stdout.write(JSON.stringify({ status, result, warnings }, null, 2) + '\n');
 }
 
 /**

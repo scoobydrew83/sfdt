@@ -1174,6 +1174,34 @@
           "required": false,
           "default": null,
           "description": "Do not run Salesforce Code Analyzer v5 on the changed files before the review"
+        },
+        {
+          "flags": "--json",
+          "name": "json",
+          "required": false,
+          "default": null,
+          "description": "Emit the review as a JSON envelope (findings, counts, Code Analyzer result, review text)"
+        },
+        {
+          "flags": "--fail-on <severity>",
+          "name": "failOn",
+          "required": false,
+          "default": null,
+          "description": "Exit 1 when a finding is at or above this severity (critical | high | medium | low); an unreadable review also fails"
+        },
+        {
+          "flags": "--comment",
+          "name": "comment",
+          "required": false,
+          "default": null,
+          "description": "Post the review as a comment on the pull request (same sink as `sfdt pr comment`, needs gh)"
+        },
+        {
+          "flags": "--pr <number>",
+          "name": "pr",
+          "required": false,
+          "default": null,
+          "description": "Pull request number for --comment (defaults to the PR of the current branch)"
         }
       ],
       "subcommands": [],

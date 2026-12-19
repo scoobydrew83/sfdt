@@ -7,7 +7,8 @@ import { execa as defaultExeca } from 'execa';
 import { loadConfig } from './config.js';
 import { isAiAvailable, aiUnavailableMessage, runAiPrompt } from './ai.js';
 import { getPrompt, reviewSecurityGuidance } from './prompts.js';
-import { print } from './output.js';
+import { print, emitJson, emitJsonError } from './output.js';
+import { postPrComment } from './github-pr.js';
 import { resolveExitCode } from './exit-codes.js';
 import { parseDiffToMetadata } from './metadata-mapper.js';
 import {
@@ -258,30 +259,124 @@ export function resolveMaxDiffBytes(value) {
   return (Number.isFinite(kb) && kb > 0 ? kb : DEFAULT_MAX_DIFF_KB) * 1024;
 }
 
+// ─── Reading the review: findings, gate, comment ──────────────────────────────
+
+/** Review severities, most severe first (the rubric's SEVERITY list). */
+export const REVIEW_SEVERITIES = ['critical', 'high', 'medium', 'low'];
+
+const FINDING_HEADING = /^\s*(?:\*\*)?\[(CRITICAL|HIGH|MEDIUM|LOW)\]\s*(.+?)\s+[—–-]\s+(.+?)(?:\*\*)?\s*$/i;
+const FIELD = /^\s*(What|Why|Fix):\s*(.*)$/i;
+
+/**
+ * Read the findings out of review text written to the rubric's format
+ * (`**[SEVERITY] Category — File:Line**` then What/Why/Fix lines).
+ *
+ * `parsed` is true when the text follows the format (a Summary or Findings heading, a finding,
+ * or "No issues found"); a gate must not pass a review it could not read.
+ *
+ * @param {string} text
+ * @returns {{parsed: boolean, findings: object[]}}
+ */
+export function parseReviewFindings(text) {
+  const findings = [];
+  let current = null;
+  for (const line of String(text ?? '').split('\n')) {
+    const heading = line.match(FINDING_HEADING);
+    if (heading) {
+      const location = heading[3].trim();
+      const loc = location.match(/^(.*?):(\d+)(?:-\d+)?$/);
+      current = {
+        severity: heading[1].toLowerCase(),
+        category: heading[2].trim(),
+        location,
+        file: loc ? loc[1] : location,
+        line: loc ? Number(loc[2]) : null,
+        what: '',
+        why: '',
+        fix: '',
+      };
+      findings.push(current);
+      continue;
+    }
+    const field = current && line.match(FIELD);
+    if (field) current[field[1].toLowerCase()] = field[2].trim();
+  }
+  const structured = /^##\s+(Summary|Findings)\b/m.test(String(text ?? ''));
+  const clean = /No issues found/i.test(String(text ?? ''));
+  return { parsed: findings.length > 0 || (structured && clean), findings };
+}
+
+/** Count findings per severity. */
+export function countFindings(findings) {
+  const counts = Object.fromEntries(REVIEW_SEVERITIES.map((s) => [s, 0]));
+  for (const f of findings) if (f.severity in counts) counts[f.severity] += 1;
+  return counts;
+}
+
+/**
+ * `--fail-on <severity>`: fail when a finding is at or above it. A review that could not be
+ * read fails closed. No threshold, no gate.
+ */
+export function evaluateGate({ parsed, findings }, failOn) {
+  if (failOn === undefined || failOn === null || failOn === false) return { failOn: null, failed: false };
+  const threshold = String(failOn).toLowerCase();
+  const rank = REVIEW_SEVERITIES.indexOf(threshold);
+  if (rank < 0) throw new Error(`--fail-on must be one of ${REVIEW_SEVERITIES.join(', ')} (got "${failOn}")`);
+  if (!parsed) {
+    return { failOn: threshold, failed: true, reason: 'could not read severities from the review output' };
+  }
+  const hits = findings.filter((f) => REVIEW_SEVERITIES.indexOf(f.severity) <= rank);
+  return hits.length
+    ? { failOn: threshold, failed: true, reason: `${hits.length} finding(s) at ${threshold} or above` }
+    : { failOn: threshold, failed: false };
+}
+
+/** The PR comment body: the review, then a line on the Code Analyzer run. */
+export function buildReviewComment({ base, review, analyzer }) {
+  const parts = [`## sfdt review (vs ${base})`, '', String(review ?? '').trim(), ''];
+  if (analyzer?.status === 'ok') {
+    const n = analyzer.violations.length;
+    parts.push(`_Code Analyzer: ${n} violation${n === 1 ? '' : 's'} on the changed files, triaged above._`);
+  } else if (analyzer) {
+    parts.push(`_Code Analyzer not run: ${analyzer.reason}._`);
+  }
+  return parts.join('\n').trimEnd() + '\n';
+}
+
+class ReviewError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'ReviewError';
+  }
+}
+
 /**
  * `sfdt review`: review the package-directory diff between `base` and HEAD with the
  * configured AI provider.
  *
- * @param {object} options - Commander options (base, agent, maxDiffKb)
+ * Interactive by default (the provider streams to the terminal). `--json`, `--fail-on` and
+ * `--comment` need the review text, so they run the provider without blocking and read it.
+ *
+ * @param {object} options - Commander options (base, agent, maxDiffKb, codeAnalyzer, json,
+ *   failOn, comment, pr)
  */
 export async function runReview(options) {
+  const json = !!options.json;
+  const capture = json || !!options.failOn || !!options.comment;
+  const say = json ? () => {} : (fn, msg) => print[fn](msg);
+  const warnings = [];
   try {
+    if (options.failOn) evaluateGate({ parsed: true, findings: [] }, options.failOn); // validate early
+
     const config = await loadConfig();
     const projectRoot = config._projectRoot;
 
     if (!config.features?.ai) {
-      print.error('AI features are disabled. Enable them in .sfdt/config.json (features.ai: true).');
-      process.exitCode = 1;
-      return;
+      throw new ReviewError('AI features are disabled. Enable them in .sfdt/config.json (features.ai: true).');
     }
+    if (!(await isAiAvailable(config))) throw new ReviewError(aiUnavailableMessage(config));
 
-    if (!(await isAiAvailable(config))) {
-      print.error(aiUnavailableMessage(config));
-      process.exitCode = 1;
-      return;
-    }
-
-    print.header(`Code Review (vs ${options.base})`);
+    say('header', `Code Review (vs ${options.base})`);
 
     const nameStatusResult = await defaultExeca('git', ['diff', '--name-status', `${options.base}...HEAD`], {
       cwd: projectRoot,
@@ -298,16 +393,33 @@ export async function runReview(options) {
       maxBytes,
     });
 
+    const scope = {
+      base: options.base,
+      packageDirs,
+      reviewed: reviewed.map((f) => f.path),
+      excluded,
+      omitted,
+      truncated,
+      maxDiffKb: Math.round(maxBytes / 1024),
+    };
+
     if (!diff.trim()) {
-      print.warning(`No changes found in package directories (${packageDirs.join(', ')}) between ${options.base} and HEAD.`);
+      const msg = `No changes found in package directories (${packageDirs.join(', ')}) between ${options.base} and HEAD.`;
+      if (json) {
+        emitJson({ ...scope, codeAnalyzer: null, findings: [], counts: countFindings([]), gate: evaluateGate({ parsed: true, findings: [] }, options.failOn), review: '' }, { warnings: [msg] });
+        return;
+      }
+      print.warning(msg);
       if (excluded.length) print.info(`${excluded.length} changed file(s) outside them or in static resources were not reviewed.`);
       print.info('Make sure you have commits on your branch that differ from the base.');
       return;
     }
 
-    print.info(`Reviewing ${diff.split('\n').length} lines of diff in ${reviewed.length - omitted.length} file(s)...`);
+    say('info', `Reviewing ${diff.split('\n').length} lines of diff in ${reviewed.length - omitted.length} file(s)...`);
     if (omitted.length || truncated.length) {
-      print.warning(`Diff is larger than ${Math.round(maxBytes / 1024)} KB: ${omitted.length + truncated.length} file(s) cut or left out (see --max-diff-kb).`);
+      const msg = `Diff is larger than ${scope.maxDiffKb} KB: ${omitted.length + truncated.length} file(s) cut or left out (see --max-diff-kb).`;
+      warnings.push(msg);
+      say('warning', msg);
     }
 
     const analyzer =
@@ -315,9 +427,11 @@ export async function runReview(options) {
         ? null
         : await runCodeAnalyzer({ projectRoot, packageDirs, files: reviewed });
     if (analyzer?.status === 'ok') {
-      print.info(`Code Analyzer: ${analyzer.violations.length} violation(s) on the changed files, passed to the review.`);
+      say('info', `Code Analyzer: ${analyzer.violations.length} violation(s) on the changed files, passed to the review.`);
     } else if (analyzer) {
-      print.warning(`Code Analyzer not run: ${analyzer.reason}. The review runs without rule-based findings.`);
+      const msg = `Code Analyzer not run: ${analyzer.reason}. The review runs without rule-based findings.`;
+      warnings.push(msg);
+      say('warning', msg);
     }
 
     const [projectCtx, testRuns, preflight] = await Promise.all([
@@ -343,15 +457,61 @@ export async function runReview(options) {
     const reviewPrompt = await getPrompt('review', config._configDir);
     const prompt = (contextBlock ? contextBlock + '\n\n' : '') + reviewPrompt + diff;
 
-    await runAiPrompt(prompt, {
+    const aiResult = await runAiPrompt(prompt, {
       config,
       allowedTools: ['Read', 'Grep'],
       cwd: projectRoot,
       aiEnabled: true,
-      interactive: !options.agent,
+      interactive: capture ? false : !options.agent,
     });
+    if (!capture) return;
+
+    const review = String(aiResult?.stdout ?? '').trim();
+    if (!review || (aiResult?.exitCode ?? 0) !== 0) {
+      const why = String(aiResult?.stderr ?? '').trim().split('\n').pop();
+      throw new ReviewError(`The AI provider returned no review${why ? `: ${why}` : ''}.`);
+    }
+    const reading = parseReviewFindings(review);
+    const gate = evaluateGate(reading, options.failOn);
+    if (!reading.parsed) warnings.push('The review does not follow the expected format; no findings could be read from it.');
+
+    let comment;
+    if (options.comment) {
+      comment = await postPrComment(buildReviewComment({ base: options.base, review, analyzer }), {
+        pr: options.pr,
+        cwd: projectRoot,
+      });
+    }
+
+    const failed = gate.failed || (comment && !comment.ok);
+    if (json) {
+      emitJson(
+        {
+          ...scope,
+          codeAnalyzer: analyzer ?? { status: 'skipped', reason: 'disabled with --no-code-analyzer' },
+          findings: reading.findings,
+          counts: countFindings(reading.findings),
+          gate,
+          ...(comment ? { comment } : {}),
+          review,
+        },
+        { warnings, status: failed ? 1 : 0 },
+      );
+    } else {
+      console.log(review);
+      console.log('');
+      if (comment?.ok) print.success('Posted the review as a PR comment.');
+      else if (comment) print.error(`Could not post the review as a PR comment: ${comment.error}`);
+      if (gate.failed) print.error(`Review gate (--fail-on ${gate.failOn}) failed: ${gate.reason}.`);
+      else if (gate.failOn) print.success(`Review gate (--fail-on ${gate.failOn}) passed.`);
+    }
+    if (failed) process.exitCode = 1;
   } catch (err) {
-    print.error(`Review failed: ${err.message}`);
-    process.exitCode = resolveExitCode(err);
+    if (json) {
+      emitJsonError(err, { warnings });
+    } else {
+      print.error(`Review failed: ${err.message}`);
+      process.exitCode = resolveExitCode(err);
+    }
   }
 }

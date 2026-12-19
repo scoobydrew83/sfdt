@@ -16,7 +16,12 @@ vi.mock('../../src/lib/ai.js', () => ({
   runAiPrompt: vi.fn(),
 }));
 
-vi.mock('../../src/lib/output.js', () => ({
+vi.mock('../../src/lib/github-pr.js', () => ({
+  postPrComment: vi.fn(),
+}));
+
+vi.mock('../../src/lib/output.js', async (importOriginal) => ({
+  ...(await importOriginal()),
   print: {
     header: vi.fn(),
     success: vi.fn(),
@@ -31,6 +36,7 @@ import { execa } from 'execa';
 import { loadConfig } from '../../src/lib/config.js';
 import { isAiAvailable, aiUnavailableMessage, runAiPrompt } from '../../src/lib/ai.js';
 import { print } from '../../src/lib/output.js';
+import { postPrComment } from '../../src/lib/github-pr.js';
 import { registerReviewCommand } from '../../src/commands/review.js';
 
 function createProgram() {
@@ -249,6 +255,131 @@ describe('review command', () => {
 
       expect(execa.mock.calls.some(([cmd]) => cmd === 'sf')).toBe(false);
       expect(runAiPrompt.mock.calls[0][0]).not.toContain('## CODE ANALYZER FINDINGS');
+    });
+  });
+
+  describe('machine output, exit code and PR comment', () => {
+    const review = [
+      '## Summary',
+      '1 issues found (0 critical, 1 high, 0 medium, 0 low).',
+      '',
+      '## Findings',
+      '',
+      '**[HIGH] Governor Limits — force-app/main/default/classes/A.cls:20**',
+      'What: DML inside a loop.',
+      'Why: Hits the DML limit.',
+      'Fix: Update once after the loop.',
+    ].join('\n');
+
+    function stubGit() {
+      execa.mockImplementation(async (cmd, args) => {
+        if (cmd === 'sf') return { exitCode: 0, stdout: '[]' };
+        if (args.includes('--name-status')) return { stdout: 'M\tforce-app/main/default/classes/A.cls' };
+        return { stdout: 'diff --git a/x b/x\n+change' };
+      });
+    }
+
+    function captureStdout() {
+      const chunks = [];
+      const spy = vi.spyOn(process.stdout, 'write').mockImplementation((c) => {
+        chunks.push(String(c));
+        return true;
+      });
+      return { text: () => chunks.join(''), restore: () => spy.mockRestore() };
+    }
+
+    it('U061: --json prints one envelope with the findings and runs the AI without blocking', async () => {
+      isAiAvailable.mockResolvedValue(true);
+      stubGit();
+      runAiPrompt.mockResolvedValue({ stdout: review, exitCode: 0 });
+      const out = captureStdout();
+      try {
+        await createProgram().parseAsync(['node', 'sfdt', 'review', '--json']);
+      } finally {
+        out.restore();
+      }
+      expect(runAiPrompt).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ interactive: false }));
+      const env = JSON.parse(out.text());
+      expect(env.status).toBe(0);
+      expect(env.result.findings).toHaveLength(1);
+      expect(env.result.findings[0]).toMatchObject({ severity: 'high', file: 'force-app/main/default/classes/A.cls', line: 20 });
+      expect(env.result.counts).toEqual({ critical: 0, high: 1, medium: 0, low: 0 });
+      expect(env.result.reviewed).toEqual(['force-app/main/default/classes/A.cls']);
+      expect(env.result.codeAnalyzer.status).toBe('skipped');
+      expect(env.result.review).toBe(review);
+      expect(print.header).not.toHaveBeenCalled();
+      expect(process.exitCode).toBeUndefined();
+    });
+
+    it('U061: --fail-on high exits 1 on a HIGH finding, and the envelope says so', async () => {
+      isAiAvailable.mockResolvedValue(true);
+      stubGit();
+      runAiPrompt.mockResolvedValue({ stdout: review, exitCode: 0 });
+      const out = captureStdout();
+      try {
+        await createProgram().parseAsync(['node', 'sfdt', 'review', '--json', '--fail-on', 'high']);
+      } finally {
+        out.restore();
+      }
+      const env = JSON.parse(out.text());
+      expect(env.status).toBe(1);
+      expect(env.result.gate).toMatchObject({ failOn: 'high', failed: true });
+      expect(process.exitCode).toBe(1);
+    });
+
+    it('U061: --fail-on critical passes a review whose worst finding is HIGH', async () => {
+      isAiAvailable.mockResolvedValue(true);
+      stubGit();
+      runAiPrompt.mockResolvedValue({ stdout: review, exitCode: 0 });
+      await createProgram().parseAsync(['node', 'sfdt', 'review', '--fail-on', 'critical']);
+      expect(process.exitCode).toBeUndefined();
+    });
+
+    it('U061: an AI run that returns nothing fails the command instead of passing the gate', async () => {
+      isAiAvailable.mockResolvedValue(true);
+      stubGit();
+      runAiPrompt.mockResolvedValue({ stdout: '', stderr: 'quota', exitCode: 1 });
+      await createProgram().parseAsync(['node', 'sfdt', 'review', '--fail-on', 'critical']);
+      expect(print.error).toHaveBeenCalledWith(expect.stringContaining('no review'));
+      expect(process.exitCode).toBe(1);
+    });
+
+    it('U061: --comment posts the review through the sfdt pr comment sink', async () => {
+      isAiAvailable.mockResolvedValue(true);
+      stubGit();
+      runAiPrompt.mockResolvedValue({ stdout: review, exitCode: 0 });
+      postPrComment.mockResolvedValue({ ok: true });
+      await createProgram().parseAsync(['node', 'sfdt', 'review', '--comment', '--pr', '42']);
+      expect(postPrComment).toHaveBeenCalledWith(
+        expect.stringContaining('**[HIGH] Governor Limits'),
+        expect.objectContaining({ pr: '42', cwd: '/project' }),
+      );
+      expect(print.success).toHaveBeenCalledWith(expect.stringContaining('Posted'));
+      expect(process.exitCode).toBeUndefined();
+    });
+
+    it('U061: a comment that cannot be posted sets exit code 1', async () => {
+      isAiAvailable.mockResolvedValue(true);
+      stubGit();
+      runAiPrompt.mockResolvedValue({ stdout: review, exitCode: 0 });
+      postPrComment.mockResolvedValue({ ok: false, error: 'gh CLI not found' });
+      await createProgram().parseAsync(['node', 'sfdt', 'review', '--comment']);
+      expect(print.error).toHaveBeenCalledWith(expect.stringContaining('gh CLI not found'));
+      expect(process.exitCode).toBe(1);
+    });
+
+    it('U061: --json with AI disabled prints an error envelope', async () => {
+      loadConfig.mockResolvedValue({ _projectRoot: '/project', features: { ai: false } });
+      const out = captureStdout();
+      try {
+        await createProgram().parseAsync(['node', 'sfdt', 'review', '--json']);
+      } finally {
+        out.restore();
+      }
+      const env = JSON.parse(out.text());
+      expect(env.status).toBe(1);
+      expect(env.message).toContain('AI features are disabled');
+      expect(process.exitCode).toBe(1);
     });
   });
 });

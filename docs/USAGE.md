@@ -853,6 +853,8 @@ AI-powered code review of your current branch changes versus a base branch. Anal
 sfdt review
 sfdt review --base develop
 sfdt review --max-diff-kb 512
+sfdt review --base origin/main --fail-on high --comment   # CI: post the review, fail on HIGH or CRITICAL
+sfdt review --json > review.json
 ```
 
 **Options:**
@@ -863,6 +865,10 @@ sfdt review --max-diff-kb 512
 | `--agent` | Non-interactive agent mode (do not block waiting on the AI session) |
 | `--max-diff-kb <n>` | Cap on the diff sent to the AI, in KB (default `256`). Whole files that do not fit are left out and named to the model; a single file larger than the cap is cut |
 | `--no-code-analyzer` | Do not run Salesforce Code Analyzer v5 on the changed files first |
+| `--json` | Print one JSON envelope on stdout: `reviewed`, `excluded`, `omitted` and `truncated` files, the Code Analyzer result, `findings` (severity, category, file, line, what, why, fix), `counts` per severity, the `gate` result, the `comment` result and the review text |
+| `--fail-on <severity>` | Exit `1` when a finding is at or above `critical`, `high`, `medium` or `low`. A review whose findings cannot be read (it does not follow the review format) also fails |
+| `--comment` | Post the review as a comment on the pull request, through the same sink as `sfdt pr comment` (needs the GitHub CLI, `gh`); exit `1` if it cannot be posted |
+| `--pr <number>` | Pull request number for `--comment` (default: the PR of the current branch) |
 
 Only files under the project's package directories (`packageDirectories` in `sfdx-project.json`) are sent; lockfiles, CI files and other files outside them, and static resources, are not. The prompt names what was left out.
 
@@ -879,6 +885,8 @@ Requires `features.ai: true` and a configured provider.
 - **LWC Best Practices** — Wire vs imperative Apex misuse, missing error handling, inline boolean expressions in templates, missing `disconnectedCallback` cleanup
 
 Each finding is rated CRITICAL, HIGH, MEDIUM, or LOW with a specific line reference from the diff. The AI can also read the full source files for additional context.
+
+With `--json`, `--fail-on` or `--comment` the AI provider runs without blocking (as with `--agent`) and sfdt reads its answer: the findings come from the `**[SEVERITY] Category — File:Line**` lines the review prompt asks for. Without `--fail-on` the exit code does not depend on the findings.
 
 ---
 
@@ -2298,6 +2306,8 @@ sfdt pr-description | gh pr create --title "feat: ..." --body-file /dev/stdin
 sfdt review --base main
 # or from the PR:
 sfdt review --base origin/main
+# in CI: post the review on the PR and fail the job on a HIGH or CRITICAL finding
+sfdt review --base origin/main --comment --fail-on high
 ```
 
 ---

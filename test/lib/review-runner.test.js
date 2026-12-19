@@ -187,3 +187,72 @@ describe('Code Analyzer grounding (U060)', () => {
     expect(skipped).toContain('Not run: Code Analyzer v5 is not installed');
   });
 });
+
+const REVIEW_OUTPUT = `## Summary
+3 issues found (1 critical, 1 high, 0 medium, 1 low).
+
+## Findings
+
+**[CRITICAL] Security — force-app/main/default/classes/AccountService.cls:12**
+What: SOQL built by string concatenation from a request parameter.
+Why: SOQL injection lets a caller read any record.
+Fix: Use a bind variable: \`WHERE Name = :name\`.
+
+**[HIGH] Governor Limits — force-app/main/default/classes/AccountService.cls:20**
+What: DML inside a for loop.
+Why: Hits the 150 DML limit at 200 records.
+Fix: Collect records and update once after the loop.
+
+**[LOW] Test Coverage - force-app/main/default/classes/AccountServiceTest.cls:5**
+What: No assertion message.
+Why: Failures are harder to read.
+Fix: Add a message to Assert.areEqual.
+`;
+
+describe('machine output and severity gate (U061)', () => {
+  it('U061: the review text is read into findings with severity, category, location, what, why and fix', () => {
+    const { parsed, findings } = runner.parseReviewFindings(REVIEW_OUTPUT);
+    expect(parsed).toBe(true);
+    expect(findings).toHaveLength(3);
+    expect(findings[0]).toEqual({
+      severity: 'critical',
+      category: 'Security',
+      location: 'force-app/main/default/classes/AccountService.cls:12',
+      file: 'force-app/main/default/classes/AccountService.cls',
+      line: 12,
+      what: 'SOQL built by string concatenation from a request parameter.',
+      why: 'SOQL injection lets a caller read any record.',
+      fix: 'Use a bind variable: `WHERE Name = :name`.',
+    });
+    expect(findings[2]).toMatchObject({ severity: 'low', category: 'Test Coverage', line: 5 });
+  });
+
+  it('U061: "No issues found" is a parsed, empty review; free text is not parsed', () => {
+    expect(runner.parseReviewFindings('## Summary\nNo issues found in this diff.\n')).toEqual({ parsed: true, findings: [] });
+    expect(runner.parseReviewFindings('I could not review this.').parsed).toBe(false);
+  });
+
+  it('U061: the gate fails on a finding at or above the threshold and fails closed on an unreadable review', () => {
+    const { findings } = runner.parseReviewFindings(REVIEW_OUTPUT);
+    expect(runner.evaluateGate({ parsed: true, findings }, 'critical').failed).toBe(true);
+    expect(runner.evaluateGate({ parsed: true, findings: findings.slice(1) }, 'critical').failed).toBe(false);
+    expect(runner.evaluateGate({ parsed: true, findings: findings.slice(1) }, 'high').failed).toBe(true);
+    expect(runner.evaluateGate({ parsed: true, findings: [findings[2]] }, 'medium').failed).toBe(false);
+    expect(runner.evaluateGate({ parsed: true, findings: [] }, undefined).failed).toBe(false);
+    const unreadable = runner.evaluateGate({ parsed: false, findings: [] }, 'high');
+    expect(unreadable.failed).toBe(true);
+    expect(unreadable.reason).toMatch(/could not read/i);
+    expect(() => runner.evaluateGate({ parsed: true, findings: [] }, 'severe')).toThrow(/--fail-on/);
+  });
+
+  it('U061: the PR comment carries the review and the Code Analyzer counts', () => {
+    const body = runner.buildReviewComment({
+      base: 'main',
+      review: REVIEW_OUTPUT,
+      analyzer: { status: 'ok', violations: [{}, {}], violationCounts: { total: 2 } },
+    });
+    expect(body).toMatch(/^## sfdt review \(vs main\)/);
+    expect(body).toContain('**[CRITICAL] Security');
+    expect(body).toContain('Code Analyzer: 2 violations on the changed files');
+  });
+});
