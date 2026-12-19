@@ -36,6 +36,55 @@ const HEURISTIC_PATTERNS = [
     pattern: /Entity is not org-accessible/gi,
     hint: () => 'A referenced object/permission is not enabled in the target org.',
   },
+  // Dependency ordering: the component refers to metadata that is neither in the org nor in
+  // this deployment (Metadata API wording, for example from a permission set or layout).
+  {
+    pattern: /no (\w+) named (\S+?) found/g,
+    hint: (m) =>
+      `\`${m[1]} ${m[2]}\` is not in the org or in this deployment — deploy it first or in the same deployment (objects and fields before the permission sets, layouts and code that use them).`,
+  },
+  {
+    pattern: /Entity of type '(\w+)' named '([^']+)' cannot be found/g,
+    hint: (m) =>
+      `\`${m[1]} ${m[2]}\` cannot be found — deploy it first or in the same deployment, or remove the reference.`,
+  },
+  {
+    pattern: /INVALID_CROSS_REFERENCE_KEY/g,
+    hint: () =>
+      'INVALID_CROSS_REFERENCE_KEY: a reference points at a record or component the target org does not have — a missing dependency; include the referenced metadata first.',
+  },
+  // A record save failed inside a trigger, flow or validation rule, usually in a test.
+  {
+    pattern: /CANNOT_INSERT_UPDATE_ACTIVATE_ENTITY(?:,\s*(\w+): execution of (\w+))?/g,
+    hint: (m) =>
+      m[1]
+        ? `CANNOT_INSERT_UPDATE_ACTIVATE_ENTITY: \`${m[1]}\` (${m[2]}) failed while saving a record — a trigger, flow or validation rule side effect; fix that automation or the test data that reaches it.`
+        : 'CANNOT_INSERT_UPDATE_ACTIVATE_ENTITY: a trigger, flow or validation rule failed while saving a record — inspect the automation named in the message.',
+  },
+  // Test failures in a deploy (the `Test Failures [n]` block of `sf project deploy start|report`).
+  {
+    pattern: /^Test Failures \[(\d+)\]/gm,
+    hint: (m) =>
+      `${m[1]} Apex test${m[1] === '1' ? '' : 's'} failed during the deploy — rerun with \`sf apex run test --class-names <Class> --test-level RunSpecifiedTests\`, fix, and deploy again.`,
+  },
+  {
+    pattern: /System\.AssertException: Assertion Failed(?::\s*([^\n]*))?/g,
+    hint: (m) => `A test assertion failed${m[1] ? ` (${m[1].trim()})` : ''} — the code or the test's expectation changed.`,
+  },
+  // API version retirement (Salesforce CLI messages and the SOAP fault for a retired version).
+  {
+    pattern: /API versions up to (\d+) are deprecated/g,
+    hint: (m) =>
+      `API version ${m[1]} or lower is deprecated and being retired — raise sourceApiVersion and the apiVersion of the affected components.`,
+  },
+  {
+    pattern: /The API version must be greater than (\d+)/g,
+    hint: (m) => `API versions up to ${m[1]} are retired — use a supported API version.`,
+  },
+  {
+    pattern: /UNSUPPORTED_API_VERSION/g,
+    hint: () => 'UNSUPPORTED_API_VERSION: the call used a retired API version — raise the API version of the client, project or component.',
+  },
 ];
 
 export function runHeuristicAnalysis(logContent) {

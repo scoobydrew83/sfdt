@@ -1,0 +1,12 @@
+{
+  "name": "NoDefaultEnvError",
+  "message": "No default environment found. Use -o or --target-org to specify an environment.",
+  "exitCode": 1,
+  "context": "DeployMetadata",
+  "stack": "NoDefaultEnvError: No default environment found. Use -o or --target-org to specify an environment.\n    at <stack trimmed>",
+  "cause": "undefined",
+  "warnings": [],
+  "code": "NoDefaultEnvError",
+  "status": 1,
+  "commandName": "DeployMetadata"
+}

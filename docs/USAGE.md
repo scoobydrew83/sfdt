@@ -834,6 +834,10 @@ sfdt explain --latest                 # explicit: use most recent log (same as d
 - Undefined types (`Invalid type`)
 - Coverage failures (`Average test coverage ... is X%`)
 - Insufficient access rights, duplicate value constraints, inaccessible entities
+- Dependency order (`no CustomField named ... found`, `Entity of type ... cannot be found`, `INVALID_CROSS_REFERENCE_KEY`): deploy the referenced component first or in the same deployment
+- `CANNOT_INSERT_UPDATE_ACTIVATE_ENTITY`, naming the trigger, flow or validation rule that failed
+- Apex test failures in a deploy (`Test Failures [n]`) and failed assertions
+- API version retirement (`API versions up to N are deprecated`, `The API version must be greater than N`, `UNSUPPORTED_API_VERSION`)
 
 **AI analysis (when enabled):** Produces a structured report with:
 - **Root Cause** — one or two sentences on the most likely failure cause

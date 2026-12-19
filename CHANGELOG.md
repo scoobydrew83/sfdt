@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **`sfdt explain` knows more deploy errors offline** (U064): dependency order (`no <Type> named
+  <Name> found`, `Entity of type ... cannot be found`, `INVALID_CROSS_REFERENCE_KEY`),
+  `CANNOT_INSERT_UPDATE_ACTIVATE_ENTITY` (naming the trigger, flow or validation rule), Apex test
+  failures in a deploy and failed assertions, and API version retirement (the Salesforce CLI's
+  `API versions up to N are deprecated` and `The API version must be greater than N`, and
+  `UNSUPPORTED_API_VERSION`).
 - **`sfdt review --json`, `--fail-on <severity>` and `--comment`** (U061). `--json` prints one
   envelope with the reviewed and left-out files, the Code Analyzer result, the findings read from the
   review (severity, category, file, line, what, why, fix), counts per severity, the gate result and
