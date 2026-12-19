@@ -814,12 +814,12 @@ Analyzes a Salesforce deployment error log. Always runs a fast heuristic scan fi
 The best input is the structured result: `sf project deploy start|validate|report|resume|quick --json`. `sfdt explain` reads it first, from `result.details.componentFailures` and `result.details.runTestResult` (failures, coverage warnings) plus the deploy notifications, so every failure is reported whatever its wording, with its component, file and line. An sf error envelope is reported by its name and message, and an sfdt deploy archive (`logs/deploy-results/*.json`) holding such a result is read the same way. With a structured result the AI gets these failures rather than the whole JSON. The pattern list below is used for pasted terminal text, and on the problem text of each structured failure.
 
 ```bash
-sfdt explain                          # analyze the most recent log file in logs/
+sfdt explain                          # analyze the newest deploy log or deploy-history entry in logs/
 sfdt explain logs/deploy-2026-04.log  # analyze a specific file
 sfdt explain --from-stdin             # pipe a log from another command
 sf project deploy report --job-id <id> --json | sfdt explain --from-stdin   # structured result (best)
 sf project deploy start ... 2>&1 | sfdt explain --from-stdin
-sfdt explain --latest                 # explicit: use most recent log (same as default)
+sfdt explain --latest                 # explicit: same as the default
 ```
 
 **Options:**
@@ -828,7 +828,9 @@ sfdt explain --latest                 # explicit: use most recent log (same as d
 |---|---|
 | `[file]` | Path to a log file to analyze |
 | `--from-stdin` | Read log content from stdin (pipe-friendly) |
-| `--latest` | Explicitly use the most recently modified log in the configured log directory |
+| `--latest` | Explicitly use the newest deploy log or deploy-history entry in the configured log directory (the default) |
+
+With no file and no `--from-stdin`, `sfdt explain` reads the newest of: a deploy log at the top of the log directory (`deploy*.log`, `deploy*.txt` or `deploy*.json`, such as `deploy-latest.log` from the dashboard or `sf project deploy report --json > logs/deploy.json`) and a deploy-history entry (`logs/deploy-results/*.json`, written by `sfdt deploy`; its saved output is read). Logs of other kinds, such as test or quality output, are never picked, however new. When there is none it says so and suggests `sf project deploy report --use-most-recent --json | sfdt explain --from-stdin`.
 
 **Heuristic patterns (offline, no AI required):**
 
@@ -2279,7 +2281,7 @@ sfdt notify release-created --version 1.5.0
 ### Investigate a failed deployment
 
 ```bash
-sfdt explain                   # analyze the most recent log file
+sfdt explain                   # analyze the newest deploy log or deploy-history entry
 # or pipe directly:
 sf project deploy start ... 2>&1 | sfdt explain --from-stdin
 ```

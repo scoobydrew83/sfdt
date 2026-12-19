@@ -1576,7 +1576,7 @@
           "name": "latest",
           "required": false,
           "default": null,
-          "description": "Use the most recent log in the configured log directory (default)"
+          "description": "Use the newest deploy log or deploy-history entry in the configured log directory (default)"
         },
         {
           "flags": "--agent",

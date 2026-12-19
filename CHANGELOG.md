@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **`sfdt explain` with no file reads the latest deploy log** (U065). The default (and `--latest`)
+  used to take the newest `.log` or `.txt` file of any kind under the log directory. It now takes the
+  newest deploy log (`deploy*.log|txt|json` at the top of the log directory) or deploy-history entry
+  (`logs/deploy-results/*.json`, read as the deploy output it holds), and when there is none it says
+  so and exits 1 instead of reading a test or quality log.
 - **`sfdt explain` reads the structured deploy result first** (U063). Given the output of
   `sf project deploy start|validate|report|resume|quick --json` (also after CLI warning lines, as with
   `2>&1`, or inside an sfdt deploy archive), it reports every component failure from

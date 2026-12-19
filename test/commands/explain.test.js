@@ -116,17 +116,17 @@ describe('explain command', () => {
     // First pathExists: log directory exists
     // Second pathExists in resolveLogContent for logDir
     fs.pathExists.mockResolvedValue(true);
-    glob.mockResolvedValue(['/project/logs/old.log', '/project/logs/new.log']);
+    glob.mockResolvedValue(['/project/logs/deploy-old.log', '/project/logs/deploy-new.log']);
     fs.stat
-      .mockResolvedValueOnce({ mtimeMs: 1000 }) // old.log
-      .mockResolvedValueOnce({ mtimeMs: 2000 }); // new.log
+      .mockResolvedValueOnce({ mtimeMs: 1000 }) // deploy-old.log
+      .mockResolvedValueOnce({ mtimeMs: 2000 }); // deploy-new.log
     fs.readFile.mockResolvedValue('Latest log content');
     isAiAvailable.mockResolvedValue(true);
     runAiPrompt.mockResolvedValue({ stdout: 'result', exitCode: 0 });
 
     await createProgram().parseAsync(['node', 'sfdt', 'explain', '--latest']);
 
-    expect(print.info).toHaveBeenCalledWith(expect.stringContaining('latest log'));
+    expect(print.info).toHaveBeenCalledWith(expect.stringContaining('latest deploy log: logs/deploy-new.log'));
     expect(runAiPrompt).toHaveBeenCalled();
   });
 
@@ -136,7 +136,7 @@ describe('explain command', () => {
 
     await createProgram().parseAsync(['node', 'sfdt', 'explain']);
 
-    expect(print.warning).toHaveBeenCalledWith(expect.stringContaining('No log files'));
+    expect(print.warning).toHaveBeenCalledWith(expect.stringContaining('No deploy log'));
     expect(process.exitCode).toBe(1);
   });
 
@@ -167,5 +167,32 @@ describe('explain command', () => {
     expect(prompt).toContain('## STRUCTURED DEPLOY RESULT');
     expect(prompt).toContain('"methodName": "createsInvoice"');
     expect(prompt).not.toContain('componentSuccesses');
+  });
+
+  it('U065: with no file, explain picks the newest deploy log, not a newer log of another kind', async () => {
+    fs.pathExists.mockResolvedValue(true);
+    glob.mockResolvedValue(['/project/logs/deploy-latest.log', '/project/logs/notes.txt']);
+    fs.stat.mockImplementation(async (p) => ({ mtimeMs: p.endsWith('notes.txt') ? 9000 : 1000 }));
+    fs.readFile.mockResolvedValue('deploy output');
+    isAiAvailable.mockResolvedValue(false);
+
+    await createProgram().parseAsync(['node', 'sfdt', 'explain']);
+
+    expect(fs.readFile).toHaveBeenCalledWith('/project/logs/deploy-latest.log', 'utf8');
+    expect(fs.readFile).not.toHaveBeenCalledWith('/project/logs/notes.txt', 'utf8');
+    expect(print.info).toHaveBeenCalledWith(expect.stringContaining('latest deploy log: logs/deploy-latest.log'));
+  });
+
+  it('U065: with no deploy log, explain says so and how to get one instead of reading another log', async () => {
+    fs.pathExists.mockResolvedValue(true);
+    glob.mockResolvedValue(['/project/logs/notes.txt']);
+    fs.stat.mockResolvedValue({ mtimeMs: 1000 });
+
+    await createProgram().parseAsync(['node', 'sfdt', 'explain']);
+
+    expect(fs.readFile).not.toHaveBeenCalled();
+    expect(print.warning).toHaveBeenCalledWith(expect.stringContaining('No deploy log'));
+    expect(print.info).toHaveBeenCalledWith(expect.stringContaining('sf project deploy report --use-most-recent --json'));
+    expect(process.exitCode).toBe(1);
   });
 });

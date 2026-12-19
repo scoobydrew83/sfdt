@@ -1,6 +1,5 @@
 import fs from 'fs-extra';
 import path from 'path';
-import { glob } from 'glob';
 import { loadConfig } from '../lib/config.js';
 import { isAiAvailable, aiUnavailableMessage, runAiPrompt } from '../lib/ai.js';
 import { getPrompt } from '../lib/prompts.js';
@@ -17,6 +16,7 @@ import {
   formatPreflightSection,
   formatDeployHistorySection,
 } from '../lib/ai-context.js';
+import { findLatestDeployLog, readLogFile } from '../lib/explain-source.js';
 import { runHeuristicAnalysis, formatStructuredForAi, NO_MATCH_MESSAGE } from '../lib/explain-heuristics.js';
 
 const MAX_LOG_SIZE_BYTES = 512 * 1024; // 512 KB cap sent to the model
@@ -29,7 +29,7 @@ export function registerExplainCommand(program) {
     .command('explain [file]')
     .description('AI-powered analysis of a Salesforce deployment error log')
     .option('--from-stdin', 'Read the deployment log from stdin')
-    .option('--latest', 'Use the most recent log in the configured log directory (default)')
+    .option('--latest', 'Use the newest deploy log or deploy-history entry in the configured log directory (default)')
     .option('--agent', 'Non-interactive agent mode (do not block waiting on the AI session)')
     .action(async (file, options) => {
       try {
@@ -141,7 +141,7 @@ async function resolveLogContent(file, options, config) {
       process.exitCode = 1;
       return null;
     }
-    return fs.readFile(absolute, 'utf8');
+    return readLogFile(absolute);
   }
 
   if (options.fromStdin) {
@@ -162,21 +162,18 @@ async function resolveLogContent(file, options, config) {
     return null;
   }
 
-  const candidates = await glob('**/*.{log,txt}', { cwd: logDir, absolute: true });
-  if (candidates.length === 0) {
-    print.warning(`No log files found in ${path.relative(config._projectRoot, logDir)}.`);
+  const latest = await findLatestDeployLog(logDir);
+  if (!latest) {
+    print.warning(`No deploy log or deploy-history entry found in ${path.relative(config._projectRoot, logDir)}.`);
+    print.info(
+      'Explain a deploy with: sf project deploy report --use-most-recent --json | sfdt explain --from-stdin  (or pass a log file)',
+    );
     process.exitCode = 1;
     return null;
   }
-
-  // Pick most recently modified
-  const statted = await Promise.all(
-    candidates.map(async (p) => ({ path: p, mtime: (await fs.stat(p)).mtimeMs })),
-  );
-  statted.sort((a, b) => b.mtime - a.mtime);
-  const latest = statted[0].path;
-  print.info(`Analyzing latest log: ${path.relative(config._projectRoot, latest)}`);
-  return fs.readFile(latest, 'utf8');
+  const what = latest.kind === 'deploy-history' ? 'latest deploy-history entry' : 'latest deploy log';
+  print.info(`Analyzing ${what}: ${path.relative(config._projectRoot, latest.path)}`);
+  return readLogFile(latest.path);
 }
 
 function readStdin() {

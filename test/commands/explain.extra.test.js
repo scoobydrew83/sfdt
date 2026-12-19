@@ -116,7 +116,8 @@ describe('explain command — additional coverage', () => {
 
     await createProgram().parseAsync(['node', 'sfdt', 'explain']);
 
-    expect(print.warning).toHaveBeenCalledWith(expect.stringContaining('No log files'));
+    expect(globMock).toHaveBeenCalledWith(expect.any(Array), expect.objectContaining({ cwd: '/custom/logs' }));
+    expect(print.warning).toHaveBeenCalledWith(expect.stringContaining('No deploy log'));
     expect(process.exitCode).toBe(1);
   });
 
