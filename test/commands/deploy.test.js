@@ -269,6 +269,32 @@ describe('deploy command', () => {
       fs.rmSync(configDir, { recursive: true, force: true });
     });
 
+    it('G09: block stops a deploy of a recorded member the org no longer lists (deleted or renamed in the org)', async () => {
+      const db = initCache(path.join(configDir, 'cache'), 'uat');
+      recordMembers(db, [{ type: 'ApexClass', name: 'RetiredService', lastModified: '2026-11-01T00:00:00.000Z' }]);
+      db.close();
+      prepareSmartDeploy.mockResolvedValue({
+        addCount: 1, delCount: 0, removed: [], unknown: [], tests: [],
+        testLevel: 'NoTestRun', testReason: 'no impacting metadata changed',
+        additive: { ApexClass: ['RetiredService'] }, destructive: {},
+        manifestPath: '/tmp/none/package.xml', destructivePath: null, tmpDir: null,
+      });
+      loadConfig.mockResolvedValue({
+        _projectRoot: '/project',
+        _configDir: configDir,
+        defaultOrg: 'uat',
+        features: {},
+        deployment: { smart: { overwriteGuard: 'block' } },
+      });
+
+      await createProgram().parseAsync(['node', 'sfdt', 'deploy', '--smart', '--skip-preflight', '--prod']);
+
+      expect(deployCalls()).toHaveLength(0);
+      expect(print.info).not.toHaveBeenCalledWith(expect.stringMatching(/not found in the org/i));
+      expect(process.exitCode).toBe(1);
+      fs.rmSync(configDir, { recursive: true, force: true });
+    });
+
     it('G09: warn mode deploys, warns, and records the sync afterwards', async () => {
       loadConfig.mockResolvedValue({
         _projectRoot: '/project',

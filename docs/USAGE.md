@@ -259,10 +259,24 @@ made in the org. Before deploying, the smart path lists each changed and deleted
 target org (`sf org list metadata`, read-only) and compares its last-modified date and user with
 the last recorded sync for that org:
 
-- **changed**: the org copy was modified after the last recorded sync (or by a different user);
+- **changed**: the org copy was modified after the last recorded sync (or by a different user), or
+  the member has a recorded sync but the org no longer lists it (deleted or renamed in the org);
 - **unverified**: it cannot tell — no recorded sync, no date from the org, a type the org cannot
-  list, a folder, or a listing that came back empty;
-- **not in the org**: the type was listed but the member is not there, so it deploys as new.
+  list, a folder, a listing that came back empty or did not answer in time (each
+  `sf org list metadata` call is stopped after 120 seconds, and after one call times out the
+  remaining types are not listed), a record that cannot be read, or a member missing from a
+  listing that is not known to be complete (see below);
+- **not in the org**: the member is missing from a complete listing of its type and has no
+  recorded sync, so it deploys as new.
+
+Only some listings count as complete. A missing member is "not in the org" only for these types:
+`ApexClass`, `ApexComponent`, `ApexPage`, `ApexTrigger`, `AuraDefinitionBundle`, `CustomMetadata`,
+`ExternalServiceRegistration`, `Flow`, `GlobalValueSet`, `LightningComponentBundle`, `PermissionSet`,
+`StaticResource`, reports, dashboards, documents and email templates within their folder, custom
+objects (`__c`, `__mdt`, `__e`, `__b`, `__x`) and custom fields (`Object.Field__c`). For every other
+type — standard fields and standard objects, child types such as `RecordType` or `ValidationRule`,
+and types with built-in members such as `Layout` or `Profile` — a member the org does not list is
+unverified.
 
 `warn` (the default) prints the changed and unverified members and deploys. `block` stops before
 the deploy when any member is changed or unverified, and deploys nothing; re-run with
@@ -271,7 +285,9 @@ the deploy when any member is changed or unverified, and deploys nothing; re-run
 
 The record of the last sync is the per-org cache in `.sfdt/cache/<org>.db`: `sfdt pull` records
 the date it retrieved each member of the default org, and a successful smart deploy records the date and user the org
-reports for each member it deployed (and forgets the members it deleted). A fresh checkout, such as
+reports for each member it deployed (and forgets the members it deleted). A deployed member whose
+date it cannot read back is kept without a date, so the next deploy reports it as unverified (or as
+changed if the org no longer lists it) until a pull or a deploy records it. A fresh checkout, such as
 a CI runner, has no record, so every member that exists in the org shows as unverified there.
 After a sandbox refresh, expect changed members until the next pull or deploy records them again.
 The guard never retrieves, deploys or deletes anything itself.

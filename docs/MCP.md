@@ -149,10 +149,10 @@ Performs a full metadata deployment to the target org.
   * `testClasses` (array of strings, optional): Apex test classes.
   * `destructiveTiming` (enum, optional): `pre` | `post` | `none` | `only`.
   * `confirmExecution` (boolean, required): Set to `true` to acknowledge authorization.
-* With `smart: true` the deploy runs the overwrite guard from `deployment.smart.overwriteGuard`
-  (`warn` by default; `block` stops the deploy when a delta member changed in the org since the
-  last recorded sync). The tool has no argument to change the mode. See `sfdt deploy --smart` in
-  [USAGE](./USAGE.md).
+* `smart: true` does not work today: the tool passes `--target-org` to `sfdt deploy`, which does not
+  accept that option, so the call fails before anything reaches the org, and the overwrite guard
+  of `sfdt deploy --smart` (see [USAGE](./USAGE.md)) does not run from MCP. Run
+  `sfdt deploy --smart --org <alias>` from the CLI instead.
 
 #### `sfdt_quick_deploy`
 Promotes a previously validated metadata validation job.

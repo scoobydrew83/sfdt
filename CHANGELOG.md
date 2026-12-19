@@ -47,7 +47,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   deploy now records the org's date and user for the members it deployed in
   `.sfdt/cache/<org>.db`, next to what `sfdt pull` records. The check makes one read-only
   `sf org list metadata` call per changed type (per folder for reports, dashboards, documents and
-  email templates).
+  email templates), each stopped after 120 seconds. A member is deployed as new only when a
+  complete listing of its type does not have it and there is no recorded sync: a recorded member
+  the org no longer lists counts as changed, and a member missing from a listing that is not known
+  to be complete (standard fields and objects, child types, types with built-in members) is
+  unverified.
 - **`sfdt doctor` checks what sfdt depends on.** It now probes the `sf` capabilities sfdt relies
   on (`sf org auth show-access-token`, `sf agent test run`, the Code Analyzer v5 plugin) by listing
   them, without installing or running anything, and warns with the fix when one is missing. When

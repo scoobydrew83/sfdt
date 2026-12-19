@@ -19,9 +19,13 @@ import { print as defaultPrint } from './output.js';
  * successful smart deploy writes the date and user the org reports for the
  * members it deployed.
  *
- * Fails closed: a member it cannot compare (no record, no date, a type the org
- * cannot list) is reported as unverified, and `block` stops on it the same way
- * as on a change. It never deploys, retrieves or deletes anything itself.
+ * Fails closed: `block` lets a member through only when it positively knows
+ * it is safe — the org copy matches the recorded sync, or the member is
+ * provably not in the org and has no recorded sync. Everything else is
+ * "changed" or "unverified" (no record, no date, a type the org cannot list, a
+ * listing that timed out or is not known to be complete, a record that cannot
+ * be read), and `block` stops on it. It never deploys, retrieves or deletes
+ * anything itself.
  */
 
 export const OVERWRITE_GUARD_MODES = ['off', 'warn', 'block'];
@@ -29,6 +33,49 @@ export const DEFAULT_OVERWRITE_GUARD_MODE = 'warn';
 
 /** Types whose listMetadata query needs a folder (Metadata API ListMetadataQuery.folder). */
 export const FOLDER_TYPES = new Set(['Dashboard', 'Document', 'EmailTemplate', 'Report']);
+
+/**
+ * Types whose listing (`sf org list metadata`, i.e. Metadata API
+ * listMetadata) is taken as complete: every member is user-created and listed,
+ * so a member missing from a non-empty listing, with no recorded sync, is
+ * provably not in the org. Any other type is "not known to be complete" and a
+ * missing member is unverified, never "new". Left out on purpose:
+ * - child types (the installed CLI's registry, source-deploy-retrieve
+ *   metadataRegistry.json, nests them under a parent: CustomField, RecordType,
+ *   ValidationRule, ListView, WebLink, CompactLayout, FieldSet,
+ *   BusinessProcess, SharingReason, Index under CustomObject; CustomLabel,
+ *   Workflow* and Sharing* rules, BotVersion, …) — CustomField is handled by
+ *   name below;
+ * - types with standard or built-in members that the listing may not return:
+ *   CustomObject (handled by name below), Layout, Profile, CustomTab,
+ *   CustomApplication, QuickAction, Group, FlexiPage, Settings;
+ * - StandardValueSet and BotVersion, whose listMetadata the installed
+ *   source-deploy-retrieve (connectionResolver) works around because it
+ *   returns nothing.
+ */
+export const COMPLETE_LISTING_TYPES = new Set([
+  'ApexClass',
+  'ApexComponent',
+  'ApexPage',
+  'ApexTrigger',
+  'AuraDefinitionBundle',
+  'CustomMetadata',
+  'ExternalServiceRegistration',
+  'Flow',
+  'GlobalValueSet',
+  'LightningComponentBundle',
+  'PermissionSet',
+  'StaticResource',
+]);
+
+/** Custom object suffixes: custom object, custom metadata type, platform event, big object, external object. */
+const CUSTOM_OBJECT_NAME = /__(c|mdt|e|b|x)$/i;
+const CUSTOM_FIELD_NAME = /^[^.]+\.[^.]+__c$/i;
+
+/** Default bound for one `sf org list metadata` call. */
+export const DEFAULT_LIST_TIMEOUT_MS = 120_000;
+/** Extra wait after the timeout before giving up on a call whose child processes keep its output open. */
+const KILL_GRACE_MS = 2_000;
 
 const LIST_CONCURRENCY = 5;
 const SHOW_MAX = 20;
@@ -80,15 +127,36 @@ function errorReason(err) {
  * Read-only listing of one type (and folder) via `sf org list metadata --json`.
  * @returns {Promise<{ok: true, members: object[]} | {ok: false, reason: string}>}
  */
-export async function listOrgMembers(org, type, folder) {
+export async function listOrgMembers(org, type, folder, { timeoutMs = DEFAULT_LIST_TIMEOUT_MS } = {}) {
   const args = ['org', 'list', 'metadata', '--metadata-type', type, '--json', '--target-org', org];
   if (folder) args.push('--folder', folder);
-  let stdout;
+  const timedOut = {
+    ok: false,
+    timedOut: true,
+    reason: `sf org list metadata did not answer within ${Math.round(timeoutMs / 100) / 10} s`,
+  };
+  // execa's timeout kills `sf`, but a child process that keeps the output
+  // open would still hold the call; the deadline below gives up on it.
+  const sub = execa('sf', args, { timeout: timeoutMs });
+  let timer;
+  const deadline = new Promise((resolve) => {
+    timer = setTimeout(() => {
+      stopProcess(sub);
+      resolve({ timedOut: true });
+    }, timeoutMs + KILL_GRACE_MS);
+  });
+  let outcome;
   try {
-    ({ stdout } = await execa('sf', args));
-  } catch (err) {
-    return { ok: false, reason: errorReason(err) };
+    outcome = await Promise.race([
+      Promise.resolve(sub).then((res) => ({ res }), (err) => ({ err })),
+      deadline,
+    ]);
+  } finally {
+    clearTimeout(timer);
   }
+  if (outcome.timedOut || outcome.err?.timedOut) return timedOut;
+  if (outcome.err) return { ok: false, reason: errorReason(outcome.err) };
+  const stdout = outcome.res?.stdout;
   let parsed;
   try {
     parsed = JSON.parse(stdout);
@@ -97,9 +165,39 @@ export async function listOrgMembers(org, type, folder) {
   }
   if (parsed?.status !== 0) return { ok: false, reason: oneLine(parsed?.message ?? 'sf org list metadata failed') };
   const { result } = parsed;
-  if (Array.isArray(result)) return { ok: true, members: result };
-  if (result && typeof result === 'object' && result.fullName) return { ok: true, members: [result] };
+  const usable = (m) => m && typeof m === 'object' && typeof m.fullName === 'string' && m.fullName;
+  if (Array.isArray(result)) return { ok: true, members: result.filter(usable) };
+  if (usable(result)) return { ok: true, members: [result] };
   return { ok: false, reason: 'unexpected result from sf org list metadata' };
+}
+
+function stopProcess(sub) {
+  try {
+    sub?.kill?.('SIGKILL');
+    sub?.stdout?.destroy?.();
+    sub?.stderr?.destroy?.();
+  } catch {
+    // already gone
+  }
+}
+
+/**
+ * Why a member missing from a non-empty listing of its type cannot be proven
+ * new, or null when the listing is complete for it.
+ */
+export function listingGap(type, name) {
+  if (type === 'CustomField') {
+    return CUSTOM_FIELD_NAME.test(name)
+      ? null
+      : 'the org lists custom fields only, so a standard field missing from the listing cannot be proven new';
+  }
+  if (type === 'CustomObject') {
+    return CUSTOM_OBJECT_NAME.test(name)
+      ? null
+      : 'it is a standard object, which the org listing does not reliably include, so it cannot be proven new';
+  }
+  if (COMPLETE_LISTING_TYPES.has(type) || FOLDER_TYPES.has(type)) return null;
+  return `the org's listing of ${type} is not known to be complete, so a member missing from it cannot be proven new`;
 }
 
 function toList(members) {
@@ -118,9 +216,13 @@ function deltaItems(additive = {}, destructive = {}) {
         if (name === '*') {
           item.reason = 'a wildcard member cannot be compared';
         } else if (FOLDER_TYPES.has(type)) {
-          const slash = name.indexOf('/');
-          if (slash <= 0) item.reason = 'folders are not compared';
-          else item.query = { type, folder: name.slice(0, slash) };
+          // The folder is everything before the last "/" (nested folders keep their path).
+          const slash = name.lastIndexOf('/');
+          const folder = name.slice(0, slash);
+          if (slash < 0) item.reason = 'folders are not compared';
+          else if (!folder || !name.slice(slash + 1) || folder.split('/').some((part) => !part)) {
+            item.reason = 'the folder of this member cannot be determined from its name';
+          } else item.query = { type, folder };
         } else {
           item.query = { type, folder: null };
         }
@@ -131,7 +233,7 @@ function deltaItems(additive = {}, destructive = {}) {
   return items;
 }
 
-async function listAll(org, items) {
+async function listAll(org, items, { timeoutMs = DEFAULT_LIST_TIMEOUT_MS } = {}) {
   const keys = new Map();
   for (const it of items) {
     if (!it.query) continue;
@@ -141,10 +243,17 @@ async function listAll(org, items) {
   }
   const listings = new Map();
   const entries = [...keys.entries()];
+  // Once one call times out the org is not answering: do not queue more waits.
+  let gaveUp = false;
   for (let i = 0; i < entries.length; i += LIST_CONCURRENCY) {
     await Promise.all(
       entries.slice(i, i + LIST_CONCURRENCY).map(async ([key, q]) => {
-        const res = await listOrgMembers(org, q.type, q.folder);
+        if (gaveUp) {
+          listings.set(key, { ok: false, reason: 'not listed because an earlier listing call timed out' });
+          return;
+        }
+        const res = await listOrgMembers(org, q.type, q.folder, { timeoutMs });
+        if (res.timedOut) gaveUp = true;
         if (res.ok) res.byName = new Map(res.members.map((m) => [normName(m.fullName), m]));
         listings.set(key, res);
       }),
@@ -169,9 +278,9 @@ function openRecord(cacheDir, org, { create = true } = {}) {
  *
  * @returns {Promise<{changed: object[], unverified: object[], notInOrg: object[], unchanged: object[]}>}
  */
-export async function checkOverwrites({ org, additive, destructive, cacheDir }) {
+export async function checkOverwrites({ org, additive, destructive, cacheDir, timeoutMs = DEFAULT_LIST_TIMEOUT_MS }) {
   const items = deltaItems(additive, destructive);
-  const listings = await listAll(org, items);
+  const listings = await listAll(org, items, { timeoutMs });
   const report = { changed: [], unverified: [], notInOrg: [], unchanged: [] };
 
   const { db, error: recordError } = openRecord(cacheDir, org, { create: false });
@@ -200,8 +309,22 @@ export async function checkOverwrites({ org, additive, destructive, cacheDir }) 
       }
       const props = listing.byName.get(normName(it.name));
       if (!props) {
+        // "Not in the org" needs proof: a complete listing without it, and no recorded sync.
+        const gap = listingGap(it.type, it.name);
+        const recorded = db ? recordFor(it.type).get(normName(it.name)) : null;
         if (listing.members.length === 0) {
           report.unverified.push({ ...base, reason: `the org listed no ${it.type} members, so it cannot tell whether this one exists` });
+        } else if (gap) {
+          report.unverified.push({ ...base, reason: gap });
+        } else if (recorded) {
+          report.changed.push({
+            ...base,
+            recordedLastModified: recorded.lastModified,
+            recordedLastModifiedBy: recorded.lastModifiedByName,
+            reason: 'it has a recorded sync but the org no longer lists it (deleted or renamed in the org)',
+          });
+        } else if (recordError) {
+          report.unverified.push({ ...base, reason: `not in the org listing, but the record could not be read (${recordError}), so it cannot tell whether it was synced before` });
         } else {
           report.notInOrg.push(base);
         }
@@ -269,7 +392,9 @@ function printReport(report, decision, { mode, validateOnly }, print) {
     printList(report.changed, (m) => {
       const d = memberText(m);
       const recBy = m.recordedLastModifiedBy ? ` by ${oneLine(m.recordedLastModifiedBy)}` : '';
-      return `${d.label} — ${d.when} (recorded sync: ${oneLine(m.recordedLastModified)}${recBy})`;
+      const what = m.reason ? oneLine(m.reason) : d.when;
+      const recWhen = m.recordedLastModified ? oneLine(m.recordedLastModified) : 'no date';
+      return `${d.label} — ${what} (recorded sync: ${recWhen}${recBy})`;
     }, print);
   }
   if (report.unverified.length) {
@@ -282,7 +407,7 @@ function printReport(report, decision, { mode, validateOnly }, print) {
   if (report.notInOrg.length) {
     const names = report.notInOrg.slice(0, SHOW_MAX).map((m) => memberText(m).label).join(', ');
     const more = report.notInOrg.length > SHOW_MAX ? ` … and ${report.notInOrg.length - SHOW_MAX} more` : '';
-    print.info(`Overwrite guard: ${report.notInOrg.length} member(s) not found in the org (deployed as new): ${names}${more}`);
+    print.info(`Overwrite guard: ${report.notInOrg.length} member(s) not found in the org and never recorded, so there is nothing there to overwrite: ${names}${more}`);
   }
   if (report.unchanged.length) {
     print.info(`Overwrite guard: ${report.unchanged.length} member(s) unchanged in the org since the last recorded sync.`);
@@ -304,13 +429,13 @@ function printReport(report, decision, { mode, validateOnly }, print) {
  * Run the guard before a smart deploy and print what it found.
  * @returns {Promise<{mode: string, blocked: boolean, report?: object}>}
  */
-export async function runOverwriteGuard({ config, org, prep, options = {}, print = defaultPrint }) {
+export async function runOverwriteGuard({ config, org, prep, options = {}, print = defaultPrint, listTimeoutMs = DEFAULT_LIST_TIMEOUT_MS }) {
   const mode = resolveOverwriteGuardMode(config, options);
   if (mode === 'off') return { mode, blocked: false };
   const validateOnly = !!options.dryRun;
   const cacheDir = config?._configDir ? path.join(config._configDir, 'cache') : null;
   print.info(`Overwrite guard (${mode}): comparing the delta with ${oneLine(org)} and the last recorded sync…`);
-  const report = await checkOverwrites({ org, additive: prep.additive, destructive: prep.destructive, cacheDir });
+  const report = await checkOverwrites({ org, additive: prep.additive, destructive: prep.destructive, cacheDir, timeoutMs: listTimeoutMs });
   const decision = decideOverwriteGuard(report, { mode, validateOnly });
   printReport(report, decision, { mode, validateOnly }, print);
   return { mode, blocked: decision.block, report };
@@ -318,20 +443,22 @@ export async function runOverwriteGuard({ config, org, prep, options = {}, print
 
 /**
  * After a successful (non-validate) smart deploy, record the date and user the
- * org now reports for each deployed member, and forget deleted members and
- * any deployed member it cannot read back — so the next deploy reports those
- * as unverified rather than trusting a stale record. Never throws: the deploy
- * already happened.
+ * org now reports for each deployed member, and forget deleted members. A
+ * deployed member it cannot read back keeps a record with no date: the next
+ * deploy then reports it as unverified (or as changed when the org no longer
+ * lists it), never as new, until a pull or a deploy records it again. Never
+ * throws: the deploy already happened.
  *
- * @returns {Promise<{recorded: number, forgotten: number, failed: boolean}>}
+ * @returns {Promise<{recorded: number, unreadable: number, forgotten: number, failed: boolean}>}
  */
-export async function recordDeploySync({ config, org, prep, print = defaultPrint }) {
+export async function recordDeploySync({ config, org, prep, print = defaultPrint, listTimeoutMs = DEFAULT_LIST_TIMEOUT_MS }) {
   const cacheDir = config?._configDir ? path.join(config._configDir, 'cache') : null;
   try {
     const items = deltaItems(prep.additive, prep.destructive);
-    const listings = await listAll(org, items.filter((it) => it.change === 'deploy'));
+    const listings = await listAll(org, items.filter((it) => it.change === 'deploy'), { timeoutMs: listTimeoutMs });
     const rows = [];
     const forget = [];
+    let recorded = 0;
     let unreadable = 0;
     for (const it of items) {
       const listing = it.change === 'deploy' && it.query ? listings.get(it.key) : null;
@@ -344,15 +471,19 @@ export async function recordDeploySync({ config, org, prep, print = defaultPrint
           lastModifiedById: props.lastModifiedById || null,
           lastModifiedByName: props.lastModifiedByName || null,
         });
+        recorded += 1;
+      } else if (it.change === 'deploy' && it.query) {
+        // Deployed, but the org's date could not be read: keep it known, without a date.
+        rows.push({ type: it.type, name: it.name, lastModified: '', lastModifiedById: null, lastModifiedByName: null });
+        unreadable += 1;
       } else {
         forget.push({ type: it.type, name: it.name });
-        if (it.change === 'deploy') unreadable += 1;
       }
     }
     const { db, error } = openRecord(cacheDir, org);
     if (!db) {
-      print.warning(`Overwrite guard: could not record this deploy (${error}); the next deploy will report these members as unverified.`);
-      return { recorded: 0, forgotten: 0, failed: true };
+      print.warning(`Overwrite guard: could not record this deploy (${error}); the next deploy will report these members as changed or unverified.`);
+      return { recorded: 0, unreadable: 0, forgotten: 0, failed: true };
     }
     try {
       recordMembers(db, rows, { metaKey: RECORD_META_KEY });
@@ -361,13 +492,16 @@ export async function recordDeploySync({ config, org, prep, print = defaultPrint
       db.close();
     }
     if (unreadable) {
-      print.warning(`Overwrite guard: recorded ${rows.length} member(s); ${unreadable} could not be read back and will show as unverified next time.`);
+      print.warning(
+        `Overwrite guard: recorded the sync of ${recorded} member(s); ${unreadable} could not be read back from the org. ` +
+          'They are kept without a date, so the next deploy reports them as unverified (or as changed if the org no longer lists them) until a pull or a deploy records them.',
+      );
     } else {
-      print.info(`Overwrite guard: recorded the sync of ${rows.length} member(s).`);
+      print.info(`Overwrite guard: recorded the sync of ${recorded} member(s).`);
     }
-    return { recorded: rows.length, forgotten: forget.length, failed: false };
+    return { recorded, unreadable, forgotten: forget.length, failed: false };
   } catch (err) {
     print.warning(`Overwrite guard: could not record this deploy (${oneLine(err.message)}); the next deploy may report these members as changed or unverified.`);
-    return { recorded: 0, forgotten: 0, failed: true };
+    return { recorded: 0, unreadable: 0, forgotten: 0, failed: true };
   }
 }

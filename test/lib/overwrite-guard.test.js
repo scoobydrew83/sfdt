@@ -33,6 +33,18 @@ function sfError(stdout) {
   return err;
 }
 
+/**
+ * The CLI's own envelope (from a captured fixture) with other FileProperties
+ * rows in `result`, for listings of types no fixture covers. Each row copies
+ * the fixture's first row and changes only the type, name and dates.
+ */
+function listingWith(type, fullNames) {
+  const env = JSON.parse(fixture('apexclass'));
+  const proto = env.result[0];
+  env.result = fullNames.map((fullName) => ({ ...proto, type, fullName, fileName: `x/${fullName}` }));
+  return JSON.stringify(env, null, 2);
+}
+
 /** Route `sf org list metadata` calls to fixtures by type (and folder). */
 function stubListing(byType) {
   execa.mockImplementation(async (cmd, args) => {
@@ -172,6 +184,132 @@ describe('checkOverwrites', () => {
     expect(report.unverified).toHaveLength(0);
   });
 
+  it('G09: a member with a recorded sync that the org no longer lists counts as changed (deleted or renamed in the org)', async () => {
+    stubListing({ ApexClass: fixture('apexclass') });
+    seedRecord([{ type: 'ApexClass', name: 'RetiredService', lastModified: '2026-11-01T00:00:00.000Z' }]);
+
+    const report = await checkOverwrites({ org: 'uat', additive: { ApexClass: ['RetiredService'] }, destructive: {}, cacheDir });
+
+    expect(report.notInOrg).toHaveLength(0);
+    expect(report.changed).toHaveLength(1);
+    expect(report.changed[0]).toMatchObject({ name: 'RetiredService', recordedLastModified: '2026-11-01T00:00:00.000Z' });
+    expect(report.changed[0].reason).toMatch(/no longer lists it/i);
+    expect(decideOverwriteGuard(report, { mode: 'block' }).block).toBe(true);
+  });
+
+  it('G09: a standard field missing from the CustomField listing is unverified, never deployed as new', async () => {
+    // The CustomField listing holds custom fields only.
+    stubListing({ CustomField: listingWith('CustomField', ['Account.Region__c', 'Invoice__c.Total__c']) });
+
+    const report = await checkOverwrites({ org: 'uat', additive: { CustomField: ['Account.Industry'] }, destructive: {}, cacheDir });
+
+    expect(report.notInOrg).toHaveLength(0);
+    expect(report.unverified.map((m) => m.name)).toEqual(['Account.Industry']);
+    expect(report.unverified[0].reason).toMatch(/standard field/i);
+    expect(decideOverwriteGuard(report, { mode: 'block' }).block).toBe(true);
+  });
+
+  it('G09: a recorded standard field the listing does not return is unverified, not changed or new', async () => {
+    stubListing({ CustomField: listingWith('CustomField', ['Account.Region__c']) });
+    seedRecord([{ type: 'CustomField', name: 'Account.Industry', lastModified: '2026-11-01T00:00:00.000Z' }]);
+
+    const report = await checkOverwrites({ org: 'uat', additive: { CustomField: ['Account.Industry'] }, destructive: {}, cacheDir });
+
+    expect(report.notInOrg).toHaveLength(0);
+    expect(report.changed).toHaveLength(0);
+    expect(report.unverified.map((m) => m.name)).toEqual(['Account.Industry']);
+  });
+
+  it('G09: a new custom field (__c) missing from the CustomField listing with no recorded sync deploys as new', async () => {
+    stubListing({ CustomField: listingWith('CustomField', ['Account.Region__c']) });
+
+    const report = await checkOverwrites({ org: 'uat', additive: { CustomField: ['Account.Tier__c'] }, destructive: {}, cacheDir });
+
+    expect(report.notInOrg.map((m) => m.name)).toEqual(['Account.Tier__c']);
+    expect(report.unverified).toHaveLength(0);
+  });
+
+  it('G09: a standard object missing from the CustomObject listing is unverified; a new custom object is new', async () => {
+    stubListing({ CustomObject: listingWith('CustomObject', ['Account', 'Invoice__c']) });
+
+    const report = await checkOverwrites({ org: 'uat', additive: { CustomObject: ['Idea', 'Shipment__c'] }, destructive: {}, cacheDir });
+
+    expect(report.unverified.map((m) => m.name)).toEqual(['Idea']);
+    expect(report.unverified[0].reason).toMatch(/standard object/i);
+    expect(report.notInOrg.map((m) => m.name)).toEqual(['Shipment__c']);
+  });
+
+  it('G09: a member missing from the listing of a child type is unverified, never "not in the org"', async () => {
+    stubListing({ RecordType: listingWith('RecordType', ['Account.Partner']) });
+
+    const report = await checkOverwrites({ org: 'uat', additive: { RecordType: ['Account.Biz'] }, destructive: {}, cacheDir });
+
+    expect(report.notInOrg).toHaveLength(0);
+    expect(report.unverified.map((m) => m.name)).toEqual(['Account.Biz']);
+    expect(report.unverified[0].reason).toMatch(/not known to be complete/i);
+  });
+
+  it('G09: a member missing from the listing of a type with standard members (Layout) is unverified', async () => {
+    stubListing({ Layout: listingWith('Layout', ['Invoice__c-Invoice Layout']) });
+
+    const report = await checkOverwrites({ org: 'uat', additive: { Layout: ['Account-Account Layout'] }, destructive: {}, cacheDir });
+
+    expect(report.notInOrg).toHaveLength(0);
+    expect(report.unverified.map((m) => m.name)).toEqual(['Account-Account Layout']);
+  });
+
+  it('G09: when the record cannot be read, a member missing from the listing is unverified, not new', async () => {
+    stubListing({ ApexClass: fixture('apexclass') });
+    fs.mkdirSync(cacheDir, { recursive: true });
+    fs.writeFileSync(path.join(cacheDir, 'uat.db'), 'this is not a database');
+
+    const report = await checkOverwrites({ org: 'uat', additive: { ApexClass: ['BrandNewService'] }, destructive: {}, cacheDir });
+
+    expect(report.notInOrg).toHaveLength(0);
+    expect(report.unverified.map((m) => m.name)).toEqual(['BrandNewService']);
+    expect(report.unverified[0].reason).toMatch(/record could not be read/i);
+  });
+
+  it('G09: skips a malformed listing row instead of crashing', async () => {
+    const env = JSON.parse(fixture('apexclass'));
+    env.result.push(null, { type: 'ApexClass' });
+    stubListing({ ApexClass: JSON.stringify(env) });
+    seedRecord([{ type: 'ApexClass', name: 'OrderService', lastModified: '2026-10-01T00:00:00.000Z' }]);
+
+    const report = await checkOverwrites({ org: 'uat', additive: { ApexClass: ['OrderService'] }, destructive: {}, cacheDir });
+
+    expect(report.unchanged.map((m) => m.name)).toEqual(['OrderService']);
+  });
+
+  it('G09: a nested report folder is listed with the full folder path (cut at the last slash)', async () => {
+    const env = JSON.parse(fixture('report-in-folder'));
+    env.result[0].fullName = 'Sales_Reports/Sub/Deep_Report';
+    stubListing({ 'Report:Sales_Reports/Sub': JSON.stringify(env) });
+    seedRecord([{ type: 'Report', name: 'Sales_Reports/Sub/Deep_Report', lastModified: '2026-11-01T00:00:00.000Z' }]);
+
+    const report = await checkOverwrites({ org: 'uat', additive: { Report: ['Sales_Reports/Sub/Deep_Report'] }, destructive: {}, cacheDir });
+
+    const call = execa.mock.calls.find(([, args]) => args.includes('Report'));
+    expect(call[1]).toEqual(expect.arrayContaining(['--folder', 'Sales_Reports/Sub']));
+    expect(report.unchanged.map((m) => m.name)).toEqual(['Sales_Reports/Sub/Deep_Report']);
+    expect(report.notInOrg).toHaveLength(0);
+  });
+
+  it('G09: a folder member whose folder cannot be determined is unverified and not listed', async () => {
+    stubListing({});
+
+    const report = await checkOverwrites({
+      org: 'uat',
+      additive: { Report: ['Sales_Reports//Deep_Report', 'Sales_Reports/Sub/', '/Deep_Report'] },
+      destructive: {},
+      cacheDir,
+    });
+
+    expect(execa).not.toHaveBeenCalled();
+    expect(report.unverified).toHaveLength(3);
+    for (const m of report.unverified) expect(m.reason).toMatch(/folder/i);
+  });
+
   it('G09: lists folder-based types one folder at a time', async () => {
     stubListing({ 'Report:Sales_Reports': fixture('report-in-folder') });
     seedRecord([
@@ -307,19 +445,40 @@ describe('recordDeploySync', () => {
     }
   });
 
-  it('G09: forgets a deployed member it cannot read back, so the next deploy reports it as unverified', async () => {
+  it('G09: a deployed member it cannot read back keeps a record with no date, so the next deploy reports it as unverified', async () => {
+    const print = { info: vi.fn(), warning: vi.fn(), error: vi.fn(), success: vi.fn(), step: vi.fn() };
     stubListing({ ApexClass: sfError(fixture('invalid-type-error')) });
     seedRecord([{ type: 'ApexClass', name: 'AccountService', lastModified: '2026-01-01T00:00:00.000Z' }]);
 
-    const res = await recordDeploySync({ config: { _configDir: tmp }, org: 'uat', prep: { additive: { ApexClass: ['AccountService'] }, destructive: {} } });
+    const res = await recordDeploySync({ config: { _configDir: tmp }, org: 'uat', prep: { additive: { ApexClass: ['AccountService'] }, destructive: {} }, print });
 
     expect(res.recorded).toBe(0);
-    expect(res.forgotten).toBe(1);
+    expect(res.unreadable).toBe(1);
+    expect(print.warning).toHaveBeenCalledWith(expect.stringMatching(/could not be read back/i));
     const db = initCache(cacheDir, 'uat');
     try {
-      expect(getRecordedMembers(db, 'ApexClass').size).toBe(0);
+      expect(getRecordedMembers(db, 'ApexClass').get('accountservice')).toMatchObject({ lastModified: '' });
     } finally {
       db.close();
     }
+
+    // Next deploy: the org lists it again → unverified (the record has no date).
+    stubListing({ ApexClass: fixture('apexclass') });
+    const next = await checkOverwrites({ org: 'uat', additive: { ApexClass: ['AccountService'] }, destructive: {}, cacheDir });
+    expect(next.unverified.map((m) => m.name)).toEqual(['AccountService']);
+    expect(next.unverified[0].reason).toMatch(/no usable date/i);
+    expect(decideOverwriteGuard(next, { mode: 'block' }).block).toBe(true);
+  });
+
+  it('G09: a deployed member it could not read back and the org then does not list is changed next time, never new', async () => {
+    stubListing({ ApexClass: sfError(fixture('invalid-type-error')) });
+    await recordDeploySync({ config: { _configDir: tmp }, org: 'uat', prep: { additive: { ApexClass: ['GhostService'] }, destructive: {} }, print: { info: vi.fn(), warning: vi.fn() } });
+
+    stubListing({ ApexClass: fixture('apexclass') });
+    const next = await checkOverwrites({ org: 'uat', additive: { ApexClass: ['GhostService'] }, destructive: {}, cacheDir });
+
+    expect(next.notInOrg).toHaveLength(0);
+    expect(next.changed.map((m) => m.name)).toEqual(['GhostService']);
+    expect(decideOverwriteGuard(next, { mode: 'block' }).block).toBe(true);
   });
 });
