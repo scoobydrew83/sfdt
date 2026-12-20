@@ -3,6 +3,7 @@ import path from 'path';
 import inquirer from 'inquirer';
 import { execa } from 'execa';
 import { print } from '../lib/output.js';
+import { warnPluginDeprecated } from '../lib/plugin-deprecation.js';
 
 /**
  * Registers the `plugin` and `plugin create` commands in Commander.
@@ -16,10 +17,11 @@ export function registerPluginCommand(program) {
 
   pluginCmd
     .command('create [name]')
-    .description('Scaffold a new sfdt CLI plugin project')
+    .description('Scaffold a new sfdt CLI plugin project (deprecated: use `sf dev generate plugin`)')
     .option('-d, --description <desc>', 'Plugin description')
     .option('-a, --author <author>', 'Plugin author')
     .action(async (name, options) => {
+      warnPluginDeprecated('sfdt plugin create');
       try {
         let pluginName = name;
 
