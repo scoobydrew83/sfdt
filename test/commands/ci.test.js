@@ -304,3 +304,193 @@ describe('runCiInit (write)', () => {
     await fs.remove(out);
   });
 });
+
+describe('generateCi — runtimes for the quality step in container jobs', () => {
+  it.each(['gitlab', 'bitbucket'])('U070: %s npx jobs install Java and Python before the quality step', async (provider) => {
+    const r = await generateCi({ provider, type: 'deploy', org: 'uat' });
+    const lines = r.content.split('\n');
+    const install = lines.findIndex((l) => /apt-get install/.test(l) && /default-jre-headless/.test(l) && /python3/.test(l));
+    const quality = lines.findIndex((l) => /quality \|\| true/.test(l));
+    expect(install, 'no Java/Python install line').toBeGreaterThan(-1);
+    expect(install).toBeLessThan(quality);
+    // An install failure must not block the validation that follows.
+    expect(lines[install]).toMatch(/\|\| echo /);
+    // The line must stay one shell string, not turn into a YAML mapping.
+    const doc = yaml.load(r.content);
+    const script = provider === 'gitlab'
+      ? doc['sfdt-smart-deploy'].script
+      : doc.pipelines['pull-requests']['**'][0].step.script;
+    expect(script.some((s) => typeof s === 'string' && s.includes('default-jre-headless'))).toBe(true);
+  });
+
+  it.each(['gitlab', 'bitbucket'])('U070: %s --runner docker relies on the sfdt image, which ships both runtimes', async (provider) => {
+    const r = await generateCi({ provider, type: 'deploy', runner: 'docker', org: 'uat' });
+    expect(r.content).not.toContain('apt-get');
+    expect(r.content).toContain('sfdt quality || true');
+  });
+});
+
+describe('generateCi — official Code Analyzer action (github)', () => {
+  const findStep = (doc, uses) => doc.jobs.validate.steps.find((s) => String(s.uses || '').startsWith(uses));
+
+  it.each(['npx', 'action'])('U071: --code-analyzer-action adds forcedotcom/run-code-analyzer@v2 beside the SARIF upload (%s runner)', async (runner) => {
+    const r = await generateCi({ provider: 'github', type: 'deploy', runner, org: 'uat', codeAnalyzerAction: true });
+    const doc = yaml.load(r.content);
+    const official = findStep(doc, 'forcedotcom/run-code-analyzer@v2');
+    expect(official, 'official action step').toBeTruthy();
+    // PR review needs a token with pull-requests: write.
+    expect(official.with['github-token']).toBe('${{ github.token }}');
+    expect(official.with['run-arguments']).toMatch(/--output-file/);
+    expect(official['continue-on-error']).toBe(true);
+    expect(doc.permissions['pull-requests']).toBe('write');
+    // The plugin is installed first; the action does not install it.
+    const steps = doc.jobs.validate.steps;
+    const install = steps.findIndex((s) => /sf plugins install code-analyzer/.test(s.run || ''));
+    expect(install).toBeGreaterThan(-1);
+    expect(install).toBeLessThan(steps.indexOf(official));
+    // The custom SARIF upload stays.
+    expect(findStep(doc, 'github/codeql-action/upload-sarif@v3')).toBeTruthy();
+    expect(doc.permissions['security-events']).toBe('write');
+  });
+
+  it('U071: without the flag the workflow is unchanged: no official action, no extra permission', async () => {
+    const r = await generateCi({ provider: 'github', type: 'deploy', org: 'uat' });
+    expect(r.content).not.toContain('run-code-analyzer');
+    expect(r.content).not.toContain('pull-requests: write');
+  });
+
+  it('U071: the flag is refused where there is no quality step', async () => {
+    await expect(generateCi({ provider: 'gitlab', type: 'deploy', codeAnalyzerAction: true })).rejects.toThrow('--code-analyzer-action');
+    await expect(generateCi({ provider: 'github', type: 'monitor', codeAnalyzerAction: true })).rejects.toThrow('--code-analyzer-action');
+  });
+});
+
+describe('generateCi — scratch snapshots and faster JWT login', () => {
+  // Flag definitions of the installed CLI's `sf org create scratch` (read from
+  // its manifest, see the fixture README), and what a snapshot refuses.
+  const SCRATCH_CLI = fs.readJsonSync(path.resolve(__dirname, '..', 'fixtures', 'sf-2.161.16', 'org-create-scratch.json'));
+
+  /** The argv of the generated `sf org create scratch` line, checked against the CLI's flags. */
+  function scratchArgv(content) {
+    const line = content.split('\n').find((l) => l.includes('sf org create scratch'));
+    const argv = line.slice(line.indexOf('sf org create scratch') + 'sf org create scratch'.length).trim().split(/\s+/);
+    const flags = {};
+    for (let i = 0; i < argv.length; i++) {
+      expect(argv[i], `argument ${i} of "${line.trim()}"`).toMatch(/^--[a-z-]+$/);
+      const name = argv[i].slice(2);
+      const def = SCRATCH_CLI.flags[name];
+      expect(def, `--${name} is a flag of sf org create scratch`).toBeTruthy();
+      if (def.type === 'option') {
+        flags[name] = argv[++i];
+        expect(flags[name], `--${name} takes a value`).toBeTruthy();
+        if (def.options) expect(def.options).toContain(flags[name]);
+      } else {
+        flags[name] = true;
+      }
+    }
+    for (const name of Object.keys(flags)) {
+      for (const other of SCRATCH_CLI.flags[name].exclusive ?? []) expect(flags[other], `--${name} with --${other}`).toBeUndefined();
+    }
+    // target-dev-hub is required but falls back to the default Dev Hub the login step sets.
+    for (const [name, def] of Object.entries(SCRATCH_CLI.flags)) {
+      if (def.required && name !== 'target-dev-hub') expect(flags[name], `--${name} is required`).toBeDefined();
+    }
+    return flags;
+  }
+
+  it.each(PROVIDERS)('U072: %s scratch --snapshot creates the org from the snapshot alone, as the installed CLI accepts', async (provider) => {
+    const r = await generateCi({ provider, type: 'scratch', org: 'devhub', snapshot: 'NightlyBase' });
+    const flags = scratchArgv(r.content);
+    expect(flags.snapshot).toBe('NightlyBase');
+    // A standard definition file sets edition and features, which the CLI
+    // refuses together with a snapshot; none is passed.
+    expect(SCRATCH_CLI.snapshotUnsupportedDefinitionOptions).toEqual(expect.arrayContaining(['edition', 'features']));
+    expect(flags['definition-file']).toBeUndefined();
+    expect(flags).toMatchObject({ alias: 'sfdt-ci', 'duration-days': '1', 'set-default': true, wait: '20' });
+    expect(() => yaml.load(r.content)).not.toThrow();
+  });
+
+  it.each(PROVIDERS)('U072: %s without --snapshot keeps the definition file, as the installed CLI accepts', async (provider) => {
+    const r = await generateCi({ provider, type: 'scratch', org: 'devhub' });
+    const flags = scratchArgv(r.content);
+    expect(flags['definition-file']).toBe('config/project-scratch-def.json');
+    expect(flags.snapshot).toBeUndefined();
+  });
+
+  it('U072: without --snapshot the scratch create line is unchanged', async () => {
+    const r = await generateCi({ provider: 'github', type: 'scratch', org: 'devhub' });
+    expect(r.content).toContain(
+      'run: sf org create scratch --definition-file config/project-scratch-def.json --alias sfdt-ci --duration-days 1 --set-default --wait 20\n',
+    );
+    expect(r.content).not.toContain('--snapshot');
+  });
+
+  it('U072: --snapshot with an explicit --definition-file is refused, since the CLI would reject the pair', async () => {
+    await expect(
+      generateCi({ provider: 'github', type: 'scratch', org: 'devhub', snapshot: 'NightlyBase', definitionFile: 'config/project-scratch-def.json' }),
+    ).rejects.toThrow(/--snapshot.*--definition-file|--definition-file.*--snapshot/);
+  });
+
+  it('U072: --snapshot is refused outside scratch pipelines and for unsafe names', async () => {
+    await expect(generateCi({ provider: 'github', type: 'deploy', snapshot: 'Base' })).rejects.toThrow('--snapshot');
+    await expect(generateCi({ provider: 'github', type: 'scratch', snapshot: 'a$(id)' })).rejects.toThrow('snapshot');
+  });
+
+  it.each(PROVIDERS)('U072: %s JWT login sets SF_SKIP_SCRATCH_ORG_CHECK', async (provider) => {
+    const r = await generateCi({ provider, type: 'scratch', auth: 'jwt', org: 'devhub' });
+    expect(r.content).toMatch(/SF_SKIP_SCRATCH_ORG_CHECK(: 'true'|=true sf org login jwt)/);
+    const url = await generateCi({ provider, type: 'scratch', auth: 'sfdx-url', org: 'devhub' });
+    expect(url.content).not.toContain('SF_SKIP_SCRATCH_ORG_CHECK');
+  });
+});
+
+describe('generateCi — opt-in PR comment on validation', () => {
+  it('U058: github posts the validation result with the job token and pull-requests: write', async () => {
+    const r = await generateCi({ provider: 'github', type: 'deploy', org: 'uat', prComment: true });
+    const doc = yaml.load(r.content);
+    const step = doc.jobs.validate.steps.find((s) => s.name === 'Smart delta validation');
+    expect(step.run).toMatch(/deploy --smart .* --dry-run --pr-comment$/);
+    expect(step.env.GH_TOKEN).toBe('${{ github.token }}');
+    expect(step.env.BASE_REF).toBe('${{ github.event.pull_request.base.ref }}');
+    expect(doc.permissions['pull-requests']).toBe('write');
+  });
+
+  it('U058: the github action runner passes --pr-comment in the argument array and the token in env', async () => {
+    const r = await generateCi({ provider: 'github', type: 'deploy', runner: 'action', org: 'uat', prComment: true });
+    const doc = yaml.load(r.content);
+    const build = doc.jobs.validate.steps.find((s) => s.id === 'sfdt-args');
+    expect(build.run).toContain('"--dry-run","--pr-comment"]');
+    const step = doc.jobs.validate.steps.find((s) => s.name === 'Smart delta validation');
+    expect(step.env.GH_TOKEN).toBe('${{ github.token }}');
+    expect(doc.permissions['pull-requests']).toBe('write');
+  });
+
+  it('U058: azure maps the job token into the validation step', async () => {
+    const r = await generateCi({ provider: 'azure', type: 'deploy', org: 'uat', prComment: true });
+    const doc = yaml.load(r.content);
+    const step = doc.steps.find((s) => s.displayName === 'Smart delta validation');
+    expect(step.script).toMatch(/--dry-run --pr-comment$/);
+    expect(step.env.SYSTEM_ACCESSTOKEN).toBe('$(System.AccessToken)');
+    expect(step.env.BASE_REF).toBe('$(System.PullRequest.TargetBranch)');
+  });
+
+  it.each([
+    ['gitlab', 'SFDT_GITLAB_TOKEN'],
+    ['bitbucket', 'SFDT_BITBUCKET_TOKEN'],
+  ])('U058: %s adds --pr-comment and documents the %s secret', async (provider, secret) => {
+    const r = await generateCi({ provider, type: 'deploy', org: 'uat', prComment: true });
+    expect(r.content).toMatch(/deploy --smart .* --dry-run --pr-comment\n/);
+    expect(r.content).toMatch(new RegExp(`^#\\s+${secret}\\b`, 'm'));
+    expect(() => yaml.load(r.content)).not.toThrow();
+  });
+
+  it('U058: off by default, and refused outside deploy pipelines', async () => {
+    for (const provider of PROVIDERS) {
+      const r = await generateCi({ provider, type: 'deploy', org: 'uat' });
+      expect(r.content).not.toContain('--pr-comment');
+      expect(r.content).not.toContain('GH_TOKEN');
+      expect(r.content).not.toContain('SYSTEM_ACCESSTOKEN');
+    }
+    await expect(generateCi({ provider: 'github', type: 'release', prComment: true })).rejects.toThrow('--pr-comment');
+  });
+});

@@ -5,4 +5,6 @@
   KEY_FILE="$(mktemp)"
   trap 'rm -f "$KEY_FILE"' EXIT
   printf '%s\n' "$SFDX_JWT_SECRET_KEY" > "$KEY_FILE"
-  sf org login jwt --client-id "$SFDX_CONSUMER_KEY" --jwt-key-file "$KEY_FILE" --username "$SFDX_USERNAME" --instance-url "${SFDX_INSTANCE_URL:-https://login.salesforce.com}" --alias {{org}} {{setDefaultFlag}}
+  # SF_SKIP_SCRATCH_ORG_CHECK skips the CLI's post-login check for whether this
+  # is a scratch org (a Dev Hub or target org never is here): a faster login.
+  SF_SKIP_SCRATCH_ORG_CHECK=true sf org login jwt --client-id "$SFDX_CONSUMER_KEY" --jwt-key-file "$KEY_FILE" --username "$SFDX_USERNAME" --instance-url "${SFDX_INSTANCE_URL:-https://login.salesforce.com}" --alias {{org}} {{setDefaultFlag}}

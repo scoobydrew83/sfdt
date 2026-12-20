@@ -10,7 +10,8 @@ import { prepareSmartDeploy } from '../lib/smart-deploy.js';
 import { isAiAvailable, runAiPrompt } from '../lib/ai.js';
 import { getPrompt } from '../lib/prompts.js';
 import { runFixLoop } from '../lib/agent-loop.js';
-import { postPrComment } from '../lib/github-pr.js';
+import { postHostComment } from '../lib/pr-comment.js';
+import { renderDeploySummary, saveSummarySnapshot } from '../lib/pr-summary.js';
 import { dispatch, notificationsConfigured } from '../lib/notifier.js';
 import { isProductionOrg } from '../lib/org-facts.js';
 
@@ -174,20 +175,24 @@ async function runSmartDeploy(config, options) {
       }
     }
 
-    // Optional PR decoration: post the delta + outcome to the current PR.
+    // Keep the outcome for `sfdt pr comment --type deploy` (best-effort), and
+    // optionally decorate the PR with it: one sticky comment, updated per run.
+    const summary = {
+      validation: !!options.dryRun,
+      ok: deployOk,
+      org,
+      base,
+      head,
+      addCount: prep.addCount,
+      delCount: prep.delCount,
+      testLevel: prep.testLevel,
+      tests: prep.tests,
+      skipped: prep.removed.length,
+    };
+    await saveSummarySnapshot(config, 'deploy', summary);
     if (options.prComment) {
-      const verb = options.dryRun ? 'Validation' : 'Deploy';
-      const status = deployOk ? '✅ passed' : '❌ failed';
-      const body = [
-        `### SFDT Smart ${verb} — ${status}`,
-        '',
-        `- **Org:** ${org}`,
-        `- **Delta:** ${prep.addCount} additive, ${prep.delCount} destructive`,
-        `- **Test level:** ${prep.testLevel}${prep.tests.length ? ` (${prep.tests.join(', ')})` : ''}`,
-        prep.removed.length ? `- **Overwrite-protected:** ${prep.removed.length} skipped` : '',
-      ].filter(Boolean).join('\n');
-      const res = await postPrComment(body, { cwd: projectRoot });
-      if (res.ok) print.info('Posted deploy result to PR.');
+      const res = await postHostComment(renderDeploySummary(summary), { cwd: projectRoot, stickyKey: 'deploy' });
+      if (res.ok) print.info(`${res.action === 'updated' ? 'Updated' : 'Posted'} the deploy result on the PR.`);
       else print.warning(`Could not post PR comment: ${res.error}`);
     }
   } finally {
@@ -239,7 +244,7 @@ export function registerDeployCommand(program) {
     .option('--ai-deps', 'Run AI dependency cleanup on the computed delta before deploying')
     .option('--ai-fix', 'On failure, run AI deploy-error analysis, or the bounded write-capable auto-fix loop when SFDT_ALLOW_AI_WRITE=1 (CLI providers only)')
     .option('--max-turns <n>', 'Max auto-fix iterations (overrides ai.agent.maxTurns)')
-    .option('--pr-comment', 'Post the smart-deploy delta + outcome to the current PR (via gh)')
+    .option('--pr-comment', 'Post the smart-deploy delta + outcome to the current PR (GitHub, GitLab, Azure DevOps or Bitbucket; one comment, updated per run)')
     .option('--agent', 'Non-interactive agent mode (no AI prompts block on input)')
     .option('--tag', 'Tag the release in git (v<version>) after a successful deploy (standard manifest deploy only)')
     .option('--create-pr', 'Create a PR from the current branch to the default branch (via gh) after a successful deploy (standard manifest deploy only)')

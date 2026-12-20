@@ -2,7 +2,7 @@ import { execa } from 'execa';
 import { loadConfig } from '../lib/config.js';
 import { print } from '../lib/output.js';
 import { resolveExitCode } from '../lib/exit-codes.js';
-import { postPrComment } from '../lib/github-pr.js';
+import { postHostComment } from '../lib/pr-comment.js';
 import { dispatch, notificationsConfigured } from '../lib/notifier.js';
 import { buildAgentTestArgs, parseThreshold, parseAgentTestResult, computePassRate } from '../lib/agent-test.js';
 import { recordRun } from '../lib/run-history.js';
@@ -116,7 +116,7 @@ export function registerAgentTestCommand(program) {
             `- **Agent test:** \`${options.spec}\``,
             `- **Org:** ${org}`,
           ].join('\n');
-          const res = await postPrComment(body, { cwd: projectRoot });
+          const res = await postHostComment(body, { cwd: projectRoot });
           if (res.ok) print.info('Posted agent-test result to PR.');
           else print.warning(`Could not post PR comment: ${res.error}`);
         }

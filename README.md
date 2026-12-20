@@ -87,7 +87,8 @@ brew tap scoobydrew83/sfdt
 brew install sfdt
 # (Third-party tap: it won't show in brew's website search, which only lists homebrew-core.)
 
-# Docker (official multi-arch image)
+# Docker (official multi-arch image; carries the Salesforce CLI plus the Java
+# and Python runtimes Code Analyzer needs, rebuilt weekly for each CLI release)
 docker run --rm -v "$PWD:/project" ghcr.io/scoobydrew83/sfdt:latest --help
 
 # Salesforce CLI plugin — run every command as `sf sfdt <command>`

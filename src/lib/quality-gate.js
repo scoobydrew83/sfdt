@@ -1,0 +1,307 @@
+import path from 'path';
+import os from 'os';
+import fs from 'fs-extra';
+import { execa } from 'execa';
+import { isSafeGitRef, resolveBaseRef } from './git-utils.js';
+import { readLatestApexRun, saveSummarySnapshot } from './pr-summary.js';
+
+/**
+ * Delta quality gate (`sfdt quality --gate`).
+ *
+ * 1. Takes the files changed against a base ref inside the package directories.
+ * 2. Runs Salesforce Code Analyzer v5 on them (`sf code-analyzer run --workspace .
+ *    --target <file>...`, JSON results via --output-file).
+ * 3. Compares the violations with a committed baseline and fails only on
+ *    violations that are new and at or above a severity threshold. Code
+ *    Analyzer has --severity-threshold but no new-versus-baseline mode.
+ * 4. Joins the result with the Flow findings of the changed flows and the
+ *    latest Apex test coverage in one record, saved raw as
+ *    logs/quality-gate-latest.json for `sfdt pr comment --type quality`.
+ *
+ * A violation is matched on engine, rule, file and message, not on its line,
+ * so a violation the change only moved is not new; a renamed file's baseline
+ * entries move to its new path first. The baseline counts occurrences: a
+ * second copy of a known violation is new.
+ */
+
+export const DEFAULT_BASELINE = '.sfdt/quality-baseline.json';
+export const DEFAULT_SEVERITY_THRESHOLD = 3;
+
+const toPosix = (p) => p.split(path.sep).join('/');
+
+/**
+ * The package directories as project-relative POSIX paths, the form git
+ * prints (`git diff --relative`) and Code Analyzer's locations are turned
+ * into: `./force-app`, `force-app/` and `.\force-app` become `force-app`;
+ * `.` or `./` is the whole project and stays `.`. A directory outside the
+ * project root is refused: skipping it would let its changes pass unscanned.
+ */
+export function normalizePackageDirs(config) {
+  const root = path.resolve(config._projectRoot);
+  const raw = config.packageDirectories?.length
+    ? config.packageDirectories.map((d) => d.path)
+    : [config.defaultSourcePath ?? 'force-app'];
+  const out = [];
+  for (const d of raw) {
+    // sfdx-project.json may be written on Windows: treat "\" as a separator.
+    const given = String(d ?? '').replace(/\\/g, '/');
+    const rel = path.relative(root, path.resolve(root, given.split('/').join(path.sep)));
+    if (rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
+      throw new Error(`package directory "${d}" is outside the project root (${root})`);
+    }
+    const dir = rel === '' ? '.' : toPosix(rel);
+    if (!out.includes(dir)) out.push(dir);
+  }
+  return out;
+}
+
+const packageDirs = normalizePackageDirs;
+
+/**
+ * Parse `git diff --name-status -z` output: NUL-separated, so a path may hold
+ * any character (no quoting). A rename or copy entry carries two paths.
+ */
+export function parseNameStatusZ(stdout) {
+  const parts = String(stdout).split('\0');
+  const out = [];
+  for (let i = 0; i < parts.length; ) {
+    const status = parts[i++];
+    if (!status) continue;
+    const kind = status[0];
+    if (kind === 'R' || kind === 'C') {
+      const from = parts[i++];
+      const to = parts[i++];
+      if (from !== undefined && to !== undefined) out.push({ status: kind, from, path: to });
+    } else {
+      const p = parts[i++];
+      if (p !== undefined) out.push({ status: kind, path: p });
+    }
+  }
+  return out;
+}
+
+/**
+ * What changed between the base and HEAD inside the package directories:
+ * `files` (added, copied, modified, renamed; the new path of a rename) and
+ * `renames` (`{ from, to }`), so the baseline entries of a renamed file can
+ * follow it.
+ */
+export async function changedSourceChanges(config, base) {
+  if (!isSafeGitRef(base)) throw new Error(`--base must be a git ref (branch, tag or commit), got "${base}"`);
+  const root = config._projectRoot;
+  const dirs = packageDirs(config);
+  const from = await resolveBaseRef(base, 'HEAD', root);
+  // --relative: paths relative to the project root, not the repository top,
+  // and nothing outside the project, when the project is a subdirectory of
+  // the repository. The pathspecs are read relative to the cwd (the root).
+  const res = await execa('git', ['diff', '--name-status', '-M', '-z', '--relative', '--diff-filter=ACMR', from, 'HEAD', '--', ...dirs], {
+    cwd: root,
+    reject: false,
+  });
+  if (res.exitCode !== 0) throw new Error(`git diff against ${base} failed: ${String(res.stderr || '').trim()}`);
+  const inPackage = (f) => dirs.some((d) => d === '.' || f === d || f.startsWith(`${d}/`));
+  const files = [];
+  const renames = [];
+  for (const entry of parseNameStatusZ(res.stdout)) {
+    if (!inPackage(entry.path) || !(await fs.pathExists(path.join(root, entry.path)))) continue;
+    if (!files.includes(entry.path)) files.push(entry.path);
+    if (entry.status === 'R') renames.push({ from: entry.from, to: entry.path });
+  }
+  return { files, renames };
+}
+
+/** Files changed between the base and HEAD (added, copied, modified, renamed) inside the package directories. */
+export async function changedSourceFiles(config, base) {
+  return (await changedSourceChanges(config, base)).files;
+}
+
+/**
+ * Move the baseline entries of each renamed file to its new path, so a rename
+ * is not "new" and an updated baseline keeps nothing under the old path.
+ */
+export function applyRenames(baseline, renames) {
+  if (!baseline || !renames?.length) return baseline;
+  const to = new Map(renames.map((r) => [r.from, r.to]));
+  return {
+    ...baseline,
+    violations: (baseline.violations ?? []).map((v) => (to.has(v.file) ? { ...v, file: to.get(v.file) } : v)),
+  };
+}
+
+/** Every file under the package directories (a full scan, for a first baseline). */
+async function allSourceFiles(config) {
+  return packageDirs(config).filter((d) => fs.existsSync(path.join(config._projectRoot, d)));
+}
+
+/** Code Analyzer v5 JSON results → `{ engine, rule, severity, file, line, message }[]`, files relative to the project. */
+export function normalizeViolations(results, projectRoot) {
+  const runDir = results?.runDir || projectRoot;
+  return (results?.violations ?? []).map((v) => {
+    const loc = (v.locations ?? [])[v.primaryLocationIndex ?? 0] ?? (v.locations ?? [])[0] ?? {};
+    const file = loc.file ? toPosix(path.relative(projectRoot, path.resolve(runDir, loc.file))) : '';
+    return {
+      engine: String(v.engine ?? ''),
+      rule: String(v.rule ?? ''),
+      severity: Number(v.severity),
+      file,
+      line: loc.startLine ?? null,
+      message: String(v.message ?? '').trim(),
+    };
+  });
+}
+
+const fingerprint = (v) => [v.engine, v.rule, v.file, v.message.replace(/\s+/g, ' ')].join('\u0000');
+
+/** Split the current violations into those already in the baseline and new ones. */
+export function diffAgainstBaseline(current, baseline) {
+  const counts = new Map();
+  for (const v of baseline?.violations ?? []) {
+    const k = fingerprint({ ...v, message: String(v.message ?? '') });
+    counts.set(k, (counts.get(k) ?? 0) + 1);
+  }
+  const newViolations = [];
+  let matched = 0;
+  for (const v of current) {
+    const k = fingerprint(v);
+    const left = counts.get(k) ?? 0;
+    if (left > 0) {
+      counts.set(k, left - 1);
+      matched++;
+    } else {
+      newViolations.push(v);
+    }
+  }
+  return { newViolations, matched };
+}
+
+/** Replace the baseline entries of the scanned files; keep every other file's. */
+export function mergeBaseline(baseline, current, scannedFiles, { full = false } = {}) {
+  const scanned = new Set(scannedFiles);
+  const kept = full ? [] : (baseline?.violations ?? []).filter((v) => !scanned.has(v.file));
+  const violations = [...kept, ...current].sort(
+    (a, b) => a.file.localeCompare(b.file) || a.rule.localeCompare(b.rule) || (a.line ?? 0) - (b.line ?? 0),
+  );
+  return { schemaVersion: 1, tool: 'sf code-analyzer run', updatedAt: new Date().toISOString(), violations };
+}
+
+/**
+ * Run Code Analyzer on the targets. Never throws: a run that produces no
+ * results comes back as `{ status: 'skipped', reason }`.
+ */
+export async function runCodeAnalyzer(projectRoot, targets) {
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'sfdt-gate-'));
+  const out = path.join(tmpDir, 'results.json');
+  try {
+    const args = ['code-analyzer', 'run', '--workspace', '.', ...targets.flatMap((t) => ['--target', t]), '--output-file', out];
+    let res;
+    try {
+      res = await execa('sf', args, { cwd: projectRoot, reject: false });
+    } catch (err) {
+      return { status: 'skipped', reason: `sf could not run (${err.code || err.message})` };
+    }
+    if (!(await fs.pathExists(out))) {
+      const why = String(res?.stderr || '').trim().split('\n')[0] || `exit code ${res?.exitCode}`;
+      return { status: 'skipped', reason: `sf code-analyzer run produced no results: ${why.slice(0, 200)}` };
+    }
+    return { status: 'ok', results: await fs.readJson(out) };
+  } catch (err) {
+    return { status: 'skipped', reason: `could not read the results (${err.message})` };
+  } finally {
+    await fs.remove(tmpDir).catch(() => {});
+  }
+}
+
+function resolveInside(root, file) {
+  const abs = path.resolve(root, file);
+  const rel = path.relative(root, abs);
+  if (rel.startsWith('..') || path.isAbsolute(rel)) throw new Error(`--baseline must be inside the project: ${file}`);
+  return { abs, rel: toPosix(rel) };
+}
+
+/**
+ * Run the gate. Returns `{ record, exitCode }`: exit code 1 when a new violation
+ * at or above the threshold exists or the scan could not run, else 0.
+ *
+ * @param {object} config Loaded sfdt config.
+ * @param {object} [options]
+ * @param {string} [options.base] Base git ref (default origin/<defaultBranch>). Omit with updateBaseline for a full scan.
+ * @param {string} [options.baseline] Baseline file (default .sfdt/quality-baseline.json).
+ * @param {number} [options.severityThreshold] 1 (Critical) to 5 (Info); default 3.
+ * @param {boolean} [options.updateBaseline] Write the current violations to the baseline and pass.
+ */
+export async function runQualityGate(config, options = {}) {
+  const root = config._projectRoot;
+  const threshold = Number(options.severityThreshold ?? DEFAULT_SEVERITY_THRESHOLD);
+  if (!Number.isInteger(threshold) || threshold < 1 || threshold > 5) {
+    throw new Error('--severity-threshold must be 1 (Critical) to 5 (Info)');
+  }
+  const baselineFile = resolveInside(root, options.baseline || DEFAULT_BASELINE);
+  const fullScan = !!options.updateBaseline && !options.base;
+  const base = options.base || `origin/${config.defaultBranch || 'main'}`;
+
+  const { files: changedFiles, renames } = fullScan
+    ? { files: await allSourceFiles(config), renames: [] }
+    : await changedSourceChanges(config, base);
+
+  let baseline = null;
+  try {
+    baseline = await fs.readJson(baselineFile.abs);
+  } catch {
+    baseline = null;
+  }
+  // A renamed file keeps its known violations: compare and merge under the new path.
+  baseline = applyRenames(baseline, renames);
+
+  let codeAnalyzer;
+  let current = [];
+  if (changedFiles.length === 0) {
+    codeAnalyzer = { status: 'ok', total: 0, baselineMatched: 0, newViolations: [], blocking: 0 };
+  } else {
+    const run = await runCodeAnalyzer(root, changedFiles);
+    if (run.status !== 'ok') {
+      codeAnalyzer = { status: 'skipped', reason: run.reason, total: 0, baselineMatched: 0, newViolations: [], blocking: 0 };
+    } else {
+      current = normalizeViolations(run.results, root);
+      const { newViolations, matched } = diffAgainstBaseline(current, baseline);
+      codeAnalyzer = {
+        status: 'ok',
+        total: current.length,
+        baselineMatched: matched,
+        newViolations,
+        blocking: newViolations.filter((v) => v.severity <= threshold).length,
+      };
+    }
+  }
+
+  let baselineInfo = { file: baselineFile.rel, present: !!baseline };
+  if (options.updateBaseline && codeAnalyzer.status === 'ok') {
+    await fs.outputJson(baselineFile.abs, mergeBaseline(baseline, current, changedFiles, { full: fullScan }), { spaces: 2 });
+    baselineInfo = { ...baselineInfo, updated: true };
+  }
+
+  // Joined results: Flow findings on the changed flows, and the latest coverage.
+  const changedFlows = changedFiles.filter((f) => f.endsWith('.flow-meta.xml'));
+  const flow = codeAnalyzer.status === 'ok'
+    ? { status: 'ok', flows: changedFlows.length, findings: current.filter((v) => v.engine === 'flow').length }
+    : { status: 'skipped', reason: 'Code Analyzer did not run', flows: changedFlows.length };
+  const apexRun = await readLatestApexRun(config);
+  const coverage = apexRun
+    ? { status: 'ok', testRunCoverage: apexRun.testRunCoverage, orgWideCoverage: apexRun.orgWideCoverage, testedAt: apexRun.date }
+    : { status: 'none' };
+
+  const passed = options.updateBaseline
+    ? codeAnalyzer.status === 'ok'
+    : codeAnalyzer.status === 'ok' && codeAnalyzer.blocking === 0;
+  const record = {
+    passed,
+    threshold,
+    base: fullScan ? null : base,
+    changedFiles: fullScan ? [] : changedFiles,
+    baseline: baselineInfo,
+    codeAnalyzer,
+    flow,
+    coverage,
+  };
+  await saveSummarySnapshot(config, 'quality', record);
+  return { record, exitCode: passed ? 0 : 1 };
+}

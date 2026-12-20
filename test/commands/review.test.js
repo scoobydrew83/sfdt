@@ -216,7 +216,7 @@ describe('review command', () => {
     const plugins = JSON.parse(
       fs.readFileSync(new URL('../fixtures/sf-2.161.16/plugins.json', import.meta.url), 'utf8'),
     ).map((p) => (p.name === '@salesforce/plugin-code-analyzer' ? { ...p, type: 'user' } : p));
-    const results = fs.readFileSync(new URL('../fixtures/code-analyzer-5.17.0/run-results.json', import.meta.url), 'utf8');
+    const results = fs.readFileSync(new URL('../fixtures/code-analyzer-5.17.0/review-run-results.json', import.meta.url), 'utf8');
 
     function stubGitAndSf() {
       execa.mockImplementation(async (cmd, args) => {

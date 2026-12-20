@@ -4,11 +4,13 @@ import { Command } from 'commander';
 vi.mock('../../src/lib/config.js', () => ({ loadConfig: vi.fn() }));
 vi.mock('../../src/lib/org-query.js', () => ({ query: vi.fn() }));
 vi.mock('../../src/lib/exit-codes.js', () => ({ resolveExitCode: vi.fn(() => 1) }));
+vi.mock('../../src/lib/pr-summary.js', () => ({ saveSummarySnapshot: vi.fn() }));
 
 import { loadConfig } from '../../src/lib/config.js';
 import { query } from '../../src/lib/org-query.js';
 import { resolveExitCode } from '../../src/lib/exit-codes.js';
 import { registerCoverageCommand } from '../../src/commands/coverage.js';
+import { saveSummarySnapshot } from '../../src/lib/pr-summary.js';
 
 function createProgram() {
   const program = new Command();
@@ -121,5 +123,20 @@ describe('coverage command', () => {
     const out = JSON.parse(writeSpy.mock.calls.map((c) => c[0]).join(''));
     expect(out).toMatchObject({ status: 3, message: 'sf CLI not found' });
     writeSpy.mockRestore();
+  });
+
+  it('U057: saves the coverage result for `sfdt pr comment --type coverage`', async () => {
+    wireCoverage({
+      orgRows: [{ PercentCovered: 80 }],
+      classRows: [{ ApexClassOrTrigger: { Name: 'A' }, NumLinesCovered: 8, NumLinesUncovered: 2 }],
+    });
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    await createProgram().parseAsync(['node', 'sfdt', 'coverage']);
+    log.mockRestore();
+    expect(saveSummarySnapshot).toHaveBeenCalledWith(
+      mockConfig,
+      'coverage',
+      expect.objectContaining({ org: 'dev-org', threshold: 75, orgWide: 80, belowThreshold: false }),
+    );
   });
 });

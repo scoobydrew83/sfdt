@@ -1,17 +1,7 @@
 {
-  "runDir": "/PROJECT/",
-  "violationCounts": {
-    "total": 3,
-    "sev1": 0,
-    "sev2": 1,
-    "sev3": 1,
-    "sev4": 1,
-    "sev5": 0
-  },
-  "versions": {
-    "code-analyzer": "0.54.0",
-    "pmd": "0.0.0-placeholder"
-  },
+  "runDir": "/workspace/project/",
+  "violationCounts": { "total": 4, "sev1": 0, "sev2": 2, "sev3": 0, "sev4": 2, "sev5": 0 },
+  "versions": { "code-analyzer": "0.54.0", "pmd": "0.54.0", "flow": "0.54.0" },
   "violations": [
     {
       "rule": "ApexCRUDViolation",
@@ -19,35 +9,9 @@
       "severity": 2,
       "tags": ["Recommended", "Security", "Apex"],
       "primaryLocationIndex": 0,
-      "locations": [
-        {
-          "file": "force-app/main/default/classes/AccountService.cls",
-          "startLine": 12,
-          "startColumn": 9,
-          "endLine": 12,
-          "endColumn": 58
-        }
-      ],
-      "message": "Validate CRUD permission before SOQL/DML operation or enforce user mode",
-      "resources": ["https://pmd.github.io/pmd/pmd_rules_apex_security.html#apexcrudviolation"]
-    },
-    {
-      "rule": "OperationWithLimitsInLoop",
-      "engine": "pmd",
-      "severity": 3,
-      "tags": ["Recommended", "Performance", "Apex"],
-      "primaryLocationIndex": 0,
-      "locations": [
-        {
-          "file": "force-app/main/default/classes/AccountService.cls",
-          "startLine": 20,
-          "startColumn": 13,
-          "endLine": 20,
-          "endColumn": 40
-        }
-      ],
-      "message": "Avoid operations in loops that may hit governor limits",
-      "resources": ["https://pmd.github.io/pmd/pmd_rules_apex_performance.html#operationwithlimitsinloop"]
+      "locations": [{ "file": "force-app/main/default/classes/InvoiceService.cls", "startLine": 12, "startColumn": 9, "endLine": 12, "endColumn": 41 }],
+      "message": "Validate CRUD permission before SOQL/DML operation or use user mode",
+      "resources": ["https://docs.pmd-code.org/latest/pmd_rules_apex_security.html#apexcrudviolation"]
     },
     {
       "rule": "ApexDoc",
@@ -55,14 +19,28 @@
       "severity": 4,
       "tags": ["Documentation", "Apex"],
       "primaryLocationIndex": 0,
-      "locations": [
-        {
-          "file": "force-app/main/default/classes/AccountService.cls",
-          "startLine": 1,
-          "startColumn": 1
-        }
-      ],
+      "locations": [{ "file": "force-app/main/default/classes/InvoiceService.cls", "startLine": 1, "startColumn": 1, "endLine": 1, "endColumn": 30 }],
       "message": "Missing ApexDoc comment",
+      "resources": []
+    },
+    {
+      "rule": "ApexDoc",
+      "engine": "pmd",
+      "severity": 4,
+      "tags": ["Documentation", "Apex"],
+      "primaryLocationIndex": 0,
+      "locations": [{ "file": "force-app/main/default/classes/InvoiceService.cls", "startLine": 30, "startColumn": 5, "endLine": 30, "endColumn": 40 }],
+      "message": "Missing ApexDoc comment",
+      "resources": []
+    },
+    {
+      "rule": "MissingFaultHandler",
+      "engine": "flow",
+      "severity": 2,
+      "tags": ["BestPractices", "XML"],
+      "primaryLocationIndex": 0,
+      "locations": [{ "file": "force-app/main/default/flows/Invoice_Created.flow-meta.xml", "startLine": 40, "comment": "Create_Invoice_Line" }],
+      "message": "This element can fire fault events but has no fault handler.",
       "resources": []
     }
   ]

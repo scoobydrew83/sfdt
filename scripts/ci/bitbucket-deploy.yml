@@ -8,6 +8,7 @@
 #
 # Required repository variables (Repository settings > Pipelines > Variables, secured):
 {{authSecretsDoc}}
+{{prCommentDoc}}
 pipelines:
   pull-requests:
     '**':
@@ -20,4 +21,4 @@ pipelines:
             {{cliSetup}}
             {{authSteps}}
             {{qualitySteps}}
-            - {{cli}} deploy --smart --org {{org}} --delta-base "origin/$BITBUCKET_PR_DESTINATION_BRANCH" --dry-run
+            - {{cli}} deploy --smart --org {{org}} --delta-base "origin/$BITBUCKET_PR_DESTINATION_BRANCH" --dry-run{{prCommentFlag}}

@@ -10,7 +10,7 @@ const PLUGINS = JSON.parse(fs.readFileSync(new URL('../fixtures/sf-2.161.16/plug
 // Code Analyzer v5 JSON results (`--output-file x.json`), in the JsonResultsOutput shape of
 // @salesforce/code-analyzer-core 0.54.0, the core of plugin-code-analyzer 5.17.0. Written from
 // the package's published type, not run: the plugin is installed on first use and is not run here.
-const CA_RESULTS = fs.readFileSync(new URL('../fixtures/code-analyzer-5.17.0/run-results.json', import.meta.url), 'utf8');
+const CA_RESULTS = fs.readFileSync(new URL('../fixtures/code-analyzer-5.17.0/review-run-results.json', import.meta.url), 'utf8');
 
 function pluginsWith(type) {
   return PLUGINS.map((p) => (p.name === '@salesforce/plugin-code-analyzer' ? { ...p, type } : p));
