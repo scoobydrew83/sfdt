@@ -1,0 +1,299 @@
+import path from 'path';
+import fs from 'fs-extra';
+import { resolveLogDir } from './ai-context.js';
+
+/**
+ * Markdown summaries for pull-request comments: deploy or validation, Apex
+ * tests, code coverage and the quality gate. Each renders from what the
+ * matching command left in the log directory, so `sfdt pr comment --type <t>`
+ * can post it in a later CI step:
+ *
+ *   deploy    logs/deploy-summary-latest.json  (sfdt deploy --smart)
+ *   test      logs/test-results/*.json         (sf apex run test --json, via sfdt test)
+ *   coverage  logs/coverage-latest.json        (sfdt coverage)
+ *   quality   logs/quality-gate-latest.json    (sfdt quality --gate)
+ *
+ * Snapshots on disk stay raw (golden principle 6); writing them is best-effort
+ * and never fails the command that measured them (principle 5).
+ */
+
+export const SUMMARY_TYPES = ['deploy', 'test', 'coverage', 'quality'];
+
+const SNAPSHOT_FILES = {
+  deploy: 'deploy-summary-latest.json',
+  coverage: 'coverage-latest.json',
+  quality: 'quality-gate-latest.json',
+};
+
+const SOURCE_HINT = {
+  deploy: 'run "sfdt deploy --smart" first',
+  test: 'run "sfdt test" first (it saves sf apex run test --json results under logs/test-results/)',
+  coverage: 'run "sfdt coverage" first',
+  quality: 'run "sfdt quality --gate" first',
+};
+
+const SEVERITY_NAMES = { 1: 'Critical', 2: 'High', 3: 'Moderate', 4: 'Low', 5: 'Info' };
+
+/**
+ * Hidden marker that identifies a sticky comment. The key is restricted to a
+ * fixed charset: it is embedded in an HTML comment and in a jq string literal.
+ */
+export function stickyMarker(key) {
+  const k = String(key ?? '');
+  if (!/^[a-z0-9][a-z0-9-]{0,40}$/.test(k)) {
+    throw new Error(`invalid sticky key "${k}": use lowercase letters, digits and hyphens`);
+  }
+  return `<!-- sfdt-pr-comment:${k} -->`;
+}
+
+// A relative logDir is under the project root, the rule the test runner
+// (run from the root) and the other readers of logs/ follow, so the summary
+// does not depend on the directory the command is run from.
+const logDirOf = resolveLogDir;
+
+const pct = (n) => (n === null || n === undefined || Number.isNaN(Number(n)) ? 'n/a' : `${Math.round(Number(n) * 10) / 10}%`);
+const cell = (s) => String(s ?? '').replace(/\|/g, '\\|').replace(/\s+/g, ' ').slice(0, 200);
+
+/** Save the raw record a summary renders from. Best-effort: never throws. */
+export async function saveSummarySnapshot(config, type, data) {
+  try {
+    const file = SNAPSHOT_FILES[type];
+    if (!file) return null;
+    const out = path.join(logDirOf(config), file);
+    await fs.outputJson(out, { ...data, savedAt: new Date().toISOString() }, { spaces: 2 });
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+export function renderDeploySummary(r) {
+  const verb = r.validation ? 'Validation' : 'Deploy';
+  const lines = [
+    `### SFDT Smart ${verb}: ${r.ok ? 'passed' : 'failed'}`,
+    '',
+    `- **Org:** ${r.org}`,
+    r.base ? `- **Delta:** \`${r.base}...${r.head ?? 'HEAD'}\`, ${r.addCount} additive, ${r.delCount} destructive` : `- **Delta:** ${r.addCount} additive, ${r.delCount} destructive`,
+    `- **Test level:** ${r.testLevel}${r.tests?.length ? ` (${r.tests.join(', ')})` : ''}`,
+  ];
+  if (r.skipped) lines.push(`- **Overwrite-protected:** ${r.skipped} skipped`);
+  return lines.join('\n');
+}
+
+/** Pull counts, coverage and failures out of one saved test-results file. */
+function parseApexRun(raw) {
+  // sf apex run test --json: { status, result: { summary, tests } }; also the
+  // bare result, and the structured envelope writeLog produces.
+  if (raw?.schemaVersion === '1' && raw.type === 'test-run') {
+    const d = raw.data ?? {};
+    return {
+      date: raw.timestamp, passed: d.passed ?? 0, failed: d.failed ?? 0, skipped: d.skipped ?? 0,
+      testRunCoverage: d.coverage ?? null, orgWideCoverage: null, failures: [],
+    };
+  }
+  const res = raw?.result?.summary ? raw.result : raw?.summary ? raw : null;
+  if (!res) return null;
+  const s = res.summary;
+  const num = (v) => (v === undefined || v === null || v === '' ? null : parseFloat(v));
+  return {
+    date: s.testStartTime ?? null,
+    outcome: s.outcome ?? null,
+    passed: s.passing ?? 0,
+    failed: s.failing ?? 0,
+    skipped: s.skipped ?? 0,
+    testRunCoverage: num(s.testRunCoverage),
+    orgWideCoverage: num(s.orgWideCoverage),
+    failures: (res.tests ?? [])
+      .filter((t) => t.Outcome === 'Fail' || t.Outcome === 'CompileFail')
+      .map((t) => ({ name: t.FullName ?? `${t.ApexClass?.Name}.${t.MethodName}`, message: t.Message ?? '' })),
+  };
+}
+
+/**
+ * Which run a results file belongs to. `sfdt test` (enhanced-test-runner.sh)
+ * writes one `batch_<n>_<TIMESTAMP>.json` per parallel batch, or one
+ * `local_<TIMESTAMP>.json` on the test-level path; every file of one run
+ * shares the timestamp. Any other `.json` (the structured `latest.json`, its
+ * archives, a saved `sf apex run test --json`) is a run of its own.
+ */
+function runKey(name) {
+  const batch = /^batch_([0-9]+)_(.+)\.json$/.exec(name);
+  if (batch) return { key: `batch:${batch[2]}`, sfdtRun: true, order: Number(batch[1]) };
+  const local = /^local_(.+)\.json$/.exec(name);
+  if (local) return { key: `local:${local[1]}`, sfdtRun: true, order: 0 };
+  return { key: `file:${name}`, sfdtRun: false, order: 0 };
+}
+
+/** Add up the batches of one run; a batch that cannot be read is listed. */
+function combineRuns(parsed, files) {
+  const runs = parsed.filter(Boolean);
+  const unreadable = files.filter((_, i) => !parsed[i]);
+  const last = (k) => runs.map((r) => r[k]).filter((v) => v !== null && v !== undefined).pop() ?? null;
+  return {
+    date: runs.map((r) => r.date).filter(Boolean).sort()[0] ?? null,
+    passed: runs.reduce((n, r) => n + (r.passed ?? 0), 0),
+    failed: runs.reduce((n, r) => n + (r.failed ?? 0), 0),
+    skipped: runs.reduce((n, r) => n + (r.skipped ?? 0), 0),
+    // Each batch reports coverage of its own classes only, so the run's
+    // coverage is known only for a single batch; org-wide is the same in all.
+    testRunCoverage: files.length === 1 ? last('testRunCoverage') : null,
+    orgWideCoverage: last('orgWideCoverage'),
+    failures: runs.flatMap((r) => r.failures ?? []),
+    batches: files.length,
+    unreadable,
+  };
+}
+
+/**
+ * The newest Apex test run under logs/test-results/, or null. The batches of
+ * one `sfdt test` run are added up; if one of them cannot be read the run says
+ * so (`unreadable`) instead of passing on the batches that could. Only `.json`
+ * files are read (stderr logs beside them are ignored).
+ */
+export async function readLatestApexRun(config) {
+  const dir = path.join(logDirOf(config), 'test-results');
+  let entries;
+  try {
+    entries = await fs.readdir(dir);
+  } catch {
+    return null;
+  }
+  const groups = new Map();
+  for (const f of entries.filter((e) => e.endsWith('.json'))) {
+    let mtime = 0;
+    try {
+      mtime = (await fs.stat(path.join(dir, f))).mtimeMs;
+    } catch {
+      // keep 0
+    }
+    const { key, sfdtRun, order } = runKey(f);
+    const g = groups.get(key) ?? { key, sfdtRun, mtime: 0, files: [] };
+    g.files.push({ f, order });
+    g.mtime = Math.max(g.mtime, mtime);
+    groups.set(key, g);
+  }
+  const ordered = [...groups.values()].sort((a, b) => b.mtime - a.mtime || b.key.localeCompare(a.key));
+  for (const g of ordered) {
+    const files = g.files.sort((a, b) => a.order - b.order || a.f.localeCompare(b.f)).map((x) => x.f);
+    const parsed = await Promise.all(
+      files.map(async (f) => {
+        try {
+          return parseApexRun(await fs.readJson(path.join(dir, f)));
+        } catch {
+          return null;
+        }
+      }),
+    );
+    // A run sfdt test wrote is reported even when a file of it is unreadable:
+    // falling back to an older run would hide the failure.
+    if (g.sfdtRun) return combineRuns(parsed, files);
+    if (parsed[0]) return parsed[0];
+  }
+  return null;
+}
+
+export function renderTestSummary(run) {
+  const unreadable = run.unreadable ?? [];
+  const parts = [];
+  if (run.failed > 0) parts.push(`${run.failed} failed`);
+  if (unreadable.length) parts.push(`${unreadable.length} of ${run.batches ?? unreadable.length} batch result(s) could not be read`);
+  const lines = [
+    `### SFDT Apex Tests: ${parts.length ? parts.join(', ') : 'passed'}`,
+    '',
+    `- **Results:** ${run.passed} passed, ${run.failed} failed, ${run.skipped} skipped${run.batches > 1 ? ` across ${run.batches} batches` : ''}`,
+  ];
+  if (unreadable.length) {
+    lines.push(`- **Unreadable results:** ${unreadable.map((f) => `\`${cell(f)}\``).join(', ')}: no test result in the file, so those tests are not counted`);
+  }
+  if (run.testRunCoverage !== null && run.testRunCoverage !== undefined) {
+    lines.push(`- **Coverage:** ${pct(run.testRunCoverage)} of the lines these tests touch${run.orgWideCoverage != null ? `, ${pct(run.orgWideCoverage)} org-wide` : ''}`);
+  } else if (run.orgWideCoverage !== null && run.orgWideCoverage !== undefined) {
+    lines.push(`- **Coverage:** ${pct(run.orgWideCoverage)} org-wide`);
+  }
+  if (run.failures?.length) {
+    lines.push('', '| Failing test | Message |', '|---|---|');
+    for (const f of run.failures.slice(0, 20)) lines.push(`| ${cell(f.name)} | ${cell(f.message)} |`);
+    if (run.failures.length > 20) lines.push('', `…and ${run.failures.length - 20} more.`);
+  }
+  return lines.join('\n');
+}
+
+export function renderCoverageSummary(c) {
+  const below = c.belowThreshold ? ` (below ${c.threshold}%)` : ` (threshold ${c.threshold}%)`;
+  const lines = [`### SFDT Code Coverage: ${pct(c.orgWide)}${below}`, '', `- **Org:** ${c.org}`];
+  const threshold = Number(c.threshold) / 100;
+  const weak = (c.classes ?? []).filter((k) => k.pct !== null && k.pct < threshold).slice(0, 15);
+  if (weak.length) {
+    lines.push('', `| Class below ${c.threshold}% | Coverage | Uncovered lines |`, '|---|---|---|');
+    for (const k of weak) lines.push(`| ${cell(k.name)} | ${pct(k.pct * 100)} | ${k.uncovered} |`);
+  }
+  return lines.join('\n');
+}
+
+export function renderQualitySummary(g) {
+  const ca = g.codeAnalyzer ?? {};
+  // A --update-baseline run records what it found instead of judging it.
+  const updated = !!g.baseline?.updated;
+  const status = updated ? 'baseline updated' : g.passed ? 'passed' : 'failed';
+  const lines = [`### SFDT Quality Gate: ${status}`, ''];
+  if (updated) {
+    lines.push(
+      `- **Code Analyzer:** ${ca.total ?? 0} violation(s) recorded in \`${cell(g.baseline.file)}\` from ${g.changedFiles?.length ? `${g.changedFiles.length} changed file(s)` : 'a full scan'}; the gate compares the next changes with it`,
+    );
+  } else if (ca.status === 'skipped') {
+    lines.push(`- **Code Analyzer:** skipped (${cell(ca.reason)}): this is not a clean result`);
+  } else {
+    const fresh = ca.newViolations?.length ?? 0;
+    lines.push(
+      `- **Code Analyzer:** ${fresh} new, ${ca.baselineMatched ?? 0} already in the baseline, ${ca.total ?? 0} in ${g.changedFiles?.length ?? 0} changed file(s)` +
+        (g.threshold ? `; fails on new violations of severity ${g.threshold} (${SEVERITY_NAMES[g.threshold] ?? g.threshold}) or worse` : ''),
+    );
+  }
+  if (g.baseline && !g.baseline.present && !updated) lines.push(`- **Baseline:** none at \`${g.baseline.file}\`; every violation counts as new`);
+  if (g.flow) {
+    lines.push(
+      g.flow.status === 'skipped'
+        ? `- **Flow scan:** skipped (${cell(g.flow.reason)})`
+        : `- **Flow scan:** ${g.flow.findings} finding(s) in ${g.flow.flows} changed flow(s)`,
+    );
+  }
+  if (g.coverage) {
+    lines.push(
+      g.coverage.status === 'ok'
+        ? `- **Coverage (last test run):** ${pct(g.coverage.testRunCoverage)}${g.coverage.orgWideCoverage != null ? `, ${pct(g.coverage.orgWideCoverage)} org-wide` : ''}`
+        : `- **Coverage:** no test run recorded`,
+    );
+  }
+  const fresh = updated ? [] : ca.newViolations ?? [];
+  if (fresh.length) {
+    lines.push('', '| Severity | Rule | Location | Message |', '|---|---|---|---|');
+    for (const v of fresh.slice(0, 25)) {
+      lines.push(`| ${SEVERITY_NAMES[v.severity] ?? v.severity} | ${cell(`${v.engine}:${v.rule}`)} | ${cell(`${v.file}${v.line ? `:${v.line}` : ''}`)} | ${cell(v.message)} |`);
+    }
+    if (fresh.length > 25) lines.push('', `…and ${fresh.length - 25} more.`);
+  }
+  return lines.join('\n');
+}
+
+/**
+ * Render a summary type from what the matching command saved. Throws with the
+ * command to run when there is nothing to render.
+ */
+export async function loadSummary(type, config) {
+  if (!SUMMARY_TYPES.includes(type)) throw new Error(`unknown summary type "${type}"`);
+  if (type === 'test') {
+    const run = await readLatestApexRun(config);
+    if (!run) throw new Error(`No Apex test results under ${path.join(logDirOf(config), 'test-results')}: ${SOURCE_HINT.test}.`);
+    return renderTestSummary(run);
+  }
+  const file = path.join(logDirOf(config), SNAPSHOT_FILES[type]);
+  let data;
+  try {
+    data = await fs.readJson(file);
+  } catch {
+    throw new Error(`No ${type} summary at ${file}: ${SOURCE_HINT[type]}.`);
+  }
+  if (type === 'deploy') return renderDeploySummary(data);
+  if (type === 'coverage') return renderCoverageSummary(data);
+  return renderQualitySummary(data);
+}

@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { Command } from 'commander';
 
 vi.mock('../../src/lib/config.js', () => ({ loadConfig: vi.fn() }));
-vi.mock('../../src/lib/github-pr.js', () => ({ postPrComment: vi.fn() }));
+vi.mock('../../src/lib/github-pr.js', () => ({ postPrComment: vi.fn(), upsertPrComment: vi.fn() }));
 vi.mock('fs-extra', () => ({
   default: { pathExists: vi.fn(), readJson: vi.fn(), readFile: vi.fn() },
 }));
@@ -11,7 +11,7 @@ vi.mock('../../src/lib/output.js', () => ({
 }));
 
 import { loadConfig } from '../../src/lib/config.js';
-import { postPrComment } from '../../src/lib/github-pr.js';
+import { postPrComment, upsertPrComment } from '../../src/lib/github-pr.js';
 import fs from 'fs-extra';
 import { registerPrCommand } from '../../src/commands/pr.js';
 
@@ -27,6 +27,7 @@ beforeEach(() => {
   process.exitCode = undefined;
   loadConfig.mockResolvedValue({ _projectRoot: '/p', logDir: '/p/logs' });
   postPrComment.mockResolvedValue({ ok: true });
+  upsertPrComment.mockResolvedValue({ ok: true, action: 'created' });
 });
 
 describe('pr comment', () => {
@@ -37,10 +38,12 @@ describe('pr comment', () => {
       checks: [{ id: 'limits', title: 'Org limits', status: 'warn', summary: '1 limit high' }],
       summary: { ok: 0, warn: 1, fail: 0, error: 0 },
     });
-    await run(['comment', '--type', 'monitor', '--json']);
-    expect(postPrComment).toHaveBeenCalled();
-    const body = postPrComment.mock.calls[0][0];
+    await run(['comment', '--type', 'monitor', '--host', 'github', '--json']);
+    // Snapshot comments are sticky (U057): one comment per type, updated per run.
+    expect(upsertPrComment).toHaveBeenCalled();
+    const [body, opts] = upsertPrComment.mock.calls[0];
     expect(body).toContain('Monitor report');
+    expect(opts.marker).toBe('<!-- sfdt-pr-comment:monitor -->');
   });
 
   it('posts inline --body text', async () => {

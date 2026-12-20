@@ -1,0 +1,64 @@
+{
+  "status": 100,
+  "result": {
+    "summary": {
+      "failRate": "33%",
+      "failing": 1,
+      "hostname": "https://example.my.salesforce.com",
+      "orgId": "00D000000000000AAA",
+      "outcome": "Failed",
+      "passRate": "67%",
+      "passing": 2,
+      "skipped": 0,
+      "testRunId": "7070000000000000AA",
+      "testStartTime": "2026-12-18T10:00:00.000Z",
+      "testsRan": 3,
+      "userId": "0050000000000000AA",
+      "username": "user@example.com",
+      "commandTime": "120 ms",
+      "testExecutionTime": "2310 ms",
+      "testTotalTime": "2310 ms",
+      "orgWideCoverage": "81%",
+      "testRunCoverage": "78%"
+    },
+    "tests": [
+      {
+        "Id": "07M000000000001AAA",
+        "QueueItemId": "7090000000000001AA",
+        "StackTrace": null,
+        "Message": null,
+        "AsyncApexJobId": "7070000000000000AA",
+        "MethodName": "createsInvoice",
+        "Outcome": "Pass",
+        "ApexClass": { "Id": "01p000000000001AAA", "Name": "InvoiceServiceTest", "NamespacePrefix": null },
+        "RunTime": 812,
+        "FullName": "InvoiceServiceTest.createsInvoice"
+      },
+      {
+        "Id": "07M000000000002AAA",
+        "QueueItemId": "7090000000000001AA",
+        "StackTrace": "Class.InvoiceServiceTest.rejectsNegativeTotal: line 21, column 1",
+        "Message": "System.AssertException: Assertion Failed: Expected: 0, Actual: -5",
+        "AsyncApexJobId": "7070000000000000AA",
+        "MethodName": "rejectsNegativeTotal",
+        "Outcome": "Fail",
+        "ApexClass": { "Id": "01p000000000001AAA", "Name": "InvoiceServiceTest", "NamespacePrefix": null },
+        "RunTime": 640,
+        "FullName": "InvoiceServiceTest.rejectsNegativeTotal"
+      },
+      {
+        "Id": "07M000000000003AAA",
+        "QueueItemId": "7090000000000002AA",
+        "StackTrace": null,
+        "Message": null,
+        "AsyncApexJobId": "7070000000000000AA",
+        "MethodName": "mapsAccount",
+        "Outcome": "Pass",
+        "ApexClass": { "Id": "01p000000000002AAA", "Name": "AccountMapperTest", "NamespacePrefix": null },
+        "RunTime": 858,
+        "FullName": "AccountMapperTest.mapsAccount"
+      }
+    ]
+  },
+  "warnings": []
+}

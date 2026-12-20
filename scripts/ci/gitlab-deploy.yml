@@ -7,6 +7,7 @@
 #
 # Required CI/CD variables (Settings > CI/CD > Variables, masked):
 {{authSecretsDoc}}
+{{prCommentDoc}}
 sfdt-smart-deploy:
   image: {{image}}
   rules:
@@ -17,4 +18,4 @@ sfdt-smart-deploy:
     {{cliSetup}}
     {{authSteps}}
     {{qualitySteps}}
-    - {{cli}} deploy --smart --org {{org}} --delta-base "origin/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME" --dry-run
+    - {{cli}} deploy --smart --org {{org}} --delta-base "origin/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME" --dry-run{{prCommentFlag}}

@@ -3,7 +3,8 @@ import fs from 'fs-extra';
 import { loadConfig } from '../lib/config.js';
 import { print } from '../lib/output.js';
 import { resolveExitCode } from '../lib/exit-codes.js';
-import { postPrComment } from '../lib/github-pr.js';
+import { postHostComment, PR_HOSTS } from '../lib/pr-comment.js';
+import { SUMMARY_TYPES, loadSummary } from '../lib/pr-summary.js';
 import { buildSnapshotMessage, renderMarkdown } from '../lib/notifier-formatters.js';
 import { maxStatus } from '../lib/check-status.js';
 
@@ -19,26 +20,36 @@ async function snapshotMarkdown(type, config) {
   return renderMarkdown(message);
 }
 
+const COMMENT_TYPES = ['monitor', 'audit', ...SUMMARY_TYPES];
+
 async function runPrComment(options) {
   const jsonMode = !!options.json;
   try {
+    if (options.host && !PR_HOSTS.includes(String(options.host).toLowerCase())) {
+      throw new Error(`--host must be one of: ${PR_HOSTS.join(', ')}`);
+    }
     const config = await loadConfig();
 
     let body;
+    // Snapshot types keep one comment per type; --body/--file only with --sticky-key.
+    let stickyKey = options.stickyKey;
     if (options.body) {
       body = options.body;
     } else if (options.file) {
       body = await fs.readFile(path.resolve(config._projectRoot, options.file), 'utf-8');
     } else {
-      const type = options.type === 'audit' ? 'audit' : 'monitor';
-      body = await snapshotMarkdown(type, config);
+      const type = String(options.type || 'monitor');
+      if (!COMMENT_TYPES.includes(type)) throw new Error(`--type must be one of: ${COMMENT_TYPES.join(', ')}`);
+      body = SUMMARY_TYPES.includes(type) ? await loadSummary(type, config) : await snapshotMarkdown(type, config);
+      stickyKey = stickyKey ?? type;
     }
+    if (options.sticky === false) stickyKey = undefined;
 
-    const result = await postPrComment(body, { pr: options.pr, cwd: config._projectRoot });
+    const result = await postHostComment(body, { host: options.host, pr: options.pr, cwd: config._projectRoot, stickyKey });
     if (jsonMode) {
       process.stdout.write(JSON.stringify(result) + '\n');
     } else if (result.ok) {
-      print.success('Posted PR comment.');
+      print.success(`${result.action === 'updated' ? 'Updated' : 'Posted'} PR comment (${result.host}).`);
     } else {
       print.error(`Could not post PR comment: ${result.error}`);
     }
@@ -51,15 +62,18 @@ async function runPrComment(options) {
 }
 
 export function registerPrCommand(program) {
-  const pr = program.command('pr').description('Pull-request helpers (post deploy/monitor/audit results as comments)');
+  const pr = program.command('pr').description('Pull-request helpers (post deploy/monitor/audit results as comments on GitHub, GitLab, Azure DevOps or Bitbucket)');
 
   pr
     .command('comment')
     .description('Post a comment to the current PR (snapshot summary, a file, or inline text)')
-    .option('--type <type>', 'Render the latest snapshot: audit | monitor', 'monitor')
+    .option('--type <type>', 'Render the latest result: monitor | audit | deploy | test | coverage | quality', 'monitor')
     .option('--body <text>', 'Post this inline text instead of a snapshot')
     .option('--file <path>', 'Post the contents of this file (relative to project root)')
-    .option('--pr <id>', 'Target PR number or URL (defaults to the current branch PR)')
+    .option('--pr <id>', 'Target PR / merge request number (defaults to the current branch PR, or the CI job\'s own)')
+    .option('--host <name>', `Git host: ${PR_HOSTS.join(' | ')} (default: detected from the CI job, else github via gh)`)
+    .option('--sticky-key <key>', 'Keep one comment for this key: update it on the next run instead of adding one (default for --type: the type)')
+    .option('--no-sticky', 'Always add a new comment')
     .option('--json', 'Emit the result as JSON')
     .action((options) => runPrComment(options));
 

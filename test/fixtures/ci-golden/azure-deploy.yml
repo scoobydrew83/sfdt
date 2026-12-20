@@ -17,6 +17,8 @@ steps:
     displayName: Authenticate to golden-org
     env:
       SFDX_AUTH_URL: $(SFDX_AUTH_URL)
+  - script: npx --yes @sfdt/cli@latest quality || true
+    displayName: Code quality scan
   - script: npx --yes @sfdt/cli@latest deploy --smart --org golden-org --delta-base "origin/$BASE_REF" --dry-run
     displayName: Smart delta validation
     env:

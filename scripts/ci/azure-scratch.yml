@@ -23,7 +23,7 @@ steps:
   - script: npm install --global @salesforce/cli
     displayName: Install Salesforce CLI
   {{authSteps}}
-  - script: sf org create scratch --definition-file {{scratchDef}} --alias sfdt-ci --duration-days 1 --set-default --wait 20
+  - script: sf org create scratch {{scratchSource}} --alias sfdt-ci --duration-days 1 --set-default --wait 20
     displayName: Create scratch org
   - script: sf project deploy start --target-org sfdt-ci --wait 30
     displayName: Deploy source

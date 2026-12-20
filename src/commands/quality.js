@@ -8,6 +8,9 @@ import { resolveExitCode } from '../lib/exit-codes.js';
 import { scanApexReadiness, shouldFailBuild, API_V67 } from '../lib/api-readiness.js';
 import { runTestForHintsCheck } from '../lib/smart-deploy.js';
 import { runApexGuruCheck, persistApexGuruSnapshot } from '../lib/apexguru-runner.js';
+import { runQualityGate, DEFAULT_BASELINE, DEFAULT_SEVERITY_THRESHOLD } from '../lib/quality-gate.js';
+import { renderQualitySummary } from '../lib/pr-summary.js';
+import { postHostComment } from '../lib/pr-comment.js';
 import {
   buildProjectContext,
   readLatestTestRuns,
@@ -170,6 +173,46 @@ async function runApexGuruOnly(options) {
   }
 }
 
+/**
+ * `quality --gate`: the delta quality gate (src/lib/quality-gate.js). Exit code
+ * 1 on a new violation at or above the threshold, or when the scan could not
+ * run; --pr-comment posts the summary as the sticky "quality" comment.
+ */
+async function runGate(options) {
+  const jsonMode = !!options.json;
+  try {
+    const config = await loadConfig();
+    const { record, exitCode } = await runQualityGate(config, {
+      base: options.base,
+      baseline: options.baseline,
+      severityThreshold: options.severityThreshold !== undefined ? Number(options.severityThreshold) : undefined,
+      updateBaseline: !!options.updateBaseline,
+    });
+    if (exitCode) process.exitCode = exitCode;
+    const summary = renderQualitySummary(record);
+    if (options.prComment) {
+      const res = await postHostComment(summary, { cwd: config._projectRoot, stickyKey: 'quality' });
+      if (!jsonMode) {
+        if (res.ok) print.info(`${res.action === 'updated' ? 'Updated' : 'Posted'} the quality summary on the PR (${res.host}).`);
+        else print.warning(`Could not post PR comment: ${res.error}`);
+      }
+    }
+    if (jsonMode) {
+      emitJson(record);
+      return;
+    }
+    print.header('Quality gate (new violations against the baseline)');
+    console.log(summary);
+    if (record.baseline.updated) print.success(`Baseline written to ${record.baseline.file}.`);
+    else if (record.passed) print.success('Quality gate passed.');
+    else print.error('Quality gate failed.');
+  } catch (err) {
+    if (jsonMode) emitJsonError(err);
+    else print.error(`Quality gate failed to run: ${err.message}`);
+    process.exitCode = resolveExitCode(err);
+  }
+}
+
 async function runApi67Scan(options) {
   const jsonMode = !!options.json;
   try {
@@ -252,8 +295,18 @@ export function registerQualityCommand(program) {
     .option('--apexguru', 'Run only the ApexGuru org-side analysis check (license/edition-gated; degrades to skipped, never an error)')
     .option('--skip-apexguru', 'Skip the additive ApexGuru org-side check during analyzer runs')
     .option('--org <alias>', 'Target org for the ApexGuru check (defaults to defaultOrg from .sfdt/config.json)')
-    .option('--json', 'Emit structured JSON to stdout (only honoured with --api67 / --test-hints / --apexguru)')
+    .option('--gate', 'Delta quality gate: run Code Analyzer on the files changed against --base and fail only on violations new against the baseline')
+    .option('--base <ref>', 'With --gate: base git ref for the changed files (default origin/<defaultBranch>)')
+    .option('--baseline <file>', `With --gate: baseline file inside the project (default ${DEFAULT_BASELINE})`)
+    .option('--update-baseline', 'With --gate: write the current violations to the baseline (a full scan when --base is not given)')
+    .option('--severity-threshold <n>', `With --gate: fail on new violations of this severity or worse, 1 (Critical) to 5 (Info) (default ${DEFAULT_SEVERITY_THRESHOLD})`)
+    .option('--pr-comment', 'With --gate: post the summary as one PR comment, updated per run (GitHub, GitLab, Azure DevOps, Bitbucket)')
+    .option('--json', 'Emit structured JSON to stdout (only honoured with --api67 / --test-hints / --apexguru / --gate)')
     .action(async (options) => {
+      if (options.gate) {
+        await runGate(options);
+        return;
+      }
       if (options.api67) {
         await runApi67Scan(options);
         return;

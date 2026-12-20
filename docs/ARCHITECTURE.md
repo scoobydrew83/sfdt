@@ -406,6 +406,10 @@ Publishing is **CI-first** (`.github/workflows/ci.yml`); humans merge, CI ships:
   `GITHUB_TOKEN`-created release does not re-trigger workflows) to build the multi-arch GHCR
   image; a best-effort step bumps the Homebrew tap formula (needs the `HOMEBREW_TAP_TOKEN`
   secret; `continue-on-error` so a cosmetic tap failure never blocks a release).
+- `docker-publish.yml` also runs **weekly on a schedule**: it rebuilds the latest published
+  `@sfdt/cli` with the current Salesforce CLI (passed as the `SF_CLI_VERSION` build argument, so
+  the layer cache misses when Salesforce ships a new CLI) and a freshly pulled base image. The
+  image carries a Java runtime and Python for Code Analyzer's Java- and Python-based engines.
 - Releases promote `develop` → `main` wholesale — CLI, flow-core, plugin, and extension versions
   move together (coupled release), which is also why the plugin's `>=` dependency is safe.
 

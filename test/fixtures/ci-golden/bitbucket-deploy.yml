@@ -9,4 +9,6 @@ pipelines:
           script:
             - npm install --global @salesforce/cli
             - echo "$SFDX_AUTH_URL" | sf org login sfdx-url --sfdx-url-stdin --alias golden-org --set-default
+            - apt-get update -qq && apt-get install -y -qq --no-install-recommends default-jre-headless python3 > /dev/null || echo "Could not install Java and Python, so Code Analyzer engines that need them will not run"
+            - npx --yes @sfdt/cli@latest quality || true
             - npx --yes @sfdt/cli@latest deploy --smart --org golden-org --delta-base "origin/$BITBUCKET_PR_DESTINATION_BRANCH" --dry-run

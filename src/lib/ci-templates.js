@@ -22,6 +22,14 @@ export const NPX_CLI = 'npx --yes @sfdt/cli@latest';
 // stable releases; pinning an exact tag also pins the CLI (cli-version: auto).
 export const ACTION_REF = 'scoobydrew83/sfdt@v0';
 
+// Container jobs (GitLab, Bitbucket) on the plain node image: install the
+// runtimes Code Analyzer v5 needs before `sfdt quality` (Java 11+ for pmd, cpd
+// and sfge; Python 3.10+ for the flow engine). The quality step is advisory,
+// so a failed install is reported and the job goes on to the validation.
+export const QUALITY_RUNTIME_SETUP =
+  '- apt-get update -qq && apt-get install -y -qq --no-install-recommends default-jre-headless python3 > /dev/null ' +
+  '|| echo "Could not install Java and Python, so Code Analyzer engines that need them will not run"';
+
 // Comment lines substituted into each template's "required secrets" header
 // block via the {{authSecretsDoc}} placeholder. {{org}} is interpolated later.
 const AUTH_SECRETS_DOC = {
@@ -40,6 +48,42 @@ const AUTH_SECRETS_DOC = {
 const AUTH_SECRET_NAMES = {
   'sfdx-url': 'SFDX_AUTH_URL',
   jwt: 'SFDX_CONSUMER_KEY, SFDX_JWT_SECRET_KEY, SFDX_USERNAME',
+};
+
+// Opt-in PR comment on the validation result (`sfdt ci init --pr-comment`):
+// what each provider's template needs so `sfdt deploy --smart --pr-comment`
+// can post. GitHub and Azure use the job's own token; GitLab's job token can
+// only read merge request notes and Bitbucket Pipelines has none for the REST
+// API, so those two need a stored token, referenced here by name only.
+export const PR_COMMENT_WIRING = {
+  github: {
+    doc: [
+      '# PR comment (--pr-comment): the validation result is posted on the pull request',
+      '# with the job token (GH_TOKEN below, pull-requests: write); no extra secret.',
+    ].join('\n'),
+    env: 'GH_TOKEN: ${{ github.token }}',
+  },
+  gitlab: {
+    doc: [
+      '# PR comment (--pr-comment): the validation result is posted as a merge request note.',
+      '#   SFDT_GITLAB_TOKEN    project or group access token with the api scope, masked',
+      '#                        (CI_JOB_TOKEN can only read merge request notes)',
+    ].join('\n'),
+  },
+  azure: {
+    doc: [
+      '# PR comment (--pr-comment): the validation result is posted as a pull request thread',
+      '# with the job token (SYSTEM_ACCESSTOKEN below). Give the project\'s build service',
+      '# "Contribute to pull requests" on this repository.',
+    ].join('\n'),
+    env: 'SYSTEM_ACCESSTOKEN: $(System.AccessToken)',
+  },
+  bitbucket: {
+    doc: [
+      '# PR comment (--pr-comment): the validation result is posted as a pull request comment.',
+      '#   SFDT_BITBUCKET_TOKEN repository access token with pull request write scope, secured',
+    ].join('\n'),
+  },
 };
 
 export function authSecretsDoc(auth) {

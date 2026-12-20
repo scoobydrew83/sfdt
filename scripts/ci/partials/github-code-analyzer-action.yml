@@ -1,0 +1,19 @@
+# Salesforce's official Code Analyzer action (opt-in: --code-analyzer-action).
+# It runs Code Analyzer v5, uploads the results as a workflow artifact, writes
+# a job summary, exposes per-severity counts as step outputs, and with a token
+# posts a pull request review. It needs the Salesforce CLI and the
+# code-analyzer plugin installed first; hosted Ubuntu runners already have the
+# Java and Python its engines need.
+- name: Install Code Analyzer
+  run: |
+    command -v sf > /dev/null || npm install --global @salesforce/cli
+    sf plugins install code-analyzer@latest
+  continue-on-error: true
+- name: Salesforce Code Analyzer (official action)
+  id: code-analyzer
+  uses: forcedotcom/run-code-analyzer@v2
+  continue-on-error: true
+  with:
+    run-arguments: --workspace . --view detail --output-file sfca_results.html --output-file sfca_results.json
+    results-artifact-name: salesforce-code-analyzer-results
+    github-token: ${{ github.token }}

@@ -9,6 +9,7 @@
 #
 # Required repository secrets (Settings > Secrets and variables > Actions):
 {{authSecretsDoc}}
+{{prCommentDoc}}
 name: SFDT Smart Deploy
 on:
   pull_request:
@@ -17,6 +18,7 @@ on:
 permissions:
   contents: read
   security-events: write
+  {{extraPermissions}}
 jobs:
   validate:
     runs-on: ubuntu-latest
@@ -35,6 +37,7 @@ jobs:
         uses: github/codeql-action/upload-sarif@v3
         with:
           sarif_file: sfdt-quality.sarif
+      {{codeAnalyzerActionSteps}}
       # args-json is a JSON *string literal* in this file, and Actions substitutes
       # ${{ }} into it before the action ever runs. A git ref may legally contain
       # a double quote (`git check-ref-format --branch 'a"b'` succeeds), which
@@ -48,9 +51,10 @@ jobs:
           BASE_REF: ${{ github.event.pull_request.base.ref }}
         run: |
           printf 'args=%s\n' "$(jq -cn --arg org '{{org}}' --arg base "origin/$BASE_REF" \
-            '["deploy","--smart","--org",$org,"--delta-base",$base,"--dry-run"]')" >> "$GITHUB_OUTPUT"
+            '["deploy","--smart","--org",$org,"--delta-base",$base,"--dry-run"{{prCommentArg}}]')" >> "$GITHUB_OUTPUT"
       - name: Smart delta validation
         uses: {{actionRef}}
+        {{prCommentStepEnv}}
         with:
           args-json: ${{ steps.sfdt-args.outputs.args }}
           auth-method: {{authMethod}}

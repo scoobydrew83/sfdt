@@ -4,6 +4,7 @@ import { loadConfig } from '../lib/config.js';
 import { query } from '../lib/org-query.js';
 import { emitJson, emitJsonError } from '../lib/output.js';
 import { resolveExitCode } from '../lib/exit-codes.js';
+import { saveSummarySnapshot } from '../lib/pr-summary.js';
 
 const BAND_COLOR = { green: chalk.green, amber: chalk.yellow, red: chalk.red, none: chalk.gray };
 
@@ -60,6 +61,8 @@ export function registerCoverageCommand(program) {
         };
 
         if (belowThreshold) process.exitCode = 1;
+        // Kept for `sfdt pr comment --type coverage` (best-effort, raw).
+        await saveSummarySnapshot(config, 'coverage', result);
 
         if (jsonMode) {
           emitJson(result, { warnings });

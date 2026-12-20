@@ -27,7 +27,7 @@ jobs:
         run: npm install --global @salesforce/cli
       {{authSteps}}
       - name: Create scratch org
-        run: sf org create scratch --definition-file {{scratchDef}} --alias sfdt-ci --duration-days 1 --set-default --wait 20
+        run: sf org create scratch {{scratchSource}} --alias sfdt-ci --duration-days 1 --set-default --wait 20
       - name: Deploy source
         run: sf project deploy start --target-org sfdt-ci --wait 30
       - name: Run Apex tests
