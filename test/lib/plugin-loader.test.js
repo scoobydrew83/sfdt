@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { Command } from 'commander';
 
 vi.mock('../../src/lib/config.js', () => ({
@@ -23,6 +23,7 @@ vi.mock('fs-extra', () => ({
 import { loadConfig } from '../../src/lib/config.js';
 import { print } from '../../src/lib/output.js';
 import fs from 'fs-extra';
+import { resetPluginDeprecationNotice } from '../../src/lib/plugin-deprecation.js';
 
 // We test the plugin-loader behaviour through its public API.
 // Actual dynamic imports of external packages are integration-level,
@@ -34,6 +35,61 @@ describe('loadPlugins', () => {
   beforeEach(() => {
     vi.resetAllMocks();
     program = new Command();
+    resetPluginDeprecationNotice();
+  });
+
+  describe('V21: deprecation notice', () => {
+    let stderr;
+    beforeEach(() => {
+      stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    });
+    afterEach(() => stderr.mockRestore());
+    const written = () => stderr.mock.calls.map((c) => String(c[0])).join('');
+
+    it('V21: names the replacement on stderr when config.plugins is set', async () => {
+      loadConfig.mockResolvedValue({
+        _projectRoot: '/project',
+        _configDir: '/project/.sfdt',
+        plugins: ['sfdt-plugin-does-not-exist'],
+      });
+      const { loadPlugins } = await import('../../src/lib/plugin-loader.js');
+      await loadPlugins(program);
+      const out = written();
+      expect(out).toMatch(/deprecated/i);
+      expect(out).toContain('sf dev generate plugin');
+      expect(out).toContain('sf plugins link');
+      expect(out).toContain('a future release');
+      expect(out).toMatch(/per user, not per project/);
+      expect(out).toContain('every developer and every CI runner');
+      expect(out).toContain('allowlist');
+      expect(out).toContain('@salesforce/plugin-dev');
+      expect(out).not.toMatch(/\d+\.\d+\.\d+/);
+    });
+
+    it('V21: also warns when pluginOptions.autoDiscover is on', async () => {
+      fs.pathExists.mockResolvedValue(false);
+      loadConfig.mockResolvedValue({
+        _projectRoot: '/project',
+        _configDir: '/project/.sfdt',
+        plugins: [],
+        pluginOptions: { autoDiscover: true },
+      });
+      const { loadPlugins } = await import('../../src/lib/plugin-loader.js');
+      await loadPlugins(program);
+      expect(written()).toContain('sf plugins link');
+    });
+
+    it('V21: stays silent when no plugin feature is used', async () => {
+      loadConfig.mockResolvedValue({
+        _projectRoot: '/project',
+        _configDir: '/project/.sfdt',
+        plugins: [],
+        pluginOptions: { autoDiscover: false },
+      });
+      const { loadPlugins } = await import('../../src/lib/plugin-loader.js');
+      await loadPlugins(program);
+      expect(written()).toBe('');
+    });
   });
 
   it('returns early without error when not in an sfdt project', async () => {

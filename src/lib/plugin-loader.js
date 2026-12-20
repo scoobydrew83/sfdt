@@ -20,6 +20,7 @@ import { createRequire } from 'module';
 import { pathToFileURL } from 'url';
 import { loadConfig } from './config.js';
 import { print } from './output.js';
+import { warnPluginDeprecated } from './plugin-deprecation.js';
 
 /**
  * True for npm package specifiers (`pkg`, `@org/pkg`, `pkg/sub/path`), false for
@@ -54,6 +55,12 @@ export async function loadPlugins(program) {
   const configDir = config._configDir;
 
   const sources = [];
+
+  // Deprecated: tell users of the bespoke plugin system where to go instead.
+  const usesPlugins =
+    (Array.isArray(config.plugins) && config.plugins.some((p) => typeof p === 'string' && p.trim())) ||
+    config.pluginOptions?.autoDiscover === true;
+  if (usesPlugins) warnPluginDeprecated('config.plugins / pluginOptions');
 
   // ── 1. Explicit packages from config.plugins ──────────────────────────────
   // Package names only. `require.resolve` accepts relative and absolute paths,

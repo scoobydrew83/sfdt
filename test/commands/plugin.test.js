@@ -34,6 +34,7 @@ import fs from 'fs-extra';
 import inquirer from 'inquirer';
 import { execa } from 'execa';
 import { print } from '../../src/lib/output.js';
+import { resetPluginDeprecationNotice } from '../../src/lib/plugin-deprecation.js';
 import { registerPluginCommand } from '../../src/commands/plugin.js';
 
 function createProgram() {
@@ -46,6 +47,7 @@ function createProgram() {
 beforeEach(() => {
   vi.resetAllMocks();
   process.exitCode = undefined;
+  resetPluginDeprecationNotice();
 
   // Defaults: target folder does not exist
   fs.pathExists.mockResolvedValue(false);
@@ -64,6 +66,25 @@ beforeEach(() => {
 });
 
 describe('plugin create command', () => {
+  it('V21: prints the deprecation notice naming the sf replacement and still scaffolds', async () => {
+    const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    try {
+      await createProgram().parseAsync(['node', 'sfdt', 'plugin', 'create', 'sfdt-plugin-x']);
+      const out = stderr.mock.calls.map((c) => String(c[0])).join('');
+      expect(out).toMatch(/deprecated/i);
+      expect(out).toContain('sf dev generate plugin');
+      expect(out).toContain('sf plugins link');
+      expect(out).toContain('a future release');
+      expect(out).toMatch(/per user, not per project/);
+      expect(out).toContain('every developer and every CI runner');
+      expect(out).toContain('allowlist');
+      expect(out).toContain('@salesforce/plugin-dev');
+      expect(fs.writeJson).toHaveBeenCalledTimes(1);
+    } finally {
+      stderr.mockRestore();
+    }
+  });
+
   it('scaffolds plugin project files successfully when positional name is passed', async () => {
     // Resolve description/author via prompts
     inquirer.prompt.mockResolvedValue({
