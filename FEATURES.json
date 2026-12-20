@@ -481,8 +481,8 @@
       "steps": [
         "V21: npx vitest run -t \"V21:\" (for a test that lives in a workspace: npm run test -w <workspace> -- -t \"V21:\") runs at least one test and passes"
       ],
-      "passes": false,
-      "evidence": ""
+      "passes": true,
+      "evidence": "2026-12-19: verified on branch claude/build-x13-plugin-system at 268034b5188ed88c2a42abf15922f8b3257ffa9d by an independent verifier (round 3). V21: env -u SFDX_AUTH_URL npx vitest run -t \"V21:\" test/lib/plugin-loader.test.js test/commands/plugin.test.js: 4 passed on the branch; with the new module stubbed, 3 of the 4 fail on develop because no notice is printed. npm test 6641 passed; lint, check:all-contracts and build:plugin pass. Notice text checked against Salesforce CLI 2.161.16 sources; plugin create and both loading paths still work."
     },
     {
       "id": "F-X14",

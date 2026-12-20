@@ -297,6 +297,8 @@ The pre-built `gui/dist/` is included in the published npm package so end users 
 
 ## Plugin Architecture
 
+> **Deprecated.** The sfdt plugin system (`sfdt plugin create`, `plugins` and `pluginOptions` in `.sfdt/config.json`) is deprecated and will be removed in a future release. It keeps working until then and prints a notice on stderr. Build an sf plugin instead: scaffold it with `sf dev generate plugin` (the first run installs `@salesforce/plugin-dev`) and install it for local use with `sf plugins link`. One real difference: sf plugins are installed per user, not per project, so every developer and every CI runner must install or link the plugin. `sf plugins install` asks for confirmation before it installs an unsigned plugin that is not on the sf allowlist, and an unanswered prompt cancels the install after 30 seconds, so CI should add the plugin to the allowlist before installing it with `sf plugins trust allowlist add --name <npm-package-name>`. That command writes `unsignedPluginAllowList.json` in the user's sf config directory: `$SF_CONFIG_DIR` if set, otherwise `$XDG_CONFIG_HOME/sf` if that is set, otherwise `~/.config/sf` on Linux and macOS or `%LOCALAPPDATA%\sf` on Windows. `sf plugins link` does no signature check. (Checked against Salesforce CLI 2.161.16.)
+
 Extend sfdt with custom subcommands by creating a plugin.
 
 ### npm package plugin

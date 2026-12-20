@@ -34,3 +34,6 @@
 {"type":"verdict","timestamp":"2026-12-18T06:38:14.661Z","status":"fail","summary":{"phase":"N11 Small MCP safety fixes","verdict":"FAIL","criteriaCount":3}}
 {"type":"verdict","timestamp":"2026-12-18T06:51:11.912Z","status":"fail","summary":{"phase":"N11 Small MCP safety fixes","verdict":"FAIL","criteriaCount":3}}
 {"type":"verdict","timestamp":"2026-12-18T07:43:10.675Z","status":"pass","summary":{"phase":"N11 Small MCP safety fixes","verdict":"PASS","criteriaCount":3}}
+{"type":"verdict","timestamp":"2026-12-19T17:51:22.721Z","status":"fail","summary":{"phase":"X13 Retire the bespoke plugin system","verdict":"FAIL","criteriaCount":1}}
+{"type":"verdict","timestamp":"2026-12-19T18:01:15.579Z","status":"fail","summary":{"phase":"X13 Retire the bespoke plugin system","verdict":"FAIL","criteriaCount":1}}
+{"type":"verdict","timestamp":"2026-12-19T18:11:39.117Z","status":"pass","summary":{"phase":"X13 Retire the bespoke plugin system","verdict":"PASS","criteriaCount":1}}

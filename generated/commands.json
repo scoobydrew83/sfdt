@@ -4130,7 +4130,7 @@
             "plugin",
             "create"
           ],
-          "description": "Scaffold a new sfdt CLI plugin project",
+          "description": "Scaffold a new sfdt CLI plugin project (deprecated: use `sf dev generate plugin`)",
           "aliases": [],
           "hidden": false,
           "arguments": [
