@@ -401,8 +401,8 @@
         "U072: npx vitest run -t \"U072:\" (for a test that lives in a workspace: npm run test -w <workspace> -- -t \"U072:\") runs at least one test and passes",
         "G17: npx vitest run -t \"G17:\" (for a test that lives in a workspace: npm run test -w <workspace> -- -t \"G17:\") runs at least one test and passes"
       ],
-      "passes": false,
-      "evidence": ""
+      "passes": true,
+      "evidence": "2026-12-19: verified on branch claude/build-x8-ci-distribution at 1ad5b906759edf531b2353f6a61d3169bd03d8c0 by an independent verifier (round 3, after two review fixes; round 2 passed at 42e8f69). Tests passed on the branch with npx vitest run -t \"<ID>:\": U070 4, U073 1, U071 4, U056 13, U057 35, U058 7, U074 3, U072 15, G17 26; each id's tests fail on develop or cannot load there because they import modules the item adds (U056, G17, part of U057: read instead). Test files: test/commands/ci.test.js, test/lib/pr-comment.test.js, test/commands/pr-hosts.test.js, test/lib/github-pr.test.js, test/lib/pr-summary.test.js, test/docker-image.test.js, test/lib/quality-gate-rename.test.js, test/lib/quality-gate-package-dirs.test.js and others. npm test 6745 passed; lint, check:all-contracts and build:plugin pass."
     },
     {
       "id": "F-X9",

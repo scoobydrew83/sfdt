@@ -22,3 +22,9 @@ steps:
     env:
       SLACK_WEBHOOK_URL: $(SLACK_WEBHOOK_URL)
       TEAMS_WEBHOOK_URL: $(TEAMS_WEBHOOK_URL)
+  - script: npx --yes @sfdt/cli@latest audit all --org golden-org --notify --json
+    displayName: Run org audit
+    condition: always()
+    env:
+      SLACK_WEBHOOK_URL: $(SLACK_WEBHOOK_URL)
+      TEAMS_WEBHOOK_URL: $(TEAMS_WEBHOOK_URL)

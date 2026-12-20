@@ -24,6 +24,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **`sfdt pr comment --type ...` and `sfdt deploy --smart --pr-comment` update one comment per run**
+  (U057) instead of adding a new comment each time. Pass `--no-sticky` to `sfdt pr comment` for the
+  old behaviour. Only a comment the posting identity wrote, whose body starts with the hidden
+  marker, is updated; a comment by anyone else (even one that quotes the marker) is never edited,
+  and when the posting identity cannot be read a new comment is posted instead.
 - **MCP `sfdt_notify` now requires `confirmExecution: true`** (U161). It sends an org snapshot to
   external channels (Slack, Teams, Google Chat, email, webhook), so it is gated like `sfdt_pr_comment`;
   without it the tool returns an error and nothing is sent. Callers that did not pass the flag must
@@ -54,6 +59,65 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **The sfdt Docker image carries Java and Python** (U073), so `sfdt quality` can run Code
+  Analyzer's pmd, cpd and sfge engines (Java 11 or later) and its flow engine (Python 3.10 or
+  later) inside the image and in GitLab and Bitbucket jobs that use `--runner docker`.
+- **GitLab and Bitbucket `deploy` pipelines install Java and Python for the quality step** (U070).
+  With the default `npx` runner the job image is `node`, which has no Java, so Code Analyzer's pmd,
+  cpd and sfge engines could not run and the advisory step hid it. `sfdt ci init` now adds an
+  `apt-get install default-jre-headless python3` line before `sfdt quality`; with `--runner docker`
+  the sfdt image provides both.
+- **`sfdt ci init --code-analyzer-action`** (U071). GitHub `deploy` workflows can also run
+  Salesforce's official `forcedotcom/run-code-analyzer@v2` action beside sfdt's own SARIF upload:
+  job summary, per-severity step outputs, a results artifact and a pull request review. The step
+  installs the `code-analyzer` plugin first and adds `pull-requests: write` to the workflow
+  permissions. Without the flag the generated workflow is unchanged.
+- **`sfdt ci init --type scratch --snapshot <name>`** (U072) creates the pipeline's scratch org from
+  a Dev Hub snapshot instead of the definition file (the Salesforce CLI refuses a snapshot together
+  with the edition, features and settings a definition file sets, so none is passed, and
+  `--definition-file` with `--snapshot` is refused). It is optional; without it the pipeline is
+  unchanged. Generated JWT logins
+  now set `SF_SKIP_SCRATCH_ORG_CHECK=true`, which skips the Salesforce CLI's post-login scratch org
+  check (the org a pipeline logs in to is never a scratch org) for a faster login.
+- **PR comments on GitLab, Azure DevOps and Bitbucket** (U056). `sfdt pr comment`, `deploy --smart
+  --pr-comment` and `agent-test --pr-comment` now post on the four git hosts `sfdt ci init` supports:
+  GitHub through `gh` as before, GitLab merge request notes (`SFDT_GITLAB_TOKEN`, since
+  `CI_JOB_TOKEN` cannot write notes), Azure DevOps pull request threads (the job's
+  `System.AccessToken`) and Bitbucket Cloud pull request comments (`SFDT_BITBUCKET_TOKEN`). The host
+  is detected from the CI job or chosen with `--host`. Bodies are redacted, only `https` API URLs
+  are used, redirects are refused, and errors carry the HTTP status only.
+- **Deploy, test, coverage and quality PR summaries, one comment per type** (U057). `sfdt pr comment
+  --type` now also takes `deploy` (saved by every `sfdt deploy --smart` run), `test` (the newest
+  `sf apex run test --json` result, with the parallel batches of one `sfdt test` run added up and
+  any unreadable batch named, never reported as passed), `coverage` (saved by `sfdt coverage`) and `quality` (saved by
+  `sfdt quality --gate`). A `--type` comment and the `deploy --smart --pr-comment` comment are
+  sticky: the next run updates the comment instead of adding one. `--sticky-key` makes a `--body` or
+  `--file` comment sticky, and `--no-sticky` restores one new comment per run. MCP `sfdt_pr_comment`
+  takes the new types. A relative `logDir` is read and written under the project root, where
+  `sfdt test` writes its results, whatever directory the command runs from.
+- **`sfdt quality --gate`: a delta quality gate** (G17). It runs Code Analyzer v5 on the files changed
+  against `--base` inside the package directories, compares the violations with a committed baseline
+  (`.sfdt/quality-baseline.json`, written with `--update-baseline`, whose summary says the baseline
+  was updated rather than "passed") and fails only on violations
+  that are new and at or above `--severity-threshold` (default 3, Moderate). Violations match on
+  engine, rule, file and message, so moved code is not new, and a renamed file's baseline entries
+  follow it to the new path. A scan that cannot run fails the gate. Package directories written as
+  `./force-app`, `force-app/`, `.\force-app` or `.` match the changed files, a project in a
+  subdirectory of its git repository reads only its own changes, and a package directory outside
+  the project root is refused instead of skipped.
+  The result is joined with the Flow findings of the changed flows and the latest Apex test coverage
+  in `logs/quality-gate-latest.json`; `--pr-comment` (or `sfdt pr comment --type quality`) posts it
+  on GitHub, GitLab, Azure DevOps or Bitbucket.
+- **`sfdt ci init --type deploy --pr-comment`** (U058). The generated validation pipeline posts its
+  result on the pull request through `sfdt deploy --smart --pr-comment`, with the wiring each provider
+  needs: the job token on GitHub (`GH_TOKEN`, `pull-requests: write`) and Azure DevOps
+  (`SYSTEM_ACCESSTOKEN`), and a documented `SFDT_GITLAB_TOKEN` or `SFDT_BITBUCKET_TOKEN` variable on
+  GitLab and Bitbucket. Off by default. On GitHub the PR number now comes from `GITHUB_REF` in
+  pull request workflows, where the checkout is a detached merge commit.
+- **The sfdt Docker image is rebuilt weekly** (U074). A scheduled run of the publish workflow
+  rebuilds the latest published release with the current Salesforce CLI, which Salesforce ships
+  weekly and supports only in its latest version. The CLI version is a build argument
+  (`SF_CLI_VERSION`), so a new CLI release is never hidden behind a cached layer.
 - **`sfdt doctor` checks what sfdt depends on.** It now probes the `sf` capabilities sfdt relies
   on (`sf org auth show-access-token`, `sf agent test run`, the Code Analyzer v5 plugin) by listing
   them, without installing or running anything, and warns with the fix when one is missing. When

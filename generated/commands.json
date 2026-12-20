@@ -132,7 +132,7 @@
           "name": "prComment",
           "required": false,
           "default": null,
-          "description": "Post the smart-deploy delta + outcome to the current PR (via gh)"
+          "description": "Post the smart-deploy delta + outcome to the current PR (GitHub, GitLab, Azure DevOps or Bitbucket; one comment, updated per run)"
         },
         {
           "flags": "--agent",
@@ -955,11 +955,53 @@
           "description": "Target org for the ApexGuru check (defaults to defaultOrg from .sfdt/config.json)"
         },
         {
+          "flags": "--gate",
+          "name": "gate",
+          "required": false,
+          "default": null,
+          "description": "Delta quality gate: run Code Analyzer on the files changed against --base and fail only on violations new against the baseline"
+        },
+        {
+          "flags": "--base <ref>",
+          "name": "base",
+          "required": false,
+          "default": null,
+          "description": "With --gate: base git ref for the changed files (default origin/<defaultBranch>)"
+        },
+        {
+          "flags": "--baseline <file>",
+          "name": "baseline",
+          "required": false,
+          "default": null,
+          "description": "With --gate: baseline file inside the project (default .sfdt/quality-baseline.json)"
+        },
+        {
+          "flags": "--update-baseline",
+          "name": "updateBaseline",
+          "required": false,
+          "default": null,
+          "description": "With --gate: write the current violations to the baseline (a full scan when --base is not given)"
+        },
+        {
+          "flags": "--severity-threshold <n>",
+          "name": "severityThreshold",
+          "required": false,
+          "default": null,
+          "description": "With --gate: fail on new violations of this severity or worse, 1 (Critical) to 5 (Info) (default 3)"
+        },
+        {
+          "flags": "--pr-comment",
+          "name": "prComment",
+          "required": false,
+          "default": null,
+          "description": "With --gate: post the summary as one PR comment, updated per run (GitHub, GitLab, Azure DevOps, Bitbucket)"
+        },
+        {
           "flags": "--json",
           "name": "json",
           "required": false,
           "default": null,
-          "description": "Emit structured JSON to stdout (only honoured with --api67 / --test-hints / --apexguru)"
+          "description": "Emit structured JSON to stdout (only honoured with --api67 / --test-hints / --apexguru / --gate)"
         }
       ],
       "subcommands": [],
@@ -4330,6 +4372,27 @@
               "description": "Scratch org definition file for --type scratch (defaults to config scratch.definitionFile)"
             },
             {
+              "flags": "--code-analyzer-action",
+              "name": "codeAnalyzerAction",
+              "required": false,
+              "default": null,
+              "description": "GitHub deploy only: also run Salesforce's official Code Analyzer action (forcedotcom/run-code-analyzer@v2: PR review, job summary, severity outputs) beside the sfdt SARIF upload"
+            },
+            {
+              "flags": "--snapshot <name>",
+              "name": "snapshot",
+              "required": false,
+              "default": null,
+              "description": "Scratch only: create the scratch org from this Dev Hub snapshot instead of the definition file (sf org create scratch --snapshot); optional"
+            },
+            {
+              "flags": "--pr-comment",
+              "name": "prComment",
+              "required": false,
+              "default": null,
+              "description": "Deploy only: post the validation result on the pull request (sfdt deploy --smart --pr-comment), with the token wiring each provider needs"
+            },
+            {
               "flags": "--node <version>",
               "name": "node",
               "required": false,
@@ -4388,7 +4451,7 @@
       "path": [
         "pr"
       ],
-      "description": "Pull-request helpers (post deploy/monitor/audit results as comments)",
+      "description": "Pull-request helpers (post deploy/monitor/audit results as comments on GitHub, GitLab, Azure DevOps or Bitbucket)",
       "aliases": [],
       "hidden": false,
       "arguments": [],
@@ -4410,7 +4473,7 @@
               "name": "type",
               "required": false,
               "default": "monitor",
-              "description": "Render the latest snapshot: audit | monitor"
+              "description": "Render the latest result: monitor | audit | deploy | test | coverage | quality"
             },
             {
               "flags": "--body <text>",
@@ -4431,7 +4494,28 @@
               "name": "pr",
               "required": false,
               "default": null,
-              "description": "Target PR number or URL (defaults to the current branch PR)"
+              "description": "Target PR / merge request number (defaults to the current branch PR, or the CI job's own)"
+            },
+            {
+              "flags": "--host <name>",
+              "name": "host",
+              "required": false,
+              "default": null,
+              "description": "Git host: github | gitlab | azure | bitbucket (default: detected from the CI job, else github via gh)"
+            },
+            {
+              "flags": "--sticky-key <key>",
+              "name": "stickyKey",
+              "required": false,
+              "default": null,
+              "description": "Keep one comment for this key: update it on the next run instead of adding one (default for --type: the type)"
+            },
+            {
+              "flags": "--no-sticky",
+              "name": "sticky",
+              "required": false,
+              "default": null,
+              "description": "Always add a new comment"
             },
             {
               "flags": "--json",

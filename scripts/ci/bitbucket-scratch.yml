@@ -18,7 +18,7 @@ pipelines:
           script:
             {{cliSetup}}
             {{authSteps}}
-            - sf org create scratch --definition-file {{scratchDef}} --alias sfdt-ci --duration-days 1 --set-default --wait 20
+            - sf org create scratch {{scratchSource}} --alias sfdt-ci --duration-days 1 --set-default --wait 20
             - sf project deploy start --target-org sfdt-ci --wait 30
             - sf apex run test --target-org sfdt-ci --test-level RunLocalTests --code-coverage --result-format human --wait 30
             {{lwcTestSteps}}

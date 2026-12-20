@@ -37,3 +37,6 @@
 {"type":"verdict","timestamp":"2026-12-19T17:51:22.721Z","status":"fail","summary":{"phase":"X13 Retire the bespoke plugin system","verdict":"FAIL","criteriaCount":1}}
 {"type":"verdict","timestamp":"2026-12-19T18:01:15.579Z","status":"fail","summary":{"phase":"X13 Retire the bespoke plugin system","verdict":"FAIL","criteriaCount":1}}
 {"type":"verdict","timestamp":"2026-12-19T18:11:39.117Z","status":"pass","summary":{"phase":"X13 Retire the bespoke plugin system","verdict":"PASS","criteriaCount":1}}
+{"type":"verdict","timestamp":"2026-12-19T17:31:48.942Z","status":"fail","summary":{"phase":"X8 CI and distribution","verdict":"FAIL","criteriaCount":9}}
+{"type":"verdict","timestamp":"2026-12-19T18:27:21.536Z","status":"pass","summary":{"phase":"X8 CI and distribution","verdict":"PASS","criteriaCount":9}}
+{"type":"verdict","timestamp":"2026-12-19T19:03:12.198Z","status":"pass","summary":{"phase":"X8 CI and distribution","verdict":"PASS","criteriaCount":9}}

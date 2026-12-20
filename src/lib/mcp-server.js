@@ -255,13 +255,13 @@ export const TOOLS = [
   },
   {
     name: 'sfdt_pr_comment',
-    description: 'Post the latest audit or monitor snapshot to the current pull request as a markdown comment (via the gh CLI).',
+    description: 'Post the latest audit, monitor, deploy, test, coverage or quality-gate result to the current pull request as one markdown comment per type, updated on each run (GitHub via the gh CLI; GitLab, Azure DevOps and Bitbucket from inside their CI jobs).',
     inputSchema: {
       type: 'object',
       properties: {
-        type: { type: 'string', enum: ['audit', 'monitor'], description: 'Which snapshot to post (default: monitor).' },
+        type: { type: 'string', enum: ['audit', 'monitor', 'deploy', 'test', 'coverage', 'quality'], description: 'Which result to post (default: monitor). deploy, test, coverage and quality render what sfdt deploy --smart, sfdt test, sfdt coverage and sfdt quality --gate saved.' },
         pr: { type: 'string', description: 'PR number in the current repository (defaults to the current branch PR). A URL is refused — it could name another repository.' },
-        confirmExecution: { type: 'boolean', description: 'Required. Posting publishes an org snapshot to GitHub under your identity.' }
+        confirmExecution: { type: 'boolean', description: 'Required. Posting publishes an org snapshot to the pull request under your identity or CI token.' }
       },
       required: ['confirmExecution']
     },
@@ -1961,9 +1961,10 @@ export class SfdtMcpServer {
 
       case 'sfdt_pr_comment': {
         if (!args.confirmExecution) {
-          throw new Error('Posting a PR comment publishes an org snapshot to GitHub under your identity. Pass confirmExecution: true.');
+          throw new Error('Posting a PR comment publishes an org snapshot to the pull request under your identity or CI token. Pass confirmExecution: true.');
         }
-        const type = args.type === 'audit' ? 'audit' : 'monitor';
+        const PR_COMMENT_TYPES = ['audit', 'monitor', 'deploy', 'test', 'coverage', 'quality'];
+        const type = PR_COMMENT_TYPES.includes(args.type) ? args.type : 'monitor';
         const cliArgs = ['pr', 'comment', '--type', type, '--json'];
         if (args.pr) cliArgs.push('--pr', String(args.pr));
         const { exitCode, stdout, stderr } = await this.#runCliCommand(cliArgs, { SFDT_NON_INTERACTIVE: 'true' });

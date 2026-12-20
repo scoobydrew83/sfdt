@@ -14,6 +14,8 @@ import {
   injectBlock,
   loadPartial,
   commentBlock,
+  QUALITY_RUNTIME_SETUP,
+  PR_COMMENT_WIRING,
 } from '../lib/ci-templates.js';
 import {
   CI_PROVIDERS,
@@ -53,6 +55,7 @@ const TEMPLATE_VALUE_RULES = {
   scratchDef: { re: /^[A-Za-z0-9][A-Za-z0-9._/-]*$/, max: 255, what: 'a file path', flag: '--definition-file', key: 'scratch.definitionFile' },
   nodeVersion: { re: /^[0-9]+(\.[0-9]+)*$/, max: 20, what: 'a Node version', flag: '--node' },
   cron: { re: /^[-0-9*/, \t]+$/, max: 100, what: 'a cron expression', flag: '--cron' },
+  snapshot: { re: /^[A-Za-z][A-Za-z0-9_]*$/, max: 80, what: 'a scratch org snapshot name', flag: '--snapshot' },
 };
 
 /**
@@ -191,11 +194,53 @@ export async function generateCi(options) {
   if (template.includes('{{qualitySteps}}')) {
     template = injectBlock(template, 'qualitySteps', await loadPartial(`${provider}-quality`));
   }
+  if (template.includes('{{qualityRuntime}}')) {
+    // Code Analyzer's pmd, cpd and sfge engines need Java and its flow engine
+    // needs Python. The node image has neither guaranteed; the sfdt image ships
+    // both, so the docker runner needs nothing here.
+    template = injectBlock(template, 'qualityRuntime', runner === 'docker' ? '' : QUALITY_RUNTIME_SETUP);
+  }
+  if (options.snapshot && type !== 'scratch') {
+    throw new Error('--snapshot is only supported for --type scratch');
+  }
+  // The Salesforce CLI refuses a snapshot together with a definition file that
+  // sets edition, features, orgPreferences, settingsPath, releaseVersion or
+  // sourceOrg (which a standard definition file does), so a snapshot pipeline
+  // passes no definition file. Naming one explicitly as well is a conflict.
+  if (options.snapshot && options.definitionFile) {
+    throw new Error(
+      '--snapshot and --definition-file cannot be combined: the org is created from the snapshot alone (the Salesforce CLI refuses a snapshot with edition, features or settings from a definition file)',
+    );
+  }
+
+  // Opt-in: Salesforce's official Code Analyzer action beside sfdt's own SARIF
+  // upload. Only the GitHub deploy templates carry a quality step.
+  const extraPermissions = new Set();
+  if (options.codeAnalyzerAction) {
+    if (!template.includes('{{codeAnalyzerActionSteps}}')) {
+      throw new Error('--code-analyzer-action is only supported for --provider github --type deploy (the templates with a quality step)');
+    }
+    template = injectBlock(template, 'codeAnalyzerActionSteps', await loadPartial('github-code-analyzer-action'));
+    // The action's pull request review needs this.
+    extraPermissions.add('pull-requests: write');
+  }
+  template = injectBlock(template, 'codeAnalyzerActionSteps', '');
+
+  // Opt-in: post the validation result on the PR (deploy pipelines only).
+  if (options.prComment && type !== 'deploy') {
+    throw new Error('--pr-comment is only supported for --type deploy');
+  }
+  const wiring = options.prComment ? PR_COMMENT_WIRING[provider] : null;
+  template = injectBlock(template, 'prCommentDoc', wiring ? wiring.doc : '');
+  template = injectBlock(template, 'prCommentEnv', wiring?.env ?? '');
+  template = injectBlock(template, 'prCommentStepEnv', wiring?.env ? `env:\n  ${wiring.env}` : '');
+  if (wiring && provider === 'github') extraPermissions.add('pull-requests: write');
   if (template.includes('{{cliSetup}}')) {
     // The sfdt image ships the Salesforce CLI — nothing to install per run.
     const setup = runner === 'docker' ? '' : '- npm install --global @salesforce/cli';
     template = injectBlock(template, 'cliSetup', setup);
   }
+  template = injectBlock(template, 'extraPermissions', [...extraPermissions].join('\n'));
   if (template.includes('{{lwcTestSteps}}')) {
     let lwcSteps = await loadPartial(`${provider}-lwc-test`);
     const lwc = config
@@ -221,9 +266,15 @@ export async function generateCi(options) {
     authMethod: auth,
     // Scratch templates authenticate the Dev Hub, everything else a target org.
     setDefaultFlag: type === 'scratch' ? '--set-default-dev-hub' : '--set-default',
+    snapshot: options.snapshot || undefined,
   };
 
   assertSafeTemplateValues(vars);
+  // Optional, and validated above: create the scratch org from a snapshot
+  // alone, or else from the project's definition file.
+  vars.scratchSource = vars.snapshot ? `--snapshot ${vars.snapshot}` : `--definition-file ${vars.scratchDef}`;
+  vars.prCommentFlag = options.prComment ? ' --pr-comment' : '';
+  vars.prCommentArg = options.prComment ? ',"--pr-comment"' : '';
   const content = interpolate(template, vars);
 
   return { provider, type, auth, runner, content, orgMissing, org };
@@ -288,6 +339,9 @@ export function registerCiCommand(program) {
     .option('--environment <name>', 'Approval environment for a release workflow (default: config ci.environment or production)')
     .option('--delta-base <ref>', 'Base git ref for smart-deploy delta (release: fallback when no tag exists; default HEAD~1)')
     .option('--definition-file <path>', 'Scratch org definition file for --type scratch (defaults to config scratch.definitionFile)')
+    .option('--code-analyzer-action', "GitHub deploy only: also run Salesforce's official Code Analyzer action (forcedotcom/run-code-analyzer@v2: PR review, job summary, severity outputs) beside the sfdt SARIF upload")
+    .option('--snapshot <name>', 'Scratch only: create the scratch org from this Dev Hub snapshot instead of the definition file (sf org create scratch --snapshot); optional')
+    .option('--pr-comment', 'Deploy only: post the validation result on the pull request (sfdt deploy --smart --pr-comment), with the token wiring each provider needs')
     .option('--node <version>', 'Node.js version for the CI runner (@sfdt/cli requires >= 22.15)', '22')
     .option('--out <path>', 'Output file path (defaults to the provider convention)')
     .option('--print', 'Print to stdout instead of writing a file')

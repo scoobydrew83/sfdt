@@ -8,5 +8,6 @@ pipelines:
             - npm install --global @salesforce/cli
             - echo "$SFDX_AUTH_URL" | sf org login sfdx-url --sfdx-url-stdin --alias golden-org --set-default
             - npx --yes @sfdt/cli@latest monitor all --org golden-org --backup --notify --json
+            - npx --yes @sfdt/cli@latest audit all --org golden-org --notify --json
           artifacts:
             - logs/monitor-latest.json

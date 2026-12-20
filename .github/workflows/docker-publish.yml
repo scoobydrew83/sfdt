@@ -5,6 +5,10 @@ name: Docker Publish
 # - On every published GitHub Release tagged `v*` (a CLI release), builds that tag.
 # - On manual dispatch, builds the current branch (use this to (re)publish a
 #   specific version, e.g. after a Dockerfile fix that didn't ride a version bump).
+# - Weekly on a schedule, rebuilds the latest published sfdt release so the
+#   bundled Salesforce CLI and the base image track their own releases.
+#   Salesforce ships a CLI release every week and supports only the current
+#   one; without this the image keeps the CLI of the last sfdt release.
 #
 # Split out of ci.yml so it can be re-run on demand — a build failure no longer
 # requires a fresh version bump to retry.
@@ -12,6 +16,10 @@ name: Docker Publish
 on:
   release:
     types: [published]
+  # Thursday 06:23 UTC: the day after Salesforce's usual Wednesday promotion of
+  # a new stable CLI.
+  schedule:
+    - cron: '23 6 * * 4'
   workflow_dispatch:
     inputs:
       version:
@@ -62,6 +70,10 @@ jobs:
         run: |
           if [ "${GITHUB_EVENT_NAME}" = "release" ]; then
             VERSION="${RELEASE_TAG#v}"
+          elif [ "${GITHUB_EVENT_NAME}" = "schedule" ]; then
+            # The weekly rebuild republishes what users already run: the latest
+            # published release, not the (possibly unreleased) branch version.
+            VERSION="$(npm view @sfdt/cli version)"
           elif [ -n "${INPUT_VERSION}" ]; then
             VERSION="${INPUT_VERSION}"
           else
@@ -73,6 +85,15 @@ jobs:
           fi
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "Publishing image version ${VERSION}"
+          # The current Salesforce CLI, passed to the build as SF_CLI_VERSION.
+          # A cached `@latest` layer would never change; a version that moves
+          # with each CLI release makes the layer cache miss when it should.
+          SF_CLI_VERSION="$(npm view @salesforce/cli version)"
+          if ! printf '%s' "${SF_CLI_VERSION}" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "Refusing to build: unexpected Salesforce CLI version '${SF_CLI_VERSION}'"; exit 1
+          fi
+          echo "sf_cli_version=${SF_CLI_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "Bundling Salesforce CLI ${SF_CLI_VERSION}"
 
       # The image installs from the public registry, and `publish` runs seconds
       # earlier in the same workflow — npm's own output says the package "may
@@ -129,8 +150,11 @@ jobs:
           context: .
           platforms: linux/amd64,linux/arm64
           push: true
+          # Pull the base image fresh so OS fixes in node:22-slim ride along.
+          pull: true
           build-args: |
             VERSION=${{ steps.ver.outputs.version }}
+            SF_CLI_VERSION=${{ steps.ver.outputs.sf_cli_version }}
           tags: |
             ${{ env.IMAGE }}:${{ steps.ver.outputs.version }}
             ${{ env.IMAGE }}:latest

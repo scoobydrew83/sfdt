@@ -248,7 +248,7 @@ sfdt deploy --smart --ai-fix                     # analyse failures with the edi
 | `--delta-base <ref>` | Git ref to diff from (the base of the delta) |
 | `--delta-head <ref>` | Git ref to diff to (the head of the delta) |
 | `--prod` | Treat the target as production: never downgrade the test level |
-| `--pr-comment` | Decorate the current PR with the computed delta and the deploy outcome |
+| `--pr-comment` | Decorate the current PR with the computed delta and the deploy outcome, on GitHub, GitLab, Azure DevOps or Bitbucket (see [`sfdt pr comment`](#sfdt-pr-comment) for the token each host needs). It is one comment, updated on every run (the sticky `deploy` comment), not a new comment per run. A failed comment never fails the deploy |
 | `--ai-fix` | On failure, analyse the deploy errors via the editable `deploy-error` prompt |
 | `--agent` | Run a non-interactive AI session for the deploy |
 
@@ -428,6 +428,43 @@ sfdt quality --generate-stubs --dry-run  # preview stubs without writing files
 | `--output-file <path>` | Also write the Code Analyzer v5 results to a file; the format follows the extension (e.g. `.sarif` for GitHub code-scanning upload) |
 | `--generate-stubs` | Generate `@IsTest` stub classes for Apex classes that have no test class |
 | `--dry-run` | Preview `--generate-stubs` output without writing any files |
+| `--gate` | Run the delta quality gate (below) instead of the analyzer scripts |
+| `--base <ref>` | With `--gate`: base git ref for the changed files (default `origin/<defaultBranch>`) |
+| `--baseline <file>` | With `--gate`: baseline file inside the project (default `.sfdt/quality-baseline.json`) |
+| `--update-baseline` | With `--gate`: write the current violations to the baseline; without `--base` this scans every package directory |
+| `--severity-threshold <n>` | With `--gate`: fail on new violations of this severity or worse, `1` (Critical) to `5` (Info); default `3` (Moderate) |
+| `--pr-comment` | With `--gate`: post the summary as the sticky `quality` PR comment on GitHub, GitLab, Azure DevOps or Bitbucket |
+
+**Delta quality gate (`--gate`).** Code Analyzer can fail a run on a severity threshold, but it has
+no "new since the baseline" mode, so turning it on for an existing codebase fails every pull request
+on old debt. The gate:
+
+1. takes the files changed between `--base` (merge base with `HEAD`) and `HEAD` inside the package
+   directories, as paths relative to the project root (`git diff --relative`, so a project in a
+   subdirectory of its git repository works and sees only its own changes). A package directory
+   may be written `force-app`, `./force-app`, `force-app/` or `.` (the whole project); one outside
+   the project root is an error;
+2. runs `sf code-analyzer run --workspace . --target <file>...` on them;
+3. compares the violations with the committed baseline file and fails (exit code 1) only on
+   violations that are **new** and at or above `--severity-threshold`. A violation matches on
+   engine, rule, file and message, not on its line, so moving code does not make it new; the
+   baseline counts occurrences, so a second copy of a known violation is new. A file git sees as
+   renamed (`git diff --name-status -M`) keeps its baseline entries under the new path, so a rename
+   alone adds nothing new, and `--update-baseline` leaves no entries under the old path;
+4. joins the result with the Flow engine findings on the changed flows and the coverage of the
+   latest Apex test run in one record, saved raw to `logs/quality-gate-latest.json`
+   (`sfdt pr comment --type quality` posts it; `--json` prints it).
+
+A scan that cannot run (Code Analyzer missing, or no results) fails the gate rather than passing it.
+No changed source files is a pass. Create the first baseline with
+`sfdt quality --gate --update-baseline` and commit `.sfdt/quality-baseline.json`; refresh it the same
+way after a deliberate clean-up. A baseline can hide old debt, so review its diff like code.
+
+```bash
+sfdt quality --gate --update-baseline                  # first baseline: full scan
+sfdt quality --gate --base origin/main --pr-comment    # in a PR pipeline
+sfdt quality --gate --severity-threshold 2 --json
+```
 
 **Code Analyzer engine:** `sfdt quality` runs **Salesforce Code Analyzer v5** (`sf code-analyzer run`, a just-in-time plugin that auto-installs on a modern `sf` CLI) — the only supported engine. If v5 is unavailable the scan is reported as **SKIPPED** (never a fabricated clean result). Install manually with `sf plugins install code-analyzer` if needed. Legacy Code Analyzer v4 support (and its `--allow-legacy-analyzer` opt-in) was removed at 1.0.
 
@@ -456,7 +493,7 @@ sfdt agent-test --spec MyAgentEval --notify --pr-comment
 | `--wait <minutes>` | Wait timeout in minutes (default: 30; the underlying command is async and sfdt waits for the result) |
 | `--threshold <percent>` | Pass when the aggregate pass rate is `>=` this percent (0-100), overriding the exit-code gate. Without it, any failed test case fails the run |
 | `--notify` | Dispatch an `agent-test-success` / `agent-test-failure` notification through configured channels |
-| `--pr-comment` | Post the pass/fail result to the current PR (via the `gh` CLI) |
+| `--pr-comment` | Post the pass/fail result to the current pull request on GitHub, GitLab, Azure DevOps or Bitbucket, through the same back ends as [`sfdt pr comment`](#sfdt-pr-comment) (GitHub through the `gh` CLI, the others through their REST APIs from a CI job). Each run adds a new comment |
 
 The pass rate is computed from the `sf agent test run --json` result (both the legacy and Agentforce Studio result shapes), mirroring how the `sf` agent plugin itself counts passing cases: a case passes when every one of its scorer/test results passes.
 
@@ -2054,32 +2091,85 @@ sfdt ci init --provider bitbucket --type deploy
 |---|---|
 | `--provider <name>` | CI provider: `github`, `gitlab`, `azure`, or `bitbucket` |
 | `--type <kind>` | Pipeline type: `monitor` (scheduled `monitor all --notify`) or `deploy` (`deploy --smart` on PRs) |
+| `--snapshot <name>` | `scratch` only, optional: create the scratch org from this Dev Hub snapshot (`sf org create scratch --snapshot <name>`) instead of the definition file. No definition file is passed: the Salesforce CLI refuses a snapshot together with `edition`, `features`, `orgPreferences`, `settingsPath`, `releaseVersion` or `sourceOrg`, which a standard definition file sets, and the snapshot already carries the org's shape. `--definition-file` with `--snapshot` is refused. Create the snapshot first with `sf org create snapshot`; check that your Dev Hub offers snapshots before relying on it. Without the flag the pipeline is unchanged |
+| `--pr-comment` | `deploy` only, opt-in: the validation runs `sfdt deploy --smart --dry-run --pr-comment`, so its result reaches the pull request as one comment updated on every push. GitHub uses the job token (`GH_TOKEN: ${{ github.token }}` on the step, `pull-requests: write`; pull requests from forks get a read-only token, so there the comment is skipped with a warning). Azure maps `SYSTEM_ACCESSTOKEN: $(System.AccessToken)` into the step. GitLab needs a masked `SFDT_GITLAB_TOKEN` variable and Bitbucket a secured `SFDT_BITBUCKET_TOKEN` variable (see `sfdt pr comment`); the template header names them. A failed comment never fails the validation |
+| `--code-analyzer-action` | GitHub `deploy` only: also run Salesforce's official Code Analyzer action, `forcedotcom/run-code-analyzer@v2`, beside the sfdt SARIF upload. It writes a job summary, sets per-severity counts as step outputs, uploads the results as an artifact and posts a pull request review; the workflow gains `pull-requests: write`. Both scans stay non-blocking |
 
 Templates authenticate via the `SFDX_AUTH_URL` secret (referenced by name).
+
+**Faster JWT login.** With `--auth jwt` every template sets `SF_SKIP_SCRATCH_ORG_CHECK=true` on the
+`sf org login jwt` step. The Salesforce CLI then skips its post-login check for whether the org is a
+scratch org; the org a pipeline logs in to (a Dev Hub or a target org) never is.
+
+**Quality step runtimes.** The `deploy` templates run `sfdt quality` before the validation. Code
+Analyzer v5's pmd, cpd and sfge engines need Java 11 or later and its flow engine needs Python 3.10
+or later. On GitLab and Bitbucket with the default `npx` runner the job runs on the `node` image, so
+the template installs `default-jre-headless` and `python3` with `apt-get` right before the quality
+step; a failed install prints a message and the job goes on (the quality step stays advisory). With
+`--runner docker` nothing is installed: the sfdt image already carries both runtimes. GitHub and
+Azure hosted Ubuntu runners have Java and Python preinstalled.
 
 ---
 
 ### sfdt pr comment
 
-Render the latest org-health snapshot to markdown and post it to the current pull request through a thin `gh` wrapper.
+Render the latest org-health snapshot to markdown and post it to the current pull request (merge request on GitLab). It works on the four git hosts `sfdt ci init` generates pipelines for: GitHub through the `gh` CLI, and GitLab, Azure DevOps and Bitbucket Cloud through their REST APIs from inside a CI job.
 
 ```bash
 sfdt pr comment --type audit
 sfdt pr comment --type monitor --pr 42
+sfdt pr comment --type deploy        # after sfdt deploy --smart
+sfdt pr comment --type test          # after sfdt test
+sfdt pr comment --type coverage      # after sfdt coverage
+sfdt pr comment --type quality       # after sfdt quality --gate
 sfdt pr comment --body "Deploy validated cleanly."
-sfdt pr comment --file ./report.md
+sfdt pr comment --file ./report.md --sticky-key release-notes
 ```
+
+Each `--type` renders what the matching command saved in the log directory:
+
+| Type | Source |
+|---|---|
+| `monitor`, `audit` | `logs/monitor-latest.json`, `logs/audit-latest.json` |
+| `deploy` | `logs/deploy-summary-latest.json`, written by every `sfdt deploy --smart` run (validation or deploy, outcome, delta, test level) |
+| `test` | the newest `sf apex run test --json` result under `logs/test-results/` (counts, coverage of the run, failing tests). The parallel batches of one `sfdt test` run (`batch_<n>_<timestamp>.json`) are added up; a batch file that cannot be read is named in the comment, and the run is then not reported as passed. With more than one batch only org-wide coverage is shown |
+| `coverage` | `logs/coverage-latest.json`, written by `sfdt coverage` (org-wide against the threshold, the weakest classes) |
+| `quality` | `logs/quality-gate-latest.json`, written by `sfdt quality --gate` |
+
+**One comment per type.** A `--type` comment starts with a hidden marker (`<!-- sfdt-pr-comment:<type> -->`)
+and the next run updates that comment instead of adding a new one. `--body` and `--file` add a new
+comment unless you pass `--sticky-key <key>`; `--no-sticky` always adds one. Only a comment written by
+the identity that is posting, whose body starts with the marker, is updated: a comment by anyone else
+is never edited, even one that starts with or quotes the marker (maintainers may edit other people's
+comments, so the host would allow it). The posting identity comes from GitHub's `viewerDidAuthor`,
+GitLab's `GET /user`, Azure DevOps' `_apis/connectionData` and Bitbucket's `GET /2.0/user`. When it
+cannot be read, or the edit fails, nothing is edited and a new comment is posted.
 
 **Options:**
 
 | Option | Description |
 |---|---|
-| `--type <kind>` | Render and post the latest `audit` or `monitor` snapshot |
+| `--type <kind>` | Render and post the latest `monitor` (default), `audit`, `deploy`, `test`, `coverage` or `quality` result |
+| `--sticky-key <key>` | Keep one comment for this key (lowercase letters, digits, hyphens). Default for `--type`: the type |
+| `--no-sticky` | Always add a new comment |
 | `--body <md>` | Post a literal markdown body instead of a snapshot |
 | `--file <path>` | Post the contents of a markdown file |
-| `--pr <n>` | Target PR number (defaults to the PR for the current branch) |
+| `--pr <n>` | Target PR or merge request number (defaults to the PR for the current branch on GitHub, or the CI job's own PR variable elsewhere). Only a bare number is accepted |
+| `--host <name>` | `github`, `gitlab`, `azure` or `bitbucket`. Defaults to the host of the CI job (`GITLAB_CI`, `TF_BUILD`, `BITBUCKET_BUILD_NUMBER`), else `github` |
 
-Requires the GitHub CLI (`gh`) to be installed and authenticated.
+What each host needs (secrets are read from the environment by name):
+
+| Host | Credential | PR number from |
+|---|---|---|
+| GitHub | `gh` installed and authenticated (`GH_TOKEN` in Actions) | the current branch |
+| GitLab | `SFDT_GITLAB_TOKEN`: a project or group access token with the `api` scope. `CI_JOB_TOKEN` can only read merge request notes, so it cannot post one | `CI_MERGE_REQUEST_IID` (merge request pipelines) |
+| Azure DevOps | the job's own `System.AccessToken`, mapped into the step as `SYSTEM_ACCESSTOKEN: $(System.AccessToken)`; the project's build service needs "Contribute to pull requests" | `SYSTEM_PULLREQUEST_PULLREQUESTID` |
+| Bitbucket Cloud | `SFDT_BITBUCKET_TOKEN`: a repository access token with pull request write scope (Pipelines has no job token for the REST API) | `BITBUCKET_PR_ID` (pull-request pipelines) |
+
+The body is redacted before it leaves the machine, API URLs must be `https`, redirects are refused,
+and an API error reports its HTTP status only (never the response body, which could echo a token).
+`sfdt deploy --smart --pr-comment` and `sfdt agent-test --pr-comment` post through the same back ends;
+the deploy comment is the sticky `deploy` comment.
 
 ---
 
