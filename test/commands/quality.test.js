@@ -127,19 +127,14 @@ describe('quality command', () => {
     );
   });
 
-  it('runs both analyzers with --all', async () => {
+  it('runs only the code analyzer with --all (the test analyzer is deprecated)', async () => {
     runScript.mockResolvedValue({ exitCode: 0, stdout: 'ok' });
 
     await createProgram().parseAsync(['node', 'sfdt', 'quality', '--all']);
 
-    expect(runScript).toHaveBeenCalledTimes(2);
+    expect(runScript).toHaveBeenCalledTimes(1);
     expect(runScript).toHaveBeenCalledWith(
       'quality/code-analyzer.sh',
-      expect.any(Object),
-      expect.any(Object),
-    );
-    expect(runScript).toHaveBeenCalledWith(
-      'quality/test-analyzer.sh',
       expect.any(Object),
       expect.any(Object),
     );

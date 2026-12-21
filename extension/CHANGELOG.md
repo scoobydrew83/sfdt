@@ -4,6 +4,14 @@ All notable changes to `@sfdt/extension` are documented here. Format follows [Ke
 
 ## [Unreleased]
 
+### Deprecated
+
+- **The Apex Test Runner tool is labelled as superseded** (V10). Its window now says Web Console
+  can run a single method, a class or all tests, that this tool will be removed in a future
+  release, and links to the Web Console guide for Apex tests on developer.salesforce.com. The tool
+  itself still works. Before it is removed, the coverage panel's empty state will point at Web
+  Console or get its own run-local-tests button.
+
 ### Fixed
 
 - **The API version follows the org.** Every REST, Tooling and SOAP call was pinned to

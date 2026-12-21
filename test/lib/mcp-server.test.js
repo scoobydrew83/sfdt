@@ -576,6 +576,37 @@ describe('SfdtMcpServer', () => {
       expect(result.content[0].text).toContain('quality');
     });
 
+    it('V08: sfdt_quality with generateStubs attaches the deprecation notice when a snapshot exists', async () => {
+      fs.pathExists.mockResolvedValueOnce(true);
+      fs.readJson.mockResolvedValueOnce({ quality: 'score' });
+      execa.mockResolvedValueOnce({ exitCode: 0, stdout: '', stderr: '' });
+
+      const result = await callTool('sfdt_quality', { generateStubs: true });
+      const body = JSON.parse(result.content[0].text);
+      expect(body.quality).toBe('score');
+      expect(body.deprecationNotice).toContain('sf template generate apex class');
+      expect(body.deprecationNotice).toContain('a future release');
+    });
+
+    it('V08: sfdt_quality with generateStubs attaches the deprecation notice when no snapshot exists', async () => {
+      fs.pathExists.mockResolvedValueOnce(false);
+      execa.mockResolvedValueOnce({ exitCode: 0, stdout: 'done', stderr: '' });
+
+      const result = await callTool('sfdt_quality', { generateStubs: true });
+      const body = JSON.parse(result.content[0].text);
+      expect(body.stdout).toBe('done');
+      expect(body.deprecationNotice).toContain('sf template generate apex class');
+    });
+
+    it('V08: sfdt_quality without generateStubs carries no deprecation notice', async () => {
+      fs.pathExists.mockResolvedValueOnce(true);
+      fs.readJson.mockResolvedValueOnce({ quality: 'score' });
+      execa.mockResolvedValueOnce({ exitCode: 0, stdout: '', stderr: '' });
+
+      const result = await callTool('sfdt_quality', { fixPlan: true });
+      expect(JSON.parse(result.content[0].text).deprecationNotice).toBeUndefined();
+    });
+
     it('executes sfdt_logs tool for preflight', async () => {
       fs.pathExists.mockResolvedValueOnce(true);
       fs.readJson.mockResolvedValueOnce({ latestPreflight: true });
