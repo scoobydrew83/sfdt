@@ -195,6 +195,19 @@ describe('POST /api/pull — delta mode', () => {
     expect(events.at(-1)).toMatchObject({ type: 'result', exitCode: 0, retrieved: 1 });
   });
 
+  it('U016: the dashboard delta pull prunes the cache only against the full org inventory', async () => {
+    const fresh = new Map([['ApexClass', new Map([['Foo', '2026-04-10T00:00:00.000Z'], ['Bar', '2026-04-01T00:00:00.000Z']])]]);
+    fetchOrgInventory.mockResolvedValue(fresh);
+    getDelta.mockReturnValue(new Map([['ApexClass', new Set(['Foo'])]]));
+    parallelRetrieve.mockResolvedValue({ retrieved: 1, successfulMembers: ['ApexClass:Foo'], errors: [] });
+
+    await request(app).post('/api/pull').set('X-SFDT-CSRF', csrf).send({ mode: 'delta', targetOrg: 'dev' });
+
+    const [, retrieved, opts] = updateCache.mock.calls[0];
+    expect([...retrieved.get('ApexClass').keys()]).toEqual(['Foo']);
+    expect(opts).toEqual({ fullInventory: fresh });
+  });
+
   it('reports an error result when the delta retrieve has errors', async () => {
     fetchOrgInventory.mockResolvedValue(new Map([['ApexClass', new Map([['Foo', {}]])]]));
     getDelta.mockReturnValue(new Map([['ApexClass', new Set(['Foo'])]]));

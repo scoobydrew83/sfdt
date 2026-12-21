@@ -159,6 +159,81 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   files no longer get `mcp.enabled` or `mcp.salesforce`; `mcp.parking` is unchanged.
 ### Fixed
 
+- **`sfdt data delete` deletes again** (U125, U164). It passed `--query` to `sf data delete bulk`,
+  which has no such flag, so every object failed and nothing was deleted (the `sfdt_data_delete`
+  MCP tool too). Each query now exports the matching record Ids with `sf data export bulk` to a
+  temporary CSV and deletes them with `sf data delete bulk --file`; both wait for their job
+  (`config.data.bulk.waitMinutes`). A fully deleted object reports `matched`, `deleted`, `failed`
+  and `jobId`; when Salesforce rejects records, sf exits 1 and reports only the job id, so the
+  object is an error with `matched`, `jobId` and sf's message (`sf data bulk results --job-id <id>`
+  lists the records). An export or delete that does not report its record counts is an error, and the
+  command now exits 1 when any query failed or was skipped, as `sfdt data load` does. The
+  confirmation prompt names the object each query deletes from, read from the top-level `FROM` as
+  the delete reads it (for `SELECT Id, (SELECT Id FROM Contacts) FROM Account` it named Contacts
+  while the delete removed Accounts), and lists the queries that will be skipped with the reason;
+  a skipped query in the result carries that `reason`. Only a plain SELECT of records from one
+  object is rewritten to `SELECT Id` with its `FROM` clause, filters, `ORDER BY`, `LIMIT` and
+  `OFFSET` as written; any other query is skipped, because the rewrite could delete more records
+  than the query returns. Skipped are: an aggregate or grouping function (`COUNT`,
+  `COUNT_DISTINCT`, `SUM`, `AVG`, `MIN`, `MAX`, `GROUPING`) anywhere in the select list, also
+  inside another function (`SELECT FORMAT(SUM(Amount)) FROM Opportunity`) or a child subquery; a
+  `GROUP BY` or `HAVING` outside parentheses; a select-list function other than `toLabel`,
+  `FORMAT`, `convertCurrency`, `convertTimezone`, `FIELDS`, `DISTANCE` and `GEOLOCATION`; a select
+  list that is empty or holds anything besides field names, those functions, child subqueries and
+  `TYPEOF … END` (`SELECT *`, for example); a comment marker (`/*`, `*/`, `//`, `--`) outside a
+  string literal; a `FROM` clause with a second object, with text after the object that is
+  neither an alias nor a clause, or a second top-level `FROM`; and text that cannot be read as
+  SOQL (not a SELECT with a top-level `FROM <object>`, not a string, an unclosed string literal,
+  unbalanced parentheses, a control character, or a character outside a string literal other than
+  letters, digits, whitespace and `_ . , ( ) = ! < > + - :`). `docs/USAGE.md` has the list with
+  examples. A delete that processed fewer records than the export matched is an error.
+- **`sfdt data load --async` queues the jobs** (U126). It passed `--async` to `sf data import bulk`
+  and `sf data upsert bulk`, which have no such flag, so the run was refused. It now leaves out
+  `--wait`, which is how sf queues a job, and each operation reports `status: "queued"`, its
+  `jobId` and the command that resumes it (`sf data import resume --job-id <id>` or
+  `sf data upsert resume --job-id <id>`). A queued job whose id sf did not print is an error.
+- **`sfdt events tail` sends a real access token again** (U140, U162). It took the access token from
+  `sf org display --json`, which only returns a `[REDACTED] Use 'sf org auth show-access-token' to
+  view` text, so the CometD handshake (also behind the MCP events tools) sent that text as the
+  token. The token now comes from `sf org auth show-access-token --json --no-prompt`; a reply
+  without a usable token is an error naming the org, and sf's own error message is passed on when
+  the lookup fails.
+  A live org now accepts the handshake. Subscribing still fails there with `403::Unknown client`,
+  because the streaming client does not send back the cookies the org sets at the handshake; that
+  is a separate defect and is not fixed here.
+- **`sfdt deploy --smart --dry-run` works when no tests are needed** (U001). When the delta
+  changed no Apex, triggers or flows on a non-production org, it passed `--test-level NoTestRun`
+  to `sf project deploy validate`, which only accepts `RunAllTestsInOrg`, `RunLocalTests`,
+  `RunSpecifiedTests` and `RunRelevantTests`, so the validation failed. That case now runs
+  `sf project deploy start --dry-run --test-level NoTestRun`; the AI fix loop's re-check follows
+  the same rule. Validations that run tests still use `sf project deploy validate`.
+- **An incremental `sfdt pull` keeps the rest of the cache** (U016). The CLI and the dashboard
+  passed only the retrieved delta to the cache update, which then deleted every cached row of
+  those types that was not in the delta, so the next pull retrieved them all again. Retrieved rows
+  are now upserted, and rows are pruned only against the org's full fresh listing (a component the
+  org no longer has).
+- **Two `sfdt pull` menu entries no longer fail on an unknown flag** (U017, U018). "Preview changes
+  only" passed `--source-dir` to `sf project retrieve preview`, which has no such flag; it now runs
+  `sf project retrieve preview --target-org <org>`. "Pull with verbose output" passed `--verbose` to
+  `sf project retrieve start`, which has no such flag either; the flag is gone and the entry is now
+  called "Retrieve the package directories (no cache)", which is what it does.
+- **`sfdt test --class-names` runs only the named classes** (U076). With `testConfig.testLevel`
+  set to `RunLocalTests` or `RunAllTestsInOrg`, the runner took its whole-org shortcut and ignored
+  the class list (also the VS Code "Run this test class" CodeLens, which uses it). `--class-names`
+  now sets `RunSpecifiedTests` for that run. The class-list runner also wrote sf's stderr into each
+  batch's JSON file, and the warning sf prints there on every call made the file unparseable, so
+  such a run reported "No tests ran"; stderr now goes to a separate file and is printed when a
+  batch fails.
+- **AI test-failure analysis can run the test commands, and never prompts in CI** (U079). The agent
+  was granted `Bash(sf apex test:*)`, a command that does not exist, so it could not run
+  `sf apex run test` or `sf apex get test`; it now has those two. The "Analyze failures with AI?"
+  prompt (after `sfdt test` and `sfdt test --logic`) is skipped, with the analysis, when the run is
+  non-interactive (no terminal or `SFDT_NON_INTERACTIVE=true`).
+- **VS Code extension: the org tint keeps your own workspace colours** (U174). It replaced the
+  whole workspace `workbench.colorCustomizations` on every view refresh, and deleted it with the
+  tint off. The tint keys are now merged in, and only the keys the extension wrote are removed; a
+  tint left by an earlier version is removed only when all five of its keys are still there with
+  the tint's colours, so a first refresh never takes single user keys that match a tint colour.
 - **`sfdt rollback` candidates.** `*-destructiveChanges.xml` files archived next to the manifests are
   no longer offered or auto-selected (redeploying one as a `package.xml` was wrong), and manifests
   are ordered by deploy time, not by a version sort of their file names; manifests with the same

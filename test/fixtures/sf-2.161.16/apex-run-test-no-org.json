@@ -1,0 +1,11 @@
+{
+  "name": "NamedOrgNotFoundError",
+  "message": "Parsing --target-org \n\tNo authorization information found for no-such-org.\nSee more help with --help",
+  "exitCode": 2,
+  "context": "Test",
+  "cause": "undefined",
+  "warnings": [],
+  "code": "NamedOrgNotFoundError",
+  "status": 2,
+  "commandName": "Test"
+}

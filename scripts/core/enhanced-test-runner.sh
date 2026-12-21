@@ -138,7 +138,10 @@ run_parallel_tests() {
         (
             local args=("--target-org" "$TARGET_ORG" "--class-names" "$batch_list" "--json" "--wait" "20")
             [[ "$with_coverage" == "true" ]] && args+=("--code-coverage")
-            sf apex run test "${args[@]}" > "$RESULTS_DIR/batch_${batch_num}_$TIMESTAMP.json" 2>&1
+            # stdout only: sf writes warnings to stderr on every call, and mixing them in
+            # makes the batch file unparseable. stderr is kept beside it and shown on failure.
+            sf apex run test "${args[@]}" > "$RESULTS_DIR/batch_${batch_num}_$TIMESTAMP.json" \
+                2> "$RESULTS_DIR/batch_${batch_num}_$TIMESTAMP.stderr.log"
         ) &
         pids+=($!)
         batch_count=$batch_num
@@ -148,6 +151,18 @@ run_parallel_tests() {
             sleep "$PARALLEL_BATCH_DELAY"
         fi
     done
+
+    # Print what sf wrote to stderr for each batch (on stderr), when a run went wrong.
+    show_batch_stderr() {
+        local b err_file
+        for ((b=1; b<=batch_count; b++)); do
+            err_file="$RESULTS_DIR/batch_${b}_$TIMESTAMP.stderr.log"
+            if [[ -s "$err_file" ]]; then
+                echo "  Batch $b stderr:" >&2
+                sed 's/^/    /' "$err_file" >&2
+            fi
+        done
+    }
 
     log_info "Waiting for ${#pids[@]} batches to complete..."
     local any_failed=0
@@ -231,6 +246,7 @@ run_parallel_tests() {
                 sf_msg=$(jq -r '.message // empty' "$batch_file" 2>/dev/null || true)
                 [[ -n "$sf_msg" ]] && echo "  Batch $b: $sf_msg"
             done
+            show_batch_stderr
             log_error "Ensure the class names exist in the org and have @isTest methods."
         else
             log_warning "No tests ran. Verify testConfig.testClasses in .sfdt/config.json."
@@ -241,6 +257,7 @@ run_parallel_tests() {
         return 1
     elif (( any_failed == 1 )); then
         log_error "Test run completed with errors (sf apex command returned non-zero)."
+        show_batch_stderr
         return 1
     fi
 
@@ -253,7 +270,7 @@ case $OPTION in
     2)    run_parallel_tests false ;;
     3)    log_info "Running performance tests..." ;; # Implement as needed
     4)    "$SCRIPT_DIR/../quality/test-analyzer.sh" ;;
-    5)    rm -f "$RESULTS_DIR"/*.json && log_success "Cleanup complete." ;;
+    5)    rm -f "$RESULTS_DIR"/*.json "$RESULTS_DIR"/*.stderr.log && log_success "Cleanup complete." ;;
     *)    log_error "Invalid option" && exit 1 ;;
 esac
 

@@ -1,0 +1,54 @@
+{
+  "status": 0,
+  "result": {
+    "summary": {
+      "failRate": "0%",
+      "failing": 0,
+      "hostname": "https://example.my.salesforce.com",
+      "orgId": "00D000000000000AAA",
+      "outcome": "Passed",
+      "passRate": "100%",
+      "passing": 1,
+      "skipped": 0,
+      "testRunId": "707000000000000AAA",
+      "testStartTime": "2026-12-18T00:00:00.000Z",
+      "testsRan": 1,
+      "userId": "005000000000000AAA",
+      "username": "user@example.com",
+      "commandTime": "120 ms",
+      "testExecutionTime": "80 ms",
+      "testTotalTime": "80 ms",
+      "orgWideCoverage": "80%",
+      "testRunCoverage": "100%"
+    },
+    "tests": [
+      {
+        "Id": "07M000000000001AAA",
+        "QueueItemId": "709000000000001AAA",
+        "StackTrace": null,
+        "Message": null,
+        "AsyncApexJobId": "707000000000000AAA",
+        "MethodName": "itWorks",
+        "Outcome": "Pass",
+        "ApexClass": {
+          "Id": "01p000000000001AAA",
+          "Name": "Example_Test",
+          "NamespacePrefix": null
+        },
+        "RunTime": 40,
+        "FullName": "Example_Test.itWorks"
+      }
+    ],
+    "coverage": {
+      "coverage": [],
+      "records": [],
+      "summary": {
+        "totalLines": 10,
+        "coveredLines": 10,
+        "orgWideCoverage": "80%",
+        "testRunCoverage": "100%"
+      }
+    }
+  },
+  "warnings": []
+}

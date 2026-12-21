@@ -1,0 +1,374 @@
+[
+  {
+    "id": "apex:get:test",
+    "plugin": "@salesforce/plugin-apex",
+    "flags": [
+      "api-version",
+      "code-coverage",
+      "concise",
+      "detailed-coverage",
+      "flags-dir",
+      "json",
+      "loglevel",
+      "output-dir",
+      "result-format",
+      "target-org",
+      "test-run-id"
+    ],
+    "options": {
+      "result-format": [
+        "human",
+        "tap",
+        "junit",
+        "json"
+      ]
+    }
+  },
+  {
+    "id": "apex:run:test",
+    "plugin": "@salesforce/plugin-apex",
+    "flags": [
+      "api-version",
+      "class-names",
+      "code-coverage",
+      "concise",
+      "detailed-coverage",
+      "flags-dir",
+      "json",
+      "loglevel",
+      "output-dir",
+      "poll-interval",
+      "result-format",
+      "suite-names",
+      "synchronous",
+      "target-org",
+      "test-level",
+      "tests",
+      "wait"
+    ],
+    "options": {
+      "test-level": [
+        "RunLocalTests",
+        "RunAllTestsInOrg",
+        "RunSpecifiedTests"
+      ],
+      "result-format": [
+        "human",
+        "tap",
+        "junit",
+        "json"
+      ]
+    }
+  },
+  {
+    "id": "data:delete:bulk",
+    "plugin": "@salesforce/plugin-data",
+    "flags": [
+      "api-version",
+      "file",
+      "flags-dir",
+      "hard-delete",
+      "json",
+      "line-ending",
+      "loglevel",
+      "sobject",
+      "target-org",
+      "wait"
+    ],
+    "options": {
+      "line-ending": [
+        "CRLF",
+        "LF"
+      ]
+    }
+  },
+  {
+    "id": "data:export:bulk",
+    "plugin": "@salesforce/plugin-data",
+    "flags": [
+      "all-rows",
+      "api-version",
+      "column-delimiter",
+      "flags-dir",
+      "json",
+      "line-ending",
+      "output-file",
+      "query",
+      "query-file",
+      "result-format",
+      "target-org",
+      "wait"
+    ],
+    "options": {
+      "result-format": [
+        "csv",
+        "json"
+      ],
+      "column-delimiter": [
+        "BACKQUOTE",
+        "CARET",
+        "COMMA",
+        "PIPE",
+        "SEMICOLON",
+        "TAB"
+      ],
+      "line-ending": [
+        "LF",
+        "CRLF"
+      ]
+    }
+  },
+  {
+    "id": "data:import:bulk",
+    "plugin": "@salesforce/plugin-data",
+    "flags": [
+      "api-version",
+      "column-delimiter",
+      "file",
+      "flags-dir",
+      "json",
+      "line-ending",
+      "sobject",
+      "target-org",
+      "wait"
+    ],
+    "options": {
+      "line-ending": [
+        "CRLF",
+        "LF"
+      ],
+      "column-delimiter": [
+        "BACKQUOTE",
+        "CARET",
+        "COMMA",
+        "PIPE",
+        "SEMICOLON",
+        "TAB"
+      ]
+    }
+  },
+  {
+    "id": "data:import:resume",
+    "plugin": "@salesforce/plugin-data",
+    "flags": [
+      "flags-dir",
+      "job-id",
+      "json",
+      "use-most-recent",
+      "wait"
+    ],
+    "options": {}
+  },
+  {
+    "id": "data:upsert:bulk",
+    "plugin": "@salesforce/plugin-data",
+    "flags": [
+      "api-version",
+      "column-delimiter",
+      "external-id",
+      "file",
+      "flags-dir",
+      "json",
+      "line-ending",
+      "loglevel",
+      "sobject",
+      "target-org",
+      "wait"
+    ],
+    "options": {
+      "line-ending": [
+        "CRLF",
+        "LF"
+      ],
+      "column-delimiter": [
+        "BACKQUOTE",
+        "CARET",
+        "COMMA",
+        "PIPE",
+        "SEMICOLON",
+        "TAB"
+      ]
+    }
+  },
+  {
+    "id": "data:upsert:resume",
+    "plugin": "@salesforce/plugin-data",
+    "flags": [
+      "api-version",
+      "flags-dir",
+      "job-id",
+      "json",
+      "loglevel",
+      "target-org",
+      "use-most-recent",
+      "wait"
+    ],
+    "options": {}
+  },
+  {
+    "id": "org:auth:show-access-token",
+    "plugin": "@salesforce/plugin-org",
+    "flags": [
+      "flags-dir",
+      "json",
+      "no-prompt",
+      "target-org"
+    ],
+    "options": {}
+  },
+  {
+    "id": "org:display",
+    "plugin": "@salesforce/plugin-org",
+    "flags": [
+      "api-version",
+      "flags-dir",
+      "json",
+      "loglevel",
+      "target-org",
+      "verbose"
+    ],
+    "options": {}
+  },
+  {
+    "id": "project:deploy:start",
+    "plugin": "@salesforce/plugin-deploy-retrieve",
+    "flags": [
+      "api-version",
+      "async",
+      "concise",
+      "coverage-formatters",
+      "dry-run",
+      "flags-dir",
+      "ignore-conflicts",
+      "ignore-errors",
+      "ignore-warnings",
+      "json",
+      "junit",
+      "manifest",
+      "metadata",
+      "metadata-dir",
+      "post-destructive-changes",
+      "pre-destructive-changes",
+      "purge-on-delete",
+      "results-dir",
+      "single-package",
+      "source-dir",
+      "target-org",
+      "test-level",
+      "tests",
+      "verbose",
+      "wait"
+    ],
+    "options": {
+      "test-level": [
+        "NoTestRun",
+        "RunSpecifiedTests",
+        "RunLocalTests",
+        "RunAllTestsInOrg",
+        "RunRelevantTests"
+      ],
+      "coverage-formatters": [
+        "clover",
+        "cobertura",
+        "html-spa",
+        "html",
+        "json",
+        "json-summary",
+        "lcovonly",
+        "none",
+        "teamcity",
+        "text",
+        "text-summary"
+      ]
+    }
+  },
+  {
+    "id": "project:deploy:validate",
+    "plugin": "@salesforce/plugin-deploy-retrieve",
+    "flags": [
+      "api-version",
+      "async",
+      "concise",
+      "coverage-formatters",
+      "flags-dir",
+      "ignore-warnings",
+      "json",
+      "junit",
+      "manifest",
+      "metadata",
+      "metadata-dir",
+      "post-destructive-changes",
+      "pre-destructive-changes",
+      "purge-on-delete",
+      "results-dir",
+      "single-package",
+      "source-dir",
+      "target-org",
+      "test-level",
+      "tests",
+      "verbose",
+      "wait"
+    ],
+    "options": {
+      "test-level": [
+        "RunAllTestsInOrg",
+        "RunLocalTests",
+        "RunSpecifiedTests",
+        "RunRelevantTests"
+      ],
+      "coverage-formatters": [
+        "clover",
+        "cobertura",
+        "html-spa",
+        "html",
+        "json",
+        "json-summary",
+        "lcovonly",
+        "none",
+        "teamcity",
+        "text",
+        "text-summary"
+      ]
+    }
+  },
+  {
+    "id": "project:retrieve:preview",
+    "plugin": "@salesforce/plugin-deploy-retrieve",
+    "flags": [
+      "concise",
+      "flags-dir",
+      "ignore-conflicts",
+      "json",
+      "target-org"
+    ],
+    "options": {}
+  },
+  {
+    "id": "project:retrieve:start",
+    "plugin": "@salesforce/plugin-deploy-retrieve",
+    "flags": [
+      "api-version",
+      "flags-dir",
+      "ignore-conflicts",
+      "json",
+      "manifest",
+      "metadata",
+      "output-dir",
+      "package-name",
+      "root-type-with-dependencies",
+      "single-package",
+      "source-dir",
+      "target-metadata-dir",
+      "target-org",
+      "unzip",
+      "wait",
+      "zip-file-name"
+    ],
+    "options": {
+      "root-type-with-dependencies": [
+        "Bot",
+        "AiAgentDefinitionVersion"
+      ]
+    }
+  }
+]

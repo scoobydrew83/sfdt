@@ -230,7 +230,7 @@ Use `--source-dir` for targeted deploys of a single package directory without ge
 
 #### sfdt deploy --smart
 
-Smart delta deploy. `sfdt deploy --smart` computes a git delta (reusing the same manifest engine as `sfdt manifest`), applies `package-no-overwrite.xml` protection, auto-selects the minimal safe test level (`NoTestRun` / `RunSpecifiedTests` / `RunLocalTests` — never downgraded in production), and runs a self-contained, non-interactive `sf project deploy validate|start`. When `RunSpecifiedTests` is chosen, the selection is widened by the Spring '26 `@IsTest` annotations: test classes whose `@IsTest(testFor='Type:Name')` targets a changed component, and every `@IsTest(critical=true)` class, are included automatically (sources are comment/string-sanitized before scanning, so commented-out annotations don't count). Unlike the interactive deploy path, it has no archive/commit side effects.
+Smart delta deploy. `sfdt deploy --smart` computes a git delta (reusing the same manifest engine as `sfdt manifest`), applies `package-no-overwrite.xml` protection, auto-selects the minimal safe test level (`NoTestRun` / `RunSpecifiedTests` / `RunLocalTests` — never downgraded in production), and runs a self-contained, non-interactive `sf project deploy validate|start`. With `--dry-run`, a delta that needs no tests (`NoTestRun`) is checked with `sf project deploy start --dry-run --test-level NoTestRun`, because `sf project deploy validate` does not accept `NoTestRun`; every other test level uses `sf project deploy validate`. When `RunSpecifiedTests` is chosen, the selection is widened by the Spring '26 `@IsTest` annotations: test classes whose `@IsTest(testFor='Type:Name')` targets a changed component, and every `@IsTest(critical=true)` class, are included automatically (sources are comment/string-sanitized before scanning, so commented-out annotations don't count). Unlike the interactive deploy path, it has no archive/commit side effects.
 
 ```bash
 sfdt deploy --smart                              # validate the delta against the default org
@@ -372,6 +372,7 @@ sfdt test --lwc                                      # local LWC (Jest) unit tes
 |---|---|
 | `--legacy` | Use `run-tests.sh` instead of the enhanced runner |
 | `--analyze` | Run the test analyzer (`quality/test-analyzer.sh`) after tests complete, regardless of pass/fail |
+| `--class-names <list>` | Run only these Apex test classes (comma-separated) instead of the configured ones, for this run. Forces `RunSpecifiedTests`, so a configured `testConfig.testLevel` of `RunLocalTests` or `RunAllTestsInOrg` does not run the whole org instead |
 | `--logic` | Run Apex **and** Flow tests together via `sf logic run test` (Salesforce Spring '26 beta). Requires the org **"View All Data"** permission. Waits for async results (`--wait`, default 30 min). |
 | `--org <alias>` | Target org for `--logic` (default: `config.defaultOrg`) |
 | `--test-level <level>` | For `--logic`: `RunLocalTests` \| `RunAllTestsInOrg` \| `RunSpecifiedTests` |
@@ -390,6 +391,8 @@ Tests failed. Analyze failures with AI? (Y/n)
 ```
 
 If you answer yes, the AI examines the test result output, identifies root causes, and suggests specific code fixes. It checks for: missing test data, SOQL governor limit violations, null pointer exceptions, and assertion failures.
+
+An agentic provider may run `sf apex run test` and `sf apex get test` while it investigates (it is granted those two commands and read-only file tools). In a non-interactive run (no terminal on stdin, or `SFDT_NON_INTERACTIVE=true`, as in CI and the MCP tools) there is no prompt and no analysis; sfdt prints a line saying it was skipped.
 
 Test results are written to `logs/test-results/` as JSON files and are visible in the web dashboard.
 
@@ -610,12 +613,16 @@ sfdt manifest --no-ai-cleanup                    # skip AI check even when AI is
 
 Pulls metadata from the configured default org into your local source directory using a SQLite-backed cache for incremental retrieves. Only components that have changed in the org since the last pull are re-fetched, making subsequent pulls significantly faster.
 
+After a pull, the cache records the components that were retrieved and keeps every other cached row; a row is removed only when the org's fresh listing no longer contains that component (for the metadata types that listing covers). So a pull after an incremental pull fetches only what changed since.
+
 ```bash
 sfdt pull             # incremental — only changed components
 sfdt pull --full      # force full retrieve and rebuild cache
 sfdt pull --status    # show cache status (last pull time, component counts)
 sfdt pull --dry-run   # preview what would be retrieved without making changes
 ```
+
+Run in a terminal without flags, `sfdt pull` offers a menu. **Preview changes only** runs `sf project retrieve preview --target-org <org>`, which reads source tracking (it has no `--source-dir` flag). **Retrieve the package directories (no cache)** runs `sf project retrieve start --source-dir <each package directory> --target-org <org>`; it was called "Pull with verbose output" and passed a `--verbose` flag that `sf project retrieve start` does not have.
 
 **Configuration (`pull-config.json`):**
 
@@ -1713,7 +1720,10 @@ MCP tool therefore declares `confirmExecution`.
 `tail` is the exception to how everything else here works. Every other command shells out to `sf`
 and lets it join the session, which is why sfdt stores no tokens. A CometD long-poll is a single
 HTTP connection held open for minutes and `sf` has no subcommand that proxies one, so `tail` reads
-an access token via `sf org display` and holds it **in memory for the life of the command**.
+an access token via `sf org auth show-access-token --json --no-prompt` and holds it **in memory for
+the life of the command**. (`sf org display` only returns a `[REDACTED]` placeholder for the token;
+the instance URL and API version still come from it.) A reply without a token is an error, so
+`tail` never connects with the placeholder.
 
 What that does and does not change:
 
@@ -2001,7 +2011,7 @@ silently failed to populate.
 |---|---|
 | `--org <alias>` | Target org (defaults to `config.defaultOrg`) |
 | `--wait <minutes>` | For `load`: minutes to wait for each job. Defaults to `config.data.bulk.waitMinutes` (10) |
-| `--async` | For `load`: queue each job and return immediately instead of waiting |
+| `--async` | For `load`: queue each job and return immediately instead of waiting. sf has no async flag, so sfdt leaves out `--wait`; each operation reports `status: "queued"`, its `jobId` and the `resume` command (`sf data import resume --job-id <id>` or `sf data upsert resume --job-id <id>`) that waits for it and prints its counts |
 | `--line-ending <LF\|CRLF>` | For `load`: CSV line ending. Defaults to `config.data.bulk.lineEnding`, else sf's own default |
 | `-y, --yes` | For `delete` and `load`: skip the confirmation prompt. **Required** for non-interactive runs (`--json`, no TTY, or `SFDT_NON_INTERACTIVE`), which otherwise refuse rather than auto-confirm |
 | `--production` | For `load` and `delete`: acknowledge that the target org is production. Detection fails safe — an org whose sandbox status cannot be read is treated as production |
@@ -2016,8 +2026,62 @@ silently failed to populate.
 > `sfdt data delete` bulk-removes every record a data set's queries match — by design for
 > scratch/sandbox seed cleanup. It carries the same two brakes as `load`, and the guard is checked
 > **before** the prompt, so a refused org is never one you are asked to confirm. Its confirmation
-> prints the actual queries and the objects they resolve to rather than a generic warning: for the
-> most destructive operation here, the blast radius is the thing worth showing.
+> prints each query with the object its records are deleted from, or why it will be skipped,
+> rather than a generic warning: for the most destructive operation here, the blast radius is the
+> thing worth showing. The object is read from the query's top-level `FROM`, the same way the
+> delete reads it, so a tree-export query such as
+> `SELECT Id, (SELECT Id FROM Contacts) FROM Account` is shown, and deleted, as Account.
+
+How `delete` runs each query: `sf data delete bulk` takes a CSV of record Ids and has no query
+flag, so sfdt first runs `sf data export bulk --query "SELECT Id FROM <object> <rest of the
+query>"` into a temporary CSV, then `sf data delete bulk --sobject <object> --file <that CSV>`.
+Only the select list is replaced; the `FROM` clause and everything after it (filters, `ORDER BY`,
+`LIMIT`, `OFFSET`) run as written, and none of it is dropped.
+
+A query is deleted only when it reads as a SELECT of records from one object. Any other query is
+**skipped**, not rewritten, because `SELECT Id` with the same filter could delete more records
+than the query returns. The prompt and the result give the reason for each skipped query. These
+are skipped:
+
+- **An aggregate or grouping function anywhere in the select list:** `COUNT`, `COUNT_DISTINCT`,
+  `SUM`, `AVG`, `MIN`, `MAX` or `GROUPING`, called directly (`SELECT COUNT() FROM Account`),
+  inside another function (`SELECT FORMAT(SUM(Amount)) FROM Opportunity`) or inside a child
+  subquery (`SELECT Id, (SELECT COUNT() FROM Contacts) FROM Account`).
+- **A `GROUP BY` or `HAVING` outside parentheses**, with or without an aggregate in the select
+  list.
+- **Any other select-list function except** `toLabel`, `FORMAT`, `convertCurrency`,
+  `convertTimezone`, `FIELDS`, `DISTANCE` and `GEOLOCATION`. A date function such as
+  `CALENDAR_YEAR(CreatedDate)` is skipped too.
+- **A select list that is empty or holds anything else** than field names, those functions (each
+  with an optional alias), child subqueries and `TYPEOF … END`: `SELECT *`, a literal, a number,
+  an alias on a plain field.
+- **A comment marker** (`/*`, `*/`, `//` or `--`) outside a string literal. Comments are not
+  read, so `SELECT Id /* FROM Contact */ FROM Account` is not guessed at.
+- **A `FROM` clause that is more than one object and its filters:** a second object
+  (`FROM Contact c, c.Account a`), text after the object that is neither an alias nor a clause
+  (`USING`, `WHERE`, `WITH`, `ORDER BY`, `LIMIT`, `OFFSET`, `FOR`, `UPDATE`, `ALL ROWS`), or a
+  second `FROM` outside parentheses.
+- **Text that cannot be read as SOQL:** not a SELECT with a top-level `FROM <object>`, an entry
+  that is not a string, a string literal that is never closed, unbalanced parentheses, a control
+  character anywhere (tab and line breaks are fine), or, outside a string literal, any character
+  other than letters, digits, whitespace and `_ . , ( ) = ! < > + - :` (so `"`, `;`, `*` and
+  non-ASCII characters there).
+
+A name that only looks like an aggregate is not skipped: a field `Count__c` or `min`, an object
+`Sum__c`, or `'COUNT()'` inside a string literal. Whatever stands in parentheses after the
+`FROM` (a subquery in a filter, for example) is passed on unchanged for Salesforce to accept or
+reject.
+
+Both jobs wait for completion (`config.data.bulk.waitMinutes`, default
+10), and the temporary CSV is removed afterwards. An object whose records were all deleted
+reports `matched`, `deleted`, `failed` (0) and the delete `jobId`. A query that matches no records
+reports 0 deleted without starting a delete job. When Salesforce rejects records, `sf data delete
+bulk` exits 1 and reports only the job id, not how many were deleted: the object is an `error`
+with `matched`, the delete `jobId` and sf's message (for example "failed to process 1 records"),
+and `sf data bulk results --job-id <id>` lists the deleted and rejected records. A delete job
+that processed fewer records than the export matched is an error as well. An export or
+delete whose output does not report record counts is an error, never a success, and `delete`
+**exits 1 if any query failed or was skipped**, like `load`.
 
 `load` reports per-operation results and **exits 1 if any operation failed**, so CI can branch
 on the exit code; the JSON envelope carries `errorCount` alongside the raw result. Records

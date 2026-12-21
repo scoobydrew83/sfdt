@@ -309,6 +309,31 @@ export function selectTestLevel(
 }
 
 /**
+ * Build the `sf` argv for a planned smart deploy.
+ *
+ * `checkOnly` is the validate path (`sfdt deploy --smart --dry-run`, and the AI
+ * fix loop's re-check). `sf project deploy validate` does not accept NoTestRun
+ * (its --test-level takes RunAllTestsInOrg, RunLocalTests, RunSpecifiedTests and
+ * RunRelevantTests in sf 2.161.16), so a check-only run that runs no tests is
+ * `sf project deploy start --dry-run`, which does. NoTestRun is only planned for
+ * a non-production org (see selectTestLevel).
+ *
+ * @param {{manifestPath: string, testLevel: string, tests?: string[], destructivePath?: string|null}} prep
+ * @param {string} org
+ * @param {{checkOnly?: boolean}} [opts]
+ * @returns {string[]}
+ */
+export function buildSmartDeployArgs(prep, org, { checkOnly = false } = {}) {
+  const useValidate = checkOnly && prep.testLevel !== 'NoTestRun';
+  const c = ['project', 'deploy', useValidate ? 'validate' : 'start'];
+  if (checkOnly && !useValidate) c.push('--dry-run');
+  c.push('--manifest', prep.manifestPath, '--target-org', org, '--test-level', prep.testLevel);
+  for (const t of prep.tests ?? []) c.push('--tests', t);
+  if (prep.destructivePath) c.push('--post-destructive-changes', prep.destructivePath);
+  return c;
+}
+
+/**
  * Plan a smart deploy: delta → overwrite filter → temp manifests → test level.
  * Writes package.xml (and destructiveChanges.xml when needed) into a temp dir
  * the caller is responsible for removing.

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
 import { Command } from 'commander';
 
 vi.mock('../../src/lib/config.js', () => ({
@@ -45,6 +45,13 @@ import { gatherLatestTestResults } from '../../src/lib/ai-context.js';
 import inquirer from 'inquirer';
 import { print } from '../../src/lib/output.js';
 import { registerTestCommand } from '../../src/commands/test.js';
+import { SF_COMMAND_FLAGS } from '../helpers/sf-flags.js';
+
+afterAll(() => {
+  process.stdin.isTTY = ORIGINAL_TTY;
+  if (ORIGINAL_NON_INTERACTIVE === undefined) delete process.env.SFDT_NON_INTERACTIVE;
+  else process.env.SFDT_NON_INTERACTIVE = ORIGINAL_NON_INTERACTIVE;
+});
 
 function createProgram() {
   const program = new Command();
@@ -53,9 +60,15 @@ function createProgram() {
   return program;
 }
 
+const ORIGINAL_TTY = process.stdin.isTTY;
+const ORIGINAL_NON_INTERACTIVE = process.env.SFDT_NON_INTERACTIVE;
+
 beforeEach(() => {
   vi.resetAllMocks();
   process.exitCode = undefined;
+  // The AI-analysis offer is a prompt, so these runs stand at a terminal unless a test says not.
+  process.stdin.isTTY = true;
+  delete process.env.SFDT_NON_INTERACTIVE;
   loadConfig.mockResolvedValue({
     _projectRoot: '/project',
     defaultOrg: 'dev',
@@ -90,15 +103,23 @@ describe('test command', () => {
     );
   });
 
-  it('runs only the given classes with --class-names (overrides SFDT_TEST_CLASSES)', async () => {
+  it('U076: --class-names runs only those classes and forces RunSpecifiedTests over the configured test level', async () => {
+    loadConfig.mockResolvedValue({
+      _projectRoot: '/project',
+      defaultOrg: 'dev',
+      features: { ai: true },
+      testConfig: { testLevel: 'RunLocalTests' },
+    });
     runScript.mockResolvedValue({ exitCode: 0 });
 
     await createProgram().parseAsync(['node', 'sfdt', 'test', '--class-names', ' A_Test, B_Test ,C_Test']);
 
+    // runScript lays this env over the config-derived one (SFDT_TEST_LEVEL=RunLocalTests here),
+    // so the runner's whole-org shortcut for RunLocalTests/RunAllTestsInOrg is skipped.
     expect(runScript).toHaveBeenCalledWith(
       'core/enhanced-test-runner.sh',
       expect.any(Object),
-      expect.objectContaining({ env: { SFDT_TEST_CLASSES: 'A_Test,B_Test,C_Test' } }),
+      expect.objectContaining({ env: { SFDT_TEST_CLASSES: 'A_Test,B_Test,C_Test', SFDT_TEST_LEVEL: 'RunSpecifiedTests' } }),
     );
   });
 
@@ -357,5 +378,60 @@ describe('test command', () => {
 
       expect(print.error).toHaveBeenCalledWith('model down');
     });
+  });
+});
+
+// command-flags.json is CAPTURED from the installed Salesforce CLI 2.161.16 (`sf commands --json`):
+// it has apex:run:test and apex:get:test, and no apex:test. See test/helpers/sf-flags.js.
+describe('AI failure analysis after an Apex test failure', () => {
+  beforeEach(() => {
+    runScript.mockRejectedValueOnce(new Error('tests failed'));
+    isAiAvailable.mockResolvedValue(true);
+    inquirer.prompt.mockResolvedValue({ analyzeFailure: true });
+    runAiPrompt.mockResolvedValue({ stdout: '', exitCode: 0 });
+  });
+
+  it('U079: grants the agent sf apex run test and sf apex get test, commands the installed CLI has', async () => {
+    await createProgram().parseAsync(['node', 'sfdt', 'test']);
+
+    const { allowedTools } = runAiPrompt.mock.calls[0][1];
+    const bashGrants = allowedTools.filter((t) => t.startsWith('Bash('));
+    expect(bashGrants).toEqual(['Bash(sf apex run test:*)', 'Bash(sf apex get test:*)']);
+    for (const grant of bashGrants) {
+      const words = grant.slice('Bash('.length, -':*)'.length).split(' ');
+      expect(words[0]).toBe('sf');
+      expect(SF_COMMAND_FLAGS.has(words.slice(1).join(':')), grant).toBe(true);
+    }
+  });
+
+  it('U079: a run with no terminal skips the prompt and the analysis', async () => {
+    process.stdin.isTTY = undefined;
+
+    await createProgram().parseAsync(['node', 'sfdt', 'test']);
+
+    expect(inquirer.prompt).not.toHaveBeenCalled();
+    expect(runAiPrompt).not.toHaveBeenCalled();
+    expect(print.info).toHaveBeenCalledWith(expect.stringMatching(/non-interactive/i));
+    expect(process.exitCode).toBe(1);
+  });
+
+  it('U079: SFDT_NON_INTERACTIVE=true skips the prompt even at a terminal', async () => {
+    process.env.SFDT_NON_INTERACTIVE = 'true';
+
+    await createProgram().parseAsync(['node', 'sfdt', 'test']);
+
+    expect(inquirer.prompt).not.toHaveBeenCalled();
+    expect(runAiPrompt).not.toHaveBeenCalled();
+    expect(process.exitCode).toBe(1);
+  });
+
+  it('U079: --logic follows the same rule when non-interactive', async () => {
+    process.env.SFDT_NON_INTERACTIVE = 'true';
+    execa.mockRejectedValue(Object.assign(new Error('failed'), { exitCode: 1, all: 'LOGIC RUN OUTPUT' }));
+
+    await createProgram().parseAsync(['node', 'sfdt', 'test', '--logic']);
+
+    expect(inquirer.prompt).not.toHaveBeenCalled();
+    expect(runAiPrompt).not.toHaveBeenCalled();
   });
 });

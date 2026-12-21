@@ -43,8 +43,14 @@ The SFDT activity-bar container holds three views plus a status bar:
   tick components, preview and save `package.xml` / `destructiveChanges.xml`).
 - **Per-org window theming** — tints the window by org type (production = red,
   sandbox = orange, scratch/developer = green) to prevent wrong-org mistakes.
-  Opt-in — enable `sfdt.orgColor` (it writes `workbench.colorCustomizations`
-  into the workspace `.vscode/settings.json`; disabling it removes those keys).
+  Opt-in — enable `sfdt.orgColor` (it merges its keys into the workspace
+  `workbench.colorCustomizations` in `.vscode/settings.json`, keeping your other
+  colours there; disabling it removes only the keys it wrote). While the tint is
+  on, the extension takes over five keys of that setting:
+  `activityBar.background`, `titleBar.activeBackground`, `statusBar.background`,
+  `titleBar.activeForeground` and `statusBar.foreground`. A value of your own for
+  one of them in the workspace settings is replaced by the tint and is **not**
+  restored when the tint goes off: the key is removed, so set it again yourself.
 - **Status bar** — shows the active org and the worst monitor/audit status.
 
 New here? When the `sfdt` CLI isn't found or the project isn't initialized, the
@@ -63,7 +69,7 @@ views offer a one-click **Run sfdt init** and links to the install docs.
 | `sfdt.cliPath` | `sfdt` | Path to the sfdt binary. |
 | `sfdt.defaultOrg` | `""` | Org alias passed as `--org`; empty uses the project default. |
 | `sfdt.dashboardPort` | `7654` | Port the `sfdt ui` server listens on. |
-| `sfdt.orgColor` | `false` | Opt-in: tint the window by org type (prod/sandbox/scratch) to prevent wrong-org mistakes. Writes `workbench.colorCustomizations` into the workspace `.vscode/settings.json` when enabled; disabling removes them. |
+| `sfdt.orgColor` | `false` | Opt-in: tint the window by org type (prod/sandbox/scratch) to prevent wrong-org mistakes. Merges its keys into the workspace `workbench.colorCustomizations` (`.vscode/settings.json`) when enabled, keeping your other colours there; disabling removes only the keys it wrote. While it is on it takes over `activityBar.background`, `titleBar.activeBackground`, `statusBar.background`, `titleBar.activeForeground` and `statusBar.foreground`: your own workspace value for one of them is replaced and not restored when the tint goes off. |
 
 ## Development
 

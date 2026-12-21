@@ -12,7 +12,7 @@ import { renderSummary, nativeSpecFor, type NativeCommandSpec, type QualityResul
 import { qualityFromRun, qualityFromSnapshot, qualityToDiagnostics, groupByFile, type DiagnosticEntry } from './lib/diagnostics.js';
 import { buildStatusTree } from './lib/status.js';
 import { evaluatePrereqs } from './lib/prereqs.js';
-import { classifyOrg, colorForOrg } from './lib/org-color.js';
+import { classifyOrg, colorForOrg, refreshOrgTint } from './lib/org-color.js';
 import { readSnapshots, readQualityLog } from './lib/io.js';
 import { readTestRuns, testResultsDir } from './lib/test-runs.js';
 import {
@@ -26,6 +26,9 @@ import { CommandsProvider } from './commandsTree.js';
 import { StatusProvider } from './statusTree.js';
 import { DashboardController } from './dashboard.js';
 import { StatusBar } from './statusBar.js';
+
+/** Workspace state key: the org tint this extension last wrote into workbench.colorCustomizations. */
+const ORG_TINT_STATE_KEY = 'sfdt.orgTintApplied';
 
 function cfg() {
   return vscode.workspace.getConfiguration('sfdt');
@@ -477,10 +480,20 @@ export function activate(context: vscode.ExtensionContext): void {
     try {
       await cfg().update('orgColorCustomizations', undefined, vscode.ConfigurationTarget.Workspace).then(undefined, () => {});
       const workbench = vscode.workspace.getConfiguration('workbench');
-      // Remove the key entirely when disabled or unmatched, so we never leave a
-      // stale colored (or empty) block behind in the workspace's settings.json.
-      const next = customizations && Object.keys(customizations).length ? customizations : undefined;
-      await workbench.update('colorCustomizations', next, vscode.ConfigurationTarget.Workspace);
+      // Merge into the workspace's own colour customizations: add or swap the
+      // tint keys, remove only the ones this extension wrote, and write nothing
+      // when that changes nothing (e.g. on every refresh with the tint off).
+      const next = customizations && Object.keys(customizations).length ? customizations : null;
+      await refreshOrgTint({
+        current: () => workbench.inspect<Record<string, string>>('colorCustomizations')?.workspaceValue,
+        applied: () => context.workspaceState.get<Record<string, string> | null>(ORG_TINT_STATE_KEY),
+        writeColors: async (value) => {
+          await workbench.update('colorCustomizations', value, vscode.ConfigurationTarget.Workspace);
+        },
+        writeApplied: async (value) => {
+          await context.workspaceState.update(ORG_TINT_STATE_KEY, value);
+        },
+      }, next);
     } catch { /* color update is best-effort */ }
   }
 
