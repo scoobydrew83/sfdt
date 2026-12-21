@@ -19,6 +19,7 @@ vi.mock('fs-extra', () => ({
 
 import fs from 'fs-extra';
 import { diffNameStatus, isSafeGitRef } from '../../src/lib/git-utils.js';
+import { sfArgvProblem } from '../helpers/sf-flags.js';
 import {
   computeDelta,
   parseNoOverwrite,
@@ -28,6 +29,7 @@ import {
   scanTestClassSources,
   checkTestForHints,
   runTestForHintsCheck,
+  buildSmartDeployArgs,
   prepareSmartDeploy,
   RELEVANT_TESTS_BETA_API,
 } from '../../src/lib/smart-deploy.js';
@@ -387,5 +389,52 @@ describe('prepareSmartDeploy API version fallback', () => {
     const [, xml] = fs.writeFile.mock.calls.find(([p]) => String(p).endsWith('package.xml'));
     expect(xml).toContain(`<version>${CURRENT_API_VERSION}</version>`);
     expect(xml).not.toContain('<version>63.0</version>');
+  });
+});
+
+// command-flags.json is CAPTURED from the installed Salesforce CLI 2.161.16 (`sf commands --json`):
+// `sf project deploy validate --test-level` accepts RunAllTestsInOrg, RunLocalTests,
+// RunSpecifiedTests and RunRelevantTests; `sf project deploy start` also accepts NoTestRun and has
+// --dry-run. See test/helpers/sf-flags.js.
+describe('buildSmartDeployArgs', () => {
+  const prep = (over = {}) => ({
+    manifestPath: '/tmp/sfdt-smart-x/package.xml',
+    testLevel: 'RunLocalTests',
+    tests: [],
+    destructivePath: null,
+    ...over,
+  });
+
+  it('U001: a check-only run with NoTestRun never reaches sf project deploy validate', () => {
+    const args = buildSmartDeployArgs(prep({ testLevel: 'NoTestRun' }), 'dev', { checkOnly: true });
+    expect(args.slice(0, 3)).toEqual(['project', 'deploy', 'start']);
+    expect(args).toContain('--dry-run');
+    expect(args).toEqual(expect.arrayContaining(['--test-level', 'NoTestRun']));
+    expect(sfArgvProblem(args)).toBeNull();
+  });
+
+  it('U001: every test level the planner picks gives a check-only argv the installed CLI accepts', () => {
+    for (const testLevel of ['NoTestRun', 'RunSpecifiedTests', 'RunLocalTests', 'RunRelevantTests']) {
+      const tests = testLevel === 'RunSpecifiedTests' ? ['FooTest'] : [];
+      const args = buildSmartDeployArgs(prep({ testLevel, tests }), 'dev', { checkOnly: true });
+      expect(sfArgvProblem(args), testLevel).toBeNull();
+    }
+  });
+
+  it('U001: a check-only run that runs tests still uses sf project deploy validate', () => {
+    const args = buildSmartDeployArgs(prep({ testLevel: 'RunSpecifiedTests', tests: ['FooTest'] }), 'dev', { checkOnly: true });
+    expect(args).toEqual([
+      'project', 'deploy', 'validate', '--manifest', '/tmp/sfdt-smart-x/package.xml', '--target-org', 'dev',
+      '--test-level', 'RunSpecifiedTests', '--tests', 'FooTest',
+    ]);
+  });
+
+  it('U001: a real deploy is sf project deploy start without --dry-run, with the destructive manifest', () => {
+    const args = buildSmartDeployArgs(prep({ testLevel: 'NoTestRun', destructivePath: '/tmp/sfdt-smart-x/destructiveChanges.xml' }), 'dev');
+    expect(args).toEqual([
+      'project', 'deploy', 'start', '--manifest', '/tmp/sfdt-smart-x/package.xml', '--target-org', 'dev',
+      '--test-level', 'NoTestRun', '--post-destructive-changes', '/tmp/sfdt-smart-x/destructiveChanges.xml',
+    ]);
+    expect(sfArgvProblem(args)).toBeNull();
   });
 });

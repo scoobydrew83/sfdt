@@ -462,7 +462,7 @@
         "sfdt.orgColor": {
           "type": "boolean",
           "default": false,
-          "description": "Tint the VS Code window by org type (production = red, sandbox = orange, scratch/developer = green) to prevent wrong-org mistakes. Opt-in: when enabled, this writes workbench.colorCustomizations into the workspace's .vscode/settings.json; disabling it removes those keys again."
+          "description": "Tint the VS Code window by org type (production = red, sandbox = orange, scratch/developer = green) to prevent wrong-org mistakes. Opt-in: when enabled, this merges its colour keys into the workspace's workbench.colorCustomizations (.vscode/settings.json), keeping your own colours; disabling it removes only the keys it wrote."
         },
         "sfdt.smartDeployTimeoutMinutes": {
           "type": "number",

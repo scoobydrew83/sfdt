@@ -31,7 +31,8 @@ vi.mock('execa', () => ({
   execa: vi.fn(),
 }));
 
-vi.mock('../../src/lib/smart-deploy.js', () => ({
+vi.mock('../../src/lib/smart-deploy.js', async (importOriginal) => ({
+  ...(await importOriginal()),
   prepareSmartDeploy: vi.fn(),
 }));
 
@@ -43,6 +44,7 @@ import { writeRawLog } from '../../src/lib/log-writer.js';
 import { prepareSmartDeploy } from '../../src/lib/smart-deploy.js';
 import { registerDeployCommand } from '../../src/commands/deploy.js';
 import { initCache, recordMembers, getRecordedMembers } from '../../src/lib/pull-cache.js';
+import { sfArgvProblem, SF_STDERR_WARNING } from '../helpers/sf-flags.js';
 
 function createProgram() {
   const program = new Command();
@@ -337,5 +339,47 @@ describe('deploy command', () => {
       db.close();
       fs.rmSync(configDir, { recursive: true, force: true });
     });
+  });
+});
+
+// command-flags.json is CAPTURED from the installed Salesforce CLI 2.161.16 (`sf commands --json`):
+// `sf project deploy validate --test-level` has no NoTestRun. See test/helpers/sf-flags.js.
+describe('deploy --smart --dry-run with no impacting change (NoTestRun)', () => {
+  beforeEach(() => {
+    prepareSmartDeploy.mockResolvedValue({
+      addCount: 1,
+      delCount: 0,
+      removed: [],
+      unknown: [],
+      tests: [],
+      testLevel: 'NoTestRun',
+      testReason: 'no impacting metadata changed',
+      manifestPath: '/tmp/sfdt-smart-x/package.xml',
+      destructivePath: null,
+    });
+    // Refuses an argv the installed CLI refuses; `sf org display` (production detection) fails.
+    execa.mockImplementation(async (bin, args) => {
+      if (args[0] !== 'project') throw Object.assign(new Error('no org'), { stdout: '{}' });
+      const problem = sfArgvProblem(args);
+      if (problem) {
+        throw Object.assign(new Error('Command failed with exit code 1'), {
+          stdout: JSON.stringify({ status: 1, message: problem }),
+          stderr: SF_STDERR_WARNING,
+          exitCode: 1,
+        });
+      }
+      return { stdout: '', stderr: SF_STDERR_WARNING, exitCode: 0 };
+    });
+  });
+
+  it('U001: validates with flags the installed CLI accepts and succeeds', async () => {
+    await createProgram().parseAsync(['node', 'sfdt', 'deploy', '--smart', '--dry-run', '--skip-preflight']);
+
+    const deployCalls = execa.mock.calls.filter(([, args]) => args[0] === 'project');
+    expect(deployCalls).toHaveLength(1);
+    expect(sfArgvProblem(deployCalls[0][1])).toBeNull();
+    expect(deployCalls[0][1]).toEqual(expect.arrayContaining(['start', '--dry-run', '--test-level', 'NoTestRun']));
+    expect(print.success).toHaveBeenCalledWith(expect.stringContaining('Validation succeeded'));
+    expect(process.exitCode).toBeUndefined();
   });
 });

@@ -1,0 +1,14 @@
+{
+  "status": 0,
+  "result": {
+    "id": "00D000000000000AAA",
+    "apiVersion": "68.0",
+    "accessToken": "[REDACTED] Use 'sf org auth show-access-token' to view",
+    "instanceUrl": "https://example.my.salesforce.com",
+    "username": "user@example.com",
+    "clientId": "PlatformCLI",
+    "connectedStatus": "Connected",
+    "alias": "example-org"
+  },
+  "warnings": []
+}

@@ -1,0 +1,19 @@
+{
+  "name": "FailedRecordDetailsError",
+  "message": "Job finished being processed but failed to process 1 records.",
+  "exitCode": 1,
+  "actions": [
+    "Get the job results by running: \"sf data bulk results -o user@example.com --job-id 750000000000000AAA\".",
+    "View the job in the org: \"sf org open -o user@example.com --path '/lightning/setup/AsyncApiJobStatus/page?address=%2F750000000000000AAA'\"."
+  ],
+  "context": "Delete",
+  "data": {
+    "jobId": "750000000000000AAA",
+    "state": "JobComplete"
+  },
+  "cause": "undefined",
+  "warnings": [],
+  "code": "FailedRecordDetailsError",
+  "status": 1,
+  "commandName": "Delete"
+}

@@ -11,7 +11,7 @@ import {
   bulkLoadDataSet,
   listDataSets,
   readQueries,
-  extractSObject,
+  planDataSetDelete,
 } from '../lib/data-runner.js';
 import { resolveExitCode } from '../lib/exit-codes.js';
 import { emitJson, emitJsonError } from '../lib/output.js';
@@ -89,11 +89,19 @@ function makeDeleteAction() {
             `Refusing to bulk-delete data set "${setName}" on ${org} without confirmation — re-run with --yes to proceed.`,
           );
         }
-        const queries = await readQueries(config, setName);
-        const targets = [...new Set(queries.map(extractSObject).filter(Boolean))];
+        // The same plan deleteDataSet follows, so the object named here is the one deleted.
+        const plan = planDataSetDelete(await readQueries(config, setName));
+        const targets = [...new Set(plan.filter((p) => !p.skip).map((p) => p.sobject))];
+        const skipped = plan.filter((p) => p.skip);
         console.log(chalk.yellow(`\n⚠  This will BULK DELETE records on ${chalk.bold(org)} for data set "${setName}":`));
-        for (const q of queries) console.log(chalk.dim(`     ${q}`));
+        for (const p of plan) {
+          console.log(chalk.dim(`     ${p.query}`));
+          console.log(p.skip ? chalk.red(`       → skipped: ${p.skip}`) : chalk.dim(`       → deletes ${p.sobject} records`));
+        }
         console.log(chalk.yellow(`   Objects affected: ${targets.join(', ') || '(none resolved)'}`));
+        if (skipped.length) {
+          console.log(chalk.red(`   ${skipped.length} ${skipped.length === 1 ? 'query' : 'queries'} will be skipped; nothing is deleted for ${skipped.length === 1 ? 'it' : 'them'}, and the run exits 1.`));
+        }
         const { confirmed } = await inquirer.prompt([
           { type: 'confirm', name: 'confirmed', message: `Delete these records on ${org}?`, default: false },
         ]);
@@ -139,10 +147,13 @@ function makeDeleteAction() {
           console.warn(chalk.red(`⚠ ${errored.length} sobject delete(s) FAILED — see the "error" entries in the result below.`));
         }
         if (skipped.length) {
-          console.warn(chalk.yellow(`⚠ ${skipped.length} query(ies) were skipped (could not parse the sObject from the FROM clause); their records were NOT deleted.`));
+          console.warn(chalk.yellow(`⚠ ${skipped.length} query(ies) were skipped (see each "reason" in the result below); their records were NOT deleted.`));
         }
         console.log(chalk.green(`\n${JSON.stringify(result, null, 2)}`));
       }
+      // Same rule as `data load`: records left behind are a failed run, and the
+      // exit code is the one signal every caller (CI, the MCP tool) reads.
+      if (errored.length || skipped.length) process.exitCode = 1;
     } catch (err) {
       if (jsonMode) {
         emitJsonError(err);
@@ -226,6 +237,9 @@ function makeLoadAction() {
         errored = (result.operations ?? []).filter((o) => o.status === 'error');
         if (errored.length) {
           spinner?.warn(`Load finished with issues: ${setName} (${errored.length} failed)`);
+        } else if (runOpts.async) {
+          // Queued, not loaded: nothing is known about the rows until the job is resumed.
+          spinner?.succeed(`Load queued: ${setName} — follow each job with the "resume" command in the result`);
         } else {
           spinner?.succeed(`Load complete: ${setName}`);
         }

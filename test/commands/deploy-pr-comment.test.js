@@ -8,7 +8,7 @@ vi.mock('../../src/lib/output.js', () => ({
 }));
 vi.mock('../../src/lib/log-writer.js', () => ({ writeRawLog: vi.fn().mockResolvedValue({}) }));
 vi.mock('execa', () => ({ execa: vi.fn() }));
-vi.mock('../../src/lib/smart-deploy.js', () => ({ prepareSmartDeploy: vi.fn() }));
+vi.mock('../../src/lib/smart-deploy.js', async (orig) => ({ ...(await orig()), prepareSmartDeploy: vi.fn() }));
 vi.mock('../../src/lib/org-facts.js', () => ({ isProductionOrg: vi.fn().mockResolvedValue(false) }));
 vi.mock('../../src/lib/pr-comment.js', () => ({ postHostComment: vi.fn() }));
 vi.mock('../../src/lib/pr-summary.js', async (orig) => ({ ...(await orig()), saveSummarySnapshot: vi.fn() }));

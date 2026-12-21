@@ -1242,7 +1242,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
                 }
                 if (filtered.size > 0) successInventory.set(type, filtered);
               }
-              updateCache(db, successInventory);
+              updateCache(db, successInventory, { fullInventory: freshInventory });
             }
 
             const elapsed = Math.round((Date.now() - startTime) / 1000);
