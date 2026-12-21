@@ -6,6 +6,16 @@ All notable changes to the **SFDT for Salesforce** VS Code extension (`sfdt.sfdt
 
 ## [Unreleased]
 
+### Fixed
+- **The org tint keeps your own workspace colours** (U174). Every view refresh replaced the whole
+  workspace `workbench.colorCustomizations` with the tint, and with the tint off (or an
+  unclassified org) deleted it, so colour customizations you set in the workspace were lost. The
+  tint keys are now merged into the existing value; only keys the extension wrote are removed when
+  the tint turns off or the org changes, and nothing is written when nothing changes. The tint an
+  earlier version left is removed only when all five of its keys are still there with the tint's
+  colours; on the first refresh in a workspace, single keys that happen to equal a tint colour
+  (for example a white `statusBar.foreground`) are yours and stay.
+
 ## [0.7.1] - 2026-10-02
 
 ### Fixed

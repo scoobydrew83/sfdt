@@ -56,7 +56,22 @@ export function getDelta(db, freshInventory) {
   return delta;
 }
 
-export function updateCache(db, freshInventory) {
+/**
+ * Record retrieved components in the cache.
+ *
+ * `retrieved` holds only what this pull retrieved (after a delta pull, the
+ * delta), so it is upserted and nothing else is touched: pruning against it
+ * would drop every unchanged component and make the next pull retrieve them all
+ * again. Rows are pruned only when `fullInventory` — the complete fresh listing
+ * of the org — is passed: a cached row of a type it lists, under a name it no
+ * longer lists, is a component the org no longer has. Types it does not list
+ * (not fetched, or not listable this time) are left alone.
+ *
+ * @param {import('node:sqlite').DatabaseSync} db
+ * @param {Map<string, Map<string, string>>} retrieved  type → (name → lastModified)
+ * @param {{ fullInventory?: Map<string, Map<string, string>> }} [opts]
+ */
+export function updateCache(db, retrieved, { fullInventory = null } = {}) {
   const upsert = db.prepare(
     'INSERT OR REPLACE INTO components (type, name, last_modified) VALUES (?, ?, ?)',
   );
@@ -66,14 +81,15 @@ export function updateCache(db, freshInventory) {
   const setSync = db.prepare('INSERT OR REPLACE INTO sync_meta (key, value) VALUES (?, ?)');
   db.exec('BEGIN');
   try {
-    for (const [type, members] of freshInventory) {
-      // Upsert every component present in the fresh inventory.
+    for (const [type, members] of retrieved) {
       for (const [name, lastModified] of members) {
         upsert.run(type, name, lastModified);
       }
-      // Prune any cached rows for this type whose names are no longer in the org.
-      const freshNames = JSON.stringify([...members.keys()]);
-      deleteStale.run(type, freshNames);
+    }
+    if (fullInventory) {
+      for (const [type, members] of fullInventory) {
+        deleteStale.run(type, JSON.stringify([...members.keys()]));
+      }
     }
     setSync.run('last_sync', new Date().toISOString());
     db.exec('COMMIT');

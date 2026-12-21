@@ -6,7 +6,7 @@ import { runScript } from '../lib/script-runner.js';
 import { print } from '../lib/output.js';
 import { resolveExitCode } from '../lib/exit-codes.js';
 import { writeRawLog } from '../lib/log-writer.js';
-import { prepareSmartDeploy } from '../lib/smart-deploy.js';
+import { prepareSmartDeploy, buildSmartDeployArgs } from '../lib/smart-deploy.js';
 import { isAiAvailable, runAiPrompt } from '../lib/ai.js';
 import { getPrompt } from '../lib/prompts.js';
 import { runFixLoop } from '../lib/agent-loop.js';
@@ -96,15 +96,9 @@ async function runSmartDeploy(config, options) {
       });
     }
 
-    const buildCmd = (sub) => {
-      const c = ['project', 'deploy', sub, '--manifest', prep.manifestPath, '--target-org', org, '--test-level', prep.testLevel];
-      for (const t of prep.tests) c.push('--tests', t);
-      if (prep.destructivePath) c.push('--post-destructive-changes', prep.destructivePath);
-      return c;
-    };
+    const buildCmd = (checkOnly) => buildSmartDeployArgs(prep, org, { checkOnly });
 
-    const sub = options.dryRun ? 'validate' : 'start';
-    const cmd = buildCmd(sub);
+    const cmd = buildCmd(!!options.dryRun);
     // Capture output (instead of inheriting stdio) when --ai-fix is set, so the
     // failure text can be fed to the analysis/auto-fix path; still echo it.
     const useCapture = !!options.aiFix;
@@ -127,7 +121,7 @@ async function runSmartDeploy(config, options) {
         // re-validates via dry-run each turn and never deploys.
         const validate = async () => {
           try {
-            const r = await execa('sf', buildCmd('validate'), { all: true });
+            const r = await execa('sf', buildCmd(true), { all: true });
             return { ok: true, output: r.all };
           } catch (e) {
             return { ok: false, output: e.all || e.stderr || e.message };

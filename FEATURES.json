@@ -73,8 +73,8 @@
         "U079: npx vitest run -t \"U079:\" runs at least one test and passes",
         "U174: npx vitest run -t \"U174:\" runs at least one test and passes"
       ],
-      "passes": false,
-      "evidence": ""
+      "passes": true,
+      "evidence": "2026-12-21: verified on branch claude/build-n3-broken-today at b696288 by an independent verifier (round 3), and checked against a live Developer Edition scratch org at API 68.0 on 2026-12-21. Per id, npx vitest run -t \"<id>:\" passes on the branch and the failing-first tests fail on develop: U125 30, U164 12, U126 5, U140 2, U162 3, U001 5, U016 6, U017 1, U018 2, U076 5, U079 4, U174 13 tests (test/commands, test/lib, vscode). Live org: bulk delete from the exported Id file with ORDER BY and LIMIT, OFFSET and ALL ROWS and bind variables rejected unchanged, failed-records error with a usable job id (U125, U164); queued load and both resume commands (U126); org display returns redaction text and the token from sf org auth show-access-token is accepted by the streaming handshake (U140, U162); smart validation saves nothing (U001); delta pull then empty pull (U016); retrieve preview and package retrieve on a tracked org (U017, U018); --class-names runs only the named class (U076); sf apex get test (U079). Not run: the VS Code manual look (U174) is the owner's. Subscribing after the handshake still fails in code outside this item (recorded in #103). npm test, lint and check:all-contracts pass."
     },
     {
       "id": "F-N4",

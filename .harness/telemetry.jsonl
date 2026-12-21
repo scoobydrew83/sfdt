@@ -40,5 +40,8 @@
 {"type":"verdict","timestamp":"2026-12-19T17:31:48.942Z","status":"fail","summary":{"phase":"X8 CI and distribution","verdict":"FAIL","criteriaCount":9}}
 {"type":"verdict","timestamp":"2026-12-19T18:27:21.536Z","status":"pass","summary":{"phase":"X8 CI and distribution","verdict":"PASS","criteriaCount":9}}
 {"type":"verdict","timestamp":"2026-12-19T19:03:12.198Z","status":"pass","summary":{"phase":"X8 CI and distribution","verdict":"PASS","criteriaCount":9}}
+{"type":"verdict","timestamp":"2026-12-18T21:30:21.728Z","status":"fail","summary":{"phase":"N3 Repair what is broken today","verdict":"FAIL","criteriaCount":13}}
+{"type":"verdict","timestamp":"2026-12-18T22:07:20.723Z","status":"fail","summary":{"phase":"N3 Repair what is broken today","verdict":"FAIL","criteriaCount":12}}
+{"type":"verdict","timestamp":"2026-12-19T02:39:55.369Z","status":"pass","summary":{"phase":"N3 Repair what is broken today","verdict":"PASS","criteriaCount":12}}
 {"type":"verdict","timestamp":"2026-12-19T18:27:17.616Z","status":"fail","summary":{"phase":"X12 Review and explain grounded in structured data","verdict":"FAIL","criteriaCount":8}}
 {"type":"verdict","timestamp":"2026-12-19T18:48:48.101Z","status":"fail","summary":{"phase":"X12 Review and explain grounded in structured data","verdict":"FAIL","criteriaCount":8}}
