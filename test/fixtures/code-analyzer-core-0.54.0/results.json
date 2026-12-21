@@ -1,0 +1,65 @@
+{
+  "runDir": "/example-project/",
+  "violationCounts": {
+    "total": 2,
+    "sev1": 0,
+    "sev2": 1,
+    "sev3": 1,
+    "sev4": 0,
+    "sev5": 0
+  },
+  "versions": {
+    "code-analyzer": "0.54.0",
+    "pmd": "0.0.0",
+    "eslint": "0.0.0"
+  },
+  "violations": [
+    {
+      "rule": "ApexCRUDViolation",
+      "engine": "pmd",
+      "severity": 2,
+      "tags": [
+        "Recommended",
+        "Security",
+        "Apex"
+      ],
+      "primaryLocationIndex": 0,
+      "locations": [
+        {
+          "file": "force-app/main/default/classes/ExampleService.cls",
+          "startLine": 12,
+          "startColumn": 9,
+          "endLine": 12,
+          "endColumn": 40
+        }
+      ],
+      "message": "Validate CRUD permission before SOQL/DML operation",
+      "resources": [
+        "https://example.invalid/rule-docs"
+      ]
+    },
+    {
+      "rule": "no-unused-vars",
+      "engine": "eslint",
+      "severity": 3,
+      "tags": [
+        "Recommended",
+        "JavaScript"
+      ],
+      "primaryLocationIndex": 0,
+      "locations": [
+        {
+          "file": "force-app/main/default/lwc/exampleCard/exampleCard.js",
+          "startLine": 4,
+          "startColumn": 7,
+          "endLine": 4,
+          "endColumn": 15
+        }
+      ],
+      "message": "'unused' is assigned a value but never used.",
+      "resources": [
+        "https://example.invalid/rule-docs"
+      ]
+    }
+  ]
+}

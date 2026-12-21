@@ -3,6 +3,7 @@ import fs from 'fs-extra';
 import { execa } from 'execa';
 import { loadConfig } from '../lib/config.js';
 import { runScript } from '../lib/script-runner.js';
+import { readDryRunEnv } from '../lib/dry-run-env.js';
 import { print } from '../lib/output.js';
 import { resolveExitCode } from '../lib/exit-codes.js';
 import { writeRawLog } from '../lib/log-writer.js';
@@ -244,10 +245,23 @@ export function registerDeployCommand(program) {
     .option('--create-pr', 'Create a PR from the current branch to the default branch (via gh) after a successful deploy (standard manifest deploy only)')
     .option('--notify', 'Send the deploy success/failure notification through the configured channels (smart and standard manifest deploys)')
     .action(async (options) => {
+      let validateOnly = false;
       try {
+        // Read SFDT_DRY_RUN first, by the one rule (true/1/yes, false/0/no): a value
+        // it does not know throws here, before preflight, a script or sf runs.
+        const envDryRunOn = readDryRunEnv();
+
         const config = await loadConfig();
         const projectRoot = config._projectRoot;
         const orgAlias = options.org || config.defaultOrg;
+
+        // SFDT_DRY_RUN on (MCP, the dashboard, or the caller's environment) means
+        // nothing is deployed: smart mode validates, and deploy-manager.sh, which
+        // cannot validate, does not run.
+        const envDryRun = envDryRunOn && !options.dryRun;
+        if (envDryRun && options.managed && !options.smart) {
+          throw new Error('SFDT_DRY_RUN=true is set and --managed cannot validate; unset SFDT_DRY_RUN to deploy.');
+        }
 
         if (options.smart) {
           const inertFlags = [
@@ -257,7 +271,7 @@ export function registerDeployCommand(program) {
           if (inertFlags.length) {
             print.warning(`${inertFlags.join(', ')} only appl${inertFlags.length === 1 ? 'ies' : 'y'} to the standard manifest deploy — ignored with --smart.`);
           }
-          await runSmartDeploy(config, options);
+          await runSmartDeploy(config, envDryRun ? { ...options, dryRun: true } : options);
           return;
         }
 
@@ -298,12 +312,25 @@ export function registerDeployCommand(program) {
           if (options.notify) extraEnv.SFDT_NOTIFY_SLACK = 'true';
         }
 
+        // SFDT_DRY_RUN=true (set by the MCP sfdt_validate tool or the caller's
+        // environment) makes deployment-assistant.sh validate instead of deploy: a
+        // --source-dir run always, the manifest flow when it is non-interactive (no
+        // TTY on stdin, see runScript; the interactive menu refuses to run). Say so
+        // rather than reporting a deployment that did or did not happen.
+        validateOnly =
+          envDryRun && !options.managed && (!!options.sourceDir || !process.stdin.isTTY);
+
         const deployStart = Date.now();
         const deployResult = await runScript(scriptPath, config, {
           cwd: projectRoot,
           dryRun: options.dryRun,
           env: extraEnv,
         });
+
+        if (validateOnly) {
+          print.success('Validation completed — no changes applied.');
+          return;
+        }
 
         if (!options.dryRun) {
           const logDir = config.logDir ?? path.join(projectRoot, 'logs');
@@ -317,7 +344,11 @@ export function registerDeployCommand(program) {
 
         print.success(options.dryRun ? 'Dry-run complete — no changes made.' : 'Deployment completed successfully.');
       } catch (err) {
-        print.error(`Deployment failed: ${err.message}`);
+        print.error(
+          err?.code === 'SFDT_DRY_RUN_INVALID'
+            ? err.message
+            : `${validateOnly ? 'Validation' : 'Deployment'} failed: ${err.message}`,
+        );
         process.exitCode = resolveExitCode(err);
       }
     });

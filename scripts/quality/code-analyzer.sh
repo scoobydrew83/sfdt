@@ -172,14 +172,17 @@ if command -v sf &>/dev/null && sf code-analyzer --help &>/dev/null; then
     _ANALYZER_TMP=$(mktemp -t sfdt-analyzer-XXXXXX.json)
     # --severity-threshold is deliberately omitted: sfdt applies its own
     # thresholds, and a non-zero analyzer exit must not abort this script.
-    # v5 writes JSON to --output-file (by extension); cat it to stdout so the
-    # existing stdout-JSON contract (parseQualityLines) is preserved.
+    # v5 writes JSON to --output-file (by extension), indented over many lines.
+    # Print it compacted to ONE line so the stdout-JSON contract
+    # (parseQualityLines, quality.js) reads it as a single result.
     if sf code-analyzer run \
         --workspace "$FORCE_APP_DIR" \
         "${_INCLUDE_FIXES[@]}" \
         "${_EXTRA_OUT[@]}" \
         --output-file "$_ANALYZER_TMP" &>/dev/null && [[ -s "$_ANALYZER_TMP" ]]; then
-        cat "$_ANALYZER_TMP"
+        if ! jq -c . "$_ANALYZER_TMP" 2>/dev/null; then
+            printf '{"status":"skipped","reason":"sf code-analyzer run wrote no readable JSON","result":[],"_sfdt_unavailable":"sf code-analyzer run wrote no readable JSON — no violation data available for this run"}\n'
+        fi
     else
         printf '{"status":"skipped","reason":"sf code-analyzer run failed","result":[],"_sfdt_unavailable":"sf code-analyzer run failed — no violation data available for this run"}\n'
     fi

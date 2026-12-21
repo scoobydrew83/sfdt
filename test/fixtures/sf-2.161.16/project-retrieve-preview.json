@@ -1,0 +1,57 @@
+{
+  "status": 0,
+  "result": {
+    "ignored": [
+      {
+        "fullName": "IgnoredClass",
+        "type": "ApexClass",
+        "path": "/example-project/force-app/main/default/classes/IgnoredClass.cls-meta.xml",
+        "projectRelativePath": "force-app/main/default/classes/IgnoredClass.cls-meta.xml",
+        "conflict": false,
+        "ignored": true
+      }
+    ],
+    "toDeploy": [],
+    "toRetrieve": [
+      {
+        "type": "ApexClass",
+        "fullName": "ExampleService",
+        "conflict": false,
+        "ignored": false,
+        "path": "/example-project/force-app/main/default/classes/ExampleService.cls-meta.xml",
+        "projectRelativePath": "force-app/main/default/classes/ExampleService.cls-meta.xml",
+        "operation": "retrieve"
+      },
+      {
+        "type": "CustomField",
+        "fullName": "Account.Example_Field__c",
+        "conflict": false,
+        "operation": "retrieve",
+        "ignored": false
+      }
+    ],
+    "toDelete": [
+      {
+        "type": "Flow",
+        "fullName": "Example_Flow",
+        "conflict": false,
+        "ignored": false,
+        "path": "/example-project/force-app/main/default/flows/Example_Flow.flow-meta.xml",
+        "projectRelativePath": "force-app/main/default/flows/Example_Flow.flow-meta.xml",
+        "operation": "deletePre"
+      }
+    ],
+    "conflicts": [
+      {
+        "type": "Layout",
+        "fullName": "Account-Account Layout",
+        "conflict": true,
+        "ignored": false,
+        "path": "/example-project/force-app/main/default/layouts/Account-Account Layout.layout-meta.xml",
+        "projectRelativePath": "force-app/main/default/layouts/Account-Account Layout.layout-meta.xml",
+        "operation": "retrieve"
+      }
+    ]
+  },
+  "warnings": []
+}

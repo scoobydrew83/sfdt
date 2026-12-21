@@ -64,7 +64,7 @@ export const COMMAND_POLICY = {
     mcpTools: {
       sfdt_deploy: { mutating: true },
       sfdt_quick_deploy: { mutating: true },
-      sfdt_validate: { mutating: false }, // validate-only dry run
+      sfdt_validate: { mutating: false }, // check-only `sf project deploy validate`: deploys nothing
     },
   },
   release: {

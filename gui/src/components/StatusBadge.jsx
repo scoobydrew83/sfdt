@@ -12,6 +12,8 @@ const CONFIG = {
   warning:       { cls: 'badge-warning',  label: 'Warning' },
   drift:         { cls: 'badge-warning',  label: 'Drift' },
   modified:      { cls: 'badge-modified', label: 'Modified' },
+  added:         { cls: 'badge-modified', label: 'Added' },
+  deleted:       { cls: 'badge-conflict', label: 'Deleted' },
   'source-only': { cls: 'badge-modified', label: 'Source only' },
   'target-only': { cls: 'badge-conflict', label: 'Target only' },
   both:          { cls: 'badge-neutral',  label: 'Checking…' },

@@ -72,4 +72,46 @@ describe('DriftPage', () => {
     expect(screen.getByText(/No matches/i)).toBeInTheDocument();
     expect(screen.queryByText('MyClass')).not.toBeInTheDocument();
   });
+
+  it('U021: a failed drift check says drift is unknown, never clean', async () => {
+    api.drift.mockResolvedValue({
+      date: '2026-12-18T12:00:00.000Z',
+      status: 'error',
+      error: 'The drift check exited 1; drift is unknown.',
+      components: [],
+    });
+    render(<DriftPage />);
+    await waitFor(() => expect(screen.getByText(/drift is unknown/i)).toBeInTheDocument());
+    expect(screen.queryByText('Clean')).toBeNull();
+    expect(screen.queryByText(/No drift data/i)).toBeNull();
+  });
+
+  it('U021: components the drift script records as Added, Modified or Deleted count as drifted', async () => {
+    api.drift.mockResolvedValue({
+      date: '2026-12-18T12:00:00.000Z',
+      status: 'drift',
+      org: 'prod',
+      components: [
+        { name: 'ExampleService', type: 'Unknown', drift: 'Modified' },
+        { name: 'Account.Example_Field__c', type: 'Unknown', drift: 'Added' },
+        { name: 'Example_Flow', type: 'Unknown', drift: 'Deleted' },
+      ],
+    });
+    render(<DriftPage />);
+    await waitFor(() => expect(chat.setPageContext).toHaveBeenCalled());
+    expect(chat.setPageContext.mock.calls[0][0].data.driftedCount).toBe(3);
+    expect(screen.getByText(/3 drifted/)).toBeInTheDocument();
+    expect(screen.getByText(/Ask AI about this drift/i)).toBeInTheDocument();
+    // Each row names its drift, never "Unknown".
+    for (const label of ['Modified', 'Added', 'Deleted']) {
+      expect(screen.getByText(label, { selector: '.badge' })).toBeInTheDocument();
+    }
+    expect(screen.queryByText('Unknown', { selector: '.badge' })).toBeNull();
+  });
+
+  it('U021: with no drift snapshot yet the page does not say Clean', async () => {
+    render(<DriftPage />);
+    await waitFor(() => expect(screen.getByText(/No drift data/i)).toBeInTheDocument());
+    expect(screen.queryByText('Clean')).toBeNull();
+  });
 });

@@ -53,21 +53,56 @@ export function parseTestRunLines(lines) {
   };
 }
 
+const isAnalyzerResult = (p) => !!p && (Array.isArray(p.violations) || Array.isArray(p.result) || Array.isArray(p));
+
+/**
+ * Find the analyzer result in the script's output lines. Code Analyzer v5 writes
+ * its JSON indented over many lines (code-analyzer-core's results formatter uses
+ * JSON.stringify(..., 2)), so a result that is not on one line is read from the
+ * line that opens it (a bare `{` or `[`) to the line that closes it.
+ */
+function findAnalyzerResult(lines) {
+  for (const l of lines) {
+    try {
+      const p = JSON.parse(l);
+      if (isAnalyzerResult(p)) return p;
+    } catch { /* not a one-line result */ }
+  }
+  for (let i = 0; i < lines.length; i++) {
+    const open = String(lines[i]).trim();
+    if (open !== '{' && open !== '[') continue;
+    let buf = '';
+    for (let j = i; j < lines.length; j++) {
+      buf += `${lines[j]}\n`;
+      const close = String(lines[j]).trim();
+      if (!close.startsWith('}') && !close.startsWith(']')) continue;
+      try {
+        const p = JSON.parse(buf);
+        if (isAnalyzerResult(p)) return p;
+        break;
+      } catch { /* not closed yet */ }
+    }
+  }
+  return null;
+}
+
 export function parseQualityLines(lines) {
-  // Accept three analyzer output shapes on stdout:
+  // Accept three analyzer output shapes on stdout, on one line or indented:
   //   - Code Analyzer v5: `{ violations: [ { rule, engine, severity, message,
   //     primaryLocationIndex, locations: [{ file, startLine, … }] } ], … }`
   //   - Code Analyzer v4 (legacy sf scanner): `{ result: [ { fileName,
   //     violations: [{ line, ruleName, severity, message }] } ] }` or a bare array
   //   - skipped marker: `{ status: "skipped", result: [], _sfdt_unavailable }`
-  const jsonLine = lines.find((l) => {
-    try {
-      const p = JSON.parse(l);
-      return p && (Array.isArray(p.violations) || Array.isArray(p.result) || Array.isArray(p));
-    } catch { return false; }
-  });
-  if (!jsonLine) return { status: 'PASS', summary: { critical: 0, high: 0, medium: 0, low: 0 }, violations: [] };
-  const raw = JSON.parse(jsonLine);
+  const raw = findAnalyzerResult(lines ?? []);
+  // No result is not a clean scan: say the scan has no result, never PASS.
+  if (!raw) {
+    return {
+      status: 'SKIPPED',
+      summary: { critical: 0, high: 0, medium: 0, low: 0 },
+      violations: [],
+      unavailableMessage: 'no Code Analyzer result found in the scan output',
+    };
+  }
 
   let violations;
   if (Array.isArray(raw.violations)) {
@@ -236,6 +271,8 @@ export async function readDrift(logDir) {
       date: log.timestamp,
       status: log.data.status,
       components: log.data.components ?? [],
+      // Set when the run failed (status 'error'): drift is unknown.
+      ...(log.data.error ? { error: log.data.error } : {}),
     };
   }
 

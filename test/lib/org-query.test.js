@@ -90,6 +90,34 @@ describe('org-query query()', () => {
   });
 });
 
+describe('org-query query() with { strict: true }', () => {
+  it('U113: throws when sf exits 0 but stdout is empty or not JSON, instead of returning no records', async () => {
+    for (const stdout of ['', '{"status":0,"result":{"records":[{"Id":"1"}', 'not json']) {
+      execa.mockResolvedValueOnce({ stdout });
+      await expect(query('dev', 'SELECT Id FROM EventLogFile', { strict: true })).rejects.toMatchObject({
+        code: 'SFDT_QUERY_UNREADABLE',
+      });
+    }
+  });
+
+  it('U113: throws when the result has no records array', async () => {
+    execa.mockResolvedValueOnce({ stdout: JSON.stringify({ status: 0, result: { totalSize: 0 } }) });
+    await expect(query('dev', 'SELECT Id FROM EventLogFile', { strict: true })).rejects.toMatchObject({
+      code: 'SFDT_QUERY_UNREADABLE',
+    });
+  });
+
+  it('U113: returns the records of a readable result, an empty one included', async () => {
+    execa.mockResolvedValueOnce({ stdout: JSON.stringify({ status: 0, result: { records: [], totalSize: 0, done: true } }) });
+    expect(await query('dev', 'SELECT Id FROM EventLogFile', { strict: true })).toEqual([]);
+  });
+
+  it('without strict, an unreadable result still reads as no records (unchanged for other callers)', async () => {
+    execa.mockResolvedValueOnce({ stdout: '' });
+    expect(await query('dev', 'SELECT Id FROM Account')).toEqual([]);
+  });
+});
+
 describe('org-query rawQuery()', () => {
   it('returns records, totalSize, and done', async () => {
     execa.mockResolvedValueOnce({

@@ -1,4 +1,7 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
 
 vi.mock('execa', () => ({ execa: vi.fn() }));
 vi.mock('../../src/lib/org-query.js', () => ({
@@ -290,17 +293,304 @@ describe('checkDeployHistory', () => {
 });
 
 describe('checkDeprecatedApi', () => {
-  it('warns when ApiTotalUsage logs are present', async () => {
-    query.mockResolvedValueOnce([{ LogDate: '2026-06-20T00:00:00Z', EventType: 'ApiTotalUsage', LogFileLength: 1024 }]);
-    const r = await checkDeprecatedApi('dev', { lookbackDays: 7 });
-    expect(r.status).toBe('warn');
-    expect(r.findings).toHaveLength(1);
+  // Fixtures (test/fixtures/sf-2.161.16), Salesforce CLI 2.161.16:
+  // - commands.json is CAPTURED from the installed CLI: `api:request:rest` is a core command
+  //   (plugin-api 2.0.34 is bundled, not installed on first use).
+  // - api-request-rest-no-org.json is CAPTURED from the installed CLI (`sf api request rest …
+  //   --target-org no-such-org --json`, no org signed in), stack trace dropped.
+  // - api-request-rest-apitotalusage-log.json is TAKEN FROM THE SOURCE of the installed
+  //   plugin-api 2.0.34 (lib/shared/shared.js returns { statusCode, headers, body }, a non-JSON
+  //   body as the raw string; sf-plugins-core wraps it as { status, result, warnings }). The CSV
+  //   is illustrative: Salesforce names the version column API_VERSION and says to look for
+  //   "API_VERSION of 30 and below" (Help article 000389618); the other columns and every id,
+  //   name and address are placeholders.
+  const FIXTURES = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'fixtures', 'sf-2.161.16');
+  const fixture = (name) => fs.readFileSync(path.join(FIXTURES, name), 'utf8');
+  const LOG = fixture('api-request-rest-apitotalusage-log.json');
+  const CURRENT = '"EVENT_TYPE","API_VERSION"\n"ApiTotalUsage","66.0"\n';
+  const logWith = (csv) => JSON.stringify({ status: 0, result: { statusCode: 200, headers: { 'content-type': 'text/csv' }, body: csv }, warnings: [] });
+
+  // "Today" is 2026-12-18 (UTC); the default 7-day window is 2026-12-11 .. 2026-12-17.
+  const NOW = Date.UTC(2026, 11, 18, 15, 0, 0);
+  const day = (n) => new Date(NOW - n * 24 * 3600 * 1000).toISOString().slice(0, 10);
+  const elf = (id, { daysAgo = 1, interval = 'Daily', bytes = 2048, hour = 0 } = {}) => ({
+    Id: id,
+    LogDate: `${day(daysAgo)}T${String(hour).padStart(2, '0')}:00:00.000+0000`,
+    Interval: interval,
+    LogFileLength: bytes,
+  });
+  const id = (n) => `0AT${String(n).padStart(15, '0')}`;
+  // One daily log for each day of a window of `days` days.
+  const week = (days = 7) => Array.from({ length: days }, (_, i) => elf(id(i + 1), { daysAgo: i + 1 }));
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(NOW);
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it('U113: the download command is a core sf command (no plugin install on first use)', () => {
+    const ids = new Set(JSON.parse(fixture('commands.json')).map((c) => c.id));
+    expect(ids.has('api:request:rest')).toBe(true);
   });
 
-  it('is ok when there are no legacy API logs', async () => {
-    query.mockResolvedValueOnce([]);
-    const r = await checkDeprecatedApi('dev');
+  it('U113: downloads each ApiTotalUsage log and warns only for calls on API 30.0 and below or 31.0-40.0', async () => {
+    query.mockResolvedValueOnce([elf('0AT000000000001AAA')]);
+    execa.mockResolvedValueOnce({ exitCode: 0, stdout: LOG, stderr: '' });
+
+    const r = await checkDeprecatedApi('dev', { lookbackDays: 7 });
+
+    const [cmd, argv] = execa.mock.calls[0];
+    expect(cmd).toBe('sf');
+    expect(argv.slice(0, 3)).toEqual(['api', 'request', 'rest']);
+    expect(argv[3]).toMatch(/^\/services\/data\/v\d+\.0\/sobjects\/EventLogFile\/0AT000000000001AAA\/LogFile$/);
+    expect(argv).toEqual(expect.arrayContaining(['--target-org', 'dev', '--json']));
+
+    expect(r.status).toBe('warn');
+    expect(r.findings.map((f) => [f.version, f.calls, f.band])).toEqual([
+      ['29.0', 2, 'retired'],
+      ['30.0', 1, 'retired'],
+      ['36.0', 1, 'deprecated'],
+      ['40.0', 1, 'deprecated'],
+    ]);
+    expect(r.findings[0].name).toMatch(/API 29\.0: 2 call/);
+    expect(r.summary).toMatch(/5 of 9 API call\(s\)/);
+    expect(r.summary).toMatch(/3 on API 30\.0 and below \(retired\)/);
+    expect(r.summary).toMatch(/2 on API 31\.0-40\.0 \(deprecated\)/);
+  });
+
+  it('U113: is ok when a log for every day of the window holds only current API versions', async () => {
+    query.mockResolvedValueOnce(week());
+    execa.mockResolvedValue({ exitCode: 0, stdout: logWith(CURRENT), stderr: '' });
+    const r = await checkDeprecatedApi('dev', { lookbackDays: 7 });
+    expect(execa).toHaveBeenCalledTimes(7);
     expect(r.status).toBe('ok');
+    expect(r.findings).toEqual([]);
+    expect(r.summary).toMatch(/7 API call\(s\) in 7 log file\(s\) covering 7 of the last 7 days.*none on a retired or deprecated/);
+  });
+
+  it('U113: asks Salesforce for daily logs only, and reads only those', async () => {
+    query.mockResolvedValueOnce([elf(id(1), { interval: 'Hourly' }), elf(id(2))]);
+    execa.mockResolvedValueOnce({ exitCode: 0, stdout: LOG, stderr: '' });
+    const r = await checkDeprecatedApi('dev');
+    const [, soql, opts] = query.mock.calls[0];
+    expect(soql).toMatch(/EventType = 'ApiTotalUsage'/);
+    expect(soql).toMatch(/Interval = 'Daily'/);
+    expect(soql).toMatch(/LogDate >= 2026-12-11T00:00:00Z/);
+    expect(opts).toMatchObject({ strict: true });
+    expect(query).toHaveBeenCalledTimes(1);
+    expect(execa).toHaveBeenCalledTimes(1);
+    expect(execa.mock.calls[0][1][3]).toMatch(new RegExp(id(2)));
+    expect(r.findings.reduce((n, f) => n + f.calls, 0)).toBe(5);
+  });
+
+  it('U113: falls back to the other intervals when the org has no daily logs', async () => {
+    query.mockResolvedValueOnce([]).mockResolvedValueOnce([elf(id(1), { interval: 'Hourly', hour: 3 })]);
+    execa.mockResolvedValueOnce({ exitCode: 0, stdout: LOG, stderr: '' });
+    const r = await checkDeprecatedApi('dev');
+    expect(query).toHaveBeenCalledTimes(2);
+    expect(query.mock.calls[1][1]).not.toMatch(/Interval =/);
+    expect(query.mock.calls[1][2]).toMatchObject({ strict: true });
+    expect(r.findings.reduce((n, f) => n + f.calls, 0)).toBe(5);
+  });
+
+  it('U113: a day of the window with no log is not a warning; the summary says how many days were read', async () => {
+    query.mockResolvedValueOnce([elf(id(1), { daysAgo: 1 }), elf(id(2), { daysAgo: 2 })]);
+    execa.mockResolvedValue({ exitCode: 0, stdout: logWith(CURRENT), stderr: '' });
+    const r = await checkDeprecatedApi('dev', { lookbackDays: 7 });
+    expect(r.status).toBe('ok');
+    expect(r.findings).toEqual([]);
+    expect(r.summary).toMatch(/2 API call\(s\) in 2 log file\(s\) covering 2 of the last 7 days, none on a retired or deprecated version/);
+    expect(r.summary).toMatch(/no log exists for the other 5 day\(s\)/);
+    expect(r.summary).toContain(day(7));
+    expect(r.summary).not.toMatch(/not fully read|could not/);
+  });
+
+  it('U113: one daily log out of seven with current versions only is ok (an org without Event Monitoring keeps one day)', async () => {
+    query.mockResolvedValueOnce([elf(id(1), { daysAgo: 1 })]);
+    execa.mockResolvedValue({ exitCode: 0, stdout: logWith(CURRENT), stderr: '' });
+    const r = await checkDeprecatedApi('dev');
+    expect(execa).toHaveBeenCalledTimes(1);
+    expect(r.status).toBe('ok');
+    expect(r.findings).toEqual([]);
+    expect(r.summary).toMatch(/covering 1 of the last 7 days/);
+    expect(r.summary).toMatch(/none on a retired or deprecated version/);
+    expect(r.summary).toMatch(/no log exists for the other 6 day\(s\)/);
+    expect(r.summary).toMatch(/normal/);
+    expect(r.summary).not.toMatch(/not fully read|could not/);
+  });
+
+  it('U113: yesterday missing or a weekend without API calls is ok when every log that exists is clean', async () => {
+    for (const present of [[2, 3, 4, 5, 6, 7], [1, 2, 3, 6, 7]]) {
+      vi.clearAllMocks();
+      query.mockResolvedValueOnce(present.map((n) => elf(id(n), { daysAgo: n })));
+      execa.mockResolvedValue({ exitCode: 0, stdout: logWith(CURRENT), stderr: '' });
+      const r = await checkDeprecatedApi('dev', { lookbackDays: 7 });
+      expect(r.status).toBe('ok');
+      expect(r.summary).toMatch(new RegExp(`covering ${present.length} of the last 7 days`));
+    }
+  });
+
+  it('U113: a retired call in the one log that exists still warns, and the summary still says 1 of 7 days', async () => {
+    query.mockResolvedValueOnce([elf(id(1), { daysAgo: 1 })]);
+    execa.mockResolvedValueOnce({ exitCode: 0, stdout: LOG, stderr: '' });
+    const r = await checkDeprecatedApi('dev');
+    expect(r.status).toBe('warn');
+    expect(r.summary).toMatch(/5 of 9 API call\(s\) in 1 log file\(s\) covering 1 of the last 7 days/);
+  });
+
+  it('U113: a log that exists but cannot be read warns even when the other days have no log', async () => {
+    query.mockResolvedValueOnce([elf(id(1), { daysAgo: 1 }), elf(id(2), { daysAgo: 2 })]);
+    execa
+      .mockResolvedValueOnce({ exitCode: 0, stdout: logWith(CURRENT), stderr: '' })
+      .mockResolvedValueOnce({ exitCode: 2, stdout: fixture('api-request-rest-no-org.json'), stderr: '' });
+    const r = await checkDeprecatedApi('dev');
+    expect(r.status).toBe('warn');
+    expect(r.summary).toMatch(/not fully read/);
+    expect(r.summary).toMatch(/covering 1 of the last 7 days/);
+    expect(r.summary).toMatch(/1 of 2 log file\(s\) could not be read/);
+  });
+
+  it('U113: warns when the row limit is reached instead of calling the window read', async () => {
+    query.mockResolvedValueOnce(Array.from({ length: 50 }, (_, i) => elf(id(i + 1), { daysAgo: i + 1 })));
+    execa.mockResolvedValue({ exitCode: 0, stdout: logWith(CURRENT), stderr: '' });
+    const r = await checkDeprecatedApi('dev', { lookbackDays: 60 });
+    expect(query.mock.calls[0][1]).toMatch(/LIMIT 50/);
+    expect(r.status).toBe('warn');
+    expect(r.summary).toMatch(/50-log limit/);
+    expect(r.summary).toMatch(/covering 50 of the last 60 days/);
+    // The 10 older days were cut by the limit, not found empty.
+    expect(r.summary).not.toMatch(/no log exists/);
+  });
+
+  it('U113: a LogDate that cannot be parsed warns and names the log instead of throwing', async () => {
+    for (const bad of ['not-a-date', '', null, undefined, 20261217]) {
+      vi.clearAllMocks();
+      query.mockResolvedValueOnce([{ ...elf('0AT00000000000BAAA'), LogDate: bad }, ...week()]);
+      execa.mockResolvedValue({ exitCode: 0, stdout: logWith(CURRENT), stderr: '' });
+      const r = await checkDeprecatedApi('dev', { lookbackDays: 7 });
+      expect(r.status).toBe('warn');
+      expect(r.summary).toContain('0AT00000000000BAAA');
+      expect(r.summary).toMatch(/LogDate/);
+      // The log is still read: its calls are counted, only its day is unknown.
+      expect(execa).toHaveBeenCalledTimes(8);
+      expect(r.summary).toMatch(/8 API call\(s\) in 8 log file\(s\) covering 7 of the last 7 days/);
+    }
+  });
+
+  it('U113: a retired call in a log whose LogDate cannot be parsed is still reported', async () => {
+    query.mockResolvedValueOnce([{ ...elf('0AT00000000000BAAA'), LogDate: 'not-a-date' }]);
+    execa.mockResolvedValueOnce({ exitCode: 0, stdout: LOG, stderr: '' });
+    const r = await checkDeprecatedApi('dev');
+    expect(r.status).toBe('warn');
+    expect(r.findings.map((f) => f.version)).toEqual(['29.0', '30.0', '36.0', '40.0']);
+    expect(r.summary).toContain('0AT00000000000BAAA');
+  });
+
+  it('U113: a LogDate that cannot be parsed does not lose the other monitor checks', async () => {
+    query.mockImplementation(async (_org, soql) =>
+      /FROM EventLogFile/.test(soql) ? [{ ...elf('0AT00000000000BAAA'), LogDate: 'not-a-date' }] : []);
+    execa.mockResolvedValue({ exitCode: 0, stdout: logWith(CURRENT), stderr: '' });
+    const snap = await runMonitor('dev', {}, { checks: ['deprecated-api', 'flow-errors'] });
+    expect(snap.checks.map((c) => [c.id, c.status])).toEqual([['deprecated-api', 'warn'], ['flow-errors', 'ok']]);
+  });
+
+  it('U113: an unexpected failure inside the check is an error result, never a thrown exception', async () => {
+    // A row that is not an object: nothing the check plans for.
+    query.mockResolvedValueOnce([null]);
+    const r = await checkDeprecatedApi('dev');
+    expect(r).toMatchObject({ id: 'deprecated-api', status: 'error', findings: [] });
+    expect(r.summary).toMatch(/^Check failed: /);
+  });
+
+  it('U113: an unreadable query result is not "no logs"', async () => {
+    query.mockRejectedValueOnce(Object.assign(new Error('sf data query printed no readable result'), { code: 'SFDT_QUERY_UNREADABLE' }));
+    const r = await checkDeprecatedApi('dev');
+    expect(r.status).toBe('warn');
+    expect(r.summary).not.toMatch(/No API Total Usage logs/);
+    expect(r.summary).toMatch(/could not read the EventLogFile query result/);
+  });
+
+  it('U113: skips a log too large to read safely and names it', async () => {
+    query.mockResolvedValueOnce([
+      elf(id(1), { daysAgo: 1, bytes: 90 * 1024 * 1024 }),
+      ...week().slice(1),
+    ]);
+    execa.mockResolvedValue({ exitCode: 0, stdout: logWith(CURRENT), stderr: '' });
+    const r = await checkDeprecatedApi('dev');
+    expect(execa).toHaveBeenCalledTimes(6);
+    expect(execa.mock.calls.some(([, argv]) => argv[3].includes(id(1)))).toBe(false);
+    expect(r.status).toBe('warn');
+    expect(r.summary).toMatch(/could not be read/);
+    expect(r.summary).toContain(id(1));
+    expect(r.summary).toMatch(/90\.0 MB/);
+  });
+
+  it('U113: a redirect or an HTML page instead of the log is reported as could not be read', async () => {
+    for (const result of [
+      { statusCode: 302, headers: { location: 'https://login.example.invalid/' }, body: '' },
+      { statusCode: 200, headers: { 'content-type': 'text/html;charset=UTF-8' }, body: '<!DOCTYPE html><html><body>Sign in</body></html>' },
+      { statusCode: 200, headers: {}, body: '<html><head><title>Error</title></head></html>' },
+    ]) {
+      vi.clearAllMocks();
+      query.mockResolvedValueOnce([elf(id(1))]);
+      execa.mockResolvedValueOnce({ exitCode: 0, stdout: JSON.stringify({ status: 0, result, warnings: [] }), stderr: '' });
+      const r = await checkDeprecatedApi('dev');
+      expect(r.status).toBe('warn');
+      expect(r.summary).toMatch(/could not be read/);
+      expect(r.summary).not.toMatch(/no API_VERSION column/);
+      expect(r.summary).not.toMatch(/Sign in|login\.example/);
+    }
+  });
+
+  it('U113: never reports ok when a log cannot be downloaded', async () => {
+    query.mockResolvedValueOnce([elf(id(1))]);
+    execa.mockResolvedValueOnce({ exitCode: 2, stdout: fixture('api-request-rest-no-org.json'), stderr: '' });
+    const r = await checkDeprecatedApi('dev');
+    expect(r.status).toBe('warn');
+    expect(r.summary).toMatch(/1 of 1 log file\(s\) could not be read/);
+    expect(r.summary).toMatch(/No authorization information found/);
+  });
+
+  it('U113: never reports ok when the download returns an HTTP error', async () => {
+    query.mockResolvedValueOnce([elf(id(1))]);
+    execa.mockResolvedValueOnce({
+      exitCode: 1,
+      stdout: JSON.stringify({ status: 1, result: { statusCode: 403, headers: {}, body: [{ errorCode: 'INSUFFICIENT_ACCESS', message: 'No access' }] }, warnings: [] }),
+      stderr: '',
+    });
+    const r = await checkDeprecatedApi('dev');
+    expect(r.status).toBe('warn');
+    expect(r.summary).toMatch(/could not be read.*HTTP 403/);
+  });
+
+  it('U113: warns when a log has no API_VERSION column instead of calling it clean', async () => {
+    query.mockResolvedValueOnce([elf(id(1))]);
+    execa.mockResolvedValueOnce({ exitCode: 0, stdout: logWith('"EVENT_TYPE","URI"\n"ApiTotalUsage","/x"\n'), stderr: '' });
+    const r = await checkDeprecatedApi('dev');
+    expect(r.status).toBe('warn');
+    expect(r.summary).toMatch(/no API_VERSION column/);
+  });
+
+  it('U113: with no log at all it is ok, says nothing was read and does not claim there is no legacy traffic', async () => {
+    query.mockResolvedValue([]);
+    const r = await checkDeprecatedApi('dev');
+    expect(query).toHaveBeenCalledTimes(2);
+    expect(execa).not.toHaveBeenCalled();
+    expect(r.status).toBe('ok');
+    expect(r.findings).toEqual([]);
+    expect(r.summary).toMatch(/nothing was read/i);
+    expect(r.summary).toMatch(/covering 0 of the last 7 days/);
+    expect(r.summary).toMatch(/normal/);
+    expect(r.summary).toMatch(/not a finding that no call used a retired or deprecated version/);
+    expect(r.summary).not.toMatch(/^No API Total Usage logs in the last 7 days$/);
+  });
+
+  it('U113: a lookback of one day with no log yet says 0 of the last 1 days', async () => {
+    query.mockResolvedValue([]);
+    const r = await checkDeprecatedApi('dev', { lookbackDays: 1 });
+    expect(r.status).toBe('ok');
+    expect(r.summary).toMatch(/covering 0 of the last 1 days/);
   });
 
   it('degrades to warn (not error) when EventLogFile is inaccessible', async () => {

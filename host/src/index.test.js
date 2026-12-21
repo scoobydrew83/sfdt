@@ -129,6 +129,30 @@ describe('native host — read-only kinds', () => {
     expect(execaCalls[0]).toMatchObject({ cmd: 'sfdt', args: ['drift'] });
   });
 
+  it('U021: drift reads the snapshot the drift script writes, a failed run included', async () => {
+    files.set('drift-latest.json', {
+      type: 'drift',
+      timestamp: 't2',
+      exitCode: 0,
+      org: 'dev',
+      data: { status: 'drift', components: [{ name: 'ExampleService', type: 'Unknown', drift: 'Modified' }] },
+    });
+    let res = await handleMessage(req('drift', { component: 'exampleservice' }));
+    expect(res.data.driftStatus).toBe('drift');
+    expect(res.data.timestamp).toBe('t2');
+    expect(res.data.components).toEqual([{ name: 'ExampleService', type: 'Unknown', drift: 'Modified' }]);
+
+    files.set('drift-latest.json', {
+      type: 'drift',
+      exitCode: 1,
+      org: 'dev',
+      data: { status: 'error', components: [], error: 'The drift check exited with code 1.' },
+    });
+    res = await handleMessage(req('drift', { component: 'x' }));
+    expect(res.data.driftStatus).toBe('error');
+    expect(res.data.error).toBe('The drift check exited with code 1.');
+  });
+
   it('drift reports unavailable when no snapshot exists', async () => {
     const res = await handleMessage(req('drift', { component: 'x' }));
     expect(res.ok).toBe(true);
