@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Deprecated
 
+- **`sfdt deploy --managed`** (V01). It prints a notice and still runs. It will be removed in a
+  future release. Use `sfdt deploy` or `sfdt deploy --smart`.
+- **The legacy test runner, the grep test analyzer and the placeholder test stubs** (V08).
+  `sfdt test --legacy`, `sfdt test --analyze`, `sfdt quality --tests`, `sfdt quality --generate-stubs`
+  and the `sfdt_quality` MCP input `generateStubs` print a notice and still run. They will be removed
+  in a future release. Use `sfdt test`, `sfdt quality`, `sfdt coverage` and
+  `sf template generate apex class`. `sfdt quality --all` and option 4 of the enhanced test runner's
+  menu no longer call the test analyzer; `--all` now matches plain `sfdt quality`.
+
 - **The sfdt plugin system** (V21): `sfdt plugin create`, `plugins` and `pluginOptions` in
   `.sfdt/config.json`, and the loader behind them are deprecated and will be removed in a future
   release. Nothing is removed yet. `sfdt plugin create` and the loader (when `plugins` is set or

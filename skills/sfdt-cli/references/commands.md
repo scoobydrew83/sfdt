@@ -52,7 +52,7 @@ Deploy to a Salesforce org — interactive manifest flow by default, or a self-c
 **Options**:
 | Flag | Description |
 |------|-------------|
-| `--managed` | Use `deploy-manager.sh` (structured, validation gates) instead of `deployment-assistant.sh` (interactive) |
+| `--managed` | Deprecated, removed in a future release (use `sfdt deploy` or `--smart`). Uses `deploy-manager.sh` instead of `deployment-assistant.sh` |
 | `--smart` | Smart delta deploy: git-diff-derived metadata only, `package-no-overwrite.xml` protection, minimal safe test level. Non-interactive; the CI mode |
 | `--dry-run` | Show what would run (smart mode: validate-only via `sf project deploy validate`) |
 | `--org <alias>` | Target org (default: config `defaultOrg`) |
@@ -77,8 +77,8 @@ Run Apex tests with the enhanced test runner.
 **Options**:
 | Flag | Description |
 |------|-------------|
-| `--legacy` | Use `run-tests.sh` instead of `enhanced-test-runner.sh` |
-| `--analyze` | Run `test-analyzer.sh` after tests complete |
+| `--legacy` | Deprecated, removed in a future release (use `sfdt test`). Uses `run-tests.sh` instead of `enhanced-test-runner.sh` |
+| `--analyze` | Deprecated, removed in a future release (use `sfdt quality` and `sfdt coverage`). Runs `test-analyzer.sh` after tests complete |
 | `--class-names <list>` | Run only these Apex test classes (comma-separated), overriding configured classes |
 | `--logic` | Run Apex + Flow tests together via `sf logic run test` (beta at time of writing — check `sf logic run test --help`); pairs with `--org`, `--test-level`, `--tests`, `--category`, `--code-coverage`, `--wait` |
 
@@ -104,18 +104,18 @@ Run code quality analysis and optionally generate an AI fix plan.
 **Options**:
 | Flag | Description |
 |------|-------------|
-| `--tests` | Run test-analyzer only (skip code-analyzer) |
-| `--all` | Run both code-analyzer and test-analyzer |
+| `--tests` | Deprecated, removed in a future release (use `sfdt quality` and `sfdt coverage`). Runs test-analyzer only |
+| `--all` | Runs code-analyzer; no longer runs the test analyzer |
 | `--fix-plan` | Generate AI-powered fix plan grouped by severity |
 | `--include-fixes` | Ask Code Analyzer v5 for actionable fixes/suggestions (feeds the fix plan) |
-| `--generate-stubs` | Generate `@IsTest` stub classes for untested Apex (preview with `--dry-run`) |
+| `--generate-stubs` | Deprecated, removed in a future release (use `sf template generate apex class`). Generates `@IsTest` stub classes for untested Apex (preview with `--dry-run`) |
 | `--api67` / `--test-hints` | Targeted readiness scans (user-mode API v67; `@IsTest(testFor=...)` hints); both support `--json` |
 | `--agent` | Non-interactive agent mode (don't block on the AI fix-plan session) |
 
 **Behavior**:
 - Default (no flags): runs `quality/code-analyzer.sh` only
-- `--tests`: runs `quality/test-analyzer.sh` only
-- `--all`: runs both analyzers
+- `--tests` (deprecated): runs `quality/test-analyzer.sh` only
+- `--all`: runs code-analyzer (same as the default)
 - `--fix-plan`: takes accumulated output and generates AI fix plan (requires AI enabled)
 
 ---

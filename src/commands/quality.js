@@ -5,6 +5,7 @@ import { isAiAvailable, runAiPrompt } from '../lib/ai.js';
 import { getPrompt } from '../lib/prompts.js';
 import { print, emitJson, emitJsonError } from '../lib/output.js';
 import { resolveExitCode } from '../lib/exit-codes.js';
+import { DEPRECATION_NOTICES } from '../lib/deprecations.js';
 import { scanApexReadiness, shouldFailBuild, API_V67 } from '../lib/api-readiness.js';
 import { runTestForHintsCheck } from '../lib/smart-deploy.js';
 import { runApexGuruCheck, persistApexGuruSnapshot } from '../lib/apexguru-runner.js';
@@ -282,13 +283,13 @@ export function registerQualityCommand(program) {
   program
     .command('quality')
     .description('Run code quality analysis and optionally generate an AI fix plan')
-    .option('--tests', 'Run test-analyzer only')
-    .option('--all', 'Run both code-analyzer and test-analyzer')
+    .option('--tests', 'Deprecated: run test-analyzer only (use `sfdt quality` and `sfdt coverage`)')
+    .option('--all', 'Run code-analyzer (the test analyzer no longer runs; same as plain `sfdt quality`)')
     .option('--fix-plan', 'Generate an AI-powered fix plan from quality output')
-    .option('--generate-stubs', 'Generate @IsTest stub classes for untested Apex classes')
+    .option('--generate-stubs', 'Deprecated: generate @IsTest stub classes for untested Apex classes (use `sf template generate apex class`)')
     .option('--include-fixes', 'Ask Code Analyzer v5 for actionable fixes/suggestions in the scan output (feeds the AI fix plan)')
     .option('--output-file <path>', 'Also write the Code Analyzer v5 results to a file; the format follows the extension (e.g. .sarif for code-scanning upload)')
-    .option('--dry-run', 'Preview --generate-stubs output without writing files')
+    .option('--dry-run', 'Deprecated with --generate-stubs: preview its output without writing files')
     .option('--agent', 'Non-interactive agent mode (do not block waiting on the AI fix-plan session)')
     .option('--api67', "Run only the API v67 (Summer '26) user-mode readiness scan of local Apex sources")
     .option('--test-hints', "Run only the RunRelevantTests hint check: flag @IsTest classes with no @IsTest(testFor=...) annotation (Spring '26)")
@@ -366,9 +367,7 @@ export function registerQualityCommand(program) {
         };
 
         if (options.tests) {
-          await runAnalyzer('quality/test-analyzer.sh', 'Test Analyzer');
-        } else if (options.all) {
-          await runAnalyzer('quality/code-analyzer.sh', 'Code Analyzer', analyzerEnv);
+          print.warning(DEPRECATION_NOTICES.qualityTests);
           await runAnalyzer('quality/test-analyzer.sh', 'Test Analyzer');
         } else {
           await runAnalyzer('quality/code-analyzer.sh', 'Code Analyzer', analyzerEnv);
@@ -423,6 +422,7 @@ export function registerQualityCommand(program) {
           }
         }
         if (options.generateStubs) {
+          print.warning(DEPRECATION_NOTICES.qualityGenerateStubs);
           print.info('Generating test stubs...');
           const stubEnv = options.dryRun ? { SFDT_DRY_RUN: 'true' } : {};
           try {

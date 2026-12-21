@@ -110,7 +110,7 @@ if [[ "$NON_INTERACTIVE" != "true" ]]; then
     echo "1. Parallel test execution with coverage (recommended)"
     echo "2. Quick parallel tests without coverage"
     echo "3. Performance regression testing"
-    echo "4. Test quality analysis"
+    echo "4. Test quality analysis (removed: use sfdt quality and sfdt coverage)"
     echo "5. Clean up test results"
 
     read -p "Choose option (1-5): " -n 1 -r OPTION
@@ -269,7 +269,7 @@ case $OPTION in
     1|"") run_parallel_tests true ;;
     2)    run_parallel_tests false ;;
     3)    log_info "Running performance tests..." ;; # Implement as needed
-    4)    "$SCRIPT_DIR/../quality/test-analyzer.sh" ;;
+    4)    log_warning "The test quality analyzer was removed from this menu and goes away in a future release. Use sfdt quality and sfdt coverage." ;;
     5)    rm -f "$RESULTS_DIR"/*.json "$RESULTS_DIR"/*.stderr.log && log_success "Cleanup complete." ;;
     *)    log_error "Invalid option" && exit 1 ;;
 esac

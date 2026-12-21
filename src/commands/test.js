@@ -8,6 +8,7 @@ import { getPrompt } from '../lib/prompts.js';
 import { print } from '../lib/output.js';
 import { ExitCode, resolveExitCode } from '../lib/exit-codes.js';
 import { buildLogicTestArgs, detectZeroTests } from '../lib/logic-test.js';
+import { DEPRECATION_NOTICES } from '../lib/deprecations.js';
 import { detectLwcTests, buildLwcTestArgs } from '../lib/lwc-test.js';
 
 /**
@@ -138,8 +139,8 @@ export function registerTestCommand(program) {
   program
     .command('test')
     .description('Run Apex tests with the enhanced test runner (or --logic for unified Apex + Flow tests)')
-    .option('--legacy', 'Use run-tests.sh instead of enhanced-test-runner.sh')
-    .option('--analyze', 'Run test-analyzer after tests complete')
+    .option('--legacy', 'Deprecated: use run-tests.sh instead of enhanced-test-runner.sh (use `sfdt test`)')
+    .option('--analyze', 'Deprecated: run test-analyzer after tests complete (use `sfdt quality` and `sfdt coverage`)')
     .option('--dry-run', 'Show what would be executed without running')
     .option('--class-names <list>', 'Run only these Apex test classes (comma-separated); overrides the configured test classes for this run')
     .option('--logic', 'Run Apex + Flow tests together via `sf logic run test` (Spring \'26 beta; needs "View All Data")')
@@ -165,6 +166,9 @@ export function registerTestCommand(program) {
           await runLwcTests(config, options);
           return;
         }
+
+        if (options.legacy) print.warning(DEPRECATION_NOTICES.testLegacy);
+        if (options.analyze) print.warning(DEPRECATION_NOTICES.testAnalyze);
 
         const scriptPath = options.legacy ? 'core/run-tests.sh' : 'core/enhanced-test-runner.sh';
 

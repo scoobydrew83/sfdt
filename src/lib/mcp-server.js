@@ -13,6 +13,7 @@ import fs from 'fs-extra';
 import { fileURLToPath } from 'url';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { resolveForExternalRead, assertSetName } from './safe-path.js';
+import { DEPRECATION_NOTICES } from './deprecations.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -80,7 +81,7 @@ export const TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
-        generateStubs: { type: 'boolean', description: 'Generate mock Apex test class boilerplate stubs.' },
+        generateStubs: { type: 'boolean', description: 'Deprecated, to be removed in a future release: use `sf template generate apex class` to create test classes and sfdt_coverage to find untested classes.' },
         fixPlan: { type: 'boolean', description: 'Create an AI-powered plan to resolve code coverage gaps.' },
         apexGuru: { type: 'boolean', description: 'Run only the ApexGuru org-side analysis check (license/edition-gated; degrades to skipped, never an error).' },
         org: { type: 'string', description: 'Target org alias for the ApexGuru check (defaults to the configured defaultOrg).' }
@@ -1782,11 +1783,15 @@ export class SfdtMcpServer {
         if (args.org) cmdArgs.push('--org', args.org);
 
         const { exitCode, stdout, stderr } = await this.#runCliCommand(cmdArgs);
+        const notice = args.generateStubs ? { deprecationNotice: DEPRECATION_NOTICES.mcpGenerateStubs } : {};
         const latestPath = path.join(logDir, args.apexGuru ? 'apexguru-latest.json' : 'quality-latest.json');
         if (exitCode === 0 && await fs.pathExists(latestPath)) {
-          return await fs.readJson(latestPath);
+          const snapshot = await fs.readJson(latestPath);
+          return Array.isArray(snapshot) || snapshot === null || typeof snapshot !== 'object'
+            ? (args.generateStubs ? { result: snapshot, ...notice } : snapshot)
+            : { ...snapshot, ...notice };
         }
-        return { exitCode, stdout, stderr };
+        return { exitCode, stdout, stderr, ...notice };
       }
 
       case 'sfdt_logs': {

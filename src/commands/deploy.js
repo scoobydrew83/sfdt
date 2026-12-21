@@ -16,6 +16,7 @@ import { renderDeploySummary, saveSummarySnapshot } from '../lib/pr-summary.js';
 import { dispatch, notificationsConfigured } from '../lib/notifier.js';
 import { isProductionOrg } from '../lib/org-facts.js';
 import { resolveOverwriteGuardMode, runOverwriteGuard, recordDeploySync } from '../lib/overwrite-guard.js';
+import { DEPRECATION_NOTICES } from '../lib/deprecations.js';
 
 async function runPreflight(config, { dryRun } = {}) {
   print.info('Running preflight checks...');
@@ -236,7 +237,7 @@ export function registerDeployCommand(program) {
   program
     .command('deploy')
     .description('Deploy to a Salesforce org (interactive manifest flow, or --smart delta deploy)')
-    .option('--managed', 'Use deploy-manager.sh instead of deployment-assistant.sh')
+    .option('--managed', 'Deprecated: use deploy-manager.sh instead of deployment-assistant.sh (use `sfdt deploy` or `sfdt deploy --smart`)')
     .option('--skip-preflight', 'Skip pre-deployment preflight checks')
     .option('--dry-run', 'Show what would be executed (smart mode: validate-only)')
     .option('--org <alias>', 'Target org alias for deployment')
@@ -285,6 +286,8 @@ export function registerDeployCommand(program) {
           await runSmartDeploy(config, envDryRun ? { ...options, dryRun: true } : options);
           return;
         }
+
+        if (options.managed) print.warning(DEPRECATION_NOTICES.deployManaged);
 
         if (!options.skipPreflight) {
           try {
