@@ -1,0 +1,12 @@
+{
+  "name": "JwtGrantError",
+  "message": "We encountered a JSON web token error, which is likely not an issue with Salesforce CLI. Here’s the error: JwtAuthError::Error authenticating with JWT.\nErrors encountered:\nfetch failed\nclient identifier invalid\nclient identifier invalid\nfetch failed\nfetch failed",
+  "exitCode": 1,
+  "context": "LoginJwt",
+  "stack": "<stack trace removed: local install paths>",
+  "cause": "<cause removed: network and proxy details>",
+  "warnings": [],
+  "code": "JwtGrantError",
+  "status": 1,
+  "commandName": "LoginJwt"
+}

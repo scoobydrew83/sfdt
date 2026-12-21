@@ -3019,7 +3019,7 @@
               "name": "auth",
               "required": false,
               "default": null,
-              "description": "Org authentication: sfdx-url | jwt (default: config ci.authMethod or sfdx-url)"
+              "description": "Org authentication: sfdx-url | jwt (default: config ci.authMethod or jwt; sfdx-url warns about Refresh Token Rotation)"
             },
             {
               "flags": "--runner <name>",
@@ -4320,7 +4320,7 @@
               "name": "auth",
               "required": false,
               "default": null,
-              "description": "Org authentication: sfdx-url | jwt (default: config ci.authMethod or sfdx-url)"
+              "description": "Org authentication: sfdx-url | jwt (default: config ci.authMethod or jwt; sfdx-url warns about Refresh Token Rotation)"
             },
             {
               "flags": "--runner <name>",
@@ -4419,6 +4419,48 @@
               "required": false,
               "default": null,
               "description": "Overwrite an existing file"
+            },
+            {
+              "flags": "--json",
+              "name": "json",
+              "required": false,
+              "default": null,
+              "description": "Emit the result as JSON"
+            }
+          ],
+          "subcommands": []
+        },
+        {
+          "id": "ci doctor",
+          "path": [
+            "ci",
+            "doctor"
+          ],
+          "description": "Check the CI sign-in: the stored secret still signs in; flags SFDX auth URL secrets, JWT certificate expiry, External Client App Dev Hub variables, the Salesforce CLI Node floor and unsigned-plugin trust prompts",
+          "aliases": [],
+          "hidden": false,
+          "arguments": [],
+          "options": [
+            {
+              "flags": "--auth <method>",
+              "name": "auth",
+              "required": false,
+              "default": null,
+              "description": "Check only this auth method's secret: sfdx-url | jwt (default: every secret found)"
+            },
+            {
+              "flags": "--cert <file>",
+              "name": "cert",
+              "required": false,
+              "default": null,
+              "description": "JWT certificate (PEM) uploaded to the app: checks its expiry and that it matches SFDX_JWT_SECRET_KEY"
+            },
+            {
+              "flags": "--no-login",
+              "name": "login",
+              "required": false,
+              "default": null,
+              "description": "Skip the sign-in attempt (static checks only)"
             },
             {
               "flags": "--json",

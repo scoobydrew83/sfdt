@@ -45,7 +45,7 @@ manifest. Pairs with the SFDT Chrome extension and the [VS Code extension](https
 - **Local web dashboard** for test results, preflight, drift monitoring, and org comparison (`sfdt ui`)
 - **Smart delta deployments** — minimal git-delta package with overwrite protection, automatic test-level selection, optional AI / coding-agent auto-fix (`sfdt deploy --smart`)
 - **Scheduled org monitoring & backup** — `sfdt monitor --backup`, notification digests, and CI monitor templates
-- **CI/CD pipeline templates** for GitHub, GitLab, Azure, and Bitbucket (`sfdt ci init` — monitor, PR validation, approval-gated release, scratch-org CI), plus a published **GitHub Action** (`uses: scoobydrew83/sfdt@v0`); PR decoration (`sfdt pr comment`) and cross-org retrofit (`sfdt retrofit`)
+- **CI/CD pipeline templates** for GitHub, GitLab, Azure, and Bitbucket (`sfdt ci init` — monitor, PR validation, approval-gated release, scratch-org CI; `sfdt ci doctor` checks that the stored CI secret still signs in), plus a published **GitHub Action** (`uses: scoobydrew83/sfdt@v0`); PR decoration (`sfdt pr comment`) and cross-org retrofit (`sfdt retrofit`)
 - **Multi-channel notifications** — Slack, MS Teams, Google Chat, email, webhook, and Grafana Loki, with optional AI executive-summary digests (`sfdt notify`)
 - **Plugin architecture** — extend sfdt with `sfdt-plugin-*` npm packages or local `.sfdt/plugins/` scripts, plus a **Salesforce CLI plugin** exposing every command as `sf sfdt <command>` (`sf plugins install @sfdt/plugin`)
 - Works with **any** Salesforce DX project — no project-specific values hardcoded
@@ -370,7 +370,8 @@ never be interpreted as shell syntax. The legacy `command` string input still
 works for shell-neutral strings but is deprecated; strings needing quoting or
 expansion additionally require `allow-shell-command: 'true'` (trusted input only).
 
-JWT bearer flow instead of an auth URL:
+JWT bearer flow instead of an auth URL (recommended for CI: an auth URL stores a refresh token,
+which can stop working once Refresh Token Rotation rotates it):
 
 ```yaml
     auth-method: jwt

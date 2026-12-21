@@ -443,6 +443,7 @@ Compact reference for the rest of the CLI. Run `sfdt <command> --help` for the f
 | Command | Summary |
 |---------|---------|
 | `sfdt ci init --provider github\|gitlab\|azure\|bitbucket --type monitor\|deploy` | Generate a ready-to-use pipeline (scheduled monitoring or PR smart deploy) |
+| `sfdt ci doctor [--auth jwt\|sfdx-url] [--cert <file>] [--no-login] [--json]` | Run as a pipeline step with the CI secrets mapped in: signs in with the stored secret (throwaway home, values redacted) and flags auth URL secrets, JWT certificate expiry, External Client App Dev Hub variables, the CLI's Node floor and unsigned-plugin installs. Exits 1 only when a check fails |
 | `sfdt pr comment [--type audit\|monitor] [--body\|--file]` | Post the latest snapshot (or arbitrary content) as a PR comment via `gh` |
 | `sfdt pr-description` (alias `pr-desc`) | Generate a PR description or Slack message from deployment changes |
 | `sfdt retrofit --source <a> --target <b> [--execute]` | Retrieve a configured metadata set from source org → commit → smart-deploy to target (validate-only unless `--execute`) |

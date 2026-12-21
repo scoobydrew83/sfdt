@@ -28,7 +28,7 @@ beforeEach(() => {
 
 describe('generateCi', () => {
   it('interpolates cron, org, and node into a github monitor template', async () => {
-    const r = await generateCi({ provider: 'github', type: 'monitor', cron: '15 3 * * 1', node: '22' });
+    const r = await generateCi({ provider: 'github', type: 'monitor', cron: '15 3 * * 1', node: '22', auth: 'sfdx-url' });
     expect(r.content).toContain("cron: '15 3 * * 1'");
     expect(r.content).toContain('--org devhub');
     expect(r.content).toContain("node-version: '22'");
@@ -83,11 +83,14 @@ describe('generateCi — back-compat with pre-partials output', () => {
   // have made every future addition look like a regression while catching
   // nothing that the line-survival check below does not; deploy has always
   // been held to the weaker-but-truer form for exactly that reason.
+  //
+  // The goldens were captured with the sfdx-url auth steps, which was the
+  // default then; JWT is the default now (U068), so they render sfdx-url explicitly.
   it.each(PROVIDERS)('%s monitor keeps every golden line, in order', async (provider) => {
     const golden = (await fs.readFile(path.join(GOLDEN_DIR, `${provider}-monitor.yml`), 'utf-8'))
       .split('\n')
       .filter((l) => l.trim());
-    const rendered = stripComments((await generateCi({ provider, type: 'monitor', org: 'golden-org' })).content).split('\n');
+    const rendered = stripComments((await generateCi({ provider, type: 'monitor', org: 'golden-org', auth: 'sfdx-url' })).content).split('\n');
     let cursor = 0;
     for (const line of golden) {
       const found = rendered.indexOf(line, cursor);
@@ -105,7 +108,7 @@ describe('generateCi — back-compat with pre-partials output', () => {
     const golden = (await fs.readFile(path.join(GOLDEN_DIR, `${provider}-deploy.yml`), 'utf-8'))
       .split('\n')
       .filter((l) => l.trim());
-    const rendered = stripComments((await generateCi({ provider, type: 'deploy', org: 'golden-org' })).content).split('\n');
+    const rendered = stripComments((await generateCi({ provider, type: 'deploy', org: 'golden-org', auth: 'sfdx-url' })).content).split('\n');
     let cursor = 0;
     for (const line of golden) {
       const found = rendered.indexOf(line, cursor);
@@ -246,7 +249,7 @@ describe('generateCi — action runner (github)', () => {
   });
 
   it('passes auth via with: inputs, matched to the auth method', async () => {
-    const url = await generateCi({ provider: 'github', type: 'deploy', runner: 'action', org: 'uat' });
+    const url = await generateCi({ provider: 'github', type: 'deploy', runner: 'action', auth: 'sfdx-url', org: 'uat' });
     expect(url.content).toContain('auth-method: sfdx-url');
     expect(url.content).toContain('sfdx-auth-url: ${{ secrets.SFDX_AUTH_URL }}');
     const jwt = await generateCi({ provider: 'github', type: 'release', runner: 'action', auth: 'jwt', org: 'prod' });
@@ -302,6 +305,113 @@ describe('runCiInit (write)', () => {
     const written = await fs.readFile(out, 'utf-8');
     expect(written).toContain('SFDT Org Monitoring');
     await fs.remove(out);
+  });
+});
+
+describe('generateCi — JWT default and the auth URL rotation warning', () => {
+  it('U068: defaults to JWT when neither --auth nor ci.authMethod is set', async () => {
+    loadConfig.mockResolvedValue({ defaultOrg: 'devhub' });
+    const r = await generateCi({ provider: 'github', type: 'deploy' });
+    expect(r.auth).toBe('jwt');
+    expect(r.content).toContain('sf org login jwt');
+    expect(r.content).not.toContain('SFDX_AUTH_URL');
+  });
+
+  it('U068: a project created by `sfdt init` gets ci.authMethod jwt from the config template', async () => {
+    const template = await fs.readJson(path.resolve(__dirname, '..', '..', 'src', 'templates', 'sfdt.config.json'));
+    expect(template.ci.authMethod).toBe('jwt');
+  });
+
+  it.each(PROVIDERS)(
+    'U068: %s with --auth sfdx-url warns that Refresh Token Rotation can invalidate the stored auth URL',
+    async (provider) => {
+      const r = await generateCi({ provider, type: 'deploy', auth: 'sfdx-url', org: 'uat' });
+      expect(r.auth).toBe('sfdx-url');
+      expect(r.warnings.join('\n')).toMatch(/Refresh Token Rotation/);
+      expect(r.warnings.join('\n')).toMatch(/--auth jwt/);
+      // The generated file carries the warning too: it outlives the terminal session.
+      expect(r.content).toMatch(/^#.*Refresh Token Rotation/m);
+    },
+  );
+
+  it('U068: an explicit ci.authMethod sfdx-url is still honoured, with the warning', async () => {
+    loadConfig.mockResolvedValue({ defaultOrg: 'devhub', ci: { authMethod: 'sfdx-url' } });
+    const r = await generateCi({ provider: 'gitlab', type: 'monitor' });
+    expect(r.auth).toBe('sfdx-url');
+    expect(r.content).toContain('sf org login sfdx-url');
+    expect(r.warnings).toHaveLength(1);
+  });
+
+  it('U068: JWT output carries no rotation warning', async () => {
+    const r = await generateCi({ provider: 'github', type: 'deploy', auth: 'jwt', org: 'uat' });
+    expect(r.warnings).toEqual([]);
+    expect(r.content).not.toMatch(/Refresh Token Rotation/);
+  });
+
+  it('U068: runCiInit prints the warning and returns it in the JSON envelope', async () => {
+    const { runCiInit } = await import('../../src/commands/ci.js');
+    const out = path.join(os.tmpdir(), `sfdt-ci-u068-${process.pid}-${Date.now()}.yml`);
+    const writes = [];
+    const spy = vi.spyOn(process.stdout, 'write').mockImplementation((chunk) => {
+      writes.push(String(chunk));
+      return true;
+    });
+    try {
+      await runCiInit({ provider: 'github', type: 'deploy', auth: 'sfdx-url', org: 'dev', out, json: true });
+    } finally {
+      spy.mockRestore();
+      await fs.remove(out);
+    }
+    const envelope = JSON.parse(writes.join(''));
+    expect(envelope.ok).toBe(true);
+    expect(envelope.warnings.join('\n')).toMatch(/Refresh Token Rotation/);
+  });
+});
+
+describe('generateCi — scratch signup through an External Client App Dev Hub', () => {
+  // Salesforce's workaround for signup error C-1016, verbatim from the installed
+  // CLI's own message (@salesforce/core scratchOrgErrorCodes, action.C-1016).
+  const WORKAROUND = {
+    SF_SCRATCH_SIGNUP_CONNECTED_APP: 'PlatformCLI',
+    SF_SCRATCH_SIGNUP_CALLBACK_URL: 'http://localhost:1717/OauthRedirect',
+  };
+
+  // Uncomment exactly the lines the template tells the user to uncomment.
+  const uncomment = (content) =>
+    content.replace(/^(\s*)# (env:$|(?:- export SF_SCRATCH_SIGNUP_|\s+SF_SCRATCH_SIGNUP_).*$)/gm, '$1$2');
+
+  it.each(PROVIDERS)(
+    'U069: %s scratch template with JWT documents SF_SCRATCH_SIGNUP_CONNECTED_APP and SF_SCRATCH_SIGNUP_CALLBACK_URL',
+    async (provider) => {
+      const r = await generateCi({ provider, type: 'scratch', auth: 'jwt', org: 'devhub' });
+      expect(r.content).toMatch(/External Client App/);
+      expect(r.content).toMatch(/C-1016/);
+      for (const [name, value] of Object.entries(WORKAROUND)) {
+        // Present, but only as a comment: a Dev Hub on a connected app must not get it.
+        expect(r.content).toMatch(new RegExp(`^\\s*#.*${name}.*${value.replace(/[/.]/g, '\\$&')}`, 'm'));
+        expect(stripComments(r.content)).not.toContain(name);
+      }
+    },
+  );
+
+  it.each(['github', 'azure'])('U069: %s — uncommenting sets both variables on the create step', async (provider) => {
+    const r = await generateCi({ provider, type: 'scratch', auth: 'jwt', org: 'devhub' });
+    const doc = yaml.load(uncomment(r.content));
+    const steps = provider === 'github' ? doc.jobs.scratch.steps : doc.steps;
+    const create = steps.find((s) => String(s.run ?? s.script ?? '').startsWith('sf org create scratch'));
+    expect(create.env).toEqual(WORKAROUND);
+  });
+
+  it.each(['gitlab', 'bitbucket'])('U069: %s — uncommenting exports both variables before the create command', async (provider) => {
+    const r = await generateCi({ provider, type: 'scratch', auth: 'jwt', org: 'devhub' });
+    const doc = yaml.load(uncomment(r.content));
+    const script = provider === 'gitlab' ? doc['sfdt-scratch'].script : doc.pipelines['pull-requests']['**'][0].step.script;
+    const createAt = script.findIndex((l) => String(l).startsWith('sf org create scratch'));
+    for (const [name, value] of Object.entries(WORKAROUND)) {
+      const at = script.indexOf(`export ${name}=${value}`);
+      expect(at, name).toBeGreaterThanOrEqual(0);
+      expect(at).toBeLessThan(createAt);
+    }
   });
 });
 

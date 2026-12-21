@@ -48,6 +48,7 @@ This guide covers every sfdt command in depth: what it does, when to use it, all
     - [sfdt scratch](#sfdt-scratch)
 12. [Commands: CI/CD & Release Automation](#commands-cicd--release-automation)
     - [sfdt ci init](#sfdt-ci-init)
+    - [sfdt ci doctor](#sfdt-ci-doctor)
     - [sfdt pr comment](#sfdt-pr-comment)
     - [sfdt retrofit](#sfdt-retrofit)
 13. [Web Dashboard](#web-dashboard)
@@ -2120,6 +2121,13 @@ sfdt scratch delete feature-x --yes
 | `-y, --yes` | For `delete`: skip the confirmation prompt (required non-interactively). Deleting an org is irreversible |
 | `--json` | Emit machine-readable output |
 
+**Dev Hub authorised through an External Client App.** Scratch org signup cannot copy an External
+Client App into the new org, so `create` and `pool fill` fail with signup error `C-1016`. sfdt then
+prints Salesforce's workaround under sf's own message: set
+`SF_SCRATCH_SIGNUP_CONNECTED_APP=PlatformCLI` and
+`SF_SCRATCH_SIGNUP_CALLBACK_URL=http://localhost:1717/OauthRedirect` and run the command again.
+If both are already set, it says so instead, since the failure then has another cause.
+
 ---
 
 ## Commands: CI/CD & Release Automation
@@ -2155,11 +2163,76 @@ sfdt ci init --provider bitbucket --type deploy
 |---|---|
 | `--provider <name>` | CI provider: `github`, `gitlab`, `azure`, or `bitbucket` |
 | `--type <kind>` | Pipeline type: `monitor` (scheduled `monitor all --notify`) or `deploy` (`deploy --smart` on PRs) |
+| `--auth <method>` | Org authentication: `jwt` (default) or `sfdx-url`. Falls back to `ci.authMethod` in `.sfdt/config.json` |
 | `--snapshot <name>` | `scratch` only, optional: create the scratch org from this Dev Hub snapshot (`sf org create scratch --snapshot <name>`) instead of the definition file. No definition file is passed: the Salesforce CLI refuses a snapshot together with `edition`, `features`, `orgPreferences`, `settingsPath`, `releaseVersion` or `sourceOrg`, which a standard definition file sets, and the snapshot already carries the org's shape. `--definition-file` with `--snapshot` is refused. Create the snapshot first with `sf org create snapshot`; check that your Dev Hub offers snapshots before relying on it. Without the flag the pipeline is unchanged |
 | `--pr-comment` | `deploy` only, opt-in: the validation runs `sfdt deploy --smart --dry-run --pr-comment`, so its result reaches the pull request as one comment updated on every push. GitHub uses the job token (`GH_TOKEN: ${{ github.token }}` on the step, `pull-requests: write`; pull requests from forks get a read-only token, so there the comment is skipped with a warning). Azure maps `SYSTEM_ACCESSTOKEN: $(System.AccessToken)` into the step. GitLab needs a masked `SFDT_GITLAB_TOKEN` variable and Bitbucket a secured `SFDT_BITBUCKET_TOKEN` variable (see `sfdt pr comment`); the template header names them. A failed comment never fails the validation |
 | `--code-analyzer-action` | GitHub `deploy` only: also run Salesforce's official Code Analyzer action, `forcedotcom/run-code-analyzer@v2`, beside the sfdt SARIF upload. It writes a job summary, sets per-severity counts as step outputs, uploads the results as an artifact and posts a pull request review; the workflow gains `pull-requests: write`. Both scans stay non-blocking |
 
-Templates authenticate via the `SFDX_AUTH_URL` secret (referenced by name).
+**Authentication.** Templates reference secrets by name only; they never contain a value.
+
+- **`jwt` (the default):** the JWT bearer flow with a connected app or external client app and a
+  certificate. Secrets: `SFDX_CONSUMER_KEY`, `SFDX_JWT_SECRET_KEY` (the private key contents, not a
+  path), `SFDX_USERNAME`, and optionally `SFDX_INSTANCE_URL`. Nothing in these secrets expires on
+  its own except the certificate.
+- **`sfdx-url`:** one `SFDX_AUTH_URL` secret (get it with `sf org auth show-sfdx-auth-url`). Still
+  supported, but an auth URL stores a refresh token. If the connected app or external client app
+  that issued it uses Refresh Token Rotation, which Salesforce enforces for new apps that use
+  refresh tokens, the stored token can stop working once it rotates and the pipeline then fails to
+  sign in. `sfdt ci init` prints a warning when it generates an `sfdx-url` pipeline and writes the
+  same warning into the file's header. It warns and does not refuse: whether rotation invalidates
+  a stored auth URL in practice is not yet confirmed.
+
+**Scratch-org pipelines and External Client App Dev Hubs.** With `--type scratch` the secret
+belongs to the Dev Hub. When the Dev Hub is authorised through an External Client App, scratch org
+signup cannot copy that app into the new org and `sf org create scratch` fails with signup error
+`C-1016`. Salesforce's workaround is to sign up through its built-in `PlatformCLI` app by setting
+`SF_SCRATCH_SIGNUP_CONNECTED_APP=PlatformCLI` and
+`SF_SCRATCH_SIGNUP_CALLBACK_URL=http://localhost:1717/OauthRedirect` for that step. Every
+generated scratch template carries both lines, commented out, on its create step (an `env:` block
+on GitHub and Azure, `export` lines on GitLab and Bitbucket): uncomment them for such a Dev Hub.
+
+Projects created by `sfdt init` get `"ci": { "authMethod": "jwt" }`. A project whose config already
+says `"sfdx-url"` keeps it; pass `--auth jwt` or change the key to move.
+
+---
+
+### sfdt ci doctor
+
+Check the sign-in a pipeline depends on, which otherwise breaks silently. Run it as a pipeline step
+with the same secrets mapped in as the sign-in step (it reads them from the environment by name and
+never prints them), or locally with those variables set. `sf doctor` checks the Salesforce CLI
+install; this checks the pipeline's credentials.
+
+```bash
+sfdt ci doctor                                   # every secret found in the environment
+sfdt ci doctor --auth jwt --cert certs/server.crt
+sfdt ci doctor --no-login --json                 # static checks only
+```
+
+| Check | What it does | Worst status |
+|---|---|---|
+| CI secret | Finds `SFDX_AUTH_URL` and/or `SFDX_CONSUMER_KEY` + `SFDX_JWT_SECRET_KEY` + `SFDX_USERNAME`; names a missing JWT variable | warn |
+| SFDX auth URL secret | Flags an `SFDX_AUTH_URL` secret: its refresh token can stop working once Refresh Token Rotation rotates it. Warns, never fails | warn |
+| Sign-in | Runs `sf org login sfdx-url` (auth URL through stdin) or `sf org login jwt` (key in a `0600` temp file, `SFDX_INSTANCE_URL` or `https://login.salesforce.com`) exactly as the generated pipelines do, in a throwaway home directory that is removed afterwards (sf telemetry is off for that run, so nothing writes to it later). It does not log out. A secret Salesforce rejects fails, with sf's reason; a sign-in that cannot reach Salesforce (`fetch failed`, DNS or connection errors) is an `error`: the secret was not tested | fail |
+| JWT certificate | With `--cert <file>`: fails when the certificate has expired or does not match `SFDX_JWT_SECRET_KEY`, warns when it expires within 30 days. Skipped without `--cert` | fail |
+| External Client App Dev Hub variables | `SF_SCRATCH_SIGNUP_CONNECTED_APP` and `SF_SCRATCH_SIGNUP_CALLBACK_URL`: warns when only one is set or one is empty | warn |
+| Salesforce CLI Node floor | Warns when the Node that runs `sf` (or this job's Node) is outside `^22.20.0 \|\| >=24.5.0`, the range Salesforce CLI 2.162.7 and later declare | warn |
+| Plugin trust prompts | Reads the project's pipeline files and warns about `sf plugins install` of a non-Salesforce plugin that is not allow-listed (`sf plugins trust allowlist add --name <plugin>` or `unsignedPluginAllowList.json`): if it is unsigned, the install asks for trust and a non-interactive job stops there | warn |
+
+**Options:**
+
+| Option | Description |
+|---|---|
+| `--auth <method>` | Check only this method's secret: `jwt` or `sfdx-url` (default: every secret found) |
+| `--cert <file>` | The JWT certificate (PEM) uploaded to the connected app or external client app |
+| `--no-login` | Skip the sign-in attempt |
+| `--json` | Emit `{ ok, results: [{ id, name, status, detail }] }` in the JSON envelope |
+
+Status is `ok`, `warn`, `fail`, `error` (a check could not run or complete, such as no `sf` on the
+path or no network route to Salesforce) or `skip`. The command exits 1 only when a check fails.
+Secret values (`SFDX_AUTH_URL`, `SFDX_JWT_SECRET_KEY`, `SFDX_CONSUMER_KEY`, `SFDX_USERNAME`) are
+replaced with `<redacted>` in every detail. The sign-in has the same effect on the stored
+secret as one pipeline run.
 
 **Faster JWT login.** With `--auth jwt` every template sets `SF_SKIP_SCRATCH_ORG_CHECK=true` on the
 `sf org login jwt` step. The Salesforce CLI then skips its post-login check for whether the org is a

@@ -43,3 +43,5 @@
 {"type":"verdict","timestamp":"2026-12-18T21:30:21.728Z","status":"fail","summary":{"phase":"N3 Repair what is broken today","verdict":"FAIL","criteriaCount":13}}
 {"type":"verdict","timestamp":"2026-12-18T22:07:20.723Z","status":"fail","summary":{"phase":"N3 Repair what is broken today","verdict":"FAIL","criteriaCount":12}}
 {"type":"verdict","timestamp":"2026-12-19T02:39:55.369Z","status":"pass","summary":{"phase":"N3 Repair what is broken today","verdict":"PASS","criteriaCount":12}}
+{"type":"verdict","timestamp":"2026-12-18T04:23:40.777Z","status":"fail","summary":{"phase":"N9 CI sign-in that survives the 2026 rules","verdict":"FAIL","criteriaCount":4}}
+{"type":"verdict","timestamp":"2026-12-18T04:55:09.856Z","status":"pass","summary":{"phase":"N9 CI sign-in that survives the 2026 rules","verdict":"PASS","criteriaCount":4}}

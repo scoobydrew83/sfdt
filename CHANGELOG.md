@@ -59,6 +59,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`sfdt ci doctor`** (G02): checks the sign-in a pipeline depends on. It signs in with the stored
+  secret exactly as the generated pipelines do (`SFDX_AUTH_URL` through stdin, or the JWT secret
+  through a `0600` key file), in a throwaway home directory that is removed afterwards (sf telemetry
+  is off for that run, so nothing recreates it), and fails when Salesforce rejects the secret. A
+  sign-in that cannot reach Salesforce is reported as an error (the secret was not tested), not a
+  failure. It also flags an `SFDX_AUTH_URL` secret (Refresh Token Rotation; warns, never fails),
+  JWT certificate expiry and a certificate that does not match the key (`--cert <file>`), a half-set
+  `SF_SCRATCH_SIGNUP_CONNECTED_APP` / `SF_SCRATCH_SIGNUP_CALLBACK_URL` pair, a Node outside the
+  `^22.20.0 || >=24.5.0` range of Salesforce CLI 2.162.7 and later, and pipeline files that install
+  a non-Salesforce sf plugin without allow-listing it. Secrets (including `SFDX_USERNAME`) are read
+  by name and redacted from every result before any output is shortened. `--auth`, `--no-login` and
+  `--json` are supported; the command exits 1 only when a check fails.
+
+- **Scratch-org CI templates document the External Client App Dev Hub workaround** (U069). Each
+  `sfdt ci init --type scratch` template (GitHub, GitLab, Azure, Bitbucket) now carries
+  `SF_SCRATCH_SIGNUP_CONNECTED_APP=PlatformCLI` and
+  `SF_SCRATCH_SIGNUP_CALLBACK_URL=http://localhost:1717/OauthRedirect`, commented out, on the
+  scratch org create step, with a note on when to uncomment them: a Dev Hub authorised through an
+  External Client App otherwise fails signup with error `C-1016`.
+- **`sfdt scratch create` and `scratch pool fill` explain signup error `C-1016`** (U129). When the
+  Dev Hub is authorised through an External Client App and signup fails, the error keeps sf's
+  message and adds Salesforce's workaround, one variable per line:
+  `SF_SCRATCH_SIGNUP_CONNECTED_APP=PlatformCLI` and
+  `SF_SCRATCH_SIGNUP_CALLBACK_URL=http://localhost:1717/OauthRedirect`. This also covers older
+  Salesforce CLI releases that do not print the hint themselves. If both variables are already
+  set, it says so instead. Other create failures are unchanged.
+
+### Changed
+
+- **`sfdt ci init` defaults to JWT** (U068). With neither `--auth` nor `ci.authMethod` set, the
+  generated pipeline signs in with the JWT bearer flow, and `sfdt init` now writes
+  `"ci": { "authMethod": "jwt" }`. A project whose config already says `"sfdx-url"` keeps it.
+  `--auth sfdx-url` still works, but prints a warning (also in the `--json` result as `warnings`
+  and in the generated file's header): an SFDX auth URL stores a refresh token, which can stop
+  working once Refresh Token Rotation rotates it. It warns and does not refuse.
+
+
 - **The sfdt Docker image carries Java and Python** (U073), so `sfdt quality` can run Code
   Analyzer's pmd, cpd and sfge engines (Java 11 or later) and its flow engine (Python 3.10 or
   later) inside the image and in GitLab and Bitbucket jobs that use `--runner docker`.
