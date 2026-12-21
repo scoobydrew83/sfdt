@@ -41,7 +41,7 @@
           "name": "managed",
           "required": false,
           "default": null,
-          "description": "Use deploy-manager.sh instead of deployment-assistant.sh"
+          "description": "Deprecated: use deploy-manager.sh instead of deployment-assistant.sh (use `sfdt deploy` or `sfdt deploy --smart`)"
         },
         {
           "flags": "--skip-preflight",
@@ -260,14 +260,14 @@
           "name": "legacy",
           "required": false,
           "default": null,
-          "description": "Use run-tests.sh instead of enhanced-test-runner.sh"
+          "description": "Deprecated: use run-tests.sh instead of enhanced-test-runner.sh (use `sfdt test`)"
         },
         {
           "flags": "--analyze",
           "name": "analyze",
           "required": false,
           "default": null,
-          "description": "Run test-analyzer after tests complete"
+          "description": "Deprecated: run test-analyzer after tests complete (use `sfdt quality` and `sfdt coverage`)"
         },
         {
           "flags": "--dry-run",
@@ -868,14 +868,14 @@
           "name": "tests",
           "required": false,
           "default": null,
-          "description": "Run test-analyzer only"
+          "description": "Deprecated: run test-analyzer only (use `sfdt quality` and `sfdt coverage`)"
         },
         {
           "flags": "--all",
           "name": "all",
           "required": false,
           "default": null,
-          "description": "Run both code-analyzer and test-analyzer"
+          "description": "Run code-analyzer (the test analyzer no longer runs; same as plain `sfdt quality`)"
         },
         {
           "flags": "--fix-plan",
@@ -889,7 +889,7 @@
           "name": "generateStubs",
           "required": false,
           "default": null,
-          "description": "Generate @IsTest stub classes for untested Apex classes"
+          "description": "Deprecated: generate @IsTest stub classes for untested Apex classes (use `sf template generate apex class`)"
         },
         {
           "flags": "--include-fixes",
@@ -910,7 +910,7 @@
           "name": "dryRun",
           "required": false,
           "default": null,
-          "description": "Preview --generate-stubs output without writing files"
+          "description": "Deprecated with --generate-stubs: preview its output without writing files"
         },
         {
           "flags": "--agent",

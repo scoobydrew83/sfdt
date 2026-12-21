@@ -57,3 +57,5 @@
 {"type":"verdict","timestamp":"2026-12-21T05:02:07.871Z","status":"fail","summary":{"phase":"Salesforce currency build, item N1 (stop reporting the wrong result), round 6: narrow re-check of 60ed74f","verdict":"FAIL","criteriaCount":4}}
 {"type":"verdict","timestamp":"2026-12-21T05:25:25.676Z","status":"fail","summary":{"phase":"Salesforce currency build, item N1 (stop reporting the wrong result), round 7: narrow re-check of e1e7146","verdict":"FAIL","criteriaCount":4}}
 {"type":"verdict","timestamp":"2026-12-21T07:06:22.663Z","status":"pass","summary":{"phase":"Salesforce currency build, item N1 (stop reporting the wrong result), round 8: narrow re-check of 1cdbc27","verdict":"PASS","criteriaCount":2}}
+{"type":"verdict","timestamp":"2026-12-18T06:48:13.327Z","status":"fail","summary":{"phase":"N12 Start the deprecation notices","verdict":"FAIL","criteriaCount":3}}
+{"type":"verdict","timestamp":"2026-12-18T06:57:16.330Z","status":"pass","summary":{"phase":"N12 Start the deprecation notices","verdict":"PASS","criteriaCount":3}}

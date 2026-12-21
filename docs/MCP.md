@@ -193,7 +193,7 @@ Compares metadata between two orgs, or local source and an org.
 #### `sfdt_quality`
 Analyzes Apex code quality or generates mock test stubs.
 * **Arguments:**
-  * `generateStubs` (boolean, optional): Generate boilerplate `@IsTest` classes.
+  * `generateStubs` (boolean, optional): **Deprecated**, removed in a future release. Generates boilerplate `@IsTest` classes; use `sf template generate apex class` to create test classes and `sfdt_coverage` to find untested classes. When set, the result carries a `deprecationNotice` field.
   * `fixPlan` (boolean, optional): Generate an AI-powered plan to fix coverage gaps.
   * `apexGuru` (boolean, optional): Run only the ApexGuru org-side analysis check. License/edition-gated — degrades to `skipped`/`warn`, never an error; returns `logs/apexguru-latest.json`.
   * `org` (string, optional): Target org alias for the ApexGuru check (default: the configured `defaultOrg`).

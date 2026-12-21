@@ -77,6 +77,9 @@ type TestLevel = (typeof TEST_LEVELS)[number];
 // Feature
 // ---------------------------------------------------------------------------
 
+const WEB_CONSOLE_GUIDE_URL =
+  'https://developer.salesforce.com/docs/platform/webconsole/guide/webconsole-apex-tests.html';
+
 export interface ApexTestRunnerOptions {
   doc?: Document;
   win?: Window;
@@ -240,6 +243,22 @@ export function createApexTestRunnerFeature(options: ApexTestRunnerOptions = {})
     const main = doc.createElement('div');
     main.className = 'sfdt-view-main';
     body.appendChild(main);
+
+    const notice = doc.createElement('div');
+    notice.className = 'sfdt-callout sfdt-below sfdt-row sfdt-baseline';
+    const noticeText = doc.createElement('span');
+    noticeText.classList.add('sfdt-prose');
+    noticeText.textContent =
+      'This tool is superseded by Web Console, which can run a single method, a class or all tests. ' +
+      'It will be removed in a future release. ';
+    const noticeLink = doc.createElement('a');
+    noticeLink.href = WEB_CONSOLE_GUIDE_URL;
+    noticeLink.target = '_blank';
+    noticeLink.rel = 'noopener noreferrer';
+    noticeLink.textContent = 'Open Web Console guide';
+    noticeText.appendChild(noticeLink);
+    notice.appendChild(noticeText);
+    main.appendChild(notice);
 
     const results = doc.createElement('div');
     main.appendChild(results);

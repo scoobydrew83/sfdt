@@ -214,8 +214,8 @@
         "V08: npx vitest run -t \"V08:\" runs at least one test and passes",
         "V10: npx vitest run -t \"V10:\" runs at least one test and passes"
       ],
-      "passes": false,
-      "evidence": ""
+      "passes": true,
+      "evidence": "2026-12-21: verified on branch claude/build-n12-deprecation-notices at 4e9dc45539f46bc0ff320fedd16b022de35baba3 by an independent verifier (round 2). V01 pass (2 tests); V08 pass (9 tests); V10 pass (1 test): npx vitest run -t \"<id>:\" passes on the branch and the failing-first tests fail on develop. The diff holds only the first step of each deprecation path. npm test, lint, check:all-contracts, build:plugin, the extension checks and the strict skills validation pass. For V10 the owner accepted a link to Salesforce's guide page (2026-12-21); the page's address was not opened from the build session. Re-run after merging develop at 70ee4af: the three id filters pass (3, 10 and 1 tests match), npm test passes except the load-sensitive compare test, which passes alone."
     },
     {
       "id": "F-N13",

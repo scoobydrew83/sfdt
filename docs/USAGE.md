@@ -202,7 +202,7 @@ Deploys metadata to a Salesforce org using the configured deployment script. By 
 
 ```bash
 sfdt deploy
-sfdt deploy --managed
+sfdt deploy --managed                          # deprecated: use `sfdt deploy` or `sfdt deploy --smart`
 sfdt deploy --skip-preflight
 sfdt deploy --source-dir force-app/feature-a   # deploy a folder directly (no manifest)
 ```
@@ -211,7 +211,7 @@ sfdt deploy --source-dir force-app/feature-a   # deploy a folder directly (no ma
 
 | Option | Description |
 |---|---|
-| `--managed` | Use `deploy-manager.sh` instead of `deployment-assistant.sh` for managed package deployments |
+| `--managed` | **Deprecated** (removed in a future release; use `sfdt deploy` or `sfdt deploy --smart`). Uses `deploy-manager.sh` instead of `deployment-assistant.sh` |
 | `--skip-preflight` | Skip the preflight validation step and go straight to deployment |
 | `--dry-run` | Show what would be executed without making changes |
 | `--source-dir <path>` | Deploy a source directory directly instead of a manifest (relative to project root). Bypasses manifest selection and deploys the folder with `sf project deploy start --source-dir`. |
@@ -225,7 +225,7 @@ sfdt deploy --source-dir force-app/feature-a   # deploy a folder directly (no ma
 2. The deployment script runs (`core/deployment-assistant.sh` or `core/deploy-manager.sh`). The interactive picker offers any `.xml` manifest found in your manifest directory (`manifestDir`, default `manifest/release/`) — generated `rl-*-package.xml` releases are listed first, but plain `package.xml` files and `preview-package.xml` work too. Companion `*-destructiveChanges.xml` files and the `deploy/`/`deployed/` subfolders are excluded.
 3. Output is streamed directly to your terminal with full TTY passthrough (spinner, colors, interactive prompts from the script).
 
-Use `--managed` when deploying a second-generation managed package where the deploy-manager script handles namespace and version locking.
+`--managed` is deprecated and prints a notice when used. It will be removed in a future release. Use `sfdt deploy` for the standard manifest deploy, or `sfdt deploy --smart` for a delta deploy.
 
 Use `--source-dir` for targeted deploys of a single package directory without generating a manifest first — useful during development or when you want to deploy exactly what's in a folder.
 
@@ -364,8 +364,8 @@ Runs Apex tests against the configured org using the enhanced test runner. If te
 
 ```bash
 sfdt test
-sfdt test --analyze
-sfdt test --legacy
+sfdt test --analyze                                 # deprecated: use `sfdt quality` and `sfdt coverage`
+sfdt test --legacy                                  # deprecated: use `sfdt test`
 sfdt test --logic                                   # Apex + Flow tests in one pass
 sfdt test --logic --tests FooTest,FlowTesting.MyFlow --code-coverage
 sfdt test --lwc                                      # local LWC (Jest) unit tests
@@ -375,8 +375,8 @@ sfdt test --lwc                                      # local LWC (Jest) unit tes
 
 | Option | Description |
 |---|---|
-| `--legacy` | Use `run-tests.sh` instead of the enhanced runner |
-| `--analyze` | Run the test analyzer (`quality/test-analyzer.sh`) after tests complete, regardless of pass/fail |
+| `--legacy` | **Deprecated** (removed in a future release; use `sfdt test`). Use `run-tests.sh` instead of the enhanced runner |
+| `--analyze` | **Deprecated** (removed in a future release; use `sfdt quality` and `sfdt coverage`). Run the grep-based test analyzer (`quality/test-analyzer.sh`) after tests complete, regardless of pass/fail |
 | `--class-names <list>` | Run only these Apex test classes (comma-separated) instead of the configured ones, for this run. Forces `RunSpecifiedTests`, so a configured `testConfig.testLevel` of `RunLocalTests` or `RunAllTestsInOrg` does not run the whole org instead |
 | `--logic` | Run Apex **and** Flow tests together via `sf logic run test` (Salesforce Spring '26 beta). Requires the org **"View All Data"** permission. Waits for async results (`--wait`, default 30 min). |
 | `--org <alias>` | Target org for `--logic` (default: `config.defaultOrg`) |
@@ -414,28 +414,28 @@ sfdt quality                    # code analyzer + additive ApexGuru org-side che
 sfdt quality --api67            # API v67 (Summer '26) user-mode readiness scan only
 sfdt quality --test-hints       # flag @IsTest classes lacking @IsTest(testFor=...) hints
 sfdt quality --apexguru         # ApexGuru org-side analysis only
-sfdt quality --tests            # test analyzer only
-sfdt quality --all              # both analyzers (+ ApexGuru)
+sfdt quality --tests            # deprecated: test analyzer only
+sfdt quality --all              # same as plain `sfdt quality` (the test analyzer no longer runs)
 sfdt quality --skip-apexguru    # analyzer run without the org-side check
 sfdt quality --fix-plan         # run analyzer + AI fix plan
-sfdt quality --generate-stubs   # generate @IsTest stub classes for untested Apex
-sfdt quality --generate-stubs --dry-run  # preview stubs without writing files
+sfdt quality --generate-stubs   # deprecated: generate @IsTest stub classes for untested Apex
+sfdt quality --generate-stubs --dry-run  # deprecated: preview stubs without writing files
 ```
 
 **Options:**
 
 | Option | Description |
 |---|---|
-| `--tests` | Run `quality/test-analyzer.sh` only |
-| `--all` | Run both `quality/code-analyzer.sh` and `quality/test-analyzer.sh` |
+| `--tests` | **Deprecated** (removed in a future release; use `sfdt quality` and `sfdt coverage`). Run `quality/test-analyzer.sh` only |
+| `--all` | Run `quality/code-analyzer.sh`. It no longer runs the test analyzer, so it now matches plain `sfdt quality` |
 | `--apexguru` | Run **only** the ApexGuru org-side analysis check (honours `--json`) |
 | `--skip-apexguru` | Skip the additive ApexGuru check during analyzer runs |
 | `--org <alias>` | Target org for the ApexGuru check (default: `config.defaultOrg`) |
 | `--fix-plan` | After analysis, send the output to AI for a prioritized, file-specific fix plan |
 | `--include-fixes` | Ask **Code Analyzer v5** for actionable fixes/suggestions in the scan output (`--include-fixes --include-suggestions`); the richer output feeds `--fix-plan` |
 | `--output-file <path>` | Also write the Code Analyzer v5 results to a file; the format follows the extension (e.g. `.sarif` for GitHub code-scanning upload) |
-| `--generate-stubs` | Generate `@IsTest` stub classes for Apex classes that have no test class |
-| `--dry-run` | Preview `--generate-stubs` output without writing any files |
+| `--generate-stubs` | **Deprecated** (removed in a future release; use `sf template generate apex class`, and `sfdt coverage` to find untested classes). Generate `@IsTest` stub classes for Apex classes that have no test class |
+| `--dry-run` | Preview `--generate-stubs` output without writing any files (deprecated with it) |
 | `--gate` | Run the delta quality gate (below) instead of the analyzer scripts |
 | `--base <ref>` | With `--gate`: base git ref for the changed files (default `origin/<defaultBranch>`) |
 | `--baseline <file>` | With `--gate`: baseline file inside the project (default `.sfdt/quality-baseline.json`) |
