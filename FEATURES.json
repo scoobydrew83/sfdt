@@ -175,8 +175,8 @@
         "U129: npx vitest run -t \"U129:\" runs at least one test and passes",
         "G02: npx vitest run -t \"G02:\" runs at least one test and passes"
       ],
-      "passes": false,
-      "evidence": ""
+      "passes": true,
+      "evidence": "2026-12-21, branch claude/build-n9-ci-sign-in, verified at ce0b725 by an independent verifier (round 2); develop merged in afterwards with full tests green at e8f2602. Steps: vitest -t 'U068:' 9 passed, fail on develop; -t 'U069:' 8 passed, fail on develop; -t 'U129:' 4 passed; -t 'G02:' 47 passed; env -u SFDX_AUTH_URL npm test passed; npm run lint, check:all-contracts, build:plugin exit 0. Org check (Developer Edition scratch org, API 68.0, Salesforce CLI 2.161.16): sfdt ci doctor --auth sfdx-url with the org's own stored auth URL reports the sign-in ok and exits 0; with a refresh token Salesforce rejects it reports fail with the reason and exits 1; the real rejection has the keys and wording of the fixture; no secret value or host in any output, no sign-in left in the local CLI state. CHK-02 (rotation) stays with the owner; the check warns and does not fail."
     },
     {
       "id": "F-N10",

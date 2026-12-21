@@ -35,6 +35,12 @@ export const QUALITY_RUNTIME_SETUP =
 const AUTH_SECRETS_DOC = {
   'sfdx-url': [
     '#   SFDX_AUTH_URL        sfdx auth URL for {{org}} (sf org auth show-sfdx-auth-url; on sf CLI < 2.136 use sf org display --verbose --json)',
+    '#',
+    '#   WARNING: an SFDX auth URL stores a refresh token. If the connected app or',
+    '#   external client app that issued it uses Refresh Token Rotation (Salesforce',
+    '#   enforces rotation for new apps that use refresh tokens), the stored token',
+    '#   can stop working once it rotates. JWT stores no refresh token: regenerate',
+    '#   this file with `sfdt ci init --auth jwt`.',
   ].join('\n'),
   jwt: [
     '#   SFDX_CONSUMER_KEY    consumer key (client id) of the connected app used for the JWT flow',
@@ -49,6 +55,25 @@ const AUTH_SECRET_NAMES = {
   'sfdx-url': 'SFDX_AUTH_URL',
   jwt: 'SFDX_CONSUMER_KEY, SFDX_JWT_SECRET_KEY, SFDX_USERNAME',
 };
+
+// Printed (and returned in the JSON envelope) when a pipeline is generated
+// with an auth method that has a known way to break on its own.
+// Whether rotation really invalidates a stored auth URL is not yet confirmed
+// against an org, so this warns and never blocks generation.
+const AUTH_WARNINGS = {
+  'sfdx-url': [
+    'SFDX_AUTH_URL stores a refresh token. If the connected app or external client app that issued it ' +
+      'uses Refresh Token Rotation, the stored token can stop working once it rotates, and the pipeline ' +
+      'then fails to sign in. JWT stores no refresh token: prefer --auth jwt for CI. ' +
+      'Run `sfdt ci doctor` in the pipeline to check that the stored secret still signs in.',
+  ],
+  jwt: [],
+};
+
+/** Warnings to show for a generated pipeline that uses `auth` (never empty-checked by callers). */
+export function authWarnings(auth) {
+  return [...(AUTH_WARNINGS[auth] ?? [])];
+}
 
 // Opt-in PR comment on the validation result (`sfdt ci init --pr-comment`):
 // what each provider's template needs so `sfdt deploy --smart --pr-comment`
