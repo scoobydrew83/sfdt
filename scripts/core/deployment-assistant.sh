@@ -8,6 +8,13 @@ set -euo pipefail  # Exit on error, undefined vars, pipe failures
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${SCRIPT_DIR}/../lib/changelog-utils.sh"
 source "${SCRIPT_DIR}/../lib/api-version.sh"
+source "${SCRIPT_DIR}/../lib/dry-run.sh"
+
+# Read SFDT_DRY_RUN once, by the one rule (lib/dry-run.sh), before anything calls
+# sf. From here on it is exactly "true" or "false": TRUE, 1 and yes are a dry run,
+# and a value the rule does not know stops the script here instead of being read
+# as "deploy".
+SFDT_DRY_RUN="$(sfdt_dry_run)" || exit 1
 
 # Color codes for better readability
 RED='\033[0;31m'
@@ -125,36 +132,92 @@ detect_production() {
     fi
 }
 
-# Parse code coverage from SF CLI output
+# Parse code coverage from SF CLI output. Prints the whole-number part of the figure ("87.5%" is
+# 87): against a whole-number threshold, 87.5 passes exactly when 87 does. A decimal threshold is
+# compared rounded up (coverage_threshold_whole), so against 87.5 a report of 87.9% fails. Prints 0
+# when no figure is found, and for a figure just over 100 ("100.5%"), which is no figure rather
+# than 100; "100.0%" is 100. A figure is read only when it stands on its own: one with a minus
+# sign in front, or run into other characters ("1,100%", "5e100%"), is not read in part. The
+# figure printed is not bounded here: bounded_coverage turns one over 100 into 0 (no figure).
 parse_coverage() {
     local output=$1
+    local number='([0-9]+)(\.[0-9]+)?%'
+    # What may stand right in front of a figure found by pattern 4: the start, a space, ":", "=",
+    # "(" or "|". Not a digit, a dot, a comma, a sign or a letter.
+    local before='(^|[[:space:]:=(|])'
 
     # Try multiple patterns used by SF CLI
     # Pattern 1: "Code Coverage: XX%" or "Apex Code Coverage: XX%"
-    if [[ $output =~ [Cc]ode\ [Cc]overage:?\ ([0-9]+)% ]]; then
-        echo "${BASH_REMATCH[1]}"
+    if [[ $output =~ [Cc]ode\ [Cc]overage:?\ $number ]]; then
+        coverage_figure "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
         return
     fi
 
     # Pattern 2: "Test Run Coverage XX%" (from deploy report)
-    if [[ $output =~ [Tt]est\ [Rr]un\ [Cc]overage\ ([0-9]+)% ]]; then
-        echo "${BASH_REMATCH[1]}"
+    if [[ $output =~ [Tt]est\ [Rr]un\ [Cc]overage\ $number ]]; then
+        coverage_figure "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
         return
     fi
 
     # Pattern 3: Just "Coverage: XX%"
-    if [[ $output =~ [Cc]overage:\ ([0-9]+)% ]]; then
-        echo "${BASH_REMATCH[1]}"
+    if [[ $output =~ [Cc]overage:\ $number ]]; then
+        coverage_figure "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
         return
     fi
 
-    # Pattern 4: "XX%" on a line with "coverage" (case insensitive)
-    if [[ $output =~ coverage.*([0-9]+)% ]] || [[ $output =~ ([0-9]+)%.*coverage ]]; then
-        echo "${BASH_REMATCH[1]}"
+    # Pattern 4: "XX%" on a line with "coverage". The figure must stand on its own (see $before),
+    # so a greedy ".*" cannot leave only its last digits ("87%" read as 7%, "1,100%" as 100%).
+    if [[ $output =~ coverage.*${before}${number} ]] || [[ $output =~ ${before}${number}.*coverage ]]; then
+        coverage_figure "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}"
         return
     fi
 
     echo "0"
+}
+
+# Print the figure parse_coverage found, given its whole part and its fraction (".5", or empty).
+# A whole part of 100 with a fraction that is not all zeros is over 100, so it prints 0 (no
+# figure) instead of the 100 its whole part would give. Anything else prints the whole part.
+coverage_figure() {
+    local whole=$1 fraction=$2
+    if [[ $whole =~ ^0*100$ && $fraction =~ [1-9] ]]; then
+        echo "0"
+    else
+        echo "$whole"
+    fi
+}
+
+# Print a coverage figure as a plain whole number from 1 to 100 ("08" is 8). Anything else prints
+# 0, which check_code_coverage reads as no figure: an empty value, more than one line, a negative
+# or decimal value, a figure over 100, or one longer than three digits. A figure too long for a
+# bash integer used to make the threshold test error and fall through to "meets requirement".
+bounded_coverage() {
+    local value=$1
+    if [[ "$value" =~ ^[0-9]{1,3}$ ]] && (( 10#$value <= 100 )); then
+        echo "$((10#$value))"
+    else
+        echo "0"
+    fi
+}
+
+# Print the coverage threshold as the whole number the figure is compared with. A threshold with a
+# fraction is rounded up (87.5 prints 88), because the figure compared is always a whole number. A
+# whole part longer than three digits, leading zeros aside, prints 101, which no figure reaches. Returns 1, printing
+# nothing, when the value is not a number from 0 up written as digits with an optional fraction.
+coverage_threshold_whole() {
+    local value=$1
+    [[ "$value" =~ ^([0-9]+)(\.([0-9]+))?$ ]] || return 1
+    local whole=${BASH_REMATCH[1]} fraction=${BASH_REMATCH[3]}
+    while [[ ${#whole} -gt 1 && $whole == 0* ]]; do whole=${whole#0}; done
+    if (( ${#whole} > 3 )); then
+        echo "101"
+        return 0
+    fi
+    whole=$((10#$whole))
+    if [[ "$fraction" =~ [1-9] ]]; then
+        whole=$((whole + 1))
+    fi
+    echo "$whole"
 }
 
 # Extract job ID from validation output
@@ -966,7 +1029,14 @@ XML
         print_warning "Destructive-only mode: regular metadata will NOT be validated"
     fi
 
-    local cmd=(sf project deploy validate --manifest "$manifest_for_cmd" --target-org "$TARGET_ORG")
+    # A source-directory dry run (SFDT_DEPLOY_SOURCE_DIR with SFDT_DRY_RUN=true)
+    # validates the folder; everything else validates the manifest.
+    local cmd
+    if [ -n "${VALIDATE_SOURCE_DIR:-}" ]; then
+        cmd=(sf project deploy validate --source-dir "$VALIDATE_SOURCE_DIR" --target-org "$TARGET_ORG")
+    else
+        cmd=(sf project deploy validate --manifest "$manifest_for_cmd" --target-org "$TARGET_ORG")
+    fi
 
     # Only add --test-level if not skipping tests
     if [ "$TEST_LEVEL" != "Skip Tests (No Apex deployments)" ]; then
@@ -1063,36 +1133,98 @@ check_code_coverage() {
         return 0
     fi
 
+    # The threshold (deployment.coverageThreshold) may be any number from 0 to 100, so it can be a
+    # decimal: it is compared rounded up, so 87.5 needs a figure of 88. A value that is not digits
+    # with an optional fraction (a word, a negative number, 1e-7) fails the check here, before the
+    # report is fetched, instead of erroring in the comparison.
+    local threshold
+    if ! threshold=$(coverage_threshold_whole "$COVERAGE_THRESHOLD"); then
+        print_error "Coverage threshold '${COVERAGE_THRESHOLD}' (SFDT_COVERAGE_THRESHOLD) is not a number from 0 up written in digits, such as 75 or 87.5 - cannot check coverage"
+        echo -e "${YELLOW}Set deployment.coverageThreshold to a number from 0 to 100.${NC}"
+        exit 1
+    fi
+
     # Fetch detailed deployment report to get coverage
     print_step "Fetching deployment report for coverage details..."
+
+    # Only stdout is the report: sf prints warnings (an update notice, deprecations) on stderr
+    # even with --json, and a line in front of the JSON made jq fail, so every validation said
+    # "Could not parse code coverage". stderr goes to its own file and is shown when sf fails
+    # or no coverage figure is found. The JSON report is read first (when jq is installed), and
+    # the text report only when the JSON gives no figure. In either, the figure is the
+    # whole-number part of the coverage as reported (87.5% is 87, 100.0% is 100, 1000 lines with
+    # 251 uncovered is 74), and it is read only when that is from 1 to 100. No figure comes from
+    # an empty stdout, two JSON documents, a figure under 1% (0% included), a negative figure, a
+    # figure over 100 (100.5% included, never cut down to 100), a line count that is negative,
+    # fractional, not a number, missing or null, or a class with more uncovered lines than lines
+    # (even when other classes bring the total back between 0 and 100). When neither report gives
+    # a figure, the check takes the "Could not parse" path and does not pass the threshold check,
+    # as a 0% report did before.
+    local report_stderr report_exit=0
+    report_stderr=$(mktemp)
 
     # Try JSON output first (most reliable)
     local coverage=0
     if command -v jq &> /dev/null; then
         local json_output
-        json_output=$(sf project deploy report --job-id "$job_id" --target-org "$TARGET_ORG" --json 2>&1)
+        json_output=$(sf project deploy report --job-id "$job_id" --target-org "$TARGET_ORG" --json 2>"$report_stderr") || report_exit=$?
+        if (( report_exit != 0 )); then
+            print_error "sf project deploy report failed (exit ${report_exit})"
+            jq -r '.message // empty' <<< "$json_output" 2>/dev/null || true
+            cat "$report_stderr" >&2
+            rm -f "$report_stderr"
+            exit "$report_exit"
+        fi
 
-        # Calculate coverage from per-class codeCoverage array; fall back to summary fields
+        # Calculate coverage from the per-class codeCoverage array; fall back to the summary fields
+        # when it is empty. Gives 0 (no figure) unless every line count read is a whole number
+        # from 0 up (a string of digits is read as a number), no uncovered count is missing or null,
+        # no class (and not the total) has more uncovered lines than lines, and the figure comes
+        # to between 0 and 100 as it is: one over 100 is not floored down to 100.
         coverage=$(echo "$json_output" | jq -r '
-            (.result.details.runTestResult.codeCoverage // []) as $cc |
-            if ($cc | length) > 0 then
-                (($cc | map(.numLocations // 0) | add) // 0) as $total |
-                (($cc | map(.numLocationsNotCovered // 0) | add) // 0) as $notCovered |
-                if $total > 0 then (($total - $notCovered) * 100 / $total | floor) else 0 end
+            def count: if type == "number" then .
+                elif type == "string" and test("^[0-9]+$") then tonumber
+                else null end;
+            def whole: type == "number" and . >= 0 and . == floor and . <= 9007199254740991;
+            def figure($total; $notCovered):
+                if ($total | whole) and ($notCovered | whole) and $total > 0 and $notCovered <= $total then
+                    (($total - $notCovered) * 100 / $total) as $q |
+                    if $q >= 0 and $q <= 100 then ($q | floor) else 0 end
+                else 0 end;
+            (.result.details.runTestResult // {}) as $r |
+            ($r.codeCoverage // []) as $cc |
+            if ($cc | type) != "array" then 0
+            elif ($cc | length) > 0 then
+                ($cc | map(if type == "object"
+                    then [(.numLocations | count), (.numLocationsNotCovered | count)]
+                    else [null, null] end)) as $pairs |
+                if all($pairs[]; (.[0] | whole) and (.[1] | whole) and .[1] <= .[0]) then
+                    figure(($pairs | map(.[0]) | add); ($pairs | map(.[1]) | add))
+                else 0 end
             else
-                (.result.details.runTestResult.numLocations // 0) as $total |
-                (.result.details.runTestResult.numLocationsNotCovered // 0) as $notCovered |
-                if $total > 0 then (($total - $notCovered) * 100 / $total | floor) else 0 end
+                figure(($r.numLocations | count); ($r.numLocationsNotCovered | count))
             end
         ' 2>/dev/null || echo "0")
+        coverage=$(bounded_coverage "$coverage")
     fi
 
     # Fallback to text parsing if JSON didn't work
     if [ "$coverage" -eq 0 ]; then
         local report_output
-        report_output=$(sf project deploy report --job-id "$job_id" --target-org "$TARGET_ORG" 2>&1)
-        coverage=$(parse_coverage "$report_output")
+        report_output=$(sf project deploy report --job-id "$job_id" --target-org "$TARGET_ORG" 2>>"$report_stderr") || report_exit=$?
+        if (( report_exit != 0 )); then
+            print_error "sf project deploy report failed (exit ${report_exit})"
+            cat "$report_stderr" >&2
+            rm -f "$report_stderr"
+            exit "$report_exit"
+        fi
+        coverage=$(bounded_coverage "$(parse_coverage "$report_output")")
     fi
+
+    if [ "$coverage" -eq 0 ] && [ -s "$report_stderr" ]; then
+        cat "$report_stderr" >&2
+    fi
+    rm -f "$report_stderr"
 
     if [ "$coverage" -eq 0 ]; then
         print_warning "Could not parse code coverage from deployment report"
@@ -1116,7 +1248,7 @@ check_code_coverage() {
 
     echo -e "${CYAN}Code Coverage: ${BOLD}${coverage}%${NC}"
 
-    if [ "$coverage" -lt "$COVERAGE_THRESHOLD" ]; then
+    if (( coverage < threshold )); then
         print_error "Code coverage ${coverage}% is below required ${COVERAGE_THRESHOLD}%"
         echo -e "${RED}${BOLD}Deployment will fail in production!${NC}"
         echo -e "${YELLOW}Please increase test coverage before deploying.${NC}"
@@ -1126,14 +1258,24 @@ check_code_coverage() {
     fi
 }
 
+# Promote a validated job. Returns only after `sf project deploy quick` exits 0,
+# which the Salesforce CLI does only for a Succeeded deploy; every other outcome
+# (no job id, a cancelled prompt, a failed or timed-out promotion) exits non-zero,
+# so callers archive the manifest and send deploy-success only after a real
+# promotion.
 run_quick_deploy() {
     if [ -z "$VALIDATION_JOB_ID" ]; then
         print_warning "No validation job ID available"
-        read -p "Enter job ID manually for quick deploy: " manual_job_id
+        if [[ "${SFDT_NON_INTERACTIVE:-}" == "true" ]]; then
+            print_error "Quick deploy needs a validation job ID (SFDT_VALIDATION_JOB_ID)"
+            exit 1
+        fi
+        local manual_job_id=""
+        read -p "Enter job ID manually for quick deploy: " manual_job_id || true
 
         if [ -z "$manual_job_id" ]; then
-            print_warning "Skipping quick deploy"
-            return 0
+            print_warning "Quick deploy skipped (no job ID) - nothing was deployed"
+            exit 1
         fi
 
         VALIDATION_JOB_ID="$manual_job_id"
@@ -1147,12 +1289,17 @@ run_quick_deploy() {
         echo -e "${RED}${BOLD}⚠️  THIS IS A PRODUCTION ORG!${NC}"
     fi
 
-    read -p "$(echo -e ${YELLOW}Are you sure? \(y/n\)${NC} )" -n 1 -r
-    echo
+    # Same guard as run_full_deployment: a non-interactive run has no one to
+    # answer, and an empty reply must not read as "cancelled, all done".
+    if [[ "${SFDT_NON_INTERACTIVE:-}" != "true" ]]; then
+        REPLY=""
+        read -p "$(echo -e ${YELLOW}Are you sure? \(y/n\)${NC} )" -n 1 -r || true
+        echo
 
-    if [[ ! $REPLY =~ ^[Yy]$ ]]; then
-        print_warning "Quick deploy cancelled"
-        return 0
+        if [[ ! $REPLY =~ ^[Yy]$ ]]; then
+            print_warning "Quick deploy cancelled - nothing was deployed"
+            exit 1
+        fi
     fi
 
     local cmd=(sf project deploy quick --job-id "$VALIDATION_JOB_ID" --target-org "$TARGET_ORG")
@@ -1160,8 +1307,8 @@ run_quick_deploy() {
     echo -e "${BLUE}Command:${NC} ${cmd[*]}"
     echo -e "${YELLOW}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}\n"
 
-    "${cmd[@]}"
-    local exit_code=$?
+    local exit_code=0
+    "${cmd[@]}" || exit_code=$?
 
     echo -e "\n${YELLOW}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}\n"
 
@@ -1438,6 +1585,19 @@ if [[ -n "${SFDT_DEPLOY_SOURCE_DIR:-}" ]]; then
         exit 1
     fi
     SOURCE_DIR_TEST_LEVEL="${SFDT_TEST_LEVEL:-RunLocalTests}"
+    # A dry run never deploys: validate the folder (check-only) and stop. Without
+    # this, SFDT_DRY_RUN=true (MCP sfdt_validate, the dashboard's validate) plus a
+    # source directory ran `sf project deploy start`.
+    if [[ "${SFDT_DRY_RUN:-false}" == "true" ]]; then
+        print_step "Dry run: validating source directory ${SFDT_DEPLOY_SOURCE_DIR} (nothing is deployed)"
+        print_step "Target org: ${TARGET_ORG}"
+        VALIDATE_SOURCE_DIR="${SFDT_DEPLOY_SOURCE_DIR}"
+        TEST_LEVEL="${SOURCE_DIR_TEST_LEVEL}"
+        SPECIFIED_TESTS="${SFDT_SPECIFIED_TESTS:-}"
+        run_validation
+        print_success "Source directory validation complete (nothing deployed)"
+        exit 0
+    fi
     print_step "Deploying source directory: ${SFDT_DEPLOY_SOURCE_DIR}"
     print_step "Target org: ${TARGET_ORG}"
     print_step "Test level: ${SOURCE_DIR_TEST_LEVEL}"
@@ -1726,6 +1886,14 @@ main_post_deployment_only() {
 }
 
 # --- Main Menu ---
+
+# Every menu entry can deploy or promote, and the menu reads no dry-run setting:
+# refuse rather than let a dry run reach a deployment.
+if [[ "${SFDT_DRY_RUN:-false}" == "true" ]]; then
+    print_error "SFDT_DRY_RUN=true: the interactive deployment assistant can deploy, so it does not run in a dry run."
+    echo "Unset SFDT_DRY_RUN to use the menu (its first entry validates before it offers to deploy)." >&2
+    exit 1
+fi
 
 echo -e "${GREEN}${BOLD}"
 echo "╔═══════════════════════════════════════════════════════════╗"

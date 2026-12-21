@@ -229,6 +229,8 @@ Use `--managed` when deploying a second-generation managed package where the dep
 
 Use `--source-dir` for targeted deploys of a single package directory without generating a manifest first — useful during development or when you want to deploy exactly what's in a folder.
 
+`SFDT_DRY_RUN=true` in the environment (the MCP `sfdt_validate` tool and the dashboard's validate set it) means `sfdt deploy` deploys nothing. The non-interactive manifest flow and `--source-dir` run `sf project deploy validate` instead (and `sfdt deploy` reports "Validation completed"); `--smart` validates as with `--dry-run`; `--managed` and the interactive menu refuse to run. `1` and `yes` count as `true`, `0` and `no` as `false`, in any letter case. Any other value (a typo such as `ture`) stops `sfdt deploy` with a message before preflight, a script or `sf` runs, so it can never be read as "deploy". Only `sfdt deploy` (with the deployment assistant script, which the deploy step of `sfdt release` also runs) and `sfdt quality --generate-stubs` read this variable; `sfdt rollback`, for one, does not. See [ENV-VARS](./ENV-VARS.md).
+
 #### sfdt deploy --smart
 
 Smart delta deploy. `sfdt deploy --smart` computes a git delta (reusing the same manifest engine as `sfdt manifest`), applies `package-no-overwrite.xml` protection, auto-selects the minimal safe test level (`NoTestRun` / `RunSpecifiedTests` / `RunLocalTests` — never downgraded in production), and runs a self-contained, non-interactive `sf project deploy validate|start`. With `--dry-run`, a delta that needs no tests (`NoTestRun`) is checked with `sf project deploy start --dry-run --test-level NoTestRun`, because `sf project deploy validate` does not accept `NoTestRun`; every other test level uses `sf project deploy validate`. When `RunSpecifiedTests` is chosen, the selection is widened by the Spring '26 `@IsTest` annotations: test classes whose `@IsTest(testFor='Type:Name')` targets a changed component, and every `@IsTest(critical=true)` class, are included automatically (sources are comment/string-sanitized before scanning, so commented-out annotations don't count). Unlike the interactive deploy path, it has no archive/commit side effects.
@@ -281,7 +283,7 @@ sfdt preflight --strict
 **What it checks** (configured in `new/preflight.sh` and controlled by `.sfdt/config.json`):
 
 - Branch naming conventions (warn or fail, depending on `preflight.enforceBranchNaming`)
-- Apex test presence (warn or fail, depending on `preflight.enforceTests`)
+- Apex tests and org-wide coverage (warn or fail, depending on `preflight.enforceTests`): with `enforceTests` on, preflight runs `sf apex run test --test-level RunLocalTests --code-coverage` against `defaultOrg` and compares the org-wide coverage with `deployment.coverageThreshold` (default 75). A run that reports no coverage figure is a warning, not 0%.
 - CHANGELOG.md has unreleased content (warn or fail, depending on `preflight.enforceChangelog`)
 
 To make warnings into hard failures, set the enforcement flags in `.sfdt/config.json`:
@@ -349,6 +351,8 @@ sfdt smoke --org production
 | `--org <alias>` | Target org alias (defaults to `config.defaultOrg`) |
 
 Smoke tests are defined in `scripts/new/smoke.sh`. This command is intended to be run immediately after a successful `sfdt deploy`.
+
+It runs the Apex test classes named in `SFDT_SMOKE_TESTS` or `smokeTests.testClasses` with `sf apex run test --json` and records each test by its `FullName` and `Outcome` (a failing test shows its `Message`). The classes listed in `deployment.keyClasses` are checked against `sf org list metadata --metadata-type ApexClass`; when that list cannot be read, the check fails as **Key class check** instead of reporting every class missing.
 
 ---
 
@@ -470,7 +474,7 @@ sfdt quality --gate --base origin/main --pr-comment    # in a PR pipeline
 sfdt quality --gate --severity-threshold 2 --json
 ```
 
-**Code Analyzer engine:** `sfdt quality` runs **Salesforce Code Analyzer v5** (`sf code-analyzer run`, a just-in-time plugin that auto-installs on a modern `sf` CLI) — the only supported engine. If v5 is unavailable the scan is reported as **SKIPPED** (never a fabricated clean result). Install manually with `sf plugins install code-analyzer` if needed. Legacy Code Analyzer v4 support (and its `--allow-legacy-analyzer` opt-in) was removed at 1.0.
+**Code Analyzer engine:** `sfdt quality` runs **Salesforce Code Analyzer v5** (`sf code-analyzer run`, a just-in-time plugin that auto-installs on a modern `sf` CLI) — the only supported engine. If v5 is unavailable the scan is reported as **SKIPPED** (never a fabricated clean result). The v5 results are printed on one JSON line; the dashboard also reads them when they are indented over many lines, and output with no result is reported as **SKIPPED** with the reason, never as a pass. Install manually with `sf plugins install code-analyzer` if needed. Legacy Code Analyzer v4 support (and its `--allow-legacy-analyzer` opt-in) was removed at 1.0.
 
 **ApexGuru org-side analysis:** alongside the local Code Analyzer v5 scan, `sfdt quality` submits your largest non-test Apex classes (up to 10) to **ApexGuru**, Salesforce's org-side performance/anti-pattern service, via the org REST API (`apexguru/validate` → `apexguru/request` → poll for the report). ApexGuru is **license/edition-gated** and must be enabled by an org admin, so the check follows the established gated-org-check policy: with no org, no license, or the feature disabled it degrades to **skipped** (loudly — never a fabricated pass), and an enabled-but-incomplete analysis degrades to **warn**. It never reports `error` and it is **advisory**: whatever ApexGuru returns, the `sfdt quality` exit code stays what the local analyzers alone would produce. Results print in the CLI, feed the `--fix-plan` context, and are persisted raw to `logs/apexguru-latest.json` (archived under `logs/apexguru-results/`, indexed in `sfdt history` as type `apexguru`).
 
@@ -479,7 +483,7 @@ sfdt quality --gate --severity-threshold 2 --json
 
 ### sfdt agent-test
 
-Runs an Agentforce agent test (`sf agent test run`) as a CI gate. By default pass/fail is taken from the CLI's exit code (the reliable signal, like `sf apex run test`), so it slots into any pipeline. With `--threshold` it instead grades on the aggregate pass rate, letting a run tolerate some failing cases. Optionally notifies configured channels and decorates the current PR.
+Runs an Agentforce agent test (`sf agent test run`) as a CI gate. Pass/fail is graded from the parsed `--json` result, never from the CLI's exit code alone: `sf agent test run` exits 0 when assertions fail (it exits 1 only for test cases that could not run). By default every test case must pass (threshold 100%); with `--threshold` a run can tolerate some failing cases. A run that `sf` exits non-zero on fails whatever the pass rate, with `--threshold` too: a test case could not run, or the run itself failed. Optionally notifies configured channels and decorates the current PR.
 
 ```bash
 sfdt agent-test --spec MyAgentEval
@@ -495,11 +499,13 @@ sfdt agent-test --spec MyAgentEval --notify --pr-comment
 | `--spec <apiName>` | **Required.** Agent test API name (an `AiEvaluationDefinition`) to run |
 | `--org <alias>` | Target org (default: `config.defaultOrg`) |
 | `--wait <minutes>` | Wait timeout in minutes (default: 30; the underlying command is async and sfdt waits for the result) |
-| `--threshold <percent>` | Pass when the aggregate pass rate is `>=` this percent (0-100), overriding the exit-code gate. Without it, any failed test case fails the run |
+| `--threshold <percent>` | Pass when the aggregate pass rate is `>=` this percent (0-100). Default 100: any failed test case fails the run |
 | `--notify` | Dispatch an `agent-test-success` / `agent-test-failure` notification through configured channels |
 | `--pr-comment` | Post the pass/fail result to the current pull request on GitHub, GitLab, Azure DevOps or Bitbucket, through the same back ends as [`sfdt pr comment`](#sfdt-pr-comment) (GitHub through the `gh` CLI, the others through their REST APIs from a CI job). Each run adds a new comment |
 
-The pass rate is computed from the `sf agent test run --json` result (both the legacy and Agentforce Studio result shapes), mirroring how the `sf` agent plugin itself counts passing cases: a case passes when every one of its scorer/test results passes.
+The pass rate is computed from the `sf agent test run --json` result (both the legacy and Agentforce Studio result shapes), mirroring how the `sf` agent plugin itself counts passing cases: a case passes when every one of its scorer/test results passes (the latency metric, which `sf` never fails, is not counted against it).
+
+A run that has not finished when `--wait` ends (`sf` returns status `IN_PROGRESS` and a run id), or that returns a run id with no test case results, fails the gate. sfdt prints the run id and the command that picks it up, for example `sf agent test resume --job-id 4KB... --target-org uat`. A run whose output holds no result at all also fails, with the Salesforce CLI's own error message when there is one.
 
 
 ### sfdt apex
@@ -676,6 +682,8 @@ sfdt drift --org staging
 | `--org <alias>` | Target org alias to check for drift (defaults to `config.defaultOrg`) |
 
 Use drift detection as a pre-deployment sanity check to ensure no one has been making changes directly in the org that would be overwritten by your deployment.
+
+The check runs `sf project retrieve preview --json`, which needs an org with source tracking (scratch orgs and sandboxes with tracking turned on). It reads the result's `toRetrieve` (changed in the org: **Modified** when a local file backs the component, **Added** when it does not), `toDelete` (**Deleted**: gone from the org, still in local source) and `conflicts` (changed on both sides: listed as conflicts, recorded as **Modified**). Components matched by `.forceignore` are counted and shown but are not drift. Only the JSON on stdout is read; what `sf` prints on stderr (such as an update notice) is shown when the preview fails. The command fails instead of reporting the org as clean when the preview cannot be read: `sf` exits non-zero or returns a non-zero `status`, `toRetrieve`, `toDelete` or `conflicts` is not an array, or a listed component has no `fullName`. A drift run started from the dashboard that fails is recorded in `logs/drift-latest.json` with status `error` ("drift is unknown"), never as clean; the Drift page, the dashboard card and the bridge `drift` kind (Chrome Drift Check tool, native host) show that status.
 
 **See also:** [Drift vs Compare](#drift-vs-compare-choosing-the-right-tool)
 
@@ -1437,6 +1445,15 @@ sfdt monitor backup --org production
 `monitor` now runs ~7 checks — in addition to the originals it reports org info, deploy history, deprecated API usage, and flow errors. Pass `--notify` to dispatch the snapshot through the notifier. Beta/license-gated checks degrade to `warn` (never `error`) when the org can't run them. `sfdt monitor schedule` is a thin alias for `sfdt ci init --type monitor`.
 
 Check thresholds (limit warning percentage, minimum Security Health Check score, etc.) are configured under the `monitoring` block in `.sfdt/config.json`.
+
+`monitor deprecated-api` downloads each daily API Total Usage event log of the last `monitoring.deprecatedApiLookbackDays` days (default 7: the whole UTC days before today) with `sf api request rest`, counts the calls by `API_VERSION`, and warns only for calls on a retired version (30.0 and below; those calls fail today) or a deprecated one (31.0-40.0; deprecated in Summer '27, calls fail from Summer '28). Each finding names the version and the number of calls. It queries daily logs only (`Interval = 'Daily'`) and falls back to logs of any interval when the org has no daily ones; at most 50 logs are read. It needs read access to EventLogFile and its log files.
+
+What the status means:
+
+- `ok`: every log that exists was read, and none holds a call on a retired or deprecated version. A day of the window with no log does not change this. Orgs without Event Monitoring keep these logs for one day (longer with Event Monitoring), a day with no API calls has no log, and yesterday's log can be missing for some hours. So on an org without Event Monitoring an `ok` normally covers one day, and the check has to run daily to cover every day.
+- `warn`: calls on a retired or deprecated version were found, or something that exists was not read. That is: no access to EventLogFile, a query result that cannot be read, a log that cannot be downloaded, comes back as a redirect or an HTML page, or has no `API_VERSION` column, a log larger than 32 MB (it is skipped and named, not downloaded), a log whose `LogDate` cannot be read (it is named; its calls are still counted), and the 50-log limit.
+
+The summary always says how much was read ("covering 1 of the last 7 days") and names the days that have no log. When no log exists at all the check is `ok` and says that nothing was read: that is not a finding that the org has no calls on old versions.
 
 ---
 

@@ -34,8 +34,8 @@
         "U002: npx vitest run -t \"U002:\" runs at least one test and passes",
         "U113: npx vitest run -t \"U113:\" runs at least one test and passes"
       ],
-      "passes": false,
-      "evidence": ""
+      "passes": true,
+      "evidence": "2026-12-21, branch claude/build-n1-wrong-results, verified at 1cdbc27bd41ffef9e5fcc31f4ea84b111f8cfbd5 by an independent verifier (round 8, after a live org check and the fix rounds that followed it). Steps: vitest -t 'U002:' 53 passed; -t 'U021:' 29 passed; the tests titled U005, U082, U083, U087, U037, U038, U034 and U113 pass and fail on develop for the audit's reason (verified in round 3, untouched since); V03 checked by review; env -u SFDX_AUTH_URL npm test 7099 passed; npm run lint, check:all-contracts, build:plugin exit 0. Org check (Developer Edition scratch org, API 68.0, Salesforce CLI 2.161.16): sfdt drift lists every component from a real retrieve preview (the first run found the list empty when nothing was deleted; fixed and seen live); sfdt smoke, the key-class check and preflight coverage matched real output; MCP sfdt_validate ran a real validation and returned the job id; quick deploy archived only after success; coverage after a validation reads 100% from the real report. Not run, passed to the owner: a real Code Analyzer run (U087, plugin not installed), a real agent test result (U082, U083, the org has no agent test definitions), the U113 log download on an org with API usage logs."
     },
     {
       "id": "F-N2",

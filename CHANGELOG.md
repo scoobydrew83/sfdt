@@ -266,6 +266,128 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   files no longer get `mcp.enabled` or `mcp.salesforce`; `mcp.parking` is unchanged.
 ### Fixed
 
+- **`sfdt monitor deprecated-api` reads the API versions it reports on** (U113). It warned
+  "legacy/deprecated API traffic" whenever an API Total Usage log existed, but that log records
+  every API call, so any org with API traffic got the warning. It now downloads each log
+  (`sf api request rest`), counts the calls by `API_VERSION` and warns only for calls on API 30.0
+  and below (retired) or 31.0-40.0 (deprecated, failing from Summer '28), one finding per version
+  with its call count. It queries daily logs only (falling back to any interval when the org has
+  none), and the summary always says how many days of the window were read ("covering 1 of the
+  last 7 days"). It is a warning that says so, never `ok`, when something that exists was not
+  read: a log that cannot be downloaded, comes back as a redirect or an HTML page, has no
+  `API_VERSION` column, is larger than 32 MB (skipped and named) or has a `LogDate` that cannot
+  be read (named), a query result that cannot be read (it used to read as "no logs"), and the
+  50-log limit. A day of the window with no log is not a warning: orgs without Event Monitoring
+  keep one day of these logs, so there an `ok` covers one day and the summary says so. With no
+  log at all the check is `ok` and says that nothing was read. The findings change shape:
+  `{ name, version, calls, band }` instead of `{ date, bytes }`.
+- **The MCP tool `sfdt_validate` validates** (U002). It ran `sfdt deploy --dry-run`, which only
+  printed the plan and exited 0: nothing was validated, no job id came back, and the tool still
+  reported success. It now runs `sf project deploy validate` (check-only, nothing is deployed)
+  through the deployment assistant's non-interactive flow and returns `validated` and the
+  validation `jobId` next to `exitCode`, `stdout` and `stderr`. Preflight is still not run by
+  this tool. `sfdt deploy` run without a terminal and with `SFDT_DRY_RUN=true` in its environment
+  (the path this tool uses) now says "Validation completed" or "Validation failed" instead of
+  "Deployment completed successfully" or "Deployment failed", and writes no deploy log. A dry run
+  can no longer reach a deployment: the tool (and `sfdt_deploy` with `dryRun`) blanks
+  `SFDT_DEPLOY_SOURCE_DIR` and `SFDT_VALIDATION_JOB_ID`, so a value exported where the server runs
+  cannot redirect it. With `SFDT_DRY_RUN=true` the deployment assistant validates a source
+  directory (`sf project deploy validate --source-dir`) instead of running `sf project deploy
+  start` (this also fixes the dashboard's validate of a source directory), and its interactive
+  menu refuses to run; `sfdt deploy --smart` validates and `sfdt deploy --managed` refuses.
+  `SFDT_DRY_RUN` is read by one rule wherever it is read (`sfdt deploy`, the deployment assistant
+  and the test-stub generator): `true`, `1` and `yes` are a dry run, `false`, `0`, `no` and unset
+  are not, in any letter case, and any other value stops the command with a message before it
+  runs `sf`. Before, only the exact value `true` was a dry run, so `SFDT_DRY_RUN=TRUE` or `=1`
+  deployed. The variable is now documented in `docs/ENV-VARS.md`, with the commands that read it.
+  The coverage of a validation is read again: the deployment assistant parsed `sf project deploy
+  report --json` with `sf`'s stderr mixed in, so the line `sf` prints there (an update notice, for
+  example) came before the JSON and every validation (this tool, the dashboard, `sfdt deploy`)
+  said "Could not parse code coverage" and went on with coverage unverified. Only stdout is parsed
+  now, so the figure is checked against `deployment.coverageThreshold`; `sf`'s stderr is shown
+  when the report fails or has no coverage figure. The JSON report is read first (when `jq` is
+  installed), and the text report only when the JSON gives no figure. In either report the figure
+  is the whole-number part of the coverage as reported (`87.5%` is 87, never 5; `100.0%` is 100;
+  1000 lines with 251 uncovered, 74.9%, is 74), and it is read only when that is from 1 to 100.
+  No figure comes from an empty stdout, two JSON documents, a figure under 1% (`0%` included), a
+  negative figure, a figure over 100 (`100.5%` included, which is never cut down to 100), a line
+  count that is negative, fractional, not a number, missing or null, or a class with more
+  uncovered lines than lines, even when other classes bring the total back between 0 and 100. A
+  figure in the text report with a minus sign in front or run into other characters, such as
+  `1,100%`, is not read in part. Line counts sent as strings of digits are read. When neither
+  report gives a figure, the check takes the "Could not parse code coverage" path and does not
+  pass the threshold check, as a 0% report did before. A decimal
+  `deployment.coverageThreshold` is compared rounded up: `87.5` needs 88%, so a report of 87.9%,
+  read as 87, fails it. A threshold that is not a number written in digits stops
+  the coverage check with an error before the report is fetched, instead of passing it.
+- **The preflight coverage gate reads real coverage** (U034). With `deployment.preflight.enforceTests`
+  on, preflight ran `sf apex run test` without `--code-coverage`; the Salesforce CLI reports
+  `orgWideCoverage` only when coverage is requested, so the gate read 0% and failed under any
+  positive threshold. The run now passes `--code-coverage` (it takes longer, as the coverage is
+  computed), and a run that still reports no coverage figure is a warning instead of 0% and a
+  failure. Only the JSON `sf` prints on stdout is read: the line it prints on stderr (an update
+  notice, for example) no longer makes the result unreadable, and output that is not JSON is
+  recorded as a failed test run with `sf`'s stderr shown, instead of stopping preflight with no
+  summary.
+- **`sfdt smoke` reads test results and finds key classes again** (U037, U038). The script read
+  lowercase `fullName`, `outcome` and `message`; `sf apex run test --json` returns `FullName`,
+  `Outcome` and `Message`, so every test was recorded as failed with outcome Unknown, even when the
+  run passed. It now reads the capitalised keys, and reads the result whatever the exit code (`sf`
+  exits 100 when a test fails), so a failing test is named with its message. The key-class check
+  called `sf apex list`, which is not a Salesforce CLI command, so every class in
+  `deployment.keyClasses` was reported missing; it now uses `sf org list metadata --metadata-type
+  ApexClass` and matches `fullName`. A class list that cannot be read fails as "Key class check".
+  Only the JSON `sf` prints on stdout is read, so the line it prints on stderr (an update notice,
+  for example) no longer turns a passing run into "returned no test results"; `sf`'s stderr is
+  shown when no result comes back.
+- **The dashboard no longer reports a Code Analyzer scan with violations as PASS** (U087). Code
+  Analyzer v5 writes its JSON results indented over many lines; the dashboard parser tested each
+  line on its own, found no result and returned PASS with zero violations. `code-analyzer.sh` now
+  prints the results on one line (`jq -c`), the parser also reads an indented result, and output
+  with no result is recorded as SKIPPED ("no Code Analyzer result found in the scan output"), never
+  as PASS. A results file that is not valid JSON is reported as a skipped scan.
+- **`sfdt agent-test` grades the result, not the exit code** (U082, U083). `sf agent test run`
+  exits 0 when assertions fail (it exits 1 only for test cases that could not run), so without
+  `--threshold` sfdt printed "Agent tests passed" while tests failed. The run is now always graded
+  from the parsed `--json` result, with a default threshold of 100% (every case must pass); a zero
+  exit code with no result to grade fails, and a non-zero one fails whatever the pass rate, with
+  `--threshold` too (before, a run that cleared `--threshold` passed despite a non-zero exit). A run still going when `--wait` ends (status
+  `IN_PROGRESS`), or one with a run id and no test cases, fails as unfinished and prints the run id
+  and `sf agent test resume --job-id <id> --target-org <org>`; before, it passed without
+  `--threshold` and said "no parseable test results" with it. The latency metric, which `sf` never
+  fails, no longer fails a case, and scorer statuses are compared case-insensitively, as `sf` does.
+- **Quick deploy no longer cancels itself and reports success** (U005). In a non-interactive run
+  (CI, the dashboard's Quick Deploy, MCP `sfdt_quick_deploy`) the "Are you sure?" prompt read an
+  empty reply, printed "Quick deploy cancelled", returned success, and the manifest was archived and
+  `deploy-success` was sent although nothing was promoted. A non-interactive run now skips the
+  prompt, as the full deployment already did, and promotes the job. The manifest is archived and
+  `deploy-success` is sent only after `sf project deploy quick` succeeds. A cancelled prompt, a
+  missing job id and a failed promotion now end the run with exit code 1 (a cancel used to exit 0).
+- **`sfdt drift` reports drift again** (U021). The Salesforce CLI's `sf project retrieve preview
+  --json` returns an object of `toRetrieve`, `toDelete`, `conflicts` and `ignored` arrays; the
+  script expected a list, its filter failed silently and every run said the org was in sync. It now
+  reads those arrays: changed in the org is Modified (Added when no local file backs it), deleted in
+  the org is Deleted, and conflicts are listed apart and recorded as Modified. Files matched by
+  `.forceignore` are counted, not reported as drift. Output the script cannot read now fails the
+  command instead of reporting a clean org: a non-zero exit code or `status`, a result in which
+  `toRetrieve`, `toDelete` or `conflicts` is not an array, and a component without a `fullName`
+  are errors. Only the JSON `sf` prints on stdout is read: the line
+  it prints on stderr (an update notice, for example) no longer makes the result unreadable, and
+  is shown when the command fails. What reads `logs/drift-latest.json` or the script's
+  component markers (the dashboard, the MCP `sfdt_drift` tool, the Chrome drift tool) now receives
+  these components. The snapshot (and so `sfdt drift --json`, `sfdt_drift` and the bridge) lists
+  every component whatever categories the preview fills: it used to come back with
+  `"components":[]` next to `"status":"drift"` whenever nothing was deleted in the org, the usual
+  case, because an empty last category failed the step that builds the list. A list that cannot
+  be built now fails the run instead of being written empty. A dashboard drift run that exits non-zero is recorded with status `error`
+  instead of `clean`, and the Drift page, the Logs page and the dashboard card say the check
+  failed and drift is unknown. They also count components recorded as Added, Modified or Deleted as drifted (they
+  counted only `drift`, so they said Clean), and say Clean only after a check ran. The bridge
+  `drift` kind (the Chrome Drift Check tool, over HTTP or the native host) reads `status` and
+  `components` from the snapshot's `data`, where they are written; it read top-level keys that
+  were never written, so it returned no components and no status. A failed run reaches it as
+  `driftStatus: "error"` with an `error` message.
+
 - **`sfdt data delete` deletes again** (U125, U164). It passed `--query` to `sf data delete bulk`,
   which has no such flag, so every object failed and nothing was deleted (the `sfdt_data_delete`
   MCP tool too). Each query now exports the matching record Ids with `sf data export bulk` to a

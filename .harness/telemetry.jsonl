@@ -49,3 +49,11 @@
 {"type":"verdict","timestamp":"2026-12-18T13:15:58.501Z","status":"pass","summary":{"phase":"N8 Audit checks for the dated sign-in changes","verdict":"PASS","criteriaCount":5}}
 {"type":"verdict","timestamp":"2026-12-21T03:48:15.473Z","status":"pass","summary":{"phase":"Salesforce currency build, item N8 (sign-in audit), round 3: re-check after the live org check","verdict":"PASS","criteriaCount":6}}
 {"type":"verdict","timestamp":"2026-12-21T04:29:01.752Z","status":"pass","summary":{"phase":"Salesforce currency build, item N8 (sign-in audit), round 4: re-check of two review findings","verdict":"PASS","criteriaCount":6}}
+{"type":"verdict","timestamp":"2026-12-18T15:59:15.233Z","status":"fail","summary":{"phase":"N1 Stop reporting the wrong result","verdict":"FAIL","criteriaCount":12}}
+{"type":"verdict","timestamp":"2026-12-18T16:59:10.938Z","status":"fail","summary":{"phase":"N1 Stop reporting the wrong result","verdict":"FAIL","criteriaCount":12}}
+{"type":"verdict","timestamp":"2026-12-18T20:51:22.295Z","status":"pass","summary":{"phase":"N1 Stop reporting the wrong result","verdict":"PASS","criteriaCount":12}}
+{"type":"verdict","timestamp":"2026-12-21T04:02:27.405Z","status":"fail","summary":{"phase":"Salesforce currency build, item N1 (stop reporting the wrong result), round 4: re-check after the live org check","verdict":"FAIL","criteriaCount":6}}
+{"type":"verdict","timestamp":"2026-12-21T04:29:39.343Z","status":"fail","summary":{"phase":"Salesforce currency build, item N1 (stop reporting the wrong result), round 5: narrow re-check of 7c60e41","verdict":"FAIL","criteriaCount":5}}
+{"type":"verdict","timestamp":"2026-12-21T05:02:07.871Z","status":"fail","summary":{"phase":"Salesforce currency build, item N1 (stop reporting the wrong result), round 6: narrow re-check of 60ed74f","verdict":"FAIL","criteriaCount":4}}
+{"type":"verdict","timestamp":"2026-12-21T05:25:25.676Z","status":"fail","summary":{"phase":"Salesforce currency build, item N1 (stop reporting the wrong result), round 7: narrow re-check of e1e7146","verdict":"FAIL","criteriaCount":4}}
+{"type":"verdict","timestamp":"2026-12-21T07:06:22.663Z","status":"pass","summary":{"phase":"Salesforce currency build, item N1 (stop reporting the wrong result), round 8: narrow re-check of 1cdbc27","verdict":"PASS","criteriaCount":2}}

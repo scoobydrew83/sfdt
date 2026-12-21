@@ -538,16 +538,18 @@ describe('SfdtMcpServer', () => {
       );
     });
 
-    it('executes sfdt_validate as a dry-run deploy (passes --dry-run)', async () => {
-      execa.mockResolvedValueOnce({ exitCode: 0, stdout: 'validated', stderr: '' });
+    it('U002: executes sfdt_validate as a real validation (no --dry-run) and returns the job id', async () => {
+      execa.mockResolvedValueOnce({ exitCode: 0, stdout: 'validated\nValidation Job ID: 0Af000000000001AAA', stderr: '' });
 
       const result = await callTool('sfdt_validate', { targetOrg: 'prod' });
-      expect(execa).toHaveBeenCalledWith(
-        'node',
-        expect.arrayContaining(['deploy', '--dry-run']),
-        expect.anything()
-      );
-      expect(result.content[0].text).toContain('validated');
+      const argv = execa.mock.calls.at(-1)[1];
+      expect(argv).toEqual(expect.arrayContaining(['deploy', '--skip-preflight']));
+      expect(argv).not.toContain('--dry-run');
+      expect(execa.mock.calls.at(-1)[2].env.SFDT_DRY_RUN).toBe('true');
+      // Per-run deploy inputs are blanked: an exported value cannot turn the validation into a deployment.
+      expect(execa.mock.calls.at(-1)[2].env.SFDT_DEPLOY_SOURCE_DIR).toBe('');
+      expect(execa.mock.calls.at(-1)[2].env.SFDT_VALIDATION_JOB_ID).toBe('');
+      expect(JSON.parse(result.content[0].text)).toMatchObject({ exitCode: 0, validated: true, jobId: '0Af000000000001AAA' });
     });
 
     it('executes sfdt_compare tool and returns latest log when successful', async () => {
@@ -674,6 +676,15 @@ describe('SfdtMcpServer', () => {
         })
       );
       expect(result.content[0].text).toContain('validation ok');
+    });
+
+    it('U002: sfdt_deploy with dryRun blanks the source directory and job id, so a dry run cannot deploy', async () => {
+      execa.mockResolvedValueOnce({ exitCode: 0, stdout: 'validated', stderr: '' });
+      await callTool('sfdt_deploy', { targetOrg: 'dev', dryRun: true });
+      const env = execa.mock.calls.at(-1)[2].env;
+      expect(env.SFDT_DRY_RUN).toBe('true');
+      expect(env.SFDT_DEPLOY_SOURCE_DIR).toBe('');
+      expect(env.SFDT_VALIDATION_JOB_ID).toBe('');
     });
 
     it('executes sfdt_deploy tool and throws if confirmExecution is not true', async () => {

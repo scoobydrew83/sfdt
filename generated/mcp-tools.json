@@ -69,7 +69,7 @@
     },
     {
       "name": "sfdt_validate",
-      "description": "Perform a deployment validation dry-run on Salesforce without committing changes.",
+      "description": "Validate a manifest deployment against a Salesforce org (sf project deploy validate, check-only: nothing is deployed). Returns the validation job id (jobId) for sfdt_quick_deploy.",
       "confirmExecution": false,
       "internal": false,
       "inputProperties": [

@@ -1104,11 +1104,22 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
             checks,
           };
         } else if (command === 'drift') {
-          const { components } = parseSfdtLogLines(lines);
-          data = {
-            status: components.length > 0 ? 'drift' : 'clean',
-            components,
-          };
+          // A run that did not exit 0 read nothing it can vouch for (sf failed, its
+          // output could not be read, or the run was stopped): record an error, never
+          // 'clean'. Readers show "drift is unknown" for it.
+          if (exitCode !== 0) {
+            data = {
+              status: 'error',
+              components: [],
+              error: `The drift check exited with code ${exitCode}.`,
+            };
+          } else {
+            const { components } = parseSfdtLogLines(lines);
+            data = {
+              status: components.length > 0 ? 'drift' : 'clean',
+              components,
+            };
+          }
         } else if (command === 'test') {
           data = parseTestRunLines(lines);
         } else if (command === 'quality') {

@@ -18,6 +18,19 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ENTRYPOINT = path.resolve(__dirname, '..', '..', 'bin', 'sfdt.js');
 
+/**
+ * The validation job id deployment-assistant.sh prints after a successful
+ * `sf project deploy validate` ("Validation Job ID: 0Af…"), or null. Same
+ * pattern as the dashboard's JOB_ID_PATTERN (src/lib/gui-server/index.js); the
+ * line itself is printed by the script's run_validation() from the id its
+ * extract_job_id() finds. Change one, check the others.
+ */
+export function extractValidationJobId(output) {
+  const plain = String(output ?? '').replace(/\x1b\[[0-9;]*m/g, '');
+  const m = plain.match(/Validation Job ID:\s*([A-Za-z0-9]{15,18})/);
+  return m ? m[1] : null;
+}
+
 // Tool Use Examples (Anthropic advanced tool use): each in-scope tool — one with
 // 2+ inputSchema properties or any enum/array property — carries realistic example
 // invocations so agents get the parameter conventions the JSON schema alone can't
@@ -113,7 +126,7 @@ export const TOOLS = [
   },
   {
     name: 'sfdt_validate',
-    description: 'Perform a deployment validation dry-run on Salesforce without committing changes.',
+    description: 'Validate a manifest deployment against a Salesforce org (sf project deploy validate, check-only: nothing is deployed). Returns the validation job id (jobId) for sfdt_quick_deploy.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1823,13 +1836,22 @@ export class SfdtMcpServer {
       }
 
       case 'sfdt_validate': {
-        // Validation = a dry-run deploy. Pass the explicit --dry-run flag so
-        // deploy.js sets options.dryRun (and thus SFDT_DRY_RUN) for the script,
-        // rather than relying on ambient env-var inheritance through the CLI.
+        // A real validation: `sfdt deploy` with SFDT_DRY_RUN=true makes
+        // deployment-assistant.sh run `sf project deploy validate` (check-only,
+        // nothing is deployed) and print the validation job id. The CLI's own
+        // --dry-run flag is NOT used: it only prints the plan and exits 0, so
+        // nothing was validated and no job id came back. Preflight is skipped,
+        // as it was before (a dry-run preflight printed its plan and checked
+        // nothing); run sfdt_preflight for it.
+        // SFDT_DEPLOY_SOURCE_DIR and SFDT_VALIDATION_JOB_ID are per-run inputs this
+        // tool never takes: blank them so a value exported where the server runs
+        // cannot switch the script to a source-directory deploy or a quick deploy.
         const env = {
           SFDT_NON_INTERACTIVE: 'true',
           SFDT_TARGET_ORG: args.targetOrg,
           SFDT_DRY_RUN: 'true',
+          SFDT_DEPLOY_SOURCE_DIR: '',
+          SFDT_VALIDATION_JOB_ID: '',
         };
         if (args.manifest) env.SFDT_MANIFEST_PATH = await resolveForExternalRead(projectRoot, args.manifest, 'manifest');
         if (args.testLevel) env.SFDT_TEST_LEVEL = args.testLevel;
@@ -1837,8 +1859,9 @@ export class SfdtMcpServer {
           env.SFDT_SPECIFIED_TESTS = args.testClasses.join(' ');
         }
 
-        const { exitCode, stdout, stderr } = await this.#runCliCommand(['deploy', '--dry-run'], env);
-        return { exitCode, stdout, stderr };
+        const { exitCode, stdout, stderr } = await this.#runCliCommand(['deploy', '--skip-preflight'], env);
+        const jobId = extractValidationJobId(stdout);
+        return { exitCode, validated: exitCode === 0, jobId, stdout, stderr };
       }
 
       case 'sfdt_deploy': {
@@ -1861,6 +1884,9 @@ export class SfdtMcpServer {
           SFDT_NON_INTERACTIVE: 'true',
           SFDT_TARGET_ORG: args.targetOrg,
           SFDT_DRY_RUN: args.dryRun ? 'true' : 'false',
+          // A dry run validates the manifest: an exported source directory or job id
+          // (inputs this tool does not take) must not redirect it.
+          ...(args.dryRun ? { SFDT_DEPLOY_SOURCE_DIR: '', SFDT_VALIDATION_JOB_ID: '' } : {}),
         };
         if (args.manifest) env.SFDT_MANIFEST_PATH = await resolveForExternalRead(projectRoot, args.manifest, 'manifest');
         if (args.testLevel) env.SFDT_TEST_LEVEL = args.testLevel;

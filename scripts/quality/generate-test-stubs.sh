@@ -8,11 +8,14 @@ set -euo pipefail
 # Source shared utilities
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/../utils/shared.sh"
+source "$SCRIPT_DIR/../lib/dry-run.sh"
 
 # Configuration from SFDT_ env vars (set by script-runner.js)
 PROJECT_NAME="${SFDT_PROJECT_NAME:-Salesforce Project}"
 SOURCE_PATH="${SFDT_SOURCE_PATH:-force-app/main/default}"
-DRY_RUN="${SFDT_DRY_RUN:-false}"
+# The one rule for SFDT_DRY_RUN (lib/dry-run.sh): a value it does not know stops
+# here, before any stub file is written.
+DRY_RUN="$(sfdt_dry_run)" || exit 1
 TEST_CONFIG_FILE="${SFDT_CONFIG_DIR:-${SFDT_PROJECT_ROOT:-.}/.sfdt}/test-config.json"
 
 echo -e "${BLUE}${PROJECT_NAME} - Generate Test Stubs${NC}"

@@ -69,17 +69,24 @@ export default function Dashboard({ project }) {
     : preflightTotal > 0 ? 'All passed' : undefined;
   const preflightTrendColor = preflightFailed > 0 ? 'danger' : 'success';
 
-  // Drift card
-  const driftComponents = drift?.components ?? [];
-  const driftedCount    = driftComponents.filter((c) => c.drift?.toLowerCase() === 'drift').length;
-  const driftValue      = drift ? (driftedCount === 0 ? 'Clean' : driftedCount) : '—';
-  const driftTrend      = drift
-    ? (driftedCount > 0 ? `▲ ${driftedCount} drifted` : 'No drift')
-    : undefined;
-  const driftTrendColor = driftedCount > 0 ? 'danger' : 'success';
-  const driftAccent     = !drift ? 'brand' : driftedCount > 0 ? 'red' : 'green';
+  // Drift card. The drift script records each differing component as Added,
+  // Modified or Deleted, so anything not "clean" has drifted. Only a check that
+  // ran ('drift' or 'clean') may say Clean; a failed check ('error') or no check
+  // yet says so instead.
+  const driftFailed     = drift?.status === 'error';
+  const driftRead       = drift?.status === 'drift' || drift?.status === 'clean';
+  const driftComponents = driftRead ? (drift?.components ?? []) : [];
+  const driftedCount    = driftComponents.filter((c) => (c.drift ?? '').toLowerCase() !== 'clean').length;
+  const driftValue      = driftFailed ? 'Error' : driftRead ? (driftedCount === 0 ? 'Clean' : driftedCount) : '—';
+  const driftTrend      = driftFailed
+    ? 'Check failed'
+    : driftRead
+      ? (driftedCount > 0 ? `▲ ${driftedCount} drifted` : 'No drift')
+      : undefined;
+  const driftTrendColor = driftFailed || driftedCount > 0 ? 'danger' : 'success';
+  const driftAccent     = driftFailed ? 'red' : !driftRead ? 'brand' : driftedCount > 0 ? 'red' : 'green';
   // Flat sparkline from single value
-  const driftSparkline  = drift ? Array(7).fill(driftedCount) : undefined;
+  const driftSparkline  = driftRead ? Array(7).fill(driftedCount) : undefined;
 
   // Deployments card
   const deployHistory   = deploys?.history ?? [];
@@ -155,8 +162,10 @@ export default function Dashboard({ project }) {
   }
   if (drift?.status) {
     activity.push({
-      type: drift.status === 'clean' ? 'success' : 'warn',
-      title: `Drift check — ${driftedCount} component${driftedCount !== 1 ? 's' : ''} differ`,
+      type: drift.status === 'clean' ? 'success' : driftFailed ? 'error' : 'warn',
+      title: driftFailed
+        ? 'Drift check failed — drift is unknown'
+        : `Drift check — ${driftedCount} component${driftedCount !== 1 ? 's' : ''} differ`,
       meta: drift.date ? new Date(drift.date).toLocaleString() : '',
       status: drift.status,
     });
@@ -203,7 +212,7 @@ export default function Dashboard({ project }) {
         <StatCard
           label="Drift Status"
           value={driftValue}
-          sub={drift ? `${driftComponents.length} components checked` : 'No scan yet'}
+          sub={driftFailed ? 'drift is unknown' : driftRead ? `${driftComponents.length} components checked` : 'No scan yet'}
           accent={driftAccent}
           sparkline={driftSparkline?.length >= 2 ? driftSparkline : undefined}
           trend={driftTrend}

@@ -110,7 +110,7 @@ Runs standard pre-deployment validation checks (git state, branch naming, Apex q
   * `strict` (boolean, optional): Promote warnings to errors.
 
 #### `sfdt_validate`
-Performs a dry-run metadata deployment on Salesforce.
+Validates a manifest deployment against the target org with `sf project deploy validate`: a check-only deployment that runs the chosen tests and deploys nothing. Returns `{ exitCode, validated, jobId, stdout, stderr }`; `jobId` is the validation job id (`0Af...`) to pass to `sfdt_quick_deploy`, or `null` when none was reported (for example a validation without tests). Preflight is not run; call `sfdt_preflight` first if you want it. The tool cannot deploy: it blanks `SFDT_DEPLOY_SOURCE_DIR` and `SFDT_VALIDATION_JOB_ID` for its run, so a value exported where the MCP server runs cannot turn it into a source-directory deploy or a quick deploy (`sfdt_deploy` with `dryRun: true` does the same).
 * **Arguments:**
   * `targetOrg` (string, required): Org alias.
   * `manifest` (string, optional): Path to package.xml manifest.
@@ -151,7 +151,7 @@ Performs a full metadata deployment to the target org.
   * `confirmExecution` (boolean, required): Set to `true` to acknowledge authorization.
 
 #### `sfdt_quick_deploy`
-Promotes a previously validated metadata validation job.
+Promotes a previously validated metadata validation job (`sf project deploy quick`). The manifest is archived and the `deploy-success` notification is sent only after the promotion succeeds; a failed promotion exits non-zero and archives nothing.
 * **Arguments:**
   * `validationJobId` (string, required): Salesforce job ID (`0Af...`).
   * `targetOrg` (string, required): Org alias.

@@ -260,6 +260,44 @@ describe('POST /api/bridge/exchange — scan / compare / drift dispatch', () => 
     expect(runScriptSpy).not.toHaveBeenCalled();
   });
 
+  it('U021: drift reads the snapshot the drift script writes (status and components under data)', async () => {
+    pathExistsSpy.mockImplementation(async (p) => isTokenPath(p) || String(p).endsWith('drift-latest.json'));
+    readJsonSpy.mockImplementation(async (p) =>
+      String(p).endsWith('drift-latest.json')
+        ? {
+            schemaVersion: '1',
+            type: 'drift',
+            timestamp: '2026-12-18T00:00:00Z',
+            exitCode: 0,
+            org: 'dev',
+            data: {
+              status: 'drift',
+              components: [
+                { name: 'ExampleService', type: 'Unknown', drift: 'Modified' },
+                { name: 'Example_Flow', type: 'Unknown', drift: 'Deleted' },
+              ],
+            },
+          }
+        : {},
+    );
+    const res = await post(app, { requestId: 'dr5', kind: 'drift', component: 'exampleservice' });
+    expect(res.body.data.driftStatus).toBe('drift');
+    expect(res.body.data.timestamp).toBe('2026-12-18T00:00:00Z');
+    expect(res.body.data.components).toEqual([{ name: 'ExampleService', type: 'Unknown', drift: 'Modified' }]);
+  });
+
+  it('U021: a failed drift run reaches the caller as an error status, not an empty clean list', async () => {
+    pathExistsSpy.mockImplementation(async (p) => isTokenPath(p) || String(p).endsWith('drift-latest.json'));
+    readJsonSpy.mockImplementation(async (p) =>
+      String(p).endsWith('drift-latest.json')
+        ? { type: 'drift', exitCode: 1, org: 'dev', data: { status: 'error', components: [], error: 'The drift check exited with code 1.' } }
+        : {},
+    );
+    const res = await post(app, { requestId: 'dr6', kind: 'drift', component: 'Account' });
+    expect(res.body.data.driftStatus).toBe('error');
+    expect(res.body.data.error).toBe('The drift check exited with code 1.');
+  });
+
   it('drift reports unavailable when there is no snapshot', async () => {
     pathExistsSpy.mockImplementation(async (p) => isTokenPath(p)); // drift file absent
     const res = await post(app, { requestId: 'dr2', kind: 'drift', component: 'AnyComponent' });

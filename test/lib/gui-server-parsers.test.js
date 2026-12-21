@@ -177,9 +177,9 @@ describe('parseTestRunLines', () => {
 // ─── parseQualityLines ────────────────────────────────────────────────────────
 
 describe('parseQualityLines', () => {
-  it('returns PASS with no violations when no JSON line found', () => {
+  it('returns SKIPPED (never PASS) with no violations when no JSON line found', () => {
     const result = parseQualityLines(['no json here']);
-    expect(result.status).toBe('PASS');
+    expect(result.status).toBe('SKIPPED');
     expect(result.violations).toHaveLength(0);
   });
 
@@ -483,5 +483,17 @@ describe('readDrift', () => {
     readLatestLog.mockResolvedValue(null);
     fs.readdir.mockResolvedValue([]);
     expect(await readDrift('/logs')).toBeNull();
+  });
+
+  it('U021: passes on the error status and message of a failed drift run', async () => {
+    readLatestLog.mockResolvedValue({
+      timestamp: '2026-12-18T08:00:00Z',
+      exitCode: 1,
+      data: { status: 'error', components: [], error: 'The drift check exited with code 1.' },
+    });
+    const result = await readDrift('/logs');
+    expect(result.status).toBe('error');
+    expect(result.error).toBe('The drift check exited with code 1.');
+    expect(result.components).toEqual([]);
   });
 });
