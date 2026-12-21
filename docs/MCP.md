@@ -204,9 +204,9 @@ Reads the latest deployment, preflight, quality, or drift logs.
   * `type` (enum, required): `preflight` | `drift` | `deploy` | `rollback` | `quality`.
 
 #### `sfdt_audit`
-Runs native org-health diagnostics (audit trail, license usage, MFA coverage, unused Apex, inactive users, deprecated API versions) and returns the normalised snapshot.
+Runs native org-health diagnostics (audit trail, license usage, MFA coverage, SOAP `login()` retirement and Use Any API Auth, retiring OAuth username-password and user-agent flows, connected apps and External Client Apps, unused Apex, inactive users, deprecated API versions, and more) and returns the normalised snapshot.
 * **Arguments:**
-  * `check` (string, optional): A specific check id, or `all` (default) to run every check.
+  * `check` (string, optional): A specific check id, `retirements` for the retirement radar (`sfdt audit retirements`: dated Salesforce retirements with exposure and days left for the org and the repository CI config), or `all` (default) to run every check.
   * `org` (string, optional): Target org.
   * `index` (boolean, optional): Also run the monitor checks and return every result grouped under the eight AI-Readiness Index dimensions (`sfdt audit --index`). The result is evidence per dimension, not a score. Implies `check: "all"`.
 

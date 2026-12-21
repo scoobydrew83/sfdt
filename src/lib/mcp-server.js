@@ -188,7 +188,7 @@ export const TOOLS = [
   },
   {
     name: 'sfdt_audit',
-    description: 'Run read-only org health diagnostics (suspicious setup audit trail, license usage, MFA coverage, unused Apex classes, inactive users, deprecated API versions, inactive flows, unused permission sets, connected apps, missing field descriptions, unreferenced Apex, object access lint). Returns a normalised snapshot of check results.',
+    description: 'Run read-only org health diagnostics (suspicious setup audit trail, license usage, MFA coverage, SOAP login() retirement and Use Any API Auth, retiring OAuth username-password and user-agent flows, unused Apex classes, inactive users, deprecated API versions, inactive flows, unused permission sets, connected apps, missing field descriptions, unreferenced Apex, object access lint). Returns a normalised snapshot of check results.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -197,8 +197,9 @@ export const TOOLS = [
           type: 'string',
           // Derived from the audit runner's CHECKS map — a new check is
           // exposed here automatically (drift guarded by command-policy.test.js).
-          enum: ['all', ...AUDIT_CHECK_IDS],
-          description: 'Run a single named check, or "all" (default).'
+          // `retirements` is the retirement radar (`sfdt audit retirements`).
+          enum: ['all', ...AUDIT_CHECK_IDS, 'retirements'],
+          description: 'Run a single named check, "retirements" for the retirement radar (dated Salesforce retirements with exposure and days left for the org and the repository CI config), or "all" (default).'
         },
         index: {
           type: 'boolean',
@@ -209,6 +210,7 @@ export const TOOLS = [
     examples: [
       { description: 'Run all read-only org-health checks on production', input: { org: 'prod', check: 'all' } },
       { description: 'Check only MFA coverage', input: { org: 'prod', check: 'mfa' } },
+      { description: 'Show which dated Salesforce retirements affect this org and repository, and how many days are left', input: { org: 'prod', check: 'retirements' } },
       { description: 'Gather AI-Readiness Index evidence for an org assessment', input: { org: 'prod', index: true } }
     ]
   },

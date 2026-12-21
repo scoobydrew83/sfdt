@@ -1,0 +1,170 @@
+[
+  {
+    "name": "Id",
+    "type": "id",
+    "filterable": true,
+    "groupable": true,
+    "sortable": true
+  },
+  {
+    "name": "UserId",
+    "type": "reference",
+    "filterable": true,
+    "groupable": true,
+    "sortable": true
+  },
+  {
+    "name": "LoginTime",
+    "type": "datetime",
+    "filterable": true,
+    "groupable": false,
+    "sortable": true
+  },
+  {
+    "name": "LoginType",
+    "type": "picklist",
+    "filterable": true,
+    "groupable": true,
+    "sortable": true
+  },
+  {
+    "name": "SourceIp",
+    "type": "string",
+    "filterable": true,
+    "groupable": true,
+    "sortable": true
+  },
+  {
+    "name": "LoginUrl",
+    "type": "string",
+    "filterable": true,
+    "groupable": true,
+    "sortable": true
+  },
+  {
+    "name": "AuthenticationServiceId",
+    "type": "reference",
+    "filterable": true,
+    "groupable": true,
+    "sortable": true
+  },
+  {
+    "name": "LoginGeoId",
+    "type": "reference",
+    "filterable": true,
+    "groupable": true,
+    "sortable": true
+  },
+  {
+    "name": "TlsProtocol",
+    "type": "picklist",
+    "filterable": true,
+    "groupable": true,
+    "sortable": true
+  },
+  {
+    "name": "CipherSuite",
+    "type": "picklist",
+    "filterable": true,
+    "groupable": true,
+    "sortable": true
+  },
+  {
+    "name": "OptionsIsGet",
+    "type": "boolean",
+    "filterable": true,
+    "groupable": false,
+    "sortable": false
+  },
+  {
+    "name": "OptionsIsPost",
+    "type": "boolean",
+    "filterable": true,
+    "groupable": false,
+    "sortable": false
+  },
+  {
+    "name": "Browser",
+    "type": "string",
+    "filterable": false,
+    "groupable": true,
+    "sortable": true
+  },
+  {
+    "name": "Platform",
+    "type": "string",
+    "filterable": false,
+    "groupable": true,
+    "sortable": true
+  },
+  {
+    "name": "Status",
+    "type": "string",
+    "filterable": false,
+    "groupable": true,
+    "sortable": true
+  },
+  {
+    "name": "Application",
+    "type": "string",
+    "filterable": false,
+    "groupable": true,
+    "sortable": true
+  },
+  {
+    "name": "ClientVersion",
+    "type": "string",
+    "filterable": false,
+    "groupable": true,
+    "sortable": true
+  },
+  {
+    "name": "ApiType",
+    "type": "string",
+    "filterable": false,
+    "groupable": true,
+    "sortable": true
+  },
+  {
+    "name": "ApiVersion",
+    "type": "string",
+    "filterable": false,
+    "groupable": true,
+    "sortable": true
+  },
+  {
+    "name": "CountryIso",
+    "type": "string",
+    "filterable": true,
+    "groupable": true,
+    "sortable": true
+  },
+  {
+    "name": "AuthMethodReference",
+    "type": "string",
+    "filterable": true,
+    "groupable": true,
+    "sortable": true
+  },
+  {
+    "name": "LoginSubType",
+    "type": "picklist",
+    "filterable": true,
+    "groupable": true,
+    "sortable": true
+  },
+  {
+    "name": "ForwardedForIp",
+    "type": "string",
+    "filterable": true,
+    "groupable": true,
+    "sortable": true
+  },
+  {
+    "name": "AuthContextClassRef",
+    "type": "string",
+    "filterable": true,
+    "groupable": false,
+    "sortable": true
+  }
+]

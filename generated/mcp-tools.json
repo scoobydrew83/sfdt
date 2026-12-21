@@ -126,7 +126,7 @@
     },
     {
       "name": "sfdt_audit",
-      "description": "Run read-only org health diagnostics (suspicious setup audit trail, license usage, MFA coverage, unused Apex classes, inactive users, deprecated API versions, inactive flows, unused permission sets, connected apps, missing field descriptions, unreferenced Apex, object access lint). Returns a normalised snapshot of check results.",
+      "description": "Run read-only org health diagnostics (suspicious setup audit trail, license usage, MFA coverage, SOAP login() retirement and Use Any API Auth, retiring OAuth username-password and user-agent flows, unused Apex classes, inactive users, deprecated API versions, inactive flows, unused permission sets, connected apps, missing field descriptions, unreferenced Apex, object access lint). Returns a normalised snapshot of check results.",
       "confirmExecution": false,
       "internal": false,
       "inputProperties": [

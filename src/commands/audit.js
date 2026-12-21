@@ -15,6 +15,7 @@ import { runIndexEvidence } from '../lib/readiness-index.js';
 import { getOrgId } from '../lib/org-session.js';
 import { buildMonitorParams } from './monitor.js';
 import { runCallermapProbe, CALLERMAP_DEFAULTS } from '../lib/callermap-runner.js';
+import { runRetirementRadar, shouldFailRadar } from '../lib/retirement-radar.js';
 
 const STATUS_COLOR = {
   ok: chalk.green,
@@ -42,6 +43,7 @@ function buildParams(config) {
     'connected-apps': { flagPermissive: a.connectedAppFlagPermissive ?? AUDIT_DEFAULTS.connectedAppFlagPermissive },
     'field-descriptions': { maxMissing: a.fieldDescriptionMaxMissing ?? AUDIT_DEFAULTS.fieldDescriptionMaxMissing },
     'soap-logins': { lookbackDays: a.soapLoginLookbackDays ?? AUDIT_DEFAULTS.soapLoginLookbackDays },
+    'oauth-flows': { lookbackDays: a.oauthFlowLookbackDays ?? AUDIT_DEFAULTS.oauthFlowLookbackDays },
   };
 }
 
@@ -325,10 +327,95 @@ function printCallermapProbe(probe) {
   console.log(chalk.dim('Read-only. Org data is reduced to counts and Salesforce field names (no user IDs, app names or IP addresses). The org alias and any sf error text are shown as-is, so check those before sharing.'));
 }
 
+const EXPOSURE_COLOR = { exposed: chalk.red, unknown: chalk.yellow, clear: chalk.green, 'not-measured': chalk.dim };
+
+/**
+ * `sfdt audit retirements`: the retirement radar. Logic lives in
+ * retirement-radar.js; this resolves the orgs, prints, and sets the exit code.
+ */
+async function executeRetirements(options) {
+  const jsonMode = !!options.json;
+  try {
+    let failWithin = null;
+    if (options.failWithin !== undefined) {
+      if (!/^\d+$/.test(String(options.failWithin))) {
+        throw new Error('--fail-within must be a whole number of days (0 or more)');
+      }
+      failWithin = Number(options.failWithin);
+    }
+    const config = await loadConfig();
+    const orgs = options.repoOnly
+      ? []
+      : options.org?.length ? [...new Set(options.org)] : config.defaultOrg ? [config.defaultOrg] : [];
+
+    const spinner = jsonMode ? null : ora(orgs.length
+      ? `Checking Salesforce retirements against ${orgs.join(', ')} and the repository…`
+      : 'Checking Salesforce retirements against the repository…').start();
+    let report;
+    try {
+      report = await runRetirementRadar({
+        orgs,
+        projectRoot: config._projectRoot,
+        runAudit,
+        auditParams: buildParams(config),
+      });
+      spinner?.succeed('Retirement radar complete');
+    } catch (err) {
+      spinner?.fail('Retirement radar failed');
+      throw err;
+    }
+
+    if (jsonMode) emitJson(report);
+    else printRetirements(report, failWithin);
+    if (failWithin !== null && shouldFailRadar(report, failWithin)) process.exitCode = 1;
+  } catch (err) {
+    if (jsonMode) {
+      emitJsonError(err);
+    } else {
+      console.error(chalk.red(`Retirement radar failed: ${err.message}`));
+      process.exitCode = resolveExitCode(err);
+    }
+  }
+}
+
+function printRetirements(report, failWithin) {
+  console.log('');
+  if (!report.orgs.length) console.log(chalk.dim('No org given: repository CI config only.'));
+  for (const e of report.entries) {
+    const when = e.state === 'in-effect'
+      ? chalk.red('IN EFFECT'.padEnd(12))
+      : e.state === 'upcoming' ? chalk.yellow(`${e.daysLeft} days`.padEnd(12)) : chalk.dim(String(e.window ?? 'undated').padEnd(12));
+    console.log(`${when} ${chalk.bold(e.title)} — ${e.when}`);
+    for (const o of e.exposure.orgs) {
+      const color = EXPOSURE_COLOR[o.exposure] ?? chalk.white;
+      const count = o.exposure === 'exposed' ? ` (${o.count})` : '';
+      console.log(`             org ${o.org}: ${color(o.exposure)}${count}`);
+      if (o.exposure === 'unknown' && o.detail) console.log(chalk.dim(`               ${o.detail}`));
+      if (o.caveat && !(o.exposure === 'unknown' && o.detail?.includes(o.caveat))) {
+        console.log(chalk.dim(`               ${o.caveat}`));
+      }
+    }
+    const r = e.exposure.repo;
+    const where = r.matches.slice(0, 5).map((m) => `${m.file}${m.line ? `:${m.line}` : ''} (${m.label})`).join('; ');
+    const more = r.matches.length > 5 ? `; … +${r.matches.length - 5} more` : '';
+    console.log(`             repo: ${(EXPOSURE_COLOR[r.exposure] ?? chalk.white)(r.exposure)}${where ? ` — ${where}${more}` : ''}`);
+    if (e.exposure.orgs.some((o) => o.exposure === 'exposed') || r.exposure === 'exposed') {
+      console.log(chalk.dim(`             ${e.action}`));
+    }
+  }
+  const s = report.summary;
+  console.log('');
+  console.log(chalk.bold(`Summary: ${s.entries} entries · ${s.exposed} exposed · ${s.unknown} unknown · ${s.inEffect} in effect`));
+  console.log(chalk.dim(`Registry updated ${report.registryUpdated}. Scanned ${report.repo.files.length} repository file(s).` +
+    (failWithin === null ? ' Pass --fail-within <days> to exit non-zero on exposure that close.' : '')));
+}
+
+const collect = (value, previous) => [...(previous ?? []), value];
+
 export function registerAuditCommand(program) {
   const audit = program
     .command('audit')
-    .description('Diagnose org health — audit trail, licenses, MFA coverage & enforcement readiness, SOAP login() retirement, unused/unreferenced Apex, inactive users/flows/validations/workflows, API versions, permission sets, connected apps, field descriptions, object & field access');
+    .description('Diagnose org health — audit trail, licenses, MFA coverage & enforcement readiness, SOAP login() retirement, retiring OAuth flows, unused/unreferenced Apex, inactive users/flows/validations/workflows, API versions, permission sets, connected apps, field descriptions, object & field access');
 
   audit
     .command('all', { isDefault: true })
@@ -347,6 +434,15 @@ export function registerAuditCommand(program) {
       .option('--json', 'Emit structured JSON to stdout')
       .action((options) => executeAudit([id], options));
   }
+
+  audit
+    .command('retirements')
+    .description('Retirement radar: dated Salesforce retirements, with exposure and days left per org and for the repository CI config (read-only)')
+    .option('--org <alias>', 'Org alias; repeat for several orgs (defaults to config.defaultOrg)', collect)
+    .option('--repo-only', 'Scan only the repository CI config and sfdx-project.json; query no org')
+    .option('--fail-within <days>', 'Exit non-zero when an entry with exposure takes effect within <days> days, or already has')
+    .option('--json', 'Emit structured JSON to stdout')
+    .action((options) => executeRetirements(options));
 
   audit
     .command('callermap')

@@ -102,6 +102,16 @@ describe('audit command', () => {
     }));
   });
 
+  it('U111: registers the oauth-flows subcommand and passes the configured lookback', async () => {
+    loadConfig.mockResolvedValue({ ...mockConfig, audit: { oauthFlowLookbackDays: 14 } });
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    await createProgram().parseAsync(['node', 'sfdt', 'audit', 'oauth-flows']);
+    expect(runAudit).toHaveBeenCalledWith('dev-org', expect.objectContaining({
+      checks: ['oauth-flows'],
+      params: expect.objectContaining({ 'oauth-flows': { lookbackDays: 14 } }),
+    }));
+  });
+
   it('uses --org override', async () => {
     vi.spyOn(console, 'log').mockImplementation(() => {});
     await createProgram().parseAsync(['node', 'sfdt', 'audit', 'all', '--org', 'staging']);
@@ -263,5 +273,92 @@ describe('audit callermap', () => {
     await createProgram().parseAsync(['node', 'sfdt', 'audit', 'callermap', '--probe', '--days', '400']);
     expect(runCallermapProbe).not.toHaveBeenCalled();
     expect(err.mock.calls.flat().join(' ')).toContain('--days must be');
+  });
+});
+
+describe('audit retirements', () => {
+  const exposedSnapshot = {
+    org: 'dev-org',
+    checks: [
+      { id: 'oauth-flows', title: 'OAuth', status: 'warn', summary: 'found', findings: [{ flow: 'username-password', userId: 'u1' }], complete: true },
+      { id: 'soap-logins', title: 'SOAP', status: 'ok', summary: 'none', findings: [], complete: true },
+    ],
+    summary: { total: 2, ok: 1, warn: 1, fail: 0, error: 0 },
+  };
+
+  it('G01: runs the radar against the default org and emits a JSON report', async () => {
+    runAudit.mockResolvedValue(exposedSnapshot);
+    const writeSpy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    await createProgram().parseAsync(['node', 'sfdt', 'audit', 'retirements', '--json']);
+    const out = JSON.parse(writeSpy.mock.calls.map((c) => c[0]).join(''));
+    writeSpy.mockRestore();
+    expect(runAudit).toHaveBeenCalledWith('dev-org', expect.objectContaining({ checks: ['oauth-flows', 'soap-logins'] }));
+    expect(out.status).toBe(0);
+    const up = out.result.entries.find((e) => e.id === 'oauth-username-password-flow');
+    expect(up.exposure.orgs[0]).toMatchObject({ org: 'dev-org', exposure: 'exposed' });
+    expect(typeof up.daysLeft).toBe('number');
+    // Without --fail-within an exposed entry does not change the exit code.
+    expect(process.exitCode).toBeUndefined();
+  });
+
+  it('G01: --fail-within exits non-zero when an exposed entry is that close', async () => {
+    runAudit.mockResolvedValue(exposedSnapshot);
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    await createProgram().parseAsync(['node', 'sfdt', 'audit', 'retirements', '--fail-within', '3650']);
+    expect(process.exitCode).toBe(1);
+  });
+
+  it('G01: --fail-within stays zero when nothing exposed is that close', async () => {
+    runAudit.mockResolvedValue({ ...exposedSnapshot, checks: exposedSnapshot.checks.map((c) => ({ ...c, status: 'ok', findings: [] })) });
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    await createProgram().parseAsync(['node', 'sfdt', 'audit', 'retirements', '--fail-within', '3650']);
+    expect(process.exitCode).toBeUndefined();
+  });
+
+  it('G01: accepts several --org values and --repo-only skips the orgs', async () => {
+    runAudit.mockResolvedValue(exposedSnapshot);
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    await createProgram().parseAsync(['node', 'sfdt', 'audit', 'retirements', '--org', 'prod', '--org', 'uat']);
+    expect(runAudit.mock.calls.map((c) => c[0])).toEqual(['prod', 'uat']);
+    runAudit.mockClear();
+    await createProgram().parseAsync(['node', 'sfdt', 'audit', 'retirements', '--repo-only']);
+    expect(runAudit).not.toHaveBeenCalled();
+  });
+
+  it('G01: the text report states the OAuth mapping caveat for every measured org, whatever the exposure', async () => {
+    const snap = (oauth) => ({ ...exposedSnapshot, checks: [oauth, exposedSnapshot.checks[1]] });
+    runAudit.mockImplementation(async (org) => ({
+      exposed: snap({ ...exposedSnapshot.checks[0], findings: [{ flow: 'username-password', userId: 'u1' }, { flow: 'user-agent', userId: 'u1' }] }),
+      cleared: snap({ ...exposedSnapshot.checks[0], status: 'ok', summary: 'none', findings: [], complete: true }),
+      partial: snap({ ...exposedSnapshot.checks[0], summary: 'incomplete', findings: [], complete: false }),
+    })[org]);
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    await createProgram().parseAsync(['node', 'sfdt', 'audit', 'retirements', '--org', 'exposed', '--org', 'cleared', '--org', 'partial']);
+    const lines = logSpy.mock.calls.map((c) => c.join(' ').replace(/\u001b\[[0-9;]*m/g, ''));
+    const caveat = /Login-subtype values checked in a live Developer Edition org.*no real user-agent login/;
+    for (const title of ['OAuth username-password flow', 'OAuth user-agent and hybrid user-agent flows']) {
+      const start = lines.findIndex((l) => l.includes(title));
+      expect(start).toBeGreaterThanOrEqual(0);
+      const next = lines.findIndex((l, i) => i > start && /^\S/.test(l));
+      const block = lines.slice(start, next === -1 ? undefined : next);
+      for (const [org, exposure] of [['exposed', 'exposed'], ['cleared', 'clear'], ['partial', 'unknown']]) {
+        const i = block.findIndex((l) => l.includes(`org ${org}: ${exposure}`));
+        expect(i, `${title} / ${org}`).toBeGreaterThanOrEqual(0);
+        const end = block.findIndex((l, j) => j > i && /^\s+(org |repo:)/.test(l));
+        const under = block.slice(i + 1, end);
+        expect(under.filter((l) => caveat.test(l)), `${title} / ${org}`).toHaveLength(1);
+      }
+    }
+    // Entries no OAuth check measures carry no such line.
+    const soap = lines.findIndex((l) => l.includes('SOAP login() needs the Use Any API Auth permission'));
+    expect(lines[soap + 2]).not.toMatch(caveat);
+  });
+
+  it('G01: rejects a --fail-within value that is not a whole number', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await createProgram().parseAsync(['node', 'sfdt', 'audit', 'retirements', '--fail-within', 'soon']);
+    expect(errSpy.mock.calls.join('')).toMatch(/--fail-within must be a whole number/);
+    expect(process.exitCode).toBe(1);
+    expect(runAudit).not.toHaveBeenCalled();
   });
 });

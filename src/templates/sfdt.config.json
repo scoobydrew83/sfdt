@@ -91,7 +91,8 @@
     "apiVersionWarnBehind": 0,
     "fieldDescriptionMaxMissing": 0,
     "connectedAppFlagPermissive": true,
-    "soapLoginLookbackDays": 30
+    "soapLoginLookbackDays": 30,
+    "oauthFlowLookbackDays": 30
   },
   "monitoring": {
     "backupDir": "monitoring-backup",

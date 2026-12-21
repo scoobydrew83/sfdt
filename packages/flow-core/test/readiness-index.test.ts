@@ -12,7 +12,7 @@ import {
 // src/lib/monitor-runner.js CHECKS, extension/features/org-health-checks.ts).
 // If a runner gains a check, this list and the Index mapping must both move.
 const AUDIT_IDS = [
-  'audittrail', 'licenses', 'mfa', 'mfa-readiness', 'soap-logins', 'unused-apex',
+  'audittrail', 'licenses', 'mfa', 'mfa-readiness', 'soap-logins', 'oauth-flows', 'unused-apex',
   'inactive-users', 'api-versions', 'inactive-flows', 'unused-permsets', 'connected-apps',
   'field-descriptions', 'apex-unreferenced', 'lint-access', 'inactive-validations',
   'inactive-workflows', 'lint-access-fields',

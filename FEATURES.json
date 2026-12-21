@@ -161,8 +161,8 @@
         "U110: npx vitest run -t \"U110:\" runs at least one test and passes",
         "G01: npx vitest run -t \"G01:\" runs at least one test and passes"
       ],
-      "passes": false,
-      "evidence": ""
+      "passes": true,
+      "evidence": "2026-12-21, branch claude/build-n8-sign-in-audit, verified at 3ec5500380e84f669ae612591b8e746fdb882ffa by an independent verifier (round 4, after a live org check, six fixes, and two review findings fixed in 8a3ca8d). Steps: vitest -t 'U111:' 25 passed; -t 'U109:' 12 passed, each new test fails with its source hunk reverted; -t 'U110:' 3 passed; -t 'G01:' 17 passed; the id tests fail on develop; env -u SFDX_AUTH_URL npm test 6958 passed; npm run lint, check:all-contracts, build:plugin exit 0. Org check (Developer Edition scratch org, API 68.0): sfdt audit oauth-flows, soap-logins, connected-apps and retirements ran against the org and matched; the Use Any API Auth permission query is accepted; LoginSubType values for username-password (from a refused attempt) and JWT bearer (from real logins) confirmed. Not confirmed, passed to the owner (CHK-01): a real user-agent login row and a successful username-password login, because Salesforce refuses both flows in a new scratch org."
     },
     {
       "id": "F-N9",
