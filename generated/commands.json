@@ -2132,7 +2132,7 @@
       "path": [
         "audit"
       ],
-      "description": "Diagnose org health — audit trail, licenses, MFA coverage & enforcement readiness, SOAP login() retirement, unused/unreferenced Apex, inactive users/flows/validations/workflows, API versions, permission sets, connected apps, field descriptions, object & field access",
+      "description": "Diagnose org health — audit trail, licenses, MFA coverage & enforcement readiness, SOAP login() retirement, retiring OAuth flows, unused/unreferenced Apex, inactive users/flows/validations/workflows, API versions, permission sets, connected apps, field descriptions, object & field access",
       "aliases": [],
       "hidden": false,
       "arguments": [],
@@ -2299,6 +2299,34 @@
             "soap-logins"
           ],
           "description": "Run only the \"soap-logins\" audit check",
+          "aliases": [],
+          "hidden": false,
+          "arguments": [],
+          "options": [
+            {
+              "flags": "--org <alias>",
+              "name": "org",
+              "required": false,
+              "default": null,
+              "description": "Org alias (defaults to config.defaultOrg)"
+            },
+            {
+              "flags": "--json",
+              "name": "json",
+              "required": false,
+              "default": null,
+              "description": "Emit structured JSON to stdout"
+            }
+          ],
+          "subcommands": []
+        },
+        {
+          "id": "audit oauth-flows",
+          "path": [
+            "audit",
+            "oauth-flows"
+          ],
+          "description": "Run only the \"oauth-flows\" audit check",
           "aliases": [],
           "hidden": false,
           "arguments": [],
@@ -2645,6 +2673,48 @@
               "required": false,
               "default": null,
               "description": "Org alias (defaults to config.defaultOrg)"
+            },
+            {
+              "flags": "--json",
+              "name": "json",
+              "required": false,
+              "default": null,
+              "description": "Emit structured JSON to stdout"
+            }
+          ],
+          "subcommands": []
+        },
+        {
+          "id": "audit retirements",
+          "path": [
+            "audit",
+            "retirements"
+          ],
+          "description": "Retirement radar: dated Salesforce retirements, with exposure and days left per org and for the repository CI config (read-only)",
+          "aliases": [],
+          "hidden": false,
+          "arguments": [],
+          "options": [
+            {
+              "flags": "--org <alias>",
+              "name": "org",
+              "required": false,
+              "default": null,
+              "description": "Org alias; repeat for several orgs (defaults to config.defaultOrg)"
+            },
+            {
+              "flags": "--repo-only",
+              "name": "repoOnly",
+              "required": false,
+              "default": null,
+              "description": "Scan only the repository CI config and sfdx-project.json; query no org"
+            },
+            {
+              "flags": "--fail-within <days>",
+              "name": "failWithin",
+              "required": false,
+              "default": null,
+              "description": "Exit non-zero when an entry with exposure takes effect within <days> days, or already has"
             },
             {
               "flags": "--json",

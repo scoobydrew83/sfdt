@@ -1102,7 +1102,7 @@ sfdt audit licenses --json
 
 | Argument | Description |
 |---|---|
-| `[check]` | One of `audittrail`, `licenses`, `mfa`, `mfa-readiness`, `soap-logins`, `unused-apex`, `inactive-users`, `api-versions`, `inactive-flows`, `unused-permsets`, `connected-apps`, `field-descriptions`, `apex-unreferenced`, `lint-access`, `inactive-validations`, `inactive-workflows`, `lint-access-fields`, or `all` (default). `callermap` is a separate subcommand, described below, and is not part of `all`. |
+| `[check]` | One of `audittrail`, `licenses`, `mfa`, `mfa-readiness`, `soap-logins`, `oauth-flows`, `unused-apex`, `inactive-users`, `api-versions`, `inactive-flows`, `unused-permsets`, `connected-apps`, `field-descriptions`, `apex-unreferenced`, `lint-access`, `inactive-validations`, `inactive-workflows`, `lint-access-fields`, or `all` (default). `callermap` is a separate subcommand, described below, and is not part of `all`. |
 
 **Options:**
 
@@ -1195,6 +1195,65 @@ field names and Salesforce picklist values (for example `ApiType`). Two things a
 org alias, and the text of any `sf` error, which can include the org's username or instance URL.
 Check those before you share the output.
 
+#### The retirement radar (`retirements`)
+
+```bash
+sfdt audit retirements                              # default org + this repository
+sfdt audit retirements --org prod --org uat         # several orgs in one report
+sfdt audit retirements --repo-only                  # CI config and sfdx-project.json only, no org
+sfdt audit retirements --fail-within 60 --json      # CI gate: non-zero when exposed and 60 days or less away
+```
+
+One report over a dated registry of Salesforce retirements, restrictions and removals
+(`src/lib/data/retirement-registry.json`). For each entry it shows the date (or the release, when
+Salesforce has named only a release), the days left (`IN EFFECT` once the date has passed), and the
+exposure in each org and in the repository. `retirements` is a separate subcommand and is not part
+of `all`.
+
+| Entry | When |
+|---|---|
+| OAuth device flow restricted to local External Client Apps with a localhost callback | 30 November 2026 |
+| SOAP `login()` needs the Use Any API Auth permission | 1 December 2026 |
+| OAuth username-password flow for connected apps stops working | 20 February 2027 |
+| OAuth user-agent and hybrid user-agent flows retire | 20 February 2027 |
+| Salesforce CLI removes `force user password generate`, `permset assign`, `permsetlicense assign` | 1 March 2027 |
+| Headless 360 MCP Server (Beta) retires | 8 March 2027 |
+| SOAP `login()` on API 31.0–64.0 retires | Summer '27 |
+| SOAP, REST and Bulk API 31.0–40.0 deprecated (calls fail from Summer '28) | Summer '27 |
+
+Every entry quotes its Salesforce source (in the JSON output, under `sources`). Entries dated only
+by release have no day count and never trip `--fail-within`. The registry is reviewed each
+Salesforce release.
+
+**Org exposure** comes from the audit checks: `oauth-flows` for the two OAuth flows, and
+`soap-logins` for SOAP `login()` and the Use Any API Auth permission (the retirement entry counts
+SOAP logins on API 31.0–64.0; the permission entry counts users at any API version who lack the
+permission). Each org reads `exposed`
+(with a count), `clear` (the check covered every login in the window and found none), `unknown`
+(the check degraded, was capped, or the org could not be reached, with the reason) or
+`not-measured` (no check covers the entry). An incomplete check is never `clear`. The OAuth flow
+exposure carries the `oauth-flows` caveat, whatever it reads (`exposed`, `clear` or `unknown`):
+which of its login-subtype values a live org confirmed and which it could not. The text report prints the
+caveat under each org's line; the JSON report has it as `caveat` on each org.
+
+**Repository exposure** comes from the CI config (`.github/workflows/*.yml`, `.gitlab-ci.yml`,
+`bitbucket-pipelines.yml`, `azure-pipelines.yml`, `Jenkinsfile`, `.circleci/config.yml`) and
+`sfdx-project.json`: token requests with `grant_type=password` (also as a quoted JSON key,
+`"grant_type": "password"`), authorize requests with `response_type=token`, device-flow logins,
+SOAP endpoints, API 31.0–40.0 URIs, a `sourceApiVersion` in 31.0–40.0, and the `force user`
+commands the CLI removes. A match names the file, the line and the pattern, never the line's text,
+because CI files can hold secrets; a `sourceApiVersion` match shows only the parsed number.
+
+| Option | Description |
+|---|---|
+| `--org <alias>` | Org to measure; repeat for several (defaults to `config.defaultOrg`) |
+| `--repo-only` | Measure the repository only; query no org |
+| `--fail-within <days>` | Exit non-zero when an entry that is exposed in an org or the repository takes effect within `<days>` days, or already has |
+| `--json` | Emit the report as a JSON envelope |
+
+Without `--fail-within` the radar exits zero whatever it finds; `unknown` exposure never fails it.
+It is read-only and writes no snapshot.
+
 #### The `audittrail` check
 
 Reads `SetupAuditTrail` over `audit.auditTrailLookbackDays` (default 30) and reports two
@@ -1227,6 +1286,126 @@ the monitor run.
 > "unpaginated" claim: `sf data query` paginates, but the whole result crosses a subprocess
 > buffer, so an unbounded sweep of a busy org trades a silent truncation for a crash. Reporting
 > what was cut beats claiming a completeness that can't be delivered.
+
+#### The `soap-logins` check
+
+Reads `LoginHistory` over `audit.soapLoginLookbackDays` (default 30) for SOAP API logins and
+checks them against two rules: SOAP `login()` on API 31.0–64.0 retires in Summer '27, and since
+1 December 2026 every user who signs in with SOAP `login()`, at any API version, needs the
+**Use Any API Auth** permission. Logins are grouped per user, API version and application.
+Salesforce refuses a filter on `ApiType` (it can be grouped, not filtered), so the query filters
+only on `LoginTime`, counts logins grouped by user, API type, API version and application (up to
+2000 groups, newest first), and picks out SOAP and the API version client-side. Every user with a
+SOAP login, whatever its version, is checked for the permission (from `PermissionSetAssignment`,
+counting only assignments that are active, not revoked and not expired, so profiles, permission
+sets and permission set groups all count; a muting permission set is not applied). Each finding
+carries `useAnyApiAuth` (`true`, `false`, or `null` when the permission could not be read) and
+`inRetirementBand` (`true` for API 31.0–64.0, `false` outside it, or `null` when the login's API
+version was not recorded or is not a number). A login is a finding when it is in the band, its
+version is unknown, or its user lacks the permission or could not be checked; a login on API 65.0
+or later by a user who holds the permission is not. The summary counts the retiring clients, the
+clients with no recorded version, and the users without the permission at any version, and names
+the Summer '27 retirement. Any finding makes the check `warn`. Like `oauth-flows`, it
+reads whether the running user can see other users' logins (`seesAllUsers`); when that is not
+established, the summary says so and the check is `warn`. In the JSON snapshot, `complete` is
+`true` only when the login history was not capped at 2000 groups, the permission was read for every
+user with a SOAP login, and the running user can see other users' logins.
+
+#### The `oauth-flows` check
+
+Salesforce stops the OAuth **username-password** flow for connected apps, and retires the
+**user-agent** and **hybrid user-agent** flows, on 20 February 2027. This check reads
+`LoginHistory` over `audit.oauthFlowLookbackDays` (default 30) and reports
+every user and application that used one of those flows, grouped per flow, user and application,
+with the number of attempts, how many succeeded (`succeeded`) and how many were refused
+(`failed`), the last one and its status (`lastStatus`). Only Status `Success` is a sign-in; any
+other status (for example `Username-Password Flow Disabled`) is a refused attempt. A client whose
+every attempt was refused is reported as such (`signedIn: false`, "refused attempt(s), no
+successful sign-in"), not as signed in, but it still counts as exposure, in the check and in the
+retirement radar: the client is set up to use the retiring flow and has to be moved all the same.
+The summary counts how many clients signed in and how many had refused attempts only. Move each to
+the web server flow with PKCE (people) or the client credentials flow (server-to-server) in an
+External Client App.
+
+The flow is read from the `LoginSubType` field and compared after ignoring case, spaces, hyphens
+and underscores (so `OAuth Username-Password`, `OAuth Username Password` and
+`OAUTH_USERNAME_PASSWORD` are the same value). Every OAuth-related value of the `LoginSubType`
+picklist sits in exactly one of three tables in `src/lib/audit-runner.js`, spelled as the org
+returns it, with its reason beside it. `OAUTH_FLOW_LOGIN_SUBTYPES` holds the retiring flows:
+
+| Flow | `LoginSubType` values |
+|---|---|
+| username-password | `OAuth Username-Password` |
+| user-agent | `OAuth User-Agent`, `OAuth User-Agent for Hybrid Apps`, `OAuth User-Agent with ID Token` |
+
+`OAUTH_NON_RETIRING_LOGIN_SUBTYPES` holds the OAuth flows Salesforce documents as flows of their
+own and the retirement does not name: `OAuth Web Server`, `OAuth Web Server for Hybrid Apps`,
+`OAuth Refresh Token`, `OAuth Refresh Token for Hybrid Apps`, `OAuth Client Credentials`,
+`OAuth JWT Bearer`, `OAuth SAML Bearer Assertion`, `OAuth Token Exchange` and `OAuth Device` (the
+device flow is restricted from 30 November 2026, its own radar entry, not retired on
+20 February 2027).
+
+`OAUTH_UNSETTLED_LOGIN_SUBTYPES` holds the values left unrecognised on purpose, because
+Salesforce's documentation of the retirement does not settle them and its OAuth documentation
+does not tie them to a named flow: `OAuth Token Exchange for Hybrid Apps`,
+`OAuth User JWT Bearer API Login Token`, `OAuth OTP Login`, and, on a Remote Access login,
+`Enterprise-Managed Authorization Token Exchange` and `Internal Salesforce Authentication`. An
+OAuth login with one of these subtypes counts as unrecognised, so the answer is unknown rather
+than a guess.
+
+> **What a live org confirmed.** The tables were checked against a Developer Edition scratch org
+> at API 68.0. A query returns the picklist label, and the value equals the label for every
+> `LoginType` and `LoginSubType` entry. The username-password value comes from a real row of a
+> refused attempt (Status `Username-Password Flow Disabled`), the JWT bearer value from real
+> logins, and every other value from the org's full `LoginSubType` picklist. Not confirmed: a real
+> user-agent row (Salesforce refuses the user-agent flow in that org, and writes no row) and a
+> successful username-password login. Every summary, and the retirement radar, says so.
+
+It counts rather than lists: one query counts every login in the window grouped by `LoginType`,
+`LoginSubType` and `Status`, which classifies them all; a second, only when a retiring subtype was
+counted, reads its clients grouped by subtype, status, user and application
+(`LoginSubType IN (…)`, newest first). Each returns at most 2000 groups, the most one aggregate
+query returns.
+
+The check reports `ok` only when all of these hold: login history was returned (the query returned
+at least one login), neither query hit 2000 groups, every login with a retiring subtype reached a
+finding, no retiring flow was found, every OAuth
+login (`LoginType` "Remote Access 2.0" or "Remote Access Client", or a subtype that starts with
+"OAuth") has a subtype on the retiring or non-retiring table, and the running user can see other
+users' logins. Otherwise it reports `warn`:
+
+- An OAuth login with no subtype, or with a subtype on neither table (including the unsettled
+  ones), has an unknown flow. The summary counts these logins and names up to five of the values.
+- When the query returns no login at all, the summary says no login history was returned, so the
+  answer is unknown.
+- A query that hit 2000 groups leaves some logins unread.
+- A user without the Manage Users or Monitor Login History permission is not refused: Salesforce
+  answers their `LoginHistory` query with their own logins only, and no error. So the check reads
+  the running user's effective permissions from `UserPermissionAccess`
+  (`PermissionsManageUsers`, `PermissionsMonitorLoginHistory`). With neither, the summary says the
+  result covers only the running user's own logins; when the permissions cannot be read, it says
+  so with the reason. The JSON snapshot carries the answer as `seesAllUsers` (`true`, `false`, or
+  `null` when unknown).
+
+In the JSON snapshot, `complete` is `true` only when none of these apply, and the retirement
+radar then reads the org as `clear` for the two OAuth entries; otherwise it reads `unknown` (or
+`exposed` when a retiring flow was found). When the query itself fails (including an org without
+`LoginSubType`) the check degrades to `warn`.
+
+#### The `connected-apps` check
+
+Lists the org's connected apps (`ConnectedApplication`) and, with
+`audit.connectedAppFlagPermissive` on (the default), flags each one that lets all users in
+without admin approval. It also inventories the org's External Client Apps from the Tooling
+object `ExternalClientApplication`: name, label, distribution state (`Local` or `Packaged`) and
+namespace. The inventory is in the summary and under `inventory` in the JSON snapshot; it never
+changes the check's status. When the object can't be read, the summary says
+"External Client App inventory unavailable" with the reason, and the connected-app result stands.
+
+Whenever the org has connected apps, the summary adds where Salesforce stands on them: creating
+new connected apps is disabled by default in every org (re-enabling it needs Salesforce Support),
+uninstalled connected apps have been blocked for most users since September 2025, existing
+connected apps keep working, and External Client Apps are the replacement.
 
 ---
 

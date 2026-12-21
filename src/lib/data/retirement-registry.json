@@ -1,0 +1,173 @@
+{
+  "$comment": "Dated registry of Salesforce retirements, restrictions and removals that `sfdt audit retirements` reports on. Every date comes from a Salesforce source quoted in the entry; an entry Salesforce has dated only by release (\"Summer '27\") has date null and the release in `window`, and never an invented day. `org` names the audit check and selector that measure exposure in an org (null: not measured in an org); `repo` lists the patterns matched in a repository's CI config and the sfdx-project.json sourceApiVersion range (null: not measured in a repository). Review every entry each Salesforce release and update `updated`.",
+  "updated": "2026-12-18",
+  "entries": [
+    {
+      "id": "oauth-username-password-flow",
+      "title": "OAuth username-password flow for connected apps stops working",
+      "kind": "retirement",
+      "date": "2027-02-20",
+      "window": null,
+      "action": "Move each client to the web server flow with PKCE (people) or the client credentials flow (server-to-server) in an External Client App.",
+      "sources": [
+        {
+          "url": "https://trailhead.salesforce.com/content/learn/modules/salesforce-architect-certification-maintenance-winter-27/discover-whats-new-with-platform-identity-and-access-management-for-winter-27",
+          "quote": "The username-password flow for connected apps stops working on February 20, 2027, and is already blocked in orgs created from Summer ’26."
+        }
+      ],
+      "auditEvidence": ["platform-api-21"],
+      "org": { "check": "oauth-flows", "select": "username-password" },
+      "repo": {
+        "patterns": [
+          { "label": "OAuth token request with grant_type=password", "regex": "grant_type\\\\?[\"']?\\s*[=:]\\s*\\\\?[\"']?password\\b" }
+        ]
+      }
+    },
+    {
+      "id": "oauth-user-agent-flow",
+      "title": "OAuth user-agent and hybrid user-agent flows retire",
+      "kind": "retirement",
+      "date": "2027-02-20",
+      "window": null,
+      "action": "Move each client to the web server flow with PKCE in an External Client App.",
+      "sources": [
+        {
+          "url": "https://trailhead.salesforce.com/content/learn/modules/salesforce-architect-certification-maintenance-winter-27/discover-whats-new-with-platform-identity-and-access-management-for-winter-27",
+          "quote": "The user-agent and hybrid user-agent flows are retired on February 20, 2027, and blocked in new Winter ’27 orgs."
+        }
+      ],
+      "auditEvidence": ["platform-api-22"],
+      "org": { "check": "oauth-flows", "select": "user-agent" },
+      "repo": {
+        "patterns": [
+          { "label": "OAuth authorize request with response_type=token", "regex": "response_type\\s*[=:]\\s*[\"']?token\\b" }
+        ]
+      }
+    },
+    {
+      "id": "oauth-device-flow-restricted",
+      "title": "OAuth device flow restricted to local External Client Apps with a localhost callback",
+      "kind": "restriction",
+      "date": "2026-11-30",
+      "window": null,
+      "action": "Sign in from CI with the JWT bearer flow or an SFDX auth URL instead of the device flow.",
+      "sources": [
+        {
+          "url": "https://trailhead.salesforce.com/content/learn/modules/salesforce-architect-certification-maintenance-winter-27/discover-whats-new-with-platform-identity-and-access-management-for-winter-27",
+          "quote": "The device flow is restricted from November 30, 2026, to local external client apps with a localhost callback URL."
+        }
+      ],
+      "auditEvidence": ["platform-api-22"],
+      "org": null,
+      "repo": {
+        "patterns": [
+          { "label": "Salesforce CLI device-flow login", "regex": "\\borg\\s+login\\s+device\\b|\\bauth:device:login\\b" }
+        ]
+      }
+    },
+    {
+      "id": "soap-login-use-any-api-auth",
+      "title": "SOAP login() needs the Use Any API Auth permission",
+      "kind": "enforcement",
+      "date": "2026-12-01",
+      "window": null,
+      "action": "Give Use Any API Auth to each user who signs in with SOAP login(), then move the integration to OAuth.",
+      "sources": [
+        {
+          "url": "https://developer.salesforce.com/blogs/2026/10/developers-guide-to-the-winter-27-release",
+          "quote": "Beginning December 1, 2026, every user who authenticates with SOAP API login() needs the Use Any API Auth user permission."
+        }
+      ],
+      "auditEvidence": ["platform-api-04"],
+      "org": { "check": "soap-logins", "select": "missing-use-any-api-auth" },
+      "repo": {
+        "patterns": [
+          { "label": "SOAP API endpoint (may sign in with login())", "regex": "/services/Soap/[uc]/\\d" }
+        ]
+      }
+    },
+    {
+      "id": "soap-login-retirement",
+      "title": "SOAP login() on API 31.0-64.0 retires",
+      "kind": "retirement",
+      "date": null,
+      "window": "Summer '27",
+      "action": "Move each integration to OAuth with an External Client App.",
+      "sources": [
+        {
+          "url": "https://developer.salesforce.com/blogs/2026/10/developers-guide-to-the-winter-27-release",
+          "quote": "SOAP login() in API versions 31.0 through 64.0 retires in Summer ’27"
+        }
+      ],
+      "auditEvidence": ["platform-api-03"],
+      "org": { "check": "soap-logins", "select": "any" },
+      "repo": {
+        "patterns": [
+          { "label": "SOAP API endpoint on API 31.0-64.0", "regex": "/services/Soap/[uc]/(?:3[1-9]|[45]\\d|6[0-4])\\.\\d" }
+        ]
+      }
+    },
+    {
+      "id": "api-31-40-deprecation",
+      "title": "SOAP, REST and Bulk API 31.0-40.0 deprecated (calls fail from Summer '28)",
+      "kind": "deprecation",
+      "date": null,
+      "window": "Summer '27",
+      "action": "Move every call and the project's sourceApiVersion to a current API version.",
+      "sources": [
+        {
+          "url": "https://developer.salesforce.com/blogs/2026/10/developers-guide-to-the-winter-27-release",
+          "quote": "Summer ’27 (deprecation): These versions stop getting security updates and bug fixes. Summer ’28 (retirement): Calls to these versions fail."
+        }
+      ],
+      "auditEvidence": ["platform-api-05"],
+      "org": null,
+      "repo": {
+        "patterns": [
+          { "label": "SOAP, REST or Bulk API URI on API 31.0-40.0", "regex": "/services/(?:data/v|Soap/[uc]/|async/)(?:3[1-9]|40)\\.\\d" }
+        ],
+        "sourceApiVersion": { "min": 31, "max": 40 }
+      }
+    },
+    {
+      "id": "sf-cli-force-user-commands",
+      "title": "Salesforce CLI removes force user password generate, permset assign and permsetlicense assign",
+      "kind": "removal",
+      "date": "2027-03-01",
+      "window": null,
+      "action": "Use sf org generate password, sf org assign permset and sf org assign permsetlicense.",
+      "sources": [
+        {
+          "url": "https://raw.githubusercontent.com/forcedotcom/cli/main/releasenotes/README.md",
+          "quote": "The deprecated `force user password generate`, `force user permset assign`, and `force user permsetlicense assign` commands now warn that they'll be removed on March 1, 2027."
+        }
+      ],
+      "auditEvidence": ["sf-cli-021"],
+      "org": null,
+      "repo": {
+        "patterns": [
+          { "label": "force user password generate", "regex": "\\bforce(?:\\s+|:)user(?:\\s+|:)password(?:\\s+|:)generate\\b" },
+          { "label": "force user permset assign", "regex": "\\bforce(?:\\s+|:)user(?:\\s+|:)permset(?:\\s+|:)assign\\b" },
+          { "label": "force user permsetlicense assign", "regex": "\\bforce(?:\\s+|:)user(?:\\s+|:)permsetlicense(?:\\s+|:)assign\\b" }
+        ]
+      }
+    },
+    {
+      "id": "headless-360-mcp-beta",
+      "title": "Headless 360 MCP Server (Beta) retires; replaced by the Salesforce MCP Server",
+      "kind": "retirement",
+      "date": "2027-03-08",
+      "window": null,
+      "action": "Move MCP clients to the Salesforce MCP Server.",
+      "sources": [
+        {
+          "url": "https://developer.salesforce.com/docs/platform/hosted-mcp-servers/references/reference/headless-360-mcp.md",
+          "quote": "will be retired on March 8, 2027"
+        }
+      ],
+      "auditEvidence": ["dx-mcp-skills-19"],
+      "org": null,
+      "repo": null
+    }
+  ]
+}

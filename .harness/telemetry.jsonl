@@ -45,3 +45,7 @@
 {"type":"verdict","timestamp":"2026-12-19T02:39:55.369Z","status":"pass","summary":{"phase":"N3 Repair what is broken today","verdict":"PASS","criteriaCount":12}}
 {"type":"verdict","timestamp":"2026-12-18T04:23:40.777Z","status":"fail","summary":{"phase":"N9 CI sign-in that survives the 2026 rules","verdict":"FAIL","criteriaCount":4}}
 {"type":"verdict","timestamp":"2026-12-18T04:55:09.856Z","status":"pass","summary":{"phase":"N9 CI sign-in that survives the 2026 rules","verdict":"PASS","criteriaCount":4}}
+{"type":"verdict","timestamp":"2026-12-18T09:59:01.243Z","status":"fail","summary":{"phase":"N8 Audit checks for the dated sign-in changes","verdict":"FAIL","criteriaCount":5}}
+{"type":"verdict","timestamp":"2026-12-18T13:15:58.501Z","status":"pass","summary":{"phase":"N8 Audit checks for the dated sign-in changes","verdict":"PASS","criteriaCount":5}}
+{"type":"verdict","timestamp":"2026-12-21T03:48:15.473Z","status":"pass","summary":{"phase":"Salesforce currency build, item N8 (sign-in audit), round 3: re-check after the live org check","verdict":"PASS","criteriaCount":6}}
+{"type":"verdict","timestamp":"2026-12-21T04:29:01.752Z","status":"pass","summary":{"phase":"Salesforce currency build, item N8 (sign-in audit), round 4: re-check of two review findings","verdict":"PASS","criteriaCount":6}}

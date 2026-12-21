@@ -26,7 +26,7 @@ manifest. Pairs with the SFDT Chrome extension and the [VS Code extension](https
 
 ## Features
 
-- **Org health & tech-debt diagnosis** — `sfdt audit` (17 checks: access sprawl, MFA, unused and unreferenced Apex, inactive automation, deprecated API versions, connected apps, missing field descriptions, setup audit-trail anomalies), `sfdt monitor` (limits, errors, Security Health Check, deploy history, legacy API use), plus `dependencies`, `permissions`, `packages`, `field` and `coverage`
+- **Org health & tech-debt diagnosis** — `sfdt audit` (18 checks: access sprawl, MFA, SOAP `login()` and OAuth flows that Salesforce retires, unused and unreferenced Apex, inactive automation, deprecated API versions, connected apps and External Client Apps, missing field descriptions, setup audit-trail anomalies) and a retirement radar (`sfdt audit retirements`: dated Salesforce retirements with exposure and days left per org and for the repository's CI config), `sfdt monitor` (limits, errors, Security Health Check, deploy history, legacy API use), plus `dependencies`, `permissions`, `packages`, `field` and `coverage`
 - **AI-Readiness Index evidence pack** — `sfdt audit --index` groups every check under the eight Index dimensions (automation sprawl, dependency risk, documentation, permissions, dead metadata, data quality, change safety, AI-groundability) and writes a Markdown pack for an assessment. The same grouping appears in the Chrome extension's Org Health panel. It is evidence for a person scoring the org, not a score.
 - Interactive deployment workflows with preflight validation, tagging, and PR creation
 - Automated release manifest generation from git diffs

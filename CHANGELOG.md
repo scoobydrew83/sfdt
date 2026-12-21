@@ -59,6 +59,76 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`sfdt audit oauth-flows`: logins that still use the OAuth username-password or user-agent
+  flows** (U111). Salesforce stops the username-password flow for connected apps, and retires the
+  user-agent and hybrid user-agent flows, on 20 February 2027. The new check reads `LoginHistory`
+  over `audit.oauthFlowLookbackDays` (new key, default 30) and reports each user and application
+  still using one of them, grouped per flow. It runs in `audit all`, the `sfdt_audit` MCP tool and
+  the AI-Readiness Index (dead metadata). The flow is read from `LoginSubType`, ignoring case,
+  spaces, hyphens and underscores. Every OAuth-related value of the `LoginSubType` picklist of a
+  Developer Edition org at API 68.0 sits in exactly one of three tables, spelled as the org returns
+  it (for example `OAuth JWT Bearer`, not `OAuth JWT Bearer Token`): the retiring flows
+  (`OAUTH_FLOW_LOGIN_SUBTYPES`), the non-retiring flows (`OAUTH_NON_RETIRING_LOGIN_SUBTYPES`) and
+  five values left unrecognised on purpose because Salesforce's documentation does not settle them
+  (`OAUTH_UNSETTLED_LOGIN_SUBTYPES`). The summary says what that org confirmed (the
+  username-password value from a real refused attempt, the JWT bearer value from real logins, the
+  full picklist) and what it did not (a real user-agent login, a successful username-password login).
+  A user without Manage Users or Monitor Login History gets only their own logins from
+  `LoginHistory`, with no error, so the check (and `soap-logins`) reads the running user's
+  permissions from `UserPermissionAccess`; unless they can see other users' logins, the result is
+  never `ok`, `complete` or `clear`, and the summary says why (`seesAllUsers` in the JSON snapshot).
+  Only Status `Success` is a sign-in: a client whose every attempt was refused (for example
+  `Username-Password Flow Disabled`) is reported as refused attempts, not as signed in, and still
+  counts as exposure because it is set up to use the retiring flow. The check counts every login in
+  the window grouped by type, subtype and status, then reads the clients of the retiring subtypes
+  only (up to 2000 groups each). OAuth logins without a subtype or with one on neither table (named
+  in the summary), an empty login history, or a capped query make the check `warn` with
+  `complete: false`, never `ok`.
+- **`sfdt audit retirements`: the retirement radar** (G01). One report over a dated registry of
+  Salesforce retirements, restrictions and removals (`src/lib/data/retirement-registry.json`, each
+  entry quoting its Salesforce source): the OAuth username-password and user-agent flows
+  (20 February 2027), the device-flow restriction (30 November 2026), Use Any API Auth for SOAP
+  `login()` (1 December 2026), SOAP `login()` on API 31.0–64.0 and API 31.0–40.0 (Summer '27), the
+  `force user` CLI commands (1 March 2027) and the Headless 360 MCP Server Beta (8 March 2027). For
+  each it shows the days left and the exposure per org (from the `oauth-flows` and `soap-logins`
+  checks; repeat `--org` for several) and in the repository's CI config and `sfdx-project.json`
+  (file and line, never the line's text). `--fail-within <days>` exits non-zero when an exposed
+  entry is that close or already in effect; `--repo-only` skips the orgs. Also available as
+  `check: "retirements"` on the `sfdt_audit` MCP tool. The `soap-logins` and `oauth-flows`
+  summaries read their dates from the same registry. Every org the `oauth-flows` check measures
+  carries its caveat (which login-subtype values a live org confirmed and which it could not), in the
+  text report under the org's line and in the JSON report as `caveat`. `grant_type=password` is
+  also found as a quoted JSON key, and a `sourceApiVersion` match prints only the parsed number.
+
+### Changed
+
+- **`sfdt audit connected-apps` states where Salesforce stands today and lists External Client Apps**
+  (U110). The note no longer says connected apps are "moving to default-off": creating new
+  connected apps is already disabled by default in every org, and uninstalled connected apps have
+  been blocked for most users since September 2025. The check now also reads the Tooling object
+  `ExternalClientApplication` and reports the org's External Client Apps beside its connected apps
+  (in the summary, and as `inventory.externalClientApps` in the JSON snapshot). The inventory never
+  changes the check's status; when the object can't be read, the summary says so and the
+  connected-app result stands.
+- **`sfdt audit soap-logins` checks the Use Any API Auth permission and names the retirement date**
+  (U109). Since 1 December 2026 every user who signs in with SOAP `login()`, at any API version,
+  needs the Use Any API Auth permission. The check now reads the permission for every user with a
+  SOAP login, not only those on API 31.0–64.0, so a user whose only SOAP logins are on API 65.0 or
+  later is no longer dropped; a login whose API version is missing or not a number is kept too.
+  Each finding now carries `useAnyApiAuth` (`true`, `false`, or `null` when it could not be read)
+  and `inRetirementBand` (`true`, `false`, or `null` when the version is unknown), users without
+  the permission are counted in the summary, and the summary states that SOAP `login()` on API
+  31.0–64.0 retires in Summer '27. In `sfdt audit retirements` the SOAP retirement entry counts
+  only logins on API 31.0–64.0 and the Use Any API Auth entry counts users at any version who lack
+  it. A permission that can't be read leaves the user unknown, never cleared. The permission is
+  read from `PermissionSetAssignment`, counting only assignments that are active, not revoked and
+  not expired (profiles, permission sets and permission set groups); a muting permission set is
+  not applied.
+  The login query no longer filters on `ApiType`, which Salesforce refuses (`field 'ApiType' can
+  not be filtered in a query call`), so the check failed in every org: it now filters only on
+  `LoginTime`, counts logins grouped by user, API type, API version and application (up to 2000
+  groups, newest first), and picks out SOAP client-side.
+
 - **`sfdt ci doctor`** (G02): checks the sign-in a pipeline depends on. It signs in with the stored
   secret exactly as the generated pipelines do (`SFDX_AUTH_URL` through stdin, or the JWT secret
   through a `0600` key file), in a throwaway home directory that is removed afterwards (sf telemetry
