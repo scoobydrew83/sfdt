@@ -1,0 +1,32 @@
+{
+  "status": 0,
+  "result": [
+    {
+      "createdById": "005000000000001AAA",
+      "createdByName": "Example User",
+      "createdDate": "2026-01-01T00:00:00.000Z",
+      "fileName": "classes/ExampleService.cls",
+      "fullName": "ExampleService",
+      "id": "01p000000000001AAA",
+      "lastModifiedById": "005000000000001AAA",
+      "lastModifiedByName": "Example User",
+      "lastModifiedDate": "2026-01-01T00:00:00.000Z",
+      "manageableState": "unmanaged",
+      "type": "ApexClass"
+    },
+    {
+      "createdById": "005000000000001AAA",
+      "createdByName": "Example User",
+      "createdDate": "2026-01-01T00:00:00.000Z",
+      "fileName": "classes/ExampleSmokeTest.cls",
+      "fullName": "ExampleSmokeTest",
+      "id": "01p000000000002AAA",
+      "lastModifiedById": "005000000000001AAA",
+      "lastModifiedByName": "Example User",
+      "lastModifiedDate": "2026-01-01T00:00:00.000Z",
+      "manageableState": "unmanaged",
+      "type": "ApexClass"
+    }
+  ],
+  "warnings": []
+}

@@ -4,6 +4,7 @@ import {
   parseThreshold,
   computePassRate,
   parseAgentTestResult,
+  gradeAgentTestRun,
 } from '../../src/lib/agent-test.js';
 
 describe('buildAgentTestArgs', () => {
@@ -102,5 +103,42 @@ describe('parseAgentTestResult', () => {
     expect(parseAgentTestResult('Deploying...\nDone')).toBeNull();
     expect(parseAgentTestResult('')).toBeNull();
     expect(parseAgentTestResult(undefined)).toBeNull();
+  });
+});
+
+describe('gradeAgentTestRun', () => {
+  const envelope = (result) => JSON.stringify({ status: 0, result, warnings: [] });
+
+  it('U083: a completed status with a run id but no test cases is unfinished, not a pass', () => {
+    const g = gradeAgentTestRun({ stdout: envelope({ status: 'COMPLETED', runId: '4KB000000000001AAA', testCases: [] }), exitedZero: true, org: 'qa' });
+    expect(g.outcome).toBe('unfinished');
+    expect(g.passed).toBe(false);
+    expect(g.resume).toBe('sf agent test resume --job-id 4KB000000000001AAA --target-org qa');
+  });
+
+  it('U083: status NEW (enqueued, not run) is unfinished', () => {
+    const g = gradeAgentTestRun({ stdout: envelope({ status: 'NEW', runId: '4KB000000000001AAA' }), exitedZero: true });
+    expect(g.outcome).toBe('unfinished');
+  });
+
+  it('U082: a non-zero exit code never grades as a pass, whatever the pass rate', () => {
+    const g = gradeAgentTestRun({
+      stdout: envelope({ status: 'COMPLETED', runId: 'r', testCases: [{ testResults: [{ result: 'PASS' }] }] }),
+      exitedZero: false,
+      exitCode: 1,
+    });
+    expect(g.passRate.rate).toBe(100);
+    expect(g.outcome).toBe('fail');
+    expect(g.passed).toBe(false);
+    expect(g.message).toMatch(/sf exited 1/);
+  });
+
+  it('U082: without a threshold the bar is 100%', () => {
+    const g = gradeAgentTestRun({
+      stdout: envelope({ status: 'COMPLETED', runId: 'r', testCases: [{ testResults: [{ result: 'PASS' }] }, { testResults: [{ result: 'FAILURE' }] }] }),
+      exitedZero: true,
+    });
+    expect(g.threshold).toBe(100);
+    expect(g.outcome).toBe('fail');
   });
 });

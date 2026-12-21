@@ -369,7 +369,10 @@ async function dispatch(request) {
           hint: 'No drift snapshot yet — run `sfdt drift` in your project to generate one.',
         });
       }
-      let components = Array.isArray(snapshot?.components) ? snapshot.components : [];
+      // drift.sh and the dashboard write the log-writer envelope, with status and
+      // components under `data`; older snapshots kept them at the top level.
+      const payload = snapshot?.data && typeof snapshot.data === 'object' ? snapshot.data : snapshot;
+      let components = Array.isArray(payload?.components) ? payload.components : [];
       if (request.component) {
         const needle = request.component.toLowerCase();
         components = components.filter((c) =>
@@ -379,7 +382,9 @@ async function dispatch(request) {
       return makeSuccessResponse(request.requestId, {
         available: true,
         org: snapshot?.org ?? null,
-        driftStatus: snapshot?.driftStatus ?? null,
+        // 'drift', 'clean', or 'error' when the last run failed (drift is unknown).
+        driftStatus: payload?.status ?? snapshot?.driftStatus ?? null,
+        ...(payload?.error ? { error: payload.error } : {}),
         timestamp: snapshot?.timestamp ?? snapshot?.date ?? null,
         component: request.component ?? null,
         components,

@@ -78,6 +78,13 @@ function LogDetail({ log }) {
   }
 
   if (type === 'drift') {
+    if (data?.status === 'error') {
+      return (
+        <p style={{ margin: 0, color: 'var(--fg-muted)', fontSize: 'var(--fs-sm)' }}>
+          {`${data.error ?? 'The drift check failed.'} Drift is unknown.`}
+        </p>
+      );
+    }
     const components = data?.components ?? [];
     if (!components.length) {
       return <p style={{ margin: 0, color: 'var(--fg-muted)', fontSize: 'var(--fs-sm)' }}>No drift detected.</p>;

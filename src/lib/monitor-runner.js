@@ -7,6 +7,13 @@ import { result, errored, degraded, oneLine, summarize } from './check-result.js
 import { fetchOrgInventory } from './org-inventory.js';
 import { parallelRetrieve } from './parallel-retrieve.js';
 import { expectedGaApiVersion, detectOrgRelease } from './org-release.js';
+import {
+  downloadEventLogFile,
+  countCallsByApiVersion,
+  apiVersionBand,
+  RETIRED_MAX,
+  DEPRECATED_MAX,
+} from './api-usage-log.js';
 
 // Re-exported for back-compat: `expectedGaApiVersion` moved to org-release.js
 // (shared with compare/retrofit) but was previously imported from here.
@@ -242,32 +249,175 @@ export async function checkDeployHistory(orgAlias, { lookback = MONITOR_DEFAULTS
   }
 }
 
+// At most this many EventLogFile rows are read per run (one daily log per day, so
+// a window longer than this is cut, and the summary says so).
+const API_USAGE_MAX_LOGS = 50;
+// A log larger than this is not downloaded: the CSV arrives inside sf's JSON
+// envelope and is held in memory several times over while it is parsed.
+const API_USAGE_MAX_LOG_BYTES = 32 * 1024 * 1024;
+
+const utcDay = (d) => new Date(d).toISOString().slice(0, 10);
+const megabytes = (bytes) => `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+
+/** The UTC day of an EventLogFile LogDate ("2026-12-17T00:00:00.000+0000"), or null when it cannot be read. */
+function logDateDay(logDate) {
+  if (typeof logDate !== 'string' || !logDate.trim()) return null;
+  const ms = Date.parse(logDate.trim().replace(/([+-]\d{2})(\d{2})$/, '$1:$2'));
+  return Number.isFinite(ms) ? utcDay(ms) : null;
+}
+
 /**
- * Legacy/deprecated API usage — presence of ApiTotalUsage event logs indicates
- * traffic against deprecated Salesforce API versions. Degrades to a warning
- * (never a false 'ok') when EventLogFile is inaccessible (no Event Monitoring).
+ * Legacy/deprecated API usage. Downloads each daily ApiTotalUsage event log of
+ * the lookback window (the N whole UTC days before today), counts its calls by
+ * API_VERSION and warns only for calls on a retired version (30.0 and below) or
+ * a deprecated one (31.0-40.0). A log alone is not a finding: that event type
+ * records every API call. Only daily logs are queried; an org with none falls
+ * back to the logs of any interval.
+ *
+ * Status:
+ * - 'ok' when every log that exists was read and holds no retired or deprecated
+ *   call. A day of the window with no log is NOT a warning: an org without Event
+ *   Monitoring keeps one day of these logs (Salesforce Help, Event Monitoring
+ *   FAQ: "1-day data retention"; longer with Event Monitoring), a day with no
+ *   API calls has no log, and yesterday's log is written some hours into today.
+ * - 'warn' for retired or deprecated calls, and whenever something that exists
+ *   was not read: EventLogFile not accessible, a query result that cannot be
+ *   read, a log that cannot be downloaded or read (or is too large to read
+ *   safely), a LogDate that cannot be read, and the row limit.
+ * The summary always says how many days of the window were read, so an 'ok'
+ * over one day is not mistaken for an 'ok' over the whole window.
  */
 export async function checkDeprecatedApi(orgAlias, { lookbackDays = MONITOR_DEFAULTS.deprecatedApiLookbackDays } = {}) {
   const id = 'deprecated-api';
   const title = 'Legacy API usage';
   try {
-    const since = ISODate(Date.now() - lookbackDays * DAY_MS);
-    const rows = await query(
-      orgAlias,
-      `SELECT LogDate, EventType, LogFileLength FROM EventLogFile ` +
-        `WHERE EventType = 'ApiTotalUsage' AND LogDate >= ${since} ORDER BY LogDate DESC LIMIT 50`,
-    );
-    const findings = rows.map((r) => ({ date: r.LogDate, bytes: r.LogFileLength }));
-    return result(id, title, findings.length ? 'warn' : 'ok',
-      findings.length
-        ? `Legacy/deprecated API traffic logged on ${findings.length} day(s) in the last ${lookbackDays} days`
-        : `No legacy API usage logs in the last ${lookbackDays} days`,
-      findings);
+    return await readApiUsageLogs(id, title, orgAlias, lookbackDays);
   } catch (err) {
+    // Like every other check: never throw, so runMonitor keeps the other results.
+    return errored(id, title, err);
+  }
+}
+
+async function readApiUsageLogs(id, title, orgAlias, lookbackDays) {
+  const days = Number.parseInt(lookbackDays, 10);
+  if (!Number.isFinite(days) || days < 1) {
+    return errored(id, title, new Error(`monitoring.deprecatedApiLookbackDays must be a whole number of days, got: ${lookbackDays}`));
+  }
+  const today = Date.parse(`${utcDay(Date.now())}T00:00:00Z`);
+  const windowDays = Array.from({ length: days }, (_, i) => utcDay(today - (days - i) * DAY_MS));
+  const base =
+    `SELECT Id, LogDate, Interval, LogFileLength FROM EventLogFile ` +
+    `WHERE EventType = 'ApiTotalUsage' AND LogDate >= ${ISODate(today - days * DAY_MS)}`;
+  const order = ` ORDER BY LogDate DESC LIMIT ${API_USAGE_MAX_LOGS}`;
+
+  let rows;
+  let dailyOnly = true;
+  try {
+    rows = await query(orgAlias, `${base} AND Interval = 'Daily'${order}`, { strict: true });
+    if (!rows.length) {
+      // No daily logs (hourly logging only, or an org that sets no Interval): read what there is.
+      dailyOnly = false;
+      rows = await query(orgAlias, `${base}${order}`, { strict: true });
+    }
+  } catch (err) {
+    if (err?.code === 'SFDT_QUERY_UNREADABLE') {
+      return result(id, title, 'warn',
+        `Legacy API usage unknown: could not read the EventLogFile query result (${oneLine(err.message)})`, []);
+    }
     return result(id, title, 'warn',
       `Legacy API usage unavailable (EventLogFile not accessible — requires API/Event Monitoring): ${oneLine(err?.message)}`,
       []);
   }
+  if (!rows.length) {
+    // Nothing to read is not a fault, and it is not evidence either: say both.
+    return result(id, title, 'ok',
+      `Nothing was read: no API Total Usage log exists for the last ${days} days (covering 0 of the last ${days} days). ` +
+        `That is normal when the org made no API calls, when yesterday's log is not written yet, or when the org ` +
+        `generates no event log files; it is not a finding that no call used a retired or deprecated version`,
+      []);
+  }
+
+  const rowLimitReached = rows.length >= API_USAGE_MAX_LOGS;
+  const logs = dailyOnly ? rows.filter((r) => !r.Interval || r.Interval === 'Daily') : rows;
+  const byVersion = new Map();
+  const unread = [];
+  const undated = [];
+  const readDays = new Set();
+  const loggedDays = new Set();
+  let total = 0;
+  for (const log of logs) {
+    const logDay = logDateDay(log.LogDate);
+    if (logDay) loggedDays.add(logDay);
+    else undated.push(log.Id);
+    const label = `log ${log.Id}${logDay ? ` of ${logDay}` : ''}`;
+    const size = Number(log.LogFileLength);
+    if (Number.isFinite(size) && size > API_USAGE_MAX_LOG_BYTES) {
+      unread.push(`${label} is ${megabytes(size)}, over the ${megabytes(API_USAGE_MAX_LOG_BYTES)} this check downloads`);
+      continue;
+    }
+    const got = await downloadEventLogFile(orgAlias, log.Id);
+    if (got.error) {
+      unread.push(`${label}: ${got.error}`);
+      continue;
+    }
+    const counted = countCallsByApiVersion(got.csv);
+    if (!counted.hasVersionColumn) {
+      unread.push(`${label}: no API_VERSION column in the log`);
+      continue;
+    }
+    total += counted.total;
+    if (logDay) readDays.add(logDay);
+    for (const [v, n] of counted.byVersion) byVersion.set(v, (byVersion.get(v) ?? 0) + n);
+  }
+
+  const findings = [...byVersion.entries()]
+    .map(([version, calls]) => ({ version, calls, band: apiVersionBand(version) }))
+    .filter((f) => f.band)
+    .sort((a, b) => Number.parseFloat(a.version) - Number.parseFloat(b.version))
+    .map((f) => ({
+      name: `API ${f.version}: ${f.calls} call(s), ${f.band === 'retired' ? 'retired (calls fail)' : 'deprecated (calls fail from Summer \'28)'}`,
+      ...f,
+    }));
+  const sum = (band) => findings.filter((f) => f.band === band).reduce((n, f) => n + f.calls, 0);
+  const retired = sum('retired');
+  const deprecated = sum('deprecated');
+  const read = logs.length - unread.length;
+  const daysRead = windowDays.filter((d) => readDays.has(d)).length;
+  const missing = windowDays.filter((d) => !loggedDays.has(d));
+  const coverage = `covering ${daysRead} of the last ${days} days`;
+
+  // Something that exists was not read (or not placed on a day): these make the status 'warn'.
+  const gaps = [];
+  if (unread.length) gaps.push(`${unread.length} of ${logs.length} log file(s) could not be read (${oneLine(unread[0])})`);
+  if (undated.length) {
+    gaps.push(`${undated.length} log file(s) have a LogDate that could not be read, so their day is not counted ` +
+      `(log ${oneLine(undated[0])})`);
+  }
+  if (rowLimitReached) gaps.push(`only the newest ${API_USAGE_MAX_LOGS} logs were read (the ${API_USAGE_MAX_LOGS}-log limit)`);
+
+  // Days with no log are context, not a fault: they never change the status. Not
+  // said when the row limit cut the list, or when a log could not be placed on a
+  // day: then a day without a log here may well have one.
+  const notes = [...gaps];
+  if (missing.length && !rowLimitReached && !undated.length) {
+    const shown = missing.slice(0, 5).join(', ') + (missing.length > 5 ? ', …' : '');
+    notes.push(`no log exists for the other ${missing.length} day(s) (${shown}), which is normal: one day of logs is ` +
+      `kept without Event Monitoring, a day with no API calls has no log, and yesterday's log may not be written yet`);
+  }
+  const noteText = notes.length ? `; ${notes.join('; ')}` : '';
+
+  let summary;
+  if (findings.length) {
+    summary = `${retired + deprecated} of ${total} API call(s) in ${read} log file(s) ${coverage} ` +
+      `used a retired or deprecated version: ${retired} on API ${RETIRED_MAX}.0 and below (retired), ` +
+      `${deprecated} on API ${RETIRED_MAX + 1}.0-${DEPRECATED_MAX}.0 (deprecated)${noteText}`;
+  } else if (gaps.length) {
+    summary = `Legacy API usage not fully read: ${total} API call(s) in ${read} log file(s) ${coverage}, ` +
+      `none on a retired or deprecated version${noteText}`;
+  } else {
+    summary = `${total} API call(s) in ${read} log file(s) ${coverage}, none on a retired or deprecated version${noteText}`;
+  }
+  return result(id, title, findings.length || gaps.length ? 'warn' : 'ok', summary, findings);
 }
 
 /**

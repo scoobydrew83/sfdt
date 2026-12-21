@@ -106,14 +106,20 @@ else
         record_result "WARN" "Apex tests skipped — no default org configured" "Set defaultOrg in .sfdt/config.json"
     else
         TEST_OUTPUT_FILE=$(mktemp)
+        TEST_STDERR_FILE=$(mktemp)
         TEST_RUN_OK=false
 
-        sf apex run test --test-level RunLocalTests --target-org "$DEFAULT_ORG" --json --wait 30 \
-            > "$TEST_OUTPUT_FILE" 2>&1 || true
+        # --code-coverage: the Salesforce CLI sets summary.orgWideCoverage only when
+        # coverage is requested; without it the gate below has nothing to read.
+        # Only stdout is the JSON result: sf prints warnings (an update notice) on
+        # stderr even with --json; stderr is shown when no result came back.
+        sf apex run test --test-level RunLocalTests --code-coverage --target-org "$DEFAULT_ORG" --json --wait 30 \
+            > "$TEST_OUTPUT_FILE" 2> "$TEST_STDERR_FILE" || true
 
         # Key discriminator: if .result.summary.outcome is present, tests actually ran
-        # (regardless of exit code — sf v2 exits 100 on test failures, not just 1)
-        test_status=$(jq -r '.result.summary.outcome // ""' "$TEST_OUTPUT_FILE" 2>/dev/null)
+        # (regardless of exit code — sf v2 exits 100 on test failures, not just 1).
+        # Output jq cannot parse leaves it empty and is recorded below, never an abort.
+        test_status=$(jq -r '.result.summary.outcome // ""' "$TEST_OUTPUT_FILE" 2>/dev/null || true)
 
         if [[ -n "$test_status" ]]; then
             TEST_RUN_OK=true
@@ -132,11 +138,18 @@ else
         else
             # Command failed before any tests ran — connectivity or org issue
             # jq 'empty' produces no output and exits 0, so use explicit "" fallback instead
-            error_msg=$(jq -r '.message // .name // ""' "$TEST_OUTPUT_FILE" 2>/dev/null)
+            error_msg=$(jq -r '.message // .name // ""' "$TEST_OUTPUT_FILE" 2>/dev/null || true)
             if [[ -z "$error_msg" ]]; then
-                error_msg=$(head -5 "$TEST_OUTPUT_FILE" 2>/dev/null | tr '\n' ' ')
+                error_msg=$(head -5 "$TEST_OUTPUT_FILE" 2>/dev/null | tr '\n' ' ' || true)
+            fi
+            if [[ -z "$error_msg" ]]; then
+                error_msg=$(head -5 "$TEST_STDERR_FILE" 2>/dev/null | tr '\n' ' ' || true)
             fi
             [[ -z "$error_msg" ]] && error_msg="Test command failed"
+            if [[ -s "$TEST_STDERR_FILE" ]]; then
+                echo "sf apex run test wrote on stderr:" >&2
+                cat "$TEST_STDERR_FILE" >&2
+            fi
 
             if echo "$error_msg" | grep -qi \
                 "cannot be found\|not found\|not authenticated\|no default\|ECONNREFUSED\|connect ETIMEDOUT\|DomainNotFoundError"; then
@@ -150,9 +163,12 @@ else
         # ── Check 6: Coverage threshold (only when tests actually ran) ────────────
         if [[ "$TEST_RUN_OK" == "true" ]]; then
             print_step "Checking code coverage..."
-            coverage_pct=$(jq -r '.result.summary.orgWideCoverage // "0%"' "$TEST_OUTPUT_FILE" 2>/dev/null || echo "0%")
+            # No figure is "unknown", never 0%: a missing value must not fail the gate.
+            coverage_pct=$(jq -r '.result.summary.orgWideCoverage // ""' "$TEST_OUTPUT_FILE" 2>/dev/null || echo "")
             coverage_num="${coverage_pct//%/}"
-            if [[ "$coverage_num" =~ ^[0-9]+$ ]] && (( coverage_num >= COVERAGE_THRESHOLD )); then
+            if [[ -z "$coverage_pct" ]]; then
+                record_result "WARN" "Code coverage not reported by the test run" "Check it with: sf apex run test --code-coverage"
+            elif [[ "$coverage_num" =~ ^[0-9]+$ ]] && (( coverage_num >= COVERAGE_THRESHOLD )); then
                 record_result "PASS" "Code coverage ${coverage_pct} meets threshold (${COVERAGE_THRESHOLD}%)"
             elif [[ "$coverage_num" =~ ^[0-9]+$ ]]; then
                 record_result "FAIL" "Code coverage ${coverage_pct} below threshold (${COVERAGE_THRESHOLD}%)"
@@ -161,7 +177,7 @@ else
             fi
         fi
 
-        rm -f "$TEST_OUTPUT_FILE"
+        rm -f "$TEST_OUTPUT_FILE" "$TEST_STDERR_FILE"
     fi
 fi
 

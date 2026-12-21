@@ -1,0 +1,58 @@
+{
+  "status": 100,
+  "result": {
+    "summary": {
+      "failRate": "50%",
+      "failing": 1,
+      "hostname": "https://example.invalid",
+      "orgId": "00D000000000000AAA",
+      "outcome": "Failed",
+      "passRate": "50%",
+      "passing": 1,
+      "skipped": 0,
+      "testRunId": "707000000000001AAA",
+      "testStartTime": "2026-12-01T00:00:00.000Z",
+      "testsRan": 2,
+      "userId": "005000000000001AAA",
+      "username": "user@example.invalid",
+      "commandTime": "120 ms",
+      "testExecutionTime": "50 ms",
+      "testTotalTime": "50 ms"
+    },
+    "tests": [
+      {
+        "Id": "07M000000000001AAA",
+        "QueueItemId": "709000000000001AAA",
+        "StackTrace": null,
+        "Message": null,
+        "AsyncApexJobId": "707000000000001AAA",
+        "MethodName": "createsRecord",
+        "Outcome": "Pass",
+        "ApexClass": {
+          "Id": "01p000000000001AAA",
+          "Name": "ExampleSmokeTest",
+          "NamespacePrefix": null
+        },
+        "RunTime": 25,
+        "FullName": "ExampleSmokeTest.createsRecord"
+      },
+      {
+        "Id": "07M000000000002AAA",
+        "QueueItemId": "709000000000001AAA",
+        "StackTrace": "Class.ExampleSmokeTest.readsRecord: line 10, column 1",
+        "Message": "System.AssertException: Assertion Failed: Expected: 1, Actual: 0",
+        "AsyncApexJobId": "707000000000001AAA",
+        "MethodName": "readsRecord",
+        "Outcome": "Fail",
+        "ApexClass": {
+          "Id": "01p000000000001AAA",
+          "Name": "ExampleSmokeTest",
+          "NamespacePrefix": null
+        },
+        "RunTime": 25,
+        "FullName": "ExampleSmokeTest.readsRecord"
+      }
+    ]
+  },
+  "warnings": []
+}

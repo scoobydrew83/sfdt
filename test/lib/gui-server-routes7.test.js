@@ -60,7 +60,7 @@ import request from 'supertest';
 import fs from 'fs-extra';
 import { execa } from 'execa';
 import { createGuiApp } from '../../src/lib/gui-server/index.js';
-import { writeLog } from '../../src/lib/log-writer.js';
+import { writeLog, parseSfdtLogLines } from '../../src/lib/log-writer.js';
 import { logAuditEvent } from '../../src/lib/audit-logger.js';
 
 // ─── Shared config & helpers ──────────────────────────────────────────────────
@@ -193,6 +193,41 @@ describe('POST /api/command/run — streaming success', () => {
     expect(res.status).toBe(200);
     expect(writeLog).toHaveBeenCalledOnce();
     expect(writeLog.mock.calls[0][1]).toBe('drift');
+  });
+
+  it('U021: a drift run that exits non-zero records an error status, never clean', async () => {
+    execa.mockReturnValue(fakeChild({
+      stdout: ['Comparing org metadata against local source...'],
+      stderr: ['Could not read the output of sf project retrieve preview; drift is unknown.'],
+      exitCode: 1,
+    }));
+    const res = await request(app)
+      .post('/api/command/run')
+      .set('X-SFDT-CSRF', csrf)
+      .send({ command: 'drift' });
+
+    expect(res.status).toBe(200);
+    expect(writeLog).toHaveBeenCalledOnce();
+    const [, type, data, meta] = writeLog.mock.calls[0];
+    expect(type).toBe('drift');
+    expect(data.status).toBe('error');
+    expect(data.status).not.toBe('clean');
+    expect(data.components).toEqual([]);
+    expect(data.error).toMatch(/exited with code 1/);
+    expect(meta.exitCode).toBe(1);
+  });
+
+  it('U021: a drift run that exits 0 with no components is clean, with components is drift', async () => {
+    execa.mockReturnValue(fakeChild({ stdout: ['No drift detected.'], exitCode: 0 }));
+    await request(app).post('/api/command/run').set('X-SFDT-CSRF', csrf).send({ command: 'drift' });
+    expect(writeLog.mock.calls[0][2]).toEqual({ status: 'clean', components: [] });
+
+    writeLog.mockClear();
+    parseSfdtLogLines.mockReturnValueOnce({ checks: [], components: [{ name: 'ExampleService', type: 'Unknown', drift: 'Modified' }] });
+    execa.mockReturnValue(fakeChild({ stdout: ['SFDT_LOG:component:ExampleService:Unknown:Modified'], exitCode: 0 }));
+    await request(app).post('/api/command/run').set('X-SFDT-CSRF', csrf).send({ command: 'drift' });
+    expect(writeLog.mock.calls[0][2].status).toBe('drift');
+    expect(writeLog.mock.calls[0][2].components).toHaveLength(1);
   });
 
   it('writes a raw JSON log for a non-structured command (deploy)', async () => {

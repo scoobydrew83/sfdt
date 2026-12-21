@@ -1,0 +1,63 @@
+{
+  "status": 0,
+  "result": {
+    "ignored": [
+      {
+        "type": "ApexClass",
+        "fullName": "N1DriftD",
+        "conflict": false,
+        "operation": "retrieve",
+        "ignored": true
+      }
+    ],
+    "toDeploy": [],
+    "toRetrieve": [
+      {
+        "type": "ApexClass",
+        "fullName": "N1DriftA",
+        "conflict": false,
+        "ignored": false,
+        "path": "/example-project/force-app/main/default/classes/N1DriftA.cls-meta.xml",
+        "projectRelativePath": "force-app/main/default/classes/N1DriftA.cls-meta.xml",
+        "operation": "retrieve"
+      },
+      {
+        "type": "Profile",
+        "fullName": "Admin",
+        "conflict": false,
+        "operation": "retrieve",
+        "ignored": false
+      },
+      {
+        "type": "ApexClass",
+        "fullName": "N1DriftE",
+        "conflict": false,
+        "operation": "retrieve",
+        "ignored": false
+      }
+    ],
+    "toDelete": [
+      {
+        "type": "ApexClass",
+        "fullName": "N1DriftC",
+        "conflict": false,
+        "ignored": false,
+        "path": "/example-project/force-app/main/default/classes/N1DriftC.cls-meta.xml",
+        "projectRelativePath": "force-app/main/default/classes/N1DriftC.cls-meta.xml",
+        "operation": "deletePre"
+      }
+    ],
+    "conflicts": [
+      {
+        "type": "ApexClass",
+        "fullName": "N1DriftB",
+        "conflict": true,
+        "ignored": false,
+        "path": "/example-project/force-app/main/default/classes/N1DriftB.cls-meta.xml",
+        "projectRelativePath": "force-app/main/default/classes/N1DriftB.cls-meta.xml",
+        "operation": "retrieve"
+      }
+    ]
+  },
+  "warnings": []
+}

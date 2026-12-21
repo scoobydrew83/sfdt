@@ -7,6 +7,10 @@ import EmptyState from '../components/EmptyState.jsx';
 import CommandRunner from '../components/CommandRunner.jsx';
 import { ChatContext } from '../App.jsx';
 
+// The drift script records each differing component as Added, Modified or
+// Deleted (older snapshots used "drift"); only "clean" has not drifted.
+const isDrifted = (c) => (c.drift ?? '').toLowerCase() !== 'clean';
+
 export default function DriftPage() {
   const [data, setData]             = useState(null);
   const [loading, setLoading]       = useState(true);
@@ -20,8 +24,8 @@ export default function DriftPage() {
       .then((result) => {
         setData(result);
         if (result) {
-          const allComponents = result.components ?? [];
-          const drifted = allComponents.filter((c) => c.drift?.toLowerCase() === 'drift');
+          const allComponents = result.status === 'error' ? [] : (result.components ?? []);
+          const drifted = allComponents.filter(isDrifted);
           chat?.setPageContext({
             page: 'Drift',
             data: {
@@ -36,15 +40,19 @@ export default function DriftPage() {
       .finally(() => setLoading(false));
   }, [refreshKey, chat]);
 
-  const components = data?.components ?? [];
-  const driftCount = components.filter((c) => c.drift?.toLowerCase() === 'drift').length;
-  const cleanCount = components.filter((c) => c.drift?.toLowerCase() === 'clean').length;
+  // A failed check ('error') read nothing: show why, never a count or "Clean".
+  const failed = data?.status === 'error';
+  const components = failed ? [] : (data?.components ?? []);
+  const driftCount = components.filter(isDrifted).length;
+  const cleanCount = components.length - driftCount;
+  // "Clean" only for a check that ran; no snapshot yet is not clean.
+  const read = data?.status === 'clean' || data?.status === 'drift' || components.length > 0;
 
   const filtered = activeTab === 'All'
     ? components
     : activeTab === 'Drifted'
-      ? components.filter((c) => c.drift?.toLowerCase() === 'drift')
-      : components.filter((c) => c.drift?.toLowerCase() === 'clean');
+      ? components.filter(isDrifted)
+      : components.filter((c) => !isDrifted(c));
 
   const filterTabs = [
     { label: 'All',     count: components.length },
@@ -75,10 +83,10 @@ export default function DriftPage() {
         />
         <StatCard
           label="Drifted"
-          value={data ? driftCount : '—'}
-          accent={!data ? 'brand' : driftCount > 0 ? 'red' : 'green'}
-          trend={data && driftCount > 0 ? `▲ ${driftCount} drifted` : data ? 'Clean' : undefined}
-          trendColor={driftCount > 0 ? 'danger' : 'success'}
+          value={read ? driftCount : '—'}
+          accent={failed ? 'red' : !read ? 'brand' : driftCount > 0 ? 'red' : 'green'}
+          trend={failed ? 'Check failed' : driftCount > 0 ? `▲ ${driftCount} drifted` : read ? 'Clean' : undefined}
+          trendColor={failed || driftCount > 0 ? 'danger' : 'success'}
         />
         <StatCard
           label="Last Scan"
@@ -98,7 +106,14 @@ export default function DriftPage() {
 
       {loading && <div className="spinner-center"><div className="spinner spinner-lg" /></div>}
 
-      {!loading && components.length === 0 && (
+      {!loading && failed && (
+        <EmptyState
+          title="The last drift check failed"
+          message={`${data.error ?? 'The drift check did not finish.'} Drift is unknown; run the check again.`}
+        />
+      )}
+
+      {!loading && !failed && components.length === 0 && (
         <EmptyState
           title="No drift data"
           message="Run sfdt drift to compare your local source against the target org."

@@ -4,15 +4,16 @@ import { print } from '../lib/output.js';
 import { resolveExitCode } from '../lib/exit-codes.js';
 import { postHostComment } from '../lib/pr-comment.js';
 import { dispatch, notificationsConfigured } from '../lib/notifier.js';
-import { buildAgentTestArgs, parseThreshold, parseAgentTestResult, computePassRate } from '../lib/agent-test.js';
+import { buildAgentTestArgs, parseThreshold, gradeAgentTestRun } from '../lib/agent-test.js';
 import { recordRun } from '../lib/run-history.js';
 import path from 'path';
 
 /**
  * `sfdt agent-test` — run an Agentforce agent test (`sf agent test run`) as a
- * CI gate. Pass/fail is taken from the CLI's exit code (the reliable signal,
- * same convention as `sf apex run test`); optionally dispatches a notification
- * and decorates the current PR with the outcome.
+ * CI gate. Pass/fail is graded from the parsed result (every test case must
+ * pass unless --threshold says otherwise), never from sf's exit code alone;
+ * a run that did not finish fails with its run id and the resume command.
+ * Optionally dispatches a notification and decorates the current PR.
  */
 export function registerAgentTestCommand(program) {
   program
@@ -35,7 +36,6 @@ export function registerAgentTestCommand(program) {
         print.header(`Agentforce agent test "${options.spec}" → ${org}`);
         print.info(`Running: sf ${args.join(' ')}`);
 
-        let passed = false;
         let output = '';
         let stdout = '';
         let runError = null;
@@ -43,39 +43,23 @@ export function registerAgentTestCommand(program) {
           const res = await execa('sf', args, { all: true });
           output = res.all || '';
           stdout = res.stdout || '';
-          passed = true;
         } catch (err) {
-          // A failing eval still exits non-zero but emits its JSON on stdout —
-          // with --threshold we grade from that, not the exit code.
+          // A failing eval can exit non-zero yet still print its JSON on stdout.
           output = err.all || err.stderr || err.stdout || err.message || '';
           stdout = err.stdout || '';
           runError = err;
         }
         if (output) console.log(output);
 
-        let passRate = null;
-        if (threshold != null) {
-          // Threshold gate: grade on the aggregate pass rate, overriding the
-          // exit-code result (which fails if *any* single test fails).
-          const rate = computePassRate(parseAgentTestResult(stdout));
-          if (!rate) {
-            print.error('Cannot apply --threshold: no parseable test results in the run output.');
-            process.exitCode = runError ? resolveExitCode(runError) : 1;
-            passed = false;
-          } else {
-            passRate = rate;
-            passed = rate.rate >= threshold;
-            const pct = rate.rate.toFixed(1);
-            print[passed ? 'success' : 'error'](
-              `Pass rate ${pct}% (${rate.passed}/${rate.total}) ${passed ? '>=' : '<'} threshold ${threshold}%.`,
-            );
-            if (!passed) process.exitCode = runError ? resolveExitCode(runError) : 1;
-          }
-        } else if (passed) {
-          print.success('Agent tests passed.');
+        const grade = gradeAgentTestRun({ stdout, exitedZero: !runError, exitCode: runError?.exitCode ?? null, threshold, org });
+        const { passed } = grade;
+        const passRate = grade.passRate;
+        if (grade.outcome === 'pass') {
+          print.success(`Agent tests passed. ${grade.message}`);
         } else {
-          print.error('Agent tests failed.');
-          process.exitCode = resolveExitCode(runError);
+          print.error(grade.outcome === 'fail' ? `Agent tests failed. ${grade.message}` : grade.message);
+          if (grade.resume) print.info(`Resume it with: ${grade.resume}`);
+          process.exitCode = runError ? resolveExitCode(runError) : 1;
         }
 
         // Index the run in history (best-effort).
@@ -85,8 +69,8 @@ export function registerAgentTestCommand(program) {
           exitCode: passed ? 0 : (process.exitCode ?? 1),
           status: passed ? 'pass' : 'fail',
           summary: passRate
-            ? { spec: options.spec, passed, rate: Number(passRate.rate.toFixed(1)), total: passRate.total, passedCount: passRate.passed }
-            : { spec: options.spec, passed },
+            ? { spec: options.spec, passed, rate: Number(passRate.rate.toFixed(1)), total: passRate.total, passedCount: passRate.passed, threshold: grade.threshold }
+            : { spec: options.spec, passed, outcome: grade.outcome, ...(grade.runId ? { runId: grade.runId } : {}) },
         });
 
         const event = passed ? 'agent-test-success' : 'agent-test-failure';
@@ -97,7 +81,9 @@ export function registerAgentTestCommand(program) {
             const ctx = {
               org,
               projectName: config.projectName,
-              message: `Agent test "${options.spec}" ${passed ? 'passed' : 'failed'}.`,
+              message: grade.outcome === 'unfinished'
+                ? `Agent test "${options.spec}" did not finish (run ${grade.runId ?? 'unknown'}).`
+                : `Agent test "${options.spec}" ${passed ? 'passed' : 'failed'}.`,
             };
             const results = await dispatch(event, ctx, config);
             const sent = results.filter((r) => r.ok).map((r) => r.channel);
@@ -111,7 +97,7 @@ export function registerAgentTestCommand(program) {
         // Optional PR decoration.
         if (options.prComment) {
           const body = [
-            `### SFDT Agentforce Test — ${passed ? '✅ passed' : '❌ failed'}`,
+            `### SFDT Agentforce Test — ${passed ? '✅ passed' : grade.outcome === 'unfinished' ? '❌ did not finish' : '❌ failed'}`,
             '',
             `- **Agent test:** \`${options.spec}\``,
             `- **Org:** ${org}`,
