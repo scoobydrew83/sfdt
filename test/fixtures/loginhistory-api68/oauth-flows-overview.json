@@ -1,0 +1,51 @@
+{
+  "totalSize": 5,
+  "done": true,
+  "records": [
+    {
+      "attributes": {
+        "type": "AggregateResult"
+      },
+      "LoginType": "Remote Access 2.0",
+      "LoginSubType": "OAuth JWT Bearer",
+      "Status": "Success",
+      "logins": 1
+    },
+    {
+      "attributes": {
+        "type": "AggregateResult"
+      },
+      "LoginType": "Remote Access 2.0",
+      "LoginSubType": "OAuth Username-Password",
+      "Status": "Username-Password Flow Disabled",
+      "logins": 1
+    },
+    {
+      "attributes": {
+        "type": "AggregateResult"
+      },
+      "LoginType": "Remote Access 2.0",
+      "LoginSubType": "OAuth JWT Bearer",
+      "Status": "Failed: Not approved for access",
+      "logins": 1
+    },
+    {
+      "attributes": {
+        "type": "AggregateResult"
+      },
+      "LoginType": "Remote Access 2.0",
+      "LoginSubType": "OAuth JWT Bearer",
+      "Status": "Failed: Audience Invalid",
+      "logins": 1
+    },
+    {
+      "attributes": {
+        "type": "AggregateResult"
+      },
+      "LoginType": "Remote Access 2.0",
+      "LoginSubType": "OAuth Web Server",
+      "Status": "Success",
+      "logins": 1
+    }
+  ]
+}

@@ -1,0 +1,370 @@
+[
+  {
+    "name": "LoginType",
+    "type": "picklist",
+    "filterable": true,
+    "groupable": true,
+    "sortable": true,
+    "picklist": [
+      {
+        "value": "Application",
+        "label": "Application",
+        "active": true
+      },
+      {
+        "value": "Offline Client",
+        "label": "Offline Client",
+        "active": true
+      },
+      {
+        "value": "DataJunction",
+        "label": "DataJunction",
+        "active": true
+      },
+      {
+        "value": "Self-Service",
+        "label": "Self-Service",
+        "active": true
+      },
+      {
+        "value": "Order Center",
+        "label": "Order Center",
+        "active": true
+      },
+      {
+        "value": "Outlook Integration",
+        "label": "Outlook Integration",
+        "active": true
+      },
+      {
+        "value": "Other Apex API",
+        "label": "Other Apex API",
+        "active": true
+      },
+      {
+        "value": "DB Replication",
+        "label": "DB Replication",
+        "active": true
+      },
+      {
+        "value": "Sales Anywhere",
+        "label": "Sales Anywhere",
+        "active": true
+      },
+      {
+        "value": "Partner Product",
+        "label": "Partner Product",
+        "active": true
+      },
+      {
+        "value": "Sync",
+        "label": "Sync",
+        "active": true
+      },
+      {
+        "value": "Validate",
+        "label": "Validate",
+        "active": true
+      },
+      {
+        "value": "SysAdmin Switch",
+        "label": "SysAdmin Switch",
+        "active": true
+      },
+      {
+        "value": "Excel Integration",
+        "label": "Excel Integration",
+        "active": true
+      },
+      {
+        "value": "Apex Office Toolkit",
+        "label": "Apex Office Toolkit",
+        "active": true
+      },
+      {
+        "value": "AJAX Toolkit",
+        "label": "AJAX Toolkit",
+        "active": true
+      },
+      {
+        "value": "Customer Service Portal",
+        "label": "Customer Service Portal",
+        "active": true
+      },
+      {
+        "value": "Salesforce.com Website",
+        "label": "Salesforce.com Website",
+        "active": true
+      },
+      {
+        "value": "SAML Idp Initiated SSO",
+        "label": "SAML Idp Initiated SSO",
+        "active": true
+      },
+      {
+        "value": "Remote Access Client",
+        "label": "Remote Access Client",
+        "active": true
+      },
+      {
+        "value": "AppExchange",
+        "label": "AppExchange",
+        "active": true
+      },
+      {
+        "value": "SAML Sfdc Initiated SSO",
+        "label": "SAML Sfdc Initiated SSO",
+        "active": true
+      },
+      {
+        "value": "Partner Portal",
+        "label": "Partner Portal",
+        "active": true
+      },
+      {
+        "value": "SAML Customer Service Portal SSO",
+        "label": "SAML Customer Service Portal SSO",
+        "active": true
+      },
+      {
+        "value": "SAML Partner Portal SSO",
+        "label": "SAML Partner Portal SSO",
+        "active": true
+      },
+      {
+        "value": "Signup",
+        "label": "Signup",
+        "active": true
+      },
+      {
+        "value": "AppStore",
+        "label": "AppStore",
+        "active": true
+      },
+      {
+        "value": "Help And Training",
+        "label": "Help And Training",
+        "active": true
+      },
+      {
+        "value": "Community",
+        "label": "Community",
+        "active": true
+      },
+      {
+        "value": "SAML Site SSO",
+        "label": "SAML Site SSO",
+        "active": true
+      },
+      {
+        "value": "Remote Access 2.0",
+        "label": "Remote Access 2.0",
+        "active": true
+      },
+      {
+        "value": "Third Party SSO",
+        "label": "Third Party SSO",
+        "active": true
+      },
+      {
+        "value": "Chatter Communities External User",
+        "label": "Chatter Communities External User",
+        "active": true
+      },
+      {
+        "value": "Networks Portal API Only",
+        "label": "Networks Portal API Only",
+        "active": true
+      },
+      {
+        "value": "SAML Chatter Communities External User SSO",
+        "label": "SAML Chatter Communities External User SSO",
+        "active": true
+      },
+      {
+        "value": "Chatter Communities External User Third Party SSO",
+        "label": "Chatter Communities External User Third Party SSO",
+        "active": true
+      },
+      {
+        "value": "Salesforce Outlook Integration",
+        "label": "Salesforce Outlook Integration",
+        "active": true
+      },
+      {
+        "value": "Customer Service Portal Third-Party SSO",
+        "label": "Customer Service Portal Third-Party SSO",
+        "active": true
+      },
+      {
+        "value": "Partner Portal Third-Party SSO",
+        "label": "Partner Portal Third-Party SSO",
+        "active": true
+      },
+      {
+        "value": "Employee Login to Community",
+        "label": "Employee Login to Community",
+        "active": true
+      },
+      {
+        "value": "Certificate-based login",
+        "label": "Certificate-based login",
+        "active": true
+      },
+      {
+        "value": "Passwordless Login via Passkeys",
+        "label": "Passwordless Login via Passkeys",
+        "active": true
+      },
+      {
+        "value": "Passwordless Login",
+        "label": "Passwordless Login",
+        "active": true
+      },
+      {
+        "value": "HOTP YubiKey",
+        "label": "HOTP YubiKey",
+        "active": true
+      },
+      {
+        "value": "Lightning Login",
+        "label": "Lightning Login",
+        "active": true
+      }
+    ]
+  },
+  {
+    "name": "LoginSubType",
+    "type": "picklist",
+    "filterable": true,
+    "groupable": true,
+    "sortable": true,
+    "picklist": [
+      {
+        "value": "UI Username-Password",
+        "label": "UI Username-Password",
+        "active": true
+      },
+      {
+        "value": "UI Password Reset",
+        "label": "UI Password Reset",
+        "active": true
+      },
+      {
+        "value": "SOAP API",
+        "label": "SOAP API",
+        "active": true
+      },
+      {
+        "value": "SOAP API (Self-Service)",
+        "label": "SOAP API (Self-Service)",
+        "active": true
+      },
+      {
+        "value": "SOAP API (Networks Portal)",
+        "label": "SOAP API (Networks Portal)",
+        "active": true
+      },
+      {
+        "value": "SOAP API (Portal)",
+        "label": "SOAP API (Portal)",
+        "active": true
+      },
+      {
+        "value": "SOAP API (Mobile)",
+        "label": "SOAP API (Mobile)",
+        "active": true
+      },
+      {
+        "value": "OAuth Username-Password",
+        "label": "OAuth Username-Password",
+        "active": true
+      },
+      {
+        "value": "OAuth User-Agent",
+        "label": "OAuth User-Agent",
+        "active": true
+      },
+      {
+        "value": "OAuth User-Agent for Hybrid Apps",
+        "label": "OAuth User-Agent for Hybrid Apps",
+        "active": true
+      },
+      {
+        "value": "OAuth User-Agent with ID Token",
+        "label": "OAuth User-Agent with ID Token",
+        "active": true
+      },
+      {
+        "value": "OAuth Web Server",
+        "label": "OAuth Web Server",
+        "active": true
+      },
+      {
+        "value": "OAuth Web Server for Hybrid Apps",
+        "label": "OAuth Web Server for Hybrid Apps",
+        "active": true
+      },
+      {
+        "value": "OAuth Client Credentials",
+        "label": "OAuth Client Credentials",
+        "active": true
+      },
+      {
+        "value": "OAuth Token Exchange",
+        "label": "OAuth Token Exchange",
+        "active": true
+      },
+      {
+        "value": "OAuth Token Exchange for Hybrid Apps",
+        "label": "OAuth Token Exchange for Hybrid Apps",
+        "active": true
+      },
+      {
+        "value": "OAuth OTP Login",
+        "label": "OAuth OTP Login",
+        "active": true
+      },
+      {
+        "value": "OAuth Refresh Token",
+        "label": "OAuth Refresh Token",
+        "active": true
+      },
+      {
+        "value": "OAuth Refresh Token for Hybrid Apps",
+        "label": "OAuth Refresh Token for Hybrid Apps",
+        "active": true
+      },
+      {
+        "value": "OAuth Device",
+        "label": "OAuth Device",
+        "active": true
+      },
+      {
+        "value": "Internal Salesforce Authentication",
+        "label": "Internal Salesforce Authentication",
+        "active": true
+      },
+      {
+        "value": "Enterprise-Managed Authorization Token Exchange",
+        "label": "Enterprise-Managed Authorization Token Exchange",
+        "active": true
+      },
+      {
+        "value": "OAuth JWT Bearer",
+        "label": "OAuth JWT Bearer",
+        "active": true
+      },
+      {
+        "value": "OAuth SAML Bearer Assertion",
+        "label": "OAuth SAML Bearer Assertion",
+        "active": true
+      },
+      {
+        "value": "OAuth User JWT Bearer API Login Token",
+        "label": "OAuth User JWT Bearer API Login Token",
+        "active": true
+      }
+    ]
+  }
+]

@@ -122,11 +122,12 @@ describe('COMMAND_POLICY ⇄ MCP tools', () => {
     }
   });
 
-  it("the sfdt_audit check enum matches the audit runner's CHECK_IDS", () => {
+  it("the sfdt_audit check enum matches the audit runner's CHECK_IDS plus the retirement radar", () => {
     const audit = toolByName.get('sfdt_audit');
     const enumValues = audit?.inputSchema?.properties?.check?.enum;
     expect(enumValues, 'sfdt_audit must expose a check enum').toBeTruthy();
-    const expected = ['all', ...CHECK_IDS].sort();
+    // G01: `retirements` is the `sfdt audit retirements` report, not a check.
+    const expected = ['all', ...CHECK_IDS, 'retirements'].sort();
     expect([...enumValues].sort()).toEqual(expected);
   });
 });
