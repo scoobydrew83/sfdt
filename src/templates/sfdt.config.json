@@ -125,7 +125,7 @@
     "poolSize": 0
   },
   "ci": {
-    "authMethod": "sfdx-url",
+    "authMethod": "jwt",
     "environment": "production",
     "runner": "npx"
   }

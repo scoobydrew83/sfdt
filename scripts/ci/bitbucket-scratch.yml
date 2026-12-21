@@ -5,7 +5,9 @@
 # deletes the org via after-script — pass or fail.
 #
 # {{org}} here is the DEV HUB alias: the auth secret must belong to a Dev Hub
-# user with the "Salesforce DX Scratch Org" permissions.
+# user with the "Salesforce DX Scratch Org" permissions. A Dev Hub authorised
+# through an External Client App needs two extra variables: see the note on
+# the scratch org create step.
 #
 # Required repository variables (Repository settings > Pipelines > Variables, secured):
 {{authSecretsDoc}}
@@ -18,6 +20,13 @@ pipelines:
           script:
             {{cliSetup}}
             {{authSteps}}
+            # Dev Hub authorised through an External Client App (for example with JWT)?
+            # Scratch org signup can't copy an External Client App into the new org, so
+            # this step fails with signup error C-1016. Salesforce's workaround is to sign
+            # up through its built-in PlatformCLI app instead: uncomment the lines below.
+            # Leave them commented for a Dev Hub authorised through a connected app.
+            # - export SF_SCRATCH_SIGNUP_CONNECTED_APP=PlatformCLI
+            # - export SF_SCRATCH_SIGNUP_CALLBACK_URL=http://localhost:1717/OauthRedirect
             - sf org create scratch {{scratchSource}} --alias sfdt-ci --duration-days 1 --set-default --wait 20
             - sf project deploy start --target-org sfdt-ci --wait 30
             - sf apex run test --target-org sfdt-ci --test-level RunLocalTests --code-coverage --result-format human --wait 30

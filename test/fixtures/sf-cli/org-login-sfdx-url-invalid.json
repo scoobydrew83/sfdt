@@ -1,0 +1,12 @@
+{
+  "name": "INVALID_SFDX_AUTH_URL",
+  "message": "Invalid SFDX authorization URL. Must be in the format \"force://<clientId>:<clientSecret>:<refreshToken>@<instanceUrl>\". Note that the \"instanceUrl\" inside the SFDX authorization URL doesn\\'t include the protocol (\"https://\"). Run \"org display --target-org\" on an org to see an example of an SFDX authorization URL.",
+  "exitCode": 1,
+  "context": "LoginSfdxUrl",
+  "stack": "<stack trace removed: local install paths>",
+  "cause": "undefined",
+  "warnings": [],
+  "code": "INVALID_SFDX_AUTH_URL",
+  "status": 1,
+  "commandName": "LoginSfdxUrl"
+}

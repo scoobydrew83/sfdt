@@ -11,6 +11,7 @@ import {
   ACTION_REF,
   authSecretsDoc,
   authSecretNames,
+  authWarnings,
   injectBlock,
   loadPartial,
   commentBlock,
@@ -26,6 +27,8 @@ import {
   ACTION_RUNNER_TYPES,
 } from '../lib/ci-capabilities.js';
 import { detectLwcTests } from '../lib/lwc-test.js';
+import { runCiDoctor, formatCiDoctorReport } from '../lib/ci-doctor.js';
+import { emitJson, emitJsonError } from '../lib/output.js';
 
 /**
  * Values that land in a shell command or a bare YAML scalar in the pipeline we
@@ -136,7 +139,9 @@ export async function generateCi(options) {
   const orgMissing = !org;
   if (orgMissing) org = 'YOUR_ORG_ALIAS';
 
-  const auth = String(options.auth || config?.ci?.authMethod || 'sfdx-url').toLowerCase();
+  // JWT is the default: it stores no refresh token, so Refresh Token Rotation
+  // cannot invalidate the CI secret. sfdx-url stays available, with a warning.
+  const auth = String(options.auth || config?.ci?.authMethod || 'jwt').toLowerCase();
   if (!AUTH_METHODS.includes(auth)) {
     throw new Error(`--auth must be one of: ${AUTH_METHODS.join(', ')}`);
   }
@@ -277,18 +282,23 @@ export async function generateCi(options) {
   vars.prCommentArg = options.prComment ? ',"--pr-comment"' : '';
   const content = interpolate(template, vars);
 
-  return { provider, type, auth, runner, content, orgMissing, org };
+  return { provider, type, auth, runner, content, orgMissing, org, warnings: authWarnings(auth) };
 }
 
 async function runCiInit(options) {
   const jsonMode = !!options.json;
   try {
     const result = await generateCi(options);
-    const { provider, type, auth, content, orgMissing } = result;
+    const { provider, type, auth, content, orgMissing, warnings } = result;
 
     if (options.print) {
-      if (!jsonMode) process.stdout.write(content + '\n');
-      else process.stdout.write(JSON.stringify({ ok: true, provider, type, printed: true, content }, null, 2) + '\n');
+      if (!jsonMode) {
+        process.stdout.write(content + '\n');
+        // stderr, so the printed pipeline stays clean when redirected to a file.
+        for (const w of warnings) process.stderr.write(`Warning: ${w}\n`);
+      } else {
+        process.stdout.write(JSON.stringify({ ok: true, provider, type, printed: true, content, warnings }, null, 2) + '\n');
+      }
       return;
     }
 
@@ -300,9 +310,10 @@ async function runCiInit(options) {
     await fs.writeFile(outFile, content, 'utf-8');
 
     if (jsonMode) {
-      process.stdout.write(JSON.stringify({ ok: true, provider, type, outFile }, null, 2) + '\n');
+      process.stdout.write(JSON.stringify({ ok: true, provider, type, outFile, warnings }, null, 2) + '\n');
     } else {
       print.success(`Wrote ${provider} ${type} CI template to ${outFile}`);
+      for (const w of warnings) print.warning(w);
       if (orgMissing) print.warning('No org alias resolved — edit the placeholder YOUR_ORG_ALIAS in the file.');
       if (provider !== 'github') {
         print.info(`Merge this into your ${provider} pipeline configuration (it is a standalone fragment).`);
@@ -323,6 +334,25 @@ async function runCiInit(options) {
   }
 }
 
+async function runCiDoctorCommand(options) {
+  try {
+    const auth = options.auth ? String(options.auth).toLowerCase() : undefined;
+    if (auth && !AUTH_METHODS.includes(auth)) {
+      throw new Error(`--auth must be one of: ${AUTH_METHODS.join(', ')}`);
+    }
+    const report = await runCiDoctor({ auth, cert: options.cert, login: options.login !== false });
+    if (options.json) emitJson(report);
+    else console.log(formatCiDoctorReport(report));
+    if (!report.ok) process.exitCode = 1;
+  } catch (err) {
+    if (options.json) emitJsonError(err);
+    else {
+      print.error(`ci doctor failed: ${err.message}`);
+      process.exitCode = resolveExitCode(err);
+    }
+  }
+}
+
 export function registerCiCommand(program) {
   const ci = program.command('ci').description('Generate CI/CD pipeline templates (monitoring, smart deploy, release, scratch-org CI)');
 
@@ -331,7 +361,7 @@ export function registerCiCommand(program) {
     .description('Generate a ready-to-use CI workflow for a provider')
     .requiredOption('--provider <name>', `CI provider: ${PROVIDERS.join(' | ')}`)
     .option('--type <type>', `Workflow type: ${TYPES.join(' | ')}`, 'monitor')
-    .option('--auth <method>', `Org authentication: ${AUTH_METHODS.join(' | ')} (default: config ci.authMethod or sfdx-url)`)
+    .option('--auth <method>', `Org authentication: ${AUTH_METHODS.join(' | ')} (default: config ci.authMethod or jwt; sfdx-url warns about Refresh Token Rotation)`)
     .option('--runner <name>', `CLI runner: ${RUNNERS.join(' | ')} (docker = official sfdt image, gitlab/bitbucket; action = the ${ACTION_REF} composite action, github)`)
     .option('--cron <expr>', 'Cron schedule for monitoring workflows', '0 6 * * *')
     .option('--org <alias>', 'Target org alias (Dev Hub alias for --type scratch; defaults to config.defaultOrg)')
@@ -348,6 +378,18 @@ export function registerCiCommand(program) {
     .option('--force', 'Overwrite an existing file')
     .option('--json', 'Emit the result as JSON')
     .action((options) => runCiInit(options));
+
+  ci
+    .command('doctor')
+    .description(
+      'Check the CI sign-in: the stored secret still signs in; flags SFDX auth URL secrets, JWT certificate expiry, ' +
+        'External Client App Dev Hub variables, the Salesforce CLI Node floor and unsigned-plugin trust prompts',
+    )
+    .option('--auth <method>', `Check only this auth method's secret: ${AUTH_METHODS.join(' | ')} (default: every secret found)`)
+    .option('--cert <file>', 'JWT certificate (PEM) uploaded to the app: checks its expiry and that it matches SFDX_JWT_SECRET_KEY')
+    .option('--no-login', 'Skip the sign-in attempt (static checks only)')
+    .option('--json', 'Emit the result as JSON')
+    .action((options) => runCiDoctorCommand(options));
 
   return ci;
 }
