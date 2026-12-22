@@ -161,13 +161,20 @@
           "required": false,
           "default": null,
           "description": "Send the deploy success/failure notification through the configured channels (smart and standard manifest deploys)"
+        },
+        {
+          "flags": "--json",
+          "name": "json",
+          "required": false,
+          "default": null,
+          "description": "With --smart: print the outcome (delta, test level, production flag, validation job id, quick-deploy command) as one JSON envelope on stdout"
         }
       ],
       "subcommands": [],
       "mutating": true,
       "requiresProject": true,
       "requiresOrg": true,
-      "supportsJson": false,
+      "supportsJson": true,
       "docsCategory": "core",
       "surfaces": {
         "cli": true,

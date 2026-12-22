@@ -3,6 +3,7 @@ import { spawn, execFile, type ChildProcess } from 'node:child_process';
 import * as http from 'node:http';
 import { parseLaunchToken, dashboardPageUrl, themeQueryFromKind } from './lib/dashboard-url.js';
 import { findPortOwner, isRecognizedSfdtServer, killPid, type Exec } from './lib/port.js';
+import { planSpawn } from './lib/spawn-command.js';
 
 /** Shell-free command runner (no string interpolation) for the port helpers. */
 const exec: Exec = (cmd, args) =>
@@ -120,12 +121,21 @@ export class DashboardController {
   private spawnAndWait(port: number, timeoutMs = 15000): Promise<'ok' | 'busy' | 'failed'> {
     return new Promise((resolve) => {
       // --no-open: we render the GUI in the webview, not an external browser.
-      const child = spawn(this.cliPath(), ['ui', '--no-open'], {
-        cwd: this.cwd(),
-        env: { ...process.env },
-        shell: false,
-        detached: false,
-      });
+      // planSpawn runs npm's Windows .cmd shim as node + entry point, without a shell.
+      let child: ChildProcess;
+      try {
+        const plan = planSpawn(this.cliPath(), ['ui', '--no-open']);
+        child = spawn(plan.command, plan.args, {
+          cwd: this.cwd(),
+          env: { ...process.env },
+          shell: false,
+          detached: false,
+          windowsVerbatimArguments: plan.windowsVerbatimArguments,
+        });
+      } catch {
+        resolve('failed');
+        return;
+      }
       this.server = child;
       this.launchToken = undefined;
       let stderr = '';

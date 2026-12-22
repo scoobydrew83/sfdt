@@ -1,0 +1,174 @@
+{
+  "status": 0,
+  "result": {
+    "checkOnly": true,
+    "completedDate": "2026-12-21T03:42:31.000Z",
+    "createdBy": "<scrubbed-createdBy>",
+    "createdByName": "<scrubbed-createdByName>",
+    "createdDate": "2026-12-21T03:42:30.000Z",
+    "details": {
+      "componentSuccesses": [
+        {
+          "changed": true,
+          "componentType": "ApexClass",
+          "created": false,
+          "createdDate": "2026-12-21T03:42:31.000Z",
+          "deleted": false,
+          "fileName": "classes/N1FixA.cls",
+          "fullName": "N1FixA",
+          "id": "<id>",
+          "success": true
+        },
+        {
+          "changed": false,
+          "componentType": "ApexClass",
+          "created": false,
+          "createdDate": "2026-12-21T03:42:31.000Z",
+          "deleted": false,
+          "fileName": "classes/N1FixATest.cls",
+          "fullName": "N1FixATest",
+          "id": "<id>",
+          "success": true
+        },
+        {
+          "changed": true,
+          "componentType": "ApexClass",
+          "created": false,
+          "createdDate": "2026-12-21T03:42:31.000Z",
+          "deleted": false,
+          "fileName": "classes/N1FixB.cls",
+          "fullName": "N1FixB",
+          "id": "<id>",
+          "success": true
+        },
+        {
+          "changed": true,
+          "componentType": "",
+          "created": false,
+          "createdDate": "2026-12-21T03:42:31.000Z",
+          "deleted": false,
+          "fileName": "package.xml",
+          "fullName": "package.xml",
+          "success": true
+        }
+      ],
+      "runTestResult": {
+        "codeCoverage": [
+          {
+            "id": "<id>",
+            "locationsCovered": {
+              "column": "0",
+              "line": "1",
+              "numExecutions": "0",
+              "time": "-1.0"
+            },
+            "name": "N1FixB",
+            "namespace": null,
+            "numLocations": 1,
+            "numLocationsNotCovered": 0,
+            "type": "Class",
+            "dmlInfo": [],
+            "locationsNotCovered": [],
+            "methodInfo": [],
+            "soqlInfo": [],
+            "soslInfo": []
+          },
+          {
+            "id": "<id>",
+            "locationsCovered": {
+              "column": "0",
+              "line": "1",
+              "numExecutions": "0",
+              "time": "-1.0"
+            },
+            "name": "N1FixA",
+            "namespace": null,
+            "numLocations": 1,
+            "numLocationsNotCovered": 0,
+            "type": "Class",
+            "dmlInfo": [],
+            "locationsNotCovered": [],
+            "methodInfo": [],
+            "soqlInfo": [],
+            "soslInfo": []
+          }
+        ],
+        "numFailures": 0,
+        "numTestsRun": 1,
+        "successes": [
+          {
+            "id": "<id>",
+            "methodName": "says",
+            "name": "N1FixATest",
+            "namespace": null,
+            "time": 35
+          }
+        ],
+        "totalTime": 52,
+        "codeCoverageWarnings": [],
+        "failures": [],
+        "flowCoverage": [],
+        "flowCoverageWarnings": []
+      },
+      "componentFailures": []
+    },
+    "done": true,
+    "id": "0Af000000000001AAA",
+    "ignoreWarnings": false,
+    "lastModifiedDate": "2026-12-21T03:42:31.000Z",
+    "numberComponentErrors": 0,
+    "numberComponentsDeployed": 3,
+    "numberComponentsTotal": 3,
+    "numberFiles": "8",
+    "numberTestErrors": 0,
+    "numberTestsCompleted": 1,
+    "numberTestsTotal": 1,
+    "rollbackOnError": true,
+    "runTestsEnabled": true,
+    "startDate": "2026-12-21T03:42:30.000Z",
+    "status": "Succeeded",
+    "success": true,
+    "zipSize": "1113",
+    "deployExtensionResults": [],
+    "files": [
+      {
+        "fullName": "N1FixA",
+        "type": "ApexClass",
+        "state": "Changed",
+        "filePath": "/example-project/force-app/main/default/classes/N1FixA.cls"
+      },
+      {
+        "fullName": "N1FixA",
+        "type": "ApexClass",
+        "state": "Changed",
+        "filePath": "/example-project/force-app/main/default/classes/N1FixA.cls-meta.xml"
+      },
+      {
+        "fullName": "N1FixATest",
+        "type": "ApexClass",
+        "state": "Unchanged",
+        "filePath": "/example-project/force-app/main/default/classes/N1FixATest.cls"
+      },
+      {
+        "fullName": "N1FixATest",
+        "type": "ApexClass",
+        "state": "Unchanged",
+        "filePath": "/example-project/force-app/main/default/classes/N1FixATest.cls-meta.xml"
+      },
+      {
+        "fullName": "N1FixB",
+        "type": "ApexClass",
+        "state": "Changed",
+        "filePath": "/example-project/force-app/main/default/classes/N1FixB.cls"
+      },
+      {
+        "fullName": "N1FixB",
+        "type": "ApexClass",
+        "state": "Changed",
+        "filePath": "/example-project/force-app/main/default/classes/N1FixB.cls-meta.xml"
+      }
+    ],
+    "deployUrl": "<deploy-url>"
+  },
+  "warnings": []
+}

@@ -132,7 +132,8 @@ export const COMMAND_GROUPS: CommandGroup[] = [
       { id: 'backup', label: 'Backup Metadata', detail: 'Retrieve a full metadata backup', args: ['monitor', 'backup'], destructive: true, icon: 'archive' },
       { id: 'scan', label: 'Scan Inventory', detail: 'Fetch the org metadata inventory', args: ['scan'], refreshes: 'scan', icon: 'search' },
       { id: 'drift', label: 'Detect Drift', detail: 'Compare local source against the org', args: ['drift'], refreshes: 'drift', icon: 'git-compare' },
-      { id: 'doctor', label: 'Doctor', detail: 'Diagnose the browser-extension bridge stack (expects `sfdt ui` to be running)', args: ['doctor'], noOrg: true, icon: 'verified' },
+      { id: 'doctor', label: 'Doctor', detail: 'Diagnose the local environment: sf, node, git, sfdt config, AI provider and org reachability', args: ['doctor', '--core'], noOrg: true, icon: 'verified' },
+      { id: 'doctor-extension', label: 'Doctor: Browser-Extension Bridge', detail: 'Check the Chrome extension stack: bridge, native host, feature flags, telemetry (expects `sfdt ui` to be running)', args: ['doctor', '--extension'], noOrg: true, icon: 'plug' },
     ],
   },
   {
@@ -144,7 +145,7 @@ export const COMMAND_GROUPS: CommandGroup[] = [
       { id: 'quality', label: 'Quality Analysis', detail: 'Analyze Apex test quality', args: ['quality'], noOrg: true, icon: 'beaker' },
       { id: 'test', label: 'Run Tests', detail: 'Run Apex tests', args: ['test'], icon: 'beaker' },
       { id: 'test-lwc', label: 'Run LWC Tests', detail: 'Run the project\'s LWC (Jest) unit tests locally', args: ['test', '--lwc'], noOrg: true, icon: 'beaker' },
-      { id: 'agent-test', label: 'Agent Test (Agentforce)', detail: 'Run an Agentforce agent test as a CI gate (sf agent test run) — append the AiEvaluationDefinition API name', args: ['agent-test', '--spec'], argsIncomplete: true, icon: 'hubot' },
+      { id: 'agent-test', label: 'Agent Test (Agentforce)', detail: 'Run an Agentforce agent test as a CI gate (sf agent test run) — append the AiEvaluationDefinition or AiTestingDefinition API name', args: ['agent-test', '--spec'], argsIncomplete: true, icon: 'hubot' },
       { id: 'coverage', label: 'Code Coverage', detail: 'Report Apex code coverage (org-wide + per-class)', args: ['coverage'], icon: 'shield' },
       {
         id: 'apex', label: 'Apex Observability', detail: 'Trace flags, debug logs, Anonymous Apex', icon: 'debug',

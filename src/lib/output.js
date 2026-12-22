@@ -1,6 +1,7 @@
 import chalk from 'chalk';
 import ora from 'ora';
 import { resolveExitCode } from './exit-codes.js';
+import { escapeControlCharsInJson } from './control-chars.js';
 
 const SPLASH_INDIGO = '#4F46E5';
 const SPLASH_VIOLET = '#7C3AED';
@@ -96,6 +97,17 @@ export const print = {
 };
 
 /**
+ * Write one envelope on stdout. No control character of a value is written raw (a
+ * value may come from an org or from another program, and stdout may be a
+ * terminal): the ones JSON.stringify leaves as they are become `\uNNNN` escapes,
+ * which a JSON parser reads back as the same characters. The line breaks between
+ * the lines of the indented document are the only raw control characters in it.
+ */
+function writeEnvelope(envelope) {
+  process.stdout.write(escapeControlCharsInJson(JSON.stringify(envelope, null, 2)) + '\n');
+}
+
+/**
  * Emit a successful command result as an sf-native JSON envelope on stdout.
  *
  * Matches the Salesforce CLI (`sf`) convention so `sfdt`/`sf sfdt` output
@@ -107,7 +119,7 @@ export const print = {
  * @param {string[]} [opts.warnings=[]] - Non-fatal warnings to surface.
  */
 export function emitJson(result, { warnings = [] } = {}) {
-  process.stdout.write(JSON.stringify({ status: 0, result, warnings }, null, 2) + '\n');
+  writeEnvelope({ status: 0, result, warnings });
 }
 
 /**
@@ -120,9 +132,11 @@ export function emitJson(result, { warnings = [] } = {}) {
  * @param {string[]} [opts.warnings=[]] - Non-fatal warnings to surface.
  * @param {object} [opts.data] - Optional structured error context (sf-idiomatic
  *   `data` field), e.g. domain fields a command wants to preserve on failure.
+ * @param {number} [opts.exitCode] - An exit code the command already resolved
+ *   (so `--json` exits as the run without it does); otherwise resolved from `err`.
  */
-export function emitJsonError(err, { warnings = [], data } = {}) {
-  const code = resolveExitCode(err);
+export function emitJsonError(err, { warnings = [], data, exitCode } = {}) {
+  const code = Number.isInteger(exitCode) && exitCode > 0 ? exitCode : resolveExitCode(err);
   const envelope = {
     status: code,
     name: err?.name ?? 'Error',
@@ -131,8 +145,26 @@ export function emitJsonError(err, { warnings = [], data } = {}) {
     warnings,
   };
   if (data !== undefined) envelope.data = data;
-  process.stdout.write(JSON.stringify(envelope, null, 2) + '\n');
+  writeEnvelope(envelope);
   process.exitCode = code;
+}
+
+/**
+ * Run `fn` with console.log going to stderr, so a `--json` run of a command that
+ * prints progress keeps stdout for its one envelope. Restores console.log after.
+ *
+ * @template T
+ * @param {() => Promise<T>} fn
+ * @returns {Promise<T>}
+ */
+export async function withConsoleOnStderr(fn) {
+  const log = console.log;
+  console.log = (...args) => console.error(...args);
+  try {
+    return await fn();
+  } finally {
+    console.log = log;
+  }
 }
 
 /**

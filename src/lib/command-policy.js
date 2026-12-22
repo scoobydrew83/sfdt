@@ -58,7 +58,7 @@ export const COMMAND_POLICY = {
     mutating: true,
     requiresProject: true,
     requiresOrg: true,
-    supportsJson: false,
+    supportsJson: true, // --json with --smart
     docsCategory: 'core',
     surfaces: { gui: true, vscode: true, chrome: false },
     mcpTools: {

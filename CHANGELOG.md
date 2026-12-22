@@ -7,8 +7,123 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **VS Code extension: Smart Deploy reads `sfdt deploy --smart --dry-run --json` and promotes the
+  validated job** (U176, U177). The preview reads the CLI's envelope instead of printed lines.
+  After a validation against production passes, **Deploy now** runs `sf project deploy quick
+  --job-id <id> --target-org <org>` behind the same modal confirmation, which names the job id,
+  instead of `sfdt deploy --smart` with its tests again.
+- **VS Code extension: every release goes to Open VSX** (U175). `vscode-release.yml` checks
+  `VSCE_PAT` and `OVSX_PAT` before publishing anything and fails when either is missing; Open VSX
+  is no longer skipped when its token is unset. The token reaches `ovsx` through its environment
+  variable instead of the command line.
+- **VS Code extension: Doctor runs `sfdt doctor --core`** (U186). The extension-stack group is a
+  separate entry, **SFDT: Run Doctor (browser-extension bridge)** (`sfdt doctor --extension`),
+  which expects `sfdt ui` to be running.
+- **VS Code extension: needs VS Code 1.129 or later** (U170). `engines.vscode` moves from
+  `^1.80.0` to `^1.129.0`, the floor of the Salesforce Extension Pack, with `@types/vscode`
+  `~1.125.0` (the newest typings not newer than that floor).
+
 ### Added
 
+- **VS Code extension: the sfdt MCP server in chat** (G13). The extension registers
+  `sfdt mcp start` through VS Code's MCP server definition provider API. It is offered only when
+  the first workspace folder is a Salesforce DX project or inside one, starts in that project and
+  is pinned to it with `SFDT_MCP_PROJECT_ROOTS`, so it serves that project only; with no folder
+  open, or a project only in a subfolder of the workspace folder, no server is offered.
+- **`sf doctor` checks from the sf plugin** (G13). `@sfdt/plugin` declares the
+  `sf-doctor-@sfdt/plugin` hook: `sf doctor` (and `sf doctor --plugin @sfdt/plugin`) runs the
+  bundled `sfdt doctor --core --json` and reports each check as `sfdt: <check>`, with the fix of
+  every warning or failure as a suggestion.
+- **`sfdt deploy --smart --json`** (U176): the outcome as one sf-style JSON envelope on stdout
+  (delta counts, test level, production flag, validation job id, `sf` command, quick-deploy
+  command); progress lines go to stderr. A run in which the `sf` call failed is an error envelope
+  with the same object in `data`; a failed preflight script gives `data` with only `ok`, `org` and
+  `failure`, and an error thrown before `sf` runs (a failed git command, for example) gives no
+  `data`. A validation that `--json` accepts exits with the same code as without it (an unknown org
+  alias is 2 in both). A real deploy can differ: unless `sf` exited with 2, sfdt exits with 3 when
+  the error text of the failed `sf` call matches one of its connection or sign-in patterns, and
+  that text holds `sf`'s output only where sfdt captured it (with `--json` or `--ai-fix`), so the
+  same failure can exit with 1 without them. With `--json`, `--ai-fix` and `--ai-deps` need
+  `--agent`, so the AI runs without a terminal and its output stays off stdout.
+- **Smart validation keeps its job id and offers a quick deploy** (U006). `sfdt deploy --smart
+  --dry-run` runs `sf project deploy validate --json` and reads the job id from the result
+  (`result.id`, or else `data.deployId`, where a failed `sf project deploy validate` puts it)
+  instead of the lines `sf` prints. After a validation against production that passed with tests it
+  prints `sf project deploy quick --job-id <id> --target-org <org>`. A validation no longer streams
+  `sf`'s own progress output, on either path (`sf project deploy validate` when tests run, `sf
+  project deploy start --dry-run` for a `NoTestRun` check): sfdt prints its summary and these parts
+  of the `sf` JSON instead: each file `sf` validated, one line each with its state, type, name and
+  path (**Validated Source**, not listed when `sf` reports the job as `Failed`), and each deleted
+  file (**Deleted Source**), every file, never cut; each component failure with its type, name,
+  problem and line:column; each test failure with its message and stack trace; coverage warnings;
+  the test summary; pre- and post-deploy operations, notifications and deploy extensions; `sf`'s
+  warnings and "Try this" suggestions; the deploy URL. Not shown: `sf`'s live stage display, what
+  `sf` prints only with `--verbose` (each passing test, the coverage of each class, the metadata
+  replacements table), and `sf`'s closing lines, which sfdt replaces with its own. A failed `sf
+  project deploy validate` returns only its message and job id as JSON (no component type, stack
+  traces, test summary, deleted files or deploy URL), so sfdt prints that message and the `sf
+  project deploy report --job-id <id>` command that shows each failure. These lines, except `sf`'s
+  message, are in the `--json` envelope as `report` (the message is in `failure`, and what the
+  lines are built from in `details`) and in the VS Code **SFDT Results** channel; after a failed
+  validation or `--json` run they are, with the message, in the input of `--ai-fix`, where a prompt
+  that takes only the first 12,000 characters now ends with a line that says how many were left
+  out. `sfdt deploy --smart --json` also carries the warning that `--tag` and `--create-pr` are
+  ignored with `--smart` in the envelope's `warnings`. A control character in what `sf` reports (an
+  escape sequence, a carriage return, a bell, a line break in a file name or path, a C1 character,
+  a line separator, a bidirectional override) is never raw in a line sfdt prints: it is shown in a
+  visible form (`\x1b`, `\r`, `\n`, `\u202e`), and a one-value field stays on one line. Three
+  things are not shown that way: a line break between the lines of a message stays a line break,
+  the white space around each of its lines is dropped, and a colour code in `sf`'s own stderr or
+  captured output is dropped. In the envelope's `report`, every line after the first of a message
+  or stack trace is indented by four spaces, and sfdt writes its own lines with none or two before
+  their text (a list item goes on with a value `sf` sent, kept as sent, so one that starts with two
+  spaces or more is as deep); the terminal, and stderr in a `--json` run, show each of these lines
+  two spaces deeper. `sf`'s own stderr, which sfdt passes on, keeps its lines and gets no indent,
+  and the envelope's `failure` is cleaned the same way, without the indent. A real smart deploy
+  without `--json` and without `--ai-fix` prints none of these lines: `sf` writes to the terminal
+  itself. The envelope's `details` keeps every text exactly as `sf` sent it (a text `sf` did not
+  send, sent empty or sent as white space only is `null`; a warning, a suggestion, a coverage
+  warning's message or a deploy extension's type that is such a text leaves its entry out). (Two
+  texts in `details` are derived, and each has `sf`'s own beside it: the `problem` of a failure
+  read from `sf`'s failed `files`, as happens when `sf` sent no failure in
+  `details.componentFailures`, is `sf`'s `error` without the ` (line:column)` at its end that names
+  the file's own line and column (whole numbers), and `error` holds it as sent; a test failure's
+  `name` is class.method (the one of the two `sf` sent when it sent only one, `null` when it sent
+  neither), and `className` and `methodName` hold the two as sent.) `sf`'s message and error
+  message are printed behind `sf: `, a warning behind `sf warning: ` and a coverage warning behind
+  `sf coverage warning: `, so their first line starts with that label and not with `sf`'s words.
+  The envelope itself, like every sf-style envelope sfdt writes from now on, is written with DEL,
+  the C1 characters, the line and paragraph separators and the bidirectional embeddings, overrides
+  and isolates (U+202A to U+202E, U+2066 to U+2069) as `\uNNNN` escapes (JSON already escapes the
+  C0 characters), so no value in the document holds a raw control character (the line breaks
+  between the document's own lines are the only ones in it) and a JSON parser reads the same values
+  as before. A file `sf` reports without a state is listed as `Unknown` with the validated files
+  and carried in `details.files` with `state: null`. `--ai-fix` gives the AI cleaned text, the
+  first of these that is not empty: `sf`'s captured output (only a real smart deploy without
+  `--json` captures it); else the lines sfdt printed for the failure (`sf`'s message and the
+  `report` lines) followed by `sf`'s stderr; only when all of those are empty, `sf`'s stdout; else
+  the error message of the failed call. In the write loop each later turn gets what the
+  re-validation before it printed, or the error message of that call when it printed nothing.
+  (`docs/USAGE.md` says what replaces a text that cleaning leaves empty.) A NUL in what `sf` wrote
+  used to fail the AI CLI's call, and the error printed the whole prompt. An error the AI step
+  throws (the call refused before the AI CLI starts: a NUL in the project's own prompt, for
+  example) is now one line, `The AI step of --ai-fix failed (<cause>); the deploy result is
+  unchanged.`, and a `--json` run also carries that line in `warnings`; `<cause>` is the error's
+  name and the first line of its message, that line cut after 120 characters or, for a NUL, before
+  the prompt the error quotes. An AI CLI that exits non-zero, is killed, cannot be started or is
+  given a prompt too long for one argument throws nothing: sfdt prints no line about it and adds
+  nothing to `warnings` (the write loop re-validates and, while the validation still fails, ends
+  with its `could not fix the errors within N turn(s)` line). An AI CLI that is not installed gives
+  the `AI features unavailable` line in place of the explanation, and in the write loop the `...
+  CLI is not installed or not in PATH` line at each turn. In every one of these cases the run keeps
+  the deploy's own exit code, and a `--json` run keeps its envelope with `data`. The error message
+  sfdt prints for a failed preflight script, for a failed git command (in a run without `--json`)
+  or for a pull request comment that could not be posted has its control characters shown too.
+- **VS Code extension: Agentforce Studio test definitions** (U173). The **▶ Run agent test**
+  CodeLens, the activation event and the input prompt cover `*.aiTestingDefinition-meta.xml` next
+  to `*.aiEvaluationDefinition-meta.xml`.
 - **`sfdt flow map`** (G19): one JSON view of when flows run. Record-triggered flows are grouped
   per object and timing with their trigger order, and unset or duplicate order values are flagged;
   schedule-triggered flows show their next run on the wall clock of the org's default time zone
@@ -40,8 +155,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   issues go down. The rule semantics are adapted from the BSD-3-Clause Code
   Analyzer Flow engine (see `THIRD_PARTY_NOTICES.md`).
 
+### Removed
+
+- **VS Code extension: the "▶ Run test class" CodeLens** (V20, DEC-23). The Salesforce Apex
+  extension puts its own Run Test lenses on the same classes and runs tests from the **Testing**
+  sidebar; use that for ad-hoc runs. **SFDT: Run This Test Class** stays in the command palette
+  (`sfdt test --class-names <name>` for the active editor, recorded in sfdt's test history).
+- **The Code Analyzer v4 (`sf scanner`) result shape in the dashboard and VS Code parsers** (U092,
+  U179, U172). Code Analyzer v4 was retired in August 2025 and `scripts/quality/code-analyzer.sh`
+  has only run v5 since 1.0, so the file-grouped `{ result: [{ fileName, violations }] }` shape
+  can only come from something else; it is now read as "no Code Analyzer result" (SKIPPED), never
+  as violations or a clean PASS. The dashboard reads the v5 `violations` shape and the skipped
+  marker. The VS Code extension, which only knew the v4 shape, now reads the v5 shape, on one line
+  or indented as the script prints it.
+
 ### Fixed
 
+- **VS Code extension: no shell on Windows** (U171). `sfdt`, `sf`, `git` and `npm` were started
+  through cmd.exe, so an org alias or class name holding `&`, `|` or `>` ran as a second command.
+  npm's `sfdt.cmd` shim now runs as `node` plus the CLI entry point; other batch files get every
+  argument double-quoted, and an argument with `"`, `%`, `!` or a line break is refused, with an
+  error message that says so. The embedded dashboard also starts on Windows again.
 - **`sfdt agent-test --help` names every git host `--pr-comment` posts on.** It said "via gh",
   but since 0.29.0 the comment goes to GitHub, GitLab, Azure DevOps or Bitbucket.
 

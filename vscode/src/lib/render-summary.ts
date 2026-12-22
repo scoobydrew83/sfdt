@@ -243,29 +243,41 @@ export interface QualityResult {
 
 // Strip ANSI color codes so chalk-colored CLI lines still match markers.
 
-/**
- * Shape a Salesforce Code Analyzer JSON payload (`sf scanner run --format
- * json` → `{ result: [{ fileName, violations }] }` or a bare file array, plus
- * the `{"status":"skipped", …}` marker emitted by
- * scripts/quality/code-analyzer.sh) into the quality-latest.json `data` shape.
- * Same contract the GUI applies to the same script output (gui-server
- * parseQualityLines). Returns null for anything else.
- */
-function shapeScannerJson(raw: unknown): QualityResult | null {
-  const obj = raw as { status?: string; _sfdt_unavailable?: string; reason?: string; result?: unknown } | null;
-  const skipped = !!obj && !Array.isArray(obj) && (obj.status === 'skipped' || !!obj._sfdt_unavailable);
-  const files = Array.isArray(obj?.result) ? obj.result : Array.isArray(raw) ? raw : null;
-  if (!files && !skipped) return null;
+interface AnalyzerViolation {
+  rule?: string;
+  severity?: number;
+  message?: string;
+  primaryLocationIndex?: number;
+  locations?: Array<{ file?: string; startLine?: number }>;
+}
 
-  const violations = (files ?? []).flatMap((file: { fileName?: string; violations?: Array<Record<string, unknown>> }) =>
-    (file.violations ?? []).map((v) => ({
-      file: file.fileName ?? '',
-      line: Number(v.line ?? 0),
-      rule: String(v.ruleName ?? v.rule ?? ''),
-      severity: Number(v.severity ?? 3),
+/**
+ * Shape a Salesforce Code Analyzer v5 result (`sf code-analyzer run`, JSON
+ * results format: `{ violations: [{ rule, severity, message,
+ * primaryLocationIndex, locations: [{ file, startLine }] }] }`), or the
+ * `{"status":"skipped", …}` marker scripts/quality/code-analyzer.sh prints
+ * when no scan ran, into the quality-latest.json `data` shape. Same contract
+ * the GUI applies to the same script output (gui-server parseQualityLines).
+ * Returns null for anything else.
+ */
+function shapeAnalyzerJson(raw: unknown): QualityResult | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const obj = raw as { status?: string; _sfdt_unavailable?: string; reason?: string; violations?: unknown };
+  const skipped = obj.status === 'skipped' || !!obj._sfdt_unavailable;
+  const list = Array.isArray(obj.violations) ? (obj.violations as AnalyzerViolation[]) : null;
+  if (!list && !skipped) return null;
+
+  const violations = (list ?? []).map((v) => {
+    const idx = Number.isInteger(v.primaryLocationIndex) ? (v.primaryLocationIndex as number) : 0;
+    const loc = (Array.isArray(v.locations) && (v.locations[idx] ?? v.locations[0])) || {};
+    return {
+      file: String(loc.file ?? ''),
+      line: Number(loc.startLine ?? 0),
+      rule: String(v.rule ?? ''),
+      severity: typeof v.severity === 'number' ? v.severity : 3,
       message: String(v.message ?? ''),
-    })),
-  );
+    };
+  });
   const summary = violations.reduce(
     (acc, v) => {
       if (v.severity === 1) acc.critical++;
@@ -276,22 +288,56 @@ function shapeScannerJson(raw: unknown): QualityResult | null {
     },
     { critical: 0, high: 0, medium: 0, low: 0 },
   );
-  // A skipped scan (scanner missing or crashed) must never read as a clean
+  // A skipped scan (analyzer missing or crashed) must never read as a clean
   // PASS — mirror the CLI/GUI guard.
   if (skipped) {
     return {
       status: 'SKIPPED',
       summary,
       violations,
-      unavailableMessage: obj?.reason ?? obj?._sfdt_unavailable ?? 'code scan skipped',
+      unavailableMessage: obj.reason ?? obj._sfdt_unavailable ?? 'code scan skipped',
     };
   }
   return { status: violations.length === 0 ? 'PASS' : 'FAIL', summary, violations };
 }
 
 /**
+ * JSON objects in captured output: each line that is one object, and each
+ * object printed indented from a line that is a bare `{` to its closing `}`
+ * (Code Analyzer v5 writes its results file indented).
+ */
+function jsonObjectsIn(lines: string[]): unknown[] {
+  const found: unknown[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const trimmed = lines[i].trim();
+    if (!trimmed.startsWith('{')) continue;
+    if (trimmed !== '{') {
+      try {
+        found.push(JSON.parse(trimmed));
+      } catch {
+        /* not a one-line object */
+      }
+      continue;
+    }
+    let buf = '';
+    for (let j = i; j < lines.length; j++) {
+      buf += `${lines[j]}\n`;
+      if (!lines[j].trim().startsWith('}')) continue;
+      try {
+        found.push(JSON.parse(buf));
+        i = j;
+        break;
+      } catch {
+        /* not closed yet */
+      }
+    }
+  }
+  return found;
+}
+
+/**
  * Parse the structured quality result out of raw `sfdt quality` output:
- * a scanner JSON line when the CLI surfaces one, else the CLI's own
+ * a Code Analyzer v5 result when the CLI surfaces one, else the CLI's own
  * "static violation scan was SKIPPED — <reason>" warning (quality.js), so a
  * skipped scan is never rendered as a clean success. Returns null when no
  * marker is present — the caller falls back to the generic renderer, never a
@@ -300,15 +346,9 @@ function shapeScannerJson(raw: unknown): QualityResult | null {
 export function parseQualityOutput(output: string): QualityResult | null {
   const text = stripAnsi(String(output ?? ''));
   let found: QualityResult | null = null;
-  for (const line of text.split('\n')) {
-    const trimmed = line.trim();
-    if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) continue;
-    try {
-      const shaped = shapeScannerJson(JSON.parse(trimmed));
-      if (shaped) found = shaped;
-    } catch {
-      // Not a JSON line — keep scanning.
-    }
+  for (const obj of jsonObjectsIn(text.split('\n'))) {
+    const shaped = shapeAnalyzerJson(obj);
+    if (shaped) found = shaped;
   }
   if (found) return found;
   const skip = text.match(/static violation scan was SKIPPED — ([^\n]+)/);

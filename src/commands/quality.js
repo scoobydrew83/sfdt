@@ -23,9 +23,10 @@ import {
 
 /**
  * Scan analyzer stdout for the "scan skipped" JSON marker emitted by
- * scripts/quality/code-analyzer.sh when the Salesforce Code Analyzer
- * (sf scanner) is not installed or its run failed. Returns the reason
- * string when found, or null when the output represents a real scan.
+ * scripts/quality/code-analyzer.sh when Salesforce Code Analyzer v5
+ * (`sf code-analyzer run`) is not installed, or its run failed or wrote no
+ * readable JSON. Returns the reason string when found, or null when the
+ * output represents a real scan.
  */
 export function detectSkippedScan(output) {
   for (const line of String(output || '').split('\n')) {

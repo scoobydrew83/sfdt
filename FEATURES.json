@@ -359,8 +359,8 @@
         "V20: npx vitest run -t \"V20:\" (for a test that lives in a workspace: npm run test -w <workspace> -- -t \"V20:\") runs at least one test and passes",
         "G13: npx vitest run -t \"G13:\" (for a test that lives in a workspace: npm run test -w <workspace> -- -t \"G13:\") runs at least one test and passes"
       ],
-      "passes": false,
-      "evidence": ""
+      "passes": true,
+      "evidence": "2026-12-22, branch claude/build-x6-vscode-currency, verified at 677fb2f8 by an independent verifier (round 7; all behaviour passed in round 5 at 928642f and the source is unchanged since apart from comments, rounds 6 and 7 checked wording only). Steps, vitest -t '<id>:' at the root: U170 2 passed; U171 7; U006 82; U176 14; U177 4; U092 3; U172 3; U179 1; U173 2; U175 2; U186 2; V20 2; G13 12. env -u SFDX_AUTH_URL npm test 7251 passed; npm run test:vscode 289 passed; npm run lint and check:all-contracts exit 0. Round 5 ran 92 --ai-fix runs and a 236-run sweep of the smart deploy output with a stand-in Salesforce CLI: no raw control character reached the terminal or the JSON document. No org check is needed for this item. Not checked: the Agentforce Vibes IDE (owner)."
     },
     {
       "id": "F-X7",

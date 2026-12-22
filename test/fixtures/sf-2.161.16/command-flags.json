@@ -230,6 +230,53 @@
     "options": {}
   },
   {
+    "id": "project:deploy:quick",
+    "plugin": "@salesforce/plugin-deploy-retrieve",
+    "flags": [
+      "api-version",
+      "async",
+      "concise",
+      "flags-dir",
+      "job-id",
+      "json",
+      "target-org",
+      "use-most-recent",
+      "verbose",
+      "wait"
+    ],
+    "options": {}
+  },
+  {
+    "id": "project:deploy:report",
+    "plugin": "@salesforce/plugin-deploy-retrieve",
+    "flags": [
+      "coverage-formatters",
+      "flags-dir",
+      "job-id",
+      "json",
+      "junit",
+      "results-dir",
+      "target-org",
+      "use-most-recent",
+      "wait"
+    ],
+    "options": {
+      "coverage-formatters": [
+        "clover",
+        "cobertura",
+        "html-spa",
+        "html",
+        "json",
+        "json-summary",
+        "lcovonly",
+        "none",
+        "teamcity",
+        "text",
+        "text-summary"
+      ]
+    }
+  },
+  {
     "id": "project:deploy:start",
     "plugin": "@salesforce/plugin-deploy-retrieve",
     "flags": [

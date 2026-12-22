@@ -77,7 +77,7 @@ The dist-tag is removed and the versions deprecated automatically when the PR cl
 ### Extension and VS Code (push to `main`)
 
 - `extension/package.json#version` changed → `extension.yml` tags `ext-vX.Y.Z`, attaches the zip to a GitHub Release, and uploads to the Chrome Web Store with `--auto-publish` (`CWS_*` secrets in the `extension-release` environment; validate them anytime with the manual `cws-verify` dispatch job — it uploads a **draft** only).
-- `vscode/package.json#version` changed → `vscode-release.yml` runs `vsce publish` (+ `ovsx publish` when `OVSX_PAT` is set), tags `vscode-vX.Y.Z`, attaches the `.vsix`. Needs `VSCE_PAT`.
+- `vscode/package.json#version` changed → `vscode-release.yml` runs `vsce publish` and `ovsx publish` (Open VSX, where VS Code forks such as Cursor, Windsurf and Agentforce Vibes IDE install from), tags `vscode-vX.Y.Z`, attaches the `.vsix`. Needs both `VSCE_PAT` and `OVSX_PAT`: the job checks them before publishing anything and fails when either is missing.
 
 ### Manual npm publish — RECOVERY ONLY
 
@@ -277,7 +277,7 @@ so merging to `master` is deploying.
 
 - Bump `vscode/package.json#version` + `vscode/CHANGELOG.md` (+ README if features/settings changed — the Marketplace re-renders it on publish).
 - Verify locally: `npm run lint -w vscode && npm run test:vscode && npm run build:vscode && npm run package:vscode`.
-- On merge to `main`, `vscode-release.yml` publishes to the Marketplace and Open VSX. Workspace selection is by **path** (`-w vscode`), never package name — the manifest name is unscoped. `VSCE_PAT` missing → manual `.vsix` upload at the publisher portal.
+- On merge to `main`, `vscode-release.yml` publishes to the Marketplace and Open VSX. Workspace selection is by **path** (`-w vscode`), never package name — the manifest name is unscoped. `VSCE_PAT` or `OVSX_PAT` missing → the job fails before publishing anything; add the secret and re-run it (or, as a last resort, upload the `.vsix` by hand at the Marketplace publisher portal and with `npx ovsx publish <file>.vsix`).
 
 ### sf plugin (`@sfdt/plugin`)
 

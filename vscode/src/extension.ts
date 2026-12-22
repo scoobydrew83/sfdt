@@ -1,13 +1,23 @@
 import * as vscode from 'vscode';
-import { spawn } from 'node:child_process';
 import * as path from 'node:path';
 import * as fs from 'node:fs';
 import { COMMAND_GROUPS, flattenCommands, findCommand, docsUrlFor, type CommandEntry } from './lib/commands.js';
-import { specNameFromFile, AGENT_TEST_GLOB } from './lib/agent-test-spec.js';
-import { isApexTestClass, classNameFromFile, APEX_CLASS_GLOB } from './lib/apex-test-detect.js';
+import { specNameFromFile, AGENT_TEST_PROMPT } from './lib/agent-test-spec.js';
+import { isApexTestClass, classNameFromFile, RUN_TEST_CLASS_HINT } from './lib/apex-test-detect.js';
+import { CODELENS_SPECS } from './lib/codelens.js';
 import { buildTerminalCommand } from './lib/terminal.js';
 import { runSfdtForResult, captureSfdt } from './lib/run-json.js';
-import { parseSmartDeployOutput, summaryLines, isValidationJobId, buildQuickDeployCommand } from './lib/smart-deploy-output.js';
+import { captureOutput } from './lib/capture.js';
+import {
+  SMART_DEPLOY_PREVIEW_ARGS,
+  readSmartDeployJson,
+  summaryLines,
+  deployActionFor,
+  isValidationJobId,
+  buildQuickDeployCommand,
+  type DeployAction,
+} from './lib/smart-deploy-output.js';
+import { MCP_PROVIDER_ID, mcpServerSpec } from './lib/mcp-provider.js';
 import { renderSummary, nativeSpecFor, type NativeCommandSpec, type QualityResult } from './lib/render-summary.js';
 import { qualityFromRun, qualityFromSnapshot, qualityToDiagnostics, groupByFile, type DiagnosticEntry } from './lib/diagnostics.js';
 import { buildStatusTree } from './lib/status.js';
@@ -53,21 +63,23 @@ function workspaceRoot(): string | undefined {
   return vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
 }
 
-/** Capture stdout from an arbitrary command (sf, git, npm). Never throws. */
+/** The planSpawn refusals already shown, so a periodic refresh does not repeat one. */
+const shownRefusals = new Set<string>();
+
+/**
+ * Capture stdout from an arbitrary command (sf, git, npm). Never throws. No
+ * shell (see captureOutput); a command it refuses to run (an argument cmd.exe
+ * would expand) is shown as an error message instead of reading as no output.
+ */
 function capture(cmd: string, args: string[], cwd?: string, timeoutMs = 8000): Promise<string> {
-  return new Promise((resolve) => {
-    let out = '';
-    let done = false;
-    const finish = (v: string) => { if (!done) { done = true; resolve(v); } };
-    try {
-      const child = spawn(cmd, args, { cwd, env: { ...process.env }, shell: process.platform === 'win32' });
-      const timer = setTimeout(() => { child.kill(); finish(''); }, timeoutMs);
-      child.stdout?.on('data', (d) => (out += d.toString()));
-      child.on('error', () => { clearTimeout(timer); finish(''); });
-      child.on('close', () => { clearTimeout(timer); finish(out); });
-    } catch {
-      finish('');
-    }
+  return captureOutput(cmd, args, {
+    cwd,
+    timeoutMs,
+    onRefused: (message) => {
+      if (shownRefusals.has(message)) return;
+      shownRefusals.add(message);
+      void vscode.window.showErrorMessage(`SFDT: ${message}`);
+    },
   });
 }
 
@@ -216,24 +228,23 @@ export function activate(context: vscode.ExtensionContext): void {
   };
 
   // ── Smart deploy: validate & review, then optionally execute ──
-  // `sfdt deploy` has no --json, so the dry-run output is captured and parsed
-  // by the vscode-free smart-deploy-output module (thin UI: the CLI computes
-  // the delta/test level; the extension only reads what it printed).
-  const smartDeployExecute = async (production: boolean, orgName: string) => {
-    const message = production
-      ? `⚠ PRODUCTION DEPLOY — this will deploy to "${orgName}", which the validation flagged as a PRODUCTION org.`
-      : `Deploy the validated smart delta to "${orgName}"?`;
-    const detail = production
-      ? 'This immediately modifies a production Salesforce org. Local tests will run. Are you absolutely sure?'
-      : 'Runs `sfdt deploy --smart` in the integrated terminal so you can watch the deployment stream.';
-    const confirmLabel = production ? 'Deploy to PRODUCTION' : 'Deploy';
-    const picked = await vscode.window.showWarningMessage(message, { modal: true, detail }, confirmLabel);
-    if (picked !== confirmLabel) return;
-    runInTerminal(['deploy', '--smart']);
+  // `sfdt deploy --smart --dry-run --json` prints the outcome as one envelope;
+  // the vscode-free smart-deploy-output module reads it and decides what
+  // "Deploy now" runs (thin UI: the CLI computes the delta, test level and
+  // whether the validated job can be quick-deployed).
+  const smartDeployExecute = async (action: DeployAction) => {
+    const picked = await vscode.window.showWarningMessage(
+      action.message,
+      { modal: true, detail: action.detail },
+      action.confirmLabel,
+    );
+    if (picked !== action.confirmLabel) return;
+    if (action.kind === 'quick') sendToTerminal(action.command);
+    else runInTerminal(action.args);
   };
 
   const smartDeployPreview = async (): Promise<void> => {
-    const args = ['deploy', '--smart', '--dry-run'];
+    const args = SMART_DEPLOY_PREVIEW_ARGS;
     // Production validations always run the full local test suite and
     // routinely exceed run-json's 10-minute default, so the timeout is
     // user-configurable (0 = unlimited) and the progress notification is
@@ -258,8 +269,12 @@ export function activate(context: vscode.ExtensionContext): void {
       },
     );
     const raw = [cap.stdout, cap.stderr].filter((s) => s && s.trim()).join('\n');
+    const read = readSmartDeployJson(cap.stdout);
     results.appendLine('');
     results.appendLine(`═══ ${new Date().toISOString()} · sfdt ${args.join(' ')} ═══`);
+    // What sf reported (failures with line:column, test failures, warnings), as
+    // the CLI prints it, before the raw output.
+    if (read.kind === 'summary') for (const line of read.summary.report) results.appendLine(line);
     results.appendLine(raw || '(no output)');
     results.show(true);
     if (cap.spawnError) {
@@ -278,7 +293,17 @@ export function activate(context: vscode.ExtensionContext): void {
       );
       return;
     }
-    const summary = parseSmartDeployOutput(raw);
+    if (read.kind === 'none') {
+      vscode.window.showErrorMessage(
+        'The sfdt CLI printed no JSON result for `sfdt deploy --smart --dry-run --json`. Update the sfdt CLI; see the SFDT Results channel.',
+      );
+      return;
+    }
+    if (read.kind === 'error') {
+      vscode.window.showErrorMessage(`Smart deploy: ${read.message}`);
+      return;
+    }
+    const summary = read.summary;
     if (summary.noChanges) {
       vscode.window.showInformationMessage('Smart deploy: no metadata changes detected between refs — nothing to deploy.');
       return;
@@ -286,11 +311,12 @@ export function activate(context: vscode.ExtensionContext): void {
     const lines = summaryLines(summary);
     const orgName = summary.org ?? defaultOrg() ?? 'the default org';
     const validated = summary.succeeded && !summary.failed && cap.code === 0;
+    const action = deployActionFor(summary, orgName);
     const items: vscode.QuickPickItem[] = [];
     if (validated) {
       items.push({
         label: summary.production ? '$(rocket) Deploy now — ⚠ PRODUCTION' : '$(rocket) Deploy now',
-        description: `sfdt deploy --smart → ${orgName}`,
+        description: action.description,
         detail: lines.join('  ·  '),
       });
     }
@@ -303,7 +329,7 @@ export function activate(context: vscode.ExtensionContext): void {
       : `Validation failed${summary.failureDetail ? ` — ${summary.failureDetail}` : ''} · see SFDT Results`;
     const pick = await vscode.window.showQuickPick(items, { placeHolder, ignoreFocusOut: true, matchOnDetail: true });
     if (!pick) return;
-    if (pick.label.startsWith('$(rocket)')) return smartDeployExecute(summary.production, orgName);
+    if (pick.label.startsWith('$(rocket)')) return smartDeployExecute(action);
     if (pick.label.startsWith('$(refresh)')) return smartDeployPreview();
   };
 
@@ -695,7 +721,7 @@ export function activate(context: vscode.ExtensionContext): void {
       if (!spec) {
         spec =
           (await vscode.window.showInputBox({
-            prompt: 'Agent test API name (AiEvaluationDefinition)',
+            prompt: AGENT_TEST_PROMPT,
             placeHolder: 'e.g. SupportAgent_Eval',
           })) || undefined;
       }
@@ -703,9 +729,10 @@ export function activate(context: vscode.ExtensionContext): void {
       runInTerminal(['agent-test', '--spec', spec]);
     }),
 
-    // Run a single Apex test class (from the .cls CodeLens or the active editor).
-    // The CodeLens passes a pre-validated class name; the palette fallback must
-    // itself verify the active editor is an Apex *test* class before running.
+    // Run a single Apex test class from the palette (the active editor), or
+    // from a caller that passes the class name. There is no CodeLens for it
+    // (DEC-23): the Salesforce Apex extension's Testing sidebar covers
+    // ad-hoc runs. The active editor must be an Apex *test* class.
     vscode.commands.registerCommand('sfdt.runTestClass', async (classArg?: string) => {
       let name = typeof classArg === 'string' && classArg ? classArg : undefined;
       if (!name) {
@@ -714,9 +741,7 @@ export function activate(context: vscode.ExtensionContext): void {
         if (candidate && doc && isApexTestClass(doc.getText())) name = candidate;
       }
       if (!name) {
-        vscode.window.showWarningMessage(
-          'SFDT: open an Apex test class (a .cls with @isTest) to run it, or use the "▶ Run test class" CodeLens.',
-        );
+        vscode.window.showWarningMessage(RUN_TEST_CLASS_HINT);
         return;
       }
       runInTerminal(['test', '--class-names', name]);
@@ -728,9 +753,9 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('sfdt.init', () => runInTerminal(['init'], { noOrg: true })),
 
     // Walkthrough step 1: verify the CLIs are installed. Pre-init safe —
-    // unlike `sfdt doctor` (the extension-bridge diagnostic, which needs
-    // `.sfdt/config.json` and a running `sfdt ui`), `--version` succeeds on a
-    // fresh machine, which is exactly the state onboarding starts from.
+    // unlike `sfdt doctor --core` (which also checks `.sfdt/config.json` and
+    // the org), `--version` succeeds on a fresh machine, which is exactly the
+    // state onboarding starts from.
     vscode.commands.registerCommand('sfdt.checkCli', () => {
       sendToTerminal(buildTerminalCommand(['--version'], { cliPath: cliPath() }));
       sendToTerminal('sf --version');
@@ -742,7 +767,7 @@ export function activate(context: vscode.ExtensionContext): void {
     // runEntry routes snapshot-producing commands (audit/monitor/preflight/
     // quality/coverage) natively; interactive ones (deploy, backup, docs)
     // keep the terminal.
-    ...(['audit', 'monitor', 'deploy', 'preflight', 'quality', 'backup', 'docs-generate', 'doctor',
+    ...(['audit', 'monitor', 'deploy', 'preflight', 'quality', 'backup', 'docs-generate', 'doctor', 'doctor-extension',
       // Git-diff commands surfaced in the Source Control view (scm/title).
       'review', 'pr-description', 'manifest', 'changelog-generate'].map((id) =>
       vscode.commands.registerCommand(`sfdt.${id.replace('-generate', '')}`, () => {
@@ -753,46 +778,51 @@ export function activate(context: vscode.ExtensionContext): void {
     )),
   );
 
-  // CodeLens: a "▶ Run agent test" action at the top of every Agentforce
-  // agent-test spec file (AiEvaluationDefinition), wired to `sfdt.agentTest`
-  // with the spec pre-resolved from the file name.
+  // CodeLens actions (lib/codelens.ts): "▶ Run agent test" at the top of
+  // every Agentforce agent-test spec file (AiEvaluationDefinition or
+  // AiTestingDefinition), wired to `sfdt.agentTest` with the spec resolved
+  // from the file name.
+  for (const spec of CODELENS_SPECS) {
+    context.subscriptions.push(
+      vscode.languages.registerCodeLensProvider(
+        { pattern: spec.pattern },
+        {
+          provideCodeLenses(document) {
+            const arg = spec.argFor(document.uri.fsPath);
+            if (!arg) return [];
+            const top = new vscode.Range(0, 0, 0, 0);
+            return [new vscode.CodeLens(top, { title: spec.title, command: spec.command, arguments: [arg] })];
+          },
+        },
+      ),
+    );
+  }
+
+  // ── The sfdt MCP server, offered to VS Code's chat through the MCP provider API ──
+  // `sfdt mcp start` in the project the commands work in, pinned to it with
+  // SFDT_MCP_PROJECT_ROOTS; no server when there is no such project.
+  const mcpChanged = new vscode.EventEmitter<void>();
   context.subscriptions.push(
-    vscode.languages.registerCodeLensProvider(
-      { pattern: AGENT_TEST_GLOB },
-      {
-        provideCodeLenses(document) {
-          const spec = specNameFromFile(document.uri.fsPath);
-          if (!spec) return [];
-          const top = new vscode.Range(0, 0, 0, 0);
-          return [
-            new vscode.CodeLens(top, {
-              title: '▶ Run agent test',
-              command: 'sfdt.agentTest',
-              arguments: [spec],
-            }),
-          ];
-        },
+    mcpChanged,
+    vscode.lm.registerMcpServerDefinitionProvider(MCP_PROVIDER_ID, {
+      onDidChangeMcpServerDefinitions: mcpChanged.event,
+      provideMcpServerDefinitions: () => {
+        const spec = mcpServerSpec({ cliPath: cliPath(), workspaceRoot: workspaceRoot() });
+        if (!spec) return [];
+        const server = new vscode.McpStdioServerDefinition(spec.label, spec.command, spec.args, spec.env);
+        server.cwd = vscode.Uri.file(spec.cwd);
+        return [server];
       },
-    ),
-    // CodeLens: a "▶ Run test class" action at the top of every Apex test class,
-    // wired to `sfdt test --class-names <name>` via sfdt.runTestClass.
-    vscode.languages.registerCodeLensProvider(
-      { pattern: APEX_CLASS_GLOB },
-      {
-        provideCodeLenses(document) {
-          const name = classNameFromFile(document.uri.fsPath);
-          if (!name || !isApexTestClass(document.getText())) return [];
-          const top = new vscode.Range(0, 0, 0, 0);
-          return [
-            new vscode.CodeLens(top, {
-              title: '▶ Run test class',
-              command: 'sfdt.runTestClass',
-              arguments: [name],
-            }),
-          ];
-        },
-      },
-    ),
+    }),
+    vscode.workspace.onDidChangeWorkspaceFolders(() => mcpChanged.fire()),
+  );
+  // A project created or removed (sfdx-project.json) changes whether there is one to serve.
+  // The watcher reports files inside the workspace folders only: not a project file above them.
+  const projectFileWatcher = vscode.workspace.createFileSystemWatcher('**/sfdx-project.json', false, true, false);
+  context.subscriptions.push(
+    projectFileWatcher,
+    projectFileWatcher.onDidCreate(() => mcpChanged.fire()),
+    projectFileWatcher.onDidDelete(() => mcpChanged.fire()),
   );
 
   // Initial population.
@@ -806,7 +836,10 @@ export function activate(context: vscode.ExtensionContext): void {
       if (e.affectsConfiguration('sfdt.defaultOrg') || e.affectsConfiguration('sfdt.orgColor')) {
         void refreshViews();
       }
-      if (e.affectsConfiguration('sfdt.cliPath')) void refreshPrereqs();
+      if (e.affectsConfiguration('sfdt.cliPath')) {
+        void refreshPrereqs();
+        mcpChanged.fire();
+      }
     }),
   );
 
