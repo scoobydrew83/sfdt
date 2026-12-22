@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **`sfdt agent-test --help` names every git host `--pr-comment` posts on.** It said "via gh",
+  but since 0.29.0 the comment goes to GitHub, GitLab, Azure DevOps or Bitbucket.
+
 ## [0.29.0] - 2026-12-21
 
 Brings sfdt in line with the Salesforce platform as it stands at the end of 2026: dated checks

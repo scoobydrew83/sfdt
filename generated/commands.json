@@ -418,7 +418,7 @@
           "name": "prComment",
           "required": false,
           "default": null,
-          "description": "Post the pass/fail result to the current PR (via gh)"
+          "description": "Post the pass/fail result to the current PR (GitHub, GitLab, Azure DevOps or Bitbucket; a new comment each run)"
         }
       ],
       "subcommands": [],
