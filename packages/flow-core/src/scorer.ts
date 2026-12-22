@@ -72,6 +72,11 @@ const FAMILY_TITLES: Record<string, string> = {
   subflow_dependencies: 'Subflow dependencies detected',
   apex_defined_dependencies: 'Apex-defined dependencies detected',
   elevated_run_context: 'Elevated run context detected',
+  unused_resources: 'Unused resources',
+  unreachable_elements: 'Unreachable elements',
+  loops_missing_next_value: 'Loops without a next-value connector',
+  trigger_sync_callouts: 'Callouts on the path a trigger runs at once',
+  trigger_wait_events: 'Wait elements in a triggered flow',
 };
 
 function computeDeduction(severity: Severity, instanceCount: number): number {

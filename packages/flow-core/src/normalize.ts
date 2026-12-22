@@ -110,7 +110,10 @@ export interface RawStartBlock {
   eventType?: string;
   flowRunAsUser?: string;
   description?: string;
-  connector?: RawConnector;
+  /** The Tooling API returns absent connectors as null. */
+  connector?: RawConnector | null;
+  /** Scheduled and Run Asynchronously paths of a record-triggered flow. */
+  scheduledPaths?: unknown[] | null;
   schedule?: unknown;
   object?: string;
   filters?: unknown[];

@@ -494,8 +494,8 @@
         "U098: npx vitest run -t \"U098:\" (for a test that lives in a workspace: npm run test -w <workspace> -- -t \"U098:\") runs at least one test and passes",
         "G19: npx vitest run -t \"G19:\" (for a test that lives in a workspace: npm run test -w <workspace> -- -t \"G19:\") runs at least one test and passes"
       ],
-      "passes": false,
-      "evidence": ""
+      "passes": true,
+      "evidence": "2026-12-22, branch claude/build-x14-flow-quality, verified at ab790f0c7ad7c9f7c3c0ebe4bb90141fec5d5b21 by an independent verifier (round 6; behaviour passed in round 4 and is token-identical since, rounds 5 and 6 checked wording only). Steps: vitest -t 'U097:' 24 passed (20 in packages/flow-core, 4 in the root suite); -t 'U098:' 20 passed; -t 'G19:' 45 passed (23 in packages/flow-core, 22 in the root suite); each id's tests fail on develop for the audit's reason (round 4). env -u SFDX_AUTH_URL npm test 7205 passed; npm run test:flow-core 660 passed; npm run lint and check:all-contracts exit 0; extension lint and compile exit 0, extension tests 2262 passed; test:vscode 252 passed. Org check (scratch org, Salesforce CLI 2.161.16): sfdt flow map and sfdt flow scan ran against real flows, Flow tests and coverage rows; the flow-map fixtures are scrubbed captures of those records; an active schedule-triggered flow with a wait and an invalid after-save draft with a callout were captured. Not shown in the captures and said so in the docs: the org's refusal of a wait in after-save and platform-event flows, and whether a before-delete flow can have an asynchronous or scheduled path."
     },
     {
       "id": "F-X15",

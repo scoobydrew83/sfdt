@@ -16,6 +16,35 @@ import type {
 } from './types.js';
 import type { Dependency, NormalizedFlow, NormalizedNode, NormalizedResource } from './normalize.js';
 import { expectedGaApiVersion } from './org-release.js';
+import {
+  checkLoopsMissingNextValue,
+  checkTriggerSyncCallouts,
+  checkTriggerWaitEvents,
+  checkUnreachableElements,
+  checkUnusedResources,
+} from './rules-parity.js';
+
+/**
+ * sfdt rule id -> the Salesforce Code Analyzer Flow engine rule that checks
+ * the same thing (`sf code-analyzer rules --rule-selector flow`). Rule ids
+ * missing here have no counterpart there (naming, API version, URLs, data
+ * operation count, dependency inventory, trigger timing).
+ */
+export const CODE_ANALYZER_FLOW_RULES: Readonly<Record<string, string>> = Object.freeze({
+  FLOW_DESC_MISSING: 'MissingDescription',
+  ELEMENT_DESC_MISSING: 'MissingDescription',
+  RESOURCE_DESC_MISSING: 'MissingDescription',
+  FAULT_PATH_MISSING: 'MissingFaultHandler',
+  DML_INSIDE_LOOP: 'DbInLoop',
+  QUERIES_INSIDE_LOOP: 'DbInLoop',
+  HARD_CODED_ID: 'HardcodedId',
+  BROAD_ENTRY_CRITERIA: 'TriggerEntryCriteria',
+  UNUSED_RESOURCE: 'UnusedResource',
+  UNREACHABLE_ELEMENT: 'UnreachableElement',
+  LOOP_MISSING_NEXT_VALUE: 'MissingNextValueConnector',
+  TRIGGER_SYNC_CALLOUT: 'TriggerCallout',
+  TRIGGER_WAIT_EVENT: 'TriggerWaitEvent',
+});
 
 export interface RulesConfig {
   namingConventions?: {
@@ -46,6 +75,7 @@ function makeFindingFactory() {
   let counter = 0;
   return function finding(draft: FindingDraft): Finding {
     counter += 1;
+    const codeAnalyzerRule = CODE_ANALYZER_FLOW_RULES[draft.ruleId];
     return {
       id: `${draft.ruleId}-${counter}`,
       ruleId: draft.ruleId,
@@ -58,6 +88,7 @@ function makeFindingFactory() {
       ...(draft.recommendation !== undefined ? { recommendation: draft.recommendation } : {}),
       ...(draft.location !== undefined ? { location: draft.location } : {}),
       ...(draft.metadata !== undefined ? { metadata: draft.metadata } : {}),
+      ...(codeAnalyzerRule !== undefined ? { codeAnalyzerRule } : {}),
     };
   };
 }
@@ -586,5 +617,10 @@ export function evaluate(flow: NormalizedFlow, config: RulesConfig = {}): Findin
     ...checkHardCodedIds(flow, finding),
     ...checkHardCodedUrls(flow, finding),
     ...checkDependencyInventory(flow, finding),
+    ...checkUnusedResources(flow, finding),
+    ...checkUnreachableElements(flow, finding),
+    ...checkLoopsMissingNextValue(flow, finding),
+    ...checkTriggerSyncCallouts(flow, finding),
+    ...checkTriggerWaitEvents(flow, finding),
   ];
 }

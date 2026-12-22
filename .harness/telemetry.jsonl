@@ -59,3 +59,8 @@
 {"type":"verdict","timestamp":"2026-12-21T07:06:22.663Z","status":"pass","summary":{"phase":"Salesforce currency build, item N1 (stop reporting the wrong result), round 8: narrow re-check of 1cdbc27","verdict":"PASS","criteriaCount":2}}
 {"type":"verdict","timestamp":"2026-12-18T06:48:13.327Z","status":"fail","summary":{"phase":"N12 Start the deprecation notices","verdict":"FAIL","criteriaCount":3}}
 {"type":"verdict","timestamp":"2026-12-18T06:57:16.330Z","status":"pass","summary":{"phase":"N12 Start the deprecation notices","verdict":"PASS","criteriaCount":3}}
+{"type":"verdict","timestamp":"2026-12-19T18:36:35.111Z","status":"fail","summary":{"phase":"X14 Flow quality: rule parity and a CI gate","verdict":"FAIL","criteriaCount":3}}
+{"type":"verdict","timestamp":"2026-12-19T19:04:06.741Z","status":"pass","summary":{"phase":"X14 Flow quality: rule parity and a CI gate","verdict":"PASS","criteriaCount":3}}
+{"type":"verdict","timestamp":"2026-12-21T05:32:13.344Z","status":"fail","summary":{"phase":"Salesforce currency build, item X14 (flow quality: rule parity and a CI gate), round 3: re-check after the live org check","verdict":"FAIL","criteriaCount":3}}
+{"type":"verdict","timestamp":"2026-12-22T04:40:18.165Z","status":"fail","summary":{"phase":"X14 verify round 4","verdict":"FAIL","criteriaCount":3}}
+{"type":"verdict","timestamp":"2026-12-22T08:04:00.910Z","status":"pass","summary":{"phase":"X14 verify round 6","verdict":"PASS","criteriaCount":3}}

@@ -7,6 +7,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`sfdt flow map`** (G19): one JSON view of when flows run. Record-triggered flows are grouped
+  per object and timing with their trigger order, and unset or duplicate order values are flagged;
+  schedule-triggered flows show their next run on the wall clock of the org's default time zone
+  (Salesforce Help bases a schedule's start time on that zone; sfdt reads it from
+  `Organization.TimeZoneSidKey`), whatever time zone the machine running sfdt is in; every active flow shows its Flow tests, their latest
+  results and element coverage, read from the Tooling API `FlowTest`, `FlowTestResult`,
+  `FlowTestCoverage` and `FlowElementTestCoverage` objects. Results and coverage from a version
+  other than the active one are marked as such (`staleResults`, `staleCoverageVersions`, and on
+  each line of the text report), never shown as the active version's. Nothing that could not be
+  read is shown as empty: when the Flow tests cannot all be read, test fields are null (unknown); a
+  next run with no readable time zone is `unknown`; test results, their versions or coverage that
+  could not be read, or were cut off at the Salesforce CLI's record cap, are listed in
+  `tests.unknown`; and the reason is always in `errors`. `@sfdt/flow-core` exports the shaping as
+  `buildFlowMap`.
+- **`sfdt flow scan --fail-on <severity>` and `--min-score <score>`** (U098) make the flow scan a CI
+  gate: the command exits 1 when any flow has an issue at or above the severity (`info`, `low`,
+  `medium`, `high`) or scores below the number. The report gains a `gate` object with the failing
+  flows and their reasons. The gate fails closed: flows the scan could not read (including a flow
+  whose active version came back without metadata, which the scan used to drop without a word) are
+  listed by name as `unchecked` and fail the gate, so a scan that read nothing never passes.
+- **Flow scan checks that match Salesforce Code Analyzer's Flow engine** (U097). `sfdt flow scan`
+  and every surface that uses `@sfdt/flow-core` now flag unused resources, elements that cannot be
+  reached from the start, loops with no next-value connector, External Services callouts on the
+  path a trigger runs at once, and wait elements. The last two apply to every flow with a trigger
+  type, as in Code Analyzer. For record-triggered flows their advice fits the timing: only an
+  after-save flow is told to use its own asynchronous or scheduled path. Each finding names
+  the matching Code Analyzer rule in `codeAnalyzerRule` (for example `UnusedResource`), and
+  `@sfdt/flow-core` exports the map as `CODE_ANALYZER_FLOW_RULES`. Scores of flows with these
+  issues go down. The rule semantics are adapted from the BSD-3-Clause Code
+  Analyzer Flow engine (see `THIRD_PARTY_NOTICES.md`).
+
 ### Fixed
 
 - **`sfdt agent-test --help` names every git host `--pr-comment` posts on.** It said "via gh",

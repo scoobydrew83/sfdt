@@ -20,6 +20,7 @@ This guide covers every sfdt command in depth: what it does, when to use it, all
    - [sfdt agent-test](#sfdt-agent-test)
    - [sfdt apex](#sfdt-apex)
    - [sfdt quality](#sfdt-quality)
+   - [sfdt flow](#sfdt-flow)
 7. [Commands: Metadata and Source Control](#commands-metadata-and-source-control)
    - [sfdt manifest](#sfdt-manifest)
    - [sfdt pull](#sfdt-pull)
@@ -554,6 +555,63 @@ echo 'System.debug(UserInfo.getUserName());' | sfdt apex run
 `apex run` reports the full compile/execution diagnostics (`compiled`, `compileProblem`, `exceptionMessage`, stack trace, and the debug log) and exits non-zero when the Apex failed — in `--json` mode the envelope still carries the diagnostics, so CI can branch on `result.success`.
 
 Only logs generated *after* `apex logs watch` starts are streamed; pre-existing logs are skipped.
+
+---
+
+### sfdt flow
+
+Flow analyses that read the org itself, with no retrieve: every Flow with an active version is fetched through the Tooling API and run through the `@sfdt/flow-core` engine, the same engine the Chrome extension and the GUI use. For Flow files in your repository, use `sf code-analyzer run --rule-selector flow` (Salesforce Code Analyzer), which `sfdt quality` already runs.
+
+```bash
+sfdt flow scan                       # score every active Flow, write logs/flow-scan-latest.json
+sfdt flow scan --json                # the report as a JSON envelope on stdout
+sfdt flow scan --fail-on high        # CI gate: exit 1 when any flow has a high-severity issue
+sfdt flow scan --min-score 70        # CI gate: exit 1 when any flow scores below 70
+sfdt flow conflicts                  # record-triggered Flows that fire on the same object, timing and event
+sfdt flow map --json                 # triggered flows per object with trigger order, next runs and Flow tests
+```
+
+**Options (every subcommand):**
+
+| Option | Description |
+|---|---|
+| `--org <alias>` | Target org (default: `config.defaultOrg`) |
+| `--output <file>` | Where to write the report (default: `logs/flow-<subcommand>-latest.json`) |
+| `--json` | Print the report as a JSON envelope on stdout instead of writing a file |
+| `scan --fail-on <severity>` | Exit 1 when any flow has an issue of this severity or higher: `info`, `low`, `medium` or `high` |
+| `scan --min-score <score>` | Exit 1 when any flow scores below this number (0-100) |
+
+**CI gate.** With `--fail-on` or `--min-score` the report gains a `gate` object: `passed`, the thresholds, `checked` (how many flows were read and judged), `failures` (each flow with its score and the reasons it failed) and `unchecked` (flows the scan could not read, by name; `errors` says why). The gate fails closed: a flow that could not be read fails the gate just as a flow over the threshold does, so a scan that read no flow at all (an expired session, a missing permission) can never pass. A flow whose active version comes back without its metadata counts as unread, and with `--min-score` a flow that has no score fails. "Every flow passed" is printed only when every flow was read and at least one was checked; an org with no active flows passes with "No active flows to gate". A failed gate sets exit code 1 and, with `--json`, adds one warning per reason to the envelope (failing flows; unread flows, named); the envelope's `status` stays 0 because the scan itself ran. When listing the org's flows fails, the command fails as before (non-zero exit, error envelope). The two options can be combined.
+
+**Rules.** Each finding carries a `ruleId` and, when Salesforce Code Analyzer's Flow engine has a rule that checks the same thing, its name in `codeAnalyzerRule`:
+
+| sfdt rule | Severity | Code Analyzer rule |
+|---|---|---|
+| `FLOW_DESC_MISSING`, `ELEMENT_DESC_MISSING`, `RESOURCE_DESC_MISSING` | low | `MissingDescription` |
+| `FAULT_PATH_MISSING` | medium or high | `MissingFaultHandler` |
+| `DML_INSIDE_LOOP`, `QUERIES_INSIDE_LOOP` | high | `DbInLoop` |
+| `HARD_CODED_ID` | high | `HardcodedId` |
+| `BROAD_ENTRY_CRITERIA` | medium | `TriggerEntryCriteria` |
+| `UNUSED_RESOURCE`: a variable, constant, formula, text template or choice nothing references | medium | `UnusedResource` |
+| `UNREACHABLE_ELEMENT`: an element no connector path from the start reaches | low | `UnreachableElement` |
+| `LOOP_MISSING_NEXT_VALUE`: a loop with no "For Each Item" connector | high | `MissingNextValueConnector` |
+| `TRIGGER_SYNC_CALLOUT`: an External Services action on the path that any flow with a trigger type runs at once; one reached only from a scheduled or Run Asynchronously path is not flagged | high | `TriggerCallout` |
+| `TRIGGER_WAIT_EVENT`: a wait element in any flow with a trigger type (record, schedule, platform event or other) | high | `TriggerWaitEvent` |
+| `GENERIC_ELEMENT_NAMING`, `NAMING_CONVENTION_MISMATCH`, `NESTED_LOOPS`, `HIGH_DATA_OPERATION_COUNT`, `TRIGGER_TIMING_MISMATCH`, `OUTDATED_API_VERSION`, `HARD_CODED_URL`, `DEPENDENCY_INVENTORY` | varies | none |
+
+**`sfdt flow map`.** One cross-object view of when flows run, for CI and agents (Flow Trigger Explorer shows one object at a time and has no export). It reads, through the Tooling API, each active Flow version (as `flow scan` does) and the org's `FlowTest`, `FlowTestResult`, `FlowTestCoverage` and `FlowElementTestCoverage` records, and, when there is a schedule-triggered flow, the org's time zone (`SELECT TimeZoneSidKey FROM Organization`, once). The report (`logs/flow-map-latest.json`, or stdout with `--json`) has:
+
+| Key | Contents |
+|---|---|
+| `recordTriggered` | One group per object and timing (`BeforeSave`, `AfterSave`, `BeforeDelete`). Each flow carries its event, `triggerOrder` (null when unset), `orderIssue` (`unset` or `duplicate` when the group has more than one flow), its number of scheduled paths, `hasTests` and `coveragePercent`. The group lists `unsetOrder` and `duplicateOrders`. Flows are listed by trigger order, then by name; that listing is not a promise of the order Salesforce runs flows that have no order or share one |
+| `scheduled` | Schedule-triggered flows with frequency, start date and time, `timeZone` (the org's: Salesforce Help bases a schedule's start time on the org's default time zone; when this was checked against one org, it also refused `timeZoneSidKey` on a schedule-triggered flow, and the zone of the user who activated the flow did not count, though the saved captures do not show either) and `nextRun`: the wall-clock time in that zone (`YYYY-MM-DDTHH:mm`). "Now" is converted to that zone's wall clock first, so the answer does not depend on the time zone of the machine running sfdt, and it follows daylight-saving changes. `nextRunStatus` says how to read a null `nextRun`: `scheduled` (it is set), `none` (a one-time schedule that has passed) or `unknown` (no time zone could be read, or the zone or schedule is not valid; `nextRunUnknownReason` and `errors` say why). sfdt never guesses a zone |
+| `flows` | Every active flow with `tests`: the Flow tests that target it, `activeVersion` (its version number), the newest result of each test in `latestResults` and the version that result ran on in `latestResultVersions`, the last run, and element coverage of the active version (`elementsCovered`, `elementsTotal`, `percent`). Results and coverage from another version are never shown as the active version's: `staleResults` lists tests whose newest result ran on a version other than the active one, and `staleCoverageVersions` lists the other versions that have coverage rows when the active version has none (coverage rows stay on the version a run wrote them for, so they point at an obsolete version once a new one is activated; seen in the org check, not in the saved captures). The text report says the same on each flow's line. `tests` is null (unknown, not absent) when the org's Flow tests could not be listed, and also for every flow when one Flow test could not be read (or came back without the flow it tests) and no test result names its flow, because that test could target any of them. `tests.unknown` lists what could not be read in full for that flow: `results` (`latestResults` is null when the results could not be read at all), `resultVersions` (the version a newest result ran on, or the active version, is not known) and `coverage`; an empty or null value there means unknown, not "never run" or "no coverage" |
+| `summary` | Counts, including groups with unset or duplicate order and flows with and without tests |
+| `errors` | Every query that failed, with its source; the rest of the map is still built |
+
+Test results are read with no row limit, newest first. If the Salesforce CLI stops at its own record cap (`org-max-query-limit`, 50,000 rows by default), the cut-off is reported in `errors` and every tested flow with a test that has no row in what was read shows `results` as unknown; raise `org-max-query-limit` or `SF_ORG_MAX_QUERY_LIMIT` to read them all. Coverage counts the distinct elements any test covered (`FlowElementTestCoverage`); when those rows cannot be read it falls back to the best single test (`FlowTestCoverage`). In the org this was checked on, coverage rows were written only when a test run asked for coverage (seen in the check, not in its saved captures), so a tested flow can have none. The version each result ran on comes from `FlowTestResult.FlowVersionNumber`; if the org refuses that field the results are read without it, their version is `unknown` and `errors` says why. The version behind coverage rows that point at no active version is read from the Tooling `Flow` object (`SELECT Id, DefinitionId, VersionNumber FROM Flow WHERE Id IN (…)`). The command never runs tests and never writes to the org.
+
+Code Analyzer rules with no sfdt counterpart: `CyclicSubflow` (see the subflow graph in the GUI), `DefaultCopy`, `SameRecordUpdate`, `PreventPassingUserDataIntoElementWithSharing` and `PreventPassingUserDataIntoElementWithoutSharing`. One difference remains where the names match: sfdt checks one flow at a time, so `TRIGGER_SYNC_CALLOUT` and `TRIGGER_WAIT_EVENT` do not follow subflows the way Code Analyzer's rules do. Like Code Analyzer, sfdt applies both to every flow with a trigger type. Each finding's title names a record-, schedule- or platform event-triggered flow; any other trigger type is called "a triggered flow". An org can refuse such a flow. The records captured from an org show an active schedule-triggered flow with a wait element, and an after-save record-triggered flow with a callout on its immediate path stored as an invalid draft. Seen in the same org check, but not in the saved captures: the org would not save a wait element in an after-save record-triggered flow or in a platform event-triggered flow (as Active or as Draft), and would not activate that callout flow. No other trigger type was tried with a wait, and only an after-save flow was tried with a callout. `flow scan` reads active versions, so it does not report on drafts. The browser extension reads the version whose id it is given (from Flow Builder's URL), or the newest saved version when it is given a definition id or an API name (an input of exactly 15 or 18 letters and digits is treated as an id and never looked up as an API name); it does not filter on status, so it can read a draft.
 
 ---
 

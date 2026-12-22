@@ -3772,6 +3772,55 @@
               "required": false,
               "default": null,
               "description": "Emit the report to stdout instead of writing a file"
+            },
+            {
+              "flags": "--fail-on <severity>",
+              "name": "failOn",
+              "required": false,
+              "default": null,
+              "description": "Exit 1 when a flow has an issue of this severity or higher (info, low, medium, high)"
+            },
+            {
+              "flags": "--min-score <score>",
+              "name": "minScore",
+              "required": false,
+              "default": null,
+              "description": "Exit 1 when a flow scores below this (0-100)"
+            }
+          ],
+          "subcommands": []
+        },
+        {
+          "id": "flow map",
+          "path": [
+            "flow",
+            "map"
+          ],
+          "description": "Map record-triggered flows per object and timing with their trigger order, scheduled flows with their next run, and Flow tests per flow",
+          "aliases": [],
+          "hidden": false,
+          "arguments": [],
+          "options": [
+            {
+              "flags": "--org <alias>",
+              "name": "org",
+              "required": false,
+              "default": null,
+              "description": "Org alias (defaults to config.defaultOrg)"
+            },
+            {
+              "flags": "--output <file>",
+              "name": "output",
+              "required": false,
+              "default": null,
+              "description": "Write report to this path (default: logs/flow-map-latest.json)"
+            },
+            {
+              "flags": "--json",
+              "name": "json",
+              "required": false,
+              "default": null,
+              "description": "Emit the report to stdout instead of writing a file"
             }
           ],
           "subcommands": []
