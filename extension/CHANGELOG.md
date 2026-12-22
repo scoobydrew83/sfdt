@@ -4,6 +4,10 @@ All notable changes to `@sfdt/extension` are documented here. Format follows [Ke
 
 ## [Unreleased]
 
+### Added
+
+- **Flow Scanner and Run Health Check** also flag unused resources, elements that cannot be reached from the start, loops with no next-value connector, External Services callouts on the path a trigger runs at once, and wait elements in triggered flows; flows with these issues score lower.
+
 ## [0.18.0] - 2026-12-21
 
 Works with `@sfdt/cli` 0.27.0 or later; the bridge protocol is unchanged. The Drift Check tool

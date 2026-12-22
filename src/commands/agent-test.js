@@ -24,7 +24,7 @@ export function registerAgentTestCommand(program) {
     .option('--wait <minutes>', 'Wait timeout in minutes (default: 30)')
     .option('--threshold <percent>', 'Pass if the aggregate pass rate is >= this percent (0-100), rather than requiring every test to pass')
     .option('--notify', 'Dispatch an agent-test-success/failure notification via configured channels')
-    .option('--pr-comment', 'Post the pass/fail result to the current PR (via gh)')
+    .option('--pr-comment', 'Post the pass/fail result to the current PR (GitHub, GitLab, Azure DevOps or Bitbucket; a new comment each run)')
     .action(async (options) => {
       try {
         const config = await loadConfig();
