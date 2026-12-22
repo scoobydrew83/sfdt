@@ -1,0 +1,456 @@
+{
+  "group": "release-ci",
+  "status": "complete",
+  "verdicts": [
+    {
+      "family": "release-command-and-hub",
+      "title": "Release command and GUI Release Hub",
+      "covers": ["cli:release", "gui:release"],
+      "verdict": "upgrade",
+      "confidence": "medium",
+      "whatItDoes": "`sfdt release` builds versioned package.xml and destructiveChanges.xml from the git diff since the last release, rolls the changelog, optionally writes AI release notes, then commits and tags. The GUI Release Hub steps through manifest, changelog, notes, validate, deploy and rollback.",
+      "salesforceToday": "Lifecycle Center (DevOps Center renamed, GA Winter '27) runs work-item pipelines through 26 `sf devops` commands (GA) but needs its org-side product; a third-party source says GitHub cloud and Bitbucket only, with no rollback. `sf project generate manifest` (GA) takes no git refs. `sf project deploy pipeline` is Beta. Packaging commands (GA) version packages only.",
+      "addedValue": "Versioned, reviewable release artefacts for unpackaged projects on any git host with no org-side install: rl-<version> manifests, destructive split, changelog roll, AI notes written with read-only tools (src/commands/release.js:113), tag, and a GUI validate, quick-deploy and rollback path.",
+      "rationale": "No GA Salesforce tool produces a git-delta release manifest, and Lifecycle Center is a different, org-hosted model with narrower git-host support (devops-09, unverified). Keep. But the CLI path runs a separate bash writer with a stale type table and unconditional prompts, so releases can miss new metadata types and cannot run from agents or CI.",
+      "sfdtEvidence": [
+        { "ref": "src/commands/release.js:54", "note": "CLI delegates manifest generation to the bash script." },
+        { "ref": "src/commands/release.js:202", "note": "Commit, tag, deploy and push prompts are unconditional inquirer calls." },
+        { "ref": "gui/src/pages/ReleaseHub/ManifestStep.jsx:34", "note": "GUI builds the manifest through the JS git writer instead." },
+        { "ref": "gui/src/pages/ReleaseHub/DeployStep.jsx:232", "note": "GUI already labels RunRelevantTests as Beta." }
+      ],
+      "salesforceEvidence": [
+        { "ref": "devops-01", "maturity": "GA", "note": "DevOps Center rebuilt as a native product and renamed Lifecycle Center in Winter '27." },
+        { "ref": "devops-04", "maturity": "GA", "note": "26 sf devops commands; need a DevOps or Lifecycle Center org; no rollback command." },
+        { "ref": "sf-cli-067", "maturity": "GA", "note": "generate manifest accepts metadata, source-dir or from-org, never git refs." },
+        { "ref": "devops-18", "maturity": "GA", "note": "sf package version create and promote cover packaged releases only." },
+        { "ref": "devops-05", "maturity": "Beta", "note": "sf project deploy pipeline commands still Beta; watch only." }
+      ],
+      "upgrades": [
+        { "item": "Generate release manifests with the JS manifest engine behind `sfdt manifest`, resolving types from the Salesforce registry; stop calling the bash writer.", "ref": "src/commands/release.js:54", "why": "mechanical G; sf-cli-067", "effort": "M", "severity": "stale" },
+        { "item": "Add a non-interactive mode (--yes, --no-commit, --no-tag, --json) and skip prompts without a TTY, so the sfdt_release MCP tool and CI can run a release.", "ref": "src/commands/release.js:202", "why": "agents audience: mcp:sfdt_release exposes this command; oss-peers-03", "effort": "S", "severity": "gap" },
+        { "item": "Fail, rather than ask y/n, when changed files map to no metadata type; today a keypress ships a release without them.", "ref": "scripts/core/generate-release-manifest.sh:409", "why": "mechanical G (70 types added since June 2025)", "effort": "S", "severity": "gap" },
+        { "item": "Replace the 63.0 API fallback in generated manifests with the api-version registry value (68.0 today).", "ref": "scripts/core/generate-release-manifest.sh:484", "why": "mechanical F", "effort": "S", "severity": "stale" }
+      ],
+      "deprecationPath": "",
+      "audiences": ["teams", "solo", "agents"],
+      "impact": "high",
+      "effort": "M",
+      "risk": "Moving to the JS writer may change member lists for existing release folders; needs a parity test first.",
+      "perSurfaceNotes": "CLI uses the bash writer; the GUI Release Hub already uses the JS writer and `sfdt deploy`, so the two surfaces can produce different manifests for the same diff until merged."
+    },
+    {
+      "family": "release-manifest-shell-writer",
+      "title": "Bash release manifest generator",
+      "covers": ["script:core/generate-release-manifest.sh"],
+      "verdict": "merge",
+      "confidence": "high",
+      "whatItDoes": "951-line bash script behind `sfdt release`: detects the next version from manifests or tags, diffs git since the last release, maps files to metadata types with scripts/lib/metadata-parser.sh, writes package.xml, destructiveChanges.xml and a README, and updates the changelog.",
+      "salesforceToday": "`sf project generate manifest` (GA) builds manifests from metadata names, source paths or an org, not from git. The installed deploy library registers 544 metadata types (GA), 70 added since June 2025. The official CLI's plugin discovery list points to community sfdx-git-delta for git deltas.",
+      "addedValue": "none demonstrated over sfdt's own JS manifest engine; version detection, per-package output paths and the README with deploy instructions are the only extras, and they are small to port.",
+      "rationale": "It is a second git-diff-to-manifest writer beside `sfdt manifest`, fed by the shell type table deploy-core already marked for merging. Two writers can disagree on the same diff, and this one prompts interactively on unknown types and falls back to API 63.0.",
+      "sfdtEvidence": [
+        { "ref": "scripts/core/generate-release-manifest.sh:27", "note": "Sources the hand-kept shell type mapper." },
+        { "ref": "scripts/core/generate-release-manifest.sh:409", "note": "Interactive y/n when changed files have no known type." },
+        { "ref": "scripts/core/generate-release-manifest.sh:484", "note": "Hard-coded 63.0 API version fallback." },
+        { "ref": "gui/src/pages/ReleaseHub/ManifestStep.jsx:34", "note": "GUI release flow already uses the JS writer." }
+      ],
+      "salesforceEvidence": [
+        { "ref": "sf-cli-067", "maturity": "GA", "note": "First-party manifest command has no git input, so a writer is still needed." },
+        { "ref": "installed: @salesforce/source-deploy-retrieve 13.14.5", "maturity": "GA", "note": "Registry of 544 metadata types (mechanical G)." },
+        { "ref": "sf-cli-066", "maturity": "CommunityOSS", "note": "sf plugins discover lists sfdx-git-delta for delta manifests." }
+      ],
+      "upgrades": [],
+      "deprecationPath": "No user-facing removal: `sfdt release` keeps its flags and rl-<version> file names. Port version detection and README output to the JS manifest engine, ship one minor release with a parity test against the script, then delete it together with metadata-parser.sh.",
+      "audiences": ["teams", "solo"],
+      "impact": "medium",
+      "effort": "M",
+      "risk": "Shell-only behaviours (multi-package paths, custom type patterns) must be ported or release contents change.",
+      "perSurfaceNotes": "Aligns with deploy-core's shell-twin-libs merge of scripts/lib/metadata-parser.sh; do both in one change."
+    },
+    {
+      "family": "changelog",
+      "title": "Changelog management",
+      "covers": ["cli:changelog", "cli:changelog generate", "cli:changelog release", "cli:changelog check", "script:lib/changelog-utils.sh"],
+      "verdict": "keep",
+      "confidence": "medium",
+      "whatItDoes": "Maintains a Keep-a-Changelog file per project or package: `generate` drafts [Unreleased] entries from git history with AI, `release` moves them under a version, `check` warns when git has changes but [Unreleased] is empty. Shell helpers also feed preflight and release.",
+      "salesforceToday": "Nothing first-party. The installed CLI's 287 commands include no changelog command (`sf info releasenotes display` shows the CLI's own notes). Lifecycle Center (GA) tracks work items in the org, not a changelog file in the repository.",
+      "addedValue": "Per-package changelog files tied to release manifests and preflight, with AI drafting that pre-gathers git history and grants the model read-only tools (src/commands/changelog.js:115).",
+      "rationale": "No Salesforce equivalent exists, so there is nothing to defer to, and the feature has no Salesforce command or API dependency that can go stale. It is small glue the release and preflight flows rely on. Keep without further investment; `check` is only an empty-or-not test.",
+      "sfdtEvidence": [
+        { "ref": "src/commands/changelog.js:41", "note": "AI generate subcommand for [Unreleased] entries." },
+        { "ref": "src/commands/changelog.js:187", "note": "release and check shell out to changelog-utils.sh." },
+        { "ref": "scripts/lib/changelog-utils.sh:88", "note": "move_unreleased_to_version performs the version roll." }
+      ],
+      "salesforceEvidence": [
+        { "ref": "installed: sf commands digest (@salesforce/cli 2.161.16)", "maturity": "GA", "note": "No changelog command among the installed commands." },
+        { "ref": "devops-04", "maturity": "GA", "note": "Lifecycle Center tracks work items, not repository changelogs." }
+      ],
+      "upgrades": [],
+      "deprecationPath": "",
+      "audiences": ["teams", "solo"],
+      "impact": "low",
+      "effort": "S",
+      "risk": "Low. Preflight, deployment-assistant and release scripts source the shell helpers, so removal would ripple."
+    },
+    {
+      "family": "pr-description",
+      "title": "AI pull-request description and Slack summary",
+      "covers": ["cli:pr-description"],
+      "verdict": "upgrade",
+      "confidence": "medium",
+      "whatItDoes": "`sfdt pr-description` sends commit subjects and a metadata-component breakdown of base..head to the configured AI provider and returns a PR description (GitHub or markdown) or a Slack message, to stdout or a file.",
+      "salesforceToday": "`sf devops review create` (GA, DevOps or Lifecycle Center orgs only) opens a pull request for a work item branch but does not write its description. No description generator appears in the installed CLI or the digests. Agentforce Vibes (GA, licensing not stated) could draft one ad hoc inside the IDE.",
+      "addedValue": "Salesforce-aware summary: components grouped by metadata type with additive and destructive counts (src/commands/prDescription.js:11), a Slack format, git-ref validation, and it works with any AI provider and git host.",
+      "rationale": "No GA Salesforce equivalent; cheap and useful for teams and consultants. Its Salesforce-specific part, the component breakdown, comes from the hand-written suffix table, so newer metadata types drop out of descriptions. The fix rides on the registry change already listed in deploy-core.",
+      "sfdtEvidence": [
+        { "ref": "src/commands/prDescription.js:11", "note": "Component breakdown comes from the suffix-table mapper." },
+        { "ref": "src/lib/metadata-mapper.js:146", "note": "Files with no known type go to an unknown list." }
+      ],
+      "salesforceEvidence": [
+        { "ref": "installed: sf devops review create", "maturity": "GA", "note": "Creates a PR for a work item branch; DevOps Center org required." },
+        { "ref": "installed: @salesforce/source-deploy-retrieve 13.14.5", "maturity": "GA", "note": "544 registered types; sfdt's table covers a fraction (mechanical G)." },
+        { "ref": "vscode-ide-12", "maturity": "GA", "note": "Agentforce Vibes 2.0 GA; IDE agent, licensing not stated." }
+      ],
+      "upgrades": [
+        { "item": "Build the component breakdown from the registry-backed mapper and list unmapped changed files in the prompt instead of dropping them.", "ref": "src/commands/prDescription.js:11", "why": "mechanical G", "effort": "S", "severity": "stale" }
+      ],
+      "deprecationPath": "",
+      "audiences": ["teams", "solo"],
+      "impact": "low",
+      "effort": "S",
+      "risk": "Low; output quality depends on the configured model."
+    },
+    {
+      "family": "pr-comment",
+      "title": "Pull-request comment helper",
+      "covers": ["cli:pr", "cli:pr comment"],
+      "verdict": "upgrade",
+      "confidence": "medium",
+      "whatItDoes": "`sfdt pr comment` posts a redacted markdown comment on the current GitHub pull request through the gh CLI: the latest audit or monitor snapshot summary, a file, or inline text. Also exposed as the MCP tool sfdt_pr_comment.",
+      "salesforceToday": "The official Code Analyzer GitHub Action v2 (GA) posts a PR review with static-analysis findings, on GitHub only. `sf devops review create` (GA) opens PRs inside Lifecycle Center pipelines. Nothing first-party comments deploy, test or org-health results on a pull request.",
+      "addedValue": "Puts sfdt results where reviewers read them, with secrets redacted and the target limited to a PR number in the current repository (src/lib/github-pr.js:30).",
+      "rationale": "No GA Salesforce equivalent for deploy or org-health PR feedback. But it only speaks GitHub while `sfdt ci init` generates GitLab, Azure and Bitbucket pipelines, and it renders only audit and monitor snapshots although the command description promises deploy results. Fix reach first.",
+      "sfdtEvidence": [
+        { "ref": "src/lib/github-pr.js:57", "note": "Only transport is `gh pr comment`." },
+        { "ref": "src/commands/pr.js:33", "note": "Snapshot types limited to audit and monitor." },
+        { "ref": "src/lib/ci-capabilities.js:11", "note": "CI templates cover four providers." }
+      ],
+      "salesforceEvidence": [
+        { "ref": "code-quality-17", "maturity": "GA", "note": "run-code-analyzer v2 creates a PR review; GitHub only, Code Analyzer findings only." },
+        { "ref": "installed: sf devops review create", "maturity": "GA", "note": "Opens a PR for a work item; needs DevOps Center org." },
+        { "ref": "oss-peers-02", "maturity": "CommunityOSS", "note": "sfdx-hardis 8.0 redesigned its pull request comments." }
+      ],
+      "upgrades": [
+        { "item": "Add merge-request and PR comment back ends for GitLab, Azure DevOps and Bitbucket using each CI's job token, matching the four providers `ci init` supports.", "ref": "src/lib/github-pr.js:57", "why": "sfdt source check (src/lib/ci-capabilities.js:11); oss-peers-02", "effort": "M", "severity": "gap" },
+        { "item": "Add deploy or validation, test, coverage and quality summary types, and update one sticky comment instead of adding a new one per run.", "ref": "src/commands/pr.js:33", "why": "oss-peers-02; code-quality-17", "effort": "M", "severity": "gap" },
+        { "item": "Add an opt-in comment step to the generated deploy templates so validation results reach the PR.", "ref": "scripts/ci/github-deploy.yml:41", "why": "code-quality-17", "effort": "S", "severity": "gap" }
+      ],
+      "deprecationPath": "",
+      "audiences": ["teams", "agents"],
+      "impact": "medium",
+      "effort": "M",
+      "risk": "Each provider needs its own token scope and redaction test; posting org data to PRs is a disclosure path."
+    },
+    {
+      "family": "ai-code-review",
+      "title": "AI review of the branch diff",
+      "covers": ["cli:review", "gui:review"],
+      "verdict": "upgrade",
+      "confidence": "medium",
+      "whatItDoes": "`sfdt review` sends the branch diff against a base, plus project settings, affected metadata types, recent test runs and preflight status, to the configured AI provider with a fixed Salesforce rubric and read-only tools. The GUI page streams the same review.",
+      "salesforceToday": "Code Analyzer v5 (GA) gives rule-based review and its GitHub Action v2 (GA) posts a PR review. Agentforce Vibes 2.0 (GA; licensing not stated, Developer Edition capped at 110 requests a month) with the official skill pack's platform-apex-generate skill does agent-led Apex review inside an IDE. No headless first-party LLM diff review is in evidence.",
+      "addedValue": "A provider-agnostic, headless diff review grounded in project state (src/commands/review.js:63) with read-only tools (src/commands/review.js:91); needs no Salesforce licence, IDE or org.",
+      "rationale": "Worth keeping for solo developers and teams without Vibes. But the rubric is stale against Salesforce's own guidance, it asks the model to rediscover what Code Analyzer detects deterministically, and it has no machine output or exit code, so it cannot gate CI.",
+      "sfdtEvidence": [
+        { "ref": "src/lib/prompts.js:122", "note": "Rubric flags missing WITH SECURITY_ENFORCED as a security finding." },
+        { "ref": "src/lib/api-readiness.js:5", "note": "sfdt's own scanner says that clause no longer compiles at v67." },
+        { "ref": "src/commands/review.js:87", "note": "Whole diff appended with no size cap or path filter." },
+        { "ref": "src/commands/review.js:89", "note": "Output is streamed text only; no JSON, exit code or PR comment." }
+      ],
+      "salesforceEvidence": [
+        { "ref": "sf-cli-063", "maturity": "GA", "note": "Code Analyzer v5 is the supported static-analysis CLI." },
+        { "ref": "code-quality-17", "maturity": "GA", "note": "Official action creates a PR review and severity outputs on GitHub." },
+        { "ref": "package: @salesforce/afv-skills 1.75.0 skills/platform-apex-generate/SKILL.md:139", "maturity": "GA", "note": "USER_MODE is the default for Apex at API 67.0 and later; pack may change." },
+        { "ref": "vscode-ide-12", "maturity": "GA", "note": "Agentforce Vibes 2.0 GA; licensing not stated." },
+        { "ref": "vscode-ide-14", "maturity": "GA", "note": "Developer Edition gets 110 requests and 1.5M tokens a month." }
+      ],
+      "upgrades": [
+        { "item": "Rewrite the Security rubric line to recommend WITH USER_MODE and AccessLevel.USER_MODE, version-aware from sourceApiVersion, and stop recommending WITH SECURITY_ENFORCED, which sfdt's own API 67 scanner flags.", "ref": "src/lib/prompts.js:122", "why": "afv-skills 1.75.0 platform-apex-generate SKILL.md:139; src/lib/api-readiness.js:5", "effort": "S", "severity": "stale" },
+        { "item": "Run `sf code-analyzer run` on the changed files and pass its findings as grounding, so the model triages and explains instead of hunting rule-detectable issues.", "ref": "src/commands/review.js:63", "why": "sf-cli-063; code-quality-05", "effort": "M", "severity": "gap" },
+        { "item": "Add --json or SARIF output, a severity-based exit code and a --comment option that posts through `sfdt pr comment`.", "ref": "src/commands/review.js:89", "why": "code-quality-17", "effort": "M", "severity": "gap" },
+        { "item": "Limit the diff to package directories and cap its size; today lockfiles and static resources go to the model too.", "ref": "src/commands/review.js:87", "why": "sfdt source check", "effort": "S", "severity": "gap" }
+      ],
+      "deprecationPath": "",
+      "audiences": ["solo", "teams"],
+      "impact": "medium",
+      "effort": "M",
+      "risk": "LLM findings are unverified; a stale rubric can push developers toward code that sfdt's own scanner rejects."
+    },
+    {
+      "family": "deploy-error-explain",
+      "title": "Deployment error explanation",
+      "covers": ["cli:explain", "gui:explain"],
+      "verdict": "upgrade",
+      "confidence": "medium",
+      "whatItDoes": "`sfdt explain` reads a deploy log (file, stdin or newest log), prints offline hints from eight regex patterns, then optionally asks the configured AI for error type, root cause, failing components and fixes. The GUI page offers the same on stored logs.",
+      "salesforceToday": "The CLI prints raw component failures and, since 2.151.7, deploy notifications (GA). The official skill pack's platform-metadata-deploy skill (GA-labelled, may change between releases) guides agents to triage componentFailures and lists common failure patterns. Lifecycle Center says Agentforce can help resolve deployment failures; maturity not stated (devops-03).",
+      "addedValue": "Pipe-friendly diagnosis that works offline first (src/lib/explain-heuristics.js:6) and adds deploy history, preflight and test context to an AI pass with any provider; usable on CI logs and in the GUI without an IDE agent.",
+      "rationale": "No GA Salesforce explainer exists outside agent skills, so keep. The implementation is behind what Salesforce's own skill does: it pattern-matches English text instead of reading the structured deploy result, knows eight errors, and by default may pick a log that is not a deploy log.",
+      "sfdtEvidence": [
+        { "ref": "src/lib/explain-heuristics.js:6", "note": "Eight regex patterns over English log text." },
+        { "ref": "src/commands/explain.js:50", "note": "Heuristic pass always runs before the optional AI pass." },
+        { "ref": "src/lib/prompts.js:161", "note": "Prompt asks the model to recall sf commands unaided." },
+        { "ref": "docs/USAGE.md:804", "note": "Example pipes the deprecated alias sf deploy metadata." }
+      ],
+      "salesforceEvidence": [
+        { "ref": "sf-cli-018", "maturity": "GA", "note": "Deploy notifications print in deploy output since CLI 2.151.7." },
+        { "ref": "package: @salesforce/afv-skills 1.75.0 skills/platform-metadata-deploy/SKILL.md:178", "maturity": "GA", "note": "Official skill triages from result.details.componentFailures; pack may change." },
+        { "ref": "sf-cli-045", "maturity": "GA", "note": "2026 command renames show why recalled commands go stale." },
+        { "ref": "oss-peers-06", "maturity": "CommunityOSS", "note": "sfdx-hardis offers coding-agent auto-fix of deployment errors." }
+      ],
+      "upgrades": [
+        { "item": "Read the structured deploy result first (componentFailures and test failures from `sf project deploy start|report --json`); keep regex only for pasted text.", "ref": "src/lib/explain-heuristics.js:6", "why": "afv-skills 1.75.0 platform-metadata-deploy SKILL.md:178", "effort": "M", "severity": "gap" },
+        { "item": "Extend the offline catalogue: dependency ordering, CANNOT_INSERT_UPDATE_ACTIVATE_ENTITY, test failures and API-version retirement notices.", "ref": "src/lib/explain-heuristics.js:8", "why": "afv-skills platform-metadata-deploy SKILL.md:240; sf-cli-018", "effort": "S", "severity": "gap" },
+        { "item": "Make the default pick the latest deploy log or deploy-history entry, not the newest log or text file of any kind.", "ref": "src/commands/explain.js:29", "why": "sfdt source check", "effort": "S", "severity": "gap" },
+        { "item": "Give the prompt the current sf command names instead of asking the model to recall them.", "ref": "src/lib/prompts.js:161", "why": "sf-cli-045", "effort": "S", "severity": "stale" },
+        { "item": "Replace the `sf deploy metadata` alias in the usage example with `sf project deploy start`.", "ref": "docs/USAGE.md:804", "why": "mechanical B", "effort": "S", "severity": "stale" }
+      ],
+      "deprecationPath": "",
+      "audiences": ["solo", "teams"],
+      "impact": "medium",
+      "effort": "M",
+      "risk": "English-only patterns fail silently on wording changes; AI advice may cite outdated commands."
+    },
+    {
+      "family": "notifications",
+      "title": "Notification dispatcher",
+      "covers": ["cli:notify", "gui:notifications"],
+      "verdict": "keep",
+      "confidence": "medium",
+      "whatItDoes": "`sfdt notify <event>` and --notify flags send deploy, test, release and snapshot events to configured channels (Slack, Teams, Google Chat, generic webhook, email) with per-channel event and severity filters, env-var secrets and redaction. The GUI page lists channels and sends a test.",
+      "salesforceToday": "Nothing first-party for CLI or CI notifications: the installed CLI has no notify command and the digests show no Lifecycle Center webhook feature. Deploy notifications in `sf project deploy start` (GA) are advisories printed in deploy output, not messages to a channel.",
+      "addedValue": "One dispatcher for every sfdt workflow, with secrets by env-var name, whole-message redaction before send (src/lib/notifier.js:191) and no following of redirects (src/lib/notifier.js:121); generated CI templates pass --notify out of the box.",
+      "rationale": "No Salesforce capability to defer to and no Salesforce dependency that can go stale. It is the outlet for the monitor, audit and deploy results that CI produces. Keep; the one open currency question concerns Microsoft Teams, not Salesforce.",
+      "sfdtEvidence": [
+        { "ref": "src/lib/notifier.js:191", "note": "Message redacted before any channel send." },
+        { "ref": "src/lib/notifier-formatters.js:115", "note": "Teams payload is the legacy MessageCard connector format." },
+        { "ref": "src/commands/notify.js:98", "note": "Event list covers deploy, test, release, harness and snapshot." },
+        { "ref": "scripts/ci/github-release.yml:45", "note": "Release template calls deploy with --notify." }
+      ],
+      "salesforceEvidence": [
+        { "ref": "installed: sf commands digest (@salesforce/cli 2.161.16)", "maturity": "GA", "note": "No notification command in the installed CLI." },
+        { "ref": "sf-cli-018", "maturity": "GA", "note": "Deploy notifications are in-output advisories only." },
+        { "ref": "oss-peers-05", "maturity": "CommunityOSS", "note": "sfdx-hardis ships comparable monitoring notifications." }
+      ],
+      "upgrades": [],
+      "deprecationPath": "",
+      "audiences": ["teams", "solo"],
+      "impact": "medium",
+      "effort": "S",
+      "risk": "The Teams channel relies on a format the code itself calls legacy; see needsResearch.",
+      "perSurfaceNotes": "The MCP tool sfdt_notify lacks confirmExecution; that item is tracked in agent-surface (mcp-org-health-reporting)."
+    },
+    {
+      "family": "ci-pipeline-templates",
+      "title": "CI pipeline generator and templates",
+      "covers": [
+        "cli:ci", "cli:ci init",
+        "ci:azure-deploy.yml", "ci:azure-monitor.yml", "ci:azure-release.yml", "ci:azure-scratch.yml",
+        "ci:bitbucket-deploy.yml", "ci:bitbucket-monitor.yml", "ci:bitbucket-release.yml", "ci:bitbucket-scratch.yml",
+        "ci:github-deploy.action.yml", "ci:github-deploy.yml", "ci:github-monitor.action.yml", "ci:github-monitor.yml",
+        "ci:github-release.action.yml", "ci:github-release.yml", "ci:github-scratch.yml",
+        "ci:gitlab-deploy.yml", "ci:gitlab-monitor.yml", "ci:gitlab-release.yml", "ci:gitlab-scratch.yml"
+      ],
+      "verdict": "upgrade",
+      "confidence": "medium",
+      "whatItDoes": "`sfdt ci init` renders pipeline files for GitHub, GitLab, Azure and Bitbucket in four types (monitor, smart-delta validation, release deploy, scratch-org CI), with sfdx-url or JWT auth and npx, Docker or composite-action runners. Interpolated values are charset-validated before writing.",
+      "salesforceToday": "No official customer pipeline templates or setup action were found (devops-16: salesforcecli/github-workflows targets plugin maintainers). Salesforce ships CLI Docker images (GA), the Code Analyzer GitHub Action v2 (GA) and Lifecycle Center pipelines (GA, org-hosted; GitHub and Bitbucket only per a third-party source). Scratch org snapshots are GA; RunRelevantTests is Beta.",
+      "addedValue": "Working delta-validate and release pipelines for four CI hosts in one command, including GitLab and Azure, which Lifecycle Center reportedly does not support, with injection-safe interpolation (src/commands/ci.js:48) and private key-file handling for JWT.",
+      "rationale": "Every sf command and flag in the templates exists in CLI 2.161.16, so nothing is broken. They lag 2026 changes: auth-URL secrets under token rotation, external client app Dev Hubs, runtimes the quality step needs, and official building blocks they could call.",
+      "sfdtEvidence": [
+        { "ref": "src/commands/ci.js:136", "note": "sfdx-url is the default auth method." },
+        { "ref": "src/commands/ci.js:48", "note": "Template values validated against a safe character set." },
+        { "ref": "scripts/ci/github-scratch.yml:30", "note": "Scratch flow: create, deploy, test, always delete; all flags current." },
+        { "ref": "scripts/ci/partials/gitlab-quality.yml:1", "note": "Quality step runs in the job image; failure is ignored." },
+        { "ref": "src/lib/ci-templates.js:29", "note": "Secret doc already points to sf org auth show-sfdx-auth-url." }
+      ],
+      "salesforceEvidence": [
+        { "ref": "installed: sf org login sfdx-url, org login jwt, org create scratch, apex run test, org delete scratch", "maturity": "GA", "note": "Every flag the templates use exists in 2.161.16." },
+        { "ref": "sf-cli-019", "maturity": "GA", "note": "Refresh Token Rotation can invalidate a stored SFDX auth URL; SF_SKIP_SCRATCH_ORG_CHECK speeds JWT login." },
+        { "ref": "sf-cli-020", "maturity": "GA", "note": "External client app Dev Hubs need two env vars for scratch creation." },
+        { "ref": "sf-cli-012", "maturity": "GA", "note": "Auth URLs redacted from org display; show-sfdx-auth-url replaces it." },
+        { "ref": "code-quality-17", "maturity": "GA", "note": "Official Code Analyzer action v2 for GitHub." },
+        { "ref": "code-quality-04", "maturity": "GA", "note": "Flow engine needs Python, SFGE needs Java." },
+        { "ref": "devops-13", "maturity": "GA", "note": "Scratch org snapshots, 90-day expiry." },
+        { "ref": "devops-04", "maturity": "GA", "note": "Lifecycle Center CLI needs its org product." },
+        { "ref": "devops-06", "maturity": "Beta", "note": "RunRelevantTests still Beta; do not default to it." }
+      ],
+      "upgrades": [
+        { "item": "Make JWT the documented default and warn that a stored SFDX auth URL can stop working once Refresh Token Rotation rotates its token.", "ref": "src/commands/ci.js:136", "why": "sf-cli-019; sf-cli-036", "effort": "S", "severity": "stale" },
+        { "item": "In scratch templates with JWT, document or set SF_SCRATCH_SIGNUP_CONNECTED_APP and SF_SCRATCH_SIGNUP_CALLBACK_URL for Dev Hubs authorised through an external client app.", "ref": "scripts/ci/github-scratch.yml:30", "why": "sf-cli-020", "effort": "S", "severity": "gap" },
+        { "item": "Provide a Java runtime (and Python in the sfdt image) for the quality step in GitLab and Bitbucket container jobs; engines needing them cannot run and the failure is ignored.", "ref": "scripts/ci/partials/gitlab-quality.yml:1", "why": "code-quality-04; code-quality-05", "effort": "S", "severity": "gap" },
+        { "item": "On GitHub, offer forcedotcom/run-code-analyzer@v2 as the quality step (PR review, job summary, severity outputs) beside the custom SARIF upload.", "ref": "scripts/ci/partials/github-quality.yml:2", "why": "code-quality-17", "effort": "S", "severity": "gap" },
+        { "item": "Add optional --snapshot support to scratch templates and SF_SKIP_SCRATCH_ORG_CHECK on JWT login for faster runs.", "ref": "scripts/ci/github-scratch.yml:30", "why": "devops-13; devops-14; sf-cli-019", "effort": "S", "severity": "gap" }
+      ],
+      "deprecationPath": "",
+      "audiences": ["teams", "solo"],
+      "impact": "high",
+      "effort": "M",
+      "risk": "Changing the default auth method affects users regenerating pipelines; keep sfdx-url selectable.",
+      "perSurfaceNotes": "All 19 templates share one verdict. Scratch templates call raw sf commands; the rest call sfdt. Generated GitHub workflows pin older action majors (checkout@v4, setup-node@v4) than action.yml (setup-node@v7)."
+    },
+    {
+      "family": "github-action",
+      "title": "Composite GitHub Action",
+      "covers": ["dist:action.yml"],
+      "verdict": "keep",
+      "confidence": "medium",
+      "whatItDoes": "Composite GitHub Action that sets up Node, installs the Salesforce CLI and a pinned @sfdt/cli, optionally authenticates with an SFDX auth URL or JWT, and runs one sfdt command from a JSON argument array without a shell.",
+      "salesforceToday": "No official setup or deploy action for customers was found (devops-16: salesforcecli/github-workflows is aimed at CLI plugin maintainers). The only customer-facing official action in evidence is forcedotcom/run-code-analyzer v2 (GA), for static analysis only.",
+      "addedValue": "One step replaces setup, install and auth; the CLI version is pinned to the action ref; arguments are passed without a shell (action.yml:209); the JWT key goes to a private temp file that is removed (action.yml:187).",
+      "rationale": "Nothing first-party to defer to, and both login commands and the flags it uses are current in CLI 2.161.16. It is the distribution channel the GitHub action-runner templates rely on. Keep.",
+      "sfdtEvidence": [
+        { "ref": "action.yml:164", "note": "SFDX auth URL login through --sfdx-url-stdin." },
+        { "ref": "action.yml:190", "note": "JWT login with current flag names." },
+        { "ref": "action.yml:209", "note": "Arguments read from JSON and spawned without a shell." }
+      ],
+      "salesforceEvidence": [
+        { "ref": "installed: sf org login sfdx-url, sf org login jwt", "maturity": "GA", "note": "Flags --sfdx-url-stdin, --jwt-key-file, --client-id and --set-default present." },
+        { "ref": "code-quality-17", "maturity": "GA", "note": "Only official customer action covers Code Analyzer." },
+        { "ref": "sf-cli-003", "maturity": "GA", "note": "CLI needs Node 22 or later; action defaults to 22." }
+      ],
+      "upgrades": [],
+      "deprecationPath": "",
+      "audiences": ["teams", "solo"],
+      "impact": "medium",
+      "effort": "S",
+      "risk": "If Salesforce publishes an official setup action, the install and auth half should switch to it."
+    },
+    {
+      "family": "docker-image",
+      "title": "sfdt Docker image",
+      "covers": ["dist:Dockerfile"],
+      "verdict": "upgrade",
+      "confidence": "medium",
+      "whatItDoes": "Docker image (node:22-slim plus git, bash, jq, curl, the Salesforce CLI and the published @sfdt/cli) for running sfdt against a mounted project and as the job image for `sfdt ci init --runner docker` on GitLab and Bitbucket. Published for amd64 and arm64.",
+      "salesforceToday": "Salesforce publishes official salesforce/cli images (GA): slim with the CLI and OpenJDK 11, full with Node, OpenJDK 11 and utilities such as jq, tagged per version and release channel. Only amd64 manifests were seen in the newest tags sampled.",
+      "addedValue": "sfdt preinstalled on Node 22 (22.15 or later is needed for node:sqlite) and built for amd64 and arm64 (.github/workflows/docker-publish.yml:130), so GitLab and Bitbucket jobs skip per-run installs.",
+      "rationale": "The official image is GA but lacks sfdt and, from what was sampled, arm64, so a full hand-over would lose something. The image still needs work: no Java or Python for the Code Analyzer engines `sfdt quality` drives, and its bundled Salesforce CLI ages between sfdt releases.",
+      "sfdtEvidence": [
+        { "ref": "Dockerfile:28", "note": "Base image node:22-slim." },
+        { "ref": "Dockerfile:34", "note": "System packages are git, bash, jq, curl; no Java or Python." },
+        { "ref": "Dockerfile:39", "note": "Salesforce CLI installed at @latest when the image is built." },
+        { "ref": ".github/workflows/docker-publish.yml:13", "note": "Image is built on sfdt release or manual dispatch, not on a schedule." }
+      ],
+      "salesforceEvidence": [
+        { "ref": "devops-15", "maturity": "GA", "note": "Official salesforce/cli images, slim and full flavours." },
+        { "ref": "sf-cli-006", "maturity": "GA", "note": "Sampled tags amd64 only; OpenJDK 11 bundled." },
+        { "ref": "code-quality-04", "maturity": "GA", "note": "Flow engine needs Python, SFGE needs Java." },
+        { "ref": "sf-cli-001", "maturity": "GA", "note": "Salesforce supports only the most current CLI version; weekly releases." }
+      ],
+      "upgrades": [
+        { "item": "Add a Java runtime and Python so `sfdt quality` can run Code Analyzer's Java and Python based engines inside the image.", "ref": "Dockerfile:34", "why": "code-quality-04; code-quality-05", "effort": "S", "severity": "gap" },
+        { "item": "Rebuild the image on a weekly schedule so the bundled Salesforce CLI tracks Salesforce's weekly releases.", "ref": ".github/workflows/docker-publish.yml:13", "why": "sf-cli-001", "effort": "S", "severity": "stale" },
+        { "item": "Evaluate rebasing on salesforce/cli:latest-full, keeping only the sfdt layer, once its Node version, Java version and arm64 availability are confirmed.", "ref": "Dockerfile:28", "why": "devops-15; sf-cli-006; sf-cli-003", "effort": "S", "severity": "gap" }
+      ],
+      "deprecationPath": "",
+      "audiences": ["teams"],
+      "impact": "low",
+      "effort": "S",
+      "risk": "Java and Python grow the image; rebasing on the official image could drop arm64."
+    },
+    {
+      "family": "install-script",
+      "title": "Shell installer",
+      "covers": ["dist:install.sh"],
+      "verdict": "keep",
+      "confidence": "medium",
+      "whatItDoes": "Pipe-to-bash installer that checks Node 22.15 or later, npm, the Salesforce CLI, jq, bash 4 and optionally gh, warns about an unwritable npm prefix without using sudo, then runs `npm install -g @sfdt/cli`.",
+      "salesforceToday": "Not applicable: Salesforce distributes its own CLI through installers, TAR files, npm and Docker (GA) and has no role in installing third-party tools. The CLI itself requires Node 22 or later for npm installs (GA).",
+      "addedValue": "Fails early with a clear message on the Node 22.15 floor (install.sh:52) and on a missing sf or jq (install.sh:69), which a bare npm install would only reveal at first run.",
+      "rationale": "Small, current and harmless: the Node floor matches the package and the Salesforce CLI install hint uses a supported channel. No Salesforce capability replaces it. Keep with no investment.",
+      "sfdtEvidence": [
+        { "ref": "install.sh:52", "note": "Node 22.15 version gate." },
+        { "ref": "install.sh:69", "note": "Requires sf; hint installs @salesforce/cli from npm." },
+        { "ref": "install.sh:109", "note": "Final step is a plain global npm install." }
+      ],
+      "salesforceEvidence": [
+        { "ref": "sf-cli-004", "maturity": "GA", "note": "CLI distributed as installers, TAR files, npm package and Docker images." },
+        { "ref": "sf-cli-003", "maturity": "GA", "note": "CLI itself requires Node 22 or later." }
+      ],
+      "upgrades": [],
+      "deprecationPath": "",
+      "audiences": ["solo", "teams"],
+      "impact": "low",
+      "effort": "S",
+      "risk": "Low; some teams forbid pipe-to-bash installs, and npm install remains the documented alternative."
+    }
+  ],
+  "buildIdeas": [
+    {
+      "idea": "CI template type `agent-test`: JWT login, `sf agent activate`, run sfdt's agent-test gate, poll with resume, and fail on assertion results rather than the CLI exit code.",
+      "why": "Salesforce's own CI guidance says exit code 1 does not mean assertions failed, and a timed-out run exits 0; no official action exists. sfdx-hardis already deploys and activates agents in CI.",
+      "audiences": ["teams", "agents"],
+      "evidence": ["agentforce-dev-054", "agentforce-dev-005", "oss-peers-07"],
+      "dependsOnMaturity": "GA",
+      "effort": "M",
+      "impact": "high"
+    },
+    {
+      "idea": "`sfdt ci doctor`: check that the stored CI secret still authenticates, flag SFDX auth URLs at risk from token rotation, JWT certificate expiry and external-client-app Dev Hub settings.",
+      "why": "2026 CLI changes broke common CI auth habits: secrets redacted from org display, refresh tokens rotate, external client apps need a scratch signup workaround. Teams find out when a release pipeline fails.",
+      "audiences": ["teams", "solo"],
+      "evidence": ["sf-cli-012", "sf-cli-019", "sf-cli-020", "sf-cli-036"],
+      "dependsOnMaturity": "GA",
+      "effort": "M",
+      "impact": "high"
+    },
+    {
+      "idea": "Capture DeployNotification advisories (for example ApexApiVersionRetirement) from validation JSON and carry them into PR comments, notifications and the Release Hub.",
+      "why": "The CLI has printed these advisories since 2.151.7, but only in deploy output for the payload, where few people look. sfdt already owns the PR and notification channels.",
+      "audiences": ["teams"],
+      "evidence": ["sf-cli-018"],
+      "dependsOnMaturity": "GA",
+      "effort": "S",
+      "impact": "medium"
+    },
+    {
+      "idea": "Scheduled `snapshot-refresh` pipeline plus --snapshot scratch templates: rebuild a scratch org snapshot on a cron so pull-request scratch CI starts from a prepared org.",
+      "why": "Snapshots are GA but static and expire after 90 days, and Salesforce ships no pooling command. A generated refresh job removes the manual upkeep.",
+      "audiences": ["teams"],
+      "evidence": ["devops-13", "devops-14"],
+      "dependsOnMaturity": "GA",
+      "effort": "M",
+      "impact": "medium"
+    },
+    {
+      "idea": "Lifecycle Center bridge: a `ci init --type lifecycle` template and release step that drive `sf devops promote` while adding sfdt preflight, notifications and a rollback manifest.",
+      "why": "Lifecycle Center is GA, yet the installed CLI has no rollback command and promote omits RunRelevantTests. Teams adopting it still need those layers; third-party reports of the rollback gap need confirming.",
+      "audiences": ["teams"],
+      "evidence": ["devops-01", "devops-04", "devops-10", "dx-mcp-skills-10"],
+      "dependsOnMaturity": "GA",
+      "effort": "L",
+      "impact": "medium"
+    },
+    {
+      "idea": "Generate an AGENTS.md and a `sfdt ci describe --json` pipeline description alongside CI templates so coding agents know the project's release rules, target orgs and gates.",
+      "why": "sfdx-hardis ships agent-oriented commands such as project:pipeline:describe and a generated AGENTS.md; Salesforce's plugin gates production deploys with a hook. sfdt pipelines are opaque to agents today.",
+      "audiences": ["agents"],
+      "evidence": ["oss-peers-03", "dx-mcp-skills-13"],
+      "dependsOnMaturity": "CommunityOSS",
+      "effort": "S",
+      "impact": "medium"
+    }
+  ],
+  "needsResearch": [
+    "Official Lifecycle Center documentation on supported git hosts, licence and rollback (devops-09 and devops-10 rest on a third-party page). This decides how much of sfdt release and ci init Lifecycle Center replaces for GitHub and Bitbucket teams.",
+    "Whether an official Salesforce setup or deploy GitHub Action, or customer pipeline templates, exist (devops-16 could not read the README). A GA one would turn the github-action and GitHub template verdicts into thin-wrap.",
+    "Whether Refresh Token Rotation invalidates SFDX auth URLs stored as CI secrets in practice (open question under sf-cli-019); this sets the urgency of moving the template default to JWT.",
+    "Whether the salesforce/cli full image ships Node 22.15 or later, a Java version Code Analyzer v5 accepts, and arm64 manifests (sf-cli-006 sampled amd64 only); needed before rebasing the sfdt image on it.",
+    "Whether WITH SECURITY_ENFORCED really fails to compile at API 67. sfdt's api-readiness scanner says so; the official skill pack only states that USER_MODE is the default from 67.0. No digest covers it.",
+    "Maturity, licence and scope of Agentforce help with deployment failures in Lifecycle Center (devops-03) and whether Agentforce Vibes ships a diff or pull-request review feature; a GA, unlicensed one would change the review and explain verdicts.",
+    "Whether Microsoft Teams incoming webhooks still accept the legacy MessageCard payload that renderTeams sends, or require Adaptive Cards through Workflows. Not a Salesforce fact and no digest covers it.",
+    "Whether Code Analyzer v5 writes SARIF natively (code-quality-14 could not confirm); affects whether the GitHub quality step needs sfdt's own SARIF output at all."
+  ]
+}

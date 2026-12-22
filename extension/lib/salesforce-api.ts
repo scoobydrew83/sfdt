@@ -9,7 +9,8 @@
 // page code ever holds a sid.
 
 import { escapeSoql } from './escape.js';
-import { SF_API_VERSION } from './api-version.js';
+import { releaseFromVersionList } from '@sfdt/flow-core';
+import { currentApiVersion, setSessionApiVersion } from './api-version.js';
 import {
   buildUserFacingParts,
   guidanceForErrorCode,
@@ -391,16 +392,24 @@ function defaultMessageBus(): MessageBus {
 }
 
 export class SalesforceApiClient {
-  readonly apiVersion: string;
+  private readonly explicitApiVersion: string | null;
   private readonly win: Window;
   private readonly bus: MessageBus;
   private readonly targetOrigin: string | null;
 
   constructor(options: SfApiOptions = {}) {
-    this.apiVersion = options.apiVersion ?? SF_API_VERSION;
+    this.explicitApiVersion = options.apiVersion ?? null;
     this.win = options.win ?? window;
     this.bus = options.messageBus ?? defaultMessageBus();
     this.targetOrigin = options.targetOrigin ?? null;
+  }
+
+  // The REST version segment for this client's calls, e.g. "v68.0": an explicit
+  // `apiVersion` option, else the org's highest version once
+  // resolveSessionApiVersion has read it this session, else the baseline, the
+  // release before GA (lib/api-version.ts). Read at call time, so it follows the session.
+  get apiVersion(): string {
+    return this.explicitApiVersion ?? currentApiVersion();
   }
 
   // The org origin this client is bound to (app-tab callers set it via
@@ -425,6 +434,7 @@ export class SalesforceApiClient {
     ctx: { operation: string; mutating: boolean },
   ): Promise<T | null> {
     const timeoutMs = ctx.mutating ? WRITE_MESSAGE_TIMEOUT_MS : READ_MESSAGE_TIMEOUT_MS;
+    retrySessionApiVersionRead();
     try {
       return await this.bus.sendMessage<T>(message, timeoutMs);
     } catch (err) {
@@ -543,9 +553,9 @@ export class SalesforceApiClient {
     options: { headers?: Record<string, unknown>; mutating?: boolean } = {},
   ): Promise<T> {
     const mutating = options.mutating ?? true;
-    // SOAP service paths take a BARE version ("62.0"); only REST paths carry the
-    // `v` prefix that SF_API_VERSION ships with. Concatenating apiVersion raw
-    // yields /services/Soap/m/v62.0, which SF rejects with
+    // SOAP service paths take a BARE version ("68.0"); only REST paths carry the
+    // `v` prefix that apiVersion ships with. Concatenating apiVersion raw
+    // yields /services/Soap/m/v68.0, which SF rejects with
     // "Invalid Api version specified on URL".
     const soapVersion = this.apiVersion.replace(/^v/i, '');
     const wsdls = {
@@ -758,6 +768,8 @@ let _singletonTargetOrigin: string | null = null;
 export function configureSalesforceApi(opts: { targetOrigin: string }): void {
   _singletonTargetOrigin = opts.targetOrigin;
   _singleton = new SalesforceApiClient({ targetOrigin: opts.targetOrigin });
+  // A different org is a new session: forget the previous org's API version.
+  resetSessionApiVersion();
 }
 
 export function getSalesforceApi(): SalesforceApiClient {
@@ -772,4 +784,64 @@ export function getSalesforceApi(): SalesforceApiClient {
 export function _resetSalesforceApiSingletonForTests(): void {
   _singleton = null;
   _singletonTargetOrigin = null;
+  resetSessionApiVersion();
+}
+
+// One read of the org's REST version list per session (page load, or org
+// switch in the Workspace tab).
+let _sessionVersionRead: Promise<string> | null = null;
+
+// After a failed read: the client it used, and the earliest time (ms) a later
+// API call may try again. The cool-down keeps an org whose version list keeps
+// failing from doubling every call.
+const VERSION_READ_RETRY_MS = 30_000;
+let _versionRetry: { api: SalesforceApiClient; at: number } | null = null;
+
+function resetSessionApiVersion(): void {
+  _sessionVersionRead = null;
+  _versionRetry = null;
+  setSessionApiVersion(null);
+}
+
+/**
+ * Read the org's highest API version from `/services/data` once per session
+ * and make it the version every client and feature uses from then on. Call it
+ * at session start; it is safe to call again (the first read is reused).
+ * Best-effort: when the list cannot be read (no session yet, network error)
+ * the baseline (the release before GA, lib/api-version.ts) stays in place, and
+ * the next API call made at least VERSION_READ_RETRY_MS later reads it again.
+ * A read that answers after the session has ended (org switch) is dropped.
+ */
+export function resolveSessionApiVersion(api: SalesforceApiClient = getSalesforceApi()): Promise<string> {
+  if (!_sessionVersionRead) {
+    // Cleared before the read starts, so the read's own call does not retry.
+    _versionRetry = null;
+    const failed = (): string => {
+      if (_sessionVersionRead === read) {
+        _sessionVersionRead = null;
+        _versionRetry = { api, at: Date.now() + VERSION_READ_RETRY_MS };
+      }
+      return currentApiVersion();
+    };
+    const read: Promise<string> = api
+      .apiGet('/services/data')
+      .then((versions) => {
+        // A newer session (org switch) owns the version now.
+        if (_sessionVersionRead !== read) return currentApiVersion();
+        const info = releaseFromVersionList(versions);
+        if (!info) return failed();
+        setSessionApiVersion(info.apiVersion);
+        return currentApiVersion();
+      })
+      .catch(failed);
+    _sessionVersionRead = read;
+  }
+  return _sessionVersionRead;
+}
+
+// Called on every API call: after a failed version read, try again once the
+// cool-down has passed. The call that triggers it goes out at the baseline.
+function retrySessionApiVersionRead(): void {
+  if (!_versionRetry || _sessionVersionRead || Date.now() < _versionRetry.at) return;
+  void resolveSessionApiVersion(_versionRetry.api);
 }

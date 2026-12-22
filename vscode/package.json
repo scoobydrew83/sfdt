@@ -2,7 +2,7 @@
   "name": "sfdt-devtools",
   "displayName": "SFDT for Salesforce",
   "description": "A full command center for the sfdt CLI in VS Code: a grouped Commands tree for every sfdt command, a live Status panel (org, branch, versions), the Org Health view, an org picker, the embedded dashboard, and per-org window theming.",
-  "version": "0.7.1",
+  "version": "0.7.2",
   "private": true,
   "type": "module",
   "publisher": "sfdt",
@@ -462,7 +462,7 @@
         "sfdt.orgColor": {
           "type": "boolean",
           "default": false,
-          "description": "Tint the VS Code window by org type (production = red, sandbox = orange, scratch/developer = green) to prevent wrong-org mistakes. Opt-in: when enabled, this writes workbench.colorCustomizations into the workspace's .vscode/settings.json; disabling it removes those keys again."
+          "description": "Tint the VS Code window by org type (production = red, sandbox = orange, scratch/developer = green) to prevent wrong-org mistakes. Opt-in: when enabled, this merges its colour keys into the workspace's workbench.colorCustomizations (.vscode/settings.json), keeping your own colours; disabling it removes only the keys it wrote."
         },
         "sfdt.smartDeployTimeoutMinutes": {
           "type": "number",
@@ -474,7 +474,7 @@
     }
   },
   "dependencies": {
-    "@sfdt/flow-core": "^0.16.0"
+    "@sfdt/flow-core": "^0.16.1"
   },
   "devDependencies": {
     "@types/node": "^25.9.13",

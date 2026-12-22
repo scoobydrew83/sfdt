@@ -1,0 +1,1413 @@
+{
+ "group": "test-quality",
+ "status": "complete",
+ "verdicts": [
+  {
+   "family": "apex-test-run",
+   "title": "Apex test run (sfdt test, enhanced runner, GUI Test Runs)",
+   "covers": [
+    "cli:test",
+    "script:core/enhanced-test-runner.sh",
+    "gui:tests"
+   ],
+   "verdict": "thin-wrap",
+   "confidence": "medium",
+   "whatItDoes": "Runs the configured Apex test classes through a shell runner: one sf apex run test call for whole-org levels, otherwise three concurrent calls whose JSON it merges. Also fronts sf logic run test, local LWC Jest runs and an AI failure hand-off.",
+   "salesforceToday": "sf apex run test is GA with test levels, class, suite and method selection, coverage, JSON, JUnit and TAP output and a poll interval. sf flow run test is GA. sf logic run test (Apex and Flow in one run) is still Beta. The official platform-apex-test-run skill gives agents run-and-fix guidance without history.",
+   "addedValue": "Project-configured defaults, stored results and run history that the GUI, VS Code and MCP read, a zero-test guard on logic runs, one entry point for Apex, Flow and Jest, and a redacted AI hand-off. The three-way batching has no evidenced benefit.",
+   "rationale": "The core is a GA command sfdt already shells to. Keep the config, history and guard layer; replace the batching and jq merge with one call that passes class, suite and method flags. Class targeting is broken under the default config, so CodeLens and MCP runs execute every local test.",
+   "sfdtEvidence": [
+    {
+     "ref": "scripts/core/enhanced-test-runner.sh:34",
+     "note": "Whole-org test level shortcut exits before the class list is read."
+    },
+    {
+     "ref": "src/commands/test.js:172",
+     "note": "--class-names only sets SFDT_TEST_CLASSES; the configured level stays."
+    },
+    {
+     "ref": "src/commands/init.js:71",
+     "note": "sfdt init writes testLevel RunLocalTests by default."
+    },
+    {
+     "ref": "vscode/src/extension.ts:709",
+     "note": "CodeLens runs sfdt test --class-names <name>."
+    },
+    {
+     "ref": "src/lib/mcp-server.js:1678",
+     "note": "MCP sfdt_test forwards classNames as --class-names."
+    },
+    {
+     "ref": "src/lib/gui-server/index.js:1050",
+     "note": "GUI run sets SFDT_TEST_CLASSES; a level is sent only if supplied."
+    },
+    {
+     "ref": "scripts/core/enhanced-test-runner.sh:27",
+     "note": "PARALLEL_JOBS=3 hard-coded client-side fan-out."
+    },
+    {
+     "ref": "src/commands/test.js:46",
+     "note": "AI tool grant is 'sf apex test:*', which matches no real command."
+    },
+    {
+     "ref": "src/commands/test.js:141",
+     "note": "--org applies to --logic only; the default run has no org flag."
+    },
+    {
+     "ref": "src/lib/logic-test.js:67",
+     "note": "Zero-test guard is a regex over human output of a Beta command."
+    }
+   ],
+   "salesforceEvidence": [
+    {
+     "ref": "installed: sf apex run test",
+     "maturity": "GA",
+     "note": "Flags: --test-level --class-names --suite-names --tests --code-coverage --result-format --output-dir --poll-interval."
+    },
+    {
+     "ref": "sf-cli-035",
+     "maturity": "GA",
+     "note": "Poll interval added December 2025; three test levels only."
+    },
+    {
+     "ref": "sf-cli-034",
+     "maturity": "GA",
+     "note": "sf flow run test and get test carry no beta marker."
+    },
+    {
+     "ref": "testing-debug-01",
+     "maturity": "Beta",
+     "note": "sf logic run test is still a Beta service."
+    },
+    {
+     "ref": "testing-debug-07",
+     "maturity": "GA",
+     "note": "sfdx-lwc-jest 8.0.2 is maintained with release tags."
+    },
+    {
+     "ref": "dx-mcp-skills-12",
+     "maturity": "GA",
+     "note": "Official Apex test skill is guidance only, no history."
+    }
+   ],
+   "upgrades": [
+    {
+     "item": "Make --class-names force RunSpecifiedTests for that run so the whole-org shortcut is skipped.",
+     "ref": "scripts/core/enhanced-test-runner.sh:34",
+     "why": "sfdt source check; installed: sf apex run test --class-names",
+     "effort": "S",
+     "severity": "broken"
+    },
+    {
+     "item": "Replace the three-way batching and jq merge with one sf apex run test call using --class-names, --suite-names or --tests, JSON result format and --output-dir.",
+     "ref": "scripts/core/enhanced-test-runner.sh:27",
+     "why": "installed: sf apex run test; sf-cli-035",
+     "effort": "M",
+     "severity": "stale"
+    },
+    {
+     "item": "Add --org, --tests (Class.method), --suite-names and --test-level to the default mode; configured suites are exported but never used.",
+     "ref": "src/commands/test.js:141",
+     "why": "installed: sf apex run test",
+     "effort": "S",
+     "severity": "gap"
+    },
+    {
+     "item": "Change the AI Bash grant to sf apex run test and sf apex get test, and skip the confirm prompt in non-interactive runs.",
+     "ref": "src/commands/test.js:46",
+     "why": "M3 (same wrong command spelling)",
+     "effort": "S",
+     "severity": "broken"
+    },
+    {
+     "item": "For --logic, request JSON results and parse them instead of matching human text; keep the Beta label and offer sf flow run test as the GA path for Flow tests.",
+     "ref": "src/lib/logic-test.js:67",
+     "why": "testing-debug-01; sf-cli-034",
+     "effort": "M",
+     "severity": "stale"
+    },
+    {
+     "item": "Compare run coverage with the configured threshold, or remove the threshold variable the runner reads but never uses.",
+     "ref": "scripts/core/enhanced-test-runner.sh:29",
+     "why": "sfdt source check",
+     "effort": "S",
+     "severity": "gap"
+    }
+   ],
+   "deprecationPath": "",
+   "audiences": [
+    "teams",
+    "solo",
+    "agents"
+   ],
+   "impact": "high",
+   "effort": "M",
+   "risk": "Dropping batching could slow very large suites if the fan-out did help; time one call against three before removing it.",
+   "perSurfaceNotes": "VS Code CodeLens and MCP sfdt_test pass --class-names, and the GUI run endpoint sets classes the same way, so all three need the class-targeting fix. sfdt test --lwc stays as is: sfdx-lwc-jest is current."
+  },
+  {
+   "family": "legacy-test-scripts",
+   "title": "Legacy runner, grep test analyzer and placeholder test stubs",
+   "covers": [
+    "script:core/run-tests.sh",
+    "script:quality/test-analyzer.sh",
+    "script:quality/generate-test-stubs.sh"
+   ],
+   "verdict": "remove",
+   "confidence": "high",
+   "whatItDoes": "Three older shell scripts: a second Apex runner that scrapes human-readable sf output (sfdt test --legacy), a grep-based test hygiene report (--analyze, quality --tests), and a generator of placeholder @IsTest classes (quality --generate-stubs).",
+   "salesforceToday": "sf apex run test (GA) returns JSON and JUnit. Code Analyzer 5.17.0 (GA) ships PMD rules for tests without asserts, missing runAs, seeAllData and the testMethod keyword. sf template generate apex class (GA) has ApexUnitTest and BasicUnitTest templates. The official plugin bundles an Apex test generation skill.",
+   "addedValue": "none demonstrated. The hygiene report pairs tests to classes by file name rather than coverage; the stubs assert true and cover no production code.",
+   "rationale": "Each duplicates a GA Salesforce capability or sfdt's own JSON runner and coverage command, and each is fragile: output scraping with no target org, name-based pairing, and placeholder tests that sfdt's own sf-test skill calls meaningless.",
+   "sfdtEvidence": [
+    {
+     "ref": "scripts/core/run-tests.sh:103",
+     "note": "Human result format and no --target-org on the sf call."
+    },
+    {
+     "ref": "scripts/core/run-tests.sh:162",
+     "note": "Report is built by grepping for the 'Test Summary' heading."
+    },
+    {
+     "ref": "scripts/quality/test-analyzer.sh:68",
+     "note": "Counts annotations with grep -c and an echo 0 fallback."
+    },
+    {
+     "ref": "scripts/quality/generate-test-stubs.sh:91",
+     "note": "Generated test body is System.assert(true)."
+    },
+    {
+     "ref": "scripts/quality/generate-test-stubs.sh:99",
+     "note": "Fallback apiVersion 65.0 in generated metadata."
+    },
+    {
+     "ref": "skills/sf-test/SKILL.md:171",
+     "note": "sfdt's own skill lists System.assert(true) as a meaningless assertion."
+    }
+   ],
+   "salesforceEvidence": [
+    {
+     "ref": "installed: sf apex run test",
+     "maturity": "GA",
+     "note": "JSON, JUnit and TAP result formats with --output-dir."
+    },
+    {
+     "ref": "installed: code-analyzer rule ApexUnitTestClassShouldHaveAsserts",
+     "maturity": "GA",
+     "note": "Recommended PMD rule; siblings cover runAs, seeAllData and testMethod."
+    },
+    {
+     "ref": "code-quality-05",
+     "maturity": "GA",
+     "note": "135 PMD rules on Code Analyzer 5.17.0."
+    },
+    {
+     "ref": "installed: sf template generate apex class",
+     "maturity": "GA",
+     "note": "Templates include ApexUnitTest and BasicUnitTest."
+    },
+    {
+     "ref": "dx-mcp-skills-09",
+     "maturity": "GA",
+     "note": "Official plugin bundles Apex test generate and test run skills."
+    }
+   ],
+   "upgrades": [],
+   "deprecationPath": "Next minor: --legacy, --analyze, quality --tests and --generate-stubs print a notice naming sfdt test, sfdt quality (Code Analyzer test rules), sfdt coverage and sf template generate apex class. Remove scripts and flags one minor later; update changelog and docs site.",
+   "audiences": [
+    "teams",
+    "solo"
+   ],
+   "impact": "low",
+   "effort": "S",
+   "risk": "quality --all and the MCP sfdt_quality test-analysis option call the analyzer; re-point them before deleting."
+  },
+  {
+   "family": "agent-test-gate",
+   "title": "Agentforce agent test CI gate (sfdt agent-test)",
+   "covers": [
+    "cli:agent-test",
+    "gui:agent-test"
+   ],
+   "verdict": "upgrade",
+   "confidence": "high",
+   "whatItDoes": "Runs one Agentforce agent test by API name through sf agent test run with a forced wait, sets the exit code, optionally grades by pass-rate threshold, records the run in history, and can notify channels or comment on the pull request.",
+   "salesforceToday": "sf agent test run, results and resume are GA with JSON, JUnit and TAP output and two runners (Testing Center, Agentforce Studio). The exit code stays 0 when assertions fail or the wait expires. There is no native pass-rate gate or official CI action. run-eval is Beta. Testing needs an Agentforce org; docs say sandboxes only.",
+   "addedValue": "A result-aware gate is exactly what Salesforce leaves to the caller: threshold grading that fails closed when results cannot be parsed, run history for trends, and notification plus PR comment in one command.",
+   "rationale": "Keep, but the default mode is a false-green gate today. Without --threshold it trusts the sf exit code, which Salesforce documents as not reflecting assertion failures, and a timed-out run counts as passed. It also describes only the legacy test type.",
+   "sfdtEvidence": [
+    {
+     "ref": "src/commands/agent-test.js:46",
+     "note": "A zero exit from sf sets passed = true."
+    },
+    {
+     "ref": "src/commands/agent-test.js:74",
+     "note": "Without --threshold the exit code alone decides the result."
+    },
+    {
+     "ref": "src/lib/agent-test.js:41",
+     "note": "Arguments are --api-name, --target-org, --wait and --json only."
+    },
+    {
+     "ref": "src/lib/agent-test.js:77",
+     "note": "Scorer status is compared strictly to 'PASS'."
+    },
+    {
+     "ref": "src/commands/agent-test.js:21",
+     "note": "Help text names AiEvaluationDefinition only."
+    },
+    {
+     "ref": "vscode/package.json:36",
+     "note": "Activation glob covers aiEvaluationDefinition files only."
+    }
+   ],
+   "salesforceEvidence": [
+    {
+     "ref": "agentforce-dev-004",
+     "maturity": "GA",
+     "note": "Exit code is 0 even when test cases fail assertions."
+    },
+    {
+     "ref": "agentforce-dev-005",
+     "maturity": "GA",
+     "note": "Wait timeout returns status IN_PROGRESS with exit 0."
+    },
+    {
+     "ref": "agentforce-dev-054",
+     "maturity": "GA",
+     "note": "Official CI guidance: check result output; no official action found."
+    },
+    {
+     "ref": "agentforce-dev-008",
+     "maturity": "GA",
+     "note": "Two runners; Agentforce Studio uses AiTestingDefinition."
+    },
+    {
+     "ref": "agentforce-dev-009",
+     "maturity": "GA",
+     "note": "Result shapes differ; the CLI compares scorer status case-insensitively."
+    },
+    {
+     "ref": "agentforce-dev-007",
+     "maturity": "GA",
+     "note": "JUnit and TAP output through --result-format and --output-dir."
+    },
+    {
+     "ref": "agentforce-dev-010",
+     "maturity": "Beta",
+     "note": "run-eval runs local specs without a saved test."
+    },
+    {
+     "ref": "agentforce-dev-053",
+     "maturity": "GA",
+     "note": "Docs state agent testing is available only in sandboxes."
+    }
+   ],
+   "upgrades": [
+    {
+     "item": "Always grade from parsed results (default threshold 100) and never treat a zero sf exit code alone as a pass.",
+     "ref": "src/commands/agent-test.js:74",
+     "why": "agentforce-dev-004; agentforce-dev-054",
+     "effort": "S",
+     "severity": "broken"
+    },
+    {
+     "item": "Treat status IN_PROGRESS or missing test cases as unfinished: fail, print the run id and offer sf agent test resume.",
+     "ref": "src/commands/agent-test.js:46",
+     "why": "agentforce-dev-005",
+     "effort": "S",
+     "severity": "broken"
+    },
+    {
+     "item": "Compare statuses case-insensitively and identify scorers by evaluationType inside scorerResponse.",
+     "ref": "src/lib/agent-test.js:77",
+     "why": "agentforce-dev-009; agentforce-dev-046",
+     "effort": "S",
+     "severity": "stale"
+    },
+    {
+     "item": "Pass through --test-runner and accept AiTestingDefinition names; update help, GUI text and the VS Code activation glob.",
+     "ref": "src/commands/agent-test.js:21",
+     "why": "agentforce-dev-008; agentforce-dev-039",
+     "effort": "S",
+     "severity": "stale"
+    },
+    {
+     "item": "Add a JUnit output option mapped to --result-format junit and --output-dir, and put pass rate and failing cases in the PR comment and notification.",
+     "ref": "src/lib/agent-test.js:41",
+     "why": "agentforce-dev-007",
+     "effort": "S",
+     "severity": "gap"
+    }
+   ],
+   "deprecationPath": "",
+   "audiences": [
+    "teams",
+    "agents"
+   ],
+   "impact": "high",
+   "effort": "M",
+   "risk": "Agent test results vary between runs, so a single-run hard gate can flake; the Studio test UI is Beta and shapes may still move.",
+   "perSurfaceNotes": "The GUI page and VS Code CodeLens call the same command, so fixing the library fixes them. No MCP tool exists for agent tests yet."
+  },
+  {
+   "family": "static-analysis-code-analyzer",
+   "title": "Static analysis (sfdt quality, Code Analyzer wrapper, ApexGuru, readiness scans)",
+   "covers": [
+    "cli:quality",
+    "script:quality/code-analyzer.sh",
+    "gui:quality",
+    "chrome:quality-results"
+   ],
+   "verdict": "thin-wrap",
+   "confidence": "medium",
+   "whatItDoes": "sfdt quality prints file counts, runs sf code-analyzer run on the default source path, then sends the ten largest classes to ApexGuru through sfdt's own REST client. Extra modes: AI fix plan, API v67 readiness scan, RunRelevantTests hint check. GUI and Chrome show stored results.",
+   "salesforceToday": "Code Analyzer v5 is GA (5.17.0): nine engines including Flow and a native ApexGuru engine, a severity-threshold exit code, rule selectors, a config file, JSON, HTML, CSV and SARIF output, an official GitHub Action and agent skills. Its sfge and uibundle engines are Developer Preview. ApexGuru Advanced mode is edition-limited; Basic mode needs only an authenticated org.",
+   "addedValue": "A skipped scan is never reported as clean; results are stored for the GUI, VS Code and Chrome; analyzer output, recent test runs and preflight state go into one redacted AI fix-plan prompt.",
+   "rationale": "Salesforce ships the analysis; sfdt should pass its flags through and keep storage, the skipped-is-not-clean rule and the fix plan. Today the CLI neither shows nor gates on violations, the GUI parser cannot read v5's multi-line JSON, and the ApexGuru client and hint check re-implement shipped features.",
+   "sfdtEvidence": [
+    {
+     "ref": "scripts/quality/code-analyzer.sh:177",
+     "note": "Run passes only --workspace and --output-file; sf output is discarded."
+    },
+    {
+     "ref": "scripts/quality/code-analyzer.sh:182",
+     "note": "The result file is sent to stdout with plain cat."
+    },
+    {
+     "ref": "src/lib/gui-server/parsers.js:69",
+     "note": "No single-line JSON found returns status PASS with zero violations."
+    },
+    {
+     "ref": "src/lib/gui-server/index.js:1115",
+     "note": "GUI run parses script stdout line by line."
+    },
+    {
+     "ref": "src/commands/quality.js:303",
+     "note": "Analyzer failure becomes a warning; exit code is unchanged."
+    },
+    {
+     "ref": "src/lib/apexguru-runner.js:36",
+     "note": "Hand-built ApexGuru REST calls pinned to API 64.0."
+    },
+    {
+     "ref": "src/lib/smart-deploy.js:241",
+     "note": "Hint check matches testFor and critical annotation arguments by regex."
+    },
+    {
+     "ref": "src/lib/api-readiness.js:4",
+     "note": "States that API v67 makes Apex user-mode by default."
+    },
+    {
+     "ref": "extension/features/quality-results.ts:5",
+     "note": "Chrome panel reads logs/quality-latest.json through the bridge."
+    }
+   ],
+   "salesforceEvidence": [
+    {
+     "ref": "sf-cli-063",
+     "maturity": "GA",
+     "note": "Code Analyzer v5 GA since April 2025; the only supported static-analysis CLI."
+    },
+    {
+     "ref": "installed: sf code-analyzer run",
+     "maturity": "GA",
+     "note": "Flags: --rule-selector --severity-threshold --config-file --target --target-org; output by extension including .sarif."
+    },
+    {
+     "ref": "installed: code-analyzer-core 0.54.0 json-run-results-format.js:15",
+     "maturity": "GA",
+     "note": "JSON results are written indented, so they span many lines."
+    },
+    {
+     "ref": "sf-cli-064",
+     "maturity": "GA",
+     "note": "Code Analyzer 5.16.0 natively integrates ApexGuru through --target-org."
+    },
+    {
+     "ref": "code-quality-09",
+     "maturity": "GA",
+     "note": "ApexGuru engine: Basic or Advanced mode; 100 scans a day per org."
+    },
+    {
+     "ref": "code-quality-10",
+     "maturity": "GA",
+     "note": "ApexGuru Advanced: production and Full Copy sandboxes on Unlimited or Signature plans."
+    },
+    {
+     "ref": "installed: code-analyzer rule ApexUnitTestClassShouldHaveRunRelevantTestsAnnotation",
+     "maturity": "GA",
+     "note": "PMD rule flags tests lacking testFor or critical; outside the Recommended set."
+    },
+    {
+     "ref": "code-quality-17",
+     "maturity": "GA",
+     "note": "Official run-code-analyzer v2 GitHub Action with severity outputs."
+    },
+    {
+     "ref": "code-quality-06",
+     "maturity": "DeveloperPreview",
+     "note": "Graph Engine rules are still Developer Preview."
+    },
+    {
+     "ref": "code-quality-01",
+     "maturity": "Retired",
+     "note": "Code Analyzer v4 (sf scanner) retired August 2025."
+    }
+   ],
+   "upgrades": [
+    {
+     "item": "Emit the Code Analyzer JSON on one line or parse the whole stdout buffer, and never return PASS when no result JSON is found.",
+     "ref": "src/lib/gui-server/parsers.js:69",
+     "why": "installed: code-analyzer-core 0.54.0 writes indented JSON",
+     "effort": "S",
+     "severity": "broken"
+    },
+    {
+     "item": "Print a severity summary in the CLI, pass --severity-threshold from config so sfdt quality can fail a build, and store results from the CLI path too.",
+     "ref": "src/commands/quality.js:303",
+     "why": "code-quality-18",
+     "effort": "M",
+     "severity": "gap"
+    },
+    {
+     "item": "Replace the hand-built ApexGuru REST client with sf code-analyzer run --rule-selector apexguru --target-org; keep the skipped-is-not-clean reporting.",
+     "ref": "src/lib/apexguru-runner.js:36",
+     "why": "sf-cli-064; code-quality-09; F",
+     "effort": "M",
+     "severity": "stale"
+    },
+    {
+     "item": "Implement --test-hints by selecting the PMD rule ApexUnitTestClassShouldHaveRunRelevantTestsAnnotation and drop the regex scanner.",
+     "ref": "src/lib/smart-deploy.js:241",
+     "why": "installed: Code Analyzer 5.17.0 PMD rule",
+     "effort": "S",
+     "severity": "stale"
+    },
+    {
+     "item": "Pass through --rule-selector, --config-file and --target, and scan every package directory instead of only the default source path.",
+     "ref": "scripts/quality/code-analyzer.sh:177",
+     "why": "code-quality-15",
+     "effort": "S",
+     "severity": "gap"
+    },
+    {
+     "item": "Remove the Code Analyzer v4 result shape from the GUI and VS Code parsers and the stale sf scanner comment.",
+     "ref": "src/lib/gui-server/parsers.js:60",
+     "why": "C; code-quality-01",
+     "effort": "S",
+     "severity": "stale"
+    },
+    {
+     "item": "Confirm the three API v67 claims against official release notes before --api67 fails builds; read each class's own apiVersion and make the scan version-generic.",
+     "ref": "src/lib/api-readiness.js:4",
+     "why": "not covered by the research (see needsResearch)",
+     "effort": "M",
+     "severity": "stale"
+    },
+    {
+     "item": "Drop or relabel the preamble's 'Test Coverage Ratio'; it is a file-count ratio, not Apex coverage.",
+     "ref": "scripts/quality/code-analyzer.sh:54",
+     "why": "sfdt source check",
+     "effort": "S",
+     "severity": "stale"
+    }
+   ],
+   "deprecationPath": "",
+   "audiences": [
+    "teams",
+    "solo",
+    "agents"
+   ],
+   "impact": "high",
+   "effort": "M",
+   "risk": "The false-PASS finding comes from reading the script, parser and installed formatter, not an end-to-end run; confirm with one GUI scan.",
+   "perSurfaceNotes": "GUI Quality and Chrome Quality Results inherit the parser fault and show a clean result. The Chrome panel is read-only over the bridge; keep it once results are trustworthy."
+  },
+  {
+   "family": "apex-coverage",
+   "title": "Apex coverage report and threshold gate",
+   "covers": [
+    "cli:coverage",
+    "gui:coverage",
+    "chrome:apex-coverage",
+    "flow-core:coverage"
+   ],
+   "verdict": "keep",
+   "confidence": "medium",
+   "whatItDoes": "Reads the org-wide and per-class Apex coverage already stored in the org through two Tooling API queries, without running tests, bands classes green, amber or red worst-first, and exits non-zero when org-wide coverage is below a threshold.",
+   "salesforceToday": "sf apex run test and sf apex get test (GA) report coverage for one test run, with --code-coverage and --detailed-coverage. No installed sf command reads stored org-wide coverage. The official platform-apex-test-run skill covers coverage analysis as agent guidance, without history or a gate.",
+   "addedValue": "A coverage read that needs no test run, with a CI exit code and JSON envelope, and one shared banding function so the CLI, GUI and Chrome panel show the same numbers.",
+   "rationale": "No first-party command gives a stored-coverage gate, the implementation is a thin pair of queries, and nothing stale was found. The research found no 2026 change to coverage tooling.",
+   "sfdtEvidence": [
+    {
+     "ref": "src/commands/coverage.js:38",
+     "note": "Queries ApexOrgWideCoverage and ApexCodeCoverageAggregate through the Tooling API."
+    },
+    {
+     "ref": "src/commands/coverage.js:62",
+     "note": "Exit code 1 when the org-wide figure is below the threshold."
+    },
+    {
+     "ref": "extension/features/code-coverage.ts:66",
+     "note": "Chrome runs the same two queries in the browser session."
+    },
+    {
+     "ref": "extension/features/code-coverage.ts:10",
+     "note": "Chrome imports the shared shaping and banding from flow-core."
+    }
+   ],
+   "salesforceEvidence": [
+    {
+     "ref": "installed: sf apex get test",
+     "maturity": "GA",
+     "note": "Coverage only for a given test run id."
+    },
+    {
+     "ref": "installed: sf apex run test",
+     "maturity": "GA",
+     "note": "Coverage flags apply to the run being started."
+    },
+    {
+     "ref": "dx-mcp-skills-12",
+     "maturity": "GA",
+     "note": "Skill gives coverage guidance; no dashboards or history."
+    }
+   ],
+   "upgrades": [],
+   "deprecationPath": "",
+   "audiences": [
+    "teams",
+    "solo",
+    "agents"
+   ],
+   "impact": "medium",
+   "effort": "S",
+   "risk": "The figure is whatever the org last computed; a stale number can pass the gate.",
+   "perSurfaceNotes": "The Chrome panel works without the CLI. A per-class threshold and a last-computed hint would strengthen the gate; neither is a currency issue."
+  },
+  {
+   "family": "chrome-apex-test-runner",
+   "title": "Chrome extension Apex Test Runner",
+   "covers": [
+    "chrome:apex-test-runner"
+   ],
+   "verdict": "defer",
+   "confidence": "medium",
+   "whatItDoes": "Chrome extension tool that starts a RunLocalTests or RunAllTestsInOrg run through the Tooling runTestsAsynchronous endpoint, polls ApexTestRunResult and lists pass and fail counts with failing methods.",
+   "salesforceToday": "Web Console went GA in September 2026: VS Code for the Web with the Salesforce extensions, enabled by default for admins and available in all orgs including Free and Starter. It includes Apex tests, trace flags, logs and anonymous Apex. sf apex run test is GA for terminals.",
+   "addedValue": "none demonstrated. It offers two whole-org test levels only, with no class or method selection and no coverage.",
+   "rationale": "An in-browser Apex test runner now ships with every org at GA and does more. The extension version cannot pick classes, so it is the weaker tool. Point users to Web Console and keep the coverage panel, which has no first-party equivalent.",
+   "sfdtEvidence": [
+    {
+     "ref": "extension/features/apex-test-runner.ts:73",
+     "note": "Only RunLocalTests and RunAllTestsInOrg are offered."
+    },
+    {
+     "ref": "extension/features/apex-test-runner.ts:173",
+     "note": "Posts testLevel alone to tooling/runTestsAsynchronous."
+    }
+   ],
+   "salesforceEvidence": [
+    {
+     "ref": "testing-debug-11",
+     "maturity": "GA",
+     "note": "Web Console GA September 2026; includes Apex tests, trace flags and logs."
+    },
+    {
+     "ref": "setup-admin-03",
+     "maturity": "GA",
+     "note": "Web Console is available in all orgs including Free and Starter."
+    },
+    {
+     "ref": "vscode-ide-09",
+     "maturity": "GA",
+     "note": "Apex testing navigation runs in VS Code for the Web."
+    }
+   ],
+   "upgrades": [],
+   "deprecationPath": "Next extension release: label the tool as superseded and add a link that opens Web Console. Remove it one release later. The coverage panel stays.",
+   "audiences": [
+    "solo",
+    "teams"
+   ],
+   "impact": "low",
+   "effort": "S",
+   "risk": "Admins can turn Web Console off, and whether it runs tests in production orgs was not verified."
+  },
+  {
+   "family": "flow-quality",
+   "title": "Flow quality engine, org Flow scan, trigger conflicts and Flow Builder checks",
+   "covers": [
+    "cli:flow",
+    "cli:flow scan",
+    "cli:flow conflicts",
+    "chrome:flow-quality",
+    "chrome:flow-health-check",
+    "chrome:missing-descriptions",
+    "gui:flows",
+    "flow-core:flow-quality",
+    "flow-core:normalize",
+    "flow-core:rules",
+    "flow-core:scorer",
+    "flow-core:types",
+    "flow-core:metadata-cleaner"
+   ],
+   "verdict": "upgrade",
+   "confidence": "medium",
+   "whatItDoes": "A TypeScript rule engine (16 rules, score and rating) run on active Flow versions fetched from the org: an org-wide scan and same-trigger conflict groups in the CLI and GUI, and a per-flow scan, Flow Builder health check and missing-description flags in Chrome.",
+   "salesforceToday": "Code Analyzer's Flow engine (listed GA) has 15 rules covering loops, fault handlers, hard-coded ids, unused resources and data-flow security, but it scans local source files and needs Python. Flow Trigger Explorer lists and orders record-triggered flows per object in Setup. Flow Test Mode is Beta. The community Lightning Flow Scanner has 28 rules.",
+   "addedValue": "Scans what is live in the org with no retrieve, Python or Java, in the browser and inside Flow Builder. It adds a score, naming and description rules, and cross-flow conflict groups that the Salesforce engine does not have.",
+   "rationale": "Do not thin-wrap: the Salesforce engine reads project files while sfdt reads the org and runs in a browser, so they serve different moments. Keep the engine, close rule gaps against Salesforce's 15, fix the stale version fallback, and make conflicts aware of trigger order.",
+   "sfdtEvidence": [
+    {
+     "ref": "packages/flow-core/src/rules.ts:225",
+     "note": "FAULT_PATH_MISSING, one of 16 rule ids in the engine."
+    },
+    {
+     "ref": "packages/flow-core/src/flow-quality.ts:14",
+     "note": "FALLBACK_API_VERSION is 65 for the outdated-version rule."
+    },
+    {
+     "ref": "packages/flow-core/src/rules.ts:386",
+     "note": "currentApiVersion defaults to 65 when no config is passed."
+    },
+    {
+     "ref": "extension/features/flow-quality.ts:2",
+     "note": "Runs flow-core in the browser on Tooling Flow metadata; no bridge."
+    },
+    {
+     "ref": "packages/flow-core/src/trigger-conflicts.ts:48",
+     "note": "Says execution order is not guaranteed; trigger order is never read."
+    },
+    {
+     "ref": "src/commands/flow.js:16",
+     "note": "scan takes --org, --output and --json; no failure threshold."
+    }
+   ],
+   "salesforceEvidence": [
+    {
+     "ref": "code-quality-07",
+     "maturity": "GA",
+     "note": "Flow engine: 15 rules, Python required, no maturity label on the page."
+    },
+    {
+     "ref": "installed: code-analyzer flow rules (15)",
+     "maturity": "GA",
+     "note": "Includes UnusedResource, UnreachableElement, MissingNextValueConnector, TriggerCallout, TriggerWaitEvent."
+    },
+    {
+     "ref": "oss-peers-13",
+     "maturity": "GA",
+     "note": "Flow engine is its own Python package, separate from Lightning Flow Scanner."
+    },
+    {
+     "ref": "setup-admin-21",
+     "maturity": "GA",
+     "note": "Flow Trigger Explorer lists and reorders record-triggered flows; snippet-level evidence."
+    },
+    {
+     "ref": "testing-debug-03",
+     "maturity": "Beta",
+     "note": "Flow Test Mode replaces Debug in Flow Builder."
+    },
+    {
+     "ref": "oss-peers-11",
+     "maturity": "CommunityOSS",
+     "note": "Lightning Flow Scanner 6.20.0, MIT, 28 rule ids."
+    }
+   ],
+   "upgrades": [
+    {
+     "item": "Take the current API version from the org or sfdx-project.json in every caller and raise or remove the fallback of 65.",
+     "ref": "packages/flow-core/src/flow-quality.ts:14",
+     "why": "F (current GA is API 68)",
+     "effort": "S",
+     "severity": "stale"
+    },
+    {
+     "item": "Read each flow's trigger order, show the sequence inside conflict groups, flag only groups with unordered flows, and correct the 'order not guaranteed' wording.",
+     "ref": "packages/flow-core/src/trigger-conflicts.ts:48",
+     "why": "setup-admin-21",
+     "effort": "M",
+     "severity": "stale"
+    },
+    {
+     "item": "Add checks Salesforce's engine has and sfdt lacks (unused resource, unreachable element, loop without next-value connector, callout or wait on a trigger path) and map rule ids to its names.",
+     "ref": "packages/flow-core/src/rules.ts:225",
+     "why": "code-quality-07; installed: code-analyzer flow rules",
+     "effort": "M",
+     "severity": "gap"
+    },
+    {
+     "item": "Add a fail-on severity or score option to sfdt flow scan so it can gate CI.",
+     "ref": "src/commands/flow.js:16",
+     "why": "code-quality-18 (severity threshold pattern)",
+     "effort": "S",
+     "severity": "gap"
+    }
+   ],
+   "deprecationPath": "",
+   "audiences": [
+    "solo",
+    "teams",
+    "agents"
+   ],
+   "impact": "high",
+   "effort": "M",
+   "risk": "The home-grown normalizer must follow new Flow element types every release; whether Tooling Flow metadata exposes trigger order was not verified.",
+   "perSurfaceNotes": "The CLI scan is org-only by design; for repo files use sf code-analyzer run with the flow selector, which sfdt quality already runs. Chrome checks derive from the credited MIT SF Flow Utility Toolkit."
+  },
+  {
+   "family": "metadata-scan",
+   "title": "Org metadata inventory (sfdt scan)",
+   "covers": [
+    "cli:scan",
+    "gui:scan",
+    "chrome:metadata-scan"
+   ],
+   "verdict": "upgrade",
+   "confidence": "medium",
+   "whatItDoes": "Lists every metadata type the org exposes with sf org list metadata-types, then calls sf org list metadata per type in batches of five and writes a JSON or table inventory. The GUI and Chrome (through the local bridge) trigger the same scan.",
+   "salesforceToday": "sf org list metadata-types and sf org list metadata are GA, one type per call, with a --folder flag for foldered types. sf project generate manifest --from-org (GA) writes a package.xml of the org. The official dx-org-analyze skill gives agents a single-org inventory as guidance. VS Code Org Browser is editor-bound.",
+   "addedValue": "One command for a whole-org inventory as JSON with last-modified dates and an explicit list of types that failed to list. sfdt drift and compare reuse the same inventory code.",
+   "rationale": "Already a thin layer over GA commands and worth keeping as the shared inventory primitive. It is not complete as described: only parent type names are used and no folder is passed, so custom fields, reports, dashboards and email templates are missing.",
+   "sfdtEvidence": [
+    {
+     "ref": "src/lib/org-inventory.js:123",
+     "note": "Keeps only xmlName from each type; child types and inFolder are ignored."
+    },
+    {
+     "ref": "src/lib/org-inventory.js:137",
+     "note": "sf org list metadata is called without --folder."
+    },
+    {
+     "ref": "src/lib/org-inventory.js:6",
+     "note": "Five concurrent sf processes per batch."
+    },
+    {
+     "ref": "src/commands/scan.js:16",
+     "note": "Output is json or table, default file logs/scan-latest.json."
+    },
+    {
+     "ref": "extension/features/bridge-tools.ts:265",
+     "note": "Chrome Metadata Scan runs through the local CLI bridge."
+    }
+   ],
+   "salesforceEvidence": [
+    {
+     "ref": "installed: sf org list metadata",
+     "maturity": "GA",
+     "note": "Flags include --metadata-type and --folder."
+    },
+    {
+     "ref": "installed: plugin-org lib/commands/org/list/metadata-types.js:78",
+     "maturity": "GA",
+     "note": "Type listing returns childXmlNames and inFolder for each type."
+    },
+    {
+     "ref": "installed: sf project generate manifest",
+     "maturity": "GA",
+     "note": "--from-org builds a manifest of org metadata in one call."
+    },
+    {
+     "ref": "dx-mcp-skills-10",
+     "maturity": "GA",
+     "note": "dx-org-analyze skill: two-org drift score and single-org inventory."
+    },
+    {
+     "ref": "vscode-ide-07",
+     "maturity": "GA",
+     "note": "Org Browser lists org components inside the editor only."
+    }
+   ],
+   "upgrades": [
+    {
+     "item": "List foldered types by walking their folders and passing --folder, and include child types from childXmlNames.",
+     "ref": "src/lib/org-inventory.js:137",
+     "why": "installed: sf org list metadata --folder; plugin-org metadata-types output",
+     "effort": "M",
+     "severity": "gap"
+    },
+    {
+     "item": "Report foldered and unlistable types separately from failures so the inventory states what it did not cover.",
+     "ref": "src/lib/org-inventory.js:123",
+     "why": "sfdt source check",
+     "effort": "S",
+     "severity": "gap"
+    }
+   ],
+   "deprecationPath": "",
+   "audiences": [
+    "teams",
+    "solo",
+    "agents"
+   ],
+   "impact": "medium",
+   "effort": "M",
+   "risk": "Folder walking multiplies sf process spawns on large orgs; drift and compare share this code and change with it.",
+   "perSurfaceNotes": "The Chrome scan is only a launcher for the local bridge; its future follows the bridge decision in the browser-platform group."
+  },
+  {
+   "family": "metadata-dependencies",
+   "title": "Metadata dependency lookup and graph",
+   "covers": [
+    "cli:dependencies",
+    "gui:dependency",
+    "flow-core:dependencies",
+    "flow-core:dependency-parsers"
+   ],
+   "verdict": "keep",
+   "confidence": "medium",
+   "whatItDoes": "Shows what a component references and what references it, from the Tooling API MetadataComponentDependency object, for eight component types, as text, JSON or a GUI graph. --gaps parses local Apex, LWC, formula and Flow source for references the API may miss.",
+   "salesforceToday": "Setup offers 'Where is this used?' one field at a time with no bulk export. The CLI expands dependencies on retrieve only for agent root types. No installed sf command reports dependencies in general. The community Inspector Reloaded extension has a Dependencies Explorer.",
+   "addedValue": "Both directions for eight types from one command, JSON for agents, a graph view, and an offline source-parsed gap report naming references the Tooling API does not return.",
+   "rationale": "No GA first-party command covers this, and the code is a thin, shared query builder with nothing stale found. The underlying API has known gaps, which the --gaps mode exists to expose.",
+   "sfdtEvidence": [
+    {
+     "ref": "src/commands/dependencies.js:24",
+     "note": "Eight supported types, from ApexClass to CustomField."
+    },
+    {
+     "ref": "src/commands/dependencies.js:27",
+     "note": "--gaps reports source-parsed references the Tooling API may miss."
+    },
+    {
+     "ref": "packages/flow-core/src/dependencies.ts:81",
+     "note": "Builds the MetadataComponentDependency query shared by CLI and browser."
+    },
+    {
+     "ref": "src/lib/source-dependencies.js:5",
+     "note": "Uses flow-core parsers for Apex, LWC, formula and Flow references."
+    }
+   ],
+   "salesforceEvidence": [
+    {
+     "ref": "setup-admin-19",
+     "maturity": "GA",
+     "note": "Where is this used: one field at a time, no export; snippet-level evidence."
+    },
+    {
+     "ref": "sf-cli-016",
+     "maturity": "GA",
+     "note": "Dependency expansion on retrieve only for Bot and AiAgentDefinitionVersion."
+    },
+    {
+     "ref": "browser-ext-04",
+     "maturity": "CommunityOSS",
+     "note": "Inspector Reloaded 2.0 includes a Dependencies Explorer."
+    }
+   ],
+   "upgrades": [],
+   "deprecationPath": "",
+   "audiences": [
+    "teams",
+    "solo",
+    "agents"
+   ],
+   "impact": "medium",
+   "effort": "S",
+   "risk": "Maturity and row limits of MetadataComponentDependency were not covered by the research; large orgs may hit query caps."
+  },
+  {
+   "family": "docs-generation",
+   "title": "Project documentation generator and ER diagram",
+   "covers": [
+    "cli:docs",
+    "cli:docs generate",
+    "cli:docs diagram",
+    "gui:docs"
+   ],
+   "verdict": "keep",
+   "confidence": "medium",
+   "whatItDoes": "Generates a MkDocs site from local source: pages for objects and fields, Apex classes, Flows and LWC, a Mermaid ER diagram of lookups, an optional AI project overview and per-role guides. docs diagram prints the ER diagram alone.",
+   "salesforceToday": "No first-party documentation generator appears in the installed CLI or the research. Code Analyzer's PMD ApexDoc rule only checks that comments exist. Community tools cover parts: apexdocs for Apex reference pages, sfdx-hardis for Flow and project markdown with diagrams.",
+   "addedValue": "One offline command that produces a browsable project site across objects, Apex, Flows and LWC with a data-model diagram. The AI text is optional.",
+   "rationale": "No Salesforce equivalent was found at any maturity, and it reads only local files, so nothing can go stale against the platform. Value is modest; if it grows, adopt a maintained Apex doc parser rather than extending the regex extractor.",
+   "sfdtEvidence": [
+    {
+     "ref": "src/lib/doc-generator.js:337",
+     "note": "generateDocs writes the site; AI, role guides and diagrams are options."
+    },
+    {
+     "ref": "src/lib/doc-generator.js:272",
+     "note": "Builds the Mermaid ER diagram from lookup and master-detail fields."
+    },
+    {
+     "ref": "src/lib/doc-generator.js:193",
+     "note": "Apex methods are extracted from class bodies by pattern matching."
+    },
+    {
+     "ref": "src/commands/docs.js:137",
+     "note": "--roles adds AI-written Developer, Admin, User and DevOps guides."
+    }
+   ],
+   "salesforceEvidence": [
+    {
+     "ref": "installed: code-analyzer rule ApexDoc",
+     "maturity": "GA",
+     "note": "Validates that ApexDoc comments exist; generates nothing."
+    },
+    {
+     "ref": "oss-peers-22",
+     "maturity": "CommunityOSS",
+     "note": "apexdocs 3.24.3, MIT, generates Apex class documentation."
+    },
+    {
+     "ref": "oss-peers-04",
+     "maturity": "CommunityOSS",
+     "note": "sfdx-hardis has Flow and project markdown docs with diagrams and AI summaries."
+    }
+   ],
+   "upgrades": [],
+   "deprecationPath": "",
+   "audiences": [
+    "teams",
+    "solo"
+   ],
+   "impact": "low",
+   "effort": "S",
+   "risk": "Metadata Visualizer in the Salesforce Extension Pack was not examined and may overlap the diagram."
+  },
+  {
+   "family": "api-version-audit",
+   "title": "API version audit, upgrade advisor and version registry",
+   "covers": [
+    "cli:versions",
+    "chrome:api-version-audit"
+   ],
+   "verdict": "upgrade",
+   "confidence": "medium",
+   "whatItDoes": "Inventories API versions of Apex classes, triggers, Flows, LWC and Aura in local source and in the org, compares them with the org maximum and flags outliers. --advise asks an AI for upgrade steps grounded in a hand-curated per-version registry. Chrome shows org histograms.",
+   "salesforceToday": "Code Analyzer (GA) has one regex rule, AvoidOldSalesforceApiVersions, that flags local metadata on API versions three or more years old. Nothing first-party was found that reports org-side version spread or per-version upgrade advice. Current GA API is 68.0 (Winter '27).",
+   "addedValue": "Org-side histograms per type with component names, local versus org comparison, preview-release detection, and upgrade advice restricted to cited registry facts rather than model memory.",
+   "rationale": "Keep: Salesforce covers only an age check on local files. The registry matches API 68 today but is hand-fed and expires each release, the default floor of 45 flags almost nothing, and its API 67 user-mode entry is not confirmed by the research.",
+   "sfdtEvidence": [
+    {
+     "ref": "src/lib/api-versions.js:146",
+     "note": "Default floor is API 45 with the relative check off."
+    },
+    {
+     "ref": "src/lib/audit-runner.js:52",
+     "note": "apiVersionWarnBehind defaults to 0, which disables it."
+    },
+    {
+     "ref": "src/lib/api-versions.js:26",
+     "note": "Five local patterns: Apex class, trigger, Flow, LWC, Aura."
+    },
+    {
+     "ref": "src/lib/data/api-version-registry.json:4",
+     "note": "maxVersion 68, updated 2026-10."
+    },
+    {
+     "ref": "src/lib/data/api-version-registry.json:232",
+     "note": "States user-mode database operations by default at API 67 and above."
+    },
+    {
+     "ref": "src/commands/versions.js:100",
+     "note": "--advise is grounded by the curated registry."
+    },
+    {
+     "ref": "extension/features/api-version-audit.ts:7",
+     "note": "On-demand org audit with per-type histograms."
+    }
+   ],
+   "salesforceEvidence": [
+    {
+     "ref": "installed: code-analyzer rule AvoidOldSalesforceApiVersions",
+     "maturity": "GA",
+     "note": "Regex rule, Recommended: versions three or more years old, local files only."
+    },
+    {
+     "ref": "F (mechanical findings)",
+     "maturity": "GA",
+     "note": "Current GA is API 68.0, Winter '27; registry is at 68."
+    },
+    {
+     "ref": "testing-debug-04",
+     "maturity": "Beta",
+     "note": "RunRelevantTests still Beta, matching the registry label."
+    },
+    {
+     "ref": "sf-cli-033",
+     "maturity": "Beta",
+     "note": "sf logic run test still Beta, matching the registry label."
+    }
+   ],
+   "upgrades": [
+    {
+     "item": "Add the API 69 entry and fill the empty v68 Flow and LWC lists before sfdt's own freshness test starts failing in February 2027.",
+     "ref": "src/lib/data/api-version-registry.json:4",
+     "why": "F",
+     "effort": "S",
+     "severity": "stale"
+    },
+    {
+     "item": "Default the outlier floor to the org maximum minus nine versions (about three years), in line with Salesforce's own rule, instead of a fixed 45.",
+     "ref": "src/lib/api-versions.js:146",
+     "why": "installed: code-analyzer rule AvoidOldSalesforceApiVersions",
+     "effort": "S",
+     "severity": "stale"
+    },
+    {
+     "item": "Confirm the API 67 user-mode entry against official release notes, and re-check every Beta and preview label in the registry each release.",
+     "ref": "src/lib/data/api-version-registry.json:232",
+     "why": "not covered by the research (see needsResearch); testing-debug-04",
+     "effort": "S",
+     "severity": "stale"
+    }
+   ],
+   "deprecationPath": "",
+   "audiences": [
+    "teams",
+    "solo",
+    "agents"
+   ],
+   "impact": "medium",
+   "effort": "S",
+   "risk": "Advice is only as good as the hand-curated registry; a wrong entry is repeated with apparent authority.",
+   "perSurfaceNotes": "The Chrome audit needs no change here; its v62.0 API fallback is listed under mechanical finding F for the browser group."
+  },
+  {
+   "family": "skills-with-sfdt-routing",
+   "title": "sf-test, sf-pmd-scan and sf-flow-review agent skills",
+   "covers": [
+    "skill:sf-test",
+    "skill:sf-pmd-scan",
+    "skill:sf-flow-review"
+   ],
+   "verdict": "thin-wrap",
+   "confidence": "medium",
+   "whatItDoes": "Three agent skills: run and write Apex tests, run Code Analyzer v5 and set CI gates, and review Flow metadata. Each prefers the matching sfdt command when a .sfdt directory exists, then falls back to generic sf instructions.",
+   "salesforceToday": "Salesforce's skills pack (afv-skills 1.75.0, Apache-2.0) and Claude Code plugin ship platform-apex-test-run, platform-apex-test-generate and dx-code-analyzer-run, which also drives the Flow engine. No official Flow review skill was found. The pack warns that skills may be renamed or removed.",
+   "addedValue": "The routing to sfdt test, sfdt coverage, sfdt quality, sfdt flow scan and sfdt flow conflicts, which official skills will never contain, plus a Flow review checklist with no official counterpart.",
+   "rationale": "Generic test and Code Analyzer guidance now duplicates official skills and has gone stale: sf-test tells agents to run a command that does not exist, and sf-flow-review falls back to a community plugin. Keep the sfdt routing and the Flow checklist; shrink the rest to a short, correct fallback.",
+   "sfdtEvidence": [
+    {
+     "ref": "skills/sf-test/SKILL.md:33",
+     "note": "sf apex test run, not a real command; repeated on lines 42, 52 and 61."
+    },
+    {
+     "ref": "skills/sf-test/SKILL.md:21",
+     "note": "Prefers sfdt test and sfdt coverage when .sfdt exists."
+    },
+    {
+     "ref": "skills/sf-pmd-scan/SKILL.md:12",
+     "note": "Lists the retired sf scanner as a trigger phrase."
+    },
+    {
+     "ref": "skills/sf-pmd-scan/SKILL.md:21",
+     "note": "Routes agents to sfdt quality, which does not show violations today."
+    },
+    {
+     "ref": "skills/sf-flow-review/SKILL.md:116",
+     "note": "Fallback is sf flow scan from a community plugin."
+    },
+    {
+     "ref": "skills/sf-flow-review/SKILL.md:101",
+     "note": "Prefers sfdt flow scan and sfdt flow conflicts."
+    }
+   ],
+   "salesforceEvidence": [
+    {
+     "ref": "dx-mcp-skills-12",
+     "maturity": "GA",
+     "note": "platform-apex-test-run: execution, coverage analysis and test-fix loops."
+    },
+    {
+     "ref": "dx-mcp-skills-10",
+     "maturity": "GA",
+     "note": "dx-code-analyzer-run covers PMD, ESLint, Flow, SFGE and ApexGuru."
+    },
+    {
+     "ref": "code-quality-13",
+     "maturity": "GA",
+     "note": "Code Analyzer skills ship in the Salesforce Skills Library."
+    },
+    {
+     "ref": "installed: sf apex run test",
+     "maturity": "GA",
+     "note": "The real command; sf apex test run does not exist (M3)."
+    },
+    {
+     "ref": "dx-mcp-skills-06",
+     "maturity": "Unknown",
+     "note": "Official skills carry no stability guarantee."
+    }
+   ],
+   "upgrades": [
+    {
+     "item": "Replace sf apex test run with sf apex run test on all four lines.",
+     "ref": "skills/sf-test/SKILL.md:33",
+     "why": "M3",
+     "effort": "S",
+     "severity": "broken"
+    },
+    {
+     "item": "Replace the community sf flow scan fallback with sf code-analyzer run --rule-selector flow.",
+     "ref": "skills/sf-flow-review/SKILL.md:116",
+     "why": "M4",
+     "effort": "S",
+     "severity": "stale"
+    },
+    {
+     "item": "Remove the sf scanner trigger phrase.",
+     "ref": "skills/sf-pmd-scan/SKILL.md:12",
+     "why": "M5",
+     "effort": "S",
+     "severity": "stale"
+    },
+    {
+     "item": "Until sfdt quality prints and gates on violations, tell agents to call sf code-analyzer run directly for findings.",
+     "ref": "skills/sf-pmd-scan/SKILL.md:21",
+     "why": "sfdt source check (src/commands/quality.js:303)",
+     "effort": "S",
+     "severity": "stale"
+    },
+    {
+     "item": "Drop the sfdt test --analyze line when the grep analyzer goes, and cut generic sections to a short fallback naming the official skills.",
+     "ref": "skills/sf-test/SKILL.md:25",
+     "why": "dx-mcp-skills-12; dx-mcp-skills-10",
+     "effort": "S",
+     "severity": "stale"
+    }
+   ],
+   "deprecationPath": "",
+   "audiences": [
+    "agents"
+   ],
+   "impact": "medium",
+   "effort": "S",
+   "risk": "Official skills may be renamed or removed between releases, so the fallback section must stay usable alone.",
+   "perSurfaceNotes": "Same treatment as the sf-deploy skill in deploy-core. Fixes reach the sfdt-skills mirror at the next release export."
+  },
+  {
+   "family": "skills-generic-guidance",
+   "title": "sf-lwc and sf-apex-review agent skills",
+   "covers": [
+    "skill:sf-lwc",
+    "skill:sf-apex-review"
+   ],
+   "verdict": "defer",
+   "confidence": "low",
+   "whatItDoes": "Two agent skills with no sfdt-specific content: LWC development guidance (bundle layout, wire adapters, events, SLDS, accessibility) and an Apex review checklist that returns severity-tiered findings and a deploy-safe verdict.",
+   "salesforceToday": "Salesforce's pack ships experience-lwc-generate (LWC create and edit, wire, SLDS, Jest) and platform-apex-generate (Apex generation, refactoring and review), free under Apache-2.0 and installable in Claude Code, Cursor and other agents. The pack warns that skills may be renamed or removed between releases.",
+   "addedValue": "none demonstrated. Neither skill routes to an sfdt command or reads project config.",
+   "rationale": "This is generic Salesforce guidance that Salesforce now maintains itself and updates more often. Parallel copies must be re-checked every release; the three defects in sibling skills show that cost. Confidence is low because only the official skill descriptions were compared, not their full content.",
+   "sfdtEvidence": [
+    {
+     "ref": "skills/sf-lwc/SKILL.md:38",
+     "note": "Hard-coded apiVersion 66.0 example; no sfdt routing in the file."
+    },
+    {
+     "ref": "skills/sf-apex-review/SKILL.md:54",
+     "note": "Generic CRUD and FLS guidance; no sfdt command referenced."
+    },
+    {
+     "ref": "skills/sf-apex-review/SKILL.md:134",
+     "note": "Test-assertion advice that the official Apex test skills also cover."
+    }
+   ],
+   "salesforceEvidence": [
+    {
+     "ref": "dx-mcp-skills-05",
+     "maturity": "GA",
+     "note": "afv-skills 1.75.0, 275 skills, Apache-2.0, works with all AI tools."
+    },
+    {
+     "ref": "dx-mcp-skills-09",
+     "maturity": "GA",
+     "note": "Official plugin bundles Apex generate and other lifecycle skills."
+    },
+    {
+     "ref": "package: @salesforce/afv-skills 1.75.0 skills/experience-lwc-generate/SKILL.md",
+     "maturity": "GA",
+     "note": "Triggers on LWC create and edit, wire service, SLDS and Jest tests."
+    },
+    {
+     "ref": "package: @salesforce/afv-skills 1.75.0 skills/platform-apex-generate/SKILL.md",
+     "maturity": "GA",
+     "note": "Described as the primary skill for Apex generation, refactoring and review."
+    },
+    {
+     "ref": "dx-mcp-skills-06",
+     "maturity": "Unknown",
+     "note": "README: skills may be renamed, restructured or removed."
+    }
+   ],
+   "upgrades": [],
+   "deprecationPath": "Keep both for two minor releases with a first line pointing to experience-lwc-generate and platform-apex-generate. Then drop them from the pack and the sfdt-skills mirror, noting it in the changelog and docs site.",
+   "audiences": [
+    "agents"
+   ],
+   "impact": "low",
+   "effort": "S",
+   "risk": "Official skills have no stability guarantee; if one is withdrawn, agents using sfdt lose that guidance."
+  },
+  {
+   "family": "integration-smoke-script",
+   "title": "Scratch-org integration smoke script (maintainer tooling)",
+   "covers": [
+    "script:integration/run-integration-tests.sh"
+   ],
+   "verdict": "keep",
+   "confidence": "high",
+   "whatItDoes": "Maintainer and CI script, not a user command: creates a one-day scratch org from a fixture project, points .sfdt config at it, runs pull, preflight, deploy, test, versions and rollback from the packed CLI, and always deletes the org.",
+   "salesforceToday": "sf org create scratch, sf org delete scratch and sf org login jwt are GA, and every flag the script passes exists in the installed CLI. Salesforce publishes official CLI Docker images for CI. Nothing first-party tests a third-party toolkit.",
+   "addedValue": "The only end-to-end run of sfdt against a real org; mocked unit tests cannot catch changes in Salesforce output shapes.",
+   "rationale": "Internal tooling with no user surface and nothing stale. Its reach is limited: it checks exit codes only and skips the commands most exposed to Salesforce shape changes (quality, coverage, flow scan, agent-test), which is how the quality parser fault went unnoticed.",
+   "sfdtEvidence": [
+    {
+     "ref": "scripts/integration/run-integration-tests.sh:58",
+     "note": "sf org create scratch with definition file, alias, Dev Hub, one-day duration."
+    },
+    {
+     "ref": "scripts/integration/run-integration-tests.sh:175",
+     "note": "Runs sfdt test with no assertion beyond the exit code."
+    },
+    {
+     "ref": "scripts/integration/run-integration-tests.sh:44",
+     "note": "Exit trap deletes the scratch org with --no-prompt."
+    },
+    {
+     "ref": ".github/workflows/ci.yml:123",
+     "note": "Job is skipped with a notice when Dev Hub secrets are absent."
+    }
+   ],
+   "salesforceEvidence": [
+    {
+     "ref": "installed: sf org create scratch",
+     "maturity": "GA",
+     "note": "All flags used are present: --definition-file --duration-days --wait --set-default --target-dev-hub."
+    },
+    {
+     "ref": "installed: sf org delete scratch",
+     "maturity": "GA",
+     "note": "Flags: --target-org and --no-prompt."
+    },
+    {
+     "ref": "devops-15",
+     "maturity": "GA",
+     "note": "Official Salesforce CLI Docker images for CI."
+    }
+   ],
+   "upgrades": [],
+   "deprecationPath": "",
+   "audiences": [
+    "teams"
+   ],
+   "impact": "low",
+   "effort": "S",
+   "risk": "Runs only nightly and only with secrets configured, so the live path can go unexercised for long periods.",
+   "perSurfaceNotes": "Adding quality, coverage and flow scan runs with checks on parsed output would raise its value, but test coverage is outside this audit."
+  }
+ ],
+ "buildIdeas": [
+  {
+   "idea": "Agent test flake control: rerun failed cases a set number of times, gate on the majority result, and allow per-scorer thresholds such as latency or coherence.",
+   "why": "Salesforce documents that agent test results can change between runs and that exit codes carry no assertion signal. Built-in scorers have fixed pass marks, so teams need their own tolerance layer.",
+   "audiences": [
+    "teams",
+    "agents"
+   ],
+   "evidence": [
+    "agentforce-dev-051",
+    "agentforce-dev-045",
+    "agentforce-dev-004"
+   ],
+   "dependsOnMaturity": "GA",
+   "effort": "M",
+   "impact": "high"
+  },
+  {
+   "idea": "One stored quality run that merges Code Analyzer results (including its Flow and ApexGuru engines), the org Flow scan and coverage, with SARIF and JUnit export and a pull-request summary.",
+   "why": "Each piece exists but lands in separate files and pages. Salesforce's GitHub Action covers only Code Analyzer and only GitHub; sfdt already has PR comment and notification plumbing for other hosts.",
+   "audiences": [
+    "teams"
+   ],
+   "evidence": [
+    "code-quality-17",
+    "code-quality-14",
+    "installed: sf code-analyzer run --output-file .sarif"
+   ],
+   "dependsOnMaturity": "GA",
+   "effort": "M",
+   "impact": "high"
+  },
+  {
+   "idea": "Changed-files quality gate: run Code Analyzer with --target on the git delta and fail only on violations that are new against a stored baseline.",
+   "why": "Older orgs cannot reach zero violations, so an all-or-nothing gate is never turned on. sfdt already computes git deltas for deploys, and Code Analyzer accepts targets and recorded suppressions.",
+   "audiences": [
+    "teams",
+    "solo"
+   ],
+   "evidence": [
+    "installed: sf code-analyzer run --target",
+    "code-quality-15",
+    "dx-mcp-skills-10"
+   ],
+   "dependsOnMaturity": "GA",
+   "effort": "M",
+   "impact": "high"
+  },
+  {
+   "idea": "Spec-driven agent evaluations from the repository: run YAML test specs with sf agent test run-eval and conversation-level ephemeral tests, graded by the same threshold gate.",
+   "why": "Pull requests could test an agent without first saving a test in the org. The spec-driven commands exist but are Beta or only in the newest plugin, so ship it as experimental.",
+   "audiences": [
+    "teams",
+    "agents"
+   ],
+   "evidence": [
+    "agentforce-dev-010",
+    "agentforce-dev-011",
+    "agentforce-dev-013"
+   ],
+   "dependsOnMaturity": "Beta",
+   "effort": "M",
+   "impact": "medium"
+  },
+  {
+   "idea": "Visual Flow diff for pull requests: render a Flow before and after as Mermaid from the flow-core normalizer and attach it to the PR comment.",
+   "why": "sfdx-hardis ships a visual Flow git diff and Flow markdown, which shows demand. sfdt already has the normalizer, Mermaid rendering and PR comment code, so the pieces only need joining.",
+   "audiences": [
+    "teams"
+   ],
+   "evidence": [
+    "oss-peers-04",
+    "sfdx-hardis"
+   ],
+   "dependsOnMaturity": "CommunityOSS",
+   "effort": "M",
+   "impact": "medium"
+  },
+  {
+   "idea": "Suggest @IsTest(testFor=...) annotations for test classes from name pairing and dependency data, as a reviewable patch.",
+   "why": "Code Analyzer flags tests that lack the annotation but nothing writes it. Projects preparing for RunRelevantTests need the mapping; keep it opt-in while the test level is Beta.",
+   "audiences": [
+    "teams",
+    "solo",
+    "agents"
+   ],
+   "evidence": [
+    "testing-debug-05",
+    "testing-debug-04",
+    "installed: code-analyzer rule ApexUnitTestClassShouldHaveRunRelevantTestsAnnotation"
+   ],
+   "dependsOnMaturity": "Beta",
+   "effort": "M",
+   "impact": "medium"
+  }
+ ],
+ "needsResearch": [
+  "Whether API 67 really runs Apex database operations in user mode by default, stops WITH SECURITY_ENFORCED compiling and changes the sharing default of undeclared classes. No digest covers it; sfdt quality --api67 and the registry v67 entry depend on it.",
+  "Official maturity label of Code Analyzer's Flow engine (the rules page carries none) and whether an org-side or Python-free mode is planned; this decides how long sfdt's own Flow engine is needed.",
+  "Whether Tooling Flow metadata exposes the trigger order value and which order Salesforce applies when it is unset; needed for the flow conflicts upgrade (setup-admin-21 is snippet-level only).",
+  "Current maturity, row limits and supported types of the Tooling MetadataComponentDependency object behind sfdt dependencies.",
+  "Whether Web Console can run Apex tests in production orgs and how admins disable it; this is the basis for deferring the Chrome Apex Test Runner.",
+  "Whether three concurrent sf apex run test calls finish faster than one asynchronous run, and how the org parallel-testing setting interacts; decides if any batching should survive.",
+  "What the Metadata Visualizer extension in the Salesforce Extension Pack does (vscode-ide-02 names it only); possible overlap with sfdt docs diagram.",
+  "End-to-end confirmation of the GUI and Chrome quality false-PASS with Code Analyzer 5.17.0, and behaviour of mktemp -t with a .json suffix on macOS (if a suffix is appended, Code Analyzer cannot infer the format and the scan reports as skipped).",
+  "Whether RunRelevantTests reaches GA in Spring '27 and whether sf apex run test or sf logic run test will accept it; today only the deploy commands list it, as Beta.",
+  "Whether per-test coverage data and Flow test coverage are exposed by supported Tooling objects, for a coverage report that maps tests to the classes and Flows they cover."
+ ]
+}

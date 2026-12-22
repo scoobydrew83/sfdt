@@ -324,10 +324,12 @@ describe('POST /api/bridge/exchange — dispatch', () => {
     // Phase 5: the bridge now wires `quality` through to @sfdt/flow-core.
     // The contract field is named `flowXml` for the eventual file-path
     // shape; for now we ship JSON-stringified Tooling-API Metadata.
+    // Saved at the current API version so the outdated-version rule stays quiet.
+    const { CURRENT_API_NUMBER } = await import('../helpers/current-api-version.js');
     const flowMetadata = {
       label: 'Demo',
       description: 'present',
-      apiVersion: 60,
+      apiVersion: CURRENT_API_NUMBER,
       processType: 'Flow',
       assignments: [{ name: 'A', label: 'Set', description: 'present' }],
     };
@@ -605,6 +607,16 @@ describe('POST /api/bridge/exchange — manifest.discover / manifest.render (pro
     expect(res.body.data.xml).toContain('<name>ApexClass</name>');
   });
 
+  it('U152: manifest.render with no apiVersion and no project sourceApiVersion uses the registry value, not 63.0', async () => {
+    const { CURRENT_API_VERSION } = await import('../helpers/current-api-version.js');
+    const res = await request(app)
+      .post('/api/bridge/exchange')
+      .set('Authorization', `Bearer ${FIXED_TOKEN}`)
+      .send({ requestId: 'mr0', kind: 'manifest.render', items: [{ type: 'ApexClass', member: 'Foo' }] });
+    expect(res.status).toBe(200);
+    expect(res.body.data.xml).toContain(`<version>${CURRENT_API_VERSION}</version>`);
+  });
+
   it('manifest.render (destructive) returns the destructiveChanges + empty package pair', async () => {
     const { renderPackageXml } = await import('../../src/lib/metadata-mapper.js');
     const res = await request(app)
@@ -643,6 +655,7 @@ describe('POST /api/bridge/exchange — manifest.discover / manifest.render (pro
 
 describe('POST /api/flow/quality (direct endpoint)', () => {
   it('returns a flow-core report for valid metadata', async () => {
+    const { CURRENT_API_NUMBER } = await import('../helpers/current-api-version.js');
     const csrf = (await request(app).get('/api/csrf-token')).body.token;
     const res = await request(app)
       .post('/api/flow/quality')
@@ -651,7 +664,7 @@ describe('POST /api/flow/quality (direct endpoint)', () => {
         metadata: {
           label: 'Standalone',
           description: 'present',
-          apiVersion: 60,
+          apiVersion: CURRENT_API_NUMBER,
           processType: 'Flow',
         },
       });
@@ -667,5 +680,42 @@ describe('POST /api/flow/quality (direct endpoint)', () => {
       .set('X-SFDT-CSRF', csrf)
       .send({ metadata: 'not an object' });
     expect(res.status).toBe(400);
+  });
+});
+
+describe('flow quality takes the project API version', () => {
+  // A project on a preview release (one past GA) and a flow saved six versions
+  // behind it: past the six-version threshold for the project, but only five
+  // behind the GA default and two behind the old fixed default of 65, so only
+  // a caller that passes the project's version reports it.
+  let flow;
+  let projectVersion;
+  let projectApp;
+  beforeAll(async () => {
+    const { CURRENT_API_NUMBER } = await import('../helpers/current-api-version.js');
+    projectVersion = CURRENT_API_NUMBER + 1;
+    flow = { label: 'Lagging', description: 'present', apiVersion: projectVersion - 6, processType: 'Flow' };
+    projectApp = createGuiApp({ ...MOCK_CONFIG, sourceApiVersion: `${projectVersion}.0` }, VERSION, PORT);
+  });
+
+  it("U095: /api/flow/quality measures a flow's version against the project's sourceApiVersion", async () => {
+    const csrf = (await request(projectApp).get('/api/csrf-token')).body.token;
+    const res = await request(projectApp)
+      .post('/api/flow/quality')
+      .set('X-SFDT-CSRF', csrf)
+      .send({ metadata: flow });
+    expect(res.status).toBe(200);
+    const outdated = res.body.findings.find((f) => f.ruleId === 'OUTDATED_API_VERSION');
+    expect(outdated?.message).toContain(`configured target of ${projectVersion}`);
+  });
+
+  it("U095: the bridge quality call measures a flow's version against the project's sourceApiVersion", async () => {
+    const res = await request(projectApp)
+      .post('/api/bridge/exchange')
+      .set('Authorization', `Bearer ${FIXED_TOKEN}`)
+      .send({ requestId: 'q95', kind: 'quality', flowXml: JSON.stringify(flow) });
+    expect(res.status).toBe(200);
+    expect(res.body.data.overallScore).toBeLessThan(100);
+    expect(res.body.data.issueFamilyCount).toBeGreaterThan(0);
   });
 });

@@ -9,7 +9,6 @@ triggers:
   - code scan
   - linting
   - code quality audit
-  - sf scanner
 ---
 
 # Salesforce Code Analyzer / PMD Scan Skill
@@ -18,7 +17,7 @@ Run static analysis against a Salesforce DX project with Salesforce Code Analyze
 
 Paths below use `force-app/main/default`; substitute the `packageDirectories` paths from the project's `sfdx-project.json`.
 
-> If the project uses the sfdt CLI (`.sfdt/` directory present), prefer `sfdt quality` — it wraps Code Analyzer with project config, and `sfdt quality --include-fixes --fix-plan` adds analyzer fix suggestions plus an AI-generated remediation plan. Use the raw commands below when sfdt is not configured or you need custom selectors.
+> `sfdt quality` wraps Code Analyzer with project config, but it does not yet print the individual violations or fail on them. To get findings, call `sf code-analyzer run` directly with the commands below (also when sfdt is not configured or you need custom selectors).
 
 ## Setup (if not installed)
 

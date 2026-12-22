@@ -74,6 +74,53 @@ describe('updateCache', () => {
   });
 });
 
+describe('updateCache after a delta pull', () => {
+  const at = '2026-04-01T00:00:00.000Z';
+  const later = '2026-04-10T00:00:00.000Z';
+  const names = () => db.prepare('SELECT name FROM components ORDER BY name').all().map((r) => r.name);
+
+  it('U016: upserting only the retrieved delta keeps every other cached row', () => {
+    updateCache(db, new Map([['ApexClass', new Map([['A', at], ['B', at], ['C', at]])]]));
+
+    // Only B changed in the org, so only B was retrieved.
+    updateCache(db, new Map([['ApexClass', new Map([['B', later]])]]));
+
+    expect(names()).toEqual(['A', 'B', 'C']);
+    expect(db.prepare('SELECT last_modified FROM components WHERE name = ?').get('B').last_modified).toBe(later);
+  });
+
+  it('U016: the next delta after a delta pull is empty when nothing changed again', () => {
+    const fresh = new Map([['ApexClass', new Map([['A', at], ['B', later], ['C', at]])]]);
+    updateCache(db, new Map([['ApexClass', new Map([['A', at], ['B', at], ['C', at]])]]));
+    updateCache(db, new Map([['ApexClass', new Map([['B', later]])]]), { fullInventory: fresh });
+
+    expect(getDelta(db, fresh).size).toBe(0);
+  });
+
+  it('U016: prunes only against the full fresh inventory: a component gone from the org leaves the cache', () => {
+    updateCache(db, new Map([['ApexClass', new Map([['A', at], ['B', at], ['C', at]])]]));
+
+    // C was deleted in the org; B changed and was retrieved.
+    const fresh = new Map([['ApexClass', new Map([['A', at], ['B', later]])]]);
+    updateCache(db, new Map([['ApexClass', new Map([['B', later]])]]), { fullInventory: fresh });
+
+    expect(names()).toEqual(['A', 'B']);
+  });
+
+  it('U016: types the full inventory does not list are left alone', () => {
+    updateCache(db, new Map([
+      ['ApexClass', new Map([['A', at]])],
+      ['Flow', new Map([['F', at]])],
+    ]));
+
+    updateCache(db, new Map([['ApexClass', new Map([['A', later]])]]), {
+      fullInventory: new Map([['ApexClass', new Map([['A', later]])]]),
+    });
+
+    expect(names()).toEqual(['A', 'F']);
+  });
+});
+
 describe('getCacheStatus', () => {
   it('reports zero components on fresh cache', () => {
     expect(getCacheStatus(db, 'test-org')).toEqual({ orgAlias: 'test-org', componentCount: 0, lastSync: null });

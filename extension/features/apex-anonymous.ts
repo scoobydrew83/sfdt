@@ -13,7 +13,7 @@ import {
 export { traceFlagWindow, traceFlagCreatePayload, traceFlagIsActive };
 import type { Feature } from '../lib/feature-registry.js';
 import { getSalesforceApi, type SalesforceApiClient } from '../lib/salesforce-api.js';
-import { SF_API_VERSION } from '../lib/api-version.js';
+import { currentApiVersion } from '../lib/api-version.js';
 import { loadSettings, registerSettingsShape } from '../lib/settings.js';
 import { showToast } from '../ui/toast.js';
 import { recordActivity } from '../lib/activity-log.js';
@@ -211,7 +211,7 @@ export function createApexAnonymousFeature(options: ApexAnonymousOptions = {}): 
 
   async function run(code: string): Promise<ExecuteAnonymousResult> {
     return api.apiGet<ExecuteAnonymousResult>(
-      `/services/data/${SF_API_VERSION}/tooling/executeAnonymous/`,
+      `/services/data/${currentApiVersion()}/tooling/executeAnonymous/`,
       { anonymousBody: code },
     );
   }
@@ -233,7 +233,7 @@ export function createApexAnonymousFeature(options: ApexAnonymousOptions = {}): 
     }
     try {
       const me = await api.apiGet<{ id?: string }>(
-        `/services/data/${SF_API_VERSION}/chatter/users/me`,
+        `/services/data/${currentApiVersion()}/chatter/users/me`,
       );
       if (me?.id) return me.id;
     } catch {
@@ -248,7 +248,7 @@ export function createApexAnonymousFeature(options: ApexAnonymousOptions = {}): 
     if (existing.records[0]?.Id) return existing.records[0].Id;
     const created = await api.apiRequest<{ id?: string }>(
       'POST',
-      `/services/data/${SF_API_VERSION}/tooling/sobjects/DebugLevel`,
+      `/services/data/${currentApiVersion()}/tooling/sobjects/DebugLevel`,
       debugLevelCreatePayload(),
     );
     if (!created?.id) throw new Error('Could not create a DebugLevel for log capture.');
@@ -272,14 +272,14 @@ export function createApexAnonymousFeature(options: ApexAnonymousOptions = {}): 
     if (current?.Id) {
       await api.apiRequest(
         'PATCH',
-        `/services/data/${SF_API_VERSION}/tooling/sobjects/TraceFlag/${current.Id}`,
+        `/services/data/${currentApiVersion()}/tooling/sobjects/TraceFlag/${current.Id}`,
         { DebugLevelId: debugLevelId, ...traceFlagWindow(now) },
       );
       return;
     }
     await api.apiRequest(
       'POST',
-      `/services/data/${SF_API_VERSION}/tooling/sobjects/TraceFlag`,
+      `/services/data/${currentApiVersion()}/tooling/sobjects/TraceFlag`,
       traceFlagCreatePayload(userId, debugLevelId, now),
     );
   }
@@ -305,7 +305,7 @@ export function createApexAnonymousFeature(options: ApexAnonymousOptions = {}): 
   // Same text endpoint the Debug Logs viewer uses for the raw log body.
   async function fetchLogBody(id: string): Promise<string> {
     return api.apiGetText(
-      `/services/data/${SF_API_VERSION}/tooling/sobjects/ApexLog/${id}/Body`,
+      `/services/data/${currentApiVersion()}/tooling/sobjects/ApexLog/${id}/Body`,
     );
   }
 

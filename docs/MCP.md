@@ -83,7 +83,6 @@ Configure the MCP server in your `.sfdt/config.json` under the `mcp` key:
 ```json
 {
   "mcp": {
-    "enabled": true,
     "parking": {
       "enabled": true,
       "thresholdBytes": 50000,
@@ -94,7 +93,6 @@ Configure the MCP server in your `.sfdt/config.json` under the `mcp` key:
 }
 ```
 
-* **`mcp.enabled`:** Toggle MCP integration.
 * **`mcp.parking.enabled`:** Enables context budget governance.
 * **`mcp.parking.thresholdBytes`:** Size limit above which response payloads are parked (default: 50 KB).
 * **`mcp.parking.ttlSeconds`:** Time-to-live before parked cache files are deleted (default: 24 hours). The `ttlMs` field in parked envelopes is derived from this value.
@@ -112,16 +110,16 @@ Runs standard pre-deployment validation checks (git state, branch naming, Apex q
   * `strict` (boolean, optional): Promote warnings to errors.
 
 #### `sfdt_validate`
-Performs a dry-run metadata deployment on Salesforce.
+Validates a manifest deployment against the target org with `sf project deploy validate`: a check-only deployment that runs the chosen tests and deploys nothing. Returns `{ exitCode, validated, jobId, stdout, stderr }`; `jobId` is the validation job id (`0Af...`) to pass to `sfdt_quick_deploy`, or `null` when none was reported (for example a validation without tests). Preflight is not run; call `sfdt_preflight` first if you want it. The tool cannot deploy: it blanks `SFDT_DEPLOY_SOURCE_DIR` and `SFDT_VALIDATION_JOB_ID` for its run, so a value exported where the MCP server runs cannot turn it into a source-directory deploy or a quick deploy (`sfdt_deploy` with `dryRun: true` does the same).
 * **Arguments:**
   * `targetOrg` (string, required): Org alias.
   * `manifest` (string, optional): Path to package.xml manifest.
-  * `testLevel` (enum, optional): `NoTestRun` | `RunSpecifiedTests` | `RunLocalTests` | `RunAllTestsInOrg`.
+  * `testLevel` (enum, optional): `NoTestRun` | `RunSpecifiedTests` | `RunLocalTests` | `RunAllTestsInOrg` | `RunRelevantTests`. `RunRelevantTests` is Beta, and Salesforce material advises against it in production pipelines; prefer `RunLocalTests` for production.
   * `testClasses` (array of strings, optional): Specific test classes to execute.
 
 ---
 
-### 2. Deployment & Rollback (Safety Guarded)
+### 2. Deployment & Redeploy (Safety Guarded)
 
 > [!CAUTION]
 > Dangerous and modifying operations require passing `confirmExecution: true` as an explicit safety gate. If omitted or set to false, the tool will return a validation error and abort execution.
@@ -147,22 +145,35 @@ Performs a full metadata deployment to the target org.
 * **Arguments:**
   * `targetOrg` (string, required): Org alias.
   * `manifest` (string, optional): Path to package.xml manifest.
-  * `testLevel` (enum, optional): Test level.
+  * `testLevel` (enum, optional): Test level. `RunRelevantTests` is Beta, and Salesforce material advises against it in production pipelines; smart deploy never uses it for production. Prefer `RunLocalTests` for production.
   * `testClasses` (array of strings, optional): Apex test classes.
   * `destructiveTiming` (enum, optional): `pre` | `post` | `none` | `only`.
   * `confirmExecution` (boolean, required): Set to `true` to acknowledge authorization.
 
 #### `sfdt_quick_deploy`
-Promotes a previously validated metadata validation job.
+Promotes a previously validated metadata validation job (`sf project deploy quick`). The manifest is archived and the `deploy-success` notification is sent only after the promotion succeeds; a failed promotion exits non-zero and archives nothing.
 * **Arguments:**
   * `validationJobId` (string, required): Salesforce job ID (`0Af...`).
   * `targetOrg` (string, required): Org alias.
   * `confirmExecution` (boolean, required): Set to `true` to acknowledge authorization.
 
 #### `sfdt_rollback`
-Rolls back the last successful deployment using state backups.
+Redeploy previous manifest: deploys an archived `package.xml` to the org. It does not restore earlier content and does not undo later deploys.
 * **Arguments:**
+  * `org` (string, optional): Org alias to redeploy to. Defaults to `config.defaultOrg`.
+  * `manifest` (string, optional): Archived manifest to redeploy. Defaults to the previous deployed manifest.
+  * `confirmOrg` (string, optional): Required when the org is production: repeat the org alias. An org not listed as a sandbox or scratch org by `sf org list` (or whose status cannot be read) counts as production; sandboxes and scratch orgs need no confirmation. The deploy uses `NoTestRun` for sandbox and scratch orgs and `RunLocalTests` otherwise.
   * `confirmExecution` (boolean, required): Set to `true` to acknowledge authorization.
+
+#### `sfdt_notify`
+Sends the latest audit or monitor snapshot to the configured notification channels (Slack, Teams, Google Chat, email, webhook). **Mutating: requires `confirmExecution`.** The snapshot is an org report and it leaves the machine.
+* **Arguments:**
+  * `type` (enum, optional): `audit` | `monitor` (default `monitor`).
+  * `confirmExecution` (boolean, **required**): Set to `true` to acknowledge that the snapshot is published to external channels.
+
+Runs `sfdt notify snapshot --json` and returns its `result`: `{ type, org, severity, attempted, sent, failed }`, where `attempted` and `sent` list channel names and `failed` lists `{ channel, error }`. If a channel fails or notifications are not configured, it returns the command's error envelope (`status`, `message`, and for a failed send `data` with the same summary). If the output is not JSON (the command could not start), it returns `{ exitCode, stdout, stderr }` unfiltered.
+
+Each `failed[].error` is a short classified reason such as `http 404`, `http 307 redirect refused`, `dns lookup failed`, `timed out`, `tls error`, `recipient rejected`, `smtp authentication failed` or `webhook URL is not a valid http(s) URL`. It is built from fixed words, status numbers and error codes, never from a response body, SMTP reply or resolver message, and every value the channel resolved (webhook URL and its host and path, header values, SMTP host, user and password, sender and recipient addresses; whole values of four characters or more, and parts such as path segments of six or more) is masked from it. Not covered: channel names are returned as configured, and the `message` of a configuration error can name local file paths.
 
 ---
 
@@ -182,7 +193,7 @@ Compares metadata between two orgs, or local source and an org.
 #### `sfdt_quality`
 Analyzes Apex code quality or generates mock test stubs.
 * **Arguments:**
-  * `generateStubs` (boolean, optional): Generate boilerplate `@IsTest` classes.
+  * `generateStubs` (boolean, optional): **Deprecated**, removed in a future release. Generates boilerplate `@IsTest` classes; use `sf template generate apex class` to create test classes and `sfdt_coverage` to find untested classes. When set, the result carries a `deprecationNotice` field.
   * `fixPlan` (boolean, optional): Generate an AI-powered plan to fix coverage gaps.
   * `apexGuru` (boolean, optional): Run only the ApexGuru org-side analysis check. License/edition-gated — degrades to `skipped`/`warn`, never an error; returns `logs/apexguru-latest.json`.
   * `org` (string, optional): Target org alias for the ApexGuru check (default: the configured `defaultOrg`).
@@ -193,9 +204,9 @@ Reads the latest deployment, preflight, quality, or drift logs.
   * `type` (enum, required): `preflight` | `drift` | `deploy` | `rollback` | `quality`.
 
 #### `sfdt_audit`
-Runs native org-health diagnostics (audit trail, license usage, MFA coverage, unused Apex, inactive users, deprecated API versions) and returns the normalised snapshot.
+Runs native org-health diagnostics (audit trail, license usage, MFA coverage, SOAP `login()` retirement and Use Any API Auth, retiring OAuth username-password and user-agent flows, connected apps and External Client Apps, unused Apex, inactive users, deprecated API versions, and more) and returns the normalised snapshot.
 * **Arguments:**
-  * `check` (string, optional): A specific check id, or `all` (default) to run every check.
+  * `check` (string, optional): A specific check id, `retirements` for the retirement radar (`sfdt audit retirements`: dated Salesforce retirements with exposure and days left for the org and the repository CI config), or `all` (default) to run every check.
   * `org` (string, optional): Target org.
   * `index` (boolean, optional): Also run the monitor checks and return every result grouped under the eight AI-Readiness Index dimensions (`sfdt audit --index`). The result is evidence per dimension, not a score. Implies `check: "all"`.
 
@@ -464,10 +475,10 @@ Imports a data set into the org. **Requires `confirmExecution`.**
 
 #### `sfdt_data_load`
 Loads a bulk data set (`bulk.json`) into the org over Bulk API v2 — insert, or upsert by external id. **Requires `confirmExecution`.**
-* **Arguments:** `set` (**required**, must be a bulk data set), `org`, `wait` (minutes), `async`, `confirmExecution` (**required**).
+* **Arguments:** `set` (**required**, must be a bulk data set), `org`, `wait` (minutes), `async` (queue the jobs: each operation returns `status: "queued"`, `jobId` and the `resume` command), `confirmExecution` (**required**).
 
 #### `sfdt_data_delete`
-Bulk-deletes a data set in the org. Destructive — **requires `confirmExecution`.**
+Bulk-deletes a data set in the org: for each query it exports the matching record Ids with `sf data export bulk`, then deletes them with `sf data delete bulk --file`. Each fully deleted object reports `matched`, `deleted`, `failed` and `jobId`. When Salesforce rejects records, sf reports only the job id, so that object is an `error` with `matched`, `jobId` and sf's message (`sf data bulk results --job-id <id>` lists the records); an object whose counts sf did not report, or whose delete processed fewer records than the export matched, is an `error` too; a query that is not a plain SELECT of records from one object is `skipped` with a `reason` and nothing is deleted for it. Skipped are: an aggregate or grouping function (`COUNT`, `COUNT_DISTINCT`, `SUM`, `AVG`, `MIN`, `MAX`, `GROUPING`) anywhere in the select list, also inside another function (`FORMAT(SUM(Amount))`) or a child subquery; a `GROUP BY` or `HAVING` outside parentheses; a select-list function other than `toLabel`, `FORMAT`, `convertCurrency`, `convertTimezone`, `FIELDS`, `DISTANCE`, `GEOLOCATION`; a select list that is empty or holds anything besides field names, those functions, child subqueries and `TYPEOF … END`; a comment marker (`/*`, `*/`, `//`, `--`) outside a string literal; a `FROM` clause with a second object, with text after the object that is neither an alias nor a clause, or a second top-level `FROM`; and text that cannot be read as SOQL (not a SELECT with a top-level `FROM <object>`, not a string, an unclosed string literal, unbalanced parentheses, a control character, or a character outside a string literal other than letters, digits, whitespace and `_ . , ( ) = ! < > + - :`). Everything from the top-level `FROM` onward, `LIMIT` and `OFFSET` included, runs as written. Destructive — **requires `confirmExecution`.**
 * **Arguments:** `set` (**required**), `org`, `confirmExecution` (**required**).
 
 #### `sfdt_apex_trace`
@@ -508,14 +519,14 @@ Retrieves the full content of an oversized payload cached under `.sfdt/cache/par
 
 ## MCP RC Alignment (2026-07-28)
 
-The server is aligned with the MCP 2026-07-28 release candidate at the application level. The pinned SDK (`~1.29.0`) predates the RC, so protocol-level negotiation is unchanged; the items below are sfdt's own surface:
+The server is aligned with the MCP 2026-07-28 release candidate at the application level. The pinned SDK (`~1.32.1`) predates the RC, so protocol-level negotiation is unchanged; the items below are sfdt's own surface:
 
 * **No deprecated primitives.** The server advertises a tools-only capability — `Roots`, `Sampling`, and `Logging` (deprecated in the RC with a 12-month removal runway) are not exposed and must not be added.
 * **Stateless per-request design.** Every tool call shells out to the sfdt CLI; no session state exists beyond the parked-file cache, matching the RC's stateless posture (SEP-2567).
 * **SEP-2549 cache metadata.** `tools/list` responses include `ttlMs: 86400000, cacheScope: "global"` (the catalog is static per process). Parked envelopes carry `ttlMs`/`cacheScope` instead of `expiresAt`. If a strict non-SDK client ever rejects the top-level fields on `tools/list`, relocating them into `_meta` is a one-line change.
 * **W3C Trace Context (SEP-414).** `traceparent`/`tracestate` are read from `params._meta` on `tools/call`, validated, included in stderr audit logs for correlation, and echoed back in the result `_meta`.
 * **Redacted audit logging.** Tool-call logs record the tool name, argument keys, payload size, and traceparent — never argument values.
-* **Deferred until an RC-aware SDK ships:** consuming server-advertised `ttlMs` in `src/lib/mcp-client.js` (which currently uses a local 30s cache), and any Streamable HTTP transport (which would require `Mcp-Method`/`Mcp-Name` header enforcement plus an OAuth/OIDC story).
+* **Deferred until an RC-aware SDK ships:** consuming server-advertised `ttlMs` (sfdt has no MCP client of its own), and any Streamable HTTP transport (which would require `Mcp-Method`/`Mcp-Name` header enforcement plus an OAuth/OIDC story).
 
 ---
 
@@ -523,7 +534,13 @@ The server is aligned with the MCP 2026-07-28 release candidate at the applicati
 
 ### Claude Code
 
-Add this entry to your `~/.claudecode/config.json` or project-local configurations:
+Register the server with the `claude mcp add` command (add `--scope project` to write it to the project's `.mcp.json`, or `--scope user` for all projects):
+
+```bash
+claude mcp add sfdt -- node /absolute/path/to/sfdt/bin/sfdt.js mcp start
+```
+
+Or put this entry in the project's `.mcp.json`:
 
 ```json
 {

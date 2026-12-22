@@ -8,6 +8,7 @@ import { getPrompt } from '../lib/prompts.js';
 import { print } from '../lib/output.js';
 import { ExitCode, resolveExitCode } from '../lib/exit-codes.js';
 import { buildLogicTestArgs, detectZeroTests } from '../lib/logic-test.js';
+import { DEPRECATION_NOTICES } from '../lib/deprecations.js';
 import { detectLwcTests, buildLwcTestArgs } from '../lib/lwc-test.js';
 
 /**
@@ -22,6 +23,11 @@ import { detectLwcTests, buildLwcTestArgs } from '../lib/lwc-test.js';
  */
 async function offerAiFailureAnalysis(config, projectRoot, { providedContext = null } = {}) {
   if (!config.features?.ai || !(await isAiAvailable(config))) return;
+  // A prompt with no one to answer it hangs CI or answers itself; skip the offer.
+  if (process.env.SFDT_NON_INTERACTIVE === 'true' || !process.stdin.isTTY) {
+    print.info('Non-interactive run: AI failure analysis skipped. Run `sfdt test` in a terminal to be offered it.');
+    return;
+  }
   const { analyzeFailure } = await inquirer.prompt([
     { type: 'confirm', name: 'analyzeFailure', message: 'Tests failed. Analyze failures with AI?', default: true },
   ]);
@@ -43,7 +49,8 @@ async function offerAiFailureAnalysis(config, projectRoot, { providedContext = n
 
   const analysis = await runAiPrompt(prompt, {
     config,
-    allowedTools: ['Read', 'Grep', 'Bash(sf apex test:*)'],
+    // The agent may rerun or fetch a run (sf has no `sf apex test` command).
+    allowedTools: ['Read', 'Grep', 'Bash(sf apex run test:*)', 'Bash(sf apex get test:*)'],
     cwd: projectRoot,
     aiEnabled: true,
     interactive: !httpMode,
@@ -132,8 +139,8 @@ export function registerTestCommand(program) {
   program
     .command('test')
     .description('Run Apex tests with the enhanced test runner (or --logic for unified Apex + Flow tests)')
-    .option('--legacy', 'Use run-tests.sh instead of enhanced-test-runner.sh')
-    .option('--analyze', 'Run test-analyzer after tests complete')
+    .option('--legacy', 'Deprecated: use run-tests.sh instead of enhanced-test-runner.sh (use `sfdt test`)')
+    .option('--analyze', 'Deprecated: run test-analyzer after tests complete (use `sfdt quality` and `sfdt coverage`)')
     .option('--dry-run', 'Show what would be executed without running')
     .option('--class-names <list>', 'Run only these Apex test classes (comma-separated); overrides the configured test classes for this run')
     .option('--logic', 'Run Apex + Flow tests together via `sf logic run test` (Spring \'26 beta; needs "View All Data")')
@@ -160,16 +167,24 @@ export function registerTestCommand(program) {
           return;
         }
 
+        if (options.legacy) print.warning(DEPRECATION_NOTICES.testLegacy);
+        if (options.analyze) print.warning(DEPRECATION_NOTICES.testAnalyze);
+
         const scriptPath = options.legacy ? 'core/run-tests.sh' : 'core/enhanced-test-runner.sh';
 
         // `--class-names` runs a specific subset (e.g. from the VS Code "Run this
         // test class" CodeLens). It overrides the config-derived SFDT_TEST_CLASSES
         // for this run only; the runner already batches whatever list it's given.
+        // It also forces RunSpecifiedTests: a configured RunLocalTests or
+        // RunAllTestsInOrg sends the runner down its whole-org shortcut, which
+        // ignores the class list.
         const classNames =
           typeof options.classNames === 'string'
             ? options.classNames.split(',').map((s) => s.trim()).filter(Boolean).join(',')
             : '';
-        const scriptEnv = classNames ? { SFDT_TEST_CLASSES: classNames } : {};
+        const scriptEnv = classNames
+          ? { SFDT_TEST_CLASSES: classNames, SFDT_TEST_LEVEL: 'RunSpecifiedTests' }
+          : {};
 
         print.header(
           `Running Tests${options.legacy ? ' (legacy)' : ''}${classNames ? ` [${classNames}]` : ''}${options.dryRun ? ' [dry-run]' : ''}`,

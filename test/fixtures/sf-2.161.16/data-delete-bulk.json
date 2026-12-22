@@ -1,0 +1,35 @@
+{
+  "status": 0,
+  "result": {
+    "jobInfo": {
+      "id": "750000000000000AAA",
+      "operation": "delete",
+      "object": "Account",
+      "createdById": "005000000000000AAA",
+      "createdDate": "2026-12-18T00:00:00.000+0000",
+      "systemModstamp": "2026-12-18T00:00:05.000+0000",
+      "state": "JobComplete",
+      "concurrencyMode": "Parallel",
+      "contentType": "CSV",
+      "apiVersion": 68,
+      "jobType": "V2Ingest",
+      "lineEnding": "LF",
+      "columnDelimiter": "COMMA",
+      "numberRecordsProcessed": 2,
+      "numberRecordsFailed": 0,
+      "retries": 0,
+      "totalProcessingTime": 120,
+      "apiActiveProcessingTime": 60,
+      "apexProcessingTime": 0
+    },
+    "records": {
+      "successfulResults": [
+        { "sf__Id": "001000000000001AAA", "sf__Created": "false", "Id": "001000000000001AAA" },
+        { "sf__Id": "001000000000002AAA", "sf__Created": "false", "Id": "001000000000002AAA" }
+      ],
+      "failedResults": [],
+      "unprocessedRecords": []
+    }
+  },
+  "warnings": []
+}

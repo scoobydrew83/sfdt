@@ -22,6 +22,12 @@ jobs:
         env:
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
           TEAMS_WEBHOOK_URL: ${{ secrets.TEAMS_WEBHOOK_URL }}
+      - name: Run org audit
+        if: always()
+        run: npx --yes @sfdt/cli@latest audit all --org golden-org --notify --json
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          TEAMS_WEBHOOK_URL: ${{ secrets.TEAMS_WEBHOOK_URL }}
       - name: Upload monitoring snapshot
         if: always()
         uses: actions/upload-artifact@v4

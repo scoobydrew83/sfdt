@@ -538,16 +538,18 @@ describe('SfdtMcpServer', () => {
       );
     });
 
-    it('executes sfdt_validate as a dry-run deploy (passes --dry-run)', async () => {
-      execa.mockResolvedValueOnce({ exitCode: 0, stdout: 'validated', stderr: '' });
+    it('U002: executes sfdt_validate as a real validation (no --dry-run) and returns the job id', async () => {
+      execa.mockResolvedValueOnce({ exitCode: 0, stdout: 'validated\nValidation Job ID: 0Af000000000001AAA', stderr: '' });
 
       const result = await callTool('sfdt_validate', { targetOrg: 'prod' });
-      expect(execa).toHaveBeenCalledWith(
-        'node',
-        expect.arrayContaining(['deploy', '--dry-run']),
-        expect.anything()
-      );
-      expect(result.content[0].text).toContain('validated');
+      const argv = execa.mock.calls.at(-1)[1];
+      expect(argv).toEqual(expect.arrayContaining(['deploy', '--skip-preflight']));
+      expect(argv).not.toContain('--dry-run');
+      expect(execa.mock.calls.at(-1)[2].env.SFDT_DRY_RUN).toBe('true');
+      // Per-run deploy inputs are blanked: an exported value cannot turn the validation into a deployment.
+      expect(execa.mock.calls.at(-1)[2].env.SFDT_DEPLOY_SOURCE_DIR).toBe('');
+      expect(execa.mock.calls.at(-1)[2].env.SFDT_VALIDATION_JOB_ID).toBe('');
+      expect(JSON.parse(result.content[0].text)).toMatchObject({ exitCode: 0, validated: true, jobId: '0Af000000000001AAA' });
     });
 
     it('executes sfdt_compare tool and returns latest log when successful', async () => {
@@ -572,6 +574,37 @@ describe('SfdtMcpServer', () => {
         expect.anything()
       );
       expect(result.content[0].text).toContain('quality');
+    });
+
+    it('V08: sfdt_quality with generateStubs attaches the deprecation notice when a snapshot exists', async () => {
+      fs.pathExists.mockResolvedValueOnce(true);
+      fs.readJson.mockResolvedValueOnce({ quality: 'score' });
+      execa.mockResolvedValueOnce({ exitCode: 0, stdout: '', stderr: '' });
+
+      const result = await callTool('sfdt_quality', { generateStubs: true });
+      const body = JSON.parse(result.content[0].text);
+      expect(body.quality).toBe('score');
+      expect(body.deprecationNotice).toContain('sf template generate apex class');
+      expect(body.deprecationNotice).toContain('a future release');
+    });
+
+    it('V08: sfdt_quality with generateStubs attaches the deprecation notice when no snapshot exists', async () => {
+      fs.pathExists.mockResolvedValueOnce(false);
+      execa.mockResolvedValueOnce({ exitCode: 0, stdout: 'done', stderr: '' });
+
+      const result = await callTool('sfdt_quality', { generateStubs: true });
+      const body = JSON.parse(result.content[0].text);
+      expect(body.stdout).toBe('done');
+      expect(body.deprecationNotice).toContain('sf template generate apex class');
+    });
+
+    it('V08: sfdt_quality without generateStubs carries no deprecation notice', async () => {
+      fs.pathExists.mockResolvedValueOnce(true);
+      fs.readJson.mockResolvedValueOnce({ quality: 'score' });
+      execa.mockResolvedValueOnce({ exitCode: 0, stdout: '', stderr: '' });
+
+      const result = await callTool('sfdt_quality', { fixPlan: true });
+      expect(JSON.parse(result.content[0].text).deprecationNotice).toBeUndefined();
     });
 
     it('executes sfdt_logs tool for preflight', async () => {
@@ -674,6 +707,15 @@ describe('SfdtMcpServer', () => {
         })
       );
       expect(result.content[0].text).toContain('validation ok');
+    });
+
+    it('U002: sfdt_deploy with dryRun blanks the source directory and job id, so a dry run cannot deploy', async () => {
+      execa.mockResolvedValueOnce({ exitCode: 0, stdout: 'validated', stderr: '' });
+      await callTool('sfdt_deploy', { targetOrg: 'dev', dryRun: true });
+      const env = execa.mock.calls.at(-1)[2].env;
+      expect(env.SFDT_DRY_RUN).toBe('true');
+      expect(env.SFDT_DEPLOY_SOURCE_DIR).toBe('');
+      expect(env.SFDT_VALIDATION_JOB_ID).toBe('');
     });
 
     it('executes sfdt_deploy tool and throws if confirmExecution is not true', async () => {
@@ -779,6 +821,58 @@ describe('SfdtMcpServer', () => {
       expect(result.content[0].text).toContain('quick deploy complete');
     });
 
+    it('U161: sfdt_notify refuses to send without confirmExecution', async () => {
+      const result = await callTool('sfdt_notify', { type: 'monitor' });
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain('confirmExecution');
+      expect(execa).not.toHaveBeenCalled();
+    });
+
+    it('U161: sfdt_notify runs notify snapshot --json and returns the parsed result', async () => {
+      // The shape `sfdt notify snapshot --json` really prints (emitJson envelope).
+      const envelope = {
+        status: 0,
+        result: { type: 'audit', org: 'dev', severity: 'warn', attempted: ['slack'], sent: ['slack'], failed: [] },
+        warnings: [],
+      };
+      execa.mockResolvedValueOnce({ exitCode: 0, stdout: JSON.stringify(envelope), stderr: '' });
+
+      const result = await callTool('sfdt_notify', { type: 'audit', confirmExecution: true });
+      expect(result.isError).toBeFalsy();
+      expect(execa).toHaveBeenCalledWith(
+        'node',
+        expect.arrayContaining(['notify', 'snapshot', '--type', 'audit', '--json']),
+        expect.anything()
+      );
+      expect(JSON.parse(result.content[0].text)).toEqual(envelope.result);
+    });
+
+    it('U161: sfdt_notify returns the error envelope data when a channel failed', async () => {
+      const envelope = {
+        status: 1,
+        name: 'Error',
+        message: 'Failed to send to: hook',
+        exitCode: 1,
+        warnings: [],
+        data: { attempted: ['hook'], sent: [], failed: [{ channel: 'hook', error: 'fetch failed' }] },
+      };
+      execa.mockResolvedValueOnce({ exitCode: 1, stdout: JSON.stringify(envelope), stderr: '' });
+      const result = await callTool('sfdt_notify', { confirmExecution: true });
+      expect(JSON.parse(result.content[0].text)).toEqual(envelope);
+    });
+
+    it('U161: sfdt_notify falls back to the raw output when the command prints no JSON', async () => {
+      execa.mockResolvedValueOnce({ exitCode: 2, stdout: 'boom', stderr: 'bad' });
+      const result = await callTool('sfdt_notify', { confirmExecution: true });
+      expect(JSON.parse(result.content[0].text)).toEqual({ exitCode: 2, stdout: 'boom', stderr: 'bad' });
+    });
+
+    it('U161: sfdt_notify declares confirmExecution as required in its schema', () => {
+      const tool = TOOLS.find((t) => t.name === 'sfdt_notify');
+      expect(tool.inputSchema.required).toContain('confirmExecution');
+      expect(tool.inputSchema.properties.confirmExecution.type).toBe('boolean');
+    });
+
     it('executes sfdt_rollback tool and throws if confirmExecution is not true', async () => {
       const result = await callTool('sfdt_rollback', {});
       expect(result.isError).toBe(true);
@@ -796,6 +890,33 @@ describe('SfdtMcpServer', () => {
         expect.anything()
       );
       expect(result.content[0].text).toContain('rollbackStatus');
+    });
+
+    it('U032: sfdt_rollback is described as a redeploy of the previous manifest and takes org, manifest and confirmOrg', () => {
+      const tool = TOOLS.find((t) => t.name === 'sfdt_rollback');
+      expect(tool.description.toLowerCase()).toContain('redeploy');
+      expect(tool.description.toLowerCase()).toContain('previous manifest');
+      expect(tool.description).not.toMatch(/backup snapshot/i);
+      expect(tool.description).toMatch(/does not restore/i);
+      expect(Object.keys(tool.inputSchema.properties)).toEqual(
+        expect.arrayContaining(['org', 'manifest', 'confirmOrg', 'confirmExecution']),
+      );
+      expect(tool.inputSchema.required).toEqual(['confirmExecution']);
+    });
+
+    it('U032: sfdt_rollback passes the org, manifest and org confirmation to the CLI', async () => {
+      execa.mockResolvedValueOnce({ exitCode: 0, stdout: JSON.stringify({ ok: true }), stderr: '' });
+      await callTool('sfdt_rollback', {
+        confirmExecution: true,
+        org: 'prod',
+        manifest: 'manifest/release/deployed/package-1.0.xml',
+        confirmOrg: 'prod',
+      });
+      const cliArgs = execa.mock.calls.at(-1)[1];
+      expect(cliArgs).toEqual(expect.arrayContaining(['rollback', '--json']));
+      expect(cliArgs).toEqual(expect.arrayContaining(['--org', 'prod']));
+      expect(cliArgs).toEqual(expect.arrayContaining(['--manifest', 'manifest/release/deployed/package-1.0.xml']));
+      expect(cliArgs).toEqual(expect.arrayContaining(['--confirm-org', 'prod']));
     });
 
     it('executes sfdt_get_parked_result tool', async () => {
@@ -1029,5 +1150,15 @@ describe('MCP tool examples (advanced tool use)', () => {
         }
       }
     }
+  });
+});
+
+describe('RunRelevantTests is labelled Beta in the MCP schemas', () => {
+  it.each(['sfdt_validate', 'sfdt_deploy'])('U160: %s testLevel description marks RunRelevantTests as Beta', (name) => {
+    const tool = TOOLS.find((t) => t.name === name);
+    const desc = tool.inputSchema.properties.testLevel.description ?? '';
+    expect(desc).toMatch(/RunRelevantTests/);
+    expect(desc).toMatch(/Beta/);
+    expect(desc).toMatch(/production/i);
   });
 });

@@ -1,0 +1,33 @@
+{
+  "status": 0,
+  "result": {
+    "jobInfo": {
+      "id": "750000000000001AAA",
+      "operation": "upsert",
+      "object": "Contact",
+      "createdById": "005000000000000AAA",
+      "createdDate": "2026-12-18T00:00:00.000+0000",
+      "systemModstamp": "2026-12-18T00:00:01.000+0000",
+      "state": "UploadComplete",
+      "externalIdFieldName": "Ext__c",
+      "concurrencyMode": "Parallel",
+      "contentType": "CSV",
+      "apiVersion": 68,
+      "jobType": "V2Ingest",
+      "lineEnding": "LF",
+      "columnDelimiter": "COMMA",
+      "numberRecordsProcessed": 0,
+      "numberRecordsFailed": 0,
+      "retries": 0,
+      "totalProcessingTime": 0,
+      "apiActiveProcessingTime": 0,
+      "apexProcessingTime": 0
+    },
+    "records": {
+      "successfulResults": [],
+      "failedResults": [],
+      "unprocessedRecords": []
+    }
+  },
+  "warnings": []
+}

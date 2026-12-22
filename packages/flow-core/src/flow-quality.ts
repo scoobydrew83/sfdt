@@ -7,11 +7,13 @@ import { normalize, type RawFlowMetadata, type NormalizedMeta, type Dependency }
 import { evaluate, type RulesConfig } from './rules.js';
 import { buildIssueFamilies, calculateScore } from './scorer.js';
 import type { Finding, IssueFamily, ScoreSummary } from './types.js';
+import { expectedGaApiVersion } from './org-release.js';
 
-// Salesforce ships ~4 API versions per year. The fallback below is the floor for
-// the "outdated API version" rule when no config is provided; callers should pass
-// currentApiVersion via rulesConfig (normally from sfdx-project.json sourceApiVersion).
-const FALLBACK_API_VERSION = 65;
+// The target for the "outdated API version" rule when no config is provided:
+// the API version of the currently-GA Salesforce release, derived from the
+// release cadence so it cannot lag a release. Callers should still pass
+// currentApiVersion (the org's version, or sfdx-project.json sourceApiVersion).
+const FALLBACK_API_VERSION = expectedGaApiVersion();
 
 export const DEFAULT_RULES_CONFIG: RulesConfig = {
   outdatedApiVersionThreshold: 6,

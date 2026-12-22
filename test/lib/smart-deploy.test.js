@@ -19,6 +19,7 @@ vi.mock('fs-extra', () => ({
 
 import fs from 'fs-extra';
 import { diffNameStatus, isSafeGitRef } from '../../src/lib/git-utils.js';
+import { sfArgvProblem } from '../helpers/sf-flags.js';
 import {
   computeDelta,
   parseNoOverwrite,
@@ -28,10 +29,11 @@ import {
   scanTestClassSources,
   checkTestForHints,
   runTestForHintsCheck,
+  buildSmartDeployArgs,
   prepareSmartDeploy,
   RELEVANT_TESTS_BETA_API,
-  RELEVANT_TESTS_GA_API,
 } from '../../src/lib/smart-deploy.js';
+import * as smartDeployModule from '../../src/lib/smart-deploy.js';
 
 const config = { defaultSourcePath: 'force-app/main/default', packageDirectories: [{ path: 'force-app/main/default' }] };
 
@@ -127,31 +129,31 @@ describe('selectTestLevel', () => {
     expect(r.tests).toEqual([]);
   });
 
-  it('never emits RunRelevantTests for production while beta (no GA)', () => {
+  it('never emits RunRelevantTests for production (Beta)', () => {
     const r = selectTestLevel({ ApexClass: ['Foo'] }, { isProd: true, useRelevantTests: true });
     expect(r.testLevel).toBe('RunLocalTests');
   });
 
-  it('allows RunRelevantTests on production once GA is detected', () => {
-    const r = selectTestLevel(
+  it('U004: has no version-projected GA switch for RunRelevantTests', () => {
+    expect(smartDeployModule.RELEVANT_TESTS_GA_API).toBeUndefined();
+    // A stale caller passing the old flag must not unlock production.
+    const prod = selectTestLevel(
       { ApexClass: ['Foo'] },
       { isProd: true, useRelevantTests: true, relevantTestsGa: true },
     );
-    expect(r.testLevel).toBe('RunRelevantTests');
-    expect(r.reason).toContain('GA');
-  });
-
-  it('GA alone (no opt-in) keeps RunLocalTests on production', () => {
-    const r = selectTestLevel({ ApexClass: ['Foo'] }, { isProd: true, relevantTestsGa: true });
-    expect(r.testLevel).toBe('RunLocalTests');
-  });
-
-  it('GA + opt-in also overrides downgradeTestsOnNonProd=false', () => {
-    const r = selectTestLevel(
+    expect(prod.testLevel).toBe('RunLocalTests');
+    const noDowngrade = selectTestLevel(
       { ApexClass: ['Foo'] },
       { isProd: false, downgradeTestsOnNonProd: false, useRelevantTests: true, relevantTestsGa: true },
     );
+    expect(noDowngrade.testLevel).toBe('RunLocalTests');
+  });
+
+  it('U004: the non-prod reason says beta, never GA', () => {
+    const r = selectTestLevel({ ApexClass: ['Foo'] }, { isProd: false, useRelevantTests: true, relevantTestsGa: true });
     expect(r.testLevel).toBe('RunRelevantTests');
+    expect(r.reason).toContain('beta');
+    expect(r.reason).not.toContain('GA');
   });
 
   it('keeps the more-minimal branches when opted in', () => {
@@ -179,6 +181,13 @@ describe('prepareSmartDeploy useRelevantTests API gate', () => {
     const cfg = { ...config, sourceApiVersion: '66.0', deployment: { smart: { useRelevantTests: true } } };
     const prep = await prepareSmartDeploy({ base: 'main', projectRoot: '/p', config: cfg });
     expect(prep.testLevel).toBe('RunRelevantTests');
+  });
+
+  it('U004: a production deploy stays on RunLocalTests even on a project at API 68 or later', async () => {
+    mockApexDiff();
+    const cfg = { ...config, sourceApiVersion: '68.0', deployment: { smart: { useRelevantTests: true } } };
+    const prep = await prepareSmartDeploy({ base: 'main', projectRoot: '/p', config: cfg, isProd: true });
+    expect(prep.testLevel).toBe('RunLocalTests');
   });
 
   it('falls back to RunLocalTests when sourceApiVersion < 66', async () => {
@@ -362,5 +371,70 @@ describe('prepareSmartDeploy temp-dir cleanup', () => {
     fs.writeFile.mockRejectedValueOnce(new Error('disk full'));
     await expect(prepareSmartDeploy({ base: 'main', projectRoot: '/p', config })).rejects.toThrow('disk full');
     expect(fs.remove).toHaveBeenCalledWith('/tmp/sfdt-smart-x');
+  });
+});
+
+describe('prepareSmartDeploy API version fallback', () => {
+  it('U008: a project without sourceApiVersion gets the api-version registry value, not 63.0', async () => {
+    const { CURRENT_API_VERSION } = await import('../helpers/current-api-version.js');
+    diffNameStatus.mockResolvedValueOnce({
+      exitCode: 0,
+      stdout: 'A\tforce-app/main/default/classes/Foo.cls',
+      stderr: '',
+    });
+    fs.mkdtemp.mockResolvedValue('/tmp/sfdt-smart-x');
+    fs.pathExists.mockResolvedValue(false);
+    fs.writeFile.mockResolvedValue(undefined);
+    await prepareSmartDeploy({ base: 'main', projectRoot: '/p', config });
+    const [, xml] = fs.writeFile.mock.calls.find(([p]) => String(p).endsWith('package.xml'));
+    expect(xml).toContain(`<version>${CURRENT_API_VERSION}</version>`);
+    expect(xml).not.toContain('<version>63.0</version>');
+  });
+});
+
+// command-flags.json is CAPTURED from the installed Salesforce CLI 2.161.16 (`sf commands --json`):
+// `sf project deploy validate --test-level` accepts RunAllTestsInOrg, RunLocalTests,
+// RunSpecifiedTests and RunRelevantTests; `sf project deploy start` also accepts NoTestRun and has
+// --dry-run. See test/helpers/sf-flags.js.
+describe('buildSmartDeployArgs', () => {
+  const prep = (over = {}) => ({
+    manifestPath: '/tmp/sfdt-smart-x/package.xml',
+    testLevel: 'RunLocalTests',
+    tests: [],
+    destructivePath: null,
+    ...over,
+  });
+
+  it('U001: a check-only run with NoTestRun never reaches sf project deploy validate', () => {
+    const args = buildSmartDeployArgs(prep({ testLevel: 'NoTestRun' }), 'dev', { checkOnly: true });
+    expect(args.slice(0, 3)).toEqual(['project', 'deploy', 'start']);
+    expect(args).toContain('--dry-run');
+    expect(args).toEqual(expect.arrayContaining(['--test-level', 'NoTestRun']));
+    expect(sfArgvProblem(args)).toBeNull();
+  });
+
+  it('U001: every test level the planner picks gives a check-only argv the installed CLI accepts', () => {
+    for (const testLevel of ['NoTestRun', 'RunSpecifiedTests', 'RunLocalTests', 'RunRelevantTests']) {
+      const tests = testLevel === 'RunSpecifiedTests' ? ['FooTest'] : [];
+      const args = buildSmartDeployArgs(prep({ testLevel, tests }), 'dev', { checkOnly: true });
+      expect(sfArgvProblem(args), testLevel).toBeNull();
+    }
+  });
+
+  it('U001: a check-only run that runs tests still uses sf project deploy validate', () => {
+    const args = buildSmartDeployArgs(prep({ testLevel: 'RunSpecifiedTests', tests: ['FooTest'] }), 'dev', { checkOnly: true });
+    expect(args).toEqual([
+      'project', 'deploy', 'validate', '--manifest', '/tmp/sfdt-smart-x/package.xml', '--target-org', 'dev',
+      '--test-level', 'RunSpecifiedTests', '--tests', 'FooTest',
+    ]);
+  });
+
+  it('U001: a real deploy is sf project deploy start without --dry-run, with the destructive manifest', () => {
+    const args = buildSmartDeployArgs(prep({ testLevel: 'NoTestRun', destructivePath: '/tmp/sfdt-smart-x/destructiveChanges.xml' }), 'dev');
+    expect(args).toEqual([
+      'project', 'deploy', 'start', '--manifest', '/tmp/sfdt-smart-x/package.xml', '--target-org', 'dev',
+      '--test-level', 'NoTestRun', '--post-destructive-changes', '/tmp/sfdt-smart-x/destructiveChanges.xml',
+    ]);
+    expect(sfArgvProblem(args)).toBeNull();
   });
 });

@@ -1,0 +1,15 @@
+{
+  "name": "RefreshTokenAuthError",
+  "message": "Error authenticating with the refresh token due to: fetch failed",
+  "exitCode": 10,
+  "actions": [
+    "The stored refresh token is no longer valid (it may have expired, been revoked, or been rotated). Re-authenticate to the org, then try again."
+  ],
+  "context": "LoginSfdxUrl",
+  "stack": "<stack trace removed: local install paths>",
+  "cause": "<cause removed: network and proxy details>",
+  "warnings": [],
+  "code": "RefreshTokenAuthError",
+  "status": 10,
+  "commandName": "LoginSfdxUrl"
+}

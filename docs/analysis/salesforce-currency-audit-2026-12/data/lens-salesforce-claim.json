@@ -1,0 +1,666 @@
+{
+ "lens": "salesforce-claim",
+ "status": "complete",
+ "results": [
+  {
+   "id": "V01",
+   "group": "deploy-core",
+   "family": "deploy-manager-legacy",
+   "verdict": "REMOVE",
+   "result": "holds",
+   "maturityFound": "GA",
+   "note": "sf project deploy start, validate and quick are GA with test-level and destructive flags, so the remove stands. Secondary 'Lifecycle Center' stage claim is real (renamed from DevOps Center, Oct 2026) but its GA label is unconfirmed; the removal does not need it.",
+   "limits": [
+    "Lifecycle Center GA label not found on any primary page I could fetch.",
+    "sf devops commands come from a just-in-time plugin and need a Lifecycle Center org.",
+    "sf project deploy pipeline commands are still Beta in the installed CLI."
+   ],
+   "checked": [
+    {
+     "what": "installed: sf project deploy start/validate/quick",
+     "source": "evidence/installed-sf-commands.md",
+     "found": "All three exist, no beta marker; flags include --test-level, --pre/post-destructive-changes."
+    },
+    {
+     "what": "devops-19",
+     "source": "research/devops.md",
+     "found": "Installed-binary quote supports test levels and destructive flags; high confidence."
+    },
+    {
+     "what": "devops-04",
+     "source": "research/devops.md",
+     "found": "Says 26 sf devops commands, 'GA' inferred from no beta marker; never names Lifecycle Center."
+    },
+    {
+     "what": "web: Lifecycle Center naming",
+     "source": "WebSearch results (help.salesforce.com, trailhead Winter '27 unit)",
+     "found": "Official help says DevOps Center becomes Lifecycle Center from Oct 2026; no explicit GA statement found."
+    },
+    {
+     "what": "installed: sf project deploy pipeline *",
+     "source": "evidence/installed-sf-commands.md",
+     "found": "Five pipeline commands marked BETA (devops-center plugin)."
+    }
+   ]
+  },
+  {
+   "id": "V02",
+   "group": "deploy-core",
+   "family": "shell-twin-libs",
+   "verdict": "MERGE",
+   "result": "not-applicable",
+   "maturityFound": "n/a",
+   "note": "Internal de-duplication of two bash twins. The only Salesforce fact (544-type registry in source-deploy-retrieve) is a supporting aside and does not decide the merge.",
+   "limits": [],
+   "checked": [
+    {
+     "what": "_mechanical-findings.md G",
+     "source": "evidence/mechanical-findings.md",
+     "found": "Installed SDR 13.14.5 registers 544 metadata types; verified by script."
+    }
+   ]
+  },
+  {
+   "id": "V03",
+   "group": "deploy-core",
+   "family": "drift",
+   "verdict": "THIN-WRAP",
+   "result": "holds",
+   "maturityFound": "GA",
+   "note": "retrieve preview and deploy preview are GA and installed; the plugin text says source tracking is never available on production, so conflicts and a useful diff exist only for tracked orgs. The two-org drift skill is agent guidance only.",
+   "limits": [
+    "Source tracking never allowed on production; conflicts only on tracked orgs.",
+    "dx-org-analyze skill carries the library's no-stability warning.",
+    "Needs an authenticated org; no CI-specific gate flag in the command."
+   ],
+   "checked": [
+    {
+     "what": "installed: sf project retrieve preview / deploy preview",
+     "source": "evidence/installed-sf-commands.md",
+     "found": "Both exist, no beta marker, plugin-deploy-retrieve."
+    },
+    {
+     "what": "plugin message retrieve/deploy preview",
+     "source": "tools/pkg/nightly-plugin-deploy-retrieve/package/messages/retrieve.metadata.preview.md",
+     "found": "'Some orgs, such as production org, never allow source tracking'; conflicts shown only if tracking allowed."
+    },
+    {
+     "what": "sf-cli-068",
+     "source": "research/sf-cli.md",
+     "found": "Describes preview commands, GA, high confidence."
+    },
+    {
+     "what": "dx-mcp-skills-10",
+     "source": "tools/pkg/afv-skills/package/skills/dx-org-analyze/SKILL.md",
+     "found": "Skill compares two orgs with drift score; skills library has no stability guarantee."
+    }
+   ]
+  },
+  {
+   "id": "V04",
+   "group": "deploy-core",
+   "family": "smoke",
+   "verdict": "MERGE",
+   "result": "holds",
+   "maturityFound": "GA",
+   "note": "Installed sf apex run test has --class-names, --suite-names, --tests, JSON/JUnit; the JSON reporter emits capitalised Outcome, MethodName, FullName. No sf apex list exists (only apex list log); sf org list metadata exists as the replacement.",
+   "limits": [
+    "Needs an authenticated target org.",
+    "--test-level lacks RunRelevantTests."
+   ],
+   "checked": [
+    {
+     "what": "installed: sf apex run test",
+     "source": "evidence/installed-sf-commands.md",
+     "found": "Flags confirmed incl. --class-names --suite-names --result-format json."
+    },
+    {
+     "what": "plugin-apex jsonReporter.js",
+     "source": "tools/sf-prefix/node_modules/@salesforce/cli/node_modules/@salesforce/plugin-apex/lib/reporters/jsonReporter.js",
+     "found": "Keys are MethodName, Outcome, FullName (capitalised)."
+    },
+    {
+     "what": "installed: sf apex list",
+     "source": "evidence/installed-sf-commands.md",
+     "found": "Only sf apex list log exists; sf org list metadata exists."
+    }
+   ]
+  },
+  {
+   "id": "V05",
+   "group": "deploy-core",
+   "family": "skill-sf-deploy",
+   "verdict": "THIN-WRAP",
+   "result": "holds",
+   "maturityFound": "GA",
+   "note": "Salesforce's salesforce-development plugin ships deploy skills and a typed-confirmation production hook; no delta-deploy skill exists in afv-skills 1.75.0. The library itself disclaims GA stability, so the thin-wrap should keep a fallback.",
+   "limits": [
+    "Library README: skills may be renamed or removed; no GA stability guarantee.",
+    "Codex support is labelled beta; Codex never blocks on skills-first.",
+    "Plugin needs Claude Code 2.1.222+, Python 3.8+ and the sf CLI."
+   ],
+   "checked": [
+    {
+     "what": "dx-mcp-skills-09/13",
+     "source": "research/dx-mcp-skills.md",
+     "found": "Plugin bundles deploy skills; prod hook needs 'confirm production deploy to <alias>'."
+    },
+    {
+     "what": "sf-skills README (local copy)",
+     "source": "audit workspace: tools/pkg/sf-skills-raw/README.md",
+     "found": "'Skills and plugins may be renamed, restructured, or removed between releases'."
+    },
+    {
+     "what": "afv-skills platform-metadata-deploy",
+     "source": "tools/pkg/afv-skills/package/skills/platform-metadata-deploy/SKILL.md",
+     "found": "grep for delta, git diff, changed files returns nothing."
+    },
+    {
+     "what": "plugin README",
+     "source": "tools/pkg/sf-skills-raw/plugins_builder_salesforce-development_README.md",
+     "found": "Codex support in beta; production confirmation hook present."
+    }
+   ]
+  },
+  {
+   "id": "V06",
+   "group": "release-ci",
+   "family": "release-manifest-shell-writer",
+   "verdict": "MERGE",
+   "result": "holds",
+   "maturityFound": "GA",
+   "note": "sf project generate manifest has --metadata, --source-dir, --from-org and no git-ref flag, so a git-diff writer is still needed; sf plugins discover points to community sfdx-git-delta. Merge rests mainly on sfdt internals.",
+   "limits": [
+    "sfdx-git-delta is community open source, not first-party."
+   ],
+   "checked": [
+    {
+     "what": "installed: sf project generate manifest",
+     "source": "evidence/installed-sf-commands.md",
+     "found": "Flags: metadata, source-dir, name, type, include-packages, excluded-metadata, from-org; no git input."
+    },
+    {
+     "what": "sf-cli-066",
+     "source": "research/sf-cli.md",
+     "found": "plugins discover lists sfdx-git-delta; maturity CommunityOSS."
+    }
+   ]
+  },
+  {
+   "id": "V07",
+   "group": "test-quality",
+   "family": "apex-test-run",
+   "verdict": "THIN-WRAP",
+   "result": "holds",
+   "maturityFound": "mixed",
+   "note": "Deciding capability is GA: sf apex run test installed with class, suite, test and poll-interval flags. The Beta command (sf logic run test) is correctly kept out of the replacement. sf flow run test has no beta marker.",
+   "limits": [
+    "sf logic run test and logic get test are Beta.",
+    "sf flow run test comes from a just-in-time plugin.",
+    "apex run test has no RunRelevantTests level."
+   ],
+   "checked": [
+    {
+     "what": "installed: sf apex run test",
+     "source": "evidence/installed-sf-commands.md",
+     "found": "Flags include --test-level --class-names --suite-names --tests --poll-interval --result-format."
+    },
+    {
+     "what": "installed: sf logic run test",
+     "source": "evidence/installed-sf-commands.md",
+     "found": "Marked [BETA]."
+    },
+    {
+     "what": "testing-debug-01",
+     "source": "research/testing-debug.md",
+     "found": "Official docs: 'This feature is a Beta Service'."
+    },
+    {
+     "what": "sf-cli-034 / web CLI reference",
+     "source": "WebSearch snippet of cli_reference_flow_run_test",
+     "found": "Flow command page carries no Beta label; only logic run test titled Beta."
+    }
+   ]
+  },
+  {
+   "id": "V08",
+   "group": "test-quality",
+   "family": "legacy-test-scripts",
+   "verdict": "REMOVE",
+   "result": "holds",
+   "maturityFound": "GA",
+   "note": "Replacements are GA: apex run test JSON/JUnit, PMD rules ApexUnitTestClassShouldHaveAsserts (Recommended), ...RunAs, ...SeeAllData, ...MethodShouldHaveIsTestAnnotation, and apex class templates ApexUnitTest and BasicUnitTest. No first-party class-to-test pairing report.",
+   "limits": [
+    "Code Analyzer PMD needs Java 21 and a just-in-time plugin install.",
+    "No first-party report of classes lacking a test class.",
+    "Official test-generation skill carries no stability guarantee."
+   ],
+   "checked": [
+    {
+     "what": "installed: code-analyzer rules",
+     "source": "tools/out/code-analyzer-rules-all.json",
+     "found": "Four ApexUnit* PMD rules found; Asserts, RunAs, SeeAllData, IsTest tagged Recommended."
+    },
+    {
+     "what": "installed: sf template generate apex class",
+     "source": "evidence/installed-sf-commands.md",
+     "found": "--template includes ApexUnitTest and BasicUnitTest."
+    },
+    {
+     "what": "code-quality-05",
+     "source": "research/code-quality.md",
+     "found": "135 PMD rules on 5.17.0, installed-binary, high."
+    }
+   ]
+  },
+  {
+   "id": "V09",
+   "group": "test-quality",
+   "family": "static-analysis-code-analyzer",
+   "verdict": "THIN-WRAP",
+   "result": "partly",
+   "maturityFound": "mixed",
+   "note": "Code Analyzer v5 core is GA (severity threshold, rule selectors, config, JSON/HTML/CSV/SARIF verified in installed code). Weak spots: ApexGuru engine GA rests on community posts, Basic mode unconfirmed, sfge and uibundle are Developer Preview, flow engine maturity unlabelled.",
+   "limits": [
+    "ApexGuru needs an authenticated org; Advanced mode needs Setup enablement.",
+    "ApexGuru Advanced is edition-limited; not supported in Government Cloud Plus.",
+    "sfge and uibundle engines are Developer Preview.",
+    "PMD needs Java 21, flow engine needs Python."
+   ],
+   "checked": [
+    {
+     "what": "sf-cli-063 / installed: sf code-analyzer run",
+     "source": "evidence/installed-sf-commands.md",
+     "found": "GA since April 2025; flags --rule-selector --severity-threshold --config-file --target-org."
+    },
+    {
+     "what": "installed ResultsWriter.js",
+     "source": "tools/pkg/jit-plugin-code-analyzer/package/lib/lib/writers/ResultsWriter.js",
+     "found": "Output formats csv, html, sarif, json by extension confirmed."
+    },
+    {
+     "what": "code-analyzer-core json-run-results-format.js",
+     "source": "tools/mcp-prefix/node_modules/@salesforce/mcp/node_modules/@salesforce/code-analyzer-core/dist/output-formats/results/json-run-results-format.js",
+     "found": "JSON.stringify(..., undefined, 2): indented, multi-line."
+    },
+    {
+     "what": "code-quality-09 / WebSearch",
+     "source": "research/code-quality.md",
+     "found": "Digest open question: apexguru GA stated by community post only; docs page unfetchable (403)."
+    },
+    {
+     "what": "code-quality-06",
+     "source": "research/code-quality.md",
+     "found": "sfge still Developer Preview."
+    }
+   ]
+  },
+  {
+   "id": "V10",
+   "group": "test-quality",
+   "family": "chrome-apex-test-runner",
+   "verdict": "DEFER",
+   "result": "partly",
+   "maturityFound": "GA",
+   "note": "Web Console GA (Sept 2026) runs one method, a class or all tests, in all orgs. But its docs also show per-class coverage in the Apex extension, so 'keep the coverage panel, no first-party equivalent' is wrong. Official GA blog page was unfetchable.",
+   "limits": [
+    "Admin can disable Web Console in Setup; enabled by default for admins.",
+    "Test runs need View Setup and API Enabled permissions.",
+    "Primary GA blog and edition page returned 403; WebSearch snippets used."
+   ],
+   "checked": [
+    {
+     "what": "testing-debug-11 / WebSearch",
+     "source": "research/testing-debug.md",
+     "found": "Blog 'Web Console is now Generally Available (GA)', 8 Sept 2026; vendor blog, high."
+    },
+    {
+     "what": "setup-admin-03",
+     "source": "research/setup-admin.md",
+     "found": "Official docs table: Web Console available in all orgs including Free/Starter."
+    },
+    {
+     "what": "web: webconsole-apex-tests guide",
+     "source": "WebSearch snippet developer.salesforce.com/docs/platform/webconsole/guide/webconsole-apex-tests.html",
+     "found": "Run method, class or all tests; coverage per class shown in Apex extension."
+    }
+   ]
+  },
+  {
+   "id": "V11",
+   "group": "test-quality",
+   "family": "skills-with-sfdt-routing",
+   "verdict": "THIN-WRAP",
+   "result": "holds",
+   "maturityFound": "GA",
+   "note": "sf apex run test is the real command and sf scanner is retired (Aug 2025). Official platform-apex-test-run, platform-apex-test-generate and dx-code-analyzer-run (Flow engine included) exist; no official Flow-review skill. Skills have no stability guarantee.",
+   "limits": [
+    "Library README disclaims stability; skills may be renamed or removed.",
+    "dx-code-analyzer-run needs plugin-code-analyzer 5.3.0 or later."
+   ],
+   "checked": [
+    {
+     "what": "dx-mcp-skills-12",
+     "source": "tools/pkg/afv-skills/package/skills/platform-apex-test-run/SKILL.md",
+     "found": "Skill exists, version 1.2, test run and coverage loops."
+    },
+    {
+     "what": "dx-mcp-skills-10",
+     "source": "tools/pkg/afv-skills/package/skills/dx-code-analyzer-run/SKILL.md",
+     "found": "Lists Flow among engines; afv-skills has only automation-flow-generate for flows."
+    },
+    {
+     "what": "code-quality-01",
+     "source": "research/code-quality.md",
+     "found": "v4 retired as of August 2025, official migrate page."
+    }
+   ]
+  },
+  {
+   "id": "V12",
+   "group": "test-quality",
+   "family": "skills-generic-guidance",
+   "verdict": "DEFER",
+   "result": "partly",
+   "maturityFound": "mixed",
+   "note": "experience-lwc-generate and platform-apex-generate exist in afv-skills 1.75.0 (Apache-2.0). But the deferral rests only on a library that says skills may be renamed or removed with no GA guarantee. If the owner counts that as non-GA, this fails.",
+   "limits": [
+    "Library README: no GA stability guarantee; frequent changes expected.",
+    "Skills not compared in full; descriptions only (judge's own low-confidence note)."
+   ],
+   "checked": [
+    {
+     "what": "package afv-skills 1.75.0 experience-lwc-generate",
+     "source": "tools/pkg/afv-skills/package/skills/experience-lwc-generate/SKILL.md",
+     "found": "Triggers on LWC create/edit, wire, Jest; version 1.1."
+    },
+    {
+     "what": "package afv-skills 1.75.0 platform-apex-generate",
+     "source": "tools/pkg/afv-skills/package/skills/platform-apex-generate/SKILL.md",
+     "found": "'Primary Apex authoring skill for class generation, refactoring, and review'."
+    },
+    {
+     "what": "dx-mcp-skills-06",
+     "source": "audit workspace: tools/pkg/sf-skills-raw/README.md",
+     "found": "'Skills and plugins may be renamed, restructured, or removed between releases'."
+    }
+   ]
+  },
+  {
+   "id": "V13",
+   "group": "org-health",
+   "family": "installed-packages",
+   "verdict": "THIN-WRAP",
+   "result": "holds",
+   "maturityFound": "GA",
+   "note": "sf package installed list is GA and installed; source shows it returns Id, Package ID, Name, Namespace, Version ID, Version Name and Version (the claimed fields). No cross-org compare or latest-version tracking in it.",
+   "limits": [
+    "Per-org only; needs an authenticated org for every call.",
+    "Security Center Essentials is UI-only; View Security Center Pages permission."
+   ],
+   "checked": [
+    {
+     "what": "installed: sf package installed list",
+     "source": "evidence/installed-sf-commands.md",
+     "found": "Exists, flags --target-org --api-version, no beta marker."
+    },
+    {
+     "what": "plugin-packaging installed/list.js",
+     "source": "tools/sf-prefix/node_modules/@salesforce/cli/node_modules/@salesforce/plugin-packaging/lib/commands/package/installed/list.js",
+     "found": "Table keys Id, SubscriberPackageId/Name/Namespace/VersionId/VersionName/VersionNumber."
+    },
+    {
+     "what": "setup-admin-14",
+     "source": "research/setup-admin.md",
+     "found": "Security Center Essentials GA, free, lists installed packages in Setup."
+    }
+   ]
+  },
+  {
+   "id": "V14",
+   "group": "data-dev",
+   "family": "apex-cli-observability",
+   "verdict": "THIN-WRAP",
+   "result": "holds",
+   "maturityFound": "GA",
+   "note": "sf apex trace create/list/delete are installed, unmarked and documented (release note 2.153.5, Oct 2026). trace create takes an existing debug level name and an entity ID, so sfdt bootstrap and user lookup stay useful. tail log has JSON disabled in source.",
+   "limits": [
+    "trace create requires a pre-existing DebugLevel record.",
+    "apex tail log has no --json and no stop bound.",
+    "Delete takes a trace flag ID only."
+   ],
+   "checked": [
+    {
+     "what": "installed: sf apex trace create/list/delete",
+     "source": "evidence/installed-sf-commands.md",
+     "found": "Flags --traced-entity-id --debug-level* --log-type --duration; delete --trace-flag-id."
+    },
+    {
+     "what": "plugin-apex tail/log.js",
+     "source": "tools/sf-prefix/node_modules/@salesforce/cli/node_modules/@salesforce/plugin-apex/lib/commands/apex/tail/log.js",
+     "found": "enableJsonFlag = false; flags color, debug-level, skip-trace-flag."
+    },
+    {
+     "what": "plugin-apex trace/create.js",
+     "source": "tools/sf-prefix/node_modules/@salesforce/cli/node_modules/@salesforce/plugin-apex/lib/commands/apex/trace/create.js",
+     "found": "Queries DebugLevel by DeveloperName; fails if missing."
+    },
+    {
+     "what": "sf-cli-009 / sf-cli-011",
+     "source": "research/sf-cli.md",
+     "found": "Release notes 2.153.5 trace commands; 2.152.14 apex run --debug-level."
+    }
+   ]
+  },
+  {
+   "id": "V15",
+   "group": "data-dev",
+   "family": "scratch-org-lifecycle",
+   "verdict": "THIN-WRAP",
+   "result": "partly",
+   "maturityFound": "mixed",
+   "note": "The deciding capability is GA: sf org create scratch with --snapshot, --source-org, --release, --edition. But scratch snapshots are not clearly GA: docs show Open Beta from Spring '24 and a Dev Hub setting; absence of a CLI beta marker proves nothing. Pass-through still stands.",
+   "limits": [
+    "Snapshots need 'Enable Scratch Org Snapshots' in the Dev Hub; GA date unconfirmed.",
+    "Snapshots expire after 90 days; edition-based allocation.",
+    "External client app Dev Hubs need SF_SCRATCH_SIGNUP_CONNECTED_APP workaround."
+   ],
+   "checked": [
+    {
+     "what": "installed: sf org create scratch",
+     "source": "evidence/installed-sf-commands.md",
+     "found": "Flags --snapshot --source-org --release --edition --track-source --target-dev-hub* confirmed."
+    },
+    {
+     "what": "sf-cli-059 (medium)",
+     "source": "research/sf-cli.md",
+     "found": "Claim only says no beta marker in CLI; confidence medium."
+    },
+    {
+     "what": "plugin-signups messages",
+     "source": "tools/pkg/jit-plugin-signups/package/messages/snapshot.md",
+     "found": "'Scratch Org Snapshots isn't enabled for your Dev Hub' error exists."
+    },
+    {
+     "what": "web: scratch snapshots docs",
+     "source": "WebSearch snippets (sfdx-dev snapshots pages, Trailhead post)",
+     "found": "Open Beta Spring '24, GA goal Summer '24 not confirmed."
+    }
+   ]
+  },
+  {
+   "id": "V16",
+   "group": "data-dev",
+   "family": "skills-data-scratch",
+   "verdict": "THIN-WRAP",
+   "result": "holds",
+   "maturityFound": "GA",
+   "note": "Plugin bundles SOQL, data-manage, anonymous Apex, scratch and snapshot skills; skills-first hook defaults to 'enforce' on Claude Code and blocks raw sf data writes. sf org list limits is the real name; old name is a deprecated alias.",
+   "limits": [
+    "Hook is downgradable (advisory/off); Codex never blocks on skills-first.",
+    "Library README disclaims stability; Codex support is beta."
+   ],
+   "checked": [
+    {
+     "what": "plugin.json skills_first option",
+     "source": "tools/pkg/sf-skills-raw/plugins_builder_salesforce-development_.claude-plugin_plugin.json",
+     "found": "'enforce (default) blocks the raw call until the owning skill runs'."
+    },
+    {
+     "what": "docs configuration.md",
+     "source": "tools/pkg/sf-skills-raw/plugins_builder_salesforce-development_docs_configuration.md",
+     "found": "Codex never blocks on skills-first."
+    },
+    {
+     "what": "sf-cli-060 / installed: sf org list limits",
+     "source": "evidence/installed-sf-commands.md",
+     "found": "sf org list limits exists with deprecated alias limits api display."
+    }
+   ]
+  },
+  {
+   "id": "V17",
+   "group": "browser-platform",
+   "family": "flow-trigger-explorer-enhancer",
+   "verdict": "MERGE",
+   "result": "holds",
+   "maturityFound": "GA",
+   "note": "Merge is internal. The one Salesforce claim, Flow Trigger Explorer is per object and trigger, stays consistent; a search for Summer '26 or Winter '27 changes found no cross-object view. Evidence is low-confidence.",
+   "limits": [
+    "Evidence is Trailhead and blogs, not 2026 release notes."
+   ],
+   "checked": [
+    {
+     "what": "setup-admin-21 (low)",
+     "source": "research/setup-admin.md",
+     "found": "Trailhead: flows grouped per object trigger; confidence low."
+    },
+    {
+     "what": "web: Flow Trigger Explorer 2026",
+     "source": "WebSearch",
+     "found": "No Winter '27 or Summer '26 cross-object change found."
+    }
+   ]
+  },
+  {
+   "id": "V18",
+   "group": "browser-platform",
+   "family": "native-messaging-host",
+   "verdict": "MERGE",
+   "result": "not-applicable",
+   "maturityFound": "n/a",
+   "note": "No Salesforce capability involved. The cited fact is a Chrome Web Store policy (browser-ext-13), not Salesforce, and it is only background; the merge rests on sfdt's missing nativeMessaging permission.",
+   "limits": [],
+   "checked": [
+    {
+     "what": "browser-ext-13",
+     "source": "research/browser-ext.md",
+     "found": "Chrome store policy, vendor blog; not a Salesforce source and not decisive."
+    }
+   ]
+  },
+  {
+   "id": "V19",
+   "group": "agent-surface",
+   "family": "mcp-apex-debug-tools",
+   "verdict": "THIN-WRAP",
+   "result": "holds",
+   "maturityFound": "GA",
+   "note": "Same Salesforce facts as V14: sf apex trace create/list/delete GA and needing an existing DebugLevel, sf apex run --debug-level GA. The skills (platform-apex-logs-debug, anonymous Apex) exist but carry the library's no-stability warning.",
+   "limits": [
+    "trace create needs an existing DebugLevel.",
+    "apex run returns the log; debug-level flags mutually exclusive with category-level."
+   ],
+   "checked": [
+    {
+     "what": "installed: sf apex trace create",
+     "source": "evidence/installed-sf-commands.md",
+     "found": "Flags --traced-entity-id --debug-level* --log-type --duration."
+    },
+    {
+     "what": "sf-cli-011",
+     "source": "research/sf-cli.md",
+     "found": "2.152.14 release note: apex run gains debug-level and category-level."
+    },
+    {
+     "what": "afv-skills platform-apex-logs-debug",
+     "source": "tools/pkg/afv-skills/package/skills/platform-apex-logs-debug",
+     "found": "Skill directory present in 1.75.0."
+    }
+   ]
+  },
+  {
+   "id": "V20",
+   "group": "ide-platform",
+   "family": "vscode-apex-test-codelens",
+   "verdict": "DEFER",
+   "result": "holds",
+   "maturityFound": "GA",
+   "note": "Official Apex extension supports a Testing sidebar run plus 'Run Test' and 'Run All Tests' CodeLenses, with clickable failures and coverage setting; Salesforce docs and changelog support it. Ships in the Extension Pack and Open VSX. Strengthens the defer.",
+   "limits": [
+    "Needs the Salesforce Extension Pack installed and an authenticated org.",
+    "Coverage retrieval is a workspace setting, off by default."
+   ],
+   "checked": [
+    {
+     "what": "vscode-ide-08 (medium)",
+     "source": "research/vscode-ide.md",
+     "found": "Testing sidebar run and debug; changelog evidence."
+    },
+    {
+     "what": "web: sfvscode-extensions apex-testing guide",
+     "source": "WebSearch snippet developer.salesforce.com/docs/platform/sfvscode-extensions/guide/apex-testing.html",
+     "found": "Run Test and Run All Tests code lenses; re-run last class or method."
+    },
+    {
+     "what": "vscode-ide-02 / vscode-ide-23",
+     "source": "research/vscode-ide.md",
+     "found": "apex-testing in extension pack; published to Open VSX."
+    }
+   ]
+  },
+  {
+   "id": "V21",
+   "group": "ide-platform",
+   "family": "sfdt-plugin-system",
+   "verdict": "DEFER",
+   "result": "holds",
+   "maturityFound": "GA",
+   "note": "sf plugins install, link, discover, trust verify and sf dev generate plugin are all installed and unmarked. Unsigned plugins prompt; CI can use an allowlist file. Limit: sf plugins add commands under sf, not under the sfdt binary.",
+   "limits": [
+    "Plugins extend the sf command tree, not sfdt's own Commander program.",
+    "dev generate plugin installs just in time.",
+    "Linked dev plugins skip signature checks."
+   ],
+   "checked": [
+    {
+     "what": "installed: sf plugins install/link/trust verify, sf dev generate plugin",
+     "source": "evidence/installed-sf-commands.md",
+     "found": "All present; dev plugin JIT; no beta markers."
+    },
+    {
+     "what": "web: sfdx_setup_allowlist docs",
+     "source": "WebSearch snippets",
+     "found": "Unsigned plugins prompt; unsignedPluginAllowList.json for CI."
+    }
+   ]
+  },
+  {
+   "id": "V22",
+   "group": "ide-platform",
+   "family": "native-host-package",
+   "verdict": "MERGE",
+   "result": "not-applicable",
+   "maturityFound": "n/a",
+   "note": "No Salesforce capability involved; the only cited fact is the Chrome Web Store policy. Merge follows V18 and depends on sfdt's own manifest permissions.",
+   "limits": [],
+   "checked": [
+    {
+     "what": "browser-ext-13",
+     "source": "research/browser-ext.md",
+     "found": "Chrome store policy, not Salesforce."
+    }
+   ]
+  }
+ ]
+}

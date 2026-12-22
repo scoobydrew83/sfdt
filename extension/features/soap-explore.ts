@@ -8,15 +8,13 @@ import {
 import { loadSettings, registerSettingsShape } from '../lib/settings.js';
 import { showToast } from '../ui/toast.js';
 import { presentView, type ViewHandle } from '../ui/present-view.js';
-import { SF_API_VERSION } from '../lib/api-version.js';
+import { currentSoapApiVersion } from '../lib/api-version.js';
 import { button, toolbar } from '../lib/ui-controls.js';
 import { openMenu } from '../ui/menu.js';
 import { clearSfError, renderSfError, setSfError } from '../ui/panels.js';
 import { createHistory } from '../lib/history.js';
 import { copyToClipboard } from '../ui/clipboard.js';
 
-// SOAP request bodies carry the bare numeric version (e.g. "62.0"), not "v62.0".
-const SOAP_API_VERSION = SF_API_VERSION.replace(/^v/, '');
 
 const SOAP_EXPLORE_SETTINGS_SCHEMA = z.object({
   historyEnabled: z.boolean().default(true),
@@ -48,14 +46,16 @@ export const writeSoapHistory = (entries: SoapHistoryEntry[]): Promise<void> => 
 export const pushSoapHistory = (entry: SoapHistoryEntry): Promise<void> => history.push(entry);
 export const clearSoapHistory = (): Promise<void> => history.clear();
 
-const TEMPLATES: Record<string, Record<string, string>> = {
+// Built when a template is shown, so it carries the session's API version.
+// SOAP request bodies take the bare numeric version (e.g. "68.0"), not "v68.0".
+const templates = (): Record<string, Record<string, string>> => ({
   Partner: {
     getUserInfo: '{}',
     query: '{\n  "queryString": "SELECT Id, Name FROM Account LIMIT 5"\n}',
     create: '{\n  "sObjects": [\n    {\n      "$xsi:type": "Account",\n      "Name": "New Test Account"\n    }\n  ]\n}',
   },
   Metadata: {
-    describeMetadata: `{\n  "apiVersion": "${SOAP_API_VERSION}"\n}`,
+    describeMetadata: `{\n  "apiVersion": "${currentSoapApiVersion()}"\n}`,
     listMetadata: '{\n  "queries": {\n    "type": "ApexClass"\n  }\n}',
   },
   Tooling: {
@@ -67,7 +67,7 @@ const TEMPLATES: Record<string, Record<string, string>> = {
   Apex: {
     executeAnonymous: '{\n  "apexCode": "System.debug(\'Hello World\');"\n}',
   },
-};
+});
 
 export function createSoapExploreFeature(options: {
   doc?: Document;
@@ -158,7 +158,7 @@ export function createSoapExploreFeature(options: {
     function syncOperations(): void {
       const wsdl = wsdlSelect.value;
       opSelect.replaceChildren();
-      const ops = Object.keys(TEMPLATES[wsdl] || {});
+      const ops = Object.keys(templates()[wsdl] || {});
       ops.forEach(op => {
         const opt = doc.createElement('option');
         opt.value = op;
@@ -175,7 +175,7 @@ export function createSoapExploreFeature(options: {
         opSelect.value = ops[0]!;
         opInput.value = ops[0]!;
         opInput.style.display = 'none';
-        payloadTextarea.value = TEMPLATES[wsdl]?.[ops[0]!] || '{}';
+        payloadTextarea.value = templates()[wsdl]?.[ops[0]!] || '{}';
       } else {
         opSelect.value = 'custom';
         opInput.value = '';
@@ -195,7 +195,7 @@ export function createSoapExploreFeature(options: {
       } else {
         opInput.value = op;
         opInput.style.display = 'none';
-        payloadTextarea.value = TEMPLATES[wsdl]?.[op] || '{}';
+        payloadTextarea.value = templates()[wsdl]?.[op] || '{}';
       }
     });
 

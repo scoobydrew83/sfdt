@@ -252,7 +252,8 @@ export function createFlowQualityFeature(options: FlowQualityFeatureOptions = {}
         // Cast to runFlowQuality's input type (not `as never`) so a future signature
         // change surfaces as a compile error here instead of an opaque runtime throw.
         const metadata = (record.Metadata ?? record) as Parameters<typeof runFlowQuality>[0];
-        renderReport(results, runFlowQuality(metadata, { flowApiName: name }));
+        // Score against the org's API version (the session client's), not a default.
+        renderReport(results, runFlowQuality(metadata, { flowApiName: name, currentApiVersion: api.apiVersion }));
         status.textContent = 'Done';
       } catch (err) {
         results.appendChild(renderSfError(err, { doc }));

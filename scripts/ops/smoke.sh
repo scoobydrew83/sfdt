@@ -83,21 +83,26 @@ if [[ ${#SMOKE_TEST_CLASSES[@]} -eq 0 ]] || [[ -z "${SMOKE_TEST_CLASSES[0]}" ]];
     if [[ "$run_fallback" =~ ^[Yy]$ ]]; then
         print_step "Running RunLocalTests on ${TARGET_ORG}..."
         TEST_OUTPUT=$(mktemp)
-        if sf apex run test --test-level RunLocalTests --target-org "$TARGET_ORG" --json --wait 30 > "$TEST_OUTPUT" 2>&1; then
-            outcome=$(jq -r '.result.summary.outcome // "Unknown"' "$TEST_OUTPUT" 2>/dev/null || echo "Unknown")
+        TEST_STDERR=$(mktemp)
+        # stdout is the JSON result; sf's warnings go to stderr, shown only when no result came
+        # back. sf exits 100 when a test fails, so the outcome decides, not the exit code.
+        sf apex run test --test-level RunLocalTests --target-org "$TARGET_ORG" --json --wait 30 \
+            > "$TEST_OUTPUT" 2> "$TEST_STDERR" || true
+        outcome=$(jq -r '.result.summary.outcome // empty' "$TEST_OUTPUT" 2>/dev/null || true)
+        if [[ -n "$outcome" ]]; then
             passing=$(jq -r '.result.summary.passing // "0"' "$TEST_OUTPUT" 2>/dev/null || echo "0")
             failing=$(jq -r '.result.summary.failing // "0"' "$TEST_OUTPUT" 2>/dev/null || echo "0")
-            record_result "PASS" "RunLocalTests" "${passing} passed, ${failing} failed"
-            if [[ "$outcome" != "Passed" ]]; then
-                RESULTS=()
-                PASS_COUNT=0
-                FAIL_COUNT=0
-                record_result "FAIL" "RunLocalTests" "outcome: ${outcome}"
+            if [[ "$outcome" == "Passed" ]]; then
+                record_result "PASS" "RunLocalTests" "${passing} passed, ${failing} failed"
+            else
+                record_result "FAIL" "RunLocalTests" "outcome: ${outcome}, ${passing} passed, ${failing} failed"
             fi
         else
-            record_result "FAIL" "RunLocalTests" "Test run command failed"
+            error_msg=$(jq -r '.message // empty' "$TEST_OUTPUT" 2>/dev/null || true)
+            record_result "FAIL" "RunLocalTests" "Test run command failed${error_msg:+: ${error_msg}}"
+            cat "$TEST_STDERR" >&2
         fi
-        rm -f "$TEST_OUTPUT"
+        rm -f "$TEST_OUTPUT" "$TEST_STDERR"
     else
         print_info "Smoke tests skipped."
         exit 0
@@ -109,29 +114,37 @@ else
     echo ""
 
     TEST_OUTPUT=$(mktemp)
-    if sf apex run test \
+    TEST_STDERR=$(mktemp)
+    # sf exits 100 when a test fails but still prints the JSON result, so read
+    # the result whatever the exit code; only a run with no result is an error.
+    # Only stdout is the JSON result: sf prints warnings (an update notice) on
+    # stderr even with --json; stderr is shown when no result came back.
+    sf apex run test \
         --class-names "$CLASS_LIST" \
         --target-org "$TARGET_ORG" \
         --json \
-        --wait 30 > "$TEST_OUTPUT" 2>&1; then
+        --wait 30 > "$TEST_OUTPUT" 2> "$TEST_STDERR" || true
 
-        # Parse individual test results
-        test_count=$(jq -r '.result.tests | length' "$TEST_OUTPUT" 2>/dev/null || echo "0")
-        for (( i=0; i<test_count; i++ )); do
-            test_name=$(jq -r ".result.tests[$i].fullName // \"Test ${i}\"" "$TEST_OUTPUT" 2>/dev/null)
-            test_outcome=$(jq -r ".result.tests[$i].outcome // \"Unknown\"" "$TEST_OUTPUT" 2>/dev/null)
-            test_message=$(jq -r ".result.tests[$i].message // \"\"" "$TEST_OUTPUT" 2>/dev/null)
-
+    # The JSON reporter (plugin-apex lib/reporters/jsonReporter.js) capitalises
+    # the per-test keys: Outcome, FullName, Message.
+    if jq -e '.result.tests | type == "array" and length > 0' "$TEST_OUTPUT" &>/dev/null; then
+        while IFS=$'\t' read -r test_outcome test_name test_message; do
             if [[ "$test_outcome" == "Pass" ]]; then
                 record_result "PASS" "$test_name"
             else
-                record_result "FAIL" "$test_name" "$test_message"
+                record_result "FAIL" "$test_name" "${test_message:-Outcome ${test_outcome}}"
             fi
-        done
+        done < <(jq -r '.result.tests[] | [
+                (.Outcome // "Unknown"),
+                (.FullName // ((.ApexClass.Name // "?") + "." + (.MethodName // "?"))),
+                ((.Message // "") | gsub("[\t\n\r]+"; " "))
+            ] | @tsv' "$TEST_OUTPUT")
     else
-        record_result "FAIL" "Smoke test execution" "sf apex run test command failed"
+        error_msg=$(jq -r '.message // empty' "$TEST_OUTPUT" 2>/dev/null || true)
+        record_result "FAIL" "Smoke test execution" "sf apex run test returned no test results${error_msg:+: ${error_msg}}"
+        cat "$TEST_STDERR" >&2
     fi
-    rm -f "$TEST_OUTPUT"
+    rm -f "$TEST_OUTPUT" "$TEST_STDERR"
 fi
 
 # ── Optional: Verify key classes exist in org ────────────────────────────────
@@ -144,16 +157,27 @@ fi
 
 if [[ ${#KEY_CLASSES[@]} -gt 0 ]] && [[ -n "${KEY_CLASSES[0]}" ]]; then
     print_step "Verifying key classes exist in org..."
-    ORG_CLASSES=$(sf apex list --target-org "$TARGET_ORG" --json 2>/dev/null || echo '{"result":[]}')
-
-    for key_class in "${KEY_CLASSES[@]}"; do
-        [[ -z "$key_class" ]] && continue
-        if echo "$ORG_CLASSES" | jq -r '.result[]?' 2>/dev/null | grep -q "^${key_class}$"; then
-            record_result "PASS" "Key class exists: ${key_class}"
-        else
-            record_result "FAIL" "Key class missing: ${key_class}"
-        fi
-    done
+    # `sf apex list` is not a Salesforce CLI command; list the org's Apex classes
+    # through the Metadata API instead. The result is FileProperties[] with fullName.
+    ORG_CLASSES_FILE=$(mktemp)
+    ORG_CLASSES_STDERR=$(mktemp)
+    if sf org list metadata --metadata-type ApexClass --target-org "$TARGET_ORG" --json > "$ORG_CLASSES_FILE" 2> "$ORG_CLASSES_STDERR" \
+        && jq -e '.result | type == "array" or type == "object"' "$ORG_CLASSES_FILE" &>/dev/null; then
+        ORG_CLASS_NAMES=$(jq -r '.result | if type == "array" then .[] else . end | .fullName // empty' "$ORG_CLASSES_FILE")
+        for key_class in "${KEY_CLASSES[@]}"; do
+            [[ -z "$key_class" ]] && continue
+            if grep -qxF "$key_class" <<< "$ORG_CLASS_NAMES"; then
+                record_result "PASS" "Key class exists: ${key_class}"
+            else
+                record_result "FAIL" "Key class missing: ${key_class}"
+            fi
+        done
+    else
+        error_msg=$(jq -r '.message // empty' "$ORG_CLASSES_FILE" 2>/dev/null || true)
+        record_result "FAIL" "Key class check" "could not list Apex classes in ${TARGET_ORG}${error_msg:+: ${error_msg}}"
+        cat "$ORG_CLASSES_STDERR" >&2
+    fi
+    rm -f "$ORG_CLASSES_FILE" "$ORG_CLASSES_STDERR"
 fi
 
 # ── Summary ──────────────────────────────────────────────────────────────────

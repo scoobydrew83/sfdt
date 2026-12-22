@@ -7,6 +7,7 @@ import { getPrompt } from '../lib/prompts.js';
 import { print } from '../lib/output.js';
 import { resolveExitCode } from '../lib/exit-codes.js';
 import { safeResolvePath } from '../lib/project-detect.js';
+import { defaultApiVersion } from '../lib/api-version-default.js';
 import {
   parseDiffToMetadata,
   renderPackageXml,
@@ -33,7 +34,7 @@ export function registerManifestCommand(program) {
         const config = await loadConfig();
         const projectRoot = config._projectRoot;
         const sourcePath = config.defaultSourcePath || 'force-app/main/default';
-        const apiVersion = config.sourceApiVersion || '63.0';
+        const apiVersion = config.sourceApiVersion || defaultApiVersion();
         const manifestDir = config.manifestDir || 'manifest/release';
 
         if (!isSafeGitRef(options.base) || !isSafeGitRef(options.head)) {

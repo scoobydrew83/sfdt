@@ -62,10 +62,19 @@ async function _execQuery(orgAlias, soql, { tooling = false, all = false, timeou
  * @param {object} [options]
  * @param {boolean} [options.tooling] - Use the Tooling API (`--use-tooling-api`).
  * @param {boolean} [options.all] - Include deleted/archived rows (`--all-rows`).
+ * @param {boolean} [options.strict] - Throw (code `SFDT_QUERY_UNREADABLE`) when sf
+ *   exits 0 but prints no readable result (empty or truncated stdout, no `records`
+ *   array) instead of returning `[]`. For callers that report "none found" from an
+ *   empty result and must not say so for output they could not read.
  * @returns {Promise<Array<object>>} Query records (empty array when none).
  */
 export async function query(orgAlias, soql, options = {}) {
   const result = await _execQuery(orgAlias, soql, options);
+  if (options.strict && !Array.isArray(result?.records)) {
+    const e = new Error('sf data query printed no readable result');
+    e.code = 'SFDT_QUERY_UNREADABLE';
+    throw e;
+  }
   return result?.records ?? [];
 }
 

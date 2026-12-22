@@ -4,6 +4,36 @@ All notable changes to `@sfdt/extension` are documented here. Format follows [Ke
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-21
+
+Works with `@sfdt/cli` 0.27.0 or later; the bridge protocol is unchanged. The Drift Check tool
+returns components and a status only with `@sfdt/cli` 0.29.0 or later, where the bridge `drift`
+kind was fixed.
+
+### Deprecated
+
+- **The Apex Test Runner tool is labelled as superseded** (V10). Its window now says Web Console
+  can run a single method, a class or all tests, that this tool will be removed in a future
+  release, and links to the Web Console guide for Apex tests on developer.salesforce.com. The tool
+  itself still works. Before it is removed, the coverage panel's empty state will point at Web
+  Console or get its own run-local-tests button.
+
+### Fixed
+
+- **The API version follows the org.** Every REST, Tooling and SOAP call was pinned to
+  `v62.0`, six releases behind. The extension now starts at the version of the release before
+  the GA one, which every production org serves on any date (Salesforce upgrades production
+  instances over several release weekends, some of them after the date counted as GA), and,
+  once per session (page load, or an
+  org switch in the Workspace), reads the org's highest version from `/services/data` and uses
+  it everywhere, including the Event Streaming Monitor's CometD connection. An answer that
+  arrives after an org switch is ignored. If the list cannot be read, the starting version
+  stays in place and a later call, at least 30 seconds on, reads it again. The "Salesforce API"
+  status lines in the Schema Browser and Metadata Retrieve, and the REST Explorer's default
+  path, update when the org's version arrives.
+- **Flow Quality and Flow Health Check** measured a flow's API version against a fixed 65.
+  They now measure it against the org's version.
+
 ## [0.17.0] - 2026-10-02
 
 Requires `@sfdt/cli` 0.27.0 or later for CLI snapshots that record an org ID; without one, CLI

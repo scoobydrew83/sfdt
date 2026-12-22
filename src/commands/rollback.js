@@ -8,8 +8,15 @@ import { writeRawLog } from '../lib/log-writer.js';
 export function registerRollbackCommand(program) {
   program
     .command('rollback')
-    .description('Roll back a deployment to a target org')
-    .option('--org <alias>', 'Target org alias for rollback')
+    .description(
+      'Redeploy previous manifest to a target org (does not restore earlier content or undo later deploys)',
+    )
+    .option('--org <alias>', 'Target org alias for the redeploy')
+    .option('--manifest <path>', 'Redeploy this archived manifest instead of the previous one')
+    .option(
+      '--confirm-org <alias>',
+      'Required for a non-interactive redeploy to production: repeat the org alias',
+    )
     .option('--dry-run', 'Show what would be executed without running')
     .option('--json', 'Emit structured JSON to stdout (CI mode)')
     .action(async (options) => {
@@ -20,13 +27,15 @@ export function registerRollbackCommand(program) {
         const orgAlias = options.org || config.defaultOrg;
 
         if (!jsonMode) {
-          print.header(`Rolling Back (${orgAlias})${options.dryRun ? ' [dry-run]' : ''}`);
+          print.header(`Redeploying previous manifest (${orgAlias})${options.dryRun ? ' [dry-run]' : ''}`);
         }
 
         const env = {
           SFDT_TARGET_ORG: orgAlias,
           SFDT_BACKUP_BEFORE_ROLLBACK: String(config.deployment?.backupBeforeRollback ?? true),
           SFDT_LOG_DIR: config.logDir || '',
+          SFDT_ROLLBACK_MANIFEST: options.manifest || '',
+          SFDT_CONFIRM_ORG: options.confirmOrg || '',
         };
 
         const rollbackStart = Date.now();
@@ -57,7 +66,7 @@ export function registerRollbackCommand(program) {
           });
         } else {
           print.success(
-            options.dryRun ? 'Dry-run complete — no changes made.' : `Rollback to ${orgAlias} completed.`,
+            options.dryRun ? 'Dry-run complete — no changes made.' : `Previous manifest redeployed to ${orgAlias} (earlier content was not restored).`,
           );
         }
       } catch (err) {
@@ -75,7 +84,7 @@ export function registerRollbackCommand(program) {
             data: { dryRun: !!options.dryRun, log: err.stdout ? err.stdout.toString() : '' },
           });
         } else {
-          print.error(`Rollback failed: ${err.message}`);
+          print.error(`Redeploy of the previous manifest failed: ${err.message}`);
           process.exitCode = resolveExitCode(err);
         }
       }

@@ -1,0 +1,863 @@
+[
+  {
+    "id": "agent:activate"
+  },
+  {
+    "id": "agent:adl:create"
+  },
+  {
+    "id": "agent:adl:delete"
+  },
+  {
+    "id": "agent:adl:file:add"
+  },
+  {
+    "id": "agent:adl:file:delete"
+  },
+  {
+    "id": "agent:adl:file:list"
+  },
+  {
+    "id": "agent:adl:get"
+  },
+  {
+    "id": "agent:adl:list"
+  },
+  {
+    "id": "agent:adl:status"
+  },
+  {
+    "id": "agent:adl:update"
+  },
+  {
+    "id": "agent:adl:upload"
+  },
+  {
+    "id": "agent:create"
+  },
+  {
+    "id": "agent:deactivate"
+  },
+  {
+    "id": "agent:express-context:create"
+  },
+  {
+    "id": "agent:express-context:delete"
+  },
+  {
+    "id": "agent:express-context:files"
+  },
+  {
+    "id": "agent:express-context:get"
+  },
+  {
+    "id": "agent:express-context:list"
+  },
+  {
+    "id": "agent:express-context:status"
+  },
+  {
+    "id": "agent:express-context:upload"
+  },
+  {
+    "id": "agent:generate:agent-spec"
+  },
+  {
+    "id": "agent:generate:authoring-bundle"
+  },
+  {
+    "id": "agent:generate:template"
+  },
+  {
+    "id": "agent:generate:test-spec"
+  },
+  {
+    "id": "agent:mcp:asset:afscript"
+  },
+  {
+    "id": "agent:mcp:asset:list"
+  },
+  {
+    "id": "agent:mcp:asset:replace"
+  },
+  {
+    "id": "agent:mcp:create"
+  },
+  {
+    "id": "agent:mcp:delete"
+  },
+  {
+    "id": "agent:mcp:fetch"
+  },
+  {
+    "id": "agent:mcp:get"
+  },
+  {
+    "id": "agent:mcp:list"
+  },
+  {
+    "id": "agent:mcp:update"
+  },
+  {
+    "id": "agent:preview"
+  },
+  {
+    "id": "agent:preview:end"
+  },
+  {
+    "id": "agent:preview:send"
+  },
+  {
+    "id": "agent:preview:sessions"
+  },
+  {
+    "id": "agent:preview:start"
+  },
+  {
+    "id": "agent:publish:authoring-bundle"
+  },
+  {
+    "id": "agent:test:create"
+  },
+  {
+    "id": "agent:test:list"
+  },
+  {
+    "id": "agent:test:results"
+  },
+  {
+    "id": "agent:test:resume"
+  },
+  {
+    "id": "agent:test:run"
+  },
+  {
+    "id": "agent:test:run-eval"
+  },
+  {
+    "id": "agent:trace:delete"
+  },
+  {
+    "id": "agent:trace:list"
+  },
+  {
+    "id": "agent:trace:read"
+  },
+  {
+    "id": "agent:validate:authoring-bundle"
+  },
+  {
+    "id": "alias:list"
+  },
+  {
+    "id": "alias:set"
+  },
+  {
+    "id": "alias:unset"
+  },
+  {
+    "id": "apex:get:compile-status"
+  },
+  {
+    "id": "apex:get:log"
+  },
+  {
+    "id": "apex:get:test"
+  },
+  {
+    "id": "apex:list:log"
+  },
+  {
+    "id": "apex:run"
+  },
+  {
+    "id": "apex:run:test"
+  },
+  {
+    "id": "apex:tail:log"
+  },
+  {
+    "id": "apex:trace:create"
+  },
+  {
+    "id": "apex:trace:delete"
+  },
+  {
+    "id": "apex:trace:list"
+  },
+  {
+    "id": "api:request:graphql"
+  },
+  {
+    "id": "api:request:rest"
+  },
+  {
+    "id": "autocomplete"
+  },
+  {
+    "id": "cmdt:generate:field"
+  },
+  {
+    "id": "cmdt:generate:fromorg"
+  },
+  {
+    "id": "cmdt:generate:object"
+  },
+  {
+    "id": "cmdt:generate:record"
+  },
+  {
+    "id": "cmdt:generate:records"
+  },
+  {
+    "id": "code-analyzer:ast-dump"
+  },
+  {
+    "id": "code-analyzer:config"
+  },
+  {
+    "id": "code-analyzer:rules"
+  },
+  {
+    "id": "code-analyzer:run"
+  },
+  {
+    "id": "commands"
+  },
+  {
+    "id": "community:create"
+  },
+  {
+    "id": "community:list:template"
+  },
+  {
+    "id": "community:publish"
+  },
+  {
+    "id": "config:get"
+  },
+  {
+    "id": "config:list"
+  },
+  {
+    "id": "config:set"
+  },
+  {
+    "id": "config:unset"
+  },
+  {
+    "id": "data:bulk:results"
+  },
+  {
+    "id": "data:create:file"
+  },
+  {
+    "id": "data:create:record"
+  },
+  {
+    "id": "data:delete:bulk"
+  },
+  {
+    "id": "data:delete:record"
+  },
+  {
+    "id": "data:delete:resume"
+  },
+  {
+    "id": "data:export:bulk"
+  },
+  {
+    "id": "data:export:resume"
+  },
+  {
+    "id": "data:export:tree"
+  },
+  {
+    "id": "data:get:record"
+  },
+  {
+    "id": "data:import:bulk"
+  },
+  {
+    "id": "data:import:resume"
+  },
+  {
+    "id": "data:import:tree"
+  },
+  {
+    "id": "data:query"
+  },
+  {
+    "id": "data:resume"
+  },
+  {
+    "id": "data:search"
+  },
+  {
+    "id": "data:update:bulk"
+  },
+  {
+    "id": "data:update:record"
+  },
+  {
+    "id": "data:update:resume"
+  },
+  {
+    "id": "data:upsert:bulk"
+  },
+  {
+    "id": "data:upsert:resume"
+  },
+  {
+    "id": "dev:audit:messages"
+  },
+  {
+    "id": "dev:convert:messages"
+  },
+  {
+    "id": "dev:convert:script"
+  },
+  {
+    "id": "dev:generate:command"
+  },
+  {
+    "id": "dev:generate:flag"
+  },
+  {
+    "id": "dev:generate:plugin"
+  },
+  {
+    "id": "devops:pipeline:create"
+  },
+  {
+    "id": "devops:pipeline:get"
+  },
+  {
+    "id": "devops:pipeline:list"
+  },
+  {
+    "id": "devops:pipeline:project:add"
+  },
+  {
+    "id": "devops:pipeline:project:delete"
+  },
+  {
+    "id": "devops:pipeline:stage:add"
+  },
+  {
+    "id": "devops:pipeline:stage:delete"
+  },
+  {
+    "id": "devops:pipeline:stage:update"
+  },
+  {
+    "id": "devops:pipeline:update"
+  },
+  {
+    "id": "devops:project:create"
+  },
+  {
+    "id": "devops:project:list"
+  },
+  {
+    "id": "devops:project:update"
+  },
+  {
+    "id": "devops:promote"
+  },
+  {
+    "id": "devops:promotion:complete"
+  },
+  {
+    "id": "devops:promotion:validate"
+  },
+  {
+    "id": "devops:request:status"
+  },
+  {
+    "id": "devops:review:create"
+  },
+  {
+    "id": "devops:stage:branch:add"
+  },
+  {
+    "id": "devops:stage:branch:delete"
+  },
+  {
+    "id": "devops:stage:environment:add"
+  },
+  {
+    "id": "devops:stage:environment:delete"
+  },
+  {
+    "id": "devops:work-item:combine"
+  },
+  {
+    "id": "devops:work-item:create"
+  },
+  {
+    "id": "devops:work-item:list"
+  },
+  {
+    "id": "devops:work-item:prepare"
+  },
+  {
+    "id": "devops:work-item:update"
+  },
+  {
+    "id": "doctor"
+  },
+  {
+    "id": "flow:get:test"
+  },
+  {
+    "id": "flow:run:test"
+  },
+  {
+    "id": "force:data:bulk:delete"
+  },
+  {
+    "id": "force:data:bulk:status"
+  },
+  {
+    "id": "force:data:bulk:upsert"
+  },
+  {
+    "id": "force:lightning:lwc:test:create"
+  },
+  {
+    "id": "force:lightning:lwc:test:run"
+  },
+  {
+    "id": "force:lightning:lwc:test:setup"
+  },
+  {
+    "id": "force:package:push-upgrade:list"
+  },
+  {
+    "id": "help"
+  },
+  {
+    "id": "info:releasenotes:display"
+  },
+  {
+    "id": "lightning:dev:app"
+  },
+  {
+    "id": "lightning:dev:component"
+  },
+  {
+    "id": "lightning:dev:site"
+  },
+  {
+    "id": "logic:get:test"
+  },
+  {
+    "id": "logic:run:test"
+  },
+  {
+    "id": "org:assign:permset"
+  },
+  {
+    "id": "org:assign:permsetlicense"
+  },
+  {
+    "id": "org:auth:show-access-token"
+  },
+  {
+    "id": "org:auth:show-sfdx-auth-url"
+  },
+  {
+    "id": "org:auth:show-user-password"
+  },
+  {
+    "id": "org:create:agent-user"
+  },
+  {
+    "id": "org:create:sandbox"
+  },
+  {
+    "id": "org:create:scratch"
+  },
+  {
+    "id": "org:create:shape"
+  },
+  {
+    "id": "org:create:snapshot"
+  },
+  {
+    "id": "org:create:user"
+  },
+  {
+    "id": "org:delete:sandbox"
+  },
+  {
+    "id": "org:delete:scratch"
+  },
+  {
+    "id": "org:delete:shape"
+  },
+  {
+    "id": "org:delete:snapshot"
+  },
+  {
+    "id": "org:disable:tracking"
+  },
+  {
+    "id": "org:display"
+  },
+  {
+    "id": "org:display:user"
+  },
+  {
+    "id": "org:enable:tracking"
+  },
+  {
+    "id": "org:generate:password"
+  },
+  {
+    "id": "org:get:snapshot"
+  },
+  {
+    "id": "org:list"
+  },
+  {
+    "id": "org:list:auth"
+  },
+  {
+    "id": "org:list:limits"
+  },
+  {
+    "id": "org:list:metadata"
+  },
+  {
+    "id": "org:list:metadata-types"
+  },
+  {
+    "id": "org:list:shape"
+  },
+  {
+    "id": "org:list:snapshot"
+  },
+  {
+    "id": "org:list:sobject:record-counts"
+  },
+  {
+    "id": "org:list:users"
+  },
+  {
+    "id": "org:login:access-token"
+  },
+  {
+    "id": "org:login:jwt"
+  },
+  {
+    "id": "org:login:sfdx-url"
+  },
+  {
+    "id": "org:login:web"
+  },
+  {
+    "id": "org:logout"
+  },
+  {
+    "id": "org:open"
+  },
+  {
+    "id": "org:open:agent"
+  },
+  {
+    "id": "org:refresh:sandbox"
+  },
+  {
+    "id": "org:resume:sandbox"
+  },
+  {
+    "id": "org:resume:scratch"
+  },
+  {
+    "id": "package1:version:create"
+  },
+  {
+    "id": "package1:version:create:get"
+  },
+  {
+    "id": "package1:version:display"
+  },
+  {
+    "id": "package1:version:list"
+  },
+  {
+    "id": "package:convert"
+  },
+  {
+    "id": "package:create"
+  },
+  {
+    "id": "package:delete"
+  },
+  {
+    "id": "package:install"
+  },
+  {
+    "id": "package:install:report"
+  },
+  {
+    "id": "package:installed:list"
+  },
+  {
+    "id": "package:list"
+  },
+  {
+    "id": "package:push-upgrade:abort"
+  },
+  {
+    "id": "package:push-upgrade:list"
+  },
+  {
+    "id": "package:push-upgrade:report"
+  },
+  {
+    "id": "package:push-upgrade:schedule"
+  },
+  {
+    "id": "package:uninstall"
+  },
+  {
+    "id": "package:uninstall:report"
+  },
+  {
+    "id": "package:update"
+  },
+  {
+    "id": "package:version:create"
+  },
+  {
+    "id": "package:version:create:list"
+  },
+  {
+    "id": "package:version:create:report"
+  },
+  {
+    "id": "package:version:delete"
+  },
+  {
+    "id": "package:version:displayancestry"
+  },
+  {
+    "id": "package:version:displaydependencies"
+  },
+  {
+    "id": "package:version:list"
+  },
+  {
+    "id": "package:version:promote"
+  },
+  {
+    "id": "package:version:report"
+  },
+  {
+    "id": "package:version:retrieve"
+  },
+  {
+    "id": "package:version:update"
+  },
+  {
+    "id": "plugins"
+  },
+  {
+    "id": "plugins:add"
+  },
+  {
+    "id": "plugins:discover"
+  },
+  {
+    "id": "plugins:inspect"
+  },
+  {
+    "id": "plugins:install"
+  },
+  {
+    "id": "plugins:link"
+  },
+  {
+    "id": "plugins:remove"
+  },
+  {
+    "id": "plugins:reset"
+  },
+  {
+    "id": "plugins:trust:allowlist:add"
+  },
+  {
+    "id": "plugins:trust:allowlist:list"
+  },
+  {
+    "id": "plugins:trust:allowlist:remove"
+  },
+  {
+    "id": "plugins:trust:verify"
+  },
+  {
+    "id": "plugins:uninstall"
+  },
+  {
+    "id": "plugins:unlink"
+  },
+  {
+    "id": "plugins:update"
+  },
+  {
+    "id": "project:convert:mdapi"
+  },
+  {
+    "id": "project:convert:source"
+  },
+  {
+    "id": "project:convert:source-behavior"
+  },
+  {
+    "id": "project:delete:source"
+  },
+  {
+    "id": "project:delete:tracking"
+  },
+  {
+    "id": "project:deploy:cancel"
+  },
+  {
+    "id": "project:deploy:pipeline:quick"
+  },
+  {
+    "id": "project:deploy:pipeline:report"
+  },
+  {
+    "id": "project:deploy:pipeline:resume"
+  },
+  {
+    "id": "project:deploy:pipeline:start"
+  },
+  {
+    "id": "project:deploy:pipeline:validate"
+  },
+  {
+    "id": "project:deploy:preview"
+  },
+  {
+    "id": "project:deploy:quick"
+  },
+  {
+    "id": "project:deploy:report"
+  },
+  {
+    "id": "project:deploy:resume"
+  },
+  {
+    "id": "project:deploy:start"
+  },
+  {
+    "id": "project:deploy:validate"
+  },
+  {
+    "id": "project:generate:manifest"
+  },
+  {
+    "id": "project:list:ignored"
+  },
+  {
+    "id": "project:reset:tracking"
+  },
+  {
+    "id": "project:retrieve:preview"
+  },
+  {
+    "id": "project:retrieve:start"
+  },
+  {
+    "id": "schema:generate:field"
+  },
+  {
+    "id": "schema:generate:platformevent"
+  },
+  {
+    "id": "schema:generate:sobject"
+  },
+  {
+    "id": "schema:generate:tab"
+  },
+  {
+    "id": "search"
+  },
+  {
+    "id": "sobject:describe"
+  },
+  {
+    "id": "sobject:list"
+  },
+  {
+    "id": "template:generate:analytics:template"
+  },
+  {
+    "id": "template:generate:apex:class"
+  },
+  {
+    "id": "template:generate:apex:trigger"
+  },
+  {
+    "id": "template:generate:digital-experience:site"
+  },
+  {
+    "id": "template:generate:flexipage"
+  },
+  {
+    "id": "template:generate:lightning-out"
+  },
+  {
+    "id": "template:generate:lightning:app"
+  },
+  {
+    "id": "template:generate:lightning:component"
+  },
+  {
+    "id": "template:generate:lightning:event"
+  },
+  {
+    "id": "template:generate:lightning:interface"
+  },
+  {
+    "id": "template:generate:lightning:test"
+  },
+  {
+    "id": "template:generate:project"
+  },
+  {
+    "id": "template:generate:static-resource"
+  },
+  {
+    "id": "template:generate:ui-bundle"
+  },
+  {
+    "id": "template:generate:ui-embedding"
+  },
+  {
+    "id": "template:generate:visualforce:component"
+  },
+  {
+    "id": "template:generate:visualforce:page"
+  },
+  {
+    "id": "ui-bundle:dev"
+  },
+  {
+    "id": "update"
+  },
+  {
+    "id": "version"
+  },
+  {
+    "id": "whatsnew"
+  },
+  {
+    "id": "which"
+  }
+]

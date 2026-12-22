@@ -8,6 +8,7 @@ import { diffInventories } from '../lib/org-diff.js';
 import { renderPackageXml } from '../lib/metadata-mapper.js';
 import { safeResolvePath } from '../lib/project-detect.js';
 import { compareOrgReleases, releaseMismatchWarning } from '../lib/org-release.js';
+import { defaultApiVersion } from '../lib/api-version-default.js';
 
 export function registerCompareCommand(program) {
   program
@@ -63,7 +64,7 @@ export function registerCompareCommand(program) {
             if (!manifestMeta[item.type]) manifestMeta[item.type] = [];
             manifestMeta[item.type].push(item.member);
           }
-          const xml = renderPackageXml(manifestMeta, config.sourceApiVersion ?? '63.0');
+          const xml = renderPackageXml(manifestMeta, config.sourceApiVersion || defaultApiVersion());
           const safeOutput = safeResolvePath(config._projectRoot, options.output);
           await fs.outputFile(safeOutput, xml);
           print.success(`Package.xml written to ${options.output}`);

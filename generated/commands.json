@@ -41,7 +41,7 @@
           "name": "managed",
           "required": false,
           "default": null,
-          "description": "Use deploy-manager.sh instead of deployment-assistant.sh"
+          "description": "Deprecated: use deploy-manager.sh instead of deployment-assistant.sh (use `sfdt deploy` or `sfdt deploy --smart`)"
         },
         {
           "flags": "--skip-preflight",
@@ -132,7 +132,7 @@
           "name": "prComment",
           "required": false,
           "default": null,
-          "description": "Post the smart-deploy delta + outcome to the current PR (via gh)"
+          "description": "Post the smart-deploy delta + outcome to the current PR (GitHub, GitLab, Azure DevOps or Bitbucket; one comment, updated per run)"
         },
         {
           "flags": "--agent",
@@ -260,14 +260,14 @@
           "name": "legacy",
           "required": false,
           "default": null,
-          "description": "Use run-tests.sh instead of enhanced-test-runner.sh"
+          "description": "Deprecated: use run-tests.sh instead of enhanced-test-runner.sh (use `sfdt test`)"
         },
         {
           "flags": "--analyze",
           "name": "analyze",
           "required": false,
           "default": null,
-          "description": "Run test-analyzer after tests complete"
+          "description": "Deprecated: run test-analyzer after tests complete (use `sfdt quality` and `sfdt coverage`)"
         },
         {
           "flags": "--dry-run",
@@ -868,14 +868,14 @@
           "name": "tests",
           "required": false,
           "default": null,
-          "description": "Run test-analyzer only"
+          "description": "Deprecated: run test-analyzer only (use `sfdt quality` and `sfdt coverage`)"
         },
         {
           "flags": "--all",
           "name": "all",
           "required": false,
           "default": null,
-          "description": "Run both code-analyzer and test-analyzer"
+          "description": "Run code-analyzer (the test analyzer no longer runs; same as plain `sfdt quality`)"
         },
         {
           "flags": "--fix-plan",
@@ -889,7 +889,7 @@
           "name": "generateStubs",
           "required": false,
           "default": null,
-          "description": "Generate @IsTest stub classes for untested Apex classes"
+          "description": "Deprecated: generate @IsTest stub classes for untested Apex classes (use `sf template generate apex class`)"
         },
         {
           "flags": "--include-fixes",
@@ -910,7 +910,7 @@
           "name": "dryRun",
           "required": false,
           "default": null,
-          "description": "Preview --generate-stubs output without writing files"
+          "description": "Deprecated with --generate-stubs: preview its output without writing files"
         },
         {
           "flags": "--agent",
@@ -955,11 +955,53 @@
           "description": "Target org for the ApexGuru check (defaults to defaultOrg from .sfdt/config.json)"
         },
         {
+          "flags": "--gate",
+          "name": "gate",
+          "required": false,
+          "default": null,
+          "description": "Delta quality gate: run Code Analyzer on the files changed against --base and fail only on violations new against the baseline"
+        },
+        {
+          "flags": "--base <ref>",
+          "name": "base",
+          "required": false,
+          "default": null,
+          "description": "With --gate: base git ref for the changed files (default origin/<defaultBranch>)"
+        },
+        {
+          "flags": "--baseline <file>",
+          "name": "baseline",
+          "required": false,
+          "default": null,
+          "description": "With --gate: baseline file inside the project (default .sfdt/quality-baseline.json)"
+        },
+        {
+          "flags": "--update-baseline",
+          "name": "updateBaseline",
+          "required": false,
+          "default": null,
+          "description": "With --gate: write the current violations to the baseline (a full scan when --base is not given)"
+        },
+        {
+          "flags": "--severity-threshold <n>",
+          "name": "severityThreshold",
+          "required": false,
+          "default": null,
+          "description": "With --gate: fail on new violations of this severity or worse, 1 (Critical) to 5 (Info) (default 3)"
+        },
+        {
+          "flags": "--pr-comment",
+          "name": "prComment",
+          "required": false,
+          "default": null,
+          "description": "With --gate: post the summary as one PR comment, updated per run (GitHub, GitLab, Azure DevOps, Bitbucket)"
+        },
+        {
           "flags": "--json",
           "name": "json",
           "required": false,
           "default": null,
-          "description": "Emit structured JSON to stdout (only honoured with --api67 / --test-hints / --apexguru)"
+          "description": "Emit structured JSON to stdout (only honoured with --api67 / --test-hints / --apexguru / --gate)"
         }
       ],
       "subcommands": [],
@@ -1034,7 +1076,7 @@
       "path": [
         "rollback"
       ],
-      "description": "Roll back a deployment to a target org",
+      "description": "Redeploy previous manifest to a target org (does not restore earlier content or undo later deploys)",
       "aliases": [],
       "hidden": false,
       "arguments": [],
@@ -1044,7 +1086,21 @@
           "name": "org",
           "required": false,
           "default": null,
-          "description": "Target org alias for rollback"
+          "description": "Target org alias for the redeploy"
+        },
+        {
+          "flags": "--manifest <path>",
+          "name": "manifest",
+          "required": false,
+          "default": null,
+          "description": "Redeploy this archived manifest instead of the previous one"
+        },
+        {
+          "flags": "--confirm-org <alias>",
+          "name": "confirmOrg",
+          "required": false,
+          "default": null,
+          "description": "Required for a non-interactive redeploy to production: repeat the org alias"
         },
         {
           "flags": "--dry-run",
@@ -1208,6 +1264,13 @@
           "required": false,
           "default": "monitor",
           "description": "For the \"snapshot\" event: audit | monitor"
+        },
+        {
+          "flags": "--json",
+          "name": "json",
+          "required": false,
+          "default": null,
+          "description": "Emit the result as a JSON envelope (channels attempted, sent, failed)"
         }
       ],
       "subcommands": [],
@@ -1215,7 +1278,7 @@
       "sideEffects": "sends notifications to configured channels",
       "requiresProject": true,
       "requiresOrg": false,
-      "supportsJson": false,
+      "supportsJson": true,
       "docsCategory": "org-health",
       "surfaces": {
         "cli": true,
@@ -1227,7 +1290,7 @@
       "mcpTools": [
         {
           "name": "sfdt_notify",
-          "mutating": false
+          "mutating": true
         }
       ],
       "source": "src/commands/notify.js"
@@ -2069,7 +2132,7 @@
       "path": [
         "audit"
       ],
-      "description": "Diagnose org health — audit trail, licenses, MFA coverage & enforcement readiness, SOAP login() retirement, unused/unreferenced Apex, inactive users/flows/validations/workflows, API versions, permission sets, connected apps, field descriptions, object & field access",
+      "description": "Diagnose org health — audit trail, licenses, MFA coverage & enforcement readiness, SOAP login() retirement, retiring OAuth flows, unused/unreferenced Apex, inactive users/flows/validations/workflows, API versions, permission sets, connected apps, field descriptions, object & field access",
       "aliases": [],
       "hidden": false,
       "arguments": [],
@@ -2236,6 +2299,34 @@
             "soap-logins"
           ],
           "description": "Run only the \"soap-logins\" audit check",
+          "aliases": [],
+          "hidden": false,
+          "arguments": [],
+          "options": [
+            {
+              "flags": "--org <alias>",
+              "name": "org",
+              "required": false,
+              "default": null,
+              "description": "Org alias (defaults to config.defaultOrg)"
+            },
+            {
+              "flags": "--json",
+              "name": "json",
+              "required": false,
+              "default": null,
+              "description": "Emit structured JSON to stdout"
+            }
+          ],
+          "subcommands": []
+        },
+        {
+          "id": "audit oauth-flows",
+          "path": [
+            "audit",
+            "oauth-flows"
+          ],
+          "description": "Run only the \"oauth-flows\" audit check",
           "aliases": [],
           "hidden": false,
           "arguments": [],
@@ -2582,6 +2673,48 @@
               "required": false,
               "default": null,
               "description": "Org alias (defaults to config.defaultOrg)"
+            },
+            {
+              "flags": "--json",
+              "name": "json",
+              "required": false,
+              "default": null,
+              "description": "Emit structured JSON to stdout"
+            }
+          ],
+          "subcommands": []
+        },
+        {
+          "id": "audit retirements",
+          "path": [
+            "audit",
+            "retirements"
+          ],
+          "description": "Retirement radar: dated Salesforce retirements, with exposure and days left per org and for the repository CI config (read-only)",
+          "aliases": [],
+          "hidden": false,
+          "arguments": [],
+          "options": [
+            {
+              "flags": "--org <alias>",
+              "name": "org",
+              "required": false,
+              "default": null,
+              "description": "Org alias; repeat for several orgs (defaults to config.defaultOrg)"
+            },
+            {
+              "flags": "--repo-only",
+              "name": "repoOnly",
+              "required": false,
+              "default": null,
+              "description": "Scan only the repository CI config and sfdx-project.json; query no org"
+            },
+            {
+              "flags": "--fail-within <days>",
+              "name": "failWithin",
+              "required": false,
+              "default": null,
+              "description": "Exit non-zero when an entry with exposure takes effect within <days> days, or already has"
             },
             {
               "flags": "--json",
@@ -2956,7 +3089,7 @@
               "name": "auth",
               "required": false,
               "default": null,
-              "description": "Org authentication: sfdx-url | jwt (default: config ci.authMethod or sfdx-url)"
+              "description": "Org authentication: sfdx-url | jwt (default: config ci.authMethod or jwt; sfdx-url warns about Refresh Token Rotation)"
             },
             {
               "flags": "--runner <name>",
@@ -4109,7 +4242,7 @@
             "plugin",
             "create"
           ],
-          "description": "Scaffold a new sfdt CLI plugin project",
+          "description": "Scaffold a new sfdt CLI plugin project (deprecated: use `sf dev generate plugin`)",
           "aliases": [],
           "hidden": false,
           "arguments": [
@@ -4257,7 +4390,7 @@
               "name": "auth",
               "required": false,
               "default": null,
-              "description": "Org authentication: sfdx-url | jwt (default: config ci.authMethod or sfdx-url)"
+              "description": "Org authentication: sfdx-url | jwt (default: config ci.authMethod or jwt; sfdx-url warns about Refresh Token Rotation)"
             },
             {
               "flags": "--runner <name>",
@@ -4309,6 +4442,27 @@
               "description": "Scratch org definition file for --type scratch (defaults to config scratch.definitionFile)"
             },
             {
+              "flags": "--code-analyzer-action",
+              "name": "codeAnalyzerAction",
+              "required": false,
+              "default": null,
+              "description": "GitHub deploy only: also run Salesforce's official Code Analyzer action (forcedotcom/run-code-analyzer@v2: PR review, job summary, severity outputs) beside the sfdt SARIF upload"
+            },
+            {
+              "flags": "--snapshot <name>",
+              "name": "snapshot",
+              "required": false,
+              "default": null,
+              "description": "Scratch only: create the scratch org from this Dev Hub snapshot instead of the definition file (sf org create scratch --snapshot); optional"
+            },
+            {
+              "flags": "--pr-comment",
+              "name": "prComment",
+              "required": false,
+              "default": null,
+              "description": "Deploy only: post the validation result on the pull request (sfdt deploy --smart --pr-comment), with the token wiring each provider needs"
+            },
+            {
               "flags": "--node <version>",
               "name": "node",
               "required": false,
@@ -4345,6 +4499,48 @@
             }
           ],
           "subcommands": []
+        },
+        {
+          "id": "ci doctor",
+          "path": [
+            "ci",
+            "doctor"
+          ],
+          "description": "Check the CI sign-in: the stored secret still signs in; flags SFDX auth URL secrets, JWT certificate expiry, External Client App Dev Hub variables, the Salesforce CLI Node floor and unsigned-plugin trust prompts",
+          "aliases": [],
+          "hidden": false,
+          "arguments": [],
+          "options": [
+            {
+              "flags": "--auth <method>",
+              "name": "auth",
+              "required": false,
+              "default": null,
+              "description": "Check only this auth method's secret: sfdx-url | jwt (default: every secret found)"
+            },
+            {
+              "flags": "--cert <file>",
+              "name": "cert",
+              "required": false,
+              "default": null,
+              "description": "JWT certificate (PEM) uploaded to the app: checks its expiry and that it matches SFDX_JWT_SECRET_KEY"
+            },
+            {
+              "flags": "--no-login",
+              "name": "login",
+              "required": false,
+              "default": null,
+              "description": "Skip the sign-in attempt (static checks only)"
+            },
+            {
+              "flags": "--json",
+              "name": "json",
+              "required": false,
+              "default": null,
+              "description": "Emit the result as JSON"
+            }
+          ],
+          "subcommands": []
         }
       ],
       "mutating": true,
@@ -4367,7 +4563,7 @@
       "path": [
         "pr"
       ],
-      "description": "Pull-request helpers (post deploy/monitor/audit results as comments)",
+      "description": "Pull-request helpers (post deploy/monitor/audit results as comments on GitHub, GitLab, Azure DevOps or Bitbucket)",
       "aliases": [],
       "hidden": false,
       "arguments": [],
@@ -4389,7 +4585,7 @@
               "name": "type",
               "required": false,
               "default": "monitor",
-              "description": "Render the latest snapshot: audit | monitor"
+              "description": "Render the latest result: monitor | audit | deploy | test | coverage | quality"
             },
             {
               "flags": "--body <text>",
@@ -4410,7 +4606,28 @@
               "name": "pr",
               "required": false,
               "default": null,
-              "description": "Target PR number or URL (defaults to the current branch PR)"
+              "description": "Target PR / merge request number (defaults to the current branch PR, or the CI job's own)"
+            },
+            {
+              "flags": "--host <name>",
+              "name": "host",
+              "required": false,
+              "default": null,
+              "description": "Git host: github | gitlab | azure | bitbucket (default: detected from the CI job, else github via gh)"
+            },
+            {
+              "flags": "--sticky-key <key>",
+              "name": "stickyKey",
+              "required": false,
+              "default": null,
+              "description": "Keep one comment for this key: update it on the next run instead of adding one (default for --type: the type)"
+            },
+            {
+              "flags": "--no-sticky",
+              "name": "sticky",
+              "required": false,
+              "default": null,
+              "description": "Always add a new comment"
             },
             {
               "flags": "--json",

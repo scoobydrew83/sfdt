@@ -1,0 +1,878 @@
+{
+ "status": "complete",
+ "results": [
+  {
+   "id": "D01",
+   "group": "deploy-core",
+   "family": "deploy-command",
+   "status": "confirmed",
+   "severity": "hard-fail",
+   "found": "Smart delta picks NoTestRun when no impacting types changed (non-prod) and passes it to sf project deploy validate under --dry-run. Installed validate accepts only RunAllTestsInOrg, RunLocalTests, RunSpecifiedTests, RunRelevantTests, so that run errors.",
+   "method": [
+    "source-read",
+    "installed-digest"
+   ],
+   "evidence": [
+    {
+     "ref": "src/lib/smart-deploy.js:309",
+     "note": "returns NoTestRun"
+    },
+    {
+     "ref": "src/commands/deploy.js:99-105",
+     "note": "buildCmd passes testLevel to validate"
+    },
+    {
+     "ref": "evidence/installed-sf-commands.md:677",
+     "note": "validate test-level enum has no NoTestRun"
+    }
+   ]
+  },
+  {
+   "id": "D02",
+   "group": "deploy-core",
+   "family": "deploy-command",
+   "status": "confirmed",
+   "severity": "wrong-result",
+   "found": "sfdt_validate calls \"deploy --dry-run\" (no --smart). Standard path runs runScript with dryRun true, which only prints SFDT_ vars and returns exit 0; no sf validate runs, no job id. MCP reports success.",
+   "method": [
+    "source-read"
+   ],
+   "evidence": [
+    {
+     "ref": "src/lib/mcp-server.js:1830",
+     "note": "runs deploy --dry-run"
+    },
+    {
+     "ref": "src/commands/deploy.js:305",
+     "note": "dryRun passed to runScript"
+    },
+    {
+     "ref": "src/lib/script-runner.js:121-142",
+     "note": "dryRun prints plan, returns exitCode 0"
+    }
+   ]
+  },
+  {
+   "id": "D03",
+   "group": "deploy-core",
+   "family": "deploy-command",
+   "status": "confirmed",
+   "severity": "wrong-target",
+   "found": "Standard and --source-dir paths never set SFDT_TARGET_ORG; --org only feeds the log label. Non-interactive/agent mode falls to SFDT_DEFAULT_ORG (config.defaultOrg). Interactive mode prompts for an org and ignores --org.",
+   "method": [
+    "source-read"
+   ],
+   "evidence": [
+    {
+     "ref": "src/commands/deploy.js:262-300",
+     "note": "extraEnv lacks SFDT_TARGET_ORG"
+    },
+    {
+     "ref": "scripts/core/deployment-assistant.sh:1434",
+     "note": "TARGET_ORG falls back to SFDT_DEFAULT_ORG"
+    }
+   ]
+  },
+  {
+   "id": "D04",
+   "group": "deploy-core",
+   "family": "deploy-command",
+   "status": "confirmed",
+   "severity": "wrong-result",
+   "found": "run_quick_deploy has read -p y/n with no SFDT_NON_INTERACTIVE guard. With stdin not a tty the reply is empty, so it prints cancelled and returns 0; caller then archives the manifest and sends deploy-success notification.",
+   "method": [
+    "source-read"
+   ],
+   "evidence": [
+    {
+     "ref": "scripts/core/deployment-assistant.sh:1149-1161",
+     "note": "unguarded read, cancel returns 0"
+    },
+    {
+     "ref": "scripts/core/deployment-assistant.sh:1535-1537",
+     "note": "archive and notify success after run_quick_deploy"
+    }
+   ]
+  },
+  {
+   "id": "D05",
+   "group": "deploy-core",
+   "family": "pull",
+   "status": "confirmed",
+   "severity": "wrong-target",
+   "found": "parallelRetrieve runs sf project retrieve start --metadata ... with no --target-org and no org parameter. Inventory comes from the named alias, but the retrieve uses the sf default org of the project.",
+   "method": [
+    "source-read",
+    "installed-digest"
+   ],
+   "evidence": [
+    {
+     "ref": "src/lib/parallel-retrieve.js:31",
+     "note": "execa without --target-org"
+    },
+    {
+     "ref": "src/commands/pull.js:154",
+     "note": "caller passes no org"
+    },
+    {
+     "ref": "evidence/installed-sf-commands.md:692",
+     "note": "target-org is optional only via default"
+    }
+   ]
+  },
+  {
+   "id": "D06",
+   "group": "deploy-core",
+   "family": "pull",
+   "status": "confirmed",
+   "severity": "degraded",
+   "found": "pull/GUI call updateCache with an inventory filtered to just the retrieved delta. updateCache deletes every cached row of those types not in that list, so a delta pull wipes the rest of the cache; next pull re-retrieves everything.",
+   "method": [
+    "source-read"
+   ],
+   "evidence": [
+    {
+     "ref": "src/commands/pull.js:166-177",
+     "note": "successInventory = delta only"
+    },
+    {
+     "ref": "src/lib/pull-cache.js:64-73",
+     "note": "deleteStale prunes per type"
+    }
+   ]
+  },
+  {
+   "id": "D07",
+   "group": "deploy-core",
+   "family": "pull",
+   "status": "confirmed",
+   "severity": "hard-fail",
+   "found": "sf project retrieve preview defines only --ignore-conflicts, --target-org, --concise. The menu \"preview\" action passes --source-dir pairs, so sf rejects the unknown flag.",
+   "method": [
+    "source-read",
+    "installed-digest"
+   ],
+   "evidence": [
+    {
+     "ref": "src/commands/pull.js:101",
+     "note": "--source-dir on preview"
+    },
+    {
+     "ref": "evidence/installed-sf-commands.md:689",
+     "note": "preview flags list"
+    }
+   ]
+  },
+  {
+   "id": "D08",
+   "group": "deploy-core",
+   "family": "pull",
+   "status": "confirmed",
+   "severity": "hard-fail",
+   "found": "sf project retrieve start has no --verbose flag. The \"Pull with verbose output\" menu action passes it and fails with an unknown-flag error.",
+   "method": [
+    "source-read",
+    "installed-digest"
+   ],
+   "evidence": [
+    {
+     "ref": "src/commands/pull.js:104",
+     "note": "--verbose on retrieve start"
+    },
+    {
+     "ref": "evidence/installed-sf-commands.md:692",
+     "note": "retrieve start flags, no verbose"
+    }
+   ]
+  },
+  {
+   "id": "D09",
+   "group": "deploy-core",
+   "family": "drift",
+   "status": "confirmed",
+   "severity": "wrong-result",
+   "found": "Installed preview --json result is an object {ignored,toDeploy,toRetrieve,toDelete,conflicts}. drift.sh filters .result.files/.result[] then .fullName, which errors on arrays; jq error is swallowed by || true, so drift is always clean. Proven with sample.",
+   "method": [
+    "source-read",
+    "installed-plugin-source",
+    "sample-run"
+   ],
+   "evidence": [
+    {
+     "ref": "scripts/ops/drift.sh:60-70",
+     "note": "filters assume list of entries"
+    },
+    {
+     "ref": "plugin-deploy-retrieve/lib/utils/previewOutput.js:152-157",
+     "note": "return shape of compileResults"
+    },
+    {
+     "ref": "work/defects/preview.json",
+     "note": "jq: Cannot index array with string fullName"
+    }
+   ]
+  },
+  {
+   "id": "D10",
+   "group": "deploy-core",
+   "family": "rollback",
+   "status": "confirmed",
+   "severity": "wrong-result",
+   "found": "rollback.sh picks an archived manifest and runs sf project deploy start --manifest on it. The manifest lists component names only; content deployed is the current working tree, not the earlier release. No destructive changes for newer components.",
+   "method": [
+    "source-read"
+   ],
+   "evidence": [
+    {
+     "ref": "scripts/ops/rollback.sh:155-158",
+     "note": "deploy start --manifest SELECTED"
+    },
+    {
+     "ref": "scripts/ops/rollback.sh:130",
+     "note": "prints \"will deploy manifest\""
+    }
+   ]
+  },
+  {
+   "id": "D11",
+   "group": "deploy-core",
+   "family": "rollback",
+   "status": "confirmed",
+   "severity": "wrong-result",
+   "found": "Candidate list is every *.xml under deployed/, including companion *-destructiveChanges.xml that archiving moves there, ordered by sort -V of paths. Non-interactive picks MANIFESTS[-2], which can be a destructiveChanges file of the latest release.",
+   "method": [
+    "source-read"
+   ],
+   "evidence": [
+    {
+     "ref": "scripts/ops/rollback.sh:51-52",
+     "note": "find *.xml | sort -V | tail -5"
+    },
+    {
+     "ref": "scripts/core/deployment-assistant.sh:1326-1332",
+     "note": "destructiveChanges archived into deployed/"
+    },
+    {
+     "ref": "scripts/ops/rollback.sh:74-76",
+     "note": "non-interactive takes [-2]"
+    }
+   ]
+  },
+  {
+   "id": "D12",
+   "group": "deploy-core",
+   "family": "rollback",
+   "status": "confirmed",
+   "severity": "wrong-result",
+   "found": "Tool description says it rolls back using org backup snapshots; the script redeploys a manifest and the snapshot is only a pre-rollback backup. Schema has only confirmExecution; no org or manifest argument, so target is config.defaultOrg.",
+   "method": [
+    "source-read"
+   ],
+   "evidence": [
+    {
+     "ref": "src/lib/mcp-server.js:174-175",
+     "note": "description and schema"
+    },
+    {
+     "ref": "src/lib/mcp-server.js:1887",
+     "note": "runs rollback --json with no org"
+    }
+   ]
+  },
+  {
+   "id": "D13",
+   "group": "deploy-core",
+   "family": "rollback",
+   "status": "confirmed",
+   "severity": "wrong-result",
+   "found": "Same defect as D10: command and docs call it rollback but it redeploys current source for the previous manifest component list. Labelling it \"redeploy previous manifest\" is accurate as an interim fix.",
+   "method": [
+    "source-read"
+   ],
+   "evidence": [
+    {
+     "ref": "scripts/ops/rollback.sh:155",
+     "note": "deploy start --manifest"
+    },
+    {
+     "ref": "docs/USAGE.md:304",
+     "note": "documented as rollback"
+    }
+   ]
+  },
+  {
+   "id": "D14",
+   "group": "deploy-core",
+   "family": "preflight",
+   "status": "confirmed",
+   "severity": "wrong-result",
+   "found": "preflight runs sf apex run test without --code-coverage, then reads .result.summary.orgWideCoverage // \"0%\". Installed apex-node only sets orgWideCoverage when codeCoverage is requested, so coverage reads 0% and the gate fails below any positive threshold.",
+   "method": [
+    "source-read",
+    "installed-plugin-source",
+    "installed-digest"
+   ],
+   "evidence": [
+    {
+     "ref": "scripts/ops/preflight.sh:108-111",
+     "note": "run without --code-coverage"
+    },
+    {
+     "ref": "scripts/ops/preflight.sh:147",
+     "note": "default \"0%\""
+    },
+    {
+     "ref": "apex-node/lib/src/tests/utils.js:150,175",
+     "note": "coverage computed only if codeCoverage"
+    }
+   ]
+  },
+  {
+   "id": "D15",
+   "group": "deploy-core",
+   "family": "smoke",
+   "status": "confirmed",
+   "severity": "wrong-result",
+   "found": "smoke.sh reads lowercase .fullName/.outcome/.message. Installed json reporter emits Outcome, FullName, Message (capitalised). Every test gets outcome Unknown and is recorded FAIL, even when the run passed.",
+   "method": [
+    "source-read",
+    "installed-plugin-source"
+   ],
+   "evidence": [
+    {
+     "ref": "scripts/ops/smoke.sh:119-122",
+     "note": "lowercase keys"
+    },
+    {
+     "ref": "plugin-apex/lib/reporters/jsonReporter.js:30-36",
+     "note": "Outcome, FullName, Message keys"
+    }
+   ]
+  },
+  {
+   "id": "D16",
+   "group": "deploy-core",
+   "family": "smoke",
+   "status": "confirmed",
+   "severity": "wrong-result",
+   "found": "sf apex list does not exist (only apex list log); the || fallback gives an empty list so every key class is reported missing (FAIL). Replacement sf org list metadata returns objects with fullName, so the jq/grep match also has to change.",
+   "method": [
+    "source-read",
+    "installed-digest"
+   ],
+   "evidence": [
+    {
+     "ref": "scripts/ops/smoke.sh:147",
+     "note": "sf apex list"
+    },
+    {
+     "ref": "evidence/installed-sf-commands.md:460-462",
+     "note": "org list metadata flags"
+    }
+   ]
+  },
+  {
+   "id": "D17",
+   "group": "deploy-core",
+   "family": "retrofit",
+   "status": "confirmed",
+   "severity": "wrong-target",
+   "found": "retrofit builds the inventory from the --source alias, but parallelRetrieve gets no org, so retrieve runs against the sf default org and the retrofit commit holds content from the wrong org.",
+   "method": [
+    "source-read"
+   ],
+   "evidence": [
+    {
+     "ref": "src/commands/retrofit.js:70-72",
+     "note": "inventory from source, retrieve without org"
+    },
+    {
+     "ref": "src/lib/parallel-retrieve.js:31",
+     "note": "no --target-org"
+    }
+   ]
+  },
+  {
+   "id": "D18",
+   "group": "deploy-core",
+   "family": "skill-sf-deploy",
+   "status": "confirmed",
+   "severity": "hard-fail",
+   "found": "sf-deploy skill troubleshooting tells agents to run sf apex test run; installed command is sf apex run test (apex test run only exists as deprecated force alias).",
+   "method": [
+    "source-read",
+    "installed-digest"
+   ],
+   "evidence": [
+    {
+     "ref": "skills/sf-deploy/SKILL.md:180",
+     "note": "sf apex test run"
+    },
+    {
+     "ref": "evidence/installed-sf-commands.md:132-133",
+     "note": "apex run test, alias force apex test run"
+    }
+   ]
+  },
+  {
+   "id": "D19",
+   "group": "deploy-core",
+   "family": "skill-sf-deploy",
+   "status": "confirmed",
+   "severity": "wrong-result",
+   "found": "Skill line 24 and line 61 present sfdt rollback as rolling back a deployment; per D10 it redeploys current source for the previous manifest components, so an agent would believe earlier content is restored.",
+   "method": [
+    "source-read"
+   ],
+   "evidence": [
+    {
+     "ref": "skills/sf-deploy/SKILL.md:24",
+     "note": "sfdt rollback # roll back a deployment"
+    },
+    {
+     "ref": "scripts/ops/rollback.sh:155",
+     "note": "deploy start --manifest"
+    }
+   ]
+  },
+  {
+   "id": "D20",
+   "group": "test-quality",
+   "family": "apex-test-run",
+   "status": "confirmed",
+   "severity": "wrong-result",
+   "found": "test --class-names only sets SFDT_TEST_CLASSES. script-runner sets SFDT_TEST_LEVEL from config.testConfig.testLevel; when that is RunLocalTests or RunAllTestsInOrg the shortcut at the top of the runner runs the whole org and ignores the class list. Only when configured.",
+   "method": [
+    "source-read"
+   ],
+   "evidence": [
+    {
+     "ref": "scripts/core/enhanced-test-runner.sh:34-52",
+     "note": "shortcut exits before class handling"
+    },
+    {
+     "ref": "src/lib/script-runner.js:66-68",
+     "note": "SFDT_TEST_LEVEL from config"
+    },
+    {
+     "ref": "src/commands/test.js:172",
+     "note": "class-names sets only SFDT_TEST_CLASSES"
+    }
+   ]
+  },
+  {
+   "id": "D21",
+   "group": "test-quality",
+   "family": "apex-test-run",
+   "status": "confirmed",
+   "severity": "degraded",
+   "found": "AI failure analysis grants Bash(sf apex test:*), a command spelling that does not exist, so the agent cannot run sf apex run test or get test. The inquirer confirm has no non-interactive guard (not gated by SFDT_NON_INTERACTIVE or tty).",
+   "method": [
+    "source-read",
+    "installed-digest"
+   ],
+   "evidence": [
+    {
+     "ref": "src/commands/test.js:46",
+     "note": "Bash(sf apex test:*)"
+    },
+    {
+     "ref": "src/commands/test.js:25",
+     "note": "unguarded inquirer prompt"
+    },
+    {
+     "ref": "evidence/installed-sf-commands.md:132",
+     "note": "real command is apex run test"
+    }
+   ]
+  },
+  {
+   "id": "D22",
+   "group": "test-quality",
+   "family": "agent-test-gate",
+   "status": "confirmed",
+   "severity": "wrong-result",
+   "found": "Without --threshold the gate is the sf exit code. Installed agent test run --wait exits 1 only for ERROR-status test cases; assertion failures leave exit 0, so sfdt prints \"Agent tests passed\" while tests fail.",
+   "method": [
+    "source-read",
+    "installed-plugin-source"
+   ],
+   "evidence": [
+    {
+     "ref": "src/commands/agent-test.js:73-77",
+     "note": "exit code authoritative when no threshold"
+    },
+    {
+     "ref": "plugin-agent/lib/commands/agent/test/run.js:140-148",
+     "note": "assertion failures do not set exit code"
+    }
+   ]
+  },
+  {
+   "id": "D23",
+   "group": "test-quality",
+   "family": "agent-test-gate",
+   "status": "confirmed",
+   "severity": "wrong-result",
+   "found": "When --wait elapses installed sf returns {status:IN_PROGRESS,runId} with exit 0. Without --threshold sfdt reports passed. With --threshold it fails closed but with the misleading \"no parseable results\" message and no resume hint.",
+   "method": [
+    "source-read",
+    "installed-plugin-source"
+   ],
+   "evidence": [
+    {
+     "ref": "plugin-agent/lib/commands/agent/test/run.js:117-131",
+     "note": "poll timeout returns IN_PROGRESS, exit 0"
+    },
+    {
+     "ref": "src/commands/agent-test.js:44-48",
+     "note": "exit 0 sets passed true"
+    }
+   ]
+  },
+  {
+   "id": "D24",
+   "group": "test-quality",
+   "family": "static-analysis-code-analyzer",
+   "status": "confirmed",
+   "severity": "wrong-result",
+   "found": "code-analyzer.sh cats the v5 output file; code-analyzer-core writes JSON.stringify(...,2) (multi-line). parseQualityLines tests each line separately, finds no JSON line and returns PASS with zero violations. Sample run: indented JSON gives PASS; one-line gives FAIL.",
+   "method": [
+    "source-read",
+    "installed-plugin-source",
+    "sample-run"
+   ],
+   "evidence": [
+    {
+     "ref": "src/lib/gui-server/parsers.js:69-75",
+     "note": "per-line JSON.parse; no line returns PASS"
+    },
+    {
+     "ref": "code-analyzer-core/dist/output-formats/results/json-run-results-format.js:15",
+     "note": "indent 2"
+    },
+    {
+     "ref": "scripts/quality/code-analyzer.sh:183",
+     "note": "cat of the file"
+    }
+   ]
+  },
+  {
+   "id": "D25",
+   "group": "test-quality",
+   "family": "skills-with-sfdt-routing",
+   "status": "confirmed",
+   "severity": "hard-fail",
+   "found": "sf-test skill lists sf apex test run on lines 33, 42, 52 and 61; installed command is sf apex run test.",
+   "method": [
+    "source-read",
+    "installed-digest"
+   ],
+   "evidence": [
+    {
+     "ref": "skills/sf-test/SKILL.md:33",
+     "note": "sf apex test run (also 42,52,61)"
+    },
+    {
+     "ref": "evidence/installed-sf-commands.md:132",
+     "note": "sf apex run test"
+    }
+   ]
+  },
+  {
+   "id": "D26",
+   "group": "org-health",
+   "family": "org-monitor-checks",
+   "status": "confirmed",
+   "severity": "wrong-result",
+   "found": "checkDeprecatedApi queries EventLogFile for ApiTotalUsage rows and warns if any exist; it never downloads the log or reads API version. Any org with normal API traffic gets a warn that says legacy usage, a false positive.",
+   "method": [
+    "source-read"
+   ],
+   "evidence": [
+    {
+     "ref": "src/lib/monitor-runner.js:250-262",
+     "note": "warn if rows exist; no version check"
+    }
+   ]
+  },
+  {
+   "id": "D27",
+   "group": "org-health",
+   "family": "monitor-backup",
+   "status": "confirmed",
+   "severity": "wrong-target",
+   "found": "runBackup fetches inventory from the named org, then parallelRetrieve runs sf project retrieve start without --target-org, so the backup reads the sf default org, labelled with the requested alias.",
+   "method": [
+    "source-read"
+   ],
+   "evidence": [
+    {
+     "ref": "src/lib/monitor-runner.js:331-337",
+     "note": "inventory by alias, retrieve w/o org"
+    },
+    {
+     "ref": "src/lib/parallel-retrieve.js:31",
+     "note": "no --target-org"
+    }
+   ]
+  },
+  {
+   "id": "D28",
+   "group": "org-health",
+   "family": "monitor-backup",
+   "status": "confirmed",
+   "severity": "wrong-target",
+   "found": "Retrieve runs with cwd set to the backup folder and no --output-dir. sf resolves the enclosing sfdx project and writes into its package directories (the working source tree); the timestamped folder stays empty. If backupDir is outside the project, sf fails for no project.",
+   "method": [
+    "source-read",
+    "installed-digest"
+   ],
+   "evidence": [
+    {
+     "ref": "src/lib/monitor-runner.js:334-336",
+     "note": "cwd outDir, no --output-dir"
+    },
+    {
+     "ref": "evidence/installed-sf-commands.md:692",
+     "note": "retrieve start has --output-dir"
+    }
+   ]
+  },
+  {
+   "id": "D29",
+   "group": "data-dev",
+   "family": "data-set-seeding",
+   "status": "confirmed",
+   "severity": "hard-fail",
+   "found": "Ref M1: sf data delete bulk has no --query (only --file, --sobject, --wait, --line-ending, --hard-delete). Every sfdt data delete object is recorded as error. Fails closed; nothing deleted.",
+   "method": [
+    "source-read",
+    "installed-digest"
+   ],
+   "evidence": [
+    {
+     "ref": "src/lib/data-runner.js:173",
+     "note": "--query on delete bulk"
+    },
+    {
+     "ref": "evidence/installed-sf-commands.md:227",
+     "note": "delete bulk flags"
+    }
+   ]
+  },
+  {
+   "id": "D30",
+   "group": "data-dev",
+   "family": "data-set-seeding",
+   "status": "confirmed",
+   "severity": "hard-fail",
+   "found": "Installed data import bulk and upsert bulk have no --async flag (only --wait). With sfdt data --async the command is rejected. Omitting --wait is the supported async form, resumed via sf data import resume.",
+   "method": [
+    "source-read",
+    "installed-digest"
+   ],
+   "evidence": [
+    {
+     "ref": "src/lib/data-runner.js:434,449",
+     "note": "--async pushed"
+    },
+    {
+     "ref": "evidence/installed-sf-commands.md:244,265",
+     "note": "import and upsert bulk flags"
+    },
+    {
+     "ref": "evidence/installed-sf-commands.md:246",
+     "note": "import resume exists"
+    }
+   ]
+  },
+  {
+   "id": "D31",
+   "group": "data-dev",
+   "family": "events-streaming",
+   "status": "confirmed",
+   "severity": "hard-fail",
+   "found": "Ref M6: org-session reads accessToken from sf org display --json. Installed plugin-org returns a fixed redaction string there, which is truthy, so the CometD client sends it as bearer token and cannot authenticate. Source verified.",
+   "method": [
+    "source-read",
+    "installed-plugin-source",
+    "installed-digest"
+   ],
+   "evidence": [
+    {
+     "ref": "src/lib/org-session.js:144-153",
+     "note": "uses result.accessToken"
+    },
+    {
+     "ref": "plugin-org/lib/commands/org/display.js:51,72",
+     "note": "accessToken: redacted message"
+    },
+    {
+     "ref": "evidence/installed-sf-commands.md:402",
+     "note": "org auth show-access-token exists"
+    }
+   ]
+  },
+  {
+   "id": "D32",
+   "group": "browser-platform",
+   "family": "record-triggered-flow-conflicts",
+   "status": "confirmed",
+   "severity": "wrong-target",
+   "found": "Extension Activate/Deactivate sends {kind:rollback, flowApiName, toVersion} with no org; bridge uses options.targetOrg ?? config.defaultOrg. A flow open in another org is changed in the bridge default org. Deactivate (toVersion 0) has no confirm.",
+   "method": [
+    "source-read"
+   ],
+   "evidence": [
+    {
+     "ref": "extension/features/trigger-conflicts.ts:292",
+     "note": "call without targetOrg"
+    },
+    {
+     "ref": "src/lib/flow-rollback-runner.js:113",
+     "note": "falls back to config.defaultOrg"
+    },
+    {
+     "ref": "src/lib/bridge/routes.js:297",
+     "note": "targetOrg only if present"
+    }
+   ]
+  },
+  {
+   "id": "D33",
+   "group": "browser-platform",
+   "family": "bridge-flow-deploy-activate",
+   "status": "confirmed",
+   "severity": "wrong-target",
+   "found": "DeployRequest and RollbackRequest carry only an optional targetOrg; extension sends none. Runners default to config.defaultOrg, so browser deploys land in the bridge default org with no org identity check.",
+   "method": [
+    "source-read"
+   ],
+   "evidence": [
+    {
+     "ref": "packages/flow-core/src/bridge-contract.ts:66,86",
+     "note": "optional targetOrg only"
+    },
+    {
+     "ref": "src/lib/flow-deploy-runner.js:83",
+     "note": "targetOrg ?? config.defaultOrg"
+    }
+   ]
+  },
+  {
+   "id": "D34",
+   "group": "agent-surface",
+   "family": "mcp-server-core",
+   "status": "partly",
+   "severity": "degraded",
+   "found": "Default \"sf mcp start\" does not exist in installed CLI (confirmed). But the work-item patterns do match installed @salesforce/mcp tool names (list_devops_center_work_items etc.); calls use targetOrg instead of usernameOrAlias, so they fail and are swallowed. Only the pipeline patterns match nothing.",
+   "correction": "Fix: default command and args are dead; patterns match DevOps Center work-item tools but with wrong arg name, and could invoke mutating tools. Rebuild on sf devops JSON, not only remove.",
+   "method": [
+    "source-read",
+    "installed-digest"
+   ],
+   "evidence": [
+    {
+     "ref": "src/lib/mcp-client.js:26",
+     "note": "default sf mcp start"
+    },
+    {
+     "ref": "src/lib/mcp-client.js:8-9",
+     "note": "patterns"
+    },
+    {
+     "ref": "dx-mcp-tools-digest.md:69",
+     "note": "list_devops_center_work_items takes usernameOrAlias"
+    }
+   ]
+  },
+  {
+   "id": "D35",
+   "group": "agent-surface",
+   "family": "mcp-events-tools",
+   "status": "confirmed",
+   "severity": "hard-fail",
+   "found": "Same defect as D31 (M6) reached through MCP events tools: getOrgSession takes the redaction text as access token, so CometD handshake fails. Needs sf org auth show-access-token --json.",
+   "method": [
+    "source-read",
+    "installed-plugin-source"
+   ],
+   "evidence": [
+    {
+     "ref": "src/lib/org-session.js:144",
+     "note": "accessToken from sf org display"
+    },
+    {
+     "ref": "src/lib/events-runner.js:208-212",
+     "note": "session.accessToken used as bearer"
+    }
+   ]
+  },
+  {
+   "id": "D36",
+   "group": "agent-surface",
+   "family": "mcp-record-data-tools",
+   "status": "confirmed",
+   "severity": "hard-fail",
+   "found": "sfdt_data_delete runs sfdt data delete --yes --json, which reaches the same data-runner call with unsupported --query (M1). Every object ends in error; nothing deleted.",
+   "method": [
+    "source-read",
+    "installed-digest"
+   ],
+   "evidence": [
+    {
+     "ref": "src/lib/mcp-server.js:1616",
+     "note": "runs data delete"
+    },
+    {
+     "ref": "src/lib/data-runner.js:173",
+     "note": "--query on delete bulk"
+    }
+   ]
+  },
+  {
+   "id": "D37",
+   "group": "ide-platform",
+   "family": "vscode-command-center",
+   "status": "confirmed",
+   "severity": "wrong-result",
+   "found": "applyOrgColor runs on every view refresh and calls workbench.update(colorCustomizations, next|undefined, Workspace). That replaces the whole workspace value, and with tint off or unmatched it sets undefined, deleting the user's own workspace colour customisations.",
+   "method": [
+    "source-read"
+   ],
+   "evidence": [
+    {
+     "ref": "vscode/src/extension.ts:482-486",
+     "note": "update with whole object or undefined"
+    },
+    {
+     "ref": "vscode/src/extension.ts:339",
+     "note": "called from refreshViews"
+    }
+   ]
+  },
+  {
+   "id": "D38",
+   "group": "ide-platform",
+   "family": "project-init",
+   "status": "confirmed",
+   "severity": "degraded",
+   "found": "init asks \"Enable DevOps Center MCP (requires sf mcp)\" and template defaults to command sf, args [mcp,start]. The installed CLI has no sf mcp. Disabled by default, so impact is only when a user opts in.",
+   "method": [
+    "source-read",
+    "installed-digest"
+   ],
+   "evidence": [
+    {
+     "ref": "src/commands/init.js:189",
+     "note": "prompt text"
+    },
+    {
+     "ref": "src/templates/sfdt.config.json:68-71",
+     "note": "default sf mcp start"
+    }
+   ]
+  }
+ ]
+}

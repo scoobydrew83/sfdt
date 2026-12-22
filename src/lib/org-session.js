@@ -1,12 +1,13 @@
 import { execa } from 'execa';
 import { safeParse } from './org-query.js';
+import { defaultApiVersion } from './api-version-default.js';
 
 /**
- * The ONE place anything is read out of `sf org display --json`.
+ * The ONE place anything is read out of `sf org display --json`, and the one
+ * place an access token is read (`sf org auth show-access-token --json`).
  *
- * That command's result carries an `accessToken`. Everywhere else in this CLI,
- * auth is ambient — we shell to `sf` and it joins the session itself, so no
- * token ever enters this process. Two callers genuinely need more than that:
+ * Everywhere else in this CLI, auth is ambient — we shell to `sf` and it joins
+ * the session itself, so no token ever enters this process. Two callers genuinely need more than that:
  *
  *   - `getOrgInstanceUrl` needs the host to build Setup deep links. It parses
  *     the result, takes the URL, and lets the rest go out of scope untouched.
@@ -55,6 +56,35 @@ async function displayOrg(orgAlias) {
   const result = safeParse(out.stdout)?.result;
   if (!result) throw new Error(`Could not read org details for "${orgAlias}".`);
   return result;
+}
+
+/**
+ * Run `sf org auth show-access-token --json --no-prompt` and return the token,
+ * or null when the reply holds none (unparsed output, an empty value, or a
+ * redaction text).
+ *
+ * Private on purpose, like `displayOrg`. `--json` alone already skips the
+ * command's confirmation prompt; `--no-prompt` says so explicitly. The command
+ * also writes a security warning to stderr, which is never read here.
+ *
+ * @param {string} orgAlias
+ * @returns {Promise<string|null>}
+ */
+async function showAccessToken(orgAlias) {
+  let out;
+  try {
+    out = await execa('sf', ['org', 'auth', 'show-access-token', '--target-org', orgAlias, '--json', '--no-prompt']);
+  } catch (err) {
+    // Only sf's own error message is passed on: never execa's message or the
+    // raw output, which could hold the token.
+    const fromOut = safeParse(err.stdout);
+    const parsed = fromOut?.message ? fromOut : safeParse(err.stderr);
+    if (parsed?.message) throw new Error(parsed.message);
+    throw new Error(`\`sf org auth show-access-token\` failed for "${orgAlias}".`);
+  }
+  const token = safeParse(out.stdout)?.result?.accessToken;
+  if (typeof token !== 'string' || !token.trim() || /^\[REDACTED\]/.test(token)) return null;
+  return token;
 }
 
 /**
@@ -141,21 +171,30 @@ export async function getOrgUsername(orgAlias) {
  */
 export async function getOrgSession(orgAlias) {
   const result = await displayOrg(orgAlias);
-  const accessToken = result.accessToken ?? null;
   const instanceUrl = result.instanceUrl ?? null;
-  if (!accessToken || !instanceUrl) {
+  if (!instanceUrl) {
+    throw new Error(
+      `No usable session for "${orgAlias}" — \`sf org display\` returned no instance URL. Re-authenticate with \`sf org login web --alias ${orgAlias}\`.`,
+    );
+  }
+  // `sf org display` never returns the token: its `accessToken` is a fixed
+  // "[REDACTED] Use 'sf org auth show-access-token' to view" text (plugin-org
+  // 7.0.20), which is truthy and would be sent as the bearer token.
+  const accessToken = await showAccessToken(orgAlias);
+  if (!accessToken) {
     // Say what is missing without echoing any part of what WAS returned.
     throw new Error(
-      `No usable session for "${orgAlias}" — \`sf org display\` returned no ${
-        accessToken ? 'instance URL' : 'access token'
-      }. Re-authenticate with \`sf org login web --alias ${orgAlias}\`.`,
+      `No usable session for "${orgAlias}" — \`sf org auth show-access-token\` returned no access token. Re-authenticate with \`sf org login web --alias ${orgAlias}\`.`,
     );
   }
   return {
     accessToken,
     instanceUrl: String(instanceUrl).replace(/\/+$/, ''),
-    // `sf` reports this as e.g. "62.0"; the CometD endpoint wants the same
-    // number, and the Bayeux client strips a leading `v` if one is present.
-    apiVersion: String(result.apiVersion ?? '').trim() || '62.0',
+    // `sf` reports the org's version as e.g. "68.0" (plugin-org copies it from
+    // the auth file's instanceApiVersion, which is unset until the CLI has
+    // asked the org). The CometD endpoint wants the same number, and the Bayeux
+    // client strips a leading `v` if one is present. Without one, use the
+    // api-version registry value (src/lib/api-version-default.js).
+    apiVersion: String(result.apiVersion ?? '').trim() || defaultApiVersion(),
   };
 }

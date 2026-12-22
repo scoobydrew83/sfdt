@@ -82,7 +82,7 @@ async function runPull(options) {
     { name: 'Pull changes (smart delta)', value: 'smart' },
     { name: 'Pull all changes (full retrieve)', value: 'full' },
     { name: 'Preview changes only', value: 'preview' },
-    { name: 'Pull with verbose output', value: 'conflict' },
+    { name: 'Retrieve the package directories (no cache)', value: 'source-dirs' },
     { name: 'Reset local source tracking', value: 'reset' },
     { name: 'Pull standard profiles only', value: 'profiles' },
     ...groupChoices,
@@ -98,10 +98,11 @@ async function runPull(options) {
       await smartPull(config, { projectRoot, cacheDir, orgAlias, full: true, dryRun: options.dryRun });
       break;
     case 'preview':
-      await execa('sf', ['project', 'retrieve', 'preview', ...buildSourceDirArgs(config), '--target-org', orgAlias], { stdio: 'inherit', cwd: projectRoot });
+      // `sf project retrieve preview` reads source tracking and takes no --source-dir.
+      await execa('sf', ['project', 'retrieve', 'preview', '--target-org', orgAlias], { stdio: 'inherit', cwd: projectRoot });
       break;
-    case 'conflict':
-      await execa('sf', ['project', 'retrieve', 'start', '--verbose', ...buildSourceDirArgs(config), '--target-org', orgAlias], { stdio: 'inherit', cwd: projectRoot });
+    case 'source-dirs':
+      await execa('sf', ['project', 'retrieve', 'start', ...buildSourceDirArgs(config), '--target-org', orgAlias], { stdio: 'inherit', cwd: projectRoot });
       break;
     case 'reset':
       await execa('sf', ['project', 'reset', 'tracking', '--no-prompt', '--target-org', orgAlias], { stdio: 'inherit', cwd: projectRoot });
@@ -174,7 +175,7 @@ async function smartPull(config, { projectRoot, cacheDir, orgAlias, full = false
         }
         if (filtered.size > 0) successInventory.set(type, filtered);
       }
-      updateCache(db, successInventory);
+      updateCache(db, successInventory, { fullInventory: freshInventory });
       if (result.errors.length === 0) {
         print.success('Cache updated');
       } else {

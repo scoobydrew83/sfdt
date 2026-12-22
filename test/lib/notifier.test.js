@@ -22,6 +22,7 @@ import {
   dispatch,
   dispatchSnapshot,
   describeChannels,
+  summarizeDispatch,
 } from '../../src/lib/notifier.js';
 
 beforeEach(() => {
@@ -246,8 +247,8 @@ describe('dispatchSnapshot (severity routing)', () => {
       notifications: {
         enabled: true,
         channels: [
-          { type: 'slack', name: 'low', webhookUrl: 'u1', severityThreshold: 'warn', events: ['snapshot'] },
-          { type: 'teams', name: 'high', webhookUrl: 'u2', severityThreshold: 'fail', events: ['snapshot'] },
+          { type: 'slack', name: 'low', webhookUrl: 'https://hooks.example.test/u1', severityThreshold: 'warn', events: ['snapshot'] },
+          { type: 'teams', name: 'high', webhookUrl: 'https://hooks.example.test/u2', severityThreshold: 'fail', events: ['snapshot'] },
         ],
       },
     };
@@ -260,7 +261,7 @@ describe('dispatchSnapshot (severity routing)', () => {
     const fetchMock = vi.fn().mockResolvedValue({ ok: true });
     vi.stubGlobal('fetch', fetchMock);
     const config = {
-      notifications: { enabled: true, channels: [{ type: 'teams', webhookUrl: 'u', severityThreshold: 'warn', events: ['snapshot'] }] },
+      notifications: { enabled: true, channels: [{ type: 'teams', webhookUrl: 'https://hooks.example.test/u', severityThreshold: 'warn', events: ['snapshot'] }] },
     };
     await dispatchSnapshot(snapshot, config, { type: 'monitor' });
     const body = JSON.parse(fetchMock.mock.calls[0][1].body);
@@ -274,8 +275,8 @@ describe('dispatchSnapshot (severity routing)', () => {
       notifications: {
         enabled: true,
         channels: [
-          { type: 'googlechat', name: 'low', webhookUrl: 'g1', severityThreshold: 'warn', events: ['snapshot'] },
-          { type: 'googlechat', name: 'high', webhookUrl: 'g2', severityThreshold: 'fail', events: ['snapshot'] },
+          { type: 'googlechat', name: 'low', webhookUrl: 'https://hooks.example.test/g1', severityThreshold: 'warn', events: ['snapshot'] },
+          { type: 'googlechat', name: 'high', webhookUrl: 'https://hooks.example.test/g2', severityThreshold: 'fail', events: ['snapshot'] },
         ],
       },
     };
@@ -314,7 +315,7 @@ describe('dispatchSnapshot (severity routing)', () => {
       notifications: {
         enabled: true,
         summary: { enabled: true },
-        channels: [{ type: 'slack', webhookUrl: 'u', severityThreshold: 'warn', events: ['snapshot'] }],
+        channels: [{ type: 'slack', webhookUrl: 'https://hooks.example.test/u', severityThreshold: 'warn', events: ['snapshot'] }],
       },
     };
     await dispatchSnapshot(snapshot, config, { type: 'monitor' });
@@ -333,7 +334,7 @@ describe('dispatchSnapshot (severity routing)', () => {
       notifications: {
         enabled: true,
         summary: { enabled: true },
-        channels: [{ type: 'slack', webhookUrl: 'u', severityThreshold: 'warn', events: ['snapshot'] }],
+        channels: [{ type: 'slack', webhookUrl: 'https://hooks.example.test/u', severityThreshold: 'warn', events: ['snapshot'] }],
       },
     };
     await dispatchSnapshot(snapshot, config, { type: 'monitor' });
@@ -536,5 +537,101 @@ describe('webhook redirects are refused (issue #21)', () => {
     // The gateway token WAS on the first request — which is the whole point:
     // following the redirect would have re-sent it to the attacker's host.
     expect(fetchMock.mock.calls[0][1].headers['X-Api-Key']).toBe('gateway-secret');
+  });
+});
+
+describe('U161: channel errors never quote the channel\'s own configured values', () => {
+  const HOOK = 'https://hooks.example.invalid/services/T000/B000/SECRETSECRET';
+  beforeEach(() => {
+    process.env.N11_UNIT_HOOK = HOOK;
+    process.env.N11_UNIT_TOKEN = 'gw-UNITTOKEN-987654';
+  });
+  afterEach(() => {
+    delete process.env.N11_UNIT_HOOK;
+    delete process.env.N11_UNIT_TOKEN;
+  });
+  const channel = { type: 'webhook', name: 'gw', webhookUrlEnv: 'N11_UNIT_HOOK', headersEnv: { 'X-Api-Key': 'N11_UNIT_TOKEN' } };
+  const cfg = { notifications: { enabled: true, channels: [channel] } };
+
+  it('U161: the human error text keeps the remote detail but masks the URL, its path and the header token', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: false,
+      status: 401,
+      headers: { get: () => null },
+      text: async () => `bad key gw-UNITTOKEN-987654 for ${HOOK} (path /services/T000/B000/SECRETSECRET)`,
+    }));
+    const [r] = await dispatch('deploy-failure', { org: 'dev' }, cfg);
+    expect(r.ok).toBe(false);
+    expect(r.reason).toBe('http 401');
+    expect(r.error).toMatch(/^401: bad key/);
+    for (const v of ['UNITTOKEN', 'SECRETSECRET', 'hooks.example.invalid', 'T000/B000']) expect(r.error).not.toContain(v);
+  });
+
+  it('U161: a scheme-less URL fails with a fixed message and is never passed to fetch', async () => {
+    process.env.N11_UNIT_HOOK = 'hooks.example.invalid/services/T000/B000/SECRETSECRET';
+    const fetchMock = vi.fn(async (url) => { throw new TypeError(`Failed to parse URL from ${url}`); });
+    vi.stubGlobal('fetch', fetchMock);
+    const [r] = await dispatch('deploy-failure', { org: 'dev' }, cfg);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(r).toMatchObject({ ok: false, reason: 'webhook URL is not a valid http(s) URL', error: 'webhook URL is not a valid http(s) URL' });
+  });
+
+  it.each([
+    ['a redirect', { ok: false, status: 307, headers: { get: () => 'https://elsewhere.example/x' }, text: async () => '' }, 'http 307 redirect refused'],
+    ['a TLS failure', Object.assign(new TypeError('fetch failed'), { cause: { code: 'CERT_HAS_EXPIRED' } }), 'tls error'],
+    ['a refused connection', Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } }), 'connection refused'],
+    ['a timeout', Object.assign(new TypeError('fetch failed'), { cause: { code: 'UND_ERR_CONNECT_TIMEOUT' } }), 'timed out'],
+    ['an unknown error', new Error(`boom ${HOOK}`), 'send failed'],
+  ])('U161: %s is reported by a fixed reason', async (_label, outcome, reason) => {
+    vi.stubGlobal('fetch', outcome instanceof Error ? vi.fn().mockRejectedValue(outcome) : vi.fn().mockResolvedValue(outcome));
+    const [r] = await dispatch('deploy-failure', { org: 'dev' }, cfg);
+    expect(r.reason).toBe(reason);
+    expect(r.error).not.toContain('SECRETSECRET');
+  });
+
+  it('U161: an unset headersEnv variable is classified, and the human text still names the variable', async () => {
+    delete process.env.N11_UNIT_TOKEN;
+    vi.stubGlobal('fetch', vi.fn());
+    const [r] = await dispatch('deploy-failure', { org: 'dev' }, cfg);
+    expect(r.reason).toBe('a headersEnv variable is unset or empty');
+    expect(r.error).toContain('N11_UNIT_TOKEN');
+  });
+
+  it('U161: an SMTP auth failure quoting the user is classified and masked', async () => {
+    process.env.N11_UNIT_SMTP_HOST = 'smtp.unit.example.test';
+    process.env.N11_UNIT_SMTP_USER = 'relay-user@example.test';
+    process.env.N11_UNIT_SMTP_PASS = 'pw-UNITPASSWORD';
+    sendMail.mockRejectedValueOnce(Object.assign(
+      new Error('Invalid login: 535 5.7.8 relay-user@example.test pw-UNITPASSWORD rejected'),
+      { code: 'EAUTH', responseCode: 535 },
+    ));
+    try {
+      const [r] = await dispatch('deploy-failure', { org: 'dev' }, { notifications: { enabled: true, channels: [{
+        type: 'email', name: 'mail', to: ['ops@example.test'],
+        smtp: { hostEnv: 'N11_UNIT_SMTP_HOST', userEnv: 'N11_UNIT_SMTP_USER', passwordEnv: 'N11_UNIT_SMTP_PASS' },
+      }] } });
+      expect(r.reason).toBe('smtp authentication failed');
+      for (const v of ['relay-user', 'UNITPASSWORD', 'example.test']) expect(r.error).not.toContain(v);
+    } finally {
+      delete process.env.N11_UNIT_SMTP_HOST;
+      delete process.env.N11_UNIT_SMTP_USER;
+      delete process.env.N11_UNIT_SMTP_PASS;
+    }
+  });
+
+  it('U161: summarizeDispatch reports the reason, never the human error, and scrubs it once more', () => {
+    const s = summarizeDispatch(
+      [
+        { channel: 'a', ok: false, error: `raw ${HOOK}`, reason: 'http 404' },
+        { channel: 'b', ok: false, error: 'raw', reason: 'odd someone@example.test at hooks://x/y' },
+        { channel: 'c', ok: false, error: `raw ${HOOK}` },
+      ],
+      { type: 'monitor' },
+    );
+    expect(s.failed).toEqual([
+      { channel: 'a', error: 'http 404' },
+      { channel: 'b', error: 'odd [address] at [url]' },
+      { channel: 'c', error: 'send failed' },
+    ]);
   });
 });

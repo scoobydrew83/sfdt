@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { detectContext, CONTEXTS } from '../lib/context-detector.js';
 import type { Feature } from '../lib/feature-registry.js';
 import { getSalesforceApi, type SalesforceApiClient } from '../lib/salesforce-api.js';
-import { SF_API_VERSION } from '../lib/api-version.js';
+import { currentApiVersion } from '../lib/api-version.js';
 import { loadSettings, registerSettingsShape } from '../lib/settings.js';
 import { showToast } from '../ui/toast.js';
 import { presentView, type ViewHandle } from '../ui/present-view.js';
@@ -28,7 +28,7 @@ export const AUTO_REFRESH_INTERVAL_MS = 15_000;
 
 // Tooling API single-record delete endpoint for an ApexLog row.
 export function buildLogDeleteEndpoint(id: string): string {
-  return `/services/data/${SF_API_VERSION}/tooling/sobjects/ApexLog/${id}`;
+  return `/services/data/${currentApiVersion()}/tooling/sobjects/ApexLog/${id}`;
 }
 
 export interface ApexLogRow {
@@ -117,7 +117,7 @@ export function createDebugLogViewerFeature(options: DebugLogViewerOptions = {})
   }
 
   async function fetchBody(id: string): Promise<string> {
-    return api.apiGetText(`/services/data/${SF_API_VERSION}/tooling/sobjects/ApexLog/${id}/Body`);
+    return api.apiGetText(`/services/data/${currentApiVersion()}/tooling/sobjects/ApexLog/${id}/Body`);
   }
 
   async function open(): Promise<void> {

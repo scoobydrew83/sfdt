@@ -1,0 +1,133 @@
+{
+  "status": 0,
+  "result": {
+    "status": "COMPLETED",
+    "startTime": "2026-12-01T00:00:00.000Z",
+    "endTime": "2026-12-01T00:01:00.000Z",
+    "subjectName": "Example_Agent",
+    "testCases": [
+      {
+        "status": "COMPLETED",
+        "startTime": "2026-12-01T00:00:00.000Z",
+        "endTime": "2026-12-01T00:00:05.000Z",
+        "inputs": {
+          "utterance": "Example question 1"
+        },
+        "generatedData": {
+          "actionsSequence": "['Example_Action']",
+          "invokedActions": "[]",
+          "sessionId": "00000000-0000-0000-0000-000000000001",
+          "outcome": "Example answer",
+          "topic": "Example_Topic"
+        },
+        "testResults": [
+          {
+            "name": "topic_assertion",
+            "actualValue": "x",
+            "expectedValue": "x",
+            "score": 1,
+            "result": "PASS",
+            "metricLabel": "Accuracy",
+            "metricExplainability": "",
+            "status": "COMPLETED",
+            "startTime": "2026-12-01T00:00:00.000Z",
+            "endTime": "2026-12-01T00:00:05.000Z"
+          },
+          {
+            "name": "actions_assertion",
+            "actualValue": "x",
+            "expectedValue": "x",
+            "score": 1,
+            "result": "PASS",
+            "metricLabel": "Accuracy",
+            "metricExplainability": "",
+            "status": "COMPLETED",
+            "startTime": "2026-12-01T00:00:00.000Z",
+            "endTime": "2026-12-01T00:00:05.000Z"
+          },
+          {
+            "name": "output_validation",
+            "actualValue": "x",
+            "expectedValue": "x",
+            "score": 1,
+            "result": "PASS",
+            "metricLabel": "Accuracy",
+            "metricExplainability": "",
+            "status": "COMPLETED",
+            "startTime": "2026-12-01T00:00:00.000Z",
+            "endTime": "2026-12-01T00:00:05.000Z"
+          },
+          {
+            "name": "output_latency_milliseconds",
+            "actualValue": "x",
+            "expectedValue": "x",
+            "score": 1234,
+            "result": null,
+            "metricLabel": "Accuracy",
+            "metricExplainability": "",
+            "status": "COMPLETED",
+            "startTime": "2026-12-01T00:00:00.000Z",
+            "endTime": "2026-12-01T00:00:05.000Z"
+          }
+        ],
+        "testNumber": 1
+      },
+      {
+        "status": "COMPLETED",
+        "startTime": "2026-12-01T00:00:00.000Z",
+        "endTime": "2026-12-01T00:00:05.000Z",
+        "inputs": {
+          "utterance": "Example question 2"
+        },
+        "generatedData": {
+          "actionsSequence": "['Example_Action']",
+          "invokedActions": "[]",
+          "sessionId": "00000000-0000-0000-0000-000000000002",
+          "outcome": "Example answer",
+          "topic": "Example_Topic"
+        },
+        "testResults": [
+          {
+            "name": "topic_assertion",
+            "actualValue": "x",
+            "expectedValue": "x",
+            "score": 1,
+            "result": "PASS",
+            "metricLabel": "Accuracy",
+            "metricExplainability": "",
+            "status": "COMPLETED",
+            "startTime": "2026-12-01T00:00:00.000Z",
+            "endTime": "2026-12-01T00:00:05.000Z"
+          },
+          {
+            "name": "actions_assertion",
+            "actualValue": "x",
+            "expectedValue": "x",
+            "score": 0,
+            "result": "PASS",
+            "metricLabel": "Accuracy",
+            "metricExplainability": "",
+            "status": "COMPLETED",
+            "startTime": "2026-12-01T00:00:00.000Z",
+            "endTime": "2026-12-01T00:00:05.000Z"
+          },
+          {
+            "name": "output_validation",
+            "actualValue": "x",
+            "expectedValue": "x",
+            "score": 1,
+            "result": "PASS",
+            "metricLabel": "Accuracy",
+            "metricExplainability": "",
+            "status": "COMPLETED",
+            "startTime": "2026-12-01T00:00:00.000Z",
+            "endTime": "2026-12-01T00:00:05.000Z"
+          }
+        ],
+        "testNumber": 2
+      }
+    ],
+    "runId": "4KB000000000001AAA"
+  },
+  "warnings": []
+}

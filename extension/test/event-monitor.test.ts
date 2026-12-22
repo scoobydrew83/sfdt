@@ -262,6 +262,8 @@ describe('Event Streaming Monitor UI Feature', () => {
       channelPath: '/event/My_Event__e',
       replayId: -1,
       targetOrigin: 'https://acme.lightning.force.com',
+      // The client's session API version rides along for the worker's CometD URL.
+      apiVersion: 'v62.0',
     });
 
     // Worker pushes a status message.

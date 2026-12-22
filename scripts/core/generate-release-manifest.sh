@@ -27,6 +27,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${SCRIPT_DIR}/../lib/metadata-parser.sh"
 source "${SCRIPT_DIR}/../lib/git-utils.sh"
 source "${SCRIPT_DIR}/../lib/changelog-utils.sh"
+source "${SCRIPT_DIR}/../lib/api-version.sh"
 
 # Project configuration
 SOURCE_PATH="${SFDT_SOURCE_PATH:-force-app}"
@@ -474,6 +475,22 @@ display_parsed_components() {
     fi
 }
 
+# API version for generated manifests: the project's sourceApiVersion
+# (sfdx-project.json, or a legacy deployment-config.yml), else the one default
+# every sfdt surface shares (scripts/lib/api-version.sh).
+resolve_manifest_api_version() {
+    local api_version=""
+    if [ -f "sfdx-project.json" ] && command -v jq &> /dev/null; then
+        api_version=$(jq -r '.sourceApiVersion // empty' sfdx-project.json)
+    elif [ -f "${SFDT_CONFIG_DIR:-tools/config}/deployment-config.yml" ]; then
+        api_version=$(grep "apiVersion:" "${SFDT_CONFIG_DIR:-tools/config}/deployment-config.yml" | awk '{print $2}' | tr -d '"' || true)
+    fi
+    if [ -z "$api_version" ]; then
+        api_version=$(sfdt_api_version)
+    fi
+    printf '%s\n' "$api_version"
+}
+
 # Generate package.xml from metadata map
 # Args: $1 = output file path, $2 = associative array name
 generate_package_xml() {
@@ -481,12 +498,8 @@ generate_package_xml() {
     local -n metadata_map=$2
 
     # Load API version from config
-    local api_version="63.0"
-    if [ -f "sfdx-project.json" ] && command -v jq &> /dev/null; then
-        api_version=$(jq -r '.sourceApiVersion // "63.0"' sfdx-project.json)
-    elif [ -f "${SFDT_CONFIG_DIR:-tools/config}/deployment-config.yml" ]; then
-        api_version=$(grep "apiVersion:" "${SFDT_CONFIG_DIR:-tools/config}/deployment-config.yml" | awk '{print $2}' | tr -d '"')
-    fi
+    local api_version
+    api_version=$(resolve_manifest_api_version)
 
     # Start XML
     cat > "$output_file" <<EOF
@@ -541,12 +554,8 @@ generate_readme() {
     local total_count=$((additive_count + destructive_count))
 
     # Load API version
-    local api_version="63.0"
-    if [ -f "sfdx-project.json" ] && command -v jq &> /dev/null; then
-        api_version=$(jq -r '.sourceApiVersion // "63.0"' sfdx-project.json)
-    elif [ -f "${SFDT_CONFIG_DIR:-tools/config}/deployment-config.yml" ]; then
-        api_version=$(grep "apiVersion:" "${SFDT_CONFIG_DIR:-tools/config}/deployment-config.yml" | awk '{print $2}' | tr -d '"')
-    fi
+    local api_version
+    api_version=$(resolve_manifest_api_version)
 
     # Generate README
     cat > "$readme_file" <<EOF
@@ -947,5 +956,7 @@ main() {
     echo "$RELEASE_VERSION"
 }
 
-# Run main
-main "$@"
+# Run main (skipped when the file is sourced, so tests can call one function)
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+    main "$@"
+fi

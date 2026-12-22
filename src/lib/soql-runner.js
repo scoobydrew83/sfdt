@@ -2,6 +2,7 @@ import path from 'path';
 import fs from 'fs-extra';
 import { execa } from 'execa';
 import { rawQuery, safeParse } from './org-query.js';
+import { defaultApiVersion } from './api-version-default.js';
 
 /**
  * SOQL/SOSL toolkit runner — schema search/describe, relationship discovery,
@@ -31,8 +32,11 @@ export const SOQL_DEFAULTS = {
   maxLimit: 2000,
 };
 
-/** REST API version used for query plans when the project doesn't declare one. */
-export const DEFAULT_PLAN_API_VERSION = '64.0';
+/**
+ * REST API version used for query plans when the project doesn't declare one:
+ * the api-version registry value (src/lib/api-version-default.js).
+ */
+export const DEFAULT_PLAN_API_VERSION = defaultApiVersion();
 
 /** Resolve the org alias or throw the standard guidance error. */
 export function resolveOrg(config, options = {}) {

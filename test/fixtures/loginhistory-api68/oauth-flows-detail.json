@@ -1,0 +1,17 @@
+{
+  "totalSize": 1,
+  "done": true,
+  "records": [
+    {
+      "attributes": {
+        "type": "AggregateResult"
+      },
+      "LoginSubType": "OAuth Username-Password",
+      "Status": "Username-Password Flow Disabled",
+      "UserId": "005000000000000AAA",
+      "Application": "Probe App A",
+      "logins": 1,
+      "lastLogin": "2026-12-21T03:07:29.000+0000"
+    }
+  ]
+}

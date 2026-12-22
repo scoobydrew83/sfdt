@@ -1,0 +1,30 @@
+{
+  "status": 0,
+  "result": {
+    "status": "COMPLETED",
+    "testCases": [
+      {
+        "subjectResponse": "Example answer",
+        "testNumber": 1,
+        "testScorerResults": [
+          {
+            "scorerName": "output_validation",
+            "scorerResponse": "{\"status\": \"PASS\", \"score\": 1}"
+          }
+        ]
+      },
+      {
+        "subjectResponse": "Example answer",
+        "testNumber": 2,
+        "testScorerResults": [
+          {
+            "scorerName": "output_validation",
+            "scorerResponse": "{\"status\": \"FAIL\", \"score\": 0}"
+          }
+        ]
+      }
+    ],
+    "runId": "4KB000000000001AAA"
+  },
+  "warnings": []
+}

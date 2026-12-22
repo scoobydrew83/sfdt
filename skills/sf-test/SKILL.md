@@ -22,7 +22,7 @@ If the project uses the sfdt CLI (`.sfdt/` directory present), prefer its wrappe
 
 ```bash
 sfdt test                      # run configured Apex tests
-sfdt test --analyze            # run tests + failure/quality analysis
+sfdt test --analyze            # run tests + failure/quality analysis (deprecated, removed in a future release: use `sfdt quality`)
 sfdt coverage --org <alias>    # org-wide + per-class coverage, exits non-zero below threshold
 ```
 
@@ -30,7 +30,7 @@ Otherwise (or for one-off runs), use the raw `sf` commands below.
 
 ### Run all tests in org
 ```bash
-sf apex test run \
+sf apex run test \
   --target-org <alias> \
   --code-coverage \
   --result-format human \
@@ -39,7 +39,7 @@ sf apex test run \
 
 ### Run specific test classes
 ```bash
-sf apex test run \
+sf apex run test \
   --class-names "AccountTriggerHandlerTest,ContactServiceTest" \
   --target-org <alias> \
   --code-coverage \
@@ -49,7 +49,7 @@ sf apex test run \
 
 ### Run specific test methods
 ```bash
-sf apex test run \
+sf apex run test \
   --tests "AccountTriggerHandlerTest.testBulkInsert,AccountTriggerHandlerTest.testNegativeCase" \
   --target-org <alias> \
   --result-format human \
@@ -58,7 +58,7 @@ sf apex test run \
 
 ### Get results with JSON (for parsing)
 ```bash
-sf apex test run \
+sf apex run test \
   --target-org <alias> \
   --code-coverage \
   --result-format json \

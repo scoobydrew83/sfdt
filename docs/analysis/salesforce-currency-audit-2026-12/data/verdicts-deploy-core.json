@@ -1,0 +1,1455 @@
+{
+  "group": "deploy-core",
+  "status": "complete",
+  "verdicts": [
+    {
+      "family": "deploy-command",
+      "title": "sfdt deploy: smart delta deploy and guided manifest deploy",
+      "covers": [
+        "cli:deploy",
+        "script:core/deployment-assistant.sh"
+      ],
+      "verdict": "upgrade",
+      "confidence": "high",
+      "whatItDoes": "Two paths. --smart turns a git-ref diff into package.xml plus destructiveChanges, applies a no-overwrite list, picks a test level and runs one sf deploy or validate. The bash assistant walks manifest validate, coverage gate, quick deploy, then tag, archive, PR and notify.",
+      "salesforceToday": "GA: sf project deploy start, validate, quick, report and cancel, with destructive-change flags, JUnit and coverage formatters. sf project generate manifest takes no git refs. Beta: the RunRelevantTests test level and the sf project deploy pipeline commands. Lifecycle Center promotion is GA but needs its org and GitHub or Bitbucket.",
+      "addedValue": "Git merge-base delta with destructive split and no plugin, overwrite-protection list, a test-level table that never downgrades production, bounded AI fix loop and PR comment (src/lib/smart-deploy.js, src/commands/deploy.js). Coverage threshold before quick deploy. One env contract shared by CLI, MCP and GUI.",
+      "rationale": "No GA Salesforce delta deploy exists and the CLI itself lists community plugins for it, so the smart path earns its place. It must change: smart validate can pass NoTestRun, which sf deploy validate rejects; the MCP validate tool validates nothing; --org is dropped on the standard path; RunRelevantTests is treated as GA at API 68.",
+      "sfdtEvidence": [
+        {
+          "ref": "src/commands/deploy.js:99",
+          "note": "One argv, including --test-level from the selector, is reused for both start and validate."
+        },
+        {
+          "ref": "src/lib/smart-deploy.js:309",
+          "note": "Non-production delta with no impacting type returns NoTestRun."
+        },
+        {
+          "ref": "src/lib/smart-deploy.js:32",
+          "note": "RELEVANT_TESTS_GA_API = 68 switches RunRelevantTests to GA handling, production included."
+        },
+        {
+          "ref": "src/lib/mcp-server.js:1830",
+          "note": "MCP sfdt_validate runs the CLI as deploy --dry-run."
+        },
+        {
+          "ref": "src/lib/script-runner.js:121",
+          "note": "dryRun prints script path and env, then returns exitCode 0 without running the script."
+        },
+        {
+          "ref": "src/commands/deploy.js:279",
+          "note": "extraEnv starts empty; --org reaches only the run-log metadata (lines 251, 312), never SFDT_TARGET_ORG."
+        },
+        {
+          "ref": "scripts/core/deployment-assistant.sh:1149",
+          "note": "Quick-deploy confirmation prompt has no non-interactive guard."
+        },
+        {
+          "ref": "src/commands/deploy.js:311",
+          "note": "Run log written from deployResult.stdout, which is empty when stdio is inherited."
+        }
+      ],
+      "salesforceEvidence": [
+        {
+          "ref": "devops-19",
+          "maturity": "GA",
+          "note": "deploy start and validate carry destructive-change flags, coverage formatters and JUnit output."
+        },
+        {
+          "ref": "installed: sf project deploy validate",
+          "maturity": "GA",
+          "note": "--test-level accepts RunAllTestsInOrg, RunLocalTests, RunSpecifiedTests, RunRelevantTests; NoTestRun is not accepted."
+        },
+        {
+          "ref": "sf-cli-067",
+          "maturity": "GA",
+          "note": "sf project generate manifest has no git-ref or diff input."
+        },
+        {
+          "ref": "sf-cli-066",
+          "maturity": "CommunityOSS",
+          "note": "sf plugins discover points users to sfdx-git-delta for delta deploys."
+        },
+        {
+          "ref": "sf-cli-032",
+          "maturity": "Beta",
+          "note": "RunRelevantTests still Beta in CLI 2.161.16 and the Winter '27 Metadata API guide."
+        },
+        {
+          "ref": "sf-cli-068",
+          "maturity": "GA",
+          "note": "validate then quick --job-id is the native check-then-promote path."
+        },
+        {
+          "ref": "devops-04",
+          "maturity": "GA",
+          "note": "sf devops promote needs a Lifecycle Center org and licence; no RunRelevantTests."
+        }
+      ],
+      "upgrades": [
+        {
+          "item": "Smart validate: never pass NoTestRun to sf project deploy validate; map it to RunSpecifiedTests or RunLocalTests, or use deploy start --dry-run for no-test sandbox checks.",
+          "ref": "src/commands/deploy.js:99",
+          "why": "installed: sf project deploy validate",
+          "effort": "S",
+          "severity": "broken"
+        },
+        {
+          "item": "MCP sfdt_validate must run a real validation and return the job id; today --dry-run only prints the plan and exits 0.",
+          "ref": "src/lib/mcp-server.js:1830",
+          "why": "sf-cli-068",
+          "effort": "S",
+          "severity": "broken"
+        },
+        {
+          "item": "Forward --org as SFDT_TARGET_ORG on the standard and --source-dir paths; today the script deploys to config.defaultOrg.",
+          "ref": "src/commands/deploy.js:279",
+          "why": "sfdt source check",
+          "effort": "S",
+          "severity": "broken"
+        },
+        {
+          "item": "Drop the version-projected GA switch for RunRelevantTests; keep it opt-in and non-production until Salesforce announces GA.",
+          "ref": "src/lib/smart-deploy.js:32",
+          "why": "sf-cli-032; devops-06",
+          "effort": "S",
+          "severity": "stale"
+        },
+        {
+          "item": "Guard the quick-deploy prompt with SFDT_NON_INTERACTIVE and archive or notify only after a confirmed successful promotion.",
+          "ref": "scripts/core/deployment-assistant.sh:1149",
+          "why": "sfdt source check (packet lead, prompt confirmed)",
+          "effort": "S",
+          "severity": "broken"
+        },
+        {
+          "item": "Run validate with --json, keep the job id, and offer sf project deploy quick on the smart path; stop scraping 0Af ids from human output.",
+          "ref": "src/commands/deploy.js:114",
+          "why": "sf-cli-068",
+          "effort": "M",
+          "severity": "gap"
+        },
+        {
+          "item": "Fail, not warn, when changed files cannot be mapped to a metadata type, until the mapper uses the Salesforce registry.",
+          "ref": "src/commands/deploy.js:82",
+          "why": "mechanical G",
+          "effort": "S",
+          "severity": "gap"
+        },
+        {
+          "item": "Replace API version fallbacks 63.0 (smart path) and 62.0 (assistant) with the api-version registry value, 68.0 today.",
+          "ref": "src/lib/smart-deploy.js:343",
+          "why": "mechanical F; platform-api-01",
+          "effort": "S",
+          "severity": "stale"
+        }
+      ],
+      "deprecationPath": "",
+      "audiences": [
+        "teams",
+        "solo",
+        "agents"
+      ],
+      "impact": "high",
+      "effort": "M",
+      "risk": "Mutating path. Fixes change what CI validates and where it deploys; none of it has live-org test evidence.",
+      "perSurfaceNotes": "Smart path (JS) is the differentiator. The 1,776-line bash assistant duplicates test-level and production detection; shrink it to validate, quick deploy and bookkeeping. MCP and GUI inherit its env-contract defects."
+    },
+    {
+      "family": "deploy-manager-legacy",
+      "title": "Environment-menu deployment manager (sfdt deploy --managed)",
+      "covers": [
+        "script:core/deploy-manager.sh"
+      ],
+      "verdict": "remove",
+      "confidence": "high",
+      "whatItDoes": "Interactive ten-option bash menu behind sfdt deploy --managed: deploy manifest/package.xml to named development, staging or production environments, custom manifest deploy, emergency rollback and utility entries.",
+      "salesforceToday": "GA: sf project deploy start, validate and quick cover every deploy this menu attempts. Lifecycle Center offers named pipeline stages at GA for teams with its org.",
+      "addedValue": "none demonstrated",
+      "rationale": "Five of ten menu options call functions defined nowhere. The org check iterates sf org list --json as a flat array and reads environments.<env>.org_alias, a key no sfdt template writes, so options 1 to 3 cannot find an org. USAGE.md describes it as managed-package deployment, which it is not.",
+      "sfdtEvidence": [
+        {
+          "ref": "scripts/core/deploy-manager.sh:280",
+          "note": "Calls component_specific_deployment; grep finds only call sites for all five such functions."
+        },
+        {
+          "ref": "scripts/core/deploy-manager.sh:71",
+          "note": "Reads org_alias; only this script and shared.sh mention that key."
+        },
+        {
+          "ref": "scripts/core/deploy-manager.sh:72",
+          "note": "Treats .result of sf org list --json as a flat array; the assistant reads .result.nonScratchOrgs."
+        },
+        {
+          "ref": "src/commands/deploy.js:275",
+          "note": "--managed swaps in core/deploy-manager.sh."
+        }
+      ],
+      "salesforceEvidence": [
+        {
+          "ref": "installed: sf project deploy start",
+          "maturity": "GA",
+          "note": "Manifest deploy with test level, destructive flags and wait is native."
+        },
+        {
+          "ref": "devops-19",
+          "maturity": "GA",
+          "note": "Test levels and destructive changes supported on start and validate."
+        },
+        {
+          "ref": "devops-04",
+          "maturity": "GA",
+          "note": "Named stage promotion exists in sf devops for Lifecycle Center orgs."
+        }
+      ],
+      "upgrades": [],
+      "deprecationPath": "Next minor: --managed prints a removal notice pointing to sfdt deploy and sfdt deploy --smart. Following minor: delete the flag, the script and the USAGE.md section. No data to migrate.",
+      "audiences": [
+        "teams",
+        "solo"
+      ],
+      "impact": "low",
+      "effort": "S",
+      "risk": "Low. Anyone who got options 1 to 4 working must move to the standard manifest deploy."
+    },
+    {
+      "family": "manifest-from-git",
+      "title": "package.xml from a git diff, manifest GUI pages and the shared type mapper",
+      "covers": [
+        "cli:manifest",
+        "gui:manifest-builder",
+        "gui:manifests"
+      ],
+      "verdict": "upgrade",
+      "confidence": "high",
+      "whatItDoes": "Diffs two git refs from their merge-base, maps changed files to metadata members and writes package.xml plus destructiveChanges.xml, with package-directory filtering and release-named outputs. GUI pages build and browse manifests. The same mapper feeds smart deploy, retrofit, compare and release.",
+      "salesforceToday": "GA: sf project generate manifest builds from --metadata, --source-dir or --from-org, with pre, post and destroy types; no git-ref input. The CLI's plugin list points to community sfdx-git-delta. The deploy library registers 544 metadata types. Decomposed source behaviours remain Beta.",
+      "addedValue": "Offline git-diff manifest with merge-base scoping, destructive split, package-directory filter and release naming (src/commands/manifest.js); option-injection guard on refs (src/lib/git-utils.js); MCP tool and GUI builder on the same writer.",
+      "rationale": "Salesforce has no GA git-aware manifest, so keep. The engine is a hand-written table of about 37 suffixes against 544 registered types: anything else is skipped, and API 68 agent types and UIBundle are missing. Move type resolution to the Salesforce registry.",
+      "sfdtEvidence": [
+        {
+          "ref": "src/lib/metadata-mapper.js:11",
+          "note": "getMetadataType maps by folder or filename suffix; everything else is UNKNOWN."
+        },
+        {
+          "ref": "src/lib/metadata-mapper.js:138",
+          "note": "Rename lines keep only the new path; the old member is never deleted."
+        },
+        {
+          "ref": "src/commands/manifest.js:36",
+          "note": "Fallback API version 63.0."
+        },
+        {
+          "ref": "src/commands/manifest.js:169",
+          "note": "AI dependency session defaults on whenever features.ai is set."
+        },
+        {
+          "ref": "gui/src/pages/ManifestBuilder.jsx:11",
+          "note": "GUI keeps its own hard-coded metadata type list."
+        }
+      ],
+      "salesforceEvidence": [
+        {
+          "ref": "sf-cli-067",
+          "maturity": "GA",
+          "note": "generate manifest: metadata, source-dir or from-org inputs only."
+        },
+        {
+          "ref": "installed: @salesforce/source-deploy-retrieve 13.14.5",
+          "maturity": "GA",
+          "note": "544 registered types, 70 added since June 2025 (mechanical G)."
+        },
+        {
+          "ref": "platform-api-25",
+          "maturity": "GA",
+          "note": "API 68 adds AiAgentDefinition and AiAgentDefinitionVersion."
+        },
+        {
+          "ref": "platform-api-15",
+          "maturity": "GA",
+          "note": "UIBundle deploys with standard sf deploy commands."
+        },
+        {
+          "ref": "sf-cli-066",
+          "maturity": "CommunityOSS",
+          "note": "Official CLI surfaces sfdx-git-delta for git-delta manifests."
+        },
+        {
+          "ref": "oss-peers-10",
+          "maturity": "CommunityOSS",
+          "note": "sfdx-git-delta 7.x is MIT and usable as a node module."
+        },
+        {
+          "ref": "sf-cli-061",
+          "maturity": "Beta",
+          "note": "Decomposed source behaviours change the file-to-member mapping; watch."
+        }
+      ],
+      "upgrades": [
+        {
+          "item": "Resolve types and members through @salesforce/source-deploy-retrieve (or embed sfdx-git-delta) instead of the suffix table; treat unmapped changed files as an error.",
+          "ref": "src/lib/metadata-mapper.js:11",
+          "why": "mechanical G; sf-cli-066",
+          "effort": "M",
+          "severity": "stale"
+        },
+        {
+          "item": "Cover AiAgentDefinition, AiAgentDefinitionVersion and UIBundle, which arrive with registry adoption.",
+          "ref": "src/lib/metadata-mapper.js:26",
+          "why": "platform-api-25; platform-api-15",
+          "effort": "S",
+          "severity": "stale"
+        },
+        {
+          "item": "On a git rename, add the old member to destructiveChanges.",
+          "ref": "src/lib/metadata-mapper.js:138",
+          "why": "sfdt source check; destructive flags GA per devops-19",
+          "effort": "S",
+          "severity": "gap"
+        },
+        {
+          "item": "Replace the 63.0 fallbacks with the api-version registry value, 68.0 today.",
+          "ref": "src/commands/manifest.js:36",
+          "why": "mechanical F; platform-api-01",
+          "effort": "S",
+          "severity": "stale"
+        },
+        {
+          "item": "Make the AI dependency session opt-in when stdin is not a TTY, so MCP and CI runs never start an interactive session.",
+          "ref": "src/commands/manifest.js:169",
+          "why": "sfdt source check",
+          "effort": "S",
+          "severity": "gap"
+        },
+        {
+          "item": "Feed the GUI Manifest Builder and Manifests type pickers from the same registry.",
+          "ref": "gui/src/pages/ManifestBuilder.jsx:11",
+          "why": "mechanical G",
+          "effort": "S",
+          "severity": "stale"
+        }
+      ],
+      "deprecationPath": "",
+      "audiences": [
+        "teams",
+        "solo",
+        "agents"
+      ],
+      "impact": "high",
+      "effort": "M",
+      "risk": "Registry adoption adds a dependency and changes member naming for edge types; needs golden-file tests.",
+      "perSurfaceNotes": "The mapper is shared by smart deploy, retrofit, compare and release, so this one change lifts five features."
+    },
+    {
+      "family": "shell-twin-libs",
+      "title": "Bash twins of the JS mapper and git helpers",
+      "covers": [
+        "script:lib/metadata-parser.sh",
+        "script:lib/git-utils.sh"
+      ],
+      "verdict": "merge",
+      "confidence": "high",
+      "whatItDoes": "Bash copies of two JS libraries. metadata-parser.sh maps file paths to metadata types for the release-manifest script; git-utils.sh gives the ops scripts tag, diff, clean-tree and merge-base helpers.",
+      "salesforceToday": "GA: the Salesforce deploy library's metadata registry (544 types) is the authoritative path-to-type source, and sf project generate manifest uses it.",
+      "addedValue": "none demonstrated beyond the JS versions; the shell mapper's one extra is a customPatterns override file.",
+      "rationale": "metadata-parser.sh is a second hand-kept mapper that has drifted from src/lib/metadata-mapper.js (no ValidationRule, RecordType, FlexiPage or StaticResource), so release manifests and smart deploys can disagree on the same diff. One writer should serve both.",
+      "sfdtEvidence": [
+        {
+          "ref": "src/lib/metadata-mapper.js:5",
+          "note": "Header says the JS mapper mirrors scripts/lib/metadata-parser.sh."
+        },
+        {
+          "ref": "scripts/lib/metadata-parser.sh:27",
+          "note": "Hard-coded get_metadata_type; grep count for ValidationRule, RecordType, FlexiPage, StaticResource is zero."
+        },
+        {
+          "ref": "scripts/core/generate-release-manifest.sh:27",
+          "note": "Only consumer of the shell mapper."
+        },
+        {
+          "ref": "scripts/lib/git-utils.sh:27",
+          "note": "Two-dot diff with no ref validation, unlike the JS helper."
+        }
+      ],
+      "salesforceEvidence": [
+        {
+          "ref": "installed: @salesforce/source-deploy-retrieve 13.14.5",
+          "maturity": "GA",
+          "note": "Registry of 544 metadata types (mechanical G)."
+        }
+      ],
+      "upgrades": [],
+      "deprecationPath": "Internal, no user-facing change. generate-release-manifest.sh calls the JS mapper through a small node entry point; ops scripts inline the two git helpers they use. Delete both libs in that release; port customPatterns only if a user reports using it.",
+      "audiences": [
+        "teams",
+        "solo"
+      ],
+      "impact": "medium",
+      "effort": "M",
+      "risk": "Release manifests may list more components once the fuller JS mapping applies; diff outputs before switching.",
+      "perSurfaceNotes": "Priority is metadata-parser.sh. git-utils.sh is 47 lines with no Salesforce surface and can go when the bash scripts are next touched."
+    },
+    {
+      "family": "pull",
+      "title": "sfdt pull: cache-based delta retrieve and pull menu",
+      "covers": [
+        "cli:pull",
+        "gui:pull"
+      ],
+      "verdict": "upgrade",
+      "confidence": "medium",
+      "whatItDoes": "Lists org metadata with last-modified dates, compares it with a per-org SQLite cache and retrieves only new or changed components in parallel batches. The interactive menu adds preview, full pull, tracking reset, profiles and named pull groups. The GUI page drives the same command.",
+      "salesforceToday": "GA: sf project retrieve start and retrieve preview. On source-tracked orgs a flag-less retrieve pulls only remote changes; production and untracked sandboxes have no tracking. Announced, still only a warning in CLI 2.161.16: flag-less retrieve will require a tracked org.",
+      "addedValue": "Delta retrieve for orgs without source tracking, from listMetadata dates against a local cache (src/lib/pull-cache.js); batched, bounded-parallel retrieves with per-batch error isolation (src/lib/parallel-retrieve.js); named pull groups.",
+      "rationale": "The cache fills a real gap for production and untracked sandboxes, so keep it there. It is wrong today: retrieves ignore the selected org, each delta pull drops the other cached members of every type it touched, and two menu actions pass flags the CLI does not have. On tracked orgs, call native tracking instead.",
+      "sfdtEvidence": [
+        {
+          "ref": "src/lib/parallel-retrieve.js:31",
+          "note": "sf project retrieve start is run with --metadata only; no --target-org."
+        },
+        {
+          "ref": "src/commands/pull.js:177",
+          "note": "updateCache receives only the successfully retrieved subset."
+        },
+        {
+          "ref": "src/lib/pull-cache.js:64",
+          "note": "DELETE ... name NOT IN the passed names prunes every other cached member of that type."
+        },
+        {
+          "ref": "src/commands/pull.js:101",
+          "note": "retrieve preview is called with --source-dir arguments."
+        },
+        {
+          "ref": "src/commands/pull.js:104",
+          "note": "retrieve start is called with --verbose."
+        },
+        {
+          "ref": "src/lib/org-inventory.js:137",
+          "note": "sf org list metadata is called per type with no --folder."
+        }
+      ],
+      "salesforceEvidence": [
+        {
+          "ref": "installed: sf project retrieve preview",
+          "maturity": "GA",
+          "note": "Flags are --ignore-conflicts, --target-org and --concise only."
+        },
+        {
+          "ref": "installed: sf project retrieve start",
+          "maturity": "GA",
+          "note": "No --verbose flag in CLI 2.161.16."
+        },
+        {
+          "ref": "sf-cli-068",
+          "maturity": "GA",
+          "note": "Preview and conflict detection work only where the org allows source tracking."
+        },
+        {
+          "ref": "sf-cli-039",
+          "maturity": "Announced",
+          "note": "Flag-less retrieve to require a tracked org; still a warning."
+        },
+        {
+          "ref": "installed: sf org list metadata",
+          "maturity": "GA",
+          "note": "Takes --folder for folder-based types."
+        }
+      ],
+      "upgrades": [
+        {
+          "item": "Pass --target-org to every batched retrieve; today the inventory comes from the chosen alias but the retrieve hits the sf default org.",
+          "ref": "src/lib/parallel-retrieve.js:31",
+          "why": "installed: sf project retrieve start",
+          "effort": "S",
+          "severity": "broken"
+        },
+        {
+          "item": "After a delta pull, upsert retrieved rows without pruning; prune only when the full fresh inventory is passed.",
+          "ref": "src/lib/pull-cache.js:64",
+          "why": "sfdt source check",
+          "effort": "S",
+          "severity": "broken"
+        },
+        {
+          "item": "Remove --source-dir from the retrieve preview call.",
+          "ref": "src/commands/pull.js:101",
+          "why": "installed: sf project retrieve preview",
+          "effort": "S",
+          "severity": "broken"
+        },
+        {
+          "item": "Remove --verbose from the retrieve start call, or rename the menu entry to what it does.",
+          "ref": "src/commands/pull.js:104",
+          "why": "installed: sf project retrieve start",
+          "effort": "S",
+          "severity": "broken"
+        },
+        {
+          "item": "Detect a source-tracked target and use native tracking (preview, flag-less retrieve) there; reserve the cache for untracked orgs.",
+          "ref": "src/commands/pull.js:119",
+          "why": "sf-cli-068; sf-cli-039",
+          "effort": "M",
+          "severity": "gap"
+        },
+        {
+          "item": "List folder-based types (Report, Dashboard, Document, EmailTemplate) with --folder, or exclude them explicitly.",
+          "ref": "src/lib/org-inventory.js:137",
+          "why": "installed: sf org list metadata",
+          "effort": "M",
+          "severity": "gap"
+        }
+      ],
+      "deprecationPath": "",
+      "audiences": [
+        "teams",
+        "solo"
+      ],
+      "impact": "medium",
+      "effort": "M",
+      "risk": "Retrieves write into the working tree; a wrong-org retrieve can overwrite local source with another org's metadata.",
+      "perSurfaceNotes": "Preview, verbose pull, reset tracking and the cache-off path are plain pass-throughs to sf; only the cache engine and pull groups are sfdt's own."
+    },
+    {
+      "family": "drift",
+      "title": "Org drift detection (CLI, script, GUI page, Chrome tool)",
+      "covers": [
+        "cli:drift",
+        "script:ops/drift.sh",
+        "gui:drift",
+        "chrome:drift-check"
+      ],
+      "verdict": "thin-wrap",
+      "confidence": "high",
+      "whatItDoes": "Runs sf project retrieve preview --json against the target org, buckets entries into Added, Modified and Deleted, prints a report and writes logs/drift-latest.json for the GUI page, the Chrome bridge tool and MCP. Interactively offers a retrieve to resolve.",
+      "salesforceToday": "GA: sf project retrieve preview and deploy preview report what would be retrieved or deployed, conflicts and ignored files, as JSON, for orgs with source tracking only. No GA first-party drift report for production or untracked sandboxes. Salesforce's skills pack has a two-org drift skill, as agent guidance with no stability guarantee.",
+      "addedValue": "A persisted drift snapshot (drift-latest.json) and summary that GUI, Chrome, MCP and CI can read (scripts/ops/drift.sh:116). The detection itself is the native command.",
+      "rationale": "The core is one GA command, so wrap it thinly. The parser expects a list with a state field; the installed CLI returns an object of toRetrieve, toDelete, conflicts and ignored arrays, so the jq filter errors and every run reports clean. Keep the snapshot layer; send untracked orgs to compare.",
+      "sfdtEvidence": [
+        {
+          "ref": "scripts/ops/drift.sh:40",
+          "note": "Detection is sf project retrieve preview --target-org --json."
+        },
+        {
+          "ref": "scripts/ops/drift.sh:61",
+          "note": "jq expects .result.files[] or .result[] with .state; run on the real shape it exits 5 with no output."
+        },
+        {
+          "ref": "scripts/ops/drift.sh:113",
+          "note": "Every component type is written as Unknown."
+        },
+        {
+          "ref": "src/commands/drift.js:25",
+          "note": "Command is a runScript call plus a re-read of the snapshot for --json."
+        },
+        {
+          "ref": "extension/features/bridge-tools.ts:11",
+          "note": "Chrome drift tool returns or refreshes the same snapshot through the bridge."
+        }
+      ],
+      "salesforceEvidence": [
+        {
+          "ref": "sf-cli-068",
+          "maturity": "GA",
+          "note": "retrieve preview and deploy preview are GA; conflict detection only on source-tracked orgs."
+        },
+        {
+          "ref": "installed: sf project retrieve preview",
+          "maturity": "GA",
+          "note": "plugin-deploy-retrieve 4.4.15 returns {ignored, conflicts, toDeploy, toDelete, toRetrieve}; creates SourceTracking first."
+        },
+        {
+          "ref": "dx-mcp-skills-10",
+          "maturity": "GA",
+          "note": "afv-skills dx-org-analyze gives a two-org drift score; agent guidance only."
+        }
+      ],
+      "upgrades": [
+        {
+          "item": "Parse result.toRetrieve, toDelete, conflicts and ignored (fullName, type, operation); today the filter fails and drift is always reported clean.",
+          "ref": "scripts/ops/drift.sh:61",
+          "why": "installed: sf project retrieve preview",
+          "effort": "S",
+          "severity": "broken"
+        },
+        {
+          "item": "Write the real metadata type into the snapshot instead of Unknown.",
+          "ref": "scripts/ops/drift.sh:113",
+          "why": "installed: sf project retrieve preview",
+          "effort": "S",
+          "severity": "gap"
+        },
+        {
+          "item": "Add sf project deploy preview for the local-to-org direction and an opt-in non-zero exit on drift so CI can gate on it.",
+          "ref": "scripts/ops/drift.sh:40",
+          "why": "sf-cli-068",
+          "effort": "S",
+          "severity": "gap"
+        },
+        {
+          "item": "On orgs without source tracking, say so and hand off to the compare inventory diff instead of failing.",
+          "ref": "src/commands/drift.js:25",
+          "why": "sf-cli-068",
+          "effort": "M",
+          "severity": "gap"
+        }
+      ],
+      "deprecationPath": "",
+      "audiences": [
+        "teams",
+        "solo",
+        "agents"
+      ],
+      "impact": "medium",
+      "effort": "S",
+      "risk": "A drift check that always says clean is worse than none; fix or disable before the next release.",
+      "perSurfaceNotes": "GUI page, Chrome drift tool and MCP sfdt_drift all read the same snapshot, so they are wrong together and fixed together."
+    },
+    {
+      "family": "compare",
+      "title": "Org-to-org and local-to-org metadata compare",
+      "covers": [
+        "cli:compare",
+        "gui:compare",
+        "chrome:org-compare"
+      ],
+      "verdict": "upgrade",
+      "confidence": "medium",
+      "whatItDoes": "Lists every metadata member in two orgs, or in local source and an org, and reports each as source-only, target-only or in both. Warns when the orgs run different releases, writes compare-latest.json and can emit a package.xml of source-only members.",
+      "salesforceToday": "No org-to-org compare command among the 287 commands of CLI 2.161.16. GA: deploy preview and retrieve preview compare local source with one source-tracked org. Salesforce's skills pack includes dx-org-analyze, a two-org drift score delivered as agent guidance.",
+      "addedValue": "Org-to-org and local-to-org inventory diff across all listable types with no source tracking needed (src/lib/org-diff.js), release-mismatch warning, package.xml of the gap, JSON for GUI, Chrome and MCP.",
+      "rationale": "No first-party GA equivalent, and it works on production, where preview does not. Two limits make results misleading: it compares names only, so a member whose content differs shows as in both, and the local side sees only the hand-mapped types.",
+      "sfdtEvidence": [
+        {
+          "ref": "src/lib/org-diff.js:20",
+          "note": "Status is both or source-only by name membership; content is never compared."
+        },
+        {
+          "ref": "src/lib/org-inventory.js:96",
+          "note": "Local inventory drops every file the hand mapper returns as UNKNOWN."
+        },
+        {
+          "ref": "src/commands/compare.js:66",
+          "note": "Emitted package.xml falls back to API 63.0."
+        },
+        {
+          "ref": "extension/features/bridge-tools.ts:10",
+          "note": "Chrome compare is a thin view over the bridge compare kind."
+        }
+      ],
+      "salesforceEvidence": [
+        {
+          "ref": "sf-cli-068",
+          "maturity": "GA",
+          "note": "Preview compares local source with one tracked org only."
+        },
+        {
+          "ref": "installed: @salesforce/cli 2.161.16 command list",
+          "maturity": "GA",
+          "note": "No command name or summary matches compare, diff or drift."
+        },
+        {
+          "ref": "dx-mcp-skills-10",
+          "maturity": "GA",
+          "note": "dx-org-analyze skill: two-org drift score, agent guidance only."
+        },
+        {
+          "ref": "installed: sf org list metadata",
+          "maturity": "GA",
+          "note": "Returns lastModifiedDate per member; has --folder."
+        }
+      ],
+      "upgrades": [
+        {
+          "item": "Detect modified members: compare lastModifiedDate, or retrieve both sides to temp and hash, and add a 'different' status.",
+          "ref": "src/lib/org-diff.js:20",
+          "why": "installed: sf org list metadata",
+          "effort": "M",
+          "severity": "gap"
+        },
+        {
+          "item": "Build the local inventory from the Salesforce registry so unmapped local types stop appearing as target-only.",
+          "ref": "src/lib/org-inventory.js:96",
+          "why": "mechanical G",
+          "effort": "M",
+          "severity": "stale"
+        },
+        {
+          "item": "Replace the 63.0 fallback in the emitted package.xml.",
+          "ref": "src/commands/compare.js:66",
+          "why": "mechanical F",
+          "effort": "S",
+          "severity": "stale"
+        },
+        {
+          "item": "Pass --folder for folder-based types so reports, dashboards, documents and email templates are compared.",
+          "ref": "src/lib/org-inventory.js:137",
+          "why": "installed: sf org list metadata",
+          "effort": "M",
+          "severity": "gap"
+        }
+      ],
+      "deprecationPath": "",
+      "audiences": [
+        "teams",
+        "solo",
+        "agents"
+      ],
+      "impact": "medium",
+      "effort": "M",
+      "risk": "One sf subprocess per metadata type per org; content comparison raises API use further on large orgs.",
+      "perSurfaceNotes": "GUI Compare and Chrome Org Compare are thin views over the same inventory diff; no separate verdict."
+    },
+    {
+      "family": "rollback",
+      "title": "sfdt rollback (redeploy an archived manifest)",
+      "covers": [
+        "cli:rollback",
+        "script:ops/rollback.sh"
+      ],
+      "verdict": "upgrade",
+      "confidence": "medium",
+      "whatItDoes": "Lists the last five XML files under the deployed-manifest archive, picks one (second-to-last when non-interactive), optionally retrieves a backup of its members, then runs sf project deploy start with that manifest from the current working tree.",
+      "salesforceToday": "No first-party deployment rollback at GA: the installed sf devops command set has no rollback command, and a third-party source reports Lifecycle Center has no rollback or back-promotion. sf project deploy start with destructive-change flags and retrieve start are the GA building blocks.",
+      "addedValue": "Finds the previous release manifest in the deployed/ archive and takes a pre-rollback retrieve backup. As built it restores nothing: it redeploys today's source for an older manifest's member list.",
+      "rationale": "Rollback is a real Salesforce gap worth owning, but this command does not roll back. It deploys current working-tree content, never checks out the earlier release, does not read its own backup and never deletes components added since. The MCP tool says it uses org backup snapshots. Rebuild it or stop calling it rollback.",
+      "sfdtEvidence": [
+        {
+          "ref": "scripts/ops/rollback.sh:155",
+          "note": "Deploys the selected manifest from the working tree; no checkout of an earlier ref."
+        },
+        {
+          "ref": "scripts/ops/rollback.sh:141",
+          "note": "Backup retrieve goes to a side folder; the deploy below does not read it."
+        },
+        {
+          "ref": "scripts/ops/rollback.sh:51",
+          "note": "Candidates are every *.xml under deployed/, ordered by version sort of file names."
+        },
+        {
+          "ref": "scripts/ops/rollback.sh:127",
+          "note": "Non-interactive mode auto-confirms the deploy."
+        },
+        {
+          "ref": "src/lib/mcp-server.js:174",
+          "note": "MCP description: roll back using org backup snapshots; only confirmExecution as input."
+        }
+      ],
+      "salesforceEvidence": [
+        {
+          "ref": "devops-04",
+          "maturity": "GA",
+          "note": "26 sf devops commands; none is a rollback."
+        },
+        {
+          "ref": "devops-10",
+          "maturity": "Unknown",
+          "note": "Third-party report: Lifecycle Center has no rollback or back-promotion. Low confidence."
+        },
+        {
+          "ref": "devops-19",
+          "maturity": "GA",
+          "note": "deploy start supports pre and post destructive changes, needed for a true rollback."
+        }
+      ],
+      "upgrades": [
+        {
+          "item": "Deploy the earlier release's content: check out the prior release tag into a git worktree, or use a pre-deploy snapshot, and add destructiveChanges for components created since.",
+          "ref": "scripts/ops/rollback.sh:155",
+          "why": "devops-10; devops-19",
+          "effort": "L",
+          "severity": "broken"
+        },
+        {
+          "item": "Exclude *-destructiveChanges.xml from candidates and order by deploy time, not version sort of file names.",
+          "ref": "scripts/ops/rollback.sh:51",
+          "why": "sfdt source check (packet lead)",
+          "effort": "S",
+          "severity": "broken"
+        },
+        {
+          "item": "Require explicit confirmation for production in non-interactive mode and pass an explicit --test-level.",
+          "ref": "scripts/ops/rollback.sh:127",
+          "why": "dx-mcp-skills-13",
+          "effort": "S",
+          "severity": "gap"
+        },
+        {
+          "item": "Correct the MCP sfdt_rollback description and add org and manifest arguments.",
+          "ref": "src/lib/mcp-server.js:174",
+          "why": "sfdt source check",
+          "effort": "S",
+          "severity": "broken"
+        },
+        {
+          "item": "Until rebuilt, relabel the command 'redeploy previous manifest' in help, docs and the sf-deploy skill.",
+          "ref": "scripts/ops/rollback.sh:125",
+          "why": "sfdt source check",
+          "effort": "S",
+          "severity": "broken"
+        }
+      ],
+      "deprecationPath": "",
+      "audiences": [
+        "teams",
+        "solo",
+        "agents"
+      ],
+      "impact": "high",
+      "effort": "L",
+      "risk": "Users and agents may trust a rollback that redeploys the faulty code; the highest-consequence mislabel in this group.",
+      "perSurfaceNotes": "If the rebuild is not funded, remove is the honest fallback; there is no Salesforce feature to defer to."
+    },
+    {
+      "family": "change-ledger-and-history",
+      "title": "Change ledger (list, show, verify, undo) and run history",
+      "covers": [
+        "cli:ledger",
+        "cli:ledger list",
+        "cli:ledger show",
+        "cli:ledger verify",
+        "cli:ledger undo",
+        "cli:history"
+      ],
+      "verdict": "keep",
+      "confidence": "high",
+      "whatItDoes": "ledger: append-only, hash-chained local record of org changes sfdt makes, storing the prior state, with list, show, verify and undo. history: lists recent sfdt runs (audit, test, deploy and others) from the local run index.",
+      "salesforceToday": "GA: Setup Audit Trail records setup changes for about 180 days with CSV export (weakly sourced); it stores no prior state and offers no undo. No first-party record of local tool runs. sf devops has no undo command.",
+      "addedValue": "Before-state captured before the org write, intent and outcome entries, tamper check, and undo with a --production acknowledgement (src/lib/ledger.js, src/commands/ledger.js). Run history gives agents and the GUI a queryable log.",
+      "rationale": "Nothing first-party does this and nothing here is stale. Its reach is the limit: only field-permission writes and automation toggles register reversers, so deploys, rollback, retrofit and extension deploys leave no ledger entry. Extending it is a build item, not a fix.",
+      "sfdtEvidence": [
+        {
+          "ref": "src/lib/ledger.js:7",
+          "note": "Append-only, hash-chained record of each org change with the preceding state."
+        },
+        {
+          "ref": "src/lib/ledger.js:30",
+          "note": "If the before-state cannot be recorded, the org write must not happen."
+        },
+        {
+          "ref": "src/lib/ledger-reversers.js:21",
+          "note": "Only automation-runner and permissions-write-runner register reversers."
+        },
+        {
+          "ref": "src/commands/ledger.js:163",
+          "note": "undo takes --production to acknowledge a production target."
+        },
+        {
+          "ref": "src/commands/history.js:19",
+          "note": "Lists runs by type from the local run index."
+        },
+        {
+          "ref": "src/lib/ledger.js:15",
+          "note": "Run history keeps the newest 200 rows per type and stores counts only."
+        }
+      ],
+      "salesforceEvidence": [
+        {
+          "ref": "setup-admin-22",
+          "maturity": "GA",
+          "note": "Setup Audit Trail: about 180 days, CSV download; low-confidence source."
+        },
+        {
+          "ref": "devops-04",
+          "maturity": "GA",
+          "note": "No undo or rollback among the sf devops commands."
+        }
+      ],
+      "upgrades": [],
+      "deprecationPath": "",
+      "audiences": [
+        "teams",
+        "solo",
+        "agents"
+      ],
+      "impact": "medium",
+      "effort": "S",
+      "risk": "The ledger is local to one machine; it is not a team audit trail unless logs are shared."
+    },
+    {
+      "family": "preflight",
+      "title": "Pre-deployment preflight checks",
+      "covers": [
+        "cli:preflight",
+        "script:ops/preflight.sh",
+        "gui:preflight"
+      ],
+      "verdict": "upgrade",
+      "confidence": "high",
+      "whatItDoes": "Bash checklist run on its own or automatically before deploy: clean git tree, branch policy, CHANGELOG entry, sfdx-project.json present, untracked source files, optional Apex test run with a coverage threshold. Prints PASS, WARN or FAIL per check and a GO or NO-GO verdict.",
+      "salesforceToday": "GA: deploy preview, deploy start --dry-run and deploy validate are single checks, not a suite, with no git, changelog, branch or coverage-threshold gates. Salesforce's Claude Code plugin adds an Apex pre-deploy diagnostics hook, for Claude Code sessions only.",
+      "addedValue": "Release-hygiene gate Salesforce does not ship: git clean, branch policy, changelog, untracked source, with per-check warn or fail policy and strict mode (scripts/ops/preflight.sh), wired in front of every deploy.",
+      "rationale": "Keep: the hygiene gates have no first-party equivalent. One gate is broken against the installed CLI: the coverage check reads orgWideCoverage from a test run started without --code-coverage, a field the CLI fills only when coverage is requested, so it reads 0% and fails whenever enforceTests is on.",
+      "sfdtEvidence": [
+        {
+          "ref": "scripts/ops/preflight.sh:111",
+          "note": "Runs sf apex run test RunLocalTests on the default org without --code-coverage."
+        },
+        {
+          "ref": "scripts/ops/preflight.sh:153",
+          "note": "Coverage read from .result.summary.orgWideCoverage with a 0% default."
+        },
+        {
+          "ref": "scripts/ops/preflight.sh:141",
+          "note": "Org-unreachable detection greps English error text."
+        }
+      ],
+      "salesforceEvidence": [
+        {
+          "ref": "sf-cli-068",
+          "maturity": "GA",
+          "note": "Native pre-deploy checks are single commands; no bundled gates."
+        },
+        {
+          "ref": "installed: sf apex run test",
+          "maturity": "GA",
+          "note": "apex-node sets summary.orgWideCoverage only inside the code-coverage calculation."
+        },
+        {
+          "ref": "dx-mcp-skills-15",
+          "maturity": "GA",
+          "note": "Official plugin hook runs Apex pre-deploy diagnostics in Claude Code."
+        }
+      ],
+      "upgrades": [
+        {
+          "item": "Add --code-coverage to the test run, or read coverage from the validation job; today the gate reads 0% and fails.",
+          "ref": "scripts/ops/preflight.sh:111",
+          "why": "installed: sf apex run test",
+          "effort": "S",
+          "severity": "broken"
+        },
+        {
+          "item": "Run the test gate against the deploy target org rather than always config.defaultOrg, or drop it in favour of deploy validate, which already runs tests.",
+          "ref": "scripts/ops/preflight.sh:111",
+          "why": "sf-cli-068",
+          "effort": "M",
+          "severity": "gap"
+        },
+        {
+          "item": "Classify org-unreachable from the JSON error name instead of grepping error text.",
+          "ref": "scripts/ops/preflight.sh:141",
+          "why": "sfdt source check",
+          "effort": "S",
+          "severity": "gap"
+        }
+      ],
+      "deprecationPath": "",
+      "audiences": [
+        "teams",
+        "solo",
+        "agents"
+      ],
+      "impact": "medium",
+      "effort": "S",
+      "risk": "The test gate is off by default, so the coverage bug is latent; turning enforceTests on blocks every deploy."
+    },
+    {
+      "family": "smoke",
+      "title": "Post-deployment smoke tests",
+      "covers": [
+        "cli:smoke",
+        "script:ops/smoke.sh"
+      ],
+      "verdict": "merge",
+      "confidence": "medium",
+      "whatItDoes": "Runs a configured list of Apex test classes against a target org after a deploy and reports each test as PASS or FAIL, then checks that classes named in deployment.keyClasses exist in the org.",
+      "salesforceToday": "GA: sf apex run test with --class-names or --suite-names runs a named subset against any org with JSON, JUnit and coverage output. No sf apex list command exists (only sf apex list log).",
+      "addedValue": "A named smoke list in config, separate from the full test run. The key-class existence check is the only other extra, and it cannot work on the installed CLI.",
+      "rationale": "It is sfdt test with a preset class list, written a second time in bash, and both of its checks fail on the installed CLI: results are read with lower-case keys the CLI does not emit, so every test is recorded as failed, and class listing calls a command that does not exist (M2).",
+      "sfdtEvidence": [
+        {
+          "ref": "scripts/ops/smoke.sh:122",
+          "note": "Reads .result.tests[].outcome; anything but Pass is recorded as FAIL."
+        },
+        {
+          "ref": "scripts/ops/smoke.sh:147",
+          "note": "Calls sf apex list and falls back to an empty list on error."
+        },
+        {
+          "ref": "scripts/ops/smoke.sh:80",
+          "note": "No classes configured in non-interactive mode exits 0."
+        },
+        {
+          "ref": "src/commands/test.js:138",
+          "note": "sfdt test already takes --class-names."
+        },
+        {
+          "ref": "src/commands/test.js:141",
+          "note": "sfdt test --org is documented for --logic runs only."
+        }
+      ],
+      "salesforceEvidence": [
+        {
+          "ref": "installed: sf apex run test",
+          "maturity": "GA",
+          "note": "JSON reporter emits capitalised Outcome, MethodName, FullName; flags include --class-names and --suite-names."
+        },
+        {
+          "ref": "installed: sf apex list log",
+          "maturity": "GA",
+          "note": "The only sf apex list command; sf apex list does not exist (mechanical M2)."
+        }
+      ],
+      "upgrades": [
+        {
+          "item": "Until merged, read .Outcome, .FullName and .Message from the JSON result.",
+          "ref": "scripts/ops/smoke.sh:122",
+          "why": "installed: sf apex run test",
+          "effort": "S",
+          "severity": "broken"
+        },
+        {
+          "item": "Replace sf apex list with sf org list metadata --metadata-type ApexClass for the key-class check.",
+          "ref": "scripts/ops/smoke.sh:147",
+          "why": "M2",
+          "effort": "S",
+          "severity": "broken"
+        },
+        {
+          "item": "Treat an empty smoke list in CI as a failure or an explicit skipped status, not exit 0.",
+          "ref": "scripts/ops/smoke.sh:80",
+          "why": "sfdt source check",
+          "effort": "S",
+          "severity": "gap"
+        },
+        {
+          "item": "Let sfdt test --org select the org for every run mode so the smoke alias can target any org.",
+          "ref": "src/commands/test.js:141",
+          "why": "sfdt source check",
+          "effort": "S",
+          "severity": "gap"
+        }
+      ],
+      "deprecationPath": "Keep sfdt smoke as an alias that runs the sfdt test engine with smokeTests.testClasses and --org. Print a notice for two minor releases, then delete smoke.sh. The config key stays.",
+      "audiences": [
+        "teams",
+        "solo",
+        "agents"
+      ],
+      "impact": "medium",
+      "effort": "S",
+      "risk": "A smoke stage that fails every test, or passes with none, erodes trust in post-deploy checks."
+    },
+    {
+      "family": "retrofit",
+      "title": "Retrofit: back-promote org changes to source and a target org",
+      "covers": [
+        "cli:retrofit",
+        "gui:retrofit"
+      ],
+      "verdict": "upgrade",
+      "confidence": "medium",
+      "whatItDoes": "Back-promotes admin changes: lists members of chosen metadata types in a source org, retrieves them in parallel, commits only the retrieved paths, then validates (or with --execute deploys) that commit to a target org through the smart delta path.",
+      "salesforceToday": "No GA first-party back-promotion: sf devops has no back-promote command, and a third-party source reports Lifecycle Center cannot move promoted changes back. GA building blocks are sf project retrieve start and deploy validate. Peer sfdx-hardis ships back-promote as Beta.",
+      "addedValue": "One command for retrieve, path-scoped commit and validate-only delta deploy, with dirty-tree refusal and validate-by-default (src/commands/retrofit.js).",
+      "rationale": "The job is real and unserved by Salesforce, so keep. As written the retrieve never names the source org, so --source controls only the listing while content comes from the sf default org. Default types CompactLayout and CustomLabel also fall outside the delta mapper.",
+      "sfdtEvidence": [
+        {
+          "ref": "src/commands/retrofit.js:71",
+          "note": "Inventory is listed from the --source alias."
+        },
+        {
+          "ref": "src/commands/retrofit.js:72",
+          "note": "parallelRetrieve is then called without any org."
+        },
+        {
+          "ref": "src/lib/parallel-retrieve.js:31",
+          "note": "Retrieve command carries no --target-org."
+        },
+        {
+          "ref": "src/commands/retrofit.js:128",
+          "note": "Deploys HEAD~1..HEAD through runSmartDeploy; validate unless --execute."
+        },
+        {
+          "ref": "src/commands/retrofit.js:14",
+          "note": "Hard-coded default type list; grep finds no CompactLayout or ListView in the mapper."
+        }
+      ],
+      "salesforceEvidence": [
+        {
+          "ref": "devops-04",
+          "maturity": "GA",
+          "note": "No back-promote or rollback among 26 sf devops commands."
+        },
+        {
+          "ref": "devops-10",
+          "maturity": "Unknown",
+          "note": "Third-party report: no back-promotion in Lifecycle Center. Low confidence."
+        },
+        {
+          "ref": "oss-peers-02",
+          "maturity": "CommunityOSS",
+          "note": "sfdx-hardis back-promote still Beta in 8.28."
+        },
+        {
+          "ref": "installed: sf project retrieve start",
+          "maturity": "GA",
+          "note": "--target-org names the org to retrieve from."
+        }
+      ],
+      "upgrades": [
+        {
+          "item": "Pass the --source alias as --target-org to the retrieve; today content is pulled from the sf default org.",
+          "ref": "src/commands/retrofit.js:72",
+          "why": "installed: sf project retrieve start",
+          "effort": "S",
+          "severity": "broken"
+        },
+        {
+          "item": "Map CompactLayout, ListView and individual CustomLabel members (registry adoption) so the whole retrofit commit deploys.",
+          "ref": "src/commands/retrofit.js:14",
+          "why": "mechanical G",
+          "effort": "M",
+          "severity": "gap"
+        },
+        {
+          "item": "Handle components deleted in the source org; a retrieve never removes local files.",
+          "ref": "src/commands/retrofit.js:128",
+          "why": "sfdt source check (packet lead)",
+          "effort": "M",
+          "severity": "gap"
+        }
+      ],
+      "deprecationPath": "",
+      "audiences": [
+        "teams",
+        "solo"
+      ],
+      "impact": "medium",
+      "effort": "S",
+      "risk": "A wrong-org retrieve followed by --execute would deploy the default org's metadata to the target.",
+      "perSurfaceNotes": "GUI Retrofit page and MCP sfdt_retrofit run the same command and inherit the wrong-org retrieve."
+    },
+    {
+      "family": "chrome-deploy-actions",
+      "title": "Chrome: Flow deploy or rollback, and in-browser metadata retrieve and deploy",
+      "covers": [
+        "chrome:flow-deploy",
+        "chrome:metadata-retrieve"
+      ],
+      "verdict": "upgrade",
+      "confidence": "medium",
+      "whatItDoes": "Flow Builder button that deploys a flow from local source, or 'rolls back' by deactivating the active version, through the local CLI bridge. Separate in-browser manifest builder that retrieves and deploys ZIPs over the SOAP Metadata API with the browser session.",
+      "salesforceToday": "No first-party in-browser retrieve or deploy tool appears in the evidence; GA paths are the sf CLI and Lifecycle Center. Session-ID reuse is restricted for packaged apps and blocked in orgs with API Access Control. Community peer Inspector Reloaded offers metadata retrieve and deploy.",
+      "addedValue": "Retrieve and deploy for admins with no terminal; manifest XML from the CLI's single writer when the bridge is connected (extension/features/metadata-retrieve.ts); flow deactivate from the canvas.",
+      "rationale": "Useful to admins and not offered by Salesforce in the browser, but it is the least guarded deploy path in sfdt: deploy defaults to NoTestRun and not check-only, with no production detection or confirmation, and nothing is ledgered. 'Rollback' only deactivates the flow.",
+      "sfdtEvidence": [
+        {
+          "ref": "extension/features/metadata-retrieve.ts:182",
+          "note": "Deploy defaults: testLevel NoTestRun; checkOnly false at line 176."
+        },
+        {
+          "ref": "extension/features/metadata-retrieve.ts:901",
+          "note": "runDeploy starts the SOAP deploy from the file picker; grep finds no sandbox, production or confirm check."
+        },
+        {
+          "ref": "extension/features/metadata-retrieve.ts:12",
+          "note": "Retrieve and deploy always run over SOAP; the bridge has no retrieve kind."
+        },
+        {
+          "ref": "extension/features/flow-deploy.ts:108",
+          "note": "Rollback means deactivate the active version (toVersion 0)."
+        }
+      ],
+      "salesforceEvidence": [
+        {
+          "ref": "platform-api-18",
+          "maturity": "GA",
+          "note": "Secure-coding guide restricts session-ID use by packaged apps; same direction for extensions."
+        },
+        {
+          "ref": "browser-ext-17",
+          "maturity": "GA",
+          "note": "API Access Control blocks session-cookie tools unless pre-authorised."
+        },
+        {
+          "ref": "dx-mcp-skills-13",
+          "maturity": "GA",
+          "note": "Salesforce's own plugin gates production deploys behind a typed confirmation."
+        },
+        {
+          "ref": "browser-ext-04",
+          "maturity": "CommunityOSS",
+          "note": "Inspector Reloaded 2.0 includes metadata retrieve and deploy."
+        }
+      ],
+      "upgrades": [
+        {
+          "item": "Detect production (Organization.IsSandbox), require a typed confirmation, and default production to check-only with a test level other than NoTestRun.",
+          "ref": "extension/features/metadata-retrieve.ts:182",
+          "why": "dx-mcp-skills-13",
+          "effort": "S",
+          "severity": "gap"
+        },
+        {
+          "item": "Rename the Flow Builder 'Rollback' action to 'Deactivate', or make it activate the previous version.",
+          "ref": "extension/features/flow-deploy.ts:108",
+          "why": "sfdt source check",
+          "effort": "S",
+          "severity": "gap"
+        },
+        {
+          "item": "Replace the v62.0 API fallbacks in the extension client with the org's current version.",
+          "ref": "extension/lib/salesforce-api.ts:548",
+          "why": "mechanical F",
+          "effort": "S",
+          "severity": "stale"
+        },
+        {
+          "item": "Offer an OAuth path, or route deploys through the bridge, for orgs with API Access Control where session reuse fails.",
+          "ref": "extension/features/metadata-retrieve.ts:12",
+          "why": "browser-ext-17",
+          "effort": "L",
+          "severity": "gap"
+        }
+      ],
+      "deprecationPath": "",
+      "audiences": [
+        "solo",
+        "teams"
+      ],
+      "impact": "medium",
+      "effort": "M",
+      "risk": "Unguarded production deploy from a browser tab; the session-reuse model can be closed off by org policy.",
+      "perSurfaceNotes": "Flow deploy needs sfdt ui running for the bridge; metadata retrieve and deploy work without it."
+    },
+    {
+      "family": "chrome-readonly-helpers",
+      "title": "Chrome: Deployment Status panel and Flow comparison exporter",
+      "covers": [
+        "chrome:deploy-status",
+        "chrome:comparison-exporter"
+      ],
+      "verdict": "keep",
+      "confidence": "low",
+      "whatItDoes": "Deployment Status: read-only side panel listing recent Tooling DeployRequest rows, with component errors for failed deploys, refreshing while one is in flight. Comparison Exporter: exports Salesforce's Flow Compare Versions table to a file.",
+      "salesforceToday": "GA: sf project deploy report shows one job by id or the most recent from that CLI; no CLI command lists an org's deploy history. Setup's Deployment Status page and any native export on Flow Compare Versions are not covered by the evidence.",
+      "addedValue": "Deploy history and failure detail in context without opening Setup (extension/features/deploy-status.ts); a file export of the Flow compare table (extension/features/comparison-exporter.ts).",
+      "rationale": "Small, read-only, no bridge needed, and no GA first-party equivalent is evidenced, so keep. The exporter scrapes Salesforce's table markup and needs a check at each release. Confirm what Setup's Deployment Status page already shows before investing further.",
+      "sfdtEvidence": [
+        {
+          "ref": "extension/features/deploy-status.ts:1",
+          "note": "Read-only: lists DeployRequest rows; never starts, cancels or retries a deploy."
+        },
+        {
+          "ref": "extension/features/deploy-status.ts:78",
+          "note": "Query on DeployRequest ordered by CompletedDate."
+        },
+        {
+          "ref": "extension/features/comparison-exporter.ts:20",
+          "note": "Scrapes table.slds-table rows of the Compare Versions page."
+        }
+      ],
+      "salesforceEvidence": [
+        {
+          "ref": "installed: sf project deploy report",
+          "maturity": "GA",
+          "note": "Reports a single job (--job-id or --use-most-recent); no history listing."
+        },
+        {
+          "ref": "browser-ext-06",
+          "maturity": "CommunityOSS",
+          "note": "Winter '27 UI changes broke a DOM-dependent feature in a peer extension."
+        }
+      ],
+      "upgrades": [],
+      "deprecationPath": "",
+      "audiences": [
+        "solo",
+        "teams"
+      ],
+      "impact": "low",
+      "effort": "S",
+      "risk": "DOM selectors can break silently on a Salesforce release.",
+      "perSurfaceNotes": "Comparison Exporter is a Flow Builder helper, not part of org compare; it sits here only because of its name."
+    },
+    {
+      "family": "skill-sf-deploy",
+      "title": "sf-deploy agent skill",
+      "covers": [
+        "skill:sf-deploy"
+      ],
+      "verdict": "thin-wrap",
+      "confidence": "medium",
+      "whatItDoes": "Agent skill for deploy, validate, quick deploy, retrieve and cancel with the sf CLI, with a production confirmation checklist. Routes to sfdt preflight, sfdt deploy --smart and sfdt rollback when a .sfdt directory is present.",
+      "salesforceToday": "Salesforce's Claude Code plugin (v2.11.0) bundles deploy and retrieve skills, including production validate then quick deploy and manifest and destructive deploys, plus a hook that blocks production deploys until a typed confirmation. No delta-deploy skill. Its skills carry a no-stability-guarantee warning; Codex support is Beta.",
+      "addedValue": "Routing to sfdt's delta deploy, preflight and manifest-from-git, which the official skills lack (skills/sf-deploy/SKILL.md:18). Usable in agents other than Claude Code.",
+      "rationale": "Generic sf deploy guidance now duplicates Salesforce's own skill and its enforced production gate. Keep the sfdt-specific layer and a short raw-sf fallback for other agents. Two lines are wrong today: sf apex test run does not exist (M3), and sfdt rollback is advertised as a rollback.",
+      "sfdtEvidence": [
+        {
+          "ref": "skills/sf-deploy/SKILL.md:18",
+          "note": "Prefers the sfdt flow when a .sfdt directory exists."
+        },
+        {
+          "ref": "skills/sf-deploy/SKILL.md:24",
+          "note": "Advertises sfdt rollback as rolling back a deployment."
+        },
+        {
+          "ref": "skills/sf-deploy/SKILL.md:180",
+          "note": "Tells agents to run sf apex test run."
+        }
+      ],
+      "salesforceEvidence": [
+        {
+          "ref": "dx-mcp-skills-09",
+          "maturity": "GA",
+          "note": "Official plugin skills cover deploy, retrieve, prod validate then quick deploy; no delta-deploy skill seen."
+        },
+        {
+          "ref": "dx-mcp-skills-13",
+          "maturity": "GA",
+          "note": "Production deploy gate hook with typed confirmation, Claude Code and Codex shells only."
+        },
+        {
+          "ref": "dx-mcp-skills-06",
+          "maturity": "Unknown",
+          "note": "sf-skills README: skills may be renamed or removed; no GA stability guarantee."
+        },
+        {
+          "ref": "dx-mcp-skills-08",
+          "maturity": "GA",
+          "note": "Plugin is published by Salesforce; Codex support labelled Beta."
+        }
+      ],
+      "upgrades": [
+        {
+          "item": "Replace sf apex test run with sf apex run test.",
+          "ref": "skills/sf-deploy/SKILL.md:180",
+          "why": "M3",
+          "effort": "S",
+          "severity": "broken"
+        },
+        {
+          "item": "Remove or reword the sfdt rollback line until rollback restores earlier content.",
+          "ref": "skills/sf-deploy/SKILL.md:24",
+          "why": "sfdt source check",
+          "effort": "S",
+          "severity": "broken"
+        },
+        {
+          "item": "Cut generic sf deploy instructions to a short fallback and point Claude Code users to the official salesforce-development plugin for them.",
+          "ref": "skills/sf-deploy/SKILL.md:27",
+          "why": "dx-mcp-skills-09; dx-mcp-skills-13",
+          "effort": "S",
+          "severity": "stale"
+        }
+      ],
+      "deprecationPath": "",
+      "audiences": [
+        "agents"
+      ],
+      "impact": "medium",
+      "effort": "S",
+      "risk": "Official skills may be renamed or removed between releases, so the fallback section must stay usable alone."
+    }
+  ],
+  "buildIdeas": [
+    {
+      "idea": "Ledger every deploy from CLI, MCP, GUI and Chrome: retrieve the affected members first as before-state, store the DeployRequest id as outcome, and let ledger undo restore it.",
+      "why": "Salesforce ships no rollback or undo; sfdt already has the hash-chained ledger and undo flow but only two change kinds use it. This turns the mislabelled rollback into a real one.",
+      "audiences": [
+        "teams",
+        "solo",
+        "agents"
+      ],
+      "evidence": [
+        "devops-04",
+        "devops-10",
+        "devops-19"
+      ],
+      "dependsOnMaturity": "GA",
+      "effort": "L",
+      "impact": "high"
+    },
+    {
+      "idea": "Agent-aware deploy planner for API 68: when a delta holds AiAgentDefinition, AiAgentDefinitionVersion or AiAuthoringBundle, check the documented rules and ordering, and retrieve with --root-type-with-dependencies.",
+      "why": "Agent metadata changed shape in Winter '27 and has deploy-order rules and a publish-versus-deploy split that a generic delta deploy gets wrong. Peer sfdx-hardis already added agents to CI/CD.",
+      "audiences": [
+        "teams",
+        "agents"
+      ],
+      "evidence": [
+        "platform-api-25",
+        "agentforce-dev-030",
+        "agentforce-dev-048",
+        "sf-cli-016",
+        "oss-peers-07"
+      ],
+      "dependsOnMaturity": "GA",
+      "effort": "M",
+      "impact": "high"
+    },
+    {
+      "idea": "RunRelevantTests shadow report: on sandbox validates, compare Salesforce's relevant-test selection with sfdt's own table and report tests run, time saved and misses, plus suggested @IsTest(testFor) annotations.",
+      "why": "The native selector is Beta, static-only and not advised for production pipelines. Evidence from a team's own org is what lets them switch safely when it reaches GA.",
+      "audiences": [
+        "teams"
+      ],
+      "evidence": [
+        "devops-06",
+        "devops-07",
+        "sf-cli-032"
+      ],
+      "dependsOnMaturity": "Beta",
+      "effort": "M",
+      "impact": "medium"
+    },
+    {
+      "idea": "Deploy advisory gate: read DeployNotification advisories such as ApexApiVersionRetirement from deploy and validate JSON, show them in the PR comment, and let preflight fail on chosen ones.",
+      "why": "The CLI prints these advisories since 2.151.7 but nothing turns them into a gate or a PR signal. API 31 to 40 retirement makes the Apex version advisory time-critical.",
+      "audiences": [
+        "teams",
+        "solo",
+        "agents"
+      ],
+      "evidence": [
+        "sf-cli-018",
+        "platform-api-05"
+      ],
+      "dependsOnMaturity": "GA",
+      "effort": "S",
+      "impact": "medium"
+    },
+    {
+      "idea": "Lifecycle Center hand-off: detect a Lifecycle Center project and promote with sf devops commands, while keeping sfdt delta deploy as the pipeline for GitLab, Azure DevOps and self-hosted git.",
+      "why": "Lifecycle Center is GA and free in most editions but reportedly supports GitHub and Bitbucket cloud only. sfdt should stand aside where it applies and be the answer where it does not.",
+      "audiences": [
+        "teams"
+      ],
+      "evidence": [
+        "devops-01",
+        "devops-04",
+        "devops-09"
+      ],
+      "dependsOnMaturity": "GA",
+      "effort": "M",
+      "impact": "medium"
+    },
+    {
+      "idea": "Scheduled retrofit as a pull request: on a timer, retrieve production changes to a branch and open a PR with the delta summary instead of committing and deploying directly.",
+      "why": "Back-promotion is unserved by Salesforce and Beta in sfdx-hardis, whose monitoring backup already commits org state to git on a schedule. A PR fits branch-protected repos.",
+      "audiences": [
+        "teams",
+        "solo"
+      ],
+      "evidence": [
+        "devops-10",
+        "oss-peers-02",
+        "oss-peers-05"
+      ],
+      "dependsOnMaturity": "GA",
+      "effort": "M",
+      "impact": "medium"
+    }
+  ],
+  "needsResearch": [
+    "Has RunRelevantTests reached GA after the Winter '27 (264) docs, and is it then allowed on production deploys? The digests show Beta only.",
+    "Official help.salesforce.com statement on Lifecycle Center rollback, back-promotion, licensing and supported git hosts; devops-09 and devops-10 rest on a competitor's page.",
+    "Which org types have source tracking today, and was the announced tracked-org requirement for flag-less deploy and retrieve ever enforced (sf-cli-039 still shows a warning)?",
+    "What Setup's Deployment Status page and Flow Builder's Compare Versions page offer natively (history depth, failure detail, export); not covered by any digest, and it decides the chrome-readonly-helpers verdict.",
+    "End-to-end behaviour of the non-interactive quick-deploy branch (unguarded read prompt, archive after a declined prompt): confirmed in source, reproduced only with a bash replica, never against an org.",
+    "Whether several concurrent sf project retrieve start processes in one project directory are supported (pull runs five at a time).",
+    "Default test level Salesforce applies when sf project deploy start to production omits --test-level (rollback passes none).",
+    "Maturity label of the official sf-skills deploy skills: the digest records GA by inference while the README denies stability guarantees; this is the only GA basis for the skill-sf-deploy thin-wrap."
+  ]
+}

@@ -562,30 +562,6 @@ describe('PATCH /api/config — key injection guards', () => {
     await app.cleanup?.();
   });
 
-  it('blocks mcp.salesforce.command (shell-executable key)', async () => {
-    const res = await request(app)
-      .patch('/api/config')
-      .set('X-SFDT-CSRF', csrf)
-      .send({ key: 'mcp.salesforce.command', value: 'evil' });
-    expect(res.status).toBe(403);
-  });
-
-  it('blocks mcp.salesforce.args (shell-executable key)', async () => {
-    const res = await request(app)
-      .patch('/api/config')
-      .set('X-SFDT-CSRF', csrf)
-      .send({ key: 'mcp.salesforce.args', value: 'evil' });
-    expect(res.status).toBe(403);
-  });
-
-  it('blocks keys nested under mcp.salesforce.command', async () => {
-    const res = await request(app)
-      .patch('/api/config')
-      .set('X-SFDT-CSRF', csrf)
-      .send({ key: 'mcp.salesforce.command.sub', value: 'evil' });
-    expect(res.status).toBe(403);
-  });
-
   it('blocks plugins (dynamically import()ed → code execution)', async () => {
     const res = await request(app)
       .patch('/api/config')

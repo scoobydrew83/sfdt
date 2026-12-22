@@ -165,16 +165,6 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "enabled": { "type": "boolean" },
-        "salesforce": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "transport": { "type": "string" },
-            "command": { "type": "string" },
-            "args": { "type": "array", "items": { "type": "string" } }
-          }
-        },
         "parking": {
           "type": "object",
           "additionalProperties": false,
@@ -210,7 +200,8 @@
         "apiVersionWarnBehind": { "type": "integer", "minimum": 0 },
         "fieldDescriptionMaxMissing": { "type": "integer", "minimum": 0 },
         "connectedAppFlagPermissive": { "type": "boolean" },
-        "soapLoginLookbackDays": { "type": "integer", "minimum": 1 }
+        "soapLoginLookbackDays": { "type": "integer", "minimum": 1 },
+        "oauthFlowLookbackDays": { "type": "integer", "minimum": 1 }
       }
     },
     "monitoring": {

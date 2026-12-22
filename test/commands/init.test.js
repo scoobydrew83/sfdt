@@ -106,6 +106,36 @@ beforeEach(() => {
 });
 
 describe('init command', () => {
+  it('U180: does not ask the DevOps Center MCP question and writes no mcp.enabled or mcp.salesforce', async () => {
+    const realTemplate = JSON.parse(
+      (await import('fs')).readFileSync(
+        path.join(process.cwd(), 'src/templates/sfdt.config.json'),
+        'utf8',
+      ),
+    );
+    fs.readJson.mockImplementation((filePath) =>
+      filePath.endsWith('sfdt.config.json')
+        ? Promise.resolve(realTemplate)
+        : Promise.resolve({
+            name: 'test-project',
+            sourceApiVersion: '61.0',
+            packageDirectories: [{ path: 'force-app', default: true }],
+          }),
+    );
+
+    await createProgram().parseAsync(['node', 'sfdt', 'init']);
+
+    const questions = inquirer.prompt.mock.calls[0][0];
+    expect(questions.map((q) => q.name)).not.toContain('mcpEnabled');
+    expect(JSON.stringify(questions)).not.toMatch(/sf mcp|DevOps Center/);
+
+    const config = fs.writeJson.mock.calls.find((c) => c[0].endsWith('config.json'))[1];
+    expect(config.mcp?.enabled).toBeUndefined();
+    expect(config.mcp?.salesforce).toBeUndefined();
+    expect(config.mcp.parking.enabled).toBe(true);
+    expect(JSON.stringify(print.step.mock.calls)).not.toMatch(/DevOps Center/);
+  });
+
   it('creates config files in .sfdt directory', async () => {
     await createProgram().parseAsync(['node', 'sfdt', 'init']);
 
@@ -275,7 +305,6 @@ describe('init command', () => {
       aiModel: 'llama3.1',
       aiApiKeyEnv: 'OLLAMA_KEY',
       releaseNotesDir: 'release-notes',
-      mcpEnabled: false,
     });
 
     await createProgram().parseAsync(['node', 'sfdt', 'init']);
@@ -294,7 +323,6 @@ describe('init command', () => {
       coverageThreshold: 75,
       aiEnabled: false,
       releaseNotesDir: 'release-notes',
-      mcpEnabled: false,
     });
 
     await createProgram().parseAsync(['node', 'sfdt', 'init']);

@@ -18,3 +18,44 @@
 {"type":"verdict","timestamp":"2026-11-03T05:45:05.633Z","status":"pass","summary":{"phase":"callermap probe review fixes round 2 (PR #412 Codex/Claude findings)","verdict":"PASS","criteriaCount":5}}
 {"type":"verdict","timestamp":"2026-11-03T06:44:22.930Z","status":"pass","summary":{"phase":"0.28.1 callermap probe fixes","verdict":"PASS","criteriaCount":4}}
 {"type":"verdict","timestamp":"2026-11-03T07:04:35.276Z","status":"pass","summary":{"phase":"0.28.1 sanitizer follow-up (PR #416 findings)","verdict":"PASS","criteriaCount":3}}
+{"type":"verdict","timestamp":"2026-12-17T06:00:13.579Z","status":"pass","summary":{"phase":"Salesforce currency audit 2026-12 (analysis only)","verdict":"PASS","criteriaCount":6}}
+{"type":"verdict","timestamp":"2026-12-18T01:47:14.081Z","status":"pass","summary":{"phase":"Salesforce currency build hand-off (playbook and tracking, no product code)","verdict":"PASS","criteriaCount":8}}
+{"type":"verdict","timestamp":"2026-12-18T02:55:23.434Z","status":"fail","summary":{"phase":"N7 One source for the API version","verdict":"FAIL","criteriaCount":17}}
+{"type":"verdict","timestamp":"2026-12-18T03:43:28.319Z","status":"pass","summary":{"phase":"N7 One source for the API version","verdict":"PASS","criteriaCount":17}}
+{"type":"verdict","timestamp":"2026-12-18T04:29:30.492Z","status":"pass","summary":{"phase":"N4 Remove the dead Salesforce MCP client defaults","verdict":"PASS","criteriaCount":2}}
+{"type":"verdict","timestamp":"2026-12-18T05:16:07.475Z","status":"fail","summary":{"phase":"N6 Correct the agent skills and docs","verdict":"FAIL","criteriaCount":10}}
+{"type":"verdict","timestamp":"2026-12-18T05:22:20.561Z","status":"pass","summary":{"phase":"N6 Correct the agent skills and docs","verdict":"PASS","criteriaCount":10}}
+{"type":"verdict","timestamp":"2026-12-18T04:55:49.995Z","status":"fail","summary":{"phase":"N5 Call rollback what it is","verdict":"FAIL","criteriaCount":5}}
+{"type":"verdict","timestamp":"2026-12-18T06:01:09.912Z","status":"fail","summary":{"phase":"N5 Call rollback what it is","verdict":"FAIL","criteriaCount":5}}
+{"type":"verdict","timestamp":"2026-12-18T06:27:12.825Z","status":"pass","summary":{"phase":"N5 Call rollback what it is","verdict":"PASS","criteriaCount":5}}
+{"type":"verdict","timestamp":"2026-12-18T06:03:13.594Z","status":"fail","summary":{"phase":"N10 sfdt doctor checks what sfdt depends on","verdict":"FAIL","criteriaCount":3}}
+{"type":"verdict","timestamp":"2026-12-18T06:16:58.303Z","status":"fail","summary":{"phase":"N10 sfdt doctor checks what sfdt depends on","verdict":"FAIL","criteriaCount":3}}
+{"type":"verdict","timestamp":"2026-12-18T06:34:10.947Z","status":"pass","summary":{"phase":"N10 sfdt doctor checks what sfdt depends on","verdict":"PASS","criteriaCount":3}}
+{"type":"verdict","timestamp":"2026-12-18T06:38:14.661Z","status":"fail","summary":{"phase":"N11 Small MCP safety fixes","verdict":"FAIL","criteriaCount":3}}
+{"type":"verdict","timestamp":"2026-12-18T06:51:11.912Z","status":"fail","summary":{"phase":"N11 Small MCP safety fixes","verdict":"FAIL","criteriaCount":3}}
+{"type":"verdict","timestamp":"2026-12-18T07:43:10.675Z","status":"pass","summary":{"phase":"N11 Small MCP safety fixes","verdict":"PASS","criteriaCount":3}}
+{"type":"verdict","timestamp":"2026-12-19T17:51:22.721Z","status":"fail","summary":{"phase":"X13 Retire the bespoke plugin system","verdict":"FAIL","criteriaCount":1}}
+{"type":"verdict","timestamp":"2026-12-19T18:01:15.579Z","status":"fail","summary":{"phase":"X13 Retire the bespoke plugin system","verdict":"FAIL","criteriaCount":1}}
+{"type":"verdict","timestamp":"2026-12-19T18:11:39.117Z","status":"pass","summary":{"phase":"X13 Retire the bespoke plugin system","verdict":"PASS","criteriaCount":1}}
+{"type":"verdict","timestamp":"2026-12-19T17:31:48.942Z","status":"fail","summary":{"phase":"X8 CI and distribution","verdict":"FAIL","criteriaCount":9}}
+{"type":"verdict","timestamp":"2026-12-19T18:27:21.536Z","status":"pass","summary":{"phase":"X8 CI and distribution","verdict":"PASS","criteriaCount":9}}
+{"type":"verdict","timestamp":"2026-12-19T19:03:12.198Z","status":"pass","summary":{"phase":"X8 CI and distribution","verdict":"PASS","criteriaCount":9}}
+{"type":"verdict","timestamp":"2026-12-18T21:30:21.728Z","status":"fail","summary":{"phase":"N3 Repair what is broken today","verdict":"FAIL","criteriaCount":13}}
+{"type":"verdict","timestamp":"2026-12-18T22:07:20.723Z","status":"fail","summary":{"phase":"N3 Repair what is broken today","verdict":"FAIL","criteriaCount":12}}
+{"type":"verdict","timestamp":"2026-12-19T02:39:55.369Z","status":"pass","summary":{"phase":"N3 Repair what is broken today","verdict":"PASS","criteriaCount":12}}
+{"type":"verdict","timestamp":"2026-12-18T04:23:40.777Z","status":"fail","summary":{"phase":"N9 CI sign-in that survives the 2026 rules","verdict":"FAIL","criteriaCount":4}}
+{"type":"verdict","timestamp":"2026-12-18T04:55:09.856Z","status":"pass","summary":{"phase":"N9 CI sign-in that survives the 2026 rules","verdict":"PASS","criteriaCount":4}}
+{"type":"verdict","timestamp":"2026-12-18T09:59:01.243Z","status":"fail","summary":{"phase":"N8 Audit checks for the dated sign-in changes","verdict":"FAIL","criteriaCount":5}}
+{"type":"verdict","timestamp":"2026-12-18T13:15:58.501Z","status":"pass","summary":{"phase":"N8 Audit checks for the dated sign-in changes","verdict":"PASS","criteriaCount":5}}
+{"type":"verdict","timestamp":"2026-12-21T03:48:15.473Z","status":"pass","summary":{"phase":"Salesforce currency build, item N8 (sign-in audit), round 3: re-check after the live org check","verdict":"PASS","criteriaCount":6}}
+{"type":"verdict","timestamp":"2026-12-21T04:29:01.752Z","status":"pass","summary":{"phase":"Salesforce currency build, item N8 (sign-in audit), round 4: re-check of two review findings","verdict":"PASS","criteriaCount":6}}
+{"type":"verdict","timestamp":"2026-12-18T15:59:15.233Z","status":"fail","summary":{"phase":"N1 Stop reporting the wrong result","verdict":"FAIL","criteriaCount":12}}
+{"type":"verdict","timestamp":"2026-12-18T16:59:10.938Z","status":"fail","summary":{"phase":"N1 Stop reporting the wrong result","verdict":"FAIL","criteriaCount":12}}
+{"type":"verdict","timestamp":"2026-12-18T20:51:22.295Z","status":"pass","summary":{"phase":"N1 Stop reporting the wrong result","verdict":"PASS","criteriaCount":12}}
+{"type":"verdict","timestamp":"2026-12-21T04:02:27.405Z","status":"fail","summary":{"phase":"Salesforce currency build, item N1 (stop reporting the wrong result), round 4: re-check after the live org check","verdict":"FAIL","criteriaCount":6}}
+{"type":"verdict","timestamp":"2026-12-21T04:29:39.343Z","status":"fail","summary":{"phase":"Salesforce currency build, item N1 (stop reporting the wrong result), round 5: narrow re-check of 7c60e41","verdict":"FAIL","criteriaCount":5}}
+{"type":"verdict","timestamp":"2026-12-21T05:02:07.871Z","status":"fail","summary":{"phase":"Salesforce currency build, item N1 (stop reporting the wrong result), round 6: narrow re-check of 60ed74f","verdict":"FAIL","criteriaCount":4}}
+{"type":"verdict","timestamp":"2026-12-21T05:25:25.676Z","status":"fail","summary":{"phase":"Salesforce currency build, item N1 (stop reporting the wrong result), round 7: narrow re-check of e1e7146","verdict":"FAIL","criteriaCount":4}}
+{"type":"verdict","timestamp":"2026-12-21T07:06:22.663Z","status":"pass","summary":{"phase":"Salesforce currency build, item N1 (stop reporting the wrong result), round 8: narrow re-check of 1cdbc27","verdict":"PASS","criteriaCount":2}}
+{"type":"verdict","timestamp":"2026-12-18T06:48:13.327Z","status":"fail","summary":{"phase":"N12 Start the deprecation notices","verdict":"FAIL","criteriaCount":3}}
+{"type":"verdict","timestamp":"2026-12-18T06:57:16.330Z","status":"pass","summary":{"phase":"N12 Start the deprecation notices","verdict":"PASS","criteriaCount":3}}

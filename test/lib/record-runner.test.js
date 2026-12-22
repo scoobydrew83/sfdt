@@ -14,6 +14,7 @@ import {
   getRecord,
   editRecord,
   cloneRecord,
+  apiVersion,
 } from '../../src/lib/record-runner.js';
 
 const REC = '001800000000001AAA';
@@ -58,6 +59,15 @@ describe('isRecordId', () => {
     expect(isRecordId('000000000000000')).toBe(false); // the null Id
     expect(isRecordId('nope')).toBe(false);
     expect(isRecordId(null)).toBe(false);
+  });
+});
+
+describe('apiVersion', () => {
+  it('U137: a project without sourceApiVersion gets the api-version registry value, not v62.0', async () => {
+    const { CURRENT_REST_API_VERSION } = await import('../helpers/current-api-version.js');
+    expect(apiVersion({})).toBe(CURRENT_REST_API_VERSION);
+    expect(apiVersion({ sourceApiVersion: 'not-a-version' })).toBe(CURRENT_REST_API_VERSION);
+    expect(apiVersion({ sourceApiVersion: 62 })).toBe('v62.0');
   });
 });
 

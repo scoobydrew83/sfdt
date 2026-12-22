@@ -10,14 +10,15 @@ afterEach(() => {
 });
 
 vi.mock('../../src/lib/config.js', () => ({ loadConfig: vi.fn() }));
-vi.mock('../../src/lib/data-runner.js', () => ({
+vi.mock('../../src/lib/data-runner.js', async (importOriginal) => ({
   exportDataSet: vi.fn(),
   importDataSet: vi.fn(),
   deleteDataSet: vi.fn(),
   bulkLoadDataSet: vi.fn(),
   listDataSets: vi.fn(),
   readQueries: vi.fn(),
-  extractSObject: vi.fn(),
+  // Pure: the real one, so the prompt shows what the delete would really do.
+  planDataSetDelete: (await importOriginal()).planDataSetDelete,
 }));
 vi.mock('../../src/lib/exit-codes.js', () => ({ resolveExitCode: vi.fn(() => 1) }));
 // The guard itself is covered in org-facts/automation tests; here we assert the
@@ -34,7 +35,7 @@ vi.mock('ora', () => ({
 import inquirer from 'inquirer';
 import { guardProduction } from '../../src/lib/org-facts.js';
 import { loadConfig } from '../../src/lib/config.js';
-import { exportDataSet, importDataSet, deleteDataSet, bulkLoadDataSet, listDataSets, readQueries, extractSObject } from '../../src/lib/data-runner.js';
+import { exportDataSet, importDataSet, deleteDataSet, bulkLoadDataSet, listDataSets, readQueries } from '../../src/lib/data-runner.js';
 import { registerDataCommand } from '../../src/commands/data.js';
 
 function createProgram() {
@@ -53,7 +54,6 @@ beforeEach(() => {
   listDataSets.mockResolvedValue(['qa', 'demo']);
   deleteDataSet.mockResolvedValue({ set: 'qa', org: 'dev', sobjects: [{ sobject: 'Account', status: 'ok' }] });
   readQueries.mockResolvedValue(['SELECT Id FROM Account']);
-  extractSObject.mockReturnValue('Account');
 });
 
 describe('data command', () => {
@@ -149,7 +149,6 @@ describe('data delete is guarded against production', () => {
   // confirmation but no production guard.
   beforeEach(() => {
     readQueries.mockResolvedValue(['SELECT Id FROM Account']);
-    extractSObject.mockReturnValue('Account');
     deleteDataSet.mockResolvedValue({ set: 'seed', org: 'dev', sobjects: [] });
   });
 
@@ -222,6 +221,37 @@ describe('data delete confirmation', () => {
     const out = writeSpy.mock.calls.map((c) => c[0]).join('');
     expect(JSON.parse(out)).toMatchObject({ status: 0, result: { errorCount: 1, skippedCount: 0 } });
     writeSpy.mockRestore();
+  });
+
+  it('U164: exits 1 when an object was not deleted, like data load', async () => {
+    deleteDataSet.mockResolvedValueOnce({
+      set: 'qa',
+      org: 'dev',
+      sobjects: [{ sobject: 'Account', status: 'error', error: 'sf data export bulk did not report how many records match; nothing was deleted.' }],
+    });
+    const writeSpy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    await createProgram().parseAsync(['node', 'sfdt', 'data', 'delete', 'qa', '--yes', '--json']);
+    writeSpy.mockRestore();
+    expect(process.exitCode).toBe(1);
+  });
+
+  it('U164: exits 1 when a query was skipped, because its records were not deleted', async () => {
+    deleteDataSet.mockResolvedValueOnce({
+      set: 'qa',
+      org: 'dev',
+      sobjects: [{ sobject: null, status: 'skipped', query: 'not soql' }],
+    });
+    const writeSpy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    await createProgram().parseAsync(['node', 'sfdt', 'data', 'delete', 'qa', '--yes', '--json']);
+    writeSpy.mockRestore();
+    expect(process.exitCode).toBe(1);
+  });
+
+  it('U164: exits 0 when every object was deleted', async () => {
+    const writeSpy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    await createProgram().parseAsync(['node', 'sfdt', 'data', 'delete', 'qa', '--yes', '--json']);
+    writeSpy.mockRestore();
+    expect(process.exitCode).toBeFalsy();
   });
 
   it('refuses to delete non-interactively without --yes', async () => {

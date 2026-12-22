@@ -441,6 +441,8 @@ export function createEventMonitorFeature(options: {
         // App-tab callers pass their org origin; content scripts omit it and the
         // worker falls back to the validated sender origin.
         targetOrigin: api.orgOrigin ?? undefined,
+        // The worker connects CometD at the session's API version.
+        apiVersion: api.apiVersion,
       });
     });
 

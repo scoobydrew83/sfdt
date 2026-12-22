@@ -121,9 +121,12 @@ describe('importDataSet', () => {
 });
 
 describe('deleteDataSet', () => {
+  // An Id export that matched nothing: the run stops there with 0 deleted (see data-delete.test.js).
+  const NO_MATCHES = JSON.stringify({ status: 0, result: { totalSize: 0, filePath: '<OUTPUT_FILE>' } });
+
   it('bulk deletes one sObject per distinct query target', async () => {
     fs.readJson.mockResolvedValueOnce({ queries: ['SELECT Id FROM Account', 'SELECT Id FROM Contact'] });
-    execa.mockResolvedValue({ stdout: '{}' });
+    execa.mockResolvedValue({ stdout: NO_MATCHES });
     const res = await deleteDataSet(config, 'qa', 'dev');
     expect(res.sobjects.map((s) => s.sobject)).toEqual(['Account', 'Contact']);
     expect(res.sobjects.every((s) => s.status === 'ok')).toBe(true);
@@ -147,7 +150,7 @@ describe('deleteDataSet', () => {
     fs.readJson.mockResolvedValueOnce({
       queries: ["SELECT Id FROM Account WHERE Region='US'", "SELECT Id FROM Account WHERE Region='EU'"],
     });
-    execa.mockResolvedValue({ stdout: '{}' });
+    execa.mockResolvedValue({ stdout: NO_MATCHES });
     const res = await deleteDataSet(config, 'qa', 'dev');
     // Both Account filters must run — deduping by sObject would drop the second.
     expect(execa).toHaveBeenCalledTimes(2);
@@ -155,9 +158,9 @@ describe('deleteDataSet', () => {
   });
   it('records unparseable queries as skipped instead of silently dropping them', async () => {
     fs.readJson.mockResolvedValueOnce({ queries: ['SELECT Id FROM Account', 'not soql'] });
-    execa.mockResolvedValue({ stdout: '{}' });
+    execa.mockResolvedValue({ stdout: NO_MATCHES });
     const res = await deleteDataSet(config, 'qa', 'dev');
-    // Only the parseable query runs a delete…
+    // Only the parseable query runs (its Id export)…
     expect(execa).toHaveBeenCalledTimes(1);
     // …but the skipped one is still surfaced in the results.
     expect(res.sobjects).toHaveLength(2);
@@ -295,9 +298,9 @@ describe('buildImportBulkArgs / buildUpsertBulkArgs', () => {
     ]);
   });
 
-  it('swaps --wait for --async when asked, never both', () => {
+  it('queues the job by leaving out --wait when asked to run async (sf has no --async)', () => {
     const args = buildImportBulkArgs(insert, 'dev', '/tmp/a.csv', { async: true, waitMinutes: 9 });
-    expect(args).toContain('--async');
+    expect(args).not.toContain('--async');
     expect(args).not.toContain('--wait');
   });
 

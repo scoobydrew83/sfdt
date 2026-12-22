@@ -4,7 +4,7 @@ const BASE = '/api';
 
 /**
  * @typedef {{ date: string|null, status: string|null, checks: Array<{name:string, status:string, message:string|null}> }} PreflightResult
- * @typedef {{ date: string|null, status: string|null, components: Array<{name:string, type:string, drift:string}> }} DriftResult
+ * @typedef {{ date: string|null, status: 'drift'|'clean'|'error'|null, error?: string, components: Array<{name:string, type:string, drift:string}> }} DriftResult
  * @typedef {{ date: string|null, source: string|null, target: string|null, items: Array<{type:string, member:string, status:string}> }} CompareResult
  * @typedef {{ date: string, passed: number, failed: number, errors: number, coverage: number|null, duration: number|null }} TestRun
  * @typedef {{ alias: string, username: string }} OrgEntry

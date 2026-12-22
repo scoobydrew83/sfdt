@@ -387,9 +387,10 @@ describe('renderPackageXml', () => {
     expect(alphaPos).toBeLessThan(zebraPos);
   });
 
-  it('uses 63.0 as the default API version', () => {
+  it('U012: defaults to the api-version registry value, not 63.0', async () => {
+    const { CURRENT_API_VERSION } = await import('./helpers/current-api-version.js');
     const xml = renderPackageXml({ ApexClass: ['Foo'] });
-    expect(xml).toContain('<version>63.0</version>');
+    expect(xml).toContain(`<version>${CURRENT_API_VERSION}</version>`);
   });
 
   it('wraps members in <members> tags', () => {

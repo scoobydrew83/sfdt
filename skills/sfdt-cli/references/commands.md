@@ -52,7 +52,7 @@ Deploy to a Salesforce org — interactive manifest flow by default, or a self-c
 **Options**:
 | Flag | Description |
 |------|-------------|
-| `--managed` | Use `deploy-manager.sh` (structured, validation gates) instead of `deployment-assistant.sh` (interactive) |
+| `--managed` | Deprecated, removed in a future release (use `sfdt deploy` or `--smart`). Uses `deploy-manager.sh` instead of `deployment-assistant.sh` |
 | `--smart` | Smart delta deploy: git-diff-derived metadata only, `package-no-overwrite.xml` protection, minimal safe test level. Non-interactive; the CI mode |
 | `--dry-run` | Show what would run (smart mode: validate-only via `sf project deploy validate`) |
 | `--org <alias>` | Target org (default: config `defaultOrg`) |
@@ -77,8 +77,8 @@ Run Apex tests with the enhanced test runner.
 **Options**:
 | Flag | Description |
 |------|-------------|
-| `--legacy` | Use `run-tests.sh` instead of `enhanced-test-runner.sh` |
-| `--analyze` | Run `test-analyzer.sh` after tests complete |
+| `--legacy` | Deprecated, removed in a future release (use `sfdt test`). Uses `run-tests.sh` instead of `enhanced-test-runner.sh` |
+| `--analyze` | Deprecated, removed in a future release (use `sfdt quality` and `sfdt coverage`). Runs `test-analyzer.sh` after tests complete |
 | `--class-names <list>` | Run only these Apex test classes (comma-separated), overriding configured classes |
 | `--logic` | Run Apex + Flow tests together via `sf logic run test` (beta at time of writing — check `sf logic run test --help`); pairs with `--org`, `--test-level`, `--tests`, `--category`, `--code-coverage`, `--wait` |
 
@@ -104,18 +104,18 @@ Run code quality analysis and optionally generate an AI fix plan.
 **Options**:
 | Flag | Description |
 |------|-------------|
-| `--tests` | Run test-analyzer only (skip code-analyzer) |
-| `--all` | Run both code-analyzer and test-analyzer |
+| `--tests` | Deprecated, removed in a future release (use `sfdt quality` and `sfdt coverage`). Runs test-analyzer only |
+| `--all` | Runs code-analyzer; no longer runs the test analyzer |
 | `--fix-plan` | Generate AI-powered fix plan grouped by severity |
 | `--include-fixes` | Ask Code Analyzer v5 for actionable fixes/suggestions (feeds the fix plan) |
-| `--generate-stubs` | Generate `@IsTest` stub classes for untested Apex (preview with `--dry-run`) |
+| `--generate-stubs` | Deprecated, removed in a future release (use `sf template generate apex class`). Generates `@IsTest` stub classes for untested Apex (preview with `--dry-run`) |
 | `--api67` / `--test-hints` | Targeted readiness scans (user-mode API v67; `@IsTest(testFor=...)` hints); both support `--json` |
 | `--agent` | Non-interactive agent mode (don't block on the AI fix-plan session) |
 
 **Behavior**:
 - Default (no flags): runs `quality/code-analyzer.sh` only
-- `--tests`: runs `quality/test-analyzer.sh` only
-- `--all`: runs both analyzers
+- `--tests` (deprecated): runs `quality/test-analyzer.sh` only
+- `--all`: runs code-analyzer (same as the default)
 - `--fix-plan`: takes accumulated output and generates AI fix plan (requires AI enabled)
 
 ---
@@ -172,17 +172,20 @@ Run pre-deployment validation checks.
 
 ## sfdt rollback
 
-Roll back a deployment to a target org.
+Redeploy previous manifest to a target org. The command name is kept, but it only deploys an archived
+`package.xml`; it does not restore earlier content and does not undo later deploys.
 
-**Usage**: `sfdt rollback [--org <alias>] [--json]`
+**Usage**: `sfdt rollback [--org <alias>] [--manifest <path>] [--confirm-org <alias>] [--json]`
 
 **Options**:
 | Flag | Description |
 |------|-------------|
 | `--org <alias>` | Target org alias (default: config.defaultOrg) |
+| `--manifest <path>` | Redeploy this archived manifest instead of the previous one |
+| `--confirm-org <alias>` | Required when the run is non-interactive and the org is production: repeat the org alias, or the command refuses. An org that is not listed as a sandbox or scratch org by `sf org list --json` (including one whose status cannot be read) counts as production |
 | `--json` | Emit structured JSON to stdout (CI mode) |
 
-**Environment**: Sets `SFDT_TARGET_ORG` to specified or default org.
+**Environment**: Sets `SFDT_TARGET_ORG` to specified or default org, `SFDT_ROLLBACK_MANIFEST` and `SFDT_CONFIRM_ORG`.
 
 **Script invoked**: `scripts/ops/rollback.sh`
 
@@ -250,7 +253,7 @@ Detect metadata drift between local source and a target org.
 
 Send a notification through the configured channels (Slack, MS Teams, Google Chat, generic webhook, Grafana Loki, email).
 
-**Usage**: `sfdt notify <event> [--version <ver>] [--org <alias>] [--message <msg>]`
+**Usage**: `sfdt notify <event> [--version <ver>] [--org <alias>] [--message <msg>] [--json]`
 
 **Arguments**:
 | Argument | Required | Description |
@@ -264,6 +267,7 @@ Send a notification through the configured channels (Slack, MS Teams, Google Cha
 | `--org <alias>` | Org alias to include in notification |
 | `--message <msg>` | Custom message text |
 | `--type audit\|monitor` | With the `snapshot` event: which latest snapshot to dispatch |
+| `--json` | Print a JSON envelope only, for any event (channels attempted, sent, failed with a short classified reason that never quotes a response body or the channel's URL, header values, SMTP credentials or addresses) |
 
 **Requirements**: `notifications.enabled` with at least one entry in `notifications.channels[]`. Channel secrets are referenced by env-var **name** (`webhookUrlEnv`, SMTP `*Env`) — never stored inline. The legacy `notifications.slack.webhookUrl` shape is still honoured for back-compat.
 
@@ -439,6 +443,7 @@ Compact reference for the rest of the CLI. Run `sfdt <command> --help` for the f
 | Command | Summary |
 |---------|---------|
 | `sfdt ci init --provider github\|gitlab\|azure\|bitbucket --type monitor\|deploy` | Generate a ready-to-use pipeline (scheduled monitoring or PR smart deploy) |
+| `sfdt ci doctor [--auth jwt\|sfdx-url] [--cert <file>] [--no-login] [--json]` | Run as a pipeline step with the CI secrets mapped in: signs in with the stored secret (throwaway home, values redacted) and flags auth URL secrets, JWT certificate expiry, External Client App Dev Hub variables, the CLI's Node floor and unsigned-plugin installs. Exits 1 only when a check fails |
 | `sfdt pr comment [--type audit\|monitor] [--body\|--file]` | Post the latest snapshot (or arbitrary content) as a PR comment via `gh` |
 | `sfdt pr-description` (alias `pr-desc`) | Generate a PR description or Slack message from deployment changes |
 | `sfdt retrofit --source <a> --target <b> [--execute]` | Retrieve a configured metadata set from source org → commit → smart-deploy to target (validate-only unless `--execute`) |

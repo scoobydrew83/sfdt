@@ -1,0 +1,70 @@
+{
+  "deploy-core/deploy-manager-legacy": {
+    "note": "Checks confirmed the removal and widened its footprint: the flag is also advertised in shell completion and the sfdt-cli skill.",
+    "deprecationPath": "Next minor: --managed prints a removal notice pointing to sfdt deploy and sfdt deploy --smart. Following minor: delete the flag, the script, the USAGE.md section, the shell-completion entry and the sfdt-cli skill references, and regenerate the command catalog. Carry its backup-before-deploy idea into the rollback rebuild. No data to migrate."
+  },
+  "deploy-core/shell-twin-libs": {
+    "note": "Checks found only the bash release writer uses these libraries. Four ops scripts source git-utils.sh without calling it, and customPatterns is never applied.",
+    "deprecationPath": "Internal, no user-facing change. Remove the unused source lines from preflight.sh, smoke.sh, rollback.sh and drift.sh first, or those scripts abort at startup. Then delete both libraries together with the bash release writer. customPatterns needs no port. The lasting fix is type resolution through the Salesforce registry, not another hand-kept table."
+  },
+  "deploy-core/drift": {
+    "verdict": "upgrade",
+    "note": "Changed from thin-wrap by the added-value check. The Salesforce command sfdt wraps works only on source-tracked orgs. Release managers ask about drift on production and untracked sandboxes, where it cannot run and sfdt compare only matches names. Wrap the command thinly on tracked orgs, fix the parser, and build a retrieve-and-diff for untracked orgs."
+  },
+  "deploy-core/smoke": {
+    "note": "Checks confirmed the merge and added ordering and callers the judge missed.",
+    "deprecationPath": "Do this after sfdt test honours --class-names and accepts --org; otherwise the alias would run every local test. Keep sfdt smoke as an alias of the test engine with smokeTests.testClasses, so the VS Code Smoke Test entry and the command policy keep working. Port or explicitly retire the deployment.keyClasses check and the interactive RunLocalTests fallback. An empty list in CI must fail or report skipped. Notice for two minor releases, then delete smoke.sh."
+  },
+  "release-ci/release-manifest-shell-writer": {
+    "note": "Checks confirmed the merge but found the script is the release orchestrator, not only a manifest writer, so more has to be ported than the judge listed.",
+    "deprecationPath": "No user-facing removal: sfdt release and the sfdt_release MCP tool keep their flags and rl-<version> file names. Port to the JS engine: version detection, README output, the clean-tree and tag-exists guards, previous-tag and branch-divergence resolution, the move of Unreleased changelog entries, destructiveChanges output and the manifest layout options. Ship one minor release with a parity test covering each, update the release tests, USAGE.md and the skill's command reference, then delete the script with the bash mapper."
+  },
+  "test-quality/legacy-test-scripts": {
+    "note": "Checks confirmed the removal and found two callers the judge missed: the MCP quality tool's generateStubs input and quality --all. One real loss: an offline list of classes with no same-named test.",
+    "deprecationPath": "Next minor: test --legacy, test --analyze, quality --tests, quality --generate-stubs and the sfdt_quality generateStubs input print a notice naming sfdt test, sfdt quality, sfdt coverage and sf template generate apex class; quality --all and the enhanced runner's menu stop calling the analyzer. One minor later remove the scripts, flags and MCP input, then update shell completion, the generated catalogs, USAGE.md, the MCP tool description and the sf-test and sfdt-cli skills."
+  },
+  "test-quality/static-analysis-code-analyzer": {
+    "note": "Thin-wrap stands for the Code Analyzer core, which is GA. Two limits from the Salesforce-claim check: the ApexGuru engine's GA status rests on community posts, and the Graph Engine and UIBundle engines are Developer Preview. Replace sfdt's own ApexGuru client only after Salesforce documentation confirms that engine is GA, and keep preview engines opt-in."
+  },
+  "test-quality/chrome-apex-test-runner": {
+    "note": "Defer stands. Web Console is GA in every edition and can select classes and methods. Two corrections: an admin can turn Web Console off, and the Salesforce-claim check found it also shows per-class coverage, so the Chrome coverage panel kept by the coverage verdict is not unique either and should be re-judged with that family.",
+    "deprecationPath": "Next extension release: label the tool as superseded and add a link that opens Web Console. Before removing it one release later, point the coverage panel's empty state at Web Console or give that panel its own run-local-tests button, because today it only says to run tests first."
+  },
+  "test-quality/skills-generic-guidance": {
+    "verdict": "keep",
+    "note": "Changed from defer. The added-value check agrees Salesforce's skills cover the same ground in more depth. But the Salesforce skills library states no stability guarantee and says skills may be renamed or removed, so it does not meet the rule that a defer rests only on a GA capability. Keep both skills for now, add a pointer to Salesforce's pack, and treat retirement as an owner decision. Six sibling skills hand off to sf-apex-review by name and would need rewriting first."
+  },
+  "data-dev/apex-cli-observability": {
+    "note": "Thin-wrap stands with a guard. sf apex trace arrived in CLI 2.153.5 (October 2026) and sfdt declares no minimum sf version. The Salesforce command returns only id and success, so sfdt must keep computing start and expiry itself.",
+    "deprecationPath": "No command is removed. Switch trace create, list and delete to sf apex trace only behind a command-availability check, with today's Tooling write as the fallback, or after sfdt declares sf 2.153.5 as its floor. Keep startDate and expirationDate in the JSON output."
+  },
+  "data-dev/scratch-org-lifecycle": {
+    "note": "Thin-wrap stands. Two corrections: the dashboard Scratch page and the VS Code pool entries use the same create path and must keep working, and scratch org snapshots were not confirmed GA, so --snapshot is passed through as optional, not relied on.",
+    "deprecationPath": "Nothing is removed. Docs state that sfdt scratch is a convenience over sf org create scratch and that new sf flags are passed through, not reimplemented. The scratch pool, its dashboard page and its VS Code entries keep calling the same create path."
+  },
+  "data-dev/skills-data-scratch": {
+    "note": "Thin-wrap stands. Correction: both skills already route to sfdt commands (sfdt scratch create, delete, list and pool; sfdt data export and import), so the layer to keep is larger than the judge described.",
+    "deprecationPath": "Keep both skill names. In the next minor release shrink only the generic sf recipes, keep the existing sfdt routing, and point Claude Code users to Salesforce's plugin for raw sf recipes; keep a short raw-sf fallback for other agents."
+  },
+  "browser-platform/flow-trigger-explorer-enhancer": {
+    "note": "Merge stands. Corrections: the enhancer's list must stay instant and work without the bridge; conflict detection still needs per-flow metadata, so fetch that only for groups of two or more; the merged code carries an MIT third-party notice.",
+    "deprecationPath": "Ship the cross-object list as the 'All triggered flows' view inside Trigger Conflicts, rendered from the single query before any per-flow fetch and without requiring the bridge. Carry the MIT header and the THIRD_PARTY_NOTICES entry into the merged file. Keep the old feature id as an alias for one minor release so toggles and kill-switch entries carry over, then delete it, regenerate the feature catalog and update the store listing."
+  },
+  "browser-platform/native-messaging-host": {
+    "note": "Merge stands; in substance it is a removal, because the shipped extension has no nativeMessaging permission and cannot open the host. The judge's path would have broken the CLI: doctor.js and extension.js import the host's installers.",
+    "deprecationPath": "Announce in the next minor that the localhost bridge (sfdt ui) is the only transport. In that release: move the uninstaller into src/, migrate a stored 'native' transport setting to automatic, and stop advertising install-host in the postinstall banner, the doctor hint and the VS Code tree. Keep uninstall-host for two releases so users can remove manifests and registry keys; then drop install-host, the 'native' option, host/ and the README section."
+  },
+  "agent-surface/mcp-apex-debug-tools": {
+    "note": "Thin-wrap stands with the same guard as the CLI trace commands: sf apex trace is only in CLI 2.153.5 and later, and agents rely on the expiry fields the Salesforce command does not return.",
+    "deprecationPath": "No tool is removed. Switch the trace transport only behind a command-availability check with the Tooling write as fallback, and keep startDate and expirationDate in the tool result."
+  },
+  "ide-platform/vscode-apex-test-codelens": {
+    "verdict": "upgrade",
+    "note": "Changed from defer by the added-value check. Remove the CodeLens, which duplicates the lens Salesforce's Apex extension puts on the same files, or show it only when that extension is absent. Keep the sfdt.runTestClass palette command once class targeting is fixed: it is the only in-editor single-class run that reaches sfdt's test history, and the only shortcut for users without the Extension Pack.",
+    "deprecationPath": "Next extension minor: remove the CodeLens, or hide it when the Salesforce Apex extension is installed. Keep sfdt.runTestClass in the command palette after the --class-names fix. Changelog and README point to the Salesforce Testing sidebar for ad-hoc runs."
+  },
+  "ide-platform/native-host-package": {
+    "note": "Merge stands with the native messaging host. The uninstaller lives in host/installers and two CLI commands import it, so it must move before host/ is deleted or every sfdt command fails to load.",
+    "deprecationPath": "Same timeline as the native messaging host. First relocate the installer's status and uninstall code into src/ and repoint doctor.js and extension.js. Then remove host/ from the npm workspaces, the test:host script, the package files list and the package catalog, drop the postinstall banner line and the import guard test."
+  }
+}

@@ -3,16 +3,19 @@ import fs from 'fs-extra';
 import { execa } from 'execa';
 import { loadConfig } from '../lib/config.js';
 import { runScript } from '../lib/script-runner.js';
+import { readDryRunEnv } from '../lib/dry-run-env.js';
 import { print } from '../lib/output.js';
 import { resolveExitCode } from '../lib/exit-codes.js';
 import { writeRawLog } from '../lib/log-writer.js';
-import { prepareSmartDeploy } from '../lib/smart-deploy.js';
+import { prepareSmartDeploy, buildSmartDeployArgs } from '../lib/smart-deploy.js';
 import { isAiAvailable, runAiPrompt } from '../lib/ai.js';
 import { getPrompt } from '../lib/prompts.js';
 import { runFixLoop } from '../lib/agent-loop.js';
-import { postPrComment } from '../lib/github-pr.js';
+import { postHostComment } from '../lib/pr-comment.js';
+import { renderDeploySummary, saveSummarySnapshot } from '../lib/pr-summary.js';
 import { dispatch, notificationsConfigured } from '../lib/notifier.js';
 import { isProductionOrg } from '../lib/org-facts.js';
+import { DEPRECATION_NOTICES } from '../lib/deprecations.js';
 
 async function runPreflight(config, { dryRun } = {}) {
   print.info('Running preflight checks...');
@@ -95,15 +98,9 @@ async function runSmartDeploy(config, options) {
       });
     }
 
-    const buildCmd = (sub) => {
-      const c = ['project', 'deploy', sub, '--manifest', prep.manifestPath, '--target-org', org, '--test-level', prep.testLevel];
-      for (const t of prep.tests) c.push('--tests', t);
-      if (prep.destructivePath) c.push('--post-destructive-changes', prep.destructivePath);
-      return c;
-    };
+    const buildCmd = (checkOnly) => buildSmartDeployArgs(prep, org, { checkOnly });
 
-    const sub = options.dryRun ? 'validate' : 'start';
-    const cmd = buildCmd(sub);
+    const cmd = buildCmd(!!options.dryRun);
     // Capture output (instead of inheriting stdio) when --ai-fix is set, so the
     // failure text can be fed to the analysis/auto-fix path; still echo it.
     const useCapture = !!options.aiFix;
@@ -126,7 +123,7 @@ async function runSmartDeploy(config, options) {
         // re-validates via dry-run each turn and never deploys.
         const validate = async () => {
           try {
-            const r = await execa('sf', buildCmd('validate'), { all: true });
+            const r = await execa('sf', buildCmd(true), { all: true });
             return { ok: true, output: r.all };
           } catch (e) {
             return { ok: false, output: e.all || e.stderr || e.message };
@@ -174,20 +171,24 @@ async function runSmartDeploy(config, options) {
       }
     }
 
-    // Optional PR decoration: post the delta + outcome to the current PR.
+    // Keep the outcome for `sfdt pr comment --type deploy` (best-effort), and
+    // optionally decorate the PR with it: one sticky comment, updated per run.
+    const summary = {
+      validation: !!options.dryRun,
+      ok: deployOk,
+      org,
+      base,
+      head,
+      addCount: prep.addCount,
+      delCount: prep.delCount,
+      testLevel: prep.testLevel,
+      tests: prep.tests,
+      skipped: prep.removed.length,
+    };
+    await saveSummarySnapshot(config, 'deploy', summary);
     if (options.prComment) {
-      const verb = options.dryRun ? 'Validation' : 'Deploy';
-      const status = deployOk ? '✅ passed' : '❌ failed';
-      const body = [
-        `### SFDT Smart ${verb} — ${status}`,
-        '',
-        `- **Org:** ${org}`,
-        `- **Delta:** ${prep.addCount} additive, ${prep.delCount} destructive`,
-        `- **Test level:** ${prep.testLevel}${prep.tests.length ? ` (${prep.tests.join(', ')})` : ''}`,
-        prep.removed.length ? `- **Overwrite-protected:** ${prep.removed.length} skipped` : '',
-      ].filter(Boolean).join('\n');
-      const res = await postPrComment(body, { cwd: projectRoot });
-      if (res.ok) print.info('Posted deploy result to PR.');
+      const res = await postHostComment(renderDeploySummary(summary), { cwd: projectRoot, stickyKey: 'deploy' });
+      if (res.ok) print.info(`${res.action === 'updated' ? 'Updated' : 'Posted'} the deploy result on the PR.`);
       else print.warning(`Could not post PR comment: ${res.error}`);
     }
   } finally {
@@ -226,7 +227,7 @@ export function registerDeployCommand(program) {
   program
     .command('deploy')
     .description('Deploy to a Salesforce org (interactive manifest flow, or --smart delta deploy)')
-    .option('--managed', 'Use deploy-manager.sh instead of deployment-assistant.sh')
+    .option('--managed', 'Deprecated: use deploy-manager.sh instead of deployment-assistant.sh (use `sfdt deploy` or `sfdt deploy --smart`)')
     .option('--skip-preflight', 'Skip pre-deployment preflight checks')
     .option('--dry-run', 'Show what would be executed (smart mode: validate-only)')
     .option('--org <alias>', 'Target org alias for deployment')
@@ -239,16 +240,29 @@ export function registerDeployCommand(program) {
     .option('--ai-deps', 'Run AI dependency cleanup on the computed delta before deploying')
     .option('--ai-fix', 'On failure, run AI deploy-error analysis, or the bounded write-capable auto-fix loop when SFDT_ALLOW_AI_WRITE=1 (CLI providers only)')
     .option('--max-turns <n>', 'Max auto-fix iterations (overrides ai.agent.maxTurns)')
-    .option('--pr-comment', 'Post the smart-deploy delta + outcome to the current PR (via gh)')
+    .option('--pr-comment', 'Post the smart-deploy delta + outcome to the current PR (GitHub, GitLab, Azure DevOps or Bitbucket; one comment, updated per run)')
     .option('--agent', 'Non-interactive agent mode (no AI prompts block on input)')
     .option('--tag', 'Tag the release in git (v<version>) after a successful deploy (standard manifest deploy only)')
     .option('--create-pr', 'Create a PR from the current branch to the default branch (via gh) after a successful deploy (standard manifest deploy only)')
     .option('--notify', 'Send the deploy success/failure notification through the configured channels (smart and standard manifest deploys)')
     .action(async (options) => {
+      let validateOnly = false;
       try {
+        // Read SFDT_DRY_RUN first, by the one rule (true/1/yes, false/0/no): a value
+        // it does not know throws here, before preflight, a script or sf runs.
+        const envDryRunOn = readDryRunEnv();
+
         const config = await loadConfig();
         const projectRoot = config._projectRoot;
         const orgAlias = options.org || config.defaultOrg;
+
+        // SFDT_DRY_RUN on (MCP, the dashboard, or the caller's environment) means
+        // nothing is deployed: smart mode validates, and deploy-manager.sh, which
+        // cannot validate, does not run.
+        const envDryRun = envDryRunOn && !options.dryRun;
+        if (envDryRun && options.managed && !options.smart) {
+          throw new Error('SFDT_DRY_RUN=true is set and --managed cannot validate; unset SFDT_DRY_RUN to deploy.');
+        }
 
         if (options.smart) {
           const inertFlags = [
@@ -258,9 +272,11 @@ export function registerDeployCommand(program) {
           if (inertFlags.length) {
             print.warning(`${inertFlags.join(', ')} only appl${inertFlags.length === 1 ? 'ies' : 'y'} to the standard manifest deploy — ignored with --smart.`);
           }
-          await runSmartDeploy(config, options);
+          await runSmartDeploy(config, envDryRun ? { ...options, dryRun: true } : options);
           return;
         }
+
+        if (options.managed) print.warning(DEPRECATION_NOTICES.deployManaged);
 
         if (!options.skipPreflight) {
           try {
@@ -299,12 +315,25 @@ export function registerDeployCommand(program) {
           if (options.notify) extraEnv.SFDT_NOTIFY_SLACK = 'true';
         }
 
+        // SFDT_DRY_RUN=true (set by the MCP sfdt_validate tool or the caller's
+        // environment) makes deployment-assistant.sh validate instead of deploy: a
+        // --source-dir run always, the manifest flow when it is non-interactive (no
+        // TTY on stdin, see runScript; the interactive menu refuses to run). Say so
+        // rather than reporting a deployment that did or did not happen.
+        validateOnly =
+          envDryRun && !options.managed && (!!options.sourceDir || !process.stdin.isTTY);
+
         const deployStart = Date.now();
         const deployResult = await runScript(scriptPath, config, {
           cwd: projectRoot,
           dryRun: options.dryRun,
           env: extraEnv,
         });
+
+        if (validateOnly) {
+          print.success('Validation completed — no changes applied.');
+          return;
+        }
 
         if (!options.dryRun) {
           const logDir = config.logDir ?? path.join(projectRoot, 'logs');
@@ -318,7 +347,11 @@ export function registerDeployCommand(program) {
 
         print.success(options.dryRun ? 'Dry-run complete — no changes made.' : 'Deployment completed successfully.');
       } catch (err) {
-        print.error(`Deployment failed: ${err.message}`);
+        print.error(
+          err?.code === 'SFDT_DRY_RUN_INVALID'
+            ? err.message
+            : `${validateOnly ? 'Validation' : 'Deployment'} failed: ${err.message}`,
+        );
         process.exitCode = resolveExitCode(err);
       }
     });

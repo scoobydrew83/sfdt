@@ -22,11 +22,25 @@ export const NPX_CLI = 'npx --yes @sfdt/cli@latest';
 // stable releases; pinning an exact tag also pins the CLI (cli-version: auto).
 export const ACTION_REF = 'scoobydrew83/sfdt@v0';
 
+// Container jobs (GitLab, Bitbucket) on the plain node image: install the
+// runtimes Code Analyzer v5 needs before `sfdt quality` (Java 11+ for pmd, cpd
+// and sfge; Python 3.10+ for the flow engine). The quality step is advisory,
+// so a failed install is reported and the job goes on to the validation.
+export const QUALITY_RUNTIME_SETUP =
+  '- apt-get update -qq && apt-get install -y -qq --no-install-recommends default-jre-headless python3 > /dev/null ' +
+  '|| echo "Could not install Java and Python, so Code Analyzer engines that need them will not run"';
+
 // Comment lines substituted into each template's "required secrets" header
 // block via the {{authSecretsDoc}} placeholder. {{org}} is interpolated later.
 const AUTH_SECRETS_DOC = {
   'sfdx-url': [
     '#   SFDX_AUTH_URL        sfdx auth URL for {{org}} (sf org auth show-sfdx-auth-url; on sf CLI < 2.136 use sf org display --verbose --json)',
+    '#',
+    '#   WARNING: an SFDX auth URL stores a refresh token. If the connected app or',
+    '#   external client app that issued it uses Refresh Token Rotation (Salesforce',
+    '#   enforces rotation for new apps that use refresh tokens), the stored token',
+    '#   can stop working once it rotates. JWT stores no refresh token: regenerate',
+    '#   this file with `sfdt ci init --auth jwt`.',
   ].join('\n'),
   jwt: [
     '#   SFDX_CONSUMER_KEY    consumer key (client id) of the connected app used for the JWT flow',
@@ -40,6 +54,61 @@ const AUTH_SECRETS_DOC = {
 const AUTH_SECRET_NAMES = {
   'sfdx-url': 'SFDX_AUTH_URL',
   jwt: 'SFDX_CONSUMER_KEY, SFDX_JWT_SECRET_KEY, SFDX_USERNAME',
+};
+
+// Printed (and returned in the JSON envelope) when a pipeline is generated
+// with an auth method that has a known way to break on its own.
+// Whether rotation really invalidates a stored auth URL is not yet confirmed
+// against an org, so this warns and never blocks generation.
+const AUTH_WARNINGS = {
+  'sfdx-url': [
+    'SFDX_AUTH_URL stores a refresh token. If the connected app or external client app that issued it ' +
+      'uses Refresh Token Rotation, the stored token can stop working once it rotates, and the pipeline ' +
+      'then fails to sign in. JWT stores no refresh token: prefer --auth jwt for CI. ' +
+      'Run `sfdt ci doctor` in the pipeline to check that the stored secret still signs in.',
+  ],
+  jwt: [],
+};
+
+/** Warnings to show for a generated pipeline that uses `auth` (never empty-checked by callers). */
+export function authWarnings(auth) {
+  return [...(AUTH_WARNINGS[auth] ?? [])];
+}
+
+// Opt-in PR comment on the validation result (`sfdt ci init --pr-comment`):
+// what each provider's template needs so `sfdt deploy --smart --pr-comment`
+// can post. GitHub and Azure use the job's own token; GitLab's job token can
+// only read merge request notes and Bitbucket Pipelines has none for the REST
+// API, so those two need a stored token, referenced here by name only.
+export const PR_COMMENT_WIRING = {
+  github: {
+    doc: [
+      '# PR comment (--pr-comment): the validation result is posted on the pull request',
+      '# with the job token (GH_TOKEN below, pull-requests: write); no extra secret.',
+    ].join('\n'),
+    env: 'GH_TOKEN: ${{ github.token }}',
+  },
+  gitlab: {
+    doc: [
+      '# PR comment (--pr-comment): the validation result is posted as a merge request note.',
+      '#   SFDT_GITLAB_TOKEN    project or group access token with the api scope, masked',
+      '#                        (CI_JOB_TOKEN can only read merge request notes)',
+    ].join('\n'),
+  },
+  azure: {
+    doc: [
+      '# PR comment (--pr-comment): the validation result is posted as a pull request thread',
+      '# with the job token (SYSTEM_ACCESSTOKEN below). Give the project\'s build service',
+      '# "Contribute to pull requests" on this repository.',
+    ].join('\n'),
+    env: 'SYSTEM_ACCESSTOKEN: $(System.AccessToken)',
+  },
+  bitbucket: {
+    doc: [
+      '# PR comment (--pr-comment): the validation result is posted as a pull request comment.',
+      '#   SFDT_BITBUCKET_TOKEN repository access token with pull request write scope, secured',
+    ].join('\n'),
+  },
 };
 
 export function authSecretsDoc(auth) {

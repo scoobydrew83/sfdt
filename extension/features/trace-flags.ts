@@ -18,7 +18,7 @@ export {
 };
 import type { Feature } from '../lib/feature-registry.js';
 import { getSalesforceApi, type SalesforceApiClient } from '../lib/salesforce-api.js';
-import { SF_API_VERSION } from '../lib/api-version.js';
+import { currentApiVersion } from '../lib/api-version.js';
 import { loadSettings, registerSettingsShape } from '../lib/settings.js';
 import { showToast } from '../ui/toast.js';
 import { presentView, type ViewHandle } from '../ui/present-view.js';
@@ -170,13 +170,13 @@ export function buildManagedDebugLevelLookup(developerName: string): string {
 }
 
 export function traceFlagCollectionEndpoint(): string {
-  return `/services/data/${SF_API_VERSION}/tooling/sobjects/TraceFlag`;
+  return `/services/data/${currentApiVersion()}/tooling/sobjects/TraceFlag`;
 }
 export function traceFlagEndpoint(id: string): string {
   return `${traceFlagCollectionEndpoint()}/${id}`;
 }
 export function debugLevelCollectionEndpoint(): string {
-  return `/services/data/${SF_API_VERSION}/tooling/sobjects/DebugLevel`;
+  return `/services/data/${currentApiVersion()}/tooling/sobjects/DebugLevel`;
 }
 export function debugLevelEndpoint(id: string): string {
   return `${debugLevelCollectionEndpoint()}/${id}`;
@@ -266,7 +266,7 @@ export function createTraceFlagsFeature(options: TraceFlagsOptions = {}): Featur
     }
     try {
       const me = await api.apiGet<{ id?: string }>(
-        `/services/data/${SF_API_VERSION}/chatter/users/me`,
+        `/services/data/${currentApiVersion()}/chatter/users/me`,
       );
       if (me?.id) return me.id;
     } catch {

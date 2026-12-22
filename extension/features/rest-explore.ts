@@ -6,7 +6,7 @@ import {
   type HttpMethod,
   type SalesforceApiClient,
 } from '../lib/salesforce-api.js';
-import { SF_API_VERSION } from '../lib/api-version.js';
+import { currentApiVersion, onApiVersionChange } from '../lib/api-version.js';
 import { loadSettings, registerSettingsShape } from '../lib/settings.js';
 import { showToast } from '../ui/toast.js';
 import { presentView, type ViewHandle } from '../ui/present-view.js';
@@ -105,9 +105,19 @@ export function createRestExploreFeature(options: RestExploreOptions = {}): Feat
     }
     const pathInput = doc.createElement('input');
     pathInput.type = 'text';
-    pathInput.value = `/services/data/${SF_API_VERSION}/`;
-    pathInput.placeholder = `/services/data/${SF_API_VERSION}/sobjects/Account/describe`;
     pathInput.className = 'sfdt-field sfdt-mono sfdt-toolbar-grow';
+    const defaultPath = (): string => `/services/data/${currentApiVersion()}/`;
+    let shownDefault = defaultPath();
+    pathInput.value = shownDefault;
+    pathInput.placeholder = `${shownDefault}sobjects/Account/describe`;
+    // The session's version read can answer after the view mounts: follow it
+    // while the path is still the untouched default, never over the user's own.
+    const stopDefaultPath = onApiVersionChange(() => {
+      const next = defaultPath();
+      if (pathInput.value === shownDefault) pathInput.value = next;
+      pathInput.placeholder = `${next}sobjects/Account/describe`;
+      shownDefault = next;
+    });
     const sendBtn = button({ label: 'Send', iconName: 'play', variant: 'primary', doc });
 
     form.appendChild(methodSelect);
@@ -212,7 +222,7 @@ export function createRestExploreFeature(options: RestExploreOptions = {}): Feat
       body,
       doc,
       width: '860px',
-      onClose: () => { view = null; },
+      onClose: () => { view = null; stopDefaultPath(); },
     });
 
     // `unknown`, not `string` — see the note on the SOQL runner's showError.

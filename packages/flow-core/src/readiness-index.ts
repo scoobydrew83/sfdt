@@ -107,6 +107,7 @@ export const READINESS_INDEX_DIMENSIONS: readonly IndexDimension[] = [
       { source: 'audit', id: 'unused-apex' },
       { source: 'audit', id: 'api-versions' },
       { source: 'audit', id: 'soap-logins' },
+      { source: 'audit', id: 'oauth-flows' },
       { source: 'monitor', id: 'deprecated-api' },
       { source: 'live', id: 'apex-api-version', supersededBy: { source: 'audit', id: 'api-versions' } },
     ],

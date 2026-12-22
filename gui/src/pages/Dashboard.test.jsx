@@ -56,6 +56,40 @@ describe('Dashboard — drift activity card', () => {
     await waitFor(() => expect(api.drift).toHaveBeenCalled());
     expect(document.body.textContent).not.toContain('undefined');
   });
+
+  it('U021: a failed drift check shows an error, never Clean', async () => {
+    api.drift.mockResolvedValue({
+      date: '2026-12-18T12:00:00.000Z',
+      status: 'error',
+      error: 'The drift check exited 1; drift is unknown.',
+      components: [],
+    });
+    render(<Dashboard project={null} />);
+    await waitFor(() => expect(screen.getByText(/Drift check failed/)).toBeInTheDocument());
+    expect(screen.queryByText('Clean')).toBeNull();
+    expect(screen.queryByText('No drift')).toBeNull();
+  });
+
+  it('U021: with no drift snapshot yet the card does not say Clean', async () => {
+    render(<Dashboard project={null} />);
+    await waitFor(() => expect(api.drift).toHaveBeenCalled());
+    expect(screen.queryByText('Clean')).toBeNull();
+    expect(screen.queryByText('No drift')).toBeNull();
+  });
+
+  it('U021: components recorded as Added, Modified or Deleted count as differing', async () => {
+    api.drift.mockResolvedValue({
+      date: '2026-12-18T12:00:00.000Z',
+      status: 'drift',
+      components: [
+        { name: 'ExampleService', type: 'Unknown', drift: 'Modified' },
+        { name: 'Example_Flow', type: 'Unknown', drift: 'Deleted' },
+      ],
+    });
+    render(<Dashboard project={null} />);
+    await waitFor(() => expect(screen.getByText(/Drift check/)).toBeInTheDocument());
+    expect(screen.getByText(/2 components differ/)).toBeInTheDocument();
+  });
 });
 
 describe('Dashboard — preflight activity card', () => {

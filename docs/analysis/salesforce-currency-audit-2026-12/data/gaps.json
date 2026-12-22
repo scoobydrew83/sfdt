@@ -1,0 +1,1310 @@
+{
+ "status": "complete",
+ "ideas": [
+  {
+   "id": "G01",
+   "rank": 1,
+   "idea": "Retirement radar: a dated registry of Salesforce retirements and one audit report showing, per org and per repository CI config, exposure and days left for each entry, with a non-zero exit option.",
+   "kind": "build",
+   "why": "Salesforce announces each retirement separately and Setup has no combined dated view. sfdt checks SOAP login(), API versions and connected apps separately, but not the username-password and user-agent OAuth flows that stop 2027-02-20, nor Use Any API Auth, enforced since 2026-12-01.",
+   "audiences": [
+    "teams",
+    "solo",
+    "agents"
+   ],
+   "surfaces": [
+    "cli",
+    "mcp",
+    "gui",
+    "ci",
+    "skills"
+   ],
+   "evidence": [
+    "platform-api-03",
+    "platform-api-04",
+    "platform-api-05",
+    "platform-api-21",
+    "platform-api-22",
+    "dx-mcp-skills-19",
+    "sf-cli-021",
+    "sfdt: audit has soap-logins, api-versions, connected-apps and mfa-readiness, monitor has deprecated-api; no OAuth-flow or Use Any API Auth check in src/",
+    "installed @salesforce/types 1.9.0: Tooling ExternalClientApplication"
+   ],
+   "dependsOnMaturity": "GA",
+   "deadline": "2027-02-20 OAuth username-password and user-agent flows stop; Summer '27 SOAP login() v31-64 retires and API 31.0-40.0 deprecated; 2027-03-08 Headless 360 MCP Beta retires",
+   "effort": "M",
+   "impact": "high",
+   "risk": "LoginHistory values that identify each OAuth flow are unverified; the registry needs an update every Salesforce release.",
+   "horizon": "now",
+   "mergedFrom": [
+    "org-health: Retirement radar: a dated registry of Salesforce retirements plus one audit report"
+   ]
+  },
+  {
+   "id": "G02",
+   "rank": 2,
+   "idea": "`sfdt ci doctor`: verify the stored CI secret still logs in, and flag SFDX auth URL secrets, JWT certificate expiry, external-client-app Dev Hub variables, the CLI's Node floor and unsigned-plugin trust prompts.",
+   "kind": "build",
+   "why": "CI auth breaks silently: device login is removed, refresh token rotation can invalidate stored auth URLs, new apps enforce PKCE and rotation, and CLI 2.162.7 raises its Node floor to 22.20 or 24.5. sf doctor checks the CLI install, not pipeline credentials.",
+   "audiences": [
+    "teams",
+    "solo"
+   ],
+   "surfaces": [
+    "cli",
+    "ci"
+   ],
+   "evidence": [
+    "sf-cli-012",
+    "sf-cli-019",
+    "sf-cli-020",
+    "sf-cli-036",
+    "sf-cli-062",
+    "sf-cli-069",
+    "platform-api-23",
+    "sfdt: package.json engines node >=22.15.0; install.sh minimum 22.15",
+    "npm @salesforce/cli latest = 2.162.7, engines node ^22.20.0 || >=24.5.0 (fetched 2026-12-17); installed 2.161.16 declares node >=22.0.0"
+   ],
+   "dependsOnMaturity": "GA",
+   "deadline": "2027-02-20 OAuth username-password flow stops for pipelines that still use it",
+   "effort": "S",
+   "impact": "high",
+   "risk": "Whether rotation really invalidates stored auth URLs is unproven, so the check may over-warn.",
+   "horizon": "now",
+   "mergedFrom": [
+    "release-ci: `sfdt ci doctor`: check that the stored CI secret still authenticates"
+   ]
+  },
+  {
+   "id": "G03",
+   "rank": 3,
+   "idea": "Deploy advisory gate: read DeployNotification advisories such as ApexApiVersionRetirement from deploy and validate JSON, carry them into PR comments, notifications and the Release Hub, and let preflight fail on chosen types.",
+   "kind": "extend-existing",
+   "why": "The CLI has printed these advisories since 2.151.7, but nothing gates on them or shows them to reviewers. sfdt owns the deploy wrapper, the PR comment and the notification paths, so it can carry them.",
+   "audiences": [
+    "teams",
+    "solo",
+    "agents"
+   ],
+   "surfaces": [
+    "cli",
+    "mcp",
+    "gui",
+    "ci"
+   ],
+   "evidence": [
+    "sf-cli-018",
+    "platform-api-05",
+    "sfdt: no reference to DeployNotification in src/"
+   ],
+   "dependsOnMaturity": "GA",
+   "deadline": "Summer '27 API 31.0-40.0 deprecated; Summer '28 calls fail",
+   "effort": "S",
+   "impact": "medium",
+   "risk": "Advisory types other than ApexApiVersionRetirement are undocumented; the JSON shape may change.",
+   "horizon": "now",
+   "mergedFrom": [
+    "deploy-core: Deploy advisory gate: read DeployNotification advisories",
+    "release-ci: Capture DeployNotification advisories (for example ApexApiVersionRetirement)"
+   ]
+  },
+  {
+   "id": "G04",
+   "rank": 4,
+   "idea": "Publish sfdt as a Claude Code and Codex plugin: a marketplace manifest bundling the sfdt skills, the `sfdt mcp` server entry and a production confirmation hook covering sfdt deploy, rollback and release.",
+   "kind": "build",
+   "why": "Salesforce ended its local DX MCP server and now ships tooling as plugin skills. Its production-deploy hook parses sf deploy commands and does not inspect a script written earlier, so an agent running sfdt deploy to production is likely ungated.",
+   "audiences": [
+    "agents",
+    "solo"
+   ],
+   "surfaces": [
+    "skills",
+    "mcp",
+    "cli"
+   ],
+   "evidence": [
+    "dx-mcp-skills-02",
+    "dx-mcp-skills-07",
+    "dx-mcp-skills-08",
+    "dx-mcp-skills-13",
+    "dx-mcp-skills-14",
+    "vscode-ide-21",
+    "sfdt: no .claude-plugin manifest or hook in the repository"
+   ],
+   "dependsOnMaturity": "GA",
+   "deadline": "2026-11-02 DX MCP server end of life (passed)",
+   "effort": "M",
+   "impact": "high",
+   "risk": "Hooks need a POSIX shell; Codex support is Beta; command parsing is heuristic, not a sandbox.",
+   "horizon": "now",
+   "mergedFrom": [
+    "agent-surface: Publish sfdt as a Claude Code and Codex plugin: a marketplace manifest",
+    "ide-platform: Package sfdt as an agent plugin (skills plus `sfdt mcp`)"
+   ]
+  },
+  {
+   "id": "G05",
+   "rank": 5,
+   "idea": "Release-preview readiness run: each release, run the integration smoke suite against a `--release preview` scratch org and a scripted check of every extension DOM selector in a preview sandbox, feeding the kill switch.",
+   "kind": "build",
+   "why": "Winter '27 UI changes broke a peer extension's record details. Salesforce offers preview orgs but no compatibility signal for third-party tools; sfdt has a smoke script and kill switch but never runs them before a release lands.",
+   "audiences": [
+    "teams",
+    "solo"
+   ],
+   "surfaces": [
+    "chrome",
+    "cli",
+    "ci"
+   ],
+   "evidence": [
+    "platform-api-24",
+    "browser-ext-06",
+    "devops-14",
+    "sfdt: scripts/integration/run-integration-tests.sh has no preview-release option"
+   ],
+   "dependsOnMaturity": "GA",
+   "deadline": "2027-01-08 Spring '27 sandbox preview starts; production 2027-01-15, 2027-02-05, 2027-02-20",
+   "effort": "M",
+   "impact": "medium",
+   "risk": "Needs a logged-in preview org in CI; selector checks can be flaky; the release dates themselves are announced, not final.",
+   "horizon": "now",
+   "mergedFrom": [
+    "browser-platform: Release-preview selector canary: scripted check of every DOM selector"
+   ]
+  },
+  {
+   "id": "G06",
+   "rank": 6,
+   "idea": "Evidence archive: a scheduled job that downloads ApiTotalUsage and CompositeApi event logs daily and stores Setup Audit Trail rows and Health Check scores, with trend, regression alerts and a committed baseline.",
+   "kind": "extend-existing",
+   "why": "Standard orgs keep event log files 24 hours, Setup Audit Trail 180 days and Security Center Essentials 30 days; longer history needs Shield or a paid tier. Without history, retirement exposure and old-API-version usage cannot be shown.",
+   "audiences": [
+    "teams",
+    "solo"
+   ],
+   "surfaces": [
+    "cli",
+    "ci",
+    "gui"
+   ],
+   "evidence": [
+    "setup-admin-13",
+    "setup-admin-14",
+    "setup-admin-22",
+    "setup-admin-23",
+    "platform-api-07",
+    "sfdt: local snapshot archive and run index exist (src/commands/audit.js recordHistory) but hold check summaries, not raw event-log or audit-trail rows; CI templates keep only logs/monitor-latest.json"
+   ],
+   "dependsOnMaturity": "GA",
+   "deadline": "Summer '27 SOAP login() retirement and API 31.0-40.0 deprecation: usage history has to exist before then",
+   "effort": "M",
+   "impact": "high",
+   "risk": "Event log access beyond the free one-day files may need Event Monitoring; archives hold usernames and IP addresses.",
+   "horizon": "now",
+   "mergedFrom": [
+    "org-health: Event log archiver: a scheduled job that downloads ApiTotalUsage",
+    "org-health: Long-retention evidence archive: store Setup Audit Trail rows and Health Check scores"
+   ]
+  },
+  {
+   "id": "G07",
+   "rank": 7,
+   "idea": "Fill MCP holes left by the DX MCP end of life: add org list, retrieve, permission-set assign and assertion-aware agent-test tools, and publish a mapping from the 74 retired DX tools to sfdt tools.",
+   "kind": "extend-existing",
+   "why": "Salesforce's local MCP server is unsupported since 2026-11-02 and its replacement is shell-driven skills. MCP clients without a shell lose org listing, retrieve and agent tests; sfdt's 59 tools cover deploy, SOQL and Apex tests but not these.",
+   "audiences": [
+    "agents"
+   ],
+   "surfaces": [
+    "mcp",
+    "skills"
+   ],
+   "evidence": [
+    "dx-mcp-skills-01",
+    "dx-mcp-skills-02",
+    "agentforce-dev-004",
+    "installed dx-mcp-tools-digest: list_all_orgs, retrieve_metadata, assign_permission_set, run_agent_test",
+    "catalog: no sfdt MCP tool for pull, org list or agent-test",
+    "GitHub forcedotcom/mcp issue 46 'End of Life: November 2nd, 2026' (fetched 2026-12-17)"
+   ],
+   "dependsOnMaturity": "GA",
+   "deadline": "2026-11-02 DX MCP server end of life (passed)",
+   "effort": "S",
+   "impact": "medium",
+   "risk": "Thin wrappers over GA sf commands add upkeep; each must stay gated and contained like the existing tools.",
+   "horizon": "now",
+   "mergedFrom": [
+    "agent-surface: Add MCP tools for Agentforce agent work: ... agent test runs that fail when assertions fail"
+   ]
+  },
+  {
+   "id": "G08",
+   "rank": 8,
+   "idea": "Ledger every deploy from CLI, MCP, GUI and Chrome: retrieve the affected members first as before-state, store the DeployRequest id, and let ledger undo redeploy that state, including reversing destructive changes.",
+   "kind": "extend-existing",
+   "why": "Neither Metadata API deploys nor the 26 sf devops commands offer rollback, and sfdt rollback only redeploys an old manifest from the current tree. The hash-chained ledger already stores before-state for permission and automation changes.",
+   "audiences": [
+    "teams",
+    "solo",
+    "agents"
+   ],
+   "surfaces": [
+    "cli",
+    "mcp",
+    "gui",
+    "chrome"
+   ],
+   "evidence": [
+    "devops-04",
+    "devops-10",
+    "devops-19",
+    "sf-cli-068",
+    "sfdt: src/lib/ledger.js, src/lib/ledger-reversers.js, scripts/ops/rollback.sh"
+   ],
+   "dependsOnMaturity": "GA",
+   "deadline": "",
+   "effort": "L",
+   "impact": "high",
+   "risk": "Before-state retrieve adds minutes per deploy; some changes cannot be undone by redeploy, such as deleted fields holding data.",
+   "horizon": "next",
+   "mergedFrom": [
+    "deploy-core: Ledger every deploy from CLI, MCP, GUI and Chrome: retrieve the affected members first as before-state"
+   ]
+  },
+  {
+   "id": "G09",
+   "rank": 9,
+   "idea": "Overwrite guard for non-tracked orgs: before deploying, compare each delta member's org last-modified date and user with the last recorded sync, and warn or block when the org copy changed.",
+   "kind": "build",
+   "why": "sf conflict detection works only where source tracking is allowed, and production orgs never allow it, so a git-delta deploy can silently overwrite admin changes. sfdt's no-overwrite list is static; its pull cache already stores last-modified dates.",
+   "audiences": [
+    "teams",
+    "solo",
+    "agents"
+   ],
+   "surfaces": [
+    "cli",
+    "mcp",
+    "ci"
+   ],
+   "evidence": [
+    "sf-cli-068",
+    "sf-cli-039",
+    "installed plugin-deploy-retrieve messages/deploy.metadata.md:11 (production orgs never allow source tracking)",
+    "sfdt: src/lib/pull-cache.js; no lastModified check in src/lib/smart-deploy.js or scripts/ops/preflight.sh"
+   ],
+   "dependsOnMaturity": "GA",
+   "deadline": "",
+   "effort": "M",
+   "impact": "high",
+   "risk": "Last-modified data is missing for some types and child components; expect false alarms after sandbox refreshes.",
+   "horizon": "next",
+   "mergedFrom": []
+  },
+  {
+   "id": "G10",
+   "rank": 10,
+   "idea": "Scheduled org-to-git job: commit each metadata backup to a branch, diff it against the previous run, notify with the change list and a heartbeat, and optionally open a retrofit pull request instead of deploying.",
+   "kind": "adopt-from-peer",
+   "why": "Salesforce has no first-party metadata backup or change history in git, and sf devops has no back-promotion. sfdt's CI monitor templates run a backup but upload only the snapshot JSON, so the retrieved files vanish with the runner.",
+   "audiences": [
+    "teams",
+    "solo"
+   ],
+   "surfaces": [
+    "cli",
+    "ci",
+    "gui"
+   ],
+   "evidence": [
+    "oss-peers-05",
+    "oss-peers-02",
+    "oss-peers-01",
+    "devops-10",
+    "installed sf devops command list (26 commands, none for rollback or back-promotion)",
+    "sfdt: scripts/ci/github-monitor.yml and gitlab-monitor.yml keep only logs/monitor-latest.json"
+   ],
+   "dependsOnMaturity": "GA",
+   "deadline": "",
+   "effort": "M",
+   "impact": "high",
+   "risk": "Needs the monitor backup fixes first. sfdx-hardis is AGPL-3.0: adopt the design, not the code.",
+   "horizon": "next",
+   "mergedFrom": [
+    "org-health: Git-backed metadata backup: commit each backup to a branch, diff it against the previous run",
+    "deploy-core: Scheduled retrofit as a pull request: on a timer, retrieve production changes to a branch"
+   ]
+  },
+  {
+   "id": "G11",
+   "rank": 11,
+   "idea": "Agent-test gate for CI: an `agent-test` template type with JWT login, `sf agent activate`, resume polling and grading from parsed results, plus reruns of failed cases with a majority verdict and per-scorer thresholds.",
+   "kind": "extend-existing",
+   "why": "sf agent test run exits 0 on failed assertions and on a wait timeout, results vary between runs, and only ten runs may be in progress per org. Salesforce documents the CI steps but ships no pipeline or retry logic.",
+   "audiences": [
+    "teams",
+    "agents"
+   ],
+   "surfaces": [
+    "cli",
+    "ci",
+    "mcp",
+    "vscode"
+   ],
+   "evidence": [
+    "agentforce-dev-004",
+    "agentforce-dev-005",
+    "agentforce-dev-045",
+    "agentforce-dev-051",
+    "agentforce-dev-054",
+    "oss-peers-05",
+    "sfdt: no rerun or resume logic in agent-test"
+   ],
+   "dependsOnMaturity": "GA",
+   "deadline": "",
+   "effort": "M",
+   "impact": "high",
+   "risk": "Docs say agent tests run only in sandboxes; scratch and Developer Edition behaviour is unverified.",
+   "horizon": "next",
+   "mergedFrom": [
+    "release-ci: CI template type `agent-test`: JWT login, `sf agent activate`, run sfdt's agent-test gate",
+    "test-quality: Agent test flake control: rerun failed cases a set number of times"
+   ]
+  },
+  {
+   "id": "G12",
+   "rank": 12,
+   "idea": "Use two GA commands sfdt never calls: monitor checks for invalid or warning Apex (`sf apex get compile-status`) and per-object record growth (`sf org list sobject record-counts`), plus table-size hints in soql search and describe.",
+   "kind": "extend-existing",
+   "why": "Both commands are GA and cheap but return point-in-time output only. sfdt adds thresholds, snapshots and notifications, and gives agents a size signal before they query a large object.",
+   "audiences": [
+    "teams",
+    "solo",
+    "agents"
+   ],
+   "surfaces": [
+    "cli",
+    "mcp",
+    "gui",
+    "ci"
+   ],
+   "evidence": [
+    "sf-cli-010",
+    "sf-cli-060",
+    "mechanical findings section E"
+   ],
+   "dependsOnMaturity": "GA",
+   "deadline": "",
+   "effort": "S",
+   "impact": "medium",
+   "risk": "Record counts are approximate and lag; the compile-status output is recent (CLI 2.154.4) and may change.",
+   "horizon": "now",
+   "mergedFrom": [
+    "org-health: Two new monitor checks on GA commands sfdt never calls",
+    "data-dev: Add record counts to sfdt soql search and describe output"
+   ]
+  },
+  {
+   "id": "G13",
+   "rank": 13,
+   "idea": "Host integration pack: register the sfdt MCP server through VS Code's mcpServerDefinitionProviders, publish every release to Open VSX and verify in Agentforce Vibes IDE, and add an `sf-doctor-<plugin>` hook to the sf plugin.",
+   "kind": "integrate",
+   "why": "In-editor agents would get sfdt tools with no manual config; Vibes, Cursor and Windsurf install from Open VSX; sf doctor already runs third-party diagnostic hooks. All three are documented extension points sfdt does not use.",
+   "audiences": [
+    "agents",
+    "solo",
+    "teams"
+   ],
+   "surfaces": [
+    "vscode",
+    "mcp",
+    "cli"
+   ],
+   "evidence": [
+    "vscode-ide-19",
+    "vscode-ide-13",
+    "vscode-ide-14",
+    "vscode-ide-23",
+    "sf-cli-062",
+    "installed plugin-info lib/commands/doctor.js:77-126 (hook name sf-doctor-<plugin name>)",
+    "mechanical findings section H: engines.vscode ^1.80.0"
+   ],
+   "dependsOnMaturity": "GA",
+   "deadline": "",
+   "effort": "S",
+   "impact": "medium",
+   "risk": "Needs a higher engines.vscode floor; forks may lag the VS Code API; unsigned sf plugins still prompt for trust.",
+   "horizon": "next",
+   "mergedFrom": [
+    "ide-platform: Register sfdt's MCP server from the VS Code extension through contributes.mcpServerDefinitionProviders",
+    "ide-platform: Hook @sfdt/plugin into `sf doctor --plugin`",
+    "ide-platform: Test and document the extension and CLI inside Agentforce Vibes IDE and VS Code forks"
+   ]
+  },
+  {
+   "id": "G14",
+   "rank": 14,
+   "idea": "Generate agent context from the command catalog: an AGENTS.md and llms.txt per project, one skill per MCP toolset that drives `sfdt --json` through the shell, and `sfdt ci describe --json` for pipeline rules.",
+   "kind": "adopt-from-peer",
+   "why": "Salesforce now delivers tooling as skills, and skills-only agents cannot use sfdt's MCP tools. Nothing first-party tells a coding agent a project's release rules, target orgs and gates; the catalog already holds every command and flag.",
+   "audiences": [
+    "agents"
+   ],
+   "surfaces": [
+    "skills",
+    "cli",
+    "ci"
+   ],
+   "evidence": [
+    "oss-peers-03",
+    "dx-mcp-skills-03",
+    "dx-mcp-skills-15",
+    "sfdt: generated/ catalogs exist; no AGENTS.md or llms.txt generator"
+   ],
+   "dependsOnMaturity": "GA",
+   "deadline": "",
+   "effort": "M",
+   "impact": "medium",
+   "risk": "Generated skills drift unless rebuilt each release; rules-file conventions for Cursor, Windsurf and Codex are unverified.",
+   "horizon": "next",
+   "mergedFrom": [
+    "release-ci: Generate an AGENTS.md and a `sfdt ci describe --json` pipeline description",
+    "agent-surface: Generate one skill per toolset from the MCP tool catalog",
+    "ide-platform: Generate an AGENTS.md and llms.txt for a project from the command catalog"
+   ]
+  },
+  {
+   "id": "G15",
+   "rank": 15,
+   "idea": "Agentforce release step for API 68: when a delta holds AiAgentDefinition, AiAgentDefinitionVersion or AiAuthoringBundle, enforce the documented manifest rules and type order, retrieve with --root-type-with-dependencies, check agent-user replacement, then publish and activate.",
+   "kind": "build",
+   "why": "Agent moves follow rules a generic delta breaks: a definition needs a version in the same deploy, types deploy in listed order, and publish and activate are org actions outside the Metadata API. sfdt's mapper knows only AiAuthoringBundle.",
+   "audiences": [
+    "teams",
+    "agents"
+   ],
+   "surfaces": [
+    "cli",
+    "ci",
+    "mcp"
+   ],
+   "evidence": [
+    "platform-api-25",
+    "agentforce-dev-020",
+    "agentforce-dev-026",
+    "agentforce-dev-030",
+    "agentforce-dev-031",
+    "agentforce-dev-032",
+    "agentforce-dev-036",
+    "agentforce-dev-048",
+    "oss-peers-07",
+    "mechanical findings section G"
+   ],
+   "dependsOnMaturity": "GA",
+   "deadline": "",
+   "effort": "L",
+   "impact": "high",
+   "risk": "Source and target must both run API 68; API 67 projects follow other rules; needs an Agentforce org to test.",
+   "horizon": "next",
+   "mergedFrom": [
+    "deploy-core: Agent-aware deploy planner for API 68: when a delta holds AiAgentDefinition"
+   ]
+  },
+  {
+   "id": "G16",
+   "rank": 16,
+   "idea": "Declarative pre- and post-deploy actions kept with the release: Apex script, data set load, permission-set assignment, automation switch, agent activation and site publish, run by deploy and release with dry-run and ledger records.",
+   "kind": "adopt-from-peer",
+   "why": "Metadata deploys leave manual steps that the Salesforce CLI neither sequences nor records. sfdt already has each primitive (apex run, data sets, automation switches, ledger), but only tag, PR and notify run after a deploy.",
+   "audiences": [
+    "teams"
+   ],
+   "surfaces": [
+    "cli",
+    "ci",
+    "mcp",
+    "gui"
+   ],
+   "evidence": [
+    "oss-peers-02",
+    "oss-peers-07",
+    "oss-peers-01",
+    "agentforce-dev-020",
+    "installed sf community publish",
+    "sfdt: src/commands/deploy.js post-deploy flags are tag, PR and notify only"
+   ],
+   "dependsOnMaturity": "GA",
+   "deadline": "",
+   "effort": "M",
+   "impact": "medium",
+   "risk": "Actions that write to production need the same confirmation and ledger rules as deploys. sfdx-hardis is AGPL-3.0: design only.",
+   "horizon": "next",
+   "mergedFrom": []
+  },
+  {
+   "id": "G17",
+   "rank": 17,
+   "idea": "Delta quality gate: run Code Analyzer on changed files, fail only on violations new against a stored baseline, join results with Flow scan and coverage in one record, and post summaries on any git host.",
+   "kind": "extend-existing",
+   "why": "Code Analyzer has --target, severity thresholds and native SARIF, and its official action reviews pull requests on GitHub only. It has no new-versus-baseline mode and nothing for GitLab, Azure DevOps or Bitbucket pipelines.",
+   "audiences": [
+    "teams",
+    "solo"
+   ],
+   "surfaces": [
+    "cli",
+    "ci",
+    "gui"
+   ],
+   "evidence": [
+    "code-quality-15",
+    "code-quality-17",
+    "code-quality-18",
+    "installed sf code-analyzer run --target --severity-threshold --output-file",
+    "installed plugin-code-analyzer 5.17.0 ResultsWriter accepts .sarif"
+   ],
+   "dependsOnMaturity": "GA",
+   "deadline": "",
+   "effort": "M",
+   "impact": "medium",
+   "risk": "A baseline can hide old debt; Code Analyzer may add its own baseline or diff mode.",
+   "horizon": "next",
+   "mergedFrom": [
+    "test-quality: One stored quality run that merges Code Analyzer results (including its Flow and ApexGuru engines)",
+    "test-quality: Changed-files quality gate: run Code Analyzer with --target on the git delta"
+   ]
+  },
+  {
+   "id": "G18",
+   "rank": 18,
+   "idea": "`sfdt scratch up`: one command that creates a scratch org (optionally from a snapshot), deploys source, assigns permission sets and loads a named data set; plus a scheduled CI template that rebuilds the snapshot.",
+   "kind": "build",
+   "why": "Salesforce ships the primitives (create scratch --snapshot, deploy, assign permset, import tree) but no single provisioning command and no pooling. Snapshots are static and expire after 90 days, so they need a scheduled rebuild.",
+   "audiences": [
+    "solo",
+    "teams",
+    "agents"
+   ],
+   "surfaces": [
+    "cli",
+    "mcp",
+    "ci",
+    "gui"
+   ],
+   "evidence": [
+    "devops-13",
+    "devops-14",
+    "sf-cli-057",
+    "sf-cli-059",
+    "oss-peers-20"
+   ],
+   "dependsOnMaturity": "GA",
+   "deadline": "",
+   "effort": "M",
+   "impact": "medium",
+   "risk": "Snapshots need a Dev Hub and count against scratch allocations; their GA label is inferred from missing beta markers.",
+   "horizon": "next",
+   "mergedFrom": [
+    "data-dev: sfdt scratch up: one command that creates the org (optionally from a snapshot)",
+    "release-ci: Scheduled `snapshot-refresh` pipeline plus --snapshot scratch templates"
+   ]
+  },
+  {
+   "id": "G19",
+   "rank": 19,
+   "idea": "`sfdt flow map --json`: record-triggered flows per object and timing with their trigger order (unset and duplicate values flagged), schedule-triggered flows with next run, and whether each flow has Flow tests and coverage.",
+   "kind": "extend-existing",
+   "why": "Flow Trigger Explorer works one object at a time with no export; schedule and test data sit on other pages. Flow metadata exposes triggerOrder and Tooling lists FlowTestResult and FlowElementTestCoverage, so one cross-object JSON view is feasible for CI and agents.",
+   "audiences": [
+    "teams",
+    "agents"
+   ],
+   "surfaces": [
+    "cli",
+    "mcp",
+    "gui",
+    "chrome"
+   ],
+   "evidence": [
+    "setup-admin-21",
+    "sf-cli-034",
+    "installed @salesforce/types 1.9.0: Flow triggerOrder (metadata.d.ts:8418; tooling.d.ts:5650,5681), Tooling FlowTestResult and FlowElementTestCoverage"
+   ],
+   "dependsOnMaturity": "GA",
+   "deadline": "",
+   "effort": "M",
+   "impact": "medium",
+   "risk": "Coverage objects are confirmed in type definitions only, not by a live query; one metadata read per flow is slow.",
+   "horizon": "next",
+   "mergedFrom": [
+    "browser-platform: `sfdt flow schedule`: org-wide calendar of schedule-triggered flows",
+    "browser-platform: Flow test column in the triggered-flows panel",
+    "browser-platform: Trigger-order workbench (read-only part: flagging unset or duplicate values)"
+   ]
+  },
+  {
+   "id": "G20",
+   "rank": 20,
+   "idea": "Sandbox refresh runbook: wrap `sf org create|refresh sandbox` with resume, then run a declared post-refresh plan (automation switches, permission fixes, data set load, smoke tests) and record it in the ledger.",
+   "kind": "build",
+   "why": "The CLI creates and refreshes sandboxes, and Data Mask & Seed can run on refresh under an unconfirmed licence, but nothing first-party sequences the repeatable post-refresh steps. sfdt has no sandbox command yet owns every step.",
+   "audiences": [
+    "teams"
+   ],
+   "surfaces": [
+    "cli",
+    "ci",
+    "mcp"
+   ],
+   "evidence": [
+    "sf-cli-052",
+    "sf-cli-058",
+    "devops-12",
+    "devops-14",
+    "catalog: no sandbox feature in sfdt"
+   ],
+   "dependsOnMaturity": "GA",
+   "deadline": "",
+   "effort": "M",
+   "impact": "medium",
+   "risk": "Refreshes run for hours and need production credentials; post-refresh steps differ widely between orgs.",
+   "horizon": "later",
+   "mergedFrom": []
+  },
+  {
+   "id": "G21",
+   "rank": 21,
+   "idea": "`sfdt apex capture -- <command>`: create a trace flag, run the command, collect the logs it produced, delete the flag and save them with a limits summary; for agents, list Certinia's apex-log-mcp in the plugin.",
+   "kind": "adopt-from-peer",
+   "why": "sf has trace create, tail log and get log as separate steps and no capture around a test run or deploy. Certinia's BSD-3-Clause MCP server already analyses logs for agents, so sfdt should join the steps, not rebuild analysis.",
+   "audiences": [
+    "teams",
+    "agents",
+    "solo"
+   ],
+   "surfaces": [
+    "cli",
+    "ci",
+    "skills"
+   ],
+   "evidence": [
+    "testing-debug-09",
+    "testing-debug-10",
+    "testing-debug-13",
+    "sf-cli-009",
+    "sf-cli-053",
+    "oss-peers-21",
+    "npm @certinia/apex-log-mcp 2.1.0, licence BSD-3-Clause, published 2026-11-02 (fetched 2026-12-17)"
+   ],
+   "dependsOnMaturity": "GA",
+   "deadline": "",
+   "effort": "S",
+   "impact": "medium",
+   "risk": "Trace flags need an existing debug level; other users' logs can mix in; the Certinia VS Code analyzer's own licence is unverified.",
+   "horizon": "next",
+   "mergedFrom": [
+    "data-dev: sfdt apex capture: start a trace, run a given command, collect only the logs it produced",
+    "data-dev: Move the extension's Apex log parser into flow-core and add sfdt apex logs analyze (CLI summary only)"
+   ]
+  },
+  {
+   "id": "G22",
+   "rank": 22,
+   "idea": "Optional Lightning Flow Scanner adapter: run the MIT lightning-flow-scanner-core rule pack behind flow-core scoring in the CLI, GUI and Chrome, and honour a project's `.flow-scanner` config and rule exceptions.",
+   "kind": "adopt-from-peer",
+   "why": "sfdt maintains 16 Flow rules; the community scanner has 28 with configuration and exceptions, and already runs inside a browser extension. Code Analyzer's Flow engine has 15 rules and needs Python and local files, so org-side scanning stays open.",
+   "audiences": [
+    "teams",
+    "solo"
+   ],
+   "surfaces": [
+    "cli",
+    "gui",
+    "chrome",
+    "mcp"
+   ],
+   "evidence": [
+    "oss-peers-11",
+    "oss-peers-12",
+    "oss-peers-13",
+    "browser-ext-04",
+    "code-quality-07"
+   ],
+   "dependsOnMaturity": "GA",
+   "deadline": "",
+   "effort": "M",
+   "impact": "medium",
+   "risk": "flow-core has no runtime dependencies today; rule ids and severities must be mapped onto the existing score.",
+   "horizon": "later",
+   "mergedFrom": []
+  },
+  {
+   "id": "G23",
+   "rank": 23,
+   "idea": "Optional SFDMU engine for data sets: run a declared multi-object migration with external-id matching between two orgs from the same data set folder, invoked as the separate BSD-3-Clause plugin.",
+   "kind": "adopt-from-peer",
+   "why": "The CLI's only relational seeding primitive is tree export and import, which suits small sets; Data Mask & Seed is sandbox-bound with unconfirmed licensing. Salesforce's own plugin list points to SFDMU for data migration.",
+   "audiences": [
+    "teams",
+    "solo"
+   ],
+   "surfaces": [
+    "cli",
+    "mcp",
+    "gui"
+   ],
+   "evidence": [
+    "oss-peers-19",
+    "sf-cli-057",
+    "sf-cli-066",
+    "devops-12"
+   ],
+   "dependsOnMaturity": "GA",
+   "deadline": "",
+   "effort": "M",
+   "impact": "medium",
+   "risk": "No SFDMU release found since 2026-07; org-to-org copies can move personal data into sandboxes.",
+   "horizon": "later",
+   "mergedFrom": [
+    "data-dev: Optional SFDMU engine for data sets: run a declared multi-object migration"
+   ]
+  },
+  {
+   "id": "G24",
+   "rank": 24,
+   "idea": "Spec-driven agent evaluations from the repository: run YAML specs with `sf agent test run-eval` and conversation-level tests with `sf agent test conversation ephemeral`, graded by the same threshold gate and reported as JUnit.",
+   "kind": "extend-existing",
+   "why": "Both commands test an agent without a saved definition in the org, which suits pull-request checks, but neither sets an exit code on failed assertions. run-eval is Beta; the conversation command reached the stable CLI only in 2.162.7.",
+   "audiences": [
+    "teams",
+    "agents"
+   ],
+   "surfaces": [
+    "cli",
+    "ci",
+    "mcp"
+   ],
+   "evidence": [
+    "agentforce-dev-010",
+    "agentforce-dev-011",
+    "agentforce-dev-013",
+    "agentforce-dev-014",
+    "sf-cli-030",
+    "npm @salesforce/cli latest = 2.162.7 bundling plugin-agent 2.5.1 (fetched 2026-12-17)"
+   ],
+   "dependsOnMaturity": "Beta",
+   "deadline": "",
+   "effort": "M",
+   "impact": "medium",
+   "risk": "One Beta command and one newly stable command; spec schema and scorer names may change; five tests per request.",
+   "horizon": "later",
+   "mergedFrom": [
+    "test-quality: Spec-driven agent evaluations from the repository: run YAML test specs with sf agent test run-eval"
+   ]
+  },
+  {
+   "id": "G25",
+   "rank": 25,
+   "idea": "RunRelevantTests readiness: on sandbox validates, compare Salesforce's test selection with sfdt's own, report tests run, time saved and misses, and propose `@IsTest(testFor=...)` annotations as a reviewable patch.",
+   "kind": "extend-existing",
+   "why": "RunRelevantTests is still Beta, static-only and not advised for production pipelines. Code Analyzer flags a missing annotation but does not propose one; a shadow report lets teams measure the feature before trusting it.",
+   "audiences": [
+    "teams",
+    "solo"
+   ],
+   "surfaces": [
+    "cli",
+    "ci",
+    "mcp"
+   ],
+   "evidence": [
+    "devops-06",
+    "devops-07",
+    "testing-debug-05",
+    "sf-cli-032",
+    "installed Code Analyzer rule ApexUnitTestClassShouldHaveRunRelevantTestsAnnotation",
+    "official doc pages still titled 'Run Relevant Apex Tests in a Deployment (Beta)' (web search 2026-12-17)"
+   ],
+   "dependsOnMaturity": "Beta",
+   "deadline": "",
+   "effort": "M",
+   "impact": "medium",
+   "risk": "Beta terms; selection rules may change at GA and make the comparison obsolete.",
+   "horizon": "later",
+   "mergedFrom": [
+    "deploy-core: RunRelevantTests shadow report: on sandbox validates, compare Salesforce's relevant-test selection",
+    "test-quality: Suggest @IsTest(testFor=...) annotations for test classes from name pairing and dependency data"
+   ]
+  },
+  {
+   "id": "G26",
+   "rank": 26,
+   "idea": "Lifecycle Center bridge: detect a Lifecycle Center project, offer `ci init --type lifecycle` that promotes with `sf devops promote`, and add sfdt preflight, notifications and a rollback manifest; keep delta deploy for other git hosts.",
+   "kind": "integrate",
+   "why": "The 26 sf devops commands have no rollback, and promote does not accept RunRelevantTests. Third-party reports say only GitHub and Bitbucket cloud are supported, which would leave GitLab, Azure DevOps and self-hosted teams on a CLI pipeline.",
+   "audiences": [
+    "teams"
+   ],
+   "surfaces": [
+    "cli",
+    "ci",
+    "gui"
+   ],
+   "evidence": [
+    "devops-01",
+    "devops-04",
+    "devops-09",
+    "devops-10",
+    "sf-cli-027",
+    "dx-mcp-skills-10",
+    "installed sf devops promote --test-level (no RunRelevantTests)"
+   ],
+   "dependsOnMaturity": "GA",
+   "deadline": "",
+   "effort": "L",
+   "impact": "medium",
+   "risk": "Licence, git hosts and rollback facts rest on a competitor's page; the plugin still uses DevOps Center naming and may change.",
+   "horizon": "later",
+   "mergedFrom": [
+    "deploy-core: Lifecycle Center hand-off: detect a Lifecycle Center project and promote with sf devops commands",
+    "release-ci: Lifecycle Center bridge: a `ci init --type lifecycle` template and release step"
+   ]
+  },
+  {
+   "id": "G27",
+   "rank": 27,
+   "idea": "Visual Flow diff for pull requests: render a changed Flow before and after as Mermaid from the flow-core normalizer, mark added, removed and changed elements, and attach it through sfdt pr comment.",
+   "kind": "adopt-from-peer",
+   "why": "Flow Version Comparison works inside one org between saved versions; reviewers of a git pull request see raw XML. A peer ships this as AGPL code that depends on a Docker image, so the design is reusable but the code is not.",
+   "audiences": [
+    "teams"
+   ],
+   "surfaces": [
+    "cli",
+    "ci",
+    "gui"
+   ],
+   "evidence": [
+    "oss-peers-04",
+    "oss-peers-01",
+    "setup-admin-06",
+    "sfdt: src/lib/flow-analyzer.js emits Mermaid for subflow call graphs only"
+   ],
+   "dependsOnMaturity": "GA",
+   "deadline": "",
+   "effort": "M",
+   "impact": "medium",
+   "risk": "Large flows give unreadable diagrams; Mermaid rendering differs between GitHub, GitLab and Azure DevOps.",
+   "horizon": "later",
+   "mergedFrom": [
+    "test-quality: Visual Flow diff for pull requests: render a Flow before and after as Mermaid"
+   ]
+  },
+  {
+   "id": "G28",
+   "rank": 28,
+   "idea": "Page-context bridge kind: on request, expose the org id, record id, object or flow open in the browser to sfdt's MCP server (read-only, opt-in), and open the matching local source file in the editor.",
+   "kind": "build",
+   "why": "Hosted and local MCP servers know nothing about what the user is looking at, and Salesforce ships no admin or developer browser extension. sfdt already runs both ends: a Chrome extension and a local bridge beside its MCP server.",
+   "audiences": [
+    "agents",
+    "solo"
+   ],
+   "surfaces": [
+    "chrome",
+    "mcp",
+    "vscode"
+   ],
+   "evidence": [
+    "browser-ext-20",
+    "platform-api-26",
+    "platform-api-18",
+    "installed sf org open --source-file",
+    "sfdt: bridge contract protocol 1.4 with 14 kinds"
+   ],
+   "dependsOnMaturity": "GA",
+   "deadline": "",
+   "effort": "M",
+   "impact": "low",
+   "risk": "Exposes page context to any local MCP client; must never pass the session id (Salesforce secure-coding guidance).",
+   "horizon": "later",
+   "mergedFrom": [
+    "browser-platform: Page-context bridge kind for agents: expose the org id, record id, object or flow open in the browser",
+    "browser-platform: Source round trip: a bridge kind that opens the local source file of the flow on screen"
+   ]
+  },
+  {
+   "id": "G29",
+   "rank": 29,
+   "idea": "Agent access audit check: list enabled hosted MCP servers, API Catalog MCP registrations, external client apps holding the mcp_api scope and agent users' permission sets, and flag broad or unused grants.",
+   "kind": "build",
+   "why": "Hosted MCP servers are off by default and switched on per org by an admin, and external servers are registered from the CLI in developer preview. No first-party report joins these into one view of what agents can reach.",
+   "audiences": [
+    "teams",
+    "agents"
+   ],
+   "surfaces": [
+    "cli",
+    "mcp",
+    "gui"
+   ],
+   "evidence": [
+    "dx-mcp-skills-20",
+    "dx-mcp-skills-22",
+    "dx-mcp-skills-23",
+    "agentforce-dev-024",
+    "agentforce-dev-040",
+    "platform-api-26",
+    "sf-cli-044"
+   ],
+   "dependsOnMaturity": "DeveloperPreview",
+   "deadline": "",
+   "effort": "M",
+   "impact": "medium",
+   "risk": "No verified queryable source for server enablement; `sf agent mcp` is preview and may change.",
+   "horizon": "later",
+   "mergedFrom": []
+  },
+  {
+   "id": "G30",
+   "rank": 30,
+   "idea": "Usage and cost monitor: entitlement utilisation alerts and Agentforce credit consumption as monitor checks with thresholds and trend, once a queryable source for each figure is confirmed.",
+   "kind": "adopt-from-peer",
+   "why": "sfdt monitors API and storage limits but not licence entitlements or credit burn. A peer added this in its 8.0 release; whether Salesforce exposes the figures by API, and whether its own consumption pages suffice, is not established.",
+   "audiences": [
+    "teams"
+   ],
+   "surfaces": [
+    "cli",
+    "ci",
+    "gui"
+   ],
+   "evidence": [
+    "oss-peers-02",
+    "agentforce-dev-052"
+   ],
+   "dependsOnMaturity": "GA",
+   "deadline": "",
+   "effort": "M",
+   "impact": "low",
+   "risk": "Data source unverified; may duplicate first-party consumption reporting; needs a licensed Agentforce org to test.",
+   "horizon": "later",
+   "mergedFrom": [
+    "org-health: Usage and cost monitor: entitlement utilisation alerts and Agentforce credit consumption"
+   ]
+  }
+ ],
+ "doNotBuild": [
+  {
+   "idea": "sfdt's own MCP tools for Apex debug-log analysis (call tree, slow SOQL, limit risks).",
+   "because": "Certinia's @certinia/apex-log-mcp (BSD-3-Clause, 2.1.0) already ships eight such tools with read-only and org-deny flags, and Web Console log analysis is announced on the same analyzer. Reference it; keep sfdt's parser for Chrome.",
+   "evidence": [
+    "testing-debug-11",
+    "testing-debug-13",
+    "oss-peers-21",
+    "npm @certinia/apex-log-mcp (fetched 2026-12-17)",
+    "judge idea dropped: agent-surface 'Add an Apex log analysis tool'"
+   ]
+  },
+  {
+   "idea": "MCP wrappers for `sf agent preview` sessions and agent traces.",
+   "because": "The four programmatic preview commands and `sf agent trace` are GA with JSON output, and Salesforce's skills pack includes Agentforce skills. A wrapper adds upkeep with no safety or CI gain.",
+   "evidence": [
+    "agentforce-dev-016",
+    "agentforce-dev-017",
+    "dx-mcp-skills-11",
+    "judge idea part dropped: agent-surface 'programmatic preview sessions (start, send, end)'"
+   ]
+  },
+  {
+   "idea": "Remote Streamable-HTTP transport with OAuth so the sfdt MCP server can be registered in an org's API Catalog.",
+   "because": "`sf agent mcp` registration is Developer Preview, hosted-MCP use in production needs usage-based billing, and it would turn a local tool into a hosted service. Watch until GA.",
+   "evidence": [
+    "agentforce-dev-024",
+    "sf-cli-023",
+    "dx-mcp-skills-20",
+    "platform-api-26",
+    "judge idea dropped: agent-surface 'Offer an optional remote transport'"
+   ]
+  },
+  {
+   "idea": "AI generator of Flow test metadata from the test-scenarios prompt.",
+   "because": "Flow Test Mode (Beta) turns debug runs into regression tests, and Agentforce for Flow reportedly generates tests headlessly. Maturity is unsettled; generated FlowTest XML would need rework when either lands.",
+   "evidence": [
+    "testing-debug-03",
+    "setup-admin-05",
+    "setup-admin-17",
+    "judge idea dropped: agent-surface 'Turn the Flow test-scenarios prompt into a generator'"
+   ]
+  },
+  {
+   "idea": "Field creator export to CustomField and permission set source files.",
+   "because": "`sf schema generate field` is GA in the installed CLI, and the official plugin has skills that generate object, field and permission-set metadata into the project.",
+   "evidence": [
+    "installed sf schema generate field",
+    "dx-mcp-skills-09",
+    "judge idea dropped: data-dev 'Field creator source export'"
+   ]
+  },
+  {
+   "idea": "A trigger-order editing workbench that reorders record-triggered flows and exports the new order.",
+   "because": "Flow Trigger Explorer already lists and reorders record-triggered flows per object. sfdt only needs to read triggerOrder for its conflict and map reports (G19).",
+   "evidence": [
+    "setup-admin-21",
+    "installed @salesforce/types 1.9.0 Flow.triggerOrder",
+    "judge idea part dropped: browser-platform 'Trigger-order workbench ... exporting the proposed order'"
+   ]
+  },
+  {
+   "idea": "sfdt-owned SARIF and JUnit writers for quality and test results.",
+   "because": "Code Analyzer 5.17.0 writes .sarif itself, and the sf apex, flow, logic and agent test commands emit JUnit. Pass the native files through instead of formatting them again.",
+   "evidence": [
+    "installed plugin-code-analyzer 5.17.0 lib/lib/writers/ResultsWriter.js",
+    "devops-19",
+    "agentforce-dev-007",
+    "sf-cli-034",
+    "judge idea part dropped: test-quality 'with SARIF and JUnit export'"
+   ]
+  },
+  {
+   "idea": "A build-and-install orchestrator for unlocked or second-generation packages.",
+   "because": "`sf package` covers create, version, install and push upgrades at GA, CumulusCI (BSD-3-Clause) covers orchestration, and the npm peer sfp ended its community edition in May 2026. sfdt has no packaging base.",
+   "evidence": [
+    "devops-18",
+    "sf-cli-049",
+    "oss-peers-18",
+    "oss-peers-20"
+   ]
+  },
+  {
+   "idea": "A data masking or anonymisation engine for sandbox seeding.",
+   "because": "Data Mask & Seed is a native app with reusable masking policies that run on sandbox create or refresh. Confirm its licence first; for data movement adopt SFDMU (G23).",
+   "evidence": [
+    "devops-12",
+    "oss-peers-19"
+   ]
+  },
+  {
+   "idea": "Growing sfdt's changed-class-to-test table into a full test-impact engine.",
+   "because": "RunRelevantTests with @IsTest(testFor) and critical annotations is Salesforce's selection mechanism, Beta today. Keep sfdt's table as an opt-in shadow (G25) until GA settles the rules.",
+   "evidence": [
+    "devops-06",
+    "devops-07",
+    "sf-cli-032"
+   ]
+  },
+  {
+   "idea": "More generic sf-* guidance skills (Apex, LWC, SOQL, deploy recipes).",
+   "because": "Salesforce's Apache-2.0 skills pack holds 275 skills and its Claude Code plugin covers the development lifecycle. Ship only skills that drive sfdt commands and point to the official pack for the rest.",
+   "evidence": [
+    "dx-mcp-skills-05",
+    "dx-mcp-skills-09",
+    "dx-mcp-skills-11",
+    "oss-peers-16"
+   ]
+  },
+  {
+   "idea": "Wrappers for GraphQL requests, LWC local preview or UI bundle scaffolding.",
+   "because": "`sf api request graphql`, `sf lightning dev`, `sf ui-bundle dev` and `sf template generate ui-bundle` already ship in the CLI; sfdt's only duty is to map the UIBundle type.",
+   "evidence": [
+    "sf-cli-013",
+    "sf-cli-046",
+    "sf-cli-047",
+    "platform-api-08",
+    "platform-api-15"
+   ]
+  }
+ ],
+ "answeredQuestions": [
+  {
+   "question": "[release-ci] Whether Code Analyzer v5 writes SARIF natively.",
+   "answer": "Yes. The installed plugin-code-analyzer 5.17.0 picks the format from the --output-file extension and accepts .sarif and .sarif.json, besides csv, html, json and xml. sfdt needs no SARIF writer of its own.",
+   "evidence": [
+    "installed plugin-code-analyzer 5.17.0 messages/results-writer.md:3, messages/run-command.md:150, lib/lib/writers/ResultsWriter.js:30-32"
+   ]
+  },
+  {
+   "question": "[org-health] Mechanical finding B lists src/lib/monitor-runner.js:55 as using the old 'sf limits api display' spelling. Re-check the finding.",
+   "answer": "The finding is wrong for that file: line 55 calls `sf org list limits`. The old spelling survives only in skills/sf-scratch-org/SKILL.md:185.",
+   "evidence": [
+    "sfdt: src/lib/monitor-runner.js:55",
+    "sfdt: skills/sf-scratch-org/SKILL.md:185"
+   ]
+  },
+  {
+   "question": "[data-dev] Exact semantics of sf apex trace create: whether --debug-level takes a name or an id, and the unit of --duration.",
+   "answer": "--debug-level takes the developer name of an existing debug level. --duration is in minutes, maximum 1440. --traced-entity-id is the id of a user, Apex class or Apex trigger.",
+   "evidence": [
+    "installed plugin-apex messages/createtrace.md:33-47",
+    "testing-debug-09"
+   ]
+  },
+  {
+   "question": "[ide-platform] The `sf doctor --plugin` hook contract for third-party plugins.",
+   "answer": "The plugin declares an oclif hook named sf-doctor-<plugin name>. sf doctor calls runHook with the doctor object: for that plugin under --plugin, otherwise for every installed plugin that has such a hook.",
+   "evidence": [
+    "installed plugin-info lib/commands/doctor.js:73-100,126"
+   ]
+  },
+  {
+   "question": "[deploy-core] Default test level Salesforce applies when sf project deploy start to production omits --test-level.",
+   "answer": "Installed help text: RunLocalTests is the default for production deployments that include Apex classes or triggers. A rollback that passes no test level therefore runs all local tests when Apex is in the payload.",
+   "evidence": [
+    "installed plugin-deploy-retrieve 4.4.7 messages/deploy.metadata.md:107"
+   ]
+  },
+  {
+   "question": "[deploy-core] Which org types have source tracking today, and was the announced tracked-org requirement for flag-less deploy and retrieve ever enforced?",
+   "answer": "Scratch orgs and sandboxes track by default; production never does. In plugin-deploy-retrieve 4.4.7 a flag-less deploy to a non-tracking org still only warns; a flag-less retrieve errors only when the org cannot support tracking.",
+   "evidence": [
+    "installed plugin-deploy-retrieve 4.4.7 messages/deploy.metadata.md:11,271-274",
+    "lib/commands/project/deploy/start.js:196-198",
+    "lib/commands/project/retrieve/start.js:153-155,371-374",
+    "sf-cli-039"
+   ]
+  },
+  {
+   "question": "[deploy-core, test-quality] Has RunRelevantTests reached GA, and do sf apex run test or sf logic run test accept it?",
+   "answer": "Not GA as of 2026-12-17: CLI help reads 'RunRelevantTests (Beta)' and the official doc pages keep the Beta title. apex run test, logic run test and flow run test list only RunLocalTests, RunAllTestsInOrg and RunSpecifiedTests.",
+   "evidence": [
+    "sf-cli-032",
+    "sf-cli-035",
+    "devops-06",
+    "installed sf-commands-digest.md lines 132-133, 349-350, 393-394",
+    "web search 2026-12-17: developer.salesforce.com 'Run Relevant Apex Tests in a Deployment (Beta)'"
+   ]
+  },
+  {
+   "question": "[test-quality, browser-platform] Whether Flow metadata exposes the trigger order value, and the exact field that holds it.",
+   "answer": "Yes. The CLI's bundled type definitions show triggerOrder (number) on Flow metadata and a TriggerOrder field on the Tooling Flow record. The order applied when it is unset, and any FlowDefinitionView field, remain unconfirmed.",
+   "evidence": [
+    "installed @salesforce/types 1.9.0 lib/metadata.d.ts:8418",
+    "lib/tooling.d.ts:5598,5650,5681"
+   ]
+  },
+  {
+   "question": "[test-quality] Whether per-test coverage data and Flow test coverage are exposed by supported Tooling objects.",
+   "answer": "The bundled Tooling types list ApexCodeCoverage (test class, TestMethodName, covered class, lines covered) and, for flows, FlowTestResult and FlowElementTestCoverage. This is from type definitions; no live query was run.",
+   "evidence": [
+    "installed @salesforce/types 1.9.0 lib/tooling.d.ts:17087-17103,19366,19406"
+   ]
+  },
+  {
+   "question": "[agent-surface] Verbatim wording and stated reason of the DX MCP end-of-life notice, and whether Salesforce docs will mark the DX server deprecated.",
+   "answer": "Issue 46 is titled 'End of Life: November 2nd, 2026', opened 2026-10-05. It states no reason, says 'Salesforce tooling is now delivered as skills', and leaves the npm package installable. The docs table carried no deprecation label on 2026-12-16.",
+   "evidence": [
+    "github.com/forcedotcom/mcp/issues/46 (fetched 2026-12-17; the fetch tool limits quotes, so the full body is not verbatim)",
+    "dx-mcp-skills-01",
+    "dx-mcp-skills-04"
+   ]
+  },
+  {
+   "question": "[agent-surface] Support for tool annotations and client-side confirmation (elicitation) in the pinned @modelcontextprotocol/sdk.",
+   "answer": "The SDK installed in the repository (1.32.2, range ~1.32.1) defines readOnlyHint tool annotations and elicitation types. Salesforce's DX server set such annotations on its tools. Support in each MCP client that sfdt users run is still unchecked.",
+   "evidence": [
+    "sfdt: node_modules/@modelcontextprotocol/sdk 1.32.2 dist/esm/types.d.ts",
+    "installed dx-mcp-tools-digest.md annotations column"
+   ]
+  },
+  {
+   "question": "[ide-platform] Does the Agentforce DX VS Code extension run agent tests from the editor?",
+   "answer": "Yes. Its Agent Tests panel in the Test view runs a test or a single test case and shows results, for AiEvaluationDefinition tests present in the project. Whether it also lists AiTestingDefinition tests is not stated.",
+   "evidence": [
+    "agentforce-dev-055"
+   ]
+  },
+  {
+   "question": "[data-dev] Licence terms of Certinia's Apex Log Analyzer and @certinia/apex-log-mcp.",
+   "answer": "@certinia/apex-log-mcp is BSD-3-Clause on npm (2.1.0, 2026-11-02; repository certinia/debug-log-analyzer-mcp), so reuse and bundling are allowed with attribution. The VS Code analyzer's own licence file was not read.",
+   "evidence": [
+    "registry.npmjs.org/@certinia/apex-log-mcp (fetched 2026-12-17)",
+    "oss-peers-21"
+   ]
+  },
+  {
+   "question": "[release-ci] Whether an official Salesforce setup or deploy GitHub Action, or customer pipeline templates, exist.",
+   "answer": "None found. The salesforcecli/github-workflows repository serves CLI plugin maintainers, not customers. The only official customer-facing action in the research is forcedotcom/run-code-analyzer v2, which covers the quality step only.",
+   "evidence": [
+    "devops-16",
+    "code-quality-17",
+    "agentforce-dev-054"
+   ]
+  },
+  {
+   "question": "[agent-surface] Whether hosted SObject and Salesforce MCP servers are usable in sandboxes and Developer Edition without billing, and the exact edition floor.",
+   "answer": "Docs say production needs usage-based billing and a registered agent, while sandboxes and Developer Edition work without. GA covers Enterprise Edition and above, and an admin must enable each server. Headless use from CI is not documented.",
+   "evidence": [
+    "dx-mcp-skills-18",
+    "dx-mcp-skills-20",
+    "dx-mcp-skills-22",
+    "dx-mcp-skills-23",
+    "platform-api-26",
+    "vscode-ide-14"
+   ]
+  }
+ ],
+ "stillOpen": [
+  {
+   "question": "Lifecycle Center: official licence and editions, supported git hosts, and whether rollback or back-promotion exists (devops-09 and devops-10 rest on a competitor's page; a web search on 2026-12-17 found no official page).",
+   "howToSettle": "Read the Lifecycle Center Help pages in a browser, then confirm in an org with Lifecycle Center enabled."
+  },
+  {
+   "question": "Does Refresh Token Rotation invalidate SFDX auth URLs stored as CI secrets in practice? Decides how hard G02 should warn and the JWT default in CI templates.",
+   "howToSettle": "Needs a sandbox with an external client app using rotation; log in twice from the same stored auth URL."
+  },
+  {
+   "question": "Will RunRelevantTests be GA in Spring '27 and allowed on production deploys? Moves G25 from later to next.",
+   "howToSettle": "Read the Spring '27 release notes and CLI help once the sandbox preview opens on 2027-01-08."
+  },
+  {
+   "question": "Do the three API 67 claims hold: user-mode database default, WITH SECURITY_ENFORCED failing to compile, changed sharing default? sfdt quality --api67 and the version registry assert them.",
+   "howToSettle": "Needs a scratch org: compile and run small Apex classes saved at API 66 and 67."
+  },
+  {
+   "question": "Does API Access Control block session-id bearer calls from browser extensions, and is binding or hiding of the sid cookie planned?",
+   "howToSettle": "Needs a Developer Edition org with API Access Control enabled; test the extension's REST calls."
+  },
+  {
+   "question": "Which LoginHistory values identify OAuth username-password and user-agent flow logins? Required for the G01 exposure report before 2027-02-20.",
+   "howToSettle": "Needs a scratch org: log in once with each flow, then query LoginHistory."
+  },
+  {
+   "question": "Do agent tests run in scratch and Developer Edition orgs, or only in sandboxes as the developer guide says (agentforce-dev-053)? Decides which org the G11 template targets.",
+   "howToSettle": "Needs Agentforce enabled in a scratch org, a Developer Edition org and a sandbox; run one test in each."
+  },
+  {
+   "question": "Is there a queryable source for hosted MCP server enablement and API Catalog registrations (McpServerDefinition)? G29 depends on it.",
+   "howToSettle": "Needs an Enterprise sandbox with MCP servers enabled; list the metadata type and query Tooling."
+  },
+  {
+   "question": "Is there a queryable source for failed flow interviews or flow error rates, so monitor flow-errors can report failures?",
+   "howToSettle": "Needs a sandbox with a failing flow; inspect flow interview log objects and event types."
+  },
+  {
+   "question": "Output shape of `sf flow run test --code-coverage`: per-flow coverage or an aggregate only? Decides whether G19 uses the command or Tooling queries.",
+   "howToSettle": "Needs a scratch org with one Flow test; run the command with --json."
+  },
+  {
+   "question": "Web Console depth: SOSL, export, saved queries, guarded bulk delete, anonymous Apex and Apex tests in production, tracing other users. Decides later defers of Chrome SOQL and Apex features.",
+   "howToSettle": "Hands-on session in a production-type org, compared against the Web Console guide."
+  },
+  {
+   "question": "Do Winter '27 and Spring '27 Flow Builder and the Setup Flows list ship native search, and is the flow versions table DOM unchanged? Three Chrome keep verdicts and G05 depend on it.",
+   "howToSettle": "Inspect a Spring '27 pre-release org (sign-up opened 2026-12-17) with the extension loaded."
+  },
+  {
+   "question": "MetadataComponentDependency: current maturity, row limits and supported types. Field usage, apex-unreferenced and the dependency explorer all rest on it.",
+   "howToSettle": "Read the Tooling API object reference for API 68; run a count query in a large org."
+  },
+  {
+   "question": "Data Mask & Seed licence and edition requirements. Decides whether it replaces sfdt data sets for teams and how much G23 matters.",
+   "howToSettle": "Read the Data Mask & Seed Help page; confirm with a licensed sandbox or the account team."
+  },
+  {
+   "question": "Is there an API or object for Agentforce credit and entitlement consumption? G30 cannot be scoped without it.",
+   "howToSettle": "Needs a licensed Agentforce org; check consumption objects, reports and REST resources."
+  }
+ ]
+}

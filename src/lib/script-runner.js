@@ -3,6 +3,7 @@ import fs from 'fs-extra';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { print } from './output.js';
+import { defaultApiVersion } from './api-version-default.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -26,9 +27,16 @@ export function buildScriptEnv(config) {
   env.SFDT_SOURCE_PATH = config.defaultSourcePath || 'force-app/main/default';
   env.SFDT_MANIFEST_DIR = config.manifestDir || 'manifest/release';
   env.SFDT_RELEASE_NOTES_DIR = config.releaseNotesDir || 'release-notes';
-  env.SFDT_API_VERSION = config.sourceApiVersion || '';
+  // Never empty: scripts that write manifests get the registry default when the
+  // project declares no sourceApiVersion (src/lib/api-version-default.js).
+  env.SFDT_API_VERSION = config.sourceApiVersion || defaultApiVersion();
   env.SFDT_COVERAGE_THRESHOLD = String(config.deployment?.coverageThreshold || 75);
   env.SFDT_LOG_DIR = config.logDir || '';
+  // Per-run rollback inputs: blanked here so an exported value in the server's
+  // environment can neither pre-confirm a production redeploy nor redirect it.
+  // `sfdt rollback` sets them per run from --manifest and --confirm-org.
+  env.SFDT_ROLLBACK_MANIFEST = '';
+  env.SFDT_CONFIRM_ORG = '';
   // User-exported env wins over config for passthrough tunables the scripts
   // historically read straight from the environment.
   env.SFDT_DEFAULT_BRANCH = process.env.SFDT_DEFAULT_BRANCH || config.defaultBranch || 'main';

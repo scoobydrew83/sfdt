@@ -4,8 +4,10 @@
 import {
   buildIssueFamilies,
   calculateScore,
+  DEFAULT_RULES_CONFIG,
   evaluate,
   normalize,
+  parseApiVersion,
   type IssueFamily,
   type NormalizedFlow,
 } from '@sfdt/flow-core';
@@ -16,16 +18,12 @@ import { mountHealthModal, type HealthModalHandle, type HealthReport } from '../
 import { showToast } from '../ui/toast.js';
 import { copyToClipboard } from '../ui/clipboard.js';
 
-const DEFAULT_RULES_CONFIG = {
-  outdatedApiVersionThreshold: 6,
-  currentApiVersion: 65,
-  highDataOperationThreshold: 8,
-  namingConventions: {
-    variable: /^var[A-Z].*/,
-    formula: /^frm[A-Z].*/,
-    constant: /^con[A-Z].*/,
-  },
-};
+// flow-core's rules, measured against the org's API version (the session
+// client's) rather than a fixed number.
+function rulesConfigFor(api: SalesforceApiClient) {
+  const orgVersion = parseApiVersion(api.apiVersion);
+  return orgVersion === null ? DEFAULT_RULES_CONFIG : { ...DEFAULT_RULES_CONFIG, currentApiVersion: orgVersion };
+}
 
 const DATA_OPERATION_TYPES = new Set([
   'GetRecords',
@@ -176,7 +174,7 @@ export function createFlowHealthCheckFeature(options: FlowHealthCheckOptions = {
           flowVersionId: record?.Id ?? flowId,
           flowApiName: resolvedApiName,
         });
-        const findings = evaluate(normalized, DEFAULT_RULES_CONFIG);
+        const findings = evaluate(normalized, rulesConfigFor(api));
         const issueFamilies = buildIssueFamilies(findings);
         const report = buildReport(record, normalized, issueFamilies);
         getModal().showReport(report);

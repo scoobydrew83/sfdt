@@ -1,0 +1,122 @@
+{
+  "command": "org create scratch",
+  "sources": {
+    "@salesforce/plugin-org": "7.0.20",
+    "@salesforce/core": "9.6.0"
+  },
+  "flags": {
+    "json": {
+      "type": "boolean"
+    },
+    "flags-dir": {
+      "type": "option"
+    },
+    "alias": {
+      "type": "option",
+      "char": "a"
+    },
+    "async": {
+      "type": "boolean"
+    },
+    "set-default": {
+      "type": "boolean",
+      "char": "d"
+    },
+    "definition-file": {
+      "type": "option",
+      "char": "f"
+    },
+    "target-dev-hub": {
+      "type": "option",
+      "char": "v",
+      "required": true
+    },
+    "no-ancestors": {
+      "type": "boolean",
+      "char": "c"
+    },
+    "edition": {
+      "type": "option",
+      "char": "e",
+      "exclusive": [
+        "snapshot",
+        "source-org"
+      ],
+      "options": [
+        "developer",
+        "enterprise",
+        "group",
+        "professional",
+        "partner-developer",
+        "partner-enterprise",
+        "partner-group",
+        "partner-professional"
+      ]
+    },
+    "snapshot": {
+      "type": "option",
+      "char": "s",
+      "exclusive": [
+        "edition",
+        "source-org"
+      ]
+    },
+    "no-namespace": {
+      "type": "boolean",
+      "char": "m"
+    },
+    "duration-days": {
+      "type": "option",
+      "char": "y"
+    },
+    "wait": {
+      "type": "option",
+      "char": "w"
+    },
+    "api-version": {
+      "type": "option"
+    },
+    "client-id": {
+      "type": "option",
+      "char": "i"
+    },
+    "track-source": {
+      "type": "boolean",
+      "char": "t"
+    },
+    "username": {
+      "type": "option"
+    },
+    "description": {
+      "type": "option"
+    },
+    "name": {
+      "type": "option"
+    },
+    "release": {
+      "type": "option",
+      "options": [
+        "preview",
+        "previous"
+      ]
+    },
+    "admin-email": {
+      "type": "option"
+    },
+    "source-org": {
+      "type": "option",
+      "exclusive": [
+        "edition",
+        "snapshot"
+      ]
+    }
+  },
+  "snapshotUnsupportedDefinitionOptions": [
+    "features",
+    "orgPreferences",
+    "edition",
+    "sourceOrg",
+    "settingsPath",
+    "releaseVersion"
+  ]
+}

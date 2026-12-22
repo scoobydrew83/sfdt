@@ -1,4 +1,6 @@
 import path from 'path';
+import os from 'os';
+import { mkdtemp, rm } from 'fs/promises';
 import fs from 'fs-extra';
 import { glob } from 'glob';
 import { execa } from 'execa';
@@ -153,33 +155,369 @@ function sfError(err) {
   return err;
 }
 
-/** Bulk-delete the records targeted by a data set's queries. */
-export async function deleteDataSet(config, setName, orgAlias) {
-  const queries = await readQueries(config, setName);
-  const results = [];
-  // Run a delete for EVERY query — a data set may have multiple queries for the
-  // same sObject (different WHERE filters). Deduping by sObject would silently
-  // leave the records matched by all but the first such query behind.
-  for (const query of queries) {
-    const sobject = extractSObject(query);
-    if (!sobject) {
-      // Record as skipped rather than silently dropping — the user already
-      // confirmed deletion and would otherwise have no way to know a query was
-      // not run.
-      results.push({ sobject: null, status: 'skipped', query: oneLine(query) });
+// ---------------------------------------------------------------------------
+// Delete planning
+//
+// A delete replaces a query's select list with `Id` and runs the rest as written.
+// That is only the same set of records when the query selects records in the
+// first place, and when this code finds the same top-level FROM the org would.
+// Everything below therefore accepts a known shape and skips the rest: a query
+// that cannot be shown to match the same records is never rewritten.
+// ---------------------------------------------------------------------------
+
+/** Select-list functions that turn a query into counts or groups. */
+const AGGREGATE_FUNCTIONS = new Set(['count', 'count_distinct', 'sum', 'avg', 'min', 'max', 'grouping']);
+
+/** Select-list functions that return one value per record, so the query still selects records. */
+const ROW_FUNCTIONS = new Map([
+  ['tolabel', 'toLabel'],
+  ['format', 'FORMAT'],
+  ['convertcurrency', 'convertCurrency'],
+  ['converttimezone', 'convertTimezone'],
+  ['fields', 'FIELDS'],
+  ['distance', 'DISTANCE'],
+  ['geolocation', 'GEOLOCATION'],
+]);
+const ROW_FUNCTION_NAMES = [...ROW_FUNCTIONS.values()].join(', ');
+
+/** The words that may follow `FROM <object> [alias]` in a SOQL SELECT. */
+const FROM_CLAUSE_KEYWORDS = new Set(['using', 'where', 'with', 'group', 'having', 'order', 'limit', 'offset', 'for', 'update', 'all']);
+
+const SOQL_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const SOQL_FIELD_PATH = /^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/;
+const SOQL_WORD_CHAR = /[A-Za-z0-9_.]/;
+const SOQL_OPERATOR_CHAR = /[=!<>+\-:]/;
+// Tab, line feed and carriage return are whitespace; every other control character is refused.
+const CONTROL_CHAR = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
+
+const SKIP_NOT_TEXT = 'not a text query';
+const SKIP_NOT_SELECT = 'not a SELECT with a top-level FROM <object>';
+const SKIP_CONTROL = 'a control character in the query';
+const SKIP_COMMENT = 'a comment marker (/*, */, // or --) outside a string literal: comments are not read here, so the object or filter could differ from what the org runs';
+const SKIP_UNCLOSED = 'a string literal that is never closed';
+const SKIP_PARENS = 'unbalanced parentheses';
+const SKIP_GROUPED = 'a top-level GROUP BY or HAVING: a grouped query returns groups rather than records, so it is not rewritten to delete the records behind them';
+const SKIP_SELECT_LIST = `a select list that is empty or has something other than field names, child subqueries, TYPEOF and the functions ${ROW_FUNCTION_NAMES}: only such a list can be replaced by Id without changing which records match`;
+const SKIP_FROM_LIST = 'a FROM clause that names more than one object';
+const SKIP_SECOND_FROM = 'a second top-level FROM';
+
+const isWord = (token, word) => token?.kind === 'word' && token.text.toLowerCase() === word;
+
+/**
+ * Split SOQL into tokens (words, string literals, parentheses, commas, operator characters),
+ * each with its offset and parenthesis depth. Returns `{ problem }` instead for text whose
+ * structure cannot be trusted: a comment marker, a character SOQL does not use, an unclosed
+ * string literal or unbalanced parentheses.
+ */
+function lexSoql(s) {
+  const tokens = [];
+  let depth = 0;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    const start = i;
+    if (ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r') continue;
+    if (ch === "'") {
+      for (i++; i < s.length && s[i] !== "'"; i++) if (s[i] === '\\') i++;
+      if (i >= s.length) return { problem: SKIP_UNCLOSED };
+      tokens.push({ kind: 'string', text: s.slice(start, i + 1), start, depth });
       continue;
     }
-    try {
-      await execa('sf', ['data', 'delete', 'bulk', '--sobject', sobject, '--query', query, '--target-org', orgAlias, '--json']);
-      results.push({ sobject, status: 'ok' });
-    } catch (err) {
-      // Prefer sf's structured error (stdout/stderr) over the opaque execa
-      // message, matching org-query/monitor-runner.
-      const sfMsg = safeParse(err?.stdout)?.message ?? safeParse(err?.stderr)?.message;
-      results.push({ sobject, status: 'error', error: oneLine(sfMsg ?? err.message) });
+    const pair = s.slice(i, i + 2);
+    if (pair === '/*' || pair === '*/' || pair === '//' || pair === '--') return { problem: SKIP_COMMENT };
+    if (SOQL_WORD_CHAR.test(ch)) {
+      while (i + 1 < s.length && SOQL_WORD_CHAR.test(s[i + 1])) i++;
+      tokens.push({ kind: 'word', text: s.slice(start, i + 1), start, depth });
+    } else if (ch === '(') {
+      tokens.push({ kind: '(', text: ch, start, depth });
+      depth++;
+    } else if (ch === ')') {
+      depth--;
+      if (depth < 0) return { problem: SKIP_PARENS };
+      tokens.push({ kind: ')', text: ch, start, depth });
+    } else if (ch === ',') {
+      tokens.push({ kind: ',', text: ch, start, depth });
+    } else if (SOQL_OPERATOR_CHAR.test(ch)) {
+      tokens.push({ kind: 'operator', text: ch, start, depth });
+    } else {
+      return { problem: `a character SOQL does not use outside a string literal (${JSON.stringify(ch)})` };
     }
   }
+  return depth === 0 ? { tokens } : { problem: SKIP_PARENS };
+}
+
+/**
+ * Index just past the call that starts at `list[i]` (a function name followed by `(`), or the
+ * reason it is refused. Arguments may be fields, literals and further row functions.
+ */
+function rowFunctionCallEnd(list, i) {
+  if (!ROW_FUNCTIONS.has(list[i].text.toLowerCase())) {
+    return `a select-list function not known to return one row per record: ${list[i].text}() (known: ${ROW_FUNCTION_NAMES})`;
+  }
+  for (let j = i + 2; j < list.length; j++) {
+    const t = list[j];
+    if (t.kind === ')') return j + 1;
+    // No bare parentheses, and no operator other than the sign of a number.
+    if (t.kind === '(' || (t.kind === 'operator' && t.text !== '-' && t.text !== '+')) return SKIP_SELECT_LIST;
+    if (t.kind === 'word' && list[j + 1]?.kind === '(') {
+      const end = rowFunctionCallEnd(list, j);
+      if (typeof end === 'string') return end;
+      j = end - 1;
+    }
+  }
+  return SKIP_SELECT_LIST;
+}
+
+/** Index just past the select-list item that starts at `list[i]`, or the reason it is refused. */
+function selectItemEnd(list, i) {
+  const t = list[i];
+  if (!t) return SKIP_SELECT_LIST;
+  if (t.kind === '(') {
+    // A child subquery. Its own fields and filter do not change which parent records match.
+    if (!isWord(list[i + 1], 'select')) return SKIP_SELECT_LIST;
+    return list.findIndex((c, j) => j > i && c.kind === ')' && c.depth === t.depth) + 1;
+  }
+  if (t.kind !== 'word') return SKIP_SELECT_LIST;
+  if (isWord(t, 'typeof')) {
+    let j = i + 1;
+    while (j < list.length && !isWord(list[j], 'end')) {
+      if (list[j].kind !== 'word' && list[j].kind !== ',') return SKIP_SELECT_LIST;
+      j++;
+    }
+    return j < list.length ? j + 1 : SKIP_SELECT_LIST;
+  }
+  if (list[i + 1]?.kind === '(') {
+    const end = rowFunctionCallEnd(list, i);
+    if (typeof end === 'string') return end;
+    // A function result may carry an alias: FORMAT(Amount) amt.
+    return list[end]?.kind === 'word' && SOQL_NAME.test(list[end].text) ? end + 1 : end;
+  }
+  return SOQL_FIELD_PATH.test(t.text) ? i + 1 : SKIP_SELECT_LIST;
+}
+
+/**
+ * Why a select list cannot be replaced by `Id`, or null when it can: it must be a
+ * comma-separated list of field names, child subqueries, TYPEOF expressions and row functions.
+ * An aggregate function is refused wherever it is called, also inside another function
+ * (`FORMAT(SUM(Amount))`) or a child subquery.
+ */
+function selectListProblem(list) {
+  for (let i = 0; i + 1 < list.length; i++) {
+    if (list[i].kind === 'word' && list[i + 1].kind === '(' && AGGREGATE_FUNCTIONS.has(list[i].text.toLowerCase())) {
+      return `an aggregate query: its select list calls ${list[i].text.toUpperCase()}(), which counts or groups records rather than selecting them, so it is not rewritten to delete every record its filter matches`;
+    }
+  }
+  for (let i = 0; ;) {
+    const end = selectItemEnd(list, i);
+    if (typeof end === 'string') return end;
+    if (end === list.length) return null;
+    if (list[end].kind !== ',') return SKIP_SELECT_LIST;
+    i = end + 1;
+  }
+}
+
+/**
+ * Why the tokens after `FROM <object>` are refused, or null: an optional alias, then nothing or
+ * a clause keyword, and no GROUP BY, HAVING or second FROM outside parentheses.
+ */
+function fromClauseProblem(rest, object) {
+  let i = 0;
+  const as = isWord(rest[i], 'as');
+  if (as) i++;
+  const alias = rest[i]?.kind === 'word' && SOQL_NAME.test(rest[i].text) && !FROM_CLAUSE_KEYWORDS.has(rest[i].text.toLowerCase());
+  if (alias) i++;
+  const next = rest[i];
+  if (next?.kind === ',') return SKIP_FROM_LIST;
+  if ((as && !alias) || (next && !(next.kind === 'word' && FROM_CLAUSE_KEYWORDS.has(next.text.toLowerCase())))) {
+    return `text after FROM ${object} that is not an alias or a clause (WHERE, ORDER BY, LIMIT, …)`;
+  }
+  for (let j = i; j < rest.length; j++) {
+    if (rest[j].depth !== 0) continue;
+    if (isWord(rest[j], 'having') || (isWord(rest[j], 'group') && isWord(rest[j + 1], 'by'))) return SKIP_GROUPED;
+    if (isWord(rest[j], 'from')) return SKIP_SECOND_FROM;
+  }
+  return null;
+}
+
+/**
+ * Plan the delete for one query: `{ idQuery, sobject }`, or `{ skip }` with the reason.
+ *
+ * `idQuery` is `SELECT Id` followed by the query's own text from its top-level FROM onward, so
+ * filters, ORDER BY, LIMIT and OFFSET run exactly as written.
+ */
+function planDeleteQuery(query) {
+  if (typeof query !== 'string') return { skip: SKIP_NOT_TEXT };
+  if (CONTROL_CHAR.test(query)) return { skip: SKIP_CONTROL };
+  const { tokens, problem } = lexSoql(query);
+  if (problem) return { skip: problem };
+  const from = tokens.findIndex((t) => t.depth === 0 && isWord(t, 'from'));
+  const object = tokens[from + 1];
+  if (!isWord(tokens[0], 'select') || from < 1 || object?.kind !== 'word' || !SOQL_NAME.test(object.text)) {
+    return { skip: SKIP_NOT_SELECT };
+  }
+  const skip = selectListProblem(tokens.slice(1, from)) ?? fromClauseProblem(tokens.slice(from + 2), object.text);
+  if (skip) return { skip };
+  return { idQuery: `SELECT Id ${query.slice(tokens[from].start).trim()}`, sobject: object.text };
+}
+
+/**
+ * Rewrite a data set query so it selects only `Id`, keeping everything from the
+ * top-level FROM onward (filters, ORDER BY, LIMIT, OFFSET) as written.
+ *
+ * The select list is dropped because the Id file is all a delete needs, and
+ * because Bulk API queries refuse child subqueries there. Returns null for a
+ * query planDataSetDelete skips.
+ */
+export function buildIdQuery(soql) {
+  return planDeleteQuery(soql).idQuery ?? null;
+}
+
+/**
+ * Work out what a delete does with each of a data set's queries: the Id query it exports and
+ * the object it deletes from, or the reason the query is skipped.
+ *
+ * The confirmation prompt and deleteDataSet both read this, so the object the prompt names is
+ * the object that is deleted. (The first `FROM` of a tree-export query such as
+ * `SELECT Id, (SELECT Id FROM Contacts) FROM Account` belongs to the child subquery.)
+ *
+ * A query is skipped unless it is a SELECT of records from one object: no aggregate function
+ * anywhere in the select list, no select-list function outside ROW_FUNCTIONS, no top-level
+ * GROUP BY or HAVING, no comment marker, and nothing this code cannot read the way the org would.
+ */
+export function planDataSetDelete(queries) {
+  return queries.map((query) => {
+    const { idQuery, sobject, skip } = planDeleteQuery(query);
+    return skip ? { query, sobject: null, skip } : { query, idQuery, sobject };
+  });
+}
+
+/** Build argv for `sf data export bulk`: the matching record Ids, as CSV, into `outputFile`. */
+export function buildIdExportArgs(idQuery, orgAlias, outputFile, waitMinutes) {
+  return [
+    'data', 'export', 'bulk',
+    '--query', idQuery,
+    '--output-file', outputFile,
+    '--result-format', 'csv',
+    '--wait', String(waitMinutes),
+    '--target-org', orgAlias,
+    '--json',
+  ];
+}
+
+/** Build argv for `sf data delete bulk`, which deletes the records whose Ids are in `file`. */
+export function buildDeleteBulkArgs(sobject, orgAlias, file, waitMinutes) {
+  return [
+    'data', 'delete', 'bulk',
+    '--sobject', sobject,
+    '--file', file,
+    '--wait', String(waitMinutes),
+    '--target-org', orgAlias,
+    '--json',
+  ];
+}
+
+/** Read a count from an sf result field: a number, or null when sf did not report one. */
+function count(v) {
+  return Number.isInteger(v) && v >= 0 ? v : null;
+}
+
+/**
+ * Bulk-delete the records targeted by a data set's queries.
+ *
+ * `sf data delete bulk` takes a CSV of record Ids (`--file`) and has no
+ * `--query` flag, so each query runs in two steps: `sf data export bulk`
+ * writes the Ids it matches to a temporary CSV, then `sf data delete bulk`
+ * deletes those Ids. Both wait for their job, so the result is a finished
+ * delete, not a queued one.
+ *
+ * Only what sf printed on stdout and parsed is trusted. An export without a
+ * record count deletes nothing and is an error; a delete without record counts,
+ * with rejected records, or that processed fewer records than the export matched,
+ * is an error; a query that matched no records is ok with 0 deleted, because sf
+ * said so. Queries planDataSetDelete cannot turn into an exact Id query
+ * (aggregates, grouped queries, comments, non-SELECT text, …) are skipped.
+ */
+export async function deleteDataSet(config, setName, orgAlias) {
+  const queries = await readQueries(config, setName);
+  // A delete job must finish before its result can be reported, so it always waits.
+  const waitMinutes = Math.max(1, Number(config.data?.bulk?.waitMinutes) || BULK_DEFAULT_WAIT_MINUTES);
+  const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'sfdt-delete-'));
+  const results = [];
+  try {
+    // Run a delete for EVERY query — a data set may have multiple queries for the
+    // same sObject (different WHERE filters). Deduping by sObject would silently
+    // leave the records matched by all but the first such query behind.
+    for (const [n, step] of planDataSetDelete(queries).entries()) {
+      if (step.skip) {
+        // Record as skipped rather than silently dropping — the user already
+        // confirmed deletion and would otherwise have no way to know a query was
+        // not run.
+        results.push({ sobject: null, status: 'skipped', query: oneLine(step.query), reason: step.skip });
+        continue;
+      }
+      results.push(await deleteMatching(step.sobject, step.idQuery, orgAlias, path.join(tmpDir, `ids-${n + 1}.csv`), waitMinutes));
+    }
+  } finally {
+    await rm(tmpDir, { recursive: true, force: true }).catch(() => {});
+  }
   return { set: setName, org: orgAlias, sobjects: results };
+}
+
+async function deleteMatching(sobject, idQuery, orgAlias, idFile, waitMinutes) {
+  const entry = { sobject };
+  let deleting = false;
+  try {
+    const exported = await execa('sf', buildIdExportArgs(idQuery, orgAlias, idFile, waitMinutes));
+    const matched = count(safeParse(exported.stdout)?.result?.totalSize);
+    if (matched === null) {
+      return { ...entry, status: 'error', error: 'sf data export bulk did not report how many records match; nothing was deleted.' };
+    }
+    entry.matched = matched;
+    if (matched === 0) return { ...entry, status: 'ok', deleted: 0 };
+
+    deleting = true;
+    const removed = await execa('sf', buildDeleteBulkArgs(sobject, orgAlias, idFile, waitMinutes));
+    const job = safeParse(removed.stdout)?.result?.jobInfo;
+    const processed = count(job?.numberRecordsProcessed);
+    const failed = count(job?.numberRecordsFailed);
+    entry.jobId = job?.id ?? null;
+    if (processed === null || failed === null) {
+      return {
+        ...entry,
+        status: 'error',
+        error: `sf data delete bulk did not report what it deleted${entry.jobId ? ` (job ${entry.jobId})` : ''}; check the job in Setup > Bulk Data Load Jobs.`,
+      };
+    }
+    entry.deleted = processed - failed;
+    entry.failed = failed;
+    if (processed < matched) {
+      return {
+        ...entry,
+        status: 'error',
+        error: `sf data delete bulk processed ${processed} of the ${matched} records the export matched; check job ${entry.jobId ?? '<id>'} with \`sf data bulk results --job-id ${entry.jobId ?? '<id>'}\`.`,
+      };
+    }
+    if (failed > 0) {
+      return {
+        ...entry,
+        status: 'error',
+        error: `${failed} record(s) were not deleted — see \`sf data bulk results --job-id ${entry.jobId ?? '<id>'}\`.`,
+      };
+    }
+    return { ...entry, status: 'ok' };
+  } catch (err) {
+    // Prefer sf's structured error (stdout/stderr) over the opaque execa
+    // message, matching org-query/monitor-runner.
+    const sfErr = safeParse(err?.stdout) ?? safeParse(err?.stderr);
+    const result = { ...entry, status: 'error', error: oneLine(sfErr?.message ?? err.message) };
+    // A delete job that finished with rejected records is an sf error (exit 1) that carries
+    // the job id in `data.jobId` and no record counts (plugin-data 5.1.32, lib/bulkIngest.js).
+    const jobId = deleting && typeof sfErr?.data?.jobId === 'string' ? sfErr.data.jobId : null;
+    if (jobId) {
+      result.jobId = jobId;
+      result.error = `${result.error} See \`sf data bulk results --job-id ${jobId}\` for the records.`;
+    }
+    return result;
+  }
 }
 
 function oneLine(s) {
@@ -431,8 +769,8 @@ export function buildImportBulkArgs(op, orgAlias, filePath, options = {}) {
     '--target-org', orgAlias,
     '--json',
   ];
-  if (options.async) args.push('--async');
-  else args.push('--wait', String(options.waitMinutes ?? BULK_DEFAULT_WAIT_MINUTES));
+  // No --async flag exists (plugin-data 5.1.32): leaving out --wait is how sf queues a job.
+  if (!options.async) args.push('--wait', String(options.waitMinutes ?? BULK_DEFAULT_WAIT_MINUTES));
   if (options.lineEnding) args.push('--line-ending', options.lineEnding);
   return args;
 }
@@ -447,18 +785,24 @@ export function buildUpsertBulkArgs(op, orgAlias, filePath, options = {}) {
     '--target-org', orgAlias,
     '--json',
   ];
-  if (options.async) args.push('--async');
-  else args.push('--wait', String(options.waitMinutes ?? BULK_DEFAULT_WAIT_MINUTES));
+  // No --async flag exists (plugin-data 5.1.32): leaving out --wait is how sf queues a job.
+  if (!options.async) args.push('--wait', String(options.waitMinutes ?? BULK_DEFAULT_WAIT_MINUTES));
   if (options.lineEnding) args.push('--line-ending', options.lineEnding);
   return args;
 }
 
-/** Pull the row counts out of an `sf data import|upsert bulk --json` envelope. */
+/**
+ * Pull the job id and row counts out of an `sf data import|upsert bulk --json` envelope.
+ *
+ * The two commands reply in different shapes (plugin-data 5.1.32): `import bulk` returns
+ * `{ jobId, … }`, while `upsert bulk` returns `{ jobInfo, records }`, so its job id is
+ * `result.jobInfo.id`.
+ */
 export function summariseBulkResult(parsed) {
   const r = parsed?.result ?? {};
   const num = (v) => (typeof v === 'number' ? v : Number.isFinite(Number(v)) ? Number(v) : null);
   return {
-    jobId: r.jobId ?? r.id ?? null,
+    jobId: r.jobId ?? r.jobInfo?.id ?? r.id ?? null,
     processed: num(r.numberRecordsProcessed ?? r.recordsProcessed),
     failed: num(r.numberRecordsFailed ?? r.recordsFailed),
   };
@@ -526,7 +870,17 @@ export async function bulkLoadDataSet(config, setName, orgAlias, options = {}) {
       const result = await execa('sf', args);
       const summary = summariseBulkResult(safeParse(result.stdout));
       Object.assign(entry, summary);
-      if (summary.failed > 0) {
+      if (runOpts.async) {
+        // A queued job has no counts yet; its id is the whole result, and the
+        // only way to follow it up. Without one there is nothing to report.
+        if (!summary.jobId) {
+          entry.status = 'error';
+          entry.error = 'sf did not print a job id for the queued job; check Setup > Bulk Data Load Jobs.';
+        } else {
+          entry.status = 'queued';
+          entry.resume = `sf data ${op.operation === 'upsert' ? 'upsert' : 'import'} resume --job-id ${summary.jobId}`;
+        }
+      } else if (summary.failed > 0) {
         entry.status = 'error';
         entry.error = `${summary.failed} record(s) rejected by Salesforce — retrieve the job's failed-results file with \`sf data bulk results --job-id ${summary.jobId ?? '<id>'}\`.`;
       }

@@ -63,12 +63,6 @@
     "autoDiscover": false
   },
   "mcp": {
-    "enabled": false,
-    "salesforce": {
-      "transport": "stdio",
-      "command": "sf",
-      "args": ["mcp", "start"]
-    },
     "parking": {
       "enabled": true,
       "thresholdBytes": 51200,
@@ -97,7 +91,8 @@
     "apiVersionWarnBehind": 0,
     "fieldDescriptionMaxMissing": 0,
     "connectedAppFlagPermissive": true,
-    "soapLoginLookbackDays": 30
+    "soapLoginLookbackDays": 30,
+    "oauthFlowLookbackDays": 30
   },
   "monitoring": {
     "backupDir": "monitoring-backup",
@@ -131,7 +126,7 @@
     "poolSize": 0
   },
   "ci": {
-    "authMethod": "sfdx-url",
+    "authMethod": "jwt",
     "environment": "production",
     "runner": "npx"
   }

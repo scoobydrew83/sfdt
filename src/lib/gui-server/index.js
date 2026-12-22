@@ -21,6 +21,7 @@ import { setNestedValue, coerceConfigValue } from '../config-utils.js';
 import { loadConfig } from '../config.js';
 import { getPrompt, getAllPrompts, setPromptOverride, resetPromptOverride, interpolate } from '../prompts.js';
 import { buildScriptEnv } from '../script-runner.js';
+import { defaultApiVersion } from '../api-version-default.js';
 import { fetchOrgInventory, fetchInventory, listMetadataTypes, listMetadataMembers } from '../org-inventory.js';
 import { isSafeGitRef, resolveBaseRef } from '../git-utils.js';
 import { buildSourceDirArgs } from '../source-dirs.js';
@@ -141,8 +142,6 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
   app.use('/api/bridge', express.json({ limit: '6mb' }));
   app.use(express.json({ limit: '2mb' }));
 
-  let mcpClient = null;
-
   const logDir =
     config.logDir ||
     path.join(config._projectRoot || process.cwd(), 'logs');
@@ -247,8 +246,6 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
   // *write*, which nothing should override. `defaultOrg` is API-blocked here but
   // deliberately not load-blocked there — every project legitimately sets it.
   const BLOCKED_CONFIG_KEY_PREFIXES = [
-    'mcp.salesforce.command',
-    'mcp.salesforce.args',
     'defaultOrg',
     // `plugins` entries are dynamically import()ed at CLI startup, so allowing
     // the API to set them would be an arbitrary-code-execution path.
@@ -659,6 +656,9 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
       const report = runFlowQuality(metadata, {
         flowApiName: req.body?.flowApiName,
         flowVersionId: req.body?.flowVersionId,
+        // The project's API version is the target the outdated-version rule
+        // measures against; flow-core falls back to the GA version without it.
+        currentApiVersion: config.sourceApiVersion || undefined,
       });
       res.json(report);
     } catch (err) {
@@ -1104,11 +1104,22 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
             checks,
           };
         } else if (command === 'drift') {
-          const { components } = parseSfdtLogLines(lines);
-          data = {
-            status: components.length > 0 ? 'drift' : 'clean',
-            components,
-          };
+          // A run that did not exit 0 read nothing it can vouch for (sf failed, its
+          // output could not be read, or the run was stopped): record an error, never
+          // 'clean'. Readers show "drift is unknown" for it.
+          if (exitCode !== 0) {
+            data = {
+              status: 'error',
+              components: [],
+              error: `The drift check exited with code ${exitCode}.`,
+            };
+          } else {
+            const { components } = parseSfdtLogLines(lines);
+            data = {
+              status: components.length > 0 ? 'drift' : 'clean',
+              components,
+            };
+          }
         } else if (command === 'test') {
           data = parseTestRunLines(lines);
         } else if (command === 'quality') {
@@ -1242,7 +1253,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
                 }
                 if (filtered.size > 0) successInventory.set(type, filtered);
               }
-              updateCache(db, successInventory);
+              updateCache(db, successInventory, { fullInventory: freshInventory });
             }
 
             const elapsed = Math.round((Date.now() - startTime) / 1000);
@@ -1700,7 +1711,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
           if (!metaMap.has(type)) metaMap.set(type, []);
           metaMap.get(type).push(member);
         }
-        const resolvedVersion = apiVersion ?? config.sourceApiVersion ?? '63.0';
+        const resolvedVersion = apiVersion ?? (config.sourceApiVersion || defaultApiVersion());
         xml = renderPackageXml(Object.fromEntries(metaMap), resolvedVersion);
       }
 
@@ -1897,7 +1908,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
       const packages = config.packageDirectories ?? [];
       const projectRoot = config._projectRoot ?? process.cwd();
       const sourcePath = config.defaultSourcePath ?? 'force-app/main/default';
-      const apiVersion = config.sourceApiVersion ?? '63.0';
+      const apiVersion = config.sourceApiVersion || defaultApiVersion();
 
       const { parseDiffToMetadata, renderPackageXml: renderXml, countMembers } = await import('../metadata-mapper.js');
 
@@ -2708,7 +2719,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
         return res.status(413).json({ error: 'Too many items (max 20000)' });
       }
       if (apiVersion !== undefined && !/^\d+\.\d+$/.test(String(apiVersion))) {
-        return res.status(400).json({ error: 'Invalid apiVersion. Expected e.g. "63.0".' });
+        return res.status(400).json({ error: `Invalid apiVersion. Expected e.g. "${defaultApiVersion()}".` });
       }
 
       const metadata = collectManifestItems(items);
@@ -2717,7 +2728,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
       }
 
       const { renderPackageXml } = await import('../metadata-mapper.js');
-      const resolvedVersion = apiVersion ?? config.sourceApiVersion ?? '63.0';
+      const resolvedVersion = apiVersion ?? (config.sourceApiVersion || defaultApiVersion());
 
       if (mode === 'destructive') {
         // Destructive deploys need the pair: the destructiveChanges.xml plus
@@ -2748,7 +2759,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
         return res.status(413).json({ error: 'Too many items (max 20000)' });
       }
       if (apiVersion !== undefined && !/^\d+\.\d+$/.test(String(apiVersion))) {
-        return res.status(400).json({ error: 'Invalid apiVersion. Expected e.g. "63.0".' });
+        return res.status(400).json({ error: `Invalid apiVersion. Expected e.g. "${defaultApiVersion()}".` });
       }
 
       const metadata = collectManifestItems(items);
@@ -2791,7 +2802,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
       }
 
       const { renderPackageXml } = await import('../metadata-mapper.js');
-      const resolvedVersion = apiVersion ?? config.sourceApiVersion ?? '63.0';
+      const resolvedVersion = apiVersion ?? (config.sourceApiVersion || defaultApiVersion());
 
       const packageFilename = path.basename(`rl-${name}-package.xml`);
       const packagePath = path.join(manifestBase, packageFilename);
@@ -2977,7 +2988,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
       if (!checkSoqlOrg(org, res)) return;
       if (!checkSoqlQueryText(query, res)) return;
       if (apiVersion !== undefined && !/^\d+(\.\d+)?$/.test(String(apiVersion))) {
-        return res.status(400).json({ error: 'Invalid apiVersion. Expected e.g. "64.0".' });
+        return res.status(400).json({ error: `Invalid apiVersion. Expected e.g. "${defaultApiVersion()}".` });
       }
       const result = await explainQuery(config, query, {
         org: org || undefined,
@@ -3449,28 +3460,6 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
       const contextStr = rawContext.length > 32768 ? rawContext.slice(0, 32768) + '\n...(truncated)' : rawContext;
       const safePage = String(pageContext?.page || 'Dashboard').slice(0, 64);
 
-      let devOpsSection = '';
-      if (config.mcp?.enabled) {
-        try {
-          if (!mcpClient) {
-            const { SalesforceMcpClient } = await import('../mcp-client.js');
-            mcpClient = new SalesforceMcpClient(config);
-          }
-          const devOpsContext = await mcpClient.getDevOpsCenterContext();
-          if (devOpsContext) {
-            const cap = (str) => (str.length > 4096 ? str.slice(0, 4096) + '\n...(truncated)' : str);
-            if (devOpsContext.pipeline) {
-              devOpsSection += `\n\n--- DEVOPS CENTER: PIPELINE STATUS ---\n${cap(JSON.stringify(devOpsContext.pipeline, null, 2))}`;
-            }
-            if (devOpsContext.workItems) {
-              devOpsSection += `\n\n--- DEVOPS CENTER: WORK ITEMS ---\n${cap(JSON.stringify(devOpsContext.workItems, null, 2))}`;
-            }
-          }
-        } catch {
-          // MCP unavailable — continue without it
-        }
-      }
-
       const chatTemplate = await getPrompt('ai-chat', config._configDir);
       const systemPrompt = interpolate(chatTemplate, {
         projectName: config.projectName || 'Salesforce Project',
@@ -3478,7 +3467,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
         sourceApiVersion: config.sourceApiVersion || 'not set',
         safePage,
         contextStr,
-      }) + devOpsSection;
+      });
 
       const { isAiAvailable, streamAiResponse } = await import('../ai.js');
       if (!(await isAiAvailable(config))) {
@@ -3997,12 +3986,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
     });
   }
 
-  app.cleanup = async () => {
-    if (mcpClient) {
-      await mcpClient.disconnect();
-      mcpClient = null;
-    }
-  };
+  app.cleanup = async () => {};
 
   return app;
 }

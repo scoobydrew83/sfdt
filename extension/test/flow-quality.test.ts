@@ -59,6 +59,21 @@ describe('flow-quality feature (Direct)', () => {
     expect(document.body.textContent).toContain('MyController');
   });
 
+  it("U095: scores against the org's API version from the session client", async () => {
+    const getFlowMetadata = vi.fn(async () => ({ Metadata: { label: 'My Flow' } }));
+    const api = { getFlowMetadata, apiVersion: 'v69.0' } as unknown as SalesforceApiClient;
+    const feature = createFlowQualityFeature({ api });
+    await feature.onActivate?.();
+    (document.querySelector('input[type="text"]') as HTMLInputElement).value = 'My_Flow';
+    scanBtn().click();
+
+    await vi.waitFor(() => expect(vi.mocked(runFlowQuality)).toHaveBeenCalled());
+    expect(vi.mocked(runFlowQuality)).toHaveBeenLastCalledWith(
+      { label: 'My Flow' },
+      { flowApiName: 'My_Flow', currentApiVersion: 'v69.0' },
+    );
+  });
+
   it('requires a Flow name and never calls the API when empty', async () => {
     const getFlowMetadata = vi.fn();
     const feature = createFlowQualityFeature({ api: { getFlowMetadata } as unknown as SalesforceApiClient });

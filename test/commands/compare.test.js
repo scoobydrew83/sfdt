@@ -11,6 +11,12 @@ vi.mock('../../src/lib/org-inventory.js', () => ({
 vi.mock('../../src/lib/org-diff.js', () => ({
   diffInventories: vi.fn(),
 }));
+// Two org aliases make compare ask both orgs for their release through the real
+// `sf` CLI; under full-suite load that call outran the 5s test timeout.
+vi.mock('../../src/lib/org-release.js', () => ({
+  compareOrgReleases: vi.fn(),
+  releaseMismatchWarning: vi.fn(),
+}));
 vi.mock('../../src/lib/metadata-mapper.js', () => ({
   renderPackageXml: vi.fn(),
 }));
@@ -83,6 +89,18 @@ describe('compare command', () => {
 
     expect(renderPackageXml).toHaveBeenCalled();
     expect(fs.outputFile).toHaveBeenCalledWith(expect.stringContaining('out.xml'), expect.stringContaining('<?xml'));
+  });
+
+  it('U027: the emitted package.xml gets the api-version registry value, not 63.0, when the project declares none', async () => {
+    const { CURRENT_API_VERSION } = await import('../helpers/current-api-version.js');
+    const { sourceApiVersion: _omit, ...noVersion } = mockConfig;
+    loadConfig.mockResolvedValue(noVersion);
+    renderPackageXml.mockReturnValue('<?xml version="1.0"?>...');
+    fs.outputFile.mockResolvedValue(undefined);
+
+    await createProgram().parseAsync(['node', 'sfdt', 'compare', '--output', 'out.xml']);
+
+    expect(renderPackageXml).toHaveBeenCalledWith(expect.any(Object), CURRENT_API_VERSION);
   });
 
   it('sets exitCode 1 on failure', async () => {

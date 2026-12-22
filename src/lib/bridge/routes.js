@@ -19,6 +19,7 @@
 import path from 'node:path';
 import { createBridgeAuthMiddleware, createBridgeCorsMiddleware } from './middleware.js';
 import { readDisabledFeatures } from './feature-flags.js';
+import { defaultApiVersion } from '../api-version-default.js';
 
 // Hard cap on `quality.flowXml` payloads. Salesforce Flow JSON is typically
 // tens of KB; the largest realistic flow we've measured is ~800 KB. 5 MB is a
@@ -228,7 +229,8 @@ async function dispatch(request, { version, config, projectRoot, logDir, makeSuc
           'REQUEST_INVALID',
         );
       }
-      const report = runFlowQuality(metadata);
+      // Measure the flow's API version against the project's, not a default.
+      const report = runFlowQuality(metadata, { currentApiVersion: config?.sourceApiVersion || undefined });
       return makeSuccessResponse(request.requestId, {
         overallScore: report.summary.overallScore,
         rating: report.summary.rating,
@@ -443,7 +445,10 @@ async function dispatch(request, { version, config, projectRoot, logDir, makeSuc
       } catch (err) {
         return makeErrorResponse(request.requestId, `Could not read drift snapshot: ${err.message}`, 'INTERNAL_ERROR');
       }
-      let components = Array.isArray(snapshot?.components) ? snapshot.components : [];
+      // drift.sh and the dashboard write the log-writer envelope, with status and
+      // components under `data`; older snapshots kept them at the top level.
+      const payload = snapshot?.data && typeof snapshot.data === 'object' ? snapshot.data : snapshot;
+      let components = Array.isArray(payload?.components) ? payload.components : [];
       if (request.component) {
         const needle = request.component.toLowerCase();
         components = components.filter((c) =>
@@ -453,7 +458,9 @@ async function dispatch(request, { version, config, projectRoot, logDir, makeSuc
       return makeSuccessResponse(request.requestId, {
         available: true,
         org: snapshot?.org ?? null,
-        driftStatus: snapshot?.driftStatus ?? null,
+        // 'drift', 'clean', or 'error' when the last run failed (drift is unknown).
+        driftStatus: payload?.status ?? snapshot?.driftStatus ?? null,
+        ...(payload?.error ? { error: payload.error } : {}),
         timestamp: snapshot?.timestamp ?? snapshot?.date ?? null,
         component: request.component ?? null,
         components,
@@ -509,7 +516,7 @@ async function dispatch(request, { version, config, projectRoot, logDir, makeSuc
       }
       const { renderPackageXml } = await import('../metadata-mapper.js');
       const mode = request.mode ?? 'additive';
-      const resolvedVersion = request.apiVersion ?? config?.sourceApiVersion ?? '63.0';
+      const resolvedVersion = request.apiVersion ?? (config?.sourceApiVersion || defaultApiVersion());
       if (mode === 'destructive') {
         return makeSuccessResponse(request.requestId, {
           mode,

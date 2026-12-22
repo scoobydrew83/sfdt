@@ -47,13 +47,6 @@ const SECTIONS = [
       { key: 'pluginOptions.autoDiscover', label: 'Auto-discover Plugins', type: 'boolean' },
     ],
   },
-  {
-    title: 'DevOps Center MCP',
-    fields: [
-      { key: 'mcp.enabled',             label: 'Enable MCP Integration',  type: 'boolean' },
-      { key: 'mcp.salesforce.command',  label: 'MCP Command',             type: 'text' },
-    ],
-  },
 ];
 
 function getNestedValue(obj, key) {
@@ -64,7 +57,7 @@ function getNestedValue(obj, key) {
 // are rejected by PATCH /api/config (org hijack / disabling safety checks /
 // code execution), so we render them read-only with a reason instead of letting
 // a save fail with an opaque error.
-const PROTECTED_PREFIXES = ['defaultOrg', 'plugins', 'mcp.salesforce.command', 'mcp.salesforce.args'];
+const PROTECTED_PREFIXES = ['defaultOrg', 'plugins'];
 
 function isProtectedKey(dotKey) {
   return PROTECTED_PREFIXES.some((p) => dotKey === p || dotKey.startsWith(`${p}.`));

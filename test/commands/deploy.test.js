@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { Command } from 'commander';
 
 vi.mock('../../src/lib/config.js', () => ({
@@ -28,7 +28,8 @@ vi.mock('execa', () => ({
   execa: vi.fn(),
 }));
 
-vi.mock('../../src/lib/smart-deploy.js', () => ({
+vi.mock('../../src/lib/smart-deploy.js', async (importOriginal) => ({
+  ...(await importOriginal()),
   prepareSmartDeploy: vi.fn(),
 }));
 
@@ -39,6 +40,7 @@ import { print } from '../../src/lib/output.js';
 import { writeRawLog } from '../../src/lib/log-writer.js';
 import { prepareSmartDeploy } from '../../src/lib/smart-deploy.js';
 import { registerDeployCommand } from '../../src/commands/deploy.js';
+import { sfArgvProblem, SF_STDERR_WARNING } from '../helpers/sf-flags.js';
 
 function createProgram() {
   const program = new Command();
@@ -209,6 +211,200 @@ describe('deploy command', () => {
       expect.stringContaining('only apply to the standard manifest deploy'),
     );
     expect(print.error).not.toHaveBeenCalled();
+    expect(process.exitCode).toBeUndefined();
+  });
+  describe('validation through SFDT_DRY_RUN (the MCP sfdt_validate path)', () => {
+    let savedDryRun;
+    let savedIsTTY;
+    beforeEach(() => {
+      savedDryRun = process.env.SFDT_DRY_RUN;
+      savedIsTTY = process.stdin.isTTY;
+      process.env.SFDT_DRY_RUN = 'true';
+      process.stdin.isTTY = undefined;
+    });
+    afterEach(() => {
+      if (savedDryRun === undefined) delete process.env.SFDT_DRY_RUN;
+      else process.env.SFDT_DRY_RUN = savedDryRun;
+      process.stdin.isTTY = savedIsTTY;
+    });
+
+    it('U002: reports a validation, not a deployment, and writes no deploy log', async () => {
+      runScript.mockResolvedValue({ exitCode: 0, stdout: 'Validation Job ID: 0Af000000000001AAA' });
+
+      await createProgram().parseAsync(['node', 'sfdt', 'deploy', '--skip-preflight']);
+
+      expect(print.success).toHaveBeenCalledWith(expect.stringContaining('Validation completed'));
+      expect(print.success).not.toHaveBeenCalledWith(expect.stringContaining('Deployment completed'));
+      expect(writeRawLog).not.toHaveBeenCalled();
+      expect(process.exitCode).toBeUndefined();
+    });
+
+    it('U002: a --source-dir run validates the folder and reports a validation', async () => {
+      runScript.mockResolvedValue({ exitCode: 0, stdout: 'Validation Job ID: 0Af000000000001AAA' });
+
+      await createProgram().parseAsync(['node', 'sfdt', 'deploy', '--skip-preflight', '--source-dir', 'force-app']);
+
+      expect(runScript.mock.calls[0][2].env.SFDT_DEPLOY_SOURCE_DIR).toBe('force-app');
+      expect(print.success).toHaveBeenCalledWith(expect.stringContaining('Validation completed'));
+      expect(print.success).not.toHaveBeenCalledWith(expect.stringContaining('Deployment completed'));
+      expect(writeRawLog).not.toHaveBeenCalled();
+    });
+
+    it('U002: --managed refuses to run, since deploy-manager.sh cannot validate', async () => {
+      await createProgram().parseAsync(['node', 'sfdt', 'deploy', '--skip-preflight', '--managed']);
+
+      expect(runScript).not.toHaveBeenCalled();
+      expect(print.error).toHaveBeenCalledWith(expect.stringContaining('SFDT_DRY_RUN=true'));
+      expect(process.exitCode).toBe(1);
+    });
+
+    it('U002: --smart validates instead of deploying', async () => {
+      prepareSmartDeploy.mockResolvedValue({
+        addCount: 1,
+        delCount: 0,
+        removed: [],
+        unknown: [],
+        tests: [],
+        testLevel: 'RunLocalTests',
+        testReason: 'test',
+        manifestPath: '/project/.sfdt/smart/package.xml',
+      });
+      execa.mockResolvedValue({ all: '' });
+
+      await createProgram().parseAsync(['node', 'sfdt', 'deploy', '--smart', '--skip-preflight', '--prod', '--org', 'dev']);
+
+      const sfCalls = execa.mock.calls.filter(([cmd]) => cmd === 'sf').map(([, argv]) => argv.slice(0, 3).join(' '));
+      expect(sfCalls).toContain('project deploy validate');
+      expect(sfCalls).not.toContain('project deploy start');
+      expect(print.success).toHaveBeenCalledWith(expect.stringContaining('Validation succeeded'));
+    });
+
+    it('U002: SFDT_DRY_RUN=TRUE, 1 or yes is a dry run too', async () => {
+      for (const value of ['TRUE', '1', 'yes']) {
+        vi.clearAllMocks();
+        process.exitCode = undefined;
+        process.env.SFDT_DRY_RUN = value;
+
+        await createProgram().parseAsync(['node', 'sfdt', 'deploy', '--skip-preflight', '--managed']);
+        expect(runScript, value).not.toHaveBeenCalled();
+        expect(process.exitCode, value).toBe(1);
+
+        vi.clearAllMocks();
+        process.exitCode = undefined;
+        runScript.mockResolvedValue({ exitCode: 0, stdout: 'Validation Job ID: 0Af000000000001AAA' });
+        await createProgram().parseAsync(['node', 'sfdt', 'deploy', '--skip-preflight']);
+        expect(print.success, value).toHaveBeenCalledWith(expect.stringContaining('Validation completed'));
+        expect(print.success, value).not.toHaveBeenCalledWith(expect.stringContaining('Deployment completed'));
+        expect(writeRawLog, value).not.toHaveBeenCalled();
+      }
+    });
+
+    it('U002: SFDT_DRY_RUN=1 makes --smart validate instead of deploying', async () => {
+      process.env.SFDT_DRY_RUN = '1';
+      prepareSmartDeploy.mockResolvedValue({
+        addCount: 1,
+        delCount: 0,
+        removed: [],
+        unknown: [],
+        tests: [],
+        testLevel: 'RunLocalTests',
+        testReason: 'test',
+        manifestPath: '/project/.sfdt/smart/package.xml',
+      });
+      execa.mockResolvedValue({ all: '' });
+
+      await createProgram().parseAsync(['node', 'sfdt', 'deploy', '--smart', '--skip-preflight', '--prod', '--org', 'dev']);
+
+      const sfCalls = execa.mock.calls.filter(([cmd]) => cmd === 'sf').map(([, argv]) => argv.slice(0, 3).join(' '));
+      expect(sfCalls).toContain('project deploy validate');
+      expect(sfCalls).not.toContain('project deploy start');
+    });
+
+    it('U002: an unrecognised SFDT_DRY_RUN value stops sfdt deploy before preflight, a script or sf', async () => {
+      for (const value of ['maybe', 'ture', 'on', '2']) {
+        for (const flags of [[], ['--skip-preflight'], ['--smart'], ['--managed'], ['--source-dir', 'force-app'], ['--dry-run']]) {
+          vi.clearAllMocks();
+          process.exitCode = undefined;
+          process.env.SFDT_DRY_RUN = value;
+          const label = `SFDT_DRY_RUN=${value} sfdt deploy ${flags.join(' ')}`;
+
+          await createProgram().parseAsync(['node', 'sfdt', 'deploy', ...flags]);
+
+          expect(runScript, label).not.toHaveBeenCalled();
+          expect(execa, label).not.toHaveBeenCalled();
+          expect(prepareSmartDeploy, label).not.toHaveBeenCalled();
+          expect(print.success, label).not.toHaveBeenCalled();
+          expect(print.error, label).toHaveBeenCalledWith(expect.stringMatching(/SFDT_DRY_RUN.*not recognised/));
+          expect(print.error, label).toHaveBeenCalledWith(expect.stringContaining(value));
+          expect(process.exitCode, label).toBe(1);
+        }
+      }
+    });
+
+    it('U002: SFDT_DRY_RUN=false, 0 or no deploys as before', async () => {
+      for (const value of ['false', 'FALSE', '0', 'no', '']) {
+        vi.clearAllMocks();
+        process.exitCode = undefined;
+        process.env.SFDT_DRY_RUN = value;
+        runScript.mockResolvedValue({ exitCode: 0, stdout: '' });
+
+        await createProgram().parseAsync(['node', 'sfdt', 'deploy', '--skip-preflight']);
+
+        expect(runScript, JSON.stringify(value)).toHaveBeenCalledTimes(1);
+        expect(print.success, JSON.stringify(value)).toHaveBeenCalledWith('Deployment completed successfully.');
+      }
+    });
+
+    it('U002: reports a failed validation as a validation failure', async () => {
+      runScript.mockRejectedValue(Object.assign(new Error('Script exited with code 1'), { exitCode: 1 }));
+
+      await createProgram().parseAsync(['node', 'sfdt', 'deploy', '--skip-preflight']);
+
+      expect(print.error).toHaveBeenCalledWith(expect.stringContaining('Validation failed'));
+      expect(print.error).not.toHaveBeenCalledWith(expect.stringContaining('Deployment failed'));
+      expect(process.exitCode).toBe(1);
+    });
+  });
+});
+
+// command-flags.json is CAPTURED from the installed Salesforce CLI 2.161.16 (`sf commands --json`):
+// `sf project deploy validate --test-level` has no NoTestRun. See test/helpers/sf-flags.js.
+describe('deploy --smart --dry-run with no impacting change (NoTestRun)', () => {
+  beforeEach(() => {
+    prepareSmartDeploy.mockResolvedValue({
+      addCount: 1,
+      delCount: 0,
+      removed: [],
+      unknown: [],
+      tests: [],
+      testLevel: 'NoTestRun',
+      testReason: 'no impacting metadata changed',
+      manifestPath: '/tmp/sfdt-smart-x/package.xml',
+      destructivePath: null,
+    });
+    // Refuses an argv the installed CLI refuses; `sf org display` (production detection) fails.
+    execa.mockImplementation(async (bin, args) => {
+      if (args[0] !== 'project') throw Object.assign(new Error('no org'), { stdout: '{}' });
+      const problem = sfArgvProblem(args);
+      if (problem) {
+        throw Object.assign(new Error('Command failed with exit code 1'), {
+          stdout: JSON.stringify({ status: 1, message: problem }),
+          stderr: SF_STDERR_WARNING,
+          exitCode: 1,
+        });
+      }
+      return { stdout: '', stderr: SF_STDERR_WARNING, exitCode: 0 };
+    });
+  });
+
+  it('U001: validates with flags the installed CLI accepts and succeeds', async () => {
+    await createProgram().parseAsync(['node', 'sfdt', 'deploy', '--smart', '--dry-run', '--skip-preflight']);
+
+    const deployCalls = execa.mock.calls.filter(([, args]) => args[0] === 'project');
+    expect(deployCalls).toHaveLength(1);
+    expect(sfArgvProblem(deployCalls[0][1])).toBeNull();
+    expect(deployCalls[0][1]).toEqual(expect.arrayContaining(['start', '--dry-run', '--test-level', 'NoTestRun']));
+    expect(print.success).toHaveBeenCalledWith(expect.stringContaining('Validation succeeded'));
     expect(process.exitCode).toBeUndefined();
   });
 });

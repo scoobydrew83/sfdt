@@ -13,3 +13,6 @@
     SFDX_JWT_SECRET_KEY: ${{ secrets.SFDX_JWT_SECRET_KEY }}
     SFDX_USERNAME: ${{ secrets.SFDX_USERNAME }}
     SFDX_INSTANCE_URL: ${{ secrets.SFDX_INSTANCE_URL }}
+    # Skip the CLI's post-login check for whether this is a scratch org (a
+    # Dev Hub or target org never is here): a faster login in CI.
+    SF_SKIP_SCRATCH_ORG_CHECK: 'true'

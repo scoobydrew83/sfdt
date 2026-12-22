@@ -1,0 +1,566 @@
+{
+ "lens": "added-value",
+ "status": "complete",
+ "results": [
+  {
+   "id": "V01",
+   "group": "deploy-core",
+   "family": "deploy-manager-legacy",
+   "verdict": "remove",
+   "result": "holds",
+   "recommendedVerdict": "remove",
+   "note": "Remove stands. The menu cannot deploy: it reads org_alias while the template writes orgAlias, five options call undefined functions, and it is prompt-only with no MCP, GUI or CI caller. Carry its one sound idea (retrieve a backup before deploy, restore on failure) into sfdt rollback.",
+   "counterCase": "It is the only sfdt path that retrieves a backup before deploying, gates production on coverage and offers a restore on failure, for users with no Lifecycle Center org. Repaired, it would give solo consultants named-environment promotion without a licence.",
+   "audienceLoss": {
+    "teams": "none",
+    "solo": "none today; only the unrealised backup-then-restore idea",
+    "agents": "none; never exposed through MCP, prompts block headless use"
+   },
+   "deprecationPathOk": false,
+   "deprecationFix": "Also drop --managed from completion.js and the sfdt-cli skill (SKILL.md:34,148; references/commands.md:50-67), and regenerate generated/commands.json, or agents keep being told to use it.",
+   "evidence": [
+    "scripts/core/deploy-manager.sh:43",
+    "scripts/core/deploy-manager.sh:71-72",
+    "scripts/core/deploy-manager.sh:280",
+    "src/templates/environments.json:4",
+    "src/commands/completion.js:9",
+    "skills/sfdt-cli/SKILL.md:148",
+    "generated/commands.json:40"
+   ]
+  },
+  {
+   "id": "V02",
+   "group": "deploy-core",
+   "family": "shell-twin-libs",
+   "verdict": "merge",
+   "result": "holds",
+   "recommendedVerdict": "merge",
+   "note": "Merge stands and is stronger than stated: customPatterns is loaded but never applied, and preflight, smoke, rollback and drift source git-utils.sh without calling any of it. Only generate-release-manifest.sh uses either lib, so both go with V06.",
+   "counterCase": "The JS mapper is hand-kept too and ignores the installed 544-type registry, so one table still drifts from Salesforce. Merging into it is too timid if it stops there; the durable target is type resolution through the deploy library.",
+   "audienceLoss": {
+    "teams": "none",
+    "solo": "none",
+    "agents": "none"
+   },
+   "deprecationPathOk": false,
+   "deprecationFix": "Skip the node bridge; delete both libs together with V06. First remove the unused source lines from the four ops scripts or they abort at startup. customPatterns needs no port.",
+   "evidence": [
+    "scripts/lib/metadata-parser.sh:32-36",
+    "scripts/ops/preflight.sh:9",
+    "scripts/ops/drift.sh:9",
+    "scripts/core/generate-release-manifest.sh:27-28",
+    "src/lib/metadata-mapper.js:27",
+    "mechanical G"
+   ]
+  },
+  {
+   "id": "V03",
+   "group": "deploy-core",
+   "family": "drift",
+   "verdict": "thin-wrap",
+   "result": "partly",
+   "recommendedVerdict": "upgrade",
+   "note": "Thin-wrap is right for source-tracked orgs only. The wrapped command fails on production and untracked sandboxes (no source tracking), and the proposed hand-off, sfdt compare, diffs names, not content. No GA Salesforce drift report exists there; sfdt retrofit's retrieve step plus a git diff would cover it.",
+   "counterCase": "Release managers ask about drift on production, exactly where retrieve preview cannot run. Wrapping it thinly leaves four surfaces (CLI, GUI, Chrome, MCP) reporting on scratch orgs and dev sandboxes only. A retrieve-and-diff for untracked orgs is demonstrable added value Salesforce lacks at GA.",
+   "audienceLoss": {
+    "teams": "No content drift for production or untracked sandboxes; compare is presence-only",
+    "solo": "Consultants auditing a client production org get no result",
+    "agents": "sfdt_drift errors on untracked orgs; --json reports in_sync when no snapshot exists"
+   },
+   "deprecationPathOk": true,
+   "evidence": [
+    "plugin-deploy-retrieve/lib/commands/project/retrieve/preview.js:46 (SourceTracking.create)",
+    "sf-cli-068",
+    "scripts/ops/drift.sh:40",
+    "scripts/ops/drift.sh:61",
+    "src/commands/drift.js:30-37",
+    "src/commands/compare.js:6-7",
+    "src/lib/mcp-server.js:39",
+    "@salesforce/source-tracking lib/shared/remote/remoteSourceTrackingService.js:387-388 (NonSourceTrackedOrgError)",
+    "src/commands/retrofit.js:146",
+    "_lens-salesforce-claim V03 (production never allows source tracking)"
+   ]
+  },
+  {
+   "id": "V04",
+   "group": "deploy-core",
+   "family": "smoke",
+   "verdict": "merge",
+   "result": "holds",
+   "recommendedVerdict": "merge",
+   "note": "Merge stands: smoke is a preset class list run by a second runner that misreads the CLI's capitalised result keys; the test engine adds history. Two conditions: the --class-names fix lands first, or the alias runs every local test on the target org, and the key-class check is ported.",
+   "counterCase": "Smoke is a post-deploy gate for any org, production included, with one non-test check. sfdt test has no org flag outside --logic and ignores --class-names under the default RunLocalTests level, so an alias today would widen the run instead of narrowing it.",
+   "audienceLoss": {
+    "teams": "Key-class existence check unless ported; otherwise none",
+    "solo": "none",
+    "agents": "none; smoke has no MCP tool today"
+   },
+   "deprecationPathOk": false,
+   "deprecationFix": "Sequence after the --class-names fix and --org on sfdt test. Port or explicitly deprecate deployment.keyClasses. An empty list in CI must fail or report skipped, not print passed.",
+   "evidence": [
+    "scripts/ops/smoke.sh:122",
+    "scripts/ops/smoke.sh:147",
+    "scripts/ops/smoke.sh:80",
+    "plugin-apex/lib/reporters/jsonReporter.js (Outcome, FullName)",
+    "scripts/core/enhanced-test-runner.sh:34",
+    "src/commands/test.js:141",
+    "src/lib/command-policy.js:144"
+   ]
+  },
+  {
+   "id": "V05",
+   "group": "deploy-core",
+   "family": "skill-sf-deploy",
+   "verdict": "thin-wrap",
+   "result": "holds",
+   "recommendedVerdict": "thin-wrap",
+   "note": "Thin-wrap stands; routing the word deploy to sfdt preflight and delta deploy is the value. Keep the production confirmation checklist in full: Salesforce's gate hook inspects sf deploy commands in Claude Code and Codex only, so sfdt deploy and other agents have no other gate.",
+   "counterCase": "The official skills carry no stability guarantee, the gate hook needs Claude Code or Codex on a POSIX host, and neither sees sfdt deploy, which has no confirmation of its own outside MCP. Cutting the body to a stub leaves Cursor, Gemini and Windows users with less safety guidance than today.",
+   "audienceLoss": {
+    "teams": "none",
+    "solo": "none",
+    "agents": "Non-Claude agents lose destructive-change and test-level detail unless the fallback keeps it"
+   },
+   "deprecationPathOk": true,
+   "evidence": [
+    "skills/sf-deploy/SKILL.md:18",
+    "skills/sf-deploy/SKILL.md:47-62",
+    "src/commands/deploy.js:30",
+    "dx-mcp-skills-13",
+    "dx-mcp-skills-14",
+    "dx-mcp-skills-06"
+   ]
+  },
+  {
+   "id": "V06",
+   "group": "release-ci",
+   "family": "release-manifest-shell-writer",
+   "verdict": "merge",
+   "result": "holds",
+   "recommendedVerdict": "merge",
+   "note": "Merge stands: two git-diff manifest writers with different type tables, and this one blocks on a y/n prompt the MCP release tool cannot answer. But the script is the release orchestrator, not only a writer, so the judge's port list is too short.",
+   "counterCase": "sfdt manifest is a diff-to-package.xml preview. The script also guards on a clean tree and an unused tag, resolves the previous tag or branch divergence point, moves Unreleased changelog entries to the version and writes the README. Calling it a duplicate understates what must be ported.",
+   "audienceLoss": {
+    "teams": "none if the changelog move and git guards are ported",
+    "solo": "none",
+    "agents": "none; the unknown-type prompt stops blocking sfdt_release"
+   },
+   "deprecationPathOk": false,
+   "deprecationFix": "Add to the port list: clean-tree and tag-exists guards, previous-tag resolution, the Unreleased-to-version changelog move and destructiveChanges output. Cover each in the parity test.",
+   "evidence": [
+    "scripts/core/generate-release-manifest.sh:896-925",
+    "scripts/core/generate-release-manifest.sh:409",
+    "scripts/core/generate-release-manifest.sh:199",
+    "scripts/core/generate-release-manifest.sh:755",
+    "src/commands/release.js:54",
+    "src/lib/mcp-server.js:1483",
+    "sf-cli-067"
+   ]
+  },
+  {
+   "id": "V07",
+   "group": "test-quality",
+   "family": "apex-test-run",
+   "verdict": "thin-wrap",
+   "result": "holds",
+   "recommendedVerdict": "thin-wrap",
+   "note": "Thin-wrap stands. The core is one GA command; config defaults, stored results and history feed the GUI, VS Code and MCP. Do the --class-names fix first: the smoke alias (V04), the MCP test tool and the CodeLens (V20) all depend on it.",
+   "counterCase": "Too timid? No: Salesforce's DX MCP server reached end of life in November 2026, so agents need sfdt_test. Too bold? Only the three-way fan-out and a five-option menu with one unimplemented entry go, and neither has an evidenced benefit over one server-side parallel run.",
+   "audienceLoss": {
+    "teams": "none",
+    "solo": "The menu's quick no-coverage run, unless offered as a flag",
+    "agents": "none"
+   },
+   "deprecationPathOk": true,
+   "evidence": [
+    "scripts/core/enhanced-test-runner.sh:34",
+    "scripts/core/enhanced-test-runner.sh:27",
+    "scripts/core/enhanced-test-runner.sh:110-114",
+    "scripts/core/enhanced-test-runner.sh:254",
+    "src/commands/test.js:172",
+    "src/lib/mcp-server.js:849",
+    "dx-mcp-skills-01",
+    "testing-debug-01"
+   ]
+  },
+  {
+   "id": "V08",
+   "group": "test-quality",
+   "family": "legacy-test-scripts",
+   "verdict": "remove",
+   "result": "holds",
+   "recommendedVerdict": "remove",
+   "note": "Remove stands. The legacy runner scrapes human output with no target org, the analyzer pairs tests by file name, and the stubs assert true. The GA replacements need no licence. The path misses two callers: the MCP quality tool and quality --all.",
+   "counterCase": "The analyzer and stub generator run offline with no org, Java or plugin and list every class lacking a same-named test; sf template generate makes one class at a time and Code Analyzer has no missing-test rule. Stub generation is also an MCP input agents can call today.",
+   "audienceLoss": {
+    "teams": "none",
+    "solo": "Offline list of classes with no same-named test; sfdt coverage needs an org",
+    "agents": "sfdt_quality generateStubs input goes away"
+   },
+   "deprecationPathOk": false,
+   "deprecationFix": "Also remove generateStubs from the sfdt_quality MCP tool, quality --all, the enhanced runner's menu option 4 (it calls test-analyzer.sh), completion.js and sfdt-cli skill references; regenerate catalogs.",
+   "evidence": [
+    "src/lib/mcp-server.js:66-78",
+    "src/lib/mcp-server.js:1756",
+    "src/commands/quality.js:243",
+    "src/commands/quality.js:316-319",
+    "src/commands/completion.js:11-13",
+    "skills/sfdt-cli/references/commands.md:80-111",
+    "scripts/quality/test-analyzer.sh:68",
+    "scripts/core/enhanced-test-runner.sh:255"
+   ]
+  },
+  {
+   "id": "V09",
+   "group": "test-quality",
+   "family": "static-analysis-code-analyzer",
+   "verdict": "thin-wrap",
+   "result": "holds",
+   "recommendedVerdict": "thin-wrap",
+   "note": "Thin-wrap stands: Salesforce ships the analysis; storage, skipped-is-not-clean and the fix plan are sfdt's. Hold the ApexGuru client swap until the engine's GA status, doubted by the salesforce-claim lens, is settled; keep a class cap (100 scans a day per org) and keep the offline hint check as fallback.",
+   "counterCase": "The regex hint check is a pure, offline, JSON-emitting function. The PMD rule meant to replace it needs Java, a just-in-time plugin and explicit selection because it sits outside the Recommended set. The swap trades a zero-dependency check for a heavier one that gives the same answer.",
+   "audienceLoss": {
+    "teams": "none",
+    "solo": "--test-hints would start to need Java and the analyzer plugin",
+    "agents": "none if --test-hints and --apexguru keep their JSON output"
+   },
+   "deprecationPathOk": true,
+   "evidence": [
+    "src/lib/smart-deploy.js:229-262",
+    "src/commands/quality.js:251",
+    "src/lib/apexguru-runner.js:36-37",
+    "code-quality-09",
+    "code-quality-05",
+    "sf-cli-064",
+    "_lens-salesforce-claim V09 (conflict: ApexGuru engine GA unconfirmed)"
+   ]
+  },
+  {
+   "id": "V10",
+   "group": "test-quality",
+   "family": "chrome-apex-test-runner",
+   "verdict": "defer",
+   "result": "holds",
+   "recommendedVerdict": "defer",
+   "note": "Defer stands: Web Console is GA in every edition with no licence and selects classes and methods; this tool offers two whole-org levels. The kept coverage panel loses its in-extension feeder. Conflict: the salesforce-claim lens says Web Console shows per-class coverage too, which puts that panel's keep in doubt.",
+   "counterCase": "The runner is one click from any Salesforce tab on the existing session and fills the coverage panel the judge keeps. Web Console is a full IDE load, single-org, and on by default for admins only. A run-local-tests button inside the coverage panel would keep that workflow.",
+   "audienceLoss": {
+    "teams": "none",
+    "solo": "One-click whole-org run beside the coverage panel; Web Console first instead",
+    "agents": "none"
+   },
+   "deprecationPathOk": false,
+   "deprecationFix": "Before the runner goes, point the coverage panel's empty state at Web Console or give it a run-local-tests button; today it only says to run tests first.",
+   "evidence": [
+    "extension/features/apex-test-runner.ts:73",
+    "extension/features/code-coverage.ts:92-99",
+    "testing-debug-11",
+    "setup-admin-03",
+    "vscode-ide-09",
+    "_lens-salesforce-claim V10 (conflict: coverage panel has a first-party equivalent)"
+   ]
+  },
+  {
+   "id": "V11",
+   "group": "test-quality",
+   "family": "skills-with-sfdt-routing",
+   "verdict": "thin-wrap",
+   "result": "holds",
+   "recommendedVerdict": "thin-wrap",
+   "note": "Thin-wrap stands: the sfdt routing and the Flow checklist have no official counterpart (the 1.75.0 pack has no Flow review skill). Where Salesforce's plugin is installed, its skills-first hook can block the raw sf test lines anyway, so the sfdt-command route is what remains useful.",
+   "counterCase": "The official skills have no stability guarantee and their hooks run in two agents only; sf-test also carries test-writing standards beyond running tests. Shrinking to a stub removes working guidance for Cursor, Gemini and Copilot users while sfdt quality, a routed target, still hides violations.",
+   "audienceLoss": {
+    "teams": "none",
+    "solo": "none",
+    "agents": "Agents without Salesforce's pack lose test-writing standards unless the fallback keeps them"
+   },
+   "deprecationPathOk": true,
+   "evidence": [
+    "skills/sf-test/SKILL.md:21-26",
+    "skills/sf-flow-review/SKILL.md:101-107",
+    "skills/sf-pmd-scan/SKILL.md:21",
+    "tools/pkg/afv-skills/package/skills (no flow review skill)",
+    "dx-mcp-skills-15",
+    "dx-mcp-skills-06",
+    "src/commands/quality.js:303"
+   ]
+  },
+  {
+   "id": "V12",
+   "group": "test-quality",
+   "family": "skills-generic-guidance",
+   "verdict": "defer",
+   "result": "holds",
+   "recommendedVerdict": "defer",
+   "note": "Defer stands on added value: read against the package, the official skills cover the same ground in more depth, and neither sfdt skill touches an sfdt command. Whether an unlabelled, no-guarantee pack counts as GA is the owner's call (salesforce-claim lens: partly). The path leaves dangling hand-offs.",
+   "counterCase": "Salesforce does not itself label the skills library GA and warns that skills may be renamed or removed, so a strict reading of the owner's rule forbids deleting on its strength. sf-apex-review is also the pack's review hub: six sibling skills reference it by name.",
+   "audienceLoss": {
+    "teams": "none",
+    "solo": "none",
+    "agents": "Agents without Salesforce's pack lose Apex review and LWC guidance"
+   },
+   "deprecationPathOk": false,
+   "deprecationFix": "Rewrite the sf-apex-review hand-offs in the six sibling skills and the skills test fixtures; point to the Salesforce pack as a whole, not to skill names that may be renamed.",
+   "evidence": [
+    "tools/pkg/afv-skills/package/skills/platform-apex-generate/SKILL.md:3,136-149",
+    "tools/pkg/afv-skills/package/skills/experience-lwc-generate/SKILL.md:3,169",
+    "skills/sf-deploy/SKILL.md:183",
+    "skills/sf-org-audit/SKILL.md:163",
+    "test/commands/skills.test.js:48",
+    "dx-mcp-skills-05",
+    "dx-mcp-skills-06",
+    "skills/sf-test/SKILL.md:215",
+    "_lens-salesforce-claim V12 (GA status of the pack)",
+    "_lens-sfdt-claim V12 (counts five hand-offs; six found)"
+   ]
+  },
+  {
+   "id": "V13",
+   "group": "org-health",
+   "family": "installed-packages",
+   "verdict": "thin-wrap",
+   "result": "holds",
+   "recommendedVerdict": "thin-wrap",
+   "note": "Thin-wrap stands and the added value is real: notes, update classification and the two-org drift gate have no first-party form. The fetch swap is cosmetic: the GA command runs the same Tooling query and returns a formatted version string, so keep numeric comparison through parseVersion. Lowest priority.",
+   "counterCase": "sfdt already reaches this data through a GA command, sf data query on a documented Tooling object. Swapping to sf package installed list changes nothing a user sees, adds a second row mapper beside flow-core's query port and brings back the formatted version string the code avoids on purpose.",
+   "audienceLoss": {
+    "teams": "none",
+    "solo": "none",
+    "agents": "none"
+   },
+   "deprecationPathOk": true,
+   "evidence": [
+    "packages/flow-core/src/packages.ts:50-66",
+    "src/lib/packages-runner.js:193-212",
+    "@salesforce/packaging lib/package/subscriberPackageVersion.js:158",
+    "plugin-packaging lib/commands/package/installed/list.js",
+    "setup-admin-14"
+   ]
+  },
+  {
+   "id": "V14",
+   "group": "data-dev",
+   "family": "apex-cli-observability",
+   "verdict": "thin-wrap",
+   "result": "partly",
+   "recommendedVerdict": "thin-wrap",
+   "note": "Thin-wrap is right for logs and run, which already shell to sf. The trace swap needs a guard: sf apex trace arrived in CLI 2.153.5 (October 2026) and sfdt declares no minimum sf version. Probe for the command and fall back to the current Tooling write.",
+   "counterCase": "The installed sf apex trace create performs the same Tooling insert sfdt does and returns only id and success; sfdt must still write DebugLevel through sf data create record. The swap removes no dependency, drops start and expiry from the result, and breaks CLIs pinned before October.",
+   "audienceLoss": {
+    "teams": "Trace commands fail on CI images pinned below sf 2.153.5",
+    "solo": "none on a current CLI",
+    "agents": "JSON loses startDate and expirationDate unless sfdt computes them itself"
+   },
+   "deprecationPathOk": false,
+   "deprecationFix": "Switch transport only behind a command-availability check with the current Tooling write as fallback, or after sfdt declares sf 2.153.5 as its floor; keep the JSON fields.",
+   "evidence": [
+    "plugin-apex/lib/commands/apex/trace/create.js:52-76",
+    "sf-cli-009",
+    "src/lib/apex-runner.js:134",
+    "src/lib/apex-runner.js:166",
+    "src/lib/doctor-runner.js:10",
+    "installed: sf apex trace create"
+   ]
+  },
+  {
+   "id": "V15",
+   "group": "data-dev",
+   "family": "scratch-org-lifecycle",
+   "verdict": "thin-wrap",
+   "result": "holds",
+   "recommendedVerdict": "thin-wrap",
+   "note": "Thin-wrap stands. It is already three sf calls; the kept layer (config defaults, delete acknowledgement, one JSON shape) is what the pool, GUI and MCP tools build on. Salesforce has no pooling and no live MCP server to hand agents to.",
+   "counterCase": "Too timid: a three-flag pass-through could be dropped for sf org create scratch. But the pool and the MCP scratch tools call this runner, and until flags pass through agents cannot reach snapshots or a named Dev Hub, so today's thinness is a gap, not grounds to delete.",
+   "audienceLoss": {
+    "teams": "none",
+    "solo": "none",
+    "agents": "none"
+   },
+   "deprecationPathOk": true,
+   "evidence": [
+    "src/lib/scratch-pool.js:20-25",
+    "src/commands/scratch.js:27",
+    "src/commands/scratch.js:53",
+    "src/lib/mcp-server.js:624-655",
+    "devops-14",
+    "dx-mcp-skills-01"
+   ]
+  },
+  {
+   "id": "V16",
+   "group": "data-dev",
+   "family": "skills-data-scratch",
+   "verdict": "thin-wrap",
+   "result": "holds",
+   "recommendedVerdict": "thin-wrap",
+   "note": "Thin-wrap stands. Each skill's sfdt layer is one line today, but it routes to data sets and the scratch pool, which Salesforce lacks. Do not route deletes to sfdt data delete until M1 is fixed, and keep the confirm-the-org wording for agents that have no hook.",
+   "counterCase": "With one sfdt line each these are nearly generic, and a stricter judge would defer them like V12. Against that, Salesforce's skills-first hook exists in Claude Code and Codex only, so the raw-sf safety wording is the one guard other agents get before a bulk delete.",
+   "audienceLoss": {
+    "teams": "none",
+    "solo": "none",
+    "agents": "Non-Claude agents lose bulk and tree recipes unless the fallback keeps them"
+   },
+   "deprecationPathOk": true,
+   "evidence": [
+    "skills/sf-data/SKILL.md:131",
+    "skills/sf-scratch-org/SKILL.md:18",
+    "M1 (src/lib/data-runner.js:173)",
+    "dx-mcp-skills-15",
+    "devops-14"
+   ]
+  },
+  {
+   "id": "V17",
+   "group": "browser-platform",
+   "family": "flow-trigger-explorer-enhancer",
+   "verdict": "merge",
+   "result": "holds",
+   "recommendedVerdict": "merge",
+   "note": "Merge stands: on the Flow Trigger Explorer page both buttons list the same active record-triggered flows by object and timing. Keep the list on the single FlowDefinitionView query; conflict detection still needs per-flow metadata for entry criteria, so fetch that only for groups of two or more.",
+   "counterCase": "They are not the same tool: the enhancer is a read-only, one-query list that needs no bridge; Trigger Conflicts fetches each flow's metadata and activates or deactivates through the sfdt bridge. Folding the fast list into the slow, mutating panel could make the common case slower and riskier.",
+   "audienceLoss": {
+    "teams": "none",
+    "solo": "none if the list stays instant and bridge-free",
+    "agents": "none"
+   },
+   "deprecationPathOk": false,
+   "deprecationFix": "Carry the MIT header and THIRD_PARTY_NOTICES entry into the merged file; render the list before any per-flow fetch and without requiring the bridge.",
+   "evidence": [
+    "extension/features/flow-trigger-explorer-enhancer.ts:1-2",
+    "extension/features/flow-trigger-explorer-enhancer.ts:143-151",
+    "extension/features/flow-trigger-explorer-enhancer.ts:289",
+    "extension/features/trigger-conflicts.ts:50-56",
+    "extension/features/trigger-conflicts.ts:332",
+    "packages/flow-core/src/trigger-conflicts.ts:91",
+    "setup-admin-21"
+   ]
+  },
+  {
+   "id": "V18",
+   "group": "browser-platform",
+   "family": "native-messaging-host",
+   "verdict": "merge",
+   "result": "holds",
+   "recommendedVerdict": "merge",
+   "note": "Stands, though it is a removal in substance: with no nativeMessaging permission the shipped extension cannot open the host, and the host refuses deploy, rollback and AI anyway. The path as written would break the CLI: doctor.js and extension.js import host/installers statically and cli.js loads both.",
+   "counterCase": "Native messaging is the only transport that needs no running sfdt ui; Chrome starts the host on demand. Admins, the extension's main audience, are the least likely to keep a terminal server open. Adding the permission would give them the read-only panels with no server at all.",
+   "audienceLoss": {
+    "teams": "none",
+    "solo": "none today; only a future no-server path for read-only panels",
+    "agents": "none"
+   },
+   "deprecationPathOk": false,
+   "deprecationFix": "Move the uninstaller into src/ before deleting host/. Migrate a stored 'native' transport setting to auto. Update doctor's hint, postinstall.js:31 and the VS Code Install/Uninstall Host entries.",
+   "evidence": [
+    "extension/wxt.config.ts:25",
+    "extension/lib/sfdt-bridge.ts:244",
+    "src/cli.js:39-41",
+    "src/commands/doctor.js:26",
+    "src/commands/extension.js:38",
+    "scripts/postinstall.js:31",
+    "vscode/src/lib/commands.ts:319",
+    "extension/entrypoints/options/main.ts:318-320"
+   ]
+  },
+  {
+   "id": "V19",
+   "group": "agent-surface",
+   "family": "mcp-apex-debug-tools",
+   "verdict": "thin-wrap",
+   "result": "partly",
+   "recommendedVerdict": "thin-wrap",
+   "note": "Thin-wrap fits; the gates, path containment and DebugLevel bootstrap are the value, and with Salesforce's DX MCP server at end of life these tools have no first-party MCP equivalent. The trace swap shares V14's flaw: sf apex trace is ten weeks old and sfdt sets no sf floor.",
+   "counterCase": "For an agent one sfdt_apex_trace call replaces a four-step recipe: find the user, ensure a debug level, create, list. The transport underneath is invisible to it; swapping it adds failure on older CLIs and can drop the expiry fields the agent uses to know when tracing ends.",
+   "audienceLoss": {
+    "teams": "none",
+    "solo": "none",
+    "agents": "Trace tool fails on sf older than 2.153.5; may lose expiry fields"
+   },
+   "deprecationPathOk": false,
+   "deprecationFix": "Same guard as V14: command-availability check with the Tooling write as fallback; keep startDate and expirationDate in the tool result.",
+   "evidence": [
+    "src/lib/mcp-server.js:809-831",
+    "src/lib/mcp-server.js:1658",
+    "src/lib/apex-runner.js:166",
+    "plugin-apex/lib/commands/apex/trace/create.js:52-76",
+    "sf-cli-009",
+    "dx-mcp-skills-01",
+    "dx-mcp-skills-02"
+   ]
+  },
+  {
+   "id": "V20",
+   "group": "ide-platform",
+   "family": "vscode-apex-test-codelens",
+   "verdict": "defer",
+   "result": "partly",
+   "recommendedVerdict": "defer",
+   "note": "Defer the CodeLens: Salesforce's Apex extension puts its own Run Test lenses on the same files, and sfdt's lens runs every local test under the default config. Keep the palette command once class targeting is fixed; it is the only in-editor single-class run that lands in sfdt's results store.",
+   "counterCase": "The extension's own tree and coverage refresh from logs/test-results, which only sfdt test writes. A run from Salesforce's Testing sidebar never reaches them or the dashboard history. Removing both lens and command leaves no in-editor way to run the open class into sfdt history.",
+   "audienceLoss": {
+    "teams": "Single-class runs from the editor stop reaching sfdt run history",
+    "solo": "Users without the Extension Pack lose the only run-this-class shortcut",
+    "agents": "none"
+   },
+   "deprecationPathOk": false,
+   "deprecationFix": "Remove the CodeLens but keep sfdt.runTestClass in the palette after the --class-names fix, or hide the lens only when the Salesforce Apex extension is installed.",
+   "evidence": [
+    "vscode/src/extension.ts:696-709",
+    "vscode/src/extension.ts:766-776",
+    "vscode/src/extension.ts:449-453",
+    "scripts/core/enhanced-test-runner.sh:34",
+    "vscode-ide-08",
+    "_lens-salesforce-claim V20 (official Run Test CodeLens confirmed)"
+   ]
+  },
+  {
+   "id": "V21",
+   "group": "ide-platform",
+   "family": "sfdt-plugin-system",
+   "verdict": "defer",
+   "result": "holds",
+   "recommendedVerdict": "defer",
+   "note": "Defer stands: a plugin gets only the Commander program, reaches no MCP, VS Code or catalog surface, and loading already needs two opt-ins. State one real difference in the notice: sf plugins are per user, not per project, so CI must install them and allowlist unsigned ones.",
+   "counterCase": "A file in .sfdt/plugins is committed with the repo and adds a command under sfdt for everyone who clones it. sf has no project-local plugins: each developer and runner must run sf plugins link or install, unsigned plugins prompt, and commands land under sf, not sfdt.",
+   "audienceLoss": {
+    "teams": "Repo-committed commands under sfdt; the replacement is per-machine and under sf",
+    "solo": "none",
+    "agents": "none; plugin commands never reached MCP or the catalogs"
+   },
+   "deprecationPathOk": true,
+   "evidence": [
+    "src/commands/plugin.js:119",
+    "src/lib/plugin-loader.js:82",
+    "docs/PLUGINS.md:64",
+    "README.md:324",
+    "installed: sf plugins link",
+    "_lens-salesforce-claim V21 (allowlist file for CI)"
+   ]
+  },
+  {
+   "id": "V22",
+   "group": "ide-platform",
+   "family": "native-host-package",
+   "verdict": "merge",
+   "result": "holds",
+   "recommendedVerdict": "merge",
+   "note": "Stands with V18: the workspace ships a transport the extension cannot reach. The ordering is right (keep uninstall-host two releases, then delete host/), but the uninstaller lives in host/installers, so it must move into src/ first or every sfdt command fails to load.",
+   "counterCase": "Bundling the host costs little and keeps the no-server transport one manifest permission away. Deleting it means rebuilding per-browser installers and Windows registry handling if localhost access from the extension is later restricted by browser or corporate policy.",
+   "audienceLoss": {
+    "teams": "none",
+    "solo": "none today",
+    "agents": "none"
+   },
+   "deprecationPathOk": false,
+   "deprecationFix": "Relocate install-host.js (status and uninstall) into src/ and repoint doctor.js:26 and extension.js:38 before removing host/ from package.json files and workspaces; drop the postinstall banner line.",
+   "evidence": [
+    "package.json:23-26",
+    "src/commands/doctor.js:21-26",
+    "src/commands/extension.js:30-38",
+    "src/cli.js:39-41",
+    "scripts/postinstall.js:31",
+    "extension/wxt.config.ts:25"
+   ]
+  }
+ ]
+}

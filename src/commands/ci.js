@@ -11,9 +11,12 @@ import {
   ACTION_REF,
   authSecretsDoc,
   authSecretNames,
+  authWarnings,
   injectBlock,
   loadPartial,
   commentBlock,
+  QUALITY_RUNTIME_SETUP,
+  PR_COMMENT_WIRING,
 } from '../lib/ci-templates.js';
 import {
   CI_PROVIDERS,
@@ -24,6 +27,8 @@ import {
   ACTION_RUNNER_TYPES,
 } from '../lib/ci-capabilities.js';
 import { detectLwcTests } from '../lib/lwc-test.js';
+import { runCiDoctor, formatCiDoctorReport } from '../lib/ci-doctor.js';
+import { emitJson, emitJsonError } from '../lib/output.js';
 
 /**
  * Values that land in a shell command or a bare YAML scalar in the pipeline we
@@ -53,6 +58,7 @@ const TEMPLATE_VALUE_RULES = {
   scratchDef: { re: /^[A-Za-z0-9][A-Za-z0-9._/-]*$/, max: 255, what: 'a file path', flag: '--definition-file', key: 'scratch.definitionFile' },
   nodeVersion: { re: /^[0-9]+(\.[0-9]+)*$/, max: 20, what: 'a Node version', flag: '--node' },
   cron: { re: /^[-0-9*/, \t]+$/, max: 100, what: 'a cron expression', flag: '--cron' },
+  snapshot: { re: /^[A-Za-z][A-Za-z0-9_]*$/, max: 80, what: 'a scratch org snapshot name', flag: '--snapshot' },
 };
 
 /**
@@ -133,7 +139,9 @@ export async function generateCi(options) {
   const orgMissing = !org;
   if (orgMissing) org = 'YOUR_ORG_ALIAS';
 
-  const auth = String(options.auth || config?.ci?.authMethod || 'sfdx-url').toLowerCase();
+  // JWT is the default: it stores no refresh token, so Refresh Token Rotation
+  // cannot invalidate the CI secret. sfdx-url stays available, with a warning.
+  const auth = String(options.auth || config?.ci?.authMethod || 'jwt').toLowerCase();
   if (!AUTH_METHODS.includes(auth)) {
     throw new Error(`--auth must be one of: ${AUTH_METHODS.join(', ')}`);
   }
@@ -191,11 +199,53 @@ export async function generateCi(options) {
   if (template.includes('{{qualitySteps}}')) {
     template = injectBlock(template, 'qualitySteps', await loadPartial(`${provider}-quality`));
   }
+  if (template.includes('{{qualityRuntime}}')) {
+    // Code Analyzer's pmd, cpd and sfge engines need Java and its flow engine
+    // needs Python. The node image has neither guaranteed; the sfdt image ships
+    // both, so the docker runner needs nothing here.
+    template = injectBlock(template, 'qualityRuntime', runner === 'docker' ? '' : QUALITY_RUNTIME_SETUP);
+  }
+  if (options.snapshot && type !== 'scratch') {
+    throw new Error('--snapshot is only supported for --type scratch');
+  }
+  // The Salesforce CLI refuses a snapshot together with a definition file that
+  // sets edition, features, orgPreferences, settingsPath, releaseVersion or
+  // sourceOrg (which a standard definition file does), so a snapshot pipeline
+  // passes no definition file. Naming one explicitly as well is a conflict.
+  if (options.snapshot && options.definitionFile) {
+    throw new Error(
+      '--snapshot and --definition-file cannot be combined: the org is created from the snapshot alone (the Salesforce CLI refuses a snapshot with edition, features or settings from a definition file)',
+    );
+  }
+
+  // Opt-in: Salesforce's official Code Analyzer action beside sfdt's own SARIF
+  // upload. Only the GitHub deploy templates carry a quality step.
+  const extraPermissions = new Set();
+  if (options.codeAnalyzerAction) {
+    if (!template.includes('{{codeAnalyzerActionSteps}}')) {
+      throw new Error('--code-analyzer-action is only supported for --provider github --type deploy (the templates with a quality step)');
+    }
+    template = injectBlock(template, 'codeAnalyzerActionSteps', await loadPartial('github-code-analyzer-action'));
+    // The action's pull request review needs this.
+    extraPermissions.add('pull-requests: write');
+  }
+  template = injectBlock(template, 'codeAnalyzerActionSteps', '');
+
+  // Opt-in: post the validation result on the PR (deploy pipelines only).
+  if (options.prComment && type !== 'deploy') {
+    throw new Error('--pr-comment is only supported for --type deploy');
+  }
+  const wiring = options.prComment ? PR_COMMENT_WIRING[provider] : null;
+  template = injectBlock(template, 'prCommentDoc', wiring ? wiring.doc : '');
+  template = injectBlock(template, 'prCommentEnv', wiring?.env ?? '');
+  template = injectBlock(template, 'prCommentStepEnv', wiring?.env ? `env:\n  ${wiring.env}` : '');
+  if (wiring && provider === 'github') extraPermissions.add('pull-requests: write');
   if (template.includes('{{cliSetup}}')) {
     // The sfdt image ships the Salesforce CLI — nothing to install per run.
     const setup = runner === 'docker' ? '' : '- npm install --global @salesforce/cli';
     template = injectBlock(template, 'cliSetup', setup);
   }
+  template = injectBlock(template, 'extraPermissions', [...extraPermissions].join('\n'));
   if (template.includes('{{lwcTestSteps}}')) {
     let lwcSteps = await loadPartial(`${provider}-lwc-test`);
     const lwc = config
@@ -221,23 +271,34 @@ export async function generateCi(options) {
     authMethod: auth,
     // Scratch templates authenticate the Dev Hub, everything else a target org.
     setDefaultFlag: type === 'scratch' ? '--set-default-dev-hub' : '--set-default',
+    snapshot: options.snapshot || undefined,
   };
 
   assertSafeTemplateValues(vars);
+  // Optional, and validated above: create the scratch org from a snapshot
+  // alone, or else from the project's definition file.
+  vars.scratchSource = vars.snapshot ? `--snapshot ${vars.snapshot}` : `--definition-file ${vars.scratchDef}`;
+  vars.prCommentFlag = options.prComment ? ' --pr-comment' : '';
+  vars.prCommentArg = options.prComment ? ',"--pr-comment"' : '';
   const content = interpolate(template, vars);
 
-  return { provider, type, auth, runner, content, orgMissing, org };
+  return { provider, type, auth, runner, content, orgMissing, org, warnings: authWarnings(auth) };
 }
 
 async function runCiInit(options) {
   const jsonMode = !!options.json;
   try {
     const result = await generateCi(options);
-    const { provider, type, auth, content, orgMissing } = result;
+    const { provider, type, auth, content, orgMissing, warnings } = result;
 
     if (options.print) {
-      if (!jsonMode) process.stdout.write(content + '\n');
-      else process.stdout.write(JSON.stringify({ ok: true, provider, type, printed: true, content }, null, 2) + '\n');
+      if (!jsonMode) {
+        process.stdout.write(content + '\n');
+        // stderr, so the printed pipeline stays clean when redirected to a file.
+        for (const w of warnings) process.stderr.write(`Warning: ${w}\n`);
+      } else {
+        process.stdout.write(JSON.stringify({ ok: true, provider, type, printed: true, content, warnings }, null, 2) + '\n');
+      }
       return;
     }
 
@@ -249,9 +310,10 @@ async function runCiInit(options) {
     await fs.writeFile(outFile, content, 'utf-8');
 
     if (jsonMode) {
-      process.stdout.write(JSON.stringify({ ok: true, provider, type, outFile }, null, 2) + '\n');
+      process.stdout.write(JSON.stringify({ ok: true, provider, type, outFile, warnings }, null, 2) + '\n');
     } else {
       print.success(`Wrote ${provider} ${type} CI template to ${outFile}`);
+      for (const w of warnings) print.warning(w);
       if (orgMissing) print.warning('No org alias resolved — edit the placeholder YOUR_ORG_ALIAS in the file.');
       if (provider !== 'github') {
         print.info(`Merge this into your ${provider} pipeline configuration (it is a standalone fragment).`);
@@ -272,6 +334,25 @@ async function runCiInit(options) {
   }
 }
 
+async function runCiDoctorCommand(options) {
+  try {
+    const auth = options.auth ? String(options.auth).toLowerCase() : undefined;
+    if (auth && !AUTH_METHODS.includes(auth)) {
+      throw new Error(`--auth must be one of: ${AUTH_METHODS.join(', ')}`);
+    }
+    const report = await runCiDoctor({ auth, cert: options.cert, login: options.login !== false });
+    if (options.json) emitJson(report);
+    else console.log(formatCiDoctorReport(report));
+    if (!report.ok) process.exitCode = 1;
+  } catch (err) {
+    if (options.json) emitJsonError(err);
+    else {
+      print.error(`ci doctor failed: ${err.message}`);
+      process.exitCode = resolveExitCode(err);
+    }
+  }
+}
+
 export function registerCiCommand(program) {
   const ci = program.command('ci').description('Generate CI/CD pipeline templates (monitoring, smart deploy, release, scratch-org CI)');
 
@@ -280,7 +361,7 @@ export function registerCiCommand(program) {
     .description('Generate a ready-to-use CI workflow for a provider')
     .requiredOption('--provider <name>', `CI provider: ${PROVIDERS.join(' | ')}`)
     .option('--type <type>', `Workflow type: ${TYPES.join(' | ')}`, 'monitor')
-    .option('--auth <method>', `Org authentication: ${AUTH_METHODS.join(' | ')} (default: config ci.authMethod or sfdx-url)`)
+    .option('--auth <method>', `Org authentication: ${AUTH_METHODS.join(' | ')} (default: config ci.authMethod or jwt; sfdx-url warns about Refresh Token Rotation)`)
     .option('--runner <name>', `CLI runner: ${RUNNERS.join(' | ')} (docker = official sfdt image, gitlab/bitbucket; action = the ${ACTION_REF} composite action, github)`)
     .option('--cron <expr>', 'Cron schedule for monitoring workflows', '0 6 * * *')
     .option('--org <alias>', 'Target org alias (Dev Hub alias for --type scratch; defaults to config.defaultOrg)')
@@ -288,12 +369,27 @@ export function registerCiCommand(program) {
     .option('--environment <name>', 'Approval environment for a release workflow (default: config ci.environment or production)')
     .option('--delta-base <ref>', 'Base git ref for smart-deploy delta (release: fallback when no tag exists; default HEAD~1)')
     .option('--definition-file <path>', 'Scratch org definition file for --type scratch (defaults to config scratch.definitionFile)')
+    .option('--code-analyzer-action', "GitHub deploy only: also run Salesforce's official Code Analyzer action (forcedotcom/run-code-analyzer@v2: PR review, job summary, severity outputs) beside the sfdt SARIF upload")
+    .option('--snapshot <name>', 'Scratch only: create the scratch org from this Dev Hub snapshot instead of the definition file (sf org create scratch --snapshot); optional')
+    .option('--pr-comment', 'Deploy only: post the validation result on the pull request (sfdt deploy --smart --pr-comment), with the token wiring each provider needs')
     .option('--node <version>', 'Node.js version for the CI runner (@sfdt/cli requires >= 22.15)', '22')
     .option('--out <path>', 'Output file path (defaults to the provider convention)')
     .option('--print', 'Print to stdout instead of writing a file')
     .option('--force', 'Overwrite an existing file')
     .option('--json', 'Emit the result as JSON')
     .action((options) => runCiInit(options));
+
+  ci
+    .command('doctor')
+    .description(
+      'Check the CI sign-in: the stored secret still signs in; flags SFDX auth URL secrets, JWT certificate expiry, ' +
+        'External Client App Dev Hub variables, the Salesforce CLI Node floor and unsigned-plugin trust prompts',
+    )
+    .option('--auth <method>', `Check only this auth method's secret: ${AUTH_METHODS.join(' | ')} (default: every secret found)`)
+    .option('--cert <file>', 'JWT certificate (PEM) uploaded to the app: checks its expiry and that it matches SFDX_JWT_SECRET_KEY')
+    .option('--no-login', 'Skip the sign-in attempt (static checks only)')
+    .option('--json', 'Emit the result as JSON')
+    .action((options) => runCiDoctorCommand(options));
 
   return ci;
 }

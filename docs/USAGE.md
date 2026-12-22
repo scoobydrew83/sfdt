@@ -48,6 +48,7 @@ This guide covers every sfdt command in depth: what it does, when to use it, all
     - [sfdt scratch](#sfdt-scratch)
 12. [Commands: CI/CD & Release Automation](#commands-cicd--release-automation)
     - [sfdt ci init](#sfdt-ci-init)
+    - [sfdt ci doctor](#sfdt-ci-doctor)
     - [sfdt pr comment](#sfdt-pr-comment)
     - [sfdt retrofit](#sfdt-retrofit)
 13. [Web Dashboard](#web-dashboard)
@@ -201,7 +202,7 @@ Deploys metadata to a Salesforce org using the configured deployment script. By 
 
 ```bash
 sfdt deploy
-sfdt deploy --managed
+sfdt deploy --managed                          # deprecated: use `sfdt deploy` or `sfdt deploy --smart`
 sfdt deploy --skip-preflight
 sfdt deploy --source-dir force-app/feature-a   # deploy a folder directly (no manifest)
 ```
@@ -210,7 +211,7 @@ sfdt deploy --source-dir force-app/feature-a   # deploy a folder directly (no ma
 
 | Option | Description |
 |---|---|
-| `--managed` | Use `deploy-manager.sh` instead of `deployment-assistant.sh` for managed package deployments |
+| `--managed` | **Deprecated** (removed in a future release; use `sfdt deploy` or `sfdt deploy --smart`). Uses `deploy-manager.sh` instead of `deployment-assistant.sh` |
 | `--skip-preflight` | Skip the preflight validation step and go straight to deployment |
 | `--dry-run` | Show what would be executed without making changes |
 | `--source-dir <path>` | Deploy a source directory directly instead of a manifest (relative to project root). Bypasses manifest selection and deploys the folder with `sf project deploy start --source-dir`. |
@@ -224,13 +225,15 @@ sfdt deploy --source-dir force-app/feature-a   # deploy a folder directly (no ma
 2. The deployment script runs (`core/deployment-assistant.sh` or `core/deploy-manager.sh`). The interactive picker offers any `.xml` manifest found in your manifest directory (`manifestDir`, default `manifest/release/`) — generated `rl-*-package.xml` releases are listed first, but plain `package.xml` files and `preview-package.xml` work too. Companion `*-destructiveChanges.xml` files and the `deploy/`/`deployed/` subfolders are excluded.
 3. Output is streamed directly to your terminal with full TTY passthrough (spinner, colors, interactive prompts from the script).
 
-Use `--managed` when deploying a second-generation managed package where the deploy-manager script handles namespace and version locking.
+`--managed` is deprecated and prints a notice when used. It will be removed in a future release. Use `sfdt deploy` for the standard manifest deploy, or `sfdt deploy --smart` for a delta deploy.
 
 Use `--source-dir` for targeted deploys of a single package directory without generating a manifest first — useful during development or when you want to deploy exactly what's in a folder.
 
+`SFDT_DRY_RUN=true` in the environment (the MCP `sfdt_validate` tool and the dashboard's validate set it) means `sfdt deploy` deploys nothing. The non-interactive manifest flow and `--source-dir` run `sf project deploy validate` instead (and `sfdt deploy` reports "Validation completed"); `--smart` validates as with `--dry-run`; `--managed` and the interactive menu refuse to run. `1` and `yes` count as `true`, `0` and `no` as `false`, in any letter case. Any other value (a typo such as `ture`) stops `sfdt deploy` with a message before preflight, a script or `sf` runs, so it can never be read as "deploy". Only `sfdt deploy` (with the deployment assistant script, which the deploy step of `sfdt release` also runs) and `sfdt quality --generate-stubs` read this variable; `sfdt rollback`, for one, does not. See [ENV-VARS](./ENV-VARS.md).
+
 #### sfdt deploy --smart
 
-Smart delta deploy. `sfdt deploy --smart` computes a git delta (reusing the same manifest engine as `sfdt manifest`), applies `package-no-overwrite.xml` protection, auto-selects the minimal safe test level (`NoTestRun` / `RunSpecifiedTests` / `RunLocalTests` — never downgraded in production), and runs a self-contained, non-interactive `sf project deploy validate|start`. When `RunSpecifiedTests` is chosen, the selection is widened by the Spring '26 `@IsTest` annotations: test classes whose `@IsTest(testFor='Type:Name')` targets a changed component, and every `@IsTest(critical=true)` class, are included automatically (sources are comment/string-sanitized before scanning, so commented-out annotations don't count). Unlike the interactive deploy path, it has no archive/commit side effects.
+Smart delta deploy. `sfdt deploy --smart` computes a git delta (reusing the same manifest engine as `sfdt manifest`), applies `package-no-overwrite.xml` protection, auto-selects the minimal safe test level (`NoTestRun` / `RunSpecifiedTests` / `RunLocalTests` — never downgraded in production), and runs a self-contained, non-interactive `sf project deploy validate|start`. With `--dry-run`, a delta that needs no tests (`NoTestRun`) is checked with `sf project deploy start --dry-run --test-level NoTestRun`, because `sf project deploy validate` does not accept `NoTestRun`; every other test level uses `sf project deploy validate`. When `RunSpecifiedTests` is chosen, the selection is widened by the Spring '26 `@IsTest` annotations: test classes whose `@IsTest(testFor='Type:Name')` targets a changed component, and every `@IsTest(critical=true)` class, are included automatically (sources are comment/string-sanitized before scanning, so commented-out annotations don't count). Unlike the interactive deploy path, it has no archive/commit side effects.
 
 ```bash
 sfdt deploy --smart                              # validate the delta against the default org
@@ -248,7 +251,7 @@ sfdt deploy --smart --ai-fix                     # analyse failures with the edi
 | `--delta-base <ref>` | Git ref to diff from (the base of the delta) |
 | `--delta-head <ref>` | Git ref to diff to (the head of the delta) |
 | `--prod` | Treat the target as production: never downgrade the test level |
-| `--pr-comment` | Decorate the current PR with the computed delta and the deploy outcome |
+| `--pr-comment` | Decorate the current PR with the computed delta and the deploy outcome, on GitHub, GitLab, Azure DevOps or Bitbucket (see [`sfdt pr comment`](#sfdt-pr-comment) for the token each host needs). It is one comment, updated on every run (the sticky `deploy` comment), not a new comment per run. A failed comment never fails the deploy |
 | `--ai-fix` | On failure, analyse the deploy errors via the editable `deploy-error` prompt |
 | `--agent` | Run a non-interactive AI session for the deploy |
 
@@ -280,7 +283,7 @@ sfdt preflight --strict
 **What it checks** (configured in `new/preflight.sh` and controlled by `.sfdt/config.json`):
 
 - Branch naming conventions (warn or fail, depending on `preflight.enforceBranchNaming`)
-- Apex test presence (warn or fail, depending on `preflight.enforceTests`)
+- Apex tests and org-wide coverage (warn or fail, depending on `preflight.enforceTests`): with `enforceTests` on, preflight runs `sf apex run test --test-level RunLocalTests --code-coverage` against `defaultOrg` and compares the org-wide coverage with `deployment.coverageThreshold` (default 75). A run that reports no coverage figure is a warning, not 0%.
 - CHANGELOG.md has unreleased content (warn or fail, depending on `preflight.enforceChangelog`)
 
 To make warnings into hard failures, set the enforcement flags in `.sfdt/config.json`:
@@ -303,11 +306,13 @@ The preflight result is written to `logs/preflight-latest.json` and is visible i
 
 ### sfdt rollback
 
-Rolls back a deployment to a target org. By default, takes a backup of the org's current state before rolling back (configurable).
+Redeploy previous manifest: deploys an archived `package.xml` from `<manifestDir>/deployed/` to a target org. The command keeps its name, but it does **not** restore earlier content and does **not** undo later deploys: a manifest only names components, so the org receives the project's current source for them, and anything deployed since stays. Real rollback of earlier content is not built yet.
 
 ```bash
 sfdt rollback
 sfdt rollback --org staging
+sfdt rollback --manifest manifest/release/deployed/package-1.0.xml
+sfdt rollback --org prod --confirm-org prod    # non-interactive production
 ```
 
 **Options:**
@@ -315,8 +320,18 @@ sfdt rollback --org staging
 | Option | Description |
 |---|---|
 | `--org <alias>` | Target org alias (defaults to `config.defaultOrg`) |
+| `--manifest <path>` | Redeploy this archived manifest instead of the previous one |
+| `--confirm-org <alias>` | Required when the run is non-interactive and the org is production: repeat the org alias, or the command refuses. An org that is not listed as a sandbox or scratch org by `sf org list --json` (including one whose status cannot be read) counts as production |
 
-**Backup behavior:** `deployment.backupBeforeRollback` in `.sfdt/config.json` controls whether the rollback script takes an org snapshot before rolling back. Default: `true`. Set to `false` to skip the backup.
+**Which manifest:** candidates are the `*.xml` files under `deployed/`, newest deploy last. `*-destructiveChanges.xml` files are never candidates. The order is the commit time that archived each file (file modification time for a file git does not know); files with the same time, as in a shallow clone (`git clone --depth 1`, the `actions/checkout` default), are ordered by `sort -V` on their paths: the `.xml` suffix is ignored and the numbers in a name compare field by field, a missing field counting as lower, so `package-1.9.xml` < `package-1.9.1.xml` < `package-1.10.xml` < `package-2.0.xml` (the same for `rl-<version>-package.xml`), and `source-dir-YYYYMMDD_HHMMSS.xml` snapshots order by their timestamp. Tied files of different naming forms are ordered by name (`package-` before `rl-` before `source-dir-`), which says nothing about which was deployed later; name the manifest with `--manifest` in that case. Non-interactive runs pick the second newest.
+
+**Which orgs need confirmation:** sandbox status is read from `sf org list --json` (`isSandbox` on the org entry; `sf org display` does not return it). Sandboxes and scratch orgs (always disposable, never production) need no confirmation; every other org needs `--confirm-org` when non-interactive. An interactive run still asks `Redeploy this manifest? (y/N)`.
+
+**Tests:** the deploy always passes an explicit `--test-level`: `NoTestRun` for a sandbox or scratch org, `RunLocalTests` for anything else (production, or an org whose status cannot be read).
+
+A manifest named with `--manifest` that is a `*destructiveChanges*.xml` file is refused.
+
+**Backup behavior:** `deployment.backupBeforeRollback` in `.sfdt/config.json` controls whether the script retrieves the org's current copy of the manifest's components before redeploying. Default: `true`. Set to `false` to skip the backup.
 
 ---
 
@@ -337,6 +352,8 @@ sfdt smoke --org production
 
 Smoke tests are defined in `scripts/new/smoke.sh`. This command is intended to be run immediately after a successful `sfdt deploy`.
 
+It runs the Apex test classes named in `SFDT_SMOKE_TESTS` or `smokeTests.testClasses` with `sf apex run test --json` and records each test by its `FullName` and `Outcome` (a failing test shows its `Message`). The classes listed in `deployment.keyClasses` are checked against `sf org list metadata --metadata-type ApexClass`; when that list cannot be read, the check fails as **Key class check** instead of reporting every class missing.
+
 ---
 
 ## Commands: Testing and Quality
@@ -347,8 +364,8 @@ Runs Apex tests against the configured org using the enhanced test runner. If te
 
 ```bash
 sfdt test
-sfdt test --analyze
-sfdt test --legacy
+sfdt test --analyze                                 # deprecated: use `sfdt quality` and `sfdt coverage`
+sfdt test --legacy                                  # deprecated: use `sfdt test`
 sfdt test --logic                                   # Apex + Flow tests in one pass
 sfdt test --logic --tests FooTest,FlowTesting.MyFlow --code-coverage
 sfdt test --lwc                                      # local LWC (Jest) unit tests
@@ -358,8 +375,9 @@ sfdt test --lwc                                      # local LWC (Jest) unit tes
 
 | Option | Description |
 |---|---|
-| `--legacy` | Use `run-tests.sh` instead of the enhanced runner |
-| `--analyze` | Run the test analyzer (`quality/test-analyzer.sh`) after tests complete, regardless of pass/fail |
+| `--legacy` | **Deprecated** (removed in a future release; use `sfdt test`). Use `run-tests.sh` instead of the enhanced runner |
+| `--analyze` | **Deprecated** (removed in a future release; use `sfdt quality` and `sfdt coverage`). Run the grep-based test analyzer (`quality/test-analyzer.sh`) after tests complete, regardless of pass/fail |
+| `--class-names <list>` | Run only these Apex test classes (comma-separated) instead of the configured ones, for this run. Forces `RunSpecifiedTests`, so a configured `testConfig.testLevel` of `RunLocalTests` or `RunAllTestsInOrg` does not run the whole org instead |
 | `--logic` | Run Apex **and** Flow tests together via `sf logic run test` (Salesforce Spring '26 beta). Requires the org **"View All Data"** permission. Waits for async results (`--wait`, default 30 min). |
 | `--org <alias>` | Target org for `--logic` (default: `config.defaultOrg`) |
 | `--test-level <level>` | For `--logic`: `RunLocalTests` \| `RunAllTestsInOrg` \| `RunSpecifiedTests` |
@@ -379,6 +397,8 @@ Tests failed. Analyze failures with AI? (Y/n)
 
 If you answer yes, the AI examines the test result output, identifies root causes, and suggests specific code fixes. It checks for: missing test data, SOQL governor limit violations, null pointer exceptions, and assertion failures.
 
+An agentic provider may run `sf apex run test` and `sf apex get test` while it investigates (it is granted those two commands and read-only file tools). In a non-interactive run (no terminal on stdin, or `SFDT_NON_INTERACTIVE=true`, as in CI and the MCP tools) there is no prompt and no analysis; sfdt prints a line saying it was skipped.
+
 Test results are written to `logs/test-results/` as JSON files and are visible in the web dashboard.
 
 **Disabling the AI offer:** Set `features.ai: false` in config to skip the prompt entirely.
@@ -394,30 +414,67 @@ sfdt quality                    # code analyzer + additive ApexGuru org-side che
 sfdt quality --api67            # API v67 (Summer '26) user-mode readiness scan only
 sfdt quality --test-hints       # flag @IsTest classes lacking @IsTest(testFor=...) hints
 sfdt quality --apexguru         # ApexGuru org-side analysis only
-sfdt quality --tests            # test analyzer only
-sfdt quality --all              # both analyzers (+ ApexGuru)
+sfdt quality --tests            # deprecated: test analyzer only
+sfdt quality --all              # same as plain `sfdt quality` (the test analyzer no longer runs)
 sfdt quality --skip-apexguru    # analyzer run without the org-side check
 sfdt quality --fix-plan         # run analyzer + AI fix plan
-sfdt quality --generate-stubs   # generate @IsTest stub classes for untested Apex
-sfdt quality --generate-stubs --dry-run  # preview stubs without writing files
+sfdt quality --generate-stubs   # deprecated: generate @IsTest stub classes for untested Apex
+sfdt quality --generate-stubs --dry-run  # deprecated: preview stubs without writing files
 ```
 
 **Options:**
 
 | Option | Description |
 |---|---|
-| `--tests` | Run `quality/test-analyzer.sh` only |
-| `--all` | Run both `quality/code-analyzer.sh` and `quality/test-analyzer.sh` |
+| `--tests` | **Deprecated** (removed in a future release; use `sfdt quality` and `sfdt coverage`). Run `quality/test-analyzer.sh` only |
+| `--all` | Run `quality/code-analyzer.sh`. It no longer runs the test analyzer, so it now matches plain `sfdt quality` |
 | `--apexguru` | Run **only** the ApexGuru org-side analysis check (honours `--json`) |
 | `--skip-apexguru` | Skip the additive ApexGuru check during analyzer runs |
 | `--org <alias>` | Target org for the ApexGuru check (default: `config.defaultOrg`) |
 | `--fix-plan` | After analysis, send the output to AI for a prioritized, file-specific fix plan |
 | `--include-fixes` | Ask **Code Analyzer v5** for actionable fixes/suggestions in the scan output (`--include-fixes --include-suggestions`); the richer output feeds `--fix-plan` |
 | `--output-file <path>` | Also write the Code Analyzer v5 results to a file; the format follows the extension (e.g. `.sarif` for GitHub code-scanning upload) |
-| `--generate-stubs` | Generate `@IsTest` stub classes for Apex classes that have no test class |
-| `--dry-run` | Preview `--generate-stubs` output without writing any files |
+| `--generate-stubs` | **Deprecated** (removed in a future release; use `sf template generate apex class`, and `sfdt coverage` to find untested classes). Generate `@IsTest` stub classes for Apex classes that have no test class |
+| `--dry-run` | Preview `--generate-stubs` output without writing any files (deprecated with it) |
+| `--gate` | Run the delta quality gate (below) instead of the analyzer scripts |
+| `--base <ref>` | With `--gate`: base git ref for the changed files (default `origin/<defaultBranch>`) |
+| `--baseline <file>` | With `--gate`: baseline file inside the project (default `.sfdt/quality-baseline.json`) |
+| `--update-baseline` | With `--gate`: write the current violations to the baseline; without `--base` this scans every package directory |
+| `--severity-threshold <n>` | With `--gate`: fail on new violations of this severity or worse, `1` (Critical) to `5` (Info); default `3` (Moderate) |
+| `--pr-comment` | With `--gate`: post the summary as the sticky `quality` PR comment on GitHub, GitLab, Azure DevOps or Bitbucket |
 
-**Code Analyzer engine:** `sfdt quality` runs **Salesforce Code Analyzer v5** (`sf code-analyzer run`, a just-in-time plugin that auto-installs on a modern `sf` CLI) — the only supported engine. If v5 is unavailable the scan is reported as **SKIPPED** (never a fabricated clean result). Install manually with `sf plugins install code-analyzer` if needed. Legacy Code Analyzer v4 support (and its `--allow-legacy-analyzer` opt-in) was removed at 1.0.
+**Delta quality gate (`--gate`).** Code Analyzer can fail a run on a severity threshold, but it has
+no "new since the baseline" mode, so turning it on for an existing codebase fails every pull request
+on old debt. The gate:
+
+1. takes the files changed between `--base` (merge base with `HEAD`) and `HEAD` inside the package
+   directories, as paths relative to the project root (`git diff --relative`, so a project in a
+   subdirectory of its git repository works and sees only its own changes). A package directory
+   may be written `force-app`, `./force-app`, `force-app/` or `.` (the whole project); one outside
+   the project root is an error;
+2. runs `sf code-analyzer run --workspace . --target <file>...` on them;
+3. compares the violations with the committed baseline file and fails (exit code 1) only on
+   violations that are **new** and at or above `--severity-threshold`. A violation matches on
+   engine, rule, file and message, not on its line, so moving code does not make it new; the
+   baseline counts occurrences, so a second copy of a known violation is new. A file git sees as
+   renamed (`git diff --name-status -M`) keeps its baseline entries under the new path, so a rename
+   alone adds nothing new, and `--update-baseline` leaves no entries under the old path;
+4. joins the result with the Flow engine findings on the changed flows and the coverage of the
+   latest Apex test run in one record, saved raw to `logs/quality-gate-latest.json`
+   (`sfdt pr comment --type quality` posts it; `--json` prints it).
+
+A scan that cannot run (Code Analyzer missing, or no results) fails the gate rather than passing it.
+No changed source files is a pass. Create the first baseline with
+`sfdt quality --gate --update-baseline` and commit `.sfdt/quality-baseline.json`; refresh it the same
+way after a deliberate clean-up. A baseline can hide old debt, so review its diff like code.
+
+```bash
+sfdt quality --gate --update-baseline                  # first baseline: full scan
+sfdt quality --gate --base origin/main --pr-comment    # in a PR pipeline
+sfdt quality --gate --severity-threshold 2 --json
+```
+
+**Code Analyzer engine:** `sfdt quality` runs **Salesforce Code Analyzer v5** (`sf code-analyzer run`, a just-in-time plugin that auto-installs on a modern `sf` CLI) — the only supported engine. If v5 is unavailable the scan is reported as **SKIPPED** (never a fabricated clean result). The v5 results are printed on one JSON line; the dashboard also reads them when they are indented over many lines, and output with no result is reported as **SKIPPED** with the reason, never as a pass. Install manually with `sf plugins install code-analyzer` if needed. Legacy Code Analyzer v4 support (and its `--allow-legacy-analyzer` opt-in) was removed at 1.0.
 
 **ApexGuru org-side analysis:** alongside the local Code Analyzer v5 scan, `sfdt quality` submits your largest non-test Apex classes (up to 10) to **ApexGuru**, Salesforce's org-side performance/anti-pattern service, via the org REST API (`apexguru/validate` → `apexguru/request` → poll for the report). ApexGuru is **license/edition-gated** and must be enabled by an org admin, so the check follows the established gated-org-check policy: with no org, no license, or the feature disabled it degrades to **skipped** (loudly — never a fabricated pass), and an enabled-but-incomplete analysis degrades to **warn**. It never reports `error` and it is **advisory**: whatever ApexGuru returns, the `sfdt quality` exit code stays what the local analyzers alone would produce. Results print in the CLI, feed the `--fix-plan` context, and are persisted raw to `logs/apexguru-latest.json` (archived under `logs/apexguru-results/`, indexed in `sfdt history` as type `apexguru`).
 
@@ -426,7 +483,7 @@ sfdt quality --generate-stubs --dry-run  # preview stubs without writing files
 
 ### sfdt agent-test
 
-Runs an Agentforce agent test (`sf agent test run`) as a CI gate. By default pass/fail is taken from the CLI's exit code (the reliable signal, like `sf apex run test`), so it slots into any pipeline. With `--threshold` it instead grades on the aggregate pass rate, letting a run tolerate some failing cases. Optionally notifies configured channels and decorates the current PR.
+Runs an Agentforce agent test (`sf agent test run`) as a CI gate. Pass/fail is graded from the parsed `--json` result, never from the CLI's exit code alone: `sf agent test run` exits 0 when assertions fail (it exits 1 only for test cases that could not run). By default every test case must pass (threshold 100%); with `--threshold` a run can tolerate some failing cases. A run that `sf` exits non-zero on fails whatever the pass rate, with `--threshold` too: a test case could not run, or the run itself failed. Optionally notifies configured channels and decorates the current PR.
 
 ```bash
 sfdt agent-test --spec MyAgentEval
@@ -442,11 +499,13 @@ sfdt agent-test --spec MyAgentEval --notify --pr-comment
 | `--spec <apiName>` | **Required.** Agent test API name (an `AiEvaluationDefinition`) to run |
 | `--org <alias>` | Target org (default: `config.defaultOrg`) |
 | `--wait <minutes>` | Wait timeout in minutes (default: 30; the underlying command is async and sfdt waits for the result) |
-| `--threshold <percent>` | Pass when the aggregate pass rate is `>=` this percent (0-100), overriding the exit-code gate. Without it, any failed test case fails the run |
+| `--threshold <percent>` | Pass when the aggregate pass rate is `>=` this percent (0-100). Default 100: any failed test case fails the run |
 | `--notify` | Dispatch an `agent-test-success` / `agent-test-failure` notification through configured channels |
-| `--pr-comment` | Post the pass/fail result to the current PR (via the `gh` CLI) |
+| `--pr-comment` | Post the pass/fail result to the current pull request on GitHub, GitLab, Azure DevOps or Bitbucket, through the same back ends as [`sfdt pr comment`](#sfdt-pr-comment) (GitHub through the `gh` CLI, the others through their REST APIs from a CI job). Each run adds a new comment |
 
-The pass rate is computed from the `sf agent test run --json` result (both the legacy and Agentforce Studio result shapes), mirroring how the `sf` agent plugin itself counts passing cases: a case passes when every one of its scorer/test results passes.
+The pass rate is computed from the `sf agent test run --json` result (both the legacy and Agentforce Studio result shapes), mirroring how the `sf` agent plugin itself counts passing cases: a case passes when every one of its scorer/test results passes (the latency metric, which `sf` never fails, is not counted against it).
+
+A run that has not finished when `--wait` ends (`sf` returns status `IN_PROGRESS` and a run id), or that returns a run id with no test case results, fails the gate. sfdt prints the run id and the command that picks it up, for example `sf agent test resume --job-id 4KB... --target-org uat`. A run whose output holds no result at all also fails, with the Salesforce CLI's own error message when there is one.
 
 
 ### sfdt apex
@@ -536,6 +595,8 @@ sfdt manifest --no-ai-cleanup                    # skip AI check even when AI is
 | `--no-ai-cleanup` | Skip AI dependency analysis even when `features.ai` is enabled |
 | `--print` | Print `package.xml` to stdout instead of writing a file |
 
+**API version:** the `<version>` in the generated `package.xml` is the project's `sourceApiVersion` (from `sfdx-project.json` or `.sfdt/config.json`). Without one, sfdt uses the newest version in its API-version registry that is generally available today (68.0 for Winter '27). Every surface that needs a version and finds none in the project uses the same default: `sfdt compare --output`, `sfdt deploy --smart` and the deployment assistant, `sfdt release` manifests, `sfdt soql plan`, `sfdt record`, `sfdt events`, the dashboard's manifest builder and the bridge's `manifest.render`. `sfdt events tail` prefers the version the org reports.
+
 **Output filename convention:**
 
 | Scenario | Output path |
@@ -559,12 +620,16 @@ sfdt manifest --no-ai-cleanup                    # skip AI check even when AI is
 
 Pulls metadata from the configured default org into your local source directory using a SQLite-backed cache for incremental retrieves. Only components that have changed in the org since the last pull are re-fetched, making subsequent pulls significantly faster.
 
+After a pull, the cache records the components that were retrieved and keeps every other cached row; a row is removed only when the org's fresh listing no longer contains that component (for the metadata types that listing covers). So a pull after an incremental pull fetches only what changed since.
+
 ```bash
 sfdt pull             # incremental — only changed components
 sfdt pull --full      # force full retrieve and rebuild cache
 sfdt pull --status    # show cache status (last pull time, component counts)
 sfdt pull --dry-run   # preview what would be retrieved without making changes
 ```
+
+Run in a terminal without flags, `sfdt pull` offers a menu. **Preview changes only** runs `sf project retrieve preview --target-org <org>`, which reads source tracking (it has no `--source-dir` flag). **Retrieve the package directories (no cache)** runs `sf project retrieve start --source-dir <each package directory> --target-org <org>`; it was called "Pull with verbose output" and passed a `--verbose` flag that `sf project retrieve start` does not have.
 
 **Configuration (`pull-config.json`):**
 
@@ -617,6 +682,8 @@ sfdt drift --org staging
 | `--org <alias>` | Target org alias to check for drift (defaults to `config.defaultOrg`) |
 
 Use drift detection as a pre-deployment sanity check to ensure no one has been making changes directly in the org that would be overwritten by your deployment.
+
+The check runs `sf project retrieve preview --json`, which needs an org with source tracking (scratch orgs and sandboxes with tracking turned on). It reads the result's `toRetrieve` (changed in the org: **Modified** when a local file backs the component, **Added** when it does not), `toDelete` (**Deleted**: gone from the org, still in local source) and `conflicts` (changed on both sides: listed as conflicts, recorded as **Modified**). Components matched by `.forceignore` are counted and shown but are not drift. Only the JSON on stdout is read; what `sf` prints on stderr (such as an update notice) is shown when the preview fails. The command fails instead of reporting the org as clean when the preview cannot be read: `sf` exits non-zero or returns a non-zero `status`, `toRetrieve`, `toDelete` or `conflicts` is not an array, or a listed component has no `fullName`. A drift run started from the dashboard that fails is recorded in `logs/drift-latest.json` with status `error` ("drift is unknown"), never as clean; the Drift page, the dashboard card and the bridge `drift` kind (Chrome Drift Check tool, native host) show that status.
 
 **See also:** [Drift vs Compare](#drift-vs-compare-choosing-the-right-tool)
 
@@ -677,7 +744,7 @@ sfdt soql sosl "FIND {Acme} IN ALL FIELDS RETURNING Account(Id, Name)"
 | `describe <sobject>` | Fields (type, picklists, references), key prefix, and child relationships (`--filter <term>`, `--tooling`) |
 | `relationships <sobject>` | Parent lookups (dot notation) and child relationships (subqueries) (`--direction parent\|child\|both`) |
 | `validate <query>` | Local static checks plus an org `LIMIT 0` round-trip; exits non-zero when invalid (`--local-only`, `--tooling`) |
-| `plan <query>` | Org query plans via the REST explain endpoint — the query is never executed (`--api-version <ver>`) |
+| `plan <query>` | Org query plans via the REST explain endpoint — the query is never executed (`--api-version <ver>`; default: the project's `sourceApiVersion`, else the registry default described under [sfdt manifest](#sfdt-manifest)) |
 | `query <soql>` | Bounded SOQL execution (`--limit <n>`, `--tooling`, `--all-rows`, `--out <file>`, `--format json\|csv`) |
 | `sosl <search>` | Bounded SOSL execution (`--limit <n>`, `--out <file>`, `--format json\|csv`) |
 
@@ -801,7 +868,7 @@ Analyzes a Salesforce deployment error log. Always runs a fast heuristic scan fi
 sfdt explain                          # analyze the most recent log file in logs/
 sfdt explain logs/deploy-2026-04.log  # analyze a specific file
 sfdt explain --from-stdin             # pipe a log from another command
-sf deploy metadata ... 2>&1 | sfdt explain --from-stdin
+sf project deploy start ... 2>&1 | sfdt explain --from-stdin
 sfdt explain --latest                 # explicit: use most recent log (same as default)
 ```
 
@@ -949,6 +1016,7 @@ sfdt notify snapshot --type monitor        # push the latest monitor snapshot
 | `--version <ver>` | Version label to include in the notification |
 | `--org <alias>` | Org alias to display (defaults to `config.defaultOrg`) |
 | `--message <msg>` | Custom message body |
+| `--json` | Print only a JSON envelope on stdout (no human text), for `snapshot` and for every lifecycle event. Success: `{ status: 0, result: { type, org, severity, attempted, sent, failed }, warnings }`; `type` is `audit`/`monitor` for a snapshot and the event name otherwise, and `severity` is `null` for a lifecycle event. `attempted` and `sent` list channel names; `failed` lists `{ channel, error }`. If any channel fails, notifications are not configured, there is no snapshot or the event is unknown, the output is an error envelope (`status` 1) and the exit code is 1; for a failed send its `data` holds the same summary. Each `error` is a short classified reason (for example `http 404`, `dns lookup failed`, `recipient rejected`): it never copies a response body or SMTP reply, and the channel's own webhook URL, header values, SMTP host, user and password, and sender and recipient addresses are masked from it (whole values of four characters or more, parts such as path segments of six or more). Channel names are printed as configured. |
 
 **Setup:** Channels are configured under the `notifications` block (`enabled` + a `channels[]` array). Each channel has an `events` filter and a `severityThreshold` that decides whether a given snapshot/event is loud enough to send. Channel secrets are referenced **by env-var NAME** (`webhookUrlEnv`, `headersEnv`, the SMTP `*Env` keys) — never inline.
 
@@ -964,6 +1032,8 @@ For a webhook that requires authentication, use `headersEnv` — it maps a heade
 ```
 
 `headersEnv` wins over a literal `headers` entry of the same name. If a named env var is unset, that channel fails with an error naming the variable rather than sending the request unauthenticated.
+
+A webhook URL must be a full `http://` or `https://` URL; any other value fails that channel before a request is made, with `webhook URL is not a valid http(s) URL`. When a channel fails, the human output shows the underlying error with that channel's own URL, header values, SMTP host, user and password, and addresses replaced by `[redacted]` (with the same length limits); text a remote service sent back (a response body, an SMTP reply) is otherwise shown as received.
 
 ```json
 {
@@ -1040,7 +1110,7 @@ sfdt audit licenses --json
 
 | Argument | Description |
 |---|---|
-| `[check]` | One of `audittrail`, `licenses`, `mfa`, `mfa-readiness`, `soap-logins`, `unused-apex`, `inactive-users`, `api-versions`, `inactive-flows`, `unused-permsets`, `connected-apps`, `field-descriptions`, `apex-unreferenced`, `lint-access`, `inactive-validations`, `inactive-workflows`, `lint-access-fields`, or `all` (default). `callermap` is a separate subcommand, described below, and is not part of `all`. |
+| `[check]` | One of `audittrail`, `licenses`, `mfa`, `mfa-readiness`, `soap-logins`, `oauth-flows`, `unused-apex`, `inactive-users`, `api-versions`, `inactive-flows`, `unused-permsets`, `connected-apps`, `field-descriptions`, `apex-unreferenced`, `lint-access`, `inactive-validations`, `inactive-workflows`, `lint-access-fields`, or `all` (default). `callermap` is a separate subcommand, described below, and is not part of `all`. |
 
 **Options:**
 
@@ -1133,6 +1203,65 @@ field names and Salesforce picklist values (for example `ApiType`). Two things a
 org alias, and the text of any `sf` error, which can include the org's username or instance URL.
 Check those before you share the output.
 
+#### The retirement radar (`retirements`)
+
+```bash
+sfdt audit retirements                              # default org + this repository
+sfdt audit retirements --org prod --org uat         # several orgs in one report
+sfdt audit retirements --repo-only                  # CI config and sfdx-project.json only, no org
+sfdt audit retirements --fail-within 60 --json      # CI gate: non-zero when exposed and 60 days or less away
+```
+
+One report over a dated registry of Salesforce retirements, restrictions and removals
+(`src/lib/data/retirement-registry.json`). For each entry it shows the date (or the release, when
+Salesforce has named only a release), the days left (`IN EFFECT` once the date has passed), and the
+exposure in each org and in the repository. `retirements` is a separate subcommand and is not part
+of `all`.
+
+| Entry | When |
+|---|---|
+| OAuth device flow restricted to local External Client Apps with a localhost callback | 30 November 2026 |
+| SOAP `login()` needs the Use Any API Auth permission | 1 December 2026 |
+| OAuth username-password flow for connected apps stops working | 20 February 2027 |
+| OAuth user-agent and hybrid user-agent flows retire | 20 February 2027 |
+| Salesforce CLI removes `force user password generate`, `permset assign`, `permsetlicense assign` | 1 March 2027 |
+| Headless 360 MCP Server (Beta) retires | 8 March 2027 |
+| SOAP `login()` on API 31.0–64.0 retires | Summer '27 |
+| SOAP, REST and Bulk API 31.0–40.0 deprecated (calls fail from Summer '28) | Summer '27 |
+
+Every entry quotes its Salesforce source (in the JSON output, under `sources`). Entries dated only
+by release have no day count and never trip `--fail-within`. The registry is reviewed each
+Salesforce release.
+
+**Org exposure** comes from the audit checks: `oauth-flows` for the two OAuth flows, and
+`soap-logins` for SOAP `login()` and the Use Any API Auth permission (the retirement entry counts
+SOAP logins on API 31.0–64.0; the permission entry counts users at any API version who lack the
+permission). Each org reads `exposed`
+(with a count), `clear` (the check covered every login in the window and found none), `unknown`
+(the check degraded, was capped, or the org could not be reached, with the reason) or
+`not-measured` (no check covers the entry). An incomplete check is never `clear`. The OAuth flow
+exposure carries the `oauth-flows` caveat, whatever it reads (`exposed`, `clear` or `unknown`):
+which of its login-subtype values a live org confirmed and which it could not. The text report prints the
+caveat under each org's line; the JSON report has it as `caveat` on each org.
+
+**Repository exposure** comes from the CI config (`.github/workflows/*.yml`, `.gitlab-ci.yml`,
+`bitbucket-pipelines.yml`, `azure-pipelines.yml`, `Jenkinsfile`, `.circleci/config.yml`) and
+`sfdx-project.json`: token requests with `grant_type=password` (also as a quoted JSON key,
+`"grant_type": "password"`), authorize requests with `response_type=token`, device-flow logins,
+SOAP endpoints, API 31.0–40.0 URIs, a `sourceApiVersion` in 31.0–40.0, and the `force user`
+commands the CLI removes. A match names the file, the line and the pattern, never the line's text,
+because CI files can hold secrets; a `sourceApiVersion` match shows only the parsed number.
+
+| Option | Description |
+|---|---|
+| `--org <alias>` | Org to measure; repeat for several (defaults to `config.defaultOrg`) |
+| `--repo-only` | Measure the repository only; query no org |
+| `--fail-within <days>` | Exit non-zero when an entry that is exposed in an org or the repository takes effect within `<days>` days, or already has |
+| `--json` | Emit the report as a JSON envelope |
+
+Without `--fail-within` the radar exits zero whatever it finds; `unknown` exposure never fails it.
+It is read-only and writes no snapshot.
+
 #### The `audittrail` check
 
 Reads `SetupAuditTrail` over `audit.auditTrailLookbackDays` (default 30) and reports two
@@ -1166,6 +1295,126 @@ the monitor run.
 > buffer, so an unbounded sweep of a busy org trades a silent truncation for a crash. Reporting
 > what was cut beats claiming a completeness that can't be delivered.
 
+#### The `soap-logins` check
+
+Reads `LoginHistory` over `audit.soapLoginLookbackDays` (default 30) for SOAP API logins and
+checks them against two rules: SOAP `login()` on API 31.0–64.0 retires in Summer '27, and since
+1 December 2026 every user who signs in with SOAP `login()`, at any API version, needs the
+**Use Any API Auth** permission. Logins are grouped per user, API version and application.
+Salesforce refuses a filter on `ApiType` (it can be grouped, not filtered), so the query filters
+only on `LoginTime`, counts logins grouped by user, API type, API version and application (up to
+2000 groups, newest first), and picks out SOAP and the API version client-side. Every user with a
+SOAP login, whatever its version, is checked for the permission (from `PermissionSetAssignment`,
+counting only assignments that are active, not revoked and not expired, so profiles, permission
+sets and permission set groups all count; a muting permission set is not applied). Each finding
+carries `useAnyApiAuth` (`true`, `false`, or `null` when the permission could not be read) and
+`inRetirementBand` (`true` for API 31.0–64.0, `false` outside it, or `null` when the login's API
+version was not recorded or is not a number). A login is a finding when it is in the band, its
+version is unknown, or its user lacks the permission or could not be checked; a login on API 65.0
+or later by a user who holds the permission is not. The summary counts the retiring clients, the
+clients with no recorded version, and the users without the permission at any version, and names
+the Summer '27 retirement. Any finding makes the check `warn`. Like `oauth-flows`, it
+reads whether the running user can see other users' logins (`seesAllUsers`); when that is not
+established, the summary says so and the check is `warn`. In the JSON snapshot, `complete` is
+`true` only when the login history was not capped at 2000 groups, the permission was read for every
+user with a SOAP login, and the running user can see other users' logins.
+
+#### The `oauth-flows` check
+
+Salesforce stops the OAuth **username-password** flow for connected apps, and retires the
+**user-agent** and **hybrid user-agent** flows, on 20 February 2027. This check reads
+`LoginHistory` over `audit.oauthFlowLookbackDays` (default 30) and reports
+every user and application that used one of those flows, grouped per flow, user and application,
+with the number of attempts, how many succeeded (`succeeded`) and how many were refused
+(`failed`), the last one and its status (`lastStatus`). Only Status `Success` is a sign-in; any
+other status (for example `Username-Password Flow Disabled`) is a refused attempt. A client whose
+every attempt was refused is reported as such (`signedIn: false`, "refused attempt(s), no
+successful sign-in"), not as signed in, but it still counts as exposure, in the check and in the
+retirement radar: the client is set up to use the retiring flow and has to be moved all the same.
+The summary counts how many clients signed in and how many had refused attempts only. Move each to
+the web server flow with PKCE (people) or the client credentials flow (server-to-server) in an
+External Client App.
+
+The flow is read from the `LoginSubType` field and compared after ignoring case, spaces, hyphens
+and underscores (so `OAuth Username-Password`, `OAuth Username Password` and
+`OAUTH_USERNAME_PASSWORD` are the same value). Every OAuth-related value of the `LoginSubType`
+picklist sits in exactly one of three tables in `src/lib/audit-runner.js`, spelled as the org
+returns it, with its reason beside it. `OAUTH_FLOW_LOGIN_SUBTYPES` holds the retiring flows:
+
+| Flow | `LoginSubType` values |
+|---|---|
+| username-password | `OAuth Username-Password` |
+| user-agent | `OAuth User-Agent`, `OAuth User-Agent for Hybrid Apps`, `OAuth User-Agent with ID Token` |
+
+`OAUTH_NON_RETIRING_LOGIN_SUBTYPES` holds the OAuth flows Salesforce documents as flows of their
+own and the retirement does not name: `OAuth Web Server`, `OAuth Web Server for Hybrid Apps`,
+`OAuth Refresh Token`, `OAuth Refresh Token for Hybrid Apps`, `OAuth Client Credentials`,
+`OAuth JWT Bearer`, `OAuth SAML Bearer Assertion`, `OAuth Token Exchange` and `OAuth Device` (the
+device flow is restricted from 30 November 2026, its own radar entry, not retired on
+20 February 2027).
+
+`OAUTH_UNSETTLED_LOGIN_SUBTYPES` holds the values left unrecognised on purpose, because
+Salesforce's documentation of the retirement does not settle them and its OAuth documentation
+does not tie them to a named flow: `OAuth Token Exchange for Hybrid Apps`,
+`OAuth User JWT Bearer API Login Token`, `OAuth OTP Login`, and, on a Remote Access login,
+`Enterprise-Managed Authorization Token Exchange` and `Internal Salesforce Authentication`. An
+OAuth login with one of these subtypes counts as unrecognised, so the answer is unknown rather
+than a guess.
+
+> **What a live org confirmed.** The tables were checked against a Developer Edition scratch org
+> at API 68.0. A query returns the picklist label, and the value equals the label for every
+> `LoginType` and `LoginSubType` entry. The username-password value comes from a real row of a
+> refused attempt (Status `Username-Password Flow Disabled`), the JWT bearer value from real
+> logins, and every other value from the org's full `LoginSubType` picklist. Not confirmed: a real
+> user-agent row (Salesforce refuses the user-agent flow in that org, and writes no row) and a
+> successful username-password login. Every summary, and the retirement radar, says so.
+
+It counts rather than lists: one query counts every login in the window grouped by `LoginType`,
+`LoginSubType` and `Status`, which classifies them all; a second, only when a retiring subtype was
+counted, reads its clients grouped by subtype, status, user and application
+(`LoginSubType IN (…)`, newest first). Each returns at most 2000 groups, the most one aggregate
+query returns.
+
+The check reports `ok` only when all of these hold: login history was returned (the query returned
+at least one login), neither query hit 2000 groups, every login with a retiring subtype reached a
+finding, no retiring flow was found, every OAuth
+login (`LoginType` "Remote Access 2.0" or "Remote Access Client", or a subtype that starts with
+"OAuth") has a subtype on the retiring or non-retiring table, and the running user can see other
+users' logins. Otherwise it reports `warn`:
+
+- An OAuth login with no subtype, or with a subtype on neither table (including the unsettled
+  ones), has an unknown flow. The summary counts these logins and names up to five of the values.
+- When the query returns no login at all, the summary says no login history was returned, so the
+  answer is unknown.
+- A query that hit 2000 groups leaves some logins unread.
+- A user without the Manage Users or Monitor Login History permission is not refused: Salesforce
+  answers their `LoginHistory` query with their own logins only, and no error. So the check reads
+  the running user's effective permissions from `UserPermissionAccess`
+  (`PermissionsManageUsers`, `PermissionsMonitorLoginHistory`). With neither, the summary says the
+  result covers only the running user's own logins; when the permissions cannot be read, it says
+  so with the reason. The JSON snapshot carries the answer as `seesAllUsers` (`true`, `false`, or
+  `null` when unknown).
+
+In the JSON snapshot, `complete` is `true` only when none of these apply, and the retirement
+radar then reads the org as `clear` for the two OAuth entries; otherwise it reads `unknown` (or
+`exposed` when a retiring flow was found). When the query itself fails (including an org without
+`LoginSubType`) the check degrades to `warn`.
+
+#### The `connected-apps` check
+
+Lists the org's connected apps (`ConnectedApplication`) and, with
+`audit.connectedAppFlagPermissive` on (the default), flags each one that lets all users in
+without admin approval. It also inventories the org's External Client Apps from the Tooling
+object `ExternalClientApplication`: name, label, distribution state (`Local` or `Packaged`) and
+namespace. The inventory is in the summary and under `inventory` in the JSON snapshot; it never
+changes the check's status. When the object can't be read, the summary says
+"External Client App inventory unavailable" with the reason, and the connected-app result stands.
+
+Whenever the org has connected apps, the summary adds where Salesforce stands on them: creating
+new connected apps is disabled by default in every org (re-enabling it needs Salesforce Support),
+uninstalled connected apps have been blocked for most users since September 2025, existing
+connected apps keep working, and External Client Apps are the replacement.
+
 ---
 
 ### sfdt monitor
@@ -1196,6 +1445,15 @@ sfdt monitor backup --org production
 `monitor` now runs ~7 checks — in addition to the originals it reports org info, deploy history, deprecated API usage, and flow errors. Pass `--notify` to dispatch the snapshot through the notifier. Beta/license-gated checks degrade to `warn` (never `error`) when the org can't run them. `sfdt monitor schedule` is a thin alias for `sfdt ci init --type monitor`.
 
 Check thresholds (limit warning percentage, minimum Security Health Check score, etc.) are configured under the `monitoring` block in `.sfdt/config.json`.
+
+`monitor deprecated-api` downloads each daily API Total Usage event log of the last `monitoring.deprecatedApiLookbackDays` days (default 7: the whole UTC days before today) with `sf api request rest`, counts the calls by `API_VERSION`, and warns only for calls on a retired version (30.0 and below; those calls fail today) or a deprecated one (31.0-40.0; deprecated in Summer '27, calls fail from Summer '28). Each finding names the version and the number of calls. It queries daily logs only (`Interval = 'Daily'`) and falls back to logs of any interval when the org has no daily ones; at most 50 logs are read. It needs read access to EventLogFile and its log files.
+
+What the status means:
+
+- `ok`: every log that exists was read, and none holds a call on a retired or deprecated version. A day of the window with no log does not change this. Orgs without Event Monitoring keep these logs for one day (longer with Event Monitoring), a day with no API calls has no log, and yesterday's log can be missing for some hours. So on an org without Event Monitoring an `ok` normally covers one day, and the check has to run daily to cover every day.
+- `warn`: calls on a retired or deprecated version were found, or something that exists was not read. That is: no access to EventLogFile, a query result that cannot be read, a log that cannot be downloaded, comes back as a redirect or an HTML page, or has no `API_VERSION` column, a log larger than 32 MB (it is skipped and named, not downloaded), a log whose `LogDate` cannot be read (it is named; its calls are still counted), and the 50-log limit.
+
+The summary always says how much was read ("covering 1 of the last 7 days") and names the days that have no log. When no log exists at all the check is `ok` and says that nothing was read: that is not a finding that the org has no calls on old versions.
 
 ---
 
@@ -1659,7 +1917,10 @@ MCP tool therefore declares `confirmExecution`.
 `tail` is the exception to how everything else here works. Every other command shells out to `sf`
 and lets it join the session, which is why sfdt stores no tokens. A CometD long-poll is a single
 HTTP connection held open for minutes and `sf` has no subcommand that proxies one, so `tail` reads
-an access token via `sf org display` and holds it **in memory for the life of the command**.
+an access token via `sf org auth show-access-token --json --no-prompt` and holds it **in memory for
+the life of the command**. (`sf org display` only returns a `[REDACTED]` placeholder for the token;
+the instance URL and API version still come from it.) A reply without a token is an error, so
+`tail` never connects with the placeholder.
 
 What that does and does not change:
 
@@ -1947,7 +2208,7 @@ silently failed to populate.
 |---|---|
 | `--org <alias>` | Target org (defaults to `config.defaultOrg`) |
 | `--wait <minutes>` | For `load`: minutes to wait for each job. Defaults to `config.data.bulk.waitMinutes` (10) |
-| `--async` | For `load`: queue each job and return immediately instead of waiting |
+| `--async` | For `load`: queue each job and return immediately instead of waiting. sf has no async flag, so sfdt leaves out `--wait`; each operation reports `status: "queued"`, its `jobId` and the `resume` command (`sf data import resume --job-id <id>` or `sf data upsert resume --job-id <id>`) that waits for it and prints its counts |
 | `--line-ending <LF\|CRLF>` | For `load`: CSV line ending. Defaults to `config.data.bulk.lineEnding`, else sf's own default |
 | `-y, --yes` | For `delete` and `load`: skip the confirmation prompt. **Required** for non-interactive runs (`--json`, no TTY, or `SFDT_NON_INTERACTIVE`), which otherwise refuse rather than auto-confirm |
 | `--production` | For `load` and `delete`: acknowledge that the target org is production. Detection fails safe — an org whose sandbox status cannot be read is treated as production |
@@ -1962,8 +2223,62 @@ silently failed to populate.
 > `sfdt data delete` bulk-removes every record a data set's queries match — by design for
 > scratch/sandbox seed cleanup. It carries the same two brakes as `load`, and the guard is checked
 > **before** the prompt, so a refused org is never one you are asked to confirm. Its confirmation
-> prints the actual queries and the objects they resolve to rather than a generic warning: for the
-> most destructive operation here, the blast radius is the thing worth showing.
+> prints each query with the object its records are deleted from, or why it will be skipped,
+> rather than a generic warning: for the most destructive operation here, the blast radius is the
+> thing worth showing. The object is read from the query's top-level `FROM`, the same way the
+> delete reads it, so a tree-export query such as
+> `SELECT Id, (SELECT Id FROM Contacts) FROM Account` is shown, and deleted, as Account.
+
+How `delete` runs each query: `sf data delete bulk` takes a CSV of record Ids and has no query
+flag, so sfdt first runs `sf data export bulk --query "SELECT Id FROM <object> <rest of the
+query>"` into a temporary CSV, then `sf data delete bulk --sobject <object> --file <that CSV>`.
+Only the select list is replaced; the `FROM` clause and everything after it (filters, `ORDER BY`,
+`LIMIT`, `OFFSET`) run as written, and none of it is dropped.
+
+A query is deleted only when it reads as a SELECT of records from one object. Any other query is
+**skipped**, not rewritten, because `SELECT Id` with the same filter could delete more records
+than the query returns. The prompt and the result give the reason for each skipped query. These
+are skipped:
+
+- **An aggregate or grouping function anywhere in the select list:** `COUNT`, `COUNT_DISTINCT`,
+  `SUM`, `AVG`, `MIN`, `MAX` or `GROUPING`, called directly (`SELECT COUNT() FROM Account`),
+  inside another function (`SELECT FORMAT(SUM(Amount)) FROM Opportunity`) or inside a child
+  subquery (`SELECT Id, (SELECT COUNT() FROM Contacts) FROM Account`).
+- **A `GROUP BY` or `HAVING` outside parentheses**, with or without an aggregate in the select
+  list.
+- **Any other select-list function except** `toLabel`, `FORMAT`, `convertCurrency`,
+  `convertTimezone`, `FIELDS`, `DISTANCE` and `GEOLOCATION`. A date function such as
+  `CALENDAR_YEAR(CreatedDate)` is skipped too.
+- **A select list that is empty or holds anything else** than field names, those functions (each
+  with an optional alias), child subqueries and `TYPEOF … END`: `SELECT *`, a literal, a number,
+  an alias on a plain field.
+- **A comment marker** (`/*`, `*/`, `//` or `--`) outside a string literal. Comments are not
+  read, so `SELECT Id /* FROM Contact */ FROM Account` is not guessed at.
+- **A `FROM` clause that is more than one object and its filters:** a second object
+  (`FROM Contact c, c.Account a`), text after the object that is neither an alias nor a clause
+  (`USING`, `WHERE`, `WITH`, `ORDER BY`, `LIMIT`, `OFFSET`, `FOR`, `UPDATE`, `ALL ROWS`), or a
+  second `FROM` outside parentheses.
+- **Text that cannot be read as SOQL:** not a SELECT with a top-level `FROM <object>`, an entry
+  that is not a string, a string literal that is never closed, unbalanced parentheses, a control
+  character anywhere (tab and line breaks are fine), or, outside a string literal, any character
+  other than letters, digits, whitespace and `_ . , ( ) = ! < > + - :` (so `"`, `;`, `*` and
+  non-ASCII characters there).
+
+A name that only looks like an aggregate is not skipped: a field `Count__c` or `min`, an object
+`Sum__c`, or `'COUNT()'` inside a string literal. Whatever stands in parentheses after the
+`FROM` (a subquery in a filter, for example) is passed on unchanged for Salesforce to accept or
+reject.
+
+Both jobs wait for completion (`config.data.bulk.waitMinutes`, default
+10), and the temporary CSV is removed afterwards. An object whose records were all deleted
+reports `matched`, `deleted`, `failed` (0) and the delete `jobId`. A query that matches no records
+reports 0 deleted without starting a delete job. When Salesforce rejects records, `sf data delete
+bulk` exits 1 and reports only the job id, not how many were deleted: the object is an `error`
+with `matched`, the delete `jobId` and sf's message (for example "failed to process 1 records"),
+and `sf data bulk results --job-id <id>` lists the deleted and rejected records. A delete job
+that processed fewer records than the export matched is an error as well. An export or
+delete whose output does not report record counts is an error, never a success, and `delete`
+**exits 1 if any query failed or was skipped**, like `load`.
 
 `load` reports per-operation results and **exits 1 if any operation failed**, so CI can branch
 on the exit code; the JSON envelope carries `errorCount` alongside the raw result. Records
@@ -2002,6 +2317,13 @@ sfdt scratch delete feature-x --yes
 | `-y, --yes` | For `delete`: skip the confirmation prompt (required non-interactively). Deleting an org is irreversible |
 | `--json` | Emit machine-readable output |
 
+**Dev Hub authorised through an External Client App.** Scratch org signup cannot copy an External
+Client App into the new org, so `create` and `pool fill` fail with signup error `C-1016`. sfdt then
+prints Salesforce's workaround under sf's own message: set
+`SF_SCRATCH_SIGNUP_CONNECTED_APP=PlatformCLI` and
+`SF_SCRATCH_SIGNUP_CALLBACK_URL=http://localhost:1717/OauthRedirect` and run the command again.
+If both are already set, it says so instead, since the failure then has another cause.
+
 ---
 
 ## Commands: CI/CD & Release Automation
@@ -2037,32 +2359,150 @@ sfdt ci init --provider bitbucket --type deploy
 |---|---|
 | `--provider <name>` | CI provider: `github`, `gitlab`, `azure`, or `bitbucket` |
 | `--type <kind>` | Pipeline type: `monitor` (scheduled `monitor all --notify`) or `deploy` (`deploy --smart` on PRs) |
+| `--auth <method>` | Org authentication: `jwt` (default) or `sfdx-url`. Falls back to `ci.authMethod` in `.sfdt/config.json` |
+| `--snapshot <name>` | `scratch` only, optional: create the scratch org from this Dev Hub snapshot (`sf org create scratch --snapshot <name>`) instead of the definition file. No definition file is passed: the Salesforce CLI refuses a snapshot together with `edition`, `features`, `orgPreferences`, `settingsPath`, `releaseVersion` or `sourceOrg`, which a standard definition file sets, and the snapshot already carries the org's shape. `--definition-file` with `--snapshot` is refused. Create the snapshot first with `sf org create snapshot`; check that your Dev Hub offers snapshots before relying on it. Without the flag the pipeline is unchanged |
+| `--pr-comment` | `deploy` only, opt-in: the validation runs `sfdt deploy --smart --dry-run --pr-comment`, so its result reaches the pull request as one comment updated on every push. GitHub uses the job token (`GH_TOKEN: ${{ github.token }}` on the step, `pull-requests: write`; pull requests from forks get a read-only token, so there the comment is skipped with a warning). Azure maps `SYSTEM_ACCESSTOKEN: $(System.AccessToken)` into the step. GitLab needs a masked `SFDT_GITLAB_TOKEN` variable and Bitbucket a secured `SFDT_BITBUCKET_TOKEN` variable (see `sfdt pr comment`); the template header names them. A failed comment never fails the validation |
+| `--code-analyzer-action` | GitHub `deploy` only: also run Salesforce's official Code Analyzer action, `forcedotcom/run-code-analyzer@v2`, beside the sfdt SARIF upload. It writes a job summary, sets per-severity counts as step outputs, uploads the results as an artifact and posts a pull request review; the workflow gains `pull-requests: write`. Both scans stay non-blocking |
 
-Templates authenticate via the `SFDX_AUTH_URL` secret (referenced by name).
+**Authentication.** Templates reference secrets by name only; they never contain a value.
+
+- **`jwt` (the default):** the JWT bearer flow with a connected app or external client app and a
+  certificate. Secrets: `SFDX_CONSUMER_KEY`, `SFDX_JWT_SECRET_KEY` (the private key contents, not a
+  path), `SFDX_USERNAME`, and optionally `SFDX_INSTANCE_URL`. Nothing in these secrets expires on
+  its own except the certificate.
+- **`sfdx-url`:** one `SFDX_AUTH_URL` secret (get it with `sf org auth show-sfdx-auth-url`). Still
+  supported, but an auth URL stores a refresh token. If the connected app or external client app
+  that issued it uses Refresh Token Rotation, which Salesforce enforces for new apps that use
+  refresh tokens, the stored token can stop working once it rotates and the pipeline then fails to
+  sign in. `sfdt ci init` prints a warning when it generates an `sfdx-url` pipeline and writes the
+  same warning into the file's header. It warns and does not refuse: whether rotation invalidates
+  a stored auth URL in practice is not yet confirmed.
+
+**Scratch-org pipelines and External Client App Dev Hubs.** With `--type scratch` the secret
+belongs to the Dev Hub. When the Dev Hub is authorised through an External Client App, scratch org
+signup cannot copy that app into the new org and `sf org create scratch` fails with signup error
+`C-1016`. Salesforce's workaround is to sign up through its built-in `PlatformCLI` app by setting
+`SF_SCRATCH_SIGNUP_CONNECTED_APP=PlatformCLI` and
+`SF_SCRATCH_SIGNUP_CALLBACK_URL=http://localhost:1717/OauthRedirect` for that step. Every
+generated scratch template carries both lines, commented out, on its create step (an `env:` block
+on GitHub and Azure, `export` lines on GitLab and Bitbucket): uncomment them for such a Dev Hub.
+
+Projects created by `sfdt init` get `"ci": { "authMethod": "jwt" }`. A project whose config already
+says `"sfdx-url"` keeps it; pass `--auth jwt` or change the key to move.
 
 ---
 
-### sfdt pr comment
+### sfdt ci doctor
 
-Render the latest org-health snapshot to markdown and post it to the current pull request through a thin `gh` wrapper.
+Check the sign-in a pipeline depends on, which otherwise breaks silently. Run it as a pipeline step
+with the same secrets mapped in as the sign-in step (it reads them from the environment by name and
+never prints them), or locally with those variables set. `sf doctor` checks the Salesforce CLI
+install; this checks the pipeline's credentials.
 
 ```bash
-sfdt pr comment --type audit
-sfdt pr comment --type monitor --pr 42
-sfdt pr comment --body "Deploy validated cleanly."
-sfdt pr comment --file ./report.md
+sfdt ci doctor                                   # every secret found in the environment
+sfdt ci doctor --auth jwt --cert certs/server.crt
+sfdt ci doctor --no-login --json                 # static checks only
 ```
+
+| Check | What it does | Worst status |
+|---|---|---|
+| CI secret | Finds `SFDX_AUTH_URL` and/or `SFDX_CONSUMER_KEY` + `SFDX_JWT_SECRET_KEY` + `SFDX_USERNAME`; names a missing JWT variable | warn |
+| SFDX auth URL secret | Flags an `SFDX_AUTH_URL` secret: its refresh token can stop working once Refresh Token Rotation rotates it. Warns, never fails | warn |
+| Sign-in | Runs `sf org login sfdx-url` (auth URL through stdin) or `sf org login jwt` (key in a `0600` temp file, `SFDX_INSTANCE_URL` or `https://login.salesforce.com`) exactly as the generated pipelines do, in a throwaway home directory that is removed afterwards (sf telemetry is off for that run, so nothing writes to it later). It does not log out. A secret Salesforce rejects fails, with sf's reason; a sign-in that cannot reach Salesforce (`fetch failed`, DNS or connection errors) is an `error`: the secret was not tested | fail |
+| JWT certificate | With `--cert <file>`: fails when the certificate has expired or does not match `SFDX_JWT_SECRET_KEY`, warns when it expires within 30 days. Skipped without `--cert` | fail |
+| External Client App Dev Hub variables | `SF_SCRATCH_SIGNUP_CONNECTED_APP` and `SF_SCRATCH_SIGNUP_CALLBACK_URL`: warns when only one is set or one is empty | warn |
+| Salesforce CLI Node floor | Warns when the Node that runs `sf` (or this job's Node) is outside `^22.20.0 \|\| >=24.5.0`, the range Salesforce CLI 2.162.7 and later declare | warn |
+| Plugin trust prompts | Reads the project's pipeline files and warns about `sf plugins install` of a non-Salesforce plugin that is not allow-listed (`sf plugins trust allowlist add --name <plugin>` or `unsignedPluginAllowList.json`): if it is unsigned, the install asks for trust and a non-interactive job stops there | warn |
 
 **Options:**
 
 | Option | Description |
 |---|---|
-| `--type <kind>` | Render and post the latest `audit` or `monitor` snapshot |
+| `--auth <method>` | Check only this method's secret: `jwt` or `sfdx-url` (default: every secret found) |
+| `--cert <file>` | The JWT certificate (PEM) uploaded to the connected app or external client app |
+| `--no-login` | Skip the sign-in attempt |
+| `--json` | Emit `{ ok, results: [{ id, name, status, detail }] }` in the JSON envelope |
+
+Status is `ok`, `warn`, `fail`, `error` (a check could not run or complete, such as no `sf` on the
+path or no network route to Salesforce) or `skip`. The command exits 1 only when a check fails.
+Secret values (`SFDX_AUTH_URL`, `SFDX_JWT_SECRET_KEY`, `SFDX_CONSUMER_KEY`, `SFDX_USERNAME`) are
+replaced with `<redacted>` in every detail. The sign-in has the same effect on the stored
+secret as one pipeline run.
+
+**Faster JWT login.** With `--auth jwt` every template sets `SF_SKIP_SCRATCH_ORG_CHECK=true` on the
+`sf org login jwt` step. The Salesforce CLI then skips its post-login check for whether the org is a
+scratch org; the org a pipeline logs in to (a Dev Hub or a target org) never is.
+
+**Quality step runtimes.** The `deploy` templates run `sfdt quality` before the validation. Code
+Analyzer v5's pmd, cpd and sfge engines need Java 11 or later and its flow engine needs Python 3.10
+or later. On GitLab and Bitbucket with the default `npx` runner the job runs on the `node` image, so
+the template installs `default-jre-headless` and `python3` with `apt-get` right before the quality
+step; a failed install prints a message and the job goes on (the quality step stays advisory). With
+`--runner docker` nothing is installed: the sfdt image already carries both runtimes. GitHub and
+Azure hosted Ubuntu runners have Java and Python preinstalled.
+
+---
+
+### sfdt pr comment
+
+Render the latest org-health snapshot to markdown and post it to the current pull request (merge request on GitLab). It works on the four git hosts `sfdt ci init` generates pipelines for: GitHub through the `gh` CLI, and GitLab, Azure DevOps and Bitbucket Cloud through their REST APIs from inside a CI job.
+
+```bash
+sfdt pr comment --type audit
+sfdt pr comment --type monitor --pr 42
+sfdt pr comment --type deploy        # after sfdt deploy --smart
+sfdt pr comment --type test          # after sfdt test
+sfdt pr comment --type coverage      # after sfdt coverage
+sfdt pr comment --type quality       # after sfdt quality --gate
+sfdt pr comment --body "Deploy validated cleanly."
+sfdt pr comment --file ./report.md --sticky-key release-notes
+```
+
+Each `--type` renders what the matching command saved in the log directory:
+
+| Type | Source |
+|---|---|
+| `monitor`, `audit` | `logs/monitor-latest.json`, `logs/audit-latest.json` |
+| `deploy` | `logs/deploy-summary-latest.json`, written by every `sfdt deploy --smart` run (validation or deploy, outcome, delta, test level) |
+| `test` | the newest `sf apex run test --json` result under `logs/test-results/` (counts, coverage of the run, failing tests). The parallel batches of one `sfdt test` run (`batch_<n>_<timestamp>.json`) are added up; a batch file that cannot be read is named in the comment, and the run is then not reported as passed. With more than one batch only org-wide coverage is shown |
+| `coverage` | `logs/coverage-latest.json`, written by `sfdt coverage` (org-wide against the threshold, the weakest classes) |
+| `quality` | `logs/quality-gate-latest.json`, written by `sfdt quality --gate` |
+
+**One comment per type.** A `--type` comment starts with a hidden marker (`<!-- sfdt-pr-comment:<type> -->`)
+and the next run updates that comment instead of adding a new one. `--body` and `--file` add a new
+comment unless you pass `--sticky-key <key>`; `--no-sticky` always adds one. Only a comment written by
+the identity that is posting, whose body starts with the marker, is updated: a comment by anyone else
+is never edited, even one that starts with or quotes the marker (maintainers may edit other people's
+comments, so the host would allow it). The posting identity comes from GitHub's `viewerDidAuthor`,
+GitLab's `GET /user`, Azure DevOps' `_apis/connectionData` and Bitbucket's `GET /2.0/user`. When it
+cannot be read, or the edit fails, nothing is edited and a new comment is posted.
+
+**Options:**
+
+| Option | Description |
+|---|---|
+| `--type <kind>` | Render and post the latest `monitor` (default), `audit`, `deploy`, `test`, `coverage` or `quality` result |
+| `--sticky-key <key>` | Keep one comment for this key (lowercase letters, digits, hyphens). Default for `--type`: the type |
+| `--no-sticky` | Always add a new comment |
 | `--body <md>` | Post a literal markdown body instead of a snapshot |
 | `--file <path>` | Post the contents of a markdown file |
-| `--pr <n>` | Target PR number (defaults to the PR for the current branch) |
+| `--pr <n>` | Target PR or merge request number (defaults to the PR for the current branch on GitHub, or the CI job's own PR variable elsewhere). Only a bare number is accepted |
+| `--host <name>` | `github`, `gitlab`, `azure` or `bitbucket`. Defaults to the host of the CI job (`GITLAB_CI`, `TF_BUILD`, `BITBUCKET_BUILD_NUMBER`), else `github` |
 
-Requires the GitHub CLI (`gh`) to be installed and authenticated.
+What each host needs (secrets are read from the environment by name):
+
+| Host | Credential | PR number from |
+|---|---|---|
+| GitHub | `gh` installed and authenticated (`GH_TOKEN` in Actions) | the current branch |
+| GitLab | `SFDT_GITLAB_TOKEN`: a project or group access token with the `api` scope. `CI_JOB_TOKEN` can only read merge request notes, so it cannot post one | `CI_MERGE_REQUEST_IID` (merge request pipelines) |
+| Azure DevOps | the job's own `System.AccessToken`, mapped into the step as `SYSTEM_ACCESSTOKEN: $(System.AccessToken)`; the project's build service needs "Contribute to pull requests" | `SYSTEM_PULLREQUEST_PULLREQUESTID` |
+| Bitbucket Cloud | `SFDT_BITBUCKET_TOKEN`: a repository access token with pull request write scope (Pipelines has no job token for the REST API) | `BITBUCKET_PR_ID` (pull-request pipelines) |
+
+The body is redacted before it leaves the machine, API URLs must be `https`, redirects are refused,
+and an API error reports its HTTP status only (never the response body, which could echo a token).
+`sfdt deploy --smart --pr-comment` and `sfdt agent-test --pr-comment` post through the same back ends;
+the deploy comment is the sticky `deploy` comment.
 
 ---
 
@@ -2125,7 +2565,16 @@ End-to-end local diagnostic. The **environment** group checks that `sf`, `node`,
 and `git` are present, that `.sfdt/` config is valid, that the configured AI
 provider is reachable (when enabled), and that the default org is reachable
 (always run, but warn-only — it never fails the command and is bounded by a
-timeout). The **extension** group checks the bridge, native host, kill-switch
+timeout). It also probes the `sf` capabilities sfdt relies on (`sf org auth show-access-token`,
+`sf agent test run`, and the Code Analyzer v5 plugin) and warns with the fix when one is missing,
+and it warns when the running Node.js is below or outside the Salesforce CLI's own range (22.20 on the 22 line,
+24.5 on the 24 line; the Salesforce installers bundle their own Node.js). These probes only list what
+`sf` offers; they never install anything or fail the command. The `sf` listings run alongside the org
+check and deliver their result within the same five-second budget (counted from when the `sf --version`
+check returns), even when `sf` does not stop when asked; a timeout is reported as a warning. On a timeout
+doctor stops the listings and does not wait for them, so they do not keep it running after the report
+(a process that `sf` itself started may outlive doctor briefly). When `sf` itself misbehaves, doctor
+points you to `sf doctor` rather than duplicating its checks. The **extension** group checks the bridge, native host, kill-switch
 file, and telemetry snapshot. With no flag both groups run.
 
 ```bash

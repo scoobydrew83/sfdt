@@ -1,0 +1,944 @@
+{
+ "lens": "sfdt-claim",
+ "status": "complete",
+ "results": [
+  {
+   "id": "V01",
+   "group": "deploy-core",
+   "family": "deploy-manager-legacy",
+   "verdict": "REMOVE",
+   "result": "holds",
+   "note": "Cited lines accurate: component_specific_deployment and validation_only_deployment have only call sites; org check reads .result[] flat and environments.<env>.org_alias. Only live consumers are the --managed flag, its test, completion, generated catalog and USAGE.md.",
+   "refs": [
+    {
+     "ref": "scripts/core/deploy-manager.sh:280",
+     "status": "accurate",
+     "found": "calls component_specific_deployment, never defined (also validation_only_deployment at 283)"
+    },
+    {
+     "ref": "scripts/core/deploy-manager.sh:71",
+     "status": "accurate",
+     "found": "local org_alias=$(get_environment_config ... org_alias)"
+    },
+    {
+     "ref": "scripts/core/deploy-manager.sh:72",
+     "status": "accurate",
+     "found": "jq .result[] select(.alias) treats sf org list result as flat array"
+    },
+    {
+     "ref": "src/commands/deploy.js:275",
+     "status": "accurate",
+     "found": "options.managed ? core/deploy-manager.sh"
+    }
+   ],
+   "liveConsumers": [
+    "src/commands/deploy.js:229 - --managed option definition and warning at 294-295",
+    "src/commands/completion.js:9 - shell completion lists --managed",
+    "test/commands/deploy.test.js:75 - two tests assert deploy-manager.sh and --managed warning",
+    "generated/commands.json:40 - catalog entry, regenerate after removal",
+    "docs/USAGE.md:204 - documents sfdt deploy --managed and flag-note rows 217-224"
+   ],
+   "missedBehaviour": [],
+   "coversIssues": []
+  },
+  {
+   "id": "V02",
+   "group": "deploy-core",
+   "family": "shell-twin-libs",
+   "verdict": "MERGE",
+   "result": "partly",
+   "note": "Judge says ops scripts inline the git helpers they use; preflight, smoke, rollback and drift source git-utils.sh but call none of its functions. Only generate-release-manifest.sh uses them. customPatterns is dead: load_custom_mappings is never called.",
+   "refs": [
+    {
+     "ref": "src/lib/metadata-mapper.js:5",
+     "status": "accurate",
+     "found": "header says it mirrors scripts/lib/metadata-parser.sh"
+    },
+    {
+     "ref": "scripts/lib/metadata-parser.sh:27",
+     "status": "line-drifted",
+     "found": "get_metadata_type is at line 27-ish; zero ValidationRule/RecordType/FlexiPage/StaticResource confirmed, JS has 4 matches"
+    },
+    {
+     "ref": "scripts/core/generate-release-manifest.sh:27",
+     "status": "accurate",
+     "found": "sources metadata-parser.sh and git-utils.sh (line 28)"
+    },
+    {
+     "ref": "scripts/lib/git-utils.sh:27",
+     "status": "accurate",
+     "found": "git diff --name-status from to, no ref validation"
+    }
+   ],
+   "liveConsumers": [
+    "scripts/core/generate-release-manifest.sh:27-28 - sources both libs and calls their functions",
+    "scripts/ops/preflight.sh:9 - sources git-utils.sh, uses no helper (dead source line)",
+    "scripts/ops/smoke.sh:9 - same dead source",
+    "scripts/ops/rollback.sh:9 - same dead source",
+    "scripts/ops/drift.sh:9 - same dead source"
+   ],
+   "missedBehaviour": [
+    "scripts/lib/metadata-parser.sh:9 - load_custom_mappings is never called, so the customPatterns extra is already dead code",
+    "scripts/lib/git-utils.sh:38 - get_branch_divergence_point used by release script for branch-based previous tag; JS helper has no equivalent"
+   ],
+   "coversIssues": []
+  },
+  {
+   "id": "V03",
+   "group": "deploy-core",
+   "family": "drift",
+   "verdict": "THIN-WRAP",
+   "result": "holds",
+   "note": "Jq at line 61 expects .result.files or .result[] with .state; object shape breaks it silently (|| true), reporting clean. All five refs accurate; surfaces include MCP sfdt_drift and the VS Code-less GUI Drift page.",
+   "refs": [
+    {
+     "ref": "scripts/ops/drift.sh:40",
+     "status": "accurate",
+     "found": "sf project retrieve preview --target-org --json"
+    },
+    {
+     "ref": "scripts/ops/drift.sh:61",
+     "status": "accurate",
+     "found": "FILE_ENTRIES jq with .result.files // .result, .state; errors swallowed"
+    },
+    {
+     "ref": "scripts/ops/drift.sh:113",
+     "status": "accurate",
+     "found": "type: \"Unknown\" for every component"
+    },
+    {
+     "ref": "src/commands/drift.js:25",
+     "status": "accurate",
+     "found": "runScript drift.sh then re-read drift-latest.json for --json"
+    },
+    {
+     "ref": "extension/features/bridge-tools.ts:11",
+     "status": "accurate",
+     "found": "comment says drift kind returns or refreshes drift snapshot via bridge"
+    }
+   ],
+   "liveConsumers": [
+    "src/lib/mcp-server.js:1294 - sfdt_drift tool runs drift --json and reads drift-latest.json at 1774",
+    "gui/src/pages/Drift.jsx - GUI drift page reads snapshot",
+    "src/lib/bridge/routes.js - bridge drift kind serves snapshot to Chrome tool"
+   ],
+   "missedBehaviour": [
+    "scripts/ops/drift.sh:169 - interactive offer to run sf project retrieve start to resolve drift, non-interactive skip"
+   ],
+   "coversIssues": []
+  },
+  {
+   "id": "V04",
+   "group": "deploy-core",
+   "family": "smoke",
+   "verdict": "MERGE",
+   "result": "partly",
+   "note": "Code refs accurate, but the deprecation path names only the CLI. sfdt smoke is also a VS Code Commands-tree entry and has a command-policy entry. smoke.sh also has an interactive RunLocalTests fallback the merge must decide about.",
+   "refs": [
+    {
+     "ref": "scripts/ops/smoke.sh:122",
+     "status": "accurate",
+     "found": "reads .result.tests[].outcome == Pass else FAIL"
+    },
+    {
+     "ref": "scripts/ops/smoke.sh:147",
+     "status": "accurate",
+     "found": "sf apex list --target-org with empty fallback"
+    },
+    {
+     "ref": "scripts/ops/smoke.sh:80",
+     "status": "accurate",
+     "found": "non-interactive no classes exits 0"
+    },
+    {
+     "ref": "src/commands/test.js:138",
+     "status": "accurate",
+     "found": "--class-names option"
+    },
+    {
+     "ref": "src/commands/test.js:141",
+     "status": "accurate",
+     "found": "--org described as for --logic only"
+    }
+   ],
+   "liveConsumers": [
+    "vscode/src/lib/commands.ts:84 - Smoke Test entry in Commands tree runs sfdt smoke",
+    "src/lib/command-policy.js:144 - smoke policy entry",
+    "src/commands/smoke.js:26 - maps config.smokeTests.testClasses to SFDT_SMOKE_TESTS",
+    "src/commands/completion.js - completion lists smoke"
+   ],
+   "missedBehaviour": [
+    "scripts/ops/smoke.sh:86 - interactive fallback offers RunLocalTests when no smoke classes configured",
+    "scripts/ops/smoke.sh:139 - reads deployment.keyClasses from config.json, config key outside smokeTests"
+   ],
+   "coversIssues": []
+  },
+  {
+   "id": "V05",
+   "group": "deploy-core",
+   "family": "skill-sf-deploy",
+   "verdict": "THIN-WRAP",
+   "result": "holds",
+   "note": "Lines 18, 24 and 180 accurate. rollback.sh redeploys an archived manifest from current source, not earlier content, so the rollback claim is right. Skill also has eval fixtures and cross-links to sf-test and sf-apex-review.",
+   "refs": [
+    {
+     "ref": "skills/sf-deploy/SKILL.md:18",
+     "status": "accurate",
+     "found": "prefer sfdt flow when .sfdt present"
+    },
+    {
+     "ref": "skills/sf-deploy/SKILL.md:24",
+     "status": "accurate",
+     "found": "sfdt rollback  # roll back a deployment"
+    },
+    {
+     "ref": "skills/sf-deploy/SKILL.md:180",
+     "status": "accurate",
+     "found": "Run sf apex test run --target-org"
+    }
+   ],
+   "liveConsumers": [
+    "skills/sf-deploy/evals/evals.json - eval cases reference the skill",
+    "test/commands/skills.test.js - tests skill listing",
+    "skills/sfdt-cli/SKILL.md - cross-references sf-deploy"
+   ],
+   "missedBehaviour": [],
+   "coversIssues": []
+  },
+  {
+   "id": "V06",
+   "group": "release-ci",
+   "family": "release-manifest-shell-writer",
+   "verdict": "MERGE",
+   "result": "partly",
+   "note": "Refs accurate. Missed live consumers: MCP sfdt_release tool and release tests depend on the script; it also owns changelog update and SFDT_MANIFEST_LAYOUT/package-dir handling. Merge into JS engine must carry these, not just version and README.",
+   "refs": [
+    {
+     "ref": "scripts/core/generate-release-manifest.sh:27",
+     "status": "accurate",
+     "found": "sources metadata-parser.sh"
+    },
+    {
+     "ref": "scripts/core/generate-release-manifest.sh:409",
+     "status": "accurate",
+     "found": "read -p Continue? on unknown file types"
+    },
+    {
+     "ref": "scripts/core/generate-release-manifest.sh:484",
+     "status": "accurate",
+     "found": "api_version default 63.0"
+    },
+    {
+     "ref": "gui/src/pages/ReleaseHub/ManifestStep.jsx:34",
+     "status": "accurate",
+     "found": "buildFromGit uses api.buildManifestFromGit, the JS writer"
+    }
+   ],
+   "liveConsumers": [
+    "src/commands/release.js:54 - sfdt release runs the script via runScript",
+    "src/lib/mcp-server.js:606 - sfdt_release MCP tool shells to sfdt release",
+    "test/commands/release.test.js:102 - three tests assert the script path",
+    "skills/sfdt-cli/references/commands.md:137 - documents the script",
+    "docs/USAGE.md:711 - documents the script"
+   ],
+   "missedBehaviour": [
+    "scripts/core/generate-release-manifest.sh:55 - updates changelog file via changelog-utils.sh, an extra beyond manifest writing",
+    "scripts/core/generate-release-manifest.sh:54 - SFDT_MANIFEST_LAYOUT and per-package output paths"
+   ],
+   "coversIssues": []
+  },
+  {
+   "id": "V07",
+   "group": "test-quality",
+   "family": "apex-test-run",
+   "verdict": "THIN-WRAP",
+   "result": "holds",
+   "note": "All ten refs accurate; class targeting really is skipped by the RunLocalTests shortcut under default config. One thing the replacement must keep: the test-results JSON contract that GUI parsers, ai-context, log-writer and run history read.",
+   "refs": [
+    {
+     "ref": "scripts/core/enhanced-test-runner.sh:34",
+     "status": "accurate",
+     "found": "shortcut for RunLocalTests/RunAllTestsInOrg before class list at 65"
+    },
+    {
+     "ref": "src/commands/test.js:172",
+     "status": "accurate",
+     "found": "--class-names only sets SFDT_TEST_CLASSES"
+    },
+    {
+     "ref": "src/commands/init.js:71",
+     "status": "accurate",
+     "found": "testLevel: RunLocalTests in template"
+    },
+    {
+     "ref": "vscode/src/extension.ts:709",
+     "status": "accurate",
+     "found": "runInTerminal test --class-names"
+    },
+    {
+     "ref": "src/lib/mcp-server.js:1678",
+     "status": "accurate",
+     "found": "forwards classNames as --class-names"
+    },
+    {
+     "ref": "src/lib/gui-server/index.js:1050",
+     "status": "accurate",
+     "found": "SFDT_TEST_CLASSES set, level only if supplied"
+    },
+    {
+     "ref": "scripts/core/enhanced-test-runner.sh:27",
+     "status": "accurate",
+     "found": "PARALLEL_JOBS=3"
+    },
+    {
+     "ref": "src/commands/test.js:46",
+     "status": "accurate",
+     "found": "Bash(sf apex test:*) grant"
+    },
+    {
+     "ref": "src/commands/test.js:141",
+     "status": "accurate",
+     "found": "--org for --logic only"
+    },
+    {
+     "ref": "src/lib/logic-test.js:67",
+     "status": "accurate",
+     "found": "regex over human text for zero tests"
+    }
+   ],
+   "liveConsumers": [
+    "src/lib/gui-server/index.js:84 - GUI test runner script entry reads logs/test-results/latest.json",
+    "src/lib/gui-server/parsers.js:125 - parses test-results dir for Test Runs page",
+    "src/lib/ai-context.js:60 - reads recent test-results JSON for AI prompts",
+    "src/lib/log-writer.js:11 - test-run latest.json path contract"
+   ],
+   "missedBehaviour": [
+    "scripts/core/enhanced-test-runner.sh:29 - MIN_COVERAGE_THRESHOLD set but never used, as judge noted; threshold also exported by script-runner.js:67-73"
+   ],
+   "coversIssues": []
+  },
+  {
+   "id": "V08",
+   "group": "test-quality",
+   "family": "legacy-test-scripts",
+   "verdict": "REMOVE",
+   "result": "partly",
+   "note": "Refs accurate, but the deprecation path misses the MCP sfdt_quality generateStubs parameter and sfdt quality --all, which runs test-analyzer.sh. Removal also touches completion, generated catalog, USAGE.md and the sf-test skill's --analyze line.",
+   "refs": [
+    {
+     "ref": "scripts/core/run-tests.sh:103",
+     "status": "accurate",
+     "found": "--result-format human, no --target-org"
+    },
+    {
+     "ref": "scripts/core/run-tests.sh:162",
+     "status": "accurate",
+     "found": "grep -A 10 Test Summary"
+    },
+    {
+     "ref": "scripts/quality/test-analyzer.sh:68",
+     "status": "accurate",
+     "found": "grep -c with echo 0 fallback"
+    },
+    {
+     "ref": "scripts/quality/generate-test-stubs.sh:91",
+     "status": "accurate",
+     "found": "System.assert(true, Placeholder test)"
+    },
+    {
+     "ref": "scripts/quality/generate-test-stubs.sh:99",
+     "status": "accurate",
+     "found": "SFDT_API_VERSION default 65.0"
+    },
+    {
+     "ref": "skills/sf-test/SKILL.md:171",
+     "status": "accurate",
+     "found": "System.assert(true) listed as meaningless"
+    }
+   ],
+   "liveConsumers": [
+    "src/lib/mcp-server.js:70 - sfdt_quality generateStubs param pushes --generate-stubs at 1756",
+    "src/commands/quality.js:319 - --all runs test-analyzer.sh after code-analyzer",
+    "src/commands/test.js:163 - --legacy selects run-tests.sh, --analyze at 192",
+    "src/commands/completion.js:11 - completion lists --legacy --analyze --tests --generate-stubs",
+    "skills/sf-test/SKILL.md:25 - skill advertises sfdt test --analyze",
+    "docs/USAGE.md:350 - documents legacy, analyze, generate-stubs"
+   ],
+   "missedBehaviour": [
+    "src/lib/mcp-server.js:66 - sfdt_quality MCP description still advertises test quality and stub generation"
+   ],
+   "coversIssues": []
+  },
+  {
+   "id": "V09",
+   "group": "test-quality",
+   "family": "static-analysis-code-analyzer",
+   "verdict": "THIN-WRAP",
+   "result": "holds",
+   "note": "Cited facts hold: sf output goes to /dev/null, PASS on no JSON line, hand-built ApexGuru client pinned 64.0. One thing the thin-wrap must keep: the quality-latest.json and stdout-JSON contract used by GUI, VS Code, MCP and Chrome.",
+   "refs": [
+    {
+     "ref": "scripts/quality/code-analyzer.sh:177",
+     "status": "accurate",
+     "found": "sf code-analyzer run --workspace plus include-fixes and extra-out args, &>/dev/null"
+    },
+    {
+     "ref": "scripts/quality/code-analyzer.sh:182",
+     "status": "accurate",
+     "found": "cat of result file to stdout"
+    },
+    {
+     "ref": "src/lib/gui-server/parsers.js:69",
+     "status": "accurate",
+     "found": "no jsonLine returns status PASS with zero violations"
+    },
+    {
+     "ref": "src/lib/gui-server/index.js:1115",
+     "status": "accurate",
+     "found": "quality uses parseQualityLines over stdout lines"
+    },
+    {
+     "ref": "src/commands/quality.js:303",
+     "status": "line-drifted",
+     "found": "catch at 302-310 turns failure into warning; correct within a few lines"
+    },
+    {
+     "ref": "src/lib/apexguru-runner.js:36",
+     "status": "accurate",
+     "found": "APEXGURU_DEFAULTS apiVersion 64.0"
+    },
+    {
+     "ref": "src/lib/smart-deploy.js:241",
+     "status": "accurate",
+     "found": "testFor/critical regex in checkTestForHints"
+    },
+    {
+     "ref": "src/lib/api-readiness.js:4",
+     "status": "accurate",
+     "found": "API v67 makes Apex user-mode by default"
+    },
+    {
+     "ref": "extension/features/quality-results.ts:5",
+     "status": "accurate",
+     "found": "reads logs/quality-latest.json via bridge"
+    }
+   ],
+   "liveConsumers": [
+    "src/lib/mcp-server.js:65 - sfdt_quality tool, apexGuru and fixPlan params",
+    "src/commands/quality.js:10 - imports runApexGuruCheck and persistApexGuruSnapshot",
+    "src/lib/smart-deploy.js:275 - checkTestForHints scan lives in the deploy library"
+   ],
+   "missedBehaviour": [
+    "scripts/quality/code-analyzer.sh:183 - failure emits status skipped JSON so skipped is never clean, as judge says; GUI parser lacks this branch"
+   ],
+   "coversIssues": []
+  },
+  {
+   "id": "V10",
+   "group": "test-quality",
+   "family": "chrome-apex-test-runner",
+   "verdict": "DEFER",
+   "result": "holds",
+   "note": "Refs accurate (levels list is at line 72, one line off). Feature is a standalone Tooling POST with no CLI dependency. Live consumers are registration and manifest files, so removal is a contained extension change.",
+   "refs": [
+    {
+     "ref": "extension/features/apex-test-runner.ts:73",
+     "status": "line-drifted",
+     "found": "TEST_LEVELS array is at line 72"
+    },
+    {
+     "ref": "extension/features/apex-test-runner.ts:173",
+     "status": "accurate",
+     "found": "POST tooling/runTestsAsynchronous with { testLevel }"
+    }
+   ],
+   "liveConsumers": [
+    "extension/ui/workspace-host.ts:773 - registers apex-test-runner in workspace",
+    "extension/lib/feature-manifests.json:41 - manifest entry",
+    "generated/chrome-features.json:42 - generated catalog entry",
+    "extension/lib/feature-icons.ts:50 - icon mapping"
+   ],
+   "missedBehaviour": [],
+   "coversIssues": []
+  },
+  {
+   "id": "V11",
+   "group": "test-quality",
+   "family": "skills-with-sfdt-routing",
+   "verdict": "THIN-WRAP",
+   "result": "holds",
+   "note": "All six refs accurate; sf apex test run appears on lines 33, 42, 52, 61. Skills are cross-linked by 'Next steps' lines from sf-deploy, sf-data and sf-org-audit, so shrinking must keep the skill names.",
+   "refs": [
+    {
+     "ref": "skills/sf-test/SKILL.md:33",
+     "status": "accurate",
+     "found": "sf apex test run, repeated 42, 52, 61"
+    },
+    {
+     "ref": "skills/sf-test/SKILL.md:21",
+     "status": "accurate",
+     "found": "prefer sfdt test and sfdt coverage"
+    },
+    {
+     "ref": "skills/sf-pmd-scan/SKILL.md:12",
+     "status": "accurate",
+     "found": "sf scanner trigger phrase"
+    },
+    {
+     "ref": "skills/sf-pmd-scan/SKILL.md:21",
+     "status": "accurate",
+     "found": "prefer sfdt quality"
+    },
+    {
+     "ref": "skills/sf-flow-review/SKILL.md:116",
+     "status": "accurate",
+     "found": "sf flow scan fallback"
+    },
+    {
+     "ref": "skills/sf-flow-review/SKILL.md:101",
+     "status": "accurate",
+     "found": "prefer sfdt flow scan and conflicts"
+    }
+   ],
+   "liveConsumers": [
+    "skills/sf-deploy/SKILL.md:183 - hands off to sf-test and sf-pmd-scan",
+    "skills/sf-org-audit/SKILL.md:163 - hands off to sf-flow-review",
+    "skills/sf-flow-review/SKILL.md:155 - hands to sf-apex-review"
+   ],
+   "missedBehaviour": [],
+   "coversIssues": []
+  },
+  {
+   "id": "V12",
+   "group": "test-quality",
+   "family": "skills-generic-guidance",
+   "verdict": "DEFER",
+   "result": "partly",
+   "note": "Code facts hold: neither skill mentions sfdt. But five other skills hand off to sf-apex-review by name (sf-deploy, sf-data, sf-org-audit, sf-pmd-scan, sf-flow-review), so dropping it breaks those Next steps lines. sf-lwc has no inbound link.",
+   "refs": [
+    {
+     "ref": "skills/sf-lwc/SKILL.md:38",
+     "status": "accurate",
+     "found": "apiVersion 66.0 in example"
+    },
+    {
+     "ref": "skills/sf-apex-review/SKILL.md:54",
+     "status": "accurate",
+     "found": "WITH USER_MODE CRUD/FLS guidance, no sfdt"
+    },
+    {
+     "ref": "skills/sf-apex-review/SKILL.md:134",
+     "status": "accurate",
+     "found": "test-assertion advice, System.assert(true)"
+    }
+   ],
+   "liveConsumers": [
+    "skills/sf-deploy/SKILL.md:183 - suggests sf-apex-review before prod deploy",
+    "skills/sf-data/SKILL.md:185 - hands queries to sf-apex-review",
+    "skills/sf-org-audit/SKILL.md:163 - remediation points to sf-apex-review",
+    "skills/sf-pmd-scan/SKILL.md:257 - hands judgment findings to sf-apex-review",
+    "test/commands/skills.test.js:48 - fixture uses sf-apex-review"
+   ],
+   "missedBehaviour": [],
+   "coversIssues": []
+  },
+  {
+   "id": "V13",
+   "group": "org-health",
+   "family": "installed-packages",
+   "verdict": "THIN-WRAP",
+   "result": "holds",
+   "note": "Refs accurate (line 193 is two lines off the function). The Tooling query appears at two sites: toolingQueriesFor (flow-core loadInstalledPackages path) and installedRows at packages-runner.js:211, so both must move. Surfaces include three MCP tools.",
+   "refs": [
+    {
+     "ref": "packages/flow-core/src/packages.ts:56",
+     "status": "accurate",
+     "found": "installedPackagesQuery with Tooling fields"
+    },
+    {
+     "ref": "src/lib/packages-runner.js:193",
+     "status": "line-drifted",
+     "found": "toolingQueriesFor at 192; direct query at 211"
+    },
+    {
+     "ref": "src/lib/packages-runner.js:225",
+     "status": "accurate",
+     "found": "comparePackages"
+    },
+    {
+     "ref": "src/lib/packages-runner.js:145",
+     "status": "accurate",
+     "found": "writePackageNote"
+    },
+    {
+     "ref": "packages/flow-core/src/packages.ts:214",
+     "status": "accurate",
+     "found": "classifyUpdate"
+    }
+   ],
+   "liveConsumers": [
+    "src/lib/mcp-server.js:415 - sfdt_packages_list, compare (428), note (443) MCP tools",
+    "src/lib/gui-server/index.js:32 - GUI Installed Packages page",
+    "src/commands/packages.js:4 - CLI list/compare/note"
+   ],
+   "missedBehaviour": [
+    "packages/flow-core/src/packages.ts:271 - loadInstalledPackages in published @sfdt/flow-core calls the Tooling query via injected PackageQueries"
+   ],
+   "coversIssues": []
+  },
+  {
+   "id": "V14",
+   "group": "data-dev",
+   "family": "apex-cli-observability",
+   "verdict": "THIN-WRAP",
+   "result": "holds",
+   "note": "All four refs accurate. Surfaces to keep working: CLI, MCP and the VS Code Apex Observability tree entries. Chrome trace-flags feature has its own REST path and is not covered. Overlaps V19 (same apex-runner.js change).",
+   "refs": [
+    {
+     "ref": "src/lib/apex-runner.js:166",
+     "status": "accurate",
+     "found": "data create record TraceFlag with --use-tooling-api"
+    },
+    {
+     "ref": "src/lib/apex-runner.js:114",
+     "status": "accurate",
+     "found": "ensureDebugLevel"
+    },
+    {
+     "ref": "src/lib/apex-runner.js:308",
+     "status": "accurate",
+     "found": "watchLogs bounded polling"
+    },
+    {
+     "ref": "src/lib/apex-runner.js:374",
+     "status": "accurate",
+     "found": "execa sf apex run --file --json, no debug flags"
+    }
+   ],
+   "liveConsumers": [
+    "src/commands/apex.js:13 - CLI imports apex-runner",
+    "vscode/src/lib/commands.ts:150 - Apex Observability tree entries (trace, logs)",
+    "src/lib/mcp-server.js:793 - three MCP tools shell to sfdt apex"
+   ],
+   "missedBehaviour": [
+    "src/lib/apex-runner.js:214 - stopTrace deletes all USER_DEBUG flags in org; sf apex trace delete takes one flag"
+   ],
+   "coversIssues": []
+  },
+  {
+   "id": "V15",
+   "group": "data-dev",
+   "family": "scratch-org-lifecycle",
+   "verdict": "THIN-WRAP",
+   "result": "partly",
+   "note": "Refs accurate, but the GUI Scratch page is mostly the scratch pool (status, fill from .sfdt/scratch-pool.json), not just the list. Pool is outside the covers list and the What-it-does line. Thin-wrap must not break pool create path.",
+   "refs": [
+    {
+     "ref": "src/lib/scratch-pool.js:21",
+     "status": "accurate",
+     "found": "buildCreateArgs: definition-file, alias, duration-days"
+    },
+    {
+     "ref": "src/lib/scratch-pool.js:55",
+     "status": "line-drifted",
+     "found": "listScratch reads scratchOrgs at about line 56"
+    },
+    {
+     "ref": "src/commands/scratch.js:53",
+     "status": "accurate",
+     "found": "delete needs --yes when non-interactive"
+    },
+    {
+     "ref": "gui/src/pages/Scratch.jsx:15",
+     "status": "accurate",
+     "found": "api.scratch() loader; page also has Fill Pool"
+    }
+   ],
+   "liveConsumers": [
+    "src/lib/gui-server/index.js:3933 - /api/scratch returns scratch pool status plus list",
+    "src/lib/gui-server/cli-run.js:105 - scratch-pool-fill action",
+    "vscode/src/lib/commands.ts:261 - Pool: Status and Pool: Fill entries",
+    "src/commands/scratch.js:107 - scratch pool subcommands call createScratch via ensurePool"
+   ],
+   "missedBehaviour": [
+    "src/lib/scratch-pool.js - ensurePool/readPool maintain .sfdt/scratch-pool.json, uncovered by this verdict"
+   ],
+   "coversIssues": []
+  },
+  {
+   "id": "V16",
+   "group": "data-dev",
+   "family": "skills-data-scratch",
+   "verdict": "THIN-WRAP",
+   "result": "partly",
+   "note": "Refs accurate, but sf-scratch-org also routes to sfdt (line 18: sfdt scratch create|delete|list plus pool), so it is not only generic recipes as the added-value line says. The sfdt layer to keep is larger than described.",
+   "refs": [
+    {
+     "ref": "skills/sf-data/SKILL.md:119",
+     "status": "accurate",
+     "found": "sf data delete bulk --file form"
+    },
+    {
+     "ref": "skills/sf-scratch-org/SKILL.md:38",
+     "status": "accurate",
+     "found": "generic sf org create scratch recipe"
+    },
+    {
+     "ref": "skills/sf-scratch-org/SKILL.md:185",
+     "status": "accurate",
+     "found": "sf limits api display"
+    }
+   ],
+   "liveConsumers": [
+    "skills/sf-data/SKILL.md:185 - Next steps link to sf-apex-review",
+    "skills/sf-scratch-org/SKILL.md:18 - sfdt scratch routing incl. pool"
+   ],
+   "missedBehaviour": [
+    "skills/sf-scratch-org/SKILL.md:18 - routes to sfdt scratch create|delete|list and pool, unmentioned in added value",
+    "skills/sf-data/SKILL.md:131 - routes to sfdt data export and import, kept"
+   ],
+   "coversIssues": []
+  },
+  {
+   "id": "V17",
+   "group": "browser-platform",
+   "family": "flow-trigger-explorer-enhancer",
+   "verdict": "MERGE",
+   "result": "partly",
+   "note": "Refs accurate, but Trigger Conflicts needs per-flow Tooling Metadata for detectTriggerConflicts, which the single FlowDefinitionView query cannot supply, so 'reuse its single-query fetch' does not work for conflicts. The enhancer header also carries MIT third-party attribution that must carry over.",
+   "refs": [
+    {
+     "ref": "extension/features/flow-trigger-explorer-enhancer.ts:146",
+     "status": "accurate",
+     "found": "FlowDefinitionView SOQL for active record-triggered flows"
+    },
+    {
+     "ref": "extension/features/flow-trigger-explorer-enhancer.ts:4",
+     "status": "accurate",
+     "found": "header: cross-object panel the native page lacks"
+    },
+    {
+     "ref": "extension/features/trigger-conflicts.ts:50",
+     "status": "accurate",
+     "found": "fetchActiveFlows uses Tooling FlowDefinition then per-flow metadata"
+    }
+   ],
+   "liveConsumers": [
+    "extension/lib/feature-manifests.json - feature id and toggles",
+    "generated/chrome-features.json - generated catalog entry",
+    "THIRD_PARTY_NOTICES.md - attribution for derived code (also extension/public and flow-core copies)",
+    "extension/test/flow-trigger-explorer-enhancer.test.ts - dedicated test"
+   ],
+   "missedBehaviour": [
+    "extension/features/trigger-conflicts.ts:284 - conflicts feature needs sfdt bridge only for activation; enhancer works standalone",
+    "extension/features/flow-trigger-explorer-enhancer.ts:1 - Mark Jones MIT notice header must move with merged code"
+   ],
+   "coversIssues": []
+  },
+  {
+   "id": "V18",
+   "group": "browser-platform",
+   "family": "native-messaging-host",
+   "verdict": "MERGE",
+   "result": "partly",
+   "note": "Refs accurate: no nativeMessaging permission anywhere. But the deprecation path misses postinstall.js advertising install-host, doctor.js import and hint, the VS Code Install/Uninstall Host entries, and eight extension features passing connectNativeImpl.",
+   "refs": [
+    {
+     "ref": "extension/wxt.config.ts:25",
+     "status": "accurate",
+     "found": "permissions list lacks nativeMessaging; none repo-wide"
+    },
+    {
+     "ref": "extension/features/flow-deploy.ts:20",
+     "status": "accurate",
+     "found": "connectNativeImpl: chrome.runtime?.connectNative?.bind"
+    },
+    {
+     "ref": "extension/entrypoints/content.ts:243",
+     "status": "accurate",
+     "found": "createBridgeClient without native implementation"
+    },
+    {
+     "ref": "host/src/index.js:527",
+     "status": "accurate",
+     "found": "deploy, rollback, ai stay bridge-only"
+    },
+    {
+     "ref": "extension/entrypoints/options/main.ts:320",
+     "status": "accurate",
+     "found": "Native messaging host only option"
+    },
+    {
+     "ref": "host/installers/install-host.js:35",
+     "status": "accurate",
+     "found": "comment at 34-35: Firefox unsupported, Chromium browsers only"
+    },
+    {
+     "ref": "src/commands/extension.js:67",
+     "status": "accurate",
+     "found": "install-host subcommand"
+    }
+   ],
+   "liveConsumers": [
+    "scripts/postinstall.js:31 - install banner tells users to run sfdt extension install-host",
+    "src/commands/doctor.js:26 - imports nativeHostStatus; doctor.js:83 prints install-host hint",
+    "vscode/src/lib/commands.ts:319 - Install Host and Uninstall Host tree entries",
+    "generated/commands.json:3714 - catalog entries for install-host, uninstall-host, status",
+    "extension/lib/sfdt-bridge.ts:166 - native transport and com.sfdt.host name, with tests"
+   ],
+   "missedBehaviour": [
+    "src/commands/extension.js:279 - extension status subcommand is covered but doctor relies on the same status function"
+   ],
+   "coversIssues": []
+  },
+  {
+   "id": "V19",
+   "group": "agent-surface",
+   "family": "mcp-apex-debug-tools",
+   "verdict": "THIN-WRAP",
+   "result": "holds",
+   "note": "All four refs accurate; MCP tools only shell to sfdt apex, so the fix is the same apex-runner.js change as V14. sfdt_apex_trace start/stop already require confirmExecution; path containment at 1658 is real.",
+   "refs": [
+    {
+     "ref": "src/lib/apex-runner.js:166",
+     "status": "accurate",
+     "found": "TraceFlag via data create record"
+    },
+    {
+     "ref": "src/lib/apex-runner.js:134",
+     "status": "accurate",
+     "found": "DebugLevel created via data create record"
+    },
+    {
+     "ref": "src/lib/apex-runner.js:258",
+     "status": "accurate",
+     "found": "listLogs uses sf apex list log"
+    },
+    {
+     "ref": "src/lib/mcp-server.js:1658",
+     "status": "accurate",
+     "found": "resolveForExternalRead before handing file to sf"
+    }
+   ],
+   "liveConsumers": [
+    "src/lib/mcp-server.js:793 - sfdt_apex_logs, 809 trace, 831 run tool definitions",
+    "src/commands/apex.js:13 - CLI layer the MCP tools call"
+   ],
+   "missedBehaviour": [
+    "src/lib/mcp-server.js:1659 - inline apexCode written to temp file, inside the contained path flow"
+   ],
+   "coversIssues": []
+  },
+  {
+   "id": "V20",
+   "group": "ide-platform",
+   "family": "vscode-apex-test-codelens",
+   "verdict": "DEFER",
+   "result": "holds",
+   "note": "All three refs accurate. Removal touches vscode/package.json:160, generated/vscode-commands.json:84 and apex-test-detect.ts plus its test; isApexTestClass is used only by this feature. No CLI change needed.",
+   "refs": [
+    {
+     "ref": "vscode/src/extension.ts:709",
+     "status": "accurate",
+     "found": "runInTerminal test --class-names name"
+    },
+    {
+     "ref": "vscode/src/extension.ts:766",
+     "status": "accurate",
+     "found": "CodeLens provider on APEX_CLASS_GLOB"
+    },
+    {
+     "ref": "vscode/src/lib/apex-test-detect.ts:18",
+     "status": "accurate",
+     "found": "isApexTestClass regex on isTest or testMethod"
+    }
+   ],
+   "liveConsumers": [
+    "vscode/package.json:160 - contributes sfdt.runTestClass",
+    "generated/vscode-commands.json:84 - generated catalog",
+    "vscode/test/apex-test-detect.test.ts - tests isApexTestClass"
+   ],
+   "missedBehaviour": [
+    "vscode/src/extension.ts:696 - palette command also resolves the active editor file, not only the lens"
+   ],
+   "coversIssues": []
+  },
+  {
+   "id": "V21",
+   "group": "ide-platform",
+   "family": "sfdt-plugin-system",
+   "verdict": "DEFER",
+   "result": "holds",
+   "note": "Refs accurate (bin line is 14, one off). Loader runs before every command; config keys plugins and pluginOptions sit in template, schema and config-trust, so removal needs the three-place lockstep. @sfdt/plugin is separate and does not use the loader.",
+   "refs": [
+    {
+     "ref": "src/commands/plugin.js:119",
+     "status": "accurate",
+     "found": "scaffold register(program)"
+    },
+    {
+     "ref": "src/lib/plugin-loader.js:82",
+     "status": "accurate",
+     "found": "autoDiscover opt-in"
+    },
+    {
+     "ref": "docs/PLUGINS.md:41",
+     "status": "accurate",
+     "found": "since 0.22.0 plugins[] requires opt-in"
+    },
+    {
+     "ref": "bin/sfdt.js:13",
+     "status": "line-drifted",
+     "found": "await loadPlugins(program) is at line 14"
+    },
+    {
+     "ref": "vscode/src/lib/commands.ts:2",
+     "status": "accurate",
+     "found": "static catalog comment"
+    }
+   ],
+   "liveConsumers": [
+    "bin/sfdt.js:14 - loadPlugins runs on every start",
+    "src/lib/config-trust.js:188 - plugins and autoDiscover flagged as code execution",
+    "src/lib/config-schema.json:147 - pluginOptions schema; template line 62",
+    "docs/PLUGINS.md - user docs and docs site mirror"
+   ],
+   "missedBehaviour": [],
+   "coversIssues": []
+  },
+  {
+   "id": "V22",
+   "group": "ide-platform",
+   "family": "native-host-package",
+   "verdict": "MERGE",
+   "result": "partly",
+   "note": "Refs accurate, but deleting host/ breaks src/commands/doctor.js and extension.js, which import host/installers by relative path; the deprecation path omits both. Also host is an npm workspace (package.json:35) with test:host script, postinstall banner and generated/packages.json.",
+   "refs": [
+    {
+     "ref": "package.json:23",
+     "status": "accurate",
+     "found": "files list includes host/installers, manifests, src, package.json"
+    },
+    {
+     "ref": "extension/wxt.config.ts:25",
+     "status": "accurate",
+     "found": "no nativeMessaging permission"
+    },
+    {
+     "ref": "src/commands/doctor.js:26",
+     "status": "accurate",
+     "found": "imports nativeHostStatus from ../../host/installers/install-host.js"
+    }
+   ],
+   "liveConsumers": [
+    "src/commands/doctor.js:26 - top-level import, deleting host/ breaks CLI load",
+    "src/commands/extension.js:38 - imports installers",
+    "package.json:35 - host listed in workspaces; test:host script at 69",
+    "test/lib/host-installer-resolves.test.js - guards the relative import",
+    "generated/packages.json:31 - package catalog entry"
+   ],
+   "missedBehaviour": [],
+   "coversIssues": []
+  }
+ ]
+}

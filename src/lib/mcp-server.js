@@ -13,10 +13,24 @@ import fs from 'fs-extra';
 import { fileURLToPath } from 'url';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { resolveForExternalRead, assertSetName } from './safe-path.js';
+import { DEPRECATION_NOTICES } from './deprecations.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ENTRYPOINT = path.resolve(__dirname, '..', '..', 'bin', 'sfdt.js');
+
+/**
+ * The validation job id deployment-assistant.sh prints after a successful
+ * `sf project deploy validate` ("Validation Job ID: 0Af…"), or null. Same
+ * pattern as the dashboard's JOB_ID_PATTERN (src/lib/gui-server/index.js); the
+ * line itself is printed by the script's run_validation() from the id its
+ * extract_job_id() finds. Change one, check the others.
+ */
+export function extractValidationJobId(output) {
+  const plain = String(output ?? '').replace(/\x1b\[[0-9;]*m/g, '');
+  const m = plain.match(/Validation Job ID:\s*([A-Za-z0-9]{15,18})/);
+  return m ? m[1] : null;
+}
 
 // Tool Use Examples (Anthropic advanced tool use): each in-scope tool — one with
 // 2+ inputSchema properties or any enum/array property — carries realistic example
@@ -67,7 +81,7 @@ export const TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
-        generateStubs: { type: 'boolean', description: 'Generate mock Apex test class boilerplate stubs.' },
+        generateStubs: { type: 'boolean', description: 'Deprecated, to be removed in a future release: use `sf template generate apex class` to create test classes and sfdt_coverage to find untested classes.' },
         fixPlan: { type: 'boolean', description: 'Create an AI-powered plan to resolve code coverage gaps.' },
         apexGuru: { type: 'boolean', description: 'Run only the ApexGuru org-side analysis check (license/edition-gated; degrades to skipped, never an error).' },
         org: { type: 'string', description: 'Target org alias for the ApexGuru check (defaults to the configured defaultOrg).' }
@@ -113,13 +127,13 @@ export const TOOLS = [
   },
   {
     name: 'sfdt_validate',
-    description: 'Perform a deployment validation dry-run on Salesforce without committing changes.',
+    description: 'Validate a manifest deployment against a Salesforce org (sf project deploy validate, check-only: nothing is deployed). Returns the validation job id (jobId) for sfdt_quick_deploy.',
     inputSchema: {
       type: 'object',
       properties: {
         manifest: { type: 'string', description: 'Path to package.xml manifest.' },
         targetOrg: { type: 'string', description: 'Org alias.' },
-        testLevel: { type: 'string', enum: ['NoTestRun', 'RunSpecifiedTests', 'RunLocalTests', 'RunAllTestsInOrg', 'RunRelevantTests'] },
+        testLevel: { type: 'string', enum: ['NoTestRun', 'RunSpecifiedTests', 'RunLocalTests', 'RunAllTestsInOrg', 'RunRelevantTests'], description: 'Test level. RunRelevantTests is Beta, and Salesforce material advises against it in production pipelines; prefer RunLocalTests for production.' },
         testClasses: { type: 'array', items: { type: 'string' }, description: 'Specific test classes to run.' }
       },
       required: ['targetOrg']
@@ -137,7 +151,7 @@ export const TOOLS = [
       properties: {
         manifest: { type: 'string', description: 'Path to package.xml manifest (ignored when smart=true).' },
         targetOrg: { type: 'string', description: 'Org alias.' },
-        testLevel: { type: 'string', enum: ['NoTestRun', 'RunSpecifiedTests', 'RunLocalTests', 'RunAllTestsInOrg', 'RunRelevantTests'] },
+        testLevel: { type: 'string', enum: ['NoTestRun', 'RunSpecifiedTests', 'RunLocalTests', 'RunAllTestsInOrg', 'RunRelevantTests'], description: 'Test level. RunRelevantTests is Beta, and Salesforce material advises against it in production pipelines; prefer RunLocalTests for production.' },
         testClasses: { type: 'array', items: { type: 'string' }, description: 'Specific test classes to run.' },
         destructiveTiming: { type: 'string', enum: ['pre', 'post', 'none', 'only'] },
         smart: { type: 'boolean', description: 'Smart delta deploy: only metadata changed between deltaBase and deltaHead, with smart test selection.' },
@@ -171,18 +185,24 @@ export const TOOLS = [
   },
   {
     name: 'sfdt_rollback',
-    description: 'Roll back the last successful deployment using org backup snapshots.',
+    description: 'Redeploy the previous manifest: deploys an archived package.xml from manifest/release/deployed to the org. It does not restore earlier content and does not undo later deploys. A production org needs confirmOrg set to the org alias; an org not listed as a sandbox or scratch org (or whose status cannot be read) counts as production. Sandbox and scratch orgs deploy with NoTestRun, all others with RunLocalTests.',
     inputSchema: {
       type: 'object',
       properties: {
+        org: { type: 'string', description: 'Salesforce org alias to redeploy to. Defaults to config defaultOrg.' },
+        manifest: { type: 'string', description: 'Archived manifest to redeploy, for example manifest/release/deployed/package-1.0.xml. Defaults to the previous deployed manifest.' },
+        confirmOrg: { type: 'string', description: 'Required when the org is production (an org not listed as a sandbox or scratch org counts as production): repeat the org alias.' },
         confirmExecution: { type: 'boolean', description: 'Must be set to true to acknowledge safety and execute.' }
       },
       required: ['confirmExecution']
-    }
+    },
+    examples: [
+      { description: 'Redeploy the previous manifest to a production org', input: { org: 'prod', confirmOrg: 'prod', confirmExecution: true } }
+    ]
   },
   {
     name: 'sfdt_audit',
-    description: 'Run read-only org health diagnostics (suspicious setup audit trail, license usage, MFA coverage, unused Apex classes, inactive users, deprecated API versions, inactive flows, unused permission sets, connected apps, missing field descriptions, unreferenced Apex, object access lint). Returns a normalised snapshot of check results.',
+    description: 'Run read-only org health diagnostics (suspicious setup audit trail, license usage, MFA coverage, SOAP login() retirement and Use Any API Auth, retiring OAuth username-password and user-agent flows, unused Apex classes, inactive users, deprecated API versions, inactive flows, unused permission sets, connected apps, missing field descriptions, unreferenced Apex, object access lint). Returns a normalised snapshot of check results.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -191,8 +211,9 @@ export const TOOLS = [
           type: 'string',
           // Derived from the audit runner's CHECKS map — a new check is
           // exposed here automatically (drift guarded by command-policy.test.js).
-          enum: ['all', ...AUDIT_CHECK_IDS],
-          description: 'Run a single named check, or "all" (default).'
+          // `retirements` is the retirement radar (`sfdt audit retirements`).
+          enum: ['all', ...AUDIT_CHECK_IDS, 'retirements'],
+          description: 'Run a single named check, "retirements" for the retirement radar (dated Salesforce retirements with exposure and days left for the org and the repository CI config), or "all" (default).'
         },
         index: {
           type: 'boolean',
@@ -203,6 +224,7 @@ export const TOOLS = [
     examples: [
       { description: 'Run all read-only org-health checks on production', input: { org: 'prod', check: 'all' } },
       { description: 'Check only MFA coverage', input: { org: 'prod', check: 'mfa' } },
+      { description: 'Show which dated Salesforce retirements affect this org and repository, and how many days are left', input: { org: 'prod', check: 'retirements' } },
       { description: 'Gather AI-Readiness Index evidence for an org assessment', input: { org: 'prod', index: true } }
     ]
   },
@@ -249,13 +271,13 @@ export const TOOLS = [
   },
   {
     name: 'sfdt_pr_comment',
-    description: 'Post the latest audit or monitor snapshot to the current pull request as a markdown comment (via the gh CLI).',
+    description: 'Post the latest audit, monitor, deploy, test, coverage or quality-gate result to the current pull request as one markdown comment per type, updated on each run (GitHub via the gh CLI; GitLab, Azure DevOps and Bitbucket from inside their CI jobs).',
     inputSchema: {
       type: 'object',
       properties: {
-        type: { type: 'string', enum: ['audit', 'monitor'], description: 'Which snapshot to post (default: monitor).' },
+        type: { type: 'string', enum: ['audit', 'monitor', 'deploy', 'test', 'coverage', 'quality'], description: 'Which result to post (default: monitor). deploy, test, coverage and quality render what sfdt deploy --smart, sfdt test, sfdt coverage and sfdt quality --gate saved.' },
         pr: { type: 'string', description: 'PR number in the current repository (defaults to the current branch PR). A URL is refused — it could name another repository.' },
-        confirmExecution: { type: 'boolean', description: 'Required. Posting publishes an org snapshot to GitHub under your identity.' }
+        confirmExecution: { type: 'boolean', description: 'Required. Posting publishes an org snapshot to the pull request under your identity or CI token.' }
       },
       required: ['confirmExecution']
     },
@@ -270,12 +292,14 @@ export const TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
-        type: { type: 'string', enum: ['audit', 'monitor'], description: 'Which snapshot to send (default: monitor).' }
-      }
+        type: { type: 'string', enum: ['audit', 'monitor'], description: 'Which snapshot to send (default: monitor).' },
+        confirmExecution: { type: 'boolean', description: 'Required. Sending publishes an org snapshot to external channels.' }
+      },
+      required: ['confirmExecution']
     },
     examples: [
-      { description: 'Send the latest monitor snapshot to configured channels', input: { type: 'monitor' } },
-      { description: 'Send the audit snapshot instead', input: { type: 'audit' } }
+      { description: 'Send the latest monitor snapshot to configured channels', input: { type: 'monitor', confirmExecution: true } },
+      { description: 'Send the audit snapshot instead', input: { type: 'audit', confirmExecution: true } }
     ]
   },
   {
@@ -1759,11 +1783,15 @@ export class SfdtMcpServer {
         if (args.org) cmdArgs.push('--org', args.org);
 
         const { exitCode, stdout, stderr } = await this.#runCliCommand(cmdArgs);
+        const notice = args.generateStubs ? { deprecationNotice: DEPRECATION_NOTICES.mcpGenerateStubs } : {};
         const latestPath = path.join(logDir, args.apexGuru ? 'apexguru-latest.json' : 'quality-latest.json');
         if (exitCode === 0 && await fs.pathExists(latestPath)) {
-          return await fs.readJson(latestPath);
+          const snapshot = await fs.readJson(latestPath);
+          return Array.isArray(snapshot) || snapshot === null || typeof snapshot !== 'object'
+            ? (args.generateStubs ? { result: snapshot, ...notice } : snapshot)
+            : { ...snapshot, ...notice };
         }
-        return { exitCode, stdout, stderr };
+        return { exitCode, stdout, stderr, ...notice };
       }
 
       case 'sfdt_logs': {
@@ -1813,13 +1841,22 @@ export class SfdtMcpServer {
       }
 
       case 'sfdt_validate': {
-        // Validation = a dry-run deploy. Pass the explicit --dry-run flag so
-        // deploy.js sets options.dryRun (and thus SFDT_DRY_RUN) for the script,
-        // rather than relying on ambient env-var inheritance through the CLI.
+        // A real validation: `sfdt deploy` with SFDT_DRY_RUN=true makes
+        // deployment-assistant.sh run `sf project deploy validate` (check-only,
+        // nothing is deployed) and print the validation job id. The CLI's own
+        // --dry-run flag is NOT used: it only prints the plan and exits 0, so
+        // nothing was validated and no job id came back. Preflight is skipped,
+        // as it was before (a dry-run preflight printed its plan and checked
+        // nothing); run sfdt_preflight for it.
+        // SFDT_DEPLOY_SOURCE_DIR and SFDT_VALIDATION_JOB_ID are per-run inputs this
+        // tool never takes: blank them so a value exported where the server runs
+        // cannot switch the script to a source-directory deploy or a quick deploy.
         const env = {
           SFDT_NON_INTERACTIVE: 'true',
           SFDT_TARGET_ORG: args.targetOrg,
           SFDT_DRY_RUN: 'true',
+          SFDT_DEPLOY_SOURCE_DIR: '',
+          SFDT_VALIDATION_JOB_ID: '',
         };
         if (args.manifest) env.SFDT_MANIFEST_PATH = await resolveForExternalRead(projectRoot, args.manifest, 'manifest');
         if (args.testLevel) env.SFDT_TEST_LEVEL = args.testLevel;
@@ -1827,8 +1864,9 @@ export class SfdtMcpServer {
           env.SFDT_SPECIFIED_TESTS = args.testClasses.join(' ');
         }
 
-        const { exitCode, stdout, stderr } = await this.#runCliCommand(['deploy', '--dry-run'], env);
-        return { exitCode, stdout, stderr };
+        const { exitCode, stdout, stderr } = await this.#runCliCommand(['deploy', '--skip-preflight'], env);
+        const jobId = extractValidationJobId(stdout);
+        return { exitCode, validated: exitCode === 0, jobId, stdout, stderr };
       }
 
       case 'sfdt_deploy': {
@@ -1851,6 +1889,9 @@ export class SfdtMcpServer {
           SFDT_NON_INTERACTIVE: 'true',
           SFDT_TARGET_ORG: args.targetOrg,
           SFDT_DRY_RUN: args.dryRun ? 'true' : 'false',
+          // A dry run validates the manifest: an exported source directory or job id
+          // (inputs this tool does not take) must not redirect it.
+          ...(args.dryRun ? { SFDT_DEPLOY_SOURCE_DIR: '', SFDT_VALIDATION_JOB_ID: '' } : {}),
         };
         if (args.manifest) env.SFDT_MANIFEST_PATH = await resolveForExternalRead(projectRoot, args.manifest, 'manifest');
         if (args.testLevel) env.SFDT_TEST_LEVEL = args.testLevel;
@@ -1881,10 +1922,13 @@ export class SfdtMcpServer {
 
       case 'sfdt_rollback': {
         if (!args.confirmExecution) {
-          throw new Error('Rollback is a destructive state reversion. You must pass confirmExecution: true to acknowledge authorization.');
+          throw new Error('Redeploying the previous manifest changes the org. You must pass confirmExecution: true to acknowledge authorization.');
         }
 
         const cmdArgs = ['rollback', '--json'];
+        if (args.org) cmdArgs.push('--org', args.org);
+        if (args.manifest) cmdArgs.push('--manifest', args.manifest);
+        if (args.confirmOrg) cmdArgs.push('--confirm-org', args.confirmOrg);
         const { stdout } = await this.#runCliCommand(cmdArgs);
         return this.#parseCliJson(stdout);
       }
@@ -1909,11 +1953,21 @@ export class SfdtMcpServer {
       }
 
       case 'sfdt_notify': {
+        if (!args.confirmExecution) {
+          throw new Error('Sending a notification publishes an org snapshot to external channels (Slack/Teams/Google Chat/email/webhook). Pass confirmExecution: true.');
+        }
         const type = args.type === 'audit' ? 'audit' : 'monitor';
-        const { exitCode, stdout, stderr } = await this.#runCliCommand(['notify', 'snapshot', '--type', type], {
+        const { exitCode, stdout, stderr } = await this.#runCliCommand(['notify', 'snapshot', '--type', type, '--json'], {
           SFDT_NON_INTERACTIVE: 'true',
         });
-        return { exitCode, stdout, stderr };
+        // Success envelope -> its `result`; error envelope (a channel failed, no
+        // channels configured) is returned whole so `data` and `message` survive.
+        try {
+          const parsed = JSON.parse(stdout);
+          return parsed && typeof parsed === 'object' && 'result' in parsed ? parsed.result : parsed;
+        } catch {
+          return { exitCode, stdout, stderr };
+        }
       }
 
       case 'sfdt_retrofit': {
@@ -1940,9 +1994,10 @@ export class SfdtMcpServer {
 
       case 'sfdt_pr_comment': {
         if (!args.confirmExecution) {
-          throw new Error('Posting a PR comment publishes an org snapshot to GitHub under your identity. Pass confirmExecution: true.');
+          throw new Error('Posting a PR comment publishes an org snapshot to the pull request under your identity or CI token. Pass confirmExecution: true.');
         }
-        const type = args.type === 'audit' ? 'audit' : 'monitor';
+        const PR_COMMENT_TYPES = ['audit', 'monitor', 'deploy', 'test', 'coverage', 'quality'];
+        const type = PR_COMMENT_TYPES.includes(args.type) ? args.type : 'monitor';
         const cliArgs = ['pr', 'comment', '--type', type, '--json'];
         if (args.pr) cliArgs.push('--pr', String(args.pr));
         const { exitCode, stdout, stderr } = await this.#runCliCommand(cliArgs, { SFDT_NON_INTERACTIVE: 'true' });
