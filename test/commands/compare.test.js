@@ -11,6 +11,12 @@ vi.mock('../../src/lib/org-inventory.js', () => ({
 vi.mock('../../src/lib/org-diff.js', () => ({
   diffInventories: vi.fn(),
 }));
+// Two org aliases make compare ask both orgs for their release through the real
+// `sf` CLI; under full-suite load that call outran the 5s test timeout.
+vi.mock('../../src/lib/org-release.js', () => ({
+  compareOrgReleases: vi.fn(),
+  releaseMismatchWarning: vi.fn(),
+}));
 vi.mock('../../src/lib/metadata-mapper.js', () => ({
   renderPackageXml: vi.fn(),
 }));
