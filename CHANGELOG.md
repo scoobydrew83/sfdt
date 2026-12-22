@@ -69,39 +69,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   API VERSION SECURITY section built from the project's `sourceApiVersion`: below 67.0 Apex runs in
   system mode by default, from 67.0 in user mode, and an unknown version gets both rules.
 
-- **`sfdt pr comment --type ...` and `sfdt deploy --smart --pr-comment` update one comment per run**
-  (U057) instead of adding a new comment each time. Pass `--no-sticky` to `sfdt pr comment` for the
-  old behaviour. Only a comment the posting identity wrote, whose body starts with the hidden
-  marker, is updated; a comment by anyone else (even one that quotes the marker) is never edited,
-  and when the posting identity cannot be read a new comment is posted instead.
-- **MCP `sfdt_notify` now requires `confirmExecution: true`** (U161). It sends an org snapshot to
-  external channels (Slack, Teams, Google Chat, email, webhook), so it is gated like `sfdt_pr_comment`;
-  without it the tool returns an error and nothing is sent. Callers that did not pass the flag must
-  add it.
-- **`sfdt notify <event> --json`** (U161) prints a JSON envelope on stdout with the channels
-  attempted, the channels sent and the channels that failed with a reason, and no human text, for
-  `snapshot` and for every lifecycle event. A failed send, missing configuration, missing snapshot
-  or unknown event gives an error envelope and exit code 1. MCP `sfdt_notify` now runs
-  `sfdt notify snapshot --json` and returns that result, instead of raw `{ exitCode, stdout, stderr }`.
-- **Notification failures no longer echo channel secrets** (U161). A webhook URL that is not a
-  valid `http(s)` URL is refused before any request with a fixed message (a scheme-less URL used to
-  come back whole in the error). The failure reason in `--json` output and in `sfdt_notify` is a
-  short classified string built from fixed words, status numbers and error codes (for example
-  `http 404`, `dns lookup failed`, `recipient rejected`): it never copies a response body, SMTP
-  reply or resolver message, and every value the channel resolved (webhook URL and its host and
-  path, header values, SMTP host, user and password, sender and recipient addresses; whole values
-  of four characters or more, and parts such as path segments of six or more) is masked from it.
-  Channel names are printed as configured. The human output still shows the underlying error with
-  those values masked; text a remote service sends back can still contain values sfdt never
-  configured.
-- **MCP `sfdt_validate` and `sfdt_deploy` describe `RunRelevantTests` as Beta** (U160), and say
-  Salesforce material advises against it in production pipelines.
-- **`RunRelevantTests` stays Beta: the version-projected GA switch is gone** (U004). Smart deploy
-  used to treat a project at API 68 or later as if Salesforce had made `RunRelevantTests` generally
-  available, which would have allowed it on production deploys on a guess. It no longer does: with
-  `deployment.smart.useRelevantTests` on, `RunRelevantTests` is used only for non-production deploys
-  on API 66 or later, and production always runs `RunLocalTests`, until Salesforce announces GA.
-
 ## [0.29.0] - 2026-12-21
 
 Brings sfdt in line with the Salesforce platform as it stands at the end of 2026: dated checks
