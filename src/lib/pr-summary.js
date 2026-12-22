@@ -52,7 +52,8 @@ export function stickyMarker(key) {
 const logDirOf = resolveLogDir;
 
 const pct = (n) => (n === null || n === undefined || Number.isNaN(Number(n)) ? 'n/a' : `${Math.round(Number(n) * 10) / 10}%`);
-const cell = (s) => String(s ?? '').replace(/\|/g, '\\|').replace(/\s+/g, ' ').slice(0, 200);
+// Backslashes first, so a trailing `\` can't turn the `\|` that follows into a column break.
+const cell = (s) => String(s ?? '').replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\s+/g, ' ').slice(0, 200);
 
 /** Save the raw record a summary renders from. Best-effort: never throws. */
 export async function saveSummarySnapshot(config, type, data) {

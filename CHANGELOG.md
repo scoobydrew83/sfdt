@@ -537,6 +537,12 @@ sfdt plugin system all still work and now print a notice.
   `UserMode` run mode and the End, node-group and Start-element data-lookup elements. LWC: no
   version-specific changes at 68.0. The Spring '27 (API 69.0) entry follows once Salesforce's
   release notes confirm the number.
+- **PR comment tables keep their columns when a value ends in a backslash.** A Code Analyzer
+  message, test failure or file name ending in `\` turned the escaped column separator after it
+  into a real one, so the row shifted. Backslashes are now escaped too.
+- **`sfdt audit retirements` checks a CI file through the handle it reads it from.** The check and
+  the read could see two different files; a symlink is now refused when the file is opened, and a
+  FIFO named like a CI file is skipped instead of blocking the scan.
 
 ## [0.28.4] - 2026-12-14
 
