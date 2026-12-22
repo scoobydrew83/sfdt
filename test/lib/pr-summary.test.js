@@ -103,6 +103,22 @@ describe('renderers', () => {
     expect(md).toMatch(/Flow/);
     expect(md).toMatch(/78%/);
   });
+
+  it('CodeQL #143: a backslash in a cell cannot escape the column pipe', () => {
+    const md = renderQualitySummary({
+      passed: false, threshold: 3, base: 'origin/main', changedFiles: [],
+      baseline: { file: '.sfdt/quality-baseline.json', present: true },
+      codeAnalyzer: {
+        status: 'ok', total: 1, baselineMatched: 0, blocking: 1,
+        newViolations: [{ rule: 'R', engine: 'pmd', severity: 2, file: 'A.cls', line: 1, message: 'ends in a backslash \\' }],
+      },
+    });
+    const row = md.split('\n').find((l) => l.includes('A.cls'));
+    // Four cells: the separators are the pipes that no backslash escapes.
+    const separators = row.replace(/\\./g, '').match(/\|/g);
+    expect(separators).toHaveLength(5);
+    expect(row).toContain('ends in a backslash \\\\');
+  });
 });
 
 describe('parallel batch runs (sfdt test writes one file per batch)', () => {
