@@ -6,6 +6,13 @@ All notable changes to the **SFDT for Salesforce** VS Code extension (`sfdt.sfdt
 
 ## [Unreleased]
 
+## [0.7.2] - 2026-12-21
+
+### Changed
+- **Rollback is described as what it does.** Its command description now reads "Redeploy
+  previous manifest (does not restore earlier content)", matching `sfdt rollback` in `@sfdt/cli`
+  0.29.0.
+
 ### Fixed
 - **The org tint keeps your own workspace colours** (U174). Every view refresh replaced the whole
   workspace `workbench.colorCustomizations` with the tint, and with the tint off (or an

@@ -4,6 +4,12 @@ All notable changes to `@sfdt/extension` are documented here. Format follows [Ke
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-21
+
+Works with `@sfdt/cli` 0.27.0 or later; the bridge protocol is unchanged. The Drift Check tool
+returns components and a status only with `@sfdt/cli` 0.29.0 or later, where the bridge `drift`
+kind was fixed.
+
 ### Deprecated
 
 - **The Apex Test Runner tool is labelled as superseded** (V10). Its window now says Web Console
