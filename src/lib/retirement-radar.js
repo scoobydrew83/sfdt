@@ -87,13 +87,26 @@ function entryState(daysLeft) {
   return daysLeft <= 0 ? 'in-effect' : 'upcoming';
 }
 
+// The file is checked through the handle it is read from, so it cannot be swapped between the
+// check and the read. O_NOFOLLOW refuses a symlink at open, and O_NONBLOCK keeps a FIFO from
+// blocking the open until it is skipped as not a file. Windows has no O_NOFOLLOW: there the
+// path is checked after the open and must still name the same regular file.
 async function readSmallFile(abs) {
+  let fh;
   try {
-    const stat = await fs.lstat(abs);
+    const { O_RDONLY, O_NOFOLLOW = 0, O_NONBLOCK = 0 } = fs.constants;
+    fh = await fs.open(abs, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
+    const stat = await fh.stat();
     if (!stat.isFile() || stat.size > MAX_FILE_BYTES) return null;
-    return await fs.readFile(abs, 'utf8');
+    if (!O_NOFOLLOW) {
+      const link = await fs.lstat(abs);
+      if (!link.isFile() || link.ino !== stat.ino || link.dev !== stat.dev) return null;
+    }
+    return await fh.readFile('utf8');
   } catch {
     return null;
+  } finally {
+    await fh?.close();
   }
 }
 

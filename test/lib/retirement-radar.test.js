@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 
 import { loadRetirementRegistry, retirementEntry, retirementDateText } from '../../src/lib/retirement-registry.js';
 import { OAUTH_FLOWS_MAPPING_CAVEAT } from '../../src/lib/audit-runner.js';
@@ -73,6 +74,25 @@ describe('daysUntil', () => {
 });
 
 describe('scanRepository', () => {
+  it.skipIf(process.platform === 'win32')('CodeQL #146: a symlinked CI file is not followed, a regular one is read', async () => {
+    const outside = tmpProject({ 'secret.yml': 'run: curl -d "grant_type=password" https://example.invalid\n' });
+    const dir = tmpProject({ '.github/workflows/real.yml': 'run: sf org login device\n' });
+    dirs.push(dir, outside);
+    fs.symlinkSync(path.join(outside, 'secret.yml'), path.join(dir, '.github/workflows/linked.yml'));
+    fs.symlinkSync(path.join(outside, 'secret.yml'), path.join(dir, '.gitlab-ci.yml'));
+    const scan = await scanRepository(dir, loadRetirementRegistry());
+    expect(scan.files).toEqual(['.github/workflows/real.yml']);
+    expect(scan.byEntry['oauth-username-password-flow'] ?? []).toEqual([]);
+  });
+
+  it.skipIf(process.platform === 'win32')('CodeQL #146: a FIFO named like a CI file is skipped without blocking', async () => {
+    const dir = tmpProject({ '.github/workflows/real.yml': 'run: sf org login device\n' });
+    dirs.push(dir);
+    execFileSync('mkfifo', [path.join(dir, '.gitlab-ci.yml')]);
+    const scan = await scanRepository(dir, loadRetirementRegistry());
+    expect(scan.files).toEqual(['.github/workflows/real.yml']);
+  }, 3000);
+
   it('G01: finds exposure in CI config and sfdx-project.json, naming file and line but never the line text', async () => {
     const dir = tmpProject({
       '.github/workflows/deploy.yml': 'jobs:\n  x:\n    run: curl -d "grant_type=password&password=SECRET" https://example.invalid/services/oauth2/token\n',
