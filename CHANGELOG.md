@@ -68,7 +68,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   API 67.0 and later and which `sfdt quality --api67` already flags. The review also gets an
   API VERSION SECURITY section built from the project's `sourceApiVersion`: below 67.0 Apex runs in
   system mode by default, from 67.0 in user mode, and an unknown version gets both rules.
-
 - **VS Code extension: Smart Deploy reads `sfdt deploy --smart --dry-run --json` and promotes the
   validated job** (U176, U177). The preview reads the CLI's envelope instead of printed lines.
   After a validation against production passes, **Deploy now** runs `sf project deploy quick
