@@ -122,6 +122,55 @@ describe('Flow Analyzer', () => {
       expect(scan.errors[0].developerName).toBe('Flow_Bad');
       expect(scan.errors[0].message).toContain('Tooling API query failed');
     });
+
+    it('U098: lists a flow whose active version comes back without metadata as an error, not nothing', async () => {
+      execa.mockResolvedValueOnce({
+        stdout: JSON.stringify({
+          result: {
+            records: [
+              { Id: 'def-1', DeveloperName: 'Flow_A', ActiveVersionId: 'ver-1' },
+              { Id: 'def-2', DeveloperName: 'Flow_No_Meta', ActiveVersionId: 'ver-2' },
+            ],
+          },
+        }),
+      });
+      execa.mockImplementation(async (_cmd, args) => {
+        const soql = args[args.indexOf('--query') + 1];
+        const records = soql.includes("'ver-1'")
+          ? [{ Id: 'ver-1', MasterLabel: 'Flow A', Metadata: { label: 'Flow A' } }]
+          : soql.includes("'ver-2'")
+            ? [{ Id: 'ver-2', MasterLabel: 'Flow no meta', Metadata: null }]
+            : [];
+        return { stdout: JSON.stringify({ result: { records } }) };
+      });
+
+      const scan = await runFlowScan(org, '62.0');
+      execa.mockReset();
+
+      expect(scan.reports.map((r) => r.developerName)).toEqual(['Flow_A']);
+      expect(scan.totalErrors).toBe(1);
+      expect(scan.errors[0]).toMatchObject({
+        flowDefinitionId: 'def-2',
+        developerName: 'Flow_No_Meta',
+        message: expect.stringMatching(/without metadata/),
+      });
+    });
+
+    it('U098: lists a flow whose active version is not returned at all as an error', async () => {
+      execa.mockResolvedValueOnce({
+        stdout: JSON.stringify({
+          result: { records: [{ Id: 'def-3', DeveloperName: 'Flow_Gone', ActiveVersionId: 'ver-3' }] },
+        }),
+      });
+      execa.mockResolvedValueOnce({ stdout: JSON.stringify({ result: { records: [] } }) });
+
+      const scan = await runFlowScan(org, '62.0');
+
+      expect(scan.totalFlows).toBe(0);
+      expect(scan.errors).toEqual([
+        expect.objectContaining({ developerName: 'Flow_Gone', message: expect.stringMatching(/not returned|without metadata/) }),
+      ]);
+    });
   });
 
   describe('runFlowConflicts', () => {

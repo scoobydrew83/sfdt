@@ -1,5 +1,5 @@
-import { query } from './org-query.js';
-import { detectTriggerConflicts, buildSubflowGraph } from '@sfdt/flow-core';
+import { query, rawQuery } from './org-query.js';
+import { detectTriggerConflicts, buildSubflowGraph, buildFlowMap } from '@sfdt/flow-core';
 import { runFlowQuality } from './flow-quality.js';
 
 const METADATA_FETCH_CONCURRENCY = 5;
@@ -53,6 +53,17 @@ async function inParallel(items, concurrency, worker) {
   await Promise.all(runners);
 }
 
+/**
+ * The message for an active version that the org returned without its
+ * Metadata (or did not return at all). The flow was not read, so callers
+ * record it in `errors` rather than dropping it.
+ */
+function missingMetadataMessage(record) {
+  return record
+    ? 'The active version came back without metadata'
+    : 'The active version was not returned by the org';
+}
+
 export async function runFlowScan(orgAlias, currentApiVersion) {
   const definitions = await listFlowDefinitions(orgAlias);
   const reports = [];
@@ -61,7 +72,7 @@ export async function runFlowScan(orgAlias, currentApiVersion) {
   await inParallel(definitions, METADATA_FETCH_CONCURRENCY, async (def) => {
     try {
       const record = await fetchActiveVersion(orgAlias, def.ActiveVersionId);
-      if (!record?.Metadata) return;
+      if (!record?.Metadata) throw new Error(missingMetadataMessage(record));
 
       const { meta, summary, issueFamilies } = runFlowQuality(record.Metadata, {
         flowVersionId: record.Id,
@@ -217,3 +228,258 @@ export async function runFlowGraph(orgAlias) {
     errors,
   };
 }
+
+function errorMessage(err) {
+  return err instanceof Error ? err.message : String(err);
+}
+
+/**
+ * A Tooling query that also says whether every row came back. `sf data query`
+ * stops at its record cap (`org-max-query-limit`, 50,000 by default) and only
+ * warns on stderr; `totalSize` still holds the full count, so compare.
+ */
+async function toolingQueryAll(orgAlias, soql) {
+  assertValidOrgAlias(orgAlias);
+  const { records, totalSize } = await rawQuery(orgAlias, soql, { tooling: true });
+  return { records, complete: totalSize <= records.length, totalSize };
+}
+
+function cutOffMessage(read, total) {
+  return (
+    `Read ${read} of ${total} rows: the Salesforce CLI stopped at its record limit ` +
+    '(raise org-max-query-limit or SF_ORG_MAX_QUERY_LIMIT to read them all)'
+  );
+}
+
+const RESULT_FIELDS =
+  'FlowDefinitionId, FlowDefinition.DeveloperName, FlowTest.DeveloperName, Result, TestStartDateTime';
+// No LIMIT: newest first, so if the CLI's record cap cuts the list it keeps
+// the latest run of every test it reaches, and the cut is reported.
+const resultQuery = (fields) => `SELECT ${fields} FROM FlowTestResult ORDER BY TestStartDateTime DESC`;
+const VERSION_LOOKUP_CHUNK = 200;
+
+/**
+ * The Flow version (definition and version number) behind each id: coverage
+ * rows point at the version a run wrote them for, which is an obsolete one
+ * once a newer version is activated. Returns the rows, or null when they
+ * could not be read (the error goes in `errors`).
+ */
+async function readFlowVersions(orgAlias, ids, errors) {
+  const rows = [];
+  try {
+    for (let i = 0; i < ids.length; i += VERSION_LOOKUP_CHUNK) {
+      const list = ids
+        .slice(i, i + VERSION_LOOKUP_CHUNK)
+        .map((id) => `'${escapeSoqlString(id)}'`)
+        .join(', ');
+      rows.push(...(await toolingQuery(orgAlias, `SELECT Id, DefinitionId, VersionNumber FROM Flow WHERE Id IN (${list})`)));
+    }
+    return rows;
+  } catch (err) {
+    errors.push({
+      source: 'Flow',
+      message: `The versions behind coverage rows on no active version could not be read: ${errorMessage(err)}`,
+    });
+    return null;
+  }
+}
+
+/**
+ * Read what `buildFlowMap` needs to say whether flows have Flow tests and
+ * coverage: every FlowTest with the flow it tests (Metadata.flowApiName),
+ * FlowTestResult rows with the version each ran on, FlowTestCoverage /
+ * FlowElementTestCoverage rows, and the Flow version behind coverage rows that
+ * point at no active version. `activeVersionIds` are the active versions the
+ * map covers. Returns `{ testData, errors }`. Nothing that failed to read is
+ * passed on as empty: `testData` is null when the tests cannot be listed in
+ * full, a test whose record cannot be read goes in `unresolvedTests`, a query
+ * that failed passes null, and a cut-off result list is marked incomplete, so
+ * the map reports "unknown" and never "no tests" or "never run".
+ */
+async function readFlowTestData(orgAlias, activeVersionIds = new Set()) {
+  const errors = [];
+  let testRows;
+  try {
+    const list = await toolingQueryAll(orgAlias, 'SELECT Id, DeveloperName FROM FlowTest ORDER BY DeveloperName ASC');
+    if (!list.complete) {
+      return {
+        testData: null,
+        errors: [{ source: 'FlowTest', message: cutOffMessage(list.records.length, list.totalSize) }],
+      };
+    }
+    testRows = list.records;
+  } catch (err) {
+    return { testData: null, errors: [{ source: 'FlowTest', message: errorMessage(err) }] };
+  }
+
+  // One query per test. Salesforce's Tooling API is known to refuse a query
+  // that selects Metadata and may return more than one row ("the query
+  // qualifications must specify no more than one row for retrieval"). The
+  // org this was tried on did accept a three-row Metadata query on FlowTest
+  // (seen in the org check, not in the saved captures), but one org
+  // and three rows do not show it is safe for every org and test count, so the
+  // single-row read stays.
+  const tests = [];
+  const unresolvedTests = [];
+  await inParallel(testRows, METADATA_FETCH_CONCURRENCY, async (row) => {
+    try {
+      const [record] = await toolingQuery(
+        orgAlias,
+        `SELECT Id, DeveloperName, Metadata FROM FlowTest WHERE Id = '${escapeSoqlString(row.Id)}'`,
+      );
+      const flowApiName = record?.Metadata?.flowApiName;
+      if (typeof flowApiName !== 'string' || !flowApiName) {
+        throw new Error(
+          record
+            ? 'The Flow test came back without Metadata.flowApiName, so the flow it tests is unknown'
+            : 'The Flow test was not returned by the org',
+        );
+      }
+      tests.push({ testName: row.DeveloperName, flowApiName });
+    } catch (err) {
+      unresolvedTests.push(row.DeveloperName);
+      errors.push({ source: 'FlowTest', developerName: row.DeveloperName, message: errorMessage(err) });
+    }
+  });
+
+  const optional = async (source, soql) => {
+    try {
+      const read = await toolingQueryAll(orgAlias, soql);
+      if (!read.complete) errors.push({ source, message: cutOffMessage(read.records.length, read.totalSize) });
+      return read;
+    } catch (err) {
+      errors.push({ source, message: errorMessage(err) });
+      return null;
+    }
+  };
+  // FlowVersionNumber says which version each run tested. The bundled
+  // Salesforce type definitions list it on FlowTestResult; should an org
+  // refuse it, the rows are read without it and their version is unknown.
+  const readResults = async () => {
+    let first;
+    try {
+      first = await toolingQueryAll(orgAlias, resultQuery(`${RESULT_FIELDS}, FlowVersionNumber`));
+    } catch (err) {
+      const read = await optional('FlowTestResult', resultQuery(RESULT_FIELDS));
+      if (read) {
+        errors.push({
+          source: 'FlowTestResult',
+          message:
+            `FlowVersionNumber could not be read (${errorMessage(err)}), ` +
+            'so the version each test result ran on is unknown',
+        });
+      }
+      return read;
+    }
+    if (!first.complete) {
+      errors.push({ source: 'FlowTestResult', message: cutOffMessage(first.records.length, first.totalSize) });
+    }
+    return first;
+  };
+  const [results, coverage, elementCoverage] = await Promise.all([
+    readResults(),
+    optional('FlowTestCoverage', 'SELECT FlowVersionId, NumElementsCovered, NumElementsNotCovered FROM FlowTestCoverage'),
+    optional('FlowElementTestCoverage', 'SELECT FlowVersionId, ElementName FROM FlowElementTestCoverage'),
+  ]);
+
+  // Partial coverage rows could understate coverage: treat them as unread.
+  const coverageRows = coverage?.complete ? coverage.records : null;
+  const otherVersionIds = [
+    ...new Set(
+      (coverageRows ?? [])
+        .map((r) => r.FlowVersionId)
+        .filter((id) => typeof id === 'string' && id && !activeVersionIds.has(id)),
+    ),
+  ];
+  const coverageVersions = otherVersionIds.length > 0 ? await readFlowVersions(orgAlias, otherVersionIds, errors) : [];
+
+  return {
+    testData: {
+      tests,
+      unresolvedTests,
+      results: results ? results.records : null,
+      resultsComplete: results ? results.complete : false,
+      coverage: coverageRows,
+      elementCoverage: elementCoverage?.complete ? elementCoverage.records : null,
+      coverageVersions,
+    },
+    errors,
+  };
+}
+
+/**
+ * The org's time zone (Organization.TimeZoneSidKey), which every
+ * schedule-triggered flow runs in: Salesforce Help bases the start time on the
+ * org's default time zone. In the org check (not in the saved captures) the
+ * org also refused `timeZoneSidKey` on a schedule-triggered flow, and the
+ * activating user's zone did not count.
+ * Organization is a data object, not a Tooling one. Returns
+ * `{ timeZone, error }`; timeZone is null when unread.
+ */
+async function readOrgTimeZone(orgAlias) {
+  try {
+    const [org] = await query(orgAlias, 'SELECT TimeZoneSidKey FROM Organization');
+    const timeZone = typeof org?.TimeZoneSidKey === 'string' && org.TimeZoneSidKey ? org.TimeZoneSidKey : null;
+    return timeZone
+      ? { timeZone, error: null }
+      : { timeZone: null, error: { source: 'Organization', message: 'The org returned no TimeZoneSidKey' } };
+  } catch (err) {
+    return { timeZone: null, error: { source: 'Organization', message: errorMessage(err) } };
+  }
+}
+
+function needsOrgTimeZone(candidates) {
+  return candidates.some((c) => c.metadata?.start?.triggerType === 'Scheduled');
+}
+
+/**
+ * `sfdt flow map`: record-triggered flows per object and timing with their
+ * trigger order, schedule-triggered flows with their next run, and whether
+ * each active flow has Flow tests and element coverage.
+ */
+export async function runFlowMap(orgAlias, { now = new Date() } = {}) {
+  assertValidOrgAlias(orgAlias);
+  const definitions = await listFlowDefinitions(orgAlias);
+  const candidates = [];
+  const errors = [];
+
+  await inParallel(definitions, METADATA_FETCH_CONCURRENCY, async (def) => {
+    try {
+      const record = await fetchActiveVersion(orgAlias, def.ActiveVersionId);
+      if (!record?.Metadata) throw new Error(missingMetadataMessage(record));
+      candidates.push({
+        developerName: def.DeveloperName,
+        label: record.MasterLabel ?? def.DeveloperName,
+        flowDefinitionId: def.Id,
+        flowVersionId: record.Id,
+        versionNumber: typeof record.VersionNumber === 'number' ? record.VersionNumber : null,
+        metadata: record.Metadata,
+      });
+    } catch (err) {
+      errors.push({ source: 'Flow', flowDefinitionId: def.Id, developerName: def.DeveloperName, message: errorMessage(err) });
+    }
+  });
+
+  const activeVersionIds = new Set(definitions.map((d) => d.ActiveVersionId).filter(Boolean));
+  const { testData, errors: testErrors } = await readFlowTestData(orgAlias, activeVersionIds);
+  let orgTimeZone = null;
+  if (needsOrgTimeZone(candidates)) {
+    const read = await readOrgTimeZone(orgAlias);
+    orgTimeZone = read.timeZone;
+    if (read.error) errors.push(read.error);
+  }
+  const map = buildFlowMap(candidates, testData, now, { orgTimeZone });
+  for (const f of map.scheduled) {
+    if (f.nextRunStatus === 'unknown') {
+      errors.push({ source: 'Schedule', developerName: f.developerName, message: f.nextRunUnknownReason });
+    }
+  }
+
+  return {
+    timestamp: now.toISOString(),
+    org: orgAlias,
+    ...map,
+    errors: [...errors, ...testErrors],
+  };
+}
+

@@ -700,12 +700,17 @@ export class SalesforceApiClient {
     return this.apiRequest(method, endpoint, body ?? null);
   }
 
-  // Flow Builder's `?flowId=` uses two shapes:
-  //   1. Salesforce Id (15/18 chars) — try DefinitionId first (URL usually
-  //      gives the DefinitionId), fall back to Id for version-id callers.
-  //   2. Managed-package developer-name path `<namespace>__<devname>-<version>`
-  //      (e.g. `runtime_appointmentbooking__AddAttnd-1`). Look up via
-  //      Definition.DeveloperName + Definition.NamespacePrefix.
+  // Which version is read depends on what `flowId` is. No lookup filters on
+  // Status, so the version returned can be a draft.
+  //   1. Exactly 15 or 18 letters and digits: treated as a Salesforce Id, so it
+  //      never reaches the API-name lookup, even if a flow has that API name.
+  //      Tried as a DefinitionId first, which gives the newest saved version;
+  //      else as the Id of one version, which gives that version.
+  //   2. Anything else is a flow API name, including the managed-package path
+  //      `<namespace>__<devname>-<version>` that Flow Builder's `?flowId=` can
+  //      hold (e.g. `runtime_appointmentbooking__AddAttnd-1`). Looked up via
+  //      Definition.DeveloperName + Definition.NamespacePrefix; gives the
+  //      newest saved version.
   async getFlowMetadata(flowId: string): Promise<Record<string, unknown>> {
     const COMMON_FIELDS =
       'Id, Definition.DeveloperName, FullName, Metadata, MasterLabel, Description, ProcessType, Status';

@@ -153,7 +153,7 @@ export type {
   TriggerTiming,
 } from './normalize.js';
 
-export { evaluate } from './rules.js';
+export { evaluate, CODE_ANALYZER_FLOW_RULES } from './rules.js';
 export type { RulesConfig } from './rules.js';
 
 export { runFlowQuality, parseApiVersion, DEFAULT_RULES_CONFIG } from './flow-quality.js';
@@ -161,6 +161,24 @@ export type { FlowQualityOptions, FlowQualityReport } from './flow-quality.js';
 
 export { expectedGaApiVersion, releaseFromVersionList } from './org-release.js';
 export type { OrgApiVersionEntry, OrgReleaseInfo } from './org-release.js';
+
+export { buildFlowMap } from './flow-map.js';
+export type {
+  FlowMap,
+  FlowMapCandidate,
+  FlowMapOptions,
+  FlowMapTestData,
+  FlowMapTest,
+  FlowMapGroup,
+  FlowMapScheduled,
+  FlowMapFlow,
+  FlowMapTests,
+  FlowMapCoverage,
+  FlowTestResultRow,
+  FlowTestCoverageRow,
+  FlowElementTestCoverageRow,
+  FlowVersionRow,
+} from './flow-map.js';
 
 export { detectTriggerConflicts } from './trigger-conflicts.js';
 export type {
