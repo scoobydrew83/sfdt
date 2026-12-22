@@ -1,7 +1,7 @@
 {
   "cli": {
     "topLevelCommands": 53,
-    "jsonCapableCommands": 32,
+    "jsonCapableCommands": 33,
     "mutatingCommands": 24
   },
   "chrome": {
