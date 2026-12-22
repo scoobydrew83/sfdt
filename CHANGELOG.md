@@ -7,64 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.29.0] - 2026-12-21
-
-Brings sfdt in line with the Salesforce platform as it stands at the end of 2026: dated checks
-for the sign-in and API retirements (`sfdt audit oauth-flows`, `sfdt audit retirements`,
-`sfdt ci doctor`), JWT sign-in by default in generated pipelines, sticky PR comments on four git
-hosts, a delta quality gate, and fixes to commands that reported success without reading their
-result. It also starts three deprecations: `deploy --managed`, the legacy test tools and the
-sfdt plugin system all still work and now print a notice.
-
-> **Versions:** `@sfdt/cli` and `@sfdt/plugin` → **0.29.0**; `@sfdt/flow-core` → **0.16.1** (no
-> new or changed exports, so a patch on its own semver; the outdated-API-version rule's default
-> target now follows the GA release); Chrome extension → **0.18.0**; VS Code extension →
-> **0.7.2**. Every workspace that depends on flow-core moved to `^0.16.1`. The bridge contract
-> (`PROTOCOL_VERSION`) is unchanged.
-
-> **Before you upgrade, check these:**
->
-> - **Unattended rollbacks against production now fail** until they pass
->   `--confirm-org <alias>`. An org whose type cannot be read counts as production.
-> - **The MCP tool `sfdt_notify` requires `confirmExecution: true`.** An agent that calls it
->   without the flag gets an error and nothing is sent.
-> - **`sfdt ci init` generates JWT sign-in by default.** Pipelines you already generated are not
->   touched; `--auth sfdx-url` still works and warns.
-> - **PR comments are one sticky comment per type,** updated on each run instead of added. Pass
->   `--no-sticky` to `sfdt pr comment` for the old behaviour.
-> - **Pipelines that passed on output sfdt could not read can now fail.** `sfdt_validate` and
->   `SFDT_DRY_RUN` really validate, `sfdt agent-test` grades the parsed result, and drift, smoke,
->   preflight and the coverage checks fail where they used to pass.
-> - **`sfdt events tail` still cannot subscribe** against a real org. It now sends a real access
->   token, but subscribing fails with `403::Unknown client`; that fix is still to come.
-> - **`sfdt audit oauth-flows`** was checked against a live org's login data, but a real
->   user-agent login and a successful username-password login were not seen there; the report
->   says which values were confirmed.
-
-### Deprecated
-
-- **`sfdt deploy --managed`** (V01). It prints a notice and still runs. It will be removed in a
-  future release. Use `sfdt deploy` or `sfdt deploy --smart`.
-- **The legacy test runner, the grep test analyzer and the placeholder test stubs** (V08).
-  `sfdt test --legacy`, `sfdt test --analyze`, `sfdt quality --tests`, `sfdt quality --generate-stubs`
-  and the `sfdt_quality` MCP input `generateStubs` print a notice and still run. They will be removed
-  in a future release. Use `sfdt test`, `sfdt quality`, `sfdt coverage` and
-  `sf template generate apex class`. `sfdt quality --all` and option 4 of the enhanced test runner's
-  menu no longer call the test analyzer; `--all` now matches plain `sfdt quality`.
-
-- **The sfdt plugin system** (V21): `sfdt plugin create`, `plugins` and `pluginOptions` in
-  `.sfdt/config.json`, and the loader behind them are deprecated and will be removed in a future
-  release. Nothing is removed yet. `sfdt plugin create` and the loader (when `plugins` is set or
-  `pluginOptions.autoDiscover` is on) now print a notice on stderr, so `--json` output on stdout is
-  unchanged. Build an sf plugin instead: scaffold it with `sf dev generate plugin` (the first run
-  installs `@salesforce/plugin-dev`) and install it for local use with `sf plugins link`. One real
-  difference: sf plugins are installed per user, not per project, so every developer and every CI
-  runner must install or link the plugin. `sf plugins install` asks for confirmation before it
-  installs an unsigned plugin that is not on the sf allowlist, so CI adds it first with
-  `sf plugins trust allowlist add --name <npm-package-name>`, which writes to the user's sf config
-  directory; `sf plugins link` does no signature check (checked against Salesforce CLI 2.161.16).
-  `docs/PLUGINS.md` and the README carry the same notice.
-
 ### Changed
 
 - **`sfdt explain` with no file reads the latest deploy log** (U065). The default (and `--latest`)
@@ -160,6 +102,63 @@ sfdt plugin system all still work and now print a notice.
   `deployment.smart.useRelevantTests` on, `RunRelevantTests` is used only for non-production deploys
   on API 66 or later, and production always runs `RunLocalTests`, until Salesforce announces GA.
 
+## [0.29.0] - 2026-12-21
+
+Brings sfdt in line with the Salesforce platform as it stands at the end of 2026: dated checks
+for the sign-in and API retirements (`sfdt audit oauth-flows`, `sfdt audit retirements`,
+`sfdt ci doctor`), JWT sign-in by default in generated pipelines, sticky PR comments on four git
+hosts, a delta quality gate, and fixes to commands that reported success without reading their
+result. It also starts three deprecations: `deploy --managed`, the legacy test tools and the
+sfdt plugin system all still work and now print a notice.
+
+> **Versions:** `@sfdt/cli` and `@sfdt/plugin` → **0.29.0**; `@sfdt/flow-core` → **0.16.1** (no
+> new or changed exports, so a patch on its own semver; the outdated-API-version rule's default
+> target now follows the GA release); Chrome extension → **0.18.0**; VS Code extension →
+> **0.7.2**. Every workspace that depends on flow-core moved to `^0.16.1`. The bridge contract
+> (`PROTOCOL_VERSION`) is unchanged.
+
+> **Before you upgrade, check these:**
+>
+> - **Unattended rollbacks against production now fail** until they pass
+>   `--confirm-org <alias>`. An org whose type cannot be read counts as production.
+> - **The MCP tool `sfdt_notify` requires `confirmExecution: true`.** An agent that calls it
+>   without the flag gets an error and nothing is sent.
+> - **`sfdt ci init` generates JWT sign-in by default.** Pipelines you already generated are not
+>   touched; `--auth sfdx-url` still works and warns.
+> - **PR comments are one sticky comment per type,** updated on each run instead of added. Pass
+>   `--no-sticky` to `sfdt pr comment` for the old behaviour.
+> - **Pipelines that passed on output sfdt could not read can now fail.** `sfdt_validate` and
+>   `SFDT_DRY_RUN` really validate, `sfdt agent-test` grades the parsed result, and drift, smoke,
+>   preflight and the coverage checks fail where they used to pass.
+> - **`sfdt events tail` still cannot subscribe** against a real org. It now sends a real access
+>   token, but subscribing fails with `403::Unknown client`; that fix is still to come.
+> - **`sfdt audit oauth-flows`** was checked against a live org's login data, but a real
+>   user-agent login and a successful username-password login were not seen there; the report
+>   says which values were confirmed.
+
+### Deprecated
+
+- **`sfdt deploy --managed`** (V01). It prints a notice and still runs. It will be removed in a
+  future release. Use `sfdt deploy` or `sfdt deploy --smart`.
+- **The legacy test runner, the grep test analyzer and the placeholder test stubs** (V08).
+  `sfdt test --legacy`, `sfdt test --analyze`, `sfdt quality --tests`, `sfdt quality --generate-stubs`
+  and the `sfdt_quality` MCP input `generateStubs` print a notice and still run. They will be removed
+  in a future release. Use `sfdt test`, `sfdt quality`, `sfdt coverage` and
+  `sf template generate apex class`. `sfdt quality --all` and option 4 of the enhanced test runner's
+  menu no longer call the test analyzer; `--all` now matches plain `sfdt quality`.
+
+- **The sfdt plugin system** (V21): `sfdt plugin create`, `plugins` and `pluginOptions` in
+  `.sfdt/config.json`, and the loader behind them are deprecated and will be removed in a future
+  release. Nothing is removed yet. `sfdt plugin create` and the loader (when `plugins` is set or
+  `pluginOptions.autoDiscover` is on) now print a notice on stderr, so `--json` output on stdout is
+  unchanged. Build an sf plugin instead: scaffold it with `sf dev generate plugin` (the first run
+  installs `@salesforce/plugin-dev`) and install it for local use with `sf plugins link`. One real
+  difference: sf plugins are installed per user, not per project, so every developer and every CI
+  runner must install or link the plugin. `sf plugins install` asks for confirmation before it
+  installs an unsigned plugin that is not on the sf allowlist, so CI adds it first with
+  `sf plugins trust allowlist add --name <npm-package-name>`, which writes to the user's sf config
+  directory; `sf plugins link` does no signature check (checked against Salesforce CLI 2.161.16).
+  `docs/PLUGINS.md` and the README carry the same notice.
 
 ### Added
 
