@@ -25,3 +25,53 @@
   creator and the project path are placeholders; no username, org id or URL is
   in it). Every line of both classes is covered. The CLI printed its update
   notice on stderr, not in this JSON.
+- `project-deploy-validate-no-org.json`: `sf project deploy validate --json`
+  with a `--target-org` alias that has no authorization, captured from the
+  installed CLI in an empty project (no org was contacted), then scrubbed (the
+  suggested username and the stack are placeholders). It is the error envelope
+  the CLI prints on stdout, exit code 2.
+- `project-deploy-validate-succeeded.json`: the `sf project deploy validate
+  --json` success envelope. The installed `@salesforce/plugin-deploy-retrieve`
+  4.4.7 (`lib/commands/project/deploy/validate.js`) returns the same
+  `DeployResultFormatter` JSON as `sf project deploy report` plus `deployUrl`,
+  so this is `project-deploy-report-validated.json` with a placeholder
+  validation job id (`0Af000000000001AAA`) and `deployUrl: "<deploy-url>"`.
+- `project-deploy-validate-failed.json`: the error envelope of a validation
+  that failed. Written from the same source: the command throws
+  `error.FailedValidation` (name `FailedValidationError`, message "Failed to
+  validate the deployment (%s). Due To: …") with `data.deployId`, and the
+  envelope keys are the ones the captured `project-deploy-validate-no-org.json`
+  shows. The job id is a placeholder.
+- `project-deploy-start-dry-run-failed.json`: `sf project deploy start
+  --dry-run --test-level NoTestRun --json` for a check that failed on two
+  components (the smart deploy's sandbox check). Written from the installed
+  `@salesforce/plugin-deploy-retrieve` 4.4.7 source, because it needs an org:
+  `lib/commands/project/deploy/start.js` does not throw on a failed deploy; it
+  sets the exit code from the deploy status (`Failed` is 1,
+  `lib/utils/errorCodes.js`) and returns the `DeployResultFormatter` JSON
+  (`lib/formatters/deployResultFormatter.js`, normal verbosity: the whole
+  response plus `files`) with `zipSize`, `zipFileCount` and `deployUrl` added.
+  So the envelope has `status: 1`, the reason only in
+  `result.details.componentFailures` and `result.files`, and no top-level
+  `message`. The `files[].error` text with `(line:column)` follows
+  `@salesforce/source-deploy-retrieve` `lib/src/client/diagnosticUtil.js`. The
+  job id, the creator, the path and the URL are placeholders.
+- `project-deploy-start-dry-run-succeeded.json`: `sf project deploy start
+  --dry-run --test-level NoTestRun --post-destructive-changes … --json` for a
+  check that passed (the smart deploy's sandbox check). Written from the same
+  installed `@salesforce/plugin-deploy-retrieve` 4.4.7 source, because it needs
+  an org: `status: 0` and the `DeployResultFormatter` JSON of normal verbosity,
+  whose `files` holds every file response (`lib/formatters/deployResultFormatter.js`
+  `getJson`), sorted by type, then path (`fileResponseSortFn` in
+  `lib/utils/output.js`). Those are the rows of the "Validated Source" and
+  "Deleted Source" tables the same formatter prints without `--json`
+  (`displaySuccesses`, `displayDeletes`). The states (`Created`, `Changed`,
+  `Unchanged`, `Deleted`) and the `fullName`, `type`, `filePath` keys follow
+  `@salesforce/source-deploy-retrieve` `lib/src/client/types.d.ts`
+  (`FileResponseSuccess`) and `lib/src/client/deployMessages.js` (`getState`,
+  `createResponses`). No tests ran (`runTestsEnabled: false`). The job id, the
+  creator, the paths and the URL are placeholders.
+- `command-flags.json` also lists `project:deploy:quick` (captured with
+  `sf commands --json`), the command sfdt suggests after a validation, and
+  `project:deploy:report` (captured the same way), the command sfdt names for
+  the full detail of a failed validation.

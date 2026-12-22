@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, it, expect } from 'vitest';
 import {
   renderSummary,
@@ -182,10 +183,14 @@ describe('renderSummary — quality', () => {
     const raw = [
       'Running Code Analyzer...',
       JSON.stringify({
-        result: [
+        violations: [
           {
-            fileName: 'classes/A.cls',
-            violations: [{ line: 10, ruleName: 'ApexCRUDViolation', severity: 1, message: 'no CRUD check' }],
+            rule: 'ApexCRUDViolation',
+            engine: 'pmd',
+            severity: 1,
+            message: 'no CRUD check',
+            primaryLocationIndex: 0,
+            locations: [{ file: 'classes/A.cls', startLine: 10 }],
           },
         ],
       }),
@@ -225,38 +230,57 @@ describe('renderSummary — quality', () => {
 });
 
 describe('parseQualityOutput', () => {
-  it('parses the sf scanner JSON envelope and counts severities', () => {
-    const out = [
-      'noise',
-      JSON.stringify({
-        result: [
-          {
-            fileName: 'classes/A.cls',
-            violations: [
-              { line: 1, ruleName: 'R1', severity: 1, message: 'm1' },
-              { line: 2, rule: 'R2', severity: 3, message: 'm2' },
-            ],
-          },
-        ],
-      }),
-    ].join('\n');
-    const r = parseQualityOutput(out);
-    expect(r).not.toBeNull();
+  const fixture = readFileSync(
+    new URL('../../test/fixtures/code-analyzer-5.17.0/run-results.json', import.meta.url),
+    'utf8',
+  );
+
+  it('U172: reads the Code Analyzer v5 result (5.17.0 fixture), indented as code-analyzer.sh prints it', () => {
+    const r = parseQualityOutput(`Running Code Analyzer...\n${fixture}\nDone.`);
     expect(r?.status).toBe('FAIL');
-    expect(r?.summary).toEqual({ critical: 1, high: 0, medium: 1, low: 0 });
-    expect(r?.violations).toHaveLength(2);
-    expect(r?.violations?.[0]).toEqual({ file: 'classes/A.cls', line: 1, rule: 'R1', severity: 1, message: 'm1' });
+    expect(r?.summary).toEqual({ critical: 0, high: 2, medium: 0, low: 2 });
+    expect(r?.violations?.[0]).toEqual({
+      file: 'force-app/main/default/classes/InvoiceService.cls',
+      line: 12,
+      rule: 'ApexCRUDViolation',
+      severity: 2,
+      message: 'Validate CRUD permission before SOQL/DML operation or use user mode',
+    });
   });
 
-  it('parses a bare file array and reports PASS when violation-free', () => {
-    const out = JSON.stringify([{ fileName: 'classes/B.cls', violations: [] }]);
-    const r = parseQualityOutput(out);
-    expect(r?.status).toBe('PASS');
-    expect(r?.violations).toEqual([]);
+  it('U172: reads the v5 result on one line, uses the primary location, and reports PASS when violation-free', () => {
+    const one = JSON.stringify({
+      violations: [
+        {
+          rule: 'R1',
+          engine: 'pmd',
+          severity: 1,
+          message: 'm1',
+          primaryLocationIndex: 1,
+          locations: [{ file: 'classes/Other.cls', startLine: 3 }, { file: 'classes/A.cls', startLine: 7 }],
+        },
+      ],
+    });
+    expect(parseQualityOutput(`noise\n${one}`)?.violations).toEqual([
+      { file: 'classes/A.cls', line: 7, rule: 'R1', severity: 1, message: 'm1' },
+    ]);
+    const clean = parseQualityOutput(JSON.stringify({ violations: [], violationCounts: { total: 0 } }));
+    expect(clean?.status).toBe('PASS');
+  });
+
+  it('U172: no longer shapes the retired Code Analyzer v4 (sf scanner) result', () => {
+    const files = [{ fileName: 'classes/A.cls', violations: [{ line: 1, ruleName: 'R1', severity: 1, message: 'm1' }] }];
+    expect(parseQualityOutput(JSON.stringify({ result: files }))).toBeNull();
+    expect(parseQualityOutput(JSON.stringify(files))).toBeNull();
+  });
+
+  it('U092: the VS Code quality parser has no sf scanner (v4) code or comment left', () => {
+    const source = readFileSync(new URL('../src/lib/render-summary.ts', import.meta.url), 'utf8');
+    expect(source).not.toMatch(/sf scanner|fileName/);
   });
 
   it('maps the code-analyzer.sh skipped marker to SKIPPED with the reason', () => {
-    const out = '{"status":"skipped","reason":"sf code-analyzer not installed","result":[],"_sfdt_unavailable":"sf scanner plugin not installed."}';
+    const out = '{"status":"skipped","reason":"sf code-analyzer not installed","result":[],"_sfdt_unavailable":"sf code-analyzer not available."}';
     const r = parseQualityOutput(out);
     expect(r?.status).toBe('SKIPPED');
     expect(r?.unavailableMessage).toBe('sf code-analyzer not installed');

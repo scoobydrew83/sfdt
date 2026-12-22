@@ -1,0 +1,155 @@
+{
+  "status": 0,
+  "result": {
+    "checkOnly": true,
+    "completedDate": "2026-12-21T03:42:31.000Z",
+    "createdBy": "<scrubbed-createdBy>",
+    "createdByName": "<scrubbed-createdByName>",
+    "createdDate": "2026-12-21T03:42:30.000Z",
+    "details": {
+      "componentSuccesses": [
+        {
+          "changed": true,
+          "componentType": "ApexClass",
+          "created": false,
+          "createdDate": "2026-12-21T03:42:31.000Z",
+          "deleted": false,
+          "fileName": "classes/N1FixA.cls",
+          "fullName": "N1FixA",
+          "id": "<id>",
+          "success": true
+        },
+        {
+          "changed": false,
+          "componentType": "ApexClass",
+          "created": false,
+          "createdDate": "2026-12-21T03:42:31.000Z",
+          "deleted": false,
+          "fileName": "classes/N1FixB.cls",
+          "fullName": "N1FixB",
+          "id": "<id>",
+          "success": true
+        },
+        {
+          "changed": false,
+          "componentType": "ApexClass",
+          "created": false,
+          "createdDate": "2026-12-21T03:42:31.000Z",
+          "deleted": true,
+          "fileName": "destructiveChangesPost.xml",
+          "fullName": "OldHelper",
+          "id": "<id>",
+          "success": true
+        },
+        {
+          "changed": false,
+          "componentType": "CustomObject",
+          "created": true,
+          "createdDate": "2026-12-21T03:42:31.000Z",
+          "deleted": false,
+          "fileName": "objects/Example__c.object",
+          "fullName": "Example__c",
+          "id": "<id>",
+          "success": true
+        },
+        {
+          "changed": true,
+          "componentType": "",
+          "created": false,
+          "createdDate": "2026-12-21T03:42:31.000Z",
+          "deleted": false,
+          "fileName": "destructiveChangesPost.xml",
+          "fullName": "destructiveChangesPost.xml",
+          "success": true
+        },
+        {
+          "changed": true,
+          "componentType": "",
+          "created": false,
+          "createdDate": "2026-12-21T03:42:31.000Z",
+          "deleted": false,
+          "fileName": "package.xml",
+          "fullName": "package.xml",
+          "success": true
+        }
+      ],
+      "runTestResult": {
+        "numFailures": 0,
+        "numTestsRun": 0,
+        "totalTime": 0,
+        "codeCoverage": [],
+        "codeCoverageWarnings": [],
+        "failures": [],
+        "flowCoverage": [],
+        "flowCoverageWarnings": [],
+        "successes": []
+      },
+      "componentFailures": []
+    },
+    "done": true,
+    "id": "0Af000000000004AAA",
+    "ignoreWarnings": false,
+    "lastModifiedDate": "2026-12-21T03:42:31.000Z",
+    "numberComponentErrors": 0,
+    "numberComponentsDeployed": 4,
+    "numberComponentsTotal": 4,
+    "numberFiles": "8",
+    "numberTestErrors": 0,
+    "numberTestsCompleted": 0,
+    "numberTestsTotal": 0,
+    "rollbackOnError": true,
+    "runTestsEnabled": false,
+    "startDate": "2026-12-21T03:42:30.000Z",
+    "status": "Succeeded",
+    "success": true,
+    "zipSize": 1420,
+    "deployExtensionResults": [],
+    "files": [
+      {
+        "fullName": "N1FixA",
+        "type": "ApexClass",
+        "state": "Changed",
+        "filePath": "/example-project/force-app/main/default/classes/N1FixA.cls"
+      },
+      {
+        "fullName": "N1FixA",
+        "type": "ApexClass",
+        "state": "Changed",
+        "filePath": "/example-project/force-app/main/default/classes/N1FixA.cls-meta.xml"
+      },
+      {
+        "fullName": "N1FixB",
+        "type": "ApexClass",
+        "state": "Unchanged",
+        "filePath": "/example-project/force-app/main/default/classes/N1FixB.cls"
+      },
+      {
+        "fullName": "N1FixB",
+        "type": "ApexClass",
+        "state": "Unchanged",
+        "filePath": "/example-project/force-app/main/default/classes/N1FixB.cls-meta.xml"
+      },
+      {
+        "fullName": "OldHelper",
+        "type": "ApexClass",
+        "state": "Deleted",
+        "filePath": "/example-project/force-app/main/default/classes/OldHelper.cls"
+      },
+      {
+        "fullName": "OldHelper",
+        "type": "ApexClass",
+        "state": "Deleted",
+        "filePath": "/example-project/force-app/main/default/classes/OldHelper.cls-meta.xml"
+      },
+      {
+        "fullName": "Example__c",
+        "type": "CustomObject",
+        "state": "Created",
+        "filePath": "/example-project/force-app/main/default/objects/Example__c/Example__c.object-meta.xml"
+      }
+    ],
+    "zipFileCount": 8,
+    "deployUrl": "<deploy-url>"
+  },
+  "warnings": []
+}

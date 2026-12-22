@@ -213,6 +213,20 @@ describe('captureSfdt', () => {
     expect(env.SFDT_NON_INTERACTIVE).toBe('true');
   });
 
+  it('U171: never spawns through a shell on Windows, so an org alias or class name with & | > stays one argument', async () => {
+    const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+    Object.defineProperty(process, 'platform', { value: 'win32' });
+    try {
+      spawnMock.mockReturnValue(fakeChild('', '', 0));
+      await captureSfdt(['test', '--class-names', 'A&calc'], { cliPath: 'sfdt', org: 'dev|x' });
+      const [, argv, options] = spawnMock.mock.calls[0];
+      expect(options.shell).not.toBe(true);
+      expect(argv).toEqual(expect.arrayContaining(['A&calc', 'dev|x']));
+    } finally {
+      Object.defineProperty(process, 'platform', platform);
+    }
+  });
+
   it('appends --org via the shared buildArgs convention', async () => {
     spawnMock.mockReturnValue(fakeChild('', '', 0));
     await captureSfdt(['audit', 'all'], { org: 'dev' });

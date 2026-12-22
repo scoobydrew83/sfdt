@@ -1,0 +1,69 @@
+{
+  "status": 0,
+  "result": {
+    "ok": true,
+    "results": [
+      {
+        "name": "sf CLI",
+        "status": "ok",
+        "detail": "Present — @salesforce/cli/2.161.16 linux-x64 node-v22.23.5",
+        "group": "core"
+      },
+      {
+        "name": "sf: org auth show-access-token",
+        "status": "ok",
+        "detail": "Available.",
+        "group": "core"
+      },
+      {
+        "name": "sf: agent test run",
+        "status": "ok",
+        "detail": "Available.",
+        "group": "core"
+      },
+      {
+        "name": "sf: Code Analyzer v5",
+        "status": "ok",
+        "detail": "Plugin 5.17.0 (installs on first use).",
+        "group": "core"
+      },
+      {
+        "name": "node",
+        "status": "ok",
+        "detail": "v22.23.5 (satisfies >=22.15.0)",
+        "group": "core"
+      },
+      {
+        "name": "node (Salesforce CLI floor)",
+        "status": "ok",
+        "detail": "v22.23.5 meets the Salesforce CLI floor (22.20 (22 line) or 24.5 (24 line)).",
+        "group": "core"
+      },
+      {
+        "name": "git",
+        "status": "warn",
+        "detail": "Present (git version 2.43.0) but the current directory is not a git repository.",
+        "group": "core"
+      },
+      {
+        "name": "config",
+        "status": "warn",
+        "detail": "No .sfdt/ project found here — run `sfdt init` in your project root.",
+        "group": "core"
+      },
+      {
+        "name": "AI provider",
+        "status": "warn",
+        "detail": "Skipped — config could not be loaded.",
+        "group": "core"
+      },
+      {
+        "name": "org",
+        "status": "warn",
+        "detail": "No default org configured — set config.defaultOrg or pass --org <alias> to check connectivity.",
+        "group": "core"
+      }
+    ]
+  },
+  "warnings": []
+}

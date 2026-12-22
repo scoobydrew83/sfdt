@@ -3,6 +3,8 @@ import { runAiPrompt, providerSupportsAgenticTools } from './ai.js';
 import { AI_WRITE_ENV_VAR } from './config-trust.js';
 import { getPrompt } from './prompts.js';
 import { redactSensitiveData } from './audit-logger.js';
+import { clipDeployOutputForAi } from './smart-deploy-result.js';
+import { showControlCharsInOutput } from './control-chars.js';
 import { recordRun } from './run-history.js';
 import { mirrorTelemetry } from './harness-telemetry.js';
 
@@ -28,7 +30,9 @@ import { mirrorTelemetry } from './harness-telemetry.js';
  *   4. Re-validates via the caller's dry-run `validate()` each turn before any
  *      real deploy; the loop never deploys, it only edits + validates.
  *   5. The attacker-influenceable failure output is run through
- *      redactSensitiveData before being placed in the prompt.
+ *      redactSensitiveData before being placed in the prompt, and every control
+ *      character in it is made visible (showControlCharsInOutput): the prompt is
+ *      an argument of the AI CLI's command line, where a NUL fails the call.
  *
  * @param {object} params
  * @param {string} params.failureOutput - captured deploy/validate failure output.
@@ -85,7 +89,7 @@ export async function runFixLoop({ failureOutput, config, projectRoot, org, vali
   };
 
   for (let i = 1; i <= limit; i++) {
-    const redacted = String(redactSensitiveData(lastOutput) || '').slice(0, 12000);
+    const redacted = clipDeployOutputForAi(showControlCharsInOutput(redactSensitiveData(lastOutput) || ''));
     const prompt =
       `${basePrompt}\n\n` +
       `You MAY edit files in this repository to fix the failure, then stop. Make the smallest change ` +

@@ -53,7 +53,10 @@ export function parseTestRunLines(lines) {
   };
 }
 
-const isAnalyzerResult = (p) => !!p && (Array.isArray(p.violations) || Array.isArray(p.result) || Array.isArray(p));
+// The two shapes read: a Code Analyzer v5 result (`violations` array) and the
+// skipped marker scripts/quality/code-analyzer.sh prints when no scan ran.
+const isSkippedMarker = (p) => !!p && !Array.isArray(p) && (p.status === 'skipped' || !!p._sfdt_unavailable);
+const isAnalyzerResult = (p) => !!p && !Array.isArray(p) && (Array.isArray(p.violations) || isSkippedMarker(p));
 
 /**
  * Find the analyzer result in the script's output lines. Code Analyzer v5 writes
@@ -87,12 +90,11 @@ function findAnalyzerResult(lines) {
 }
 
 export function parseQualityLines(lines) {
-  // Accept three analyzer output shapes on stdout, on one line or indented:
+  // Accept two analyzer output shapes on stdout, on one line or indented:
   //   - Code Analyzer v5: `{ violations: [ { rule, engine, severity, message,
   //     primaryLocationIndex, locations: [{ file, startLine, … }] } ], … }`
-  //   - Code Analyzer v4 (legacy sf scanner): `{ result: [ { fileName,
-  //     violations: [{ line, ruleName, severity, message }] } ] }` or a bare array
   //   - skipped marker: `{ status: "skipped", result: [], _sfdt_unavailable }`
+  // Anything else, the retired v4 file-grouped result included, is no result.
   const raw = findAnalyzerResult(lines ?? []);
   // No result is not a clean scan: say the scan has no result, never PASS.
   if (!raw) {
@@ -104,34 +106,20 @@ export function parseQualityLines(lines) {
     };
   }
 
-  let violations;
-  if (Array.isArray(raw.violations)) {
-    // Code Analyzer v5 — flat violations, location in `locations[primaryLocationIndex]`.
-    violations = raw.violations.map((v) => {
-      const idx = Number.isInteger(v.primaryLocationIndex) ? v.primaryLocationIndex : 0;
-      const loc = (Array.isArray(v.locations) && (v.locations[idx] || v.locations[0])) || {};
-      return {
-        file: loc.file ?? '',
-        line: loc.startLine ?? 0,
-        rule: v.rule ?? '',
-        engine: v.engine ?? '',
-        severity: typeof v.severity === 'number' ? v.severity : 3,
-        message: v.message ?? '',
-      };
-    });
-  } else {
-    // Code Analyzer v4 / legacy — file-grouped violations.
-    const rawViolations = Array.isArray(raw.result) ? raw.result : Array.isArray(raw) ? raw : [];
-    violations = rawViolations.flatMap((file) =>
-      (file.violations ?? []).map((v) => ({
-        file: file.fileName ?? '',
-        line: v.line ?? 0,
-        rule: v.ruleName ?? v.rule ?? '',
-        severity: v.severity ?? 3,
-        message: v.message ?? '',
-      }))
-    );
-  }
+  // Code Analyzer v5 — flat violations, location in `locations[primaryLocationIndex]`.
+  // The skipped marker has none.
+  const violations = (Array.isArray(raw.violations) ? raw.violations : []).map((v) => {
+    const idx = Number.isInteger(v.primaryLocationIndex) ? v.primaryLocationIndex : 0;
+    const loc = (Array.isArray(v.locations) && (v.locations[idx] || v.locations[0])) || {};
+    return {
+      file: loc.file ?? '',
+      line: loc.startLine ?? 0,
+      rule: v.rule ?? '',
+      engine: v.engine ?? '',
+      severity: typeof v.severity === 'number' ? v.severity : 3,
+      message: v.message ?? '',
+    };
+  });
   const summary = violations.reduce(
     (acc, v) => {
       if (v.severity === 1) acc.critical++;
@@ -144,7 +132,7 @@ export function parseQualityLines(lines) {
   );
   // A skipped scan (scanner missing or crashed) must not read as a clean PASS
   // — the snapshot and its consumers (GUI, MCP) would report a scan that never ran.
-  const skipped = raw.status === 'skipped' || !!raw._sfdt_unavailable;
+  const skipped = isSkippedMarker(raw);
   const result = {
     status: skipped ? 'SKIPPED' : violations.length === 0 ? 'PASS' : 'FAIL',
     summary,

@@ -553,6 +553,28 @@ Or put this entry in the project's `.mcp.json`:
 }
 ```
 
+### VS Code (SFDT extension)
+
+The SFDT for Salesforce extension registers the server with VS Code's MCP server definition
+provider API (`contributes.mcpServerDefinitionProviders`, id `sfdt.mcpServer`), so chat in VS Code,
+and in editors built on it that support the API, lists **sfdt** without an `mcp.json` entry. The
+server is `sfdt mcp start` (the `sfdt.cliPath` setting, default `sfdt`).
+
+It is offered only for a Salesforce DX project: the first workspace folder when it holds
+`sfdx-project.json`, or the project that folder is inside (the nearest folder above it with
+`sfdx-project.json`, found the way the CLI finds it from the folder its commands run in). The
+server starts in that project and its definition sets `SFDT_MCP_PROJECT_ROOTS` to it, so it serves
+that project only: a `projectRoot` that names any other path, another checkout or a subfolder of
+the project alike, is refused (see
+[Pinning which projects a server will serve](#pinning-which-projects-a-server-will-serve)). With no
+folder open, or with the project only in a subfolder of the workspace folder (a monorepo, say), no
+server is offered; open the project folder itself. On Windows an npm-installed `sfdt` is started as
+`node` and the CLI's entry point, without a shell. Changing `sfdt.cliPath` or the workspace
+folders updates the definition, and so does creating or deleting an `sfdx-project.json` inside a
+workspace folder. The extension is told only about files inside the workspace folders, so when
+the workspace folder is inside the project and that project's `sfdx-project.json`, in a folder
+above it, is created or deleted, reload the window to update the definition.
+
 ### Cursor
 
 1. Open **Settings** -> **Features** -> **MCP**.

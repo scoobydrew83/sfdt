@@ -261,8 +261,9 @@ permissions cover Salesforce domains plus `http://127.0.0.1/*` for the bridge).
 - an **Org Health tree** and status bar fed by the snapshot files (§8);
 - **diagnostics**: quality snapshots are mapped into a `DiagnosticCollection`, so analyzer
   findings appear as squiggles in the editor;
-- **CodeLens**: "Run test class" on Apex `@isTest` classes and "Run agent test" on Agentforce
-  test specs;
+- **CodeLens**: "Run agent test" on Agentforce test definitions (`AiEvaluationDefinition` and
+  `AiTestingDefinition`), listed in `vscode/src/lib/codelens.ts`. Apex test classes get no lens:
+  the Salesforce Apex extension has its own, and `SFDT: Run This Test Class` stays in the palette;
 - an **embedded dashboard** webview wrapping the local `sfdt ui`.
 
 The invariant it keeps: **it reimplements no CLI logic** — it spawns the `sfdt` binary and reads

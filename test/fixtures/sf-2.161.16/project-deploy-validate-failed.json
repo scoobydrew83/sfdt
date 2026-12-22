@@ -1,0 +1,15 @@
+{
+  "name": "FailedValidationError",
+  "message": "Failed to validate the deployment (0Af000000000002AAA). Due To:\nN1FixATest.testA - System.AssertException: Assertion Failed",
+  "exitCode": 1,
+  "context": "DeployMetadataValidate",
+  "data": {
+    "deployId": "0Af000000000002AAA"
+  },
+  "stack": "<stack>",
+  "cause": "undefined",
+  "warnings": [],
+  "code": "FailedValidationError",
+  "status": 1,
+  "commandName": "DeployMetadataValidate"
+}

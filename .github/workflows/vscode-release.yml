@@ -1,12 +1,15 @@
 name: VS Code Extension Release
 
 # Publishes the SFDT for Salesforce VS Code extension (sfdt.sfdt-devtools) to the
-# VS Code Marketplace (and Open VSX, if a token is configured) when vscode/package.json
-# gets a version bump on main — mirroring the CLI's publish gate.
+# VS Code Marketplace and to Open VSX when vscode/package.json gets a version bump
+# on main — mirroring the CLI's publish gate. Open VSX is where VS Code forks
+# (Cursor, Windsurf, Agentforce Vibes IDE) install extensions from, so every
+# release goes to both registries.
 #
-# Required repository secrets:
-#   VSCE_PAT  — Azure DevOps PAT (scope: Marketplace → Manage) for the `sfdt` publisher. REQUIRED.
-#   OVSX_PAT  — Open VSX access token. OPTIONAL; the Open VSX step is skipped when unset.
+# Required repository secrets (both are checked before anything is published, so a
+# missing one fails the job instead of releasing to one registry only):
+#   VSCE_PAT  — Azure DevOps PAT (scope: Marketplace → Manage) for the `sfdt` publisher.
+#   OVSX_PAT  — Open VSX access token for the `sfdt` namespace.
 
 on:
   push:
@@ -60,6 +63,20 @@ jobs:
           fi
           echo "version=${CURR}" >> "$GITHUB_OUTPUT"
 
+      - name: Check publish tokens
+        if: steps.version.outputs.changed == 'true'
+        env:
+          VSCE_PAT: ${{ secrets.VSCE_PAT }}
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}
+        run: |
+          missing=""
+          [ -n "${VSCE_PAT}" ] || missing="${missing} VSCE_PAT"
+          [ -n "${OVSX_PAT}" ] || missing="${missing} OVSX_PAT"
+          if [ -n "${missing}" ]; then
+            echo "::error::Missing publish secret(s):${missing}. Every release goes to the VS Code Marketplace and Open VSX; nothing was published."
+            exit 1
+          fi
+
       - run: npm ci
         if: steps.version.outputs.changed == 'true'
 
@@ -76,17 +93,13 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: npx --yes @vscode/vsce publish --packagePath "vscode/sfdt-devtools-${VERSION}.vsix"
 
-      - name: Publish to Open VSX (optional)
+      - name: Publish to Open VSX
         if: steps.version.outputs.changed == 'true'
         env:
+          # ovsx reads the token from OVSX_PAT, so it never appears on the command line.
           OVSX_PAT: ${{ secrets.OVSX_PAT }}
           VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          if [ -z "${OVSX_PAT}" ]; then
-            echo "OVSX_PAT not set — skipping Open VSX publish."
-            exit 0
-          fi
-          npx --yes ovsx publish "vscode/sfdt-devtools-${VERSION}.vsix" -p "${OVSX_PAT}"
+        run: npx --yes ovsx publish "vscode/sfdt-devtools-${VERSION}.vsix"
 
       - name: Tag + GitHub release
         if: steps.version.outputs.changed == 'true'
@@ -102,4 +115,4 @@ jobs:
             "vscode/sfdt-devtools-${VERSION}.vsix" \
             --title "SFDT for Salesforce v${VERSION} - VS Code Extension" \
             --generate-notes \
-            --notes "Published to the VS Code Marketplace as sfdt.sfdt-devtools."
+            --notes "Published to the VS Code Marketplace and Open VSX as sfdt.sfdt-devtools."

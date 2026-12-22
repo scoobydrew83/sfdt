@@ -1,0 +1,143 @@
+{
+  "status": 0,
+  "result": {
+    "validation": true,
+    "ok": true,
+    "org": "dev",
+    "production": false,
+    "base": "main",
+    "head": "HEAD",
+    "noChanges": false,
+    "addCount": 2,
+    "delCount": 1,
+    "overwriteProtected": 0,
+    "unmapped": 0,
+    "testLevel": "NoTestRun",
+    "tests": [],
+    "testReason": "no impacting metadata changed",
+    "sfCommand": [
+      "project",
+      "deploy",
+      "start",
+      "--dry-run",
+      "--manifest",
+      "/tmp/sfdt-smart-x/package.xml",
+      "--target-org",
+      "dev",
+      "--test-level",
+      "NoTestRun",
+      "--post-destructive-changes",
+      "/tmp/sfdt-smart-x/destructiveChanges.xml",
+      "--json"
+    ],
+    "jobId": "0Af000000000004AAA",
+    "sfStatus": "Succeeded",
+    "failure": null,
+    "details": {
+      "errorMessage": null,
+      "files": [
+        {
+          "state": "Changed",
+          "type": "ApexClass",
+          "name": "N1FixA",
+          "path": "/example-project/force-app/main/default/classes/N1FixA.cls"
+        },
+        {
+          "state": "Changed",
+          "type": "ApexClass",
+          "name": "N1FixA",
+          "path": "/example-project/force-app/main/default/classes/N1FixA.cls-meta.xml"
+        },
+        {
+          "state": "Unchanged",
+          "type": "ApexClass",
+          "name": "N1FixB",
+          "path": "/example-project/force-app/main/default/classes/N1FixB.cls"
+        },
+        {
+          "state": "Unchanged",
+          "type": "ApexClass",
+          "name": "N1FixB",
+          "path": "/example-project/force-app/main/default/classes/N1FixB.cls-meta.xml"
+        },
+        {
+          "state": "Deleted",
+          "type": "ApexClass",
+          "name": "OldHelper",
+          "path": "/example-project/force-app/main/default/classes/OldHelper.cls"
+        },
+        {
+          "state": "Deleted",
+          "type": "ApexClass",
+          "name": "OldHelper",
+          "path": "/example-project/force-app/main/default/classes/OldHelper.cls-meta.xml"
+        },
+        {
+          "state": "Created",
+          "type": "CustomObject",
+          "name": "Example__c",
+          "path": "/example-project/force-app/main/default/objects/Example__c/Example__c.object-meta.xml"
+        }
+      ],
+      "componentFailures": [],
+      "testFailures": [],
+      "coverageWarnings": [],
+      "tests": null,
+      "operations": [],
+      "notifications": [],
+      "extensions": [],
+      "warnings": [],
+      "actions": [],
+      "deployUrl": "<deploy-url>"
+    },
+    "report": [
+      {
+        "level": "info",
+        "text": "Validated Source [5]:"
+      },
+      {
+        "level": "info",
+        "text": "  Changed ApexClass N1FixA (force-app/main/default/classes/N1FixA.cls)"
+      },
+      {
+        "level": "info",
+        "text": "  Changed ApexClass N1FixA (force-app/main/default/classes/N1FixA.cls-meta.xml)"
+      },
+      {
+        "level": "info",
+        "text": "  Unchanged ApexClass N1FixB (force-app/main/default/classes/N1FixB.cls)"
+      },
+      {
+        "level": "info",
+        "text": "  Unchanged ApexClass N1FixB (force-app/main/default/classes/N1FixB.cls-meta.xml)"
+      },
+      {
+        "level": "info",
+        "text": "  Created CustomObject Example__c (force-app/main/default/objects/Example__c/Example__c.object-meta.xml)"
+      },
+      {
+        "level": "info",
+        "text": "Deleted Source [2]:"
+      },
+      {
+        "level": "info",
+        "text": "  ApexClass OldHelper (force-app/main/default/classes/OldHelper.cls)"
+      },
+      {
+        "level": "info",
+        "text": "  ApexClass OldHelper (force-app/main/default/classes/OldHelper.cls-meta.xml)"
+      },
+      {
+        "level": "info",
+        "text": "Deploy URL: <deploy-url>"
+      }
+    ],
+    "quickDeploy": {
+      "eligible": false,
+      "reason": "quick deploy is for production orgs; deploy to a sandbox with sfdt deploy --smart",
+      "args": null,
+      "command": null
+    }
+  },
+  "warnings": []
+}
