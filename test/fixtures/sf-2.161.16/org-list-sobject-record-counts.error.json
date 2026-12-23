@@ -1,0 +1,12 @@
+{
+  "name": "NamedOrgNotFoundError",
+  "message": "Parsing --target-org \n\tNo authorization information found for <org-alias>.\nSee more help with --help",
+  "exitCode": 2,
+  "context": "LimitsRecordCountsDisplayCommand",
+  "stack": "<stack trace removed>",
+  "cause": "undefined",
+  "warnings": [],
+  "code": "NamedOrgNotFoundError",
+  "status": 2,
+  "commandName": "LimitsRecordCountsDisplayCommand"
+}

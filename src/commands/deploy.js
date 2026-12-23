@@ -4,10 +4,21 @@ import { execa } from 'execa';
 import { loadConfig } from '../lib/config.js';
 import { runScript } from '../lib/script-runner.js';
 import { readDryRunEnv } from '../lib/dry-run-env.js';
-import { print } from '../lib/output.js';
+import { print, emitJson, emitJsonError, withConsoleOnStderr } from '../lib/output.js';
 import { resolveExitCode } from '../lib/exit-codes.js';
+import { showControlCharsInOutput } from '../lib/control-chars.js';
 import { writeRawLog } from '../lib/log-writer.js';
+import { runDeploy, deployExitCode, deployFailureText } from '../lib/deploy-run.js';
 import { prepareSmartDeploy, buildSmartDeployArgs } from '../lib/smart-deploy.js';
+import {
+  smartDeployOutcome,
+  sfDeployFailureReason,
+  sfMessageLines,
+  smartDeployDetailLines,
+  smartInertFlagsWarning,
+  clipDeployOutputForAi,
+  aiStepFailureWarning,
+} from '../lib/smart-deploy-result.js';
 import { isAiAvailable, runAiPrompt } from '../lib/ai.js';
 import { getPrompt } from '../lib/prompts.js';
 import { runFixLoop } from '../lib/agent-loop.js';
@@ -16,17 +27,36 @@ import { renderDeploySummary, saveSummarySnapshot } from '../lib/pr-summary.js';
 import { dispatch, notificationsConfigured } from '../lib/notifier.js';
 import { isProductionOrg } from '../lib/org-facts.js';
 import { resolveOverwriteGuardMode, runOverwriteGuard, recordDeploySync } from '../lib/overwrite-guard.js';
+import {
+  fetchDeployResult,
+  deployJobRecord,
+  evaluateAdvisoryGate,
+  followJobAdvice,
+  deployOutcome,
+  formatAdvisoriesMarkdown,
+  formatAdvisoriesText,
+  formatGateFailureText,
+} from '../lib/deploy-advisories.js';
 import { DEPRECATION_NOTICES } from '../lib/deprecations.js';
 
-async function runPreflight(config, { dryRun } = {}) {
+async function runPreflight(config, { dryRun, json } = {}) {
   print.info('Running preflight checks...');
   const preflightEnv = {};
   if (config.deployment?.preflight?.strict) preflightEnv.SFDT_PREFLIGHT_STRICT = 'true';
-  await runScript('ops/preflight.sh', config, {
-    cwd: config._projectRoot,
-    env: preflightEnv,
-    dryRun,
-  });
+  // With --json the script's output goes to stderr: stdout holds only the envelope.
+  const replay = (out) => json && out && process.stderr.write(String(out).replace(/\n?$/, '\n'));
+  try {
+    const res = await runScript('ops/preflight.sh', config, {
+      cwd: config._projectRoot,
+      env: preflightEnv,
+      dryRun,
+      captureStdout: !!json,
+    });
+    replay(res?.stdout);
+  } catch (err) {
+    replay(err.stdout);
+    throw err;
+  }
   if (!dryRun) print.success('Preflight passed.');
 }
 
@@ -42,7 +72,16 @@ async function detectIsProd(org, config, options) {
   return isProductionOrg(org);
 }
 
-async function runSmartDeploy(config, options) {
+/**
+ * Run a smart deploy (or its validation) and return its outcome.
+ *
+ * @param {object} config
+ * @param {object} options the command's options
+ * @param {{ warnings?: string[] }} [collect] `warnings` takes each warning that is
+ *   about the run and not about the deploy (a failed AI step of `--ai-fix`): a
+ *   `--json` run carries them in its envelope.
+ */
+async function runSmartDeploy(config, options, { warnings = [] } = {}) {
   const projectRoot = config._projectRoot;
   const org = options.org || config.defaultOrg;
   if (!org) {
@@ -53,11 +92,15 @@ async function runSmartDeploy(config, options) {
 
   if (!options.skipPreflight) {
     try {
-      await runPreflight(config, { dryRun: options.dryRun });
+      await runPreflight(config, { dryRun: options.dryRun, json: options.json });
     } catch (prefErr) {
-      print.error(`Preflight failed — aborting deploy: ${prefErr.message}`);
+      // Cleaned (showControlCharsInOutput). The message holds none of the script's
+      // output: runScript captures no stderr here (the script writes to the terminal),
+      // so a script that exits non-zero gives `Script "<path>" exited with code N`.
+      const why = showControlCharsInOutput(prefErr.message);
+      print.error(`Preflight failed — aborting deploy: ${why}`);
       process.exitCode = resolveExitCode(prefErr);
-      return;
+      return { ok: false, org, failure: `Preflight failed: ${why}` };
     }
   }
 
@@ -76,10 +119,11 @@ async function runSmartDeploy(config, options) {
     noOverwriteManifest: options.overwriteManifest,
   });
 
+  const outcome = (fields) => smartDeployOutcome({ options, org, isProd, base, head, prep, ...fields });
   try {
     if (prep.addCount === 0 && prep.delCount === 0) {
       print.warning('No metadata changes detected between refs — nothing to deploy.');
-      return;
+      return outcome({ ok: true });
     }
 
     print.info(`Delta: ${prep.addCount} additive, ${prep.delCount} destructive component(s).`);
@@ -90,7 +134,7 @@ async function runSmartDeploy(config, options) {
     const guard = await runOverwriteGuard({ config, org, prep, options });
     if (guard.blocked) {
       process.exitCode = 1;
-      return;
+      return outcome({ ok: false, failure: 'Overwrite guard (block): deploy stopped, nothing was deployed.' });
     }
 
     // Optional AI dependency cleanup (reuses the manifest-dependency prompt).
@@ -109,24 +153,49 @@ async function runSmartDeploy(config, options) {
 
     const buildCmd = (checkOnly) => buildSmartDeployArgs(prep, org, { checkOnly });
 
-    const cmd = buildCmd(!!options.dryRun);
-    // Capture output (instead of inheriting stdio) when --ai-fix is set, so the
-    // failure text can be fed to the analysis/auto-fix path; still echo it.
-    const useCapture = !!options.aiFix;
+    // Deploy advisories are read only when something uses them, and from the
+    // job this run starts (the machine-wide "most recent" job may be another
+    // project's or org's), so only then is the job id needed.
+    const failOn = config.deployment?.advisories?.failOn ?? [];
+    const readAdvisories = !!(options.prComment || options.notify || failOn.length);
+    // --ai-fix: keep the failure text for the analysis/auto-fix path.
+    const capture = !!options.aiFix;
 
-    print.info(`Running: sf ${cmd.join(' ')}`);
-    let deployOk = false;
-    try {
-      const res = await execa('sf', cmd, useCapture ? { all: true } : { stdio: 'inherit' });
-      if (useCapture && res.all) console.log(res.all);
-      deployOk = true;
+    // A validation (and any --json run) asks sf for JSON, so the job id comes from
+    // its result, not from its printed lines (see deploy-run.js).
+    const run = await runDeploy(buildCmd(!!options.dryRun), { needJobId: readAdvisories, capture, json: !!options.json });
+    const { ok: deployOk, sf } = run;
+    // What sf reported (the files, failures, test results, warnings, the deploy URL), as lines.
+    const sfLines = (ok) =>
+      smartDeployDetailLines({
+        details: sf?.details ?? null,
+        validation: !!options.dryRun,
+        ok,
+        sfStatus: sf?.sfStatus ?? null,
+        jobId: sf?.jobId ?? null,
+        org,
+      });
+    if (deployOk) {
       print.success(options.dryRun ? 'Validation succeeded — no changes applied.' : 'Smart deploy completed successfully.');
+      printLines(sfLines(true));
+      // Never after a validation: nothing reached the org, so there is no sync to record.
       if (!options.dryRun && guard.mode !== 'off') await recordDeploySync({ config, org, prep });
-    } catch (deployErr) {
-      if (useCapture && deployErr.all) console.log(deployErr.all);
+    } else {
       print.error('Smart deploy failed.');
+      // sf's message first, then what else it reported: cleaned lines, both.
+      const lines = [...sfMessageLines(sf), ...sfLines(false)];
+      printLines(lines);
       if (options.aiFix) {
-        const failureOutput = deployErr.all || deployErr.stderr || deployErr.stdout || deployErr.message;
+        // What the AI reads is cleaned text (showControlCharsInOutput: the lines kept,
+        // colour codes dropped, every other control character in a visible form). When sf
+        // was asked for JSON, the first of these that is not empty: the lines printed above
+        // followed by sf's stderr, sf's stdout, the error message. When sf printed for
+        // people, its output with the failures first. The text becomes an argument of the
+        // AI CLI's command line, and a NUL in an argument fails the call.
+        const sfReport = lines.map((l) => l.text).join('\n');
+        const failureOutput = run.json
+          ? showControlCharsInOutput([sfReport, run.stderr].filter(Boolean).join('\n') || run.stdout || run.error?.message)
+          : deployFailureText(run);
         // Try the bounded write-capable auto-fix loop first (off unless
         // SFDT_ALLOW_AI_WRITE=1 in the operator's environment, plus an agentic
         // provider — the grant cannot come from the committed config file). It
@@ -134,29 +203,81 @@ async function runSmartDeploy(config, options) {
         const validate = async () => {
           try {
             const r = await execa('sf', buildCmd(true), { all: true });
-            return { ok: true, output: r.all };
+            return { ok: true, output: showControlCharsInOutput(r.all) };
           } catch (e) {
-            return { ok: false, output: e.all || e.stderr || e.message };
+            return { ok: false, output: deployFailureText({ all: e.all, stdout: e.stdout, stderr: e.stderr, error: e }) };
           }
         };
-        const loop = await runFixLoop({
-          failureOutput,
-          config,
-          projectRoot,
-          org,
-          validate,
-          maxTurns: options.maxTurns ? Number(options.maxTurns) : undefined,
-        });
-        if (!loop.ran) {
-          // Auto-fix not eligible — fall back to a read-only explanation.
-          await explainDeployFailure(config, deployErr, { projectRoot, org, agent: options.agent });
-        } else if (loop.fixed) {
-          print.success(`AI agent resolved the errors in ${loop.turns.length} turn(s); validation now passes. Review the changes, then re-run the deploy.`);
-        } else {
-          print.warning(`AI agent could not fix the errors within ${loop.turns.length} turn(s) — review the changes it made.`);
+        // The AI step explains or repairs; it does not decide how the deploy went.
+        // An error in it is one line, and the outcome and the exit code stay the deploy's.
+        try {
+          const loop = await runFixLoop({
+            failureOutput,
+            config,
+            projectRoot,
+            org,
+            validate,
+            maxTurns: options.maxTurns ? Number(options.maxTurns) : undefined,
+          });
+          if (!loop.ran) {
+            // Auto-fix not eligible — fall back to a read-only explanation.
+            await explainDeployFailure(config, run.error, { projectRoot, org, agent: options.agent, output: failureOutput });
+          } else if (loop.fixed) {
+            print.success(`AI agent resolved the errors in ${loop.turns.length} turn(s); validation now passes. Review the changes, then re-run the deploy.`);
+          } else {
+            print.warning(`AI agent could not fix the errors within ${loop.turns.length} turn(s) — review the changes it made.`);
+          }
+        } catch (aiErr) {
+          const warning = aiStepFailureWarning(aiErr);
+          print.warning(warning);
+          warnings.push(warning);
         }
       }
-      process.exitCode = resolveExitCode(deployErr);
+      process.exitCode = deployExitCode(run, { capture });
+    }
+
+    // Deploy advisories (DeployNotification, e.g. ApexApiVersionRetirement):
+    // read from this run's own job (`sf project deploy report --job-id`) only
+    // when something uses them. A configured gate (deployment.advisories.failOn)
+    // fails on a report it cannot read, and when sf gave no job id.
+    let read = null;
+    let gate = null;
+    if (readAdvisories) {
+      read = await fetchDeployResult(run.jobId, org);
+      const follow = followJobAdvice({
+        jobId: run.jobId, unfinished: read.unfinished, message: sf?.message, validation: !!options.dryRun, deletions: !!prep.destructivePath,
+      });
+      if (follow) {
+        print.warning(follow);
+        warnings.push(follow);
+      }
+      gate = evaluateAdvisoryGate(read, failOn);
+      if (gate.message) gate.message = showControlCharsInOutput(gate.message);
+      if (gate.failed) {
+        print.error(gate.message);
+        process.exitCode = process.exitCode || 1;
+      } else if (gate.message) {
+        print.warning(gate.message);
+        warnings.push(gate.message);
+      }
+    }
+    const advisories = gate?.advisories ?? [];
+    const unread = !!gate && !gate.readable;
+    // The reported outcome agrees with the exit status: a failed gate makes it
+    // a failure, while `salesforceOk` keeps "Salesforce completed it" apart.
+    const gated = deployOutcome(deployOk, gate);
+
+    const result = outcome({
+      ok: deployOk,
+      sfArgs: run.args,
+      sf,
+      failure: deployOk ? null : sfDeployFailureReason(sf) || 'Smart deploy failed.',
+      advisories: gate,
+      gated,
+    });
+    if (result.jobId) print.info(`${options.dryRun ? 'Validation' : 'Deploy'} job: ${result.jobId}`);
+    if (result.quickDeploy.eligible) {
+      print.info(`To deploy this validated job without running its tests again: ${result.quickDeploy.command}`);
     }
 
     // Optional lifecycle notification: push the outcome through the same
@@ -165,12 +286,16 @@ async function runSmartDeploy(config, options) {
       if (!notificationsConfigured(config)) {
         print.warning('--notify requested but no notification channels are configured — see `sfdt notify --help`.');
       } else {
-        const event = deployOk ? 'deploy-success' : 'deploy-failure';
+        const event = gated.ok ? 'deploy-success' : 'deploy-failure';
         const verb = options.dryRun ? 'Validation (check-only)' : 'Smart deploy';
         const ctx = {
           org,
           projectName: config.projectName,
-          message: `${verb} of delta ${base}...${head}: ${prep.addCount} additive, ${prep.delCount} destructive component(s), test level ${prep.testLevel}.`,
+          message: [
+            `${verb} of delta ${base}...${head}: ${prep.addCount} additive, ${prep.delCount} destructive component(s), test level ${prep.testLevel}.`,
+            formatGateFailureText(gated, { validation: !!options.dryRun }),
+            formatAdvisoriesText(advisories, { unread }),
+          ].filter(Boolean).join(' '),
         };
         const results = await dispatch(event, ctx, config).catch((e) => {
           print.warning(`Notification dispatch failed: ${e.message}`);
@@ -185,8 +310,12 @@ async function runSmartDeploy(config, options) {
     // optionally decorate the PR with it: one sticky comment, updated per run.
     const summary = {
       validation: !!options.dryRun,
-      ok: deployOk,
+      ok: gated.ok,
+      salesforceOk: gated.salesforceOk,
+      advisoryGate: gated.advisoryGate,
       org,
+      // The job `sfdt preflight` gates on, its org, and the advisories read here.
+      ...(await deployJobRecord(config, { read, jobId: run.jobId, org })),
       base,
       head,
       addCount: prep.addCount,
@@ -197,14 +326,39 @@ async function runSmartDeploy(config, options) {
     };
     await saveSummarySnapshot(config, 'deploy', summary);
     if (options.prComment) {
-      const res = await postHostComment(renderDeploySummary(summary), { cwd: projectRoot, stickyKey: 'deploy' });
+      // Deploy advisories ride in the same sticky comment, after the summary.
+      const advisoryMd = advisories.length || unread ? `\n\n${formatAdvisoriesMarkdown(advisories, { blocking: gate.blocking, unread })}` : '';
+      const res = await postHostComment(`${renderDeploySummary(summary)}${advisoryMd}`, { cwd: projectRoot, stickyKey: 'deploy' });
       if (res.ok) print.info(`${res.action === 'updated' ? 'Updated' : 'Posted'} the deploy result on the PR.`);
-      else print.warning(`Could not post PR comment: ${res.error}`);
+      else print.warning(`Could not post PR comment: ${showControlCharsInOutput(res.error)}`);
     }
+    return result;
   } finally {
     // Clean up the temp manifest dir.
     if (prep.tmpDir) await fs.remove(prep.tmpDir).catch(() => {});
   }
+}
+
+/** Print the lines sfMessageLines and smartDeployDetailLines built, each at its own level. */
+function printLines(lines) {
+  for (const { level, text } of lines) print[level](text);
+}
+
+/**
+ * Emit the `sfdt deploy --smart --json` envelope: the outcome as `result`, or, when
+ * it did not pass, an error envelope that keeps the outcome in `data`. The exit
+ * code is the one the run already resolved (process.exitCode), not one guessed
+ * again from the message. (A validation resolves the same code without --json. A
+ * real deploy without --json and --ai-fix captures no sf output, so deployExitCode
+ * has less to read there: when sf started no job it can give 1 where this run gives 3.)
+ */
+function emitSmartDeployJson(outcome, exitCode, warnings = []) {
+  if (outcome?.ok) {
+    emitJson(outcome, { warnings });
+    return;
+  }
+  const err = new Error(outcome?.failure || 'Smart deploy failed.');
+  emitJsonError(err, { data: outcome, exitCode: exitCode || undefined, warnings });
 }
 
 /**
@@ -213,15 +367,18 @@ async function runSmartDeploy(config, options) {
  * beyond the captured output (the agentic CLI providers can read the repo).
  * Placeholder-safe when AI is unavailable.
  */
-async function explainDeployFailure(config, deployErr, { projectRoot, org, agent } = {}) {
+async function explainDeployFailure(config, deployErr, { projectRoot, org, agent, output: given } = {}) {
   if (!config.features?.ai || !(await isAiAvailable(config))) {
     print.info('AI features unavailable — skipping deploy-error explanation.');
     return;
   }
-  const output = [deployErr.stdout, deployErr.stderr, deployErr.shortMessage, deployErr.message]
-    .filter(Boolean)
-    .join('\n')
-    .slice(0, 12000);
+  // The prompt takes the output with its control characters shown (it is an argument
+  // of the AI CLI's command line), and of a long one the first part: it says how much it left out.
+  const output = clipDeployOutputForAi(
+    showControlCharsInOutput(
+      given || [deployErr.stdout, deployErr.stderr, deployErr.shortMessage, deployErr.message].filter(Boolean).join('\n'),
+    ),
+  );
   const prompt = await getPrompt('deploy-error', config._configDir);
   print.header('AI Deploy-Error Analysis');
   await runAiPrompt(`${prompt}\n\nTARGET ORG: ${org}\n\nDEPLOYMENT OUTPUT:\n${output}`, {
@@ -256,7 +413,13 @@ export function registerDeployCommand(program) {
     .option('--tag', 'Tag the release in git (v<version>) after a successful deploy (standard manifest deploy only)')
     .option('--create-pr', 'Create a PR from the current branch to the default branch (via gh) after a successful deploy (standard manifest deploy only)')
     .option('--notify', 'Send the deploy success/failure notification through the configured channels (smart and standard manifest deploys)')
+    .option('--json', 'With --smart: print the outcome (delta, test level, production flag, validation job id, quick-deploy command) as one JSON envelope on stdout')
     .action(async (options) => {
+      if (options.json) {
+        // Progress lines go to stderr; stdout carries the one envelope.
+        await withConsoleOnStderr(() => runSmartDeployJson(options));
+        return;
+      }
       let validateOnly = false;
       try {
         // Read SFDT_DRY_RUN first, by the one rule (true/1/yes, false/0/no): a value
@@ -276,13 +439,8 @@ export function registerDeployCommand(program) {
         }
 
         if (options.smart) {
-          const inertFlags = [
-            options.tag && '--tag',
-            options.createPr && '--create-pr',
-          ].filter(Boolean);
-          if (inertFlags.length) {
-            print.warning(`${inertFlags.join(', ')} only appl${inertFlags.length === 1 ? 'ies' : 'y'} to the standard manifest deploy — ignored with --smart.`);
-          }
+          const inertWarning = smartInertFlagsWarning(options);
+          if (inertWarning) print.warning(inertWarning);
           await runSmartDeploy(config, envDryRun ? { ...options, dryRun: true } : options);
           return;
         }
@@ -358,14 +516,40 @@ export function registerDeployCommand(program) {
 
         print.success(options.dryRun ? 'Dry-run complete — no changes made.' : 'Deployment completed successfully.');
       } catch (err) {
+        // On the smart path the message can be what a child process wrote (git, the AI CLI).
+        const message = options.smart ? showControlCharsInOutput(err?.message) : err.message;
         print.error(
-          err?.code === 'SFDT_DRY_RUN_INVALID'
-            ? err.message
-            : `${validateOnly ? 'Validation' : 'Deployment'} failed: ${err.message}`,
+          err?.code === 'SFDT_DRY_RUN_INVALID' ? err.message : `${validateOnly ? 'Validation' : 'Deployment'} failed: ${message}`,
         );
         process.exitCode = resolveExitCode(err);
       }
     });
+}
+
+/** `sfdt deploy --smart --json`: the same run as `--smart`, reported as one envelope. */
+async function runSmartDeployJson(options) {
+  // The warning a run without --json prints goes into the envelope's `warnings`.
+  const inertWarning = options.smart ? smartInertFlagsWarning(options) : null;
+  const warnings = inertWarning ? [inertWarning] : [];
+  try {
+    if (!options.smart) throw new Error('--json is supported with --smart only.');
+    // Without --agent the AI CLI runs interactively on this terminal, and would
+    // write beside the one envelope on stdout.
+    if ((options.aiFix || options.aiDeps) && !options.agent) {
+      throw new Error('--json with --ai-fix or --ai-deps needs --agent, so the AI runs non-interactively and stdout keeps only the envelope.');
+    }
+    const envDryRun = readDryRunEnv() && !options.dryRun;
+    const config = await loadConfig();
+    // Printed too, for the person watching: with --json that is stderr.
+    if (inertWarning) print.warning(inertWarning);
+    const opts = envDryRun ? { ...options, dryRun: true } : options;
+    // A warning about the run itself (a failed AI step) joins them.
+    const result = await runSmartDeploy(config, opts, { warnings });
+    emitSmartDeployJson(result, process.exitCode, warnings);
+  } catch (err) {
+    if (warnings.length) emitJsonError(err, { warnings });
+    else emitJsonError(err);
+  }
 }
 
 // Exported for reuse/testing.

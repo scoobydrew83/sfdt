@@ -95,6 +95,15 @@ describe('fetchOrgApiVersions', () => {
     expect(org.degraded).toEqual([]);
   });
 
+  it('U119: carries aheadOfCalendar so an org of unknown kind is not shown as a preview', async () => {
+    detectOrgRelease.mockResolvedValue({ release: "Spring '27", apiVersion: 69, preview: false, aheadOfCalendar: true });
+    query.mockResolvedValue([]);
+    const org = await fetchOrgApiVersions('dev');
+    expect(org).toMatchObject({ preview: false, aheadOfCalendar: true });
+    const report = buildReport({ components: [], sourceApiVersion: null }, org);
+    expect(report.org).toMatchObject({ preview: false, aheadOfCalendar: true });
+  });
+
   it('degrades per type — a Flow failure still returns Apex results', async () => {
     detectOrgRelease.mockResolvedValue(null);
     query.mockImplementation(async (org, soql) => {
@@ -149,6 +158,16 @@ describe('buildReport', () => {
       { version: '66', count: 1 },
     ]);
     expect(r.local.byType.Flow.histogram).toEqual([{ version: 'unspecified', count: 1 }]);
+  });
+
+  it("U102: by default flags what Salesforce's AvoidOldSalesforceApiVersions flags: the org max minus nine and older", () => {
+    // Code Analyzer's regex engine (0.41.0, plugin.js createAvoidOldSalesforceApiVersionsRule)
+    // flags versions <= the release of three years ago: with GA 68 that is 59.0 and older.
+    const comps = [59, 60, 68].map((v) => ({ type: 'ApexClass', name: `V${v}`, apiVersion: v, file: `v${v}` }));
+    const org = { ceiling: 68, release: "Winter '27", preview: false, byType: { ApexClass: [] }, degraded: [] };
+    const r = buildReport({ sourceApiVersion: '68.0', components: comps }, org);
+    expect(r.thresholds.effectiveFloor).toBe(60);
+    expect(r.local.outliers.map((o) => [o.name, o.reason])).toEqual([['V59', 'behind-ceiling']]);
   });
 
   it('org mode: warnBehind raises the floor and tags behind-ceiling', () => {

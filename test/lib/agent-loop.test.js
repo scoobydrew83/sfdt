@@ -71,6 +71,41 @@ describe('runFixLoop gating', () => {
 });
 
 describe('runFixLoop iteration', () => {
+  it('U006: a long deploy output is cut for the prompt, with a last line that says how much was left out', async () => {
+    const validate = vi.fn().mockResolvedValueOnce({ ok: true, output: '' });
+    const failureOutput = `Component failures [900]:\n${'  ApexClass Example: Variable does not exist: missingValue (line 3:16)\n'.repeat(900)}`;
+    expect(failureOutput.length).toBeGreaterThan(12000);
+
+    await runFixLoop({ failureOutput, config: baseConfig, projectRoot: '/p', org: 'dev', validate });
+
+    const [prompt] = runAiPrompt.mock.calls[0];
+    expect(prompt).toContain('Component failures [900]:');
+    expect(prompt.endsWith(`[${failureOutput.length - 12000} more characters of the deploy output are not included]`)).toBe(true);
+  });
+
+  it('U006: a short deploy output is given whole, with no such line', async () => {
+    const validate = vi.fn().mockResolvedValueOnce({ ok: true, output: '' });
+    await runFixLoop({ failureOutput: 'boom', config: baseConfig, projectRoot: '/p', org: 'dev', validate });
+    expect(runAiPrompt.mock.calls[0][0].endsWith('DEPLOYMENT OUTPUT:\nboom')).toBe(true);
+  });
+
+  it("U006: the prompt of every turn holds sf's text with its control characters shown, a NUL included", async () => {
+    // The prompt is an argument of the AI CLI's command line: a NUL in it makes the call fail.
+    const raw = (n) => `turn ${n}: odd\u0000name \u001b[2J\u001b]0;owned\u0007 \u202egnp.exe\r\n\u001b[31mError\u001b[39m\u009b2J`;
+    const shown = (n) => `turn ${n}: odd\\x00name \\x1b[2J\\x1b]0;owned\\x07 \\u202egnp.exe\nError\\x9b2J`;
+    const validate = vi.fn().mockResolvedValueOnce({ ok: false, output: raw(2) }).mockResolvedValueOnce({ ok: true, output: '' });
+
+    await runFixLoop({ failureOutput: raw(1), config: baseConfig, projectRoot: '/p', org: 'dev', validate });
+
+    const prompts = runAiPrompt.mock.calls.map(([prompt]) => prompt);
+    expect(prompts).toHaveLength(2);
+    for (const [i, prompt] of prompts.entries()) {
+      expect(prompt.endsWith(`DEPLOYMENT OUTPUT:\n${shown(i + 1)}`)).toBe(true);
+      // No control character but the line breaks between lines.
+      expect(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/.test(prompt), JSON.stringify(prompt)).toBe(false);
+    }
+  });
+
   it('stops as soon as validation passes', async () => {
     const validate = vi.fn().mockResolvedValueOnce({ ok: true, output: '' });
     const r = await runFixLoop({ failureOutput: 'boom', config: baseConfig, projectRoot: '/p', org: 'dev', validate });

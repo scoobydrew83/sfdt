@@ -52,6 +52,33 @@ describe('renderers', () => {
       .toMatch(/^### SFDT Smart Deploy: passed/m);
   });
 
+  it('G03: a saved summary whose advisory gate failed after Salesforce completed is not "passed" and says what happened', () => {
+    const base = { org: 'prod', base: 'main', head: 'HEAD', addCount: 1, delCount: 0, testLevel: 'RunLocalTests', tests: [] };
+    const deployed = renderDeploySummary({
+      ...base, validation: false, ok: false, salesforceOk: true,
+      advisoryGate: { failed: true, unread: false, blocking: ['ApexApiVersionRetirement'] },
+    });
+    expect(deployed).not.toMatch(/passed/);
+    expect(deployed).toMatch(/^### SFDT Smart Deploy: completed, advisory gate failed/m);
+    expect(deployed).toContain('**Salesforce:** the deploy completed; the metadata is in the org');
+    expect(deployed).toContain('**Advisory gate:** failed (`deployment.advisories.failOn`): blocking `ApexApiVersionRetirement`');
+    const unread = renderDeploySummary({
+      ...base, validation: true, ok: false, salesforceOk: true, advisoryGate: { failed: true, unread: true, blocking: [] },
+    });
+    expect(unread).toMatch(/^### SFDT Smart Validation: completed, advisory gate failed/m);
+    expect(unread).toContain('**Salesforce:** the validation completed; no changes were applied');
+    expect(unread).toContain('the deploy report could not be read');
+    // Salesforce rejected the run: plain "failed", the gate named but not the "completed" line.
+    const rejected = renderDeploySummary({
+      ...base, validation: false, ok: false, salesforceOk: false,
+      advisoryGate: { failed: true, unread: false, blocking: ['ApexApiVersionRetirement'] },
+    });
+    expect(rejected).toMatch(/^### SFDT Smart Deploy: failed$/m);
+    expect(rejected).not.toContain('**Salesforce:**');
+    // A summary saved before these fields existed renders as it did.
+    expect(renderDeploySummary({ ...base, validation: false, ok: false })).toMatch(/^### SFDT Smart Deploy: failed$/m);
+  });
+
   it('U057: reads the latest Apex test run from the sf apex run test --json result', async () => {
     const dir = path.join(config.logDir, 'test-results');
     await fs.ensureDir(dir);

@@ -1,0 +1,29 @@
+{
+  "description": "Ask before a shell command or MCP call that mentions sfdt deploy, rollback or release (a guard against accidents, not a security boundary); block hook input that cannot be parsed.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/sfdt-confirm.mjs\" --agent claude",
+            "timeout": 30,
+            "onFailure": "block"
+          }
+        ]
+      },
+      {
+        "matcher": "mcp__.*__sfdt_(deploy|quick_deploy|rollback|release)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/sfdt-confirm.mjs\" --agent claude",
+            "timeout": 30,
+            "onFailure": "block"
+          }
+        ]
+      }
+    ]
+  }
+}

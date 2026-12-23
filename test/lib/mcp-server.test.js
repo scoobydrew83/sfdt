@@ -1015,6 +1015,21 @@ describe('SfdtMcpServer', () => {
         );
       });
     });
+
+    it('U139: sfdt_record_edit and sfdt_record_clone pass skipAssignmentRules through as --skip-assignment-rules', async () => {
+      for (const tool of ['sfdt_record_edit', 'sfdt_record_clone']) {
+        execa.mockClear();
+        execa.mockResolvedValueOnce({ exitCode: 0, stdout: '{"outcome":"dry-run"}', stderr: '' });
+        await callTool(tool, {
+          id: '001800000000001AAA',
+          fields: { Name: 'X' },
+          skipAssignmentRules: true,
+          dryRun: true,
+          confirmExecution: true,
+        });
+        expect(execa.mock.calls[0][1], tool).toContain('--skip-assignment-rules');
+      }
+    });
   });
 
   describe('W3C trace context', () => {

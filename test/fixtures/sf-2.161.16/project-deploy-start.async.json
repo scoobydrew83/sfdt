@@ -1,0 +1,11 @@
+{
+  "status": 0,
+  "result": {
+    "id": "<deploy-id>",
+    "done": false,
+    "status": "Queued",
+    "files": [],
+    "deployUrl": "<instance-url>/<deploy-path>"
+  },
+  "warnings": []
+}

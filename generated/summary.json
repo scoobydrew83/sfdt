@@ -1,7 +1,7 @@
 {
   "cli": {
     "topLevelCommands": 53,
-    "jsonCapableCommands": 31,
+    "jsonCapableCommands": 32,
     "mutatingCommands": 24
   },
   "chrome": {
@@ -16,8 +16,8 @@
     "pages": 28
   },
   "vscode": {
-    "contributedCommands": 31,
-    "cliCatalogEntries": 133
+    "contributedCommands": 32,
+    "cliCatalogEntries": 134
   },
   "mcp": {
     "tools": 59,

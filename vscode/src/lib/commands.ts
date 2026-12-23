@@ -124,6 +124,8 @@ export const COMMAND_GROUPS: CommandGroup[] = [
           { id: 'monitor-deploy-history', label: 'Deployment History', detail: 'Recent deployment success/failure', args: ['monitor', 'deploy-history'], refreshes: 'monitor' },
           { id: 'monitor-deprecated-api', label: 'Legacy API Usage', detail: 'Traffic on deprecated API versions', args: ['monitor', 'deprecated-api'], refreshes: 'monitor' },
           { id: 'monitor-flow-errors', label: 'Paused Flows', detail: 'Paused (stuck) flow interviews', args: ['monitor', 'flow-errors'], refreshes: 'monitor' },
+          { id: 'monitor-apex-compile', label: 'Apex Compile Status', detail: 'Apex that does not compile or has compiler warnings', args: ['monitor', 'apex-compile'], refreshes: 'monitor' },
+          { id: 'monitor-record-counts', label: 'Record Growth', detail: 'Approximate record counts and growth since the last snapshot', args: ['monitor', 'record-counts'], refreshes: 'monitor' },
           { id: 'monitor-schedule', label: 'Schedule (CI workflow)', detail: 'Generate a scheduled org-monitoring CI workflow', args: ['monitor', 'schedule'] },
         ],
       },
@@ -132,7 +134,8 @@ export const COMMAND_GROUPS: CommandGroup[] = [
       { id: 'backup', label: 'Backup Metadata', detail: 'Retrieve a full metadata backup', args: ['monitor', 'backup'], destructive: true, icon: 'archive' },
       { id: 'scan', label: 'Scan Inventory', detail: 'Fetch the org metadata inventory', args: ['scan'], refreshes: 'scan', icon: 'search' },
       { id: 'drift', label: 'Detect Drift', detail: 'Compare local source against the org', args: ['drift'], refreshes: 'drift', icon: 'git-compare' },
-      { id: 'doctor', label: 'Doctor', detail: 'Diagnose the browser-extension bridge stack (expects `sfdt ui` to be running)', args: ['doctor'], noOrg: true, icon: 'verified' },
+      { id: 'doctor', label: 'Doctor', detail: 'Diagnose the local environment: sf, node, git, sfdt config, AI provider and org reachability', args: ['doctor', '--core'], noOrg: true, icon: 'verified' },
+      { id: 'doctor-extension', label: 'Doctor: Browser-Extension Bridge', detail: 'Check the Chrome extension stack: bridge, native host, feature flags, telemetry (expects `sfdt ui` to be running)', args: ['doctor', '--extension'], noOrg: true, icon: 'plug' },
     ],
   },
   {
@@ -144,7 +147,7 @@ export const COMMAND_GROUPS: CommandGroup[] = [
       { id: 'quality', label: 'Quality Analysis', detail: 'Analyze Apex test quality', args: ['quality'], noOrg: true, icon: 'beaker' },
       { id: 'test', label: 'Run Tests', detail: 'Run Apex tests', args: ['test'], icon: 'beaker' },
       { id: 'test-lwc', label: 'Run LWC Tests', detail: 'Run the project\'s LWC (Jest) unit tests locally', args: ['test', '--lwc'], noOrg: true, icon: 'beaker' },
-      { id: 'agent-test', label: 'Agent Test (Agentforce)', detail: 'Run an Agentforce agent test as a CI gate (sf agent test run) — append the AiEvaluationDefinition API name', args: ['agent-test', '--spec'], argsIncomplete: true, icon: 'hubot' },
+      { id: 'agent-test', label: 'Agent Test (Agentforce)', detail: 'Run an Agentforce agent test as a CI gate (sf agent test run) — append the AiEvaluationDefinition or AiTestingDefinition API name', args: ['agent-test', '--spec'], argsIncomplete: true, icon: 'hubot' },
       { id: 'coverage', label: 'Code Coverage', detail: 'Report Apex code coverage (org-wide + per-class)', args: ['coverage'], icon: 'shield' },
       {
         id: 'apex', label: 'Apex Observability', detail: 'Trace flags, debug logs, Anonymous Apex', icon: 'debug',
@@ -323,10 +326,8 @@ export const COMMAND_GROUPS: CommandGroup[] = [
       {
         id: 'skills', label: 'Agent Skills', detail: 'Export SFDT agent skills to IDE/agent configs', icon: 'lightbulb-sparkle',
         children: [
-          { id: 'skills-claude', label: 'Export → Claude', detail: 'Write Claude rules files', args: ['skills', 'export', '--target', 'claude'], noOrg: true },
-          { id: 'skills-cursor', label: 'Export → Cursor', detail: 'Write .cursorrules', args: ['skills', 'export', '--target', 'cursor'], noOrg: true },
-          { id: 'skills-codex', label: 'Export → Codex', detail: 'Write .codexrules', args: ['skills', 'export', '--target', 'codex'], noOrg: true },
-          { id: 'skills-windsurf', label: 'Export → Windsurf', detail: 'Write .windsurfrules', args: ['skills', 'export', '--target', 'windsurf'], noOrg: true },
+          { id: 'skills-claude', label: 'Export → Claude Code', detail: 'Write .claude/skills/', args: ['skills', 'export', '--target', 'claude'], noOrg: true },
+          { id: 'skills-agents', label: 'Export → Codex / Cursor / Windsurf', detail: 'Write .agents/skills/ and AGENTS.md', args: ['skills', 'export', '--target', 'agents'], noOrg: true },
           { id: 'skills-pack', label: 'Export → npx-skills pack', detail: 'Emit an `npx skills add`-compatible pack', args: ['skills', 'export', '--target', 'pack'], noOrg: true },
         ],
       },

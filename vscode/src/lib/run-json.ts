@@ -14,12 +14,14 @@
  *
  * This module is the ONE spawn-sfdt implementation in the extension — a
  * previous parallel wrapper (lib/cli.ts runSfdt/runSfdtJson, which lacked the
- * timeout, AbortSignal, Windows-shell, and process-group-kill behaviour) was
- * consolidated into it. Anything that needs to run the CLI goes through
+ * timeout, AbortSignal, and process-group-kill behaviour) was consolidated
+ * into it. It never spawns through a shell: on Windows, spawn-command.ts runs
+ * npm's `sfdt.cmd` shim as `node <entry point>` instead. Anything that needs to run the CLI goes through
  * `captureSfdt` (raw output) or `runSfdtForResult` (interpreted envelope).
  */
 
 import { spawn } from 'node:child_process';
+import { planSpawn } from './spawn-command.js';
 
 /**
  * Build the full argv for an sfdt invocation, appending `--org` when an alias
@@ -265,13 +267,16 @@ export function captureSfdt(args: string[], options: CaptureOptions = {}): Promi
     }
     let child: ReturnType<typeof spawn>;
     try {
-      child = spawn(cliPath, argv, {
+      // npm installs expose sfdt as a .cmd shim on Windows, which Node refuses
+      // to spawn without a shell (EINVAL since the 2024 security patch). A
+      // shell would hand the argv to cmd.exe unescaped, so planSpawn runs the
+      // shim's JavaScript entry point with node instead. No plan uses a shell.
+      const plan = planSpawn(cliPath, argv);
+      child = spawn(plan.command, plan.args, {
         cwd,
         env: { ...process.env, SFDT_NON_INTERACTIVE: 'true', ...env },
-        // npm installs expose sfdt as a .cmd shim on Windows, which Node
-        // refuses to spawn without a shell (EINVAL since the 2024 security
-        // patch). POSIX keeps shell:false for exact argv semantics.
-        shell: process.platform === 'win32',
+        shell: false,
+        windowsVerbatimArguments: plan.windowsVerbatimArguments,
         // POSIX: own process group, so a timeout/cancel kill reaches the `sf`
         // children sfdt spawns (they would otherwise keep querying the org).
         detached: process.platform !== 'win32',

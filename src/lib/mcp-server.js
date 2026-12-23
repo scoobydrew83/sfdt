@@ -230,7 +230,7 @@ export const TOOLS = [
   },
   {
     name: 'sfdt_monitor',
-    description: 'Run org monitoring checks (org limit consumption, recent Apex job failures, security health-check score, org info, recent deployment health, legacy API usage, paused flow interviews) and optionally a full metadata backup. Returns a normalised snapshot of check results.',
+    description: 'Run org monitoring checks (org limit consumption, recent Apex job failures, security health-check score, org info, recent deployment health, legacy API usage, paused flow interviews, Apex compile status, record growth) and optionally a full metadata backup. Returns a normalised snapshot of check results.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -719,6 +719,7 @@ export const TOOLS = [
         sobject: { type: 'string', description: 'Object API name. Optional.' },
         org: { type: 'string', description: 'Org alias. Defaults to config defaultOrg.' },
         dryRun: { type: 'boolean', description: 'Return the exact request body without sending it.' },
+        skipAssignmentRules: { type: 'boolean', description: 'Skip the active lead and case assignment rules on this write (Sforce-Auto-Assign: FALSE), as sf data update record --skip-assignment-rules does.' },
         confirmExecution: { type: 'boolean', description: 'Must be true to write to the org.' }
       },
       required: ['id', 'fields', 'confirmExecution']
@@ -738,6 +739,7 @@ export const TOOLS = [
         sobject: { type: 'string', description: 'Object API name. Optional.' },
         org: { type: 'string', description: 'Org alias. Defaults to config defaultOrg.' },
         dryRun: { type: 'boolean', description: 'Return the exact request body without sending it.' },
+        skipAssignmentRules: { type: 'boolean', description: 'Skip the active lead and case assignment rules on insert (Sforce-Auto-Assign: FALSE), as sf data create record --skip-assignment-rules does.' },
         confirmExecution: { type: 'boolean', description: 'Must be true to create a record.' }
       },
       required: ['id', 'confirmExecution']
@@ -914,7 +916,7 @@ export const TOOLS = [
   },
   {
     name: 'sfdt_soql_search',
-    description: 'Find sObjects in the org by name substring (schema search across the org inventory). Read-only.',
+    description: 'Find sObjects in the org by name substring (schema search across the org inventory). Matches carry approximate record counts (recordCounts) and the objects over 200,000 records (largeObjects), so check size before querying; recordCountWarning says why when the counts cannot be read. Read-only.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -931,7 +933,7 @@ export const TOOLS = [
   },
   {
     name: 'sfdt_soql_describe',
-    description: 'Describe an sObject — fields (type, picklists, references), key prefix, and child relationships. Read-only.',
+    description: 'Describe an sObject — fields (type, picklists, references), key prefix, child relationships, approximate record count (recordCount) and a sizeHint for objects over 200,000 records (recordCountWarning when the count cannot be read; recordCountNote when the org counts leave the object out, which sf does for objects with no counted records). Read-only.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1566,6 +1568,7 @@ export class SfdtMcpServer {
         if (args.sobject) cliArgs.push('--sobject', args.sobject);
         if (args.org) cliArgs.push('--org', args.org);
         if (args.dryRun) cliArgs.push('--dry-run');
+        if (args.skipAssignmentRules) cliArgs.push('--skip-assignment-rules');
         const { stdout } = await this.#runCliCommand(cliArgs);
         return this.#parseCliJson(stdout);
       }
@@ -1581,6 +1584,7 @@ export class SfdtMcpServer {
         if (args.sobject) cliArgs.push('--sobject', args.sobject);
         if (args.org) cliArgs.push('--org', args.org);
         if (args.dryRun) cliArgs.push('--dry-run');
+        if (args.skipAssignmentRules) cliArgs.push('--skip-assignment-rules');
         const { stdout } = await this.#runCliCommand(cliArgs);
         return this.#parseCliJson(stdout);
       }

@@ -64,5 +64,33 @@
 {"type":"verdict","timestamp":"2026-12-21T05:32:13.344Z","status":"fail","summary":{"phase":"Salesforce currency build, item X14 (flow quality: rule parity and a CI gate), round 3: re-check after the live org check","verdict":"FAIL","criteriaCount":3}}
 {"type":"verdict","timestamp":"2026-12-22T04:40:18.165Z","status":"fail","summary":{"phase":"X14 verify round 4","verdict":"FAIL","criteriaCount":3}}
 {"type":"verdict","timestamp":"2026-12-22T08:04:00.910Z","status":"pass","summary":{"phase":"X14 verify round 6","verdict":"PASS","criteriaCount":3}}
+{"type":"verdict","timestamp":"2026-12-21T14:51:04.197Z","status":"fail","summary":{"phase":"currency-build X6 verify round 1 at 81da6ff","verdict":"FAIL","criteriaCount":13}}
+{"type":"verdict","timestamp":"2026-12-21T19:56:48.414Z","status":"fail","summary":{"phase":"currency-build X6 verify round 2 at 042a56e","verdict":"FAIL","criteriaCount":13}}
+{"type":"verdict","timestamp":"2026-12-22T00:03:50.656Z","status":"fail","summary":{"phase":"X6 verify round 3","verdict":"FAIL","criteriaCount":13}}
+{"type":"verdict","timestamp":"2026-12-22T02:35:34.247Z","status":"fail","summary":{"phase":"X6 verify round 4","verdict":"FAIL","criteriaCount":13}}
+{"type":"verdict","timestamp":"2026-12-22T04:22:23.622Z","status":"fail","summary":{"phase":"X6 verify round 5","verdict":"FAIL","criteriaCount":13}}
+{"type":"verdict","timestamp":"2026-12-22T06:44:59.469Z","status":"fail","summary":{"phase":"X6 verify round 6","verdict":"FAIL","criteriaCount":2}}
+{"type":"verdict","timestamp":"2026-12-22T07:47:51.249Z","status":"pass","summary":{"phase":"X6 verify round 7","verdict":"PASS","criteriaCount":13}}
+{"type":"verdict","timestamp":"2026-12-19T21:59:40.501Z","status":"fail","summary":{"phase":"X15 Smaller currency fixes","verdict":"FAIL","criteriaCount":11}}
+{"type":"verdict","timestamp":"2026-12-20T01:25:18.281Z","status":"pass","summary":{"phase":"X15 Smaller currency fixes","verdict":"PASS","criteriaCount":11}}
+{"type":"verdict","timestamp":"2026-12-21T05:07:38.263Z","status":"fail","summary":{"phase":"Salesforce currency build, item X15 (smaller currency fixes), round 3: re-check after the live org check","verdict":"FAIL","criteriaCount":5}}
+{"type":"verdict","timestamp":"2026-12-21T07:01:21.207Z","status":"pass","summary":{"phase":"Salesforce currency build, item X15 (smaller currency fixes), round 4: narrow re-check of 8c7f7b1","verdict":"PASS","criteriaCount":2}}
+{"type":"verdict","timestamp":"2026-12-21T07:28:34.639Z","status":"pass","summary":{"phase":"Salesforce currency build, item X15 (smaller currency fixes), round 5: re-check of the review fix aed08a0","verdict":"PASS","criteriaCount":2}}
+{"type":"verdict","timestamp":"2026-12-21T08:11:52.343Z","status":"fail","summary":{"phase":"Salesforce currency build, item X15 (smaller currency fixes), round 6: re-check of the second review fix 6b34926","verdict":"FAIL","criteriaCount":2}}
+{"type":"verdict","timestamp":"2026-12-22T03:22:50.494Z","status":"fail","summary":{"phase":"X15 verify round 7","verdict":"FAIL","criteriaCount":11}}
+{"type":"verdict","timestamp":"2026-12-22T19:48:08.483Z","status":"fail","summary":{"phase":"X15 verify round 8","verdict":"FAIL","criteriaCount":11}}
+{"type":"verdict","timestamp":"2026-12-22T22:04:05.085Z","status":"fail","summary":{"phase":"X15 verify round 9","verdict":"FAIL","criteriaCount":11}}
+{"type":"verdict","timestamp":"2026-12-23T00:19:39.486Z","status":"pass","summary":{"phase":"X15 verify round 10","verdict":"PASS","criteriaCount":11}}
+{"type":"verdict","timestamp":"2026-12-21T14:21:50.811Z","status":"fail","summary":{"phase":"currency-build X7 verify round 1 at bf63210","verdict":"FAIL","criteriaCount":13}}
+{"type":"verdict","timestamp":"2026-12-21T18:58:58.876Z","status":"fail","summary":{"phase":"currency-build X7 verify round 2 at 6abbb78","verdict":"FAIL","criteriaCount":13}}
+{"type":"verdict","timestamp":"2026-12-21T20:36:53.553Z","status":"fail","summary":{"phase":"X7 verify round 3","verdict":"FAIL","criteriaCount":13}}
+{"type":"verdict","timestamp":"2026-12-22T05:05:22.368Z","status":"fail","summary":{"phase":"X7 verify round 4","verdict":"FAIL","criteriaCount":13}}
+{"type":"verdict","timestamp":"2026-12-22T14:34:15.593Z","status":"fail","summary":{"phase":"X7 verify round 5","verdict":"FAIL","criteriaCount":13}}
+{"type":"verdict","timestamp":"2026-12-22T21:42:45.483Z","status":"fail","summary":{"phase":"X7 verify round 6","verdict":"FAIL","criteriaCount":13}}
+{"type":"verdict","timestamp":"2026-12-22T23:09:57.622Z","status":"fail","summary":{"phase":"X7 verify round 7","verdict":"FAIL","criteriaCount":13}}
+{"type":"verdict","timestamp":"2026-12-23T01:24:48.023Z","status":"fail","summary":{"phase":"X7 verify round 8","verdict":"FAIL","criteriaCount":13}}
+{"type":"verdict","timestamp":"2026-12-23T02:32:00.073Z","status":"fail","summary":{"phase":"X7 verify round 9","verdict":"FAIL","criteriaCount":13}}
+{"type":"verdict","timestamp":"2026-12-23T02:53:57.810Z","status":"fail","summary":{"phase":"X7 verify round 10","verdict":"FAIL","criteriaCount":13}}
+{"type":"verdict","timestamp":"2026-12-23T03:39:55.539Z","status":"pass","summary":{"phase":"X7 verify round 11","verdict":"PASS","criteriaCount":13}}
 {"type":"verdict","timestamp":"2026-12-19T21:59:35.178Z","status":"fail","summary":{"phase":"X16 Overwrite guard for untracked orgs","verdict":"FAIL","criteriaCount":1}}
 {"type":"verdict","timestamp":"2026-12-20T01:23:07.069Z","status":"fail","summary":{"phase":"X16 Overwrite guard for untracked orgs","verdict":"FAIL","criteriaCount":1}}

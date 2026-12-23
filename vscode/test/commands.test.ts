@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
 import {
   COMMAND_GROUPS,
   COMMAND_CATALOG,
@@ -162,5 +163,27 @@ describe('docsUrlFor', () => {
 describe('COMMAND_CATALOG (flattened)', () => {
   it('equals flattenCommands output', () => {
     expect(COMMAND_CATALOG).toEqual(flattenCommands());
+  });
+});
+
+describe('doctor entries', () => {
+  const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as {
+    contributes: { commands: Array<{ command: string; title: string }> };
+  };
+  const title = (command: string) => pkg.contributes.commands.find((c) => c.command === command)?.title;
+
+  it('U186: the Doctor entry runs the environment checks (doctor --core) and is not labelled bridge-only', () => {
+    const doctor = findCommand('doctor');
+    expect(doctor?.args).toEqual(['doctor', '--core']);
+    expect(doctor?.detail).not.toMatch(/bridge|sfdt ui/i);
+    expect(title('sfdt.doctor')).toBe('SFDT: Run Doctor');
+  });
+
+  it('U186: the extension-stack checks are a separate entry that says it expects sfdt ui', () => {
+    const ext = findCommand('doctor-extension');
+    expect(ext?.args).toEqual(['doctor', '--extension']);
+    expect(ext?.noOrg).toBe(true);
+    expect(ext?.detail).toMatch(/sfdt ui/);
+    expect(title('sfdt.doctor-extension')).toMatch(/bridge/i);
   });
 });

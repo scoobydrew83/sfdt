@@ -30,6 +30,16 @@ sf sfdt scratch create --alias dev
 Every command, flag, and behaviour matches the standalone `sfdt` CLI — see the
 [sfdt docs](https://sfdt.dev/).
 
+## `sf doctor`
+
+The plugin adds its checks to `sf doctor`. Both `sf doctor` and
+`sf doctor --plugin @sfdt/plugin` run the bundled `sfdt doctor --core --json`
+and report each check (sf, node, git, sfdt config, AI provider, org) as
+`sfdt: <check>` with a pass, warn or fail status. A warning or failure adds its
+fix to the suggestions, and the full result is in the plugin data of
+`diagnosis.json`. The browser-extension bridge checks (`sfdt doctor --extension`)
+are not part of it.
+
 ## Development
 
 Command files under `src/commands/sfdt/**` are **code-generated** from the CLI's

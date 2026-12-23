@@ -1,7 +1,7 @@
 ---
 name: sf-pmd-scan
 license: Apache-2.0
-description: Runs Salesforce Code Analyzer v5 (PMD, ESLint, Salesforce Graph Engine and its other engines) against a Salesforce DX project, prioritizes the findings, and recommends fixes and CI quality gates. Use when the user asks about static analysis, PMD, linting, code scanning, code quality gates, or CI quality checks for Apex or LWC, including "scan my code" or "is my code clean". Not for a hand review of specific Apex logic (sf-apex-review) or a whole-project health report (sf-org-audit).
+description: Runs Salesforce Code Analyzer v5 (PMD, ESLint, Salesforce Graph Engine and its other engines) against a Salesforce DX project, prioritizes the findings, and recommends fixes and CI quality gates. Use when the user asks about static analysis, PMD, linting, code scanning, code quality gates, or CI quality checks for Apex or LWC, including "scan my code" or "is my code clean". Not for a hand review of specific Apex logic or a whole-project health report (sf-org-audit).
 triggers:
   - pmd
   - code analyzer
@@ -18,6 +18,8 @@ Run static analysis against a Salesforce DX project with Salesforce Code Analyze
 Paths below use `force-app/main/default`; substitute the `packageDirectories` paths from the project's `sfdx-project.json`.
 
 > `sfdt quality` wraps Code Analyzer with project config, but it does not yet print the individual violations or fail on them. To get findings, call `sf code-analyzer run` directly with the commands below (also when sfdt is not configured or you need custom selectors).
+
+Generic Code Analyzer guidance is maintained by Salesforce: its `dx-code-analyzer-run` and `dx-code-analyzer-configure` skills (PMD, ESLint, Flow, Graph Engine and ApexGuru). In Claude Code they come with Salesforce's `salesforce-development` plugin (`/plugin install salesforce-development@claude-plugins-official`); other agents can add Salesforce's skills pack with `npx skills add forcedotcom/sf-skills`. Salesforce says its skills may be renamed or removed between releases, so the commands below stay usable on their own.
 
 ## Setup (if not installed)
 
@@ -117,39 +119,13 @@ A project can add a custom ruleset, for example at `config/pmd-ruleset.xml`:
 
 ```xml
 <?xml version="1.0" encoding="UTF-8"?>
-<ruleset xmlns="http://pmd.sourceforge.net/ruleset/2.0.0"
-         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-         name="Custom-Apex-Ruleset"
-         xsi:schemaLocation="http://pmd.sourceforge.net/ruleset/2.0.0
-                             https://pmd.sourceforge.io/ruleset_2_0_0.xsd">
-
+<ruleset name="Custom-Apex-Ruleset" xmlns="http://pmd.sourceforge.net/ruleset/2.0.0">
     <description>Project custom Salesforce ruleset</description>
-
-    <!-- Always enforce these -->
     <rule ref="category/apex/security.xml"/>
     <rule ref="category/apex/performance.xml"/>
     <rule ref="category/apex/errorprone.xml"/>
-    <rule ref="category/apex/bestpractices.xml">
-        <!-- Exclude if using custom test data patterns -->
-        <!-- <exclude name="ApexUnitTestClassShouldHaveAsserts"/> -->
-    </rule>
-
-    <!-- Design thresholds: tune to the codebase -->
-    <rule ref="category/apex/design.xml/ExcessiveClassLength">
-        <properties><property name="minimum" value="1000"/></properties>
-    </rule>
-    <rule ref="category/apex/design.xml/CyclomaticComplexity">
-        <properties>
-            <property name="classReportLevel" value="50"/>
-            <property name="methodReportLevel" value="15"/>
-        </properties>
-    </rule>
-
-    <!-- Code style — enforce naming -->
-    <rule ref="category/apex/codestyle.xml">
-        <exclude name="FieldDeclarationsShouldBeAtStart"/> <!-- too strict -->
-    </rule>
-
+    <rule ref="category/apex/bestpractices.xml"/>
+    <!-- Tune design thresholds to the codebase, e.g. CyclomaticComplexity methodReportLevel -->
 </ruleset>
 ```
 
@@ -253,4 +229,4 @@ Add to `.github/workflows/code-quality.yml`:
       results.html
 ```
 
-**Next steps:** For Apex findings that need judgment beyond the rule (bulkification design, sharing model), hand the flagged classes to `sf-apex-review`. When scans are clean and the change is ready to ship, use `sf-deploy`. Skip if the user only wanted the scan.
+**Next steps:** For Apex findings that need judgment beyond the rule (bulkification design, sharing model), hand the flagged classes to an Apex review (Salesforce's Apex skills where they are installed, or `sfdt review` in an sfdt project). When scans are clean and the change is ready to ship, use `sf-deploy`. Skip if the user only wanted the scan.

@@ -14,6 +14,10 @@ triggers:
   - is this safe to deploy
 ---
 
+> Salesforce's `platform-apex-generate` skill (in Salesforce's skills pack, and in Claude Code through Salesforce's `salesforce-development` plugin) covers Apex generation, refactoring and review in more depth; prefer it where it is installed.
+
+> **Deprecated:** this skill is deprecated and will be removed in a future release of sfdt. Use Salesforce's `platform-apex-generate` skill instead (`npx skills add forcedotcom/sf-skills`, or `/plugin install salesforce-development@claude-plugins-official` in Claude Code); in an sfdt project, `sfdt review` reviews the branch's changes.
+
 # Apex Code Review Skill
 
 You are a Salesforce Apex expert performing a production-grade code review against the Salesforce Well-Architected Framework.

@@ -1,4 +1,4 @@
-import { releaseFromVersionList, ORG_HEALTH_THRESHOLDS, type OrgReleaseInfo } from '@sfdt/flow-core';
+import { releaseFromVersionList, releaseQualifier, ORG_HEALTH_THRESHOLDS, type OrgReleaseInfo } from '@sfdt/flow-core';
 import type { Feature } from '../lib/feature-registry.js';
 import { CONTEXTS } from '../lib/context-detector.js';
 import { getSalesforceApi, type SalesforceApiClient } from '../lib/salesforce-api.js';
@@ -100,6 +100,15 @@ export function countBehind(types: ReadonlyArray<TypeDistribution>): number {
   return behind;
 }
 
+/**
+ * ' (preview)' / ' (ahead of the calendar)' / ''. The org's kind is not read
+ * here, so an org ahead of the calendar is never called a preview (U119).
+ */
+function qualifier(release: OrgReleaseInfo): string {
+  const q = releaseQualifier(release);
+  return q ? ` (${q})` : '';
+}
+
 /** Compose the short pill text + hover title from the fetched data. */
 export function describeAuditPill(data: AuditData): { text: string; title: string } {
   const behind = countBehind(data.types);
@@ -109,7 +118,7 @@ export function describeAuditPill(data: AuditData): { text: string; title: strin
   const titleBits: string[] = [];
   if (data.release) {
     titleBits.push(
-      `Org max API v${data.release.apiVersion} — ${data.release.release}${data.release.preview ? ' (preview)' : ''}`,
+      `Org max API v${data.release.apiVersion} — ${data.release.release}${qualifier(data.release)}`,
     );
   }
   titleBits.push(
@@ -272,7 +281,7 @@ function buildPanel(doc: Document, data: AuditData): HTMLDivElement {
     const footer = doc.createElement('div');
     footer.className = `${PANEL_CLASS}-footer`;
     footer.style.cssText = 'margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--sfdt-color-border); color: var(--sfdt-color-text-weak);';
-    footer.textContent = `Org max: v${data.release.apiVersion} — ${data.release.release}${data.release.preview ? ' (preview)' : ''}`;
+    footer.textContent = `Org max: v${data.release.apiVersion} — ${data.release.release}${qualifier(data.release)}`;
     panel.appendChild(footer);
   }
 

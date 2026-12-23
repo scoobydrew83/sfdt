@@ -3,10 +3,11 @@ import fs from 'fs-extra';
 import { execa } from 'execa';
 import { ORG_HEALTH_THRESHOLDS } from '@sfdt/flow-core';
 import { query, safeParse, toSoqlDate } from './org-query.js';
-import { result, errored, degraded, oneLine, summarize } from './check-result.js';
+import { result, errored, degraded, unreadable, oneLine, summarize } from './check-result.js';
 import { fetchOrgInventory } from './org-inventory.js';
 import { parallelRetrieve } from './parallel-retrieve.js';
 import { expectedGaApiVersion, detectOrgRelease } from './org-release.js';
+import { fetchRecordCounts, LARGE_OBJECT_ROWS } from './record-counts.js';
 import {
   downloadEventLogFile,
   countCallsByApiVersion,
@@ -50,6 +51,8 @@ export const MONITOR_DEFAULTS = {
   orgInfoTrialWarnDays: 14,
   deployHistoryLookback: 20,
   deprecatedApiLookbackDays: 7,
+  recordGrowthWarnPercent: 25,
+  recordGrowthMinRecords: 10000,
 };
 
 /**
@@ -178,7 +181,14 @@ export async function checkOrgInfo(orgAlias, { trialWarnDays = MONITOR_DEFAULTS.
     );
     const org = rows[0];
     if (!org) return result(id, title, 'warn', 'Organization record unavailable', []);
-    const releaseInfo = await detectOrgRelease(orgAlias, { timeoutMs });
+    const releaseInfo = await detectOrgRelease(orgAlias, {
+      timeoutMs,
+      org: {
+        isSandbox: org.IsSandbox,
+        organizationType: org.OrganizationType,
+        trialExpirationDate: org.TrialExpirationDate,
+      },
+    });
     const finding = {
       name: org.Name,
       instance: org.InstanceName,
@@ -188,10 +198,14 @@ export async function checkOrgInfo(orgAlias, { trialWarnDays = MONITOR_DEFAULTS.
       release: releaseInfo?.release ?? null,
       releaseApiVersion: releaseInfo?.apiVersion ?? null,
       preview: releaseInfo?.preview ?? null,
+      aheadOfCalendar: releaseInfo?.aheadOfCalendar ?? null,
     };
-    const releaseNote = releaseInfo
-      ? ` — ${releaseInfo.release}${releaseInfo.preview ? ' (preview instance)' : ''}`
-      : '';
+    const releaseTag = releaseInfo?.preview
+      ? ' (preview instance)'
+      : releaseInfo?.aheadOfCalendar
+        ? ' (new release, ahead of the calendar)'
+        : '';
+    const releaseNote = releaseInfo ? ` — ${releaseInfo.release}${releaseTag}` : '';
     let status = 'ok';
     let summary = `${org.OrganizationType} on ${org.InstanceName}${org.IsSandbox ? ' (sandbox)' : ''}${releaseNote}`;
     if (org.TrialExpirationDate) {
@@ -445,6 +459,143 @@ export async function checkFlowErrors(orgAlias) {
   }
 }
 
+/**
+ * Apex that does not compile, or compiles with warnings — `sf apex get
+ * compile-status` (GA, @salesforce/plugin-apex). It reads the Tooling
+ * apexCompileResults resource, which only lists classes and triggers with
+ * problems or warnings, so it is cheap; it needs API 68.0 or later. Invalid
+ * code is a `warn`, not a `fail`, so adding the check does not turn an
+ * existing scheduled monitor red; it degrades to `warn` when the org or CLI
+ * cannot answer.
+ */
+export async function checkApexCompile(orgAlias) {
+  const id = 'apex-compile';
+  const title = 'Apex compile status';
+  try {
+    const run = await execa('sf', ['apex', 'get', 'compile-status', '--target-org', orgAlias, '--json']);
+    const parsed = safeParse(run?.stdout);
+    if (parsed == null || typeof parsed !== 'object') {
+      return unreadable(id, title, 'Apex compile status', 'sf apex get compile-status printed output that is not JSON');
+    }
+    const rows = parsed.result?.results;
+    if (!Array.isArray(rows)) {
+      return unreadable(id, title, 'Apex compile status', 'sf apex get compile-status printed JSON without a result.results list');
+    }
+    const first = (list) => (list?.[0] ? `Ln ${list[0].line}, Col ${list[0].column} - ${oneLine(list[0].message)}` : undefined);
+    const findings = rows.map((r) => {
+      const problems = r.problems?.length ?? 0;
+      const warnings = r.warnings?.length ?? 0;
+      return {
+        name: r.namespace ? `${r.namespace}.${r.name}` : r.name,
+        valid: r.success !== false && problems === 0,
+        problems,
+        warnings,
+        first: first(r.problems) ?? first(r.warnings),
+      };
+    });
+    findings.sort((a, b) => Number(a.valid) - Number(b.valid));
+    const invalid = findings.filter((f) => !f.valid).length;
+    const warned = findings.filter((f) => f.warnings > 0).length;
+    return result(id, title, findings.length ? 'warn' : 'ok',
+      findings.length
+        ? `${invalid} Apex class(es) or trigger(s) do not compile; ${warned} with compiler warnings`
+        : 'No Apex compiler problems or warnings',
+      findings);
+  } catch (err) {
+    // Needs API 68.0+ and the apexCompileResults resource; older CLIs lack the command.
+    return degraded(id, title, err, 'Apex compile status');
+  }
+}
+
+/**
+ * The previous `record-counts` result for the same org, from the last monitor
+ * snapshot (logs/monitor-latest.json), as `{ timestamp, counts }`. "Same org"
+ * means the same alias AND the same org id: an alias can be re-pointed to
+ * another org, so a snapshot without an org id, or a current org whose id is
+ * unknown, is not a baseline (the check then behaves as on a first run).
+ *
+ * @param {object|null} snapshot
+ * @param {{ org: string, orgId: string|null }} current
+ */
+export function previousRecordCounts(snapshot, current) {
+  const { org, orgId } = current && typeof current === 'object' ? current : {};
+  if (!snapshot || !org || snapshot.org !== org) return undefined;
+  if (!orgId || !snapshot.orgId || snapshot.orgId !== orgId) return undefined;
+  const prev = (snapshot.checks ?? []).find((c) => c.id === 'record-counts' && c.counts);
+  return prev ? { timestamp: snapshot.timestamp, counts: prev.counts } : undefined;
+}
+
+/**
+ * Read the record-counts baseline for `current` from the last snapshot file.
+ * Best effort: a missing or unreadable file means no baseline.
+ */
+export async function loadRecordCountsBaseline(snapshotPath, current) {
+  try {
+    return previousRecordCounts(await fs.readJson(snapshotPath), current);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Per-object record growth — `sf org list sobject record-counts` (GA,
+ * @salesforce/plugin-limits). Counts are approximate and lag (Storage Usage).
+ * Warns when an object with at least `minRecords` records grew by
+ * `warnPercent` or more since the previous snapshot; lists objects over
+ * 200,000 records (the large-object line for selective trigger queries) for
+ * context. The full counts ride on the result (`counts`) so the next run can
+ * compare. sf leaves out objects with no counted records, so an object missing
+ * from this run's answer is not growth and is not reported as a drop either:
+ * missing means "no records counted", which only ever shrinks a count.
+ */
+export async function checkRecordCounts(orgAlias, {
+  warnPercent = MONITOR_DEFAULTS.recordGrowthWarnPercent,
+  minRecords = MONITOR_DEFAULTS.recordGrowthMinRecords,
+  previous,
+} = {}) {
+  const id = 'record-counts';
+  const title = 'Record growth';
+  try {
+    const counts = await fetchRecordCounts(orgAlias);
+    const before = previous?.counts ?? null;
+    const grown = [];
+    if (before) {
+      for (const [name, count] of Object.entries(counts)) {
+        const was = before[name];
+        if (typeof was !== 'number' || was <= 0 || count < minRecords) continue;
+        const growthPercent = Math.round(((count - was) / was) * 100);
+        if (growthPercent >= warnPercent) {
+          grown.push({ name, count, previous: was, growthPercent, large: count > LARGE_OBJECT_ROWS });
+        }
+      }
+      grown.sort((a, b) => b.growthPercent - a.growthPercent);
+    }
+    const listed = new Set(grown.map((g) => g.name));
+    const large = Object.entries(counts)
+      .filter(([name, count]) => count > LARGE_OBJECT_ROWS && !listed.has(name))
+      .sort((a, b) => b[1] - a[1])
+      .map(([name, count]) => ({ name, count, large: true }));
+    const since = previous?.timestamp ? String(previous.timestamp).slice(0, 10) : null;
+    const largeCount = large.length + grown.filter((g) => g.large).length;
+    const parts = [
+      grown.length
+        ? `${grown.length} object(s) grew ${warnPercent}% or more since ${since ?? 'the previous snapshot'}`
+        : before
+          ? `No object grew ${warnPercent}% or more since ${since ?? 'the previous snapshot'}`
+          : null,
+      `${largeCount} object(s) over 200,000 records`,
+      before ? null : 'no previous snapshot to compare (growth shows from the next run)',
+    ].filter(Boolean);
+    return {
+      ...result(id, title, grown.length ? 'warn' : 'ok', `${parts.join('; ')} (approximate counts)`, [...grown, ...large]),
+      counts,
+    };
+  } catch (err) {
+    if (err?.unreadable) return unreadable(id, title, 'Record counts', err.message);
+    return degraded(id, title, err, 'Record counts');
+  }
+}
+
 export const CHECKS = {
   limits: checkLimits,
   errors: checkErrors,
@@ -453,6 +604,8 @@ export const CHECKS = {
   'deploy-history': checkDeployHistory,
   'deprecated-api': checkDeprecatedApi,
   'flow-errors': checkFlowErrors,
+  'apex-compile': checkApexCompile,
+  'record-counts': checkRecordCounts,
 };
 
 export const CHECK_IDS = Object.keys(CHECKS);

@@ -1,0 +1,93 @@
+{
+  "status": 1,
+  "result": {
+    "checkOnly": true,
+    "completedDate": "2026-12-21T03:42:31.000Z",
+    "createdBy": "<scrubbed-createdBy>",
+    "createdByName": "<scrubbed-createdByName>",
+    "createdDate": "2026-12-21T03:42:30.000Z",
+    "details": {
+      "componentSuccesses": [],
+      "runTestResult": {
+        "numFailures": 0,
+        "numTestsRun": 0,
+        "totalTime": 0,
+        "codeCoverage": [],
+        "codeCoverageWarnings": [],
+        "failures": [],
+        "flowCoverage": [],
+        "flowCoverageWarnings": [],
+        "successes": []
+      },
+      "componentFailures": [
+        {
+          "changed": false,
+          "columnNumber": 16,
+          "componentType": "ApexClass",
+          "created": false,
+          "createdDate": "2026-12-21T03:42:31.000Z",
+          "deleted": false,
+          "fileName": "classes/N1FixA.cls",
+          "fullName": "N1FixA",
+          "lineNumber": 3,
+          "problem": "Variable does not exist: missingValue",
+          "problemType": "Error",
+          "success": false
+        },
+        {
+          "changed": false,
+          "componentType": "CustomObject",
+          "created": false,
+          "createdDate": "2026-12-21T03:42:31.000Z",
+          "deleted": false,
+          "fileName": "objects/Example__c.object",
+          "fullName": "Example__c",
+          "problem": "Must specify a non-empty label for the CustomObject",
+          "problemType": "Error",
+          "success": false
+        }
+      ]
+    },
+    "done": true,
+    "id": "0Af000000000003AAA",
+    "ignoreWarnings": false,
+    "lastModifiedDate": "2026-12-21T03:42:31.000Z",
+    "numberComponentErrors": 2,
+    "numberComponentsDeployed": 0,
+    "numberComponentsTotal": 2,
+    "numberFiles": "3",
+    "numberTestErrors": 0,
+    "numberTestsCompleted": 0,
+    "numberTestsTotal": 0,
+    "rollbackOnError": true,
+    "runTestsEnabled": false,
+    "startDate": "2026-12-21T03:42:30.000Z",
+    "status": "Failed",
+    "success": false,
+    "zipSize": 1113,
+    "deployExtensionResults": [],
+    "files": [
+      {
+        "fullName": "Example__c",
+        "type": "CustomObject",
+        "state": "Failed",
+        "error": "Must specify a non-empty label for the CustomObject",
+        "problemType": "Error",
+        "filePath": "/example-project/force-app/main/default/objects/Example__c/Example__c.object-meta.xml"
+      },
+      {
+        "fullName": "N1FixA",
+        "type": "ApexClass",
+        "state": "Failed",
+        "error": "Variable does not exist: missingValue (3:16)",
+        "problemType": "Error",
+        "lineNumber": 3,
+        "columnNumber": 16,
+        "filePath": "/example-project/force-app/main/default/classes/N1FixA.cls"
+      }
+    ],
+    "zipFileCount": 3,
+    "deployUrl": "<deploy-url>"
+  },
+  "warnings": []
+}

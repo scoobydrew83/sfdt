@@ -1,0 +1,258 @@
+{
+  "status": 0,
+  "result": [
+    {
+      "count": 1,
+      "name": "Account"
+    },
+    {
+      "count": 41,
+      "name": "AppMenuItem"
+    },
+    {
+      "count": 1,
+      "name": "AuthSession"
+    },
+    {
+      "count": 1,
+      "name": "BusinessHours"
+    },
+    {
+      "count": 9,
+      "name": "Calendar"
+    },
+    {
+      "count": 2,
+      "name": "Case"
+    },
+    {
+      "count": 2,
+      "name": "CaseHistory2"
+    },
+    {
+      "count": 1,
+      "name": "CategoryNode"
+    },
+    {
+      "count": 1,
+      "name": "Community"
+    },
+    {
+      "count": 1,
+      "name": "ConnectedApplication"
+    },
+    {
+      "count": 1,
+      "name": "ContentTaxonomyTermRelationshipType"
+    },
+    {
+      "count": 3,
+      "name": "ContentWorkspace"
+    },
+    {
+      "count": 1,
+      "name": "ContentWorkspaceMember"
+    },
+    {
+      "count": 3,
+      "name": "ContentWorkspacePermission"
+    },
+    {
+      "count": 7,
+      "name": "CustomReportType"
+    },
+    {
+      "count": 2,
+      "name": "Domain"
+    },
+    {
+      "count": 5,
+      "name": "DuplicateRule"
+    },
+    {
+      "count": 1,
+      "name": "EmailTemplate"
+    },
+    {
+      "count": 1,
+      "name": "Entitlement"
+    },
+    {
+      "count": 107,
+      "name": "EventLogFile"
+    },
+    {
+      "count": 4,
+      "name": "FeedItem"
+    },
+    {
+      "count": 16,
+      "name": "FeedTrackedChange"
+    },
+    {
+      "count": 69500,
+      "name": "FieldPermissions"
+    },
+    {
+      "count": 1,
+      "name": "FieldServiceMobileSettings"
+    },
+    {
+      "count": 1,
+      "name": "FieldServiceOrgSettings"
+    },
+    {
+      "count": 4,
+      "name": "FlowOrchestration"
+    },
+    {
+      "count": 4,
+      "name": "FlowOrchestrationVersion"
+    },
+    {
+      "count": 90,
+      "name": "FlowRecord"
+    },
+    {
+      "count": 90,
+      "name": "FlowRecordVersion"
+    },
+    {
+      "count": 5,
+      "name": "Folder"
+    },
+    {
+      "count": 1,
+      "name": "Group"
+    },
+    {
+      "count": 420,
+      "name": "ListView"
+    },
+    {
+      "count": 1,
+      "name": "LoginGeo"
+    },
+    {
+      "count": 1,
+      "name": "LoginHistory"
+    },
+    {
+      "count": 3,
+      "name": "MatchingRule"
+    },
+    {
+      "count": 3,
+      "name": "MilestoneType"
+    },
+    {
+      "count": 21300,
+      "name": "ObjectPermissions"
+    },
+    {
+      "count": 1,
+      "name": "Organization"
+    },
+    {
+      "count": 12,
+      "name": "PermissionSetAssignment"
+    },
+    {
+      "count": 33,
+      "name": "PermissionSetLicense"
+    },
+    {
+      "count": 79900,
+      "name": "PermissionSetTabSetting"
+    },
+    {
+      "count": 1,
+      "name": "Pricebook2"
+    },
+    {
+      "count": 34,
+      "name": "PricebookEntry"
+    },
+    {
+      "count": 42,
+      "name": "Profile"
+    },
+    {
+      "count": 35,
+      "name": "Prompt"
+    },
+    {
+      "count": 56,
+      "name": "PromptVersion"
+    },
+    {
+      "count": 2,
+      "name": "RecordType"
+    },
+    {
+      "count": 6,
+      "name": "Report"
+    },
+    {
+      "count": 5,
+      "name": "ServiceReportLayout"
+    },
+    {
+      "count": 1,
+      "name": "ServiceSetupProvisioning"
+    },
+    {
+      "count": 26,
+      "name": "SetupAuditTrail"
+    },
+    {
+      "count": 978,
+      "name": "SetupEntityAccess"
+    },
+    {
+      "count": 1,
+      "name": "SlaProcess"
+    },
+    {
+      "count": 18,
+      "name": "TenantUsageEntitlement"
+    },
+    {
+      "count": 20,
+      "name": "UiFormulaCriterion"
+    },
+    {
+      "count": 10,
+      "name": "UiFormulaRule"
+    },
+    {
+      "count": 8,
+      "name": "User"
+    },
+    {
+      "count": 35,
+      "name": "UserLicense"
+    },
+    {
+      "count": 11,
+      "name": "UserLogin"
+    },
+    {
+      "count": 17,
+      "name": "UserRole"
+    },
+    {
+      "count": 1,
+      "name": "WebLink"
+    },
+    {
+      "count": 12,
+      "name": "WorkAccess"
+    },
+    {
+      "count": 12,
+      "name": "WorkBadgeDefinition"
+    }
+  ],
+  "warnings": []
+}

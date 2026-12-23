@@ -28,6 +28,9 @@
       "useRelevantTests": false,
       "assumeProd": false,
       "overwriteGuard": "warn"
+    },
+    "advisories": {
+      "failOn": []
     }
   },
   "features": {
@@ -89,7 +92,7 @@
     "licenseWarnThreshold": 0.75,
     "inactiveUserDays": 90,
     "minApiVersion": 45,
-    "apiVersionWarnBehind": 0,
+    "apiVersionWarnBehind": 8,
     "fieldDescriptionMaxMissing": 0,
     "connectedAppFlagPermissive": true,
     "soapLoginLookbackDays": 30,
@@ -102,7 +105,9 @@
     "healthMinScore": 80,
     "orgInfoTrialWarnDays": 14,
     "deployHistoryLookback": 20,
-    "deprecatedApiLookbackDays": 7
+    "deprecatedApiLookbackDays": 7,
+    "recordGrowthWarnPercent": 25,
+    "recordGrowthMinRecords": 10000
   },
   "docs": {
     "outputDir": "docs",

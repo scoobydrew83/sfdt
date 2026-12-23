@@ -49,16 +49,12 @@ echo "  LWC Components: $LWC_COMPONENTS"
 echo "  Flows: $FLOWS"
 echo "  Custom Objects: $OBJECTS"
 
-# Calculate test coverage ratio
+# Test class files per class file. This is a FILE COUNT (*Test.cls files over
+# all .cls files), not Apex code coverage: it says nothing about which lines
+# the tests run. Apex coverage comes from a test run (`sfdt test`).
 if [ "$APEX_CLASSES" -gt 0 ]; then
     TEST_RATIO=$((APEX_TESTS * 100 / APEX_CLASSES))
-    if [ "$TEST_RATIO" -ge 80 ]; then
-        log_success "Test Coverage Ratio: ${TEST_RATIO}% (Good)"
-    elif [ "$TEST_RATIO" -ge 60 ]; then
-        log_warning "Test Coverage Ratio: ${TEST_RATIO}% (Needs Improvement)"
-    else
-        log_error "Test Coverage Ratio: ${TEST_RATIO}% (Critical)"
-    fi
+    log_info "Test class files: ${TEST_RATIO}% of .cls files (file count, not Apex code coverage; run sfdt test for coverage)"
 else
     log_warning "No Apex classes found for analysis"
 fi
@@ -134,7 +130,7 @@ echo "=========================="
 if [ "$CONFIG_ISSUES" -eq 0 ] && [ "$CLASSES_WITHOUT_TESTS" -eq 0 ] && [ "${TEST_RATIO:-0}" -ge 70 ]; then
     log_success "Overall quality: GOOD"
     echo "  All configurations are valid"
-    echo "  Test coverage is adequate"
+    echo "  Most classes have a matching test class file"
     echo "  No major quality issues found"
 elif [ "$CONFIG_ISSUES" -eq 0 ] && [ "$CLASSES_WITHOUT_TESTS" -le 5 ]; then
     log_warning "Overall quality: FAIR"

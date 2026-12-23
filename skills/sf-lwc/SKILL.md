@@ -1,7 +1,7 @@
 ---
 name: sf-lwc
 license: Apache-2.0
-description: "Guides Lightning Web Component development: bundle structure, wire adapters, event patterns, template rules, SLDS styling, accessibility, and common pitfalls. Use when creating, editing, or reviewing files in an lwc/ bundle (.html template, .js controller, .js-meta.xml), or when the user mentions Lightning Web Components, wire adapters, App Builder properties, or component events, including \"build me a Lightning component\". Not for Aura components or for the Apex controllers behind them (sf-apex-review)."
+description: "Guides Lightning Web Component development: bundle structure, wire adapters, event patterns, template rules, SLDS styling, accessibility, and common pitfalls. Use when creating, editing, or reviewing files in an lwc/ bundle (.html template, .js controller, .js-meta.xml), or when the user mentions Lightning Web Components, wire adapters, App Builder properties, or component events, including \"build me a Lightning component\". Not for Aura components or for reviewing the Apex controllers behind them."
 triggers:
   - lwc
   - lightning web component
@@ -10,6 +10,10 @@ triggers:
   - lightning-
   - lightning component
 ---
+
+> Salesforce's `experience-lwc-generate` skill (in Salesforce's skills pack, and in Claude Code through Salesforce's `salesforce-development` plugin) covers LWC development in more depth; prefer it where it is installed.
+
+> **Deprecated:** this skill is deprecated and will be removed in a future release of sfdt. Use Salesforce's `experience-lwc-generate` skill instead (`npx skills add forcedotcom/sf-skills`, or `/plugin install salesforce-development@claude-plugins-official` in Claude Code).
 
 # Lightning Web Component (LWC) Development Skill
 
@@ -246,4 +250,4 @@ this.loadData();
 </lightning-record-edit-form>
 ```
 
-**Next steps:** When the component calls Apex, have `sf-apex-review` check the controller (`@AuraEnabled` security, query limits). Run `sf-pmd-scan` with the ESLint engine for a lint pass, then `sf-deploy` to ship. Skip if the user only needed the component.
+**Next steps:** When the component calls Apex, have the controller reviewed (`@AuraEnabled` security, query limits) with Salesforce's Apex skills where they are installed, or `sfdt review` in an sfdt project. Run `sf-pmd-scan` with the ESLint engine for a lint pass, then `sf-deploy` to ship. Skip if the user only needed the component.

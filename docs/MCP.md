@@ -215,7 +215,7 @@ Runs native org-health diagnostics (audit trail, license usage, MFA coverage, SO
   * `index` (boolean, optional): Also run the monitor checks and return every result grouped under the eight AI-Readiness Index dimensions (`sfdt audit --index`). The result is evidence per dimension, not a score. Implies `check: "all"`.
 
 #### `sfdt_monitor`
-Runs native org monitoring (limits, Apex job failures, Security Health Check score) and optionally a full metadata backup.
+Runs native org monitoring (limits, Apex job failures, Security Health Check score, org info, deploy history, legacy API usage, paused flows, Apex compile status (`apex-compile`), record growth (`record-counts`)) and optionally a full metadata backup.
 * **Arguments:**
   * `check` (string, optional): A specific check id, `all` (default), or `backup`.
   * `org` (string, optional): Target org.
@@ -386,7 +386,7 @@ Shows recent sfdt run history (audit/monitor/quality/test/deploy/agent-test) fro
   * `limit` (number, optional): max rows (default 30).
 
 #### `sfdt_soql_search`
-Finds sObjects in the org by name substring (schema search). Read-only.
+Finds sObjects in the org by name substring (schema search). Matches carry approximate record counts (`recordCounts`) and the objects over 200,000 records (`largeObjects`); when the counts cannot be read, `recordCountWarning` says why. Read-only.
 * **Arguments:**
   * `term` (string, optional): case-insensitive substring matched against API names (omit for all).
   * `category` (enum, optional): `all` | `custom` | `standard` (default `all`).
@@ -394,7 +394,7 @@ Finds sObjects in the org by name substring (schema search). Read-only.
   * `org` (string, optional): org alias; defaults to `config.defaultOrg`.
 
 #### `sfdt_soql_describe`
-Describes an sObject — fields (type, picklists, references), key prefix, child relationships. Read-only.
+Describes an sObject — fields (type, picklists, references), key prefix, child relationships, approximate record count (`recordCount`) and a `sizeHint` for objects over 200,000 records (`recordCountWarning` when the count cannot be read; `recordCountNote` when the org counts leave the object out, which sf does for objects with no counted records). Read-only.
 * **Arguments:**
   * `sobject` (string, **required**): sObject API name.
   * `filter` (string, optional): only fields whose name/label contains this substring.
@@ -467,11 +467,11 @@ Reads one record and reports which fields are editable, and why the rest are not
 
 #### `sfdt_record_edit`
 Updates fields on one record. Non-editable and unknown fields are refused locally, with the reason, before anything is sent. **Requires `confirmExecution`.**
-* **Arguments:** `id` (**required**), `fields` (**required**, object of API name → value), `sobject`, `org`, `dryRun`, `confirmExecution` (**required**).
+* **Arguments:** `id` (**required**), `fields` (**required**, object of API name → value), `sobject`, `org`, `dryRun`, `skipAssignmentRules` (skip the active lead and case assignment rules on this write), `confirmExecution` (**required**).
 
 #### `sfdt_record_clone`
 Creates a copy of a record from its createable fields, with optional overrides. **Requires `confirmExecution`.**
-* **Arguments:** `id` (**required**), `fields`, `sobject`, `org`, `dryRun`, `confirmExecution` (**required**).
+* **Arguments:** `id` (**required**), `fields`, `sobject`, `org`, `dryRun`, `skipAssignmentRules` (skip the active lead and case assignment rules on insert), `confirmExecution` (**required**).
 
 #### `sfdt_data_import`
 Imports a data set into the org. **Requires `confirmExecution`.**
@@ -536,6 +536,113 @@ The server is aligned with the MCP 2026-07-28 release candidate at the applicati
 
 ## Client Integration Examples
 
+### As a Claude Code or Codex plugin
+
+`agent-plugin/` in this repository bundles three things for coding agents:
+
+| Part | File | What it does |
+|---|---|---|
+| Skills | `agent-plugin/skills` (the repository's `skills/`) | The sfdt agent skills |
+| MCP server | `agent-plugin/.mcp.json` | Starts this server with `sfdt mcp start` (needs `sfdt` on the `PATH`) |
+| Confirmation hook | `agent-plugin/hooks/sfdt-confirm.mjs` | Runs before each call of the agent's `Bash` tool and before the `sfdt_deploy`, `sfdt_quick_deploy`, `sfdt_rollback` and `sfdt_release` tools. Other shell tools, such as Claude Code's PowerShell tool on Windows, are not covered (see below) |
+
+The marketplace files at the repository root list the plugin: `.claude-plugin/marketplace.json` for
+Claude Code and `.agents/plugins/marketplace.json` for Codex. Nothing is published to a plugin
+directory. To try it from a clone in Claude Code:
+
+```text
+/plugin marketplace add ./path/to/sfdt
+/plugin install sfdt@sfdt
+```
+
+**What has not been run.** The Codex marketplace file (`.agents/plugins/marketplace.json`),
+`${PLUGIN_ROOT}` in the Codex hook command, the hook's `deny` output and the `Bash` matcher have not
+been tested in Codex; they follow Codex's documentation. The claims that Codex, Cursor and Windsurf
+discover skills in `.agents/skills/` (used by `sfdt skills export --target agents`) are taken from
+their documentation and were not tested with those agents. The Claude Code manifests are checked by
+`claude plugin validate`, and the hook script by the repository's tests. `agent-plugin/skills` is a
+symbolic link to the repository's `skills/`. A clone made without symbolic link support (Git on
+Windows without developer mode, or with `core.symlinks=false`) leaves a small text file there instead
+of the folder, so the plugin has no skills; that case has not been tested. Installing from a
+marketplace added as a local folder, as above, was run with Claude Code 2.1.354: the installed copy
+of the plugin holds the skills as real folders. Installing from a marketplace added by its Git
+address has not been run. `claude plugin validate` warns that a linked folder is loaded only when it
+points inside the plugin's installed folder (or, for a local marketplace folder read in place, inside
+that folder), and `agent-plugin/skills` points outside `agent-plugin/`, so such an install may have
+no skills. The MCP server entry and the hook do not depend on the link. Where the skills are missing,
+`sfdt skills export --target claude` writes them into the project's `.claude/skills/`.
+
+**The hook.** `agent-plugin/hooks/sfdt-confirm.mjs` asks for the person's confirmation before a call
+it takes for `sfdt deploy`, `sfdt rollback` or `sfdt release`. The plugin's hook files send it two
+kinds of call: a command for the agent's `Bash` tool, and a call to one of the MCP tools
+`sfdt_deploy`, `sfdt_quick_deploy`, `sfdt_rollback` and `sfdt_release`. What the person then sees:
+
+- **Claude Code:** the hook answers `ask`, so the person approves or refuses the call in the client;
+  the model cannot grant it itself (unlike `confirmExecution`).
+- **Codex:** Codex hooks have no `ask`, so the hook denies the call with the reason, and the person
+  runs the command themselves. (Not tested in Codex, as said above.)
+
+Below, "asks" means that answer in either client. The hook comes with the plugin: the hook files
+(`agent-plugin/hooks/hooks.json` for Claude Code, `agent-plugin/hooks/codex-hooks.json` for Codex)
+register it, and sfdt has no setting of its own for it.
+
+**It is a best-effort prompt: a guard against accidents, not a security boundary and not a
+sandbox.** The hook runs nothing. It reads the text of the command, and the scripts and
+`package.json` files it can find from that text, and looks for sfdt together with `deploy`,
+`rollback` or `release`. It does not read a command the way a shell does. So a command can be
+written, on purpose or not, that reaches one of the three without a prompt, and some commands that
+would deploy nothing are asked about. A prompt is a reason to look at the call; no prompt is not a
+sign that a call is harmless.
+
+Protection for an org has to come from elsewhere, for example: from which orgs the `sf` CLI on that
+machine is logged in to and what those users may do there (`sfdt deploy` and `sfdt rollback` deploy
+through `sf`); from the agent client's own permission settings; and from reading a call before you
+approve it. The CLI has brakes of its own, described in [USAGE.md](./USAGE.md), such as `--dry-run`
+on `sfdt deploy` and `sfdt rollback`, and `--confirm-org`, which a non-interactive `sfdt rollback`
+to a production org needs.
+
+**What it asks about, for example.** In a project whose `package.json` has the script
+`"ship": "sfdt deploy --org prod"` and whose `scripts/ship.sh` runs `sfdt deploy --org prod`:
+
+- a direct call: `sfdt deploy --org prod`, `sfdt rollback --org prod`, `sfdt release 1.2.0`;
+- a `package.json` script that runs one: `npm run ship`;
+- a shell script it can read that runs one: `bash scripts/ship.sh`;
+- a call to one of the four MCP tools. `sfdt_deploy` with `dryRun: true` is let through; the other
+  three do not take `dryRun`, and are asked about with it as well.
+
+In that project it lets through, with no output, calls such as `sfdt deploy --dry-run`,
+`sfdt deploy --help`, `sfdt doctor`, `npm test` and `git status`.
+
+**What it does not catch, for example.** These are examples, not a list of every kind. Each was run
+in the same project: the hook let the command through, and bash then ran it with a stand-in program
+that recorded the `sfdt deploy` call (for the last example, the `sf` call).
+
+- `sf$(echo dt) deploy --org prod`: the word sfdt is put together when the command runs.
+- `cd "$DIR" && ./ship.sh`, with `DIR=scripts` in the environment: the command does not name the
+  directory the script is in.
+- `node build.js`, where the whole of `build.js` is
+  `require("child_process").execSync("./scripts/ship.sh", { stdio: "inherit" });`: the path inside
+  a `.js` file that does not start with `#!` is not looked up.
+- `sf project deploy start --target-org prod`: a deploy that does not go through sfdt.
+
+Claude Code's PowerShell tool on Windows is not covered either: the hook files have no matcher for
+it, so a command run through that tool is not checked. Set the client's own permission rules for it.
+
+**What it asks about although nothing would deploy, for example.** `echo "sfdt deploy"`, which only
+prints the words, and `cat scripts/ship.sh` in the project above, which only reads the script.
+
+**Time, and input it cannot read.** The hook gives itself 2,000 milliseconds: at its first look at
+the clock after that it stops and asks, so its answer can come later than that. Two of the tests
+time the whole process on inputs made to be slow, taking the fastest of up to three runs: one
+requires the answer within 3,000 milliseconds for each of five such inputs, the other within 5,000
+for the slowest input known. The hook files give the process 30 seconds. The tests also cover hook
+input that is not a tool call (not JSON, no tool name, a `Bash` call with no command string): the
+hook blocks it with exit code 2. In Claude Code, `onFailure: "block"` in
+`agent-plugin/hooks/hooks.json` also blocks the call when the hook cannot start or times out.
+
+**The exact rules** are in the comments of `agent-plugin/hooks/sfdt-confirm.mjs` and in
+`test/agent-plugin.test.js`. This section does not restate them.
+
 ### Claude Code
 
 Register the server with the `claude mcp add` command (add `--scope project` to write it to the project's `.mcp.json`, or `--scope user` for all projects):
@@ -556,6 +663,28 @@ Or put this entry in the project's `.mcp.json`:
   }
 }
 ```
+
+### VS Code (SFDT extension)
+
+The SFDT for Salesforce extension registers the server with VS Code's MCP server definition
+provider API (`contributes.mcpServerDefinitionProviders`, id `sfdt.mcpServer`), so chat in VS Code,
+and in editors built on it that support the API, lists **sfdt** without an `mcp.json` entry. The
+server is `sfdt mcp start` (the `sfdt.cliPath` setting, default `sfdt`).
+
+It is offered only for a Salesforce DX project: the first workspace folder when it holds
+`sfdx-project.json`, or the project that folder is inside (the nearest folder above it with
+`sfdx-project.json`, found the way the CLI finds it from the folder its commands run in). The
+server starts in that project and its definition sets `SFDT_MCP_PROJECT_ROOTS` to it, so it serves
+that project only: a `projectRoot` that names any other path, another checkout or a subfolder of
+the project alike, is refused (see
+[Pinning which projects a server will serve](#pinning-which-projects-a-server-will-serve)). With no
+folder open, or with the project only in a subfolder of the workspace folder (a monorepo, say), no
+server is offered; open the project folder itself. On Windows an npm-installed `sfdt` is started as
+`node` and the CLI's entry point, without a shell. Changing `sfdt.cliPath` or the workspace
+folders updates the definition, and so does creating or deleting an `sfdx-project.json` inside a
+workspace folder. The extension is told only about files inside the workspace folders, so when
+the workspace folder is inside the project and that project's `sfdx-project.json`, in a folder
+above it, is created or deleted, reload the window to update the definition.
 
 ### Cursor
 

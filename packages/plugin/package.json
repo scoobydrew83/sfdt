@@ -56,6 +56,9 @@
   "oclif": {
     "bin": "sf",
     "commands": "./dist/commands",
+    "hooks": {
+      "sf-doctor-@sfdt/plugin": "./dist/hooks/sf-doctor"
+    },
     "topicSeparator": " ",
     "topics": {
       "sfdt": {

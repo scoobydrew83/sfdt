@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { readFileSync } from 'node:fs';
 
 vi.mock('fs-extra', () => ({
   default: {
@@ -183,8 +184,8 @@ describe('parseQualityLines', () => {
     expect(result.violations).toHaveLength(0);
   });
 
-  it('parses violations and sets FAIL status', () => {
-    const payload = {
+  it('U179: does not read the retired Code Analyzer v4 (sf scanner) result as violations', () => {
+    const v4 = {
       result: [
         {
           fileName: 'src/MyClass.cls',
@@ -193,6 +194,35 @@ describe('parseQualityLines', () => {
             { line: 25, ruleName: 'ApexDoc', severity: 3, message: 'Missing doc' },
           ],
         },
+      ],
+    };
+    const result = parseQualityLines([JSON.stringify(v4)]);
+    expect(result.status).toBe('SKIPPED');
+    expect(result.violations).toEqual([]);
+    expect(result.unavailableMessage).toMatch(/no Code Analyzer result/i);
+  });
+
+  it('U092: no sf scanner (v4) code or comment is left in the GUI quality parser or src/commands/quality.js', () => {
+    for (const file of ['../../src/lib/gui-server/parsers.js', '../../src/commands/quality.js']) {
+      const source = readFileSync(new URL(file, import.meta.url), 'utf8');
+      expect(source, file).not.toMatch(/sf scanner/);
+    }
+  });
+
+  it('U092: neither the v4 file-grouped object nor a bare v4 file array is a scan result', () => {
+    const files = [{ fileName: 'A.cls', violations: [{ line: 1, severity: 1, ruleName: 'R', message: 'M' }] }];
+    for (const payload of [files, { result: files }, { result: [] }]) {
+      const result = parseQualityLines([JSON.stringify(payload)]);
+      expect(result.status).toBe('SKIPPED');
+      expect(result.violations).toEqual([]);
+    }
+  });
+
+  it('parses v5 violations and sets FAIL status', () => {
+    const payload = {
+      violations: [
+        { rule: 'AvoidGlobalModifier', engine: 'pmd', severity: 2, message: 'Use public', primaryLocationIndex: 0, locations: [{ file: 'src/MyClass.cls', startLine: 10 }] },
+        { rule: 'ApexDoc', engine: 'pmd', severity: 3, message: 'Missing doc', primaryLocationIndex: 0, locations: [{ file: 'src/MyClass.cls', startLine: 25 }] },
       ],
     };
     const result = parseQualityLines([JSON.stringify(payload)]);
@@ -242,31 +272,19 @@ describe('parseQualityLines', () => {
   });
 
   it('accumulates summary counts across severity levels', () => {
-    const payload = [
-      {
-        fileName: 'A.cls',
-        violations: [
-          { line: 1, severity: 1, ruleName: 'R', message: 'M' },
-          { line: 2, severity: 2, ruleName: 'R', message: 'M' },
-          { line: 3, severity: 3, ruleName: 'R', message: 'M' },
-          { line: 4, severity: 4, ruleName: 'R', message: 'M' },
-        ],
-      },
-    ];
+    const payload = {
+      violations: [1, 2, 3, 4].map((severity) => ({
+        rule: 'R', engine: 'pmd', severity, message: 'M', primaryLocationIndex: 0, locations: [{ file: 'A.cls', startLine: severity }],
+      })),
+    };
     const result = parseQualityLines([JSON.stringify(payload)]);
     expect(result.summary).toEqual({ critical: 1, high: 1, medium: 1, low: 1 });
   });
 
-  it('returns PASS when violations array is empty', () => {
-    const payload = { result: [] };
-    const result = parseQualityLines([JSON.stringify(payload)]);
-    expect(result.status).toBe('PASS');
-  });
-
   it('attaches unavailableMessage when _sfdt_unavailable is present', () => {
-    const payload = { result: [], _sfdt_unavailable: 'Scanner CLI not installed' };
+    const payload = { result: [], _sfdt_unavailable: 'sf code-analyzer not available' };
     const result = parseQualityLines([JSON.stringify(payload)]);
-    expect(result.unavailableMessage).toBe('Scanner CLI not installed');
+    expect(result.unavailableMessage).toBe('sf code-analyzer not available');
   });
 
   it('handles the labelled skipped stub (status "skipped" + reason) without crashing', () => {
@@ -274,7 +292,7 @@ describe('parseQualityLines', () => {
       status: 'skipped',
       reason: 'sf code-analyzer not installed',
       result: [],
-      _sfdt_unavailable: 'sf scanner plugin not installed. Run: sf plugins install @salesforce/sfdx-scanner',
+      _sfdt_unavailable: 'sf code-analyzer not available. It auto-installs with a modern sf CLI, or run: sf plugins install code-analyzer',
     };
     const result = parseQualityLines([JSON.stringify(payload)]);
     expect(result.violations).toEqual([]);
@@ -286,13 +304,13 @@ describe('parseQualityLines', () => {
   it('marks a crashed-scanner stub as SKIPPED with the crash reason', () => {
     const payload = {
       status: 'skipped',
-      reason: 'sf scanner run failed',
+      reason: 'sf code-analyzer run failed',
       result: [],
-      _sfdt_unavailable: 'sf scanner plugin not installed. Run: sf plugins install @salesforce/sfdx-scanner',
+      _sfdt_unavailable: 'sf code-analyzer run failed — no violation data available for this run',
     };
     const result = parseQualityLines([JSON.stringify(payload)]);
     expect(result.status).toBe('SKIPPED');
-    expect(result.unavailableMessage).toBe('sf scanner run failed');
+    expect(result.unavailableMessage).toBe('sf code-analyzer run failed');
   });
 });
 

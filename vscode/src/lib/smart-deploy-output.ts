@@ -1,17 +1,17 @@
 /**
- * Parsing helpers for `sfdt deploy --smart` output, plus the Quick Deploy
- * terminal-command builder.
+ * Read `sfdt deploy --smart --dry-run --json`, decide what "Deploy now" does
+ * after it, and build the Quick Deploy terminal command.
  *
- * `sfdt deploy` has no `--json` mode, so the extension captures the CLI's
- * textual output from `sfdt deploy --smart --dry-run` and parses the summary
- * lines the CLI prints (see `runSmartDeploy` in the CLI's
- * `src/commands/deploy.js`). This module only *reads* what the CLI reported —
- * it never recomputes deltas or test levels itself (thin-UI rule).
+ * The CLI computes everything (delta, test level, production flag, validation
+ * job id, whether the job can be quick-deployed) and prints it as one sf-style
+ * envelope on stdout; this module only reads it (thin-UI rule). Progress lines
+ * go to stderr and are never parsed.
  *
  * Deliberately free of any `vscode` import so it can be unit-tested under
- * vitest against canned CLI output.
+ * vitest against the CLI's envelope (test/fixtures/sfdt-deploy-smart-json).
  */
 
+import { parseEnvelope } from './run-json.js';
 import { shellQuote } from './terminal.js';
 
 /** Remove ANSI escape sequences (colors survive capture when forced). */
@@ -19,23 +19,28 @@ export function stripAnsi(text: string): string {
   return text.replace(/\u001B\[[0-9;]*[A-Za-z]/g, '');
 }
 
-/** Parsed view of one `sfdt deploy --smart --dry-run` run's output. */
+/** The preview run: validate the smart delta and print the outcome as JSON. */
+export const SMART_DEPLOY_PREVIEW_ARGS = ['deploy', '--smart', '--dry-run', '--json'];
+
+/** One `sfdt deploy --smart --dry-run --json` outcome. */
 export interface SmartDeploySummary {
-  /** Base git ref from the "Smart deploy (base...head)" header. */
-  base?: string;
-  /** Head git ref from the header. */
-  head?: string;
-  /** Target org alias, as the CLI resolved and reported it. */
+  /** Target org alias, as the CLI resolved it. */
   org?: string;
-  /** True when the output flagged the org as `[PRODUCTION]` anywhere. */
+  /** Base git ref of the delta. */
+  base?: string;
+  /** Head git ref of the delta. */
+  head?: string;
+  /** True when the CLI treated the org as production. */
   production: boolean;
-  /** Additive component count from the "Delta:" line; null when not printed. */
+  /** True when the run was a validation (check-only). */
+  validation: boolean;
+  /** Additive component count; null when the run stopped before the delta. */
   addCount: number | null;
-  /** Destructive component count from the "Delta:" line; null when not printed. */
+  /** Destructive component count; null when the run stopped before the delta. */
   delCount: number | null;
-  /** Count from the "Overwrite-protected (skipped):" line (0 when absent). */
+  /** Components skipped by package-no-overwrite.xml. */
   overwriteProtected: number;
-  /** Count of changed files the CLI could not map to a metadata type. */
+  /** Changed files the CLI could not map to a metadata type. */
   unmappedCount: number;
   /** Chosen test level (e.g. RunLocalTests, RunSpecifiedTests). */
   testLevel?: string;
@@ -43,95 +48,86 @@ export interface SmartDeploySummary {
   tests: string[];
   /** The CLI's stated reason for the test level. */
   testReason?: string;
-  /** True when the CLI reported no metadata changes between the refs. */
+  /** True when the CLI found no metadata changes between the refs. */
   noChanges: boolean;
-  /** True when the validate/deploy step reported success. */
+  /** True when the validation passed. */
   succeeded: boolean;
-  /** True when the CLI reported a failure (deploy, preflight, or setup). */
+  /** True when the run failed (validation, preflight, or setup). */
   failed: boolean;
-  /** Human-readable failure detail when one was printed. */
+  /** The failure reason the CLI reported. */
   failureDetail?: string;
+  /** The validation job id (0Af…) from sf's JSON result. */
+  jobId?: string;
+  /** True when the CLI says this job can be promoted with `sf project deploy quick`. */
+  quickDeployEligible: boolean;
+  /**
+   * What sf reported, as the CLI prints it for a human run: component failures
+   * with line:column, test failures with stack traces, coverage warnings, the
+   * test summary, sf's warnings and suggestions, the deploy URL.
+   */
+  report: string[];
 }
 
-// Exact shapes printed by the CLI's runSmartDeploy (src/commands/deploy.js):
-//   Smart deploy (main...HEAD) → myorg [PRODUCTION] [validate]
-//   Delta: 3 additive, 1 destructive component(s).
-//   Overwrite-protected (skipped): 2 component(s).
-//   Test level: RunSpecifiedTests (FooTest, BarTest) — only Apex test classes changed
-//   2 changed file(s) could not be mapped to a metadata type (skipped).
-//   No metadata changes detected between refs — nothing to deploy.
-//   Validation succeeded — no changes applied.
-//   Smart deploy completed successfully.
-//   Smart deploy failed.
-//   Preflight failed — aborting deploy: <message>
-//   Deployment failed: <message>
-const HEADER_RE = /^Smart deploy \((.+?)\.\.\.(.+?)\) → (.+?)( \[PRODUCTION\])?( \[validate\])?$/;
-const DELTA_RE = /^Delta: (\d+) additive, (\d+) destructive component\(s\)\.$/;
-const PROTECTED_RE = /^Overwrite-protected \(skipped\): (\d+) component\(s\)\.$/;
-const TEST_LEVEL_RE = /^Test level: (\S+?)(?: \(([^)]*)\))? — (.+)$/;
-const UNMAPPED_RE = /^(\d+) changed file\(s\) could not be mapped to a metadata type \(skipped\)\.$/;
-const NO_CHANGES_RE = /^No metadata changes detected between refs — nothing to deploy\.$/;
-const SUCCESS_RE = /^(?:Validation succeeded — no changes applied\.|Smart deploy completed successfully\.)$/;
-const FAILED_RE = /^Smart deploy failed\.$/;
-const PREFLIGHT_FAIL_RE = /^Preflight failed — aborting deploy: (.+)$/;
-const DEPLOY_FAIL_RE = /^Deployment failed: (.+)$/;
+export type SmartDeployRead =
+  | { kind: 'summary'; summary: SmartDeploySummary }
+  /** An error envelope that carries no outcome (no config, an unknown option). */
+  | { kind: 'error'; message: string }
+  /** No envelope on stdout: a CLI without `deploy --smart --json`. */
+  | { kind: 'none' };
+
+type Outcome = Record<string, unknown>;
+
+const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+const str = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : undefined);
+
+function isOutcome(v: unknown): v is Outcome {
+  return !!v && typeof v === 'object' && !Array.isArray(v) && typeof (v as Outcome).ok === 'boolean';
+}
 
 /**
- * Parse the captured stdout(+stderr) of `sfdt deploy --smart --dry-run` into a
- * structured summary. Tolerates ANSI colors, the CLI's two-space indentation,
- * header rules, and stray subprocess lines — unrecognised lines are skipped.
+ * Read the envelope `sfdt deploy --smart --dry-run --json` printed: the outcome
+ * is `result` on success and `data` on an error envelope.
  */
-export function parseSmartDeployOutput(output: string): SmartDeploySummary {
-  const summary: SmartDeploySummary = {
-    production: false,
-    addCount: null,
-    delCount: null,
-    overwriteProtected: 0,
-    unmappedCount: 0,
-    tests: [],
-    noChanges: false,
-    succeeded: false,
-    failed: false,
-  };
-  const clean = stripAnsi(output ?? '');
-  for (const raw of clean.split('\n')) {
-    const line = raw.trim();
-    if (!line) continue;
-    let m: RegExpMatchArray | null;
-    if ((m = line.match(HEADER_RE))) {
-      summary.base = m[1];
-      summary.head = m[2];
-      summary.org = m[3];
-      if (m[4]) summary.production = true;
-    } else if ((m = line.match(DELTA_RE))) {
-      summary.addCount = Number(m[1]);
-      summary.delCount = Number(m[2]);
-    } else if ((m = line.match(PROTECTED_RE))) {
-      summary.overwriteProtected = Number(m[1]);
-    } else if ((m = line.match(TEST_LEVEL_RE))) {
-      summary.testLevel = m[1];
-      summary.tests = m[2] ? m[2].split(',').map((t) => t.trim()).filter(Boolean) : [];
-      summary.testReason = m[3];
-    } else if ((m = line.match(UNMAPPED_RE))) {
-      summary.unmappedCount = Number(m[1]);
-    } else if (NO_CHANGES_RE.test(line)) {
-      summary.noChanges = true;
-    } else if (SUCCESS_RE.test(line)) {
-      summary.succeeded = true;
-    } else if (FAILED_RE.test(line)) {
-      summary.failed = true;
-    } else if ((m = line.match(PREFLIGHT_FAIL_RE)) || (m = line.match(DEPLOY_FAIL_RE))) {
-      summary.failed = true;
-      if (!summary.failureDetail) summary.failureDetail = m[1];
-    }
+export function readSmartDeployJson(stdout: string): SmartDeployRead {
+  const envelope = parseEnvelope(stdout ?? '');
+  if (!envelope) return { kind: 'none' };
+  const outcome = envelope.status === 0 ? envelope.result : envelope.data;
+  if (!isOutcome(outcome)) {
+    return { kind: 'error', message: envelope.message || `sfdt exited with status ${envelope.status}` };
   }
-  // Belt-and-braces: the org marker is the production signal the confirm
-  // dialog keys off, so honour it wherever it appeared in the raw output.
-  if (clean.includes('[PRODUCTION]')) summary.production = true;
-  return summary;
+  const ok = outcome.ok === true && envelope.status === 0;
+  const quick = outcome.quickDeploy as Outcome | undefined;
+  return {
+    kind: 'summary',
+    summary: {
+      org: str(outcome.org),
+      base: str(outcome.base),
+      head: str(outcome.head),
+      production: outcome.production === true,
+      validation: outcome.validation === true,
+      addCount: num(outcome.addCount),
+      delCount: num(outcome.delCount),
+      overwriteProtected: num(outcome.overwriteProtected) ?? 0,
+      unmappedCount: num(outcome.unmapped) ?? 0,
+      testLevel: str(outcome.testLevel),
+      tests: Array.isArray(outcome.tests) ? outcome.tests.filter((t): t is string => typeof t === 'string') : [],
+      testReason: str(outcome.testReason),
+      noChanges: outcome.noChanges === true,
+      succeeded: ok,
+      failed: !ok,
+      failureDetail: ok ? undefined : str(outcome.failure) ?? str(envelope.message),
+      jobId: str(outcome.jobId),
+      quickDeployEligible: quick?.eligible === true,
+      report: Array.isArray(outcome.report)
+        ? outcome.report
+            .map((l) => (l && typeof l === 'object' ? (l as Outcome).text : undefined))
+            .filter((t): t is string => typeof t === 'string')
+        : [],
+    },
+  };
 }
 
-/** Human-readable lines describing a parsed summary (for pickers/dialogs). */
+/** Human-readable lines describing a summary (for pickers/dialogs). */
 export function summaryLines(summary: SmartDeploySummary): string[] {
   const lines: string[] = [];
   if (summary.org) lines.push(`Org: ${summary.org}${summary.production ? '  ⚠ PRODUCTION' : ''}`);
@@ -149,8 +145,63 @@ export function summaryLines(summary: SmartDeploySummary): string[] {
   }
   if (summary.overwriteProtected > 0) lines.push(`Overwrite-protected (skipped): ${summary.overwriteProtected} component(s)`);
   if (summary.unmappedCount > 0) lines.push(`Unmapped changed files (skipped): ${summary.unmappedCount}`);
+  if (summary.jobId) lines.push(`Validation job: ${summary.jobId}`);
   if (summary.failed) lines.push(`Validation failed${summary.failureDetail ? `: ${summary.failureDetail}` : ''}`);
   return lines;
+}
+
+/** What "Deploy now" does after a passed validation, with its confirmation text. */
+export type DeployAction = {
+  /** Modal warning text; it names the org, and the job id for a quick deploy. */
+  message: string;
+  detail: string;
+  /** The only button that goes ahead. */
+  confirmLabel: string;
+  /** Picker description of the command that will run. */
+  description: string;
+} & (
+  | { kind: 'quick'; jobId: string; org: string; command: string }
+  | { kind: 'redeploy'; args: string[] }
+);
+
+/**
+ * After a passed validation the CLI marked quick-deployable (production, tests
+ * ran, a job id came back), promote that job with `sf project deploy quick
+ * --job-id`; otherwise deploy the delta again with `sfdt deploy --smart`. Both
+ * stay behind the same modal confirmation, with the production wording.
+ */
+export function deployActionFor(summary: SmartDeploySummary, fallbackOrg: string): DeployAction {
+  const org = summary.org ?? fallbackOrg;
+  const confirmLabel = summary.production ? 'Deploy to PRODUCTION' : 'Deploy';
+  const jobId = summary.jobId;
+  if (summary.quickDeployEligible && summary.org && jobId && isValidationJobId(jobId)) {
+    const command = buildQuickDeployCommand({ org: summary.org, jobId });
+    return {
+      kind: 'quick',
+      jobId,
+      org: summary.org,
+      command,
+      confirmLabel,
+      description: command,
+      message: summary.production
+        ? `⚠ PRODUCTION DEPLOY — this will deploy validation job ${jobId} to "${org}", which the validation flagged as a PRODUCTION org.`
+        : `Deploy validation job ${jobId} to "${org}"?`,
+      detail:
+        'Promotes the job that just passed validation with `sf project deploy quick` in the integrated terminal. Its tests ran during the validation and are not run again. This immediately modifies the org.',
+    };
+  }
+  return {
+    kind: 'redeploy',
+    args: ['deploy', '--smart'],
+    confirmLabel,
+    description: `sfdt deploy --smart → ${org}`,
+    message: summary.production
+      ? `⚠ PRODUCTION DEPLOY — this will deploy to "${org}", which the validation flagged as a PRODUCTION org.`
+      : `Deploy the validated smart delta to "${org}"?`,
+    detail: summary.production
+      ? 'This immediately modifies a production Salesforce org. Local tests will run. Are you absolutely sure?'
+      : 'Runs `sfdt deploy --smart` in the integrated terminal so you can watch the deployment stream.',
+  };
 }
 
 /**
