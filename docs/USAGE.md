@@ -41,6 +41,7 @@ This guide covers every sfdt command in depth: what it does, when to use it, all
     - [sfdt ui](#sfdt-ui)
     - [sfdt update](#sfdt-update)
     - [sfdt completion](#sfdt-completion)
+    - [sfdt skills export](#sfdt-skills-export)
 11. [Commands: Org Health & Operations](#commands-org-health--operations)
     - [sfdt audit](#sfdt-audit)
     - [sfdt monitor](#sfdt-monitor)
@@ -52,6 +53,7 @@ This guide covers every sfdt command in depth: what it does, when to use it, all
 12. [Commands: CI/CD & Release Automation](#commands-cicd--release-automation)
     - [sfdt ci init](#sfdt-ci-init)
     - [sfdt ci doctor](#sfdt-ci-doctor)
+    - [sfdt ci describe](#sfdt-ci-describe)
     - [sfdt pr comment](#sfdt-pr-comment)
     - [sfdt retrofit](#sfdt-retrofit)
 13. [Web Dashboard](#web-dashboard)
@@ -411,6 +413,8 @@ sfdt rollback --org prod --confirm-org prod    # non-interactive production
 | `--org <alias>` | Target org alias (defaults to `config.defaultOrg`) |
 | `--manifest <path>` | Redeploy this archived manifest instead of the previous one |
 | `--confirm-org <alias>` | Required when the run is non-interactive and the org is production: repeat the org alias, or the command refuses. An org that is not listed as a sandbox or scratch org by `sf org list --json` (including one whose status cannot be read) counts as production |
+| `--dry-run` | Print which script would run (`ops/rollback.sh`), its working directory and the non-empty `SFDT_` environment variables that sfdt itself would set for it, except `SFDT_NON_INTERACTIVE` (a real run sets that one too, and passes on any `SFDT_` variable already in the environment that sfdt does not set; neither is listed), then stop. The script is not run: no manifest is chosen, a `--manifest` path is not checked, `--confirm-org` is not compared with the org, nothing is retrieved or deployed, and no rollback log is written. The project configuration is still loaded, so an invalid one still stops the command |
+| `--json` | Print the outcome as a JSON envelope on stdout, in place of the header and the closing line. Success: `{ status: 0, result: { org, timestamp, dryRun, log }, warnings }`, where `log` is what the script wrote to its standard output (empty with `--dry-run`). Failure: `{ status, name, message, exitCode, warnings, data: { dryRun, log } }`, and what the script wrote is also repeated on stderr. Stdout is normally the envelope alone, but not always: with `--dry-run` the `[dry-run]` lines are printed on stdout before the envelope, and after a real run that succeeded but whose rollback log could not be written, a `Log write failed:` line is printed there before it too. A command line that the option parser rejects (an unknown option, for example) prints its error on stderr and no envelope |
 
 **Which manifest:** candidates are the `*.xml` files under `deployed/`, newest deploy last. `*-destructiveChanges.xml` files are never candidates. The order is the commit time that archived each file (file modification time for a file git does not know); files with the same time, as in a shallow clone (`git clone --depth 1`, the `actions/checkout` default), are ordered by `sort -V` on their paths: the `.xml` suffix is ignored and the numbers in a name compare field by field, a missing field counting as lower, so `package-1.9.xml` < `package-1.9.1.xml` < `package-1.10.xml` < `package-2.0.xml` (the same for `rl-<version>-package.xml`), and `source-dir-YYYYMMDD_HHMMSS.xml` snapshots order by their timestamp. Tied files of different naming forms are ordered by name (`package-` before `rl-` before `source-dir-`), which says nothing about which was deployed later; name the manifest with `--manifest` in that case. Non-interactive runs pick the second newest.
 
@@ -1266,6 +1270,55 @@ sfdt completion fish > ~/.config/fish/completions/sfdt.fish
 ```
 
 The script is generated from sfdt's own command tree, the same tree `generated/commands.json` is written from, so it completes every command, every subcommand at any depth (`sfdt apex trace start`) and every flag of the command you are on, including commands a plugin added. It is a snapshot: after upgrading sfdt or adding a plugin, regenerate it (the `source <(...)` form does this on every new shell).
+
+---
+
+### sfdt skills export
+
+Copy the agent skills bundled with sfdt into a project, one folder per skill, so a coding agent loads
+a skill only when its description matches the task. Run it from the project root.
+
+```bash
+sfdt skills export --target agents      # .agents/skills/<name>/ + AGENTS.md (Codex, Cursor, Windsurf)
+sfdt skills export --target claude      # .claude/skills/<name>/ (Claude Code)
+sfdt skills export --target pack --out ../sfdt-skills   # an `npx skills add` pack (manifest.json + skills/)
+```
+
+| Target | Writes |
+|---|---|
+| `agents` | `.agents/skills/<name>/` for every skill and every toolset skill; an sfdt block in `AGENTS.md` with the skill list and the sfdt command table; `llms.txt` with links to both. Text in `AGENTS.md` and `llms.txt` outside the `<!-- sfdt:begin -->` / `<!-- sfdt:end -->` markers is never changed; without markers the block is appended. Only a marker on a line of its own, outside a code fence, counts. Fences are read as CommonMark reads them: one opened after a list marker (``- ```md``, ``1. ```md``, `- ~~~`), inside a block quote, or after a tab inside a list item is a fence, and it ends where its list item or quote ends. A begin marker with no end, an end with no begin, more than one block, or a file that ends inside an unclosed code fence stops the export with an error naming the file and line (exit 1, an error envelope under `--json`) and nothing is written. The export stops the same way wherever it cannot tell for certain whether a marker is inside a fence, instead of guessing: a fence that only looks like one in the raw text (indented four spaces or a tab, or still open when its list item or quote ends, including at the end of the file), a fence inside an HTML block (after `<div>` with no blank line between), a marker inside a `<pre>`, `<script>`, `<style>` or `<textarea>` block or inside an HTML comment opened on a line above it (and a file that ends inside one that is never closed), and the few lines Markdown parsers read differently (a heading underline below a paragraph that starts with `[`, an empty list item or one not numbered 1 right after indented code, an HTML tag on a line that may still belong to the paragraph above), when they change which lines read as markers. A byte order mark at the start of the file is kept and is not part of line 1. Characters that hide or move a line start (a lone carriage return, U+2028, U+2029, a form feed, a zero-width or other invisible character, a no-break space, a braille blank U+2800) stop the export the same way when they change which lines read as markers or code fences; elsewhere in the file they change nothing. The reading is checked against a CommonMark parser (micromark) on generated files; tables, footnotes and other Markdown extensions are not read |
+| `claude` | `.claude/skills/<name>/` for every skill and every toolset skill |
+| `pack` | `manifest.json` and `skills/` under `--out` (default `./sfdt-skills-pack`) |
+
+Eval seeds (`evals/`) are never copied.
+
+That Codex, Cursor and Windsurf discover skills in `.agents/skills/` and read `AGENTS.md` is taken
+from their documentation; it was not tested with those agents.
+
+**Generated agent context.** The toolset skills, the command table and `llms.txt` are generated from
+sfdt's command catalog (`generated/commands.json`, shipped in the package), so they follow the
+installed sfdt version; export again after upgrading. There is one toolset skill per group of sfdt
+MCP tools (`sfdt-toolset-core`, `-testing-quality`, `-metadata`, `-org-health`, `-config-utils`).
+Each lists the commands behind those tools as shell commands with `--json` where the command takes
+it (`sfdt deploy --smart --json`, because `--json` on `sfdt deploy` works with `--smart` only; the
+command table's `--json` column says "with `--smart`" there), marks the ones that change the org or
+project, and tells the agent to ask before running them,
+so an agent with skills but no MCP connection has the same capabilities. The `AGENTS.md` block points
+agents to `sfdt ci describe --json` for the project's pipeline rules.
+
+**Deprecated targets.** `cursor`, `codex` and `windsurf` still work as aliases of `agents`: they write
+the `agents` layout and print one deprecation line on stderr (and a warning in the `--json` envelope).
+They no longer write `.cursorrules`, `.codexrules` or `.windsurfrules`. The `claude` target no longer
+writes `.clauderules` or `.claudecode.json`. A legacy file left from an earlier export is kept, and a
+note on stderr (and a warning in the `--json` envelope) says it is no longer written.
+
+**Options:**
+
+| Option | Description |
+|---|---|
+| `--target <target>` | `agents`, `claude` or `pack` (`cursor`, `codex`, `windsurf`: deprecated aliases of `agents`) |
+| `--out <dir>` | Output directory for `--target pack` |
+| `--json` | Emit `{ ok, target, requestedTarget, skillsCount, files }` in the JSON envelope |
 
 ---
 
@@ -2627,6 +2680,31 @@ the template installs `default-jre-headless` and `python3` with `apt-get` right 
 step; a failed install prints a message and the job goes on (the quality step stays advisory). With
 `--runner docker` nothing is installed: the sfdt image already carries both runtimes. GitHub and
 Azure hosted Ubuntu runners have Java and Python preinstalled.
+
+---
+
+### sfdt ci describe
+
+Print the project's pipeline rules in one read-only document, so an agent or a pipeline step reads
+them instead of parsing `.sfdt/` itself. It reads the project config and checks which sfdt pipeline
+files exist; it never reads secret values and never contacts an org.
+
+```bash
+sfdt ci describe          # summary for the terminal
+sfdt ci describe --json   # the full description in the JSON envelope
+```
+
+| Field | Content |
+|---|---|
+| `project` | `name`, `defaultOrg`, `defaultBranch`, `sourceApiVersion`, `packageDirectories` |
+| `targets` | One entry per environment in `.sfdt/environments.json`: `name`, `orgAlias`, `coverageThreshold`, `timeout`, `parallelTests` |
+| `gates` | `coverageThreshold`, `keyClasses`, `preflight` and `smartDeploy` settings (from `deployment`), and whether the quality baseline (`.sfdt/quality-baseline.json`) is present |
+| `ci` | `authMethod`, `environment`, `runner` (from `ci`) and the names of the secrets the auth method needs |
+| `release` | `manifestDir`, `manifestLayout`, `changelogDir`, `releaseNotesDir` |
+| `pipelines` | The files `sfdt ci init` writes by default that exist: `.github/workflows/sfdt-<type>.yml` and `.sfdt/ci/<provider>-<type>.yml` |
+
+Outside an sfdt project (no `.sfdt/`) it fails with the usual "run `sfdt init`" error, as an error
+envelope under `--json`.
 
 ---
 

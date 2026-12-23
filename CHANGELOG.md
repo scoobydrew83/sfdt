@@ -7,8 +7,73 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Deprecated
+
+- **`sfdt skills export --target cursor | codex | windsurf`** (U168) are deprecated aliases of the
+  new `--target agents`. They still work: each writes the `agents` layout and prints one deprecation
+  line on stderr (and a warning in the `--json` envelope). Use `--target agents`.
+- **The `sf-lwc` and `sf-apex-review` agent skills** (V12, DEC-11) are deprecated and will be
+  removed in a future release. Nothing is removed yet: both still ship in the skills pack. Each now
+  opens with a line pointing to Salesforce's replacement skill (`experience-lwc-generate` and
+  `platform-apex-generate`, from `npx skills add forcedotcom/sf-skills` or, in Claude Code,
+  `/plugin install salesforce-development@claude-plugins-official`) and carries the deprecation
+  notice. The six sibling skills that handed off to `sf-apex-review` by name (`sf-deploy`,
+  `sf-data`, `sf-org-audit`, `sf-pmd-scan`, `sf-flow-review`, `sf-test`), and `sf-lwc`, now hand
+  off to an Apex review with Salesforce's Apex skills or `sfdt review` instead.
+
 ### Changed
 
+- **`sfdt skills export` writes one folder per skill instead of flattened rules files** (U168).
+  The new `--target agents` writes `.agents/skills/<name>/`, which Codex, Cursor and Windsurf
+  document as a skills folder (this is taken from their documentation and was not tested with
+  those agents),
+  and an sfdt block in `AGENTS.md` that lists the skills; text outside the
+  `<!-- sfdt:begin -->` / `<!-- sfdt:end -->` markers is left alone. Only a marker on a line of its
+  own outside a code fence counts, and fences are read as CommonMark reads them, inside list items
+  and block quotes too (a fence opened after a list marker, or after a tab inside a list item); a
+  begin with no end, an end with no begin, two blocks, or a file
+  ending inside an unclosed fence stops the export with an error and nothing is written, in
+  `AGENTS.md` and `llms.txt` alike. A byte order mark at the start of the file is kept and is not
+  part of line 1. A lone carriage return, U+2028, U+2029, a form feed, an invisible character, a
+  no-break space or a braille blank (U+2800) that changes which lines read as markers or code
+  fences also stops the export, and so does anything else that leaves it uncertain whether a marker
+  is inside a fence: a fence that only looks like one (indented as code, or left open when its list
+  item ends), a fence inside an HTML block, a marker inside `<pre>`, `<script>`, `<style>`,
+  `<textarea>` or an HTML comment opened on a line above it, and the few lines Markdown parsers
+  read differently. A fence left open inside a list item at the end of the file is refused with
+  the line where it opens (G14). `docs/USAGE.md` lists them.
+  `.cursorrules`, `.codexrules`
+  and `.windsurfrules` are no longer written; when one is left from an earlier export it is kept and
+  a note on stderr (and a warning under `--json`) says it is no longer written. `--target claude`
+  writes only `.claude/skills/`: it no longer writes `.clauderules` or `.claudecode.json`, and when
+  one is left from an earlier export it is kept with the same note. The VS Code "Agent Skills" menu now
+  offers Claude Code and Codex / Cursor / Windsurf exports.
+- **`sf-data` and `sf-scratch-org` agent skills cut to their sfdt layer and a short raw-`sf`
+  fallback** (U144, U145, V16). Both keep their names. `sf-data` now opens with the `sfdt data`
+  commands (`list`, `export`, `import`, `load`), states that where Salesforce's
+  `salesforce-development` plugin is installed its skills own raw data writes, and adds
+  `sf data export bulk` to the fallback; its SOQL guidance is a short checklist. `sf-scratch-org`
+  keeps the `sfdt scratch` routing and pool, adds an optional snapshot recipe
+  (`sf org create scratch --snapshot`, not presented as the default), and drops the generic user
+  and data recipes. The confirm-the-org wording before deletes and anonymous Apex stays.
+- **`sf-org-audit` agent skill runs Code Analyzer and names the current checks** (U120, U121).
+  Phases 2, 3 and 5 now run `sf code-analyzer run` (or `sfdt quality --output-file` in an sfdt
+  project) and keep the grep heuristics only as the fallback when Java or Python is missing. The
+  fast path names the 18 `sfdt audit` checks and the 9 `sfdt monitor` checks, and no longer
+  recommends `sfdt monitor backup`, which is held back until its metadata retrieve is fixed.
+- **`sf-test`, `sf-pmd-scan` and `sf-flow-review` agent skills point to Salesforce's skills** (U108,
+  V11). `sf-test` keeps its `sfdt test` / `sfdt coverage` routing (including `sfdt test --analyze`,
+  which goes with a later removal) and its four `sf apex run test` recipes; its sample classes,
+  coverage-gap list and TestDataFactory code became a short standards checklist that names
+  Salesforce's `platform-apex-test-run` and `platform-apex-test-generate` skills. `sf-pmd-scan` names
+  `dx-code-analyzer-run` and has a shorter sample ruleset; `sf-flow-review` keeps its Flow checklist
+  in full. Every skill keeps its name.
+- **`sf-deploy` agent skill: generic `sf` recipes cut to a short fallback** (U050, V05). The skill
+  keeps its name, its routing to `sfdt preflight`, `sfdt deploy --smart` and `sfdt rollback`, and the
+  production confirmation checklist in full. The per-recipe sections became one compact raw-`sf`
+  block, and Claude Code users are pointed to Salesforce's `salesforce-development` plugin
+  (`/plugin install salesforce-development@claude-plugins-official`) for generic deploy guidance;
+  other agents to `npx skills add forcedotcom/sf-skills`.
 - **VS Code extension: Smart Deploy reads `sfdt deploy --smart --dry-run --json` and promotes the
   validated job** (U176, U177). The preview reads the CLI's envelope instead of printed lines.
   After a validation against production passes, **Deploy now** runs `sf project deploy quick
@@ -46,6 +111,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **sfdt as a Claude Code and Codex plugin** (G04), in the repository and not published anywhere:
+  `agent-plugin/` bundles the sfdt skills, the `sfdt mcp start` server entry and a production
+  confirmation hook, listed by `.claude-plugin/marketplace.json` (Claude Code) and
+  `.agents/plugins/marketplace.json` (Codex). The hook runs before the agent's `Bash` tool and the
+  `sfdt_deploy`, `sfdt_quick_deploy`, `sfdt_rollback` and `sfdt_release` MCP tools, and asks for the
+  person's confirmation before a call it takes for `sfdt deploy`, `sfdt rollback` or `sfdt release`:
+  Claude Code asks the person, Codex denies with the reason. It is a best-effort prompt, a guard
+  against accidents, not a security boundary. It runs nothing: it reads the text of the command and
+  the scripts and `package.json` files it can find from that text, looks for sfdt together with
+  `deploy`, `rollback` or `release`, and does not read a command the way a shell does. So a command
+  can reach a deploy without a prompt (for example `sf$(echo dt) deploy --org prod`, a script in a
+  directory the command does not name, or `sf project deploy start`, which does not go through
+  sfdt), and some commands that would deploy nothing are asked about (for example
+  `echo "sfdt deploy"`). The hook gives itself 2,000 milliseconds: at its first look at the clock
+  after that it stops and asks. An MCP `sfdt_deploy` call with `dryRun: true` is let through.
+  Claude Code's PowerShell tool on Windows is not covered. docs/MCP.md describes the hook with
+  examples; the exact rules are in the comments of `agent-plugin/hooks/sfdt-confirm.mjs` and in
+  `test/agent-plugin.test.js`.
+  `agent-plugin/skills` is a symbolic link; a clone without symbolic link support (Windows without
+  developer mode) has not been tested, and neither has an install from a marketplace added by its
+  Git address, which may leave the plugin without skills (`sfdt skills export --target claude`
+  writes them into the project instead). `npm run lint` now covers `agent-plugin/`.
+  The Codex marketplace file, `${PLUGIN_ROOT}` in the Codex hook command, the `deny` output and the
+  `Bash` matcher have not been tested in Codex; they follow Codex's documentation. See docs/MCP.md.
+- **Agent context generated from the command catalog** (G14). `sfdt skills export --target agents`
+  now also writes one skill per sfdt MCP toolset (`sfdt-toolset-core`, `-testing-quality`,
+  `-metadata`, `-org-health`, `-config-utils`) into `.agents/skills/`, a command table in the
+  `AGENTS.md` block, and an `llms.txt` that links them; `--target claude` writes the toolset skills
+  into `.claude/skills/`. Each toolset skill drives the commands behind those MCP tools with
+  `sfdt <command> --json` from the shell and marks the ones that change the org or project, so
+  agents with skills but no MCP connection get the same capabilities. A `--json` that works with
+  another option only is shown with it (`sfdt deploy --smart --json`; the command table says
+  "with `--smart`"). All of it is generated from `generated/commands.json`, which now ships in the
+  package.
+- **`sfdt ci describe [--json]`** (G14): the project's pipeline rules in one read-only document in
+  the JSON envelope: target orgs, coverage, preflight and smart-deploy gates, quality baseline, CI
+  auth method and the secret names it needs (never values), release settings and the sfdt pipeline
+  files on disk.
 - **VS Code extension: the sfdt MCP server in chat** (G13). The extension registers
   `sfdt mcp start` through VS Code's MCP server definition provider API. It is offered only when
   the first workspace folder is a Salesforce DX project or inside one, starts in that project and

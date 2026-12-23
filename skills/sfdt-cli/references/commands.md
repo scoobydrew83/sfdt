@@ -444,6 +444,7 @@ Compact reference for the rest of the CLI. Run `sfdt <command> --help` for the f
 |---------|---------|
 | `sfdt ci init --provider github\|gitlab\|azure\|bitbucket --type monitor\|deploy` | Generate a ready-to-use pipeline (scheduled monitoring or PR smart deploy) |
 | `sfdt ci doctor [--auth jwt\|sfdx-url] [--cert <file>] [--no-login] [--json]` | Run as a pipeline step with the CI secrets mapped in: signs in with the stored secret (throwaway home, values redacted) and flags auth URL secrets, JWT certificate expiry, External Client App Dev Hub variables, the CLI's Node floor and unsigned-plugin installs. Exits 1 only when a check fails |
+| `sfdt ci describe [--json]` | Read-only: the project's pipeline rules (target orgs, coverage, preflight and smart-deploy gates, CI auth and secret names, release settings, sfdt pipelines on disk) |
 | `sfdt pr comment [--type audit\|monitor] [--body\|--file]` | Post the latest snapshot (or arbitrary content) as a PR comment via `gh` |
 | `sfdt pr-description` (alias `pr-desc`) | Generate a PR description or Slack message from deployment changes |
 | `sfdt retrofit --source <a> --target <b> [--execute]` | Retrieve a configured metadata set from source org → commit → smart-deploy to target (validate-only unless `--execute`) |
@@ -456,7 +457,7 @@ Compact reference for the rest of the CLI. Run `sfdt <command> --help` for the f
 |---------|---------|
 | `sfdt ui` | Local Express dashboard on port 7654 (requires the pre-built `gui/dist/`) |
 | `sfdt mcp` | Manage the MCP server exposing sfdt tools to AI agents/IDEs |
-| `sfdt skills export --target claude\|cursor\|codex\|windsurf\|pack [--out <dir>]` | Export the bundled agent skills as IDE rules files or an `npx skills`-compatible pack |
+| `sfdt skills export --target agents\|claude\|pack [--out <dir>]` | Export the bundled agent skills, plus one generated skill per sfdt MCP toolset, as per-skill folders (`agents`: `.agents/skills/` + an `AGENTS.md` block + `llms.txt`; `claude`: `.claude/skills/`) or an `npx skills`-compatible pack. `cursor`, `codex` and `windsurf` are deprecated aliases of `agents` |
 | `sfdt plugin` | Manage sfdt CLI plugins (`sfdt-plugin-*` packages, `.sfdt/plugins/*.js`) |
 | `sfdt extension` / `sfdt feature-flags` | Chrome extension native-messaging bridge; extension kill-switches |
 | `sfdt doctor [--extension]` | Diagnose the local install (Node, sf CLI, config, bridge stack) |

@@ -5,6 +5,14 @@ import { fileURLToPath } from 'url';
 import { glob } from 'glob';
 import { resolveExitCode } from '../lib/exit-codes.js';
 import { emitJson, emitJsonError } from '../lib/output.js';
+import {
+  AGENTS_TARGET,
+  DEPRECATED_TARGET_ALIASES,
+  exportAgentsLayout,
+  exportClaudeLayout,
+  isEvalFile,
+  resolveExportTarget,
+} from '../lib/skills-export.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -49,12 +57,6 @@ function parseFrontmatter(content) {
   }
 
   return { frontmatter, body };
-}
-
-// Eval prompt seeds (skills/<name>/evals/) are authoring/benchmarking assets —
-// they must not ship in exported packs or installed .claude/skills folders.
-function isEvalFile(relOrAbsPath) {
-  return relOrAbsPath.split(/[\\/]/).includes('evals');
 }
 
 /**
@@ -141,10 +143,10 @@ export function registerSkillsCommand(program) {
 
   skills
     .command('export')
-    .description('Export local agent skills to IDE/agent-specific configurations')
+    .description('Export the bundled agent skills into a project, one folder per skill, or as a pack')
     .requiredOption(
       '--target <target>',
-      'Target IDE/Agent format (claude | cursor | codex | windsurf | pack)',
+      'Layout to write: agents (.agents/skills + AGENTS.md, the layout Codex, Cursor and Windsurf document; not tested with those agents) | claude (.claude/skills) | pack; cursor, codex and windsurf are deprecated aliases of agents',
     )
     .option(
       '--out <dir>',
@@ -153,13 +155,20 @@ export function registerSkillsCommand(program) {
     .option('--json', 'Emit the result as JSON')
     .action(async (options) => {
       const jsonMode = !!options.json;
+      const warnings = [];
       try {
-        const target = options.target.toLowerCase();
-        const validTargets = ['claude', 'cursor', 'codex', 'windsurf', 'pack'];
-        if (!validTargets.includes(target)) {
+        const requestedTarget = options.target.toLowerCase();
+        const { target, deprecation } = resolveExportTarget(requestedTarget);
+        const validTargets = [AGENTS_TARGET, 'claude', 'pack', ...Object.keys(DEPRECATED_TARGET_ALIASES)];
+        if (!validTargets.includes(requestedTarget)) {
           throw new Error(
             `--target must be one of: ${validTargets.join(', ')}. Got: ${options.target}`,
           );
+        }
+        if (deprecation) {
+          // One line on stderr so it never mixes with the JSON envelope on stdout.
+          process.stderr.write(`${deprecation}\n`);
+          warnings.push(deprecation);
         }
 
         if (!(await fs.pathExists(SKILLS_DIR))) {
@@ -185,7 +194,6 @@ export function registerSkillsCommand(program) {
             file: path.relative(SKILLS_DIR, file),
             name: frontmatter.name || path.basename(path.dirname(file)),
             description: frontmatter.description || '',
-            triggers: frontmatter.triggers || [],
             body: body.trim(),
           });
         }
@@ -206,81 +214,36 @@ export function registerSkillsCommand(program) {
           return;
         }
 
-        // Compile rules markdown
-        let rulesMarkdown = `# Agent Rules & Capabilities\n\n`;
-        rulesMarkdown += `These rules are exported from sfdt CLI Skills Pack.\n\n`;
-        rulesMarkdown += `---\n\n`;
-
-        for (const skill of parsedSkills) {
-          rulesMarkdown += `# Skill: ${skill.name}\n`;
-          if (skill.description) {
-            rulesMarkdown += `**Description:** ${skill.description}\n`;
-          }
-          if (skill.triggers && skill.triggers.length > 0) {
-            rulesMarkdown += `**Triggers:** ${skill.triggers.join(', ')}\n`;
-          }
-          rulesMarkdown += `\n## Instructions\n\n`;
-          rulesMarkdown += `${skill.body}\n\n`;
-          rulesMarkdown += `---\n\n`;
-        }
-
-        const filesWritten = [];
         const cwd = process.cwd();
-
-        if (target === 'cursor') {
-          const outFile = path.join(cwd, '.cursorrules');
-          await fs.writeFile(outFile, rulesMarkdown, 'utf-8');
-          filesWritten.push(outFile);
-        } else if (target === 'windsurf') {
-          const outFile = path.join(cwd, '.windsurfrules');
-          await fs.writeFile(outFile, rulesMarkdown, 'utf-8');
-          filesWritten.push(outFile);
-        } else if (target === 'codex') {
-          const outFile = path.join(cwd, '.codexrules');
-          await fs.writeFile(outFile, rulesMarkdown, 'utf-8');
-          filesWritten.push(outFile);
-        } else if (target === 'claude') {
-          // Primary: the real Claude Code convention — project skills live as
-          // folders under .claude/skills/<name>/ and are discovered natively
-          // (name + description frontmatter drive triggering).
-          for (const skill of parsedSkills) {
-            const folderRel = path.dirname(skill.file).split(path.sep).join('/');
-            const dest = path.join(cwd, '.claude', 'skills', folderRel);
-            await fs.copy(path.join(SKILLS_DIR, folderRel), dest, {
-              filter: (src) => !isEvalFile(path.relative(SKILLS_DIR, src)),
-            });
-            filesWritten.push(dest);
-          }
-
-          // Legacy compatibility files kept for older tooling that read them
-          const clauderules = path.join(cwd, '.clauderules');
-          await fs.writeFile(clauderules, rulesMarkdown, 'utf-8');
-          filesWritten.push(clauderules);
-
-          const claudecodeJson = path.join(cwd, '.claudecode.json');
-          await fs.writeJson(claudecodeJson, { customInstructions: rulesMarkdown }, { spaces: 2 });
-          filesWritten.push(claudecodeJson);
+        const layout = target === 'claude' ? exportClaudeLayout : exportAgentsLayout;
+        const { files, notes } = await layout(parsedSkills, { skillsDir: SKILLS_DIR, cwd });
+        for (const note of notes) {
+          process.stderr.write(`${note}\n`);
+          warnings.push(note);
         }
 
         if (jsonMode) {
-          emitJson({
-            ok: true,
-            target,
-            skillsCount: parsedSkills.length,
-            files: filesWritten.map((f) => path.relative(cwd, f)),
-          });
+          emitJson(
+            {
+              ok: true,
+              target,
+              requestedTarget,
+              skillsCount: parsedSkills.length,
+              files: files.map((f) => path.relative(cwd, f)),
+            },
+            { warnings },
+          );
         } else {
-          console.log(chalk.green(`\n✓ Successfully exported skills for ${target}!`));
-          console.log(`  Parsed ${parsedSkills.length} skills from sfdt package.`);
-          console.log(`  Written config files:`);
-          for (const f of filesWritten) {
+          console.log(chalk.green(`\n✓ Exported ${parsedSkills.length} skills (${target} layout)`));
+          console.log(`  Written:`);
+          for (const f of files) {
             console.log(`    ${chalk.dim(path.relative(cwd, f))}`);
           }
           console.log('');
         }
       } catch (err) {
         if (jsonMode) {
-          emitJsonError(err);
+          emitJsonError(err, { warnings });
         } else {
           console.error(chalk.red(`skills export failed: ${err.message}`));
           process.exitCode = resolveExitCode(err);

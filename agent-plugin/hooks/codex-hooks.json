@@ -1,0 +1,26 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${PLUGIN_ROOT}/hooks/sfdt-confirm.mjs\" --agent codex",
+            "timeout": 30
+          }
+        ]
+      },
+      {
+        "matcher": "mcp__.*__sfdt_(deploy|quick_deploy|rollback|release)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${PLUGIN_ROOT}/hooks/sfdt-confirm.mjs\" --agent codex",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}

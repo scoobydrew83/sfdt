@@ -17,165 +17,46 @@ Manages the full scratch org lifecycle for a Salesforce DX project.
 
 If the project uses the sfdt CLI (`.sfdt/` directory present), `sfdt scratch create|delete|list` wraps the commands below with the project's configured definition file, and `sfdt scratch pool` maintains a pool of pre-created orgs so developers don't wait on org creation. Prefer those; use the raw `sf` commands for one-offs.
 
-## Prerequisites Check
+Generic scratch org guidance is maintained by Salesforce. In Claude Code, install Salesforce's `salesforce-development` plugin for it (`/plugin install salesforce-development@claude-plugins-official`); its scratch org and snapshot skills go deeper than this one. Other agents can add Salesforce's skills pack with `npx skills add forcedotcom/sf-skills`. Salesforce says its skills may be renamed or removed between releases, so the fallback below stays usable on its own.
 
-Before any scratch org operation:
-```bash
-# Verify CLI is current
-sf version
+## Raw `sf` fallback
 
-# Verify Dev Hub is authorized
-sf org list --verbose | grep DevHub
-
-# View scratch org definitions available
-ls config/
-```
-
-## Create a Scratch Org
+Check first: `sf org list --verbose` shows the authorized Dev Hub; definition files live in `config/`.
 
 ```bash
-# Standard 30-day scratch org (default config)
-sf org create scratch \
-  --definition-file config/project-scratch-def.json \
-  --alias dev-scratch \
-  --duration-days 30 \
-  --set-default
+# Create from the project definition file (1-30 days; --target-dev-hub <devhubAlias> to pick the Dev Hub)
+sf org create scratch --definition-file config/project-scratch-def.json --alias dev-scratch --duration-days 7 --set-default
 
-# Short-lived for quick test (7 days)
-sf org create scratch \
-  --definition-file config/project-scratch-def.json \
-  --alias test-scratch \
-  --duration-days 7 \
-  --set-default
-
-# With specific Dev Hub
-sf org create scratch \
-  --definition-file config/project-scratch-def.json \
-  --target-dev-hub <devhubAlias> \
-  --alias my-scratch \
-  --duration-days 14
-```
-
-## Push Source to Scratch Org
-
-```bash
-# Push all local source changes (source-tracked)
-sf project deploy start --target-org dev-scratch
-
-# Force push ignoring conflict detection — overwrites changes made in the org.
-# Run `sf project deploy preview` first and confirm with the user.
-sf project deploy start --target-org dev-scratch --ignore-conflicts
-
-# Watch deploy progress
+# Push local source, pull changes made in the org UI (source-tracked)
 sf project deploy start --target-org dev-scratch --wait 30
-```
-
-## Pull Changes from Scratch Org
-
-After making changes in the scratch org UI:
-```bash
-# Pull declarative changes back to local project
 sf project retrieve start --target-org dev-scratch
 
-# Pull ignoring conflicts — overwrites local files with the org's version.
-# Run `sf project retrieve preview` first and confirm with the user.
-sf project retrieve start --target-org dev-scratch --ignore-conflicts
-```
-
-## Post-Creation Setup
-
-After creating a scratch org, typical setup:
-```bash
-# 1. Push source
-sf project deploy start --target-org dev-scratch
-
-# 2. Assign permission sets
+# Typical setup after creation
 sf org assign permset --name MyPermissionSet --target-org dev-scratch
-
-# 3. Import sample data
 sf data import tree --plan data/sample-data-plan.json --target-org dev-scratch
-
-# 4. Open scratch org in browser
 sf org open --target-org dev-scratch
-```
 
-## Org Management
-
-```bash
-# List all orgs
-sf org list
-
-# List scratch orgs only (with expiration dates)
+# List orgs with expiry dates; delete when done — confirm the alias first; --no-prompt skips the CLI's own check
 sf org list --verbose
-
-# Open org in browser
-sf org open --target-org <alias>
-
-# Open specific page
-sf org open --target-org dev-scratch --path /lightning/setup/ObjectManager/home
-
-# Display org details (instance URL, username)
-sf org display --target-org dev-scratch
-
-# Delete scratch org when done — confirm the alias first; --no-prompt skips the CLI's own check
 sf org delete scratch --target-org dev-scratch --no-prompt
 ```
 
-## User Management
+### Optional: create from a snapshot
+
+A snapshot is a point-in-time copy of a scratch org, made with `sf org create snapshot` and kept in the Dev Hub, so a new org can start from a prepared state instead of repeating the setup steps. This route is optional: check that the Dev Hub offers snapshots before relying on it, and keep the definition-file route above as the default. Use the same Dev Hub that holds the snapshot, and a longer wait:
 
 ```bash
-# Create additional test user
-sf org create user \
-  --definition-file config/user-def.json \
-  --target-org dev-scratch \
-  --set-alias test-user
-
-# Generate password
-sf org generate password --target-org dev-scratch
-
-# Assign permission set to specific user
-sf org assign permset \
-  --name MyPermissionSet \
-  --on-behalf-of test-user \
-  --target-org dev-scratch
+sf org create scratch --alias dev-scratch --snapshot <snapshotName> --target-dev-hub <devhubAlias> --wait 10
 ```
 
-## Data Operations
+### Conflicts
+
+`sf project deploy preview` and `sf project retrieve preview` show both sides before you choose one.
 
 ```bash
-# Export data from scratch org to files
-sf data export tree \
-  --query "SELECT Id, Name FROM Account LIMIT 100" \
-  --output-dir data/ \
-  --target-org dev-scratch
-
-# Import data from files
-sf data import tree \
-  --plan data/Account-plan.json \
-  --target-org dev-scratch
-
-# Run anonymous Apex
-sf apex run \
-  --file scripts/apex/setupData.apex \
-  --target-org dev-scratch
-
-# Execute quick anonymous Apex
-echo "System.debug('Hello from scratch org');" | sf apex run --target-org dev-scratch
-```
-
-## Conflict Resolution
-
-```bash
-# View what changed (diff between local and org)
-sf project deploy preview --target-org dev-scratch
-
-# Retrieve conflict report
-sf project retrieve preview --target-org dev-scratch
-
-# Force local wins (overwrite org)
+# Force local wins — overwrites changes made in the org. Preview first and confirm with the user.
 sf project deploy start --target-org dev-scratch --ignore-conflicts
-
-# Force org wins (overwrite local)
+# Force org wins — overwrites local files with the org's version. Preview first and confirm with the user.
 sf project retrieve start --target-org dev-scratch --ignore-conflicts
 ```
 

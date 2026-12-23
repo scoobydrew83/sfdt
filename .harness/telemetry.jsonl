@@ -81,3 +81,14 @@
 {"type":"verdict","timestamp":"2026-12-22T19:48:08.483Z","status":"fail","summary":{"phase":"X15 verify round 8","verdict":"FAIL","criteriaCount":11}}
 {"type":"verdict","timestamp":"2026-12-22T22:04:05.085Z","status":"fail","summary":{"phase":"X15 verify round 9","verdict":"FAIL","criteriaCount":11}}
 {"type":"verdict","timestamp":"2026-12-23T00:19:39.486Z","status":"pass","summary":{"phase":"X15 verify round 10","verdict":"PASS","criteriaCount":11}}
+{"type":"verdict","timestamp":"2026-12-21T14:21:50.811Z","status":"fail","summary":{"phase":"currency-build X7 verify round 1 at bf63210","verdict":"FAIL","criteriaCount":13}}
+{"type":"verdict","timestamp":"2026-12-21T18:58:58.876Z","status":"fail","summary":{"phase":"currency-build X7 verify round 2 at 6abbb78","verdict":"FAIL","criteriaCount":13}}
+{"type":"verdict","timestamp":"2026-12-21T20:36:53.553Z","status":"fail","summary":{"phase":"X7 verify round 3","verdict":"FAIL","criteriaCount":13}}
+{"type":"verdict","timestamp":"2026-12-22T05:05:22.368Z","status":"fail","summary":{"phase":"X7 verify round 4","verdict":"FAIL","criteriaCount":13}}
+{"type":"verdict","timestamp":"2026-12-22T14:34:15.593Z","status":"fail","summary":{"phase":"X7 verify round 5","verdict":"FAIL","criteriaCount":13}}
+{"type":"verdict","timestamp":"2026-12-22T21:42:45.483Z","status":"fail","summary":{"phase":"X7 verify round 6","verdict":"FAIL","criteriaCount":13}}
+{"type":"verdict","timestamp":"2026-12-22T23:09:57.622Z","status":"fail","summary":{"phase":"X7 verify round 7","verdict":"FAIL","criteriaCount":13}}
+{"type":"verdict","timestamp":"2026-12-23T01:24:48.023Z","status":"fail","summary":{"phase":"X7 verify round 8","verdict":"FAIL","criteriaCount":13}}
+{"type":"verdict","timestamp":"2026-12-23T02:32:00.073Z","status":"fail","summary":{"phase":"X7 verify round 9","verdict":"FAIL","criteriaCount":13}}
+{"type":"verdict","timestamp":"2026-12-23T02:53:57.810Z","status":"fail","summary":{"phase":"X7 verify round 10","verdict":"FAIL","criteriaCount":13}}
+{"type":"verdict","timestamp":"2026-12-23T03:39:55.539Z","status":"pass","summary":{"phase":"X7 verify round 11","verdict":"PASS","criteriaCount":13}}

@@ -1,0 +1,17 @@
+{
+  "name": "sfdt",
+  "owner": {
+    "name": "sfdt"
+  },
+  "metadata": {
+    "description": "The sfdt plugin for Claude Code: sfdt skills, MCP server and production confirmation hook."
+  },
+  "plugins": [
+    {
+      "name": "sfdt",
+      "source": "./agent-plugin",
+      "description": "sfdt for Salesforce DX: the sfdt agent skills, the sfdt MCP server (sfdt mcp start) and a hook that asks before a command that mentions sfdt deploy, rollback or release (a guard against accidents, not a security boundary).",
+      "category": "development"
+    }
+  ]
+}

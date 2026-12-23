@@ -1,0 +1,20 @@
+{
+  "name": "sfdt",
+  "interface": {
+    "displayName": "sfdt"
+  },
+  "plugins": [
+    {
+      "name": "sfdt",
+      "source": {
+        "source": "local",
+        "path": "./agent-plugin"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer Tools"
+    }
+  ]
+}

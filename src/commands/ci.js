@@ -28,6 +28,7 @@ import {
 } from '../lib/ci-capabilities.js';
 import { detectLwcTests } from '../lib/lwc-test.js';
 import { runCiDoctor, formatCiDoctorReport } from '../lib/ci-doctor.js';
+import { describeCi, formatCiDescription } from '../lib/ci-describe.js';
 import { emitJson, emitJsonError } from '../lib/output.js';
 
 /**
@@ -353,6 +354,20 @@ async function runCiDoctorCommand(options) {
   }
 }
 
+async function runCiDescribeCommand(options) {
+  try {
+    const description = await describeCi(process.cwd());
+    if (options.json) emitJson(description);
+    else console.log(formatCiDescription(description));
+  } catch (err) {
+    if (options.json) emitJsonError(err);
+    else {
+      print.error(`ci describe failed: ${err.message}`);
+      process.exitCode = resolveExitCode(err);
+    }
+  }
+}
+
 export function registerCiCommand(program) {
   const ci = program.command('ci').description('Generate CI/CD pipeline templates (monitoring, smart deploy, release, scratch-org CI)');
 
@@ -390,6 +405,15 @@ export function registerCiCommand(program) {
     .option('--no-login', 'Skip the sign-in attempt (static checks only)')
     .option('--json', 'Emit the result as JSON')
     .action((options) => runCiDoctorCommand(options));
+
+  ci
+    .command('describe')
+    .description(
+      "Describe the project's pipeline rules (read-only): target orgs, coverage, preflight and smart-deploy gates, " +
+        'CI auth and secret names, release settings and the sfdt pipelines on disk',
+    )
+    .option('--json', 'Emit the result as JSON')
+    .action((options) => runCiDescribeCommand(options));
 
   return ci;
 }

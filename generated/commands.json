@@ -4423,7 +4423,7 @@
             "skills",
             "export"
           ],
-          "description": "Export local agent skills to IDE/agent-specific configurations",
+          "description": "Export the bundled agent skills into a project, one folder per skill, or as a pack",
           "aliases": [],
           "hidden": false,
           "arguments": [],
@@ -4433,7 +4433,7 @@
               "name": "target",
               "required": true,
               "default": null,
-              "description": "Target IDE/Agent format (claude | cursor | codex | windsurf | pack)"
+              "description": "Layout to write: agents (.agents/skills + AGENTS.md, the layout Codex, Cursor and Windsurf document; not tested with those agents) | claude (.claude/skills) | pack; cursor, codex and windsurf are deprecated aliases of agents"
             },
             {
               "flags": "--out <dir>",
@@ -4651,6 +4651,27 @@
               "default": null,
               "description": "Skip the sign-in attempt (static checks only)"
             },
+            {
+              "flags": "--json",
+              "name": "json",
+              "required": false,
+              "default": null,
+              "description": "Emit the result as JSON"
+            }
+          ],
+          "subcommands": []
+        },
+        {
+          "id": "ci describe",
+          "path": [
+            "ci",
+            "describe"
+          ],
+          "description": "Describe the project's pipeline rules (read-only): target orgs, coverage, preflight and smart-deploy gates, CI auth and secret names, release settings and the sfdt pipelines on disk",
+          "aliases": [],
+          "hidden": false,
+          "arguments": [],
+          "options": [
             {
               "flags": "--json",
               "name": "json",

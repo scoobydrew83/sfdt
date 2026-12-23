@@ -62,7 +62,12 @@ logs/
 # `skills` covers the symlink itself (git tracks a symlink as a file).
 .claude/skills
 .claude/skills/*
+# .agents/ folders are ignored everywhere, except the root one's plugins/:
+# the Codex plugin marketplace (G04) is tracked.
 .agents/
+!/.agents/
+/.agents/*
+!/.agents/plugins/
 .stfolder/
 /pr-analysis/
 /docs/superpowers/

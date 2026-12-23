@@ -6,6 +6,11 @@ All notable changes to the **SFDT for Salesforce** VS Code extension (`sfdt.sfdt
 
 ## [Unreleased]
 
+### Changed
+- **Agent Skills export menu** (U168). "Export → Claude Code" writes `.claude/skills/`, and the
+  Cursor, Codex and Windsurf entries are replaced by one "Export → Codex / Cursor / Windsurf" entry
+  that writes `.agents/skills/` and `AGENTS.md` (`sfdt skills export --target agents`).
+
 ### Fixed
 
 - **No shell on Windows** (U171). The extension started `sfdt` (and `sf`, `git`, `npm`) through
