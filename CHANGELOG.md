@@ -50,25 +50,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the review on the pull request through the same sink as `sfdt pr comment`. With any of the three the
   AI provider runs without blocking; an AI run that returns nothing now fails the command. `emitJson`
   takes an optional `status` so a JSON result that fails a gate carries exit code 1 in `status`.
-  The gate fails closed: findings are read from `**[SEVERITY] …**`, `### [SEVERITY] …`, list and
-  numbered headings, and a review with a heading that cannot be read, or whose findings disagree with
-  its own Summary counts, fails `--fail-on` with a warning that says why ("No issues found" no longer
-  counts as clean when findings or counts say otherwise). A `git diff` that fails (an unknown
-  `--base`) now stops the review with git's error and exit 1 instead of "No changes found".
+  The gate passes only a review it understood. With any of the three options the prompt also asks for
+  a final JSON block of findings (`sfdtFindings`), which is removed before the review is shown,
+  posted or returned. `--fail-on` fails, with a warning that says why, when the block is missing or
+  disagrees with the text, when a line with a severity-like tag or word (any letter case, unknown
+  tags such as `[BLOCKER]`, table cells, `Severity:` fields) was not read as a finding, when the
+  Summary counts differ, or when "No issues found in this diff." is not the whole Summary. Text in
+  code blocks and quotes is not counted as a finding. `findingsReliable` in the JSON says whether the
+  review was read. A passed gate names how many files the size cap cut or left out.
+- **`sfdt review` no longer exits 0 when it does not know the answer** (U061). It exits 1 when `git
+  diff` fails (an unknown `--base`), when `--base` or `--fail-on` is empty, when git lists changed
+  files but gives no diff for them, and when the AI provider fails or is cut off in any mode.
+  `--agent` prints the review; it used to be discarded. Changes that are all outside the package
+  directories or static resources are reported as such, not as "No changes found".
 - **`sfdt review` grounds the AI pass in Code Analyzer findings** (U060). When Code Analyzer v5 is
   installed, the review first runs `sf code-analyzer run` (Recommended rules) on the changed files
   and passes the violations to the model, which is told to confirm or dismiss each one and to review
   what rules cannot see instead of hunting for rule-detectable issues. A just-in-time plugin that is
   not installed yet is not run (the review never installs it); the review then says it ran without
   rule-based findings. `--no-code-analyzer` skips the run. Violations in files the change did not
-  touch are dropped, and the counts are those of the changed files.
+  touch are dropped, and the prompt, the console, the PR comment and the `--json` warnings say how
+  many. When none of the reported violations matches a reviewed file, the result is "none could be
+  matched" instead of "no violations"; failed engines and a non-zero exit code are reported too.
 - **`sfdt review` sends only the package-directory diff, capped in size** (U062). Files outside the
   `packageDirectories` of `sfdx-project.json` (lockfiles, CI files, scripts) and static resources no
   longer go to the AI provider, and the diff is capped at 96 KB by default (`--max-diff-kb <n>`, a
   whole number above 0; other values are refused before any work): whole files that do not fit are
   left out, a single larger file is cut, and the prompt names both. Providers that get the prompt as
   one command-line argument (`claude`, `gemini`, `openai`; at most 128 KB on Linux) get a lower cap
-  when needed so the whole prompt fits, instead of failing. File names are read NUL-separated from
+  when needed so the whole prompt fits, instead of failing; the prompt is measured as it is sent,
+  after redaction (`providerPromptBytes()` in `src/lib/ai.js`), and its lists of files and metadata
+  are bounded. A project in a subdirectory of the git repository is reviewed (its changes used to
+  count as outside the package directories), and so is a package directory of `.`. File names are read NUL-separated from
   git and each file is diffed on its own, so names with spaces or non-ASCII characters are reviewed
   and named correctly. `promptArgumentLimitBytes()` in `src/lib/ai.js` gives that limit.
 - **`sfdt explain` gives the model the current `sf` command names** (U066). The explain prompt used

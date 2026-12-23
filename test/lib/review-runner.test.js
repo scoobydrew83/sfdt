@@ -79,8 +79,8 @@ describe('review diff scope (U062)', () => {
     const out = await collectReviewDiff({ projectRoot: '/p', base: 'main', files, maxBytes: 4096, execaFn });
 
     expect(execaFn.mock.calls.map((c) => c[1])).toEqual([
-      ['diff', 'main...HEAD', '--', 'force-app/classes/A.cls'],
-      ['diff', 'main...HEAD', '--', 'force-app/classes/B.cls'],
+      ['diff', '--relative', 'main...HEAD', '--', 'force-app/classes/A.cls'],
+      ['diff', '--relative', 'main...HEAD', '--', 'force-app/classes/B.cls'],
     ]);
     expect(execaFn).toHaveBeenCalledWith('git', expect.any(Array), expect.objectContaining({ cwd: '/p' }));
     expect(out.diff).toContain('+small change');
@@ -542,5 +542,345 @@ describe('Code Analyzer run directory (U060)', () => {
       fs.rmSync(link, { force: true });
       fs.rmSync(real, { recursive: true, force: true });
     }
+  });
+});
+
+// ─── Round 3: each check states a rule, not a list of cases ──────────────────────────────────
+
+/** The machine-readable block a review ends with. */
+function block(...severities) {
+  const findings = severities.map((severity) => ({ severity, category: 'c', file: 'force-app/a.cls', line: 1 }));
+  return `\n\`\`\`json\n${JSON.stringify({ sfdtFindings: findings })}\n\`\`\`\n`;
+}
+const fields = 'What: x\nWhy: y\nFix: z\n';
+const LOW = `**[LOW] Style — force-app/a.cls:1**\n${fields}`;
+const LOW_REVIEW = `## Summary\n1 issues found (0 critical, 0 high, 0 medium, 1 low).\n\n## Findings\n\n${LOW}`;
+const CLEAN = '## Summary\nNo issues found in this diff.\n';
+const gateOf = (text, failOn = 'critical') => runner.evaluateGate(runner.readReview(text), failOn);
+
+describe('the gate passes only what it understood (U061)', () => {
+  it('U061: a review passes when its text is fully read and its findings block agrees', () => {
+    expect(gateOf(CLEAN + block(), 'low')).toEqual({ failOn: 'low', failed: false });
+    expect(gateOf(LOW_REVIEW + block('low'))).toEqual({ failOn: 'critical', failed: false });
+    expect(gateOf(LOW_REVIEW + block('low'), 'low').failed).toBe(true);
+    // Notes on acceptable code and on dismissed rule findings have a place of their own.
+    const notes = '\n## Notes\n- pmd:ApexCRUDViolation at force-app/a.cls:3 dismissed: the class runs in user mode.\n';
+    expect(gateOf(CLEAN + notes + block(), 'low').failed).toBe(false);
+  });
+
+  it('U061: a missing, broken, repeated or disagreeing findings block fails the gate, with the reason', () => {
+    const cases = [
+      ['absent', CLEAN, /no machine-readable findings block/],
+      ['not JSON', `${CLEAN}\n\`\`\`json\n{"sfdtFindings": [}\n\`\`\`\n`, /findings block .*not valid JSON/],
+      ['not a list', `${CLEAN}\n\`\`\`json\n{"sfdtFindings": "none"}\n\`\`\`\n`, /not a list/],
+      ['cut off', `${CLEAN}\n\`\`\`json\n{"sfdtFindings": []}\n`, /never closed/],
+      ['twice', CLEAN + block() + block('critical'), /more than one/],
+      ['unknown severity', LOW_REVIEW + block('blocker'), /unknown severity "blocker"/],
+      ['entry without a severity', `${LOW_REVIEW}\n\`\`\`json\n{"sfdtFindings": [null]}\n\`\`\`\n`, /unknown severity/],
+      ['block has more', CLEAN + block('critical'), /block lists 1 critical/],
+      ['text has more', LOW_REVIEW + block(), /block lists 0 low/],
+      ['same number, other severity', LOW_REVIEW + block('high'), /block lists 1 high/],
+      ['quoted block', `${CLEAN}\n> \`\`\`json\n> {"sfdtFindings": []}\n> \`\`\`\n`, /no machine-readable findings block/],
+    ];
+    for (const [name, text, why] of cases) {
+      const gate = gateOf(text);
+      expect(gate.failed, name).toBe(true);
+      expect(gate.reason, name).toMatch(why);
+    }
+  });
+
+  // The findings block says only what the review text visibly says: the text alone must fail these.
+  const SHAPES = {
+    'unknown tag': '**[BLOCKER] Security — force-app/a.cls:12**',
+    'unknown tag in another language': '**[KRITISCH] Security — force-app/a.cls:12**',
+    'unknown lower-case tag': '- [must fix] Security — force-app/a.cls:12',
+    'mixed case, colon': '**[Critical] Security: force-app/a.cls:12**',
+    'lower case, colon': '**[critical] Security: force-app/a.cls:12**',
+    'table row': '| CRITICAL | Security | force-app/a.cls:12 |',
+    'table row, lower case': '| 1 | Security | critical | force-app/a.cls:12 |',
+    'table row, tag': '| [CRITICAL] | Security | force-app/a.cls:12 |',
+    'table row, unknown word': '| Major | Security | force-app/a.cls:12 |',
+    'severity field': 'Severity: CRITICAL',
+    'severity field in bold': '**Severity**: Critical',
+    'severity field, unknown word': '- Severity: urgent',
+    'risk field': 'Risk: high',
+    'emoji first': '\u{1F534} **[CRITICAL] Security — force-app/a.cls:12**',
+    'emoji and unknown tag': '\u{1F534} **[SHOWSTOPPER] Security — force-app/a.cls:12**',
+    'leading text': 'Finding 2: **[CRITICAL] Security — force-app/a.cls:12**',
+    'leading text, unknown tag': 'Finding 2: **[SEV0] Security — force-app/a.cls:12**',
+    'word and colon': 'Critical: SOQL injection in force-app/a.cls line 12',
+    'heading without brackets': '#### Critical — SOQL injection in force-app/a.cls:12',
+    'heading, severity last': '### SOQL injection in force-app/a.cls:12 (Critical)',
+    'bold, severity last': '**SOQL injection — force-app/a.cls:12 — HIGH**',
+    'nested list item': '    - SOQL injection in force-app/a.cls:12, critical',
+    'list item in a sentence': '* a critical SOQL injection in force-app/a.cls:12',
+    'prose': 'There is also a critical SOQL injection in force-app/a.cls.',
+    'underscore emphasis': '_CRITICAL_ SOQL injection',
+    'HTML': '<b>Critical</b> SOQL injection',
+    'zero-width characters': '**[CRI\u200BTICAL] Security — force-app/a.cls:12**x',
+    'priority': '- P0: SOQL injection',
+    'severe': '- Severe SOQL injection',
+    'angle brackets': '<CRITICAL> SOQL injection',
+    'two findings on one line': '**[LOW] Style — force-app/a.cls:1** **[CRITICAL] Security — force-app/a.cls:12**',
+    'other severity in the heading': '**[LOW] Security (really CRITICAL) — force-app/a.cls:12**',
+    'heading with a location and no severity': '### SOQL injection — force-app/a.cls:12',
+    'fields with no heading': `SOQL injection\n${fields}`,
+    'heading without severity, then fields': `### SOQL injection\n${fields}`,
+    'whole heading in inline code': '`[CRITICAL] Security` — force-app/a.cls:12 x',
+  };
+
+  it('U061: a severity-like tag or word on a line that is not read as a finding fails the gate', () => {
+    for (const [name, line] of Object.entries(SHAPES)) {
+      const beside = runner.parseReviewFindings(`## Summary\nSee below.\n\n## Findings\n\n${LOW}\n${line}\n`);
+      expect(runner.evaluateGate(beside, 'critical').failed, `beside a LOW finding: ${name}`).toBe(true);
+      const contradicts = `${CLEAN}\n## Findings\n\n${line}\n`;
+      expect(gateOf(contradicts + block()).failed, `after "No issues found": ${name}`).toBe(true);
+    }
+  });
+
+  it('U061: a tag or severity label inside the What, Why or Fix of a finding fails the gate; plain words there do not', () => {
+    const withWhat = (what) => gateOf(`${LOW_REVIEW.replace('What: x', `What: ${what}`)}${block('low')}`);
+    for (const what of ['[CRITICAL] SOQL injection', 'CRITICAL SOQL injection', 'critical: SOQL injection', 'severity is critical', 'x\n- CRITICAL SOQL injection']) {
+      expect(withWhat(what).failed, what).toBe(true);
+    }
+    for (const what of ['runs in a critical section at high volume', 'High-volume loop: the Severity field is read at ERROR level', 'x\nand it uses `[SELECT Id FROM Account]` with low CPU', '[SELECT Id FROM Account] in a loop']) {
+      expect(withWhat(what).failed, what).toBe(false);
+    }
+  });
+
+  it('U061: "No issues found" passes only as the whole statement, with nothing under Findings', () => {
+    for (const summary of [
+      'No issues found in the test class.',
+      'No issues found, except in a.cls.',
+      'No issues found in this diff. However a.cls builds SOQL from user input.',
+      'There are No issues found that block a deploy.',
+      '2 issues found.',
+      '0 issues found, but a.cls builds SOQL from user input.',
+      '0 issues found (0 critical, 0 high, 0 medium, 0 low, 1 blocker).',
+      '',
+    ]) {
+      expect(gateOf(`## Summary\n${summary}\n${block()}`).failed, summary).toBe(true);
+    }
+    expect(gateOf(`${CLEAN}\n## Findings\n\na.cls builds SOQL from user input.\n${block()}`).failed).toBe(true);
+    expect(gateOf(`${CLEAN}\n## Findings\n\nNone.\n${block()}`).failed).toBe(false);
+    expect(gateOf(`## Summary\n0 issues found (0 critical, 0 high, 0 medium, 0 low).\n${block()}`).failed).toBe(false);
+    expect(gateOf(`No issues found in this diff.\n${block()}`).failed).toBe(true);
+    // Said beside a finding, it contradicts the finding.
+    const both = gateOf(`${CLEAN}\n## Findings\n\n${LOW}${block('low')}`);
+    expect(both.failed).toBe(true);
+    expect(both.reason).toMatch(/Summary says 0 issue/);
+  });
+
+  it('U061: text in code blocks and quotes is not counted as a finding, and cannot hide one', () => {
+    const quoted = '\n## Notes\n> **[CRITICAL] Security — force-app/a.cls:12**\n\n```\n**[HIGH] Security — force-app/a.cls:12**\n```\n';
+    const reading = runner.readReview(CLEAN + quoted + block());
+    expect(reading).toMatchObject({ parsed: true, findings: [] });
+    // Under Findings, in an unclosed code block, or listed in the block, it is not waved through.
+    expect(gateOf(`${CLEAN}\n## Findings\n\n> **[CRITICAL] Security — force-app/a.cls:12**\n${block()}`).failed).toBe(true);
+    expect(gateOf(`${CLEAN}\n## Findings\n\n\`\`\`\n**[CRITICAL] Security — force-app/a.cls:12**\n\`\`\`\n${block()}`).failed).toBe(true);
+    expect(gateOf(`${CLEAN}\n\`\`\`\n**[CRITICAL] Security — force-app/a.cls:12**\n`).failed).toBe(true);
+    expect(gateOf(CLEAN + quoted + block('critical')).failed).toBe(true);
+    // A code sample in a Fix is ordinary.
+    const fix = LOW_REVIEW.replace('Fix: z', 'Fix:\n```apex\n// CRITICAL: keep\nupdate rows;\n```');
+    expect(gateOf(fix + block('low')).failed).toBe(false);
+  });
+
+  it('U061: field names with a double underscore keep it in what, why and fix', () => {
+    const { findings } = runner.parseReviewFindings(LOW_REVIEW.replace('What: x', '**What:** Account.Foo__c and Bar__c are read.'));
+    expect(findings[0].what).toBe('Account.Foo__c and Bar__c are read.');
+  });
+
+  it('U061: the text shown to people is the review without the findings block', () => {
+    expect(runner.readReview(LOW_REVIEW + block('low')).text).toBe(LOW_REVIEW.trim());
+    expect(runner.readReview(CLEAN).text).toBe(CLEAN.trim());
+  });
+});
+
+describe('Code Analyzer is clean only when that is known (U060)', () => {
+  const A = 'force-app/main/default/classes/AccountService.cls';
+  async function analyze(change, run = {}) {
+    const execaFn = vi.fn(async (cmd, args, opts) => {
+      if (args[0] === 'plugins') return { exitCode: 0, stdout: JSON.stringify(pluginsWith('user')) };
+      const results = { ...JSON.parse(CA_RESULTS), runDir: `${opts.cwd}/` };
+      fs.writeFileSync(args[args.indexOf('--output-file') + 1], JSON.stringify({ ...results, ...change(results) }));
+      return { exitCode: 0, stdout: '', ...run };
+    });
+    return runner.runCodeAnalyzer({ projectRoot: '/p', packageDirs: ['force-app'], files: [{ status: 'M', path: A }], execaFn });
+  }
+  const texts = (analyzer) => [
+    runner.formatCodeAnalyzerSection(analyzer),
+    runner.buildReviewComment({ base: 'main', review: 'r', analyzer }),
+    runner.codeAnalyzerWarnings(analyzer).join('\n'),
+  ];
+
+  it('U060: results of which none match a reviewed file are "could not be matched", not clean', async () => {
+    const result = await analyze(() => ({ runDir: '/PROJECT/' }));
+    expect(result.status).toBe('unmatched');
+    expect(result.droppedOutsideReviewed).toBe(3);
+    for (const text of texts(result)) {
+      expect(text).toMatch(/3 violations? .*could (?:not )?be matched/);
+      expect(text).toMatch(/none could be matched|could not be matched/);
+      expect(text).not.toMatch(/\bno violations\b/i);
+      expect(text).not.toMatch(/\b0 violations/);
+    }
+  });
+
+  it('U060: when some violations do not match, every surface says how many', async () => {
+    const result = await analyze((r) => ({
+      violations: [...r.violations, { ...r.violations[0], locations: [{ file: 'force-app/Other.cls', startLine: 1 }] }],
+    }));
+    expect(result).toMatchObject({ status: 'ok', droppedOutsideReviewed: 1 });
+    expect(result.violations).toHaveLength(3);
+    for (const text of texts(result)) expect(text).toMatch(/1 (?:more )?violation could not be matched/);
+  });
+
+  it('U060: an engine that failed is named, not dropped as a violation without a file', async () => {
+    // code-analyzer-core reports a crashed engine as a violation with no file (dist/results.js,
+    // AbstractLocationlessViolation; rule names from dist/rules.js).
+    const crash = {
+      rule: 'UnexpectedEngineError',
+      engine: 'pmd',
+      severity: 1,
+      tags: [],
+      primaryLocationIndex: 0,
+      locations: [{}],
+      message: "The engine with name 'pmd' threw an unexpected error: Error: no Java\n    at x",
+      resources: [],
+    };
+    const only = await analyze(() => ({ violations: [crash] }));
+    expect(only.status).toBe('incomplete');
+    for (const text of texts(only)) {
+      expect(text).toContain('pmd');
+      expect(text).toMatch(/engine/i);
+      expect(text).not.toMatch(/\bno violations\b|\b0 violations/i);
+    }
+    const beside = await analyze((r) => ({ violations: [...r.violations, crash] }));
+    expect(beside.status).toBe('ok');
+    for (const text of texts(beside)) expect(text).toContain('no Java');
+  });
+
+  it('U060: a non-zero exit or a total that differs from the list is a warning, not a clean result', async () => {
+    const exit = await analyze(() => ({ violations: [], violationCounts: { total: 0 } }), { exitCode: 3 });
+    for (const text of texts(exit)) {
+      expect(text).toMatch(/exit(?:ed)? (?:with )?(?:code )?3/);
+      expect(text).toMatch(/incomplete/);
+    }
+    const total = await analyze(() => ({ violations: [], violationCounts: { total: 7 } }));
+    for (const text of texts(total)) expect(text).toMatch(/7/);
+    expect(runner.formatCodeAnalyzerSection(total)).not.toContain('No violations');
+  });
+
+  it('U060: a run that reports nothing and exits 0 is still "no violations", with no warning', async () => {
+    const result = await analyze(() => ({ violations: [], violationCounts: { total: 0 } }));
+    expect(result.status).toBe('ok');
+    expect(runner.formatCodeAnalyzerSection(result)).toContain('No violations on the changed files');
+    expect(runner.codeAnalyzerWarnings(result)).toEqual([]);
+  });
+});
+
+describe('the prompt is measured as it is sent (U062)', () => {
+  it('U062: a diff that grows under redaction still fits, measured by the helper the provider call uses', async () => {
+    const ai = await import('../../src/lib/ai.js');
+    const file = 'force-app/classes/A.cls';
+    const patch = chunk(file, Array.from({ length: 3300 }, () => '+// run sf org login -u a -p b'));
+    expect(ai.providerPromptBytes(patch)).toBeGreaterThan(Buffer.byteLength(patch) * 1.4);
+    const argLimit = ai.promptArgumentLimitBytes({ ai: { provider: 'claude' } }, 'linux');
+    const out = await runner.assembleReviewPrompt({
+      maxBytes: 128 * 1024,
+      argLimit,
+      collect: (cap) =>
+        collectReviewDiff({ projectRoot: '/p', base: 'main', files: [{ path: file }], maxBytes: cap, execaFn: async () => ({ exitCode: 0, stdout: patch }) }),
+      compose: (d) => `rubric\n${d.diff}`,
+    });
+    expect(ai.providerPromptBytes(out.prompt)).toBeLessThanOrEqual(argLimit);
+    // Not shrunk to nothing either: most of the room is used.
+    expect(ai.providerPromptBytes(out.prompt)).toBeGreaterThan(argLimit * 0.8);
+    expect(out.clamped).toBe(true);
+  });
+
+  it('U062: an oversized rubric and context end in the "does not fit" error, never in a prompt over the limit', async () => {
+    await expect(
+      runner.assembleReviewPrompt({
+        maxBytes: 96 * 1024,
+        argLimit: 32 * 1024,
+        collect: async (cap) => ({ diff: 'x'.repeat(cap), omitted: [], truncated: [] }),
+        compose: (d) => 'P'.repeat(31 * 1024) + d.diff,
+      }),
+    ).rejects.toThrow(/does not fit/);
+  });
+
+  it('U062: the DIFF SCOPE section names the first files and counts the rest', () => {
+    const names = Array.from({ length: 3000 }, (_, i) => `force-app/main/default/classes/AVeryLongClassNameForThisProject${i}.cls`);
+    const text = formatDiffScopeSection({
+      packageDirs: ['force-app'],
+      reviewed: names.map((path) => ({ path })),
+      excluded: names.map((path) => ({ path, reason: 'static resource' })),
+      omitted: names,
+      truncated: names,
+      maxBytes: 96 * 1024,
+    });
+    expect(text).toContain(names[0]);
+    expect(text.match(/and 2,?980 more/g)).toHaveLength(3);
+    expect(Buffer.byteLength(text)).toBeLessThan(8 * 1024);
+  });
+
+  it('U062: a private key in a file that is cut is redacted before the cut', async () => {
+    const key = ['+-----BEGIN PRIVATE KEY-----', ...Array.from({ length: 40 }, () => `+${'QUJD'.repeat(16)}`), '+-----END PRIVATE KEY-----'];
+    const out = await collectReviewDiff({
+      projectRoot: '/p',
+      base: 'main',
+      files: [{ path: 'force-app/a.cls' }],
+      maxBytes: 1024,
+      execaFn: async () => ({ exitCode: 0, stdout: chunk('force-app/a.cls', [...key, ...Array(200).fill('+// filler')]) }),
+    });
+    expect(out.truncated).toEqual(['force-app/a.cls']);
+    expect(out.diff).not.toContain('QUJDQUJD');
+  });
+
+  it('U062: a project in a subdirectory of the repository is reviewed, not reported as unchanged', async () => {
+    const { execa } = await import('execa');
+    const os = await import('os');
+    const path = await import('path');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sfdt-review-sub-'));
+    try {
+      const git = (...args) =>
+        execa('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', ...args], { cwd: dir });
+      const cls = path.join(dir, 'salesforce/force-app/classes');
+      await git('init', '-q', '-b', 'main');
+      fs.mkdirSync(cls, { recursive: true });
+      fs.writeFileSync(path.join(cls, 'A.cls'), 'public class A {}\n');
+      await git('add', '-A');
+      await git('commit', '-q', '-m', 'base');
+      await git('checkout', '-q', '-b', 'feature');
+      fs.writeFileSync(path.join(cls, 'A.cls'), 'public class A { Integer changed; }\n');
+      await git('commit', '-q', '-a', '-m', 'change');
+      const projectRoot = path.join(dir, 'salesforce');
+      const entries = await runner.listChangedFiles({ projectRoot, base: 'main' });
+      const { reviewed } = selectReviewFiles(entries, ['force-app']);
+      expect(reviewed.map((e) => e.path)).toEqual(['force-app/classes/A.cls']);
+      const out = await collectReviewDiff({ projectRoot, base: 'main', files: reviewed, maxBytes: 4096 });
+      expect(out.diff).toContain('Integer changed');
+      expect(out.diff).toContain('+++ b/force-app/classes/A.cls');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('U062: a package directory of "." or "./" covers the whole project', () => {
+    for (const dot of ['.', './']) {
+      const dirs = runner.reviewPackageDirs({ packageDirectories: [{ path: dot }] });
+      expect(selectReviewFiles([{ status: 'M', path: 'classes/A.cls' }], dirs).reviewed, dot).toHaveLength(1);
+    }
+  });
+
+  it('U062: a file whose diff comes back empty is named, not forgotten', async () => {
+    const out = await collectReviewDiff({
+      projectRoot: '/p',
+      base: 'main',
+      files: [{ path: 'force-app/a.cls' }],
+      maxBytes: 4096,
+      execaFn: async () => ({ exitCode: 0, stdout: '' }),
+    });
+    expect(out.empty).toEqual(['force-app/a.cls']);
   });
 });

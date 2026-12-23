@@ -10,7 +10,9 @@ vi.mock('../../src/lib/config.js', () => ({
   loadConfig: vi.fn(),
 }));
 
-vi.mock('../../src/lib/ai.js', () => ({
+vi.mock('../../src/lib/ai.js', async (importOriginal) => ({
+  // The real measure: what the provider is sent is the guard plus the redacted prompt.
+  providerPromptBytes: (await importOriginal()).providerPromptBytes,
   isAiAvailable: vi.fn(),
   aiUnavailableMessage: vi.fn().mockReturnValue('AI provider not available'),
   runAiPrompt: vi.fn(),
@@ -35,7 +37,7 @@ vi.mock('../../src/lib/output.js', async (importOriginal) => ({
 
 import { execa } from 'execa';
 import { loadConfig } from '../../src/lib/config.js';
-import { isAiAvailable, aiUnavailableMessage, runAiPrompt, promptArgumentLimitBytes } from '../../src/lib/ai.js';
+import { isAiAvailable, aiUnavailableMessage, runAiPrompt, promptArgumentLimitBytes, providerPromptBytes } from '../../src/lib/ai.js';
 import { print } from '../../src/lib/output.js';
 import { postPrComment } from '../../src/lib/github-pr.js';
 import { registerReviewCommand } from '../../src/commands/review.js';
@@ -57,6 +59,11 @@ beforeEach(() => {
     features: { ai: true },
   });
 });
+
+/** The machine-readable findings block a captured review ends with. */
+function block(...severities) {
+  return `\n\n\`\`\`json\n${JSON.stringify({ sfdtFindings: severities.map((severity) => ({ severity })) })}\n\`\`\``;
+}
 
 describe('review command', () => {
   it('errors when AI features disabled', async () => {
@@ -102,7 +109,7 @@ describe('review command', () => {
 
     expect(execa).toHaveBeenCalledWith(
       'git',
-      ['diff', 'main...HEAD', '--', 'force-app/main/default/classes/A.cls'],
+      ['diff', '--relative', 'main...HEAD', '--', 'force-app/main/default/classes/A.cls'],
       expect.objectContaining({ cwd: '/project' }),
     );
     expect(runAiPrompt).toHaveBeenCalledWith(
@@ -122,10 +129,10 @@ describe('review command', () => {
 
     await createProgram().parseAsync(['node', 'sfdt', 'review', '--base', 'develop']);
 
-    expect(execa).toHaveBeenCalledWith('git', ['diff', '--name-status', '-z', 'develop...HEAD'], expect.any(Object));
+    expect(execa).toHaveBeenCalledWith('git', ['diff', '--relative', '--name-status', '-z', 'develop...HEAD'], expect.any(Object));
     expect(execa).toHaveBeenCalledWith(
       'git',
-      ['diff', 'develop...HEAD', '--', 'force-app/main/default/classes/A.cls'],
+      ['diff', '--relative', 'develop...HEAD', '--', 'force-app/main/default/classes/A.cls'],
       expect.any(Object),
     );
   });
@@ -185,7 +192,7 @@ describe('review command', () => {
 
     expect(execa).toHaveBeenCalledWith(
       'git',
-      ['diff', 'main...HEAD', '--', 'force-app/main/default/classes/A.cls'],
+      ['diff', '--relative', 'main...HEAD', '--', 'force-app/main/default/classes/A.cls'],
       expect.objectContaining({ cwd: '/project' }),
     );
     const prompt = runAiPrompt.mock.calls[0][0];
@@ -293,7 +300,7 @@ describe('review command', () => {
     it('U061: --json prints one envelope with the findings and runs the AI without blocking', async () => {
       isAiAvailable.mockResolvedValue(true);
       stubGit();
-      runAiPrompt.mockResolvedValue({ stdout: review, exitCode: 0 });
+      runAiPrompt.mockResolvedValue({ stdout: review + block('high'), exitCode: 0 });
       const out = captureStdout();
       try {
         await createProgram().parseAsync(['node', 'sfdt', 'review', '--json']);
@@ -316,7 +323,7 @@ describe('review command', () => {
     it('U061: --fail-on high exits 1 on a HIGH finding, and the envelope says so', async () => {
       isAiAvailable.mockResolvedValue(true);
       stubGit();
-      runAiPrompt.mockResolvedValue({ stdout: review, exitCode: 0 });
+      runAiPrompt.mockResolvedValue({ stdout: review + block('high'), exitCode: 0 });
       const out = captureStdout();
       try {
         await createProgram().parseAsync(['node', 'sfdt', 'review', '--json', '--fail-on', 'high']);
@@ -332,7 +339,7 @@ describe('review command', () => {
     it('U061: --fail-on critical passes a review whose worst finding is HIGH', async () => {
       isAiAvailable.mockResolvedValue(true);
       stubGit();
-      runAiPrompt.mockResolvedValue({ stdout: review, exitCode: 0 });
+      runAiPrompt.mockResolvedValue({ stdout: review + block('high'), exitCode: 0 });
       await createProgram().parseAsync(['node', 'sfdt', 'review', '--fail-on', 'critical']);
       expect(process.exitCode).toBeUndefined();
     });
@@ -349,7 +356,7 @@ describe('review command', () => {
     it('U061: --comment posts the review through the sfdt pr comment sink', async () => {
       isAiAvailable.mockResolvedValue(true);
       stubGit();
-      runAiPrompt.mockResolvedValue({ stdout: review, exitCode: 0 });
+      runAiPrompt.mockResolvedValue({ stdout: review + block('high'), exitCode: 0 });
       postPrComment.mockResolvedValue({ ok: true });
       await createProgram().parseAsync(['node', 'sfdt', 'review', '--comment', '--pr', '42']);
       expect(postPrComment).toHaveBeenCalledWith(
@@ -363,7 +370,7 @@ describe('review command', () => {
     it('U061: a comment that cannot be posted sets exit code 1', async () => {
       isAiAvailable.mockResolvedValue(true);
       stubGit();
-      runAiPrompt.mockResolvedValue({ stdout: review, exitCode: 0 });
+      runAiPrompt.mockResolvedValue({ stdout: review + block('high'), exitCode: 0 });
       postPrComment.mockResolvedValue({ ok: false, error: 'gh CLI not found' });
       await createProgram().parseAsync(['node', 'sfdt', 'review', '--comment']);
       expect(print.error).toHaveBeenCalledWith(expect.stringContaining('gh CLI not found'));
@@ -466,13 +473,183 @@ describe('review command', () => {
         const f = args[args.length - 1];
         return { exitCode: 0, stdout: `diff --git a/${f} b/${f}\n--- a/${f}\n+++ b/${f}\n${'+'.repeat(20 * 1024)}\n` };
       });
-      runAiPrompt.mockResolvedValue({ stdout: '## Summary\nNo issues found in this diff.', exitCode: 0 });
+      runAiPrompt.mockResolvedValue({ stdout: `## Summary\nNo issues found in this diff.${block()}`, exitCode: 0 });
       await createProgram().parseAsync(['node', 'sfdt', 'review', '--fail-on', 'high']);
       const prompt = runAiPrompt.mock.calls[0][0];
-      expect(Buffer.byteLength(prompt)).toBeLessThanOrEqual(48 * 1024);
+      expect(providerPromptBytes(prompt)).toBeLessThanOrEqual(48 * 1024);
       expect(prompt).toContain('Left out by the');
       expect(print.warning).toHaveBeenCalledWith(expect.stringMatching(/one command-line argument/));
       expect(process.exitCode).toBeUndefined();
+    });
+  });
+
+  describe('round 3: success is reported only when it is known', () => {
+    const A = 'force-app/main/default/classes/A.cls';
+    const clean = '## Summary\nNo issues found in this diff.';
+    const plugins = JSON.parse(
+      fs.readFileSync(new URL('../fixtures/sf-2.161.16/plugins.json', import.meta.url), 'utf8'),
+    ).map((p) => (p.name === '@salesforce/plugin-code-analyzer' ? { ...p, type: 'user' } : p));
+
+    function stub({ names = `M\0${A}\0`, patch = `diff --git a/x b/x\n+change`, results } = {}) {
+      isAiAvailable.mockResolvedValue(true);
+      execa.mockImplementation(async (cmd, args) => {
+        if (cmd === 'sf' && args[0] === 'plugins') return { exitCode: 0, stdout: results ? JSON.stringify(plugins) : '[]' };
+        if (cmd === 'sf') {
+          fs.writeFileSync(args[args.indexOf('--output-file') + 1], JSON.stringify(results));
+          return { exitCode: 0, stdout: '' };
+        }
+        if (args.includes('--name-status')) return { exitCode: 0, stdout: names };
+        return { exitCode: 0, stdout: patch };
+      });
+    }
+
+    async function run(...args) {
+      const chunks = [];
+      const spies = [
+        vi.spyOn(process.stdout, 'write').mockImplementation((c) => chunks.push(String(c)) > 0),
+        vi.spyOn(console, 'log').mockImplementation((c) => chunks.push(`${c}\n`)),
+      ];
+      try {
+        await createProgram().parseAsync(['node', 'sfdt', 'review', ...args]);
+      } finally {
+        for (const s of spies) s.mockRestore();
+      }
+      return chunks.join('');
+    }
+    const said = () => ['success', 'error', 'warning', 'info'].flatMap((k) => print[k].mock.calls.map((c) => `${k}: ${c[0]}`)).join('\n');
+
+    it('U061: the findings block is asked for when the answer is read, and only then', async () => {
+      stub();
+      runAiPrompt.mockResolvedValue({ stdout: clean + block(), exitCode: 0 });
+      await run('--fail-on', 'low');
+      expect(runAiPrompt.mock.calls[0][0]).toContain('"sfdtFindings"');
+      await run();
+      expect(runAiPrompt.mock.calls[1][0]).not.toContain('sfdtFindings');
+    });
+
+    it('U061: the findings block is not shown, posted or put in the review text', async () => {
+      stub();
+      runAiPrompt.mockResolvedValue({ stdout: clean + block(), exitCode: 0 });
+      postPrComment.mockResolvedValue({ ok: true });
+      expect(await run('--comment', '--fail-on', 'low')).not.toContain('sfdtFindings');
+      expect(postPrComment.mock.calls[0][0]).not.toContain('sfdtFindings');
+      expect(process.exitCode).toBeUndefined();
+      const env = JSON.parse(await run('--json'));
+      expect(env.result.review).toBe(clean);
+      expect(env.result.findingsReliable).toBe(true);
+    });
+
+    it('U061: a clean-looking review without the findings block fails --fail-on and is marked unreliable in --json', async () => {
+      stub();
+      runAiPrompt.mockResolvedValue({ stdout: clean, exitCode: 0 });
+      const env = JSON.parse(await run('--json', '--fail-on', 'critical'));
+      expect(env.status).toBe(1);
+      expect(env.result.findingsReliable).toBe(false);
+      expect(env.warnings.join('\n')).toMatch(/no machine-readable findings block/);
+      expect(process.exitCode).toBe(1);
+      postPrComment.mockResolvedValue({ ok: true });
+      await run('--comment');
+      expect(postPrComment.mock.calls[0][0]).toMatch(/could not read this review reliably/);
+    });
+
+    it('U061: an empty --fail-on (an unset CI variable) is refused, not read as "no gate"', async () => {
+      stub();
+      await run('--fail-on', '');
+      expect(said()).toMatch(/error: .*--fail-on must be one of/);
+      expect(runAiPrompt).not.toHaveBeenCalled();
+      expect(process.exitCode).toBe(1);
+    });
+
+    it('U061: an empty --base or one git would read as an option is refused, not reported as "No changes found"', async () => {
+      for (const args of [['--base', ''], ['--base', '  '], ['--base=--quiet']]) {
+        vi.clearAllMocks();
+        process.exitCode = undefined;
+        stub({ names: '' });
+        await run(...args, '--fail-on', 'low');
+        expect(said(), args.join(' ')).toMatch(/error: .*--base/);
+        expect(said(), args.join(' ')).not.toContain('No changes found');
+        expect(process.exitCode, args.join(' ')).toBe(1);
+      }
+    });
+
+    it('U061: changed files with no diff text are an error, not "No changes found"', async () => {
+      stub({ patch: '' });
+      await run('--fail-on', 'low');
+      expect(said()).not.toContain('No changes found');
+      expect(said()).toMatch(/error: .*no diff/);
+      expect(process.exitCode).toBe(1);
+    });
+
+    it('U061: changes that are all left out are said to be left out, not absent', async () => {
+      stub({ names: 'M\0package-lock.json\0M\0force-app/main/default/staticresources/a.js\0' });
+      await run('--fail-on', 'low');
+      expect(said()).toMatch(/warning: Nothing to review.*2 changed files/);
+      expect(said()).not.toContain('No changes found');
+      const env = JSON.parse(await run('--json'));
+      expect(env.warnings[0]).toMatch(/Nothing to review/);
+    });
+
+    it('U061: a passed gate says which files the review did not get, in the text, the envelope and the comment', async () => {
+      stub({ names: `M\0${A}\0M\0force-app/B.cls\0`, patch: `diff --git a/x b/x\n${'+y\n'.repeat(300)}` });
+      runAiPrompt.mockResolvedValue({ stdout: clean + block(), exitCode: 0 });
+      postPrComment.mockResolvedValue({ ok: true });
+      await run('--fail-on', 'low', '--comment', '--max-diff-kb', '1');
+      expect(said()).toMatch(/success: .*passed.*1 file.* not reviewed in full/);
+      expect(postPrComment.mock.calls[0][0]).toMatch(/Not reviewed in full.*force-app\/B\.cls/);
+      const env = JSON.parse(await run('--json', '--fail-on', 'low', '--max-diff-kb', '1'));
+      expect(env.result.gate).toMatchObject({ failed: false, notReviewed: ['force-app/B.cls'] });
+    });
+
+    it('U061: a provider run that fails or is cut off is an error in every mode, even with output', async () => {
+      for (const result of [null, { stdout: clean + block(), exitCode: 1 }, { stdout: clean + block(), exitCode: undefined }]) {
+        for (const args of [[], ['--agent'], ['--fail-on', 'low'], ['--comment']]) {
+          vi.clearAllMocks();
+          process.exitCode = undefined;
+          stub();
+          runAiPrompt.mockResolvedValue(result);
+          await run(...args);
+          const label = `${JSON.stringify(result)} ${args.join(' ')}`;
+          expect(process.exitCode, label).toBe(1);
+          expect(postPrComment, label).not.toHaveBeenCalled();
+        }
+      }
+    });
+
+    it('U061: --agent prints the review it ran', async () => {
+      stub();
+      runAiPrompt.mockResolvedValue({ stdout: clean, exitCode: 0 });
+      expect(await run('--agent')).toContain('No issues found in this diff.');
+      expect(process.exitCode).toBeUndefined();
+    });
+
+    it('U060: violations that match no reviewed file are said on the console, in the prompt, the comment and the --json warnings', async () => {
+      const results = JSON.parse(
+        fs.readFileSync(new URL('../fixtures/code-analyzer-5.17.0/review-run-results.json', import.meta.url), 'utf8'),
+      );
+      stub({ results }); // runDir is /PROJECT/, not the project root
+      runAiPrompt.mockResolvedValue({ stdout: clean + block(), exitCode: 0 });
+      postPrComment.mockResolvedValue({ ok: true });
+      await run('--comment');
+      expect(said()).toMatch(/warning: Code Analyzer.*3 violations.*none could be matched/);
+      expect(said()).not.toMatch(/0 violation/);
+      expect(runAiPrompt.mock.calls[0][0]).not.toContain('No violations on the changed files');
+      expect(postPrComment.mock.calls[0][0]).toMatch(/none could be matched/);
+      const env = JSON.parse(await run('--json'));
+      expect(env.warnings.join('\n')).toMatch(/none could be matched/);
+      expect(env.result.codeAnalyzer.status).toBe('unmatched');
+    });
+
+    it('U062: a change of 3,000 files fits: the lists in the prompt are bounded', async () => {
+      const names = Array.from({ length: 3000 }, (_, i) => `force-app/main/default/classes/AVeryLongClassNameForThisProject${i}.cls`);
+      stub({ names: names.map((n) => `M\0${n}\0`).join(''), patch: `diff --git a/x b/x\n${'+y\n'.repeat(2000)}` });
+      promptArgumentLimitBytes.mockReturnValue(128 * 1024 - 1);
+      runAiPrompt.mockResolvedValue({ stdout: clean + block(), exitCode: 0 });
+      await run('--fail-on', 'low');
+      expect(said()).not.toMatch(/does not fit/);
+      const prompt = runAiPrompt.mock.calls[0][0];
+      expect(providerPromptBytes(prompt)).toBeLessThanOrEqual(128 * 1024 - 1);
+      expect(prompt).toContain('- ApexClass: AVeryLongClassNameForThisProject0');
+      expect(prompt).toMatch(/and [\d,]+ more/);
     });
   });
 });
