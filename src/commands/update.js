@@ -5,6 +5,7 @@ import { execa } from 'execa';
 import inquirer from 'inquirer';
 import { print, createSpinner } from '../lib/output.js';
 import { fetchLatestVersion, isUpdateAvailable } from '../lib/update-checker.js';
+import { detectInstallRoute, updateInstructions } from '../lib/install-route.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const pkg = JSON.parse(readFileSync(path.resolve(__dirname, '..', '..', 'package.json'), 'utf-8'));
@@ -12,7 +13,7 @@ const pkg = JSON.parse(readFileSync(path.resolve(__dirname, '..', '..', 'package
 export function registerUpdateCommand(program) {
   program
     .command('update')
-    .description('Update sfdt to the latest version from npm')
+    .description('Update sfdt to the latest version (npm install; prints the sf plugin or Docker image step for those installs)')
     .option('--force', 'Skip confirmation prompt')
     .action(async (options) => {
       try {
@@ -32,6 +33,14 @@ export function registerUpdateCommand(program) {
 
         print.info(`Current version: v${current}`);
         print.info(`Latest version:  v${latestVersion}`);
+
+        // An sf plugin or container install is updated by its own route, never
+        // by a global npm install (which would install a second, unused copy).
+        const manual = updateInstructions(detectInstallRoute(), latestVersion);
+        if (manual) {
+          for (const line of manual.lines) print.info(line);
+          return;
+        }
 
         if (!options.force) {
           const { confirm } = await inquirer.prompt([

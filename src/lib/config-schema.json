@@ -141,6 +141,13 @@
             "useRelevantTests": { "type": "boolean" },
             "assumeProd": { "type": "boolean" }
           }
+        },
+        "advisories": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "failOn": { "type": "array", "items": { "type": "string", "minLength": 1 } }
+          }
         }
       }
     },
@@ -214,7 +221,9 @@
         "healthMinScore": { "type": "number", "minimum": 0, "maximum": 100 },
         "orgInfoTrialWarnDays": { "type": "integer", "minimum": 1 },
         "deployHistoryLookback": { "type": "integer", "minimum": 1 },
-        "deprecatedApiLookbackDays": { "type": "integer", "minimum": 1 }
+        "deprecatedApiLookbackDays": { "type": "integer", "minimum": 1 },
+        "recordGrowthWarnPercent": { "type": "number", "minimum": 0 },
+        "recordGrowthMinRecords": { "type": "integer", "minimum": 0 }
       }
     },
     "docs": {

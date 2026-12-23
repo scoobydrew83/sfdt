@@ -3,6 +3,7 @@ import fs from 'fs-extra';
 import { execa } from 'execa';
 import { rawQuery, safeParse } from './org-query.js';
 import { defaultApiVersion } from './api-version-default.js';
+import { tryFetchRecordCounts, sizeHint, LARGE_OBJECT_ROWS } from './record-counts.js';
 
 /**
  * SOQL/SOSL toolkit runner — schema search/describe, relationship discovery,
@@ -234,9 +235,13 @@ function isOrgUnavailable(message) {
  * @param {string} [options.org]
  * @param {string} [options.category] - all | custom | standard (default all).
  * @param {number|string} [options.limit] - Max matches returned (default 100).
+ * @param {boolean} [options.recordCount] - Also attach approximate record counts
+ *   (`recordCounts`, `largeObjects`) from `sf org list sobject record-counts`;
+ *   best effort, one extra call; when they cannot be read, `recordCountWarning`
+ *   says why instead. The `sfdt soql search` command sets it.
  * @returns {Promise<{ org: string, term: string|null, category: string, totalScanned: number, totalMatched: number, truncated: boolean, matches: string[] }>}
  */
-export async function searchSObjects(config, term, { org, category = 'all', limit } = {}) {
+export async function searchSObjects(config, term, { org, category = 'all', limit, recordCount = false } = {}) {
   const orgAlias = resolveOrg(config, { org });
   if (!['all', 'custom', 'standard'].includes(category)) {
     throw new Error(`--category must be one of: all, custom, standard (got: ${category})`);
@@ -249,15 +254,29 @@ export async function searchSObjects(config, term, { org, category = 'all', limi
   const names = (parsed?.result ?? []).filter((n) => typeof n === 'string');
   const needle = String(term ?? '').toLowerCase();
   const matched = needle ? names.filter((n) => n.toLowerCase().includes(needle)) : names;
-  return {
+  const matches = matched.slice(0, cap);
+  const out = {
     org: orgAlias,
     term: term ?? null,
     category,
     totalScanned: names.length,
     totalMatched: matched.length,
     truncated: matched.length > cap,
-    matches: matched.slice(0, cap),
+    matches,
   };
+  if (recordCount && matches.length) {
+    // One call for every object the org reports; objects it doesn't count
+    // (most setup and system objects) are simply absent.
+    const { counts, reason } = await tryFetchRecordCounts(orgAlias);
+    if (counts) {
+      out.recordCounts = Object.fromEntries(matches.filter((n) => n in counts).map((n) => [n, counts[n]]));
+      out.largeObjects = matches.filter((n) => counts[n] > LARGE_OBJECT_ROWS);
+    } else {
+      // Say so: an absent count list would read as "no object has a count".
+      out.recordCountWarning = `Record counts could not be read: ${reason}`;
+    }
+  }
+  return out;
 }
 
 /**
@@ -268,8 +287,14 @@ export async function searchSObjects(config, term, { org, category = 'all', limi
  * @param {string} [options.org]
  * @param {boolean} [options.tooling] - Describe a Tooling API object.
  * @param {string} [options.filter] - Case-insensitive substring filter on field API name/label.
+ * @param {boolean} [options.recordCount] - Also attach the approximate record
+ *   count (`recordCount`) and a large-object `sizeHint`; best effort, one extra
+ *   call; when it cannot be read, `recordCountWarning` says why, and when the
+ *   object is missing from the answer, `recordCount` stays null and
+ *   `recordCountNote` says what that means. The `sfdt soql describe` command
+ *   sets it; internal callers don't.
  */
-export async function describeSObject(config, name, { org, tooling = false, filter } = {}) {
+export async function describeSObject(config, name, { org, tooling = false, filter, recordCount = false } = {}) {
   const orgAlias = resolveOrg(config, { org });
   if (!name) throw new Error('Provide an sObject API name, e.g. `sfdt soql describe Account`.');
   const args = ['sobject', 'describe', '--sobject', name, '--target-org', orgAlias, '--json'];
@@ -302,6 +327,24 @@ export async function describeSObject(config, name, { org, tooling = false, filt
       relationshipName: f.relationshipName ?? null,
     }));
 
+  const size = {};
+  if (recordCount && !tooling) {
+    const { counts, reason } = await tryFetchRecordCounts(orgAlias, { sobjects: [d.name] });
+    size.recordCount = counts?.[d.name] ?? null;
+    size.sizeHint = sizeHint(size.recordCount);
+    if (!counts) {
+      size.recordCountWarning = `Record count could not be read: ${reason}`;
+    } else if (size.recordCount == null) {
+      // sf leaves out objects with no counted records (and answers [] for one
+      // it does not know), so absent is not 0: it may be empty, not counted
+      // yet (Storage Usage counts lag), or an object the org does not count.
+      // Say so rather than print nothing; not a warning — the call worked.
+      size.recordCountNote =
+        `${d.name} is not in the org's record counts: it has no records counted yet ` +
+        '(the counts are approximate and lag), or it is an object the org does not count';
+    }
+  }
+
   return {
     org: orgAlias,
     name: d.name,
@@ -319,6 +362,7 @@ export async function describeSObject(config, name, { org, tooling = false, filt
         relationshipName: r.relationshipName,
         field: r.field,
       })),
+    ...size,
   };
 }
 

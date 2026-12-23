@@ -546,6 +546,26 @@
       "group": null
     },
     {
+      "id": "monitor-apex-compile",
+      "label": "Apex Compile Status",
+      "detail": "Apex that does not compile or has compiler warnings",
+      "args": [
+        "monitor",
+        "apex-compile"
+      ],
+      "group": null
+    },
+    {
+      "id": "monitor-record-counts",
+      "label": "Record Growth",
+      "detail": "Approximate record counts and growth since the last snapshot",
+      "args": [
+        "monitor",
+        "record-counts"
+      ],
+      "group": null
+    },
+    {
       "id": "monitor-schedule",
       "label": "Schedule (CI workflow)",
       "detail": "Generate a scheduled org-monitoring CI workflow",

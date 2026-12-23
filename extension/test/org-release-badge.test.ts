@@ -87,6 +87,18 @@ describe('describeBadge', () => {
     expect(title).toContain('GA release');
   });
 
+  it('U119: a production org ahead of the calendar shows the new release without a Preview marker', () => {
+    const { text, title } = describeBadge(
+      mk({
+        release: { release: "Spring '27", apiVersion: 69, preview: false, aheadOfCalendar: true },
+        org: { InstanceName: 'NA1', IsSandbox: false, OrganizationType: 'Enterprise Edition' },
+      }),
+    );
+    expect(text).toBe("Spring '27");
+    expect(title).toContain('new release, ahead of the calendar');
+    expect(title).not.toContain('preview');
+  });
+
   it('falls back to org type when the release could not be read', () => {
     const { text } = describeBadge(mk({ org: { OrganizationType: 'Enterprise Edition' } }));
     expect(text).toBe('Enterprise Edition');

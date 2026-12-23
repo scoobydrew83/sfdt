@@ -33,8 +33,9 @@
     "LICENSE"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "node scripts/write-version.mjs && tsc -p tsconfig.json",
     "prepack": "npm run build",
+    "pretest": "node scripts/write-version.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
     "lint": "eslint src/"

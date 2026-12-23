@@ -1,0 +1,19 @@
+{
+  "name": "SourceConflictError",
+  "message": "1 conflicts detected",
+  "exitCode": 1,
+  "context": "DeployMetadata",
+  "data": [
+    {
+      "state": "Conflict",
+      "fullName": "Foo",
+      "type": "ApexClass",
+      "filePath": "force-app/main/default/classes/Foo.cls"
+    }
+  ],
+  "cause": "undefined",
+  "warnings": [],
+  "code": "SourceConflictError",
+  "status": 1,
+  "commandName": "DeployMetadata"
+}

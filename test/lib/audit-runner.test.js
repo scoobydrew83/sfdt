@@ -788,6 +788,13 @@ describe('checkApiVersions', () => {
     expect(query.mock.calls[0][1]).toContain('ApiVersion < 62');
   });
 
+  it('U102: the default floor is the org max minus nine and older, not a fixed 45', async () => {
+    detectOrgRelease.mockResolvedValueOnce({ release: "Winter '27", apiVersion: 68, preview: false });
+    query.mockResolvedValue([]);
+    await checkApiVersions('dev');
+    expect(query.mock.calls[0][1]).toContain('ApiVersion < 60');
+  });
+
   it('warnBehind without a detectable ceiling falls back to the plain floor', async () => {
     detectOrgRelease.mockResolvedValueOnce(null);
     query.mockResolvedValue([]);

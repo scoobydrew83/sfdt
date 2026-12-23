@@ -651,6 +651,12 @@ describe('formatReleaseBadge', () => {
     expect(out.toLowerCase()).toContain('preview');
   });
 
+  it('U119: an org ahead of the calendar of unknown kind says so, and is not called a preview', () => {
+    const out = formatReleaseBadge({ release: "Spring '27", apiVersion: 69, preview: false, aheadOfCalendar: true });
+    expect(out).toBe("Spring '27 · v69.0 · ahead of the calendar");
+    expect(out).not.toContain('preview');
+  });
+
   it('omits the preview marker on a GA org', () => {
     expect(
       formatReleaseBadge({ release: "Summer '26", apiVersion: 65, preview: false }),

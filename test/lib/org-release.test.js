@@ -30,11 +30,18 @@ describe('expectedGaApiVersion', () => {
 });
 
 describe('detectOrgRelease', () => {
-  it('returns the newest version entry and flags a preview instance', async () => {
+  it('U119: without the org\'s kind, an org ahead of the calendar is not called a preview', async () => {
     const ga = expectedGaApiVersion();
-    execa.mockResolvedValueOnce(versionList(ga - 1, ga + 1)); // ahead of GA -> preview
+    execa.mockResolvedValueOnce(versionList(ga - 1, ga + 1)); // ahead of GA, kind unknown
     const r = await detectOrgRelease('dev');
-    expect(r).toMatchObject({ apiVersion: ga + 1, preview: true });
+    expect(r).toMatchObject({ apiVersion: ga + 1, preview: false, aheadOfCalendar: true });
+  });
+
+  it('U119: with a sandbox kind, an org ahead of the calendar is a preview', async () => {
+    const ga = expectedGaApiVersion();
+    execa.mockResolvedValueOnce(versionList(ga + 1));
+    const r = await detectOrgRelease('dev', { org: { isSandbox: true } });
+    expect(r).toMatchObject({ preview: true, aheadOfCalendar: true });
   });
 
   it('is not preview when the max version matches GA', async () => {
@@ -103,5 +110,15 @@ describe('releaseMismatchWarning', () => {
     expect(msg).toContain('sandbox');
     expect(msg).toContain("Summer '26");
     expect(msg).toContain("Winter '27");
+  });
+});
+
+describe('U119: compare and retrofit release check', () => {
+  it('U119: compareOrgReleases never calls an org of unknown kind a preview', async () => {
+    const ga = expectedGaApiVersion();
+    execa.mockResolvedValueOnce(versionList(ga + 1)).mockResolvedValueOnce(versionList(ga));
+    const cmp = await compareOrgReleases('prod', 'uat');
+    expect(cmp.source).toMatchObject({ preview: false, aheadOfCalendar: true });
+    expect(cmp.target).toMatchObject({ preview: false, aheadOfCalendar: false });
   });
 });

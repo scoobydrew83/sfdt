@@ -17,6 +17,7 @@ import { glob } from 'glob';
 import { tag } from './doc-generator.js';
 import { query } from './org-query.js';
 import { detectOrgRelease } from './org-release.js';
+import { DEFAULT_API_VERSION_WARN_BEHIND } from './api-version-floor.js';
 
 // Meta-file glob → component type. `**/`-prefixed so both package-root dirs
 // (force-app, whose metadata sits under main/default/...) and direct source
@@ -75,7 +76,11 @@ export async function scanLocalApiVersions(config) {
  * rows via the Tooling API. Each type degrades independently — a Flow query
  * failure still returns Apex results.
  *
- * @returns {Promise<{ ceiling: number|null, release: string|null, preview: boolean,
+ * `preview` is only true when the org is known to be a preview; this read
+ * does not know the org's kind, so an org ahead of the calendar has
+ * `aheadOfCalendar` set instead (U119).
+ *
+ * @returns {Promise<{ ceiling: number|null, release: string|null, preview: boolean, aheadOfCalendar: boolean,
  *   byType: Record<string, Array<{name, apiVersion}>>, degraded: string[] }>}
  */
 export async function fetchOrgApiVersions(orgAlias) {
@@ -118,6 +123,7 @@ export async function fetchOrgApiVersions(orgAlias) {
     ceiling: Number.isFinite(ceiling) ? ceiling : null,
     release: rel?.release ?? null,
     preview: !!rel?.preview,
+    aheadOfCalendar: !!rel?.aheadOfCalendar,
     byType,
     degraded,
   };
@@ -143,7 +149,7 @@ function histogram(items) {
  * Pure report builder. `local` from scanLocalApiVersions, `org` from
  * fetchOrgApiVersions (or null for offline mode).
  */
-export function buildReport(local, org, { minApiVersion = 45, warnBehind = 0 } = {}) {
+export function buildReport(local, org, { minApiVersion = 45, warnBehind = DEFAULT_API_VERSION_WARN_BEHIND } = {}) {
   const minApi = Number.parseInt(minApiVersion, 10);
   const behind = Number.parseInt(warnBehind, 10) || 0;
   const ceiling = org?.ceiling ?? null;
@@ -182,6 +188,7 @@ export function buildReport(local, org, { minApiVersion = 45, warnBehind = 0 } =
       ceiling,
       release: org.release,
       preview: org.preview,
+      aheadOfCalendar: !!org.aheadOfCalendar,
       degraded: org.degraded,
       byType: Object.fromEntries(
         Object.entries(org.byType).map(([t, items]) => [t, { count: items.length, histogram: histogram(items) }]),

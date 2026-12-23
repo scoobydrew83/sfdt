@@ -68,15 +68,45 @@ export async function saveSummarySnapshot(config, type, data) {
   }
 }
 
+/** The raw record `saveSummarySnapshot` saved, or null when there is none or it does not parse. */
+export async function readSummarySnapshot(config, type) {
+  try {
+    const file = SNAPSHOT_FILES[type];
+    if (!file) return null;
+    const data = await fs.readJson(path.join(logDirOf(config), file));
+    return data && typeof data === 'object' && !Array.isArray(data) ? data : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * `ok` is the run's outcome (it agrees with the exit status). When Salesforce
+ * completed the run (`salesforceOk`) but the advisory gate failed
+ * (`advisoryGate`), the heading says so instead of a bare "failed", which
+ * would read as Salesforce rejecting it. Summaries saved without these fields
+ * render as before.
+ */
 export function renderDeploySummary(r) {
   const verb = r.validation ? 'Validation' : 'Deploy';
-  const lines = [
-    `### SFDT Smart ${verb}: ${r.ok ? 'passed' : 'failed'}`,
-    '',
+  const gate = r.advisoryGate?.failed ? r.advisoryGate : null;
+  const gatedOnly = !r.ok && !!gate && r.salesforceOk === true;
+  const status = r.ok ? 'passed' : gatedOnly ? 'completed, advisory gate failed' : 'failed';
+  const lines = [`### SFDT Smart ${verb}: ${status}`, ''];
+  if (gatedOnly) {
+    lines.push(`- **Salesforce:** ${r.validation ? 'the validation completed; no changes were applied' : 'the deploy completed; the metadata is in the org'}`);
+  }
+  if (gate) {
+    const why = gate.unread
+      ? 'the deploy report could not be read'
+      : `blocking ${(gate.blocking ?? []).map((c) => `\`${cell(c)}\``).join(', ')}`;
+    lines.push(`- **Advisory gate:** failed (\`deployment.advisories.failOn\`): ${why}`);
+  }
+  lines.push(
     `- **Org:** ${r.org}`,
     r.base ? `- **Delta:** \`${r.base}...${r.head ?? 'HEAD'}\`, ${r.addCount} additive, ${r.delCount} destructive` : `- **Delta:** ${r.addCount} additive, ${r.delCount} destructive`,
     `- **Test level:** ${r.testLevel}${r.tests?.length ? ` (${r.tests.join(', ')})` : ''}`,
-  ];
+  );
   if (r.skipped) lines.push(`- **Overwrite-protected:** ${r.skipped} skipped`);
   return lines.join('\n');
 }

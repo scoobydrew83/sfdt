@@ -1,0 +1,10 @@
+{
+  "status": 0,
+  "result": [
+    { "name": "Account", "count": 260000 },
+    { "name": "Contact", "count": 52000 },
+    { "name": "Invoice__c", "count": 9000 },
+    { "name": "Task", "count": 1400000 }
+  ],
+  "warnings": []
+}

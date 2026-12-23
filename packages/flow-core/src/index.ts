@@ -1,4 +1,5 @@
-export const VERSION = '0.0.1';
+// Generated from package.json at build and test time (scripts/write-version.mjs).
+export { VERSION } from './version.js';
 
 export type {
   AffectedItem,
@@ -159,8 +160,8 @@ export type { RulesConfig } from './rules.js';
 export { runFlowQuality, parseApiVersion, DEFAULT_RULES_CONFIG } from './flow-quality.js';
 export type { FlowQualityOptions, FlowQualityReport } from './flow-quality.js';
 
-export { expectedGaApiVersion, releaseFromVersionList } from './org-release.js';
-export type { OrgApiVersionEntry, OrgReleaseInfo } from './org-release.js';
+export { canRunPreview, expectedGaApiVersion, releaseFromVersionList, releaseQualifier } from './org-release.js';
+export type { OrgApiVersionEntry, OrgKind, OrgReleaseInfo } from './org-release.js';
 
 export { buildFlowMap } from './flow-map.js';
 export type {

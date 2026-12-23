@@ -55,6 +55,21 @@ export function degraded(id, title, err, what) {
   };
 }
 
+/**
+ * Soft failure for a check whose command answered but whose output could not
+ * be read (not JSON, or not the expected shape). A `warn`, never a clean `ok`:
+ * the check does not know the answer.
+ */
+export function unreadable(id, title, what, reason) {
+  return {
+    id,
+    title,
+    status: 'warn',
+    summary: `${what} could not be read: ${oneLine(reason)}`,
+    findings: [],
+  };
+}
+
 /** Status rollup shared by every runner's snapshot `summary`. */
 export function summarize(results) {
   const count = (status) => results.filter((r) => r.status === status).length;

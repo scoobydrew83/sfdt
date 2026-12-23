@@ -229,6 +229,32 @@ describe('editRecord', () => {
   });
 });
 
+describe('skip assignment rules', () => {
+  it('U139: edit sends Sforce-Auto-Assign: FALSE, as sf data update record --skip-assignment-rules does', async () => {
+    const writes = [];
+    routeRest({ onWrite: (url, opts) => { writes.push(opts); return null; } });
+    const r = await editRecord(config, REC, { Name: 'New Corp' }, { org: 'dev', skipAssignmentRules: true });
+    expect(r.outcome).toBe('saved');
+    expect(writes[0].headers).toEqual({ 'Sforce-Auto-Assign': 'FALSE' });
+  });
+
+  it('U139: clone sends Sforce-Auto-Assign: FALSE, as sf data create record --skip-assignment-rules does', async () => {
+    const writes = [];
+    routeRest({ onWrite: (url, opts) => { writes.push(opts); return { id: 'x' }; } });
+    await cloneRecord(config, REC, {}, { org: 'dev', skipAssignmentRules: true });
+    expect(writes[0].headers).toEqual({ 'Sforce-Auto-Assign': 'FALSE' });
+  });
+
+  it('U139: without the option no header is sent, and a dry run shows the header it would send', async () => {
+    const writes = [];
+    routeRest({ onWrite: (url, opts) => { writes.push(opts); return null; } });
+    await editRecord(config, REC, { Name: 'New Corp' }, { org: 'dev' });
+    expect(writes[0].headers).toBeUndefined();
+    const dry = await editRecord(config, REC, { Name: 'Other' }, { org: 'dev', dryRun: true, skipAssignmentRules: true });
+    expect(dry.headers).toEqual({ 'Sforce-Auto-Assign': 'FALSE' });
+  });
+});
+
 describe('cloneRecord', () => {
   it('POSTs only createable fields', async () => {
     const writes = [];

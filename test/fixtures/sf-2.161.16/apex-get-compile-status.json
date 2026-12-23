@@ -1,0 +1,27 @@
+{
+  "status": 0,
+  "result": {
+    "status": "PARTIAL_FAILURE",
+    "results": [
+      {
+        "name": "InvoiceService",
+        "namespace": "",
+        "success": false,
+        "problems": [
+          { "line": 12, "column": 9, "message": "Variable does not exist: legacyTotal" }
+        ],
+        "warnings": []
+      },
+      {
+        "name": "AccountTriggerHandler",
+        "namespace": "",
+        "success": true,
+        "problems": [],
+        "warnings": [
+          { "line": 40, "column": 5, "message": "<compiler warning text>" }
+        ]
+      }
+    ]
+  },
+  "warnings": []
+}

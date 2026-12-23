@@ -20,8 +20,14 @@ export { expectedGaApiVersion };
  * @param {object} [options]
  * @param {number} [options.timeoutMs] - Optional execa subprocess timeout;
  *   unset preserves prior (no-timeout) behavior.
+ * @param {{isSandbox?: boolean, organizationType?: string, trialExpirationDate?: string}} [options.org]
+ *   - The org's kind, from its Organization row. With it, an org that can run
+ *   a preview (sandbox, Developer Edition, scratch/trial) ahead of the
+ *   calendar is a preview instance; without it, or for a production org, it
+ *   is reported as ahead of the calendar (`preview: false, aheadOfCalendar:
+ *   true`), never as a preview.
  */
-export async function detectOrgRelease(orgAlias, { timeoutMs } = {}) {
+export async function detectOrgRelease(orgAlias, { timeoutMs, org } = {}) {
   try {
     const args = ['api', 'request', 'rest', '/services/data', '--target-org', orgAlias];
     // sf colorizes `api request rest` output even without a TTY (unlike
@@ -29,7 +35,7 @@ export async function detectOrgRelease(orgAlias, { timeoutMs } = {}) {
     const opts = { env: { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0' } };
     if (timeoutMs) opts.timeout = timeoutMs;
     const resp = await execa('sf', args, opts);
-    return releaseFromVersionList(safeParse(resp.stdout));
+    return releaseFromVersionList(safeParse(resp.stdout), new Date(), org);
   } catch {
     return null;
   }

@@ -237,6 +237,20 @@ describe('checkOrgInfo', () => {
     expect(r.summary).toContain('(preview instance)');
   });
 
+  it('U119: labels a production org ahead of the calendar as on the new release, not a preview', async () => {
+    const ga = expectedGaApiVersion();
+    query.mockResolvedValueOnce([
+      { Name: 'Acme', InstanceName: 'NA1', OrganizationType: 'Enterprise Edition', IsSandbox: false, TrialExpirationDate: null },
+    ]);
+    execa.mockResolvedValueOnce({
+      stdout: JSON.stringify([{ label: 'Next Release', version: `${ga + 1}.0`, url: `/services/data/v${ga + 1}.0` }]),
+    });
+    const r = await checkOrgInfo('dev');
+    expect(r.findings[0]).toMatchObject({ release: 'Next Release', preview: false, aheadOfCalendar: true });
+    expect(r.summary).not.toContain('preview');
+    expect(r.summary).toContain('(new release, ahead of the calendar)');
+  });
+
   it('degrades gracefully (no release info, still ok) when the version list is unavailable', async () => {
     query.mockResolvedValueOnce([
       { Name: 'Acme', InstanceName: 'NA1', OrganizationType: 'Enterprise Edition', IsSandbox: false, TrialExpirationDate: null },
@@ -678,5 +692,191 @@ describe('runMonitor', () => {
 describe('MONITOR_DEFAULTS', () => {
   it('exposes the centralized fallback constants', () => {
     expect(MONITOR_DEFAULTS).toMatchObject({ limitWarnThreshold: 0.75, errorLookbackDays: 7, healthMinScore: 80 });
+  });
+});
+
+// G12 — two GA sf commands sfdt did not call. The `.ok`, `.partial-failure`,
+// `.all`, `.empty` and `.account-contact` fixtures are real output from a live
+// API 68.0 org (2026-12-21), scrubbed; the unsuffixed success fixtures are
+// built from the installed CLI's own types (@salesforce/plugin-apex
+// CompilationResult, @salesforce/plugin-limits record-counts result) with
+// made-up names and counts; error fixtures are real sf 2.161.16 output for an
+// unknown org alias, scrubbed. See test/fixtures/sf-2.161.16/README.md.
+import * as monitorRunner from '../../src/lib/monitor-runner.js';
+import fsReal from 'node:fs';
+
+const sfFixture = (name) =>
+  fsReal.readFileSync(new URL(`../fixtures/sf-2.161.16/${name}.json`, import.meta.url), 'utf8');
+const sfError = (name) => Object.assign(new Error('Command failed with exit code 2'), { stdout: sfFixture(name), exitCode: 2 });
+
+describe('G12: monitor checks from sf apex get compile-status and sf org list sobject record-counts', () => {
+  it('G12: monitor runs apex-compile and record-counts', () => {
+    expect(CHECK_IDS).toEqual(expect.arrayContaining(['apex-compile', 'record-counts']));
+  });
+
+  it('G12: apex-compile lists invalid Apex and Apex with compiler warnings', async () => {
+    execa.mockResolvedValueOnce({ stdout: sfFixture('apex-get-compile-status') });
+    const r = await monitorRunner.checkApexCompile('dev');
+    expect(execa).toHaveBeenCalledWith('sf', ['apex', 'get', 'compile-status', '--target-org', 'dev', '--json']);
+    expect(r).toMatchObject({ id: 'apex-compile', status: 'warn' });
+    expect(r.summary).toMatch(/1 Apex class\(es\) or trigger\(s\) do not compile; 1 with compiler warnings/);
+    expect(r.findings[0]).toMatchObject({ name: 'InvoiceService', valid: false, problems: 1, first: 'Ln 12, Col 9 - Variable does not exist: legacyTotal' });
+    expect(r.findings[1]).toMatchObject({ name: 'AccountTriggerHandler', valid: true, warnings: 1 });
+  });
+
+  it('G12: apex-compile is ok when sf reports no compiler issues', async () => {
+    execa.mockResolvedValueOnce({ stdout: JSON.stringify({ status: 0, result: { status: 'x', results: [] }, warnings: [] }) });
+    const r = await monitorRunner.checkApexCompile('dev');
+    expect(r).toMatchObject({ status: 'ok', findings: [] });
+  });
+
+  it('G12: apex-compile degrades to a warning, not an error, when the org or CLI cannot answer', async () => {
+    execa.mockRejectedValueOnce(sfError('apex-get-compile-status.error'));
+    const r = await monitorRunner.checkApexCompile('dev');
+    expect(r.status).toBe('warn');
+    expect(r.summary).toMatch(/unavailable in this org: .*No authorization information found/);
+  });
+
+  it('G12: record-counts flags objects that grew past the threshold since the previous snapshot', async () => {
+    execa.mockResolvedValueOnce({ stdout: sfFixture('org-list-sobject-record-counts') });
+    const previous = { timestamp: '2026-12-01T00:00:00.000Z', counts: { Account: 200000, Contact: 51000, Invoice__c: 3000, Task: 1390000 } };
+    const r = await monitorRunner.checkRecordCounts('dev', { previous });
+    expect(execa).toHaveBeenCalledWith('sf', ['org', 'list', 'sobject', 'record-counts', '--target-org', 'dev', '--json']);
+    expect(r.status).toBe('warn');
+    // Account +30% (over the 25% default); Invoice__c tripled but is under the 10,000-record floor.
+    expect(r.findings.filter((f) => f.growthPercent != null)).toEqual([
+      { name: 'Account', count: 260000, previous: 200000, growthPercent: 30, large: true },
+    ]);
+    expect(r.counts).toEqual({ Account: 260000, Contact: 52000, Invoice__c: 9000, Task: 1400000 });
+    expect(r.summary).toMatch(/1 object\(s\) grew 25% or more since 2026-12-01/);
+  });
+
+  it('G12: record-counts without a previous snapshot lists the large objects and stays ok', async () => {
+    execa.mockResolvedValueOnce({ stdout: sfFixture('org-list-sobject-record-counts') });
+    const r = await monitorRunner.checkRecordCounts('dev');
+    expect(r.status).toBe('ok');
+    expect(r.findings.map((f) => f.name)).toEqual(['Task', 'Account']);
+    expect(r.summary).toMatch(/2 object\(s\) over 200,000 records.*no previous snapshot/);
+  });
+
+  it('G12: record-counts degrades to a warning when sf cannot answer', async () => {
+    execa.mockRejectedValueOnce(sfError('org-list-sobject-record-counts.error'));
+    const r = await monitorRunner.checkRecordCounts('dev');
+    expect(r.status).toBe('warn');
+  });
+
+  it('G12: previousRecordCounts reads the counts of the same org from the last snapshot only', () => {
+    const snap = {
+      org: 'dev',
+      orgId: '00D000000000001AAA',
+      timestamp: '2026-12-01T00:00:00.000Z',
+      checks: [{ id: 'record-counts', status: 'ok', counts: { Account: 5 } }],
+    };
+    const same = { org: 'dev', orgId: '00D000000000001AAA' };
+    expect(monitorRunner.previousRecordCounts(snap, same)).toEqual({ timestamp: '2026-12-01T00:00:00.000Z', counts: { Account: 5 } });
+    expect(monitorRunner.previousRecordCounts(snap, { ...same, org: 'other' })).toBeUndefined();
+    expect(monitorRunner.previousRecordCounts({ ...snap, checks: [] }, same)).toBeUndefined();
+    expect(monitorRunner.previousRecordCounts(null, same)).toBeUndefined();
+  });
+
+  it('G12: a snapshot of another org behind the same alias is not a baseline', () => {
+    const snap = {
+      org: 'dev',
+      orgId: '00D000000000001AAA',
+      timestamp: '2026-12-01T00:00:00.000Z',
+      checks: [{ id: 'record-counts', status: 'ok', counts: { Account: 150000 } }],
+    };
+    // Alias re-pointed to another org.
+    expect(monitorRunner.previousRecordCounts(snap, { org: 'dev', orgId: '00D000000000002AAA' })).toBeUndefined();
+    // Current org id unknown: cannot tell it is the same org.
+    expect(monitorRunner.previousRecordCounts(snap, { org: 'dev', orgId: null })).toBeUndefined();
+    // Snapshot without an org id (written before ids were recorded, or the id lookup failed).
+    const { orgId: _drop, ...noId } = snap;
+    expect(monitorRunner.previousRecordCounts(noId, { org: 'dev', orgId: '00D000000000001AAA' })).toBeUndefined();
+    // The old (alias only) call is never a match.
+    expect(monitorRunner.previousRecordCounts(snap, 'dev')).toBeUndefined();
+  });
+
+  it('G12: apex-compile output that does not parse is a warning with a reason, not ok', async () => {
+    execa.mockResolvedValueOnce({ stdout: 'not json at all' });
+    const r = await monitorRunner.checkApexCompile('dev');
+    expect(r.status).toBe('warn');
+    expect(r.summary).toMatch(/could not be read/);
+    expect(r.summary).toMatch(/not JSON/);
+  });
+
+  it('G12: apex-compile output of an unexpected shape is a warning, not ok', async () => {
+    for (const stdout of ['{"status":0,"result":{"status":"x"}}', '{"status":0,"result":{"results":"none"}}', '{"status":0}', '[]']) {
+      execa.mockResolvedValueOnce({ stdout });
+      const r = await monitorRunner.checkApexCompile('dev');
+      expect(r.status, stdout).toBe('warn');
+      expect(r.summary, stdout).toMatch(/could not be read: .*result\.results/);
+    }
+  });
+
+  // Real output from a live API 68.0 org (2026-12-21), scrubbed.
+  it('G12: apex-compile is ok on the real "OK" answer with no rows', async () => {
+    execa.mockResolvedValueOnce({ stdout: sfFixture('apex-get-compile-status.ok') });
+    const r = await monitorRunner.checkApexCompile('dev');
+    expect(r).toMatchObject({ status: 'ok', findings: [], summary: 'No Apex compiler problems or warnings' });
+  });
+
+  it('G12: apex-compile reads the real "PARTIAL_FAILURE" answer', async () => {
+    execa.mockResolvedValueOnce({ stdout: sfFixture('apex-get-compile-status.partial-failure') });
+    const r = await monitorRunner.checkApexCompile('dev');
+    expect(r.status).toBe('warn');
+    expect(r.summary).toBe('1 Apex class(es) or trigger(s) do not compile; 0 with compiler warnings');
+    expect(r.findings).toEqual([
+      {
+        name: 'X15DepA',
+        valid: false,
+        problems: 1,
+        warnings: 0,
+        first: 'Ln 2, Col 50 - Method does not exist or incorrect signature: void foo() from the type X15DepB',
+      },
+    ]);
+  });
+
+  it('G12: the hand-built compile-status fixture carries a status value sf really returns', () => {
+    expect(['OK', 'PARTIAL_FAILURE']).toContain(JSON.parse(sfFixture('apex-get-compile-status')).result.status);
+  });
+
+  it('G12: record-counts reads the real full answer of an org', async () => {
+    execa.mockResolvedValueOnce({ stdout: sfFixture('org-list-sobject-record-counts.all') });
+    const r = await monitorRunner.checkRecordCounts('dev');
+    expect(r.status).toBe('ok');
+    expect(r.counts.Account).toBe(1);
+    expect(r.counts.FieldPermissions).toBe(69500);
+    expect(Object.values(r.counts).every((n) => Number.isInteger(n) && n > 0)).toBe(true);
+  });
+
+  it('G12: record-counts on an empty real answer is ok with no counts, not an error', async () => {
+    execa.mockResolvedValueOnce({ stdout: sfFixture('org-list-sobject-record-counts.empty') });
+    const r = await monitorRunner.checkRecordCounts('dev');
+    expect(r.status).toBe('ok');
+    expect(r.counts).toEqual({});
+    expect(r.findings).toEqual([]);
+  });
+
+  it('G12: an object missing from the answer (no records counted) is not reported as growth or as a drop', async () => {
+    // sf leaves out objects with zero or no counted records: asked for Account
+    // and Contact, the org answered Account only.
+    execa.mockResolvedValueOnce({ stdout: sfFixture('org-list-sobject-record-counts.account-contact') });
+    const previous = { timestamp: '2026-12-01T00:00:00.000Z', counts: { Account: 1, Contact: 50000 } };
+    const r = await monitorRunner.checkRecordCounts('dev', { previous });
+    expect(r.status).toBe('ok');
+    expect(r.counts).toEqual({ Account: 1 });
+    expect(r.findings).toEqual([]);
+    expect(r.summary).toMatch(/No object grew 25% or more since 2026-12-01/);
+  });
+
+  it('G12: record-counts output that does not parse, or is not a list, is a warning, not ok', async () => {
+    for (const stdout of ['not json at all', '{"status":0,"result":{"Account":5}}', '{"status":0}']) {
+      execa.mockResolvedValueOnce({ stdout });
+      const r = await monitorRunner.checkRecordCounts('dev');
+      expect(r.status, stdout).toBe('warn');
+      expect(r.summary, stdout).toMatch(/could not be read/);
+      expect(r.counts, stdout).toBeUndefined();
+    }
   });
 });

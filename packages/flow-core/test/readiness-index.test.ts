@@ -17,7 +17,10 @@ const AUDIT_IDS = [
   'field-descriptions', 'apex-unreferenced', 'lint-access', 'inactive-validations',
   'inactive-workflows', 'lint-access-fields',
 ];
-const MONITOR_IDS = ['limits', 'errors', 'health', 'org-info', 'deploy-history', 'deprecated-api', 'flow-errors'];
+const MONITOR_IDS = [
+  'limits', 'errors', 'health', 'org-info', 'deploy-history', 'deprecated-api', 'flow-errors',
+  'apex-compile', 'record-counts', // G12
+];
 const LIVE_IDS = ['apex-coverage', 'inactive-users', 'license-utilisation', 'apex-api-version', 'org-limits'];
 
 const check = (id: string, status = 'ok') => ({ id, title: id, status, summary: `${id} summary`, findings: [] });
