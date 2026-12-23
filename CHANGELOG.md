@@ -82,7 +82,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   API 67.0 and later and which `sfdt quality --api67` already flags. The review also gets an
   API VERSION SECURITY section built from the project's `sourceApiVersion`: below 67.0 Apex runs in
   system mode by default, from 67.0 in user mode, and an unknown version gets both rules.
-
 - **`sfdt skills export` writes one folder per skill instead of flattened rules files** (U168).
   The new `--target agents` writes `.agents/skills/<name>/`, which Codex, Cursor and Windsurf
   document as a skills folder (this is taken from their documentation and was not tested with
