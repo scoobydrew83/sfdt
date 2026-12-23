@@ -150,9 +150,13 @@ Performs a full metadata deployment to the target org.
   * `destructiveTiming` (enum, optional): `pre` | `post` | `none` | `only`.
   * `confirmExecution` (boolean, required): Set to `true` to acknowledge authorization.
 * `smart: true` does not work today: the tool passes `--target-org` to `sfdt deploy`, which does not
-  accept that option, so the call fails before anything reaches the org, and the overwrite guard
-  of `sfdt deploy --smart` (see [USAGE](./USAGE.md)) does not run from MCP. Run
+  accept that option, so the call fails before anything reaches the org. Run
   `sfdt deploy --smart --org <alias>` from the CLI instead.
+* The overwrite guard of `sfdt deploy --smart` (see [USAGE](./USAGE.md#sfdt-deploy)) does run through
+  `sfdt_retrofit`, in the mode of `deployment.smart.overwriteGuard`; no tool argument changes it.
+  Validate-only (the default) is never stopped. With `execute: true` and `block`, a changed or
+  unverified member stops the deploy: the result has `exitCode` 1, although the last line of its
+  `stdout` says `"deployed": true`.
 
 #### `sfdt_quick_deploy`
 Promotes a previously validated metadata validation job (`sf project deploy quick`). The manifest is archived and the `deploy-success` notification is sent only after the promotion succeeds; a failed promotion exits non-zero and archives nothing.

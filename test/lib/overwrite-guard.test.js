@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 
 vi.mock('execa', () => ({ execa: vi.fn() }));
 
@@ -232,7 +233,7 @@ describe('checkOverwrites', () => {
   it('G09: a standard object missing from the CustomObject listing is unverified; a new custom object is new', async () => {
     stubListing({ CustomObject: listingWith('CustomObject', ['Account', 'Invoice__c']) });
 
-    const report = await checkOverwrites({ org: 'uat', additive: { CustomObject: ['Idea', 'Shipment__c'] }, destructive: {}, cacheDir });
+    const report = await checkOverwrites({ org: 'uat', additive: { CustomObject: ['Idea', 'Shipment__c'] }, destructive: {}, cacheDir, config: { _projectRoot: tmp } });
 
     expect(report.unverified.map((m) => m.name)).toEqual(['Idea']);
     expect(report.unverified[0].reason).toMatch(/standard object/i);
@@ -411,6 +412,175 @@ describe('runOverwriteGuard', () => {
     const res = await runOverwriteGuard({ config: { deployment: { smart: { overwriteGuard: 'block' } } }, org: 'uat', prep: { additive: { ApexClass: ['AccountService'] }, destructive: {} }, options: {}, print });
 
     expect(res.blocked).toBe(true);
+  });
+});
+
+/*
+ * What a manifest member carries. `sf project deploy start --manifest` with
+ * CustomObject:Foo__c deploys every child the project holds for it, and
+ * CustomLabels:CustomLabels every label in the file: converting such a manifest
+ * with the source-deploy-retrieve of the installed CLI 2.161.16 (no org) writes
+ * one object file with its <fields> and <recordTypes>, and one labels file.
+ */
+describe('members the deploy carries along', () => {
+  const DATE = '2026-11-30T10:11:12.000Z'; // the fixture's lastModifiedDate
+  const OLD = '2026-11-01T00:00:00.000Z';
+  const config = () => ({ _projectRoot: tmp, packageDirectories: [{ path: 'force-app' }] });
+  const check = (additive, destructive = {}) => checkOverwrites({ org: 'uat', additive, destructive, cacheDir, config: config() });
+  const labels = (list) => list.map((m) => `${m.type}:${m.name}`).sort();
+
+  function source(rel, text = '<x/>') {
+    const file = path.join(tmp, 'force-app/main/default', rel);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, text);
+  }
+
+  it('G09: a field changed in the org is a change when the delta deploys only its object', async () => {
+    source('objects/Foo__c/Foo__c.object-meta.xml');
+    source('objects/Foo__c/fields/Bar__c.field-meta.xml');
+    source('objects/Foo__c/fields/Same__c.field-meta.xml');
+    stubListing({ CustomObject: listingWith('CustomObject', ['Foo__c']), CustomField: listingWith('CustomField', ['Foo__c.Bar__c', 'Foo__c.Same__c']) });
+    seedRecord([
+      { type: 'CustomObject', name: 'Foo__c', lastModified: DATE },
+      { type: 'CustomField', name: 'Foo__c.Bar__c', lastModified: OLD },
+      { type: 'CustomField', name: 'Foo__c.Same__c', lastModified: DATE },
+    ]);
+
+    const report = await check({ CustomObject: ['Foo__c'] });
+
+    expect(labels(report.changed)).toEqual(['CustomField:Foo__c.Bar__c']);
+    expect(report.changed[0].carrier).toBe('CustomObject:Foo__c');
+    expect(labels(report.unchanged)).toEqual(['CustomField:Foo__c.Same__c', 'CustomObject:Foo__c']);
+    expect(decideOverwriteGuard(report, { mode: 'block' }).block).toBe(true);
+  });
+
+  it('G09: compares every child type an object carries, each one once', async () => {
+    const children = {
+      BusinessProcess: 'businessProcesses/A.businessProcess', CompactLayout: 'compactLayouts/A.compactLayout',
+      CustomField: 'fields/A__c.field', FieldSet: 'fieldSets/A.fieldSet', Index: 'indexes/A.index', ListView: 'listViews/A.listView',
+      RecordType: 'recordTypes/A.recordType', SharingReason: 'sharingReasons/A__c.sharingReason',
+      ValidationRule: 'validationRules/A.validationRule', WebLink: 'webLinks/A.webLink',
+    };
+    source('objects/Foo__c/Foo__c.object-meta.xml');
+    for (const rel of Object.values(children)) source(`objects/Foo__c/${rel}-meta.xml`);
+    stubListing({ CustomObject: listingWith('CustomObject', ['Foo__c']) });
+
+    const report = await check({ CustomObject: ['Foo__c'], CustomField: ['Foo__c.A__c'] });
+
+    const all = Object.values(report).flat();
+    expect(all).toHaveLength(Object.keys(children).length + 1);
+    expect(all.map((m) => m.type).sort()).toEqual(['CustomObject', ...Object.keys(children)].sort());
+    expect(all.filter((m) => m.type !== 'CustomObject').every((m) => m.name.startsWith('Foo__c.A'))).toBe(true);
+  });
+
+  it('G09: the children of an object that is not in the org are not in the org either', async () => {
+    source('objects/New__c/New__c.object-meta.xml');
+    source('objects/New__c/fields/A__c.field-meta.xml');
+    source('objects/New__c/recordTypes/Biz.recordType-meta.xml');
+    stubListing({ CustomObject: listingWith('CustomObject', ['Foo__c']), CustomField: listingWith('CustomField', ['Foo__c.Bar__c']) });
+
+    const report = await check({ CustomObject: ['New__c'] });
+
+    expect(labels(report.notInOrg)).toEqual(['CustomField:New__c.A__c', 'CustomObject:New__c', 'RecordType:New__c.Biz']);
+    expect(decideOverwriteGuard(report, { mode: 'block' }).block).toBe(false);
+  });
+
+  it('G09: a recorded child of an object the org does not list is not taken as new', async () => {
+    source('objects/New__c/New__c.object-meta.xml');
+    source('objects/New__c/fields/A__c.field-meta.xml');
+    stubListing({ CustomObject: listingWith('CustomObject', ['Foo__c']), CustomField: listingWith('CustomField', ['Foo__c.Bar__c']) });
+    seedRecord([{ type: 'CustomField', name: 'New__c.A__c', lastModified: OLD }]);
+
+    const report = await check({ CustomObject: ['New__c'] });
+
+    expect(labels(report.changed)).toEqual(['CustomField:New__c.A__c']);
+  });
+
+  it('G09: a custom labels file is compared label by label', async () => {
+    source('labels/CustomLabels.labels-meta.xml', '<CustomLabels><!-- <labels><fullName>Gone</fullName></labels> --><labels><fullName>One</fullName></labels>\n<labels>\n<language>en_US</language><fullName>Two</fullName></labels></CustomLabels>');
+    stubListing({ CustomLabel: listingWith('CustomLabel', ['One', 'Two']) });
+    seedRecord([{ type: 'CustomLabel', name: 'One', lastModified: DATE }, { type: 'CustomLabel', name: 'Two', lastModified: OLD }]);
+
+    const report = await check({ CustomLabels: ['CustomLabels'] });
+
+    expect(labels(report.unchanged)).toEqual(['CustomLabel:One']);
+    expect(labels(report.changed)).toEqual(['CustomLabel:Two']);
+    expect(report.unverified).toEqual([]);
+  });
+
+  it('G09: labels whose file cannot be found are unverified', async () => {
+    const report = await check({ CustomLabels: ['CustomLabels'] });
+
+    expect(labels(report.unverified)).toEqual(['CustomLabels:CustomLabels']);
+  });
+
+  it('G09: a member that carries others the check does not compare is unverified even when its own date matches', async () => {
+    stubListing({ Workflow: listingWith('Workflow', ['Account']), Bot: listingWith('Bot', ['Helper']) });
+    seedRecord([{ type: 'Workflow', name: 'Account', lastModified: DATE }, { type: 'Bot', name: 'Helper', lastModified: DATE }]);
+
+    const report = await check({ Workflow: ['Account'], Bot: ['Helper'] });
+
+    expect(labels(report.unverified)).toEqual(['Bot:Helper', 'Workflow:Account']);
+    expect(report.unverified[0].reason).toMatch(/not compared/i);
+  });
+
+  it('G09: deleting an object is unverified even when its own date matches, because its fields go with it', async () => {
+    stubListing({ CustomObject: listingWith('CustomObject', ['Foo__c']) });
+    seedRecord([{ type: 'CustomObject', name: 'Foo__c', lastModified: DATE }]);
+
+    const report = await check({}, { CustomObject: ['Foo__c'] });
+
+    expect(labels(report.unverified)).toEqual(['CustomObject:Foo__c']);
+  });
+
+  it('G09: a deploy records the children its object carried, so the next one can compare them', async () => {
+    source('objects/Foo__c/Foo__c.object-meta.xml');
+    source('objects/Foo__c/fields/Bar__c.field-meta.xml');
+    stubListing({ CustomObject: listingWith('CustomObject', ['Foo__c']), CustomField: listingWith('CustomField', ['Foo__c.Bar__c']) });
+    const prep = { additive: { CustomObject: ['Foo__c'] }, destructive: {} };
+
+    const res = await recordDeploySync({ config: { ...config(), _configDir: tmp }, org: 'uat', prep, print: { info: vi.fn(), warning: vi.fn() } });
+    const next = await check(prep.additive);
+
+    expect(res.recorded).toBe(2);
+    expect(labels(next.unchanged)).toEqual(['CustomField:Foo__c.Bar__c', 'CustomObject:Foo__c']);
+    expect(decideOverwriteGuard(next, { mode: 'block' }).block).toBe(false);
+  });
+});
+
+describe('other ways past the check', () => {
+  it('G09: a member the org lists under its own namespace is unverified; one of an installed package is another component', async () => {
+    const env = JSON.parse(listingWith('ApexClass', ['ns__Util', 'pkg__Sales']));
+    Object.assign(env.result[0], { namespacePrefix: 'ns', manageableState: 'unmanaged' });
+    Object.assign(env.result[1], { namespacePrefix: 'pkg', manageableState: 'installed' });
+    stubListing({ ApexClass: JSON.stringify(env) });
+
+    const report = await checkOverwrites({ org: 'uat', additive: { ApexClass: ['Util', 'Sales'] }, destructive: {}, cacheDir });
+
+    expect(report.unverified.map((m) => m.name)).toEqual(['Util']);
+    expect(report.unverified[0].reason).toContain('ns__Util');
+    expect(report.notInOrg.map((m) => m.name)).toEqual(['Sales']);
+  });
+
+  it('G09: a record that opens but cannot be read is unverified: block stops, warn deploys', async () => {
+    const print = { info: vi.fn(), warning: vi.fn(), error: vi.fn(), success: vi.fn(), step: vi.fn() };
+    fs.mkdirSync(cacheDir, { recursive: true });
+    const db = new DatabaseSync(path.join(cacheDir, 'uat.db'));
+    db.exec('CREATE TABLE components (type TEXT, member TEXT, last_modified TEXT)');
+    db.close();
+    stubListing({ ApexClass: fixture('apexclass') });
+    const run = (mode) => runOverwriteGuard({
+      config: { _configDir: tmp, deployment: { smart: { overwriteGuard: mode } } },
+      org: 'uat', prep: { additive: { ApexClass: ['AccountService', 'NotListed'] }, destructive: {} }, options: {}, print,
+    });
+
+    const blocked = await run('block');
+    const warned = await run('warn');
+
+    expect(blocked.blocked).toBe(true);
+    expect(warned.blocked).toBe(false);
+    expect(warned.report.unverified.map((m) => m.name)).toEqual(['AccountService', 'NotListed']);
+    for (const m of warned.report.unverified) expect(m.reason).toMatch(/record could not be read.*name/i);
   });
 });
 

@@ -131,12 +131,6 @@ async function runSmartDeploy(config, options, { warnings = [] } = {}) {
     print.info(`Test level: ${prep.testLevel}${prep.tests.length ? ` (${prep.tests.join(', ')})` : ''} — ${prep.testReason}`);
     if (prep.unknown.length) print.warning(`${prep.unknown.length} changed file(s) could not be mapped to a metadata type (skipped).`);
 
-    const guard = await runOverwriteGuard({ config, org, prep, options });
-    if (guard.blocked) {
-      process.exitCode = 1;
-      return outcome({ ok: false, failure: 'Overwrite guard (block): deploy stopped, nothing was deployed.' });
-    }
-
     // Optional AI dependency cleanup (reuses the manifest-dependency prompt).
     if (options.aiDeps && config.features?.ai && (await isAiAvailable(config))) {
       print.header('AI Dependency Cleanup');
@@ -149,6 +143,13 @@ async function runSmartDeploy(config, options, { warnings = [] } = {}) {
         aiEnabled: true,
         interactive: !options.agent,
       });
+    }
+
+    // Right before the deploy, so that no time passes in between on an AI session.
+    const guard = await runOverwriteGuard({ config, org, prep, options });
+    if (guard.blocked) {
+      process.exitCode = 1;
+      return outcome({ ok: false, failure: 'Overwrite guard (block): deploy stopped, nothing was deployed.' });
     }
 
     const buildCmd = (checkOnly) => buildSmartDeployArgs(prep, org, { checkOnly });

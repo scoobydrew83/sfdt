@@ -365,6 +365,98 @@ describe('deploy command', () => {
       db.close();
       fs.rmSync(configDir, { recursive: true, force: true });
     });
+
+    // Every way to ask for a validation: none of them may record a sync.
+    const recorded = () => {
+      const db = initCache(path.join(configDir, 'cache'), 'uat');
+      try {
+        return getRecordedMembers(db, 'ApexClass').get('accountservice').lastModified;
+      } finally {
+        db.close();
+      }
+    };
+    const useMode = (mode) => loadConfig.mockResolvedValue({
+      _projectRoot: '/project', _configDir: configDir, defaultOrg: 'uat', features: {}, deployment: { smart: { overwriteGuard: mode } },
+    });
+
+    for (const [how, args, env] of [
+      ['--dry-run', ['--dry-run'], undefined],
+      ['--dry-run --json', ['--dry-run', '--json'], undefined],
+      ['SFDT_DRY_RUN=true', [], 'true'],
+      ['SFDT_DRY_RUN=true with --json', ['--json'], 'true'],
+    ]) {
+      for (const [testLevel, verb] of [['NoTestRun', 'start'], ['RunLocalTests', 'validate']]) {
+        it(`G09: a validation that passes never records a sync (${how}, ${testLevel})`, async () => {
+          const saved = process.env.SFDT_DRY_RUN;
+          if (env) process.env.SFDT_DRY_RUN = env;
+          else delete process.env.SFDT_DRY_RUN;
+          try {
+            useMode('warn');
+            prepareSmartDeploy.mockResolvedValue({ ...(await prepareSmartDeploy()), testLevel });
+
+            await createProgram().parseAsync(['node', 'sfdt', 'deploy', '--smart', '--skip-preflight', '--prod', ...args]);
+
+            expect(deployCalls()).toHaveLength(1);
+            expect(deployCalls()[0][1][2]).toBe(verb);
+            expect(deployCalls()[0][1].includes('--dry-run')).toBe(verb === 'start');
+            expect(process.exitCode).toBeUndefined();
+            expect(recorded()).toBe('2026-11-01T00:00:00.000Z');
+          } finally {
+            if (saved === undefined) delete process.env.SFDT_DRY_RUN;
+            else process.env.SFDT_DRY_RUN = saved;
+            fs.rmSync(configDir, { recursive: true, force: true });
+          }
+        });
+      }
+    }
+
+    it('G09: a deploy that fails records nothing', async () => {
+      useMode('warn');
+      const listing = execa.getMockImplementation();
+      execa.mockImplementation(async (cmd, args) => {
+        if (args[0] === 'project') throw Object.assign(new Error('Command failed with exit code 1'), { exitCode: 1 });
+        return listing(cmd, args);
+      });
+
+      await createProgram().parseAsync(['node', 'sfdt', 'deploy', '--smart', '--skip-preflight', '--prod']);
+
+      expect(deployCalls()).toHaveLength(1);
+      expect(recorded()).toBe('2026-11-01T00:00:00.000Z');
+      fs.rmSync(configDir, { recursive: true, force: true });
+    });
+
+    it('G09: block with --json reports the stop as a failed run with its outcome', async () => {
+      useMode('block');
+
+      await createProgram().parseAsync(['node', 'sfdt', 'deploy', '--smart', '--skip-preflight', '--prod', '--json']);
+
+      expect(deployCalls()).toHaveLength(0);
+      expect(emitJson).not.toHaveBeenCalled();
+      const [err, opts] = emitJsonError.mock.calls[0];
+      expect(err.message).toMatch(/overwrite guard.*nothing was deployed/i);
+      expect(opts).toMatchObject({ exitCode: 1, data: { ok: false, org: 'uat', sfCommand: null, jobId: null } });
+      fs.rmSync(configDir, { recursive: true, force: true });
+    });
+
+    it('G09: compares with the org after the AI dependency step, right before the deploy', async () => {
+      loadConfig.mockResolvedValue({
+        _projectRoot: '/project', _configDir: configDir, defaultOrg: 'uat', features: { ai: true }, deployment: { smart: { overwriteGuard: 'warn' } },
+      });
+      const manifestPath = path.join(configDir, 'package.xml');
+      fs.writeFileSync(manifestPath, '<Package/>');
+      prepareSmartDeploy.mockResolvedValue({ ...(await prepareSmartDeploy()), manifestPath });
+      isAiAvailable.mockResolvedValue(true);
+      let listedBeforeAi = null;
+      runAiPrompt.mockImplementation(async () => {
+        listedBeforeAi = execa.mock.calls.some(([, args]) => args[1] === 'list');
+      });
+
+      await createProgram().parseAsync(['node', 'sfdt', 'deploy', '--smart', '--skip-preflight', '--prod', '--ai-deps', '--agent']);
+
+      expect(listedBeforeAi).toBe(false);
+      expect(deployCalls()).toHaveLength(1);
+      fs.rmSync(configDir, { recursive: true, force: true });
+    });
   });
 
   describe('validation through SFDT_DRY_RUN (the MCP sfdt_validate path)', () => {

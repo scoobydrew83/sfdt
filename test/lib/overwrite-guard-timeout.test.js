@@ -2,6 +2,8 @@ import { describe, it, expect, vi, beforeAll, afterAll, beforeEach, afterEach } 
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { spawn, spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 
 import {
   checkOverwrites,
@@ -21,9 +23,19 @@ import {
  */
 
 const HANGS = {
-  self: '#!/bin/sh\necho "$@" >> "$STUB_LOG"\nexec node -e "setInterval(() => {}, 1000)"\n',
-  child: '#!/bin/sh\necho "$@" >> "$STUB_LOG"\nsleep 20\n',
+  self: '#!/bin/sh\necho "$@" >> "$STUB_LOG"\necho $$ >> "$STUB_PIDS"\nexec node -e "setInterval(() => {}, 1000)"\n',
+  child: '#!/bin/sh\necho "$@" >> "$STUB_LOG"\necho $$ >> "$STUB_PIDS"\nsleep 20 &\necho $! >> "$STUB_PIDS"\nwait\n',
 };
+
+/** The stub's processes that still run (a killed one waiting to be reaped does not count). */
+function running() {
+  const pids = fs.readFileSync(process.env.STUB_PIDS, 'utf8').trim().split('\n').filter(Boolean);
+  expect(pids.length).toBeGreaterThan(0);
+  return pids.filter((pid) => {
+    const { stdout } = spawnSync('ps', ['-o', 'stat=', '-p', pid], { encoding: 'utf8' });
+    return stdout.trim() && !stdout.trim().startsWith('Z');
+  });
+}
 
 let bin;
 let tmp;
@@ -37,12 +49,14 @@ beforeAll(() => {
 afterAll(() => {
   process.env.PATH = savedPath;
   delete process.env.STUB_LOG;
+  delete process.env.STUB_PIDS;
   fs.rmSync(bin, { recursive: true, force: true });
 });
 
 beforeEach(() => {
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sfdt-guard-hang-'));
   process.env.STUB_LOG = path.join(tmp, 'sf.log');
+  process.env.STUB_PIDS = path.join(tmp, 'pids');
 });
 
 afterEach(() => {
@@ -114,4 +128,37 @@ describe('overwrite guard listing timeout', () => {
     expect(res.failed).toBe(false);
     expect(res.unreadable).toBe(1);
   }, 15000);
+
+  for (const kind of Object.keys(HANGS)) {
+    it(`G09: a listing that times out leaves no process behind (stub: ${kind})`, async () => {
+      useStub(kind);
+
+      await checkOverwrites({ org: 'uat', ...prep, cacheDir: path.join(tmp, 'cache'), timeoutMs: 600 });
+
+      await vi.waitFor(() => expect(running()).toEqual([]), { timeout: 3000, interval: 50 });
+    }, 15000);
+  }
+
+  for (const [title, handler] of [
+    ['', ''],
+    [', also when a cleanup handler listens for the signal', "process.on('SIGINT', () => {}); "],
+  ]) {
+    it(`G09: interrupting sfdt while a listing runs stops the listing and the run${title}`, async () => {
+      useStub('child');
+      const guard = fileURLToPath(new URL('../../src/lib/overwrite-guard.js', import.meta.url));
+      const wentOn = path.join(tmp, 'went-on');
+      const script = `import { listOrgMembers } from ${JSON.stringify(guard)}; import fs from 'node:fs'; ${handler}
+        await Promise.all([listOrgMembers('uat', 'ApexClass', null), listOrgMembers('uat', 'Flow', null)]);
+        fs.writeFileSync(${JSON.stringify(wentOn)}, 'x');`;
+      const child = spawn(process.execPath, ['--input-type=module', '-e', script], { stdio: 'ignore' });
+      const ended = new Promise((resolve) => child.on('exit', (code, signal) => resolve(signal ?? code)));
+      await vi.waitFor(() => expect(fs.readFileSync(process.env.STUB_PIDS, 'utf8').trim().split('\n')).toHaveLength(4), { timeout: 10000, interval: 50 });
+
+      child.kill('SIGINT');
+
+      expect(await ended).toBe(handler ? 130 : 'SIGINT');
+      expect(fs.existsSync(wentOn)).toBe(false);
+      await vi.waitFor(() => expect(running()).toEqual([]), { timeout: 3000, interval: 50 });
+    }, 20000);
+  }
 });

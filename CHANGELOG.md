@@ -123,7 +123,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   complete listing of its type does not have it and there is no recorded sync: a recorded member
   the org no longer lists counts as changed, and a member missing from a listing that is not known
   to be complete (standard fields and objects, child types, types with built-in members) is
-  unverified.
+  unverified. The fields and other children an object takes along, and each label of a labels file,
+  are compared and recorded as well. A validation records nothing.
 - **sfdt as a Claude Code and Codex plugin** (G04), in the repository and not published anywhere:
   `agent-plugin/` bundles the sfdt skills, the `sfdt mcp start` server entry and a production
   confirmation hook, listed by `.claude-plugin/marketplace.json` (Claude Code) and

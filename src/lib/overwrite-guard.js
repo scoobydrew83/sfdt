@@ -1,7 +1,9 @@
+import os from 'os';
 import path from 'path';
 import { execa } from 'execa';
 import fs from 'fs';
 import { cachePath, initCache, getRecordedMembers, recordMembers, forgetMembers } from './pull-cache.js';
+import { carriedMembers, UNLISTED_CARRIER_TYPES } from './deploy-carried-members.js';
 import { print as defaultPrint } from './output.js';
 
 /**
@@ -26,6 +28,10 @@ import { print as defaultPrint } from './output.js';
  * listing that timed out or is not known to be complete, a record that cannot
  * be read), and `block` stops on it. It never deploys, retrieves or deletes
  * anything itself.
+ *
+ * The check covers what the deploy takes along without naming it: the fields,
+ * record types, … of an object, and the labels of a labels file
+ * (deploy-carried-members.js).
  */
 
 export const OVERWRITE_GUARD_MODES = ['off', 'warn', 'block'];
@@ -74,8 +80,6 @@ const CUSTOM_FIELD_NAME = /^[^.]+\.[^.]+__c$/i;
 
 /** Default bound for one `sf org list metadata` call. */
 export const DEFAULT_LIST_TIMEOUT_MS = 120_000;
-/** Extra wait after the timeout before giving up on a call whose child processes keep its output open. */
-const KILL_GRACE_MS = 2_000;
 
 const LIST_CONCURRENCY = 5;
 const SHOW_MAX = 20;
@@ -135,15 +139,16 @@ export async function listOrgMembers(org, type, folder, { timeoutMs = DEFAULT_LI
     timedOut: true,
     reason: `sf org list metadata did not answer within ${Math.round(timeoutMs / 100) / 10} s`,
   };
-  // execa's timeout kills `sf`, but a child process that keeps the output
-  // open would still hold the call; the deadline below gives up on it.
-  const sub = execa('sf', args, { timeout: timeoutMs });
+  // A process group of its own, so that a timeout or an interrupt also ends
+  // the children of `sf`. Windows has no process groups: there only `sf` is ended.
+  const sub = execa('sf', args, { detached: process.platform !== 'win32' });
+  const release = stopOnInterrupt(sub);
   let timer;
   const deadline = new Promise((resolve) => {
     timer = setTimeout(() => {
       stopProcess(sub);
       resolve({ timedOut: true });
-    }, timeoutMs + KILL_GRACE_MS);
+    }, timeoutMs);
   });
   let outcome;
   try {
@@ -153,8 +158,10 @@ export async function listOrgMembers(org, type, folder, { timeoutMs = DEFAULT_LI
     ]);
   } finally {
     clearTimeout(timer);
+    release();
   }
-  if (outcome.timedOut || outcome.err?.timedOut) return timedOut;
+  if (interrupted) await new Promise(() => {});
+  if (outcome.timedOut) return timedOut;
   if (outcome.err) return { ok: false, reason: errorReason(outcome.err) };
   const stdout = outcome.res?.stdout;
   let parsed;
@@ -171,7 +178,13 @@ export async function listOrgMembers(org, type, folder, { timeoutMs = DEFAULT_LI
   return { ok: false, reason: 'unexpected result from sf org list metadata' };
 }
 
+/** End `sf` and every process it started, and let go of its output. */
 function stopProcess(sub) {
+  try {
+    if (sub?.pid && process.platform !== 'win32') process.kill(-sub.pid, 'SIGKILL');
+  } catch {
+    // the group is already gone
+  }
   try {
     sub?.kill?.('SIGKILL');
     sub?.stdout?.destroy?.();
@@ -179,6 +192,49 @@ function stopProcess(sub) {
   } catch {
     // already gone
   }
+}
+
+/*
+ * A process group of its own does not get the terminal's Ctrl-C, and execa does
+ * not end a detached process when this one exits: do both here while a listing
+ * runs. An interrupted listing never answers (see listOrgMembers), so a run
+ * that was told to stop cannot go on to deploy.
+ */
+const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'];
+const active = new Set();
+let interrupted = false;
+
+function stopAll() {
+  for (const sub of active) stopProcess(sub);
+}
+
+function onSignal(signal) {
+  interrupted = true;
+  stopAll();
+  unwatch();
+  // Send it again without this handler: sfdt ends the way it would have, also
+  // when a cleanup handler (the spinner's) waits to be the last one.
+  process.kill(process.pid, signal);
+  setTimeout(() => process.exit(128 + os.constants.signals[signal]), 500);
+}
+
+function unwatch() {
+  process.off('exit', stopAll);
+  for (const s of SIGNALS) process.off(s, onSignal);
+}
+
+/** @returns {() => void} call it when the listing has ended */
+function stopOnInterrupt(sub) {
+  if (!sub?.pid) return () => {};
+  if (!active.size) {
+    process.on('exit', stopAll);
+    for (const s of SIGNALS) process.on(s, onSignal);
+  }
+  active.add(sub);
+  return () => {
+    active.delete(sub);
+    if (!active.size) unwatch();
+  };
 }
 
 /**
@@ -200,37 +256,81 @@ export function listingGap(type, name) {
   return `the org's listing of ${type} is not known to be complete, so a member missing from it cannot be proven new`;
 }
 
+/**
+ * Whether an org row is `name` under a namespace the org owns itself (not one of
+ * an installed package). The project's source names such a member without it.
+ */
+function sameButNamespace(row, name) {
+  const ns = row.namespacePrefix;
+  if (!ns || String(row.manageableState ?? '').startsWith('installed')) return false;
+  const prefix = `${normName(ns)}__`;
+  const bare = (n) => normName(n).split('.').map((part) => (part.startsWith(prefix) ? part.slice(prefix.length) : part)).join('.');
+  return bare(row.fullName) === bare(name);
+}
+
 function toList(members) {
   if (!members) return [];
   if (typeof members === 'string') return [members];
   return Array.from(members);
 }
 
-/** Flatten the delta into items with the query each one needs. */
-function deltaItems(additive = {}, destructive = {}) {
+/** One member to compare, with the query it needs (or the reason it cannot be compared). */
+function toItem(type, name, change, carrier) {
+  const item = { type, name, change, carrier, query: null, reason: null };
+  if (name === '*') {
+    item.reason = 'a wildcard member cannot be compared';
+  } else if (FOLDER_TYPES.has(type)) {
+    // The folder is everything before the last "/" (nested folders keep their path).
+    const slash = name.lastIndexOf('/');
+    const folder = name.slice(0, slash);
+    if (slash < 0) item.reason = 'folders are not compared';
+    else if (!folder || !name.slice(slash + 1) || folder.split('/').some((part) => !part)) {
+      item.reason = 'the folder of this member cannot be determined from its name';
+    } else item.query = { type, folder };
+  } else {
+    item.query = { type, folder: null };
+  }
+  return item;
+}
+
+/**
+ * Flatten the delta into items, with the members it carries along. An object
+ * comes before its children. A labels file holds nothing but its labels, so
+ * they stand in for it.
+ */
+async function deltaItems(additive = {}, destructive = {}, config) {
   const items = [];
+  const seen = new Set();
+  const add = (type, name, change, carrier = null) => {
+    const key = `${change}\u0000${type}\u0000${normName(name)}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    items.push(toItem(type, name, change, carrier));
+  };
+  const carried = await carriedMembers(additive, config);
+  const labelsRead = !carried.error && carried.members.some((m) => m.type === 'CustomLabel');
+  for (const name of toList(additive?.CustomObject)) add('CustomObject', name, 'deploy');
+  for (const m of carried.members) add(m.type, m.name, 'deploy', m.carrier);
   for (const [change, map] of [['deploy', additive], ['delete', destructive]]) {
     for (const [type, members] of Object.entries(map || {})) {
-      for (const name of toList(members)) {
-        const item = { type, name, change, query: null, reason: null };
-        if (name === '*') {
-          item.reason = 'a wildcard member cannot be compared';
-        } else if (FOLDER_TYPES.has(type)) {
-          // The folder is everything before the last "/" (nested folders keep their path).
-          const slash = name.lastIndexOf('/');
-          const folder = name.slice(0, slash);
-          if (slash < 0) item.reason = 'folders are not compared';
-          else if (!folder || !name.slice(slash + 1) || folder.split('/').some((part) => !part)) {
-            item.reason = 'the folder of this member cannot be determined from its name';
-          } else item.query = { type, folder };
-        } else {
-          item.query = { type, folder: null };
-        }
-        items.push(item);
-      }
+      if (type === 'CustomLabels' && change === 'deploy' && labelsRead) continue;
+      for (const name of toList(members)) add(type, name, change);
     }
   }
+  for (const it of items) {
+    if (it.change !== 'deploy') continue;
+    if (it.type === 'CustomLabels') it.reason = `its labels could not be read from the project${carried.error ? ` (${oneLine(carried.error)})` : ''}`;
+    else if (it.type === 'CustomObject' && carried.error) it.reason = `the fields and other members deployed with it could not be read from the project (${oneLine(carried.error)})`;
+  }
   return items;
+}
+
+/** Why a member whose own date and user match still cannot be called unchanged, or null. */
+function carriedGap({ type, change }) {
+  if (change === 'delete' && type === 'CustomObject') {
+    return 'deleting an object deletes its fields and its other members in the org, which are not compared';
+  }
+  return UNLISTED_CARRIER_TYPES.has(type) ? `a ${type} holds members of its own, which are not compared` : null;
 }
 
 async function listAll(org, items, { timeoutMs = DEFAULT_LIST_TIMEOUT_MS } = {}) {
@@ -278,28 +378,40 @@ function openRecord(cacheDir, org, { create = true } = {}) {
  *
  * @returns {Promise<{changed: object[], unverified: object[], notInOrg: object[], unchanged: object[]}>}
  */
-export async function checkOverwrites({ org, additive, destructive, cacheDir, timeoutMs = DEFAULT_LIST_TIMEOUT_MS }) {
-  const items = deltaItems(additive, destructive);
+export async function checkOverwrites({ org, additive, destructive, cacheDir, config, timeoutMs = DEFAULT_LIST_TIMEOUT_MS }) {
+  const items = await deltaItems(additive, destructive, config);
   const listings = await listAll(org, items, { timeoutMs });
   const report = { changed: [], unverified: [], notInOrg: [], unchanged: [] };
 
-  const { db, error: recordError } = openRecord(cacheDir, org, { create: false });
+  const { db, error: openError } = openRecord(cacheDir, org, { create: false });
+  let recordError = openError;
   const recordByType = new Map();
-  const recordFor = (type) => {
+  /** The recorded sync of an item, or null; sets `recordError` when the record cannot be read. */
+  const recordOf = (it) => {
     if (!db) return null;
-    if (!recordByType.has(type)) {
+    if (!recordByType.has(it.type)) {
       const byName = new Map();
-      for (const rec of getRecordedMembers(db, type).values()) byName.set(normName(rec.name), rec);
-      recordByType.set(type, byName);
+      recordByType.set(it.type, byName);
+      try {
+        for (const rec of getRecordedMembers(db, it.type).values()) byName.set(normName(rec.name), rec);
+      } catch (err) {
+        recordError = oneLine(err.message);
+      }
     }
-    return recordByType.get(type);
+    return recordByType.get(it.type).get(normName(it.name)) ?? null;
   };
+  /** Objects proven not to be in the org: their children cannot be there either. */
+  const absent = new Set();
 
   try {
     for (const it of items) {
-      const base = { type: it.type, name: it.name, change: it.change };
+      const base = { type: it.type, name: it.name, change: it.change, ...(it.carrier ? { carrier: it.carrier } : {}) };
       if (it.reason) {
         report.unverified.push({ ...base, reason: it.reason });
+        continue;
+      }
+      if (it.carrier && absent.has(it.carrier) && !recordOf(it) && !recordError) {
+        report.notInOrg.push(base);
         continue;
       }
       const listing = listings.get(it.key);
@@ -311,7 +423,8 @@ export async function checkOverwrites({ org, additive, destructive, cacheDir, ti
       if (!props) {
         // "Not in the org" needs proof: a complete listing without it, and no recorded sync.
         const gap = listingGap(it.type, it.name);
-        const recorded = db ? recordFor(it.type).get(normName(it.name)) : null;
+        const recorded = recordOf(it);
+        const namespaced = listing.members.find((m) => sameButNamespace(m, it.name));
         if (listing.members.length === 0) {
           report.unverified.push({ ...base, reason: `the org listed no ${it.type} members, so it cannot tell whether this one exists` });
         } else if (gap) {
@@ -325,8 +438,11 @@ export async function checkOverwrites({ org, additive, destructive, cacheDir, ti
           });
         } else if (recordError) {
           report.unverified.push({ ...base, reason: `not in the org listing, but the record could not be read (${recordError}), so it cannot tell whether it was synced before` });
+        } else if (namespaced) {
+          report.unverified.push({ ...base, reason: `the org lists ${oneLine(namespaced.fullName)}, which can be this member under the org's own namespace` });
         } else {
           report.notInOrg.push(base);
+          if (it.type === 'CustomObject') absent.add(`CustomObject:${it.name}`);
         }
         continue;
       }
@@ -339,9 +455,9 @@ export async function checkOverwrites({ org, additive, destructive, cacheDir, ti
         report.unverified.push({ ...base, ...orgInfo, reason: 'the org gives no last-modified date for it' });
         continue;
       }
-      const recorded = db ? recordFor(it.type).get(normName(it.name)) : null;
+      const recorded = recordOf(it);
       if (!recorded) {
-        const reason = db || !recordError
+        const reason = !recordError
           ? 'no recorded sync for it in this org'
           : `no recorded sync (the record could not be read: ${recordError})`;
         report.unverified.push({ ...base, ...orgInfo, reason });
@@ -358,7 +474,9 @@ export async function checkOverwrites({ org, additive, destructive, cacheDir, ti
       }
       const userDiffers =
         recorded.lastModifiedById && props.lastModifiedById && recorded.lastModifiedById !== props.lastModifiedById;
+      const gap = carriedGap(it);
       if (orgMs !== recMs || userDiffers) report.changed.push({ ...base, ...orgInfo, ...rec });
+      else if (gap) report.unverified.push({ ...base, ...orgInfo, ...rec, reason: gap });
       else report.unchanged.push({ ...base, ...orgInfo, ...rec });
     }
   } finally {
@@ -376,7 +494,7 @@ export function decideOverwriteGuard(report, { mode, validateOnly = false } = {}
 function memberText(m) {
   const who = m.orgLastModifiedBy ? ` by ${oneLine(m.orgLastModifiedBy)}` : '';
   const when = m.orgLastModified ? `last changed ${oneLine(m.orgLastModified)}${who}` : '';
-  const del = m.change === 'delete' ? ' [would be deleted]' : '';
+  const del = m.change === 'delete' ? ' [would be deleted]' : m.carrier ? ` [deployed with ${oneLine(m.carrier)}]` : '';
   return { label: `${oneLine(m.type)}:${oneLine(m.name)}${del}`, when };
 }
 
@@ -435,7 +553,7 @@ export async function runOverwriteGuard({ config, org, prep, options = {}, print
   const validateOnly = !!options.dryRun;
   const cacheDir = config?._configDir ? path.join(config._configDir, 'cache') : null;
   print.info(`Overwrite guard (${mode}): comparing the delta with ${oneLine(org)} and the last recorded sync…`);
-  const report = await checkOverwrites({ org, additive: prep.additive, destructive: prep.destructive, cacheDir, timeoutMs: listTimeoutMs });
+  const report = await checkOverwrites({ org, additive: prep.additive, destructive: prep.destructive, cacheDir, config, timeoutMs: listTimeoutMs });
   const decision = decideOverwriteGuard(report, { mode, validateOnly });
   printReport(report, decision, { mode, validateOnly }, print);
   return { mode, blocked: decision.block, report };
@@ -454,7 +572,7 @@ export async function runOverwriteGuard({ config, org, prep, options = {}, print
 export async function recordDeploySync({ config, org, prep, print = defaultPrint, listTimeoutMs = DEFAULT_LIST_TIMEOUT_MS }) {
   const cacheDir = config?._configDir ? path.join(config._configDir, 'cache') : null;
   try {
-    const items = deltaItems(prep.additive, prep.destructive);
+    const items = await deltaItems(prep.additive, prep.destructive, config);
     const listings = await listAll(org, items.filter((it) => it.change === 'deploy'), { timeoutMs: listTimeoutMs });
     const rows = [];
     const forget = [];

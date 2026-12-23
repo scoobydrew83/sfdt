@@ -276,7 +276,8 @@ the last recorded sync for that org:
   remaining types are not listed), a record that cannot be read, or a member missing from a
   listing that is not known to be complete (see below);
 - **not in the org**: the member is missing from a complete listing of its type and has no
-  recorded sync, so it deploys as new.
+  recorded sync, so it deploys as new. When that member is a custom object, its fields, record types
+  and other children without a recorded sync are not in the org either.
 
 Only some listings count as complete. A missing member is "not in the org" only for these types:
 `ApexClass`, `ApexComponent`, `ApexPage`, `ApexTrigger`, `AuraDefinitionBundle`, `CustomMetadata`,
@@ -285,12 +286,23 @@ Only some listings count as complete. A missing member is "not in the org" only 
 objects (`__c`, `__mdt`, `__e`, `__b`, `__x`) and custom fields (`Object.Field__c`). For every other
 type — standard fields and standard objects, child types such as `RecordType` or `ValidationRule`,
 and types with built-in members such as `Layout` or `Profile` — a member the org does not list is
-unverified.
+unverified. So is a member the org lists only under a namespace of its own (`ns__Util` for `Util`).
+
+The check also covers what the deploy takes along without naming it. With an object in the delta,
+`sf` deploys every field, record type, validation rule and other child the project holds for that
+object, and with `CustomLabels` every label in the file, so each of those is compared too (a labels
+file is compared label by label) and recorded after the deploy. In `block` mode, expect an object
+with standard fields or with children that have no recorded sync to stop. Always unverified, even
+when their own date matches: the deletion of an object, and types such as `Workflow` and `Bot`, whose
+members the check does not list.
 
 `warn` (the default) prints the changed and unverified members and deploys. `block` stops before
 the deploy when any member is changed or unverified, and deploys nothing; re-run with
 `--overwrite-guard warn` once you have reviewed or retrieved the org changes. A validate-only run
-(`--dry-run`) reports but is never stopped, because it writes nothing. `off` skips the check.
+(`--dry-run`, or `SFDT_DRY_RUN=true`) reports but is never stopped, because it writes nothing, and it
+records no sync. `off` skips the check. With `--json`, a stopped deploy is an error envelope with
+exit code 1 and `data.failure`; the members are listed on stderr. `sfdt retrofit` deploys through the
+same path, so the guard runs there too (see [sfdt retrofit](#sfdt-retrofit)).
 
 The record of the last sync is the per-org cache in `.sfdt/cache/<org>.db`: `sfdt pull` records
 the date it retrieved each member of the default org, and a successful smart deploy records the date and user the org
@@ -299,7 +311,9 @@ date it cannot read back is kept without a date, so the next deploy reports it a
 changed if the org no longer lists it) until a pull or a deploy records it. A fresh checkout, such as
 a CI runner, has no record, so every member that exists in the org shows as unverified there.
 After a sandbox refresh, expect changed members until the next pull or deploy records them again.
-The guard never retrieves, deploys or deletes anything itself.
+The guard never retrieves, deploys or deletes anything itself. It compares once, right before the
+deploy: a change made in the org while the deploy starts, or between the deploy and the moment its
+dates are read back, is not seen.
 
 A validation (`--dry-run`, or `SFDT_DRY_RUN=true`) runs `sf` with `--json` and reads the job id from its result (`result.id`, or else `data.deployId`, where a failed `sf project deploy validate` puts it), not from the lines `sf` prints. After a validation against production that passed with tests and returned a job id, sfdt prints the job id and the command that deploys that validated job without running its tests again:
 
@@ -2826,6 +2840,12 @@ sfdt retrofit --source production --target staging --execute
 | `--source <alias>` | Org to retrieve metadata from |
 | `--target <alias>` | Org to deploy the retrofit into |
 | `--execute` | Perform a real deploy instead of a validate-only run |
+
+The deploy step runs the overwrite guard of `sfdt deploy --smart` against the target org, in the mode
+of `deployment.smart.overwriteGuard` (there is no flag for it here). A validate-only run is never
+stopped. With `--execute` and `block`, a changed or unverified member stops the deploy: the exit code
+is 1 and nothing is deployed, but the retrieved metadata is already committed locally. The last line of
+`--json` still says `"deployed": true` then, as it does after any failed deploy, so check the exit code.
 
 ---
 
