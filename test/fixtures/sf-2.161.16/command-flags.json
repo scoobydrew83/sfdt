@@ -277,6 +277,37 @@
     }
   },
   {
+    "id": "project:deploy:resume",
+    "plugin": "@salesforce/plugin-deploy-retrieve",
+    "flags": [
+      "concise",
+      "coverage-formatters",
+      "flags-dir",
+      "job-id",
+      "json",
+      "junit",
+      "results-dir",
+      "use-most-recent",
+      "verbose",
+      "wait"
+    ],
+    "options": {
+      "coverage-formatters": [
+        "clover",
+        "cobertura",
+        "html-spa",
+        "html",
+        "json",
+        "json-summary",
+        "lcovonly",
+        "none",
+        "teamcity",
+        "text",
+        "text-summary"
+      ]
+    }
+  },
+  {
     "id": "project:deploy:start",
     "plugin": "@salesforce/plugin-deploy-retrieve",
     "flags": [

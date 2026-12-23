@@ -71,3 +71,13 @@
 {"type":"verdict","timestamp":"2026-12-22T04:22:23.622Z","status":"fail","summary":{"phase":"X6 verify round 5","verdict":"FAIL","criteriaCount":13}}
 {"type":"verdict","timestamp":"2026-12-22T06:44:59.469Z","status":"fail","summary":{"phase":"X6 verify round 6","verdict":"FAIL","criteriaCount":2}}
 {"type":"verdict","timestamp":"2026-12-22T07:47:51.249Z","status":"pass","summary":{"phase":"X6 verify round 7","verdict":"PASS","criteriaCount":13}}
+{"type":"verdict","timestamp":"2026-12-19T21:59:40.501Z","status":"fail","summary":{"phase":"X15 Smaller currency fixes","verdict":"FAIL","criteriaCount":11}}
+{"type":"verdict","timestamp":"2026-12-20T01:25:18.281Z","status":"pass","summary":{"phase":"X15 Smaller currency fixes","verdict":"PASS","criteriaCount":11}}
+{"type":"verdict","timestamp":"2026-12-21T05:07:38.263Z","status":"fail","summary":{"phase":"Salesforce currency build, item X15 (smaller currency fixes), round 3: re-check after the live org check","verdict":"FAIL","criteriaCount":5}}
+{"type":"verdict","timestamp":"2026-12-21T07:01:21.207Z","status":"pass","summary":{"phase":"Salesforce currency build, item X15 (smaller currency fixes), round 4: narrow re-check of 8c7f7b1","verdict":"PASS","criteriaCount":2}}
+{"type":"verdict","timestamp":"2026-12-21T07:28:34.639Z","status":"pass","summary":{"phase":"Salesforce currency build, item X15 (smaller currency fixes), round 5: re-check of the review fix aed08a0","verdict":"PASS","criteriaCount":2}}
+{"type":"verdict","timestamp":"2026-12-21T08:11:52.343Z","status":"fail","summary":{"phase":"Salesforce currency build, item X15 (smaller currency fixes), round 6: re-check of the second review fix 6b34926","verdict":"FAIL","criteriaCount":2}}
+{"type":"verdict","timestamp":"2026-12-22T03:22:50.494Z","status":"fail","summary":{"phase":"X15 verify round 7","verdict":"FAIL","criteriaCount":11}}
+{"type":"verdict","timestamp":"2026-12-22T19:48:08.483Z","status":"fail","summary":{"phase":"X15 verify round 8","verdict":"FAIL","criteriaCount":11}}
+{"type":"verdict","timestamp":"2026-12-22T22:04:05.085Z","status":"fail","summary":{"phase":"X15 verify round 9","verdict":"FAIL","criteriaCount":11}}
+{"type":"verdict","timestamp":"2026-12-23T00:19:39.486Z","status":"pass","summary":{"phase":"X15 verify round 10","verdict":"PASS","criteriaCount":11}}

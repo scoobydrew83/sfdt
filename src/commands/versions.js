@@ -8,6 +8,7 @@
  */
 
 import chalk from 'chalk';
+import { releaseQualifier } from '@sfdt/flow-core';
 import { loadConfig } from '../lib/config.js';
 import { scanLocalApiVersions, fetchOrgApiVersions, buildReport } from '../lib/api-versions.js';
 import { AUDIT_DEFAULTS } from '../lib/audit-runner.js';
@@ -151,7 +152,7 @@ export function registerVersionsCommand(program) {
           console.log(
             `Org max: ${chalk.bold(`v${report.org.ceiling}`)}` +
               (report.org.release ? ` — ${report.org.release}` : '') +
-              (report.org.preview ? chalk.yellow(' (preview)') : ''),
+              (releaseQualifier(report.org) ? chalk.yellow(` (${releaseQualifier(report.org)})`) : ''),
           );
           if (report.org.degraded.length) {
             console.log(chalk.dim(`  (${report.org.degraded.join(', ')} not queryable on this org)`));

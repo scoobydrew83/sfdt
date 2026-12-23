@@ -124,6 +124,8 @@ export const COMMAND_GROUPS: CommandGroup[] = [
           { id: 'monitor-deploy-history', label: 'Deployment History', detail: 'Recent deployment success/failure', args: ['monitor', 'deploy-history'], refreshes: 'monitor' },
           { id: 'monitor-deprecated-api', label: 'Legacy API Usage', detail: 'Traffic on deprecated API versions', args: ['monitor', 'deprecated-api'], refreshes: 'monitor' },
           { id: 'monitor-flow-errors', label: 'Paused Flows', detail: 'Paused (stuck) flow interviews', args: ['monitor', 'flow-errors'], refreshes: 'monitor' },
+          { id: 'monitor-apex-compile', label: 'Apex Compile Status', detail: 'Apex that does not compile or has compiler warnings', args: ['monitor', 'apex-compile'], refreshes: 'monitor' },
+          { id: 'monitor-record-counts', label: 'Record Growth', detail: 'Approximate record counts and growth since the last snapshot', args: ['monitor', 'record-counts'], refreshes: 'monitor' },
           { id: 'monitor-schedule', label: 'Schedule (CI workflow)', detail: 'Generate a scheduled org-monitoring CI workflow', args: ['monitor', 'schedule'] },
         ],
       },

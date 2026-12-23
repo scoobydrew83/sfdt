@@ -8,7 +8,7 @@ vi.mock('../../src/lib/monitor-runner.js', async (importOriginal) => {
   return { ...actual, runMonitor: vi.fn(), runBackup: vi.fn() };
 });
 vi.mock('../../src/lib/exit-codes.js', () => ({ resolveExitCode: vi.fn(() => 1) }));
-vi.mock('fs-extra', () => ({ default: { ensureDir: vi.fn(), writeJson: vi.fn() } }));
+vi.mock('fs-extra', () => ({ default: { ensureDir: vi.fn(), writeJson: vi.fn(), readJson: vi.fn() } }));
 vi.mock('ora', () => ({
   default: vi.fn(() => ({
     start: vi.fn().mockReturnThis(),
@@ -18,6 +18,7 @@ vi.mock('ora', () => ({
 }));
 
 import { loadConfig } from '../../src/lib/config.js';
+import { getOrgId } from '../../src/lib/org-session.js';
 import { runMonitor, runBackup } from '../../src/lib/monitor-runner.js';
 import fs from 'fs-extra';
 import { registerMonitorCommand } from '../../src/commands/monitor.js';
@@ -177,5 +178,55 @@ describe('monitor backup', () => {
     expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('No org specified'));
     expect(process.exitCode).toBe(1);
     errSpy.mockRestore();
+  });
+});
+
+describe('G12: record growth compares with the previous snapshot', () => {
+  it('G12: passes the previous snapshot\'s record counts for the same org to the record-counts check', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    getOrgId.mockResolvedValue('00D000000000001AAA');
+    fs.readJson.mockResolvedValue({
+      org: 'dev-org',
+      orgId: '00D000000000001AAA',
+      timestamp: '2026-12-01T00:00:00.000Z',
+      checks: [{ id: 'record-counts', status: 'ok', counts: { Account: 10 } }],
+    });
+    await createProgram().parseAsync(['node', 'sfdt', 'monitor', 'all']);
+    expect(fs.readJson).toHaveBeenCalledWith('/project/logs/monitor-latest.json');
+    const params = runMonitor.mock.calls[0][2].params;
+    expect(params['record-counts']).toEqual({
+      warnPercent: 25,
+      minRecords: 10000,
+      previous: { timestamp: '2026-12-01T00:00:00.000Z', counts: { Account: 10 } },
+    });
+  });
+
+  it('G12: a snapshot of another org behind the same alias is not used as the baseline', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    getOrgId.mockResolvedValue('00D000000000002AAA');
+    fs.readJson.mockResolvedValue({
+      org: 'dev-org',
+      orgId: '00D000000000001AAA',
+      timestamp: '2026-12-01T00:00:00.000Z',
+      checks: [{ id: 'record-counts', status: 'ok', counts: { Account: 150000 } }],
+    });
+    await createProgram().parseAsync(['node', 'sfdt', 'monitor', 'record-counts']);
+    expect(runMonitor.mock.calls[0][2].params['record-counts'].previous).toBeUndefined();
+    // The new snapshot carries the current org's id.
+    expect(fs.writeJson.mock.calls[0][1].orgId).toBe('00D000000000002AAA');
+  });
+
+  it('G12: a missing or unreadable previous snapshot does not fail the run', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    fs.readJson.mockRejectedValue(Object.assign(new Error('ENOENT'), { code: 'ENOENT' }));
+    await createProgram().parseAsync(['node', 'sfdt', 'monitor', 'all']);
+    expect(runMonitor.mock.calls[0][2].params['record-counts'].previous).toBeUndefined();
+    expect(process.exitCode).toBeUndefined();
+  });
+
+  it('G12: monitor has apex-compile and record-counts subcommands', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    await createProgram().parseAsync(['node', 'sfdt', 'monitor', 'apex-compile']);
+    expect(runMonitor).toHaveBeenCalledWith('dev-org', mockConfig, expect.objectContaining({ checks: ['apex-compile'] }));
   });
 });

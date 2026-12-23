@@ -105,6 +105,14 @@ function fakeChild({ stdout = [], stderr = [], exitCode = 0 } = {}) {
   return promise;
 }
 
+// G03: the Release Hub reads a run's advisories only from the job that run
+// started (`sf project deploy report --job-id <the Validation Job ID it
+// printed>`); a run that printed no job id reads no report and shows its
+// advisories as unread, never another run's. `sf project deploy report
+// --json` for job 0Af000000000001AAA with no advisories:
+const NO_ADVISORIES = { stdout: '{"status":0,"result":{"id":"0Af000000000001AAA","done":true,"success":true}}', exitCode: 0 };
+const UNREAD = { advisoriesUnread: true };
+
 function collectSse(text) {
   return text
     .split('\n\n')
@@ -296,7 +304,7 @@ describe('POST /api/release/deploy — streaming success', () => {
 
     expect(res.status).toBe(200);
     const events = collectSse(res.text);
-    expect(events.at(-1)).toEqual({ type: 'result', exitCode: 0 });
+    expect(events.at(-1)).toEqual({ type: 'result', exitCode: 0, content: UNREAD });
     expect(fs.outputJson).toHaveBeenCalledOnce(); // deploy-history append
     // start + end audit events
     expect(logAuditEvent).toHaveBeenCalledTimes(2);
@@ -340,9 +348,8 @@ describe('POST /api/release/deploy — streaming success', () => {
   });
 
   it('omits the job id from the result when the dry-run prints no Validation Job ID line', async () => {
-    execa.mockReturnValueOnce(
-      fakeChild({ stdout: ['Validating deployment...', 'Validation succeeded'], exitCode: 0 })
-    );
+    execa
+      .mockReturnValueOnce(fakeChild({ stdout: ['Validating deployment...', 'Validation succeeded'], exitCode: 0 }));
 
     const res = await request(app)
       .post('/api/release/deploy')
@@ -352,10 +359,10 @@ describe('POST /api/release/deploy — streaming success', () => {
     expect(res.status).toBe(200);
     const result = collectSse(res.text).at(-1);
     // A successful validate with no capturable id must still report success,
-    // and must not invent a `content` payload — the dashboard keys its
-    // "Quick Deploy will reuse job …" claim off this field (issue #346).
-    expect(result).toEqual({ type: 'result', exitCode: 0 });
-    expect(result.content).toBeUndefined();
+    // and must not invent a job id — the dashboard keys its "Quick Deploy will
+    // reuse job …" claim off this field (issue #346). Its advisories are unread.
+    expect(result).toEqual({ type: 'result', exitCode: 0, content: UNREAD });
+    expect(result.content.validationJobId).toBeUndefined();
     // The run is still audited as a completed validation.
     expect(logAuditEvent.mock.calls[1][0]).toBe('validation-end');
     expect(logAuditEvent.mock.calls[1][1].capturedValidationJobId).toBeNull();
@@ -366,9 +373,8 @@ describe('POST /api/release/deploy — streaming success', () => {
     // `extract_job_id()` in scripts/core/deployment-assistant.sh matches any
     // bare `0Af…` token. This pins the server side of that divergence so the
     // two parsers cannot drift silently.
-    execa.mockReturnValueOnce(
-      fakeChild({ stdout: ['Deploy request 0Af000000000001AAA queued'], exitCode: 0 })
-    );
+    execa
+      .mockReturnValueOnce(fakeChild({ stdout: ['Deploy request 0Af000000000001AAA queued'], exitCode: 0 }));
 
     const res = await request(app)
       .post('/api/release/deploy')
@@ -376,11 +382,12 @@ describe('POST /api/release/deploy — streaming success', () => {
       .send({ org: 'dev', dryRun: true, skipPreflight: true });
 
     expect(res.status).toBe(200);
-    expect(collectSse(res.text).at(-1)).toEqual({ type: 'result', exitCode: 0 });
+    expect(collectSse(res.text).at(-1)).toEqual({ type: 'result', exitCode: 0, content: UNREAD });
   });
 
   it('accepts a manifest, sourceDir, validationJobId and destructiveTiming and deploys', async () => {
-    execa.mockReturnValueOnce(fakeChild({ stdout: ['quick deploy ok'], exitCode: 0 }));
+    execa
+      .mockReturnValueOnce(fakeChild({ stdout: ['quick deploy ok'], exitCode: 0 }));
 
     const res = await request(app)
       .post('/api/release/deploy')
@@ -398,7 +405,7 @@ describe('POST /api/release/deploy — streaming success', () => {
 
     expect(res.status).toBe(200);
     const events = collectSse(res.text);
-    expect(events.at(-1)).toEqual({ type: 'result', exitCode: 0 });
+    expect(events.at(-1)).toEqual({ type: 'result', exitCode: 0, content: UNREAD });
   });
 
   it('emits an SSE error when the deploy child throws', async () => {
@@ -411,5 +418,82 @@ describe('POST /api/release/deploy — streaming success', () => {
 
     const events = collectSse(res.text);
     expect(events.some((e) => e.type === 'error' && /deploy exploded/.test(e.message))).toBe(true);
+  });
+});
+
+// ─── G03: Release Hub carries deploy advisories ──────────────────────────────
+
+describe('POST /api/release/deploy — deploy advisories', () => {
+  it('G03: adds the run\'s Salesforce advisories to the result and the deploy history', async () => {
+    const report = JSON.stringify({
+      status: 0,
+      result: { id: '0Af000000000001AAA', success: true, notifications: { messageCode: 'ApexApiVersionRetirement', messageText: '<text>' } },
+    });
+    execa
+      .mockReturnValueOnce(fakeChild({ stdout: ['Validation Job ID: 0Af000000000001AAA'], exitCode: 0 }))
+      .mockResolvedValueOnce({ stdout: report, exitCode: 0 });
+
+    const res = await request(app)
+      .post('/api/release/deploy')
+      .set('X-SFDT-CSRF', csrf)
+      .send({ org: 'dev', dryRun: true, skipPreflight: true });
+
+    expect(execa.mock.calls[1][1]).toEqual(['project', 'deploy', 'report', '--job-id', '0Af000000000001AAA', '--target-org', 'dev', '--json']);
+    const result = collectSse(res.text).at(-1);
+    expect(result.content).toEqual({
+      validationJobId: '0Af000000000001AAA',
+      advisories: [{ code: 'ApexApiVersionRetirement', message: '<text>' }],
+    });
+    const history = fs.outputJson.mock.calls[0][1];
+    expect(history[0].advisories).toEqual([{ code: 'ApexApiVersionRetirement', message: '<text>' }]);
+  });
+
+  it('G03: a report it could not read is marked unread, not shown as a run without advisories', async () => {
+    execa
+      .mockReturnValueOnce(fakeChild({ stdout: ['Validation Job ID: 0Af000000000001AAA'], exitCode: 0 }))
+      .mockResolvedValueOnce({ stdout: 'not json at all', exitCode: 0 });
+
+    const res = await request(app)
+      .post('/api/release/deploy')
+      .set('X-SFDT-CSRF', csrf)
+      .send({ org: 'dev', dryRun: true, skipPreflight: true });
+
+    const result = collectSse(res.text).at(-1);
+    expect(result.content).toEqual({ validationJobId: '0Af000000000001AAA', advisoriesUnread: true });
+    const history = fs.outputJson.mock.calls[0][1];
+    expect(history[0].advisoriesUnread).toBe(true);
+    expect(history[0].advisories).toBeUndefined();
+  });
+
+  it('G03: a run that printed no job id of its own reads no report and shows its advisories as unread', async () => {
+    for (const [body, line] of [
+      [{ org: 'dev', skipPreflight: true }, 'Deploy done'],
+      [{ org: 'dev', skipPreflight: true, validationJobId: '0Af000000000001AAA' }, 'Quick Deploy using validation job ID: 0Af000000000001AAA'],
+      [{ org: 'dev', dryRun: true, skipPreflight: true }, 'Validation failed'],
+    ]) {
+      vi.clearAllMocks();
+      execa.mockReset();
+      execa.mockReturnValueOnce(fakeChild({ stdout: [line], exitCode: 0 }));
+      const res = await request(app).post('/api/release/deploy').set('X-SFDT-CSRF', csrf).send(body);
+      expect(execa, line).toHaveBeenCalledTimes(1);
+      expect(execa.mock.calls.some((c) => c[1]?.includes?.('--use-most-recent')), line).toBe(false);
+      expect(collectSse(res.text).at(-1).content, line).toEqual(UNREAD);
+      expect(fs.outputJson.mock.calls[0][1][0].advisoriesUnread, line).toBe(true);
+    }
+  });
+
+  it('G03: a report of another job than the run\'s own is not shown as its advisories', async () => {
+    const other = JSON.stringify({
+      status: 0,
+      result: { id: '0Af000000000002AAA', success: true, notifications: { messageCode: 'ApexApiVersionRetirement', messageText: '<text>' } },
+    });
+    execa
+      .mockReturnValueOnce(fakeChild({ stdout: ['Validation Job ID: 0Af000000000001AAA'], exitCode: 0 }))
+      .mockResolvedValueOnce({ stdout: other, exitCode: 0 });
+    const res = await request(app)
+      .post('/api/release/deploy')
+      .set('X-SFDT-CSRF', csrf)
+      .send({ org: 'dev', dryRun: true, skipPreflight: true });
+    expect(collectSse(res.text).at(-1).content).toEqual({ validationJobId: '0Af000000000001AAA', advisoriesUnread: true });
   });
 });

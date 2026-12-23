@@ -170,3 +170,33 @@ describe('DeployStep validation rehydrate', () => {
     expect(stream.deploy.mock.calls[0][0].validationJobId).toBeUndefined();
   });
 });
+
+describe('DeployStep Salesforce advisories', () => {
+  it('G03: shows the advisories the server read from the finished run', async () => {
+    await startValidation();
+    emit({
+      type: 'result',
+      exitCode: 0,
+      content: { advisories: [{ code: 'ApexApiVersionRetirement', message: 'Classes saved at a retiring API version' }] },
+    });
+    const panel = screen.getByRole('status', { name: /Salesforce advisories/i });
+    expect(panel).toHaveTextContent('ApexApiVersionRetirement');
+    expect(panel).toHaveTextContent('Classes saved at a retiring API version');
+
+    fireEvent.click(screen.getByRole('button', { name: /Run again/i }));
+    expect(screen.queryByRole('status', { name: /Salesforce advisories/i })).not.toBeInTheDocument();
+  });
+
+  it('G03: says the advisories could not be read instead of showing a clean run', async () => {
+    await startValidation();
+    emit({ type: 'result', exitCode: 0, content: { advisoriesUnread: true } });
+    const panel = screen.getByRole('status', { name: /Salesforce advisories/i });
+    expect(panel).toHaveTextContent(/could not be read/i);
+  });
+
+  it('G03: shows no advisory panel when the run has none', async () => {
+    await startValidation();
+    emit({ type: 'result', exitCode: 0 });
+    expect(screen.queryByRole('status', { name: /Salesforce advisories/i })).not.toBeInTheDocument();
+  });
+});

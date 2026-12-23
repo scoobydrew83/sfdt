@@ -24,6 +24,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **VS Code extension: needs VS Code 1.129 or later** (U170). `engines.vscode` moves from
   `^1.80.0` to `^1.129.0`, the floor of the Salesforce Extension Pack, with `@types/vscode`
   `~1.125.0` (the newest typings not newer than that floor).
+- **`sfdt update` follows the way sfdt was installed** (U188). Installed as the Salesforce CLI
+  plugin, it prints `sf plugins update` instead of running a global npm install that would leave
+  the plugin's copy untouched; in the container image it prints the new image tag to pull. A plain
+  global npm install updates as before.
+- **Shell completion is generated from the command tree** (U187). `sfdt completion bash|zsh|fish`
+  used a hand-written map of 21 of about 53 top-level commands, with no subcommands. It is now
+  built from the same tree as `generated/commands.json` (shared walker in
+  `src/lib/command-tree.js`), so it completes every command, nested subcommand and flag, and a
+  flag removed from a command (such as `deploy --managed` or `test --legacy` when those features
+  go) leaves completion with it. Regenerate saved completion files after upgrading.
+- **`sfdt quality --api67` judges each class by its own API version** (U093). The scan failed the
+  build on the project's `sourceApiVersion`, but Apex applies the API 67.0 changes by the version a
+  class is saved at. Each class and trigger is now read with its `-meta.xml` `apiVersion`: an error
+  fails the build only in a file saved at 67.0 or later, and a 67.0 class in a project still at
+  66.0 now fails as it should. The three API 67.0 claims are checked against Salesforce's Apex
+  Developer Guide ("Apex Versioned Behavior Changes", "Apex Security and Sharing Model") and the
+  Summer '26 release notes, and each rule records its sources. The rules are a table keyed by API
+  version (`READINESS_RULES`), and JSON findings carry `fileApiVersion`, `sinceApiVersion` and
+  `applies`. A live compile check of classes saved at 66.0 and 67.0 is still to run (CHK-05).
 
 ### Added
 
@@ -154,6 +173,75 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `@sfdt/flow-core` exports the map as `CODE_ANALYZER_FLOW_RULES`. Scores of flows with these
   issues go down. The rule semantics are adapted from the BSD-3-Clause Code
   Analyzer Flow engine (see `THIRD_PARTY_NOTICES.md`).
+- **`sfdt record edit` and `sfdt record clone --skip-assignment-rules`** (U139), and
+  `skipAssignmentRules` on MCP `sfdt_record_edit` and `sfdt_record_clone`. The write is sent with
+  `Sforce-Auto-Assign: FALSE`, the header `sf data update record` and `sf data create record
+  --skip-assignment-rules` send, so the org's active lead and case assignment rules do not run.
+  `orgRest` takes request headers (`sf api request rest --header`).
+- **`sfdt monitor apex-compile` and `sfdt monitor record-counts`** (G12), both in `monitor all`.
+  `apex-compile` reads `sf apex get compile-status` (GA; API 68.0+) and lists Apex that does not
+  compile or has compiler warnings, as a `warn`. `record-counts` reads `sf org list sobject
+  record-counts` (GA; approximate counts) and warns when an object grew by
+  `monitoring.recordGrowthWarnPercent` (default 25) since the previous snapshot of the same org,
+  for objects with at least `monitoring.recordGrowthMinRecords` (default 10,000) records; "same
+  org" means the same alias and the same org id, so a snapshot of another org behind a re-pointed
+  alias is never the baseline. Both degrade to `warn` when the org or CLI cannot answer, or when
+  their output does not parse or is not the expected shape ("could not be read"), never to `ok`.
+  `sfdt soql search` and `sfdt soql describe` (and the MCP tools that call them) now show
+  approximate record counts and flag objects over 200,000 records, where queries from triggers
+  must be selective, and say so (`recordCountWarning`) when the counts could not be read. sf
+  leaves out objects with no counted records (a live API 68.0 org, 2026-12-21), so `soql
+  describe` keeps `recordCount: null` for an object missing from the answer, not `0`, and says
+  what that means (`recordCountNote`); the monitor treats a missing object as neither growth nor
+  a drop. The VS Code tree lists the two checks; the readiness index maps `apex-compile` to Change safety and `record-counts` to context.
+- **Deploy advisory gate** (G03). Salesforce returns advisories with a deploy or validation
+  (`DeployNotification`, such as `ApexApiVersionRetirement`); the CLI printed them and nothing read
+  them. `sfdt deploy --smart` now reads them when `--pr-comment`, `--notify` or a gate is set: it
+  reads `sf project deploy report --job-id <id> --json` for the job the run started, and uses the
+  report only when it is that job and the job has finished (never `--use-most-recent`, whose deploy
+  cache is shared by every project and org on the machine). For a real deploy the Salesforce CLI's
+  own progress, tables and warnings are still shown: it starts with `sf project deploy start
+  --async --json`, which gives the job id, and is then watched with `sf project deploy resume`
+  (with `--json` it is one `sf project deploy start --json`). A validation takes the id from the
+  `sf` JSON it reads anyway; it is not resumed, because resuming a validation would record it as
+  deployed in source tracking. When the CLI stops waiting before the job ends, a run that reads
+  advisories says how to follow the job if its own `sf project deploy report` says the job has not
+  finished: with an `sf` command, or on the org's Deployment Status page when the delta deletes
+  components (the `sf` commands need a file that is gone by then). It names that page too when sf
+  gave no job id and its JSON says that it timed out. When the report cannot be read for any other
+  reason, sfdt gives only the reason the gate failed, or a warning without a gate. With `--json` the
+  envelope of such a run also has `advisories`, `advisoryGate` and `salesforceOk`, a failed gate is
+  an error envelope, and no quick deploy is offered after one. It adds the advisories to the PR
+  comment and the notification message, and fails with exit code 1 on the codes listed in the new
+  `deployment.advisories.failOn` (`"*"` for any; default `[]`, no gate). The deploy summary
+  (`logs/deploy-summary-latest.json`) records the job (`jobId`, `jobOrg`) and the advisories read
+  from it (`jobAdvisories`, with the time); a smart deploy that reads no advisories keeps what is
+  already saved, and one with an empty delta, or one that stops before it calls `sf project deploy`
+  (a git error, an invalid config such as one without `defaultOrg`, or, in a real deploy, a failed
+  preflight step: with `--dry-run` preflight is printed, not run), saves nothing, so the job saved
+  earlier stays and a later gated preflight uses it. `sfdt preflight` applies the same gate,
+  from `--deploy-result <file>` or those saved advisories, of any age and only for the same org (an
+  alias and its username count as different orgs), without asking `sf` again, so it also works
+  after a delta that deletes components; when it has neither, a configured gate fails and says to
+  run `sfdt deploy --smart --dry-run` or pass `--deploy-result`. A configured gate fails closed:
+  when `failOn` lists something and the result is missing, has no job id, is another job or an
+  unfinished one, is not JSON, is an sf error or is not a deploy result, the run fails with the
+  reason instead of passing. A failed gate also makes the smart deploy's reported outcome a
+  failure, even when Salesforce completed the deploy or validation: `--notify` sends
+  `deploy-failure` with a message that says Salesforce completed it (on a deploy, the metadata is
+  in the org) and the advisory gate failed, naming the blocking codes or the unread report; the
+  saved summary has `ok: false` with `salesforceOk: true` and `advisoryGate`; and the PR comment is
+  headed `completed, advisory gate failed`, not `passed`. With `failOn` empty an unreadable report
+  only warns, and the PR comment and notification say the advisories could not be read. The Release
+  Hub shows the advisories of a validation, read by the job id it prints, and records them in the
+  deploy history; for a run that prints no job id of its own (a deploy, a quick deploy) it shows
+  that they could not be read.
+- **`sfdt deploy --smart --ai-fix`** (G03). After a failed real deploy the AI gets the component and
+  test failures first, then the error, then the progress output, so a long run no longer pushes the
+  failures past the 12,000 characters the prompt holds. A run whose job Salesforce rejected exits 1
+  also when a test failure mentions a phrase such as `INVALID_SESSION_ID`, which used to exit 3
+  with `--ai-fix` (the same holds with `--json` and for a validation); a run that could not reach
+  the org and started no job still exits 3 there.
 
 ### Removed
 
@@ -178,6 +266,48 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   error message that says so. The embedded dashboard also starts on Windows again.
 - **`sfdt agent-test --help` names every git host `--pr-comment` posts on.** It said "via gh",
   but since 0.29.0 the comment goes to GitHub, GitLab, Azure DevOps or Bitbucket.
+- **`@sfdt/flow-core` exports its real version** (U189). `VERSION` was the literal `0.0.1` while
+  the package was at 0.16.0; it is now written from `package.json` at build and test time
+  (`scripts/write-version.mjs`), so it cannot drift again.
+- **`sfdt quality` no longer prints a "Test Coverage Ratio"** (U094). The number was test class
+  files over all `.cls` files, not Apex code coverage, and was banded Good/Critical as if it were.
+  It now reads `Test class files: N% of .cls files (file count, not Apex code coverage; …)` as
+  plain information, and the summary says "Most classes have a matching test class file". Apex
+  coverage comes from `sfdt test`.
+- **API-version outliers follow Salesforce's three-year rule** (U102). `audit.apiVersionWarnBehind`
+  now defaults to 8 instead of 0 (off), so `sfdt audit api-versions` and `sfdt versions` flag
+  components on the org's newest API version minus nine or older, the versions Code Analyzer's
+  `AvoidOldSalesforceApiVersions` rule calls three or more years old. With 68.0 GA that is 59.0 and
+  older, where the fixed floor of 45 flagged almost nothing. Configs written by `sfdt init` before
+  this release say `0` and keep the old behaviour; set it to `8` (or remove the key) to adopt.
+- **A production org on the new release is no longer called a preview** (U119). `monitor org-info`
+  and the extension's release badge called any org ahead of the calendar GA version a "preview
+  instance", so first-wave production orgs were mislabelled for about two weeks each release. Only
+  a sandbox, a Developer Edition org (pre-release orgs are Developer Edition sign-ups) or a scratch
+  or trial org is a preview now; a production org ahead of the calendar reads "new release, ahead
+  of the calendar". `@sfdt/flow-core`'s `releaseFromVersionList` takes the org's kind as an
+  optional third argument, returns `aheadOfCalendar`, and exports `canRunPreview` and
+  `releaseQualifier`. Without an org kind an org ahead of the calendar is never a preview
+  (`preview: false, aheadOfCalendar: true`), which also holds for the release data of `compare`
+  and `retrofit`. `sfdt versions` (and its `--json` report, which gains `org.aheadOfCalendar`) and
+  the extension's API version audit and Workspace release badge now show "(ahead of the
+  calendar)" for such an org instead of "(preview)".
+- **The API 67 trigger entry in the version registry is confirmed in a live org, and the readiness
+  scan now covers triggers** (U103). A live API 68.0 org (2026-12-21) showed a trigger saved at
+  67.0 running its SOQL in user mode (it counted only the rows the user could see and could not
+  read a field the user had no access to) and the same trigger at 66.0 in system mode, so the
+  entry says SOQL in a trigger body runs in user mode from 67.0 unless `WITH SYSTEM_MODE` is
+  written. DML and `Database` methods in a trigger body were not observed; the entry says they are
+  expected to follow the general 67.0 user-mode rule (seen for classes, stated by the release note).
+  The same check showed that below 67.0 a class with no sharing keyword took its caller's sharing
+  mode (and ran without sharing only as the entry point), so the sharing entry no longer says
+  "previously without sharing". `sfdt quality --api67` now gives a trigger doing SOQL or DML the
+  user-mode finding classes get (applying at 67.0 and later, advice below), never the
+  missing-sharing warning. The v67 entry cites the Apex Developer Guide's versioned behaviour
+  changes and the sharing-default release note. Every Beta, developer-preview and pilot label in
+  the registry now has a dated `labelChecks` entry naming the source it was checked against, and
+  `labelsCheckedThrough` makes the registry test fail until the labels are re-checked for each
+  new release (RELEASING.md checklist updated).
 
 ## [0.29.0] - 2026-12-21
 

@@ -211,7 +211,7 @@ Runs native org-health diagnostics (audit trail, license usage, MFA coverage, SO
   * `index` (boolean, optional): Also run the monitor checks and return every result grouped under the eight AI-Readiness Index dimensions (`sfdt audit --index`). The result is evidence per dimension, not a score. Implies `check: "all"`.
 
 #### `sfdt_monitor`
-Runs native org monitoring (limits, Apex job failures, Security Health Check score) and optionally a full metadata backup.
+Runs native org monitoring (limits, Apex job failures, Security Health Check score, org info, deploy history, legacy API usage, paused flows, Apex compile status (`apex-compile`), record growth (`record-counts`)) and optionally a full metadata backup.
 * **Arguments:**
   * `check` (string, optional): A specific check id, `all` (default), or `backup`.
   * `org` (string, optional): Target org.
@@ -382,7 +382,7 @@ Shows recent sfdt run history (audit/monitor/quality/test/deploy/agent-test) fro
   * `limit` (number, optional): max rows (default 30).
 
 #### `sfdt_soql_search`
-Finds sObjects in the org by name substring (schema search). Read-only.
+Finds sObjects in the org by name substring (schema search). Matches carry approximate record counts (`recordCounts`) and the objects over 200,000 records (`largeObjects`); when the counts cannot be read, `recordCountWarning` says why. Read-only.
 * **Arguments:**
   * `term` (string, optional): case-insensitive substring matched against API names (omit for all).
   * `category` (enum, optional): `all` | `custom` | `standard` (default `all`).
@@ -390,7 +390,7 @@ Finds sObjects in the org by name substring (schema search). Read-only.
   * `org` (string, optional): org alias; defaults to `config.defaultOrg`.
 
 #### `sfdt_soql_describe`
-Describes an sObject — fields (type, picklists, references), key prefix, child relationships. Read-only.
+Describes an sObject — fields (type, picklists, references), key prefix, child relationships, approximate record count (`recordCount`) and a `sizeHint` for objects over 200,000 records (`recordCountWarning` when the count cannot be read; `recordCountNote` when the org counts leave the object out, which sf does for objects with no counted records). Read-only.
 * **Arguments:**
   * `sobject` (string, **required**): sObject API name.
   * `filter` (string, optional): only fields whose name/label contains this substring.
@@ -463,11 +463,11 @@ Reads one record and reports which fields are editable, and why the rest are not
 
 #### `sfdt_record_edit`
 Updates fields on one record. Non-editable and unknown fields are refused locally, with the reason, before anything is sent. **Requires `confirmExecution`.**
-* **Arguments:** `id` (**required**), `fields` (**required**, object of API name → value), `sobject`, `org`, `dryRun`, `confirmExecution` (**required**).
+* **Arguments:** `id` (**required**), `fields` (**required**, object of API name → value), `sobject`, `org`, `dryRun`, `skipAssignmentRules` (skip the active lead and case assignment rules on this write), `confirmExecution` (**required**).
 
 #### `sfdt_record_clone`
 Creates a copy of a record from its createable fields, with optional overrides. **Requires `confirmExecution`.**
-* **Arguments:** `id` (**required**), `fields`, `sobject`, `org`, `dryRun`, `confirmExecution` (**required**).
+* **Arguments:** `id` (**required**), `fields`, `sobject`, `org`, `dryRun`, `skipAssignmentRules` (skip the active lead and case assignment rules on insert), `confirmExecution` (**required**).
 
 #### `sfdt_data_import`
 Imports a data set into the org. **Requires `confirmExecution`.**

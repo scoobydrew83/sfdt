@@ -56,7 +56,7 @@ const FINDING_HINTS = {
   'missing-sharing':
     "Classes with no sharing keyword default to 'with sharing' at API v67 — declare the intended sharing mode explicitly.",
   'system-mode-dml':
-    "'without sharing' classes performing SOQL/DML rely on system mode — review whether user-mode-by-default changes their behaviour.",
+    "'without sharing' classes and trigger bodies performing SOQL/DML may rely on system mode — at API v67 database operations run in user mode by default (seen live for SOQL in a trigger body; DML there follows the same rule but was not observed); set an explicit access mode (WITH SYSTEM_MODE / 'as system' / AccessLevel.SYSTEM_MODE, or the USER_MODE forms).",
 };
 
 /**
@@ -228,14 +228,16 @@ async function runApi67Scan(options) {
       return;
     }
 
-    print.header(`API v${API_V67} Readiness (Summer '26 user-mode-by-default)`);
+    const target = report.targetApiVersion ?? API_V67;
+    print.header(`API v${target} Readiness (Summer '26 user-mode-by-default)`);
     print.info(
-      `Project sourceApiVersion: ${report.apiVersion ?? 'unknown'} — scanned Apex classes and triggers.`,
+      `Project sourceApiVersion: ${report.apiVersion ?? 'unknown'} — each class and trigger is judged by its own apiVersion (its -meta.xml).` +
+        (report.filesBelowTarget ? ` ${report.filesBelowTarget} file(s) are still saved below v${target}.` : ''),
     );
     console.log('');
 
     if (report.findings.length === 0) {
-      print.success(`No API v${API_V67} readiness issues found.`);
+      print.success(`No API v${target} readiness issues found.`);
     } else {
       const byType = new Map();
       for (const finding of report.findings) {
@@ -261,13 +263,11 @@ async function runApi67Scan(options) {
     );
 
     if (failing) {
-      print.error(
-        `Blocking findings exist and sourceApiVersion (${report.apiVersion}) is already >= ${API_V67} — failing.`,
-      );
+      print.error(`Blocking findings in classes or triggers saved at API v${target} or later — failing.`);
       process.exitCode = 1;
     } else if (errors > 0) {
       print.warning(
-        `Blocking findings exist but sourceApiVersion (${report.apiVersion ?? 'unknown'}) is below ${API_V67} — fix them before upgrading.`,
+        `Blocking findings exist only in files saved below v${target} (project sourceApiVersion: ${report.apiVersion ?? 'unknown'}) — fix them before upgrading those files.`,
       );
     }
   } catch (err) {

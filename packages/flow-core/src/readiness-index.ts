@@ -129,6 +129,7 @@ export const READINESS_INDEX_DIMENSIONS: readonly IndexDimension[] = [
       { source: 'live', id: 'apex-coverage' },
       { source: 'monitor', id: 'deploy-history' },
       { source: 'monitor', id: 'errors' },
+      { source: 'monitor', id: 'apex-compile' },
     ],
     manualNote:
       'Per-class coverage: `sfdt coverage`. Rollback strategy and sandbox discipline are process questions — ask how the last bad deploy was reversed.',
@@ -150,6 +151,7 @@ export const READINESS_INDEX_DIMENSIONS: readonly IndexDimension[] = [
 export const READINESS_INDEX_CONTEXT_CHECKS: readonly { source: IndexSource; id: string }[] = [
   { source: 'monitor', id: 'org-info' },
   { source: 'monitor', id: 'backup' },
+  { source: 'monitor', id: 'record-counts' },
 ];
 
 /** A check as any surface produces it. Live checks carry a Band status. */

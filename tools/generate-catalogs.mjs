@@ -39,6 +39,8 @@ const OUT_DIR = path.join(ROOT, 'generated');
 const SCHEMA_DIR = path.join(ROOT, 'schemas');
 
 const { createCli } = await import(pathToFileURL(path.join(ROOT, 'src/cli.js')));
+// Shared with `sfdt completion`, so the catalog and the completion scripts see the same tree.
+const { walkCommand } = await import(pathToFileURL(path.join(ROOT, 'src/lib/command-tree.js')));
 const { COMMAND_POLICY, MCP_INTERNAL_TOOLS } = await import(
   pathToFileURL(path.join(ROOT, 'src/lib/command-policy.js'))
 );
@@ -72,31 +74,6 @@ const COMMAND_SOURCE_EXCEPTIONS = {
   'pr-description': 'src/commands/prDescription.js',
   version: 'src/cli.js', // registered inline by createCli()
 };
-
-function walkCommand(cmd, parentPath = []) {
-  const cmdPath = [...parentPath, cmd.name()];
-  return {
-    id: cmdPath.join(' '),
-    path: cmdPath,
-    description: cmd.description() || '',
-    aliases: cmd.aliases(),
-    hidden: !!cmd._hidden,
-    arguments: cmd.registeredArguments.map((a) => ({
-      name: a.name(),
-      required: a.required,
-      variadic: a.variadic,
-      description: a.description || '',
-    })),
-    options: cmd.options.map((o) => ({
-      flags: o.flags,
-      name: o.attributeName(),
-      required: !!o.mandatory,
-      default: o.defaultValue ?? null,
-      description: o.description || '',
-    })),
-    subcommands: cmd.commands.map((sub) => walkCommand(sub, cmdPath)),
-  };
-}
 
 function buildCommandsCatalog(program) {
   return {

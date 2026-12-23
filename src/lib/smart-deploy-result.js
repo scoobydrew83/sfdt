@@ -403,10 +403,11 @@ function shellWord(word) {
  * quick-deploy, and the CLI's help says not to quick-deploy to sandboxes (they run
  * no tests on deploy by default; `sfdt deploy --smart` is the way there).
  */
-export function quickDeployFor({ validation, ok, production, testLevel, jobId, org }) {
+export function quickDeployFor({ validation, ok, gateFailed = false, production, testLevel, jobId, org }) {
   let reason = null;
   if (!validation) reason = 'not a validation';
   else if (!ok) reason = 'the validation did not pass';
+  else if (gateFailed) reason = 'the advisory gate (deployment.advisories.failOn) failed';
   else if (!production) reason = 'quick deploy is for production orgs; deploy to a sandbox with sfdt deploy --smart';
   else if (testLevel === 'NoTestRun') {
     reason = 'a NoTestRun check runs sf project deploy start --dry-run, which cannot be quick-deployed';
@@ -429,14 +430,30 @@ export function smartInertFlagsWarning(options) {
 /**
  * The smart deploy outcome: the `--json` envelope result and the human summary.
  * `cwd` is the folder sf ran in (see smartDeployDetailLines).
+ *
+ * `ok` is how Salesforce completed the run. A run that read its advisories passes
+ * `advisories` (evaluateAdvisoryGate) and `gated` (deployOutcome) too: a failed
+ * gate then makes the outcome `ok: false`, with its message as `failure` when
+ * Salesforce completed the run, and the advisories, `salesforceOk` and
+ * `advisoryGate` are part of the outcome.
  */
-export function smartDeployOutcome({ options, org, isProd, base, head, prep, sfArgs = null, sf = null, ok, failure = null, cwd }) {
+export function smartDeployOutcome({
+  options, org, isProd, base, head, prep, sfArgs = null, sf = null, ok, failure = null, advisories = null, gated = null, cwd,
+}) {
   const validation = !!options.dryRun;
   const jobId = sf?.jobId ?? null;
   const details = sf?.details ?? null;
+  const gateFailed = !!gated?.advisoryGate;
   return {
     validation,
-    ok,
+    ok: ok && !gateFailed,
+    ...(advisories
+      ? {
+          salesforceOk: ok,
+          advisoryGate: gated?.advisoryGate ?? null,
+          advisories: advisories.readable ? advisories.advisories : null,
+        }
+      : {}),
     org,
     production: !!isProd,
     base,
@@ -452,11 +469,11 @@ export function smartDeployOutcome({ options, org, isProd, base, head, prep, sfA
     sfCommand: sfArgs,
     jobId,
     sfStatus: sf?.sfStatus ?? null,
-    failure,
+    failure: failure ?? (gateFailed ? advisories?.message ?? null : null),
     // What sf reported, read from its JSON; `report` is the same as the lines a
     // human run prints (the VS Code results show these).
     details,
     report: smartDeployDetailLines({ details, validation, ok, sfStatus: sf?.sfStatus ?? null, jobId, org, cwd }),
-    quickDeploy: quickDeployFor({ validation, ok, production: !!isProd, testLevel: prep?.testLevel, jobId, org }),
+    quickDeploy: quickDeployFor({ validation, ok, gateFailed, production: !!isProd, testLevel: prep?.testLevel, jobId, org }),
   };
 }

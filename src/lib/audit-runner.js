@@ -1,6 +1,7 @@
 import { ORG_HEALTH_THRESHOLDS } from '@sfdt/flow-core';
 import { query, toSoqlDate } from './org-query.js';
 import { result, errored, degraded, summarize, oneLine } from './check-result.js';
+import { DEFAULT_API_VERSION_WARN_BEHIND } from './api-version-floor.js';
 import { retirementDateText } from './retirement-registry.js';
 
 /**
@@ -50,7 +51,9 @@ export const AUDIT_DEFAULTS = {
   licenseWarnThreshold: ORG_HEALTH_THRESHOLDS.usageAmber, // 0.75 (was 0.9 before flow-core unification)
   inactiveUserDays: ORG_HEALTH_THRESHOLDS.inactiveUserDays, // 90
   minApiVersion: ORG_HEALTH_THRESHOLDS.minApiVersionFloor, // 45
-  apiVersionWarnBehind: 0, // 0 = disabled; N > 0 also warns on components > N versions behind the org max
+  // Org max minus nine and older, as Salesforce's AvoidOldSalesforceApiVersions
+  // rule (see api-version-floor.js). 0 disables the relative check.
+  apiVersionWarnBehind: DEFAULT_API_VERSION_WARN_BEHIND,
   fieldDescriptionMaxMissing: 0,
   connectedAppFlagPermissive: true,
   soapLoginLookbackDays: 30,

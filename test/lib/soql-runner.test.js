@@ -427,3 +427,100 @@ describe('csv/export helpers', () => {
     await fs.remove(dir);
   });
 });
+
+describe('G12: table-size hints from sf org list sobject record-counts', () => {
+  const counts = (rows) => sfJson(rows);
+  const DESCRIBE_MIN = { name: 'Task', label: 'Task', fields: [], childRelationships: [] };
+
+  it('G12: describe adds the approximate record count and a large-object hint when asked', async () => {
+    execa.mockResolvedValueOnce(sfJson(DESCRIBE_MIN));
+    execa.mockResolvedValueOnce(counts([{ name: 'Task', count: 1400000 }]));
+    const r = await describeSObject(CONFIG, 'Task', { recordCount: true });
+    expect(execa).toHaveBeenCalledWith('sf', ['org', 'list', 'sobject', 'record-counts', '--sobject', 'Task', '--target-org', 'dev', '--json']);
+    expect(r.recordCount).toBe(1400000);
+    expect(r.sizeHint).toMatch(/more than 200,000 records/);
+  });
+
+  it('G12: describe without the option makes no extra call (internal callers keep one round trip)', async () => {
+    execa.mockResolvedValueOnce(sfJson(DESCRIBE_MIN));
+    const r = await describeSObject(CONFIG, 'Task', {});
+    expect(execa).toHaveBeenCalledTimes(1);
+    expect(r.recordCount).toBeUndefined();
+  });
+
+  it('G12: a record-count failure never fails describe', async () => {
+    execa.mockResolvedValueOnce(sfJson(DESCRIBE_MIN));
+    execa.mockRejectedValueOnce(Object.assign(new Error('boom'), { stdout: '{"status":1,"message":"nope"}' }));
+    const r = await describeSObject(CONFIG, 'Task', { recordCount: true });
+    expect(r.recordCount).toBeNull();
+    expect(r.sizeHint).toBeNull();
+  });
+
+  it('G12: describe says when the record count could not be read, instead of showing none', async () => {
+    execa.mockResolvedValueOnce(sfJson(DESCRIBE_MIN));
+    execa.mockResolvedValueOnce({ stdout: 'not json at all' });
+    const r = await describeSObject(CONFIG, 'Task', { recordCount: true });
+    expect(r.recordCount).toBeNull();
+    expect(r.recordCountWarning).toMatch(/could not be read/);
+  });
+
+  it('G12: describe of an object missing from the record counts keeps recordCount null and says why', async () => {
+    // Real answer (live API 68.0 org, 2026-12-21): objects with no counted
+    // records are left out, and an unknown object gives [] with exit 0.
+    const real = fs.readFileSync(new URL('../fixtures/sf-2.161.16/org-list-sobject-record-counts.empty.json', import.meta.url), 'utf8');
+    execa.mockResolvedValueOnce(sfJson({ ...DESCRIBE_MIN, name: 'Contact', label: 'Contact' }));
+    execa.mockResolvedValueOnce({ stdout: real });
+    const r = await describeSObject(CONFIG, 'Contact', { recordCount: true });
+    // Not 0: sf does not say whether the object has no records or is not counted.
+    expect(r.recordCount).toBeNull();
+    expect(r.sizeHint).toBeNull();
+    expect(r.recordCountWarning).toBeUndefined();
+    expect(r.recordCountNote).toMatch(/Contact is not in the org's record counts/);
+    expect(r.recordCountNote).toMatch(/no records counted|not count/);
+  });
+
+  it('G12: describe of a counted object carries no record-count note', async () => {
+    execa.mockResolvedValueOnce(sfJson(DESCRIBE_MIN));
+    execa.mockResolvedValueOnce(counts([{ name: 'Task', count: 3 }]));
+    const r = await describeSObject(CONFIG, 'Task', { recordCount: true });
+    expect(r.recordCount).toBe(3);
+    expect(r.recordCountNote).toBeUndefined();
+  });
+
+  it('G12: search says when record counts could not be read, instead of an empty count list', async () => {
+    execa.mockResolvedValueOnce(sfJson(['Account', 'AccountHistory']));
+    execa.mockResolvedValueOnce({ stdout: '{"status":0,"result":{"Account":260000}}' });
+    const r = await searchSObjects(CONFIG, 'account', { recordCount: true });
+    expect(r.recordCounts).toBeUndefined();
+    expect(r.largeObjects).toBeUndefined();
+    expect(r.recordCountWarning).toMatch(/could not be read/);
+  });
+
+  it('G12: search attaches approximate record counts for the matches when asked', async () => {
+    execa.mockResolvedValueOnce(sfJson(['Account', 'AccountHistory', 'Contact']));
+    execa.mockResolvedValueOnce(counts([{ name: 'Account', count: 260000 }, { name: 'Contact', count: 52000 }]));
+    const r = await searchSObjects(CONFIG, 'account', { recordCount: true });
+    expect(r.matches).toEqual(['Account', 'AccountHistory']);
+    expect(r.recordCounts).toEqual({ Account: 260000 });
+    expect(r.largeObjects).toEqual(['Account']);
+  });
+
+  it('G12: the soql search and describe commands ask for the size hints', async () => {
+    const { registerSoqlCommand } = await import('../../src/commands/soql.js');
+    const { Command } = await import('commander');
+    const configMod = await import('../../src/lib/config.js');
+    vi.spyOn(configMod, 'loadConfig').mockResolvedValue(CONFIG);
+    const out = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    try {
+      execa.mockResolvedValueOnce(sfJson(DESCRIBE_MIN));
+      execa.mockResolvedValueOnce(counts([{ name: 'Task', count: 3 }]));
+      const program = new Command();
+      program.exitOverride();
+      registerSoqlCommand(program);
+      await program.parseAsync(['node', 'sfdt', 'soql', 'describe', 'Task', '--json']);
+      expect(execa.mock.calls.map((c) => c[1].slice(0, 4).join(' '))).toContain('org list sobject record-counts');
+    } finally {
+      out.mockRestore();
+    }
+  });
+});

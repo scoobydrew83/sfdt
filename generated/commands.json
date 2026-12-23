@@ -1055,6 +1055,13 @@
           "required": false,
           "default": null,
           "description": "Show what would be executed without running"
+        },
+        {
+          "flags": "--deploy-result <file>",
+          "name": "deployResult",
+          "required": false,
+          "default": null,
+          "description": "Saved deploy or validate JSON (sf project deploy validate --json) whose advisories deployment.advisories.failOn gates (default: the job sfdt deploy --smart saved for the default org)"
         }
       ],
       "subcommands": [],
@@ -1805,7 +1812,7 @@
       "path": [
         "update"
       ],
-      "description": "Update sfdt to the latest version from npm",
+      "description": "Update sfdt to the latest version (npm install; prints the sf plugin or Docker image step for those installs)",
       "aliases": [],
       "hidden": false,
       "arguments": [],
@@ -2801,7 +2808,7 @@
       "path": [
         "monitor"
       ],
-      "description": "Monitor org health — limits (incl. elastic async Apex), Apex failures, security score, org info & release version, deployment history, legacy API usage, paused flows, and metadata backup",
+      "description": "Monitor org health — limits (incl. elastic async Apex), Apex failures, security score, org info & release version, deployment history, legacy API usage, paused flows, Apex compile status, record growth, and metadata backup",
       "aliases": [],
       "hidden": false,
       "arguments": [],
@@ -3024,6 +3031,62 @@
             "flow-errors"
           ],
           "description": "Run only the \"flow-errors\" monitoring check",
+          "aliases": [],
+          "hidden": false,
+          "arguments": [],
+          "options": [
+            {
+              "flags": "--org <alias>",
+              "name": "org",
+              "required": false,
+              "default": null,
+              "description": "Org alias (defaults to config.defaultOrg)"
+            },
+            {
+              "flags": "--json",
+              "name": "json",
+              "required": false,
+              "default": null,
+              "description": "Emit structured JSON to stdout"
+            }
+          ],
+          "subcommands": []
+        },
+        {
+          "id": "monitor apex-compile",
+          "path": [
+            "monitor",
+            "apex-compile"
+          ],
+          "description": "Run only the \"apex-compile\" monitoring check",
+          "aliases": [],
+          "hidden": false,
+          "arguments": [],
+          "options": [
+            {
+              "flags": "--org <alias>",
+              "name": "org",
+              "required": false,
+              "default": null,
+              "description": "Org alias (defaults to config.defaultOrg)"
+            },
+            {
+              "flags": "--json",
+              "name": "json",
+              "required": false,
+              "default": null,
+              "description": "Emit structured JSON to stdout"
+            }
+          ],
+          "subcommands": []
+        },
+        {
+          "id": "monitor record-counts",
+          "path": [
+            "monitor",
+            "record-counts"
+          ],
+          "description": "Run only the \"record-counts\" monitoring check",
           "aliases": [],
           "hidden": false,
           "arguments": [],
@@ -4956,7 +5019,7 @@
             "soql",
             "search"
           ],
-          "description": "Find sObjects by name (schema search across the org inventory)",
+          "description": "Find sObjects by name (schema search across the org inventory), with approximate record counts",
           "aliases": [],
           "hidden": false,
           "arguments": [
@@ -5005,7 +5068,7 @@
             "soql",
             "describe"
           ],
-          "description": "Describe an sObject: fields, types, picklists, and child relationships",
+          "description": "Describe an sObject: fields, types, picklists, child relationships, and approximate record count",
           "aliases": [],
           "hidden": false,
           "arguments": [
@@ -5437,6 +5500,13 @@
               "description": "Field to set; repeatable"
             },
             {
+              "flags": "--skip-assignment-rules",
+              "name": "skipAssignmentRules",
+              "required": false,
+              "default": null,
+              "description": "Skip the active lead and case assignment rules on this update (as sf data update record)"
+            },
+            {
               "flags": "--dry-run",
               "name": "dryRun",
               "required": false,
@@ -5491,6 +5561,13 @@
               "required": false,
               "default": null,
               "description": "Override a field on the copy; repeatable"
+            },
+            {
+              "flags": "--skip-assignment-rules",
+              "name": "skipAssignmentRules",
+              "required": false,
+              "default": null,
+              "description": "Skip the active lead and case assignment rules on insert (as sf data create record)"
             },
             {
               "flags": "--dry-run",

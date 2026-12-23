@@ -78,3 +78,6 @@ TODO.md
 extension/store-assets/_raw/
 
 __pycache__/
+
+# Generated from packages/flow-core/package.json by scripts/write-version.mjs
+packages/flow-core/src/version.ts

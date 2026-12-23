@@ -4,6 +4,16 @@ All notable changes to `@sfdt/extension` are documented here. Format follows [Ke
 
 ## [Unreleased]
 
+### Fixed
+
+- **The release badge says "Preview" only for orgs that can run a preview** (U119): sandboxes,
+  Developer Edition orgs (pre-release sign-ups) and scratch or trial orgs. A production org that
+  Salesforce upgraded ahead of the calendar cut-over (first-wave production orgs get the new release
+  about two weeks early) shows the new release without the Preview marker, and its hover text says
+  "new release, ahead of the calendar". The API version audit and the Workspace release badge,
+  which do not read the org's kind, say "ahead of the calendar" for such an org instead of
+  "preview".
+
 ### Added
 
 - **Flow Scanner and Run Health Check** also flag unused resources, elements that cannot be reached from the start, loops with no next-value connector, External Services callouts on the path a trigger runs at once, and wait elements in triggered flows; flows with these issues score lower.

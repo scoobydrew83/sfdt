@@ -19,6 +19,7 @@ interface OrgRow {
   InstanceName?: string | null;
   IsSandbox?: boolean | null;
   OrganizationType?: string | null;
+  TrialExpirationDate?: string | null;
 }
 
 export interface BadgeData {
@@ -28,22 +29,34 @@ export interface BadgeData {
 
 /** Fetch release + org info; returns null only when neither could be read. */
 async function fetchBadgeData(api: SalesforceApiClient): Promise<BadgeData | null> {
-  let release: OrgReleaseInfo | null = null;
-  try {
-    // `/services/data` (unversioned) lists every supported API version + label.
-    release = releaseFromVersionList(await api.apiGet('/services/data'));
-  } catch {
-    // Informational — a failed version list just drops the release half.
-  }
-
   let org: OrgRow | null = null;
   try {
     const res = await api.query<OrgRow>(
-      'SELECT InstanceName, IsSandbox, OrganizationType FROM Organization LIMIT 1',
+      'SELECT InstanceName, IsSandbox, OrganizationType, TrialExpirationDate FROM Organization LIMIT 1',
     );
     org = res.records[0] ?? null;
   } catch {
-    // Same — the badge still renders with whatever half succeeded.
+    // Informational — the badge still renders with whatever half succeeded.
+  }
+
+  let release: OrgReleaseInfo | null = null;
+  try {
+    // `/services/data` (unversioned) lists every supported API version + label.
+    // The org's kind decides whether being ahead of the calendar is a preview
+    // (sandbox, Developer Edition, scratch) or a production org on the new release.
+    release = releaseFromVersionList(
+      await api.apiGet('/services/data'),
+      new Date(),
+      org
+        ? {
+            isSandbox: org.IsSandbox,
+            organizationType: org.OrganizationType,
+            trialExpirationDate: org.TrialExpirationDate,
+          }
+        : null,
+    );
+  } catch {
+    // Same — a failed version list just drops the release half.
   }
 
   if (!release && !org) return null;
@@ -64,9 +77,12 @@ export function describeBadge(data: BadgeData): { text: string; title: string } 
   if (org?.OrganizationType) titleBits.push(String(org.OrganizationType) + (sandbox ? ' (sandbox)' : ''));
   if (org?.InstanceName) titleBits.push(`instance ${org.InstanceName}`);
   if (release) {
-    titleBits.push(
-      `newest API v${release.apiVersion} — ${release.preview ? 'preview instance' : 'GA release'}`,
-    );
+    const state = release.preview
+      ? 'preview instance'
+      : release.aheadOfCalendar
+        ? 'new release, ahead of the calendar'
+        : 'GA release';
+    titleBits.push(`newest API v${release.apiVersion} — ${state}`);
   }
   return { text, title: titleBits.join(' · ') || text };
 }

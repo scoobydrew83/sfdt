@@ -19,7 +19,7 @@ vi.mock('fs-extra', () => ({
 
 import fs from 'fs-extra';
 import { diffNameStatus, isSafeGitRef } from '../../src/lib/git-utils.js';
-import { sfArgvProblem } from '../helpers/sf-flags.js';
+import { sfArgvProblem, sfFixture } from '../helpers/sf-flags.js';
 import {
   computeDelta,
   parseNoOverwrite,

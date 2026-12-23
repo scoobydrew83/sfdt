@@ -36,6 +36,12 @@ export default function DeployStep({ manifest, sourceDir, onMarkDone }) {
   // `deploymentMode === 'validate'` alone, so it appeared the instant the
   // stream opened and claimed success before anything had run (issue #346).
   const [validationComplete, setValidationComplete] = useState(false);
+  // Salesforce advisories (DeployNotification, e.g. ApexApiVersionRetirement)
+  // the server read from the finished run's deploy report.
+  const [advisories, setAdvisories] = useState([]);
+  // True when the server could not read the run's deploy report: say so
+  // rather than show the run as one without advisories.
+  const [advisoriesUnread, setAdvisoriesUnread] = useState(false);
 
   const updateValidationJobId = (jobId) => {
     setValidationJobId(jobId);
@@ -463,6 +469,8 @@ export default function DeployStep({ manifest, sourceDir, onMarkDone }) {
                 : {}),
             })}
             onComplete={(content) => {
+              setAdvisories(Array.isArray(content?.advisories) ? content.advisories : []);
+              setAdvisoriesUnread(content?.advisoriesUnread === true);
               // Validate-mode success captures the job id so a follow-up
               // Quick Deploy can reuse it. We deliberately do NOT auto-advance
               // to Rollback — that's the navigation that produced the "black
@@ -485,9 +493,44 @@ export default function DeployStep({ manifest, sourceDir, onMarkDone }) {
               // runner's own "Run again" button, a failure) retracts the
               // completion claim. 'done' is set by onComplete above, which
               // fires first on the success path.
-              if (streamStatus !== 'done') setValidationComplete(false);
+              if (streamStatus !== 'done') {
+                setValidationComplete(false);
+                setAdvisories([]);
+                setAdvisoriesUnread(false);
+              }
             }}
           />
+
+          {(advisories.length > 0 || advisoriesUnread) && (
+            <div
+              role="status"
+              aria-label="Salesforce advisories"
+              style={{
+                marginTop: 12,
+                padding: '10px 12px',
+                background: 'var(--status-modified-bg)',
+                border: '1px solid var(--status-modified-border)',
+                borderRadius: 'var(--r-md)',
+                color: 'var(--status-modified-fg)',
+                fontSize: 12,
+              }}
+            >
+              <strong>Salesforce advisories</strong>
+              {advisories.length > 0 ? (
+                <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>
+                  {advisories.map((a, i) => (
+                    <li key={`${a.code}-${i}`}>
+                      <code style={{ fontFamily: 'var(--font-mono)' }}>{a.code}</code>: {a.message}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <div style={{ marginTop: 6 }}>
+                  Could not be read from <code style={{ fontFamily: 'var(--font-mono)' }}>sf project deploy report</code> for this run.
+                </div>
+              )}
+            </div>
+          )}
 
           {deploymentMode === 'validate' && validationComplete && (
             <div

@@ -1,0 +1,22 @@
+{
+  "status": 0,
+  "result": {
+    "results": [
+      {
+        "name": "X15DepA",
+        "namespace": "",
+        "problems": [
+          {
+            "column": 50,
+            "line": 2,
+            "message": "Method does not exist or incorrect signature: void foo() from the type X15DepB"
+          }
+        ],
+        "success": false,
+        "warnings": []
+      }
+    ],
+    "status": "PARTIAL_FAILURE"
+  },
+  "warnings": []
+}

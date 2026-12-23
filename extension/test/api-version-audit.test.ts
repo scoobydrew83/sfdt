@@ -255,7 +255,7 @@ describe('api-version-audit feature', () => {
     expect(panelText).not.toContain('Flows');
   });
 
-  it('marks preview releases in the footer', async () => {
+  it('U119: an org ahead of the calendar (kind unknown) is marked ahead of the calendar, not preview', async () => {
     const feature = createApiVersionAuditFeature({
       api: fakeApi({
         apiGet: async () => [
@@ -266,8 +266,9 @@ describe('api-version-audit feature', () => {
     });
     await feature.onActivate?.();
     expect(document.querySelector(`.${PANEL_CLASS}`)?.textContent).toContain(
-      "Org max: v68 — Winter '27 (preview)",
+      "Org max: v68 — Winter '27 (ahead of the calendar)",
     );
+    expect(document.querySelector(`.${PANEL_CLASS}`)?.textContent).not.toContain('(preview)');
   });
 
   it('renders nothing when every fetch fails', async () => {

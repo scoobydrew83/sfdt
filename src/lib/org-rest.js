@@ -22,12 +22,15 @@ import { safeParse } from './org-query.js';
  * @param {string} [opts.method='GET']
  * @param {unknown} [opts.body] JSON-serialised when present.
  * @param {number} [opts.timeoutMs]
+ * @param {Record<string, string>} [opts.headers] Request headers, passed as
+ *   `--header key:value` (the flag `sf api request rest` takes, repeatable).
  * @returns {Promise<any>} Parsed JSON, or null for an empty body (a 204 from a
  *   PATCH or DELETE returns nothing — that is success, not failure).
  */
-export async function orgRest(orgAlias, urlPath, { method = 'GET', body, timeoutMs } = {}) {
+export async function orgRest(orgAlias, urlPath, { method = 'GET', body, timeoutMs, headers } = {}) {
   const args = ['api', 'request', 'rest', urlPath, '--target-org', orgAlias];
   if (method !== 'GET') args.push('--method', method);
+  for (const [name, value] of Object.entries(headers ?? {})) args.push('--header', `${name}:${value}`);
   if (body !== undefined) args.push('--body', JSON.stringify(body));
   // sf colorizes this command's output even without a TTY, which breaks
   // JSON.parse. Same workaround as detectOrgRelease in org-release.js.

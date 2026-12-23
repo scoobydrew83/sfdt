@@ -515,8 +515,8 @@
         "G12: npx vitest run -t \"G12:\" (for a test that lives in a workspace: npm run test -w <workspace> -- -t \"G12:\") runs at least one test and passes",
         "G03: npx vitest run -t \"G03:\" (for a test that lives in a workspace: npm run test -w <workspace> -- -t \"G03:\") runs at least one test and passes"
       ],
-      "passes": false,
-      "evidence": ""
+      "passes": true,
+      "evidence": "2026-12-23, branch claude/build-x15-currency-fixes, verified at deb572a (verify round 10, independent verifier, pass). Titled tests on the branch: U187 3 passed, U188 5 passed, U119 14 passed, U093 4 passed, U094 1 passed, U102 2 passed, U103 12 passed, U189 1 passed, U139 5 passed, G12 31 passed, G03 85 passed; each fails or cannot load on develop. npm test 7502 passed, 3 skipped; npm run lint exit 0; npm run check:all-contracts exit 0; npm run build:plugin exit 0. No org check is part of this item; CHK-05 is the owner's."
     },
     {
       "id": "F-X16",

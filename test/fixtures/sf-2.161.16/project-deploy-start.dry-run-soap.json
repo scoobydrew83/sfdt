@@ -1,0 +1,289 @@
+{
+  "status": 0,
+  "result": {
+    "checkOnly": true,
+    "completedDate": "2026-12-21T03:59:08.000Z",
+    "createdBy": "<user-id>",
+    "createdByName": "<user-name>",
+    "createdDate": "2026-12-21T03:59:07.000Z",
+    "details": {
+      "componentSuccesses": [
+        {
+          "changed": true,
+          "componentType": "ApexClass",
+          "created": true,
+          "createdDate": "2026-12-21T03:59:08.000Z",
+          "deleted": false,
+          "fileName": "classes/X15Old20.cls",
+          "fullName": "X15Old20",
+          "id": "<deploy-id>",
+          "success": true
+        },
+        {
+          "changed": true,
+          "componentType": "ApexClass",
+          "created": true,
+          "createdDate": "2026-12-21T03:59:08.000Z",
+          "deleted": false,
+          "fileName": "classes/X15Old25.cls",
+          "fullName": "X15Old25",
+          "id": "<deploy-id>",
+          "success": true
+        },
+        {
+          "changed": true,
+          "componentType": "ApexClass",
+          "created": true,
+          "createdDate": "2026-12-21T03:59:08.000Z",
+          "deleted": false,
+          "fileName": "classes/X15Old30.cls",
+          "fullName": "X15Old30",
+          "id": "<deploy-id>",
+          "success": true
+        },
+        {
+          "changed": true,
+          "componentType": "ApexClass",
+          "created": true,
+          "createdDate": "2026-12-21T03:59:08.000Z",
+          "deleted": false,
+          "fileName": "classes/X15Old31.cls",
+          "fullName": "X15Old31",
+          "id": "<deploy-id>",
+          "success": true
+        },
+        {
+          "changed": true,
+          "componentType": "ApexClass",
+          "created": true,
+          "createdDate": "2026-12-21T03:59:08.000Z",
+          "deleted": false,
+          "fileName": "classes/X15Old33.cls",
+          "fullName": "X15Old33",
+          "id": "<deploy-id>",
+          "success": true
+        },
+        {
+          "changed": true,
+          "componentType": "ApexClass",
+          "created": true,
+          "createdDate": "2026-12-21T03:59:08.000Z",
+          "deleted": false,
+          "fileName": "classes/X15Old35.cls",
+          "fullName": "X15Old35",
+          "id": "<deploy-id>",
+          "success": true
+        },
+        {
+          "changed": true,
+          "componentType": "ApexClass",
+          "created": true,
+          "createdDate": "2026-12-21T03:59:08.000Z",
+          "deleted": false,
+          "fileName": "classes/X15Old38.cls",
+          "fullName": "X15Old38",
+          "id": "<deploy-id>",
+          "success": true
+        },
+        {
+          "changed": true,
+          "componentType": "ApexClass",
+          "created": true,
+          "createdDate": "2026-12-21T03:59:08.000Z",
+          "deleted": false,
+          "fileName": "classes/X15Old40.cls",
+          "fullName": "X15Old40",
+          "id": "<deploy-id>",
+          "success": true
+        },
+        {
+          "changed": true,
+          "componentType": "ApexClass",
+          "created": true,
+          "createdDate": "2026-12-21T03:59:08.000Z",
+          "deleted": false,
+          "fileName": "classes/X15Old44.cls",
+          "fullName": "X15Old44",
+          "id": "<deploy-id>",
+          "success": true
+        },
+        {
+          "changed": true,
+          "componentType": "ApexClass",
+          "created": true,
+          "createdDate": "2026-12-21T03:59:08.000Z",
+          "deleted": false,
+          "fileName": "classes/X15Old45.cls",
+          "fullName": "X15Old45",
+          "id": "<deploy-id>",
+          "success": true
+        },
+        {
+          "changed": true,
+          "componentType": "",
+          "created": false,
+          "createdDate": "2026-12-21T03:59:08.000Z",
+          "deleted": false,
+          "fileName": "package.xml",
+          "fullName": "package.xml",
+          "success": true
+        }
+      ],
+      "runTestResult": {
+        "numFailures": 0,
+        "numTestsRun": 0,
+        "totalTime": 0,
+        "codeCoverage": [],
+        "codeCoverageWarnings": [],
+        "failures": [],
+        "flowCoverage": [],
+        "flowCoverageWarnings": [],
+        "successes": []
+      },
+      "componentFailures": []
+    },
+    "done": true,
+    "id": "<deploy-id>",
+    "ignoreWarnings": false,
+    "lastModifiedDate": "2026-12-21T03:59:08.000Z",
+    "numberComponentErrors": 0,
+    "numberComponentsDeployed": 10,
+    "numberComponentsTotal": 10,
+    "numberFiles": "22",
+    "numberTestErrors": 0,
+    "numberTestsCompleted": 0,
+    "numberTestsTotal": 0,
+    "rollbackOnError": true,
+    "runTestsEnabled": false,
+    "startDate": "2026-12-21T03:59:07.000Z",
+    "status": "Succeeded",
+    "success": true,
+    "zipSize": 4939,
+    "deployExtensionResults": [],
+    "files": [
+      {
+        "fullName": "X15Old20",
+        "type": "ApexClass",
+        "state": "Created",
+        "filePath": "<project-root>/force-app/main/default/classes/X15Old20.cls"
+      },
+      {
+        "fullName": "X15Old20",
+        "type": "ApexClass",
+        "state": "Created",
+        "filePath": "<project-root>/force-app/main/default/classes/X15Old20.cls-meta.xml"
+      },
+      {
+        "fullName": "X15Old25",
+        "type": "ApexClass",
+        "state": "Created",
+        "filePath": "<project-root>/force-app/main/default/classes/X15Old25.cls"
+      },
+      {
+        "fullName": "X15Old25",
+        "type": "ApexClass",
+        "state": "Created",
+        "filePath": "<project-root>/force-app/main/default/classes/X15Old25.cls-meta.xml"
+      },
+      {
+        "fullName": "X15Old30",
+        "type": "ApexClass",
+        "state": "Created",
+        "filePath": "<project-root>/force-app/main/default/classes/X15Old30.cls"
+      },
+      {
+        "fullName": "X15Old30",
+        "type": "ApexClass",
+        "state": "Created",
+        "filePath": "<project-root>/force-app/main/default/classes/X15Old30.cls-meta.xml"
+      },
+      {
+        "fullName": "X15Old31",
+        "type": "ApexClass",
+        "state": "Created",
+        "filePath": "<project-root>/force-app/main/default/classes/X15Old31.cls"
+      },
+      {
+        "fullName": "X15Old31",
+        "type": "ApexClass",
+        "state": "Created",
+        "filePath": "<project-root>/force-app/main/default/classes/X15Old31.cls-meta.xml"
+      },
+      {
+        "fullName": "X15Old33",
+        "type": "ApexClass",
+        "state": "Created",
+        "filePath": "<project-root>/force-app/main/default/classes/X15Old33.cls"
+      },
+      {
+        "fullName": "X15Old33",
+        "type": "ApexClass",
+        "state": "Created",
+        "filePath": "<project-root>/force-app/main/default/classes/X15Old33.cls-meta.xml"
+      },
+      {
+        "fullName": "X15Old35",
+        "type": "ApexClass",
+        "state": "Created",
+        "filePath": "<project-root>/force-app/main/default/classes/X15Old35.cls"
+      },
+      {
+        "fullName": "X15Old35",
+        "type": "ApexClass",
+        "state": "Created",
+        "filePath": "<project-root>/force-app/main/default/classes/X15Old35.cls-meta.xml"
+      },
+      {
+        "fullName": "X15Old38",
+        "type": "ApexClass",
+        "state": "Created",
+        "filePath": "<project-root>/force-app/main/default/classes/X15Old38.cls"
+      },
+      {
+        "fullName": "X15Old38",
+        "type": "ApexClass",
+        "state": "Created",
+        "filePath": "<project-root>/force-app/main/default/classes/X15Old38.cls-meta.xml"
+      },
+      {
+        "fullName": "X15Old40",
+        "type": "ApexClass",
+        "state": "Created",
+        "filePath": "<project-root>/force-app/main/default/classes/X15Old40.cls"
+      },
+      {
+        "fullName": "X15Old40",
+        "type": "ApexClass",
+        "state": "Created",
+        "filePath": "<project-root>/force-app/main/default/classes/X15Old40.cls-meta.xml"
+      },
+      {
+        "fullName": "X15Old44",
+        "type": "ApexClass",
+        "state": "Created",
+        "filePath": "<project-root>/force-app/main/default/classes/X15Old44.cls"
+      },
+      {
+        "fullName": "X15Old44",
+        "type": "ApexClass",
+        "state": "Created",
+        "filePath": "<project-root>/force-app/main/default/classes/X15Old44.cls-meta.xml"
+      },
+      {
+        "fullName": "X15Old45",
+        "type": "ApexClass",
+        "state": "Created",
+        "filePath": "<project-root>/force-app/main/default/classes/X15Old45.cls"
+      },
+      {
+        "fullName": "X15Old45",
+        "type": "ApexClass",
+        "state": "Created",
+        "filePath": "<project-root>/force-app/main/default/classes/X15Old45.cls-meta.xml"
+      }
+    ],
+    "zipFileCount": 22,
+    "deployUrl": "<instance-url>/<deploy-path>"
+  },
+  "warnings": []
+}

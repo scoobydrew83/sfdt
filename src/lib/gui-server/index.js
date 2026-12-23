@@ -50,6 +50,7 @@ import {
   searchSObjects, describeSObject, discoverRelationships,
   validateQuery, explainQuery, runQuery, runSearch, toCsv,
 } from '../soql-runner.js';
+import { fetchDeployResult } from '../deploy-advisories.js';
 import { resolveInProject, readFileContained, writeFileContained, isPathWithinRoot, isContainmentRefusal, PROJECT_PATH_CONFIG_KEYS } from '../safe-path.js';
 import { PRIVILEGE_CONFIG_KEYS } from '../config-trust.js';
 
@@ -2176,6 +2177,17 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
         rlErr.close();
       }
 
+      // Salesforce advisories (DeployNotification, e.g. ApexApiVersionRetirement)
+      // of this run, from `sf project deploy report --job-id` for the job this
+      // run printed (a validation's "Validation Job ID"). Never the machine's
+      // most recent job, which may be another project's or org's: a run that
+      // printed no job id (a deploy, a quick deploy, a failed validation) has
+      // its advisories marked unread (advisoriesUnread), as does a report that
+      // can't be read, rather than shown as a run without advisories.
+      const advisoryRead = await fetchDeployResult(capturedValidationJobId, org ?? config.defaultOrg);
+      const advisories = advisoryRead.advisories ?? [];
+      const advisoriesUnread = advisoryRead.advisories == null;
+
       // Append to deploy history
       const historyPath = path.join(logDir, 'deploy-history.json');
       const history = await fs.readJson(historyPath).catch(() => []);
@@ -2186,6 +2198,8 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
         dryRun,
         skipPreflight,
         exitCode,
+        ...(advisories.length ? { advisories } : {}),
+        ...(advisoriesUnread ? { advisoriesUnread } : {}),
       });
       await fs.outputJson(historyPath, history.slice(0, 100), { spaces: 2 });
 
@@ -2198,6 +2212,8 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
       if (!res.writableEnded) {
         const resultMsg = { type: 'result', exitCode };
         if (capturedValidationJobId) resultMsg.content = { validationJobId: capturedValidationJobId };
+        if (advisories.length) resultMsg.content = { ...resultMsg.content, advisories };
+        if (advisoriesUnread) resultMsg.content = { ...resultMsg.content, advisoriesUnread };
         res.write('data: ' + JSON.stringify(resultMsg) + '\n\n');
         res.end();
       }

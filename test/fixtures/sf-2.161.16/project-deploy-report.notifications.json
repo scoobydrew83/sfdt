@@ -1,0 +1,34 @@
+{
+  "status": 0,
+  "result": {
+    "checkOnly": true,
+    "completedDate": "2026-12-01T00:00:01.000Z",
+    "createdBy": "<user-id>",
+    "createdByName": "<user-name>",
+    "createdDate": "2026-12-01T00:00:00.000Z",
+    "done": true,
+    "id": "<deploy-id>",
+    "ignoreWarnings": false,
+    "lastModifiedDate": "2026-12-01T00:00:00.000Z",
+    "numberComponentErrors": 0,
+    "numberComponentsDeployed": 2,
+    "numberComponentsTotal": 2,
+    "numberFiles": "5",
+    "numberTestErrors": 0,
+    "numberTestsCompleted": 0,
+    "numberTestsTotal": 0,
+    "rollbackOnError": true,
+    "runTestsEnabled": false,
+    "startDate": "2026-12-01T00:00:00.000Z",
+    "status": "Succeeded",
+    "success": true,
+    "zipSize": "2048",
+    "deployExtensionResults": [],
+    "notifications": {
+      "messageCode": "ApexApiVersionRetirement",
+      "messageText": "<message text naming the Apex classes saved at a retiring API version>"
+    },
+    "files": []
+  },
+  "warnings": []
+}

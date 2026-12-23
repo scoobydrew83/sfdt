@@ -138,7 +138,7 @@
     },
     {
       "name": "sfdt_monitor",
-      "description": "Run org monitoring checks (org limit consumption, recent Apex job failures, security health-check score, org info, recent deployment health, legacy API usage, paused flow interviews) and optionally a full metadata backup. Returns a normalised snapshot of check results.",
+      "description": "Run org monitoring checks (org limit consumption, recent Apex job failures, security health-check score, org info, recent deployment health, legacy API usage, paused flow interviews, Apex compile status, record growth) and optionally a full metadata backup. Returns a normalised snapshot of check results.",
       "confirmExecution": false,
       "internal": false,
       "inputProperties": [
@@ -512,6 +512,7 @@
         "sobject",
         "org",
         "dryRun",
+        "skipAssignmentRules",
         "confirmExecution"
       ]
     },
@@ -527,6 +528,7 @@
         "sobject",
         "org",
         "dryRun",
+        "skipAssignmentRules",
         "confirmExecution"
       ]
     },
@@ -656,7 +658,7 @@
     },
     {
       "name": "sfdt_soql_search",
-      "description": "Find sObjects in the org by name substring (schema search across the org inventory). Read-only.",
+      "description": "Find sObjects in the org by name substring (schema search across the org inventory). Matches carry approximate record counts (recordCounts) and the objects over 200,000 records (largeObjects), so check size before querying; recordCountWarning says why when the counts cannot be read. Read-only.",
       "confirmExecution": false,
       "internal": false,
       "inputProperties": [
@@ -669,7 +671,7 @@
     },
     {
       "name": "sfdt_soql_describe",
-      "description": "Describe an sObject — fields (type, picklists, references), key prefix, and child relationships. Read-only.",
+      "description": "Describe an sObject — fields (type, picklists, references), key prefix, child relationships, approximate record count (recordCount) and a sizeHint for objects over 200,000 records (recordCountWarning when the count cannot be read; recordCountNote when the org counts leave the object out, which sf does for objects with no counted records). Read-only.",
       "confirmExecution": false,
       "internal": false,
       "inputProperties": [

@@ -38,11 +38,18 @@ vi.mock('../../src/lib/update-checker.js', async (importActual) => ({
   fetchLatestVersion: vi.fn(),
 }));
 
+vi.mock('../../src/lib/install-route.js', async (importActual) => ({
+  ...(await importActual()),
+  // The machine running the tests must not decide the route.
+  detectInstallRoute: vi.fn(() => 'npm-global'),
+}));
+
 import { print } from '../../src/lib/output.js';
 import { execa } from 'execa';
 import inquirer from 'inquirer';
 import { fetchLatestVersion } from '../../src/lib/update-checker.js';
 import { registerUpdateCommand } from '../../src/commands/update.js';
+import { detectInstallRoute } from '../../src/lib/install-route.js';
 
 const CURRENT_VERSION = pkg.version;
 const LATEST_VERSION = `${parseInt(pkg.version.split('.')[0]) + 1}.0.0`;
@@ -58,6 +65,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   process.exitCode = undefined;
   fetchLatestVersion.mockResolvedValue(LATEST_VERSION);
+  detectInstallRoute.mockReturnValue('npm-global');
 });
 
 describe('update command', () => {
@@ -156,5 +164,26 @@ describe('update command', () => {
 
     expect(print.error).toHaveBeenCalledWith(expect.stringContaining('permission denied'));
     expect(process.exitCode).toBe(1);
+  });
+
+  it('U188: as the sf plugin, prints sf plugins update and never runs a global npm install', async () => {
+    detectInstallRoute.mockReturnValue('sf-plugin');
+
+    await createProgram().parseAsync(['node', 'sfdt', 'update', '--force']);
+
+    expect(execa).not.toHaveBeenCalled();
+    const said = print.info.mock.calls.map((c) => c[0]).join('\n');
+    expect(said).toContain('sf plugins update');
+    expect(process.exitCode).toBeUndefined();
+  });
+
+  it('U188: in the Docker image, prints the new image tag and never runs a global npm install', async () => {
+    detectInstallRoute.mockReturnValue('docker');
+
+    await createProgram().parseAsync(['node', 'sfdt', 'update', '--force']);
+
+    expect(execa).not.toHaveBeenCalled();
+    const said = print.info.mock.calls.map((c) => c[0]).join('\n');
+    expect(said).toContain(`ghcr.io/scoobydrew83/sfdt:${LATEST_VERSION}`);
   });
 });

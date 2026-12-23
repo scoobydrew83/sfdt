@@ -44,12 +44,21 @@ function makeAction(fn, { render } = {}) {
 
 function renderSearch(r) {
   console.log(chalk.bold(`\nsObjects on ${r.org}`) + chalk.dim(` (${r.category}${r.term ? `, matching "${r.term}"` : ''})`));
-  for (const name of r.matches) console.log(`  ${name}`);
+  for (const name of r.matches) {
+    const count = r.recordCounts?.[name];
+    const size = count == null ? '' : chalk.dim(` ~${count.toLocaleString('en-US')} records${r.largeObjects?.includes(name) ? ' (large)' : ''}`);
+    console.log(`  ${name}${size}`);
+  }
   console.log(chalk.dim(`\n${r.totalMatched} match(es) of ${r.totalScanned} scanned${r.truncated ? ` — showing first ${r.matches.length}, raise --limit for more` : ''}`));
+  if (r.recordCountWarning) console.log(chalk.yellow(`⚠ ${r.recordCountWarning}`));
 }
 
 function renderDescribe(r) {
   console.log(chalk.bold(`\n${r.name}`) + chalk.dim(` — ${r.label}${r.custom ? ' (custom)' : ''} · keyPrefix ${r.keyPrefix ?? 'n/a'} · ${r.fieldCount} field(s)`));
+  if (r.recordCount != null) console.log(chalk.dim(`~${r.recordCount.toLocaleString('en-US')} records (approximate, from Storage Usage)`));
+  if (r.sizeHint) console.log(chalk.yellow(`⚠ ${r.sizeHint}`));
+  if (r.recordCountWarning) console.log(chalk.yellow(`⚠ ${r.recordCountWarning}`));
+  if (r.recordCountNote) console.log(chalk.dim(r.recordCountNote));
   if (r.filter) console.log(chalk.dim(`field filter: "${r.filter}" → ${r.fields.length} match(es)`));
   for (const f of r.fields) {
     const ref = f.referenceTo.length ? chalk.dim(` → ${f.referenceTo.join('|')}`) : '';
@@ -108,25 +117,25 @@ export function registerSoqlCommand(program) {
 
   soql
     .command('search [term]')
-    .description('Find sObjects by name (schema search across the org inventory)')
+    .description('Find sObjects by name (schema search across the org inventory), with approximate record counts')
     .option('--org <alias>', 'Org alias (defaults to config.defaultOrg)')
     .option('--category <cat>', 'all | custom | standard', 'all')
     .option('--limit <n>', 'Maximum matches to return (default 100)')
     .option('--json', 'Emit structured JSON to stdout')
     .action(makeAction(
-      (config, [term], options) => searchSObjects(config, term, options),
+      (config, [term], options) => searchSObjects(config, term, { ...options, recordCount: true }),
       { render: renderSearch },
     ));
 
   soql
     .command('describe <sobject>')
-    .description('Describe an sObject: fields, types, picklists, and child relationships')
+    .description('Describe an sObject: fields, types, picklists, child relationships, and approximate record count')
     .option('--org <alias>', 'Org alias (defaults to config.defaultOrg)')
     .option('--filter <term>', 'Only show fields whose API name or label contains this substring')
     .option('--tooling', 'Describe a Tooling API object')
     .option('--json', 'Emit structured JSON to stdout')
     .action(makeAction(
-      (config, [name], options) => describeSObject(config, name, options),
+      (config, [name], options) => describeSObject(config, name, { ...options, recordCount: true }),
       { render: renderDescribe },
     ));
 

@@ -16,7 +16,7 @@ import {
   resolveSessionApiVersion,
   SalesforceApiClient,
 } from '../lib/salesforce-api.js';
-import { releaseFromVersionList } from '@sfdt/flow-core';
+import { releaseFromVersionList, releaseQualifier } from '@sfdt/flow-core';
 import { FEATURE_ICONS, WORKSPACE_TOOLS, WORKSPACE_PRIMARY } from '../lib/feature-icons.js';
 import { icon, featureIcon } from '../lib/icons.js';
 import type { ActivityEntry } from '../lib/activity-log.js';
@@ -376,6 +376,8 @@ export interface ReleaseBadgeInfo {
   release: string;
   apiVersion: number;
   preview: boolean;
+  /** Newer than the calendar GA release; without the org's kind, not a preview. */
+  aheadOfCalendar?: boolean;
 }
 
 /**
@@ -393,7 +395,8 @@ export interface ReleaseBadgeInfo {
 export function formatReleaseBadge(info: ReleaseBadgeInfo): string {
   // parseFloat('65.0') is 65; Salesforce always writes one decimal place.
   const parts = [info.release, `v${info.apiVersion.toFixed(1)}`];
-  if (info.preview) parts.push('preview');
+  const qualifier = releaseQualifier(info);
+  if (qualifier) parts.push(qualifier);
   return parts.join(' · ');
 }
 
@@ -406,9 +409,13 @@ async function populateReleaseBadge(
     const info = releaseFromVersionList(versions);
     if (!info) return;
     badge.textContent = formatReleaseBadge(info);
+    // The org's kind is not read here, so an org ahead of the calendar is
+    // "ahead of the calendar", never "preview" (U119).
     badge.title = info.preview
       ? `Salesforce API v${info.apiVersion.toFixed(1)} — preview instance (ahead of GA)`
-      : `Salesforce API v${info.apiVersion.toFixed(1)}`;
+      : info.aheadOfCalendar
+        ? `Salesforce API v${info.apiVersion.toFixed(1)} — ahead of the calendar GA release`
+        : `Salesforce API v${info.apiVersion.toFixed(1)}`;
     badge.classList.toggle('preview', info.preview);
     badge.style.display = 'inline-flex';
   } catch {

@@ -4,7 +4,7 @@ import ora from 'ora';
 import chalk from 'chalk';
 import { describeFinding } from '@sfdt/flow-core';
 import { loadConfig } from '../lib/config.js';
-import { runMonitor, runBackup, CHECK_IDS, MONITOR_DEFAULTS } from '../lib/monitor-runner.js';
+import { runMonitor, runBackup, CHECK_IDS, MONITOR_DEFAULTS, loadRecordCountsBaseline } from '../lib/monitor-runner.js';
 import { resolveExitCode } from '../lib/exit-codes.js';
 import { dispatchSnapshot } from '../lib/notifier.js';
 import { runCiInit } from './ci.js';
@@ -30,6 +30,10 @@ export function buildMonitorParams(config) {
     'org-info': { trialWarnDays: m.orgInfoTrialWarnDays ?? MONITOR_DEFAULTS.orgInfoTrialWarnDays },
     'deploy-history': { lookback: m.deployHistoryLookback ?? MONITOR_DEFAULTS.deployHistoryLookback },
     'deprecated-api': { lookbackDays: m.deprecatedApiLookbackDays ?? MONITOR_DEFAULTS.deprecatedApiLookbackDays },
+    'record-counts': {
+      warnPercent: m.recordGrowthWarnPercent ?? MONITOR_DEFAULTS.recordGrowthWarnPercent,
+      minRecords: m.recordGrowthMinRecords ?? MONITOR_DEFAULTS.recordGrowthMinRecords,
+    },
   };
 }
 
@@ -47,15 +51,18 @@ async function executeMonitor(checks, options, { backup = false } = {}) {
     const spinner = jsonMode ? null : ora(`Monitoring ${orgAlias}…`).start();
     let snapshot;
     try {
-      const [snap, orgId] = await Promise.all([
-        runMonitor(orgAlias, config, {
-          checks,
-          backup: backup || !!options.backup,
-          params: buildMonitorParams(config),
-        }),
-        getOrgId(orgAlias),
-      ]);
-      // The org ID lets the bridge / Chrome refuse to merge two orgs' snapshots.
+      // The org ID lets the bridge / Chrome refuse to merge two orgs' snapshots,
+      // and record growth compare only with a snapshot of this same org (an
+      // alias can be re-pointed). Unknown id or snapshot = no comparison.
+      const orgId = await getOrgId(orgAlias);
+      const params = buildMonitorParams(config);
+      const previous = await loadRecordCountsBaseline(outPath, { org: orgAlias, orgId });
+      if (previous) params['record-counts'].previous = previous;
+      const snap = await runMonitor(orgAlias, config, {
+        checks,
+        backup: backup || !!options.backup,
+        params,
+      });
       snapshot = orgId ? { ...snap, orgId } : snap;
       spinner?.succeed(`Monitoring complete (${orgAlias})`);
     } catch (err) {
@@ -174,7 +181,7 @@ function printReport(snapshot) {
 export function registerMonitorCommand(program) {
   const monitor = program
     .command('monitor')
-    .description('Monitor org health — limits (incl. elastic async Apex), Apex failures, security score, org info & release version, deployment history, legacy API usage, paused flows, and metadata backup');
+    .description('Monitor org health — limits (incl. elastic async Apex), Apex failures, security score, org info & release version, deployment history, legacy API usage, paused flows, Apex compile status, record growth, and metadata backup');
 
   monitor
     .command('all', { isDefault: true })
