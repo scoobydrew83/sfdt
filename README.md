@@ -45,7 +45,7 @@ manifest. Pairs with the SFDT Chrome extension and the [VS Code extension](https
 - **Local web dashboard** for test results, preflight, drift monitoring, and org comparison (`sfdt ui`)
 - **Smart delta deployments** — minimal git-delta package with overwrite protection, automatic test-level selection, optional AI / coding-agent auto-fix (`sfdt deploy --smart`)
 - **Scheduled org monitoring & backup** — `sfdt monitor --backup`, notification digests, and CI monitor templates
-- **CI/CD pipeline templates** for GitHub, GitLab, Azure, and Bitbucket (`sfdt ci init` — monitor, PR validation, approval-gated release, scratch-org CI; `sfdt ci doctor` checks that the stored CI secret still signs in), plus a published **GitHub Action** (`uses: scoobydrew83/sfdt@v0`); PR decoration (`sfdt pr comment`) and cross-org retrofit (`sfdt retrofit`)
+- **CI/CD pipeline templates** for GitHub, GitLab, Azure, and Bitbucket (`sfdt ci init` — monitor, PR validation, approval-gated release, scratch-org CI; `sfdt ci doctor` checks that the stored CI secret still signs in; `sfdt ci describe --json` gives agents the pipeline rules), plus a published **GitHub Action** (`uses: scoobydrew83/sfdt@v0`); PR decoration (`sfdt pr comment`) and cross-org retrofit (`sfdt retrofit`)
 - **Multi-channel notifications** — Slack, MS Teams, Google Chat, email, webhook, and Grafana Loki, with optional AI executive-summary digests (`sfdt notify`)
 - **Plugin architecture** — extend sfdt with `sfdt-plugin-*` npm packages or local `.sfdt/plugins/` scripts, plus a **Salesforce CLI plugin** exposing every command as `sf sfdt <command>` (`sf plugins install @sfdt/plugin`)
 - Works with **any** Salesforce DX project — no project-specific values hardcoded
@@ -66,6 +66,22 @@ For in-depth command walkthroughs and workflow examples, see [docs/USAGE.md](doc
 | **`@sfdt/plugin`** (`/packages/plugin`) | Salesforce CLI plugin — a thin oclif wrapper exposing every command as `sf sfdt <command>`. Forwards argv to the bundled `sfdt` binary; reimplements no logic. | Published to npm (publishes alongside the CLI) |
 
 The CLI's `sfdt ui` command starts a local web dashboard (`/gui`) that exposes the same bridge endpoints the extension uses.
+
+`/agent-plugin` is the Claude Code and Codex plugin: the `skills/` in this repository, the `sfdt mcp start`
+server entry, and a hook that asks before a call it takes for `sfdt deploy`, `sfdt rollback` or `sfdt release`: a command
+in the agent's `Bash` tool, or a call to one of the matching MCP tools (Claude Code's PowerShell tool on Windows is not
+covered). Calls such as `sfdt deploy --dry-run` and `sfdt deploy --help` pass. The hook is a
+best-effort prompt, a guard against accidents, not a security boundary: it looks for the words sfdt and `deploy`,
+`rollback` or `release` in the command and in the scripts and `package.json` files it can find from it, and does
+not read a command the way a shell does. So a command can reach one of the three without a prompt (for example a
+script in a directory the command does not name, or text put together when the command runs), and some commands
+that would deploy nothing are asked about. [docs/MCP.md](docs/MCP.md#as-a-claude-code-or-codex-plugin) describes
+it with examples; the exact rules are in the comments of `agent-plugin/hooks/sfdt-confirm.mjs` and in
+`test/agent-plugin.test.js`. The repository-level marketplace files (`.claude-plugin/marketplace.json`,
+`.agents/plugins/marketplace.json`) list it. It is not published to any plugin directory; see
+[docs/MCP.md](docs/MCP.md#as-a-claude-code-or-codex-plugin).
+The Codex side (its marketplace file, `${PLUGIN_ROOT}`, the hook's `deny` output and the `Bash` matcher)
+has not been tested in Codex; it follows Codex's documentation.
 
 ## Quick Start
 

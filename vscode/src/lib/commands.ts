@@ -326,10 +326,8 @@ export const COMMAND_GROUPS: CommandGroup[] = [
       {
         id: 'skills', label: 'Agent Skills', detail: 'Export SFDT agent skills to IDE/agent configs', icon: 'lightbulb-sparkle',
         children: [
-          { id: 'skills-claude', label: 'Export → Claude', detail: 'Write Claude rules files', args: ['skills', 'export', '--target', 'claude'], noOrg: true },
-          { id: 'skills-cursor', label: 'Export → Cursor', detail: 'Write .cursorrules', args: ['skills', 'export', '--target', 'cursor'], noOrg: true },
-          { id: 'skills-codex', label: 'Export → Codex', detail: 'Write .codexrules', args: ['skills', 'export', '--target', 'codex'], noOrg: true },
-          { id: 'skills-windsurf', label: 'Export → Windsurf', detail: 'Write .windsurfrules', args: ['skills', 'export', '--target', 'windsurf'], noOrg: true },
+          { id: 'skills-claude', label: 'Export → Claude Code', detail: 'Write .claude/skills/', args: ['skills', 'export', '--target', 'claude'], noOrg: true },
+          { id: 'skills-agents', label: 'Export → Codex / Cursor / Windsurf', detail: 'Write .agents/skills/ and AGENTS.md', args: ['skills', 'export', '--target', 'agents'], noOrg: true },
           { id: 'skills-pack', label: 'Export → npx-skills pack', detail: 'Emit an `npx skills add`-compatible pack', args: ['skills', 'export', '--target', 'pack'], noOrg: true },
         ],
       },

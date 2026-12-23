@@ -1507,8 +1507,8 @@
     },
     {
       "id": "skills-claude",
-      "label": "Export → Claude",
-      "detail": "Write Claude rules files",
+      "label": "Export → Claude Code",
+      "detail": "Write .claude/skills/",
       "args": [
         "skills",
         "export",
@@ -1518,38 +1518,14 @@
       "group": null
     },
     {
-      "id": "skills-cursor",
-      "label": "Export → Cursor",
-      "detail": "Write .cursorrules",
+      "id": "skills-agents",
+      "label": "Export → Codex / Cursor / Windsurf",
+      "detail": "Write .agents/skills/ and AGENTS.md",
       "args": [
         "skills",
         "export",
         "--target",
-        "cursor"
-      ],
-      "group": null
-    },
-    {
-      "id": "skills-codex",
-      "label": "Export → Codex",
-      "detail": "Write .codexrules",
-      "args": [
-        "skills",
-        "export",
-        "--target",
-        "codex"
-      ],
-      "group": null
-    },
-    {
-      "id": "skills-windsurf",
-      "label": "Export → Windsurf",
-      "detail": "Write .windsurfrules",
-      "args": [
-        "skills",
-        "export",
-        "--target",
-        "windsurf"
+        "agents"
       ],
       "group": null
     },

@@ -382,8 +382,8 @@
         "G04: npx vitest run -t \"G04:\" (for a test that lives in a workspace: npm run test -w <workspace> -- -t \"G04:\") runs at least one test and passes",
         "V12: npx vitest run -t \"V12:\" (for a test that lives in a workspace: npm run test -w <workspace> -- -t \"V12:\") runs at least one test and passes"
       ],
-      "passes": false,
-      "evidence": ""
+      "passes": true,
+      "evidence": "2026-12-23, branch claude/build-x7-skills-distribution, verified at 015cf20 (verify round 11, independent verifier, pass; develop 3a1908d merged). Titled tests on the branch, all passed: U050 1, U108 1, U120 1, U121 1, U144 1, U145 1, V05 1, V11 1, V16 1, U168 75, G14 71, G04 1286, V12 2; V05 and V11 are review ids and were also passed by review. In verify round 9 (ed5430a) the tests of the other ids failed on develop or could not load there because they import modules this change adds; no source file changed after that round. npm test at 015cf20: 8942 passed, 1 failed, 3 skipped in the verifier's run; the failure was a 5 second timeout in extension/test/error-render-newlines.test.ts, a file this item does not change, on a loaded machine, and that file passes alone (18 of 18). The builder's full run of the same commit: 8943 passed, 3 skipped. npm run lint, npm run check:all-contracts and npm run build:plugin exit 0. Not run: the plugin in a live agent session, anything in Codex, Cursor or Windsurf, an install from a Git marketplace address, Windows."
     },
     {
       "id": "F-X8",

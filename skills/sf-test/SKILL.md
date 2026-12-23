@@ -1,7 +1,7 @@
 ---
 name: sf-test
 license: Apache-2.0
-description: Runs Apex tests, analyzes code coverage, finds untested paths, and writes test classes to a consistent standard. Use when writing or reviewing an @isTest class, running tests, investigating coverage gaps or test failures, asking "why is coverage low" or "write a test for this", or checking deployment test requirements. Not for deploying (sf-deploy) or reviewing production Apex logic (sf-apex-review).
+description: Runs Apex tests, analyzes code coverage, finds untested paths, and writes test classes to a consistent standard. Use when writing or reviewing an @isTest class, running tests, investigating coverage gaps or test failures, asking "why is coverage low" or "write a test for this", or checking deployment test requirements. Not for deploying (sf-deploy) or reviewing production Apex logic.
 triggers:
   - run tests
   - apex test
@@ -26,7 +26,9 @@ sfdt test --analyze            # run tests + failure/quality analysis (deprecate
 sfdt coverage --org <alias>    # org-wide + per-class coverage, exits non-zero below threshold
 ```
 
-Otherwise (or for one-off runs), use the raw `sf` commands below.
+Otherwise (or for one-off runs), use the raw `sf` fallback below.
+
+Generic Apex testing guidance is maintained by Salesforce: its `platform-apex-test-run` (runs, coverage, test-fix loops) and `platform-apex-test-generate` skills. In Claude Code they come with Salesforce's `salesforce-development` plugin (`/plugin install salesforce-development@claude-plugins-official`); other agents can add Salesforce's skills pack with `npx skills add forcedotcom/sf-skills`. Where that plugin is installed, its hooks may stop raw `sf apex run test` calls until its own skill runs, so prefer the `sfdt` commands above. Salesforce says its skills may be renamed or removed between releases, so the fallback here stays usable on its own.
 
 ### Run all tests in org
 ```bash
@@ -77,134 +79,34 @@ sf apex get test \
 
 ## Test Class Standards
 
-### Required Structure
+Short form; Salesforce's test-generation skill goes deeper.
+
 ```apex
 @isTest(SeeAllData=false)
 private class MyClassTest {
-
     @testSetup
     static void setupTestData() {
-        // Create ALL shared test data here once
-        // Use TestDataFactory if available
-        List<Account> accounts = new List<Account>();
-        for(Integer i = 0; i < 200; i++) {
-            accounts.add(new Account(Name = 'Test Account ' + i));
-        }
-        insert accounts;
+        // Create shared data once; use a TestDataFactory if the project has one.
+        // Bulk paths need 200 records, the trigger batch size.
     }
 
     @isTest
-    static void testHappyPath() {
-        // Arrange
-        List<Account> accounts = [SELECT Id FROM Account LIMIT 200];
-
-        // Act
+    static void processesAccountsInBulk() {
+        List<Account> accounts = [SELECT Id FROM Account];
         Test.startTest();
         MyClass.processAccounts(accounts);
         Test.stopTest();
-
-        // Assert — meaningful, not System.assert(true)
-        List<Account> updated = [SELECT Id, Description FROM Account WHERE Id IN :accounts];
-        Assert.areEqual('Processed', updated[0].Description,
-            'Account description should be set to Processed');
-    }
-
-    @isTest
-    static void testBulkScenario() {
-        // Must test 200 records — the governor limit batch size
-        List<Account> accounts = [SELECT Id FROM Account]; // 200 from @testSetup
-        Assert.areEqual(200, accounts.size(), 'Should have 200 test accounts');
-
-        Test.startTest();
-        MyClass.processAccounts(accounts);
-        Test.stopTest();
-
-        // Assert bulk results
-    }
-
-    @isTest
-    static void testNegativeCase() {
-        // Test null input, empty list, bad data
-        Test.startTest();
-        MyClass.processAccounts(null);
-        MyClass.processAccounts(new List<Account>());
-        Test.stopTest();
-        // No exception thrown = pass, or assert the specific exception:
-        // try { MyClass.doThing(bad); Assert.fail('Expected MyException'); }
-        // catch (MyException e) { Assert.isTrue(e.getMessage().contains('expected text')); }
-    }
-
-    @isTest
-    static void testExceptionHandling() {
-        // Force an error scenario and verify graceful handling
+        Assert.areEqual(200, [SELECT COUNT() FROM Account WHERE Description = 'Processed'],
+            'Every account should be processed');
     }
 }
 ```
 
-## Coverage Analysis Workflow
-
-When asked to analyze coverage:
-
-1. Run tests with `--code-coverage` flag
-2. Identify classes below the project's coverage threshold (see below)
-3. For each low-coverage class, read the class and identify uncovered branches:
-   - Null checks
-   - Empty collection guards
-   - Exception catch blocks
-   - Conditional branches (if/else)
-   - Negative number handling
-4. Generate targeted test methods for each gap
-
-## Common Coverage Gaps to Check
-
-- `if(Trigger.isInsert)` — test insert AND update separately
-- `catch(Exception e)` blocks — force the exception condition
-- `if(records.isEmpty()) return;` — test with empty list
-- Helper/utility methods called only from one path
-- `@future` methods (need `Test.startTest()/stopTest()` to execute)
-- Batch execute/finish methods
-
-## Anti-Patterns to Reject
-
-```apex
-// NEVER do these:
-System.assert(true);                     // Meaningless assertion
-System.assert(result != null);           // Too weak — verify actual value
-insert [SELECT Id FROM Account];         // Don't reinsert queried records
-Test.startTest(); /* nothing */ Test.stopTest(); // Empty async block
-```
-
-## Test Data Factory Pattern
-
-If no TestDataFactory exists, recommend creating one:
-```apex
-@isTest
-public class TestDataFactory {
-    public static List<Account> createAccounts(Integer count) {
-        List<Account> accts = new List<Account>();
-        for(Integer i = 0; i < count; i++) {
-            accts.add(new Account(
-                Name = 'Test Account ' + i,
-                Phone = '555-000-' + String.valueOf(i).leftPad(4, '0')
-            ));
-        }
-        return accts; // caller does the insert
-    }
-
-    public static List<Contact> createContacts(Integer count, Id accountId) {
-        List<Contact> contacts = new List<Contact>();
-        for(Integer i = 0; i < count; i++) {
-            contacts.add(new Contact(
-                FirstName = 'Test',
-                LastName = 'Contact ' + i,
-                AccountId = accountId,
-                Email = 'test' + i + '@example.com'
-            ));
-        }
-        return contacts;
-    }
-}
-```
+- One method per behaviour: happy path, bulk (200 records), negative (null, empty list, bad data) and the expected exception (`Assert.fail` inside `try`, assert the message in `catch`).
+- Assert real values with a message. Reject `System.assert(true)`, `result != null`-only checks and empty `Test.startTest()/Test.stopTest()` blocks.
+- `Test.startTest()/Test.stopTest()` around the call under test also runs `@future`, queueable and batch work.
+- For a coverage gap, read the class and cover the untested branches: null and empty guards, `catch` blocks, each `if`/`else` and trigger context (`isInsert` and `isUpdate` separately).
+- With no TestDataFactory, suggest one whose methods build records and leave the insert to the caller.
 
 ## Coverage Target
 
@@ -212,4 +114,4 @@ Salesforce requires **75%** org-wide Apex coverage to deploy to production, ever
 
 Prefer `Assert.areEqual(expected, actual, msg)` / `Assert.isTrue(...)` (the modern `Assert` class) over the legacy `System.assert*` methods in new test code.
 
-**Next steps:** Once tests pass and coverage meets the threshold, use `sf-deploy` to validate and promote. If coverage is low because the code under test is hard to test (logic in triggers, no seams), suggest `sf-apex-review` for a refactor plan. Skip if the user only wanted the test run.
+**Next steps:** Once tests pass and coverage meets the threshold, use `sf-deploy` to validate and promote. If coverage is low because the code under test is hard to test (logic in triggers, no seams), suggest an Apex review for a refactor plan (Salesforce's Apex skills where they are installed, or `sfdt review` in an sfdt project). Skip if the user only wanted the test run.

@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "sfdt": {
+      "type": "stdio",
+      "command": "sfdt",
+      "args": [
+        "mcp",
+        "start"
+      ]
+    }
+  }
+}
