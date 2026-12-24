@@ -35,11 +35,11 @@ Browser extension (`extension/`):
 - `features/comparison-exporter.ts`
 - `features/flow-health-check.ts`
 - `features/flow-list-search.ts`
-- `features/flow-trigger-explorer-enhancer.ts`
 - `features/flow-version-manager.ts`
 - `features/missing-description-flags.ts`
 - `features/scheduled-flow-explorer.ts`
 - `features/setup-tabs.ts`
+- `features/trigger-conflicts.ts`
 
 ### License
 

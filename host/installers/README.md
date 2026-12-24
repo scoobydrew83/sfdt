@@ -1,27 +1,8 @@
-# Native messaging host installers
+# Native messaging host installer (deprecated)
 
-The Chrome Native Messaging protocol requires a per-user manifest JSON file
-in a platform-specific directory. Install the manifest from
-`host/manifests/com.sfdt.host.<platform>.json` to:
+The extension reaches the CLI through `sfdt ui` on localhost. The native messaging host, this installer and
+`sfdt extension install-host` are deprecated and go away in a future release.
 
-| Platform | Manifest path (per-user) |
-|---|---|
-| macOS    | `~/Library/Application Support/Google/Chrome/NativeMessagingHosts/com.sfdt.host.json` |
-| Linux    | `~/.config/google-chrome/NativeMessagingHosts/com.sfdt.host.json` |
-| Windows  | `HKCU\Software\Google\Chrome\NativeMessagingHosts\com.sfdt.host` (registry; the value points at the manifest file) |
-
-Before copying, replace the two placeholders:
-
-- `__SFDT_HOST_PATH__` — absolute path to the host launcher. On macOS / Linux
-  this is the `sfdt-host` shim from `node_modules/.bin/sfdt-host` (which
-  Node creates from the `bin` entry in `host/package.json`). On Windows it
-  should point at a `.bat` wrapper that invokes `node host/src/index.js`.
-- `__SFDT_EXTENSION_ID__` — the Chrome extension's ID. Find it under
-  `chrome://extensions` with Developer Mode enabled, or use the public Web
-  Store ID after publishing.
-
-A scripted installer that does this substitution end-to-end lands in Phase 7
-alongside the public Web Store release. For Phase 2/3 development the manual
-copy + replace flow above is sufficient — the host is exercised directly via
-`node host/src/index.js --smoke=<json>` for tests and won't be wired into a
-real Chrome extension until Phase 3.
+`install-host.js` fills in `host/manifests/com.sfdt.host.<platform>.json` and writes it where each browser looks
+for it. Those locations, the installed status and the removal code are in `src/lib/native-host.js`, which stays
+when `host/` is removed. Remove an installed host with `sfdt extension uninstall-host`.

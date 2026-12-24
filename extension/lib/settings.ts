@@ -4,6 +4,7 @@
 
 import { z } from 'zod';
 import { isEnabledByDefault } from './feature-defaults.js';
+import { aliasesOf } from './feature-aliases.js';
 import { storageGet, storageSet, onStorageChange } from './storage.js';
 
 export const SettingsSchema = z.object({
@@ -82,8 +83,7 @@ export const SettingsSchema = z.object({
   defaultSurface: z.enum(['modal', 'panel']).default('modal'),
 
   // Bridge config. `token` is the bearer credential the extension presents
-  // to the sfdt CLI's localhost server (/api/bridge/*) and to the native
-  // messaging host. Threat model: chrome.storage.local is origin-isolated
+  // to the sfdt CLI's localhost server (/api/bridge/*). Threat model: chrome.storage.local is origin-isolated
   // and not exposed to web pages. The token is, however, readable by any
   // script the extension itself runs — so a compromise of any extension
   // bundle (XSS via an upstream dep, malicious content script, etc.)
@@ -95,7 +95,14 @@ export const SettingsSchema = z.object({
   bridge: z
     .object({
       token: z.string().default(''),
-      preferredTransport: z.enum(['auto', 'localhost', 'native']).default('auto'),
+      // 'native' (the deprecated native messaging host only) is still accepted
+      // on read and becomes 'auto', which in a custom build with the
+      // `nativeMessaging` permission falls back to an installed host. A user
+      // of such a build whose only connection is that host keeps it.
+      preferredTransport: z
+        .enum(['auto', 'localhost', 'native'])
+        .transform((t): 'auto' | 'localhost' => (t === 'native' ? 'auto' : t))
+        .default('auto'),
       localhostPort: z.number().int().positive().default(7654),
     })
     .prefault({}),
@@ -130,11 +137,15 @@ const LEGACY_FEATURE_ID_MAP: Record<string, string> = {
  *   3. The feature manifest's `enabledByDefault` (defaulting to true when the
  *      manifest omits it, or when the id is unknown).
  *
+ * One exception: "off" stored under the id of a tool that was merged into this
+ * one wins over everything (lib/feature-aliases.ts).
+ *
  * A user's choice always beats the manifest default, in BOTH directions: a
  * feature the user switched off stays off even if it ships on by default, and a
  * feature the user switched on stays on even if it ships off by default.
  */
 export function isFeatureEnabled(settings: Settings, featureId: string): boolean {
+  if (aliasesOf(featureId).some((old) => settings.features[old] === false)) return false;
   if (Object.prototype.hasOwnProperty.call(settings.features, featureId)) {
     return settings.features[featureId] !== false;
   }

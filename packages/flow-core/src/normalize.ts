@@ -127,6 +127,8 @@ export interface RawFlowMetadata {
   apiVersion?: number | string;
   status?: string;
   processType?: string;
+  /** Run order of a record-triggered flow, 1 to 2,000; null or absent when none is set. */
+  triggerOrder?: number | null;
   runInMode?: string;
   start?: RawStartBlock;
   actionCalls?: RawActionCall[];

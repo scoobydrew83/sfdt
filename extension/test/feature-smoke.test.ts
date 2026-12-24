@@ -8,10 +8,6 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 
 import { createFlowVersionManagerFeature, _flowVersionManagerTestApi } from '../features/flow-version-manager.js';
 import { createComparisonExporterFeature, _comparisonExporterTestApi } from '../features/comparison-exporter.js';
-import {
-  createFlowTriggerExplorerEnhancerFeature,
-  _flowTriggerExplorerEnhancerTestApi,
-} from '../features/flow-trigger-explorer-enhancer.js';
 import { createApiNameGeneratorFeature } from '../features/api-name-generator.js';
 import { createAiAssistantFeature } from '../features/ai-assistant.js';
 import { createScheduledFlowExplorerFeature, _scheduledFlowExplorerTestApi } from '../features/scheduled-flow-explorer.js';
@@ -194,22 +190,6 @@ describe('extension/features — smoke', () => {
     } finally {
       vi.restoreAllMocks();
     }
-  });
-
-  it('flow-trigger-explorer-enhancer groups triggered flows by object and timing', () => {
-    const { shapeTriggeredFlows } = _flowTriggerExplorerEnhancerTestApi();
-    const groups = shapeTriggeredFlows([
-      { ApiName: 'A_After', Label: 'A After', TriggerType: 'RecordAfterSave', RecordTriggerType: 'Update', TriggerObjectOrEventLabel: 'Account', IsActive: true, ActiveVersionId: '301x' },
-      { ApiName: 'A_Before', Label: 'A Before', TriggerType: 'RecordBeforeSave', RecordTriggerType: 'Create', TriggerObjectOrEventLabel: 'Account', IsActive: true, ActiveVersionId: '301y' },
-    ]);
-    expect(groups).toHaveLength(1);
-    expect(groups[0]!.object).toBe('Account');
-    // Before Save sorts ahead of After Save.
-    expect(groups[0]!.flows.map((f) => f.timing)).toEqual(['BeforeSave', 'AfterSave']);
-  });
-
-  it('flow-trigger-explorer-enhancer feature id is stable', () => {
-    expect(createFlowTriggerExplorerEnhancerFeature().manifest.id).toBe('flow-trigger-explorer-enhancer');
   });
 
   it('api-name-generator opens a working modal that previews expansions', async () => {

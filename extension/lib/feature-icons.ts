@@ -17,7 +17,6 @@ export const FEATURE_ICONS: Record<string, FeatureIcon> = {
   'api-name-generator': { icon: '🔤', label: 'API Name Generator' },
   'comparison-exporter': { icon: '📊', label: 'Comparison Exporter' },
   'flow-version-manager': { icon: '🧾', label: 'Flow Version Manager' },
-  'flow-trigger-explorer-enhancer': { icon: '🧭', label: 'Flow Trigger Explorer Enhancer' },
   'flow-health-check': { icon: '🩺', label: 'Run Health Check' },
   'scheduled-flow-explorer': { icon: '⏰', label: 'Scheduled Flow Explorer' },
   'trigger-conflicts': { icon: '⚡', label: 'Trigger Conflicts' },

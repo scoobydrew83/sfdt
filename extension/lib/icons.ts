@@ -281,7 +281,6 @@ export const ICON_FOR_FEATURE: Record<string, string> = {
   'api-name-generator': 'tag',
   'comparison-exporter': 'chart',
   'flow-version-manager': 'versions',
-  'flow-trigger-explorer-enhancer': 'compass',
   'flow-health-check': 'heart',
   'scheduled-flow-explorer': 'clock',
   'trigger-conflicts': 'bolt',

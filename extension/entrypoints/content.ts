@@ -29,7 +29,6 @@ import { createFlowHealthCheckFeature } from '../features/flow-health-check.js';
 import { createFlowQualityFeature } from '../features/flow-quality.js';
 import { createDependencyExplorerFeature } from '../features/dependency-explorer.js';
 import { createFlowListSearchFeature } from '../features/flow-list-search.js';
-import { createFlowTriggerExplorerEnhancerFeature } from '../features/flow-trigger-explorer-enhancer.js';
 import { createFlowVersionManagerFeature } from '../features/flow-version-manager.js';
 import { createMissingDescriptionFlagsFeature } from '../features/missing-description-flags.js';
 import { createOrgLimitsFeature } from '../features/org-limits.js';
@@ -144,7 +143,6 @@ export default defineContentScript({
     registry.register(createScheduledFlowExplorerFeature());
     registry.register(createApiNameGeneratorFeature());
     registry.register(createComparisonExporterFeature());
-    registry.register(createFlowTriggerExplorerEnhancerFeature());
     registry.register(createTriggerConflictsFeature());
     registry.register(createSubflowGraphFeature());
     registry.register(createFlowDeployFeature());
@@ -157,7 +155,7 @@ export default defineContentScript({
     // getSalesforceApi(), same as SOQL Runner) rather than reading static CLI
     // snapshots — so they show live, org-specific data on the current page.
         // Org Health (bridge): the CLI's audit/monitor snapshots via the local
-    // bridge or native host (the `org-health` request kind). Distinct from the
+    // bridge (the `org-health` request kind). Distinct from the
     // live-query tool above; surfaces the governance snapshots the CLI produces.
     registry.register(createOrgHealthFeature());
     registry.register(createCodeCoverageFeature());

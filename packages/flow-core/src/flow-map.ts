@@ -3,11 +3,14 @@
 // next run, and whether each flow has Flow tests and element coverage.
 // Pure shaping over Tooling API records the caller has already fetched.
 
+import { compareTriggerOrder, findOrderIssues, readTriggerOrder } from './trigger-order.js';
 import type { RawFlowMetadata } from './normalize.js';
 import { FREQUENCY, parseSchedule, type FlowRecord, type ParsedSchedule } from './scheduled-calc.js';
 
 export interface FlowMapCandidate {
   developerName: string;
+  /** The flow's full API name (`namespace__Name`), which breaks ties. Defaults to `developerName`. */
+  apiName?: string;
   label: string;
   flowDefinitionId?: string | null;
   /** Id of the active Flow version, which is what coverage rows point at. */
@@ -146,6 +149,8 @@ export interface FlowMapTests {
 
 export interface FlowMapGroupFlow {
   developerName: string;
+  /** The full API name, with the namespace. */
+  apiName: string;
   label: string;
   event: string | null;
   triggerOrder: number | null;
@@ -159,12 +164,14 @@ export interface FlowMapGroup {
   objectApiName: string;
   timing: FlowMapTiming;
   flows: FlowMapGroupFlow[];
+  /** API names, as in `duplicateOrders`. */
   unsetOrder: string[];
   duplicateOrders: Array<{ triggerOrder: number; flows: string[] }>;
 }
 
 export interface FlowMapScheduled {
   developerName: string;
+  apiName: string;
   label: string;
   objectApiName: string | null;
   frequency: string | null;
@@ -183,6 +190,7 @@ export interface FlowMapScheduled {
 
 export interface FlowMapFlow {
   developerName: string;
+  apiName: string;
   label: string;
   processType: string | null;
   trigger: 'Record' | 'Scheduled' | 'PlatformEvent' | 'None' | 'Other';
@@ -223,11 +231,6 @@ function triggerKind(meta: RawFlowMetadata): FlowMapFlow['trigger'] {
   if (t === 'Scheduled') return 'Scheduled';
   if (t === 'PlatformEvent') return 'PlatformEvent';
   return 'Other';
-}
-
-function triggerOrderOf(meta: RawFlowMetadata): number | null {
-  const raw = (meta as { triggerOrder?: unknown }).triggerOrder;
-  return typeof raw === 'number' && Number.isFinite(raw) ? raw : null;
 }
 
 function pad(n: number): string {
@@ -444,14 +447,7 @@ function everyTestPlaced(data: FlowMapTestData): boolean {
   return unresolved.every((n) => placed.has(n));
 }
 
-function compareOrder(a: FlowMapGroupFlow, b: FlowMapGroupFlow): number {
-  if (a.triggerOrder !== null && b.triggerOrder !== null && a.triggerOrder !== b.triggerOrder) {
-    return a.triggerOrder - b.triggerOrder;
-  }
-  if (a.triggerOrder === null && b.triggerOrder !== null) return 1;
-  if (a.triggerOrder !== null && b.triggerOrder === null) return -1;
-  return a.developerName.localeCompare(b.developerName);
-}
+const apiNameOf = (c: FlowMapCandidate): string => c.apiName ?? c.developerName;
 
 /**
  * Build the map. `testData` null means the test objects could not be read;
@@ -471,13 +467,14 @@ export function buildFlowMap(
   const flows: FlowMapFlow[] = candidates
     .map((c) => ({
       developerName: c.developerName,
+      apiName: apiNameOf(c),
       label: c.label,
       processType: str(c.metadata.processType),
       trigger: triggerKind(c.metadata),
       tests: testData ? testsFor(c, testData, activeVersionIds) : null,
     }))
-    .sort((a, b) => a.developerName.localeCompare(b.developerName));
-  const byName = new Map(flows.map((f) => [f.developerName, f]));
+    .sort((a, b) => a.apiName.localeCompare(b.apiName));
+  const byName = new Map(flows.map((f) => [f.apiName, f]));
   const hasTests = (n: string): boolean | null => {
     const t = byName.get(n)?.tests;
     return t ? t.count > 0 : null;
@@ -500,13 +497,14 @@ export function buildFlowMap(
       }
       group.flows.push({
         developerName: c.developerName,
+        apiName: apiNameOf(c),
         label: c.label,
         event: str(start?.recordTriggerType),
-        triggerOrder: triggerOrderOf(c.metadata),
+        triggerOrder: readTriggerOrder(c.metadata.triggerOrder).triggerOrder,
         orderIssue: null,
         scheduledPaths: Array.isArray(start?.scheduledPaths) ? start.scheduledPaths.length : 0,
-        hasTests: hasTests(c.developerName),
-        coveragePercent: coveragePercent(c.developerName),
+        hasTests: hasTests(apiNameOf(c)),
+        coveragePercent: coveragePercent(apiNameOf(c)),
       });
     } else if (kind === 'Scheduled') {
       const schedule = (start?.schedule ?? {}) as { frequency?: unknown; startDate?: unknown; startTime?: unknown };
@@ -514,6 +512,7 @@ export function buildFlowMap(
       const timeZone = str(options.orgTimeZone);
       scheduled.push({
         developerName: c.developerName,
+        apiName: apiNameOf(c),
         label: c.label,
         objectApiName: str(start?.object),
         frequency: str(schedule.frequency),
@@ -521,37 +520,33 @@ export function buildFlowMap(
         startTime: parsed ? `${pad(parsed.startTimeHours)}:${pad(parsed.startTimeMinutes)}` : null,
         timeZone,
         ...nextRunFor(parsed, str(schedule.startDate), timeZone, now),
-        hasTests: hasTests(c.developerName),
-        coveragePercent: coveragePercent(c.developerName),
+        hasTests: hasTests(apiNameOf(c)),
+        coveragePercent: coveragePercent(apiNameOf(c)),
       });
     }
   }
 
   const recordTriggered = [...groups.values()]
     .map((group) => {
-      group.flows.sort(compareOrder);
-      if (group.flows.length > 1) {
-        const byOrder = new Map<number, string[]>();
-        for (const f of group.flows) {
-          if (f.triggerOrder === null) {
-            group.unsetOrder.push(f.developerName);
-            f.orderIssue = 'unset';
-          } else {
-            byOrder.set(f.triggerOrder, [...(byOrder.get(f.triggerOrder) ?? []), f.developerName]);
-          }
+      const orderable = (f: FlowMapGroupFlow) => ({ name: f.apiName, triggerOrder: f.triggerOrder });
+      group.flows.sort((a, b) => compareTriggerOrder(orderable(a), orderable(b)));
+      const issues = findOrderIssues(group.flows.map(orderable));
+      const shared = new Map<number, string[]>();
+      group.flows.forEach((f, i) => {
+        // Every value here was read or is null, so no issue is 'unreadable'.
+        f.orderIssue = issues[i] as FlowMapGroupFlow['orderIssue'];
+        if (f.orderIssue === 'unset') group.unsetOrder.push(f.apiName);
+        if (f.orderIssue === 'duplicate') {
+          shared.set(f.triggerOrder!, [...(shared.get(f.triggerOrder!) ?? []), f.apiName]);
         }
-        for (const [triggerOrder, names] of byOrder) {
-          if (names.length < 2) continue;
-          group.duplicateOrders.push({ triggerOrder, flows: names });
-          for (const f of group.flows) if (names.includes(f.developerName)) f.orderIssue = 'duplicate';
-        }
-      }
+      });
+      for (const [triggerOrder, names] of shared) group.duplicateOrders.push({ triggerOrder, flows: names });
       return group;
     })
     .sort(
       (a, b) => a.objectApiName.localeCompare(b.objectApiName) || a.timing.localeCompare(b.timing),
     );
-  scheduled.sort((a, b) => a.developerName.localeCompare(b.developerName));
+  scheduled.sort((a, b) => a.apiName.localeCompare(b.apiName));
 
   const withTests = testData ? flows.filter((f) => (f.tests?.count ?? 0) > 0).length : null;
   return {

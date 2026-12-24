@@ -1,6 +1,6 @@
 # Privacy Policy — SFDT for Salesforce (`@sfdt/extension`)
 
-**Last updated: 2026-08-12**
+**Last updated: 2026-12-23**
 
 This Chrome extension is designed for Salesforce admins and developers. Its full source code is published in the public [`sfdt` repository on GitHub](https://github.com/scoobydrew83/sfdt) — you can verify every claim below against the code.
 
@@ -15,7 +15,8 @@ This Chrome extension is designed for Salesforce admins and developers. Its full
 - All network traffic the extension makes is to:
   - The Salesforce org you're already authenticated with (Tooling API and standard REST endpoints) — same origin you're already on.
   - `http://127.0.0.1:7654` — only when you've started the local `sfdt ui` server yourself. Never leaves your machine.
-  - A local Chrome native-messaging host (`com.sfdt.host`) — only when you've installed it via `sfdt extension install-host`. Never leaves your machine.
+
+  The published extension does not contact the sfdt CLI's deprecated Chrome native-messaging host (`com.sfdt.host`): it does not request the `nativeMessaging` permission. Only a custom build that adds `nativeMessaging` can use a host you installed, and that traffic never leaves your machine either.
 
 ---
 

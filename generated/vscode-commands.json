@@ -637,7 +637,7 @@
     {
       "id": "doctor-extension",
       "label": "Doctor: Browser-Extension Bridge",
-      "detail": "Check the Chrome extension stack: bridge, native host, feature flags, telemetry (expects `sfdt ui` to be running)",
+      "detail": "Check the Chrome extension stack: bridge, feature flags, telemetry (expects `sfdt ui` to be running)",
       "args": [
         "doctor",
         "--extension"
@@ -858,7 +858,7 @@
     {
       "id": "flow-conflicts",
       "label": "Conflicts",
-      "detail": "Find conflicting Flows per object",
+      "detail": "Flows on the same object and event, in trigger order",
       "args": [
         "flow",
         "conflicts"
@@ -1523,7 +1523,7 @@
     {
       "id": "extension-status",
       "label": "Status",
-      "detail": "Show native-host status",
+      "detail": "Show where the deprecated native messaging host is installed",
       "args": [
         "extension",
         "status"
@@ -1541,20 +1541,9 @@
       "group": null
     },
     {
-      "id": "extension-install-host",
-      "label": "Install Host",
-      "detail": "Register the native messaging host — append --extension-id <id>",
-      "args": [
-        "extension",
-        "install-host",
-        "--extension-id"
-      ],
-      "group": null
-    },
-    {
       "id": "extension-uninstall-host",
       "label": "Uninstall Host",
-      "detail": "Remove the native messaging host manifest",
+      "detail": "Remove the deprecated native messaging host from every browser",
       "args": [
         "extension",
         "uninstall-host"

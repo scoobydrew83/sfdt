@@ -57,6 +57,24 @@ describe('options page — layout', () => {
   });
 });
 
+describe('options page — bridge transport', () => {
+  it('V18: offers localhost transports only, and says the native host is deprecated', () => {
+    const values = [...SRC.matchAll(/^    \['([a-z]+)', '[^']+'\],$/gm)].map((m) => m[1]);
+    expect(values).toContain('auto');
+    expect(values).toContain('localhost');
+    expect(values).not.toContain('native');
+    expect(SRC).toMatch(/deprecated native messaging host/);
+  });
+
+  it('V18: no message tells the user to install the native messaging host', () => {
+    for (const rel of ['features/flow-deploy.ts', 'features/trigger-conflicts.ts']) {
+      const src = readFileSync(path.resolve(HERE, '..', rel), 'utf8');
+      expect(src, rel).not.toMatch(/install the native/);
+      expect(src, rel).toMatch(/sfdt is not running\. Start `sfdt ui`/);
+    }
+  });
+});
+
 describe('options page — feature list', () => {
   it('offers a filter over the feature rows', () => {
     // 47 rows is a list you hunt through, not one you scan.

@@ -61,7 +61,7 @@ User runs command → Load .sfdt/ config → Set SFDT_* env vars → Execute she
 | `sfdt compare [--source <alias\|local>] [--target <alias>]` | Diff two orgs or local vs org; `--output` writes package.xml |
 | `sfdt scan [--org <alias>] [--format json\|table]` | Full metadata inventory from an org |
 | `sfdt dependencies <name> [--gaps]` | What a component references / is referenced by (Tooling API + source parsing) |
-| `sfdt flow scan\|map\|conflicts [--org] [--json]` | Flow health analysis (`scan --fail-on <severity>` / `--min-score <0-100>` gate CI); map of trigger order, next runs and Flow tests; record-triggered flow collision detection |
+| `sfdt flow scan\|map\|conflicts [--org] [--json]` | Flow health analysis (`scan --fail-on <severity>` / `--min-score <0-100>` gate CI); map of trigger order, next runs and Flow tests; record-triggered flows that share object, timing and event, flagged when their trigger order is not fully set or could not be read |
 | `sfdt history [--type <t>] [--limit <n>] [--json]` | Recent run history from the local index |
 | `sfdt versions [--org <alias>] [--local-only] [--advise] [--json]` | API-version audit: local meta files (Apex/Flow/LWC/Aura) + org distributions vs the org max; `--advise` adds registry-grounded AI upgrade advice (`--target <ver>`, `--type apex\|flow\|lwc`) |
 | `sfdt pull` | Pull metadata from default org |

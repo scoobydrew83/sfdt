@@ -54,8 +54,8 @@ versions).
   path, because npm does not symlink the monorepo *root* package into `node_modules`. It
   declares `@sfdt/cli` as a `>=` dependency (not an exact pin) so the version-bump commit's
   `npm ci` never 404s on a not-yet-published version; the two always publish together.
-- **`@sfdt/host`** is launched by Chrome (not by the CLI), so it cannot discover a project from
-  its cwd — it reads a pointer file (`~/.config/sfdt-host.json`, written by
+- **`@sfdt/host`** (deprecated, see §7) is launched by Chrome (not by the CLI), so it cannot
+  discover a project from its cwd — it reads a pointer file (`~/.config/sfdt-host.json`, written by
   `sfdt extension install-host`) to find the project's `logs/` and `.sfdt/config.json`.
 - **`vscode/`** publishes to the Marketplace, which rejects scoped names — its manifest `name`
   is unscoped (`sfdt-devtools`), so root scripts select it by path (`-w vscode`), not by name.
@@ -150,7 +150,7 @@ commands (`manifest`, `pr-description`, smart deploy) don't shell out for type m
 logic runs in Node (CLI, host) and the browser (GUI, Chrome extension):
 
 - **Flow analysis & scoring** — `rules.ts`, `scorer.ts`, `flow-quality.ts`, plus
-  `subflow-graph.ts`, `trigger-conflicts.ts`, `scheduled-calc.ts`.
+  `subflow-graph.ts`, `trigger-conflicts.ts`, `trigger-order.ts`, `scheduled-calc.ts`.
 - **Bridge contract** — `bridge-contract.ts` defines the `SfdtRequest`/`SfdtResponse`
   discriminated union, the protocol version, and a validator (§7).
 - **Org release & health** — `org-release.ts`, `org-health-checks.ts`, `health-findings.ts`.
@@ -166,18 +166,25 @@ imports it lazily in server paths so `sfdt ui` can boot with a helpful error bef
 ## 7. Bridge and native host
 
 The Chrome extension needs local capabilities (drift, quality scoring with project context,
-deploys). Two transports serve one contract:
+deploys). The HTTP bridge is the supported transport. A second one, the native messaging host, is
+deprecated and goes away in a future release; until then both serve one contract:
 
 1. **HTTP bridge** — mounted at `/api/bridge/` by the GUI server (`src/lib/bridge/`):
    - `GET /api/bridge/ping` — CORS-only discovery probe; also delivers the kill-switch list.
    - `POST /api/bridge/exchange` — the request router. Requires a Bearer token and an allowed
      Origin. Payloads are validated by flow-core's contract validator before any handler runs;
      each envelope carries a `requestId` echoed back so concurrent calls pair up.
-2. **Native messaging host** (`host/`) — fallback when `sfdt ui` isn't running. Chrome launches
-   it via `chrome.runtime.connectNative('com.sfdt.host')`; messages are length-framed JSON per
-   Chrome's native-messaging protocol. Its dispatcher deliberately mirrors the HTTP one, so the
+2. **Native messaging host** (`host/`, deprecated) — in a custom build of the extension only (see
+   below), tried after localhost when a user installed one. Chrome launches it via
+   `chrome.runtime.connectNative('com.sfdt.host')`; messages are
+   length-framed JSON per Chrome's native-messaging protocol. Its dispatcher deliberately mirrors the HTTP one, so the
    extension is written against a single `SfdtRequest`/`SfdtResponse` contract regardless of
    transport.
+
+The published extension does not request Chrome's `nativeMessaging` permission, so the host is
+reachable only from a custom build that adds `nativeMessaging`. Nothing under `src/` depends on `host/` except
+`sfdt extension install-host`, which loads the installer when it runs: the status and removal code is in
+`src/lib/native-host.js`, so users can still remove a host after `host/` is gone.
 
 The contract is versioned (`protocolVersion`, currently 1.5 — see
 `generated/bridge-contract.json` for the authoritative kind list). Each kind declares
@@ -450,7 +457,7 @@ Publishing is **CI-first** (`.github/workflows/ci.yml`); humans merge, CI ships:
 |----------|---------|
 | GUI server | Binds localhost only; launch-token → CSRF-token handshake; origin guard; rate limits; constant-time token compares |
 | HTTP bridge | User-global bearer token (`~/.sfdt/bridge-token`, 0600); anchored-regex origin allowlist (Salesforce domains + `chrome-extension://`); payload validation + size caps before parsing; `deploy` and `rollback` run only when the bridge's target org is the org open in the browser (`orgId`, §7) |
-| Native host | **Read-only** — mutating kinds and `ai` are `nativeHost: false` in the contract; project access only via the explicit install-host pointer file |
+| Native host (deprecated) | **Read-only** — mutating kinds and `ai` are `nativeHost: false` in the contract; project access only via the explicit install-host pointer file |
 | GitHub Action | `args-json` input is spawned **with no shell** (a JSON argv array); the legacy `command` string is restricted to shell-neutral characters unless `allow-shell-command: true` is explicitly set |
 | MCP | Every mutating tool requires `confirmExecution: true`; enforced by tests, not convention. Path-shaped arguments (`file`, `manifest`, data-set `set`) are contained by `src/lib/safe-path.js` — the model supplies them, so the confirm gate is not the control |
 | `.sfdt/config.json` | **Untrusted input.** `sfdt init` gitignores only `*.local.json`, so `config.json` is committed and arrives with whatever repo was cloned. `loadConfig()` refuses settings **by capability, not by key name** — the first version enumerated five keys, so every new path-, URL- or privilege-shaped key shipped unguarded until someone remembered it. The classes: **privilege** (`ai.agent.enabled`/`allowWrite`), **destination** (non-loopback `ai.baseURL`; a channel's literal `webhookUrl`/`url`, `*Env` forms still allowed), **path** (every key in `PROJECT_PATH_CONFIG_KEYS`, contained to the project root by `isPathWithinRoot`). All overridable by `SFDT_ALLOW_UNSAFE_CONFIG=1`. The opt-in is an env var **by necessity**: an in-config flag would be set by the same attacker. See `src/lib/config-trust.js` |

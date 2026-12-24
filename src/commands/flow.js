@@ -2,6 +2,7 @@ import path from 'path';
 import fs from 'fs-extra';
 import chalk from 'chalk';
 import ora from 'ora';
+import { describeFlowOrder, describeGroupOrder } from '@sfdt/flow-core';
 import { loadConfig } from '../lib/config.js';
 import { resolveExitCode } from '../lib/exit-codes.js';
 import { emitJson, emitJsonError } from '../lib/output.js';
@@ -71,7 +72,7 @@ function testLabel(tests, hasTests) {
 
 function printFlowMap(output) {
   const { summary } = output;
-  const testsOf = new Map((output.flows ?? []).map((f) => [f.developerName, f.tests]));
+  const testsOf = new Map((output.flows ?? []).map((f) => [f.apiName, f.tests]));
   console.log(
     chalk.bold(
       `\n${summary.activeFlows} active flow(s) · ${summary.recordTriggeredGroups} record-triggered group(s) · ${summary.scheduledFlows} scheduled`,
@@ -85,7 +86,7 @@ function printFlowMap(output) {
       let issue = '';
       if (f.orderIssue === 'unset') issue = chalk.red(' no trigger order');
       if (f.orderIssue === 'duplicate') issue = chalk.red(' same trigger order as another flow');
-      console.log(`  ${order}  ${f.developerName} (${f.event ?? 'unknown event'})${issue}  ${testLabel(testsOf.get(f.developerName), f.hasTests)}`);
+      console.log(`  ${order}  ${f.apiName} (${f.event ?? 'unknown event'})${issue}  ${testLabel(testsOf.get(f.apiName), f.hasTests)}`);
     }
   }
   if (output.scheduled.length > 0) {
@@ -93,7 +94,7 @@ function printFlowMap(output) {
     for (const f of output.scheduled) {
       let next = f.nextRun ? `${f.nextRun}${f.timeZone ? ` (${f.timeZone})` : ''}` : chalk.dim('no further run');
       if (f.nextRunStatus === 'unknown') next = chalk.yellow('next run unknown');
-      console.log(`  ${f.label} · ${f.frequency ?? 'unknown'} · ${next}  ${testLabel(testsOf.get(f.developerName), f.hasTests)}`);
+      console.log(`  ${f.label} · ${f.frequency ?? 'unknown'} · ${next}  ${testLabel(testsOf.get(f.apiName), f.hasTests)}`);
     }
   }
   if (summary.testDataAvailable) {
@@ -101,6 +102,38 @@ function printFlowMap(output) {
   }
   if (output.errors.length > 0) {
     console.log(chalk.yellow(`\n${output.errors.length} read error(s); see the report's errors list`));
+  }
+}
+
+function entryCriteriaLabel(flow) {
+  if (flow.entryCriteriaSummary) return chalk.dim(flow.entryCriteriaSummary);
+  if (flow.entryCriteriaRead === false) return chalk.yellow('entry criteria not read');
+  return chalk.red('no entry criteria');
+}
+
+function printFlowConflicts(output) {
+  const unplaced = output.unplacedFlows ?? [];
+  if (output.totalGroups === 0) {
+    const scope = unplaced.length > 0 ? ' among the flows that could be read' : '';
+    console.log(chalk.dim(`No record-triggered conflicts detected${scope}.`));
+  }
+  for (const group of output.groups) {
+    console.log('');
+    console.log(chalk.bold(`${group.objectApiName} · ${group.triggerTiming} · ${group.triggerEvent}`));
+    for (const f of group.flows) {
+      const order = describeFlowOrder(f);
+      const shown = f.orderIssue ? chalk.yellow(order) : order;
+      const name = f.label === f.apiName ? f.label : `${f.label} (${f.apiName})`;
+      console.log(`  ${name.padEnd(40)} ${shown}  ${entryCriteriaLabel(f)}`);
+    }
+    console.log(`  ${(group.flagged ? chalk.yellow : chalk.dim)(describeGroupOrder(group))}`);
+  }
+  if (unplaced.length > 0) {
+    console.log(
+      chalk.yellow(
+        `\n${unplaced.length} flow(s) could not be compared, so a group may be missing one: ${unplaced.join(', ')}`,
+      ),
+    );
   }
 }
 
@@ -222,7 +255,7 @@ export function registerFlowCommand(program) {
 
   flow
     .command('conflicts')
-    .description('List record-triggered Flow groups that fire on the same object + timing + event')
+    .description('List record-triggered Flows that fire on the same object + timing + event, in trigger order')
     .option('--org <alias>', 'Org alias (defaults to config.defaultOrg)')
     .option('--output <file>', 'Write report to this path (default: logs/flow-conflicts-latest.json)')
     .option('--json', 'Emit the report to stdout instead of writing a file')
@@ -243,7 +276,7 @@ export function registerFlowCommand(program) {
         const output = await runFlowConflicts(orgAlias);
         
         spinner?.succeed(
-          `Found ${output.totalGroups} conflict group${output.totalGroups === 1 ? '' : 's'} across ${output.totalFlowsInConflicts} flows`,
+          `Found ${output.totalGroups} group${output.totalGroups === 1 ? '' : 's'} of overlapping flows, ${output.flaggedGroups} with trigger order not fully set or known`,
         );
 
         if (jsonMode) {
@@ -253,20 +286,7 @@ export function registerFlowCommand(program) {
         await fs.ensureDir(path.dirname(outPath));
         await fs.writeJson(outPath, output, { spaces: 2 });
         console.log(chalk.green(`\nReport written to ${outPath}`));
-        if (output.totalGroups === 0) {
-          console.log(chalk.dim('No record-triggered conflicts detected.'));
-        } else {
-          for (const group of output.groups) {
-            console.log('');
-            console.log(
-              chalk.bold(`${group.objectApiName} · ${group.triggerTiming} · ${group.triggerEvent}`),
-            );
-            for (const f of group.flows) {
-              const summary = f.entryCriteriaSummary ?? chalk.red('no entry criteria');
-              console.log(`  ${f.label.padEnd(40)} ${chalk.dim(summary)}`);
-            }
-          }
-        }
+        printFlowConflicts(output);
       } catch (err) {
         if (jsonMode) {
           emitJsonError(err);

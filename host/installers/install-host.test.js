@@ -60,13 +60,12 @@ vi.mock('execa', () => ({
   }),
 }));
 
+import { buildManifest, installNativeHost } from './install-host.js';
 import {
-  buildManifest,
-  installNativeHost,
   uninstallNativeHost,
   nativeHostStatus,
   manifestDirsForBrowser,
-} from './install-host.js';
+} from '../../src/lib/native-host.js';
 
 const VALID_EXTENSION_ID = 'abcdefghijklmnopabcdefghijklmnop'; // 32 lowercase a–p
 const HOST_PATH = '/Users/dev/sfdt/host/src/index.js';

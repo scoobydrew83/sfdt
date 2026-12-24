@@ -7,6 +7,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import {
   _triggerConflictsTestApi,
   createTriggerConflictsFeature,
+  type ConflictScan,
 } from '../features/trigger-conflicts.js';
 import {
   _subflowGraphTestApi,
@@ -16,8 +17,11 @@ import {
   _flowDeployTestApi,
   createFlowDeployFeature,
 } from '../features/flow-deploy.js';
-import { buildSubflowGraph, type FlowConflictGroup } from '@sfdt/flow-core';
-import { SalesforceApiClient, type MessageBus } from '../lib/salesforce-api.js';
+import {
+  buildSubflowGraph,
+  type OrderedConflictFlow,
+  type OrderedFlowConflictGroup,
+} from '@sfdt/flow-core';
 
 beforeEach(() => {
   document.body.replaceChildren();
@@ -35,93 +39,50 @@ async function confirmDeactivate(): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 0));
 }
 
-// A SalesforceApiClient whose messageBus plays the worker: it answers the
-// sfApiFetch route by routing on the SOQL `q` and returning response *text*
-// (never a sid), mirroring feature-smoke.test.ts. `route` returns the records
-// for a query, or throws to simulate a 4xx.
-function makeRoutedApi(route: (soql: string) => unknown[]): SalesforceApiClient {
-  const bus: MessageBus = {
-    sendMessage: (async (msg: { action?: string; query?: Record<string, string> }) => {
-      if (msg.action !== 'sfApiFetch') return { ok: true, sids: {} };
-      const soql = msg.query?.q ?? '';
-      let records: unknown[];
-      try {
-        records = route(soql);
-      } catch {
-        return {
-          ok: false,
-          errors: [{ baseUrl: 'https://x.my.salesforce.com', status: 400, errorText: 'bad request' }],
-        };
-      }
-      return {
-        ok: true,
-        status: 200,
-        bodyText: JSON.stringify({ size: records.length, done: true, records }),
-        contentType: 'application/json',
-        baseUrl: 'https://x.my.salesforce.com',
-      };
-    }) as unknown as MessageBus['sendMessage'],
-  };
-  return new SalesforceApiClient({
-    win: {
-      location: { hostname: 'x.lightning.force.com', origin: 'https://x.lightning.force.com', search: '' },
-    } as never,
-    messageBus: bus,
-  });
-}
-
 describe('extension/features/trigger-conflicts', () => {
   it('feature id is stable', () => {
     expect(createTriggerConflictsFeature().manifest.id).toBe('trigger-conflicts');
   });
 
-  it('buildConflictsModal renders the empty state when no groups are present', () => {
-    const { buildConflictsModal } = _triggerConflictsTestApi();
-    buildConflictsModal(document, []);
-    expect(document.querySelector('.sfdt-view-overlay')?.textContent).toContain(
-      'No record-triggered flows',
-    );
+  function render(groups: OrderedFlowConflictGroup[], extras: ConflictScan['extras'] = {}, actions = {}): HTMLElement {
+    const results = document.createElement('div');
+    document.body.appendChild(results);
+    _triggerConflictsTestApi().renderConflicts(document, results, { groups, extras, unplaced: [] }, actions);
+    return results;
+  }
+
+  const flow = (flowId: string, label: string, over: Partial<OrderedConflictFlow> = {}): OrderedConflictFlow => ({
+    flowId, label, entryCriteriaSummary: null, entryCriteriaRead: true, apiName: flowId,
+    triggerOrder: null, orderIssue: 'unset', scheduledPaths: 0, ...over,
+  });
+  const group = (...flows: OrderedConflictFlow[]): OrderedFlowConflictGroup => ({
+    objectApiName: 'Account', triggerTiming: 'AfterSave', triggerEvent: 'Create', flows, flagged: true,
   });
 
-  it('buildConflictsModal lists each group with object · timing · event', () => {
-    const { buildConflictsModal } = _triggerConflictsTestApi();
-    const groups: FlowConflictGroup[] = [
-      {
-        objectApiName: 'Account',
-        triggerTiming: 'AfterSave',
-        triggerEvent: 'Create',
-        flows: [
-          { flowId: 'A', label: 'Flow A', entryCriteriaSummary: '1 start filter configured' },
-          { flowId: 'B', label: 'Flow B', entryCriteriaSummary: null },
-        ],
-      },
-    ];
-    buildConflictsModal(document, groups);
-    const overlay = document.querySelector('.sfdt-view-overlay')!;
-    expect(overlay.textContent).toContain('Account · AfterSave · Create');
-    expect(overlay.textContent).toContain('Flow A');
-    expect(overlay.textContent).toContain('Flow B');
-    expect(overlay.textContent).toContain('no entry criteria');
+  it('renderConflicts shows the empty state when no groups are present', () => {
+    expect(render([]).textContent).toContain('No record-triggered flows');
   });
 
-  it('buildConflictsModal renders Activate/Deactivate buttons that fire the bridge callbacks', async () => {
-    const { buildConflictsModal } = _triggerConflictsTestApi();
+  it('renderConflicts lists each group with object · timing · event', () => {
+    const text = render([
+      group(flow('A', 'Flow A', { entryCriteriaSummary: '1 start filter configured' }), flow('B', 'Flow B')),
+    ]).textContent;
+    expect(text).toContain('Account · AfterSave · Create');
+    expect(text).toContain('Flow A');
+    expect(text).toContain('Flow B');
+    expect(text).toContain('no entry criteria');
+  });
+
+  it('renderConflicts renders Activate/Deactivate buttons that fire the bridge callbacks', async () => {
     const calls: Array<{ kind: string; flowApiName: string; toVersion?: number }> = [];
-    const groups: FlowConflictGroup[] = [
-      {
-        objectApiName: 'Account',
-        triggerTiming: 'AfterSave',
-        triggerEvent: 'Create',
-        flows: [{ flowId: 'My_Flow', label: 'My Flow', entryCriteriaSummary: null }],
-      },
-    ];
-    buildConflictsModal(document, groups, {
-      extras: { My_Flow: { latestVersionNumber: 3, active: true } },
-      onActivate: async (flowApiName, toVersion) => {
+    render([group(flow('ns__My_Flow', 'My Flow'))], {
+      ns__My_Flow: { developerName: 'My_Flow', latestVersionNumber: 3, active: true },
+    }, {
+      onActivate: async (flowApiName: string, toVersion: number) => {
         calls.push({ kind: 'activate', flowApiName, toVersion });
         return { ok: true };
       },
-      onDeactivate: async (flowApiName) => {
+      onDeactivate: async (flowApiName: string) => {
         calls.push({ kind: 'deactivate', flowApiName });
         return { ok: true };
       },
@@ -158,18 +119,10 @@ describe('extension/features/trigger-conflicts', () => {
     ]);
   });
 
-  it('buildConflictsModal surfaces bridge errors on the row without crashing', async () => {
-    const { buildConflictsModal } = _triggerConflictsTestApi();
-    const groups: FlowConflictGroup[] = [
-      {
-        objectApiName: 'Account',
-        triggerTiming: 'AfterSave',
-        triggerEvent: 'Create',
-        flows: [{ flowId: 'My_Flow', label: 'My Flow', entryCriteriaSummary: null }],
-      },
-    ];
-    buildConflictsModal(document, groups, {
-      extras: { My_Flow: { latestVersionNumber: 2, active: true } },
+  it('renderConflicts surfaces bridge errors on the row without crashing', async () => {
+    render([group(flow('My_Flow', 'My Flow'))], {
+      My_Flow: { developerName: 'My_Flow', latestVersionNumber: 2, active: true },
+    }, {
       onDeactivate: async () => ({ ok: false, error: 'sfdt offline' }),
     });
     const buttons = Array.from(document.querySelectorAll('button'));
@@ -202,39 +155,6 @@ describe('extension/features/trigger-conflicts', () => {
     expect(mk('SOME_OTHER_CODE')).toBe('raw error');
     // Missing code is treated as BRIDGE_OFFLINE.
     expect(mk(undefined)).toMatch(/sfdt is not running/);
-  });
-
-  it('fetchActiveFlows builds candidates+extras, skipping flows without metadata or that error', async () => {
-    const { fetchActiveFlows } = _triggerConflictsTestApi();
-    const api = makeRoutedApi((soql) => {
-      if (soql.includes('FROM FlowDefinition')) {
-        return [
-          { Id: '300A', DeveloperName: 'Has_Meta', ActiveVersionId: '301A', LatestVersion: { VersionNumber: 4 } },
-          { Id: '300B', DeveloperName: 'No_Meta', ActiveVersionId: '301B', LatestVersion: { VersionNumber: 2 } },
-          { Id: '300C', DeveloperName: 'Errors', ActiveVersionId: '301C', LatestVersion: null },
-        ];
-      }
-      // Per-flow Flow query, routed by the version id embedded in the WHERE clause.
-      if (soql.includes("'301A'")) return [{ Id: '301A', MasterLabel: 'Has Meta', Metadata: { start: {} } }];
-      if (soql.includes("'301B'")) return [{ Id: '301B', MasterLabel: 'No Meta' }]; // no Metadata → skipped
-      if (soql.includes("'301C'")) throw new Error('boom'); // per-flow read error → swallowed
-      return [];
-    });
-
-    const { candidates, extras } = await fetchActiveFlows(api);
-    expect(candidates).toHaveLength(1);
-    expect(candidates[0]).toMatchObject({ flowId: 'Has_Meta', label: 'Has Meta' });
-    expect(extras.Has_Meta).toEqual({ latestVersionNumber: 4, active: true });
-    expect(extras.No_Meta).toBeUndefined();
-    expect(extras.Errors).toBeUndefined();
-  });
-
-  it('fetchActiveFlows returns empty results when no flows are active', async () => {
-    const { fetchActiveFlows } = _triggerConflictsTestApi();
-    const api = makeRoutedApi((soql) => (soql.includes('FROM FlowDefinition') ? [] : []));
-    const { candidates, extras } = await fetchActiveFlows(api);
-    expect(candidates).toHaveLength(0);
-    expect(Object.keys(extras)).toHaveLength(0);
   });
 });
 

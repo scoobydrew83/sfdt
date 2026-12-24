@@ -135,7 +135,7 @@ export const COMMAND_GROUPS: CommandGroup[] = [
       { id: 'scan', label: 'Scan Inventory', detail: 'Fetch the org metadata inventory', args: ['scan'], refreshes: 'scan', icon: 'search' },
       { id: 'drift', label: 'Detect Drift', detail: 'Compare local source against the org', args: ['drift'], refreshes: 'drift', icon: 'git-compare' },
       { id: 'doctor', label: 'Doctor', detail: 'Diagnose the local environment: sf, node, git, sfdt config, AI provider and org reachability', args: ['doctor', '--core'], noOrg: true, icon: 'verified' },
-      { id: 'doctor-extension', label: 'Doctor: Browser-Extension Bridge', detail: 'Check the Chrome extension stack: bridge, native host, feature flags, telemetry (expects `sfdt ui` to be running)', args: ['doctor', '--extension'], noOrg: true, icon: 'plug' },
+      { id: 'doctor-extension', label: 'Doctor: Browser-Extension Bridge', detail: 'Check the Chrome extension stack: bridge, feature flags, telemetry (expects `sfdt ui` to be running)', args: ['doctor', '--extension'], noOrg: true, icon: 'plug' },
     ],
   },
   {
@@ -178,7 +178,7 @@ export const COMMAND_GROUPS: CommandGroup[] = [
         id: 'flow', label: 'Flow Analysis', detail: 'Analyze Flows', icon: 'type-hierarchy',
         children: [
           { id: 'flow-scan', label: 'Scan', detail: 'Score Flow health', args: ['flow', 'scan'] },
-          { id: 'flow-conflicts', label: 'Conflicts', detail: 'Find conflicting Flows per object', args: ['flow', 'conflicts'] },
+          { id: 'flow-conflicts', label: 'Conflicts', detail: 'Flows on the same object and event, in trigger order', args: ['flow', 'conflicts'] },
         ],
       },
     ],
@@ -319,12 +319,11 @@ export const COMMAND_GROUPS: CommandGroup[] = [
       { id: 'dashboard', label: 'Open Dashboard', detail: 'Open the embedded sfdt dashboard', action: 'dashboard', icon: 'dashboard', docsUrl: 'https://sfdt.dev/cli/dashboard' },
       { id: 'mcp', label: 'Start MCP Server', detail: 'Start the stdio MCP server', args: ['mcp', 'start'], icon: 'server-process', docsUrl: 'https://sfdt.dev/cli/mcp' },
       {
-        id: 'extension', label: 'Browser Extension', detail: 'Native messaging host & telemetry', icon: 'extensions',
+        id: 'extension', label: 'Browser Extension', detail: 'Telemetry, and removal of the deprecated native messaging host', icon: 'extensions',
         children: [
-          { id: 'extension-status', label: 'Status', detail: 'Show native-host status', args: ['extension', 'status'] },
+          { id: 'extension-status', label: 'Status', detail: 'Show where the deprecated native messaging host is installed', args: ['extension', 'status'] },
           { id: 'extension-stats', label: 'Stats', detail: 'Show extension telemetry', args: ['extension', 'stats'] },
-          { id: 'extension-install-host', label: 'Install Host', detail: 'Register the native messaging host — append --extension-id <id>', args: ['extension', 'install-host', '--extension-id'], argsIncomplete: true, noOrg: true },
-          { id: 'extension-uninstall-host', label: 'Uninstall Host', detail: 'Remove the native messaging host manifest', args: ['extension', 'uninstall-host'], noOrg: true },
+          { id: 'extension-uninstall-host', label: 'Uninstall Host', detail: 'Remove the deprecated native messaging host from every browser', args: ['extension', 'uninstall-host'], noOrg: true },
         ],
       },
       {

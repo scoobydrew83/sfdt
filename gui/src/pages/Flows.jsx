@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { describeFlowOrder, describeGroupOrder } from '@sfdt/flow-core';
 import { api } from '../api.js';
 import EmptyState from '../components/EmptyState.jsx';
 import StatCard from '../components/StatCard.jsx';
@@ -271,15 +272,28 @@ export default function FlowsPage() {
                 />
               ) : (
                 <div>
-                  <div className="stats-grid mb-4" style={{ gridTemplateColumns: 'repeat(2, 1fr)' }}>
-                    <StatCard label="Conflict Groups" value={conflictsData.totalGroups} accent="orange" />
-                    <StatCard label="Flows in Conflicts" value={conflictsData.totalFlowsInConflicts} accent="brand" />
+                  <div className="stats-grid mb-4" style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}>
+                    <StatCard label="Groups of overlapping flows" value={conflictsData.totalGroups} accent="brand" />
+                    <StatCard label="Trigger order not fully set or known" value={conflictsData.flaggedGroups ?? '-'} accent="orange" />
+                    <StatCard label="Flows in groups" value={conflictsData.totalFlowsInConflicts} accent="brand" />
                   </div>
 
-                  {conflictsData.groups.length === 0 ? (
-                    <div className="card" style={{ padding: 24, textAlign: 'center', color: 'var(--status-identical-fg)' }}>
-                      ✓ No record-triggered overlaps detected. All trigger events are isolated.
+                  {conflictsData.unplacedFlows?.length > 0 && (
+                    <div className="card mb-4" style={{ padding: 16, color: 'var(--status-conflict-fg)' }}>
+                      Could not be compared, so a group may be missing one: {conflictsData.unplacedFlows.join(', ')}
                     </div>
+                  )}
+
+                  {conflictsData.groups.length === 0 ? (
+                    conflictsData.unplacedFlows?.length > 0 ? (
+                      <div className="card" style={{ padding: 24, textAlign: 'center' }}>
+                        No overlaps among the flows that could be read.
+                      </div>
+                    ) : (
+                      <div className="card" style={{ padding: 24, textAlign: 'center', color: 'var(--status-identical-fg)' }}>
+                        ✓ No record-triggered overlaps detected. All trigger events are isolated.
+                      </div>
+                    )
                   ) : (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
                       {conflictsData.groups.map((group, gIdx) => (
@@ -290,6 +304,11 @@ export default function FlowsPage() {
                             </div>
                           </div>
                           <div className="card-body" style={{ padding: 0 }}>
+                            <div style={{ padding: '10px 16px', fontSize: 12, color: group.flagged ? 'var(--status-conflict-fg)' : 'var(--fg-muted)' }}>
+                              {group.flagged === undefined
+                                ? 'This report was saved before trigger order was read. Run the analysis again to see the order.'
+                                : describeGroupOrder(group)}
+                            </div>
                             <table className="table" style={{ margin: 0 }}>
                               <thead>
                                 <tr>
@@ -300,26 +319,17 @@ export default function FlowsPage() {
                               </thead>
                               <tbody>
                                 {group.flows.map((flow, fIdx) => {
-                                  const hasTriggerOrder = flow.triggerOrder != null;
                                   return (
                                     <tr key={fIdx}>
                                       <td>
                                         <div style={{ fontWeight: 600 }}>{flow.label}</div>
                                         <div style={{ fontSize: 10, color: 'var(--fg-muted)', fontFamily: 'var(--font-mono)' }}>{flow.flowId}</div>
                                       </td>
-                                      <td>
-                                        {hasTriggerOrder ? (
-                                          <span style={{ color: 'var(--status-identical-fg)', fontWeight: 600 }}>
-                                            {flow.triggerOrder}
-                                          </span>
-                                        ) : (
-                                          <span style={{ color: 'var(--status-conflict-fg)', background: 'var(--status-conflict-bg)', padding: '2px 6px', borderRadius: 4, fontSize: 10, fontWeight: 'bold' }}>
-                                            Missing Order Flag
-                                          </span>
-                                        )}
+                                      <td style={{ color: flow.orderIssue ? 'var(--status-conflict-fg)' : undefined }}>
+                                        {group.flagged === undefined ? 'Not in this report' : describeFlowOrder(flow)}
                                       </td>
                                       <td style={{ fontSize: 11, color: 'var(--fg-muted)' }}>
-                                        {flow.entryCriteriaSummary ?? <span style={{ fontStyle: 'italic', color: 'var(--status-conflict-fg)' }}>no entry criteria</span>}
+                                        {flow.entryCriteriaSummary ?? <span style={{ fontStyle: 'italic', color: 'var(--status-conflict-fg)' }}>{flow.entryCriteriaRead === false ? 'entry criteria not read' : 'no entry criteria'}</span>}
                                       </td>
                                     </tr>
                                   );

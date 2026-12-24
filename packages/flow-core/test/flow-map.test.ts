@@ -141,6 +141,43 @@ describe('G19: flow map', () => {
     expect(map.summary).toMatchObject({ recordTriggeredGroups: 4, groupsWithUnsetOrder: 1, groupsWithDuplicateOrder: 1 });
   });
 
+  it('U096: the map lists flows without a value between 1,000 and 1,001, as Salesforce runs them', () => {
+    const flows = [
+      recordFlow('Late', 'Lead', 'RecordAfterSave', 'Create', 1500),
+      recordFlow('No_Order', 'Lead', 'RecordAfterSave', 'Create', null),
+      recordFlow('Early', 'Lead', 'RecordAfterSave', 'Create', 1000),
+    ];
+    const group = buildFlowMap(flows, null).recordTriggered[0]!;
+    expect(group.flows.map((f) => f.developerName)).toEqual(['Early', 'No_Order', 'Late']);
+  });
+
+  it('U096: ties and names in the map use the full API name, with the namespace', () => {
+    const managed = (ns: string, name: string, triggerOrder: number | null): FlowMapCandidate => ({
+      ...recordFlow(name, 'Lead', 'RecordAfterSave', 'Create', triggerOrder),
+      apiName: `${ns}__${name}`,
+      flowDefinitionId: `300_DEF_${ns}`,
+    });
+    const built = buildFlowMap(
+      [
+        managed('zz', 'Aaa', 10),
+        recordFlow('Mid', 'Lead', 'RecordAfterSave', 'Create', 10),
+        managed('bb', 'Sync', null),
+        managed('aa', 'Sync', null),
+      ],
+      {
+        tests: [],
+        results: [{ FlowDefinitionId: '300_DEF_bb', FlowTest: { DeveloperName: 'T' }, Result: 'Pass', TestStartDateTime: '2026-12-01T10:00:00.000+0000' }],
+      },
+    );
+    const group = built.recordTriggered[0]!;
+    expect(group.flows.map((f) => f.apiName)).toEqual(['Mid', 'zz__Aaa', 'aa__Sync', 'bb__Sync']);
+    expect(group.duplicateOrders).toEqual([{ triggerOrder: 10, flows: ['Mid', 'zz__Aaa'] }]);
+    expect(group.unsetOrder).toEqual(['aa__Sync', 'bb__Sync']);
+    // Two flows with one DeveloperName keep their own test data.
+    expect(group.flows.map((f) => f.hasTests)).toEqual([false, false, false, true]);
+    expect(built.flows.map((f) => f.apiName)).toEqual(['aa__Sync', 'bb__Sync', 'Mid', 'zz__Aaa']);
+  });
+
   it('G19: lists schedule-triggered flows with their next run in the org time zone', () => {
     expect(map.scheduled).toEqual([
       expect.objectContaining({

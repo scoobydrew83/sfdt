@@ -12,7 +12,7 @@ vi.mock('../../src/lib/config.js', () => ({
   getConfigDir: vi.fn(),
 }));
 
-vi.mock('../../host/installers/install-host.js', () => ({
+vi.mock('../../src/lib/native-host.js', () => ({
   nativeHostStatus: vi.fn(),
 }));
 
@@ -22,7 +22,7 @@ vi.mock('../../src/lib/doctor-runner.js', () => ({
 
 import fs from 'fs-extra';
 import { getConfigDir } from '../../src/lib/config.js';
-import { nativeHostStatus } from '../../host/installers/install-host.js';
+import { nativeHostStatus } from '../../src/lib/native-host.js';
 import { runCoreDoctor } from '../../src/lib/doctor-runner.js';
 import {
   registerDoctorCommand,
@@ -85,7 +85,7 @@ describe('runExtensionDoctor', () => {
     expect(ok).toBe(false);
   });
 
-  it('warns (not fails) when no native host is installed', async () => {
+  it('U185: says nothing about the native host when none is installed', async () => {
     nativeHostStatus.mockResolvedValue({
       platform: 'darwin',
       browsers: [{ browser: 'chrome', installed: false }],
@@ -94,8 +94,8 @@ describe('runExtensionDoctor', () => {
       port: 7654,
       fetchImpl: mockFetchOk({ ok: true, data: {} }),
     });
-    const host = results.find((r) => r.name === 'native messaging host');
-    expect(host.status).toBe('warn');
+    expect(results.map((r) => r.name)).toEqual(['sfdt ui bridge', 'feature-flags.json', 'telemetry-snapshot.json']);
+    expect(JSON.stringify(results)).not.toMatch(/install-host|native/);
   });
 
   it('passes when feature-flags.json is absent (default state)', async () => {
@@ -166,29 +166,32 @@ describe('runExtensionDoctor', () => {
     expect(ff.detail).toContain('canvas-search');
   });
 
-  it('warns when nativeHostStatus throws', async () => {
+  it('U185: a native host that cannot be queried is not a finding', async () => {
     nativeHostStatus.mockRejectedValue(new Error('registry error'));
-    const { results } = await runExtensionDoctor({
+    const { results, ok } = await runExtensionDoctor({
+      port: 7654,
+      fetchImpl: mockFetchOk({ ok: true, data: {} }),
+    });
+    expect(results.find((r) => r.name === 'native messaging host')).toBeUndefined();
+    expect(ok).toBe(true);
+  });
+
+  it('U185: an installed native host is a warning that says it is deprecated and how to remove it', async () => {
+    nativeHostStatus.mockResolvedValue({
+      platform: 'darwin',
+      browsers: [{ browser: 'chrome', installed: true }, { browser: 'edge', installed: false }],
+    });
+    const { results, ok } = await runExtensionDoctor({
       port: 7654,
       fetchImpl: mockFetchOk({ ok: true, data: {} }),
     });
     const host = results.find((r) => r.name === 'native messaging host');
     expect(host.status).toBe('warn');
-    expect(host.detail).toContain('registry error');
-  });
-
-  it('passes the native host check when at least one browser has it installed', async () => {
-    nativeHostStatus.mockResolvedValue({
-      platform: 'darwin',
-      browsers: [{ browser: 'chrome', installed: true }, { browser: 'edge', installed: false }],
-    });
-    const { results } = await runExtensionDoctor({
-      port: 7654,
-      fetchImpl: mockFetchOk({ ok: true, data: {} }),
-    });
-    const host = results.find((r) => r.name === 'native messaging host');
-    expect(host.status).toBe('ok');
-    expect(host.detail).toContain('chrome');
+    expect(host.detail).toMatch(/Installed for chrome/);
+    expect(host.detail).toMatch(/deprecated/);
+    expect(host.detail).toMatch(/`sfdt extension uninstall-host`/);
+    expect(host.detail).not.toContain('edge');
+    expect(ok).toBe(true);
   });
 
   it('fails the bridge check on a non-2xx HTTP status', async () => {
@@ -256,7 +259,7 @@ describe('sfdt doctor command wiring', () => {
     const parsed = JSON.parse(out);
     expect(parsed.status).toBe(0);
     expect(parsed.result.ok).toBe(true);
-    expect(parsed.result.results).toHaveLength(4);
+    expect(parsed.result.results).toHaveLength(3);
     expect(parsed.result.results.map((r) => r.name)).toContain('sfdt ui bridge');
     writeSpy.mockRestore();
   });

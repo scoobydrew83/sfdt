@@ -5,11 +5,11 @@
     "mutatingCommands": 23
   },
   "chrome": {
-    "registeredFeatures": 49,
-    "displayTools": 43,
+    "registeredFeatures": 48,
+    "displayTools": 42,
     "workspaceTools": 25,
     "bridgeRequired": 7,
-    "standalone": 42,
+    "standalone": 41,
     "syntheticMenuItems": 1
   },
   "gui": {
@@ -17,7 +17,7 @@
   },
   "vscode": {
     "contributedCommands": 32,
-    "cliCatalogEntries": 137
+    "cliCatalogEntries": 136
   },
   "mcp": {
     "tools": 59,

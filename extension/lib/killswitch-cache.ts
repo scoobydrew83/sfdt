@@ -7,6 +7,7 @@
 // (pre-stamping writes, manual tampering) are treated as stale too: their
 // age is unknowable, and the next successful ping rewrites a stamped record.
 
+import { expandFeatureAliases } from './feature-aliases.js';
 import { storageGet, storageSet } from './storage.js';
 
 const STORAGE_KEY = 'sfdt.killswitch.cache';
@@ -24,7 +25,7 @@ export async function readKillSwitchCache(now: number = Date.now()): Promise<rea
   if (!raw || !Array.isArray(raw.disabled)) return [];
   // Stale or un-stamped → behave exactly as if no cache existed.
   if (typeof raw.ts !== 'number' || now - raw.ts > KILL_SWITCH_CACHE_MAX_AGE_MS) return [];
-  return raw.disabled.filter((v) => typeof v === 'string' && v.length > 0);
+  return expandFeatureAliases(raw.disabled.filter((v) => typeof v === 'string' && v.length > 0));
 }
 
 export async function writeKillSwitchCache(disabled: readonly string[]): Promise<void> {

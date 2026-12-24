@@ -117,8 +117,8 @@ export function _clearFeatureDefaultForTests(featureId: string): void {
  *   can only explain how to start one.
  *
  * NOT listed: ai-assistant (metadata clean/summarise/copy works in-browser;
- * only the optional AI run uses the bridge) and trigger-conflicts (detection is
- * a live Tooling query; only the rollback action uses the bridge).
+ * only the optional AI run uses the bridge) and trigger-conflicts (both
+ * views are live org queries; only Activate and Deactivate use the bridge).
  */
 export const BRIDGE_REQUIRED: ReadonlySet<string> = new Set([
   'flow-deploy',

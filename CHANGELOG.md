@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Deprecated
 
+- **The Chrome native messaging host and `sfdt extension install-host`** (V18, V22, DEC-09) are
+  deprecated and will be removed in a future release. `sfdt ui` on localhost is the supported way for
+  the Chrome extension to reach sfdt. Nothing is removed yet: `install-host` still works and prints one
+  deprecation notice on stderr (and a warning in the `--json` envelope). Only a custom build of the
+  extension with Chrome's `nativeMessaging` permission can use an installed host, and it still can; the
+  published extension does not request that permission. `sfdt extension status` and `uninstall-host`
+  stay available after the removal; they no longer depend on the host's own code. The install banner
+  and `sfdt doctor` no longer recommend the host.
 - **`sfdt skills export --target cursor | codex | windsurf`** (U168) are deprecated aliases of the
   new `--target agents`. They still work: each writes the `agents` layout and prints one deprecation
   line on stderr (and a warning in the `--json` envelope). Use `--target agents`.
@@ -23,6 +31,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Chrome extension: Flow Trigger Explorer Enhancer is now a view of Trigger Conflicts** (V17). A
+  `sfdt feature-flags` entry for the old id `flow-trigger-explorer-enhancer` switches off
+  `trigger-conflicts` for one minor release.
+- **`sfdt doctor` mentions the native messaging host only when one is installed** (U185). It then
+  warns that the host is deprecated and says how to remove it; before, it warned when none was installed
+  and recommended installing one. With no host installed the extension group has three checks, so a
+  consumer of `doctor --json` no longer finds a `native messaging host` entry.
+- **`sfdt flow conflicts` reads trigger order** (U096, U149). Each group lists its flows in the
+  sequence Salesforce documents (1 to 1,000, then flows without a value, then 1,001 to 2,000, ties by
+  API name) and is flagged only when a flow has no order of its own there: none set, a shared value, an
+  order or paths that could not be read, only scheduled or asynchronous paths, or a before-delete flow
+  (Salesforce documents no order for those). Groups whose flows all have their own value and are known
+  to have an immediate path are still listed, but not flagged. The JSON report
+  gains `flaggedGroups`, `unplacedFlows` and, per group, `flagged`; each flow gains `apiName`,
+  `triggerOrder`, `orderIssue`, `scheduledPaths` and `entryCriteriaRead`. `totalGroups` and
+  `totalFlowsInConflicts` still count every overlap. A flow whose definition the org does not return
+  (typically from a managed package) used to be dropped silently; it is now listed in `errors` and
+  compared from its `FlowDefinitionView` row. The dashboard's Flows page shows the same: it marked
+  every flow "Missing Order Flag" before, whatever its order. `@sfdt/flow-core` holds the one
+  implementation; its existing types are unchanged. Three things follow from what the org can tell:
+  - An after-save flow whose definition was not read keeps its group flagged (`scheduledPaths: null`,
+    and `orderIssue: "pathsUnread"` when it has a value of its own): it may have only scheduled or
+    asynchronous paths, on which trigger order has no direct effect. The report says to check it in
+    Salesforce's Flow Trigger Explorer. A before-save flow cannot have such paths, so an unread one
+    does not flag its group for that reason.
+  - Flows are grouped by the API name of their object, never by its label. A flow whose object the org
+    does not name is in `unplacedFlows` when it may share a trigger with another flow.
+  - `flowId`, `apiName` and `unplacedFlows` hold the full API name, so the `flowId` of a flow with a
+    namespace changes from `Name` to `ns__Name`. `errors` entries for a flow gain `apiName`.
+- **`sfdt flow map` lists flows without a trigger order between 1,000 and 1,001** (U096), where
+  Salesforce runs them. They were listed after every flow with a value. Ties and names use the full API
+  name, with the namespace: each flow gains `apiName`, and `unsetOrder` and `duplicateOrders` list it.
 - **A successful bridge `deploy` no longer forwards the raw `sf` output.** The response's
   `data.stdout` carried the first 4000 characters of `sf project deploy start --json`, which
   include the instance URL, the deploying user's record id and absolute local paths. After a

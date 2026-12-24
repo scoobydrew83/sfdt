@@ -1117,7 +1117,7 @@ describe('only ui/panels.ts builds the Salesforce error panel', () => {
       'features/ai-assistant.ts',
       'features/field-impact.ts',
       'features/flow-quality.ts',
-      'features/flow-trigger-explorer-enhancer.ts',
+      'features/trigger-conflicts.ts',
       'features/bridge-tools.ts',
       'features/code-coverage.ts',
       'features/org-limits.ts',

@@ -1,31 +1,23 @@
 /**
- * Regression guard for the host/installers/install-host.js import path used
- * by src/commands/extension.js and src/commands/doctor.js.
+ * Regression guard for host/installers/install-host.js, which
+ * src/lib/native-host.js loads only when `sfdt extension install-host` runs.
  *
- * Both commands import via a workspace-relative path:
+ * If the file were renamed, moved, or left out of the published tarball's
+ * `files` array, that command would fail on a fresh global install, and the
+ * unit tests would not catch it because they mock the module. This test
+ * deliberately does NOT mock.
  *
- *   import { ... } from '../../host/installers/install-host.js';
- *
- * If the file were ever renamed, moved, or accidentally excluded from the
- * published tarball's `files` array, every `sfdt extension *` and
- * `sfdt doctor --extension` invocation would throw ERR_MODULE_NOT_FOUND on
- * a fresh global install — and no existing unit test catches this because
- * they all `vi.mock('.../install-host.js')`.
- *
- * This test deliberately does NOT mock. It imports the module the same way
- * the production commands do and asserts the public surface is intact.
+ * It goes away together with host/ (test/lib/native-host-absent.test.js covers
+ * the CLI without it).
  */
 
 import { describe, it, expect } from 'vitest';
+import { installNativeHost } from '../../src/lib/native-host.js';
 
-describe('host/installers/install-host.js resolves from src/commands/', () => {
-  it('exports installNativeHost, uninstallNativeHost, and nativeHostStatus', async () => {
-    // Use the same relative-from-src/commands path the production code uses
-    // (resolved against this test file's location).
-    const mod = await import('../../host/installers/install-host.js');
-    expect(typeof mod.installNativeHost).toBe('function');
-    expect(typeof mod.uninstallNativeHost).toBe('function');
-    expect(typeof mod.nativeHostStatus).toBe('function');
+describe('host/installers/install-host.js, while host/ ships', () => {
+  it('V22: is reached through src/lib/native-host.js', async () => {
+    // The installer's own answer to a missing id: nothing is written.
+    expect(await installNativeHost({})).toEqual({ ok: false, error: 'extensionId is required' });
   });
 
   it('is included in @sfdt/cli published files', async () => {
@@ -33,7 +25,7 @@ describe('host/installers/install-host.js resolves from src/commands/', () => {
       with: { type: 'json' },
     });
     expect(rootPkg.files).toEqual(
-      expect.arrayContaining(['host/installers/', 'host/src/', 'host/package.json']),
+      expect.arrayContaining(['host/installers/', 'host/manifests/', 'host/src/', 'host/package.json']),
     );
   });
 });

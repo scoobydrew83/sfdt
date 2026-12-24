@@ -11,7 +11,8 @@
  *
  * Why this exists: the extension's primary transport is HTTP to the running
  * `sfdt ui` server on http://127.0.0.1:7654. When that server is not running,
- * this host is the fallback: the extension launches it via
+ * this host is the fallback for a custom build with the `nativeMessaging`
+ * permission (the published extension does not have it): it launches the host via
  * `chrome.runtime.connectNative('com.sfdt.host')`, sends a framed SfdtRequest,
  * and waits for the framed SfdtResponse.
  *
@@ -202,9 +203,8 @@ function setupStdinReader(onMessage) {
 // ─── CLI + project helpers ──────────────────────────────────────────────────
 
 const NO_PROJECT_MSG =
-  'The native host has no Salesforce project configured. Run ' +
-  '`sfdt extension install-host --extension-id <id>` from your project (or set ' +
-  'SFDT_PROJECT_ROOT) so the host can read logs/ and .sfdt/config.json.';
+  'The native host (deprecated) has no Salesforce project configured. Run `sfdt ui` in your ' +
+  'project and pair the extension with it, or set SFDT_PROJECT_ROOT for the host.';
 
 /**
  * Resolve the target project for read-only kinds: the host config file written

@@ -4,6 +4,37 @@ All notable changes to `@sfdt/extension` are documented here. Format follows [Ke
 
 ## [Unreleased]
 
+### Changed
+
+- **Flow Trigger Explorer Enhancer is now part of Trigger Conflicts** (V17). Trigger Conflicts opens on
+  "All triggered flows", the cross-object list, from one query and without `sfdt ui`; it now also shows
+  each flow's trigger order. "Conflicts" is the second view and reads only the flows that share an
+  object, timing and event. The old feature id `flow-trigger-explorer-enhancer` still counts for one
+  minor release, in saved options and in the kill-switch file. When the old and the new id disagree,
+  the tool is off.
+- **Conflicts reads each flow's trigger order** (U096, U149). A group lists its flows in the sequence
+  Salesforce documents and is flagged only when a flow has no order of its own there: none set, a value
+  shared with another flow, an order or paths that could not be read, only scheduled or asynchronous
+  paths, or a before-delete flow. The panel no longer says that the
+  order is never guaranteed. A flow whose definition the org does not return, such as one from a
+  managed package, is listed from its `FlowDefinitionView` record instead of being left out. That
+  record does not say whether an after-save flow has only scheduled or asynchronous paths, so its group
+  stays flagged and says to check the flow in Salesforce's Flow Trigger Explorer. A before-save flow
+  cannot have such paths, so an unread one does not flag its group for that reason. Flows are
+  grouped by the API name of their object, not its label, and named by their full API name; one
+  whose object the org does not name is listed as not compared when it may share a trigger with
+  another flow.
+
+### Deprecated
+
+- **The native messaging host as a way to reach sfdt** (V18). `sfdt ui` on localhost is the supported
+  connection; the host will be removed in a future release. "Native messaging host only" is no longer
+  offered under Options → Preferred transport, and a stored one is read as **Auto**. The published
+  extension cannot use a host, because it does not request Chrome's `nativeMessaging` permission. In a
+  custom build that has `nativeMessaging`, an installed host stays usable until the removal: Auto now
+  also tries it when `sfdt ui` has not been paired or refuses the token, not only when it is not
+  running. Error messages no longer suggest installing it.
+
 ### Fixed
 
 - **The release badge says "Preview" only for orgs that can run a preview** (U119): sandboxes,

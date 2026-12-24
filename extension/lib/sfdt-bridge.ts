@@ -2,12 +2,20 @@
 // same SfdtResponse error shape — callers branch on response.code, not on
 // which transport was used.
 //   localhost → HTTP only
+//   auto      → localhost, then an installed native messaging host when
+//               `sfdt ui` is not running or does not accept this client
 //   native    → native messaging host only
-//   auto      → race both, fastest success wins (1s timeout)
 //
 // One exception to all three: a request that changes an org (deploy,
 // rollback) takes a single path, whatever the setting — see sendOrgBound.
+//
+// The native messaging host is deprecated: `sfdt ui` on localhost is the
+// supported bridge. Chrome offers `connectNative` only to a build with the
+// `nativeMessaging` permission, which the published extension does not have, so
+// there every setting means localhost only. A stored 'native' setting loads as
+// 'auto' (lib/settings.ts).
 
+import { expandFeatureAliases } from './feature-aliases.js';
 import type {
   SfdtRequest,
   SfdtResponse,
@@ -60,6 +68,7 @@ export interface BridgeFailureEvent {
 
 export interface BridgeOptions {
   token: string;
+  /** `native` is deprecated; settings no longer produce it. */
   preferredTransport?: 'auto' | 'localhost' | 'native';
   localhostPort?: number;
   nativeHostName?: string;
@@ -364,12 +373,20 @@ export function createBridgeClient(options: BridgeOptions): BridgeClient {
 
     const local = await sendOverLocalhost(request, requestTimeoutMs);
     if (local.ok) return local;
-    const localCode = (local as SfdtErrorResponse).code;
-    // Any non-offline error means sfdt ui IS reachable — surface that error
-    // rather than shadowing it with a native-host attempt.
-    if (localCode && localCode !== 'BRIDGE_OFFLINE') return local;
     if (!connectNativeImpl) return local;
-    return sendOverNative(request, requestTimeoutMs);
+    // Only when localhost did not serve this client: any other error is the
+    // answer of a reachable `sfdt ui` and must not be shadowed.
+    const { code } = local as SfdtErrorResponse;
+    const refused = code === 'BRIDGE_UNAUTHORIZED' || code === 'BRIDGE_FORBIDDEN';
+    if (!refused && code && code !== 'BRIDGE_OFFLINE') return local;
+    const native = await sendOverNative(request, requestTimeoutMs);
+    if (refused && !native.ok) {
+      // Without an installed host, or for a kind it does not serve, pairing
+      // with `sfdt ui` is what the user has to fix.
+      const nativeCode = (native as SfdtErrorResponse).code;
+      if (nativeCode === 'BRIDGE_OFFLINE' || nativeCode === 'NOT_IMPLEMENTED') return local;
+    }
+    return native;
   }
 
   // A deploy or rollback changes an org. The bridge acts on its own target org
@@ -535,7 +552,7 @@ export function createBridgeClient(options: BridgeOptions): BridgeClient {
             protocolVersion: envelope.data.protocolVersion,
             negotiation,
             transport: envelope.data.transport === 'native' ? 'native' : 'localhost',
-            disabledFeatures: envelope.data.disabledFeatures ?? [],
+            disabledFeatures: expandFeatureAliases(envelope.data.disabledFeatures ?? []),
           };
         }
       }
@@ -557,7 +574,7 @@ export function createBridgeClient(options: BridgeOptions): BridgeClient {
           protocolVersion: data.protocolVersion,
           negotiation,
           transport: 'native',
-          disabledFeatures: data.disabledFeatures ?? [],
+          disabledFeatures: expandFeatureAliases(data.disabledFeatures ?? []),
         };
       }
     }

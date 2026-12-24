@@ -31,6 +31,17 @@ function makeApi(orgId: string | null = BROWSER_ORG): SalesforceApiClient {
       if (orgId === null) throw new Error('no access');
       return [{ Id: orgId }];
     }
+    if (soql.includes('FROM FlowDefinitionView')) {
+      const shared = {
+        NamespacePrefix: null, TriggerType: 'RecordAfterSave', RecordTriggerType: 'Create', TriggerOrder: null,
+        TriggerObjectOrEvent: { QualifiedApiName: 'Account' }, TriggerObjectOrEventLabel: 'Account',
+        ProcessType: 'AutoLaunchedFlow',
+      };
+      return [
+        { ...shared, ApiName: 'First_Flow', Label: 'First Flow', ActiveVersionId: '301000000000001AAA' },
+        { ...shared, ApiName: 'Second_Flow', Label: 'Second Flow', ActiveVersionId: '301000000000002AAA' },
+      ];
+    }
     if (soql.includes('FROM FlowDefinition')) {
       return [
         { Id: '300000000000001AAA', DeveloperName: 'First_Flow', ActiveVersionId: '301000000000001AAA', LatestVersion: { VersionNumber: 4 } },
@@ -121,6 +132,11 @@ const settle = async (): Promise<void> => {
 };
 const buttons = (label: RegExp): HTMLButtonElement[] =>
   Array.from(document.querySelectorAll('button')).filter((b) => label.test(b.textContent ?? ''));
+/** Activate and Deactivate are in the panel's Conflicts view; it opens on the list. */
+const showConflicts = async (): Promise<void> => {
+  buttons(/^Conflicts$/)[0]!.click();
+  await settle();
+};
 /** The row buttons of the first flow in the group (rows are in DeveloperName order). */
 const rowDeactivate = (): HTMLButtonElement => buttons(/^Deactivate$/)[0]!;
 const confirmCard = (): HTMLElement | null => document.querySelector('.sfdt-confirm-card');
@@ -134,6 +150,7 @@ async function open(
   const feature = createTriggerConflictsFeature({ api, bridgeFactory: async () => bridge });
   await feature.onActivate?.();
   await settle();
+  await showConflicts();
   // Both flows fire on Account · after save · create, so they form one group.
   expect(buttons(/^Deactivate$/)).toHaveLength(2);
 }
@@ -286,6 +303,7 @@ describe('extension/features/trigger-conflicts — Activate, through the bridge 
     const feature = createTriggerConflictsFeature({ api: makeApi() });
     await feature.onActivate?.();
     await settle();
+    await showConflicts();
     expect(buttons(/^Activate v4$/)).toHaveLength(1);
   }
 

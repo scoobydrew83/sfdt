@@ -49,6 +49,17 @@ function makeApi(orgId: string | null = BROWSER_ORG): SalesforceApiClient {
       if (orgId === null) throw new Error('no access');
       return [{ Id: orgId }];
     }
+    if (soql.includes('FROM FlowDefinitionView')) {
+      const shared = {
+        NamespacePrefix: null, TriggerType: 'RecordAfterSave', RecordTriggerType: 'Create', TriggerOrder: null,
+        TriggerObjectOrEvent: { QualifiedApiName: 'Account' }, TriggerObjectOrEventLabel: 'Account',
+        ProcessType: 'AutoLaunchedFlow',
+      };
+      return [
+        { ...shared, ApiName: 'First_Flow', Label: 'First Flow', ActiveVersionId: '301000000000001AAA' },
+        { ...shared, ApiName: 'Second_Flow', Label: 'Second Flow', ActiveVersionId: '301000000000002AAA' },
+      ];
+    }
     if (soql.includes('FROM FlowDefinition')) {
       return [
         { Id: '300000000000001AAA', DeveloperName: 'First_Flow', ActiveVersionId: '301000000000001AAA', LatestVersion: { VersionNumber: 4 } },
@@ -556,6 +567,8 @@ describe('org-bound requests — through the features, with the real bridge clie
       });
       await feature.onActivate?.();
       await settle();
+      buttonsNamed(/^Conflicts$/)[0]!.click();
+      await settle();
       buttonsNamed(/^Deactivate$/)[0]!.click();
       await settle();
       Array.from(document.querySelectorAll('.sfdt-confirm-card button'))
@@ -585,6 +598,8 @@ describe('org-bound requests — through the features, with the real bridge clie
         bridgeFactory: async () => createBridgeClient({ ...emulator.options, preferredTransport }),
       });
       await feature.onActivate?.();
+      await settle();
+      buttonsNamed(/^Conflicts$/)[0]!.click();
       await settle();
       buttonsNamed(/^Deactivate$/)[0]!.click();
       await settle();
@@ -662,7 +677,12 @@ describe('org-bound requests — the default bridge (settings, chrome.runtime, g
     const settings = await loadSettings();
     await saveSettings({
       ...settings,
-      bridge: { token: emulator.options.token, preferredTransport: transport, localhostPort: emulator.options.localhostPort },
+      // 'native' is a value older versions stored; loadSettings reads it as 'auto'.
+      bridge: {
+        token: emulator.options.token,
+        preferredTransport: transport as 'auto' | 'localhost',
+        localhostPort: emulator.options.localhostPort,
+      },
     });
     vi.stubGlobal('fetch', emulator.options.fetchImpl);
     runtime.connectNative = emulator.options.connectNativeImpl;
@@ -694,6 +714,8 @@ describe('org-bound requests — the default bridge (settings, chrome.runtime, g
 
       const feature = createTriggerConflictsFeature({ api: makeApi() });
       await feature.onActivate?.();
+      await settle();
+      buttonsNamed(/^Conflicts$/)[0]!.click();
       await settle();
       buttonsNamed(/^Deactivate$/)[0]!.click();
       await settle();

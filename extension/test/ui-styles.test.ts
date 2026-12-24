@@ -242,7 +242,6 @@ describe('every UI surface consumes the shared component sheet', () => {
     'features/flow-deploy.ts',
     'features/flow-list-search.ts',
     'features/flow-quality.ts',
-    'features/flow-trigger-explorer-enhancer.ts',
     'features/flow-version-manager.ts',
     'features/inspect-record.ts',
     'features/metadata-retrieve.ts',

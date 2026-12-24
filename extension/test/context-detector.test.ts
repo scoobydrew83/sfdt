@@ -113,10 +113,6 @@ describe('extension/lib/context-detector', () => {
           { id: 'flow-health-check', contexts: [CONTEXTS.FLOW_BUILDER] },
           { id: 'flow-deploy', contexts: [CONTEXTS.FLOW_BUILDER] },
           { id: 'comparison-exporter', contexts: [CONTEXTS.COMPARE_FLOWS] },
-          {
-            id: 'flow-trigger-explorer-enhancer',
-            contexts: [CONTEXTS.FLOW_TRIGGER_EXPLORER],
-          },
         ]),
       );
     });
@@ -210,7 +206,6 @@ describe('extension/lib/context-detector', () => {
       [CONTEXTS.COMPARE_FLOWS]: ['comparison-exporter'],
       [CONTEXTS.FLOW_TRIGGER_EXPLORER]: [
         'setup-tabs',
-        'flow-trigger-explorer-enhancer',
         'trigger-conflicts',
       ],
       [CONTEXTS.SETUP_OTHER]: [
@@ -240,9 +235,6 @@ describe('extension/lib/context-detector', () => {
         await import('../features/api-name-generator.js').then((m) => m.createApiNameGeneratorFeature),
         await import('../features/flow-health-check.js').then((m) => m.createFlowHealthCheckFeature),
         await import('../features/comparison-exporter.js').then((m) => m.createComparisonExporterFeature),
-        await import('../features/flow-trigger-explorer-enhancer.js').then(
-          (m) => m.createFlowTriggerExplorerEnhancerFeature,
-        ),
         await import('../features/trigger-conflicts.js').then((m) => m.createTriggerConflictsFeature),
         await import('../features/subflow-graph.js').then((m) => m.createSubflowGraphFeature),
         await import('../features/flow-deploy.js').then((m) => m.createFlowDeployFeature),

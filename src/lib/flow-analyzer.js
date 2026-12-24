@@ -1,5 +1,5 @@
 import { query, rawQuery } from './org-query.js';
-import { detectTriggerConflicts, buildSubflowGraph, buildFlowMap } from '@sfdt/flow-core';
+import { detectTriggerConflicts, flowApiName, placeUnreadFlows, buildSubflowGraph, buildFlowMap } from '@sfdt/flow-core';
 import { runFlowQuality } from './flow-quality.js';
 
 const METADATA_FETCH_CONCURRENCY = 5;
@@ -28,7 +28,7 @@ function escapeSoqlString(value) {
 
 export async function listFlowDefinitions(orgAlias) {
   const soql =
-    'SELECT Id, DeveloperName, ActiveVersionId FROM FlowDefinition ' +
+    'SELECT Id, DeveloperName, NamespacePrefix, ActiveVersionId FROM FlowDefinition ' +
     'WHERE ActiveVersionId != null ORDER BY DeveloperName ASC';
   return toolingQuery(orgAlias, soql);
 }
@@ -120,37 +120,67 @@ export async function runFlowScan(orgAlias, currentApiVersion) {
   };
 }
 
+const RECORD_TRIGGERED_VIEW_SOQL =
+  'SELECT ApiName, NamespacePrefix, Label, TriggerType, RecordTriggerType, TriggerObjectOrEvent.QualifiedApiName, ' +
+  'TriggerObjectOrEventLabel, TriggerOrder, ActiveVersionId ' +
+  "FROM FlowDefinitionView WHERE IsActive = true AND TriggerType IN ('RecordBeforeSave', 'RecordAfterSave', 'RecordBeforeDelete')";
+
+/**
+ * Overlapping record-triggered flows, with each group's order. A flow whose
+ * definition cannot be read (typically one from a managed package) is recorded
+ * in `errors` and placed from its FlowDefinitionView row instead; one that
+ * cannot be placed either is named in `unplacedFlows`. Flows are named by their
+ * full API name, with the namespace.
+ */
 export async function runFlowConflicts(orgAlias) {
   const definitions = await listFlowDefinitions(orgAlias);
-  const candidates = [];
+  const read = [];
+  const unread = [];
   const errors = [];
 
   await inParallel(definitions, METADATA_FETCH_CONCURRENCY, async (def) => {
+    const apiName = flowApiName(def.DeveloperName, def.NamespacePrefix);
     try {
       const record = await fetchActiveVersion(orgAlias, def.ActiveVersionId);
-      if (!record?.Metadata) return;
-      candidates.push({
-        flowId: def.DeveloperName,
-        label: record.MasterLabel ?? def.DeveloperName,
-        metadata: record.Metadata,
-      });
+      if (!record?.Metadata) throw new Error(missingMetadataMessage(record));
+      read.push({ flowId: apiName, label: record.MasterLabel ?? apiName, metadata: record.Metadata });
     } catch (err) {
+      unread.push({ flowId: apiName, activeVersionId: def.ActiveVersionId });
       errors.push({
         flowDefinitionId: def.Id,
         developerName: def.DeveloperName,
+        apiName,
         message: err instanceof Error ? err.message : String(err),
       });
     }
   });
 
-  const groups = detectTriggerConflicts(candidates);
+  let placed = { candidates: [], unplaced: [] };
+  if (unread.length > 0) {
+    let rows = null;
+    try {
+      rows = await query(orgAlias, RECORD_TRIGGERED_VIEW_SOQL, { strict: true });
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : String(err);
+      errors.push({
+        flowDefinitionId: null,
+        developerName: null,
+        message: `FlowDefinitionView could not be read: ${reason}`,
+      });
+    }
+    placed = placeUnreadFlows(unread, rows);
+  }
+
+  const groups = detectTriggerConflicts([...read, ...placed.candidates]);
 
   return {
     timestamp: new Date().toISOString(),
     org: orgAlias,
     totalGroups: groups.length,
+    flaggedGroups: groups.filter((g) => g.flagged).length,
     totalFlowsInConflicts: groups.reduce((n, g) => n + g.flows.length, 0),
     groups,
+    unplacedFlows: placed.unplaced,
     errors,
   };
 }
@@ -444,11 +474,13 @@ export async function runFlowMap(orgAlias, { now = new Date() } = {}) {
   const errors = [];
 
   await inParallel(definitions, METADATA_FETCH_CONCURRENCY, async (def) => {
+    const apiName = flowApiName(def.DeveloperName, def.NamespacePrefix);
     try {
       const record = await fetchActiveVersion(orgAlias, def.ActiveVersionId);
       if (!record?.Metadata) throw new Error(missingMetadataMessage(record));
       candidates.push({
         developerName: def.DeveloperName,
+        apiName,
         label: record.MasterLabel ?? def.DeveloperName,
         flowDefinitionId: def.Id,
         flowVersionId: record.Id,
@@ -456,7 +488,13 @@ export async function runFlowMap(orgAlias, { now = new Date() } = {}) {
         metadata: record.Metadata,
       });
     } catch (err) {
-      errors.push({ source: 'Flow', flowDefinitionId: def.Id, developerName: def.DeveloperName, message: errorMessage(err) });
+      errors.push({
+        source: 'Flow',
+        flowDefinitionId: def.Id,
+        developerName: def.DeveloperName,
+        apiName,
+        message: errorMessage(err),
+      });
     }
   });
 

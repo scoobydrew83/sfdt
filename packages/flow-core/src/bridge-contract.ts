@@ -1,6 +1,6 @@
 // Contract between the @sfdt/extension Chrome extension and either the sfdt
 // ui localhost server (HTTP transport) or the @sfdt/host native messaging
-// app (stdio transport).
+// app (stdio transport, deprecated).
 //
 // Keep wire shapes flat and JSON-safe (no Dates, no Maps, no functions);
 // all optional fields are explicit so the runtime validators stay simple.

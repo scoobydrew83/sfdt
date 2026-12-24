@@ -671,7 +671,7 @@ sfdt flow scan                       # score every active Flow, write logs/flow-
 sfdt flow scan --json                # the report as a JSON envelope on stdout
 sfdt flow scan --fail-on high        # CI gate: exit 1 when any flow has a high-severity issue
 sfdt flow scan --min-score 70        # CI gate: exit 1 when any flow scores below 70
-sfdt flow conflicts                  # record-triggered Flows that fire on the same object, timing and event
+sfdt flow conflicts                  # record-triggered Flows that fire on the same object, timing and event, in order
 sfdt flow map --json                 # triggered flows per object with trigger order, next runs and Flow tests
 ```
 
@@ -707,13 +707,24 @@ sfdt flow map --json                 # triggered flows per object with trigger o
 
 | Key | Contents |
 |---|---|
-| `recordTriggered` | One group per object and timing (`BeforeSave`, `AfterSave`, `BeforeDelete`). Each flow carries its event, `triggerOrder` (null when unset), `orderIssue` (`unset` or `duplicate` when the group has more than one flow), its number of scheduled paths, `hasTests` and `coveragePercent`. The group lists `unsetOrder` and `duplicateOrders`. Flows are listed by trigger order, then by name; that listing is not a promise of the order Salesforce runs flows that have no order or share one |
+| `recordTriggered` | One group per object and timing (`BeforeSave`, `AfterSave`, `BeforeDelete`). Each flow carries its event, `triggerOrder` (null when unset), `orderIssue` (`unset` or `duplicate` when the group has more than one flow), its number of scheduled paths, `hasTests` and `coveragePercent`. The group lists `unsetOrder` and `duplicateOrders`. Flows are listed in the sequence Salesforce documents: values 1 to 1,000, then flows without a value, then 1,001 to 2,000, and ties by API name (sources under `sfdt flow conflicts` below). Flows without a value run by activation date, which the map does not read, so among themselves they are listed by name. That sequence is documented for before-save and after-save flows only: a `BeforeDelete` group has no documented order, and its listing says nothing about when its flows run. `apiName` is the full API name, with the namespace; ties, `unsetOrder` and `duplicateOrders` use it |
 | `scheduled` | Schedule-triggered flows with frequency, start date and time, `timeZone` (the org's: Salesforce Help bases a schedule's start time on the org's default time zone; when this was checked against one org, it also refused `timeZoneSidKey` on a schedule-triggered flow, and the zone of the user who activated the flow did not count, though the saved captures do not show either) and `nextRun`: the wall-clock time in that zone (`YYYY-MM-DDTHH:mm`). "Now" is converted to that zone's wall clock first, so the answer does not depend on the time zone of the machine running sfdt, and it follows daylight-saving changes. `nextRunStatus` says how to read a null `nextRun`: `scheduled` (it is set), `none` (a one-time schedule that has passed) or `unknown` (no time zone could be read, or the zone or schedule is not valid; `nextRunUnknownReason` and `errors` say why). sfdt never guesses a zone |
 | `flows` | Every active flow with `tests`: the Flow tests that target it, `activeVersion` (its version number), the newest result of each test in `latestResults` and the version that result ran on in `latestResultVersions`, the last run, and element coverage of the active version (`elementsCovered`, `elementsTotal`, `percent`). Results and coverage from another version are never shown as the active version's: `staleResults` lists tests whose newest result ran on a version other than the active one, and `staleCoverageVersions` lists the other versions that have coverage rows when the active version has none (coverage rows stay on the version a run wrote them for, so they point at an obsolete version once a new one is activated; seen in the org check, not in the saved captures). The text report says the same on each flow's line. `tests` is null (unknown, not absent) when the org's Flow tests could not be listed, and also for every flow when one Flow test could not be read (or came back without the flow it tests) and no test result names its flow, because that test could target any of them. `tests.unknown` lists what could not be read in full for that flow: `results` (`latestResults` is null when the results could not be read at all), `resultVersions` (the version a newest result ran on, or the active version, is not known) and `coverage`; an empty or null value there means unknown, not "never run" or "no coverage" |
 | `summary` | Counts, including groups with unset or duplicate order and flows with and without tests |
 | `errors` | Every query that failed, with its source; the rest of the map is still built |
 
 Test results are read with no row limit, newest first. If the Salesforce CLI stops at its own record cap (`org-max-query-limit`, 50,000 rows by default), the cut-off is reported in `errors` and every tested flow with a test that has no row in what was read shows `results` as unknown; raise `org-max-query-limit` or `SF_ORG_MAX_QUERY_LIMIT` to read them all. Coverage counts the distinct elements any test covered (`FlowElementTestCoverage`); when those rows cannot be read it falls back to the best single test (`FlowTestCoverage`). In the org this was checked on, coverage rows were written only when a test run asked for coverage (seen in the check, not in its saved captures), so a tested flow can have none. The version each result ran on comes from `FlowTestResult.FlowVersionNumber`; if the org refuses that field the results are read without it, their version is `unknown` and `errors` says why. The version behind coverage rows that point at no active version is read from the Tooling `Flow` object (`SELECT Id, DefinitionId, VersionNumber FROM Flow WHERE Id IN (…)`). The command never runs tests and never writes to the org.
+
+**`sfdt flow conflicts`.** Groups the active record-triggered flows that fire on the same object, timing and event, lists each group in trigger order, and flags only the groups where that order is not fully set or not fully known. The rule comes from Salesforce Help, [Define the Run Order of Record-Triggered Flows for an Object](https://help.salesforce.com/s/articleView?id=sf.flow_task_trigger_run_order.htm&language=en_US&type=5):
+
+- "Flows with the same trigger (before- or after-save) on the same object with trigger order values from 1 to 1,000 run in ascending order", "Flows without trigger order values run next and in the order of their activation dates", and "Flows with trigger order values from 1,001 to 2,000 run next and in ascending order".
+- "Multiple flows with the same trigger order value run in alphabetical order based on the flows' API names."
+- "You can define a trigger order value only for before-save or after-save flows on an object." An after-save flow cannot run "before a before-save flow or an Apex trigger, even if the trigger order value is lower".
+- "Ordering record-triggered flows has no direct effect on any associated scheduled or asynchronous paths."
+
+A group is not flagged (`flagged: false`) when every flow in it has a trigger order value of its own and is known to have an immediate path. Otherwise each flow that keeps it from being ordered has an `orderIssue`: `unset`, `duplicate` (another flow has the same value), `unreadable` (counts as unordered), `noImmediatePath` (only scheduled or asynchronous paths), `pathsUnread` (an after-save flow whose definition was not read, so it may have only such paths; check it in Salesforce's Flow Trigger Explorer) or `unsupported` (a before-delete flow). Flows are named by their full API name, with the namespace (`flowId`, `apiName`).
+
+`totalGroups` counts every overlap and `flaggedGroups` the flagged ones. A flow whose definition the org does not return, such as one from a managed package, is listed in `errors` and placed from its `FlowDefinitionView` row (one extra query, only when needed). That row has the trigger order but not the entry criteria (`entryCriteriaRead: false`) or the paths. An after-save flow may have only scheduled or asynchronous paths, so a group with an unread one is always flagged (`scheduledPaths: null`). A before-save flow cannot have such paths ([Salesforce Trailhead](https://trailhead.salesforce.com/content/learn/modules/record-triggered-flows/add-a-scheduled-task-to-your-flow): "You can use scheduled paths only when the flow uses the Actions and Related Records option"), so an unread one counts like any other (`scheduledPaths: 0`). Flows are grouped by the API name of their object, never by its label, which two objects can share. A flow whose row does not give the object's API name or the event is named in `unplacedFlows` when it may share a trigger with another flow, because a group may be missing it.
 
 Code Analyzer rules with no sfdt counterpart: `CyclicSubflow` (see the subflow graph in the GUI), `DefaultCopy`, `SameRecordUpdate`, `PreventPassingUserDataIntoElementWithSharing` and `PreventPassingUserDataIntoElementWithoutSharing`. One difference remains where the names match: sfdt checks one flow at a time, so `TRIGGER_SYNC_CALLOUT` and `TRIGGER_WAIT_EVENT` do not follow subflows the way Code Analyzer's rules do. Like Code Analyzer, sfdt applies both to every flow with a trigger type. Each finding's title names a record-, schedule- or platform event-triggered flow; any other trigger type is called "a triggered flow". An org can refuse such a flow. The records captured from an org show an active schedule-triggered flow with a wait element, and an after-save record-triggered flow with a callout on its immediate path stored as an invalid draft. Seen in the same org check, but not in the saved captures: the org would not save a wait element in an after-save record-triggered flow or in a platform event-triggered flow (as Active or as Draft), and would not activate that callout flow. No other trigger type was tried with a wait, and only an after-save flow was tried with a callout. `flow scan` reads active versions, so it does not report on drafts. The browser extension reads the version whose id it is given (from Flow Builder's URL), or the newest saved version when it is given a definition id or an API name (an input of exactly 15 or 18 letters and digits is treated as an id and never looked up as an API name); it does not filter on status, so it can read a draft.
 
@@ -853,7 +864,7 @@ sfdt drift --org staging
 
 Use drift detection as a pre-deployment sanity check to ensure no one has been making changes directly in the org that would be overwritten by your deployment.
 
-The check runs `sf project retrieve preview --json`, which needs an org with source tracking (scratch orgs and sandboxes with tracking turned on). It reads the result's `toRetrieve` (changed in the org: **Modified** when a local file backs the component, **Added** when it does not), `toDelete` (**Deleted**: gone from the org, still in local source) and `conflicts` (changed on both sides: listed as conflicts, recorded as **Modified**). Components matched by `.forceignore` are counted and shown but are not drift. Only the JSON on stdout is read; what `sf` prints on stderr (such as an update notice) is shown when the preview fails. The command fails instead of reporting the org as clean when the preview cannot be read: `sf` exits non-zero or returns a non-zero `status`, `toRetrieve`, `toDelete` or `conflicts` is not an array, or a listed component has no `fullName`. A drift run started from the dashboard that fails is recorded in `logs/drift-latest.json` with status `error` ("drift is unknown"), never as clean; the Drift page, the dashboard card and the bridge `drift` kind (Chrome Drift Check tool, native host) show that status.
+The check runs `sf project retrieve preview --json`, which needs an org with source tracking (scratch orgs and sandboxes with tracking turned on). It reads the result's `toRetrieve` (changed in the org: **Modified** when a local file backs the component, **Added** when it does not), `toDelete` (**Deleted**: gone from the org, still in local source) and `conflicts` (changed on both sides: listed as conflicts, recorded as **Modified**). Components matched by `.forceignore` are counted and shown but are not drift. Only the JSON on stdout is read; what `sf` prints on stderr (such as an update notice) is shown when the preview fails. The command fails instead of reporting the org as clean when the preview cannot be read: `sf` exits non-zero or returns a non-zero `status`, `toRetrieve`, `toDelete` or `conflicts` is not an array, or a listed component has no `fullName`. A drift run started from the dashboard that fails is recorded in `logs/drift-latest.json` with status `error` ("drift is unknown"), never as clean; the Drift page, the dashboard card and the bridge `drift` kind (Chrome Drift Check tool) show that status.
 
 **See also:** [Drift vs Compare](#drift-vs-compare-choosing-the-right-tool)
 
@@ -2885,39 +2896,44 @@ The retrieve runs in batches, like `sfdt pull` (see **A batch that fails** there
 
 ## Commands: Chrome Extension Bridge
 
-These commands manage the SFDT for Salesforce Chrome extension's connection to the local CLI. The extension talks to sfdt either over HTTP (`sfdt ui` server on port 7654) or via Chrome's native messaging API (managed by these commands). See the top-level README for the full architecture overview.
+These commands manage the SFDT for Salesforce Chrome extension's connection to the local CLI. The extension talks to sfdt over HTTP on localhost: run `sfdt ui` in your project (port 7654), then paste the bridge token from `~/.sfdt/bridge-token` into the extension's options page. See [docs/ARCHITECTURE.md](ARCHITECTURE.md) for how the bridge works.
 
 **Which org the bridge changes.** The extension's Deploy, Rollback, Activate and Deactivate buttons ask `sfdt ui` to run `sf` against the project's `defaultOrg`. The request carries the id of the org open in the browser tab, and sfdt runs it only when `defaultOrg` is that org. It reads the org's id with `sf org display` first. When the ids differ (`ORG_MISMATCH`), or when the id or the username behind the alias cannot be read, for example because the org is not signed in (`ORG_UNVERIFIED`), nothing is deployed or changed and the extension shows the reason: for `ORG_MISMATCH` it names the alias and both org ids, for `ORG_UNVERIFIED` the alias. The deploy or flow change then runs against the username that `sf org display` reported for the alias, not against the alias, so an alias that is re-pointed while a request runs does not move the request to another org. One case is left: the Salesforce CLI reads a `--target-org` value as an alias first, so an alias spelled exactly like that username would be followed. To act on the org in the browser, set `defaultOrg` to its alias and restart `sfdt ui`. An extension older than bridge protocol 1.5 sends no org id, so its deploy and activation requests are rejected; update the extension. These four buttons work only through `sfdt ui` on localhost: the native messaging host does not run them, and the extension does not send them to it.
 
 ### sfdt extension
 
-Manage the Chrome native messaging host that backs the extension's fallback transport.
-
 ```bash
-# Register the native host for one browser (extension ID from chrome://extensions)
-sfdt extension install-host --extension-id abcdefghijklmnopabcdefghijklmnop --browser chrome
-
-# Register for every supported Chromium-based browser
-sfdt extension install-host --extension-id <id> --browser all
-
-# Inspect which browsers have the host registered
-sfdt extension status
-
-# Remove the registration
-sfdt extension uninstall-host --browser all
-
 # Show the most recent telemetry snapshot the extension pushed
 sfdt extension stats --limit 20
+
+# Show which browsers still have the deprecated native messaging host
+sfdt extension status
+
+# Remove it: the manifest, and on Windows the registry key
+sfdt extension uninstall-host
 ```
+
+**The native messaging host is deprecated** and will be removed in a future release, together with
+`install-host`. It was meant as a second way to reach sfdt when `sfdt ui` was not running. `sfdt ui` on localhost is
+the replacement and serves everything the host did, plus deploy, rollback and AI. Until the removal:
+
+- `install-host` still works and prints one deprecation notice on stderr (and a warning in the `--json` envelope).
+- The published extension cannot use an installed host, because it does not request Chrome's `nativeMessaging`
+  permission. Only a custom build that has `nativeMessaging` can, until the removal.
+- The extension's **Preferred transport** setting "Native messaging host only" is gone; a stored one is read as
+  **Auto**. In such a custom build, Auto tries `sfdt ui` first and then an installed host when `sfdt ui` is not
+  running or has not been paired.
+- `sfdt doctor` warns when a host is installed. `uninstall-host` and `status` stay available after `install-host`
+  is removed.
 
 **Subcommand options:**
 
 | Subcommand | Options |
 |---|---|
-| `install-host` | `--extension-id <id>` (required, 32 lowercase a–p chars), `--browser <chrome\|edge\|brave\|chromium\|vivaldi\|all>`, `--json` |
-| `uninstall-host` | `--browser <name>`, `--json` |
-| `status` | `--json` |
 | `stats` | `--limit <n>` (default 10), `--json` |
+| `status` | `--json` |
+| `uninstall-host` | `--browser <chrome\|edge\|brave\|chromium\|vivaldi\|all>` (default `all`), `--json` |
+| `install-host` (deprecated) | `--extension-id <id>` (required, 32 lowercase a–p chars), `--browser <name>` (default `chrome`), `--project-root <path>`, `--json` |
 
 ### sfdt doctor
 
@@ -2934,8 +2950,9 @@ check and deliver their result within the same five-second budget (counted from 
 check returns), even when `sf` does not stop when asked; a timeout is reported as a warning. On a timeout
 doctor stops the listings and does not wait for them, so they do not keep it running after the report
 (a process that `sf` itself started may outlive doctor briefly). When `sf` itself misbehaves, doctor
-points you to `sf doctor` rather than duplicating its checks. The **extension** group checks the bridge, native host, kill-switch
-file, and telemetry snapshot. With no flag both groups run.
+points you to `sf doctor` rather than duplicating its checks. The **extension** group checks the bridge, kill-switch
+file, and telemetry snapshot, and warns when the deprecated native messaging host is still installed. With no
+flag both groups run.
 
 ```bash
 sfdt doctor                 # environment + extension groups
@@ -2964,6 +2981,10 @@ sfdt feature-flags clear --remove             # delete the entire kill-switch fi
 ```
 
 The extension polls the bridge ping endpoint and stops loading any feature whose id appears in this file.
+
+An entry for a tool that was merged into another one still applies for one minor release: `flow-trigger-explorer-enhancer`
+switches off `trigger-conflicts`, which now contains it. When the two ids disagree, off wins, so `enable trigger-conflicts`
+has no effect while the old id is in the file; enable both.
 
 ---
 

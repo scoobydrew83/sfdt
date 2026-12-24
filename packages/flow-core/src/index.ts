@@ -181,11 +181,29 @@ export type {
   FlowVersionRow,
 } from './flow-map.js';
 
-export { detectTriggerConflicts } from './trigger-conflicts.js';
+export {
+  conflictCandidateFromFlowView,
+  describeFlowOrder,
+  describeGroupOrder,
+  detectTriggerConflicts,
+  flowApiName,
+  flowsSharingATrigger,
+  placeUnreadFlows,
+} from './trigger-conflicts.js';
 export type {
   FlowConflictCandidate,
   FlowConflictGroup,
+  FlowDefinitionViewRow,
+  FlowOrderIssue,
+  OrderedConflictFlow,
+  OrderedFlowConflictGroup,
 } from './trigger-conflicts.js';
+export {
+  compareTriggerOrder,
+  findOrderIssues,
+  readTriggerOrder,
+} from './trigger-order.js';
+export type { OrderableFlow, TriggerOrderValue } from './trigger-order.js';
 
 export { buildSubflowGraph, getCallChains } from './subflow-graph.js';
 export type {

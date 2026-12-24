@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { z } from 'zod';
+import { storageGet, storageSet } from '../lib/storage.js';
 import {
   _clearSettingsCacheForTests,
   _resetSettingsShapesForTests,
@@ -54,6 +55,27 @@ describe('extension/lib/settings', () => {
     const merged = await patchSettings({ bridge: { token: 'abc' } } as never);
     expect(merged.bridge.token).toBe('abc');
     expect(merged.bridge.localhostPort).toBe(7654);
+  });
+
+  it("V18: a stored 'native' transport loads as 'auto' and keeps the rest of the bridge settings", async () => {
+    await storageSet('sfdt.settings', {
+      bridge: { token: 't', preferredTransport: 'native', localhostPort: 7777 },
+    });
+    const s = await loadSettings();
+    expect(s.bridge).toEqual({ token: 't', preferredTransport: 'auto', localhostPort: 7777 });
+    // The next save writes the migrated value back.
+    await patchSettings({ theme: 'dark' } as never);
+    expect((await storageGet<{ bridge: unknown }>('sfdt.settings'))?.bridge).toEqual({
+      token: 't',
+      preferredTransport: 'auto',
+      localhostPort: 7777,
+    });
+  });
+
+  it("V18: 'auto' and 'localhost' are left alone", () => {
+    for (const preferredTransport of ['auto', 'localhost'] as const) {
+      expect(SettingsSchema.parse({ bridge: { preferredTransport } }).bridge.preferredTransport).toBe(preferredTransport);
+    }
   });
 
   it('onSettingsChange fires when another surface writes', async () => {

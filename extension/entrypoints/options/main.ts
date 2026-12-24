@@ -28,7 +28,7 @@ import { createAiAssistantFeature } from '../../features/ai-assistant.js';
 import { createScheduledFlowExplorerFeature } from '../../features/scheduled-flow-explorer.js';
 import { createApiNameGeneratorFeature } from '../../features/api-name-generator.js';
 import { createComparisonExporterFeature } from '../../features/comparison-exporter.js';
-import { createFlowTriggerExplorerEnhancerFeature } from '../../features/flow-trigger-explorer-enhancer.js';
+import { featureTogglesToSave } from '../../lib/feature-aliases.js';
 import { createTriggerConflictsFeature } from '../../features/trigger-conflicts.js';
 import { createSubflowGraphFeature } from '../../features/subflow-graph.js';
 import { createFlowDeployFeature } from '../../features/flow-deploy.js';
@@ -242,7 +242,6 @@ async function render(): Promise<void> {
   registry.register(createScheduledFlowExplorerFeature());
   registry.register(createApiNameGeneratorFeature());
   registry.register(createComparisonExporterFeature());
-  registry.register(createFlowTriggerExplorerEnhancerFeature());
   registry.register(createTriggerConflictsFeature());
   registry.register(createSubflowGraphFeature());
   registry.register(createFlowDeployFeature());
@@ -315,16 +314,21 @@ async function render(): Promise<void> {
 
   const transportSelect = el('select');
   for (const [value, label] of [
-    ['auto', 'Auto (try localhost, fall back to native)'],
+    ['auto', 'Auto'],
     ['localhost', 'Localhost HTTP only (sfdt ui must be running)'],
-    ['native', 'Native messaging host only'],
   ] as const) {
     const opt = el('option', { value });
     opt.textContent = label;
     if (settings.bridge.preferredTransport === value) opt.selected = true;
     transportSelect.appendChild(opt);
   }
-  bridgeSection.appendChild(row('Preferred transport', 'How the extension reaches sfdt.', transportSelect));
+  bridgeSection.appendChild(
+    row(
+      'Preferred transport',
+      'How the extension reaches sfdt. Both use sfdt ui on localhost. Only in a custom build with the nativeMessaging permission does Auto also try the deprecated native messaging host, which will be removed in a future release.',
+      transportSelect,
+    ),
+  );
 
   const portInput = el('input', { type: 'number', min: '1024', max: '65535' });
   portInput.value = String(settings.bridge.localhostPort);
@@ -671,8 +675,10 @@ async function render(): Promise<void> {
   const saveStatus = el('span', { class: 'status' });
   saveBtn.addEventListener('click', async () => {
     try {
-      const features: Record<string, boolean> = { ...settings.features };
-      for (const r of featureRows) features[r.id] = r.checkbox.checked;
+      const features = featureTogglesToSave(
+        settings.features,
+        featureRows.map((r) => ({ id: r.id, enabled: r.checkbox.checked })),
+      );
 
       const featureSettings: Record<string, unknown> = { ...(settings.featureSettings ?? {}) };
       for (const group of featureFieldGroups) {

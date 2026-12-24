@@ -7,6 +7,9 @@ All notable changes to the **SFDT for Salesforce** VS Code extension (`sfdt.sfdt
 ## [Unreleased]
 
 ### Changed
+- **Browser Extension group: Install Host removed** (V18). The CLI's Chrome native messaging host is
+  deprecated, so the Commands tree no longer offers to install it. **Status** and **Uninstall Host**
+  stay, to find and remove one you installed earlier.
 - **Agent Skills export menu** (U168). "Export → Claude Code" writes `.claude/skills/`, and the
   Cursor, Codex and Windsurf entries are replaced by one "Export → Codex / Cursor / Windsurf" entry
   that writes `.agents/skills/` and `AGENTS.md` (`sfdt skills export --target agents`).

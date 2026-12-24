@@ -117,3 +117,7 @@
 {"type":"verdict","timestamp":"2026-12-23T02:29:12.133Z","status":"pass","summary":{"phase":"N2 verify round 12","verdict":"PASS","criteriaCount":7}}
 {"type":"verdict","timestamp":"2026-12-23T04:49:19.893Z","status":"fail","summary":{"phase":"N2 verify round 13","verdict":"FAIL","criteriaCount":7}}
 {"type":"verdict","timestamp":"2026-12-23T05:22:02.120Z","status":"pass","summary":{"phase":"N2 verify round 14","verdict":"PASS","criteriaCount":7}}
+{"type":"verdict","timestamp":"2026-12-23T12:01:22.806Z","status":"fail","summary":{"phase":"X5 verify round 1","verdict":"FAIL","criteriaCount":6}}
+{"type":"verdict","timestamp":"2026-12-23T12:26:19.365Z","status":"fail","summary":{"phase":"X5 verify round 2","verdict":"FAIL","criteriaCount":6}}
+{"type":"verdict","timestamp":"2026-12-23T12:36:38.090Z","status":"fail","summary":{"phase":"X5 verify round 3","verdict":"FAIL","criteriaCount":6}}
+{"type":"verdict","timestamp":"2026-12-23T12:37:18.640Z","status":"pass","summary":{"phase":"X5 verify round 4","verdict":"PASS","criteriaCount":6}}

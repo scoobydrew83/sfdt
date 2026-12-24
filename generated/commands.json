@@ -3894,7 +3894,7 @@
             "flow",
             "conflicts"
           ],
-          "description": "List record-triggered Flow groups that fire on the same object + timing + event",
+          "description": "List record-triggered Flows that fire on the same object + timing + event, in trigger order",
           "aliases": [],
           "hidden": false,
           "arguments": [],
@@ -3949,7 +3949,7 @@
       "path": [
         "extension"
       ],
-      "description": "Manage the Chrome extension bridge (native messaging host)",
+      "description": "Chrome extension: telemetry snapshot, and status and removal of the deprecated native messaging host",
       "aliases": [],
       "hidden": false,
       "arguments": [],
@@ -3961,7 +3961,7 @@
             "extension",
             "install-host"
           ],
-          "description": "Install the Chrome native messaging host manifest for the SFDT for Salesforce extension",
+          "description": "Deprecated: install the Chrome native messaging host manifest (the extension connects through `sfdt ui`)",
           "aliases": [],
           "hidden": false,
           "arguments": [],
@@ -4003,7 +4003,7 @@
             "extension",
             "uninstall-host"
           ],
-          "description": "Remove the native messaging host manifest from one or all browsers",
+          "description": "Remove the deprecated native messaging host (manifest and registry keys) from one or all browsers",
           "aliases": [],
           "hidden": false,
           "arguments": [],
@@ -4059,7 +4059,7 @@
             "extension",
             "status"
           ],
-          "description": "Report which browsers have the native host manifest installed",
+          "description": "Report which browsers have the deprecated native messaging host installed",
           "aliases": [],
           "hidden": false,
           "arguments": [],
@@ -4244,7 +4244,7 @@
           "name": "extension",
           "required": false,
           "default": null,
-          "description": "Run only the extension-stack checks (bridge, native host, feature flags, telemetry)"
+          "description": "Run only the extension-stack checks (bridge, feature flags, telemetry)"
         },
         {
           "flags": "--org <alias>",

@@ -29,7 +29,6 @@ import { createFlowHealthCheckFeature } from '../features/flow-health-check.js';
 import { createFlowQualityFeature } from '../features/flow-quality.js';
 import { createDependencyExplorerFeature } from '../features/dependency-explorer.js';
 import { createFlowListSearchFeature } from '../features/flow-list-search.js';
-import { createFlowTriggerExplorerEnhancerFeature } from '../features/flow-trigger-explorer-enhancer.js';
 import { createFlowVersionManagerFeature } from '../features/flow-version-manager.js';
 import { createMissingDescriptionFlagsFeature } from '../features/missing-description-flags.js';
 import { createOrgLimitsFeature } from '../features/org-limits.js';
@@ -113,7 +112,6 @@ function instantiateAllFeatures(): Feature[] {
     createScheduledFlowExplorerFeature(),
     createApiNameGeneratorFeature(),
     createComparisonExporterFeature(),
-    createFlowTriggerExplorerEnhancerFeature(),
     createTriggerConflictsFeature(),
     createSubflowGraphFeature(),
     createFlowDeployFeature(),

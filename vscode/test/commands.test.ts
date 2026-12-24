@@ -138,12 +138,17 @@ describe('COMMAND_GROUPS', () => {
     expect(findCommand('drift')?.refreshes).toBe('drift');
   });
 
+  it('V18: offers removal of the deprecated native messaging host, not its installation', () => {
+    expect(findCommand('extension-install-host')).toBeUndefined();
+    expect(findCommand('extension-uninstall-host')?.noOrg).toBe(true);
+    expect(findCommand('extension-status')?.args).toEqual(['extension', 'status']);
+    expect(findCommand('doctor-extension')?.detail).not.toMatch(/native/i);
+  });
+
   it('exposes the newly-added CLI commands', () => {
     expect(findCommand('agent-test')?.args).toEqual(['agent-test', '--spec']);
     expect(findCommand('agent-test')?.argsIncomplete).toBe(true);
     expect(findCommand('monitor-schedule')?.args).toEqual(['monitor', 'schedule']);
-    expect(findCommand('extension-install-host')?.argsIncomplete).toBe(true);
-    expect(findCommand('extension-install-host')?.noOrg).toBe(true);
     expect(findCommand('extension-uninstall-host')?.args).toEqual(['extension', 'uninstall-host']);
     expect(findCommand('skills-pack')?.args).toEqual(['skills', 'export', '--target', 'pack']);
     expect(findCommand('skills-pack')?.noOrg).toBe(true);

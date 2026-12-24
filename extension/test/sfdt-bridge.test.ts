@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { createBridgeClient, getBridgeData, type BridgeFailureEvent } from '../lib/sfdt-bridge.js';
+import { SettingsSchema } from '../lib/settings.js';
 import { PROTOCOL_VERSION } from '@sfdt/flow-core/bridge-contract';
 import { emulateBridges } from './bridge-emulator.js';
 
@@ -684,6 +685,64 @@ describe('createBridgeClient — auto transport fallback (sendOnce)', () => {
     expect(res.ok).toBe(false);
     if (!res.ok) expect(res.code).toBe('BRIDGE_INTERNAL');
     expect(nativeSpy).not.toHaveBeenCalled();
+  });
+
+  // The user whose only working connection is the native host: a stored
+  // 'native' setting now loads as 'auto' (settings.test.ts), with these states
+  // of `sfdt ui` and of the bridge token.
+  const refused = () =>
+    vi.fn(async () => {
+      throw new Error('connection refused');
+    });
+  const rejected = (code: string) =>
+    vi.fn(
+      async () =>
+        new Response(JSON.stringify({ ok: false, requestId: 'x', error: 'no', code }), {
+          status: 401,
+          headers: { 'content-type': 'application/json' },
+        }),
+    );
+  const nativeAnswer = (answer: object) =>
+    makeNativeConnect((req) => ({ requestId: req.requestId, ...answer }));
+
+  it.each([
+    ['no token, sfdt ui not running', '', refused()],
+    ['no token, sfdt ui running', '', rejected('BRIDGE_UNAUTHORIZED')],
+    ['a token, sfdt ui not running', 'token-x', refused()],
+    ['an outdated token, sfdt ui running', 'old', rejected('BRIDGE_UNAUTHORIZED')],
+    ['an origin sfdt ui refuses', 'token-x', rejected('BRIDGE_FORBIDDEN')],
+  ])('V18: auto keeps a working native host: %s', async (_name, token, fetchSpy) => {
+    const stored = SettingsSchema.parse({ bridge: { token, preferredTransport: 'native' } }).bridge;
+    const client = createBridgeClient({
+      token: stored.token,
+      preferredTransport: stored.preferredTransport,
+      fetchImpl: fetchSpy as unknown as typeof fetch,
+      connectNativeImpl: nativeAnswer({ ok: true, data: { via: 'native' } }),
+    });
+    const res = await client.call({ kind: 'drift' });
+    expect(res).toMatchObject({ ok: true, data: { via: 'native' } });
+  });
+
+  it('V18: with no native host answering, a missing token is still reported as such', async () => {
+    const client = createBridgeClient({
+      token: '',
+      preferredTransport: 'auto',
+      connectNativeImpl: makeNativeConnect(() => null, { disconnect: true }),
+    });
+    const res = await client.call({ kind: 'drift' });
+    expect(res).toMatchObject({ ok: false, code: 'BRIDGE_UNAUTHORIZED' });
+  });
+
+  it('V18: a kind the native host does not serve reports the token, a kind it does serve reports its own error', async () => {
+    const via = (answer: object) =>
+      createBridgeClient({ token: '', preferredTransport: 'auto', connectNativeImpl: nativeAnswer(answer) });
+    const ai = await via({ ok: false, error: 'start sfdt ui', code: 'NOT_IMPLEMENTED' }).call({
+      kind: 'ai',
+      prompt: 'hello',
+    });
+    expect(ai).toMatchObject({ ok: false, code: 'BRIDGE_UNAUTHORIZED' });
+    const drift = await via({ ok: false, error: 'no snapshot', code: 'NOT_FOUND' }).call({ kind: 'drift' });
+    expect(drift).toMatchObject({ ok: false, code: 'NOT_FOUND', error: 'no snapshot' });
   });
 
   it('returns the localhost offline result when no native transport exists', async () => {

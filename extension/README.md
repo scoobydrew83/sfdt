@@ -5,7 +5,7 @@ A Chrome extension that augments Salesforce Flow Builder and Setup with producti
 This is one of four workspaces in the [`sfdt` monorepo](../README.md):
 - **`@sfdt/cli`** — the npm CLI that owns deployment, testing, release management.
 - **`@sfdt/extension`** — *this package*: the Chrome extension.
-- **`@sfdt/host`** — a tiny native-messaging host used when the CLI's HTTP bridge isn't running.
+- **`@sfdt/host`** — a native-messaging host, deprecated in favour of the CLI's HTTP bridge.
 - **`@sfdt/flow-core`** — shared TypeScript library used by both the extension and the CLI.
 
 ---
@@ -31,11 +31,12 @@ window that reports the chosen org's URL, so the existing tools run unchanged.
 ## Features
 
 Every feature is opt-in (toggle it off in the options page), and any feature can be remotely
-disabled without a Web Store re-review via `sfdt feature-flags disable <id>`. Two features ship
-**switched off** and are not built at all until you tick their row — `soql-bulk-delete`, because
-it deletes records, and `soql-nl-generate`, because it moves org schema out of the browser. The
-options page badges both *Off by default*; `enabledByDefault` in the catalog below is what
-actually decides, so read it there rather than trusting this sentence.
+disabled without a Web Store re-review via `sfdt feature-flags disable <id>`. Three features ship
+**switched off** and are not built at all until you tick their row — `record-delete` and
+`soql-bulk-delete`, because they delete records, and `soql-nl-generate`, because it moves org
+schema out of the browser. The options page badges all three *Off by default*; `enabledByDefault`
+in the catalog below is what actually decides, so read it there rather than trusting this
+sentence.
 
 **The authoritative list — every feature id, its display name, the Salesforce contexts it runs
 in, and whether it needs the bridge — is [`generated/chrome-features.json`](../generated/chrome-features.json).**
@@ -56,8 +57,9 @@ What those features cover, described in categories that outlive any individual f
 - **Navigation and workspace** — Setup tab customisation and grouping, a keyboard-driven command
   palette, multi-org switching, and the standalone Workspace tab / docked side panel above.
 - **Flow tooling** — inline missing-description flags and health scoring on the canvas, search
-  across canvas nodes, Flow version management, scheduled-Flow and trigger-explorer views,
-  subflow graphs, trigger-conflict detection, and API-name generation from labels.
+  across canvas nodes, Flow version management, a scheduled-Flow view, one
+  cross-object list of triggered Flows with the ones that share a trigger and their trigger order,
+  subflow graphs, and API-name generation from labels.
 - **Schema and dependency exploration** — browsing objects, fields and relationships; tracing
   what references a component; tracing what *writes* a given field; and exporting a dense
   Markdown schema for an LLM prompt.
@@ -128,15 +130,19 @@ In the extension's options page, paste the bridge token from `~/.sfdt/bridge-tok
 
 The bridge speaks a versioned wire protocol (`packages/flow-core/src/bridge-contract.ts`). The extension warns on minor mismatches and refuses to send requests on major mismatches.
 
-**Deploy, Rollback, Activate and Deactivate act on one org only.** The bridge runs against the org the sfdt project points at (`defaultOrg` in `.sfdt/config.json`), which need not be the org open in your browser. The extension sends the id of the org in the current tab with each of these requests, and sfdt refuses the request when its target org is a different org: nothing is deployed or changed, and the message names the target alias and both org ids. To act on the org in the browser, set `defaultOrg` to it and restart `sfdt ui`. This needs `@sfdt/cli` with bridge protocol 1.5 or later; with an older CLI the extension sends none of these four requests and asks you to update. The four go to `sfdt ui` on localhost only: the extension asks the bridge for its protocol version on the same address just before each request, and never sends them to the native messaging host. With **Preferred transport** set to "Native messaging host only", they are refused with a message to switch to Auto or Localhost. Deactivating a flow from Trigger Conflicts asks for confirmation first.
+**Deploy, Rollback, Activate and Deactivate act on one org only.** The bridge runs against the org the sfdt project points at (`defaultOrg` in `.sfdt/config.json`), which need not be the org open in your browser. The extension sends the id of the org in the current tab with each of these requests, and sfdt refuses the request when its target org is a different org: nothing is deployed or changed, and the message names the target alias and both org ids. To act on the org in the browser, set `defaultOrg` to it and restart `sfdt ui`. This needs `@sfdt/cli` with bridge protocol 1.5 or later; with an older CLI the extension sends none of these four requests and asks you to update. The four go to `sfdt ui` on localhost only: the extension asks the bridge for its protocol version on the same address just before each request, and never sends them to the native messaging host. Deactivating a flow from Trigger Conflicts asks for confirmation first.
 
-### Native messaging fallback
+### Native messaging host (deprecated)
 
-If you can't keep `sfdt ui` running, the extension can talk to the CLI through Chrome's native messaging instead:
+`sfdt ui` is the supported connection. The native messaging host that could stand in for it is deprecated and
+will be removed in a future release. The published extension cannot use it, because it does not request Chrome's
+`nativeMessaging` permission. Only a custom build with the `nativeMessaging` permission can: there, until the
+removal, the **Auto** transport tries an installed host after `sfdt ui`. A stored "Native messaging host only"
+setting is read as **Auto**. To remove an installed host:
 
 ```bash
-sfdt extension install-host --extension-id <your extension id>
-sfdt extension status     # verify
+sfdt extension status           # which browsers have it
+sfdt extension uninstall-host
 ```
 
 ---
@@ -151,6 +157,11 @@ sfdt feature-flags list                    # what's currently disabled
 sfdt feature-flags enable canvas-search    # turn back on
 sfdt feature-flags clear                   # re-enable everything
 ```
+
+**Merged tools.** Flow Trigger Explorer Enhancer (`flow-trigger-explorer-enhancer`) is now the "All triggered flows"
+view of Trigger Conflicts (`trigger-conflicts`). For one minor release the old id still counts, in the kill-switch
+file and in saved options. When the two ids disagree, off wins: Trigger Conflicts is off if either id is switched off.
+Saving the options page gives a saved old id the value you chose. In the kill-switch file, remove both ids to bring the tool back.
 
 ---
 
@@ -179,7 +190,7 @@ Something not working? Run the bundled doctor:
 sfdt doctor --extension
 ```
 
-Checks the bridge, the native host, the kill-switch file, and the telemetry snapshot.
+Checks the bridge, the kill-switch file, and the telemetry snapshot.
 
 ---
 
