@@ -15,6 +15,7 @@ import { execa } from 'execa';
 import { loadConfig } from '../../src/lib/config.js';
 import { findChange, undoChange } from '../../src/lib/ledger.js';
 import { registerLedgerCommand } from '../../src/commands/ledger.js';
+import { forgetSandboxStatus } from '../../src/lib/org-session.js';
 
 // `org-facts.js` and `confirm-change.js` are deliberately NOT mocked: what is
 // under test here is the WIRING — that `ledger undo` actually reaches the same
@@ -37,9 +38,11 @@ function createProgram() {
   return program;
 }
 
-/** Point `isProductionOrg` at a sandbox or a production org. */
+/** Point `isProductionOrg` at a sandbox or a production org: what the org answers to `sf data query` (#130). */
 function orgIs({ sandbox }) {
-  vi.mocked(execa).mockResolvedValue({ stdout: JSON.stringify({ result: { isSandbox: sandbox } }) });
+  vi.mocked(execa).mockResolvedValue({
+    stdout: JSON.stringify({ status: 0, result: { records: [{ IsSandbox: sandbox }], totalSize: 1, done: true } }),
+  });
 }
 
 const run = (...args) => createProgram().parseAsync(['node', 'sfdt', 'ledger', 'undo', ...args]);
@@ -47,6 +50,7 @@ const run = (...args) => createProgram().parseAsync(['node', 'sfdt', 'ledger', '
 let stdout;
 beforeEach(() => {
   vi.resetAllMocks();
+  forgetSandboxStatus();
   loadConfig.mockResolvedValue(CONFIG);
   findChange.mockResolvedValue(CHANGE);
   undoChange.mockResolvedValue({ ok: true, undone: CHANGE.id, by: 'undo-1' });

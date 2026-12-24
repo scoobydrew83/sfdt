@@ -45,11 +45,13 @@ describe('org-session accessors', () => {
     await expect(getOrgId(undefined)).resolves.toBeNull();
   });
 
-  it('isSandboxOrg is true only for isSandbox: true', async () => {
+  it('isSandboxOrg is true only when the org itself answers IsSandbox: true (#130; every case is in org-kind.test.js)', async () => {
+    vi.mocked(execa).mockResolvedValue(display({ records: [{ IsSandbox: true }], totalSize: 1, done: true }));
+    await expect(isSandboxOrg('asked-sandbox')).resolves.toBe(true);
+    expect(vi.mocked(execa).mock.calls[0][1].slice(0, 2)).toEqual(['data', 'query']);
+    // What `sf org display` returns never makes an org a sandbox: it has no such field.
     vi.mocked(execa).mockResolvedValue(display({ isSandbox: true }));
-    await expect(isSandboxOrg('dev')).resolves.toBe(true);
-    vi.mocked(execa).mockResolvedValue(display({}));
-    await expect(isSandboxOrg('dev')).resolves.toBe(false);
+    await expect(isSandboxOrg('asked-display-shape')).resolves.toBe(false);
   });
 
   it("getOrgUsername surfaces sf's structured error message", async () => {

@@ -64,9 +64,9 @@ function shownArguments(args) {
     : `${text.slice(0, SHOWN_ARGS_MAX)} … (${text.length - SHOWN_ARGS_MAX} more characters are not shown)`;
 }
 
-const why = (org) =>
-  `sfdt could not confirm that ${org} is a sandbox. With the current Salesforce CLI that is also the case for ` +
-  'sandboxes and scratch orgs, so check the name.';
+/** Why the call needs a person: the org said so, or it could not be asked (`unknown` says why). */
+const reason = (org, unknown) =>
+  unknown ? showControlChars(unknown) : `${org} says it is not a sandbox, so it is treated as production.`;
 
 /**
  * Let a person agree to a write, when the org may be production.
@@ -81,13 +81,17 @@ const why = (org) =>
  */
 export async function confirmOrgWrite(server, { name, alias, args, projectRoot, signal }) {
   assertNotCancelled(signal);
-  if (!(await isProductionOrg(alias))) return false;
+  // Asked anew for every call: this process keeps running, and the alias may name
+  // another org than it did for the last call.
+  let unknown = null;
+  if (!(await isProductionOrg(alias, { fresh: true, onUnknown: (text) => { unknown = text; } }))) return false;
   const org = JSON.stringify(showControlChars(alias));
+  const why = reason(org, unknown);
 
   if (!server.getClientCapabilities?.()?.elicitation?.form) {
     if (args.confirmOrg === alias) return true;
     throw new Error(
-      `${why(org)} This client cannot ask a person, so ask them yourself: name the org and what ${name} will do. ` +
+      `${why} This client cannot ask a person, so ask them yourself: name the org and what ${name} will do. ` +
         `When they agree, repeat the call with confirmOrg: ${org}. Nothing was run.`,
     );
   }
@@ -98,7 +102,7 @@ export async function confirmOrgWrite(server, { name, alias, args, projectRoot, 
     answer = await server.elicitInput({
       mode: 'form',
       message:
-        `The assistant wants to run ${name} on the org ${org}. This changes the org.\n${why(org)}\n` +
+        `The assistant wants to run ${name} on the org ${org}. This changes the org.\n${why}\n` +
         `Project: ${showControlChars(projectRoot)}\n` +
         `Arguments, as the assistant wrote them: ${shownArguments(args)}\n` +
         (typeof args.apexCode === 'string' ? `The inline Apex code is ${args.apexCode.length} characters long.\n` : '') +

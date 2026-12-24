@@ -112,7 +112,7 @@ suite('preflight.sh coverage gate', () => {
 
   it('U034: a warning sf prints on stderr does not stop the coverage from being read', () => {
     const res = run({ FAKE_STDERR: UPDATE_WARNING });
-    expect(checks(res.stdout)).toContain('All Apex tests passed:PASS:');
+    expect(checks(res.stdout)).toContain('All Apex tests passed:PASS:in target');
     expect(checks(res.stdout)).toContain('Code coverage 82% meets threshold (75%):PASS:');
     expect(res.stdout).toMatch(/PREFLIGHT:/);
     expect(res.status).toBe(0);

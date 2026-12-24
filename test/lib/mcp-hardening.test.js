@@ -524,7 +524,7 @@ describe('a person confirms a write to an org that may be production', () => {
     });
     const res = await call(name, { ...ARGS[name], confirmExecution: true });
     expect(res.isError, res.text).toBe(false);
-    expect(isProductionOrg).toHaveBeenCalledWith('prod');
+    expect(isProductionOrg).toHaveBeenCalledWith('prod', expect.objectContaining({ fresh: true }));
     expect(state.elicit).toHaveBeenCalledTimes(1);
     expect(state.elicit.mock.calls[0][0].message).toContain('"prod"');
     expect(state.elicit.mock.calls[0][0].message).toContain(name);
@@ -576,9 +576,9 @@ describe('a person confirms a write to an org that may be production', () => {
     expect(execa).toHaveBeenCalled();
   });
 
-  // isProductionOrg() answers true for each of these today: sf reports no
-  // sandbox flag for the first two, and a failed lookup counts as production.
-  it.each(['my-sandbox', 'my-scratch', 'lookup-fails'])('U158: a client that cannot ask can still work in %s: confirmOrg opens it', async (org) => {
+  // isProductionOrg() answers true for each: a Developer Edition org says it is
+  // no sandbox, and an org that cannot be asked counts as production.
+  it.each(['dev-edition', 'lookup-fails'])('U158: a client that cannot ask can still work in %s: confirmOrg opens it', async (org) => {
     isProductionOrg.mockResolvedValue(true);
     const refused = await call('sfdt_record_edit', { ...ARGS.sfdt_record_edit, org, confirmExecution: true });
     expect(refused.isError).toBe(true);
@@ -588,16 +588,22 @@ describe('a person confirms a write to an org that may be production', () => {
     expect(child().argv).toEqual(expect.arrayContaining(['--org', org]));
   });
 
-  it('U158: the prompt and the refusal say that sfdt cannot tell, not that the org is production', async () => {
+  it('U158, I130: the prompt and the refusal say whether the org answered or could not be asked', async () => {
     isProductionOrg.mockResolvedValue(true);
+    expect((await call('sfdt_record_edit', { ...ARGS.sfdt_record_edit, confirmExecution: true })).text)
+      .toContain('"prod" says it is not a sandbox, so it is treated as production.');
+    isProductionOrg.mockImplementation(async (alias, { onUnknown }) => {
+      await onUnknown(`Could not tell whether "${alias}" is a sandbox (no\u001b[31m answer). Treating it as production.`);
+      return true;
+    });
     const refused = await call('sfdt_record_edit', { ...ARGS.sfdt_record_edit, confirmExecution: true });
     state.capabilities = { elicitation: { form: {} } };
     state.elicit = vi.fn(async () => ({ action: 'decline' }));
     await call('sfdt_record_edit', { ...ARGS.sfdt_record_edit, confirmExecution: true });
     for (const text of [refused.text, state.elicit.mock.calls[0][0].message]) {
-      expect(text).toMatch(/could not confirm that .* is a sandbox/);
-      expect(text).toMatch(/sandboxes and scratch orgs/);
-      expect(text).not.toMatch(/is (a )?production/);
+      expect(text).toContain('Could not tell whether "prod" is a sandbox');
+      expect(text).not.toContain('says it is not a sandbox');
+      expect(text).not.toContain('\u001b');
     }
   });
 

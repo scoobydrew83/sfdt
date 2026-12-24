@@ -23,8 +23,8 @@ const JOB_ID = '0Af000000000001AAA';
 const hasJq = spawnSync('bash', ['-c', 'command -v jq'], { encoding: 'utf8' }).status === 0;
 const suite = hasJq ? describe : describe.skip;
 
-// `org display` reports `sandbox` as a sandbox and any other org as one sfdt
-// cannot place. $FAKE_MODE names a JSON file with what the next run should do.
+// The org `sandbox` says it is a sandbox; any other org gives no answer, so sfdt
+// cannot place it. $FAKE_MODE names a JSON file with what the next run should do.
 const FAKE_SF = `#!/usr/bin/env node
 const fs = require('fs');
 const path = require('path');
@@ -36,7 +36,10 @@ const fixture = (name) => fs.readFileSync(path.join(process.env.FIXTURES, name),
 const out = (text, code = 0) => { process.stdout.write(typeof text === 'string' ? text : JSON.stringify(text)); process.exitCode = code; };
 fs.appendFileSync(process.env.SF_LOG, 'sf ' + cmd + '\\n');
 if (cmd.startsWith('org display')) {
-  out({ status: 0, result: { id: '00D000000000000AAA', username: 'user@example.invalid', instanceUrl: 'https://example.invalid', ...(val('--target-org') === 'sandbox' && { isSandbox: true }) } });
+  out({ status: 0, result: { id: '00D000000000000AAA', username: 'user@example.invalid', instanceUrl: 'https://example.invalid' } });
+} else if (cmd.includes('IsSandbox')) {
+  const records = val('--target-org') === 'sandbox' ? [{ IsSandbox: true }] : [];
+  out({ status: 0, result: { records, totalSize: records.length, done: true } });
 } else if (cmd.startsWith('org list metadata-types')) out({ status: 0, result: { metadataObjects: [{ xmlName: 'ApexClass' }] } });
 else if (cmd.startsWith('org list metadata')) {
   if (mode.unlisted === 'all' || mode.unlisted === val('--metadata-type')) out({ status: 2, name: 'NamedOrgNotFoundError', message: 'No authorization information found for no-such-org.', exitCode: 2 }, 2);

@@ -17,6 +17,7 @@ import {
 } from '../../src/lib/automation-runner.js';
 import { readLedger, foldEntries, undoChange, recordIntent, recordOutcome, _resetReversersForTests } from '../../src/lib/ledger.js';
 import { isProductionOrg, guardProduction } from '../../src/lib/org-facts.js';
+import { forgetSandboxStatus } from '../../src/lib/org-session.js';
 
 // What is asserted here is what THIS layer decides: that a Metadata write is
 // always preceded by a read, that the ledger records the before-state before the
@@ -246,33 +247,39 @@ describe('flipStatusXml', () => {
 });
 
 describe('the production guard', () => {
+  // The org is asked (Organization.IsSandbox, #130) through `query`, mocked above;
+  // one answer per org is kept, so each test starts without one.
+  beforeEach(() => forgetSandboxStatus());
+  const orgAnswers = (...rows) => vi.mocked(query).mockResolvedValue(rows);
+
   it('FAILS SAFE — an org whose sandbox status cannot be read is production', async () => {
-    // Some org shapes omit isSandbox entirely. Reading undefined as "not
-    // production" would drop the guard exactly where it matters most.
-    vi.mocked(execa).mockResolvedValue({ stdout: JSON.stringify({ result: {} }) });
+    // An answer without the field. Reading undefined as "not production" would
+    // drop the guard exactly where it matters most.
+    orgAnswers({});
     expect(await isProductionOrg('x')).toBe(true);
 
-    vi.mocked(execa).mockRejectedValue(new Error('no auth'));
+    forgetSandboxStatus();
+    vi.mocked(query).mockRejectedValue(new Error('no auth'));
     expect(await isProductionOrg('x')).toBe(true);
   });
 
   it('recognises a sandbox', async () => {
-    vi.mocked(execa).mockResolvedValue({ stdout: JSON.stringify({ result: { isSandbox: true } }) });
+    orgAnswers({ IsSandbox: true });
     expect(await isProductionOrg('x')).toBe(false);
   });
 
   it('refuses a production write without --production', async () => {
-    vi.mocked(execa).mockResolvedValue({ stdout: JSON.stringify({ result: { isSandbox: false } }) });
+    orgAnswers({ IsSandbox: false });
     await expect(guardProduction('prod', {}, 'change things')).rejects.toThrow(/Re-run with --production/);
   });
 
   it('allows a sandbox write without the flag', async () => {
-    vi.mocked(execa).mockResolvedValue({ stdout: JSON.stringify({ result: { isSandbox: true } }) });
+    orgAnswers({ IsSandbox: true });
     await expect(guardProduction('dev', {}, 'change things')).resolves.toMatchObject({ isProduction: false });
   });
 
   it('allows production when acknowledged', async () => {
-    vi.mocked(execa).mockResolvedValue({ stdout: JSON.stringify({ result: { isSandbox: false } }) });
+    orgAnswers({ IsSandbox: false });
     await expect(guardProduction('prod', { production: true }, 'x')).resolves.toMatchObject({ acknowledged: true });
   });
 });

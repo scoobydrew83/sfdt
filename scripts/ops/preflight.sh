@@ -11,7 +11,10 @@ source "${SCRIPT_DIR}/../lib/changelog-utils.sh"
 
 # Configuration
 COVERAGE_THRESHOLD="${SFDT_COVERAGE_THRESHOLD:-75}"
-DEFAULT_ORG="${SFDT_DEFAULT_ORG:-}"
+# The org of this run: SFDT_TARGET_ORG (`sfdt deploy` sets it for the org it
+# deploys to; the dashboard and the MCP deploy tools set it too) ahead of the
+# project's default org. The Apex tests run there, and the output names it.
+TARGET_ORG="${SFDT_TARGET_ORG:-${SFDT_DEFAULT_ORG:-}}"
 STRICT_MODE="${SFDT_PREFLIGHT_STRICT:-}"
 PROJECT_NAME="${SFDT_PROJECT_NAME:-sfdt}"
 ENFORCE_TESTS="${SFDT_PREFLIGHT_ENFORCE_TESTS:-}"
@@ -97,12 +100,16 @@ else
 fi
 
 # ── Check 5 & 6: Apex tests + coverage (enforced only) ──────────────────────
-print_step "Checking Apex tests..."
+if [[ -n "$ENFORCE_TESTS" && -n "$TARGET_ORG" ]]; then
+    print_step "Checking Apex tests in ${TARGET_ORG}..."
+else
+    print_step "Checking Apex tests..."
+fi
 if [[ -z "$ENFORCE_TESTS" ]]; then
     record_result "WARN" "Apex tests skipped" "Set deployment.preflight.enforceTests in config to require"
 else
     require_jq || exit 1
-    if [[ -z "$DEFAULT_ORG" ]]; then
+    if [[ -z "$TARGET_ORG" ]]; then
         record_result "WARN" "Apex tests skipped — no default org configured" "Set defaultOrg in .sfdt/config.json"
     else
         TEST_OUTPUT_FILE=$(mktemp)
@@ -113,7 +120,7 @@ else
         # coverage is requested; without it the gate below has nothing to read.
         # Only stdout is the JSON result: sf prints warnings (an update notice) on
         # stderr even with --json; stderr is shown when no result came back.
-        sf apex run test --test-level RunLocalTests --code-coverage --target-org "$DEFAULT_ORG" --json --wait 30 \
+        sf apex run test --test-level RunLocalTests --code-coverage --target-org "$TARGET_ORG" --json --wait 30 \
             > "$TEST_OUTPUT_FILE" 2> "$TEST_STDERR_FILE" || true
 
         # Key discriminator: if .result.summary.outcome is present, tests actually ran
@@ -124,10 +131,10 @@ else
         if [[ -n "$test_status" ]]; then
             TEST_RUN_OK=true
             if [[ "$test_status" == "Passed" ]]; then
-                record_result "PASS" "All Apex tests passed"
+                record_result "PASS" "All Apex tests passed" "in ${TARGET_ORG}"
             else
                 failing=$(jq -r '.result.summary.failing // "unknown"' "$TEST_OUTPUT_FILE" 2>/dev/null || echo "unknown")
-                record_result "FAIL" "Apex tests failed" "${failing} test(s) failing"
+                record_result "FAIL" "Apex tests failed" "${failing} test(s) failing in ${TARGET_ORG}"
                 # Print individual failing test names and error messages
                 echo ""
                 jq -r '.result.tests[]? | select(.Outcome == "Fail") |
@@ -153,9 +160,9 @@ else
 
             if echo "$error_msg" | grep -qi \
                 "cannot be found\|not found\|not authenticated\|no default\|ECONNREFUSED\|connect ETIMEDOUT\|DomainNotFoundError"; then
-                record_result "WARN" "Apex tests skipped — org unreachable" "$error_msg"
+                record_result "WARN" "Apex tests skipped — org unreachable" "${TARGET_ORG}: $error_msg"
             else
-                record_result "FAIL" "Apex test run failed" "$error_msg"
+                record_result "FAIL" "Apex test run failed" "${TARGET_ORG}: $error_msg"
                 TEST_RUN_OK=true
             fi
         fi

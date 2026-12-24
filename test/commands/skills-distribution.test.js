@@ -56,8 +56,8 @@ describe('sf-deploy skill (thin-wrap)', () => {
     }
     const gate = section(text, 'Before Deploying — Confirm, Then Check for Production');
     for (const item of [
-      'sf org display --target-org <alias> --json',
-      '`result.isSandbox` is literally `true`',
+      'sf data query --query "SELECT IsSandbox FROM Organization LIMIT 1" --target-org <alias> --json',
+      '`result.records[0].IsSandbox` is literally `true`',
       '- [ ] Validate first: `sf project deploy validate ...` (or `sfdt deploy --smart --dry-run`)',
       '- [ ] Validation passed; tests and coverage meet the threshold',
       '- [ ] Destructive manifest reviewed line by line, if anything is being deleted',

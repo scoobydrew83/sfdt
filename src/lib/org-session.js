@@ -1,5 +1,5 @@
 import { execa } from 'execa';
-import { safeParse } from './org-query.js';
+import { query, safeParse } from './org-query.js';
 import { defaultApiVersion } from './api-version-default.js';
 
 /**
@@ -103,17 +103,89 @@ export async function getOrgInstanceUrl(orgAlias) {
   return url ? String(url).replace(/\/+$/, '') : null;
 }
 
+// Sandbox or production: the one question, asked of the org itself.
+//
+// `Organization.IsSandbox` is the org's own answer, whatever way it was signed in
+// to: `true` for a sandbox and for a scratch org, `false` for production (a
+// Developer Edition org and a Dev Hub included). `sf org display --json` has no
+// such field, and `sf org list --json` reads the local sign-in files, where a
+// scratch org is listed with `isSandbox: false`. scripts/lib/org-kind.sh holds
+// the same rule for the shell scripts.
+const SANDBOX_SOQL = 'SELECT IsSandbox FROM Organization LIMIT 1';
+// How long the org may take to answer. No answer in that time is "production".
+const SANDBOX_TIMEOUT_MS = 30_000;
+// How long one answer is kept, at most: one command asks an org once, in a
+// process of its own. An alias can be pointed at another org at any moment, and a
+// kept "sandbox" would then drop the production guard for the wrong org. So the
+// MCP server, which keeps running, asks with `fresh` before every write.
+const SANDBOX_KEEP_MS = 60_000;
+/** @type {Map<string, { at: number, answer: Promise<{isSandbox: boolean, known: boolean, reason: string|null}> }>} */
+const sandboxAnswers = new Map();
+
+async function askSandboxStatus(orgAlias, timeoutMs) {
+  const unknown = (reason) => ({ isSandbox: false, known: false, reason });
+  if (!orgAlias) return unknown('no org was named');
+  let records;
+  try {
+    records = await query(orgAlias, SANDBOX_SOQL, { timeoutMs, strict: true });
+  } catch (err) {
+    if (err?.timedOut) return unknown(`no answer within ${Math.round(timeoutMs / 1000)} seconds`);
+    // sf's own message, or execa's short one: never its long one, which repeats
+    // everything the command printed.
+    const why = String(err?.shortMessage || err?.message || '').replace(/\s+/g, ' ').trim();
+    return unknown(why.slice(0, 300) || 'the lookup failed');
+  }
+  const row = records.length === 1 ? records[0] : null;
+  if (!row || typeof row !== 'object') return unknown('the org did not answer with one Organization row');
+  if (row.IsSandbox === true) return { isSandbox: true, known: true, reason: null };
+  if (row.IsSandbox === false) return { isSandbox: false, known: true, reason: null };
+  return unknown('the answer has no IsSandbox value of true or false');
+}
+
 /**
- * Is this org a sandbox? True only when `sf` reports `isSandbox: true` —
- * callers that guard production must treat anything else (including a thrown
- * lookup) as production; see `isProductionOrg` in org-facts.js.
+ * Is this org a sandbox, and could the org be asked?
+ *
+ * Never throws. `isSandbox` is true only when the org answered with a literal
+ * `true`. `known` is false when it could not be asked or gave no usable answer
+ * (a failed lookup, an empty or odd result, no answer in time, no org named);
+ * `isSandbox` is then false, so every caller treats the org as production, and
+ * `reason` says in one line what went wrong.
+ *
+ * One answer per org alias is kept for at most a minute (see SANDBOX_KEEP_MS),
+ * a failed one too, so a command asks each org once. `fresh` asks again.
+ *
+ * @param {string} orgAlias
+ * @param {{ timeoutMs?: number, fresh?: boolean }} [options]
+ * @returns {Promise<{ isSandbox: boolean, known: boolean, reason: string|null }>}
+ */
+export function readSandboxStatus(orgAlias, { timeoutMs = SANDBOX_TIMEOUT_MS, fresh = false } = {}) {
+  const key = orgAlias || '';
+  const now = Date.now();
+  const kept = sandboxAnswers.get(key);
+  if (!fresh && kept && now - kept.at >= 0 && now - kept.at < SANDBOX_KEEP_MS) return kept.answer;
+  for (const [k, v] of sandboxAnswers) {
+    if (now - v.at >= SANDBOX_KEEP_MS || now < v.at) sandboxAnswers.delete(k);
+  }
+  const answer = askSandboxStatus(orgAlias, timeoutMs);
+  sandboxAnswers.set(key, { at: now, answer });
+  return answer;
+}
+
+/** Drop every kept answer, so the next call asks the org again. */
+export function forgetSandboxStatus() {
+  sandboxAnswers.clear();
+}
+
+/**
+ * Is this org a sandbox (or a scratch org)? True only when the org itself says
+ * so; everything else, a lookup that failed included, is false, which callers
+ * read as production. Never throws. See `readSandboxStatus`.
  *
  * @param {string} orgAlias
  * @returns {Promise<boolean>}
  */
 export async function isSandboxOrg(orgAlias) {
-  const result = await displayOrg(orgAlias);
-  return result.isSandbox === true;
+  return (await readSandboxStatus(orgAlias)).isSandbox;
 }
 
 /**

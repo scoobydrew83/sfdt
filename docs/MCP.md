@@ -180,8 +180,9 @@ files, or that sends something out. The model sets it, so it shows intent, not t
 output into the project without it.
 
 **2. A person's agreement**, for a call that changes data or metadata of an org, unless sfdt can
-confirm that the org is a sandbox. With the current Salesforce CLI (`sf org display` does not report
-it) sfdt cannot confirm that for any org, so **this applies to sandboxes and scratch orgs too**.
+confirm that the org is a sandbox. Before every such call the org itself is asked
+(`Organization.IsSandbox`). A sandbox and a scratch org answer `true` and need only `confirmExecution`.
+Every other org needs a person: production, a Developer Edition org, and an org that cannot be asked.
 What happens depends on the client:
 
 | The client | What happens | What it protects against |
@@ -275,7 +276,7 @@ Redeploy previous manifest: deploys an archived `package.xml` to the org. It doe
 * **Arguments:**
   * `org` (string, optional): Org alias to redeploy to. Defaults to `config.defaultOrg`.
   * `manifest` (string, optional): Archived manifest to redeploy. Defaults to the previous deployed manifest.
-  * `confirmOrg` (string, optional): see [Who confirms a write](#who-confirms-a-write). The deploy uses `NoTestRun` for an org that `sf org list` lists as a sandbox or scratch org and `RunLocalTests` otherwise.
+  * `confirmOrg` (string, optional): see [Who confirms a write](#who-confirms-a-write). The deploy uses `NoTestRun` for an org that says it is a sandbox or scratch org and `RunLocalTests` otherwise.
   * `confirmExecution` (boolean, required): Set to `true` to acknowledge authorization.
 
 #### `sfdt_notify`

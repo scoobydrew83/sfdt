@@ -50,8 +50,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   commits them and `tag: true` tags that commit. It never pushes or deploys.
 - **MCP calls that write to an org need more than `confirmExecution`** (U155, U158). A call that
   passed only `confirmExecution: true` is now stopped unless sfdt can confirm that the org is a
-  sandbox. With the current Salesforce CLI it cannot confirm that for any org, so sandboxes and
-  scratch orgs are included. A client that supports elicitation shows the person a question that
+  sandbox or scratch org: before every such call it asks the org (#130). A client that supports elicitation shows the person a question that
   names the org; for any other client the call must repeat the org alias in `confirmOrg`, which the
   model can also write itself (`docs/MCP.md`, "Who confirms a write"). This applies to 18 tools,
   among them `sfdt_deploy`, `sfdt_record_edit`, `sfdt_data_import` and `sfdt_apex_run`; a dry run is
@@ -186,6 +185,66 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `VSCE_PAT` and `OVSX_PAT` before publishing anything and fails when either is missing; Open VSX
   is no longer skipped when its token is unset. The token reaches `ovsx` through its environment
   variable instead of the command line.
+- **sfdt asks the org whether it is a sandbox, and production is told apart from a sandbox** (#130).
+  sfdt read `isSandbox` from `sf org display --json`, which does not hold that field (Salesforce CLI
+  2.161.16). So the commands written in JavaScript took every org for production, and the deploy
+  script (`.result.isSandbox // true` in jq) took every org for a sandbox. There is now one rule,
+  in `src/lib/org-session.js` and, for the scripts, in `scripts/lib/org-kind.sh`: the org is asked
+  with `sf data query` for `Organization.IsSandbox`. Only an org that answers `true`, a sandbox or
+  a scratch org, is a sandbox. An org that answers `false` (production, and also a Developer
+  Edition org) is production. An answer that fails, is empty, is something else, or does not come
+  within 30 seconds counts as production too, and sfdt says that it could not tell and why: the
+  deploy script, the rollback and `deploy --smart` on standard error, a guarded command in its
+  refusal. One command asks an org once and keeps its answer for at most 60 seconds.
+  What changes:
+  - **`sfdt deploy --smart` in a sandbox or scratch org** uses the test level of the delta instead
+    of `RunLocalTests`: `NoTestRun` when no Apex class, Apex trigger or flow was added or changed
+    (a `--dry-run` then runs `sf project deploy start --dry-run`), `RunSpecifiedTests` when only
+    Apex test classes were, and `RunLocalTests` otherwise (`RunRelevantTests` with
+    `deployment.smart.useRelevantTests` and a `sourceApiVersion` of 66 or higher). A deletion
+    does not count: a delta that only deletes an Apex class gets `NoTestRun`. The three types
+    are the default of `deployment.smart.impactingTypes`. The header no longer says
+    `[PRODUCTION]` there, `--json` reports `production: false`, and a validation prints no
+    quick-deploy command. Production orgs keep `RunLocalTests`. To keep `RunLocalTests`
+    everywhere, set `deployment.smart.downgradeTestsOnNonProd: false`, or pass `--prod`. For an
+    org that cannot be asked the run prints `Could not tell whether "<org>" is a sandbox
+    (<reason>). Treating it as production.` on standard error, also with `--json`.
+  - **The commands with a production guard** (`automation enable|disable`, `permissions`
+    writes, `events publish`, `data load|delete`, `ledger undo`) no longer ask for
+    `--production` in a sandbox or scratch org. They still do for production, for a Developer
+    Edition org, and for an org that cannot be asked. The refusal says one of two things: that
+    the org is a production org because it says it is not a sandbox (a Developer Edition org is
+    called a production org too), or that sfdt could not tell, and why. The MCP tools that run
+    these commands (`sfdt_automation_set`, `sfdt_permissions_grant`, `sfdt_permissions_fix`,
+    `sfdt_events_publish`, `sfdt_data_load`, `sfdt_data_delete`, `sfdt_ledger_undo`) change
+    with them.
+  - **`sfdt deploy` (the deploy script) shows its production warnings**, which it never did with
+    jq installed. Interactive: `WARNING: This is a PRODUCTION org!` when the org is chosen, no
+    `Skip Tests (No Apex deployments)` entry in the test level menu, and `THIS IS A PRODUCTION
+    ORG!` above `Are you sure? (y/n)`. Non-interactive (CI, the dashboard, the MCP tools):
+    `Production environment detected` is printed, and `THIS IS A PRODUCTION ORG!` above the
+    deploy or quick deploy; a dry run, which only validates, prints the first line alone.
+    Nothing is asked, and the test level is the one given (`SFDT_TEST_LEVEL`, default
+    `RunLocalTests`), as before. Sandboxes and scratch orgs see what every org saw before.
+  - **`sfdt rollback` asks the org** instead of reading the local sign-in files (`sf org list`),
+    so it cannot disagree with `sfdt deploy`. A sandbox that `sf org list` did not mark as one
+    now deploys with `NoTestRun` and needs no `--confirm-org`; an org marked as a sandbox there
+    that answers `false`, and an org that cannot be reached, is production: `RunLocalTests`, and
+    `--confirm-org` when non-interactive.
+- **The preflight Apex tests run in the org being deployed to** (#130, reported as #103). With
+  `deployment.preflight.enforceTests`, `sfdt deploy --smart --org <alias>` ran the preflight tests
+  in the project's default org and deployed to `<alias>`. `ops/preflight.sh` now reads
+  `SFDT_TARGET_ORG` ahead of `SFDT_DEFAULT_ORG` and names the org (`Checking Apex tests in
+  <org>...`, and in the result of the check). `sfdt deploy --smart` sets it for its preflight, to
+  `--org` or else `defaultOrg`, the org it deploys to. Without `--smart` the preflight is given
+  the same `SFDT_TARGET_ORG` as the deploy script that follows, or none as the deploy script is,
+  and both scripts then read an exported `SFDT_TARGET_ORG` or else `defaultOrg`: the two name
+  one org. So a preflight started from the dashboard, which already set `SFDT_TARGET_ORG`, now
+  tests the org chosen there instead of the default org, and the preflight of the MCP deploy
+  tools tests their `targetOrg`. One case is left: when the deploy script asks for the org in its
+  own menu (the manifest flow in a terminal), it asks after the preflight has
+  run, and the org picked there is not tested again; the preflight names the org it tested.
+  `sfdt preflight` has no `--org` and tests an exported `SFDT_TARGET_ORG` or else `defaultOrg`.
 - **VS Code extension: Doctor runs `sfdt doctor --core`** (U186). The extension-stack group is a
   separate entry, **SFDT: Run Doctor (browser-extension bridge)** (`sfdt doctor --extension`),
   which expects `sfdt ui` to be running.

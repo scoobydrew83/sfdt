@@ -6,10 +6,17 @@ import { runScriptCaptured, failure } from './script-json.js';
 const count = (checks, status) => checks.filter((c) => c.status === status).length;
 const label = (c) => (c.message ? `${c.name}: ${c.message}` : c.name);
 
-/** Run scripts/ops/preflight.sh and return its checks. Does not throw for a NO-GO. */
-export async function runPreflightChecks(config, { strict = false } = {}) {
+/**
+ * Run scripts/ops/preflight.sh and return its checks. Does not throw for a NO-GO.
+ * `org` is where its Apex tests run; without it the script reads an exported
+ * SFDT_TARGET_ORG, or else defaultOrg.
+ */
+export async function runPreflightChecks(config, { strict = false, org } = {}) {
   const run = await runScriptCaptured('ops/preflight.sh', config, {
-    env: strict ? { SFDT_PREFLIGHT_STRICT: 'true' } : {},
+    env: {
+      ...(strict ? { SFDT_PREFLIGHT_STRICT: 'true' } : {}),
+      ...(org ? { SFDT_TARGET_ORG: org } : {}),
+    },
   });
   const { checks } = parseSfdtLogLines(stripVTControlCharacters(run.raw).split(/\r?\n/));
   return {

@@ -9,6 +9,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${SCRIPT_DIR}/../lib/changelog-utils.sh"
 source "${SCRIPT_DIR}/../lib/api-version.sh"
 source "${SCRIPT_DIR}/../lib/dry-run.sh"
+source "${SCRIPT_DIR}/../lib/org-kind.sh"
 
 # Read SFDT_DRY_RUN once, by the one rule (lib/dry-run.sh), before anything calls
 # sf. From here on it is exactly "true" or "false": TRUE, 1 and yes are a dry run,
@@ -37,6 +38,7 @@ TARGET_ORG=""
 TEST_LEVEL=""
 SPECIFIED_TESTS=""
 IS_PRODUCTION=false
+PRODUCTION_UNKNOWN_TOLD_FOR=""  # the org detect_production already said "could not tell" for
 TAG_TIMING=""  # "now", "after", or "skip"
 VALIDATION_JOB_ID=""
 DESTRUCTIVE_PATH=""
@@ -113,23 +115,24 @@ get_current_branch() {
     git branch --show-current
 }
 
-# Detect if target org is production (sandbox = false)
+# Detect if target org is production. The org itself is asked, by the one rule
+# of lib/org-kind.sh: only an org that says it is a sandbox (a scratch org says
+# so too) is not production. An org that cannot be asked, or whose answer cannot
+# be read, is production, and the user is told once, on standard error, that it
+# could not be told.
+# sf's own error output is not shown. Returns 0 for production, 1 for a sandbox.
 detect_production() {
     local org=$1
 
-    # Check if jq is installed
-    if ! command -v jq &> /dev/null; then
-        print_warning "jq not installed - cannot detect production org. Assuming production for safety."
-        return 0
-    fi
-
-    local is_sandbox=$(sf org display --target-org "$org" --json 2>/dev/null | jq -r '.result.isSandbox // true')
-
-    if [ "$is_sandbox" == "false" ]; then
-        return 0  # Is production
-    else
+    if sfdt_org_is_sandbox "$org"; then
         return 1  # Is sandbox
     fi
+
+    if [ "$SFDT_ORG_KIND" == "unknown" ] && [ "${PRODUCTION_UNKNOWN_TOLD_FOR:-}" != "$org" ]; then
+        PRODUCTION_UNKNOWN_TOLD_FOR="$org"
+        print_warning "Could not tell whether ${org} is a sandbox (${SFDT_ORG_KIND_REASON}). Treating it as production." >&2
+    fi
+    return 0  # Is production
 }
 
 # Parse code coverage from SF CLI output. Prints the whole-number part of the figure ("87.5%" is

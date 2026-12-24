@@ -68,8 +68,9 @@ For a scratch org that needs the same data every time, creating it from a Dev Hu
 
 Anonymous Apex runs immediately with the running user's permissions and commits
 its DML. Show the script and the target org to the user before running it, and
-get explicit approval when the org is production (`sf org display --json` →
-`isSandbox: false`).
+get explicit approval when the org is production: ask the org with
+`sf data query --query "SELECT IsSandbox FROM Organization LIMIT 1" --target-org <alias> --json`
+and treat anything but `IsSandbox: true` in its one record as production.
 
 ```bash
 sf apex run --file scripts/apex/fixData.apex --target-org <alias>

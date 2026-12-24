@@ -11,6 +11,31 @@ import { execa } from 'execa';
  * and surfaces the org alias safely in error messages.
  */
 
+// How long after the time limit sf's output is waited for before it is let go.
+const OUTPUT_GRACE_MS = 500;
+
+/**
+ * Run `sf` with a time limit that holds when sf leaves a child process behind.
+ *
+ * execa stops sf at the limit and then waits for sf's output to end. sf can be a
+ * wrapper script with a child process: a child that lives on keeps that output
+ * open, and execa (and after it this process, which cannot exit) waiting for as
+ * long as the child lives. Shortly after the limit the output is let go, and
+ * execa reports the timeout it has already recorded.
+ */
+async function runWithTimeLimit(args, timeoutMs) {
+  const subprocess = execa('sf', args, { timeout: timeoutMs });
+  const letGo = setTimeout(() => {
+    subprocess.stdout?.destroy();
+    subprocess.stderr?.destroy();
+  }, timeoutMs + OUTPUT_GRACE_MS);
+  try {
+    return await subprocess;
+  } finally {
+    clearTimeout(letGo);
+  }
+}
+
 /**
  * Shared execa core for query()/rawQuery(): builds the `sf data query` argv,
  * runs it, and returns the parsed `result` object. On failure, sf emits a JSON
@@ -36,7 +61,7 @@ async function _execQuery(orgAlias, soql, { tooling = false, all = false, timeou
 
   let result;
   try {
-    result = timeoutMs ? await execa('sf', args, { timeout: timeoutMs }) : await execa('sf', args);
+    result = timeoutMs ? await runWithTimeLimit(args, timeoutMs) : await execa('sf', args);
   } catch (err) {
     // sf usually writes its JSON error envelope to stdout, but some commands
     // route it to stderr — check both for the structured message. Only commit

@@ -1,4 +1,4 @@
-import { isSandboxOrg } from './org-session.js';
+import { readSandboxStatus } from './org-session.js';
 
 /**
  * Facts about a target org that a command needs before it is allowed to change
@@ -13,20 +13,39 @@ import { isSandboxOrg } from './org-session.js';
 /**
  * Is this org production?
  *
- * **Fails safe to production.** Some org shapes (Dev Hubs, certain scratch
- * orgs, older `sf` versions) omit `isSandbox` entirely, and reading `undefined`
- * as "not production" would drop the guard on exactly the orgs where it matters
- * most. Anything that is not literally `true` is treated as production, and so
- * is a failed lookup.
+ * The org is asked (`Organization.IsSandbox`, see `readSandboxStatus` in
+ * org-session.js): a sandbox and a scratch org answer `true` and are not
+ * production.
+ *
+ * **Fails safe to production.** Only that literal `true` makes an org a
+ * sandbox. An org that answers `false`, one that cannot be asked (not signed
+ * in, no network, no answer in time) and one that gives an answer that cannot
+ * be read are all production: reading "could not tell" as "not production"
+ * would drop the guard on exactly the orgs where it matters most.
  *
  * @param {string} orgAlias
+ * @param {object} [options]
+ * @param {(message: string) => unknown} [options.onUnknown] called, and awaited,
+ *   with one sentence when the org could not be asked or its answer could not be
+ *   read: the caller decides where to show it. Not called for an org that answered.
+ * @param {boolean} [options.fresh] ask the org again instead of using an answer kept
+ *   from earlier in this process
  * @returns {Promise<boolean>}
  */
-export async function isProductionOrg(orgAlias) {
+export async function isProductionOrg(orgAlias, { onUnknown, fresh = false } = {}) {
+  const status = await sandboxStatus(orgAlias, { fresh });
+  if (!status.known && onUnknown) {
+    await onUnknown(`Could not tell whether "${orgAlias}" is a sandbox (${status.reason}). Treating it as production.`);
+  }
+  return !status.isSandbox;
+}
+
+/** `readSandboxStatus`, which does not throw; should it ever, that is "could not tell" too. */
+async function sandboxStatus(orgAlias, options) {
   try {
-    return !(await isSandboxOrg(orgAlias));
-  } catch {
-    return true;
+    return await readSandboxStatus(orgAlias, options);
+  } catch (err) {
+    return { isSandbox: false, known: false, reason: err?.message || 'the lookup failed' };
   }
 }
 
@@ -44,15 +63,17 @@ export async function isProductionOrg(orgAlias) {
  */
 export async function guardProduction(orgAlias, options, what) {
   if (options.production) return { isProduction: await isProductionOrg(orgAlias), acknowledged: true };
-  const isProduction = await isProductionOrg(orgAlias);
-  if (isProduction) {
+  const status = await sandboxStatus(orgAlias);
+  if (!status.isSandbox) {
     const err = new Error(
-      `"${orgAlias}" looks like a production org and this would ${what}. Re-run with --production ` +
-        `to confirm. (Detection fails safe: an org whose sandbox status cannot be read is treated ` +
-        `as production.)`,
+      status.known
+        ? `"${orgAlias}" is a production org (it says it is not a sandbox) and this would ${what}. ` +
+          `Re-run with --production to confirm.`
+        : `Could not tell whether "${orgAlias}" is a sandbox (${status.reason}), so it is treated as ` +
+          `production, and this would ${what}. Re-run with --production to confirm.`,
     );
     err.exitCode = 1;
     throw err;
   }
-  return { isProduction, acknowledged: false };
+  return { isProduction: false, acknowledged: false };
 }

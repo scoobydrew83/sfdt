@@ -40,7 +40,10 @@ const fs = require('fs');
 const argv = process.argv.slice(2);
 const play = (stream, file) => file && stream.write(fs.readFileSync(file));
 if (argv[0] === 'org' && argv[1] === 'display') {
-  process.stdout.write(JSON.stringify({ status: 0, result: { id: '00D000000000000AAA', username: 'user@example.invalid', isSandbox: true } }));
+  process.stdout.write(JSON.stringify({ status: 0, result: { id: '00D000000000000AAA', username: 'user@example.invalid' } }));
+} else if (argv[0] === 'data' && argv[1] === 'query') {
+  // "Is it a sandbox?" (#130): the org says yes.
+  process.stdout.write(JSON.stringify({ status: 0, result: { records: [{ attributes: { type: 'Organization' }, IsSandbox: true }], totalSize: 1, done: true }, warnings: [] }));
 } else if (argv[0] === 'project' && argv[1] === 'deploy') {
   play(process.stderr, process.env.STUB_SF_STDERR);
   play(process.stdout, argv.includes('--json') ? process.env.STUB_SF_JSON : process.env.STUB_SF_HUMAN);

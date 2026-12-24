@@ -181,7 +181,7 @@ Redeploy previous manifest to a target org. The command name is kept, but it onl
 |------|-------------|
 | `--org <alias>` | Target org alias (default: config.defaultOrg) |
 | `--manifest <path>` | Redeploy this archived manifest instead of the previous one |
-| `--confirm-org <alias>` | Required when the run is non-interactive and the org is production: repeat the org alias, or the command refuses. An org that is not listed as a sandbox or scratch org by `sf org list --json` (including one whose status cannot be read) counts as production |
+| `--confirm-org <alias>` | Required when the run is non-interactive and the org is production: repeat the org alias, or the command refuses. An org that does not say it is a sandbox or scratch org (including one that cannot be asked) counts as production: the org itself is asked for `Organization.IsSandbox` |
 | `--json` | Emit structured JSON to stdout (CI mode) |
 
 **Environment**: Sets `SFDT_TARGET_ORG` to specified or default org, `SFDT_ROLLBACK_MANIFEST` and `SFDT_CONFIRM_ORG`.

@@ -296,3 +296,25 @@ contacted. Scrubbed: the alias became `<org-alias>` and the stack trace became
 
 Refresh this note, and re-capture the outputs from a real org, when the pinned
 CLI version changes or an org check runs.
+
+## Sandbox or production (#130)
+
+- `data-query-organization-sandbox.json`, `data-query-organization-production.json`:
+  the `sf data query --json` envelope for
+  `SELECT IsSandbox FROM Organization LIMIT 1`. WRITTEN from two things. The
+  values were read from real orgs on 2026-12-24 with the installed CLI at API
+  68.0 (the query then also selected `OrganizationType` and
+  `TrialExpirationDate`): a scratch org answered `IsSandbox: true`, a Developer
+  Edition Dev Hub `IsSandbox: false`. The envelope is the one the installed
+  `@salesforce/plugin-data` 5.1.32 returns (`lib/commands/data/query.js` hands
+  back the query result: `records` with `attributes`, `totalSize`, `done`). The
+  record is cut down to the one field sfdt asks for, and the org id in
+  `attributes.url` is a placeholder. No sandbox of a production org was read:
+  that it answers `true` is Salesforce's documentation of the field, not a
+  capture.
+- `data-query-no-org.json`: CAPTURED from the installed CLI with a
+  `--target-org` alias that has no authorization (no org was contacted), then
+  scrubbed (the alias, the suggested username and the stack are placeholders).
+  The error envelope is on stdout, exit code 2.
+- `command-flags.json` also lists `data:query` (captured with
+  `sf commands --json`), the command that asks the org.

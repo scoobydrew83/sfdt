@@ -1,7 +1,7 @@
 /**
  * `sfdt mcp start` as a client sees it: the real server process, spoken to with
  * the MCP SDK's own client over stdio, in a temporary project with a fake `sf`
- * on PATH. Every `sf org display` of the fake fails, so the org is one sfdt
+ * on PATH. The fake never says that the org is a sandbox, so it is one sfdt
  * cannot confirm to be a sandbox. No org is involved.
  */
 import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest';

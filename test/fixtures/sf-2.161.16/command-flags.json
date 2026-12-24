@@ -160,6 +160,31 @@
     "options": {}
   },
   {
+    "id": "data:query",
+    "plugin": "@salesforce/plugin-data",
+    "flags": [
+      "all-rows",
+      "api-version",
+      "file",
+      "flags-dir",
+      "json",
+      "loglevel",
+      "output-file",
+      "perflog",
+      "query",
+      "result-format",
+      "target-org",
+      "use-tooling-api"
+    ],
+    "options": {
+      "result-format": [
+        "human",
+        "csv",
+        "json"
+      ]
+    }
+  },
+  {
     "id": "data:upsert:bulk",
     "plugin": "@salesforce/plugin-data",
     "flags": [

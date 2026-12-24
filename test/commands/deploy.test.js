@@ -422,7 +422,7 @@ describe('deploy --smart --dry-run with no impacting change (NoTestRun)', () => 
       manifestPath: '/tmp/sfdt-smart-x/package.xml',
       destructivePath: null,
     });
-    // Refuses an argv the installed CLI refuses; `sf org display` (production detection) fails.
+    // Refuses an argv the installed CLI refuses; the production lookup (`sf data query`) fails.
     execa.mockImplementation(async (bin, args) => {
       if (args[0] !== 'project') throw Object.assign(new Error('no org'), { stdout: '{}' });
       const problem = sfArgvProblem(args);
@@ -607,14 +607,16 @@ describe('deploy --smart reports what sf reported (U006, U176)', () => {
     cwd = vi.spyOn(process, 'cwd').mockReturnValue('/example-project');
   });
   afterEach(() => cwd.mockRestore());
+  // One sandbox answer per org is kept for the run (#130): each test asks afresh.
+  beforeEach(async () => (await import('../../src/lib/org-session.js')).forgetSandboxStatus());
 
-  // sf exits with `exitCode` and prints `stdout` (its --json envelope). `sf org display`
-  // says the org is a sandbox (the NoTestRun check is the sandbox path), or fails
-  // (production by the fail-safe rule) where a test passes --prod anyway.
-  const SANDBOX_ORG = JSON.stringify({ status: 0, result: { ...JSON.parse(sfFixture('org-display.json')).result, isSandbox: true } });
+  // sf exits with `exitCode` and prints `stdout` (its --json envelope). The org, asked
+  // with `sf data query` (#130), says it is a sandbox (the NoTestRun check is the
+  // sandbox path); a test that passes --prod is production whatever it says.
+  const SANDBOX_ORG = sfFixture('data-query-organization-sandbox.json');
   function sfPrints(stdout, exitCode, stderr = SF_STDERR_WARNING) {
     execa.mockImplementation(async (bin, args) => {
-      if (args[0] === 'org' && args[1] === 'display') return { exitCode: 0, stdout: SANDBOX_ORG, stderr: '' };
+      if (args[0] === 'data' && args[1] === 'query') return { exitCode: 0, stdout: SANDBOX_ORG, stderr: '' };
       if (args[0] !== 'project') throw Object.assign(new Error('no org'), { stdout: '{}' });
       if (exitCode === 0) return { exitCode: 0, stdout, stderr };
       throw Object.assign(new Error(`Command failed with exit code ${exitCode}: sf ${args.join(' ')}`), {
@@ -1292,7 +1294,9 @@ describe('deploy --smart reports what sf reported (U006, U176)', () => {
       expect(data.failure).toBe(err.message);
 
       // gh, when the outcome is posted on the pull request: a failed comment never fails the run.
+      // The org answers here (a sandbox); the "could not tell" kept from the run above is dropped.
       vi.clearAllMocks();
+      (await import('../../src/lib/org-session.js')).forgetSandboxStatus();
       process.exitCode = undefined;
       prepareSmartDeploy.mockResolvedValue(noTestRunPrep);
       sfPrints(sfFixture('project-deploy-start-dry-run-succeeded.json'), 0, '');

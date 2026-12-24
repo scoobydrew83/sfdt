@@ -197,21 +197,25 @@ else
 fi
 
 # ── Step 4b: Production needs a named confirmation when nobody can be asked ───
-# Sandbox status comes from `sf org list --json`: its entries carry isSandbox
-# from the stored auth fields (`sf org display --json` never returns it). The
-# target is non-production only when it is listed as a sandbox, or as a scratch
-# org (always disposable, never production). Anything else counts as production:
-# an org not in the list, a failed or unparseable list, a missing jq result.
-ORG_KIND=$(sf org list --json --skip-connection-status 2>/dev/null | jq -r --arg o "$TARGET_ORG" '
-    [ (.result.nonScratchOrgs[]? | select(.isSandbox == true)),
-      (.result.scratchOrgs[]?) ]
-    | map(select(.alias == $o or .username == $o)) | if length > 0 then "nonprod" else "prod" end' 2>/dev/null || echo "")
-if [[ "$ORG_KIND" == "nonprod" ]]; then
+# Sandbox or production is the org's own answer, by the one rule of
+# lib/org-kind.sh that the deploy script uses too: only an org that says it is a
+# sandbox (a scratch org says so too) is not production. An org that cannot be
+# asked, or whose answer cannot be read, counts as production.
+source "${SCRIPT_DIR}/../lib/org-kind.sh"
+if sfdt_org_is_sandbox "$TARGET_ORG"; then
     TEST_LEVEL="NoTestRun"
 else
     TEST_LEVEL="RunLocalTests"
+    if [[ "$SFDT_ORG_KIND" == "unknown" ]]; then
+        # On stderr: `sfdt rollback` captures stdout and shows it only for a run that fails.
+        print_warning "Could not tell whether \"${TARGET_ORG}\" is a sandbox (${SFDT_ORG_KIND_REASON}). Treating it as production." >&2
+    fi
     if [[ "$NON_INTERACTIVE" == "true" && "$CONFIRM_ORG" != "$TARGET_ORG" ]]; then
-        print_error "\"${TARGET_ORG}\" looks like a production org (an org that is not listed as a sandbox or scratch org counts as production)."
+        if [[ "$SFDT_ORG_KIND" == "unknown" ]]; then
+            print_error "\"${TARGET_ORG}\" counts as a production org: only an org that says it is a sandbox or scratch org does not."
+        else
+            print_error "\"${TARGET_ORG}\" is a production org (it says it is not a sandbox)."
+        fi
         print_error "A non-interactive redeploy to production needs --confirm-org ${TARGET_ORG} (the org alias, repeated)."
         exit 1
     fi

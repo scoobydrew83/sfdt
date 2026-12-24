@@ -38,9 +38,15 @@ import {
 } from '../lib/deploy-advisories.js';
 import { runScriptDeployJson } from '../lib/deploy-json.js';
 
-async function runPreflight(config, { dryRun, json } = {}) {
+/**
+ * Run the preflight checks. `org` is the org of this run: the script reads it as
+ * SFDT_TARGET_ORG, ahead of defaultOrg, and runs its Apex tests there. Without
+ * `org` nothing is set, so an SFDT_TARGET_ORG the caller exported still counts.
+ */
+async function runPreflight(config, { dryRun, json, org } = {}) {
   print.info('Running preflight checks...');
   const preflightEnv = {};
+  if (org) preflightEnv.SFDT_TARGET_ORG = org;
   if (config.deployment?.preflight?.strict) preflightEnv.SFDT_PREFLIGHT_STRICT = 'true';
   // With --json the script's output goes to stderr: stdout holds only the envelope.
   const replay = (out) => json && out && process.stderr.write(String(out).replace(/\n?$/, '\n'));
@@ -60,15 +66,18 @@ async function runPreflight(config, { dryRun, json } = {}) {
 }
 
 /**
- * Detect whether the target org is production (sandbox === false). Fails safe to
- * production (so tests are never skipped) when detection is not possible.
+ * Whether the target org counts as production: `--prod`, `deployment.smart.assumeProd`,
+ * or an org that does not say it is a sandbox. Fails safe to production (so tests are
+ * never skipped) when the org cannot be asked.
  */
 async function detectIsProd(org, config, options) {
   if (options.prod) return true;
   if (config.deployment?.smart?.assumeProd) return true;
-  // Fails safe to production for any non-`true` isSandbox (and for a failed
-  // lookup) — see isProductionOrg in org-facts.js.
-  return isProductionOrg(org);
+  // The org is asked (Organization.IsSandbox): anything but a literal `true`, and
+  // a failed lookup, is production — see isProductionOrg in org-facts.js. When it
+  // could not tell, it says so and why, on stderr: stdout of a --json run holds
+  // the one envelope and nothing else.
+  return isProductionOrg(org, { onUnknown: (why) => withConsoleOnStderr(() => print.warning(why)) });
 }
 
 /**
@@ -89,7 +98,7 @@ async function runSmartDeploy(config, options, { warnings = [] } = {}) {
 
   if (!options.skipPreflight) {
     try {
-      await runPreflight(config, { dryRun: options.dryRun, json: options.json });
+      await runPreflight(config, { dryRun: options.dryRun, json: options.json, org });
     } catch (prefErr) {
       // Cleaned (showControlCharsInOutput). The message holds none of the script's
       // output: runScript captures no stderr here (the script writes to the terminal),
@@ -461,16 +470,6 @@ export function registerDeployCommand(program) {
           return;
         }
 
-        if (!options.skipPreflight) {
-          try {
-            await runPreflight(config, { dryRun: options.dryRun });
-          } catch (prefErr) {
-            print.error(`Preflight failed — aborting deploy: ${prefErr.message}`);
-            process.exitCode = resolveExitCode(prefErr);
-            return;
-          }
-        }
-
         print.header(`Deploying${options.sourceDir ? ` [${options.sourceDir}]` : ''}${options.dryRun ? ' [dry-run]' : ''}`);
 
         const extraEnv = standardDeployEnv(options);
@@ -481,6 +480,21 @@ export function registerDeployCommand(program) {
         // TTY on stdin, see runScript; the interactive menu refuses to run). Say so
         // rather than reporting a deployment that did or did not happen.
         validateOnly = envDryRun && (!!options.sourceDir || !process.stdin.isTTY);
+
+        // The preflight runs here, after everything the deploy script will be given
+        // is known, so that it tests the org the deploy goes to: its org is the
+        // SFDT_TARGET_ORG of `extraEnv`, the very value the script below receives.
+        // When `extraEnv` names none, both scripts read the same two for themselves:
+        // an exported SFDT_TARGET_ORG, or else defaultOrg.
+        if (!options.skipPreflight) {
+          try {
+            await runPreflight(config, { dryRun: options.dryRun, org: extraEnv.SFDT_TARGET_ORG });
+          } catch (prefErr) {
+            print.error(`Preflight failed — aborting deploy: ${prefErr.message}`);
+            process.exitCode = resolveExitCode(prefErr);
+            return;
+          }
+        }
 
         const deployStart = Date.now();
         const deployResult = await runScript('core/deployment-assistant.sh', config, {

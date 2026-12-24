@@ -36,7 +36,11 @@ export async function runScriptDeployJson(config, options, scriptEnv) {
   const base = { org, operation };
 
   if (!options.skipPreflight) {
-    const pre = await runPreflightChecks(config, { strict: !!config.deployment?.preflight?.strict });
+    const pre = await runPreflightChecks(config, {
+      strict: !!config.deployment?.preflight?.strict,
+      // The same org the deploy script below gets, or none as that script does.
+      org: scriptEnv.SFDT_TARGET_ORG,
+    });
     if (!pre.passed) {
       throw failure('Preflight failed: nothing was deployed or validated.', {
         data: { ...base, validated: false, deployed: false, jobId: null, preflight: pre.checks, output: pre.output },
