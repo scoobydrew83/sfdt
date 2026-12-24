@@ -1939,9 +1939,9 @@ describe('sfdt production confirmation hook', () => {
       ask(command, dir);
     });
 
-    it('G04: docs/MCP.md says the four MCP tools are asked about, sfdt_deploy with dryRun: true is let through and the other three are not', () => {
+    it('G04: docs/MCP.md says the four MCP tools are asked about, with dryRun: true as well', () => {
       expect(part(HEADINGS[0])).toContain(
-        'a call to one of the four MCP tools. `sfdt_deploy` with `dryRun: true` is let through; the other three do not take `dryRun`, and are asked about with it as well.',
+        'a call to one of the four MCP tools. None of them takes `dryRun`, and they are asked about with it as well.',
       );
       const tools = Object.keys(GATED_MCP_TOOLS);
       expect(tools).toEqual(['sfdt_deploy', 'sfdt_quick_deploy', 'sfdt_rollback', 'sfdt_release']);
@@ -1949,11 +1949,8 @@ describe('sfdt production confirmation hook', () => {
         expect(runHook(mcp(tool, { confirmExecution: true })).decision?.permissionDecision, tool).toBe('ask');
         expect(runHook(mcp(tool, { confirmExecution: true }), 'codex').decision?.permissionDecision, tool).toBe('deny');
         const dry = runHook(mcp(tool, { dryRun: true }));
-        if (tool === 'sfdt_deploy') expect(dry.decision, tool).toBeNull();
-        else {
-          expect(dry.decision?.permissionDecision, tool).toBe('ask');
-          expect(hasDryRun(tool), tool).toBe(false);
-        }
+        expect(dry.decision?.permissionDecision, tool).toBe('ask');
+        expect(hasDryRun(tool), tool).toBe(false);
       }
     });
 
@@ -2063,32 +2060,35 @@ describe('sfdt production confirmation hook', () => {
     expect(powershell.decision).toBeNull();
   });
 
-  it('G04: MCP calls to sfdt_deploy, sfdt_quick_deploy, sfdt_rollback and sfdt_release need confirmation; a dry run does not', () => {
+  it('G04: MCP calls to sfdt_deploy, sfdt_quick_deploy, sfdt_rollback and sfdt_release need confirmation; a validation does not', () => {
     for (const tool of ['sfdt_deploy', 'sfdt_quick_deploy', 'sfdt_rollback', 'sfdt_release']) {
       const { decision } = runHook(mcp(tool, { confirmExecution: true }));
       expect(decision?.permissionDecision, tool).toBe('ask');
     }
-    expect(runHook(mcp('sfdt_deploy', { dryRun: true })).decision).toBeNull();
+    expect(runHook(mcp('sfdt_validate', { targetOrg: 'prod' })).decision).toBeNull();
     expect(runHook(mcp('sfdt_audit', {})).decision).toBeNull();
     // A gated tool whose input is not an object is not a dry run: ask.
     expect(runHook(mcp('sfdt_rollback', 'x')).decision?.permissionDecision).toBe('ask');
   });
 
-  // Only a tool whose schema has dryRun and whose handler honours it may pass on dryRun: true.
-  // The others ignore the field, so a "dry run" through them is a real change.
+  it('U158: the prompt says what the call does: a release writes files and is not called an org change', () => {
+    const reason = (event) => runHook(event).decision.permissionDecisionReason;
+    for (const text of [reason(mcp('sfdt_release')), reason(bash('sfdt release 1.2.0'))]) {
+      expect(text).toMatch(/writes release files and can commit/);
+      expect(text).not.toMatch(/changes a Salesforce org/);
+    }
+    expect(reason(mcp('sfdt_release'))).not.toMatch(/commit, tag, push/);
+    for (const event of [mcp('sfdt_deploy'), mcp('sfdt_rollback'), bash('sfdt rollback --org prod')]) {
+      expect(reason(event)).toMatch(/changes a Salesforce org/);
+    }
+  });
+
+  // No gated tool has a dryRun input, so a "dry run" through one is no reason to pass it.
   const MCP_TOOLS = readJson(ROOT, 'generated', 'mcp-tools.json').tools;
   const hasDryRun = (tool) => MCP_TOOLS.find((t) => t.name === tool).inputProperties.includes('dryRun');
 
-  it('G04: sfdt_deploy with dryRun: true passes, because its schema has dryRun and it validates only', () => {
-    expect(hasDryRun('sfdt_deploy')).toBe(true);
-    expect(runHook(mcp('sfdt_deploy', { targetOrg: 'prod', dryRun: true })).decision).toBeNull();
-    expect(runHook(mcp('sfdt_deploy', { targetOrg: 'prod', smart: true, dryRun: true })).decision).toBeNull();
-    // Only a real boolean counts.
-    expect(runHook(mcp('sfdt_deploy', { targetOrg: 'prod', dryRun: 'true', confirmExecution: true })).decision?.permissionDecision).toBe('ask');
-  });
-
-  it.each(['sfdt_quick_deploy', 'sfdt_rollback', 'sfdt_release'])(
-    'G04: %s with dryRun: true still asks, because the tool has no dryRun input and would run for real',
+  it.each(['sfdt_deploy', 'sfdt_quick_deploy', 'sfdt_rollback', 'sfdt_release'])(
+    'G04, U156: %s with dryRun: true still asks, because the tool has no dryRun input',
     (tool) => {
       expect(hasDryRun(tool)).toBe(false);
       const { decision } = runHook(mcp(tool, { dryRun: true, confirmExecution: true }));

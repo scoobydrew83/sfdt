@@ -3,7 +3,8 @@ import { Command } from 'commander';
 
 vi.mock('../../src/lib/config.js', () => ({ loadConfig: vi.fn() }));
 vi.mock('../../src/lib/pr-comment.js', async (orig) => ({ ...(await orig()), postHostComment: vi.fn() }));
-vi.mock('../../src/lib/output.js', () => ({
+vi.mock('../../src/lib/output.js', async (importOriginal) => ({
+  ...(await importOriginal()),
   print: { info: vi.fn(), success: vi.fn(), warning: vi.fn(), error: vi.fn(), header: vi.fn(), step: vi.fn() },
 }));
 

@@ -27,11 +27,15 @@ export async function fetchInventory(source, config, options = {}) {
  * @param {string[]|null} [options.metadataTypes] - when a non-empty array,
  *   restricts the inventory to these xmlNames instead of querying every type
  *   exposed by the org (`sf org list metadata-types`).
+ * @param {function} [options.onUnlisted] - called with `{ types, total, message }`
+ *   when some of the `total` types could not be listed: they are missing from
+ *   the inventory, which is not the same as having no members. Whoever passes it
+ *   reports them; without it a warning is printed.
  */
 export async function fetchOrgInventory(
   orgAlias,
   _config,
-  { withDates = false, metadataTypes = null } = {},
+  { withDates = false, metadataTypes = null, onUnlisted } = {},
 ) {
   const types = Array.isArray(metadataTypes) && metadataTypes.length > 0
     ? metadataTypes
@@ -66,10 +70,9 @@ export async function fetchOrgInventory(
     const shown = oneLine(failedTypes.slice(0, 10).join(', '));
     const more = failedTypes.length > 10 ? ` (+${failedTypes.length - 10} more)` : '';
     const safeAlias = oneLine(orgAlias);
-    console.warn(
-      `Warning: could not list ${failedTypes.length} metadata type(s) from ${safeAlias}: ${shown}${more}. ` +
-      'Inventory may be incomplete.',
-    );
+    const message = `could not list ${failedTypes.length} metadata type(s) from ${safeAlias}: ${shown}${more}`;
+    if (onUnlisted) onUnlisted({ types: failedTypes, total: types.length, message });
+    else console.warn(`Warning: ${message}. Inventory may be incomplete.`);
   }
 
   return inventory;

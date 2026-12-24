@@ -13,6 +13,10 @@ if [ "${BASH_VERSINFO:-0}" -lt 4 ]; then
     exit 1
 fi
 
+# Standard output carries one line, the release version (the last line of this
+# script): `sfdt release` reads it. Everything else is for people, on stderr.
+exec 3>&1 1>&2
+
 # Color codes
 RED='\033[0;31m'
 GREEN='\033[0;32m'
@@ -66,6 +70,10 @@ else
     fi
     MANIFEST_OUTPUT_DIR="${MANIFEST_DIR}"
 fi
+
+# Nobody can answer a prompt: every question below then has a fixed answer, or
+# stops the run. `sfdt release` sets it for --yes, --json and without a terminal.
+NON_INTERACTIVE="${SFDT_NON_INTERACTIVE:-false}"
 
 # Global variables
 RELEASE_VERSION=""
@@ -145,7 +153,13 @@ get_release_version() {
         RELEASE_VERSION="$1"
     else
         local suggested_version=$(detect_next_version)
-        if [ -n "$suggested_version" ]; then
+        if [ "$NON_INTERACTIVE" = "true" ]; then
+            if [ -z "$suggested_version" ]; then
+                print_error "No release version given and none can be suggested. Name one: sfdt release <version>"
+                exit 1
+            fi
+            RELEASE_VERSION="$suggested_version"
+        elif [ -n "$suggested_version" ]; then
             read -p "$(echo -e ${GREEN}Release version [${suggested_version}]:${NC} )" RELEASE_VERSION
             # Use suggested version if user just hits Enter
             if [ -z "$RELEASE_VERSION" ]; then
@@ -209,7 +223,9 @@ check_git_prerequisites() {
     # Check if working directory is clean
     if ! is_git_clean; then
         print_warning "Working directory has uncommitted changes"
-        git status --short
+        git status --short >&2
+        # sfdt release has already refused to commit on top of these.
+        [ "$NON_INTERACTIVE" = "true" ] && return 0
         echo ""
         read -p "Continue anyway? (y/n) " -n 1 -r
         echo
@@ -227,6 +243,18 @@ find_previous_tag() {
 
     PREVIOUS_TAG=$(get_latest_release_tag)
     local current_branch=$(get_current_branch)
+
+    if [ "$NON_INTERACTIVE" = "true" ]; then
+        if [ -z "$PREVIOUS_TAG" ]; then
+            print_warning "No previous release tag found (first release): including every file of the source path"
+        elif [[ "$current_branch" =~ ^(feature|bugfix|hotfix)/ ]]; then
+            PREVIOUS_TAG=$(get_branch_divergence_point "main")
+            print_success "On branch ${current_branch}: comparing with where it left main (${PREVIOUS_TAG:0:7})"
+        else
+            print_success "Previous release: $PREVIOUS_TAG"
+        fi
+        return 0
+    fi
 
     # Check if on a feature/bugfix branch
     if [[ "$current_branch" =~ ^(feature|bugfix|hotfix)/ ]] && [ -n "$PREVIOUS_TAG" ]; then
@@ -324,6 +352,11 @@ detect_changed_files() {
     local deleted=$(grep "^D" "$temp_file" | wc -l | tr -d ' ')
 
     if [ "$added" -eq 0 ] && [ "$modified" -eq 0 ] && [ "$deleted" -eq 0 ]; then
+        if [ "$NON_INTERACTIVE" = "true" ]; then
+            print_error "No changes detected since ${PREVIOUS_TAG:-the start}: nothing to release"
+            rm "$temp_file"
+            exit 1
+        fi
         print_warning "No changes detected since $PREVIOUS_TAG"
         read -p "Continue anyway? (y/n) " -n 1 -r
         echo
@@ -407,6 +440,10 @@ parse_changes_to_metadata() {
     # Handle unknown files
     if [ $unknown_count -gt 0 ]; then
         print_warning "$unknown_count unknown file types detected:${unknown_files}"
+        if [ "$NON_INTERACTIVE" = "true" ]; then
+            print_error "The manifest would leave these files out. Run sfdt release at a terminal to decide."
+            exit 1
+        fi
         read -p "Continue? (y/n) " -n 1 -r
         echo
         if [[ ! $REPLY =~ ^[Yy]$ ]]; then
@@ -773,6 +810,7 @@ prompt_move_unreleased_to_version() {
     # Check if [Unreleased] has content
     if ! has_unreleased_content "$CHANGELOG_FILE"; then
         print_warning "[Unreleased] section is empty"
+        [ "$NON_INTERACTIVE" = "true" ] && return 1
 
         read -p "$(echo -e ${YELLOW}Would you like to update ${CHANGELOG_FILE} now? \(y/n\)${NC} )" -n 1 -r
         echo
@@ -790,6 +828,12 @@ prompt_move_unreleased_to_version() {
             print_warning "Changelog not updated - remember to do this manually"
             return 1
         fi
+    fi
+
+    if [ "$NON_INTERACTIVE" = "true" ]; then
+        move_unreleased_to_version "$RELEASE_VERSION" "$CHANGELOG_FILE" || return 1
+        print_success "${CHANGELOG_FILE} updated: [Unreleased] -> [$RELEASE_VERSION]"
+        return 0
     fi
 
     # Offer to move [Unreleased] to version
@@ -823,6 +867,10 @@ prompt_move_unreleased_to_version() {
 # Prompt user to update CHANGELOG (legacy fallback)
 prompt_changelog_update() {
     if check_changelog; then
+        return 0
+    fi
+    if [ "$NON_INTERACTIVE" = "true" ]; then
+        print_warning "${CHANGELOG_FILE} not updated - remember to do this manually"
         return 0
     fi
 
@@ -952,8 +1000,8 @@ main() {
     echo -e "  - ${MANIFEST_OUTPUT_DIR}/rl-${RELEASE_VERSION}-README.md" >&2
     echo "" >&2
 
-    # Output version to stdout for the CLI to capture
-    echo "$RELEASE_VERSION"
+    # The version, for the CLI (see `exec 3>&1` above)
+    echo "$RELEASE_VERSION" >&3
 }
 
 # Run main (skipped when the file is sourced, so tests can call one function)

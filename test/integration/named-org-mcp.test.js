@@ -132,6 +132,7 @@ describe('MCP tools and the named org', () => {
       manifest: 'manifest/release/rl-1.0.0-package.xml',
       testLevel: 'NoTestRun',
       confirmExecution: true,
+      confirmOrg: NAMED_ORG, // this client cannot ask a person, and the org is no confirmed sandbox
     });
 
     const deploys = calls('project:deploy:start');

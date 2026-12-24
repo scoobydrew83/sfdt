@@ -320,16 +320,28 @@ CI builds the plugin on every PR precisely because the codegen + tsc catches com
 ## 12. MCP server
 
 `sfdt mcp` runs a stdio MCP server (`src/lib/mcp-server.js`). The `TOOLS` array is the registry
-(mirrored to `generated/mcp-tools.json`; roughly 30 tools, a third of them confirm-gated —
-catalog-derived, see `generated/summary.json`). Design rules:
+(mirrored to `generated/mcp-tools.json`; the counts are in `generated/summary.json`). Design rules:
 
 - **confirmExecution gating**: every mutating tool's input schema requires
   `confirmExecution: true` (deploys, rollback, release, scratch create/delete, data import, …).
   The mapping of tools to commands and their mutating classification lives in
   `src/lib/command-policy.js` and is *enforced* by `test/command-policy.test.js` — a mutating
-  tool without the gate fails the suite. `sfdt_data_export` is deliberately **not** gated: it
-  runs SOQL and writes files but mutates nothing in the org. Its containment comes from
-  `src/lib/safe-path.js` instead — see below.
+  tool without the gate fails the suite. A tool that only writes its output into the project
+  (`sfdt_data_export`, `sfdt_docs`, `sfdt_manifest_from_git`, the backup of `sfdt_monitor`) is
+  deliberately **not** gated, but it says so with `writesFiles` in the policy: it is not hinted
+  read-only, and a read-only server does not offer it.
+- **Argument check** (`src/lib/mcp-args.js`): the SDK does not check a call against the tool's
+  `inputSchema`, so the call handler does, once for all tools and before anything runs: types,
+  enums, required arguments, and no text that begins with `-`, which would become an option of the
+  child command (the exceptions, such as notes and inline Apex, are listed in that file).
+- **A person agrees to org writes** (`src/lib/mcp-confirm.js`): `confirmExecution` is set by the
+  model, so a call that writes to an org also needs the person's answer to a client prompt
+  (elicitation) that names the org, or `confirmOrg` on a client that cannot ask. Only an org that
+  `isProductionOrg()` clears is exempt. Which argument names the org is `orgArg` in
+  `src/lib/command-policy.js`; the check sits in `#runCliCommand`, so no handler can skip it. What
+  each path protects against is in [MCP.md](./MCP.md#who-confirms-a-write).
+- **Toolsets, read-only mode, annotations** (`src/lib/mcp-toolsets.js`): derived from the same
+  policy; a tool that is not offered is refused when called, not only hidden.
 - **Path containment** (`src/lib/safe-path.js`): MCP arguments are chosen by a model, and this
   CLI's AI surfaces feed that model untrusted org content, so any path-shaped argument is an
   untrusted input. `resolveInProject()` guards `sfdt_apex_run`'s `file` and the `manifest` of
@@ -349,7 +361,7 @@ catalog-derived, see `generated/summary.json`). Design rules:
   `projectRoot` per call. `loadConfig(projectRoot)` validates the target before execution, and
   `AsyncLocalStorage` keeps config, CLI cwd, logs, and parked results isolated across concurrent
   requests. Never replace this with mutable shared request state.
-- Two tools are transport-internal, not command-backed: `sfdt_logs` and
+- Three tools are not command-backed: `sfdt_logs`, `sfdt_org_list` and
   `sfdt_get_parked_result` (`MCP_INTERNAL_TOOLS`).
 
 ## 13. AI system
@@ -459,7 +471,7 @@ Publishing is **CI-first** (`.github/workflows/ci.yml`); humans merge, CI ships:
 | HTTP bridge | User-global bearer token (`~/.sfdt/bridge-token`, 0600); anchored-regex origin allowlist (Salesforce domains + `chrome-extension://`); payload validation + size caps before parsing; `deploy` and `rollback` run only when the bridge's target org is the org open in the browser (`orgId`, §7) |
 | Native host (deprecated) | **Read-only** — mutating kinds and `ai` are `nativeHost: false` in the contract; project access only via the explicit install-host pointer file |
 | GitHub Action | `args-json` input is spawned **with no shell** (a JSON argv array); the legacy `command` string is restricted to shell-neutral characters unless `allow-shell-command: true` is explicitly set |
-| MCP | Every mutating tool requires `confirmExecution: true`; enforced by tests, not convention. Path-shaped arguments (`file`, `manifest`, data-set `set`) are contained by `src/lib/safe-path.js` — the model supplies them, so the confirm gate is not the control |
+| MCP | Every mutating tool requires `confirmExecution: true`; enforced by tests, not convention. A write to an org that is not a confirmed sandbox also needs a person's answer through the client, or `confirmOrg` where the client cannot ask; the model can write that argument, so it guards against the wrong org and not against the model (`--read-only` does). Path-shaped arguments (`file`, `manifest`, data-set `set`) are contained by `src/lib/safe-path.js` — the model supplies them, so the confirm gate is not the control |
 | `.sfdt/config.json` | **Untrusted input.** `sfdt init` gitignores only `*.local.json`, so `config.json` is committed and arrives with whatever repo was cloned. `loadConfig()` refuses settings **by capability, not by key name** — the first version enumerated five keys, so every new path-, URL- or privilege-shaped key shipped unguarded until someone remembered it. The classes: **privilege** (`ai.agent.enabled`/`allowWrite`), **destination** (non-loopback `ai.baseURL`; a channel's literal `webhookUrl`/`url`, `*Env` forms still allowed), **path** (every key in `PROJECT_PATH_CONFIG_KEYS`, contained to the project root by `isPathWithinRoot`). All overridable by `SFDT_ALLOW_UNSAFE_CONFIG=1`. The opt-in is an env var **by necessity**: an in-config flag would be set by the same attacker. See `src/lib/config-trust.js` |
 | `.sfdt/prompts.json` | **Untrusted input, same reasoning.** It is not inert data — it is the instruction text handed to an AI provider, including the write-capable auto-fix loop, and it ships with the clone. `getPrompt()` ignores repo-supplied overrides unless `SFDT_ALLOW_UNSAFE_CONFIG=1` and says once what it ignored. Free-form instruction text has no safe subset, so the choice is the whole file or none of it; the dashboard's prompt editor reads and writes the raw file either way, since filtering the read side would make a save drop the user's other overrides. `sfdt init` recommends gitignoring it |
 | Secrets | Config stores env-var **names**, never values (`ai.apiKeyEnv`, `webhookUrlEnv`, `headersEnv`, SMTP `*Env`); AI payloads pass through `redactSensitiveData`. Note the name alone is a primitive: whoever controls the config picks *which* var is read, so the guard above removes the attacker-chosen **destination** rather than the name |
@@ -480,7 +492,7 @@ Publishing is **CI-first** (`.github/workflows/ci.yml`); humans merge, CI ships:
   testing.
 - **An MCP tool**: entry in `TOOLS` + handler in `src/lib/mcp-server.js`; claim it in the owning
   command's `mcpTools` in `COMMAND_POLICY` (or `MCP_INTERNAL_TOOLS`); if mutating, add
-  `confirmExecution` to its schema; regenerate catalogs.
+  `confirmExecution` to its schema and `orgArg` to its policy entry; regenerate catalogs.
 - **A bridge kind**: add the type + validator arm in `packages/flow-core/src/bridge-contract.ts`
   (bump `protocolVersion` on shape changes); handler in `src/lib/bridge/routes.js`; mirror it in
   `host/src/index.js` **only if read-only**; `npm run build:flow-core`; regenerate catalogs.

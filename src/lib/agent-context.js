@@ -674,8 +674,8 @@ const hasJson = (entry) => !!jsonOption(entry);
 
 /**
  * The option a command's `--json` depends on, or null. The catalog has no field
- * for it: the option's own description starts with it ("With --smart: ..."), as
- * `sfdt deploy` does, where `--json` without `--smart` is refused.
+ * for it: the option's own description starts with it ("With --smart: ...") when
+ * the command refuses `--json` without that option.
  */
 function jsonNeeds(entry) {
   return /^With (--[a-z][a-z-]*):/.exec(jsonOption(entry)?.description || '')?.[1] ?? null;

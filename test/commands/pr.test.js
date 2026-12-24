@@ -6,7 +6,8 @@ vi.mock('../../src/lib/github-pr.js', () => ({ postPrComment: vi.fn(), upsertPrC
 vi.mock('fs-extra', () => ({
   default: { pathExists: vi.fn(), readJson: vi.fn(), readFile: vi.fn() },
 }));
-vi.mock('../../src/lib/output.js', () => ({
+vi.mock('../../src/lib/output.js', async (importOriginal) => ({
+  ...(await importOriginal()),
   print: { info: vi.fn(), success: vi.fn(), warning: vi.fn(), error: vi.fn(), header: vi.fn(), step: vi.fn() },
 }));
 

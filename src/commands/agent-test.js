@@ -1,10 +1,10 @@
 import { execa } from 'execa';
 import { loadConfig } from '../lib/config.js';
-import { print } from '../lib/output.js';
+import { print, emitJson, emitJsonError, withConsoleOnStderr } from '../lib/output.js';
 import { resolveExitCode } from '../lib/exit-codes.js';
 import { postHostComment } from '../lib/pr-comment.js';
 import { dispatch, notificationsConfigured } from '../lib/notifier.js';
-import { buildAgentTestArgs, parseThreshold, formatAgentTestSummary } from '../lib/agent-test.js';
+import { buildAgentTestArgs, parseThreshold, parseAgentTestResult, formatAgentTestSummary } from '../lib/agent-test.js';
 import {
   runAgentTestGate,
   parseCount,
@@ -38,8 +38,9 @@ export function registerAgentTestCommand(program) {
     .option('--scorer-threshold <type=percent>', 'Also require this scorer (its evaluationType, e.g. task_resolution) to pass at least <percent> of test cases; repeatable', (v, prev) => prev.concat(v), [])
     .option('--notify', 'Dispatch an agent-test-success/failure notification via configured channels')
     .option('--pr-comment', 'Post the result (pass rate, failing test cases) to the current pull request (GitHub, GitLab, Azure DevOps or Bitbucket)')
+    .option('--json', 'Emit the verdict and the test cases as structured JSON to stdout')
     .action(async (options) => {
-      try {
+      const run = async () => {
         const config = await loadConfig();
         const projectRoot = config._projectRoot;
         const org = options.org || config.defaultOrg;
@@ -52,17 +53,26 @@ export function registerAgentTestCommand(program) {
 
         print.header(`Agentforce agent test "${options.spec}" → ${org}`);
 
+        // What sf returned for each test case, per run, for --json.
+        const testCases = new Map();
+        const keepTestCases = (stdout) => {
+          const result = parseAgentTestResult(stdout || '');
+          if (Array.isArray(result?.testCases)) testCases.set(result.runId ?? null, result.testCases);
+        };
+
         // Run `sf <argv>`, echo its output, and hand back stdout. A non-zero exit
         // is not thrown: a failing eval can still print its JSON on stdout.
         const exec = async (argv) => {
           print.info(`Running: sf ${argv.join(' ')}`);
           try {
             const res = await execa('sf', argv, { all: true });
-            if (res.all) console.log(res.all);
+            if (res.all && !options.json) console.log(res.all);
+            keepTestCases(res.stdout);
             return { stdout: res.stdout || '', error: null };
           } catch (err) {
             const output = err.all || err.stderr || err.stdout || err.message || '';
-            if (output) console.log(output);
+            if (output && !options.json) console.log(output);
+            keepTestCases(err.stdout);
             return { stdout: err.stdout || '', error: err };
           }
         };
@@ -169,7 +179,25 @@ export function registerAgentTestCommand(program) {
           if (res.ok) print.info('Posted agent-test result to PR.');
           else print.warning(`Could not post PR comment: ${res.error}`);
         }
+
+        return { gate, org, testCases: testCases.get(gate.runId ?? null) ?? [] };
+      };
+      try {
+        if (!options.json) {
+          await run();
+          return;
+        }
+        const { gate, org, testCases } = await withConsoleOnStderr(run);
+        // `error` is the raw process error and `cases` sfdt's reading of `testCases`.
+        const { error: _error, cases: _cases, message, ...verdict } = gate;
+        const data = { spec: options.spec, org, ...verdict, message, testCases };
+        if (gate.passed) emitJson(data);
+        else emitJsonError(new Error(message), { data, exitCode: process.exitCode });
       } catch (err) {
+        if (options.json) {
+          emitJsonError(err);
+          return;
+        }
         print.error(`Agent test command failed: ${err.message}`);
         process.exitCode = resolveExitCode(err);
       }

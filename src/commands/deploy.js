@@ -36,6 +36,7 @@ import {
   formatAdvisoriesText,
   formatGateFailureText,
 } from '../lib/deploy-advisories.js';
+import { runScriptDeployJson } from '../lib/deploy-json.js';
 
 async function runPreflight(config, { dryRun, json } = {}) {
   print.info('Running preflight checks...');
@@ -378,6 +379,39 @@ async function explainDeployFailure(config, deployErr, { projectRoot, org, agent
   });
 }
 
+/** What the options of the standard deploy (not --smart) set for its script. */
+function standardDeployEnv(options) {
+  const extraEnv = {};
+  // --org names the org for this run. The deploy script reads it as
+  // SFDT_TARGET_ORG, ahead of defaultOrg (SFDT_DEFAULT_ORG) and, when
+  // interactive, instead of asking. Without --org nothing is set here, so
+  // an SFDT_TARGET_ORG the caller exported (the MCP deploy tools do) still
+  // reaches the script.
+  if (options.org) extraEnv.SFDT_TARGET_ORG = options.org;
+  if (options.sourceDir) {
+    if (path.isAbsolute(options.sourceDir) || options.sourceDir.includes('..')) {
+      throw new Error('--source-dir must be a relative path within the project');
+    }
+    extraEnv.SFDT_DEPLOY_SOURCE_DIR = options.sourceDir;
+  }
+  // --tag/--create-pr/--notify are only wired into deployment-assistant.sh's
+  // manifest flow; the source-dir flow never reads them — warn instead of
+  // silently dropping the request.
+  const postDeployFlags = [
+    options.tag && '--tag',
+    options.createPr && '--create-pr',
+    options.notify && '--notify',
+  ].filter(Boolean);
+  if (postDeployFlags.length && options.sourceDir) {
+    print.warning(`${postDeployFlags.join(', ')} ignored with --source-dir — only the standard manifest deploy supports post-deploy tag/PR/notify.`);
+  } else {
+    if (options.tag) extraEnv.SFDT_TAG_RELEASE = 'true';
+    if (options.createPr) extraEnv.SFDT_CREATE_PR = 'true';
+    if (options.notify) extraEnv.SFDT_NOTIFY_SLACK = 'true';
+  }
+  return extraEnv;
+}
+
 export function registerDeployCommand(program) {
   program
     .command('deploy')
@@ -399,11 +433,11 @@ export function registerDeployCommand(program) {
     .option('--tag', 'Tag the release in git (v<version>) after a successful deploy (standard manifest deploy only)')
     .option('--create-pr', 'Create a PR from the current branch to the default branch (via gh) after a successful deploy (standard manifest deploy only)')
     .option('--notify', 'Send the deploy success/failure notification through the configured channels (smart and standard manifest deploys)')
-    .option('--json', 'With --smart: print the outcome (delta, test level, production flag, validation job id, quick-deploy command) as one JSON envelope on stdout')
+    .option('--json', 'Print the outcome as one JSON envelope on stdout: with --smart the delta, test level, production flag, validation job id and quick-deploy command; without it the operation, org, job id and output of a run without prompts (not with --dry-run)')
     .action(async (options) => {
       if (options.json) {
         // Progress lines go to stderr; stdout carries the one envelope.
-        await withConsoleOnStderr(() => runSmartDeployJson(options));
+        await withConsoleOnStderr(() => (options.smart ? runSmartDeployJson(options) : runStandardDeployJson(options)));
         return;
       }
       let validateOnly = false;
@@ -439,34 +473,7 @@ export function registerDeployCommand(program) {
 
         print.header(`Deploying${options.sourceDir ? ` [${options.sourceDir}]` : ''}${options.dryRun ? ' [dry-run]' : ''}`);
 
-        const extraEnv = {};
-        // --org names the org for this run. The deploy script reads it as
-        // SFDT_TARGET_ORG, ahead of defaultOrg (SFDT_DEFAULT_ORG) and, when
-        // interactive, instead of asking. Without --org nothing is set here, so
-        // an SFDT_TARGET_ORG the caller exported (the MCP deploy tools do) still
-        // reaches the script.
-        if (options.org) extraEnv.SFDT_TARGET_ORG = options.org;
-        if (options.sourceDir) {
-          if (path.isAbsolute(options.sourceDir) || options.sourceDir.includes('..')) {
-            throw new Error('--source-dir must be a relative path within the project');
-          }
-          extraEnv.SFDT_DEPLOY_SOURCE_DIR = options.sourceDir;
-        }
-        // --tag/--create-pr/--notify are only wired into deployment-assistant.sh's
-        // manifest flow; the source-dir flow never reads them — warn instead of
-        // silently dropping the request.
-        const postDeployFlags = [
-          options.tag && '--tag',
-          options.createPr && '--create-pr',
-          options.notify && '--notify',
-        ].filter(Boolean);
-        if (postDeployFlags.length && options.sourceDir) {
-          print.warning(`${postDeployFlags.join(', ')} ignored with --source-dir — only the standard manifest deploy supports post-deploy tag/PR/notify.`);
-        } else {
-          if (options.tag) extraEnv.SFDT_TAG_RELEASE = 'true';
-          if (options.createPr) extraEnv.SFDT_CREATE_PR = 'true';
-          if (options.notify) extraEnv.SFDT_NOTIFY_SLACK = 'true';
-        }
+        const extraEnv = standardDeployEnv(options);
 
         // SFDT_DRY_RUN=true (set by the MCP sfdt_validate tool or the caller's
         // environment) makes deployment-assistant.sh validate instead of deploy: a
@@ -509,13 +516,22 @@ export function registerDeployCommand(program) {
     });
 }
 
+/** `sfdt deploy --json` without --smart. */
+async function runStandardDeployJson(options) {
+  try {
+    const config = await loadConfig();
+    emitJson(await runScriptDeployJson(config, options, standardDeployEnv(options)));
+  } catch (err) {
+    emitJsonError(err, { data: err.data, exitCode: err.data ? err.exitCode : undefined });
+  }
+}
+
 /** `sfdt deploy --smart --json`: the same run as `--smart`, reported as one envelope. */
 async function runSmartDeployJson(options) {
   // The warning a run without --json prints goes into the envelope's `warnings`.
-  const inertWarning = options.smart ? smartInertFlagsWarning(options) : null;
+  const inertWarning = smartInertFlagsWarning(options);
   const warnings = inertWarning ? [inertWarning] : [];
   try {
-    if (!options.smart) throw new Error('--json is supported with --smart only.');
     // Without --agent the AI CLI runs interactively on this terminal, and would
     // write beside the one envelope on stdout.
     if ((options.aiFix || options.aiDeps) && !options.agent) {

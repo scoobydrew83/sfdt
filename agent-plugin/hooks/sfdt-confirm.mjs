@@ -68,7 +68,7 @@ export const SFDT_OPTIONS = {
     ],
   },
   rollback: { value: ['--org', '--manifest', '--confirm-org'], flag: ['--dry-run', '--json'] },
-  release: { value: ['--package', '--name'], flag: [] },
+  release: { value: ['--package', '--name'], flag: ['--yes', '--no-commit', '--no-tag', '--json'] },
 };
 export const GATED_MCP_TOOLS = {
   sfdt_deploy: 'deploy',
@@ -76,10 +76,16 @@ export const GATED_MCP_TOOLS = {
   sfdt_rollback: 'rollback',
   sfdt_release: 'release',
 };
-// MCP tools whose input schema has `dryRun` and whose handler honours it
-// (validate only). The other gated tools ignore the field, so `dryRun: true`
-// on them is still a real change. Checked against src/lib/mcp-server.js.
-export const MCP_DRY_RUN_TOOLS = new Set(['sfdt_deploy']);
+// What the person is told such a call does. A release writes files; at a terminal
+// it also offers to deploy and push, its MCP tool never does.
+const EFFECTS = {
+  deploy: 'changes a Salesforce org',
+  rollback: 'changes a Salesforce org',
+  release: 'writes release files and can commit, tag, push and deploy them',
+};
+const MCP_EFFECTS = { ...EFFECTS, release: 'writes release files and can commit and tag them' };
+// None of them takes `dryRun`: the field does not make a call harmless.
+// Checked against src/lib/mcp-server.js.
 
 // Every bound on the work for one tool call. Past any of them the hook asks.
 // docs/MCP.md states `milliseconds` only; test/agent-plugin.test.js reads the
@@ -683,7 +689,7 @@ function inspect(command, startDir, deadline, plain) {
 
   // Rule 3: the command itself.
   const call = plain ? plainSfdtCall(text) : null;
-  if (call?.gated) return `the command runs \`sfdt ${call.gated}\`, which changes a Salesforce org`;
+  if (call?.gated) return `the command runs \`sfdt ${call.gated}\`, which ${EFFECTS[call.gated]}`;
   // A call that passes ends here when its program is a command name; a program written as a path is read below.
   if (call && !call.file) return null;
   const readings = readingsOf(text);
@@ -1146,10 +1152,7 @@ export function decide(payload, { deadline = Date.now() + LIMITS.milliseconds } 
   // An own entry of the table only: `constructor` and `toString` are names of every object, and of no gated tool.
   const sub = Object.hasOwn(GATED_MCP_TOOLS, name) ? GATED_MCP_TOOLS[name] : undefined;
   if (sub) {
-    const input = payload.tool_input;
-    const dryRun = input && typeof input === 'object' && input.dryRun === true;
-    if (dryRun && MCP_DRY_RUN_TOOLS.has(name)) return null;
-    return { confirm: `the MCP tool \`${name}\` runs \`sfdt ${sub}\`, which changes a Salesforce org` };
+    return { confirm: `the MCP tool \`${name}\` runs \`sfdt ${sub}\`, which ${MCP_EFFECTS[sub]}` };
   }
   return null;
 }

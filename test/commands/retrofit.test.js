@@ -6,8 +6,9 @@ vi.mock('../../src/lib/org-inventory.js', () => ({ fetchOrgInventory: vi.fn() })
 vi.mock('../../src/lib/parallel-retrieve.js', () => ({ parallelRetrieve: vi.fn() }));
 vi.mock('../../src/commands/deploy.js', () => ({ runSmartDeploy: vi.fn() }));
 vi.mock('execa', () => ({ execa: vi.fn() }));
-vi.mock('ora', () => ({ default: () => ({ start: () => ({ succeed: vi.fn(), fail: vi.fn(), text: '' }) }) }));
-vi.mock('../../src/lib/output.js', () => ({
+vi.mock('ora', () => ({ default: () => ({ start: () => ({ succeed: vi.fn(), fail: vi.fn(), stop: vi.fn(), text: '' }) }) }));
+vi.mock('../../src/lib/output.js', async (importOriginal) => ({
+  ...(await importOriginal()),
   print: { info: vi.fn(), success: vi.fn(), warning: vi.fn(), error: vi.fn(), header: vi.fn(), step: vi.fn() },
 }));
 
@@ -69,7 +70,7 @@ describe('retrofit', () => {
     it('U015: sfdt retrofit --json carries the reasons', async () => {
       const writeSpy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
       await run(['--source', 'prod', '--no-deploy', '--no-commit', '--json']);
-      const out = JSON.parse(writeSpy.mock.calls.map((c) => c[0]).join(''));
+      const { result: out } = JSON.parse(writeSpy.mock.calls.map((c) => c[0]).join(''));
       writeSpy.mockRestore();
       expect(out).toEqual({ ok: true, retrieved: 1, changed: 1, committed: false, deployed: false, retrieveErrors: REASONS.map((e) => e.error) });
       expect(print.warning).not.toHaveBeenCalled();
@@ -89,7 +90,7 @@ describe('retrofit', () => {
       parallelRetrieve.mockResolvedValue({ retrieved: 1, total: 1, errors: [] });
       const writeSpy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
       await run(['--source', 'prod', '--no-deploy', '--no-commit', '--json']);
-      const out = JSON.parse(writeSpy.mock.calls.map((c) => c[0]).join(''));
+      const { result: out } = JSON.parse(writeSpy.mock.calls.map((c) => c[0]).join(''));
       writeSpy.mockRestore();
       expect(out).toEqual({ ok: true, retrieved: 1, changed: 1, committed: false, deployed: false });
     });
@@ -134,7 +135,8 @@ describe('retrofit', () => {
     await run(['--source', 'prod', '--target', 'uat', '--json']);
     expect(runSmartDeploy).toHaveBeenCalledWith(
       expect.any(Object),
-      expect.objectContaining({ smart: true, org: 'uat', deltaBase: 'HEAD~1', dryRun: true }),
+      expect.objectContaining({ smart: true, org: 'uat', deltaBase: 'HEAD~1', dryRun: true, json: true }),
+      expect.any(Object),
     );
   });
 
@@ -148,6 +150,56 @@ describe('retrofit', () => {
     expect(runSmartDeploy).toHaveBeenCalledWith(
       expect.any(Object),
       expect.objectContaining({ dryRun: false }),
+      expect.any(Object),
     );
+  });
+
+  describe('--json', () => {
+    let out;
+    const envelope = () => {
+      const text = out.mock.calls.map(([t]) => t).join('');
+      out.mockRestore();
+      return JSON.parse(text); // one document, and nothing beside it
+    };
+    beforeEach(() => {
+      out = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+      execa.mockImplementation(async (_bin, args) => ({
+        stdout: args[0] === 'status' && !args.includes('--') ? ' M force-app/x' : '',
+      }));
+    });
+
+    it('U159: a validated retrofit is one envelope with the old fields, and does not claim a deploy', async () => {
+      runSmartDeploy.mockResolvedValue({ ok: true, noChanges: false, jobId: '0Af000000000001AAA' });
+      await run(['--source', 'prod', '--target', 'uat', '--json']);
+      expect(envelope()).toMatchObject({
+        status: 0,
+        result: { ok: true, retrieved: 1, changed: 1, committed: true, deployed: false, validateOnly: true, releaseMismatch: false, deploy: { jobId: '0Af000000000001AAA' } },
+      });
+    });
+
+    it('U159: a deploy that failed is a failure with its exit code, and says that the commit was made', async () => {
+      runSmartDeploy.mockImplementation(async () => {
+        process.exitCode = 4;
+        return { ok: false, failure: 'the org said no' };
+      });
+      await run(['--source', 'prod', '--target', 'uat', '--execute', '--json']);
+      const body = envelope();
+      expect(body).toMatchObject({ status: 4, exitCode: 4, data: { ok: false, committed: true, deployed: false, validateOnly: false } });
+      expect(body.message).toMatch(/is committed, but its deploy failed: the org said no/);
+      expect(process.exitCode).toBe(4);
+    });
+
+    it('U159: a retrieve that got nothing is a failure, not "nothing to retrofit"; one that got a part says so', async () => {
+      parallelRetrieve.mockResolvedValue({ retrieved: 0, total: 2, errors: [{ error: 'no session' }] });
+      await run(['--source', 'prod', '--target', 'uat', '--json']);
+      expect(envelope()).toMatchObject({ status: expect.any(Number), message: expect.stringContaining('no session'), data: { ok: false, retrieved: 0 } });
+      expect(process.exitCode).toBeGreaterThan(0);
+
+      out = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+      process.exitCode = undefined;
+      parallelRetrieve.mockResolvedValue({ retrieved: 1, total: 2, errors: [{ error: 'timed out' }] });
+      await run(['--source', 'prod', '--no-deploy', '--json']);
+      expect(envelope()).toMatchObject({ status: 0, warnings: [expect.stringMatching(/1 of 2 .*timed out/)], result: { committed: true, deployed: false } });
+    });
   });
 });

@@ -31,6 +31,52 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **MCP tools return the CLI's JSON envelope and mark failures as errors** (U159, U167).
+  `sfdt_deploy`, `sfdt_quick_deploy`, `sfdt_validate`, `sfdt_preflight`, `sfdt_manifest_from_git`,
+  `sfdt_release` and `sfdt_test` returned `{ exitCode, stdout, stderr }`; they now return
+  `{ status, result, warnings }`, or `{ status, message, data, … }` with `isError: true` when the
+  command failed. The text of a deploy or validation is in `result.output` (`data.output` on
+  failure), and `jobId` and `validated` of `sfdt_validate` are in `result`. Every other tool now
+  sets `isError: true` when its command failed; before, the failure was returned as an ordinary
+  result. Output that is not JSON is an error that holds the raw text.
+- **MCP tools either read or write, never both by argument** (U156). An old call of the other half
+  is refused, runs nothing and names the tool to use:
+  - `sfdt_deploy` no longer takes `dryRun`; `sfdt_validate` now also takes `smart`, `deltaBase`,
+    `deltaHead` and `destructiveTiming`. The plugin's confirmation hook therefore asks about every
+    `sfdt_deploy` call, with `dryRun: true` as well.
+  - `sfdt_apex_trace` starts and stops; `sfdt_apex_trace_list` lists.
+  - `sfdt_scratch_pool` fills; `sfdt_scratch_pool_status` shows the pool.
+- **MCP `sfdt_release` writes files and nothing else by default** (U159). `commit: true` also
+  commits them and `tag: true` tags that commit. It never pushes or deploys.
+- **MCP calls that write to an org need more than `confirmExecution`** (U155, U158). A call that
+  passed only `confirmExecution: true` is now stopped unless sfdt can confirm that the org is a
+  sandbox. With the current Salesforce CLI it cannot confirm that for any org, so sandboxes and
+  scratch orgs are included. A client that supports elicitation shows the person a question that
+  names the org; for any other client the call must repeat the org alias in `confirmOrg`, which the
+  model can also write itself (`docs/MCP.md`, "Who confirms a write"). This applies to 18 tools,
+  among them `sfdt_deploy`, `sfdt_record_edit`, `sfdt_data_import` and `sfdt_apex_run`; a dry run is
+  not asked about. A call the client cancels or stops waiting for before the answer runs nothing. The `production` argument is gone and has no effect when sent. The CLI commands
+  are unchanged.
+- **MCP calls are checked against the declared arguments** (U154). A wrong type (`"false"` for a
+  boolean), a value outside an enum, a missing required argument and a text that begins with `-` are
+  refused before anything runs; before, `check: "--notify"` of `sfdt_monitor` became an option of the
+  command. Notes, inline Apex and field values may begin with `-`, and so may the `replay` codes
+  `"-1"` and `"-2"` of `sfdt_events_tail`. A tool that changes something also refuses an argument it
+  does not have.
+- **`sfdt retrofit --json` and `sfdt pr comment --json` print the sf-style envelope** (U159). The
+  fields they printed are now in `result`, or in `data` when the command failed (`ok` and `error`
+  included), and progress goes to stderr. For `retrofit`, `deployed` is now true only after a real
+  deploy; it was also true after a validation and after a deploy that failed. A failed deploy or
+  validation is an error, with or without `--json`, and so is a retrofit for which no metadata type of
+  the source org could be listed, or whose components could not be retrieved; before, both ended as
+  "Nothing to retrofit". When only a part could be listed or retrieved, the run goes on with a warning.
+- **`sfdt quality --fix-plan` starts no AI session without a terminal** (U154). Without one, or with
+  `SFDT_NON_INTERACTIVE=true`, it asks once and prints the plan. MCP `sfdt_quality` with `fixPlan`
+  returns it in `output`.
+- **`sfdt manifest` starts no AI session without a terminal** (U013). With `features.ai` on, the
+  dependency check used to open an interactive AI session in CI and under the MCP server too.
+  Without a terminal, or with `SFDT_NON_INTERACTIVE=true`, it now runs only with `--ai-cleanup`,
+  asks once and prints the answer. At a terminal nothing changes.
 - **Chrome extension: Flow Trigger Explorer Enhancer is now a view of Trigger Conflicts** (V17). A
   `sfdt feature-flags` entry for the old id `flow-trigger-explorer-enhancer` switches off
   `trigger-conflicts` for one minor release.
@@ -211,7 +257,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   standard deploy does not ask for one; before it deploys, it checks that the org is signed in and
   stops if it is not. Without `--org` one thing changes: an interactive standard deploy with an
   exported, non-empty `SFDT_TARGET_ORG` now uses that org without asking, where it asked before.
-  `--managed` still takes its org from `environments.json`.
 - **`sfdt monitor backup` backs up the org you named, into the backup folder** (U115, U116). The
   backup (`monitor backup`, `monitor all --backup`, the `sfdt_monitor` MCP tool) read the Salesforce
   CLI's default org and wrote the files into the project's package directories, over the working
@@ -479,9 +524,99 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the registry now has a dated `labelChecks` entry naming the source it was checked against, and
   `labelsCheckedThrough` makes the registry test fail until the labels are re-checked for each
   new release (RELEASING.md checklist updated).
+- **MCP `sfdt_deploy` with `smart: true` works** (U159). It passed `--target-org`, which
+  `sfdt deploy` does not have, so every smart deploy through MCP failed. A source directory or job
+  id exported where the server runs no longer redirects `sfdt_deploy` or `sfdt_quick_deploy`.
+- **`sfdt release` without a version** (U052): the generated version came with a terminal control
+  code in front, so the manifests were left out of the release commit and git refused the tag.
+- **`sfdt drift --json` prints only the envelope on stdout** (U159). The script's progress lines were
+  in front of it, so MCP `sfdt_drift` could not read the result.
+- **`sfdt release` reported a commit, tag or push that git had refused as done** (U052). It now ends
+  with git's message and a non-zero exit code.
+- **`sfdt skills export` no longer writes `\"` into the descriptions of `sf-lwc` and
+  `sf-scratch-org`** (G14). The quotes in the two descriptions kept their escape characters in the
+  exported lists of skills, such as the `manifest.json` of `--target pack`.
+- **VS Code extension: no shell on Windows** (U171). `sfdt`, `sf`, `git` and `npm` were started
+  through cmd.exe, so an org alias or class name holding `&`, `|` or `>` ran as a second command.
+  npm's `sfdt.cmd` shim now runs as `node` plus the CLI entry point; other batch files get every
+  argument double-quoted, and an argument with `"`, `%`, `!` or a line break is refused, with an
+  error message that says so. The embedded dashboard also starts on Windows again.
+- **`sfdt agent-test --help` names every git host `--pr-comment` posts on.** It said "via gh",
+  but since 0.29.0 the comment goes to GitHub, GitLab, Azure DevOps or Bitbucket.
+- **`@sfdt/flow-core` exports its real version** (U189). `VERSION` was the literal `0.0.1` while
+  the package was at 0.16.0; it is now written from `package.json` at build and test time
+  (`scripts/write-version.mjs`), so it cannot drift again.
+- **`sfdt quality` no longer prints a "Test Coverage Ratio"** (U094). The number was test class
+  files over all `.cls` files, not Apex code coverage, and was banded Good/Critical as if it were.
+  It now reads `Test class files: N% of .cls files (file count, not Apex code coverage; …)` as
+  plain information, and the summary says "Most classes have a matching test class file". Apex
+  coverage comes from `sfdt test`.
+- **API-version outliers follow Salesforce's three-year rule** (U102). `audit.apiVersionWarnBehind`
+  now defaults to 8 instead of 0 (off), so `sfdt audit api-versions` and `sfdt versions` flag
+  components on the org's newest API version minus nine or older, the versions Code Analyzer's
+  `AvoidOldSalesforceApiVersions` rule calls three or more years old. With 68.0 GA that is 59.0 and
+  older, where the fixed floor of 45 flagged almost nothing. Configs written by `sfdt init` before
+  this release say `0` and keep the old behaviour; set it to `8` (or remove the key) to adopt.
+- **A production org on the new release is no longer called a preview** (U119). `monitor org-info`
+  and the extension's release badge called any org ahead of the calendar GA version a "preview
+  instance", so first-wave production orgs were mislabelled for about two weeks each release. Only
+  a sandbox, a Developer Edition org (pre-release orgs are Developer Edition sign-ups) or a scratch
+  or trial org is a preview now; a production org ahead of the calendar reads "new release, ahead
+  of the calendar". `@sfdt/flow-core`'s `releaseFromVersionList` takes the org's kind as an
+  optional third argument, returns `aheadOfCalendar`, and exports `canRunPreview` and
+  `releaseQualifier`. Without an org kind an org ahead of the calendar is never a preview
+  (`preview: false, aheadOfCalendar: true`), which also holds for the release data of `compare`
+  and `retrofit`. `sfdt versions` (and its `--json` report, which gains `org.aheadOfCalendar`) and
+  the extension's API version audit and Workspace release badge now show "(ahead of the
+  calendar)" for such an org instead of "(preview)".
+- **The API 67 trigger entry in the version registry is confirmed in a live org, and the readiness
+  scan now covers triggers** (U103). A live API 68.0 org (2026-12-21) showed a trigger saved at
+  67.0 running its SOQL in user mode (it counted only the rows the user could see and could not
+  read a field the user had no access to) and the same trigger at 66.0 in system mode, so the
+  entry says SOQL in a trigger body runs in user mode from 67.0 unless `WITH SYSTEM_MODE` is
+  written. DML and `Database` methods in a trigger body were not observed; the entry says they are
+  expected to follow the general 67.0 user-mode rule (seen for classes, stated by the release note).
+  The same check showed that below 67.0 a class with no sharing keyword took its caller's sharing
+  mode (and ran without sharing only as the entry point), so the sharing entry no longer says
+  "previously without sharing". `sfdt quality --api67` now gives a trigger doing SOQL or DML the
+  user-mode finding classes get (applying at 67.0 and later, advice below), never the
+  missing-sharing warning. The v67 entry cites the Apex Developer Guide's versioned behaviour
+  changes and the sharing-default release note. Every Beta, developer-preview and pilot label in
+  the registry now has a dated `labelChecks` entry naming the source it was checked against, and
+  `labelsCheckedThrough` makes the registry test fail until the labels are re-checked for each
+  new release (RELEASING.md checklist updated).
 
 ### Added
 
+- **`sfdt mcp start --toolsets <list>` and `--read-only`** (U154), also `SFDT_MCP_TOOLSETS` and
+  `SFDT_MCP_READ_ONLY`: offer only some groups of tools, or no tool that changes an org or
+  writes files into the project (sfdt's own logs and caches aside). A tool that is not offered is also
+  refused when called. The default is every tool, as before. An empty list or value is an error.
+- **MCP tools carry `readOnlyHint` and `destructiveHint`** (U155). A tool that writes files into the
+  project is not hinted read-only.
+- **MCP tools `sfdt_org_list`, `sfdt_retrieve`, `sfdt_permissions_assign` and `sfdt_agent_test`**
+  (G07), and `docs/DX-MCP-MIGRATION.md`, which maps the 74 tools of Salesforce's retired DX MCP
+  server to sfdt's.
+- **`sfdt pull --metadata <Type[:Name]>` / `--manifest <file>`, with `--org` and `--json`** (G07):
+  retrieve exactly the named metadata, without the cache.
+- **`sfdt permissions assign --parent <permission set> --user <username>`** (G07), recorded in the
+  ledger, and **`sfdt agent-test --json`** (G07).
+- **`--json` for `sfdt deploy` without `--smart`, `sfdt preflight`, `sfdt manifest` and `sfdt test`**
+  (U159, U167). Each prints one envelope on stdout and asks nothing. `sfdt test --json` reports
+  passed, failed and skipped tests, each failure and the coverage; a run without tests, or one
+  whose results cannot be read, is a failure.
+- **`sfdt test --org <alias>` and an `org` argument on MCP `sfdt_test`** (U167): the org the Apex
+  tests run in. `--org` used to apply to `--logic` only.
+- **`sfdt init` runs without prompts and offers your signed-in orgs** (U182). At a terminal it lists
+  the orgs `sf` is signed in to, with the target-org of `sf` preselected. New flags: `--org`,
+  `--project-name`, `--coverage-threshold`, `--ai-provider`, `--no-ai`, `--release-notes-dir`,
+  `--yes` and `--force`. Without a terminal it needs `--org` or `--yes`, and it keeps an existing
+  `.sfdt/` unless `--force` is given. No token or URL from `sf org list` is printed.
+- **`sfdt release` runs without prompts** (U052): `--yes` commits and tags, `--no-tag` leaves the
+  tag out, `--no-commit` only writes the files, `--json` prints what happened as an envelope. No flag
+  pushes or deploys. Without a terminal and without one of these flags the command now stops before
+  it writes anything and names them; before, it failed at the first question. `--yes` stops on
+  uncommitted changes, on files that map to no metadata type and when nothing changed.
 - **An Agentforce agent test gate for CI** (G11). `sfdt agent-test` gains `--resume-attempts <n>`
   (a run still going after `--wait` is picked up with `sf agent test resume`; still going after the
   last attempt fails with the resume command), `--reruns <n>` (when test cases fail, the test runs
@@ -519,7 +654,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   directory the command does not name, or `sf project deploy start`, which does not go through
   sfdt), and some commands that would deploy nothing are asked about (for example
   `echo "sfdt deploy"`). The hook gives itself 2,000 milliseconds: at its first look at the clock
-  after that it stops and asks. An MCP `sfdt_deploy` call with `dryRun: true` is let through.
+  after that it stops and asks. A call of the MCP `sfdt_validate` tool is let through.
   Claude Code's PowerShell tool on Windows is not covered. docs/MCP.md describes the hook with
   examples; the exact rules are in the comments of `agent-plugin/hooks/sfdt-confirm.mjs` and in
   `test/agent-plugin.test.js`.
@@ -742,6 +877,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- **The `generateStubs` input of the MCP tool `sfdt_quality`** (U156), deprecated before. It wrote
+  test classes from a tool that only reads. Use `sf template generate apex class`.
 - **The bespoke sfdt plugin system** (V21) is removed: `sfdt plugin create`, the loader that ran
   `config.plugins`, `sfdt-plugin-*` packages and `.sfdt/plugins/` files, the `plugins` and
   `pluginOptions` config keys, the dashboard's "Auto-discover Plugins" setting, the VS Code

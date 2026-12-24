@@ -5,6 +5,7 @@ import { isAiAvailable, runAiPrompt } from '../lib/ai.js';
 import { getPrompt } from '../lib/prompts.js';
 import { print, emitJson, emitJsonError } from '../lib/output.js';
 import { resolveExitCode } from '../lib/exit-codes.js';
+import { isNonInteractive } from '../lib/non-interactive.js';
 import { scanApexReadiness, shouldFailBuild, API_V67 } from '../lib/api-readiness.js';
 import { runTestForHintsCheck } from '../lib/smart-deploy.js';
 import { runApexGuruCheck, persistApexGuruSnapshot } from '../lib/apexguru-runner.js';
@@ -401,13 +402,21 @@ export function registerQualityCommand(program) {
               qualityOutput,
             ].join('\n');
 
-            await runAiPrompt(prompt, {
+            // At a terminal the AI CLI writes there itself. Without one (CI, the MCP
+            // server) it gives a single answer, never a session that waits for input.
+            const interactive = !options.agent && !isNonInteractive();
+            const answer = await runAiPrompt(prompt, {
               config,
               allowedTools: ['Read', 'Grep'],
               cwd: projectRoot,
               aiEnabled: true,
-              interactive: !options.agent,
+              interactive,
             });
+            if (!interactive) {
+              const plan = answer?.exitCode ? '' : answer?.stdout?.trim();
+              if (plan) console.log(plan);
+              else print.warning('The AI provider returned no fix plan.');
+            }
           } else {
             print.warning('AI features are not available. Skipping fix plan generation.');
           }

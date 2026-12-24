@@ -22,7 +22,8 @@ export function registerDriftCommand(program) {
 
         const env = { SFDT_TARGET_ORG: orgAlias };
 
-        await runScript('ops/drift.sh', config, { cwd: projectRoot, env });
+        // With --json stdout is for the envelope: the script's lines go to stderr.
+        await runScript('ops/drift.sh', config, { cwd: projectRoot, env, ...(jsonMode && { capture: true }) });
 
         if (jsonMode) {
           const logDir = config.logDir ?? path.join(projectRoot, 'logs');
@@ -49,7 +50,7 @@ export function registerDriftCommand(program) {
         }
       } catch (err) {
         if (jsonMode) {
-          emitJsonError(err);
+          emitJsonError(err, err.all ? { data: { output: err.all } } : undefined);
         } else {
           print.error(`Drift detection failed: ${err.message}`);
           process.exitCode = resolveExitCode(err);

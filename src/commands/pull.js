@@ -8,24 +8,51 @@ import { fetchOrgInventory } from '../lib/org-inventory.js';
 import { initCache, getDelta, updateCache, getCacheStatus } from '../lib/pull-cache.js';
 import { parallelRetrieve } from '../lib/parallel-retrieve.js';
 import { buildSourceDirArgs } from '../lib/source-dirs.js';
-import { print } from '../lib/output.js';
+import { buildRetrieveArgs, runRetrieveJson } from '../lib/retrieve-runner.js';
+import { print, emitJson, emitJsonError } from '../lib/output.js';
 import { resolveExitCode } from '../lib/exit-codes.js';
 
 export function registerPullCommand(program) {
   program
     .command('pull')
-    .description('Pull metadata changes from the default org')
+    .description('Pull metadata changes from the default org, or named metadata from any org')
     .option('--dry-run', 'show what would be retrieved without retrieving')
     .option('--full', 'force full retrieve and rebuild cache')
     .option('--status', 'show cache status and exit')
+    .option('--org <alias>', 'With --metadata or --manifest: org to retrieve from (default: config.defaultOrg)')
+    .option('--metadata <Type[:Name]>', 'Repeatable. Retrieve exactly this metadata, without the cache', (value, previous) => [...(previous ?? []), value])
+    .option('--manifest <file>', 'Retrieve exactly the metadata of this package.xml, without the cache')
+    .option('--json', 'Emit structured JSON to stdout (with --metadata or --manifest)')
     .action(async (options) => {
       try {
+        if (options.json || options.org || options.metadata || options.manifest) {
+          await runNamedPull(options);
+          return;
+        }
         await runPull(options);
       } catch (err) {
+        if (options.json) {
+          emitJsonError(err, { data: err.data, exitCode: err.exitCode });
+          return;
+        }
         print.error(`Pull failed: ${err.message}`);
         process.exitCode = resolveExitCode(err);
       }
     });
+}
+
+/** `--metadata` / `--manifest`: one plain retrieve, which neither reads nor updates the cache. */
+async function runNamedPull(options) {
+  const mode = ['dryRun', 'full', 'status'].find((name) => options[name]);
+  if (mode) throw new Error(`--${mode === 'dryRun' ? 'dry-run' : mode} cannot be combined with --metadata, --manifest, --org or --json.`);
+  const config = await loadConfig();
+  const org = options.org ?? config.defaultOrg;
+  const selection = { metadata: options.metadata, manifest: options.manifest ? path.resolve(options.manifest) : undefined };
+  if (options.json) {
+    emitJson(await runRetrieveJson(selection, { org, projectRoot: config._projectRoot }));
+    return;
+  }
+  await execa('sf', buildRetrieveArgs(selection, org), { stdio: 'inherit', cwd: config._projectRoot });
 }
 
 async function runPull(options) {

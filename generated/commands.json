@@ -9,7 +9,64 @@
       "aliases": [],
       "hidden": false,
       "arguments": [],
-      "options": [],
+      "options": [
+        {
+          "flags": "--org <alias>",
+          "name": "org",
+          "required": false,
+          "default": null,
+          "description": "Default org alias (enough to run without a terminal)"
+        },
+        {
+          "flags": "--project-name <name>",
+          "name": "projectName",
+          "required": false,
+          "default": null,
+          "description": "Project name (default: the name in sfdx-project.json)"
+        },
+        {
+          "flags": "--coverage-threshold <percent>",
+          "name": "coverageThreshold",
+          "required": false,
+          "default": null,
+          "description": "Code coverage threshold, 0-100 (default: 75)"
+        },
+        {
+          "flags": "--ai-provider <provider>",
+          "name": "aiProvider",
+          "required": false,
+          "default": null,
+          "description": "Enable AI features with this provider: claude, gemini, openai"
+        },
+        {
+          "flags": "--no-ai",
+          "name": "ai",
+          "required": false,
+          "default": null,
+          "description": "Disable AI features"
+        },
+        {
+          "flags": "--release-notes-dir <dir>",
+          "name": "releaseNotesDir",
+          "required": false,
+          "default": null,
+          "description": "Release notes directory (default: release-notes)"
+        },
+        {
+          "flags": "--yes",
+          "name": "yes",
+          "required": false,
+          "default": null,
+          "description": "Ask nothing: flags, then defaults; the org is the target-org of the Salesforce CLI unless --org is given"
+        },
+        {
+          "flags": "--force",
+          "name": "force",
+          "required": false,
+          "default": null,
+          "description": "Overwrite an existing .sfdt configuration without asking"
+        }
+      ],
       "subcommands": [],
       "mutating": true,
       "requiresProject": false,
@@ -160,7 +217,7 @@
           "name": "json",
           "required": false,
           "default": null,
-          "description": "With --smart: print the outcome (delta, test level, production flag, validation job id, quick-deploy command) as one JSON envelope on stdout"
+          "description": "Print the outcome as one JSON envelope on stdout: with --smart the delta, test level, production flag, validation job id and quick-deploy command; without it the operation, org, job id and output of a run without prompts (not with --dry-run)"
         }
       ],
       "subcommands": [],
@@ -222,13 +279,41 @@
           "required": false,
           "default": null,
           "description": "Release label (semver, free-form, or \"today\")"
+        },
+        {
+          "flags": "--yes",
+          "name": "yes",
+          "required": false,
+          "default": null,
+          "description": "Commit and tag without asking (never pushes or deploys)"
+        },
+        {
+          "flags": "--no-commit",
+          "name": "commit",
+          "required": false,
+          "default": null,
+          "description": "Write the files only: no commit and no tag"
+        },
+        {
+          "flags": "--no-tag",
+          "name": "tag",
+          "required": false,
+          "default": null,
+          "description": "Do not create the git tag"
+        },
+        {
+          "flags": "--json",
+          "name": "json",
+          "required": false,
+          "default": null,
+          "description": "Emit the result as a JSON envelope on stdout; asks nothing, so it needs --yes or --no-commit"
         }
       ],
       "subcommands": [],
       "mutating": true,
       "requiresProject": true,
       "requiresOrg": true,
-      "supportsJson": false,
+      "supportsJson": true,
       "docsCategory": "core",
       "surfaces": {
         "cli": true,
@@ -288,7 +373,7 @@
           "name": "org",
           "required": false,
           "default": null,
-          "description": "Target org for --logic (default: config.defaultOrg)"
+          "description": "Org to run the Apex or --logic tests in (default: config.defaultOrg)"
         },
         {
           "flags": "--test-level <level>",
@@ -331,13 +416,20 @@
           "required": false,
           "default": null,
           "description": "For --logic: exit 0 even when Salesforce runs zero tests (default: zero tests fail the run)"
+        },
+        {
+          "flags": "--json",
+          "name": "json",
+          "required": false,
+          "default": null,
+          "description": "Emit pass/fail counts, failures and coverage of the Apex runner as one JSON envelope on stdout"
         }
       ],
       "subcommands": [],
       "mutating": false,
       "requiresProject": true,
       "requiresOrg": true,
-      "supportsJson": false,
+      "supportsJson": true,
       "docsCategory": "testing-quality",
       "surfaces": {
         "cli": true,
@@ -440,13 +532,20 @@
           "required": false,
           "default": null,
           "description": "Post the result (pass rate, failing test cases) to the current pull request (GitHub, GitLab, Azure DevOps or Bitbucket)"
+        },
+        {
+          "flags": "--json",
+          "name": "json",
+          "required": false,
+          "default": null,
+          "description": "Emit the verdict and the test cases as structured JSON to stdout"
         }
       ],
       "subcommands": [],
-      "mutating": false,
+      "mutating": true,
       "requiresProject": true,
       "requiresOrg": true,
-      "supportsJson": false,
+      "supportsJson": true,
       "docsCategory": "testing-quality",
       "surfaces": {
         "cli": true,
@@ -455,7 +554,12 @@
         "vscode": true,
         "chrome": false
       },
-      "mcpTools": [],
+      "mcpTools": [
+        {
+          "name": "sfdt_agent_test",
+          "mutating": true
+        }
+      ],
       "source": "src/commands/agent-test.js"
     },
     {
@@ -816,6 +920,10 @@
           "mutating": false
         },
         {
+          "name": "sfdt_apex_trace_list",
+          "mutating": false
+        },
+        {
           "name": "sfdt_apex_trace",
           "mutating": true
         },
@@ -831,7 +939,7 @@
       "path": [
         "pull"
       ],
-      "description": "Pull metadata changes from the default org",
+      "description": "Pull metadata changes from the default org, or named metadata from any org",
       "aliases": [],
       "hidden": false,
       "arguments": [],
@@ -856,13 +964,41 @@
           "required": false,
           "default": null,
           "description": "show cache status and exit"
+        },
+        {
+          "flags": "--org <alias>",
+          "name": "org",
+          "required": false,
+          "default": null,
+          "description": "With --metadata or --manifest: org to retrieve from (default: config.defaultOrg)"
+        },
+        {
+          "flags": "--metadata <Type[:Name]>",
+          "name": "metadata",
+          "required": false,
+          "default": null,
+          "description": "Repeatable. Retrieve exactly this metadata, without the cache"
+        },
+        {
+          "flags": "--manifest <file>",
+          "name": "manifest",
+          "required": false,
+          "default": null,
+          "description": "Retrieve exactly the metadata of this package.xml, without the cache"
+        },
+        {
+          "flags": "--json",
+          "name": "json",
+          "required": false,
+          "default": null,
+          "description": "Emit structured JSON to stdout (with --metadata or --manifest)"
         }
       ],
       "subcommands": [],
       "mutating": true,
       "requiresProject": true,
       "requiresOrg": true,
-      "supportsJson": false,
+      "supportsJson": true,
       "docsCategory": "metadata",
       "surfaces": {
         "cli": true,
@@ -871,7 +1007,12 @@
         "vscode": true,
         "chrome": false
       },
-      "mcpTools": [],
+      "mcpTools": [
+        {
+          "name": "sfdt_retrieve",
+          "mutating": true
+        }
+      ],
       "source": "src/commands/pull.js"
     },
     {
@@ -1055,13 +1196,20 @@
           "required": false,
           "default": null,
           "description": "Saved deploy or validate JSON (sf project deploy validate --json) whose advisories deployment.advisories.failOn gates (default: the job sfdt deploy --smart saved for the default org)"
+        },
+        {
+          "flags": "--json",
+          "name": "json",
+          "required": false,
+          "default": null,
+          "description": "Emit every check with its status as one JSON envelope on stdout (not with --dry-run)"
         }
       ],
       "subcommands": [],
       "mutating": false,
       "requiresProject": true,
       "requiresOrg": false,
-      "supportsJson": false,
+      "supportsJson": true,
       "docsCategory": "core",
       "surfaces": {
         "cli": true,
@@ -1495,7 +1643,7 @@
           "name": "aiCleanup",
           "required": false,
           "default": null,
-          "description": "Run AI dependency analysis on the generated manifest"
+          "description": "Run AI dependency analysis on the generated manifest (without a terminal it runs only with this flag)"
         },
         {
           "flags": "--no-ai-cleanup",
@@ -1531,13 +1679,20 @@
           "required": false,
           "default": null,
           "description": "Alias for --name (backward compat)"
+        },
+        {
+          "flags": "--json",
+          "name": "json",
+          "required": false,
+          "default": null,
+          "description": "Emit the file written and its components as one JSON envelope on stdout"
         }
       ],
       "subcommands": [],
       "mutating": false,
       "requiresProject": true,
       "requiresOrg": false,
-      "supportsJson": false,
+      "supportsJson": true,
       "docsCategory": "metadata",
       "surfaces": {
         "cli": true,
@@ -3787,6 +3942,10 @@
           "mutating": true
         },
         {
+          "name": "sfdt_scratch_pool_status",
+          "mutating": false
+        },
+        {
           "name": "sfdt_scratch_pool",
           "mutating": true
         }
@@ -4305,7 +4464,22 @@
           "aliases": [],
           "hidden": false,
           "arguments": [],
-          "options": [],
+          "options": [
+            {
+              "flags": "--toolsets <list>",
+              "name": "toolsets",
+              "required": false,
+              "default": null,
+              "description": "Offer only the tools of these groups (comma-separated): config-utils, core, metadata, org-health, testing-quality (default: all; env SFDT_MCP_TOOLSETS)"
+            },
+            {
+              "flags": "--read-only",
+              "name": "readOnly",
+              "required": false,
+              "default": null,
+              "description": "Offer no tool that changes an org or writes files into the project, and refuse a call to one; sfdt still writes its own logs and caches (env SFDT_MCP_READ_ONLY=true)"
+            }
+          ],
           "subcommands": []
         },
         {
@@ -4726,7 +4900,7 @@
               "name": "json",
               "required": false,
               "default": null,
-              "description": "Emit the result as JSON"
+              "description": "Emit the result as one JSON envelope on stdout"
             }
           ],
           "subcommands": []
@@ -4824,7 +4998,7 @@
           "name": "json",
           "required": false,
           "default": null,
-          "description": "Emit the result as JSON"
+          "description": "Emit the result as one JSON envelope on stdout"
         }
       ],
       "subcommands": [],
@@ -6332,6 +6506,69 @@
           "subcommands": []
         },
         {
+          "id": "permissions assign",
+          "path": [
+            "permissions",
+            "assign"
+          ],
+          "description": "Assign a permission set to a user",
+          "aliases": [],
+          "hidden": false,
+          "arguments": [],
+          "options": [
+            {
+              "flags": "--parent <label>",
+              "name": "parent",
+              "required": true,
+              "default": null,
+              "description": "Permission set label or API name"
+            },
+            {
+              "flags": "--user <username>",
+              "name": "user",
+              "required": true,
+              "default": null,
+              "description": "The user who gets it"
+            },
+            {
+              "flags": "--org <alias>",
+              "name": "org",
+              "required": false,
+              "default": null,
+              "description": "Org alias (defaults to config.defaultOrg)"
+            },
+            {
+              "flags": "--dry-run",
+              "name": "dryRun",
+              "required": false,
+              "default": null,
+              "description": "Check the permission set and the user, and change nothing"
+            },
+            {
+              "flags": "--yes",
+              "name": "yes",
+              "required": false,
+              "default": null,
+              "description": "Skip the confirmation prompt"
+            },
+            {
+              "flags": "--production",
+              "name": "production",
+              "required": false,
+              "default": null,
+              "description": "Acknowledge that the target org is production"
+            },
+            {
+              "flags": "--json",
+              "name": "json",
+              "required": false,
+              "default": null,
+              "description": "Emit structured JSON to stdout"
+            }
+          ],
+          "subcommands": []
+        },
+        {
           "id": "permissions fix",
           "path": [
             "permissions",
@@ -6411,6 +6648,10 @@
         },
         {
           "name": "sfdt_permissions_grant",
+          "mutating": true
+        },
+        {
+          "name": "sfdt_permissions_assign",
           "mutating": true
         },
         {

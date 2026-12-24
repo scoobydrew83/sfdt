@@ -122,6 +122,19 @@ describe('COMMAND_POLICY ⇄ MCP tools', () => {
     }
   });
 
+  it('U154: a tool that writes files without confirmExecution says so, with arguments it really has', () => {
+    const writers = Object.values(COMMAND_POLICY).flatMap((p) => Object.entries(p.mcpTools)).filter(([, meta]) => meta.writesFiles);
+    expect(writers.map(([name]) => name).sort()).toEqual(['sfdt_data_export', 'sfdt_docs', 'sfdt_manifest_from_git', 'sfdt_monitor']);
+    for (const [name, meta] of writers) {
+      expect(meta.mutating, name).toBe(false);
+      if (meta.writesFiles === true) continue;
+      const { properties } = toolByName.get(name).inputSchema;
+      for (const [arg, value] of Object.entries(meta.writesFiles)) {
+        expect(properties[arg]?.enum ?? [true], `${name}.${arg}`).toContain(value);
+      }
+    }
+  });
+
   it("the sfdt_audit check enum matches the audit runner's CHECK_IDS plus the retirement radar", () => {
     const audit = toolByName.get('sfdt_audit');
     const enumValues = audit?.inputSchema?.properties?.check?.enum;
@@ -162,14 +175,12 @@ describe('mutating MCP tools ENFORCE confirmExecution in the handler', () => {
     callTool = (name, args = {}) => handler({ params: { name, arguments: args } });
   });
 
-  // Three tools default to a READ-ONLY sub-action and gate only the mutating
-  // branch, which is correct — a bare {} on these is a legitimate read. So the
-  // test has to ASK for the mutating shape. Every tool not listed here must
-  // refuse a bare {}.
+  // Two tools need an action before they get to the confirmation: a bare {} is
+  // refused with the name of the read-only tool that took over that half (U156).
+  // Every tool not listed here must refuse a bare {}.
   const MUTATING_ARGS = {
-    sfdt_apex_trace: { action: 'start' },  // default action is 'list' (read-only)
-    sfdt_scratch_pool: { action: 'fill' }, // default action is 'status' (read-only)
-    sfdt_retrofit: { execute: true },      // without execute it is validate-only
+    sfdt_apex_trace: { action: 'start' },
+    sfdt_scratch_pool: { action: 'fill' },
   };
 
   const mutatingArgsFor = (name) => MUTATING_ARGS[name] ?? {};

@@ -574,11 +574,11 @@ describe('deploy --smart validation reads the sf JSON (U006, U176)', () => {
     expect(err.message).toBe(fixture.message);
   });
 
-  it('U176: --json without --smart is refused with an error envelope', async () => {
-    await createProgram().parseAsync(['node', 'sfdt', 'deploy', '--json', '--skip-preflight']);
+  it('U176: --json --dry-run without --smart, which would run nothing, is refused with an error envelope that names --smart', async () => {
+    await createProgram().parseAsync(['node', 'sfdt', 'deploy', '--json', '--dry-run', '--skip-preflight']);
 
     expect(runScript).not.toHaveBeenCalled();
-    expect(emitJsonError).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('--smart') }));
+    expect(emitJsonError.mock.calls[0][0].message).toContain('--smart');
   });
 });
 

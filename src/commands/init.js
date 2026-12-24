@@ -6,6 +6,7 @@ import inquirer from 'inquirer';
 import { detectProject, getProjectRoot } from '../lib/project-detect.js';
 import { print } from '../lib/output.js';
 import { resolveExitCode } from '../lib/exit-codes.js';
+import { AI_PROVIDERS, resolveInitOptions, defaultAnswers, orgQuestions } from '../lib/init-options.js';
 
 const CONFIG_DIR = '.sfdt';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -75,8 +76,18 @@ export function registerInitCommand(program) {
   program
     .command('init')
     .description('Initialize sfdt configuration for a Salesforce DX project')
-    .action(async () => {
+    .option('--org <alias>', 'Default org alias (enough to run without a terminal)')
+    .option('--project-name <name>', 'Project name (default: the name in sfdx-project.json)')
+    .option('--coverage-threshold <percent>', 'Code coverage threshold, 0-100 (default: 75)')
+    .option('--ai-provider <provider>', `Enable AI features with this provider: ${AI_PROVIDERS.join(', ')}`)
+    .option('--no-ai', 'Disable AI features')
+    .option('--release-notes-dir <dir>', 'Release notes directory (default: release-notes)')
+    .option('--yes', 'Ask nothing: flags, then defaults; the org is the target-org of the Salesforce CLI unless --org is given')
+    .option('--force', 'Overwrite an existing .sfdt configuration without asking')
+    .action(async (options) => {
       try {
+        const { asks, given } = resolveInitOptions(options);
+
         let projectRoot;
         try {
           projectRoot = getProjectRoot();
@@ -92,7 +103,10 @@ export function registerInitCommand(program) {
 
         const configDir = path.join(projectRoot, CONFIG_DIR);
 
-        if (await fs.pathExists(configDir)) {
+        if (!options.force && (await fs.pathExists(configDir))) {
+          if (!asks) {
+            throw new Error(`Configuration already exists at ${configDir}. Nothing was changed; pass --force to overwrite it.`);
+          }
           print.warning(`Configuration already exists at ${configDir}`);
           const { overwrite } = await inquirer.prompt([
             {
@@ -112,20 +126,14 @@ export function registerInitCommand(program) {
 
         const project = await detectProject(projectRoot);
 
-        const answers = await inquirer.prompt([
+        const questions = [
           {
             type: 'input',
             name: 'projectName',
             message: 'Project name:',
             default: project.name,
           },
-          {
-            type: 'input',
-            name: 'defaultOrg',
-            message: 'Default org alias:',
-            default: '',
-            validate: (val) => val.trim().length > 0 || 'Org alias is required',
-          },
+          ...(asks && given.defaultOrg === undefined ? await orgQuestions() : []),
           {
             type: 'number',
             name: 'coverageThreshold',
@@ -179,7 +187,12 @@ export function registerInitCommand(program) {
             message: 'Release notes output directory:',
             default: 'release-notes',
           },
-        ]);
+        ];
+        const answers = asks
+          ? { ...(await inquirer.prompt(questions.filter((q) => given[q.name] === undefined), given)), ...given }
+          : await defaultAnswers(given, project);
+        // "Another org" in the list: the alias was typed.
+        answers.defaultOrg = (answers.defaultOrg ?? answers.otherOrg).trim();
 
         // Auto-scan for test classes and apex classes
         const spinner = (await import('../lib/output.js')).createSpinner(
@@ -212,7 +225,9 @@ export function registerInitCommand(program) {
 
         // Prompt for manifest layout when multiple packages detected
         let manifestLayout = 'flat';
-        if (project.packageDirectories.length > 1) {
+        if (project.packageDirectories.length > 1 && !asks) {
+          manifestLayout = 'subpath';
+        } else if (project.packageDirectories.length > 1) {
           const { useSubpath } = await inquirer.prompt([
             {
               type: 'confirm',

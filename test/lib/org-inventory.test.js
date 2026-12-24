@@ -67,6 +67,29 @@ describe('fetchOrgInventory', () => {
   });
 });
 
+describe('fetchOrgInventory and the types it could not list', () => {
+  const list = (options) => {
+    execa.mockImplementation(async (_bin, args) => {
+      const type = args[args.indexOf('--metadata-type') + 1];
+      if (type !== 'ApexClass') throw new Error('not listable');
+      return { stdout: JSON.stringify({ status: 0, result: [{ fullName: 'One' }] }) };
+    });
+    return fetchOrgInventory('dev', null, { metadataTypes: ['ApexClass', 'Layout'], ...options });
+  };
+
+  it('U159: a caller that asks is told, and told how many were asked for; the others get the Map and the printed warning', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const onUnlisted = vi.fn();
+    const told = await list({ onUnlisted });
+    expect(onUnlisted.mock.calls).toEqual([[{ types: ['Layout'], total: 2, message: expect.stringMatching(/could not list 1 metadata type\(s\) from dev: Layout/) }]]);
+    expect(warn).not.toHaveBeenCalled();
+
+    expect(await list()).toEqual(told);
+    expect(warn).toHaveBeenCalledWith('Warning: could not list 1 metadata type(s) from dev: Layout. Inventory may be incomplete.');
+    warn.mockRestore();
+  });
+});
+
 describe('fetchLocalInventory', () => {
   it('returns a Map of type → Set<member> from globbed files', async () => {
     glob.mockResolvedValue([

@@ -302,8 +302,8 @@
         "U182: npx vitest run -t \"U182:\" (for a test that lives in a workspace: npm run test -w <workspace> -- -t \"U182:\") runs at least one test and passes",
         "G07: npx vitest run -t \"G07:\" (for a test that lives in a workspace: npm run test -w <workspace> -- -t \"G07:\") runs at least one test and passes"
       ],
-      "passes": false,
-      "evidence": ""
+      "passes": true,
+      "evidence": "2026-12-23, branch claude/build-x3-mcp-hardening, verified at f9240884ad30d056eebad0c25ea79253c383cc2f by an independent verifier (round 3): U154 250 tests pass; U155 43; U158 92; U156 11; U159 75; U167 7; U013 4; U052 11; U182 13; G07 19; each run with npx vitest run -t \"<id>:\". npm test 9424 passed, check:all-contracts passed. Smoke test over MCP with the real Salesforce CLI against a scratch org (API 68.0): org list, query, tests, retrofit from an unknown org, read-only refusal, confirmation declined and accepted."
     },
     {
       "id": "F-X4",

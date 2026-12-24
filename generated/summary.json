@@ -1,8 +1,8 @@
 {
   "cli": {
     "topLevelCommands": 52,
-    "jsonCapableCommands": 32,
-    "mutatingCommands": 23
+    "jsonCapableCommands": 38,
+    "mutatingCommands": 24
   },
   "chrome": {
     "registeredFeatures": 48,
@@ -20,8 +20,8 @@
     "cliCatalogEntries": 136
   },
   "mcp": {
-    "tools": 59,
-    "confirmGated": 23
+    "tools": 65,
+    "confirmGated": 26
   },
   "bridge": {
     "protocolVersion": "1.5",

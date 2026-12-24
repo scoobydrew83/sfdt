@@ -45,6 +45,7 @@ const { COMMAND_POLICY, MCP_INTERNAL_TOOLS } = await import(
   pathToFileURL(path.join(ROOT, 'src/lib/command-policy.js'))
 );
 const { TOOLS } = await import(pathToFileURL(path.join(ROOT, 'src/lib/mcp-server.js')));
+const { TOOL_POLICY } = await import(pathToFileURL(path.join(ROOT, 'src/lib/mcp-toolsets.js')));
 const ciCapabilities = await import(pathToFileURL(path.join(ROOT, 'src/lib/ci-capabilities.js')));
 const { GUI_ROUTES } = await import(pathToFileURL(path.join(ROOT, 'gui/src/routes.js')));
 const bridge = await import('@sfdt/flow-core/bridge-contract');
@@ -89,7 +90,7 @@ function buildCommandsCatalog(program) {
           sfPlugin: true, // code-generated from this same Commander tree
           ...surfaces,
         },
-        mcpTools: Object.entries(mcpTools).map(([name, meta]) => ({ name, ...meta })),
+        mcpTools: Object.entries(mcpTools).map(([name, { mutating }]) => ({ name, mutating })),
         source: COMMAND_SOURCE_EXCEPTIONS[cmd.name()] ?? `src/commands/${cmd.name()}.js`,
       };
     }),
@@ -130,6 +131,11 @@ const mcpCatalog = {
     description: t.description || '',
     confirmExecution: !!t.inputSchema?.properties?.confirmExecution,
     internal: MCP_INTERNAL_TOOLS.includes(t.name),
+    toolset: TOOL_POLICY[t.name]?.toolset ?? null,
+    readOnly: t.annotations.readOnlyHint,
+    destructive: t.annotations.destructiveHint,
+    // The argument that names the org it changes ('ledger': the recorded one).
+    orgArg: TOOL_POLICY[t.name]?.orgArg ?? null,
     inputProperties: Object.keys(t.inputSchema?.properties ?? {}),
   })),
 };

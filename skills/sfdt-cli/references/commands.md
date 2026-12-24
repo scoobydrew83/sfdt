@@ -28,14 +28,14 @@ Detailed reference for the core sfdt commands, including options, arguments, and
 
 Initialize sfdt configuration for a Salesforce DX project. Creates the `.sfdt/` directory with four config files.
 
-**Usage**: `sfdt init`
+**Usage**: `sfdt init [--org <alias>] [--project-name <name>] [--coverage-threshold <percent>] [--ai-provider <provider> | --no-ai] [--release-notes-dir <dir>] [--yes] [--force]`
 
-**No options or arguments.**
+**Without a terminal**: pass `--org <alias>` (defaults for the rest) or `--yes` (also takes the target-org of `sf`). Without either it stops.
 
 **Behavior**:
 1. Detects project root by finding `sfdx-project.json`
-2. If `.sfdt/` already exists, prompts to overwrite
-3. Interactive prompts for: projectName, defaultOrg, coverageThreshold (default 75), aiEnabled
+2. If `.sfdt/` already exists, prompts to overwrite; without a terminal or with `--yes` it stops unless `--force` is given
+3. Prompts for what no flag answered: projectName, defaultOrg (from the orgs `sf` is signed in to), coverageThreshold (default 75), aiEnabled
 4. Auto-scans `force-app/` for `*Test*.cls` and all `.cls` files using glob
 5. Creates: `config.json`, `environments.json`, `pull-config.json`, `test-config.json`
 
@@ -71,12 +71,14 @@ Deploy to a Salesforce org — interactive manifest flow by default, or a self-c
 
 Run Apex tests with the enhanced test runner.
 
-**Usage**: `sfdt test [--class-names <list>] [--logic]`
+**Usage**: `sfdt test [--org <alias>] [--class-names <list>] [--json] [--logic]`
 
 **Options**:
 | Flag | Description |
 |------|-------------|
 | `--class-names <list>` | Run only these Apex test classes (comma-separated), overriding configured classes |
+| `--org <alias>` | Org to run the tests in (default: `defaultOrg`) |
+| `--json` | One JSON envelope with counts, failures and coverage; an error envelope when a test failed, none ran or the results could not be read (Apex runner only) |
 | `--logic` | Run Apex + Flow tests together via `sf logic run test` (beta at time of writing — check `sf logic run test --help`); pairs with `--org`, `--test-level`, `--tests`, `--category`, `--code-coverage`, `--wait` |
 
 **Behavior**:
@@ -114,7 +116,7 @@ Run code quality analysis and optionally generate an AI fix plan.
 
 Generate a release manifest and optionally AI-powered release notes.
 
-**Usage**: `sfdt release [version] [--package <name|all>] [--name <label>]`
+**Usage**: `sfdt release [version] [--package <name|all>] [--name <label>] [--yes] [--no-commit] [--no-tag] [--json]`
 
 **Arguments / options**:
 | Flag/Arg | Required | Description |
@@ -122,6 +124,12 @@ Generate a release manifest and optionally AI-powered release notes.
 | `version` | No | Version label for the release |
 | `--package <name\|all>` | No | Package directory to generate the manifest for (default: `all`) |
 | `--name <label>` | No | Release label (semver, free-form, or `today`) |
+| `--yes` | No | Commit and tag without asking; never pushes or deploys |
+| `--no-commit` | No | Write the files only: no commit, no tag |
+| `--no-tag` | No | Do not create the git tag |
+| `--json` | No | JSON envelope on stdout; asks nothing, so it needs `--yes` or `--no-commit` |
+
+**Without a terminal** and without `--yes` or `--no-commit` the command stops and writes nothing.
 
 **Behavior**:
 1. Runs `scripts/core/generate-release-manifest.sh` (release label passed via `SFDT_RELEASE_NAME`)
@@ -135,7 +143,7 @@ Generate a release manifest and optionally AI-powered release notes.
 
 Pull metadata changes from the default org.
 
-**Usage**: `sfdt pull`
+**Usage**: `sfdt pull`, or `sfdt pull --metadata <Type[:Name]>|--manifest <file> [--org <alias>] [--json]` for exactly that metadata (overwrites the local files)
 
 **No options or arguments.**
 
@@ -149,12 +157,13 @@ Uses `pullConfig.metadataTypes` and `pullConfig.targetDir` from `.sfdt/pull-conf
 
 Run pre-deployment validation checks.
 
-**Usage**: `sfdt preflight [--strict]`
+**Usage**: `sfdt preflight [--strict] [--json]`
 
 **Options**:
 | Flag | Description |
 |------|-------------|
 | `--strict` | Fail on any warning (sets `SFDT_PREFLIGHT_STRICT=true`) |
+| `--json` | One JSON envelope with every check and its status; a NO-GO is an error envelope |
 
 **Script invoked**: `scripts/ops/preflight.sh`
 
@@ -404,7 +413,7 @@ Compact reference for the rest of the CLI. Run `sfdt <command> --help` for the f
 | `sfdt flow scan\|map\|conflicts [--org] [--output <file>] [--json]` | Flow health analysis via `@sfdt/flow-core`, reading active versions from the org. `scan --fail-on <info\|low\|medium\|high>` and `scan --min-score <0-100>` make it a CI gate: exit 1 when any flow has an issue at or above that severity, scores below that number, or could not be read. `map` lists record-triggered flows per object and timing with their trigger order, scheduled flows with their next run, and each flow's Flow tests and coverage; what could not be read is shown as unknown. `conflicts` lists record-triggered flows that share object + timing + event, in trigger order; `flagged` groups have a flow with no trigger order, a shared one, or an order or paths that could not be read; `unplacedFlows` could not be compared |
 | `sfdt field impact <Object.Field> [--org] [--links] [--json]` | "What writes this field?" — flows (parsed, not just referenced), workflow field updates, and an Apex text search. Each row is `confirmed` (the metadata states the write) or `inferred` (a lead only). A SEPARATE `references` list carries validation rules, layouts, reports and email templates — things that mention the field without writing it; never merge the two. The engine is `@sfdt/flow-core`'s `analyzeFieldImpact`, shared with the Chrome extension, so both surfaces scan to the same depth. **Read the scan-scope notes**: an empty result means no writer was found by three bounded scans, never that none exists |
 | `sfdt automation list\|enable <type> <name>\|disable <type> <name> [--org] [--type] [--dry-run] [--yes] [--production] [--json]` | The on/off grid across five automation types. They are NOT written the same way: flows, validation rules and duplicate rules are a Tooling `Metadata` write (read-modify-write of the WHOLE object — a partial write discards a rule's formula); workflow rules and Apex triggers require a METADATA DEPLOY, and in production a trigger's Status cannot change any other way, so toggling one runs tests. Process Builder is a Flow, not a sixth type. Every write is guarded (`--production`, `--yes`, `--dry-run`) and recorded in the ledger |
-| `sfdt permissions grant\|revoke <Object.Field...> --parent <permset> [--level read\|edit]`, `sfdt permissions fix <Object>` | The writable half. PROFILES ARE REFUSED — Salesforce does not allow direct DML on profile-owned permission entries; those need the Metadata API. `fix` is the bulk fix, applying what THIS REPO declares but the org is missing; `extra-in-org` grants are deliberately left alone, since removing access nobody asked to remove is a riskier decision. All reversible via the ledger |
+| `sfdt permissions grant\|revoke <Object.Field...> --parent <permset> [--level read\|edit]`, `sfdt permissions assign --parent <permset> --user <username>`, `sfdt permissions fix <Object>` | The writable half. PROFILES ARE REFUSED — Salesforce does not allow direct DML on profile-owned permission entries; those need the Metadata API. `fix` is the bulk fix, applying what THIS REPO declares but the org is missing; `extra-in-org` grants are deliberately left alone, since removing access nobody asked to remove is a riskier decision. All reversible via the ledger |
 | `sfdt ledger list\|show <id>\|verify\|undo <id> [--limit] [--json]` | The append-only, hash-chained record of every org change sfdt made, with the state it replaced. `verify` detects a line edited or removed and names both its recorded seq and its current line. `undo` REVERSES a change by appending a compensating entry — history is never rewritten; a second undo is refused. Status is derived: applied / failed / undone / **pending** (recorded but its outcome never was — the command may have been interrupted mid-write). Deliberate exception to golden principle #5: if the before-state cannot be recorded, the org write does NOT happen |
 | `sfdt permissions matrix <Object>\|drift <Object> [--org] [--user <username>] [--offline] [--fail-on-drift] [--json]` | Object and field access. Reports what is **GRANTED**, NEVER "effective": muting permission sets subtract access, are Metadata-API only and cannot be queried, so a computed union is an upper bound — every result carries that caveat and no data field uses the word. Queries are scoped to ONE object, which is what keeps a FieldPermissions scan (100k–1M rows org-wide) bounded. `--user` walks permission set GROUPS to their member sets (two hops — skipping the second silently loses every grant a group carries). `--offline` reads profiles/permission sets from the repo. `drift` compares org vs source; `extra-in-org` is the verdict a security review wants. `--fail-on-drift` gates on field differences only, never on a parent matched on one side |
 | `sfdt packages list\|compare\|note <namespace> [--org] [--source] [--target] [--fail-on-drift] [--url] [--latest] [--owner] [--json]` | Installed package inventory via Tooling `InstalledSubscriberPackage`. **There is NO API for the latest available version of a managed package** — AppExchange has no public API and `SubscriberPackageVersion` is Dev-Hub-only for packages you own — so `update-available` means the installed version is behind one a HUMAN recorded, never that an API was checked, and `unknown` means nothing was recorded. `compare` is the update question that IS answerable: version drift between two orgs you are authenticated to, with `--fail-on-drift` as a CI gate (fires on real differences only, never on unknown). `note` writes `.sfdt/packages.json`, a COMMITTED repo file, merging additively so a colleague's fields survive |
@@ -438,7 +447,7 @@ Compact reference for the rest of the CLI. Run `sfdt <command> --help` for the f
 | `sfdt pr comment [--type audit\|monitor] [--body\|--file]` | Post the latest snapshot (or arbitrary content) as a PR comment via `gh` |
 | `sfdt pr-description` (alias `pr-desc`) | Generate a PR description or Slack message from deployment changes |
 | `sfdt retrofit --source <a> --target <b> [--execute]` | Retrieve a configured metadata set from source org → commit → smart-deploy to target (validate-only unless `--execute`) |
-| `sfdt agent-test --spec <apiName> [--test-runner agentforce-studio\|testing-center] [--org] [--wait <min>] [--threshold <pct>] [--scorer-threshold <type=pct>] [--resume-attempts <n>] [--reruns <n>] [--junit <dir>] [--notify] [--pr-comment]` | Run an Agentforce agent test (`sf agent test run`) as a CI gate: graded from the parsed result, exits non-zero unless the pass rate (default 100%) and every scorer threshold are met. `--resume-attempts` picks up a run still going after `--wait`; `--reruns` re-runs a failing test and passes a failed case only on a majority of runs |
+| `sfdt agent-test --spec <apiName> [--test-runner agentforce-studio\|testing-center] [--org] [--wait <min>] [--threshold <pct>] [--scorer-threshold <type=pct>] [--resume-attempts <n>] [--reruns <n>] [--junit <dir>] [--notify] [--pr-comment] [--json]` | Run an Agentforce agent test (`sf agent test run`) as a CI gate: graded from the parsed result, exits non-zero unless the pass rate (default 100%) and every scorer threshold are met. `--resume-attempts` picks up a run still going after `--wait`; `--reruns` re-runs a failing test and passes a failed case only on a majority of runs |
 | `sfdt explain [file]` | AI analysis of a deployment error log |
 
 ### Tooling & meta
@@ -446,7 +455,7 @@ Compact reference for the rest of the CLI. Run `sfdt <command> --help` for the f
 | Command | Summary |
 |---------|---------|
 | `sfdt ui` | Local Express dashboard on port 7654 (requires the pre-built `gui/dist/`) |
-| `sfdt mcp` | Manage the MCP server exposing sfdt tools to AI agents/IDEs |
+| `sfdt mcp start [--toolsets <list>] [--read-only]` | Start the MCP server exposing sfdt tools to AI agents/IDEs; the options offer only some groups of tools, or none that changes an org or writes files into the project |
 | `sfdt skills export --target agents\|claude\|pack [--out <dir>]` | Export the bundled agent skills, plus one generated skill per sfdt MCP toolset, as per-skill folders (`agents`: `.agents/skills/` + an `AGENTS.md` block + `llms.txt`; `claude`: `.claude/skills/`) or an `npx skills`-compatible pack. `cursor`, `codex` and `windsurf` are deprecated aliases of `agents` |
 | `sfdt extension` / `sfdt feature-flags` | Chrome extension telemetry (`stats`) and removal of the deprecated native messaging host (`status`, `uninstall-host`; the extension connects through `sfdt ui`); extension kill-switches |
 | `sfdt doctor [--extension]` | Diagnose the local install (Node, sf CLI, config, bridge stack) |

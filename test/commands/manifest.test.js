@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
 import { Command } from 'commander';
 import path from 'path';
 
@@ -65,9 +65,15 @@ const multiPkgConfig = {
   ],
 };
 
+const stdinWasTTY = process.stdin.isTTY;
+afterAll(() => {
+  process.stdin.isTTY = stdinWasTTY;
+});
+
 beforeEach(() => {
   vi.resetAllMocks();
   process.exitCode = undefined;
+  process.stdin.isTTY = true;
   loadConfig.mockResolvedValue(defaultConfig);
   fs.ensureDir.mockResolvedValue();
   fs.writeFile.mockResolvedValue();
@@ -233,6 +239,57 @@ describe('manifest command', () => {
       expect.stringContaining('DRAFT MANIFEST'),
       expect.objectContaining({ interactive: true }),
     );
+  });
+
+  describe('without a terminal', () => {
+    const DIFF = 'A\tforce-app/main/default/classes/Foo.cls';
+    beforeEach(() => {
+      process.stdin.isTTY = false;
+      loadConfig.mockResolvedValue({ ...defaultConfig, features: { ai: true } });
+      isAiAvailable.mockResolvedValue(true);
+      execa
+        .mockResolvedValueOnce({ exitCode: 0, stdout: 'abc1234' })
+        .mockResolvedValueOnce({ exitCode: 0, stdout: DIFF });
+    });
+
+    it('U013: does not start the AI session when --ai-cleanup was not given', async () => {
+      await createProgram().parseAsync(['node', 'sfdt', 'manifest']);
+
+      expect(runAiPrompt).not.toHaveBeenCalled();
+      expect(print.info).toHaveBeenCalledWith(expect.stringContaining('--ai-cleanup'));
+    });
+
+    it('U013: SFDT_NON_INTERACTIVE=true counts as no terminal even when stdin is one', async () => {
+      process.stdin.isTTY = true;
+      vi.stubEnv('SFDT_NON_INTERACTIVE', 'true');
+      await createProgram().parseAsync(['node', 'sfdt', 'manifest']);
+      vi.unstubAllEnvs();
+
+      expect(runAiPrompt).not.toHaveBeenCalled();
+    });
+
+    it('U013: --ai-cleanup asks once, without an interactive session, and prints the answer', async () => {
+      runAiPrompt.mockResolvedValue({ stdout: 'Nothing is missing.', exitCode: 0 });
+      const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+      await createProgram().parseAsync(['node', 'sfdt', 'manifest', '--ai-cleanup']);
+
+      expect(runAiPrompt).toHaveBeenCalledTimes(1);
+      expect(runAiPrompt).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ interactive: false }));
+      expect(log).toHaveBeenCalledWith('Nothing is missing.');
+      log.mockRestore();
+    });
+  });
+
+  it('U013: at a terminal the AI session still starts on its own when features.ai is on', async () => {
+    loadConfig.mockResolvedValue({ ...defaultConfig, features: { ai: true } });
+    isAiAvailable.mockResolvedValue(true);
+    execa
+      .mockResolvedValueOnce({ exitCode: 0, stdout: 'abc1234' })
+      .mockResolvedValueOnce({ exitCode: 0, stdout: 'A\tforce-app/main/default/classes/Foo.cls' });
+
+    await createProgram().parseAsync(['node', 'sfdt', 'manifest']);
+
+    expect(runAiPrompt).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ interactive: true }));
   });
 
   it('sets exitCode 1 on failure', async () => {

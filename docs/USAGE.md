@@ -39,6 +39,7 @@ This guide covers every sfdt command in depth: what it does, when to use it, all
     - [sfdt config](#sfdt-config)
     - [sfdt notify](#sfdt-notify)
     - [sfdt ui](#sfdt-ui)
+    - [sfdt mcp start](#sfdt-mcp-start)
     - [sfdt update](#sfdt-update)
     - [sfdt completion](#sfdt-completion)
     - [sfdt skills export](#sfdt-skills-export)
@@ -77,7 +78,9 @@ Run `sfdt init` once from your Salesforce DX project root. It walks you through 
 
 ```bash
 cd my-sf-project
-sfdt init
+sfdt init                      # asks
+sfdt init --org uat            # asks only the rest; without a terminal, takes defaults for it
+sfdt init --yes                # asks nothing: the target-org of sf, and defaults
 ```
 
 **What it asks:**
@@ -85,11 +88,26 @@ sfdt init
 | Prompt | Description |
 |---|---|
 | Project name | Display name used in logs and notifications |
-| Default org alias | The `sf`-authenticated org alias to use by default |
+| Default org | One of the orgs `sf` is signed in to, with the target-org of `sf` preselected, or an alias you type. When `sf` lists no org, you type the alias. |
 | Code coverage threshold | Minimum Apex test coverage percentage (default: 75) |
 | Enable AI features | Whether to enable AI-powered commands |
 | AI provider | `claude`, `gemini`, or `openai` (if AI is enabled) |
 | Release notes directory | Where AI-generated release notes are written (default: `release-notes/`) |
+
+**Options** (a question a flag answers is not asked):
+
+| Option | Description |
+|---|---|
+| `--org <alias>` | Default org alias |
+| `--project-name <name>` | Project name (default: the name in `sfdx-project.json`) |
+| `--coverage-threshold <percent>` | Coverage threshold, 0-100 (default: 75) |
+| `--ai-provider <provider>` | Enable AI features with `claude`, `gemini` or `openai` |
+| `--no-ai` | Disable AI features |
+| `--release-notes-dir <dir>` | Release notes directory (default: `release-notes`) |
+| `--yes` | Ask nothing. Without `--org` it takes the target-org of `sf`, and stops when there is none. |
+| `--force` | Overwrite an existing `.sfdt/` configuration without asking |
+
+**Without a terminal** (CI, an agent, `SFDT_NON_INTERACTIVE=true`) `sfdt init` needs `--org` or `--yes`; otherwise it stops and names them. An existing `.sfdt/` is left as it is unless you pass `--force`. With more than one package directory it uses the `subpath` manifest layout, the default of that question.
 
 **What it creates:**
 
@@ -223,6 +241,7 @@ sfdt deploy --org staging                      # deploy to staging, whatever def
 | `--tag` | Tag the release in git (`v<version>`) after a successful deploy. In an interactive terminal this pre-selects "tag after deployment" (skipping the prompt); in non-interactive/CI runs the tag is created and pushed automatically. Standard manifest deploy only — ignored (with a warning) under `--smart` and `--source-dir`. |
 | `--create-pr` | Create a pull request from the current branch to the default branch (`defaultBranch` config, default `main`) via the `gh` CLI after a successful deploy. Works in interactive and non-interactive runs. Standard manifest deploy only — ignored (with a warning) under `--smart` and `--source-dir`. |
 | `--notify` | Send the deploy success/failure notification through `sfdt notify`. Works in interactive and non-interactive runs. Standard manifest deploy only — ignored (with a warning) under `--smart` and `--source-dir`. |
+| `--json` | Run without prompts and print one JSON envelope on stdout; the progress lines go to stderr. `result` holds `org`, `operation` (`deploy`, `validate` with `SFDT_DRY_RUN=true`, `quick-deploy` with `SFDT_VALIDATION_JOB_ID`), `validated`, `deployed`, `jobId` and `output`, the text of the run. A failed run is an error envelope with the same fields in `data`; there `deployed` is `null`, because the run can fail after the deployment itself. With `--json`, `--org` is the org that is deployed to. Not with `--dry-run`. For `--smart --json` see [below](#sfdt-deploy---smart). |
 
 **What happens:**
 
@@ -360,6 +379,7 @@ sfdt preflight --strict
 |---|---|
 | `--strict` | Fail on any warning, not just errors |
 | `--deploy-result <file>` | Saved deploy or validate JSON (`sf project deploy validate --json > validate.json`) to read advisories from; default: the advisories `sfdt deploy --smart` saved for the default org |
+| `--json` | Print one JSON envelope on stdout: `result` holds `passed`, `strict`, `counts` (`pass`, `fail`, `warn`), `checks` (each `name`, `status`, `message`) and `advisories` (`null` without an advisory gate); warnings are repeated in `warnings`. A NO-GO is an error envelope with the same fields and the raw `output` in `data`. Not with `--dry-run` |
 
 **What it checks** (configured in `new/preflight.sh` and controlled by `.sfdt/config.json`):
 
@@ -468,7 +488,8 @@ sfdt test --lwc                                      # local LWC (Jest) unit tes
 |---|---|
 | `--class-names <list>` | Run only these Apex test classes (comma-separated) instead of the configured ones, for this run. Forces `RunSpecifiedTests`, so a configured `testConfig.testLevel` of `RunLocalTests` or `RunAllTestsInOrg` does not run the whole org instead |
 | `--logic` | Run Apex **and** Flow tests together via `sf logic run test` (Salesforce Spring '26 beta). Requires the org **"View All Data"** permission. Waits for async results (`--wait`, default 30 min). |
-| `--org <alias>` | Target org for `--logic` (default: `config.defaultOrg`) |
+| `--org <alias>` | Org to run the tests in: the Apex runner's or `--logic`'s (default: `config.defaultOrg`) |
+| `--json` | Print one JSON envelope on stdout: `result` holds `org`, `passed`, `failed`, `skipped`, `failures` (each `name`, `message`) and `coverage` (`testRun`, `orgWide`). `testRun` is `null` when the classes ran in more than one batch, because each batch reports its own coverage. It is an error envelope, with the same fields and the raw `output` in `data`, when a test failed, no test ran, or the results could not be read (then without counts). Apex runner only: not with `--logic`, `--lwc` or `--dry-run` |
 | `--test-level <level>` | For `--logic`: `RunLocalTests` \| `RunAllTestsInOrg` \| `RunSpecifiedTests` |
 | `--tests <list>` | For `--logic`: comma-separated test names — Apex classes and Flow tests as `FlowTesting.<name>` |
 | `--category <cat>` | For `--logic`: restrict to `Apex` or `Flow` |
@@ -597,6 +618,7 @@ An agent test is an `AiTestingDefinition` (the Agentforce Studio runner, which S
 | `--resume-attempts <n>` | When the run is still going after `--wait`, pick it up with `sf agent test resume --job-id <id> --wait <wait>` up to `<n>` times (0-10, default 0). If it is still going after the last one, the gate fails and prints the resume command |
 | `--reruns <n>` | When test cases fail (or `sf` exits non-zero), run the test up to `<n>` more times (0-9, default 0). A test case that failed on the first run passes only if it passes on more than half of the runs that produced it (a tie fails); test cases that passed on the first run keep that verdict. Use an even `<n>`: the vote then cannot tie as long as every run gives a result for the test case. A run that gives none casts no vote, so a tie, which fails, is still possible. Runs are matched on the test number: once a re-run gives a result, a test case whose `testNumber` is missing or not a number fails, even if it passed on the first run, since it cannot be matched. Runs are sequential: an org allows at most 10 agent test runs in progress |
 | `--scorer-threshold <type=percent>` | Also require one scorer to pass at least `<percent>` of the test cases that use it; repeatable. `<type>` is the scorer's `evaluationType` (`task_resolution` or `evaluator.task_resolution`) or a legacy expectation name (`topic_assertion`). A scorer that is not in the results fails the gate, and a test case with no usable result counts against every scorer. Built-in scorers have fixed pass marks in the org; this sets the share of cases that must reach them |
+| `--json` | Emit the verdict as one JSON envelope on stdout; progress goes to stderr. `result` holds `outcome`, `passed`, `passRate`, `runId`, `resume`, `failing`, `scorerChecks`, `votes`, `runs`, `gradedRuns`, `junitFiles` and `sf`'s `testCases` of run `runId`. Anything but a pass is an error envelope with the same fields in `data` |
 | `--notify` | Dispatch an `agent-test-success` / `agent-test-failure` notification through configured channels; the message carries the pass rate and the failing test cases |
 | `--pr-comment` | Post the result (pass rate, a table of failing test cases with the scorers that failed, and the JUnit file name) to the current pull request on GitHub, GitLab, Azure DevOps or Bitbucket, through the same back ends as [`sfdt pr comment`](#sfdt-pr-comment) (GitHub through the `gh` CLI, the others through their REST APIs from a CI job). Each run adds a new comment |
 
@@ -764,9 +786,10 @@ sfdt manifest --no-ai-cleanup                    # skip AI check even when AI is
 | `--package <name\|all>` | Scope the git diff to a specific package directory (matched by the last path segment, e.g. `feature-a` for `force-app/feature-a`). Use `all` (the default) to span all package directories. |
 | `--output <path>` | Output path for `package.xml`. Overrides the computed path. |
 | `--destructive <path>` | Also write a `destructiveChanges.xml` for deleted components to this path |
-| `--ai-cleanup` | Run AI dependency analysis on the generated manifest |
+| `--ai-cleanup` | Run AI dependency analysis on the generated manifest. At a terminal it runs without the flag when `features.ai` is on. Without a terminal (CI, a pipe, the MCP server) or with `SFDT_NON_INTERACTIVE=true` it runs only with this flag, asks the AI once and prints the answer; no interactive session is started. |
 | `--no-ai-cleanup` | Skip AI dependency analysis even when `features.ai` is enabled |
 | `--print` | Print `package.xml` to stdout instead of writing a file |
+| `--json` | Print one JSON envelope on stdout: `result` holds `base`, `head`, `package`, `manifest` and `destructiveManifest` (the files written, or `null`), `additive` and `destructive` (members per metadata type) and `unmapped` (changed files with no known type). With `--print` the XML is in `packageXml`; with `--ai-cleanup` the answer is in `aiAnswer` |
 
 **API version:** the `<version>` in the generated `package.xml` is the project's `sourceApiVersion` (from `sfdx-project.json` or `.sfdt/config.json`). Without one, sfdt uses the newest version in its API-version registry that is generally available today (68.0 for Winter '27). Every surface that needs a version and finds none in the project uses the same default: `sfdt compare --output`, `sfdt deploy --smart` and the deployment assistant, `sfdt release` manifests, `sfdt soql plan`, `sfdt record`, `sfdt events`, the dashboard's manifest builder and the bridge's `manifest.render`. `sfdt events tail` prefers the version the org reports.
 
@@ -800,7 +823,10 @@ sfdt pull             # incremental — only changed components
 sfdt pull --full      # force full retrieve and rebuild cache
 sfdt pull --status    # show cache status (last pull time, component counts)
 sfdt pull --dry-run   # preview what would be retrieved without making changes
+sfdt pull --metadata ApexClass:MyClass --org uat   # exactly this metadata, from this org
 ```
+
+`--metadata <Type[:Name]>` (repeatable) or `--manifest <file>` retrieves exactly that metadata with one `sf project retrieve start`, from the default org or the one named with `--org`. It overwrites the local files, and neither reads nor updates the cache. With one of them, `--json` returns the files that were written; a component the org could not give makes it an error, although `sf` itself exits 0.
 
 Run in a terminal without flags, `sfdt pull` offers a menu. **Preview changes only** runs `sf project retrieve preview --target-org <org>`, which reads source tracking (it has no `--source-dir` flag). **Retrieve the package directories (no cache)** runs `sf project retrieve start --source-dir <each package directory> --target-org <org>`; it was called "Pull with verbose output" and passed a `--verbose` flag that `sf project retrieve start` does not have.
 
@@ -945,14 +971,28 @@ Generates a versioned release manifest, optionally creates AI-powered release no
 
 ```bash
 sfdt release 1.5.0
-sfdt release        # version is read from config or prompted
+sfdt release                          # suggests the next version and asks
+sfdt release 1.5.0 --yes              # no questions: commit and tag, no push, no deploy
+sfdt release 1.5.0 --yes --no-tag     # no questions: commit only
+sfdt release 1.5.0 --no-commit --json # only write the files; result as a JSON envelope
 ```
 
 **Arguments:**
 
 | Argument | Description |
 |---|---|
-| `[version]` | Semver version string (e.g. `1.5.0`). If omitted, the release script resolves the version. |
+| `[version]` | Semver version string (e.g. `1.5.0`). If omitted, the release script suggests the next patch version after the newest manifest or tag: it asks at a terminal and takes the suggestion with `--yes` or `--json`. |
+
+**Options:**
+
+| Option | Description |
+|---|---|
+| `--package <name\|all>` | Package directory to generate the manifest for (default: `all`) |
+| `--name <label>` | Release label: semver, free-form, or `today` |
+| `--yes` | Commit and tag without asking. Never pushes and never deploys. |
+| `--no-commit` | Write the files only: no commit, and so no tag |
+| `--no-tag` | Do not create the git tag |
+| `--json` | Emit `{version, package, files, committed, commit, tag, pushed, deployed}` as a JSON envelope on stdout. It asks nothing, so it needs `--yes` or `--no-commit`. |
 
 **What happens:**
 
@@ -964,7 +1004,15 @@ sfdt release        # version is read from config or prompted
 6. Prompts: "Proceed to deployment?" If yes, runs the deployment script.
 7. Prompts to push the tag to origin.
 
-Every step in the git workflow is optional — you can bail out at any confirm prompt.
+Every step in the git workflow is optional — you can bail out at any confirm prompt. A commit or tag that git refuses ends the command with an error.
+
+**Without a terminal** (CI, a pipe, `SFDT_NON_INTERACTIVE=true`) and with `--json`, nothing can be asked. Without `--yes` or `--no-commit` the command stops with a message that names the flags, and writes nothing. With `--yes` or `--no-commit` it asks nothing, at a terminal too:
+
+- It never pushes and never deploys. Those happen only at a prompt.
+- `--yes` stops when tracked files have uncommitted changes, so the release commit cannot pick up other work.
+- It stops when nothing changed since the last release tag, and when a changed file maps to no metadata type (the manifest would leave it out).
+- With no release tag yet it includes every file of the source path. On a `feature/`, `bugfix/` or `hotfix/` branch it compares with where the branch left `main`.
+- The `[Unreleased]` changelog section moves to the new version. AI release notes are skipped.
 
 ---
 
@@ -1302,6 +1350,19 @@ The script is generated from sfdt's own command tree, the same tree `generated/c
 
 ---
 
+### sfdt mcp start
+
+Start the MCP server, which offers sfdt to AI agents and IDEs over standard input and output. A client starts it; [MCP.md](MCP.md) has the client setup, the tools and who confirms a write to an org.
+
+| Option | Description |
+|--------|-------------|
+| `--toolsets <list>` | Offer only the tools of these groups, comma-separated: `config-utils`, `core`, `metadata`, `org-health`, `testing-quality`, or `all` (the default). An empty list is an error. Environment: `SFDT_MCP_TOOLSETS` |
+| `--read-only` | Offer no tool that changes an org or writes files into the project, and refuse a call to one. sfdt still writes its own logs and caches. Environment: `SFDT_MCP_READ_ONLY=true` |
+
+```bash
+sfdt mcp start --toolsets core,metadata --read-only
+```
+
 ### sfdt skills export
 
 Copy the agent skills bundled with sfdt into a project, one folder per skill, so a coding agent loads
@@ -1329,9 +1390,7 @@ sfdt's command catalog (`generated/commands.json`, shipped in the package), so t
 installed sfdt version; export again after upgrading. There is one toolset skill per group of sfdt
 MCP tools (`sfdt-toolset-core`, `-testing-quality`, `-metadata`, `-org-health`, `-config-utils`).
 Each lists the commands behind those tools as shell commands with `--json` where the command takes
-it (`sfdt deploy --smart --json`, because `--json` on `sfdt deploy` works with `--smart` only; the
-command table's `--json` column says "with `--smart`" there), marks the ones that change the org or
-project, and tells the agent to ask before running them,
+it, marks the ones that change the org or project, and tells the agent to ask before running them,
 so an agent with skills but no MCP connection has the same capabilities. The `AGENTS.md` block points
 agents to `sfdt ci describe --json` for the project's pipeline rules.
 
@@ -2040,6 +2099,7 @@ access differs from the default, so absence is not denial. The output says so.
 ```bash
 sfdt permissions grant Account.Region__c --parent "Sales Ops" --level read
 sfdt permissions revoke Account.Secret__c --parent "Sales Ops"
+sfdt permissions assign --parent "Sales Ops" --user ana@acme.com
 sfdt permissions fix Account --dry-run
 ```
 
@@ -2854,6 +2914,7 @@ cannot be read, or the edit fails, nothing is edited and a new comment is posted
 | `--file <path>` | Post the contents of a markdown file |
 | `--pr <n>` | Target PR or merge request number (defaults to the PR for the current branch on GitHub, or the CI job's own PR variable elsewhere). Only a bare number is accepted |
 | `--host <name>` | `github`, `gitlab`, `azure` or `bitbucket`. Defaults to the host of the CI job (`GITLAB_CI`, `TF_BUILD`, `BITBUCKET_BUILD_NUMBER`), else `github` |
+| `--json` | Print one JSON envelope on stdout. `result` has `ok`, `host`, `action` (`created` or `updated`) and, except on GitHub, `id`; a comment that was not posted is an error envelope with `ok` and `error` in `data` |
 
 What each host needs (secrets are read from the environment by name):
 
@@ -2887,6 +2948,9 @@ sfdt retrofit --source production --target staging --execute
 | `--source <alias>` | Org to retrieve metadata from |
 | `--target <alias>` | Org to deploy the retrofit into |
 | `--execute` | Perform a real deploy instead of a validate-only run |
+| `--json` | Print one JSON envelope on stdout; progress goes to stderr. `result` has `ok`, `retrieved`, `changed`, `committed`, `deployed` (true only after a real deploy), and, when there was something to deploy, `validateOnly`, `releaseMismatch` and `deploy` (the result of [`sfdt deploy --smart --json`](#sfdt-deploy---smart)). A run that fails is an error envelope whose `data` has these fields as far as the run got |
+
+Among other things, the run fails when no metadata type of the source org could be listed (a wrong alias, an expired login), when there were components but none could be retrieved, and when the deploy or validation fails. When only a part could be listed or retrieved, it goes on with that part and warns; with `--json` the warning is in `warnings`. A source org that has none of the types, or no differences, is a success.
 
 The component list and the retrieve both name the `--source` org (`--target-org <source>`); the Salesforce CLI's own default org is not used.
 

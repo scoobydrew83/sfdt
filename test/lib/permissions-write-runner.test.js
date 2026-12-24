@@ -17,6 +17,7 @@ import {
   resolveParent,
   applyPermissionChange,
   applyDriftFix,
+  assignPermissionSet,
 } from '../../src/lib/permissions-write-runner.js';
 import { readLedger, foldEntries, undoChange } from '../../src/lib/ledger.js';
 
@@ -297,5 +298,65 @@ describe('applyDriftFix — the bulk fix', () => {
     const result = await applyDriftFix(config, 'dev', 'Account', { logDir });
     expect(result.outcome).toBe('no-op');
     expect(orgRest).not.toHaveBeenCalled();
+  });
+});
+
+describe('assignPermissionSet', () => {
+  const USER = { Id: '005000000000001AAA', Username: 'user@example.invalid', IsActive: true };
+  const assign = (over = {}) => ({ parent: 'Sales Ops', user: USER.Username, ...over });
+  const answers = ({ users = [USER], assigned = [] } = {}) => routeQueries([
+    [/FROM PermissionSetAssignment/, assigned],
+    [/FROM PermissionSet /, [PERMSET]],
+    [/FROM User/, users],
+  ]);
+
+  it('G07: assigns the permission set to the user and records it first', async () => {
+    answers();
+    vi.mocked(orgRest).mockImplementation(async () => {
+      expect((await readLedger(logDir)).some((e) => e.kind === 'permissions.assignment')).toBe(true);
+      return { id: '0Pa000000000001AAA', success: true };
+    });
+    const result = await assignPermissionSet(config, 'dev', assign());
+    expect(result).toMatchObject({ outcome: 'applied', parent: 'Sales Ops', user: USER.Username });
+    expect(orgRest).toHaveBeenCalledTimes(1);
+    expect(orgRest).toHaveBeenCalledWith('dev', '/services/data/v62.0/sobjects/PermissionSetAssignment/', {
+      method: 'POST', body: { AssigneeId: USER.Id, PermissionSetId: '0PS1' },
+    });
+    expect(foldEntries(await readLedger(logDir))[0]).toMatchObject({ id: result.ledgerId, status: 'applied' });
+  });
+
+  it('G07: writes and records nothing when it is already assigned, or on a dry run', async () => {
+    answers({ assigned: [{ Id: '0Pa000000000001AAA' }] });
+    expect((await assignPermissionSet(config, 'dev', assign())).outcome).toBe('no-op');
+    answers();
+    expect((await assignPermissionSet(config, 'dev', assign({ dryRun: true }))).outcome).toBe('dry-run');
+    expect(orgRest).not.toHaveBeenCalled();
+    expect(await readLedger(logDir)).toEqual([]);
+  });
+
+  it('G07: refuses an unknown or inactive user, a profile, and escapes the user name', async () => {
+    answers({ users: [] });
+    await expect(assignPermissionSet(config, 'dev', assign({ user: "x' OR Id != '" }))).rejects.toThrow(/No user/);
+    const soql = vi.mocked(query).mock.calls.map((c) => c[1]).find((q) => /FROM User/.test(q));
+    expect(soql).toContain("x\\' OR Id != \\'");
+    answers({ users: [{ ...USER, IsActive: false }] });
+    await expect(assignPermissionSet(config, 'dev', assign())).rejects.toThrow(/not active/);
+    expect(orgRest).not.toHaveBeenCalled();
+  });
+
+  it('G07: an org that refuses is a failure, in the ledger too', async () => {
+    answers();
+    vi.mocked(orgRest).mockRejectedValue(new Error('LICENSE_LIMIT_EXCEEDED'));
+    await expect(assignPermissionSet(config, 'dev', assign())).rejects.toThrow(/LICENSE_LIMIT_EXCEEDED/);
+    expect(foldEntries(await readLedger(logDir))[0].status).toBe('failed');
+  });
+
+  it('G07: undo removes the assignment it made', async () => {
+    answers();
+    const { ledgerId } = await assignPermissionSet(config, 'dev', assign());
+    answers({ assigned: [{ Id: '0Pa000000000001AAA' }] });
+    vi.mocked(orgRest).mockClear();
+    await undoChange(logDir, ledgerId, { org: 'dev', config });
+    expect(orgRest).toHaveBeenCalledWith('dev', '/services/data/v62.0/sobjects/PermissionSetAssignment/0Pa000000000001AAA', { method: 'DELETE' });
   });
 });

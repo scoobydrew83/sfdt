@@ -140,6 +140,27 @@ describe('quality command', () => {
     );
   });
 
+  it('U154: without a terminal the fix plan is one printed answer, never an AI session that waits for input', async () => {
+    runScript.mockResolvedValue({ exitCode: 0, stdout: 'issues found' });
+    isAiAvailable.mockResolvedValue(true);
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.stubEnv('SFDT_NON_INTERACTIVE', 'true');
+    try {
+      runAiPrompt.mockResolvedValue({ stdout: 'fix this first', exitCode: 0 });
+      await createProgram().parseAsync(['node', 'sfdt', 'quality', '--fix-plan']);
+      expect(runAiPrompt).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ interactive: false }));
+      expect(log).toHaveBeenCalledWith('fix this first');
+
+      runAiPrompt.mockResolvedValue({ stdout: 'half an', stderr: 'no session', exitCode: 1 });
+      await createProgram().parseAsync(['node', 'sfdt', 'quality', '--fix-plan']);
+      expect(print.warning).toHaveBeenCalledWith(expect.stringContaining('no fix plan'));
+      expect(log).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllEnvs();
+      log.mockRestore();
+    }
+  });
+
   it('warns when AI unavailable for --fix-plan', async () => {
     runScript.mockResolvedValue({ exitCode: 0, stdout: '' });
     isAiAvailable.mockResolvedValue(false);

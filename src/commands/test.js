@@ -5,10 +5,11 @@ import { runScript } from '../lib/script-runner.js';
 import { isAiAvailable, runAiPrompt, providerSupportsAgenticTools } from '../lib/ai.js';
 import { gatherLatestTestResults, frameProvidedContext } from '../lib/ai-context.js';
 import { getPrompt } from '../lib/prompts.js';
-import { print } from '../lib/output.js';
+import { print, emitJson, emitJsonError, withConsoleOnStderr } from '../lib/output.js';
 import { ExitCode, resolveExitCode } from '../lib/exit-codes.js';
 import { buildLogicTestArgs, detectZeroTests } from '../lib/logic-test.js';
 import { detectLwcTests, buildLwcTestArgs } from '../lib/lwc-test.js';
+import { apexTestEnv, runApexTestsJson } from '../lib/apex-test-run.js';
 
 /**
  * On a test failure, offer AI failure analysis (when `features.ai` is on and a
@@ -142,14 +143,23 @@ export function registerTestCommand(program) {
     .option('--class-names <list>', 'Run only these Apex test classes (comma-separated); overrides the configured test classes for this run')
     .option('--logic', 'Run Apex + Flow tests together via `sf logic run test` (Spring \'26 beta; needs "View All Data")')
     .option('--lwc', 'Run the project\'s LWC (Jest) unit tests locally (npm run test:unit or sfdx-lwc-jest)')
-    .option('--org <alias>', 'Target org for --logic (default: config.defaultOrg)')
+    .option('--org <alias>', 'Org to run the Apex or --logic tests in (default: config.defaultOrg)')
     .option('--test-level <level>', 'For --logic: RunLocalTests | RunAllTestsInOrg | RunSpecifiedTests')
     .option('--tests <list>', 'For --logic: comma-separated test names (Apex classes and FlowTesting.<name>)')
     .option('--category <cat>', 'For --logic: restrict to Apex or Flow')
     .option('--code-coverage', 'For --logic: retrieve code coverage results')
     .option('--wait <minutes>', 'For --logic: streaming wait timeout in whole minutes, >= 1 (default: 30)')
     .option('--allow-zero-tests', 'For --logic: exit 0 even when Salesforce runs zero tests (default: zero tests fail the run)')
+    .option('--json', 'Emit pass/fail counts, failures and coverage of the Apex runner as one JSON envelope on stdout')
     .action(async (options) => {
+      if (options.json) {
+        try {
+          emitJson(await withConsoleOnStderr(async () => runApexTestsJson(await loadConfig(), options)));
+        } catch (err) {
+          emitJsonError(err, { data: err.data });
+        }
+        return;
+      }
       try {
         const config = await loadConfig();
         const projectRoot = config._projectRoot;
@@ -164,19 +174,8 @@ export function registerTestCommand(program) {
           return;
         }
 
-        // `--class-names` runs a specific subset (e.g. from the VS Code "Run this
-        // test class" CodeLens). It overrides the config-derived SFDT_TEST_CLASSES
-        // for this run only; the runner already batches whatever list it's given.
-        // It also forces RunSpecifiedTests: a configured RunLocalTests or
-        // RunAllTestsInOrg sends the runner down its whole-org shortcut, which
-        // ignores the class list.
-        const classNames =
-          typeof options.classNames === 'string'
-            ? options.classNames.split(',').map((s) => s.trim()).filter(Boolean).join(',')
-            : '';
-        const scriptEnv = classNames
-          ? { SFDT_TEST_CLASSES: classNames, SFDT_TEST_LEVEL: 'RunSpecifiedTests' }
-          : {};
+        const scriptEnv = apexTestEnv(options);
+        const classNames = scriptEnv.SFDT_TEST_CLASSES;
 
         print.header(
           `Running Tests${classNames ? ` [${classNames}]` : ''}${options.dryRun ? ' [dry-run]' : ''}`,

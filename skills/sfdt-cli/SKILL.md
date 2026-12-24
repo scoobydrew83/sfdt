@@ -36,7 +36,7 @@ User runs command → Load .sfdt/ config → Set SFDT_* env vars → Execute she
 | `sfdt rollback [--org <alias>] [--manifest <path>] [--confirm-org <alias>] [--json]` | Redeploy previous manifest (does not restore earlier content; production needs `--confirm-org` when non-interactive) |
 | `sfdt smoke [--org <alias>]` | Post-deploy smoke tests |
 | `sfdt manifest [--package <name\|all>] [--name <label>] [--destructive <path>]` | Generate scoped `package.xml` (and destructive manifest) from git diff |
-| `sfdt release [--package <name\|all>] [--name <label>]` | Release manifest + optional AI release notes |
+| `sfdt release [version] [--package <name\|all>] [--name <label>] [--yes] [--no-commit] [--no-tag] [--json]` | Release manifest + optional AI release notes. Without a terminal pass `--yes` (commit and tag) or `--no-commit` (files only) |
 | `sfdt changelog generate\|release\|check` | AI-generate entries, cut a version section, verify vs git |
 | `sfdt retrofit --source <a> --target <b> [--execute]` | Retrieve from source org → commit → smart-deploy to target |
 | `sfdt explain [file]` | AI analysis of a deployment error log |
@@ -70,7 +70,7 @@ User runs command → Load .sfdt/ config → Set SFDT_* env vars → Execute she
 
 | Command | What it does |
 |---------|-------------|
-| `sfdt init` | Initialize `.sfdt/` config (interactive prompts) |
+| `sfdt init [--org <alias>] [--yes] [--force] [--no-ai]` | Initialize `.sfdt/` config. Without a terminal pass `--org <alias>` or `--yes`; an existing config is kept unless `--force` |
 | `sfdt config get\|set <key> [value]` | Read/write config with dot notation |
 | `sfdt docs generate [--ai] [--roles [list]]` | Generate project docs (objects/Apex/flows/LWC) + ER diagram |
 | `sfdt data list\|export\|import <set>` | Named data sets over `sf data export tree` and `sf data import tree` for sandbox/scratch seeding |
@@ -152,7 +152,7 @@ Most commands use the `defaultOrg` from config. Commands that accept `--org <ali
 ```bash
 cd /path/to/salesforce-project
 npm install -g @sfdt/cli   # or: npx @sfdt/cli init
-sfdt init                   # Interactive setup
+sfdt init                   # Interactive setup (an agent or CI: sfdt init --org <alias>)
 ```
 
 ### "Deploy and verify"

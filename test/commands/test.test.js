@@ -20,6 +20,7 @@ vi.mock('../../src/lib/ai.js', () => ({
 vi.mock('../../src/lib/ai-context.js', () => ({
   gatherLatestTestResults: vi.fn(),
   frameProvidedContext: vi.fn(() => '\n[context]'),
+  resolveLogDir: vi.fn(() => '/project/logs'),
 }));
 
 vi.mock('inquirer', () => ({

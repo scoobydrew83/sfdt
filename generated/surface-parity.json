@@ -65,7 +65,9 @@
         "vscode": true,
         "chrome": false
       },
-      "mcpTools": [],
+      "mcpTools": [
+        "sfdt_agent_test"
+      ],
       "sideEffects": null
     },
     {
@@ -79,6 +81,7 @@
       },
       "mcpTools": [
         "sfdt_apex_logs",
+        "sfdt_apex_trace_list",
         "sfdt_apex_trace",
         "sfdt_apex_run"
       ],
@@ -93,7 +96,9 @@
         "vscode": true,
         "chrome": false
       },
-      "mcpTools": [],
+      "mcpTools": [
+        "sfdt_retrieve"
+      ],
       "sideEffects": null
     },
     {
@@ -427,6 +432,7 @@
       "mcpTools": [
         "sfdt_scratch_create",
         "sfdt_scratch_delete",
+        "sfdt_scratch_pool_status",
         "sfdt_scratch_pool"
       ],
       "sideEffects": null
@@ -667,6 +673,7 @@
         "sfdt_permissions_matrix",
         "sfdt_permissions_drift",
         "sfdt_permissions_grant",
+        "sfdt_permissions_assign",
         "sfdt_permissions_fix"
       ],
       "sideEffects": null
@@ -716,6 +723,7 @@
   ],
   "mcpInternalTools": [
     "sfdt_logs",
+    "sfdt_org_list",
     "sfdt_get_parked_result"
   ]
 }

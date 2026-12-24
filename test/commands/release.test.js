@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
 import { Command } from 'commander';
 
 vi.mock('../../src/lib/config.js', () => ({
@@ -85,8 +85,14 @@ function mockPromptFlow({
   }
 }
 
+const stdinWasTTY = process.stdin.isTTY;
+afterAll(() => {
+  process.stdin.isTTY = stdinWasTTY;
+});
+
 beforeEach(() => {
   vi.resetAllMocks();
+  process.stdin.isTTY = true;
   process.exitCode = undefined;
   // Default: script returns version on stdout, git status returns no staged files
   runScript.mockResolvedValue({ exitCode: 0, stdout: '1.0.0' });

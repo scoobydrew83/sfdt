@@ -181,7 +181,7 @@ function combineRuns(parsed, files) {
  * so (`unreadable`) instead of passing on the batches that could. Only `.json`
  * files are read (stderr logs beside them are ignored).
  */
-export async function readLatestApexRun(config) {
+export async function readLatestApexRun(config, { since } = {}) {
   const dir = path.join(logDirOf(config), 'test-results');
   let entries;
   try {
@@ -203,7 +203,9 @@ export async function readLatestApexRun(config) {
     g.mtime = Math.max(g.mtime, mtime);
     groups.set(key, g);
   }
-  const ordered = [...groups.values()].sort((a, b) => b.mtime - a.mtime || b.key.localeCompare(a.key));
+  // `since` (ms): only a run `sfdt test` wrote at or after that moment, or null.
+  const wanted = [...groups.values()].filter((g) => since === undefined || (g.sfdtRun && g.mtime >= since));
+  const ordered = wanted.sort((a, b) => b.mtime - a.mtime || b.key.localeCompare(a.key));
   for (const g of ordered) {
     const files = g.files.sort((a, b) => a.order - b.order || a.f.localeCompare(b.f)).map((x) => x.f);
     const parsed = await Promise.all(

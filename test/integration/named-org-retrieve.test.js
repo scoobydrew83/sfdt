@@ -193,7 +193,7 @@ describe('a source conflict, for the commands that write into the source tree', 
     ]);
 
     expectUnchangedArguments();
-    const out = JSON.parse(res.stdout.trim().split('\n').pop());
+    const { result: out } = JSON.parse(res.stdout);
     expect(out.retrieved).toBe(1);
     expect(out.retrieveErrors).toHaveLength(1);
     expect(out.retrieveErrors[0]).toMatch(/1 conflicts detected/);
@@ -292,7 +292,7 @@ describe('labels, which share one file', { timeout: 30_000 }, () => {
   it('U015: sfdt retrofit ends with every label in the labels file of the project', () => {
     const res = project.sfdt(['retrofit', '--source', NAMED_ORG, '--no-commit', '--no-deploy', '--json']);
     expect(res.status, res.stderr + res.stdout).toBe(0);
-    expect(JSON.parse(res.stdout.trim().split('\n').pop())).toMatchObject({ ok: true, retrieved: 5 });
+    expect(JSON.parse(res.stdout).result).toMatchObject({ ok: true, retrieved: 5 });
     expect(labelsIn(path.join(project.dir, sourceTree, 'main', 'default', LABEL_FILE))).toEqual(['A', 'B', 'C', 'D', 'E']);
   });
 
@@ -333,7 +333,7 @@ describe('sfdt retrofit', () => {
       'retrofit', '--source', NAMED_ORG, '--metadata', 'ApexClass', '--no-commit', '--no-deploy', '--json',
     ]);
     expect(res.status, res.stderr + res.stdout).toBe(0);
-    expect(JSON.parse(res.stdout.trim().split('\n').pop())).toMatchObject({ ok: true, retrieved: 3 });
+    expect(JSON.parse(res.stdout).result).toMatchObject({ ok: true, retrieved: 3 });
 
     const calls = retrieves(project);
     expect(calls).toHaveLength(2);

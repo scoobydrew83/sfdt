@@ -108,6 +108,7 @@ export function buildScriptEnv(config) {
  * @param {string} [options.cwd] - Working directory (defaults to project root)
  * @param {object} [options.env] - Additional environment variables
  * @param {boolean} [options.interactive] - Use stdio inherit for TTY passthrough (default: true)
+ * @param {boolean} [options.capture] - For `--json`: run without a terminal (SFDT_NON_INTERACTIVE=true, stdin closed), show the output on stderr and return it, stdout and stderr interleaved, as `all` (also on the error)
  * @param {boolean} [options.dryRun] - Print what would be executed without running (default: false)
  */
 export async function runScript(scriptPath, config, options = {}) {
@@ -117,6 +118,7 @@ export async function runScript(scriptPath, config, options = {}) {
     env: extraEnv = {},
     interactive = true,
     captureStdout = false,
+    capture = false,
     dryRun = false,
   } = options;
 
@@ -158,7 +160,7 @@ export async function runScript(scriptPath, config, options = {}) {
   const mergedEnv = {
     ...process.env,
     ...scriptEnv,
-    SFDT_NON_INTERACTIVE: !process.stdin.isTTY || options.interactive === false ? 'true' : 'false',
+    SFDT_NON_INTERACTIVE: !process.stdin.isTTY || options.interactive === false || capture ? 'true' : 'false',
     ...extraEnv,
   };
 
@@ -168,7 +170,10 @@ export async function runScript(scriptPath, config, options = {}) {
     reject: false,
   };
 
-  if (captureStdout) {
+  if (capture) {
+    execOptions.stdio = ['ignore', ['pipe', 2], ['pipe', 2]];
+    execOptions.all = true;
+  } else if (captureStdout) {
     // Interactive stdin/stderr but capture stdout for return value
     execOptions.stdio = ['inherit', 'pipe', 'inherit'];
   } else if (interactive) {
@@ -185,6 +190,7 @@ export async function runScript(scriptPath, config, options = {}) {
     error.exitCode = result.exitCode;
     error.stdout = result.stdout;
     error.stderr = result.stderr;
+    error.all = result.all;
     throw error;
   }
 

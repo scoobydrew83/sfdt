@@ -39,7 +39,8 @@ describe('agent context from the command catalog', () => {
     expect(toolsets.map((t) => t.id).sort()).toEqual(categories.sort());
     for (const t of toolsets) expect(t.name).toBe(`sfdt-toolset-${t.id}`);
     // Every MCP tool that is not internal plumbing is reachable through a toolset skill.
-    const internal = new Set(['sfdt_logs', 'sfdt_get_parked_result']);
+    // `sfdt_org_list` is too: an agent with a shell has `sf org list`.
+    const internal = new Set(['sfdt_logs', 'sfdt_org_list', 'sfdt_get_parked_result']);
     const all = MCP_TOOLS.tools.map((t) => t.name).filter((n) => !internal.has(n));
     expect(all.filter((n) => !backed.includes(n))).toEqual([]);
   });
@@ -60,15 +61,11 @@ describe('agent context from the command catalog', () => {
     expect(byId['org-health']).toContain('sfdt audit mfa --json');
     expect(byId['org-health']).toContain('sfdt data export');
     const section = (id) => byId.core.slice(byId.core.indexOf(`## sfdt ${id}\n`)).split('\n## ')[0];
-    // …one that does not (sfdt release) says to read the exit code instead…
-    expect(section('release')).toMatch(/No `--json`: check the exit code/);
-    expect(section('release')).not.toContain('--json\n');
-    // …and one that takes it with another option only (sfdt deploy, with --smart)
-    // is shown with both, never as a call sfdt refuses.
-    expect(section('deploy')).toContain('```bash\nsfdt deploy --smart --json\n```');
-    expect(section('deploy')).toContain('`--json` works with `--smart` only. Without `--smart`: check the exit code');
-    expect(section('deploy')).not.toContain('sfdt deploy --json');
-    // A command whose --json has no such condition has no such line.
+    // …with its arguments. (A command without --json, and one that takes it with
+    // another option only, are covered by a catalog of their own below.)
+    expect(section('release')).toContain('```bash\nsfdt release [version] --json\n```');
+    expect(section('deploy')).toContain('```bash\nsfdt deploy --json\n```');
+    // A command whose --json has no condition has no line about it.
     expect(section('rollback')).toContain('```bash\nsfdt rollback --json\n```');
     expect(section('rollback')).not.toMatch(/works with|exit code/);
     // Tools that change the org are marked, and need the user's go-ahead.
@@ -85,11 +82,12 @@ describe('agent context from the command catalog', () => {
     for (const id of ['deploy', 'rollback', 'release']) {
       expect(text).toMatch(new RegExp(`\\| \`sfdt ${id}\` \\|[^\\n]*\\| yes \\|`));
     }
-    // The --json column says what the command takes: deploy only with --smart.
+    // The --json column says what the command takes.
     const jsonCell = (id) => text.split('\n').find((l) => l.startsWith(`| \`sfdt ${id}\` |`)).split(' | ').at(-2);
-    expect(jsonCell('deploy')).toBe('with `--smart`');
+    expect(jsonCell('deploy')).toBe('yes');
     expect(jsonCell('rollback')).toBe('yes');
-    expect(jsonCell('release')).toBe('no');
+    expect(jsonCell('release')).toBe('yes');
+    expect(jsonCell('init')).toBe('no');
   });
 
   it('G14: a --json that needs another option is read from the start of its description', () => {
