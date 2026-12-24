@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
@@ -12,7 +13,16 @@ vi.mock('../../src/lib/org-query.js', () => ({
   toSoqlDate: (d) => new Date(d).toISOString().replace(/\.\d{3}Z$/, 'Z'),
 }));
 vi.mock('../../src/lib/org-inventory.js', () => ({ fetchOrgInventory: vi.fn() }));
-vi.mock('../../src/lib/parallel-retrieve.js', () => ({ parallelRetrieve: vi.fn() }));
+// Only the retrieve is replaced: the backup asks the same module where a batch is staged.
+vi.mock('../../src/lib/parallel-retrieve.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  parallelRetrieve: vi.fn(),
+}));
+// The one request for the whole inventory (Profile and PermissionSet files) has its own tests.
+vi.mock('../../src/lib/access-retrieve.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  completeAccessFiles: vi.fn(),
+}));
 // runBackup dynamically imports fs-extra for ensureDir; mock it so the unit test
 // never touches the real filesystem (the timestamped backup dir is an absolute
 // path like /project/backups/... that is unwritable in CI -> EACCES).
@@ -22,6 +32,7 @@ import { execa } from 'execa';
 import { query } from '../../src/lib/org-query.js';
 import { fetchOrgInventory } from '../../src/lib/org-inventory.js';
 import { parallelRetrieve } from '../../src/lib/parallel-retrieve.js';
+import { completeAccessFiles } from '../../src/lib/access-retrieve.js';
 import {
   checkLimits,
   checkErrors,
@@ -640,24 +651,395 @@ describe('checkFlowErrors', () => {
 });
 
 describe('runBackup', () => {
-  const config = { _projectRoot: '/project', monitoring: { backupDir: 'backups' } };
+  // A real project folder: the backup reports what is on disk afterwards. `fs-extra` is mocked
+  // above (ensureDir does nothing), so the stand-in for the retrieve creates what it "retrieves".
+  let projectRoot;
+  let config;
+  beforeEach(() => {
+    projectRoot = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sfdt-run-backup-')));
+    config = { _projectRoot: projectRoot, monitoring: { backupDir: 'backups' } };
+  });
+  afterEach(() => fs.rmSync(projectRoot, { recursive: true, force: true }));
+
+  /** A retrieve that leaves `files` in the output directory and returns `outcome`. */
+  const retrieveLeaving = (files, outcome) =>
+    parallelRetrieve.mockImplementationOnce(async (_inventory, _config, { outputDir }) => {
+      for (const rel of files) {
+        fs.mkdirSync(path.dirname(path.join(outputDir, rel)), { recursive: true });
+        fs.writeFileSync(path.join(outputDir, rel), rel);
+      }
+      return outcome;
+    });
+  const inventoryOf = (...names) => fetchOrgInventory.mockResolvedValueOnce(new Map([['ApexClass', new Set(names)]]));
 
   it('retrieves the full inventory into a timestamped dir', async () => {
-    fetchOrgInventory.mockResolvedValueOnce(new Map([['ApexClass', new Set(['A'])]]));
-    parallelRetrieve.mockResolvedValueOnce({ retrieved: 1, total: 1, errors: [] });
+    inventoryOf('A');
+    retrieveLeaving(['classes/A.cls', 'classes/A.cls-meta.xml'], { retrieved: 1, total: 1, errors: [] });
     const r = await runBackup('dev', config);
     expect(r.status).toBe('ok');
-    expect(r.outDir).toMatch(/\/project\/backups\/dev-/);
+    expect(r.outDir.startsWith(path.join(projectRoot, 'backups', 'dev-'))).toBe(true);
     expect(parallelRetrieve).toHaveBeenCalledWith(
       expect.any(Map),
       config,
-      expect.objectContaining({ cwd: expect.stringContaining('/project/backups/dev-') }),
+      expect.objectContaining({ outputDir: r.outDir }),
     );
   });
 
+  it('U115: the backup retrieve names the org it was asked to back up', async () => {
+    inventoryOf('A');
+    retrieveLeaving(['classes/A.cls'], { retrieved: 1, total: 1, errors: [] });
+    await runBackup('named-org', config);
+    expect(fetchOrgInventory).toHaveBeenCalledWith('named-org', config);
+    expect(parallelRetrieve.mock.calls[0][2]).toMatchObject({ targetOrg: 'named-org' });
+  });
+
+  it('U115: the summary counts the components and the files that are really in the backup folder', async () => {
+    inventoryOf('A', 'B');
+    retrieveLeaving(['classes/A.cls', 'classes/A.cls-meta.xml', 'classes/B.cls'], { retrieved: 2, total: 2, errors: [] });
+    const r = await runBackup('dev', config);
+    expect(r.status).toBe('ok');
+    expect(r).toMatchObject({ retrieved: 2, total: 2, files: 3 });
+    expect(r.summary).toBe(`Backed up 2/2 component(s) (3 file(s)) to ${r.outDir}`);
+  });
+
+  it('U115: a backup folder that holds no file is an error, whatever the retrieve counted', async () => {
+    inventoryOf('A');
+    // The defect the org check found: the retrieve says 1/1 and nothing is on disk.
+    retrieveLeaving([], { retrieved: 1, total: 1, errors: [] });
+    const r = await runBackup('dev', config);
+    expect(r.status).toBe('error');
+    expect(r.summary).toMatch(/^Nothing was backed up/);
+    expect(r.summary).not.toMatch(/Backed up 1\/1/);
+    expect(r.files).toBe(0);
+    expect(r.retrieved).toBe(0);
+    // No empty folder is left behind to be mistaken for a backup.
+    expect(fs.existsSync(path.join(projectRoot, 'backups'))
+      ? fs.readdirSync(path.join(projectRoot, 'backups'))
+      : []).toEqual([]);
+    expect(r.outDir).toBeUndefined();
+  });
+
+  it('U115: an empty backup carries the reasons the retrieve gave', async () => {
+    inventoryOf('A');
+    retrieveLeaving([], { retrieved: 0, total: 1, errors: [{ batch: ['ApexClass:A'], error: 'wrote no file\nsecond line' }] });
+    const r = await runBackup('dev', config);
+    expect(r.status).toBe('error');
+    expect(r.summary).toMatch(/^Nothing was backed up/);
+    expect(r.summary).toContain('wrote no file second line');
+    expect(r.findings).toEqual([{ batch: ['ApexClass:A'], error: 'wrote no file second line' }]);
+  });
+
+  it('U115: fewer components than the inventory with no stated reason is not reported as backed up', async () => {
+    inventoryOf('A', 'B');
+    retrieveLeaving(['classes/A.cls'], { retrieved: 1, total: 2, errors: [] });
+    const r = await runBackup('dev', config);
+    expect(r.status).toBe('error');
+    expect(r.summary).toMatch(/^Incomplete backup: 1 of 2 component\(s\)/);
+    expect(r.summary).toMatch(/no reason/);
+    expect(r.outDir).toBeTruthy();
+  });
+
+  it('U115: fewer components than the inventory with stated reasons is a partial backup, and says how much is missing', async () => {
+    inventoryOf('A', 'B');
+    retrieveLeaving(['classes/A.cls'], {
+      retrieved: 1,
+      total: 2,
+      errors: [{ batch: ['ApexClass:B'], error: 'The Salesforce CLI reported no file for 1 of 2 component(s) in this batch: ApexClass:B.' }],
+    });
+    const r = await runBackup('dev', config);
+    expect(r.status).toBe('warn');
+    expect(r.summary).toMatch(/^Partial backup: 1 of 2 component\(s\) \(1 file\(s\)\)/);
+    expect(r.summary).toMatch(/1 not confirmed in the backup, 1 reason\(s\) reported/);
+    expect(r.findings).toHaveLength(1);
+    expect(r.findings[0].error).toContain('ApexClass:B');
+  });
+
+  describe('Profile and PermissionSet files', () => {
+    const inventory = () => new Map([['ApexClass', new Set(['A'])], ['Profile', new Set(['Admin', 'Standard'])]]);
+    const allThree = ['ApexClass:A', 'Profile:Admin', 'Profile:Standard'];
+    const batches = (extra = {}) =>
+      retrieveLeaving(['classes/A.cls', 'profiles/Admin.profile-meta.xml', 'profiles/Standard.profile-meta.xml'], {
+        retrieved: 3,
+        total: 3,
+        errors: [],
+        successfulMembers: allThree,
+        unknownTypes: [],
+        ...extra,
+      });
+
+    it('U115: after the batches, the whole inventory is asked for once more, from the same org, for the files that describe access', async () => {
+      const listed = inventory();
+      fetchOrgInventory.mockResolvedValueOnce(listed);
+      batches({ unknownTypes: ['ContentWorkspacePermission'] });
+      completeAccessFiles.mockResolvedValueOnce({ complete: ['Profile:Admin', 'Profile:Standard'], problems: [] });
+
+      const r = await runBackup('named-org', config);
+
+      expect(completeAccessFiles).toHaveBeenCalledTimes(1);
+      expect(completeAccessFiles).toHaveBeenCalledWith(listed, config, {
+        targetOrg: 'named-org',
+        cwd: projectRoot,
+        outputDir: r.outDir,
+        confirmed: allThree,
+        unknownTypes: ['ContentWorkspacePermission'],
+      });
+      expect(r.status).toBe('ok');
+      expect(r.summary).toBe(`Backed up 3/3 component(s) (3 file(s)) to ${r.outDir}`);
+      expect(r.findings).toEqual([]);
+    });
+
+    it('U115: a backup whose Profile files hold only part of their access is never ok, even with a file for every component', async () => {
+      fetchOrgInventory.mockResolvedValueOnce(inventory());
+      batches();
+      const problem = {
+        batch: ['Profile:Admin', 'Profile:Standard'],
+        error: 'Only part of the access is in the backup for 2 component(s) (Profile, PermissionSet and similar): the request failed',
+      };
+      completeAccessFiles.mockResolvedValueOnce({ complete: [], problems: [problem] });
+
+      const r = await runBackup('dev', config);
+
+      expect(r).toMatchObject({ retrieved: 3, total: 3, files: 3 });
+      expect(r.status).toBe('warn');
+      expect(r.summary).toBe(
+        `Partial backup: 3 of 3 component(s) (3 file(s)) in ${r.outDir}; 0 not confirmed in the backup, 1 reason(s) reported; ` +
+          '2 Profile or PermissionSet file(s) hold only part of their access',
+      );
+      expect(r.findings).toEqual([problem]);
+    });
+
+    it('U115: a failure of that request that is not reported as a problem still leaves the backup short of ok', async () => {
+      fetchOrgInventory.mockResolvedValueOnce(inventory());
+      batches();
+      completeAccessFiles.mockRejectedValueOnce(new Error('EACCES: permission denied, mkdtemp'));
+
+      const r = await runBackup('dev', config);
+
+      expect(r.status).toBe('warn');
+      expect(r.summary).toMatch(/2 Profile or PermissionSet file\(s\) hold only part of their access/);
+      expect(r.findings).toHaveLength(1);
+      expect(r.findings[0].batch).toEqual(['Profile:Admin', 'Profile:Standard']);
+      expect(r.findings[0].error).toMatch(/^Only part of the access is in the backup/);
+      expect(r.findings[0].error).toContain('EACCES');
+    });
+
+    it('U115: with no confirmed Profile or PermissionSet the request is not made', async () => {
+      inventoryOf('A');
+      retrieveLeaving(['classes/A.cls'], { retrieved: 1, total: 1, errors: [], successfulMembers: ['ApexClass:A'] });
+      const r = await runBackup('dev', config);
+      expect(r.status).toBe('ok');
+      expect(completeAccessFiles).not.toHaveBeenCalled();
+    });
+
+    it('U115: when the batches left nothing in the folder the request is not made either', async () => {
+      fetchOrgInventory.mockResolvedValueOnce(inventory());
+      retrieveLeaving([], { retrieved: 0, total: 3, errors: [{ batch: allThree, error: 'wrote no file' }], successfulMembers: [] });
+      const r = await runBackup('dev', config);
+      expect(r.status).toBe('error');
+      expect(completeAccessFiles).not.toHaveBeenCalled();
+    });
+  });
+
+  it('U115: an org whose inventory lists nothing is not reported as backed up', async () => {
+    fetchOrgInventory.mockResolvedValueOnce(new Map());
+    parallelRetrieve.mockResolvedValueOnce({ retrieved: 0, total: 0, errors: [] });
+    const r = await runBackup('dev', config);
+    expect(r.status).toBe('error');
+    expect(r.summary).toMatch(/^Nothing was backed up/);
+    expect(r.summary).toMatch(/lists no component/);
+  });
+
+  it('U116: retrieves from the project root into the timestamped backup folder', async () => {
+    inventoryOf('A');
+    retrieveLeaving(['classes/A.cls'], { retrieved: 1, total: 1, errors: [] });
+    const r = await runBackup('dev', config);
+    const options = parallelRetrieve.mock.calls[0][2];
+    // sf finds the project from the working directory; the files go to --output-dir.
+    expect(options.cwd).toBe(projectRoot);
+    expect(options.outputDir).toBe(r.outDir);
+    expect(path.relative(projectRoot, r.outDir)).toMatch(/^backups[\\/]dev-\d{4}-/);
+  });
+
+  it('U116: refuses a backup folder outside the project', async () => {
+    const r = await runBackup('dev', { _projectRoot: '/project', monitoring: { backupDir: '/elsewhere/backups' } });
+    expect(r.status).toBe('error');
+    expect(r.summary).toMatch(/monitoring\.backupDir.*inside the project/);
+    expect(fetchOrgInventory).not.toHaveBeenCalled();
+    expect(parallelRetrieve).not.toHaveBeenCalled();
+  });
+
+  it('U116: refuses to back up when config loading refused monitoring.backupDir, instead of using the default folder', async () => {
+    const r = await runBackup('dev', { _projectRoot: projectRoot, _refusedSettings: ['logDir', 'monitoring.backupDir'] });
+    expect(r.status).toBe('error');
+    expect(r.summary).toMatch(/monitoring\.backupDir/);
+    expect(r.summary).toMatch(/refused/);
+    expect(r.summary).toMatch(/inside the project/);
+    expect(r.summary).toMatch(/"monitoring-backup"\.$/);
+    expect(fetchOrgInventory).not.toHaveBeenCalled();
+    expect(parallelRetrieve).not.toHaveBeenCalled();
+    expect(fs.existsSync(path.join(projectRoot, 'monitoring-backup'))).toBe(false);
+  });
+
+  it('U116: another refused setting does not stop the backup', async () => {
+    inventoryOf('A');
+    retrieveLeaving(['classes/A.cls'], { retrieved: 1, total: 1, errors: [] });
+    const r = await runBackup('dev', { ...config, _refusedSettings: ['manifestDir'] });
+    expect(r.status).toBe('ok');
+  });
+
+  describe('a refusal with long paths in it', () => {
+    const LONG = 'a-folder-with-a-long-name/'.repeat(12);
+
+    it('U116: keeps its advice: a backup folder inside a package directory', async () => {
+      const r = await runBackup('dev', {
+        _projectRoot: projectRoot,
+        packageDirectories: [{ path: 'force-app' }],
+        monitoring: { backupDir: `force-app/${LONG}backups` },
+      });
+      expect(r.status).toBe('error');
+      expect(r.summary).toMatch(/^Check failed: monitoring\.backupDir \("force-app\/a-folder/);
+      expect(r.summary).toMatch(/is inside the package directory "force-app"/);
+      expect(r.summary).toMatch(/Use a directory outside your package directories, such as "monitoring-backup"\.$/);
+      expect(r.summary).not.toMatch(/[\r\n]/);
+    });
+
+    it('U116: keeps its advice: a backup folder outside the project', async () => {
+      const r = await runBackup('dev', { _projectRoot: projectRoot, monitoring: { backupDir: `../${LONG}backups` } });
+      expect(r.status).toBe('error');
+      expect(r.summary).toMatch(/must be inside the project/);
+      expect(r.summary).toMatch(/Use a path relative to the project root, such as "monitoring-backup"\.$/);
+    });
+
+    it('U116: keeps its advice: a backup folder below a symbolic link', async () => {
+      fs.mkdirSync(path.join(projectRoot, 'real-backups', LONG), { recursive: true });
+      fs.symlinkSync(path.join(projectRoot, 'real-backups'), path.join(projectRoot, 'linked'));
+      const r = await runBackup('dev', { _projectRoot: projectRoot, monitoring: { backupDir: `linked/${LONG}backups` } });
+      expect(r.status).toBe('error');
+      expect(r.summary).toMatch(/symbolic link/);
+      expect(r.summary).toMatch(/Use a real directory inside the project, such as "monitoring-backup"\.$/);
+    });
+
+    it('U116: a reason that is longer still is cut, with a mark, and the advice still follows it', async () => {
+      const r = await runBackup('dev', {
+        _projectRoot: projectRoot,
+        packageDirectories: [{ path: 'force-app' }],
+        monitoring: { backupDir: `force-app/${LONG.repeat(4)}backups` },
+      });
+      expect(r.status).toBe('error');
+      expect(r.summary).toMatch(/… Use a directory outside your package directories, such as "monitoring-backup"\.$/);
+      expect(r.summary.length).toBeLessThan(1000);
+    });
+
+    it('U116: a short refusal reads as it did', async () => {
+      const r = await runBackup('dev', {
+        _projectRoot: '/project',
+        packageDirectories: [{ path: 'force-app' }],
+        monitoring: { backupDir: 'force-app/backups' },
+      });
+      expect(r.summary).toBe(
+        'Check failed: monitoring.backupDir ("force-app/backups") is inside the package directory "force-app": ' +
+          'a backup must not land in the working source tree. ' +
+          'Use a directory outside your package directories, such as "monitoring-backup".',
+      );
+    });
+
+    it('U116: an error that is no refusal is still cut at 300 characters', async () => {
+      fetchOrgInventory.mockRejectedValue(new Error(`boom ${'x'.repeat(400)}`));
+      const r = await runBackup('dev', { _projectRoot: projectRoot });
+      expect(r.status).toBe('error');
+      expect(r.summary).toBe(`Check failed: boom ${'x'.repeat(295)}`);
+    });
+  });
+
+  it('U116: refuses a backup folder inside a package directory', async () => {
+    const r = await runBackup('dev', {
+      _projectRoot: '/project',
+      packageDirectories: [{ path: 'force-app' }, { path: 'pkg/extra' }],
+      monitoring: { backupDir: 'pkg/extra/backups' },
+    });
+    expect(r.status).toBe('error');
+    expect(r.summary).toMatch(/package directory "pkg\/extra"/);
+    expect(parallelRetrieve).not.toHaveBeenCalled();
+  });
+
+  it('U115: refuses a backup folder the Salesforce CLI would write nothing into, before the org is read', async () => {
+    fs.writeFileSync(path.join(projectRoot, '.forceignore'), 'package.xml\n');
+    const r = await runBackup('dev', { _projectRoot: projectRoot, monitoring: { backupDir: '.backups' } });
+    expect(r.status).toBe('error');
+    expect(r.summary).toMatch(/monitoring\.backupDir.*starts with a dot/);
+    expect(fetchOrgInventory).not.toHaveBeenCalled();
+    expect(parallelRetrieve).not.toHaveBeenCalled();
+  });
+
+  describe('a backup folder that is already there', () => {
+    // The folder name carries the time to the millisecond, so the clock is held still.
+    const NOW = '2026-12-21T00:00:00.000Z';
+    const outDirOf = (org) => path.join(projectRoot, 'backups', `${org}-2026-12-21T00-00-00-000Z`);
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date(NOW));
+    });
+    afterEach(() => vi.useRealTimers());
+
+    it('U115: a backup folder that already holds files is refused before the org is read, and stays as it is', async () => {
+      const stale = path.join(outDirOf('dev'), 'ApexClass', 'A.xml');
+      fs.mkdirSync(path.dirname(stale), { recursive: true });
+      fs.writeFileSync(stale, 'from an earlier run');
+      // What made the defect: a retrieve that writes nothing, next to files that were already there.
+      inventoryOf('A');
+      retrieveLeaving([], { retrieved: 0, total: 1, files: 0, errors: [{ batch: ['ApexClass:A'], error: 'wrote no file' }] });
+
+      const r = await runBackup('dev', config);
+
+      expect(r.status).toBe('error');
+      expect(r.summary).not.toMatch(/Partial backup/);
+      expect(r.summary).toMatch(/already exists and is not empty/);
+      expect(r.summary).toContain(outDirOf('dev'));
+      expect(fetchOrgInventory).not.toHaveBeenCalled();
+      expect(parallelRetrieve).not.toHaveBeenCalled();
+      expect(fs.readFileSync(stale, 'utf8')).toBe('from an earlier run');
+    });
+
+    it('U115: a file where the backup folder would go is refused too', async () => {
+      fs.mkdirSync(path.dirname(outDirOf('dev')), { recursive: true });
+      fs.writeFileSync(outDirOf('dev'), 'not a folder');
+
+      const r = await runBackup('dev', config);
+
+      expect(r.status).toBe('error');
+      expect(r.summary).toMatch(/is not a directory/);
+      expect(parallelRetrieve).not.toHaveBeenCalled();
+      expect(fs.readFileSync(outDirOf('dev'), 'utf8')).toBe('not a folder');
+    });
+
+    it('U115: an empty folder of that name is used', async () => {
+      fs.mkdirSync(outDirOf('dev'), { recursive: true });
+      inventoryOf('A');
+      retrieveLeaving(['classes/A.cls'], { retrieved: 1, total: 1, errors: [] });
+
+      const r = await runBackup('dev', config);
+
+      expect(r.status).toBe('ok');
+      expect(r.outDir).toBe(outDirOf('dev'));
+      expect(r.files).toBe(1);
+    });
+
+    it('U115: a retrieve that writes nothing into a folder it was given empty is an error', async () => {
+      fs.mkdirSync(outDirOf('dev'), { recursive: true });
+      inventoryOf('A');
+      retrieveLeaving([], { retrieved: 0, total: 1, files: 0, errors: [{ batch: ['ApexClass:A'], error: 'wrote no file' }] });
+
+      const r = await runBackup('dev', config);
+
+      expect(r.status).toBe('error');
+      expect(r.summary).toMatch(/^Nothing was backed up/);
+      expect(r.files).toBe(0);
+    });
+  });
+
   it('warns when some retrieve batches error', async () => {
-    fetchOrgInventory.mockResolvedValueOnce(new Map([['ApexClass', new Set(['A'])]]));
-    parallelRetrieve.mockResolvedValueOnce({ retrieved: 0, total: 1, errors: [{ batch: ['ApexClass:A'], error: 'boom' }] });
+    inventoryOf('A', 'B');
+    retrieveLeaving(['classes/A.cls'], { retrieved: 1, total: 2, errors: [{ batch: ['ApexClass:B'], error: 'boom' }] });
     const r = await runBackup('dev', config);
     expect(r.status).toBe('warn');
     expect(r.findings).toHaveLength(1);

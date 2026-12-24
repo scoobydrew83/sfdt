@@ -279,6 +279,9 @@ async function dispatch(request, { version, config, projectRoot, logDir, makeSuc
       const flowApiName = request.flowApiName ?? request.flowId;
       const result = await runFlowDeploy({
         flowApiName,
+        // The browser org's id: the runner deploys only when its target org
+        // is that org.
+        orgId: request.orgId,
         ...(request.targetOrg !== undefined ? { targetOrg: request.targetOrg } : {}),
         ...(request.validateOnly !== undefined ? { validateOnly: request.validateOnly } : {}),
       });
@@ -296,6 +299,7 @@ async function dispatch(request, { version, config, projectRoot, logDir, makeSuc
       const result = await runFlowRollback({
         flowApiName,
         toVersion: request.toVersion,
+        orgId: request.orgId,
         ...(request.targetOrg !== undefined ? { targetOrg: request.targetOrg } : {}),
       });
       return result.ok

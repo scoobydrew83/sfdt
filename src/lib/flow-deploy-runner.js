@@ -10,6 +10,7 @@
 
 import { execa } from 'execa';
 import { loadConfig } from './config.js';
+import { verifyBrowserOrg } from './bridge/org-guard.js';
 
 // Defence in depth: the bridge contract already validates targetOrg, but this
 // runner is also reachable from the CLI and tests. Independent
@@ -37,6 +38,8 @@ function assertValidTargetOrg(value) {
  * @param {object} options
  * @param {string} options.flowApiName       Developer name of the Flow to deploy.
  * @param {string} [options.targetOrg]       Org alias. Defaults to config.defaultOrg.
+ * @param {string} options.orgId             Id of the org open in the browser. The deploy
+ *   runs only when the target org is that org (ORG_MISMATCH / ORG_UNVERIFIED otherwise).
  * @param {boolean} [options.validateOnly]   When true, runs --dry-run (check-only).
  * @param {number} [options.timeoutMs]       Defaults to 5 minutes — sf CLI deploys can be slow.
  * @returns {Promise<{
@@ -49,7 +52,7 @@ function assertValidTargetOrg(value) {
  *     numberComponentErrors: number,
  *     numberTestsCompleted: number,
  *     componentFailures: Array<{ fullName: string, problem: string, problemType: string }>,
- *     stdout: string,
+ *     stdout: string,   // '' after a successful deploy; else the first 4000 characters of sf's output
  *   },
  * } | {
  *   ok: false,
@@ -91,6 +94,16 @@ export async function runFlowDeploy(options) {
   const orgErr = assertValidTargetOrg(targetOrg);
   if (orgErr) return orgErr;
 
+  // The click came from a browser tab on one org; `targetOrg` is whatever the
+  // project points at. Deploy only when they are the same org — a check-only
+  // deploy included, since its result would describe the wrong org.
+  const checked = await verifyBrowserOrg({
+    targetOrg,
+    browserOrgId: options.orgId,
+    action: 'deployed',
+  });
+  if (!checked.ok) return checked;
+
   const args = [
     'project',
     'deploy',
@@ -98,7 +111,9 @@ export async function runFlowDeploy(options) {
     '--metadata',
     `Flow:${flowApiName}`,
     '--target-org',
-    targetOrg,
+    // The username the check resolved `targetOrg` to, not the alias again: an
+    // alias re-pointed since the check must not move the deploy (org-guard.js).
+    checked.username,
     '--json',
     '--wait',
     '10',
@@ -159,7 +174,11 @@ export async function runFlowDeploy(options) {
       numberComponentErrors: r.numberComponentErrors ?? failures.length,
       numberTestsCompleted: r.numberTestsCompleted ?? 0,
       componentFailures: failures,
-      stdout: typeof result.stdout === 'string' ? result.stdout.slice(0, 4000) : '',
+      // The raw output names the instance (deployUrl), the deploying user's
+      // record id and absolute local paths. After a success the fields above
+      // say everything; after anything else its start is kept, because the
+      // CLI's own error message is nowhere else.
+      stdout: !succeeded && typeof result.stdout === 'string' ? result.stdout.slice(0, 4000) : '',
     },
   };
 }

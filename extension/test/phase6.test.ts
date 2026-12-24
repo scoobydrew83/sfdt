@@ -23,6 +23,18 @@ beforeEach(() => {
   document.body.replaceChildren();
 });
 
+// Deactivate asks first (test/trigger-conflicts-org.test.ts); answer the dialog.
+async function confirmDeactivate(): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const card = document.querySelector('.sfdt-confirm-card');
+  const confirm = Array.from(card?.querySelectorAll('button') ?? []).find(
+    (b) => b.textContent === 'Deactivate',
+  );
+  if (!confirm) throw new Error('no Deactivate confirmation was shown');
+  confirm.click();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+}
+
 // A SalesforceApiClient whose messageBus plays the worker: it answers the
 // sfApiFetch route by routing on the SOQL `q` and returning response *text*
 // (never a sid), mirroring feature-smoke.test.ts. `route` returns the records
@@ -126,8 +138,9 @@ describe('extension/features/trigger-conflicts', () => {
     expect((activateBtn as HTMLButtonElement).disabled).toBe(true);
     expect((deactivateBtn as HTMLButtonElement).disabled).toBe(false);
 
-    // Click Deactivate → onDeactivate runs and the row flips to inactive.
+    // Click Deactivate, confirm → onDeactivate runs and the row flips to inactive.
     (deactivateBtn as HTMLButtonElement).click();
+    await confirmDeactivate();
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(calls).toEqual([{ kind: 'deactivate', flowApiName: 'My_Flow' }]);
     expect(document.body.textContent).toContain('Inactive');
@@ -162,12 +175,17 @@ describe('extension/features/trigger-conflicts', () => {
     const buttons = Array.from(document.querySelectorAll('button'));
     const deactivateBtn = buttons.find((b) => b.textContent === 'Deactivate') as HTMLButtonElement;
     deactivateBtn.click();
+    await confirmDeactivate();
     await new Promise((resolve) => setTimeout(resolve, 0));
 
     // Row stays active; the failure indicator appears.
     expect(document.body.textContent).toContain('Active');
-    // The ✗ status indicator carries the error message in its title.
-    expect(document.querySelector('span[title="sfdt offline"]')).toBeTruthy();
+    // The status indicator says the action failed (not a flow state) and
+    // carries the error message in its title.
+    const status = document.querySelector('span[title="sfdt offline"]');
+    expect(status).toBeTruthy();
+    expect(status!.textContent).toBe('Failed');
+    expect(document.body.textContent).not.toContain('Inactive');
   });
 
   it('describeBridgeError maps each bridge code to a user-facing string', () => {
@@ -367,7 +385,7 @@ describe('extension/features/flow-deploy', () => {
     ).toMatch(/sfdt is not running/);
     expect(
       describeBridgeError({ ok: false, requestId: 'r', error: 'underlying' }),
-    ).toBe('sfdt is not running. Start `sfdt ui` or install the native messaging host.');
+    ).toBe('sfdt is not running. Start `sfdt ui` in your Salesforce project and try again.');
   });
 
   it('describeBridgeError returns the raw error for an unrecognised code', () => {

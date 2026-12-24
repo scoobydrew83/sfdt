@@ -4,5 +4,5 @@
   "extensionVersion": "0.18.0",
   "vscodeVersion": "0.7.2",
   "flowCoreVersion": "0.16.1",
-  "bridgeProtocol": "1.4"
+  "bridgeProtocol": "1.5"
 }

@@ -1,11 +1,15 @@
 import path from 'path';
 import fs from 'fs-extra';
+import { lstatSync, readdirSync, realpathSync } from 'node:fs';
+import { readdir, rm } from 'node:fs/promises';
 import { execa } from 'execa';
 import { ORG_HEALTH_THRESHOLDS } from '@sfdt/flow-core';
 import { query, safeParse, toSoqlDate } from './org-query.js';
 import { result, errored, degraded, unreadable, oneLine, summarize } from './check-result.js';
 import { fetchOrgInventory } from './org-inventory.js';
-import { parallelRetrieve } from './parallel-retrieve.js';
+import { parallelRetrieve, stagingDirName } from './parallel-retrieve.js';
+import { ACCESS_TYPES, completeAccessFiles } from './access-retrieve.js';
+import { forceIgnoredDirectory } from './forceignore.js';
 import { expectedGaApiVersion, detectOrgRelease } from './org-release.js';
 import { fetchRecordCounts, LARGE_OBJECT_ROWS } from './record-counts.js';
 import {
@@ -25,7 +29,7 @@ export { expectedGaApiVersion };
  *
  * Clean-room reimplementation of the scheduled org-health monitoring popular in
  * Salesforce DevOps tooling: org limit consumption, recent async-Apex failures,
- * security health-check score, and full metadata backup. Each check returns the
+ * security health-check score, and a metadata backup. Each check returns the
  * same normalised shape used by audit-runner so all surfaces render uniformly:
  *
  *   { id, title, status: 'ok'|'warn'|'fail'|'error', summary, findings: [...] }
@@ -611,46 +615,444 @@ export const CHECKS = {
 export const CHECK_IDS = Object.keys(CHECKS);
 
 /**
- * Full metadata backup — retrieves every metadata member from the org into a
- * timestamped directory under the configured backup root. Reuses the org
+ * Where `absPath` really is on disk: every symbolic link on the way followed.
+ *
+ * The path does not have to exist. The deepest part that does is resolved and
+ * the rest, which has nothing on disk that could be a link, is appended as it is
+ * written. A link that cannot be followed (it leads nowhere, or in a circle)
+ * throws: nobody can say where a write through it would land.
+ *
+ * @param {string} absPath - absolute path
+ * @returns {string}
+ */
+function physicalPath(absPath) {
+  const rest = [];
+  let existing = absPath;
+  for (;;) {
+    try {
+      // lstat: a link that leads nowhere still "exists" here, and must not be
+      // skipped as if it were a folder that is only missing.
+      lstatSync(existing);
+      break;
+    } catch (err) {
+      // ELOOP belongs to the path as it is: its parent would look clean.
+      if (err?.code === 'ELOOP') throw err;
+      const parent = path.dirname(existing);
+      if (parent === existing) break;
+      rest.unshift(path.basename(existing));
+      existing = parent;
+    }
+  }
+  return path.join(realpathSync(existing), ...rest);
+}
+
+/**
+ * The first symbolic link among the path parts below `root`, down to and
+ * including `target`; null when there is none. `root` itself is not looked at,
+ * and a part that is not on disk is not a link.
+ *
+ * @param {string} root - absolute directory
+ * @param {string} target - absolute path at or below `root`
+ * @returns {string|null} absolute path of the link
+ */
+function symlinkBelow(root, target) {
+  const parts = path.relative(root, target).split(path.sep).filter(Boolean);
+  for (let i = 0; i < parts.length; i++) {
+    const candidate = path.join(root, ...parts.slice(0, i + 1));
+    try {
+      if (lstatSync(candidate).isSymbolicLink()) return candidate;
+    } catch {
+      // Nothing there (yet): nothing that could be a link.
+    }
+  }
+  return null;
+}
+
+/**
+ * Where a backup of `orgAlias` goes: a timestamped directory under
+ * `monitoring.backupDir`.
+ *
+ * The directory has to be inside the project, because a project's config must
+ * not send files anywhere else, and outside its package directories, because a
+ * backup must not land in the working source tree. The Salesforce CLI checks
+ * neither: it retrieves into a throwaway project (src/lib/throwaway-project.js),
+ * and sfdt moves the files. So both conditions are checked here, before anything
+ * is retrieved, with the config key named.
+ *
+ * Both are checked on where the paths LEAD, not on how they are spelled. A
+ * write follows symbolic links, so a `backups` that is a link to
+ * `force-app/main/default`, or to a folder outside the project, passes any
+ * comparison of names and then puts the org's metadata over the working source
+ * tree or outside the project. A cloned repository can bring such a link along.
+ * The project root and the package directories are resolved the same way, so a
+ * project reached through a link is not refused for it and a package directory
+ * that is a link is still recognised.
+ *
+ * A link that leads to an ordinary folder of the project is refused as well,
+ * with the link named: the files would be in another folder than the one that is
+ * configured, and where the link leads can change between this check and the
+ * moves. The Salesforce CLI does the same for its own retrieves (the
+ * `StandardWriter` of @salesforce/source-deploy-retrieve 13.14.5 writes no file
+ * through a symbolic link below the project directory). The directory has to be
+ * a real one all the way down from the project root.
+ *
+ * A third condition is checked the way the Salesforce CLI reads it, on the path
+ * as it is spelled: `.forceignore` must not exclude the directory. The file that
+ * applies is the nearest `.forceignore` at or above the directory, looked for up
+ * to the filesystem root, so it need not be the project's. With one, the
+ * Salesforce CLI normally writes nothing into a directory that the rules of the
+ * file exclude, or that has, below the folder holding the file, a path part
+ * starting with a dot (or one of the few other names it normally skips), and
+ * still reports the retrieve as successful, so the backup would be an empty
+ * folder. Such a part is refused even where a rule of the file would re-include
+ * it. The file applies in the throwaway projects too: it is copied there, and
+ * the folders keep their places relative to it. With none it excludes nothing
+ * and nothing is refused on this ground (src/lib/forceignore.js).
+ *
+ * Last, the timestamped folder itself must not hold anything yet: the backup
+ * counts the files in it afterwards, and files that were already there would be
+ * counted as retrieved by this run.
+ *
+ * Before any of that: a `monitoring.backupDir` that config loading itself
+ * refused (`config._refusedSettings`) stops the backup. The loader has already
+ * removed the value, so without this the backup would run into the default
+ * folder and succeed.
+ *
+ * What this cannot rule out: a link put in place after the check and before the
+ * files are moved. The returned paths are the configured ones, unresolved.
+ *
+ * @param {string} orgAlias
+ * @param {object} config - loaded sfdt config
+ * @returns {{ projectRoot: string, outDir: string }}
+ */
+export function resolveBackupDir(orgAlias, config) {
+  // Config loading drops a `monitoring.backupDir` that is absolute or has a `..`
+  // part, also one that names a directory inside the project, and warns
+  // (src/lib/config-trust.js, `isPathWithinRoot`). Carrying on with the default
+  // would put a backup where nobody asked for it and report success.
+  if (config._refusedSettings?.includes('monitoring.backupDir')) {
+    throw new BackupRefused(
+      'monitoring.backupDir was refused when the config was loaded: its value leads outside the project ' +
+        '(see the warning printed with this result). No backup was made; the default folder is not used instead.',
+      'Set it to a directory inside the project, such as "monitoring-backup".',
+    );
+  }
+  const projectRoot = path.resolve(config._projectRoot ?? process.cwd());
+  const configured = config.monitoring?.backupDir ?? 'monitoring-backup';
+  const backupRoot = path.resolve(projectRoot, configured);
+
+  const within = (parent, child) => {
+    const rel = path.relative(parent, child);
+    return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+  };
+
+  let realBackupRoot;
+  try {
+    realBackupRoot = physicalPath(backupRoot);
+  } catch (err) {
+    // ENOENT here is a link whose target is missing (a folder that is only missing
+    // was walked past above); ELOOP is a link that leads back to itself.
+    const why = ['ENOENT', 'ELOOP'].includes(err?.code)
+      ? `is, or is below, a symbolic link that cannot be followed (${err.code})`
+      : `cannot be resolved on disk (${err?.code ?? err?.message ?? 'unknown error'}); it may be, or be below, a symbolic link`;
+    throw new BackupRefused(
+      `monitoring.backupDir ("${configured}") ${why}, so there is no telling where a backup would land.`,
+      'Use a real directory inside the project, such as "monitoring-backup".',
+    );
+  }
+  // A directory that cannot be resolved cannot hold the backup directory either:
+  // fall back to its spelling rather than fail on a path nobody asked about.
+  const physicalOrSelf = (p) => {
+    try {
+      return physicalPath(p);
+    } catch {
+      return p;
+    }
+  };
+  const realProjectRoot = physicalOrSelf(projectRoot);
+  // Named in the message when the place the files would land is not the place configured.
+  const viaLink =
+    realBackupRoot === path.join(realProjectRoot, path.relative(projectRoot, backupRoot))
+      ? ''
+      : ` leads through a symbolic link to ${realBackupRoot}`;
+
+  if (!within(projectRoot, backupRoot) || !within(realProjectRoot, realBackupRoot)) {
+    throw new BackupRefused(
+      `monitoring.backupDir ("${configured}")${viaLink && `${viaLink}, but`} must be inside the project (${projectRoot}): ` +
+        'a backup is not written anywhere else.',
+      'Use a path relative to the project root, such as "monitoring-backup".',
+    );
+  }
+  const packageDirs = (config.packageDirectories?.map((d) => d?.path).filter(Boolean)) ?? [];
+  const overlapping = packageDirs.find((dir) => {
+    const packageDir = path.resolve(projectRoot, dir);
+    return within(packageDir, backupRoot) || within(physicalOrSelf(packageDir), realBackupRoot);
+  });
+  if (overlapping) {
+    throw new BackupRefused(
+      `monitoring.backupDir ("${configured}")${viaLink && `${viaLink}, which`} is inside the package directory "${overlapping}": ` +
+        'a backup must not land in the working source tree.',
+      'Use a directory outside your package directories, such as "monitoring-backup".',
+    );
+  }
+
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const outDir = path.join(backupRoot, `${sanitize(orgAlias)}-${stamp}`);
+
+  // Whatever is left leads to an ordinary folder of the project.
+  const link = symlinkBelow(projectRoot, outDir);
+  if (link) {
+    throw new BackupRefused(
+      `monitoring.backupDir ("${configured}") is, or is below, a symbolic link: "${path.relative(projectRoot, link)}" ` +
+        `leads to ${physicalOrSelf(link)}. A backup does not write through a symbolic link: ` +
+        'its files would not be in the folder that is configured.',
+      'Use a real directory inside the project, such as "monitoring-backup".',
+    );
+  }
+
+  // Asked about the place of a batch's folder: in its throwaway project the batch
+  // is retrieved into the same path, read by a copy of the same file.
+  const excluded = forceIgnoredDirectory(path.join(outDir, stagingDirName(1), 'main', 'default'));
+  if (excluded) {
+    const consequence =
+      'The Salesforce CLI normally writes nothing into such a directory and still reports success, and the backup would then be empty.';
+    // The file that applies is the nearest one at or above the folder: it can be above the project.
+    const forceignore = path.relative(projectRoot, excluded.file) || excluded.file;
+    if (excluded.reason === 'rule') {
+      throw new BackupRefused(
+        `monitoring.backupDir ("${configured}") is excluded by ${forceignore}: the rules there exclude ` +
+          `"${excluded.relative}", where the files would be written. ${consequence}`,
+        'Remove the rule that excludes it from .forceignore (keep backups out of git with .gitignore instead), or use another directory.',
+      );
+    }
+    const why =
+      excluded.reason === 'hidden'
+        ? `is in a hidden directory: "${excluded.part}" starts with a dot`
+        : `has the path part "${excluded.part}", a name the Salesforce CLI normally skips`;
+    throw new BackupRefused(
+      `monitoring.backupDir ("${configured}") ${why} (in "${excluded.relative}", the path as ${forceignore} reads it). ${consequence}`,
+      'Use a directory with no such part in its path, such as "monitoring-backup".',
+    );
+  }
+
+  // The backup reports what its folder holds afterwards, so the folder has to start
+  // empty: files that were already there would be counted as this run's.
+  let present;
+  try {
+    present = readdirSync(outDir);
+  } catch (err) {
+    if (err?.code === 'ENOTDIR') {
+      throw new BackupRefused(
+        `The backup folder ${outDir} cannot be used: something with that name exists and is not a directory.`,
+        'Remove it, or run the backup again (the folder name carries the time).',
+        { cause: err },
+      );
+    }
+    if (err?.code !== 'ENOENT') {
+      throw new BackupRefused(`The backup folder ${outDir} cannot be read (${err?.code ?? err?.message}), so it cannot be checked to be empty.`, '', {
+        cause: err,
+      });
+    }
+    present = [];
+  }
+  if (present.length > 0) {
+    throw new BackupRefused(
+      `The backup folder ${outDir} already exists and is not empty (${present.length} entr${present.length === 1 ? 'y' : 'ies'}). ` +
+        'A backup goes into a new folder, so that what the folder holds afterwards is what this run retrieved.',
+      'Remove the folder, or run the backup again (the folder name carries the time).',
+    );
+  }
+
+  return { projectRoot, outDir };
+}
+
+// One line of a backup finding: what happened to the components, then the reason given for it.
+const FINDING_MAX_LENGTH = 700;
+
+// How much of the reason of a refused backup is shown. The reason holds the
+// configured path and the project's, which can be long; the advice that follows
+// it is shown whole.
+const REFUSAL_REASON_MAX_LENGTH = 600;
+
+/**
+ * The backup was refused before anything was retrieved. `reason` says what is
+ * wrong with the folder, `advice` what to do about it: kept apart so that a
+ * long path in the reason can never push the advice out of the summary.
+ */
+export class BackupRefused extends Error {
+  constructor(reason, advice = '', options) {
+    super(advice ? `${reason} ${advice}` : reason, options);
+    this.name = 'BackupRefused';
+    this.reason = reason;
+    this.advice = advice;
+  }
+}
+
+/** The summary of a refused backup: the reason, cut if it must be, then all of the advice. */
+function refusalSummary(err) {
+  const reason = oneLine(err.reason, REFUSAL_REASON_MAX_LENGTH + 1);
+  const shown = reason.length > REFUSAL_REASON_MAX_LENGTH ? `${reason.slice(0, REFUSAL_REASON_MAX_LENGTH)}…` : reason;
+  return `Check failed: ${shown}${err.advice ? ` ${oneLine(err.advice)}` : ''}`;
+}
+
+/**
+ * How many files are below `dir`; 0 when it is not there. A folder that cannot
+ * be read throws: "could not look" must never be taken for "empty".
+ */
+async function countFiles(dir) {
+  try {
+    const entries = await readdir(dir, { recursive: true, withFileTypes: true });
+    return entries.filter((entry) => entry.isFile()).length;
+  } catch (err) {
+    if (err?.code === 'ENOENT') return 0;
+    throw err;
+  }
+}
+
+/**
+ * Metadata backup: retrieves every metadata member the org's inventory lists
+ * into a timestamped directory under the configured backup root. Reuses the org
  * inventory and the parallel-retrieve engine.
+ *
+ * Every retrieve names the org (`--target-org`): without it, it would read the
+ * Salesforce CLI's default org. None runs in the project: each runs in a
+ * throwaway project of its own (src/lib/throwaway-project.js), and the files are
+ * moved from there into the backup folder. So a backup changes neither the
+ * project's source nor its source-tracking store.
+ *
+ * What is reported is what is in the backup folder afterwards, not what the
+ * retrieve was asked for. The Salesforce CLI can exit 0 having written nothing,
+ * so the files are counted on disk. The folder is new or empty when the retrieve
+ * starts (`resolveBackupDir` refuses any other), so every file counted is one
+ * this run wrote:
+ *
+ * - `ok`: every component of the inventory has a file in the folder, and the
+ *   files that describe access (Profile, PermissionSet, MutingPermissionSet,
+ *   PermissionSetGroup) come from one request that named the whole inventory.
+ * - `warn`: some could not be confirmed there, or some of those access files
+ *   hold only the access for the components of their own batch, and the
+ *   findings say which and why.
+ * - `error`: the folder holds nothing (it is removed again), the inventory was
+ *   empty, or components are missing and nothing says why.
+ *
+ * The Metadata API fills a Profile or PermissionSet file only with the access
+ * for the components named in the same request, so the copies the batches
+ * write are partial. After the batches the whole inventory is therefore asked
+ * for once more, in one request, and only these files are taken from it
+ * (src/lib/access-retrieve.js). When that request cannot be made or fails, the
+ * batch copies stay and the backup says so: it is `warn`, never `ok`.
  *
  * @param {string} orgAlias
  * @param {object} config - loaded sfdt config
  * @param {object} [options]
  * @param {function} [options.onProgress]
- * @returns {Promise<{id, title, status, summary, findings, outDir}>}
+ * @returns {Promise<{id, title, status, summary, findings, outDir?, retrieved?, total?, files?}>}
  */
 export async function runBackup(orgAlias, config, { onProgress } = {}) {
   const id = 'backup';
   const title = 'Metadata backup';
   try {
-    const backupRoot = path.isAbsolute(config.monitoring?.backupDir ?? 'monitoring-backup')
-      ? config.monitoring.backupDir
-      : path.join(config._projectRoot ?? process.cwd(), config.monitoring?.backupDir ?? 'monitoring-backup');
-    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-    const outDir = path.join(backupRoot, `${sanitize(orgAlias)}-${stamp}`);
+    const { projectRoot, outDir } = resolveBackupDir(orgAlias, config);
 
     const inventory = await fetchOrgInventory(orgAlias, config);
     await fs.ensureDir(outDir);
 
-    const { retrieved, total, errors } = await parallelRetrieve(inventory, config, {
-      cwd: outDir,
+    const { retrieved, total, errors, successfulMembers = [], unknownTypes = [] } = await parallelRetrieve(inventory, config, {
+      targetOrg: orgAlias,
+      // The project the throwaway projects are made after; no retrieve runs in it.
+      cwd: projectRoot,
+      outputDir: outDir,
       onProgress,
     });
 
-    const status = errors.length > 0 ? 'warn' : 'ok';
+    // The Profile and PermissionSet files the batches wrote hold only part of their access.
+    const accessMembers = successfulMembers.filter((member) => ACCESS_TYPES.includes(member.split(':')[0]));
+    let partialAccess = 0;
+    if (accessMembers.length > 0 && (await countFiles(outDir)) > 0) {
+      let problems;
+      try {
+        ({ problems } = await completeAccessFiles(inventory, config, {
+          targetOrg: orgAlias,
+          cwd: projectRoot,
+          outputDir: outDir,
+          confirmed: successfulMembers,
+          unknownTypes,
+        }));
+      } catch (err) {
+        problems = [
+          {
+            batch: accessMembers,
+            error:
+              `Only part of the access is in the backup for ${accessMembers.length} component(s) (Profile, PermissionSet and similar): ` +
+              `each file holds the access for the components of its own batch only. The one request for the whole inventory ` +
+              `could not be made: ${err?.message ?? err}`,
+          },
+        ];
+      }
+      errors.push(...problems);
+      partialAccess = new Set(problems.flatMap((problem) => problem.batch)).size;
+    }
+
+    const files = await countFiles(outDir);
+    // A finding ends with the reason the Salesforce CLI gave: room for the whole of it.
+    const findings = errors.slice(0, 20).map((e) => ({ batch: e.batch, error: oneLine(e.error, FINDING_MAX_LENGTH) }));
+
+    if (files === 0) {
+      // An empty folder would pass for a backup: it does not stay.
+      await rm(outDir, { recursive: true, force: true }).catch(() => {});
+      const why =
+        total === 0
+          ? `the inventory of ${orgAlias} lists no component, so there was nothing to retrieve`
+          : `the retrieve of ${total} component(s) from ${orgAlias} left no file in ${outDir}` +
+            `${findings.length ? `. ${findings[0].error}` : ''}`;
+      return { id, title, status: 'error', summary: `Nothing was backed up: ${why}`, findings, retrieved: 0, total, files };
+    }
+
+    const missing = total - retrieved;
+    const counted = `${retrieved} of ${total} component(s) (${files} file(s))`;
+    if (missing > 0 && errors.length === 0) {
+      return {
+        id,
+        title,
+        status: 'error',
+        summary: `Incomplete backup: ${counted} in ${outDir}, and the retrieve gave no reason for the other ${missing}`,
+        findings,
+        outDir,
+        retrieved,
+        total,
+        files,
+      };
+    }
+    if (missing > 0 || errors.length > 0) {
+      return {
+        id,
+        title,
+        status: 'warn',
+        summary:
+          `Partial backup: ${counted} in ${outDir}; ${missing} not confirmed in the backup, ${errors.length} reason(s) reported` +
+          (partialAccess > 0 ? `; ${partialAccess} Profile or PermissionSet file(s) hold only part of their access` : ''),
+        findings,
+        outDir,
+        retrieved,
+        total,
+        files,
+      };
+    }
     return {
       id,
       title,
-      status,
-      summary: `Backed up ${retrieved}/${total} component(s)${errors.length ? `, ${errors.length} batch error(s)` : ''} to ${outDir}`,
-      findings: errors.slice(0, 20).map((e) => ({ batch: e.batch, error: oneLine(e.error) })),
+      status: 'ok',
+      summary: `Backed up ${retrieved}/${total} component(s) (${files} file(s)) to ${outDir}`,
+      findings,
       outDir,
       retrieved,
       total,
+      files,
     };
   } catch (err) {
+    // A refusal that has advice ends with it: that part is never cut away. (One
+    // has none: a timestamped folder that cannot be read.)
+    if (err instanceof BackupRefused) return result(id, title, 'error', refusalSummary(err), []);
     return errored(id, title, err);
   }
 }

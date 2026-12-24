@@ -1,0 +1,53 @@
+{
+  "status": 0,
+  "result": {
+    "done": true,
+    "fileProperties": [
+      {
+        "createdById": "<user-id>",
+        "createdByName": "<name>",
+        "createdDate": "2026-12-21T07:03:51.000Z",
+        "fileName": "unpackaged/classes/OrgMarkerB.cls",
+        "fullName": "OrgMarkerB",
+        "id": "<record-id>",
+        "lastModifiedById": "<user-id>",
+        "lastModifiedByName": "<name>",
+        "lastModifiedDate": "2026-12-21T07:03:51.000Z",
+        "manageableState": "unmanaged",
+        "type": "ApexClass"
+      },
+      {
+        "createdById": "<user-id>",
+        "createdByName": "<name>",
+        "createdDate": "2026-12-21T07:16:25.336Z",
+        "fileName": "unpackaged/package.xml",
+        "fullName": "unpackaged/package.xml",
+        "id": "<record-id>",
+        "lastModifiedById": "<user-id>",
+        "lastModifiedByName": "<name>",
+        "lastModifiedDate": "2026-12-21T07:16:25.336Z",
+        "manageableState": "unmanaged",
+        "type": "Package"
+      }
+    ],
+    "id": "<record-id>",
+    "status": "Succeeded",
+    "success": true,
+    "messages": [],
+    "files": [
+      {
+        "fullName": "OrgMarkerB",
+        "type": "ApexClass",
+        "state": "Created",
+        "filePath": "<scratch>/proj/monitoring-backup/probe/sfdt-batch-0001/classes/OrgMarkerB.cls"
+      },
+      {
+        "fullName": "OrgMarkerB",
+        "type": "ApexClass",
+        "state": "Created",
+        "filePath": "<scratch>/proj/monitoring-backup/probe/sfdt-batch-0001/classes/OrgMarkerB.cls-meta.xml"
+      }
+    ]
+  },
+  "warnings": []
+}

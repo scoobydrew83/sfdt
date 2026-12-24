@@ -137,7 +137,7 @@
     },
     {
       "name": "sfdt_monitor",
-      "description": "Run org monitoring checks (org limit consumption, recent Apex job failures, security health-check score, org info, recent deployment health, legacy API usage, paused flow interviews, Apex compile status, record growth) and optionally a full metadata backup. Returns a normalised snapshot of check results.",
+      "description": "Run org monitoring checks (org limit consumption, recent Apex job failures, security health-check score, org info, recent deployment health, legacy API usage, paused flow interviews, Apex compile status, record growth) and optionally a metadata backup of the components the org lists (status \"warn\" when a component is missing or a Profile or PermissionSet file holds only part of its access). Returns a normalised snapshot of check results.",
       "confirmExecution": false,
       "internal": false,
       "inputProperties": [

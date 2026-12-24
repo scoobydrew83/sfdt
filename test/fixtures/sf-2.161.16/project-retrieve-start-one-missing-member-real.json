@@ -1,0 +1,69 @@
+{
+  "status": 0,
+  "result": {
+    "done": true,
+    "fileProperties": [
+      {
+        "createdById": "<user-id>",
+        "createdByName": "<name>",
+        "createdDate": "2026-12-21T20:49:30.000Z",
+        "fileName": "unpackaged/classes/OrgMarkerB.cls",
+        "fullName": "OrgMarkerB",
+        "id": "<record-id>",
+        "lastModifiedById": "<user-id>",
+        "lastModifiedByName": "<name>",
+        "lastModifiedDate": "2026-12-21T20:49:30.000Z",
+        "manageableState": "unmanaged",
+        "type": "ApexClass"
+      },
+      {
+        "createdById": "<user-id>",
+        "createdByName": "<name>",
+        "createdDate": "2026-12-21T23:54:29.224Z",
+        "fileName": "unpackaged/package.xml",
+        "fullName": "unpackaged/package.xml",
+        "id": "<record-id>",
+        "lastModifiedById": "<user-id>",
+        "lastModifiedByName": "<name>",
+        "lastModifiedDate": "2026-12-21T23:54:29.224Z",
+        "manageableState": "unmanaged",
+        "type": "Package"
+      }
+    ],
+    "id": "<record-id>",
+    "messages": [
+      {
+        "fileName": "unpackaged/package.xml",
+        "problem": "Entity of type 'ApexClass' named 'NoSuchClassAtAll' cannot be found"
+      }
+    ],
+    "status": "Succeeded",
+    "success": true,
+    "files": [
+      {
+        "fullName": "NoSuchClassAtAll",
+        "type": "ApexClass",
+        "state": "Failed",
+        "error": "Entity of type 'ApexClass' named 'NoSuchClassAtAll' cannot be found",
+        "problemType": "Error"
+      },
+      {
+        "fullName": "OrgMarkerB",
+        "type": "ApexClass",
+        "state": "Created",
+        "filePath": "<scratch>/proj2/plain-out/missing-probe/classes/OrgMarkerB.cls"
+      },
+      {
+        "fullName": "OrgMarkerB",
+        "type": "ApexClass",
+        "state": "Created",
+        "filePath": "<scratch>/proj2/plain-out/missing-probe/classes/OrgMarkerB.cls-meta.xml"
+      }
+    ]
+  },
+  "warnings": [
+    "Unable to find type GenOpAgentConfig in registry",
+    "Unable to find type GenOpAgentConfig in registry",
+    "Unable to find type GenOpAgentConfig in registry"
+  ]
+}

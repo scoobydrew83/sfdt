@@ -15,9 +15,15 @@ export function result(id, title, status, summary, findings) {
   return { id, title, status, summary, findings };
 }
 
-/** Collapse a message to one line, capped so a stack dump can't flood a summary. */
-export function oneLine(s) {
-  return String(s ?? '').replace(/[\r\n]+/g, ' ').slice(0, 300);
+/**
+ * Collapse a message to one line, capped so a stack dump can't flood a summary.
+ *
+ * @param {*} s
+ * @param {number} [max=300] - most characters kept. A caller whose message ends
+ *   with what the reader needs (a reason, advice) asks for more.
+ */
+export function oneLine(s, max = 300) {
+  return String(s ?? '').replace(/[\r\n]+/g, ' ').slice(0, max);
 }
 
 // sf emits a JSON error envelope (e.g. auth failure, invalid org alias) usually

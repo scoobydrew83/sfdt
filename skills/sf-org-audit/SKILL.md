@@ -40,8 +40,12 @@ and `lint-access-fields`. Run one with `sfdt audit <check> --org <alias> --json`
 - `apex-compile`: the Apex classes and triggers that do not compile, or compile with warnings (`sf apex get compile-status`, API 68.0 or later).
 - `record-counts`: objects of at least 10,000 records that grew 25% or more since the previous monitor snapshot of the same org (both thresholds are set under `monitoring` in `.sfdt/config.json`), plus the objects over 200,000 records; counts are approximate (`sf org list sobject record-counts`).
 
-`sfdt monitor backup` (and `monitor all --backup`) is held back from this audit
-until its metadata retrieve is fixed; do not rely on it as a backup.
+`sfdt monitor backup --org <alias>` retrieves the metadata the org lists into a new
+folder below the backup folder (`monitoring.backupDir` in `.sfdt/config.json`,
+`monitoring-backup` by default). It is not one of the checks of this audit: run it
+when the user wants a copy. The copy can be partial: the command reports `warn`, and
+still exits 0, when files were written but it could not confirm every component;
+its findings give the reasons.
 
 Use the source-tree phases below for static analysis when an org connection is
 unavailable, or to complement the live audit.

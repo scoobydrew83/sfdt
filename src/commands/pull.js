@@ -153,6 +153,7 @@ async function smartPull(config, { projectRoot, cacheDir, orgAlias, full = false
 
     const progressSpinner = ora('Retrieving changes...').start();
     const result = await parallelRetrieve(delta, config, {
+      targetOrg: orgAlias,
       cwd: projectRoot,
       onProgress: ({ retrieved, total }) => { progressSpinner.text = `Retrieving... ${retrieved}/${total}`; },
     });

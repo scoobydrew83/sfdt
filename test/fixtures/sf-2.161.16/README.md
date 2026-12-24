@@ -48,6 +48,9 @@ first table.
   options a snapshot refuses, read from `SNAPSHOT_UNSUPPORTED_OPTIONS` in the
   installed `@salesforce/core` 9.6.0 `lib/org/scratchOrgInfoGenerator.js`. The
   command was not run.
+- `command-flags-typed.json`: flag definitions (type, short name, aliases) of the `sf` commands the
+  fake CLI in `test/helpers/fake-sf-cli.mjs` parses, read from the installed CLI. `command-flags.json`
+  is a different file with flag names only, read by `test/helpers/sf-flags.js`.
 - `project-retrieve-preview-real.json`: `sf project retrieve preview --json`
   captured from a Developer Edition scratch org at API 68.0 with the installed
   CLI, then scrubbed (the project path is a placeholder; no username, org id or
@@ -61,6 +64,86 @@ first table.
   creator and the project path are placeholders; no username, org id or URL is
   in it). Every line of both classes is covered. The CLI printed its update
   notice on stderr, not in this JSON.
+- `project-retrieve-start-output-dir-real.json` and
+  `project-retrieve-start-hidden-output-dir-real.json`: `sf project retrieve start
+  --metadata ApexClass:<one class> --output-dir <dir> --json`, captured from a
+  Developer Edition scratch org at API 68.0 with the installed CLI, then scrubbed
+  (user ids, names, record ids and the project path are placeholders; no username,
+  org id or URL is in them). The first went into a plain directory of the project
+  and lists the two files it wrote. The second went into a directory whose path
+  has a part that starts with a dot: same exit code 0, `success: true` and
+  `fileProperties`, but `files` is empty and nothing was written. The same
+  happens for a directory listed in `.forceignore`.
+- `data-update-record-metadata-string-real.json`: the error envelope of `sf data
+  update record --use-tooling-api --sobject FlowDefinition --record-id <id>
+  --values 'Metadata={"activeVersionNumber":0}' --json` (exit code 1), captured
+  from the same kind of org. The CLI's `--values` parser drops the double quotes,
+  so the org receives the text `{activeVersionNumber:0}` for a complex field. The
+  `cause` field (a stack trace) is dropped; nothing else needed scrubbing. With
+  `--values "Metadata='{\"activeVersionNumber\":0}'"` the same command succeeded
+  with `{ id, success: true, errors: [] }`.
+- `errors.json`: error envelopes of the installed CLI. `noDefaultEnv` is `sf org
+  display --json` with no org signed in. `namedOrgNotFound` and the three
+  envelopes under `retrieveStart` are real captures from a machine signed in to
+  Developer Edition scratch orgs at API 68.0, then scrubbed: the suggested alias,
+  the retrieve id and every path are placeholders (`<alias>`, `<retrieve-id>`,
+  `%s`), and no username, org id, record id, URL or token is in the file. The
+  three `retrieveStart` envelopes are what `sf project retrieve start
+  --output-dir <dir> --json` printed for a `<dir>` inside a package directory,
+  outside the project, and below a symbolic link inside the project. The last
+  one is reported as `MetadataTransferError` with the message prefixed
+  `Metadata API request failed: `, not under the name of the file writer's own
+  error.
+- `project-retrieve-start-tracking-store-error-real.json`: a real capture,
+  scrubbed. The error one of twelve parallel `sf project retrieve start
+  --metadata ... --output-dir <batch folder> --json` calls of a backup ended
+  with (exit code 1) against a source-tracked Developer Edition scratch org at
+  API 68.0: the parallel processes shared the source-tracking store of the
+  project they ran in.
+  The file is what the check's recording kept of the envelope (`name`,
+  `message`, `exitCode`, `status`, `warnings`, plus `outputDir` and `result:
+  null`; it has no `context`, `code` or `commandName`, which other error
+  envelopes of this CLI carry). The project path, the org alias and the
+  timestamp in `outputDir` are placeholders; the two hexadecimal strings in the
+  message are the CLI's own text (bytes of its index file and a checksum), not
+  ids. No username, org id, record id, URL or token is in it.
+- `project-retrieve-start-one-missing-member-real.json`: a real capture,
+  scrubbed. `sf project retrieve start --metadata ApexClass:<a class>
+  --metadata ApexClass:NoSuchClassAtAll --output-dir <dir> --json` against the
+  same kind of org: exit code 0, `success: true`, and the class the org does not
+  have as a `Failed` entry of `files` with the org's reason. User ids, names,
+  record ids and the project path are placeholders.
+- `project-retrieve-start-registry-error-real.json`: a real capture, scrubbed.
+  The error a backup batch of 100 `--metadata` members ended with (exit code 1)
+  against the same kind of org, because three of them were of the type
+  `ContentWorkspacePermission`, which the org lists and the registry of the
+  bundled `@salesforce/source-deploy-retrieve` 13.14.5 does not have. Recorded
+  and scrubbed like `project-retrieve-start-tracking-store-error-real.json`.
+- `project-retrieve-start-source-conflict-error-real.json`: a real capture,
+  scrubbed. The error `sf project retrieve start --json` ended with (exit code 1)
+  in a project whose local source had changes that conflict with changes in a
+  source-tracked Developer Edition scratch org at API 68.0. `data` lists each
+  conflict with the path of the file in the project's source. `stack` and
+  `cause` are dropped and the project path is a placeholder; no username, org
+  id, record id, URL or token is in it.
+- `project-retrieve-start-full-manifest-summary-real.json`: a real capture,
+  reduced and scrubbed. One `sf project retrieve start --manifest <package.xml>
+  --output-dir <dir> --json` that named the whole inventory of the same kind of
+  org (1104 components of 42 types; the type the CLI's registry does not have
+  was left out of the manifest). It is a summary, not the whole result: `failed`
+  holds the `Failed` entries of `files`, `nfiles` is the number of entries
+  `files` had, and `fileProperties` is dropped. It shows that one request for a
+  whole inventory succeeds while the org leaves some listed members out. A
+  Profile in it had 7487 lines, against 397 from a batch of 100 components.
+- `project-retrieve-start-failed-entries-without-names-real.json`: a real
+  capture, reduced and scrubbed. Batch 1 of a backup (`sf project retrieve
+  start --metadata ... --output-dir <dir> --json`): the retrieve succeeded, and
+  two entries of `files` are `Failed` with an empty `type` and an empty
+  `fullName`, so the org's reason names no component. Reduced to every `Failed`
+  entry, the first four written entries and the first three `fileProperties`
+  (`note` says so; `exitCode` and `note` were added by the recording, they are
+  not keys of the CLI's output). The alias and the timestamp in the paths are
+  replaced by `<alias>-<timestamp>`.
 - `project-deploy-validate-no-org.json`: `sf project deploy validate --json`
   with a `--target-org` alias that has no authorization, captured from the
   installed CLI in an empty project (no org was contacted), then scrubbed (the

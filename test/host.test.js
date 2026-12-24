@@ -79,7 +79,10 @@ describe('@sfdt/host — smoke mode', () => {
   });
 
   it('keeps mutating kinds (deploy) bridge-only with NOT_IMPLEMENTED', async () => {
-    const response = await smoke({ requestId: 'r2d', kind: 'deploy', flowApiName: 'My_Flow' }, NO_PROJECT_ENV);
+    const response = await smoke(
+      { requestId: 'r2d', kind: 'deploy', flowApiName: 'My_Flow', orgId: '00D000000000001AAA' },
+      NO_PROJECT_ENV,
+    );
     expect(response.ok).toBe(false);
     expect(response.code).toBe('NOT_IMPLEMENTED');
   });

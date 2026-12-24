@@ -1236,6 +1236,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
           } else {
             emit({ type: 'log', line: `${deltaCount} component(s) to retrieve` });
             const result = await parallelRetrieve(delta, config, {
+              targetOrg: org,
               cwd: projectRoot,
               signal: ac.signal,
               onProgress: ({ retrieved, total: t }) => emit({ type: 'progress', retrieved, total: t }),
@@ -1252,6 +1253,13 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
                 if (filtered.size > 0) successInventory.set(type, filtered);
               }
               updateCache(db, successInventory, { fullInventory: freshInventory });
+            }
+
+            // Why batches failed, in the log the page already shows (as `sfdt pull` prints them).
+            if (result.errors.length > 0) {
+              emit({ type: 'log', line: `${result.errors.length} batch(es) had errors:` });
+              for (const e of result.errors.slice(0, 20)) emit({ type: 'log', line: `  ${stripAnsi(String(e?.error ?? e))}` });
+              if (result.errors.length > 20) emit({ type: 'log', line: `  … +${result.errors.length - 20} more` });
             }
 
             const elapsed = Math.round((Date.now() - startTime) / 1000);

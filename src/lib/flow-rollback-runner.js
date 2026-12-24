@@ -15,13 +15,15 @@
 //   1. `sf data query --use-tooling-api` to resolve FlowDefinition.Id from
 //      its DeveloperName (the bridge gives us the developer name).
 //   2. `sf data update record --use-tooling-api --sobject FlowDefinition
-//      --record-id <id> --values "Metadata={\"activeVersionNumber\":<n>}"`
-//      to write the new active version.
+//      --record-id <id> --values "Metadata='{\"activeVersionNumber\":<n>}'"`
+//      to write the new active version. The single quotes around the JSON
+//      are part of the value: see the note at the call.
 //
 // Both are JSON-mode so we can parse exit codes + error payloads
 // deterministically and bubble them back through the bridge contract.
 
 import { execa } from 'execa';
+import { verifyBrowserOrg } from './bridge/org-guard.js';
 import { loadConfig } from './config.js';
 
 const DEVELOPER_NAME_RE = /^[A-Za-z][A-Za-z0-9_]*$/;
@@ -59,6 +61,8 @@ function escapeSoql(value) {
  * @param {string} options.flowApiName     FlowDefinition.DeveloperName.
  * @param {number} options.toVersion       Target activeVersionNumber. >=1 activates that version. 0 deactivates.
  * @param {string} [options.targetOrg]     Org alias. Defaults to config.defaultOrg.
+ * @param {string} options.orgId           Id of the org open in the browser. The flow is
+ *   changed only when the target org is that org (ORG_MISMATCH / ORG_UNVERIFIED otherwise).
  * @param {number} [options.timeoutMs]     Defaults to 60s — Tooling API round-trip is fast.
  * @returns {Promise<{
  *   ok: true,
@@ -123,6 +127,21 @@ export async function runFlowRollback(options) {
   const orgErr = assertValidTargetOrg(targetOrg);
   if (orgErr) return orgErr;
 
+  // Activate / deactivate only in the org the user is looking at: the click
+  // came from a browser tab on one org, `targetOrg` is whatever the project
+  // points at. Checked before the lookup, so nothing is read from or written
+  // to any other org.
+  const checked = await verifyBrowserOrg({
+    targetOrg,
+    browserOrgId: options.orgId,
+    action: 'changed',
+  });
+  if (!checked.ok) return checked;
+  // Both `sf` calls below name the username the check resolved `targetOrg` to,
+  // not the alias again: an alias re-pointed since the check must not move the
+  // lookup or the update to another org (org-guard.js).
+  const sfTargetOrg = checked.username;
+
   const timeout = options.timeoutMs ?? 60 * 1000;
   const cwd = config._projectRoot;
 
@@ -140,7 +159,7 @@ export async function runFlowRollback(options) {
     // audit trails downstream.
     `SELECT Id, ActiveVersionId, ActiveVersion.VersionNumber FROM FlowDefinition WHERE DeveloperName = '${escapeSoql(flowApiName)}' LIMIT 1`,
     '--target-org',
-    targetOrg,
+    sfTargetOrg,
     '--json',
   ];
 
@@ -184,11 +203,18 @@ export async function runFlowRollback(options) {
     : null;
 
   // ─── Step 2: PATCH FlowDefinition.Metadata.activeVersionNumber. ──────────
-  // `sf data update record --values` accepts a single key=value pair. The
-  // Metadata field on FlowDefinition is a complex JSON sObject; passing the
-  // whole JSON literal in the value works because sf parses --values payloads
-  // as `<field>=<json-or-string>`.
-  const metadataValue = `Metadata={"activeVersionNumber":${toVersion}}`;
+  // The Metadata field of FlowDefinition is a complex value, so the org needs
+  // an object, and `sf data update record --values` only makes one out of
+  // JSON that is still JSON after its own quote handling: it treats paired
+  // quote characters as delimiters and drops them. Bare
+  // `Metadata={"activeVersionNumber":0}` therefore reaches the org as the
+  // text `{activeVersionNumber:0}`, which it refuses ("Cannot deserialize
+  // instance of complexvalue from VALUE_STRING value"). Inside single quotes
+  // the double quotes survive and the value is parsed as JSON. Read from
+  // plugin-data 5.1.32 (lib/dataUtils.js, Salesforce CLI 2.161.16); both
+  // forms were tried against an org at API 68.0. execa passes this as one
+  // argument, with no shell, so the single quotes arrive as written.
+  const metadataValue = `Metadata='{"activeVersionNumber":${toVersion}}'`;
   const updateArgs = [
     'data',
     'update',
@@ -201,7 +227,7 @@ export async function runFlowRollback(options) {
     '--values',
     metadataValue,
     '--target-org',
-    targetOrg,
+    sfTargetOrg,
     '--json',
   ];
 

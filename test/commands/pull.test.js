@@ -92,6 +92,13 @@ describe('pull smart delta (menu option: smart)', () => {
 });
 
 describe('pull --full', () => {
+  it('U015: hands the configured org to the batched retrieve', async () => {
+    await createProgram().parseAsync(['node', 'sfdt', 'pull', '--full']);
+    // The inventory and the retrieve must name the same org.
+    expect(fetchOrgInventory.mock.calls[0][0]).toBe('dev');
+    expect(parallelRetrieve.mock.calls[0][2]).toMatchObject({ targetOrg: 'dev', cwd: '/project' });
+  });
+
   it('bypasses menu, retrieves all components, updates cache', async () => {
     await createProgram().parseAsync(['node', 'sfdt', 'pull', '--full']);
     expect(inquirer.prompt).not.toHaveBeenCalled();

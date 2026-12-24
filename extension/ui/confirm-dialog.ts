@@ -29,6 +29,12 @@ export interface ConfirmOpts {
    * too cheap. Omit for an ordinary confirm.
    */
   requireTyped?: string;
+  /**
+   * Glyph on the confirm button. Defaults to the bin, which is right for the
+   * deletes this dialog was built for and wrong for a confirm that removes
+   * nothing (deactivating a flow).
+   */
+  confirmIcon?: string;
   doc?: Document;
 }
 
@@ -104,7 +110,7 @@ export function confirmDialog(opts: ConfirmOpts): Promise<boolean> {
 
     const confirmBtn = button({
       label: opts.confirmLabel,
-      iconName: 'trash',
+      iconName: opts.confirmIcon ?? 'trash',
       variant: 'danger',
       doc,
     });

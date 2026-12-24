@@ -24,7 +24,7 @@
     "confirmGated": 23
   },
   "bridge": {
-    "protocolVersion": "1.4",
+    "protocolVersion": "1.5",
     "kinds": 14,
     "nativeHostKinds": 11
   },

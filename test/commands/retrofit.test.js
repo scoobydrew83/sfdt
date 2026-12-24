@@ -17,6 +17,7 @@ import { parallelRetrieve } from '../../src/lib/parallel-retrieve.js';
 import { runSmartDeploy } from '../../src/commands/deploy.js';
 import { execa } from 'execa';
 import { registerRetrofitCommand } from '../../src/commands/retrofit.js';
+import { print } from '../../src/lib/output.js';
 
 function run(args) {
   const program = new Command();
@@ -37,6 +38,61 @@ describe('retrofit', () => {
   it('requires --target unless --no-deploy', async () => {
     await run(['--source', 'prod', '--json']);
     expect(process.exitCode).toBeGreaterThan(0);
+  });
+
+  it('U041: hands the --source alias to the batched retrieve', async () => {
+    execa.mockResolvedValue({ stdout: '' });
+    await run(['--source', 'prod', '--no-deploy', '--no-commit', '--json']);
+    // The inventory and the retrieve must name the same org: the source, not config.defaultOrg ('dev').
+    expect(fetchOrgInventory.mock.calls[0][0]).toBe('prod');
+    expect(parallelRetrieve.mock.calls[0][2]).toMatchObject({ targetOrg: 'prod', cwd: '/p' });
+  });
+
+  describe('when batches of the retrieve failed', () => {
+    const REASONS = [
+      { batch: ['CustomField:Account.X__c'], error: 'Retried once on its own and failed again: isomorphic-git error: Invalid checksum in GitIndex buffer' },
+      { batch: ['ContentWorkspacePermission:Author'], error: "Not retrievable with the Salesforce CLI: Missing metadata type definition in registry for id 'ContentWorkspacePermission'." },
+    ];
+    beforeEach(() => {
+      parallelRetrieve.mockResolvedValue({ retrieved: 1, total: 3, errors: REASONS });
+      execa.mockResolvedValue({ stdout: ' M force-app/x' });
+    });
+
+    it('U015: sfdt retrofit says why, not only how many', async () => {
+      await run(['--source', 'prod', '--no-deploy', '--no-commit']);
+      const warned = print.warning.mock.calls.map(([text]) => String(text));
+      expect(warned[0]).toMatch(/2 batch\(es\) had errors/);
+      expect(warned).toContain(`  ${REASONS[0].error}`);
+      expect(warned).toContain(`  ${REASONS[1].error}`);
+    });
+
+    it('U015: sfdt retrofit --json carries the reasons', async () => {
+      const writeSpy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+      await run(['--source', 'prod', '--no-deploy', '--no-commit', '--json']);
+      const out = JSON.parse(writeSpy.mock.calls.map((c) => c[0]).join(''));
+      writeSpy.mockRestore();
+      expect(out).toEqual({ ok: true, retrieved: 1, changed: 1, committed: false, deployed: false, retrieveErrors: REASONS.map((e) => e.error) });
+      expect(print.warning).not.toHaveBeenCalled();
+    });
+
+    it('U015: a long list of reasons is shortened on screen, and whole with --json', async () => {
+      const many = Array.from({ length: 14 }, (_, i) => ({ batch: [`ApexClass:C${i}`], error: `reason ${i}` }));
+      parallelRetrieve.mockResolvedValue({ retrieved: 0, total: 14, errors: many });
+      await run(['--source', 'prod', '--no-deploy', '--no-commit']);
+      const warned = print.warning.mock.calls.map(([text]) => String(text));
+      expect(warned).toContain('  reason 9');
+      expect(warned).not.toContain('  reason 10');
+      expect(warned.at(-1)).toMatch(/\+4 more/);
+    });
+
+    it('U015: without errors the JSON result has no such key', async () => {
+      parallelRetrieve.mockResolvedValue({ retrieved: 1, total: 1, errors: [] });
+      const writeSpy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+      await run(['--source', 'prod', '--no-deploy', '--no-commit', '--json']);
+      const out = JSON.parse(writeSpy.mock.calls.map((c) => c[0]).join(''));
+      writeSpy.mockRestore();
+      expect(out).toEqual({ ok: true, retrieved: 1, changed: 1, committed: false, deployed: false });
+    });
   });
 
   it('retrieve-only with --no-commit does not commit or deploy', async () => {

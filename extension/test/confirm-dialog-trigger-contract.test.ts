@@ -453,7 +453,7 @@ describe('nothing disables the control that opens the confirm dialog', () => {
 
   it('finds every caller of the dialog, and only those', () => {
     // The other half of "scans the files it claims to": a rule that watches the
-    // wrong functions is decoration. These four are the whole caller set —
+    // wrong functions is decoration. These five are the whole caller set —
     // `git grep confirmDialog` over features/ui/entrypoints/lib.
     const callers = scannedSources()
       .filter(({ source }) => dialogCallSites(source).length > 0)
@@ -467,6 +467,9 @@ describe('nothing disables the control that opens the confirm dialog', () => {
       // contract in ui/confirm-dialog.ts, which the rest of this suite pins.
       'features/inspect-record.ts',
       'features/soql-runner.ts',
+      // Deactivate a flow: the dialog opens before the row's buttons are
+      // disabled, and re-entrancy is a flag, not `disabled`.
+      'features/trigger-conflicts.ts',
     ]);
     // …and the wrapper hop is live in the tree, not only in a fixture: the
     // flow version manager never writes `confirmDialog(` at a call site.

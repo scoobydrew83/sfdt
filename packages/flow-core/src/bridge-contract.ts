@@ -30,7 +30,46 @@
 //   1.4 — added the quality.results request kind (read-only: returns the
 //         latest `sfdt quality` snapshot from logs/quality-latest.json, the
 //         same payload the dashboard's /api/quality route serves).
-export const PROTOCOL_VERSION = '1.4';
+//   1.5 — deploy and rollback carry `orgId`, the id of the org open in the
+//         browser, and the bridge refuses the request when its target org is
+//         a different org (new error codes ORG_MISMATCH, ORG_UNVERIFIED).
+//         `orgId` is REQUIRED on those two kinds, which is what makes the
+//         bridge side hold whatever the client is: a 1.5 bridge rejects a
+//         deploy or rollback without it as REQUEST_INVALID, so a 1.4
+//         extension can no longer deploy or roll back through it.
+//         The other direction cannot be enforced by the bridge: a 1.4 bridge
+//         ignores `orgId` and acts on its own target org. Keeping a request
+//         away from such a bridge is the client's job, and the version it
+//         relies on must come from the endpoint the request then goes to
+//         (see ORG_BOUND_KINDS). Every other kind is unchanged, which is why
+//         this is a minor bump: a major one would make the two sides refuse
+//         each other outright, for every feature, until both are updated.
+export const PROTOCOL_VERSION = '1.5';
+
+// First protocol version whose bridge verifies `orgId` before a deploy or
+// rollback. A client must not send either kind to an older bridge: that
+// bridge ignores the field and acts on its own target org unchecked.
+export const ORG_CHECK_MIN_PROTOCOL = '1.5';
+
+// The kinds that change an org and therefore carry `orgId`.
+//
+// Rules for a client, because an older bridge cannot defend itself:
+//   - Send them only to the localhost bridge. The native host does not run
+//     them, and nothing that answered on another transport may vouch for the
+//     bridge on this one.
+//   - Before each one, ask the endpoint the request will go to for its
+//     protocol version (a `ping` on the same URL), and send only when
+//     bridgeChecksOrg() accepts the answer. A version from anywhere else — an
+//     earlier request, another transport, a discovery probe — proves nothing
+//     about the process that will receive this request.
+//   - Send once: no retry, no fallback to another transport.
+// What stays open: a bridge replaced by an older one between that ping and
+// the request, two HTTP requests apart. Closing it needs the old bridge to
+// reject the request, and it rejects nothing it does not know.
+export const ORG_BOUND_KINDS: readonly SfdtRequestKind[] = ['deploy', 'rollback'];
+export function isOrgBoundKind(kind: unknown): boolean {
+  return typeof kind === 'string' && (ORG_BOUND_KINDS as readonly string[]).includes(kind);
+}
 
 export type SfdtRequestKind =
   | 'ping'
@@ -73,6 +112,10 @@ export interface DeployRequest extends RequestEnvelope {
   // provided so existing callers don't break.
   flowId?: string;
   targetOrg?: string;
+  // Id of the org open in the browser (Organization.Id, 15 or 18 characters).
+  // The bridge resolves the id of the org it is about to act on and refuses
+  // the request when the two differ, before any deploy runs.
+  orgId: string;
   // When true, the bridge runs a check-only deploy without committing.
   validateOnly?: boolean;
 }
@@ -91,6 +134,9 @@ export interface RollbackRequest extends RequestEnvelope {
   // null active version under the hood.
   toVersion: number;
   targetOrg?: string;
+  // Id of the org open in the browser — see DeployRequest.orgId. The bridge
+  // refuses to activate or deactivate a flow in any other org.
+  orgId: string;
 }
 
 export interface QualityRequest extends RequestEnvelope {
@@ -240,6 +286,10 @@ export interface SfdtErrorResponse {
   //   "NOT_IMPLEMENTED" — known request kind but stub on this side
   //   "NOT_FOUND" — handler ran but the resource didn't exist (e.g. no
   //                 FlowDefinition with the given DeveloperName)
+  //   "ORG_MISMATCH" — the org open in the browser is not the org the bridge
+  //                 would act on; nothing was changed
+  //   "ORG_UNVERIFIED" — one of the two org ids could not be read, so the
+  //                 match could not be checked; nothing was changed
   //   "INTERNAL_ERROR" — unhandled exception
   code?:
     | 'BRIDGE_OFFLINE'
@@ -248,6 +298,8 @@ export interface SfdtErrorResponse {
     | 'REQUEST_INVALID'
     | 'NOT_IMPLEMENTED'
     | 'NOT_FOUND'
+    | 'ORG_MISMATCH'
+    | 'ORG_UNVERIFIED'
     | 'INTERNAL_ERROR';
 }
 
@@ -327,6 +379,23 @@ export function negotiateProtocolVersion(
     };
   }
   return { ok: true, severity: 'ok' };
+}
+
+/**
+ * Does a bridge that reports this protocol version verify `orgId` on deploy
+ * and rollback? False for anything older than ORG_CHECK_MIN_PROTOCOL and for
+ * a version that is missing or unreadable: when in doubt the client must not
+ * send a request that could change the wrong org.
+ */
+export function bridgeChecksOrg(serverVersion: string | undefined): boolean {
+  const parse = (v: string | undefined): [number, number] | null => {
+    const m = /^(\d+)\.(\d+)(?:\..*)?$/.exec(v ?? '');
+    return m ? [Number(m[1]), Number(m[2])] : null;
+  };
+  const server = parse(serverVersion);
+  const min = parse(ORG_CHECK_MIN_PROTOCOL);
+  if (!server || !min) return false;
+  return server[0] > min[0] || (server[0] === min[0] && server[1] >= min[1]);
 }
 
 export interface VersionResponseData {
@@ -482,6 +551,29 @@ export function isValidOrgAlias(v: unknown): v is string {
   );
 }
 
+// A Salesforce org id: key prefix 00D, 15 characters, or 18 with the
+// case-safety suffix. `Organization.Id` over REST and `sf org display` both
+// give the 18-character form; the 15-character form is what Setup shows.
+export const ORG_ID_RE = /^00D[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?$/;
+export function isValidOrgId(v: unknown): v is string {
+  return typeof v === 'string' && ORG_ID_RE.test(v);
+}
+
+/**
+ * Do two org ids name the same org? Compares the 15-character id (the three
+ * extra characters of the 18-character form are derived from it), case
+ * sensitively. Anything that is not an org id matches nothing, so a missing
+ * value on both sides is never a match.
+ */
+export function sameOrgId(a: unknown, b: unknown): boolean {
+  return isValidOrgId(a) && isValidOrgId(b) && a.slice(0, 15) === b.slice(0, 15);
+}
+
+const ORG_ID_REASON =
+  'must be the 15- or 18-character id of the org open in the browser (00D…). ' +
+  'sfdt checks it against the org it is about to change. ' +
+  'A request without it comes from an older extension: update the sfdt browser extension';
+
 // Salesforce DeveloperName grammar: alphanumerics + underscore, must start
 // with a letter. This is the same regex flow-deploy-runner.js and
 // flow-rollback-runner.js enforce before any `sf` invocation; centralising
@@ -606,6 +698,9 @@ export function validateSfdtRequest(input: unknown): {
           reason: 'must match /^[A-Za-z0-9@][A-Za-z0-9_.\\-@]*$/ if present (first char alphanumeric or @)',
         });
       }
+      if (!isValidOrgId(input.orgId)) {
+        errors.push({ field: 'orgId', reason: ORG_ID_REASON });
+      }
       if (input.validateOnly !== undefined && typeof input.validateOnly !== 'boolean') {
         errors.push({ field: 'validateOnly', reason: 'must be a boolean if present' });
       }
@@ -631,6 +726,9 @@ export function validateSfdtRequest(input: unknown): {
           field: 'targetOrg',
           reason: 'must match /^[A-Za-z0-9@][A-Za-z0-9_.\\-@]*$/ if present (first char alphanumeric or @)',
         });
+      }
+      if (!isValidOrgId(input.orgId)) {
+        errors.push({ field: 'orgId', reason: ORG_ID_REASON });
       }
       break;
     }

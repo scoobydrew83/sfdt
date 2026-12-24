@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 vi.mock('execa', () => ({ execa: vi.fn() }));
 
 import { execa } from 'execa';
-import { getOrgId, isSandboxOrg, getOrgUsername, getOrgSession } from '../../src/lib/org-session.js';
+import { getOrgId, getOrgIdentity, isSandboxOrg, getOrgUsername, getOrgSession } from '../../src/lib/org-session.js';
 import { CURRENT_API_VERSION } from '../helpers/current-api-version.js';
 import { sfArgvProblem, sfCommandId, sfFixture, SF_STDERR_WARNING } from '../helpers/sf-flags.js';
 
@@ -16,6 +16,25 @@ describe('org-session accessors', () => {
     vi.mocked(execa).mockResolvedValue(display({ id: '00D000000000001AAA', accessToken: 'x' }));
     await expect(getOrgId('prod')).resolves.toBe('00D000000000001AAA');
     expect(execa).toHaveBeenCalledWith('sf', ['org', 'display', '--target-org', 'prod', '--json']);
+  });
+
+  it('U151: getOrgIdentity returns the id and the username from ONE sf org display, and no token', async () => {
+    vi.mocked(execa).mockResolvedValue(
+      display({ id: '00D000000000001AAA', username: 'user@example.invalid', accessToken: 'x', instanceUrl: 'https://example.invalid' }),
+    );
+    await expect(getOrgIdentity('prod')).resolves.toEqual({ id: '00D000000000001AAA', username: 'user@example.invalid' });
+    expect(execa).toHaveBeenCalledTimes(1);
+    expect(execa).toHaveBeenCalledWith('sf', ['org', 'display', '--target-org', 'prod', '--json']);
+  });
+
+  it('U151: getOrgIdentity never throws — a failed lookup is null, a missing field is null', async () => {
+    vi.mocked(execa).mockRejectedValue(Object.assign(new Error('boom'), { stdout: '{"message":"No authorization"}' }));
+    await expect(getOrgIdentity('prod')).resolves.toBeNull();
+    await expect(getOrgIdentity(undefined)).resolves.toBeNull();
+    vi.mocked(execa).mockResolvedValue(display({ id: '00D000000000001AAA' }));
+    await expect(getOrgIdentity('prod')).resolves.toEqual({ id: '00D000000000001AAA', username: null });
+    vi.mocked(execa).mockResolvedValue(display({ username: 7, id: '' }));
+    await expect(getOrgIdentity('prod')).resolves.toEqual({ id: null, username: null });
   });
 
   it('getOrgId never throws — a failed lookup is null', async () => {

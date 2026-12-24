@@ -11,6 +11,9 @@ import { compareOrgReleases, releaseMismatchWarning } from '../lib/org-release.j
 // Metadata commonly changed directly in an upstream org (e.g. admins in prod)
 // that teams want to "retrofit" back into source control / lower orgs. Override
 // with --metadata. Kept modest to bound the retrieve.
+// How many reasons of failed retrieve batches are printed; --json carries all of them.
+const MAX_REASONS_SHOWN = 10;
+
 const DEFAULT_RETROFIT_TYPES = [
   'CustomField',
   'ValidationRule',
@@ -67,9 +70,12 @@ async function runRetrofit(options) {
     const spinner = jsonMode ? null : ora(`Retrieving ${metadataTypes.length} type(s) from ${source}…`).start();
     let retrieved = 0;
     let total = 0;
+    // Why batches of the retrieve failed, in the words of the retrieve.
+    let retrieveErrors = [];
     try {
       const inventory = await fetchOrgInventory(source, config, { metadataTypes });
       const res = await parallelRetrieve(inventory, config, {
+        targetOrg: source,
         cwd: projectRoot,
         onProgress: ({ retrieved: r, total: t }) => {
           if (spinner) spinner.text = `Retrieving from ${source}… ${r}/${t}`;
@@ -77,23 +83,32 @@ async function runRetrofit(options) {
       });
       retrieved = res.retrieved;
       total = res.total;
-      const errCount = res.errors?.length ?? 0;
+      retrieveErrors = (res.errors ?? []).map((e) => String(e?.error ?? e));
+      const errCount = retrieveErrors.length;
       spinner?.succeed(`Retrieved ${retrieved}/${total} component(s) from ${source}${errCount ? ` (${errCount} batch error(s))` : ''}`);
+      if (errCount > 0 && !jsonMode) {
+        print.warning(`${errCount} batch(es) had errors:`);
+        retrieveErrors.slice(0, MAX_REASONS_SHOWN).forEach((reason) => print.warning(`  ${reason}`));
+        if (errCount > MAX_REASONS_SHOWN) print.warning(`  … +${errCount - MAX_REASONS_SHOWN} more (all of them with --json)`);
+      }
     } catch (err) {
       spinner?.fail('Retrieve failed');
       throw err;
     }
 
+    // With --json, the reasons go with every result that follows a retrieve.
+    const failed = retrieveErrors.length > 0 ? { retrieveErrors } : {};
+
     const changed = await gitChangedFiles(projectRoot);
     if (changed.length === 0) {
-      if (jsonMode) process.stdout.write(JSON.stringify({ ok: true, retrieved, changed: 0, deployed: false }) + '\n');
+      if (jsonMode) process.stdout.write(JSON.stringify({ ok: true, retrieved, changed: 0, deployed: false, ...failed }) + '\n');
       else print.success('Nothing to retrofit — source matches local source.');
       return;
     }
     if (!jsonMode) print.info(`${changed.length} changed file(s) after retrieve.`);
 
     if (!willCommit) {
-      if (jsonMode) process.stdout.write(JSON.stringify({ ok: true, retrieved, changed: changed.length, committed: false, deployed: false }) + '\n');
+      if (jsonMode) process.stdout.write(JSON.stringify({ ok: true, retrieved, changed: changed.length, committed: false, deployed: false, ...failed }) + '\n');
       else print.info('Review the changes, then commit and deploy manually (--no-commit).');
       return;
     }
@@ -107,7 +122,7 @@ async function runRetrofit(options) {
     if (!jsonMode) print.success(`Committed retrofit: ${msg}`);
 
     if (!willDeploy) {
-      if (jsonMode) process.stdout.write(JSON.stringify({ ok: true, retrieved, changed: changed.length, committed: true, deployed: false }) + '\n');
+      if (jsonMode) process.stdout.write(JSON.stringify({ ok: true, retrieved, changed: changed.length, committed: true, deployed: false, ...failed }) + '\n');
       else print.info('Committed; skipping deploy (--no-deploy).');
       return;
     }
@@ -132,7 +147,7 @@ async function runRetrofit(options) {
       agent: jsonMode,
     });
 
-    if (jsonMode) process.stdout.write(JSON.stringify({ ok: true, retrieved, changed: changed.length, committed: true, deployed: true, validateOnly: !options.execute, releaseMismatch: releaseCmp?.differ === true }) + '\n');
+    if (jsonMode) process.stdout.write(JSON.stringify({ ok: true, retrieved, changed: changed.length, committed: true, deployed: true, validateOnly: !options.execute, releaseMismatch: releaseCmp?.differ === true, ...failed }) + '\n');
   } catch (err) {
     if (jsonMode) process.stdout.write(JSON.stringify({ ok: false, error: err.message }) + '\n');
     else print.error(`Retrofit failed: ${err.message}`);

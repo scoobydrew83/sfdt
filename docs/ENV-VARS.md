@@ -14,7 +14,7 @@
 | `SFDT_API_VERSION` | `config.sourceApiVersion` (default: the newest API-version registry version that is GA today, from `src/lib/api-version-default.js`; a script run outside the CLI gets the same value from `scripts/lib/api-version.sh`) |
 | `SFDT_COVERAGE_THRESHOLD` | `config.deployment.coverageThreshold` (default: `75`) |
 | `SFDT_LOG_DIR` | `config.logDir` (optional; scripts fall back to `${SFDT_PROJECT_ROOT}/logs`) |
-| `SFDT_TARGET_ORG` | Set by `gui-server.js` when running drift/preflight from the GUI; overrides `SFDT_DEFAULT_ORG` for that run |
+| `SFDT_TARGET_ORG` | The org named for this run; scripts read it ahead of `SFDT_DEFAULT_ORG`. Set from `--org` by `sfdt deploy` (standard and `--source-dir` paths; left as exported when `--org` is absent), `sfdt rollback`, `sfdt smoke` and `sfdt drift`, from `targetOrg` by the MCP deploy tools, and by `gui-server.js` when running drift/preflight from the GUI. When it is set, `deployment-assistant.sh` does not ask which org to use |
 | `SFDT_BACKUP_BEFORE_ROLLBACK` | `config.deployment.backupBeforeRollback` (default: `true`) |
 | `SFDT_PREFLIGHT_ENFORCE_TESTS` | `"true"` when `config.deployment.preflight.enforceTests` is set; gates Apex test check in preflight |
 | `SFDT_PREFLIGHT_ENFORCE_BRANCH` | `"true"` when `config.deployment.preflight.enforceBranchNaming` is set; promotes branch WARN to FAIL |

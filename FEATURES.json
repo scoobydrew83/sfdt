@@ -51,8 +51,8 @@
         "U150: npx vitest run -t \"U150:\" runs at least one test and passes",
         "U151: npx vitest run -t \"U151:\" runs at least one test and passes"
       ],
-      "passes": false,
-      "evidence": ""
+      "passes": true,
+      "evidence": "2026-12-23, branch claude/build-n2-named-org, verified at 03685ff (verify round 14, independent verifier, pass; develop a8361d5 merged). Titled tests on the branch: U003 8 passed, U015 30 passed, U115 177 passed, U116 58 passed, U041 4 passed, U150 21 passed, U151 99 passed; each fails or cannot load on develop. npm test 9355 passed, 3 skipped; npm run test:vscode 290 passed; npm run lint exit 0; npm run check:all-contracts exit 0; npm run build:plugin exit 0. Live org checks (scratch orgs at API 68.0, Salesforce CLI 2.161.16): five runs from 2026-12-21 to 2026-12-23 covered deploy, pull, retrofit, backup, dashboard and bridge against two orgs; a sixth on 2026-12-23 at 49d2cb6 covered components that share one file: 12 of 12 labels and 11 of 11 workflow parts and rules arrived, and every retrieve named the org. That run also met two faults that develop has too: the shared tracking store failing side-by-side retrieves (#122, one of four retrofit runs) and a retrofit overwriting an uncommitted label edit (own issue). Not run: the Chrome extension side in a browser, a production org or sandbox, Windows and macOS."
     },
     {
       "id": "F-N3",

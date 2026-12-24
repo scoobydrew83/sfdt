@@ -18,6 +18,37 @@ All notable changes to `@sfdt/extension` are documented here. Format follows [Ke
 
 - **Flow Scanner and Run Health Check** also flag unused resources, elements that cannot be reached from the start, loops with no next-value connector, External Services callouts on the path a trigger runs at once, and wait elements in triggered flows; flows with these issues score lower.
 
+### Fixed
+
+- **Trigger Conflicts: Activate and Deactivate change the org you are looking at, or nothing.**
+  The request named a flow and a version and no org, so sfdt changed the flow in whatever org its
+  project pointed at, which could be production while the tab showed a sandbox. The request now
+  carries the id of the org open in the tab, and sfdt refuses it when its target org is a
+  different org; the row shows "Failed" with the reason and the flow keeps its state. Nothing is
+  sent when the tab's org id cannot be read. **Deactivate asks for confirmation** before anything
+  is sent. A failed action no longer shows "Inactive" beside a flow that is still active.
+- **Deploy or Rollback (Flow Builder) is bound to the org in the tab** in the same way: the
+  request carries the browser org's id and sfdt refuses it for any other org.
+- **These four requests reach only a bridge that checks the org.** A CLI older than bridge
+  protocol 1.5 ignores the org id, so the extension must not send to one. The bridge client asks
+  the localhost bridge for its protocol version on the address the request goes to, before every
+  such request, and sends only to 1.5 or later; it sends once, to localhost only, never to the
+  native messaging host, whatever the transport setting. A version learned any other way (the
+  background ping, the native host, an earlier request) is not used, so an older `sfdt ui`
+  started on the same port is refused on the next click. When `sfdt ui` does not answer, the
+  message no longer suggests installing the native messaging host, which cannot run these
+  actions, and a bridge on another major protocol version is reported as that, not as "not
+  running".
+- **Bridge protocol `1.4` → `1.5`**: `deploy` and `rollback` requests carry a required `orgId`;
+  new error codes `ORG_MISMATCH` and `ORG_UNVERIFIED`.
+
+Deploy, Rollback, Activate and Deactivate need `@sfdt/cli` with bridge protocol 1.5 or later
+(the release that carries this change). With an older CLI the extension sends none of them and
+says to update the CLI; every other bridge feature keeps working. The four need `sfdt ui` on
+localhost: with **Preferred transport** set to "Native messaging host only" they are
+refused with a message to switch to Auto or Localhost (the native host never ran them; before,
+the click ended in "not available").
+
 ## [0.18.0] - 2026-12-21
 
 Works with `@sfdt/cli` 0.27.0 or later; the bridge protocol is unchanged. The Drift Check tool

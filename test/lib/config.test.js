@@ -171,6 +171,44 @@ describe('loadConfig', () => {
   });
 });
 
+describe('loadConfig: settings it refused', () => {
+  const load = async (config) => {
+    setupFs({ existing: [SFDX_PATH, `${PROJECT}/.sfdt`, CONFIG_PATH], json: { [CONFIG_PATH]: config } });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const loaded = await loadConfig(PROJECT);
+    return { loaded, warned: warn.mock.calls.map(([text]) => String(text)).join('\n') };
+  };
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('U116: a refused setting is dropped, warned about, and recorded by name on the loaded config', async () => {
+    vi.stubEnv('SFDT_ALLOW_UNSAFE_CONFIG', '');
+    const { loaded, warned } = await load({ ...VALID_CONFIG, monitoring: { backupDir: '../outside' }, manifestDir: '/tmp/elsewhere' });
+
+    expect(loaded.monitoring?.backupDir).toBeUndefined();
+    expect(loaded.manifestDir).toBeUndefined();
+    expect(warned).toMatch(/Refused 2 settings/);
+    expect([...loaded._refusedSettings].sort()).toEqual(['manifestDir', 'monitoring.backupDir']);
+    // The name only: the refused value is not kept on the config.
+    expect(JSON.stringify(loaded._refusedSettings)).not.toContain('outside');
+  });
+
+  it('U116: nothing is recorded when nothing is refused', async () => {
+    vi.stubEnv('SFDT_ALLOW_UNSAFE_CONFIG', '');
+    const { loaded, warned } = await load({ ...VALID_CONFIG, monitoring: { backupDir: 'backups' } });
+    expect(loaded.monitoring.backupDir).toBe('backups');
+    expect(loaded._refusedSettings).toBeUndefined();
+    expect(warned).not.toMatch(/Refused/);
+  });
+
+  it('U116: with SFDT_ALLOW_UNSAFE_CONFIG=1 the setting loads as before and nothing is recorded', async () => {
+    vi.stubEnv('SFDT_ALLOW_UNSAFE_CONFIG', '1');
+    const { loaded, warned } = await load({ ...VALID_CONFIG, monitoring: { backupDir: '../outside' } });
+    expect(loaded.monitoring.backupDir).toBe('../outside');
+    expect(loaded._refusedSettings).toBeUndefined();
+    expect(warned).not.toMatch(/Refused/);
+  });
+});
+
 describe('validateConfig', () => {
   it('accepts a minimal valid config', () => {
     expect(() => validateConfig(VALID_CONFIG)).not.toThrow();

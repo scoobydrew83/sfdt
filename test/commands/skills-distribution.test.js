@@ -120,7 +120,7 @@ describe('sf-test, sf-pmd-scan and sf-flow-review skills (thin-wrap)', () => {
 describe('sf-org-audit skill', () => {
   const text = read('skills/sf-org-audit/SKILL.md');
 
-  it('U121: the fast path names every current audit and monitor check and holds back monitor backup', async () => {
+  it('U121: the fast path names every current audit and monitor check, and monitor backup as a copy to run on request', async () => {
     const { CHECK_IDS: auditChecks } = await import('../../src/lib/audit-runner.js');
     const { CHECK_IDS: monitorChecks } = await import('../../src/lib/monitor-runner.js');
     const fast = section(text, 'Fast path — native sfdt commands');
@@ -128,10 +128,13 @@ describe('sf-org-audit skill', () => {
     for (const id of [...auditChecks, ...monitorChecks]) {
       expect(fast, `fast path names "${id}"`).toContain(`\`${id}\``);
     }
-    // Held back until its retrieve is fixed: not offered as a command to run.
-    expect(fast).not.toMatch(/^sfdt monitor backup/m);
-    expect(fast).not.toContain('--backup --');
-    expect(fast).toMatch(/monitor backup.*(held back|not yet)/i);
+    // The backup is described, but it is not one of the commands the audit runs.
+    const prose = fast.replace(/\s+/g, ' ');
+    expect(prose).toContain('`sfdt monitor backup --org <alias>` retrieves the metadata the org lists');
+    expect(prose).toContain('It is not one of the checks of this audit: run it when the user wants a copy.');
+    expect(prose).toMatch(/reports `warn`[^.]*could not confirm every component/);
+    expect(prose).not.toMatch(/held back|not yet|do not rely|until its metadata retrieve is fixed|full metadata backup/i);
+    expect(fast.match(/```bash\n([\s\S]*?)```/)[1]).not.toContain('backup');
   });
 
   it('U120: phases 2, 3 and 5 run Code Analyzer (or sfdt quality) and keep grep only as the fallback without Java or Python', () => {

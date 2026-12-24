@@ -810,6 +810,42 @@ offer_pr_creation() {
 # --- Deployment Functions ---
 
 select_target_org() {
+    # An org named up front (sfdt deploy --org, or an exported SFDT_TARGET_ORG)
+    # is used as given: no menu, and no silent switch to another org. It still
+    # goes through the connection and production checks below.
+    if [ -n "${SFDT_TARGET_ORG:-}" ]; then
+        TARGET_ORG="$SFDT_TARGET_ORG"
+        print_step "Using the target org named for this run: $TARGET_ORG"
+    else
+        prompt_for_target_org
+    fi
+
+    if [ -z "$TARGET_ORG" ]; then
+        print_error "Target org cannot be empty"
+        exit 1
+    fi
+
+    # Verify org exists and is authenticated
+    if ! sf org display --target-org "$TARGET_ORG" &> /dev/null; then
+        print_error "Cannot connect to org: $TARGET_ORG"
+        print_warning "Please authenticate with: sf org login web --alias $TARGET_ORG"
+        exit 1
+    fi
+
+    print_success "Connected to org: $TARGET_ORG"
+
+    # Detect if production
+    if detect_production "$TARGET_ORG"; then
+        IS_PRODUCTION=true
+        echo -e "${RED}${BOLD}⚠️  WARNING: This is a PRODUCTION org!${NC}"
+    else
+        IS_PRODUCTION=false
+        print_success "This is a sandbox org"
+    fi
+}
+
+# Ask which authorized org to deploy to (menu, or manual entry). Sets TARGET_ORG.
+prompt_for_target_org() {
     print_step "Retrieving authorized orgs..."
 
     # Check if jq is installed
@@ -862,29 +898,6 @@ select_target_org() {
                 done
             fi
         fi
-    fi
-
-    if [ -z "$TARGET_ORG" ]; then
-        print_error "Target org cannot be empty"
-        exit 1
-    fi
-
-    # Verify org exists and is authenticated
-    if ! sf org display --target-org "$TARGET_ORG" &> /dev/null; then
-        print_error "Cannot connect to org: $TARGET_ORG"
-        print_warning "Please authenticate with: sf org login web --alias $TARGET_ORG"
-        exit 1
-    fi
-
-    print_success "Connected to org: $TARGET_ORG"
-
-    # Detect if production
-    if detect_production "$TARGET_ORG"; then
-        IS_PRODUCTION=true
-        echo -e "${RED}${BOLD}⚠️  WARNING: This is a PRODUCTION org!${NC}"
-    else
-        IS_PRODUCTION=false
-        print_success "This is a sandbox org"
     fi
 }
 

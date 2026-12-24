@@ -195,6 +195,40 @@ describe('POST /api/pull — delta mode', () => {
     expect(events.at(-1)).toMatchObject({ type: 'result', exitCode: 0, retrieved: 1 });
   });
 
+  it('U015: the dashboard delta pull hands the chosen org to the batched retrieve', async () => {
+    fetchOrgInventory.mockResolvedValue(new Map([['ApexClass', new Map([['Foo', { a: 1 }]])]]));
+    getDelta.mockReturnValue(new Map([['ApexClass', new Set(['Foo'])]]));
+    parallelRetrieve.mockResolvedValue({ retrieved: 1, successfulMembers: ['ApexClass:Foo'], errors: [] });
+
+    await request(app)
+      .post('/api/pull')
+      .set('X-SFDT-CSRF', csrf)
+      .send({ mode: 'delta', targetOrg: 'named-org' });
+
+    // The inventory and the retrieve must name the same org.
+    expect(fetchOrgInventory.mock.calls[0][0]).toBe('named-org');
+    expect(parallelRetrieve.mock.calls[0][2]).toMatchObject({ targetOrg: 'named-org' });
+  });
+
+  it('U015: the dashboard delta pull shows why batches failed', async () => {
+    fetchOrgInventory.mockResolvedValue(new Map([['ApexClass', new Map([['Foo', {}], ['Bar', {}]])]]));
+    getDelta.mockReturnValue(new Map([['ApexClass', new Set(['Foo', 'Bar'])]]));
+    parallelRetrieve.mockResolvedValue({
+      retrieved: 1,
+      successfulMembers: ['ApexClass:Foo'],
+      errors: [{ batch: ['ApexClass:Bar'], error: 'Retried once on its own and failed again: isomorphic-git error: Invalid checksum in GitIndex buffer' }],
+    });
+
+    const res = await request(app).post('/api/pull').set('X-SFDT-CSRF', csrf).send({ mode: 'delta', targetOrg: 'dev' });
+
+    const events = collectSse(res.text);
+    const lines = events.filter((e) => e.type === 'log').map((e) => e.line);
+    expect(lines).toContain('1 batch(es) had errors:');
+    expect(lines).toContain('  Retried once on its own and failed again: isomorphic-git error: Invalid checksum in GitIndex buffer');
+    // The reasons come before the result, which still says the pull failed.
+    expect(events.at(-1)).toMatchObject({ type: 'result', exitCode: 1, retrieved: 1 });
+  });
+
   it('U016: the dashboard delta pull prunes the cache only against the full org inventory', async () => {
     const fresh = new Map([['ApexClass', new Map([['Foo', '2026-04-10T00:00:00.000Z'], ['Bar', '2026-04-01T00:00:00.000Z']])]]);
     fetchOrgInventory.mockResolvedValue(fresh);

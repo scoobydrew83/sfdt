@@ -2830,7 +2830,7 @@
               "name": "backup",
               "required": false,
               "default": null,
-              "description": "Also run a full metadata backup"
+              "description": "Also back up the metadata the org lists (see \"monitor backup\")"
             },
             {
               "flags": "--json",
@@ -3107,7 +3107,7 @@
             "monitor",
             "backup"
           ],
-          "description": "Retrieve a full metadata backup into the configured backup directory",
+          "description": "Back up the metadata the org lists into the configured backup directory; the result says what is missing or partial",
           "aliases": [],
           "hidden": false,
           "arguments": [],

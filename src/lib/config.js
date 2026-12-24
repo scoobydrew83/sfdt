@@ -278,6 +278,10 @@ export async function loadConfig(startDir) {
   const { config: safe, refused } = sanitizeUntrustedConfig(merged);
   if (refused.length > 0) {
     console.warn(formatRefusals(refused, configPath));
+    // Which settings were dropped, by name only (the values are in the warning
+    // above). Most commands carry on with the default; one for which the default
+    // is not what was asked for (a backup into another folder) reads this and stops.
+    safe._refusedSettings = refused.map((r) => r.path);
   }
 
   return safe;

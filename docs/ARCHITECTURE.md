@@ -179,12 +179,48 @@ deploys). Two transports serve one contract:
    extension is written against a single `SfdtRequest`/`SfdtResponse` contract regardless of
    transport.
 
-The contract is versioned (`protocolVersion`, currently 1.3 — see
+The contract is versioned (`protocolVersion`, currently 1.5 — see
 `generated/bridge-contract.json` for the authoritative kind list). Each kind declares
 `mutating` and `nativeHost`. **The native host is read-only by design**: mutating kinds
 (`deploy`, `rollback`) and `ai` are bridge-only (`nativeHost: false`) — a Chrome-launched
 process with no visible terminal must never deploy or invoke a paid AI backend; those flows
 require the user to have deliberately started `sfdt ui`.
+
+**Mutating kinds are bound to the browser's org.** A deploy or a flow activation starts with a
+click in a browser tab signed in to one org, while the bridge runs `sf` against the project's
+target org (`targetOrg` of the request, else `defaultOrg`). Since protocol 1.5 a `deploy` or
+`rollback` request must carry `orgId`, the browser's `Organization.Id`. The runner
+(`src/lib/bridge/org-guard.js`) reads the id of the org behind its target alias with
+`sf org display` and stops before any other `sf` call unless the two are the same org:
+`ORG_MISMATCH` when they differ, `ORG_UNVERIFIED` when the target org's id cannot be read. The
+same `sf org display` call returns the username the alias is signed in as, and every later `sf`
+call of that request names that username (`--target-org <username>`), not the alias: an alias
+re-pointed between the check and the action does not move the action to another org. (One case is
+left: the Salesforce CLI reads a `--target-org` value as an alias first, so an alias spelled exactly
+like that username would be followed.) If no usable username comes back, the request is refused
+(`ORG_UNVERIFIED`).
+
+Each side fails closed on what it can know. The bridge: the validator rejects a `deploy` or
+`rollback` without `orgId`, so an extension older than 1.5 cannot change an org through it. The
+extension: a bridge older than 1.5 ignores `orgId` and cannot defend itself, so the request must
+never reach one. That is enforced in the bridge client itself (`sendOrgBound` in
+`extension/lib/sfdt-bridge.ts`), for every caller and every transport setting:
+
+- the two kinds (`ORG_BOUND_KINDS` in the contract) go to the localhost bridge only, never to the
+  native host; with the transport set to `native` nothing is sent
+- before each request the client pings the URL the request will go to
+  (`POST /api/bridge/exchange`, same token) and sends only when the answer is protocol 1.5 or later.
+  No other source of a version counts: not the service worker's `GET /api/bridge/ping`
+  (`getServerInfo`, which falls back to the native host), not `discover()`, not an earlier request.
+  The version is never cached, so an older `sfdt ui` started on the same port is refused on the
+  next click
+- one attempt: no retry and no fallback to another transport
+- `extension/lib/bridge-org.ts` reads the browser's `Organization.Id` and sends nothing when it
+  cannot
+
+Not closed: a bridge replaced by an older one between that ping and the request, two HTTP
+requests apart. A bridge older than 1.5 rejects nothing it does not know, so the client cannot
+close it.
 
 Auth: the bridge token is a user-global secret in `~/.sfdt/bridge-token` (created lazily,
 chmod 0600), pasted once into the extension's options page. It is a bearer token rather than the
@@ -413,7 +449,7 @@ Publishing is **CI-first** (`.github/workflows/ci.yml`); humans merge, CI ships:
 | Boundary | Control |
 |----------|---------|
 | GUI server | Binds localhost only; launch-token → CSRF-token handshake; origin guard; rate limits; constant-time token compares |
-| HTTP bridge | User-global bearer token (`~/.sfdt/bridge-token`, 0600); anchored-regex origin allowlist (Salesforce domains + `chrome-extension://`); payload validation + size caps before parsing |
+| HTTP bridge | User-global bearer token (`~/.sfdt/bridge-token`, 0600); anchored-regex origin allowlist (Salesforce domains + `chrome-extension://`); payload validation + size caps before parsing; `deploy` and `rollback` run only when the bridge's target org is the org open in the browser (`orgId`, §7) |
 | Native host | **Read-only** — mutating kinds and `ai` are `nativeHost: false` in the contract; project access only via the explicit install-host pointer file |
 | GitHub Action | `args-json` input is spawned **with no shell** (a JSON argv array); the legacy `command` string is restricted to shell-neutral characters unless `allow-shell-command: true` is explicitly set |
 | MCP | Every mutating tool requires `confirmExecution: true`; enforced by tests, not convention. Path-shaped arguments (`file`, `manifest`, data-set `set`) are contained by `src/lib/safe-path.js` — the model supplies them, so the confirm gate is not the control |

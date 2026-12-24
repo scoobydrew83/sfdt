@@ -4,6 +4,9 @@
 //   localhost → HTTP only
 //   native    → native messaging host only
 //   auto      → race both, fastest success wins (1s timeout)
+//
+// One exception to all three: a request that changes an org (deploy,
+// rollback) takes a single path, whatever the setting — see sendOrgBound.
 
 import type {
   SfdtRequest,
@@ -12,7 +15,13 @@ import type {
   PingResponseData,
   ProtocolNegotiation,
 } from '@sfdt/flow-core/bridge-contract';
-import { negotiateProtocolVersion } from '@sfdt/flow-core/bridge-contract';
+import {
+  ORG_CHECK_MIN_PROTOCOL,
+  bridgeChecksOrg,
+  isOrgBoundKind,
+  isValidOrgId,
+  negotiateProtocolVersion,
+} from '@sfdt/flow-core/bridge-contract';
 import type { BridgeFailureCategory } from './telemetry.js';
 
 const DEFAULT_TIMEOUT_MS = 8000;
@@ -135,6 +144,11 @@ export interface BridgeClient {
    * exempt so diagnostics still flow. Idempotent (read-only) kinds are
    * retried once after a short delay on a transport failure; mutating
    * kinds are never retried.
+   *
+   * A deploy or rollback goes to the localhost bridge only, and only after
+   * that bridge has answered a ping on the same endpoint with a protocol
+   * version that checks `orgId`. Otherwise nothing is sent and an error
+   * response comes back (ORG_UNVERIFIED, BRIDGE_OFFLINE, …).
    */
   send<R extends SfdtRequest>(request: R, options?: BridgeCallOptions): Promise<SfdtResponse>;
 
@@ -358,11 +372,94 @@ export function createBridgeClient(options: BridgeOptions): BridgeClient {
     return sendOverNative(request, requestTimeoutMs);
   }
 
+  // A deploy or rollback changes an org. The bridge acts on its own target org
+  // and, from protocol 1.5 on, refuses when that is not the org the request
+  // names in `orgId`. An older bridge ignores the field and acts anyway, so the
+  // request must never reach one. The only thing that can say which bridge
+  // will receive it is that bridge:
+  //
+  //   1. Localhost only. The native host does not run these kinds, and with
+  //      the transport set to "native" nothing is sent at all.
+  //   2. A ping to the very URL the request goes to, with the same token,
+  //      immediately before it. Its answer decides. Nothing else does: not the
+  //      service worker's ping (getServerInfo — another route, which falls
+  //      back to the native host), not discover(), not an earlier request.
+  //      The version is read for every request and never kept, so restarting
+  //      an older `sfdt ui` is noticed on the next click.
+  //   3. One attempt: no retry, no second transport.
+  //
+  // What this cannot close: the bridge being replaced by an older one between
+  // the ping and the request, two HTTP requests apart.
+  async function sendOrgBound(
+    request: SfdtRequest,
+    requestTimeoutMs: number,
+  ): Promise<{ response: SfdtResponse; category?: BridgeFailureCategory }> {
+    const refuse = (error: string, code: NonNullable<SfdtErrorResponse['code']>): SfdtErrorResponse => ({
+      ok: false,
+      requestId: request.requestId,
+      error,
+      code,
+    });
+
+    if (!isValidOrgId((request as { orgId?: unknown }).orgId)) {
+      return {
+        response: refuse(
+          `A ${request.kind} request needs the id of the org open in the browser, so that sfdt can check it would ` +
+            'change the same org. Nothing was sent.',
+          'ORG_UNVERIFIED',
+        ),
+      };
+    }
+    if (preferredTransport === 'native') {
+      return {
+        response: refuse(
+          `The bridge transport is set to the native host, which does not run ${request.kind} requests. ` +
+            'They go only to `sfdt ui` on localhost, where sfdt checks which org it would change. Nothing was sent. ' +
+            'Set "Preferred transport" to Auto or Localhost in the extension options and start `sfdt ui` in your Salesforce project.',
+          'ORG_UNVERIFIED',
+        ),
+      };
+    }
+
+    // A ping answers at once; it never gets the long timeout of the request it
+    // precedes, and a caller's shorter timeout bounds it too.
+    const ping = await sendOverLocalhost(
+      { requestId: makeRequestId(), kind: 'ping' } as SfdtRequest,
+      Math.min(timeoutMs, requestTimeoutMs),
+    );
+    if (!ping.ok) {
+      // Offline, wrong token, wrong origin: the bridge's own answer, under
+      // this request's id. No native fallback, in auto either.
+      return { response: { ...(ping as SfdtErrorResponse), requestId: request.requestId } };
+    }
+    const { protocolVersion } = getBridgeData<PingResponseData>(ping);
+    const negotiation = negotiateProtocolVersion(protocolVersion);
+    if (!negotiation.ok) {
+      return {
+        response: refuse(`Bridge protocol negotiation failed: ${negotiation.message}`, 'BRIDGE_OFFLINE'),
+        category: 'protocol',
+      };
+    }
+    if (!bridgeChecksOrg(protocolVersion)) {
+      return {
+        response: refuse(
+          `This sfdt CLI (bridge protocol ${protocolVersion ?? 'unknown'}) does not check which org it changes; ` +
+            `that needs protocol ${ORG_CHECK_MIN_PROTOCOL} or later. Nothing was sent. ` +
+            'Update the sfdt CLI, restart `sfdt ui` and try again.',
+          'ORG_UNVERIFIED',
+        ),
+      };
+    }
+
+    return { response: await sendOverLocalhost(request, requestTimeoutMs) };
+  }
+
   async function send(
     request: SfdtRequest,
     callOptions?: BridgeCallOptions,
   ): Promise<SfdtResponse> {
-    // Major protocol mismatch → refuse non-diagnostic traffic.
+    // Major protocol mismatch → refuse non-diagnostic traffic. A remembered
+    // negotiation only ever refuses; it never lets a request through.
     if (
       cachedNegotiation &&
       !cachedNegotiation.ok &&
@@ -379,6 +476,11 @@ export function createBridgeClient(options: BridgeOptions): BridgeClient {
     }
 
     const requestTimeoutMs = callOptions?.timeoutMs ?? timeoutMs;
+    if (isOrgBoundKind(request.kind)) {
+      const { response, category } = await sendOrgBound(request, requestTimeoutMs);
+      if (!response.ok) emitFailure(request.kind, category ?? categorizeFailure(response as SfdtErrorResponse));
+      return response;
+    }
     const final = await sendWithRetry(request, requestTimeoutMs);
     // One failure event per logical send(), emitted after the retry (if any)
     // resolved — never one per attempt.

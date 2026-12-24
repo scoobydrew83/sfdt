@@ -114,12 +114,24 @@ function writeEnvelope(envelope) {
  * composes in sf-native pipelines: `{ status, result, warnings }` where
  * `status` is the numeric exit code (0 for success).
  *
+ * A command that ran to its end and has a result to show, but whose outcome is
+ * a failure (it will exit non-zero), passes that exit code as `exitCode`: the
+ * envelope then carries it as `status` beside the result, and the process exit
+ * code is set to it, so the two cannot disagree. This is what `sf` itself
+ * prints for such a command (`sf project deploy start --json` on a failed
+ * deploy: `{ status: 1, result, warnings }`). A command that could not run at
+ * all throws, and {@link emitJsonError} prints the error envelope.
+ *
  * @param {*} result - The command payload (previously the top-level object).
  * @param {object} [opts]
  * @param {string[]} [opts.warnings=[]] - Non-fatal warnings to surface.
+ * @param {number} [opts.exitCode=0] - The exit code of the command. When not 0
+ *   it is the envelope's `status` and becomes the process exit code.
  */
-export function emitJson(result, { warnings = [] } = {}) {
-  writeEnvelope({ status: 0, result, warnings });
+export function emitJson(result, { warnings = [], exitCode = 0 } = {}) {
+  const status = Number.isInteger(exitCode) ? exitCode : 0;
+  writeEnvelope({ status, result, warnings });
+  if (status !== 0) process.exitCode = status;
 }
 
 /**

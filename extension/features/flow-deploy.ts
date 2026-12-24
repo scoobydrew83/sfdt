@@ -2,27 +2,11 @@ import type { SfdtResponse } from '@sfdt/flow-core/bridge-contract';
 import { detectContext, CONTEXTS } from '../lib/context-detector.js';
 import type { Feature } from '../lib/feature-registry.js';
 import { getSalesforceApi, type SalesforceApiClient } from '../lib/salesforce-api.js';
-import { loadSettings } from '../lib/settings.js';
-import { createBridgeClient, getBridgeData, LONG_RUNNING_TIMEOUT_MS } from '../lib/sfdt-bridge.js';
+import { callForBrowserOrg, type OrgBoundBridgeFactory } from '../lib/bridge-org.js';
+import { getBridgeData } from '../lib/sfdt-bridge.js';
 import { showToast } from '../ui/toast.js';
 import { presentView } from '../ui/present-view.js';
 import { button } from '../lib/ui-controls.js';
-
-async function dispatchBridge(
-  kind: 'deploy' | 'rollback',
-  payload: Record<string, unknown>,
-): Promise<SfdtResponse> {
-  const settings = await loadSettings();
-  const bridge = createBridgeClient({
-    token: settings.bridge.token,
-    preferredTransport: settings.bridge.preferredTransport,
-    localhostPort: settings.bridge.localhostPort,
-    connectNativeImpl: chrome.runtime?.connectNative?.bind(chrome.runtime),
-  });
-  // Deploys and rollbacks run real `sf` CLI work server-side — give them far
-  // longer than the default request timeout.
-  return bridge.call({ kind, ...payload } as never, { timeoutMs: LONG_RUNNING_TIMEOUT_MS });
-}
 
 function describeBridgeError(response: SfdtResponse): string {
   if (response.ok) return 'OK';
@@ -35,7 +19,16 @@ function describeBridgeError(response: SfdtResponse): string {
     case 'NOT_IMPLEMENTED':
       return 'That bridge action is not available on this version of sfdt — update the CLI and retry.';
     case 'BRIDGE_OFFLINE':
-      return 'sfdt is not running. Start `sfdt ui` or install the native messaging host.';
+      // A bridge on another major protocol version did answer; say that.
+      if (/protocol negotiation failed/i.test(response.error)) return response.error;
+      // These requests go to `sfdt ui` on localhost only (lib/sfdt-bridge.ts):
+      // the native messaging host does not run them, so it is not advice here.
+      return 'sfdt is not running. Start `sfdt ui` in your Salesforce project and try again.';
+    case 'ORG_MISMATCH':
+    case 'ORG_UNVERIFIED':
+      // The org open in this tab is not (or could not be shown to be) the org
+      // sfdt would change. The message names both; nothing was changed.
+      return response.error;
     default:
       return response.error;
   }
@@ -45,6 +38,8 @@ export interface FlowDeployFeatureOptions {
   doc?: Document;
   win?: Window;
   api?: SalesforceApiClient;
+  /** Injected in tests; defaults to the bridge the user's settings point at. */
+  bridgeFactory?: OrgBoundBridgeFactory;
 }
 
 // The Flow Builder URL's `?flowId=` is a Salesforce Id, but the deploy
@@ -74,6 +69,9 @@ export function createFlowDeployFeature(options: FlowDeployFeatureOptions = {}):
   const doc = options.doc ?? document;
   const win = options.win ?? window;
   const api = options.api ?? getSalesforceApi();
+  // Every request goes out with the id of the org this tab is signed in to;
+  // the bridge refuses when its target org is another org (lib/bridge-org.ts).
+  const orgBound = { api, bridgeFactory: options.bridgeFactory };
 
   return {
     manifest: {
@@ -107,7 +105,7 @@ export function createFlowDeployFeature(options: FlowDeployFeatureOptions = {}):
         if (action === 'rollback') {
           // Rollback = deactivate the active version (Tooling PATCH, toVersion=0).
           showToast(`Rolling back ${flowApiName}…`, { doc });
-          const response = await dispatchBridge('rollback', { flowApiName, flowId, toVersion: 0 });
+          const response = await callForBrowserOrg({ kind: 'rollback', flowApiName, flowId, toVersion: 0 }, orgBound);
           if (response.ok) {
             const data = getBridgeData<{ status?: string; summary?: string }>(response);
             showToast(data.summary ?? `Flow "${flowApiName}" deactivated`, { kind: 'success', doc });
@@ -118,7 +116,7 @@ export function createFlowDeployFeature(options: FlowDeployFeatureOptions = {}):
         }
 
         showToast(`Deploying ${flowApiName}…`, { doc });
-        const response = await dispatchBridge('deploy', { flowApiName, flowId });
+        const response = await callForBrowserOrg({ kind: 'deploy', flowApiName, flowId }, orgBound);
         if (response.ok) {
           const data = getBridgeData<{ status: string; summary: string }>(response);
           showToast(data.summary ?? `Deploy ${data.status ?? 'completed'}`, {

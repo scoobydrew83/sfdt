@@ -150,6 +150,47 @@ describe('deploy command', () => {
     );
   });
 
+  it('U003: forwards --org to the deploy script as SFDT_TARGET_ORG on the standard path', async () => {
+    runScript.mockResolvedValue({ exitCode: 0 });
+
+    // config.defaultOrg is 'dev': the script must be told about 'staging'.
+    await createProgram().parseAsync(['node', 'sfdt', 'deploy', '--skip-preflight', '--org', 'staging']);
+
+    expect(runScript).toHaveBeenCalledWith(
+      'core/deployment-assistant.sh',
+      expect.any(Object),
+      expect.objectContaining({ env: expect.objectContaining({ SFDT_TARGET_ORG: 'staging' }) }),
+    );
+  });
+
+  it('U003: forwards --org to the deploy script as SFDT_TARGET_ORG on the --source-dir path', async () => {
+    runScript.mockResolvedValue({ exitCode: 0 });
+
+    await createProgram().parseAsync([
+      'node', 'sfdt', 'deploy', '--skip-preflight', '--org', 'staging', '--source-dir', 'force-app/feature-a',
+    ]);
+
+    const env = runScript.mock.calls[0][2].env;
+    expect(env).toMatchObject({ SFDT_TARGET_ORG: 'staging', SFDT_DEPLOY_SOURCE_DIR: 'force-app/feature-a' });
+  });
+
+  it('U003: the run log names the org given with --org', async () => {
+    runScript.mockResolvedValue({ exitCode: 0, stdout: '' });
+
+    await createProgram().parseAsync(['node', 'sfdt', 'deploy', '--skip-preflight', '--org', 'staging']);
+
+    expect(writeRawLog).toHaveBeenCalledWith(expect.anything(), 'deploy', '', expect.objectContaining({ org: 'staging' }));
+  });
+
+  it('leaves SFDT_TARGET_ORG alone without --org, so an exported value (or the MCP tool) still reaches the script', async () => {
+    runScript.mockResolvedValue({ exitCode: 0 });
+
+    await createProgram().parseAsync(['node', 'sfdt', 'deploy', '--skip-preflight']);
+
+    const callEnv = runScript.mock.calls[0][2]?.env ?? {};
+    expect(callEnv).not.toHaveProperty('SFDT_TARGET_ORG');
+  });
+
   it('does not set SFDT_DEPLOY_SOURCE_DIR when --source-dir is not provided', async () => {
     runScript.mockResolvedValue({ exitCode: 0 });
 

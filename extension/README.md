@@ -128,6 +128,8 @@ In the extension's options page, paste the bridge token from `~/.sfdt/bridge-tok
 
 The bridge speaks a versioned wire protocol (`packages/flow-core/src/bridge-contract.ts`). The extension warns on minor mismatches and refuses to send requests on major mismatches.
 
+**Deploy, Rollback, Activate and Deactivate act on one org only.** The bridge runs against the org the sfdt project points at (`defaultOrg` in `.sfdt/config.json`), which need not be the org open in your browser. The extension sends the id of the org in the current tab with each of these requests, and sfdt refuses the request when its target org is a different org: nothing is deployed or changed, and the message names the target alias and both org ids. To act on the org in the browser, set `defaultOrg` to it and restart `sfdt ui`. This needs `@sfdt/cli` with bridge protocol 1.5 or later; with an older CLI the extension sends none of these four requests and asks you to update. The four go to `sfdt ui` on localhost only: the extension asks the bridge for its protocol version on the same address just before each request, and never sends them to the native messaging host. With **Preferred transport** set to "Native messaging host only", they are refused with a message to switch to Auto or Localhost. Deactivating a flow from Trigger Conflicts asks for confirmation first.
+
 ### Native messaging fallback
 
 If you can't keep `sfdt ui` running, the extension can talk to the CLI through Chrome's native messaging instead:

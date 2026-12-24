@@ -440,6 +440,12 @@ export function registerDeployCommand(program) {
         print.header(`Deploying${options.sourceDir ? ` [${options.sourceDir}]` : ''}${options.dryRun ? ' [dry-run]' : ''}`);
 
         const extraEnv = {};
+        // --org names the org for this run. The deploy script reads it as
+        // SFDT_TARGET_ORG, ahead of defaultOrg (SFDT_DEFAULT_ORG) and, when
+        // interactive, instead of asking. Without --org nothing is set here, so
+        // an SFDT_TARGET_ORG the caller exported (the MCP deploy tools do) still
+        // reaches the script.
+        if (options.org) extraEnv.SFDT_TARGET_ORG = options.org;
         if (options.sourceDir) {
           if (path.isAbsolute(options.sourceDir) || options.sourceDir.includes('..')) {
             throw new Error('--source-dir must be a relative path within the project');

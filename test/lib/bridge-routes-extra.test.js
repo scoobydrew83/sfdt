@@ -129,10 +129,34 @@ beforeEach(() => {
   diffInventoriesSpy.mockReturnValue([]);
 });
 
+// deploy and rollback carry the browser org's id; a placeholder in its shape.
+const ORG_ID = '00D000000000001AAA';
+
 describe('POST /api/bridge/exchange — deploy dispatch', () => {
+  it('U151: hands the browser org id to the deploy runner, which checks it', async () => {
+    vi.mocked(runFlowDeploy).mockResolvedValue({ ok: true, data: {} });
+    await post(app, { requestId: 'd0', kind: 'deploy', flowApiName: 'My_Flow', orgId: ORG_ID });
+    expect(runFlowDeploy).toHaveBeenCalledWith(expect.objectContaining({ orgId: ORG_ID }));
+  });
+
+  it('U151: a deploy without an org id never reaches the runner', async () => {
+    vi.mocked(runFlowDeploy).mockClear();
+    const res = await post(app, { requestId: 'd00', kind: 'deploy', flowApiName: 'My_Flow' });
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('REQUEST_INVALID');
+    expect(res.body.error).toContain('orgId');
+    expect(runFlowDeploy).not.toHaveBeenCalled();
+  });
+
+  it('U151: passes the runner\'s ORG_MISMATCH refusal through with its code', async () => {
+    vi.mocked(runFlowDeploy).mockResolvedValue({ ok: false, error: 'wrong org', code: 'ORG_MISMATCH' });
+    const res = await post(app, { requestId: 'd01', kind: 'deploy', flowApiName: 'My_Flow', orgId: ORG_ID });
+    expect(res.body).toMatchObject({ ok: false, code: 'ORG_MISMATCH', error: 'wrong org' });
+  });
+
   it('returns the runner data on a successful deploy', async () => {
     vi.mocked(runFlowDeploy).mockResolvedValue({ ok: true, data: { jobId: '0Af123' } });
-    const res = await post(app, { requestId: 'd1', kind: 'deploy', flowApiName: 'My_Flow' });
+    const res = await post(app, { requestId: 'd1', kind: 'deploy', flowApiName: 'My_Flow', orgId: ORG_ID });
     expect(res.status).toBe(200);
     expect(res.body.ok).toBe(true);
     expect(res.body.data).toEqual({ jobId: '0Af123' });
@@ -141,7 +165,7 @@ describe('POST /api/bridge/exchange — deploy dispatch', () => {
 
   it('maps a runner failure to an error response with its code', async () => {
     vi.mocked(runFlowDeploy).mockResolvedValue({ ok: false, error: 'deploy failed', code: 'DEPLOY_FAILED' });
-    const res = await post(app, { requestId: 'd2', kind: 'deploy', flowApiName: 'My_Flow' });
+    const res = await post(app, { requestId: 'd2', kind: 'deploy', flowApiName: 'My_Flow', orgId: ORG_ID });
     expect(res.status).toBe(200);
     expect(res.body.ok).toBe(false);
     expect(res.body.code).toBe('DEPLOY_FAILED');
@@ -150,7 +174,7 @@ describe('POST /api/bridge/exchange — deploy dispatch', () => {
 
   it('returns 500 with INTERNAL_ERROR when the runner throws (exchange catch)', async () => {
     vi.mocked(runFlowDeploy).mockRejectedValue(new Error('sf crashed'));
-    const res = await post(app, { requestId: 'd3', kind: 'deploy', flowApiName: 'My_Flow' });
+    const res = await post(app, { requestId: 'd3', kind: 'deploy', flowApiName: 'My_Flow', orgId: ORG_ID });
     expect(res.status).toBe(500);
     expect(res.body.ok).toBe(false);
     expect(res.body.code).toBe('INTERNAL_ERROR');
@@ -159,9 +183,23 @@ describe('POST /api/bridge/exchange — deploy dispatch', () => {
 });
 
 describe('POST /api/bridge/exchange — rollback dispatch', () => {
+  it('U151: hands the browser org id to the rollback runner, which checks it', async () => {
+    vi.mocked(runFlowRollback).mockResolvedValue({ ok: true, data: {} });
+    await post(app, { requestId: 'rb0', kind: 'rollback', flowApiName: 'My_Flow', toVersion: 0, orgId: ORG_ID });
+    expect(runFlowRollback).toHaveBeenCalledWith(expect.objectContaining({ orgId: ORG_ID, toVersion: 0 }));
+  });
+
+  it('U151: a rollback without an org id never reaches the runner', async () => {
+    vi.mocked(runFlowRollback).mockClear();
+    const res = await post(app, { requestId: 'rb00', kind: 'rollback', flowApiName: 'My_Flow', toVersion: 0 });
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('REQUEST_INVALID');
+    expect(runFlowRollback).not.toHaveBeenCalled();
+  });
+
   it('returns the runner data on a successful rollback', async () => {
     vi.mocked(runFlowRollback).mockResolvedValue({ ok: true, data: { activeVersion: 0 } });
-    const res = await post(app, { requestId: 'rb1', kind: 'rollback', flowApiName: 'My_Flow', toVersion: 0 });
+    const res = await post(app, { requestId: 'rb1', kind: 'rollback', flowApiName: 'My_Flow', toVersion: 0, orgId: ORG_ID });
     expect(res.status).toBe(200);
     expect(res.body.ok).toBe(true);
     expect(res.body.data).toEqual({ activeVersion: 0 });
@@ -170,7 +208,7 @@ describe('POST /api/bridge/exchange — rollback dispatch', () => {
 
   it('maps a runner failure to an error response (default code)', async () => {
     vi.mocked(runFlowRollback).mockResolvedValue({ ok: false, error: 'no such version' });
-    const res = await post(app, { requestId: 'rb2', kind: 'rollback', flowApiName: 'My_Flow', toVersion: 3 });
+    const res = await post(app, { requestId: 'rb2', kind: 'rollback', flowApiName: 'My_Flow', toVersion: 3, orgId: ORG_ID });
     expect(res.status).toBe(200);
     expect(res.body.ok).toBe(false);
     expect(res.body.code).toBe('INTERNAL_ERROR');

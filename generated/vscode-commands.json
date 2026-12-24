@@ -599,7 +599,7 @@
     {
       "id": "backup",
       "label": "Backup Metadata",
-      "detail": "Retrieve a full metadata backup",
+      "detail": "Retrieve the metadata the org lists into the backup folder",
       "args": [
         "monitor",
         "backup"

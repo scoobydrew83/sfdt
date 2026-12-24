@@ -134,6 +134,29 @@ export async function getOrgId(orgAlias) {
 }
 
 /**
+ * The org's ID and the username the alias is signed in as, from ONE
+ * `sf org display`, or null when they cannot be read. Never throws.
+ *
+ * For a caller that checks which org an alias stands for and then acts on it:
+ * an alias can be re-pointed at any moment (`sf alias set` in another
+ * terminal), so acting through the alias again would be acting on whatever it
+ * names by then. The username names the org that was checked. Neither value is
+ * a secret; the access token in the same result is not returned.
+ *
+ * @param {string} orgAlias
+ * @returns {Promise<{ id: string|null, username: string|null } | null>}
+ */
+export async function getOrgIdentity(orgAlias) {
+  try {
+    const result = await displayOrg(orgAlias);
+    const text = (v) => (typeof v === 'string' && v ? v : null);
+    return { id: text(result.id), username: text(result.username) };
+  } catch {
+    return null;
+  }
+}
+
+/**
  * The username the alias is authenticated as.
  *
  * @param {string} orgAlias

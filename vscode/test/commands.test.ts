@@ -197,3 +197,12 @@ describe('doctor entries', () => {
     expect(title('sfdt.doctor-extension')).toMatch(/bridge/i);
   });
 });
+
+describe('backup entry', () => {
+  it('U115: the backup entry does not promise a full backup: it names what the org lists', () => {
+    const backup = findCommand('backup');
+    expect(backup?.args).toEqual(['monitor', 'backup']);
+    expect(backup?.detail).not.toMatch(/\b(full|complete|entire|whole|all)\b/i);
+    expect(backup?.detail).toMatch(/metadata the org lists/);
+  });
+});

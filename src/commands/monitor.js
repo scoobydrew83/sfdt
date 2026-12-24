@@ -145,13 +145,19 @@ async function executeBackup(options) {
       // bare "Backup failed" — the error-status return path never reaches the
       // outer catch, so this is the only place it's shown in non-JSON mode.
       if (res.status === 'error') spinner?.fail(res.summary || 'Backup failed');
+      else if (res.status === 'warn') spinner?.warn(res.summary);
       else spinner?.succeed(res.summary);
     } catch (err) {
       spinner?.fail('Backup failed');
       throw err;
     }
-    if (jsonMode) emitJson(res);
-    if (res.status === 'error') process.exitCode = 1;
+    // A backup that ended in `error` exits 1. With --json the envelope says so too:
+    // its `status` is the exit code, and the result is still printed with it.
+    const exitCode = res.status === 'error' ? 1 : 0;
+    if (jsonMode) emitJson(res, { exitCode });
+    // What is missing from the backup, and why.
+    else printFindings(res.findings ?? []);
+    if (exitCode !== 0) process.exitCode = exitCode;
   } catch (err) {
     if (jsonMode) {
       emitJsonError(err);
@@ -162,15 +168,19 @@ async function executeBackup(options) {
   }
 }
 
+function printFindings(findings) {
+  for (const f of findings.slice(0, 8)) {
+    console.log(chalk.dim(`        · ${describeFinding(f)}`));
+  }
+  if (findings.length > 8) console.log(chalk.dim(`        … +${findings.length - 8} more`));
+}
+
 function printReport(snapshot) {
   console.log('');
   for (const c of snapshot.checks) {
     const color = STATUS_COLOR[c.status] ?? chalk.white;
     console.log(`${color(c.status.toUpperCase().padEnd(5))} ${chalk.bold(c.title)} — ${c.summary}`);
-    for (const f of c.findings.slice(0, 8)) {
-      console.log(chalk.dim(`        · ${describeFinding(f)}`));
-    }
-    if (c.findings.length > 8) console.log(chalk.dim(`        … +${c.findings.length - 8} more`));
+    printFindings(c.findings);
   }
   const s = snapshot.summary;
   console.log('');
@@ -187,7 +197,7 @@ export function registerMonitorCommand(program) {
     .command('all', { isDefault: true })
     .description('Run every monitoring check (add --backup to include a metadata backup)')
     .option('--org <alias>', 'Org alias (defaults to config.defaultOrg)')
-    .option('--backup', 'Also run a full metadata backup')
+    .option('--backup', 'Also back up the metadata the org lists (see "monitor backup")')
     .option('--json', 'Emit structured JSON to stdout')
     .option('--notify', 'Send the snapshot to configured notification channels')
     .action((options) => executeMonitor(CHECK_IDS, options));
@@ -203,7 +213,7 @@ export function registerMonitorCommand(program) {
 
   monitor
     .command('backup')
-    .description('Retrieve a full metadata backup into the configured backup directory')
+    .description('Back up the metadata the org lists into the configured backup directory; the result says what is missing or partial')
     .option('--org <alias>', 'Org alias (defaults to config.defaultOrg)')
     .option('--json', 'Emit structured JSON to stdout')
     .action((options) => executeBackup(options));

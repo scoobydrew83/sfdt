@@ -1,6 +1,11 @@
 // Activation routes through the sfdt bridge's `rollback` handler:
 // activate-vN → toVersion: N, deactivate → toVersion: 0. Both flip
 // FlowDefinition.Metadata.activeVersionNumber non-destructively.
+//
+// Which org: the request carries the id of the org this tab is signed in to
+// and the bridge refuses it when its target org is a different org
+// (lib/bridge-org.ts). Deactivate stops a flow for every user of the org, so
+// it asks first.
 
 import { detectTriggerConflicts, type FlowConflictGroup } from '@sfdt/flow-core';
 import type { SfdtResponse } from '@sfdt/flow-core/bridge-contract';
@@ -8,8 +13,8 @@ import type { Feature } from '../lib/feature-registry.js';
 import { CONTEXTS } from '../lib/context-detector.js';
 import { escapeSoql } from '../lib/escape.js';
 import { getSalesforceApi, type SalesforceApiClient } from '../lib/salesforce-api.js';
-import { loadSettings } from '../lib/settings.js';
-import { createBridgeClient, LONG_RUNNING_TIMEOUT_MS } from '../lib/sfdt-bridge.js';
+import { callForBrowserOrg, type OrgBoundBridgeFactory } from '../lib/bridge-org.js';
+import { confirmDialog } from '../ui/confirm-dialog.js';
 import { showToast } from '../ui/toast.js';
 import { presentView, type ViewHandle } from '../ui/present-view.js';
 import { setTone, button, setLabel } from '../lib/ui-controls.js';
@@ -220,7 +225,9 @@ function buildFlowRow(
     deactivateBtn.disabled = true;
   };
   const setError = (msg: string) => {
-    statusSpan.textContent = 'Inactive';
+    // "Failed", not a state word: a refused or failed Deactivate leaves the
+    // flow active, and this label sits beside the Active / Inactive badge.
+    statusSpan.textContent = 'Failed';
     setTone(statusSpan, 'bad');
     statusSpan.title = msg;
     refresh();
@@ -246,8 +253,29 @@ function buildFlowRow(
     });
   }
   if (actions.onDeactivate) {
+    // Re-entrancy guard for the time the dialog is open. Not `disabled`: the
+    // dialog returns focus to this button when it closes, and a disabled
+    // button cannot take it (ui/confirm-dialog.ts, caller contract).
+    let asking = false;
     deactivateBtn.addEventListener('click', async () => {
-      if (!actions.onDeactivate) return;
+      if (!actions.onDeactivate || asking) return;
+      asking = true;
+      let confirmed = false;
+      try {
+        confirmed = await confirmDialog({
+          title: 'Deactivate this flow?',
+          message:
+            `"${flow.label}" stops running for everyone in this org as soon as it is deactivated. ` +
+            'Records saved after that are not processed by it. You can activate it again from this list.',
+          details: [`Flow: ${flow.flowId}`],
+          confirmLabel: 'Deactivate',
+          confirmIcon: 'close',
+          doc,
+        });
+      } finally {
+        asking = false;
+      }
+      if (!confirmed) return;
       setPending('…');
       const result = await actions.onDeactivate(flow.flowId);
       if (result.ok) {
@@ -276,22 +304,6 @@ function setBadgeState(badge: HTMLSpanElement, active: boolean): void {
   }
 }
 
-async function dispatchRollback(
-  flowApiName: string,
-  toVersion: number,
-): Promise<SfdtResponse> {
-  const settings = await loadSettings();
-  const bridge = createBridgeClient({
-    token: settings.bridge.token,
-    preferredTransport: settings.bridge.preferredTransport,
-    localhostPort: settings.bridge.localhostPort,
-    connectNativeImpl: chrome.runtime?.connectNative?.bind(chrome.runtime),
-  });
-  // Rollback runs real `sf` CLI work server-side — give it far longer than
-  // the default request timeout.
-  return bridge.call({ kind: 'rollback', flowApiName, toVersion }, { timeoutMs: LONG_RUNNING_TIMEOUT_MS });
-}
-
 function describeBridgeError(response: SfdtResponse): string {
   if (response.ok) return 'OK';
   const code = response.code ?? 'BRIDGE_OFFLINE';
@@ -303,8 +315,17 @@ function describeBridgeError(response: SfdtResponse): string {
     case 'NOT_IMPLEMENTED':
       return 'Bridge does not support this action yet.';
     case 'BRIDGE_OFFLINE':
-      return 'sfdt is not running. Start `sfdt ui` or install the native messaging host.';
+      // A bridge on another major protocol version did answer; say that.
+      if (/protocol negotiation failed/i.test(response.error)) return response.error;
+      // These requests go to `sfdt ui` on localhost only (lib/sfdt-bridge.ts):
+      // the native messaging host does not run them, so it is not advice here.
+      return 'sfdt is not running. Start `sfdt ui` in your Salesforce project and try again.';
     case 'NOT_FOUND':
+      return response.error;
+    case 'ORG_MISMATCH':
+    case 'ORG_UNVERIFIED':
+      // The org open in this tab is not (or could not be shown to be) the org
+      // sfdt would change. The message names both; nothing was changed.
       return response.error;
     default:
       return response.error;
@@ -315,6 +336,8 @@ export interface TriggerConflictsFeatureOptions {
   doc?: Document;
   win?: Window;
   api?: SalesforceApiClient;
+  /** Injected in tests; defaults to the bridge the user's settings point at. */
+  bridgeFactory?: OrgBoundBridgeFactory;
 }
 
 export function createTriggerConflictsFeature(
@@ -324,6 +347,12 @@ export function createTriggerConflictsFeature(
   const _win = options.win ?? window;
   void _win;
   const api = options.api ?? getSalesforceApi();
+  // Activate / deactivate in the org this tab is signed in to, and only there.
+  const setActiveVersion = (flowApiName: string, toVersion: number): Promise<SfdtResponse> =>
+    callForBrowserOrg(
+      { kind: 'rollback', flowApiName, toVersion },
+      { api, bridgeFactory: options.bridgeFactory },
+    );
 
   return {
     manifest: {
@@ -341,7 +370,7 @@ export function createTriggerConflictsFeature(
         buildConflictsModal(doc, groups, {
           extras,
           onActivate: async (flowApiName, toVersion) => {
-            const response = await dispatchRollback(flowApiName, toVersion);
+            const response = await setActiveVersion(flowApiName, toVersion);
             if (response.ok) {
               showToast(`Activated v${toVersion} of "${flowApiName}"`, { kind: 'success', doc });
               return { ok: true };
@@ -351,7 +380,7 @@ export function createTriggerConflictsFeature(
             return { ok: false, error: msg };
           },
           onDeactivate: async (flowApiName) => {
-            const response = await dispatchRollback(flowApiName, 0);
+            const response = await setActiveVersion(flowApiName, 0);
             if (response.ok) {
               showToast(`Deactivated "${flowApiName}"`, { kind: 'success', doc });
               return { ok: true };

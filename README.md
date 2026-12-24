@@ -411,7 +411,7 @@ Pull groups let you define named sets of metadata types in `.sfdt/pull-config.js
 }
 ```
 
-Use `sfdt pull` to retrieve all configured metadata types from the default org.
+Use `sfdt pull` to retrieve all configured metadata types from `defaultOrg` of `.sfdt/config.json`. The retrieve names that org explicitly, so it does not depend on the Salesforce CLI's own default org.
 
 ### Pull Cache
 

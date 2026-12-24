@@ -149,8 +149,25 @@ describe('monitor backup', () => {
     await createProgram().parseAsync(['node', 'sfdt', 'monitor', 'backup', '--json']);
     expect(process.exitCode).toBe(1);
     const out = writeSpy.mock.calls.map((c) => c[0]).join('');
-    expect(JSON.parse(out)).toMatchObject({ status: 0, result: { status: 'error' } });
+    // U116: the envelope's status is the exit code, and the result is still there.
+    expect(JSON.parse(out)).toEqual({
+      status: 1,
+      result: { id: 'backup', title: 'Metadata backup', status: 'error', summary: 'auth failed', findings: [] },
+      warnings: [],
+    });
     writeSpy.mockRestore();
+  });
+
+  it('U116: --json for a backup that is ok or a warning prints status 0 and leaves the exit code alone', async () => {
+    for (const status of ['ok', 'warn']) {
+      runBackup.mockResolvedValue({ id: 'backup', title: 'Metadata backup', status, summary: 'done', findings: [] });
+      const writeSpy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+      await createProgram().parseAsync(['node', 'sfdt', 'monitor', 'backup', '--json']);
+      const out = writeSpy.mock.calls.map((c) => c[0]).join('');
+      writeSpy.mockRestore();
+      expect(JSON.parse(out)).toMatchObject({ status: 0, result: { status } });
+      expect(process.exitCode).toBeUndefined();
+    }
   });
 
   it('reports a thrown backup failure as JSON', async () => {

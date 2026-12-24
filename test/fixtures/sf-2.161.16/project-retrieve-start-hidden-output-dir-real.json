@@ -1,0 +1,40 @@
+{
+  "status": 0,
+  "result": {
+    "done": true,
+    "fileProperties": [
+      {
+        "createdById": "<user-id>",
+        "createdByName": "<name>",
+        "createdDate": "2026-12-21T07:03:51.000Z",
+        "fileName": "unpackaged/classes/OrgMarkerB.cls",
+        "fullName": "OrgMarkerB",
+        "id": "<record-id>",
+        "lastModifiedById": "<user-id>",
+        "lastModifiedByName": "<name>",
+        "lastModifiedDate": "2026-12-21T07:03:51.000Z",
+        "manageableState": "unmanaged",
+        "type": "ApexClass"
+      },
+      {
+        "createdById": "<user-id>",
+        "createdByName": "<name>",
+        "createdDate": "2026-12-21T07:16:18.020Z",
+        "fileName": "unpackaged/package.xml",
+        "fullName": "unpackaged/package.xml",
+        "id": "<record-id>",
+        "lastModifiedById": "<user-id>",
+        "lastModifiedByName": "<name>",
+        "lastModifiedDate": "2026-12-21T07:16:18.020Z",
+        "manageableState": "unmanaged",
+        "type": "Package"
+      }
+    ],
+    "id": "<record-id>",
+    "status": "Succeeded",
+    "success": true,
+    "messages": [],
+    "files": []
+  },
+  "warnings": []
+}

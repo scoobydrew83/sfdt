@@ -6,6 +6,10 @@ import {
   validateSfdtRequest,
 } from '../src/bridge-contract.js';
 
+// deploy and rollback also need the browser org's id (see
+// bridge-contract-org-id.test.ts); a placeholder in the shape of one.
+const orgId = '00D000000000001AAA';
+
 describe('flow-core/bridge-contract', () => {
   describe('validateSfdtRequest — common envelope', () => {
     it('rejects non-objects', () => {
@@ -35,7 +39,7 @@ describe('flow-core/bridge-contract', () => {
 
     it('deploy requires flowId', () => {
       expect(validateSfdtRequest({ requestId: 'r1', kind: 'deploy' }).ok).toBe(false);
-      expect(validateSfdtRequest({ requestId: 'r1', kind: 'deploy', flowId: '301AB' }).ok).toBe(true);
+      expect(validateSfdtRequest({ requestId: 'r1', kind: 'deploy', flowId: '301AB', orgId }).ok).toBe(true);
     });
 
     it('rollback requires a flow identifier and a non-negative integer toVersion', () => {
@@ -72,6 +76,7 @@ describe('flow-core/bridge-contract', () => {
           kind: 'rollback',
           flowApiName: 'My_Flow',
           toVersion: 0,
+          orgId,
         }).ok,
       ).toBe(true);
       // Legacy callers passing flowId still work
@@ -81,6 +86,7 @@ describe('flow-core/bridge-contract', () => {
           kind: 'rollback',
           flowId: '301AB',
           toVersion: 3,
+          orgId,
         }).ok,
       ).toBe(true);
       // New canonical shape
@@ -90,6 +96,7 @@ describe('flow-core/bridge-contract', () => {
           kind: 'rollback',
           flowApiName: 'My_Flow',
           toVersion: 3,
+          orgId,
         }).ok,
       ).toBe(true);
     });
@@ -204,7 +211,7 @@ describe('flow-core/bridge-contract', () => {
   describe('validateSfdtRequest — field-level validation', () => {
     it('deploy: accepts a valid targetOrg and rejects bad ones', () => {
       expect(
-        validateSfdtRequest({ requestId: 'r1', kind: 'deploy', flowApiName: 'My_Flow', targetOrg: 'my-org@example' }).ok,
+        validateSfdtRequest({ requestId: 'r1', kind: 'deploy', flowApiName: 'My_Flow', targetOrg: 'my-org@example', orgId }).ok,
       ).toBe(true);
       const bad = validateSfdtRequest({
         requestId: 'r1',

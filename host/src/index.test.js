@@ -284,9 +284,11 @@ describe('native host — read-only kinds', () => {
   });
 
   it('keeps mutating kinds bridge-only (NOT_IMPLEMENTED)', async () => {
+    // deploy and rollback carry the browser org's id (a placeholder in its shape).
+    const orgId = '00D000000000001AAA';
     const valid = {
-      deploy: { flowApiName: 'MyFlow' },
-      rollback: { flowApiName: 'MyFlow', toVersion: 1 },
+      deploy: { flowApiName: 'MyFlow', orgId },
+      rollback: { flowApiName: 'MyFlow', toVersion: 1, orgId },
       ai: { prompt: 'summarise this flow' },
     };
     for (const [kind, extra] of Object.entries(valid)) {
