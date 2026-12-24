@@ -407,6 +407,8 @@ Compact reference for the rest of the CLI. Run `sfdt <command> --help` for the f
 | Command | Summary |
 |---------|---------|
 | `sfdt audit [all\|<check>] [--org] [--json] [--notify]` | Native org health audit (clean-room sfdx-hardis-style checks): audit trail, licenses, MFA, unused/unreferenced Apex, inactive users/flows/validations/workflows, API versions, permission sets, connected apps, field descriptions, object & field access. Writes `logs/audit-latest.json` + archives under `logs/audit-results/` |
+| `sfdt audit callermap [--org] [--days <1-180>] [--json]` | API caller inventory (read-only): clients per API type and version from LoginHistory and the API Total Usage event logs, with the ones an announced retirement affects (SOAP `login()`, API 40.0 and below, the retiring OAuth flows). Report its `conclusion` and each source's `missing` list with the result: "none found" covers only what was read, and most orgs keep one day of these logs. `--probe` only checks which sources can be read |
+| `sfdt audit archive [--org] [--days <1-180>] [--update-baseline] [--notify] [--json]` | Daily evidence archive: stores the API Total Usage and Composite API logs (reduced to callers and counts), Setup Audit Trail rows and the Security Health Check score in `<logDir>/evidence-archive/`, and compares with the committed `.sfdt/evidence-baseline.json` (totals only). Exits 1 on a regression or an unreadable source. Its output has no caller or user in it (but shows `--org` as given, so pass an alias); the stored files do and are personal data. "Not compared" is not "no regression" |
 | `sfdt monitor [all\|<check>] [--org] [--json] [--notify]` | Org monitoring: limits, Apex job failures, security health-check score, org info, deployment history, legacy API usage, paused flows, metadata backup. Writes `logs/monitor-latest.json` |
 | `sfdt history [--type <t>] [--limit <n>] [--json]` | Queryable run history (SQLite index in `logs/history.db`) across audit/monitor/test/deploy/quality runs |
 | `sfdt coverage [--org] [--threshold <pct>] [--json]` | Org-wide + per-class Apex coverage; exits non-zero below the threshold (default 75) |
@@ -441,7 +443,7 @@ Compact reference for the rest of the CLI. Run `sfdt <command> --help` for the f
 
 | Command | Summary |
 |---------|---------|
-| `sfdt ci init --provider github\|gitlab\|azure\|bitbucket --type monitor\|deploy` | Generate a ready-to-use pipeline (scheduled monitoring or PR smart deploy) |
+| `sfdt ci init --provider github\|gitlab\|azure\|bitbucket --type monitor\|deploy\|release\|scratch\|agent-test\|archive` | Generate a ready-to-use pipeline (scheduled monitoring, PR smart deploy, approval-gated release, scratch-org CI, an Agentforce agent test gate or a daily evidence archive) |
 | `sfdt ci doctor [--auth jwt\|sfdx-url] [--cert <file>] [--no-login] [--json]` | Run as a pipeline step with the CI secrets mapped in: signs in with the stored secret (throwaway home, values redacted) and flags auth URL secrets, JWT certificate expiry, External Client App Dev Hub variables, the CLI's Node floor and unsigned-plugin installs. Exits 1 only when a check fails |
 | `sfdt ci describe [--json]` | Read-only: the project's pipeline rules (target orgs, coverage, preflight and smart-deploy gates, CI auth and secret names, release settings, sfdt pipelines on disk) |
 | `sfdt pr comment [--type audit\|monitor] [--body\|--file]` | Post the latest snapshot (or arbitrary content) as a PR comment via `gh` |

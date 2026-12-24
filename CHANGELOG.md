@@ -273,6 +273,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`sfdt monitor deprecated-api` says how much log history there was** (U114). The default window is
+  still 7 days, but an org without the Event Monitoring add-on keeps one day of API Total Usage logs,
+  so most of the window is usually not there. The summary now gives the oldest and newest log date
+  found next to the window asked for, and the result carries the same as `history`. When the logs
+  cannot be listed the check names the user permissions it takes, instead of saying that Event
+  Monitoring is required, which was wrong. When there is no log it names the Setup setting that turns
+  log files on.
 - **`sfdt pull`, `sfdt retrofit` and the dashboard pull retrieve from the org you named** (U015,
   U041). The batched retrieve passed no org, so the component list came from the named org
   (`defaultOrg` for `pull`, `--source` for `retrofit`, the chosen org in the dashboard) while the
@@ -650,6 +657,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`sfdt audit callermap` lists the callers an API retirement affects** (U112). It reads the sign-ins
+  in LoginHistory and the calls in the API Total Usage event logs, counts them per client, API type and
+  API version, and marks the ones that fall under an announced retirement: API 30.0 and below (retired), API
+  31.0-40.0 (calls fail from Summer '28), SOAP `login()` on API 31.0-64.0 (Summer '27) and the OAuth
+  username-password and user-agent flows (20 February 2027). For each source it says what was asked
+  for, what was really there and what is missing and why; "no affected callers" is only said about
+  what was read. A sign-in without an API version counts as unknown, and the answer starts with that count
+  when nothing that was read has a version; browser sign-ins, also through
+  single sign-on, are left out. Logs are streamed through a
+  temporary file, not held in memory. Read-only; exits non-zero only when no source could be read.
+  Until now only `--probe` worked; it is unchanged.
+- **`sfdt audit archive` keeps the evidence Salesforce deletes** (G06). It stores the API Total Usage and
+  Composite API event logs (reduced to callers and counts), the Setup Audit Trail rows and the Security
+  Health Check score, one file per day under `<logDir>/evidence-archive/`. Run it daily: an org without
+  the Event Monitoring add-on keeps these logs for one day. Running it twice adds nothing twice, days
+  without a log are listed with the reason, and `callermap` reads the stored days back. The files hold
+  user ids and client names, so the folder keeps itself out of git and only the user can read it (0700,
+  files 0600); the log columns with IP addresses, URIs and session keys and the display text of Setup
+  changes are not stored, and usernames in error messages are masked. Only one run at a time changes an org's archive. `--update-baseline` writes
+  `.sfdt/evidence-baseline.json` (totals only, to commit); later runs fail when a retired or retiring API
+  version is new, when its calls grow by half and by at least 100, or when the health score drops by 5
+  points, comparing only weekdays that were fully read on both sides. When the baseline has the org but
+  no earlier day is stored, it warns that the archive may be lost. New config key
+  `audit.archiveRetentionDays` (default 400).
+- **`sfdt ci init --type archive`** (G06) generates the daily job for GitHub, GitLab, Azure and Bitbucket,
+  also from the VS Code CI menu. Each restores the archive of the last run and stores it again; the
+  header of each file, and a warning of the command, say who can open it. On GitHub, Azure and Bitbucket a
+  failed restore stops the job; the first run on Azure needs the variable `SFDT_ARCHIVE_FIRST_RUN`. The
+  templates were not run on the providers yet.
 - **`sfdt mcp start --toolsets <list>` and `--read-only`** (U154), also `SFDT_MCP_TOOLSETS` and
   `SFDT_MCP_READ_ONLY`: offer only some groups of tools, or no tool that changes an org or
   writes files into the project (sfdt's own logs and caches aside). A tool that is not offered is also

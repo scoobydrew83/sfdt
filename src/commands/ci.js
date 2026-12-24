@@ -12,6 +12,7 @@ import {
   authSecretsDoc,
   authSecretNames,
   authWarnings,
+  typeWarnings,
   injectBlock,
   loadPartial,
   commentBlock,
@@ -175,7 +176,7 @@ export async function generateCi(options) {
     if (!ACTION_RUNNER_TYPES.includes(type)) {
       throw new Error(
         `--runner action supports types: ${ACTION_RUNNER_TYPES.join(', ')} ` +
-          '(scratch pipelines drive raw sf commands with their own cleanup steps — use the default runner)'
+          '(scratch, agent-test and archive pipelines have steps of their own around the command — use the default runner)'
       );
     }
   }
@@ -304,7 +305,7 @@ export async function generateCi(options) {
   vars.prCommentArg = options.prComment ? ',"--pr-comment"' : '';
   const content = interpolate(template, vars);
 
-  return { provider, type, auth, runner, content, orgMissing, org, missing, warnings: authWarnings(auth) };
+  return { provider, type, auth, runner, content, orgMissing, org, missing, warnings: [...typeWarnings(type, provider), ...authWarnings(auth)] };
 }
 
 async function runCiInit(options) {
@@ -345,6 +346,9 @@ async function runCiInit(options) {
       }
       print.info(`Add the required secrets (${authSecretNames(auth)}, webhook URLs) in your CI provider settings.`);
       if (type === 'scratch') print.info('The auth secret must belong to a Dev Hub user (scratch orgs are created from it).');
+      if (type === 'archive' && provider === 'azure') {
+        print.info('The first run needs the pipeline variable SFDT_ARCHIVE_FIRST_RUN=true, for that one run only: see the template header.');
+      }
       if (type === 'release') {
         print.info('Create the approval environment in your CI provider first — the template header explains where.');
       }
@@ -396,7 +400,7 @@ async function runCiDescribeCommand(options) {
 }
 
 export function registerCiCommand(program) {
-  const ci = program.command('ci').description('Generate CI/CD pipeline templates (monitoring, smart deploy, release, scratch-org CI, agent test gate)');
+  const ci = program.command('ci').description('Generate CI/CD pipeline templates (monitoring, smart deploy, release, scratch-org CI, agent test gate, evidence archive)');
 
   ci
     .command('init')
@@ -405,7 +409,7 @@ export function registerCiCommand(program) {
     .option('--type <type>', `Workflow type: ${TYPES.join(' | ')}`, 'monitor')
     .option('--auth <method>', `Org authentication: ${AUTH_METHODS.join(' | ')} (default: config ci.authMethod or jwt; sfdx-url warns about Refresh Token Rotation)`)
     .option('--runner <name>', `CLI runner: ${RUNNERS.join(' | ')} (docker = official sfdt image, gitlab/bitbucket; action = the ${ACTION_REF} composite action, github)`)
-    .option('--cron <expr>', 'Cron schedule for monitoring workflows', '0 6 * * *')
+    .option('--cron <expr>', 'Cron schedule for monitor and archive workflows (keep archive daily)', '0 6 * * *')
     .option('--org <alias>', 'Target org alias (Dev Hub alias for --type scratch; defaults to config.defaultOrg)')
     .option('--branch <name>', 'Protected branch that triggers a release workflow (defaults to config.defaultBranch or main)')
     .option('--environment <name>', 'Approval environment for a release workflow (default: config ci.environment or production)')

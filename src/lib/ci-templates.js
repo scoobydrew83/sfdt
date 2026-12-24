@@ -75,6 +75,19 @@ export function authWarnings(auth) {
   return [...(AUTH_WARNINGS[auth] ?? [])];
 }
 
+const ARCHIVE_WARNING = 'The archive holds user ids and API client names, and your CI provider stores it.';
+const ARCHIVE_READERS = {
+  github: 'Everyone who can read the repository can download it: do not use this workflow in a public repository.',
+  gitlab: 'Members with the Developer role and up can download it, and in a public project everyone can read the job log.',
+  azure: "Everyone who can view the pipeline's runs can download it: do not use this pipeline in a public project.",
+  bitbucket: 'Everyone who can read the repository can download it: do not use this pipeline in a public repository.',
+};
+
+/** Warnings about what a pipeline of `type` stores at the provider, and who can read it there. */
+export function typeWarnings(type, provider) {
+  return type === 'archive' ? [`${ARCHIVE_WARNING} ${ARCHIVE_READERS[provider]}`] : [];
+}
+
 // Opt-in PR comment on the validation result (`sfdt ci init --pr-comment`):
 // what each provider's template needs so `sfdt deploy --smart --pr-comment`
 // can post. GitHub and Azure use the job's own token; GitLab's job token can

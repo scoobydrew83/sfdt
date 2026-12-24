@@ -2894,7 +2894,7 @@
             "audit",
             "callermap"
           ],
-          "description": "Inventory what signs into the org (read-only). Only --probe is available so far: it checks which login and API-usage data the org exposes",
+          "description": "List the clients that sign in to the org or call its APIs, per API type and version, and mark the ones an announced Salesforce retirement affects (read-only)",
           "aliases": [],
           "hidden": false,
           "arguments": [],
@@ -2918,14 +2918,63 @@
               "name": "probe",
               "required": false,
               "default": null,
-              "description": "Check which login and API-usage data sources the org exposes (read-only, writes nothing)"
+              "description": "Only check which login and API-usage data sources the org exposes"
             },
             {
               "flags": "--days <n>",
               "name": "days",
               "required": false,
               "default": "30",
-              "description": "Lookback window in days for LoginHistory and OAuth usage (1-180)"
+              "description": "Lookback window in days (1-180)"
+            }
+          ],
+          "subcommands": []
+        },
+        {
+          "id": "audit archive",
+          "path": [
+            "audit",
+            "archive"
+          ],
+          "description": "Store the API usage logs, Setup Audit Trail rows and Security Health Check score that Salesforce deletes, and compare them with a committed baseline (run it daily)",
+          "aliases": [],
+          "hidden": false,
+          "arguments": [],
+          "options": [
+            {
+              "flags": "--org <alias>",
+              "name": "org",
+              "required": false,
+              "default": null,
+              "description": "Org alias (defaults to config.defaultOrg)"
+            },
+            {
+              "flags": "--days <n>",
+              "name": "days",
+              "required": false,
+              "default": "7",
+              "description": "Whole days before today to fetch when they are not archived yet (1-180)"
+            },
+            {
+              "flags": "--update-baseline",
+              "name": "updateBaseline",
+              "required": false,
+              "default": null,
+              "description": "Write the committed baseline (.sfdt/evidence-baseline.json, totals only) from the last 7 days instead of comparing with it"
+            },
+            {
+              "flags": "--notify",
+              "name": "notify",
+              "required": false,
+              "default": null,
+              "description": "Send the result to configured notification channels"
+            },
+            {
+              "flags": "--json",
+              "name": "json",
+              "required": false,
+              "default": null,
+              "description": "Emit structured JSON to stdout"
             }
           ],
           "subcommands": []
@@ -4578,7 +4627,7 @@
       "path": [
         "ci"
       ],
-      "description": "Generate CI/CD pipeline templates (monitoring, smart deploy, release, scratch-org CI, agent test gate)",
+      "description": "Generate CI/CD pipeline templates (monitoring, smart deploy, release, scratch-org CI, agent test gate, evidence archive)",
       "aliases": [],
       "hidden": false,
       "arguments": [],
@@ -4607,7 +4656,7 @@
               "name": "type",
               "required": false,
               "default": "monitor",
-              "description": "Workflow type: monitor | deploy | release | scratch | agent-test"
+              "description": "Workflow type: monitor | deploy | release | scratch | agent-test | archive"
             },
             {
               "flags": "--auth <method>",
@@ -4628,7 +4677,7 @@
               "name": "cron",
               "required": false,
               "default": "0 6 * * *",
-              "description": "Cron schedule for monitoring workflows"
+              "description": "Cron schedule for monitor and archive workflows (keep archive daily)"
             },
             {
               "flags": "--org <alias>",

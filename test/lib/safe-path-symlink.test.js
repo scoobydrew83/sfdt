@@ -7,6 +7,8 @@ import {
   readFileInProject,
   readFileContained,
   writeFileContained,
+  writeFileAtomicContained,
+  ensureDirContained,
   openFileContainedForWrite,
   resolveForExternalRead,
   resolveInProject,
@@ -110,6 +112,52 @@ describe('readFileInProject / readFileContained', () => {
       await expect(
         writeFileContained(project, path.join(project, 'linkdir', 'new.txt'), 'x'),
       ).rejects.toThrow(/outside the project/);
+    });
+  });
+
+  describe('writeFileAtomicContained', () => {
+    it('G06: replaces a file in one step, with the mode asked for, and leaves no temporary file', async () => {
+      const dir = path.join(project, 'atomic');
+      await fs.ensureDir(dir);
+      const file = path.join(dir, 'x.json');
+      await fs.writeFile(file, 'old', { mode: 0o644 });
+      await writeFileAtomicContained(project, file, 'new', { mode: 0o600 });
+      expect(await fs.readFile(file, 'utf8')).toBe('new');
+      if (process.platform !== 'win32') expect((await fs.stat(file)).mode & 0o777).toBe(0o600);
+      expect(await fs.readdir(dir)).toEqual(['x.json']);
+    });
+
+    it('G06: refuses a symlinked file or parent folder and leaves the target alone', async () => {
+      const target = path.join(tmp, 'atomic-victim');
+      await fs.writeFile(target, 'ORIGINAL');
+      const link = path.join(project, 'atomic-link');
+      await fs.symlink(target, link);
+      await expect(writeFileAtomicContained(project, link, 'x')).rejects.toThrow(/symlinks are not allowed/);
+      expect(await fs.readFile(target, 'utf8')).toBe('ORIGINAL');
+      const outside = path.join(tmp, 'atomic-outside');
+      await fs.ensureDir(outside);
+      await fs.symlink(outside, path.join(project, 'atomic-linkdir'));
+      await expect(writeFileAtomicContained(project, path.join(project, 'atomic-linkdir', 'new.txt'), 'x')).rejects.toThrow(/outside the project/);
+      expect(await fs.readdir(outside)).toEqual([]);
+      await expect(writeFileAtomicContained(project, target, 'x')).rejects.toThrow(/outside the project/);
+    });
+  });
+
+  describe('ensureDirContained', () => {
+    it('G06: creates nested folders inside the project', async () => {
+      await ensureDirContained(project, path.join(project, 'made', 'a', 'b'), { mode: 0o700 });
+      expect((await fs.stat(path.join(project, 'made', 'a', 'b'))).isDirectory()).toBe(true);
+    });
+
+    it('G06: creates nothing through a link out of the project, dangling or not', async () => {
+      const outside = path.join(tmp, 'mkdir-outside');
+      await fs.ensureDir(outside);
+      await fs.symlink(outside, path.join(project, 'mkdir-link'));
+      await expect(ensureDirContained(project, path.join(project, 'mkdir-link', 'a', 'b'))).rejects.toThrow(/outside the project/);
+      expect(await fs.readdir(outside)).toEqual([]);
+      await fs.symlink(path.join(tmp, 'not-there'), path.join(project, 'mkdir-dangling'));
+      await expect(ensureDirContained(project, path.join(project, 'mkdir-dangling', 'a'))).rejects.toThrow(/outside the project|symlinks are not allowed/);
+      expect(await fs.pathExists(path.join(tmp, 'not-there'))).toBe(false);
     });
   });
 

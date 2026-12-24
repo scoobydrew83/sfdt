@@ -1,6 +1,7 @@
 import path from 'path';
 import fs from 'fs-extra';
 import { constants as fsConstants } from 'node:fs';
+import { randomUUID } from 'node:crypto';
 
 /**
  * Path-containment guards shared by every surface that turns caller-supplied
@@ -138,6 +139,54 @@ export async function openFileContainedForWrite(root, absPath, options = {}) {
 }
 
 const WRITE_NOFOLLOW = fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_TRUNC | fsConstants.O_NOFOLLOW;
+
+/**
+ * `writeFileContained`, but all or nothing: the data goes to a temporary file in the same
+ * folder, which then replaces the target in one step. A write that is interrupted leaves the
+ * old file as it was (and a `.<name>.*.tmp` beside it), and a reader never sees half a file.
+ *
+ * A rename would replace a symlink rather than follow it, but a symlinked target is refused
+ * here as it is by the other writers.
+ *
+ * @param {object} [options] `mode` of the file (default 0o666 less the umask), `label`.
+ */
+export async function writeFileAtomicContained(root, absPath, data, { mode = 0o666, label = 'path' } = {}) {
+  const target = await containedWriteTarget(root, absPath, label);
+  const existing = await fs.lstat(target).catch(() => null);
+  if (existing?.isSymbolicLink()) throw new Error(`Invalid ${label}: symlinks are not allowed`);
+  const tmp = path.join(path.dirname(target), `.${path.basename(target)}.${process.pid}-${randomUUID()}.tmp`);
+  try {
+    const fd = await fs.open(tmp, fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_EXCL, mode);
+    try {
+      await fs.writeFile(fd, data, 'utf8');
+      await fs.fsync(fd);
+    } finally {
+      await fs.close(fd);
+    }
+    await fs.rename(tmp, target);
+  } catch (err) {
+    await fs.remove(tmp).catch(() => {});
+    throw err;
+  }
+}
+
+/**
+ * Create `dir` and its missing parents, only when the place they would really be created in
+ * lies inside `root`. `fs.ensureDir` follows a symlink and creates folders at its target
+ * before any contained write gets to refuse it.
+ *
+ * @param {object} [options] `mode` of the folders it creates, `label` (default 'path').
+ */
+export async function ensureDirContained(root, dir, { mode = 0o777, label = 'path' } = {}) {
+  const resolved = path.resolve(dir);
+  if (!lexicallyInside(root, resolved)) throw new Error(`Invalid ${label}: resolves outside the project`);
+  let existing = resolved;
+  while (!(await fs.lstat(existing).catch(() => null)) && path.dirname(existing) !== existing) existing = path.dirname(existing);
+  const real = await fs.realpath(existing).catch(() => null);
+  if (!real) throw new Error(`Invalid ${label}: symlinks are not allowed`); // a link to nowhere
+  await assertInsideRoot(root, real, label);
+  await fs.mkdir(resolved, { recursive: true, mode });
+}
 
 /**
  * The containment half of a contained write, shared by the whole-string and streaming

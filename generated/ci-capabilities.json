@@ -10,7 +10,8 @@
     "deploy",
     "release",
     "scratch",
-    "agent-test"
+    "agent-test",
+    "archive"
   ],
   "authMethods": [
     "sfdx-url",

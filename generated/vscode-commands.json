@@ -1496,6 +1496,62 @@
       "group": null
     },
     {
+      "id": "ci-init-github-archive",
+      "label": "GitHub · Evidence Archive",
+      "detail": "Daily archive of API usage logs and Setup Audit Trail rows for GitHub Actions",
+      "args": [
+        "ci",
+        "init",
+        "--provider",
+        "github",
+        "--type",
+        "archive"
+      ],
+      "group": null
+    },
+    {
+      "id": "ci-init-gitlab-archive",
+      "label": "GitLab · Evidence Archive",
+      "detail": "Daily archive of API usage logs and Setup Audit Trail rows for GitLab CI",
+      "args": [
+        "ci",
+        "init",
+        "--provider",
+        "gitlab",
+        "--type",
+        "archive"
+      ],
+      "group": null
+    },
+    {
+      "id": "ci-init-azure-archive",
+      "label": "Azure · Evidence Archive",
+      "detail": "Daily archive of API usage logs and Setup Audit Trail rows for Azure DevOps",
+      "args": [
+        "ci",
+        "init",
+        "--provider",
+        "azure",
+        "--type",
+        "archive"
+      ],
+      "group": null
+    },
+    {
+      "id": "ci-init-bitbucket-archive",
+      "label": "Bitbucket · Evidence Archive",
+      "detail": "Daily archive of API usage logs and Setup Audit Trail rows for Bitbucket Pipelines",
+      "args": [
+        "ci",
+        "init",
+        "--provider",
+        "bitbucket",
+        "--type",
+        "archive"
+      ],
+      "group": null
+    },
+    {
       "id": "pull",
       "label": "Pull Metadata",
       "detail": "Retrieve metadata into the project",

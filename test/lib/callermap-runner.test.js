@@ -203,6 +203,18 @@ describe('probeSource', () => {
     expect(r.truncated).toBe(true);
   });
 
+  it('U112: the probe says when the only API usage logs are older than the window (sample logs of 2021)', () => {
+    const elf = PROBE_SOURCES.find((x) => x.id === 'api-total-usage');
+    const sinceMs = Date.UTC(2026, 10, 23);
+    const row = (d) => ({ LogDate: `${d}T00:00:00.000+0000`, LogFileFieldNames: 'EVENT_TYPE,CLIENT_NAME' });
+    const old = elf.stats([row('2021-11-15')], { sinceMs }, () => true);
+    expect(old).toMatchObject({ logFiles: 1, logFilesInWindow: 0 });
+    const naming = assessAppNaming([{ id: 'api-total-usage', stats: old }]);
+    expect(naming.verdict).toBe('unknown');
+    expect(naming.signals.join(' ')).toMatch(/older than the window.*2021-11-15/);
+    expect(elf.stats([row('2026-12-22'), row('2021-11-15')], { sinceMs }, () => true)).toMatchObject({ logFiles: 2, logFilesInWindow: 1 });
+  });
+
   it('reads ApiTotalUsage column names without downloading the log', async () => {
     const queryFn = vi.fn().mockResolvedValue([
       { LogDate: '2026-11-02T00:00:00.000+0000', LogFileFieldNames: 'EVENT_TYPE,USER_ID,CONNECTED_APP_ID,API_CLIENT_CATEGORY,CLIENT_IP' },

@@ -9,8 +9,10 @@ vi.mock('../../src/lib/audit-runner.js', async (importOriginal) => {
 });
 vi.mock('../../src/lib/callermap-runner.js', async (importOriginal) => {
   const actual = await importOriginal();
-  return { ...actual, runCallermapProbe: vi.fn() };
+  return { ...actual, runCallermapProbe: vi.fn(), runCallerInventory: vi.fn() };
 });
+vi.mock('../../src/lib/evidence-archive.js', async (importOriginal) => ({ ...(await importOriginal()), runEvidenceArchive: vi.fn() }));
+vi.mock('../../src/lib/notifier.js', async (importOriginal) => ({ ...(await importOriginal()), dispatchSnapshot: vi.fn() }));
 vi.mock('../../src/lib/exit-codes.js', () => ({ resolveExitCode: vi.fn(() => 1) }));
 vi.mock('fs-extra', () => ({ default: { ensureDir: vi.fn(), writeJson: vi.fn() } }));
 vi.mock('ora', () => ({
@@ -24,7 +26,9 @@ vi.mock('ora', () => ({
 import { loadConfig } from '../../src/lib/config.js';
 import { getOrgId } from '../../src/lib/org-session.js';
 import { runAudit } from '../../src/lib/audit-runner.js';
-import { runCallermapProbe } from '../../src/lib/callermap-runner.js';
+import { runCallermapProbe, runCallerInventory } from '../../src/lib/callermap-runner.js';
+import { dispatchSnapshot } from '../../src/lib/notifier.js';
+import { runEvidenceArchive } from '../../src/lib/evidence-archive.js';
 import fs from 'fs-extra';
 import { registerAuditCommand } from '../../src/commands/audit.js';
 
@@ -254,10 +258,52 @@ describe('audit callermap', () => {
     expect(process.exitCode).toBe(1);
   });
 
-  it('refuses to run without --probe until the full scan exists', async () => {
-    vi.spyOn(console, 'error').mockImplementation(() => {});
-    await createProgram().parseAsync(['node', 'sfdt', 'audit', 'callermap']);
+  const inventory = {
+    timestamp: '2026-12-23T00:00:00.000Z',
+    org: 'dev-org',
+    orgId: null,
+    requested: { days: 30, from: '2026-11-23', to: '2026-12-23' },
+    status: 'affected',
+    conclusion: '1 affected caller(s) found in the data that was read.',
+    rules: { checked: '2026-12-23', rules: [{ id: 'soap-login-retirement', title: 'SOAP login()', when: "Summer '27", source: 'https://help.salesforce.com/x', appliesTo: 'x' }] },
+    sources: [
+      { id: 'login-history', title: 'Login history', status: 'read', asked: 'the last 30 days', available: { oldest: '2026-12-01', newest: '2026-12-22', text: '2026-12-01 to 2026-12-22' }, missing: [], total: 4 },
+      { id: 'api-total-usage', title: 'API Total Usage event logs', status: 'empty', asked: '30 daily logs', available: { oldest: null, newest: null, text: 'no log' }, missing: ['no log exists'], total: 0 },
+    ],
+    callers: [{ source: 'login-history', client: 'Old ETL', userId: '005000000000000AAA', family: 'SOAP Partner', version: '58.0', soapLogin: true, count: 4, unit: 'login', lastSeen: '2026-12-22', affected: ['soap-login-retirement'], possible: [] }],
+    summary: { callers: 1, affected: 1, possible: 0, unknownVersion: 0, byRule: { 'soap-login-retirement': 4 } },
+    cannotTell: ['x'],
+  };
+
+  it('U112: without --probe it builds the caller inventory and writes nothing to disk', async () => {
+    runCallerInventory.mockResolvedValue(inventory);
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    await createProgram().parseAsync(['node', 'sfdt', 'audit', 'callermap', '--days', '30']);
     expect(runCallermapProbe).not.toHaveBeenCalled();
+    expect(runCallerInventory).toHaveBeenCalledWith('dev-org', expect.objectContaining({ lookbackDays: 30, logDir: '/project/logs' }));
+    expect(fs.writeJson).not.toHaveBeenCalled();
+    const text = log.mock.calls.flat().join('\n');
+    expect(text).toContain('Old ETL');
+    expect(text).toContain("Summer '27");
+    expect(text).toContain('2026-12-01 to 2026-12-22');
+    expect(text).toContain('no log exists');
+    // An affected caller is a warning, as in `audit all`: it does not fail the run.
+    expect(process.exitCode).toBeUndefined();
+  });
+
+  it('U112: --json gives the inventory in the envelope, and an unreadable org is an error envelope', async () => {
+    const write = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    runCallerInventory.mockResolvedValue(inventory);
+    await createProgram().parseAsync(['node', 'sfdt', 'audit', 'callermap', '--json']);
+    const out = JSON.parse(write.mock.calls.map((c) => c[0]).join(''));
+    expect(out).toMatchObject({ status: 0, result: { status: 'affected', summary: { affected: 1 } } });
+    write.mockClear();
+    runCallerInventory.mockResolvedValue({ ...inventory, status: 'unreadable', conclusion: 'Nothing could be read.' });
+    await createProgram().parseAsync(['node', 'sfdt', 'audit', 'callermap', '--json']);
+    const bad = JSON.parse(write.mock.calls.map((c) => c[0]).join(''));
+    write.mockRestore();
+    expect(bad.status).not.toBe(0);
+    expect(bad.data.status).toBe('unreadable');
     expect(process.exitCode).toBe(1);
   });
 
@@ -360,5 +406,76 @@ describe('audit retirements', () => {
     expect(errSpy.mock.calls.join('')).toMatch(/--fail-within must be a whole number/);
     expect(process.exitCode).toBe(1);
     expect(runAudit).not.toHaveBeenCalled();
+  });
+});
+
+describe('audit archive', () => {
+  const report = {
+    timestamp: '2026-12-23T06:00:00.000Z',
+    org: 'dev-org',
+    archiveDir: '/project/logs/evidence-archive',
+    checks: [
+      { id: 'usage-logs', title: 'API Total Usage logs', status: 'ok', summary: '1 new log(s)', findings: [] },
+      { id: 'regression', title: 'Regression against the baseline', status: 'ok', summary: 'Not compared', findings: [] },
+    ],
+    summary: { total: 2, ok: 2, warn: 0, fail: 0, error: 0 },
+    archive: { from: '2026-12-22', to: '2026-12-22', days: 1 },
+    gaps: [],
+    trend: [{ day: '2026-12-22', calls: 14, affectedCalls: 4, critical: 0, auditRows: 2, health: 81 }],
+    baseline: { updated: false },
+    removedDays: 0,
+  };
+
+  it('G06: `sfdt audit archive` stores the evidence of the org and leaves the audit snapshot alone', async () => {
+    getOrgId.mockResolvedValue('00D000000000001AAA');
+    runEvidenceArchive.mockResolvedValue(report);
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    await createProgram().parseAsync(['node', 'sfdt', 'audit', 'archive']);
+    expect(runEvidenceArchive).toHaveBeenCalledWith('dev-org', expect.objectContaining({
+      orgId: '00D000000000001AAA', projectRoot: '/project', logDir: '/project/logs', days: 7, retentionDays: 400, updateBaseline: false,
+    }));
+    expect(runAudit).not.toHaveBeenCalled();
+    expect(fs.writeJson).not.toHaveBeenCalled();
+    expect(log.mock.calls.flat().join('\n')).toContain('2026-12-22');
+    expect(process.exitCode).toBeUndefined();
+  });
+
+  it('U112: callermap masks usernames in an error of the run too', async () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    runCallerInventory.mockRejectedValueOnce(new Error('No authorization information found for jane@example.com.'));
+    await createProgram().parseAsync(['node', 'sfdt', 'audit', 'callermap']);
+    expect(err.mock.calls.flat().join('\n')).toMatch(/Callermap failed: .*<email>/);
+  });
+
+  it('G06: masks usernames in an error of the run, on the console, in --json and in a failed notification', async () => {
+    const boom = () => new Error('No authorization information found for jane@example.com.');
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    runEvidenceArchive.mockRejectedValueOnce(boom());
+    await createProgram().parseAsync(['node', 'sfdt', 'audit', 'archive']);
+    expect(err.mock.calls.flat().join('\n')).toMatch(/Archive failed: .*<email>/);
+    const write = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    runEvidenceArchive.mockRejectedValueOnce(boom());
+    await createProgram().parseAsync(['node', 'sfdt', 'audit', 'archive', '--json']);
+    const out = write.mock.calls.map((c) => c[0]).join('');
+    write.mockRestore();
+    expect(JSON.parse(out).message).toBe('No authorization information found for <email>.');
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    dispatchSnapshot.mockRejectedValueOnce(boom());
+    runEvidenceArchive.mockResolvedValue(report);
+    await createProgram().parseAsync(['node', 'sfdt', 'audit', 'archive', '--notify']);
+    const warned = stderr.mock.calls.map((c) => c[0]).join('');
+    stderr.mockRestore();
+    expect(warned).toMatch(/notification failed: .*<email>/);
+  });
+
+  it('G06: a regression or a source that could not be read exits 1; a warning does not', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    for (const [key, code] of [['warn', undefined], ['fail', 1], ['error', 1]]) {
+      process.exitCode = undefined;
+      runEvidenceArchive.mockResolvedValue({ ...report, summary: { ...report.summary, [key]: 1 } });
+      await createProgram().parseAsync(['node', 'sfdt', 'audit', 'archive']);
+      expect(process.exitCode, key).toBe(code);
+    }
   });
 });

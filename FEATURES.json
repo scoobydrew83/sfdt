@@ -452,8 +452,8 @@
         "U114: npx vitest run -t \"U114:\" (for a test that lives in a workspace: npm run test -w <workspace> -- -t \"U114:\") runs at least one test and passes",
         "G06: npx vitest run -t \"G06:\" (for a test that lives in a workspace: npm run test -w <workspace> -- -t \"G06:\") runs at least one test and passes"
       ],
-      "passes": false,
-      "evidence": ""
+      "passes": true,
+      "evidence": "2026-12-24, claude/build-x11-api-caller-inventory. An independent verifier passed 8e7c1c3; develop was merged afterwards by hand (8698561) and the merged code re-tested, not re-verified. U112: 51 tests pass; U114: 7 tests pass; G06: 91 tests pass (npx vitest run -t \"<id>:\" at 8698561). Full suite 10,318 passed, lint and contract checks pass. Live check in a scratch org (API 68.0): the inventory's counts per API type and version equal the raw API Total Usage logs of two days (9,580 calls); the archive stored the API Total Usage and Composite API logs and a second run changed nothing."
     },
     {
       "id": "F-X12",

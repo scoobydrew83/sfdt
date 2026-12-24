@@ -1434,7 +1434,7 @@ sfdt audit licenses --json
 
 | Argument | Description |
 |---|---|
-| `[check]` | One of `audittrail`, `licenses`, `mfa`, `mfa-readiness`, `soap-logins`, `oauth-flows`, `unused-apex`, `inactive-users`, `api-versions`, `inactive-flows`, `unused-permsets`, `connected-apps`, `field-descriptions`, `apex-unreferenced`, `lint-access`, `inactive-validations`, `inactive-workflows`, `lint-access-fields`, or `all` (default). `callermap` is a separate subcommand, described below, and is not part of `all`. |
+| `[check]` | One of `audittrail`, `licenses`, `mfa`, `mfa-readiness`, `soap-logins`, `oauth-flows`, `unused-apex`, `inactive-users`, `api-versions`, `inactive-flows`, `unused-permsets`, `connected-apps`, `field-descriptions`, `apex-unreferenced`, `lint-access`, `inactive-validations`, `inactive-workflows`, `lint-access-fields`, or `all` (default). `callermap` and `archive` are separate subcommands, described below, and are not part of `all`. |
 
 **Options:**
 
@@ -1483,25 +1483,114 @@ including snapshots from older CLIs that carry no org ID. It says so at the top 
 at the top of the copied pack, so one org's findings are never presented as another's. Run
 `sfdt audit --index` against the org you are assessing to refresh both snapshots together.
 
-#### The `callermap` probe
+#### The caller inventory (`callermap`)
 
 ```bash
-sfdt audit callermap --probe --org my-sandbox            # readable / partial / unreadable per source
-sfdt audit callermap --probe --org my-sandbox --json     # the same as a JSON envelope
-sfdt audit callermap --probe --days 7                    # shorter LoginHistory / OAuth window
+sfdt audit callermap --org my-org                        # who calls the APIs, and what a retirement breaks
+sfdt audit callermap --org my-org --days 90 --json       # a longer window, as a JSON envelope
+sfdt audit callermap --probe --org my-sandbox            # only check which data sources can be read
 ```
 
-`callermap` will list everything that signs into an org (integrations, users, AI clients), together
-with the Salesforce authentication change each one is affected by. So far only `--probe` exists.
-The probe checks which login and API-usage data the org exposes, so the inventory can be built on
-what is really there. Running `callermap` without `--probe` exits non-zero with a message. The probe also exits non-zero when no source is readable at all, which usually means an auth or connection problem. With `--json` that case is an error envelope, with the probe result under `data`.
+`callermap` lists the clients that sign in to the org or call its APIs, per API type and API version,
+and marks the ones an announced Salesforce retirement affects. It is a separate subcommand, not part
+of `all`. It is read-only: it writes nothing to the org or to the project.
 
 | Option | Description |
 |---|---|
-| `--probe` | Run the data-availability probe (required for now) |
 | `--org <alias>` | Target org (defaults to `config.defaultOrg`) |
-| `--days <n>` | Lookback for LoginHistory and OAuth usage, 1–180 (default 30) |
-| `--json` | Emit the probe result as a JSON envelope |
+| `--days <n>` | Lookback window, 1–180 (default 30) |
+| `--json` | Emit the result as a JSON envelope, with every caller |
+| `--probe` | Only check which data sources the org exposes (see below) |
+
+**Two sources, counted apart.** Sign-ins and calls are never added together: one integration can be
+in both.
+
+- `LoginHistory`: sign-ins, grouped by user, login type and subtype, API type and version,
+  application, client version and status. Browser sign-ins, also through single sign-on, are left out and
+  counted. When a query
+  returns the most groups it can (2,000), the window is split and read again in parts, up to 100
+  queries.
+- `EventLogFile`, event type `ApiTotalUsage`: every SOAP, REST and Bulk API call. Each daily log is
+  downloaded to a private temporary folder, read as a stream and deleted. (If the process is killed,
+  the folder `sfdt-eventlog-*` in the system's temporary directory can stay behind: delete it, it
+  holds a raw log.)
+
+**Days the org no longer has.** Where `sfdt audit archive` has stored a day of the same org completely,
+the calls of that day come from the archive in `<logDir>/evidence-archive`, and the report says which
+days those are. A day that is stored only in part (its log was cut, or it has hourly logs) is read from
+the org again when the log is still there; otherwise the stored part is used and the day is named as
+partial. Sign-ins are not archived.
+
+**For each source the report says** what was asked for, what was really there (the oldest and newest
+row or log date), and what is missing and why. Logs dated before the window do not count as history: an
+org can hold sample logs that are years old. Usernames, e-mail addresses, IP addresses and user ids in
+an error message of the Salesforce CLI are masked. A source is `read`, `partial`, `empty` or
+`unreadable`.
+
+| What you see | Why |
+|---|---|
+| "no log for 29 of the 30 days" | Without the Event Monitoring add-on an org keeps these logs for one day; with it, 30 days by default |
+| "no log exists" | No API calls, yesterday's log is not written yet, or the org writes no log files: turn on "Generate Event Log Files" in Setup, Event Monitoring Settings |
+| "only the running user's own logins" | The user has neither Manage Users nor Monitor Login History; Salesforce then returns only their own rows without an error |
+| `EventLogFile` unreadable | Reading it takes the View Event Log Files and API Enabled user permissions |
+| "only part of … could be read" | The archive holds a part of that day and the org no longer has the whole log |
+| "there are only hourly logs of …" | The org has no daily log for that day; its hourly logs are counted, but some hours may be missing |
+| "was only partly read" | The log came back shorter than Salesforce says it is, or some rows do not match its header |
+
+**The answer** is one of `affected`, `possible` (a caller may be affected but the data cannot say),
+`none-found`, `no-data` or `unreadable`, with a sentence that names the window and the sources. "No
+affected callers" is only ever said about what was read; `complete` in the JSON says whether that was
+everything asked for. When no sign-in or call that was read has an API version, the sentence starts with
+that count ("5 of 5 sign-in(s) or call(s) have no API version on record …"); otherwise the count of those
+without one comes after the answer. Affected callers do not fail the run (exit 0), as a `warn` does not fail
+`sfdt audit`. When no source can be read the command exits non-zero, with `--json` as an error
+envelope that holds the report under `data`.
+
+**The retirements** it marks (`callerRules` in `src/lib/data/retirement-registry.json`; last checked
+against these Salesforce pages on 2026-12-23):
+
+| What | Applies to | When | Source |
+|---|---|---|---|
+| API 30.0 and below | SOAP, REST and Bulk API calls | Retired: 7.0–20.0 in Summer '22, 21.0–30.0 in Summer '25. Salesforce's table starts at 7.0; a call on a version below that is marked as retired too, as `monitor deprecated-api` does | [Help 000389618](https://help.salesforce.com/s/articleView?id=000389618&type=1) |
+| API 31.0–40.0 | SOAP, REST and Bulk API calls | Deprecated in Summer '27, calls fail from Summer '28 | [Help 005321531](https://help.salesforce.com/s/articleView?id=005321531&type=1) |
+| SOAP `login()` | The `login()` call on API 31.0–64.0 (65.0 and later do not have it) | Summer '27 | [Help 005132110](https://help.salesforce.com/s/articleView?id=005132110&type=1) |
+| OAuth username-password flow | Sign-ins with that flow | 20 February 2027 | [Trailhead](https://trailhead.salesforce.com/content/learn/modules/salesforce-architect-certification-maintenance-winter-27/discover-whats-new-with-platform-identity-and-access-management-for-winter-27) |
+| OAuth user-agent flows | Sign-ins with those flows | 20 February 2027 | the same page |
+
+The Use Any API Auth permission that SOAP `login()` needs since 1 December 2026 is not a row here:
+`sfdt audit soap-logins` checks it per user.
+
+**How SOAP `login()` is recognised.** In `LoginHistory`: an `ApiType` that starts with `SOAP`, or the
+login subtype `SOAP API`. In the usage logs: `API_FAMILY` is `SOAP` and `API_RESOURCE` is `login`.
+Other SOAP calls are not marked by that rule: they keep working with an OAuth token. A refused attempt
+counts as a caller too, with the number that failed: on an org at API 68.0 a wrong password on API 31.0
+left a row with `SOAP Partner` or `SOAP Enterprise`, `31.0` and the application `N/A`, and `login()` on
+65.0 was refused with `INVALID_OPERATION`.
+
+**What it cannot tell:**
+
+- Which program a SOAP `login()` sign-in came from: `LoginHistory` usually has the application `N/A`
+  there. It does name the user.
+- The API version of an OAuth sign-in (Salesforce CLI, most connected apps): `ApiVersion` is `N/A`.
+  Those rows count as "no API version", never as current or as old.
+- Whether a call without a connected app id came through SOAP `login()` or through a session made
+  another way. When the log has no such column at all, the report says that instead.
+- The version of requests inside a composite request: API Total Usage logs only the outer one.
+- `CLIENT_NAME` is whatever the client sends, and many send nothing.
+
+The report names client programs, connected app ids and user ids, so check it before you share it.
+The log columns with IP addresses, request URIs and session keys are not kept. In a client name, an
+e-mail address, an IP address (IPv4 or IPv6) and text that looks like a token are masked, with one
+exception: four numbers right after a name and a slash are kept when they look like a version
+(`DataLoader/4.5.2.1`), so that two versions of a client are two callers. An address written that way with
+small numbers (`etl/45.3.2.5`) is therefore kept too, and a version with larger numbers
+(`Informatica/10.5.2.1`) can be masked.
+
+##### The probe (`callermap --probe`)
+
+The probe checks which login and API-usage data the org exposes, without listing any caller. It exits
+non-zero when no source is readable at all, which usually means an auth or connection problem. With
+`--json` that case is an error envelope, with the probe result under `data`.
 
 The probe runs one query per source and reports each source as `readable`, `partial` (some fields
 are missing, and the report names them) or `unreadable` (with the reason). It ends with a
@@ -1520,14 +1609,105 @@ JSON), not as zero.
   access, and whether the org has the "Use Any API Client" permission
   (`PermissionsUseAnyApiClient`).
 - `User`: active users by user type, profile, license, API-only and Modify All Data.
-- `EventLogFile` (`ApiTotalUsage`, latest 7): log dates and the column list
-  (`LogFileFieldNames`). Log contents are never downloaded.
+- `EventLogFile` (`ApiTotalUsage`, latest 7 of any date): log dates, how many are in the window
+  (`logFilesInWindow`) and the column list (`LogFileFieldNames`). The probe never downloads log contents.
 
-**What it never does:** write to the org, write to disk, download event log files, or print user
+**What the probe never does:** write to the org, write to disk, download event log files, or print user
 IDs, app names, IP addresses or any other record values. Org data is reduced to counts, Salesforce
 field names and Salesforce picklist values (for example `ApiType`). Two things are shown as-is: the
 org alias, and the text of any `sf` error, which can include the org's username or instance URL.
 Check those before you share the output.
+
+#### The evidence archive (`archive`)
+
+```bash
+sfdt audit archive --org production                      # store what is there now
+sfdt audit archive --org production --update-baseline    # set the point to compare with
+sfdt ci init --provider github --type archive            # a pipeline that runs it every day
+```
+
+An org without the Event Monitoring add-on keeps its API usage logs for one day, and Salesforce keeps
+Setup Audit Trail rows for 180 days. `archive` stores them so that later questions can be answered,
+and `callermap` reads the stored days back. **Run it every day**: a log that expires between two runs
+is lost. It is a separate subcommand, not part of `all`, and it does not touch
+`logs/audit-latest.json`.
+
+| Option | Description |
+|---|---|
+| `--org <alias>` | Target org (defaults to `config.defaultOrg`) |
+| `--days <n>` | Whole UTC days before today to fetch when they are not stored yet, 1–180 (default 7). After a long pause, or on the first run in an org with the add-on, ask for more |
+| `--update-baseline` | Write the baseline from the last 7 days instead of comparing with it |
+| `--notify` | Send the result to the configured notification channels (channel event `audit`) |
+| `--json` | Emit the result as a JSON envelope |
+
+**What is stored**, one JSON file per UTC day in `<logDir>/evidence-archive/<org id>/days/`:
+
+| Source | Stored | Not stored |
+|---|---|---|
+| API Total Usage and Composite API event logs | Per caller: client name (masked as in `callermap`), connected app id, user id, API family and version, SOAP `login()` or not, number of calls. At most 2,000 callers per log; the totals per version count every call | The log itself, IP addresses, request URIs, request ids, session keys |
+| Setup Audit Trail | Row id, time, action, section, user id, whether it was done as another user, and the severity `audittrail` gives it. At most 10,000 rows per day | The display text and the name of the delegated user: they hold names and addresses |
+| Security Health Check | The score, on the day of the run | |
+
+Running it again on the same day adds nothing twice. A log that was not read, or only partly, is tried
+again on the next run, and a partial copy never replaces a complete one. `--days` looks back no further
+than `audit.archiveRetentionDays`, and the summary says so when it was cut.
+
+Folders are created with mode 0700 and files with 0600. One run at a time works on the archive of an
+org: a second one waits up to 90 seconds and then stops with an error. A lock that a crashed run left
+behind is taken over, at once on the same machine and after a minute elsewhere. Each file is replaced
+in one step, so an interrupted run leaves the old one. A stored file that cannot be read, or has fields
+missing, stops the run before anything is downloaded, and the error names the file. The archive folder
+has to lie inside the project; when `logDir` itself is outside it (only with
+`SFDT_ALLOW_UNSAFE_CONFIG=1`), inside `logDir`.
+
+> **The archive is personal data.** It holds user ids, client names and who changed what in Setup. The
+> folder has its own `.gitignore`, so git leaves it alone. In CI it is stored as an artifact:
+> whoever can open the pipeline's artifacts can read it, and sharing one shares that data. The
+> command prints counts, days, API types and versions only, never a caller or a user, and it masks
+> usernames, e-mail addresses, IP addresses and user ids in error messages, so its output can go to a CI
+> log. The exception is the org itself, which is shown as you name it: with `--org <username>` that
+> username is in the output and in the notification. Use an alias in CI.
+
+Day files older than `audit.archiveRetentionDays` (default 400, at least 30) are deleted on each run.
+
+**What the checks say:**
+
+| Check | `warn` | `error` |
+|---|---|---|
+| `usage-logs` | A log was not read or only partly; days without a run have no log; no log for the last 4 days; no log exists at all | The logs could not be listed (it takes the View Event Log Files and API Enabled user permissions) |
+| `composite-logs` | As above for a log that was not read. No log at all is `ok`, and the summary says so | The logs could not be listed |
+| `audit-trail` | A day has more rows than the limit | The rows could not be read |
+| `health-score` | The org returned no score | The score could not be read |
+| `regression` | `--update-baseline` found no fully read day; or the baseline has this org but no earlier day is stored (the first run in this place, or a lost archive) | The baseline file could not be read |
+
+One source that fails does not stop the others. As with `sfdt audit`, `fail` and `error` exit
+non-zero and `warn` does not. `gaps` in the JSON lists every day without a usage log since the archive
+began, with the reason: `no-log` (looked for on the next day, nothing there: also normal for a day
+without API calls), `late` (first looked for later than that, so a log may have expired) or
+`not-read`.
+
+**The baseline** is `.sfdt/evidence-baseline.json`. Commit it. It holds calls per day, API family and
+version, and the health score; no caller, no user, and the org only as a hash. `--update-baseline`
+writes it from those of the last 7 whole UTC days whose daily log was fully read.
+
+**When `regression` fails.** The last 7 whole days are compared with the baseline, each with the same
+weekday, and only where both days were fully read and the day is later than the baseline's. It fails
+when at least one of these is true:
+
+- calls that an announced retirement affects (the table under `callermap`) use an API family and
+  version that no day of the baseline has;
+- the affected calls of a retirement that the baseline already has are at least 1.5 times those of the
+  same weekdays in the baseline, and at least 100 more. Weekdays without such calls count as 0;
+- the Security Health Check score is 5 or more points below the baseline's.
+
+A day that is missing on either side is left out, so a gap or a shorter window does not raise an
+alert. When no day can be compared the summary says "Not compared" and why, and gives no number of
+regressions; the health score is still compared when both sides have one. `trend` in the JSON gives up to 90 days of calls, affected calls, Setup Audit
+Trail rows and health scores; the console shows the last 14.
+
+Tested against recorded and made-up answers, not yet against an org that has these logs. The column
+names of the Composite API log are not in Salesforce's documentation in a form we could check: when
+they differ from what is expected, the check says that the log could not be read.
 
 #### The retirement radar (`retirements`)
 
@@ -1848,7 +2028,7 @@ What the status means:
 - `ok`: every log that exists was read, and none holds a call on a retired or deprecated version. A day of the window with no log does not change this. Orgs without Event Monitoring keep these logs for one day (longer with Event Monitoring), a day with no API calls has no log, and yesterday's log can be missing for some hours. So on an org without Event Monitoring an `ok` normally covers one day, and the check has to run daily to cover every day.
 - `warn`: calls on a retired or deprecated version were found, or something that exists was not read. That is: no access to EventLogFile, a query result that cannot be read, a log that cannot be downloaded, comes back as a redirect or an HTML page, or has no `API_VERSION` column, a log larger than 32 MB (it is skipped and named, not downloaded), a log whose `LogDate` cannot be read (it is named; its calls are still counted), and the 50-log limit.
 
-The summary always says how much was read ("covering 1 of the last 7 days") and names the days that have no log. When no log exists at all the check is `ok` and says that nothing was read: that is not a finding that the org has no calls on old versions.
+The summary always says how much was read ("covering 1 of the last 7 days"), names the days that have no log, and ends with the log history that was really there, next to what was asked for: "log history available: 2026-12-17 to 2026-12-17 (1 day(s)), of the 7 days asked for (2026-12-11 to 2026-12-17)". With `--json` the check carries the same as `history`: `requested` (`days`, `from`, `to`), `available` (`daysWithLog`, `oldestLogDate`, `newestLogDate`; `null` when the logs could not be listed), `daysRead`, `daysWithoutLog` (`null` when the list was cut or a log has no readable date) and `complete`. When no log exists at all the check is `ok` and says that nothing was read: that is not a finding that the org has no calls on old versions. An org without the Event Monitoring add-on writes no event log files until an admin turns on "Generate Event Log Files" in Setup, Event Monitoring Settings. Listing the logs takes the View Event Log Files and API Enabled user permissions.
 
 ---
 
@@ -2753,6 +2933,7 @@ sfdt ci init --provider azure --type monitor
 sfdt ci init --provider bitbucket --type deploy
 sfdt ci init --provider github --type agent-test --org uat-sandbox \
   --agent Support_Agent --agent-version 3 --spec Support_Agent_Test
+sfdt ci init --provider github --type archive
 ```
 
 **Options:**
@@ -2760,7 +2941,7 @@ sfdt ci init --provider github --type agent-test --org uat-sandbox \
 | Option | Description |
 |---|---|
 | `--provider <name>` | CI provider: `github`, `gitlab`, `azure`, or `bitbucket` |
-| `--type <kind>` | Pipeline type: `monitor` (scheduled `monitor all --notify`), `deploy` (`deploy --smart` on PRs), `release`, `scratch`, or `agent-test` (the Agentforce agent test gate on PRs) |
+| `--type <kind>` | Pipeline type: `monitor` (scheduled `monitor all --notify`), `deploy` (`deploy --smart` on PRs), `release` (approval-gated deploy), `scratch` (scratch-org CI), `agent-test` (the Agentforce agent test gate on PRs) or `archive` (daily `audit archive`, see below) |
 | `--agent <apiName>` | `agent-test` only: the agent to activate before the test |
 | `--agent-version <n>` | `agent-test` only: the agent version to activate (the `vN` of its `BotVersion`). Named explicitly because `sf agent activate --json` without `--version` picks the newest version that is not active, which can be an older one |
 | `--spec <apiName>` | `agent-test` only: the agent test to run (`AiTestingDefinition` or `AiEvaluationDefinition`) |
@@ -2784,6 +2965,23 @@ sfdt ci init --provider github --type agent-test --org uat-sandbox \
   sign in. `sfdt ci init` prints a warning when it generates an `sfdx-url` pipeline and writes the
   same warning into the file's header. It warns and does not refuse: whether rotation invalidates
   a stored auth URL in practice is not yet confirmed.
+
+**Evidence archive pipelines** (`--type archive`) run `sfdt audit archive --notify --json` every day and
+carry the archive from run to run. Keep the schedule daily. The archive is personal data (see
+[the evidence archive](#the-evidence-archive-archive)), so look at who can open it first. `ci init` prints
+a warning about it, which `--json` has in `warnings`:
+
+| Provider | How the archive reaches the next run | Kept | Who can open it |
+|---|---|---|---|
+| GitHub | The workflow downloads the newest artifact of the same branch and repository. If that fails, the job stops, so the history is not replaced by an empty one | 90 days per artifact | Everyone who can read the repository. Not for a public repository |
+| GitLab | The job cache, which GitLab does not guarantee. When it is gone the job starts a new archive and still succeeds; with a committed baseline the `regression` check warns. The artifact is the copy to restore from | 90 days per artifact | Developer role and up; jobs with a job token too |
+| Azure | The artifact of the newest run on the branch that stored one. If that fails, the job stops. The first run has nothing to restore: set the pipeline variable `SFDT_ARCHIVE_FIRST_RUN` to `true` for that one run, then delete it | The pipeline's retention | Everyone who can view the pipeline's runs. Not for a public project |
+| Bitbucket | The repository's Downloads, only with a secured `SFDT_BITBUCKET_TOKEN` (repository write). Without it every run starts a new archive | Until deleted; pipeline artifacts 14 days | Everyone who can read the repository. Not for a public repository |
+
+There is one file per day, so an older artifact can be unpacked into `logs/evidence-archive` to get its
+days back. A pipeline paused for longer than the artifact is kept loses its history. The templates'
+restore and store commands for GitHub and Bitbucket are tested with stand-ins for `gh` and `curl`; none
+of the four was run on its provider yet. `--runner action` does not offer this type.
 
 **Scratch-org pipelines and External Client App Dev Hubs.** With `--type scratch` the secret
 belongs to the Dev Hub. When the Dev Hub is authorised through an External Client App, scratch org

@@ -1,9 +1,17 @@
 import { query, toSoqlDate } from './org-query.js';
 import { oneLine } from './check-result.js';
+import { loginHistoryVisibility } from './audit-runner.js';
+import { listEventLogs, logDateDay, logHistory, normalizeVersion, utcDay, wholeDaysBefore } from './api-usage-log.js';
+import { archivedUsage, bestLogs, hasArchive, whyPartial } from './evidence-archive.js';
+import { getOrgId } from './org-session.js';
+import { callerRules, cleanClientName, CallerTally, maskErrorText, readCallerLog } from './api-callers.js';
 
 /**
+ * Two parts: the probe below, and the caller inventory (`runCallerInventory`)
+ * at the end of the file.
+ *
  * `sfdt audit callermap --probe` — find out which login and API-usage data an
- * org exposes before the caller inventory is built on top of it.
+ * org exposes before the caller inventory is read from it.
  *
  * Read-only: every source is a SELECT with a LIMIT. Nothing is written to the
  * org or to disk. The result holds counts, Salesforce field names and picklist
@@ -31,7 +39,10 @@ export const stripControl = (v) => String(v ?? '').replace(/[\u0000-\u001f\u007f
 /** One-line, control-free text of an error, as stored in a source's `error`. */
 // Control characters become spaces (so `INVALID\tFIELD` stays two words), and
 // the result is cleaned before `oneLine` caps its length.
-const errorText = (err) => oneLine(String(err?.message ?? '').replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ')).replace(/ {2,}/g, ' ').trim();
+const cleanText = (text, mask = (t) => t) => oneLine(mask(String(text ?? '').replace(/[\u0000-\u001f\u007f-\u009f]/g, ' '))).replace(/ {2,}/g, ' ').trim();
+const errorText = (err) => cleanText(err?.message);
+/** The same for the inventory, which masks usernames and addresses. The probe passes sf's text on, as documented. */
+const problemText = (text) => cleanText(text, maskErrorText);
 const tally = (values) => {
   const out = {};
   for (const v of values) {
@@ -169,9 +180,12 @@ export const PROBE_SOURCES = [
     orderBy: 'LogDate DESC',
     orderByField: 'LogDate',
     limit: 7,
-    stats: (rows, _ctx, has) => {
+    stats: (rows, { sinceMs }, has) => {
+      // The query has no date: the columns can be read from an old log. An org can hold sample
+      // logs that are years old (seen: 2021-11-15), so say how many are in the window.
+      const logFilesInWindow = has('LogDate') ? rows.filter((r) => logDateDay(r.LogDate) >= utcDay(sinceMs)).length : null;
       if (!has('LogFileFieldNames')) {
-        return { logFiles: rows.length, newestLogDate: has('LogDate') ? rows[0]?.LogDate ?? null : null, columnsFromLogDate: null, columns: null, appColumnsPresent: null, hasApiClientCategory: null };
+        return { logFiles: rows.length, logFilesInWindow, newestLogDate: has('LogDate') ? rows[0]?.LogDate ?? null : null, columnsFromLogDate: null, columns: null, appColumnsPresent: null, hasApiClientCategory: null };
       }
       // The newest log can still be generating with no field names yet, so use
       // the first log that lists its columns.
@@ -182,6 +196,7 @@ export const PROBE_SOURCES = [
         .filter(Boolean);
       return {
         logFiles: rows.length,
+        logFilesInWindow,
         newestLogDate: rows[0]?.LogDate ?? null,
         // The columns can come from an older log than the newest one; say which.
         columnsFromLogDate: withNames?.LogDate ?? null,
@@ -297,10 +312,11 @@ export function assessAppNaming(sources) {
   const elfCols = elf?.stats?.appColumnsPresent ?? null;
   if (!elf?.stats) signals.push('EventLogFile is not readable');
   else if (!elf.stats.logFiles) signals.push('No ApiTotalUsage log files available');
+  else if (elf.stats.logFilesInWindow === 0) signals.push(`Every ApiTotalUsage log is older than the window (newest: ${elf.stats.newestLogDate}), so there is no log history to read`);
   else if (elfCols == null) signals.push('EventLogFile.LogFileFieldNames is not readable');
   else signals.push(`ApiTotalUsage log columns that identify callers: ${elfCols.length ? elfCols.join(', ') : 'none'}`);
 
-  const elfNamesApp = (elfCols ?? []).some((c) => c !== 'USER_ID' && c !== 'CLIENT_IP');
+  const elfNamesApp = elf?.stats?.logFilesInWindow !== 0 && (elfCols ?? []).some((c) => c !== 'USER_ID' && c !== 'CLIENT_IP');
   let verdict;
   // A capped sample only covers the newest logins; an older integration that
   // never sets Application could be missing, so it can't support a plain "yes".
@@ -333,4 +349,350 @@ export async function runCallermapProbe(orgAlias, { lookbackDays = CALLERMAP_DEF
     appNaming: assessAppNaming(sources),
     summary: { total: sources.length, readable: count('readable'), partial: count('partial'), unreadable: count('unreadable') },
   };
+}
+
+/** Groups one aggregate query can return: Salesforce does not page an aggregate query. */
+const LOGIN_GROUP_LIMIT = 2000;
+const LOGIN_MAX_QUERIES = 100;
+const LOGIN_MIN_SLICE_MS = 10 * 60 * 1000;
+const USAGE_MAX_LOGS = 2000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+const LOGIN_GROUP_FIELDS = ['UserId', 'LoginType', 'LoginSubType', 'ApiType', 'ApiVersion', 'Application', 'ClientVersion', 'Status'];
+
+/**
+ * LoginHistory, grouped. ApiType and ApiVersion cannot be filtered in a query, so
+ * every sign-in is grouped and sorted out here. A full answer (2,000 groups) is
+ * thrown away and its window read again in two halves, newest half first, until
+ * the slices are 10 minutes or 100 queries were sent.
+ */
+async function readLoginGroups(orgAlias, fromMs, toMs, { queryFn, onGroup }) {
+  const stack = [[fromMs, toMs]];
+  const missing = [];
+  let queries = 0;
+  while (stack.length) {
+    const [a, b] = stack.pop();
+    if (queries >= LOGIN_MAX_QUERIES) {
+      missing.push(`sign-ins before ${toSoqlDate(b)} were not read (the ${LOGIN_MAX_QUERIES}-query limit)`);
+      break;
+    }
+    queries++;
+    let rows;
+    try {
+      rows = await queryFn(
+        orgAlias,
+        `SELECT ${LOGIN_GROUP_FIELDS.join(', ')}, COUNT(Id) logins, MIN(LoginTime) firstLogin, MAX(LoginTime) lastLogin FROM LoginHistory ` +
+          `WHERE LoginTime >= ${toSoqlDate(a)} AND LoginTime < ${toSoqlDate(b)} ` +
+          `GROUP BY ${LOGIN_GROUP_FIELDS.join(', ')} LIMIT ${LOGIN_GROUP_LIMIT}`,
+        { strict: true },
+      );
+    } catch (err) {
+      if (b === toMs) throw err; // nothing has been read yet
+      missing.push(`sign-ins before ${toSoqlDate(b)} were not read: ${problemText(err?.message)}`);
+      break;
+    }
+    if (rows.length >= LOGIN_GROUP_LIMIT) {
+      const mid = Math.floor((a + b) / 2000) * 1000;
+      if (b - a > LOGIN_MIN_SLICE_MS && mid > a) {
+        stack.push([a, mid], [mid, b]);
+        continue;
+      }
+      missing.push(`some sign-ins from ${toSoqlDate(a)} to ${toSoqlDate(b)} were not read (the ${LOGIN_GROUP_LIMIT}-group limit of one query)`);
+    }
+    for (const r of rows) onGroup(r);
+  }
+  return missing;
+}
+
+/** Login types that SOAP login() is recorded under (Help 005132110). */
+const MAYBE_SOAP = /^(other apex api|partner product)$/i;
+
+const blank = (v) => (hasValue(v) ? String(v) : null);
+
+/**
+ * A sign-in through a browser: the standard login page (`Application`) or single
+ * sign-on (application `Browser`), and nothing that says API, SOAP or OAuth. A
+ * connected app may be named "Browser" too, and SOAP login() can come without an
+ * API type, so those login types stay callers.
+ */
+function isBrowserSignIn({ LoginType: type, Application: application }, { apiType, version, subType }) {
+  if (apiType || version || /^(soap|oauth)/i.test(subType ?? '') || /^remote access/i.test(type ?? '') || MAYBE_SOAP.test(type ?? '')) return false;
+  return type === 'Application' || /^browser$/i.test(application ?? '') || /^ui /i.test(subType ?? '');
+}
+
+/** The caller a LoginHistory group stands for; null for a browser sign-in. */
+function loginCaller(r) {
+  const apiType = blank(r.ApiType);
+  const subType = blank(r.LoginSubType);
+  const version = normalizeVersion(r.ApiVersion);
+  if (isBrowserSignIn(r, { apiType, version, subType })) return null;
+  // Help 005132110: SOAP login() is LoginType "Other Apex API" or "Partner Product" with LoginSubType
+  // "SOAP API" and an ApiType that starts with SOAP. With neither field filled it cannot be told.
+  let soapLogin = /^soap/i.test(apiType ?? '') || /^soap api/i.test(subType ?? '');
+  if (!soapLogin && !apiType && !subType && MAYBE_SOAP.test(r.LoginType ?? '')) soapLogin = null;
+  const application = cleanClientName(r.Application);
+  const client = application ?? cleanClientName(r.ClientVersion);
+  return {
+    client,
+    clientFrom: application ? 'application' : client ? 'client version' : null,
+    userId: r.UserId ?? null,
+    family: apiType && stripControl(apiType),
+    version,
+    soapLogin,
+    loginType: blank(r.LoginType),
+    loginSubType: subType,
+  };
+}
+
+const spanText = (oldest, newest) => `${oldest} to ${newest}`;
+
+async function loginSource(orgAlias, { fromMs, now, days, queryFn }) {
+  const base = { id: 'login-history', title: 'Login history', unit: 'login', asked: `sign-ins from ${toSoqlDate(fromMs)} to ${toSoqlDate(now)} (${days} days)` };
+  const tally = new CallerTally();
+  let browser = 0;
+  let oldest = null;
+  let newest = null;
+  let missing;
+  try {
+    missing = await readLoginGroups(orgAlias, fromMs, now, {
+      queryFn,
+      onGroup: (r) => {
+        const n = Number(r.logins) || 0;
+        const first = utcDay(r.firstLogin);
+        const last = utcDay(r.lastLogin);
+        if (!oldest || first < oldest) oldest = first;
+        if (!newest || last > newest) newest = last;
+        const caller = loginCaller(r);
+        if (!caller) browser += n;
+        else tally.add(caller, n, { firstSeen: first, lastSeen: last, failed: r.Status === 'Success' ? 0 : n });
+      },
+    });
+  } catch (err) {
+    return { source: { ...base, status: 'unreadable', available: null, missing: [problemText(err?.message)], notes: [], total: 0 }, tally: new CallerTally() };
+  }
+  const visibility = await loginHistoryVisibility(orgAlias);
+  if (visibility.all !== true) missing.push(problemText(visibility.reason));
+  if (tally.unlistedCalls) missing.push(`${tally.unlistedCalls} sign-in(s) are counted but not listed (the ${tally.maxCallers}-caller limit)`);
+  const notes = [];
+  if (browser) notes.push(`${browser} browser sign-in(s) were left out: they are not API callers`);
+  const seen = tally.total + browser;
+  const available = seen
+    ? { oldest, newest, text: `rows dated ${spanText(oldest, newest)}` }
+    : { oldest: null, newest: null, text: 'no sign-in in the window' };
+  return { source: { ...base, status: missing.length ? 'partial' : seen ? 'read' : 'empty', available, missing, notes, total: tally.total }, tally };
+}
+
+async function usageSource(orgAlias, { windowDays, queryFn, readLog, onProgress, archive }) {
+  const days = windowDays.length;
+  const base = {
+    id: 'api-total-usage', title: 'API Total Usage event logs', unit: 'call',
+    asked: `the daily logs of ${spanText(windowDays[0], windowDays.at(-1))} (${days} whole UTC days)`,
+  };
+  const tally = new CallerTally();
+  const missing = [];
+  let list;
+  try {
+    list = await listEventLogs(orgAlias, 'ApiTotalUsage', windowDays, { limit: USAGE_MAX_LOGS, queryFn });
+  } catch (err) {
+    const why = `${problemText(err?.message)}. Reading event log files takes the View Event Log Files and API Enabled user permissions`;
+    if (!archive.days.size) {
+      return { source: { ...base, status: 'unreadable', available: null, missing: [why, ...archive.problems], notes: [], total: 0 }, tally };
+    }
+    missing.push(`the org's own logs could not be listed, so only the archive was read: ${why}`);
+    list = { logs: [], limitReached: false, loggedDays: new Set(), undated: [] };
+  }
+  missing.push(...archive.problems);
+
+  const readDays = new Set();
+  const columnsMissing = new Set();
+  // Calls of the logs that have the connected app id column, and those of them without one.
+  const byApp = { calls: 0, without: 0 };
+  let unlisted = 0;
+  const countLog = (log, day) => {
+    for (const c of log.columnsMissing ?? []) columnsMissing.add(c);
+    const saysApp = !log.columnsMissing?.includes('CONNECTED_APP_ID');
+    unlisted += log.unlistedCalls;
+    for (const { calls, ...caller } of log.callers) {
+      if (saysApp) {
+        byApp.calls += calls;
+        if (!caller.appId) byApp.without += calls;
+      }
+      tally.add(caller, calls, { firstSeen: day });
+    }
+  };
+  // Days `sfdt audit archive` stored whole are taken from there, whether or not the org still has the log.
+  const fromArchive = [];
+  const partialDays = new Map(); // day to the logs known of it, the org's own ones added below
+  for (const [day, held] of archive.days) {
+    list.loggedDays.add(day);
+    if (held.partial) {
+      partialDays.set(day, [...held.logs]);
+      continue;
+    }
+    readDays.add(day);
+    fromArchive.push(day);
+    for (const l of held.logs) countLog(l, day);
+  }
+  const live = list.logs.filter((l) => !readDays.has(l.day));
+  const hourlyDays = new Set();
+  for (const [i, log] of live.entries()) {
+    const label = log.day ? `the log of ${log.day}` : `log ${log.Id}, whose date could not be read,`;
+    onProgress?.(`reading ${label} (${i + 1} of ${live.length})`);
+    const got = await readLog(orgAlias, log, { eventType: 'ApiTotalUsage' });
+    if (got.error) {
+      missing.push(`${label} could not be read: ${problemText(got.error)}`);
+      continue;
+    }
+    const incomplete = got.incomplete ? problemText(got.incomplete) : null;
+    const read = { ...got, incomplete, id: log.Id, interval: log.Interval ?? 'Daily' };
+    if (partialDays.has(log.day)) {
+      partialDays.get(log.day).push(read);
+      continue;
+    }
+    if (incomplete) missing.push(`${label} was only partly read: ${incomplete}`);
+    else if (log.day && read.interval !== 'Daily') hourlyDays.add(log.day);
+    else if (log.day) readDays.add(log.day);
+    countLog(read, log.day);
+  }
+  for (const [day, known] of partialDays) {
+    const best = bestLogs(known);
+    for (const l of best) countLog(l, day);
+    if (best.some((l) => archive.days.get(day).logs.includes(l))) fromArchive.push(day);
+    const why = whyPartial(best);
+    if (why) missing.push(`only part of ${day} could be read: ${why}`);
+    else readDays.add(day);
+  }
+  if (hourlyDays.size) missing.push(`there are only hourly logs of ${[...hourlyDays].sort().join(', ')}, which may not cover the whole day`);
+
+  const history = logHistory(windowDays, {
+    loggedDays: list.loggedDays, readDays, listComplete: !list.limitReached && !list.undated.length, allRead: !missing.length,
+  });
+  if (list.limitReached) missing.push(`only the newest ${USAGE_MAX_LOGS} logs were listed (the log limit)`);
+  if (!list.logs.length && !archive.days.size) {
+    missing.push(`no log exists for the ${days} days. That is normal when the org made no API calls, when yesterday's log is not written yet, ` +
+      'or when the org writes no event log files (Setup, Event Monitoring Settings, "Generate Event Log Files")');
+  } else if (history.daysWithoutLog?.length) {
+    missing.push(`no log for ${history.daysWithoutLog.length} of the ${days} days: an org without the Event Monitoring add-on keeps one day, ` +
+      'and a day without API calls has no log');
+  }
+  if (columnsMissing.size) missing.push(`the logs have no ${[...columnsMissing].join(', ')} column(s), so those details are unknown`);
+  if (unlisted + tally.unlistedCalls) missing.push(`${unlisted + tally.unlistedCalls} call(s) are not listed by caller (the ${tally.maxCallers}-caller limit)`);
+  const notes = [];
+  if (fromArchive.length) {
+    fromArchive.sort();
+    notes.push(`${fromArchive.length} day(s) come from the local archive (\`sfdt audit archive\`): ${spanText(fromArchive[0], fromArchive.at(-1))}`);
+  }
+  if (byApp.without) {
+    notes.push(`${byApp.without} of ${byApp.calls} call(s) have no connected app id: they came through SOAP login() or through a session made another way, and the log does not say which`);
+  }
+  const { oldestLogDate: oldest, newestLogDate: newest } = history.available;
+  const available = oldest
+    ? { oldest, newest, text: `logs dated ${spanText(oldest, newest)} (${history.available.daysWithLog} of ${days} days)` }
+    : { oldest: null, newest: null, text: list.logs.length ? 'logs without a date in the window' : 'no log' };
+  const status = missing.length === 0 ? 'read' : list.logs.length || archive.days.size ? 'partial' : 'empty';
+  return { source: { ...base, status, available, missing, notes, total: tally.total, history }, tally };
+}
+
+/** The days the local archive holds for this org. The org id is only asked for when there is an archive. */
+async function readArchive(orgAlias, logDir, windowDays, orgIdFn) {
+  const none = { days: new Map(), problems: [] };
+  if (!logDir || !hasArchive(logDir)) return none;
+  const orgId = await orgIdFn(orgAlias);
+  if (!orgId) return { ...none, problems: ['there is a local archive, but the org id could not be read, so it was not used'] };
+  try {
+    return { days: await archivedUsage(logDir, orgId, windowDays), problems: [] };
+  } catch (err) {
+    return { ...none, problems: [problemText(err?.message)] };
+  }
+}
+
+/** What neither source can show, whatever was read. Part of every result. */
+const CANNOT_TELL = [
+  'A SOAP login() sign-in usually has the application "N/A" in LoginHistory, so it can name the user but not the program. Ask the user\'s owner.',
+  'LoginHistory holds sign-ins, not calls: a caller that reuses a session or token does not appear, and an OAuth sign-in has no API version.',
+  'CLIENT_NAME in the usage logs is whatever the client sends, and many send nothing.',
+  'A composite request is logged once with its own version: requests inside it on another version are not visible in API Total Usage.',
+];
+
+/**
+ * `sfdt audit callermap`: which clients call the org's APIs, on which version,
+ * and which of them an announced retirement affects.
+ *
+ * Read-only. Event logs pass through a temporary folder that is deleted; nothing
+ * else is written. With `logDir`, days stored by `sfdt audit archive` fill in for
+ * logs the org no longer has. Sign-ins and calls are counted apart (`source`, `unit`) and
+ * never added together: one integration can be in both.
+ *
+ * `status`: 'affected' (at least one caller a rule names), 'possible' (only
+ * callers that may be: the data cannot say), 'none-found' (none in what was read;
+ * `complete` says whether that was everything asked for), 'no-data' (no API
+ * sign-in and no call anywhere) or 'unreadable' (no source could be read).
+ */
+export async function runCallerInventory(orgAlias, {
+  lookbackDays = CALLERMAP_DEFAULTS.lookbackDays, now = Date.now(), queryFn = query, readLog = readCallerLog, onProgress,
+  logDir = null, orgIdFn = getOrgId,
+} = {}) {
+  const toMs = Math.floor(now / 1000) * 1000;
+  const fromMs = toMs - lookbackDays * DAY_MS;
+  const windowDays = wholeDaysBefore(lookbackDays, now);
+  const archive = await readArchive(orgAlias, logDir, windowDays, orgIdFn);
+  const parts = [
+    await loginSource(orgAlias, { fromMs, now: toMs, days: lookbackDays, queryFn }),
+    await usageSource(orgAlias, { windowDays, queryFn, readLog, onProgress, archive }),
+  ];
+  const sources = parts.map((p) => p.source);
+  const callers = parts.flatMap(({ source, tally }) => tally.callers().map(({ calls, ...c }) => ({ source: source.id, unit: source.unit, count: calls, ...c })));
+  const byRule = {};
+  for (const { source, tally } of parts) {
+    for (const [id, n] of Object.entries(tally.byRule)) byRule[id] = { ...byRule[id], [source.id]: n };
+  }
+  const summary = {
+    callers: callers.length,
+    affected: callers.filter((c) => c.affected.length).length,
+    possible: callers.filter((c) => !c.affected.length && c.possible.length).length,
+    unknownVersion: parts.reduce((n, p) => n + p.tally.unknownVersion, 0),
+    byRule,
+  };
+  const anyAffected = Object.keys(byRule).length > 0;
+  const anyPossible = parts.some((p) => Object.keys(p.tally.possibleByRule).length);
+  const complete = sources.every((s) => s.status === 'read' || (s.id === 'login-history' && s.status === 'empty'));
+  let status;
+  if (sources.every((s) => s.status === 'unreadable')) status = 'unreadable';
+  else if (anyAffected) status = 'affected';
+  else if (anyPossible) status = 'possible';
+  else status = sources.some((s) => s.total) ? 'none-found' : 'no-data';
+  return {
+    timestamp: new Date(now).toISOString(),
+    org: orgAlias,
+    requested: { days: lookbackDays, from: toSoqlDate(fromMs), to: toSoqlDate(toMs) },
+    status,
+    complete,
+    conclusion: conclude({ status, complete, summary, sources, days: lookbackDays }),
+    rules: callerRules(),
+    sources,
+    callers,
+    summary,
+    cannotTell: CANNOT_TELL,
+  };
+}
+
+function conclude({ status, complete, summary, sources, days }) {
+  const read = sources.filter((s) => s.total).map((s) => `${s.title.toLowerCase().replace('api total usage', 'API Total Usage')} (${s.available.text})`).join(' and ');
+  const unreadable = sources.filter((s) => s.status === 'unreadable').map((s) => `${s.title} could not be read`);
+  const tail = [];
+  if (status !== 'unreadable' && unreadable.length) tail.push(...unreadable);
+  const counted = sources.reduce((n, s) => n + s.total, 0);
+  const unknown = summary.unknownVersion ? `${summary.unknownVersion} of ${counted} sign-in(s) or call(s) have no API version on record, so they are neither cleared nor counted as old` : '';
+  // With no version anywhere, that is the answer: what follows says little about the API version rules.
+  const lead = unknown && summary.unknownVersion === counted ? `${unknown}. ` : '';
+  if (unknown && !lead) tail.push(unknown);
+  if (!complete && status !== 'unreadable') tail.push(`this is not an answer for the whole ${days} days: see what is missing per source`);
+  const end = tail.length ? `. ${tail.map((t) => t[0].toUpperCase() + t.slice(1)).join('. ')}.` : '.';
+  switch (status) {
+    case 'unreadable': return 'No source could be read, so there is no answer.';
+    case 'no-data': return `No API sign-in or API call was there to read, so there is no answer${end}`;
+    case 'affected': return `${lead}${summary.affected} caller(s) affected by an announced retirement${summary.possible ? `, and ${summary.possible} that may be,` : ''} in what was read: ${read}${end}`;
+    case 'possible': return `${lead}No caller is certainly affected, but ${summary.possible} may be, in what was read: ${read}${end}`;
+    default: return `${lead}No affected callers in what was read: ${read}${end}`;
+  }
 }

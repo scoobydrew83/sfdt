@@ -33,6 +33,16 @@ sfdt docs generate --ai                  # objects/Apex/flows docs + ER diagram
 `apex-unreferenced`, `lint-access`, `inactive-validations`, `inactive-workflows`
 and `lint-access-fields`. Run one with `sfdt audit <check> --org <alias> --json`.
 
+`sfdt audit callermap --org <alias> --json` is separate from `audit all`: it lists the clients that
+call the org's APIs and marks the ones an API retirement affects. Give its `conclusion` and the
+`missing` list of each source with the result; it covers only the log history the org still has and
+the days `sfdt audit archive` stored.
+
+`sfdt audit archive --org <alias> --json` stores the API usage logs, Setup Audit Trail rows and Security
+Health Check score of the last days in `logs/evidence-archive/` and compares them with a committed
+baseline. It is meant for a daily job (`sfdt ci init --type archive`). The stored files are personal
+data: do not commit or paste them.
+
 `sfdt monitor all` runs 9 checks: `limits`, `errors`, `health`, `org-info`,
 `deploy-history`, `deprecated-api`, `flow-errors`, `apex-compile` and `record-counts`
 (`sfdt monitor <check>` runs one). The last two report `ok` or `warn`, never `fail`:

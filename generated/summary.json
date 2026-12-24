@@ -17,7 +17,7 @@
   },
   "vscode": {
     "contributedCommands": 32,
-    "cliCatalogEntries": 136
+    "cliCatalogEntries": 140
   },
   "mcp": {
     "tools": 65,
@@ -30,6 +30,6 @@
   },
   "ci": {
     "providers": 4,
-    "types": 5
+    "types": 6
   }
 }

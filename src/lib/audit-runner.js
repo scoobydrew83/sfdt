@@ -58,6 +58,7 @@ export const AUDIT_DEFAULTS = {
   connectedAppFlagPermissive: true,
   soapLoginLookbackDays: 30,
   oauthFlowLookbackDays: 30,
+  archiveRetentionDays: 400,
 };
 
 // SOAP login() retirement window: SOAP login() on API versions 31.0 through
@@ -834,7 +835,7 @@ export async function checkOauthFlows(orgAlias, { lookbackDays = AUDIT_DEFAULTS.
  * Never throws: `all` is true, false, or null when it could not be read, and
  * `reason` says why it is not true.
  */
-async function loginHistoryVisibility(orgAlias) {
+export async function loginHistoryVisibility(orgAlias) {
   try {
     const rows = await query(orgAlias, 'SELECT PermissionsManageUsers, PermissionsMonitorLoginHistory FROM UserPermissionAccess');
     const r = Array.isArray(rows) ? rows[0] : null;

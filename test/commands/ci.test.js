@@ -1,4 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { spawnSync } from 'child_process';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import fs from 'fs-extra';
@@ -7,13 +8,13 @@ import yaml from 'js-yaml';
 
 vi.mock('../../src/lib/config.js', () => ({ loadConfig: vi.fn() }));
 import { loadConfig } from '../../src/lib/config.js';
-import { generateCi } from '../../src/commands/ci.js';
+import { generateCi, runCiInit } from '../../src/commands/ci.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const GOLDEN_DIR = path.resolve(__dirname, '..', 'fixtures', 'ci-golden');
 
 const PROVIDERS = ['github', 'gitlab', 'azure', 'bitbucket'];
-const ALL_TYPES = ['monitor', 'deploy', 'release', 'scratch'];
+const ALL_TYPES = ['monitor', 'deploy', 'release', 'scratch', 'archive'];
 
 const stripComments = (s) =>
   s
@@ -665,5 +666,195 @@ describe('generateCi — opt-in PR comment on validation', () => {
       expect(r.content).not.toContain('SYSTEM_ACCESSTOKEN');
     }
     await expect(generateCi({ provider: 'github', type: 'release', prComment: true })).rejects.toThrow('--pr-comment');
+  });
+});
+
+describe('generateCi — evidence archive', () => {
+  const doc = async (provider, opts = {}) => yaml.load((await generateCi({ provider, type: 'archive', org: 'prod', auth: 'jwt', ...opts })).content);
+  const text = async (provider, opts = {}) => stripComments((await generateCi({ provider, type: 'archive', org: 'prod', auth: 'jwt', ...opts })).content);
+
+  it.each(PROVIDERS)('G06: %s runs the archive command once and names secrets, never values', async (provider) => {
+    const t = await text(provider);
+    expect(t.match(/audit archive --org prod --notify --json/g)).toHaveLength(1);
+    expect(t).toContain('SFDX_CONSUMER_KEY');
+    // Nothing prints a stored day: the archive is personal data.
+    expect(t).not.toMatch(/\bcat\b|set -x|tee /);
+  });
+
+  it.each(PROVIDERS)('G06: %s says in its header that the archive is personal data and who can open it', async (provider) => {
+    const { content } = await generateCi({ provider, type: 'archive', org: 'prod' });
+    expect(content).toMatch(/^# PERSONAL DATA:/m);
+    expect(content.replace(/\n# ?/g, ' ')).toMatch(/can (download it|open its)|limits the download/);
+    expect(content).toMatch(/Keep it daily/);
+  });
+
+  it('G06: github has read-only permissions, a daily schedule, and stores the archive only when the old one was restored', async () => {
+    const wf = await doc('github');
+    expect(wf.permissions).toEqual({ contents: 'read', actions: 'read' });
+    expect(wf.on.schedule).toEqual([{ cron: '0 6 * * *' }]);
+    expect(wf.concurrency['cancel-in-progress']).toBe(false);
+    const { steps } = wf.jobs.archive;
+    const at = (re) => steps.findIndex((s) => re.test(s.name ?? ''));
+    expect(at(/Restore/)).toBeLessThan(at(/Archive the evidence/));
+    expect(steps[at(/Upload/)].if).toBe("always() && steps.restore.outcome == 'success'");
+    expect(steps[at(/Upload/)].with['retention-days']).toBe(90);
+    // The same action pins as the other templates.
+    const pins = (c) => new Set(c.match(/uses: actions\/\S+/g));
+    const monitor = pins((await generateCi({ provider: 'github', type: 'monitor', org: 'prod' })).content);
+    for (const p of pins((await generateCi({ provider: 'github', type: 'archive', org: 'prod' })).content)) expect(monitor).toContain(p);
+  });
+
+  it('G06: gitlab keeps the archive in the cache also after a failed run and limits the artifact to developers', async () => {
+    const job = (await doc('gitlab'))['sfdt-evidence-archive'];
+    expect(job.cache).toMatchObject({ when: 'always', paths: ['logs/evidence-archive/'] });
+    expect(job.artifacts).toMatchObject({ when: 'always', access: 'developer', expire_in: '90 days' });
+  });
+
+  it('G06: azure takes the archive of the newest run that stored one, also a failed run', async () => {
+    const { steps } = await doc('azure');
+    const restore = steps.find((s) => s.task === 'DownloadPipelineArtifact@2');
+    // A run that stopped before it published has no tag, so it cannot make every later restore fail.
+    const tag = steps.findIndex((s) => /build\.addbuildtag/.test(s.script ?? ''));
+    expect(restore.inputs).toMatchObject({ buildVersionToDownload: 'latestFromBranch', allowFailedBuilds: true, allowPartiallySucceededBuilds: true, tags: 'sfdt-evidence-archive-prod' });
+    expect(steps[tag].script).toBe(`echo "##vso[build.addbuildtag]${restore.inputs.tags}"`);
+    expect(steps.findIndex((s) => s.publish === 'logs/evidence-archive')).toBeLessThan(tag);
+  });
+
+  it('G06: azure stops when the archive cannot be restored, unless the documented first-run variable is set', async () => {
+    const { content } = await generateCi({ provider: 'azure', type: 'archive', org: 'prod', auth: 'jwt' });
+    const { steps } = yaml.load(content);
+    const restore = steps.find((s) => s.task === 'DownloadPipelineArtifact@2');
+    expect(restore.continueOnError).toBeUndefined();
+    expect(restore.condition).toBe("and(succeeded(), ne(variables['SFDT_ARCHIVE_FIRST_RUN'], 'true'))");
+    // No step runs after a failure, so a failed restore publishes nothing.
+    for (const s of steps) {
+      expect(s.continueOnError).toBeUndefined();
+      if (s !== restore) expect(s.condition).toBeUndefined();
+    }
+    expect(content).toMatch(/^# {3}SFDT_ARCHIVE_FIRST_RUN /m);
+  });
+
+  it('G06: azure publishes the archive after a failed comparison and then fails the job', async () => {
+    const { steps } = await doc('azure');
+    const at = (re) => steps.findIndex((s) => re.test(s.displayName ?? ''));
+    const [run, publish, result] = [at(/^Archive the evidence/), at(/^Publish the archive/), at(/^Fail the job/)];
+    expect(run).toBeGreaterThan(0);
+    expect(publish).toBeGreaterThan(run);
+    expect(result).toBe(steps.length - 1);
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'ci-azure-'));
+    try {
+      for (const code of [1, 0]) {
+        await fs.writeFile(path.join(dir, 'npx'), `#!/bin/bash\nexit ${code}\n`, { mode: 0o755 });
+        const sh = (script) => spawnSync('bash', ['-e', '-c', script], { cwd: dir, encoding: 'utf8', env: { PATH: `${dir}:${process.env.PATH}`, HOME: dir } });
+        const r = sh(steps[run].script);
+        expect(r.status, r.stderr).toBe(0);
+        expect(r.stdout).toContain(`##vso[task.setvariable variable=archiveStatus]${code}\n`);
+        expect(sh(steps[result].script.replace('$(archiveStatus)', String(code))).status).toBe(code);
+      }
+    } finally {
+      await fs.remove(dir);
+    }
+  });
+
+  it.each(PROVIDERS)('G06: %s warns about who can open the archive, in the result that --json prints too', async (provider) => {
+    const { warnings } = await generateCi({ provider, type: 'archive', org: 'prod', auth: 'jwt' });
+    expect(warnings).toEqual([expect.stringMatching(/user ids and API client names.*public (repository|project)/)]);
+    expect((await generateCi({ provider, type: 'archive', org: 'prod', auth: 'sfdx-url' })).warnings).toHaveLength(2);
+    expect((await generateCi({ provider, type: 'monitor', org: 'prod', auth: 'jwt' })).warnings).toEqual([]);
+  });
+
+  it('G06: `ci init` shows that warning once on the console and in --json', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'ci-warn-'));
+    const args = { provider: 'github', type: 'archive', org: 'prod', auth: 'jwt' };
+    const write = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      await runCiInit({ ...args, out: path.join(dir, 'a.yml'), json: true });
+      const out = JSON.parse(write.mock.calls.map((c) => c[0]).join(''));
+      expect(out.warnings).toEqual([expect.stringMatching(/public repository/)]);
+      await runCiInit({ ...args, out: path.join(dir, 'b.yml') });
+      expect(log.mock.calls.flat().join('\n').match(/public repository/g)).toHaveLength(1);
+    } finally {
+      write.mockRestore();
+      log.mockRestore();
+      await fs.remove(dir);
+    }
+  });
+
+  it('G06: the composite action does not offer it, and says why', async () => {
+    await expect(generateCi({ provider: 'github', type: 'archive', runner: 'action', org: 'prod' })).rejects.toThrow(/archive pipelines have steps of their own/);
+  });
+});
+
+describe('evidence archive — the restore and store steps, run with stand-ins', () => {
+  let dir;
+  beforeEach(async () => {
+    dir = await fs.mkdtemp(path.join(os.tmpdir(), 'ci-archive-'));
+    await fs.ensureDir(path.join(dir, 'bin'));
+    await fs.ensureDir(path.join(dir, 'work'));
+  });
+  afterEach(() => fs.remove(dir));
+  const stub = (name, body) => fs.writeFile(path.join(dir, 'bin', name), `#!/bin/bash\n${body}\n`, { mode: 0o755 });
+  const bash = (script, env = {}) => spawnSync('bash', ['-e', '-c', script], {
+    cwd: path.join(dir, 'work'), encoding: 'utf8',
+    env: { PATH: `${path.join(dir, 'bin')}:${process.env.PATH}`, HOME: dir, CALLS: path.join(dir, 'calls'), ...env },
+  });
+  const calls = async () => ((await fs.pathExists(path.join(dir, 'calls'))) ? fs.readFile(path.join(dir, 'calls'), 'utf8') : '');
+
+  const restoreStep = async () => yaml.load((await generateCi({ provider: 'github', type: 'archive', org: 'prod' })).content).jobs.archive.steps.find((s) => s.id === 'restore').run;
+  const env = { GITHUB_REPOSITORY: 'o/r', GITHUB_REF_NAME: 'main', ARTIFACT: 'sfdt-evidence-archive-prod' };
+  const artifact = (id, created, over = {}) => ({ expired: false, created_at: created, workflow_run: { id, head_branch: 'main', repository_id: 1, head_repository_id: 1, ...over } });
+  const gh = (artifacts) => stub('gh', `echo "$@" >> "$CALLS"\nif [ "$1" = api ]; then echo '${JSON.stringify({ artifacts })}'; fi`);
+
+  it('G06: github takes the newest archive of this branch and repository, not one a fork uploaded', async () => {
+    await gh([artifact(1, '2026-12-20T06:00:00Z'), artifact(2, '2026-12-21T06:00:00Z'), artifact(3, '2026-12-22T06:00:00Z', { head_repository_id: 9 }), artifact(4, '2026-12-22T07:00:00Z', { head_branch: 'x' })]);
+    const r = bash(await restoreStep(), env);
+    expect(r.status, r.stderr).toBe(0);
+    expect(await calls()).toMatch(/^run download 2 --name sfdt-evidence-archive-prod --dir logs\/evidence-archive$/m);
+  });
+
+  it('G06: github treats no archive as a first run, and an API failure as a failure', async () => {
+    await gh([]);
+    let r = bash(await restoreStep(), env);
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toMatch(/first run/);
+    await stub('gh', 'exit 1');
+    r = bash(await restoreStep(), env);
+    expect(r.status).not.toBe(0);
+  });
+
+  const bitbucket = async () => {
+    const { script } = yaml.load((await generateCi({ provider: 'bitbucket', type: 'archive', org: 'prod' })).content).pipelines.custom['sfdt-evidence-archive'][0].step;
+    return script.filter((s) => !/npm install|sf org login/.test(s)).join('\n').replaceAll('/tmp/', `${dir}/`);
+  };
+  const curl = (code) => stub('curl', [
+    'echo "$@" >> "$CALLS"',
+    `if [[ "$*" == *POST* ]]; then exit 0; fi`,
+    `if [ ${code} = 200 ]; then cp "$HOME/stored.tar.gz" "$HOME/sfdt-evidence-archive-prod.tar.gz"; fi`,
+    `echo -n ${code}`,
+  ].join('\n'));
+
+  it('G06: bitbucket restores, stores the archive after a failed comparison, and still fails', async () => {
+    await fs.outputFile(path.join(dir, 'old', 'day.json'), '{}');
+    spawnSync('tar', ['-czf', path.join(dir, 'stored.tar.gz'), '-C', path.join(dir, 'old'), '.']);
+    await curl(200);
+    await stub('npx', 'ls logs/evidence-archive; exit 1');
+    const r = bash(await bitbucket(), { SFDT_BITBUCKET_TOKEN: 'placeholder', BITBUCKET_REPO_FULL_NAME: 'w/r' });
+    expect(r.stdout).toContain('day.json');
+    expect(r.status).toBe(1);
+    expect(await calls()).toMatch(/-X POST .*files=@.*sfdt-evidence-archive-prod\.tar\.gz/);
+  });
+
+  it('G06: bitbucket starts fresh on 404, stops on any other answer, and works without a token', async () => {
+    await stub('npx', 'echo ran');
+    const run = async (code, token) => {
+      await curl(code);
+      return bash(await bitbucket(), { SFDT_BITBUCKET_TOKEN: token, BITBUCKET_REPO_FULL_NAME: 'w/r' });
+    };
+    expect((await run(404, 'placeholder'))).toMatchObject({ status: 0, stdout: expect.stringContaining('ran') });
+    const bad = await run(500, 'placeholder');
+    expect(bad.status).toBe(1);
+    expect(bad.stdout).not.toContain('ran');
+    expect((await run(500, ''))).toMatchObject({ status: 0, stdout: expect.stringContaining('not kept from run to run') });
   });
 });

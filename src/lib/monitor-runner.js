@@ -16,6 +16,10 @@ import {
   downloadEventLogFile,
   countCallsByApiVersion,
   apiVersionBand,
+  listEventLogs,
+  wholeDaysBefore,
+  logHistory,
+  logHistoryText,
   RETIRED_MAX,
   DEPRECATED_MAX,
 } from './api-usage-log.js';
@@ -274,15 +278,7 @@ const API_USAGE_MAX_LOGS = 50;
 // envelope and is held in memory several times over while it is parsed.
 const API_USAGE_MAX_LOG_BYTES = 32 * 1024 * 1024;
 
-const utcDay = (d) => new Date(d).toISOString().slice(0, 10);
 const megabytes = (bytes) => `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-
-/** The UTC day of an EventLogFile LogDate ("2026-12-17T00:00:00.000+0000"), or null when it cannot be read. */
-function logDateDay(logDate) {
-  if (typeof logDate !== 'string' || !logDate.trim()) return null;
-  const ms = Date.parse(logDate.trim().replace(/([+-]\d{2})(\d{2})$/, '$1:$2'));
-  return Number.isFinite(ms) ? utcDay(ms) : null;
-}
 
 /**
  * Legacy/deprecated API usage. Downloads each daily ApiTotalUsage event log of
@@ -302,8 +298,9 @@ function logDateDay(logDate) {
  *   was not read: EventLogFile not accessible, a query result that cannot be
  *   read, a log that cannot be downloaded or read (or is too large to read
  *   safely), a LogDate that cannot be read, and the row limit.
- * The summary always says how many days of the window were read, so an 'ok'
- * over one day is not mistaken for an 'ok' over the whole window.
+ * The summary always says how many days of the window were read and the oldest
+ * and newest log date found, so an 'ok' over one day is not mistaken for an 'ok'
+ * over the whole window. `history` on the result holds the same as data.
  */
 export async function checkDeprecatedApi(orgAlias, { lookbackDays = MONITOR_DEFAULTS.deprecatedApiLookbackDays } = {}) {
   const id = 'deprecated-api';
@@ -321,52 +318,42 @@ async function readApiUsageLogs(id, title, orgAlias, lookbackDays) {
   if (!Number.isFinite(days) || days < 1) {
     return errored(id, title, new Error(`monitoring.deprecatedApiLookbackDays must be a whole number of days, got: ${lookbackDays}`));
   }
-  const today = Date.parse(`${utcDay(Date.now())}T00:00:00Z`);
-  const windowDays = Array.from({ length: days }, (_, i) => utcDay(today - (days - i) * DAY_MS));
-  const base =
-    `SELECT Id, LogDate, Interval, LogFileLength FROM EventLogFile ` +
-    `WHERE EventType = 'ApiTotalUsage' AND LogDate >= ${ISODate(today - days * DAY_MS)}`;
-  const order = ` ORDER BY LogDate DESC LIMIT ${API_USAGE_MAX_LOGS}`;
-
-  let rows;
-  let dailyOnly = true;
+  const windowDays = wholeDaysBefore(days);
+  const withHistory = (status, summary, findings, seen) => {
+    const history = logHistory(windowDays, seen);
+    return { ...result(id, title, status, `${summary}; ${logHistoryText(history)}`, findings), history };
+  };
+  let list;
   try {
-    rows = await query(orgAlias, `${base} AND Interval = 'Daily'${order}`, { strict: true });
-    if (!rows.length) {
-      // No daily logs (hourly logging only, or an org that sets no Interval): read what there is.
-      dailyOnly = false;
-      rows = await query(orgAlias, `${base}${order}`, { strict: true });
-    }
+    list = await listEventLogs(orgAlias, 'ApiTotalUsage', windowDays, { limit: API_USAGE_MAX_LOGS });
   } catch (err) {
+    if (err instanceof TypeError) throw err; // a row this check does not plan for, not a refused query
     if (err?.code === 'SFDT_QUERY_UNREADABLE') {
-      return result(id, title, 'warn',
-        `Legacy API usage unknown: could not read the EventLogFile query result (${oneLine(err.message)})`, []);
+      return withHistory('warn',
+        `Legacy API usage unknown: could not read the EventLogFile query result (${oneLine(err.message)})`, [], { loggedDays: null });
     }
-    return result(id, title, 'warn',
-      `Legacy API usage unavailable (EventLogFile not accessible — requires API/Event Monitoring): ${oneLine(err?.message)}`,
-      []);
+    return withHistory('warn',
+      `Legacy API usage unavailable: the EventLogFile query failed (${oneLine(err?.message)}). Reading event log files ` +
+        `takes the View Event Log Files and API Enabled user permissions`,
+      [], { loggedDays: null });
   }
-  if (!rows.length) {
+  const { logs, limitReached: rowLimitReached, loggedDays, undated } = list;
+  if (!logs.length) {
     // Nothing to read is not a fault, and it is not evidence either: say both.
-    return result(id, title, 'ok',
+    return withHistory('ok',
       `Nothing was read: no API Total Usage log exists for the last ${days} days (covering 0 of the last ${days} days). ` +
         `That is normal when the org made no API calls, when yesterday's log is not written yet, or when the org ` +
-        `generates no event log files; it is not a finding that no call used a retired or deprecated version`,
-      []);
+        `generates no event log files (Setup, Event Monitoring Settings, "Generate Event Log Files"); it is not a ` +
+        `finding that no call used a retired or deprecated version`,
+      [], { loggedDays: new Set() });
   }
 
-  const rowLimitReached = rows.length >= API_USAGE_MAX_LOGS;
-  const logs = dailyOnly ? rows.filter((r) => !r.Interval || r.Interval === 'Daily') : rows;
   const byVersion = new Map();
   const unread = [];
-  const undated = [];
   const readDays = new Set();
-  const loggedDays = new Set();
   let total = 0;
   for (const log of logs) {
-    const logDay = logDateDay(log.LogDate);
-    if (logDay) loggedDays.add(logDay);
-    else undated.push(log.Id);
+    const logDay = log.day;
     const label = `log ${log.Id}${logDay ? ` of ${logDay}` : ''}`;
     const size = Number(log.LogFileLength);
     if (Number.isFinite(size) && size > API_USAGE_MAX_LOG_BYTES) {
@@ -435,7 +422,12 @@ async function readApiUsageLogs(id, title, orgAlias, lookbackDays) {
   } else {
     summary = `${total} API call(s) in ${read} log file(s) ${coverage}, none on a retired or deprecated version${noteText}`;
   }
-  return result(id, title, findings.length || gaps.length ? 'warn' : 'ok', summary, findings);
+  return withHistory(findings.length || gaps.length ? 'warn' : 'ok', summary, findings, {
+    loggedDays,
+    readDays,
+    listComplete: !rowLimitReached && !undated.length,
+    allRead: !unread.length,
+  });
 }
 
 /**

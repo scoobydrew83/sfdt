@@ -503,6 +503,70 @@ describe('checkDeprecatedApi', () => {
     }
   });
 
+  it('U114: reports the log history that was really there, next to the 7 days it asked for', async () => {
+    query.mockResolvedValueOnce([elf(id(1), { daysAgo: 1 }), elf(id(2), { daysAgo: 2 })]);
+    execa.mockResolvedValue({ exitCode: 0, stdout: logWith(CURRENT), stderr: '' });
+    const r = await checkDeprecatedApi('dev');
+    expect(r.history).toEqual({
+      requested: { days: 7, from: day(7), to: day(1) },
+      available: { daysWithLog: 2, oldestLogDate: day(2), newestLogDate: day(1) },
+      daysRead: 2,
+      daysWithoutLog: [day(7), day(6), day(5), day(4), day(3)],
+      complete: false,
+    });
+    expect(r.summary).toContain(`log history available: ${day(2)} to ${day(1)} (2 day(s)), of the 7 days asked for (${day(7)} to ${day(1)})`);
+    expect(r.status).toBe('ok');
+  });
+
+  it('U114: says the whole window was there only when every day has a log that was read', async () => {
+    query.mockResolvedValueOnce(week());
+    execa.mockResolvedValue({ exitCode: 0, stdout: logWith(CURRENT), stderr: '' });
+    const r = await checkDeprecatedApi('dev', { lookbackDays: 7 });
+    expect(r.history).toMatchObject({ available: { daysWithLog: 7, oldestLogDate: day(7), newestLogDate: day(1) }, daysRead: 7, complete: true });
+  });
+
+  it('U114: a log that exists but was not read counts as available, not as read', async () => {
+    query.mockResolvedValueOnce([elf(id(1), { daysAgo: 1 })]);
+    execa.mockResolvedValueOnce({ exitCode: 2, stdout: fixture('api-request-rest-no-org.json'), stderr: '' });
+    const r = await checkDeprecatedApi('dev');
+    expect(r.history).toMatchObject({ available: { daysWithLog: 1 }, daysRead: 0, complete: false });
+    expect(r.status).toBe('warn');
+  });
+
+  it('U114: with no log at all it says so, and names the setting that turns log files on', async () => {
+    query.mockResolvedValue([]);
+    const r = await checkDeprecatedApi('dev');
+    expect(r.history).toMatchObject({ requested: { days: 7 }, available: { daysWithLog: 0, oldestLogDate: null, newestLogDate: null }, daysRead: 0, complete: false });
+    expect(r.summary).toMatch(/log history available: none, of the 7 days asked for/);
+    expect(r.summary).toMatch(/Generate Event Log Files/);
+  });
+
+  it('U114: sample logs from 2021 are not log history of the last 7 days', async () => {
+    const sample = { ...elf(id(9)), LogDate: '2021-11-15T00:00:00.000+0000' };
+    query.mockResolvedValueOnce([sample]).mockResolvedValueOnce([sample]);
+    const r = await checkDeprecatedApi('dev');
+    expect(r.history).toMatchObject({ available: { daysWithLog: 0, oldestLogDate: null }, daysRead: 0, complete: false });
+    expect(r.summary).toMatch(/^Nothing was read/);
+  });
+
+  it('U114: when the logs cannot be listed the history is unknown, not empty, and the reason is not a licence claim', async () => {
+    query.mockRejectedValueOnce(new Error("sObject type 'EventLogFile' is not supported."));
+    const r = await checkDeprecatedApi('dev');
+    expect(r.status).toBe('warn');
+    expect(r.history).toMatchObject({ requested: { days: 7 }, available: null, complete: false });
+    expect(r.summary).toMatch(/log history available: unknown/);
+    expect(r.summary).toMatch(/View Event Log Files/);
+    // The event type is free in API-enabled orgs, so the check must not send people to buy the add-on.
+    expect(r.summary).not.toMatch(/requires API\/Event Monitoring/);
+  });
+
+  it('U114: the row limit is not read as "no older log exists"', async () => {
+    query.mockResolvedValueOnce(Array.from({ length: 50 }, (_, i) => elf(id(i + 1), { daysAgo: i + 1 })));
+    execa.mockResolvedValue({ exitCode: 0, stdout: logWith(CURRENT), stderr: '' });
+    const r = await checkDeprecatedApi('dev', { lookbackDays: 60 });
+    expect(r.history).toMatchObject({ available: { daysWithLog: 50 }, daysWithoutLog: null, complete: false });
+  });
+
   it('U113: a retired call in a log whose LogDate cannot be parsed is still reported', async () => {
     query.mockResolvedValueOnce([{ ...elf('0AT00000000000BAAA'), LogDate: 'not-a-date' }]);
     execa.mockResolvedValueOnce({ exitCode: 0, stdout: LOG, stderr: '' });
