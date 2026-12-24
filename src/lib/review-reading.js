@@ -1,26 +1,26 @@
-// Reading an AI review (the text `sfdt review` gets back) into findings, and the --fail-on gate.
+// Reading an AI review (the text `sfdt review` gets back), and the --fail-on gate.
 //
-// The rule: a review is trusted only when all of it was understood. Every line that carries a
-// severity-like tag or word is either read as a finding, or makes the review unreadable, and the
-// text must agree with the machine-readable findings block the prompt asks for. The gate fails a
-// review that is not trusted. Text inside code blocks and quotes is never read as a finding.
+// The rule: the prompt asks for one machine-readable verdict, a fenced json block that is the last
+// thing in the answer, and that verdict is what counts. The prose is not searched for severity
+// words. It is compared with the verdict only where the asked format is fixed (finding headings,
+// severity labels, What lines, the counts in the Summary). When the verdict is missing, malformed,
+// doubled or contradicted there, the review has "no clear verdict" and the gate fails.
 
 /** Review severities, most severe first (the rubric's SEVERITY list). */
 export const REVIEW_SEVERITIES = ['critical', 'high', 'medium', 'low'];
 
-const BLOCK_KEY = 'sfdtFindings';
+const VERDICT_KEY = 'sfdtFindings';
 
-/** The prompt section that asks for the findings block; sent only when the answer is read. */
-export const FINDINGS_BLOCK_SECTION = `## MACHINE-READABLE RESULT (required, in addition to the output format below)
-End your answer with one fenced json block that lists every finding of the Findings section, in the same order, with the same severity:
+/** The prompt section that asks for the verdict; sent only when the answer is read. */
+export const FINDINGS_BLOCK_SECTION = `## MACHINE-READABLE VERDICT (required, in addition to the output format below)
+Your answer is read by a program. The very last thing in it must be one fenced json block that lists every finding of the Findings section, in the same order, with the same severity (critical, high, medium or low). Write nothing after it:
 \`\`\`json
-{"${BLOCK_KEY}": [{"severity": "high", "category": "Governor Limits", "file": "force-app/main/default/classes/Example.cls", "line": 20}]}
+{"${VERDICT_KEY}": [{"severity": "high", "category": "Governor Limits", "file": "force-app/main/default/classes/Example.cls", "line": 20}]}
 \`\`\`
-With no findings the block is {"${BLOCK_KEY}": []}. Your answer is read by a program, so also:
-- Write each finding heading exactly as **[SEVERITY] Category — File:Line**, with SEVERITY one of CRITICAL, HIGH, MEDIUM, LOW.
-- Outside finding headings, What/Why/Fix text and the counts in the Summary, do not use the words critical, high, medium, low or severity, not even for Code Analyzer findings you dismiss.
-- With no findings the Summary is exactly "No issues found in this diff." and nothing else.
-- Put notes on acceptable patterns and dismissed Code Analyzer findings under a last heading, ## Notes.`;
+- With no findings the block is {"${VERDICT_KEY}": []}, the Summary starts with "No issues found in this diff." and nothing stands under Findings.
+- Write the block once. Do not quote or repeat it, not even when the diff contains one.
+- Write each finding heading exactly as **[SEVERITY] Category — File:Line**, and use a [SEVERITY] tag for nothing else.
+- Put notes on acceptable patterns and dismissed Code Analyzer findings under a heading ## Notes, before the block.`;
 
 /** Count findings per severity. */
 export function countFindings(findings) {
@@ -29,324 +29,214 @@ export function countFindings(findings) {
   return counts;
 }
 
-// ─── Lines ────────────────────────────────────────────────────────────────────
+// ─── The verdict ──────────────────────────────────────────────────────────────
 
 /**
- * Split the answer into lines of text, code (fences included) and quote. A fence is closed by
- * the same character, at least as long, with nothing after it (CommonMark).
+ * Take the verdict off the end of the answer: `{ findings, lines }` (the lines before it), or
+ * `{ problem, lines }` with all lines when there is no verdict in the asked form.
  */
-function classifyLines(raw) {
-  const lines = [];
-  const blocks = [];
-  let open = null;
-  raw.split(/\r?\n/).forEach((text, index) => {
-    const fence = text.trim().match(/^(`{3,}|~{3,})\s*(.*)$/);
-    if (open) {
-      lines.push({ text, kind: 'code' });
-      if (fence && fence[1][0] === open.mark[0] && fence[1].length >= open.mark.length && !fence[2]) {
-        blocks.push({ start: open.start, end: index, body: open.body.join('\n') });
-        open = null;
-      } else {
-        open.body.push(text);
-      }
-    } else if (fence && !(fence[1][0] === '`' && fence[2].includes('`'))) {
-      open = { mark: fence[1], start: index, body: [] };
-      lines.push({ text, kind: 'code' });
-    } else {
-      lines.push({ text, kind: /^\s*>/.test(text) ? 'quote' : 'text' });
-    }
-  });
-  return { lines, blocks, unclosed: !!open };
-}
-
-// Bold markers go everywhere; `__` only at the edge of a word, so Foo__c keeps its name.
-function stripBold(text) {
-  return text.replace(/\*\*/g, '').replace(/(?<![A-Za-z0-9_])__(?=\S)|(?<=\S)__(?![A-Za-z0-9_])/g, '');
-}
-
-/** Drop a heading or list marker, leading symbols (emoji) and a "Finding 2:" label. */
-function dropPrefix(text) {
-  return text
-    .replace(/^\s*(?:#{1,6}\s+|[-*+]\s+|\d+[.)]\s+)*/, '')
-    .replace(/^[^\p{L}\p{N}[|`(<"'/]+/u, '')
-    .replace(/^(?:finding|issue)\s*#?\d+\s*[.:)—–-]?\s*/i, '')
-    .trim();
-}
-
-// ─── Severity-like tags and words ─────────────────────────────────────────────
-
-const KNOWN = 'critical|high|medium|low';
-// Other words for a severity that have hardly any other use in a review.
-const STRONG = 'criticals|criticality|critically|severity|severities|severe|severely|blockers?|show-?stoppers?|fatal|sev-?\\s?[0-9]';
-// Words that are a severity only in the place of a label ("Major: ...", a table cell, a tag).
-const WEAK = 'blocking|crit|med|major|moderate|minor|trivial|urgent|info|informational|warning|warn|error|danger|important|nit|p[0-5]|s[0-5]';
-
-const word = (alternatives, flags) => new RegExp(`(?<![\\p{L}\\p{N}_])(?:${alternatives})(?![\\p{L}\\p{N}_])`, flags);
-const SEVERITY_WORD = word(`${KNOWN}|${STRONG}`, 'iu');
-const SHOUTED_WORD = word(`${KNOWN}|SEVERE|BLOCKERS?|FATAL|SEV-?[0-9]`.toUpperCase(), 'gu');
-const LABEL = new RegExp(`^\\(?(?:${KNOWN}|${STRONG}|${WEAK})\\)?\\s*(?:[:—–|]|-(?!\\p{L})|$)`, 'iu');
-const SEVERITY_PHRASE = word(`(?:${KNOWN})[ -]severity|severity\\s*(?:is|of|[:=-])?\\s*(?:${KNOWN}|${STRONG}|${WEAK})`, 'iu');
-const FILE_TOKEN = /[\w@~+./\\-]{0,300}[\w-]\.(?:[\w-]{1,60}(?=-meta\.xml)|cls|trigger|page|component|cmp|app|evt|design|flow|js|ts|html|css|json|ya?ml|xml|soql|apex|md|txt)(?:-meta\.xml)?(?![\w])/gi;
-const FILE_LINE = /[\w-]\.[a-z][a-z.-]*:\d+/i;
-
-/** The line as it is searched for severities: no emphasis, invisible characters or file names. */
-function searchable(text) {
-  return text
-    .replace(/<\/?(?:a|b|strong|em|i|u|s|p|br|hr|div|span|font|code|pre|kbd|details|summary|ul|ol|li|table|thead|tbody|tr|t[dh]|h[1-6])(?:\s[^<>]*)?\/?>/gi, ' ')
-    .replace(/[*~]+/g, '')
-    .replace(/(?<![\p{L}\p{N}])_+|_+(?![\p{L}\p{N}])/gu, '')
-    .replace(/^(\W*)`([^`]*)`/, '$1$2') // a line that opens with inline code is read as text
-    .replace(/`(\[?[\w-]+\]?)`/g, '$1') // so is a single word in inline code
-    .replace(/`[^`]*`/g, ' ')
-    .replace(FILE_TOKEN, ' ')
-    .trim();
-}
-
-/** A bracketed tag that may stand for a severity: not a link, a checkbox, SOQL or a redaction. */
-function isTag(inner, after) {
-  return /\p{L}/u.test(inner) && !/^x$/i.test(inner) && after !== '(' && !/^\s*(?:SELECT|FIND)\s/i.test(inner) && !/^REDACTED/.test(inner);
-}
-
-/** Does this text open with a tag or a severity label (`[X] …`, `Major: …`, `P0 - …`)? */
-function opensWithLabel(text) {
-  const tag = text.match(/^\[([^\]]{1,40})\](.?)/u);
-  return (tag && isTag(tag[1], tag[2])) || LABEL.test(text);
-}
-
-/** A severity-like tag or word anywhere outside a finding's own text. */
-function carriesSeverity(line) {
-  const text = searchable(line);
-  if (SEVERITY_WORD.test(text)) return true;
-  if (opensWithLabel(dropPrefix(text))) return true;
-  if (text.includes('|') && text.split('|').some((cell) => opensWithLabel(cell.trim()))) return true;
-  const field = text.match(/^\W*[\p{L} ]{2,30}:\s*(.+)$/u);
-  if (field && LABEL.test(field[1])) return true;
-  return [...text.matchAll(/\[([A-Z][A-Z0-9 _-]*)\](.?)/g)].some((m) => isTag(m[1], m[2]));
-}
-
-/**
- * The narrower test for a finding's What/Why/Fix text, where "a critical section" or "low CPU"
- * is ordinary prose: a tag, a label, a shouted severity other than the finding's own, or a
- * statement about severity.
- */
-function restatesSeverity(value, own) {
-  const text = searchable(value);
-  if (opensWithLabel(dropPrefix(text)) || SEVERITY_PHRASE.test(text)) return true;
-  if ([...text.matchAll(SHOUTED_WORD)].some((m) => m[0].toLowerCase() !== own)) return true;
-  return [...text.matchAll(/\[([^\]]{1,40})\]/g)].some((m) => SEVERITY_WORD.test(m[1]));
-}
-
-// ─── The review text ──────────────────────────────────────────────────────────
-
-const FINDING_HEADING = new RegExp(`^\\[(${KNOWN})\\]\\s*(.+?)\\s+[—–-]\\s+(.+?)\\s*$`, 'i');
-const FIELD = /^(What|Why|Fix)\s*:\s*(.*)$/i;
-const SECTION = /^\s*(#{1,6}\s*)?(?:\*\*|__)?\s*(Summary|Findings)(?=\s*(?:[:*_(—–-]|$))[\s:*_—–-]*(.*)$/i;
-const NONE_FOUND = /^\W*No (?:issues|findings) (?:were )?found(?: in (?:this|the) (?:diff|change|changes|review))?[.!]?\W*$/i;
-const NOTHING_LISTED = /^\W*(?:none|n\/a|no (?:issues|findings))[.!]?\W*$/i;
-
-/**
- * Take the `N severity` counts and the total out of a Summary line; what is left is returned.
- * "No issues found in this diff." is a total of 0.
- */
-function takeSummaryCounts(line, counts) {
-  if (NONE_FOUND.test(line)) {
-    counts.push(['total', 0]);
-    return '';
+function takeVerdict(answer) {
+  const lines = answer.trimEnd().split(/\r?\n/);
+  const last = lines.length - 1;
+  let start = last - 1;
+  while (start >= 0 && !/^\s*`{3,}/.test(lines[start])) start -= 1;
+  const body = lines.slice(start + 1, last).join('\n');
+  const fenced = start >= 0 && /^\s*`{3,}\s*$/.test(lines[last]) && /^\s*`{3,}\s*(?:json)?\s*$/i.test(lines[start]);
+  if (!fenced || !body.includes(`"${VERDICT_KEY}"`)) {
+    return { problem: `it does not end with the verdict asked for (one fenced json block with "${VERDICT_KEY}")`, lines };
   }
-  return line
-    .replace(new RegExp(`(\\d+)\\s+(${KNOWN})(?![\\p{L}\\p{N}_])`, 'giu'), (_, n, sev) => {
-      counts.push([sev.toLowerCase(), Number(n)]);
-      return ' ';
-    })
-    .replace(/(\d+)\s+(?:issues?|findings?)(?:\(s\))?\s+found(?: in (?:this|the) diff)?/gi, (_, n) => {
-      counts.push(['total', Number(n)]);
-      return ' ';
-    });
-}
-
-function readLocation(text) {
-  const location = text.trim().replace(/^`+|`+$/g, '');
-  const loc = location.match(/^(.*?):(\d+)(?:-\d+)?$/);
-  return { location, file: loc ? loc[1] : location, line: loc ? Number(loc[2]) : null };
-}
-
-/** Read the classified lines; `problems` lists everything that was not understood. */
-function readLines({ lines, unclosed }) {
-  const findings = [];
-  const unread = [];
-  const counts = [];
-  const content = { summary: [], findings: [] };
-  let section = null;
-  let level = 0;
-  let current = null; // the finding whose fields are being read
-  let seen = new Set();
-  let inText = false; // inside the What/Why/Fix text of `current`
-
-  for (const { text: original, kind } of lines) {
-    const text = original.replace(/\s+/g, ' ').trimEnd();
-    if (kind !== 'text') {
-      // Not read as findings, but not nothing either: a clean review has none under Findings.
-      if (section === 'findings') content.findings.push(text);
-      continue;
-    }
-    const line = stripBold(text.normalize('NFKC').replace(/\p{Cf}/gu, ''));
-    let plain = dropPrefix(line);
-    if (!plain) {
-      inText = inText && line.trim() !== '';
-      continue;
-    }
-
-    const heading = plain.replace(/^`([^`]*)`/, '$1').match(FINDING_HEADING);
-    if (heading) {
-      if (carriesSeverity(`${heading[2]} — ${heading[3]}`)) {
-        unread.push(plain);
-        current = null;
-      } else {
-        current = { severity: heading[1].toLowerCase(), category: heading[2].trim(), ...readLocation(heading[3]), what: '', why: '', fix: '' };
-        findings.push(current);
-      }
-      seen = new Set();
-      inText = false;
-      if (section === 'findings') content.findings.push(plain);
-      continue;
-    }
-
-    const field = plain.match(FIELD);
-    if (field) {
-      const name = field[1].toLowerCase();
-      if (!current || seen.has(name) || restatesSeverity(field[2], current.severity)) unread.push(plain);
-      else current[name] = field[2].trim();
-      seen.add(name);
-      inText = !!current;
-      continue;
-    }
-
-    const isHeading = /^\s*#{1,6}\s/.test(line);
-    const isBlockStart = isHeading || /^\s*(?:[-*+]\s|\d+[.)]\s|\||\*\*|__)/.test(text) || /^[\p{L} ]{2,30}:/u.test(plain);
-    if (inText && !isBlockStart) {
-      if (restatesSeverity(plain, current.severity)) unread.push(plain);
-      continue;
-    }
-    inText = false;
-
-    const named = text.match(SECTION);
-    const marked = named && (named[1] || /^\s*(?:\*\*|__)/.test(text) || !named[3]);
-    if (marked) {
-      section = named[2].toLowerCase();
-      level = named[1] ? named[1].trim().length : 7;
-      current = null;
-      plain = stripBold(named[3]).trim();
-      if (!plain) continue;
-    } else if (isHeading) {
-      if (line.match(/#+/)[0].length <= level) section = null;
-      current = null;
-    } else if (/^\s*(?:\*\*|__).*(?:\*\*|__)\s*:?\s*$/.test(text)) {
-      current = null; // a bold line of its own is a heading too
-    }
-
-    const rest = section === 'summary' ? takeSummaryCounts(plain, counts) : plain;
-    if (section) content[section].push(rest);
-    const placed = section === 'findings' && isBlockStart && FILE_LINE.test(plain);
-    const counted = section === 'summary' && new RegExp(`\\d\\s+(?:${WEAK})(?![\\p{L}\\p{N}_])`, 'iu').test(rest);
-    if (placed || counted || carriesSeverity(rest)) unread.push(plain);
+  // A second one, wherever it stands, may come from the code under review.
+  if (answer.match(new RegExp(`${VERDICT_KEY}["'\`]*\\s*:`, 'g')).length > 1) {
+    return { problem: `it has more than one "${VERDICT_KEY}" verdict`, lines };
   }
-
-  const problems = [];
-  if (unclosed) problems.push('a code block is never closed, so the rest of the review could not be read');
-  if (unread.length) {
-    problems.push(
-      `${unread.length} line(s) that look like a finding or a severity could not be read (first: "${unread[0].slice(0, 120)}")`,
-    );
-  }
-  const read = countFindings(findings);
-  const off = counts.filter(([what, n]) => n !== (what === 'total' ? findings.length : read[what]));
-  if (off.length) {
-    const say = (what, n) => (what === 'total' ? `${n} issue(s)` : `${n} ${what}`);
-    const got = off.map(([what]) => say(what, what === 'total' ? findings.length : read[what]));
-    problems.push(`its Summary says ${off.map(([what, n]) => say(what, n)).join(', ')} but ${got.join(', ')} were read`);
-  }
-  if (!problems.length && !findings.length) {
-    const zero = counts.some(([what, n]) => what === 'total' && n === 0);
-    const saysOnlyThat = zero && content.summary.length === 1 && !/[\p{L}\p{N}]/u.test(content.summary[0]);
-    if (!saysOnlyThat || !content.findings.every((l) => NONE_FOUND.test(l) || NOTHING_LISTED.test(l))) {
-      problems.push(
-        'it lists no findings, but does not say just "No issues found in this diff." under its Summary heading with nothing under Findings',
-      );
-    }
-  }
-  return { findings, problems };
-}
-
-function reading(findings, problems) {
-  return problems.length ? { parsed: false, findings, reason: problems.join('; ') } : { parsed: true, findings };
-}
-
-/**
- * Read the findings out of review text written to the rubric's format
- * (`**[SEVERITY] Category — File:Line**` then What/Why/Fix lines; `###`, list and numbered forms
- * of the heading are read too). This is the text alone; readReview() also needs the findings block.
- *
- * `parsed` is true only when every line that looks like a finding or a severity was read, the
- * findings agree with the counts the Summary states, and a review with no findings says exactly
- * that. Otherwise `reason` says why.
- *
- * @param {string} text
- * @returns {{parsed: boolean, findings: object[], reason?: string}}
- */
-export function parseReviewFindings(text) {
-  const { findings, problems } = readLines(classifyLines(String(text ?? '')));
-  return reading(findings, problems);
-}
-
-/** The severities the findings block lists, or the reason it cannot be used. */
-function readFindingsBlock(blocks, unclosed) {
-  if (!blocks.length) {
-    return { problem: `it has no machine-readable findings block${unclosed ? ' (a code block is never closed)' : ''}` };
-  }
-  if (blocks.length > 1) return { problem: 'it has more than one machine-readable findings block' };
-  let list;
+  let verdict;
   try {
-    list = JSON.parse(blocks[0].body)?.[BLOCK_KEY];
+    verdict = JSON.parse(body);
   } catch {
-    return { problem: 'its machine-readable findings block is not valid JSON' };
+    return { problem: 'its verdict is not valid JSON', lines };
   }
-  if (!Array.isArray(list)) return { problem: `"${BLOCK_KEY}" in its machine-readable findings block is not a list` };
-  const severities = list.map((f) => String(f?.severity ?? '').trim().toLowerCase());
-  const unknown = severities.find((s) => !REVIEW_SEVERITIES.includes(s));
-  if (unknown !== undefined) return { problem: `its machine-readable findings block has the unknown severity "${unknown.slice(0, 40)}"` };
-  return { counts: countFindings(severities.map((severity) => ({ severity }))) };
+  const list = verdict[VERDICT_KEY];
+  if (!Array.isArray(list) || Object.keys(verdict).length !== 1) {
+    return { problem: `its verdict is not just a list under "${VERDICT_KEY}"`, lines };
+  }
+  const findings = [];
+  for (const entry of list) {
+    const severity = String(entry?.severity ?? '').trim().toLowerCase();
+    if (!REVIEW_SEVERITIES.includes(severity)) {
+      return { problem: `its verdict has the unknown severity "${severity.slice(0, 40)}"`, lines };
+    }
+    const file = String(entry.file ?? '');
+    const line = Number.isInteger(entry.line) ? entry.line : null;
+    findings.push({ severity, category: String(entry.category ?? ''), location: line ? `${file}:${line}` : file, file, line, what: '', why: '', fix: '' });
+  }
+  return { findings, lines: lines.slice(0, start) };
+}
+
+// ─── The fixed parts of the text ──────────────────────────────────────────────
+
+const KNOWN = REVIEW_SEVERITIES.join('|');
+const FIELD = /^(What|Why|Fix)\s*:\s*(.*)$/i;
+const TAG = new RegExp(`\\[\\s*(${KNOWN})\\s*\\](?!\\()`, 'gi');
+const HEADING = new RegExp(`^\\[\\s*(${KNOWN})\\s*\\](?!\\()\\s*(.*)$`, 'i');
+// `Critical: …`, `(CRITICAL) …`, `Severity: critical`; a table cell may also be just the word.
+const LABEL = new RegExp(`^(?:(?:severity|risk|priority)\\s*[:=]\\s*(${KNOWN})(?![\\p{L}\\p{N}_-])|(${KNOWN})(?:[\\])>]|\\s*[:|—–]|\\s+-\\s))`, 'iu');
+const CELL = new RegExp(`^(${KNOWN})\\W*$`, 'i');
+// `… — path/File.ext:12`, the end of a finding heading. Folder names may hold spaces.
+const HEADING_LOCATION = /\s[—–-]\s\W*(?:\S+\/.*)?\S+\.[a-z][\w.-]*(?::\d+|\W*$)/i;
+const CLEAN = /^(?:no|0) (?:issues?|findings?) (?:were )?found(?: in (?:this|the) (?:diff|changes?|review))?(?: \(0 critical, 0 high, 0 medium, 0 low\))?(?:[.!]|\W*$)/i;
+const NOTHING = /^(?:none|n\/a|no (?:issues|findings)(?: found)?)\W*$/i;
+const TOTAL = /(\d+) (?:issues?|findings?)(?:\(s\))? found(?: in (?:this|the) diff)?(?: \(([^)]*)\))?/i;
+
+/** The line without markdown: bold markers, a leading list or heading mark, emoji, "Finding 2:". */
+function plain(text) {
+  return text
+    .normalize('NFKC')
+    .replace(/\p{Cf}/gu, '')
+    .replace(/\s+/g, ' ')
+    .replace(/\*\*/g, '')
+    .replace(/(?<![A-Za-z0-9_])__(?=\S)|(?<=\S)__(?![A-Za-z0-9_])/g, '') // Foo__c keeps its name
+    .replace(/^[^\p{L}\p{N}[]+/u, '')
+    .replace(/^(?:(?:finding|issue) ?#?)?\d+ ?[.):—–-] ?[^\p{L}\p{N}[]*/iu, '')
+    .trim();
+}
+
+/** The severity a line of its own, or a row of a table, is labelled with; null for a legend or a count of 0. */
+function labelOf(line) {
+  const cells = line.split('|').map(plain);
+  const found = [];
+  cells.forEach((cell, i) => {
+    const m = (cells.length > 1 && cell.match(CELL)) || cell.match(LABEL);
+    if (!m) return;
+    const rest = `${cell.slice(m[0].length)} ${cells[i + 1] ?? ''}`;
+    if (!/^\W*(?:0|none)\b/i.test(rest)) found.push((m[1] ?? m[2]).toLowerCase());
+  });
+  return found.length === 1 ? found[0] : null;
+}
+
+/** Split a heading's `Category — File:Line`. */
+function readHeading(severity, text) {
+  const parts = text.replace(/`/g, '').match(/^(.+?)\s+[—–-]\s+(.+)$/);
+  const location = parts ? parts[2].trim() : '';
+  const loc = location.match(/^(.*?):(\d+)(?:-\d+)?$/);
+  const file = loc ? loc[1] : location;
+  return { severity: severity.toLowerCase(), category: (parts ? parts[1] : text).trim(), location, file, line: loc ? Number(loc[2]) : null, what: '', why: '', fix: '' };
+}
+
+/** Read what the asked format fixes. Text in code blocks and quotes is not read. */
+function readText(lines) {
+  const out = { findings: [], severities: new Set(), stray: null, whats: 0, stated: [], clean: false, underFindings: false, unclosed: false };
+  let section = 'summary';
+  let level = 0;
+  let current = null;
+  for (const text of lines) {
+    const opened = out.unclosed;
+    // An odd number of ``` on a line opens or closes a code block, also after "Fix:".
+    if ((text.match(/`{3,}/g)?.length ?? 0) % 2) out.unclosed = !opened;
+    const skip = opened || /^\s*(?:>|`{3,})/.test(text);
+    let line = plain(text);
+
+    if (!skip) {
+      const marks = text.match(/^\s*(#{1,6})\s/)?.[1].length;
+      const name = line.match(/^(Summary|Findings|Notes)\b\W*(.*)$/i);
+      if (name && (marks || /^\s*(?:\*\*|__)/.test(text) || !name[2])) {
+        section = name[1].toLowerCase();
+        level = marks ?? 7;
+        line = name[2];
+        current = null;
+      } else if (marks && marks <= level) {
+        section = 'other';
+        current = null;
+      }
+    }
+    if (section === 'findings' && /[\p{L}\p{N}]/u.test(line) && !NOTHING.test(line) && !CLEAN.test(line)) out.underFindings = true;
+    if (skip || !line) continue;
+
+    for (const tag of line.matchAll(TAG)) out.severities.add(tag[1].toLowerCase());
+    const field = line.match(FIELD);
+    const label = labelOf(field ? field[2] : text);
+    if (label) out.severities.add(label);
+    if (field) {
+      const key = field[1].toLowerCase();
+      if (key === 'what' && section !== 'notes') out.whats += 1;
+      if (current && !current[key]) current[key] = field[2].replace(/`{3,}[\w+-]*$/, '').trim();
+      continue;
+    }
+    if (section === 'notes') continue;
+
+    const heading = line.match(HEADING);
+    if (heading) {
+      current = readHeading(heading[1], heading[2]);
+      out.findings.push(current);
+    } else if (/^(?:\P{L}|finding|issue)*?(?:\*\*|__|\[|#)/iu.test(text.normalize('NFKC')) && HEADING_LOCATION.test(line)) {
+      out.stray ??= line;
+    }
+    if (section === 'summary') {
+      const total = line.match(TOTAL);
+      if (CLEAN.test(line)) {
+        out.clean = true;
+        out.stated.push(['total', 0]);
+      } else if (total) {
+        out.stated.push(['total', Number(total[1])]);
+        for (const [, n, severity] of (total[2] ?? '').matchAll(new RegExp(`(\\d+) (${KNOWN})\\b`, 'gi'))) {
+          out.stated.push([severity.toLowerCase(), Number(n)]);
+        }
+      }
+    }
+  }
+  return out;
+}
+
+/** Where the text contradicts the verdict; empty when it does not. */
+function contradictions(verdict, text) {
+  const problems = [];
+  const counts = { ...countFindings(verdict), total: verdict.length };
+  const say = (what, n) => (what === 'total' ? `${n} issue(s)` : `${n} ${what}`);
+  if (text.unclosed) problems.push('a code block is never closed, so what follows it could not be read');
+  if (text.stray) problems.push(`a heading looks like a finding but has no known severity ("${text.stray.slice(0, 120)}")`);
+  if (text.findings.length) {
+    const read = countFindings(text.findings);
+    const off = REVIEW_SEVERITIES.filter((s) => read[s] !== counts[s]);
+    if (off.length) {
+      problems.push(`its verdict lists ${off.map((s) => say(s, counts[s])).join(', ')} but its text has ${off.map((s) => say(s, read[s])).join(', ')}`);
+    }
+  } else if (text.whats > verdict.length) {
+    problems.push(`its verdict lists ${say('total', verdict.length)} but its text describes ${text.whats}`);
+  }
+  const worst = REVIEW_SEVERITIES.findIndex((s) => counts[s] > 0);
+  const above = REVIEW_SEVERITIES.slice(0, worst < 0 ? undefined : worst).filter((s) => text.severities.has(s));
+  if (above.length) problems.push(`its text labels something ${above.join(', ')}, which is not in its verdict`);
+  const off = text.stated.filter(([what, n]) => counts[what] !== n);
+  if (off.length) problems.push(`its Summary says ${off.map(([what, n]) => say(what, n)).join(', ')} but its verdict lists ${off.map(([what]) => say(what, counts[what])).join(', ')}`);
+  if (!verdict.length && !text.clean) problems.push('its verdict is empty but its Summary does not say "No issues found in this diff."');
+  if (!verdict.length && text.underFindings) problems.push('its verdict is empty but there is text under Findings');
+  return problems;
 }
 
 /**
- * Read a whole answer: the review text and the findings block the prompt asked for. `parsed` is
- * true only when both were understood and list the same number of findings of each severity.
- * `text` is the review without the block, for people.
+ * Read a whole answer. `parsed` is true only when it has a clear verdict: the block the prompt
+ * asked for, once, at the very end, and not contradicted by the text; otherwise `reason` says why.
+ * `findings` are read from the text's finding headings (with what, why and fix), or are the
+ * verdict's entries when the text has no such headings. `text` is the review for people: without
+ * the verdict block, or the whole answer when no verdict was read.
  *
  * @param {string} answer
  * @returns {{parsed: boolean, findings: object[], reason?: string, text: string}}
  */
 export function readReview(answer) {
-  const { lines, blocks, unclosed } = classifyLines(String(answer ?? ''));
-  const own = blocks.filter((b) => b.body.includes(`"${BLOCK_KEY}"`));
-  const review = lines.filter((_, i) => !own.some((b) => i >= b.start && i <= b.end));
-  const { findings, problems } = readLines({ lines: review, unclosed });
-  const block = readFindingsBlock(own, unclosed);
-  if (block.problem) {
-    problems.push(block.problem);
-  } else {
-    const read = countFindings(findings);
-    const off = REVIEW_SEVERITIES.filter((s) => block.counts[s] !== read[s]);
-    if (off.length) {
-      const say = (counts) => off.map((s) => `${counts[s]} ${s}`).join(', ');
-      problems.push(`its findings block lists ${say(block.counts)} but ${say(read)} were read in the text`);
-    }
-  }
-  return { ...reading(findings, problems), text: review.map((l) => l.text).join('\n').trim() };
+  const { findings: verdict, problem, lines } = takeVerdict(String(answer ?? ''));
+  const text = readText(lines);
+  const problems = problem ? [problem] : contradictions(verdict, text);
+  const inOrder = !problem && text.findings.length === verdict.length && verdict.every((v, i) => v.severity === text.findings[i].severity);
+  const findings = inOrder
+    ? text.findings.map((f, i) => (f.file ? f : { ...verdict[i], what: f.what, why: f.why, fix: f.fix }))
+    : problem || text.findings.length ? text.findings : verdict;
+  const review = { findings, text: lines.join('\n').trim() };
+  return problems.length ? { parsed: false, reason: problems.join('; '), ...review } : { parsed: true, ...review };
 }
 
 /**
- * `--fail-on <severity>`: fail when a finding is at or above it. A review that could not be
- * read fails closed. No threshold, no gate.
+ * `--fail-on <severity>`: fail when a finding is at or above it. A review without a clear
+ * verdict fails closed. No threshold, no gate.
  */
 export function evaluateGate(review, failOn) {
   const { parsed, findings } = review;
@@ -355,11 +245,7 @@ export function evaluateGate(review, failOn) {
   const rank = REVIEW_SEVERITIES.indexOf(threshold);
   if (rank < 0) throw new Error(`--fail-on must be one of ${REVIEW_SEVERITIES.join(', ')} (got "${failOn}")`);
   if (!parsed) {
-    return {
-      failOn: threshold,
-      failed: true,
-      reason: `could not read severities from the review output${review.reason ? ` (${review.reason})` : ''}`,
-    };
+    return { failOn: threshold, failed: true, reason: `no clear verdict${review.reason ? ` (${review.reason})` : ''}` };
   }
   const hits = findings.filter((f) => REVIEW_SEVERITIES.indexOf(f.severity) <= rank);
   return hits.length

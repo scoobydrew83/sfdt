@@ -14,7 +14,7 @@ export function registerReviewCommand(program) {
     .option('--json', 'Emit the review as a JSON envelope (findings, counts, Code Analyzer result, review text)')
     .option(
       '--fail-on <severity>',
-      `Exit 1 when a finding is at or above this severity (${REVIEW_SEVERITIES.join(' | ')}); an unreadable review also fails`,
+      `Exit 1 when a finding is at or above this severity (${REVIEW_SEVERITIES.join(' | ')}); a review without a clear verdict also fails`,
     )
     .option('--comment', 'Post the review as a comment on the pull request (same sink as `sfdt pr comment`, needs gh)')
     .option('--pr <number>', 'Pull request number for --comment (defaults to the PR of the current branch)')

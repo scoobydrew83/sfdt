@@ -1243,7 +1243,7 @@
           "name": "failOn",
           "required": false,
           "default": null,
-          "description": "Exit 1 when a finding is at or above this severity (critical | high | medium | low); an unreadable review also fails"
+          "description": "Exit 1 when a finding is at or above this severity (critical | high | medium | low); a review without a clear verdict also fails"
         },
         {
           "flags": "--comment",

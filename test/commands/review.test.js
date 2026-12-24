@@ -13,6 +13,7 @@ vi.mock('../../src/lib/config.js', () => ({
 vi.mock('../../src/lib/ai.js', async (importOriginal) => ({
   // The real measure: what the provider is sent is the guard plus the redacted prompt.
   providerPromptBytes: (await importOriginal()).providerPromptBytes,
+  getConfiguredProvider: (await importOriginal()).getConfiguredProvider,
   isAiAvailable: vi.fn(),
   aiUnavailableMessage: vi.fn().mockReturnValue('AI provider not available'),
   runAiPrompt: vi.fn(),
@@ -434,19 +435,22 @@ describe('review command', () => {
       expect(process.exitCode).toBe(1);
     });
 
-    it('U061: --fail-on fails, with a warning saying why, when the review\'s Summary disagrees with what was read', async () => {
+    it('U061: --fail-on fails, with a warning saying why, when the review has no verdict at its end, and prints the review', async () => {
       isAiAvailable.mockResolvedValue(true);
       execa.mockImplementation(async (cmd, args) => {
         if (cmd === 'sf') return { exitCode: 0, stdout: '[]' };
         if (args.includes('--name-status')) return { stdout: 'M\tforce-app/main/default/classes/A.cls' };
         return { stdout: 'diff --git a/x b/x\n+change' };
       });
+      const log = vi.spyOn(console, 'log').mockImplementation(() => {});
       runAiPrompt.mockResolvedValue({
         exitCode: 0,
         stdout: '## Summary\n1 issues found (1 critical, 0 high, 0 medium, 0 low).\n\n## Findings\n\nCRITICAL: Security in A.cls line 12\n',
       });
       await createProgram().parseAsync(['node', 'sfdt', 'review', '--fail-on', 'critical']);
-      expect(print.warning).toHaveBeenCalledWith(expect.stringMatching(/Summary says 1 critical/));
+      expect(print.warning).toHaveBeenCalledWith(expect.stringMatching(/no clear verdict: it does not end with the verdict/));
+      expect(log.mock.calls.flat().join('\n')).toContain('CRITICAL: Security in A.cls line 12');
+      log.mockRestore();
       expect(print.error).toHaveBeenCalledWith(expect.stringContaining('Review gate (--fail-on critical) failed'));
       expect(process.exitCode).toBe(1);
     });
@@ -518,7 +522,7 @@ describe('review command', () => {
     }
     const said = () => ['success', 'error', 'warning', 'info'].flatMap((k) => print[k].mock.calls.map((c) => `${k}: ${c[0]}`)).join('\n');
 
-    it('U061: the findings block is asked for when the answer is read, and only then', async () => {
+    it('U061: the verdict is asked for when the answer is read, and only then', async () => {
       stub();
       runAiPrompt.mockResolvedValue({ stdout: clean + block(), exitCode: 0 });
       await run('--fail-on', 'low');
@@ -527,7 +531,7 @@ describe('review command', () => {
       expect(runAiPrompt.mock.calls[1][0]).not.toContain('sfdtFindings');
     });
 
-    it('U061: the findings block is not shown, posted or put in the review text', async () => {
+    it('U061: the verdict is not shown, posted or put in the review text', async () => {
       stub();
       runAiPrompt.mockResolvedValue({ stdout: clean + block(), exitCode: 0 });
       postPrComment.mockResolvedValue({ ok: true });
@@ -539,17 +543,17 @@ describe('review command', () => {
       expect(env.result.findingsReliable).toBe(true);
     });
 
-    it('U061: a clean-looking review without the findings block fails --fail-on and is marked unreliable in --json', async () => {
+    it('U061: a clean-looking review without the verdict fails --fail-on and is marked unreliable in --json', async () => {
       stub();
       runAiPrompt.mockResolvedValue({ stdout: clean, exitCode: 0 });
       const env = JSON.parse(await run('--json', '--fail-on', 'critical'));
       expect(env.status).toBe(1);
       expect(env.result.findingsReliable).toBe(false);
-      expect(env.warnings.join('\n')).toMatch(/no machine-readable findings block/);
+      expect(env.warnings.join('\n')).toMatch(/no clear verdict: it does not end with the verdict/);
       expect(process.exitCode).toBe(1);
       postPrComment.mockResolvedValue({ ok: true });
       await run('--comment');
-      expect(postPrComment.mock.calls[0][0]).toMatch(/could not read this review reliably/);
+      expect(postPrComment.mock.calls[0][0]).toMatch(/has no clear verdict/);
     });
 
     it('U061: an empty --fail-on (an unset CI variable) is refused, not read as "no gate"', async () => {
@@ -613,6 +617,53 @@ describe('review command', () => {
           expect(postPrComment, label).not.toHaveBeenCalled();
         }
       }
+    });
+
+    it('U062: a changed class git calls binary is named, and no gate passes on it', async () => {
+      const B = 'force-app/B.cls';
+      stub({ names: `M\0${A}\0M\0${B}\0` });
+      const git = execa.getMockImplementation();
+      execa.mockImplementation(async (cmd, args) =>
+        args.at(-1) === B ? { exitCode: 0, stdout: `diff --git a/${B} b/${B}\nindex 1..2 100644\nBinary files a/${B} and b/${B} differ\n` } : git(cmd, args),
+      );
+      runAiPrompt.mockResolvedValue({ stdout: clean + block(), exitCode: 0 });
+      postPrComment.mockResolvedValue({ ok: true });
+      await run('--fail-on', 'critical', '--comment');
+      expect(process.exitCode).toBe(1);
+      expect(said()).toMatch(/warning: git gave no diff text for 1 changed file .*force-app\/B\.cls/);
+      expect(said()).toMatch(/error: Review gate \(--fail-on critical\) failed: .*force-app\/B\.cls.*did not see it/);
+      expect(postPrComment.mock.calls[0][0]).toMatch(/Not reviewed in full.*force-app\/B\.cls/);
+      const env = JSON.parse(await run('--json', '--fail-on', 'critical'));
+      expect(env.status).toBe(1);
+      expect(env.result).toMatchObject({ empty: [B], findingsReliable: true, gate: { failed: true, notReviewed: [B] } });
+      // Without a gate it is a warning.
+      process.exitCode = undefined;
+      expect(JSON.parse(await run('--json')).status).toBe(0);
+    });
+
+    it('U061: an answer the provider says was cut off is an error in every mode, whatever it says', async () => {
+      for (const args of [[], ['--agent'], ['--json'], ['--fail-on', 'low'], ['--comment']]) {
+        vi.clearAllMocks();
+        process.exitCode = undefined;
+        stub();
+        runAiPrompt.mockResolvedValue({ stdout: clean + block(), stderr: '', exitCode: 0, cutOff: 'the endpoint ended the answer early (finish_reason: length)' });
+        const out = await run(...args);
+        expect(process.exitCode, args.join(' ')).toBe(1);
+        expect(out + said(), args.join(' ')).toMatch(/did not finish the review: .*finish_reason: length/);
+        expect(postPrComment, args.join(' ')).not.toHaveBeenCalled();
+      }
+    });
+
+    it('U061: with the http provider, which does not stream, the plain review is printed, and no answer is an error', async () => {
+      loadConfig.mockResolvedValue({ _projectRoot: '/project', features: { ai: true }, ai: { provider: 'http' } });
+      stub();
+      runAiPrompt.mockResolvedValue({ stdout: clean, stderr: '', exitCode: 0 });
+      expect(await run()).toContain('No issues found in this diff.');
+      expect(process.exitCode).toBeUndefined();
+      runAiPrompt.mockResolvedValue({ stdout: '', stderr: '', exitCode: 0 });
+      await run();
+      expect(said()).toMatch(/error: .*returned no review/);
+      expect(process.exitCode).toBe(1);
     });
 
     it('U061: --agent prints the review it ran', async () => {

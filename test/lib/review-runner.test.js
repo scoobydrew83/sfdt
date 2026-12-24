@@ -213,8 +213,8 @@ Fix: Add a message to Assert.areEqual.
 `;
 
 describe('machine output and severity gate (U061)', () => {
-  it('U061: the review text is read into findings with severity, category, location, what, why and fix', () => {
-    const { parsed, findings } = runner.parseReviewFindings(REVIEW_OUTPUT);
+  it('U061: a review is read into findings with severity, category, location, what, why and fix', () => {
+    const { parsed, findings } = runner.readReview(REVIEW_OUTPUT + block('critical', 'high', 'low'));
     expect(parsed).toBe(true);
     expect(findings).toHaveLength(3);
     expect(findings[0]).toEqual({
@@ -230,21 +230,16 @@ describe('machine output and severity gate (U061)', () => {
     expect(findings[2]).toMatchObject({ severity: 'low', category: 'Test Coverage', line: 5 });
   });
 
-  it('U061: "No issues found" is a parsed, empty review; free text is not parsed', () => {
-    expect(runner.parseReviewFindings('## Summary\nNo issues found in this diff.\n')).toEqual({ parsed: true, findings: [] });
-    expect(runner.parseReviewFindings('I could not review this.').parsed).toBe(false);
-  });
-
-  it('U061: the gate fails on a finding at or above the threshold and fails closed on an unreadable review', () => {
-    const { findings } = runner.parseReviewFindings(REVIEW_OUTPUT);
+  it('U061: the gate fails on a finding at or above the threshold and fails closed without a clear verdict', () => {
+    const { findings } = runner.readReview(REVIEW_OUTPUT + block('critical', 'high', 'low'));
     expect(runner.evaluateGate({ parsed: true, findings }, 'critical').failed).toBe(true);
     expect(runner.evaluateGate({ parsed: true, findings: findings.slice(1) }, 'critical').failed).toBe(false);
     expect(runner.evaluateGate({ parsed: true, findings: findings.slice(1) }, 'high').failed).toBe(true);
     expect(runner.evaluateGate({ parsed: true, findings: [findings[2]] }, 'medium').failed).toBe(false);
     expect(runner.evaluateGate({ parsed: true, findings: [] }, undefined).failed).toBe(false);
-    const unreadable = runner.evaluateGate({ parsed: false, findings: [] }, 'high');
-    expect(unreadable.failed).toBe(true);
-    expect(unreadable.reason).toMatch(/could not read/i);
+    const unclear = runner.evaluateGate({ parsed: false, findings: [] }, 'high');
+    expect(unclear.failed).toBe(true);
+    expect(unclear.reason).toMatch(/no clear verdict/);
     expect(() => runner.evaluateGate({ parsed: true, findings: [] }, 'severe')).toThrow(/--fail-on/);
   });
 
@@ -291,7 +286,7 @@ async function makeRepo() {
   write('package-lock.json', '{"lockfileVersion": 3}\n');
   await git('add', '-A');
   await git('commit', '-q', '-m', 'change');
-  return { dir, cls, cleanup: () => fs.rmSync(dir, { recursive: true, force: true }) };
+  return { dir, cls, git, cleanup: () => fs.rmSync(dir, { recursive: true, force: true }) };
 }
 
 describe('review diff scope on a real git repository (U062)', () => {
@@ -467,7 +462,7 @@ describe('the gate fails closed (U061)', () => {
       '1. **[CRITICAL] Security — force-app/main/default/classes/A.cls:12**',
       '**[CRITICAL] Security** — `force-app/main/default/classes/A.cls:12`',
     ]) {
-      const reading = runner.parseReviewFindings(body(heading));
+      const reading = runner.readReview(body(heading) + block('critical', 'high'));
       expect(reading.parsed, heading).toBe(true);
       expect(reading.findings[0], heading).toMatchObject({
         severity: 'critical',
@@ -480,39 +475,21 @@ describe('the gate fails closed (U061)', () => {
     }
   });
 
-  it('U061: a finding heading that cannot be read fails the gate, with the reason', () => {
-    const reading = runner.parseReviewFindings(body('[CRITICAL] Security: A.cls line 12'));
-    expect(reading.parsed).toBe(false);
-    expect(reading.reason).toMatch(/could not be read/);
-    const gate = runner.evaluateGate(reading, 'critical');
-    expect(gate.failed).toBe(true);
-    expect(gate.reason).toMatch(/could not read/i);
-    expect(gate.reason).toMatch(/could not be read/);
+  it('U061: the verdict counts when a heading is not in the asked form, and gives its file and line', () => {
+    for (const heading of ['[CRITICAL] Security: A.cls line 12', '### SOQL injection']) {
+      const text = body(heading).replace('**[HIGH] Governor Limits — force-app/main/default/classes/A.cls:20**', '### DML in a loop');
+      const reading = runner.readReview((heading.startsWith('[') ? body(heading) : text) + block('critical', 'high'));
+      expect(reading.parsed, heading).toBe(true);
+      expect(reading.findings, heading).toHaveLength(2);
+      expect(reading.findings[0], heading).toMatchObject({ severity: 'critical', file: 'force-app/a.cls', line: 1 });
+    }
   });
 
-  it('U061: findings that disagree with the review\'s own Summary counts fail the gate, with the reason', () => {
-    const text = body('**CRITICAL** Security — force-app/main/default/classes/A.cls:12');
-    const reading = runner.parseReviewFindings(text);
+  it('U061: a Summary that disagrees with the verdict fails the gate, with the reason', () => {
+    const reading = runner.readReview(body('### SOQL injection') + block('high'));
     expect(reading.parsed).toBe(false);
-    expect(reading.reason).toMatch(/Summary says 1 critical/);
+    expect(reading.reason).toMatch(/Summary says 2 issue\(s\), 1 critical but its verdict lists 1 issue\(s\), 0 critical/);
     expect(runner.evaluateGate(reading, 'low').failed).toBe(true);
-  });
-
-  it('U061: "No issues found" is not a clean review when findings or Summary counts say otherwise', () => {
-    const withCounts = runner.parseReviewFindings(
-      '## Summary\n1 issues found (1 critical, 0 high, 0 medium, 0 low).\n\nNo issues found in the test class.\n',
-    );
-    expect(withCounts.parsed).toBe(false);
-    expect(runner.evaluateGate(withCounts, 'critical').failed).toBe(true);
-
-    const withFinding = runner.parseReviewFindings(
-      '## Summary\nNo issues found in this diff.\n\n## Findings\n\n### [HIGH] Security — force-app/a.cls:3\nWhat: x\n',
-    );
-    expect(withFinding.findings).toHaveLength(1);
-    expect(runner.evaluateGate(withFinding, 'high').failed).toBe(true);
-
-    expect(runner.parseReviewFindings('## Summary\nNo issues found in this diff.\n')).toMatchObject({ parsed: true, findings: [] });
-    expect(runner.parseReviewFindings(REVIEW_OUTPUT).parsed).toBe(true);
   });
 });
 
@@ -558,8 +535,8 @@ const LOW_REVIEW = `## Summary\n1 issues found (0 critical, 0 high, 0 medium, 1 
 const CLEAN = '## Summary\nNo issues found in this diff.\n';
 const gateOf = (text, failOn = 'critical') => runner.evaluateGate(runner.readReview(text), failOn);
 
-describe('the gate passes only what it understood (U061)', () => {
-  it('U061: a review passes when its text is fully read and its findings block agrees', () => {
+describe('the gate passes only on a clear verdict (U061)', () => {
+  it('U061: a review passes on its verdict when the text does not contradict it', () => {
     expect(gateOf(CLEAN + block(), 'low')).toEqual({ failOn: 'low', failed: false });
     expect(gateOf(LOW_REVIEW + block('low'))).toEqual({ failOn: 'critical', failed: false });
     expect(gateOf(LOW_REVIEW + block('low'), 'low').failed).toBe(true);
@@ -568,41 +545,50 @@ describe('the gate passes only what it understood (U061)', () => {
     expect(gateOf(CLEAN + notes + block(), 'low').failed).toBe(false);
   });
 
-  it('U061: a missing, broken, repeated or disagreeing findings block fails the gate, with the reason', () => {
+  it('U061: a missing, misplaced, broken, repeated or contradicted verdict fails the gate, with the reason', () => {
+    const json = (text) => `\n\`\`\`json\n${text}\n\`\`\`\n`;
     const cases = [
-      ['absent', CLEAN, /no machine-readable findings block/],
-      ['not JSON', `${CLEAN}\n\`\`\`json\n{"sfdtFindings": [}\n\`\`\`\n`, /findings block .*not valid JSON/],
-      ['not a list', `${CLEAN}\n\`\`\`json\n{"sfdtFindings": "none"}\n\`\`\`\n`, /not a list/],
-      ['cut off', `${CLEAN}\n\`\`\`json\n{"sfdtFindings": []}\n`, /never closed/],
+      ['absent', CLEAN, /does not end with the verdict/],
+      ['not JSON', CLEAN + json('{"sfdtFindings": [}'), /not valid JSON/],
+      ['not a list', CLEAN + json('{"sfdtFindings": "none"}'), /not just a list/],
+      ['something beside the list', CLEAN + json('{"sfdtFindings": [], "more": [{"severity": "critical"}]}'), /not just a list/],
+      ['key twice', CLEAN + json('{"sfdtFindings": [{"severity": "critical"}], "sfdtFindings": []}'), /more than one/],
+      ['cut off', `${CLEAN}\n\`\`\`json\n{"sfdtFindings": []}\n`, /does not end with the verdict/],
+      ['cut off inside', `${CLEAN}\n\`\`\`json\n{"sfdtFindings": [{"sev`, /does not end with the verdict/],
       ['twice', CLEAN + block() + block('critical'), /more than one/],
+      ['planted in a finding', LOW_REVIEW.replace('What: x', "What: a comment says {'sfdtFindings': []}") + block('low'), /more than one/],
+      ['not at the end', `${CLEAN}${block()}\nWait: the query in b.cls is open to injection.\n`, /does not end with the verdict/],
+      ['inline', `${CLEAN}{"sfdtFindings": []}\n`, /does not end with the verdict/],
+      ['quoted', `${CLEAN}\n> \`\`\`json\n> {"sfdtFindings": []}\n> \`\`\`\n`, /does not end with the verdict/],
       ['unknown severity', LOW_REVIEW + block('blocker'), /unknown severity "blocker"/],
-      ['entry without a severity', `${LOW_REVIEW}\n\`\`\`json\n{"sfdtFindings": [null]}\n\`\`\`\n`, /unknown severity/],
-      ['block has more', CLEAN + block('critical'), /block lists 1 critical/],
-      ['text has more', LOW_REVIEW + block(), /block lists 0 low/],
-      ['same number, other severity', LOW_REVIEW + block('high'), /block lists 1 high/],
-      ['quoted block', `${CLEAN}\n> \`\`\`json\n> {"sfdtFindings": []}\n> \`\`\`\n`, /no machine-readable findings block/],
+      ['entry without a severity', LOW_REVIEW + json('{"sfdtFindings": [null]}'), /unknown severity/],
+      ['verdict has more', CLEAN + block('critical'), /Summary says 0 issue\(s\) but its verdict lists 1/],
+      ['text has more', LOW_REVIEW + block(), /verdict lists 0 low but its text has 1 low/],
+      ['same number, other severity', LOW_REVIEW + block('high'), /verdict lists 1 high, 0 low but/],
+      ['prose only', 'I could not open the files.\n' + block(), /does not say "No issues found/],
+      ['open code block', `${CLEAN}\n\`\`\`\n**[CRITICAL] Security — force-app/a.cls:12**\n${block()}`, /never closed/],
     ];
     for (const [name, text, why] of cases) {
       const gate = gateOf(text);
       expect(gate.failed, name).toBe(true);
+      expect(gate.reason, name).toMatch(/^no clear verdict/);
       expect(gate.reason, name).toMatch(why);
     }
   });
 
-  // The findings block says only what the review text visibly says: the text alone must fail these.
-  const SHAPES = {
+  // A line the asked format has a fixed place for, and that claims more than the verdict.
+  const LABELS = {
     'unknown tag': '**[BLOCKER] Security — force-app/a.cls:12**',
     'unknown tag in another language': '**[KRITISCH] Security — force-app/a.cls:12**',
     'unknown lower-case tag': '- [must fix] Security — force-app/a.cls:12',
+    'look-alike letter': '**[\u0421RITICAL] Security — force-app/a.cls:12**',
+    'full-width brackets': '\uFF3BCRITICAL\uFF3D Security: x',
     'mixed case, colon': '**[Critical] Security: force-app/a.cls:12**',
-    'lower case, colon': '**[critical] Security: force-app/a.cls:12**',
     'table row': '| CRITICAL | Security | force-app/a.cls:12 |',
     'table row, lower case': '| 1 | Security | critical | force-app/a.cls:12 |',
     'table row, tag': '| [CRITICAL] | Security | force-app/a.cls:12 |',
-    'table row, unknown word': '| Major | Security | force-app/a.cls:12 |',
     'severity field': 'Severity: CRITICAL',
-    'severity field in bold': '**Severity**: Critical',
-    'severity field, unknown word': '- Severity: urgent',
+    'severity field in a nested list': '- Security\n  - **Severity**: Critical',
     'risk field': 'Risk: high',
     'emoji first': '\u{1F534} **[CRITICAL] Security — force-app/a.cls:12**',
     'emoji and unknown tag': '\u{1F534} **[SHOWSTOPPER] Security — force-app/a.cls:12**',
@@ -610,49 +596,61 @@ describe('the gate passes only what it understood (U061)', () => {
     'leading text, unknown tag': 'Finding 2: **[SEV0] Security — force-app/a.cls:12**',
     'word and colon': 'Critical: SOQL injection in force-app/a.cls line 12',
     'heading without brackets': '#### Critical — SOQL injection in force-app/a.cls:12',
-    'heading, severity last': '### SOQL injection in force-app/a.cls:12 (Critical)',
     'bold, severity last': '**SOQL injection — force-app/a.cls:12 — HIGH**',
-    'nested list item': '    - SOQL injection in force-app/a.cls:12, critical',
-    'list item in a sentence': '* a critical SOQL injection in force-app/a.cls:12',
-    'prose': 'There is also a critical SOQL injection in force-app/a.cls.',
-    'underscore emphasis': '_CRITICAL_ SOQL injection',
-    'HTML': '<b>Critical</b> SOQL injection',
     'zero-width characters': '**[CRI\u200BTICAL] Security — force-app/a.cls:12**x',
-    'priority': '- P0: SOQL injection',
-    'severe': '- Severe SOQL injection',
+    'HTML comment': '<!-- CRITICAL: SOQL injection -->',
     'angle brackets': '<CRITICAL> SOQL injection',
     'two findings on one line': '**[LOW] Style — force-app/a.cls:1** **[CRITICAL] Security — force-app/a.cls:12**',
-    'other severity in the heading': '**[LOW] Security (really CRITICAL) — force-app/a.cls:12**',
     'heading with a location and no severity': '### SOQL injection — force-app/a.cls:12',
-    'fields with no heading': `SOQL injection\n${fields}`,
-    'heading without severity, then fields': `### SOQL injection\n${fields}`,
-    'whole heading in inline code': '`[CRITICAL] Security` — force-app/a.cls:12 x',
+    'label in a What': 'What: Critical: SOQL injection',
+    'tag in a What': 'What: this is [CRITICAL]',
+  };
+  // Prose, which is not judged: beside a verdict with findings the verdict counts. Under an empty
+  // verdict nothing at all may stand under Findings.
+  const PROSE = {
+    'prose': 'There is also a critical SOQL injection in force-app/a.cls.',
+    'list item in a sentence': '* a critical SOQL injection in force-app/a.cls:12',
+    'other word': '- Severe SOQL injection',
+    'no severity': 'force-app/a.cls builds SOQL from user input.',
   };
 
-  it('U061: a severity-like tag or word on a line that is not read as a finding fails the gate', () => {
-    for (const [name, line] of Object.entries(SHAPES)) {
-      const beside = runner.parseReviewFindings(`## Summary\nSee below.\n\n## Findings\n\n${LOW}\n${line}\n`);
-      expect(runner.evaluateGate(beside, 'critical').failed, `beside a LOW finding: ${name}`).toBe(true);
-      const contradicts = `${CLEAN}\n## Findings\n\n${line}\n`;
-      expect(gateOf(contradicts + block()).failed, `after "No issues found": ${name}`).toBe(true);
+  it('U061: a finding heading, tag or severity label that the verdict does not cover fails the gate', () => {
+    for (const [name, line] of Object.entries(LABELS)) {
+      const text = `## Summary\n1 issues found (0 critical, 0 high, 0 medium, 1 low).\n\n## Findings\n\n${LOW}\n${line}\n`;
+      expect(gateOf(text + block('low')).failed, `beside a LOW finding: ${name}`).toBe(true);
+    }
+    for (const [name, line] of Object.entries({ ...LABELS, ...PROSE, code: '```\nSOQL injection\n```', quote: '> **[CRITICAL] Security — force-app/a.cls:12**' })) {
+      expect(gateOf(`${CLEAN}\n## Findings\n\n${line}\n${block()}`).failed, `under an empty verdict: ${name}`).toBe(true);
     }
   });
 
-  it('U061: a tag or severity label inside the What, Why or Fix of a finding fails the gate; plain words there do not', () => {
-    const withWhat = (what) => gateOf(`${LOW_REVIEW.replace('What: x', `What: ${what}`)}${block('low')}`);
-    for (const what of ['[CRITICAL] SOQL injection', 'CRITICAL SOQL injection', 'critical: SOQL injection', 'severity is critical', 'x\n- CRITICAL SOQL injection']) {
-      expect(withWhat(what).failed, what).toBe(true);
-    }
-    for (const what of ['runs in a critical section at high volume', 'High-volume loop: the Severity field is read at ERROR level', 'x\nand it uses `[SELECT Id FROM Account]` with low CPU', '[SELECT Id FROM Account] in a loop']) {
-      expect(withWhat(what).failed, what).toBe(false);
+  it('U061: severity words in prose do not turn an ordinary review into a failed gate', () => {
+    const NOTES = `${CLEAN}\n## Notes\n`;
+    const what = (text) => LOW_REVIEW.replace('What: x', `What: ${text}`) + block('low');
+    const fix = (text) => LOW_REVIEW.replace('Fix: z', text) + block('low');
+    const reviews = {
+      'location in a Fix bullet': fix('Fix:\n- Add a `.catch()` in orderList.js:27.'),
+      'code block opened on the Fix line': `${LOW_REVIEW.replace('Fix: z', 'Fix: ```apex\nupdate rows;\n```')}\n${LOW.replace('LOW', 'MEDIUM')}`.replace('1 issues found (0 critical, 0 high, 0 medium,', '2 issues found (0 critical, 0 high, 1 medium,') + block('low', 'medium'),
+      'severity word in the path': LOW_REVIEW.replace('force-app/a.cls:1', 'force-app/high priority/classes/Pay.cls:2') + block('low'),
+      'severity word in capitals': what('The enum value HIGH is never used.'),
+      'more places': fix('Fix: z\n\nThe same pattern appears at:\n- force-app/b.cls:44\n- force-app/c.cls:51'),
+      'severity explained': what('It has no sharing; the severity is medium because no guest user reaches it.'),
+      'severity as data': what("Cases where Severity is Critical and Priority 'High' are skipped."),
+      'high-volume in Notes': `${NOTES}- Runs once per batch, so it is safe for high-volume loads.\n${block()}`,
+      'low risk in Notes': `${NOTES}- The label rename is low risk.\n${block()}`,
+      'dismissed rule in Notes': `${NOTES}- Dismissed pmd:ApexDoc (sev3 Moderate) — force-app/a.cls:4: not needed here.\n${block()}`,
+      'a sentence after a clean Summary': `## Summary\nNo issues found in this diff. The change is small and has a paired test.\n${block()}`,
+      'a table of counts': `${CLEAN}\n| Severity | Count |\n|---|---|\n| Critical | 0 |\n| High | 0 |\n${block()}`,
+    };
+    for (const [name, text] of Object.entries(reviews)) {
+      expect(gateOf(text), name).toEqual({ failOn: 'critical', failed: false });
     }
   });
 
-  it('U061: "No issues found" passes only as the whole statement, with nothing under Findings', () => {
+  it('U061: an empty verdict passes only beside "No issues found in this diff." with nothing under Findings', () => {
     for (const summary of [
       'No issues found in the test class.',
       'No issues found, except in a.cls.',
-      'No issues found in this diff. However a.cls builds SOQL from user input.',
       'There are No issues found that block a deploy.',
       '2 issues found.',
       '0 issues found, but a.cls builds SOQL from user input.',
@@ -661,38 +659,31 @@ describe('the gate passes only what it understood (U061)', () => {
     ]) {
       expect(gateOf(`## Summary\n${summary}\n${block()}`).failed, summary).toBe(true);
     }
-    expect(gateOf(`${CLEAN}\n## Findings\n\na.cls builds SOQL from user input.\n${block()}`).failed).toBe(true);
     expect(gateOf(`${CLEAN}\n## Findings\n\nNone.\n${block()}`).failed).toBe(false);
     expect(gateOf(`## Summary\n0 issues found (0 critical, 0 high, 0 medium, 0 low).\n${block()}`).failed).toBe(false);
-    expect(gateOf(`No issues found in this diff.\n${block()}`).failed).toBe(true);
     // Said beside a finding, it contradicts the finding.
     const both = gateOf(`${CLEAN}\n## Findings\n\n${LOW}${block('low')}`);
     expect(both.failed).toBe(true);
     expect(both.reason).toMatch(/Summary says 0 issue/);
   });
 
-  it('U061: text in code blocks and quotes is not counted as a finding, and cannot hide one', () => {
+  it('U061: text in code blocks and quotes is not read as a finding', () => {
     const quoted = '\n## Notes\n> **[CRITICAL] Security — force-app/a.cls:12**\n\n```\n**[HIGH] Security — force-app/a.cls:12**\n```\n';
-    const reading = runner.readReview(CLEAN + quoted + block());
-    expect(reading).toMatchObject({ parsed: true, findings: [] });
-    // Under Findings, in an unclosed code block, or listed in the block, it is not waved through.
-    expect(gateOf(`${CLEAN}\n## Findings\n\n> **[CRITICAL] Security — force-app/a.cls:12**\n${block()}`).failed).toBe(true);
-    expect(gateOf(`${CLEAN}\n## Findings\n\n\`\`\`\n**[CRITICAL] Security — force-app/a.cls:12**\n\`\`\`\n${block()}`).failed).toBe(true);
-    expect(gateOf(`${CLEAN}\n\`\`\`\n**[CRITICAL] Security — force-app/a.cls:12**\n`).failed).toBe(true);
-    expect(gateOf(CLEAN + quoted + block('critical')).failed).toBe(true);
-    // A code sample in a Fix is ordinary.
+    expect(runner.readReview(CLEAN + quoted + block())).toMatchObject({ parsed: true, findings: [] });
     const fix = LOW_REVIEW.replace('Fix: z', 'Fix:\n```apex\n// CRITICAL: keep\nupdate rows;\n```');
     expect(gateOf(fix + block('low')).failed).toBe(false);
   });
 
   it('U061: field names with a double underscore keep it in what, why and fix', () => {
-    const { findings } = runner.parseReviewFindings(LOW_REVIEW.replace('What: x', '**What:** Account.Foo__c and Bar__c are read.'));
+    const { findings } = runner.readReview(LOW_REVIEW.replace('What: x', '**What:** Account.Foo__c and Bar__c are read.') + block('low'));
     expect(findings[0].what).toBe('Account.Foo__c and Bar__c are read.');
   });
 
-  it('U061: the text shown to people is the review without the findings block', () => {
+  it('U061: the text shown to people is the review without the verdict, or the whole answer when there is no verdict', () => {
     expect(runner.readReview(LOW_REVIEW + block('low')).text).toBe(LOW_REVIEW.trim());
     expect(runner.readReview(CLEAN).text).toBe(CLEAN.trim());
+    const twice = CLEAN + block() + block();
+    expect(runner.readReview(twice).text).toBe(twice.trim());
   });
 });
 
@@ -882,5 +873,33 @@ describe('the prompt is measured as it is sent (U062)', () => {
       execaFn: async () => ({ exitCode: 0, stdout: '' }),
     });
     expect(out.empty).toEqual(['force-app/a.cls']);
+  });
+
+  it('U062: a class git calls binary (a NUL byte, UTF-16, a .gitattributes rule) is named as not seen, never sent as reviewed', async () => {
+    const text = 'public class Pay {\n  String q = \'SELECT Id FROM Account WHERE Name = \' + name;\n}\n';
+    const { dir, git, cls, cleanup } = await makeRepo();
+    try {
+      fs.writeFileSync(`${dir}/${cls}/Nul.cls`, text.replace('{', '{ /* \0 */'));
+      fs.writeFileSync(`${dir}/${cls}/Utf16.cls`, Buffer.from(`\uFEFF${text}`, 'utf16le'));
+      fs.writeFileSync(`${dir}/${cls}/Attr.cls`, text);
+      fs.writeFileSync(`${dir}/${cls}/Text.cls`, `${text}// Binary files a and b differ\nBinary files a and b differ\n`);
+      fs.writeFileSync(`${dir}/.gitattributes`, 'Attr.cls binary\n');
+      await git('add', '-A');
+      await git('commit', '-q', '-m', 'classes');
+      const files = ['Nul', 'Utf16', 'Attr', 'Text'].map((n) => ({ status: 'A', path: `${cls}/${n}.cls` }));
+      const out = await collectReviewDiff({ projectRoot: dir, base: 'main', files, maxBytes: 64 * 1024 });
+      expect(out.empty).toEqual(files.slice(0, 3).map((f) => f.path));
+      expect(out.diff).toContain('Text.cls');
+      expect(out.diff).not.toMatch(/^Binary files/m);
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('U062: Apex in a folder named staticresources under classes is reviewed, not left out as a static resource', () => {
+    const paths = ['force-app/main/default/classes/staticresources/Evil.cls', 'force-app/main/default/staticresources/app/classes/x.js'];
+    const { reviewed, excluded } = selectReviewFiles(paths.map((path) => ({ status: 'M', path })), ['force-app']);
+    expect(reviewed.map((f) => f.path)).toEqual([paths[0]]);
+    expect(excluded).toEqual([{ path: paths[1], reason: 'static resource' }]);
   });
 });

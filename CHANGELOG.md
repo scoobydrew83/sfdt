@@ -46,22 +46,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   envelope with the reviewed and left-out files, the Code Analyzer result, the findings read from the
   review (severity, category, file, line, what, why, fix), counts per severity, the gate result and
   the review text. `--fail-on critical|high|medium|low` exits 1 when a finding is at or above that
-  severity, and also when the review cannot be read. `--comment` (with optional `--pr <number>`) posts
+  severity, and also when the review has no clear verdict. `--comment` (with optional `--pr <number>`) posts
   the review on the pull request through the same sink as `sfdt pr comment`. With any of the three the
   AI provider runs without blocking; an AI run that returns nothing now fails the command. `emitJson`
   takes an optional `status` so a JSON result that fails a gate carries exit code 1 in `status`.
-  The gate passes only a review it understood. With any of the three options the prompt also asks for
-  a final JSON block of findings (`sfdtFindings`), which is removed before the review is shown,
-  posted or returned. `--fail-on` fails, with a warning that says why, when the block is missing or
-  disagrees with the text, when a line with a severity-like tag or word (any letter case, unknown
-  tags such as `[BLOCKER]`, table cells, `Severity:` fields) was not read as a finding, when the
-  Summary counts differ, or when "No issues found in this diff." is not the whole Summary. Text in
-  code blocks and quotes is not counted as a finding. `findingsReliable` in the JSON says whether the
-  review was read. A passed gate names how many files the size cap cut or left out.
+  With any of the three options the prompt also asks for one verdict, a JSON block of findings
+  (`sfdtFindings`) that is the last thing in the answer; it is removed before the review is shown,
+  posted or returned. The verdict is what the gate judges. When it is missing, not at the end, there
+  twice, malformed, or contradicted by the review's finding headings, severity labels or Summary
+  counts, the review has "no clear verdict": it is still printed, a warning says why, and
+  `--fail-on` fails. Severity words in ordinary sentences do not matter. `findingsReliable` in the
+  JSON says whether there was a clear verdict. The gate also fails when git gives no text for a
+  changed file (a NUL byte, UTF-16 or a `.gitattributes` rule makes it binary), because the review
+  did not see it. A passed gate names how many files the size cap cut or left out.
 - **`sfdt review` no longer exits 0 when it does not know the answer** (U061). It exits 1 when `git
   diff` fails (an unknown `--base`), when `--base` or `--fail-on` is empty, when git lists changed
-  files but gives no diff for them, and when the AI provider fails or is cut off in any mode.
-  `--agent` prints the review; it used to be discarded. Changes that are all outside the package
+  files but gives no diff for them, when the AI provider fails, and when it reports that its answer
+  was cut off (`finish_reason: length` and similar from the `http` provider), in any mode.
+  `--agent` prints the review, and so does a plain run with the `http` provider; both used to be
+  discarded. Changes that are all outside the package
   directories or static resources are reported as such, not as "No changes found".
 - **`sfdt review` grounds the AI pass in Code Analyzer findings** (U060). When Code Analyzer v5 is
   installed, the review first runs `sf code-analyzer run` (Recommended rules) on the changed files
@@ -74,7 +77,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   matched" instead of "no violations"; failed engines and a non-zero exit code are reported too.
 - **`sfdt review` sends only the package-directory diff, capped in size** (U062). Files outside the
   `packageDirectories` of `sfdx-project.json` (lockfiles, CI files, scripts) and static resources no
-  longer go to the AI provider, and the diff is capped at 96 KB by default (`--max-diff-kb <n>`, a
+  longer go to the AI provider (Apex in a folder that is only named `staticresources`, inside
+  `classes`, still does), and the diff is capped at 96 KB by default (`--max-diff-kb <n>`, a
   whole number above 0; other values are refused before any work): whole files that do not fit are
   left out, a single larger file is cut, and the prompt names both. Providers that get the prompt as
   one command-line argument (`claude`, `gemini`, `openai`; at most 128 KB on Linux) get a lower cap

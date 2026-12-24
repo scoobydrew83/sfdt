@@ -347,6 +347,10 @@ async function runOpenAiPrompt(prompt, options) {
 
 // ─── HTTP (OpenAI-compatible) provider ────────────────────────────────────────
 
+// `finish_reason` values that mean the answer stops before its end: the token limit (`length`, and
+// the other names compatible servers give it), a content filter, or an error while generating.
+const CUT_OFF_REASONS = new Set(['length', 'max_tokens', 'model_length', 'content_filter', 'error']);
+
 /**
  * Build the request headers for an OpenAI-compatible endpoint.
  *
@@ -366,7 +370,8 @@ function buildHttpHeaders(httpCfg) {
 
 /**
  * Run a single prompt against an OpenAI-compatible /chat/completions endpoint.
- * Returns the same { stdout, stderr, exitCode } contract as the CLI providers.
+ * Returns the same { stdout, stderr, exitCode } contract as the CLI providers, plus `cutOff`
+ * (why) when the endpoint says the answer is not complete.
  */
 async function runHttpPrompt(prompt, options) {
   const { config } = options;
@@ -402,8 +407,15 @@ async function runHttpPrompt(prompt, options) {
     }
 
     const data = await res.json();
-    const content = data?.choices?.[0]?.message?.content ?? '';
-    return { stdout: content, stderr: '', exitCode: 0 };
+    const choice = data?.choices?.[0];
+    const content = choice?.message?.content ?? '';
+    const finish = String(choice?.finish_reason ?? '').toLowerCase();
+    return {
+      stdout: content,
+      stderr: '',
+      exitCode: 0,
+      ...(CUT_OFF_REASONS.has(finish) ? { cutOff: `the endpoint ended the answer early (finish_reason: ${finish})` } : {}),
+    };
   } catch (err) {
     const msg = err.name === 'AbortError' ? `request timed out after ${httpCfg.timeoutMs}ms` : err.message;
     return { stdout: '', stderr: `HTTP provider request failed: ${msg}`, exitCode: 1 };
@@ -675,7 +687,10 @@ async function streamHttpResponse(messages, systemPrompt, config, onChunk, onPro
  * @param {boolean} [options.interactive]   - Stream/print to stdout (default: false)
  * @param {string} [options.cwd]            - Working directory for tool execution
  * @param {boolean} [options.aiEnabled]     - Feature-gate check (default: true)
- * @returns {Promise<{stdout,stderr,exitCode}|null>}
+ * @returns {Promise<{stdout,stderr,exitCode,cutOff?}|null>} `cutOff` says why an answer is known to
+ *   be incomplete although the call succeeded. Only the http provider can tell: the claude and codex
+ *   CLIs are expected to exit non-zero (not run here to check), and the gemini CLI prints the
+ *   partial text and exits 0.
  */
 export async function runAiPrompt(prompt, options = {}) {
   const { config, aiEnabled = true, interactive = false } = options;

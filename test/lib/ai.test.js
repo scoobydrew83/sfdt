@@ -591,3 +591,24 @@ describe('http provider headers', () => {
     expect(fetchMock.mock.calls[0][1].headers).toMatchObject({ 'X-Plain': 'literal' });
   });
 });
+
+describe('http provider: an answer that was cut off', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const answer = async (choice) => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({ choices: [choice] }) }));
+    const config = makeConfig({ ai: { provider: 'http', baseURL: 'https://gw.example/v1', model: 'm' } });
+    return runAiPrompt('p', { config, aiEnabled: true });
+  };
+
+  it('U061: the http provider says when finish_reason means the answer is not complete, and keeps the text', async () => {
+    for (const reason of ['length', 'content_filter', 'MAX_TOKENS', 'model_length', 'error']) {
+      const res = await answer({ finish_reason: reason, message: { content: 'half an ans' } });
+      expect(res, reason).toMatchObject({ stdout: 'half an ans', exitCode: 0 });
+      expect(res.cutOff, reason).toContain(`finish_reason: ${reason.toLowerCase()}`);
+    }
+    for (const reason of ['stop', null, undefined, 'eos']) {
+      expect(await answer({ finish_reason: reason, message: { content: 'whole' } }), String(reason)).toEqual({ stdout: 'whole', stderr: '', exitCode: 0 });
+    }
+  });
+});

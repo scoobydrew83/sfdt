@@ -5,7 +5,7 @@ import path from 'path';
 import fs from 'fs-extra';
 import { execa as defaultExeca } from 'execa';
 import { loadConfig } from './config.js';
-import { isAiAvailable, aiUnavailableMessage, runAiPrompt, promptArgumentLimitBytes, providerPromptBytes } from './ai.js';
+import { isAiAvailable, aiUnavailableMessage, getConfiguredProvider, runAiPrompt, promptArgumentLimitBytes, providerPromptBytes } from './ai.js';
 import { redactSensitiveData } from './audit-logger.js';
 import { getPrompt, reviewSecurityGuidance } from './prompts.js';
 import { print, emitJson, emitJsonError } from './output.js';
@@ -23,7 +23,7 @@ import {
   formatMetadataTypesSection,
 } from './ai-context.js';
 
-export { REVIEW_SEVERITIES, countFindings, evaluateGate, parseReviewFindings, readReview } from './review-reading.js';
+export { REVIEW_SEVERITIES, countFindings, evaluateGate, readReview } from './review-reading.js';
 
 /**
  * Default cap on the diff sent to the model, in KB. The default provider gets the whole prompt
@@ -38,6 +38,10 @@ class ReviewError extends Error {
     this.name = 'ReviewError';
   }
 }
+
+// Lines of file content start with `+`, `-` or a space, so a file cannot fake this one.
+const BINARY_PATCH = /(?:^|\n)Binary files [^\n]* differ(?:\n|$)/;
+const BINARY_WHY = 'binary to git: a NUL byte, UTF-16, or a .gitattributes rule';
 
 const CUT_MARKER = '\n[sfdt: diff of this file cut at the size cap]';
 
@@ -142,7 +146,8 @@ function inDir(file, dir) {
 
 /**
  * Keep the changed files that sit under a package directory and are not static resources
- * (archives and binaries the model cannot review). Everything else is listed as excluded.
+ * (archives and binaries the model cannot review). Everything else is listed as excluded. A
+ * `staticresources` folder inside a code folder (`classes/staticresources/A.cls`) holds code.
  */
 export function selectReviewFiles(entries, packageDirs) {
   const dirs = packageDirs.map(normalizeDir).filter(Boolean);
@@ -152,7 +157,7 @@ export function selectReviewFiles(entries, packageDirs) {
     const file = entry.path.replace(/\\/g, '/');
     if (!dirs.some((d) => inDir(file, d))) {
       excluded.push({ path: entry.path, reason: 'outside package directories' });
-    } else if (file.split('/').includes('staticresources')) {
+    } else if (/(?:^|\/)staticresources\//.test(file) && !/(?:^|\/)(?:classes|triggers|lwc|aura|pages|components)\/(?:.*\/)?staticresources\//.test(file)) {
       excluded.push({ path: entry.path, reason: 'static resource' });
     } else {
       reviewed.push(entry);
@@ -165,7 +170,8 @@ export function selectReviewFiles(entries, packageDirs) {
  * Diff the reviewed files one at a time (so each file is named by its own path, never parsed
  * back out of the patch text), then cap the size at file boundaries: files that do not fit are
  * omitted (and named), and a first file larger than the whole cap is cut, not dropped. A file git
- * gives no diff text for is named in `empty`.
+ * gives no diff text for is named in `empty`: that includes a file git calls binary (a NUL byte,
+ * UTF-16, or a `.gitattributes` rule), for which it says only that the two sides differ.
  *
  * Each patch is redacted here, as runAiPrompt would do later: the cap then counts what is sent,
  * and a secret is gone before a file is cut (half a private key no longer looks like one).
@@ -192,7 +198,7 @@ export async function collectReviewDiff({ projectRoot, base, files, maxBytes, ex
       cache.set(f.path, redactSensitiveData(result.stdout || ''));
     }
     const raw = cache.get(f.path);
-    if (!raw.trim()) {
+    if (!raw.trim() || BINARY_PATCH.test(raw)) {
       empty.push(f.path);
       continue;
     }
@@ -273,7 +279,7 @@ export function formatDiffScopeSection({ packageDirs, reviewed, excluded, omitte
   if (omitted.length) {
     lines.push(`- Left out by the ${kb} KB size cap (open them with Read if a finding needs them): ${nameList(omitted)}.`);
   }
-  if (empty.length) lines.push(`- Changed, but git gave no diff text: ${nameList(empty)}.`);
+  if (empty.length) lines.push(`- Changed, but git gave no diff text (binary to git), so you have not seen them: ${nameList(empty)}.`);
   return `## DIFF SCOPE\n${lines.join('\n')}`;
 }
 
@@ -468,10 +474,10 @@ export function parseMaxDiffKb(value) {
 }
 
 /** The PR comment body: the review, then what it did not get and a line on the Code Analyzer run. */
-export function buildReviewComment({ base, review, analyzer, notReviewed = [], unreadable }) {
+export function buildReviewComment({ base, review, analyzer, notReviewed = [], unclear }) {
   const parts = [`## sfdt review (vs ${base})`, '', String(review ?? '').trim(), ''];
-  if (notReviewed.length) parts.push(`_Not reviewed in full (diff size cap, or no diff text): ${nameList(notReviewed)}._`, '');
-  if (unreadable) parts.push(`_sfdt could not read this review reliably: ${unreadable}._`, '');
+  if (notReviewed.length) parts.push(`_Not reviewed in full (diff size cap, or no diff text from git): ${nameList(notReviewed)}._`, '');
+  if (unclear) parts.push(`_This review has no clear verdict: ${unclear}._`, '');
   if (analyzer?.status === 'ok') {
     const found = `${plural(analyzer.violations.length, 'violation')} on the changed files, passed to the review`;
     parts.push(`_Code Analyzer: ${[found, ...(analyzer.problems ?? [])].join('; ')}._`);
@@ -487,7 +493,8 @@ export function buildReviewComment({ base, review, analyzer, notReviewed = [], u
  * `sfdt review`: review the package-directory diff between `base` and HEAD with the
  * configured AI provider.
  *
- * Interactive by default (the provider streams to the terminal). `--json`, `--fail-on` and
+ * Interactive by default (a CLI provider streams to the terminal; the http provider's answer is
+ * printed when it is complete). `--json`, `--fail-on` and
  * `--comment` need the review text, so they run the provider without blocking and read it;
  * `--agent` runs it without blocking and prints it.
  *
@@ -537,7 +544,7 @@ export async function runReview(options) {
       return;
     }
     if (!(await collect(maxBytes)).diff.trim()) {
-      throw new ReviewError(`git lists ${plural(reviewed.length, 'changed file')} between ${base} and HEAD but gave no diff text for them`);
+      throw new ReviewError(`git lists ${plural(reviewed.length, 'changed file')} between ${base} and HEAD but gave no diff text for them (${BINARY_WHY}): ${nameList(reviewed.map((f) => f.path))}`);
     }
 
     const analyzer =
@@ -607,7 +614,7 @@ export async function runReview(options) {
       say('warning', msg);
     }
     if (empty.length) {
-      const msg = `git gave no diff text for ${plural(empty.length, 'changed file')}: ${nameList(empty)}. The review did not see them.`;
+      const msg = `git gave no diff text for ${plural(empty.length, 'changed file')} (${BINARY_WHY}): ${nameList(empty)}. The review did not see them.`;
       warnings.push(msg);
       say('warning', msg);
     }
@@ -622,9 +629,9 @@ export async function runReview(options) {
     // An exit code that is not 0 (missing on a timeout or a failed start) means the answer may be
     // absent or cut off, whatever text came back.
     const answer = String(aiResult?.stdout ?? '').trim();
-    const streamed = !capture && !options.agent;
-    if (aiResult?.exitCode !== 0 || (!answer && !streamed)) {
-      const why = String(aiResult?.stderr ?? '').trim().split('\n').pop();
+    const streamed = !capture && !options.agent && getConfiguredProvider(config) !== 'http';
+    if (aiResult?.exitCode !== 0 || aiResult.cutOff || (!answer && !streamed)) {
+      const why = aiResult?.cutOff || String(aiResult?.stderr ?? '').trim().split('\n').pop();
       throw new ReviewError(`The AI provider ${answer ? 'did not finish the review' : 'returned no review'}${why ? `: ${why}` : ''}.`);
     }
     if (streamed) return;
@@ -637,15 +644,21 @@ export async function runReview(options) {
     const review = reading.text;
     const gate = evaluateGate(reading, options.failOn);
     if (gate.failOn && notReviewed.length) gate.notReviewed = notReviewed;
+    if (gate.failOn && empty.length) {
+      // Never a pass on code nobody reviewed. (Files past the size cap are named instead.)
+      const unseen = `git gave no diff text for ${nameList(empty)}, so the review did not see ${empty.length === 1 ? 'it' : 'them'}`;
+      gate.reason = [gate.reason, unseen].filter(Boolean).join('; ');
+      gate.failed = true;
+    }
     if (!reading.parsed) {
-      const msg = `The review could not be read reliably: ${reading.reason}.${gate.failOn ? ' The --fail-on gate fails closed.' : ''}`;
+      const msg = `The review has no clear verdict: ${reading.reason}.${gate.failOn ? ' The --fail-on gate fails closed.' : ''}`;
       warnings.push(msg);
       say('warning', msg);
     }
 
     let comment;
     if (options.comment) {
-      comment = await postPrComment(buildReviewComment({ base, review, analyzer, notReviewed, unreadable: reading.reason }), {
+      comment = await postPrComment(buildReviewComment({ base, review, analyzer, notReviewed, unclear: reading.reason }), {
         pr: options.pr,
         cwd: projectRoot,
       });
