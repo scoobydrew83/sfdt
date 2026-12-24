@@ -727,7 +727,8 @@ export function renderToolsetSkill(toolset) {
   const lines = [
     '---',
     `name: ${toolset.name}`,
-    `description: ${description}`,
+    // Quoted: the text holds ": ", which YAML refuses in a plain value.
+    `description: ${JSON.stringify(description)}`,
     '---',
     '',
     `# sfdt toolset: ${toolset.title}`,
