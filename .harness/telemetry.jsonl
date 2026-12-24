@@ -130,3 +130,11 @@
 {"type":"verdict","timestamp":"2026-12-23T14:05:00.594Z","status":"fail","summary":{"phase":"X11 verify round 2","verdict":"FAIL","criteriaCount":3}}
 {"type":"verdict","timestamp":"2026-12-23T14:24:52.314Z","status":"fail","summary":{"phase":"X11 verify round 3","verdict":"FAIL","criteriaCount":3}}
 {"type":"verdict","timestamp":"2026-12-23T14:25:31.840Z","status":"pass","summary":{"phase":"X11 verify round 4","verdict":"PASS","criteriaCount":3}}
+{"type":"verdict","timestamp":"2026-12-18T22:09:03.280Z","status":"fail","summary":{"phase":"X1 Adopt the Salesforce metadata registry as the only type mapper","verdict":"FAIL","criteriaCount":13}}
+{"type":"verdict","timestamp":"2026-12-19T03:01:49.249Z","status":"pass","summary":{"phase":"X1 Adopt the Salesforce metadata registry as the only type mapper","verdict":"PASS","criteriaCount":13}}
+{"type":"verdict","timestamp":"2026-12-23T04:04:50.557Z","status":"fail","summary":{"phase":"X1 verify round 3","verdict":"FAIL","criteriaCount":12}}
+{"type":"verdict","timestamp":"2026-12-23T05:04:49.222Z","status":"fail","summary":{"phase":"X1 verify round 4","verdict":"FAIL","criteriaCount":12}}
+{"type":"verdict","timestamp":"2026-12-23T06:26:34.834Z","status":"fail","summary":{"phase":"X1 verify round 5","verdict":"FAIL","criteriaCount":12}}
+{"type":"verdict","timestamp":"2026-12-24T15:28:13.463Z","status":"fail","summary":{"phase":"X1 verify round 6","verdict":"FAIL","criteriaCount":12}}
+{"type":"verdict","timestamp":"2026-12-24T18:34:36.442Z","status":"pass","summary":{"phase":"X1 verify round 7","verdict":"PASS","criteriaCount":12}}
+{"type":"verdict","timestamp":"2026-12-24T19:26:52.090Z","status":"pass","summary":{"phase":"X1 verify round 8 (labels files)","verdict":"PASS","criteriaCount":4}}

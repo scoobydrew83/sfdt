@@ -1,7 +1,6 @@
 import path from 'path';
 import { execa } from 'execa';
-import { glob } from 'glob';
-import { getMetadataType, getMemberName } from './metadata-mapper.js';
+import { buildSourceInventory } from './source-inventory.js';
 
 const BATCH_SIZE = 5;
 
@@ -79,29 +78,14 @@ export async function fetchOrgInventory(
 }
 
 /**
- * Fetch inventory from local source files via glob.
+ * Fetch inventory from local source files. Types and members come from the
+ * Salesforce metadata registry (src/lib/source-inventory.js), so a local type
+ * is never missing from the inventory only because sfdt had no row for it.
  */
 export async function fetchLocalInventory(config) {
   const sourcePath = config.defaultSourcePath ?? 'force-app/main/default';
   const root = config._projectRoot ?? process.cwd();
-  const absSource = path.join(root, sourcePath);
-
-  const files = await glob('**/*', {
-    cwd: absSource,
-    nodir: true,
-    absolute: false,
-  });
-
-  const inventory = new Map();
-
-  for (const file of files) {
-    const type = getMetadataType(file);
-    if (type === 'SKIP' || type === 'UNKNOWN') continue;
-    const member = getMemberName(file, type);
-    if (!inventory.has(type)) inventory.set(type, new Set());
-    inventory.get(type).add(member);
-  }
-
+  const { inventory } = await buildSourceInventory(path.join(root, sourcePath), { projectRoot: root });
   return inventory;
 }
 

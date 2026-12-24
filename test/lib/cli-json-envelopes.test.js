@@ -175,10 +175,46 @@ suite('--json envelopes of the script-backed commands', () => {
         additive: { ApexClass: ['Two'] },
         destructive: { ApexClass: ['One'] },
         destructiveManifest: null,
-        unmapped: [],
+        ignored: [],
       });
+      // A changed file with no metadata type is an error, so no list of them is returned.
+      expect(body.result).not.toHaveProperty('unmapped');
       expect(body.warnings.join(' ')).toMatch(/--destructive/);
       expect(fs.existsSync(path.join(dir, 'manifest/release/preview-package.xml'))).toBe(true);
+    }, 90_000);
+
+    it('U011: a removed component that is not deleted is in the envelope with its reason', () => {
+      git('checkout', '-q', '-b', 'parked', 'topic');
+      try {
+        fs.writeFileSync(path.join(dir, '.forceignore'), 'force-app/parked/**\n');
+        fs.mkdirSync(path.join(dir, 'force-app/parked/classes'), { recursive: true });
+        git('mv', 'force-app/main/default/classes/Two.cls', 'force-app/parked/classes/Two.cls');
+        git('add', '-A');
+        git('commit', '-q', '-m', 'park a class');
+
+        const { code, body } = sfdt(['manifest', '--json', '--base', 'topic', '--name', 'parked']);
+
+        expect(code).toBe(0);
+        expect(body.result.destructive).toEqual({});
+        expect(body.result.notDeleted).toEqual([
+          {
+            type: 'ApexClass',
+            member: 'Two',
+            code: 'in-source-not-deployed',
+            reason: 'still in the source at force-app/parked/classes/Two.cls, which is not deployed (.forceignore or __tests__)',
+            path: 'force-app/parked/classes/Two.cls',
+          },
+        ]);
+        // A plain deletion holds nothing back.
+        expect(sfdt(['manifest', '--json', '--base', 'main', '--head', 'topic', '--name', 'plain']).body.result).toMatchObject({
+          destructive: { ApexClass: ['One'] },
+          notDeleted: [],
+        });
+      } finally {
+        git('checkout', '-q', '-f', 'topic');
+        git('branch', '-q', '-D', 'parked');
+        git('clean', '-fdq', 'manifest', 'force-app');
+      }
     }, 90_000);
 
     it('U159: no change writes no manifest and says so; a bad ref is an error', () => {

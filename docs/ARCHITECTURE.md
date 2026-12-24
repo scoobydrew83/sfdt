@@ -26,7 +26,7 @@ One codebase ships several **surfaces** over the same engine:
 The public docs site (https://sfdt.dev/) lives in a separate repo (`sfdt-site`) and must be
 updated alongside any user-facing change here.
 
-The CLI is pure ESM, no transpilation, targeting Node `>=22.15.0` (the `engines` floor in
+The CLI is pure ESM, no transpilation, targeting Node `>=22.19.0` (the `engines` floor in
 `package.json` — `tools/check-node-version-consistency.mjs` enforces that every other place a
 Node version appears agrees with it).
 
@@ -141,8 +141,18 @@ The original core is bash; new features are native Node. Current split:
   errors, `--json` envelopes, and unit tests; bash gets neither, which is why the boundary only
   moves in one direction.
 
-`src/lib/metadata-mapper.js` is a pure-JS mirror of `scripts/lib/metadata-parser.sh` so Node
-commands (`manifest`, `pr-description`, smart deploy) don't shell out for type mapping.
+`src/lib/metadata-mapper.js` resolves source files to metadata types and members through the
+Salesforce metadata registry. `src/lib/metadata-registry.js` is the only module that loads
+`@salesforce/source-deploy-retrieve` (lazily: the library costs about half a second to load, so
+commands that never map a file never pay for it). On top of the mapper, `metadata-delta.js` turns
+a git diff into a manifest delta, `deletion-safeguard.js` is its last step before a member is
+listed as deleted (nothing at the head ref may be that component; what it holds back is reported
+with a reason), `source-inventory.js` lists what a source directory holds, and
+`release-manifest.js` writes release manifests. Every surface that maps files goes through them:
+`manifest`, smart deploy, `retrofit`, `release`, `compare`, `pr-description` and the dashboard.
+The bash twins (`scripts/lib/metadata-parser.sh`, `scripts/lib/git-utils.sh`,
+`scripts/core/generate-release-manifest.sh`) are no longer called; they stay until their removal,
+with parity tests against the JS engine.
 
 ## 6. Shared core: @sfdt/flow-core
 

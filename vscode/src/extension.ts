@@ -306,6 +306,12 @@ export function activate(context: vscode.ExtensionContext): void {
     const summary = read.summary;
     if (summary.noChanges) {
       vscode.window.showInformationMessage('Smart deploy: no metadata changes detected between refs — nothing to deploy.');
+      // A removed component the CLI did not delete is never dropped in silence.
+      if (summary.notDeleted.length > 0) {
+        vscode.window.showWarningMessage(
+          `Smart deploy: ${summary.notDeleted.length} removed component(s) not deleted, because the source may still hold them. ${summary.notDeleted.join('; ')}`,
+        );
+      }
       return;
     }
     const lines = summaryLines(summary);

@@ -132,7 +132,10 @@ Generate a release manifest and optionally AI-powered release notes.
 **Without a terminal** and without `--yes` or `--no-commit` the command stops and writes nothing.
 
 **Behavior**:
-1. Runs `scripts/core/generate-release-manifest.sh` (release label passed via `SFDT_RELEASE_NAME`)
+1. Generates `rl-<version>` package.xml, destructiveChanges.xml (when components were removed) and README in the manifest directory with the JS release engine (`src/lib/release-manifest.js`): guards (tag exists, manifest pending or deployed, uncommitted changes), baseline (previous tag; on a work branch or with no tag it asks), components resolved through the Salesforce metadata registry, and the move of the changelog's Unreleased entries under the new version
+   - A changed file with no metadata type fails the release before anything is written (add non-metadata files to `.forceignore`)
+   - A removed component goes to destructiveChanges.xml only when nothing at the head ref can be that component; one that is held back is named with its reason in the output, the README and `notDeleted` of the `--json` result
+   - With `--yes`, `--json` or no terminal it asks nothing: without a version it takes the next patch version, on a work branch it compares with where the branch left `main`, with no release tag it takes the whole source, an empty release is an error, and the changelog's Unreleased entries move to the new version
 2. If AI enabled and the provider available: prompts user to generate release notes
 3. Release notes AI prompt analyzes `git log --oneline -30`
 4. Output sections: What's New, Bug Fixes, Breaking Changes, Deployment Notes

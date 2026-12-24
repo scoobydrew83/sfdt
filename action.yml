@@ -84,7 +84,7 @@ inputs:
     required: false
     default: ci-org
   node-version:
-    description: Node.js version to set up (@sfdt/cli requires >= 22.15).
+    description: Node.js version to set up (@sfdt/cli requires >= 22.19).
     required: false
     default: '22'
 
@@ -124,7 +124,7 @@ runs:
       run: |
         NODE_MAJOR=$(node -p "process.versions.node.split('.')[0]")
         if [ "$NODE_MAJOR" -lt 22 ]; then
-          echo "::error::@sfdt/cli requires Node.js >= 22.15 (node:sqlite) — set the node-version input to 22 or newer (got $(node --version))"
+          echo "::error::@sfdt/cli requires Node.js >= 22.19 — set the node-version input to 22 or newer (got $(node --version))"
           exit 1
         fi
         VERSION="$CLI_VERSION"

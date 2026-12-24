@@ -61,7 +61,8 @@ export function registerReviewCommand(program) {
 
         // Build structured context in parallel
         const [nameStatusResult, projectCtx, testRuns, preflight] = await Promise.all([
-          execa('git', ['diff', '--name-status', `${options.base}...HEAD`], {
+          // -z: paths arrive exact, never quoted (see parseNameStatus).
+          execa('git', ['diff', '--name-status', '-z', `${options.base}...HEAD`], {
             cwd: projectRoot,
             reject: false,
           }),

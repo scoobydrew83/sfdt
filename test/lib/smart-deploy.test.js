@@ -4,6 +4,8 @@ vi.mock('../../src/lib/git-utils.js', () => ({
   isSafeGitRef: vi.fn(() => true),
   resolveBaseRef: vi.fn(async (base) => base),
   diffNameStatus: vi.fn(),
+  listFilesAtRef: vi.fn(),
+  showFileAtRef: vi.fn(async () => null),
 }));
 
 vi.mock('fs-extra', () => ({
@@ -18,7 +20,7 @@ vi.mock('fs-extra', () => ({
 }));
 
 import fs from 'fs-extra';
-import { diffNameStatus, isSafeGitRef } from '../../src/lib/git-utils.js';
+import { diffNameStatus, isSafeGitRef, listFilesAtRef, showFileAtRef } from '../../src/lib/git-utils.js';
 import { sfArgvProblem, sfFixture } from '../helpers/sf-flags.js';
 import {
   computeDelta,
@@ -34,12 +36,20 @@ import {
   RELEVANT_TESTS_BETA_API,
 } from '../../src/lib/smart-deploy.js';
 import * as smartDeployModule from '../../src/lib/smart-deploy.js';
+import { refFilesOfDiff } from '../helpers/git-stub.js';
 
 const config = { defaultSourcePath: 'force-app/main/default', packageDirectories: [{ path: 'force-app/main/default' }] };
 
 beforeEach(() => {
   vi.resetAllMocks();
   isSafeGitRef.mockReturnValue(true);
+  // The file list of a ref is the one the stubbed diff implies.
+  listFilesAtRef.mockImplementation(async (ref) => {
+    const diff = await diffNameStatus.mock.results.at(-1)?.value;
+    const lists = refFilesOfDiff(diff?.stdout ?? '');
+    return ref === 'HEAD' ? lists.head : lists.base;
+  });
+  showFileAtRef.mockResolvedValue(null);
 });
 
 describe('computeDelta', () => {
@@ -389,6 +399,37 @@ describe('prepareSmartDeploy API version fallback', () => {
     const [, xml] = fs.writeFile.mock.calls.find(([p]) => String(p).endsWith('package.xml'));
     expect(xml).toContain(`<version>${CURRENT_API_VERSION}</version>`);
     expect(xml).not.toContain('<version>63.0</version>');
+  });
+});
+
+describe('prepareSmartDeploy unmapped changed files', () => {
+  const unmappedDiff = [
+    'A\tforce-app/main/default/classes/Foo.cls',
+    'A\tforce-app/main/default/brandNewThings/Thing.brandNewThing-meta.xml',
+  ].join('\n');
+
+  it('U007: fails, and writes no manifest, when a changed file maps to no metadata type', async () => {
+    diffNameStatus.mockResolvedValueOnce({ exitCode: 0, stdout: unmappedDiff, stderr: '' });
+    fs.mkdtemp.mockResolvedValue('/tmp/sfdt-smart-x');
+    fs.pathExists.mockResolvedValue(false);
+    fs.writeFile.mockResolvedValue(undefined);
+
+    const err = await prepareSmartDeploy({ base: 'main', projectRoot: '/p', config }).catch((e) => e);
+
+    expect(err).toBeInstanceOf(Error);
+    expect(err.code).toBe('UNMAPPED_FILES');
+    expect(err.files).toEqual(['force-app/main/default/brandNewThings/Thing.brandNewThing-meta.xml']);
+    expect(err.message).toContain('Thing.brandNewThing-meta.xml');
+    // Nothing reached the disk: no temp dir, no package.xml to deploy from.
+    expect(fs.mkdtemp).not.toHaveBeenCalled();
+    expect(fs.writeFile).not.toHaveBeenCalled();
+  });
+
+  it('U007: computeDelta still reports the unmapped files to callers that only describe a diff', async () => {
+    diffNameStatus.mockResolvedValueOnce({ exitCode: 0, stdout: unmappedDiff, stderr: '' });
+    const delta = await computeDelta({ base: 'main', projectRoot: '/p', config });
+    expect(delta.additive).toEqual({ ApexClass: ['Foo'] });
+    expect(delta.unknown).toEqual(['force-app/main/default/brandNewThings/Thing.brandNewThing-meta.xml']);
   });
 });
 

@@ -9,9 +9,9 @@
  *   POST /api/manifest/build       (render + save package.xml + destructiveChanges)
  *   POST /api/compare/manifest     (render + save)
  *
- * ai.js / ai-context.js / prompts.js / metadata-mapper.js / git-utils.js are
- * mocked so the agentic collaborators are deterministic; execa returns a git
- * diff so the review/build paths run end to end.
+ * ai.js / ai-context.js / prompts.js / metadata-mapper.js / metadata-delta.js /
+ * git-utils.js are mocked so the agentic collaborators are deterministic;
+ * execa returns a git diff so the review/build paths run end to end.
  */
 
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from 'vitest';
@@ -65,6 +65,23 @@ vi.mock('../../src/lib/metadata-mapper.js', () => ({
   })),
   renderPackageXml: vi.fn(() => '<?xml version="1.0"?><Package/>'),
   countMembers: vi.fn(() => 2),
+  unmappedFilesError: vi.fn(() => null),
+}));
+
+// POST /api/manifest/build resolves the diff through metadata-delta.js (the
+// engine behind `sfdt manifest`); gui-server-manifest-build-git.test.js runs
+// that route against a real repository.
+vi.mock('../../src/lib/metadata-delta.js', () => ({
+  computeMetadataDelta: vi.fn(async () => ({
+    additive: { ApexClass: ['Foo'] },
+    destructive: { ApexClass: ['Bar'] },
+    unknown: [],
+    unlistable: [],
+    ignored: [],
+    addCount: 2,
+    delCount: 2,
+    changedFiles: 1,
+  })),
 }));
 
 vi.mock('../../src/lib/git-utils.js', () => ({
@@ -316,7 +333,9 @@ describe('POST /api/manifest/build', () => {
   });
 
   it('returns 500 when git diff fails', async () => {
-    execa.mockResolvedValue({ exitCode: 128, stdout: '', stderr: 'fatal: bad revision' });
+    // The route reads git through the engine; its error is the answer.
+    const { computeMetadataDelta } = await import('../../src/lib/metadata-delta.js');
+    computeMetadataDelta.mockRejectedValueOnce(new Error('git diff failed: fatal: bad revision'));
     const res = await request(app)
       .post('/api/manifest/build')
       .set('X-SFDT-CSRF', csrf)

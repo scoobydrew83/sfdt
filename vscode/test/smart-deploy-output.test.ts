@@ -50,6 +50,7 @@ describe('readSmartDeployJson', () => {
       delCount: 1,
       overwriteProtected: 0,
       unmappedCount: 0,
+      notDeleted: [],
       testLevel: 'RunSpecifiedTests',
       tests: ['N1FixATest'],
       testReason: 'changed Apex',
@@ -161,6 +162,22 @@ describe('summaryLines', () => {
       'Delta: 2 additive, 1 destructive component(s)',
       'Test level: RunSpecifiedTests (N1FixATest) — changed Apex',
       'Validation job: 0Af000000000001AAA',
+    ]);
+  });
+
+  it('U011: names each removed component the CLI did not delete, with its reason, also when nothing else changed', () => {
+    const reason = 'still in the source at force-app/parked/classes/Parked.cls, which is not deployed (.forceignore or __tests__)';
+    const envelope = JSON.parse(PASSED);
+    envelope.result.notDeleted = [{ type: 'ApexClass', member: 'Parked', code: 'in-source-not-deployed', reason, path: 'force-app/parked/classes/Parked.cls' }];
+    const summary = summaryOf(JSON.stringify(envelope));
+
+    expect(summary.notDeleted).toEqual([`ApexClass:Parked: ${reason}`]);
+    expect(summaryLines(summary)).toContain(`Removed, not deleted: ApexClass:Parked: ${reason}`);
+    expect(summaryLines({ ...summary, noChanges: true })).toEqual([
+      'Org: dev  ⚠ PRODUCTION',
+      'Delta range: main...HEAD',
+      'No metadata changes detected — nothing to deploy.',
+      `Removed, not deleted: ApexClass:Parked: ${reason}`,
     ]);
   });
 

@@ -436,7 +436,8 @@ Cache behavior is controlled via `pullCache` in `.sfdt/config.json`:
 
 ## Requirements
 
-- **Node.js** >= 22.15.0 (uses the built-in `node:sqlite` module, unflagged in Node 22.15)
+- **Node.js** >= 22.19.0 (a dependency of the Salesforce deploy library sfdt uses to map metadata
+  types requires 22.19; sfdt also uses the built-in `node:sqlite` module, unflagged since Node 22.15)
 - **Salesforce CLI** (`sf`) installed and authenticated to target orgs
 - **bash** 4.0+ (macOS users: `brew install bash`)
 - **jq** 1.6+ (required by several shell scripts)
@@ -502,6 +503,8 @@ To report a vulnerability, use [GitHub's private security advisory feature](http
 
 Parts of SFDT's Flow tooling are derived from [SF Flow Utility Toolkit](https://github.com/ThisIsMarkJones/SF-Flow-Utility-Toolkit) by Mark Jones (MIT). The derived areas are the Flow Health rules, the flow metadata normalizer, the health scorer, the API name prefixes, the scheduled flow calculator, the metadata cleaner and the default AI prompts, in `@sfdt/flow-core` and the browser extension. The copyright and permission notice, with the full list of derived files, is in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
+Metadata types and member names are resolved with Salesforce's [source-deploy-retrieve](https://github.com/forcedotcom/source-deploy-retrieve) library (Apache-2.0), a dependency of the CLI. One function, the rule that names a component in a manifest (`src/lib/metadata-registry.js`), is adapted from it; its notice is in the same file.
+
 The web dashboard bundles third-party npm packages. `npm run build:gui` writes their licenses to `gui/dist/THIRD_PARTY_LICENSES.md`, which ships in the npm package.
 
 ### Related open-source projects
@@ -510,7 +513,7 @@ SFDT copies no code from the projects below. They cover overlapping ground, and 
 
 - [Org Check](https://github.com/SalesforceLabs/OrgCheck) (Salesforce Labs): an in-org technical-debt and org-health analyzer. It is the free benchmark for what `sfdt audit` and the AI-Readiness Index evidence pack cover.
 - [Lightning Flow Scanner](https://github.com/Lightning-Flow-Scanner): Flow best-practice rules. `@sfdt/flow-core` checks overlapping concepts (DML/SOQL in loops, missing fault paths, hardcoded IDs), but its rule set and scorer come from SF Flow Utility Toolkit, credited above.
-- [sfdx-git-delta](https://github.com/scolladon/sfdx-git-delta): git-diff → `package.xml` / `destructiveChanges.xml`, the same job as `sfdt manifest` and `sfdt deploy --smart`. SFDT's mapper is an independent implementation.
+- [sfdx-git-delta](https://github.com/scolladon/sfdx-git-delta): git-diff → `package.xml` / `destructiveChanges.xml`, the same job as `sfdt manifest` and `sfdt deploy --smart`. SFDT's delta engine is an independent implementation on top of Salesforce's own metadata registry.
 - [Salesforce Inspector Reloaded](https://github.com/tprouvot/Salesforce-Inspector-reloaded): the browser power tool the SFDT Chrome extension is designed to sit beside, not replace.
 - [Salesforce Lightning Design System](https://github.com/salesforce-ux/design-system): the SFDT extension's colour palette takes SLDS values (`extension/lib/tokens.ts`). Values only, no SLDS code or assets.
 

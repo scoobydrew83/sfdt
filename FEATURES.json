@@ -247,8 +247,8 @@
         "V02: npx vitest run -t \"V02:\" (for a test that lives in a workspace: npm run test -w <workspace> -- -t \"V02:\") runs at least one test and passes",
         "V06: npx vitest run -t \"V06:\" (for a test that lives in a workspace: npm run test -w <workspace> -- -t \"V06:\") runs at least one test and passes"
       ],
-      "passes": false,
-      "evidence": ""
+      "passes": true,
+      "evidence": "2026-12-24, claude/build-x1-metadata-registry. An independent verifier passed 347c654 (round 7); only a changelog sentence changed afterwards. Tests per id (npx vitest run -t \"<id>:\", all pass): U007 3, U009 36, U010 1, U011 132, U014 10, U026 4, U042 5, U051 7, U053 5, U055 3, V02 9, V06 15. Full suite 10,583 passed, VS Code 297, dashboard 123, lint and contract checks pass. Live check in a scratch org (API 68.0): a registry-built manifest of 15 components of 9 types deployed unchanged; a smart deploy deleted exactly the four removed components and kept, and reported, a moved one; the release manifest validated."
     },
     {
       "id": "F-X2",

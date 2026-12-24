@@ -6,7 +6,6 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${SCRIPT_DIR}/../utils/shared.sh"
-source "${SCRIPT_DIR}/../lib/git-utils.sh"
 
 # Configuration
 SMOKE_TESTS="${SFDT_SMOKE_TESTS:-}"

@@ -79,12 +79,29 @@ describe('checkSf', () => {
 
 describe('checkNode', () => {
   it('ok when the running node satisfies the engines floor', async () => {
-    // The test process runs node >=22.15.0 (repo engines), so this is ok here.
+    // The test process runs node >=22.19.0 (repo engines), so this is ok here.
     expect((await checkNode()).status).toBe('ok');
   });
   it('ok for an explicit version at/above the floor', async () => {
-    expect((await checkNode('22.15.0')).status).toBe('ok');
+    expect((await checkNode('22.19.0')).status).toBe('ok');
     expect((await checkNode('24.0.0')).status).toBe('ok');
+  });
+  it('X1-node: ok at 22.19.0, the floor a dependency of the Salesforce deploy library sets', async () => {
+    const r = await checkNode('22.19.0');
+    expect(r.status).toBe('ok');
+    expect(r.detail).toContain('>=22.19.0');
+  });
+  it('X1-node: warns below 22.19.0, including the old 22.15 floor', async () => {
+    for (const v of ['22.18.9', '22.15.0']) {
+      const r = await checkNode(v);
+      expect(r.status).toBe('warn');
+      expect(r.detail).toMatch(/below the supported floor >=22\.19\.0/);
+    }
+  });
+  it('X1-node: the doctor floor is the engines.node floor of package.json', async () => {
+    const pkg = JSON.parse(fs.readFileSync(new URL('../../package.json', import.meta.url), 'utf-8'));
+    const floor = pkg.engines.node.match(/>=\s*(\d+\.\d+\.\d+)/)[1];
+    expect((await checkNode(floor)).detail).toContain(`>=${floor}`);
   });
   it('warn when the node version is below the floor', async () => {
     const r = await checkNode('18.20.0');
@@ -415,8 +432,8 @@ describe('sf capability probe', () => {
 });
 
 describe('Node.js against the Salesforce CLI floor', () => {
-  it('N10-a: warns on 22.15 to 22.19, below the 22.20 floor of Salesforce CLI 2.162.7', async () => {
-    for (const v of ['22.15.0', '22.19.9']) {
+  it('N10-a: warns on 22.19, at the sfdt floor but below the 22.20 floor of Salesforce CLI 2.162.7', async () => {
+    for (const v of ['22.19.0', '22.19.9']) {
       const r = await checkSfNodeFloor(v);
       expect(r.status).toBe('warn');
       expect(r.detail).toContain('22.20');

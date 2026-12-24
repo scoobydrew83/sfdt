@@ -1,8 +1,9 @@
 import path from 'path';
 import os from 'os';
 import fs from 'fs-extra';
-import { resolveBaseRef, diffNameStatus, isSafeGitRef } from './git-utils.js';
-import { parseDiffToMetadata, renderPackageXml, countMembers } from './metadata-mapper.js';
+import { resolveBaseRef, isSafeGitRef } from './git-utils.js';
+import { renderPackageXml, countMembers, unmappedFilesError } from './metadata-mapper.js';
+import { computeMetadataDelta } from './metadata-delta.js';
 import { sanitizeApexSource } from './api-readiness.js';
 import { defaultApiVersion } from './api-version-default.js';
 
@@ -11,7 +12,9 @@ import { defaultApiVersion } from './api-version-default.js';
  * overwrite-protection rules, and choose the minimal safe test level. Pure logic
  * (the actual `sf project deploy` execution lives in the deploy command), so it
  * is unit-testable by mocking git-utils. Reuses the same manifest engine as
- * `sfdt manifest` (metadata-mapper) so destructive changes are separated for free.
+ * `sfdt manifest` (metadata-delta, metadata-mapper), so types and members come
+ * from the Salesforce metadata registry and destructive changes are separated
+ * for free.
  */
 
 export const DEFAULT_IMPACTING_TYPES = ['ApexClass', 'ApexTrigger', 'Flow'];
@@ -41,19 +44,14 @@ export async function computeDelta({ base, head = 'HEAD', projectRoot, config })
   }
   const sourcePath = config.defaultSourcePath || 'force-app/main/default';
   const baseRef = await resolveBaseRef(base, head, projectRoot);
-  const diffResult = await diffNameStatus(baseRef, head, diffPathsForConfig(config), projectRoot);
-  if (diffResult.exitCode !== 0) {
-    throw new Error(`git diff failed: ${diffResult.stderr || 'unknown error'}`);
-  }
-  const { additive, destructive, unknown } = parseDiffToMetadata(diffResult.stdout, { sourcePath });
-  return {
+  const { additive, destructive, unknown, unlistable, ignored, notDeleted, addCount, delCount } = await computeMetadataDelta({
     baseRef,
-    additive,
-    destructive,
-    unknown,
-    addCount: countMembers(additive),
-    delCount: countMembers(destructive),
-  };
+    head,
+    paths: diffPathsForConfig(config),
+    cwd: projectRoot,
+    sourcePath,
+  });
+  return { baseRef, additive, destructive, unknown, unlistable, ignored, notDeleted, addCount, delCount };
 }
 
 /**
@@ -351,6 +349,12 @@ export async function prepareSmartDeploy({
   const apiVersion = config.sourceApiVersion || defaultApiVersion();
   const delta = await computeDelta({ base, head, projectRoot, config });
 
+  // A changed file with no metadata type, or of a type no manifest can list,
+  // would be left out of the deploy with nobody noticing. Stop before anything
+  // is written.
+  const unmapped = unmappedFilesError(delta.unknown, delta.unlistable);
+  if (unmapped) throw unmapped;
+
   let additive = delta.additive;
   let removed = [];
   const noOverwritePath = noOverwriteManifest ?? smart.noOverwriteManifest;
@@ -426,5 +430,8 @@ export async function prepareSmartDeploy({
     testReason: reason,
     baseRef: delta.baseRef,
     unknown: delta.unknown,
+    unlistable: delta.unlistable ?? [],
+    // Removed components kept out of destructiveChanges.xml, with the reason.
+    notDeleted: delta.notDeleted ?? [],
   };
 }

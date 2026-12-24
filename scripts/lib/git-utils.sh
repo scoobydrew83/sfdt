@@ -2,6 +2,11 @@
 
 # Git Utilities Library
 # Helper functions for git operations
+#
+# Superseded: only scripts/core/generate-release-manifest.sh still sources it,
+# and `sfdt release` no longer runs that script. The JS twins are in
+# src/lib/git-utils.js. test/lib/bash-twins-parity.test.js runs both; the file
+# goes in a follow-up.
 
 set -euo pipefail
 

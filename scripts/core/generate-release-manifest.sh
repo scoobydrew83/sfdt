@@ -2,6 +2,12 @@
 
 # Release Manifest Generation Script
 # Generates versioned package.xml and destructiveChanges.xml from git diffs
+#
+# Superseded: `sfdt release` no longer runs this script. The JS release engine
+# (src/lib/release-manifest.js) does the same work with types resolved through
+# the Salesforce metadata registry. The script stays until the follow-up that
+# removes it together with scripts/lib/metadata-parser.sh and
+# scripts/lib/git-utils.sh; test/lib/release-manifest-parity.test.js runs both.
 
 set -euo pipefail
 

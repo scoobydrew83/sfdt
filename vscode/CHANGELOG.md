@@ -7,6 +7,10 @@ All notable changes to the **SFDT for Salesforce** VS Code extension (`sfdt.sfdt
 ## [Unreleased]
 
 ### Changed
+- **Smart deploy names the removed components that are not deleted** (U011). When the CLI keeps a
+  removed component out of the destructive manifest because the source may still hold it, the
+  summary shows one "Removed, not deleted" line for each, with the CLI's reason, also when nothing
+  else changed.
 - **Browser Extension group: Install Host removed** (V18). The CLI's Chrome native messaging host is
   deprecated, so the Commands tree no longer offers to install it. **Status** and **Uninstall Host**
   stay, to find and remove one you installed earlier.

@@ -96,10 +96,11 @@
   "author": "",
   "license": "Apache-2.0",
   "engines": {
-    "node": ">=22.15.0"
+    "node": ">=22.19.0"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "~1.32.1",
+    "@salesforce/source-deploy-retrieve": "^13.18.0",
     "@sfdt/flow-core": "^0.16.1",
     "ajv": "^8.20.0",
     "ajv-formats": "^3.0.1",

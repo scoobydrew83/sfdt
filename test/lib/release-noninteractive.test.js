@@ -1,6 +1,6 @@
 /**
  * `sfdt release` without a terminal, end to end: the real CLI and the real
- * generate-release-manifest.sh in a temporary git repository. `git push` could
+ * release engine (src/lib/release-manifest.js) in a temporary git repository. `git push` could
  * only reach the bare repository made here. No org is involved.
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
@@ -11,10 +11,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 
 const CLI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../bin/sfdt.js');
-const hasJq = spawnSync('bash', ['-c', 'command -v jq'], { encoding: 'utf8' }).status === 0;
-const suite = hasJq ? describe : describe.skip;
-
-suite('sfdt release without a terminal', () => {
+describe('sfdt release without a terminal', () => {
   let dir;
   let repo;
   let env;
@@ -104,6 +101,32 @@ suite('sfdt release without a terminal', () => {
     expect(fs.readFileSync(path.join(repo, 'manifest/release/rl-1.1.0-package.xml'), 'utf8')).toMatch(/<members>Two<\/members>/);
   }, 60_000);
 
+  it('U011: a removed component that is not deleted is named with its reason, in JSON and in text', () => {
+    write('.forceignore', 'force-app/parked/**\n');
+    fs.mkdirSync(path.join(repo, 'force-app/parked/classes'), { recursive: true });
+    git('mv', 'force-app/main/default/classes/One.cls', 'force-app/parked/classes/One.cls');
+    git('add', '-A');
+    git('commit', '-q', '-m', 'park a class');
+    const reason = 'still in the source at force-app/parked/classes/One.cls, which is not deployed (.forceignore or __tests__)';
+
+    const json = release('1.1.0', '--no-commit', '--json');
+
+    expect(json.code, json.err).toBe(0);
+    expect(JSON.parse(json.out).result.notDeleted).toEqual([
+      { type: 'ApexClass', member: 'One', code: 'in-source-not-deployed', reason, path: 'force-app/parked/classes/One.cls' },
+    ]);
+    expect(fs.existsSync(path.join(repo, 'manifest/release/rl-1.1.0-destructiveChanges.xml'))).toBe(false);
+
+    git('reset', '-q', '--hard');
+    git('clean', '-fdq');
+    const text = release('1.1.0', '--no-commit');
+
+    expect(text.code, text.err).toBe(0);
+    const lines = `${text.out}\n${text.err}`;
+    expect(lines).toContain('1 removed component(s) not listed as deleted, because the source may still hold them:');
+    expect(lines).toContain(`- ApexClass:One: ${reason}`);
+  }, 60_000);
+
   it.each([
     ['without a version the next one', [], '1.0.1'],
     ['the given version', ['1.1.0'], '1.1.0'],
@@ -175,7 +198,7 @@ suite('sfdt release without a terminal', () => {
     git('commit', '-q', '-m', 'third');
     const r = release('1.1.0', '--yes', '--json');
     expect(r.code).toBe(1);
-    expect(JSON.parse(r.out).message).toMatch(/unknown file types/);
+    expect(JSON.parse(r.out).message).toMatch(/map to no metadata type[\s\S]*unknownThings\/x\.zzz/);
     expect(git('tag', '--list')).toBe('v1.0.0');
   }, 60_000);
 

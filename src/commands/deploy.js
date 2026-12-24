@@ -10,6 +10,7 @@ import { showControlCharsInOutput } from '../lib/control-chars.js';
 import { writeRawLog } from '../lib/log-writer.js';
 import { runDeploy, deployExitCode, deployFailureText } from '../lib/deploy-run.js';
 import { prepareSmartDeploy, buildSmartDeployArgs } from '../lib/smart-deploy.js';
+import { notDeletedReport } from '../lib/deletion-safeguard.js';
 import {
   smartDeployOutcome,
   sfDeployFailureReason,
@@ -129,13 +130,14 @@ async function runSmartDeploy(config, options, { warnings = [] } = {}) {
   try {
     if (prep.addCount === 0 && prep.delCount === 0) {
       print.warning('No metadata changes detected between refs — nothing to deploy.');
+      notDeletedReport(prep.notDeleted).forEach((line) => print.warning(line));
       return outcome({ ok: true });
     }
 
     print.info(`Delta: ${prep.addCount} additive, ${prep.delCount} destructive component(s).`);
+    notDeletedReport(prep.notDeleted).forEach((line) => print.warning(line));
     if (prep.removed.length) print.info(`Overwrite-protected (skipped): ${prep.removed.length} component(s).`);
     print.info(`Test level: ${prep.testLevel}${prep.tests.length ? ` (${prep.tests.join(', ')})` : ''} — ${prep.testReason}`);
-    if (prep.unknown.length) print.warning(`${prep.unknown.length} changed file(s) could not be mapped to a metadata type (skipped).`);
 
     // Optional AI dependency cleanup (reuses the manifest-dependency prompt).
     if (options.aiDeps && config.features?.ai && (await isAiAvailable(config))) {

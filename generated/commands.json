@@ -3384,7 +3384,7 @@
               "name": "node",
               "required": false,
               "default": "22",
-              "description": "Node.js version for the CI runner (@sfdt/cli requires >= 22.15)"
+              "description": "Node.js version for the CI runner (@sfdt/cli requires >= 22.19)"
             },
             {
               "flags": "--out <path>",
@@ -4761,7 +4761,7 @@
               "name": "node",
               "required": false,
               "default": "22",
-              "description": "Node.js version for the CI runner (@sfdt/cli requires >= 22.15)"
+              "description": "Node.js version for the CI runner (@sfdt/cli requires >= 22.19)"
             },
             {
               "flags": "--out <path>",

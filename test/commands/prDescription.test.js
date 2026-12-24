@@ -38,6 +38,7 @@ import { loadConfig } from '../../src/lib/config.js';
 import { isAiAvailable, aiUnavailableMessage, runAiPrompt } from '../../src/lib/ai.js';
 import { print } from '../../src/lib/output.js';
 import { registerPrDescriptionCommand } from '../../src/commands/prDescription.js';
+import { refFilesOfDiff } from '../helpers/git-stub.js';
 
 function createProgram() {
   const program = new Command();
@@ -49,12 +50,21 @@ function createProgram() {
 // Dispatch git invocations by subcommand so tests are independent of call
 // order. collectDiffContext now calls `git merge-base` (resolveBaseRef) before
 // `git log` and `git diff`.
-function mockGit({ log = '', diff = '' } = {}) {
+function mockGit({ log = '', diff = '', headFiles = null } = {}) {
   execa.mockImplementation((_cmd, args) => {
     const sub = args?.[0];
     if (sub === 'merge-base') return Promise.resolve({ exitCode: 0, stdout: 'base000sha', stderr: '' });
     if (sub === 'log') return Promise.resolve({ exitCode: 0, stdout: log, stderr: '' });
     if (sub === 'diff') return Promise.resolve({ exitCode: 0, stdout: diff, stderr: '' });
+    // The file list of a ref: the one the test supplies for the head ref,
+    // else the one the diff implies.
+    if (args?.includes('ls-tree')) {
+      const lists = refFilesOfDiff(diff);
+      const ref = args[args.indexOf('--') - 1];
+      const files = ref === 'base000sha' ? lists.base : (headFiles ?? lists.head);
+      return Promise.resolve({ exitCode: 0, stdout: files.join('\0'), stderr: '' });
+    }
+    if (sub === 'show') return Promise.resolve({ exitCode: 1, stdout: '', stderr: 'not stubbed' });
     return Promise.resolve({ exitCode: 0, stdout: '', stderr: '' });
   });
 }
@@ -76,6 +86,95 @@ beforeEach(() => {
 });
 
 describe('pr-description command', () => {
+  it('U055: the component breakdown comes from the registry and unmapped changed files are listed in the prompt', async () => {
+    isAiAvailable.mockResolvedValue(true);
+    mockGit({
+      log: 'abc1234 Add compact layout and agent',
+      diff: [
+        'A\tforce-app/main/default/objects/Account/compactLayouts/Summary.compactLayout-meta.xml',
+        'A\tforce-app/main/default/aiAgents/Concierge.aiAgentDefinition-meta.xml',
+        'M\tforce-app/main/default/email/Support/Welcome.email-meta.xml',
+        'A\tforce-app/main/default/brandNewThings/Thing.brandNewThing-meta.xml',
+        'A\tforce-app/main/default/notes/todo.txt',
+      ].join('\n'),
+      headFiles: [
+        'force-app/main/default/objects/Account/compactLayouts/Summary.compactLayout-meta.xml',
+        'force-app/main/default/aiAgents/Concierge.aiAgentDefinition-meta.xml',
+        'force-app/main/default/email/Support/Welcome.email-meta.xml',
+        'force-app/main/default/email/Support/Welcome.email',
+        'force-app/main/default/brandNewThings/Thing.brandNewThing-meta.xml',
+        'force-app/main/default/notes/todo.txt',
+      ],
+    });
+    runAiPrompt.mockResolvedValue({ stdout: '## Summary', exitCode: 0 });
+
+    await createProgram().parseAsync(['node', 'sfdt', 'pr-description']);
+
+    const prompt = runAiPrompt.mock.calls[0][0];
+    expect(prompt).toContain('--- METADATA CHANGES (3 additive, 0 destructive) ---');
+    expect(prompt).toContain('- CompactLayout (1): Account.Summary');
+    expect(prompt).toContain('- AiAgentDefinition (1): Concierge');
+    expect(prompt).toContain('- EmailTemplate (1): Support/Welcome');
+    // Not dropped: the reader of the description is told about them.
+    expect(prompt).toContain('--- UNMAPPED CHANGED FILES (2) ---');
+    expect(prompt).toContain('- force-app/main/default/brandNewThings/Thing.brandNewThing-meta.xml');
+    expect(prompt).toContain('- force-app/main/default/notes/todo.txt');
+  });
+
+  it('U055: a diff of only unmapped files still reaches the AI instead of "no changes"', async () => {
+    isAiAvailable.mockResolvedValue(true);
+    mockGit({ log: '', diff: 'A\tforce-app/main/default/brandNewThings/Thing.brandNewThing-meta.xml' });
+    runAiPrompt.mockResolvedValue({ stdout: '## Summary', exitCode: 0 });
+
+    await createProgram().parseAsync(['node', 'sfdt', 'pr-description']);
+
+    expect(runAiPrompt).toHaveBeenCalledTimes(1);
+    expect(runAiPrompt.mock.calls[0][0]).toContain('--- UNMAPPED CHANGED FILES (1) ---');
+  });
+
+  it('U011: a removed component that is not deleted is named in the prompt with its reason, also when nothing else changed', async () => {
+    isAiAvailable.mockResolvedValue(true);
+    mockGit({
+      log: '',
+      diff: 'D\tforce-app/main/default/classes/Parked.cls',
+      headFiles: ['force-app/main/default/classes/archive/Parked.cls'],
+    });
+    runAiPrompt.mockResolvedValue({ stdout: '## Summary', exitCode: 0 });
+
+    await createProgram().parseAsync(['node', 'sfdt', 'pr-description']);
+
+    expect(runAiPrompt).toHaveBeenCalledTimes(1);
+    const prompt = runAiPrompt.mock.calls[0][0];
+    expect(prompt).toContain('--- METADATA CHANGES (0 additive, 0 destructive) ---');
+    expect(prompt).toContain('--- REMOVED COMPONENTS NOT DELETED (1) ---');
+    expect(prompt).toContain('- ApexClass:Parked: still in the source at force-app/main/default/classes/archive/Parked.cls');
+  });
+
+  it('U009: a changed Data Cloud file is named in the prompt as a file no manifest can list, not as an unmapped one', async () => {
+    isAiAvailable.mockResolvedValue(true);
+    const dmo = 'force-app/main/default/d360/dataspace/default/dataspaceMembers/Orders.json';
+    mockGit({ log: '', diff: `A\t${dmo}` });
+    runAiPrompt.mockResolvedValue({ stdout: '## Summary', exitCode: 0 });
+
+    await createProgram().parseAsync(['node', 'sfdt', 'pr-description']);
+
+    expect(runAiPrompt).toHaveBeenCalledTimes(1);
+    const prompt = runAiPrompt.mock.calls[0][0];
+    expect(prompt).toContain('--- CHANGED FILES NO MANIFEST CAN LIST (1) ---');
+    expect(prompt).toContain(`- ${dmo} (DataspaceMember)`);
+    expect(prompt).not.toContain('UNMAPPED CHANGED FILES');
+  });
+
+  it('U055: no unmapped section when every changed file is mapped', async () => {
+    isAiAvailable.mockResolvedValue(true);
+    mockGit({ log: 'abc1234 Add class', diff: 'A\tforce-app/main/default/classes/AccountHelper.cls' });
+    runAiPrompt.mockResolvedValue({ stdout: '## Summary', exitCode: 0 });
+
+    await createProgram().parseAsync(['node', 'sfdt', 'pr-description']);
+
+    expect(runAiPrompt.mock.calls[0][0]).not.toContain('UNMAPPED CHANGED FILES');
+  });
+
   it('errors when AI features disabled', async () => {
     loadConfig.mockResolvedValue({
       _projectRoot: '/project',

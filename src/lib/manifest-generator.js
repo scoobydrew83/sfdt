@@ -1,21 +1,22 @@
 import fs from 'fs-extra';
 import path from 'path';
-import { isSafeGitRef, resolveBaseRef, diffNameStatus } from './git-utils.js';
+import { isSafeGitRef, resolveBaseRef } from './git-utils.js';
 import { isAiAvailable, runAiPrompt } from './ai.js';
 import { getPrompt } from './prompts.js';
 import { print } from './output.js';
 import { safeResolvePath } from './project-detect.js';
 import { isNonInteractive } from './non-interactive.js';
 import { defaultApiVersion } from './api-version-default.js';
-import {
-  parseDiffToMetadata,
-  renderPackageXml,
-  countMembers,
-} from './metadata-mapper.js';
+import { renderPackageXml, unmappedFilesError } from './metadata-mapper.js';
+import { computeMetadataDelta } from './metadata-delta.js';
+import { notDeletedReport } from './deletion-safeguard.js';
 
 /**
  * Write a package.xml from the metadata that changed between two git refs, and
  * the destructive one when asked. Prints its progress.
+ *
+ * A changed file that has no metadata type, or a type no manifest can list, is
+ * an error (see unmappedFilesError): nothing is written.
  *
  * @param {object} config
  * @param {object} options the options of `sfdt manifest`
@@ -23,9 +24,13 @@ import {
  *   printed, and what a person would read (--print, the AI answer) is returned.
  * @returns {Promise<{base:string, head:string, package:string, manifest:string|null,
  *   destructiveManifest:string|null, additive:Record<string,string[]>,
- *   destructive:Record<string,string[]>, unmapped:string[], packageXml?:string,
- *   aiAnswer?:string|null, warnings:string[]}>} paths relative to the project root;
- *   `manifest` is null when no file was written
+ *   destructive:Record<string,string[]>, ignored:string[],
+ *   notDeleted:Array<{type:string, member:string, code:string, reason:string, path:string|null}>,
+ *   packageXml?:string, aiAnswer?:string|null, warnings:string[]}>} paths relative
+ *   to the project root; `manifest` is null when no file was written; `ignored`
+ *   are the changed files .forceignore excludes; `notDeleted` are the removed
+ *   components that are not in `destructive` because the source may still hold
+ *   them, each with the reason (src/lib/deletion-safeguard.js)
  */
 export async function generateManifest(config, options, { json = false } = {}) {
   const projectRoot = config._projectRoot;
@@ -58,7 +63,7 @@ export async function generateManifest(config, options, { json = false } = {}) {
   const packages = config.packageDirectories || [];
 
   let diffPaths; // array of path prefixes for git diff
-  let diffSourcePath = sourcePath; // used for parseDiffToMetadata filtering
+  let diffSourcePath = sourcePath; // scopes the delta to the package's files
   if (pkgTarget !== 'all') {
     if (packages.length === 0) {
       throw new Error(`--package requires packageDirectories to be configured in .sfdt/config.json`);
@@ -84,18 +89,17 @@ export async function generateManifest(config, options, { json = false } = {}) {
     print.info(`Using merge-base ${baseRef.slice(0, 7)} as diff base`);
   }
 
-  const diffResult = await diffNameStatus(baseRef, options.head, diffPaths, projectRoot);
-
-  if (diffResult.exitCode !== 0) {
-    throw new Error(`git diff failed: ${diffResult.stderr || 'unknown error'}`);
-  }
-
-  const { additive, destructive, unknown } = parseDiffToMetadata(diffResult.stdout, {
+  const { additive, destructive, unknown, unlistable, ignored, notDeleted, addCount, delCount } = await computeMetadataDelta({
+    baseRef,
+    head: options.head,
+    paths: diffPaths,
+    cwd: projectRoot,
     sourcePath: diffSourcePath,
   });
 
-  const addCount = countMembers(additive);
-  const delCount = countMembers(destructive);
+  // A manifest that leaves changed files out is worse than no manifest.
+  const unmapped = unmappedFilesError(unknown, unlistable);
+  if (unmapped) throw unmapped;
 
   const result = {
     base: options.base,
@@ -105,25 +109,22 @@ export async function generateManifest(config, options, { json = false } = {}) {
     destructiveManifest: null,
     additive,
     destructive,
-    unmapped: unknown,
+    ignored,
+    notDeleted,
   };
+  // A deletion the safeguard held back is never dropped in silence.
+  const tellNotDeleted = () => notDeletedReport(notDeleted).forEach((line) => print.warning(line));
 
   if (addCount === 0 && delCount === 0) {
     warn('No metadata changes detected between refs.');
+    tellNotDeleted();
     return { ...result, warnings };
   }
 
   print.info(`Detected ${addCount} additive, ${delCount} destructive components.`);
-  if (unknown.length > 0) {
-    warn(
-      `${unknown.length} file(s) could not be mapped to a metadata type (skipped):`,
-    );
-    for (const f of unknown.slice(0, 10)) {
-      print.step(`  - ${f}`);
-    }
-    if (unknown.length > 10) {
-      print.step(`  ... and ${unknown.length - 10} more`);
-    }
+  tellNotDeleted();
+  if (ignored.length > 0) {
+    print.info(`${ignored.length} changed file(s) excluded by .forceignore.`);
   }
 
   const packageXml = renderPackageXml(additive, apiVersion);

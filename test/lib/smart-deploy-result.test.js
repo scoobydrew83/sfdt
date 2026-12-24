@@ -828,6 +828,15 @@ describe('quickDeployFor', () => {
 });
 
 describe('smartDeployOutcome', () => {
+  it('U011: carries the removed components that are not deleted, each with its reason', () => {
+    const held = [{ type: 'ApexClass', member: 'Parked', code: 'in-source-not-deployed', reason: 'still in the source at x', path: 'x' }];
+    const prep = { addCount: 1, delCount: 0, removed: [], unknown: [], tests: [], testLevel: 'NoTestRun', testReason: 'r' };
+    const outcome = (more) => smartDeployOutcome({ options: {}, org: 'dev', base: 'main', head: 'HEAD', prep: { ...prep, ...more }, ok: true });
+
+    expect(outcome({ notDeleted: held }).notDeleted).toEqual(held);
+    expect(outcome({}).notDeleted).toEqual([]);
+  });
+
   it('U176: carries the delta counts, test level, production flag and validation job id', () => {
     const outcome = smartDeployOutcome({
       options: { dryRun: true },

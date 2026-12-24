@@ -9,6 +9,18 @@ vi.mock('../../src/lib/script-runner.js', () => ({
   runScript: vi.fn(),
 }));
 
+// The release engine and its terminal prompts have their own suites
+// (test/lib/release-manifest*.test.js, test/commands/release-engine.test.js);
+// here the command's wiring around them is under test.
+vi.mock('../../src/lib/release-manifest.js', () => ({
+  generateReleaseManifest: vi.fn(),
+}));
+
+vi.mock('../../src/lib/release-prompts.js', () => ({
+  createReleasePrompts: vi.fn(),
+  createUnattendedReleaseAnswers: vi.fn(),
+}));
+
 vi.mock('../../src/lib/ai.js', () => ({
   isAiAvailable: vi.fn(), aiUnavailableMessage: vi.fn().mockReturnValue("AI provider not available"),
   runAiPrompt: vi.fn(),
@@ -45,6 +57,8 @@ vi.mock('../../src/lib/output.js', () => ({
 
 import { loadConfig } from '../../src/lib/config.js';
 import { runScript } from '../../src/lib/script-runner.js';
+import { generateReleaseManifest } from '../../src/lib/release-manifest.js';
+import { createReleasePrompts, createUnattendedReleaseAnswers } from '../../src/lib/release-prompts.js';
 import { isAiAvailable, runAiPrompt } from '../../src/lib/ai.js';
 import inquirer from 'inquirer';
 import { execa } from 'execa';
@@ -86,16 +100,31 @@ function mockPromptFlow({
 }
 
 const stdinWasTTY = process.stdin.isTTY;
+const nonInteractiveWas = process.env.SFDT_NON_INTERACTIVE;
 afterAll(() => {
   process.stdin.isTTY = stdinWasTTY;
+  if (nonInteractiveWas === undefined) delete process.env.SFDT_NON_INTERACTIVE;
+  else process.env.SFDT_NON_INTERACTIVE = nonInteractiveWas;
 });
+
+// What the engine is handed: the questions of a terminal, or the fixed answers.
+const terminalPrompts = { askVersion: () => {} };
+const unattendedAnswers = { askVersion: () => {} };
 
 beforeEach(() => {
   vi.resetAllMocks();
   process.stdin.isTTY = true;
+  delete process.env.SFDT_NON_INTERACTIVE;
   process.exitCode = undefined;
-  // Default: script returns version on stdout, git status returns no staged files
-  runScript.mockResolvedValue({ exitCode: 0, stdout: '1.0.0' });
+  // Default: the engine generates the version it was given (1.0.0 when it had
+  // to work one out), the command runs at a terminal, git status returns no staged files
+  generateReleaseManifest.mockImplementation(async (_config, options) => ({
+    status: 'generated',
+    version: options.version ?? '1.0.0',
+  }));
+  createReleasePrompts.mockReturnValue(terminalPrompts);
+  createUnattendedReleaseAnswers.mockReturnValue(unattendedAnswers);
+  runScript.mockResolvedValue({ exitCode: 0, stdout: '' });
   execa.mockResolvedValue({ exitCode: 0, stdout: '' });
   loadConfig.mockResolvedValue({
     _projectRoot: '/project',
@@ -105,30 +134,94 @@ beforeEach(() => {
 });
 
 describe('release command', () => {
-  it('runs generate-release-manifest.sh with captureStdout', async () => {
+  it('U051: generates through the JS release engine and never runs the bash writer', async () => {
+    isAiAvailable.mockResolvedValue(false);
+    mockPromptFlow();
+    const config = { _projectRoot: '/project', defaultOrg: 'dev', features: { ai: true } };
+    loadConfig.mockResolvedValue(config);
+
+    await createProgram().parseAsync(['node', 'sfdt', 'release']);
+
+    expect(generateReleaseManifest).toHaveBeenCalledOnce();
+    expect(generateReleaseManifest).toHaveBeenCalledWith(config, {
+      version: undefined,
+      packageTarget: 'all',
+      changelogFile: 'CHANGELOG.md',
+      prompts: terminalPrompts,
+      log: print,
+    });
+    expect(runScript).not.toHaveBeenCalled();
+    expect(print.success).toHaveBeenCalledWith('Release manifest generated.');
+  });
+
+  it('U051: passes the version argument, the package and its changelog to the engine', async () => {
+    isAiAvailable.mockResolvedValue(false);
+    mockPromptFlow();
+    loadConfig.mockResolvedValue({
+      _projectRoot: '/project',
+      features: { ai: false },
+      packageDirectories: [{ name: 'marketing', path: 'packages/marketing' }],
+    });
+
+    await createProgram().parseAsync(['node', 'sfdt', 'release', '2.0.0', '--package', 'marketing']);
+
+    expect(generateReleaseManifest).toHaveBeenCalledWith(
+      expect.any(Object),
+      expect.objectContaining({ version: '2.0.0', packageTarget: 'marketing', changelogFile: 'changelogs/marketing.md' }),
+    );
+  });
+
+  it('U051: at a terminal the engine gets the prompts; a run that cannot ask gets the fixed answers', async () => {
     isAiAvailable.mockResolvedValue(false);
     mockPromptFlow();
 
     await createProgram().parseAsync(['node', 'sfdt', 'release']);
+    expect(generateReleaseManifest.mock.calls[0][1].prompts).toBe(terminalPrompts);
 
-    expect(runScript).toHaveBeenCalledWith(
-      'core/generate-release-manifest.sh',
-      expect.any(Object),
-      expect.objectContaining({ args: [], cwd: '/project', captureStdout: true }),
-    );
+    process.stdin.isTTY = false;
+    await createProgram().parseAsync(['node', 'sfdt', 'release', '--no-commit']);
+    expect(generateReleaseManifest.mock.calls[1][1].prompts).toBe(unattendedAnswers);
+    expect(process.exitCode).toBeUndefined();
   });
 
-  it('passes version argument to script', async () => {
+  it('U051: the version the engine resolved names the release notes and the tag', async () => {
     isAiAvailable.mockResolvedValue(false);
-    mockPromptFlow();
-
-    await createProgram().parseAsync(['node', 'sfdt', 'release', '2.0.0']);
-
-    expect(runScript).toHaveBeenCalledWith(
-      'core/generate-release-manifest.sh',
-      expect.any(Object),
-      expect.objectContaining({ args: ['2.0.0'] }),
+    generateReleaseManifest.mockResolvedValue({ status: 'generated', version: '3.4.5' });
+    execa.mockImplementation((cmd, args) =>
+      Promise.resolve({ exitCode: 0, stdout: cmd === 'git' && args[0] === 'status' ? 'A  manifest/release/rl-3.4.5-package.xml' : '' }),
     );
+    mockPromptFlow({ doCommit: true, doTag: true });
+
+    await createProgram().parseAsync(['node', 'sfdt', 'release']);
+
+    expect(execa).toHaveBeenCalledWith('git', ['add', '-f', 'manifest/release/rl-3.4.5-*'], expect.any(Object));
+    expect(execa).toHaveBeenCalledWith('git', ['tag', '-a', 'v3.4.5', '-m', 'Release 3.4.5'], expect.any(Object));
+  });
+
+  it('U051: a cancelled release stops before the git workflow', async () => {
+    generateReleaseManifest.mockResolvedValue({ status: 'cancelled', version: '1.0.0' });
+
+    await createProgram().parseAsync(['node', 'sfdt', 'release', '1.0.0']);
+
+    expect(print.info).toHaveBeenCalledWith('No release generated.');
+    expect(inquirer.prompt).not.toHaveBeenCalled();
+    expect(execa).not.toHaveBeenCalled();
+    expect(process.exitCode).toBeUndefined();
+  });
+
+  it('U053: files with no metadata type fail the command, and nothing is staged or committed', async () => {
+    const unmapped = Object.assign(new Error('1 changed file could not be mapped to a metadata type'), {
+      code: 'UNMAPPED_FILES',
+      files: ['force-app/main/default/notes/design.txt'],
+    });
+    generateReleaseManifest.mockRejectedValue(unmapped);
+
+    await createProgram().parseAsync(['node', 'sfdt', 'release', '1.0.0']);
+
+    expect(print.error).toHaveBeenCalledWith(expect.stringContaining('could not be mapped to a metadata type'));
+    expect(process.exitCode).toBe(1);
+    expect(inquirer.prompt).not.toHaveBeenCalled();
+    expect(execa).not.toHaveBeenCalled();
   });
 
   it('offers AI release notes when AI available', async () => {
@@ -162,7 +255,7 @@ describe('release command', () => {
   });
 
   it('sets exitCode 1 on failure', async () => {
-    runScript.mockRejectedValue(new Error('release failed'));
+    generateReleaseManifest.mockRejectedValue(new Error('release failed'));
 
     await createProgram().parseAsync(['node', 'sfdt', 'release']);
 
@@ -244,7 +337,7 @@ describe('release command', () => {
 
     expect(print.error).toHaveBeenCalledWith(expect.stringContaining('letters, numbers'));
     expect(process.exitCode).toBe(1);
-    expect(runScript).not.toHaveBeenCalled();
+    expect(generateReleaseManifest).not.toHaveBeenCalled();
   });
 
   it('rejects an unknown package target', async () => {
@@ -260,20 +353,19 @@ describe('release command', () => {
       expect.stringContaining('Unknown package "nope". Valid options: all, marketing'),
     );
     expect(process.exitCode).toBe(1);
-    expect(runScript).not.toHaveBeenCalled();
+    expect(generateReleaseManifest).not.toHaveBeenCalled();
   });
 
-  it('resolves --name today to an ISO date and passes it to the script', async () => {
+  it('resolves --name today to an ISO date and passes it to the engine', async () => {
     isAiAvailable.mockResolvedValue(false);
     mockPromptFlow();
     const today = new Date().toISOString().slice(0, 10);
 
     await createProgram().parseAsync(['node', 'sfdt', 'release', '--name', 'today']);
 
-    expect(runScript).toHaveBeenCalledWith(
-      'core/generate-release-manifest.sh',
+    expect(generateReleaseManifest).toHaveBeenCalledWith(
       expect.any(Object),
-      expect.objectContaining({ env: expect.objectContaining({ SFDT_RELEASE_NAME: today }) }),
+      expect.objectContaining({ version: today }),
     );
   });
 

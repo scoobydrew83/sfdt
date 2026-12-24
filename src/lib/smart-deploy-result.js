@@ -463,6 +463,8 @@ export function smartDeployOutcome({
     delCount: prep?.delCount ?? 0,
     overwriteProtected: prep?.removed?.length ?? 0,
     unmapped: prep?.unknown?.length ?? 0,
+    // Removed components that are not deleted, each with the reason.
+    notDeleted: prep?.notDeleted ?? [],
     testLevel: prep?.testLevel ?? null,
     tests: prep?.tests ?? [],
     testReason: prep?.testReason ?? null,

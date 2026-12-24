@@ -590,7 +590,8 @@ Retrieves metadata from an org into the project. It **overwrites the local files
 #### `sfdt_release`
 Builds a release: the manifest, a README for it, and the section of the version in the changelog. AI release notes are written only by `sfdt release` at a terminal. It only writes the files unless `commit` or `tag` asks for more, and it never pushes or deploys. **Requires `confirmExecution`.**
 * **Arguments:** `version` (default: the version after the last one), `package`, `name`, `commit` (boolean, commit the release files), `tag` (boolean, tag that commit; needs `commit`), `confirmExecution` (**required**).
-* **Result:** `version`, `package`, `files`, `committed`, `commit`, `tag`, `pushed`, `deployed`.
+* **Result:** `version`, `package`, `files`, `notDeleted` (removed components that are not in `destructiveChanges.xml`, each with its reason), `committed`, `commit`, `tag`, `pushed`, `deployed`.
+* **Errors:** nothing changed since the previous release; a changed file has no metadata type (the message lists the files; add files that are not metadata to `.forceignore`) or a type no manifest can list (the Data Cloud files of a `d360` folder); with `commit`, tracked files have uncommitted changes. Nothing is written in these cases.
 
 #### `sfdt_scratch_create`
 Creates a scratch org. **Requires `confirmExecution`.**

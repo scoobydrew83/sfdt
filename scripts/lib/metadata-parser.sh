@@ -2,6 +2,11 @@
 
 # Metadata Parser Library
 # Handles mapping of file paths to Salesforce metadata types
+#
+# Superseded: only scripts/core/generate-release-manifest.sh still sources it,
+# and `sfdt release` no longer runs that script. Type resolution lives in
+# src/lib/metadata-mapper.js (the Salesforce metadata registry).
+# test/lib/bash-twins-parity.test.js runs both; the file goes in a follow-up.
 
 set -euo pipefail
 

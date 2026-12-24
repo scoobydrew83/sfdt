@@ -192,7 +192,8 @@ export async function generateCi(options) {
     throw new Error(`No CI template for ${provider}/${type} at ${templatePath}`);
   }
 
-  // @sfdt/cli needs Node >= 22.15 (node:sqlite) — 22 is the floor, not a preference.
+  // @sfdt/cli needs Node >= 22.19 (a dependency of the Salesforce deploy library) — 22 is the
+  // floor major, not a preference.
   const nodeVersion = options.node || '22';
   const branch = options.branch || config?.defaultBranch || 'main';
   const environment = options.environment || config?.ci?.environment || 'production';
@@ -426,7 +427,7 @@ export function registerCiCommand(program) {
     .option('--agent <apiName>', 'Agent API name to activate before the test, for --type agent-test')
     .option('--agent-version <n>', 'Agent version number to activate (the vN of its BotVersion), for --type agent-test')
     .option('--spec <apiName>', 'Agent test API name (AiTestingDefinition or AiEvaluationDefinition) to run, for --type agent-test')
-    .option('--node <version>', 'Node.js version for the CI runner (@sfdt/cli requires >= 22.15)', '22')
+    .option('--node <version>', 'Node.js version for the CI runner (@sfdt/cli requires >= 22.19)', '22')
     .option('--out <path>', 'Output file path (defaults to the provider convention)')
     .option('--print', 'Print to stdout instead of writing a file')
     .option('--force', 'Overwrite an existing file')

@@ -72,7 +72,7 @@ scripts/
   quality/      # code-analyzer
   ci/           # CI pipeline templates (interpolated by `sfdt ci init`)
   integration/  # integration helpers
-  lib/          # shared shell libraries (e.g. metadata-parser.sh)
+  lib/          # shared shell libraries (e.g. changelog-utils.sh)
   utils/        # shared helper functions
 ```
 

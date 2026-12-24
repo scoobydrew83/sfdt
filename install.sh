@@ -13,7 +13,7 @@ set -euo pipefail
 
 PKG="@sfdt/cli"
 MIN_NODE_MAJOR=22
-MIN_NODE_MINOR=15
+MIN_NODE_MINOR=19
 
 # ── Pretty output ─────────────────────────────────────────────────────────────
 if [ -t 1 ]; then
@@ -43,7 +43,7 @@ require() {
 
 printf '%ssfdt installer%s\n\n' "$BOLD" "$RESET"
 
-# ── Node.js (>= 22.15.0) ──────────────────────────────────────────────────────
+# ── Node.js (>= 22.19.0) ──────────────────────────────────────────────────────
 if have node; then
   NODE_VER=$(node -p 'process.versions.node')
   NODE_MAJOR=${NODE_VER%%.*}

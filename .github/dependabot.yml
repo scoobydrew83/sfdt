@@ -48,7 +48,7 @@ updates:
       - dependency-name: "@types/vscode"
         update-types: ["version-update:semver-minor", "version-update:semver-major"]
       # inquirer 15 requires Node ^22.22.2 || ^24.15.0, above our advertised
-      # >=22.15.0 floor (14.3.0 did too; 14.3.1 relaxed it again). Lift
+      # >=22.19.0 floor (14.3.0 did too; 14.3.1 relaxed it again). Lift
       # together with engines.node; `npm run check:node` enforces the pairing.
       - dependency-name: "inquirer"
         update-types: ["version-update:semver-major"]

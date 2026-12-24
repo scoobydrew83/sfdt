@@ -7,11 +7,13 @@ import { isAiAvailable, aiUnavailableMessage } from './ai.js';
 import { checkOrgInfo } from './monitor-runner.js';
 import { maxStatus } from './check-status.js';
 
-const NODE_FLOOR = [22, 15, 0]; // package.json engines: >=22.15.0
+const NODE_FLOOR = [22, 19, 0]; // package.json engines: >=22.19.0
 
 // Salesforce CLI's own Node.js floor, per release line (CLI 2.162.7: Node 22.20+, or 24.5+ on the
 // 24 line; later lines are accepted). Checked against the npm package's `engines` on 2026-12-17.
-// sfdt's own floor stays NODE_FLOOR above (DEC-05: raised to 22.20 in the next major release).
+// sfdt's own floor is NODE_FLOOR above (22.19: undici 8, a dependency of the Salesforce deploy
+// library, requires it). The CLI's 22.20 floor stays a separate warning (DEC-05: sfdt's own floor
+// moves to 22.20 in the next major release).
 const SF_NODE_FLOORS = { 22: [22, 20, 0], 24: [24, 5, 0] };
 const SF_NODE_FLOOR_TEXT = '22.20 (22 line) or 24.5 (24 line)';
 const SF_FIX = 'update it with `sf update` (installer) or `npm install --global @salesforce/cli`';

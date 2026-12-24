@@ -6,6 +6,9 @@ import { execa } from 'execa';
 // any `..` sequence: git ref names never legitimately contain it, and barring
 // it keeps a validated ref safe to reuse in a file-path context downstream
 // (defense-in-depth — callers pass single refs, never range expressions).
+// Path lists of a large repository run to many megabytes.
+const GIT_LIST_BUFFER = 512 * 1024 * 1024;
+
 export const SAFE_GIT_REF_PATTERN = /^(?!.*\.\.)[A-Za-z0-9._/~^@:{}][A-Za-z0-9._/~^@:{}-]*$/;
 
 export function isSafeGitRef(ref) {
@@ -34,19 +37,145 @@ export async function resolveBaseRef(base, head, cwd) {
 }
 
 /**
- * Run `git diff --name-status <base> <head> -- <paths...>`.
+ * Run `git diff --name-status -z --relative <base> <head> -- <paths...>`.
  * Does not throw on non-zero exit; callers inspect exitCode/stderr.
+ *
+ * `-z` matters: without it git wraps every path that holds a non-ASCII
+ * character, a double quote, a backslash or a control character in quotes and
+ * escapes it, and such a string is not the path any more. The output is
+ * NUL-separated fields (`M\0path\0`, `R100\0old\0new\0`); read it with
+ * parseNameStatus (src/lib/metadata-mapper.js), never by splitting lines.
+ *
+ * `--relative` makes the paths relative to `cwd`, like the ones
+ * listFilesAtRef returns, also when the project sits in a subdirectory of the
+ * repository.
  *
  * @param {string} base
  * @param {string} head
- * @param {string[]} paths - Path prefixes to scope the diff
- * @param {string} cwd - Repository root
+ * @param {string[]} paths - Path prefixes to scope the diff, relative to `cwd`
+ * @param {string} cwd - Project root (inside the repository)
  * @returns {Promise<import('execa').Result>}
  */
 export async function diffNameStatus(base, head, paths, cwd) {
   return execa(
     'git',
-    ['diff', '--name-status', base, head, '--', ...paths],
-    { cwd, reject: false },
+    ['diff', '--name-status', '-z', '--relative', base, head, '--', ...paths],
+    { cwd, reject: false, stripFinalNewline: false, maxBuffer: GIT_LIST_BUFFER },
   );
+}
+
+// ── Release helpers ──────────────────────────────────────────────────────────
+// JS twins of scripts/lib/git-utils.sh, used by the release engine
+// (src/lib/release-manifest.js). test/lib/bash-twins-parity.test.js runs both
+// on the same repository.
+
+/**
+ * The newest release tag (`v*`), by version order rather than by date.
+ * @returns {Promise<string>} The tag, or '' when there is none
+ */
+export async function getLatestReleaseTag(cwd) {
+  const result = await execa('git', ['tag', '--list', 'v*', '--sort=-version:refname'], {
+    cwd,
+    reject: false,
+  });
+  if (result.exitCode !== 0) return '';
+  return (result.stdout || '').split('\n').map((l) => l.trim()).filter(Boolean)[0] ?? '';
+}
+
+/** True when a tag with exactly this name exists. */
+export async function tagExists(tag, cwd) {
+  const result = await execa('git', ['tag', '--list'], { cwd, reject: false });
+  if (result.exitCode !== 0) return false;
+  return (result.stdout || '').split('\n').some((l) => l.trim() === tag);
+}
+
+/** True when tracked files have no staged or unstaged change against HEAD. */
+export async function isGitClean(cwd) {
+  const result = await execa('git', ['diff-index', '--quiet', 'HEAD', '--'], { cwd, reject: false });
+  return result.exitCode === 0;
+}
+
+/** True when `cwd` is inside a git repository. */
+export async function isGitRepo(cwd) {
+  const result = await execa('git', ['rev-parse', '--git-dir'], { cwd, reject: false });
+  return result.exitCode === 0;
+}
+
+/**
+ * The commit where the current branch left `baseBranch`.
+ * @returns {Promise<string>} The SHA, or '' when git cannot name one
+ */
+export async function getBranchDivergencePoint(baseBranch = 'main', cwd) {
+  if (!isSafeGitRef(baseBranch)) return '';
+  const result = await execa('git', ['merge-base', baseBranch, 'HEAD'], { cwd, reject: false });
+  return result.exitCode === 0 ? (result.stdout || '').trim() : '';
+}
+
+/** The current branch name (`HEAD` when detached). */
+export async function getCurrentBranch(cwd) {
+  const result = await execa('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { cwd, reject: false });
+  return result.exitCode === 0 ? (result.stdout || '').trim() : '';
+}
+
+// ── Tree helpers ─────────────────────────────────────────────────────────────
+
+/**
+ * The commit id a ref names, as git itself resolves it
+ * (`git rev-parse --verify <ref>^{commit}`). An annotated tag is followed to
+ * its commit; a blob, a tree or a range names no commit.
+ *
+ * For a ref whose name isSafeGitRef does not accept, such as the tag
+ * `v1.0.0+build.1`: the id is safe to pass on where the name is not. The name
+ * reaches git as one argument of an argument array, never through a shell,
+ * and a value git would read as an option is not handed over at all.
+ *
+ * @param {string} ref
+ * @param {string} cwd - Inside the repository
+ * @returns {Promise<string|null>} null when git names no commit for it
+ */
+export async function resolveCommitId(ref, cwd) {
+  if (typeof ref !== 'string' || ref === '' || ref.startsWith('-') || /[\x00-\x1f\x7f]/.test(ref)) return null;
+  const result = await execa('git', ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], {
+    cwd,
+    reject: false,
+  });
+  const id = result.exitCode === 0 ? (result.stdout || '').trim() : '';
+  return /^[0-9a-f]{40,64}$/.test(id) ? id : null;
+}
+
+/**
+ * Every file under `paths` at a ref, relative to `cwd`. Read NUL-separated
+ * (`-z`), so a name is never quoted or escaped whatever characters it holds.
+ *
+ * @param {string} ref
+ * @param {string[]} paths - Directory prefixes, relative to `cwd`
+ * @param {string} cwd - Project root (inside the repository)
+ * @returns {Promise<string[]|null>} null when git cannot list the ref
+ */
+export async function listFilesAtRef(ref, paths, cwd) {
+  if (!isSafeGitRef(ref)) return null;
+  const result = await execa(
+    'git',
+    ['ls-tree', '-r', '--name-only', '-z', ref, '--', ...paths],
+    { cwd, reject: false, stripFinalNewline: false, maxBuffer: GIT_LIST_BUFFER },
+  );
+  if (result.exitCode !== 0) return null;
+  return [...new Set((result.stdout || '').split('\0').filter(Boolean))];
+}
+
+/**
+ * The text of one file at a ref.
+ * @param {string} filePath - Relative to `cwd`, as diffNameStatus and
+ *   listFilesAtRef print it
+ * @returns {Promise<string|null>} null when the file does not exist at the ref
+ */
+export async function showFileAtRef(ref, filePath, cwd) {
+  if (!isSafeGitRef(ref)) return null;
+  // `./` makes git read the path from `cwd`, not from the repository root.
+  const result = await execa('git', ['show', `${ref}:./${filePath}`], {
+    cwd,
+    reject: false,
+    stripFinalNewline: false,
+  });
+  return result.exitCode === 0 ? result.stdout : null;
 }

@@ -246,6 +246,41 @@ describe('deploy command', () => {
     expect(print.error).not.toHaveBeenCalled();
   });
 
+  it('U007: --smart stops with exit code 1, and runs no deploy, when changed files map to no metadata type', async () => {
+    const unmapped = new Error('1 changed file(s) map to no metadata type in the Salesforce metadata registry:\n  - force-app/main/default/x/y.z');
+    unmapped.code = 'UNMAPPED_FILES';
+    unmapped.files = ['force-app/main/default/x/y.z'];
+    prepareSmartDeploy.mockRejectedValue(unmapped);
+
+    await createProgram().parseAsync(['node', 'sfdt', 'deploy', '--smart', '--skip-preflight', '--org', 'dev']);
+
+    expect(print.error).toHaveBeenCalledWith(expect.stringContaining('map to no metadata type'));
+    expect(print.error).toHaveBeenCalledWith(expect.stringContaining('force-app/main/default/x/y.z'));
+    expect(process.exitCode).toBe(1);
+    const deployCalls = execa.mock.calls.filter(([cmd, args]) => cmd === 'sf' && args?.[0] === 'project' && args?.[1] === 'deploy');
+    expect(deployCalls).toEqual([]);
+  });
+
+  it('U011: --smart names each removed component that is not deleted, in one line with its reason', async () => {
+    execa.mockRejectedValue(new Error('no sf CLI in tests'));
+    const reason = 'still in the source at force-app/parked/classes/Parked.cls, which is not deployed (.forceignore or __tests__)';
+    prepareSmartDeploy.mockResolvedValue({
+      addCount: 0,
+      delCount: 0,
+      removed: [],
+      unknown: [],
+      tests: [],
+      testLevel: 'NoTestRun',
+      notDeleted: [{ type: 'ApexClass', member: 'Parked', code: 'in-source-not-deployed', reason, path: 'force-app/parked/classes/Parked.cls' }],
+    });
+
+    await createProgram().parseAsync(['node', 'sfdt', 'deploy', '--smart', '--skip-preflight']);
+
+    expect(print.warning).toHaveBeenCalledWith('1 removed component(s) not listed as deleted, because the source may still hold them:');
+    expect(print.warning).toHaveBeenCalledWith(`  - ApexClass:Parked: ${reason}`);
+    expect(process.exitCode).toBeUndefined();
+  });
+
   it('warns (without erroring) when --tag/--create-pr/--notify are combined with --smart', async () => {
     execa.mockRejectedValue(new Error('no sf CLI in tests'));
     prepareSmartDeploy.mockResolvedValue({

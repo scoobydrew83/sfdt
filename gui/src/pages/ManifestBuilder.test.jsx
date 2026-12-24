@@ -10,6 +10,7 @@ vi.mock('../api.js', () => ({
     discoverOrgTypes: vi.fn(),
     discoverOrgMembers: vi.fn(),
     discoverComponents: vi.fn(),
+    manifestTypes: vi.fn(),
     renderManifest: vi.fn(),
     saveManifest: vi.fn(),
   },
@@ -23,6 +24,11 @@ beforeEach(() => {
   api.discoverOrgTypes.mockResolvedValue({ org: 'dev', types: ['ApexClass', 'Flow'], cached: false });
   api.discoverOrgMembers.mockResolvedValue({ org: 'dev', type: 'ApexClass', members: ['Alpha', 'Beta'], cached: false });
   api.discoverComponents.mockResolvedValue({ members: ['LocalOne'] });
+  api.manifestTypes.mockResolvedValue({
+    types: ['ApexClass', 'CompactLayout', 'UIBundle'],
+    registryTypes: ['ApexClass', 'CompactLayout', 'Dashboard', 'UIBundle'],
+    registryVersion: '13.18.0',
+  });
   api.renderManifest.mockResolvedValue({ mode: 'additive', xml: '<?xml version="1.0"?><Package>RENDERED</Package>' });
   api.saveManifest.mockResolvedValue({ ok: true, files: [{ filename: 'rl-1.0.0-package.xml', path: 'manifest/release/rl-1.0.0-package.xml' }] });
 });
@@ -84,6 +90,25 @@ describe('ManifestBuilderPage', () => {
     fireEvent.click(await screen.findByText('ApexClass'));
     await waitFor(() => expect(api.discoverComponents).toHaveBeenCalledWith('ApexClass'));
     expect(await screen.findByText('LocalOne')).toBeInTheDocument();
+  });
+
+  it('U014: the Local type list is the one the server resolved from the registry, not a list kept in the page', async () => {
+    render(<ManifestBuilderPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Local' }));
+    await waitFor(() => expect(api.manifestTypes).toHaveBeenCalled());
+    // Neither was in the page's hard-coded list.
+    expect(await screen.findByText('CompactLayout')).toBeInTheDocument();
+    expect(screen.getByText('UIBundle')).toBeInTheDocument();
+    // In the old hard-coded list, but not in this project's source: not offered.
+    expect(screen.queryByText('Dashboard')).not.toBeInTheDocument();
+  });
+
+  it('U014: a failed local type lookup shows the error, not an empty or made-up list', async () => {
+    api.manifestTypes.mockRejectedValue(new Error('registry unavailable'));
+    render(<ManifestBuilderPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Local' }));
+    expect(await screen.findByText(/registry unavailable/)).toBeInTheDocument();
+    expect(screen.queryByText('ApexClass')).not.toBeInTheDocument();
   });
 
   it('persists selections per org in localStorage', async () => {

@@ -23,7 +23,7 @@ sfdt is a **generic tool** — it contains no project-specific values. All confi
 User runs command → Load .sfdt/ config → Set SFDT_* env vars → Execute shell script
 ```
 
-**Prerequisites**: Node.js >= 22.15.0 (see `engines` in package.json), Salesforce CLI (`sf`), and optionally an AI provider (see "AI features" below).
+**Prerequisites**: Node.js >= 22.19.0 (see `engines` in package.json), Salesforce CLI (`sf`), and optionally an AI provider (see "AI features" below).
 
 ## Commands quick reference
 

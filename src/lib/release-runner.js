@@ -1,10 +1,11 @@
 import fs from 'fs-extra';
 import path from 'path';
-import { stripVTControlCharacters } from 'util';
 import { execa } from 'execa';
 import { glob } from 'glob';
 import inquirer from 'inquirer';
 import { runScript } from './script-runner.js';
+import { generateReleaseManifest } from './release-manifest.js';
+import { createReleasePrompts, createUnattendedReleaseAnswers } from './release-prompts.js';
 import { isAiAvailable, runAiPrompt } from './ai.js';
 import { gatherGitLog, frameProvidedContext } from './ai-context.js';
 import { getPrompt, interpolate } from './prompts.js';
@@ -41,14 +42,13 @@ export function resolveReleaseMode(options) {
  *
  * @param {object} config
  * @param {object} args
- * @param {string} [args.version] - the command's argument
- * @param {string|null} args.releaseName - the resolved label
+ * @param {string|null} args.releaseName - the label from the argument or --name;
+ *   without one the engine suggests the next version
  * @param {string} args.pkgTarget
  * @param {ReturnType<typeof resolveReleaseMode>} args.mode
- * @param {boolean} [args.json]
  * @returns {Promise<object>} what happened (the `result` of `--json`)
  */
-export async function runRelease(config, { version, releaseName, pkgTarget, mode, json = false }) {
+export async function runRelease(config, { releaseName, pkgTarget, mode }) {
   const projectRoot = config._projectRoot;
   // Per-package file or global CHANGELOG.md
   const changelogFile = pkgTarget !== 'all'
@@ -59,29 +59,31 @@ export async function runRelease(config, { version, releaseName, pkgTarget, mode
 
   print.header('Generating Release Manifest');
 
-  // Generate manifests + update changelog (no commit/tag/push).
-  const result = await generateManifests(config, {
-    args: version ? [version] : [],
-    env: {
-      SFDT_PACKAGE_TARGET: pkgTarget,
-      SFDT_CHANGELOG_FILE: changelogFile,
-      ...(releaseName ? { SFDT_RELEASE_NAME: releaseName } : {}),
-      ...(mode.interactive ? {} : { SFDT_NON_INTERACTIVE: 'true' }),
-    },
-    json,
+  // Generate manifests + update changelog (no commit/tag/push). At a terminal
+  // the engine asks; otherwise every question has a fixed answer or stops the run.
+  const result = await generateReleaseManifest(config, {
+    version: releaseName || undefined,
+    packageTarget: pkgTarget,
+    changelogFile,
+    prompts: mode.interactive ? createReleasePrompts(config) : createUnattendedReleaseAnswers(),
+    log: print,
   });
-  // The script prints the resolved version, and nothing else, on stdout.
-  const resolvedVersion = (result.stdout || '').trim().split('\n').pop().trim() || version || 'latest';
-  const label = releaseName || resolvedVersion;
+  const label = result.version;
+  if (result.status === 'cancelled') {
+    print.info('No release generated.');
+    return { version: label, package: pkgTarget, files: [], notDeleted: [], committed: false, commit: null, tag: null, pushed: false, deployed: false };
+  }
   print.success('Release manifest generated.');
 
-  if (mode.interactive) await offerReleaseNotes(config, pkgTarget, resolvedVersion);
+  if (mode.interactive) await offerReleaseNotes(config, pkgTarget, label);
   else if (config.features?.ai) print.info('AI release notes are written only at a terminal; skipped.');
 
   const outcome = {
     version: label,
     package: pkgTarget,
     files: mode.interactive ? [] : await releaseFiles(config, label, changelogFile),
+    // Removed components kept out of destructiveChanges.xml, each with the reason.
+    notDeleted: result.notDeleted ?? [],
     committed: false,
     commit: null,
     tag: null,
@@ -99,22 +101,6 @@ export async function runRelease(config, { version, releaseName, pkgTarget, mode
     throw err;
   }
   return outcome;
-}
-
-async function generateManifests(config, { args, env, json }) {
-  try {
-    return await runScript('core/generate-release-manifest.sh', config, {
-      args,
-      cwd: config._projectRoot,
-      // --json keeps the script's progress out of the way; a failure still
-      // carries its stderr.
-      ...(json ? { interactive: false } : { captureStdout: true }),
-      env,
-    });
-  } catch (err) {
-    err.message = stripVTControlCharacters(err.message);
-    throw err;
-  }
 }
 
 /** A run that commits by itself must not sweep staged or half-done work into the release commit. */

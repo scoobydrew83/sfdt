@@ -228,7 +228,10 @@ export const api = {
   listManifests:          () => fetchJson('/manifests'),
   /** @returns {Promise<{ xml: string, components: Array<{type:string, member:string}> }>} */
   getManifestContent:     (relPath) => fetchJson(`/manifests/content?path=${encodeURIComponent(relPath)}`),
-  /** @returns {Promise<{ xml: string, addCount: number, delCount: number, filename: string, path: string, ok: boolean }>} */
+  /**
+   * `notDeleted`: removed components kept out of the destructive manifest, each with the reason.
+   * @returns {Promise<{ xml: string, addCount: number, delCount: number, notDeleted: Array<{ type: string, member: string, code: string, reason: string, path: string|null }>, filename: string, path: string, ok: boolean }>}
+   */
   buildManifestFromGit:   (base, head, opts = {}) => postJson('/manifest/build', { base, head, ...opts }),
   /** @returns {Promise<AiAvailability>} */
   aiAvailable:            () => fetchJson('/ai/available'),
@@ -245,6 +248,8 @@ export const api = {
   /** @returns {Promise<{ ok: boolean }>} */
   removeManifestComponent:(relPath, type, member) => postJson('/manifest/remove-component', { relPath, type, member }),
   addManifestComponent:   (relPath, type, member) => postJson('/manifest/add-component',    { relPath, type, member }),
+  /** Type pickers: `types` present in the local source, `registryTypes` every type the Salesforce metadata registry knows. @returns {Promise<{ types: string[], registryTypes: string[], registryVersion: string }>} */
+  manifestTypes:          (pkg) => fetchJson(`/manifest/types${pkg && pkg !== 'all' ? `?package=${encodeURIComponent(pkg)}` : ''}`),
   /** Discover local components of one type. `pkg` scopes to a packageDirectory name ('all' = default source path). @returns {Promise<{ members: string[] }>} */
   discoverComponents:     (type, exclude = [], pkg) => fetchJson(`/manifest/discover?type=${encodeURIComponent(type)}${exclude.length ? `&exclude=${encodeURIComponent(exclude.join(','))}` : ''}${pkg && pkg !== 'all' ? `&package=${encodeURIComponent(pkg)}` : ''}`),
   /** List metadata types in an org (cached scan snapshot when fresh). @returns {Promise<{ org: string, types: string[], cached: boolean, timestamp?: string }>} */

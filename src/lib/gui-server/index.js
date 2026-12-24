@@ -1916,7 +1916,8 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
       const sourcePath = config.defaultSourcePath ?? 'force-app/main/default';
       const apiVersion = config.sourceApiVersion || defaultApiVersion();
 
-      const { parseDiffToMetadata, renderPackageXml: renderXml, countMembers } = await import('../metadata-mapper.js');
+      const { renderPackageXml: renderXml, unmappedFilesError } = await import('../metadata-mapper.js');
+      const { computeMetadataDelta } = await import('../metadata-delta.js');
 
       const baseRef = await resolveBaseRef(base, head, projectRoot);
 
@@ -1933,19 +1934,26 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
           : [sourcePath.split('/')[0] + '/'];
       }
 
-      const diffResult = await execa(
-        'git',
-        ['diff', '--name-status', baseRef, head, '--', ...diffPaths],
-        { cwd: projectRoot, reject: false }
-      );
-
-      if (diffResult.exitCode !== 0) {
-        return res.status(500).json({ error: `git diff failed: ${diffResult.stderr || 'unknown error'}` });
+      // Same engine, and the same reading of git, as `sfdt manifest`: types
+      // and members from the Salesforce metadata registry, and no manifest
+      // when a changed file cannot be part of one. An error of the engine
+      // (git cannot diff or list a ref) is answered below with nothing written.
+      const { additive, destructive, unknown, unlistable, notDeleted, addCount, delCount } = await computeMetadataDelta({
+        baseRef,
+        head,
+        paths: diffPaths,
+        cwd: projectRoot,
+        sourcePath: diffSourcePath,
+      });
+      const unmapped = unmappedFilesError(unknown, unlistable);
+      if (unmapped) {
+        return res.status(422).json({
+          error: unmapped.message,
+          code: unmapped.code,
+          unmapped: unmapped.files,
+          unlistable: unmapped.unlistable,
+        });
       }
-
-      const { additive, destructive } = parseDiffToMetadata(diffResult.stdout, { sourcePath: diffSourcePath });
-      const addCount = countMembers(additive);
-      const delCount = countMembers(destructive);
       const xml = renderXml(additive, apiVersion);
 
       const { version, save = false } = req.body ?? {};
@@ -1997,7 +2005,8 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
         }
       }
 
-      res.json({ xml, addCount, delCount, filename, path: savedPath, ok: true });
+      // notDeleted: removed components kept out of the destructive manifest, with the reason.
+      res.json({ xml, addCount, delCount, notDeleted, filename, path: savedPath, ok: true });
     } catch (err) {
       res.status(500).json({ error: err.message });
     }
@@ -2552,65 +2561,71 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
     }
   });
 
+  // ── Local source: types and members, from the Salesforce metadata registry ──
+  //
+  // Both routes read the same registry-backed inventory of the local source
+  // (src/lib/source-inventory.js), so a type picker never offers a type the
+  // member list cannot fill, and no type list is kept by hand in the GUI.
+
+  // A page asks for the type list and then for members of several types in a
+  // row. One scan of the source tree serves that burst.
+  const LOCAL_INVENTORY_TTL_MS = 5000;
+  const localInventoryCache = new Map();
+
+  async function localInventory(pkg) {
+    const projectRoot = config._projectRoot ?? process.cwd();
+    let sourcePath = config.defaultSourcePath ?? 'force-app/main/default';
+    if (pkg && pkg !== 'all') {
+      const packages = config.packageDirectories ?? [];
+      const matched = packages.find((p) => p.name === pkg);
+      if (matched) sourcePath = matched.path;
+    }
+    const absSource = path.join(projectRoot, sourcePath);
+    // Checked on every request, so a source path that is gone never answers from the cache.
+    if (!(await fs.pathExists(absSource))) {
+      localInventoryCache.delete(absSource);
+      return new Map();
+    }
+    const cached = localInventoryCache.get(absSource);
+    if (cached && Date.now() - cached.at < LOCAL_INVENTORY_TTL_MS) return cached.inventory;
+    const { buildSourceInventory } = await import('../source-inventory.js');
+    const { inventory } = await buildSourceInventory(absSource, { projectRoot });
+    localInventoryCache.set(absSource, { at: Date.now(), inventory });
+    return inventory;
+  }
+
+  // Type pickers: the types present in the local source, and every type the
+  // registry knows (for a picker that is not tied to the local source).
+  app.get('/api/manifest/types', apiLimiter, async (req, res) => {
+    try {
+      const { listRegistryTypes, registryVersion } = await import('../metadata-registry.js');
+      const inventory = await localInventory(req.query.package ? String(req.query.package) : undefined);
+      const byName = (a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' });
+      res.json({
+        types: [...inventory.keys()].sort(byName),
+        registryTypes: listRegistryTypes().map((t) => t.name).sort(byName),
+        registryVersion: registryVersion(),
+      });
+    } catch (err) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
   // ── Discover local components by metadata type ────────────────────────────
   app.get('/api/manifest/discover', apiLimiter, async (req, res) => {
     try {
       const { type, exclude, package: pkg } = req.query;
       if (!type) return res.status(400).json({ error: 'type is required' });
 
-      const projectRoot = config._projectRoot ?? process.cwd();
-      let sourcePath = config.defaultSourcePath ?? 'force-app/main/default';
-      if (pkg && pkg !== 'all') {
-        const packages = config.packageDirectories ?? [];
-        const matched = packages.find((p) => p.name === pkg);
-        if (matched) sourcePath = matched.path;
-      }
-      const absSource   = path.join(projectRoot, sourcePath);
-      const { glob }    = await import('glob');
-
       // Already-in-manifest members to exclude
       const excluded = new Set(exclude ? String(exclude).split(',') : []);
 
-      // Type → glob pattern + name extractor
-      const TYPE_MAP = {
-        ApexClass:               { pat: '**/classes/*.cls',                              ext: (f) => path.basename(f, '.cls') },
-        ApexTrigger:             { pat: '**/triggers/*.trigger',                          ext: (f) => path.basename(f, '.trigger') },
-        ApexPage:                { pat: '**/pages/*.page',                                ext: (f) => path.basename(f, '.page') },
-        ApexComponent:           { pat: '**/components/*.component',                      ext: (f) => path.basename(f, '.component') },
-        LightningComponentBundle:{ pat: '**/lwc/*/',                                      ext: (f) => path.basename(f) },
-        AuraDefinitionBundle:    { pat: '**/aura/*/',                                     ext: (f) => path.basename(f) },
-        Flow:                    { pat: '**/flows/*.flow-meta.xml',                        ext: (f) => path.basename(f, '.flow-meta.xml') },
-        FlowDefinition:          { pat: '**/flowDefinitions/*.flowDefinition-meta.xml',    ext: (f) => path.basename(f, '.flowDefinition-meta.xml') },
-        CustomObject:            { pat: '**/objects/*/*.object-meta.xml',                  ext: (f) => path.basename(path.dirname(f)) },
-        CustomField:             { pat: '**/objects/*/fields/*.field-meta.xml',            ext: (f) => `${path.basename(path.dirname(path.dirname(f)))}.${path.basename(f, '.field-meta.xml')}` },
-        Layout:                  { pat: '**/layouts/*.layout-meta.xml',                    ext: (f) => path.basename(f, '.layout-meta.xml') },
-        FlexiPage:               { pat: '**/flexipages/*.flexipage-meta.xml',              ext: (f) => path.basename(f, '.flexipage-meta.xml') },
-        PermissionSet:           { pat: '**/permissionsets/*.permissionset-meta.xml',      ext: (f) => path.basename(f, '.permissionset-meta.xml') },
-        PermissionSetGroup:      { pat: '**/permissionsetgroups/*.permissionsetgroup-meta.xml', ext: (f) => path.basename(f, '.permissionsetgroup-meta.xml') },
-        Profile:                 { pat: '**/profiles/*.profile-meta.xml',                  ext: (f) => path.basename(f, '.profile-meta.xml') },
-        StaticResource:          { pat: '**/staticresources/*.resource-meta.xml',          ext: (f) => path.basename(f, '.resource-meta.xml') },
-        ContentAsset:            { pat: '**/contentassets/*.asset-meta.xml',               ext: (f) => path.basename(f, '.asset-meta.xml') },
-        CustomMetadata:          { pat: '**/customMetadata/*.md-meta.xml',                 ext: (f) => path.basename(f, '.md-meta.xml') },
-        CustomPermission:        { pat: '**/customPermissions/*.customPermission-meta.xml',ext: (f) => path.basename(f, '.customPermission-meta.xml') },
-        CustomTab:               { pat: '**/tabs/*.tab-meta.xml',                          ext: (f) => path.basename(f, '.tab-meta.xml') },
-        ValidationRule:          { pat: '**/objects/*/validationRules/*.validationRule-meta.xml', ext: (f) => `${path.basename(path.dirname(path.dirname(f)))}.${path.basename(f, '.validationRule-meta.xml')}` },
-        EmailTemplate:           { pat: '**/email/**/*.email-meta.xml',                    ext: (f) => path.basename(f, '.email-meta.xml') },
-        Report:                  { pat: '**/reports/**/*.report-meta.xml',                 ext: (f) => path.basename(f, '.report-meta.xml') },
-        Dashboard:               { pat: '**/dashboards/**/*.dashboard-meta.xml',           ext: (f) => path.basename(f, '.dashboard-meta.xml') },
-      };
-
-      const mapping = TYPE_MAP[String(type)];
-      if (!mapping) return res.json({ members: [] });
-
-      if (!(await fs.pathExists(absSource))) return res.json({ members: [] });
-
-      const files = await glob(mapping.pat, { cwd: absSource, nodir: !mapping.pat.endsWith('/') });
-      const members = files
-        .map(mapping.ext)
+      const inventory = await localInventory(pkg ? String(pkg) : undefined);
+      const members = [...(inventory.get(String(type)) ?? [])]
         .filter((m) => m && !excluded.has(m))
         .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
 
-      res.json({ members: [...new Set(members)] });
+      res.json({ members });
     } catch (err) {
       res.status(500).json({ error: err.message });
     }
@@ -3166,7 +3181,8 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
 
       const [diffResult, nameStatusResult] = await Promise.all([
         execa('git', ['diff', `${base}...HEAD`], { cwd: projectRoot, reject: false }),
-        execa('git', ['diff', '--name-status', `${base}...HEAD`], { cwd: projectRoot, reject: false }),
+        // -z: paths arrive exact, never quoted (see parseNameStatus).
+        execa('git', ['diff', '--name-status', '-z', `${base}...HEAD`], { cwd: projectRoot, reject: false }),
       ]);
       const diff = diffResult.stdout || '';
 

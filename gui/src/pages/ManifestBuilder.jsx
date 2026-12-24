@@ -4,20 +4,6 @@ import {
   IconCopy, IconDownload, IconAlertTri, IconSearch, IconRefresh, IconX,
 } from '../Icons.jsx';
 
-// Local-source type list mirrors the TYPE_MAP in the server's
-// GET /api/manifest/discover route — types outside this list return no
-// members from the local glob, so offering them would only show empty grids.
-const LOCAL_TYPES = [
-  'ApexClass', 'ApexTrigger', 'ApexPage', 'ApexComponent',
-  'LightningComponentBundle', 'AuraDefinitionBundle',
-  'Flow', 'FlowDefinition',
-  'CustomObject', 'CustomField', 'Layout', 'FlexiPage',
-  'PermissionSet', 'PermissionSetGroup', 'Profile',
-  'StaticResource', 'ContentAsset',
-  'CustomMetadata', 'CustomPermission', 'CustomTab',
-  'ValidationRule', 'EmailTemplate', 'Report', 'Dashboard',
-];
-
 // Where the destructive-changes pairing + deploy timing (SFDT_DESTRUCTIVE_TIMING)
 // behaviour is documented for users.
 const DESTRUCTIVE_DOCS_URL = 'https://sfdt.dev/cli/dashboard#manifest-builder';
@@ -132,28 +118,33 @@ export default function ManifestBuilderPage() {
   }, [sel, sourceKey]);
 
   // ── Type list per source ──────────────────────────────────────────────────
+  // Only the latest request may write the list: switching source while an org
+  // lookup is in flight must not let the late answer replace the local types.
+  const typesRequest = useRef(0);
   const loadTypes = useCallback(async ({ refresh = false } = {}) => {
+    const request = ++typesRequest.current;
+    const isCurrent = () => request === typesRequest.current;
     setTypesError(null);
     setSelectedType(null);
     setMembersByType({});
     setMemberFilter('');
-    if (source === 'local') {
-      setTypes(LOCAL_TYPES);
-      setTypesCached(false);
-      return;
-    }
-    if (!org) { setTypes([]); return; }
+    if (source !== 'local' && !org) { setTypes([]); return; }
     setTypesLoading(true);
     setTypes([]);
     try {
-      const r = await api.discoverOrgTypes(org, { refresh });
+      // Local: the types present in the source path, resolved by the server
+      // through the Salesforce metadata registry (GET /api/manifest/types).
+      const r = source === 'local'
+        ? await api.manifestTypes()
+        : await api.discoverOrgTypes(org, { refresh });
+      if (!isCurrent()) return;
       setTypes(r.types ?? []);
-      setTypesCached(Boolean(r.cached));
+      setTypesCached(source !== 'local' && Boolean(r.cached));
     } catch (err) {
-      // Org discovery failed — show the error, never a fabricated empty tree.
-      setTypesError(err.message ?? 'Could not list metadata types');
+      // Discovery failed — show the error, never a fabricated empty tree.
+      if (isCurrent()) setTypesError(err.message ?? 'Could not list metadata types');
     } finally {
-      setTypesLoading(false);
+      if (isCurrent()) setTypesLoading(false);
     }
   }, [source, org]);
 

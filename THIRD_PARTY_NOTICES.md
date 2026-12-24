@@ -3,7 +3,7 @@
 SFDT includes code derived from the following third-party software.
 
 SFDT's own code is licensed under Apache-2.0 (see `LICENSE`). Each notice below
-applies to the portions derived from the listed project.
+applies to the portions derived from the project it names.
 
 ## SF Flow Utility Toolkit
 
@@ -66,6 +66,49 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## Salesforce Source Deploy Retrieve
+
+- **Project:** @salesforce/source-deploy-retrieve
+- **URL:** https://github.com/forcedotcom/source-deploy-retrieve
+- **Author:** Salesforce, Inc.
+- **License:** Apache-2.0
+
+SFDT also uses this library unmodified as a dependency of the CLI. The entry
+here covers the lines of SFDT's own code that were written after its source.
+
+### Derived SFDT files
+
+CLI (`src/lib/`):
+
+- `metadata-registry.js`: `manifestEntry()` follows the manifest naming rules
+  of `ComponentSet.getObject` and `constructFullName` in
+  `src/collections/componentSet.ts` (a folder's own metadata file is listed
+  under the type the folder holds, three folder types get a trailing slash, a
+  child that cannot be named on its own is listed through its parent).
+
+### License
+
+The upstream notice, as it stands at the top of the source file:
+
+```
+Copyright 2026, Salesforce, Inc.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+```
+
+The full text of the Apache License, Version 2.0 is the `LICENSE` file at the
+root of this repository.
 
 ## Salesforce Code Analyzer Flow engine
 

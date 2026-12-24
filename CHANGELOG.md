@@ -31,6 +31,99 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Metadata types and members now come from the Salesforce metadata registry** (X1: U007, U009,
+  U010, U011, U014, U026, U042, U051, U053, U055, V02, V06). `sfdt manifest`, `sfdt deploy --smart`,
+  `sfdt retrofit`, `sfdt release`, `sfdt compare`, `sfdt pr-description` and the dashboard's manifest
+  pages resolve source files with `@salesforce/source-deploy-retrieve`, the library the Salesforce
+  CLI uses, in place of sfdt's own suffix table. What changes for you:
+  - **A changed file with no metadata type is an error, not a warning.** `sfdt manifest`,
+    `sfdt deploy --smart`, `sfdt retrofit`, `sfdt release` and the dashboard's "Build manifest from
+    git diff" (HTTP 422) list the files, write nothing and exit 1. Before, the file was left out and
+    the deploy went ahead without it. If the file is not metadata, add it to `.forceignore`.
+    `sfdt pr-description` lists such files in its prompt and carries on.
+  - **A changed file of a type no manifest can list is an error too.** The registry keeps four Data
+    Cloud types (`DataspaceMember`, `DataModelObjectMapping`, `DataModelObjectRelationship`,
+    `SecondaryIndex`, the files of a `d360` folder) out of every `package.xml`: the Salesforce CLI
+    sends them only in a deploy from source. A manifest would leave them out, so the same commands
+    name the files and their type, write nothing and exit 1.
+  - **`.forceignore` is honoured.** Ignored files, dotfiles and `__tests__/` are left out of
+    manifests and of the local side of `sfdt compare`.
+  - **Every type the Salesforce CLI deploys is mapped**, including `CompactLayout`, `ListView`,
+    `AiAgentDefinition`, `AiAgentDefinitionVersion` and `UIBundle`. Types the old table skipped now
+    appear in manifests, and `sfdt compare` no longer reports them as target-only.
+  - **Member names follow `package.xml`.** Folder items are `Folder/Name`, a folder's own file is
+    listed under its content type (report and dashboard folders with a trailing slash), a bot
+    version is `Bot.v1`.
+  - **Renames and partial deletes.** A git rename that gives a component a new name puts the old
+    member in `destructiveChanges.xml`. Deleting one file of a bundle that still exists redeploys
+    the bundle and no longer deletes it. An LWC or Aura folder that the change leaves with only
+    `__tests__/` or ignored files is a deleted bundle; so is a static resource folder when the
+    `.resource-meta.xml` beside it is deleted too.
+  - **A member is deleted only when nothing at the head ref can be that component.** Before a
+    member goes to `destructiveChanges.xml`, the source at the head ref is read with the Salesforce
+    library across every package directory of `sfdx-project.json`, once as a deploy reads it and
+    once with the files `.forceignore` names. The member is not deleted when the library still
+    finds a component of that type and name, a child of it (an object whose fields remain) or a
+    member of it (a folder that still holds a report); when a file at the head ref ends with the
+    path of one of its removed files (`card/card.js`, `Account/fields/Tier__c.field-meta.xml`),
+    wherever that file lies, so a component moved to a folder the library cannot place is not
+    deleted either; or when the library cannot read the source. Names are compared without regard
+    to case, URL-encoding (`%28`), Unicode form or the project's namespace prefix, so a rename that
+    changes only the case of a name deletes nothing. One exception: files left in an LWC, Aura or
+    static resource folder that the change removed every deployable file from (see above) keep
+    nothing. That exception is for the bundle of that folder only: another component of the
+    same type whose files lie in such a folder, for example one the same change moved there, is not
+    deleted.
+  - **A removed component that is not deleted is reported, one line each with the reason**: on the
+    terminal by `sfdt manifest`, `sfdt deploy --smart` and `sfdt release`, in the `notDeleted` field
+    of their `--json` envelopes (`type`, `member`, `code`, `reason`, `path`), in the release README,
+    in the answer of the dashboard's "Build manifest from git diff" and on its pages, in the VS Code
+    smart deploy summary and in the prompt of `sfdt pr-description`. To remove such a component from
+    the org, delete what is left of it in the source, or delete it in the org yourself.
+  - **File names are read exactly.** Git is asked for NUL-separated paths, so a name with accents,
+    spaces, quotes, backslashes or tabs is the member name the file has, and a project in a
+    subdirectory of the repository reads its own tree. When the diff and the file list of a ref
+    disagree, or a ref cannot be listed, the command fails and writes nothing.
+  - **Custom labels are individual members.** A changed `CustomLabels` file contributes the
+    `CustomLabel` members that were added or changed; a removed label goes to
+    `destructiveChanges.xml`. A retrofit commit with labels, compact layouts and list views now
+    deploys in full.
+  - **Suffixes that were never Salesforce's stop matching** (for example `.customMetadata-meta.xml`;
+    the real one is `.md-meta.xml`).
+  - **Dashboard.** The Manifest Builder and Manifests type pickers list the types present in your
+    source (`GET /api/manifest/types`), and local member lists cover every type.
+- **`sfdt release` generates its manifests with the JS engine** (U051, U053, V06), no longer with
+  `scripts/core/generate-release-manifest.sh`. Flags, the `sfdt_release` MCP tool and the
+  `rl-<version>` file names are unchanged, and the output is byte-identical for the types the script
+  knew (a parity test runs both). Differences:
+  - The script asked "Continue? (y/n)" when changed files had no metadata type, and one keypress
+    released without them. That is now an error; nothing is written.
+  - The README's deploy commands name the files the release wrote. With `--package <name>` or
+    `manifestLayout: subpath` the script named a file that did not exist.
+  - A run that asks nothing (`--yes`, `--no-commit` without a terminal, `--json`; see U052 under
+    Added) gives the engine fixed answers: the suggested next version, the branch's divergence
+    from `main` on a work branch, the whole source when there is no release tag, and the move of
+    the Unreleased changelog entries. A release with no changes is an error there.
+  - Declining a release with no changes ends the command. The script exited 0 and the command
+    carried on into the git workflow with the version `latest`.
+  - The version taken from the script could start with a terminal escape sequence, which ended up
+    in the release-notes file name. The engine returns the plain version.
+  - Members are in the same order on every machine. The script used the system `sort`, so the
+    order depended on the locale.
+  - The script and the bash libraries it sourced (`scripts/lib/metadata-parser.sh`,
+    `scripts/lib/git-utils.sh`) still ship, marked superseded, and go in a later release.
+- **New runtime dependency: `@salesforce/source-deploy-retrieve` ^13.18.0** (Apache-2.0). It adds
+  about 230 packages (about 51 MB installed) to a global install. It is loaded only by commands
+  that map files, so the start-up time of other commands is unchanged. Through `@salesforce/core`
+  and `@jsforce/jsforce-node` it depends on `undici` 8, which declares `node >=22.19.0`; the
+  minimum Node.js version moves up to match (next entry).
+- **The minimum Node.js version is now 22.19.0** (was 22.15.0). `undici` 8, a dependency of the
+  Salesforce deploy library above, requires it. `engines.node` of `@sfdt/cli` and `@sfdt/plugin`,
+  `sfdt doctor` (which warns below 22.19.0), `install.sh`, the GitHub Action's error message, the
+  `--node` help of `sfdt ci init` and `sfdt monitor schedule`, and the docs say 22.19. The
+  Salesforce CLI's own floor (22.20, or 24.5 on the 24 line) is still checked by `sfdt doctor` as a
+  separate warning. Generated CI workflows and the Action keep `22` as the default, which resolves
+  to a current 22.x release.
 - **MCP tools return the CLI's JSON envelope and mark failures as errors** (U159, U167).
   `sfdt_deploy`, `sfdt_quick_deploy`, `sfdt_validate`, `sfdt_preflight`, `sfdt_manifest_from_git`,
   `sfdt_release` and `sfdt_test` returned `{ exitCode, stdout, stderr }`; they now return

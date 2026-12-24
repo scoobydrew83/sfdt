@@ -40,6 +40,7 @@ import { loadConfig } from '../../src/lib/config.js';
 import { isAiAvailable, runAiPrompt } from '../../src/lib/ai.js';
 import { print } from '../../src/lib/output.js';
 import { registerManifestCommand } from '../../src/commands/manifest.js';
+import { gitAnswersFromStubbedDiff } from '../helpers/git-stub.js';
 
 function createProgram() {
   const program = new Command();
@@ -77,6 +78,10 @@ beforeEach(() => {
   loadConfig.mockResolvedValue(defaultConfig);
   fs.ensureDir.mockResolvedValue();
   fs.writeFile.mockResolvedValue();
+  // A git call a test does not queue an answer for: the file list of a ref is
+  // the one the stubbed diff implies, anything else (the content of a file at
+  // a ref) fails.
+  execa.mockImplementation(gitAnswersFromStubbedDiff(execa));
 });
 
 describe('manifest command', () => {
@@ -473,21 +478,116 @@ describe('manifest command', () => {
     );
   });
 
-  it('warns about unmapped files and truncates the list past 10', async () => {
+  it('U009: fails with exit code 1 and writes nothing when a changed file maps to no metadata type', async () => {
     const lines = ['A\tforce-app/main/default/classes/Foo.cls'];
-    for (let i = 0; i < 11; i++) {
+    for (let i = 0; i < 3; i++) {
       lines.push(`A\tforce-app/main/default/notes/file${i}.txt`);
     }
     execa
       .mockResolvedValueOnce({ exitCode: 0, stdout: 'abc1234' })
       .mockResolvedValueOnce({ exitCode: 0, stdout: lines.join('\n') });
 
+    await createProgram().parseAsync(['node', 'sfdt', 'manifest', '--destructive', 'manifest/d.xml']);
+
+    expect(process.exitCode).toBe(1);
+    expect(fs.writeFile).not.toHaveBeenCalled();
+    const message = print.error.mock.calls.map((c) => c[0]).join('\n');
+    expect(message).toContain('3 changed file(s) map to no metadata type');
+    expect(message).toContain('force-app/main/default/notes/file0.txt');
+    expect(message).toContain('force-app/main/default/notes/file2.txt');
+    expect(message).toContain('.forceignore');
+  });
+
+  it('U009: --print does not print a manifest that leaves unmapped files out', async () => {
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    execa
+      .mockResolvedValueOnce({ exitCode: 0, stdout: 'abc1234' })
+      .mockResolvedValueOnce({
+        exitCode: 0,
+        stdout: 'A\tforce-app/main/default/classes/Foo.cls\nA\tforce-app/main/default/notes/readme.txt',
+      });
+
+    await createProgram().parseAsync(['node', 'sfdt', 'manifest', '--print']);
+
+    expect(process.exitCode).toBe(1);
+    expect(logSpy).not.toHaveBeenCalled();
+    logSpy.mockRestore();
+  });
+
+  it('U009: writes members for types the old suffix table skipped, resolved next to the head tree', async () => {
+    execa.mockImplementation(async (cmd, args) => {
+      if (args.includes('merge-base')) return { exitCode: 0, stdout: 'abc1234' };
+      if (args.includes('diff')) {
+        return {
+          exitCode: 0,
+          stdout: [
+            'M\tforce-app/main/default/objects/Account/compactLayouts/Summary.compactLayout-meta.xml',
+            'M\tforce-app/main/default/staticresources/charts/js/chart.js',
+            'M\tforce-app/main/default/classes/Foo.cls-meta.xml',
+          ].join('\n'),
+        };
+      }
+      if (args.includes('ls-tree')) {
+        return {
+          exitCode: 0,
+          stdout: [
+            'force-app/main/default/objects/Account/compactLayouts/Summary.compactLayout-meta.xml',
+            'force-app/main/default/staticresources/charts.resource-meta.xml',
+            'force-app/main/default/staticresources/charts/js/chart.js',
+            'force-app/main/default/classes/Foo.cls',
+            'force-app/main/default/classes/Foo.cls-meta.xml',
+          ].join('\0'),
+        };
+      }
+      return { exitCode: 1, stdout: '', stderr: 'not stubbed' };
+    });
+
     await createProgram().parseAsync(['node', 'sfdt', 'manifest']);
 
-    expect(print.warning).toHaveBeenCalledWith(
-      expect.stringContaining('could not be mapped to a metadata type'),
-    );
-    expect(print.step).toHaveBeenCalledWith(expect.stringContaining('... and 1 more'));
+    expect(process.exitCode).toBeUndefined();
+    const [, xml] = fs.writeFile.mock.calls.find(([p]) => String(p).endsWith('preview-package.xml'));
+    expect(xml).toContain('<members>Account.Summary</members>\n        <name>CompactLayout</name>');
+    expect(xml).toContain('<members>charts</members>\n        <name>StaticResource</name>');
+    expect(xml).toContain('<members>Foo</members>\n        <name>ApexClass</name>');
+  });
+
+  it('U011: a changed path the file list of its ref does not hold fails the command and writes nothing', async () => {
+    // What a quoted diff path used to look like next to an exact file list.
+    execa.mockImplementation(async (cmd, args) => {
+      if (args.includes('merge-base')) return { exitCode: 0, stdout: 'abc1234' };
+      if (args.includes('diff')) {
+        return { exitCode: 0, stdout: 'D\0force-app/main/default/lwc/card/aper\\303\\247u.html\0' };
+      }
+      if (args.includes('ls-tree')) {
+        const atHead = [
+          'force-app/main/default/lwc/card/card.js',
+          'force-app/main/default/lwc/card/card.js-meta.xml',
+        ];
+        const files = args.includes('abc1234') ? [...atHead, 'force-app/main/default/lwc/card/aperçu.html'] : atHead;
+        return { exitCode: 0, stdout: files.join('\0') };
+      }
+      return { exitCode: 1, stdout: '', stderr: 'not stubbed' };
+    });
+
+    await createProgram().parseAsync(['node', 'sfdt', 'manifest', '--destructive', 'manifest/destructiveChanges.xml']);
+
+    expect(process.exitCode).toBe(1);
+    expect(print.error).toHaveBeenCalledWith(expect.stringMatching(/file list of the base ref does not hold[\s\S]*Nothing was written/));
+    expect(fs.writeFile).not.toHaveBeenCalled();
+  });
+
+  it('U011: fails and writes nothing when git cannot list the files of a ref, instead of judging deletions from the changed paths', async () => {
+    execa.mockImplementation(async (cmd, args) => {
+      if (args.includes('merge-base')) return { exitCode: 0, stdout: 'abc1234' };
+      if (args.includes('diff')) return { exitCode: 0, stdout: 'D\0force-app/main/default/classes/Gone.cls\0' };
+      return { exitCode: 128, stdout: '', stderr: 'fatal: not a tree object' };
+    });
+
+    await createProgram().parseAsync(['node', 'sfdt', 'manifest', '--destructive', 'manifest/destructiveChanges.xml']);
+
+    expect(process.exitCode).toBe(1);
+    expect(print.error).toHaveBeenCalledWith(expect.stringMatching(/git could not list the files of HEAD/));
+    expect(fs.writeFile).not.toHaveBeenCalled();
   });
 
   it('includes [pkgTarget] in print.header when --package is given', async () => {

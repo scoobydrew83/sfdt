@@ -33,7 +33,7 @@ export function registerReleaseCommand(program) {
             throw new UsageError(`Unknown package "${pkgTarget}". Valid options: all${validPackages.length ? ', ' + validPackages.join(', ') : ''}`);
           }
         }
-        return runRelease(config, { version, releaseName, pkgTarget, mode, json: jsonMode });
+        return runRelease(config, { releaseName, pkgTarget, mode });
       };
       try {
         if (jsonMode) emitJson(await withConsoleOnStderr(run));
