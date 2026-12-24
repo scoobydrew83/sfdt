@@ -257,6 +257,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   standard deploy does not ask for one; before it deploys, it checks that the org is signed in and
   stops if it is not. Without `--org` one thing changes: an interactive standard deploy with an
   exported, non-empty `SFDT_TARGET_ORG` now uses that org without asking, where it asked before.
+- **Activate and Deactivate from the Chrome extension never pick between two flows with one name**
+  (U150). A flow of the org and a flow of a managed package can share a developer name; sfdt changed
+  the first one the org returned. It now changes nothing and names both flows.
 - **`sfdt monitor backup` backs up the org you named, into the backup folder** (U115, U116). The
   backup (`monitor backup`, `monitor all --backup`, the `sfdt_monitor` MCP tool) read the Salesforce
   CLI's default org and wrote the files into the project's package directories, over the working

@@ -119,6 +119,10 @@ async function generateManifests(config, { args, env, json }) {
 
 /** A run that commits by itself must not sweep staged or half-done work into the release commit. */
 async function assertNoPendingChanges(projectRoot) {
+  // diff-index compares file times, not contents: without the refresh a touched
+  // but unchanged file counts as a change. The refresh reports real changes by
+  // its exit code, which diff-index then finds itself.
+  await execa('git', ['update-index', '-q', '--refresh'], { cwd: projectRoot, reject: false });
   const res = await execa('git', ['diff-index', '--quiet', 'HEAD', '--'], { cwd: projectRoot, reject: false });
   if (res.exitCode === 1) {
     throw new Error('The working directory has uncommitted changes. Commit or stash them first, or pass --no-commit to only write the files.');

@@ -148,6 +148,14 @@ suite('sfdt release without a terminal', () => {
     nothingHappened();
   }, 60_000);
 
+  it('U052: --yes does not take a touched file with the same contents for a change', () => {
+    const later = new Date(Date.now() + 60_000);
+    for (const file of git('ls-files').split('\n')) fs.utimesSync(path.join(repo, file), later, later);
+    const r = release('1.1.0', '--yes', '--no-tag', '--json');
+    expect(r.code, r.out + r.err).toBe(0);
+    expect(JSON.parse(r.out).result.committed).toBe(true);
+  }, 60_000);
+
   it('U052: a refused git commit is a failure, not a release', () => {
     write('.git/hooks/pre-commit', '#!/bin/sh\necho "hook says no" >&2\nexit 1\n');
     fs.chmodSync(path.join(repo, '.git/hooks/pre-commit'), 0o755);

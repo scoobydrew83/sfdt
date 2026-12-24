@@ -157,7 +157,7 @@ export async function runFlowRollback(options) {
     // version may be higher than the active one (e.g. v3 active, v5 latest),
     // and reporting v5 as the pre-rollback baseline would silently corrupt
     // audit trails downstream.
-    `SELECT Id, ActiveVersionId, ActiveVersion.VersionNumber FROM FlowDefinition WHERE DeveloperName = '${escapeSoql(flowApiName)}' LIMIT 1`,
+    `SELECT Id, NamespacePrefix, ActiveVersionId, ActiveVersion.VersionNumber FROM FlowDefinition WHERE DeveloperName = '${escapeSoql(flowApiName)}' LIMIT 2`,
     '--target-org',
     sfTargetOrg,
     '--json',
@@ -191,6 +191,18 @@ export async function runFlowRollback(options) {
       ok: false,
       error: `No FlowDefinition with DeveloperName "${flowApiName}" found in ${targetOrg}`,
       code: 'NOT_FOUND',
+    };
+  }
+
+  // A developer name is unique only within a namespace: a flow of the org and a
+  // flow of a managed package can share it. The request does not say which one
+  // was clicked, so guessing could stop the wrong flow.
+  if (records.length > 1) {
+    const names = records.map((r) => (r.NamespacePrefix ? `${r.NamespacePrefix}__${flowApiName}` : flowApiName));
+    return {
+      ok: false,
+      error: `More than one flow in ${targetOrg} has the developer name "${flowApiName}" (${names.join(', ')}). Nothing was changed. Activate or deactivate it in Setup > Flows.`,
+      code: 'REQUEST_INVALID',
     };
   }
 

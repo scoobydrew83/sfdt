@@ -60,6 +60,29 @@ function queueResponses(...responses) {
   for (const r of responses) nextResponses.push(r);
 }
 
+describe('flow-rollback-runner — two flows with one developer name', () => {
+  it('U150: changes nothing when the name fits a flow of the org and one of a managed package', async () => {
+    queueResponses({
+      exitCode: 0,
+      stdout: JSON.stringify({
+        status: 0,
+        result: { records: [
+          { Id: '3000W000000abc1AAA', NamespacePrefix: null, ActiveVersionId: null },
+          { Id: '3000W000000abc2AAA', NamespacePrefix: 'acme', ActiveVersionId: null },
+        ] },
+      }),
+      stderr: '',
+    });
+    const res = await runFlowRollback({ flowApiName: 'My_Flow', toVersion: 0, orgId: ORG_ID });
+    expect(res).toMatchObject({ ok: false, code: 'REQUEST_INVALID' });
+    expect(res.error).toContain('acme__My_Flow');
+    expect(res.error).toContain('Nothing was changed');
+    // The lookup asks for a second match, and no update follows it.
+    expect(execaCalls).toHaveLength(1);
+    expect(execaCalls[0].args.join(' ')).toMatch(/LIMIT 2/);
+  });
+});
+
 function queueDefaultRollbackPair({
   flowDefinitionId = '3000W000000abcXYZ',
   activeVersionId = '3010W000000aaaAAA',
