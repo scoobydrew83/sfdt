@@ -31,7 +31,7 @@ manifest. Pairs with the SFDT Chrome extension and the [VS Code extension](https
 - Interactive deployment workflows with preflight validation, tagging, and PR creation
 - Automated release manifest generation from git diffs
 - Parallel Apex test execution with configurable coverage enforcement
-- Code and test quality analysis with AI-powered fix plans
+- Code quality analysis with AI-powered fix plans
 - Pre-release validation checklist (`sfdt preflight`)
 - Redeploy previous manifest (`sfdt rollback`) with a pre-redeploy backup of the org's copy of the components
 - Post-deploy smoke testing

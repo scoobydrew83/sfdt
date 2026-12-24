@@ -567,44 +567,35 @@ describe('SfdtMcpServer', () => {
       fs.readJson.mockResolvedValueOnce({ quality: 'score' });
       execa.mockResolvedValueOnce({ exitCode: 0, stdout: '', stderr: '' });
 
-      const result = await callTool('sfdt_quality', { fixPlan: true, generateStubs: true });
+      const result = await callTool('sfdt_quality', { fixPlan: true });
       expect(execa).toHaveBeenCalledWith(
         'node',
-        expect.arrayContaining(['quality', '--generate-stubs', '--fix-plan']),
+        expect.arrayContaining(['quality', '--fix-plan']),
         expect.anything()
       );
       expect(result.content[0].text).toContain('quality');
     });
 
-    it('V08: sfdt_quality with generateStubs attaches the deprecation notice when a snapshot exists', async () => {
+    it('V08: sfdt_quality refuses the removed generateStubs input, names the replacement and runs nothing', async () => {
+      execa.mockClear();
+
+      const result = await callTool('sfdt_quality', { generateStubs: true });
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain('generateStubs');
+      expect(result.content[0].text).toContain('removed');
+      expect(result.content[0].text).toContain('sf template generate apex class');
+      expect(result.content[0].text).toContain('sfdt_coverage');
+      expect(execa).not.toHaveBeenCalled();
+    });
+
+    it('V08: sfdt_quality with generateStubs: false runs the analysis', async () => {
       fs.pathExists.mockResolvedValueOnce(true);
       fs.readJson.mockResolvedValueOnce({ quality: 'score' });
       execa.mockResolvedValueOnce({ exitCode: 0, stdout: '', stderr: '' });
 
-      const result = await callTool('sfdt_quality', { generateStubs: true });
-      const body = JSON.parse(result.content[0].text);
-      expect(body.quality).toBe('score');
-      expect(body.deprecationNotice).toContain('sf template generate apex class');
-      expect(body.deprecationNotice).toContain('a future release');
-    });
-
-    it('V08: sfdt_quality with generateStubs attaches the deprecation notice when no snapshot exists', async () => {
-      fs.pathExists.mockResolvedValueOnce(false);
-      execa.mockResolvedValueOnce({ exitCode: 0, stdout: 'done', stderr: '' });
-
-      const result = await callTool('sfdt_quality', { generateStubs: true });
-      const body = JSON.parse(result.content[0].text);
-      expect(body.stdout).toBe('done');
-      expect(body.deprecationNotice).toContain('sf template generate apex class');
-    });
-
-    it('V08: sfdt_quality without generateStubs carries no deprecation notice', async () => {
-      fs.pathExists.mockResolvedValueOnce(true);
-      fs.readJson.mockResolvedValueOnce({ quality: 'score' });
-      execa.mockResolvedValueOnce({ exitCode: 0, stdout: '', stderr: '' });
-
-      const result = await callTool('sfdt_quality', { fixPlan: true });
-      expect(JSON.parse(result.content[0].text).deprecationNotice).toBeUndefined();
+      const result = await callTool('sfdt_quality', { generateStubs: false });
+      expect(result.isError).toBeUndefined();
+      expect(JSON.parse(result.content[0].text)).toEqual({ quality: 'score' });
     });
 
     it('executes sfdt_logs tool for preflight', async () => {

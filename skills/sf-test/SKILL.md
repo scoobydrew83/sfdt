@@ -22,7 +22,6 @@ If the project uses the sfdt CLI (`.sfdt/` directory present), prefer its wrappe
 
 ```bash
 sfdt test                      # run configured Apex tests
-sfdt test --analyze            # run tests + failure/quality analysis (deprecated, removed in a future release: use `sfdt quality`)
 sfdt coverage --org <alias>    # org-wide + per-class coverage, exits non-zero below threshold
 ```
 

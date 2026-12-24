@@ -99,18 +99,6 @@ describe('deploy command', () => {
     expect(print.success).toHaveBeenCalled();
   });
 
-  it('runs deploy-manager.sh with --managed flag', async () => {
-    runScript.mockResolvedValue({ exitCode: 0 });
-
-    await createProgram().parseAsync(['node', 'sfdt', 'deploy', '--managed', '--skip-preflight']);
-
-    expect(runScript).toHaveBeenCalledWith(
-      'core/deploy-manager.sh',
-      expect.any(Object),
-      expect.objectContaining({ cwd: '/project' }),
-    );
-  });
-
   it('sets exitCode 1 on failure', async () => {
     runScript.mockRejectedValue(new Error('deploy failed'));
 
@@ -203,14 +191,14 @@ describe('deploy command', () => {
     expect(callEnv).not.toHaveProperty('SFDT_NOTIFY_SLACK');
   });
 
-  it('warns and leaves env unset when --tag/--create-pr/--notify are combined with --managed', async () => {
+  it('warns and leaves env unset when --tag/--create-pr/--notify are combined with --source-dir', async () => {
     runScript.mockResolvedValue({ exitCode: 0 });
 
     await createProgram().parseAsync([
-      'node', 'sfdt', 'deploy', '--skip-preflight', '--managed', '--tag', '--notify',
+      'node', 'sfdt', 'deploy', '--skip-preflight', '--source-dir', 'force-app', '--tag', '--notify',
     ]);
 
-    expect(print.warning).toHaveBeenCalledWith(expect.stringContaining('--managed'));
+    expect(print.warning).toHaveBeenCalledWith(expect.stringContaining('--source-dir'));
     const callEnv = runScript.mock.calls[0][2]?.env ?? {};
     expect(callEnv).not.toHaveProperty('SFDT_TAG_RELEASE');
     expect(callEnv).not.toHaveProperty('SFDT_NOTIFY_SLACK');
@@ -275,14 +263,6 @@ describe('deploy command', () => {
       expect(writeRawLog).not.toHaveBeenCalled();
     });
 
-    it('U002: --managed refuses to run, since deploy-manager.sh cannot validate', async () => {
-      await createProgram().parseAsync(['node', 'sfdt', 'deploy', '--skip-preflight', '--managed']);
-
-      expect(runScript).not.toHaveBeenCalled();
-      expect(print.error).toHaveBeenCalledWith(expect.stringContaining('SFDT_DRY_RUN=true'));
-      expect(process.exitCode).toBe(1);
-    });
-
     it('U002: --smart validates instead of deploying', async () => {
       prepareSmartDeploy.mockResolvedValue({
         addCount: 1,
@@ -310,12 +290,6 @@ describe('deploy command', () => {
         process.exitCode = undefined;
         process.env.SFDT_DRY_RUN = value;
 
-        await createProgram().parseAsync(['node', 'sfdt', 'deploy', '--skip-preflight', '--managed']);
-        expect(runScript, value).not.toHaveBeenCalled();
-        expect(process.exitCode, value).toBe(1);
-
-        vi.clearAllMocks();
-        process.exitCode = undefined;
         runScript.mockResolvedValue({ exitCode: 0, stdout: 'Validation Job ID: 0Af000000000001AAA' });
         await createProgram().parseAsync(['node', 'sfdt', 'deploy', '--skip-preflight']);
         expect(print.success, value).toHaveBeenCalledWith(expect.stringContaining('Validation completed'));
@@ -347,7 +321,7 @@ describe('deploy command', () => {
 
     it('U002: an unrecognised SFDT_DRY_RUN value stops sfdt deploy before preflight, a script or sf', async () => {
       for (const value of ['maybe', 'ture', 'on', '2']) {
-        for (const flags of [[], ['--skip-preflight'], ['--smart'], ['--managed'], ['--source-dir', 'force-app'], ['--dry-run']]) {
+        for (const flags of [[], ['--skip-preflight'], ['--smart'], ['--source-dir', 'force-app'], ['--dry-run']]) {
           vi.clearAllMocks();
           process.exitCode = undefined;
           process.env.SFDT_DRY_RUN = value;

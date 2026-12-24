@@ -36,7 +36,6 @@ import {
   formatAdvisoriesText,
   formatGateFailureText,
 } from '../lib/deploy-advisories.js';
-import { DEPRECATION_NOTICES } from '../lib/deprecations.js';
 
 async function runPreflight(config, { dryRun, json } = {}) {
   print.info('Running preflight checks...');
@@ -383,7 +382,6 @@ export function registerDeployCommand(program) {
   program
     .command('deploy')
     .description('Deploy to a Salesforce org (interactive manifest flow, or --smart delta deploy)')
-    .option('--managed', 'Deprecated: use deploy-manager.sh instead of deployment-assistant.sh (use `sfdt deploy` or `sfdt deploy --smart`)')
     .option('--skip-preflight', 'Skip pre-deployment preflight checks')
     .option('--dry-run', 'Show what would be executed (smart mode: validate-only)')
     .option('--org <alias>', 'Target org alias for deployment')
@@ -419,12 +417,8 @@ export function registerDeployCommand(program) {
         const orgAlias = options.org || config.defaultOrg;
 
         // SFDT_DRY_RUN on (MCP, the dashboard, or the caller's environment) means
-        // nothing is deployed: smart mode validates, and deploy-manager.sh, which
-        // cannot validate, does not run.
+        // nothing is deployed: smart mode validates.
         const envDryRun = envDryRunOn && !options.dryRun;
-        if (envDryRun && options.managed && !options.smart) {
-          throw new Error('SFDT_DRY_RUN=true is set and --managed cannot validate; unset SFDT_DRY_RUN to deploy.');
-        }
 
         if (options.smart) {
           const inertWarning = smartInertFlagsWarning(options);
@@ -432,8 +426,6 @@ export function registerDeployCommand(program) {
           await runSmartDeploy(config, envDryRun ? { ...options, dryRun: true } : options);
           return;
         }
-
-        if (options.managed) print.warning(DEPRECATION_NOTICES.deployManaged);
 
         if (!options.skipPreflight) {
           try {
@@ -445,9 +437,7 @@ export function registerDeployCommand(program) {
           }
         }
 
-        const scriptPath = options.managed ? 'core/deploy-manager.sh' : 'core/deployment-assistant.sh';
-
-        print.header(`Deploying${options.managed ? ' (managed)' : ''}${options.sourceDir ? ` [${options.sourceDir}]` : ''}${options.dryRun ? ' [dry-run]' : ''}`);
+        print.header(`Deploying${options.sourceDir ? ` [${options.sourceDir}]` : ''}${options.dryRun ? ' [dry-run]' : ''}`);
 
         const extraEnv = {};
         if (options.sourceDir) {
@@ -457,15 +447,15 @@ export function registerDeployCommand(program) {
           extraEnv.SFDT_DEPLOY_SOURCE_DIR = options.sourceDir;
         }
         // --tag/--create-pr/--notify are only wired into deployment-assistant.sh's
-        // manifest flow; deploy-manager.sh (--managed) and the source-dir flow
-        // never read them — warn instead of silently dropping the request.
+        // manifest flow; the source-dir flow never reads them — warn instead of
+        // silently dropping the request.
         const postDeployFlags = [
           options.tag && '--tag',
           options.createPr && '--create-pr',
           options.notify && '--notify',
         ].filter(Boolean);
-        if (postDeployFlags.length && (options.managed || options.sourceDir)) {
-          print.warning(`${postDeployFlags.join(', ')} ignored with ${options.managed ? '--managed' : '--source-dir'} — only the standard manifest deploy supports post-deploy tag/PR/notify.`);
+        if (postDeployFlags.length && options.sourceDir) {
+          print.warning(`${postDeployFlags.join(', ')} ignored with --source-dir — only the standard manifest deploy supports post-deploy tag/PR/notify.`);
         } else {
           if (options.tag) extraEnv.SFDT_TAG_RELEASE = 'true';
           if (options.createPr) extraEnv.SFDT_CREATE_PR = 'true';
@@ -477,11 +467,10 @@ export function registerDeployCommand(program) {
         // --source-dir run always, the manifest flow when it is non-interactive (no
         // TTY on stdin, see runScript; the interactive menu refuses to run). Say so
         // rather than reporting a deployment that did or did not happen.
-        validateOnly =
-          envDryRun && !options.managed && (!!options.sourceDir || !process.stdin.isTTY);
+        validateOnly = envDryRun && (!!options.sourceDir || !process.stdin.isTTY);
 
         const deployStart = Date.now();
-        const deployResult = await runScript(scriptPath, config, {
+        const deployResult = await runScript('core/deployment-assistant.sh', config, {
           cwd: projectRoot,
           dryRun: options.dryRun,
           env: extraEnv,

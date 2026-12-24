@@ -91,18 +91,6 @@ describe('test command', () => {
     expect(print.success).toHaveBeenCalled();
   });
 
-  it('runs run-tests.sh with --legacy flag', async () => {
-    runScript.mockResolvedValue({ exitCode: 0 });
-
-    await createProgram().parseAsync(['node', 'sfdt', 'test', '--legacy']);
-
-    expect(runScript).toHaveBeenCalledWith(
-      'core/run-tests.sh',
-      expect.any(Object),
-      expect.any(Object),
-    );
-  });
-
   it('U076: --class-names runs only those classes and forces RunSpecifiedTests over the configured test level', async () => {
     loadConfig.mockResolvedValue({
       _projectRoot: '/project',
@@ -132,19 +120,6 @@ describe('test command', () => {
       'core/enhanced-test-runner.sh',
       expect.any(Object),
       expect.objectContaining({ env: {} }),
-    );
-  });
-
-  it('runs test-analyzer with --analyze flag', async () => {
-    runScript.mockResolvedValue({ exitCode: 0 });
-
-    await createProgram().parseAsync(['node', 'sfdt', 'test', '--analyze']);
-
-    expect(runScript).toHaveBeenCalledTimes(2);
-    expect(runScript).toHaveBeenCalledWith(
-      'quality/test-analyzer.sh',
-      expect.any(Object),
-      expect.any(Object),
     );
   });
 
@@ -187,16 +162,6 @@ describe('test command', () => {
 
     expect(inquirer.prompt).not.toHaveBeenCalled();
     expect(process.exitCode).toBe(1);
-  });
-
-  it('warns but continues when the analyzer fails with --analyze', async () => {
-    runScript.mockResolvedValueOnce({ exitCode: 0 }); // main run passes
-    runScript.mockRejectedValueOnce(new Error('analyzer blew up')); // analyzer fails
-
-    await createProgram().parseAsync(['node', 'sfdt', 'test', '--analyze']);
-
-    expect(print.warning).toHaveBeenCalledWith(expect.stringContaining('analyzer blew up'));
-    expect(process.exitCode).toBeUndefined();
   });
 
   it('skips AI analysis entirely in --dry-run even if the dry-run "fails"', async () => {

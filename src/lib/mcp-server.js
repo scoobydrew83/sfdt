@@ -13,7 +13,6 @@ import fs from 'fs-extra';
 import { fileURLToPath } from 'url';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { resolveForExternalRead, assertSetName } from './safe-path.js';
-import { DEPRECATION_NOTICES } from './deprecations.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -77,19 +76,17 @@ export const TOOLS = [
   },
   {
     name: 'sfdt_quality',
-    description: 'Analyze Apex test quality, generate IsTest boilerplate stubs, or generate a fix-plan for coverage gaps.',
+    description: 'Run Salesforce Code Analyzer on the project, run only the ApexGuru org-side check, or generate an AI fix plan from the results.',
     inputSchema: {
       type: 'object',
       properties: {
-        generateStubs: { type: 'boolean', description: 'Deprecated, to be removed in a future release: use `sf template generate apex class` to create test classes and sfdt_coverage to find untested classes.' },
-        fixPlan: { type: 'boolean', description: 'Create an AI-powered plan to resolve code coverage gaps.' },
+        fixPlan: { type: 'boolean', description: 'Generate an AI-powered fix plan from the quality output.' },
         apexGuru: { type: 'boolean', description: 'Run only the ApexGuru org-side analysis check (license/edition-gated; degrades to skipped, never an error).' },
         org: { type: 'string', description: 'Target org alias for the ApexGuru check (defaults to the configured defaultOrg).' }
       }
     },
     examples: [
-      { description: 'Generate an AI fix-plan for coverage gaps', input: { fixPlan: true } },
-      { description: 'Scaffold missing Apex test-class boilerplate stubs', input: { generateStubs: true } },
+      { description: 'Generate an AI fix plan for the findings', input: { fixPlan: true } },
       { description: 'Run the ApexGuru org-side analysis against the dev sandbox', input: { apexGuru: true, org: 'dev' } }
     ]
   },
@@ -1780,22 +1777,25 @@ export class SfdtMcpServer {
       }
 
       case 'sfdt_quality': {
+        // Removed input. The server does not validate inputs against the schema,
+        // so answer a client that still sends it instead of ignoring it.
+        if (args.generateStubs) {
+          throw new Error(
+            'The generateStubs input of sfdt_quality was removed; nothing was run and no stubs were written. ' +
+              'Use `sf template generate apex class` to create test classes, and sfdt_coverage to check coverage.',
+          );
+        }
         const cmdArgs = ['quality'];
-        if (args.generateStubs) cmdArgs.push('--generate-stubs');
         if (args.fixPlan) cmdArgs.push('--fix-plan');
         if (args.apexGuru) cmdArgs.push('--apexguru');
         if (args.org) cmdArgs.push('--org', args.org);
 
         const { exitCode, stdout, stderr } = await this.#runCliCommand(cmdArgs);
-        const notice = args.generateStubs ? { deprecationNotice: DEPRECATION_NOTICES.mcpGenerateStubs } : {};
         const latestPath = path.join(logDir, args.apexGuru ? 'apexguru-latest.json' : 'quality-latest.json');
         if (exitCode === 0 && await fs.pathExists(latestPath)) {
-          const snapshot = await fs.readJson(latestPath);
-          return Array.isArray(snapshot) || snapshot === null || typeof snapshot !== 'object'
-            ? (args.generateStubs ? { result: snapshot, ...notice } : snapshot)
-            : { ...snapshot, ...notice };
+          return await fs.readJson(latestPath);
         }
-        return { exitCode, stdout, stderr, ...notice };
+        return { exitCode, stdout, stderr };
       }
 
       case 'sfdt_logs': {

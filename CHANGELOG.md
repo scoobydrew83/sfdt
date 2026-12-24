@@ -62,8 +62,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   fast path names the 18 `sfdt audit` checks and the 9 `sfdt monitor` checks, and no longer
   recommends `sfdt monitor backup`, which is held back until its metadata retrieve is fixed.
 - **`sf-test`, `sf-pmd-scan` and `sf-flow-review` agent skills point to Salesforce's skills** (U108,
-  V11). `sf-test` keeps its `sfdt test` / `sfdt coverage` routing (including `sfdt test --analyze`,
-  which goes with a later removal) and its four `sf apex run test` recipes; its sample classes,
+  V11). `sf-test` keeps its `sfdt test` / `sfdt coverage` routing and its four `sf apex run test` recipes; its sample classes,
   coverage-gap list and TestDataFactory code became a short standards checklist that names
   Salesforce's `platform-apex-test-run` and `platform-apex-test-generate` skills. `sf-pmd-scan` names
   `dx-code-analyzer-run` and has a shorter sample ruleset; `sf-flow-review` keeps its Flow checklist
@@ -97,8 +96,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   used a hand-written map of 21 of about 53 top-level commands, with no subcommands. It is now
   built from the same tree as `generated/commands.json` (shared walker in
   `src/lib/command-tree.js`), so it completes every command, nested subcommand and flag, and a
-  flag removed from a command (such as `deploy --managed` or `test --legacy` when those features
-  go) leaves completion with it. Regenerate saved completion files after upgrading.
+  flag removed from a command (such as `deploy --managed` or `test --legacy`, see Removed) leaves
+  completion with it. Regenerate saved completion files after upgrading.
 - **`sfdt quality --api67` judges each class by its own API version** (U093). The scan failed the
   build on the project's `sourceApiVersion`, but Apex applies the API 67.0 changes by the version a
   class is saved at. Each class and trigger is now read with its `-meta.xml` `apiVersion`: an error
@@ -348,6 +347,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- **`sfdt deploy --managed`** (V01), deprecated in 0.29.0. The flag and its script,
+  `scripts/core/deploy-manager.sh`, are gone, and `sfdt deploy --managed` now fails with
+  `unknown option '--managed'`. Use `sfdt deploy` for the standard manifest deploy or
+  `sfdt deploy --smart` for a delta deploy.
+- **The legacy test runner, the grep test analyzer and the placeholder test stubs** (V08),
+  deprecated in 0.29.0:
+  - `sfdt test --legacy` and `scripts/core/run-tests.sh`. Use `sfdt test`.
+  - `sfdt test --analyze`, `sfdt quality --tests` and `scripts/quality/test-analyzer.sh`. Use
+    `sfdt quality` and `sfdt coverage`.
+  - `sfdt quality --generate-stubs` and `scripts/quality/generate-test-stubs.sh`. Use
+    `sf template generate apex class` to create test classes. `sfdt quality --dry-run`, which
+    previewed the stubs, is removed with it. `sfdt quality --dry-run` on its own used to run a real
+    scan and now ends with an unknown-option error.
+  - The `generateStubs` input of the MCP tool `sfdt_quality`. A call that sends it as true gets an
+    error that names the replacement, and nothing runs.
+  - Option 4 of the enhanced test runner's menu. The other options keep their numbers.
+
+  A removed CLI flag now fails with `unknown option`. One thing has no replacement: the offline
+  list of Apex classes with no test class of the same name. `sfdt coverage` needs an org.
+  `sfdt quality --all` stays and does the same as plain `sfdt quality`.
 - **VS Code extension: the "▶ Run test class" CodeLens** (V20, DEC-23). The Salesforce Apex
   extension puts its own Run Test lenses on the same classes and runs tests from the **Testing**
   sidebar; use that for ad-hoc runs. **SFDT: Run This Test Class** stays in the command palette

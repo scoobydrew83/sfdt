@@ -47,12 +47,11 @@ Initialize sfdt configuration for a Salesforce DX project. Creates the `.sfdt/` 
 
 Deploy to a Salesforce org — interactive manifest flow by default, or a self-contained smart delta deploy.
 
-**Usage**: `sfdt deploy [--managed] [--smart] [options]`
+**Usage**: `sfdt deploy [--smart] [options]`
 
 **Options**:
 | Flag | Description |
 |------|-------------|
-| `--managed` | Deprecated, removed in a future release (use `sfdt deploy` or `--smart`). Uses `deploy-manager.sh` instead of `deployment-assistant.sh` |
 | `--smart` | Smart delta deploy: git-diff-derived metadata only, `package-no-overwrite.xml` protection, minimal safe test level. Non-interactive; the CI mode |
 | `--dry-run` | Show what would run (smart mode: validate-only via `sf project deploy validate`) |
 | `--org <alias>` | Target org (default: config `defaultOrg`) |
@@ -64,7 +63,7 @@ Deploy to a Salesforce org — interactive manifest flow by default, or a self-c
 | `--tag` / `--create-pr` / `--notify` | Post-deploy tagging, PR creation, notifications |
 | `--pr-comment` | (smart mode) decorate the current PR with the delta + outcome |
 
-**Scripts invoked** (non-smart): `scripts/core/deployment-assistant.sh`, or `scripts/core/deploy-manager.sh` with `--managed`. Smart mode is pure Node (`src/lib/smart-deploy.js`), no archive/commit side effects.
+**Scripts invoked** (non-smart): `scripts/core/deployment-assistant.sh`. Smart mode is pure Node (`src/lib/smart-deploy.js`), no archive/commit side effects.
 
 ---
 
@@ -72,26 +71,20 @@ Deploy to a Salesforce org — interactive manifest flow by default, or a self-c
 
 Run Apex tests with the enhanced test runner.
 
-**Usage**: `sfdt test [--legacy] [--analyze] [--class-names <list>] [--logic]`
+**Usage**: `sfdt test [--class-names <list>] [--logic]`
 
 **Options**:
 | Flag | Description |
 |------|-------------|
-| `--legacy` | Deprecated, removed in a future release (use `sfdt test`). Uses `run-tests.sh` instead of `enhanced-test-runner.sh` |
-| `--analyze` | Deprecated, removed in a future release (use `sfdt quality` and `sfdt coverage`). Runs `test-analyzer.sh` after tests complete |
 | `--class-names <list>` | Run only these Apex test classes (comma-separated), overriding configured classes |
 | `--logic` | Run Apex + Flow tests together via `sf logic run test` (beta at time of writing — check `sf logic run test --help`); pairs with `--org`, `--test-level`, `--tests`, `--category`, `--code-coverage`, `--wait` |
 
 **Behavior**:
-1. Runs selected test script (catches errors, doesn't immediately exit on failure)
-2. If `--analyze`: runs `quality/test-analyzer.sh` post-tests
-3. If tests failed AND AI is enabled: offers AI-powered failure analysis with Bash, Read, Grep tools
-4. Exits with code 1 if tests failed
+1. Runs the test script (catches errors, doesn't immediately exit on failure)
+2. If tests failed AND AI is enabled: offers AI-powered failure analysis with Bash, Read, Grep tools
+3. Exits with code 1 if tests failed
 
-**Scripts invoked**:
-- Default: `scripts/core/enhanced-test-runner.sh`
-- With `--legacy`: `scripts/core/run-tests.sh`
-- With `--analyze`: additionally `scripts/quality/test-analyzer.sh`
+**Script invoked**: `scripts/core/enhanced-test-runner.sh`
 
 ---
 
@@ -99,22 +92,19 @@ Run Apex tests with the enhanced test runner.
 
 Run code quality analysis and optionally generate an AI fix plan.
 
-**Usage**: `sfdt quality [--tests] [--all] [--fix-plan] [options]`
+**Usage**: `sfdt quality [--all] [--fix-plan] [options]`
 
 **Options**:
 | Flag | Description |
 |------|-------------|
-| `--tests` | Deprecated, removed in a future release (use `sfdt quality` and `sfdt coverage`). Runs test-analyzer only |
-| `--all` | Runs code-analyzer; no longer runs the test analyzer |
+| `--all` | Runs code-analyzer (same as the default) |
 | `--fix-plan` | Generate AI-powered fix plan grouped by severity |
 | `--include-fixes` | Ask Code Analyzer v5 for actionable fixes/suggestions (feeds the fix plan) |
-| `--generate-stubs` | Deprecated, removed in a future release (use `sf template generate apex class`). Generates `@IsTest` stub classes for untested Apex (preview with `--dry-run`) |
 | `--api67` / `--test-hints` | Targeted readiness scans (user-mode API v67; `@IsTest(testFor=...)` hints); both support `--json` |
 | `--agent` | Non-interactive agent mode (don't block on the AI fix-plan session) |
 
 **Behavior**:
 - Default (no flags): runs `quality/code-analyzer.sh` only
-- `--tests` (deprecated): runs `quality/test-analyzer.sh` only
 - `--all`: runs code-analyzer (same as the default)
 - `--fix-plan`: takes accumulated output and generates AI fix plan (requires AI enabled)
 

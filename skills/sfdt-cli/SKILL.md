@@ -31,7 +31,7 @@ User runs command → Load .sfdt/ config → Set SFDT_* env vars → Execute she
 
 | Command | What it does |
 |---------|-------------|
-| `sfdt deploy [--managed] [--smart] [--source-dir <path>]` | Deploy to an org (`--managed` is deprecated, removed in a future release); `--smart` computes a git delta with smart test selection; `--source-dir` deploys a folder without a manifest |
+| `sfdt deploy [--smart] [--source-dir <path>]` | Deploy to an org; `--smart` computes a git delta with smart test selection; `--source-dir` deploys a folder without a manifest |
 | `sfdt preflight [--strict]` | Pre-deployment validation gates |
 | `sfdt rollback [--org <alias>] [--manifest <path>] [--confirm-org <alias>] [--json]` | Redeploy previous manifest (does not restore earlier content; production needs `--confirm-org` when non-interactive) |
 | `sfdt smoke [--org <alias>]` | Post-deploy smoke tests |
@@ -45,9 +45,9 @@ User runs command → Load .sfdt/ config → Set SFDT_* env vars → Execute she
 
 | Command | What it does |
 |---------|-------------|
-| `sfdt test [--analyze] [--logic] [--class-names <list>]` | Run Apex tests (`--logic`: unified Apex + Flow tests; `--analyze` is deprecated, removed in a future release: use `sfdt quality` and `sfdt coverage`) |
+| `sfdt test [--logic] [--class-names <list>]` | Run Apex tests (`--logic`: unified Apex + Flow tests) |
 | `sfdt coverage [--org <alias>] [--threshold <pct>]` | Org-wide + per-class coverage; non-zero exit below threshold |
-| `sfdt quality [--all] [--fix-plan] [--include-fixes]` | Code Analyzer (`--all` is the same as the default; the test analyzer no longer runs); optional AI fix plan |
+| `sfdt quality [--all] [--fix-plan] [--include-fixes]` | Code Analyzer (`--all` is the same as the default); optional AI fix plan |
 | `sfdt review [--base <branch>]` | AI-powered code review of branch diff |
 | `sfdt agent-test` | Run an Agentforce agent test as a CI gate |
 
@@ -128,7 +128,6 @@ sfdt init
 sfdt preflight              # Validate before deploy
 sfdt deploy                 # Deploy to default org
 sfdt smoke                  # Verify deployment
-sfdt test --analyze         # Run tests + analysis (deprecated, removed in a future release: use `sfdt quality`)
 ```
 
 ### AI features require opt-in
@@ -146,7 +145,6 @@ Most commands use the `defaultOrg` from config. Commands that accept `--org <ali
 ### Deploy modes
 
 `sfdt deploy` uses `deployment-assistant.sh` by default (interactive). Two alternatives:
-- `--managed` (deprecated, removed in a future release) uses `deploy-manager.sh`; use plain `sfdt deploy` or `--smart` instead
 - `--smart` runs a self-contained non-interactive delta deploy: computes changed metadata from the git diff, respects `package-no-overwrite.xml`, and picks the minimal safe test level (never downgrades tests in production). Combine with `--dry-run` for validate-only, `--pr-comment` to decorate the PR, or `--ai-fix` for AI-assisted error fixing. This is the mode CI pipelines use.
 
 ## Common tasks

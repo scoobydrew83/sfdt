@@ -114,20 +114,7 @@ describe('quality command', () => {
     );
   });
 
-  it('runs only test-analyzer with --tests', async () => {
-    runScript.mockResolvedValue({ exitCode: 0, stdout: 'ok' });
-
-    await createProgram().parseAsync(['node', 'sfdt', 'quality', '--tests']);
-
-    expect(runScript).toHaveBeenCalledTimes(1);
-    expect(runScript).toHaveBeenCalledWith(
-      'quality/test-analyzer.sh',
-      expect.any(Object),
-      expect.any(Object),
-    );
-  });
-
-  it('runs only the code analyzer with --all (the test analyzer is deprecated)', async () => {
+  it('runs only the code analyzer with --all (the test analyzer was removed)', async () => {
     runScript.mockResolvedValue({ exitCode: 0, stdout: 'ok' });
 
     await createProgram().parseAsync(['node', 'sfdt', 'quality', '--all']);
@@ -238,26 +225,6 @@ describe('quality command', () => {
     );
     expect(print.warning).toHaveBeenCalledWith(expect.stringContaining('found issues'));
   });
-
-  it('--generate-stubs calls generate-test-stubs.sh', async () => {
-    runScript.mockResolvedValue({ exitCode: 0, stdout: '' });
-
-    await createProgram().parseAsync(['node', 'sfdt', 'quality', '--generate-stubs']);
-
-    const stubCall = runScript.mock.calls.find((call) => call[0] === 'quality/generate-test-stubs.sh');
-    expect(stubCall).toBeDefined();
-    expect(stubCall[2].env).not.toMatchObject({ SFDT_DRY_RUN: 'true' });
-  });
-
-  it('--generate-stubs --dry-run passes SFDT_DRY_RUN: true', async () => {
-    runScript.mockResolvedValue({ exitCode: 0, stdout: '' });
-
-    await createProgram().parseAsync(['node', 'sfdt', 'quality', '--generate-stubs', '--dry-run']);
-
-    const stubCall = runScript.mock.calls.find((call) => call[0] === 'quality/generate-test-stubs.sh');
-    expect(stubCall).toBeDefined();
-    expect(stubCall[2].env).toMatchObject({ SFDT_DRY_RUN: 'true' });
-  });
 });
 
 describe('quality — additive ApexGuru check', () => {
@@ -304,15 +271,11 @@ describe('quality — additive ApexGuru check', () => {
     expect(runApexGuruCheck).toHaveBeenCalledWith('staging', expect.any(Object));
   });
 
-  it('also runs with --all, but not with --tests', async () => {
+  it('also runs with --all', async () => {
     runScript.mockResolvedValue({ exitCode: 0, stdout: 'ok' });
 
     await createProgram().parseAsync(['node', 'sfdt', 'quality', '--all']);
     expect(runApexGuruCheck).toHaveBeenCalledTimes(1);
-
-    runApexGuruCheck.mockClear();
-    await createProgram().parseAsync(['node', 'sfdt', 'quality', '--tests']);
-    expect(runApexGuruCheck).not.toHaveBeenCalled();
   });
 
   it('--skip-apexguru opts out of the org-side check', async () => {

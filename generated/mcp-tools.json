@@ -33,12 +33,11 @@
     },
     {
       "name": "sfdt_quality",
-      "description": "Analyze Apex test quality, generate IsTest boilerplate stubs, or generate a fix-plan for coverage gaps.",
+      "description": "Run Salesforce Code Analyzer on the project, run only the ApexGuru org-side check, or generate an AI fix plan from the results.",
       "confirmExecution": false,
       "internal": false,
       "inputProperties": [
         "projectRoot",
-        "generateStubs",
         "fixPlan",
         "apexGuru",
         "org"

@@ -37,13 +37,6 @@
       "arguments": [],
       "options": [
         {
-          "flags": "--managed",
-          "name": "managed",
-          "required": false,
-          "default": null,
-          "description": "Deprecated: use deploy-manager.sh instead of deployment-assistant.sh (use `sfdt deploy` or `sfdt deploy --smart`)"
-        },
-        {
           "flags": "--skip-preflight",
           "name": "skipPreflight",
           "required": false,
@@ -262,20 +255,6 @@
       "hidden": false,
       "arguments": [],
       "options": [
-        {
-          "flags": "--legacy",
-          "name": "legacy",
-          "required": false,
-          "default": null,
-          "description": "Deprecated: use run-tests.sh instead of enhanced-test-runner.sh (use `sfdt test`)"
-        },
-        {
-          "flags": "--analyze",
-          "name": "analyze",
-          "required": false,
-          "default": null,
-          "description": "Deprecated: run test-analyzer after tests complete (use `sfdt quality` and `sfdt coverage`)"
-        },
         {
           "flags": "--dry-run",
           "name": "dryRun",
@@ -871,18 +850,11 @@
       "arguments": [],
       "options": [
         {
-          "flags": "--tests",
-          "name": "tests",
-          "required": false,
-          "default": null,
-          "description": "Deprecated: run test-analyzer only (use `sfdt quality` and `sfdt coverage`)"
-        },
-        {
           "flags": "--all",
           "name": "all",
           "required": false,
           "default": null,
-          "description": "Run code-analyzer (the test analyzer no longer runs; same as plain `sfdt quality`)"
+          "description": "Run code-analyzer (same as plain `sfdt quality`)"
         },
         {
           "flags": "--fix-plan",
@@ -890,13 +862,6 @@
           "required": false,
           "default": null,
           "description": "Generate an AI-powered fix plan from quality output"
-        },
-        {
-          "flags": "--generate-stubs",
-          "name": "generateStubs",
-          "required": false,
-          "default": null,
-          "description": "Deprecated: generate @IsTest stub classes for untested Apex classes (use `sf template generate apex class`)"
         },
         {
           "flags": "--include-fixes",
@@ -911,13 +876,6 @@
           "required": false,
           "default": null,
           "description": "Also write the Code Analyzer v5 results to a file; the format follows the extension (e.g. .sarif for code-scanning upload)"
-        },
-        {
-          "flags": "--dry-run",
-          "name": "dryRun",
-          "required": false,
-          "default": null,
-          "description": "Deprecated with --generate-stubs: preview its output without writing files"
         },
         {
           "flags": "--agent",

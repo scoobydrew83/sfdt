@@ -647,7 +647,7 @@
     {
       "id": "quality",
       "label": "Quality Analysis",
-      "detail": "Analyze Apex test quality",
+      "detail": "Run Code Analyzer on the project",
       "args": [
         "quality"
       ],

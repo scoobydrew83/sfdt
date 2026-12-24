@@ -63,7 +63,7 @@ export const SFDT_OPTIONS = {
   deploy: {
     value: ['--org', '--source-dir', '--delta-base', '--delta-head', '--overwrite-manifest', '--max-turns'],
     flag: [
-      '--managed', '--skip-preflight', '--dry-run', '--smart', '--prod', '--ai-deps', '--ai-fix',
+      '--skip-preflight', '--dry-run', '--smart', '--prod', '--ai-deps', '--ai-fix',
       '--pr-comment', '--agent', '--tag', '--create-pr', '--notify', '--json',
     ],
   },

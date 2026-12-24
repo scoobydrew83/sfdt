@@ -86,8 +86,6 @@ describe('sf-test, sf-pmd-scan and sf-flow-review skills (thin-wrap)', () => {
     expect(test).not.toContain('public static List<Contact> createContacts');
     expect(test).not.toMatch(/^## Common Coverage Gaps to Check/m);
     expect(lines(test).length).toBeLessThan(140);
-    // The analyzer line goes with a later removal (the N12 follow-up), not here.
-    expect(test).toContain('sfdt test --analyze');
   });
 
   it('V11: each skill keeps its name, its sfdt routing and a short raw-sf fallback', () => {

@@ -8,7 +8,6 @@ import { getPrompt } from '../lib/prompts.js';
 import { print } from '../lib/output.js';
 import { ExitCode, resolveExitCode } from '../lib/exit-codes.js';
 import { buildLogicTestArgs, detectZeroTests } from '../lib/logic-test.js';
-import { DEPRECATION_NOTICES } from '../lib/deprecations.js';
 import { detectLwcTests, buildLwcTestArgs } from '../lib/lwc-test.js';
 
 /**
@@ -139,8 +138,6 @@ export function registerTestCommand(program) {
   program
     .command('test')
     .description('Run Apex tests with the enhanced test runner (or --logic for unified Apex + Flow tests)')
-    .option('--legacy', 'Deprecated: use run-tests.sh instead of enhanced-test-runner.sh (use `sfdt test`)')
-    .option('--analyze', 'Deprecated: run test-analyzer after tests complete (use `sfdt quality` and `sfdt coverage`)')
     .option('--dry-run', 'Show what would be executed without running')
     .option('--class-names <list>', 'Run only these Apex test classes (comma-separated); overrides the configured test classes for this run')
     .option('--logic', 'Run Apex + Flow tests together via `sf logic run test` (Spring \'26 beta; needs "View All Data")')
@@ -167,11 +164,6 @@ export function registerTestCommand(program) {
           return;
         }
 
-        if (options.legacy) print.warning(DEPRECATION_NOTICES.testLegacy);
-        if (options.analyze) print.warning(DEPRECATION_NOTICES.testAnalyze);
-
-        const scriptPath = options.legacy ? 'core/run-tests.sh' : 'core/enhanced-test-runner.sh';
-
         // `--class-names` runs a specific subset (e.g. from the VS Code "Run this
         // test class" CodeLens). It overrides the config-derived SFDT_TEST_CLASSES
         // for this run only; the runner already batches whatever list it's given.
@@ -187,12 +179,12 @@ export function registerTestCommand(program) {
           : {};
 
         print.header(
-          `Running Tests${options.legacy ? ' (legacy)' : ''}${classNames ? ` [${classNames}]` : ''}${options.dryRun ? ' [dry-run]' : ''}`,
+          `Running Tests${classNames ? ` [${classNames}]` : ''}${options.dryRun ? ' [dry-run]' : ''}`,
         );
 
         let testFailed = false;
         try {
-          await runScript(scriptPath, config, {
+          await runScript('core/enhanced-test-runner.sh', config, {
             cwd: projectRoot,
             dryRun: options.dryRun,
             env: scriptEnv,
@@ -201,19 +193,6 @@ export function registerTestCommand(program) {
         } catch (testErr) {
           testFailed = true;
           print.error(`Tests failed: ${testErr.message}`);
-        }
-
-        // Run test-analyzer if requested
-        if (options.analyze) {
-          print.info('Running test analyzer...');
-          try {
-            await runScript('quality/test-analyzer.sh', config, {
-              cwd: projectRoot,
-              dryRun: options.dryRun,
-            });
-          } catch (analyzeErr) {
-            print.warning(`Test analyzer encountered issues: ${analyzeErr.message}`);
-          }
         }
 
         // Offer AI analysis on failure (skip in dry-run)
