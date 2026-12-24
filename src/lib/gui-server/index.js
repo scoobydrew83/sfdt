@@ -224,7 +224,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
   });
 
   // Keys that must not be API-writable. Two categories:
-  //   - Shell-command keys whose values would execute as commands.
+  //   - Privilege keys, taken from config-trust.js.
   //   - `defaultOrg`: flows into `--target-org` for every sf invocation; the
   //     dashboard's intended path is POST /api/session/org which validates the
   //     alias against a strict regex. PATCH-ing it directly would let a write
@@ -248,9 +248,6 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
   // deliberately not load-blocked there — every project legitimately sets it.
   const BLOCKED_CONFIG_KEY_PREFIXES = [
     'defaultOrg',
-    // `plugins` entries are dynamically import()ed at CLI startup, so allowing
-    // the API to set them would be an arbitrary-code-execution path.
-    'plugins',
     // Privilege keys, *derived* from config-trust rather than restated here.
     // They are inert today only because agent-loop.js reads SFDT_ALLOW_AI_WRITE
     // and never the config — incidental, not enforced by this list. Deriving

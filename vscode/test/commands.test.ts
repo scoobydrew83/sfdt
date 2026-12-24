@@ -31,6 +31,10 @@ describe('COMMAND_GROUPS', () => {
     ]);
   });
 
+  it('V21: offers no plugin command', () => {
+    expect(allEntries().filter((e) => e.args?.[0] === 'plugin')).toEqual([]);
+  });
+
   it('every group has a docsUrl on sfdt.dev and an icon', () => {
     for (const g of COMMAND_GROUPS) {
       expect(g.docsUrl).toMatch(/^https:\/\/sfdt\.dev\//);
@@ -135,8 +139,6 @@ describe('COMMAND_GROUPS', () => {
     expect(findCommand('extension-uninstall-host')?.args).toEqual(['extension', 'uninstall-host']);
     expect(findCommand('skills-pack')?.args).toEqual(['skills', 'export', '--target', 'pack']);
     expect(findCommand('skills-pack')?.noOrg).toBe(true);
-    expect(findCommand('plugin-create')?.args).toEqual(['plugin', 'create']);
-    expect(findCommand('plugin-create')?.argsIncomplete).toBe(true);
   });
 });
 

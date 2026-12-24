@@ -347,6 +347,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- **The bespoke sfdt plugin system** (V21) is removed: `sfdt plugin create`, the loader that ran
+  `config.plugins`, `sfdt-plugin-*` packages and `.sfdt/plugins/` files, the `plugins` and
+  `pluginOptions` config keys, the dashboard's "Auto-discover Plugins" setting, the VS Code
+  "Create Plugin" entry and `docs/PLUGINS.md`. Build an sf plugin instead
+  (`sf dev generate plugin`, then `sf plugins link`). sf plugins are installed per user, so
+  commands a repository carried in `.sfdt/plugins/` no longer reach everyone who clones it. A
+  config that still has either key loads as before and sfdt ignores the keys. It says so on stderr
+  only when `plugins` names a package or `pluginOptions.autoDiscover` is `true`; the empty values
+  `sfdt init` wrote are ignored silently. `@sfdt/plugin` (`sf sfdt ...`) is a different thing and
+  stays.
 - **`sfdt deploy --managed`** (V01), deprecated in 0.29.0. The flag and its script,
   `scripts/core/deploy-manager.sh`, are gone, and `sfdt deploy --managed` now fails with
   `unknown option '--managed'`. Use `sfdt deploy` for the standard manifest deploy or

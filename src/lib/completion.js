@@ -3,9 +3,9 @@
  *
  * The tree is read from the running program with the same walker that writes
  * `generated/commands.json` (src/lib/command-tree.js), so completion offers
- * exactly the commands, subcommands and flags the catalog lists, plus any a
- * plugin registered. Nothing here is hand-kept: a flag that is removed from a
- * command disappears from completion with it.
+ * exactly the commands, subcommands and flags the catalog lists. Nothing here
+ * is hand-kept: a flag that is removed from a command disappears from
+ * completion with it.
  */
 
 import { walkCommand } from './command-tree.js';

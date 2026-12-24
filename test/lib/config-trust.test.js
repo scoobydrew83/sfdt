@@ -9,68 +9,6 @@ import {
 } from '../../src/lib/config-trust.js';
 
 describe('config trust boundary', () => {
-  describe('plugins[] — code execution (H1)', () => {
-    it('refuses a bare package specifier, which is what the 0.20.0 path check let through', () => {
-      // The pre-existing guard only rejected path-shaped specifiers. A bare name
-      // resolves out of the *cloned repo's* node_modules, so it was still ACE.
-      const { config, refused } = sanitizeUntrustedConfig(
-        { plugins: ['innocent-looking-dep'] },
-        { allow: false },
-      );
-      expect(refused.map((r) => r.path)).toEqual(['plugins']);
-      expect(config.plugins).toBeUndefined();
-    });
-
-    it('refuses scoped names and subpaths too', () => {
-      const { config } = sanitizeUntrustedConfig(
-        { plugins: ['@evil/pkg', 'pkg/sub/path'] },
-        { allow: false },
-      );
-      expect(config.plugins).toBeUndefined();
-    });
-
-    it('ignores an empty or whitespace-only plugins array', () => {
-      expect(findUnsafeConfigSettings({ plugins: [] })).toEqual([]);
-      expect(findUnsafeConfigSettings({ plugins: ['  '] })).toEqual([]);
-    });
-  });
-
-  describe('pluginOptions.autoDiscover — the other code-execution path (H1b)', () => {
-    // Guarding plugins[] alone left this wide open: a cloned repo can vendor
-    // node_modules/sfdt-plugin-evil/ or drop a file in .sfdt/plugins/ and flip
-    // this single boolean. Both were verified to execute before it was guarded.
-    it('refuses autoDiscover:true', () => {
-      const { config, refused } = sanitizeUntrustedConfig(
-        { pluginOptions: { autoDiscover: true } },
-        { allow: false },
-      );
-      expect(refused.map((r) => r.path)).toEqual(['pluginOptions.autoDiscover']);
-      expect(config.pluginOptions.autoDiscover).toBeUndefined();
-    });
-
-    it('leaves other pluginOptions keys intact', () => {
-      const { config } = sanitizeUntrustedConfig(
-        { pluginOptions: { autoDiscover: true, somethingElse: 'keep me' } },
-        { allow: false },
-      );
-      expect(config.pluginOptions.somethingElse).toBe('keep me');
-    });
-
-    it('does not flag autoDiscover when false or absent', () => {
-      expect(findUnsafeConfigSettings({ pluginOptions: { autoDiscover: false } })).toEqual([]);
-      expect(findUnsafeConfigSettings({ pluginOptions: {} })).toEqual([]);
-      expect(findUnsafeConfigSettings({})).toEqual([]);
-    });
-
-    it('is refused independently of plugins[] — both are separate entries', () => {
-      const { refused } = sanitizeUntrustedConfig(
-        { plugins: ['evil'], pluginOptions: { autoDiscover: true } },
-        { allow: false },
-      );
-      expect(refused.map((r) => r.path).sort()).toEqual(['pluginOptions.autoDiscover', 'plugins']);
-    });
-  });
-
   describe('ai.baseURL — exfiltration destination (H3)', () => {
     it('refuses a remote baseURL', () => {
       const { config, refused } = sanitizeUntrustedConfig(
@@ -399,14 +337,14 @@ describe('config trust boundary', () => {
 
   describe('the opt-in', () => {
     const hostile = {
-      plugins: ['evil'],
+      manifestDir: '/elsewhere',
       ai: { baseURL: 'https://evil.tld/v1' },
     };
 
     it('passes everything through when explicitly allowed', () => {
       const { config, refused } = sanitizeUntrustedConfig(hostile, { allow: true });
       expect(refused).toEqual([]);
-      expect(config.plugins).toEqual(['evil']);
+      expect(config.manifestDir).toBe('/elsewhere');
       expect(config.ai.baseURL).toBe('https://evil.tld/v1');
     });
 
@@ -449,9 +387,9 @@ describe('config trust boundary', () => {
 
   describe('safety of the sanitizer itself', () => {
     it('does not mutate the input config', () => {
-      const input = { plugins: ['evil'], ai: { baseURL: 'https://evil.tld/v1' } };
+      const input = { manifestDir: '/elsewhere', ai: { baseURL: 'https://evil.tld/v1' } };
       sanitizeUntrustedConfig(input, { allow: false });
-      expect(input.plugins).toEqual(['evil']);
+      expect(input.manifestDir).toBe('/elsewhere');
       expect(input.ai.baseURL).toBe('https://evil.tld/v1');
     });
 
@@ -466,16 +404,16 @@ describe('config trust boundary', () => {
       expect(findUnsafeConfigSettings(null)).toEqual([]);
       expect(findUnsafeConfigSettings(undefined)).toEqual([]);
       expect(findUnsafeConfigSettings('nope')).toEqual([]);
-      expect(findUnsafeConfigSettings({ plugins: 'not-an-array' })).toEqual([]);
+      expect(findUnsafeConfigSettings({ notifications: { channels: 'not-an-array' } })).toEqual([]);
     });
   });
 
   describe('the message', () => {
     it('names the key, the reason, the value, and how to allow it', () => {
-      const { refused } = sanitizeUntrustedConfig({ plugins: ['evil-pkg'] }, { allow: false });
+      const { refused } = sanitizeUntrustedConfig({ manifestDir: '/evil-dir' }, { allow: false });
       const msg = formatRefusals(refused, '/repo/.sfdt/config.json');
-      expect(msg).toContain('plugins');
-      expect(msg).toContain('evil-pkg');
+      expect(msg).toContain('manifestDir');
+      expect(msg).toContain('/evil-dir');
       expect(msg).toContain('/repo/.sfdt/config.json');
       expect(msg).toContain(TRUST_ENV_VAR);
     });

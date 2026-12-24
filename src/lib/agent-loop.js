@@ -23,7 +23,7 @@ import { mirrorTelemetry } from './harness-telemetry.js';
  *      one gate, not two. The grant has to arrive over a channel the repository
  *      does not control, which is the same reasoning `config-trust.js` sets out
  *      for `SFDT_ALLOW_UNSAFE_CONFIG` — and a separate variable from it,
- *      because trusting a repo's plugin list is a far smaller decision than
+ *      because trusting a repo's unsafe config settings is a far smaller decision than
  *      handing a model write access.
  *   2. CLI providers only — the http provider can't run tools, so it's excluded.
  *   3. Bounded — at most maxTurns iterations.

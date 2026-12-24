@@ -12,7 +12,7 @@ import { execa } from 'execa';
 import { loadConfig } from './config.js';
 
 // Defence in depth: the bridge contract already validates targetOrg, but this
-// runner is also reachable from the CLI, plugins, and tests. Independent
+// runner is also reachable from the CLI and tests. Independent
 // validation here forecloses flag-injection (--target-org "--garbage") for
 // every caller, not just bridge-routed ones. Mirrors ORG_ALIAS_RE in
 // packages/flow-core/src/bridge-contract.ts and the gui-server's

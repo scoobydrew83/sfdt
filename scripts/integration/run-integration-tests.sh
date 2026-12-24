@@ -91,8 +91,6 @@ if [[ ! -f "$SYNTHETIC_SPARK_DIR/.sfdt/config.json" ]]; then
       },
       features: { ai: false, notifications: false, releaseManagement: true },
       ai: { provider: 'claude', model: '' },
-      plugins: [],
-      pluginOptions: { autoDiscover: false },
       mcp: { enabled: false },
       pullCache: { enabled: true, parallelism: 5, batchSize: 100, retrieveTimeoutSeconds: 360 },
       manifestLayout: 'flat',

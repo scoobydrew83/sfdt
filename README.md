@@ -47,7 +47,7 @@ manifest. Pairs with the SFDT Chrome extension and the [VS Code extension](https
 - **Scheduled org monitoring & backup** — `sfdt monitor --backup`, notification digests, and CI monitor templates
 - **CI/CD pipeline templates** for GitHub, GitLab, Azure, and Bitbucket (`sfdt ci init` — monitor, PR validation, approval-gated release, scratch-org CI; `sfdt ci doctor` checks that the stored CI secret still signs in; `sfdt ci describe --json` gives agents the pipeline rules), plus a published **GitHub Action** (`uses: scoobydrew83/sfdt@v0`); PR decoration (`sfdt pr comment`) and cross-org retrofit (`sfdt retrofit`)
 - **Multi-channel notifications** — Slack, MS Teams, Google Chat, email, webhook, and Grafana Loki, with optional AI executive-summary digests (`sfdt notify`)
-- **Plugin architecture** — extend sfdt with `sfdt-plugin-*` npm packages or local `.sfdt/plugins/` scripts, plus a **Salesforce CLI plugin** exposing every command as `sf sfdt <command>` (`sf plugins install @sfdt/plugin`)
+- **Salesforce CLI plugin** exposing every command as `sf sfdt <command>` (`sf plugins install @sfdt/plugin`)
 - Works with **any** Salesforce DX project — no project-specific values hardcoded
 
 For in-depth command walkthroughs and workflow examples, see [docs/USAGE.md](docs/USAGE.md).
@@ -158,8 +158,8 @@ By area:
 - **Org health** — `audit` and `monitor` check suites with multi-channel notifications,
   metadata backup, run history trending, and generated org documentation with ER diagrams.
 - **Platform** — the local web dashboard (`sfdt ui`), MCP server for agents, Chrome-extension
-  bridge + native messaging host management, feature kill-switch, environment doctor, shell
-  completion, and a plugin scaffold.
+  bridge + native messaging host management, feature kill-switch, environment doctor, and
+  shell completion.
 
 ## Configuration
 
@@ -199,8 +199,7 @@ Running `sfdt init` creates a `.sfdt/` directory in your project root:
     "apiKeyEnv": "",
     "headers": {},
     "timeoutMs": 300000
-  },
-  "plugins": []
+  }
 }
 ```
 
@@ -311,55 +310,6 @@ npm run build:gui
 ```
 
 The pre-built `gui/dist/` is included in the published npm package so end users don't need to build it.
-
-## Plugin Architecture
-
-> **Deprecated.** The sfdt plugin system (`sfdt plugin create`, `plugins` and `pluginOptions` in `.sfdt/config.json`) is deprecated and will be removed in a future release. It keeps working until then and prints a notice on stderr. Build an sf plugin instead: scaffold it with `sf dev generate plugin` (the first run installs `@salesforce/plugin-dev`) and install it for local use with `sf plugins link`. One real difference: sf plugins are installed per user, not per project, so every developer and every CI runner must install or link the plugin. `sf plugins install` asks for confirmation before it installs an unsigned plugin that is not on the sf allowlist, and an unanswered prompt cancels the install after 30 seconds, so CI should add the plugin to the allowlist before installing it with `sf plugins trust allowlist add --name <npm-package-name>`. That command writes `unsignedPluginAllowList.json` in the user's sf config directory: `$SF_CONFIG_DIR` if set, otherwise `$XDG_CONFIG_HOME/sf` if that is set, otherwise `~/.config/sf` on Linux and macOS or `%LOCALAPPDATA%\sf` on Windows. `sf plugins link` does no signature check. (Checked against Salesforce CLI 2.161.16.)
-
-Extend sfdt with custom subcommands by creating a plugin.
-
-### npm package plugin
-
-Create a package named `sfdt-plugin-<name>` and publish it to npm:
-
-```javascript
-// sfdt-plugin-my-thing/index.js
-export function register(program) {
-  program
-    .command('my-thing')
-    .description('My custom command')
-    .action(async () => {
-      console.log('Hello from my-thing!');
-    });
-}
-```
-
-Install it in your Salesforce project:
-
-```bash
-npm install --save-dev sfdt-plugin-my-thing
-```
-
-sfdt auto-discovers all `sfdt-plugin-*` packages in your project's `node_modules/` on startup — no config required.
-
-### Local plugin
-
-Drop a `.js` file in `.sfdt/plugins/`:
-
-```javascript
-// .sfdt/plugins/custom-deploy.js
-export function register(program) {
-  program.command('custom-deploy').action(async () => { ... });
-}
-```
-
-### Explicit plugin list
-
-List plugin package names in `config.plugins` to load them in a specific order:
-
-```json
-{ "plugins": ["sfdt-plugin-my-thing", "@myorg/sfdt-plugin-audit"] }
-```
 
 ## GitHub Action
 

@@ -61,10 +61,6 @@
       "enabled": false
     }
   },
-  "plugins": [],
-  "pluginOptions": {
-    "autoDiscover": false
-  },
   "mcp": {
     "parking": {
       "enabled": true,

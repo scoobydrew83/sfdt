@@ -4303,68 +4303,6 @@
       "source": "src/commands/mcp.js"
     },
     {
-      "id": "plugin",
-      "path": [
-        "plugin"
-      ],
-      "description": "Manage sfdt CLI plugins",
-      "aliases": [],
-      "hidden": false,
-      "arguments": [],
-      "options": [],
-      "subcommands": [
-        {
-          "id": "plugin create",
-          "path": [
-            "plugin",
-            "create"
-          ],
-          "description": "Scaffold a new sfdt CLI plugin project (deprecated: use `sf dev generate plugin`)",
-          "aliases": [],
-          "hidden": false,
-          "arguments": [
-            {
-              "name": "name",
-              "required": false,
-              "variadic": false,
-              "description": ""
-            }
-          ],
-          "options": [
-            {
-              "flags": "-d, --description <desc>",
-              "name": "description",
-              "required": false,
-              "default": null,
-              "description": "Plugin description"
-            },
-            {
-              "flags": "-a, --author <author>",
-              "name": "author",
-              "required": false,
-              "default": null,
-              "description": "Plugin author"
-            }
-          ],
-          "subcommands": []
-        }
-      ],
-      "mutating": true,
-      "requiresProject": true,
-      "requiresOrg": false,
-      "supportsJson": false,
-      "docsCategory": "platform-bridge",
-      "surfaces": {
-        "cli": true,
-        "sfPlugin": true,
-        "gui": false,
-        "vscode": true,
-        "chrome": false
-      },
-      "mcpTools": [],
-      "source": "src/commands/plugin.js"
-    },
-    {
       "id": "skills",
       "path": [
         "skills"

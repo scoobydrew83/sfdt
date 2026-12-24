@@ -40,7 +40,6 @@ import { registerExtensionCommand } from './commands/extension.js';
 import { registerFeatureFlagsCommand } from './commands/feature-flags.js';
 import { registerDoctorCommand } from './commands/doctor.js';
 import { registerMcpCommand } from './commands/mcp.js';
-import { registerPluginCommand } from './commands/plugin.js';
 import { registerSkillsCommand } from './commands/skills.js';
 import { registerCiCommand } from './commands/ci.js';
 import { registerPrCommand } from './commands/pr.js';
@@ -120,7 +119,6 @@ export function createCli() {
   registerFeatureFlagsCommand(program);
   registerDoctorCommand(program);
   registerMcpCommand(program);
-  registerPluginCommand(program);
   registerSkillsCommand(program);
   registerCiCommand(program);
   registerPrCommand(program);

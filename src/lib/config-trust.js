@@ -12,8 +12,6 @@
  * (sfdt-private#14). The rules below are grouped by what a value *does*, and
  * each group is driven by a set a new key joins in one line:
  *
- *   - **Code execution** — `plugins[]`, `pluginOptions.autoDiscover`:
- *     dynamically import()ed at CLI startup.
  *   - **Privilege** — `ai.agent.*`: grants the AI model write access to the
  *     checkout. No longer honoured from a config file at all (see below).
  *   - **Destination** — `ai.baseURL`, a notification channel's literal
@@ -28,8 +26,8 @@
  * crosses the trust boundary: load time. The GUI's own path-containment copy is
  * gone; both surfaces now call `isPathWithinRoot` from `safe-path.js`.
  *
- * **The opt-in cannot live in the config file.** An `allowPlugins: true` key
- * would be set by the same attacker who set `plugins[]`. Trust has to arrive
+ * **The opt-in cannot live in the config file.** An `allowUnsafeConfig: true`
+ * key would be set by the same attacker who set the unsafe value. Trust has to arrive
  * over a channel the repository does not control, so it is an environment
  * variable — which the project's own security review already treats as trusted
  * ("attackers are generally not able to modify them in a secure environment").
@@ -49,7 +47,7 @@ export const TRUST_ENV_VAR = 'SFDT_ALLOW_UNSAFE_CONFIG';
  * Environment variable that grants the write-capable agent loop, separately
  * from the blanket config opt-in above.
  *
- * Kept distinct from `TRUST_ENV_VAR` on purpose: trusting a repo's plugin list
+ * Kept distinct from `TRUST_ENV_VAR` on purpose: trusting a repo's settings
  * is a much smaller decision than handing a model `Edit` in your checkout, and
  * one should not imply the other. `agent-loop.js` reads this; nothing in
  * `.sfdt/config.json` can substitute for it.
@@ -183,31 +181,6 @@ export function findUnsafeConfigSettings(config, options = {}) {
   if (!config || typeof config !== 'object') return found;
   const projectRoot = options.projectRoot ?? config._projectRoot ?? process.cwd();
 
-  // ── Code execution ──────────────────────────────────────────────────────
-  if (Array.isArray(config.plugins) && config.plugins.some((p) => typeof p === 'string' && p.trim())) {
-    const names = config.plugins.filter((p) => typeof p === 'string' && p.trim()).map((p) => p.trim());
-    found.push({
-      path: 'plugins',
-      why: 'entries are dynamically imported at CLI startup, before any command runs',
-      detail: names.join(', '),
-    });
-  }
-
-  // `pluginOptions.autoDiscover` is the same primitive wearing a different hat:
-  // it makes the loader sweep the project's `node_modules/` for `sfdt-plugin-*`
-  // AND import every `.js`/`.mjs` in `.sfdt/plugins/`. Guarding `plugins[]`
-  // alone leaves both of those open to exactly the attack `plugins[]` was
-  // guarded against — a cloned repo can vendor `node_modules/sfdt-plugin-evil/`
-  // or drop a file in `.sfdt/plugins/` and flip this one boolean. Verified: both
-  // executed before this was added.
-  if (config.pluginOptions?.autoDiscover === true) {
-    found.push({
-      path: 'pluginOptions.autoDiscover',
-      why: 'imports every sfdt-plugin-* in node_modules/ and every file in .sfdt/plugins/ at CLI startup',
-      detail: 'true',
-    });
-  }
-
   // ── Privilege ───────────────────────────────────────────────────────────
   for (const key of PRIVILEGE_KEYS) {
     if (getAtPath(config, key.path) === true) {
@@ -286,7 +259,7 @@ export function findUnsafeConfigSettings(config, options = {}) {
 }
 
 /**
- * Strip repo-supplied settings that would execute code or exfiltrate secrets.
+ * Strip repo-supplied settings that escalate privilege, exfiltrate secrets or leave the project.
  *
  * Returns a shallow copy with only the offending paths removed — every other
  * key, including `ai.apiKeyEnv` and a channel's `webhookUrlEnv`, loads

@@ -15,7 +15,7 @@ This file is a map, not a manual (harness H-008). Read the doc that matches your
 ## Directory map
 
 ```
-bin/            CLI entry point (loads plugins, then parses args)
+bin/            CLI entry point (parses args)
 src/commands/   One thin file per command — logic lives elsewhere
 src/lib/        Shared libraries (config, output, AI, runners, notifier, run-history, agent-loop, …)
 scripts/        De-parameterized shell scripts driven by SFDT_ env vars (see docs/ENV-VARS.md)
@@ -40,7 +40,6 @@ docs/           The system of record — see pointer table below
 | Dev workflow: build/link, GUI testing, changing a public surface, path resolution, docs-site duty | `docs/DEVELOPMENT.md` |
 | Command usage and flags | `docs/USAGE.md` |
 | MCP server and tools | `docs/MCP.md` |
-| Plugin system | `docs/PLUGINS.md` |
 
 ## Invariants you will hit today (full text in golden-principles.md)
 

@@ -66,7 +66,6 @@ describe('createCli', () => {
       'ledger',
       'doctor',
       'mcp',
-      'plugin',
       'skills',
       'ci',
       'pr',

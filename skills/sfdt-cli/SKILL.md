@@ -88,7 +88,6 @@ User runs command → Load .sfdt/ config → Set SFDT_* env vars → Execute she
 | `sfdt ui` | Local web dashboard (port 7654) |
 | `sfdt mcp` | Manage the MCP server (for AI agents/IDEs) |
 | `sfdt skills export --target <t>` | Export these agent skills as per-skill folders (`agents`: `.agents/skills` + AGENTS.md; `claude`: `.claude/skills`) or an `npx skills` pack |
-| `sfdt plugin` | Manage sfdt CLI plugins |
 | `sfdt extension` / `sfdt feature-flags` | Chrome extension bridge + kill-switches |
 | `sfdt doctor [--extension]` | Diagnose the local sfdt install |
 | `sfdt ai` / `sfdt completion` / `sfdt update` | AI utilities, shell completion, self-update |

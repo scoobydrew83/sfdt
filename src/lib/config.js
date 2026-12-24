@@ -100,22 +100,59 @@ function formatAjvErrors(errors) {
 
 /**
  * Config keys that an earlier release read and this one does not. A committed
- * `.sfdt/config.json` may still carry them (older `sfdt init` wrote both), and
- * the schema rejects unknown keys, so they are dropped here before validation
- * instead of failing the load. Returns the dotted paths that were present.
+ * `.sfdt/config.json` may still carry them (older `sfdt init` wrote them), so
+ * they are dropped from the loaded config, before validation, instead of
+ * failing the load. The file itself is left as it is. Returns the dotted paths
+ * worth a warning: a key with `inUse` is dropped silently unless it asked for
+ * something, because `sfdt init` wrote empty plugin keys into every project.
  */
 const REMOVED_CONFIG_KEYS = [
   { path: 'mcp.enabled', parent: 'mcp', key: 'enabled' },
   { path: 'mcp.salesforce', parent: 'mcp', key: 'salesforce' },
+  // `inUse` is what the removed plugin loader counted as on.
+  {
+    path: 'plugins',
+    key: 'plugins',
+    inUse: (value) => Array.isArray(value) && value.some((p) => typeof p === 'string' && p.trim()),
+  },
+  { path: 'pluginOptions', key: 'pluginOptions', inUse: (value) => value?.autoDiscover === true },
 ];
+
+// Why each removed key is ignored, and what to use instead. One warning line per group.
+const REMOVED_KEY_NOTES = [
+  {
+    matches: (dotted) => dotted.startsWith('mcp.'),
+    note: 'which sfdt no longer reads (the bundled Salesforce MCP client was removed). The setting is ignored; delete it from the file.',
+  },
+  {
+    matches: (dotted) => dotted.startsWith('plugin'),
+    note:
+      'ignored because the sfdt plugin system was removed. Build an sf plugin instead ' +
+      '(`sf dev generate plugin`, then `sf plugins link`) and delete the plugin keys from the file.',
+  },
+];
+
+// One load can happen several times in a process (command, audit logger, dashboard).
+const warnedRemovedKeys = new Set();
+
+function warnRemovedKeys(configPath, dropped) {
+  for (const { matches, note } of REMOVED_KEY_NOTES) {
+    const keys = dropped.filter(matches);
+    if (keys.length === 0) continue;
+    const message = `Warning: ${configPath} sets ${keys.join(', ')}, ${note}`;
+    if (warnedRemovedKeys.has(message)) continue;
+    warnedRemovedKeys.add(message);
+    console.warn(message);
+  }
+}
 
 export function dropRemovedConfigKeys(config) {
   const dropped = [];
-  for (const { path: dotted, parent, key } of REMOVED_CONFIG_KEYS) {
-    const holder = config?.[parent];
+  for (const { path: dotted, parent, key, inUse } of REMOVED_CONFIG_KEYS) {
+    const holder = parent ? config?.[parent] : config;
     if (holder && typeof holder === 'object' && key in holder) {
+      if (!inUse || inUse(holder[key])) dropped.push(dotted);
       delete holder[key];
-      dropped.push(dotted);
     }
   }
   return dropped;
@@ -169,13 +206,7 @@ export async function loadConfig(startDir) {
     );
   }
 
-  const dropped = dropRemovedConfigKeys(config);
-  if (dropped.length > 0) {
-    console.warn(
-      `Warning: ${configPath} sets ${dropped.join(', ')}, which sfdt no longer reads ` +
-        `(the bundled Salesforce MCP client was removed). The setting is ignored; delete it from the file.`,
-    );
-  }
+  warnRemovedKeys(configPath, dropRemovedConfigKeys(config));
 
   validateConfig(config);
 
@@ -242,9 +273,8 @@ export async function loadConfig(startDir) {
   merged.changelogDir = merged.changelogDir || 'changelogs';
 
   // `.sfdt/config.json` is committed and therefore arrives with whatever repo
-  // was cloned. Strip the keys that would execute code or choose where secrets
-  // get sent before any consumer — including the plugin loader in bin/sfdt.js,
-  // which runs before command parsing — can act on them. See config-trust.js.
+  // was cloned. Strip the keys that are not safe to take from it before any
+  // consumer can act on them. See config-trust.js for the list.
   const { config: safe, refused } = sanitizeUntrustedConfig(merged);
   if (refused.length > 0) {
     console.warn(formatRefusals(refused, configPath));

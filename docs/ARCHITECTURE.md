@@ -1,8 +1,8 @@
 # SFDT Architecture
 
-> For end-user command walkthroughs see [USAGE.md](USAGE.md); for the plugin API see
-> [PLUGINS.md](PLUGINS.md); for the MCP server see [MCP.md](MCP.md). This document is for
-> contributors: how the pieces fit, why they fit that way, and what to touch when you add things.
+> For end-user command walkthroughs see [USAGE.md](USAGE.md); for the MCP server see
+> [MCP.md](MCP.md). This document is for contributors: how the pieces fit, why they fit that way,
+> and what to touch when you add things.
 
 ## 1. System context
 
@@ -69,17 +69,11 @@ agreement.
 bin/sfdt.js
   → createCli()                 src/cli.js — builds the Commander program, registers every
                                 src/commands/*.js module (one register function per command)
-  → loadPlugins(program)        src/lib/plugin-loader.js — BEFORE parseAsync, so plugin
-                                commands appear in --help and completion
   → program.parseAsync(argv)
         → command module action
               → src/lib/*.js runner (native Node), or
               → runScript() via src/lib/script-runner.js (shell script)
 ```
-
-Plugins load from three sources: `config.plugins[]` package names, any `sfdt-plugin-*` package
-in the project's `node_modules/`, and local `.sfdt/plugins/*.js` files. Each exports
-`register(program)`.
 
 **The SFDT_ env-var contract.** Shell scripts take *no positional configuration*. Before
 spawning a script with execa (`stdio: 'inherit'` for full TTY passthrough), `script-runner.js`'s
@@ -423,10 +417,10 @@ Publishing is **CI-first** (`.github/workflows/ci.yml`); humans merge, CI ships:
 | Native host | **Read-only** — mutating kinds and `ai` are `nativeHost: false` in the contract; project access only via the explicit install-host pointer file |
 | GitHub Action | `args-json` input is spawned **with no shell** (a JSON argv array); the legacy `command` string is restricted to shell-neutral characters unless `allow-shell-command: true` is explicitly set |
 | MCP | Every mutating tool requires `confirmExecution: true`; enforced by tests, not convention. Path-shaped arguments (`file`, `manifest`, data-set `set`) are contained by `src/lib/safe-path.js` — the model supplies them, so the confirm gate is not the control |
-| `.sfdt/config.json` | **Untrusted input.** `sfdt init` gitignores only `*.local.json`, so `config.json` is committed and arrives with whatever repo was cloned. `loadConfig()` refuses settings **by capability, not by key name** — the first version enumerated five keys, so every new path-, URL- or privilege-shaped key shipped unguarded until someone remembered it. The classes: **code execution** (`plugins[]`, `pluginOptions.autoDiscover`), **privilege** (`ai.agent.enabled`/`allowWrite`), **destination** (non-loopback `ai.baseURL`; a channel's literal `webhookUrl`/`url`, `*Env` forms still allowed), **path** (every key in `PROJECT_PATH_CONFIG_KEYS`, contained to the project root by `isPathWithinRoot`). All overridable by `SFDT_ALLOW_UNSAFE_CONFIG=1`. Note `autoDiscover` is guarded for the same reason as `plugins[]`, not as a lesser sibling: it imports every `sfdt-plugin-*` in the project's `node_modules/` **and** every file in `.sfdt/plugins/`, so guarding only `plugins[]` would leave two equivalent paths open. The opt-in is an env var **by necessity**: an in-config flag would be set by the same attacker. See `src/lib/config-trust.js` |
+| `.sfdt/config.json` | **Untrusted input.** `sfdt init` gitignores only `*.local.json`, so `config.json` is committed and arrives with whatever repo was cloned. `loadConfig()` refuses settings **by capability, not by key name** — the first version enumerated five keys, so every new path-, URL- or privilege-shaped key shipped unguarded until someone remembered it. The classes: **privilege** (`ai.agent.enabled`/`allowWrite`), **destination** (non-loopback `ai.baseURL`; a channel's literal `webhookUrl`/`url`, `*Env` forms still allowed), **path** (every key in `PROJECT_PATH_CONFIG_KEYS`, contained to the project root by `isPathWithinRoot`). All overridable by `SFDT_ALLOW_UNSAFE_CONFIG=1`. The opt-in is an env var **by necessity**: an in-config flag would be set by the same attacker. See `src/lib/config-trust.js` |
 | `.sfdt/prompts.json` | **Untrusted input, same reasoning.** It is not inert data — it is the instruction text handed to an AI provider, including the write-capable auto-fix loop, and it ships with the clone. `getPrompt()` ignores repo-supplied overrides unless `SFDT_ALLOW_UNSAFE_CONFIG=1` and says once what it ignored. Free-form instruction text has no safe subset, so the choice is the whole file or none of it; the dashboard's prompt editor reads and writes the raw file either way, since filtering the read side would make a save drop the user's other overrides. `sfdt init` recommends gitignoring it |
 | Secrets | Config stores env-var **names**, never values (`ai.apiKeyEnv`, `webhookUrlEnv`, `headersEnv`, SMTP `*Env`); AI payloads pass through `redactSensitiveData`. Note the name alone is a primitive: whoever controls the config picks *which* var is read, so the guard above removes the attacker-chosen **destination** rather than the name |
-| AI subprocesses | CLI providers run in read-only sandboxes; the write-capable agent loop is granted **only** by `SFDT_ALLOW_AI_WRITE=1` in the operator's environment and is dry-run-verified per turn. It used to be gated on `ai.agent.enabled` + `ai.agent.allowWrite`, both read from the committed config file — two booleans an attacker sets in one edit are one gate, not two, and "double-opt-in" was never true of them. The variable is separate from `SFDT_ALLOW_UNSAFE_CONFIG` on purpose: trusting a repo's plugin list should not imply handing a model `Edit`. The sandbox is gated on `allowedTools` **existing**, not on it being non-empty — `[]` means "no tools", the most restrictive request, and must not read as "unrestricted" |
+| AI subprocesses | CLI providers run in read-only sandboxes; the write-capable agent loop is granted **only** by `SFDT_ALLOW_AI_WRITE=1` in the operator's environment and is dry-run-verified per turn. It used to be gated on `ai.agent.enabled` + `ai.agent.allowWrite`, both read from the committed config file — two booleans an attacker sets in one edit are one gate, not two, and "double-opt-in" was never true of them. The variable is separate from `SFDT_ALLOW_UNSAFE_CONFIG` on purpose: trusting a repo's unsafe config settings should not imply handing a model `Edit`. The sandbox is gated on `allowedTools` **existing**, not on it being non-empty — `[]` means "no tools", the most restrictive request, and must not read as "unrestricted" |
 
 ## 19. "Adding a ..." recipes
 

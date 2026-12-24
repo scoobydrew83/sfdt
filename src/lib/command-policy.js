@@ -506,15 +506,6 @@ export const COMMAND_POLICY = {
     surfaces: { gui: false, vscode: true, chrome: false },
     mcpTools: {},
   },
-  plugin: {
-    mutating: true, // scaffolds plugin files
-    requiresProject: true,
-    requiresOrg: false,
-    supportsJson: false,
-    docsCategory: 'platform-bridge',
-    surfaces: { gui: false, vscode: true, chrome: false },
-    mcpTools: {},
-  },
   skills: {
     mutating: true, // writes exported skill files
     requiresProject: false,

@@ -1542,16 +1542,6 @@
       "group": null
     },
     {
-      "id": "plugin-create",
-      "label": "Create Plugin",
-      "detail": "Scaffold a new sfdt CLI plugin — append a name",
-      "args": [
-        "plugin",
-        "create"
-      ],
-      "group": null
-    },
-    {
       "id": "update",
       "label": "Check for Updates",
       "detail": "Check for a newer sfdt CLI",

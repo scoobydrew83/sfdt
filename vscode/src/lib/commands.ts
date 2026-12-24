@@ -331,7 +331,6 @@ export const COMMAND_GROUPS: CommandGroup[] = [
           { id: 'skills-pack', label: 'Export → npx-skills pack', detail: 'Emit an `npx skills add`-compatible pack', args: ['skills', 'export', '--target', 'pack'], noOrg: true },
         ],
       },
-      { id: 'plugin-create', label: 'Create Plugin', detail: 'Scaffold a new sfdt CLI plugin — append a name', args: ['plugin', 'create'], argsIncomplete: true, noOrg: true, icon: 'plug' },
       { id: 'update', label: 'Check for Updates', detail: 'Check for a newer sfdt CLI', args: ['update'], icon: 'sync' },
     ],
   },

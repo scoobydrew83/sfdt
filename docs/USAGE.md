@@ -1255,7 +1255,7 @@ source <(sfdt completion zsh)                               # ~/.zshrc, after co
 sfdt completion fish > ~/.config/fish/completions/sfdt.fish
 ```
 
-The script is generated from sfdt's own command tree, the same tree `generated/commands.json` is written from, so it completes every command, every subcommand at any depth (`sfdt apex trace start`) and every flag of the command you are on, including commands a plugin added. It is a snapshot: after upgrading sfdt or adding a plugin, regenerate it (the `source <(...)` form does this on every new shell).
+The script is generated from sfdt's own command tree, the same tree `generated/commands.json` is written from, so it completes every command, every subcommand at any depth (`sfdt apex trace start`) and every flag of the command you are on. It is a snapshot: after upgrading sfdt, regenerate it (the `source <(...)` form does this on every new shell).
 
 ---
 

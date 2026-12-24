@@ -27,7 +27,7 @@ import { loadConfig } from './config.js';
 const DEVELOPER_NAME_RE = /^[A-Za-z][A-Za-z0-9_]*$/;
 
 // Defence in depth: the bridge contract already validates targetOrg, but this
-// runner is also reachable from the CLI, plugins, and tests. Mirrors
+// runner is also reachable from the CLI and tests. Mirrors
 // ORG_ALIAS_RE in packages/flow-core/src/bridge-contract.ts.
 const ORG_ALIAS_RE = /^[A-Za-z0-9@][A-Za-z0-9_.\-@]*$/;
 const ORG_ALIAS_MAX_LEN = 80;

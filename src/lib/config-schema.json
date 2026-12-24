@@ -20,7 +20,6 @@
         "testClasses": { "type": "array", "items": { "type": "string" } }
       }
     },
-    "plugins": { "type": "array", "items": { "type": "string" } },
     "features": {
       "type": "object",
       "additionalProperties": { "type": "boolean" }
@@ -149,13 +148,6 @@
             "failOn": { "type": "array", "items": { "type": "string", "minLength": 1 } }
           }
         }
-      }
-    },
-    "pluginOptions": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "autoDiscover": { "type": "boolean" }
       }
     },
     "pullCache": {

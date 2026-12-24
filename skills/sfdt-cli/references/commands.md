@@ -448,7 +448,6 @@ Compact reference for the rest of the CLI. Run `sfdt <command> --help` for the f
 | `sfdt ui` | Local Express dashboard on port 7654 (requires the pre-built `gui/dist/`) |
 | `sfdt mcp` | Manage the MCP server exposing sfdt tools to AI agents/IDEs |
 | `sfdt skills export --target agents\|claude\|pack [--out <dir>]` | Export the bundled agent skills, plus one generated skill per sfdt MCP toolset, as per-skill folders (`agents`: `.agents/skills/` + an `AGENTS.md` block + `llms.txt`; `claude`: `.claude/skills/`) or an `npx skills`-compatible pack. `cursor`, `codex` and `windsurf` are deprecated aliases of `agents` |
-| `sfdt plugin` | Manage sfdt CLI plugins (`sfdt-plugin-*` packages, `.sfdt/plugins/*.js`) |
 | `sfdt extension` / `sfdt feature-flags` | Chrome extension native-messaging bridge; extension kill-switches |
 | `sfdt doctor [--extension]` | Diagnose the local install (Node, sf CLI, config, bridge stack) |
 | `sfdt ai` | AI utilities (provider status, prompt management) |

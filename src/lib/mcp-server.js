@@ -1205,7 +1205,7 @@ export class SfdtMcpServer {
    * the operator reads as "query the current project" could name a *different*
    * checkout and run against that project's authenticated org, while the tool
    * list still presented it as read-only. With `SFDT_ALLOW_UNSAFE_CONFIG=1`
-   * exported it also reached the other project's plugin `import()`.
+   * exported it also applied that project's otherwise refused settings.
    *
    * The distinction that makes a default safe here is **how the server was
    * launched**, not what the argument says:

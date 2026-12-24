@@ -41,12 +41,6 @@ const SECTIONS = [
       { key: 'ai.model',    label: 'Model',    type: 'text' },
     ],
   },
-  {
-    title: 'Plugins',
-    fields: [
-      { key: 'pluginOptions.autoDiscover', label: 'Auto-discover Plugins', type: 'boolean' },
-    ],
-  },
 ];
 
 function getNestedValue(obj, key) {
@@ -54,10 +48,9 @@ function getNestedValue(obj, key) {
 }
 
 // Mirror of the server's BLOCKED_CONFIG_KEY_PREFIXES (gui-server). These keys
-// are rejected by PATCH /api/config (org hijack / disabling safety checks /
-// code execution), so we render them read-only with a reason instead of letting
+// are rejected by PATCH /api/config (org hijack), so we render them read-only with a reason instead of letting
 // a save fail with an opaque error.
-const PROTECTED_PREFIXES = ['defaultOrg', 'plugins'];
+const PROTECTED_PREFIXES = ['defaultOrg'];
 
 function isProtectedKey(dotKey) {
   return PROTECTED_PREFIXES.some((p) => dotKey === p || dotKey.startsWith(`${p}.`));
