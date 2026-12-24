@@ -9,14 +9,23 @@ on:
       - '.github/workflows/extension.yml'
   pull_request:
     branches: [main, develop]
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - 'extension/**'
       - 'packages/flow-core/**'
       - '.github/workflows/extension.yml'
   workflow_dispatch:
 
+# A new push to a pull request cancels the run of the push before it. Every other
+# run (main, develop, schedule, manual) has a group of its own, so nothing that
+# can publish is ever cancelled.
+concurrency:
+  group: extension-ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   build:
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     permissions:
       contents: read

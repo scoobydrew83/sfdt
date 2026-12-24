@@ -5,16 +5,25 @@ on:
     branches: [main, develop]
   pull_request:
     branches: [main, develop]
+    # Drafts are skipped by the jobs below; ready_for_review starts their run.
+    types: [opened, synchronize, reopened, ready_for_review]
   schedule:
     - cron: '0 2 * * *'    # 2am UTC nightly
   workflow_dispatch: {}    # manual on-demand integration smoke
+
+# A new push to a pull request cancels the run of the push before it. Every other
+# run (main, develop, schedule, manual) has a group of its own, so nothing that
+# can publish is ever cancelled.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test:
     # develop is pushed to more than one remote, so a push-triggered run would
     # grade the same commit twice. This repo owns push (develop/main); elsewhere
     # the suite runs on pull_request only.
-    if: github.event_name != 'push' || github.repository == 'scoobydrew83/sfdt'
+    if: (github.event_name != 'push' || github.repository == 'scoobydrew83/sfdt') && github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -71,7 +80,7 @@ jobs:
 
   gui-build:
     # Same push/pull_request split as `test` above.
-    if: github.event_name != 'push' || github.repository == 'scoobydrew83/sfdt'
+    if: (github.event_name != 'push' || github.repository == 'scoobydrew83/sfdt') && github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     permissions:
       contents: read
