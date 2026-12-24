@@ -308,6 +308,69 @@ describe('runCiInit (write)', () => {
   });
 });
 
+describe('generateCi — agent-test type', () => {
+  const agentOpts = { type: 'agent-test', org: 'uat', agent: 'Support_Agent', agentVersion: '3', spec: 'Support_Agent_Test' };
+
+  it.each(PROVIDERS)('G11: %s renders an agent test gate: JWT login, sf agent activate, then the graded gate', async (provider) => {
+    const r = await generateCi({ provider, ...agentOpts });
+    expect(r.type).toBe('agent-test');
+    expect(r.auth).toBe('jwt');
+    const body = stripComments(r.content);
+    const login = body.indexOf('sf org login jwt');
+    const activate = body.indexOf('sf agent activate --api-name Support_Agent --version 3 --target-org uat --json');
+    const gate = body.search(/agent-test --spec Support_Agent_Test --org uat --wait 30 --resume-attempts 2 --threshold 100 --reruns 2 --junit /);
+    expect(login).toBeGreaterThan(-1);
+    expect(activate).toBeGreaterThan(login);
+    expect(gate).toBeGreaterThan(activate);
+    expect(r.content).not.toMatch(/\{\{\w+\}\}/);
+    expect(() => yaml.load(r.content)).not.toThrow();
+  });
+
+  it('G11: hands the JUnit results to each provider and serializes runs where the provider can', async () => {
+    const gh = await generateCi({ provider: 'github', ...agentOpts });
+    expect(gh.content).toContain('uses: actions/upload-artifact@v4');
+    expect(gh.content).toContain('group: sfdt-agent-test-uat');
+    expect(gh.content).toContain('--pr-comment');
+    const gl = yaml.load((await generateCi({ provider: 'gitlab', ...agentOpts })).content);
+    expect(gl['sfdt-agent-test'].artifacts.reports.junit).toBe('agent-test-results/*.xml');
+    expect(gl['sfdt-agent-test'].resource_group).toBe('sfdt-agent-test-uat');
+    const az = await generateCi({ provider: 'azure', ...agentOpts });
+    expect(az.content).toContain('task: PublishTestResults@2');
+    const bb = await generateCi({ provider: 'bitbucket', ...agentOpts });
+    expect(bb.content).toContain('--junit test-results/agent-test');
+  });
+
+  it('G11: the GitHub pipeline keeps waiting runs in the queue instead of cancelling them', async () => {
+    // By default GitHub cancels the pending run of a concurrency group when a new one arrives.
+    // `queue: max` keeps up to 100 waiting; GitHub refuses it with `cancel-in-progress: true`.
+    const gh = yaml.load((await generateCi({ provider: 'github', ...agentOpts })).content);
+    expect(gh.concurrency).toEqual({ group: 'sfdt-agent-test-uat', queue: 'max', 'cancel-in-progress': false });
+  });
+
+  it('G11: honours --auth sfdx-url and config ci.authMethod over the JWT default', async () => {
+    expect((await generateCi({ provider: 'github', ...agentOpts, auth: 'sfdx-url' })).content).toContain('sf org login sfdx-url');
+    loadConfig.mockResolvedValue({ defaultOrg: 'uat', ci: { authMethod: 'sfdx-url' } });
+    expect((await generateCi({ provider: 'gitlab', ...agentOpts })).auth).toBe('sfdx-url');
+  });
+
+  it('G11: leaves visible placeholders when the agent, version or test are not given', async () => {
+    const r = await generateCi({ provider: 'github', type: 'agent-test', org: 'uat' });
+    expect(r.missing).toEqual(['--agent', '--agent-version', '--spec']);
+    expect(r.content).toContain('--api-name YOUR_AGENT_API_NAME --version YOUR_AGENT_VERSION');
+    expect(r.content).toContain('--spec YOUR_AGENT_TEST_API_NAME');
+  });
+
+  it('G11: refuses an agent, version or test name that is not a Salesforce API name', async () => {
+    await expect(generateCi({ provider: 'github', ...agentOpts, agent: 'a$(id)' })).rejects.toThrow(/"agent" is not an API name/);
+    await expect(generateCi({ provider: 'github', ...agentOpts, spec: 'x y' })).rejects.toThrow(/"spec" is not an API name/);
+    await expect(generateCi({ provider: 'github', ...agentOpts, agentVersion: '1;rm' })).rejects.toThrow(/"agentVersion" is not a version number/);
+  });
+
+  it('G11: is not offered with the action runner (it drives sf agent activate itself)', async () => {
+    await expect(generateCi({ provider: 'github', ...agentOpts, runner: 'action' })).rejects.toThrow('supports types');
+  });
+});
+
 describe('generateCi — JWT default and the auth URL rotation warning', () => {
   it('U068: defaults to JWT when neither --auth nor ci.authMethod is set', async () => {
     loadConfig.mockResolvedValue({ defaultOrg: 'devhub' });

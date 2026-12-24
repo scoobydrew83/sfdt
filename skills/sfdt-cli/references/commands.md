@@ -438,7 +438,7 @@ Compact reference for the rest of the CLI. Run `sfdt <command> --help` for the f
 | `sfdt pr comment [--type audit\|monitor] [--body\|--file]` | Post the latest snapshot (or arbitrary content) as a PR comment via `gh` |
 | `sfdt pr-description` (alias `pr-desc`) | Generate a PR description or Slack message from deployment changes |
 | `sfdt retrofit --source <a> --target <b> [--execute]` | Retrieve a configured metadata set from source org → commit → smart-deploy to target (validate-only unless `--execute`) |
-| `sfdt agent-test [--notify]` | Run an Agentforce agent test (`sf agent test run`) as a CI gate with pass/fail exit code |
+| `sfdt agent-test --spec <apiName> [--test-runner agentforce-studio\|testing-center] [--org] [--wait <min>] [--threshold <pct>] [--scorer-threshold <type=pct>] [--resume-attempts <n>] [--reruns <n>] [--junit <dir>] [--notify] [--pr-comment]` | Run an Agentforce agent test (`sf agent test run`) as a CI gate: graded from the parsed result, exits non-zero unless the pass rate (default 100%) and every scorer threshold are met. `--resume-attempts` picks up a run still going after `--wait`; `--reruns` re-runs a failing test and passes a failed case only on a majority of runs |
 | `sfdt explain [file]` | AI analysis of a deployment error log |
 
 ### Tooling & meta

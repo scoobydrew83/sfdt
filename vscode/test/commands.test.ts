@@ -68,6 +68,14 @@ describe('COMMAND_GROUPS', () => {
     }
   });
 
+  it('G11: offers the agent test gate pipeline for every provider, asking for the agent and test', () => {
+    for (const provider of ['github', 'gitlab', 'azure', 'bitbucket']) {
+      const entry = findCommand(`ci-init-${provider}-agent-test`);
+      expect(entry?.args).toEqual(['ci', 'init', '--provider', provider, '--type', 'agent-test']);
+      expect(entry?.argsIncomplete).toBe(true);
+    }
+  });
+
   it('surfaces the LWC test runner without an org flag', () => {
     const lwc = findCommand('test-lwc');
     expect(lwc?.args).toEqual(['test', '--lwc']);

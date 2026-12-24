@@ -439,8 +439,8 @@
         "U086: npx vitest run -t \"U086:\" (for a test that lives in a workspace: npm run test -w <workspace> -- -t \"U086:\") runs at least one test and passes",
         "G11: npx vitest run -t \"G11:\" (for a test that lives in a workspace: npm run test -w <workspace> -- -t \"G11:\") runs at least one test and passes"
       ],
-      "passes": false,
-      "evidence": ""
+      "passes": true,
+      "evidence": "2026-12-24, branch claude/build-x10-agent-test-gate, verified at 598e193 (round 4): U084 4 tests pass; U085 9 tests pass (5 root, 3 VS Code, 1 dashboard); U086 8 tests pass; G11 63 tests pass (62 root, 1 VS Code). Live in an Agentforce scratch org (API 68.0): Testing Center runs graded correctly, passing and failing, with JUnit, re-runs, scorer threshold and resume; sf agent activate works twice in a row. An Agentforce Studio run could not be started in a scratch org; its grading rests on fixtures built from the CLI sources."
     },
     {
       "id": "F-X11",

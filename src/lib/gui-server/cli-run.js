@@ -21,6 +21,7 @@
 // Data-set names become a path segment under the data dir; the charset check
 // is shared with the MCP surface so the two cannot drift apart.
 import { SET_RE } from '../safe-path.js';
+import { TEST_RUNNERS } from '../agent-test.js';
 
 // Mirrors the ORG_ALIAS_RE used by the sibling gui-server routes (session
 // org, compare, pull): first char alphanumeric or '@' so a flag-style value
@@ -28,7 +29,7 @@ import { SET_RE } from '../safe-path.js';
 const ORG_RE = /^[A-Za-z0-9@][A-Za-z0-9_.\-@]*$/;
 
 
-// AiEvaluationDefinition API name (agent-test spec) — a Salesforce DeveloperName.
+// Agent test API name (AiTestingDefinition or AiEvaluationDefinition) — a Salesforce DeveloperName.
 const DEV_NAME_RE = /^[A-Za-z][A-Za-z0-9_]*$/;
 
 // Comma-separated metadata type list for retrofit (e.g. "CustomObject,Flow").
@@ -129,13 +130,19 @@ export function buildCliRunArgv(command, body = {}, fallbackOrg = '') {
       return { argv: ['docs', 'generate'], mutating: true };
 
     case 'agent-test': {
-      // Runs an Agentforce agent test (AiEvaluationDefinition) as a gate. Not
-      // metadata-mutating; pass/fail is the CLI exit code.
+      // Runs an Agentforce agent test (AiTestingDefinition or
+      // AiEvaluationDefinition) as a gate. Not metadata-mutating.
       const spec = body.spec;
-      if (typeof spec !== 'string' || !DEV_NAME_RE.test(spec)) return err('Invalid agent test spec (AiEvaluationDefinition API name)');
+      if (typeof spec !== 'string' || !DEV_NAME_RE.test(spec)) return err('Invalid agent test spec (AiTestingDefinition or AiEvaluationDefinition API name)');
+      const runner = body.testRunner;
+      let runnerArgs = [];
+      if (runner !== undefined && runner !== null && runner !== '') {
+        if (!TEST_RUNNERS.includes(runner)) return err(`Invalid agent test runner (one of: ${TEST_RUNNERS.join(', ')})`);
+        runnerArgs = ['--test-runner', runner];
+      }
       const org = orgArgs();
       if (org === null) return err('Invalid targetOrg');
-      return { argv: ['agent-test', '--spec', spec, ...org], mutating: false };
+      return { argv: ['agent-test', '--spec', spec, ...runnerArgs, ...org], mutating: false };
     }
 
     case 'retrofit': {

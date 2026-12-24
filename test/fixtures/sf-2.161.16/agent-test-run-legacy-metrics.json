@@ -1,0 +1,217 @@
+{
+  "status": 0,
+  "result": {
+    "status": "COMPLETED",
+    "startTime": "2026-01-01T00:00:00.000Z",
+    "endTime": "2026-01-01T00:00:10.000Z",
+    "subjectName": "Example_Agent",
+    "testCases": [
+      {
+        "status": "COMPLETED",
+        "startTime": "2026-01-01T00:00:00.000Z",
+        "endTime": "2026-01-01T00:00:03.000Z",
+        "inputs": {
+          "utterance": "Example question 1"
+        },
+        "generatedData": {
+          "actionsSequence": "['Example_Action']",
+          "invokedActions": "[]",
+          "sessionId": "SESSION_ID_PLACEHOLDER_1",
+          "outcome": "Example outcome",
+          "topic": "Example_Topic"
+        },
+        "testResults": [
+          {
+            "name": "topic_assertion",
+            "actualValue": "Example_Topic",
+            "expectedValue": "Example_Topic",
+            "score": 1,
+            "result": "PASS",
+            "metricLabel": "Accuracy",
+            "metricExplainability": "Example explanation for topic_assertion",
+            "status": "COMPLETED",
+            "startTime": "2026-01-01T00:00:01.000Z",
+            "endTime": "2026-01-01T00:00:02.000Z"
+          },
+          {
+            "name": "actions_assertion",
+            "actualValue": "['Example_Action']",
+            "expectedValue": "['Example_Action']",
+            "score": 1,
+            "result": "PASS",
+            "metricLabel": "Accuracy",
+            "metricExplainability": "Example explanation for actions_assertion",
+            "status": "COMPLETED",
+            "startTime": "2026-01-01T00:00:01.000Z",
+            "endTime": "2026-01-01T00:00:02.000Z"
+          },
+          {
+            "name": "output_validation",
+            "actualValue": "Example outcome",
+            "expectedValue": "Example outcome",
+            "score": 1,
+            "result": "PASS",
+            "metricLabel": "Accuracy",
+            "metricExplainability": "Example explanation for output_validation",
+            "status": "COMPLETED",
+            "startTime": "2026-01-01T00:00:01.000Z",
+            "endTime": "2026-01-01T00:00:02.000Z"
+          },
+          {
+            "name": "completeness",
+            "actualValue": "",
+            "expectedValue": "",
+            "score": 0.9,
+            "result": "PASS",
+            "metricLabel": "Accuracy",
+            "metricExplainability": "Example explanation for completeness",
+            "status": "COMPLETED",
+            "startTime": "2026-01-01T00:00:01.000Z",
+            "endTime": "2026-01-01T00:00:02.000Z"
+          },
+          {
+            "name": "coherence",
+            "actualValue": "",
+            "expectedValue": "",
+            "score": 0.9,
+            "result": "PASS",
+            "metricLabel": "Accuracy",
+            "metricExplainability": "Example explanation for coherence",
+            "status": "COMPLETED",
+            "startTime": "2026-01-01T00:00:01.000Z",
+            "endTime": "2026-01-01T00:00:02.000Z"
+          },
+          {
+            "name": "conciseness",
+            "actualValue": "",
+            "expectedValue": "",
+            "score": 0.9,
+            "result": "PASS",
+            "metricLabel": "Accuracy",
+            "metricExplainability": "Example explanation for conciseness",
+            "status": "COMPLETED",
+            "startTime": "2026-01-01T00:00:01.000Z",
+            "endTime": "2026-01-01T00:00:02.000Z"
+          },
+          {
+            "name": "output_latency_milliseconds",
+            "actualValue": "",
+            "expectedValue": "",
+            "score": 1200,
+            "result": null,
+            "metricLabel": "Accuracy",
+            "metricExplainability": "Example explanation for output_latency_milliseconds",
+            "status": "COMPLETED",
+            "startTime": "2026-01-01T00:00:01.000Z",
+            "endTime": "2026-01-01T00:00:02.000Z"
+          }
+        ],
+        "testNumber": 1
+      },
+      {
+        "status": "COMPLETED",
+        "startTime": "2026-01-01T00:00:00.000Z",
+        "endTime": "2026-01-01T00:00:03.000Z",
+        "inputs": {
+          "utterance": "Example question 2"
+        },
+        "generatedData": {
+          "actionsSequence": "['Example_Action']",
+          "invokedActions": "[]",
+          "sessionId": "SESSION_ID_PLACEHOLDER_2",
+          "outcome": "Example outcome",
+          "topic": "Example_Topic"
+        },
+        "testResults": [
+          {
+            "name": "topic_assertion",
+            "actualValue": "Example_Topic",
+            "expectedValue": "Example_Topic",
+            "score": 1,
+            "result": "PASS",
+            "metricLabel": "Accuracy",
+            "metricExplainability": "Example explanation for topic_assertion",
+            "status": "COMPLETED",
+            "startTime": "2026-01-01T00:00:01.000Z",
+            "endTime": "2026-01-01T00:00:02.000Z"
+          },
+          {
+            "name": "actions_assertion",
+            "actualValue": "['Example_Action']",
+            "expectedValue": "['Example_Action']",
+            "score": 1,
+            "result": "PASS",
+            "metricLabel": "Accuracy",
+            "metricExplainability": "Example explanation for actions_assertion",
+            "status": "COMPLETED",
+            "startTime": "2026-01-01T00:00:01.000Z",
+            "endTime": "2026-01-01T00:00:02.000Z"
+          },
+          {
+            "name": "output_validation",
+            "actualValue": "Example outcome",
+            "expectedValue": "Example outcome",
+            "score": 1,
+            "result": "PASS",
+            "metricLabel": "Accuracy",
+            "metricExplainability": "Example explanation for output_validation",
+            "status": "COMPLETED",
+            "startTime": "2026-01-01T00:00:01.000Z",
+            "endTime": "2026-01-01T00:00:02.000Z"
+          },
+          {
+            "name": "completeness",
+            "actualValue": "",
+            "expectedValue": "",
+            "score": 0.9,
+            "result": "PASS",
+            "metricLabel": "Accuracy",
+            "metricExplainability": "Example explanation for completeness",
+            "status": "COMPLETED",
+            "startTime": "2026-01-01T00:00:01.000Z",
+            "endTime": "2026-01-01T00:00:02.000Z"
+          },
+          {
+            "name": "coherence",
+            "actualValue": "",
+            "expectedValue": "",
+            "score": 0.9,
+            "result": "PASS",
+            "metricLabel": "Accuracy",
+            "metricExplainability": "Example explanation for coherence",
+            "status": "COMPLETED",
+            "startTime": "2026-01-01T00:00:01.000Z",
+            "endTime": "2026-01-01T00:00:02.000Z"
+          },
+          {
+            "name": "conciseness",
+            "actualValue": "",
+            "expectedValue": "",
+            "score": 0.9,
+            "result": "PASS",
+            "metricLabel": "Accuracy",
+            "metricExplainability": "Example explanation for conciseness",
+            "status": "COMPLETED",
+            "startTime": "2026-01-01T00:00:01.000Z",
+            "endTime": "2026-01-01T00:00:02.000Z"
+          },
+          {
+            "name": "output_latency_milliseconds",
+            "actualValue": "",
+            "expectedValue": "",
+            "score": 1200,
+            "result": null,
+            "metricLabel": "Accuracy",
+            "metricExplainability": "Example explanation for output_latency_milliseconds",
+            "status": "COMPLETED",
+            "startTime": "2026-01-01T00:00:01.000Z",
+            "endTime": "2026-01-01T00:00:02.000Z"
+          }
+        ],
+        "testNumber": 2
+      }
+    ],
+    "runId": "4KB000000000002AAA"
+  },
+  "warnings": []
+}

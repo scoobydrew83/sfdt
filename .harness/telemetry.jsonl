@@ -99,3 +99,7 @@
 {"type":"verdict","timestamp":"2026-12-23T10:25:44.029Z","status":"fail","summary":{"phase":"X13-R verify round 1","verdict":"FAIL","criteriaCount":1}}
 {"type":"verdict","timestamp":"2026-12-23T10:28:16.792Z","status":"fail","summary":{"phase":"X13-R verify round 2","verdict":"FAIL","criteriaCount":1}}
 {"type":"verdict","timestamp":"2026-12-23T10:30:57.845Z","status":"pass","summary":{"phase":"X13-R verify round 3","verdict":"PASS","criteriaCount":1}}
+{"type":"verdict","timestamp":"2026-12-19T17:23:38.867Z","status":"fail","summary":{"phase":"X10 Agent test gate up to date","verdict":"FAIL","criteriaCount":4}}
+{"type":"verdict","timestamp":"2026-12-19T17:40:26.965Z","status":"fail","summary":{"phase":"X10 Agent test gate up to date","verdict":"FAIL","criteriaCount":5}}
+{"type":"verdict","timestamp":"2026-12-23T11:11:15.868Z","status":"fail","summary":{"phase":"X10 verify round 3","verdict":"FAIL","criteriaCount":4}}
+{"type":"verdict","timestamp":"2026-12-24T12:12:09.031Z","status":"pass","summary":{"phase":"X10 verify round 4","verdict":"PASS","criteriaCount":4}}

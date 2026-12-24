@@ -25,6 +25,9 @@ All notable changes to the **SFDT for Salesforce** VS Code extension (`sfdt.sfdt
 
 ### Added
 
+- **Agent test gate pipelines** (G11): "GitHub/GitLab/Azure/Bitbucket · Agent Test Gate" in the
+  CI group of "SFDT: Run Command…" run `sfdt ci init --type agent-test`; append `--agent`,
+  `--agent-version` and `--spec`.
 - **The sfdt MCP server in chat** (G13). The extension registers `sfdt mcp start` through VS Code's
   MCP server definition provider API (`contributes.mcpServerDefinitionProviders`). It is offered
   only when the first workspace folder is a Salesforce DX project or inside one, starts in that
@@ -35,6 +38,9 @@ All notable changes to the **SFDT for Salesforce** VS Code extension (`sfdt.sfdt
 - **Agentforce Studio test definitions** (U173). The **▶ Run agent test** CodeLens, the activation
   event and the **Run Agent Test** prompt now cover `*.aiTestingDefinition-meta.xml`
   (AiTestingDefinition, the Agentforce Studio runner) next to `*.aiEvaluationDefinition-meta.xml`.
+- **The agent test runner follows the file** (U085). The CodeLens and **Run Agent Test** on an open
+  definition file pass the matching `--test-runner` (`agentforce-studio` or `testing-center`).
+  Needs an `@sfdt/cli` with `sfdt agent-test --test-runner`.
 
 ### Changed
 

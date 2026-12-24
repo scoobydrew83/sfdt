@@ -2,7 +2,7 @@ import * as vscode from 'vscode';
 import * as path from 'node:path';
 import * as fs from 'node:fs';
 import { COMMAND_GROUPS, flattenCommands, findCommand, docsUrlFor, type CommandEntry } from './lib/commands.js';
-import { specNameFromFile, AGENT_TEST_PROMPT } from './lib/agent-test-spec.js';
+import { specFromFile, AGENT_TEST_PROMPT, type AgentTestRunner } from './lib/agent-test-spec.js';
 import { isApexTestClass, classNameFromFile, RUN_TEST_CLASS_HINT } from './lib/apex-test-detect.js';
 import { CODELENS_SPECS } from './lib/codelens.js';
 import { buildTerminalCommand } from './lib/terminal.js';
@@ -709,14 +709,18 @@ export function activate(context: vscode.ExtensionContext): void {
       runInTerminal(['notify', 'snapshot', '--type', type]);
     }),
 
-    // Agentforce agent test. From the CodeLens the spec is known; from the
-    // palette we derive it from the active editor, else prompt. Runs in the
-    // terminal (exit-code gate; no snapshot to render natively).
-    vscode.commands.registerCommand('sfdt.agentTest', async (specArg?: string) => {
+    // Agentforce agent test. From the CodeLens the spec (and its runner, from
+    // the definition type) is known; from the palette we derive both from the
+    // active editor, else prompt for the name and let sf detect the runner.
+    // Runs in the terminal (no snapshot to render natively).
+    vscode.commands.registerCommand('sfdt.agentTest', async (specArg?: string, runnerArg?: AgentTestRunner) => {
       let spec = typeof specArg === 'string' && specArg ? specArg : undefined;
+      let runner = spec && typeof runnerArg === 'string' ? runnerArg : undefined;
       if (!spec) {
         const active = vscode.window.activeTextEditor?.document.uri.fsPath;
-        spec = (active ? specNameFromFile(active) : null) ?? undefined;
+        const fromFile = active ? specFromFile(active) : null;
+        spec = fromFile?.name;
+        runner = fromFile?.testRunner;
       }
       if (!spec) {
         spec =
@@ -726,7 +730,7 @@ export function activate(context: vscode.ExtensionContext): void {
           })) || undefined;
       }
       if (!spec) return;
-      runInTerminal(['agent-test', '--spec', spec]);
+      runInTerminal(['agent-test', '--spec', spec, ...(runner ? ['--test-runner', runner] : [])]);
     }),
 
     // Run a single Apex test class from the palette (the active editor), or
@@ -780,8 +784,8 @@ export function activate(context: vscode.ExtensionContext): void {
 
   // CodeLens actions (lib/codelens.ts): "▶ Run agent test" at the top of
   // every Agentforce agent-test spec file (AiEvaluationDefinition or
-  // AiTestingDefinition), wired to `sfdt.agentTest` with the spec resolved
-  // from the file name.
+  // AiTestingDefinition), wired to `sfdt.agentTest` with the spec and its runner
+  // resolved from the file name.
   for (const spec of CODELENS_SPECS) {
     context.subscriptions.push(
       vscode.languages.registerCodeLensProvider(
@@ -790,8 +794,9 @@ export function activate(context: vscode.ExtensionContext): void {
           provideCodeLenses(document) {
             const arg = spec.argFor(document.uri.fsPath);
             if (!arg) return [];
+            const args = [arg, ...(spec.extraArgsFor?.(document.uri.fsPath) ?? [])];
             const top = new vscode.Range(0, 0, 0, 0);
-            return [new vscode.CodeLens(top, { title: spec.title, command: spec.command, arguments: [arg] })];
+            return [new vscode.CodeLens(top, { title: spec.title, command: spec.command, arguments: args })];
           },
         },
       ),

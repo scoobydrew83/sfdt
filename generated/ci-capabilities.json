@@ -9,7 +9,8 @@
     "monitor",
     "deploy",
     "release",
-    "scratch"
+    "scratch",
+    "agent-test"
   ],
   "authMethods": [
     "sfdx-url",

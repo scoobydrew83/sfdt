@@ -57,9 +57,9 @@ The SFDT activity-bar container holds three views plus a status bar:
 - **Agent tests** — a **▶ Run agent test** CodeLens at the top of every Agentforce
   test definition, both `*.aiEvaluationDefinition-meta.xml` (Testing Center) and
   `*.aiTestingDefinition-meta.xml` (Agentforce Studio), runs
-  `sfdt agent-test --spec <name>` in the terminal; `sf agent test run` picks the
-  runner from the definition type. `SFDT: Run Agent Test (Agentforce)` does the
-  same for the active file, or asks for the API name.
+  `sfdt agent-test --spec <name>` in the terminal with the `--test-runner` that
+  matches the definition type. `SFDT: Run Agent Test (Agentforce)` does the
+  same for the active file, or asks for the API name (then `sf` detects the runner).
 - **MCP server for chat** — registers `sfdt mcp start` with VS Code's MCP
   server definition provider API, so chat lists the **sfdt** tools without an
   `mcp.json` entry. It is offered only when the first workspace folder is a

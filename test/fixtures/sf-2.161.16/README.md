@@ -1,6 +1,42 @@
 # Salesforce CLI 2.161.16 fixtures
 
-- `commands.json`, `plugins.json`: captured from the installed CLI.
+Output of the Salesforce CLI (`@salesforce/cli` 2.161.16) that tests read. Every id, name and
+value that could identify an org or a person is a placeholder.
+
+## Captured from the installed CLI
+
+| File | Command | Read by |
+|---|---|---|
+| `commands.json` | `sf commands --json`, reduced to the command ids | `test/lib/doctor-runner.test.js` |
+| `agent-test-run-no-org.json` | `sf agent test run --json` with an alias that is not signed in (no org was contacted); the stack trace is removed | `test/commands/agent-test.test.js` |
+| `plugins.json` | `sf plugins --json`, reduced to plugin name, version and type | `test/lib/doctor-runner.test.js` |
+
+## Built from the CLI's sources, not captured from a run
+
+`sf agent test run` needs an org with an agent and an agent test, and none was available. These
+files were written by hand from the sources bundled with the installed CLI:
+`@salesforce/plugin-agent` 2.4.1 and `@salesforce/agents` 2.6.0. Each one is the JSON envelope
+`sf ... --json` prints (`{ status, result, warnings }`); only `result` differs.
+
+| File | `result` is | Built from |
+|---|---|---|
+| `agent-test-run-in-progress.json` | `{ status: 'IN_PROGRESS', runId }`, what `run` and `resume` return when `--wait` ends before the run does | plugin-agent `lib/commands/agent/test/run.js` and `resume.js` |
+| `agent-test-run-studio-scorers.json` | An Agentforce Studio run: `{ ...results, status: 'COMPLETED', runId }`, three test cases with `testNumber`, `subjectResponse` and `testScorerResults[].{scorerName, scorerResponse}`. Case 2 fails its `task_resolution` scorer; the statuses use mixed letter case | plugin-agent `lib/commands/agent/test/run.js`; agents `lib/types.d.ts` (`AgentforceStudioTestResultsResponse`, `AgentforceStudioTestCaseResult`, `TestScorerResult`); `scorerResponse` is a JSON string of which plugin-agent `lib/handleTestResults.js` reads `status`, `expectedValue`, `actualValue` and `reasoning`. The installed CLI's sources show no `evaluationType` or `score` in it: `evaluationType` follows Salesforce's Agentforce Testing API documentation ("use evaluationType in the scorerResponse, such as evaluator.task_resolution"), `score` is made up and no code reads it |
+| `agent-test-run-legacy-metrics.json` | A legacy (Testing Center) run: `{ ...results, status: 'COMPLETED', runId }` with `subjectName` and two test cases. Each case has the three assertions (`topic_assertion`, `actions_assertion`, `output_validation`) and the four default metrics (`completeness`, `coherence`, `conciseness`, `output_latency_milliseconds`). Every assertion and scored metric is `PASS`; the latency metric has `result: null` and a duration as its score | plugin-agent `lib/commands/agent/test/run.js` and `lib/handleTestResults.js` (`isLegacyResponse`, the latency metric "will never fail"); agents `lib/types.d.ts` (`AgentTestResultsResponse`, `TestCaseResult`, `result: null \| 'PASS' \| 'FAILURE'`), `lib/utils.js` (`metric`), `lib/agentTestResults.js` (expectation names) |
+| `agent-test-run-legacy-pass.json` | A legacy run of two test cases, each with the three assertions and the latency metric (`result: null`); every assertion is `PASS` | the same sources as `agent-test-run-legacy-metrics.json` |
+| `agent-test-run-legacy-assertion-failure.json` | The same run with `actions_assertion` of case 2 `FAILURE`; the envelope `status` is 0, since assertion failures do not set the exit code | the same, and plugin-agent `lib/commands/agent/test/run.js` (exit code) |
+| `agent-test-run-studio-failure.json` | An Agentforce Studio run of two test cases with one scorer each; case 2 is `FAIL`. No `evaluationType` | the same sources as `agent-test-run-studio-scorers.json` |
+
+`generatedData.actionsSequence` in the legacy files is a string, not an array: plugin-agent
+`lib/handleTestResults.js` notes that the API returns it that way although the type says
+`string[]`.
+
+Tests derive most other variants from these files (one status changed).
+When an org is available, replace a built file with a captured, scrubbed run and move it to the
+first table.
+
+## Other files
+
 - `apex-run-test.json`: the `sf apex run test --json` result shape of the
   installed CLI (`@salesforce/plugin-apex` 4.4.7, `lib/reporters/jsonReporter.js`,
   and `@salesforce/apex-node` 9.1.19 `TestResultRaw`), written from that source

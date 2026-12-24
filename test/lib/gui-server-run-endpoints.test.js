@@ -189,6 +189,15 @@ describe('cli-run buildCliRunArgv', () => {
       .toEqual({ argv: ['docs', 'generate'], mutating: true });
   });
 
+  it('U085: passes a known agent test runner through and refuses any other value', () => {
+    expect(buildCliRunArgv('agent-test', { spec: 'Studio_Test', testRunner: 'agentforce-studio' }).argv)
+      .toEqual(['agent-test', '--spec', 'Studio_Test', '--test-runner', 'agentforce-studio']);
+    expect(buildCliRunArgv('agent-test', { spec: 'X', testRunner: 'testing-center', targetOrg: 'qa' }).argv)
+      .toEqual(['agent-test', '--spec', 'X', '--test-runner', 'testing-center', '--org', 'qa']);
+    expect(buildCliRunArgv('agent-test', { spec: 'X', testRunner: '' }).argv).toEqual(['agent-test', '--spec', 'X']);
+    expect(buildCliRunArgv('agent-test', { spec: 'X', testRunner: '--evil' }).error).toMatch(/runner/i);
+  });
+
   it('builds agent-test argv with a validated spec (non-mutating)', () => {
     expect(buildCliRunArgv('agent-test', { spec: 'Support_Eval' }))
       .toEqual({ argv: ['agent-test', '--spec', 'Support_Eval'], mutating: false });

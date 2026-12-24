@@ -369,7 +369,14 @@
           "name": "spec",
           "required": true,
           "default": null,
-          "description": "Agent test API name (AiEvaluationDefinition) to run"
+          "description": "Agent test API name to run: an AiTestingDefinition (Agentforce Studio) or an AiEvaluationDefinition (Testing Center)"
+        },
+        {
+          "flags": "--test-runner <runner>",
+          "name": "testRunner",
+          "required": false,
+          "default": null,
+          "description": "Test runner: agentforce-studio (AiTestingDefinition) | testing-center (AiEvaluationDefinition); default: sf detects it from the definition in the org"
         },
         {
           "flags": "--org <alias>",
@@ -393,6 +400,34 @@
           "description": "Pass if the aggregate pass rate is >= this percent (0-100), rather than requiring every test to pass"
         },
         {
+          "flags": "--junit <dir>",
+          "name": "junit",
+          "required": false,
+          "default": null,
+          "description": "Also have sf write the result as JUnit XML into <dir> (sf agent test run --result-format junit --output-dir <dir>)"
+        },
+        {
+          "flags": "--resume-attempts <n>",
+          "name": "resumeAttempts",
+          "required": false,
+          "default": null,
+          "description": "When the run is still going after --wait, pick it up with sf agent test resume up to <n> times (0-10; default 0)"
+        },
+        {
+          "flags": "--reruns <n>",
+          "name": "reruns",
+          "required": false,
+          "default": null,
+          "description": "When test cases fail, run the test up to <n> more times and pass a failed case only if it passes on a majority of runs (0-9; default 0)"
+        },
+        {
+          "flags": "--scorer-threshold <type=percent>",
+          "name": "scorerThreshold",
+          "required": false,
+          "default": [],
+          "description": "Also require this scorer (its evaluationType, e.g. task_resolution) to pass at least <percent> of test cases; repeatable"
+        },
+        {
           "flags": "--notify",
           "name": "notify",
           "required": false,
@@ -404,7 +439,7 @@
           "name": "prComment",
           "required": false,
           "default": null,
-          "description": "Post the pass/fail result to the current PR (GitHub, GitLab, Azure DevOps or Bitbucket; a new comment each run)"
+          "description": "Post the result (pass rate, failing test cases) to the current pull request (GitHub, GitLab, Azure DevOps or Bitbucket)"
         }
       ],
       "subcommands": [],
@@ -4369,7 +4404,7 @@
       "path": [
         "ci"
       ],
-      "description": "Generate CI/CD pipeline templates (monitoring, smart deploy, release, scratch-org CI)",
+      "description": "Generate CI/CD pipeline templates (monitoring, smart deploy, release, scratch-org CI, agent test gate)",
       "aliases": [],
       "hidden": false,
       "arguments": [],
@@ -4398,7 +4433,7 @@
               "name": "type",
               "required": false,
               "default": "monitor",
-              "description": "Workflow type: monitor | deploy | release | scratch"
+              "description": "Workflow type: monitor | deploy | release | scratch | agent-test"
             },
             {
               "flags": "--auth <method>",
@@ -4476,6 +4511,27 @@
               "required": false,
               "default": null,
               "description": "Deploy only: post the validation result on the pull request (sfdt deploy --smart --pr-comment), with the token wiring each provider needs"
+            },
+            {
+              "flags": "--agent <apiName>",
+              "name": "agent",
+              "required": false,
+              "default": null,
+              "description": "Agent API name to activate before the test, for --type agent-test"
+            },
+            {
+              "flags": "--agent-version <n>",
+              "name": "agentVersion",
+              "required": false,
+              "default": null,
+              "description": "Agent version number to activate (the vN of its BotVersion), for --type agent-test"
+            },
+            {
+              "flags": "--spec <apiName>",
+              "name": "spec",
+              "required": false,
+              "default": null,
+              "description": "Agent test API name (AiTestingDefinition or AiEvaluationDefinition) to run, for --type agent-test"
             },
             {
               "flags": "--node <version>",

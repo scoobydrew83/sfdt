@@ -1,0 +1,52 @@
+{
+  "status": 0,
+  "result": {
+    "status": "COMPLETED",
+    "testCases": [
+      {
+        "testNumber": 1,
+        "subjectResponse": "{\"userInput\":\"Example question 1\"}",
+        "testScorerResults": [
+          {
+            "scorerName": "Topic Sequence Match",
+            "scorerResponse": "{\"status\":\"Pass\",\"evaluationType\":\"evaluator.topic_sequence_match\",\"expectedValue\":\"Example_Topic\",\"actualValue\":\"Example_Topic\",\"reasoning\":\"\"}"
+          },
+          {
+            "scorerName": "Task Resolution Evaluation",
+            "scorerResponse": "{\"status\":\"pass\",\"evaluationType\":\"evaluator.task_resolution\",\"score\":4,\"reasoning\":\"Example reasoning\"}"
+          }
+        ]
+      },
+      {
+        "testNumber": 2,
+        "subjectResponse": "{\"userInput\":\"Example question 2\"}",
+        "testScorerResults": [
+          {
+            "scorerName": "Topic Sequence Match",
+            "scorerResponse": "{\"status\":\"PASS\",\"evaluationType\":\"evaluator.topic_sequence_match\",\"expectedValue\":\"Example_Topic\",\"actualValue\":\"Example_Topic\",\"reasoning\":\"\"}"
+          },
+          {
+            "scorerName": "Task Resolution Evaluation",
+            "scorerResponse": "{\"status\":\"Fail\",\"evaluationType\":\"evaluator.task_resolution\",\"score\":1,\"reasoning\":\"Example reasoning\"}"
+          }
+        ]
+      },
+      {
+        "testNumber": 3,
+        "subjectResponse": "{\"userInput\":\"Example question 3\"}",
+        "testScorerResults": [
+          {
+            "scorerName": "Topic Sequence Match",
+            "scorerResponse": "{\"status\":\"pass\",\"evaluationType\":\"evaluator.topic_sequence_match\",\"expectedValue\":\"Example_Topic\",\"actualValue\":\"Example_Topic\",\"reasoning\":\"\"}"
+          },
+          {
+            "scorerName": "Task Resolution Evaluation",
+            "scorerResponse": "{\"status\":\"PASS\",\"evaluationType\":\"evaluator.task_resolution\",\"score\":5,\"reasoning\":\"Example reasoning\"}"
+          }
+        ]
+      }
+    ],
+    "runId": "RUN_ID_PLACEHOLDER_1"
+  },
+  "warnings": []
+}

@@ -23,6 +23,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **`sfdt agent-test` names scorers by type** (U084). Agentforce Studio scorer statuses are read in
+  any letter case (`Pass`, `pass`) and legacy (Testing Center) results only as exactly `PASS`, as the
+  Salesforce CLI compares each. Each Studio scorer is now identified by the `evaluationType` inside
+  its `scorerResponse` (`evaluator.task_resolution` reads as `task_resolution`), not by its display
+  name, falling back to the name when there is none.
+- **`sfdt agent-test` runs both kinds of agent test** (U085). `--spec` takes an `AiTestingDefinition`
+  (Agentforce Studio) as well as an `AiEvaluationDefinition` (Testing Center) API name, and the new
+  `--test-runner agentforce-studio|testing-center` is passed to `sf agent test run`. The GUI Agent
+  Test page offers the runner and names both types. The VS Code extension runs each definition file
+  with the runner that matches its type.
 - **`sfdt skills export` writes one folder per skill instead of flattened rules files** (U168).
   The new `--target agents` writes `.agents/skills/<name>/`, which Codex, Cursor and Windsurf
   document as a skills folder (this is taken from their documentation and was not tested with
@@ -110,6 +120,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **An Agentforce agent test gate for CI** (G11). `sfdt agent-test` gains `--resume-attempts <n>`
+  (a run still going after `--wait` is picked up with `sf agent test resume`; still going after the
+  last attempt fails with the resume command), `--reruns <n>` (when test cases fail, the test runs
+  again and a failed case passes only on a majority of its runs, since agent test results vary
+  between runs) and `--scorer-threshold <type=percent>` (a pass rate per scorer, repeatable). Every
+  run is graded from its parsed result, and a run `sf` exits non-zero on votes "failed" for every
+  test case it holds. In a legacy (Testing Center) result the `output_latency_milliseconds` metric
+  never fails a test case, as the Salesforce CLI treats it; any other legacy result that is not
+  `PASS`, `null` included, fails its case. The gate does not pass on missing evidence: a legacy case
+  that did not complete, a case with only the latency metric, a run with another status than
+  `COMPLETED` or `SUCCESS` and a blank `--threshold` all fail, and a case with no usable result
+  counts against every `--scorer-threshold`. Runs are matched on the test number, so once a re-run
+  gives a result a case without a numeric `testNumber` fails too. The PR comment's "Graded on N
+  runs" counts only the runs that produced a result. `sfdt ci init --type agent-test` (all four
+  providers; `--agent`, `--agent-version`, `--spec`) writes a pull-request pipeline that signs in
+  with JWT by default, runs `sf agent activate` for the named version, runs that gate with JUnit
+  output, and hands the results to the provider. The GitHub workflow sets `queue: max`, so
+  overlapping runs wait (up to 100) instead of cancelling each other. Salesforce documents agent
+  testing as available in sandboxes, so the pipeline is meant for a sandbox.
+- **`sfdt agent-test --junit <dir>`** (U086) has `sf agent test run` write the result as JUnit XML
+  (`--result-format junit --output-dir <dir>`) for a CI test report, and prints the file name. The
+  PR comment (`--pr-comment`) and the notification (`--notify`) now carry the pass rate and the
+  failing test cases with the scorers that failed, instead of a bare passed or failed.
 - **sfdt as a Claude Code and Codex plugin** (G04), in the repository and not published anywhere:
   `agent-plugin/` bundles the sfdt skills, the `sfdt mcp start` server entry and a production
   confirmation hook, listed by `.claude-plugin/marketplace.json` (Claude Code) and

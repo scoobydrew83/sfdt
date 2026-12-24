@@ -11,7 +11,7 @@
  * Free of any `vscode` import.
  */
 
-import { specNameFromFile, AGENT_TEST_GLOB } from './agent-test-spec.js';
+import { specFromFile, specNameFromFile, AGENT_TEST_GLOB } from './agent-test-spec.js';
 
 export interface CodeLensSpec {
   /** Document glob the provider is registered for. */
@@ -20,8 +20,10 @@ export interface CodeLensSpec {
   title: string;
   /** Command the lens runs. */
   command: string;
-  /** The command's single argument for this file, or null for no lens. */
+  /** The command's first argument for this file, or null for no lens. */
   argFor: (filePath: string) => string | null;
+  /** Further command arguments for this file. */
+  extraArgsFor?: (filePath: string) => string[];
 }
 
 export const CODELENS_SPECS: CodeLensSpec[] = [
@@ -30,5 +32,9 @@ export const CODELENS_SPECS: CodeLensSpec[] = [
     title: '▶ Run agent test',
     command: 'sfdt.agentTest',
     argFor: specNameFromFile,
+    extraArgsFor: (filePath) => {
+      const spec = specFromFile(filePath);
+      return spec ? [spec.testRunner] : [];
+    },
   },
 ];

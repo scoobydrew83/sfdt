@@ -564,29 +564,49 @@ sfdt quality --gate --severity-threshold 2 --json
 
 ### sfdt agent-test
 
-Runs an Agentforce agent test (`sf agent test run`) as a CI gate. Pass/fail is graded from the parsed `--json` result, never from the CLI's exit code alone: `sf agent test run` exits 0 when assertions fail (it exits 1 only for test cases that could not run). By default every test case must pass (threshold 100%); with `--threshold` a run can tolerate some failing cases. A run that `sf` exits non-zero on fails whatever the pass rate, with `--threshold` too: a test case could not run, or the run itself failed. Optionally notifies configured channels and decorates the current PR.
+Runs an Agentforce agent test (`sf agent test run`) as a CI gate. Pass/fail is graded from the parsed `--json` result, never from the CLI's exit code alone: `sf agent test run` exits 0 when assertions fail (it exits 1 only for test cases that could not run). By default every test case must pass (threshold 100%); with `--threshold` a run can tolerate some failing cases, and with `--reruns` a failing case can pass on a majority of runs. A run that `sf` exits non-zero on fails whatever the pass rate, with `--threshold` too: a test case could not run, or the run itself failed. Optionally notifies configured channels and decorates the current PR.
 
 ```bash
 sfdt agent-test --spec MyAgentEval
 sfdt agent-test --spec MyAgentEval --org uat --wait 45
 sfdt agent-test --spec MyAgentEval --threshold 80        # pass if >= 80% of cases pass
 sfdt agent-test --spec MyAgentEval --notify --pr-comment
+sfdt agent-test --spec MyStudioTest --test-runner agentforce-studio
+sfdt agent-test --spec MyAgentEval --junit agent-test-results   # JUnit XML for the CI test report
+# The CI gate: resume an unfinished run, re-run failing cases, require 80% task resolution
+sfdt agent-test --spec MyStudioTest --threshold 100 --resume-attempts 2 --reruns 2 \
+  --scorer-threshold task_resolution=80
 ```
+
+An agent test is an `AiTestingDefinition` (the Agentforce Studio runner, which Salesforce recommends for new tests) or an `AiEvaluationDefinition` (the Testing Center runner). By default `sf` detects the runner from the definition it finds in the org; `--test-runner` names it, which you need when both types have a definition with the same API name.
 
 **Options:**
 
 | Option | Description |
 |---|---|
-| `--spec <apiName>` | **Required.** Agent test API name (an `AiEvaluationDefinition`) to run |
+| `--spec <apiName>` | **Required.** Agent test API name to run: an `AiTestingDefinition` or an `AiEvaluationDefinition` |
+| `--test-runner <runner>` | `agentforce-studio` (runs an `AiTestingDefinition`) or `testing-center` (runs an `AiEvaluationDefinition`), passed to `sf agent test run --test-runner`. Default: `sf` detects it |
 | `--org <alias>` | Target org (default: `config.defaultOrg`) |
 | `--wait <minutes>` | Wait timeout in minutes (default: 30; the underlying command is async and sfdt waits for the result) |
-| `--threshold <percent>` | Pass when the aggregate pass rate is `>=` this percent (0-100). Default 100: any failed test case fails the run |
-| `--notify` | Dispatch an `agent-test-success` / `agent-test-failure` notification through configured channels |
-| `--pr-comment` | Post the pass/fail result to the current pull request on GitHub, GitLab, Azure DevOps or Bitbucket, through the same back ends as [`sfdt pr comment`](#sfdt-pr-comment) (GitHub through the `gh` CLI, the others through their REST APIs from a CI job). Each run adds a new comment |
+| `--threshold <percent>` | Pass when the aggregate pass rate is `>=` this percent (0-100). Default 100: any failed test case fails the run. `0` accepts any pass rate; the run must still finish with test cases to grade |
+| `--junit <dir>` | Also have `sf` write the result as JUnit XML into `<dir>` (`--result-format junit --output-dir <dir>`), as `<dir>/test-result-<runId>.xml`. `sf` writes it only when the run completed; sfdt prints the file name |
+| `--resume-attempts <n>` | When the run is still going after `--wait`, pick it up with `sf agent test resume --job-id <id> --wait <wait>` up to `<n>` times (0-10, default 0). If it is still going after the last one, the gate fails and prints the resume command |
+| `--reruns <n>` | When test cases fail (or `sf` exits non-zero), run the test up to `<n>` more times (0-9, default 0). A test case that failed on the first run passes only if it passes on more than half of the runs that produced it (a tie fails); test cases that passed on the first run keep that verdict. Use an even `<n>`: the vote then cannot tie as long as every run gives a result for the test case. A run that gives none casts no vote, so a tie, which fails, is still possible. Runs are matched on the test number: once a re-run gives a result, a test case whose `testNumber` is missing or not a number fails, even if it passed on the first run, since it cannot be matched. Runs are sequential: an org allows at most 10 agent test runs in progress |
+| `--scorer-threshold <type=percent>` | Also require one scorer to pass at least `<percent>` of the test cases that use it; repeatable. `<type>` is the scorer's `evaluationType` (`task_resolution` or `evaluator.task_resolution`) or a legacy expectation name (`topic_assertion`). A scorer that is not in the results fails the gate, and a test case with no usable result counts against every scorer. Built-in scorers have fixed pass marks in the org; this sets the share of cases that must reach them |
+| `--notify` | Dispatch an `agent-test-success` / `agent-test-failure` notification through configured channels; the message carries the pass rate and the failing test cases |
+| `--pr-comment` | Post the result (pass rate, a table of failing test cases with the scorers that failed, and the JUnit file name) to the current pull request on GitHub, GitLab, Azure DevOps or Bitbucket, through the same back ends as [`sfdt pr comment`](#sfdt-pr-comment) (GitHub through the `gh` CLI, the others through their REST APIs from a CI job). Each run adds a new comment |
 
-The pass rate is computed from the `sf agent test run --json` result (both the legacy and Agentforce Studio result shapes), mirroring how the `sf` agent plugin itself counts passing cases: a case passes when every one of its scorer/test results passes (the latency metric, which `sf` never fails, is not counted against it).
+The pass rate is computed from the `sf agent test run --json` result (both the legacy and Agentforce Studio result shapes): a case passes when it completed, has at least one graded result, and every one of its scorer/test results passes, each read as the `sf` agent plugin reads it (for legacy results `sf` itself prints a pass percentage per category, not per case). Agentforce Studio scorer statuses are compared in any letter case (`Pass`, `pass` and `PASS` all pass), as the Salesforce CLI does. Legacy (Testing Center) results are compared exactly, as the Salesforce CLI compares them: only `PASS` passes. In a legacy result the `output_latency_milliseconds` metric never fails a case, whatever its `result` (its score is a duration with no pass mark), as in the Salesforce CLI's own results table (its JUnit report does list one with `FAILURE`), so it also shows nothing: a case with only that metric fails, and `--scorer-threshold` on it is not met. Any other legacy result that is not `PASS` fails its case, including one whose `result` is `null`, and so does a test case whose own status is something other than `COMPLETED` or `SUCCESS` (for example `ERROR`). When more than one run was graded, the PR comment says how many. A re-run that did not finish or printed no readable result casts no vote and is not counted as graded; the comment says how many such runs there were. Scorers are named by the `evaluationType` inside each `scorerResponse` (`evaluator.task_resolution` reads as `task_resolution`), not by their display name, which is what Salesforce says to rely on; a scorer without one is named by its `scorerName`.
 
-A run that has not finished when `--wait` ends (`sf` returns status `IN_PROGRESS` and a run id), or that returns a run id with no test case results, fails the gate. sfdt prints the run id and the command that picks it up, for example `sf agent test resume --job-id 4KB... --target-org uat`. A run whose output holds no result at all also fails, with the Salesforce CLI's own error message when there is one.
+A run that has not finished when `--wait` ends and `--resume-attempts` are used up (`sf` returns status `IN_PROGRESS` and a run id), or that returns a run id with no test case results, fails the gate. sfdt prints the run id and the command that picks it up, for example `sf agent test resume --job-id 4KB... --target-org uat`. A run whose output holds no result at all also fails, with the Salesforce CLI's own error message when there is one.
+
+A run that `sf` exits non-zero on, or whose status is something other than `COMPLETED` or `SUCCESS`, is never evidence of a pass. With `--reruns` it votes "failed" for every test case it holds, so the gate passes only when enough other runs pass.
+
+The statuses that count as finished, for a run and for a test case, are `COMPLETED` and `SUCCESS`, in any letter case. `sf` 2.161.16 prints `COMPLETED` for a finished run; `SUCCESS` is the Agentforce Studio API's own word for it, which `sf` does not print. A run or test case that carries no status is graded on its results (Agentforce Studio test cases have none).
+
+`sf` 2.161.16 reports every finished Agentforce Studio run as `COMPLETED`, also one the org ended as `FAILED` or `TERMINATED`, so sfdt cannot tell such a run apart when all the test cases it returned passed.
+
+`sfdt ci init --type agent-test` writes a pipeline that runs this gate (see [sfdt ci init](#sfdt-ci-init)).
 
 
 ### sfdt apex
@@ -2576,6 +2596,8 @@ sfdt ci init --provider github --type monitor
 sfdt ci init --provider gitlab --type deploy
 sfdt ci init --provider azure --type monitor
 sfdt ci init --provider bitbucket --type deploy
+sfdt ci init --provider github --type agent-test --org uat-sandbox \
+  --agent Support_Agent --agent-version 3 --spec Support_Agent_Test
 ```
 
 **Options:**
@@ -2583,11 +2605,16 @@ sfdt ci init --provider bitbucket --type deploy
 | Option | Description |
 |---|---|
 | `--provider <name>` | CI provider: `github`, `gitlab`, `azure`, or `bitbucket` |
-| `--type <kind>` | Pipeline type: `monitor` (scheduled `monitor all --notify`) or `deploy` (`deploy --smart` on PRs) |
+| `--type <kind>` | Pipeline type: `monitor` (scheduled `monitor all --notify`), `deploy` (`deploy --smart` on PRs), `release`, `scratch`, or `agent-test` (the Agentforce agent test gate on PRs) |
+| `--agent <apiName>` | `agent-test` only: the agent to activate before the test |
+| `--agent-version <n>` | `agent-test` only: the agent version to activate (the `vN` of its `BotVersion`). Named explicitly because `sf agent activate --json` without `--version` picks the newest version that is not active, which can be an older one |
+| `--spec <apiName>` | `agent-test` only: the agent test to run (`AiTestingDefinition` or `AiEvaluationDefinition`) |
 | `--auth <method>` | Org authentication: `jwt` (default) or `sfdx-url`. Falls back to `ci.authMethod` in `.sfdt/config.json` |
 | `--snapshot <name>` | `scratch` only, optional: create the scratch org from this Dev Hub snapshot (`sf org create scratch --snapshot <name>`) instead of the definition file. No definition file is passed: the Salesforce CLI refuses a snapshot together with `edition`, `features`, `orgPreferences`, `settingsPath`, `releaseVersion` or `sourceOrg`, which a standard definition file sets, and the snapshot already carries the org's shape. `--definition-file` with `--snapshot` is refused. Create the snapshot first with `sf org create snapshot`; check that your Dev Hub offers snapshots before relying on it. Without the flag the pipeline is unchanged |
 | `--pr-comment` | `deploy` only, opt-in: the validation runs `sfdt deploy --smart --dry-run --pr-comment`, so its result reaches the pull request as one comment updated on every push. GitHub uses the job token (`GH_TOKEN: ${{ github.token }}` on the step, `pull-requests: write`; pull requests from forks get a read-only token, so there the comment is skipped with a warning). Azure maps `SYSTEM_ACCESSTOKEN: $(System.AccessToken)` into the step. GitLab needs a masked `SFDT_GITLAB_TOKEN` variable and Bitbucket a secured `SFDT_BITBUCKET_TOKEN` variable (see `sfdt pr comment`); the template header names them. A failed comment never fails the validation |
 | `--code-analyzer-action` | GitHub `deploy` only: also run Salesforce's official Code Analyzer action, `forcedotcom/run-code-analyzer@v2`, beside the sfdt SARIF upload. It writes a job summary, sets per-severity counts as step outputs, uploads the results as an artifact and posts a pull request review; the workflow gains `pull-requests: write`. Both scans stay non-blocking |
+
+**Agent test gate (`--type agent-test`).** The pipeline signs in to the org (JWT by default, as for every pipeline type; see Authentication below), runs `sf agent activate --api-name <agent> --version <n>`, then `sfdt agent-test --spec <spec> --wait 30 --resume-attempts 2 --threshold 100 --reruns 2 --junit <dir>`, and hands the JUnit file to the provider (GitHub artifact and a PR comment, GitLab test report, Azure Tests tab, Bitbucket test reporting). The GitHub and GitLab pipelines run one at a time per org within a repository, since an org allows at most 10 agent test runs in progress. On GitHub the concurrency group has `queue: max`: up to 100 more runs wait, a run that arrives when the queue is full is cancelled, and GitHub starts them in the order they began to wait but does not guarantee that order. GitHub refuses `queue: max` together with `cancel-in-progress: true`. The GitHub Enterprise Server documentation does not list `queue`; if your server rejects the workflow, remove that line, and a waiting run is then cancelled when a newer one arrives. The agent and its test must already be deployed to the org. Salesforce documents agent testing as available in sandboxes, so point the pipeline at a sandbox with Agentforce enabled (and `SFDX_INSTANCE_URL` at `https://test.salesforce.com` or its My Domain URL). Any of `--agent`, `--agent-version` or `--spec` not given is written as a `YOUR_AGENT_*` placeholder, with a warning, and the pipeline fails until it is edited. Not available with `--runner action`.
 
 **Authentication.** Templates reference secrets by name only; they never contain a value.
 

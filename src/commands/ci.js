@@ -60,6 +60,18 @@ const TEMPLATE_VALUE_RULES = {
   nodeVersion: { re: /^[0-9]+(\.[0-9]+)*$/, max: 20, what: 'a Node version', flag: '--node' },
   cron: { re: /^[-0-9*/, \t]+$/, max: 100, what: 'a cron expression', flag: '--cron' },
   snapshot: { re: /^[A-Za-z][A-Za-z0-9_]*$/, max: 80, what: 'a scratch org snapshot name', flag: '--snapshot' },
+  // Salesforce API names (agent, agent test definition) and a bot version number.
+  agent: { re: /^[A-Za-z][A-Za-z0-9_]*$/, max: 80, what: 'an API name', flag: '--agent' },
+  spec: { re: /^[A-Za-z][A-Za-z0-9_]*$/, max: 80, what: 'an API name', flag: '--spec' },
+  agentVersion: { re: /^(?:[0-9]+|YOUR_AGENT_VERSION)$/, max: 20, what: 'a version number', flag: '--agent-version' },
+};
+
+// Placeholders written into an agent-test pipeline for values not given, so the
+// file still renders and the gap is impossible to miss (the run fails on them).
+const AGENT_TEST_PLACEHOLDERS = {
+  agent: { flag: '--agent', value: 'YOUR_AGENT_API_NAME' },
+  agentVersion: { flag: '--agent-version', value: 'YOUR_AGENT_VERSION' },
+  spec: { flag: '--spec', value: 'YOUR_AGENT_TEST_API_NAME' },
 };
 
 /**
@@ -184,6 +196,14 @@ export async function generateCi(options) {
   // no-tags-yet fallback there, so it defaults to the pre-merge commit.
   const deltaBase = options.deltaBase || (type === 'release' ? 'HEAD~1' : 'main');
   const scratchDef = options.definitionFile || config?.scratch?.definitionFile || 'config/project-scratch-def.json';
+  // Agent-test pipelines name the agent version to activate and the test to run.
+  const agentValues = {};
+  const missing = [];
+  for (const [key, { flag, value }] of Object.entries(AGENT_TEST_PLACEHOLDERS)) {
+    const given = options[key];
+    agentValues[key] = given != null && given !== '' ? String(given) : value;
+    if (type === 'agent-test' && agentValues[key] === value) missing.push(flag);
+  }
 
   let template = await fs.readFile(templatePath, 'utf-8');
 
@@ -266,6 +286,7 @@ export async function generateCi(options) {
     branch,
     environment,
     scratchDef,
+    ...agentValues,
     image: runner === 'docker' ? DOCKER_IMAGE : `node:${nodeVersion}`,
     cli: runner === 'docker' ? 'sfdt' : NPX_CLI,
     actionRef: ACTION_REF,
@@ -283,14 +304,14 @@ export async function generateCi(options) {
   vars.prCommentArg = options.prComment ? ',"--pr-comment"' : '';
   const content = interpolate(template, vars);
 
-  return { provider, type, auth, runner, content, orgMissing, org, warnings: authWarnings(auth) };
+  return { provider, type, auth, runner, content, orgMissing, org, missing, warnings: authWarnings(auth) };
 }
 
 async function runCiInit(options) {
   const jsonMode = !!options.json;
   try {
     const result = await generateCi(options);
-    const { provider, type, auth, content, orgMissing, warnings } = result;
+    const { provider, type, auth, content, orgMissing, missing, warnings } = result;
 
     if (options.print) {
       if (!jsonMode) {
@@ -316,6 +337,9 @@ async function runCiInit(options) {
       print.success(`Wrote ${provider} ${type} CI template to ${outFile}`);
       for (const w of warnings) print.warning(w);
       if (orgMissing) print.warning('No org alias resolved — edit the placeholder YOUR_ORG_ALIAS in the file.');
+      if (missing.length) {
+        print.warning(`Not given: ${missing.join(', ')}. Edit the YOUR_AGENT_* placeholders in the file before it runs.`);
+      }
       if (provider !== 'github') {
         print.info(`Merge this into your ${provider} pipeline configuration (it is a standalone fragment).`);
       }
@@ -323,6 +347,9 @@ async function runCiInit(options) {
       if (type === 'scratch') print.info('The auth secret must belong to a Dev Hub user (scratch orgs are created from it).');
       if (type === 'release') {
         print.info('Create the approval environment in your CI provider first — the template header explains where.');
+      }
+      if (type === 'agent-test') {
+        print.info('Point the org at a sandbox with Agentforce, where the agent and its test are deployed — the template header explains why.');
       }
     }
   } catch (err) {
@@ -369,7 +396,7 @@ async function runCiDescribeCommand(options) {
 }
 
 export function registerCiCommand(program) {
-  const ci = program.command('ci').description('Generate CI/CD pipeline templates (monitoring, smart deploy, release, scratch-org CI)');
+  const ci = program.command('ci').description('Generate CI/CD pipeline templates (monitoring, smart deploy, release, scratch-org CI, agent test gate)');
 
   ci
     .command('init')
@@ -387,6 +414,9 @@ export function registerCiCommand(program) {
     .option('--code-analyzer-action', "GitHub deploy only: also run Salesforce's official Code Analyzer action (forcedotcom/run-code-analyzer@v2: PR review, job summary, severity outputs) beside the sfdt SARIF upload")
     .option('--snapshot <name>', 'Scratch only: create the scratch org from this Dev Hub snapshot instead of the definition file (sf org create scratch --snapshot); optional')
     .option('--pr-comment', 'Deploy only: post the validation result on the pull request (sfdt deploy --smart --pr-comment), with the token wiring each provider needs')
+    .option('--agent <apiName>', 'Agent API name to activate before the test, for --type agent-test')
+    .option('--agent-version <n>', 'Agent version number to activate (the vN of its BotVersion), for --type agent-test')
+    .option('--spec <apiName>', 'Agent test API name (AiTestingDefinition or AiEvaluationDefinition) to run, for --type agent-test')
     .option('--node <version>', 'Node.js version for the CI runner (@sfdt/cli requires >= 22.15)', '22')
     .option('--out <path>', 'Output file path (defaults to the provider convention)')
     .option('--print', 'Print to stdout instead of writing a file')
