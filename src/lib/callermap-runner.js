@@ -505,20 +505,19 @@ async function usageSource(orgAlias, { windowDays, queryFn, readLog, onProgress,
 
   const readDays = new Set();
   const columnsMissing = new Set();
-  // Calls of the logs that have the connected app id column, and those of them without one.
+  // Calls of the callers that the logs with the connected app id column list, and those of them without one.
+  // (The totals of a log hold every call, but no app id.)
   const byApp = { calls: 0, without: 0 };
-  let unlisted = 0;
   const countLog = (log, day) => {
     for (const c of log.columnsMissing ?? []) columnsMissing.add(c);
-    const saysApp = !log.columnsMissing?.includes('CONNECTED_APP_ID');
-    unlisted += log.unlistedCalls;
-    for (const { calls, ...caller } of log.callers) {
-      if (saysApp) {
+    if (!log.columnsMissing?.includes('CONNECTED_APP_ID')) {
+      for (const { calls, appId } of log.callers) {
         byApp.calls += calls;
-        if (!caller.appId) byApp.without += calls;
+        if (!appId) byApp.without += calls;
       }
-      tally.add(caller, calls, { firstSeen: day });
     }
+    // A log lists a limited number of callers; its totals hold every call.
+    tally.addLog(log, { firstSeen: day });
   };
   // Days `sfdt audit archive` stored whole are taken from there, whether or not the org still has the log.
   const fromArchive = [];
@@ -576,14 +575,15 @@ async function usageSource(orgAlias, { windowDays, queryFn, readLog, onProgress,
       'and a day without API calls has no log');
   }
   if (columnsMissing.size) missing.push(`the logs have no ${[...columnsMissing].join(', ')} column(s), so those details are unknown`);
-  if (unlisted + tally.unlistedCalls) missing.push(`${unlisted + tally.unlistedCalls} call(s) are not listed by caller (the ${tally.maxCallers}-caller limit)`);
+  if (tally.unlistedCalls) missing.push(`${tally.unlistedCalls} call(s) are not listed by caller (the ${tally.maxCallers}-caller limit)`);
   const notes = [];
   if (fromArchive.length) {
     fromArchive.sort();
     notes.push(`${fromArchive.length} day(s) come from the local archive (\`sfdt audit archive\`): ${spanText(fromArchive[0], fromArchive.at(-1))}`);
   }
   if (byApp.without) {
-    notes.push(`${byApp.without} of ${byApp.calls} call(s) have no connected app id: they came through SOAP login() or through a session made another way, and the log does not say which`);
+    const covers = tally.unlistedCalls ? ' of the listed callers' : '';
+    notes.push(`${byApp.without} of ${byApp.calls} call(s)${covers} have no connected app id: they came through SOAP login() or through a session made another way, and the log does not say which`);
   }
   const { oldestLogDate: oldest, newestLogDate: newest } = history.available;
   const available = oldest
@@ -642,16 +642,25 @@ export async function runCallerInventory(orgAlias, {
   ];
   const sources = parts.map((p) => p.source);
   const callers = parts.flatMap(({ source, tally }) => tally.callers().map(({ calls, ...c }) => ({ source: source.id, unit: source.unit, count: calls, ...c })));
+  // Every count below but `callers`, `affected` and `possible` is exact: the list of callers has a limit, the tallies have none.
   const byRule = {};
+  const possibleByRule = {};
   for (const { source, tally } of parts) {
     for (const [id, n] of Object.entries(tally.byRule)) byRule[id] = { ...byRule[id], [source.id]: n };
+    for (const [id, n] of Object.entries(tally.possibleByRule)) possibleByRule[id] = { ...possibleByRule[id], [source.id]: n };
   }
+  const affected = callers.filter((c) => c.affected.length);
+  const possible = callers.filter((c) => !c.affected.length && c.possible.length);
+  const notListed = (exact, listed) => Math.max(0, parts.reduce((n, p) => n + p.tally[exact], 0) - listed.reduce((n, c) => n + c.count, 0));
   const summary = {
     callers: callers.length,
-    affected: callers.filter((c) => c.affected.length).length,
-    possible: callers.filter((c) => !c.affected.length && c.possible.length).length,
+    affected: affected.length,
+    possible: possible.length,
+    // Sign-ins and calls that a rule names, or may name, whose callers the list leaves out.
+    notListed: { affected: notListed('affectedCalls', affected), possible: notListed('possibleCalls', possible) },
     unknownVersion: parts.reduce((n, p) => n + p.tally.unknownVersion, 0),
     byRule,
+    possibleByRule,
   };
   const anyAffected = Object.keys(byRule).length > 0;
   const anyPossible = parts.some((p) => Object.keys(p.tally.possibleByRule).length);
@@ -676,6 +685,13 @@ export async function runCallerInventory(orgAlias, {
   };
 }
 
+/** The callers that are listed and, when the caller limit left some out, the sign-ins or calls of those. */
+function withNotListed(listedText, listed, notListed) {
+  if (!notListed) return listedText;
+  const rest = 'sign-in(s) or call(s) of callers that are not listed';
+  return listed ? `${listedText} and ${notListed} more ${rest}` : `${notListed} ${rest}`;
+}
+
 function conclude({ status, complete, summary, sources, days }) {
   const read = sources.filter((s) => s.total).map((s) => `${s.title.toLowerCase().replace('api total usage', 'API Total Usage')} (${s.available.text})`).join(' and ');
   const unreadable = sources.filter((s) => s.status === 'unreadable').map((s) => `${s.title} could not be read`);
@@ -688,11 +704,13 @@ function conclude({ status, complete, summary, sources, days }) {
   if (unknown && !lead) tail.push(unknown);
   if (!complete && status !== 'unreadable') tail.push(`this is not an answer for the whole ${days} days: see what is missing per source`);
   const end = tail.length ? `. ${tail.map((t) => t[0].toUpperCase() + t.slice(1)).join('. ')}.` : '.';
+  const affected = withNotListed(`${summary.affected} caller(s)`, summary.affected, summary.notListed.affected);
+  const mayBe = summary.possible || summary.notListed.possible ? withNotListed(summary.possible, summary.possible, summary.notListed.possible) : '';
   switch (status) {
     case 'unreadable': return 'No source could be read, so there is no answer.';
     case 'no-data': return `No API sign-in or API call was there to read, so there is no answer${end}`;
-    case 'affected': return `${lead}${summary.affected} caller(s) affected by an announced retirement${summary.possible ? `, and ${summary.possible} that may be,` : ''} in what was read: ${read}${end}`;
-    case 'possible': return `${lead}No caller is certainly affected, but ${summary.possible} may be, in what was read: ${read}${end}`;
+    case 'affected': return `${lead}${affected} affected by an announced retirement${mayBe ? `, and ${mayBe} that may be,` : ''} in what was read: ${read}${end}`;
+    case 'possible': return `${lead}No caller is certainly affected, but ${mayBe} may be, in what was read: ${read}${end}`;
     default: return `${lead}No affected callers in what was read: ${read}${end}`;
   }
 }

@@ -33,7 +33,7 @@ pipelines:
           script:
             - export ARCHIVE_FILE="sfdt-evidence-archive-{{org}}.tar.gz"
             - export DOWNLOADS_URL="https://api.bitbucket.org/2.0/repositories/$BITBUCKET_REPO_FULL_NAME/downloads"
-            - mkdir -p logs/evidence-archive
+            - mkdir -p {{archiveDir}}
             # Restore. Anything but "found" or "not there" stops the job: going on
             # would replace the stored archive with an almost empty one.
             - |
@@ -42,7 +42,7 @@ pipelines:
               else
                 CODE="$(curl -sS -L -o "/tmp/$ARCHIVE_FILE" -w '%{http_code}' -H "Authorization: Bearer $SFDT_BITBUCKET_TOKEN" "$DOWNLOADS_URL/$ARCHIVE_FILE")"
                 case "$CODE" in
-                  200) tar -xzf "/tmp/$ARCHIVE_FILE" -C logs/evidence-archive ;;
+                  200) tar -xzf "/tmp/$ARCHIVE_FILE" -C {{archiveDir}} ;;
                   404) echo "No earlier archive found: this is the first run." ;;
                   *) echo "The stored archive could not be fetched (HTTP $CODE)."; exit 1 ;;
                 esac
@@ -55,9 +55,9 @@ pipelines:
               STATUS=0
               {{cli}} audit archive --org {{org}} --notify --json || STATUS=$?
               if [ -n "$SFDT_BITBUCKET_TOKEN" ]; then
-                tar -czf "/tmp/$ARCHIVE_FILE" -C logs/evidence-archive .
+                tar -czf "/tmp/$ARCHIVE_FILE" -C {{archiveDir}} .
                 curl -sS --fail -o /dev/null -X POST -H "Authorization: Bearer $SFDT_BITBUCKET_TOKEN" -F "files=@/tmp/$ARCHIVE_FILE" "$DOWNLOADS_URL" || { echo "The archive could not be stored."; exit 1; }
               fi
               exit $STATUS
           artifacts:
-            - logs/evidence-archive/**
+            - {{archiveDir}}/**

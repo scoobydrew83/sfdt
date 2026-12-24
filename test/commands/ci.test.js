@@ -784,6 +784,86 @@ describe('generateCi — evidence archive', () => {
   it('G06: the composite action does not offer it, and says why', async () => {
     await expect(generateCi({ provider: 'github', type: 'archive', runner: 'action', org: 'prod' })).rejects.toThrow(/archive pipelines have steps of their own/);
   });
+
+  describe('the folder is the one `audit archive` writes to', () => {
+    const args = { type: 'archive', org: 'prod', auth: 'jwt' };
+    const configured = (logDir, more = {}) => loadConfig.mockResolvedValue({ defaultOrg: 'devhub', _projectRoot: path.resolve('/project'), logDir, ...more });
+
+    it.each(PROVIDERS)('G06: %s restores and stores the archive below the configured logDir, in every place and in its header', async (provider) => {
+      const standard = (await generateCi({ ...args, provider })).content;
+      expect(standard.match(/logs\/evidence-archive/g).length).toBeGreaterThan(1);
+      configured('build/out');
+      const { content } = await generateCi({ ...args, provider });
+      expect(content).toBe(standard.replaceAll('logs/evidence-archive', 'build/out/evidence-archive'));
+      expect(content).not.toMatch(/\{\{\w+\}\}/);
+    });
+
+    it.each(PROVIDERS)('G06: %s is unchanged for the default logDir, however it is written', async (provider) => {
+      const standard = (await generateCi({ ...args, provider })).content;
+      for (const logDir of ['logs', './logs/', 'logs//', path.resolve('/project', 'logs')]) {
+        configured(logDir);
+        expect((await generateCi({ ...args, provider })).content, logDir).toBe(standard);
+      }
+    });
+
+    it('G06: the folder is written relative to the project root, with forward slashes', async () => {
+      const dirOf = async () => (await doc('gitlab'))['sfdt-evidence-archive'].cache.paths[0];
+      configured('./build//out/');
+      expect(await dirOf()).toBe('build/out/evidence-archive/');
+      configured('.sfdt/logs');
+      expect(await dirOf()).toBe('.sfdt/logs/evidence-archive/');
+      configured(path.join('build', 'out'));
+      expect(await dirOf()).toBe('build/out/evidence-archive/');
+      configured('.');
+      expect(await dirOf()).toBe('evidence-archive/');
+    });
+
+    it.each(PROVIDERS)('G06: %s is refused for a logDir outside the project, which no pipeline could restore or store', async (provider) => {
+      for (const logDir of ['../shared-logs', path.resolve('/var/log/sfdt'), 'logs/../../elsewhere']) {
+        configured(logDir);
+        await expect(generateCi({ ...args, provider }), logDir).rejects.toThrow(/`logDir`.*outside the project.*Set `logDir` to a folder inside the project/s);
+      }
+      // loadConfig drops such a value (and warns) unless SFDT_ALLOW_UNSAFE_CONFIG=1: the pipeline may run with that set.
+      configured(undefined, { _refusedSettings: ['logDir'] });
+      await expect(generateCi({ ...args, provider })).rejects.toThrow(/`logDir`.*outside the project/s);
+    });
+
+    it('G06: a logDir that is not safe in YAML and in a shell command is refused, like every other template value', async () => {
+      for (const logDir of ['my logs', 'logs$(id)', 'logs;id', '-rf', 'logs/`id`', "logs'", 'logs\n- run: id', 'logs: x', 'logs #x']) {
+        configured(logDir);
+        for (const provider of PROVIDERS) {
+          await expect(generateCi({ ...args, provider }), logDir).rejects.toThrow(/Refusing to generate a CI pipeline.*not a file path.*`logDir` in \.sfdt\/config\.json/s);
+        }
+      }
+    });
+
+    it('G06: `ci init` writes no file for such a logDir and says why; other pipeline types do not look at it', async () => {
+      const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'ci-logdir-'));
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const write = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+      const exitCode = process.exitCode;
+      try {
+        configured('../shared-logs');
+        await runCiInit({ ...args, provider: 'github', out: path.join(dir, 'a.yml') });
+        expect(process.exitCode).not.toBe(0);
+        expect(process.exitCode).toBeDefined();
+        expect(await fs.pathExists(path.join(dir, 'a.yml'))).toBe(false);
+        expect(error.mock.calls.flat().join('\n')).toMatch(/outside the project/);
+        process.exitCode = exitCode;
+        await runCiInit({ ...args, provider: 'github', out: path.join(dir, 'b.yml'), json: true });
+        expect(JSON.parse(write.mock.calls.map((c) => c[0]).join(''))).toMatchObject({ ok: false, error: expect.stringMatching(/outside the project/) });
+        expect(await fs.pathExists(path.join(dir, 'b.yml'))).toBe(false);
+        for (const type of ALL_TYPES.filter((t) => t !== 'archive')) {
+          await expect(generateCi({ provider: 'github', type, org: 'prod' })).resolves.toMatchObject({ type });
+        }
+      } finally {
+        process.exitCode = exitCode;
+        error.mockRestore();
+        write.mockRestore();
+        await fs.remove(dir);
+      }
+    });
+  });
 });
 
 describe('evidence archive — the restore and store steps, run with stand-ins', () => {
@@ -843,6 +923,27 @@ describe('evidence archive — the restore and store steps, run with stand-ins',
     expect(r.stdout).toContain('day.json');
     expect(r.status).toBe(1);
     expect(await calls()).toMatch(/-X POST .*files=@.*sfdt-evidence-archive-prod\.tar\.gz/);
+  });
+
+  it('G06: with another logDir, github downloads into that folder and bitbucket unpacks, runs and packs it', async () => {
+    loadConfig.mockResolvedValue({ defaultOrg: 'devhub', _projectRoot: path.resolve('/project'), logDir: 'build/out' });
+    await gh([artifact(2, '2026-12-21T06:00:00Z')]);
+    let r = bash(await restoreStep(), env);
+    expect(r.status, r.stderr).toBe(0);
+    expect(await calls()).toMatch(/^run download 2 --name sfdt-evidence-archive-prod --dir build\/out\/evidence-archive$/m);
+
+    await fs.outputFile(path.join(dir, 'old', 'day.json'), '{}');
+    spawnSync('tar', ['-czf', path.join(dir, 'stored.tar.gz'), '-C', path.join(dir, 'old'), '.']);
+    await curl(200);
+    // The stand-in for `sfdt audit archive`: it sees the restored day and stores a new one in the same folder.
+    await stub('npx', 'ls build/out/evidence-archive; echo {} > build/out/evidence-archive/new.json');
+    r = bash(await bitbucket(), { SFDT_BITBUCKET_TOKEN: 'placeholder', BITBUCKET_REPO_FULL_NAME: 'w/r' });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toContain('day.json');
+    expect(await fs.pathExists(path.join(dir, 'work', 'logs'))).toBe(false);
+    const packed = spawnSync('tar', ['-tzf', path.join(dir, 'sfdt-evidence-archive-prod.tar.gz')], { encoding: 'utf8' }).stdout;
+    expect(packed).toMatch(/^\.\/day\.json$/m);
+    expect(packed).toMatch(/^\.\/new\.json$/m);
   });
 
   it('G06: bitbucket starts fresh on 404, stops on any other answer, and works without a token', async () => {

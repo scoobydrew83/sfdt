@@ -7,6 +7,7 @@ import { AUDIT_DEFAULTS, classifyAuditAction } from './audit-runner.js';
 import { oneLine, result, summarize } from './check-result.js';
 import { ensureDirContained, isPathWithinRoot, writeFileAtomicContained } from './safe-path.js';
 import { withFileLock } from './file-lock.js';
+import { ARCHIVE_DIR } from './ci-templates.js';
 import { listEventLogs, utcDay, wholeDaysBefore } from './api-usage-log.js';
 import { callerRules, maskErrorText, matchCallerRules, readCallerLog } from './api-callers.js';
 
@@ -30,7 +31,7 @@ import { callerRules, maskErrorText, matchCallerRules, readCallerLog } from './a
  *
  * Running twice changes nothing: logs are keyed by id, audit rows by day, and
  * only whole UTC days are stored. One run at a time works on an org's archive (a
- * lock file), and every file is replaced in one step. Folders are 0700, files 0600.
+ * lock, see file-lock.js), and every file is replaced in one step. Folders are 0700, files 0600.
  */
 
 export const ARCHIVE_DEFAULTS = { days: 7, maxDays: 180, retentionDays: AUDIT_DEFAULTS.archiveRetentionDays };
@@ -39,7 +40,6 @@ export const BASELINE_FILE = path.join('.sfdt', 'evidence-baseline.json');
 /** When a regression is reported (documented in USAGE.md: change both). */
 export const REGRESSION = { windowDays: 7, growthFactor: 1.5, growthCalls: 100, healthDrop: 5 };
 
-const ARCHIVE_DIR = 'evidence-archive';
 const SCHEMA = 1;
 const MAX_LOGS = 2000;
 const MAX_CALLERS_PER_LOG = 2000;

@@ -333,13 +333,18 @@ function printCallerInventory(report) {
   }
   console.log('');
   for (const rule of report.rules.rules) {
-    for (const [kind, heading, color] of [['affected', '', chalk.red], ['possible', 'may be affected: ', chalk.yellow]]) {
+    for (const [kind, totals, heading, color] of [['affected', report.summary.byRule, '', chalk.red], ['possible', report.summary.possibleByRule, 'may be affected: ', chalk.yellow]]) {
       const hit = report.callers.filter((c) => c[kind].includes(rule.id));
-      if (!hit.length) continue;
+      // The total of a rule counts every sign-in and call; the list of callers has a limit.
+      const notListed = report.sources
+        .map((s) => [s, (totals?.[rule.id]?.[s.id] ?? 0) - hit.filter((c) => c.source === s.id).reduce((n, c) => n + c.count, 0)])
+        .filter(([, n]) => n > 0);
+      if (!hit.length && !notListed.length) continue;
       console.log(`${color(`${heading}${rule.title}`)} — ${rule.when}`);
       console.log(chalk.dim(`  ${rule.source}`));
       for (const c of hit.slice(0, CALLERS_SHOWN)) console.log(`  · ${callerLine(c)}`);
       if (hit.length > CALLERS_SHOWN) console.log(chalk.dim(`  … +${hit.length - CALLERS_SHOWN} more (use --json for all)`));
+      for (const [s, n] of notListed) console.log(chalk.yellow(`  · ${n} ${hit.length ? 'more ' : ''}${s.unit}(s) of callers that are not listed (${s.title})`));
     }
   }
   const others = report.callers.filter((c) => !c.affected.length && !c.possible.length).length;

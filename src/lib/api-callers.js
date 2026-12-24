@@ -153,10 +153,29 @@ export class CallerTally {
     this.unlistedCalls = 0;
     this.byRule = {};
     this.possibleByRule = {};
+    /** Calls a rule names, and calls one may name but none does for certain: each call once, listed or not. */
+    this.affectedCalls = 0;
+    this.possibleCalls = 0;
   }
 
   /** `seen` holds optional `firstSeen`/`lastSeen` (ISO texts) and `failed` (a count). */
-  add(caller, count, { firstSeen = null, lastSeen = firstSeen, failed = 0 } = {}) {
+  add(caller, count, seen) {
+    this.#count(caller, count);
+    this.#list(caller, count, seen);
+  }
+
+  /**
+   * A log as `readCallerLog` reduced it, live or read back from the archive. Its
+   * list of callers is capped, so the counts come from its `totals`, which hold
+   * every call, and the callers are only listed.
+   */
+  addLog({ totals, callers, unlistedCalls }, seen) {
+    for (const { calls, ...group } of totals) this.#count(group, calls);
+    for (const { calls, ...caller } of callers) this.#list(caller, calls, seen);
+    this.unlistedCalls += unlistedCalls;
+  }
+
+  #count(caller, count) {
     const version = caller.version ?? null;
     const { affected, possible } = matchCallerRules({ ...caller, version });
     this.total += count;
@@ -169,11 +188,18 @@ export class CallerTally {
     if (version === null) this.unknownVersion += count;
     for (const id of affected) this.byRule[id] = (this.byRule[id] ?? 0) + count;
     for (const id of possible) this.possibleByRule[id] = (this.possibleByRule[id] ?? 0) + count;
+    if (affected.length) this.affectedCalls += count;
+    else if (possible.length) this.possibleCalls += count;
+  }
+
+  #list(caller, count, { firstSeen = null, lastSeen = firstSeen, failed = 0 } = {}) {
+    const version = caller.version ?? null;
     const identity = Object.fromEntries(IDENTITY.filter((k) => caller[k] !== undefined).map((k) => [k, caller[k]]));
     identity.version = version;
     const key = JSON.stringify(IDENTITY.map((k) => identity[k] ?? null));
     let entry = this.#map.get(key);
     if (!entry) {
+      const { affected, possible } = matchCallerRules({ ...caller, version });
       const kind = affected.length || possible.length ? 'flagged' : 'other';
       if (this.#held[kind] >= this.maxCallers) {
         this.unlistedCalls += count;

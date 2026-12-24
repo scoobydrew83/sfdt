@@ -1546,6 +1546,14 @@ without one comes after the answer. Affected callers do not fail the run (exit 0
 `sfdt audit`. When no source can be read the command exits non-zero, with `--json` as an error
 envelope that holds the report under `data`.
 
+**The list of callers has a limit, the counts have none.** Per source the report lists up to 5,000
+callers that a retirement affects or may affect and up to 5,000 others, and a log is reduced to as many
+before it is added (2,000 of each for a day that `sfdt audit archive` stored). The total of each source,
+the totals per rule (`summary.byRule` and `summary.possibleByRule` in the JSON) and the answer count
+every sign-in and call all the same. When callers are left out, the source says how many sign-ins or
+calls they made, and the conclusion and the section of each rule say how many of those a retirement
+affects or may affect (`summary.notListed` in the JSON).
+
 **The retirements** it marks (`callerRules` in `src/lib/data/retirement-registry.json`; last checked
 against these Salesforce pages on 2026-12-23):
 
@@ -2978,7 +2986,14 @@ a warning about it, which `--json` has in `warnings`:
 | Azure | The artifact of the newest run on the branch that stored one. If that fails, the job stops. The first run has nothing to restore: set the pipeline variable `SFDT_ARCHIVE_FIRST_RUN` to `true` for that one run, then delete it | The pipeline's retention | Everyone who can view the pipeline's runs. Not for a public project |
 | Bitbucket | The repository's Downloads, only with a secured `SFDT_BITBUCKET_TOKEN` (repository write). Without it every run starts a new archive | Until deleted; pipeline artifacts 14 days | Everyone who can read the repository. Not for a public repository |
 
-There is one file per day, so an older artifact can be unpacked into `logs/evidence-archive` to get its
+Every template restores and stores the folder `sfdt audit archive` writes to: `<logDir>/evidence-archive`,
+relative to the project root, with `logDir` as it is when the file is generated (`logs/evidence-archive`
+by default). Generate the file again after you change `logDir`. `ci init --type archive` writes no file
+when `logDir` leads outside the project, because a pipeline can only carry a folder of its checkout from
+run to run, or when the folder's path holds anything but letters, digits, `.`, `_`, `-` and `/`, or starts
+with `-`.
+
+There is one file per day, so an older artifact can be unpacked into that folder to get its
 days back. A pipeline paused for longer than the artifact is kept loses its history. The templates'
 restore and store commands for GitHub and Bitbucket are tested with stand-ins for `gh` and `curl`; none
 of the four was run on its provider yet. `--runner action` does not offer this type.

@@ -8,6 +8,7 @@ vi.mock('../../src/lib/org-query.js', async (importOriginal) => ({ ...(await imp
 
 import { query } from '../../src/lib/org-query.js';
 import * as callermap from '../../src/lib/callermap-runner.js';
+import { CallerTally } from '../../src/lib/api-callers.js';
 
 // Rows of a live org at API 68.0, scrubbed (see the README there).
 const FIXTURES = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'fixtures', 'loginhistory-api68');
@@ -24,7 +25,20 @@ const group = (over = {}, logins = 1, at = '2026-12-20T10:00:00.000+0000') => ({
 });
 const SOAP = { LoginType: 'Other Apex API', LoginSubType: 'SOAP API', ApiType: 'SOAP Partner', ApiVersion: '58.0', Application: 'N/A' };
 const elf = (day, n = 1) => ({ Id: `0AT${String(n).padStart(15, '0')}`, LogDate: `${day}T00:00:00.000+0000`, Interval: 'Daily', LogFileLength: 100 });
-const log = (callers = [], over = {}) => ({ rows: callers.reduce((n, c) => n + c.calls, 0), malformedRows: 0, columnsMissing: [], unlistedCalls: 0, error: null, incomplete: null, callers, ...over });
+/**
+ * A log as `readCallerLog` reduces it, with at most `maxCallers` affected (or possibly affected) callers
+ * listed and as many others: `totals` holds every call, `unlistedCalls` the calls of callers left out.
+ */
+const reduced = (calls, maxCallers) => {
+  const tally = new CallerTally({ maxCallers });
+  for (const { calls: n, ...c } of calls) tally.add(c, n);
+  return {
+    callers: tally.callers().map(({ firstSeen: _f, lastSeen: _l, failed: _x, affected: _a, possible: _p, ...c }) => c),
+    totals: tally.totals(),
+    unlistedCalls: tally.unlistedCalls,
+  };
+};
+const log = (callers = [], over = {}) => ({ rows: callers.reduce((n, c) => n + c.calls, 0), malformedRows: 0, columnsMissing: [], error: null, incomplete: null, ...reduced(callers), ...over });
 const call = (over = {}) => ({ client: 'Loader', clientFrom: 'client name', appId: null, userId: U, family: 'REST', version: '66.0', soapLogin: false, calls: 1, ...over });
 
 let logins;
@@ -279,7 +293,7 @@ describe('caller inventory', () => {
     let root;
     beforeEach(() => { root = fs.mkdtempSync(path.join(os.tmpdir(), 'inventory-')); });
     afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
-    const stored = (over = {}) => ({ id: 'old', interval: 'Daily', length: 9, rows: 7, incomplete: null, totals: [], unlistedCalls: 0, columnsMissing: [], callers: [call({ client: 'Old ETL', family: 'SOAP', version: '29.0', calls: 7 })], ...over });
+    const stored = (over = {}) => ({ id: 'old', interval: 'Daily', length: 9, rows: 7, incomplete: null, columnsMissing: [], ...reduced([call({ client: 'Old ETL', family: 'SOAP', version: '29.0', calls: 7 })]), ...over });
     const day = (d, usageLogs) => {
       const dir = path.join(root, 'evidence-archive', orgId, 'days');
       fs.mkdirSync(dir, { recursive: true });
@@ -336,6 +350,106 @@ describe('caller inventory', () => {
     });
   });
 
+  describe('a log with more callers than it lists', () => {
+    const orgId = '00D000000000001AAA';
+    const OLD = { client: 'Old ETL', family: 'SOAP', version: '29.0' };
+    const user = (n) => `0050000000000${String(n).padStart(2, '0')}AAA`;
+    const usage = (r) => source(r, 'api-total-usage');
+    let root;
+    beforeEach(() => { root = fs.mkdtempSync(path.join(os.tmpdir(), 'inventory-')); });
+    afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
+    /** A day as `sfdt audit archive` stores it. */
+    const day = (d, usageLogs) => {
+      const dir = path.join(root, 'evidence-archive', orgId, 'days');
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, `${d}.json`), JSON.stringify({ schema: 1, day: d, usage: { logs: usageLogs } }));
+    };
+    const stored = (calls, maxCallers, over = {}) => ({ id: 'a', interval: 'Daily', length: 9, rows: calls.reduce((n, c) => n + c.calls, 0), incomplete: null, columnsMissing: [], ...reduced(calls, maxCallers), ...over });
+    const fromArchive = (opts = {}) => run({ lookbackDays: 3, logDir: root, orgIdFn: async () => orgId, ...opts });
+    // With two callers of each kind listed: two on API 31.0-40.0 fill the list of affected callers, and the
+    // retired 29.0 comes after them; two current callers fill the other list, before one without a version.
+    const BUSY = [
+      call({ userId: user(1), version: '35.0', calls: 5 }),
+      call({ userId: user(2), version: '36.0', calls: 3 }),
+      call({ ...OLD, calls: 40 }),
+      call({ calls: 100 }),
+      call({ userId: user(5), calls: 1 }),
+      call({ userId: user(3), version: null, calls: 6 }),
+    ];
+    const expectExact = (r, times = 1) => {
+      expect(r.status).toBe('affected');
+      expect(r.summary.byRule).toEqual({ 'api-31-40-deprecation': { 'api-total-usage': 8 * times }, 'api-7-30-retired': { 'api-total-usage': 40 * times } });
+      expect(usage(r).total).toBe(155 * times);
+      expect(r.summary.unknownVersion).toBe(6 * times);
+      // The list stays capped, and says how many calls it leaves out.
+      expect(r.callers.map((c) => [c.version, c.count])).toEqual([['35.0', 5 * times], ['36.0', 3 * times], ['66.0', 100 * times], ['66.0', times]]);
+      expect(r.summary).toMatchObject({ callers: 4, affected: 2, notListed: { affected: 40 * times, possible: 0 } });
+      expect(usage(r).missing.join(' | ')).toMatch(new RegExp(`\\b${46 * times} call\\(s\\) are not listed by caller`));
+      expect(r.conclusion).toMatch(new RegExp(`^2 caller\\(s\\) and ${40 * times} more sign-in\\(s\\) or call\\(s\\) of callers that are not listed affected by an announced retirement in what was read: `));
+    };
+
+    it('U112: a retired version whose callers are not listed still counts per rule, in the total and in the status (live log)', async () => {
+      logs = async () => [elf('2026-12-22')];
+      expectExact(await run({ readLog: async () => log([], reduced(BUSY, 2)) }));
+    });
+
+    it('U112: the same holds for a day read back from the archive, whole or in part', async () => {
+      day('2026-12-22', [stored(BUSY, 2)]);
+      expectExact(await fromArchive());
+      day('2026-12-22', [stored(BUSY, 2, { incomplete: 'only 5 of 9 bytes came back' })]);
+      const partial = await fromArchive();
+      expectExact(partial);
+      expect(usage(partial).missing.join(' | ')).toMatch(/only part of 2026-12-22/);
+    });
+
+    it('U112: an archived day and a live day add up once each, and a day in both is counted once', async () => {
+      day('2026-12-21', [stored(BUSY, 2)]);
+      logs = async () => [elf('2026-12-22', 1), elf('2026-12-21', 2)];
+      const readLog = vi.fn(async () => log([], reduced(BUSY, 2)));
+      expectExact(await fromArchive({ readLog }), 2);
+      expect(readLog).toHaveBeenCalledTimes(1);
+    });
+
+    it('U112: when no affected caller is listed, the answer is still "affected", in calls', async () => {
+      logs = async () => [elf('2026-12-22')];
+      // Listed: one caller that may be affected (SOAP, the log does not say whether it was login()). Not listed: the retired version.
+      const maybe = call({ family: 'SOAP', version: '45.0', soapLogin: null, calls: 2 });
+      let r = await run({ readLog: async () => log([], reduced([maybe, call({ ...OLD, calls: 40 })], 1)) });
+      expect(r.status).toBe('affected');
+      expect(r.summary).toMatchObject({ affected: 0, possible: 1, notListed: { affected: 40, possible: 0 }, byRule: { 'api-7-30-retired': { 'api-total-usage': 40 } } });
+      expect(r.conclusion).toMatch(/^40 sign-in\(s\) or call\(s\) of callers that are not listed affected by an announced retirement, and 1 that may be, in what was read: /);
+      // Not listed: a second caller that may be affected.
+      r = await run({ readLog: async () => log([], reduced([maybe, { ...maybe, userId: user(4), calls: 9 }, call()], 1)) });
+      expect(r.status).toBe('possible');
+      expect(r.summary).toMatchObject({ possible: 1, notListed: { affected: 0, possible: 9 }, possibleByRule: { 'soap-login-retirement': { 'api-total-usage': 11 } } });
+      expect(r.conclusion).toMatch(/^No caller is certainly affected, but 1 and 9 more sign-in\(s\) or call\(s\) of callers that are not listed may be, in what was read: /);
+      // Without a limit in the way nothing changes.
+      r = await run({ readLog: async () => log([maybe, call({ ...OLD, calls: 40 })]) });
+      expect(r.summary).toMatchObject({ affected: 1, possible: 1, notListed: { affected: 0, possible: 0 } });
+      expect(r.conclusion).toMatch(/^1 caller\(s\) affected by an announced retirement, and 1 that may be, in what was read: /);
+    });
+
+    it('U112: the note about calls without a connected app id says that it covers the listed callers only', async () => {
+      const why = 'have no connected app id: they came through SOAP login() or through a session made another way, and the log does not say which';
+      // With one caller of each kind listed: 40 and 2 calls are listed, 5 and 7 are not.
+      const calls = [call({ ...OLD, calls: 40 }), call({ appId: '0H4000000000001AAA', calls: 2 }), call({ userId: user(1), version: '35.0', calls: 5 }), call({ userId: user(5), calls: 7 })];
+      logs = async () => [elf('2026-12-22')];
+      let r = await run({ readLog: async () => log([], reduced(calls, 1)) });
+      expect(usage(r).total).toBe(54);
+      expect(usage(r).missing.join(' | ')).toMatch(/\b12 call\(s\) are not listed by caller/);
+      expect(usage(r).notes).toEqual([`40 of 42 call(s) of the listed callers ${why}`]);
+      // The same for a day read back from the archive.
+      logs = async () => [];
+      day('2026-12-22', [stored(calls, 1)]);
+      expect(usage(await fromArchive()).notes).toContain(`40 of 42 call(s) of the listed callers ${why}`);
+      // With every caller listed the text is as it was.
+      fs.rmSync(root, { recursive: true });
+      logs = async () => [elf('2026-12-22')];
+      r = await run({ readLog: async () => log(calls) });
+      expect(usage(r).notes).toEqual([`52 of 54 call(s) ${why}`]);
+    });
+  });
+
   it('G06: days the org no longer has come from the archive, are named as such and are not downloaded again', async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'inventory-'));
     try {
@@ -343,7 +457,7 @@ describe('caller inventory', () => {
       const dir = path.join(root, 'evidence-archive', orgId, 'days');
       fs.mkdirSync(dir, { recursive: true });
       const day = (d) => fs.writeFileSync(path.join(dir, `${d}.json`), JSON.stringify({
-        schema: 1, day: d, usage: { logs: [{ id: 'x', interval: 'Daily', length: 1, rows: 7, incomplete: null, totals: [], unlistedCalls: 0, callers: [call({ client: 'Old ETL', version: '29.0', calls: 7 })] }] },
+        schema: 1, day: d, usage: { logs: [{ id: 'x', interval: 'Daily', length: 1, rows: 7, incomplete: null, ...reduced([call({ client: 'Old ETL', version: '29.0', calls: 7 })]) }] },
       }));
       for (const d of ['2026-12-20', '2026-12-21']) day(d);
       logs = async () => [elf('2026-12-22', 1), elf('2026-12-21', 2)];

@@ -88,6 +88,39 @@ export function typeWarnings(type, provider) {
   return type === 'archive' ? [`${ARCHIVE_WARNING} ${ARCHIVE_READERS[provider]}`] : [];
 }
 
+/**
+ * The archive folder below `logDir`. One name for `sfdt audit archive`, which
+ * writes it, and for the archive pipelines, which restore and store it.
+ */
+export const ARCHIVE_DIR = 'evidence-archive';
+
+/**
+ * The folder `sfdt audit archive` writes to, as an archive pipeline names it:
+ * relative to the project root, with forward slashes.
+ *
+ * Throws when `logDir` leads outside the project. A pipeline restores and stores
+ * a folder of its checkout; with any other folder the archive is lost on every run.
+ *
+ * @param {object|null} config - The loaded config; null before `sfdt init`.
+ */
+export function archivePipelineDir(config) {
+  const root = path.resolve(config?._projectRoot ?? '.');
+  // The same folder as `sfdt audit archive` (src/commands/audit.js).
+  const relative = path.relative(root, path.resolve(root, config?.logDir ?? 'logs'));
+  const parts = relative.split(path.sep).filter(Boolean);
+  // loadConfig drops a `logDir` that leads outside the project and warns; with
+  // SFDT_ALLOW_UNSAFE_CONFIG=1, which the pipeline may run with, it is used.
+  const dropped = config?._refusedSettings?.includes('logDir');
+  if (dropped || path.isAbsolute(relative) || parts.includes('..')) {
+    throw new Error(
+      `\`logDir\` in .sfdt/config.json${dropped ? '' : ` (${JSON.stringify(config.logDir)})`} leads outside the project, and \`sfdt audit archive\` ` +
+        'writes the archive below it. A pipeline can only restore and store a folder inside its checkout, so this one would lose ' +
+        'the archive on every run. Set `logDir` to a folder inside the project, then run this again.',
+    );
+  }
+  return [...parts, ARCHIVE_DIR].join('/');
+}
+
 // Opt-in PR comment on the validation result (`sfdt ci init --pr-comment`):
 // what each provider's template needs so `sfdt deploy --smart --pr-comment`
 // can post. GitHub and Azure use the job's own token; GitLab's job token can

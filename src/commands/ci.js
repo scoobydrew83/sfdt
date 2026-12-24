@@ -13,6 +13,7 @@ import {
   authSecretNames,
   authWarnings,
   typeWarnings,
+  archivePipelineDir,
   injectBlock,
   loadPartial,
   commentBlock,
@@ -65,6 +66,8 @@ const TEMPLATE_VALUE_RULES = {
   agent: { re: /^[A-Za-z][A-Za-z0-9_]*$/, max: 80, what: 'an API name', flag: '--agent' },
   spec: { re: /^[A-Za-z][A-Za-z0-9_]*$/, max: 80, what: 'an API name', flag: '--spec' },
   agentVersion: { re: /^(?:[0-9]+|YOUR_AGENT_VERSION)$/, max: 20, what: 'a version number', flag: '--agent-version' },
+  // The archive folder below `logDir`. It may start with a dot (`.sfdt/logs`), never with a dash.
+  archiveDir: { re: /^[A-Za-z0-9._][A-Za-z0-9._/-]*$/, max: 255, what: 'a file path', key: 'logDir' },
 };
 
 // Placeholders written into an agent-test pipeline for values not given, so the
@@ -93,9 +96,9 @@ export function assertSafeTemplateValues(vars) {
       // A path rule permits `/`, so `..` has to be excluded separately.
       (rule.what === 'a file path' && value.split('/').includes('..'));
     if (bad) {
-      const source = rule.key
-        ? `Set it with ${rule.flag}, or fix \`${rule.key}\` in .sfdt/config.json.`
-        : `Set it with ${rule.flag}.`;
+      // A value has a flag, a config key, or both.
+      const inConfig = rule.key ? `\`${rule.key}\` in .sfdt/config.json` : null;
+      const source = `${[rule.flag && `Set it with ${rule.flag}`, inConfig && `${rule.flag ? 'or fix' : 'Fix'} ${inConfig}`].filter(Boolean).join(', ')}.`;
       throw new Error(
         `Refusing to generate a CI pipeline: "${key}" is not ${rule.what}.\n` +
           `  value: ${JSON.stringify(value)}\n` +
@@ -295,6 +298,8 @@ export async function generateCi(options) {
     // Scratch templates authenticate the Dev Hub, everything else a target org.
     setDefaultFlag: type === 'scratch' ? '--set-default-dev-hub' : '--set-default',
     snapshot: options.snapshot || undefined,
+    // An archive pipeline restores and stores the folder `sfdt audit archive` writes to.
+    archiveDir: type === 'archive' ? archivePipelineDir(config) : undefined,
   };
 
   assertSafeTemplateValues(vars);

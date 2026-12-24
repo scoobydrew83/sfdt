@@ -21,7 +21,7 @@
 # delete the variable again: while it is there, every run starts a new archive.
 #   SFDT_ARCHIVE_FIRST_RUN  true: start a new archive instead of restoring one
 # Use it in the same way when the pipeline's retention has removed the last
-# artifact. If you have an older one, unpack it into logs/evidence-archive on any
+# artifact. If you have an older one, unpack it into {{archiveDir}} on any
 # machine to get its days back: there is one file per day.
 #
 # Required pipeline variables (Pipelines > Library / pipeline variables, secret):
@@ -43,7 +43,7 @@ steps:
   - task: NodeTool@0
     inputs:
       versionSpec: '{{nodeVersion}}'
-  - script: mkdir -p logs/evidence-archive
+  - script: mkdir -p {{archiveDir}}
     displayName: Create the archive folder
   - task: DownloadPipelineArtifact@2
     displayName: Restore the archive of the last run
@@ -59,7 +59,7 @@ steps:
       # Only runs that published an archive have this tag (see below).
       tags: sfdt-evidence-archive-{{org}}
       artifactName: sfdt-evidence-archive-{{org}}
-      targetPath: logs/evidence-archive
+      targetPath: {{archiveDir}}
   - script: npm install --global @salesforce/cli
     displayName: Install Salesforce CLI
   {{authSteps}}
@@ -73,7 +73,7 @@ steps:
     env:
       SLACK_WEBHOOK_URL: $(SLACK_WEBHOOK_URL)
       TEAMS_WEBHOOK_URL: $(TEAMS_WEBHOOK_URL)
-  - publish: logs/evidence-archive
+  - publish: {{archiveDir}}
     displayName: Publish the archive
     artifact: sfdt-evidence-archive-{{org}}
   - script: echo "##vso[build.addbuildtag]sfdt-evidence-archive-{{org}}"

@@ -50,7 +50,7 @@ jobs:
           if [ -z "$run_id" ]; then
             echo "No earlier archive found: this is the first run, or the last upload has expired."
           else
-            gh run download "$run_id" --name "$ARTIFACT" --dir logs/evidence-archive
+            gh run download "$run_id" --name "$ARTIFACT" --dir {{archiveDir}}
             echo "Restored the archive of run $run_id."
           fi
         env:
@@ -71,6 +71,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: sfdt-evidence-archive-{{org}}
-          path: logs/evidence-archive
+          path: {{archiveDir}}
           retention-days: 90
           if-no-files-found: ignore

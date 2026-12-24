@@ -405,8 +405,8 @@ describe('evidence archive: files', () => {
   });
 
   it('G06: a lock left by a crashed run does not block the next one', async () => {
-    fs.mkdirSync(path.dirname(lockFile()), { recursive: true });
-    fs.writeFileSync(lockFile(), JSON.stringify({ token: 'x', pid: spawnSync(process.execPath, ['-e', '']).pid, host: os.hostname() }));
+    fs.mkdirSync(lockFile(), { recursive: true });
+    fs.writeFileSync(path.join(lockFile(), 'x'), JSON.stringify({ token: 'x', pid: spawnSync(process.execPath, ['-e', '']).pid, host: os.hostname() }));
     putLog('2026-12-22', [old(4)]);
     await run('2026-12-23');
     expect(readDay('2026-12-22').usage.logs).toHaveLength(1);

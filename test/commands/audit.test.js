@@ -291,6 +291,36 @@ describe('audit callermap', () => {
     expect(process.exitCode).toBeUndefined();
   });
 
+  it('U112: a rule whose callers are not all listed shows its exact count, also when none of them is listed', async () => {
+    const rule = (id, title) => ({ id, title, when: 'soon', source: 'https://help.salesforce.com/x', appliesTo: 'x' });
+    runCallerInventory.mockResolvedValue({
+      ...inventory,
+      rules: { checked: '2026-12-23', rules: [rule('api-7-30-retired', 'API 30.0 and below'), rule('api-31-40-deprecation', 'API 31.0-40.0'), rule('soap-login-retirement', 'SOAP login()')] },
+      sources: [{ ...inventory.sources[0], unit: 'login' }, { ...inventory.sources[1], unit: 'call', status: 'partial', total: 60 }],
+      callers: [{ source: 'api-total-usage', unit: 'call', client: 'Old ETL', userId: '005000000000000AAA', family: 'SOAP', version: '29.0', count: 5, lastSeen: '2026-12-22', affected: ['api-7-30-retired'], possible: [] }],
+      summary: {
+        callers: 1, affected: 1, possible: 0, notListed: { affected: 46, possible: 9 }, unknownVersion: 0,
+        byRule: { 'api-7-30-retired': { 'api-total-usage': 45, 'login-history': 2 }, 'api-31-40-deprecation': { 'api-total-usage': 4 } },
+        possibleByRule: { 'soap-login-retirement': { 'api-total-usage': 9 } },
+      },
+    });
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    await createProgram().parseAsync(['node', 'sfdt', 'audit', 'callermap']);
+    const lines = log.mock.calls.flat().join('\n').replace(/\u001b\[\d+m/g, '').split('\n');
+    /** The bullet lines of a rule: they follow its heading and its source. */
+    const below = (heading) => {
+      const from = lines.findIndex((l) => l.startsWith(heading)) + 2;
+      return lines.slice(from, lines.findIndex((l, i) => i >= from && !l.startsWith('  · ')));
+    };
+    expect(below('API 30.0 and below — soon')).toEqual([
+      expect.stringMatching(/^ {2}· Old ETL — SOAP, API 29\.0 — 5 call\(s\)/),
+      '  · 2 more login(s) of callers that are not listed (Login history)',
+      '  · 40 more call(s) of callers that are not listed (API Total Usage event logs)',
+    ]);
+    expect(below('API 31.0-40.0 — soon')).toEqual(['  · 4 call(s) of callers that are not listed (API Total Usage event logs)']);
+    expect(below('may be affected: SOAP login() — soon')).toEqual(['  · 9 call(s) of callers that are not listed (API Total Usage event logs)']);
+  });
+
   it('U112: --json gives the inventory in the envelope, and an unreadable org is an error envelope', async () => {
     const write = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
     runCallerInventory.mockResolvedValue(inventory);

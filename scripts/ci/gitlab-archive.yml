@@ -19,7 +19,7 @@
 # cache: when it is gone, the job starts a new archive and still succeeds. With a
 # committed baseline the `regression` check then warns that no earlier day is
 # stored; without one nothing can tell, so commit a baseline. Unpack the newest
-# artifact into logs/evidence-archive to get the old days back: there is one
+# artifact into {{archiveDir}} to get the old days back: there is one
 # file per day.
 #
 # Required CI/CD variables (Settings > CI/CD > Variables, masked):
@@ -36,7 +36,7 @@ sfdt-evidence-archive:
     key: sfdt-evidence-archive-{{org}}
     when: always
     paths:
-      - logs/evidence-archive/
+      - {{archiveDir}}/
   script:
     {{cliSetup}}
     {{authSteps}}
@@ -49,4 +49,4 @@ sfdt-evidence-archive:
     access: developer
     expire_in: 90 days
     paths:
-      - logs/evidence-archive/
+      - {{archiveDir}}/
