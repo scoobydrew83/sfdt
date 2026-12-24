@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import yaml from 'js-yaml';
 
 import {
   loadCommandCatalog,
@@ -18,10 +19,7 @@ const MCP_TOOLS = JSON.parse(readFileSync(path.join(ROOT, 'generated', 'mcp-tool
 
 const frontmatter = (text) => {
   const m = text.match(/^---\n([\s\S]*?)\n---\n/);
-  if (!m) return null;
-  return Object.fromEntries(
-    m[1].split('\n').map((l) => [l.slice(0, l.indexOf(':')).trim(), l.slice(l.indexOf(':') + 1).trim()]),
-  );
+  return m && yaml.load(m[1]);
 };
 
 describe('agent context from the command catalog', () => {

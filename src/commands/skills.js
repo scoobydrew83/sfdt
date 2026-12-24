@@ -19,6 +19,18 @@ const __dirname = path.dirname(__filename);
 // skills/ lives at package root, which is 2 levels up from src/commands/
 const SKILLS_DIR = path.resolve(__dirname, '..', '..', 'skills');
 
+/** One frontmatter value without its quotes; a double-quoted one also has its escapes (\") decoded. */
+function parseScalar(text) {
+  if (/^".*"$/.test(text)) {
+    try {
+      return JSON.parse(text);
+    } catch {
+      // A YAML escape JSON does not have: only take the quotes off.
+    }
+  }
+  return text.replace(/^['"]|['"]$/g, '');
+}
+
 function parseFrontmatter(content) {
   const match = content.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n/);
   if (!match) return { frontmatter: {}, body: content };
@@ -37,7 +49,7 @@ function parseFrontmatter(content) {
       if (!Array.isArray(frontmatter[currentKey])) {
         frontmatter[currentKey] = [];
       }
-      const val = line.trim().slice(1).trim().replace(/^['"]|['"]$/g, '');
+      const val = parseScalar(line.trim().slice(1).trim());
       frontmatter[currentKey].push(val);
       continue;
     }
@@ -46,7 +58,7 @@ function parseFrontmatter(content) {
     const colonIndex = line.indexOf(':');
     if (colonIndex !== -1) {
       const key = line.slice(0, colonIndex).trim();
-      const val = line.slice(colonIndex + 1).trim().replace(/^['"]|['"]$/g, '');
+      const val = parseScalar(line.slice(colonIndex + 1).trim());
       currentKey = key;
       if (val) {
         frontmatter[key] = val;

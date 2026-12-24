@@ -362,6 +362,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`sfdt skills export` no longer writes `\"` into the descriptions of `sf-lwc` and
+  `sf-scratch-org`** (G14). The quotes in the two descriptions kept their escape characters in the
+  exported lists of skills, such as the `manifest.json` of `--target pack`.
 - **VS Code extension: no shell on Windows** (U171). `sfdt`, `sf`, `git` and `npm` were started
   through cmd.exe, so an org alias or class name holding `&`, `|` or `>` ran as a second command.
   npm's `sfdt.cmd` shim now runs as `node` plus the CLI entry point; other batch files get every
