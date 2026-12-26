@@ -382,8 +382,9 @@ describe('rollback confirmation environment', () => {
     expect(read('docs', 'MCP.md')).toMatch(/scratch/i);
     expect(read('src', 'lib', 'mcp-server.js')).toMatch(/scratch org/);
     const changelog = read('CHANGELOG.md');
-    const unreleased = changelog.slice(changelog.indexOf('## [Unreleased]'), changelog.indexOf('\n## [', changelog.indexOf('## [Unreleased]') + 1));
-    expect(unreleased).toMatch(/`sfdt rollback` asks the org/);
+    const start = changelog.indexOf('## [0.30.0]');
+    const release = changelog.slice(start, changelog.indexOf('\n## [', start));
+    expect(release).toMatch(/`sfdt rollback` asks the org/);
   });
 
   it('U031: the CLI skill command reference says, like USAGE.md, that an org that does not say it is a sandbox or scratch org needs --confirm-org', () => {

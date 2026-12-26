@@ -31,11 +31,11 @@ describe('the deprecated native messaging host is not advertised', () => {
     const read = (rel) => readFileSync(path.join(ROOT, rel), 'utf8');
     expect(read('extension/wxt.config.ts')).not.toMatch(/['"]nativeMessaging['"]/);
 
-    const unreleased = (rel) => read(rel).split(/^## \[/m)[1];
+    const releaseNotes = (rel, version) => read(rel).split(`\n## [${version}]`)[1].split(/^## \[/m)[0];
     const section = (rel, heading) => read(rel).split(heading)[1].split(/^#{2,3} /m)[0];
     const texts = {
-      'CHANGELOG.md': unreleased('CHANGELOG.md'),
-      'extension/CHANGELOG.md': unreleased('extension/CHANGELOG.md'),
+      'CHANGELOG.md': releaseNotes('CHANGELOG.md', '0.30.0'),
+      'extension/CHANGELOG.md': releaseNotes('extension/CHANGELOG.md', '0.19.0'),
       'extension/PRIVACY.md': read('extension/PRIVACY.md'),
       'extension/README.md': section('extension/README.md', '### Native messaging host (deprecated)'),
       'docs/USAGE.md': section('docs/USAGE.md', '**The native messaging host is deprecated**'),

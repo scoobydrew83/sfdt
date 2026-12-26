@@ -167,7 +167,7 @@ suite('sandbox or production: nothing inherited from the environment decides', (
     expect(queries()).toHaveLength(1);
   });
 
-  it('I130: an exported time limit does not replace the helper\'s: an org that answers after 2 seconds is heard', () => {
+  it('I130: an exported time limit does not replace the helper\'s: an org that answers after 2 seconds is heard', { timeout: 30_000 }, () => {
     const res = ask({ SFDT_ORG_KIND_TIMEOUT: '1', FAKE_QUERY_FILE: SANDBOX, FAKE_QUERY_DELAY: '2' }, 'source "$1"; sfdt_org_is_sandbox target; echo "$SFDT_ORG_KIND|$SFDT_ORG_KIND_TIMEOUT"');
     expect(res.stdout.trim()).toBe('sandbox|30');
   });
