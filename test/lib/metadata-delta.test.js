@@ -247,8 +247,7 @@ describe('a member is deleted only when no component of that name is left at the
   it('U011: a case-only rename that git reports as a delete and an add deletes nothing', async () => {
     await writeApexClass(repo, SRC, 'Billing', 'public class Billing { /* one */ }');
     const base = repo.commit('base');
-    await repo.remove(`${SRC}/classes/Billing.cls`);
-    await repo.remove(`${SRC}/classes/Billing.cls-meta.xml`);
+    repo.git('rm', '-q', `${SRC}/classes/Billing.cls`, `${SRC}/classes/Billing.cls-meta.xml`);
     await repo.write(`${SRC}/classes/billing.cls`, 'public with sharing class billing {\n  public Integer total() { return 42; }\n  public String name() { return \'rewritten\'; }\n}\n');
     await repo.write(`${SRC}/classes/billing.cls-meta.xml`, META('ApexClass', '<apiVersion>66.0</apiVersion><status>Inactive</status><packageVersions/>'));
     repo.commit('rewrite under a new case');
@@ -262,11 +261,13 @@ describe('a member is deleted only when no component of that name is left at the
   it('U011: a rename that changes only the URL-encoding or the Unicode form of a name deletes nothing', async () => {
     const nfc = 'Pr\u00e9sentation';
     const nfd = 'Pre\u0301sentation';
+    repo.git('config', 'core.precomposeunicode', 'false');
     await repo.write(`${SRC}/layouts/Account-Sales (EU).layout-meta.xml`, META('Layout'));
     await repo.write(`${SRC}/layouts/Account-${nfd}.layout-meta.xml`, META('Layout'));
     const base = repo.commit('base');
     repo.git('mv', `${SRC}/layouts/Account-Sales (EU).layout-meta.xml`, `${SRC}/layouts/Account-Sales %28EU%29.layout-meta.xml`);
-    repo.git('mv', `${SRC}/layouts/Account-${nfd}.layout-meta.xml`, `${SRC}/layouts/Account-${nfc}.layout-meta.xml`);
+    repo.git('rm', '-q', `${SRC}/layouts/Account-${nfd}.layout-meta.xml`);
+    await repo.write(`${SRC}/layouts/Account-${nfc}.layout-meta.xml`, META('Layout'));
     repo.commit('re-encode');
 
     const result = await delta(base);
