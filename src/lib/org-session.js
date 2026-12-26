@@ -45,9 +45,7 @@ async function displayOrg(orgAlias) {
   try {
     out = await execa('sf', ['org', 'display', '--target-org', orgAlias, '--json']);
   } catch (err) {
-    // sf writes its structured error envelope to stdout (sometimes stderr).
-    // Surface that message rather than execa's opaque one — the common case is
-    // "no authorization found for <alias>", which is directly actionable.
+    // GUARD(test: test/lib/org-session.test.js::getOrgUsername surfaces sf's structured error message): the message of sf says what to do; the one of execa does not
     const fromOut = safeParse(err.stdout);
     const parsed = fromOut?.message ? fromOut : safeParse(err.stderr);
     if (parsed?.message) throw new Error(parsed.message);
@@ -75,8 +73,7 @@ async function showAccessToken(orgAlias) {
   try {
     out = await execa('sf', ['org', 'auth', 'show-access-token', '--target-org', orgAlias, '--json', '--no-prompt']);
   } catch (err) {
-    // Only sf's own error message is passed on: never execa's message or the
-    // raw output, which could hold the token.
+    // GUARD(test: test/lib/org-session.test.js::never repeats the raw output or the message of execa): the raw output could hold the token
     const fromOut = safeParse(err.stdout);
     const parsed = fromOut?.message ? fromOut : safeParse(err.stderr);
     if (parsed?.message) throw new Error(parsed.message);
@@ -103,21 +100,10 @@ export async function getOrgInstanceUrl(orgAlias) {
   return url ? String(url).replace(/\/+$/, '') : null;
 }
 
-// Sandbox or production: the one question, asked of the org itself.
-//
-// `Organization.IsSandbox` is the org's own answer, whatever way it was signed in
-// to: `true` for a sandbox and for a scratch org, `false` for production (a
-// Developer Edition org and a Dev Hub included). `sf org display --json` has no
-// such field, and `sf org list --json` reads the local sign-in files, where a
-// scratch org is listed with `isSandbox: false`. scripts/lib/org-kind.sh holds
-// the same rule for the shell scripts.
+// GUARD(test: test/lib/org-kind-script.test.js::the script rule and the CLI rule give the same answer): only the org knows; the sign-in files call a scratch org no sandbox
 const SANDBOX_SOQL = 'SELECT IsSandbox FROM Organization LIMIT 1';
-// How long the org may take to answer. No answer in that time is "production".
 const SANDBOX_TIMEOUT_MS = 30_000;
-// How long one answer is kept, at most: one command asks an org once, in a
-// process of its own. An alias can be pointed at another org at any moment, and a
-// kept "sandbox" would then drop the production guard for the wrong org. So the
-// MCP server, which keeps running, asks with `fresh` before every write.
+// GUARD(test: test/lib/org-kind.test.js::I130: a process that lives on): an alias can point at another org later, so a kept answer must expire
 const SANDBOX_KEEP_MS = 60_000;
 /** @type {Map<string, { at: number, answer: Promise<{isSandbox: boolean, known: boolean, reason: string|null}> }>} */
 const sandboxAnswers = new Map();
@@ -130,8 +116,7 @@ async function askSandboxStatus(orgAlias, timeoutMs) {
     records = await query(orgAlias, SANDBOX_SOQL, { timeoutMs, strict: true });
   } catch (err) {
     if (err?.timedOut) return unknown(`no answer within ${Math.round(timeoutMs / 1000)} seconds`);
-    // sf's own message, or execa's short one: never its long one, which repeats
-    // everything the command printed.
+    // GUARD(test: test/lib/org-kind.test.js::the reason of a failed lookup never repeats what the command printed): the long message of execa repeats everything the command printed
     const why = String(err?.shortMessage || err?.message || '').replace(/\s+/g, ' ').trim();
     return unknown(why.slice(0, 300) || 'the lookup failed');
   }
@@ -272,12 +257,9 @@ export async function getOrgSession(orgAlias) {
       `No usable session for "${orgAlias}" — \`sf org display\` returned no instance URL. Re-authenticate with \`sf org login web --alias ${orgAlias}\`.`,
     );
   }
-  // `sf org display` never returns the token: its `accessToken` is a fixed
-  // "[REDACTED] Use 'sf org auth show-access-token' to view" text (plugin-org
-  // 7.0.20), which is truthy and would be sent as the bearer token.
+  // GUARD(test: test/lib/org-session.test.js::U140: events tail gets the real token, not the redaction text sf org display): sf org display returns a fixed redacted text that looks like a token
   const accessToken = await showAccessToken(orgAlias);
   if (!accessToken) {
-    // Say what is missing without echoing any part of what WAS returned.
     throw new Error(
       `No usable session for "${orgAlias}" — \`sf org auth show-access-token\` returned no access token. Re-authenticate with \`sf org login web --alias ${orgAlias}\`.`,
     );
@@ -285,11 +267,7 @@ export async function getOrgSession(orgAlias) {
   return {
     accessToken,
     instanceUrl: String(instanceUrl).replace(/\/+$/, ''),
-    // `sf` reports the org's version as e.g. "68.0" (plugin-org copies it from
-    // the auth file's instanceApiVersion, which is unset until the CLI has
-    // asked the org). The CometD endpoint wants the same number, and the Bayeux
-    // client strips a leading `v` if one is present. Without one, use the
-    // api-version registry value (src/lib/api-version-default.js).
+    // GUARD(test: test/lib/org-session.test.js::U141: CometD falls back to the api-version registry value, not 62.0, when sf): sf reports no version until it has asked the org
     apiVersion: String(result.apiVersion ?? '').trim() || defaultApiVersion(),
   };
 }

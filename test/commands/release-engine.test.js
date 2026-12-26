@@ -46,7 +46,6 @@ beforeEach(async () => {
   process.exitCode = undefined;
   savedEnv = { ...process.env };
   Object.assign(process.env, gitEnv());
-  // A terminal, whose questions go to the inquirer mock.
   savedTty = process.stdin.isTTY;
   process.stdin.isTTY = true;
   delete process.env.SFDT_NON_INTERACTIVE;
@@ -65,7 +64,6 @@ beforeEach(async () => {
     packageDirectories: [{ name: 'force-app', path: 'force-app' }],
     features: { ai: false },
   });
-  // The git workflow's first question: commit? No.
   inquirer.prompt.mockResolvedValue({ doCommit: false });
 });
 
@@ -97,11 +95,9 @@ describe('sfdt release on a real repository', () => {
     expect((await fs.readdir(dir)).sort()).toEqual(['rl-1.1.0-README.md', 'rl-1.1.0-destructiveChanges.xml', 'rl-1.1.0-package.xml']);
     const xml = await fs.readFile(path.join(dir, 'rl-1.1.0-package.xml'), 'utf-8');
     expect(xml).toContain('<members>Beta</members>');
-    // ListView was not in the bash suffix table: the script asked y/n and dropped it.
     expect(xml).toContain('<members>Invoice__c.Open</members>\n        <name>ListView</name>');
     expect(await fs.readFile(path.join(dir, 'rl-1.1.0-destructiveChanges.xml'), 'utf-8')).toContain('<members>Alpha</members>');
 
-    // The git workflow staged the generated files and stopped at the declined commit.
     expect(repo.git('diff', '--cached', '--name-only').split('\n').sort()).toEqual([
       'manifest/release/rl-1.1.0-README.md',
       'manifest/release/rl-1.1.0-destructiveChanges.xml',

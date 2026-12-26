@@ -17,9 +17,6 @@ import {
 } from '@sfdt/flow-core';
 import { button, toolbar } from '../lib/ui-controls.js';
 
-// Resolution/grouping/query logic now lives in @sfdt/flow-core so the Chrome
-// explorer, the GUI Dependency page, and `sfdt dependencies` resolve and group
-// identically. Re-exported so this module's test keeps importing them by name.
 export { resolveQueryFor, referencesQuery, referencedByQuery, groupByType, METADATA_TYPES };
 
 export interface DependencyExplorerOptions {
@@ -114,8 +111,7 @@ export function createDependencyExplorerFeature(
         return;
       }
 
-      // CustomField DeveloperName is not unique (same field name on many
-      // objects) — we resolve against the first match and say so.
+      // GUARD(test: extension/test/dependency-explorer.test.ts::notes ambiguity when a CustomField name matches multiple fields): the first of several equal names would look certain
       if (type === 'CustomField' && resolved.records.length > 1) {
         const note = doc.createElement('div');
         note.style.cssText =
@@ -155,8 +151,6 @@ export function createDependencyExplorerFeature(
 
     const body = doc.createElement('div');
     body.className = 'sfdt-view-body';
-    // The search row IS this view's toolbar — presentView's header is title + ×
-    // only, so the controls live at the top of the body as a real strip.
     const searchRow = toolbar(doc);
     searchRow.classList.add('sfdt-wrap');
     const nameInput = doc.createElement('input');
@@ -206,7 +200,6 @@ export function createDependencyExplorerFeature(
       if (e.key === 'Enter') void run();
     });
 
-    // Cross-link entry (e.g. from the Flow Scanner): pre-fill and search now.
     if (preset) {
       nameInput.value = preset.name;
       if (METADATA_TYPES.includes(preset.type)) typeSelect.value = preset.type;
@@ -235,8 +228,6 @@ export function createDependencyExplorerFeature(
       await open();
     },
 
-    // Explicit programmatic open (cross-link target) — skips the context gate
-    // since the caller is already inside an open workspace tool.
     async openFor(type: string, name: string) {
       await open({ type, name });
     },

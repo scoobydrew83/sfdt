@@ -1,9 +1,3 @@
-// The bridge acts on the project's target org; a click happens in whatever org
-// the browser tab is signed in to. `lib/bridge-org.ts` is the one path a
-// deploy or rollback request takes to the bridge: it reads the browser org's
-// id, puts it on the request, and sends nothing when the bridge could not
-// check it. The bridge then refuses when its target org is a different org.
-
 import { describe, it, expect, beforeEach } from 'vitest';
 import type { SfdtResponse } from '@sfdt/flow-core/bridge-contract';
 import { callForBrowserOrg, readBrowserOrgId, type OrgBoundBridge } from '../lib/bridge-org.js';
@@ -12,7 +6,6 @@ import { createFlowDeployFeature, _flowDeployTestApi } from '../features/flow-de
 import { SalesforceApiClient, type MessageBus } from '../lib/salesforce-api.js';
 import { emulateBridges, type Emulator } from './bridge-emulator.js';
 
-// Placeholders in the shape of an org id, not real orgs.
 const BROWSER_ORG = '00D000000000001AAA';
 
 beforeEach(() => {
@@ -24,10 +17,6 @@ interface FakeBridge {
   calls: Array<{ request: Record<string, unknown>; options: unknown }>;
 }
 
-// A recorder in place of the bridge client: what does this module hand to it?
-// Whether a real bridge may receive the request is the client's decision; the
-// tests for that use the real client (`realBridge` below, and
-// test/bridge-org-transport.test.ts for every pairing).
 function makeBridge(opts: { respond?: (request: Record<string, unknown>) => SfdtResponse } = {}): FakeBridge {
   const out: FakeBridge = {
     calls: [],
@@ -55,8 +44,6 @@ function realBridge(protocolVersion: string | null): { emulator: Emulator; facto
   return { emulator, factory: async () => createBridgeClient({ ...emulator.options }) };
 }
 
-// A SalesforceApiClient whose message bus plays the worker, answering by SOQL
-// (as test/phase6.test.ts does). `route` returns records or throws for a 4xx.
 function makeRoutedApi(route: (soql: string) => unknown[]): SalesforceApiClient {
   const bus: MessageBus = {
     sendMessage: (async (msg: { action?: string; query?: Record<string, string> }) => {
@@ -120,7 +107,6 @@ describe('extension/lib/bridge-org', () => {
     expect(res.ok).toBe(true);
     expect(fake.calls).toHaveLength(1);
     expect(fake.calls[0]!.request).toEqual({ kind: 'deploy', flowApiName: 'My_Flow', orgId: BROWSER_ORG });
-    // sf work server-side: the long timeout, as before.
     expect(fake.calls[0]!.options).toEqual({ timeoutMs: LONG_RUNNING_TIMEOUT_MS });
   });
 
@@ -164,7 +150,6 @@ describe('extension/lib/bridge-org', () => {
       expect(res.error).toMatch(/update the sfdt CLI/i);
       expect(res.error).toMatch(/nothing was sent/i);
     }
-    // The bridge was asked for its version and nothing else.
     expect(emulator.localhostReceived.map((r) => r.kind)).toEqual(['ping']);
     expect(emulator.actions).toEqual([]);
   });

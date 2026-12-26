@@ -50,11 +50,9 @@ function listsPlugin(pkg) {
  */
 export function detectInstallRoute({ packageRoot = PACKAGE_ROOT, inContainer: isContainer = inContainer } = {}) {
   const parts = path.resolve(packageRoot).split(path.sep);
-  // .../node_modules/@sfdt/plugin/node_modules/@sfdt/cli
   for (let i = 0; i + 2 < parts.length; i++) {
     if (parts[i] === 'node_modules' && parts[i + 1] === '@sfdt' && parts[i + 2] === 'plugin') return 'sf-plugin';
   }
-  // .../<sf data dir>/node_modules/@sfdt/cli, where <sf data dir>/package.json lists the plugin
   for (let i = parts.length - 1; i > 0; i--) {
     if (parts[i] !== 'node_modules') continue;
     const owner = parts.slice(0, i).join(path.sep) || path.sep;

@@ -1,21 +1,3 @@
-// Anchored command menu — the floating list of actions that hangs off a cell,
-// a chip or a toolbar button.
-//
-// Three of these were hand-rolled independently (the SOQL runner's record-Id
-// menu and its history dropdown, the SOAP explorer's history dropdown). They
-// each re-implemented positioning and dismissal, and each got some of it wrong:
-// the SOQL cell menu registered a `document` click listener on every open and
-// only removed it on outside-click, so choosing an item leaked the listener —
-// permanently, once per record Id you ever clicked. None of them were reachable
-// by keyboard.
-//
-// So the reusable part here is the BEHAVIOUR, not just the look: focus moves in,
-// Esc closes and restores focus, outside-click closes across a shadow boundary,
-// and every listener is torn down exactly once. The surface itself is the shared
-// `.sfdt-card` + `.sfdt-nav-item` from lib/ui-styles.ts.
-//
-// createElement + textContent only (extension rule #1).
-
 import { icon } from '../lib/icons.js';
 import { getContentRoot } from './content-root.js';
 
@@ -93,8 +75,7 @@ export function attachDismiss(opts: {
     opts.trigger?.focus();
   }
 
-  // Capture phase: a row handler that stops propagation must not be able to
-  // strand the menu open.
+  // GUARD(test: extension/test/ui-guards.test.ts::closes a menu when a page widget stops the click): a row that stops the click would keep the menu open
   doc.addEventListener('click', onClick, true);
   doc.addEventListener('keydown', onKey, true);
   return teardown;
@@ -108,8 +89,7 @@ export function openMenu(opts: OpenMenuOptions): MenuHandle {
   const doc = opts.doc ?? document;
   const win = opts.win ?? window;
 
-  // Same root injected UI uses, so the menu inherits the adopted component
-  // sheet on a Salesforce page instead of escaping the shadow tree.
+  // GUARD(test: extension/test/menu.test.ts::mounts into the shared content root when one is set): outside the content root the menu has no styles
   const mount = getContentRoot() ?? doc.body;
   mount.querySelector(`.${MENU_CLASS}`)?.remove();
 
@@ -145,8 +125,7 @@ export function openMenu(opts: OpenMenuOptions): MenuHandle {
         'height: 1px; margin: var(--sfdt-space-1) 0; background: var(--sfdt-color-border);';
       menu.appendChild(sep);
     }
-    // A real <button>: these rows were <div>s with click handlers, so the menu
-    // could be opened and then nothing inside it reached from the keyboard.
+    // GUARD(test: extension/test/menu.test.ts::builds menu rows as real buttons with menu semantics): the menu could not be used by keyboard
     const row = doc.createElement('button');
     row.type = 'button';
     row.className = 'sfdt-nav-item';
@@ -165,8 +144,7 @@ export function openMenu(opts: OpenMenuOptions): MenuHandle {
     row.appendChild(glyph);
     row.appendChild(label);
     row.addEventListener('click', () => {
-      // Close BEFORE running the action: a handler that opens a modal or
-      // another menu would otherwise be torn down by this menu's own dismissal.
+      // GUARD(test: extension/test/menu.test.ts::closes BEFORE running the action): a view opened by the action would be closed
       handle.close();
       void item.onSelect();
     });
@@ -175,15 +153,7 @@ export function openMenu(opts: OpenMenuOptions): MenuHandle {
 
   mount.appendChild(menu);
 
-  // Position under the anchor, then pull back inside the viewport if the menu
-  // would hang off the right or bottom edge — a menu on the last column of a
-  // wide results table otherwise opens where it cannot be read.
-  // Geometry comes from the DOCUMENT we're rendering into, not from whatever
-  // window the caller passed. The Workspace hands features a synthetic window
-  // proxy (ui/workspace-host.ts) whose whole job is to lie about `location`;
-  // asking it for scroll offsets couples this to that proxy's fidelity for no
-  // benefit, and reading a brand-checked accessor off a proxy is exactly what
-  // used to throw "Illegal invocation" here.
+  // GUARD(test: extension/test/ui-guards.test.ts::measures the document it is drawn in, not the window the caller passed): the window of the Workspace is a proxy
   const view = doc.defaultView ?? win;
   const rect = opts.anchor.getBoundingClientRect();
   const scrollY = doc.documentElement.scrollTop || view.scrollY || 0;
@@ -207,7 +177,6 @@ export function openMenu(opts: OpenMenuOptions): MenuHandle {
     onDismiss: () => handle.close(),
   });
 
-  // Land on the first command rather than making the user tab the whole page.
   menu.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
 
   return handle;

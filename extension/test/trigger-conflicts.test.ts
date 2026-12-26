@@ -1,6 +1,3 @@
-// Trigger Conflicts: both views of the panel, driven through the feature. The
-// detection engine has its own tests in packages/flow-core.
-
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import {
   createTriggerConflictsFeature,
@@ -51,8 +48,7 @@ describe('triggerTiming', () => {
 describe('shapeTriggeredFlows', () => {
   it('groups by object and sorts before-save before after-save before-delete', () => {
     const groups = shapeTriggeredFlows(ROWS);
-    expect(groups.map((g) => g.object)).toEqual(['Account', 'Contact']); // alphabetical
-    // Within Account: Before Save must come before After Save.
+    expect(groups.map((g) => g.object)).toEqual(['Account', 'Contact']);
     expect(groups[0]!.flows.map((f) => f.timing)).toEqual(['BeforeSave', 'AfterSave']);
     expect(groups[0]!.flows[0]!.event).toBe('on Update');
     expect(groups[0]!.flows[1]!.event).toBe('on Create or Update');
@@ -116,7 +112,7 @@ describe('trigger-conflicts feature: All triggered flows', () => {
 
     expect(query).toHaveBeenCalledTimes(1);
     expect(toolingQuery).not.toHaveBeenCalled();
-    expect(sendMessage).not.toHaveBeenCalled(); // no bridge call either
+    expect(sendMessage).not.toHaveBeenCalled();
     expect(capturedSoql).toContain('FROM FlowDefinitionView');
     expect(capturedSoql).toContain('TriggerObjectOrEvent.QualifiedApiName');
     const text = document.body.textContent ?? '';
@@ -124,7 +120,6 @@ describe('trigger-conflicts feature: All triggered flows', () => {
     expect(text).toContain('Account');
     expect(text).toContain('Account Before');
     expect(text).toContain('Contact Delete');
-    // Builder deep links are rendered per active version; Before Save sorts first.
     const links = [...document.querySelectorAll('a[href*="flowBuilder.app"]')] as HTMLAnchorElement[];
     expect(links.map((l) => l.href).join(' ')).toContain('301000000000001');
     expect(links[0]!.href).toContain('301000000000002');
@@ -143,7 +138,6 @@ describe('trigger-conflicts feature: All triggered flows', () => {
     const at = ['Z first', 'A late', 'M unset'].map((label) => text.indexOf(label));
     expect(at).toEqual([...at].sort((a, b) => a - b));
     expect(text).toContain('Trigger order 10');
-    // One for the unset flow; none for the before-delete flow, which has no order.
     expect(text.match(/No trigger order/g)).toHaveLength(1);
   });
 
@@ -179,7 +173,6 @@ describe('trigger-conflicts feature: Conflicts', () => {
     const toolingQuery = vi.fn(async (soql: string) => {
       if (soql.includes('FROM FlowDefinition ')) {
         const records = rows.map((r) => ({
-          // Tooling returns the 18-character form of the id.
           DeveloperName: r.ApiName.replace(/^ns__/, ''),
           NamespacePrefix: r.ApiName.startsWith('ns__') ? 'ns' : null,
           ActiveVersionId: `${r.ActiveVersionId ?? '301000000000009'}AAA`,
@@ -244,7 +237,6 @@ describe('trigger-conflicts feature: Conflicts', () => {
     const text = document.body.textContent ?? '';
     expect(text).toContain('ns__Managed label');
     expect(text).toContain('ns__Managed · Trigger order 20, paths not read · entry criteria not read');
-    // What its paths are is not known, so the group is not called fully ordered (U149).
     expect(text).toContain('1 group · 1 with trigger order not fully set or known');
     expect(text).toContain('Definition not read: ns__Managed.');
     expect(text).toContain("Check it in Salesforce's Flow Trigger Explorer.");

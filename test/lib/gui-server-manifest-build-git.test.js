@@ -119,8 +119,6 @@ describe('POST /api/manifest/build (registry-backed)', () => {
   });
 });
 
-// The same route on repositories whose paths git would quote, and whose
-// renames change only the case of a name.
 describe('POST /api/manifest/build reads git as `sfdt manifest` does', () => {
   const META = (root, body = '') =>
     `<?xml version="1.0" encoding="UTF-8"?>\n<${root} xmlns="http://soap.sforce.com/2006/04/metadata">${body}</${root}>\n`;
@@ -130,8 +128,6 @@ describe('POST /api/manifest/build reads git as `sfdt manifest` does', () => {
   let otherCsrf;
 
   const build = (body) => request(otherApp).post('/api/manifest/build').set('X-SFDT-CSRF', otherCsrf).send(body);
-  // Each test diffs from the commit it starts at, so it passes on its own and
-  // in any order.
   const here = () => other.git('rev-parse', 'HEAD');
   const saved = (name) => path.join(other.root, 'manifest', 'release', name);
 

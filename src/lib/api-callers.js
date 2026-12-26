@@ -95,7 +95,8 @@ function isClientVersion(numbers, offset, text) {
   if (!/^(?:$|[\s,;)…])/.test(text.slice(offset + numbers.length))) return false;
   const product = /(?:^|[\s,;(])([a-z][\w+-]*)\/$/i.exec(text.slice(0, offset))?.[1];
   if (!product || HOST_WORD.test(product)) return false;
-  if (numbers.endsWith('.0.0.0')) return true; // no machine has this address
+  // GUARD(test: test/lib/api-callers.test.js::U112: keeps the version of a client, so that two versions stay two clients): version numbers must not be masked as IP addresses
+  if (numbers.endsWith('.0.0.0')) return true;
   const parts = numbers.split('.');
   return parts[0] !== '10' && parts.every((n) => n.length < 3) && parts.filter((n) => n.length === 2).length <= 2;
 }
@@ -117,7 +118,8 @@ function maskAddresses(text, { keepVersions = false } = {}) {
  */
 export function maskErrorText(text) {
   return maskAddresses(capText(String(text ?? '')))
-    .replace(/(?<![^\s@<>"',;])[^\s@<>"',;]+@[^\s@<>"',;]*…?$/, '<email>') // cut in the middle of an address
+    // GUARD(test: test/lib/api-callers.test.js::G06: one helper masks usernames, addresses, user ids and session ids, and keeps): a cut-off email address must still be masked
+    .replace(/(?<![^\s@<>"',;])[^\s@<>"',;]+@[^\s@<>"',;]*…?$/, '<email>')
     .replace(/\b00D[a-zA-Z0-9]{12,15}![^\s"'<>]+/g, '<session>')
     .replace(/\b005[a-zA-Z0-9]{12}(?:[a-zA-Z0-9]{3})?\b/g, '<user id>');
 }
@@ -229,10 +231,7 @@ export class CallerTally {
 
 /** Columns read from each event type; `need` are the ones without which the log cannot be used. */
 const EVENT_COLUMNS = {
-  // Names as they appear in API Total Usage logs (Salesforce Help 000389618, 005132110, 005321531).
   ApiTotalUsage: { need: ['API_VERSION'], want: ['API_FAMILY', 'API_RESOURCE', 'CLIENT_NAME', 'CONNECTED_APP_ID'] },
-  // The object reference lists these fields by label only (URI, user id, client IP, session …), so
-  // the names are not confirmed: the version comes from API_VERSION when there is one, else the URI.
   CompositeApi: { need: ['API_VERSION|URI'], want: [] },
 };
 export const CALLER_EVENT_TYPES = Object.keys(EVENT_COLUMNS);
@@ -255,7 +254,8 @@ export async function readCallerLog(orgAlias, log, { eventType, maxCallers, maxB
   }
   let dir;
   try {
-    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sfdt-eventlog-')); // created with mode 0700
+    // GUARD(test: test/lib/api-callers.test.js::downloads into a folder only the user can open): event logs hold personal data; the folder must be 0700
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sfdt-eventlog-'));
     const got = await downloadEventLogFile(orgAlias, log.Id, { toFile: path.join(dir, 'log.csv') });
     if (got.error) return { ...out, error: got.error };
     return await reduceLog(got.file, out, { eventType, declared, maxCallers });
@@ -311,7 +311,7 @@ function callerOf(value, eventType) {
   }
   const family = value('API_FAMILY')?.trim().toUpperCase() || null;
   const resource = value('API_RESOURCE');
-  let soapLogin = null; // the log does not say
+  let soapLogin = null;
   if (family && family !== 'SOAP') soapLogin = false;
   else if (family && resource !== undefined) soapLogin = /^login$/i.test(resource.trim());
   const app = cleanClientName(value('CONNECTED_APP_NAME'));

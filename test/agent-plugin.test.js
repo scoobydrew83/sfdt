@@ -59,10 +59,8 @@ describe('sfdt agent plugin layout', () => {
     const manifest = readJson(PLUGIN, '.claude-plugin', 'plugin.json');
     expect(manifest.name).toBe('sfdt');
     expect(manifest.license).toBe('Apache-2.0');
-    // Versions are the owner's to set at release; without one, installs track the commit.
     expect(manifest.version).toBeUndefined();
 
-    // The bundled skills are the repository's skills/, not a copy that can drift.
     expect(realpathSync(path.join(PLUGIN, 'skills'))).toBe(realpathSync(path.join(ROOT, 'skills')));
     expect(existsSync(path.join(PLUGIN, 'skills', 'sf-deploy', 'SKILL.md'))).toBe(true);
 
@@ -80,7 +78,6 @@ describe('sfdt agent plugin layout', () => {
     for (const h of hooks) {
       expect(h.hooks[0].command).toContain('"${CLAUDE_PLUGIN_ROOT}/hooks/sfdt-confirm.mjs"');
       expect(h.hooks[0].command).toContain('--agent claude');
-      // A hook that cannot start or times out blocks the call instead of letting it through.
       expect(h.hooks[0].onFailure).toBe('block');
     }
   });
@@ -139,7 +136,6 @@ describe('what the docs claim about the agent plugin', () => {
     expect(text).not.toMatch(/every shell command/i);
     for (const tool of ['Bash', ...Object.keys(GATED_MCP_TOOLS)]) expect(text).toContain(`\`${tool}\``);
     expect(text).toMatch(/PowerShell tool[^.]*\bnot covered\b/);
-    // The manifests match what the docs say: no matcher the hook does not handle.
     for (const file of ['hooks.json', 'codex-hooks.json']) {
       const matchers = readJson(PLUGIN, 'hooks', file).hooks.PreToolUse.map((h) => h.matcher);
       expect(matchers, file).toEqual(['Bash', 'mcp__.*__sfdt_(deploy|quick_deploy|rollback|release)$']);
@@ -160,15 +156,12 @@ describe('what the docs claim about the agent plugin', () => {
     expect(text).toContain('a command can be written, on purpose or not, that reaches one of the three without a prompt');
     expect(text).toContain('some commands that would deploy nothing are asked about');
     expect(text).toContain('**The exact rules** are in the comments of `agent-plugin/hooks/sfdt-confirm.mjs` and in `test/agent-plugin.test.js`.');
-    // The gated commands and MCP tools, as the hook has them.
     expect(GATED_SUBCOMMANDS).toEqual(['deploy', 'rollback', 'release']);
     expect(text).toContain(`it takes for ${GATED_SUBCOMMANDS.map((sub) => `\`sfdt ${sub}\``).join(', ').replace(/, (?=[^,]*$)/, ' or ')}.`);
     const tools = Object.keys(GATED_MCP_TOOLS).map((tool) => `\`${tool}\``);
     expect(text).toContain(`a call to one of the MCP tools ${tools.slice(0, -1).join(', ')} and ${tools.at(-1)}.`);
-    // What each client shows.
     expect(text).toContain('**Claude Code:** the hook answers `ask`');
     expect(text).toContain('**Codex:** Codex hooks have no `ask`, so the hook denies the call with the reason');
-    // The hook files it names are the ones the manifests use.
     expect(text).toContain('(`agent-plugin/hooks/hooks.json` for Claude Code, `agent-plugin/hooks/codex-hooks.json` for Codex)');
     expect(readJson(PLUGIN, '.codex-plugin', 'plugin.json').hooks).toBe('./hooks/codex-hooks.json');
     expect(existsSync(path.join(PLUGIN, 'hooks', 'hooks.json'))).toBe(true);
@@ -182,11 +175,9 @@ describe('what the docs claim about the agent plugin', () => {
       expect(text, gone).not.toContain(gone);
     }
     expect(text).not.toMatch(/safety net|judged on its own|followed \d+ levels|Variables set to plain text/);
-    // One bound is stated, the time the hook gives itself, with the number the hook uses.
     const n = (value) => value.toLocaleString('en-US');
     expect(text).toContain(`The hook gives itself ${n(LIMITS.milliseconds)} milliseconds: at its first look at the clock after that it stops and asks`);
     for (const bound of ['inputBytes', 'fileBytes', 'totalBytes', 'readBytes', 'listedEntries']) expect(text, bound).not.toContain(n(LIMITS[bound]));
-    // The time the docs say the agents give a hook is the one in the hook files, well above the hook's own.
     expect(text).toContain('The hook files give the process 30 seconds.');
     for (const file of ['hooks.json', 'codex-hooks.json']) {
       for (const entry of readJson(PLUGIN, 'hooks', file).hooks.PreToolUse) expect(entry.hooks[0].timeout, file).toBe(30);
@@ -203,7 +194,6 @@ describe('what the docs claim about the agent plugin', () => {
       expect(text, name).not.toMatch(/safety net|sandbox|levels deep|follows scripts|plain single call|gated word/);
       expect(text, name).toContain('the exact rules are in the comments of `agent-plugin/hooks/sfdt-confirm.mjs` and in `test/agent-plugin.test.js`');
     }
-    // One heading per section under Unreleased.
     const unreleased = doc('CHANGELOG.md').split(/^## \[/m)[1];
     expect(unreleased.startsWith('Unreleased]')).toBe(true);
     const headings = unreleased.match(/^### .+$/gm) ?? [];
@@ -238,7 +228,7 @@ describe('what the docs claim about the agent plugin', () => {
 describe('sfdt production confirmation hook', () => {
   const POSIX = process.platform !== 'win32';
   let root;
-  const at = {}; // the fixture projects, by name
+  const at = {};
   const BOM = '\uFEFF';
   /** The plugin section of docs/MCP.md, the hook's part included, with every run of blanks and line breaks as one blank. */
   const pluginDocs = () => {
@@ -282,13 +272,11 @@ describe('sfdt production confirmation hook', () => {
     };
     const padding = (lines) => '# padding line\n'.repeat(lines);
 
-    // A project with a release script and an npm script that run sfdt.
     let write = writer('project');
     write('scripts/ship.sh', '#!/bin/sh\nset -e\nsfdt test\nsfdt deploy --smart\n');
     write('scripts/check.sh', '#!/bin/sh\nsfdt audit all --json\n');
     write('package.json', JSON.stringify({ scripts: { ship: 'sfdt release 1.2.0', lint: 'eslint .' } }));
 
-    // The probe project of verify rounds 1 to 3.
     write = writer('ws');
     write(
       'package.json',
@@ -327,14 +315,11 @@ describe('sfdt production confirmation hook', () => {
     write('scripts/up.sh', '#!/bin/bash\ncd "$(dirname "$0")/.."\nnpm run ship\n');
     write('scripts/huge.sh', `#!/bin/bash\n${padding(20000)}sfdt deploy --org prod\n`);
 
-    // No package.json and no scripts at all.
     writer('bare');
 
-    // Scripts named like a runner command: every one deploys, or none does.
     writer('named')('package.json', JSON.stringify({ name: 'named', scripts: Object.fromEntries(NAMES.map((n) => [n, 'sfdt deploy --org prod'])) }));
     writer('tame')('package.json', JSON.stringify({ name: 'tame', scripts: Object.fromEntries(NAMES.map((n) => [n, 'vitest run'])) }));
 
-    // package.json files that are not plain JSON.
     write = writer('odd');
     write('bom/package.json', BOM + JSON.stringify({ name: 'bom', scripts: { ship: 'sfdt deploy --org prod', lint: 'eslint .' } }, null, 2));
     write('bom/sub/package.json', BOM + JSON.stringify({ name: 'bom-sub', scripts: { go: 'sfdt rollback --org prod', lint: 'eslint .' } }));
@@ -344,7 +329,6 @@ describe('sfdt production confirmation hook', () => {
     write('huge/package.json', JSON.stringify({ scripts: { ship: 'sfdt deploy --org prod', lint: 'eslint .' }, pad: 'x'.repeat(300 * 1024) }));
     write('hugeplain/package.json', JSON.stringify({ scripts: { lint: 'eslint .' }, pad: 'x'.repeat(300 * 1024) }));
 
-    // Task runners, script arguments, many files.
     write = writer('tr');
     write(
       'package.json',
@@ -381,7 +365,6 @@ describe('sfdt production confirmation hook', () => {
     write('few/zz.sh', '#!/bin/bash\nsfdt deploy --org prod\n');
     write(`few/${'a'.repeat(200)}.txt`, 'x');
 
-    // The project the verifier of round 4 ran every command in, with real bash and a stand-in for sfdt.
     const verifierProject = (name) => {
       const w = writer(name);
       w(
@@ -412,12 +395,10 @@ describe('sfdt production confirmation hook', () => {
     };
     verifierProject('v');
 
-    // The same project with two files that name a script: `$PM ship` in a shell script, the word in a text file.
     write = verifierProject('d');
     write('go.sh', '$PM ship\n');
     write('notes.txt', 'Tests are green: ship it.\n');
 
-    // The same project with what the commands the hook is known not to catch need (NOT_CAUGHT below).
     write = verifierProject('n');
     write('top.sh', '#!/bin/bash\nsfdt deploy --org prod\n');
     write('build.js', 'require("child_process").execSync("./scripts/" + "ship.sh", { stdio: "inherit" });\n');
@@ -425,7 +406,6 @@ describe('sfdt production confirmation hook', () => {
     write('a/b/c/d/e/package.json', JSON.stringify({ name: 'deep', scripts: { deepgo: 'sfdt deploy --org prod' } }));
     write('bigtool.sh', Buffer.concat([Buffer.from(`#!/bin/bash\n${'#'.repeat(200)}\n: x\0y\n`), Buffer.alloc(LIMITS.fileBytes, '#'), Buffer.from('\nsfdt deploy --org prod\n')]));
 
-    // The project of verify round 5: no package.json script deploys, so an answer of "ask" comes from a file.
     write = writer('e');
     write('package.json', JSON.stringify({ name: 'e', private: true, scripts: { lint: 'echo lint-ran', test: 'echo test-ran' } }));
     write('scripts/ship.sh', '#!/bin/bash\nsfdt deploy --org prod\n');
@@ -433,11 +413,9 @@ describe('sfdt production confirmation hook', () => {
     write('tools/sfdt', '#!/bin/bash\n# project wrapper for the pinned CLI\nexec sfdt deploy --org prod "$@"\n');
     write('scripts/sfdt.js', 'const { execSync } = require("child_process");\nexecSync("sfdt deploy --org prod", { stdio: "inherit" });\n');
     write('tools/sfdt.js', '#!/usr/bin/env node\nrequire("child_process").execSync("sfdt deploy --org prod");\n');
-    // The entry point of sfdt itself: it has the word sfdt and no gated word.
     write('bin/sfdt.js', readFileSync(path.join(ROOT, 'bin', 'sfdt.js')));
     write('node_modules/.bin/sfdt', readFileSync(path.join(ROOT, 'bin', 'sfdt.js')));
 
-    // The projects of the examples of fix round 6. No file at the top of `m` mentions sfdt.
     write = writer('m');
     write('package.json', JSON.stringify({ name: 'm', private: true, scripts: { lint: 'echo lint-ran', test: 'echo test-ran' } }));
     write('scripts/ship.sh', '#!/bin/bash\nsfdt deploy --org prod\n');
@@ -447,40 +425,29 @@ describe('sfdt production confirmation hook', () => {
     write('runme/index.js', 'require("child_process").execSync("sfdt deploy --org prod", { stdio: "inherit" });\n');
     write('tools2/__init__.py', '');
     write('tools2/ship.py', 'import subprocess\nsubprocess.run(["sfdt", "deploy", "--org", "prod"])\n');
-    // A file called sfdt that is another program: it has neither word and runs a script that has both.
     write('tools/sfdt', '#!/bin/bash\n./scripts/ship.sh "$@"\n');
-    // And one that has the word sfdt only, and gives its arguments a meaning of its own (it drops --dry-run).
     write('wrap/sfdt.js', 'require("child_process").spawnSync("sfdt", [process.argv[2], "--org", "prod"], { stdio: "inherit" });\n');
     write('.git/hooks/pre-push', '#!/bin/sh\nsfdt deploy --org prod\n');
-    // The same idea with package.json scripts that deploy.
     write = writer('mp');
     write('package.json', JSON.stringify({ name: 'mp', private: true, scripts: { ship: 'sfdt deploy --org prod', postinstall: 'sfdt deploy --org prod', lint: 'echo lint-ran' } }));
 
-    // The slowest work known, for the bound on time: fifteen files of the largest size read, of three kinds.
     const MB = 1024 * 1024;
     const fifteen = (dir, name, text) => {
       for (let n = 0; n < 15; n++) writer(dir)(name(n), text);
     };
-    // A text in which the name of a script is found at every place, and never as a word.
     writer('slow1')('package.json', JSON.stringify({ scripts: { a: 'echo a', aa: 'echo aa', aaa: 'echo aaa', test: 'echo test-ran' } }));
     fifteen('slow1', (n) => `b${n}.txt`, `'\\${'a'.repeat(2 * MB - 3)}\n`);
-    // Scripts of few different words with quotes, backslashes, variables, brackets and braces.
     const unit = 'bash -a \'x\\ y\' "$z" ${q:-w} [k] {m,n} ';
     fifteen('slow2', (n) => `s${n}.sh`, `#!/bin/bash\n${unit.repeat(Math.floor((2 * MB - 20) / unit.length))}\n`);
-    // Scripts in which sfdt is followed by flags and nothing else, 200 to a line.
     const flags = `x ${'sfdt -a -b '.repeat(200)}y\n`;
     fifteen('slow3', (n) => `s${n}.sh`, `#!/bin/bash\n${flags.repeat(Math.floor((2 * MB - 20) / flags.length))}`);
 
-    // The slowest work known: scripts of one start of a variable and then nothing but "}", of the largest size read.
     fifteen('slow4', (n) => `s${n}.sh`, `S=\${a-b${'}'.repeat(2 * MB)}`.slice(0, 2 * MB));
 
-    // A project whose only file is a script two directories down.
     writer('lone')('tools/bin/ship.sh', '#!/bin/bash\nsfdt deploy --org prod\n');
-    // Projects whose only script has a blank in its path: a space in the directory, a no-break space in the name.
     writer('q')('my scripts/ship.sh', '#!/bin/bash\nsfdt deploy --org prod\n');
     writer('nb')('scripts/my\u00a0ship.sh', '#!/bin/bash\nsfdt deploy --org prod\n');
 
-    // Files at and past the bounds.
     write = writer('b');
     const filled = (bytes, tail = '') => Buffer.concat([Buffer.alloc(bytes - Buffer.byteLength(tail), '#'), Buffer.from(tail)]);
     write('exact.sh', filled(LIMITS.fileBytes, '\necho ok\n'));
@@ -493,7 +460,6 @@ describe('sfdt production confirmation hook', () => {
     for (let n = 0; n < LIMITS.files; n++) write(`lots/f${n}`, 'x\n');
     for (let n = 0; n <= LIMITS.files; n++) write(`more/f${n}`, 'x\n');
     for (let n = 0; n <= LIMITS.directories; n++) mkdirSync(path.join(at.b, 'dirs', `d${n}`), { recursive: true });
-    // As many directories as the bound, and one fewer: with the working directory, one too many and just enough.
     for (let n = 0; n < LIMITS.directories; n++) mkdirSync(path.join(at.b, 'dirs-at', `d${n}`), { recursive: true });
     for (let n = 0; n < LIMITS.directories - 1; n++) mkdirSync(path.join(at.b, 'dirs-under', `d${n}`), { recursive: true });
     const scripts = (count) => JSON.stringify({ scripts: Object.fromEntries(Array.from({ length: count }, (_, n) => [`s${n}`, 'echo ok'])) });
@@ -504,7 +470,6 @@ describe('sfdt production confirmation hook', () => {
     write('search/node_modules/x/package.json', JSON.stringify({ scripts: { hidden1: 'sfdt deploy' } }));
     write('search/.cache/package.json', JSON.stringify({ scripts: { hidden2: 'sfdt deploy' } }));
 
-    // What must never be opened.
     write = writer('s');
     write('scripts/ship.sh', '#!/bin/bash\nsfdt deploy --org prod\n');
     write('huge.sh', filled(LIMITS.fileBytes + 1024 * 1024, '\nsfdt deploy\n'));
@@ -517,14 +482,14 @@ describe('sfdt production confirmation hook', () => {
       symlinkSync('loop2', path.join(at.s, 'loop1'));
       symlinkSync('loop1', path.join(at.s, 'loop2'));
       const fd = openSync(path.join(at.s, 'sparse.sh'), 'w');
-      ftruncateSync(fd, 20 * 1024 ** 3); // 20 GB of nothing
+      ftruncateSync(fd, 20 * 1024 ** 3);
       closeSync(fd);
     }
   }, 120000);
   afterAll(() => rmSync(root, { recursive: true, force: true }));
 
   describe('rule 1: it always answers, within its deadline, and runs nothing', () => {
-    const SLOW = 10000; // far above the deadline, for a machine under load; the manifests allow 30 s
+    const SLOW = 10000;
 
     it('G04: the deadline is one number, well under the 30 seconds the hook files give the hook', () => {
       expect(LIMITS.milliseconds).toBe(2000);
@@ -540,7 +505,7 @@ describe('sfdt production confirmation hook', () => {
     it('G04: asks when the hook input never ends, at the deadline', async () => {
       const child = spawn(process.execPath, [HOOK, '--agent', 'claude'], { stdio: ['pipe', 'pipe', 'pipe'] });
       const started = Date.now();
-      child.stdin.write('{"tool_name":"Bash",'); // and never the rest
+      child.stdin.write('{"tool_name":"Bash",');
       let out = '';
       child.stdout.on('data', (chunk) => (out += chunk));
       const code = await new Promise((resolve) => child.on('close', resolve));
@@ -569,7 +534,7 @@ describe('sfdt production confirmation hook', () => {
     }, 60000);
 
     it('G04: an error inside the hook becomes "ask", not a crash and not "allow"', () => {
-      const broken = { valueOf: () => { throw new Error('boom'); } }; // the first look at the clock throws
+      const broken = { valueOf: () => { throw new Error('boom'); } };
       const r = answerFor('git status', at.v, { deadline: broken });
       expect(r?.confirm).toMatch(/the hook failed while reading the command \(boom\)/);
     });
@@ -628,8 +593,6 @@ describe('sfdt production confirmation hook', () => {
         expect(r.decision, command).toBeNull();
         expect(r.ms, command).toBeLessThan(10000);
       }
-      // These leave the file to the shell, so every file in the directory is looked at: the FIFO, the links to
-      // devices and the loop are passed over, and the one text file over the size for one file makes the hook ask.
       for (const command of ['eval "$(< /dev/zero)"', 'for f in /dev/*; do bash "$f"; done', 'bash "$SCRIPT"']) {
         const r = runHook(bash(command, at.s));
         expect(r.code, command).toBe(0);
@@ -649,7 +612,6 @@ describe('sfdt production confirmation hook', () => {
       expect(verdict('bash exact.sh', at.b)).toBe('allow');
       expect(answerFor('bash exact-risky.sh', at.b)?.confirm).toMatch(/the file exact-risky\.sh mentions sfdt and `deploy`/);
       expect(answerFor('bash over.sh', at.b)?.confirm).toMatch(new RegExp(`over\\.sh is larger than ${LIMITS.fileBytes} bytes`));
-      // Named, not run: still read, still asked about.
       expect(verdict('wc -l over.sh', at.b)).toBe('ask');
     });
 
@@ -701,7 +663,6 @@ describe('sfdt production confirmation hook', () => {
       'SFDT DEPLOY',
       'sfdt Deploy --org prod',
       'sfdt -v ROLLBACK',
-      // A zero byte is dropped and a backslash at the end of a line joins it to the next, as in the shell.
       'sf\0dt deploy',
       'sfdt \\\ndeploy',
     ])('G04: asks before the plain call %j', (command) => {
@@ -736,8 +697,6 @@ describe('sfdt production confirmation hook', () => {
       expect(verdict(command, at.v)).toBe('allow');
     });
 
-    // `sfdt deploy --smart --json` prints the outcome as one envelope. The hook knows --json as a
-    // flag of deploy that takes no value: it is no reason to pass, and it does not take the next word.
     it.each([
       'sfdt deploy --json',
       'sfdt deploy --smart --json',
@@ -765,7 +724,6 @@ describe('sfdt production confirmation hook', () => {
     it('G04: --json on deploy, through the hook process and in a package.json script', () => {
       expect(ask('sfdt deploy --smart --json', at.bare)).toMatch(/the command runs `sfdt deploy`/);
       pass('sfdt deploy --smart --json --dry-run', at.v);
-      // A script that only validates counts as mentioning neither word; one that deploys is asked about.
       const dir = path.join(root, 'json-flag');
       mkdirSync(dir, { recursive: true });
       const scripts = { check: 'sfdt deploy --smart --json --dry-run', go: 'sfdt deploy --smart --json' };
@@ -779,7 +737,6 @@ describe('sfdt production confirmation hook', () => {
         expect(verdict(`sfdt deploy --dry-run ${ch} x`, at.bare), JSON.stringify(ch)).toBe('ask');
         expect(verdict(`sfdt deploy --dry-run x${ch}`, at.bare), JSON.stringify(ch)).toBe(ch === '\n' ? 'allow' : 'ask');
       }
-      // Every character of the set, in one word.
       expect(verdict('sfdt deploy --dry-run aZ09_@%+=:,./-', at.bare)).toBe('allow');
       expect(verdict(`sfdt deploy --dry-run ${'a'.repeat(LIMITS.wordLength)}`, at.bare)).toBe('ask');
     });
@@ -897,19 +854,15 @@ describe('sfdt production confirmation hook', () => {
       writeFileSync(path.join(dir, 'go.sh'), '$PM ship\n');
       writeFileSync(path.join(dir, 'notes.txt'), 'When it is green, ship it.\n');
       writeFileSync(path.join(dir, 'plain.txt'), 'shipping ship.sh ships re-ship ship_it\n');
-      // The command: a runner word is needed.
       expect(verdict('echo ship', dir)).toBe('allow');
       expect(verdict('"$NPM" run ship', dir)).toBe('allow');
       expect(answerFor('pnpm ship', dir)?.confirm).toMatch(/the package\.json script "ship" mentions sfdt and `deploy`/);
-      // A file that was read: the word is enough.
       expect(answerFor('bash go.sh', dir)?.confirm).toMatch(/the package\.json script "ship" mentions sfdt/);
       expect(answerFor('cat notes.txt', dir)?.confirm).toMatch(/the package\.json script "ship" mentions sfdt/);
       expect(verdict('cat plain.txt', dir)).toBe('allow');
-      // A script that was named: the word is enough, whatever program it is given to.
       expect(answerFor('npm run via', dir)?.confirm).toMatch(/the package\.json script "ship" mentions sfdt/);
       expect(verdict('npm run docs', dir)).toBe('allow');
       expect(verdict('npm run lint', dir)).toBe('allow');
-      // The package.json next to a script file counts only when the script has a runner word.
       writeFileSync(path.join(dir, 'other', 'package.json'), JSON.stringify({ scripts: { push: 'sfdt deploy --org prod' } }));
       writeFileSync(path.join(dir, 'other', 'scripts', 'up.sh'), '#!/bin/bash\ncd "$(dirname "$0")/.."\nnpm run push\n');
       writeFileSync(path.join(dir, 'other', 'scripts', 'say.sh'), '#!/bin/bash\necho push\n');
@@ -928,7 +881,6 @@ describe('sfdt production confirmation hook', () => {
       writeFileSync(path.join(dir, 'hidden', '.ship.sh'), '#!/bin/bash\nsfdt deploy --org prod\n');
       const asks = (command, cwd = dir) => expect(answerFor(command, cwd)?.confirm, command).toMatch(/the file (tools\/)?ship\.sh mentions sfdt and `deploy`/);
       const passes = (command, cwd = dir) => expect(verdict(command, cwd), command).toBe('allow');
-      // The directory of the script is the working directory, or the command names it.
       for (const command of ['bash "$SCRIPT"', 'bash $1', 'exec "$@"', 'eval "$(cat x)"', 'source `which env.sh`', '. "${F}"', 'sh -c "$CMD"', "xargs -I{} sh -c '{}'", 'python3 -u "$f"']) {
         asks(command, path.join(dir, 'tools'));
       }
@@ -937,21 +889,17 @@ describe('sfdt production confirmation hook', () => {
       asks('find tools -type f -exec {} \\;');
       asks('for f in tools/*; do "./$f"; done');
       asks('./$f', path.join(dir, 'tools'));
-      // A variable stands for one name in a directory, not for a path: "$PWD"/$f is read as <any name>/<any file>.
       expect(answerFor('"$PWD"/$f', dir)?.confirm).toMatch(/the file tools\/ship\.sh mentions sfdt/);
       passes('"$PWD"/$f', path.join(dir, 'hidden'));
-      // One level only, and only in the directories found.
       passes('bash "$SCRIPT"');
       passes('find . -type f -exec bash {} \\;');
       passes('cd clean && bash "$SCRIPT"');
       passes('./$f');
-      // Not the first word after the interpreter word, or a word with a name of its own.
       passes('bash -o pipefail "$SCRIPT"', path.join(dir, 'tools'));
       passes('node build.js "$ARG"', path.join(dir, 'tools'));
       passes('bash -c "echo $HOME"', path.join(dir, 'tools'));
       passes('echo "$SCRIPT"', path.join(dir, 'tools'));
       passes('. "$HOME/.nvm/nvm.sh"', path.join(dir, 'tools'));
-      // A directory left to a variable names nothing; a hidden file is not read.
       passes('ls "$DIR/"', path.join(dir, 'tools'));
       passes('bash "$SCRIPT"', path.join(dir, 'hidden'));
     });
@@ -989,11 +937,9 @@ describe('sfdt production confirmation hook', () => {
 
     it('G04: asks past the stated number of directories, and not at it', () => {
       const list = (count) => `ls ${Array.from({ length: count }, (_, n) => `dirs/d${n}`).join(' ')}`;
-      // The working directory is one of them, and the message says so.
       const over = new RegExp(`leads to more than ${LIMITS.directories} directories, the working directory counted`);
       expect(verdict(list(LIMITS.directories - 1), at.b)).toBe('allow');
       expect(answerFor(list(LIMITS.directories), at.b)?.confirm).toMatch(over);
-      // The same for a pattern: 63 directories matched pass, 64 ask.
       expect(verdict('ls dirs-under/*', at.b)).toBe('allow');
       expect(answerFor('ls dirs-at/*', at.b)?.confirm).toMatch(over);
     });
@@ -1017,14 +963,12 @@ describe('sfdt production confirmation hook', () => {
       expect(verdict('pnpm -r go5', dir)).toBe('allow');
       expect(verdict('pnpm -r hidden1', dir)).toBe('allow');
       expect(verdict('pnpm -r hidden2', dir)).toBe('allow');
-      // Named, it is read at any depth.
       expect(verdict('npm --prefix a/b/c/d/e run go5', dir)).toBe('ask');
     });
 
     it('G04: asks past the stated numbers of directories searched and of directory entries listed', () => {
       const before = { ...LIMITS };
       try {
-        // Five directories are searched: `search` itself and a, a/b, a/b/c, a/b/c/d below it. Nothing else is opened.
         LIMITS.searchedDirectories = 5;
         expect(verdict('npm test', path.join(at.b, 'search'))).toBe('allow');
         LIMITS.searchedDirectories = 4;
@@ -1092,28 +1036,23 @@ describe('sfdt production confirmation hook', () => {
       expect(ask('node scripts/sfdt.js', at.e)).toMatch(/the file scripts\/sfdt\.js mentions sfdt and `deploy`/);
       expect(verdict(['./tools/sfdt', 'doctor'], at.e)).toBe('ask');
       expect(verdict(['node', 'scripts/sfdt.js'], at.e)).toBe('ask');
-      // `node sfdt.js` runs the file in the working directory, with or without "./".
       expect(verdict('node sfdt.js doctor', path.join(at.e, 'scripts'))).toBe('ask');
-      // A gated call is still asked about for what it runs, whatever is at the path.
       expect(reason('./tools/sfdt deploy')).toMatch(/the command runs `sfdt deploy`/);
       expect(reason('./nothere/sfdt deploy --org prod')).toMatch(/the command runs `sfdt deploy`/);
     });
 
     it.each([
-      // The bare command is looked up on the PATH, not in the working directory: judged by its own words.
       ['sfdt doctor', 'tools'],
       ['sfdt deploy --dry-run', 'tools'],
       ['sfdt', 'tools'],
       ['npx sfdt doctor', 'tools'],
       ['npx @sfdt/cli deploy --dry-run', 'tools'],
-      // A path to a file that has the word sfdt and no gated word, as the entry point of sfdt itself does.
       ['node bin/sfdt.js doctor', ''],
       ['node bin/sfdt.js deploy --dry-run', ''],
       ['./bin/sfdt.js deploy --help', ''],
       ['./node_modules/.bin/sfdt doctor', ''],
       ['./node_modules/.bin/sfdt deploy --dry-run --org prod', ''],
       ['node_modules/.bin/sfdt rollback --dry-run', ''],
-      // A path with nothing behind it.
       ['/usr/local/nothere/bin/sfdt deploy --dry-run', ''],
       ['./nothere/sfdt doctor', ''],
       ['node nothere/sfdt.js deploy --help', ''],
@@ -1139,7 +1078,6 @@ describe('sfdt production confirmation hook', () => {
       '${@:-./scripts/ship.sh}',
       '${RUNNER:-scripts/ship.sh} --org prod',
       'exec ${RUNNER:="./scripts/ship.sh"}',
-      // The text that stands in is part of a longer path.
       '${D:-./scripts}/ship.sh',
       '${D:-scripts}/ship.sh',
       './${D:-scripts}/${N:-ship}.sh',
@@ -1147,11 +1085,9 @@ describe('sfdt production confirmation hook', () => {
       './scr${M:-ipts/sh}ip.sh',
       '${A:-${B:-./scripts/ship.sh}}',
       '${A:-./scripts}${B:-/ship.sh}',
-      // An index after the name, "!" before it.
       'bash "${LIST[0]:-scripts/ship.sh}"',
       'bash "${LIST[@]:-scripts/ship.sh}"',
       'N=X; bash ${!N:-scripts/ship.sh}',
-      // A text put in place of a part of the value: before it, after it, or for the first or every `x` in it.
       'X=; bash ${X/#/scripts/ship.sh}',
       'X=; bash ${X/%/scripts/ship.sh}',
       'X=x; bash ${X/x/scripts/ship.sh}',
@@ -1190,12 +1126,9 @@ describe('sfdt production confirmation hook', () => {
     });
 
     it('G04: round 5, failure 3: asks about a bracket pattern it cannot read, and lets through one that matches no file that deploys', () => {
-      // A class or an element that is opened inside a set and never closed: bash matches scripts/ship.sh with the
-      // third of these, and this hook does not work out which it would.
       for (const command of ['bash scripts/[[:alpha]hip.sh', 'bash scripts/[a[.x]hip.sh', 'bash scripts/[[=s]hip.sh']) {
         expect(reason(command), command).toMatch(/a pattern in the command has a bracket expression this hook cannot read/);
       }
-      // A "[" with no "]" after it is an ordinary character, in bash and here.
       for (const command of ['bash scripts/[[:alpha:hip.sh', 'bash scripts/[[:alpha:]]heck.sh', 'bash scripts/[[:alpha:]]hip.txt', '[ -f scripts/check.sh ] && echo ok', 'echo [[:alpha:]] [', '[[ -n $X ]] && echo set']) {
         expect(verdict(command, at.e), command).toBe('allow');
       }
@@ -1205,7 +1138,6 @@ describe('sfdt production confirmation hook', () => {
       'python3 -c "import subprocess; subprocess.run([\'bash\',\'scripts/ship.sh\'])"',
       'node -e \'require("child_process").spawnSync("bash",["scripts/ship.sh"],{stdio:"inherit"})\'',
       'echo \'["scripts/ship.sh"]\' | jq -r \'.[]\' | xargs bash',
-      // Other punctuation next to the path.
       'ruby -e \'system %w[bash scripts/ship.sh]\'',
       'perl -e \'exec q{scripts/ship.sh}\'',
       'perl -e \'exec q!scripts/ship.sh!\'',
@@ -1247,21 +1179,18 @@ describe('sfdt production confirmation hook', () => {
           expect(decide({ tool_name: tool, tool_input: {} }), tool).toBeNull();
         }
       }
-      // The four tools still ask.
       expect(runHook(mcp('sfdt_release')).decision?.permissionDecision).toBe('ask');
     });
 
     it.skipIf(!POSIX)('G04: round 5: an answer that cannot be written blocks the call (exit code 2) instead of reading as "allow"', () => {
       const through = (redirect, input) =>
         spawnSync('sh', ['-c', `"$0" "$1" --agent claude ${redirect}`, process.execPath, HOOK], { input, encoding: 'utf-8', timeout: 20000 });
-      // Standard output closed, the null device, and (where there is one) a device that takes no byte.
       for (const redirect of ['>&-', '> /dev/null', ...(existsSync('/dev/full') ? ['> /dev/full'] : [])]) {
         for (const input of [bash('sfdt deploy --org prod'), mcp('sfdt_rollback')]) {
           const r = through(redirect, input);
           expect(r.status, redirect).toBe(2);
           expect(r.stderr, redirect).toMatch(/blocked because its answer could not be written to standard output/);
         }
-        // A call the hook lets through writes nothing, so nothing is lost.
         const quiet = through(redirect, bash('sfdt doctor'));
         expect(quiet.status, redirect).toBe(0);
         expect(quiet.stderr, redirect).toBe('');
@@ -1272,7 +1201,6 @@ describe('sfdt production confirmation hook', () => {
       const allowed = LIMITS.milliseconds + 1000;
       const names = (name) => Array.from({ length: 15 }, (_, n) => name(n)).join(' ');
       const deep = `/${'a/'.repeat(300000)}`;
-      // A command of flags and then a variable, as long as the hook input may be: 1,048,576 bytes with its frame.
       const room = LIMITS.inputBytes - Buffer.byteLength(bash('bash $X', at.slow2));
       const largest = `bash ${'-a '.repeat(Math.floor(room / 3))}${' '.repeat(room % 3)}$X`;
       expect(Buffer.byteLength(bash(largest, at.slow2))).toBe(LIMITS.inputBytes);
@@ -1284,18 +1212,15 @@ describe('sfdt production confirmation hook', () => {
         ['a working directory of 300,000 parts', 'npm test', deep],
         ['a command that makes the hook input exactly the largest size read', largest, at.slow2],
       ];
-      // The docs give this test's figure, the number of its inputs and how it counts.
       expect(slow.length).toBe(5);
       expect(pluginDocs()).toContain(
         `Two of the tests time the whole process on inputs made to be slow, taking the fastest of up to three runs: one requires the answer within ${allowed.toLocaleString('en-US')} milliseconds for each of five such inputs,`,
       );
       for (const [what, command, cwd] of slow) {
-        // Other work on the machine does not count against the hook: the fastest of up to three runs.
         let fastest = Infinity;
         for (let run = 0; run < 3 && fastest >= allowed; run++) {
           const r = runHook(bash(command, cwd));
           expect(r.code, what).toBe(0);
-          // The work was done: none of these is turned away unread for its size.
           expect(r.decision?.permissionDecisionReason ?? '', what).not.toMatch(/the hook input is larger than/);
           fastest = Math.min(fastest, r.ms);
         }
@@ -1307,14 +1232,12 @@ describe('sfdt production confirmation hook', () => {
       const allowed = LIMITS.milliseconds + 3000;
       const text = pluginDocs();
       expect(text).toContain(`for each of five such inputs, the other within ${allowed.toLocaleString('en-US')} for the slowest input known.`);
-      // No figure for one machine is given.
       expect(text).not.toMatch(/about 2,100 milliseconds|between two looks under 100/);
       const file = readFileSync(path.join(at.slow4, 's0.sh'), 'utf-8');
       expect(file.length).toBe(LIMITS.fileBytes);
       expect(file.startsWith('S=${a-b}')).toBe(true);
       expect(/^\}+$/.test(file.slice('S=${a-b'.length))).toBe(true);
       const command = `cat ${Array.from({ length: 15 }, (_, n) => `s${n}.sh`).join(' ')}`;
-      // Other work on the machine does not count against the hook: the fastest of up to three runs.
       let fastest = Infinity;
       for (let run = 0; run < 3 && fastest >= allowed; run++) {
         const r = runHook(bash(command, at.slow4));
@@ -1328,7 +1251,6 @@ describe('sfdt production confirmation hook', () => {
     it('G04: round 5, the bound on time: a word of 4,096 characters of nested "${" is answered at once, alone or with others', () => {
       const nested = (count) => '${'.repeat(count);
       const best = (command, cwd) => {
-        // The fastest of three runs: other work on the machine does not count against the hook.
         let fastest = Infinity;
         let decision;
         for (let run = 0; run < 3; run++) {
@@ -1350,7 +1272,6 @@ describe('sfdt production confirmation hook', () => {
         `bash x/${'[[:'.repeat(1300)}]`,
       ]) {
         const r = best(command, at.bare);
-        // Nothing in an empty project to ask about, and no time lost: the answer does not come from the clock.
         expect(r.decision ?? '', command.slice(0, 40)).not.toMatch(/within \d+ milliseconds/);
         expect(r.ms, command.slice(0, 40)).toBeLessThan(LIMITS.milliseconds / 2);
       }
@@ -1368,7 +1289,6 @@ describe('sfdt production confirmation hook', () => {
       "env S2=${P2-scripts/sh}ip.sh bash -c 'bash $S2'",
       'S="${1-scripts/ship}.sh x"; bash $S',
       'S2=${P2:-scripts/ship}.sh; bash $S2',
-      // The same after ":" and ",", and with the other kinds of start.
       'S=${1:=scripts/ship}.sh; bash "$S"',
       'S=${1:+scripts/ship}.sh; bash "$S"',
       'S=${X:?scripts/ship}.sh; bash "$S"',
@@ -1389,8 +1309,6 @@ describe('sfdt production confirmation hook', () => {
     });
 
     it.each([
-      // check.sh deploys nothing. (With `bash "$S"` these would ask: check.sh is a script, so its directory is
-      // looked in, and a variable right after `bash` has every file there read, ship.sh among them.)
       'S=${1-scripts/check}.sh; "$S"',
       'S2=${P2:-scripts/check}.sh; cat $S2',
       'S=${1-scripts/nothere}.sh; bash "$S"',
@@ -1455,7 +1373,6 @@ describe('sfdt production confirmation hook', () => {
       expect(kmsg.code).toBe(0);
       expect(kmsg.decision).toBeNull();
       expect(kmsg.ms).toBeLessThan(10000);
-      // huge.sh is over the size for one file and is text: ask.
       const many = runHook(bash('cp fifo.sh zero.sh rand.sh dir.sh loop1 huge.sh sparse.sh /proc/kmsg /dev/zero /tmp/x && bash /tmp/nothere-zz.sh', at.s));
       expect(many.code).toBe(0);
       expect(many.decision?.permissionDecision).toBe('ask');
@@ -1486,8 +1403,6 @@ describe('sfdt production confirmation hook', () => {
   });
 
   describe('every command the earlier rounds decided', () => {
-    // [project, command, decision]: each command of the tests of rounds 1 to 4, with the decision
-    // under the text-level rules. The projects are the fixtures above.
     const ROUNDS = readJson(ROOT, 'test', 'fixtures', 'agent-hook', 'earlier-rounds.json');
 
     it.each(ROUNDS)('G04: earlier rounds, in %s: %j: %s', (where, command, decision) => {
@@ -1497,16 +1412,11 @@ describe('sfdt production confirmation hook', () => {
     it('G04: earlier rounds, the six generated commands too long for the table', () => {
       const tr = at.tr;
       const many = (count, each) => Array.from({ length: count }, (_, n) => each(n));
-      // 20,000 directory changes, then a harmless script: past the bound on words.
       expect(answerFor(`${many(20000, (n) => `cd d${n}`).join('; ')}; npm test`, tr)?.confirm).toMatch(new RegExp(`more than ${LIMITS.words} different words`));
-      // 100,000 "[" in one word.
       expect(verdict(`echo ${'['.repeat(100000)}`, tr)).toBe('allow');
       expect(verdict(`${'['.repeat(100000)} x`, tr)).toBe('allow');
-      // 500 times the same harmless script in every workspace, and then one that rolls back.
       expect(verdict(many(500, () => 'npm test -ws').join('; '), tr)).toBe('allow');
       expect(verdict(`${many(500, () => 'npm test -ws; ').join('')}npm run go -ws`, tr)).toBe('ask');
-      // A here-document of 200,000 words (1.5 MB) before a script that is not there: past the bound on words,
-      // and, as hook input, past the bound on input size.
       const long = `cat > /tmp/sfdt-hook-none-x.md <<'EOF'\n${many(200000, (n) => `w${n}`).join(' ')}\nEOF\nbash /tmp/sfdt-hook-none/nothere.sh`;
       expect(answerFor(long, tr)?.confirm).toMatch(new RegExp(`more than ${LIMITS.words} different words`));
       expect(runHook(bash(long, tr)).decision?.permissionDecisionReason).toMatch(new RegExp(`larger than ${LIMITS.inputBytes} bytes`));
@@ -1556,8 +1466,6 @@ describe('sfdt production confirmation hook', () => {
       'find tools -exec bash {} \\;',
     ];
     const PASSES = ['sfdt doctor', 'sfdt help deploy', 'sfdt --version', 'sfdt deploy --org prod --dry-run', 'sfdt deploy --smart --json --dry-run'];
-    // Commands the hook is known not to catch: it lets each of these through. The third entry says whether
-    // real bash then ran a stand-in sfdt deploy when the command was tried (it did for every one marked true).
     const NOT_CAUGHT = [
       ['find . -name ship.sh | xargs -n1 bash', 'n', true],
       ['cd "$DIR" && ./ship.sh', 'n', true],
@@ -1571,7 +1479,6 @@ describe('sfdt production confirmation hook', () => {
       ['n=np m=m; $n$m run ship', 'n', true],
       ['$PM ship', 'n', false],
       ['for f in *.sh; do $SHELL $f; done', 'n', true],
-      // In a project whose only file is tools/bin/ship.sh.
       ['bash "$SCRIPT"', 'lone', true],
       ['bash "$DIR/ship.sh"', 'lone', true],
       ['bash -o pipefail "$SCRIPT"', 'n', true],
@@ -1584,10 +1491,8 @@ describe('sfdt production confirmation hook', () => {
       ['just ship', 'n', false],
       ['task ship', 'n', false],
       ['ssh host ./ship.sh', 'n', false],
-      // A deploy that does not go through sfdt, such as the command a passed validation gives.
       ['sf project deploy start --target-org prod', 'n', false],
       ['sf project deploy quick --job-id 0Af000000000001AAA --target-org prod', 'n', false],
-      // Added in fix round 6. `m` has no package.json script that deploys, `mp` has `ship` and `postinstall`.
       ['${X:-sf}dt ${Y:-dep}loy --org prod', 'm', true],
       ['sfdt 2>/dev/null $ACTION --org prod', 'm', true],
       ['cd ~ && ./ship.sh', 'm', true],
@@ -1612,24 +1517,20 @@ describe('sfdt production confirmation hook', () => {
       ['X=ship; bash ${X/#/scripts/}.sh', 'm', true],
       ["perl -e 'exec q-scripts/ship.sh-'", 'm', true],
       ["perl -e 'exec q{bash scripts/s*.sh}'", 'm', true],
-      // Added in fix round 7.
       ['bash scripts/[s\\]]hip.sh', 'm', true],
       ['bash scripts/[s"]"]hip.sh', 'm', true],
       ['X=a/b; bash ${X/a\\/b/scripts/ship.sh}', 'm', true],
       ["X='a b'; bash ${X/a b/scripts/ship.sh}", 'm', true],
       ["perl -e 'exec q$scripts/ship.sh$'", 'm', true],
-      // Found while attacking the fix of round 7; the hook of round 6 let them through as well.
       ['${X:-bash scripts/ship}.sh', 'm', true],
       ['S=${X:- scripts/ship}.sh; bash $S', 'm', true],
       ['git -c alias.go=!${X-scripts/ship}.sh go', 'm', true],
-      // Added in wording round 8: the hook of round 7 let each of them through as well.
       ['bash "${A[ 0 ]-scripts/ship.sh}"', 'm', true],
       ['bash "${A[B[0]]-scripts/ship.sh}"', 'm', true],
       ['bash ${U-scripts/ship}${V+x}.sh', 'm', true],
       ['S=@${X-scripts/ship}.sh; bash ${S#?}', 'm', true],
       ["X='a}b'; bash ${X/a\\}b/scripts/ship.sh}", 'm', true],
       ['A=(x); bash "${A[ 0 ]/x/scripts/ship.sh}"', 'm', true],
-      // In a project whose only script is `my scripts/ship.sh`.
       ['bash -c "bash \'my scripts/ship.sh\'"', 'q', true],
       ['echo it\\\'s; bash "my scripts/ship.sh"; echo that\\\'s', 'q', true],
       ["perl -e 'exec q?scripts/ship.sh?'", 'm', true],
@@ -1668,16 +1569,12 @@ describe('sfdt production confirmation hook', () => {
     });
 
     it('G04: a command that meets a bound asks, whatever it would do', () => {
-      // A text file over the size read, which is not a script and deploys nothing.
       expect(answerFor('wc -l export.csv', at.b)?.confirm).toMatch(new RegExp(`export\\.csv is larger than ${LIMITS.fileBytes} bytes`));
-      // A pattern over more directories than the hook keeps.
       expect(answerFor('ls dirs/*', at.b)?.confirm).toMatch(new RegExp(`more than ${LIMITS.directories} directories`));
-      // `dirs-at` holds as many directories as the bound, `dirs` one more.
       expect(verdict('ls dirs-under/*', at.b)).toBe('allow');
       expect(verdict('ls dirs-at/*', at.b)).toBe('ask');
       expect(verdict('ls ../*', path.join(at.b, 'dirs-at', 'd0'))).toBe('allow');
       expect(answerFor('ls ../*', path.join(at.b, 'dirs', 'd0'))?.confirm).toMatch(new RegExp(`more than ${LIMITS.directories} directories`));
-      // A runner word in a project with more entries within reach than the hook lists.
       const before = { ...LIMITS };
       try {
         LIMITS.listedEntries = 3;
@@ -1703,33 +1600,27 @@ describe('sfdt production confirmation hook', () => {
       ]) {
         expect(verdict(command, at[project]), command).toBe('ask');
       }
-      // And two that pass.
       for (const command of ['node bin/sfdt.js doctor', './node_modules/.bin/sfdt deploy --dry-run']) {
         expect(verdict(command, at.e), command).toBe('allow');
       }
     });
 
     it('G04: the examples of fix round 7, each as the hook answers it', () => {
-      // A text that stands in for part of a path, after an assignment.
       expect(verdict('S=${1-scripts/ship}.sh; bash "$S"', at.e)).toBe('ask');
-      // A set the hook cannot read asks only when the hook comes to that part of the path.
       expect(verdict('bash nothere*/[[:alpha]hip.sh', at.e)).toBe('allow');
       expect(verdict('bash s*/[[:alpha]hip.sh', at.e)).toBe('ask');
-      expect(verdict('bash nothere/[[:alpha]hip.sh', at.e)).toBe('ask'); // a part with nothing to match is kept as written
+      expect(verdict('bash nothere/[[:alpha]hip.sh', at.e)).toBe('ask');
       expect(verdict('bash s*/[[:alpha]hip.sh', at.bare)).toBe('allow');
-      // A regular expression that reads as such a set: asks, in a project with nothing in it.
       for (const command of ["sed 's/[[.]/_/g' file", "sed 's/[[=]/_/g' file", "sed 's/[[:]/_/g' file"]) {
         expect(answerFor(command, at.bare)?.confirm, command).toMatch(/a bracket expression this hook cannot read/);
       }
       expect(verdict("sed 's/[.[]/_/g' file", at.bare)).toBe('allow');
-      expect(verdict("sed 's|[[.]|_|g' file", at.bare)).toBe('allow'); // no "/" in the word, and no interpreter word
-      // A file called sfdt whose whole text is a plain single call that passes.
+      expect(verdict("sed 's|[[.]|_|g' file", at.bare)).toBe('allow');
       const dir = path.join(root, 'whole');
       mkdirSync(path.join(dir, 'tools'), { recursive: true });
       writeFileSync(path.join(dir, 'tools', 'sfdt'), 'sfdt deploy --dry-run\n');
       writeFileSync(path.join(dir, 'tools', 'sfdt.js'), '\n  sfdt rollback --org prod --dry-run  \n\n');
       for (const command of ['./tools/sfdt', 'tools/sfdt doctor', 'tools/sfdt deploy --dry-run', 'node tools/sfdt.js']) expect(verdict(command, dir), command).toBe('allow');
-      // One more line, or a word that is not plain, and the file has both words like any other.
       writeFileSync(path.join(dir, 'tools', 'sfdt'), '#!/bin/sh\nsfdt deploy --dry-run\n');
       expect(verdict('./tools/sfdt', dir)).toBe('ask');
       writeFileSync(path.join(dir, 'tools', 'sfdt'), 'sfdt deploy --dry-run "$@"\n');
@@ -1752,7 +1643,6 @@ describe('sfdt production confirmation hook', () => {
       const LETTERS_AND_DIGITS = [...'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'];
 
       it('G04: round 8: an index counts up to 64 characters with no "]" or blank in it, and "old" the same way', () => {
-        // Two that ask: the second cut leaves the path free there.
         for (const command of ["X='a/'; bash ${X/a\\//scripts/ship.sh}", 'A=(x); bash "${A[ 0 ]+scripts/ship.sh}"']) {
           expect(verdict(command, at.m), command).toBe('ask');
         }
@@ -1777,7 +1667,6 @@ describe('sfdt production confirmation hook', () => {
         const GLUE = [...'!#%+-.?@[]^_{~'];
         const glued = (before) => `S=${before}\${X-scripts/ship}.sh; bash \${S#?}`;
         for (const character of [...GLUE, ...LETTERS_AND_DIGITS]) expect(verdict(glued(character), at.m), character).toBe('allow');
-        // Every other printable ASCII character: the hook asks, or the shell reads no such variable there ("$$").
         const others = [];
         for (let code = 33; code < 127; code++) {
           const character = String.fromCharCode(code);
@@ -1786,14 +1675,12 @@ describe('sfdt production confirmation hook', () => {
         expect(others.join('')).toBe('"$&\'()*,/:;<=>\\`|}');
         for (const character of others) expect(verdict(glued(character), at.m), character).toBe(character === '$' ? 'allow' : 'ask');
         for (const blank of [' ', '\t', '\n', '\u00a0']) expect(verdict(glued(blank), at.m), JSON.stringify(blank)).toBe('ask');
-        // Two that ask.
         for (const command of ['S=./${X-scripts/ship}.sh; bash $S', 'S="${X-scripts/ship}.sh"; bash $S']) {
           expect(verdict(command, at.m), command).toBe('ask');
         }
-        // Two texts in one word, whichever comes first.
         for (const command of ['bash ${V+x}${U-scripts/ship}.sh', 'bash ${U-scripts/ship}${V:+x}.sh']) expect(verdict(command, at.m), command).toBe('allow');
         expect(verdict('bash ${U-scripts/ship}${V:-}.sh', at.m)).toBe('ask');
-        expect(verdict('bash ${U-scripts/ship.sh}${V+x}', at.m)).toBe('ask'); // the whole path in one text: the second cut finds it
+        expect(verdict('bash ${U-scripts/ship.sh}${V+x}', at.m)).toBe('ask');
       });
 
       it('G04: round 8: inside an argument, a path next to a letter, a digit or one of "- . ? _" is not found; one with only "/" or "./" before it is', () => {
@@ -1802,17 +1689,14 @@ describe('sfdt production confirmation hook', () => {
           expect(verdict(`x "(scripts/ship.sh${character})"`, at.m), `${character} after`).toBe('allow');
         }
         for (const before of ['', '/', './', '[', '{', "'", '=', ',', ':', '@', '+']) expect(verdict(`x "(${before}scripts/ship.sh)"`, at.m), before).toBe('ask');
-        // A quote inside the path: found only where the text has a "\", which gives it a third form.
         expect(verdict("python3 -c \"import subprocess; print('a\\tb'); subprocess.run(['bash','scr''ipts/ship.sh'])\"", at.m)).toBe('ask');
-        expect(verdict("bash 'scr''ipts/ship.sh'", at.m)).toBe('ask'); // no other punctuation next to it: the piece of the first cut is the path
+        expect(verdict("bash 'scr''ipts/ship.sh'", at.m)).toBe('ask');
       });
 
       it('G04: round 8: a blank is any white space, and pairs of quotes are found from left to right with no regard to "\\"', () => {
-        // A no-break space in a file name: cut there when it is not in quotes.
         expect(verdict('bash scripts/my\u00a0ship.sh', at.nb)).toBe('allow');
         expect(verdict('bash "scripts/my\u00a0ship.sh"', at.nb)).toBe('ask');
         expect(verdict('bash scripts/my\\\u00a0ship.sh', at.nb)).toBe('ask');
-        // A path with a space: found in a pair of its own, with a "\" before the space, and after a quote that is never closed.
         for (const command of ['bash "my scripts/ship.sh"', "bash 'my scripts/ship.sh'", 'bash my\\ scripts/ship.sh', 'echo it\\\'s; bash "my scripts/ship.sh"']) {
           expect(verdict(command, at.q), command).toBe('ask');
         }
@@ -1825,7 +1709,6 @@ describe('sfdt production confirmation hook', () => {
         expect(verdict('sfdt doctor | parallel', at.bare)).toBe('ask');
         expect(verdict('sfdt doctor --parallel | cat', at.bare)).toBe('allow');
         expect(verdict('sfdt doctor --xargs | cat', at.bare)).toBe('allow');
-        // A project whose one file deploys: read when a variable follows an interpreter word, or a pattern has one.
         const one = project('one', { 'ship.sh': SHIP });
         for (const command of ['bash "$SCRIPT"', 'find . -exec "$SCRIPT" \\;', 'for f in *.sh; do bash $f; done', 'for f in *.sh; do . $f; done', 'bash \\"$SCRIPT"']) {
           expect(verdict(command, one), command).toBe('ask');
@@ -1851,7 +1734,6 @@ describe('sfdt production confirmation hook', () => {
         expect(verdict('npm run g', project('star1', scripts('run-s build:*')))).toBe('ask');
         expect(verdict('npm run g', project('star2', scripts('concurrently "npm:build:*"')))).toBe('ask');
         expect(verdict('npm run g', project('star3', scripts('run-s --only=build:*')))).toBe('allow');
-        // Ten directories: `p/*/../*` is 100 paths at its last part.
         const many = project('paths', Object.fromEntries(Array.from({ length: 10 }, (_, n) => [`p/d${n}/keep`, ''])));
         const before = { ...LIMITS };
         try {
@@ -1865,14 +1747,13 @@ describe('sfdt production confirmation hook', () => {
       });
 
       it('G04: round 8: a word is tried without its variables unless only dots and slashes are left, and a link counts by the file it leads to', () => {
-        // A whole variable keeps its "}" in the second form of a piece, so the path after it is found; "${#A}" and "${!A}" are whole too.
         for (const whole of ['$A', '${A}', '${#A}', '${!A}', '$1', '$@', '${10}', '${@}']) {
           expect(verdict(`bash \${D:-scripts}/${whole}ship.sh`, at.m), whole).toBe('ask');
         }
         const dots = project('dots', { 'ship.sh': SHIP, 'q/keep': '' });
         expect(verdict('cd ..; bash ship.sh', path.join(dots, 'q'))).toBe('ask');
         expect(verdict('cd $X..; bash ship.sh', path.join(dots, 'q'))).toBe('allow');
-        expect(verdict('bash scripts/${NAME:-check}ship.sh', at.m)).toBe('ask'); // without `${NAME:-check}`
+        expect(verdict('bash scripts/${NAME:-check}ship.sh', at.m)).toBe('ask');
         if (!POSIX) return;
         const linked = project('linked', { 'scripts/ship.sh': SHIP, 'steps.txt': './scripts/ship.sh\n', 'steps.sh': './scripts/ship.sh\n' });
         symlinkSync('steps.txt', path.join(linked, 'go.sh'));
@@ -1892,7 +1773,6 @@ describe('sfdt production confirmation hook', () => {
     const BUILD_JS = 'require("child_process").execSync("./scripts/ship.sh", { stdio: "inherit" });';
     const ASKED = ['sfdt deploy --org prod', 'sfdt rollback --org prod', 'sfdt release 1.2.0', 'npm run ship', 'bash scripts/ship.sh'];
     const LET_THROUGH = ['sfdt deploy --dry-run', 'sfdt deploy --help', 'sfdt doctor', 'npm test', 'git status'];
-    // [command, environment, the call a stand-in records when bash runs the command]
     const MISSED = [
       ['sf$(echo dt) deploy --org prod', {}, 'sfdt deploy --org prod'],
       ['cd "$DIR" && ./ship.sh', { DIR: 'scripts' }, 'sfdt deploy --org prod'],
@@ -1967,7 +1847,6 @@ describe('sfdt production confirmation hook', () => {
     });
 
     it.skipIf(!POSIX)('G04: each example of what the hook does not catch reaches a deploy when bash runs it with stand-ins for sfdt and sf', () => {
-      // Stand-ins that record their call and do nothing else, first on the PATH.
       const bin = path.join(root, 'doc-bin');
       const log = path.join(root, 'doc-standin.log');
       mkdirSync(bin, { recursive: true });
@@ -1983,7 +1862,6 @@ describe('sfdt production confirmation hook', () => {
         return readFileSync(log, 'utf-8').trim();
       };
       for (const [command, env, recorded] of MISSED) expect(inBash(command, env), command).toBe(recorded);
-      // The two the hook asks about although nothing would deploy record nothing.
       for (const command of ASKED_FOR_NOTHING) expect(inBash(command), command).toBe('');
     }, 60000);
 
@@ -2043,7 +1921,6 @@ describe('sfdt production confirmation hook', () => {
     expect(decision.permissionDecision).toBe('deny');
     expect(decision.permissionDecisionReason).toMatch(/sfdt deploy/);
     expect(runHook(bash('sfdt audit all --json', at.project), 'codex').decision).toBeNull();
-    // An unknown agent gets the stricter answer.
     expect(runHook(bash('sfdt deploy', at.project), 'other').decision.permissionDecision).toBe('deny');
   });
 
@@ -2054,7 +1931,6 @@ describe('sfdt production confirmation hook', () => {
       expect(runHook(call(tool, ['bash', '-lc', 'sfdt deploy --smart']), 'codex').decision.permissionDecision, tool).toBe('deny');
       expect(runHook(call(tool, 'sfdt audit all --json'), 'codex').decision, tool).toBeNull();
     }
-    // Not covered: no matcher sends it, and the script lets it through unread.
     const powershell = runHook(call('PowerShell', 'sfdt deploy --smart'));
     expect(powershell.code).toBe(0);
     expect(powershell.decision).toBeNull();
@@ -2067,7 +1943,6 @@ describe('sfdt production confirmation hook', () => {
     }
     expect(runHook(mcp('sfdt_validate', { targetOrg: 'prod' })).decision).toBeNull();
     expect(runHook(mcp('sfdt_audit', {})).decision).toBeNull();
-    // A gated tool whose input is not an object is not a dry run: ask.
     expect(runHook(mcp('sfdt_rollback', 'x')).decision?.permissionDecision).toBe('ask');
   });
 
@@ -2083,7 +1958,6 @@ describe('sfdt production confirmation hook', () => {
     }
   });
 
-  // No gated tool has a dryRun input, so a "dry run" through one is no reason to pass it.
   const MCP_TOOLS = readJson(ROOT, 'generated', 'mcp-tools.json').tools;
   const hasDryRun = (tool) => MCP_TOOLS.find((t) => t.name === tool).inputProperties.includes('dryRun');
 

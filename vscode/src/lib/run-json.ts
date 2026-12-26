@@ -110,9 +110,7 @@ function isEnvelope(value: unknown): value is SfEnvelope {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const v = value as Record<string, unknown>;
   if (typeof v.status !== 'number') return false;
-  // Distinguish the sfdt envelope from stray JSON that happens to carry a
-  // numeric `status`: a success envelope always has `result`+`warnings`, an
-  // error envelope always has `message`+`warnings`.
+  // GUARD(test: vscode/test/run-json.test.ts::a later object that only has a numeric status does not replace the envelope): other JSON may have a numeric status too
   return 'result' in v || typeof v.message === 'string' || Array.isArray(v.warnings);
 }
 
@@ -137,18 +135,13 @@ export function parseEnvelope(stdout: string): SfEnvelope | null {
           const parsed: unknown = JSON.parse(candidate);
           if (isEnvelope(parsed)) {
             found = parsed;
-            // Skip the envelope's pretty-printed body: every nested object
-            // starts on its own indented line and would otherwise trigger a
-            // redundant brace-match + parse each (large audit/monitor results
-            // have thousands). Non-envelope JSON is NOT skipped — an envelope
-            // may legitimately appear nested inside a wrapper object.
+            // GUARD(test: vscode/test/run-json.test.ts::an object inside the result that looks like an envelope does not replace it): an object in the result can look like an envelope
             const after = offset + braceCol + candidate.length;
             const nextNl = stdout.indexOf('\n', after);
             offset = nextNl === -1 ? stdout.length : nextNl + 1;
             continue;
           }
         } catch {
-          // Stray brace / partial JSON — keep scanning.
         }
       }
     }
@@ -267,18 +260,14 @@ export function captureSfdt(args: string[], options: CaptureOptions = {}): Promi
     }
     let child: ReturnType<typeof spawn>;
     try {
-      // npm installs expose sfdt as a .cmd shim on Windows, which Node refuses
-      // to spawn without a shell (EINVAL since the 2024 security patch). A
-      // shell would hand the argv to cmd.exe unescaped, so planSpawn runs the
-      // shim's JavaScript entry point with node instead. No plan uses a shell.
+      // GUARD(test: vscode/test/run-json.test.ts::on Windows it starts the script of the CLI with node, since a .cmd file needs a): Node refuses .cmd files without a shell, and a shell would split arguments
       const plan = planSpawn(cliPath, argv);
       child = spawn(plan.command, plan.args, {
         cwd,
         env: { ...process.env, SFDT_NON_INTERACTIVE: 'true', ...env },
         shell: false,
         windowsVerbatimArguments: plan.windowsVerbatimArguments,
-        // POSIX: own process group, so a timeout/cancel kill reaches the `sf`
-        // children sfdt spawns (they would otherwise keep querying the org).
+        // GUARD(test: vscode/test/run-json.test.ts::stops the whole process group, so sf does not go on querying the org): the sf processes would go on querying the org
         detached: process.platform !== 'win32',
       });
     } catch (err) {
@@ -288,7 +277,6 @@ export function captureSfdt(args: string[], options: CaptureOptions = {}): Promi
     const killChild = () => {
       try {
         if (process.platform !== 'win32' && child.pid) {
-          // Negative pid = the whole process group (see `detached` above).
           process.kill(-child.pid, 'SIGTERM');
         } else {
           child.kill();
@@ -297,7 +285,6 @@ export function captureSfdt(args: string[], options: CaptureOptions = {}): Promi
         try {
           child.kill();
         } catch {
-          /* already gone */
         }
       }
     };
@@ -305,8 +292,6 @@ export function captureSfdt(args: string[], options: CaptureOptions = {}): Promi
       killChild();
       finish({ code: null, stdout, stderr, timedOut: false, cancelled: true });
     };
-    // finish() only fires from the timer, the abort listener, or child events,
-    // all of which run strictly after `timer` is initialized below.
     const finish = (r: CaptureResult) => {
       if (settled) return;
       settled = true;
@@ -314,7 +299,7 @@ export function captureSfdt(args: string[], options: CaptureOptions = {}): Promi
       signal?.removeEventListener('abort', onAbort);
       resolve(r);
     };
-    // timeoutMs <= 0 disables the timeout (the caller provides cancellation).
+    // GUARD(test: vscode/test/run-json.test.ts::disables the timeout entirely when timeoutMs is 0): zero means no limit
     const timer =
       timeoutMs > 0
         ? setTimeout(() => {

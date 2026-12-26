@@ -26,11 +26,9 @@ const ALL = EVERY.join('');
 /** How many of them a text holds raw. The line feed is the one sfdt writes itself. */
 const rawCount = (text) => [...text].filter((char) => char !== '\n' && EVERY.includes(char)).length;
 
-// What sf writes: every control character, then a screen clear, a window title and a bidirectional override.
 const HOSTILE = `${ALL} \u001b[2J\u001b]0;owned\u0007 \u202egnp.exe`;
 const SF_STDERR = `Warning: odd${HOSTILE}\r\nname\u0000\n`;
 const SF_HUMAN = `Deploying ApexClass Odd${HOSTILE}\r\n\u001b[31mError\u001b[39m in N1FixA\u0000\n`;
-// How the start of each reads once shown.
 const STDERR_SHOWN = 'Warning: odd\\x00\\x01\\x02';
 const HUMAN_SHOWN = 'Deploying ApexClass Odd\\x00\\x01\\x02';
 
@@ -75,7 +73,6 @@ function onPath(name) {
       fs.accessSync(file, fs.constants.X_OK);
       if (fs.statSync(file).isFile()) return file;
     } catch {
-      // not in this folder
     }
   }
   return null;
@@ -99,8 +96,6 @@ suite('deploy --smart --ai-fix with a stub sf and a stub AI CLI (U006)', () => {
       fs.mkdirSync(made, { recursive: true });
       return made;
     };
-    // PATH: the stubs, and a folder that holds node and git and nothing else, so
-    // no sf and no AI CLI installed on this machine can ever be started.
     const tools = dir('tools');
     fs.symlinkSync(process.execPath, path.join(tools, 'node'));
     fs.symlinkSync(GIT, path.join(tools, 'git'));
@@ -122,7 +117,6 @@ suite('deploy --smart --ai-fix with a stub sf and a stub AI CLI (U006)', () => {
     file('failed.json', sfFixture('project-deploy-start-dry-run-failed.json'));
     file('no-org.json', sfFixture('project-deploy-validate-no-org.json'));
 
-    // A project with one class added on `feat`, so the delta main...feat is not empty.
     project = dir('project');
     const write = (name, content) => {
       fs.mkdirSync(path.dirname(path.join(project, name)), { recursive: true });
@@ -186,7 +180,6 @@ suite('deploy --smart --ai-fix with a stub sf and a stub AI CLI (U006)', () => {
     );
     const stdout = done.stdout.toString('utf8');
     const stderr = done.stderr.toString('utf8');
-    // The same count on the bytes, whatever the decoding: C0 but the line feed, and DEL.
     const rawBytes = [...done.stdout, ...done.stderr].filter((byte) => (byte < 0x20 && byte !== 0x0a) || byte === 0x7f).length;
     const aiCalls = fs
       .readFileSync(aiLog, 'utf8')
@@ -237,7 +230,6 @@ suite('deploy --smart --ai-fix with a stub sf and a stub AI CLI (U006)', () => {
       expect(prompt).toContain(HUMAN_SHOWN);
       expect(prompt).toContain(STDERR_SHOWN);
       expect(prompt).toContain('Error in N1FixA\\x00');
-      // sf's own output, printed after it was captured, is the same cleaned text.
       expect(run.stdout).toContain(HUMAN_SHOWN);
       expect(run.raw).toBe(0);
       expect(run.status).toBe(1);
@@ -253,9 +245,7 @@ suite('deploy --smart --ai-fix with a stub sf and a stub AI CLI (U006)', () => {
       expect(run.stderr).not.toMatch(/null bytes|Deployment failed/);
       expect(run.aiCalls).toHaveLength(2);
       expectCleanCalls(run.aiCalls);
-      // The write loop's own tools, so this was the loop and not the explanation.
       expect(run.aiCalls[0].join(' ')).toContain('Edit');
-      // Turn 1 reads the failed validation; turn 2 reads what the re-validation (sf without --json) printed.
       expect(promptOf(run.aiCalls[0])).toContain(STDERR_SHOWN);
       expect(promptOf(run.aiCalls[1])).toContain(HUMAN_SHOWN);
       expect(run.stdout).toContain('AI agent could not fix the errors within 2 turn(s)');
@@ -307,8 +297,6 @@ suite('deploy --smart --ai-fix with a stub sf and a stub AI CLI (U006)', () => {
       expect(exitsOneJson.raw).toBe(0);
       expect(exitsOneJson.status).toBe(1);
 
-      // No AI CLI on PATH: the explanation is skipped, and so is the AI call of each turn of the
-      // write loop (the turn still re-validates).
       for (const env of [{}, { SFDT_ALLOW_AI_WRITE: '1' }]) {
         const missing = sfdt(['--dry-run', '--max-turns', '1'], { ...withFile(failed), ...env, PATH: pathWithoutAi });
         expect(missing.aiCalls).toHaveLength(0);
@@ -324,8 +312,6 @@ suite('deploy --smart --ai-fix with a stub sf and a stub AI CLI (U006)', () => {
   it(
     "U006: an AI step that throws (a NUL in the project's own prompt) is one short line; the deploy keeps its exit code, and with --json its data plus a warning",
     () => {
-      // The one text of the prompt sf does not supply: the project's prompt file, honoured
-      // only with SFDT_ALLOW_UNSAFE_CONFIG=1. execa refuses the NUL in it.
       const prompts = path.join(project, '.sfdt', 'prompts.json');
       fs.writeFileSync(prompts, JSON.stringify({ 'deploy-error': 'Explain this failure.\u0000\u001b[2J SECOND-PART-OF-THE-PROMPT' }));
       const env = { STUB_SF_JSON: files['no-org.json'], STUB_SF_EXIT: '2', SFDT_ALLOW_UNSAFE_CONFIG: '1' };

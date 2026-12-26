@@ -1,14 +1,7 @@
 // Portions derived from SF Flow Utility Toolkit (c) 2026 Mark Jones,
 // MIT License. See THIRD_PARTY_NOTICES.md.
 
-// Formula per family:
-//   deduction = min( appearancePenalty + weight * log2(instanceCount + 1), cap )
-//
-// Severity model (tuned constants — do not adjust without re-running fixtures):
-//   High    appearance 1.5  weight 5.5  cap 22
-//   Medium  appearance 0.5  weight 3.0  cap 13
-//   Low     appearance 0.0  weight 1.0  cap 6
-//   Info    appearance 0.0  weight 0.0  cap 0
+// GUARD(test: packages/flow-core/test/scorer.test.ts::high severity, 1 instance: deduction = 1.5 + 5.5*log2): these values were tuned together against real flows
 
 import type {
   AffectedItem,

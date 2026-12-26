@@ -1,4 +1,3 @@
-// Generated from package.json at build and test time (scripts/write-version.mjs).
 export { VERSION } from './version.js';
 
 export type {
@@ -268,8 +267,6 @@ export {
 } from './dependency-parsers.js';
 export type { InferredRef, InferredRefKind } from './dependency-parsers.js';
 
-// "What writes this field?" (P4-4) — the single Flow parsing engine for field
-// writes, consumed by the Field Impact model below.
 export {
   extractFieldWrites,
   filterFieldWrites,
@@ -282,10 +279,6 @@ export type {
   FlowFieldWrite,
 } from './field-writes.js';
 
-// Field Impact Analysis — the viewmodel, the scan caps and the pure Tooling
-// query builders. Shared by `sfdt field`, the MCP tools and the Chrome
-// extension so every surface scans an org to the same depth and applies the
-// same confirmed/inferred vocabulary to what it finds.
 export {
   analyzeFieldImpact,
   buildFieldImpactVM,
@@ -322,9 +315,6 @@ export type {
   FieldImpactVM,
 } from './field-impact.js';
 
-// Object-wide field usage — the sweep that precedes a cleanup, plus the
-// population fold that makes `safeToRemove` mean something. Shared by
-// `sfdt field usage` and any surface that wants the same adjudication.
 export {
   analyzeFieldUsage,
   applyPopulation,
@@ -344,8 +334,6 @@ export type {
   FieldPopulation,
 } from './field-usage.js';
 
-// Offline (repo) field usage — the CI-friendly half: no org, structural
-// references (layouts, profiles, permission sets) separated from logical ones.
 export {
   classifyOfflineSource,
   isSelfDefinition,
@@ -354,10 +342,6 @@ export {
 } from './field-usage-offline.js';
 export type { ReferenceKind, OfflineSourceType, OfflineHit } from './field-usage-offline.js';
 
-// Salesforce streaming (CometD/Bayeux). One protocol implementation shared by
-// the extension's background worker and `sfdt events tail` — a stateful
-// handshake with a replay extension is exactly the kind of thing two copies
-// would drift on.
 export {
   SalesforceBayeuxClient,
   eventChannelQuery,
@@ -367,9 +351,6 @@ export {
 } from './streaming.js';
 export type { BayeuxMessage, EventChannelKind, EventChannelQuery } from './streaming.js';
 
-// Installed package inventory — the version model, the annotation fold, and the
-// cross-org drift comparator. Shared by `sfdt packages`, the MCP tools and the
-// GUI dashboard page.
 export {
   installedPackagesQuery,
   parseVersion,
@@ -395,9 +376,6 @@ export type {
   PackageDriftVM,
 } from './packages.js';
 
-// Object and field permissions — what is GRANTED. Deliberately never
-// "effective": muting permission sets are Metadata-API only, so a computed
-// union can be more permissive than reality, and every result says so.
 export {
   objectPermissionsQuery,
   fieldPermissionsQuery,
@@ -421,9 +399,6 @@ export type {
   PermissionQueries,
 } from './permissions.js';
 
-// Automation state — the five kinds of Salesforce automation, and the three
-// different ways they are written. Shared so every surface surfaces the cost
-// difference rather than presenting one uniform toggle.
 export {
   AUTOMATION_TYPES,
   findAutomationType,
@@ -442,8 +417,6 @@ export type {
   AutomationQueries,
 } from './automation.js';
 
-// Record editability model — shared by the CLI (`sfdt record`), the MCP tools
-// and the Chrome extension, so a field is refused identically on every surface.
 export {
   EDITABLE_TYPES,
   isEditableType,

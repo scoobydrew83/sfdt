@@ -48,13 +48,11 @@ describe('buildScriptEnv', () => {
 
   it('maps preflight enforcement flags with their distinct default polarities', () => {
     const env = buildScriptEnv({});
-    // Opt-in flags default to empty string
     expect(env.SFDT_PREFLIGHT_ENFORCE_TESTS).toBe('');
     expect(env.SFDT_PREFLIGHT_ENFORCE_BRANCH).toBe('');
     expect(env.SFDT_PREFLIGHT_ENFORCE_CHANGELOG).toBe('');
     expect(env.SFDT_PREFLIGHT_ENFORCE_UNTRACKED).toBe('');
     expect(env.SFDT_PREFLIGHT_STRICT).toBe('');
-    // Opt-out flags default to 'true'
     expect(env.SFDT_PREFLIGHT_ENFORCE_GIT_CLEAN).toBe('true');
     expect(env.SFDT_PREFLIGHT_ENFORCE_SFDX_PROJECT).toBe('true');
 

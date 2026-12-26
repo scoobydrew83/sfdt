@@ -89,7 +89,6 @@ describe('ai prompt command', () => {
 
     await createProgram().parseAsync(['node', 'sfdt', 'ai', 'prompt', 'text']);
 
-    // isAiAvailable is still called (with empty config {})
     expect(isAiAvailable).toHaveBeenCalledWith({});
     expect(print.error).toHaveBeenCalled();
     expect(process.exitCode).toBe(1);

@@ -103,7 +103,7 @@ async function loadDays(logDir, orgId, { withCallers, only = false }) {
       }
       out.set(day, record);
     } catch (err) {
-      // Going on would overwrite the day with less than it had.
+      // GUARD(test: test/lib/evidence-archive.test.js::G06: names an archive file whose fields are missing, before it downloads or): going on would overwrite the day with less than it had
       throw new Error(`The archive file ${path.join(dir, name)} cannot be read (${oneLine(err.message)}). Move it away or restore it, then run again.`, { cause: err });
     }
   }
@@ -167,7 +167,7 @@ async function collectLogs(orgAlias, eventType, part, { window, today, start, da
   if (list.undated.length) out.problems.push(`${list.undated.length} log(s) have no readable date and were not stored`);
   const unread = new Set();
   for (const log of list.logs) {
-    // Whole days only: today's log, where there is one, is stored tomorrow.
+    // GUARD(test: test/lib/evidence-archive.test.js::G06: fails when affected calls grow by half and by at least 100, not for less): a log of today is not complete yet
     if (!log.day || log.day >= today || !window.includes(log.day)) continue;
     const record = days.get(log.day);
     record[part] ??= { logs: [] };
@@ -202,7 +202,7 @@ async function collectLogs(orgAlias, eventType, part, { window, today, start, da
     delete record[part].firstLooked;
     out.added++;
   }
-  // Remember when a day without a log was first looked for: a day looked for too late may have had one.
+  // GUARD(test: test/lib/evidence-archive.test.js::G06: keeps the day on which a day without a log was first looked for): a day first looked for too late may have had a log
   for (const day of window) {
     const record = days.get(day);
     if (day < start || unread.has(day)) {
@@ -251,7 +251,7 @@ function findGaps(days, start, today) {
   for (let day = start; day < today; day = addDays(day, 1)) {
     const usage = days.get(day)?.usage;
     if (usage?.logs.length) continue;
-    let reason = 'not-read'; // the job did not run in time to look for it, or the log could not be read
+    let reason = 'not-read';
     if (usage) reason = usage.firstLooked > addDays(day, 1) ? 'late' : 'no-log';
     gaps.push({ day, reason });
   }
@@ -339,7 +339,7 @@ function compareWithBaseline(entry, days, today, health) {
     });
   }
   for (const [rule, e] of nowByRule) {
-    // None on these weekdays is a baseline of 0. A retirement the whole baseline does not have is reported as new, above.
+    // GUARD(test: test/lib/evidence-archive.test.js::G06: affected calls that grow on a weekday without any in the baseline are a): no calls on these weekdays is a baseline of zero
     const base = baseByRule.get(rule)?.calls ?? 0;
     if (knownRules.has(rule) && e.calls >= base * REGRESSION.growthFactor && e.calls - base >= REGRESSION.growthCalls) {
       findings.push({ name: `Growth: ${e.calls} affected call(s) against ${base} on the same weekdays of the baseline (${titles.get(rule)})`, kind: 'growth', rule, baseline: base, current: e.calls });
@@ -375,9 +375,10 @@ async function prepareFolder(projectRoot, logDir, orgId) {
   await ensureDirContained(within, logDir, { label });
   for (const dir of [root, orgDir(logDir, orgId), daysDir(logDir, orgId)]) {
     await ensureDirContained(within, dir, { mode: 0o700, label });
-    await fs.chmod(dir, 0o700); // a CI artifact or cache restores folders with other rights
+    // GUARD(test: test/lib/evidence-archive.test.js::G06: only the user can read the files and folders, also ones restored with): a CI cache restores folders with wider rights
+    await fs.chmod(dir, 0o700);
   }
-  // Personal data: the folder keeps itself out of git, whatever the project ignores.
+  // GUARD(test: test/lib/evidence-archive.test.js::G06: git ignores the archive in a project that ignores nothing): the archive holds personal data and must stay out of git
   await writeFileAtomicContained(within, path.join(root, '.gitignore'), '*\n', { mode: 0o600, label });
   return { root, within };
 }
@@ -395,7 +396,7 @@ export async function runEvidenceArchive(orgAlias, options = {}) {
     throw new Error(`The org id of ${orgAlias} could not be read, so nothing was archived: the archive is kept per org id. Check the sign-in with \`sf org display\`.`);
   }
   const folder = await prepareFolder(projectRoot, logDir, orgId);
-  // The whole run: it reads the stored days first and writes them back at the end.
+  // GUARD(test: test/lib/evidence-archive.test.js::G06: a slow run whose download fails does not erase what another run stored): the run reads first and writes last, so it needs the whole lock
   return withFileLock(path.join(orgDir(logDir, orgId), '.lock'), (assertHeld) => archiveRun(orgAlias, { ...options, ...folder, assertHeld }));
 }
 
@@ -403,7 +404,7 @@ async function archiveRun(orgAlias, {
   orgId, projectRoot, logDir, root, within, assertHeld, now = Date.now(), days: windowAsked = ARCHIVE_DEFAULTS.days, retentionDays = ARCHIVE_DEFAULTS.retentionDays,
   updateBaseline = false, queryFn = query, readLog = readCallerLog, healthFn = checkHealth, onProgress,
 }) {
-  // A day past the retention would be fetched, deleted below and fetched again by the next run.
+  // GUARD(test: test/lib/evidence-archive.test.js::G06: looks back no further than the days it keeps, and says so): days past the retention would be fetched and deleted on every run
   const windowLength = Math.min(windowAsked, retentionDays);
   const today = utcDay(now);
   const window = wholeDaysBefore(windowLength, now);
@@ -437,7 +438,7 @@ async function archiveRun(orgAlias, {
     const missed = lastRun ? daysBetween(lastRun, today) - 1 : 0;
     if (missed > 0) {
       const when = `the job did not run on ${missed} day(s) (${rangeText(missed > 1 ? [addDays(lastRun, 1), addDays(today, -1)] : [addDays(lastRun, 1)])})`;
-      // A run stores the log of the day before, so the days at risk start with the last run's own.
+      // GUARD(test: test/lib/evidence-archive.test.js::G06: warns when the day of the last run itself has no log): the day of the last run is at risk too
       const without = gaps.filter((g) => g.day >= lastRun && g.day < addDays(today, -1)).length;
       if (without) warnings.push(`${when}, and ${without} day(s) in that time have no log in the archive: a log that expired before this run is lost`);
       else text.push(`${when}; their logs were still there`);
@@ -481,18 +482,19 @@ async function archiveRun(orgAlias, {
       health !== null ? `Score ${health}, stored for ${today}` : problemText(r.summary), []);
   });
 
-  // Retention, then write what changed.
   const oldest = addDays(today, -retentionDays);
   await assertHeld();
   for (const name of await fs.readdir(daysDir(logDir, orgId))) {
     const file = path.join(daysDir(logDir, orgId), name);
-    if (LEFTOVER.test(name)) await fs.remove(file); // of a write that was interrupted
+    // GUARD(test: test/lib/evidence-archive.test.js::G06: an interrupted write leaves the day as it was, and its leftover is removed): an interrupted write leaves a temporary file
+    if (LEFTOVER.test(name)) await fs.remove(file);
     else if (DAY_FILE.test(name)) await fs.chmod(file, 0o600);
   }
   let removedDays = 0;
   for (const [day, d] of [...days].sort(([a], [b]) => a.localeCompare(b))) {
     const file = path.join(daysDir(logDir, orgId), `${day}.json`);
-    days.delete(day); // re-inserted below, so the map ends up in day order
+    // GUARD(test: test/lib/evidence-archive.test.js::G06: names the first and last day right when a longer window adds earlier days): earlier days would otherwise end up last in the map
+    days.delete(day);
     if (day < oldest) {
       if (stored.has(day)) {
         await fs.remove(file);
@@ -504,7 +506,8 @@ async function archiveRun(orgAlias, {
     if (!writable.has(day)) continue;
     const text = JSON.stringify(d);
     if (text === before.get(day)) continue;
-    if (Object.keys(d).length === 2) days.delete(day); // nothing but schema and day
+    // GUARD(test: test/lib/evidence-archive.test.js::G06: writes no file for a day about which it learned nothing): a day about which nothing is known gets no file
+    if (Object.keys(d).length === 2) days.delete(day);
     else await writeFileAtomicContained(within, file, text, { mode: 0o600, label: `archive file ${file}` });
   }
 
@@ -513,7 +516,7 @@ async function archiveRun(orgAlias, {
     const id = 'regression';
     const title = 'Regression against the baseline';
     const { entry } = await readBaseline(projectRoot, orgId);
-    // The baseline says that this org was archived before; a restored archive holds those days.
+    // GUARD(test: test/lib/evidence-archive.test.js::G06: warns when the baseline knows the org but no earlier day is stored, once): a lost archive would otherwise pass as a first run
     const lost = entry && startedEmpty
       ? ['the baseline has this org, but no earlier day is stored: unless this is the first run here, the archive was lost (in CI: the artifact or cache was not restored). ' +
         'Put a stored copy back, or the history starts with this run']
@@ -523,7 +526,7 @@ async function archiveRun(orgAlias, {
       const full = recentFullDays(days, today);
       if (!full.length) return answer('warn', ['The baseline was not written: no day of the last week has a fully read usage log']);
       await ensureDirContained(projectRoot, path.join(projectRoot, '.sfdt'));
-      // One file for all orgs, so it has a lock of its own, and is read again inside it.
+      // GUARD(test: test/lib/evidence-archive.test.js::G06: waits for another run that writes the baseline and keeps the org it added): all orgs share this file; a stale read loses another org
       await withFileLock(path.join(root, '.baseline.lock'), async (assertBaselineHeld) => {
         const { file } = await readBaseline(projectRoot, orgId);
         const orgs = { ...file?.orgs, [orgKey(orgId)]: { days: full.map((day) => ({ day, totals: dayTotals(days.get(day).usage) })), health } };
@@ -538,7 +541,7 @@ async function archiveRun(orgAlias, {
     const scoreText = scores ? `health score ${health} against ${entry.health}` : 'health score not compared';
     const texts = compared.length
       ? [`${compared.length} day(s) compared with the same weekdays of the baseline`, scoreText, `${findings.length} regression(s)`]
-      // No count here: "0 regression(s)" would read as an answer about the calls.
+      // GUARD(test: test/lib/evidence-archive.test.js::G06: "Not compared" never comes with a count of regressions; a score alone says): a count would read as an answer about the calls
       : ['Not compared: no weekday is fully read both in the last 7 days and in the baseline',
         scores ? `${scoreText}: ${findings.length ? 'a' : 'no'} fall of ${REGRESSION.healthDrop} points or more` : scoreText];
     return answer(findings.length ? 'fail' : 'ok', texts, findings);

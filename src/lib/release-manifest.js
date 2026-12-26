@@ -173,7 +173,7 @@ export async function resolveBaseline({ cwd, chooseBaseline }) {
   }
   if (kind === 'commit') {
     const commit = String(choice.commit ?? '').trim();
-    // The value reaches `git diff` as an argument: a ref, never an option.
+    // GUARD(test: test/lib/release-manifest.test.js::a commit chosen as the baseline must be a ref, never a git option): the value goes to git diff and must not be an option
     if (!isSafeGitRef(commit)) throw new Error(`Invalid commit: ${commit || '(empty)'}`);
     return { baseline: commit, kind, branch, latestTag };
   }
@@ -213,7 +213,6 @@ export async function collectReleaseChanges({ baseline, sourcePaths, cwd }) {
     };
   }
 
-  // The whole source: each package directory's main/default, as the script scanned it.
   const merged = new Map();
   const unknown = [];
   const unlistable = [];
@@ -270,7 +269,6 @@ export function renderReleaseReadme({
   if (destructiveCount > 0) {
     out += `### Deleted Components (${destructiveCount})\n\n${componentLines(destructive)}\n`;
   }
-  // Removed from where they were, and kept out of destructiveChanges.xml.
   if (notDeleted.length > 0) {
     out += `### Removed Components Not Deleted (${notDeleted.length})\n\n${notDeleted.map((d) => `- ${formatNotDeleted(d)}\n`).join('')}\n`;
   }
@@ -326,8 +324,6 @@ Before deploying, ensure the target org meets all prerequisites documented in th
 `;
   return out;
 }
-
-// ── Changelog ────────────────────────────────────────────────────────────────
 
 const changelogLines = (text) => {
   const lines = text.split('\n');
@@ -415,7 +411,6 @@ async function runChangelogStep({ cwd, changelogFile, version, date, baseline, p
     log.success('Changelog updated with content');
   }
 
-  // Nobody to ask: the changelog is left as it is.
   const move = prompts.confirmChangelogMove
     ? await prompts.confirmChangelogMove({ changelogFile, version, date })
     : false;
@@ -488,7 +483,6 @@ export async function generateReleaseManifest(config, options = {}) {
   const layout = resolveReleaseLayout(config, packageTarget);
   const { manifestDir, outputDir, suffix, sourcePaths } = layout;
 
-  // ── Version ───────────────────────────────────────────────────────────────
   let version = options.version;
   if (!version) {
     const suggested = await detectNextVersion({ cwd, manifestDir });
@@ -507,7 +501,6 @@ export async function generateReleaseManifest(config, options = {}) {
   }
   log.success(`Release version: ${version}`);
 
-  // ── Guards ────────────────────────────────────────────────────────────────
   if (!(await isGitRepo(cwd))) throw new Error('Not a git repository');
   await assertVersionAvailable({ version, cwd, manifestDir, outputDir, suffix });
   log.success(`Version ${version} is available`);
@@ -523,7 +516,6 @@ export async function generateReleaseManifest(config, options = {}) {
     }
   }
 
-  // ── Baseline and changes ──────────────────────────────────────────────────
   log.step('Finding previous release tag...');
   const { baseline, kind: baselineKind, branch } = await resolveBaseline({ cwd, chooseBaseline: prompts.chooseBaseline });
   if (baselineKind === 'all') log.info(`No baseline: including all of ${sourcePaths.join(', ')}`);
@@ -532,15 +524,13 @@ export async function generateReleaseManifest(config, options = {}) {
   log.step('Detecting changed files...');
   const changes = await collectReleaseChanges({ baseline, sourcePaths, cwd });
 
-  // A changed file with no metadata type, or of a type no manifest can list,
-  // would be left out of the release with nobody noticing. This is never a
-  // question: stop before anything is written.
+  // GUARD(test: test/lib/release-manifest.test.js::U053: a changed file with no metadata type fails the release before anything is): a file without a type would be missing from the release
   const unmapped = unmappedFilesError(changes.unknown, changes.unlistable);
   if (unmapped) throw unmapped;
 
   const additiveCount = countMembers(changes.additive);
   const destructiveCount = countMembers(changes.destructive);
-  // A deletion the safeguard held back is never dropped in silence.
+  // GUARD(test: test/lib/release-manifest.test.js::a held back deletion is reported even when nothing else changed): a held back deletion must not go unnoticed
   const notDeleted = changes.notDeleted ?? [];
   if (additiveCount === 0 && destructiveCount === 0) {
     notDeletedReport(notDeleted).forEach((line) => log.warning(line));
@@ -556,7 +546,6 @@ export async function generateReleaseManifest(config, options = {}) {
     log.info(`${changes.ignored.length} changed file(s) excluded by .forceignore`);
   }
 
-  // ── Files ─────────────────────────────────────────────────────────────────
   log.step('Generating manifest files...');
   const apiVersion = config.sourceApiVersion || defaultApiVersion();
   const date = formatReleaseDate(now);
@@ -596,7 +585,6 @@ export async function generateReleaseManifest(config, options = {}) {
   );
   log.success(`Generated: ${readmePath}`);
 
-  // ── Changelog ─────────────────────────────────────────────────────────────
   const changelog = await runChangelogStep({ cwd, changelogFile, version, date, baseline, prompts, log });
 
   return {

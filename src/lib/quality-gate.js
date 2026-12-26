@@ -43,7 +43,7 @@ export function normalizePackageDirs(config) {
     : [config.defaultSourcePath ?? 'force-app'];
   const out = [];
   for (const d of raw) {
-    // sfdx-project.json may be written on Windows: treat "\" as a separator.
+    // GUARD(test: test/lib/quality-gate-package-dirs.test.js::G17: package directories become project-relative POSIX paths, "." is the whole): sfdx-project.json may be written on Windows
     const given = String(d ?? '').replace(/\\/g, '/');
     const rel = path.relative(root, path.resolve(root, given.split('/').join(path.sep)));
     if (rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
@@ -91,9 +91,7 @@ export async function changedSourceChanges(config, base) {
   const root = config._projectRoot;
   const dirs = packageDirs(config);
   const from = await resolveBaseRef(base, 'HEAD', root);
-  // --relative: paths relative to the project root, not the repository top,
-  // and nothing outside the project, when the project is a subdirectory of
-  // the repository. The pathspecs are read relative to the cwd (the root).
+  // GUARD(test: test/lib/quality-gate-package-dirs.test.js::G17: a project in a subdirectory of the git repository: paths are read relative): the project can be a subfolder of the repository
   const res = await execa('git', ['diff', '--name-status', '-M', '-z', '--relative', '--diff-filter=ACMR', from, 'HEAD', '--', ...dirs], {
     cwd: root,
     reject: false,
@@ -249,7 +247,7 @@ export async function runQualityGate(config, options = {}) {
   } catch {
     baseline = null;
   }
-  // A renamed file keeps its known violations: compare and merge under the new path.
+  // GUARD(test: test/lib/quality-gate-rename.test.js::G17: a pure rename is not new: the baseline entries follow the file): a rename must not turn known violations into new ones
   baseline = applyRenames(baseline, renames);
 
   let codeAnalyzer;
@@ -279,7 +277,6 @@ export async function runQualityGate(config, options = {}) {
     baselineInfo = { ...baselineInfo, updated: true };
   }
 
-  // Joined results: Flow findings on the changed flows, and the latest coverage.
   const changedFlows = changedFiles.filter((f) => f.endsWith('.flow-meta.xml'));
   const flow = codeAnalyzer.status === 'ok'
     ? { status: 'ok', flows: changedFlows.length, findings: current.filter((v) => v.engine === 'flow').length }

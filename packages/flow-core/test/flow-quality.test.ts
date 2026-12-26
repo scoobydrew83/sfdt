@@ -1,7 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-// Mock the pipeline modules so runFlowQuality is tested in isolation — we only
-// care that it forwards the right rulesConfig + meta into them.
 vi.mock('../src/normalize.js', () => ({
   normalize: vi.fn((metadata: { label?: string }, meta: object) => ({
     meta: { ...meta, label: metadata?.label },

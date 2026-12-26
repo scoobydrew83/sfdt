@@ -1,10 +1,7 @@
 // Portions derived from SF Flow Utility Toolkit (c) 2026 Mark Jones,
 // MIT License. See THIRD_PARTY_NOTICES.md.
 
-// Produces raw Finding objects; scoring is downstream in scorer.ts.
-// Pure logic; no DOM, no API, no chrome.*.
-// Finding ids use a per-evaluation monotonic counter (not Math.random) so
-// evaluate() output is deterministic and snapshottable.
+// GUARD(test: packages/flow-core/test/rules.test.ts::finding IDs are deterministic per evaluate): random ids would change the output of every run
 
 import type {
   Category,
@@ -92,9 +89,6 @@ function makeFindingFactory() {
     };
   };
 }
-
-// ---------------------------------------------------------------------------
-// Individual rule checks. Each returns 0..N findings.
 
 function checkFlowDescription(flow: NormalizedFlow, finding: ReturnType<typeof makeFindingFactory>): Finding[] {
   if (flow.metadata.description) return [];
@@ -432,10 +426,6 @@ function checkOutdatedApiVersion(
   ];
 }
 
-// Hard-coded ID and URL detection. Walks the metadata blobs hanging off each
-// node / resource and inspects only certain "literal" keys to avoid false
-// positives from internal references.
-
 const INSPECTABLE_LITERAL_KEYS = new Set(['stringValue', 'formulaExpression', 'expression', 'text', 'fieldText']);
 
 const ID_REGEX = /\b([a-zA-Z0-9]{15}|[a-zA-Z0-9]{18})\b/g;
@@ -594,9 +584,6 @@ function checkDependencyInventory(
     });
   });
 }
-
-// ---------------------------------------------------------------------------
-// Public entrypoint.
 
 export function evaluate(flow: NormalizedFlow, config: RulesConfig = {}): Finding[] {
   const finding = makeFindingFactory();

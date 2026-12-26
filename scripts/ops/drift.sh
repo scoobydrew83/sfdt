@@ -1,20 +1,15 @@
 #!/bin/bash
 set -euo pipefail
 
-# Org drift detection
-# Compares org metadata against local repo to identify configuration drift
-
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${SCRIPT_DIR}/../utils/shared.sh"
 
-# Configuration
 TARGET_ORG="${SFDT_TARGET_ORG:-}"
 PROJECT_NAME="${SFDT_PROJECT_NAME:-sfdt}"
 
 print_header "Org Drift Detection: ${PROJECT_NAME}"
 require_jq || exit 1
 
-# ── Resolve target org ───────────────────────────────────────────────────────
 if [[ -z "$TARGET_ORG" ]]; then
     echo ""
     print_info "No SFDT_TARGET_ORG set. Available orgs:"
@@ -31,17 +26,14 @@ fi
 print_info "Target org: ${TARGET_ORG}"
 echo ""
 
-# ── Run retrieve preview ─────────────────────────────────────────────────────
 print_step "Comparing org metadata against local source..."
 echo ""
 
-# Only stdout is the JSON result: sf prints warnings (an update notice, deprecations) on
-# stderr even with --json, so stderr goes to its own file and is shown when the run fails.
+# GUARD(test: test/lib/drift-script.test.js::U021: a warning sf prints on stderr does not stop the result from being read): a warning before the JSON hides the result
 PREVIEW_OUTPUT=$(mktemp)
 PREVIEW_STDERR=$(mktemp)
 cleanup_preview() { rm -f "$PREVIEW_OUTPUT" "$PREVIEW_STDERR"; }
-# retrieve preview exits 0 when it has a result, conflicts included; any other exit code means
-# it did not compare the org, so drift is unknown.
+# GUARD(test: test/lib/drift-script.test.js::U021: a non-zero status or exit code is an error, even with result arrays): an org that was not compared would look clean
 PREVIEW_EXIT=0
 sf project retrieve preview --target-org "$TARGET_ORG" --json > "$PREVIEW_OUTPUT" 2> "$PREVIEW_STDERR" || PREVIEW_EXIT=$?
 if (( PREVIEW_EXIT != 0 )); then
@@ -52,7 +44,6 @@ if (( PREVIEW_EXIT != 0 )); then
     exit 1
 fi
 
-# ── Parse and categorize results ─────────────────────────────────────────────
 ADD_COUNT=0
 MODIFY_COUNT=0
 DELETE_COUNT=0
@@ -67,16 +58,7 @@ declare -a ADDED_LABELS=()
 declare -a MODIFIED_LABELS=()
 declare -a DELETED_LABELS=()
 
-# `sf project retrieve preview --json` returns an object of arrays (plugin-deploy-retrieve,
-# lib/utils/previewOutput.js compileResults):
-#   toRetrieve  changed or added in the org; `path` is set when a local file backs it
-#   toDelete    deleted in the org, still in local source (operation deletePre)
-#   conflicts   changed in both the org and local source
-#   ignored     matched by .forceignore; reported, never counted as drift
-# Each entry has type, fullName and operation. Anything else is an error: a parser that
-# cannot read the result must never report the org as clean. So the envelope's status must
-# be 0, toRetrieve, toDelete and conflicts must be arrays (ignored may be absent), and every
-# entry of those three must name its component.
+# GUARD(test: test/lib/drift-script.test.js::U021: a non-zero status or exit code is an error, even with result arrays): a result that cannot be read would look clean
 if ! jq -e '.status == 0
         and (.result | type) == "object"
         and ([.result.toRetrieve, .result.toDelete, .result.conflicts] | all(type == "array"))
@@ -133,8 +115,7 @@ while IFS=$'\t' read -r state mtype name; do
             echo "SFDT_LOG:component:${name}:Unknown:Deleted"
             ;;
         Conflict)
-            # A conflict is a modification on both sides: it stays "Modified" in the
-            # snapshot (the values the GUI, MCP and bridge read) and is listed apart here.
+            # GUARD(test: test/lib/drift-script.test.js::U021: reports the components in toRetrieve, toDelete and conflicts as drift): the dashboard would miss changes made on both sides
             MODIFIED+=("$name")
             CONFLICTS+=("${mtype} ${name}")
             CONFLICT_COUNT=$((CONFLICT_COUNT + 1))
@@ -146,16 +127,11 @@ done <<< "$FILE_ENTRIES"
 
 cleanup_preview
 
-# ── Display categorized results ──────────────────────────────────────────────
 TOTAL=$((ADD_COUNT + MODIFY_COUNT + DELETE_COUNT))
 
-# ── Persist structured log ───────────────────────────────────────────────────
 _SFDT_LOG_DIR="${SFDT_LOG_DIR:-${SFDT_PROJECT_ROOT}/logs}"
 mkdir -p "$_SFDT_LOG_DIR"
-# Each category is an `if` block, never `[[ … ]] && for …`: under pipefail an empty last
-# category made the group exit 1, and the old `|| _COMPONENTS_JSON="[]"` then dropped every
-# component, so the snapshot said "drift" with nothing listed. A list that cannot be built
-# is an error, never an empty list.
+# GUARD(test: test/lib/drift-script.test.js::U021: an empty preview is clean): an empty last list ends the group with 1 and loses every component
 _emit_components() {
     if (( ${#ADDED[@]} > 0 )); then
         for item in "${ADDED[@]}"; do printf '%s\tAdded\n' "$item"; done
@@ -227,7 +203,6 @@ if (( DELETE_COUNT > 0 )); then
     echo ""
 fi
 
-# ── Summary ──────────────────────────────────────────────────────────────────
 echo ""
 print_header "Drift Summary"
 echo "  Added:    ${ADD_COUNT}"
@@ -236,7 +211,6 @@ echo "  Deleted:  ${DELETE_COUNT}"
 echo "  Total:    ${TOTAL}"
 echo ""
 
-# ── Offer to pull changes ────────────────────────────────────────────────────
 if [[ "${SFDT_NON_INTERACTIVE:-}" == "true" ]]; then
     print_info "Non-interactive mode: skipping pull prompt. Use 'sfdt pull' to retrieve changes."
 else

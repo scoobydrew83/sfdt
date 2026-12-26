@@ -18,19 +18,15 @@ import { print } from './output.js';
  */
 export function createUnattendedReleaseAnswers() {
   return {
-    // The next version after the newest release, when there is one to count from.
     async askVersion({ suggested }) {
       if (!suggested) {
         throw new Error('No release version given and none can be suggested. Name one: sfdt release <version>');
       }
       return suggested;
     },
-    // A run that commits has already refused a tree with pending changes
-    // (release-runner.js); one that only writes files may run on top of them.
     async confirmDirtyTree() {
       return true;
     },
-    // On a work branch: where it left main. With no release tag: the whole source.
     async chooseBaseline({ latestTag }) {
       return { kind: latestTag ? 'divergence' : 'all' };
     },
@@ -129,7 +125,6 @@ export function createReleasePrompts(config) {
       return update;
     },
 
-    // What the script did with `sfdt ai prompt "<text>"`.
     async updateChangelogWithAi({ prompt }) {
       if (!(await isAiAvailable(config))) {
         print.warning(aiUnavailableMessage(config));

@@ -29,8 +29,6 @@ const UPDATE_WARNING = fixture('stderr-update-warning.txt').trimEnd();
 const hasJq = spawnSync('bash', ['-c', 'command -v jq'], { encoding: 'utf8' }).status === 0;
 const suite = hasJq ? describe : describe.skip;
 
-// Records every call with each argument in brackets, so an argument that was
-// split or run by the shell shows. `data query` plays what the test set up.
 const FAKE_SF = `#!/bin/bash
 { for a in "$@"; do printf '[%s]' "$a"; done; echo; } >> "$SF_LOG"
 case "$1 $2" in
@@ -75,8 +73,6 @@ const ANSWERS = [
   ['no IsSandbox field', rows({ Name: 'Example' }), 0, 'unknown'],
   ['the sf org display shape', '{"status":0,"result":{"isSandbox":true}}', 0, 'unknown'],
   ['true, but the command failed', fixture('data-query-organization-sandbox.json'), 1, 'unknown'],
-  // jq reads more than JSON has; JSON.parse, which the CLI uses, does not. An answer that
-  // says "true" but is not plain JSON is not believed by either.
   ['"true" after a byte-order mark', `\uFEFF${fixture('data-query-organization-sandbox.json')}`, 0, 'unknown'],
   ['"true" with NaN elsewhere', withTotalSize('NaN'), 0, 'unknown'],
   ['"true" with nan elsewhere', withTotalSize('nan'), 0, 'unknown'],
@@ -89,7 +85,6 @@ const ANSWERS = [
   ['"true" with a tab inside a string', withTotalSize('1,"warnings":["a\tb"]'), 0, 'unknown'],
   ['"true" with a NUL byte inside a string', withTotalSize('1,"warnings":["a\u0000b"]'), 0, 'unknown'],
   ['"true" with a form feed between two values', withTotalSize('1,\f"warnings":[]'), 0, 'unknown'],
-  // Plain JSON that only looks odd is still believed.
   ['"true" with NaN, Infinity, brackets and quotes inside strings', withTotalSize('1,"warnings":["NaN Infinity nan \\" ] } [ { : , \\\\ \\u00e9 é"]'), 0, 'sandbox'],
   ['"true" with numbers in every form JSON has', withTotalSize('[0,-0,10,-1.5,1.5e+10,-0.5E-3,2e5]'), 0, 'sandbox'],
   ['"false" with the same numbers', withTotalSize('[0,-0,10,-1.5,1.5e+10,-0.5E-3,2e5]', false), 0, 'production'],
@@ -163,7 +158,6 @@ suite('scripts/lib/org-kind.sh', () => {
     const [shKind, reason, rc] = sh.stdout.trim().split('|');
     expect(shKind).toBe(kind);
     expect(rc).toBe(kind === 'sandbox' ? '0' : '1');
-    // "unknown" comes with a reason on one line; a clear answer has none.
     expect(reason === '').toBe(kind !== 'unknown');
 
     const js = askJs(answer(stdout, exitCode)).status;
@@ -203,16 +197,13 @@ suite('scripts/lib/org-kind.sh', () => {
     expect(sh.stdout.trim()).toBe('unknown|no answer within 1 seconds|1');
     const js = askJs({ FAKE_QUERY_SLEEP: '15' }, { timeoutMs: 1000 }).status;
     expect(js).toEqual({ isSandbox: false, known: false, reason: 'no answer within 1 seconds' });
-    // Both gave up long before the 15 seconds the fake sf would have taken.
     expect(Date.now() - started).toBeLessThan(12000);
   });
 
-  // A PATH with only what the helper needs: no timeout, no gtimeout.
   const leanPath = () => {
     const lean = path.join(dir, 'lean');
     fs.mkdirSync(lean);
     for (const tool of ['jq', 'sleep', 'cat', 'tr', 'cut', 'sed', 'grep', 'mktemp', 'rm']) {
-      // The program itself: a wrapper earlier on PATH would look for it on the lean PATH.
       const real = spawnSync('bash', ['-c', `PATH="/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin:$PATH" command -v ${tool}`], { encoding: 'utf8' }).stdout.trim();
       fs.symlinkSync(real, path.join(lean, tool));
     }
@@ -229,7 +220,6 @@ suite('scripts/lib/org-kind.sh', () => {
   };
 
   it('I130: the time limit holds when sf leaves a child process behind that keeps its output open', () => {
-    // sf is stopped at the limit; its child sleeps on for 8 seconds with sf's standard output.
     const slow = { FAKE_QUERY_CHILD_SLEEP: '8' };
     const timed = (fn) => {
       const started = Date.now();
@@ -248,7 +238,6 @@ suite('scripts/lib/org-kind.sh', () => {
 
     const js = timed(() => askJs(slow, { timeoutMs: 1000 }));
     expect(js.res.status).toEqual({ isSandbox: false, known: false, reason: 'no answer within 1 seconds' });
-    // The process itself ends too: it does not wait for the child to let go.
     expect(js.ms).toBeLessThan(5000);
   });
 
@@ -292,16 +281,12 @@ suite('scripts/lib/org-kind.sh', () => {
     expect(sfCalls()).toEqual([]);
   });
 
-  // ── The two scripts that decide on production read that one rule ──────────
-
   const PACKAGE_XML = `<?xml version="1.0" encoding="UTF-8"?>
 <Package xmlns="http://soap.sforce.com/2006/04/metadata">
   <types><members>ExampleClass</members><name>ApexClass</name></types>
   <version>68.0</version>
 </Package>
 `;
-  // `sf org list --json` as the local sign-in files would have it (the entry shape is
-  // described in rollback-redeploy.test.js). It is set up to say the opposite of the org.
   const orgList = (kind) => {
     const entry = { alias: 'target', username: 'user@example.invalid', orgId: '00D000000000000AAA', instanceUrl: 'https://example.invalid' };
     const nonScratchOrgs = kind === 'sandbox' ? [{ ...entry, isSandbox: true }] : kind === 'plain' ? [entry] : [];
@@ -373,7 +358,6 @@ suite('scripts/lib/org-kind.sh', () => {
   });
 
   it('I130: the rollback asks the org, not the sign-in files: a sandbox they do not flag needs no --confirm-org', () => {
-    // A sandbox signed in with an auth URL or a JWT: `sf org list` has no isSandbox for it.
     project();
     const res = rollback({ ...answer(fixture('data-query-organization-sandbox.json')), ...orgList('plain') });
     expect(res.status).toBe(0);
@@ -392,10 +376,6 @@ suite('scripts/lib/org-kind.sh', () => {
       expect(redeployed()).toBeUndefined();
     },
   );
-
-  // ── "Could not tell" is said on standard error ─────────────────────────────
-  // `sfdt rollback` captures the script's standard output and shows it only when the
-  // script fails, so a line written there is lost in a run that succeeds.
 
   it('I130: the rollback says on stderr that it could not tell, in a run that goes on to deploy', () => {
     project();

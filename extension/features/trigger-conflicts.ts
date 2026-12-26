@@ -1,26 +1,6 @@
 // Portions derived from SF Flow Utility Toolkit (c) 2026 Mark Jones,
 // MIT License. See THIRD_PARTY_NOTICES.md.
 
-// Trigger Conflicts — one panel over the org's active record-triggered flows,
-// with two views:
-//
-// - All triggered flows: every one of them, grouped by object, with timing,
-//   event, trigger order, description and a Flow Builder link. Salesforce's own
-//   Flow Trigger Explorer shows one object at a time. It renders from a single
-//   `FlowDefinitionView` query, needs no per-flow request and no bridge.
-// - Conflicts: the flows that share object + timing + event, in the sequence
-//   Salesforce documents. Opening it reads the definition of those flows only.
-//   Detection and wording are in @sfdt/flow-core, shared with the CLI.
-//
-// Activation routes through the sfdt bridge's `rollback` handler:
-// activate-vN → toVersion: N, deactivate → toVersion: 0. Both flip
-// FlowDefinition.Metadata.activeVersionNumber non-destructively.
-//
-// Which org: the request carries the id of the org this tab is signed in to
-// and the bridge refuses it when its target org is a different org
-// (lib/bridge-org.ts). Deactivate stops a flow for every user of the org, so
-// it asks first.
-
 import {
   compareTriggerOrder,
   describeFlowOrder,
@@ -48,8 +28,6 @@ import { presentView, type ViewHandle } from '../ui/present-view.js';
 import { setTone, button, setLabel, toolbar } from '../lib/ui-controls.js';
 import { renderSfError } from '../ui/panels.js';
 
-// FlowDefinitionView is a standard, read-only object queryable via the Data API.
-// Only record-triggered flows carry these TriggerType values.
 const RECORD_TRIGGER_TYPES = ['RecordBeforeSave', 'RecordAfterSave', 'RecordBeforeDelete'] as const;
 
 export interface TriggeredFlowRow extends FlowDefinitionViewRow {
@@ -60,8 +38,7 @@ export interface TriggeredFlowRow extends FlowDefinitionViewRow {
 
 export type TriggerTiming = 'BeforeSave' | 'AfterSave' | 'BeforeDelete' | 'Other';
 
-// Native Trigger Explorer order: everything that runs before the save, then
-// after-save automation, then before-delete. Keeps the panel scannable.
+// GUARD(test: extension/test/log-and-data-guards.test.ts::lists after-save flows before before-delete flows): flows would be listed out of the order they run in
 const TIMING_RANK: Record<TriggerTiming, number> = {
   BeforeSave: 0,
   AfterSave: 1,
@@ -270,13 +247,7 @@ interface FlowVersionRecord {
 export interface ConflictFlowExtra {
   /** What the rollback handler looks the flow up by; the API name without a namespace. */
   developerName: string;
-  // FlowDefinition.LatestVersion.VersionNumber — what an Activate button
-  // should set Metadata.activeVersionNumber to. Null when the org did not
-  // return it.
   latestVersionNumber: number | null;
-  // Snapshot of whether the flow is currently active. The panel flips
-  // this in-place after a successful bridge round-trip so the user sees
-  // the new state without re-running the scan.
   active: boolean;
 }
 
@@ -308,7 +279,6 @@ export async function scanConflicts(
   const unread: Array<{ flowId: string; activeVersionId: string | null }> = [];
   const extras: ConflictScan['extras'] = {};
 
-  // Modest concurrency — the scan is mostly waiting on Tooling API round-trips.
   const queue = [...shared];
   await Promise.all(
     Array.from({ length: Math.min(5, queue.length) }, async () => {
@@ -319,7 +289,7 @@ export async function scanConflicts(
         extras[flowId] = {
           developerName: def?.DeveloperName ?? flowId,
           latestVersionNumber: def?.LatestVersion?.VersionNumber ?? null,
-          active: true, // Only active flows were queried.
+          active: true,
         };
         let record: FlowVersionRecord | undefined;
         try {
@@ -330,7 +300,6 @@ export async function scanConflicts(
             record = result.records[0];
           }
         } catch {
-          // The flow is placed from its FlowDefinitionView row below.
         }
         if (record?.Metadata) {
           read.push({
@@ -349,9 +318,6 @@ export async function scanConflicts(
 }
 
 export interface ConflictActions {
-  // Returns a structured response — { ok: true } on success, { ok: false,
-  // error } on failure. The row uses ok to decide whether to flip its
-  // state to "active=false" / "active=true" in-place.
   onActivate?(flowApiName: string, toVersion: number): Promise<{ ok: boolean; error?: string }>;
   onDeactivate?(flowApiName: string): Promise<{ ok: boolean; error?: string }>;
 }
@@ -456,8 +422,7 @@ function buildFlowRow(
 
   const bridgeName = extra?.developerName ?? flow.flowId;
   const latest = extra?.latestVersionNumber ?? null;
-  // setLabel, not textContent: the latter wipes the button's glyph along with
-  // its text (lib/ui-controls.ts).
+  // GUARD(test: extension/test/log-and-data-guards.test.ts::Activate keeps its icon beside the version number): the button would lose its icon
   if (latest) setLabel(activateBtn, `Activate v${latest}`);
   setTone(deactivateBtn, 'bad');
 
@@ -468,8 +433,6 @@ function buildFlowRow(
     deactivateBtn.disabled = !active || !actions.onDeactivate;
     activateBtn.style.opacity = activateBtn.disabled ? '0.5' : '1';
     deactivateBtn.style.opacity = deactivateBtn.disabled ? '0.5' : '1';
-    // '.sfdt-btn[disabled]' already sets the cursor — declaring it per-state
-    // here just meant two places could disagree.
   };
   refresh();
 
@@ -480,8 +443,7 @@ function buildFlowRow(
     deactivateBtn.disabled = true;
   };
   const setError = (msg: string) => {
-    // "Failed", not a state word: a refused or failed Deactivate leaves the
-    // flow active, and this label sits beside the Active / Inactive badge.
+    // GUARD(test: extension/test/bridge-org-transport.test.ts::U150: Trigger Conflicts → Deactivate): a failed change would look like a new state
     statusSpan.textContent = 'Failed';
     setTone(statusSpan, 'bad');
     statusSpan.title = msg;
@@ -508,9 +470,7 @@ function buildFlowRow(
     });
   }
   if (actions.onDeactivate) {
-    // Re-entrancy guard for the time the dialog is open. Not `disabled`: the
-    // dialog returns focus to this button when it closes, and a disabled
-    // button cannot take it (ui/confirm-dialog.ts, caller contract).
+    // GUARD(test: extension/test/log-and-data-guards.test.ts::opens one confirmation however often Deactivate is clicked): a second click would open a second dialog
     let asking = false;
     deactivateBtn.addEventListener('click', async () => {
       if (!actions.onDeactivate || asking) return;
@@ -570,17 +530,13 @@ function describeBridgeError(response: SfdtResponse): string {
     case 'NOT_IMPLEMENTED':
       return 'Bridge does not support this action yet.';
     case 'BRIDGE_OFFLINE':
-      // A bridge on another major protocol version did answer; say that.
+      // GUARD(test: extension/test/bridge-org-transport.test.ts::a bridge on another major version is named as that, not as "not running"): a version mismatch would read as not running
       if (/protocol negotiation failed/i.test(response.error)) return response.error;
-      // These requests go to `sfdt ui` on localhost only (lib/sfdt-bridge.ts):
-      // the native messaging host does not run them, so it is not advice here.
       return 'sfdt is not running. Start `sfdt ui` in your Salesforce project and try again.';
     case 'NOT_FOUND':
       return response.error;
     case 'ORG_MISMATCH':
     case 'ORG_UNVERIFIED':
-      // The org open in this tab is not (or could not be shown to be) the org
-      // sfdt would change. The message names both; nothing was changed.
       return response.error;
     default:
       return response.error;
@@ -622,7 +578,6 @@ export function createTriggerConflictsFeature(
   const doc = options.doc ?? document;
   const win = options.win ?? window;
   const api = options.api ?? getSalesforceApi();
-  // Activate / deactivate in the org this tab is signed in to, and only there.
   const sendToBrowserOrg = (flowApiName: string, toVersion: number): Promise<SfdtResponse> =>
     callForBrowserOrg(
       { kind: 'rollback', flowApiName, toVersion },
@@ -670,8 +625,7 @@ export function createTriggerConflictsFeature(
     let scan: Promise<ConflictScan> | null = null;
     let latestRender = 0;
 
-    // Reads what the active view needs, once per Refresh, and draws it. Only the
-    // newest call may draw: the user can switch views while a scan is running.
+    // GUARD(test: extension/test/log-and-data-guards.test.ts::draws the view the user picked last when the rows arrive late): an older view would be drawn over the newer one
     async function render(): Promise<void> {
       const id = ++latestRender;
       const shown = active;

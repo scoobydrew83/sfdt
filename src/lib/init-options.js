@@ -81,7 +81,6 @@ export async function orgQuestions() {
   try {
     orgs = await listOrgs();
   } catch {
-    // No sf, or no org signed in yet: the alias can still be typed.
   }
   if (orgs.length === 0) return [{ ...typed, name: 'defaultOrg' }];
   const target = orgs.find((o) => o.isDefault);

@@ -26,7 +26,6 @@ const FIXTURES = path.join(ROOT, 'test', 'fixtures', 'sf-2.161.16');
 const ORG = {
   sandbox: ['data-query-organization-sandbox.json', 0],
   production: ['data-query-organization-production.json', 0],
-  // An alias the Salesforce CLI cannot ask.
   unknown: ['data-query-no-org.json', 2],
 };
 
@@ -76,7 +75,7 @@ describe('deploy --smart: the test level follows the org', () => {
       'force-app/main/default/classes/Keep.cls-meta.xml',
       '<?xml version="1.0" encoding="UTF-8"?>\n<ApexClass xmlns="http://soap.sforce.com/2006/04/metadata"><apiVersion>62.0</apiVersion><status>Active</status></ApexClass>\n',
     );
-    // git runs in the temporary project and nowhere else.
+    // GUARD(adr: 0038): git must never commit in this repository or in a real project
     if (!project.startsWith(fs.realpathSync(os.tmpdir()) + path.sep) || project.startsWith(ROOT)) {
       throw new Error(`refusing to run git outside a temporary project: ${project}`);
     }
@@ -97,7 +96,6 @@ describe('deploy --smart: the test level follows the org', () => {
     );
     git('add', '-A');
     git('commit', '-q', '-m', 'feat');
-    // A second delta: it only deletes the Apex class.
     git('checkout', '-q', '-b', 'gone', 'main');
     git('rm', '-q', 'force-app/main/default/classes/Keep.cls', 'force-app/main/default/classes/Keep.cls-meta.xml');
     git('commit', '-q', '-m', 'gone');
@@ -140,7 +138,6 @@ describe('deploy --smart: the test level follows the org', () => {
     try {
       envelope = JSON.parse(res.stdout);
     } catch {
-      // left null: the assertions show stdout
     }
     return {
       status: res.status,
@@ -163,7 +160,6 @@ describe('deploy --smart: the test level follows the org', () => {
     expect(run.deployCalls[0]).toContain('[--dry-run]');
     expect(run.deployCalls[0]).toContain('[--test-level][NoTestRun]');
     expect(run.deployCalls[0]).toContain('[--target-org][target]');
-    // No quick-deploy command for a sandbox.
     expect(run.result.quickDeployCommand ?? null).toBeNull();
     expect(run.orgQuestions).toEqual(['[data][query][--query][SELECT IsSandbox FROM Organization LIMIT 1][--target-org][target][--json]']);
     expect(run.status).toBe(0);
@@ -211,9 +207,7 @@ describe('deploy --smart: the test level follows the org', () => {
 
     expect(run.stderr).toContain(COULD_NOT_TELL);
     expect(run.stdout).not.toContain('Could not tell');
-    // The whole of stdout is one JSON document.
     expect(JSON.parse(run.stdout).result.production).toBe(true);
-    // sf's own error envelope is not shown.
     expect(run.stdout + run.stderr).not.toContain('NamedOrgNotFoundError');
   });
 

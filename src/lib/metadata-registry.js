@@ -43,8 +43,7 @@ function loadSdr() {
   return sdr;
 }
 
-// Folder types the library writes with a trailing slash, so the Metadata API
-// reads the member as a folder and not as a report or dashboard of that name.
+// GUARD(test: test/lib/deletion-safeguard.test.js::U011: a parent is kept by a child the library still finds, and a folder by a): without the slash the API reads a report or dashboard of that name
 const TRAILING_SLASH_FOLDERS = new Set(['DashboardFolder', 'ReportFolder', 'EmailTemplateFolder']);
 
 /**
@@ -80,7 +79,6 @@ function manifestEntry(component) {
   return { type: type.name, member, folder };
 }
 
-// The second file of a Data Cloud component (see unlistable below).
 const SIDECAR_SUFFIX = '.meta.json';
 
 /** git prints forward slashes on every platform; the library wants native ones. */
@@ -149,9 +147,8 @@ function identityTail(posix, component, entry) {
   const parentType = component.parent?.type ?? parentTypeOf(component.type);
   if (parentType) return last(parentType.strategies?.decomposition === 'folderPerType' ? 3 : 2);
   const { type } = component;
-  // `Sales/Pipeline`: the folders are part of the name.
+  // GUARD(test: test/lib/metadata-registry.test.js::U011: keeps the folder of a report): without the folders, a file of that name elsewhere holds the deletion back
   if (type.inFolder || type.folderContentType) return last(entry.member.split('/').filter(Boolean).length);
-  // An object's own file: `Account/Account.object-meta.xml`.
   if (type.strategies?.adapter === 'decomposed') return last(2);
   const content = component.content ? toPosix(component.content) : null;
   if (content && posix.startsWith(`${content}/`)) return `${path.posix.basename(content)}${posix.slice(content.length)}`;
@@ -304,7 +301,7 @@ export function createSourceResolver(filePaths, { contents = {} } = {}) {
       if (contents[p] !== undefined) entry.data = Buffer.from(contents[p]);
       byDir.get(dir).push(entry);
     }
-    // Every ancestor directory must exist in the virtual tree.
+    // GUARD(test: test/lib/metadata-registry.test.js::still resolves a file deep inside a folder component): the library finds no folder component without its parent folders
     for (const dir of [...byDir.keys()]) {
       let current = dir;
       while (current && current !== '.' && current !== '/') {
@@ -322,9 +319,7 @@ export function createSourceResolver(filePaths, { contents = {} } = {}) {
     );
   }
 
-  // The third argument switches off the library's own .forceignore lookup:
-  // these paths are not on disk. Callers apply .forceignore themselves
-  // (see createForceIgnore).
+  // GUARD(test: test/lib/metadata-registry.test.js::leaves the .forceignore of the current folder to its caller): the library would apply the .forceignore of the current folder
   const resolver = new lib.MetadataResolver(registryAccess, tree, false);
 
   /**
@@ -346,8 +341,7 @@ export function createSourceResolver(filePaths, { contents = {} } = {}) {
     try {
       found = resolver.getComponentsFromPath(toNative(posix))[0] ?? null;
     } catch {
-      // The library throws when it cannot name a type for the file, or when
-      // the file's required neighbours are missing. Either way: not mapped.
+      // GUARD(test: test/metadata-mapper.test.js::returns UNKNOWN for unrecognised files): the library throws for files it cannot name; they are unmapped, not fatal
       return null;
     }
     if (!found || found.parent?.xml) return found;
@@ -359,15 +353,10 @@ export function createSourceResolver(filePaths, { contents = {} } = {}) {
     if (found.parent?.name === name) return found;
     try {
       if (files.has(ownFile)) {
-        // Without a parent at all (a bot version in no type folder) the name
-        // stays what the library says; resolve marks it as in doubt.
         if (found.parent) found.parent.name = name;
         return found;
       }
-      // In its type folder, without the parent's file (a bot version whose
-      // bot has none): the library names the parent after the whole path.
-      // Asked again next to the file the parent would have, it names it
-      // after its folder.
+      // GUARD(test: test/lib/metadata-registry.test.js::U011: is named after the folder of its bot, not after the whole path): the library names the parent after the whole path
       if (path.posix.basename(path.posix.dirname(owner)) !== parentType.directoryName) return found;
       const withParent = new lib.MetadataResolver(
         registryAccess,
@@ -497,10 +486,7 @@ export function resolveSourcePath(filePath) {
   if (posix.endsWith('-meta.xml')) neighbours.push(posix.slice(0, -'-meta.xml'.length));
   const resolved = createSourceResolver(neighbours).resolve(posix);
 
-  // A child that takes its parent's name from the parent's own file (a
-  // BotVersion under bots/<Bot>/) comes back with the folder path as the
-  // parent name when that file is unknown. Resolve again next to the file the
-  // parent would have.
+  // GUARD(test: test/lib/metadata-registry.test.js::U011: is named after its own folder when that folder is nested deeper): the library names the parent after the whole path
   if (resolved?.parent && resolved.parent.member.includes('/')) {
     const parentType = registryAccess.getTypeByName(resolved.parent.type);
     const parentDir = path.posix.dirname(posix);
@@ -561,10 +547,7 @@ export function readInFileMembers(filePath, content) {
     members.set(kid.fullName, text);
   }
   if (!childType) return null;
-  // The XML reader is forgiving: a file cut short or holding merge markers
-  // still yields some members. Unless every member element written in the
-  // file was read under its own name, the file counts as unreadable, so a
-  // member is never taken for removed because the reader lost it.
+  // GUARD(test: test/lib/metadata-delta.test.js::U011: a labels file committed with merge markers deletes no label: the whole): a member lost by the forgiving XML reader would count as deleted
   const element = childDefinition?.xmlElementName;
   if (element) {
     const written = content.replace(/<!--[\s\S]*?-->/g, '').match(new RegExp(`<${element}[\\s>/]`, 'g')) ?? [];
@@ -589,8 +572,6 @@ export function holdsInFileMembers(filePath) {
       .filter((type) => type.strategies?.transformer === 'nonDecomposed' && type.suffix)
       .map((type) => `.${type.suffix}`);
   }
-  // Cheap test first: only a handful of files in a project can qualify. The
-  // library finds the suffix anywhere in the file's name.
   const name = path.posix.basename(toPosix(filePath));
   if (!inFileSuffixes.some((suffix) => name.includes(suffix))) return false;
   const resolved = resolveSourcePath(filePath);
@@ -611,7 +592,6 @@ export function isInFileContainer(typeName) {
   try {
     return registryAccess.getTypeByName(typeName)?.strategies?.transformer === 'nonDecomposed';
   } catch {
-    // Not a type the registry knows.
     return false;
   }
 }

@@ -34,7 +34,6 @@ const sf = (...args) => {
   try {
     json = JSON.parse(res.stdout);
   } catch {
-    /* asserted by the caller */
   }
   return { ...res, json };
 };
@@ -63,12 +62,10 @@ describe('stand-in: sf project retrieve start --output-dir', () => {
       const res = retrieveInto(dir);
       expect(res.status, res.stderr).toBe(0);
       expect(Object.keys(res.json.result).sort()).toEqual(Object.keys(HIDDEN.result).sort());
-      // What the captured answer says, field by field.
       for (const key of ['done', 'status', 'success', 'messages', 'files']) {
         expect(res.json.result[key], `${dir}: ${key}`).toEqual(HIDDEN.result[key]);
       }
       expect(res.json.status).toBe(HIDDEN.status);
-      // The org did return the component: only the writing was skipped.
       expect(res.json.result.fileProperties.map((p) => p.fullName)).toEqual(['Alpha']);
       expect(project.filesUnder(dir.split(path.sep)[0])).toEqual([]);
     }
@@ -83,7 +80,6 @@ describe('stand-in: sf project retrieve start --output-dir', () => {
   });
 
   it('U115: in a project with no .forceignore nothing is excluded, hidden or not', () => {
-    // source-deploy-retrieve 13.14.5 applies its built-in exclusions only when it finds a .forceignore.
     fs.rmSync(path.join(project.dir, '.forceignore'));
     const res = retrieveInto('.backups/one');
     expect(res.status, res.stderr).toBe(0);
@@ -118,7 +114,6 @@ describe('stand-in: sf project retrieve start in a project whose source conflict
   });
 
   it('U115: with --ignore-conflicts it writes every file, and the conflict is gone from the project it ran in', () => {
-    // What a live check showed: the org's version now counts as retrieved, although the source never got it.
     const res = retrieve('--ignore-conflicts');
     expect(res.status, res.stderr + res.stdout).toBe(0);
     expect(project.filesUnder('copy')).toHaveLength(2);
@@ -159,7 +154,14 @@ describe('stand-in: sf data update record --values', () => {
   it('U150: Metadata as JSON inside single quotes reaches the org as an object and is accepted', () => {
     const res = updateFlowDefinition('Metadata=\'{"activeVersionNumber":0}\'');
     expect(res.status, res.stdout + res.stderr).toBe(0);
-    // The keys the real command returned: errors, id, success.
     expect(res.json.result).toEqual({ id: '300000000000001AAA', success: true, errors: [] });
+  });
+});
+
+describe('stand-in: sf org display', () => {
+  it('does not say whether the org is a sandbox, as the real command does not', () => {
+    const res = sf('org', 'display', '--target-org', NAMED_ORG, '--json');
+    expect(res.json.result.id).toBe(NAMED_ORG_ID);
+    expect(res.json.result).not.toHaveProperty('isSandbox');
   });
 });

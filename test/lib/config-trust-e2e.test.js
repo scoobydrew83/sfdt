@@ -46,7 +46,6 @@ describe('path keys are contained at config load (M1, e2e)', () => {
   }
 
   it('refuses the verified manifestDir escape and says so by name', async () => {
-    // path.join(root,'../../../../tmp/evil','pkg.xml') -> /tmp/evil/pkg.xml.
     const out = await runWithConfig({ manifestDir: '../../../../tmp/evil' });
     expect(out).toContain('manifestDir');
     expect(out).toContain('SFDT_ALLOW_UNSAFE_CONFIG');

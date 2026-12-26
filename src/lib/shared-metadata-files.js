@@ -53,7 +53,6 @@ const PARENT_OF = new Map(
   Object.entries(PARENTS).flatMap(([parent, children]) => Object.keys(children).map((child) => [child, parent])),
 );
 
-// All labels of an org have one parent, whose name is not part of theirs.
 const LABELS = 'CustomLabels';
 
 /** A name the org lists percent-encoded may come back decoded, or the other way round. */

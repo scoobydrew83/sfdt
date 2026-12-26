@@ -16,7 +16,6 @@ import { installNativeHost } from '../../src/lib/native-host.js';
 
 describe('host/installers/install-host.js, while host/ ships', () => {
   it('V22: is reached through src/lib/native-host.js', async () => {
-    // The installer's own answer to a missing id: nothing is written.
     expect(await installNativeHost({})).toEqual({ ok: false, error: 'extensionId is required' });
   });
 

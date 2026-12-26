@@ -24,6 +24,10 @@ describe('buildScriptEnv', () => {
     expect(buildScriptEnv(null)).toEqual({});
   });
 
+  it('blanks the per-run rollback inputs, so an exported value cannot confirm or redirect a run', () => {
+    expect(buildScriptEnv({ _projectRoot: '/project' })).toMatchObject({ SFDT_ROLLBACK_MANIFEST: '', SFDT_CONFIRM_ORG: '' });
+  });
+
   it('returns empty object for non-object config', () => {
     expect(buildScriptEnv('string')).toEqual({});
   });
@@ -292,7 +296,6 @@ describe('buildScriptEnv', () => {
 
   it('ignores non-object features value', () => {
     const config = { features: null };
-    // should not throw, features block is skipped
     const env = buildScriptEnv(config);
     expect(env.SFDT_PROJECT_NAME).toBe('Salesforce Project');
   });

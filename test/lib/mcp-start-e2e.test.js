@@ -113,7 +113,7 @@ suite('sfdt mcp start', () => {
     expect(res.content[0].text).toMatch(/did not agree/);
     const apex = await client.callTool({ name: 'sfdt_apex_run', arguments: { org: 'my-org', apexCode: 'Integer i = 1;', confirmExecution: true } });
     expect(apex.isError).toBe(true);
-    expect((await client.listTools()).tools.length).toBeGreaterThan(0); // the server is still running
+    expect((await client.listTools()).tools.length).toBeGreaterThan(0);
     expect(sfLog()).not.toMatch(/project deploy/);
   }, 120_000);
 

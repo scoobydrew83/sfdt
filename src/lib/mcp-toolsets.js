@@ -61,8 +61,7 @@ function readBoolean(name, raw) {
   const value = raw.trim().toLowerCase();
   if (['true', '1', 'yes'].includes(value)) return true;
   if (['false', '0', 'no'].includes(value)) return false;
-  // A mistyped "ture", or a variable that came out empty, must not start a server
-  // that can write.
+  // GUARD(test: test/lib/mcp-hardening.test.js::U154: an unknown toolset or read-only value stops the start and names the): a mistyped read-only value must not start a server that can write
   throw new Error(`${name}="${raw}" is not recognised. Use true or false.`);
 }
 
@@ -81,7 +80,7 @@ export function resolveToolSelection({ toolsets, readOnly } = {}, env = process.
   const wanted = toolsets ?? env.SFDT_MCP_TOOLSETS;
   const asked = String(wanted ?? '').split(',').map((s) => s.trim()).filter(Boolean);
   if (wanted !== undefined && !asked.length) {
-    // An unset shell variable, most likely. "Every tool" is not what was asked for.
+    // GUARD(test: test/lib/mcp-hardening.test.js::U154: a toolset list that is given but empty stops the start, on the command): an empty shell variable must not start a server with every tool
     const from = toolsets === undefined ? 'SFDT_MCP_TOOLSETS is set' : '--toolsets is given';
     throw new Error(`${from} but names no toolset. Choose from: all, ${TOOLSETS.join(', ')}.`);
   }
@@ -102,7 +101,7 @@ export function resolveToolSelection({ toolsets, readOnly } = {}, env = process.
     refusal(name, args = {}) {
       if (MCP_INTERNAL_TOOLS.includes(name)) return null;
       const meta = TOOL_POLICY[name];
-      if (!meta) return null; // not a tool: the caller says so
+      if (!meta) return null;
       const write = meta.mutating ? `"${name}" changes an org or the project` : fileWrite(name, args);
       if (noWrites && write) return `${write}, and this server was started read-only. Nothing was run.`;
       if (chosen && !chosen.includes(meta.toolset)) {

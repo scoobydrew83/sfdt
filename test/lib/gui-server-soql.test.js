@@ -68,7 +68,6 @@ const QUERY_RECORDS = [
   { attributes: { type: 'Account' }, Id: '001xx0000000002', Name: 'Globex', Owner: { attributes: { type: 'User' }, Name: 'Sam' } },
 ];
 
-// Default sf CLI behaviour for every soql-runner call path.
 function mockSfHappyPath() {
   execa.mockImplementation(async (_bin, args = []) => {
     if (args[0] === 'sobject' && args[1] === 'list') {
@@ -148,8 +147,6 @@ beforeEach(() => {
   mockSfHappyPath();
 });
 
-// ─── GET /api/soql/sobjects ──────────────────────────────────────────────────
-
 describe('GET /api/soql/sobjects', () => {
   it('lists sObjects filtered by a case-insensitive term', async () => {
     const res = await request(app).get('/api/soql/sobjects?org=dev&term=as');
@@ -192,8 +189,6 @@ describe('GET /api/soql/sobjects', () => {
   });
 });
 
-// ─── GET /api/soql/describe ──────────────────────────────────────────────────
-
 describe('GET /api/soql/describe', () => {
   it('describes an sObject (fields, picklists, references, children)', async () => {
     const res = await request(app).get('/api/soql/describe?org=dev&name=Account');
@@ -202,8 +197,7 @@ describe('GET /api/soql/describe', () => {
     const owner = res.body.fields.find((f) => f.name === 'OwnerId');
     expect(owner).toMatchObject({ type: 'reference', referenceTo: ['User'], relationshipName: 'Owner' });
     const status = res.body.fields.find((f) => f.name === 'Status__c');
-    expect(status.picklistValues).toEqual(['Open']); // inactive values dropped
-    // Relationships without a relationshipName are unusable in SOQL — dropped.
+    expect(status.picklistValues).toEqual(['Open']);
     expect(res.body.childRelationships).toEqual([
       { childSObject: 'Contact', relationshipName: 'Contacts', field: 'AccountId' },
     ]);
@@ -213,7 +207,7 @@ describe('GET /api/soql/describe', () => {
     const res = await request(app).get('/api/soql/describe?org=dev&name=Account&filter=name');
     expect(res.status).toBe(200);
     expect(res.body.fields.map((f) => f.name)).toEqual(['Name']);
-    expect(res.body.fieldCount).toBe(4); // total is unfiltered
+    expect(res.body.fieldCount).toBe(4);
   });
 
   it('rejects a malformed sObject name', async () => {
@@ -230,8 +224,6 @@ describe('GET /api/soql/describe', () => {
     expect(res.body.error).toMatch(/resource does not exist/);
   });
 });
-
-// ─── GET /api/soql/relationships ─────────────────────────────────────────────
 
 describe('GET /api/soql/relationships', () => {
   it('returns parents (dot notation) and children (subqueries)', async () => {
@@ -252,8 +244,6 @@ describe('GET /api/soql/relationships', () => {
   });
 });
 
-// ─── POST /api/soql/validate ─────────────────────────────────────────────────
-
 describe('POST /api/soql/validate', () => {
   it('round-trips the org with LIMIT 0 and reports an org-mode pass', async () => {
     const res = await request(app)
@@ -262,7 +252,6 @@ describe('POST /api/soql/validate', () => {
       .send({ query: 'SELECT Id FROM Account', org: 'dev' });
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ valid: true, mode: 'org', kind: 'soql' });
-    // The validation query must never materialise rows.
     const queryArg = execa.mock.calls[0][1][execa.mock.calls[0][1].indexOf('--query') + 1];
     expect(queryArg).toMatch(/LIMIT 0$/);
   });
@@ -309,8 +298,6 @@ describe('POST /api/soql/validate', () => {
   });
 });
 
-// ─── POST /api/soql/plan ─────────────────────────────────────────────────────
-
 describe('POST /api/soql/plan', () => {
   it('returns the mapped query plans without executing the query', async () => {
     const res = await request(app)
@@ -321,7 +308,6 @@ describe('POST /api/soql/plan', () => {
     expect(res.body.apiVersion).toBe('59.0');
     expect(res.body.plans).toHaveLength(1);
     expect(res.body.plans[0]).toMatchObject({ leadingOperationType: 'Index', relativeCost: 0.4 });
-    // Only the REST explain endpoint is hit — no `sf data query` execution.
     expect(execa.mock.calls.every(([, args]) => args[0] === 'api')).toBe(true);
     expect(execa.mock.calls[0][1][3]).toContain('/query/?explain=');
   });
@@ -349,8 +335,6 @@ describe('POST /api/soql/plan', () => {
   });
 });
 
-// ─── POST /api/soql/query ────────────────────────────────────────────────────
-
 describe('POST /api/soql/query', () => {
   it('applies the configured default bound to an unbounded query', async () => {
     const res = await request(app)
@@ -362,10 +346,8 @@ describe('POST /api/soql/query', () => {
     expect(res.body.query).toMatch(/LIMIT 200$/);
     expect(res.body.returned).toBe(2);
     expect(res.body.truncated).toBe(false);
-    // The sf CLI ran the BOUNDED query, not the raw one.
     const queryArg = execa.mock.calls[0][1][execa.mock.calls[0][1].indexOf('--query') + 1];
     expect(queryArg).toMatch(/LIMIT 200$/);
-    // Records are cleaned of the sf `attributes` wrapper.
     expect(res.body.records[0]).toEqual({ Id: '001xx0000000001', Name: 'Acme', Owner: { Name: 'Drew' } });
   });
 
@@ -477,8 +459,6 @@ describe('POST /api/soql/query', () => {
     expect(res.status).toBe(403);
   });
 });
-
-// ─── POST /api/soql/sosl ─────────────────────────────────────────────────────
 
 describe('POST /api/soql/sosl', () => {
   it('executes a bounded SOSL search via sf data search', async () => {

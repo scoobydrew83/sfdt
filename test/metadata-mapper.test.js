@@ -104,8 +104,6 @@ describe('getMetadataType', () => {
   });
 
   it('does not invent a CustomMetadata suffix: the registry knows .md-meta.xml only', () => {
-    // The old suffix table also accepted `.customMetadata-meta.xml`, a suffix
-    // Salesforce never writes.
     expect(getMetadataType('force-app/main/default/customMetadata/MyType.MyRecord.customMetadata-meta.xml')).toBe('UNKNOWN');
     expect(getMetadataType('force-app/main/default/customMetadata/MyType.MyRecord.md-meta.xml')).toBe('CustomMetadata');
   });
@@ -236,7 +234,6 @@ describe('getMemberName', () => {
   });
 
   it('handles CustomField with no matching object path gracefully', () => {
-    // No /objects/ segment — object name becomes empty string, returns just field name
     const result = getMemberName('fields/Custom__c.field-meta.xml', 'CustomField');
     expect(result).toBe('Custom__c');
   });
@@ -263,7 +260,6 @@ describe('getMemberName', () => {
     expect(
       getMemberName('force-app/main/default/bots/SupportAgent/v1.botVersion-meta.xml', 'BotVersion'),
     ).toBe('SupportAgent.v1');
-    // graceful fallback when no bots/<name>/ segment is present
     expect(getMemberName('v1.botVersion-meta.xml', 'BotVersion')).toBe('v1');
   });
 
@@ -319,7 +315,6 @@ describe('parseDiffToMetadata', () => {
     const diff = 'R100\tforce-app/main/default/classes/Old.cls\tforce-app/main/default/classes/New.cls';
     const result = parseDiffToMetadata(diff);
     expect(result.additive.ApexClass).toEqual(['New']);
-    // U011: the renamed-away member is deleted, not left behind in the org.
     expect(result.destructive.ApexClass).toEqual(['Old']);
   });
 
@@ -345,8 +340,6 @@ describe('parseDiffToMetadata', () => {
     ].join('\n');
 
     const result = parseDiffToMetadata(diff, { sourcePath: 'src/main/default' });
-    // InApp is under force-app/ (always included), InSrc matches sourcePath,
-    // Excluded does not match either → filtered out
     expect(result.additive.ApexClass).toContain('InApp');
     expect(result.additive.ApexClass).toContain('InSrc');
     expect(result.additive.ApexClass).not.toContain('Excluded');
@@ -384,12 +377,10 @@ describe('renderPackageXml', () => {
     expect(xml).toContain('<name>Flow</name>');
     expect(xml).toContain('<version>63.0</version>');
 
-    // ApexClass should appear before Flow (alphabetical)
     const classPos = xml.indexOf('ApexClass');
     const flowPos = xml.indexOf('Flow');
     expect(classPos).toBeLessThan(flowPos);
 
-    // Members should be sorted
     const alphaPos = xml.indexOf('Alpha');
     const zebraPos = xml.indexOf('Zebra');
     expect(alphaPos).toBeLessThan(zebraPos);
@@ -427,10 +418,6 @@ describe('countMembers', () => {
     expect(countMembers({})).toBe(0);
   });
 });
-
-// ── Registry adoption (X1) ───────────────────────────────────────────────────
-// Types and members now come from the Salesforce metadata registry
-// (@salesforce/source-deploy-retrieve), not from a suffix table kept here.
 
 describe('registry-backed mapping', () => {
   const base = 'force-app/main/default';
@@ -654,7 +641,6 @@ describe('deciding what is deleted', () => {
   const src = 'force-app/main/default';
 
   it('U011: a changed path the file list of its ref does not hold is an error, never a destructive member', () => {
-    // The lists here stand for a ref read with other path rules than the diff.
     const headFiles = [`${src}/lwc/card/card.js`, `${src}/lwc/card/card.js-meta.xml`];
     const baseFiles = [...headFiles, `${src}/lwc/card/aperçu.html`];
     const quoted = `${src}/lwc/card/aper\\303\\247u.html`;
@@ -701,7 +687,6 @@ describe('deciding what is deleted', () => {
     ];
     const diff = baseFiles.map((f) => `D\0${f}\0`).join('');
     const result = parseDiffToMetadata(diff, { headFiles, baseFiles });
-    // Billing lives on as billing, Invoice__c through its field: only Gone goes.
     expect(result.destructive).toEqual({ ApexClass: ['Gone'] });
     expect(result.additive).toEqual({});
   });
@@ -729,7 +714,6 @@ describe('deciding what is deleted', () => {
       path: labels,
     };
 
-    // With the file lists of both refs, and judged from the changed paths alone.
     for (const lists of [{ headFiles: [], baseFiles: [labels, ...gone] }, {}]) {
       const result = parseDiffToMetadata(diff, lists);
       expect(result.destructive).toEqual({ ApexClass: ['Gone'] });

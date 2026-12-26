@@ -125,7 +125,7 @@ async function runPull(options) {
       await smartPull(config, { projectRoot, cacheDir, orgAlias, full: true, dryRun: options.dryRun });
       break;
     case 'preview':
-      // `sf project retrieve preview` reads source tracking and takes no --source-dir.
+      // GUARD(test: test/commands/pull.test.js::U017: calls sf project retrieve preview with flags the installed CLI accepts): sf retrieve preview has no --source-dir
       await execa('sf', ['project', 'retrieve', 'preview', '--target-org', orgAlias], { stdio: 'inherit', cwd: projectRoot });
       break;
     case 'source-dirs':
@@ -192,9 +192,8 @@ async function smartPull(config, { projectRoot, cacheDir, orgAlias, full = false
     }
 
     if (result.retrieved > 0) {
-      // Build an inventory containing only the components that were successfully retrieved
-      // so that a partial failure does not prevent caching the successful batches.
-      const successSet = new Set(result.successfulMembers); // "Type:Name" strings
+      // GUARD(test: test/commands/pull.test.js::U016: a delta pull upserts the retrieved rows and prunes only against the full): partial failure must cache only what was retrieved
+      const successSet = new Set(result.successfulMembers);
       const successInventory = new Map();
       for (const [type, members] of freshInventory) {
         const filtered = new Map();

@@ -125,7 +125,6 @@ describe('audit command', () => {
   it('emits JSON to stdout AND persists the snapshot in --json mode', async () => {
     const writeSpy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
     await createProgram().parseAsync(['node', 'sfdt', 'audit', 'all', '--json']);
-    // The snapshot must be written even in --json mode — the GUI/bridge read it.
     expect(fs.writeJson).toHaveBeenCalled();
     const out = writeSpy.mock.calls.map((c) => c[0]).join('');
     expect(JSON.parse(out)).toMatchObject({ status: 0, result: { org: 'dev-org', summary: { ok: 1 } } });
@@ -172,7 +171,6 @@ describe('audit command', () => {
     const out = stderrSpy.mock.calls.map((c) => c[0]).join('');
     expect(out).toContain('could not write snapshot');
     expect(out).toContain('disk full');
-    // A write failure must not flip the exit code for an otherwise-ok audit.
     expect(process.exitCode).toBeUndefined();
     stderrSpy.mockRestore();
   });
@@ -287,7 +285,6 @@ describe('audit callermap', () => {
     expect(text).toContain("Summer '27");
     expect(text).toContain('2026-12-01 to 2026-12-22');
     expect(text).toContain('no log exists');
-    // An affected caller is a warning, as in `audit all`: it does not fail the run.
     expect(process.exitCode).toBeUndefined();
   });
 
@@ -373,7 +370,6 @@ describe('audit retirements', () => {
     const up = out.result.entries.find((e) => e.id === 'oauth-username-password-flow');
     expect(up.exposure.orgs[0]).toMatchObject({ org: 'dev-org', exposure: 'exposed' });
     expect(typeof up.daysLeft).toBe('number');
-    // Without --fail-within an exposed entry does not change the exit code.
     expect(process.exitCode).toBeUndefined();
   });
 
@@ -425,7 +421,6 @@ describe('audit retirements', () => {
         expect(under.filter((l) => caveat.test(l)), `${title} / ${org}`).toHaveLength(1);
       }
     }
-    // Entries no OAuth check measures carry no such line.
     const soap = lines.findIndex((l) => l.includes('SOAP login() needs the Use Any API Auth permission'));
     expect(lines[soap + 2]).not.toMatch(caveat);
   });

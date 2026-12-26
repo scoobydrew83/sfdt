@@ -1,11 +1,3 @@
-// Trigger Conflicts: Activate / Deactivate change a flow in an org. Which org?
-//
-// The buttons sent `{ kind: 'rollback', flowApiName, toVersion }` to the bridge
-// with nothing that said which org the user was looking at, so the bridge
-// changed the flow in ITS target org — whatever the project pointed at — and
-// Deactivate did so on a single click. These tests drive the real feature
-// against a recording bridge.
-
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import type { SfdtResponse } from '@sfdt/flow-core/bridge-contract';
 import { createTriggerConflictsFeature } from '../features/trigger-conflicts.js';
@@ -14,7 +6,6 @@ import { createBridgeClient } from '../lib/sfdt-bridge.js';
 import { SalesforceApiClient, type MessageBus } from '../lib/salesforce-api.js';
 import { loadSettings, saveSettings } from '../lib/settings.js';
 
-// Placeholders in the shape of Salesforce ids, not real records.
 const BROWSER_ORG = '00D000000000001AAA';
 
 beforeEach(() => {
@@ -85,7 +76,6 @@ function makeApi(orgId: string | null = BROWSER_ORG): SalesforceApiClient {
   });
 }
 
-// A recorder in place of the bridge client: what do the buttons hand to it?
 function makeBridge(
   opts: { respond?: () => SfdtResponse } = {},
 ): { bridge: OrgBoundBridge; requests: Array<Record<string, unknown>> } {
@@ -151,7 +141,6 @@ async function open(
   await feature.onActivate?.();
   await settle();
   await showConflicts();
-  // Both flows fire on Account · after save · create, so they form one group.
   expect(buttons(/^Deactivate$/)).toHaveLength(2);
 }
 
@@ -168,7 +157,6 @@ describe('extension/features/trigger-conflicts — which org, and are you sure',
     expect(card!.textContent).toContain('First Flow');
     expect(card!.textContent).toMatch(/stops running/i);
     expect(fake.requests).toHaveLength(0);
-    // The button that opened the dialog stays enabled, so focus can return to it.
     expect(rowDeactivate().disabled).toBe(false);
   });
 
@@ -206,7 +194,6 @@ describe('extension/features/trigger-conflicts — which org, and are you sure',
     const fake = makeBridge();
     await open(fake.bridge);
 
-    // Deactivate first (confirmed), which enables Activate on that row.
     rowDeactivate().click();
     await settle();
     confirmButton('Deactivate').click();
@@ -220,7 +207,6 @@ describe('extension/features/trigger-conflicts — which org, and are you sure',
       toVersion: 4,
       orgId: BROWSER_ORG,
     });
-    // Activating restores a flow; it does not ask.
     expect(confirmCard()).toBeNull();
   });
 
@@ -237,11 +223,9 @@ describe('extension/features/trigger-conflicts — which org, and are you sure',
     confirmButton('Deactivate').click();
     await settle();
 
-    // The request did carry the browser org id — that is what the bridge refused on.
     expect(fake.requests[0]!.orgId).toBe(BROWSER_ORG);
     expect(document.body.textContent).not.toContain('Inactive');
     expect(rowDeactivate().disabled).toBe(false);
-    // The row says the action failed and carries the reason; it does not show a flow state.
     const status = Array.from(document.querySelectorAll('span')).find((el) => el.title === reason);
     expect(status?.textContent).toBe('Failed');
     const toasts = Array.from(document.querySelectorAll('.sfdt-toast')).map((t) => t.textContent ?? '');
@@ -264,7 +248,6 @@ describe('extension/features/trigger-conflicts — which org, and are you sure',
   });
 
   it('U150: sends nothing to a bridge that would not check the org (protocol 1.4)', async () => {
-    // The real bridge client, against a localhost bridge that reports 1.4.
     const old = localhostBridge('1.4');
     await open(createBridgeClient({ token: BRIDGE_TOKEN, fetchImpl: old.fetchImpl }));
 
@@ -280,9 +263,6 @@ describe('extension/features/trigger-conflicts — which org, and are you sure',
   });
 });
 
-// Nothing injected: the feature builds its own bridge client from the saved
-// settings and talks to it through the global `fetch`, as it does in Chrome.
-// Only the stand-in for `sfdt ui` behind that `fetch` is the test's.
 describe('extension/features/trigger-conflicts — Activate, through the bridge client the feature builds', () => {
   let bridge: ReturnType<typeof localhostBridge>;
 
@@ -310,8 +290,6 @@ describe('extension/features/trigger-conflicts — Activate, through the bridge 
   it('U150: Activate sends the browser org id to the bridge', async () => {
     await openFeature();
 
-    // The list holds active flows only, so Activate starts out disabled; it is
-    // enabled here so that this test is about Activate alone.
     const activate = buttons(/^Activate v4$/)[0]!;
     activate.disabled = false;
     activate.click();
@@ -327,7 +305,6 @@ describe('extension/features/trigger-conflicts — Activate, through the bridge 
 
     rowDeactivate().click();
     await settle();
-    // Answer the confirmation if one is shown.
     Array.from(confirmCard()?.querySelectorAll('button') ?? [])
       .find((b) => b.textContent === 'Deactivate')
       ?.click();

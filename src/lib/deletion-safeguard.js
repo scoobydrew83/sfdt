@@ -58,7 +58,7 @@ export function createNameKeys(namespace) {
     try {
       plain = decodeURIComponent(name);
     } catch {
-      // A literal percent sign: the name is not encoded.
+      // GUARD(test: test/lib/deletion-safeguard.test.js::U011: compares names without case, URL-encoding or Unicode form): a literal percent sign is not URL-encoding and must not throw
     }
     plain = plain.normalize('NFC').toLowerCase();
     return prefix ? plain.replace(prefix, '$1') : plain;
@@ -88,7 +88,6 @@ export function decideDeletions(candidates, { head, headFiles, headMembers = [],
   const notDeleted = [];
   if (candidates.length === 0) return { deleted, notDeleted };
 
-  // One decision per component, whatever number of its files was removed.
   const groups = new Map();
   for (const candidate of candidates) {
     const key = memberKey(candidate.type, candidate.member);
@@ -109,9 +108,7 @@ export function decideDeletions(candidates, { head, headFiles, headMembers = [],
     return { deleted, notDeleted: sorted(notDeleted) };
   };
 
-  // Bundle folders this change removed every deployable file from, by the
-  // candidate whose own folder each is. What is left in one holds back every
-  // candidate but that one.
+  // GUARD(test: test/lib/deletion-safeguard.test.js::U011: files in a bundle folder the change emptied hold back every candidate but): a bundle left without deployable files must hold back other candidates
   const emptied = new Map();
   for (const c of candidates) {
     if (!c.bundleFolder || !c.file?.startsWith(`${c.bundleFolder}/`)) continue;
@@ -138,7 +135,7 @@ export function decideDeletions(candidates, { head, headFiles, headMembers = [],
   };
   const holdMember = (type, member, info) => {
     hold(memberKey(type, member), { ...info, type, member });
-    // `Sales/Pipeline` keeps the folder `Sales` in use.
+    // GUARD(test: test/lib/deletion-safeguard.test.js::U011: a parent is kept by a child the library still finds, and a folder by a): a member in a folder keeps that folder in use
     const parts = member.split('/').filter(Boolean);
     for (let i = 1; i < parts.length; i++) {
       hold(`${memberKey(type, parts.slice(0, i).join('/'))}/`, { ...info, rank: RANK.folder, type, member });
@@ -149,16 +146,14 @@ export function decideDeletions(candidates, { head, headFiles, headMembers = [],
     if (parent) holdMember(parent.type, parent.member, { rank: RANK.child, path: at, child: { type, member } });
   };
 
-  // 1. What the library finds: directories as a deploy reads them, the same
-  // with every file .forceignore names, then file by file.
+  // GUARD(test: test/lib/metadata-delta.test.js::U011: a plain deletion is listed): files named by .forceignore still hold their component
   try {
     const deployable = headFiles.filter((f) => !forceIgnore.denies(f));
     const asDeployed = read(deployable);
     const whole = deployable.length === headFiles.length ? asDeployed : read(headFiles);
     for (const component of asDeployed.found) holdComponent(component);
     for (const component of whole.found) holdComponent(component);
-    // A parent whose children the library cannot tell: none of the candidates
-    // that would be its child is decided.
+    // GUARD(test: test/lib/metadata-delta.test.js::U011: a field of an object now kept outside): children the library cannot tell must not be deleted
     const undecided = new Map();
     for (const parent of [...asDeployed.undecided, ...whole.undecided]) {
       const key = memberKey(parent.type, parent.member);
@@ -183,7 +178,6 @@ export function decideDeletions(candidates, { head, headFiles, headMembers = [],
   }
   for (const { type, member, file } of headMembers) holdMember(type, member, { rank: RANK.inFile, path: file ?? null });
 
-  // 2. A file that ends with the path of a removed file.
   const tails = new Map();
   for (const [key, group] of groups) {
     for (const { tail, file } of group.entries) {
@@ -201,8 +195,7 @@ export function decideDeletions(candidates, { head, headFiles, headMembers = [],
       if (!sameName) continue;
       for (const { key, type, tail, removed } of sameName) {
         if (plain !== tail && !plain.endsWith(`/${tail}`)) continue;
-        // A file the library reads as a component of another type is that
-        // component's file (`card/card.js` in a static resource `card`).
+        // GUARD(test: test/lib/deletion-safeguard.test.js::U011: a file the library reads as a component of another type holds nothing back): the file belongs to a component of another type
         const readAs = head.resolve(filePath);
         if (readAs && readAs.type !== type) continue;
         hold(key, { rank: RANK.doubt, path: filePath, removed });

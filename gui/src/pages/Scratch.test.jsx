@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 import ScratchPage from './Scratch.jsx';
 import { api } from '../api.js';
@@ -34,6 +34,16 @@ describe('ScratchPage', () => {
     render(<ScratchPage />);
     await waitFor(() => expect(screen.getByText(/Could not load scratch data/i)).toBeInTheDocument());
     expect(screen.getByText('boom')).toBeInTheDocument();
+  });
+
+  it('asks for the alias in the page, since the VS Code iframe blocks native dialogs', async () => {
+    const prompt = vi.spyOn(window, 'prompt').mockReturnValue('x');
+    render(<ScratchPage />);
+    await waitFor(() => expect(api.scratch).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole('button', { name: 'Create Scratch Org' }));
+    expect(screen.getByLabelText('Alias')).toBeInTheDocument();
+    expect(prompt).not.toHaveBeenCalled();
+    prompt.mockRestore();
   });
 
   it('never renders raw objects', async () => {

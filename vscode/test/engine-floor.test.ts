@@ -25,10 +25,8 @@ describe('VS Code engine floor', () => {
 
   it('U170: @types/vscode is a 2026 typing that never exceeds the engine floor (vsce refuses newer typings)', () => {
     const types = floorOf(pkg.devDependencies['@types/vscode']);
-    // 1.101 is the first typing with the MCP server definition provider API the extension uses.
     expect(compare(types, [1, 101, 0])).toBeGreaterThanOrEqual(0);
     expect(compare(types, floorOf(pkg.engines.vscode))).toBeLessThanOrEqual(0);
-    // A tilde range keeps Dependabot or a fresh install from pulling typings above the engine.
     expect(pkg.devDependencies['@types/vscode'].startsWith('~')).toBe(true);
   });
 });

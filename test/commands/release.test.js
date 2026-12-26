@@ -9,9 +9,6 @@ vi.mock('../../src/lib/script-runner.js', () => ({
   runScript: vi.fn(),
 }));
 
-// The release engine and its terminal prompts have their own suites
-// (test/lib/release-manifest*.test.js, test/commands/release-engine.test.js);
-// here the command's wiring around them is under test.
 vi.mock('../../src/lib/release-manifest.js', () => ({
   generateReleaseManifest: vi.fn(),
 }));
@@ -35,7 +32,6 @@ vi.mock('fs-extra', () => ({
   default: {
     ensureDir: vi.fn(),
     pathExists: vi.fn().mockResolvedValue(false),
-    // The command now persists the notes itself instead of granting the model Write.
     writeFile: vi.fn().mockResolvedValue(undefined),
   },
 }));
@@ -72,8 +68,6 @@ function createProgram() {
   return program;
 }
 
-// Helper: mock prompt responses for the full git workflow
-// generateNotes prompt (if AI available), then doCommit, doTag, proceedToDeploy, doPush
 function mockPromptFlow({
   generateNotes,
   doCommit = false,
@@ -107,7 +101,6 @@ afterAll(() => {
   else process.env.SFDT_NON_INTERACTIVE = nonInteractiveWas;
 });
 
-// What the engine is handed: the questions of a terminal, or the fixed answers.
 const terminalPrompts = { askVersion: () => {} };
 const unattendedAnswers = { askVersion: () => {} };
 
@@ -116,8 +109,6 @@ beforeEach(() => {
   process.stdin.isTTY = true;
   delete process.env.SFDT_NON_INTERACTIVE;
   process.exitCode = undefined;
-  // Default: the engine generates the version it was given (1.0.0 when it had
-  // to work one out), the command runs at a terminal, git status returns no staged files
   generateReleaseManifest.mockImplementation(async (_config, options) => ({
     status: 'generated',
     version: options.version ?? '1.0.0',
@@ -233,16 +224,23 @@ describe('release command', () => {
 
     expect(runAiPrompt).toHaveBeenCalledWith(
       expect.stringContaining('release notes'),
-      // Captured, not streamed: the notes come back on stdout so this command writes the
-      // file. The model is no longer granted Write. (sfdt-private#23, H-3)
       expect.objectContaining({
         aiEnabled: true,
         interactive: false,
-        // The security property itself: asserting only on "interactive" would pass
-        // unchanged if someone put 'Write' back. (sfdt-private#23, H-3)
         allowedTools: expect.not.arrayContaining(['Write', 'Edit']),
       }),
     );
+  });
+
+  it('gives the model the git history as text and lets it only read', async () => {
+    execa.mockImplementation(async (_bin, args) => ({ exitCode: 0, stdout: args.includes('log') ? 'abc1234 fix the trigger' : '' }));
+    isAiAvailable.mockResolvedValue(true);
+    runAiPrompt.mockResolvedValue({ stdout: 'notes', exitCode: 0 });
+    mockPromptFlow({ generateNotes: true });
+    await createProgram().parseAsync(['node', 'sfdt', 'release', '1.0.0']);
+    const [prompt, options] = runAiPrompt.mock.calls[0];
+    expect(prompt).toContain('abc1234 fix the trigger');
+    expect(options.allowedTools).toEqual(['Read']);
   });
 
   it('skips AI notes when user declines', async () => {
@@ -265,26 +263,24 @@ describe('release command', () => {
 
   it('stages release notes and CHANGELOG in git workflow', async () => {
     const fse = (await import('fs-extra')).default;
-    fse.pathExists.mockResolvedValue(true); // release notes file exists
+    fse.pathExists.mockResolvedValue(true);
     isAiAvailable.mockResolvedValue(false);
-    // CHANGELOG has changes (exitCode 1 = diff detected)
     execa
-      .mockResolvedValueOnce({ exitCode: 0, stdout: '' }) // git add manifests (flat)
-      .mockResolvedValueOnce({ exitCode: 0, stdout: '' }) // git add manifests (subpath)
-      .mockResolvedValueOnce({ exitCode: 1, stdout: '' }) // git diff CHANGELOG (modified)
-      .mockResolvedValueOnce({ exitCode: 0, stdout: '' }) // git add CHANGELOG
-      .mockResolvedValueOnce({ exitCode: 0, stdout: '' }) // git add release notes
+      .mockResolvedValueOnce({ exitCode: 0, stdout: '' })
+      .mockResolvedValueOnce({ exitCode: 0, stdout: '' })
+      .mockResolvedValueOnce({ exitCode: 1, stdout: '' })
+      .mockResolvedValueOnce({ exitCode: 0, stdout: '' })
+      .mockResolvedValueOnce({ exitCode: 0, stdout: '' })
       .mockResolvedValueOnce({
         exitCode: 0,
         stdout:
           'A  release-notes/rl-1.0.0-RELEASE-NOTES.md\nA  manifest/release/rl-1.0.0-package.xml\nM  CHANGELOG.md',
-      }); // git status
+      });
 
     mockPromptFlow({ doCommit: true, doTag: false });
 
     await createProgram().parseAsync(['node', 'sfdt', 'release', '1.0.0']);
 
-    // Verify CHANGELOG was staged
     const addCalls = execa.mock.calls.filter(
       (c) => c[0] === 'git' && c[1][0] === 'add' && c[1].includes('CHANGELOG.md'),
     );
@@ -408,7 +404,6 @@ describe('release command', () => {
       packageDirectories: [{ name: 'marketing' }],
     });
     isAiAvailable.mockResolvedValue(false);
-    // notes file exists so gitWorkflow stages it via the resolved subpath path
     const fse = (await import('fs-extra')).default;
     fse.pathExists.mockResolvedValue(true);
     execa.mockImplementation((cmd, args) => {
@@ -421,7 +416,6 @@ describe('release command', () => {
 
     await createProgram().parseAsync(['node', 'sfdt', 'release', '1.0.0', '--package', 'marketing']);
 
-    // subpath layout stages release-notes/marketing/rl-1.0.0-RELEASE-NOTES.md
     const addNotes = execa.mock.calls.find(
       (c) => c[0] === 'git' && c[1][0] === 'add' &&
         c[1].includes('release-notes/marketing/rl-1.0.0-RELEASE-NOTES.md'),
@@ -458,7 +452,6 @@ describe('release command', () => {
 
   it('asks about deployment before push', async () => {
     isAiAvailable.mockResolvedValue(false);
-    // git status shows staged files
     execa.mockImplementation((cmd, args) => {
       if (cmd === 'git' && args[0] === 'status') {
         return Promise.resolve({ exitCode: 0, stdout: 'A  manifest/release/rl-1.0.0-package.xml' });
@@ -470,7 +463,6 @@ describe('release command', () => {
 
     await createProgram().parseAsync(['node', 'sfdt', 'release', '1.0.0']);
 
-    // Verify prompt order: doCommit, doTag, proceedToDeploy, doPush
     const promptCalls = inquirer.prompt.mock.calls;
     const promptMessages = promptCalls.map((c) => c[0][0].message);
     const deployIdx = promptMessages.indexOf('Proceed to deployment?');

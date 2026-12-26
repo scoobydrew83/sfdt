@@ -1,8 +1,3 @@
-// Phase 6 feature smoke tests — trigger-conflicts, subflow-graph,
-// flow-deploy. The detection engines live in @sfdt/flow-core and have
-// dedicated tests there; this file exercises the extension wiring:
-// modal rendering, feature ids, bridge error mapping.
-
 import { describe, it, expect, beforeEach } from 'vitest';
 import {
   _triggerConflictsTestApi,
@@ -27,7 +22,6 @@ beforeEach(() => {
   document.body.replaceChildren();
 });
 
-// Deactivate asks first (test/trigger-conflicts-org.test.ts); answer the dialog.
 async function confirmDeactivate(): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 0));
   const card = document.querySelector('.sfdt-confirm-card');
@@ -88,29 +82,24 @@ describe('extension/features/trigger-conflicts', () => {
       },
     });
 
-    // The Activate button is labelled with the latest version number from extras.
     const buttons = Array.from(document.querySelectorAll('button'));
     const activateBtn = buttons.find((b) => /Activate v3/.test(b.textContent ?? ''));
     const deactivateBtn = buttons.find((b) => b.textContent === 'Deactivate');
     expect(activateBtn).toBeTruthy();
     expect(deactivateBtn).toBeTruthy();
 
-    // Active flow: Activate is disabled, Deactivate is enabled.
     expect((activateBtn as HTMLButtonElement).disabled).toBe(true);
     expect((deactivateBtn as HTMLButtonElement).disabled).toBe(false);
 
-    // Click Deactivate, confirm → onDeactivate runs and the row flips to inactive.
     (deactivateBtn as HTMLButtonElement).click();
     await confirmDeactivate();
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(calls).toEqual([{ kind: 'deactivate', flowApiName: 'My_Flow' }]);
     expect(document.body.textContent).toContain('Inactive');
 
-    // After deactivation, Activate becomes enabled and Deactivate disabled.
     expect((activateBtn as HTMLButtonElement).disabled).toBe(false);
     expect((deactivateBtn as HTMLButtonElement).disabled).toBe(true);
 
-    // Click Activate → onActivate runs with the latest version number.
     (activateBtn as HTMLButtonElement).click();
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(calls).toEqual([
@@ -131,10 +120,7 @@ describe('extension/features/trigger-conflicts', () => {
     await confirmDeactivate();
     await new Promise((resolve) => setTimeout(resolve, 0));
 
-    // Row stays active; the failure indicator appears.
     expect(document.body.textContent).toContain('Active');
-    // The status indicator says the action failed (not a flow state) and
-    // carries the error message in its title.
     const status = document.querySelector('span[title="sfdt offline"]');
     expect(status).toBeTruthy();
     expect(status!.textContent).toBe('Failed');
@@ -150,10 +136,8 @@ describe('extension/features/trigger-conflicts', () => {
     expect(mk('BRIDGE_FORBIDDEN')).toMatch(/origin/i);
     expect(mk('NOT_IMPLEMENTED')).toMatch(/not support/i);
     expect(mk('BRIDGE_OFFLINE')).toMatch(/sfdt is not running/);
-    // NOT_FOUND and unknown codes fall through to the raw error text.
     expect(mk('NOT_FOUND')).toBe('raw error');
     expect(mk('SOME_OTHER_CODE')).toBe('raw error');
-    // Missing code is treated as BRIDGE_OFFLINE.
     expect(mk(undefined)).toMatch(/sfdt is not running/);
   });
 });
@@ -203,8 +187,6 @@ describe('extension/features/subflow-graph', () => {
     ]);
     buildSubflowGraphModal(document, graph);
     const overlay = document.querySelector('.sfdt-view-overlay')!;
-    // List view is reachable behind the toggle — its body content is still
-    // attached to the DOM (just display:none until the user switches).
     expect(overlay.textContent).toContain('depth 1');
     expect(overlay.textContent).toContain('depth 0');
   });
@@ -218,15 +200,11 @@ describe('extension/features/subflow-graph', () => {
     ]);
     const svg = buildSubflowGraphSvg(document, graph);
     document.body.appendChild(svg);
-    // Three node rectangles (one per flow).
     expect(svg.querySelectorAll('rect')).toHaveLength(3);
-    // Two cubic-Bezier edges: A→B and B→C. Filter to direct children of
-    // <svg> only so we don't pick up arrowhead paths inside <marker> defs.
     const directChildPaths = Array.from(svg.children).filter(
       (n): n is SVGPathElement => n.tagName.toLowerCase() === 'path',
     );
     expect(directChildPaths).toHaveLength(2);
-    // And those paths use the cubic-bezier C command.
     expect(directChildPaths.every((p) => /C/.test(p.getAttribute('d') ?? ''))).toBe(true);
   });
 
@@ -239,13 +217,10 @@ describe('extension/features/subflow-graph', () => {
     const svg = buildSubflowGraphSvg(document, graph);
     const rects = Array.from(svg.querySelectorAll('rect'));
     expect(rects.every((r) => r.style.stroke === 'var(--sfdt-color-error)')).toBe(true);
-    // Filter to direct-child edge paths so marker arrowhead paths don't
-    // pollute the count.
     const directChildPaths = Array.from(svg.children).filter(
       (n): n is SVGPathElement => n.tagName.toLowerCase() === 'path',
     );
     const cycleEdges = directChildPaths.filter((p) => p.style.stroke === 'var(--sfdt-color-error)');
-    // A→B and B→A — both should be in the cycle and stroked red.
     expect(cycleEdges).toHaveLength(2);
   });
 
@@ -330,7 +305,6 @@ describe('extension/features/flow-deploy', () => {
     const feature = createFlowDeployFeature({ win });
     await feature.onActivate?.();
     expect(document.querySelector('.sfdt-toast')?.textContent).toMatch(/Flow Builder canvas/);
-    // No deploy modal should have been rendered.
     expect(document.body.querySelector('button')).toBeNull();
   });
 
@@ -357,7 +331,6 @@ describe('extension/features/flow-deploy', () => {
 
     const cancel = Array.from(document.querySelectorAll('button')).find((b) => b.textContent === 'Cancel')!;
     cancel.click();
-    // The overlay (and its buttons) are removed on Cancel.
     expect(Array.from(document.querySelectorAll('button')).some((b) => b.textContent === 'Deploy')).toBe(false);
   });
 });

@@ -39,7 +39,7 @@ export async function runApexTestsJson(config, options) {
     throw new Error(`--json is not supported with ${unsupported.join(', ')}: it returns the result of the Apex test runner only.`);
   }
   const org = options.org || process.env.SFDT_TARGET_ORG || config.defaultOrg || null;
-  // The clock of a file system can lag a few milliseconds behind Date.now().
+  // GUARD(test: test/lib/apex-test-run.test.js::accepts result files a few milliseconds older than the start): file system clocks lag behind Date.now
   const since = Date.now() - 50;
   const run = await runScriptCaptured('core/enhanced-test-runner.sh', config, {
     env: apexTestEnv({ classNames: options.classNames, org: options.org }),
@@ -59,8 +59,7 @@ export async function runApexTestsJson(config, options) {
     failed: read.failed,
     skipped: read.skipped,
     failures: read.failures,
-    // The coverage of the run is known only when it was one batch: each batch
-    // reports its own classes. Org-wide coverage is the org's number.
+    // GUARD(test: test/lib/apex-test-run.test.js::does not report org-wide coverage as the coverage of the run): a batch's coverage is not the run's coverage
     coverage: { testRun: read.testRunCoverage, orgWide: read.orgWideCoverage },
   };
   const fail = (message) => {

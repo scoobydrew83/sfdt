@@ -1,17 +1,3 @@
-// Phase 5 — thin Workspace tools over three bridge kinds the contract defines
-// but nothing surfaced: drift / scan / compare. Each builds a minimal input UI,
-// calls `bridge.call({ kind, ... })`, and renders the result (modelled on
-// org-health.ts, including the BRIDGE_OFFLINE / BRIDGE_UNAUTHORIZED hint).
-// The contract's fourth kind, `quality`, is surfaced by features/flow-quality.ts
-// instead (it runs the flow-core rulebook Direct in-browser, no bridge needed).
-//
-// These are dev-only: they need `sfdt ui` running to answer the bridge, exactly
-// like flow-deploy. All the kinds are implemented server-side
-// (src/lib/bridge/routes.js): `scan`/`compare` run live inventory diffs and
-// `drift` returns (or refreshes) the drift snapshot. The generic JSON view
-// shows each payload as-is; a missing kind would surface the bridge's own
-// NOT_IMPLEMENTED message + hint.
-
 import { detectContext, CONTEXTS } from '../lib/context-detector.js';
 import type { Feature } from '../lib/feature-registry.js';
 import {
@@ -60,10 +46,6 @@ export function bridgeErrorHint(response: Extract<SfdtResponse, { ok: false }>):
   }
 }
 
-// ---------------------------------------------------------------------------
-// Generic bridge-tool shell
-// ---------------------------------------------------------------------------
-
 export interface BridgeToolOptions {
   doc?: Document;
   win?: Window;
@@ -110,9 +92,7 @@ function createBridgeToolFeature(spec: ToolSpec, options: BridgeToolOptions): Fe
   function renderError(results: HTMLElement, status: HTMLSpanElement, message: unknown): void {
     results.appendChild(renderSfError(message, { doc }));
     status.textContent = 'Failed';
-    // The single failure sink for runOnce — every early return routes through
-    // here, so one call covers a bad request, a !ok bridge reply, and a throw.
-    // The activity log wants a string; the panel wants the error itself.
+    // GUARD(test: extension/test/setup-feature-guards.test.ts::bridge tools keep the org text apart from our advice): the org text and our advice would become one line
     void recordActivity({
       featureId: spec.id,
       action: spec.name,
@@ -211,10 +191,6 @@ function createBridgeToolFeature(spec: ToolSpec, options: BridgeToolOptions): Fe
   };
 }
 
-// ---------------------------------------------------------------------------
-// Small shared input builders
-// ---------------------------------------------------------------------------
-
 function textInput(doc: Document, placeholder: string): HTMLInputElement {
   const input = doc.createElement('input');
   input.type = 'text';
@@ -223,10 +199,6 @@ function textInput(doc: Document, placeholder: string): HTMLInputElement {
   input.classList.add('sfdt-search');
   return input;
 }
-
-// ---------------------------------------------------------------------------
-// The four features
-// ---------------------------------------------------------------------------
 
 export function createDriftFeature(options: BridgeToolOptions = {}): Feature {
   return createBridgeToolFeature(
@@ -249,7 +221,7 @@ export function createDriftFeature(options: BridgeToolOptions = {}): Feature {
         return async () => {
           const component = input.value.trim();
           if (!component) throw new Error('Enter a component to check for drift.');
-          // Unchecked → return the latest snapshot; checked → run drift live first.
+          // GUARD(test: extension/test/bridge-tools.test.ts::calls the bridge with the entered component and renders the result): an old snapshot would be read when a live run is asked
           return { kind: 'drift', component, refresh: cb.checked };
         };
       },

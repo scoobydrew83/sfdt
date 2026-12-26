@@ -30,8 +30,6 @@ const FIXTURES = path.join(ROOT, 'test', 'fixtures', 'sf-2.161.16');
 const hasJq = spawnSync('bash', ['-c', 'command -v jq'], { encoding: 'utf8' }).status === 0;
 const suite = hasJq ? describe : describe.skip;
 
-// The installed CLI prints a line on stderr on every call, --json included. CAPTURED from the
-// installed CLI: `sf config list --json 2>stderr-update-warning.txt` (no org involved).
 const UPDATE_WARNING = fs.readFileSync(path.join(FIXTURES, 'stderr-update-warning.txt'), 'utf8').trimEnd();
 
 const FAKE_SF = `#!/usr/bin/env bash
@@ -92,17 +90,12 @@ suite('drift.sh reads the retrieve preview result', () => {
     const data = snapshot().data;
     expect(data.status).toBe('drift');
     const byName = Object.fromEntries(data.components.map((c) => [c.name, c.drift]));
-    // Changed in the org, and a local file backs it.
     expect(byName.ExampleService).toBe('Modified');
-    // In the org only: no local file backs it.
     expect(byName['Account.Example_Field__c']).toBe('Added');
-    // Deleted in the org, still in local source.
     expect(byName.Example_Flow).toBe('Deleted');
-    // Changed on both sides.
     expect(byName['Account-Account Layout']).toBe('Modified');
     expect(data.components).toHaveLength(4);
 
-    // The GUI page reads the same components from the SFDT_LOG markers.
     expect(res.stdout).toContain('SFDT_LOG:component:ExampleService:Unknown:Modified');
     expect(res.stdout).toContain('SFDT_LOG:component:Account.Example_Field__c:Unknown:Added');
     expect(res.stdout).toContain('SFDT_LOG:component:Example_Flow:Unknown:Deleted');
@@ -174,7 +167,6 @@ suite('drift.sh reads the retrieve preview result', () => {
       result: { files: [{ state: 'Changed', fullName: 'ExampleService', type: 'ApexClass' }] },
       warnings: [],
     })));
-    // One array missing is enough.
     expectUnknown(run(writeResult('partial.json', { status: 0, result: { toRetrieve: [], toDelete: [], ignored: [] }, warnings: [] })));
   });
 
@@ -185,9 +177,6 @@ suite('drift.sh reads the retrieve preview result', () => {
     expectUnknown(run(writeResult('nostatus.json', { result: arrays, warnings: [] })));
   });
 
-  // CAPTURED from a Developer Edition scratch org at API 68.0 with the installed CLI, then
-  // scrubbed (project-retrieve-preview-real.json). Real `ignored` entries for components that
-  // exist only in the org carry `operation` and no `path`.
   const REAL = JSON.parse(fs.readFileSync(path.join(FIXTURES, 'project-retrieve-preview-real.json'), 'utf8'));
   const withResult = (name, result) =>
     writeResult(name, { ...REAL, result: { ignored: [], toDeploy: [], toRetrieve: [], toDelete: [], conflicts: [], ...result } });

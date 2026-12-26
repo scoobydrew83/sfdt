@@ -44,7 +44,7 @@ export function registerAgentTestCommand(program) {
         const config = await loadConfig();
         const projectRoot = config._projectRoot;
         const org = options.org || config.defaultOrg;
-        // Validate every option before anything runs (each throws on garbage).
+        // GUARD(test: test/commands/agent-test.test.js::rejects a bad --wait before announcing the run): bad options must be rejected before the run is announced
         buildAgentTestArgs(options, org);
         const threshold = parseThreshold(options.threshold);
         const reruns = parseCount(options.reruns, '--reruns', MAX_RERUNS);
@@ -53,15 +53,13 @@ export function registerAgentTestCommand(program) {
 
         print.header(`Agentforce agent test "${options.spec}" → ${org}`);
 
-        // What sf returned for each test case, per run, for --json.
         const testCases = new Map();
         const keepTestCases = (stdout) => {
           const result = parseAgentTestResult(stdout || '');
           if (Array.isArray(result?.testCases)) testCases.set(result.runId ?? null, result.testCases);
         };
 
-        // Run `sf <argv>`, echo its output, and hand back stdout. A non-zero exit
-        // is not thrown: a failing eval can still print its JSON on stdout.
+        // GUARD(test: test/commands/agent-test.test.js::U082: a non-zero sf exit code fails the gate): a non-zero sf exit still carries gradable JSON
         const exec = async (argv) => {
           print.info(`Running: sf ${argv.join(' ')}`);
           try {
@@ -127,7 +125,6 @@ export function registerAgentTestCommand(program) {
           process.exitCode = gate.error ? resolveExitCode(gate.error) : 1;
         }
 
-        // Index the run in history (best-effort).
         await recordRun(config.logDir ?? path.join(projectRoot, 'logs'), {
           type: 'agent-test',
           org,
@@ -156,7 +153,6 @@ export function registerAgentTestCommand(program) {
           notes,
         });
 
-        // Optional notification.
         if (options.notify) {
           if (notificationsConfigured(config)) {
             const ctx = {
@@ -173,7 +169,6 @@ export function registerAgentTestCommand(program) {
           }
         }
 
-        // Optional PR decoration.
         if (options.prComment) {
           const res = await postHostComment(summary.markdown, { cwd: projectRoot });
           if (res.ok) print.info('Posted agent-test result to PR.');
@@ -188,7 +183,7 @@ export function registerAgentTestCommand(program) {
           return;
         }
         const { gate, org, testCases } = await withConsoleOnStderr(run);
-        // `error` is the raw process error and `cases` sfdt's reading of `testCases`.
+        // GUARD(test: test/commands/agent-test.test.js::--json envelope omits the raw process error and the internal cases): raw process error must stay out of the --json envelope
         const { error: _error, cases: _cases, message, ...verdict } = gate;
         const data = { spec: options.spec, org, ...verdict, message, testCases };
         if (gate.passed) emitJson(data);

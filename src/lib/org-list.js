@@ -30,7 +30,7 @@ export async function listOrgs({ cwd } = {}) {
     throw new Error(`sf org list failed: ${reason}`);
   }
 
-  // One org is listed in several groups (a Dev Hub also under nonScratchOrgs).
+  // GUARD(test: test/lib/org-list.test.js::keeps what an earlier group said about an org that is listed again): an org is listed in several groups that each know a part
   const byUsername = new Map();
   for (const [group, rows] of Object.entries(parsed.result)) {
     if (!Array.isArray(rows)) continue;

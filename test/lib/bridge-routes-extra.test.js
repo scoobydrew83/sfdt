@@ -100,7 +100,6 @@ const ROOTED_CONFIG = {
   defaultOrg: 'dev',
   features: {},
 };
-// No _projectRoot and no _configDir → resolveProjectRoot returns null.
 const ROOTLESS_CONFIG = { projectName: 'Test', defaultOrg: 'dev', features: {} };
 
 const post = (app, body) =>
@@ -129,7 +128,6 @@ beforeEach(() => {
   diffInventoriesSpy.mockReturnValue([]);
 });
 
-// deploy and rollback carry the browser org's id; a placeholder in its shape.
 const ORG_ID = '00D000000000001AAA';
 
 describe('POST /api/bridge/exchange — deploy dispatch', () => {
@@ -337,7 +335,7 @@ describe('POST /api/bridge/exchange — scan / compare / drift dispatch', () => 
   });
 
   it('drift reports unavailable when there is no snapshot', async () => {
-    pathExistsSpy.mockImplementation(async (p) => isTokenPath(p)); // drift file absent
+    pathExistsSpy.mockImplementation(async (p) => isTokenPath(p));
     const res = await post(app, { requestId: 'dr2', kind: 'drift', component: 'AnyComponent' });
     expect(res.status).toBe(200);
     expect(res.body.data.available).toBe(false);
@@ -385,7 +383,7 @@ describe('POST /api/bridge/exchange — ai dispatch', () => {
     runAiPromptSpy.mockRejectedValue(new Error('claude crashed'));
     const aiApp = createGuiApp(AI_CONFIG, VERSION, PORT);
     const res = await post(aiApp, { requestId: 'ai4', kind: 'ai', prompt: 'why?' });
-    expect(res.status).toBe(200); // handler catches and returns an error response
+    expect(res.status).toBe(200);
     expect(res.body.ok).toBe(false);
     expect(res.body.code).toBe('INTERNAL_ERROR');
     expect(res.body.error).toMatch(/claude crashed/);
@@ -431,9 +429,18 @@ describe('POST /api/bridge/exchange — org-health edge cases', () => {
     expect(res.body.error).toMatch(/no project root/i);
   });
 
+  it('reads snapshots from a configured logDir', async () => {
+    const custom = createGuiApp({ ...ROOTED_CONFIG, logDir: '/custom/logs' }, VERSION, PORT);
+    try {
+      pathExistsSpy.mockImplementation(async (p) => isTokenPath(p) || p === '/custom/logs/audit-latest.json');
+      const res = await post(custom, { requestId: 'oh3', kind: 'org-health' });
+      expect(res.body.data.audit).not.toBeNull();
+    } finally {
+      await custom.cleanup?.();
+    }
+  });
+
   it('returns null snapshots when a snapshot read throws (readSnapshot swallows)', async () => {
-    // Snapshot files appear to exist, but readJson rejects → each readSnapshot
-    // hits its catch and returns null.
     pathExistsSpy.mockImplementation(
       async (p) => isTokenPath(p) || /(audit|monitor)-latest\.json$/.test(p),
     );

@@ -85,7 +85,6 @@ describe('COMMAND_GROUPS', () => {
   it('covers the feature-flags family', () => {
     expect(findCommand('feature-flags-list')?.args).toEqual(['feature-flags', 'list']);
     expect(findCommand('feature-flags-clear')?.args).toEqual(['feature-flags', 'clear']);
-    // disable/enable need a <featureId> the user appends in the terminal.
     expect(findCommand('feature-flags-disable')?.argsIncomplete).toBe(true);
     expect(findCommand('feature-flags-enable')?.argsIncomplete).toBe(true);
   });
@@ -114,12 +113,9 @@ describe('COMMAND_GROUPS', () => {
   });
 
   it('marks commands whose CLI takes no --org flag as noOrg', () => {
-    // These CLI commands reject --org with "unknown option" (exit 1), so the
-    // extension must not inject the configured sfdt.defaultOrg.
     for (const id of ['doctor', 'init', 'feature-flags-list', 'feature-flags-clear']) {
       expect(findCommand(id)?.noOrg, `${id} should be noOrg`).toBe(true);
     }
-    // Org-scoped commands must keep --org injection.
     for (const id of ['audit', 'monitor-limits', 'deploy', 'notify-monitor', 'ci-init-github-monitor']) {
       expect(findCommand(id)?.noOrg, `${id} should keep --org injection`).toBeUndefined();
     }

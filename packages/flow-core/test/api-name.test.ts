@@ -48,8 +48,6 @@ describe('flow-core/api-name', () => {
     it('camelCase: prefix + camelCased label', async () => {
       const lib = new ApiNameLibrary();
       await lib.load();
-      // For Get Records, camelCase prefix is "get"; label normalises to ActiveAccounts;
-      // final is "getActiveAccounts" — but our implementation concatenates "get" + "activeAccounts"
       expect(lib.expand('active accounts', 'Get Records', 'camelCase')).toBe('getactiveAccounts');
     });
 
@@ -145,7 +143,7 @@ describe('flow-core/api-name', () => {
       await lib.load();
       const all = lib.getAll();
       expect(all.length).toBeGreaterThan(0);
-      all.length = 0; // mutate the returned copy
+      all.length = 0;
       expect(lib.getAll().length).toBeGreaterThan(0);
     });
 

@@ -29,7 +29,6 @@ describe('Manifests add-component type picker', () => {
   it('U014: offers the types the server resolved from the registry for the local source', async () => {
     render(<AddComponentForm existingComponents={[]} onAddBatch={vi.fn()} />);
     await waitFor(() => expect(optionValues()).toEqual(['ApexClass', 'CompactLayout', 'ListView']));
-    // ListView was not in the page's hard-coded list.
     await waitFor(() => expect(api.discoverComponents).toHaveBeenCalledWith('ApexClass', []));
     expect(await screen.findByText('Alpha')).toBeInTheDocument();
   });

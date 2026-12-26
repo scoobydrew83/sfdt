@@ -1,6 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-// Mock execa and flow quality
 vi.mock('execa', () => ({
   execa: vi.fn(),
 }));
@@ -77,7 +76,6 @@ describe('Flow Analyzer', () => {
 
   describe('runFlowScan', () => {
     it('fetches active versions in parallel and compiles reports', async () => {
-      // 1. Mock listFlowDefinitions response
       execa.mockResolvedValueOnce({
         stdout: JSON.stringify({
           result: {
@@ -86,7 +84,6 @@ describe('Flow Analyzer', () => {
         }),
       });
 
-      // 2. Mock fetchActiveVersion response
       execa.mockResolvedValueOnce({
         stdout: JSON.stringify({
           result: {
@@ -103,7 +100,6 @@ describe('Flow Analyzer', () => {
     });
 
     it('handles query or fetch errors by adding them to errors list', async () => {
-      // 1. Mock listFlowDefinitions response
       execa.mockResolvedValueOnce({
         stdout: JSON.stringify({
           result: {
@@ -112,7 +108,6 @@ describe('Flow Analyzer', () => {
         }),
       });
 
-      // 2. Mock fetchActiveVersion response to throw error
       execa.mockRejectedValueOnce(new Error('Tooling API query failed'));
 
       const scan = await runFlowScan(org, '62.0');
@@ -319,7 +314,6 @@ describe('Flow Analyzer', () => {
           message: 'The active version came back without metadata',
         },
       ]);
-      // Its paths were not read, so the group does not count as fully ordered.
       expect(result.flaggedGroups).toBe(1);
       expect(result.groups[0].flows[0]).toMatchObject({ orderIssue: 'pathsUnread', scheduledPaths: null });
     });
@@ -367,7 +361,6 @@ describe('Flow Analyzer', () => {
         expect(result.groups.map((g) => [g.objectApiName, g.flagged, g.flows.map((f) => f.flowId)])).toEqual([
           ['ns__Invoice__c', true, ['A', 'B', 'M']],
         ]);
-        // The org does not name the object: say so rather than guess from the label.
         answer({
           defs: readOrder.map((n) => ({ Id: `300${n}`, DeveloperName: n, ActiveVersionId: `301${n}` })),
           versions,
@@ -474,7 +467,6 @@ describe('Flow Analyzer', () => {
 
       const graph = await runFlowGraph(org);
 
-      // Backslash escaped first (\\), then quote (\"): A\\B\"C
       expect(graph.mermaid).toContain('Flow_Risky["A\\\\B\\"C"]');
     });
 

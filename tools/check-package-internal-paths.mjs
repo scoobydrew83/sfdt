@@ -28,16 +28,12 @@ import { glob } from 'glob';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const violations = [];
 
-// `projectRoot` unanchored, so this catches both `config._projectRoot` and the
-// bare `projectRoot` local that docs/DEVELOPMENT.md also lists as WRONG. Requiring the
-// leading underscore silently missed the bare form.
+// GUARD(test: test/repo-tools-guards.test.js::check-package-internal-paths sees a bare projectRoot, and past the brackets of): the bare projectRoot is as wrong as config._projectRoot
 const CWD_LIKE = /(projectRoot|process\.cwd\(\))/;
 const PACKAGE_INTERNAL_LITERAL = /['"](scripts\/|src\/templates\/|gui\/dist|templates\/)/;
 const CALL_START = /path\.(?:join|resolve)\(/g;
 
-// path.resolve(process.cwd(), ...) nests parens inside the args, so a plain
-// [^()]* capture group can't see past `cwd(`. Scan for the matching close
-// paren by depth instead of trying to express it in one regex.
+// GUARD(test: test/repo-tools-guards.test.js::check-package-internal-paths sees a bare projectRoot, and past the brackets of): process.cwd() closes a bracket inside the call
 function extractCalls(text) {
   const calls = [];
   let m;

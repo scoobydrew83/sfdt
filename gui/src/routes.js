@@ -1,9 +1,4 @@
-// GUI page registry — the single source of truth for page ids, labels, and
-// nav grouping. Consumed by App.jsx (nav groups, breadcrumb labels, page
-// routing) AND tools/generate-catalogs.mjs (plain JS on purpose: no JSX, no
-// component imports, so Node can import it outside Vite).
-// Adding a GUI page = one entry here + the ICONS and PAGES maps in App.jsx.
-// `pageLabel` (optional) overrides `label` in the breadcrumb only.
+// GUARD(test: test/repo-tools-guards.test.js::the dashboard page list loads in plain Node, where the catalog generator reads): tools/generate-catalogs.mjs imports this file in plain Node
 export const GUI_ROUTES = [
   { id: 'dashboard', label: 'Dashboard', group: 'Observe' },
   { id: 'drift', label: 'Drift', group: 'Observe' },

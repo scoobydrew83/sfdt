@@ -1,33 +1,3 @@
-// Salesforce's documented rule for the run order of record-triggered flows, in
-// one place. The trigger-conflict detector and the flow map both read it here.
-//
-// Sources (Salesforce):
-//
-// - Metadata API Developer Guide, Flow, `triggerOrder`: "The run order of a
-//   record-triggered flow, from 1 to 2,000." Available in API version 54.0 and
-//   later. `FlowDefinitionView.TriggerOrder` in the Object Reference is the same.
-// - Salesforce Help, "Define the Run Order of Record-Triggered Flows for an
-//   Object" (https://help.salesforce.com/s/articleView?id=sf.flow_task_trigger_run_order.htm):
-//     "Flows with the same trigger (before- or after-save) on the same object
-//      with trigger order values from 1 to 1,000 run in ascending order"
-//     "Flows without trigger order values run next and in the order of their
-//      activation dates."
-//     "Flows with trigger order values from 1,001 to 2,000 run next and in
-//      ascending order."
-//     "Multiple flows with the same trigger order value run in alphabetical
-//      order based on the flows' API names."
-//     "You can define a trigger order value only for before-save or after-save
-//      flows on an object."
-//     "You can make an after-save flow run before other after-save flows, but
-//      you can't make an after-save flow run before a before-save flow or an
-//      Apex trigger, even if the trigger order value is lower."
-//     "Ordering record-triggered flows has no direct effect on any associated
-//      scheduled or asynchronous paths."
-//
-// Those pages do not say how flows from a managed package are placed. When the
-// org returns such a flow without its definition, its order comes from
-// FlowDefinitionView, where null means no value is set.
-
 export const MIN_TRIGGER_ORDER = 1;
 /** Values up to this one run before the flows that have no value; higher ones after. */
 export const LAST_ORDER_BEFORE_UNSET = 1000;

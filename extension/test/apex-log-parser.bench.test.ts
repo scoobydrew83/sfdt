@@ -1,19 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { parseApexLog } from '../lib/apex-log/index.js';
 
-// P3-2 PR-3: the "5 MB log doesn't block the UI thread" evidence (board AC-3).
-//
-// We generate a realistic ~5 MB log at RUNTIME (never commit a 5 MB fixture) by
-// repeating a balanced execution block — methods, SOQL/DML/callouts, a limit
-// snapshot, and USER_DEBUG noise — with globally-monotonic nanos so the tree,
-// durations, and inventories all get exercised. The test asserts the pure sync
-// parse finishes well within a generous CI budget, and that collectEvents:false
-// is a real memory lever. The measured time is logged so the big-log strategy in
-// lib/apex-log/README.md is decided by measurement, not assumption.
-
-const TARGET_BYTES = 5 * 1024 * 1024; // ~5 MB
-// Generous enough to be safe on slow CI, tight enough to catch a pathological
-// (e.g. accidental O(n²)) regression. On dev hardware the parse runs ~60× under.
+const TARGET_BYTES = 5 * 1024 * 1024;
 const BUDGET_MS = 2000;
 
 /** One balanced execution block; `base` offsets nanos so they stay monotonic. */
@@ -45,7 +33,7 @@ function block(base: number): string {
 
 /** Build a ~targetBytes log by repeating the block with monotonic nanos. */
 function generateLog(targetBytes: number): { raw: string; blocks: number } {
-  const perBlock = block(0).length + 1; // +1 for the joining newline
+  const perBlock = block(0).length + 1;
   const blocks = Math.ceil(targetBytes / perBlock);
   const parts: string[] = [
     '64.0 APEX_CODE,FINEST;APEX_PROFILING,INFO;CALLOUT,INFO;DB,INFO;SYSTEM,FINE',
@@ -68,18 +56,16 @@ describe('extension/lib/apex-log 5MB benchmark (P3-2 PR-3)', () => {
     );
 
     expect(parsed.truncated).toBe(false);
-    expect(parsed.tree.length).toBe(blocks); // every execution became a root
+    expect(parsed.tree.length).toBe(blocks);
     expect(elapsed).toBeLessThan(BUDGET_MS);
   });
 
   it('collectEvents:false is a real memory lever (drops the flat events[])', () => {
-    const withEvents = parseApexLog(raw); // default collectEvents:true
+    const withEvents = parseApexLog(raw);
     const withoutEvents = parseApexLog(raw, { collectEvents: false });
 
     expect(withoutEvents.events).toHaveLength(0);
-    // Non-trivial event count without the flag — the memory it saves is real.
     expect(withEvents.events.length).toBeGreaterThan(blocks * 10);
-    // The structural result (tree + inventories) is identical either way.
     expect(withoutEvents.tree.length).toBe(withEvents.tree.length);
     expect(withoutEvents.soql.length).toBe(withEvents.soql.length);
   });

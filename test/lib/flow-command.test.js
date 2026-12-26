@@ -8,7 +8,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { Command } from 'commander';
 
-// ─── Mock fs-extra so writeJson doesn't actually hit disk. ────────────────
 vi.mock('fs-extra', () => ({
   default: {
     ensureDir: vi.fn().mockResolvedValue(undefined),
@@ -16,8 +15,6 @@ vi.mock('fs-extra', () => ({
   },
 }));
 
-// ─── Mock execa so each `sf data query` returns a deterministic Tooling
-// API response. We dispatch on the SOQL text in the args. ─────────────────
 const execaCalls = [];
 let executor;
 
@@ -29,7 +26,6 @@ vi.mock('execa', () => ({
   }),
 }));
 
-// ─── Mock loadConfig so the flow command doesn't need a .sfdt/ on disk. ──
 vi.mock('../../src/lib/config.js', () => ({
   loadConfig: vi.fn(async () => ({
     _projectRoot: '/project',
@@ -85,7 +81,6 @@ describe('sfdt flow scan', () => {
                   Metadata: {
                     label: 'My Flow',
                     description: 'present',
-                    // Current, so the outdated-version rule stays quiet.
                     apiVersion: CURRENT_API_NUMBER,
                     processType: 'Flow',
                   },
@@ -102,7 +97,6 @@ describe('sfdt flow scan', () => {
     await program.parseAsync(['node', 'sfdt', 'flow', 'scan', '--org', 'dev']);
 
     expect(execaCalls).toHaveLength(2);
-    // The flow command writes the report to logs/flow-scan-latest.json.
     expect(vi.mocked(fs.writeJson)).toHaveBeenCalledOnce();
     const [outPath, body] = vi.mocked(fs.writeJson).mock.calls[0];
     expect(outPath).toContain('flow-scan-latest.json');

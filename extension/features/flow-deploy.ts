@@ -19,15 +19,11 @@ function describeBridgeError(response: SfdtResponse): string {
     case 'NOT_IMPLEMENTED':
       return 'That bridge action is not available on this version of sfdt — update the CLI and retry.';
     case 'BRIDGE_OFFLINE':
-      // A bridge on another major protocol version did answer; say that.
+      // GUARD(test: extension/test/bridge-org-transport.test.ts::a bridge on another major version is named as that, not as "not running"): a version mismatch would read as not running
       if (/protocol negotiation failed/i.test(response.error)) return response.error;
-      // These requests go to `sfdt ui` on localhost only (lib/sfdt-bridge.ts):
-      // the native messaging host does not run them, so it is not advice here.
       return 'sfdt is not running. Start `sfdt ui` in your Salesforce project and try again.';
     case 'ORG_MISMATCH':
     case 'ORG_UNVERIFIED':
-      // The org open in this tab is not (or could not be shown to be) the org
-      // sfdt would change. The message names both; nothing was changed.
       return response.error;
     default:
       return response.error;
@@ -42,9 +38,6 @@ export interface FlowDeployFeatureOptions {
   bridgeFactory?: OrgBoundBridgeFactory;
 }
 
-// The Flow Builder URL's `?flowId=` is a Salesforce Id, but the deploy
-// command (`sf project deploy start --metadata Flow:<name>`) needs the
-// developer name — Tooling API round-trip is required to bridge them.
 async function resolveFlowApiName(api: SalesforceApiClient, flowId: string): Promise<string> {
   const record = (await api.getFlowMetadata(flowId)) as {
     Definition?: { DeveloperName?: string };
@@ -69,8 +62,6 @@ export function createFlowDeployFeature(options: FlowDeployFeatureOptions = {}):
   const doc = options.doc ?? document;
   const win = options.win ?? window;
   const api = options.api ?? getSalesforceApi();
-  // Every request goes out with the id of the org this tab is signed in to;
-  // the bridge refuses when its target org is another org (lib/bridge-org.ts).
   const orgBound = { api, bridgeFactory: options.bridgeFactory };
 
   return {
@@ -92,7 +83,6 @@ export function createFlowDeployFeature(options: FlowDeployFeatureOptions = {}):
       }
 
       showDeployModal(doc, async (action) => {
-        // Both deploy and rollback need the Flow's developer name, not the URL Id.
         showToast('Resolving Flow metadata…', { doc });
         let flowApiName: string;
         try {
@@ -103,7 +93,6 @@ export function createFlowDeployFeature(options: FlowDeployFeatureOptions = {}):
         }
 
         if (action === 'rollback') {
-          // Rollback = deactivate the active version (Tooling PATCH, toVersion=0).
           showToast(`Rolling back ${flowApiName}…`, { doc });
           const response = await callForBrowserOrg({ kind: 'rollback', flowApiName, flowId, toVersion: 0 }, orgBound);
           if (response.ok) {

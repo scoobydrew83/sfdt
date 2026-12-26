@@ -16,17 +16,11 @@ import { buildManifest } from '../../src/lib/package-xml.js';
 
 const readFixture = (name) =>
   JSON.parse(fs.readFileSync(new URL(`../fixtures/sf-2.161.16/${name}`, import.meta.url), 'utf8'));
-// Flags of `sf project retrieve start`, captured from Salesforce CLI 2.161.16 (`sf commands --json`).
 const RETRIEVE_FLAGS = readFixture('command-flags-typed.json').find((c) => c.id === 'project:retrieve:start').flags;
-// `sf project retrieve start --output-dir <dir> --json` from a real org, scrubbed: the keys of a result.
 const WRITTEN = readFixture('project-retrieve-start-output-dir-real.json');
-// Real captures, scrubbed: the errors a batch of a backup ended with.
 const TRACKING_STORE_ERROR = readFixture('project-retrieve-start-tracking-store-error-real.json');
 const REGISTRY_ERROR = readFixture('project-retrieve-start-registry-error-real.json');
-// Real capture, scrubbed: what the org answers for a member it does not have.
 const [NOT_FOUND] = readFixture('project-retrieve-start-one-missing-member-real.json').result.files;
-// A real capture, reduced: one request for a whole inventory (1104 components, 4062 files) that
-// succeeded, with three members the org listed and did not return.
 const WHOLE_INVENTORY = readFixture('project-retrieve-start-full-manifest-summary-real.json');
 
 const cliFailure = (envelope) =>
@@ -169,19 +163,15 @@ describe('completeAccessFiles', () => {
       '--output-dir', path.join(options.cwd, 'backup', ACCESS_STAGING_DIR),
       '--json',
     ]);
-    // Only flags the installed command has, and --manifest cannot be combined with --metadata there.
     for (const name of args.filter((a) => a.startsWith('--'))) expect(Object.keys(RETRIEVE_FLAGS)).toContain(name.slice(2));
     expect(RETRIEVE_FLAGS.manifest.exclusive).toEqual(['metadata', 'source-dir']);
     expect(ACCESS_STAGING_DIR.startsWith('.')).toBe(false);
-    // Not in the project: the Salesforce CLI would record everything as retrieved there.
     expect(path.relative(dir, options.cwd).startsWith('..')).toBe(true);
     expect(projectFile.packageDirectories).toHaveLength(1);
     expect(fs.existsSync(options.cwd)).toBe(false);
-    // At least the Salesforce CLI's own patience for one big retrieve.
     expect(options.timeout).toBe(30 * 60 * 1000);
     expect(membersOf(manifests[0]).sort()).toEqual([...CONFIRMED].sort());
     expect(manifests[0]).toContain('<version>68.0</version>');
-    // The manifest is not written into the backup, nor into the project.
     expect(path.relative(dir, flag(args, '--manifest')).startsWith('..')).toBe(true);
   });
 
@@ -200,10 +190,8 @@ describe('completeAccessFiles', () => {
     for (const member of result.complete) {
       expect(read(fileOf(member))).toBe(`${member}: from the request for the whole inventory`);
     }
-    // The other components keep the file their batch wrote.
     expect(read(path.join('classes', 'A.cls'))).toBe('class A from its batch');
     expect(read(path.join('classes', 'B.cls'))).toBe('class B from its batch');
-    // Neither the folder of the request nor its manifest is left.
     expect(fs.readdirSync(outputDir).sort()).toEqual(['classes', 'permissionsets', 'profiles']);
     expect(fs.existsSync(flag(execa.mock.calls[0][1], '--manifest'))).toBe(false);
     expect(fs.existsSync(path.dirname(flag(execa.mock.calls[0][1], '--manifest')))).toBe(false);
@@ -245,7 +233,6 @@ describe('completeAccessFiles', () => {
 
     expect(result).toEqual({ complete: ['Profile:Admin', 'PermissionSet:Sales'], problems: [] });
     expect(fs.existsSync(path.join(outputDir, fileOf('Profile:Standard')))).toBe(false);
-    // It is still named in the request: the other files describe access to it.
     expect(membersOf(manifests[0])).toContain('Profile:Standard');
   });
 
@@ -264,14 +251,12 @@ describe('completeAccessFiles', () => {
 
     it('U115: the request fails as a whole', async () => {
       execa.mockImplementation(async (_bin, args) => {
-        // It had written a file before it failed.
         write(path.join(flag(args, '--output-dir'), fileOf('Profile:Admin')), 'half a request');
         throw cliFailure({ ...TRACKING_STORE_ERROR, outputDir: flag(args, '--output-dir') });
       });
 
       const result = await run();
 
-      // No second try: nothing was seen that a second request for everything would mend.
       expect(execa).toHaveBeenCalledTimes(1);
       expect(result.complete).toEqual([]);
       expect(result.problems).toHaveLength(1);
@@ -318,7 +303,6 @@ describe('completeAccessFiles', () => {
     });
 
     it('U115: the batches already wrote more than one retrieve returns, so the request is not made', async () => {
-      // Salesforce's Metadata Limits: 10,000 files and 600 MB uncompressed per retrieve.
       expect(ONE_RETRIEVE_LIMITS).toEqual({ files: 10_000, bytes: 629_145_600 });
 
       const tooManyFiles = await run({ limits: { files: 4, bytes: ONE_RETRIEVE_LIMITS.bytes } });
@@ -348,7 +332,6 @@ describe('completeAccessFiles', () => {
     });
 
     it('U115: one component the request does not return keeps its batch copy and is named, with the reason given for it', async () => {
-      // The real request for a whole inventory succeeded while the org did not return three members.
       expect(WHOLE_INVENTORY).toMatchObject({ status: 0, result: { success: true, status: 'Succeeded' } });
       expect(WHOLE_INVENTORY.result.failed.length).toBeGreaterThan(0);
       execa.mockImplementation(async (bin, args) => {
@@ -356,7 +339,6 @@ describe('completeAccessFiles', () => {
         const staging = flag(args, '--output-dir');
         fs.rmSync(path.join(staging, fileOf('Profile:Standard')));
         whole.result.files = whole.result.files.filter((file) => !['Standard', 'Sales'].includes(file.fullName));
-        // Standard: a Failed entry with the org's reason. Sales: not mentioned at all.
         whole.result.files.unshift({ ...NOT_FOUND, type: 'Profile', fullName: 'Standard', error: "Entity of type 'Profile' named 'Standard' cannot be found" });
         return { exitCode: 0, stdout: JSON.stringify(whole) };
       });
@@ -374,7 +356,6 @@ describe('completeAccessFiles', () => {
     });
 
     it('U115: a failure the request reports without naming a component is given as the reason for the files it did not return', async () => {
-      // The real request for a whole inventory: its Failed entries have an empty type and an empty name.
       const nameless = WHOLE_INVENTORY.result.failed;
       for (const file of nameless) expect(file).toMatchObject({ type: '', fullName: '', state: 'Failed' });
       execa.mockImplementation(async (bin, args) => {
@@ -424,7 +405,6 @@ describe('completeAccessFiles', () => {
       const linkedOutput = path.join(link, 'backup');
       execa.mockImplementation(async (bin, args) => {
         const report = JSON.parse((await wholeInventory(bin, args)).stdout);
-        // Reported by the resolved location, not by the spelling the request was given.
         report.result.files = report.result.files.map((file) => ({ ...file, filePath: fs.realpathSync(file.filePath) }));
         expect(report.result.files[0].filePath.startsWith(link)).toBe(false);
         return { exitCode: 0, stdout: JSON.stringify(report) };
@@ -444,7 +424,6 @@ describe('completeAccessFiles', () => {
     execa.mockImplementation(async (bin, args) => {
       const done = await wholeInventory(bin, args);
       const staging = flag(args, '--output-dir');
-      // Admin is reported at a link that leads to the file of Standard.
       fs.rmSync(path.join(staging, fileOf('Profile:Admin')));
       fs.symlinkSync(path.join(staging, fileOf('Profile:Standard')), path.join(staging, fileOf('Profile:Admin')));
       return done;
@@ -477,7 +456,6 @@ describe('completeAccessFiles', () => {
     });
 
     it('U115: a request that fails on such a type is made again without it, from the same org', async () => {
-      // The manifest resolver looks every type up in the registry, so the error is the one a batch gets.
       execa.mockImplementation(async (bin, args) => {
         const xml = fs.readFileSync(flag(args, '--manifest'), 'utf8');
         if (xml.includes('<name>ContentWorkspacePermission</name>')) {

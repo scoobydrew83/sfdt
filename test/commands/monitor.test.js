@@ -21,6 +21,7 @@ import { loadConfig } from '../../src/lib/config.js';
 import { getOrgId } from '../../src/lib/org-session.js';
 import { runMonitor, runBackup } from '../../src/lib/monitor-runner.js';
 import fs from 'fs-extra';
+import ora from 'ora';
 import { registerMonitorCommand } from '../../src/commands/monitor.js';
 
 function createProgram() {
@@ -84,7 +85,6 @@ describe('monitor command', () => {
   it('emits JSON to stdout AND persists the snapshot in --json mode', async () => {
     const writeSpy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
     await createProgram().parseAsync(['node', 'sfdt', 'monitor', 'all', '--json']);
-    // The snapshot must be written even in --json mode — the GUI/bridge read it.
     expect(fs.writeJson).toHaveBeenCalled();
     const out = writeSpy.mock.calls.map((c) => c[0]).join('');
     expect(JSON.parse(out)).toMatchObject({ status: 0, result: { org: 'dev-org' } });
@@ -149,7 +149,6 @@ describe('monitor backup', () => {
     await createProgram().parseAsync(['node', 'sfdt', 'monitor', 'backup', '--json']);
     expect(process.exitCode).toBe(1);
     const out = writeSpy.mock.calls.map((c) => c[0]).join('');
-    // U116: the envelope's status is the exit code, and the result is still there.
     expect(JSON.parse(out)).toEqual({
       status: 1,
       result: { id: 'backup', title: 'Metadata backup', status: 'error', summary: 'auth failed', findings: [] },
@@ -229,7 +228,6 @@ describe('G12: record growth compares with the previous snapshot', () => {
     });
     await createProgram().parseAsync(['node', 'sfdt', 'monitor', 'record-counts']);
     expect(runMonitor.mock.calls[0][2].params['record-counts'].previous).toBeUndefined();
-    // The new snapshot carries the current org's id.
     expect(fs.writeJson.mock.calls[0][1].orgId).toBe('00D000000000002AAA');
   });
 
@@ -245,5 +243,25 @@ describe('G12: record growth compares with the previous snapshot', () => {
     vi.spyOn(console, 'log').mockImplementation(() => {});
     await createProgram().parseAsync(['node', 'sfdt', 'monitor', 'apex-compile']);
     expect(runMonitor).toHaveBeenCalledWith('dev-org', mockConfig, expect.objectContaining({ checks: ['apex-compile'] }));
+  });
+});
+
+describe('monitor guards', () => {
+  beforeEach(() => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+  });
+
+  it('exits 1 when a check errored', async () => {
+    runMonitor.mockResolvedValue({ ...okSnapshot, summary: { total: 1, ok: 0, warn: 0, fail: 0, error: 1 } });
+    await createProgram().parseAsync(['node', 'sfdt', 'monitor', 'all']);
+    expect(process.exitCode).toBe(1);
+  });
+
+  it('shows why a backup failed', async () => {
+    const spinner = { start: vi.fn().mockReturnThis(), succeed: vi.fn(), warn: vi.fn(), fail: vi.fn() };
+    ora.mockReturnValueOnce(spinner);
+    runBackup.mockResolvedValue({ id: 'backup', status: 'error', summary: 'auth failed', findings: [] });
+    await createProgram().parseAsync(['node', 'sfdt', 'monitor', 'backup']);
+    expect(spinner.fail).toHaveBeenCalledWith('auth failed');
   });
 });

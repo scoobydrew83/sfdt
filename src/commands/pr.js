@@ -30,7 +30,6 @@ async function postComment(options) {
   const config = await loadConfig();
 
   let body;
-  // Snapshot types keep one comment per type; --body/--file only with --sticky-key.
   let stickyKey = options.stickyKey;
   if (options.body) {
     body = options.body;

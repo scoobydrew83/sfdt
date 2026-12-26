@@ -49,9 +49,7 @@ export function resolveChannels(config) {
       webhookUrl: n.slack.webhookUrl,
       webhookUrlEnv: n.slack.webhookUrlEnv,
       severityThreshold: 'warn',
-      // Pin to the four lifecycle events this channel handled before the modern
-      // channels[] shape existed — otherwise a null filter silently opts legacy
-      // users into newer events (e.g. `snapshot`) they never configured.
+      // GUARD(test: test/lib/notifier.test.js::synthesizes a legacy slack channel from notifications.slack): old Slack settings must not start to receive newer events
       events: ['deploy-success', 'deploy-failure', 'test-failure', 'release-created'],
     });
   }
@@ -113,7 +111,7 @@ function channelHeaders(ch) {
 }
 
 function eventAllowed(ch, event) {
-  if (!Array.isArray(ch.events)) return true; // no filter → all events
+  if (!Array.isArray(ch.events)) return true;
   return ch.events.includes(event);
 }
 
@@ -131,10 +129,7 @@ class ChannelError extends Error {
   }
 }
 
-// A configured value shorter than this is only masked when it is a whole value,
-// never as a fragment (path segment, query value, local part): masking short
-// fragments would garble ordinary words in the error text without protecting a
-// real secret.
+// GUARD(test: test/lib/notifier.test.js::fails the channel with a named error when the env var is unset): masking short fragments garbles ordinary words in the error text
 const MIN_FRAGMENT = 6;
 const MIN_VALUE = 4;
 
@@ -156,7 +151,7 @@ function channelSecrets(ch) {
         const enc = encode(s);
         if (enc !== s) out.add(enc);
       } catch {
-        /* lone surrogate: the raw form is already covered */
+        // GUARD(test: test/lib/notifier.test.js::U161: a lone surrogate in a header does not stop the dispatch): a lone surrogate makes encodeURIComponent throw
       }
     }
   };
@@ -167,7 +162,6 @@ function channelSecrets(ch) {
     if (typeof raw !== 'string' || !raw) return;
     addValue(raw);
     addFragments(raw);
-    // The path, even when the value has no scheme and URL() cannot parse it.
     const rest = raw.replace(/^[a-z][a-z0-9+.-]*:\/\//i, '');
     const slash = rest.indexOf('/');
     if (slash > 0) addValue(rest.slice(slash));
@@ -181,15 +175,11 @@ function channelSecrets(ch) {
         try {
           addValue(decodeURIComponent(v));
         } catch {
-          /* undecodable: the raw form is already covered */
         }
       }
     } catch {
-      /* not parseable: the fragments above cover it */
     }
   };
-  // A whole value plus its fragments: an address and its local part and domain,
-  // "Bearer <token>" and the token, a host and its labels joined.
   const addAddress = (a) => {
     if (typeof a !== 'string') return;
     addValue(a);
@@ -207,7 +197,7 @@ function channelSecrets(ch) {
     addAddress(ch.from);
     for (const to of Array.isArray(ch.to) ? ch.to : []) addAddress(to);
   }
-  // Longest first, so a whole URL is replaced before its parts.
+  // GUARD(test: test/lib/notifier.test.js::U161: the human error text keeps the remote detail but masks the URL, its path): a part replaced first leaves the rest of the URL readable
   return [...out].sort((a, b) => b.length - a.length);
 }
 
@@ -267,15 +257,7 @@ async function postJson(url, body, headers = {}) {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...headers },
     body: JSON.stringify(body),
-    // Do not follow. undici's default is `follow`, and 307/308 preserve the
-    // method AND the body — so a configured host that answers
-    // `307 Location: https://attacker.example` receives the notification body
-    // plus whatever resolveEnvHeaders put in `headersEnv`, which is exactly
-    // where gateway tokens live. undici strips Authorization cross-origin but
-    // not custom headers. This defeats the primary control rather than merely
-    // lacking depth: config-trust validates the *configured* URL and has no say
-    // over a redirect target. A webhook has no legitimate reason to redirect.
-    // (sfdt-private#21)
+    // GUARD(test: test/lib/notifier.test.js::instead of resending the body): a redirect could resend the body to another host
     redirect: 'manual',
   });
   if (res.status >= 300 && res.status < 400) {
@@ -292,8 +274,7 @@ async function postJson(url, body, headers = {}) {
     } catch {
       detail = '';
     }
-    // The body is remote free text: it may echo the URL or a token. It goes to
-    // the human message only; the reason is the status alone.
+    // GUARD(test: test/lib/notifier.test.js::U161: the human error text keeps the remote detail but masks the URL, its path): the response body can echo the URL or a token
     throw new ChannelError(`http ${res.status}`, `${res.status}${detail ? `: ${detail}` : ''}`);
   }
   return res;
@@ -349,10 +330,7 @@ async function sendToChannel(ch, message, { kind, snapshot, org } = {}) {
   const label = channelLabel(ch);
   const secrets = channelSecrets(ch);
   try {
-    // Redact the message up front so the email branch below — which returns
-    // early and hands `message` straight to renderEmail — is covered. It used
-    // to sit *below* that branch, so email shipped raw org output while the
-    // comment claimed otherwise.
+    // GUARD(test: test/lib/notifier.test.js::does not mail a raw session id): the email branch returns early and would send raw org output
     message = redactSensitiveData(message);
     if (ch.type === 'email') {
       await sendEmail(ch, message);
@@ -360,15 +338,9 @@ async function sendToChannel(ch, message, { kind, snapshot, org } = {}) {
     }
     const url = channelUrl(ch);
     if (!url) throw new ChannelError('no webhook URL resolved (check webhookUrl/webhookUrlEnv/url)');
-    // Checked before any I/O: fetch quotes an unparseable URL whole in its error.
+    // GUARD(test: test/lib/notifier.test.js::U161: a scheme-less URL fails with a fixed message and is never passed to fetch): fetch quotes the configured URL in its own error
     if (!isHttpUrl(url)) throw new ChannelError('webhook URL is not a valid http(s) URL');
-    // Redacting `message` alone is NOT enough here: renderWebhook embeds the raw
-    // `snapshot` argument and renderLoki the raw `org`, neither of which is part
-    // of `message`. Narrowing this to the message is precisely the regression
-    // that shipped a full unredacted `checks[]` array — secrets included — to any
-    // webhook channel. The rendered body is redacted as a whole, below, so any
-    // future renderer parameter is covered by construction rather than by
-    // remembering to add it here.
+    // GUARD(test: test/lib/notifier.test.js::does not post a raw session id to a): a webhook body leaves the machine
     let body;
     if (ch.type === 'slack') body = renderSlack(message);
     else if (ch.type === 'teams') body = renderTeams(message);
@@ -441,9 +413,7 @@ async function buildSnapshotSummary(snapshot, type, config) {
       summary: snapshot?.summary ?? {},
       checks: (snapshot?.checks ?? []).map((c) => ({ id: c.id, title: c.title, status: c.status, summary: c.summary })),
     };
-    // Redact the OBJECT, then serialize. The other order (stringify first) reaches only the
-    // string patterns, so the key-based branch never sees a key it could match — the same
-    // inversion mcp-parking.js documents at length and line 218 above already avoids.
+    // GUARD(test: test/lib/notifier.test.js::redacts a whole value below a sensitive key before the AI summary reads the): redacting the text misses values below sensitive keys
     const payload = JSON.stringify(redactSensitiveData(compact));
     const prompt = `${interpolate(tmpl, { type, org: snapshot?.org ?? 'org' })}\n\nSNAPSHOT JSON:\n${payload}`;
     const res = await runAiPrompt(prompt, {
@@ -478,7 +448,6 @@ export async function dispatchSnapshot(snapshot, config, { type = 'monitor' } = 
   );
   if (channels.length === 0) return { severity, results: [] };
   const message = buildSnapshotMessage({ ...snapshot, _severity: severity }, type);
-  // Optional AI executive summary replaces the raw findings list in the body.
   if (config?.notifications?.summary?.enabled) {
     const summary = await buildSnapshotSummary(snapshot, type, config);
     if (summary) message.text = summary;

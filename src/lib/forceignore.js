@@ -72,7 +72,7 @@ export function forceIgnoredDirectory(absDir) {
   try {
     contents = readFileSync(file, 'utf8');
   } catch {
-    // The Salesforce CLI applies no rule at all, built in or not, when it cannot read the file.
+    // GUARD(test: test/lib/forceignore.test.js::U115: a .forceignore that cannot be read excludes nothing, not even a hidden): without a readable file nothing is excluded, as in the Salesforce library
     return null;
   }
 
@@ -80,6 +80,6 @@ export function forceIgnoredDirectory(absDir) {
   if (hidden) return { reason: 'hidden', part: hidden, file, relative };
   const reserved = parts.find((part) => part.endsWith('.dup') || RESERVED_NAMES.includes(part));
   if (reserved) return { reason: 'reserved', part: reserved, file, relative };
-  // The trailing slash makes rules that only match directories apply.
+  // GUARD(test: test/lib/forceignore.test.js::U115: a rule that matches only directories applies to the directory itself): a rule that ends in a slash matches only with the trailing slash
   return ignore().add(contents).ignores(`${relative}/`) ? { reason: 'rule', file, relative } : null;
 }

@@ -9,13 +9,31 @@ const JOB = '0Af000000000001AAA';
 const MODULE = new URL('../../src/lib/deploy-run.js', import.meta.url).href;
 
 describe('G03: runDeploy with a real child process', () => {
-  // A stand-in sf: starts a job, then, watching it, prints, waits and fails.
   const SF = `#!${process.execPath}
 const w = (s) => process.stdout.write(s);
 if (process.argv.includes('--async')) w('{"status":0,"result":{"id":"${JOB}"}}');
 else w('Deploy ID: ${JOB}\\n');
 if (!process.argv.includes('--async')) setTimeout(() => { process.stderr.write('Error: rejected\\n'); w('Component Failures [1]\\n'); process.exitCode = 1; }, 900);
 `;
+  it.skipIf(process.platform === 'win32')('G03: of a very long output it keeps the end, with the result tables', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sfdt-deploy-run-'));
+    try {
+      fs.writeFileSync(path.join(dir, 'sf'), `#!${process.execPath}\nprocess.stdout.write(process.argv.includes('--async') ? '{"status":0,"result":{"id":"${JOB}"}}' : 'p'.repeat(1_200_000) + 'RESULT TABLE');\n`, { mode: 0o755 });
+      const script = `import { runDeploy } from ${JSON.stringify(MODULE)};
+        const r = await runDeploy(['project', 'deploy', 'start'], { needJobId: true, capture: true });
+        console.log('\\nKEPT ' + JSON.stringify({ length: r.stdout.length, end: r.stdout.slice(-12) }));`;
+      const child = spawn(process.execPath, ['--input-type=module', '-e', script], {
+        env: { ...process.env, PATH: `${dir}${path.delimiter}${process.env.PATH}` },
+      });
+      let out = '';
+      child.stdout.on('data', (d) => { out += d; });
+      await new Promise((resolve) => child.on('close', resolve));
+      expect(JSON.parse(out.split('\nKEPT ')[1])).toEqual({ length: 1_000_000, end: 'RESULT TABLE' });
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it.skipIf(process.platform === 'win32')('G03: shows a watched deploy\'s output while it runs, and returns its job id and failure', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sfdt-deploy-run-'));
     try {
@@ -37,7 +55,6 @@ if (!process.argv.includes('--async')) setTimeout(() => { process.stderr.write('
       });
       child.stderr.on('data', (d) => { err += d; });
       await new Promise((resolve) => child.on('close', resolve));
-      // Shown on the way, not at the end.
       expect(failureAt - idAt).toBeGreaterThan(200);
       expect(err).toContain('Error: rejected');
       expect(JSON.parse(out.split('RESULT ')[1])).toEqual({
@@ -55,6 +72,12 @@ describe('G03: deploy-run helpers', () => {
     const tty = { isTTY: true, columns: 120, getColorDepth: () => 8 };
     expect(teeEnv(tty, {})).toEqual({ CI: 'true', OCLIF_TABLE_SKIP_CI_CHECK: 'true', OCLIF_TABLE_COLUMN_OVERRIDE: '120', FORCE_COLOR: '2' });
     expect(teeEnv(tty, { NO_COLOR: '1', OCLIF_TABLE_COLUMN_OVERRIDE: '90' })).toEqual({ CI: 'true', OCLIF_TABLE_SKIP_CI_CHECK: 'true' });
+  });
+
+  it('G03: a conflict is described with both ways to resolve it, which sf leaves out of its JSON', () => {
+    const text = describeStartFailure(JSON.stringify({ status: 1, name: 'SourceConflictError', message: 'Conflicts', data: [] })).join('\n');
+    expect(text).toMatch(/project retrieve start" with --ignore-conflicts/);
+    expect(text).toMatch(/project deploy start" with --ignore-conflicts/);
   });
 
   it('G03: a start that failed is described from its JSON, or as the text it printed', () => {
@@ -75,11 +98,9 @@ describe('G03: deploy-run helpers', () => {
     const error = { name: 'ExecaError', exitCode: 1, shortMessage: 'Command failed with exit code 1: sf', message: 'Command failed with exit code 1: sf\n\nETIMEDOUT', stderr: 'INVALID_SESSION_ID' };
     expect(deployExitCode({ error, jobId: JOB, stderr: 'INVALID_SESSION_ID' }, { capture: true })).toBe(1);
     expect(deployExitCode({ error, jobId: null, stderr: 'INVALID_SESSION_ID' })).toBe(1);
-    // With sf's JSON the error is on stdout: read only when no job was started.
     const json = { json: true, stdout: '{"name":"NamedOrgNotFoundError"}', stderr: '' };
     expect(deployExitCode({ error, jobId: null, ...json })).toBe(3);
     expect(deployExitCode({ error, jobId: JOB, ...json })).toBe(1);
-    // sf's exit code 2 (a refused flag) stays 2, as before.
     expect(deployExitCode({ error: { ...error, exitCode: 2 }, jobId: null, stderr: '' })).toBe(2);
   });
 });

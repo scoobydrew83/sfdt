@@ -147,8 +147,6 @@ export function registerPackagesCommand(program) {
 
   packages
     .command('compare')
-    // Same flag names as `sfdt compare`, so the two-org convention is one thing
-    // to learn rather than two.
     .description('Compare installed package versions between two orgs')
     .option('--source <alias>', 'Source org alias')
     .option('--target <alias>', 'Target org alias (defaults to config.defaultOrg)')
@@ -197,8 +195,7 @@ export function registerPackagesCommand(program) {
       const jsonMode = !!options.json;
       try {
         const config = await loadConfig();
-        // Only flags the user actually passed are sent, so an omitted flag
-        // leaves that field alone rather than clearing it.
+        // GUARD(test: test/commands/packages.test.js::note sends only the flags that were passed): omitted flags must not clear stored fields
         const patch = {};
         if (options.url !== undefined) patch.url = options.url;
         if (options.latest !== undefined) patch.latestKnown = options.latest;

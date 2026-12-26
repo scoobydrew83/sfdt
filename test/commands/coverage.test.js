@@ -28,7 +28,6 @@ beforeEach(() => {
   resolveExitCode.mockReturnValue(1);
 });
 
-// query() is called: 1) org-wide, 2) per-class aggregate.
 function wireCoverage({ orgRows, classRows = [] }) {
   query.mockResolvedValueOnce(orgRows).mockResolvedValueOnce(classRows);
 }
@@ -70,7 +69,6 @@ describe('coverage command', () => {
     expect(out.status).toBe(0);
     expect(out.result.orgWide).toBe(82);
     expect(out.result.belowThreshold).toBe(false);
-    // shapeClassCoverage sorts worst-first.
     expect(out.result.classes[0].name).toBe('BadClass');
     expect(out.result.classes[0].pct).toBeCloseTo(0.1);
     writeSpy.mockRestore();
@@ -95,7 +93,7 @@ describe('coverage command', () => {
 
     await createProgram().parseAsync(['node', 'sfdt', 'coverage', '--threshold', '90']);
 
-    expect(process.exitCode).toBe(1); // 80 < 90
+    expect(process.exitCode).toBe(1);
   });
 
   it('does not fail when org-wide coverage is unknown (no rows)', async () => {

@@ -33,14 +33,12 @@ vi.mock('inquirer', () => ({
 }));
 
 vi.mock('../../src/lib/update-checker.js', async (importActual) => ({
-  // Keep the real (pure) isUpdateAvailable; only stub the network call.
   ...(await importActual()),
   fetchLatestVersion: vi.fn(),
 }));
 
 vi.mock('../../src/lib/install-route.js', async (importActual) => ({
   ...(await importActual()),
-  // The machine running the tests must not decide the route.
   detectInstallRoute: vi.fn(() => 'npm-global'),
 }));
 
@@ -128,7 +126,6 @@ describe('update command', () => {
   });
 
   it('does not offer a downgrade when the installed version is ahead of npm', async () => {
-    // Local/pre-release build ahead of the published version.
     fetchLatestVersion.mockResolvedValue('0.0.1');
 
     await createProgram().parseAsync(['node', 'sfdt', 'update']);

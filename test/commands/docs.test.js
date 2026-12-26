@@ -274,3 +274,12 @@ describe('docs diagram', () => {
     writeSpy.mockRestore();
   });
 });
+
+describe('docs guards', () => {
+  it('ignores docs.roleGuides when features.ai is off', async () => {
+    loadConfig.mockResolvedValue({ _projectRoot: '/project', features: { ai: false }, docs: { roleGuides: true } });
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    await createProgram().parseAsync(['node', 'sfdt', 'docs', 'generate']);
+    expect(generateDocs).toHaveBeenCalledWith(expect.any(Object), expect.objectContaining({ roles: null }));
+  });
+});

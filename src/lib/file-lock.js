@@ -39,7 +39,8 @@ export async function withFileLock(file, fn, { staleMs = 60_000, beatMs = 10_000
   await acquire(file, token, { staleMs, waitMs, pollMs });
   const beat = setInterval(() => {
     const now = new Date();
-    fs.utimes(mine, now, now).catch(() => {}); // not there any more after a takeover
+    // GUARD(test: test/lib/file-lock.test.js::G06: a heartbeat that finds its file gone does not end the process): the file is gone after a takeover; that must not crash
+    fs.utimes(mine, now, now).catch(() => {});
   }, beatMs);
   beat.unref?.();
   try {
@@ -65,12 +66,13 @@ async function moveIn(file, token) {
   const fresh = besidePath(file, token);
   try {
     await fs.mkdir(fresh, { mode: 0o700 });
-    // The folder can be gone again: a holder took it for one left behind (see `sweep`). Then the next try makes it anew.
+    // GUARD(test: test/lib/file-lock.test.js::G06: a waiter whose new lock was taken for one left behind makes it again): a holder may have swept the new folder; try again
     const gone = await fs.writeFile(path.join(fresh, token), JSON.stringify({ token, pid: process.pid, host: os.hostname() }), { mode: 0o600 })
       .then(() => null, (err) => (err.code === 'ENOENT' ? err : Promise.reject(err)));
     return gone ?? await fs.rename(fresh, file).then(() => null, (err) => err);
   } finally {
-    await fs.remove(fresh).catch(() => {}); // still there when the move did not work
+    // GUARD(test: test/lib/file-lock.test.js::G06: runs one holder at a time and removes the lock, also after an error): a waiter that gives up must leave no folder
+    await fs.remove(fresh).catch(() => {});
   }
 }
 
@@ -121,7 +123,7 @@ async function readHolders(file) {
   if (!names) return null;
   const holders = await Promise.all(names.map(async (name) => {
     const stat = await fs.lstat(path.join(file, name)).catch(() => null);
-    if (!stat) return { name, mtime: null, said: null }; // released just now
+    if (!stat) return { name, mtime: null, said: null };
     if (!stat.isFile()) return null;
     return { name, mtime: stat.mtimeMs, said: await fs.readFile(path.join(file, name), 'utf8').then(JSON.parse).catch(() => null) };
   }));
@@ -141,24 +143,25 @@ function processIsGone(holder) {
 
 async function acquire(file, token, { staleMs, waitMs, pollMs }) {
   const started = performance.now();
-  const seen = new Map(); // per holder: the time of its file when that last changed, and when that was noticed on our own clock
-  let stuck = null; // why an old lock could not be removed
+  // GUARD(test: test/lib/file-lock.test.js::G06: takes over a lock of another machine, or an unreadable one, that nobody): a clock that is off must not block for ever
+  const seen = new Map();
+  let stuck = null;
   for (;;) {
     const inTheWay = await moveIn(file, token);
     if (!inTheWay) return;
     const holders = await readHolders(file);
-    // Every way round this loop passes the limit here and the pause at its end.
+    // GUARD(test: test/lib/file-lock.test.js::G06: a lock that is a link to nothing ends the wait at its limit, with pauses): without the pause a blocked wait spins the CPU
     if (performance.now() - started > waitMs) throw new Error(await whyNotFree(file, holders, stuck, inTheWay));
     stuck = null;
     for (const { name, mtime, said } of holders ?? []) {
-      if (mtime === null) continue; // released just now
+      if (mtime === null) continue;
       const now = performance.now();
       if (seen.get(name)?.mtime !== mtime) seen.set(name, { mtime, at: now });
       if (processIsGone(said) || Date.now() - mtime > staleMs || now - seen.get(name).at > staleMs) {
         stuck = (await removeHolder(file, name)) ?? stuck;
       }
     }
-    // An empty folder is nobody's lock: a holder that crashed while it let go left it.
+    // GUARD(test: test/lib/file-lock.test.js::G06: an empty lock folder blocks nobody where a rename does not replace a folder): a crashed holder can leave an empty folder
     if (holders?.length === 0) await fs.rmdir(file).catch(() => {});
     await sleep(pollMs);
   }

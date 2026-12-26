@@ -177,7 +177,6 @@ suite('--json envelopes of the script-backed commands', () => {
         destructiveManifest: null,
         ignored: [],
       });
-      // A changed file with no metadata type is an error, so no list of them is returned.
       expect(body.result).not.toHaveProperty('unmapped');
       expect(body.warnings.join(' ')).toMatch(/--destructive/);
       expect(fs.existsSync(path.join(dir, 'manifest/release/preview-package.xml'))).toBe(true);
@@ -205,7 +204,6 @@ suite('--json envelopes of the script-backed commands', () => {
             path: 'force-app/parked/classes/Two.cls',
           },
         ]);
-        // A plain deletion holds nothing back.
         expect(sfdt(['manifest', '--json', '--base', 'main', '--head', 'topic', '--name', 'plain']).body.result).toMatchObject({
           destructive: { ApexClass: ['One'] },
           notDeleted: [],
@@ -369,7 +367,6 @@ suite('--json envelopes of the script-backed commands', () => {
       expect(body.data.votes[0]).toMatchObject({ passed: 0, runs: 2 });
       expect(body.data.scorerChecks).toHaveLength(1);
       expect(body.data.testCases.length).toBeGreaterThan(0);
-      // sfdt's internal reading of the cases and the process error stay out.
       expect(body.data).not.toHaveProperty('cases');
       expect(body.data).not.toHaveProperty('error');
     }, 60_000);

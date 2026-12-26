@@ -52,9 +52,6 @@ function routeQueries(handlers) {
 
 describe('resolveParent', () => {
   it('REFUSES a profile, naming why, before any write', async () => {
-    // Salesforce does not permit direct DML on profile-owned permission
-    // entries. Refusing by name beats an opaque INSUFFICIENT_ACCESS from the
-    // org, which reads like a problem with the user's own access.
     routeQueries([[/FROM PermissionSet/, [
       { Id: '0PS9', Label: 'Admin', IsOwnedByProfile: true, Profile: { Name: 'System Administrator' } },
     ]]]);
@@ -80,10 +77,6 @@ describe('resolveParent', () => {
   });
 
   it('escapes the BACKSLASH as well as the quote, so a label cannot break out of the literal', async () => {
-    // Escaping only `'` leaves a trailing backslash escaping the closing
-    // delimiter instead — `'Ops\'` — which ends the literal early and lets the
-    // rest of the label be read as SOQL. This is a permission-GRANTING path, so
-    // it uses flow-core's escapeSoql like every other query builder here.
     let seen = '';
     vi.mocked(query).mockImplementation(async (_org, soql) => {
       seen = soql;
@@ -107,8 +100,6 @@ describe('applyPermissionChange', () => {
   });
 
   it('POSTs a new row when the parent has no grant yet', async () => {
-    // Salesforce models "no access" as the ABSENCE of a row, so three shapes
-    // are needed and picking the wrong one fails opaquely.
     routeQueries([[/FROM PermissionSet/, [PERMSET]], [/FROM FieldPermissions/, []]]);
 
     await applyPermissionChange(config, 'dev', grant());
@@ -218,7 +209,6 @@ describe('undo restores the prior grants', () => {
       parent: 'Sales Ops', fields: ['Account.Region__c'], level: 'edit', logDir,
     });
 
-    // Current state now reads back as `edit`, so undo has real work to do.
     routeQueries([
       [/FROM PermissionSet/, [PERMSET]],
       [/FROM FieldPermissions/, [{ Id: 'FP1', PermissionsRead: true, PermissionsEdit: true }]],
@@ -235,7 +225,6 @@ describe('undo restores the prior grants', () => {
   });
 
   it('is idempotent — a field already back at its recorded level is a no-op', async () => {
-    // Which is what makes a partially-applied change undo cleanly.
     routeQueries([
       [/FROM PermissionSet/, [PERMSET]],
       [/FROM FieldPermissions/, [{ Id: 'FP1', PermissionsRead: true, PermissionsEdit: false }]],
@@ -254,8 +243,6 @@ describe('undo restores the prior grants', () => {
 
 describe('applyDriftFix — the bulk fix', () => {
   it('applies ONLY what the org is missing, never revoking extras', async () => {
-    // Removing access nobody asked to remove is a different and riskier
-    // decision than granting what source already declares.
     vi.mocked(runPermissionDrift).mockResolvedValue({
       object: 'Account',
       rows: [
@@ -274,7 +261,6 @@ describe('applyDriftFix — the bulk fix', () => {
   });
 
   it('groups by level so each batch is one intended state', async () => {
-    // The repo may declare read for one field and edit for another.
     vi.mocked(runPermissionDrift).mockResolvedValue({
       object: 'Account',
       rows: [

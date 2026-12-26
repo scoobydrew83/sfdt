@@ -18,8 +18,7 @@ const pick = (obj, keys) =>
 
 const TARGET_KEYS = ['orgAlias', 'timeout', 'parallelTests', 'coverageThreshold'];
 
-// environments.json is `{ environments: { name: {...} } }`; older projects
-// may hold the map at the top level. Accept both.
+// GUARD(test: test/lib/ci-describe.test.js::G14: reads an older environments.json that holds the map at the top level): older projects hold the environment map at the top level
 function describeTargets(environmentsFile) {
   const map = environmentsFile?.environments ?? environmentsFile ?? {};
   if (typeof map !== 'object' || Array.isArray(map)) return [];
@@ -28,8 +27,7 @@ function describeTargets(environmentsFile) {
     .map(([name, v]) => ({ name, ...pick(v, TARGET_KEYS) }));
 }
 
-// The files `sfdt ci init` writes by default (see defaultOutPath in
-// src/commands/ci.js): GitHub workflows directly, other providers under .sfdt/ci/.
+// GUARD(test: test/lib/ci-describe.test.js::G14: lists the sfdt pipelines on disk and the secret names): must match defaultOutPath in src/commands/ci.js
 function pipelineFile(provider, type) {
   return provider === 'github'
     ? `.github/workflows/sfdt-${type}.yml`

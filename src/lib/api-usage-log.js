@@ -42,8 +42,8 @@ class CsvReader {
     this.cur = '';
     this.size = 0;
     this.inQuotes = false;
-    this.afterQuote = false; // the last character closed a quote, unless another quote follows
-    this.afterCr = false; // the last character was a CR that ended a row
+    this.afterQuote = false;
+    this.afterCr = false;
   }
 
   #endField() {
@@ -321,8 +321,7 @@ export async function downloadEventLogFile(orgAlias, logId, { apiVersion = defau
       const detail = Array.isArray(res.body) ? res.body[0]?.message : typeof res.body === 'string' ? res.body : res.body?.message;
       return { error: `HTTP ${res.statusCode}${detail ? `: ${String(detail).split('\n')[0]}` : ''}` };
     }
-    // A redirect (to a login page, for example) is not the log; neither is an
-    // HTML page with status 200. Say so; never read either as a CSV.
+    // GUARD(test: test/lib/api-callers.test.js::refuses a redirect or an HTML page instead of reading it as the log): a login page must not be parsed as a CSV
     if (res.statusCode >= 300) {
       return { error: `HTTP ${res.statusCode} redirect instead of the log` };
     }

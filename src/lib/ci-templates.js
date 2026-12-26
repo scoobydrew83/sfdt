@@ -2,14 +2,11 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import fs from 'fs-extra';
 
-// CI partials ship inside the package — resolve from the module location, never
-// from the user's CWD (the package-internal path rule, golden principle #8).
+// GUARD(test: test/commands/ci.test.js::finds its templates when the CWD is outside the package): a path from the CWD breaks outside the package
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PARTIALS_DIR = path.resolve(__dirname, '..', '..', 'scripts', 'ci', 'partials');
 
-// Capability lists live in ci-capabilities.js (the canonical registry);
-// re-exported here for existing consumers.
 export {
   AUTH_METHODS,
   RUNNERS,
@@ -18,20 +15,13 @@ export {
 } from './ci-capabilities.js';
 export const DOCKER_IMAGE = 'ghcr.io/scoobydrew83/sfdt:latest';
 export const NPX_CLI = 'npx --yes @sfdt/cli@latest';
-// The published composite action (GitHub only). The floating major tag tracks
-// stable releases; pinning an exact tag also pins the CLI (cli-version: auto).
 export const ACTION_REF = 'scoobydrew83/sfdt@v0';
 
-// Container jobs (GitLab, Bitbucket) on the plain node image: install the
-// runtimes Code Analyzer v5 needs before `sfdt quality` (Java 11+ for pmd, cpd
-// and sfge; Python 3.10+ for the flow engine). The quality step is advisory,
-// so a failed install is reported and the job goes on to the validation.
+// GUARD(test: test/commands/ci.test.js::deploy keeps every golden line, in order): the plain node image has no Java or Python for Code Analyzer
 export const QUALITY_RUNTIME_SETUP =
   '- apt-get update -qq && apt-get install -y -qq --no-install-recommends default-jre-headless python3 > /dev/null ' +
   '|| echo "Could not install Java and Python, so Code Analyzer engines that need them will not run"';
 
-// Comment lines substituted into each template's "required secrets" header
-// block via the {{authSecretsDoc}} placeholder. {{org}} is interpolated later.
 const AUTH_SECRETS_DOC = {
   'sfdx-url': [
     '#   SFDX_AUTH_URL        sfdx auth URL for {{org}} (sf org auth show-sfdx-auth-url; on sf CLI < 2.136 use sf org display --verbose --json)',
@@ -50,16 +40,11 @@ const AUTH_SECRETS_DOC = {
   ].join('\n'),
 };
 
-// Secret names echoed in the post-generation hint, per auth method.
 const AUTH_SECRET_NAMES = {
   'sfdx-url': 'SFDX_AUTH_URL',
   jwt: 'SFDX_CONSUMER_KEY, SFDX_JWT_SECRET_KEY, SFDX_USERNAME',
 };
 
-// Printed (and returned in the JSON envelope) when a pipeline is generated
-// with an auth method that has a known way to break on its own.
-// Whether rotation really invalidates a stored auth URL is not yet confirmed
-// against an org, so this warns and never blocks generation.
 const AUTH_WARNINGS = {
   'sfdx-url': [
     'SFDX_AUTH_URL stores a refresh token. If the connected app or external client app that issued it ' +
@@ -105,11 +90,10 @@ export const ARCHIVE_DIR = 'evidence-archive';
  */
 export function archivePipelineDir(config) {
   const root = path.resolve(config?._projectRoot ?? '.');
-  // The same folder as `sfdt audit archive` (src/commands/audit.js).
+  // GUARD(test: test/commands/ci.test.js::G06: gitlab keeps the archive in the cache also after a failed run and limits): must be the folder that sfdt audit archive writes
   const relative = path.relative(root, path.resolve(root, config?.logDir ?? 'logs'));
   const parts = relative.split(path.sep).filter(Boolean);
-  // loadConfig drops a `logDir` that leads outside the project and warns; with
-  // SFDT_ALLOW_UNSAFE_CONFIG=1, which the pipeline may run with, it is used.
+  // GUARD(test: test/commands/ci.test.js::is refused for a logDir outside the project, which no pipeline could restore or): loadConfig drops an unsafe logDir, but the pipeline may still use it
   const dropped = config?._refusedSettings?.includes('logDir');
   if (dropped || path.isAbsolute(relative) || parts.includes('..')) {
     throw new Error(
@@ -121,11 +105,6 @@ export function archivePipelineDir(config) {
   return [...parts, ARCHIVE_DIR].join('/');
 }
 
-// Opt-in PR comment on the validation result (`sfdt ci init --pr-comment`):
-// what each provider's template needs so `sfdt deploy --smart --pr-comment`
-// can post. GitHub and Azure use the job's own token; GitLab's job token can
-// only read merge request notes and Bitbucket Pipelines has none for the REST
-// API, so those two need a stored token, referenced here by name only.
 export const PR_COMMENT_WIRING = {
   github: {
     doc: [
@@ -185,8 +164,7 @@ export function injectBlock(template, name, block) {
     .split('\n')
     .map((line) => (line.trim() ? indent + line : ''))
     .join('\n');
-  // Replacement via function so `$`-sequences in the block (e.g. GitHub's
-  // `${{ secrets.X }}`) are inserted literally, never parsed as backreferences.
+  // GUARD(test: test/lib/ci-templates.test.js::inserts replacement patterns such as $& and $$ literally): a string replacement would interpret $ sequences in the block
   return template.replace(lineRe, () => indented);
 }
 

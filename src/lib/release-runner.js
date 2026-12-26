@@ -50,7 +50,6 @@ export function resolveReleaseMode(options) {
  */
 export async function runRelease(config, { releaseName, pkgTarget, mode }) {
   const projectRoot = config._projectRoot;
-  // Per-package file or global CHANGELOG.md
   const changelogFile = pkgTarget !== 'all'
     ? path.join(config.changelogDir || 'changelogs', `${pkgTarget}.md`)
     : 'CHANGELOG.md';
@@ -59,8 +58,6 @@ export async function runRelease(config, { releaseName, pkgTarget, mode }) {
 
   print.header('Generating Release Manifest');
 
-  // Generate manifests + update changelog (no commit/tag/push). At a terminal
-  // the engine asks; otherwise every question has a fixed answer or stops the run.
   const result = await generateReleaseManifest(config, {
     version: releaseName || undefined,
     packageTarget: pkgTarget,
@@ -82,7 +79,6 @@ export async function runRelease(config, { releaseName, pkgTarget, mode }) {
     version: label,
     package: pkgTarget,
     files: mode.interactive ? [] : await releaseFiles(config, label, changelogFile),
-    // Removed components kept out of destructiveChanges.xml, each with the reason.
     notDeleted: result.notDeleted ?? [],
     committed: false,
     commit: null,
@@ -105,9 +101,7 @@ export async function runRelease(config, { releaseName, pkgTarget, mode }) {
 
 /** A run that commits by itself must not sweep staged or half-done work into the release commit. */
 async function assertNoPendingChanges(projectRoot) {
-  // diff-index compares file times, not contents: without the refresh a touched
-  // but unchanged file counts as a change. The refresh reports real changes by
-  // its exit code, which diff-index then finds itself.
+  // GUARD(test: test/lib/release-noninteractive.test.js::U052: --yes does not take a touched file with the same contents for a change): diff-index compares file times, so a touched file looks changed
   await execa('git', ['update-index', '-q', '--refresh'], { cwd: projectRoot, reject: false });
   const res = await execa('git', ['diff-index', '--quiet', 'HEAD', '--'], { cwd: projectRoot, reject: false });
   if (res.exitCode === 1) {
@@ -178,21 +172,11 @@ async function offerReleaseNotes(config, pkgTarget, version) {
     ...(pkgTarget !== 'all' ? { packageName: pkgTarget } : {}),
   });
 
-  // Always pre-gather the history, for every provider. Granting the model
-  // `git log` is granting it a file write (`--output=<file>`), and what it
-  // reads here is commit text authored by whoever wrote the history.
+  // GUARD(test: test/commands/release.test.js::gives the model the git history as text and lets it only read): git log can write files (--output), so the model gets no git tool
   const gitLog = await gatherGitLog(projectRoot, { limit: 30 });
   prompt += frameProvidedContext('Git history', gitLog);
 
-  // No `Write`. This was the only site granting the model write access outside the
-  // SFDT_ALLOW_AI_WRITE-gated agent loop, and the content it reasons over is
-  // `git log` output — commit BODIES, which in a cloned repo are authored by
-  // whoever wrote the history. A body ending in instructions to write
-  // `.git/hooks/post-checkout` or a `package.json` postinstall would have been
-  // acted on with unrestricted Write at the project root. `sfdt changelog` and the
-  // GUI's release-notes route already do this same job read-only; this now matches
-  // them. Capture rather than stream, so the notes come back on stdout and THIS
-  // code writes the one file that should be written.
+  // GUARD(test: test/commands/release.test.js::gives the model the git history as text and lets it only read): commit text could instruct the model to write a git hook
   const notesResponse = await runAiPrompt(prompt, {
     config,
     allowedTools: ['Read'],
@@ -228,23 +212,20 @@ async function gitWorkflow(config, { version, pkgTarget, changelogFile, mode, ou
 
   print.header('Git Workflow');
 
-  // Stage manifest files — flat layout and subpath layout (one dir deeper)
+  // GUARD(test: test/commands/release.test.js::stages release notes and CHANGELOG in git workflow): subpath layouts keep the files one folder deeper
   await execa('git', ['add', '-f', `${manifestDir}/rl-${version}-*`], execOpts);
   await execa('git', ['add', '-f', `${manifestDir}/*/rl-${version}-*`], execOpts);
 
-  // Stage changelog if modified
   const changelogDiff = await execa('git', ['diff', '--quiet', changelogFile], execOpts);
   if (changelogDiff.exitCode !== 0) {
     await execa('git', ['add', changelogFile], execOpts);
   }
 
-  // Stage release notes if they exist
   const { notesRelPath, notesFilePath } = resolveNotesPath(config, projectRoot, pkgTarget, version);
   if (await fs.pathExists(notesFilePath)) {
     await execa('git', ['add', notesRelPath], execOpts);
   }
 
-  // Show staged files
   const status = await execa('git', ['status', '--short'], execOpts);
   const stagedFiles = (status.stdout || '').split('\n').filter((l) => /^[AM]/.test(l));
 
@@ -283,7 +264,6 @@ async function gitWorkflow(config, { version, pkgTarget, changelogFile, mode, ou
     return;
   }
 
-  // Offer deployment before push
   if (await confirm('proceedToDeploy', 'Proceed to deployment?', false)) {
     print.header('Deploying');
     await runScript('core/deployment-assistant.sh', config, { cwd: projectRoot });

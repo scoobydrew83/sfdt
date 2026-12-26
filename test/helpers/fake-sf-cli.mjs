@@ -198,7 +198,6 @@ function ok(result) {
   process.exit(0);
 }
 
-// ── Which command? The longest run of leading words that names one. ─────────
 let command = null;
 let rest = argv;
 for (let n = Math.min(4, argv.length); n > 0 && !command; n--) {
@@ -212,7 +211,6 @@ if (!command) {
   process.exit(127);
 }
 
-// ── Parse the flags the way oclif would, from the captured flag table. ──────
 const byName = new Map(Object.entries(command.flags));
 const byChar = new Map(Object.entries(command.flags).filter(([, f]) => f.char).map(([name, f]) => [f.char, name]));
 for (const [name, f] of Object.entries(command.flags)) {
@@ -257,7 +255,6 @@ for (const [name, spec] of Object.entries(command.flags)) {
   }
 }
 
-// ── Which org? Flag, then $SF_TARGET_ORG, then the project's sf config. ─────
 function findUp(start, relative) {
   for (let dir = start; ; dir = path.dirname(dir)) {
     const candidate = path.join(dir, relative);
@@ -321,7 +318,6 @@ function describeProject() {
   };
 }
 
-// `org` is what the caller named; `orgId` is the org that name stands for now.
 record({
   command: command.id,
   flags,
@@ -345,7 +341,6 @@ if (command.flags['target-org']) {
   }
 }
 
-// ── Behave. ────────────────────────────────────────────────────────────────
 const projectRoot = findUp(cwd, 'sfdx-project.json');
 const packageDirs = () =>
   JSON.parse(fs.readFileSync(path.join(projectRoot, 'sfdx-project.json'), 'utf8')).packageDirectories ?? [];
@@ -371,7 +366,6 @@ function symlinkOnPath(root, file) {
     try {
       if (fs.lstatSync(candidate).isSymbolicLink()) return candidate;
     } catch {
-      /* nothing there yet: not a link */
     }
   }
   return null;
@@ -412,7 +406,6 @@ function parseValues(text) {
       try {
         value = JSON.parse(raw);
       } catch {
-        /* not JSON: the text goes to the org as it is */
       }
     } else if (/^\s*(true|false)\s*$/i.test(raw)) {
       value = raw.trim().toLowerCase() === 'true';
@@ -443,7 +436,6 @@ function claimFailure(rule) {
   return false;
 }
 
-// Metadata types whose components are written into the file of their parent.
 const SHARED_FILES = {
   CustomLabel: { parent: 'CustomLabels', element: 'labels', fileOf: () => ['labels', 'CustomLabels.labels-meta.xml'] },
   WorkflowAlert: { parent: 'Workflow', element: 'alerts', fileOf: (object) => ['workflows', `${object}.workflow-meta.xml`] },
@@ -488,14 +480,13 @@ switch (command.id) {
   case 'org:display': {
     const move = state.afterOrgDisplay;
     if (move && move.alias === org && process.env.FAKE_SF_STATE) {
-      // Answer for the org the alias names now; from the next call on it names another.
       const { afterOrgDisplay: _done, ...rest } = state;
       fs.writeFileSync(
         process.env.FAKE_SF_STATE,
         JSON.stringify({ ...rest, aliases: { ...state.aliases, [move.alias]: move.pointTo } }),
       );
     }
-    // No isSandbox key: the real command does not return one.
+    // GUARD(test: test/integration/fake-sf-cli.test.js::does not say whether the org is a sandbox, as the real command does not): code could rely on a field the real command never returns
     ok({
       id: orgState.id,
       username: usernameOf(orgKey),
@@ -563,8 +554,7 @@ switch (command.id) {
         fail(1, { ...e, message: e.message.replace('%s', flags['output-dir']) });
       }
       dest = resolved;
-      // An --output-dir is filled through <output-dir>/main/default, which is
-      // moved up afterwards: that is the path `.forceignore` is asked about.
+      // GUARD(test: test/integration/named-org-retrieve.test.js::U116: the stand-in refuses to write through a symbolic link below the project): ignore rules and links would be judged on a different path
       staged = path.join(resolved, 'main', 'default');
     } else {
       const dirs = packageDirs();
@@ -579,7 +569,6 @@ switch (command.id) {
     const members = manifestMembers ?? flags.metadata ?? [];
     const ACCESS_TYPES = ['Profile', 'PermissionSet', 'MutingPermissionSet', 'PermissionSetGroup'];
     const inOrg = (member) => ![...(state.notInOrg ?? []), ...(state.unnamedFailures ?? [])].includes(member);
-    // What a file that describes access can say: the other components of this request.
     const describable = members.filter((member) => inOrg(member) && !ACCESS_TYPES.includes(member.split(':')[0])).sort();
     const unknownType = members.map((member) => member.split(':')[0]).find((type) => (state.unknownTypes ?? []).includes(type));
     if (unknownType) {
@@ -631,7 +620,7 @@ switch (command.id) {
         files.push({ ...missingEntry, fullName, type, error: `Entity of type '${type}' named '${fullName}' cannot be found` });
         continue;
       }
-      if (SHARED_FILES[type]) continue; // written together, below
+      if (SHARED_FILES[type]) continue;
       const relative = path.join(type, `${nameParts.join(':')}.retrieved.json`);
       const file = path.join(dest, relative);
       if (!fs.existsSync(file) && forceIgnored(path.join(staged, relative))) continue;
@@ -664,8 +653,7 @@ switch (command.id) {
       process.exit(0);
     }
     if (argv.includes('--json')) {
-      // The keys of the captured result. What the org returned (fileProperties)
-      // is the same whether or not a file was written.
+      // GUARD(test: test/integration/fake-sf-cli.test.js::U115: a retrieve into a plain directory writes the files and lists them, with): the stand-in would hide that a file was not written
       const captured = fixture(
         files.length === 0
           ? 'project-retrieve-start-hidden-output-dir-real.json'

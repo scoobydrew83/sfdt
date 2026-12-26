@@ -13,8 +13,6 @@ const FIXTURE_DIR = path.resolve(
 );
 const load = (name: string): string => readFileSync(path.join(FIXTURE_DIR, name), 'utf8');
 
-// Parse each fixture ONCE up front (allowed). The DOM assertions below never
-// re-parse — they read from these ParsedLog inputs via the analyzer.
 function fixture(name: string): { raw: string; parsed: ParsedLog } {
   const raw = load(name);
   return { raw, parsed: parseApexLog(raw) };
@@ -37,7 +35,6 @@ describe('apex-log-analyzer — render', () => {
     const text = overlay().textContent ?? '';
     expect(text).toContain('Method timings');
     expect(text).toContain('OrderProcessor.level0()');
-    // Header sort buttons exist and are real <button>s (keyboard-activatable).
     const headers = Array.from(overlay().querySelectorAll('thead button')).map((b) => b.textContent);
     expect(headers.some((h) => h?.includes('Total'))).toBe(true);
     expect(headers.some((h) => h?.includes('Self'))).toBe(true);
@@ -54,14 +51,12 @@ describe('apex-log-analyzer — render', () => {
         .filter(Boolean);
 
     const byTotal = methodNames();
-    // Sort by Count — order should be recomputed (and aria-sort moves to Count).
     const countBtn = Array.from(overlay().querySelectorAll<HTMLButtonElement>('thead button')).find(
       (b) => b.textContent?.includes('Count'),
     )!;
     countBtn.click();
     const countTh = countBtn.closest('th')!;
     expect(countTh.getAttribute('aria-sort')).toBe('descending');
-    // A re-render happened: same rows, but the active header now shows a marker.
     expect(countBtn.textContent).toContain('▼');
     expect(methodNames().length).toBe(byTotal.length);
   });
@@ -97,8 +92,6 @@ describe('apex-log-analyzer — render', () => {
     )!;
     expect(jump).toBeDefined();
     jump.click();
-    // Exactly one raw-log line carries the highlight marker after the jump, and
-    // it is the 0-based line the parser recorded.
     const highlighted = overlay().querySelectorAll('[data-sfdt-highlighted="true"]');
     expect(highlighted).toHaveLength(1);
     expect(highlighted[0]!.textContent).toBe(raw.split('\n')[soqlEntry.line]);
@@ -151,7 +144,6 @@ describe('apex-log-analyzer — flame chart', () => {
       overlay().querySelectorAll<HTMLButtonElement>('tbody button'),
     );
     expect(nameButtons.length).toBeGreaterThan(0);
-    // Table→chart: activating a method name must not throw (drives highlightKey).
     expect(() => nameButtons[0]!.click()).not.toThrow();
   });
 

@@ -39,7 +39,6 @@ const OUT_DIR = path.join(ROOT, 'generated');
 const SCHEMA_DIR = path.join(ROOT, 'schemas');
 
 const { createCli } = await import(pathToFileURL(path.join(ROOT, 'src/cli.js')));
-// Shared with `sfdt completion`, so the catalog and the completion scripts see the same tree.
 const { walkCommand } = await import(pathToFileURL(path.join(ROOT, 'src/lib/command-tree.js')));
 const { COMMAND_POLICY, MCP_INTERNAL_TOOLS } = await import(
   pathToFileURL(path.join(ROOT, 'src/lib/command-policy.js'))
@@ -68,12 +67,9 @@ async function importTs(relPath) {
   return mod;
 }
 
-// ---------------------------------------------------------------- commands
-
-// Commands whose implementation file doesn't match `src/commands/<name>.js`.
 const COMMAND_SOURCE_EXCEPTIONS = {
   'pr-description': 'src/commands/prDescription.js',
-  version: 'src/cli.js', // registered inline by createCli()
+  version: 'src/cli.js',
 };
 
 function buildCommandsCatalog(program) {
@@ -87,7 +83,7 @@ function buildCommandsCatalog(program) {
         ...rest,
         surfaces: {
           cli: true,
-          sfPlugin: true, // code-generated from this same Commander tree
+          sfPlugin: true,
           ...surfaces,
         },
         mcpTools: Object.entries(mcpTools).map(([name, { mutating }]) => ({ name, mutating })),
@@ -96,8 +92,6 @@ function buildCommandsCatalog(program) {
     }),
   };
 }
-
-// ------------------------------------------------------------------- main
 
 const program = createCli();
 
@@ -134,15 +128,11 @@ const mcpCatalog = {
     toolset: TOOL_POLICY[t.name]?.toolset ?? null,
     readOnly: t.annotations.readOnlyHint,
     destructive: t.annotations.destructiveHint,
-    // The argument that names the org it changes ('ledger': the recorded one).
     orgArg: TOOL_POLICY[t.name]?.orgArg ?? null,
     inputProperties: Object.keys(t.inputSchema?.properties ?? {}),
   })),
 };
 
-// Kind classification: the native host is a read-only fallback transport —
-// deploy/rollback/ai are bridge-only (host/src/index.js rejects them with
-// NOT_IMPLEMENTED). Mutating kinds are the org-changing subset.
 const BRIDGE_ONLY_KINDS = ['deploy', 'rollback', 'ai'];
 const MUTATING_KINDS = ['deploy', 'rollback'];
 const bridgeCatalog = {
@@ -224,7 +214,7 @@ const summary = {
     workspaceTools: chromeCatalog.features.filter((f) => f.workspace).length,
     bridgeRequired: chromeCatalog.features.filter((f) => f.bridgeRequired).length,
     standalone: chromeCatalog.features.filter((f) => !f.bridgeRequired).length,
-    syntheticMenuItems: 1, // __open-workspace__, never counted as a feature
+    syntheticMenuItems: 1,
   },
   gui: { pages: guiCatalog.pages.length },
   vscode: {
@@ -245,8 +235,6 @@ const summary = {
     types: ciCatalog.types.length,
   },
 };
-
-// ------------------------------------------------------ validate and write
 
 const CATALOGS = {
   'catalog-version.json': catalogVersion,
@@ -278,7 +266,6 @@ for (const file of Object.keys(CATALOGS)) {
 const checkMode = process.argv.includes('--check');
 
 if (checkMode) {
-  // Compare in memory against the checked-in files — never mutates the tree.
   const stale = [];
   for (const [file, data] of Object.entries(CATALOGS)) {
     const target = path.join(OUT_DIR, file);

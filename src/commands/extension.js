@@ -38,10 +38,7 @@ async function cliVersion() {
   }
 }
 
-// Chrome assigns extension IDs as exactly 32 chars from [a-p]
-// (a base-16 mapping of the public-key SHA-256 hash). Validate at parse time
-// so a typo or pasted URL produces a clear error before any installer or
-// registry-write code runs.
+// GUARD(test: test/commands/extension-stats.test.js::rejects a malformed extension ID before the installer runs): bad extension ID must stop before installer and registry code
 const EXTENSION_ID_RE = /^[a-p]{32}$/;
 
 export function registerExtensionCommand(program) {
@@ -82,12 +79,7 @@ export function registerExtensionCommand(program) {
             `--extension-id must be 32 lowercase letters a–p (Chrome extension IDs are base-16 → a-p). Got: ${options.extensionId}`,
           );
         }
-        // Record the project context so the host can find logs/ + .sfdt/config.json.
-        // Explicit flag wins; otherwise discover the current project (best-effort —
-        // install-host may be run outside a project, which is still valid). When
-        // config loads, pass its resolved configDir/logDir so a custom
-        // config.logDir is persisted; with only --project-root the installer
-        // derives the defaults (<root>/.sfdt, <root>/logs).
+        // GUARD(test: test/commands/extension-stats.test.js::passes the configured configDir and logDir to the installer): custom logDir must be persisted for the host
         let projectRoot = options.projectRoot;
         let configDir;
         let logDir;

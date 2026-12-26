@@ -58,7 +58,7 @@ function componentFailures(src) {
       const line = count(f.lineNumber);
       const column = count(f.columnNumber);
       let problem = text(f.error);
-      // source-deploy-retrieve appends "(line:column)" to the file error.
+      // GUARD(test: test/lib/smart-deploy-result.test.js::U006: without componentFailures the failed files are read, without the location): sf appends the position to the message, which is shown separately
       if (problem && line !== null) problem = problem.replace(new RegExp(` \\(${line}:${column ?? ''}\\)$`), '');
       return { type: text(f.type), name: text(f.fullName), problem, error: text(f.error), problemType: text(f.problemType), line, column };
     });
@@ -94,7 +94,6 @@ export function readSfDeployDetails(envelope) {
     testFailures: list(run?.failures)
       .filter(isObject)
       .map((f) => ({
-        // Derived: class.method, as sf prints a failed test. The two as sf sent them follow.
         name: [text(f.name), text(f.methodName)].filter(Boolean).join('.') || null,
         className: text(f.name),
         methodName: text(f.methodName),
@@ -113,7 +112,6 @@ export function readSfDeployDetails(envelope) {
           timeMs: count(run?.totalTime),
         }
       : null,
-    // sf's "Pre- and Post-Deploy Operations", "Notifications" and "Deploy Extensions" tables.
     operations: list(src?.transportOperations)
       .filter(isObject)
       .map((o) => ({ provider: text(o.transportLabel), operation: text(o.operation), status: text(o.status), message: text(o.message) })),
@@ -145,7 +143,6 @@ export function readSfDeployJson(stdout) {
       envelope = JSON.parse(candidate);
       break;
     } catch {
-      // try the next candidate
     }
   }
   if (!isObject(envelope)) return null;
@@ -336,8 +333,6 @@ export function smartDeployDetailLines({ details, validation, ok, sfStatus = nul
   for (const w of details.warnings) addText('warning', SF_WARNING_LABEL, w);
   for (const a of details.actions) addText('info', 'Try this: ', a);
   if (details.deployUrl) add('info', `Deploy URL: ${details.deployUrl}`);
-  // A failed `sf project deploy validate` throws: its JSON has the job id and a
-  // message, not the per-component table or the stack traces. sf keeps them.
   if (validation && !ok && jobId && org && !details.componentFailures.length && !details.testFailures.length) {
     add('info', `For each component and test failure with its stack trace: sf ${buildReportArgs(jobId, org).map(shellWord).join(' ')}`);
   }

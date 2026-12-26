@@ -14,7 +14,6 @@ import net from 'node:net';
 import { spawn, spawnSync } from 'node:child_process';
 import { createFakeSfProject, flagValue, SFDT_BIN, NAMED_ORG, DEFAULT_ORG, NAMED_ORG_ID } from '../helpers/fake-sf.js';
 
-// Each test starts the real CLI and several `sf` processes: more than the default 5 seconds on a busy machine.
 vi.setConfig({ testTimeout: 30_000 });
 
 const retrieves = (project) => project.calls().filter((c) => c.command === 'project:retrieve:start');
@@ -32,7 +31,6 @@ afterEach(() => project?.cleanup());
 
 describe('sfdt pull', () => {
   beforeEach(() => {
-    // pull has no --org flag: the org it names is defaultOrg of .sfdt/config.json.
     project = createFakeSfProject({ sfdtDefaultOrg: NAMED_ORG });
   });
 
@@ -41,12 +39,10 @@ describe('sfdt pull', () => {
     expect(res.status, res.stderr + res.stdout).toBe(0);
 
     const calls = retrieves(project);
-    // 3 members, batchSize 2 → two batches.
     expect(calls).toHaveLength(2);
     for (const call of calls) {
       expect(flagValue(call.argv, '--target-org')).toBe(NAMED_ORG);
       expect(call.orgSource).toBe('flag');
-      // The trap is armed: without the flag this call would have gone to default-org.
       expect(call.env.SF_TARGET_ORG).toBe(DEFAULT_ORG);
       expect(call.cwd).toBe(project.dir);
     }
@@ -64,9 +60,6 @@ describe('sfdt pull', () => {
   });
 });
 
-// Parallel retrieves against a source-tracked org share the Salesforce CLI's local
-// source-tracking store, and a batch can fail on it as a whole (the stand-in's `failRetrieve`
-// answers with the error captured from such a batch).
 describe('sfdt pull, when a batch fails as a whole', () => {
   beforeEach(() => {
     project = createFakeSfProject({ sfdtDefaultOrg: NAMED_ORG });
@@ -79,7 +72,6 @@ describe('sfdt pull, when a batch fails as a whole', () => {
     expect(res.status, res.stderr + res.stdout).toBe(0);
 
     const calls = retrieves(project);
-    // Two batches, then the failed one once more.
     expect(calls).toHaveLength(3);
     expect(calls.filter((c) => batchOf(c).includes('ApexClass:Alpha'))).toHaveLength(2);
     expect(batchOf(calls[2])).toEqual(['ApexClass:Alpha', 'ApexClass:Beta']);
@@ -107,8 +99,6 @@ describe('sfdt pull, when a batch fails as a whole', () => {
   });
 });
 
-// One metadata type the registry of the Salesforce CLI does not know fails every batch that
-// names it (the stand-in's `unknownTypes` answers with the RegistryError captured from a real org).
 const WITH_UNKNOWN_TYPE = {
   orgs: { [NAMED_ORG]: { members: { ApexClass: ['Alpha', 'Beta', 'Gamma'], ContentWorkspacePermission: ['Author'] } } },
 };
@@ -125,7 +115,6 @@ describe('sfdt pull, when the org lists a metadata type the Salesforce CLI does 
 
     const calls = retrieves(project);
     const batchOf = (call) => call.argv.filter((_, i) => call.argv[i - 1] === '--metadata');
-    // Two batches, then the one that named the unknown type again, without it.
     expect(calls).toHaveLength(3);
     const lost = calls.slice(0, 2).find((c) => batchOf(c).includes('ContentWorkspacePermission:Author'));
     expect(batchOf(lost)).toHaveLength(2);
@@ -144,10 +133,6 @@ describe('sfdt pull, when the org lists a metadata type the Salesforce CLI does 
   });
 });
 
-// A project whose source has local changes that conflict with changes in a source-tracked org:
-// the Salesforce CLI refuses a retrieve that names such a component unless it is told to ignore
-// conflicts (the stand-in's `sourceConflicts` answers with the captured SourceConflictError).
-// These commands write into the project's source, so the conflict has to stay visible.
 describe('a source conflict, for the commands that write into the source tree', () => {
   const ALPHA = path.join(sourceTree, 'main', 'default', 'ApexClass', 'Alpha.retrieved.json');
   const LOCAL_CHANGE = 'my local change';
@@ -162,7 +147,6 @@ describe('a source conflict, for the commands that write into the source tree', 
   ];
   const expectUnchangedArguments = () => {
     const calls = retrieves(project).map((c) => c.argv);
-    // Two batches side by side, then the one that failed once more on its own.
     expect(calls).toHaveLength(3);
     expect(calls.slice(0, 2)).toEqual(
       expect.arrayContaining([batchArgs('ApexClass:Alpha', 'ApexClass:Beta'), batchArgs('ApexClass:Gamma')]),
@@ -228,7 +212,6 @@ describe('a source conflict, for the commands that write into the source tree', 
       const deadline = Date.now() + 30_000;
       csrf = undefined;
       while (!csrf && Date.now() < deadline) {
-        // `sfdt ui` prints the address to open, with the launch token of this start.
         const launch = /\?token=([A-Za-z0-9_-]+)\s/.exec(output)?.[1];
         const res = launch
           ? await fetch(`${base}/api/csrf-token`, { headers: { Authorization: `Bearer ${launch}` } }).catch(() => null)
@@ -249,7 +232,6 @@ describe('a source conflict, for the commands that write into the source tree', 
     const pull = async (mode) => {
       const res = await fetch(`${base}/api/pull`, {
         method: 'POST',
-        // As the dashboard's own page sends it.
         headers: { 'Content-Type': 'application/json', 'X-SFDT-CSRF': csrf, Origin: base },
         body: JSON.stringify({ mode, targetOrg: NAMED_ORG }),
       });
@@ -267,7 +249,6 @@ describe('a source conflict, for the commands that write into the source tree', 
       expect(events.at(-1)).toMatchObject({ type: 'result', exitCode: 1, retrieved: 1 });
       expect(events.filter((e) => e.type === 'log').map((e) => e.line).join('\n')).toMatch(/1 conflicts detected/);
 
-      // The dashboard's full pull is one retrieve of the source directory, as before.
       await pull('full');
       expect(retrieves(project).slice(3).map((c) => c.argv)).toEqual([
         ['project', 'retrieve', 'start', '--source-dir', 'force-app', '--target-org', NAMED_ORG],
@@ -276,13 +257,10 @@ describe('a source conflict, for the commands that write into the source tree', 
   });
 });
 
-// Custom labels have no file of their own: every label is in CustomLabels.labels-meta.xml, which the
-// Salesforce CLI reads, adds to and writes again. `sfdt retrofit` retrieves CustomLabel by default.
 const LABEL_FILE = path.join('labels', 'CustomLabels.labels-meta.xml');
 const labelsIn = (file) => [...fs.readFileSync(file, 'utf8').matchAll(/<fullName>([^<]*)</g)].map((m) => m[1]).sort();
 const WITH_LABELS = { orgs: { [NAMED_ORG]: { members: { ApexClass: ['Alpha'], CustomLabel: ['A', 'B', 'C', 'D', 'E'] } } } };
 
-// Each runs the CLI and a dozen `sf` processes: more than the default 5 seconds on a busy machine.
 describe('labels, which share one file', { timeout: 30_000 }, () => {
   beforeEach(() => {
     project = createFakeSfProject({ sfdtDefaultOrg: NAMED_ORG, ...WITH_LABELS });
@@ -304,7 +282,6 @@ describe('labels, which share one file', { timeout: 30_000 }, () => {
     expect(labelsIn(path.join(project.dir, sourceTree, 'main', 'default', LABEL_FILE))).toEqual(['A', 'B', 'C', 'D', 'E']);
   });
 
-  // No org was seen listing CustomLabel among its metadata types (it lists CustomLabels, one component).
   it('U115: a backup of an org that lists single labels holds all of them, and is ok', () => {
     const res = project.sfdt(['monitor', 'backup', '--org', NAMED_ORG, '--json']);
     expect(res.status, res.stderr + res.stdout).toBe(0);
@@ -356,9 +333,7 @@ describe('sfdt monitor backup', () => {
     try {
       out = JSON.parse(res.stdout);
     } catch {
-      /* asserted by the caller */
     }
-    // --json prints the envelope { status, result, warnings }.
     return { res, out: out?.result ?? out, envelope: out };
   };
 
@@ -382,9 +357,6 @@ describe('sfdt monitor backup', () => {
     expect([...orgs]).toEqual([NAMED_ORG]);
   });
 
-  // What the live org check found: the Salesforce CLI writes nothing into a directory that
-  // .forceignore excludes (a hidden one always is) and still exits 0 with success true. The
-  // stand-in does the same and answers with the result captured from that org.
   const hiddenParts = (call) => {
     const into = path.resolve(call.cwd, flagValue(call.argv, '--output-dir'));
     return path.relative(call.projectRoot, into).split(path.sep).filter((p) => p.startsWith('.'));
@@ -438,7 +410,6 @@ describe('sfdt monitor backup', () => {
   it('U115: a component .forceignore keeps out of the backup is reported as not backed up', () => {
     appendForceignore('**/Beta.retrieved.json');
     const { res, out } = runBackup();
-    // A partial backup is a warning: the exit code stays 0, the summary and the findings say what is missing.
     expect(res.status, res.stderr + res.stdout).toBe(0);
     expect(out.status).toBe('warn');
     expect(out).toMatchObject({ retrieved: 2, total: 3, files: 2 });
@@ -453,7 +424,6 @@ describe('sfdt monitor backup', () => {
   });
 
   it('U115: when the Salesforce CLI reports success and writes nothing, the backup fails instead of reporting success', () => {
-    // The rule matches every file but not the backup directory, so nothing refuses the run up front.
     appendForceignore('*.retrieved.json');
     const { res, out } = runBackup();
     expect(retrieves(project)).toHaveLength(2);
@@ -464,7 +434,6 @@ describe('sfdt monitor backup', () => {
     expect(out.summary).not.toMatch(/Backed up 3\/3/);
     expect(out.findings.map((f) => f.batch)).toEqual([['ApexClass:Alpha', 'ApexClass:Beta'], ['ApexClass:Gamma']]);
     for (const finding of out.findings) expect(finding.error).toMatch(/wrote no file/);
-    // No empty folder is left to be mistaken for a backup.
     expect(project.filesUnder('monitoring-backup')).toEqual([]);
     expect(fs.existsSync(path.join(project.dir, 'monitoring-backup'))
       ? fs.readdirSync(path.join(project.dir, 'monitoring-backup'))
@@ -481,8 +450,6 @@ describe('sfdt monitor backup', () => {
     expect(shown).not.toMatch(/Backed up 3\/3/);
   });
 
-  // Exit code 0 and files on disk do not say WHICH components were written: only the report
-  // does. The stand-in loses its report here (test/helpers/fake-sf-cli.mjs, `retrieveReport`).
   for (const [lost, what] of [['none', 'prints nothing'], ['garbage', 'prints text that is not JSON'], ['no-files', 'returns a result without its files']]) {
     it(`U115: when the Salesforce CLI exits 0 and ${what}, no component is reported as backed up`, () => {
       project.setState({ retrieveReport: lost });
@@ -495,12 +462,10 @@ describe('sfdt monitor backup', () => {
       expect(out.summary).not.toMatch(/Backed up 3\/3/);
       expect(out.findings.map((f) => f.batch)).toEqual([['ApexClass:Alpha', 'ApexClass:Beta'], ['ApexClass:Gamma']]);
       for (const finding of out.findings) expect(finding.error).toMatch(/report of the Salesforce CLI could not be read/);
-      // The files the retrieve wrote are kept: they are in the folder, they are only not vouched for.
       expect(project.filesUnder(out.outDir)).toHaveLength(3);
     });
   }
 
-  // A batch can fail as a whole (the stand-in's `failRetrieve`, with the error of a real batch).
   const batchOf = (call) => call.argv.filter((_, i) => call.argv[i - 1] === '--metadata');
 
   it('U115: a backup batch that fails as a whole in the parallel pass is retrieved again on its own, and the backup is complete', () => {
@@ -511,7 +476,6 @@ describe('sfdt monitor backup', () => {
     const calls = retrieves(project);
     expect(calls).toHaveLength(3);
     const [failed, again] = calls.filter((c) => batchOf(c).includes('ApexClass:Alpha'));
-    // The same members, from the same org, after the parallel pass, in a throwaway project of its own.
     expect(calls.indexOf(again)).toBe(2);
     expect(batchOf(again)).toEqual(batchOf(failed));
     expect(again.projectRoot).not.toBe(failed.projectRoot);
@@ -520,7 +484,6 @@ describe('sfdt monitor backup', () => {
 
     expect(out.status).toBe('ok');
     expect(out.findings).toEqual([]);
-    // Counted once: three components, three files, no batch folder left behind.
     expect(out).toMatchObject({ retrieved: 3, total: 3, files: 3 });
     expect(project.filesUnder(out.outDir)).toEqual([
       path.join('ApexClass', 'Alpha.retrieved.json'),
@@ -535,7 +498,6 @@ describe('sfdt monitor backup', () => {
     const { res, out } = runBackup();
     expect(res.status, res.stderr + res.stdout).toBe(0);
 
-    // One retry, not a loop.
     expect(retrieves(project)).toHaveLength(3);
     expect(out.status).toBe('warn');
     expect(out).toMatchObject({ retrieved: 1, total: 3, files: 1 });
@@ -543,7 +505,6 @@ describe('sfdt monitor backup', () => {
     expect(out.findings[0].batch).toEqual(['ApexClass:Alpha', 'ApexClass:Beta']);
     expect(out.findings[0].error).toMatch(/^Retried once on its own and failed again: Metadata API request failed: /);
     expect(out.findings[0].error).toContain('isomorphic-git error');
-    // What the failed attempts wrote is not in the backup.
     expect(project.filesUnder(out.outDir)).toEqual([path.join('ApexClass', 'Gamma.retrieved.json')]);
   });
 
@@ -665,9 +626,6 @@ describe('sfdt monitor backup', () => {
     ]);
   });
 
-  // A Profile or PermissionSet file holds the access for the components of the SAME retrieve
-  // request only (the stand-in writes that list into the file as `access`), so a backup in
-  // batches needs one more request, for the whole inventory, to get these files whole.
   describe('with Profiles and PermissionSets in the org', () => {
     const CLASSES = ['ApexClass:Alpha', 'ApexClass:Beta', 'ApexClass:Gamma'];
     const INVENTORY = [...CLASSES, 'Profile:Admin', 'PermissionSet:Sales'];
@@ -701,7 +659,6 @@ describe('sfdt monitor backup', () => {
       expect(accessIn(out.outDir, 'PermissionSet', 'Sales')).toEqual(CLASSES);
       expect(readJson(path.join(out.outDir, 'Profile', 'Admin.retrieved.json'))).toMatchObject({ org: NAMED_ORG, orgId: NAMED_ORG_ID });
 
-      // Three batches, then ONE request that names the whole inventory, from the named org.
       const calls = retrieves(project);
       expect(calls).toHaveLength(4);
       expect(manifestCalls()).toEqual([calls[3]]);
@@ -714,7 +671,6 @@ describe('sfdt monitor backup', () => {
       expect(whole.argv).not.toContain('--metadata');
       expect(hiddenParts(whole)).toEqual([]);
 
-      // Only the five files of the backup are left: no folder of that request, no manifest.
       expect(project.filesUnder(out.outDir)).toEqual([
         path.join('ApexClass', 'Alpha.retrieved.json'),
         path.join('ApexClass', 'Beta.retrieved.json'),
@@ -740,7 +696,6 @@ describe('sfdt monitor backup', () => {
       expect(out).toMatchObject({ retrieved: 5, total: 5, files: 5 });
       expect(accessIn(out.outDir, 'Profile', 'Admin')).toEqual(CLASSES);
 
-      // Three batches and the request for the whole inventory: none failed, none was run again.
       expect(retrieves(project)).toHaveLength(4);
       expect(manifestCalls()).toHaveLength(1);
       expect(project.filesUnder(sourceTree)).toEqual([path.join('main', 'default', 'ApexClass', 'Alpha.retrieved.json')]);
@@ -758,7 +713,6 @@ describe('sfdt monitor backup', () => {
           encoding: 'utf8',
           env: project.env(),
         });
-      // The project has a store already: Beta was retrieved into its source.
       expect(sf('--metadata', 'ApexClass:Beta').status).toBe(0);
       const snapshot = () =>
         Object.fromEntries(
@@ -772,7 +726,6 @@ describe('sfdt monitor backup', () => {
       expect(out).toMatchObject({ status: 'ok', retrieved: 5, total: 5, files: 5 });
 
       expect(snapshot()).toEqual(before);
-      // The next retrieve in the project still sees the conflict.
       const after = sf('--metadata', 'ApexClass:Alpha');
       expect(after.status).toBe(1);
       expect(JSON.parse(after.stdout).name).toBe('SourceConflictError');
@@ -787,19 +740,16 @@ describe('sfdt monitor backup', () => {
       for (const call of calls) {
         expect(path.relative(project.dir, call.cwd).startsWith('..')).toBe(true);
         expect(call.projectRoot).toBe(call.cwd);
-        // The Salesforce CLI only retrieves into a folder of the project it runs in, outside its package directories.
         const into = flagValue(call.argv, '--output-dir');
         expect(path.isAbsolute(into)).toBe(true);
         expect(path.relative(call.projectRoot, into)).toMatch(/^monitoring-backup[\\/]/);
         expect(call.projectFile.packageDirectories).toHaveLength(1);
         expect(call.projectFile.sourceApiVersion).toBe('68.0');
-        // The org is named on every call; nothing there could name another one.
         expect(flagValue(call.argv, '--target-org')).toBe(NAMED_ORG);
         expect(call.localConfig?.['target-org']).toBeUndefined();
         expect(call.argv).not.toContain('--ignore-conflicts');
         if (process.platform !== 'win32') expect(call.mode).toBe(0o700);
       }
-      // No two of them, so no two that run side by side, share a project and with it a tracking store.
       expect(new Set(calls.map((c) => c.projectRoot)).size).toBe(4);
     });
 
@@ -809,7 +759,6 @@ describe('sfdt monitor backup', () => {
       expect(res.status, res.stderr + res.stdout).toBe(0);
 
       expect(manifestCalls()).toHaveLength(1);
-      // Every component has a file, and the backup is still not `ok`.
       expect(out).toMatchObject({ retrieved: 5, total: 5, files: 5 });
       expect(out.status).toBe('warn');
       expect(out.summary).not.toMatch(/^Backed up/);
@@ -818,7 +767,6 @@ describe('sfdt monitor backup', () => {
       expect([...out.findings[0].batch].sort()).toEqual(['PermissionSet:Sales', 'Profile:Admin']);
       expect(out.findings[0].error).toMatch(/^Only part of the access is in the backup for 2 component\(s\)/);
       expect(out.findings[0].error).toContain('isomorphic-git error');
-      // The batch copies are kept as they were, and nothing of the failed request is left.
       expect(accessIn(out.outDir, 'Profile', 'Admin').length).toBeLessThan(CLASSES.length);
       expect(fs.readdirSync(out.outDir).sort()).toEqual(['ApexClass', 'PermissionSet', 'Profile']);
     });
@@ -846,7 +794,6 @@ describe('sfdt monitor backup', () => {
       expect([...whole.manifestMembers].sort()).toEqual(['ApexClass:Alpha', 'Profile:Admin']);
       expect(out.status).toBe('warn');
       expect(out).toMatchObject({ retrieved: 2, total: 3 });
-      // The one finding is the unknown type; the Profile is whole.
       expect(out.findings.map((f) => f.batch)).toEqual([['ContentWorkspacePermission:Author']]);
       expect(accessIn(out.outDir, 'Profile', 'Admin')).toEqual(['ApexClass:Alpha']);
     });
@@ -867,14 +814,12 @@ describe('sfdt monitor backup', () => {
     expect(res.status, res.stderr + res.stdout).toBe(0);
     expect(out.outDir).toMatch(new RegExp(`monitoring-backup[\\\\/]${NAMED_ORG}-\\d{4}-`));
 
-    // Every retrieve got an --output-dir, and none that is in the project.
     for (const call of retrieves(project)) {
       const outputDir = flagValue(call.argv, '--output-dir');
       expect(outputDir, 'retrieve without --output-dir').toBeTruthy();
       expect(path.relative(project.dir, path.resolve(call.cwd, outputDir)).startsWith('..')).toBe(true);
     }
 
-    // The files are in the backup folder, as one tree, and nothing else is left in it.
     expect(project.filesUnder(out.outDir)).toEqual([
       path.join('ApexClass', 'Alpha.retrieved.json'),
       path.join('ApexClass', 'Beta.retrieved.json'),
@@ -884,7 +829,6 @@ describe('sfdt monitor backup', () => {
       org: NAMED_ORG,
       orgId: NAMED_ORG_ID,
     });
-    // The working source tree was not written to.
     expect(project.filesUnder(sourceTree)).toEqual([]);
   });
 
@@ -928,14 +872,12 @@ describe('sfdt monitor backup', () => {
       });
       const ended = new Promise((resolve) => child.once('exit', (code, by) => resolve({ code, by })));
       try {
-        // Both batches have written their files and wait.
         const deadline = Date.now() + 30_000;
         while (project.filesUnder(temp).filter((f) => f.endsWith('.retrieved.json')).length < 3) {
           if (Date.now() > deadline) throw new Error('the retrieves did not start');
           await new Promise((r) => setTimeout(r, 50));
         }
         child.kill(signal);
-        // Still ended by the signal, as without the clean-up.
         expect(await ended).toEqual({ code: null, by: signal });
         expect(fs.readdirSync(temp)).toEqual([]);
       } finally {
@@ -988,7 +930,6 @@ describe('sfdt monitor backup', () => {
 
   it('U116: sfdt monitor all --backup uses the same backup folder', () => {
     const { res } = runBackup(['monitor', 'all', '--backup', '--org', NAMED_ORG, '--json']);
-    // The other monitor checks have nothing to read from the fake; only the backup matters here.
     expect(res.stdout).toContain('"backup"');
     const calls = retrieves(project);
     expect(calls).toHaveLength(2);
@@ -1003,8 +944,6 @@ describe('sfdt monitor backup', () => {
   it('U116: a backup directory outside the project is refused before any retrieve runs', () => {
     project.cleanup();
     project = createFakeSfProject({ config: { monitoring: { backupDir: '../outside-backup' } } });
-    // By default the config loader already drops a path that leaves the project, and the backup
-    // stops on that (tested below). SFDT_ALLOW_UNSAFE_CONFIG=1 lets the path through to the backup.
     const { res, out } = runBackup(undefined, { SFDT_ALLOW_UNSAFE_CONFIG: '1' });
     expect(res.status).toBe(1);
     expect(out.status).toBe('error');
@@ -1014,8 +953,6 @@ describe('sfdt monitor backup', () => {
     expect(fs.existsSync(path.join(project.root, 'outside-backup'))).toBe(false);
   });
 
-  // Without SFDT_ALLOW_UNSAFE_CONFIG the config loader drops a path that leaves the project and
-  // warns. The backup must not then run into the default folder as if nothing had been configured.
   describe('a backup directory outside the project that config loading refused', () => {
     beforeEach(() => {
       project.cleanup();
@@ -1035,7 +972,6 @@ describe('sfdt monitor backup', () => {
       expect(out.summary).toMatch(/monitoring\.backupDir/);
       expect(out.summary).toMatch(/refused/);
       expect(out.summary).toMatch(/inside the project/);
-      // The loader's own warning is still printed, with the value and the reason.
       expect(res.stderr).toMatch(/Refused 1 setting/);
       expect(res.stderr).toMatch(/monitoring\.backupDir/);
       expect(res.stderr).toMatch(/escapes the project root/);
@@ -1090,9 +1026,6 @@ describe('sfdt monitor backup', () => {
     expect(project.filesUnder(sourceTree)).toEqual([]);
   });
 
-  // A name inside the project says nothing about where the files land when that name is
-  // a symbolic link: a write follows it. The link is what a cloned repository
-  // can bring along, so these projects are set up the way a clone would leave them.
   const link = (target, name) => fs.symlinkSync(target, path.join(project.dir, name), 'dir');
 
   it('U116: a backup directory that is a symlink into a package directory is refused before any retrieve runs', () => {
@@ -1107,7 +1040,6 @@ describe('sfdt monitor backup', () => {
     expect(out.summary).toMatch(/symbolic link/);
     expect(out.summary).toMatch(/package director/);
     expect(retrieves(project)).toHaveLength(0);
-    // Nothing was written through the link: the working source tree is as it was.
     expect(project.filesUnder(sourceTree)).toEqual([]);
     expect(fs.readdirSync(path.join(project.dir, 'force-app', 'main', 'default'))).toEqual([]);
   });
@@ -1133,7 +1065,6 @@ describe('sfdt monitor backup', () => {
     fs.mkdirSync(outside);
     link(outside, 'backups');
 
-    // No SFDT_ALLOW_UNSAFE_CONFIG here: the configured value is a plain name inside the project.
     const { res, out } = runBackup();
     expect(res.status, res.stderr + res.stdout).toBe(1);
     expect(out.status).toBe('error');
@@ -1158,8 +1089,6 @@ describe('sfdt monitor backup', () => {
     expect(project.filesUnder(sourceTree)).toEqual([]);
   });
 
-  // The Salesforce CLI's file writer does not write through a symbolic link below the project
-  // directory, wherever the link leads (source-deploy-retrieve 13.14.5; the stand-in does the same).
   it('U116: the stand-in refuses to write through a symbolic link below the project, as the Salesforce CLI does', () => {
     fs.mkdirSync(path.join(project.dir, 'archive', 'org-backups'), { recursive: true });
     link(path.join('archive', 'org-backups'), 'backups');
@@ -1172,8 +1101,6 @@ describe('sfdt monitor backup', () => {
 
     const through = retrieveInto(path.join('backups', 'one'));
     expect(through.status, through.stderr + through.stdout).toBe(1);
-    // The envelope a retrieve from a real org printed (Salesforce CLI 2.161.16, scrubbed):
-    // the writer's error arrives wrapped as a failed Metadata API request.
     expect(JSON.parse(through.stdout)).toEqual({
       name: 'MetadataTransferError',
       message:
@@ -1190,14 +1117,11 @@ describe('sfdt monitor backup', () => {
     });
     expect(project.filesUnder(path.join('archive', 'org-backups'))).toEqual([]);
 
-    // The same folder under its real name is written to.
     const direct = retrieveInto(path.join('archive', 'org-backups', 'one'));
     expect(direct.status, direct.stderr + direct.stdout).toBe(0);
     expect(project.filesUnder(path.join('archive', 'org-backups'))).toEqual([path.join('one', 'ApexClass', 'Alpha.retrieved.json')]);
   });
 
-  // The other two refusals of --output-dir, as a retrieve from a real org printed them
-  // (Salesforce CLI 2.161.16, scrubbed; test/fixtures/sf-2.161.16/errors.json).
   it('U116: the stand-in refuses an --output-dir inside a package directory or outside the project with the envelopes of the Salesforce CLI', () => {
     const retrieveInto = (outputDir) =>
       spawnSync(
@@ -1270,7 +1194,6 @@ describe('sfdt monitor backup', () => {
     expect(out.summary).toMatch(/symbolic link/);
     expect(out.summary).toMatch(/does not write/);
     expect(out.summary).toContain('"backups"');
-    // Refused by sfdt, with the config key named, not by a failed retrieve.
     expect(project.calls()).toEqual([]);
     expect(project.filesUnder(path.join('archive', 'org-backups'))).toEqual([]);
     expect(fs.readdirSync(path.join(project.dir, 'archive', 'org-backups'))).toEqual([]);

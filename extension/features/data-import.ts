@@ -36,7 +36,7 @@ export function csvParse(csv: string, separator: string): string[][] {
   let row: string[] = [];
   let offset = 0;
   for (;;) {
-    if (offset !== csv.length && csv[offset] === '"') { // quoted
+    if (offset !== csv.length && csv[offset] === '"') {
       let next = csv.indexOf('"', offset + 1);
       let text = '';
       for (;;) {
@@ -52,7 +52,7 @@ export function csvParse(csv: string, separator: string): string[][] {
         next = csv.indexOf('"', offset + 1);
       }
       row.push(text);
-    } else { // unquoted
+    } else {
       let next = csv.length;
       let i = csv.indexOf(separator, offset);
       if (i !== -1 && i < next) next = i;
@@ -125,7 +125,6 @@ export function createDataImportFeature(options: {
   let globalDescribeCached: GlobalDescribe | null = null;
   const sobjectDescribesCached = new Map<string, SObjectDescribe>();
 
-  // State
   let headers: string[] = [];
   let originalData: string[][] = [];
   let sObjectList: string[] = [];
@@ -134,15 +133,14 @@ export function createDataImportFeature(options: {
   let externalIdField = '';
   let batchSize = 200;
   let concurrency = 2;
-  let columnMappings: string[] = []; // maps CSV header index to API Name (or empty string/ignored)
+  let columnMappings: string[] = [];
 
   let importRows: ImportRow[] = [];
   let isImporting = false;
   let activeThreads = 0;
 
   function close(): void {
-    // Stop in-flight import workers (their loops check isImporting), then drop
-    // the view. Closing the tab fires onClose, which also flips isImporting off.
+    // GUARD(test: extension/test/log-and-data-guards.test.ts::stops sending batches once the import view is closed): the import would go on after the view closed
     isImporting = false;
     view?.close();
     view = null;
@@ -170,11 +168,8 @@ export function createDataImportFeature(options: {
   async function open(): Promise<void> {
     close();
 
-    // Body
     const body = doc.createElement('div');
     body.className = 'sfdt-view-body';
-    // Target/operation config is the toolbar: it defines what the import IS, so
-    // it stays visible while a long mapping list scrolls.
     const configRow = toolbar(doc);
     configRow.classList.add('sfdt-wrap', 'sfdt-loose');
     body.appendChild(configRow);
@@ -183,7 +178,6 @@ export function createDataImportFeature(options: {
     main.className = 'sfdt-view-main';
     body.appendChild(main);
 
-    // Target SObject Select
     const sobjDiv = doc.createElement('div');
     sobjDiv.classList.add('sfdt-stack', 'sfdt-tight');
     const sobjLabel = doc.createElement('label');
@@ -195,7 +189,6 @@ export function createDataImportFeature(options: {
     sobjDiv.appendChild(sobjSelect);
     configRow.appendChild(sobjDiv);
 
-    // Operation Select
     const opDiv = doc.createElement('div');
     opDiv.classList.add('sfdt-stack', 'sfdt-tight');
     const opLabel = doc.createElement('label');
@@ -220,7 +213,6 @@ export function createDataImportFeature(options: {
     opDiv.appendChild(opSelect);
     configRow.appendChild(opDiv);
 
-    // External ID Field Select (only visible for Upsert)
     const extIdDiv = doc.createElement('div');
     extIdDiv.style.cssText = 'display: none; flex-direction: column; gap: 4px; min-width: 150px;';
     const extIdLabel = doc.createElement('label');
@@ -232,7 +224,6 @@ export function createDataImportFeature(options: {
     extIdDiv.appendChild(extIdSelect);
     configRow.appendChild(extIdDiv);
 
-    // Batch Size
     const batchDiv = doc.createElement('div');
     batchDiv.style.cssText = 'display: flex; flex-direction: column; gap: 4px; width: 80px;';
     const batchLabel = doc.createElement('label');
@@ -248,7 +239,6 @@ export function createDataImportFeature(options: {
     batchDiv.appendChild(batchInput);
     configRow.appendChild(batchDiv);
 
-    // Thread Concurrency
     const concDiv = doc.createElement('div');
     concDiv.style.cssText = 'display: flex; flex-direction: column; gap: 4px; width: 80px;';
     const concLabel = doc.createElement('label');
@@ -264,7 +254,6 @@ export function createDataImportFeature(options: {
     concDiv.appendChild(concInput);
     configRow.appendChild(concDiv);
 
-    // Paste Text Area
     const pasteDiv = doc.createElement('div');
     pasteDiv.classList.add('sfdt-stack', 'sfdt-snug');
     const pasteLabel = doc.createElement('span');
@@ -278,7 +267,6 @@ export function createDataImportFeature(options: {
     pasteDiv.appendChild(pasteArea);
     main.appendChild(pasteDiv);
 
-    // Mapping Grid Container
     const mappingContainer = doc.createElement('div');
     mappingContainer.style.cssText = 'display: none; flex-direction: column; gap: 6px; border: 1px solid var(--sfdt-color-border); border-radius: 4px; padding: 12px;';
     const mappingHeader = doc.createElement('span');
@@ -290,9 +278,6 @@ export function createDataImportFeature(options: {
     mappingContainer.appendChild(mappingGrid);
     main.appendChild(mappingContainer);
 
-    // Actions pin to the bottom rather than sitting mid-scroll. Start Import was
-    // previously between the mapping list and the progress panel, so on a wide
-    // paste it scrolled out of reach exactly when you wanted it.
     const actionRow = toolbar(doc, true);
     actionRow.classList.add('sfdt-split');
 
@@ -304,7 +289,6 @@ export function createDataImportFeature(options: {
     actionRow.appendChild(downloadErrorsBtn);
     actionRow.appendChild(importBtn);
 
-    // Progress Section
     const progressSection = doc.createElement('div');
     progressSection.style.cssText = 'display: none; flex-direction: column; gap: 12px;';
     const progressInfo = doc.createElement('div');
@@ -344,7 +328,6 @@ export function createDataImportFeature(options: {
     statsGrid.appendChild(failedStat);
     progressSection.appendChild(statsGrid);
 
-    // Results Table Container
     const resultsContainer = doc.createElement('div');
     resultsContainer.classList.add('sfdt-frame');
     resultsContainer.style.display = 'none';
@@ -382,7 +365,6 @@ export function createDataImportFeature(options: {
       },
     });
 
-    // Load SObject names
     try {
       const globalDesc = await getGlobalDescribe();
       sObjectList = globalDesc.sobjects
@@ -406,7 +388,6 @@ export function createDataImportFeature(options: {
       showToast('Failed to load SObject list: ' + (err instanceof Error ? err.message : String(err)), { doc, kind: 'error' });
     }
 
-    // Event Handlers
     let activeSobjectFields: FieldDescribe[] = [];
 
     async function loadFieldsForSelectedObject(sobjectName: string) {
@@ -421,11 +402,9 @@ export function createDataImportFeature(options: {
         const desc = await getSObjectDescribe(sobjectName);
         activeSobjectFields = desc.fields;
 
-        // Auto guess mappings if table is loaded
         autoGuessMappings();
         renderMappingGrid();
 
-        // Populate External ID Dropdown
         while (extIdSelect.firstChild) extIdSelect.removeChild(extIdSelect.firstChild);
         const lookups = activeSobjectFields.filter(f => f.externalId || f.idLookup || f.name.toLowerCase() === 'id');
         for (const f of lookups) {
@@ -435,7 +414,6 @@ export function createDataImportFeature(options: {
           extIdSelect.appendChild(opt);
         }
         if (lookups.length > 0) {
-          // pre-select ID or externalId
           const externalIdMatch = lookups.find(f => f.externalId);
           const idMatch = lookups.find(f => f.name.toLowerCase() === 'id');
           extIdSelect.value = (externalIdMatch || idMatch || lookups[0])!.name;
@@ -450,7 +428,7 @@ export function createDataImportFeature(options: {
 
     sobjSelect.addEventListener('change', async () => {
       selectedSObject = sobjSelect.value;
-      // Auto toggle to metadata API type for custom metadata
+      // GUARD(test: extension/test/log-and-data-guards.test.ts::allows only upsert for a custom metadata type): custom metadata accepts no other operation here
       const isMdt = selectedSObject.endsWith('__mdt');
       if (isMdt) {
         opSelect.value = 'upsert';
@@ -503,7 +481,6 @@ export function createDataImportFeature(options: {
         headers = parsed[0]!.map(h => h.trim());
         originalData = parsed.slice(1);
 
-        // Auto guess target SObject if header has an ID and a key prefix match
         guessSObjectType(originalData);
 
         if (selectedSObject) {
@@ -540,7 +517,6 @@ export function createDataImportFeature(options: {
 
     function autoGuessMappings() {
       columnMappings = headers.map(h => {
-        // Find field in activeSobjectFields where name matches h or label matches h
         const cleanHeader = h.toLowerCase().replace(/[\s_-]/g, '');
         const match = activeSobjectFields.find(f => {
           const cleanFieldName = f.name.toLowerCase().replace(/[\s_-]/g, '');
@@ -570,7 +546,6 @@ export function createDataImportFeature(options: {
         optSkip.textContent = '— Skip field —';
         select.appendChild(optSkip);
 
-        // Populate fields
         activeSobjectFields.forEach(f => {
           const opt = doc.createElement('option');
           opt.value = f.name;
@@ -601,7 +576,7 @@ export function createDataImportFeature(options: {
         importBtn.disabled = true;
         return;
       }
-      // Delete/undelete require an Id column to be mapped
+      // GUARD(test: extension/test/data-import.test.ts::keeps import disabled for delete until an Id column is mapped, then sends): a delete without Ids would be sent
       if (selectedOperation === 'delete' || selectedOperation === 'undelete') {
         const hasId = columnMappings.some(m => m.toLowerCase() === 'id');
         if (!hasId) {
@@ -611,7 +586,6 @@ export function createDataImportFeature(options: {
         importBtn.disabled = false;
         return;
       }
-      // Check if at least one column is mapped
       const hasMapped = columnMappings.some(m => m !== '');
       if (!hasMapped) {
         importBtn.disabled = true;
@@ -620,7 +594,6 @@ export function createDataImportFeature(options: {
       importBtn.disabled = false;
     }
 
-    // Batch execute import
     importBtn.addEventListener('click', () => {
       if (isImporting) return;
       isImporting = true;
@@ -632,7 +605,6 @@ export function createDataImportFeature(options: {
       batchInput.disabled = true;
       concInput.disabled = true;
 
-      // Initialize rows
       importRows = originalData.map((cells, idx) => ({
         index: idx + 1,
         cells,
@@ -677,7 +649,7 @@ export function createDataImportFeature(options: {
     function renderResultsTable() {
       while (resultsTBody.firstChild) resultsTBody.removeChild(resultsTBody.firstChild);
 
-      // Render only a subset of rows to avoid freezing the DOM if there are thousands
+      // GUARD(test: extension/test/log-and-data-guards.test.ts::shows at most a thousand result rows and says how many more there are): thousands of rows would freeze the page
       const slice = importRows.slice(0, 1000);
       for (const row of slice) {
         const tr = doc.createElement('tr');
@@ -709,8 +681,6 @@ export function createDataImportFeature(options: {
           idLink.textContent = row.resultId;
           idLink.style.cssText = 'color: var(--sfdt-color-brand-text); text-decoration: underline; cursor: pointer;';
           idLink.addEventListener('click', () => {
-            // open view-all-data or inspect-record
-            // Just copy it or open a link
             win.open(`/lightning/r/${selectedSObject}/${row.resultId}/view`, '_blank');
           });
           tdId.appendChild(idLink);
@@ -720,10 +690,7 @@ export function createDataImportFeature(options: {
 
         const tdErrors = doc.createElement('td');
         tdErrors.textContent = row.errors || '-';
-        // A batch-level failure puts the whole annotated error in this cell —
-        // the org's message, then the "what to do" line — so the newline has to
-        // survive, or the two run together into one sentence. This is one of
-        // the two paths users actually reported.
+        // GUARD(test: extension/test/error-render-newlines.test.ts::every element assigned an error message declares a white-space rule): the advice would run into the org text
         tdErrors.style.cssText = 'padding: 6px 10px; white-space: pre-line;';
         if (row.errors) {
           setTone(tdErrors, 'bad');
@@ -761,7 +728,6 @@ export function createDataImportFeature(options: {
       activeThreads++;
       
       while (isImporting) {
-        // Find next chunk of queued items
         const queued = importRows.filter(r => r.status === 'Queued');
         if (queued.length === 0) break;
 
@@ -810,14 +776,12 @@ export function createDataImportFeature(options: {
       }
 
       if (selectedOperation === 'delete' || selectedOperation === 'undelete') {
-        // Delete needs the list of IDs
         const ids = chunk.map(r => {
           const cellId = idColIdx !== -1 ? r.cells[idColIdx] : '';
           return cellId ? cellId.trim() : '';
         });
         importArgs.ID = ids;
       } else {
-        // Create, Update, Upsert
         const sObjects = chunk.map(r => {
           const sobj: any = {
             '$xsi:type': selectedSObject,
@@ -826,11 +790,11 @@ export function createDataImportFeature(options: {
 
           headers.forEach((h, colIdx) => {
             const mappedField = columnMappings[colIdx];
-            if (!mappedField) return; // skip
+            if (!mappedField) return;
 
             const value = r.cells[colIdx]?.trim() ?? '';
             if (value === '') {
-              // Only null fields that are not the ID lookup field
+              // GUARD(test: extension/test/log-and-data-guards.test.ts::never clears the Id or the external id of an upserted row): the row would lose the key that finds it
               if (mappedField.toLowerCase() !== 'id' && mappedField !== externalIdField) {
                 sobj.fieldsToNull.push(mappedField);
               }
@@ -846,9 +810,7 @@ export function createDataImportFeature(options: {
       }
 
       const soapMethod = selectedOperation === 'create' ? 'create' : selectedOperation;
-      // Every operation reachable here (create/update/upsert/delete) writes, so
-      // a timeout genuinely may have committed this chunk — the one case where
-      // "check before retrying" is the correct thing to tell the user.
+      // GUARD(test: extension/test/data-import.test.ts::opens wizard, populates SObjects and executes import): a timeout would not warn that rows may be saved
       const res = await api.apiSoap<any>('Partner', soapMethod, importArgs, { mutating: true });
       const results = asArray(res);
 
@@ -883,9 +845,6 @@ export function createDataImportFeature(options: {
       const csvHeader = [...headers, '__RowNumber', '__Errors'];
       const csvRows = failed.map(r => [...r.cells, String(r.index), r.errors]);
       
-      // lib/download.ts — this was the fifth copy of the blob/anchor dance, and
-      // one of the two that never called revokeObjectURL, so every failed-row
-      // export pinned its blob for the life of the document.
       triggerDownload(
         doc,
         `${selectedSObject}_import_errors.csv`,

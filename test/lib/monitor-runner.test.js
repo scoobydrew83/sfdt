@@ -7,25 +7,18 @@ import { fileURLToPath } from 'url';
 vi.mock('execa', () => ({ execa: vi.fn() }));
 vi.mock('../../src/lib/org-query.js', () => ({
   query: vi.fn(),
-  // checkLimits parses `sf org list limits` output with safeParse; provide the
-  // real (trivial) implementation so the mock doesn't break JSON parsing.
   safeParse: (t) => { try { return JSON.parse(t); } catch { return null; } },
   toSoqlDate: (d) => new Date(d).toISOString().replace(/\.\d{3}Z$/, 'Z'),
 }));
 vi.mock('../../src/lib/org-inventory.js', () => ({ fetchOrgInventory: vi.fn() }));
-// Only the retrieve is replaced: the backup asks the same module where a batch is staged.
 vi.mock('../../src/lib/parallel-retrieve.js', async (importOriginal) => ({
   ...(await importOriginal()),
   parallelRetrieve: vi.fn(),
 }));
-// The one request for the whole inventory (Profile and PermissionSet files) has its own tests.
 vi.mock('../../src/lib/access-retrieve.js', async (importOriginal) => ({
   ...(await importOriginal()),
   completeAccessFiles: vi.fn(),
 }));
-// runBackup dynamically imports fs-extra for ensureDir; mock it so the unit test
-// never touches the real filesystem (the timestamped backup dir is an absolute
-// path like /project/backups/... that is unwritable in CI -> EACCES).
 vi.mock('fs-extra', () => ({ default: { ensureDir: vi.fn() } }));
 
 import { execa } from 'execa';
@@ -55,8 +48,8 @@ describe('checkLimits', () => {
     execa.mockResolvedValueOnce({
       stdout: JSON.stringify({
         result: [
-          { name: 'DailyApiRequests', max: 100, remaining: 5 }, // 95% used
-          { name: 'DataStorageMB', max: 100, remaining: 90 }, // 10% used
+          { name: 'DailyApiRequests', max: 100, remaining: 5 },
+          { name: 'DataStorageMB', max: 100, remaining: 90 },
         ],
       }),
     });
@@ -104,8 +97,7 @@ describe('checkLimits', () => {
       stdout: JSON.stringify({
         result: [
           { name: 'DailyAsyncApexExecutions', max: 250000, remaining: 250000 },
-          // Processed shows total async usage above the standard daily limit.
-          { name: 'DailyAsyncApexProcessed', max: 500000, remaining: 200000 }, // used 300000 > 250000
+          { name: 'DailyAsyncApexProcessed', max: 500000, remaining: 200000 },
           { name: 'DailyAsyncApexElasticExecutions', max: 250000, remaining: 250000 },
         ],
       }),
@@ -122,7 +114,7 @@ describe('checkLimits', () => {
       stdout: JSON.stringify({
         result: [
           { name: 'DailyAsyncApexExecutions', max: 250000, remaining: 240000 },
-          { name: 'DailyAsyncApexProcessed', max: 500000, remaining: 490000 }, // used 10000
+          { name: 'DailyAsyncApexProcessed', max: 500000, remaining: 490000 },
           { name: 'DailyAsyncApexElasticExecutions', max: 250000, remaining: 250000 },
         ],
       }),
@@ -225,8 +217,6 @@ describe('checkOrgInfo', () => {
     expect(r.findings[0]).toMatchObject({ release: 'Current Release', releaseApiVersion: ga, preview: false });
     expect(r.summary).toContain('Current Release');
     expect(r.summary).not.toContain('preview');
-    // env forces color off — sf colorizes `api request rest` output even
-    // without a TTY, which would break the JSON parse.
     expect(execa).toHaveBeenCalledWith(
       'sf',
       ['api', 'request', 'rest', '/services/data', '--target-org', 'dev'],
@@ -266,7 +256,7 @@ describe('checkOrgInfo', () => {
     query.mockResolvedValueOnce([
       { Name: 'Acme', InstanceName: 'NA1', OrganizationType: 'Enterprise Edition', IsSandbox: false, TrialExpirationDate: null },
     ]);
-    execa.mockRejectedValueOnce(new Error('Unknown command "api"')); // older sf CLI
+    execa.mockRejectedValueOnce(new Error('Unknown command "api"'));
     const r = await checkOrgInfo('dev');
     expect(r.status).toBe('ok');
     expect(r.findings[0]).toMatchObject({ release: null, preview: null });
@@ -276,10 +266,10 @@ describe('checkOrgInfo', () => {
 
 describe('expectedGaApiVersion', () => {
   it('follows the three-releases-a-year cadence anchored at Spring 23 = v57', () => {
-    expect(expectedGaApiVersion(new Date(Date.UTC(2023, 2, 1)))).toBe(57); // Mar 2023 → Spring '23
-    expect(expectedGaApiVersion(new Date(Date.UTC(2026, 6, 4)))).toBe(67); // Jul 2026 → Summer '26
-    expect(expectedGaApiVersion(new Date(Date.UTC(2026, 10, 1)))).toBe(68); // Nov 2026 → Winter '27
-    expect(expectedGaApiVersion(new Date(Date.UTC(2027, 0, 15)))).toBe(68); // Jan 2027 → still Winter '27
+    expect(expectedGaApiVersion(new Date(Date.UTC(2023, 2, 1)))).toBe(57);
+    expect(expectedGaApiVersion(new Date(Date.UTC(2026, 6, 4)))).toBe(67);
+    expect(expectedGaApiVersion(new Date(Date.UTC(2026, 10, 1)))).toBe(68);
+    expect(expectedGaApiVersion(new Date(Date.UTC(2027, 0, 15)))).toBe(68);
   });
 });
 
@@ -303,6 +293,15 @@ describe('checkDeployHistory', () => {
     expect(r.status).toBe('warn');
   });
 
+  it('a lookback that is not a number never becomes part of the query', async () => {
+    const r = await checkDeployHistory('dev', { lookback: 'x OFFSET 1' });
+    expect(r.summary).toMatch(/must be a number/);
+    query.mockResolvedValueOnce([]);
+    await checkDeployHistory('dev', { lookback: '20 OFFSET 1' });
+    expect(query).toHaveBeenCalledTimes(1);
+    expect(query.mock.calls[0][1]).toMatch(/LIMIT 20$/);
+  });
+
   it('is ok with no deployments', async () => {
     query.mockResolvedValueOnce([]);
     const r = await checkDeployHistory('dev');
@@ -318,24 +317,12 @@ describe('checkDeployHistory', () => {
 });
 
 describe('checkDeprecatedApi', () => {
-  // Fixtures (test/fixtures/sf-2.161.16), Salesforce CLI 2.161.16:
-  // - commands.json is CAPTURED from the installed CLI: `api:request:rest` is a core command
-  //   (plugin-api 2.0.34 is bundled, not installed on first use).
-  // - api-request-rest-no-org.json is CAPTURED from the installed CLI (`sf api request rest …
-  //   --target-org no-such-org --json`, no org signed in), stack trace dropped.
-  // - api-request-rest-apitotalusage-log.json is TAKEN FROM THE SOURCE of the installed
-  //   plugin-api 2.0.34 (lib/shared/shared.js returns { statusCode, headers, body }, a non-JSON
-  //   body as the raw string; sf-plugins-core wraps it as { status, result, warnings }). The CSV
-  //   is illustrative: Salesforce names the version column API_VERSION and says to look for
-  //   "API_VERSION of 30 and below" (Help article 000389618); the other columns and every id,
-  //   name and address are placeholders.
   const FIXTURES = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'fixtures', 'sf-2.161.16');
   const fixture = (name) => fs.readFileSync(path.join(FIXTURES, name), 'utf8');
   const LOG = fixture('api-request-rest-apitotalusage-log.json');
   const CURRENT = '"EVENT_TYPE","API_VERSION"\n"ApiTotalUsage","66.0"\n';
   const logWith = (csv) => JSON.stringify({ status: 0, result: { statusCode: 200, headers: { 'content-type': 'text/csv' }, body: csv }, warnings: [] });
 
-  // "Today" is 2026-12-18 (UTC); the default 7-day window is 2026-12-11 .. 2026-12-17.
   const NOW = Date.UTC(2026, 11, 18, 15, 0, 0);
   const day = (n) => new Date(NOW - n * 24 * 3600 * 1000).toISOString().slice(0, 10);
   const elf = (id, { daysAgo = 1, interval = 'Daily', bytes = 2048, hour = 0 } = {}) => ({
@@ -345,7 +332,6 @@ describe('checkDeprecatedApi', () => {
     LogFileLength: bytes,
   });
   const id = (n) => `0AT${String(n).padStart(15, '0')}`;
-  // One daily log for each day of a window of `days` days.
   const week = (days = 7) => Array.from({ length: days }, (_, i) => elf(id(i + 1), { daysAgo: i + 1 }));
 
   beforeEach(() => {
@@ -484,7 +470,6 @@ describe('checkDeprecatedApi', () => {
     expect(r.status).toBe('warn');
     expect(r.summary).toMatch(/50-log limit/);
     expect(r.summary).toMatch(/covering 50 of the last 60 days/);
-    // The 10 older days were cut by the limit, not found empty.
     expect(r.summary).not.toMatch(/no log exists/);
   });
 
@@ -497,7 +482,6 @@ describe('checkDeprecatedApi', () => {
       expect(r.status).toBe('warn');
       expect(r.summary).toContain('0AT00000000000BAAA');
       expect(r.summary).toMatch(/LogDate/);
-      // The log is still read: its calls are counted, only its day is unknown.
       expect(execa).toHaveBeenCalledTimes(8);
       expect(r.summary).toMatch(/8 API call\(s\) in 8 log file\(s\) covering 7 of the last 7 days/);
     }
@@ -556,7 +540,6 @@ describe('checkDeprecatedApi', () => {
     expect(r.history).toMatchObject({ requested: { days: 7 }, available: null, complete: false });
     expect(r.summary).toMatch(/log history available: unknown/);
     expect(r.summary).toMatch(/View Event Log Files/);
-    // The event type is free in API-enabled orgs, so the check must not send people to buy the add-on.
     expect(r.summary).not.toMatch(/requires API\/Event Monitoring/);
   });
 
@@ -585,7 +568,6 @@ describe('checkDeprecatedApi', () => {
   });
 
   it('U113: an unexpected failure inside the check is an error result, never a thrown exception', async () => {
-    // A row that is not an object: nothing the check plans for.
     query.mockResolvedValueOnce([null]);
     const r = await checkDeprecatedApi('dev');
     expect(r).toMatchObject({ id: 'deprecated-api', status: 'error', findings: [] });
@@ -715,8 +697,6 @@ describe('checkFlowErrors', () => {
 });
 
 describe('runBackup', () => {
-  // A real project folder: the backup reports what is on disk afterwards. `fs-extra` is mocked
-  // above (ensureDir does nothing), so the stand-in for the retrieve creates what it "retrieves".
   let projectRoot;
   let config;
   beforeEach(() => {
@@ -768,7 +748,6 @@ describe('runBackup', () => {
 
   it('U115: a backup folder that holds no file is an error, whatever the retrieve counted', async () => {
     inventoryOf('A');
-    // The defect the org check found: the retrieve says 1/1 and nothing is on disk.
     retrieveLeaving([], { retrieved: 1, total: 1, errors: [] });
     const r = await runBackup('dev', config);
     expect(r.status).toBe('error');
@@ -776,11 +755,23 @@ describe('runBackup', () => {
     expect(r.summary).not.toMatch(/Backed up 1\/1/);
     expect(r.files).toBe(0);
     expect(r.retrieved).toBe(0);
-    // No empty folder is left behind to be mistaken for a backup.
     expect(fs.existsSync(path.join(projectRoot, 'backups'))
       ? fs.readdirSync(path.join(projectRoot, 'backups'))
       : []).toEqual([]);
     expect(r.outDir).toBeUndefined();
+  });
+
+  it('an empty folder that a failed backup made does not stay', async () => {
+    inventoryOf('A');
+    let made;
+    parallelRetrieve.mockImplementationOnce(async (_inventory, _config, { outputDir }) => {
+      made = outputDir;
+      fs.mkdirSync(path.join(outputDir, 'classes'), { recursive: true });
+      return { retrieved: 0, total: 1, errors: [] };
+    });
+    await runBackup('dev', config);
+    expect(made).toBeDefined();
+    expect(fs.existsSync(made)).toBe(false);
   });
 
   it('U115: an empty backup carries the reasons the retrieve gave', async () => {
@@ -918,7 +909,6 @@ describe('runBackup', () => {
     retrieveLeaving(['classes/A.cls'], { retrieved: 1, total: 1, errors: [] });
     const r = await runBackup('dev', config);
     const options = parallelRetrieve.mock.calls[0][2];
-    // sf finds the project from the working directory; the files go to --output-dir.
     expect(options.cwd).toBe(projectRoot);
     expect(options.outputDir).toBe(r.outDir);
     expect(path.relative(projectRoot, r.outDir)).toMatch(/^backups[\\/]dev-\d{4}-/);
@@ -1036,7 +1026,6 @@ describe('runBackup', () => {
   });
 
   describe('a backup folder that is already there', () => {
-    // The folder name carries the time to the millisecond, so the clock is held still.
     const NOW = '2026-12-21T00:00:00.000Z';
     const outDirOf = (org) => path.join(projectRoot, 'backups', `${org}-2026-12-21T00-00-00-000Z`);
     beforeEach(() => {
@@ -1049,7 +1038,6 @@ describe('runBackup', () => {
       const stale = path.join(outDirOf('dev'), 'ApexClass', 'A.xml');
       fs.mkdirSync(path.dirname(stale), { recursive: true });
       fs.writeFileSync(stale, 'from an earlier run');
-      // What made the defect: a retrieve that writes nothing, next to files that were already there.
       inventoryOf('A');
       retrieveLeaving([], { retrieved: 0, total: 1, files: 0, errors: [{ batch: ['ApexClass:A'], error: 'wrote no file' }] });
 
@@ -1141,13 +1129,6 @@ describe('MONITOR_DEFAULTS', () => {
   });
 });
 
-// G12 — two GA sf commands sfdt did not call. The `.ok`, `.partial-failure`,
-// `.all`, `.empty` and `.account-contact` fixtures are real output from a live
-// API 68.0 org (2026-12-21), scrubbed; the unsuffixed success fixtures are
-// built from the installed CLI's own types (@salesforce/plugin-apex
-// CompilationResult, @salesforce/plugin-limits record-counts result) with
-// made-up names and counts; error fixtures are real sf 2.161.16 output for an
-// unknown org alias, scrubbed. See test/fixtures/sf-2.161.16/README.md.
 import * as monitorRunner from '../../src/lib/monitor-runner.js';
 import fsReal from 'node:fs';
 
@@ -1189,7 +1170,6 @@ describe('G12: monitor checks from sf apex get compile-status and sf org list so
     const r = await monitorRunner.checkRecordCounts('dev', { previous });
     expect(execa).toHaveBeenCalledWith('sf', ['org', 'list', 'sobject', 'record-counts', '--target-org', 'dev', '--json']);
     expect(r.status).toBe('warn');
-    // Account +30% (over the 25% default); Invoice__c tripled but is under the 10,000-record floor.
     expect(r.findings.filter((f) => f.growthPercent != null)).toEqual([
       { name: 'Account', count: 260000, previous: 200000, growthPercent: 30, large: true },
     ]);
@@ -1232,14 +1212,10 @@ describe('G12: monitor checks from sf apex get compile-status and sf org list so
       timestamp: '2026-12-01T00:00:00.000Z',
       checks: [{ id: 'record-counts', status: 'ok', counts: { Account: 150000 } }],
     };
-    // Alias re-pointed to another org.
     expect(monitorRunner.previousRecordCounts(snap, { org: 'dev', orgId: '00D000000000002AAA' })).toBeUndefined();
-    // Current org id unknown: cannot tell it is the same org.
     expect(monitorRunner.previousRecordCounts(snap, { org: 'dev', orgId: null })).toBeUndefined();
-    // Snapshot without an org id (written before ids were recorded, or the id lookup failed).
     const { orgId: _drop, ...noId } = snap;
     expect(monitorRunner.previousRecordCounts(noId, { org: 'dev', orgId: '00D000000000001AAA' })).toBeUndefined();
-    // The old (alias only) call is never a match.
     expect(monitorRunner.previousRecordCounts(snap, 'dev')).toBeUndefined();
   });
 
@@ -1260,7 +1236,6 @@ describe('G12: monitor checks from sf apex get compile-status and sf org list so
     }
   });
 
-  // Real output from a live API 68.0 org (2026-12-21), scrubbed.
   it('G12: apex-compile is ok on the real "OK" answer with no rows', async () => {
     execa.mockResolvedValueOnce({ stdout: sfFixture('apex-get-compile-status.ok') });
     const r = await monitorRunner.checkApexCompile('dev');
@@ -1305,8 +1280,6 @@ describe('G12: monitor checks from sf apex get compile-status and sf org list so
   });
 
   it('G12: an object missing from the answer (no records counted) is not reported as growth or as a drop', async () => {
-    // sf leaves out objects with zero or no counted records: asked for Account
-    // and Contact, the org answered Account only.
     execa.mockResolvedValueOnce({ stdout: sfFixture('org-list-sobject-record-counts.account-contact') });
     const previous = { timestamp: '2026-12-01T00:00:00.000Z', counts: { Account: 1, Contact: 50000 } };
     const r = await monitorRunner.checkRecordCounts('dev', { previous });

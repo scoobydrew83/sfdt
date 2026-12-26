@@ -110,10 +110,39 @@ describe('loadConfig', () => {
     ]);
   });
 
+  it('says where the key goes when a config still holds ai.apiKey', async () => {
+    setupFs({
+      existing: [SFDX_PATH, `${PROJECT}/.sfdt`, CONFIG_PATH],
+      json: { [CONFIG_PATH]: { ...VALID_CONFIG, ai: { apiKey: 'placeholder' } } },
+    });
+    await expect(loadConfig(PROJECT)).rejects.toThrow(/no longer a config key[\s\S]*ai\.apiKeyEnv/);
+  });
+
+  it('warns about a removed key once, however often the config is loaded', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    for (let i = 0; i < 2; i++) {
+      setupFs({
+        existing: [SFDX_PATH, `${PROJECT}/.sfdt`, CONFIG_PATH],
+        json: { [CONFIG_PATH]: { ...VALID_CONFIG, mcp: { enabled: true } } },
+      });
+      await loadConfig(PROJECT);
+    }
+    expect(warnSpy.mock.calls.filter(([m]) => /no longer reads/.test(m))).toHaveLength(1);
+  });
+
+  it('reports a malformed sfdx-project.json as a config error', async () => {
+    setupFs({
+      existing: [SFDX_PATH, `${PROJECT}/.sfdt`, CONFIG_PATH],
+      json: { [CONFIG_PATH]: VALID_CONFIG, [SFDX_PATH]: new SyntaxError('Unexpected token') },
+    });
+    const err = await loadConfig(PROJECT).catch((e) => e);
+    expect(err).toBeInstanceOf(ConfigError);
+    expect(err.message).toContain(SFDX_PATH);
+  });
+
   it('warns when a packageDirectories path does not exist on disk', async () => {
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     setupFs({
-      // force-app exists, ghost-pkg does not
       existing: [SFDX_PATH, `${PROJECT}/.sfdt`, CONFIG_PATH, `${PROJECT}/force-app`],
       json: {
         [CONFIG_PATH]: VALID_CONFIG,
@@ -188,7 +217,6 @@ describe('loadConfig: settings it refused', () => {
     expect(loaded.manifestDir).toBeUndefined();
     expect(warned).toMatch(/Refused 2 settings/);
     expect([...loaded._refusedSettings].sort()).toEqual(['manifestDir', 'monitoring.backupDir']);
-    // The name only: the refused value is not kept on the config.
     expect(JSON.stringify(loaded._refusedSettings)).not.toContain('outside');
   });
 
@@ -229,8 +257,6 @@ describe('validateConfig', () => {
   });
 
   it('accepts the mcp.parking block written by `sfdt init`', () => {
-    // The config template (src/templates/sfdt.config.json) ships mcp.parking and
-    // src/lib/mcp-parking.js consumes it — the schema must allow it.
     const config = {
       ...VALID_CONFIG,
       mcp: {

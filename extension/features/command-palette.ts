@@ -1,19 +1,3 @@
-// P2-2 — the command palette registry feature + its opener.
-//
-// This module holds two things:
-//  1. createCommandPaletteFeature() — a metadata-only registry feature (like
-//     context-menu-inspect) so the palette gets an options toggle, a kill-switch
-//     id, and a checked-in feature-manifests.json entry. It injects no UI itself.
-//  2. createPaletteOpener() — the glue that assembles the palette's inputs from
-//     the live registry / settings / describe cache and hands them to the overlay
-//     (ui/command-palette.ts). Kept here (not in content.ts) so the content-script
-//     diff stays a few lines: build the opener once, call open() from the two
-//     entry points (the open-palette keyboard command + the ⚡ menu's
-//     "View all features" entry).
-//
-// The SID never touches this code: the Objects category reads the shared describe
-// cache, which fetches through the worker proxy.
-
 import { CONTEXTS, extractRecordContext } from '../lib/context-detector.js';
 import type { Feature } from '../lib/feature-registry.js';
 import { getSalesforceApi } from '../lib/salesforce-api.js';
@@ -37,13 +21,7 @@ import { openCommandPalette, type PaletteObject } from '../ui/command-palette.js
 /** Settings / kill-switch id — the feature-registry key. */
 export const COMMAND_PALETTE_ID = 'command-palette';
 
-// Registry feature — metadata only. The overlay is opened imperatively from
-// content.ts (keyboard command + ⚡ "View all features"), not by dispatch, so
-// there is no init/onActivate. The palette is a GLOBAL launcher, so it lists every
-// page context INCLUDING `NONE` — the catch-all detectContext() returns for plain
-// pages (Home, list views, reports, dashboards, App Launcher, Chatter, …). Without
-// NONE the "View all features" entry and Ctrl/Cmd+Shift+K would be dead on exactly
-// those everyday pages. (Kill-switch / user-disable still gate it via the registry.)
+// GUARD(test: extension/test/command-palette.test.ts::is available in the NONE context): the palette would not open on plain pages
 export function createCommandPaletteFeature(): Feature {
   return {
     manifest: {
@@ -90,8 +68,7 @@ export interface PaletteOpener {
   open: () => Promise<void>;
 }
 
-// Resolve the global (REST) describe once, waiting for the shared cache to fill.
-// Returns [] on error so the Objects section is simply omitted, never a throw.
+// GUARD(test: extension/test/setup-feature-guards.test.ts::leaves the objects out when the org describe fails): a failed describe would break the palette
 function describeGlobal(cache: DescribeCache): Promise<GlobalDescribe['sobjects']> {
   const read = () => cache.getGlobal('rest');
   const first = read();
@@ -127,7 +104,6 @@ export function createPaletteOpener(deps: PaletteOpenerDeps): PaletteOpener {
       void deps.openSchemaBrowser(objectName);
       return;
     }
-    // Fallback: the object's Object Manager page.
     const host = setupHostname(deps.getHostname());
     navigate(
       `https://${host}/lightning/setup/ObjectManager/${encodeURIComponent(objectName)}/Details/view`,
@@ -143,14 +119,8 @@ export function createPaletteOpener(deps: PaletteOpenerDeps): PaletteOpener {
   };
 
   const open = async (): Promise<void> => {
-    // Recents and settings are local-storage reads (not Salesforce api calls);
-    // loading them before first paint keeps recent-first ordering + shortcuts
-    // without a re-render.
     const [recents, settings] = await Promise.all([loadRecents(), loadSettings()]);
-    // Map the stored {name,url} shortcuts to the palette's CustomShortcut shape.
-    // id = name (names are unique, enforced by the options CRUD) so recents key
-    // stably on `shortcut:<name>` across sessions. Open in a new tab (window.open)
-    // so a shortcut to an external URL never navigates away from the SF page.
+    // GUARD(test: extension/test/palette-opener.test.ts::maps stored {name,url} shortcuts into sourceInputs.customShortcuts): a shortcut would replace the Salesforce page
     const customShortcuts: CustomShortcut[] = (settings.customShortcuts ?? []).map((s) => ({
       id: s.name,
       label: s.name,

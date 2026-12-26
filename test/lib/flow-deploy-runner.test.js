@@ -16,11 +16,7 @@ vi.mock('execa', () => ({
   }),
 }));
 
-// The runner reads the target org's id and username (one sf org display, via
-// org-session) to check the id against the browser's org before it runs
-// anything, and then names that username to sf. Answered here, per alias, so
-// the execa mock below only ever sees the runner's own calls.
-const ORG_ID = '00D000000000001AAA'; // placeholder in the shape of an org id
+const ORG_ID = '00D000000000001AAA';
 const OTHER_ORG_ID = '00D000000000002AAA';
 const usernameOf = (alias) => `${alias}-user@example.invalid`;
 let orgIds = {};
@@ -68,6 +64,20 @@ beforeEach(() => {
 });
 
 describe('runFlowDeploy', () => {
+  it('reads the failure from the JSON when sf exits non-zero', async () => {
+    execaImpl = async (_cmd, _args, opts) => {
+      if (opts.reject !== false) throw new Error('Command failed with exit code 1');
+      return {
+        exitCode: 1,
+        stdout: JSON.stringify({ status: 1, result: { status: 'Failed', details: { componentFailures: [{ fullName: 'My_Flow', problem: 'bad element' }] } } }),
+        stderr: '',
+      };
+    };
+    const r = await runFlowDeploy({ flowApiName: 'My_Flow', orgId: ORG_ID });
+    expect(r.ok).toBe(true);
+    expect(r.data.componentFailures[0].problem).toBe('bad element');
+  });
+
   it('validates required flowApiName', async () => {
     const r = await runFlowDeploy({});
     expect(r.ok).toBe(false);
@@ -91,7 +101,6 @@ describe('runFlowDeploy', () => {
     expect(args).toContain('start');
     expect(args).toContain('--metadata');
     expect(args).toContain('Flow:EB_Report_Record_Upload_File');
-    // The org is named by the username the org check resolved the alias to.
     expect(args[args.indexOf('--target-org') + 1]).toBe(usernameOf('dev'));
     expect(args).toContain('--json');
   });
@@ -138,8 +147,6 @@ describe('runFlowDeploy', () => {
   });
 
   it('a successful deploy does not forward the raw sf output, which names the instance, a user and local paths', async () => {
-    // The keys `sf project deploy start --json` returned from an org at API 68.0 (Salesforce CLI
-    // 2.161.16) that identify something; every value here is a placeholder.
     const raw = JSON.stringify({
       status: 0,
       result: {
@@ -162,7 +169,6 @@ describe('runFlowDeploy', () => {
 
     expect(r.ok).toBe(true);
     expect(r.data).toMatchObject({ status: 'Succeeded', deployId: '0Af000000000001AAA', numberComponentsTotal: 1 });
-    // The field stays, so a client that reads it still gets a string.
     expect(r.data.stdout).toBe('');
     const sent = JSON.stringify(r.data);
     for (const identifying of ['example.invalid', '005000000000001AAA', 'Placeholder User', '/placeholder/project']) {
@@ -205,7 +211,7 @@ describe('runFlowDeploy', () => {
       stderr: '',
     });
     const r = await runFlowDeploy({ orgId: ORG_ID, flowApiName: 'My_Flow' });
-    expect(r.ok).toBe(true); // bridge returns ok:true with structured data
+    expect(r.ok).toBe(true);
     expect(r.data.status).toBe('Failed');
     expect(r.data.componentFailures).toHaveLength(1);
     expect(r.data.componentFailures[0].problem).toMatch(/Variable does not exist/);
@@ -273,7 +279,6 @@ describe('runFlowDeploy — the browser org must be the target org', () => {
     const { args } = execaCalls[0];
     expect(args[args.indexOf('--target-org') + 1]).toBe(usernameOf('dev'));
     expect(args).not.toContain('dev');
-    // The summary still names the alias the user knows, not the username.
     expect(r.data.summary).toBe('Flow "My_Flow" deployed to dev');
   });
 

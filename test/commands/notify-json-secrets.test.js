@@ -112,8 +112,6 @@ afterEach(() => {
 describe('U161: notify snapshot --json and sfdt_notify never carry configured secrets', () => {
   it('U161: a scheme-less webhook URL is refused before posting and its path never reaches stdout or the MCP result', async () => {
     process.env.N11_HOOK = 'hooks.example.invalid/services/T000/B000/SECRETSECRET';
-    // What undici really does with a scheme-less URL: it throws before any I/O,
-    // quoting the whole value.
     const fetchMock = vi.fn(async (url) => {
       throw new TypeError(`Failed to parse URL from ${url}`);
     });
@@ -170,8 +168,6 @@ describe('U161: notify snapshot --json and sfdt_notify never carry configured se
         ok: false,
         status: 403,
         headers: { get: () => null },
-        // The remote echoes the configured header token, the path, and a token
-        // of its own that no pattern in sfdt knows about.
         text: async () =>
           'invalid_auth: token gw-HEADERTOKEN-0123456789 rejected for /services/T000/B000/SECRETSECRET; ' +
           'expected xoxb-1111-2222-remote-ROTATED',

@@ -70,7 +70,6 @@ describe('downloading a log to a file', () => {
     expect(argv[3]).toMatch(/\/sobjects\/EventLogFile\/0AT000000000001AAA\/LogFile$/);
   });
 
-  // The installed CLI (2.161.16, plugin-api 2.0.34) exits 0 and saves the body for an HTTP error too.
   it('U112: an HTTP error saved as the file is an error, not a log', async () => {
     streams('[{"message":"The requested resource does not exist","errorCode":"NOT_FOUND"}]');
     expect((await get()).error).toMatch(/requested resource does not exist/);
@@ -99,7 +98,6 @@ describe('retirement rules', () => {
       expect(r.when, r.id).toBeTruthy();
       expect(r.source, r.id).toMatch(/^https:\/\/([a-z]+\.)*salesforce\.com\//);
     }
-    // Dates live in one place: the registry the retirement radar reads.
     expect(rules.find((r) => r.id === 'oauth-username-password-flow').when).toBe('20 February 2027');
     expect(rules.find((r) => r.id === 'soap-login-retirement').when).toBe("Summer '27");
   });
@@ -146,7 +144,7 @@ describe('client names', () => {
     expect(cleanClientName('Loader for jane.doe@example.com')).toBe('Loader for <email>');
     expect(cleanClientName('sid=00D000000000000!AQEAQFAKEfake.token_1 loader')).not.toMatch(/AQEAQ/);
     expect(cleanClientName('host 192.0.2.44 sync')).toBe('host <ip> sync');
-    // Built here, not written out: a secret scanner would report a literal one.
+    // GUARD(adr: 0039): a secret scanner would block the push
     const part = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
     const madeUpToken = `${part({ alg: 'HS256' })}.${part({ sub: '1234' })}.abcDEF123456`;
     expect(madeUpToken).toMatch(/^eyJ/);
@@ -179,9 +177,7 @@ describe('client names', () => {
       ['4.5.2.1', '<ip>'], ['[4.5.2.1]', '[<ip>]'], ['(4.5.2.1)', '(<ip>)'], ['DataLoader 4.5.2.1', 'DataLoader <ip>'],
       ['4.5.2.1:8443', '<ip>:8443'], ['DataLoader/4.5.2.1:8443', 'DataLoader/<ip>:8443'],
       ['http://4.5.2.1/x', 'http://<ip>/x'], ['http://proxy1/4.5.2.1', 'http://proxy1/<ip>'], ['/4.5.2.1', '/<ip>'], ['ETL/4.5.2.1/24', 'ETL/<ip>/24'],
-      // A host and its address, as Java writes them.
       ['host/4.5.2.1', 'host/<ip>'], ['dbserver01/4.5.2.1', 'dbserver01/<ip>'], ['etl-host-prod/4.5.2.1', 'etl-host-prod/<ip>'], ['db.example.com/4.5.2.1', 'db.example.com/<ip>'],
-      // A name in front, but numbers that look like an address.
       ['ETL/192.0.2.44', 'ETL/<ip>'], ['ETL/10.0.0.1', 'ETL/<ip>'], ['ETL/52.14.88.21', 'ETL/<ip>'],
     ]) expect(cleanClientName(raw), raw).toBe(clean);
   });
@@ -214,7 +210,6 @@ describe('error texts', () => {
     const t = performance.now();
     for (const part of ["a'", 'a:', 'a.', '1.', '%40', 'a@']) maskErrorText(part.repeat(32_768));
     expect(performance.now() - t).toBeLessThan(1000);
-    // Cut before the word at the limit: half an address could no longer be recognised.
     for (let pad = 1960; pad <= 2000; pad++) {
       const masked = maskErrorText(`${'x'.repeat(pad - 1)} jane.o'neil@example.com ${'y '.repeat(500)}`);
       expect(masked, String(pad)).not.toMatch(/jane|neil/);
@@ -232,9 +227,7 @@ describe('error texts', () => {
     expect(maskErrorText("No authorization for 'o'neil@example.com'")).not.toMatch(/neil|example/);
     expect(maskErrorText('refused for 192.0.2.7 and 2001:db8::7')).toBe('refused for <ip> and <ip>');
     expect(maskErrorText('user 005000000000001AAA, sid 00D000000000001!AQEAQfake.token')).not.toMatch(/005000|AQEAQ/);
-    // A text that was cut in the middle of an address.
     expect(maskErrorText('No authorization information found for jane@exam')).not.toMatch(/jane/);
-    // The folder of the archive is named after the org id: a path in an error must stay usable.
     expect(maskErrorText('/p/logs/evidence-archive/00D000000000001AAA/days/2026-12-22.json: HTTP 500 (sf 2.161.16)')).toBe('/p/logs/evidence-archive/00D000000000001AAA/days/2026-12-22.json: HTTP 500 (sf 2.161.16)');
     expect(maskErrorText(undefined)).toBe('');
   });
@@ -254,7 +247,6 @@ describe('counting callers in a log', () => {
     expect(seen).toContainEqual(['Old, "ETL"', 'SOAP', '58.0', true, null, 1]);
     expect(seen).toContainEqual(['Old, "ETL"', 'SOAP', '58.0', false, null, 2]);
     expect(seen).toContainEqual(['New app', 'REST', '66.0', false, '0H4000000000001', 1]);
-    // Only what the inventory needs leaves the log: no address, request id or resource.
     expect(JSON.stringify(r)).not.toMatch(/192\.0\.2\.1|REQ0|\/v66\.0\/query/);
   });
 
@@ -303,7 +295,6 @@ describe('CallerTally', () => {
     const t = new CallerTally({ maxCallers: 1 });
     t.add({ client: 'a', version: '66.0' }, 1);
     t.add({ client: 'd', version: '66.0' }, 3);
-    // Affected callers have their own limit: a busy org's current clients never push them out.
     t.add({ client: 'b', version: '29.0' }, 2);
     t.add({ client: 'c', version: '29.0' }, 5);
     t.add({ client: 'a', version: '66.0' }, 1);
@@ -311,5 +302,28 @@ describe('CallerTally', () => {
     expect(t.unlistedCalls).toBe(8);
     expect(t.byRule).toEqual({ 'api-7-30-retired': 7 });
     expect(t.total).toBe(12);
+  });
+});
+
+describe('event log download guards', () => {
+  const answers = (result) => execa.mockResolvedValueOnce({ exitCode: 0, stdout: JSON.stringify({ status: 0, result }), stderr: '' });
+
+  it.skipIf(process.platform === 'win32')('downloads into a folder only the user can open', async () => {
+    let mode;
+    execa.mockImplementationOnce(async (_cmd, argv) => {
+      const target = argv[argv.indexOf('--stream-to-file') + 1];
+      mode = fs.statSync(path.dirname(target)).mode & 0o777;
+      fs.writeFileSync(target, `${HEADER}\n`);
+      return { exitCode: 0, stdout: '{"status":0,"result":{}}', stderr: '' };
+    });
+    await readCallerLog('dev', { Id: '0AT000000000001AAA' }, { eventType: 'ApiTotalUsage' });
+    expect(mode).toBe(0o700);
+  });
+
+  it('refuses a redirect or an HTML page instead of reading it as the log', async () => {
+    answers({ statusCode: 302, headers: {}, body: '"A"' });
+    expect(await downloadEventLogFile('dev', '0AT000000000001AAA')).toEqual({ error: expect.stringContaining('redirect') });
+    answers({ statusCode: 200, headers: { 'Content-Type': 'text/html' }, body: '<html></html>' });
+    expect(await downloadEventLogFile('dev', '0AT000000000001AAA')).toEqual({ error: expect.stringContaining('HTML') });
   });
 });

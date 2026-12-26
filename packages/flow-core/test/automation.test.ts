@@ -11,12 +11,6 @@ import {
   type AutomationQueries,
 } from '../src/automation.js';
 
-// The failure this module is shaped against is a uniform on/off button over five
-// things that are written three different ways — and one of them (an Apex
-// trigger in production) cannot be written as a record at all. Most of what
-// follows checks that the difference survives into the data, plus the one
-// operation that can destroy metadata if it is got wrong.
-
 function fakeQueries(handlers: Array<[RegExp, unknown[] | Error]>): AutomationQueries & { seen: string[] } {
   const seen: string[] = [];
   return {
@@ -38,8 +32,6 @@ const type = (id: string) => findAutomationType(id)!;
 
 describe('the type model', () => {
   it('does NOT list Process Builder as its own type', () => {
-    // A Process Builder process IS a Flow, differing only by ProcessType.
-    // Listing it separately would be marketing, not modelling.
     expect(AUTOMATION_TYPES.map((t) => t.id)).toEqual([
       'flow', 'validation-rule', 'duplicate-rule', 'workflow-rule', 'apex-trigger',
     ]);
@@ -64,16 +56,12 @@ describe('the type model', () => {
 
 describe('list queries', () => {
   it('select Id — without which a row cannot be acted on', () => {
-    // The `audit inactive-*` checks omit Id, which is why they can report a
-    // problem but never fix one.
     for (const t of AUTOMATION_TYPES) {
       expect(automationListQuery(t)).toMatch(/SELECT Id\b/);
     }
   });
 
   it('query BOTH states, unlike the audit checks', () => {
-    // `checkInactiveValidations` filters `WHERE Active = false`; a grid needs
-    // everything.
     expect(automationListQuery(type('validation-rule'))).not.toContain('Active = false');
     expect(automationListQuery(type('workflow-rule'))).not.toContain('Active = false');
   });
@@ -111,8 +99,6 @@ describe('toAutomationRow', () => {
   });
 
   it("treats a trigger as on ONLY when its status is exactly Active", () => {
-    // A trigger has three statuses. Lumping 'Deleted' in with Inactive would
-    // offer a toggle that cannot work.
     const t = type('apex-trigger');
     expect(toAutomationRow(t, { Id: '01qx', Name: 'A', Status: 'Active' })!.active).toBe(true);
     expect(toAutomationRow(t, { Id: '01qx', Name: 'A', Status: 'Inactive' })!.active).toBe(false);
@@ -126,8 +112,6 @@ describe('toAutomationRow', () => {
 
 describe('toggledMetadata — the dangerous one', () => {
   it('preserves every other key', () => {
-    // A Metadata write REPLACES the object. `{ active: false }` alone would
-    // discard a validation rule's formula and error message.
     const metadata = { active: true, errorConditionFormula: 'ISBLANK(Region__c)', errorMessage: 'Required' };
     const next = toggledMetadata(metadata, 'active', false);
 
@@ -136,7 +120,6 @@ describe('toggledMetadata — the dangerous one', () => {
   });
 
   it('REFUSES to build a write from metadata that was never read', () => {
-    // The whole failure mode, made impossible rather than documented.
     expect(() => toggledMetadata(null, 'active', false)).toThrow(/never read/);
     expect(() => toggledMetadata(undefined, 'active', false)).toThrow(/REPLACES/);
   });
@@ -174,8 +157,6 @@ describe('buildAutomationGrid', () => {
   });
 
   it('distinguishes "not available in this org" from "none exist"', async () => {
-    // An org without the workflow feature rejects the object outright. That is
-    // not a failure, and it is not a finding that the org has none.
     const q = fakeQueries([[/FROM WorkflowRule/, new Error("Cannot use: WorkflowRule in this organization")]]);
     const vm = await buildAutomationGrid(q, { types: [type('workflow-rule')] });
 

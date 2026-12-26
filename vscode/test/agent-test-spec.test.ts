@@ -17,7 +17,7 @@ describe('specNameFromFile', () => {
   it('returns null for non-spec files and empty input', () => {
     expect(specNameFromFile('force-app/main/default/classes/MyClass.cls')).toBeNull();
     expect(specNameFromFile('MyBot.bot-meta.xml')).toBeNull();
-    expect(specNameFromFile('.aiEvaluationDefinition-meta.xml')).toBeNull(); // no name
+    expect(specNameFromFile('.aiEvaluationDefinition-meta.xml')).toBeNull();
     expect(specNameFromFile('')).toBeNull();
   });
 

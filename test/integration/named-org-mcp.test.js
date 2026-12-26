@@ -13,7 +13,6 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { createFakeSfProject, flagValue, SFDT_BIN, NAMED_ORG, DEFAULT_ORG } from '../helpers/fake-sf.js';
 
-// Each test starts the real MCP server, the CLI and `sf` processes: more than the default 5 seconds on a busy machine.
 vi.setConfig({ testTimeout: 30_000 });
 
 const PACKAGE_XML = `<?xml version="1.0" encoding="UTF-8"?>
@@ -45,7 +44,6 @@ async function callTool(name, args) {
   try {
     json = JSON.parse(text);
   } catch {
-    /* some tools answer with plain text */
   }
   return { res, text, json };
 }
@@ -90,7 +88,6 @@ describe('MCP tools and the named org', () => {
     const retrieves = calls('project:retrieve:start');
     expect(retrieves.length).toBeGreaterThan(0);
     for (const call of retrieves) {
-      // Neither the working directory nor the output directory of a retrieve is in the project.
       expect(path.relative(project.dir, call.cwd).startsWith('..')).toBe(true);
       expect(path.relative(project.dir, flagValue(call.argv, '--output-dir')).startsWith('..')).toBe(true);
     }
@@ -99,7 +96,6 @@ describe('MCP tools and the named org', () => {
   });
 
   it('U041: sfdt_retrofit retrieves from its source org, not the Salesforce CLI default org', async () => {
-    // retrofit commits what it retrieved, so the project has to be a git repository.
     project.initGit();
     await startMcp();
     await callTool('sfdt_retrofit', {
@@ -116,7 +112,6 @@ describe('MCP tools and the named org', () => {
       expect(call.env.SF_TARGET_ORG).toBe(DEFAULT_ORG);
     }
     expect(orgsOfRetrievedFiles('force-app')).toEqual([NAMED_ORG]);
-    // The retrofit commit holds the source org's content.
     const show = project.git('show', '--stat', '--format=%s', 'HEAD').stdout;
     expect(show).toContain(`retrofit metadata from ${NAMED_ORG}`);
     expect(show).toContain('Alpha.retrieved.json');
@@ -125,20 +120,19 @@ describe('MCP tools and the named org', () => {
   it('sfdt_deploy (manifest) deploys to targetOrg, not to defaultOrg of the sfdt config (guard for U003)', async () => {
     fs.mkdirSync(path.join(project.dir, 'manifest', 'release'), { recursive: true });
     fs.writeFileSync(path.join(project.dir, 'manifest', 'release', 'rl-1.0.0-package.xml'), PACKAGE_XML);
-    project.initGit(); // the deploy runs preflight, which needs a clean git tree
+    project.initGit();
     await startMcp();
     await callTool('sfdt_deploy', {
       targetOrg: NAMED_ORG,
       manifest: 'manifest/release/rl-1.0.0-package.xml',
       testLevel: 'NoTestRun',
       confirmExecution: true,
-      confirmOrg: NAMED_ORG, // this client cannot ask a person, and the org is no confirmed sandbox
+      confirmOrg: NAMED_ORG,
     });
 
     const deploys = calls('project:deploy:start');
     expect(deploys.length).toBeGreaterThan(0);
     for (const call of deploys) expect(flagValue(call.argv, '--target-org')).toBe(NAMED_ORG);
-    // No sf call of the run went to the other org.
     expect(project.calls().filter((c) => c.org === DEFAULT_ORG)).toEqual([]);
   });
 });

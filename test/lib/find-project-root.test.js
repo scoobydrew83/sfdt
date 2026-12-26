@@ -5,11 +5,6 @@ import fs from 'fs-extra';
 
 import { findProjectRoot, loadConfig } from '../../src/lib/config.js';
 
-// Deliberately NOT mocked. Every other containment test mocks loadConfig, which is exactly
-// how the fail-open in sfdt-private#23 survived review: mocking "loadConfig threw" encodes
-// the assumption that a throw means "no project here", and that assumption is the bug. These
-// tests run against a real directory tree so the two cases can actually differ.
-
 let tmp;
 let project;
 
@@ -42,9 +37,6 @@ describe('findProjectRoot', () => {
     expect(findProjectRoot(outside)).toBeNull();
   });
 
-  // The three triggers that could flip a project-bound MCP server to unrestricted. Each is a
-  // COMMITTED file, so a cloned repo controls it. loadConfig must still fail — that part is
-  // correct — but discovery must keep saying "you are inside a project."
   describe('a broken committed file does not make a project stop being a project', () => {
     it('malformed sfdx-project.json: loadConfig fails, discovery still finds the root', async () => {
       const broken = path.join(tmp, 'broken-sfdx');
@@ -62,7 +54,6 @@ describe('findProjectRoot', () => {
       const broken = path.join(tmp, 'broken-schema');
       await fs.ensureDir(path.join(broken, '.sfdt'));
       await fs.writeJson(path.join(broken, 'sfdx-project.json'), { packageDirectories: [] });
-      // Parses as JSON, fails validation — defaultOrg has minLength 1.
       await fs.writeJson(path.join(broken, '.sfdt', 'config.json'), { defaultOrg: '', features: {} });
 
       await expect(loadConfig(broken)).rejects.toThrow();

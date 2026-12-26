@@ -104,7 +104,6 @@ describe('changelog release command', () => {
 
     await createProgram().parseAsync(['node', 'sfdt', 'changelog', 'release', maliciousVersion]);
 
-    // Semver validation must reject the malicious input — execa should never be called
     expect(execa).not.toHaveBeenCalled();
     expect(process.exitCode).toBe(1);
   });
@@ -164,8 +163,8 @@ describe('changelog check command', () => {
 
   it('reports unreleased content when git is clean but changelog has content', async () => {
     execa
-      .mockResolvedValueOnce({ stdout: '' })           // git status (clean)
-      .mockResolvedValueOnce({ stdout: 'HAS_CONTENT' }); // has_unreleased_content
+      .mockResolvedValueOnce({ stdout: '' })
+      .mockResolvedValueOnce({ stdout: 'HAS_CONTENT' });
 
     await createProgram().parseAsync(['node', 'sfdt', 'changelog', 'check']);
 
@@ -176,8 +175,8 @@ describe('changelog check command', () => {
 
   it('reports when git has changes but changelog is empty', async () => {
     execa
-      .mockResolvedValueOnce({ stdout: 'M src/file.js' }) // git status
-      .mockResolvedValueOnce({ stdout: 'EMPTY' }); // has_unreleased_content
+      .mockResolvedValueOnce({ stdout: 'M src/file.js' })
+      .mockResolvedValueOnce({ stdout: 'EMPTY' });
 
     await createProgram().parseAsync(['node', 'sfdt', 'changelog', 'check']);
 
@@ -189,8 +188,8 @@ describe('changelog check command', () => {
 
   it('reports success when git has changes and changelog has content', async () => {
     execa
-      .mockResolvedValueOnce({ stdout: 'M src/file.js' }) // git status
-      .mockResolvedValueOnce({ stdout: 'HAS_CONTENT' }); // has_unreleased_content
+      .mockResolvedValueOnce({ stdout: 'M src/file.js' })
+      .mockResolvedValueOnce({ stdout: 'HAS_CONTENT' });
 
     await createProgram().parseAsync(['node', 'sfdt', 'changelog', 'check']);
 
@@ -199,8 +198,8 @@ describe('changelog check command', () => {
 
   it('reports no changes when git is clean and changelog is empty', async () => {
     execa
-      .mockResolvedValueOnce({ stdout: '' }) // git status
-      .mockResolvedValueOnce({ stdout: 'EMPTY' }); // has_unreleased_content
+      .mockResolvedValueOnce({ stdout: '' })
+      .mockResolvedValueOnce({ stdout: 'EMPTY' });
 
     await createProgram().parseAsync(['node', 'sfdt', 'changelog', 'check']);
 
@@ -241,7 +240,6 @@ describe('changelog generate command', () => {
     expect(inquirer.prompt).toHaveBeenCalledWith(
       expect.arrayContaining([expect.objectContaining({ name: 'create' })]),
     );
-    // User declined, so no AI call
     expect(runAiPrompt).not.toHaveBeenCalled();
   });
 
@@ -289,7 +287,6 @@ describe('changelog generate command', () => {
   });
 
   it('creates CHANGELOG.md from template when user approves', async () => {
-    // AI disabled so the command stops right after creating the file
     loadConfig.mockResolvedValue({ _projectRoot: '/project', features: { ai: false } });
     fs.pathExists.mockResolvedValue(false);
     inquirer.prompt.mockResolvedValueOnce({ create: true });
@@ -340,5 +337,26 @@ describe('changelog generate command', () => {
       expect.stringContaining('### Added\n- thing'),
     );
     expect(fs.writeFile).not.toHaveBeenCalled();
+  });
+});
+
+describe('changelog generate guards', () => {
+  beforeEach(() => {
+    fs.pathExists.mockResolvedValue(true);
+    isAiAvailable.mockResolvedValue(true);
+    execa.mockResolvedValue({ stdout: 'abc1234 Add billing' });
+    runAiPrompt.mockResolvedValue({ stdout: '', stderr: '', exitCode: 0 });
+  });
+
+  it('passes the git history in the prompt and grants only Read', async () => {
+    await createProgram().parseAsync(['node', 'sfdt', 'changelog', 'generate']);
+    const [prompt, opts] = runAiPrompt.mock.calls[0];
+    expect(prompt).toContain('abc1234 Add billing');
+    expect(opts.allowedTools).toEqual(['Read']);
+  });
+
+  it('captures the AI answer instead of running interactively', async () => {
+    await createProgram().parseAsync(['node', 'sfdt', 'changelog', 'generate']);
+    expect(runAiPrompt.mock.calls[0][1].interactive).toBe(false);
   });
 });

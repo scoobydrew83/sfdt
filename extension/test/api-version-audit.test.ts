@@ -1,8 +1,3 @@
-// API Version Audit tests — an on-demand view (⚡ menu / command palette) showing
-// org max API version + per-type ApiVersion histograms. No always-on Setup-strip
-// pill. We exercise the pure aggregation/description helpers and the feature's
-// onActivate → present-view flow against happy-dom with a mocked Salesforce API.
-
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { ORG_HEALTH_THRESHOLDS } from '@sfdt/flow-core';
 import {
@@ -15,23 +10,17 @@ import {
 import type { SalesforceApiClient } from '../lib/salesforce-api.js';
 
 const { PANEL_CLASS } = _apiVersionAuditTestApi();
-const FLOOR = ORG_HEALTH_THRESHOLDS.minApiVersionFloor; // 45 at time of writing
+const FLOOR = ORG_HEALTH_THRESHOLDS.minApiVersionFloor;
 
-// With no content root or workspace sink registered, present-view falls back to
-// a modal mounted in document.body — so the audit body is queryable there.
 function resetDom(): void {
   document.body.replaceChildren();
 }
 
-// Two GA versions; 67 is the org max.
 const GA_VERSIONS = [
   { version: '66.0', label: "Spring '26" },
   { version: '67.0', label: "Summer '26" },
 ];
 
-// Per-query rows keyed on the FROM object, each in that type's real Tooling
-// name shape. 3 below-floor components total: one ApexClass at v40, one
-// ApexTrigger at v44, one LWC at v41.
 const TOOLING_ROWS: Record<string, Array<Record<string, unknown>>> = {
   ApexClass: [
     { Name: 'LegacyController', ApiVersion: 40 },
@@ -62,8 +51,7 @@ function fakeApi(
   } as unknown as SalesforceApiClient;
 }
 
-// Pin the clock to mid-Summer '26 (GA = v67) so v68 reads as a preview release
-// regardless of the real date — preview status comes from expectedGaApiVersion(now).
+// GUARD(test: extension/test/api-version-audit.test.ts::U119: an org ahead of the calendar): the preview state would depend on the real date
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date('2026-07-15T00:00:00Z'));
@@ -157,12 +145,10 @@ describe('api-version-audit feature', () => {
 
     const panel = document.querySelector<HTMLElement>(`.${PANEL_CLASS}`);
     expect(panel).not.toBeNull();
-    // Summary line reuses describeAuditPill: org max + below-floor count.
     expect(panel!.textContent).toContain('API v67 · 3 behind');
-    // ApexClass v40+v62, ApexTrigger v44, Flow v58, LWC v41+v62, Aura v62 = 7 rows.
     expect(panel!.querySelectorAll(`.${PANEL_CLASS}-row`)).toHaveLength(7);
     const below = panel!.querySelectorAll('[data-below-floor="true"]');
-    expect(below).toHaveLength(3); // v40 class + v44 trigger + v41 lwc
+    expect(below).toHaveLength(3);
     expect(panel!.textContent).toContain("Org max: v67 — Summer '26");
     expect(panel!.textContent).not.toContain('(preview)');
   });
@@ -173,7 +159,6 @@ describe('api-version-audit feature', () => {
     const panel = document.querySelector<HTMLElement>(`.${PANEL_CLASS}`)!;
     expect(panel.textContent).toContain('Lightning Web Components');
     expect(panel.textContent).toContain('Aura Components');
-    // The LWC bundle below the floor is named via DeveloperName.
     expect(panel.textContent).toContain('oldCard');
   });
 
@@ -190,7 +175,6 @@ describe('api-version-audit feature', () => {
     expect(apexRow.getAttribute('aria-label')).toContain('1 component on API v40');
     expect(apexRow.getAttribute('aria-label')).toContain(`below the v${FLOOR} floor`);
 
-    // aria-controls points at the (hidden) name list holding the real names.
     const list = panel.querySelector<HTMLElement>(`#${apexRow.getAttribute('aria-controls')}`)!;
     expect(list.hidden).toBe(true);
     expect([...list.querySelectorAll('li')].map((li) => li.textContent)).toEqual(['LegacyController']);
@@ -219,12 +203,11 @@ describe('api-version-audit feature', () => {
     const onFloor = [...panel.querySelectorAll<HTMLElement>(`.${PANEL_CLASS}-row`)].filter(
       (r) => r.dataset['belowFloor'] !== 'true',
     );
-    expect(onFloor).toHaveLength(4); // v62 class, v58 flow, v62 lwc, v62 aura
+    expect(onFloor).toHaveLength(4);
     for (const row of onFloor) {
       expect(row.tagName).toBe('DIV');
       expect(row.hasAttribute('aria-expanded')).toBe(false);
     }
-    // One list per below-floor row, and no more.
     expect(panel.querySelectorAll(`.${PANEL_CLASS}-names`)).toHaveLength(3);
   });
 

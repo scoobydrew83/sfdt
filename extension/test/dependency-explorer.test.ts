@@ -108,7 +108,6 @@ describe('dependency-explorer feature', () => {
           done: true,
         };
       }
-      // referenced-by (WHERE RefMetadataComponentId)
       return {
         records: [
           { MetadataComponentName: 'AccountTrigger', MetadataComponentType: 'ApexTrigger' },
@@ -124,7 +123,7 @@ describe('dependency-explorer feature', () => {
     runSearch('AccountSvc', 'ApexClass');
     await flush();
 
-    expect(toolingQuery).toHaveBeenCalledTimes(3); // resolve + references + referencedBy
+    expect(toolingQuery).toHaveBeenCalledTimes(3);
     const text = document.body.textContent ?? '';
     expect(text).toContain('References (this → others) (1)');
     expect(text).toContain('Contact');
@@ -165,7 +164,7 @@ describe('dependency-explorer feature', () => {
     runSearch('Nope', 'ApexClass');
     await flush();
 
-    expect(toolingQuery).toHaveBeenCalledTimes(1); // only the resolve query runs
+    expect(toolingQuery).toHaveBeenCalledTimes(1);
     expect(document.body.textContent).toContain('No ApexClass named "Nope" found');
   });
 

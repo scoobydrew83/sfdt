@@ -10,7 +10,6 @@ import { query } from '../../src/lib/org-query.js';
 import * as callermap from '../../src/lib/callermap-runner.js';
 import { CallerTally } from '../../src/lib/api-callers.js';
 
-// Rows of a live org at API 68.0, scrubbed (see the README there).
 const FIXTURES = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'fixtures', 'loginhistory-api68');
 const LIVE = JSON.parse(fs.readFileSync(path.join(FIXTURES, 'rows.json'), 'utf8')).records;
 
@@ -85,7 +84,6 @@ describe('caller inventory', () => {
   it('U112: counts the rows a live CLI sign-in leaves (ApiVersion N/A, ApiType null) as unknown, never as current or old', async () => {
     logins = async () => LIVE.map((r) => group(r, 1, r.LoginTime));
     const r = await run();
-    // The live rows hold one refused username-password sign-in: the only affected one.
     expect(r.callers.filter((c) => c.affected.length).map((c) => [c.loginSubType, c.failed])).toEqual([['OAuth Username-Password', 1]]);
     expect(r.callers.every((c) => c.version === null)).toBe(true);
     expect(r.summary.unknownVersion).toBe(5);
@@ -101,7 +99,6 @@ describe('caller inventory', () => {
     r = await run();
     expect(r.status).toBe('none-found');
     expect(r.conclusion).toMatch(/^4 of 4 .*\. No affected callers in what was read: /);
-    // One call with a version: the answer comes first, the unknown ones after it.
     logs = async () => [elf('2026-12-22')];
     r = await run({ readLog: async () => log([call()]) });
     expect(r.conclusion).toMatch(/^No affected callers .*\. 4 of 5 sign-in\(s\) or call\(s\) have no API version/);
@@ -182,7 +179,6 @@ describe('caller inventory', () => {
     const r = await run();
     const windows = query.mock.calls.map((c) => c[1]).filter((q) => /FROM LoginHistory/.test(q)).map(span);
     const used = windows.filter(([a, b]) => b - a <= 2 * 86_400_000).sort((x, y) => x[0] - y[0]);
-    // The slices that were used meet end to end and cover the 7 days.
     expect(used[0][0]).toBe(NOW - 7 * 86_400_000);
     expect(used.at(-1)[1]).toBe(NOW);
     for (let i = 1; i < used.length; i++) expect(used[i][0]).toBe(used[i - 1][1]);
@@ -216,11 +212,18 @@ describe('caller inventory', () => {
     expect(r.callers).toEqual([]);
     expect(source(r, 'login-history')).toMatchObject({ total: 0, notes: [expect.stringMatching(/^906 browser sign-in/)] });
     logins = async () => [
-      sso({ LoginType: 'Remote Access 2.0', LoginSubType: 'OAuth Web Server' }), // a connected app that is called "Browser"
+      sso({ LoginType: 'Remote Access 2.0', LoginSubType: 'OAuth Web Server' }),
       sso({ LoginType: 'Other Apex API' }), sso({ LoginType: 'SAML Sfdc Initiated SSO', ApiVersion: '58.0' }), sso({ LoginType: 'Application', LoginSubType: 'SOAP API' }),
     ];
     r = await run();
     expect(source(r, 'login-history').total).toBe(4);
+  });
+
+  it('U112: says "unknown" for a possible SOAP login without a login subtype or API type', async () => {
+    logins = async () => [group({ LoginType: 'Other Apex API', LoginSubType: null, ApiType: null })];
+    const r = await run();
+    expect(r.callers).toHaveLength(1);
+    expect(r.callers[0].soapLogin).toBeNull();
   });
 
   it('U112: with only browser sign-ins it does not say that no sign-in was there', async () => {
@@ -262,7 +265,6 @@ describe('caller inventory', () => {
     logs = async () => [elf('2026-12-22', 1), elf('2026-12-21', 2)];
     const answers = [log([call({ calls: 5 })], { columnsMissing: ['CONNECTED_APP_ID'] }), log([call({ calls: 1 }), call({ appId: '0H4000000000001AAA', calls: 2 })])];
     let r = await run({ readLog: async () => answers.shift() });
-    // Only the log with the column is counted.
     expect(source(r, 'api-total-usage').notes.join(' ')).toMatch(/1 of 3 call\(s\) have no connected app id/);
     r = await run({ readLog: async () => log([call()], { columnsMissing: ['CONNECTED_APP_ID'] }) });
     expect(source(r, 'api-total-usage').notes).toEqual([]);
@@ -366,8 +368,6 @@ describe('caller inventory', () => {
     };
     const stored = (calls, maxCallers, over = {}) => ({ id: 'a', interval: 'Daily', length: 9, rows: calls.reduce((n, c) => n + c.calls, 0), incomplete: null, columnsMissing: [], ...reduced(calls, maxCallers), ...over });
     const fromArchive = (opts = {}) => run({ lookbackDays: 3, logDir: root, orgIdFn: async () => orgId, ...opts });
-    // With two callers of each kind listed: two on API 31.0-40.0 fill the list of affected callers, and the
-    // retired 29.0 comes after them; two current callers fill the other list, before one without a version.
     const BUSY = [
       call({ userId: user(1), version: '35.0', calls: 5 }),
       call({ userId: user(2), version: '36.0', calls: 3 }),
@@ -381,7 +381,6 @@ describe('caller inventory', () => {
       expect(r.summary.byRule).toEqual({ 'api-31-40-deprecation': { 'api-total-usage': 8 * times }, 'api-7-30-retired': { 'api-total-usage': 40 * times } });
       expect(usage(r).total).toBe(155 * times);
       expect(r.summary.unknownVersion).toBe(6 * times);
-      // The list stays capped, and says how many calls it leaves out.
       expect(r.callers.map((c) => [c.version, c.count])).toEqual([['35.0', 5 * times], ['36.0', 3 * times], ['66.0', 100 * times], ['66.0', times]]);
       expect(r.summary).toMatchObject({ callers: 4, affected: 2, notListed: { affected: 40 * times, possible: 0 } });
       expect(usage(r).missing.join(' | ')).toMatch(new RegExp(`\\b${46 * times} call\\(s\\) are not listed by caller`));
@@ -412,18 +411,15 @@ describe('caller inventory', () => {
 
     it('U112: when no affected caller is listed, the answer is still "affected", in calls', async () => {
       logs = async () => [elf('2026-12-22')];
-      // Listed: one caller that may be affected (SOAP, the log does not say whether it was login()). Not listed: the retired version.
       const maybe = call({ family: 'SOAP', version: '45.0', soapLogin: null, calls: 2 });
       let r = await run({ readLog: async () => log([], reduced([maybe, call({ ...OLD, calls: 40 })], 1)) });
       expect(r.status).toBe('affected');
       expect(r.summary).toMatchObject({ affected: 0, possible: 1, notListed: { affected: 40, possible: 0 }, byRule: { 'api-7-30-retired': { 'api-total-usage': 40 } } });
       expect(r.conclusion).toMatch(/^40 sign-in\(s\) or call\(s\) of callers that are not listed affected by an announced retirement, and 1 that may be, in what was read: /);
-      // Not listed: a second caller that may be affected.
       r = await run({ readLog: async () => log([], reduced([maybe, { ...maybe, userId: user(4), calls: 9 }, call()], 1)) });
       expect(r.status).toBe('possible');
       expect(r.summary).toMatchObject({ possible: 1, notListed: { affected: 0, possible: 9 }, possibleByRule: { 'soap-login-retirement': { 'api-total-usage': 11 } } });
       expect(r.conclusion).toMatch(/^No caller is certainly affected, but 1 and 9 more sign-in\(s\) or call\(s\) of callers that are not listed may be, in what was read: /);
-      // Without a limit in the way nothing changes.
       r = await run({ readLog: async () => log([maybe, call({ ...OLD, calls: 40 })]) });
       expect(r.summary).toMatchObject({ affected: 1, possible: 1, notListed: { affected: 0, possible: 0 } });
       expect(r.conclusion).toMatch(/^1 caller\(s\) affected by an announced retirement, and 1 that may be, in what was read: /);
@@ -431,18 +427,15 @@ describe('caller inventory', () => {
 
     it('U112: the note about calls without a connected app id says that it covers the listed callers only', async () => {
       const why = 'have no connected app id: they came through SOAP login() or through a session made another way, and the log does not say which';
-      // With one caller of each kind listed: 40 and 2 calls are listed, 5 and 7 are not.
       const calls = [call({ ...OLD, calls: 40 }), call({ appId: '0H4000000000001AAA', calls: 2 }), call({ userId: user(1), version: '35.0', calls: 5 }), call({ userId: user(5), calls: 7 })];
       logs = async () => [elf('2026-12-22')];
       let r = await run({ readLog: async () => log([], reduced(calls, 1)) });
       expect(usage(r).total).toBe(54);
       expect(usage(r).missing.join(' | ')).toMatch(/\b12 call\(s\) are not listed by caller/);
       expect(usage(r).notes).toEqual([`40 of 42 call(s) of the listed callers ${why}`]);
-      // The same for a day read back from the archive.
       logs = async () => [];
       day('2026-12-22', [stored(calls, 1)]);
       expect(usage(await fromArchive()).notes).toContain(`40 of 42 call(s) of the listed callers ${why}`);
-      // With every caller listed the text is as it was.
       fs.rmSync(root, { recursive: true });
       logs = async () => [elf('2026-12-22')];
       r = await run({ readLog: async () => log(calls) });
@@ -468,7 +461,6 @@ describe('caller inventory', () => {
       expect(usage.available).toMatchObject({ oldest: '2026-12-20', newest: '2026-12-22' });
       expect(usage.notes.join(' ')).toMatch(/2 day\(s\) come from the local archive.*2026-12-20 to 2026-12-21/);
       expect(r.callers.find((c) => c.client === 'Old ETL')).toMatchObject({ count: 14, firstSeen: '2026-12-20', lastSeen: '2026-12-21' });
-      // Another org's archive is never used.
       const other = await run({ readLog, logDir: root, orgIdFn: async () => '00D000000000002AAA' });
       expect(other.callers.some((c) => c.client === 'Old ETL')).toBe(false);
       const unknown = await run({ readLog, logDir: root, orgIdFn: async () => null });

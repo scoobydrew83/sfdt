@@ -42,9 +42,6 @@ export function registerPreflightCommand(program) {
           dryRun: options.dryRun,
         });
 
-        // Advisory gate: fail on the DeployNotification types listed in
-        // deployment.advisories.failOn, or on a result it cannot read
-        // (nothing listed = no gate, no sf call).
         if (!options.dryRun) {
           const gate = await checkDeployAdvisories(config, { file: options.deployResult });
           if (gate.warning) print.warning(gate.warning);

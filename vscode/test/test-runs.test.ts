@@ -72,7 +72,7 @@ describe('shapeTestRun', () => {
     const run = shapeTestRun('c.json', { summary: { passing: 3, failing: 1 } })!;
     expect(run.passed).toBe(3);
     expect(run.failed).toBe(1);
-    expect(run.date).toBe('c.json'); // filename fallback, mirroring the GUI
+    expect(run.date).toBe('c.json');
   });
 
   it('shapes a bare array of per-test rows', () => {

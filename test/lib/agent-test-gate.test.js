@@ -10,18 +10,14 @@ import {
 } from '../../src/lib/agent-test-gate.js';
 import { caseResults, isUnfinished } from '../../src/lib/agent-test.js';
 
-// Built from the installed CLI's sources (sf 2.161.16), not captured from a
-// run: see test/fixtures/sf-2.161.16/README.md.
 const FIXTURES = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'fixtures', 'sf-2.161.16');
 const fixture = (name) => readFileSync(path.join(FIXTURES, name), 'utf-8');
 const IN_PROGRESS = fixture('agent-test-run-in-progress.json');
-const STUDIO = fixture('agent-test-run-studio-scorers.json'); // case 2 fails task_resolution
-const LEGACY = fixture('agent-test-run-legacy-metrics.json'); // all PASS, latency metric result null
+const STUDIO = fixture('agent-test-run-studio-scorers.json');
+const LEGACY = fixture('agent-test-run-legacy-metrics.json');
 
-// The same run with test case 2's failing scorer turned into a pass.
 const STUDIO_ALL_PASS = STUDIO.replace('\\"status\\":\\"Fail\\"', '\\"status\\":\\"PASS\\"');
 
-// The legacy run with test case 2's topic assertion failed.
 const LEGACY_ONE_FAILURE = (() => {
   const env = JSON.parse(LEGACY);
   env.result.testCases[1].testResults.find((r) => r.name === 'topic_assertion').result = 'FAILURE';
@@ -64,7 +60,6 @@ describe('runAgentTestGate', () => {
   });
 
   it('G11: grades from the parsed result, not the zero exit code, once gate options are given', async () => {
-    // sf exits 0 although test case 2 failed (assertion failures do not set the exit code).
     const gate = await runAgentTestGate({ ...base, resumeAttempts: 1 }, { exec: stubExec(ok(STUDIO)) });
     expect(gate).toMatchObject({ outcome: 'fail', passed: false, threshold: 100 });
     expect(gate.failing).toEqual([{ testNumber: 2, scorers: ['task_resolution'] }]);
@@ -92,7 +87,6 @@ describe('runAgentTestGate', () => {
   });
 
   it('G11: counts only the runs that cast a vote as graded runs', async () => {
-    // First run fails case 2, the re-run passes it, the next re-run errors with no result.
     const exec = stubExec(ok(STUDIO), ok(STUDIO_ALL_PASS), { stdout: '', error: Object.assign(new Error('boom'), { exitCode: 4 }) });
 
     const gate = await runAgentTestGate({ ...base, reruns: 2 }, { exec });
@@ -154,7 +148,6 @@ describe('runAgentTestGate', () => {
   });
 
   it('G11: a run sf exited non-zero on votes "failed" for every case, first run or re-run', async () => {
-    // Clean runs 2 and 3 outvote the first; with one of them it is a tie, which fails.
     const pass = await runAgentTestGate({ ...base, reruns: 2 }, { exec: stubExec(failed(STUDIO_ALL_PASS), ok(STUDIO_ALL_PASS), ok(STUDIO_ALL_PASS)) });
     expect(pass).toMatchObject({ outcome: 'pass', passed: true });
     expect(pass.votes.map((v) => [v.passed, v.runs])).toEqual([[2, 3], [2, 3], [2, 3]]);
@@ -246,7 +239,6 @@ describe('no pass without positive evidence', () => {
 });
 
 describe('a pass rate equal to the threshold', () => {
-  // `count` test cases with one scorer each, of which the first `passed` pass.
   const run = (passed, count) => ok(JSON.stringify({
     status: 0,
     result: {
@@ -309,7 +301,6 @@ describe('test cases without a numeric testNumber', () => {
     expect(gate.failing).toEqual([{ testNumber: 1, scorers: ['coherence', REASON] }, { testNumber: 2, scorers: [REASON] }]);
     expect(gate.message).toContain('2 test cases have no test number, so their runs cannot be matched and they count as failed.');
 
-    // It meets no scorer threshold either.
     const scorer = await runAgentTestGate({ ...base, threshold: 0, reruns: 2, scorerThresholds: { coherence: 50 } }, { exec: exec() });
     expect(scorer.scorerChecks[0]).toMatchObject({ passed: 0, total: 2, ok: false });
     expect(scorer.passed).toBe(false);
@@ -324,7 +315,6 @@ describe('test cases without a numeric testNumber', () => {
   });
 
   it('G11: a case without a number does not vote for the numbered case at its position, nor go missing when only a re-run returns it', async () => {
-    // Case 2 fails on every run that names it; the unnumbered second case of the re-runs passes.
     const gate = await runAgentTestGate(
       { ...base, reruns: 2 },
       { exec: stubExec(run(tc('a', 'PASS', 1), tc('b', 'FAIL', 2)), run(tc('a', 'PASS', 1), tc('x', 'PASS')), run(tc('a', 'PASS', 1), tc('x', 'PASS'))) },
@@ -367,7 +357,6 @@ describe('gate helpers', () => {
     expect(isUnfinished({ status: 'IN_PROGRESS', runId: 'R' })).toBe(true);
     expect(isUnfinished({ status: 'in_progress', runId: 'R' })).toBe(true);
     expect(isUnfinished({ status: 'New', runId: 'R' })).toBe(true);
-    // A run id with no test cases has no result to grade (U083).
     expect(isUnfinished({ status: 'COMPLETED', runId: 'R', testCases: [] })).toBe(true);
     expect(isUnfinished({ status: 'COMPLETED', runId: 'R', testCases: [{}] })).toBe(false);
     expect(isUnfinished(null)).toBe(false);
@@ -375,7 +364,7 @@ describe('gate helpers', () => {
 
   it('G11: a majority means more than half of the runs that produced the case', () => {
     const run = (pass) => caseResults({ testCases: [{ testNumber: 1, testScorerResults: [{ scorerName: 's', scorerResponse: JSON.stringify({ status: pass ? 'PASS' : 'FAIL' }) }] }] });
-    expect(majorityCases([run(false), run(true)]).cases[0].passed).toBe(false); // 1 of 2 is not a majority
+    expect(majorityCases([run(false), run(true)]).cases[0].passed).toBe(false);
     expect(majorityCases([run(false), run(true), run(true)]).cases[0].passed).toBe(true);
   });
 });

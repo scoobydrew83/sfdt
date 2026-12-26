@@ -1,8 +1,3 @@
-// One cross-object view of when flows run: record-triggered flows per object
-// and timing with their trigger order, schedule-triggered flows with their
-// next run, and whether each flow has Flow tests and element coverage.
-// Pure shaping over Tooling API records the caller has already fetched.
-
 import { compareTriggerOrder, findOrderIssues, readTriggerOrder } from './trigger-order.js';
 import type { RawFlowMetadata } from './normalize.js';
 import { FREQUENCY, parseSchedule, type FlowRecord, type ParsedSchedule } from './scheduled-calc.js';
@@ -384,7 +379,6 @@ function testsFor(candidate: FlowMapCandidate, data: FlowMapTestData, activeVers
       percent: elementsTotal > 0 ? Math.round((elementsCovered / elementsTotal) * 100) : 0,
     };
   } else if (names.size > 0 && coverageRead) {
-    // No rows on the active version: say whether the tests left rows on another one.
     const otherIds = new Set(
       (data.coverage ?? [])
         .map((r) => str(r.FlowVersionId))
@@ -533,7 +527,6 @@ export function buildFlowMap(
       const issues = findOrderIssues(group.flows.map(orderable));
       const shared = new Map<number, string[]>();
       group.flows.forEach((f, i) => {
-        // Every value here was read or is null, so no issue is 'unreadable'.
         f.orderIssue = issues[i] as FlowMapGroupFlow['orderIssue'];
         if (f.orderIssue === 'unset') group.unsetOrder.push(f.apiName);
         if (f.orderIssue === 'duplicate') {

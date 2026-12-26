@@ -42,8 +42,6 @@ vi.mock('../../src/lib/config.js', () => ({
   })),
   findProjectRoot: vi.fn(() => '/project'),
 }));
-// The one source for "may this be production?" (org-facts.js). The tests set its
-// answer, not the reply of `sf` it reads, so a better detection needs no change here.
 vi.mock('../../src/lib/org-facts.js', async (original) => ({
   ...(await original()),
   isProductionOrg: vi.fn(async () => false),
@@ -210,7 +208,6 @@ describe('a tool either reads or writes', () => {
       expect(res.text).toMatch(/sfdt_validate/);
     }
     expect(execa).not.toHaveBeenCalled();
-    // An explicit false is a deploy, as it always was.
     await call('sfdt_deploy', { targetOrg: 'uat', dryRun: false, confirmExecution: true });
     expect(child().env.SFDT_DRY_RUN).toBe('false');
   });
@@ -326,7 +323,6 @@ describe('toolsets and read-only mode', () => {
       for (const value of ['', ',']) {
         vi.stubEnv('SFDT_MCP_TOOLSETS', value);
         await expect(start()).rejects.toThrow(/SFDT_MCP_TOOLSETS.*names no toolset/s);
-        // The option decides when both are there.
         await start({ toolsets: 'core' });
       }
       vi.unstubAllEnvs();
@@ -351,7 +347,6 @@ describe('the arguments are checked against the declared schema before anything 
     array: ['x', [7], ['--org'], [['x']]],
     object: ['x', ['x'], { '--x': 'y' }, { 'A=1,B': 'y' }, { A: { b: 1 } }, { A: null }],
   };
-  // Every argument of every tool, so a tool that is added later is covered.
   const ARGUMENTS = TOOLS.flatMap((tool) => Object.entries(tool.inputSchema.properties)
     .filter(([key]) => key !== 'projectRoot')
     .map(([key, schema]) => [tool.name, key, schema]));
@@ -364,14 +359,13 @@ describe('the arguments are checked against the declared schema before anything 
   it.each(ARGUMENTS)('U154: %s refuses a wrong %s, and runs and asks nothing', async (name, key, schema) => {
     const freeText = ['sfdt_packages_note.notes', 'sfdt_apex_run.apexCode'].includes(`${name}.${key}`);
     const values = bad[schema.type].filter((v) => (!freeText || typeof v !== 'string')
-      && !(`${name}.${key}` === 'sfdt_pr_comment.pr' && v === 7)); // a number that is a pull request
+      && !(`${name}.${key}` === 'sfdt_pr_comment.pr' && v === 7));
     if (schema.enum) values.push('other', schema.enum[0].toUpperCase(), `${schema.enum[0]} --notify`);
     for (const value of values) {
       const res = await call(name, { confirmExecution: true, [key]: value });
       expect(res.isError, JSON.stringify(value)).toBe(true);
       expect(res.text, JSON.stringify(value)).toContain(`Argument "${key}" of ${name}`);
       expect(res.text).toMatch(/Nothing was run/);
-      // The message is written to the log, which holds no values.
       if (typeof value === 'string' && value.includes('--')) expect(res.text).not.toContain('--notify');
     }
     expect(execa).not.toHaveBeenCalled();
@@ -404,7 +398,6 @@ describe('the arguments are checked against the declared schema before anything 
       expect(res.text).toContain(`has no argument "${Object.keys(args)[0]}"`);
     }
     expect(execa).not.toHaveBeenCalled();
-    // What a client sent before still works: one that asks for nothing, null, and `production`.
     expect((await call('sfdt_data_delete', { set: 'x', org: 'uat', dryRun: false, production: true, confirmExecution: true })).isError).toBe(false);
     expect((await call('sfdt_scan', { org: null, verbose: true })).isError).toBe(false);
     expect(child().argv).toEqual(['scan', '--json']);
@@ -435,7 +428,6 @@ describe('the arguments are checked against the declared schema before anything 
     for (const replay of ['-3', '-2 --org', '-2\n', ' -2', '--org', '-o', ['-2'], -2]) {
       expect((await call('sfdt_events_tail', { channel: 'Example__e', replay })).isError, JSON.stringify(replay)).toBe(true);
     }
-    // The codes are good for that argument only.
     expect((await call('sfdt_events_tail', { channel: '-2' })).isError).toBe(true);
     expect(execa).not.toHaveBeenCalled();
   });
@@ -449,7 +441,6 @@ describe('the arguments are checked against the declared schema before anything 
     for (const pr of [0, -7, 1.5, 1e21, true, [7], '-7', '--host']) {
       expect((await call('sfdt_pr_comment', { pr, confirmExecution: true })).isError, JSON.stringify(pr)).toBe(true);
     }
-    // Only this argument: a number is still no text elsewhere.
     expect((await call('sfdt_pr_comment', { type: 7, confirmExecution: true })).isError).toBe(true);
     expect(execa).not.toHaveBeenCalled();
   });
@@ -576,8 +567,6 @@ describe('a person confirms a write to an org that may be production', () => {
     expect(execa).toHaveBeenCalled();
   });
 
-  // isProductionOrg() answers true for each: a Developer Edition org says it is
-  // no sandbox, and an org that cannot be asked counts as production.
   it.each(['dev-edition', 'lookup-fails'])('U158: a client that cannot ask can still work in %s: confirmOrg opens it', async (org) => {
     isProductionOrg.mockResolvedValue(true);
     const refused = await call('sfdt_record_edit', { ...ARGS.sfdt_record_edit, org, confirmExecution: true });
@@ -622,7 +611,6 @@ describe('a person confirms a write to an org that may be production', () => {
       await call(name, { ...ARGS[name], confirmExecution: true, confirmOrg: 'prod' });
       expect(child().argv, name).toContain(flag);
     }
-    // Before the `--` that ends the options.
     await call('sfdt_permissions_grant', { ...ARGS.sfdt_permissions_grant, confirmExecution: true, confirmOrg: 'prod' });
     const { argv } = child();
     expect(argv.indexOf('--production')).toBeLessThan(argv.indexOf('--'));
@@ -635,7 +623,6 @@ describe('a person confirms a write to an org that may be production', () => {
       expect(res.isError, name).toBe(false);
       expect(child().argv, name).toContain('--dry-run');
     }
-    // A tool without a dry run does not get past the question by naming one.
     execa.mockClear();
     expect((await call('sfdt_data_delete', { ...ARGS.sfdt_data_delete, dryRun: true, confirmExecution: true })).isError).toBe(true);
     expect(execa).not.toHaveBeenCalled();
@@ -669,7 +656,7 @@ describe('a person confirms a write to an org that may be production', () => {
         return { action: 'accept', content: { org: 'prod' } };
       });
       const res = await call(name, { ...ARGS[name], confirmExecution: true }, { signal: request.signal });
-      expect(sent, name).toBe(request.signal); // so the client can take the question away
+      expect(sent, name).toBe(request.signal);
       expect(res.isError, name).toBe(true);
       expect(res.text, name).toMatch(/cancelled.*Nothing was run/);
     }
@@ -723,7 +710,6 @@ describe('tools for what the retired DX MCP server covered', () => {
     expect(execa).not.toHaveBeenCalled();
     await call('sfdt_retrieve', { metadata: ['ApexClass:One', 'Layout'], org: 'uat', confirmExecution: true });
     expect(child().argv).toEqual(['pull', '--json', '--metadata', 'ApexClass:One', '--metadata', 'Layout', '--org', 'uat']);
-    // It reads the org: no question about production.
     expect(isProductionOrg).not.toHaveBeenCalled();
   });
 
@@ -769,4 +755,21 @@ describe('inline Apex of sfdt_apex_run', () => {
     expect(res.isError, res.text).toBe(false);
     expect(existsSync(file)).toBe(false);
   });
+});
+
+describe('sfdt_rollback after a person agreed', () => {
+  it('passes the agreed org to the CLI as its confirmation', async () => {
+    isProductionOrg.mockResolvedValue(true);
+    state.capabilities = { elicitation: { form: {} } };
+    state.elicit = vi.fn(async () => ({ action: 'accept', content: { confirmOrg: 'prod', org: 'prod', alias: 'prod', confirm: 'prod' } }));
+    await call('sfdt_rollback', { org: 'prod', confirmExecution: true });
+    const { argv } = child();
+    expect(argv[argv.indexOf('--confirm-org') + 1]).toBe('prod');
+    expect(argv).toContain('--confirm-org');
+  });
+});
+
+it('a confirmed sfdt_ledger_undo passes --yes, without which the CLI refuses', async () => {
+  await call('sfdt_ledger_undo', { id: 'known', confirmExecution: true });
+  expect(child().argv).toEqual(expect.arrayContaining(['ledger', 'undo', 'known', '--yes']));
 });

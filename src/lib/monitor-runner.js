@@ -24,8 +24,6 @@ import {
   DEPRECATED_MAX,
 } from './api-usage-log.js';
 
-// Re-exported for back-compat: `expectedGaApiVersion` moved to org-release.js
-// (shared with compare/retrofit) but was previously imported from here.
 export { expectedGaApiVersion };
 
 /**
@@ -40,7 +38,6 @@ export { expectedGaApiVersion };
  */
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-// SOQL datetime literal helper (shared) — strips the milliseconds Salesforce rejects.
 const ISODate = toSoqlDate;
 
 /**
@@ -53,9 +50,9 @@ const ISODate = toSoqlDate;
  * in src/templates/sfdt.config.json (under `monitoring`), the canonical config.
  */
 export const MONITOR_DEFAULTS = {
-  limitWarnThreshold: ORG_HEALTH_THRESHOLDS.usageAmber, // 0.75 (was 0.8 before flow-core unification)
+  limitWarnThreshold: ORG_HEALTH_THRESHOLDS.usageAmber,
   errorLookbackDays: 7,
-  healthMinScore: ORG_HEALTH_THRESHOLDS.healthMinScore, // 80
+  healthMinScore: ORG_HEALTH_THRESHOLDS.healthMinScore,
   orgInfoTrialWarnDays: 14,
   deployHistoryLookback: 20,
   deprecatedApiLookbackDays: 7,
@@ -84,10 +81,6 @@ export async function checkLimits(orgAlias, { warnThreshold = MONITOR_DEFAULTS.l
       .sort((a, b) => b.ratio - a.ratio);
     const findings = [...thresholdFindings];
 
-    // Summer '26 elastic async Apex (Beta): when the limits payload carries the
-    // elastic keys, report usage and warn when the org is running in the elastic
-    // overflow band (usage above the standard daily async limit). Orgs without
-    // the beta simply don't return these keys — silently skip them.
     const byName = new Map(rows.map((r) => [r.name, r]));
     const elastic = byName.get('DailyAsyncApexElasticExecutions');
     const processed = byName.get('DailyAsyncApexProcessed');
@@ -161,8 +154,7 @@ export async function checkHealth(orgAlias, { minScore = MONITOR_DEFAULTS.health
     const rows = await query(orgAlias, 'SELECT Score FROM SecurityHealthCheck', { tooling: true });
     const score = rows[0]?.Score;
     if (score == null) {
-      // No rows means the check failed silently or the user lacks permission —
-      // not a healthy org. Surface it as a warning rather than a false 'ok'.
+      // GUARD(test: test/lib/monitor-runner.test.js::warns when the score is unavailable): no score means the check could not read it, not a healthy org
       return result(id, title, 'warn', 'Security health-check score unavailable (no rows returned)', []);
     }
     const rounded = Math.round(score);
@@ -238,8 +230,7 @@ export async function checkDeployHistory(orgAlias, { lookback = MONITOR_DEFAULTS
   const id = 'deploy-history';
   const title = 'Recent deployments';
   try {
-    // lookback is interpolated into SOQL LIMIT and may come from user config —
-    // coerce to a safe integer (the checkApiVersions pattern).
+    // GUARD(test: test/lib/monitor-runner.test.js::a lookback that is not a number never becomes part of the query): the value comes from the config and goes into the query
     const lim = Number.parseInt(lookback, 10);
     if (!Number.isFinite(lim)) throw new Error(`monitoring.deployHistoryLookback must be a number, got: ${lookback}`);
     const rows = await query(
@@ -266,16 +257,13 @@ export async function checkDeployHistory(orgAlias, { lookback = MONITOR_DEFAULTS
           : `Last ${rows.length} deployment(s) succeeded`,
       findings);
   } catch (err) {
-    // DeployRequest is a Tooling object that some orgs/permissions reject.
+    // GUARD(test: test/lib/monitor-runner.test.js::when DeployRequest is rejected): some orgs refuse this object; that is no broken check
     return degraded(id, title, err, 'Deployment history');
   }
 }
 
-// At most this many EventLogFile rows are read per run (one daily log per day, so
-// a window longer than this is cut, and the summary says so).
 const API_USAGE_MAX_LOGS = 50;
-// A log larger than this is not downloaded: the CSV arrives inside sf's JSON
-// envelope and is held in memory several times over while it is parsed.
+// GUARD(test: test/lib/monitor-runner.test.js::U113: skips a log too large to read safely and names it): a huge log would be held in memory several times
 const API_USAGE_MAX_LOG_BYTES = 32 * 1024 * 1024;
 
 const megabytes = (bytes) => `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
@@ -308,7 +296,7 @@ export async function checkDeprecatedApi(orgAlias, { lookbackDays = MONITOR_DEFA
   try {
     return await readApiUsageLogs(id, title, orgAlias, lookbackDays);
   } catch (err) {
-    // Like every other check: never throw, so runMonitor keeps the other results.
+    // GUARD(test: test/lib/monitor-runner.test.js::U113: an unexpected failure inside the check is an error result, never a thrown): one failing check must not lose the results of the others
     return errored(id, title, err);
   }
 }
@@ -327,7 +315,8 @@ async function readApiUsageLogs(id, title, orgAlias, lookbackDays) {
   try {
     list = await listEventLogs(orgAlias, 'ApiTotalUsage', windowDays, { limit: API_USAGE_MAX_LOGS });
   } catch (err) {
-    if (err instanceof TypeError) throw err; // a row this check does not plan for, not a refused query
+    // GUARD(test: test/lib/monitor-runner.test.js::U113: an unexpected failure inside the check is an error result, never a thrown): a defect of this check must not read as a refused query
+    if (err instanceof TypeError) throw err;
     if (err?.code === 'SFDT_QUERY_UNREADABLE') {
       return withHistory('warn',
         `Legacy API usage unknown: could not read the EventLogFile query result (${oneLine(err.message)})`, [], { loggedDays: null });
@@ -339,7 +328,6 @@ async function readApiUsageLogs(id, title, orgAlias, lookbackDays) {
   }
   const { logs, limitReached: rowLimitReached, loggedDays, undated } = list;
   if (!logs.length) {
-    // Nothing to read is not a fault, and it is not evidence either: say both.
     return withHistory('ok',
       `Nothing was read: no API Total Usage log exists for the last ${days} days (covering 0 of the last ${days} days). ` +
         `That is normal when the org made no API calls, when yesterday's log is not written yet, or when the org ` +
@@ -391,7 +379,6 @@ async function readApiUsageLogs(id, title, orgAlias, lookbackDays) {
   const missing = windowDays.filter((d) => !loggedDays.has(d));
   const coverage = `covering ${daysRead} of the last ${days} days`;
 
-  // Something that exists was not read (or not placed on a day): these make the status 'warn'.
   const gaps = [];
   if (unread.length) gaps.push(`${unread.length} of ${logs.length} log file(s) could not be read (${oneLine(unread[0])})`);
   if (undated.length) {
@@ -400,9 +387,7 @@ async function readApiUsageLogs(id, title, orgAlias, lookbackDays) {
   }
   if (rowLimitReached) gaps.push(`only the newest ${API_USAGE_MAX_LOGS} logs were read (the ${API_USAGE_MAX_LOGS}-log limit)`);
 
-  // Days with no log are context, not a fault: they never change the status. Not
-  // said when the row limit cut the list, or when a log could not be placed on a
-  // day: then a day without a log here may well have one.
+  // GUARD(test: test/lib/monitor-runner.test.js::U113: warns when the row limit is reached instead of calling the window read): a missing day is normal, and may be unknown when the list was cut
   const notes = [...gaps];
   if (missing.length && !rowLimitReached && !undated.length) {
     const shown = missing.slice(0, 5).join(', ') + (missing.length > 5 ? ', …' : '');
@@ -450,7 +435,7 @@ export async function checkFlowErrors(orgAlias) {
         : 'No paused flow interviews',
       findings);
   } catch (err) {
-    // FlowInterview / InterviewStatus is not queryable in every org.
+    // GUARD(test: test/lib/monitor-runner.test.js::when FlowInterview is rejected): some orgs refuse this object; that is no broken check
     return degraded(id, title, err, 'Paused flow interviews');
   }
 }
@@ -498,7 +483,7 @@ export async function checkApexCompile(orgAlias) {
         : 'No Apex compiler problems or warnings',
       findings);
   } catch (err) {
-    // Needs API 68.0+ and the apexCompileResults resource; older CLIs lack the command.
+    // GUARD(test: test/lib/monitor-runner.test.js::G12: apex-compile degrades to a warning, not an error, when the org or CLI): older API versions and CLIs lack this resource
     return degraded(id, title, err, 'Apex compile status');
   }
 }
@@ -622,12 +607,10 @@ function physicalPath(absPath) {
   let existing = absPath;
   for (;;) {
     try {
-      // lstat: a link that leads nowhere still "exists" here, and must not be
-      // skipped as if it were a folder that is only missing.
+      // GUARD(test: test/lib/monitor-backup-dir.test.js::a link that cannot be followed is named as such, with the reason): a link that leads nowhere must not count as a missing folder
       lstatSync(existing);
       break;
     } catch (err) {
-      // ELOOP belongs to the path as it is: its parent would look clean.
       if (err?.code === 'ELOOP') throw err;
       const parent = path.dirname(existing);
       if (parent === existing) break;
@@ -654,7 +637,6 @@ function symlinkBelow(root, target) {
     try {
       if (lstatSync(candidate).isSymbolicLink()) return candidate;
     } catch {
-      // Nothing there (yet): nothing that could be a link.
     }
   }
   return null;
@@ -718,10 +700,7 @@ function symlinkBelow(root, target) {
  * @returns {{ projectRoot: string, outDir: string }}
  */
 export function resolveBackupDir(orgAlias, config) {
-  // Config loading drops a `monitoring.backupDir` that is absolute or has a `..`
-  // part, also one that names a directory inside the project, and warns
-  // (src/lib/config-trust.js, `isPathWithinRoot`). Carrying on with the default
-  // would put a backup where nobody asked for it and report success.
+  // GUARD(test: test/lib/monitor-runner.test.js::U116: refuses to back up when config loading refused monitoring.backupDir): the default folder must not replace a refused one in silence
   if (config._refusedSettings?.includes('monitoring.backupDir')) {
     throw new BackupRefused(
       'monitoring.backupDir was refused when the config was loaded: its value leads outside the project ' +
@@ -742,8 +721,6 @@ export function resolveBackupDir(orgAlias, config) {
   try {
     realBackupRoot = physicalPath(backupRoot);
   } catch (err) {
-    // ENOENT here is a link whose target is missing (a folder that is only missing
-    // was walked past above); ELOOP is a link that leads back to itself.
     const why = ['ENOENT', 'ELOOP'].includes(err?.code)
       ? `is, or is below, a symbolic link that cannot be followed (${err.code})`
       : `cannot be resolved on disk (${err?.code ?? err?.message ?? 'unknown error'}); it may be, or be below, a symbolic link`;
@@ -752,8 +729,6 @@ export function resolveBackupDir(orgAlias, config) {
       'Use a real directory inside the project, such as "monitoring-backup".',
     );
   }
-  // A directory that cannot be resolved cannot hold the backup directory either:
-  // fall back to its spelling rather than fail on a path nobody asked about.
   const physicalOrSelf = (p) => {
     try {
       return physicalPath(p);
@@ -762,7 +737,6 @@ export function resolveBackupDir(orgAlias, config) {
     }
   };
   const realProjectRoot = physicalOrSelf(projectRoot);
-  // Named in the message when the place the files would land is not the place configured.
   const viaLink =
     realBackupRoot === path.join(realProjectRoot, path.relative(projectRoot, backupRoot))
       ? ''
@@ -791,7 +765,6 @@ export function resolveBackupDir(orgAlias, config) {
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   const outDir = path.join(backupRoot, `${sanitize(orgAlias)}-${stamp}`);
 
-  // Whatever is left leads to an ordinary folder of the project.
   const link = symlinkBelow(projectRoot, outDir);
   if (link) {
     throw new BackupRefused(
@@ -802,13 +775,11 @@ export function resolveBackupDir(orgAlias, config) {
     );
   }
 
-  // Asked about the place of a batch's folder: in its throwaway project the batch
-  // is retrieved into the same path, read by a copy of the same file.
+  // GUARD(test: test/lib/monitor-backup-dir.test.js::a rule that excludes only the folder of a batch is found as well): a rule may exclude only the folder of a batch
   const excluded = forceIgnoredDirectory(path.join(outDir, stagingDirName(1), 'main', 'default'));
   if (excluded) {
     const consequence =
       'The Salesforce CLI normally writes nothing into such a directory and still reports success, and the backup would then be empty.';
-    // The file that applies is the nearest one at or above the folder: it can be above the project.
     const forceignore = path.relative(projectRoot, excluded.file) || excluded.file;
     if (excluded.reason === 'rule') {
       throw new BackupRefused(
@@ -827,8 +798,7 @@ export function resolveBackupDir(orgAlias, config) {
     );
   }
 
-  // The backup reports what its folder holds afterwards, so the folder has to start
-  // empty: files that were already there would be counted as this run's.
+  // GUARD(test: test/lib/monitor-runner.test.js::U115: a backup folder that already holds files is refused before the org is): files that were there before would count as backed up
   let present;
   try {
     present = readdirSync(outDir);
@@ -858,12 +828,8 @@ export function resolveBackupDir(orgAlias, config) {
   return { projectRoot, outDir };
 }
 
-// One line of a backup finding: what happened to the components, then the reason given for it.
 const FINDING_MAX_LENGTH = 700;
 
-// How much of the reason of a refused backup is shown. The reason holds the
-// configured path and the project's, which can be long; the advice that follows
-// it is shown whole.
 const REFUSAL_REASON_MAX_LENGTH = 600;
 
 /**
@@ -951,13 +917,12 @@ export async function runBackup(orgAlias, config, { onProgress } = {}) {
 
     const { retrieved, total, errors, successfulMembers = [], unknownTypes = [] } = await parallelRetrieve(inventory, config, {
       targetOrg: orgAlias,
-      // The project the throwaway projects are made after; no retrieve runs in it.
       cwd: projectRoot,
       outputDir: outDir,
       onProgress,
     });
 
-    // The Profile and PermissionSet files the batches wrote hold only part of their access.
+    // GUARD(test: test/lib/monitor-runner.test.js::U115: after the batches, the whole inventory is asked for once more, from the): each batch holds only part of the access in these files
     const accessMembers = successfulMembers.filter((member) => ACCESS_TYPES.includes(member.split(':')[0]));
     let partialAccess = 0;
     if (accessMembers.length > 0 && (await countFiles(outDir)) > 0) {
@@ -986,11 +951,10 @@ export async function runBackup(orgAlias, config, { onProgress } = {}) {
     }
 
     const files = await countFiles(outDir);
-    // A finding ends with the reason the Salesforce CLI gave: room for the whole of it.
     const findings = errors.slice(0, 20).map((e) => ({ batch: e.batch, error: oneLine(e.error, FINDING_MAX_LENGTH) }));
 
     if (files === 0) {
-      // An empty folder would pass for a backup: it does not stay.
+      // GUARD(test: test/lib/monitor-runner.test.js::an empty folder that a failed backup made does not stay): an empty folder would pass for a backup
       await rm(outDir, { recursive: true, force: true }).catch(() => {});
       const why =
         total === 0
@@ -1042,8 +1006,7 @@ export async function runBackup(orgAlias, config, { onProgress } = {}) {
       files,
     };
   } catch (err) {
-    // A refusal that has advice ends with it: that part is never cut away. (One
-    // has none: a timestamped folder that cannot be read.)
+    // GUARD(test: test/lib/monitor-runner.test.js::U116: keeps its advice: a backup folder inside a package directory): the advice at the end of a refusal must not be cut away
     if (err instanceof BackupRefused) return result(id, title, 'error', refusalSummary(err), []);
     return errored(id, title, err);
   }
@@ -1061,8 +1024,6 @@ export async function runBackup(orgAlias, config, { onProgress } = {}) {
  */
 export async function runMonitor(orgAlias, config, { checks = CHECK_IDS, backup = false, params = {} } = {}) {
   const selected = checks.filter((cid) => CHECKS[cid]);
-  // Checks are independent and self-contained (each catches its own errors), so
-  // run them concurrently. Backup runs after, only when requested.
   const results = await Promise.all(selected.map((cid) => CHECKS[cid](orgAlias, params[cid] ?? {})));
   if (backup) results.push(await runBackup(orgAlias, config, params.backup ?? {}));
 

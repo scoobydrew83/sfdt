@@ -25,7 +25,6 @@ import {
 
 const PORT = 7654;
 
-// Minimal Express-shaped req/res doubles — enough surface for the middleware.
 function mockReq({ method = 'GET', origin, authorization } = {}) {
   const headers = {};
   if (origin !== undefined) headers.origin = origin;
@@ -111,11 +110,11 @@ describe('createBridgeCorsMiddleware — origin allowlist', () => {
 
   it.each([
     'https://evil.example.com',
-    'https://evil.force.com.attacker.com', // anchored suffix match must hold
-    'http://myorg.my.salesforce.com', // https only
-    `http://localhost:${PORT + 1}`, // wrong port
-    `chrome-extension://${'a'.repeat(31)}`, // wrong id length
-    `chrome-extension://${'z'.repeat(32)}`, // chars outside [a-p]
+    'https://evil.force.com.attacker.com',
+    'http://myorg.my.salesforce.com',
+    `http://localhost:${PORT + 1}`,
+    `chrome-extension://${'a'.repeat(31)}`,
+    `chrome-extension://${'z'.repeat(32)}`,
     'null',
   ])('rejects origin %s with 403 BRIDGE_FORBIDDEN', (origin) => {
     const { res, next } = runCors({ origin });

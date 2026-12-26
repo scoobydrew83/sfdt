@@ -39,21 +39,16 @@ export interface CustomFieldDefinition {
   firstvaluedefault?: boolean;
   vislines?: number;
   
-  // FLS profile access: maps profile name / permset name to access type
   profiles?: { name: string; access: 'read' | 'edit' }[];
 
-  // Deployment
   deploymentStatus?: 'pending' | 'success' | 'error';
   deploymentError?: string;
 }
 
 export function formatApiName(label: string): string {
   let apiName = label.trim().replace(/[^a-zA-Z0-9\s]/g, '_');
-  // Remove spaces and convert to PascalCase
   apiName = apiName.replace(/[\s_]+(\w)/g, (_, letter) => letter.toUpperCase());
-  // Remove leading/trailing underscores and multiple underscores
   apiName = apiName.replace(/^_+|_+$/g, '').replace(/_+/g, '_');
-  // Capitalize first letter if not already
   if (apiName.length > 0) {
     apiName = apiName[0]!.toUpperCase() + apiName.slice(1);
   }
@@ -94,12 +89,11 @@ export function createFieldCreatorFeature(options: {
   let view: ViewHandle | null = null;
   let globalDescribeCached: GlobalDescribe | null = null;
 
-  // State
   let sObjectList: string[] = [];
   let selectedSObject = '';
   let fields: CustomFieldDefinition[] = [{ label: '', name: '', type: 'Text' }];
-  let permissionSets: Record<string, string | null> = {}; // Name -> ProfileName (if profile-based)
-  let permissionSetMap: Record<string, string> = {}; // Name -> Id
+  let permissionSets: Record<string, string | null> = {};
+  let permissionSetMap: Record<string, string> = {};
   
   function close(): void {
     view?.close();
@@ -132,10 +126,8 @@ export function createFieldCreatorFeature(options: {
     close();
     await fetchPermissionSets();
 
-    // Body presented into a Workspace tab (or a modal on a Salesforce page).
     const body = doc.createElement('div');
     body.classList.add('sfdt-view-main');
-    // Top Controls
     const topRow = doc.createElement('div');
     topRow.style.cssText = 'display: flex; gap: 16px; align-items: center; border-bottom: 1px solid var(--sfdt-color-border-2); padding-bottom: 16px;';
     body.appendChild(topRow);
@@ -163,7 +155,6 @@ export function createFieldCreatorFeature(options: {
     buttonGroup.appendChild(permAllBtn);
     buttonGroup.appendChild(clearBtn);
 
-    // Table Container
     const tableContainer = doc.createElement('div');
     tableContainer.classList.add('sfdt-frame');
     body.appendChild(tableContainer);
@@ -186,7 +177,6 @@ export function createFieldCreatorFeature(options: {
     table.appendChild(tbody);
     tableContainer.appendChild(table);
 
-    // Bottom Action Row
     const actionRow = doc.createElement('div');
     actionRow.style.cssText = 'display: flex; gap: 10px; justify-content: flex-end; align-items: center; border-top: 1px solid var(--sfdt-color-border-2); padding-top: 16px;';
     body.appendChild(actionRow);
@@ -204,7 +194,6 @@ export function createFieldCreatorFeature(options: {
       onClose: () => { view = null; },
     });
 
-    // Load SObject list
     try {
       const desc = await getGlobalDescribe();
       sObjectList = desc.sobjects
@@ -226,10 +215,7 @@ export function createFieldCreatorFeature(options: {
       }
     } catch (err) {
       console.error(err);
-      // The org's reason is the whole message here: a describe can fail because
-      // API access is off, because the user's profile cannot see any object, or
-      // because the session really did expire — and the user can only act on
-      // one of those if we say which.
+      // GUARD(test: extension/test/field-creator.test.ts::surfaces the org reason when the SObject list cannot be loaded): the user would not learn why no object is listed
       showToast(
         `Failed to load SObject list — ${err instanceof Error ? err.message : String(err)}`,
         { doc, kind: 'error' },
@@ -276,7 +262,6 @@ export function createFieldCreatorFeature(options: {
       fields.forEach((field, idx) => {
         const tr = doc.createElement('tr');
         tr.classList.add('sfdt-divider');
-        // Actions
         const tdActions = doc.createElement('td');
         tdActions.classList.add('sfdt-row', 'sfdt-snug', 'sfdt-prose');
         const cloneRowBtn = button({
@@ -309,7 +294,6 @@ export function createFieldCreatorFeature(options: {
         tdActions.appendChild(cloneRowBtn);
         tdActions.appendChild(delRowBtn);
 
-        // Label
         const tdLabel = doc.createElement('td');
         tdLabel.classList.add('sfdt-prose', 'sfdt-flush-x');
         const labelInput = doc.createElement('input');
@@ -325,7 +309,6 @@ export function createFieldCreatorFeature(options: {
         });
         tdLabel.appendChild(labelInput);
 
-        // Name
         const tdName = doc.createElement('td');
         tdName.classList.add('sfdt-prose', 'sfdt-flush-x');
         const nameInput = doc.createElement('input');
@@ -339,7 +322,6 @@ export function createFieldCreatorFeature(options: {
         });
         tdName.appendChild(nameInput);
 
-        // Type
         const tdType = doc.createElement('td');
         tdType.classList.add('sfdt-prose', 'sfdt-flush-x');
         const typeSelect = doc.createElement('select');
@@ -361,7 +343,6 @@ export function createFieldCreatorFeature(options: {
         });
         tdType.appendChild(typeSelect);
 
-        // Options
         const tdOpt = doc.createElement('td');
         tdOpt.classList.add('sfdt-prose', 'sfdt-flush-x');
         const optBtn = button({ label: 'Options', iconName: 'settings', small: true, doc });
@@ -370,7 +351,6 @@ export function createFieldCreatorFeature(options: {
         });
         tdOpt.appendChild(optBtn);
 
-        // FLS
         const tdFLS = doc.createElement('td');
         tdFLS.classList.add('sfdt-prose', 'sfdt-flush-x');
         const flsBtn = button({ label: 'FLS', iconName: 'setup-tabs', small: true, doc });
@@ -385,7 +365,6 @@ export function createFieldCreatorFeature(options: {
         });
         tdFLS.appendChild(flsBtn);
 
-        // Status
         const tdStatus = doc.createElement('td');
         tdStatus.classList.add('sfdt-prose', 'sfdt-flush-x', 'sfdt-strong');
         if (field.deploymentStatus === 'pending') {
@@ -432,7 +411,6 @@ export function createFieldCreatorFeature(options: {
       fieldsContainer.style.cssText = 'display: flex; flex-direction: column; gap: 10px; overflow-y: auto; flex: 1;';
       optModal.appendChild(fieldsContainer);
 
-      // Common: Description, Help Text, Required, Unique, External ID
       const createInput = (labelVal: string, typeVal: string, key: keyof CustomFieldDefinition, defaultVal: any) => {
         const row = doc.createElement('div');
         row.classList.add('sfdt-stack', 'sfdt-tight');
@@ -484,7 +462,6 @@ export function createFieldCreatorFeature(options: {
         createInput('External ID', 'checkbox', 'external', false);
       }
 
-      // Specific options by type
       if (field.type === 'Text') {
         createInput('Length', 'number', 'length', 255);
       } else if (['Number', 'Currency', 'Percent'].includes(field.type)) {
@@ -641,8 +618,6 @@ export function createFieldCreatorFeature(options: {
       flsTable.appendChild(flsTbody);
       tableDiv.appendChild(flsTable);
 
-      // Local State permissions dictionary
-      // Key: PermissionSet name. Value: { read: boolean, edit: boolean }
       const permissionsLocal: Record<string, { read: boolean; edit: boolean }> = {};
       Object.keys(permissionSets).forEach(name => {
         permissionsLocal[name] = { read: false, edit: false };
@@ -779,7 +754,6 @@ export function createFieldCreatorFeature(options: {
         if (targetField) {
           targetField.profiles = mappedProfiles;
         } else {
-          // Apply to all fields
           fields.forEach(f => {
             f.profiles = mappedProfiles.map(p => ({ ...p }));
           });
@@ -803,8 +777,7 @@ export function createFieldCreatorFeature(options: {
       if (!field.profiles || !Array.isArray(field.profiles)) {
         return;
       }
-      // Strip a trailing __c the user may have manually typed so the field
-      // reference matches the deployed Name__c rather than Name__c__c.
+      // GUARD(test: extension/test/setup-feature-guards.test.ts::grants access to the deployed name when the user typed the suffix): access would be granted to Name__c__c
       const fieldApiName = field.name.replace(/__c$/i, '');
       const permissionPromises = field.profiles.map(profile => {
         const permissionSetId = permissionSetMap[profile.name] || profile.name;
@@ -824,8 +797,7 @@ export function createFieldCreatorFeature(options: {
     }
 
     async function deploySingleField(field: CustomFieldDefinition, objectName: string) {
-      // Strip a trailing __c the user may have manually typed so we don't
-      // produce Name__c__c when re-appending the custom-field suffix.
+      // GUARD(test: extension/test/field-creator.test.ts::applies required/unique/externalId for Text fields and normalizes a manually): the field would be created as Name__c__c
       const fieldApiName = field.name.replace(/__c$/i, '');
       const newField: any = {
         FullName: `${objectName}.${fieldApiName}__c`,
@@ -843,7 +815,6 @@ export function createFieldCreatorFeature(options: {
         }
       };
 
-      // Add specific options based on field type
       switch (field.type) {
         case 'Checkbox':
           newField.Metadata.defaultValue = field.checkboxDefault === 'checked';
@@ -895,7 +866,6 @@ export function createFieldCreatorFeature(options: {
       const apiVersion = api.apiVersion;
       await api.apiRequest('POST', `/services/data/${apiVersion}/tooling/sobjects/CustomField`, newField);
 
-      // Now set FLS permissions if any are chosen
       await setFieldPermissions(field, objectName);
     }
 

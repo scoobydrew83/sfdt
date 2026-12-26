@@ -1,9 +1,3 @@
-// Smoke tests for the Phase 4 features that ship mostly as scaffolding
-// (heavy on DOM mutation against Flow Builder selectors, light on pure
-// logic). These confirm each feature registers a stable id and that the
-// pure helpers it exposes work; full integration coverage lives where the
-// feature has substantial pure logic of its own.
-
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
 import { createFlowVersionManagerFeature, _flowVersionManagerTestApi } from '../features/flow-version-manager.js';
@@ -18,10 +12,6 @@ beforeEach(() => {
   document.body.replaceChildren();
 });
 
-// A SalesforceApiClient whose messageBus plays the worker: it answers the
-// sfApiFetch route by routing on the SOQL `q` and returning response *text*
-// (never a sid). `route` returns the records array, or throws to simulate a
-// failed (4xx) Tooling API call.
 function makeRoutedApi(route: (soql: string) => unknown[]): SalesforceApiClient {
   const bus: MessageBus = {
     sendMessage: (async (msg: { action?: string; query?: Record<string, string> }) => {
@@ -135,7 +125,6 @@ describe('extension/features — smoke', () => {
       { element: 'a\tb', change: 'c\nd', fieldChanged: 'Object', oldValue: 'old', newValue: 'new' },
     ]);
     const dataLine = tsv.split('\n')[1]!;
-    // Embedded tab in `element` became a space, so the row still has exactly 5 columns.
     expect(dataLine.split('\t')).toHaveLength(5);
     expect(dataLine).toContain('a b');
     expect(dataLine).toContain('c d');
@@ -172,8 +161,6 @@ describe('extension/features — smoke', () => {
     table.appendChild(tbody);
     document.body.appendChild(table);
 
-    // happy-dom does not implement URL.createObjectURL; stub it (and a captured
-    // anchor click) so triggerDownload runs without hitting the real DOM API.
     const createSpy = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:fake');
     const revokeSpy = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
     let downloadName = '';
@@ -201,9 +188,6 @@ describe('extension/features — smoke', () => {
     const labelInput = document.querySelector<HTMLInputElement>('input[type="text"]');
     const typeSelect = document.querySelectorAll<HTMLSelectElement>('select')[0];
     const patternSelect = document.querySelectorAll<HTMLSelectElement>('select')[1];
-    // By class, not by inline style: an assertion that reaches for
-    // `[style*="monospace"]` breaks the moment the element is migrated onto the
-    // design system, which is the opposite of what a smoke test should do.
     const preview = document.querySelector<HTMLElement>('.sfdt-console');
     expect(labelInput).not.toBeNull();
     expect(typeSelect).not.toBeNull();
@@ -211,7 +195,7 @@ describe('extension/features — smoke', () => {
 
     labelInput!.value = 'Active Accounts';
     typeSelect!.value = 'Get Records';
-    // Pin the pattern so this smoke check is independent of the default.
+    // GUARD(test: extension/test/feature-smoke.test.ts::api-name-generator opens a working modal that previews expansions): the check would depend on the default pattern
     patternSelect!.value = 'Snake_Case';
     labelInput!.dispatchEvent(new Event('input', { bubbles: true }));
     expect(preview?.textContent).toBe('Get_Active_Accounts');
@@ -224,7 +208,6 @@ describe('extension/features — smoke', () => {
   it('scheduled-flow-explorer discoverScheduledFlows returns only Schedule-Triggered flows', async () => {
     const { discoverScheduledFlows } = _scheduledFlowExplorerTestApi();
     let call = 0;
-    // The bus plays the worker: it returns response text per call (never a sid).
     const bus: MessageBus = {
       sendMessage: (async (msg: { action?: string }) => {
         if (msg.action !== 'sfApiFetch') return { ok: true, sids: {} };
@@ -237,7 +220,6 @@ describe('extension/features — smoke', () => {
           baseUrl: 'https://x.my.salesforce.com',
         });
         if (call === 1) {
-          // FlowDefinition query.
           return proxyOk({
             size: 2,
             done: true,
@@ -247,7 +229,6 @@ describe('extension/features — smoke', () => {
             ],
           });
         }
-        // Flow version queries — return Scheduled vs Autolaunched.
         const isScheduled = call === 2;
         return proxyOk({
           size: 1,
@@ -306,7 +287,7 @@ describe('extension/features — smoke', () => {
       if (soql.includes("'301A'")) {
         return [{ Id: '301A', MasterLabel: 'Good Flow', LastModifiedDate: '2026-04-30T08:00:00.000Z', VersionNumber: 1, Status: 'Active', Metadata: SCHEDULED_METADATA }];
       }
-      throw new Error('tooling read failed'); // 301B errors.
+      throw new Error('tooling read failed');
     });
     const result = await discoverScheduledFlows(api);
     expect(result.flows.map((f) => f.label)).toEqual(['Good Flow']);

@@ -44,6 +44,18 @@ describe('listOrgs', () => {
     expect(orgs[2].expirationDate).toBe('2027-01-01');
   });
 
+  it('keeps what an earlier group said about an org that is listed again', async () => {
+    execa.mockResolvedValue({
+      stdout: JSON.stringify({
+        result: {
+          sandboxes: [entry('uat', { isSandbox: true, isDefaultUsername: true })],
+          other: [{ username: 'uat@example.invalid' }],
+        },
+      }),
+    });
+    expect(await listOrgs()).toEqual([expect.objectContaining({ alias: 'uat', kind: 'sandbox', isDefault: true })]);
+  });
+
   it('U182: returns no token, client id, org id or URL', async () => {
     execa.mockResolvedValue({ stdout: JSON.stringify(LIST) });
     const text = JSON.stringify(await listOrgs());

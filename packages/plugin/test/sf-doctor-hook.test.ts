@@ -4,7 +4,6 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 const execaMock = vi.fn();
 vi.mock('execa', () => ({ execa: (...args: unknown[]) => execaMock(...args) }));
 
-// `sfdt doctor --core --json`, captured from the CLI in an empty directory (no project, no org).
 const DOCTOR_CORE = readFileSync(new URL('./fixtures/sfdt-doctor-core.json', import.meta.url), 'utf8');
 const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as {
   name: string;

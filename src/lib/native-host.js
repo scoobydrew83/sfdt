@@ -23,10 +23,6 @@ import { execa } from 'execa';
 
 export const HOST_NAME = 'com.sfdt.host';
 
-// Per-browser per-platform manifest directory. The path Chrome reads is
-// platform/browser-specific; the manifest filename is always
-// `<host name>.json`. Edge/Brave/Vivaldi reuse Chrome's protocol with their
-// own dirs. Firefox uses a different protocol and is not supported.
 const BROWSER_DIRS = {
   darwin: {
     chrome: '~/Library/Application Support/Google/Chrome/NativeMessagingHosts',
@@ -43,10 +39,6 @@ const BROWSER_DIRS = {
     vivaldi: '~/.config/vivaldi/NativeMessagingHosts',
   },
   win32: {
-    // On Windows the manifest can live anywhere; the registry entry is what
-    // matters. We store it under the user's APPDATA dir, alongside other
-    // sfdt-managed files, then point HKCU at it. Per browser, the registry
-    // key differs: chrome -> Software\Google\Chrome, edge -> Software\Microsoft\Edge, etc.
     chrome: { manifestDir: '%APPDATA%\\sfdt\\NativeMessagingHosts', registryKey: 'HKCU\\Software\\Google\\Chrome\\NativeMessagingHosts' },
     edge: { manifestDir: '%APPDATA%\\sfdt\\NativeMessagingHosts', registryKey: 'HKCU\\Software\\Microsoft\\Edge\\NativeMessagingHosts' },
     brave: { manifestDir: '%APPDATA%\\sfdt\\NativeMessagingHosts', registryKey: 'HKCU\\Software\\BraveSoftware\\Brave-Browser\\NativeMessagingHosts' },

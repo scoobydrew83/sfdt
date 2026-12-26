@@ -366,6 +366,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`sfdt test --logic` reads the number of tests from the result file** of the Salesforce CLI, and no
+  longer from the printed text. The files are kept in `<logDir>/logic-results/<time>/`.
+- **The dashboard's Coverage page uses the project's `deployment.coverageThreshold`.** It always used 75.
+- **Extension Workspace: two tools opened in quick succession each get their own tab.** The view of the
+  first could land in the tab of the second. A tool clicked twice while it opens starts once.
+- **The menu of `sfdt test` no longer offers "Performance regression testing"**, which ran nothing.
+
 - **`sfdt monitor deprecated-api` says how much log history there was** (U114). The default window is
   still 7 days, but an org without the Event Monitoring add-on keeps one day of API Total Usage logs,
   so most of the window is usually not there. The summary now gives the oldest and newest log date

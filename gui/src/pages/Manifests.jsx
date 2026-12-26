@@ -13,16 +13,12 @@ function fmtDate(iso) {
   try { return new Date(iso).toLocaleString(); } catch { return iso; }
 }
 
-// Exported for Manifests.test.jsx.
 export function AddComponentForm({ existingComponents, onAddBatch }) {
-  // The picker is fed by GET /api/manifest/types: the types present in the
-  // local source, resolved through the Salesforce metadata registry. When the
-  // source has none yet, every registry type is offered instead.
   const [allTypes, setAllTypes] = useState([]);
   const [typesError, setTypesError] = useState(null);
   const [type, setType]         = useState('');
   const [typeSearch, setTypeSearch] = useState('');
-  const [members, setMembers]   = useState([]);   // discovered from source
+  const [members, setMembers]   = useState([]);
   const [filter, setFilter]     = useState('');
   const [selected, setSelected] = useState(new Set());
   const [loading, setLoading]   = useState(false);
@@ -83,11 +79,8 @@ export function AddComponentForm({ existingComponents, onAddBatch }) {
   const handleAdd = async () => {
     if (!selected.size) return;
     setBusy(true);
-    // One batch round trip (POST /api/manifest/save) instead of one request
-    // per component.
     await onAddBatch(type, [...selected]);
     setSelected(new Set());
-    // Refresh discovered list
     const { members: fresh = [] } = await api.discoverComponents(type, existingForType).catch(() => ({ members: [] }));
     setMembers(fresh);
     setBusy(false);
@@ -171,7 +164,7 @@ export function AddComponentForm({ existingComponents, onAddBatch }) {
 }
 
 function ManifestViewer({ manifest, preloadedXml, onClose }) {
-  const [data, setData] = useState(null); // { xml, components: [] }
+  const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
 
   const load = async () => {
@@ -236,7 +229,6 @@ function ManifestViewer({ manifest, preloadedXml, onClose }) {
             <div style={{ gridColumn: 'span 2', padding: 40, textAlign: 'center' }}><div className="spinner" /></div>
           ) : (
             <>
-              {/* Left Column: Component List */}
               <div style={{ display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
                 <div className="section-label" style={{ marginBottom: 10 }}>Components ({data?.components?.length ?? 0})</div>
                 <div className="table-wrap" style={{ flex: 1, overflowY: 'auto' }}>
@@ -265,7 +257,6 @@ function ManifestViewer({ manifest, preloadedXml, onClose }) {
                 )}
               </div>
 
-              {/* Right Column: XML Preview */}
               <div style={{ display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
                 <div className="section-label" style={{ marginBottom: 10 }}>XML Preview</div>
                 <pre style={{

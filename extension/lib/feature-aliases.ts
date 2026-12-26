@@ -1,11 +1,3 @@
-// Ids of tools that were merged into another one. A stored toggle or a
-// kill-switch entry under the old id keeps applying to the merged tool.
-//
-// When the old and the new id disagree, off wins, for the toggle and for the
-// kill switch: a tool somebody switched off never comes back through a merge.
-//
-// An alias stays for one minor release after its merge, then its entry goes.
-
 export const FEATURE_ID_ALIASES: Readonly<Record<string, string>> = {
   'flow-trigger-explorer-enhancer': 'trigger-conflicts',
 };

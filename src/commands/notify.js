@@ -10,9 +10,7 @@ const LIFECYCLE_EVENTS = [
   'deploy-failure',
   'test-failure',
   'release-created',
-  // Fired by the weekly harness-improver when a recurring failure category needs
-  // human judgment rather than an encoded fix. Routed by whatever the generic
-  // webhook channel points at — sfdt does not care what happens downstream.
+  // GUARD(test: test/commands/notify.test.js::routes harness-escalation to a generic webhook channel with the event as the): harness-improver workflow sends this event
   'harness-escalation',
 ];
 const VALID_EVENTS = [...LIFECYCLE_EVENTS, 'snapshot'];

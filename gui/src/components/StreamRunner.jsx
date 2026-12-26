@@ -115,8 +115,7 @@ export default function StreamRunner({ label, startLabel = 'Run', streamFn, onCo
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoStart]);
 
-  // Publish lifecycle transitions to the parent. Depends on `status` only —
-  // an inline arrow prop must not re-notify on every unrelated re-render.
+  // GUARD(test: gui/src/components/StreamRunner.test.jsx::reports a status once, not again when the parent renders with a new callback): the parent passes a new function on every render
   useEffect(() => {
     if (onStatusChange) onStatusChange(status);
     // eslint-disable-next-line react-hooks/exhaustive-deps

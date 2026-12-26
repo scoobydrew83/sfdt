@@ -1,9 +1,3 @@
-// Apex debug-log event tokens and the line splitter.
-//
-// An event line looks like:  HH:MM:SS.mmm (<nanos>)|<TOKEN>|<field>|<field>|...
-// The (<nanos>) counter is monotonic nanoseconds from execution start — the
-// timing spine. Wall-clock (HH:MM:SS.mmm) is display only.
-
 export type NodeKind = 'execution' | 'code-unit' | 'method';
 
 /** ENTRY tokens that push an InvocationNode → its node kind. */
@@ -20,11 +14,9 @@ export const EXIT_KINDS: Readonly<Record<string, NodeKind>> = {
   METHOD_EXIT: 'method',
 };
 
-// Prefix: HH:MM:SS.mmm  (<nanos>) | TOKEN [ | fields... ]
 const EVENT_LINE_RE =
   /^(\d{2}:\d{2}:\d{2}\.\d+)\s+\((\d+)\)\|([A-Z0-9_]+)(?:\|([\s\S]*))?$/;
 
-// Header: "64.0 APEX_CODE,FINEST;APEX_PROFILING,INFO;..."
 const HEADER_RE = /^(\d+\.\d+)\s+(.+)$/;
 
 export interface SplitEvent {
@@ -43,8 +35,7 @@ export function splitEventLine(line: string): SplitEvent | null {
     clockTime: m[1]!,
     nanos: Number(m[2]),
     type: m[3]!,
-    // A token with no fields (e.g. EXECUTION_STARTED) yields []. split('|')
-    // preserves genuinely-empty interior fields.
+    // GUARD(test: extension/test/lib-guards.test.ts::keeps an empty field and gives no fields for a bare token): an empty field moves the ones after it
     fields: rest === undefined || rest === '' ? [] : rest.split('|'),
   };
 }

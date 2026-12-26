@@ -17,8 +17,6 @@
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from 'vitest';
 import { Readable } from 'stream';
 
-// ─── Mocks ──────────────────────────────────────────────────────────────────
-
 vi.mock('../../src/lib/log-writer.js', () => ({
   writeLog: vi.fn().mockResolvedValue(undefined),
   parseSfdtLogLines: vi.fn().mockReturnValue({ checks: [], components: [] }),
@@ -55,15 +53,11 @@ vi.mock('execa', () => ({
   execa: vi.fn(),
 }));
 
-// ─── Imports ────────────────────────────────────────────────────────────────
-
 import request from 'supertest';
 import { execa } from 'execa';
 import { createGuiApp } from '../../src/lib/gui-server/index.js';
 import { logAuditEvent } from '../../src/lib/audit-logger.js';
 import { isCliRunCommand, buildCliRunArgv } from '../../src/lib/gui-server/cli-run.js';
-
-// ─── Shared config & helpers ────────────────────────────────────────────────
 
 const MOCK_CONFIG = {
   _projectRoot: '/project',
@@ -119,8 +113,6 @@ function spawnedCliArgs(callIndex = 0) {
   expect(args[0]).toBe(process.argv[1]);
   return args.slice(1);
 }
-
-// ─── buildCliRunArgv (pure) ─────────────────────────────────────────────────
 
 describe('cli-run buildCliRunArgv', () => {
   it('recognises exactly the allowlisted commands', () => {
@@ -223,8 +215,6 @@ describe('cli-run buildCliRunArgv', () => {
   });
 });
 
-// ─── /api/audit/run + /api/monitor/run ──────────────────────────────────────
-
 describe('POST /api/audit/run and /api/monitor/run', () => {
   let app;
   let csrf;
@@ -307,7 +297,6 @@ describe('POST /api/audit/run and /api/monitor/run', () => {
   });
 
   it('falls back to the session org when no targetOrg is sent', async () => {
-    // Fresh app so the session-org state does not leak into the other tests.
     const sessionApp = createGuiApp({ ...MOCK_CONFIG }, VERSION, PORT);
     const sessionCsrf = (await request(sessionApp).get('/api/csrf-token')).body.token;
 
@@ -328,8 +317,6 @@ describe('POST /api/audit/run and /api/monitor/run', () => {
     await sessionApp.cleanup?.();
   });
 });
-
-// ─── /api/command/run — native-CLI allowlist ────────────────────────────────
 
 describe('POST /api/command/run — native CLI commands', () => {
   let app;
@@ -436,7 +423,6 @@ describe('POST /api/command/run — native CLI commands', () => {
     const events = collectSse(res.text);
     expect(events.at(-1)).toEqual({ type: 'result', exitCode: 0 });
     expect(spawnedCliArgs()).toEqual(['docs', 'generate']);
-    // The CLI writes its own artifacts — the server must not add a raw log.
     expect(fsMock.outputJson).not.toHaveBeenCalled();
   });
 

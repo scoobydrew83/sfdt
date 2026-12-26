@@ -11,7 +11,6 @@
 import fs from 'fs';
 import { fileURLToPath } from 'url';
 
-// Package-internal asset: resolved from import.meta.url, never the CWD.
 const REGISTRY_PATH = fileURLToPath(new URL('./data/retirement-registry.json', import.meta.url));
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July',

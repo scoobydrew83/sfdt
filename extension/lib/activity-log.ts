@@ -1,23 +1,4 @@
-// A bounded, local-only log of what you actually ran — the data behind the
-// Workspace Overview's "Recent activity" panel.
-//
-// Same bucket and rationale as lib/palette-recents.ts (chrome.storage.local,
-// origin-isolated, never synced, never transmitted). The difference is what it
-// holds: palette-recents stores command IDs only, which is useless for an
-// activity view — no timestamp, no outcome, no idea *what* was queried.
-//
-// PRIVACY — this is the one local store that can hold Salesforce data.
-// A SOQL `WHERE` clause can contain customer PII (`WHERE Email = '…'`), so:
-//   - `resource` is truncated hard (RESOURCE_MAX) — enough to recognise a run,
-//     not enough to be a data export;
-//   - the log is bounded to MAX_ENTRIES and clearable from the Overview;
-//   - `settings.activityLog.enabled` turns it off entirely, and recordActivity()
-//     writes nothing when it's off;
-//   - it is documented in PRIVACY.md alongside the other local keys.
-// Never put a query RESULT in here — only the statement/target that was run.
-//
-// Like telemetry, recording must never break the thing being recorded: every
-// entry point swallows its own errors (golden principle #5).
+// GUARD(test: extension/test/activity-log.test.ts::writes nothing when the user has switched the log off): a query can contain personal data
 
 import { loadSettings } from './settings.js';
 import { storageGet, storageSet, storageRemove } from './storage.js';
@@ -115,7 +96,7 @@ export async function recordActivity(input: ActivityInput, now = Date.now()): Pr
     };
     await storageSet(ACTIVITY_KEY, mergeEntry(await loadActivity(), entry));
   } catch {
-    // Recording is never load-bearing.
+    // GUARD(test: extension/test/lib-guards.test.ts::never throws while recording an activity): recording must not break the action
   }
 }
 

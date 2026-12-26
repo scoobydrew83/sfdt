@@ -1,24 +1,5 @@
-// Test helper: the two things a bridge client can talk to, as stand-ins that
-// record what reaches them.
-//
-//   - a localhost bridge (`sfdt ui`): POST /api/bridge/exchange behind a bearer
-//     token, GET /api/bridge/ping without one
-//   - a native messaging host
-//
-// Each stand-in has a protocol version and behaves like a bridge of that
-// version in the one respect these tests are about: whether it checks, before
-// a deploy or rollback, that its target org is the org the request names.
-// A bridge from protocol 1.5 on checks `orgId`. An older one has never heard
-// of the field: it ignores it and acts on its own target org. That second case
-// is recorded as an UNCHECKED action, and a test passes only when there is
-// none.
-//
-// The stand-ins decide by their own reading of the version (not through the
-// helpers of the code under test), so a mistake there cannot hide here.
-
 import type { BridgeOptions } from '../lib/sfdt-bridge.js';
 
-// Placeholders in the shape of an org id, not real orgs.
 export const BROWSER_ORG = '00D000000000001AAA';
 export const OTHER_ORG = '00D000000000002AAA';
 export const TOKEN = 'emulated-bridge-token';
@@ -141,7 +122,6 @@ export function emulateBridges(
       }
       emulator.actions.push({ by, protocolVersion: state.protocolVersion, checkedOrg: true, request });
     } else {
-      // Never heard of orgId: acts on its own target org.
       emulator.actions.push({ by, protocolVersion: state.protocolVersion, checkedOrg: false, request });
     }
     return { status: 200, body: { ok: true, requestId, data: { status: 'Succeeded', summary: 'done' } } };
@@ -151,7 +131,7 @@ export function emulateBridges(
     const url = new URL(String(input));
     const state = emulator.localhost;
     if (!state || url.hostname !== '127.0.0.1' || Number(url.port) !== PORT) {
-      throw new TypeError('fetch failed'); // nothing is listening there
+      throw new TypeError('fetch failed');
     }
     if (url.pathname === '/api/bridge/ping' && (init?.method ?? 'GET') === 'GET') {
       return jsonResponse(200, { ok: true, data: pingData(state, 'localhost') });
@@ -189,7 +169,7 @@ export function emulateBridges(
       postMessage: (request: Record<string, unknown>) => {
         const state = emulator.native;
         if (!state) {
-          queueMicrotask(() => onDisconnect?.()); // "Specified native messaging host not found."
+          queueMicrotask(() => onDisconnect?.());
           return;
         }
         emulator.nativeReceived.push(request);
@@ -214,7 +194,6 @@ export function emulateBridges(
     } as unknown as chrome.runtime.Port;
   }) as unknown as typeof chrome.runtime.connectNative;
 
-  // The service worker's `bridgePing` handler (entrypoints/background.ts).
   const sendMessageImpl = async (message: unknown): Promise<unknown> => {
     if ((message as { action?: string }).action !== 'bridgePing') return null;
     if (emulator.workerPing === 'fails') return { ok: false, error: 'Failed to fetch' };
@@ -240,8 +219,6 @@ export function emulateBridges(
       localhostPort: setup.clientPort ?? PORT,
       fetchImpl,
       sendMessageImpl,
-      // No connectNative at all when no host was asked for, as in a context
-      // where chrome.runtime.connectNative is missing.
       ...(setup.native !== undefined ? { connectNativeImpl } : {}),
     },
     localhost: setup.localhost === undefined ? null : setup.localhost,

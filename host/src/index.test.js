@@ -1,11 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import path from 'path';
 
-// ── Mocks ────────────────────────────────────────────────────────────────────
-// In-memory filesystem keyed by basename; execa records calls and returns a
-// scripted result. flow-core's runFlowQuality is stubbed (its scoring is tested
-// in flow-core); the bridge-contract subpath loads for real from dist/.
-// Hoisted so the vi.mock factories (which run before top-level code) can see them.
 const { files, execaCalls, state } = vi.hoisted(() => ({
   files: new Map(),
   execaCalls: [],
@@ -69,6 +64,11 @@ describe('native host — read-only kinds', () => {
     expect(res.code).toBe('REQUEST_INVALID');
   });
 
+  it('quality refuses a flow over the size limit of the HTTP bridge', async () => {
+    const res = await handleMessage(req('quality', { flowXml: JSON.stringify('x'.repeat(5 * 1024 * 1024)) }));
+    expect(res).toMatchObject({ ok: false, error: expect.stringMatching(/exceeds the 5242880-byte limit/) });
+  });
+
   it('scan spawns `sfdt scan --json` and reshapes to the bridge contract', async () => {
     state.execaImpl = async () => ({
       exitCode: 0,
@@ -120,7 +120,7 @@ describe('native host — read-only kinds', () => {
     expect(res.data.available).toBe(true);
     expect(res.data.component).toBe('apexclass.foo');
     expect(res.data.components).toEqual([{ type: 'ApexClass', name: 'Foo' }]);
-    expect(execaCalls).toHaveLength(0); // no refresh → no spawn
+    expect(execaCalls).toHaveLength(0);
   });
 
   it('drift with refresh spawns `sfdt drift` before reading the snapshot', async () => {
@@ -161,7 +161,6 @@ describe('native host — read-only kinds', () => {
 
   it('org-health wraps the audit/monitor snapshots', async () => {
     files.set('audit-latest.json', { timestamp: '2026-01-01', checks: [] });
-    // monitor-latest.json intentionally absent → null
     const res = await handleMessage(req('org-health'));
     expect(res.ok).toBe(true);
     expect(res.data.audit).toEqual({ timestamp: '2026-01-01', data: { timestamp: '2026-01-01', checks: [] } });
@@ -169,7 +168,7 @@ describe('native host — read-only kinds', () => {
   });
 
   it('returns NOT_FOUND for project-scoped kinds when no project is configured', async () => {
-    delete process.env.SFDT_PROJECT_ROOT; // and no host config file present
+    delete process.env.SFDT_PROJECT_ROOT;
     const res = await handleMessage(req('scan', { scanType: 'all' }));
     expect(res.ok).toBe(false);
     expect(res.code).toBe('NOT_FOUND');
@@ -256,7 +255,7 @@ describe('native host — read-only kinds', () => {
     expect(res.data.xml).toBe(
       renderPackageXml({ ApexClass: ['Zeta', 'Alpha'], Flow: ['My_Flow'] }, '63.0'),
     );
-    expect(execaCalls).toHaveLength(0); // pure — no spawn, no org round-trip
+    expect(execaCalls).toHaveLength(0);
   });
 
   it('manifest.render (destructive) returns the paired files', async () => {
@@ -284,7 +283,6 @@ describe('native host — read-only kinds', () => {
   });
 
   it('keeps mutating kinds bridge-only (NOT_IMPLEMENTED)', async () => {
-    // deploy and rollback carry the browser org's id (a placeholder in its shape).
     const orgId = '00D000000000001AAA';
     const valid = {
       deploy: { flowApiName: 'MyFlow', orgId },

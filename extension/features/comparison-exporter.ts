@@ -16,7 +16,6 @@ interface DiffRow {
 
 function scrapeDiffRows(doc: Document): DiffRow[] {
   const rows: DiffRow[] = [];
-  // Selectors target the Salesforce Compare Versions table.
   const trs = doc.querySelectorAll('table.slds-table tbody tr');
   for (const tr of trs) {
     const cells = Array.from(tr.querySelectorAll('td'));

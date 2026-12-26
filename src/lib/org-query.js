@@ -11,7 +11,6 @@ import { execa } from 'execa';
  * and surfaces the org alias safely in error messages.
  */
 
-// How long after the time limit sf's output is waited for before it is let go.
 const OUTPUT_GRACE_MS = 500;
 
 /**
@@ -63,10 +62,7 @@ async function _execQuery(orgAlias, soql, { tooling = false, all = false, timeou
   try {
     result = timeoutMs ? await runWithTimeLimit(args, timeoutMs) : await execa('sf', args);
   } catch (err) {
-    // sf usually writes its JSON error envelope to stdout, but some commands
-    // route it to stderr — check both for the structured message. Only commit
-    // to the stdout parse when it actually carries a message, otherwise a
-    // messageless stdout envelope would mask a real message on stderr.
+    // GUARD(test: test/lib/org-query.test.js::is read from stderr when the envelope on stdout has no message): an envelope without a message would hide the one on stderr
     const fromOut = safeParse(err.stdout);
     const parsed = fromOut?.message ? fromOut : safeParse(err.stderr);
     if (parsed?.message) {
@@ -114,10 +110,7 @@ export async function query(orgAlias, soql, options = {}) {
  * @returns {Promise<number>}
  */
 export async function count(orgAlias, soql, options = {}) {
-  // Use rawQuery and return totalSize: a `SELECT COUNT() FROM …` query returns
-  // an empty `records` array with the real count in `totalSize`, so counting
-  // records.length would always yield 0. totalSize is also correct for normal
-  // (non-aggregate) queries.
+  // GUARD(test: test/lib/org-query.test.js::returns totalSize for an aggregate COUNT): a COUNT() query returns no records, only totalSize
   const { totalSize } = await rawQuery(orgAlias, soql, options);
   return totalSize;
 }

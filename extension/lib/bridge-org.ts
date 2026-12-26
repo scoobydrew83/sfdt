@@ -1,26 +1,4 @@
-// The path a request that CHANGES an org takes from a feature to the sfdt bridge.
-//
-// A deploy or a flow activation starts with a click in a browser tab, signed
-// in to one org. The bridge then runs `sf` against the org its project points
-// at. Nothing made those two the same org: with the tab on a sandbox and the
-// project on production, Deactivate deactivated the flow in production.
-//
-// So a deploy or rollback request carries `orgId`, the id of the org this tab
-// is signed in to, and the bridge refuses the request when its target org is a
-// different org. It fails closed in two places:
-//
-//   here — the browser org id cannot be read → nothing is sent
-//
-//   in the bridge client (lib/sfdt-bridge.ts, sendOrgBound), for every caller,
-//   not only this module:
-//     - the request goes to the localhost bridge only, never the native host
-//     - the bridge at that endpoint is asked for its protocol version just
-//       before; older than 1.5 → nothing is sent, since such a bridge ignores
-//       `orgId` and would act on its own target org unchecked
-//     - offline, wrong token, another major version → nothing is sent
-//
-// The id is read page-side through the API client, which proxies through the
-// worker: no session id is involved here.
+// GUARD(test: extension/test/bridge-org.test.ts::nothing is sent when the browser org id): the bridge could change another org
 
 import {
   isValidOrgId,
@@ -79,7 +57,6 @@ export async function readBrowserOrgId(api: Pick<SalesforceApiClient, 'query'>):
 }
 
 function refusal(error: string, code: NonNullable<SfdtErrorResponse['code']>): SfdtErrorResponse {
-  // No request was made, so there is no requestId to echo.
   return { ok: false, requestId: '', error, code };
 }
 
@@ -108,8 +85,6 @@ export async function callForBrowserOrg(request: OrgBoundRequest, deps: OrgBound
   }
 
   const bridge = await (deps.bridgeFactory ?? defaultOrgBoundBridgeFactory)();
-  // Deploys and rollbacks run real `sf` work server-side — far longer than the
-  // default request timeout. Whether this bridge may receive the request is
-  // decided inside `call` (sendOrgBound).
+  // GUARD(test: extension/test/bridge-org.test.ts::U151: a deploy request carries the browser org id): a deploy takes longer than the default timeout
   return bridge.call({ ...request, orgId }, { timeoutMs: LONG_RUNNING_TIMEOUT_MS });
 }

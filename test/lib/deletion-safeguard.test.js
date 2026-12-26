@@ -110,7 +110,6 @@ describe('decideDeletions', () => {
   it('U011: files in a bundle folder the change emptied hold back every candidate but the bundle of that folder: found by the library, read file by file, or by their path', () => {
     const pack = `${SRC}/staticresources/pack`;
     const removed = [`${pack}.resource-meta.xml`, `${pack}/a.js`, `${SRC}/lwc/tile/tile.js`, `${SRC}/lwc/tile/tile.js-meta.xml`];
-    // The bundle `tile` now lies in the folder of the static resource, which .forceignore names.
     const headFiles = [`${pack}/lwc/tile/tile.js`, `${pack}/lwc/tile/tile.js-meta.xml`];
     const forceIgnore = { denies: (filePath) => filePath.startsWith(`${pack}/`) };
     const tile = { type: 'LightningComponentBundle', member: 'tile' };
@@ -130,7 +129,6 @@ describe('decideDeletions', () => {
       },
     ]);
 
-    // Each of the three questions alone.
     const found = [
       { ...tile, folder: false, path: headFiles[1], parent: null },
       { type: 'StaticResource', member: 'pack', folder: false, path: pack, parent: null },
@@ -166,7 +164,6 @@ describe('createNameKeys', () => {
     expect(nameKey('Sales/acme__Pipeline')).toBe('sales/pipeline');
     expect(nameKey('other__Parcel__c')).toBe('other__parcel__c');
     expect(nameKey('Macme__Parcel__c')).toBe('macme__parcel__c');
-    // Not a namespace: the names stay as they are.
     expect(createNameKeys('a.b').nameKey('a.b__X')).toBe('a.b__x');
     expect(createNameKeys(undefined).nameKey('acme__X')).toBe('acme__x');
   });

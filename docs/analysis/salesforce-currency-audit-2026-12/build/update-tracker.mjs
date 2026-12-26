@@ -1,9 +1,4 @@
 #!/usr/bin/env node
-// Rewrites the "[Build] Tracker" issue from the current state of the work-item
-// issues and open pull requests. Run it after every merge and whenever the
-// status of an item changes.
-//
-// It changes one thing only: the body of the tracker issue.
 
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';

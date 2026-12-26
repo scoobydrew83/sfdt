@@ -2,9 +2,6 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { mountSideButton, type MenuItem } from '../ui/side-button.js';
 
 function resetDom(): void {
-  // Use replaceChildren() rather than the innerHTML setter so the test file
-  // contains no innerHTML usage (the security-review hook flags any source
-  // file that touches that property, even in test setup).
   document.body.replaceChildren();
 }
 
@@ -71,17 +68,11 @@ describe('extension/ui/side-button', () => {
       ],
       handlers: { onActivate: vi.fn(), onOpenSettings: vi.fn() },
     });
-    // textContent is the only way labels reach the DOM, so any injected HTML
-    // is rendered as literal text. There should be no <img> or <script>
-    // elements produced from those strings.
     expect(document.querySelector('.sfdt-menu-item img')).toBeNull();
     expect(document.querySelector('.sfdt-menu-item script')).toBeNull();
     expect(document.querySelector('.sfdt-menu-item-label')?.textContent).toBe(
       '<script>alert(2)</script>',
     );
-    // `iconName` is a lookup key, not text and not markup: an unknown value
-    // resolves to the neutral fallback glyph, so a hostile string produces an
-    // <svg><circle> and nothing else.
     const glyph = document.querySelector('.sfdt-menu-item-icon svg');
     expect(glyph).not.toBeNull();
     expect(glyph!.children).toHaveLength(1);
@@ -125,7 +116,6 @@ describe('extension/ui/side-button', () => {
   });
 
   it('does not render when running in a sub-frame', () => {
-    // Simulate a sub-frame by passing a window where top !== self.
     const fakeWin = { top: {}, self: {} } as unknown as Window;
     const handle = mountSideButton({
       win: fakeWin,
@@ -136,9 +126,6 @@ describe('extension/ui/side-button', () => {
     expect(document.getElementById('sfdt-side-button')).toBeNull();
   });
 
-  // The launcher and every menu row were <div>s with click handlers, so the
-  // entire injected tool menu was mouse-only — you could not reach it, open it,
-  // or activate anything in it from the keyboard.
   describe('keyboard path', () => {
     const ITEMS: MenuItem[] = [
       { featureId: 'flow-health-check', iconName: 'heart', label: 'Run Health Check' },
@@ -197,8 +184,6 @@ describe('extension/ui/side-button', () => {
       const onOther = vi.fn();
       document.addEventListener('keydown', onOther);
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-      // The handler stops propagation only when it actually closes something, so
-      // a closed menu must not swallow Esc from the host Salesforce page.
       expect(onOther).toHaveBeenCalled();
       document.removeEventListener('keydown', onOther);
     });
@@ -207,7 +192,6 @@ describe('extension/ui/side-button', () => {
       const { handle } = mount();
       handle.open();
       handle.destroy();
-      // Must not throw against removed nodes.
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
       expect(document.getElementById('sfdt-menu')).toBeNull();
     });

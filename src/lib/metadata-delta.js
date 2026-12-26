@@ -69,13 +69,10 @@ export async function metadataDeltaFromDiff(diffOutput, { baseRef: baseName, hea
     };
   }
 
-  // The trees and files of a ref are read by a name that is safe to pass on.
-  // A release tag such as `v1.0.0+build.1` is not; the commit git resolves it
-  // to is. A ref git resolves to no commit stays as it is and fails below.
+  // GUARD(test: test/lib/metadata-delta.test.js::V06: a tag with a plus sign is read by the commit git resolves it to: file): a tag such as v1.0.0+build.1 is not safe to pass on by name
   const [baseRef, head] = await Promise.all([readableRef(baseName, cwd), readableRef(headName, cwd)]);
 
-  // The head list covers every package directory, not only the diffed paths:
-  // a component that moved to another package is still in the source.
+  // GUARD(test: test/lib/metadata-delta.test.js::a class deleted from one package directory and still in another, outside): a component moved to another package directory is still in the source
   const removes = entries.some((e) => e.status === 'D' || e.status === 'R');
   const project = await readProjectAtRef({ head, cwd });
   const headPaths = [...new Set([...paths, ...project.packageDirectories])];
@@ -83,7 +80,7 @@ export async function metadataDeltaFromDiff(diffOutput, { baseRef: baseName, hea
     listFilesAtRef(head, headPaths, cwd),
     removes ? listFilesAtRef(baseRef, paths, cwd) : Promise.resolve(null),
   ]);
-  // Without the lists a deletion would be judged from the changed paths alone.
+  // GUARD(test: test/lib/metadata-delta.test.js::V06: a ref git resolves to no commit still fails, and a blob or a range is no): without the lists a deletion is judged from the changed paths alone
   if (headFiles === null) throw unlistedRefError(headName);
   if (removes && baseFiles === null) throw unlistedRefError(baseName);
 
@@ -137,7 +134,7 @@ async function readProjectAtRef({ head, cwd }) {
   for (const dir of Array.isArray(project?.packageDirectories) ? project.packageDirectories : []) {
     if (typeof dir?.path !== 'string') continue;
     const clean = path.posix.normalize(dir.path.split('\\').join('/')).replace(/\/+$/, '');
-    // Inside the project only: a ref list is never read from outside `cwd`.
+    // GUARD(test: test/lib/metadata-delta.test.js::U011: a package directory outside the project is not read): files outside the project must not be read
     if (!clean || clean === '.' || clean.startsWith('../') || clean === '..' || path.posix.isAbsolute(clean)) continue;
     out.packageDirectories.push(`${clean}/`);
   }
@@ -193,8 +190,7 @@ async function collectInFileChanges(entries, { baseRef, head, cwd }) {
     const changed = [...afterMembers].filter(([name, text]) => beforeMembers.get(name) !== text).map(([name]) => name);
     const removed = [...beforeMembers.keys()].filter((name) => !afterNames.has(name.toLowerCase()));
 
-    // The mapper lists the removed members of a path it does not find ignored:
-    // they go with the new path while that one counts, else with the old one.
+    // GUARD(test: test/lib/metadata-delta.test.js::U011: a labels file renamed to .bak, which the Salesforce library still deploys): the old path needs an entry, or its labels are deleted twice
     if (!hasAfter) {
       out.set(beforePath, { childType, changed, removed });
     } else {

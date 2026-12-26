@@ -30,12 +30,8 @@ function aptPackages(text) {
 describe('sfdt image runtimes for Code Analyzer', () => {
   it('U073: installs a Java runtime (pmd, cpd, sfge engines) and Python (flow engine)', () => {
     const pkgs = aptPackages(dockerfile);
-    // Code Analyzer v5 needs Java 11+ and Python 3.10+. `default-jre-headless`
-    // follows the base image's Debian release (17 on bookworm, 21 on trixie),
-    // so no Java major is pinned here.
     expect(pkgs.some((p) => /^(default-jre-headless|openjdk-\d+-jre-headless)$/.test(p))).toBe(true);
     expect(pkgs).toContain('python3');
-    // What the image had before stays.
     for (const p of ['git', 'bash', 'jq', 'curl']) expect(pkgs).toContain(p);
   });
 });
@@ -45,13 +41,11 @@ describe('weekly image rebuild', () => {
     const schedule = workflow.on.schedule;
     expect(Array.isArray(schedule) && schedule.length).toBeTruthy();
     const [min, hour, dom, month, dow] = schedule[0].cron.trim().split(/\s+/);
-    // Once a week: a fixed minute, hour and weekday, any day of month.
     expect(min).toMatch(/^\d+$/);
     expect(hour).toMatch(/^\d+$/);
     expect(dom).toBe('*');
     expect(month).toBe('*');
     expect(dow).toMatch(/^[0-6]$/);
-    // Releases and manual dispatch still build.
     expect(workflow.on.release).toBeTruthy();
     expect(workflow.on.workflow_dispatch).toBeTruthy();
     expect(workflow.on.workflow_call).toBeTruthy();
@@ -65,14 +59,11 @@ describe('weekly image rebuild', () => {
   });
 
   it('U074: the Salesforce CLI version is a build argument, so a new CLI release busts the layer cache', () => {
-    // The build uses the GitHub Actions layer cache. A bare `@latest` install
-    // line never changes, so a cached layer would keep the old CLI forever.
     expect(dockerfile).toMatch(/^ARG SF_CLI_VERSION=latest$/m);
     expect(dockerfile).toMatch(/npm install -g "?@salesforce\/cli@\$\{SF_CLI_VERSION\}"?/);
     const steps = workflow.jobs['docker-publish'].steps;
     const build = steps.find((s) => String(s.uses || '').startsWith('docker/build-push-action'));
     expect(build.with['build-args']).toMatch(/SF_CLI_VERSION=\$\{\{ steps\.\w+\.outputs\.sf_cli_version \}\}/);
-    // The base image is pulled fresh too, so OS security fixes ride along.
     expect(build.with.pull).toBe(true);
   });
 });

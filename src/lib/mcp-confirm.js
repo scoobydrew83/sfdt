@@ -81,8 +81,7 @@ const reason = (org, unknown) =>
  */
 export async function confirmOrgWrite(server, { name, alias, args, projectRoot, signal }) {
   assertNotCancelled(signal);
-  // Asked anew for every call: this process keeps running, and the alias may name
-  // another org than it did for the last call.
+  // GUARD(test: test/lib/mcp-hardening.test.js::asks the person through the client, naming the org, and runs nothing before the): a remembered org kind could let a change reach production unasked
   let unknown = null;
   if (!(await isProductionOrg(alias, { fresh: true, onUnknown: (text) => { unknown = text; } }))) return false;
   const org = JSON.stringify(showControlChars(alias));

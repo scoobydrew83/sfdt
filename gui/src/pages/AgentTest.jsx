@@ -4,8 +4,6 @@ import CommandRunner from '../components/CommandRunner.jsx';
 
 const SPEC_RE = /^[A-Za-z][A-Za-z0-9_]*$/;
 
-// `sf agent test run --test-runner` values; empty lets sf detect the runner
-// from the definition type it finds in the org.
 const RUNNERS = [
   { value: '', label: 'Detect from the definition' },
   { value: 'agentforce-studio', label: 'Agentforce Studio (AiTestingDefinition)' },

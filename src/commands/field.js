@@ -41,9 +41,6 @@ function printImpact(vm) {
     console.log(chalk.dim(`${vm.counts.confirmed} confirmed, ${vm.counts.inferred} inferred, ${vm.counts.total} total`));
   }
 
-  // A SEPARATE section, never merged into the writer rows. "What writes this
-  // field" and "where does this field appear" are different questions; a
-  // validation rule listed among the writers would answer the wrong one.
   if (vm.references.length > 0) {
     console.log('');
     console.log(chalk.bold(`Also referenced by (${vm.referenceCount}) — these do not write it`));
@@ -61,9 +58,6 @@ function printImpact(vm) {
     }
   }
   console.log('');
-  // Said on every run, including a clean one — especially a clean one. An
-  // `inferred` row is a lead, and an empty result is the absence of evidence
-  // from three bounded scans, not evidence of absence.
   console.log(chalk.dim('An inferred row is a lead, not a write. See the scan scope above for what was not checked.'));
 }
 
@@ -137,8 +131,6 @@ function applyUnreferencedGate(vm, options, jsonMode) {
     ),
   );
   if (vm.counts.unknown > 0) {
-    // Say what the gate could NOT judge, so a green run is not read as a clean
-    // bill of health for the whole object.
     console.error(
       chalk.dim(
         `  ${vm.counts.unknown} further field(s) could not be checked and did not affect this result.`,
@@ -174,9 +166,7 @@ export function registerFieldCommand(program) {
         const vm = await runFieldImpact(orgAlias, ref, { links: !!options.links });
         spinner?.stop();
         if (jsonMode) {
-          // The notes travel in the envelope's `warnings` as well as the result
-          // body: an agent reading only the top-level envelope must not miss the
-          // caveats that decide what the row list is worth.
+          // GUARD(test: test/commands/field.test.js::impact --json repeats the notes as envelope warnings): caveats must reach the top-level envelope
           emitJson({ org: orgAlias, ...vm }, { warnings: vm.notes });
           return;
         }
@@ -209,8 +199,7 @@ export function registerFieldCommand(program) {
         let vm;
         let orgAlias = null;
         if (offline) {
-          // No org is resolved at all — not merely unused. A repo scan that
-          // still demanded an alias would be useless in the CI job it exists for.
+          // GUARD(test: test/commands/field.test.js::usage --offline needs no org): offline scan must not demand an org
           vm = await runOfflineFieldUsage(config, object);
         } else {
           orgAlias = resolveOrg(config, options);

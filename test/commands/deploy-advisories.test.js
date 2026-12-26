@@ -36,9 +36,6 @@ import { registerDeployCommand } from '../../src/commands/deploy.js';
 import { registerPreflightCommand } from '../../src/commands/preflight.js';
 import { sfArgvProblem } from '../helpers/sf-flags.js';
 
-// Deploy/validate JSON carrying a DeployNotification (shape from the installed
-// CLI's types; scrubbed, see test/lib/deploy-advisories.test.js).
-// Job ids are made up; the fixtures carry `<deploy-id>` where the real id was.
 const JOB = '0Af000000000001AAA';
 const withId = (text, id) => text.replaceAll('"<deploy-id>"', JSON.stringify(id));
 const REPORT = withId(fs.readFileSync(
@@ -46,14 +43,10 @@ const REPORT = withId(fs.readFileSync(
   'utf8',
 ), JOB);
 const fixture = (name) => fs.readFileSync(new URL(`../fixtures/sf-2.161.16/${name}`, import.meta.url), 'utf8');
-// `start --async --json`: the job id is `result.id`.
 const ASYNC = withId(fixture('project-deploy-start.async.json'), JOB);
-// What sf prints for people when Salesforce rejects a run. The test failure
-// in it names INVALID_SESSION_ID and ETIMEDOUT.
 const REJECTED = fixture('project-deploy-validate.failed.txt').replaceAll('<deploy-id>', JOB);
 const PASSED = ` Status: Succeeded\n Deploy ID: ${JOB}\n Target Org: <username>\n`;
 
-// What a check-only run gets: sf's JSON, passed or rejected, of this job.
 const PASSED_JSON = fixture('project-deploy-start-dry-run-succeeded.json').replace(/"id": "0Af\w+"/, `"id": "${JOB}"`);
 const REJECTED_JSON = JSON.stringify({
   status: 1,
@@ -66,7 +59,6 @@ const REJECTED_JSON = JSON.stringify({
   },
   warnings: [],
 });
-// `validate --json` throws when Salesforce rejects the job: its JSON is an error with the job id in `data`.
 const FAILED_VALIDATE_JSON = JSON.stringify({ name: 'FailedValidationError', message: `Failed to validate the deployment (${JOB}). Due To:\nFooTest.testBar - INVALID_SESSION_ID`, status: 1, data: { deployId: JOB } });
 
 /** A running sf: its output arrives in chunks, then it exits (with `error`, if given). */
@@ -156,7 +148,6 @@ describe('G03: deploy advisories in smart deploy and preflight', () => {
     expect(body).toContain('`ApexApiVersionRetirement`');
     const ctx = dispatch.mock.calls[0][1];
     expect(ctx.message).toContain('Salesforce advisories: ApexApiVersionRetirement');
-    // Not in failOn: reported, not gated.
     expect(process.exitCode).toBeUndefined();
   });
 
@@ -332,8 +323,6 @@ describe('G03: the smart deploy reads the advisories of the job it started', () 
     expect(process.exitCode).toBe(1);
   });
 
-  // resume runs the job with dry-run off, so source tracking would record a
-  // passing validation as deployed (plugin-deploy-retrieve 4.4.7, resume.js).
   it('G03: a check-only run is never resumed: sf runs with --json as without the options, and the id is read from that', async () => {
     for (const prep of [PREP, { ...PREP, testLevel: 'RunLocalTests' }]) {
       vi.clearAllMocks();
@@ -507,7 +496,6 @@ describe('G03: the smart deploy reads the advisories of the job it started', () 
     runScript.mockResolvedValue({ exitCode: 0 });
     await program(registerPreflightCommand).parseAsync(['node', 'sfdt', 'preflight']);
     expect(reportCall()).toEqual(['project', 'deploy', 'report', '--job-id', JOB, '--target-org', 'dev', '--json']);
-    // It is dev's job, not one for the org of the later run.
     vi.clearAllMocks();
     loadConfig.mockResolvedValue({ ...GATED, defaultOrg: 'uat' });
     await program(registerPreflightCommand).parseAsync(['node', 'sfdt', 'preflight']);
@@ -641,11 +629,6 @@ describe('G03: a failed advisory gate is reported as a failed outcome', () => {
   });
 });
 
-// sf keeps the path of --post-destructive-changes in its deploy cache. `report`
-// and `resume` read that file again unless the cached status is Succeeded, which
-// `validate` never writes and `start --async` cannot (plugin-deploy-retrieve
-// 4.4.7: validate.js, report.js, resume.js, utils/deploy.js buildComponentSet).
-// sfdt removes the file with its temp folder when the run ends.
 describe('G03: a delta that deletes a component', () => {
   const config = (failOn) => ({ _projectRoot: '/project', defaultOrg: 'dev', features: {}, deployment: { advisories: { failOn } } });
   const REAL = ['node', 'sfdt', 'deploy', '--smart', '--skip-preflight', '--prod'];
@@ -688,12 +671,10 @@ describe('G03: a delta that deletes a component', () => {
       const saved = await smartDeploy(argv, { failOn: ['SomeOtherCode'] });
       expect(saved).toMatchObject({ ok: true, jobId: JOB, jobOrg: 'dev' });
 
-      // Not one of the gated codes: passes.
       expect(await preflight(saved, ['SomeOtherCode']), printed('error')).toBe(0);
       expect(print.success).toHaveBeenCalled();
       expect(execa).not.toHaveBeenCalled();
 
-      // One of the gated codes: fails on it.
       for (const failOn of [['ApexApiVersionRetirement'], ['*']]) {
         expect(await preflight(saved, failOn)).toBe(1);
         expect(printed('error')).toMatch(/blocked by deployment\.advisories\.failOn: ApexApiVersionRetirement/);
@@ -747,7 +728,6 @@ describe('G03: a delta that deletes a component', () => {
   });
 
   it('G03: when sf stops waiting for a validation its JSON has no job id, and sfdt says where to find the job', async () => {
-    // validate: the polling error; start --dry-run: its own text for it. Neither envelope has the id.
     for (const message of [
       'Metadata API request failed: The client has timed out.',
       'The command has timed out, although the deployment is still running. Use "sf project deploy resume" to resume watching the deployment.',

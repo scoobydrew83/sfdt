@@ -53,7 +53,7 @@ export function completionNodes(program) {
   };
 
   const root = walkCommand(program);
-  // Commander adds the help command lazily; offer it like any other command.
+  // GUARD(test: test/commands/completion.test.js::U187: completion offers the help command, which Commander adds only when it runs): Commander adds the help command lazily, so the tree lacks it
   if (!root.subcommands.some((s) => s.path.at(-1) === 'help')) {
     root.subcommands.push({
       path: [root.path[0], 'help'], description: 'Display help for a command', aliases: [], hidden: false,

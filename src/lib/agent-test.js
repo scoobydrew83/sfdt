@@ -143,7 +143,7 @@ export const DEFAULT_THRESHOLD = 100;
  */
 export function parseThreshold(raw) {
   if (raw == null || raw === '') return null;
-  // Number('  ') is 0, which would let every run pass.
+  // GUARD(test: test/lib/agent-test.test.js::G11: a blank --threshold is refused instead of being read as 0 percent): Number of a blank string is 0, passing every run
   const n = String(raw).trim() === '' ? NaN : Number(raw);
   if (!Number.isFinite(n) || n < 0 || n > 100) {
     throw new Error(`--threshold must be a percentage between 0 and 100 (got "${raw}")`);
@@ -161,9 +161,7 @@ export function isPassStatus(status) {
   return typeof status === 'string' && status.toUpperCase() === 'PASS';
 }
 
-// A scorer's response is a JSON string like '{"status":"PASS",...}' (new
-// "Agentforce Studio" shape). Parse it defensively — an unparseable scorer
-// counts as not-passing rather than crashing the gate.
+// GUARD(test: test/lib/agent-test.test.js::treats an unparseable scorer as not-passing rather than crashing): an unparseable scorer must not crash or pass the gate
 function parseScorerResponse(raw) {
   if (raw && typeof raw === 'object') return raw;
   try {
@@ -210,16 +208,7 @@ function incompleteStatus(status) {
   return ['COMPLETED', 'SUCCESS'].includes(String(status).toUpperCase()) ? null : String(status);
 }
 
-// Every scorer (Agentforce Studio) or expectation (legacy) of one test case,
-// with its pass/fail. Handles both shapes the sf plugin emits (mirrors
-// @salesforce/plugin-agent 2.4.1 handleTestResults.js):
-//   - Agentforce Studio: `testScorerResults[].scorerResponse` (JSON) status, in
-//     any letter case (isPassStatus).
-//   - legacy: `testResults[].result === 'PASS'`, exactly as the CLI compares it,
-//     or a NEVER_FAILS metric. Anything else fails the case, `result: null`
-//     included: the CLI's table, TAP output and pass percentages count only PASS.
-//     A NEVER_FAILS metric is marked `ungraded`: it cannot fail, so it is no
-//     evidence that anything passed.
+// GUARD(test: test/lib/agent-test-gate.test.js::G11: a threshold on the legacy latency metric fails closed: sf never grades it): sf returns two result shapes; NEVER_FAILS is no evidence of a pass
 function caseScorers(tc) {
   if (Array.isArray(tc?.testScorerResults)) {
     return tc.testScorerResults.map((s) => {
@@ -285,8 +274,7 @@ export function scorerVerdicts(c) {
   return out;
 }
 
-// Multiply first: `(29 / 50) * 100` is 57.99999999999999, which would miss a
-// threshold of 58 that 29 of 50 cases meet exactly.
+// GUARD(test: test/lib/agent-test-gate.test.js::G11: a per-scorer threshold fails the gate when that scorer passes too few cases): dividing first misses an exact threshold through float rounding
 const percentOf = (passed, total) => (passed * 100) / total;
 
 /**
@@ -299,7 +287,7 @@ const percentOf = (passed, total) => (passed * 100) / total;
  */
 export function scorerSummary(cases) {
   const verdicts = (cases ?? []).map((c) => ({ map: scorerVerdicts(c), problem: Boolean(c.problem) }));
-  // No prototype: the types come from the org ("constructor", "__proto__").
+  // GUARD(test: test/lib/agent-test.test.js::counts a scorer that the org named __proto__): org-supplied scorer names such as __proto__ need a null prototype
   const out = Object.create(null);
   for (const type of new Set(verdicts.flatMap((v) => [...v.map.keys()]))) {
     const using = verdicts.filter((v) => v.map.has(type) || v.problem);
@@ -367,7 +355,6 @@ export function isUnfinished(result) {
   return Boolean(result.runId) && !(Array.isArray(result.testCases) && result.testCases.length);
 }
 
-// The exit code sf wrote into its JSON envelope (`status`), when it is not 0.
 function envelopeExitCode(stdout) {
   try {
     const status = JSON.parse(stdout)?.status;
@@ -377,7 +364,6 @@ function envelopeExitCode(stdout) {
   }
 }
 
-// The Salesforce CLI's own message from a JSON error envelope, when there is one.
 function cliErrorMessage(stdout) {
   try {
     const env = JSON.parse(stdout);
@@ -462,8 +448,7 @@ export function gradeAgentTestRun({ stdout = '', exitedZero = false, exitCode = 
     return { ...base, outcome: 'error', passed: false, runId, status, message: 'The agent test result has no test cases to grade; treating the run as failed.' };
   }
 
-  // sf exits non-zero when a test case could not run (or the run itself failed):
-  // the cases it graded may all pass, but the run is not a pass.
+  // GUARD(test: test/lib/agent-test-gate.test.js::G11: a run sf exited non-zero on is no pass, even when every graded case passed): a non-zero sf exit is not a pass
   const badExit = exitedZero ? envelopeExitCode(stdout) : (exitCode ?? 'non-zero');
   const badStatus = incompleteStatus(result.status);
   const rejected = badExit != null
@@ -502,8 +487,7 @@ export function failingCases(cases) {
 const MAX_TEXT_CASES = 10;
 const MAX_TABLE_CASES = 25;
 
-// Scorer types and run ids come from the org: keep them on one line and out of
-// the Markdown table syntax.
+// GUARD(test: test/lib/agent-test.test.js::U086: a backslash or a pipe in a scorer name does not break the failing-case): org text can break the Markdown table
 const cell = (v) => String(v ?? '').replace(/[\r\n]+/g, ' ').replace(/\\/g, '\\\\').replace(/\|/g, '\\|');
 
 /**

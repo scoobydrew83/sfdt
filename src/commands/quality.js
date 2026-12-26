@@ -38,7 +38,7 @@ export function detectSkippedScan(output) {
         return parsed.reason || parsed._sfdt_unavailable || 'static scan skipped';
       }
     } catch {
-      // Not a JSON line — keep scanning.
+      // GUARD(test: test/commands/quality.test.js::finds the skipped marker after a brace line that is not JSON): non-JSON lines in analyzer output must be skipped
     }
   }
   return null;
@@ -113,7 +113,6 @@ function renderApexGuruResult(check) {
     print.success(check.summary);
     return;
   }
-  // warn — findings or a degraded (enabled-but-incomplete) analysis.
   print.warning(check.summary);
   for (const f of check.findings) {
     const where = `${f.file}${f.line != null ? `:${f.line}` : ''}`;
@@ -138,8 +137,7 @@ async function runApexGuruSection(config, options) {
     await persistApexGuruSnapshot(config, check);
     return check;
   } catch (err) {
-    // Defensive: even an unexpected bug in the check must not alter the
-    // quality exit code.
+    // GUARD(test: test/commands/quality.test.js::an unexpected ApexGuru crash degrades to a warning, never an error exit): ApexGuru bug must not change the exit code
     print.warning(`ApexGuru check skipped (unexpected failure): ${err.message}`);
     return null;
   }
@@ -164,8 +162,6 @@ async function runApexGuruOnly(options) {
     print.header('ApexGuru org-side analysis');
     renderApexGuruResult(check);
   } catch (err) {
-    // Only infrastructure failures land here (e.g. unreadable .sfdt config) —
-    // runApexGuruCheck itself never throws.
     if (jsonMode) {
       emitJsonError(err);
     } else {
@@ -326,7 +322,6 @@ export function registerQualityCommand(program) {
 
         let qualityOutput = '';
 
-        // For --include-fixes/--output-file; the shell script reads the SFDT_ vars.
         const analyzerEnv = {
           ...(options.includeFixes ? { SFDT_ANALYZER_INCLUDE_FIXES: 'true' } : {}),
           ...(options.outputFile ? { SFDT_ANALYZER_OUTPUT_FILE: options.outputFile } : {}),
@@ -365,9 +360,7 @@ export function registerQualityCommand(program) {
 
         await runAnalyzer('quality/code-analyzer.sh', 'Code Analyzer', analyzerEnv);
 
-        // Additive ApexGuru org-side pass alongside Code Analyzer v5. Advisory: a
-        // skipped/unavailable/finding-laden ApexGuru never changes the exit code
-        // the analyzers produced.
+        // GUARD(test: test/commands/quality.test.js::a skipped ApexGuru is loud but does not change the exit code): ApexGuru is advisory
         if (!options.skipApexguru) {
           const apexGuru = await runApexGuruSection(config, options);
           if (apexGuru) {
@@ -375,7 +368,6 @@ export function registerQualityCommand(program) {
           }
         }
 
-        // AI fix plan
         if (options.fixPlan) {
           const aiEnabled = config.features?.ai;
           if (aiEnabled && (await isAiAvailable(config))) {
@@ -402,8 +394,7 @@ export function registerQualityCommand(program) {
               qualityOutput,
             ].join('\n');
 
-            // At a terminal the AI CLI writes there itself. Without one (CI, the MCP
-            // server) it gives a single answer, never a session that waits for input.
+            // GUARD(test: test/commands/quality.test.js::U154: without a terminal the fix plan is one printed answer, never an AI): AI session with no terminal hangs CI
             const interactive = !options.agent && !isNonInteractive();
             const answer = await runAiPrompt(prompt, {
               config,

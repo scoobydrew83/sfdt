@@ -26,9 +26,7 @@ export function oneLine(s, max = 300) {
   return String(s ?? '').replace(/[\r\n]+/g, ' ').slice(0, max);
 }
 
-// sf emits a JSON error envelope (e.g. auth failure, invalid org alias) usually
-// on stdout, but some commands route it to stderr — check both, and prefer its
-// structured `message` over the opaque execa error string.
+// GUARD(test: test/lib/check-result.test.js::errored prefers the sf JSON message from stdout, then stderr, then err.message): some sf commands print the JSON error on stderr
 function structuredMessage(err) {
   return safeParse(err?.stdout)?.message ?? safeParse(err?.stderr)?.message;
 }

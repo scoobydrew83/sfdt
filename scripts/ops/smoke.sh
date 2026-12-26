@@ -1,13 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Post-deployment smoke test verification
-# Runs configured test classes and health checks against a target org
-
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${SCRIPT_DIR}/../utils/shared.sh"
 
-# Configuration
 SMOKE_TESTS="${SFDT_SMOKE_TESTS:-}"
 TARGET_ORG="${SFDT_TARGET_ORG:-}"
 PROJECT_NAME="${SFDT_PROJECT_NAME:-sfdt}"
@@ -31,7 +27,6 @@ record_result() {
 print_header "Post-Deployment Smoke Tests: ${PROJECT_NAME}"
 require_jq || exit 1
 
-# ── Resolve target org ───────────────────────────────────────────────────────
 if [[ -z "$TARGET_ORG" ]]; then
     if [[ "${SFDT_NON_INTERACTIVE:-}" == "true" ]]; then
         print_error "No target org specified (SFDT_TARGET_ORG empty in non-interactive mode)."
@@ -51,23 +46,18 @@ fi
 
 print_info "Target org: ${TARGET_ORG}"
 
-# ── Resolve smoke test classes ───────────────────────────────────────────────
 SMOKE_TEST_CLASSES=()
 
 if [[ -n "$SMOKE_TESTS" ]]; then
-    # From environment variable (comma-separated)
     IFS=',' read -ra SMOKE_TEST_CLASSES <<< "$SMOKE_TESTS"
 elif [[ -f "${CONFIG_DIR}/config.json" ]]; then
-    # From config file
     mapfile -t SMOKE_TEST_CLASSES < <(
         jq -r '.smokeTests.testClasses[]? // empty' "${CONFIG_DIR}/config.json" 2>/dev/null
     )
 fi
 
-# Trim whitespace from class names
 SMOKE_TEST_CLASSES=("${SMOKE_TEST_CLASSES[@]/#/}")
 SMOKE_TEST_CLASSES=("${SMOKE_TEST_CLASSES[@]/%/}")
-# Remove empty entries
 SMOKE_TEST_CLASSES=("${SMOKE_TEST_CLASSES[@]}")
 
 if [[ ${#SMOKE_TEST_CLASSES[@]} -eq 0 ]] || [[ -z "${SMOKE_TEST_CLASSES[0]}" ]]; then
@@ -83,8 +73,7 @@ if [[ ${#SMOKE_TEST_CLASSES[@]} -eq 0 ]] || [[ -z "${SMOKE_TEST_CLASSES[0]}" ]];
         print_step "Running RunLocalTests on ${TARGET_ORG}..."
         TEST_OUTPUT=$(mktemp)
         TEST_STDERR=$(mktemp)
-        # stdout is the JSON result; sf's warnings go to stderr, shown only when no result came
-        # back. sf exits 100 when a test fails, so the outcome decides, not the exit code.
+        # GUARD(test: test/lib/shell-script-guards.test.js::records the result of the fallback tests although sf exits with 100): sf exits with 100 on a failed test, which would end the script
         sf apex run test --test-level RunLocalTests --target-org "$TARGET_ORG" --json --wait 30 \
             > "$TEST_OUTPUT" 2> "$TEST_STDERR" || true
         outcome=$(jq -r '.result.summary.outcome // empty' "$TEST_OUTPUT" 2>/dev/null || true)
@@ -107,25 +96,20 @@ if [[ ${#SMOKE_TEST_CLASSES[@]} -eq 0 ]] || [[ -z "${SMOKE_TEST_CLASSES[0]}" ]];
         exit 0
     fi
 else
-    # ── Run configured smoke test classes ────────────────────────────────────
     CLASS_LIST=$(IFS=','; echo "${SMOKE_TEST_CLASSES[*]}")
     print_step "Running smoke tests: ${CLASS_LIST}"
     echo ""
 
     TEST_OUTPUT=$(mktemp)
     TEST_STDERR=$(mktemp)
-    # sf exits 100 when a test fails but still prints the JSON result, so read
-    # the result whatever the exit code; only a run with no result is an error.
-    # Only stdout is the JSON result: sf prints warnings (an update notice) on
-    # stderr even with --json; stderr is shown when no result came back.
+    # GUARD(test: test/lib/smoke-script.test.js::U037: a warning sf prints on stderr does not stop the test results from being): sf exits with 100 on a failed test and warns on standard error
     sf apex run test \
         --class-names "$CLASS_LIST" \
         --target-org "$TARGET_ORG" \
         --json \
         --wait 30 > "$TEST_OUTPUT" 2> "$TEST_STDERR" || true
 
-    # The JSON reporter (plugin-apex lib/reporters/jsonReporter.js) capitalises
-    # the per-test keys: Outcome, FullName, Message.
+    # GUARD(test: test/lib/smoke-script.test.js::U037: passing tests are recorded as PASS under their names): every test would have an unknown outcome
     if jq -e '.result.tests | type == "array" and length > 0' "$TEST_OUTPUT" &>/dev/null; then
         while IFS=$'\t' read -r test_outcome test_name test_message; do
             if [[ "$test_outcome" == "Pass" ]]; then
@@ -146,7 +130,6 @@ else
     rm -f "$TEST_OUTPUT" "$TEST_STDERR"
 fi
 
-# ── Optional: Verify key classes exist in org ────────────────────────────────
 KEY_CLASSES=()
 if [[ -f "${CONFIG_DIR}/config.json" ]]; then
     mapfile -t KEY_CLASSES < <(
@@ -156,8 +139,7 @@ fi
 
 if [[ ${#KEY_CLASSES[@]} -gt 0 ]] && [[ -n "${KEY_CLASSES[0]}" ]]; then
     print_step "Verifying key classes exist in org..."
-    # `sf apex list` is not a Salesforce CLI command; list the org's Apex classes
-    # through the Metadata API instead. The result is FileProperties[] with fullName.
+    # GUARD(test: test/lib/smoke-script.test.js::U038: key classes are checked with sf org list metadata, a command the): the Salesforce CLI has no command sf apex list
     ORG_CLASSES_FILE=$(mktemp)
     ORG_CLASSES_STDERR=$(mktemp)
     if sf org list metadata --metadata-type ApexClass --target-org "$TARGET_ORG" --json > "$ORG_CLASSES_FILE" 2> "$ORG_CLASSES_STDERR" \
@@ -179,7 +161,6 @@ if [[ ${#KEY_CLASSES[@]} -gt 0 ]] && [[ -n "${KEY_CLASSES[0]}" ]]; then
     rm -f "$ORG_CLASSES_FILE" "$ORG_CLASSES_STDERR"
 fi
 
-# ── Summary ──────────────────────────────────────────────────────────────────
 echo ""
 print_header "Smoke Test Summary"
 for result in "${RESULTS[@]}"; do

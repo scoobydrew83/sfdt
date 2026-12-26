@@ -1,17 +1,3 @@
-// U011 by search, not by cases. A small project of many metadata types is
-// changed at random (moves, renames, deletions, copies, .forceignore rules),
-// with fixed seeds. After every step the delta is checked against what the
-// Salesforce library itself reads from the files on disk:
-//
-// - nothing the library still finds at the head is listed as deleted;
-// - no file at the head carries the path of a file of a member listed as deleted;
-// - a component the library found before and finds no more is listed as
-//   deleted, redeployed, or held back with a reason. It is never dropped in
-//   silence, and a plain deletion (no copy, no child left) is always listed.
-//
-// The library is asked here directly, on real files, with and without
-// .forceignore. The engine asks it through a file list (see
-// src/lib/deletion-safeguard.js), so the two readings are independent.
 import { describe, it, expect, afterAll } from 'vitest';
 import { createRequire } from 'module';
 import os from 'os';
@@ -30,7 +16,6 @@ const MAIN = 'force-app/main/default';
 const OTHER = 'pkg2/main/default';
 const NAMES = ['Account', 'card', 'Sales', 'Order'];
 
-// How each kind of component lies below its type folder.
 const KINDS = {
   class: { type: 'ApexClass', dir: 'classes', files: (n) => [`${n}.cls`, `${n}.cls-meta.xml`], member: (n) => n },
   trigger: { type: 'ApexTrigger', dir: 'triggers', files: (n) => [`${n}.trigger`, `${n}.trigger-meta.xml`], member: (n) => n },
@@ -91,9 +76,6 @@ const STRAYS = [
   'force-app/test/README.md',
 ];
 const RULES = ['**/README.md', '**/jsconfig.json', 'force-app/parked/**', 'pkg2/**', '**/archive/**', '**/*.html', 'force-app/test/**', '**/__tests__/**'];
-// Where a component can lie: its type folder in either package directory, a
-// type folder in a parked directory, a folder below its type folder, and a
-// folder that is no type folder at all.
 const PLACES = [
   (dir) => `${MAIN}/${dir}`,
   (dir) => `${OTHER}/${dir}`,
@@ -137,7 +119,7 @@ function looseParents(headFiles) {
 }
 
 function libraryRead(root, useForceIgnore) {
-  const found = new Map(); // normalized name → paths of the components
+  const found = new Map();
   const add = (name, at) => {
     const key = norm(name);
     if (!found.has(key)) found.set(key, []);
@@ -146,20 +128,15 @@ function libraryRead(root, useForceIgnore) {
   const take = (component) => {
     const at = component.xml ?? component.content;
     add(`${component.type.name}:${component.fullName}`, at);
-    // A folder's own file is listed under the type the folder holds.
     if (component.type.folderContentType) {
       add(`${registry.getTypeByName(component.type.folderContentType).name}:${component.fullName}`, at);
     }
-    // Children are asked for wherever the parent is. For a parent outside its
-    // type folder the library walks every file of the package and warns about
-    // each that is no child, or fails: the warnings are not printed here.
     if (component.parent || !component.type.children || !component.xml || !component.content) return;
     const emitWarning = process.emitWarning;
     process.emitWarning = () => {};
     try {
       for (const child of component.getChildren()) take(child);
     } catch {
-      // The library cannot list the children here: nothing more is found.
     } finally {
       process.emitWarning = emitWarning;
     }
@@ -169,15 +146,13 @@ function libraryRead(root, useForceIgnore) {
     try {
       components = new sdr.MetadataResolver(undefined, undefined, useForceIgnore).getComponentsFromPath(dir);
     } catch {
-      // One file the library cannot read fails the whole directory: read what
-      // lies in it piece by piece, so that the rest is still found.
+      // GUARD(test: test/lib/deletion-safeguard-search.test.js::100 random changes list no member the library still finds, and drop no deletion): one unreadable file would hide every other component
       for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
         if (entry.isDirectory()) read(path.join(dir, entry.name));
         else {
           try {
             for (const component of new sdr.MetadataResolver(undefined, undefined, useForceIgnore).getComponentsFromPath(path.join(dir, entry.name))) take(component);
           } catch {
-            // Not a file the library can place.
           }
         }
       }
@@ -200,7 +175,7 @@ async function walk({ seed, steps, git = false, shelving = 0 }) {
   const stats = { steps: 0, deltas: 0, listed: 0, shelvedOverRemoved: 0, wrong: [], silent: [], plainMissed: [], listedOverLeftovers: 0, real: 0, plainListed: 0, heldBack: {}, redeployed: 0, ignoredNow: 0 };
 
   let counter = 0;
-  const files = new Map(); // path → content
+  const files = new Map();
   const write = (rel, content = `// ${rel} ${counter++}: enough text for git to follow this file when it moves\n`) => {
     files.set(rel, content);
     fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
@@ -209,13 +184,11 @@ async function walk({ seed, steps, git = false, shelving = 0 }) {
   const remove = (rel) => {
     files.delete(rel);
     fs.rmSync(path.join(root, rel));
-    // git keeps no empty folder, and the library reads one as a component.
     for (let dir = path.dirname(path.join(root, rel)); dir !== root && fs.readdirSync(dir).length === 0; dir = path.dirname(dir)) fs.rmdirSync(dir);
   };
   let rules = chance(0.5) ? ['**/README.md'] : [];
   const writeRules = () => fs.writeFileSync(path.join(root, '.forceignore'), `# step ${stats.steps} ${'#'.repeat(stats.steps % 7)}\n${rules.join('\n')}\n`);
 
-  // The component a name of the delta stands for, whatever place it lies in.
   const known = new Map();
   const instances = [];
   const place = (component, at) => {
@@ -244,16 +217,10 @@ async function walk({ seed, steps, git = false, shelving = 0 }) {
     const moved = [];
     const present = instances.filter((i) => pathsOf(i).some((p) => files.has(p)));
     const op = next();
-    // Source deleted, leftovers kept: mostly asked of the bundles that have leftovers.
     const withLeftovers = present.filter((i) => ['lwc', 'aura', 'resource'].includes(i.kind));
     const instance = pick(op >= 0.16 && op < 0.28 && withLeftovers.length > 0 && chance(0.8) ? withLeftovers : present);
     const kind = KINDS[instance.kind];
     const here = pathsOf(instance).filter((p) => files.has(p));
-    // Only with `shelving`: a bundle goes to the archive folder below its type
-    // folder, which the library reads as one bundle `archive`. When that
-    // folder holds files .forceignore does not name there, the same step
-    // removes all it holds and names the bundle in .forceignore where it now
-    // lies: `archive` is emptied but for the bundle that was only moved.
     const inTypeFolder = shelving ? present.filter((i) => ['lwc', 'aura'].includes(i.kind) && i.at === PLACES[0](KINDS[i.kind].dir)) : [];
     const shelved = inTypeFolder.length > 0 && chance(shelving) ? pick(inTypeFolder) : null;
     if (shelved) {
@@ -295,7 +262,6 @@ async function walk({ seed, steps, git = false, shelving = 0 }) {
       const share = chance(0.5) ? 1 : 0.6;
       for (const rel of instance.rels) if (files.has(`${instance.at}/${rel}`) && !files.has(`${target.at}/${rel}`) && chance(share)) write(`${target.at}/${rel}`);
     } else if (op < 0.8) {
-      // A new name, or the same name in another case.
       const args = [...instance.args];
       const last = args.length - 1;
       args[last] = chance(0.4) ? (args[last] === args[last].toUpperCase() ? args[last].toLowerCase() : args[last].toUpperCase()) : `${args[last]}${pick(['2', 'New', 'X'])}`;
@@ -303,7 +269,6 @@ async function walk({ seed, steps, git = false, shelving = 0 }) {
       for (const [i, rel] of instance.rels.entries()) {
         const [from, dest] = [`${instance.at}/${rel}`, `${target.at}/${target.rels[i]}`];
         if (!files.has(from) || files.has(dest)) continue;
-        // On a file system that ignores case the two names are one file.
         const content = files.get(from);
         remove(from);
         write(dest, content);
@@ -333,7 +298,6 @@ async function walk({ seed, steps, git = false, shelving = 0 }) {
       if (repo) {
         result = await computeMetadataDelta({ baseRef: base.commit, head: head.commit, paths: ['force-app/', 'pkg2/'], cwd: root });
       } else {
-        // git reports a moved file as a rename or as a delete and an add.
         const renames = label === 'step' ? moved.filter(() => chance(0.7)) : [];
         const lines = [
           ...renames.map(([from, to]) => `R100\t${from}\t${to}`),
@@ -349,8 +313,7 @@ async function walk({ seed, steps, git = false, shelving = 0 }) {
       const additive = new Set(flat(result.additive));
       const heldBack = new Map(result.notDeleted.map((d) => [norm(`${d.type}:${d.member}`), d]));
 
-      // The bundle folders this change took every deployable file out of:
-      // what is left in them is no component (see src/lib/deletion-safeguard.js).
+      // GUARD(test: test/lib/deletion-safeguard-search.test.js::100 random changes list no member the library still finds, and drop no deletion): a bundle with only leftovers would be reported as wrongly deleted
       const ignore = sdr.ForceIgnore.findAndCreate(root);
       const neverDeployed = (p) => p.includes('/__tests__/') || ignore.denies(path.join(root, p));
       const emptied = [...new Set(removed.map((p) => path.posix.dirname(p)))]
@@ -361,43 +324,36 @@ async function walk({ seed, steps, git = false, shelving = 0 }) {
         })
         .filter((dir) => /\/(lwc|aura|staticresources|uiBundles|genAiFunctions)\/[^/]+$/.test(dir))
         .filter((dir) => headFiles.filter((p) => p.startsWith(`${dir}/`)).every(neverDeployed));
-      // They excuse the bundle of that folder only: a file there still counts for every other member.
       const ownerOf = (dir) => norm(`${BUNDLE_TYPES[path.posix.basename(path.posix.dirname(dir))]}:${path.posix.basename(dir)}`);
       const inOwnEmptied = (name, p) => emptied.some((dir) => ownerOf(dir) === name && (p === dir || p.startsWith(`${dir}/`)));
 
       for (const name of destructive) {
         stats.listed++;
-        // 1. Nothing the library still finds is listed as deleted.
         const still = [...(found.deployable.get(name) ?? []), ...(found.all.get(name) ?? [])];
         if (still.length > 0) {
           if (still.every((p) => inOwnEmptied(name, p))) stats.listedOverLeftovers++;
           else stats.wrong.push(`${name} is listed as deleted and the library finds it at ${still.join(', ')}\n  ${context()}`);
         }
-        // 2. No file at the head carries the path of one of its files.
         const copies = known.has(name) ? headFiles.filter((p) => !inOwnEmptied(name, p) && carries(p, known.get(name))) : [];
         if (copies.length > 0) stats.wrong.push(`${name} is listed as deleted and ${copies.join(', ')} has the path of its files\n  ${context()}`);
       }
 
-      // 3. What the library found before and finds no more.
       for (const name of base.deployable.keys()) {
         if (found.deployable.has(name) || found.all.has(name) || !known.has(name)) continue;
         stats.real++;
-        // Plain: no file with the path of one of its files, no child or member left.
         const copy = headFiles.some((p) => carries(p, known.get(name)));
         const member = name.slice(name.indexOf(':') + 1);
         const inUse = [...found.all.keys()].some((other) => {
           const otherMember = other.slice(other.indexOf(':') + 1);
           return other !== name && (otherMember.startsWith(`${member}.`) || otherMember.startsWith(`${member}/`));
         });
-        // A child whose parent lies outside its type folder is in doubt: the
-        // library takes every file of the package for a child of that parent.
+        // GUARD(test: test/lib/deletion-safeguard-search.test.js::U011: seed 21: 30 random changes read from git commits list no member the): every file counts as a child of a parent outside its folder
         const parentInDoubt = member.includes('.') && looseParents(headFiles).has(member.slice(0, member.indexOf('.')));
         const plain = !copy && !inUse && !parentInDoubt;
         const held = heldBack.get(name);
         if (destructive.has(name)) {
           if (plain) stats.plainListed++;
         } else if (removed.filter((p) => carries(p, known.get(name))).every((p) => result.ignored.includes(p))) {
-          // .forceignore names its files now: reported as ignored, not as deleted.
           stats.ignoredNow++;
         } else if (plain) {
           stats.plainMissed.push(`${name} is gone with no copy and no child left, and is not listed as deleted (${held?.reason ?? 'no reason given'})\n  ${context()}`);
@@ -436,13 +392,11 @@ async function search({ seed, walks, steps, git, shelving }) {
   expect(failures.wrong.slice(0, 3)).toEqual([]);
   expect(failures.silent.slice(0, 3)).toEqual([]);
   expect(failures.plainMissed.slice(0, 3)).toEqual([]);
-  // The walks did delete: a safeguard that lists nothing would pass the rest.
   expect(listed).toBeGreaterThan((walks * steps) / 4);
   return { shelvedOverRemoved };
 }
 
 describe('the deletion safeguard under random changes', () => {
-  // SFDT_SEARCH_STATS=<file> writes the counts of the run to that file.
   afterAll(() => {
     if (process.env.SFDT_SEARCH_STATS) fs.writeFileSync(process.env.SFDT_SEARCH_STATS, `${JSON.stringify(totals)}\n`);
   });
@@ -459,12 +413,10 @@ describe('the deletion safeguard under random changes', () => {
 
   it('U011: seed 31: 100 random changes, with bundles moved into an ignored folder whose other files the same change removes, list no member whose files are still at the head', async () => {
     const { shelvedOverRemoved } = await search({ seed: 31, walks: 4, steps: 25, shelving: 0.3 });
-    // The walks did make that change.
     expect(shelvedOverRemoved).toBeGreaterThan(4);
   }, 60_000);
 
   it('U011: the walks held many plain deletions, all listed, and doubt held back a minority of the rest', () => {
-    // A plain deletion that is not listed fails the walk it happens in (see search).
     expect(totals.plainListed).toBeGreaterThan(300);
     expect((totals.heldBack['name-undecided'] ?? 0) / totals.real).toBeLessThan(0.25);
   });

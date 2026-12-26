@@ -1,16 +1,3 @@
-// Code-generates one oclif command file per Commander command/subcommand by
-// introspecting the CLI's `createCli()` program. The Commander definitions are
-// the SINGLE SOURCE OF TRUTH — never hand-edit src/commands/sfdt/**.
-//
-// Each generated command is `strict = false` and forwards its raw argv to the
-// bundled `sfdt` binary, so unknown flags, positional args, and variadic args
-// ride through untouched and `--json` is passed to the CLI (not intercepted by
-// oclif). Run via `npm run gen` (part of `npm run build`).
-//
-// ponytail: introspects commander internals (_actionHandler / _defaultCommandName).
-// If those private fields churn across commander majors, fall back to
-// "leaf = no subcommands". Pinned (commander ^13) + self-checked in tests.
-
 import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -97,10 +84,6 @@ export function generateCommands(outDir, program) {
   return plan;
 }
 
-// Run as a script: `npm run gen`. Imports the CLI from local source via a
-// relative path (build-time/dev-only — the monorepo root `@sfdt/cli` package is
-// not symlinked into node_modules, so a bare `@sfdt/cli` import would not
-// resolve here; this script never ships in the installed plugin).
 if (process.argv[1] && import.meta.url === `file://${process.argv[1]}`) {
   const __dirname = path.dirname(fileURLToPath(import.meta.url));
   const { createCli } = await import(

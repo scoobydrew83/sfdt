@@ -42,8 +42,7 @@ export function captureOutput(
     try {
       plan = planSpawn(cmd, args, deps.spawnDeps);
     } catch (err) {
-      // A refusal (UnsafeArgumentError) is not "the command printed nothing":
-      // say why it did not run.
+      // GUARD(test: vscode/test/capture.test.ts::U171: a planSpawn refusal is reported, not returned as empty output): a refused command must not read as empty output
       options.onRefused?.(`Did not run ${cmd}: ${err instanceof Error ? err.message : String(err)}`);
       finish('');
       return;

@@ -28,8 +28,6 @@ function printFields(result) {
   }
   for (const f of locked) {
     const val = f.value === null || f.value === undefined ? chalk.dim('(null)') : String(f.value);
-    // Read-only fields are printed, never dropped, and they say WHY — the same
-    // rule the browser inspector follows.
     console.log(`  ${chalk.dim('·')} ${chalk.dim(f.name.padEnd(32))} ${chalk.dim(val)}  ${chalk.dim(`— ${f.reason}`)}`);
   }
   console.log('');

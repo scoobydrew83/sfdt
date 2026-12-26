@@ -117,12 +117,9 @@ export function registerPrDescriptionCommand(program) {
 async function collectDiffContext(cwd, sourcePath, options) {
   const execOpts = { cwd, reject: false };
 
-  // Scope the diff to the merge-base so commits already on the base branch are
-  // excluded (matches manifest.js). Without this, a feature branch that has
-  // diverged from base would surface metadata changes that predate the branch.
+  // GUARD(test: test/commands/prDescription.test.js::U011: a removed component that is not deleted is named in the prompt with its): diverged branch would list older changes
   const baseRef = await resolveBaseRef(options.base, options.head, cwd);
 
-  // Commit log
   const commitLimit = Math.max(1, parseInt(options.commitLimit, 10) || 30);
   const log = await execa(
     'git',
@@ -130,10 +127,7 @@ async function collectDiffContext(cwd, sourcePath, options) {
     execOpts,
   );
 
-  // The component breakdown, scoped to the source root (force-app/, etc.) and
-  // resolved through the Salesforce metadata registry, like `sfdt manifest`.
-  // A description is not a deploy: when git cannot produce the diff the
-  // breakdown is empty and the commit log still carries the description.
+  // GUARD(test: test/commands/prDescription.test.js::still describes the commits when git cannot produce the diff): git diff failure must not lose the commit log
   let metadata;
   try {
     metadata = await computeMetadataDelta({
@@ -149,13 +143,11 @@ async function collectDiffContext(cwd, sourcePath, options) {
 
   const commits = (log.stdout || '').split('\n').filter(Boolean);
   const { addCount, delCount } = metadata;
-  // Changed files with no metadata type are changes too: the reader of the
-  // description must hear about them, so they are never dropped.
+  // GUARD(test: test/commands/prDescription.test.js::U055: the component breakdown comes from the registry and unmapped changed): unmapped files must be named
   const unmapped = metadata.unknown;
-  // So are files of a type no manifest can list (Data Cloud components).
+  // GUARD(test: test/commands/prDescription.test.js::U009: a changed Data Cloud file is named in the prompt as a file no manifest): unlistable files must be named
   const unlistable = metadata.unlistable ?? [];
-  // And the removed components that are not listed as deleted, because the
-  // source may still hold them (src/lib/deletion-safeguard.js).
+  // GUARD(test: test/commands/prDescription.test.js::U011: a removed component that is not deleted is named in the prompt with its): undeleted removals must be named
   const notDeleted = metadata.notDeleted ?? [];
   const hasChanges =
     commits.length > 0 || addCount > 0 || delCount > 0 || unmapped.length > 0 || unlistable.length > 0 || notDeleted.length > 0;

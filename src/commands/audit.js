@@ -69,7 +69,7 @@ async function executeAudit(checks, options) {
         runAudit(orgAlias, { checks, params: buildParams(config) }),
         getOrgId(orgAlias),
       ]);
-      // The org ID lets the bridge / Chrome refuse to merge two orgs' snapshots.
+      // GUARD(test: test/commands/audit.test.js::stamps the org ID on the snapshot so other surfaces can refuse a different org): snapshots of two orgs could be merged
       snapshot = orgId ? { ...snap, orgId } : snap;
       spinner?.succeed(`Audit complete (${orgAlias})`);
     } catch (err) {
@@ -77,10 +77,7 @@ async function executeAudit(checks, options) {
       throw err;
     }
 
-    // Always persist the snapshot — the GUI (/api/audit) and bridge org-health
-    // handler read this file, so --json runs (CI/automation) must update it too.
-    // A write failure must not fail the (successful) audit or emit a second JSON
-    // envelope to stdout — warn on stderr and carry on.
+    // GUARD(test: test/commands/audit.test.js::warns but does not fail when the snapshot cannot be written): snapshot write failure must not fail the audit
     await writeSnapshot(outPath, snapshot);
 
     await recordHistory(logDir, 'audit', snapshot, orgAlias);
@@ -93,9 +90,7 @@ async function executeAudit(checks, options) {
       console.log(chalk.dim(`\nSnapshot written to ${outPath}`));
     }
 
-    // Non-zero exit when any check failed outright OR errored (e.g. an
-    // unreachable org / missing permission) — but not for warnings. An errored
-    // check must not read as a healthy org in CI.
+    // GUARD(test: test/commands/audit.test.js::sets a non-zero exit code when a check errors): errored checks must exit non-zero
     if (snapshot.summary.fail > 0 || snapshot.summary.error > 0) process.exitCode = 1;
   } catch (err) {
     if (jsonMode) {
@@ -139,7 +134,7 @@ async function recordHistory(logDir, type, snapshot, orgAlias) {
       summary: { ok: s.ok ?? 0, warn: s.warn ?? 0, fail: s.fail ?? 0, error: s.error ?? 0, total: s.total ?? (snapshot?.checks?.length ?? 0) },
     });
   } catch {
-    // History is best-effort.
+    // GUARD(test: test/commands/audit.test.js::emits JSON to stdout AND persists the snapshot in --json mode): history failure must not fail the audit
   }
 }
 
@@ -184,8 +179,6 @@ async function executeIndex(orgAlias, config, logDir, options) {
   await writeSnapshot(path.join(logDir, 'monitor-latest.json'), monitor);
   await writeSnapshot(path.join(logDir, 'index-latest.json'), evidence);
   await writeSnapshot(mdPath, renderIndexMarkdown(evidence), { text: true });
-  // Same lifecycle as running `sfdt audit` and `sfdt monitor` separately: the
-  // runs are archived and indexed, and --notify dispatches both snapshots.
   await recordHistory(logDir, 'audit', audit, orgAlias);
   await recordHistory(logDir, 'monitor', monitor, orgAlias);
   if (options.notify) {
@@ -199,7 +192,7 @@ async function executeIndex(orgAlias, config, logDir, options) {
     printIndexReport(evidence);
     console.log(chalk.dim(`\nEvidence pack written to ${mdPath}`));
   }
-  // Same CI contract as a plain audit: a failed or errored check is non-zero.
+  // GUARD(test: test/commands/audit-index.test.js::exits 1 when only a monitor check errored): combined audit+monitor run must keep the CI exit contract
   const failing = [audit, monitor].some((s) => s.summary.fail > 0 || s.summary.error > 0);
   if (failing) process.exitCode = 1;
 }
@@ -275,10 +268,7 @@ async function executeCallermap(options) {
       throw err;
     }
 
-    // Nothing readable usually means an auth or connection problem, not an org
-    // without callers, so it must not read as a clean run in CI. In JSON mode
-    // that is an error envelope (with the report kept under `data`), so a consumer
-    // reading stdout sees the failure, not only the exit code.
+    // GUARD(test: test/commands/audit.test.js::emits an error envelope with the probe as data): unreadable org must not read as clean
     const nothingReadable = options.probe ? report.summary.readable + report.summary.partial === 0 : report.status === 'unreadable';
     if (jsonMode) {
       if (nothingReadable) {
@@ -292,7 +282,8 @@ async function executeCallermap(options) {
       if (nothingReadable) process.exitCode = 1;
     }
   } catch (err) {
-    if (err instanceof Error) err.message = maskErrorText(err.message); // sf names the username it could not sign in with
+    // GUARD(test: test/commands/audit.test.js::U112: callermap masks usernames in an error of the run too): sf error text names a username
+    if (err instanceof Error) err.message = maskErrorText(err.message);
     if (jsonMode) {
       emitJsonError(err);
     } else {
@@ -335,7 +326,7 @@ function printCallerInventory(report) {
   for (const rule of report.rules.rules) {
     for (const [kind, totals, heading, color] of [['affected', report.summary.byRule, '', chalk.red], ['possible', report.summary.possibleByRule, 'may be affected: ', chalk.yellow]]) {
       const hit = report.callers.filter((c) => c[kind].includes(rule.id));
-      // The total of a rule counts every sign-in and call; the list of callers has a limit.
+      // GUARD(test: test/commands/audit.test.js::U112: a rule whose callers are not all listed shows its exact count, also when): callers beyond the list limit would vanish from the report
       const notListed = report.sources
         .map((s) => [s, (totals?.[rule.id]?.[s.id] ?? 0) - hit.filter((c) => c.source === s.id).reduce((n, c) => n + c.count, 0)])
         .filter(([, n]) => n > 0);
@@ -424,10 +415,10 @@ async function executeArchive(options) {
     if (options.notify) await notify(report, config, 'audit', jsonMode);
     if (jsonMode) emitJson(report);
     else printArchive(report);
-    // The same contract as `sfdt audit`: failed or errored is non-zero, a warning is not.
+    // GUARD(test: test/commands/audit.test.js::G06: a regression or a source that could not be read exits 1; a warning does not): archive exit contract
     if (report.summary.fail > 0 || report.summary.error > 0) process.exitCode = 1;
   } catch (err) {
-    // This output goes to CI logs, and sf names the username it could not sign in with.
+    // GUARD(test: test/commands/audit.test.js::G06: masks usernames in an error of the run, on the console, in --json and in a): sf error text names a username in CI logs
     if (err instanceof Error) err.message = maskErrorText(err.message);
     if (jsonMode) {
       emitJsonError(err);

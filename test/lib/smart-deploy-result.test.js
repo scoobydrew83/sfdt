@@ -44,8 +44,6 @@ describe('readSfDeployJson (sf project deploy validate --json, CLI 2.161.16)', (
   });
 });
 
-// What sf printed, as the reasons and results a smart deploy reports (U006). The
-// shapes are the installed CLI's: see test/fixtures/sf-2.161.16/README.md.
 describe('the sf deploy JSON details a smart deploy reports', () => {
   const withEnvelope = (name, change) => {
     const envelope = JSON.parse(sfFixture(name));
@@ -114,8 +112,6 @@ describe('the sf deploy JSON details a smart deploy reports', () => {
   });
 
   it('U006: every text in details is one sf sent, but for the two sfdt derives, and those have what sf sent beside them', () => {
-    // docs/USAGE.md: `problem` of a failure sf lists only under `files` (sf's `error` without the
-    // " (line:column)" it ends with) and `name` of a test failure (class.method) are derived.
     const doc = {
       status: 1,
       warnings: ['w\u001b[2J'],
@@ -155,7 +151,6 @@ describe('the sf deploy JSON details a smart deploy reports', () => {
     walk(details, 'details');
     expect(derived).toEqual(['details.componentFailures.0.problem', 'details.testFailures.0.name']);
 
-    // Beside each derived text, the text sf sent.
     expect(details.componentFailures).toEqual([
       { type: 'ApexClass', name: 'A\u0007', problem: 'bad\u001b[2J thing', error: 'bad\u001b[2J thing (1:2)', problemType: 'Error', line: 1, column: 2 },
       { type: 'ApexClass', name: 'B', problem: 'no location', error: 'no location', problemType: 'Error', line: null, column: null },
@@ -166,7 +161,6 @@ describe('the sf deploy JSON details a smart deploy reports', () => {
       { name: 'ClassOnly', className: 'ClassOnly', methodName: null, message: null, stackTrace: null },
     ]);
 
-    // A failure sf lists under details.componentFailures has no `error`: sf sends none there, and its problem is as sent.
     const listed = JSON.parse(sfFixture('project-deploy-start-dry-run-failed.json'));
     const read = readSfDeployJson(JSON.stringify(listed)).details.componentFailures;
     expect(read.map((f) => f.problem)).toEqual(listed.result.details.componentFailures.map((f) => f.problem));
@@ -174,8 +168,6 @@ describe('the sf deploy JSON details a smart deploy reports', () => {
   });
 
   it('U006: test failures keep class.method, message and stack trace; coverage warnings and errorMessage are kept', () => {
-    // runTestResult.failures and codeCoverageWarnings as DeployResultFormatter prints them
-    // (lib/formatters/testResultsFormatter.js reads name, methodName, message, stackTrace).
     const stdout = withEnvelope('project-deploy-validate-succeeded.json', (e) => {
       e.status = 1;
       Object.assign(e.result, { status: 'Failed', success: false, numberTestErrors: 1, numberTestsCompleted: 0, errorMessage: 'Deploy failed: 1 test failure' });
@@ -228,7 +220,6 @@ describe('the sf deploy JSON details a smart deploy reports', () => {
     const sf = readSfDeployJson(stdout);
     expect(sf.details).toMatchObject({ tests: { passing: 1, failing: 0, total: 1, timeMs: 52 }, deployUrl: '<deploy-url>' });
     const lines = smartDeployDetailLines({ details: sf.details, validation: true, ok: true, jobId: sf.jobId, org: 'dev' });
-    // After the validated files (their lines are checked further down).
     expect(lines.slice(7)).toEqual([
       { level: 'info', text: 'Tests: 1 passing, 0 failing, 1 total (52 ms)' },
       { level: 'warning', text: 'sf warning: A warning sf collected.' },
@@ -259,10 +250,6 @@ describe('the sf deploy JSON details a smart deploy reports', () => {
   });
 });
 
-// What sf printed for a job that passed: the "Validated Source" and "Deleted
-// Source" tables (lib/formatters/deployResultFormatter.js of the installed
-// @salesforce/plugin-deploy-retrieve 4.4.7, displaySuccesses and displayDeletes),
-// read from `result.files` of the same JSON.
 describe('the files a passed validation or check reports (U006)', () => {
   const CWD = '/example-project';
   const withEnvelope = (name, change) => {
@@ -367,7 +354,6 @@ describe('the files a passed validation or check reports (U006)', () => {
       );
     });
     const sf = readSfDeployJson(stdout);
-    // Failed files stay component failures; the others are carried as files.
     expect(sf.details.componentFailures).toHaveLength(2);
     expect(sf.details.files).toEqual([
       { state: 'Changed', type: 'ApexClass', name: 'N1FixB', path: '/example-project/force-app/main/default/classes/N1FixB.cls' },
@@ -389,8 +375,6 @@ describe('the files a passed validation or check reports (U006)', () => {
   });
 
   it('U006: the pre- and post-deploy operations, notifications and deploy extensions sf prints are read from the same JSON', () => {
-    // DeployResultFormatter.displayTransportOperations, displayNotifications and
-    // displayDeployExtensions; getJson() adds `transportOperations` to the result.
     const stdout = withEnvelope('project-deploy-start-dry-run-succeeded.json', (e) => {
       e.result.transportOperations = [
         { transportLabel: 'Example Provider', operation: 'check', status: 'Succeeded', message: 'A dry run checks the files and uploads nothing.' },
@@ -426,7 +410,6 @@ describe('the files a passed validation or check reports (U006)', () => {
         { level: 'error', text: '  OtherExtension: Failed: The extension failed.' },
       ]),
     );
-    // Each distinct note once, as sf prints it.
     expect(texts(linesOf(sf)).filter((l) => l.includes('uploads nothing'))).toHaveLength(1);
   });
 
@@ -455,9 +438,6 @@ describe('the files a passed validation or check reports (U006)', () => {
   });
 });
 
-// Text from sf's JSON never reaches a terminal raw (U006): a control character in
-// it is printed in a visible form, a one-value field stays on one line, and the
-// later lines of a message are indented deeper than any line sfdt writes itself.
 describe('control characters in what sf reported (U006)', () => {
   const CWD = '/example-project';
   const DIR = `${CWD}/force-app/main/default/classes/`;
@@ -471,7 +451,6 @@ describe('control characters in what sf reported (U006)', () => {
     smartDeployDetailLines({ details: sf.details, validation: true, ok: sf.success, sfStatus: sf.sfStatus, jobId: sf.jobId, org: 'dev', cwd: CWD, ...extra });
   const RAW = new RegExp(CONTROL_CHARS.source, 'u');
   const FORGED = '  Validation job: 0Af000000000009AAA';
-  // C0, DEL, C1, the separators, the bidirectional overrides and isolates: 76 characters.
   const EVERY = [
     ...Array.from({ length: 0xa0 }, (_, i) => i).filter((c) => c < 0x20 || c >= 0x7f),
     ...[0x2028, 0x2029, 0x202a, 0x202b, 0x202c, 0x202d, 0x202e, 0x2066, 0x2067, 0x2068, 0x2069],
@@ -487,7 +466,6 @@ describe('control characters in what sf reported (U006)', () => {
       ];
     });
     const sf = readSfDeployJson(stdout);
-    // The envelope's details keep each value as sf sent it.
     expect(sf.details.files[0].path).toBe(hostilePath);
     expect(sf.details.files[1].name).toBe(`Line\n${FORGED}\r\n  FORGED LINE`);
     const lines = texts(linesOf(sf));
@@ -574,10 +552,8 @@ describe('control characters in what sf reported (U006)', () => {
       '    Validation job: 0Af000000000009AAA',
       'Deploy URL: <deploy-url>',
     ]);
-    // A later line keeps the level of its first line.
     expect(lines[1]).toEqual({ level: 'error', text: '    Validation job: 0Af000000000009AAA\\x1b[2J' });
     expect(lines[15]).toEqual({ level: 'warning', text: '    Validation job: 0Af000000000009AAA' });
-    // The one-line reason keeps the line breaks of sf's text, each line cleaned.
     expect(sfDeployFailureReason(sf)).toBe('Deploy failed\nValidation job: 0Af000000000009AAA\\x1b[2J');
   });
 
@@ -597,7 +573,6 @@ describe('control characters in what sf reported (U006)', () => {
     );
     expect(sfMessageLines(null)).toEqual([]);
     expect(sfMessageLines(readSfDeployJson(sfFixture('project-deploy-validate-succeeded.json')))).toEqual([]);
-    // The captured fixtures read as before.
     expect(texts(sfMessageLines(readSfDeployJson(sfFixture('project-deploy-validate-failed.json'))))).toEqual([
       'sf: Failed to validate the deployment (0Af000000000002AAA). Due To:',
       '    N1FixATest.testA - System.AssertException: Assertion Failed',
@@ -610,7 +585,6 @@ describe('control characters in what sf reported (U006)', () => {
   });
 
   it("U006: the first line of a text of sf's that stands under no line of sfdt's carries a label, so it cannot read as one of sfdt's own", () => {
-    // sf's message, its error message, a warning and a coverage warning, each starting with the words of a line sfdt prints.
     const stdout = JSON.stringify({
       status: 1,
       message: FORGED.trim(),
@@ -634,14 +608,11 @@ describe('control characters in what sf reported (U006)', () => {
       'sf warning: Validation job: 0Af000000000009AAA',
       '    second line',
     ]);
-    // Nowhere do the forged words start a line at the depth of sfdt's own lines (none or two spaces).
     expect(lines.filter((line) => /^ {0,3}Validation job:/.test(line))).toEqual([]);
-    // The envelope's `failure` is a field, not a line: it stays sf's own words.
     expect(sfDeployFailureReason(sf)).toBe('Validation job: 0Af000000000009AAA');
   });
 
   it('U006: no line sfdt builds holds a raw control character, whichever field of the sf JSON carries one, and a forged line is never at the depth of one of its own', () => {
-    // Every string sf sends, each with all 76 characters and a forged line after a newline.
     const evil = (label) => `[${label}]${EVERY.join('')}end\n${FORGED}`;
     const build = (status) =>
       JSON.stringify({
@@ -707,27 +678,21 @@ describe('control characters in what sf reported (U006)', () => {
         cwd: CWD,
       });
       const all = [...texts(report), ...texts(outcome.report), ...(outcome.failure ?? '').split('\n')];
-      // Every field reached a line (the labels are all there) ...
       const joined = all.join('\n');
       const labels = ['deletedName', 'deletedType', 'relativePath', 'provider', 'operation', 'opStatus', 'opMessage', 'code', 'notification'];
       labels.push('extType', 'extStatus', 'failedExtType', 'failedExtMessage', 'deployUrl', 'warning', 'warning2', 'action', 'message');
       labels.push('coverageName', 'coverageMessage', 'componentType', 'componentName', 'problem', 'warnType', 'warnName', 'warnProblem');
       labels.push('testClass', 'testMethod', 'testMessage', 'stackTrace');
-      // sf's error message is for a failed job; the validated files are for one that did not fail.
       if (ok) labels.push('fullName', 'type', 'state', 'filePath', 'noState', 'noStateType', 'noStatePath');
       else labels.push('errorMessage');
       for (const label of labels) expect(joined, `${status}: ${label}`).toContain(`[${label}]\\x00\\x01`);
-      // ... and none holds a raw control character.
       for (const line of all) {
         expect(RAW.test(line), line).toBe(false);
         checked += 1;
       }
-      // A forged line stands only where no line of sfdt's own does: four or more
-      // spaces deep in a report (sfdt's own are at none or two), or inside a line.
       for (const line of [...texts(report), ...texts(outcome.report)]) {
         expect(line.trimStart().startsWith('Validation job:') && !/^ {4}/.test(line), line).toBe(false);
       }
-      // The envelope's details still hold what sf sent.
       expect(outcome.details.files[0].name).toBe(evil('fullName'));
       expect(outcome.details.testFailures[0].message).toBe(evil('testMessage'));
     }
@@ -735,7 +700,6 @@ describe('control characters in what sf reported (U006)', () => {
   });
 });
 
-// docs/USAGE.md: every file that did not fail is listed (U006).
 describe('files sf reports without a usable state (U006)', () => {
   const CWD = '/example-project';
   const P = `${CWD}/force-app/main/default/classes/`;
@@ -758,7 +722,6 @@ describe('files sf reports without a usable state (U006)', () => {
       [{ fullName: 'Nested', type: 'ApexClass', state: 'Changed' }],
     ];
     const sf = readSfDeployJson(JSON.stringify(envelope));
-    // Every object entry that did not fail: eight of the nine (S6 failed).
     expect(sf.details.files.map((f) => [f.name, f.state])).toEqual([
       ['S1', 'Weird'],
       ['S2', null],

@@ -47,17 +47,12 @@ function createProgram() {
   return program;
 }
 
-// Dispatch git invocations by subcommand so tests are independent of call
-// order. collectDiffContext now calls `git merge-base` (resolveBaseRef) before
-// `git log` and `git diff`.
 function mockGit({ log = '', diff = '', headFiles = null } = {}) {
   execa.mockImplementation((_cmd, args) => {
     const sub = args?.[0];
     if (sub === 'merge-base') return Promise.resolve({ exitCode: 0, stdout: 'base000sha', stderr: '' });
     if (sub === 'log') return Promise.resolve({ exitCode: 0, stdout: log, stderr: '' });
     if (sub === 'diff') return Promise.resolve({ exitCode: 0, stdout: diff, stderr: '' });
-    // The file list of a ref: the one the test supplies for the head ref,
-    // else the one the diff implies.
     if (args?.includes('ls-tree')) {
       const lists = refFilesOfDiff(diff);
       const ref = args[args.indexOf('--') - 1];
@@ -115,7 +110,6 @@ describe('pr-description command', () => {
     expect(prompt).toContain('- CompactLayout (1): Account.Summary');
     expect(prompt).toContain('- AiAgentDefinition (1): Concierge');
     expect(prompt).toContain('- EmailTemplate (1): Support/Welcome');
-    // Not dropped: the reader of the description is told about them.
     expect(prompt).toContain('--- UNMAPPED CHANGED FILES (2) ---');
     expect(prompt).toContain('- force-app/main/default/brandNewThings/Thing.brandNewThing-meta.xml');
     expect(prompt).toContain('- force-app/main/default/notes/todo.txt');
@@ -261,7 +255,6 @@ describe('pr-description command', () => {
       'slack',
     ]);
 
-    // Prompt should use Slack-specific template
     expect(runAiPrompt).toHaveBeenCalledWith(
       expect.stringContaining('Slack deployment announcement'),
       expect.any(Object),
@@ -285,7 +278,7 @@ describe('pr-description command', () => {
 
   it('warns when no changes between refs', async () => {
     isAiAvailable.mockResolvedValue(true);
-    mockGit({ log: '', diff: '' }); // no commits, no diff
+    mockGit({ log: '', diff: '' });
 
     await createProgram().parseAsync(['node', 'sfdt', 'pr-description']);
 
@@ -350,7 +343,6 @@ describe('pr-description command', () => {
 
   it('formats destructive changes and truncates large member lists in the prompt', async () => {
     isAiAvailable.mockResolvedValue(true);
-    // 12 additive classes (>10 triggers the "...N more" suffix) plus a deletion.
     const added = Array.from({ length: 12 }, (_, i) =>
       `A\tforce-app/main/default/classes/Cls${i}.cls`,
     );
@@ -368,18 +360,16 @@ describe('pr-description command', () => {
     expect(prompt).toContain('Additive:');
     expect(prompt).toContain('Destructive:');
     expect(prompt).toContain('OldThing');
-    expect(prompt).toContain('more'); // "...N more" suffix for the 12 additive classes
+    expect(prompt).toContain('more');
     spy.mockRestore();
   });
 
   it('uses the working-tree-only note when metadata changed but no commits exist', async () => {
     isAiAvailable.mockResolvedValue(true);
-    // No commits, but a staged metadata change → hasChanges via addCount.
     mockGit({ log: '', diff: 'A\tforce-app/main/default/classes/Foo.cls' });
     runAiPrompt.mockResolvedValue({ stdout: '## Summary', exitCode: 0 });
 
     const spy = vi.spyOn(console, 'log').mockImplementation(() => {});
-    // Non-numeric --commit-limit exercises the parseInt fallback (default 30).
     await createProgram().parseAsync([
       'node', 'sfdt', 'pr-description', '--commit-limit', 'abc',
     ]);
@@ -391,7 +381,6 @@ describe('pr-description command', () => {
 
   it('emits a no-metadata placeholder when only commits changed', async () => {
     isAiAvailable.mockResolvedValue(true);
-    // Commits exist (hasChanges) but the diff touches no source metadata.
     mockGit({ log: 'abc1234 Docs only', diff: '' });
     runAiPrompt.mockResolvedValue({ stdout: '## Summary', exitCode: 0 });
 
@@ -401,5 +390,22 @@ describe('pr-description command', () => {
     const prompt = runAiPrompt.mock.calls[0][0];
     expect(prompt).toContain('no metadata changes detected');
     spy.mockRestore();
+  });
+});
+
+describe('pr-description guards', () => {
+  it('still describes the commits when git cannot produce the diff', async () => {
+    isAiAvailable.mockResolvedValue(true);
+    mockGit({ log: 'abc1234 Add billing' });
+    const git = execa.getMockImplementation();
+    execa.mockImplementation((cmd, args) =>
+      args?.includes('diff') ? Promise.resolve({ exitCode: 128, stdout: '', stderr: 'fatal: bad object' }) : git(cmd, args),
+    );
+    runAiPrompt.mockResolvedValue({ stdout: '## Summary', exitCode: 0 });
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    await createProgram().parseAsync(['node', 'sfdt', 'pr-description']);
+    log.mockRestore();
+    expect(print.error).not.toHaveBeenCalled();
+    expect(runAiPrompt.mock.calls[0][0]).toContain('abc1234 Add billing');
   });
 });

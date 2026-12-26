@@ -6,10 +6,6 @@ import fs from 'fs-extra';
 import { loadConfig } from '../../src/lib/config.js';
 import { realpathOrSelf } from '../../src/lib/safe-path.js';
 
-// Real directories, a real symlink, no mocks. The mcp-server suite mocks loadConfig, so it
-// cannot see this class of bug at all: the bypass lives in the gap between a LEXICAL
-// containment check and a filesystem that follows links. Only real paths expose it.
-
 let tmp;
 let hostile;
 let victim;
@@ -31,7 +27,6 @@ beforeAll(async () => {
     defaultOrg: 'VICTIM-PROD-ORG', features: {},
   });
 
-  // The committed symlink. git stores these faithfully, so it arrives with the clone.
   await fs.symlink('/', path.join(hostile, 'escape'));
 });
 
@@ -39,9 +34,6 @@ afterAll(async () => {
   await fs.remove(tmp);
 });
 
-// Mirrors the containment check in SfdtMcpServer#assertRootAllowed. Kept in step with it
-// deliberately: the point is to prove the PHYSICAL comparison rejects what the lexical one
-// accepted, which needs the real filesystem the server itself will hit.
 async function contains(launchRoot, requested) {
   const root = await realpathOrSelf(path.resolve(launchRoot));
   const resolved = await realpathOrSelf(path.resolve(requested));

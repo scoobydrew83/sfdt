@@ -9,14 +9,12 @@ import ValidateStep from './ValidateStep.jsx';
 import DeployStep from './DeployStep.jsx';
 import RollbackStep from './RollbackStep.jsx';
 
-// ─── Main page ───────────────────────────────────────────────────────────────
-
 export default function ReleaseHubPage() {
   const [activeStep, setActiveStep]       = useState('manifest');
   const [done, setDone]                   = useState(new Set());
   const [selectedManifest, setSelectedManifest] = useState(null);
   const [aiAvailable, setAiAvailable]     = useState(false);
-  const [deployMode, setDeployMode]       = useState('manifest'); // 'manifest' | 'folder'
+  const [deployMode, setDeployMode]       = useState('manifest');
   const [selectedSourceDir, setSelectedSourceDir] = useState('');
 
   useEffect(() => {
@@ -25,7 +23,6 @@ export default function ReleaseHubPage() {
 
   const markDone = (stepId) => {
     setDone((prev) => new Set([...prev, stepId]));
-    // Advance to next step
     const idx = STEPS.findIndex((s) => s.id === stepId);
     if (idx < STEPS.length - 1) setActiveStep(STEPS[idx + 1].id);
   };

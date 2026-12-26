@@ -31,16 +31,14 @@ export const ACCESS_STAGING_DIR = 'sfdt-access-pass';
  */
 export const ONE_RETRIEVE_LIMITS = Object.freeze({ files: 10_000, bytes: 600 * 1024 * 1024 });
 
-// The Salesforce CLI's own default wait for a retrieve is 33 minutes.
+// GUARD(test: test/lib/access-retrieve.test.js::U115: asks for the whole inventory in one request, from the named org, in a): a shorter wait would stop slow retrieves
 const MIN_TIMEOUT_SECONDS = 30 * 60;
 
-// How many metadata types the Salesforce CLI does not know are dropped from the
-// request before it is given up.
 const MAX_UNKNOWN_TYPES = 3;
 
 const isAccessMember = (member) => ACCESS_TYPES.includes(member.split(':')[0]);
 
-// A name the org lists percent-encoded may come back decoded, or the other way round.
+// GUARD(test: test/lib/access-retrieve.test.js::U115: a name the request reports decoded matches the component the org listed): percent-encoded names may come back decoded
 const decoded = (name) => {
   try {
     return decodeURIComponent(name);
@@ -144,7 +142,7 @@ export async function completeAccessFiles(
     let failure = null;
     for (let attempt = 0; ; attempt++) {
       const named = new Map([...inventory].filter(([type]) => !left.has(type.toLowerCase())));
-      // A new one for every attempt: whatever is in it afterwards is from this request.
+      // GUARD(test: test/lib/access-retrieve.test.js::U115: a request that fails on such a type is made again without it, from the): files of an earlier attempt must not count for this one
       await project?.remove();
       project = await createThrowawayProject(cwd, path.join(outputDir, ACCESS_STAGING_DIR));
       const manifest = path.join(project.folder, 'package.xml');
@@ -162,7 +160,7 @@ export async function completeAccessFiles(
       } catch (err) {
         failure = failureText(err);
       }
-      // A type the Salesforce CLI's registry does not have fails the whole request: ask again without it.
+      // GUARD(test: test/lib/access-retrieve.test.js::U115: a request that fails on such a type is made again without it, from the): one unknown metadata type fails the whole retrieve
       const unknown = failure ? unknownTypeNamed(failure) : null;
       const inRequest = unknown && [...named.keys()].some((type) => type.toLowerCase() === unknown.type.toLowerCase());
       if (!inRequest || attempt >= MAX_UNKNOWN_TYPES) break;
@@ -180,12 +178,10 @@ export async function completeAccessFiles(
       };
     }
 
-    // The files the request wrote for each of these components, and what it said about the others.
-    // A file counts only as an ordinary file of the request's folder (`writtenFile`); it is kept by
-    // its place below that folder, however the report spells the way there.
+    // GUARD(test: test/lib/access-retrieve.test.js::U115: only the Profile and PermissionSet files of that request replace the): only ordinary files inside the request's folder count as retrieved
     const written = new Map();
     const reasons = new Map();
-    // A `Failed` entry can come without a type and a name: a reason for the request, not for a component.
+    // GUARD(test: test/lib/access-retrieve.test.js::U115: a failure the request reports without naming a component is given as the): a nameless Failed entry is a reason for the request
     const unnamed = [];
     for (const file of report.files) {
       if (!file || typeof file !== 'object') continue;

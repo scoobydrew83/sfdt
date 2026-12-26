@@ -84,7 +84,6 @@ export default function CompareTable({ items = [], onSelect, onBuildManifest, st
   const [search, setSearch]             = useState('');
   const [internalStatusFilter, setInternalStatusFilter] = useState('all');
   const [typeFilter, setTypeFilter]     = useState('all');
-  // If caller controls status filter externally, use that; otherwise use internal state
   const statusFilter = externalStatusFilter !== undefined ? externalStatusFilter : internalStatusFilter;
   const [selection, setSelection]       = useState(new Set());
   const [hideManaged, setHideManaged]   = useState(true);
@@ -95,15 +94,13 @@ export default function CompareTable({ items = [], onSelect, onBuildManifest, st
     return ['all', ...t];
   }, [items]);
 
-  // Map FilterTab labels to status matching predicates
   const statusMatchFn = useMemo(() => {
     const f = statusFilter;
-    if (!f || f === 'all' || f === 'All') return null;  // no filter
+    if (!f || f === 'all' || f === 'All') return null;
     if (f === 'Modified')  return (s) => s === 'modified' || s === 'both';
     if (f === 'Added')     return (s) => s === 'source-only';
     if (f === 'Removed')   return (s) => s === 'target-only';
     if (f === 'Conflicts') return (s) => s === 'conflict';
-    // raw status value (internal chip filter fallback)
     return (s) => s === f;
   }, [statusFilter]);
 
@@ -121,7 +118,6 @@ export default function CompareTable({ items = [], onSelect, onBuildManifest, st
       .map((i) => `${i.type}.${i.member}`),
   ), [items]);
 
-  // Selection is always explicit; fallback to autoSelected happens only in handleBuildManifest
   const effectiveSel = selection;
 
   const toggleRow = (key) => {
@@ -133,7 +129,6 @@ export default function CompareTable({ items = [], onSelect, onBuildManifest, st
   };
 
   const handleBuildManifest = () => {
-    // Use explicit selection if any; otherwise fall back to autoSelected
     const source = selection.size > 0 ? selection : autoSelected;
     const selected = items.filter((i) => source.has(`${i.type}.${i.member}`));
     onBuildManifest?.(selected);
@@ -182,7 +177,6 @@ export default function CompareTable({ items = [], onSelect, onBuildManifest, st
 
   return (
     <div>
-      {/* Filters */}
       <div className="filter-bar">
         <div className="input-wrap has-icon search-wrap" style={{ flex: 1, maxWidth: 340 }}>
           <span className="input-icon"><IconSearch size={13} /></span>
@@ -272,7 +266,6 @@ export default function CompareTable({ items = [], onSelect, onBuildManifest, st
         </div>
       )}
 
-      {/* Table */}
       <div className="table-wrap">
         {filtered.length === 0 ? (
           <div className="empty-state" style={{ padding: 'var(--s-8)' }}>
@@ -337,7 +330,6 @@ export default function CompareTable({ items = [], onSelect, onBuildManifest, st
         )}
       </div>
 
-      {/* Footer summary */}
       {items.length > 0 && (
         <div className="mt-2" style={{ fontSize: 'var(--fs-xs)', color: 'var(--fg-subtle)', fontFamily: 'var(--font-mono)' }}>
           {filtered.length} of {items.length} · {counts['source-only'] ?? 0} source-only · {counts['target-only'] ?? 0} target-only · {counts.modified ?? 0} modified · {counts.identical ?? 0} identical

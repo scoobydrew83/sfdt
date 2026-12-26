@@ -44,13 +44,9 @@ const PACKAGE_XML = `<?xml version="1.0" encoding="UTF-8"?>
 const ORG = {
   production: ['data-query-organization-production.json', 0],
   sandbox: ['data-query-organization-sandbox.json', 0],
-  // An alias the Salesforce CLI cannot ask: nobody knows what the org is.
   unknown: ['data-query-no-org.json', 2],
 };
 
-// Each call is logged with every argument in brackets. `project deploy validate` prints what
-// the installed CLI prints on success; `project deploy report` plays a captured report (every
-// line covered). Deploys exit with the code the test sets.
 const FAKE_SF = `#!/bin/bash
 { for a in "$@"; do printf '[%s]' "$a"; done; echo; } >> "$SF_LOG"
 case "$1 $2 $3" in
@@ -96,7 +92,6 @@ suite('deployment-assistant.sh: production and sandbox on every path', () => {
       cwd: dir,
       encoding: 'utf8',
       input,
-      // A run that waited for an answer nobody gives would end here, with status null.
       timeout: 30000,
       env: {
         ...clean,
@@ -108,7 +103,6 @@ suite('deployment-assistant.sh: production and sandbox on every path', () => {
         ...env,
       },
     });
-    // Menus and questions are written to stderr, everything else to stdout.
     return { ...res, text: `${res.stdout}\n${res.stderr}` };
   };
   const sfCalls = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n') : []);
@@ -127,8 +121,7 @@ suite('deployment-assistant.sh: production and sandbox on every path', () => {
     fs.writeFileSync(path.join(dir, 'manifest', 'release', 'rl-1.0.0-package.xml'), PACKAGE_XML);
     fs.writeFileSync(path.join(dir, 'CHANGELOG.md'), '# Changelog\n\n## [1.0.0]\n\n- First release.\n');
     fs.writeFileSync(path.join(dir, '.gitignore'), 'bin/\nsf.log\n');
-    // The script commits when it archives the manifest, so the project is a git repository
-    // on main with nothing uncommitted. git runs in the temporary project and nowhere else.
+    // GUARD(adr: 0038): git must never commit in this repository or in a real project
     const real = fs.realpathSync(dir);
     if (!real.startsWith(fs.realpathSync(os.tmpdir()) + path.sep) || real.startsWith(ROOT)) {
       throw new Error(`refusing to run git outside a temporary project: ${real}`);
@@ -149,13 +142,10 @@ suite('deployment-assistant.sh: production and sandbox on every path', () => {
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
-  // ── Interactive ────────────────────────────────────────────────────────────
-  // Menu entry, manifest 1, "Skip tagging" (3), the org typed by hand.
   const upToOrg = (menu) => `${menu}\n1\n3\ntarget\n`;
 
   describe('interactive: Validate & Quick Deploy', () => {
     it('I130: production: warns, offers no "Skip Tests", refuses choice 5, names production above "Are you sure?", then promotes', () => {
-      // 5 is "Skip Tests" in a sandbox; here it is no entry, so the menu asks again and gets 2.
       const res = run({ org: 'production', input: `${upToOrg(1)}5\n2\nyy` });
 
       expect(res.status).toBe(0);
@@ -168,12 +158,10 @@ suite('deployment-assistant.sh: production and sandbox on every path', () => {
       expect(res.stdout).toContain('Invalid selection. Please try again.');
       expect(res.stdout).toContain('Selected test level: RunLocalTests');
       expect(call('[project][deploy][validate]')).toContain('[--test-level][RunLocalTests]');
-      // The production line stands between the target line and the question.
       expect(res.stdout).toMatch(/You are about to deploy to: target[\s\S]*THIS IS A PRODUCTION ORG![\s\S]*Deployment succeeded!/);
       expect(call('[project][deploy][quick]')).toBe(`[project][deploy][quick][--job-id][${JOB_ID}][--target-org][target]`);
       expect(call('[project][deploy][start]')).toBeUndefined();
       expect(archived()).toBe(true);
-      // The org is asked once.
       expect(orgQuestions()).toHaveLength(1);
     });
 
@@ -197,7 +185,6 @@ suite('deployment-assistant.sh: production and sandbox on every path', () => {
     });
 
     it('I130: sandbox: says so, offers "Skip Tests" as choice 5, and a skipped-tests run goes on to a full deploy without --test-level', () => {
-      // Validation without tests cannot be promoted: the script offers the full deploy.
       const res = run({ org: 'sandbox', input: `${upToOrg(1)}5\nyy` });
 
       expect(res.status).toBe(0);
@@ -235,7 +222,6 @@ suite('deployment-assistant.sh: production and sandbox on every path', () => {
       expect(res.stdout).toContain('WARNING: This is a PRODUCTION org!');
       expect(res.text).not.toContain('Skip Tests');
       expect(res.stdout).toContain('THIS IS A PRODUCTION ORG!');
-      // sf's error envelope is not shown.
       expect(res.text).not.toContain('NamedOrgNotFoundError');
     });
   });
@@ -298,7 +284,6 @@ suite('deployment-assistant.sh: production and sandbox on every path', () => {
   });
 
   describe('interactive: Quick Deploy Only (Manual Job ID)', () => {
-    // Menu entry 3, the job id, the org typed by hand, then the (y/n) answer.
     it('I130: production: warns at the org, names production above "Are you sure?", and "y" promotes the job', () => {
       const res = run({ org: 'production', input: `3\n${JOB_ID}\ntarget\ny` });
 
@@ -306,7 +291,6 @@ suite('deployment-assistant.sh: production and sandbox on every path', () => {
       expect(res.stdout).toContain('WARNING: This is a PRODUCTION org!');
       expect(res.stdout).toContain('THIS IS A PRODUCTION ORG!');
       expect(call('[project][deploy][quick]')).toBe(`[project][deploy][quick][--job-id][${JOB_ID}][--target-org][target]`);
-      // This flow asks "is it production?" twice; the org is asked once.
       expect(orgQuestions()).toHaveLength(1);
     });
 
@@ -332,10 +316,6 @@ suite('deployment-assistant.sh: production and sandbox on every path', () => {
     });
   });
 
-  // ── Non-interactive (CI, the dashboard, the MCP tools) ─────────────────────
-  // Nothing may ask, and nothing may wait. Standard input holds "n" for every question
-  // the interactive flows ask: a run that read one would cancel ("Are you sure?") or
-  // loop on an invalid menu choice until the timeout. One that deploys read none.
   const nonInteractive = (org, env = {}) =>
     run({ org, input: 'n\n'.repeat(20), env: { SFDT_NON_INTERACTIVE: 'true', SFDT_TARGET_ORG: 'target', ...env } });
   const asksNothing = (res) => {
@@ -381,9 +361,6 @@ suite('deployment-assistant.sh: production and sandbox on every path', () => {
     });
 
     it('I130: the test level a caller names is passed on unchanged for production, NoTestRun included', () => {
-      // The script does not replace it: a Developer Edition org answers "not a sandbox" too
-      // and takes NoTestRun. Whether the org accepts the level is the org's decision (the
-      // fake sf accepts it here and refuses it below).
       const accepted = nonInteractive('production', { SFDT_TEST_LEVEL: 'NoTestRun' });
       expect(accepted.status).toBe(0);
       expect(call('[project][deploy][start]')).toContain('[--test-level][NoTestRun]');
@@ -400,7 +377,6 @@ suite('deployment-assistant.sh: production and sandbox on every path', () => {
       expect(res.status).toBe(0);
       asksNothing(res);
       expect(res.stdout).toContain('Production environment detected');
-      // The second line stands above a deploy or a quick deploy; a validation has neither.
       expect(res.text).not.toContain('THIS IS A PRODUCTION ORG!');
       expect(call('[project][deploy][validate]')).toContain('[--test-level][RunLocalTests]');
       expect(call('[project][deploy][start]')).toBeUndefined();

@@ -1,23 +1,9 @@
 name: VS Code Extension Release
 
-# Publishes the SFDT for Salesforce VS Code extension (sfdt.sfdt-devtools) to the
-# VS Code Marketplace and to Open VSX when vscode/package.json gets a version bump
-# on main — mirroring the CLI's publish gate. Open VSX is where VS Code forks
-# (Cursor, Windsurf, Agentforce Vibes IDE) install extensions from, so every
-# release goes to both registries.
-#
-# Required repository secrets (both are checked before anything is published, so a
-# missing one fails the job instead of releasing to one registry only):
-#   VSCE_PAT  — Azure DevOps PAT (scope: Marketplace → Manage) for the `sfdt` publisher.
-#   OVSX_PAT  — Open VSX access token for the `sfdt` namespace.
-
 on:
   push:
     branches: [main]
-    # Only vscode/ changes trigger this. The job is gated on a vscode/package.json
-    # version bump, so a bare flow-core change would run it and no-op every publish
-    # step — pure CI noise. A flow-core change that needs to ship in the extension
-    # rides a vscode/ version bump, which this path already catches.
+    # GUARD(test: test/workflow-guards.test.js::the VS Code extension is released from one repository and never stopped halfway): a change of flow-core alone would start a run that does nothing
     paths:
       - 'vscode/**'
       - '.github/workflows/vscode-release.yml'
@@ -28,18 +14,18 @@ permissions:
 
 concurrency:
   group: vscode-release-${{ github.ref }}
-  cancel-in-progress: false   # never abort a publish mid-flight
+  # GUARD(test: test/workflow-guards.test.js::the VS Code extension is released from one repository and never stopped halfway): a stopped run could leave a release half done
+  cancel-in-progress: false
 
 jobs:
   publish:
-    # Publishing runs from this repo only. Other clones share this branch, so
-    # without the guard a mirrored push would try to release too.
+    # GUARD(test: test/workflow-guards.test.js::the VS Code extension is released from one repository and never stopped halfway): a push to another remote would try to release too
     if: github.repository == 'scoobydrew83/sfdt'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: production
     permissions:
-      contents: write   # create the vscode-v<version> tag + GitHub release
+      contents: write
     steps:
       - uses: actions/checkout@v7
         with:
@@ -83,8 +69,8 @@ jobs:
       - name: Build + package VSIX
         if: steps.version.outputs.changed == 'true'
         run: |
-          npm run build:vscode    # builds flow-core (tsc) then bundles the extension
-          npm run package:vscode  # produces vscode/sfdt-devtools-<version>.vsix
+          npm run build:vscode
+          npm run package:vscode
 
       - name: Publish to VS Code Marketplace
         if: steps.version.outputs.changed == 'true'
@@ -96,7 +82,7 @@ jobs:
       - name: Publish to Open VSX
         if: steps.version.outputs.changed == 'true'
         env:
-          # ovsx reads the token from OVSX_PAT, so it never appears on the command line.
+          # GUARD(test: test/workflow-guards.test.js::the token for Open VSX is not on a command line): the token would be visible in the list of processes
           OVSX_PAT: ${{ secrets.OVSX_PAT }}
           VERSION: ${{ steps.version.outputs.version }}
         run: npx --yes ovsx publish "vscode/sfdt-devtools-${VERSION}.vsix"

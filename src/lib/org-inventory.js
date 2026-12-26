@@ -63,8 +63,7 @@ export async function fetchOrgInventory(
   }
 
   if (failedTypes.length > 0) {
-    // Strip CR/LF from externally-derived values (metadata type names, org
-    // alias) before logging so they cannot forge additional log lines.
+    // GUARD(test: test/lib/org-inventory.test.js::a line break in a type name or org alias cannot forge a log line): a line break in a name could forge a log line
     const oneLine = (s) => String(s).replace(/\n/g, ' ').replace(/\r/g, ' ');
     const shown = oneLine(failedTypes.slice(0, 10).join(', '));
     const more = failedTypes.length > 10 ? ` (+${failedTypes.length - 10} more)` : '';
@@ -137,8 +136,7 @@ export async function listMetadataMembers(orgAlias, metadataType) {
       lastModifiedDate: item.lastModifiedDate ?? '',
     }));
   } catch {
-    // Some metadata types are not listable; null lets the caller distinguish
-    // "failed to list" from "type has no members" and report the gap.
+    // GUARD(test: test/lib/org-inventory.test.js::U159: a caller that asks is told, and told how many were asked for; the others): a failed listing must not look like an empty type
     return null;
   }
 }

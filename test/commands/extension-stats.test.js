@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { Command } from 'commander';
 
 vi.mock('fs-extra', () => ({
@@ -10,6 +10,7 @@ vi.mock('fs-extra', () => ({
 
 vi.mock('../../src/lib/config.js', () => ({
   getConfigDir: vi.fn(),
+  loadConfig: vi.fn(),
 }));
 
 vi.mock('../../src/lib/native-host.js', () => ({
@@ -19,7 +20,7 @@ vi.mock('../../src/lib/native-host.js', () => ({
 }));
 
 import fs from 'fs-extra';
-import { getConfigDir } from '../../src/lib/config.js';
+import { getConfigDir, loadConfig } from '../../src/lib/config.js';
 import {
   installNativeHost,
   uninstallNativeHost,
@@ -76,7 +77,6 @@ describe('sfdt extension stats', () => {
     expect(allOutput).toContain('2026-05');
     expect(allOutput).toContain('canvas-search');
     expect(allOutput).toContain('flow-deploy');
-    // canvas-search (5 activations) should come before flow-deploy (1)
     const idxCS = allOutput.indexOf('canvas-search');
     const idxFD = allOutput.indexOf('flow-deploy');
     expect(idxCS).toBeLessThan(idxFD);
@@ -339,5 +339,33 @@ describe('sfdt extension status', () => {
     expect(process.exitCode).toBeGreaterThan(0);
     expect(errSpy.mock.calls.some((c) => String(c[0]).includes('boom'))).toBe(true);
     errSpy.mockRestore();
+  });
+});
+
+describe('sfdt extension install-host guards', () => {
+  let out;
+  beforeEach(() => {
+    out = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    installNativeHost.mockResolvedValue({ ok: true, platform: 'darwin', results: [] });
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  const install = (id) =>
+    createProgram().parseAsync(['node', 'sfdt', 'extension', 'install-host', '--extension-id', id, '--json']);
+
+  it('rejects a malformed extension ID before the installer runs', async () => {
+    await install('https://example.invalid/not-an-id');
+    expect(installNativeHost).not.toHaveBeenCalled();
+    expect(out.mock.calls.flat().join('')).toContain('--extension-id must be 32 lowercase letters');
+    expect(process.exitCode).toBeGreaterThan(0);
+  });
+
+  it('passes the configured configDir and logDir to the installer', async () => {
+    loadConfig.mockResolvedValue({ _projectRoot: '/p', _configDir: '/p/.sfdt', logDir: '/elsewhere/logs' });
+    await install('a'.repeat(32));
+    expect(installNativeHost).toHaveBeenCalledWith(
+      expect.objectContaining({ projectRoot: '/p', configDir: '/p/.sfdt', logDir: '/elsewhere/logs' }),
+    );
   });
 });

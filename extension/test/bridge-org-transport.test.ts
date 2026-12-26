@@ -1,17 +1,3 @@
-// Which bridge gets a request that changes an org?
-//
-// A deploy or a flow activation must reach only a bridge that checks the
-// request's `orgId` against its target org (protocol 1.5 on). The extension
-// has three transport settings (auto, localhost, native), two things it can
-// talk to (the localhost bridge of `sfdt ui`, the native messaging host) and a
-// third place a version can come from (the service worker's ping). Any of them
-// may be older or newer than the extension, missing, or misdirected.
-//
-// These tests go through the real `createBridgeClient` and the real features,
-// against stand-ins that record what reaches them (test/bridge-emulator.ts),
-// over every pairing of those, and check one thing above all: no deploy or
-// rollback ever runs on a bridge that did not check the org.
-
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import type { SfdtResponse } from '@sfdt/flow-core/bridge-contract';
 import { callForBrowserOrg } from '../lib/bridge-org.js';
@@ -38,7 +24,6 @@ beforeEach(() => {
   document.body.replaceChildren();
 });
 
-// ── The browser side: a tab signed in to BROWSER_ORG ───────────────────────
 function makeApi(orgId: string | null = BROWSER_ORG): SalesforceApiClient {
   const recordTriggered = {
     processType: 'AutoLaunchedFlow',
@@ -110,7 +95,6 @@ function makeApi(orgId: string | null = BROWSER_ORG): SalesforceApiClient {
   });
 }
 
-// ── The pairings ───────────────────────────────────────────────────────────
 interface LocalhostCase {
   label: string;
   state: BridgeState | null;
@@ -142,8 +126,6 @@ const LOCALHOST_CASES: readonly LocalhostCase[] = [
     expect: { ok: false, code: 'BRIDGE_UNAUTHORIZED' },
   },
   {
-    // The service worker clamps an out-of-range port to 7654 for its ping; the
-    // request itself would go to the configured port.
     label: 'localhost 1.4 on 7654, client set to another port',
     state: sameOrg('1.4'),
     clientPort: 70000,
@@ -151,9 +133,6 @@ const LOCALHOST_CASES: readonly LocalhostCase[] = [
   },
 ];
 
-// `undefined`: no chrome.runtime.connectNative in this context. `null`: none
-// installed. The others run deploy and rollback if they are ever asked to,
-// which no real host does: the worst case.
 const NATIVE_CASES: ReadonlyArray<{ label: string; state: NativeHostState | null | undefined }> = [
   { label: 'no native messaging', state: undefined },
   { label: 'no native host installed', state: null },
@@ -224,7 +203,6 @@ function problems(p: Pairing, response: SfdtResponse): string[] {
     if (response.ok) out.push(`expected ${expected.code}, got a success`);
     else if (response.code !== expected.code) out.push(`expected ${expected.code}, got ${response.code}: ${response.error}`);
     if (emulator.actions.length !== 0) out.push(`nothing should have run, but ${JSON.stringify(emulator.actions)} did`);
-    // Only a bridge that checks may even see the request (and then refuse it).
     if (expected.code !== 'ORG_MISMATCH' && sent !== 0) out.push(`nothing should have been sent, but ${sent} request(s) were`);
   }
   return out.map((problem) => `${p.label}: ${problem}`);
@@ -261,8 +239,6 @@ describe('org-bound requests — every pairing of transport setting, localhost b
   });
 
   it('U151: the bridge client itself holds the line — call() and send() with any transport setting', async () => {
-    // Not only lib/bridge-org.ts: any caller of the client (a generic bridge
-    // tool, a future feature) gets the same answer.
     const failures: string[] = [];
     for (const p of pairings()) {
       const response = await clientFor(p).call({ kind: 'deploy', flowApiName: 'My_Flow', orgId: BROWSER_ORG });
@@ -282,16 +258,11 @@ describe('org-bound requests — every pairing of transport setting, localhost b
   });
 
   it('U151: a version the client read earlier, from the worker ping or the native host, opens nothing', async () => {
-    // getServerInfo() answers from the service worker's ping and falls back to
-    // the native host. Run it first on the same client, then send.
     const failures: string[] = [];
     for (const p of pairings()) {
       const client = clientFor(p);
       await client.getServerInfo();
       const response = await client.call({ kind: 'deploy', flowApiName: 'My_Flow', orgId: BROWSER_ORG });
-      // A failed negotiation the client remembers refuses everything but ping
-      // and version, so a pairing that would otherwise run may be refused
-      // here. That direction is safe; only check that nothing unchecked ran.
       if (response.ok) failures.push(...problems(p, response));
       if (p.emulator.unchecked().length > 0 || p.emulator.nativeOrgBound().length > 0) {
         failures.push(`${p.label}: ${JSON.stringify(p.emulator.actions)} / native ${JSON.stringify(p.emulator.nativeOrgBound())}`);
@@ -321,9 +292,6 @@ describe('org-bound requests — every pairing of transport setting, localhost b
 });
 
 describe('org-bound requests — the pairing that failed open', () => {
-  // Reported against the first version of this change: the localhost ping
-  // fails, a newer native host answers the fallback ping with 1.5, and the
-  // request then goes to an older `sfdt ui` on localhost that never checks.
   for (const transport of ['auto', 'localhost'] as const) {
     it(`U151: (${transport}) a failed localhost ping and a 1.5 native host do not open the way to a 1.4 localhost bridge`, async () => {
       const emulator = emulateBridges({
@@ -332,7 +300,6 @@ describe('org-bound requests — the pairing that failed open', () => {
         workerPing: 'fails',
       });
       const client = createBridgeClient({ ...emulator.options, preferredTransport: transport });
-      // What the first version trusted: this says 1.5, and it came from the native host.
       const info = await client.getServerInfo();
       expect(info).toMatchObject({ protocolVersion: '1.5', transport: 'native' });
 
@@ -380,10 +347,8 @@ describe('org-bound requests — the pairing that failed open', () => {
       native: { protocolVersion: '1.5', targetOrgId: BROWSER_ORG, runsMutatingKinds: true },
     });
     const client = createBridgeClient({ ...emulator.options, preferredTransport: 'auto' });
-    // A read-only kind does fall back to the native host...
     expect((await client.call({ kind: 'quality.results' })).ok).toBe(true);
     expect(emulator.nativeReceived.map((r) => r.kind)).toEqual(['quality.results']);
-    // ...a deploy does not.
     const response = await client.call({ kind: 'deploy', flowApiName: 'My_Flow', orgId: BROWSER_ORG });
     expect(response.ok).toBe(false);
     if (!response.ok) expect(response.code).toBe('BRIDGE_OFFLINE');
@@ -429,7 +394,6 @@ describe('org-bound requests — the version is read for each request, from wher
     expect((await client.call({ kind: 'deploy', flowApiName: 'My_Flow', orgId: BROWSER_ORG })).ok).toBe(true);
     expect(emulator.actions.map((a) => a.checkedOrg)).toEqual([true]);
 
-    // The user stops `sfdt ui` and starts an older CLI's on the same port.
     emulator.localhost = sameOrg('1.4');
     const second = await client.call({ kind: 'rollback', flowApiName: 'My_Flow', toVersion: 0, orgId: BROWSER_ORG });
 
@@ -437,10 +401,8 @@ describe('org-bound requests — the version is read for each request, from wher
     if (!second.ok) expect(second.code).toBe('ORG_UNVERIFIED');
     expect(emulator.actions.map((a) => a.checkedOrg)).toEqual([true]);
     expect(emulator.unchecked()).toEqual([]);
-    // One ping per request, each answered by the bridge that was listening then.
     expect(emulator.localhostReceived.map((r) => r.kind)).toEqual(['ping', 'deploy', 'ping']);
 
-    // And the other way round: once the current CLI is back, requests run again.
     emulator.localhost = sameOrg('1.5');
     expect((await client.call({ kind: 'deploy', flowApiName: 'My_Flow', orgId: BROWSER_ORG })).ok).toBe(true);
     expect(emulator.unchecked()).toEqual([]);
@@ -456,7 +418,7 @@ describe('org-bound requests — the version is read for each request, from wher
       const kind = (JSON.parse(String(init?.body)) as { kind?: unknown }).kind;
       if (kind === 'deploy') {
         deploys += 1;
-        throw new TypeError('fetch failed'); // the connection drops mid-request
+        throw new TypeError('fetch failed');
       }
       return emulator.options.fetchImpl(input, init);
     }) as typeof fetch;
@@ -471,7 +433,6 @@ describe('org-bound requests — the version is read for each request, from wher
   });
 });
 
-// ── Through the features: the four buttons ─────────────────────────────────
 const settle = async (): Promise<void> => {
   for (let i = 0; i < 20; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
 };
@@ -576,7 +537,6 @@ describe('org-bound requests — through the features, with the real bridge clie
         .dispatchEvent(new MouseEvent('click', { bubbles: true }));
       await settle();
       failures.push(...checkScenario(label, transport, scenario, emulator, 'rollback'));
-      // The row tells the truth: Inactive only when the bridge really did it.
       const shouldRun = transport !== 'native' && scenario.runs;
       if (document.body.textContent?.includes('Inactive') !== shouldRun) {
         failures.push(`${label}: the row ${shouldRun ? 'does not show' : 'shows'} Inactive`);
@@ -589,8 +549,6 @@ describe('org-bound requests — through the features, with the real bridge clie
     const failures: string[] = [];
     for (const { label, transport, scenario } of scenarios()) {
       document.body.replaceChildren();
-      // Activate is offered on a row that is inactive, so deactivate first,
-      // against a bridge that allows it, then put the scenario in place.
       const emulator = emulateBridges({ localhost: sameOrg('1.5'), native: scenario.native, workerPing: 'bridge' });
       let preferredTransport: Transport = 'auto';
       const feature = createTriggerConflictsFeature({
@@ -634,7 +592,6 @@ describe('org-bound requests — what the user is told when nothing was sent', (
   ] as const;
 
   it.each(describers)('U151: %s: an unreachable bridge is not answered with "install the native host"', async (_name, describe) => {
-    // These actions run through `sfdt ui` only; the native host would not help.
     const emulator = emulateBridges({ localhost: null });
     const response = await createBridgeClient({ ...emulator.options }).call({
       kind: 'deploy',
@@ -659,7 +616,6 @@ describe('org-bound requests — what the user is told when nothing was sent', (
   });
 });
 
-// ── With nothing injected: the bridge the user's settings point at ─────────
 describe('org-bound requests — the default bridge (settings, chrome.runtime, global fetch)', () => {
   const runtime = chrome.runtime as unknown as Record<string, unknown>;
   let savedSendMessage: unknown;
@@ -677,7 +633,6 @@ describe('org-bound requests — the default bridge (settings, chrome.runtime, g
     const settings = await loadSettings();
     await saveSettings({
       ...settings,
-      // 'native' is a value older versions stored; loadSettings reads it as 'auto'.
       bridge: {
         token: emulator.options.token,
         preferredTransport: transport as 'auto' | 'localhost',

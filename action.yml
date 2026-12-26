@@ -1,25 +1,3 @@
-# SFDT for Salesforce — composite GitHub Action.
-#
-# Runs any sfdt CLI command in a workflow step, with optional org
-# authentication handled for you:
-#
-#   - uses: scoobydrew83/sfdt@v0
-#     with:
-#       args-json: '["deploy","--smart","--org","ci","--delta-base","origin/main","--dry-run"]'
-#       auth-method: sfdx-url
-#       sfdx-auth-url: ${{ secrets.SFDX_AUTH_URL }}
-#       org-alias: ci
-#
-# args-json is the preferred interface: a JSON array of arguments spawned
-# directly (no shell), so quoting, spaces, and untrusted values can't be
-# interpreted as shell syntax. The legacy `command` string input is deprecated:
-# without allow-shell-command it accepts only shell-neutral characters and is
-# word-split without a shell; with allow-shell-command: true it keeps the old
-# eval behavior — never pass untrusted input to it in that mode.
-#
-# Pinning the action tag pins the CLI: cli-version defaults to "auto", which
-# resolves the version shipped in this repository at the pinned ref. Secrets
-# must be passed as expressions (never literals).
 name: SFDT for Salesforce
 description: >-
   Run any sfdt command in one step — smart delta deploys, org monitoring,
@@ -129,10 +107,7 @@ runs:
         fi
         VERSION="$CLI_VERSION"
         if [ "$VERSION" = "auto" ]; then
-          # Locate this action's own checkout to pin the CLI to the pinned ref.
-          # github.action_path is reliable for remote refs (owner/repo@tag) but
-          # empty or wrong for local `uses: ./` invocations (actions/runner
-          # #716/#2185/#2473), where the action IS the workspace — hence the chain.
+          # GUARD(test: test/action.test.js::resolves cli-version auto with fallbacks for local uses: ./ invocations): the path of the action is empty or wrong for uses: ./
           ACTION_DIR="${{ github.action_path }}"
           [ -n "$ACTION_DIR" ] && [ -f "$ACTION_DIR/package.json" ] || ACTION_DIR="${GITHUB_ACTION_PATH:-}"
           [ -n "$ACTION_DIR" ] && [ -f "$ACTION_DIR/package.json" ] || ACTION_DIR="${GITHUB_WORKSPACE:-}"
@@ -177,13 +152,7 @@ runs:
           echo "auth-method jwt requires the consumer-key, jwt-secret-key, and username inputs (pass secrets)" >&2
           exit 1
         fi
-        # mktemp, not a fixed path with a plain redirect: `>` creates the file
-        # under the umask (usually 0644), so the connected-app signing key was
-        # world-readable at a predictable path. On a self-hosted runner
-        # RUNNER_TEMP is a stable directory on a persistent host, so any later
-        # third-party action in the same job could read it — and that key is not
-        # job-scoped. 28d20fa moved all four CI partials to this pattern; the
-        # composite action, which is the recommended runner, was missed.
+        # GUARD(test: test/workflow-guards.test.js::the action writes a signing key to a private file with a name nobody can guess): other steps on the runner could read the signing key
         KEY_FILE="$(mktemp "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/server.key.XXXXXX")"
         trap 'rm -f "$KEY_FILE"' EXIT
         printf '%s\n' "$SFDX_JWT_SECRET_KEY" > "$KEY_FILE"
@@ -197,9 +166,7 @@ runs:
         SFDT_ALLOW_SHELL: ${{ inputs.allow-shell-command }}
       run: |
         if [ -n "$SFDT_ARGS_JSON" ]; then
-          # Preferred path: JSON array of args passed as a bash argv — the
-          # values never touch shell parsing, so nothing in them can be
-          # interpreted as shell syntax. jq is preinstalled on hosted runners.
+          # GUARD(test: test/action.test.js::never evals the command input without the explicit shell opt-in): a value could be run as shell code
           if ! jq -e 'type=="array" and length>0 and all(.[]; type=="string")' >/dev/null 2>&1 <<<"$SFDT_ARGS_JSON"; then
             echo "::error::args-json must be a non-empty JSON array of strings"; exit 1
           fi
@@ -212,8 +179,7 @@ runs:
           echo "::warning::command with allow-shell-command runs through a shell (legacy eval) — migrate to args-json; this mode is removed in v1"
           eval "sfdt ${SFDT_COMMAND}"
         else
-          # Deprecated string path, hardened: reject newlines and anything
-          # outside a shell-neutral charset, then word-split WITHOUT a shell.
+          # GUARD(test: test/action.test.js::never evals the command input without the explicit shell opt-in): a value could be run as shell code
           case "$SFDT_COMMAND" in
             *$'\n'*)
               echo "::error::the command input must not contain newlines — use args-json"; exit 1 ;;

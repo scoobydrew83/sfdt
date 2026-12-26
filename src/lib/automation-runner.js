@@ -69,8 +69,7 @@ export async function resolveComponent(orgAlias, typeId, name) {
     throw new Error(`No ${type.label} named "${name}" in ${orgAlias}.`);
   }
   if (matches.length > 1) {
-    // Validation rules are named per object, so the same name can exist twice.
-    // Guessing would toggle the wrong one.
+    // GUARD(test: test/lib/automation-runner.test.js::refuses an ambiguous bare name rather than toggling the wrong rule): the same rule name can exist on two objects
     throw new Error(
       `${matches.length} ${type.label}s are named "${name}" (on ${matches
         .map((m) => m.object ?? '?')
@@ -97,10 +96,6 @@ export async function resolveTarget(orgAlias, typeId, name) {
   if (!match) throw new Error(`No ${type.label} "${bare}" on ${object} in ${orgAlias}.`);
   return { type, row: match };
 }
-
-// --------------------------------------------------------------------------
-// Tooling path — read-modify-write of the whole Metadata object
-// --------------------------------------------------------------------------
 
 /**
  * Fetch a component's current `Metadata`.
@@ -143,8 +138,7 @@ async function writeMetadata(orgAlias, type, id, metadata) {
 function activeValue(type, row, enable) {
   if (type.id === 'flow') {
     if (!enable) return 0;
-    // Re-activating needs a version number. The ledger's before-state carries
-    // the one that was active; without it there is nothing honest to pick.
+    // GUARD(test: test/lib/automation-runner.test.js::refuses to guess a version number): without a recorded version there is nothing honest to activate
     const version = row.activeVersion ?? row.latestVersion ?? null;
     if (!version) {
       throw new Error(
@@ -156,10 +150,6 @@ function activeValue(type, row, enable) {
   }
   return enable;
 }
-
-// --------------------------------------------------------------------------
-// Deploy path — WorkflowRule and ApexTrigger
-// --------------------------------------------------------------------------
 
 /**
  * Stage a deploy-path toggle: retrieve the component and flip its flag in
@@ -263,8 +253,7 @@ export function flipStatusXml(xml, type, enable, fullName) {
     if (flippedOne) return out;
   }
 
-  // No named rule, or the name matched nothing. Only safe when the file is
-  // unambiguous — more than one flag and we cannot know which was meant.
+  // GUARD(test: test/lib/automation-runner.test.js::refuses an ambiguous file rather than guessing, when no rule is named): with several flags the wrong rule could be switched off
   if ((xml.match(/<active>(true|false)<\/active>/g) ?? []).length > 1) return xml;
   return xml.replace(/<active>(true|false)<\/active>/, next);
 }
@@ -279,10 +268,6 @@ export async function deployStaged(orgAlias, staged) {
     '--json',
   ]);
 }
-
-// --------------------------------------------------------------------------
-// The command entry point
-// --------------------------------------------------------------------------
 
 /**
  * Turn one automation component on or off.
@@ -309,8 +294,7 @@ export async function setAutomationState(config, orgAlias, typeId, name, enable,
   const dir = logDir ?? config.logDir ?? path.join(config._projectRoot, 'logs');
 
   if (type.writeMode === 'metadata-deploy') {
-    // Staged once and reused for both the preview and the deploy — retrieving
-    // twice would be slower and could see two different states.
+    // GUARD(test: test/lib/automation-runner.test.js::retrieves once and deploys that same copy): a second retrieve could see a different state
     const staged = await stageDeployToggle(orgAlias, type, row, enable);
     try {
       if (dryRun) {
@@ -328,8 +312,7 @@ export async function setAutomationState(config, orgAlias, typeId, name, enable,
         kind: `automation.${type.id}`,
         target: row.object ? `${row.object}.${row.name}` : row.name,
         summary: `${enable ? 'Activate' : 'Deactivate'} ${type.label} ${row.name} (metadata deploy)`,
-        // `relPath` travels with the XML: source-format layout is what makes a
-        // deploy resolve, so an undo needs to rebuild the same tree shape.
+        // GUARD(test: test/lib/automation-runner.test.js::records the source path so an undo can rebuild the tree): an undo needs the path to rebuild the deploy tree
         before: { mode: 'deploy', relPath: staged.relPath, xml: staged.before, id: row.id, active: row.active },
         after: { mode: 'deploy', relPath: staged.relPath, xml: staged.after, id: row.id, active: enable },
       });
@@ -352,7 +335,6 @@ export async function setAutomationState(config, orgAlias, typeId, name, enable,
     }
   }
 
-  // Tooling path.
   const key = activeMetadataKey(type);
   const metadata = await fetchMetadata(orgAlias, type, row.id);
   const nextMetadata = toggledMetadata(metadata, key, activeValue(type, row, enable));
@@ -387,22 +369,13 @@ export async function setAutomationState(config, orgAlias, typeId, name, enable,
   }
 }
 
-// --------------------------------------------------------------------------
-// Reversal
-// --------------------------------------------------------------------------
-//
-// Registered as an import side effect so the knowledge of how to reverse an
-// automation change lives beside the code that made it. `ledger-reversers.js`
-// imports this module before an undo, so a standalone `sfdt ledger undo` finds
-// it.
+// GUARD(test: test/lib/automation-runner.test.js::still restores a legitimate relative path): a standalone ledger undo needs the import side effect
 
 async function reverseAutomation(before, entry, ctx) {
   const org = ctx.org ?? entry.org;
   if (!org) throw new Error('Cannot undo an automation change without knowing which org it was made in.');
 
   if (before?.mode === 'tooling') {
-    // The recorded Metadata is the WHOLE object as it was, so putting it back is
-    // a single write — no re-derivation, and nothing to get subtly wrong.
     const type = findAutomationType(entry.kind.replace(/^(undo:)?automation\./, ''));
     if (!type) throw new Error(`Unknown automation type in ledger kind "${entry.kind}".`);
     await writeMetadata(org, type, before.id, before.metadata);
@@ -416,22 +389,10 @@ async function reverseAutomation(before, entry, ctx) {
           'cannot be rebuilt. Restore it from the recorded XML by hand.',
       );
     }
-    // Rebuild the ORIGINAL source-format layout, not a flat file: a deploy
-    // resolves a component from its position in the tree, so a lone XML in a
-    // bare directory silently deploys nothing.
+    // GUARD(test: test/lib/automation-runner.test.js::rebuilds the recorded folder layout for the undo deploy): a file outside its source layout silently deploys nothing
     const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'sfdt-automation-undo-'));
     try {
-      // `before` is UNTRUSTED at this boundary, even though sfdt wrote it.
-      // `logs/ledger.jsonl` is an ordinary file in the target project, and
-      // `sfdt init` only recommends gitignoring it — so a cloned or forked
-      // Salesforce repo can ship a forged entry. Verifying the chain would not
-      // help: it is an unkeyed SHA-256, so anyone who can write the file can
-      // compute a valid chain. Containment is the control that actually holds.
-      //
-      // Without this, `relPath: "../../../../.zshrc"` escapes the temp dir and
-      // writes attacker-chosen content anywhere the user can write — and it
-      // lands BEFORE the deploy, so it persists even when the deploy fails.
-      // Same guard `resolveBulkOperation` uses in data-runner.js.
+      // GUARD(test: test/lib/automation-runner.test.js::a forged ledger entry cannot write outside the staging directory): a forged ledger path could write anywhere the user can
       const file = path.resolve(tmpDir, before.relPath);
       const rel = path.relative(tmpDir, file);
       if (rel.startsWith('..') || path.isAbsolute(rel)) {

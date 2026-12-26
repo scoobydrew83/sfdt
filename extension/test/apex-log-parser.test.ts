@@ -5,7 +5,6 @@ import path from 'node:path';
 import { parseApexLog } from '../lib/apex-log/index.js';
 import type { InvocationNode } from '../lib/apex-log/index.js';
 
-// TODO: add 1–2 real captured+scrubbed logs (orchestrator/Drew to supply from synthetic-spark).
 const FIXTURE_DIR = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   'fixtures',
@@ -35,6 +34,8 @@ describe('extension/lib/apex-log parseApexLog', () => {
       'managed-package.log',
       'soql-dml-heavy.log',
       'limits-heavy.log',
+      'captured-small.log',
+      'captured-soql-dml.log',
     ]) {
       it(`${fixture}: Σ children.totalNanos ≤ node.totalNanos, self = total − children, self ≥ 0`, () => {
         const parsed = parseApexLog(load(fixture));
@@ -55,6 +56,22 @@ describe('extension/lib/apex-log parseApexLog', () => {
         expect(closedNodes).toBeGreaterThan(0);
       });
     }
+  });
+
+  describe('logs captured from an org, with every name and value replaced', () => {
+    it.each([
+      ['captured-small.log', { queries: 0, statements: 0, methods: 37 }],
+      ['captured-soql-dml.log', { queries: 7, statements: 1, methods: 116 }],
+    ])('%s: finds every query, DML statement and method of the log', (fixture, wanted) => {
+      const parsed = parseApexLog(load(fixture));
+      let methods = 0;
+      walk(parsed.tree, (node) => {
+        if (node.kind === 'method') methods++;
+      });
+      expect({ queries: parsed.soql.length, statements: parsed.dml.length, methods }).toEqual(wanted);
+      expect(parsed.parseErrors).toEqual([]);
+      expect(parsed.soql.every((q) => q.rows !== null && q.node !== null)).toBe(true);
+    });
   });
 
   describe('small-happy.log', () => {
@@ -94,7 +111,7 @@ describe('extension/lib/apex-log parseApexLog', () => {
     it('honours collectEvents=false', () => {
       const noEvents = parseApexLog(load('small-happy.log'), { collectEvents: false });
       expect(noEvents.events).toEqual([]);
-      expect(noEvents.tree.length).toBeGreaterThan(0); // tree still built
+      expect(noEvents.tree.length).toBeGreaterThan(0);
     });
   });
 
@@ -111,7 +128,6 @@ describe('extension/lib/apex-log parseApexLog', () => {
       walk(parsed.tree, (n) => {
         if (n.truncated) dangling.push(n);
       });
-      // EXECUTION + CODE_UNIT + the unclosed recalculateScores method.
       expect(dangling.length).toBeGreaterThanOrEqual(3);
       for (const n of dangling) {
         expect(n.totalNanos).toBeNull();
@@ -128,7 +144,7 @@ describe('extension/lib/apex-log parseApexLog', () => {
         if (n.name.includes('syncContacts')) synced = n;
       });
       expect(synced!.truncated).toBeUndefined();
-      expect(synced!.totalNanos).toBe(1000); // 4000 − 3000
+      expect(synced!.totalNanos).toBe(1000);
     });
 
     it('never throws and keeps everything parsed before the cut', () => {
@@ -140,8 +156,6 @@ describe('extension/lib/apex-log parseApexLog', () => {
 
   describe('inventory truncation recovery', () => {
     it('does not misattribute a post-gap SOQL_END to a pre-gap pending BEGIN', () => {
-      // The pre-gap query's END is eaten by the skip; a later, unrelated END must
-      // NOT pop the stale pending entry and set its rows — it stays null.
       const raw = [
         '64.0 APEX_CODE,FINEST',
         '10:00:00.0 (1000)|EXECUTION_STARTED',
@@ -154,7 +168,7 @@ describe('extension/lib/apex-log parseApexLog', () => {
       expect(parsed.truncated).toBe(true);
       expect(parsed.truncationReason).toBe('SKIPPED_BYTES');
       expect(parsed.soql).toHaveLength(1);
-      expect(parsed.soql[0]!.rows).toBeNull(); // NOT 99
+      expect(parsed.soql[0]!.rows).toBeNull();
     });
   });
 
@@ -166,7 +180,7 @@ describe('extension/lib/apex-log parseApexLog', () => {
       const [q] = parsed.soql;
       expect(q!.query).toBe("SELECT Id, Name FROM Account WHERE Industry = 'Tech'");
       expect(q!.rows).toBe(12);
-      expect(q!.line).toBe(4); // 0-based raw-body line of SOQL_EXECUTE_BEGIN (matches events/nodes)
+      expect(q!.line).toBe(4);
       expect(q!.node!.name).toBe('DataService.loadAccounts()');
       expect(q!.node!.kind).toBe('method');
     });
@@ -188,7 +202,7 @@ describe('extension/lib/apex-log parseApexLog', () => {
       expect(c!.endpoint).toBe('https://api.example.com/v1/accounts');
       expect(c!.status).toBe('OK');
       expect(c!.line).toBe(10);
-      expect(c!.node!.name).toBe('IntegrationService.push()'); // the SECOND method
+      expect(c!.node!.name).toBe('IntegrationService.push()');
     });
   });
 
@@ -229,8 +243,6 @@ describe('extension/lib/apex-log parseApexLog', () => {
       expect(parsed.limits.every((l) => l.cumulative)).toBe(true);
     });
 
-    // Invariant 3: for each namespace+metric, `used` is non-decreasing across
-    // successive snapshots, and every `used ≤ max`.
     it('used is monotonic non-decreasing per namespace+metric, and used ≤ max', () => {
       const seen = new Map<string, number>();
       for (const snap of parsed.limits) {
@@ -244,7 +256,6 @@ describe('extension/lib/apex-log parseApexLog', () => {
           seen.set(key, pair.used);
         }
       }
-      // The fixture must actually exercise growth, not just be trivially flat.
       expect(seen.get('(default)::soqlQueries')).toBe(4);
       expect(seen.get('myns::soqlQueries')).toBe(3);
     });

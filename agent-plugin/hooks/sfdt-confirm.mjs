@@ -53,12 +53,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const GATED_SUBCOMMANDS = ['deploy', 'rollback', 'release'];
-// Subcommands where --dry-run makes no change to the org.
 const DRY_RUN_OK = new Set(['deploy', 'rollback']);
-// The options of the gated subcommands: those that take the next word as
-// their value, and plain flags. `--dry-run`, `--help` and `-h` only count when
-// they are not such a value (`sfdt deploy --max-turns --dry-run` deploys).
-// Kept in step with generated/commands.json by test/agent-plugin.test.js.
+// GUARD(test: test/agent-plugin.test.js::G04: the hook's lists of deploy, rollback and release options match the command): a new option missing here would be misread as a word
 export const SFDT_OPTIONS = {
   deploy: {
     value: ['--org', '--source-dir', '--delta-base', '--delta-head', '--overwrite-manifest', '--max-turns'],
@@ -76,52 +72,30 @@ export const GATED_MCP_TOOLS = {
   sfdt_rollback: 'rollback',
   sfdt_release: 'release',
 };
-// What the person is told such a call does. A release writes files; at a terminal
-// it also offers to deploy and push, its MCP tool never does.
 const EFFECTS = {
   deploy: 'changes a Salesforce org',
   rollback: 'changes a Salesforce org',
   release: 'writes release files and can commit, tag, push and deploy them',
 };
 const MCP_EFFECTS = { ...EFFECTS, release: 'writes release files and can commit and tag them' };
-// None of them takes `dryRun`: the field does not make a call harmless.
-// Checked against src/lib/mcp-server.js.
 
-// Every bound on the work for one tool call. Past any of them the hook asks.
-// docs/MCP.md states `milliseconds` only; test/agent-plugin.test.js reads the
-// numbers from here.
 export const LIMITS = {
-  // The time the hook gives itself, from its start: at the first look at the
-  // clock after it, it asks. The agents give a hook 30 seconds
-  // (hooks/hooks.json).
+  // GUARD(test: test/agent-plugin.test.js::G04: the deadline is one number, well under the 30 seconds the hook files give): the agents stop a hook after 30 seconds
   milliseconds: 2000,
-  // The hook input on stdin.
   inputBytes: 1024 * 1024,
-  // One file, and all the files of one run together.
   fileBytes: 2 * 1024 * 1024,
   totalBytes: 32 * 1024 * 1024,
-  // The start of a larger file that is looked at for a zero byte.
   binaryCheckBytes: 4096,
-  // Bytes asked for in one read.
   readBytes: 65536,
-  // Files opened in one run.
   files: 1000,
-  // Different words taken from the command and from the scripts it names.
   words: 5000,
-  // Directories those words name.
   directories: 64,
-  // Directory entries listed, for patterns and for the package.json search.
   listedEntries: 100000,
-  // The package.json search below the working directory: directories opened, and levels.
   searchedDirectories: 5000,
   searchDepth: 4,
-  // package.json scripts in all the package.json files read.
   scripts: 1000,
-  // Paths one word with `{a,b}` groups can stand for.
   braceForms: 64,
-  // Characters in one word that is looked up as a path, and in a plain single call.
   wordLength: 4096,
-  // Characters in a package.json script name, or in a `*` pattern for script names, that are compared.
   patternLength: 256,
 };
 
@@ -129,12 +103,9 @@ export const LIMITS = {
 class Ask extends Error {}
 
 const WORD = 'A-Za-z0-9_';
-// sfdt as a word: `sfdt`, `/usr/local/bin/sfdt`, `bin/sfdt.js`, `@sfdt/cli`, `sfdt@latest`, `sf sfdt:deploy`.
-// Not after a dot: `.sfdt/` is the configuration directory of a project, not the program.
+// GUARD(test: test/agent-plugin.test.js::through: one of the two kinds of word is missing): .sfdt/ is the project configuration folder, not the program
 const SFDT = new RegExp(`(?<![${WORD}.])sfdt(?![${WORD}])`, 'i');
-// A gated word: not inside a longer run of letters, digits or underscores.
 const GATED = new RegExp(`(?<![${WORD}])(${GATED_SUBCOMMANDS.join('|')})(?![${WORD}])`, 'i');
-// The characters the shell expands into something this hook cannot see: $ ` { * ? [
 const EXPANSION = /[$`{*?[]/;
 
 /** Looks at no clock: for the callers that have none. */
@@ -263,8 +234,6 @@ function unnamed(raw) {
 /** Is the word after an interpreter word one the shell fills in (`bash "$SCRIPT"`, `xargs sh -c '{}'`, `eval "$(cat x)"`)? */
 const unnamedProgram = (text, tick) => firstWordAfter(text, LAUNCHER, unnamed, tick);
 
-// Runner commands that run package.json scripts of fixed names. The table is
-// npm's, spellings included: the command word names those scripts as well.
 const INSTALL_SCRIPTS = ['preinstall', 'install', 'postinstall', 'prepublish', 'preprepare', 'prepare', 'postprepare'];
 const TEST_SCRIPTS = ['pretest', 'test', 'posttest'];
 const LIFECYCLE = {
@@ -314,7 +283,8 @@ function passFlag(sub, args) {
     const a = args[k];
     if (a === '--') break;
     if (spec.value.includes(a)) {
-      k++; // its value, whatever it looks like
+      // GUARD(test: test/agent-plugin.test.js::G04: asks before the plain call): --dry-run after such an option is its value, so the call deploys
+      k++;
       continue;
     }
     if (a === '--help' || a === '-h') return true;
@@ -339,7 +309,7 @@ const SFDT_PACKAGE = /^(?:sfdt|@sfdt\/cli)(?:@[A-Za-z0-9_.-]+)?$/i;
  *   `node`) and not as a command name the shell looks up.
  */
 function plainSfdtCall(text) {
-  // Blanks and line feeds around the call do not count.
+  // GUARD(test: test/agent-plugin.test.js::through, in a project where a script deploys): blanks around the call must not make it look unusual
   let from0 = 0;
   let to = text.length;
   while (from0 < to && ' \t\n'.includes(text[from0])) from0++;
@@ -359,11 +329,11 @@ function plainSfdtCall(text) {
   } else if (words[0] === 'npx' && words[1] && SFDT_PACKAGE.test(words[1])) from = 2;
   else return null;
   const args = words.slice(from);
-  // In capitals or not, as for every gated word.
+  // GUARD(test: test/agent-plugin.test.js::G04: asks before the plain call): capitals must not hide a gated word
   const gated = (word) => (GATED_SUBCOMMANDS.includes(word.toLowerCase()) ? word.toLowerCase() : null);
   const first = args[0];
   if (first === undefined || first === '--help' || first === '-h') return { gated: null, file };
-  // A flag before the subcommand other than --help: only an sfdt call that names no gated word is let through.
+  // GUARD(test: test/agent-plugin.test.js::G04: asks before the plain call): an unknown flag before a gated word must still ask
   if (first.startsWith('-')) return { gated: args.map(gated).find(Boolean) ?? null, file };
   const sub = gated(first);
   if (!sub) return { gated: null, file };
@@ -400,8 +370,7 @@ function mentions(readings, { commandLine = false, plain = true, tick = noClock 
   let word;
   for (const reading of readings) if ((word = GATED.exec(reading)?.[1])) break;
   tick();
-  // In a command line, what sfdt runs may not be written out: the word after it is one the shell fills in
-  // (`sfdt $CMD`, `sfdt dep*`, `sfdt "$@"`), or its arguments come from xargs or parallel.
+  // GUARD(test: test/agent-plugin.test.js::which mentions sfdt and a gated word or leaves the subcommand to the shell): the shell or xargs may fill in the subcommand
   const unseen = !word && s && commandLine && (readings.some((reading) => unreadableSubcommand(reading, tick)) || anyReading(readings, FEEDER));
   const g = Boolean(word) || unseen;
   if (s && g && plain) {
@@ -478,7 +447,6 @@ function setEnd(part, open) {
 function patternTokens(part) {
   const tokens = [];
   const variables = part.includes('$') ? variableSpans(part) : [];
-  // Past the last "]" or "}" no set and no range can close.
   const lastSetEnd = part.lastIndexOf(']');
   const lastRangeEnd = part.lastIndexOf('}');
   let v = 0;
@@ -555,26 +523,16 @@ function braceForms(form) {
   }
 }
 
-// A variable name: letters, digits and "_", a number, or one of @ * # ? ! $ -
 const VARIABLE_NAME = '(?:[A-Za-z_][A-Za-z0-9_]*|[0-9]+|[@*#?!$-])';
-// A variable written out whole: `${NAME}`, `$NAME`, `$1`.
 const WHOLE_VARIABLE = `\\$\\{[!#]?${VARIABLE_NAME}\\}|\\$[A-Za-z_][A-Za-z0-9_]*|\\$[0-9@*#?!$-]`;
-// The start of a variable that carries a text of its own: one that stands in for it (`${NAME:-`, `${NAME-`,
-// `${NAME:=`, `${NAME=`, `${NAME:+`, `${NAME+`, `${NAME:?`, `${NAME?`) or is put in place of a part of its value
-// (`${NAME/old/`, `${NAME//old/`, `${NAME/#/`, `${NAME/%/`, where `old` is up to 64 characters with no "/", "}"
-// or blank); also with "!" before the name, and with an index after it: "[", up to 64 characters none of which
-// is "]" or a blank, and "]" (`${LIST[0]:-`; not `${LIST[ 0 ]:-`, and not `${LIST[I[0]]:-`). The text runs on to
-// the "}" that closes the variable.
+// GUARD(test: test/agent-plugin.test.js::G04: round 5, failure 2, a path in the text that stands in for a variable: asks): a path inside such a variable would go unread
 const STAND_IN_START = `\\$\\{!?${VARIABLE_NAME}(?:\\[[^\\]\\s]{0,64}\\])?(?::?[-=+?]|//?[^/}\\s]{0,64}/)`;
 const STAND_IN = new RegExp(STAND_IN_START);
 const VARIABLE_OR_START = new RegExp(`${STAND_IN_START}|${WHOLE_VARIABLE}`, 'g');
 const START_OR_CLOSE = new RegExp(`(${WHOLE_VARIABLE})|${STAND_IN_START}|\\}`, 'g');
-// Where the second cut is made: blanks and ! " # $ % & ' ( ) + , : ; < = > @ [ ] ^ ` { | } ~
 const SECOND_CUT = /[\s!"#$%&'()+,:;<=>@[\]^`{|}~]+/;
-// "#!" and the rest of its word: taken out before the second cut, or `#!/bin/bash` at the top of every script
-// would name the shell as a file to read.
+// GUARD(test: test/agent-plugin.test.js::G04: the command names a package.json script only with a runner word; a file): #!/bin/bash would name the shell as a file to read
 const HASH_BANG = /#!\S*/g;
-// The characters the first cut does not cut at; without one of them the second cut finds no new word.
 const SECOND_CUT_NEEDED = /[!"#$%'+@[\]^{}~\\]/;
 
 /**
@@ -603,7 +561,6 @@ const SECOND_CUT_NEEDED = /[!"#$%'+@[\]^{}~\\]/;
  * when it is nothing but dots and slashes, or has "*" or "?".
  */
 function wordsOf(text, add, tick = noClock) {
-  // The second form of a word that has a STAND_IN_START; null for a word that has none.
   const secondForm = (word) => (word.includes('${') && STAND_IN.test(word) ? word.replace(START_OR_CLOSE, (_all, whole) => whole ?? '') : null);
   const take = (piece) => {
     const word = piece.replace(/['"\\]/g, '');
@@ -616,10 +573,10 @@ function wordsOf(text, add, tick = noClock) {
     add(again);
     if (!parts.length) return;
     tick();
-    // `S=${X:-scripts/ship}.sh`: the path is a part of the second form, and of no part of the piece as written.
+    // GUARD(test: test/agent-plugin.test.js::G04: round 6, a text that stands in for a variable in a part of a word after): the path exists only in the second form
     for (const part of again.split(/[=:,]/)) if (part) add(part);
     for (let p = 0; p < parts.length; p++) {
-      if ((p & 255) === 255) tick(); // a long piece has many parts, and a part with no second form offers no word
+      if ((p & 255) === 255) tick();
       const partAgain = secondForm(parts[p]);
       if (partAgain) add(partAgain);
     }
@@ -690,23 +647,22 @@ function inspect(command, startDir, deadline, plain) {
   // Rule 3: the command itself.
   const call = plain ? plainSfdtCall(text) : null;
   if (call?.gated) return `the command runs \`sfdt ${call.gated}\`, which ${EFFECTS[call.gated]}`;
-  // A call that passes ends here when its program is a command name; a program written as a path is read below.
+  // GUARD(test: test/agent-plugin.test.js::G04: round 5, failure 1, a file named sfdt that mentions both words: asks before): a program written as a path need not be sfdt
   if (call && !call.file) return null;
   const readings = readingsOf(text);
   tick();
   const own = mentions(readings, { commandLine: true, plain, tick });
   if (own.s && own.g) return `the command mentions sfdt and ${own.what}`;
 
-  // Rule 4: what the command names.
-  const kinds = new Map(); // path -> { kind: 'file'|'dir'|'other', real } | null
-  const lists = new Map(); // directory -> names
-  const dirs = []; // where words are tried as paths
+  const kinds = new Map();
+  const lists = new Map();
+  const dirs = [];
   const dirSet = new Set();
-  const packageDirs = []; // where a package.json is looked for, with the directories above them
+  const packageDirs = [];
   const packageDirSet = new Set();
   const words = [];
   const wordSet = new Set();
-  const units = []; // texts read: the command, files, package.json scripts
+  const units = [];
   const filesTaken = new Set();
   const packagesRead = new Set();
   const scripts = [];
@@ -744,7 +700,8 @@ function inspect(command, startDir, deadline, plain) {
           }
         }
       } catch {
-        result = null; // a link that leads nowhere or in a circle, a name the system refuses
+        // GUARD(test: test/agent-plugin.test.js::G04: never opens a FIFO, a device, a directory, a link loop or anything under): a link that leads nowhere must not stop the hook
+        result = null;
       }
     }
     kinds.set(abs, result);
@@ -757,7 +714,7 @@ function inspect(command, startDir, deadline, plain) {
     if (++files > LIMITS.files) throw new Ask(`the command names more than ${LIMITS.files} files, more than this hook reads`);
     let fd;
     try {
-      // O_NONBLOCK: opening returns at once even if the name was swapped for a FIFO after the check.
+      // GUARD(adr: 0042): a name swapped for a pipe would hold the hook
       fd = openSync(real, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
       const st = fstatSync(fd);
       if (!st.isFile()) return null;
@@ -765,7 +722,7 @@ function inspect(command, startDir, deadline, plain) {
       const room = LIMITS.totalBytes - totalBytes;
       const overTotal = () => new Ask(`the files the command names hold more than ${LIMITS.totalBytes} bytes, more than this hook reads`);
       if (st.size > LIMITS.fileBytes) {
-        // Too large to read. A zero byte near its start marks a binary file (a program, an archive, an image): skipped.
+        // GUARD(test: test/agent-plugin.test.js::G04: never opens a FIFO, a device, a directory, a link loop or anything under): a large program or archive must not ask every time
         if (room < LIMITS.binaryCheckBytes) throw overTotal();
         tick();
         const head = readSync(fd, buffer.bytes, 0, LIMITS.binaryCheckBytes, 0);
@@ -774,7 +731,6 @@ function inspect(command, startDir, deadline, plain) {
         throw new Ask(`${shown(real)} is larger than ${LIMITS.fileBytes} bytes, more than this hook reads of one file`);
       }
       if (st.size > room) throw overTotal();
-      // A file that grows while it is read is cut off at the bound.
       const most = Math.min(LIMITS.fileBytes, room);
       let got = 0;
       while (got < most) {
@@ -784,11 +740,11 @@ function inspect(command, startDir, deadline, plain) {
         got += n;
       }
       totalBytes += got;
-      // NUL bytes dropped, so UTF-16 text reads as its letters.
+      // GUARD(test: test/agent-plugin-guards.test.js::follows a script that is saved as UTF-16): a UTF-16 script would not be recognized
       return buffer.bytes.toString('utf8', 0, got).replaceAll('\0', '');
     } catch (err) {
       if (err instanceof Ask) throw err;
-      return null; // no permission, gone since the check
+      return null;
     } finally {
       if (fd !== undefined) closeSync(fd);
     }
@@ -816,7 +772,6 @@ function inspect(command, startDir, deadline, plain) {
       try {
         handle?.closeSync();
       } catch {
-        // already closed
       }
     }
     return entries;
@@ -825,7 +780,6 @@ function inspect(command, startDir, deadline, plain) {
   /** A directory to try words in. `packages`: its package.json, and those above it, are read as well. */
   const addDir = (real, packages = true) => {
     if (!dirSet.has(real)) {
-      // The working directory is the first of them.
       if (dirSet.size >= LIMITS.directories) {
         throw new Ask(`the command leads to more than ${LIMITS.directories} directories, the working directory counted, more than this hook looks in`);
       }
@@ -842,7 +796,7 @@ function inspect(command, startDir, deadline, plain) {
 
   let offered = 0;
   const addWord = (word) => {
-    if ((++offered & 255) === 0) tick(); // the cuts of a long text offer many words
+    if ((++offered & 255) === 0) tick();
     if (!word || wordSet.has(word)) return;
     if (wordSet.size >= LIMITS.words) throw new Ask(`the command and the scripts it names hold more than ${LIMITS.words} different words, more than this hook looks up`);
     wordSet.add(word);
@@ -857,10 +811,11 @@ function inspect(command, startDir, deadline, plain) {
     tick();
     if (!interpreter && anyReading(unit.readings, INTERPRETER)) {
       interpreter = true;
-      for (const w of words) w.done = 0; // patterns without a "/" now count
+      // GUARD(test: test/agent-plugin-guards.test.js::looks up a bare pattern again once a script turns out to call an interpreter): patterns looked up before the interpreter was known were skipped
+      for (const w of words) w.done = 0;
       changed = true;
     }
-    // `bash "$SCRIPT"`: the file that runs is not written out. Any file next to the ones the command names may be it.
+    // GUARD(test: test/agent-plugin.test.js::G04: never opens a FIFO, a device, a directory, a link loop or anything under): the file behind a variable may be any file nearby
     tick();
     if (!anyFile && unit.readings.some((reading) => unnamedProgram(reading, tick))) {
       anyFile = true;
@@ -871,12 +826,11 @@ function inspect(command, startDir, deadline, plain) {
       makefiles = true;
       for (const name of MAKEFILES) addWord(name);
     }
-    // Script names given by a pattern: `run-s 'build:*'`, `concurrently "npm:watch-*"`.
     if (unit.runner && unit.readings[0].includes('*')) {
       for (const piece of unit.readings[0].split(/[\s'"`;&|()<>]+/)) {
         if (!piece.includes('*')) continue;
         tick();
-        // A pattern too long to compare quickly stands for every name.
+        // GUARD(test: test/agent-plugin.test.js::G04: a script name or a pattern longer than the stated length counts as matched): comparing a long pattern could pass the deadline
         unit.stars.push(piece.length > LIMITS.patternLength ? ['*'] : (patternTokens(piece.replace(/^(?:npm|pnpm|yarn|bun|node):/, '')) ?? ['*']));
       }
     }
@@ -888,7 +842,7 @@ function inspect(command, startDir, deadline, plain) {
    */
   const read = (raw, label, followed, commandLine = false) => {
     tick();
-    // A file or a script names package.json scripts by their words alone, with a runner word or without.
+    // GUARD(test: test/agent-plugin.test.js::G04: asks before): files run package.json scripts without a runner word
     const unit = { readings: readingsOf(raw.replaceAll('\0', '').replace(/\\\r?\n/g, '')), runner: false, naming: true, tested: 0, stars: [] };
     tick();
     const m = mentions(unit.readings, { commandLine, tick });
@@ -909,7 +863,7 @@ function inspect(command, startDir, deadline, plain) {
     if (fileText === null) return;
     const script = fileText.startsWith('#!') || SCRIPT_NAME.test(real);
     const unit = read(fileText, `the file ${shown(real)}`, script, script);
-    // A script may run what lies next to it (`cd "$(dirname "$0")"`), and with a runner word the package.json scripts there.
+    // GUARD(test: test/agent-plugin.test.js::G04: the command names a package.json script only with a runner word; a file): a script runs files that lie next to it
     if (script) addDir(path.dirname(real), unit.runner);
   };
 
@@ -930,7 +884,8 @@ function inspect(command, startDir, deadline, plain) {
       const parts = filled.split('/');
       const last = parts.findLast((part) => part !== '');
       const filesOnly = last !== undefined && onlyVariables(last);
-      if (filesOnly && filled.endsWith('/')) continue; // `$DIR/`: a directory the hook cannot name
+      // GUARD(test: test/agent-plugin.test.js::G04: a file the command leaves to the shell after an interpreter word: every): such a pattern would match every folder
+      if (filesOnly && filled.endsWith('/')) continue;
       let found = [filled.startsWith('/') ? '/' : dir];
       for (const part of parts) {
         if (part === '' || part === '.') continue;
@@ -966,7 +921,7 @@ function inspect(command, startDir, deadline, plain) {
       tick();
       if (path.isAbsolute(form)) {
         take(path.normalize(form));
-        // `$(git rev-parse --show-toplevel)/scripts/x.sh` leaves `/scripts/x.sh`: tried below each directory too.
+        // GUARD(test: test/agent-plugin.test.js::G04: asks before): a variable for the project folder leaves an absolute path
         take(path.join(dir, form));
       } else take(path.resolve(dir, form));
       if (hasPattern(form) && (form.includes('/') || interpreter)) {
@@ -992,7 +947,7 @@ function inspect(command, startDir, deadline, plain) {
     try {
       parsed = JSON.parse(packageText.replace(/^\uFEFF/, ''));
     } catch {
-      // Not JSON as it stands (comments, another encoding): its whole text stands for one script that every text which can name a script names.
+      // GUARD(test: test/agent-plugin.test.js::G04: earlier rounds, in): package.json with comments would hide its scripts
       scripts.push({ name: null, words: [], body: packageText, label: `${shown(file)}, which is not valid JSON,`, home: path.dirname(at.real), named: false });
       changed = true;
       return;
@@ -1042,7 +997,7 @@ function inspect(command, startDir, deadline, plain) {
       tick();
       if (unit.readings.some((reading) => hasWord(reading, word, tick))) return true;
     }
-    // A name too long to compare quickly counts as named by any pattern.
+    // GUARD(test: test/agent-plugin.test.js::G04: a script name or a pattern longer than the stated length counts as matched): comparing a long name could pass the deadline
     return unit.stars.some((tokens) => {
       tick();
       return script.name.length > LIMITS.patternLength || wildcard(tokens, script.name);
@@ -1052,35 +1007,32 @@ function inspect(command, startDir, deadline, plain) {
   const start = kindOf(root);
   if (start?.kind === 'dir') root = start.real;
   if (call) {
-    // A plain single call that passes, with its program written as a path: a file called sfdt need not be sfdt.
-    // The file there is read, and nothing else: it asks when the file has both kinds of word, written out. It is
-    // not read as a command line, or the launcher a package manager writes for sfdt (`exec node …/sfdt.js "$@"`)
-    // would ask before every call.
+    // GUARD(test: test/agent-plugin.test.js::G04: round 5, failure 1, a file named sfdt that mentions both words: asks before): a file called sfdt need not be sfdt
+    // GUARD(test: test/agent-plugin-guards.test.js::lets a harmless call through the launcher that a package manager writes for sfdt): the launcher of a package manager would ask before every call
     const program = kindOf(path.resolve(root, call.file));
     const programText = program?.kind === 'file' ? readText(program.real) : null;
     if (programText !== null) read(programText, `the file ${shown(program.real)}`, false, false);
     return null;
   }
   addDir(root);
-  // The command names package.json scripts only when it has a runner word.
+  // GUARD(test: test/agent-plugin.test.js::G04: the command names a package.json script only with a runner word; a file): without a runner word, script names are ordinary words
   const runner0 = anyReading(readings, RUNNER);
   const command0 = { readings, runner: runner0, naming: runner0, tested: 0, stars: [] };
   units.push(command0);
   follow(command0);
-  // A runner word with an expansion character, or with a word that feeds it arguments: any script may be the one it runs.
+  // GUARD(test: test/agent-plugin.test.js::G04: asks before): the shell may fill in the name of the script
   const anyScript = command0.runner && (EXPANSION.test(text) || anyReading(readings, FEEDER));
 
   while (changed) {
     changed = false;
     tick();
-    // Each word in each directory.
     for (let w = 0; w < words.length; w++) {
       const entry = words[w];
-      // "." and ".." on their own are taken from the working directory only, so `cd ..` does not walk to the root.
+      // GUARD(test: test/agent-plugin-guards.test.js::goes one folder up for "cd ..", not all the way to the root): cd .. would walk up to the root folder
       const reach = /^[./]+$/.test(entry.word) ? 1 : dirs.length;
       for (; entry.done < reach; entry.done++) lookUp(entry.word, dirs[entry.done]);
     }
-    // A file the shell fills in after an interpreter word: every file directly in the directories found, hidden ones left out.
+    // GUARD(test: test/agent-plugin.test.js::G04: a file the command leaves to the shell after an interpreter word: every): hidden files are not what the variable stands for
     if (anyFile) {
       for (; anyFileDone < dirs.length; anyFileDone++) {
         const dir = dirs[anyFileDone];
@@ -1090,7 +1042,6 @@ function inspect(command, startDir, deadline, plain) {
         }
       }
     }
-    // The package.json scripts, once there is a text that can name one: the command with a runner word, or a file.
     if (command0.naming || units.length > 1) {
       for (let d = 0; d < packageDirs.length; d++) {
         for (let dir = packageDirs[d]; ; dir = path.dirname(dir)) {
@@ -1099,7 +1050,7 @@ function inspect(command, startDir, deadline, plain) {
           if (path.dirname(dir) === dir) break;
         }
       }
-      // With a runner word in a text that was read, the packages below the working directory count too (workspaces).
+      // GUARD(test: test/agent-plugin.test.js::G04: asks before): workspaces hold scripts below the working directory
       if (!searched && units.some((unit) => unit.runner)) {
         searched = true;
         searchPackages(dirs[0]);
@@ -1136,20 +1087,19 @@ export function decide(payload, { deadline = Date.now() + LIMITS.milliseconds } 
 
   if (tool === 'Bash' || tool === 'shell' || tool === 'exec_command') {
     const command = payload.tool_input?.command;
-    // An array is a program and its arguments, one word each.
     if (Array.isArray(command) && !command.every((word) => typeof word === 'string')) {
       return { block: 'the shell call has a command array with an element that is not a string' };
     }
     const text = Array.isArray(command) ? command.join(' ') : command;
     if (typeof text !== 'string') return { block: 'the shell call has no command string' };
-    // An element with a blank or any other character outside PLAIN is not one plain word.
+    // GUARD(test: test/agent-plugin.test.js::G04: a command array is a plain call only when every element is one plain word): an element with blanks is not one plain word
     const plain = !Array.isArray(command) || command.every((word) => PLAIN_ELEMENT.test(word));
     const reason = inspectCommand(text, { cwd, deadline, plain });
     return reason ? { confirm: reason } : null;
   }
 
   const name = tool.split('__').at(-1);
-  // An own entry of the table only: `constructor` and `toString` are names of every object, and of no gated tool.
+  // GUARD(test: test/agent-plugin.test.js::G04: round 5: a tool named like a property every object has is not one of the): constructor and toString are properties of every object
   const sub = Object.hasOwn(GATED_MCP_TOOLS, name) ? GATED_MCP_TOOLS[name] : undefined;
   if (sub) {
     return { confirm: `the MCP tool \`${name}\` runs \`sfdt ${sub}\`, which ${MCP_EFFECTS[sub]}` };
@@ -1186,7 +1136,7 @@ function outputLost() {
   } catch {
     return true;
   }
-  // Node opens the null device in place of a standard output that was closed when it started.
+  // GUARD(test: test/agent-plugin.test.js::G04: round 5: an answer that cannot be written blocks the call): Node opens the null device for a closed standard output
   if (process.platform === 'win32' || !out.isCharacterDevice()) return false;
   try {
     const nul = statSync(os.devNull);
@@ -1198,7 +1148,7 @@ function outputLost() {
 
 function main() {
   const deadline = Date.now() + LIMITS.milliseconds;
-  // Whatever goes wrong in the hook itself, the answer is "ask".
+  // GUARD(test: test/agent-plugin-guards.test.js::asks when something in the hook throws outside of a call): a crash would read as allow
   for (const event of ['uncaughtException', 'unhandledRejection']) {
     process.on(event, (err) => finish({ confirm: `the hook failed (${err?.message ?? err}), so it cannot tell what this call runs` }));
   }
@@ -1211,16 +1161,17 @@ function main() {
     done = true;
     clearTimeout(timer);
     const { code, out, err } = answer(result, agent);
-    // Leave as soon as the answer is written, whether or not stdin was ever closed.
     if (!out && !err) process.exit(code);
     const leave = (stream, text, exitCode) => {
-      process.exitCode = exitCode; // also when the process ends before the write is over
-      setTimeout(() => process.exit(exitCode), 1000).unref(); // a stream that never takes the text
+      // GUARD(adr: 0042): the process could end before the answer is written
+      process.exitCode = exitCode;
+      // GUARD(adr: 0042): a stream that takes no text would hold the hook
+      setTimeout(() => process.exit(exitCode), 1000).unref();
       stream.on('error', () => process.exit(exitCode));
       stream.write(text, () => process.exit(exitCode));
     };
     if (!out) return leave(process.stderr, err, code);
-    // "ask" or "deny" that does not arrive would read as "allow" (exit code 0 and no output): block the call instead.
+    // GUARD(test: test/agent-plugin.test.js::G04: round 5: an answer that cannot be written blocks the call): an answer that does not arrive would read as allow
     let lost = false;
     const undelivered = (why) => {
       if (lost) return;
@@ -1231,7 +1182,7 @@ function main() {
     process.stdout.on('error', (error) => undelivered(error?.code ?? error?.message ?? error));
     process.stdout.write(out, (error) => (error ? undelivered(error.code ?? error.message) : process.exit(code)));
   };
-  // The input never ended: answer anyway.
+  // GUARD(test: test/agent-plugin.test.js::G04: asks when the hook input never ends, at the deadline): input that never ends would block the agent
   timer = setTimeout(
     () => finish({ confirm: `the hook input did not arrive within ${LIMITS.milliseconds} milliseconds, so the hook cannot tell what this call runs` }),
     LIMITS.milliseconds,
@@ -1260,7 +1211,7 @@ function main() {
   };
   process.stdin.on('data', (chunk) => {
     size += chunk.length;
-    // Past the bound nothing more is kept; the rest is let through unread so the agent can finish writing.
+    // GUARD(test: test/agent-plugin.test.js::G04: asks about hook input over the stated size without parsing it, and reads): input over the bound must ask, not be parsed
     if (size > LIMITS.inputBytes) chunks.length = 0;
     else chunks.push(chunk);
   });

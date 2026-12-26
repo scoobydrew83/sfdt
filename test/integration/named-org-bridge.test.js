@@ -26,7 +26,6 @@ import {
   DEFAULT_ORG_USERNAME,
 } from '../helpers/fake-sf.js';
 
-// Placeholders in the shape of Salesforce record ids.
 const FLOW_DEFINITION_ID = '300000000000001AAA';
 const flowDefinition = {
   Id: FLOW_DEFINITION_ID,
@@ -71,7 +70,6 @@ beforeAll(async () => {
       [NAMED_ORG]: { records: [flowDefinition] },
     },
   });
-  // A throwaway home: the bridge token lives in ~/.sfdt/bridge-token.
   const home = path.join(project.root, 'home');
   fs.mkdirSync(home, { recursive: true });
   const port = await freePort();
@@ -96,7 +94,6 @@ beforeAll(async () => {
   }
   if (!up) throw new Error(`sfdt ui did not start:\n${serverOutput}`);
 
-  // The token file is written on the first authenticated request.
   await fetch(`${base}/api/bridge/exchange`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: 'Bearer not-the-token-not-the-token' },
@@ -128,7 +125,6 @@ describe('bridge deploy', () => {
     expect(res.body.code).toBe('ORG_MISMATCH');
     expect(res.body.error).toContain(DEFAULT_ORG);
     expect(res.body.error).toMatch(/nothing was (deployed|changed)/i);
-    // The only sf call is the one that reads the target org's id.
     expect(displays().map((c) => flagValue(c.argv, '--target-org'))).toEqual([DEFAULT_ORG]);
     expect(actions()).toEqual([]);
   });
@@ -141,17 +137,13 @@ describe('bridge deploy', () => {
     expect(deploys.map((c) => c.command)).toEqual(['project:deploy:start']);
     expect(flagValue(deploys[0].argv, '--metadata')).toBe('Flow:My_Flow');
     expect(deploys[0].orgId).toBe(DEFAULT_ORG_ID);
-    // One lookup, by the alias; the deploy then names the username that lookup returned.
     expect(displays().map((c) => flagValue(c.argv, '--target-org'))).toEqual([DEFAULT_ORG]);
     expect(flagValue(deploys[0].argv, '--target-org')).toBe(DEFAULT_ORG_USERNAME);
-    // The answer still speaks of the alias the user knows.
     expect(res.body.data.summary).toContain(DEFAULT_ORG);
     expect(JSON.stringify(res.body)).not.toContain(DEFAULT_ORG_USERNAME);
   });
 
   it('U151: the deploy goes to the org that was checked, also when the alias is re-pointed right after the check', async () => {
-    // Someone runs `sf alias set default-org=<another org>` between the check
-    // and the deploy. The alias then names the other org; the deploy must not follow it.
     project.setState({ afterOrgDisplay: { alias: DEFAULT_ORG, pointTo: NAMED_ORG } });
 
     const res = await exchange({ kind: 'deploy', flowApiName: 'My_Flow', orgId: DEFAULT_ORG_ID });
@@ -162,7 +154,6 @@ describe('bridge deploy', () => {
     expect(deploys[0].orgId).toBe(DEFAULT_ORG_ID);
     expect(deploys[0].orgId).not.toBe(NAMED_ORG_ID);
 
-    // The alias did move: the next request is checked against the org it names now.
     const next = await exchange({ kind: 'deploy', flowApiName: 'My_Flow', orgId: DEFAULT_ORG_ID });
     expect(next.body.code).toBe('ORG_MISMATCH');
     expect(actions()).toHaveLength(1);
@@ -245,7 +236,6 @@ describe('bridge rollback (activate / deactivate a flow)', () => {
 
     expect(res.body.ok).toBe(false);
     expect(res.body.code).toBe('ORG_MISMATCH');
-    // Neither the lookup nor the update reached any org.
     expect(actions()).toEqual([]);
   });
 
@@ -272,16 +262,12 @@ describe('bridge rollback (activate / deactivate a flow)', () => {
     const ran = actions();
     expect(ran.map((c) => c.command)).toEqual(['data:query', 'data:update:record']);
     expect(ran.map((c) => c.orgId)).toEqual([DEFAULT_ORG_ID, DEFAULT_ORG_ID]);
-    // Both name the username the one `sf org display` returned, not the alias again.
     expect(displays().map((c) => flagValue(c.argv, '--target-org'))).toEqual([DEFAULT_ORG]);
     expect(ran.map((c) => flagValue(c.argv, '--target-org'))).toEqual([DEFAULT_ORG_USERNAME, DEFAULT_ORG_USERNAME]);
     expect(flagValue(ran[1].argv, '--record-id')).toBe(FLOW_DEFINITION_ID);
     expect(res.body.data.summary).toContain(DEFAULT_ORG);
   });
 
-  // The live org check: a matching Activate or Deactivate failed with INTERNAL_ERROR, because
-  // the Salesforce CLI drops the double quotes of a bare JSON value and the org received text.
-  // The stand-in refuses that text with the error captured from the org.
   for (const [label, toVersion] of [['Deactivate', 0], ['Activate', 3]]) {
     it(`U150: a matching ${label} succeeds, sending Metadata as JSON inside single quotes`, async () => {
       const res = await exchange({ kind: 'rollback', flowApiName: 'My_Flow', toVersion, orgId: DEFAULT_ORG_ID });
@@ -289,7 +275,6 @@ describe('bridge rollback (activate / deactivate a flow)', () => {
       expect(res.body.ok, JSON.stringify(res.body)).toBe(true);
       expect(res.body.data.newActiveVersion).toBe(toVersion);
       const update = actions().find((c) => c.command === 'data:update:record');
-      // One argv element: no shell is involved, so the single quotes reach the CLI as written.
       expect(update.argv).toEqual([
         'data',
         'update',
@@ -319,7 +304,6 @@ describe('bridge rollback (activate / deactivate a flow)', () => {
       expect(res.body.ok, JSON.stringify(res.body)).toBe(true);
       const ran = actions();
       expect(ran.map((c) => c.command)).toEqual(['data:query', 'data:update:record']);
-      // The lookup and the update both ran in the org that was checked.
       expect(ran.map((c) => c.orgId)).toEqual([DEFAULT_ORG_ID, DEFAULT_ORG_ID]);
     }
   });

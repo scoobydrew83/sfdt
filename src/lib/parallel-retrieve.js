@@ -55,8 +55,6 @@ function manifestOf(batch) {
   return buildManifest(types);
 }
 
-// An org is named by alias or username, and both are free-form, so the only
-// values refused are an empty one and one that `sf` would read as a flag.
 const isNamedOrg = (value) => typeof value === 'string' && value.trim() !== '' && !value.startsWith('-');
 
 /**
@@ -88,9 +86,7 @@ async function mergeInto(src, dest) {
  * The directory that batch number `n` (from 1) retrieves into: its place below
  * `outputDir`, in the batch's throwaway project.
  */
-// No leading dot: with a .forceignore above it that can be read, the Salesforce
-// CLI normally writes nothing into a hidden directory (src/lib/forceignore.js)
-// and still reports the retrieve as successful.
+// GUARD(test: test/lib/parallel-retrieve.test.js::U116: gives each batch its own --output-dir, then moves the files into one tree): sf writes nothing into a hidden folder and still reports success
 export const stagingDirName = (n) => `sfdt-batch-${String(n).padStart(4, '0')}`;
 
 /**
@@ -189,16 +185,11 @@ export function failureText(err) {
 const exitedWithError = (err) =>
   Number.isInteger(err?.exitCode) && err.exitCode !== 0 && !err.timedOut && !err.isCanceled && !err.isTerminated;
 
-// What the Salesforce CLI answers when a batch names a metadata type its registry
-// does not have (source-deploy-retrieve 13.14.5, `error_missing_type_definition`;
-// seen as a `RegistryError` from a real org for ContentWorkspacePermission). The
-// whole batch fails on it, before anything is retrieved.
+// GUARD(test: test/lib/parallel-retrieve.test.js::U015: a batch that fails on a metadata type the Salesforce CLI does not know is): sf fails the whole batch on one type it does not know
 const UNKNOWN_TYPE_ERROR = /Missing metadata type definition in registry for id '([^']+)'\.?/;
 
-// How many such types are left out of one batch before what is left of it fails.
 const MAX_UNKNOWN_TYPES_PER_BATCH = 3;
 
-// How many reasons that name no component one finding quotes.
 const MAX_UNNAMED_REASONS = 5;
 
 const typeOf = (member) => member.split(':')[0];
@@ -259,9 +250,7 @@ async function settleBatch({ batch, staging, report, unreadable }) {
 
   const reported = unreadable ? [] : report.files;
   const failures = new Map();
-  // A `Failed` entry can have an empty type and an empty name (seen from a real
-  // org: "Not a registered filter type: ..."). Its reason belongs to the batch,
-  // not to a component, and two of them must not be taken for one.
+  // GUARD(test: test/lib/parallel-retrieve.test.js::U115: its reasons are given for the components of the batch that have no file): an entry without a name belongs to the batch, not to a component
   const unnamed = [];
   for (const file of reported) {
     if (file?.state !== 'Failed' || !file.error) continue;
@@ -298,10 +287,7 @@ async function settleBatch({ batch, staging, report, unreadable }) {
     );
   }
 
-  // A reported path confirms its component only when it is itself an ordinary
-  // file of the staging directory: not a link, wherever the link leads.
   const present = new Set();
-  // The parents whose file is there: `Type:Name` → the file's place below the staging directory.
   const sharedFiles = new Map();
   for (const file of reported) {
     if (file?.state === 'Failed' || typeof file?.filePath !== 'string') continue;
@@ -314,7 +300,7 @@ async function settleBatch({ batch, staging, report, unreadable }) {
       sharedFiles.set(parent, found.relative);
       for (const component of held) present.add(component);
     }
-    // Named by the report but written into its parent's file: what that file holds decides.
+    // GUARD(test: test/lib/parallel-retrieve.test.js::a label the report names is not counted when the labels file does not hold it): the labels file decides, not the report
     if (!held || !hasNoFileOfItsOwn(file.type)) present.add(`${file.type}:${name}`);
   }
   const keyOf = (member) => {
@@ -355,8 +341,6 @@ async function settleBatch({ batch, staging, report, unreadable }) {
           : 'A component that .forceignore excludes, or that the org lists but does not return, is not written.'),
     });
   } else if (unnamed.length > 0) {
-    // Every component is accounted for, and still something of this request
-    // failed. Nobody can say what, so no component is named; the reason is kept.
     problems.push({
       batch: [],
       error: `The Salesforce CLI reported ${unnamed.length} failure(s) in a batch of ${batch.length} component(s) without naming a component: ${unnamedReasons()}`,
@@ -500,7 +484,6 @@ export async function parallelRetrieve(delta, config, { targetOrg, cwd, outputDi
       run.project = await createThrowawayProject(cwd ?? process.cwd(), path.join(outputDir, stagingDirName(number)));
       run.staging = run.project.outputDir;
       const args = await argsIn(() => run.project.folder);
-      // --json with --output-dir: the report lists the files that were written.
       const done = await run.project.sf([...args, '--output-dir', run.staging, '--json'], options);
       const read = readReport(done?.stdout);
       if (read.failure) return { ...run, ok: false, error: read.failure, again: true };
@@ -508,7 +491,6 @@ export async function parallelRetrieve(delta, config, { targetOrg, cwd, outputDi
     } catch (err) {
       return { ...run, ok: false, error: outputDir ? failureText(err) : err.message, again: exitedWithError(err) };
     } finally {
-      // Left behind, it would hold names of components only: no reason to fail a retrieve that worked.
       if (temp) await fs.rm(temp, { recursive: true, force: true }).catch(() => {});
     }
   };
@@ -530,22 +512,19 @@ export async function parallelRetrieve(delta, config, { targetOrg, cwd, outputDi
         const settled = await settleBatch(run);
         errors.push(...settled.problems);
         if (settled.fileCount > 0) files += await mergeInto(run.staging, outputDir);
-        // Only once the files are where the caller asked for them.
+        // GUARD(test: test/lib/parallel-retrieve.test.js::components whose files could not be moved into the output are not counted): a component counts only once its file is in the output
         successfulMembers.push(...settled.members);
       }
     } catch (err) {
       errors.push({ batch: run.batch, error: `Could not move retrieved files into ${outputDir}: ${err.message}` });
     } finally {
-      // A failed batch may have left part of its files: they are not counted
-      // as retrieved, so they do not stay in the output either.
+      // GUARD(test: test/lib/parallel-retrieve.test.js::U116: gives each batch its own --output-dir, then moves the files into one tree): part of a failed batch must not stay on disk
       await run.project?.remove();
     }
   };
 
   const progress = () => onProgress?.({ retrieved: successfulMembers.length, total: members.length });
 
-  // Batches that failed as a whole in the parallel pass. Their error is not
-  // reported yet: each is run once more below, and reported once.
   const failed = [];
 
   for (let i = 0; i < batches.length; i += parallelism) {
@@ -565,13 +544,12 @@ export async function parallelRetrieve(delta, config, { targetOrg, cwd, outputDi
     let retried = false;
     let leftOut = 0;
     while (run && !run.ok) {
-      // A caller that has cancelled wants no further retrieve.
+      // GUARD(test: test/lib/parallel-retrieve.test.js::U015: nothing is run again once the caller has cancelled): a cancelled run must not start another retrieve
       if (signal?.aborted) break;
       const unknown = unknownTypeIn(run.batch, run.error);
       let next;
       if (unknown && leftOut < MAX_UNKNOWN_TYPES_PER_BATCH) {
-        // One type the Salesforce CLI cannot retrieve must not cost the batch its
-        // other members: they are retrieved again without it.
+        // GUARD(test: test/lib/parallel-retrieve.test.js::U015: a batch that fails on a metadata type the Salesforce CLI does not know is): one unknown type must not cost the batch its other members
         leftOut += 1;
         unknownTypes.add(unknown.type);
         next = run.batch.filter((member) => !unknown.members.includes(member));

@@ -1,6 +1,3 @@
-// Writes src/version.ts from this package's package.json, so the exported
-// VERSION can never drift from the published version. Runs before every build
-// and test; the output is generated (gitignored), never hand-edited.
 import { readFileSync, writeFileSync } from 'node:fs';
 
 const root = new URL('../', import.meta.url);
@@ -14,6 +11,5 @@ let current = null;
 try {
   current = readFileSync(out, 'utf8');
 } catch {
-  // first run
 }
 if (current !== body) writeFileSync(out, body);

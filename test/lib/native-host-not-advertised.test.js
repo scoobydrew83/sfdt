@@ -27,8 +27,6 @@ describe('the deprecated native messaging host is not advertised', () => {
     expect(program.commands.find((c) => c.name() === 'doctor').helpInformation()).not.toMatch(/native host/);
   });
 
-  // Chrome gives an extension `connectNative` only with the `nativeMessaging`
-  // permission, which the published build does not ask for.
   it('V18: every text about using an installed host says that only a custom build can', () => {
     const read = (rel) => readFileSync(path.join(ROOT, rel), 'utf8');
     expect(read('extension/wxt.config.ts')).not.toMatch(/['"]nativeMessaging['"]/);

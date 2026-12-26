@@ -142,7 +142,6 @@ describe('removed: the legacy test runner, test analyzer and test stubs', () => 
     ['test', '--analyze'],
     ['quality', '--tests'],
     ['quality', '--generate-stubs'],
-    // Previewed --generate-stubs; on its own it changed nothing.
     ['quality', '--dry-run'],
   ];
 
@@ -176,12 +175,19 @@ describe('removed: the legacy test runner, test analyzer and test stubs', () => 
     expect(src).not.toMatch(/quality analy/i);
   });
 
+  it('the enhanced runner offers no menu entry that does nothing', () => {
+    const src = fs.readFileSync(path.join(root, 'scripts/core/enhanced-test-runner.sh'), 'utf8');
+    const offered = [...src.matchAll(/^ +echo "(\d)\. /gm)].map((m) => m[1]);
+    const handled = [...src.matchAll(/^ {4}(\d)(?:\|"")?\) +(run_parallel_tests|rm) /gm)].map((m) => m[1]);
+    expect(offered).toEqual(['1', '2', '5']);
+    expect(handled).toEqual(offered);
+  });
+
   it('V08: the sf-test skill no longer tells an agent to run sfdt test --analyze', () => {
     expect(fs.readFileSync(path.join(root, 'skills/sf-test/SKILL.md'), 'utf8')).not.toContain('--analyze');
   });
 
   it('V08: no bundled skill names a removed flag', () => {
-    // --tests and --dry-run exist elsewhere (`sf`, other sfdt commands), so those two count only after `sfdt quality`.
     const removed = /--(managed|legacy|analyze|generate-stubs)(?![\w-])|sfdt quality\b.*--(tests|dry-run)(?![\w-])/;
     const hits = files('skills').flatMap((f) =>
       fs

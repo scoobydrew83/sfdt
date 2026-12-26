@@ -1,6 +1,5 @@
 version: 2
 updates:
-  # npm dependencies
   - package-ecosystem: "npm"
     directory: "/"
     target-branch: "develop"
@@ -25,8 +24,6 @@ updates:
         update-types:
           - "minor"
           - "patch"
-    # Ignore major version updates for core packages
-    # (Review and update these manually to avoid breaking changes)
     ignore:
       - dependency-name: "commander"
         update-types: ["version-update:semver-major"]
@@ -34,29 +31,21 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: "vitest"
         update-types: ["version-update:semver-major"]
-      # Every @vitest/* package peer-depends on an exact vitest version, so a
-      # major here can never install while vitest itself is pinned above.
+      # GUARD(test: test/workflow-guards.test.js::holds back updates of): a major version can never install while vitest is held
       - dependency-name: "@vitest/*"
         update-types: ["version-update:semver-major"]
       - dependency-name: "eslint"
         update-types: ["version-update:semver-major"]
-      # @types/vscode must never exceed vscode/package.json `engines.vscode`:
-      # `vsce package` refuses to build when it does, and every VS Code API
-      # release is a *minor* on the 1.x line, so the minor group bump alone
-      # broke packaging once (1.80 → 1.138). Move it together with engines,
-      # deliberately. tools/check-workspace-deps.mjs enforces the pairing.
+      # GUARD(test: test/workflow-guards.test.js::holds back updates of): vsce refuses to package types newer than engines.vscode
       - dependency-name: "@types/vscode"
         update-types: ["version-update:semver-minor", "version-update:semver-major"]
-      # inquirer 15 requires Node ^22.22.2 || ^24.15.0, above our advertised
-      # >=22.19.0 floor (14.3.0 did too; 14.3.1 relaxed it again). Lift
-      # together with engines.node; `npm run check:node` enforces the pairing.
+      # GUARD(test: test/workflow-guards.test.js::holds back updates of): inquirer 15 needs a newer Node.js than we promise
       - dependency-name: "inquirer"
         update-types: ["version-update:semver-major"]
-      # jest-dom 8 supports only vitest >=5, and vitest majors are held above.
+      # GUARD(test: test/workflow-guards.test.js::holds back updates of %s): jest-dom 8 needs vitest 5, which is held
       - dependency-name: "@testing-library/jest-dom"
         update-types: ["version-update:semver-major"]
 
-  # GitHub Actions workflows
   - package-ecosystem: "github-actions"
     directory: "/"
     target-branch: "develop"

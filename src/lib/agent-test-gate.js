@@ -77,7 +77,7 @@ export function parseScorerThresholds(list) {
 
 const UNNUMBERED = 'no test number, so its runs cannot be matched';
 
-// One run's verdict on a test number; entries that share a number pass only together.
+// GUARD(test: test/lib/agent-test-gate.test.js::G11: two entries with the same test number pass the vote only when both pass): entries sharing a test number pass only together
 function caseIn(run, testNumber) {
   const found = run.filter((c) => c.testNumber === testNumber);
   if (found.length < 2) return found[0];
@@ -116,7 +116,6 @@ function caseIn(run, testNumber) {
  */
 export function majorityCases(runs, rejected = []) {
   const all = runs.map((cases, i) => (rejected[i] ? cases.map((c) => ({ ...c, passed: false, problem: 'run rejected' })) : cases));
-  // Nothing to vote with: the run's own verdicts stand.
   if (all.length < 2) return { cases: runs[0] ?? [], votes: [], unnumbered: 0 };
   const numbered = all.map((cases) => cases.filter((c) => !c.unnumbered));
   const [first, ...rest] = numbered;
@@ -138,7 +137,7 @@ export function majorityCases(runs, rejected = []) {
     const verdicts = samples.map((x) => ({ map: scorerVerdicts(x), problem: Boolean(x.problem) }));
     const types = [...new Set(verdicts.flatMap((v) => [...v.map.keys()]))];
     let scorers = types.map((type) => {
-      // A run with no usable result for the case votes against its scorers too.
+      // GUARD(test: test/lib/agent-test-gate.test.js::G11: a run in which the case had no results votes against its scorers too): a run with no result votes against its scorers
       const seen = verdicts.filter((v) => v.map.has(type) || v.problem).map((v) => v.map.get(type) === true);
       const name = samples.flatMap((x) => x.scorers).find((s) => s.type === type)?.name ?? null;
       return { type, name, passed: seen.filter(Boolean).length * 2 > seen.length, everFailed: seen.includes(false) };
@@ -197,7 +196,7 @@ export async function runAgentTestGate(opts, { exec }) {
       res = await exec(buildAgentTestResumeArgs(runId, argOpts, org));
       g = grade(res);
     }
-    // A resume that failed says nothing about the run, which may still be going.
+    // GUARD(test: test/lib/agent-test-gate.test.js::G11: a resume that fails still names the run and the resume command): a failed resume does not mean the run ended
     if (runId && g.outcome === 'error') {
       g = { ...g, resume: resumeCommand(runId, org), message: `${g.message.replace(/\.?\s*$/, '.')} Agent test run ${runId} may still be running in the org.` };
     }
@@ -227,15 +226,12 @@ export async function runAgentTestGate(opts, { exec }) {
     junitFiles: runs.map((r) => r.junitFile).filter(Boolean),
   });
 
-  // Unfinished, or nothing to grade.
   if (!first.cases.length) return finish({});
 
-  // Re-run only when the first run is no pass. A re-run that does not finish or
-  // prints no result casts no vote.
+  // GUARD(test: test/lib/agent-test-gate.test.js::G11: does not re-run a test whose cases all passed): re-run only on failure; unfinished re-runs cast no vote
   if (first.rejected || failingCases(first.cases).length) {
     for (let i = 0; i < reruns; i += 1) runs.push(await runOnce());
   }
-  // The runs that cast a vote: they finished and printed readable test cases.
   const voting = runs.filter((r) => r.cases.length);
   const { cases, votes, unnumbered } = majorityCases(voting.map((r) => r.cases), voting.map((r) => Boolean(r.rejected)));
 
@@ -249,7 +245,7 @@ export async function runAgentTestGate(opts, { exec }) {
         ? { type, threshold: bar, rate: s.rate, passed: s.passed, total: s.total, ok: s.rate >= bar }
         : { type, threshold: bar, rate: null, passed: 0, total: 0, ok: false };
     });
-  // A rejected run is never a pass, so at least one other run must have voted.
+  // GUARD(test: test/lib/agent-test-gate.test.js::G11: a run sf exited non-zero on is no pass, even when every graded case passed): a rejected run is never a pass
   const rejected = voting.every((r) => r.rejected) ? first.rejected : null;
   const scorersMet = scorerChecks.every((c) => c.ok);
   const passed = !rejected && passRate.rate >= first.threshold && scorersMet;

@@ -22,17 +22,6 @@ import {
   runFieldUsage,
 } from '../../src/lib/field-impact-runner.js';
 
-// The ANALYSIS is flow-core's and is tested there
-// (packages/flow-core/test/field-impact.test.ts). What is asserted here is the
-// transport contract this file owes it — the three things that, if got wrong,
-// would make the CLI quietly disagree with the browser about the same org:
-//
-//   1. every SOQL goes out with --use-tooling-api;
-//   2. a REFUSED query propagates as a throw, so the scan can report it as
-//      refused rather than reading it as "your org has none of these";
-//   3. `--links` is opt-in, and a failure to resolve the host costs links only,
-//      never the analysis.
-
 beforeEach(() => {
   vi.mocked(query).mockReset();
   vi.mocked(search).mockReset();
@@ -44,9 +33,6 @@ beforeEach(() => {
 });
 
 describe('SOQL identifiers are validated, not escaped', () => {
-  // `FROM ${object}` and `WHERE ${field} != null` are identifier positions.
-  // Quoting does not apply there, so escapeSoql has nothing to grip — the only
-  // defence is refusing a name that is not shaped like an API name.
   it.each([
     'Account WHERE Id != null OR Name != null',
     "Account'",
@@ -77,7 +63,6 @@ describe('parseFieldRef', () => {
   });
 
   it('keeps a namespaced field intact after the first dot', () => {
-    // `ns__Obj__c.ns__Field__c` — splitting on the LAST dot would mangle this.
     expect(parseFieldRef('ns__Obj__c.ns__Field__c')).toEqual({
       object: 'ns__Obj__c',
       field: 'ns__Field__c',
@@ -92,7 +77,6 @@ describe('toolingQueriesFor', () => {
     const result = await q.toolingQuery('SELECT Id FROM CustomField');
 
     expect(query).toHaveBeenCalledWith('dev', 'SELECT Id FROM CustomField', { tooling: true });
-    // flow-core expects `{ records }`, not a bare array.
     expect(result).toEqual({ records: [{ Id: '1' }] });
   });
 
@@ -105,9 +89,6 @@ describe('toolingQueriesFor', () => {
   });
 
   it('lets a refusal THROW rather than resolving empty', async () => {
-    // This is the load-bearing one. Swallowing here would hand flow-core an
-    // empty result, which it can only read as "your org has none of these" —
-    // turning a permissions failure into a clean bill of health.
     vi.mocked(query).mockRejectedValue(new Error('INSUFFICIENT_ACCESS'));
     const q = toolingQueriesFor('dev');
 
@@ -129,7 +110,6 @@ describe('runFieldImpact', () => {
     expect(getOrgInstanceUrl).not.toHaveBeenCalled();
     expect(vm.object).toBe('Account');
     expect(vm.field).toBe('Region__c');
-    // No origin ⇒ no links, rather than root-relative ones.
     expect(vm.rows.every((r) => r.url === null)).toBe(true);
   });
 
@@ -141,7 +121,6 @@ describe('runFieldImpact', () => {
   });
 
   it('still returns the analysis when the host cannot be resolved', async () => {
-    // A missing instance URL costs deep links, not the scan.
     vi.mocked(getOrgInstanceUrl).mockRejectedValue(new Error('no auth'));
 
     const vm = await runFieldImpact('dev', 'Account.Region__c', { links: true });
@@ -154,23 +133,12 @@ describe('runFieldImpact', () => {
   });
 
   it('carries the scan-scope notes out of flow-core', async () => {
-    // The notes are the product; a runner that dropped them would leave an
-    // empty row list looking like proof.
     vi.mocked(query).mockRejectedValue(new Error('INSUFFICIENT_ACCESS'));
 
     const vm = await runFieldImpact('dev', 'Account.Region__c');
     expect(vm.notes.some((n) => n.includes('INSUFFICIENT_ACCESS'))).toBe(true);
   });
 });
-
-// --------------------------------------------------------------------------
-// runFieldUsage — the sweep
-// --------------------------------------------------------------------------
-//
-// The adjudication is flow-core's and is tested there. What is asserted here is
-// what THIS layer decides: which fields are worth a COUNT(), that a failed count
-// stays null rather than becoming zero, and that skipping --population is stated
-// rather than left as a column of nulls.
 
 describe('runFieldUsage', () => {
   const config = { _projectRoot: '/p', defaultOrg: 'dev' };
@@ -214,8 +182,6 @@ describe('runFieldUsage', () => {
   });
 
   it('counts only the unreferenced custom fields, not every field', async () => {
-    // A referenced field is not a candidate whatever its data says, so counting
-    // it is a query spent to learn nothing.
     routeQueries([
       [/FROM CustomField/, [
         { Id: '00N1', DeveloperName: 'Region' },
@@ -231,7 +197,6 @@ describe('runFieldUsage', () => {
     const counted = vi.mocked(count).mock.calls.map(([, soql]) => soql);
     expect(counted.some((s) => s.includes('Legacy__c != null'))).toBe(true);
     expect(counted.some((s) => s.includes('Region__c != null'))).toBe(false);
-    // Plus the object total.
     expect(counted.some((s) => s === 'SELECT COUNT() FROM Account')).toBe(true);
   });
 
@@ -243,7 +208,6 @@ describe('runFieldUsage', () => {
   });
 
   it('does not flag a field whose count failed', async () => {
-    // A count that did not run is not a count of zero.
     vi.mocked(count).mockRejectedValue(new Error('QUERY_TIMEOUT'));
     const vm = await runFieldUsage(config, 'dev', 'Account', { population: true });
 

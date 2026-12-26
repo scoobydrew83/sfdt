@@ -1,8 +1,3 @@
-// Pure helper for the Multi-org switcher: turn the browser's `sid` cookies into
-// a deduped list of Salesforce orgs the user is currently logged in to. Kept
-// pure (no chrome.* access) so it is unit-testable; the background service
-// worker supplies the cookies and the host allowlist.
-
 import { mySalesforceHostname } from './hostname.js';
 
 export interface OrgEntry {
@@ -16,11 +11,7 @@ export interface CookieLike {
   domain: string;
 }
 
-// One org serves three cookie domains (lightning.force.com, my.salesforce.com,
-// salesforce-setup.com). Collapse each to its my.salesforce.com host so the
-// switcher shows one entry per org. Sandboxes keep their middle segment via
-// mySalesforceHostname(), so prod and sandbox of the same base org stay
-// distinct. Non-Salesforce domains are dropped.
+// GUARD(test: extension/test/org-list.test.ts::collapses an org’s lightning/my/setup cookies into a single entry): one org has cookies on three hosts
 export function dedupeOrgs(
   cookies: readonly CookieLike[],
   isAllowedDomain: (domain: string) => boolean,

@@ -1,33 +1,8 @@
-// Is the org the bridge is about to change the org the user is looking at?
-//
-// A bridge request for a deploy or a flow activation starts with a click in a
-// browser tab, signed in to one org. The bridge then runs `sf` against the
-// project's target org (`targetOrg` of the request, else `defaultOrg`). Those
-// are two independent facts, and nothing made them agree: with the tab on a
-// sandbox and the project pointing at production, "Deactivate" deactivated the
-// flow in production.
-//
-// The request now carries the browser org's id (`orgId`, required by the
-// contract). Before a runner runs anything that changes an org, it resolves the
-// id of the org behind its target alias and stops unless the two are the same
-// org. It fails closed: an id that is missing, malformed or unreadable is a
-// refusal, never a pass.
-//
-// The check and the action are separate `sf` processes, and an alias can be
-// re-pointed between them. So the check also returns the USERNAME that `sf org
-// display` resolved the alias to, from the same call that gave the id, and the
-// runner passes that username to `--target-org` from then on: the org that was
-// checked is the org that is acted on, whatever the alias names a moment later.
-// (The Salesforce CLI reads a `--target-org` value as an alias first and as a
-// username second — @salesforce/core `resolveUsername`, CLI 2.161.16 — so what
-// remains is an alias that someone names exactly like that username.)
+// GUARD(test: test/lib/bridge-org-guard.test.js::U151: passes when the target alias resolves to the browser org): an alias can be re-pointed after the check, so act on the username
 
 import { getOrgIdentity } from '../org-session.js';
 
-// Mirrors ORG_ID_RE / sameOrgId in packages/flow-core/src/bridge-contract.ts.
-// Kept inline for the same reason the runners keep their own alias check: this
-// lib stays node-only with no flow-core dependency, and it guards every caller
-// of the runners, not only requests that came through the contract validator.
+// GUARD(test: test/lib/bridge-org-guard.test.js::accepts and rejects the same org ids as the bridge contract): must match the org id rule in the flow-core bridge contract
 const ORG_ID_RE = /^00D[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?$/;
 
 /** A 15- or 18-character Salesforce org id. */
@@ -43,9 +18,7 @@ export function sameOrgId(a, b) {
   return isOrgId(a) && isOrgId(b) && a.slice(0, 15) === b.slice(0, 15);
 }
 
-// What `sf org display` reports as the username goes on a `sf` command line
-// (as one argv element, never through a shell). It only has to be something
-// that cannot be read as a flag or split into two arguments.
+// GUARD(test: test/lib/bridge-org-guard.test.js::U151: ORG_UNVERIFIED when the org matches but no usable username came with it): a username read as a flag or two arguments changes the sf command
 const SF_USERNAME_RE = /^[^\s-]\S*$/;
 
 /**
@@ -109,8 +82,7 @@ export async function verifyBrowserOrg({ targetOrg, browserOrgId, action = 'chan
     };
   }
 
-  // Same org. Without the username the runner could only name the alias again,
-  // which is the gap this closes, so that is a refusal too.
+  // GUARD(test: test/lib/bridge-org-guard.test.js::U151: ORG_UNVERIFIED when the org matches but no usable username came with it): without the username only the re-pointable alias is left
   const username = target?.username;
   if (typeof username !== 'string' || !SF_USERNAME_RE.test(username)) {
     return {

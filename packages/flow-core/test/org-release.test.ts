@@ -7,19 +7,19 @@ const versionList = (...vs: number[]) =>
 
 describe('expectedGaApiVersion', () => {
   it('follows the three-release cadence anchored at Spring 23 = v57', () => {
-    expect(expectedGaApiVersion(new Date('2023-03-01T00:00:00Z'))).toBe(57); // Spring '23
-    expect(expectedGaApiVersion(new Date('2023-07-01T00:00:00Z'))).toBe(58); // Summer '23
-    expect(expectedGaApiVersion(new Date('2023-11-01T00:00:00Z'))).toBe(59); // Winter '24
-    expect(expectedGaApiVersion(new Date('2024-01-15T00:00:00Z'))).toBe(59); // Jan: prior Winter
-    expect(expectedGaApiVersion(new Date('2026-07-01T00:00:00Z'))).toBe(67); // Summer '26
+    expect(expectedGaApiVersion(new Date('2023-03-01T00:00:00Z'))).toBe(57);
+    expect(expectedGaApiVersion(new Date('2023-07-01T00:00:00Z'))).toBe(58);
+    expect(expectedGaApiVersion(new Date('2023-11-01T00:00:00Z'))).toBe(59);
+    expect(expectedGaApiVersion(new Date('2024-01-15T00:00:00Z'))).toBe(59);
+    expect(expectedGaApiVersion(new Date('2026-07-01T00:00:00Z'))).toBe(67);
   });
 });
 
 describe('releaseFromVersionList', () => {
-  const now = new Date('2026-07-01T00:00:00Z'); // GA = 67
+  const now = new Date('2026-07-01T00:00:00Z');
 
   it('U119: an org of unknown kind ahead of the calendar is ahead of the calendar, not a preview', () => {
-    const r = releaseFromVersionList(versionList(66, 68), now); // 68 > 67 GA
+    const r = releaseFromVersionList(versionList(66, 68), now);
     expect(r).toEqual({ release: 'Release v68', apiVersion: 68, preview: false, aheadOfCalendar: true });
     expect(releaseFromVersionList(versionList(66, 68), now, null)).toMatchObject({ preview: false, aheadOfCalendar: true });
   });
@@ -46,7 +46,6 @@ describe('releaseFromVersionList', () => {
   });
 
   it('U119: a production org ahead of the calendar is on the new release, not a preview', () => {
-    // First-wave production orgs get the new release before the calendar cut-over.
     const r = releaseFromVersionList(versionList(66, 68), now, {
       isSandbox: false,
       organizationType: 'Enterprise Edition',

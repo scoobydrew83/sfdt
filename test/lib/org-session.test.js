@@ -49,7 +49,6 @@ describe('org-session accessors', () => {
     vi.mocked(execa).mockResolvedValue(display({ records: [{ IsSandbox: true }], totalSize: 1, done: true }));
     await expect(isSandboxOrg('asked-sandbox')).resolves.toBe(true);
     expect(vi.mocked(execa).mock.calls[0][1].slice(0, 2)).toEqual(['data', 'query']);
-    // What `sf org display` returns never makes an org a sandbox: it has no such field.
     vi.mocked(execa).mockResolvedValue(display({ isSandbox: true }));
     await expect(isSandboxOrg('asked-display-shape')).resolves.toBe(false);
   });
@@ -67,9 +66,6 @@ describe('org-session accessors', () => {
   });
 });
 
-// `sf org display --json` (plugin-org in sf 2.161.16) copies `apiVersion` from
-// the auth file's `instanceApiVersion`, which is unset until the CLI has asked
-// the org for it, so the key can be missing from the result.
 describe('getOrgSession API version', () => {
   const session = (over) => display({ accessToken: '<ACCESS_TOKEN>', instanceUrl: 'https://example.my.salesforce.com/', ...over });
 
@@ -91,15 +87,6 @@ describe('getOrgSession API version', () => {
   });
 });
 
-// Fixtures (test/fixtures/sf-2.161.16), Salesforce CLI 2.161.16, plugin-org 7.0.20:
-// - org-display.json is TAKEN FROM THE SOURCE (lib/commands/org/display.js): `accessToken` is
-//   always the fixed text of messages/secrets-redacted.md, never the token.
-// - org-auth-show-access-token.json is TAKEN FROM THE SOURCE
-//   (lib/commands/org/auth/show-access-token.js): with --json it returns { accessToken } and puts
-//   its security warning in `warnings` (and on stderr).
-// - org-auth-show-access-token-no-org.json is CAPTURED: `sf org auth show-access-token
-//   --target-org no-such-org --json --no-prompt` (an alias with no sign-in; stack trace removed).
-// No org was signed in to; the token, ids and URLs are placeholders.
 describe('getOrgSession reads the token from sf org auth show-access-token', () => {
   const REDACTED = JSON.parse(sfFixture('org-display.json')).result.accessToken;
 
@@ -159,5 +146,17 @@ describe('getOrgSession reads the token from sf org auth show-access-token', () 
     }));
 
     await expect(getOrgSession('dev')).rejects.toThrow(/No authorization information found for no-such-org/);
+  });
+});
+
+describe('a failed token lookup', () => {
+  it('never repeats the raw output or the message of execa', async () => {
+    vi.mocked(execa).mockImplementation(async (_bin, args) => {
+      if (args.includes('display')) return display({ instanceUrl: 'https://example.my.salesforce.com' });
+      throw Object.assign(new Error('Command failed: PLACEHOLDER-TOKEN'), { stdout: 'PLACEHOLDER-TOKEN', stderr: '' });
+    });
+    const err = await getOrgSession('dev').catch((e) => e);
+    expect(err.message).toMatch(/show-access-token` failed for "dev"/);
+    expect(err.message).not.toContain('PLACEHOLDER-TOKEN');
   });
 });

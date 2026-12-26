@@ -1,71 +1,9 @@
-// Contract between the @sfdt/extension Chrome extension and either the sfdt
-// ui localhost server (HTTP transport) or the @sfdt/host native messaging
-// app (stdio transport, deprecated).
-//
-// Keep wire shapes flat and JSON-safe (no Dates, no Maps, no functions);
-// all optional fields are explicit so the runtime validators stay simple.
-
-// Wire-protocol version exchanged on /api/bridge/ping. Bumped per semver
-// against the request/response shape — NOT against the CLI release version,
-// which moves independently. The extension and CLI compare this value to
-// detect mismatched builds and warn (minor mismatch) or refuse (major
-// mismatch). See negotiateProtocolVersion below.
-//
-// Bump rules:
-//   - MINOR (1.0 → 1.1): additive, backward-compatible — a new
-//     SfdtRequestKind, a new optional response field, a new error code.
-//     Old clients keep working.
-//   - MAJOR (1.x → 2.0): removed kind, changed field type, renamed required
-//     field, removed legacy fallback. Old clients break and must refuse.
-//
-// Changelog:
-//   1.0 — initial release. ping/version/deploy/rollback/quality/ai/drift/
-//         scan/compare. Added disabledFeatures on the ping response.
-//   1.1 — added telemetry.snapshot request kind.
-//   1.2 — added org-health request kind (reads the latest audit/monitor
-//         snapshots from logs/ over the bridge).
-//   1.3 — added manifest.discover and manifest.render request kinds (the
-//         read-only manifest-builder surface: org type/member discovery via
-//         org-inventory, package.xml rendering via renderPackageXml).
-//   1.4 — added the quality.results request kind (read-only: returns the
-//         latest `sfdt quality` snapshot from logs/quality-latest.json, the
-//         same payload the dashboard's /api/quality route serves).
-//   1.5 — deploy and rollback carry `orgId`, the id of the org open in the
-//         browser, and the bridge refuses the request when its target org is
-//         a different org (new error codes ORG_MISMATCH, ORG_UNVERIFIED).
-//         `orgId` is REQUIRED on those two kinds, which is what makes the
-//         bridge side hold whatever the client is: a 1.5 bridge rejects a
-//         deploy or rollback without it as REQUEST_INVALID, so a 1.4
-//         extension can no longer deploy or roll back through it.
-//         The other direction cannot be enforced by the bridge: a 1.4 bridge
-//         ignores `orgId` and acts on its own target org. Keeping a request
-//         away from such a bridge is the client's job, and the version it
-//         relies on must come from the endpoint the request then goes to
-//         (see ORG_BOUND_KINDS). Every other kind is unchanged, which is why
-//         this is a minor bump: a major one would make the two sides refuse
-//         each other outright, for every feature, until both are updated.
 export const PROTOCOL_VERSION = '1.5';
 
-// First protocol version whose bridge verifies `orgId` before a deploy or
-// rollback. A client must not send either kind to an older bridge: that
-// bridge ignores the field and acts on its own target org unchecked.
+// GUARD(test: packages/flow-core/test/bridge-contract-org-id.test.ts::the protocol that carries): older bridges ignore orgId and act on their own org
 export const ORG_CHECK_MIN_PROTOCOL = '1.5';
 
-// The kinds that change an org and therefore carry `orgId`.
-//
-// Rules for a client, because an older bridge cannot defend itself:
-//   - Send them only to the localhost bridge. The native host does not run
-//     them, and nothing that answered on another transport may vouch for the
-//     bridge on this one.
-//   - Before each one, ask the endpoint the request will go to for its
-//     protocol version (a `ping` on the same URL), and send only when
-//     bridgeChecksOrg() accepts the answer. A version from anywhere else — an
-//     earlier request, another transport, a discovery probe — proves nothing
-//     about the process that will receive this request.
-//   - Send once: no retry, no fallback to another transport.
-// What stays open: a bridge replaced by an older one between that ping and
-// the request, two HTTP requests apart. Closing it needs the old bridge to
-// reject the request, and it rejects nothing it does not know.
+// GUARD(test: packages/flow-core/test/bridge-contract-org-id.test.ts::are the org-bound kinds): a client must confirm the bridge version before it sends these
 export const ORG_BOUND_KINDS: readonly SfdtRequestKind[] = ['deploy', 'rollback'];
 export function isOrgBoundKind(kind: unknown): boolean {
   return typeof kind === 'string' && (ORG_BOUND_KINDS as readonly string[]).includes(kind);
@@ -88,8 +26,6 @@ export type SfdtRequestKind =
   | 'manifest.render';
 
 export interface RequestEnvelope {
-  // Client-generated correlation id. Servers MUST echo it back in the response
-  // so the extension can pair concurrent requests.
   requestId: string;
 }
 
@@ -103,50 +39,26 @@ export interface VersionRequest extends RequestEnvelope {
 
 export interface DeployRequest extends RequestEnvelope {
   kind: 'deploy';
-  // The Flow Builder URL's flowId is a Salesforce Id (or a managed-package
-  // path), not the developer name needed by `sf project deploy start
-  // --metadata Flow:<name>`. The extension fetches metadata via Tooling
-  // API to resolve the developer name, then sends `flowApiName`.
   flowApiName?: string;
-  // Legacy field; the bridge falls back to this when flowApiName isn't
-  // provided so existing callers don't break.
+  // GUARD(test: packages/flow-core/test/bridge-contract.test.ts::deploy requires flowId): older extensions send only flowId
   flowId?: string;
   targetOrg?: string;
-  // Id of the org open in the browser (Organization.Id, 15 or 18 characters).
-  // The bridge resolves the id of the org it is about to act on and refuses
-  // the request when the two differ, before any deploy runs.
   orgId: string;
-  // When true, the bridge runs a check-only deploy without committing.
   validateOnly?: boolean;
 }
 
 export interface RollbackRequest extends RequestEnvelope {
   kind: 'rollback';
-  // Preferred. The Flow's developer name — what FlowDefinition.DeveloperName
-  // stores, and what Tooling-API queries resolve against.
   flowApiName?: string;
-  // Legacy field; the bridge falls back to this when flowApiName isn't
-  // provided so existing callers don't break.
+  // GUARD(test: packages/flow-core/test/bridge-contract.test.ts::rollback requires a flow identifier): older extensions send only flowId
   flowId?: string;
-  // Target FlowDefinition.Metadata.activeVersionNumber. A positive integer
-  // sets that version active (rollback to an earlier version OR activate the
-  // latest). Zero deactivates the flow entirely — Salesforce maps zero to a
-  // null active version under the hood.
   toVersion: number;
   targetOrg?: string;
-  // Id of the org open in the browser — see DeployRequest.orgId. The bridge
-  // refuses to activate or deactivate a flow in any other org.
   orgId: string;
 }
 
 export interface QualityRequest extends RequestEnvelope {
   kind: 'quality';
-  // Flow metadata payload. Despite the historical field name, the value is
-  // JSON-stringified Tooling API `Flow.Metadata` (not XML) — the bridge
-  // immediately JSON.parses it before passing to flow-core's normalize().
-  // The field is kept named `flowXml` for protocol-version continuity with
-  // extension clients already on the wire; a future major version of the
-  // contract should rename it to `flowMetadata` and add a discriminator.
   flowXml: string;
 }
 
@@ -204,7 +116,7 @@ export interface OrgHealthRequest extends RequestEnvelope {
  */
 export interface TelemetrySnapshotRequest extends RequestEnvelope {
   kind: 'telemetry.snapshot';
-  monthKey: string; // e.g. "2026-05"
+  monthKey: string;
   counters: Record<
     string,
     {
@@ -227,10 +139,7 @@ export interface TelemetrySnapshotRequest extends RequestEnvelope {
  */
 export interface ManifestDiscoverRequest extends RequestEnvelope {
   kind: 'manifest.discover';
-  // Org alias to query. Optional — when absent the server falls back to the
-  // project's configured defaultOrg and errors if none is set.
   org?: string;
-  // Metadata type whose members to list. Absent → list type names instead.
   type?: string;
 }
 
@@ -245,9 +154,7 @@ export interface ManifestDiscoverRequest extends RequestEnvelope {
 export interface ManifestRenderRequest extends RequestEnvelope {
   kind: 'manifest.render';
   items: Array<{ type: string; member: string }>;
-  // Defaults to 'additive' when absent.
   mode?: 'additive' | 'destructive';
-  // e.g. "63.0". Defaults to the project's sourceApiVersion server-side.
   apiVersion?: string;
 }
 
@@ -277,20 +184,6 @@ export interface SfdtErrorResponse {
   ok: false;
   requestId: string;
   error: string;
-  // Optional error code for the extension to map to UI states. Stable values
-  // intended for programmatic use:
-  //   "BRIDGE_OFFLINE" — the bridge endpoint is unreachable
-  //   "BRIDGE_UNAUTHORIZED" — bearer token missing / invalid
-  //   "BRIDGE_FORBIDDEN" — origin not in allowlist
-  //   "REQUEST_INVALID" — payload failed the contract validator
-  //   "NOT_IMPLEMENTED" — known request kind but stub on this side
-  //   "NOT_FOUND" — handler ran but the resource didn't exist (e.g. no
-  //                 FlowDefinition with the given DeveloperName)
-  //   "ORG_MISMATCH" — the org open in the browser is not the org the bridge
-  //                 would act on; nothing was changed
-  //   "ORG_UNVERIFIED" — one of the two org ids could not be read, so the
-  //                 match could not be checked; nothing was changed
-  //   "INTERNAL_ERROR" — unhandled exception
   code?:
     | 'BRIDGE_OFFLINE'
     | 'BRIDGE_UNAUTHORIZED'
@@ -305,16 +198,9 @@ export interface SfdtErrorResponse {
 
 export type SfdtResponse<T = unknown> = SfdtSuccessResponse<T> | SfdtErrorResponse;
 
-// Specific success payloads for the kinds where the response shape matters at
-// compile time. Other kinds return arbitrary data shaped by their handlers
-// (deploy/rollback streams, drift reports, etc.).
-
 export interface PingResponseData {
   pong: true;
   serverVersion: string;
-  // Wire-protocol semver — see PROTOCOL_VERSION above. Distinct from
-  // serverVersion (the sfdt CLI release). Optional only for back-compat with
-  // pre-1.0 bridge servers; new servers must set it.
   protocolVersion?: string;
   transport: 'localhost' | 'native' | 'unknown';
   /**
@@ -423,7 +309,6 @@ export interface OrgHealthSnapshot {
 }
 
 export interface OrgHealthResponseData {
-  // null when the corresponding logs/<area>-latest.json does not exist yet.
   audit: OrgHealthSnapshot | null;
   monitor: OrgHealthSnapshot | null;
 }
@@ -494,11 +379,6 @@ export type ManifestRenderResponseData =
   | ManifestRenderAdditiveData
   | ManifestRenderDestructiveData;
 
-// ----- Runtime validators --------------------------------------------------
-//
-// Hand-rolled to keep the package zero-dep. Returns a structured ValidationError
-// rather than throwing so HTTP routes can map directly to a 400.
-
 export interface ValidationError {
   field: string;
   reason: string;
@@ -512,34 +392,16 @@ function isNonEmptyString(v: unknown): v is string {
   return typeof v === 'string' && v.length > 0;
 }
 
-// requestId is echoed back verbatim in every response, including validation
-// error paths. Without a cap, a bearer-token-authenticated caller could
-// submit a multi-MB requestId and force every error response to approach
-// the 1 MB native messaging reply limit (see host/src/index.js writeFrame).
-// 256 chars comfortably accommodates UUIDs, ULIDs, and prefixed correlation
-// ids while bounding the worst-case echo.
+// GUARD(test: packages/flow-core/test/bridge-contract.test.ts::rejects a requestId longer than 256 characters): the id is echoed in every reply, and native replies are limited to 1 MB
 const REQUEST_ID_MAX_LEN = 256;
 function isValidRequestId(v: unknown): v is string {
   return typeof v === 'string' && v.length > 0 && v.length <= REQUEST_ID_MAX_LEN;
 }
 
-// Hard cap on telemetry.snapshot.counters key count. Per-value shape is
-// validated below, but without a key-count limit a caller could submit
-// tens of thousands of distinct featureIds (within the 6 MB body limit)
-// and force fsExtra.outputJson to write a multi-MB file on every call.
-// 500 is well above the legitimate feature catalog size (~20-50).
+// GUARD(test: packages/flow-core/test/bridge-contract.test.ts::rejects telemetry.snapshot with more than 500 counter keys): any number of counters would fill the disk
 const COUNTERS_MAX_KEYS = 500;
 
-// Org alias regex mirrors what the gui-server enforces on the same value.
-// Salesforce CLI aliases are alphanumerics plus a small punctuation set, and
-// MUST start with an alphanumeric (or `@` for username-style aliases) so
-// `--flag-injection` style values never pass: `sf` would otherwise interpret
-// the value passed to `--target-org` as another option. Defence in depth on
-// top of execa's array form, which already prevents shell injection.
-//
-// The length cap bounds runtime — Salesforce aliases are conventionally
-// short (≤30 chars in most setups); 80 is a generous ceiling that prevents
-// oversized aliases from being padded with bogus suffixes.
+// GUARD(test: packages/flow-core/test/bridge-contract.test.ts::deploy: accepts a valid targetOrg): an alias that starts with a hyphen would be read as an sf option
 export const ORG_ALIAS_RE = /^[A-Za-z0-9@][A-Za-z0-9_.\-@]*$/;
 export const ORG_ALIAS_MAX_LEN = 80;
 export function isValidOrgAlias(v: unknown): v is string {
@@ -551,9 +413,7 @@ export function isValidOrgAlias(v: unknown): v is string {
   );
 }
 
-// A Salesforce org id: key prefix 00D, 15 characters, or 18 with the
-// case-safety suffix. `Organization.Id` over REST and `sf org display` both
-// give the 18-character form; the 15-character form is what Setup shows.
+// GUARD(test: packages/flow-core/test/bridge-contract-org-id.test.ts::takes 15- and 18-character): Setup shows 15 characters, the APIs return 18
 export const ORG_ID_RE = /^00D[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?$/;
 export function isValidOrgId(v: unknown): v is string {
   return typeof v === 'string' && ORG_ID_RE.test(v);
@@ -574,30 +434,21 @@ const ORG_ID_REASON =
   'sfdt checks it against the org it is about to change. ' +
   'A request without it comes from an older extension: update the sfdt browser extension';
 
-// Salesforce DeveloperName grammar: alphanumerics + underscore, must start
-// with a letter. This is the same regex flow-deploy-runner.js and
-// flow-rollback-runner.js enforce before any `sf` invocation; centralising
-// it in the contract keeps the type definition self-documenting and lets the
-// extension reject bad input client-side before a round-trip.
+// GUARD(test: packages/flow-core/test/bridge-contract.test.ts::deploy: rejects a malformed flowApiName): the name becomes an argument of sf
 export const DEVELOPER_NAME_RE = /^[A-Za-z][A-Za-z0-9_]*$/;
 function isValidDeveloperName(v: unknown): v is string {
   return typeof v === 'string' && v.length > 0 && DEVELOPER_NAME_RE.test(v);
 }
 
-// Salesforce metadata type xmlName grammar (ApexClass, CustomObject, …):
-// alphanumerics only, must start with a letter. Mirrors what the gui-server
-// enforces on /api/manifest/discover-org so `--flag-injection` style values
-// never reach `sf org list metadata --metadata-type`.
+// GUARD(test: packages/flow-core/test/bridge-contract.test.ts::manifest.discover rejects a flag-injection org and a malformed type): the type becomes an argument of sf
 export const METADATA_TYPE_RE = /^[A-Za-z][A-Za-z0-9]*$/;
 function isValidMetadataType(v: unknown): v is string {
   return typeof v === 'string' && v.length > 0 && METADATA_TYPE_RE.test(v);
 }
 
-// Hard cap on manifest.render items — mirrors the gui-server's
-// POST /api/manifest/render limit so both surfaces refuse the same payloads.
+// GUARD(test: packages/flow-core/test/bridge-contract.test.ts::manifest.render caps items at 20000 entries): the server refuses more items than this
 export const MANIFEST_ITEMS_MAX = 20_000;
 
-// package.xml <version> grammar, e.g. "63.0".
 export const API_VERSION_RE = /^\d+\.\d+$/;
 
 /**
@@ -676,7 +527,6 @@ export function validateSfdtRequest(input: unknown): {
     case 'version':
       break;
     case 'deploy':
-      // flowApiName preferred; flowId is the legacy fallback.
       if (!isNonEmptyString(input.flowApiName) && !isNonEmptyString(input.flowId)) {
         errors.push({
           field: 'flowApiName',
@@ -706,7 +556,6 @@ export function validateSfdtRequest(input: unknown): {
       }
       break;
     case 'rollback': {
-      // flowApiName wins on the bridge side; flowId is the legacy fallback.
       const hasApiName = isNonEmptyString(input.flowApiName);
       const hasFlowId = isNonEmptyString(input.flowId);
       if (!hasApiName && !hasFlowId) {
@@ -736,7 +585,6 @@ export function validateSfdtRequest(input: unknown): {
       if (!isNonEmptyString(input.flowXml)) errors.push({ field: 'flowXml', reason: 'must be a non-empty string' });
       break;
     case 'quality.results':
-      // No fields beyond the envelope; the bridge reads the snapshot from disk.
       break;
     case 'ai':
       if (!isNonEmptyString(input.prompt)) errors.push({ field: 'prompt', reason: 'must be a non-empty string' });
@@ -756,8 +604,7 @@ export function validateSfdtRequest(input: unknown): {
       }
       break;
     case 'compare':
-      // left/right are org aliases the bridge passes to `sf` — validate their
-      // format here too (matching deploy/rollback's targetOrg), not just non-empty.
+      // GUARD(test: packages/flow-core/test/bridge-contract.test.ts::compare refuses an org alias that would be read as an option): both aliases become arguments of sf
       if (!isValidOrgAlias(input.left)) {
         errors.push({ field: 'left', reason: 'must match /^[A-Za-z0-9@][A-Za-z0-9_.\\-@]*$/' });
       }
@@ -766,7 +613,6 @@ export function validateSfdtRequest(input: unknown): {
       }
       break;
     case 'org-health':
-      // No fields beyond the envelope; the bridge reads snapshots from disk.
       break;
     case 'telemetry.snapshot':
       if (!isNonEmptyString(input.monthKey)) {
@@ -796,8 +642,6 @@ export function validateSfdtRequest(input: unknown): {
       }
       break;
     case 'manifest.discover':
-      // Both fields optional: no `type` lists metadata types, `type` lists
-      // that type's members. `org` falls back to the server's defaultOrg.
       if (input.org !== undefined && !isValidOrgAlias(input.org)) {
         errors.push({
           field: 'org',

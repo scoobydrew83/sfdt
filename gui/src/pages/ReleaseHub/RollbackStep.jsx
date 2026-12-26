@@ -3,8 +3,6 @@ import { api, stream } from '../../api.js';
 import StreamRunner from '../../components/StreamRunner.jsx';
 import { IconCheck } from '../../Icons.jsx';
 
-// ─── Rollback Step ───────────────────────────────────────────────────────────
-
 export default function RollbackStep() {
   const [history, setHistory]         = useState([]);
   const [loading, setLoading]         = useState(true);

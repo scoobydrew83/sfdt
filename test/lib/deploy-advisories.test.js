@@ -7,19 +7,11 @@ vi.mock('execa', () => ({ execa: vi.fn() }));
 import { execa } from 'execa';
 import * as advisories from '../../src/lib/deploy-advisories.js';
 
-// Shape from @salesforce/source-deploy-retrieve's DeployNotification type
-// (`notifications?: DeployNotification | DeployNotification[]`, each
-// `{ messageCode, messageText }`) as `sf project deploy start|validate|report
-// --json` returns it under `result`. The fixture is derived from that type and
-// scrubbed; the real message text is not reproduced (no captured deploy has
-// returned a notification yet — see test/fixtures/sf-2.161.16/README.md).
 const FIXTURE = fs.readFileSync(
   new URL('../fixtures/sf-2.161.16/project-deploy-report.notifications.json', import.meta.url),
   'utf8',
 );
 
-// Deploy job ids are made up; the captured fixtures carry the placeholder
-// `<deploy-id>` where the real id was (see the fixtures README).
 const JOB = '0Af000000000001AAA';
 const OTHER_JOB = '0Af000000000002AAA';
 const withId = (text, id) => text.replaceAll('"<deploy-id>"', JSON.stringify(id));
@@ -116,7 +108,6 @@ describe('G03: a configured gate never passes on a result it could not read', ()
       expect(r.advisories, String(bad)).toBeNull();
       expect(r.reason, String(bad)).toMatch(/\S/);
     }
-    // An sf error envelope names the error.
     expect(advisories.readDeployResult('{"status":1,"name":"NoOrgFound","message":"No default environment found."}').reason)
       .toContain('NoOrgFound');
   });
@@ -193,7 +184,6 @@ describe('G03: a configured gate never passes on a result it could not read', ()
     expect(notRead).toMatchObject({ ok: false, advisoryGate: { unread: true, blocking: [] } });
     expect(advisories.formatGateFailureText(notRead)).toMatch(/failed: the deploy report could not be read\.$/);
 
-    // Salesforce rejected the run: no "completed" claim, the gate is still named.
     const both = advisories.deployOutcome(false, blocked);
     expect(both).toMatchObject({ ok: false, salesforceOk: false });
     expect(advisories.formatGateFailureText(both)).toBe('The advisory gate (deployment.advisories.failOn) also failed: blocking advisories ApexApiVersionRetirement.');
@@ -218,10 +208,6 @@ describe('G03: a configured gate never passes on a result it could not read', ()
   });
 });
 
-// Real deploy results from a live API 68.0 org (2026-12-21), scrubbed. Over
-// SOAP the `notifications` key is absent; over REST it is []. Real results
-// carry keys the hand-built fixture did not (deployExtensionResults, zipSize,
-// numberFiles, startDate, completedDate, and deployUrl on start).
 describe('G03: real deploy results with no advisories', () => {
   const real = (name) => fs.readFileSync(new URL(`../fixtures/sf-2.161.16/${name}.json`, import.meta.url), 'utf8');
   const CASES = [
@@ -239,7 +225,6 @@ describe('G03: real deploy results with no advisories', () => {
         expect(k in r, `${name} ${k}`).toBe(true);
       }
     }
-    // Over SOAP `report` gives numberFiles and zipSize as strings.
     const soap = JSON.parse(real('project-deploy-report.soap-no-notifications')).result;
     expect(typeof soap.numberFiles).toBe('string');
     expect(typeof soap.zipSize).toBe('string');
@@ -266,18 +251,12 @@ describe('G03: real deploy results with no advisories', () => {
   });
 });
 
-// G03 binding: the deploy cache `sf project deploy report --use-most-recent`
-// reads is global to the machine (plugin-deploy-retrieve 4.4.7,
-// lib/utils/deployCache.js: `isGlobal: true`; `resolveLatest` takes the newest
-// key of any project or org), so the advisories are read by the job id of the
-// run they belong to, and the report is checked to be that job.
 describe('G03: advisories are read from the intended deploy job only', () => {
   const failOn = ['ApexApiVersionRetirement'];
   const real = (name) => fs.readFileSync(new URL(`../fixtures/sf-2.161.16/${name}.json`, import.meta.url), 'utf8');
 
   it('G03: reads the job id from start --async --json output', () => {
     expect(advisories.deployJobIdFrom(withId(real('project-deploy-start.async'), JOB))).toBe(JOB);
-    // A 15-character id is accepted as sf accepts it (Flags.salesforceId length 'both').
     expect(advisories.deployJobIdFrom({ status: 0, result: { id: JOB.slice(0, 15) } })).toBe(JOB.slice(0, 15));
     for (const bad of ['', 'not json', '{}', '{"status":0,"result":{"id":"<deploy-id>"}}',
       '{"status":0,"result":{"id":"0Ab000000000001AAA"}}', '{"status":0,"result":{"id":"--use-most-recent"}}',
@@ -290,7 +269,6 @@ describe('G03: advisories are read from the intended deploy job only', () => {
     const text = fs.readFileSync(new URL('../fixtures/sf-2.161.16/project-deploy-validate.failed.txt', import.meta.url), 'utf8');
     expect(advisories.deployJobIdFromText(text.replaceAll('<deploy-id>', JOB))).toBe(JOB);
     expect(advisories.deployJobIdFromText(`\u001b[1mDeploy ID:\u001b[22m \u001b[1m${JOB}\u001b[22m\n`)).toBe(JOB);
-    // The first one is the run's own; an id in other text is not taken.
     expect(advisories.deployJobIdFromText(`Deploy ID: ${JOB}\nDeploy ID: ${OTHER_JOB}\n`)).toBe(JOB);
     for (const none of [text, `Foo ${JOB}\n`, 'Deploy ID: 0Af123\n', `Deploy ID: ${JOB}A\n`, `Deploy ID: ${JOB.slice(0, 16)}`, '', null]) {
       expect(advisories.deployJobIdFromText(none), String(none)).toBeNull();
@@ -319,10 +297,8 @@ describe('G03: advisories are read from the intended deploy job only', () => {
     const r = await advisories.fetchDeployResult(JOB, 'dev');
     expect(r.advisories).toBeNull();
     expect(r.reason).toContain(OTHER_JOB);
-    // A report with no id at all is not taken for the job either.
     execa.mockResolvedValueOnce({ stdout: '{"status":0,"result":{"done":true,"success":true}}', exitCode: 0 });
     expect((await advisories.fetchDeployResult(JOB, 'dev')).advisories).toBeNull();
-    // The 18-character id sf returns matches the 15-character id asked for.
     execa.mockResolvedValueOnce({ stdout: withId(FIXTURE, JOB), exitCode: 0 });
     expect((await advisories.fetchDeployResult(JOB.slice(0, 15), 'dev')).advisories.map((a) => a.code)).toEqual(['ApexApiVersionRetirement']);
   });
@@ -365,7 +341,6 @@ describe('G03: advisories are read from the intended deploy job only', () => {
       expect(execa).not.toHaveBeenCalled();
     });
 
-    // What a smart deploy saves since it keeps the advisories it read.
     const READ = { jobId: JOB, readAt: '2026-12-22T10:00:00.000Z', complete: true, found: [] };
     const RUN = { validation: true, ok: true, org: 'dev', jobId: JOB, jobOrg: 'dev', jobAdvisories: READ };
     const BLOCKED = [{ code: 'ApexApiVersionRetirement', message: 'x' }];
@@ -378,7 +353,6 @@ describe('G03: advisories are read from the intended deploy job only', () => {
       saveSnapshot({ ...RUN, jobAdvisories: { ...READ, found: BLOCKED } });
       const r = await advisories.checkDeployAdvisories(config());
       expect(r).toMatchObject({ found: true, failed: true, blocking: BLOCKED });
-      // The reader sees which run it is and how old.
       expect(r.message).toContain(`job ${JOB}, read 2026-12-22T10:00:00.000Z`);
       expect(execa).not.toHaveBeenCalled();
     });

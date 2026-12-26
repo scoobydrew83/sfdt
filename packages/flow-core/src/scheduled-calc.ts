@@ -1,11 +1,7 @@
 // Portions derived from SF Flow Utility Toolkit (c) 2026 Mark Jones,
 // MIT License. See THIRD_PARTY_NOTICES.md.
 
-// Pure logic. No DOM, no API, no chrome.*.
-// Salesforce stores startTime as `HH:MM:SS.SSSZ` but the Z suffix is
-// misleading — it is wall-clock time in the org's timezone, not UTC. We
-// strip the Z and treat the time-of-day as local-tz so `new Date(...)`
-// stays self-consistent inside the calculator.
+// GUARD(test: packages/flow-core/test/scheduled-calc.test.ts::combines startDate and startTime into a single Date): startTime ends in Z but is local time of the org
 
 export const FREQUENCY = {
   ONCE: 'Once',
@@ -104,8 +100,6 @@ export interface ParsedSchedule {
   filters: FlowFilterClause[];
 }
 
-// ---------- Parsing ----------
-
 function parseStartTime(raw: unknown): { hours: number; minutes: number } | null {
   if (typeof raw !== 'string') return null;
   const stripped = (raw.replace(/Z$/, '').split('.')[0] ?? '').trim();
@@ -127,7 +121,7 @@ function parseStartDate(raw: unknown): Date | null {
   const day = parseInt(m[3]!, 10);
   const d = new Date(year, month, day);
   if (Number.isNaN(d.getTime())) return null;
-  // Reject impossible calendar dates (e.g. Feb 30) that JS silently rolls forward.
+  // GUARD(test: packages/flow-core/test/scheduled-calc.test.ts::rejects impossible calendar dates that JS would silently roll forward): JavaScript turns February 30 into a day in March
   if (d.getFullYear() !== year || d.getMonth() !== month || d.getDate() !== day) return null;
   return d;
 }
@@ -179,8 +173,6 @@ export function getScheduleStartDateTime(parsedSchedule: ParsedSchedule): Date {
   d.setHours(parsedSchedule.startTimeHours, parsedSchedule.startTimeMinutes, 0, 0);
   return d;
 }
-
-// ---------- Next-run calculation ----------
 
 function nextDailyRun(schedule: ParsedSchedule, effectiveStart: Date, from: Date): Date {
   const baseDay = effectiveStart > from ? effectiveStart : from;
@@ -257,8 +249,6 @@ export function isExpired(
   return calculateNextRun(parsedSchedule, activationDate, now) === null;
 }
 
-// ---------- Range enumeration ----------
-
 export function getRunsInRange(
   parsedSchedule: ParsedSchedule | null,
   activationDate: Date | null,
@@ -309,8 +299,6 @@ export function getRunsInRange(
   }
   return runs;
 }
-
-// ---------- Summary sentence ----------
 
 const OPERATOR_HUMAN: Record<string, string> = {
   EqualTo: '=',
@@ -384,8 +372,6 @@ export function buildSummarySentence(parsedSchedule: ParsedSchedule | null): str
 
   return `This flow ${frequencyClause} ${targetClause}.`;
 }
-
-// ---------- Formatting helpers ----------
 
 export function formatTime(hours: number, minutes: number): string {
   return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;

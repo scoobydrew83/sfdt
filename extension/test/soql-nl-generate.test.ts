@@ -1,20 +1,3 @@
-// C-P4-5 — the NL→SOQL model, in isolation.
-//
-// The two properties worth testing here are both NEGATIVE, so they are written
-// as refusals rather than as happy paths:
-//
-//   AC-2  the generator cannot run a query. Asserted structurally — by proxying
-//         the dependency object and pinning the exact set of property names
-//         `generateSoql()` ever reads. A future `deps.run` shows up here as a
-//         failing test before it shows up in an org.
-//   AC-4  record data cannot reach the prompt. Asserted twice: the assembler
-//         rebuilds every field from an allowlist (so a polluted describe
-//         contributes nothing), and the leak gate refuses the send outright if
-//         a result-set value ever does appear in the assembled text.
-//
-// The call-site half — the runner's button, the settings gate, the editor
-// hand-off — is test/soql-runner-nl-generate.test.ts.
-
 import { describe, it, expect, vi } from 'vitest';
 import {
   MAX_FIELDS_PER_OBJECT,
@@ -36,8 +19,6 @@ import {
   type PromptSchema,
 } from '../features/soql-nl-generate.js';
 
-// A describe as the org actually sends it — every field carries far more than
-// the five properties a prompt is allowed to see.
 const ACCOUNT_DESCRIBE = {
   name: 'Account',
   label: 'Account',
@@ -86,8 +67,6 @@ function deps(overrides: Partial<GenerateDeps> = {}): GenerateDeps {
   };
 }
 
-// ---------------------------------------------------------------------------
-
 describe('the schema allowlist (AC-4)', () => {
   it('rebuilds each field from exactly the five allowlisted properties', () => {
     const fields = schemaFieldsForPrompt(ACCOUNT_DESCRIBE);
@@ -98,8 +77,6 @@ describe('the schema allowlist (AC-4)', () => {
   });
 
   it('drops every property that is not on the list, including record-shaped ones', () => {
-    // A describe that has been polluted with rows — the exact accident AC-4 is
-    // about. Nothing but the allowlisted five may survive.
     const polluted = {
       name: 'Account',
       label: 'Account',
@@ -168,8 +145,6 @@ describe('prompt assembly (AC-1, AC-4)', () => {
     expect(prompt).toContain('accounts with their contacts’ emails');
     expect(prompt).toContain('# Schema: Account');
     expect(prompt).toContain('# Schema: Contact');
-    // The export-for-prompt table header, byte for byte — one format, two
-    // surfaces.
     expect(prompt).toContain('| Field | Label | Type | Required | Description |');
     expect(prompt).toContain('| `AnnualRevenue` | Annual Revenue | currency | No |  |');
     expect(objects).toEqual(['Account', 'Contact']);
@@ -205,8 +180,6 @@ describe('object resolution', () => {
   it('parses, dedupes and caps a hand-typed object list', () => {
     expect(parseObjectList('Account, contact  Account')).toEqual(['Account', 'contact']);
     expect(parseObjectList('A, B, C, D')).toHaveLength(3);
-    // Anything that is not API-name-shaped is dropped rather than escaped —
-    // these names end up in a describe URL path, so the filter is the guard.
     expect(parseObjectList('1Bad, table;, Good__c')).toEqual(['Good__c']);
     expect(parseObjectList("Account'--")).toEqual([]);
     expect(parseObjectList(null)).toEqual([]);
@@ -255,8 +228,6 @@ describe('the local SOQL checks, mirrored from the CLI', () => {
     expect(result.errors.join(' ')).toContain(reason);
   });
 });
-
-// ---------------------------------------------------------------------------
 
 describe('the leak backstop (AC-4)', () => {
   const ROWS = [
@@ -309,18 +280,6 @@ describe('the leak backstop (AC-4)', () => {
     expect(recordValueLeak('anything', 'x', null)).toBeNull();
   });
 
-  // -------------------------------------------------------------------------
-  // Regression: N1. The subtraction of the user's own words used to be
-  // `prompt.split(request).join('\n')` — a GLOBAL find-and-replace. A
-  // one-character description therefore deleted that character from the whole
-  // prompt, taking the leaked value apart with it, and the scan that followed
-  // found nothing. Same prompt, same rows, gate off, because the user typed "o".
-  //
-  // Every case below returns null against the unfixed implementation. A minimum
-  // length floor is not what fixes them, and `Zenith P` is in the list to prove
-  // it: eight characters clears the 8-character floor the gate already uses and
-  // gutted the haystack exactly as thoroughly as `o` did. A floor moves the
-  // bypass; it does not close it.
   describe('a short description cannot switch the gate off (N1)', () => {
     const LEAKED = 'Zenith Prosthetics Consortium';
     const rows = [{ attributes: { type: 'Account' }, Name: LEAKED }];
@@ -328,8 +287,6 @@ describe('the leak backstop (AC-4)', () => {
     /** A prompt with the value spliced into the SCHEMA half, as a real leak would be. */
     const leakyPrompt = (request: string): { prompt: string; requestRange: readonly [number, number] } => {
       const built = buildGeneratePrompt({ request, schemas: [ACCOUNT_SCHEMA] });
-      // The splice is what a regression would do: a row value ending up in the
-      // part of the prompt this module assembled.
       const prompt = `${built.prompt}\n_Sample: ${LEAKED}_`;
       return { prompt, requestRange: built.requestRange };
     };
@@ -348,8 +305,6 @@ describe('the leak backstop (AC-4)', () => {
     }
 
     it('still does not flag the user’s own words, even when they ARE the value', () => {
-      // The other half of the property: subtracting by index must not have
-      // become "subtract nothing". Typing the customer's name is not a leak.
       const built = buildGeneratePrompt({ request: LEAKED, schemas: [ACCOUNT_SCHEMA] });
       expect(
         recordValueLeak(built.prompt, LEAKED, rows, { requestRange: built.requestRange }),
@@ -357,9 +312,6 @@ describe('the leak backstop (AC-4)', () => {
     });
 
     it('subtracts the request ONCE — a second copy elsewhere is still evidence', () => {
-      // N1's sibling (the reviewer's B7): when the request happens to be a
-      // record value, a global subtraction scrubbed it out of the schema half
-      // too. Only the Request section is the user's.
       const built = buildGeneratePrompt({ request: LEAKED, schemas: [ACCOUNT_SCHEMA] });
       const prompt = `${built.prompt}\n_Sample: ${LEAKED}_`;
       expect(recordValueLeak(prompt, LEAKED, rows, { requestRange: built.requestRange })).toBe(
@@ -368,26 +320,14 @@ describe('the leak backstop (AC-4)', () => {
     });
 
     it('falls back to the Request heading when the caller gives no span', () => {
-      // recordValueLeak is exported and callable without a BuiltPrompt. Even
-      // then it removes one occurrence, located under the heading — never all.
       const { prompt } = leakyPrompt('o');
       expect(recordValueLeak(prompt, 'o', rows)).toBe(LEAKED);
     });
 
     it('subtracts nothing when the prompt has no Request heading (F1)', () => {
-      // The fallback's other half, and the one place this function used to fail
-      // OPEN. With no `## Request` marker the old code searched from index 0,
-      // so `indexOf('o', 0)` found the `o` inside "Prosthetics" and took the
-      // leaked value apart before the scan — the gate then reported nothing.
-      // Fail closed instead: no marker, no guess, scan the whole prompt.
       const prompt = `${LEAKED} is on the screen right now.\n\nDescribe: o`;
       expect(recordValueLeak(prompt, 'o', rows)).toBe(LEAKED);
 
-      // The accepted cost, asserted rather than hidden: with no heading the
-      // user's own words are no longer excluded either, so typing the value can
-      // now produce a false block. A false block is a visible refusal; a missed
-      // leak is silent. This path has no caller in the tree — soql-runner.ts
-      // always passes a verified span — so the cost is paid by nobody today.
       const ownWords = `Schema only, honestly.\n\nDescribe: ${LEAKED}`;
       expect(recordValueLeak(ownWords, LEAKED, rows)).toBe(LEAKED);
     });
@@ -400,11 +340,6 @@ describe('the leak backstop (AC-4)', () => {
     });
   });
 
-  // -------------------------------------------------------------------------
-  // Regression: N2. The walk used to stop at depth 3, which is two relationship
-  // hops. SOQL child-to-parent traversal is legal to five levels, and a
-  // parent-to-child subquery nests a further `{ records: [] }` envelope, so the
-  // cap was reachable with an ordinary query. There is no cap now.
   describe('nesting depth (N2)', () => {
     /** `A__r.B__r.C__r.D__r.E__r.Name` — the deepest parent traversal SOQL allows. */
     const fiveHops = {
@@ -444,8 +379,6 @@ describe('the leak backstop (AC-4)', () => {
     });
 
     it('terminates on a cyclic row rather than hanging the tab', () => {
-      // Not something a JSON response can be, which is exactly why the guard is
-      // here: an uncapped walk must not depend on the caller being well-behaved.
       const cyclic: Record<string, unknown> = { Name: 'Marguerite Delacroix' };
       cyclic.Self = cyclic;
       cyclic.Ring = [cyclic];
@@ -481,8 +414,6 @@ describe('the prompt reports where it put the request (N1)', () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-
 describe('generateSoql cannot run a query (AC-2)', () => {
   it('reads only the four declared dependencies — none of which can reach the org', async () => {
     const reads = new Set<string>();
@@ -496,9 +427,6 @@ describe('generateSoql cannot run a query (AC-2)', () => {
 
     const outcome = await generateSoql({ request: 'all accounts' }, proxied);
     expect(outcome.status).toBe('generated');
-    // The whole AC-2 argument in one assertion: this function's entire reach
-    // into the outside world is these four names. Add an executor and this
-    // fails; the extra name is the regression.
     expect([...reads].sort()).toEqual([
       'askAi',
       'describeObject',
@@ -630,7 +558,6 @@ describe('the registry entry', () => {
   });
 });
 
-// A tiny sanity check that the fixture the whole file leans on is real.
 describe('fixtures', () => {
   it('builds a three-field Account schema', () => {
     const schema: PromptSchema = ACCOUNT_SCHEMA;

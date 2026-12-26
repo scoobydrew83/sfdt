@@ -117,7 +117,6 @@ export function activate(context: vscode.ExtensionContext): void {
     }
   };
 
-  // ── Status gatherer (org / git / versions / health) ──
   const gatherStatus = async () => {
     const root = workspaceRoot();
     const org = defaultOrg();
@@ -136,7 +135,7 @@ export function activate(context: vscode.ExtensionContext): void {
       instanceUrl = r.instanceUrl;
       connected = r.connectedStatus ? /connected/i.test(r.connectedStatus) : undefined;
       orgAlias = org ?? r.alias ?? r.username;
-    } catch { /* no org / sf unavailable */ }
+    } catch { }
     const [{ audit, monitor }, testRuns] = root
       ? await Promise.all([readSnapshots(root), readTestRuns(root)])
       : [{ audit: null, monitor: null }, []];
@@ -155,7 +154,6 @@ export function activate(context: vscode.ExtensionContext): void {
     });
   };
 
-  // ── Providers ──
   const commands = new CommandsProvider();
   const health = new OrgHealthProvider(workspaceRoot);
   const status = new StatusProvider(gatherStatus);
@@ -173,7 +171,6 @@ export function activate(context: vscode.ExtensionContext): void {
     { dispose: () => dashboard.dispose() },
   );
 
-  // ── Integrated terminal execution ──
   let terminal: vscode.Terminal | undefined;
   const sfdtTerminal = (): vscode.Terminal => {
     if (!terminal || terminal.exitStatus !== undefined) {
@@ -191,12 +188,7 @@ export function activate(context: vscode.ExtensionContext): void {
     term.sendText(commandLine, execute);
   };
 
-  // `incomplete` types the command without executing it (trailing space) so
-  // the user can append required positional args (e.g. `config get <key>`).
-  // --org is not injected on that path: the user finishes the line, and most
-  // of these commands (config, feature-flags, ai prompt) take no --org flag.
-  // `noOrg` also skips --org injection: some CLI commands (doctor, init,
-  // feature-flags) accept no --org flag and would exit 1 on the unknown option.
+  // GUARD(test: vscode/test/extension.test.ts::leaves --org out where the CLI refuses it, and leaves an incomplete command): doctor, init and feature-flags refuse --org
   const runInTerminal = (args: string[], opts: { incomplete?: boolean; noOrg?: boolean } = {}) => {
     if (opts.incomplete) {
       sendToTerminal(`${buildTerminalCommand(args, { cliPath: cliPath() })} `, false);
@@ -205,10 +197,6 @@ export function activate(context: vscode.ExtensionContext): void {
     sendToTerminal(buildTerminalCommand(args, { cliPath: cliPath(), org: opts.noOrg ? undefined : defaultOrg() }));
   };
 
-  // ── Org picker (shared by sfdt.pickOrg and one-shot flows like Quick Deploy) ──
-  // Lists authenticated orgs via `sf org list --json`, falling back to a manual
-  // input box when the sf CLI is unavailable. Returns the chosen alias without
-  // persisting it — callers decide whether to save it as the default.
   const chooseOrg = async (placeHolder: string): Promise<string | undefined> => {
     const json = await capture('sf', ['org', 'list', '--json'], workspaceRoot());
     let aliases: Array<{ label: string; description?: string }> = [];
@@ -219,7 +207,7 @@ export function activate(context: vscode.ExtensionContext): void {
         label: String(o.alias || o.username),
         description: String(o.username ?? ''),
       }));
-    } catch { /* fall through to manual input */ }
+    } catch { }
     if (aliases.length > 0) {
       const pick = await vscode.window.showQuickPick(aliases, { placeHolder });
       return pick?.label;
@@ -227,11 +215,6 @@ export function activate(context: vscode.ExtensionContext): void {
     return vscode.window.showInputBox({ prompt: 'Org alias for sfdt (--org)', value: defaultOrg() ?? '' });
   };
 
-  // ── Smart deploy: validate & review, then optionally execute ──
-  // `sfdt deploy --smart --dry-run --json` prints the outcome as one envelope;
-  // the vscode-free smart-deploy-output module reads it and decides what
-  // "Deploy now" runs (thin UI: the CLI computes the delta, test level and
-  // whether the validated job can be quick-deployed).
   const smartDeployExecute = async (action: DeployAction) => {
     const picked = await vscode.window.showWarningMessage(
       action.message,
@@ -245,10 +228,7 @@ export function activate(context: vscode.ExtensionContext): void {
 
   const smartDeployPreview = async (): Promise<void> => {
     const args = SMART_DEPLOY_PREVIEW_ARGS;
-    // Production validations always run the full local test suite and
-    // routinely exceed run-json's 10-minute default, so the timeout is
-    // user-configurable (0 = unlimited) and the progress notification is
-    // cancellable — cancelling kills the child CLI process.
+    // GUARD(test: vscode/test/extension.test.ts::has no time limit unless one is set, because production validations run for long): production validations run longer than the default limit
     const timeoutMinutes = smartDeployTimeoutMinutes();
     const abort = new AbortController();
     const cap = await vscode.window.withProgress(
@@ -272,8 +252,6 @@ export function activate(context: vscode.ExtensionContext): void {
     const read = readSmartDeployJson(cap.stdout);
     results.appendLine('');
     results.appendLine(`═══ ${new Date().toISOString()} · sfdt ${args.join(' ')} ═══`);
-    // What sf reported (failures with line:column, test failures, warnings), as
-    // the CLI prints it, before the raw output.
     if (read.kind === 'summary') for (const line of read.summary.report) results.appendLine(line);
     results.appendLine(raw || '(no output)');
     results.show(true);
@@ -306,7 +284,7 @@ export function activate(context: vscode.ExtensionContext): void {
     const summary = read.summary;
     if (summary.noChanges) {
       vscode.window.showInformationMessage('Smart deploy: no metadata changes detected between refs — nothing to deploy.');
-      // A removed component the CLI did not delete is never dropped in silence.
+      // GUARD(test: vscode/test/extension.test.ts::reports removed components that were not deleted, even when nothing else changed): a removed component must not be dropped in silence
       if (summary.notDeleted.length > 0) {
         vscode.window.showWarningMessage(
           `Smart deploy: ${summary.notDeleted.length} removed component(s) not deleted, because the source may still hold them. ${summary.notDeleted.join('; ')}`,
@@ -339,10 +317,6 @@ export function activate(context: vscode.ExtensionContext): void {
     if (pick.label.startsWith('$(refresh)')) return smartDeployPreview();
   };
 
-  // ── Quick Deploy: promote a previously validated job (0Af…) ──
-  // Runs `sf project deploy quick` directly in the integrated terminal. The
-  // sfdt CLI's quick-deploy path (deployment-assistant.sh) can't promote a
-  // smart-deploy validation job — see buildQuickDeployCommand for why.
   const quickDeploy = async (): Promise<void> => {
     const jobId = (
       await vscode.window.showInputBox({
@@ -368,14 +342,11 @@ export function activate(context: vscode.ExtensionContext): void {
     sendToTerminal(buildQuickDeployCommand({ org, jobId }));
   };
 
-  // ── Refresh (snapshots feed Org Health + Status + status bar) ──
   const refreshViews = async () => {
     await Promise.all([health.refresh(), status.refresh(), statusBar.refresh(defaultOrg())]);
     await applyOrgColor();
   };
-  // A native run and the snapshot FileSystemWatcher both want to refresh after
-  // the same logs/*-latest.json write; debounce so one run costs one refresh
-  // (refreshViews spawns a live `sf org display` via applyOrgColor).
+  // GUARD(test: vscode/test/extension.test.ts::one snapshot write costs one refresh, however often it is reported): a run and the file watcher both ask; each refresh calls the org
   let refreshTimer: ReturnType<typeof setTimeout> | undefined;
   const scheduleRefreshViews = () => {
     if (refreshTimer) clearTimeout(refreshTimer);
@@ -383,10 +354,6 @@ export function activate(context: vscode.ExtensionContext): void {
   };
   context.subscriptions.push({ dispose: () => { if (refreshTimer) clearTimeout(refreshTimer); } });
 
-  // ── Native (non-terminal) execution for snapshot-producing commands ──
-  // Runs the CLI (with --json when supported) under a progress notification,
-  // refreshes the trees, and renders a markdown summary into the
-  // "SFDT Results" channel.
   const runNative = async (args: string[], spec: NativeCommandSpec, label?: string): Promise<void> => {
     const startedAt = new Date().toISOString();
     const run = await vscode.window.withProgress(
@@ -403,14 +370,7 @@ export function activate(context: vscode.ExtensionContext): void {
           json: spec.json,
         }),
     );
-    // Quality violations are file-anchored — surface them in the Problems
-    // pane (paths resolved against the workspace root so each entry opens the
-    // right file). Sources: the run's envelope/stdout markers, else a
-    // logs/quality-latest.json snapshot written during this run (today's CLI
-    // swallows the scanner output, so the snapshot is the only place real
-    // violation data lands). Each run replaces the previous set — a run that
-    // produced no parseable quality result clears stale entries rather than
-    // leaving them behind.
+    // GUARD(test: vscode/test/extension.test.ts::a quality run without a result clears the problems of the run before): stale problems must go when a run has no result
     let quality: QualityResult | null = null;
     if (spec.kind === 'quality') {
       const root = workspaceRoot();
@@ -430,18 +390,11 @@ export function activate(context: vscode.ExtensionContext): void {
         : summary.severity === 'warn'
           ? vscode.window.showWarningMessage
           : vscode.window.showInformationMessage;
-    // When the CLI itself failed (couldn't run, timed out, or emitted no
-    // envelope), offer the terminal as a graceful fallback.
     const actions = run.ok ? [] : ['Run in Terminal'];
     const picked = await show(summary.headline, ...actions);
     if (picked === 'Run in Terminal') runInTerminal(args, { noOrg: !spec.org });
   };
 
-  // Single entry point for catalog entries (tree clicks, quick-pick search,
-  // palette shortcuts). Snapshot/report-producing commands (audit/monitor/
-  // preflight/quality/coverage — including audit/monitor subcommands) run
-  // natively with rendered results; interactive commands (deploy picker,
-  // init) and destructive ones keep the integrated terminal.
   const runEntry = async (entry: CommandEntry) => {
     if (entry.action === 'dashboard') return dashboard.open();
     if (!entry.args) return;
@@ -458,11 +411,6 @@ export function activate(context: vscode.ExtensionContext): void {
     runInTerminal(entry.args, { incomplete: entry.argsIncomplete, noOrg: entry.noOrg });
   };
 
-  // Auto-refresh when any snapshot file changes, regardless of how it was run.
-  // A quality snapshot additionally feeds the Problems pane: dashboard
-  // (`sfdt ui`) quality runs write logs/quality-latest.json, so violations
-  // from those scans land here live — each snapshot replaces the previous
-  // diagnostics set.
   const publishFromQualitySnapshot = async () => {
     const r = workspaceRoot();
     if (!r) return;
@@ -481,9 +429,6 @@ export function activate(context: vscode.ExtensionContext): void {
     watcher.onDidChange(onSnapshot);
     context.subscriptions.push(watcher);
 
-    // Test-run archives live one level deeper (logs/test-results/*.json), so
-    // they need their own watcher; a new run refreshes the Status view's
-    // "Test Runs" section through the same debounced path.
     const testRunWatcher = vscode.workspace.createFileSystemWatcher(
       new vscode.RelativePattern(root, 'logs/test-results/*.json'),
     );
@@ -493,7 +438,6 @@ export function activate(context: vscode.ExtensionContext): void {
     context.subscriptions.push(testRunWatcher);
   }
 
-  // ── Per-org window tint ──
   async function applyOrgColor(): Promise<void> {
     let customizations: Record<string, string> | null = null;
     if (orgColorEnabled()) {
@@ -507,14 +451,11 @@ export function activate(context: vscode.ExtensionContext): void {
           isScratch: r.isScratchOrg,
           isDevEdition: typeof r.edition === 'string' && /developer/i.test(r.edition),
         }));
-      } catch { /* leave untinted */ }
+      } catch { }
     }
     try {
       await cfg().update('orgColorCustomizations', undefined, vscode.ConfigurationTarget.Workspace).then(undefined, () => {});
       const workbench = vscode.workspace.getConfiguration('workbench');
-      // Merge into the workspace's own colour customizations: add or swap the
-      // tint keys, remove only the ones this extension wrote, and write nothing
-      // when that changes nothing (e.g. on every refresh with the tint off).
       const next = customizations && Object.keys(customizations).length ? customizations : null;
       await refreshOrgTint({
         current: () => workbench.inspect<Record<string, string>>('colorCustomizations')?.workspaceValue,
@@ -526,15 +467,9 @@ export function activate(context: vscode.ExtensionContext): void {
           await context.workspaceState.update(ORG_TINT_STATE_KEY, value);
         },
       }, next);
-    } catch { /* color update is best-effort */ }
+    } catch { }
   }
 
-  // ── Coverage highlights (per-class gutter banding) ──
-  // "SFDT: Toggle Coverage Highlights" runs `sfdt coverage --json` natively,
-  // matches open *.cls/*.trigger files to their per-class rows, and bands
-  // each editor (left gutter border + subtle background + overview-ruler
-  // stripe + first-line label) by the shared flow-core coverage band.
-  // Toggling again clears everything. State is per-window and in-memory only.
   let coverageRows: CoverageClassRow[] | null = null;
   const coverageTypes = new Map<string, vscode.TextEditorDecorationType>();
   const coverageListeners: vscode.Disposable[] = [];
@@ -559,7 +494,6 @@ export function activate(context: vscode.ExtensionContext): void {
 
   const decorateCoverage = (editor: vscode.TextEditor) => {
     if (!coverageRows) return;
-    // Clear every band first — the file may have moved bands since last run.
     for (const type of coverageTypes.values()) editor.setDecorations(type, []);
     const plan = planCoverageDecoration(editor.document.uri.fsPath, coverageRows);
     if (!plan) return;
@@ -579,8 +513,6 @@ export function activate(context: vscode.ExtensionContext): void {
     ]);
   };
 
-  // Disposing the decoration types removes them from every editor (visible or
-  // not), so clearing is a plain dispose-and-forget.
   const clearCoverage = () => {
     coverageRows = null;
     for (const listener of coverageListeners.splice(0)) listener.dispose();
@@ -595,8 +527,7 @@ export function activate(context: vscode.ExtensionContext): void {
       vscode.window.setStatusBarMessage('SFDT: coverage highlights cleared', 4000);
       return;
     }
-    // Re-entrancy guard: the progress notification is non-modal, so a second
-    // invocation mid-fetch would spawn a duplicate CLI run and decorations.
+    // GUARD(test: vscode/test/extension.test.ts::a second toggle while coverage is being read starts no second run): the progress notice does not block a second call
     if (coverageFetchInFlight) return;
     coverageFetchInFlight = true;
     const run = await vscode.window.withProgress(
@@ -634,7 +565,6 @@ export function activate(context: vscode.ExtensionContext): void {
   };
   context.subscriptions.push({ dispose: clearCoverage });
 
-  // ── Prerequisite / welcome context ──
   let prereqsReady = false;
   const refreshPrereqs = async () => {
     const r = workspaceRoot();
@@ -647,7 +577,6 @@ export function activate(context: vscode.ExtensionContext): void {
     await vscode.commands.executeCommand('setContext', 'sfdt:hasSfdt', hasSfdt);
   };
 
-  // ── Refresh latest-version hint without blocking ──
   const refreshLatestVersion = () => {
     void capture('npm', ['view', '@sfdt/cli', 'version'], workspaceRoot(), 6000).then((v) => {
       const trimmed = v.trim();
@@ -655,23 +584,18 @@ export function activate(context: vscode.ExtensionContext): void {
     });
   };
 
-  // ── Commands ──
   context.subscriptions.push(
     vscode.commands.registerCommand('sfdt.runEntry', (arg: CommandEntry | { entry: CommandEntry }) => {
-      // Leaf click passes a CommandEntry; the context menu passes the CmdNode.
       const entry = arg && 'entry' in arg ? arg.entry : (arg as CommandEntry);
       return runEntry(entry);
     }),
     vscode.commands.registerCommand('sfdt.runArgs', (args: string[]) => {
-      // Org Health / Status tree nodes pass raw argv — give audit/monitor
-      // (and friends) the same native rendering as the Commands tree.
+      // GUARD(test: vscode/test/extension.test.ts::a tree node gets the same rendered run): tree nodes need the same rendered result
       const spec = nativeSpecFor({ id: args[0] ?? '', args });
       return spec ? runNative(args, spec) : runInTerminal(args);
     }),
     vscode.commands.registerCommand('sfdt.refresh', () => { refreshLatestVersion(); return refreshViews(); }),
     vscode.commands.registerCommand('sfdt.openDashboard', () => dashboard.open()),
-    // Changeset-style manifest builder — the dashboard page deep-linked, not a
-    // new webview (the extension stays a thin UI over the CLI's `sfdt ui`).
     vscode.commands.registerCommand('sfdt.manifestBuilder', () => dashboard.open('manifest-builder')),
 
     vscode.commands.registerCommand('sfdt.searchCommands', async () => {
@@ -706,19 +630,12 @@ export function activate(context: vscode.ExtensionContext): void {
 
     vscode.commands.registerCommand('sfdt.setOrg', () => vscode.commands.executeCommand('sfdt.pickOrg')),
 
-    // Org Health section nodes (audit/monitor snapshots) pass the TreeNode;
-    // push that snapshot through the CLI notifier in the terminal so channel
-    // config errors and delivery output stay visible.
     vscode.commands.registerCommand('sfdt.notifySnapshot', (node?: { snapshotType?: 'audit' | 'monitor' }) => {
       const type = node?.snapshotType;
       if (!type) return;
       runInTerminal(['notify', 'snapshot', '--type', type]);
     }),
 
-    // Agentforce agent test. From the CodeLens the spec (and its runner, from
-    // the definition type) is known; from the palette we derive both from the
-    // active editor, else prompt for the name and let sf detect the runner.
-    // Runs in the terminal (no snapshot to render natively).
     vscode.commands.registerCommand('sfdt.agentTest', async (specArg?: string, runnerArg?: AgentTestRunner) => {
       let spec = typeof specArg === 'string' && specArg ? specArg : undefined;
       let runner = spec && typeof runnerArg === 'string' ? runnerArg : undefined;
@@ -739,10 +656,6 @@ export function activate(context: vscode.ExtensionContext): void {
       runInTerminal(['agent-test', '--spec', spec, ...(runner ? ['--test-runner', runner] : [])]);
     }),
 
-    // Run a single Apex test class from the palette (the active editor), or
-    // from a caller that passes the class name. There is no CodeLens for it
-    // (DEC-23): the Salesforce Apex extension's Testing sidebar covers
-    // ad-hoc runs. The active editor must be an Apex *test* class.
     vscode.commands.registerCommand('sfdt.runTestClass', async (classArg?: string) => {
       let name = typeof classArg === 'string' && classArg ? classArg : undefined;
       if (!name) {
@@ -762,10 +675,7 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('sfdt.toggleCoverage', () => toggleCoverage()),
     vscode.commands.registerCommand('sfdt.init', () => runInTerminal(['init'], { noOrg: true })),
 
-    // Walkthrough step 1: verify the CLIs are installed. Pre-init safe —
-    // unlike `sfdt doctor --core` (which also checks `.sfdt/config.json` and
-    // the org), `--version` succeeds on a fresh machine, which is exactly the
-    // state onboarding starts from.
+    // GUARD(test: vscode/test/extension.test.ts::checks the CLIs with --version, which also works before there is a project): doctor needs a project, which a new user does not have
     vscode.commands.registerCommand('sfdt.checkCli', () => {
       sendToTerminal(buildTerminalCommand(['--version'], { cliPath: cliPath() }));
       sendToTerminal('sf --version');
@@ -773,12 +683,7 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
     vscode.commands.registerCommand('sfdt.clearDiagnostics', () => diagnostics.clear()),
 
-    // Dedicated palette shortcuts to common commands (back-compat + discoverability).
-    // runEntry routes snapshot-producing commands (audit/monitor/preflight/
-    // quality/coverage) natively; interactive ones (deploy, backup, docs)
-    // keep the terminal.
     ...(['audit', 'monitor', 'deploy', 'preflight', 'quality', 'backup', 'docs-generate', 'doctor', 'doctor-extension',
-      // Git-diff commands surfaced in the Source Control view (scm/title).
       'review', 'pr-description', 'manifest', 'changelog-generate'].map((id) =>
       vscode.commands.registerCommand(`sfdt.${id.replace('-generate', '')}`, () => {
         const entry = findCommand(id);
@@ -788,10 +693,6 @@ export function activate(context: vscode.ExtensionContext): void {
     )),
   );
 
-  // CodeLens actions (lib/codelens.ts): "▶ Run agent test" at the top of
-  // every Agentforce agent-test spec file (AiEvaluationDefinition or
-  // AiTestingDefinition), wired to `sfdt.agentTest` with the spec and its runner
-  // resolved from the file name.
   for (const spec of CODELENS_SPECS) {
     context.subscriptions.push(
       vscode.languages.registerCodeLensProvider(
@@ -809,9 +710,6 @@ export function activate(context: vscode.ExtensionContext): void {
     );
   }
 
-  // ── The sfdt MCP server, offered to VS Code's chat through the MCP provider API ──
-  // `sfdt mcp start` in the project the commands work in, pinned to it with
-  // SFDT_MCP_PROJECT_ROOTS; no server when there is no such project.
   const mcpChanged = new vscode.EventEmitter<void>();
   context.subscriptions.push(
     mcpChanged,
@@ -827,8 +725,7 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
     vscode.workspace.onDidChangeWorkspaceFolders(() => mcpChanged.fire()),
   );
-  // A project created or removed (sfdx-project.json) changes whether there is one to serve.
-  // The watcher reports files inside the workspace folders only: not a project file above them.
+  // GUARD(test: vscode/test/extension.test.ts::offers the MCP server again when a project file appears or goes): a new project file changes whether there is a server
   const projectFileWatcher = vscode.workspace.createFileSystemWatcher('**/sfdx-project.json', false, true, false);
   context.subscriptions.push(
     projectFileWatcher,
@@ -836,12 +733,10 @@ export function activate(context: vscode.ExtensionContext): void {
     projectFileWatcher.onDidDelete(() => mcpChanged.fire()),
   );
 
-  // Initial population.
   void refreshPrereqs();
   refreshLatestVersion();
   void refreshViews();
 
-  // React to config changes (org / color toggle).
   context.subscriptions.push(
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (e.affectsConfiguration('sfdt.defaultOrg') || e.affectsConfiguration('sfdt.orgColor')) {
@@ -854,21 +749,15 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
   );
 
-  // Re-check prerequisites when the window regains focus while setup is still
-  // incomplete — users install the CLI or run `sfdt init` in an external
-  // terminal, and the walkthrough/welcome context keys would otherwise stay
-  // stale until a reload. Only transitions from not-ready are interesting, so
-  // a ready state never re-spawns the version probes on focus.
+  // GUARD(test: vscode/test/extension.test.ts::checks the prerequisites again on focus only while something is missing): the CLI may be installed in another terminal meanwhile
   context.subscriptions.push(
     vscode.window.onDidChangeWindowState((ws) => {
       if (ws.focused && !prereqsReady) void refreshPrereqs();
     }),
   );
 
-  // Keep COMMAND_GROUPS referenced so tree-shaking never drops it (defensive).
   void COMMAND_GROUPS.length;
 }
 
 export function deactivate(): void {
-  /* subscriptions disposed by VS Code */
 }

@@ -21,8 +21,6 @@ describe('extension/lib/hostname', () => {
     });
 
     it('rebuilds from the first hostname segment only', () => {
-      // Newer dev-edition orgs lack a `.my.` middle segment in their
-      // Lightning hostname; concatenating it in produces a non-existent DNS name.
       expect(setupHostname('learningtoflow-dev-ed.lightning.force.com')).toBe(
         'learningtoflow-dev-ed.my.salesforce-setup.com',
       );
@@ -80,9 +78,6 @@ describe('extension/lib/hostname', () => {
       expect(mySalesforceHostname('example.com')).toBeNull();
     });
 
-    // P0-5 host coverage — gov-cloud (.mil), China (.sfcrmapps.cn), and
-    // Defender (.mcas.ms) proxies. Each resolves to the correct instance host
-    // OR fails cleanly (null → the proxy falls back to the page origin).
     describe('gov-cloud (.mil)', () => {
       it('passes through an existing my.salesforce.mil host', () => {
         expect(mySalesforceHostname('gov.my.salesforce.mil')).toBe('gov.my.salesforce.mil');
@@ -118,16 +113,11 @@ describe('extension/lib/hostname', () => {
 
     describe('Defender .mcas.ms proxy', () => {
       it('returns null (no canonical API host — the proxy origin is used)', () => {
-        // The sid cookie lives on the proxy origin and the API must go back
-        // through the proxy, so there is no my.* host to fabricate.
         expect(mySalesforceHostname('acme-my-salesforce-com.us.mcas.ms')).toBeNull();
       });
     });
 
     it('preserves the develop/sandbox/scratch/trailblaze middle segment', () => {
-      // Live regression: a real dev-edition org reported
-      // INVALID_SESSION_ID 401s on Flow Health Check because the API host
-      // was being built without the `.develop.` middle segment.
       expect(mySalesforceHostname('myorg.develop.lightning.force.com')).toBe(
         'myorg.develop.my.salesforce.com',
       );
@@ -146,8 +136,6 @@ describe('extension/lib/hostname', () => {
 
 describe('orgDisplayName', () => {
   it('drops the suffix that every org shares', () => {
-    // The real host from the side-panel bug report: 50 characters, wrapped over
-    // four lines of a 200px column.
     expect(orgDisplayName('wise-goat-4iv2wx-dev-ed.trailblaze.lightning.force.com')).toBe(
       'wise-goat-4iv2wx-dev-ed.trailblaze',
     );
@@ -166,8 +154,6 @@ describe('orgDisplayName', () => {
   });
 
   it('prefers the longest matching suffix (no stray `.my` left behind)', () => {
-    // `.salesforce.com` also matches — sorting longest-first is what stops this
-    // returning "acme.my".
     expect(orgDisplayName('acme.my.salesforce.com')).not.toContain('.my');
   });
 

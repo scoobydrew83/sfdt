@@ -19,8 +19,6 @@ import {
 const b64 = (obj) => Buffer.from(JSON.stringify(obj), 'utf8').toString('base64');
 const sfOk = (obj) => ({ stdout: JSON.stringify(obj) });
 
-// One representative ApexGuru report entry (shape from the org-side service:
-// type + value + a properties[] array of { name, value } pairs).
 const SAMPLE_REPORT = [
   {
     type: 'BestPractice',
@@ -56,7 +54,6 @@ describe('checkApexGuruAccess', () => {
     execa.mockResolvedValueOnce(sfOk({ status: 'Success' }));
     const r = await checkApexGuruAccess('dev');
     expect(r).toEqual({ available: true, reason: null });
-    // validate endpoint hit through `sf api request rest`
     const argv = execa.mock.calls[0][1];
     expect(argv.slice(0, 3)).toEqual(['api', 'request', 'rest']);
     expect(argv[3]).toContain('/apexguru/validate');
@@ -107,15 +104,14 @@ describe('analyzeApexClass', () => {
   it('submits the class, polls until success, and returns findings', async () => {
     const file = await writeCls('Svc.cls');
     execa
-      .mockResolvedValueOnce(sfOk({ requestId: 'req-1', status: 'new' })) // POST request
-      .mockResolvedValueOnce(sfOk({ status: 'new' })) // poll 1
-      .mockResolvedValueOnce(sfOk({ status: 'success', report: b64(SAMPLE_REPORT) })); // poll 2
+      .mockResolvedValueOnce(sfOk({ requestId: 'req-1', status: 'new' }))
+      .mockResolvedValueOnce(sfOk({ status: 'new' }))
+      .mockResolvedValueOnce(sfOk({ status: 'success', report: b64(SAMPLE_REPORT) }));
 
     const findings = await analyzeApexClass('dev', file, { pollIntervalMs: 0 });
     expect(findings).toHaveLength(2);
     expect(findings[0].file).toBe(file);
 
-    // The submit call carries the class content as base64 in a JSON --body.
     const submitArgv = execa.mock.calls[0][1];
     expect(submitArgv).toContain('--method');
     expect(submitArgv).toContain('POST');
@@ -140,7 +136,7 @@ describe('analyzeApexClass', () => {
   it('throws when polling exceeds the timeout', async () => {
     const file = await writeCls('Svc.cls');
     execa.mockResolvedValueOnce(sfOk({ requestId: 'req-1' }));
-    execa.mockResolvedValue(sfOk({ status: 'new' })); // every poll stays pending
+    execa.mockResolvedValue(sfOk({ status: 'new' }));
     await expect(
       analyzeApexClass('dev', file, { pollIntervalMs: 0, pollTimeoutMs: 0 }),
     ).rejects.toThrow(/timed out/);
@@ -197,9 +193,9 @@ describe('runApexGuruCheck', () => {
   it('returns ok on a clean analysis', async () => {
     const file = await writeCls('Svc.cls');
     execa
-      .mockResolvedValueOnce(sfOk({ status: 'Success' })) // validate
-      .mockResolvedValueOnce(sfOk({ requestId: 'req-1' })) // submit
-      .mockResolvedValueOnce(sfOk({ status: 'success', report: b64([]) })); // poll
+      .mockResolvedValueOnce(sfOk({ status: 'Success' }))
+      .mockResolvedValueOnce(sfOk({ requestId: 'req-1' }))
+      .mockResolvedValueOnce(sfOk({ status: 'success', report: b64([]) }));
     const r = await runApexGuruCheck('dev', config(), { files: [file], pollIntervalMs: 0 });
     expect(r.status).toBe('ok');
     expect(r.findings).toEqual([]);
@@ -221,9 +217,9 @@ describe('runApexGuruCheck', () => {
   it('degrades to warn (never error) when every per-class analysis fails', async () => {
     const file = await writeCls('Svc.cls');
     execa
-      .mockResolvedValueOnce(sfOk({ status: 'Success' })) // validate
-      .mockResolvedValueOnce(sfOk({ requestId: 'req-1' })) // submit
-      .mockResolvedValueOnce(sfOk({ status: 'failed' })); // poll fails
+      .mockResolvedValueOnce(sfOk({ status: 'Success' }))
+      .mockResolvedValueOnce(sfOk({ requestId: 'req-1' }))
+      .mockResolvedValueOnce(sfOk({ status: 'failed' }));
     const r = await runApexGuruCheck('dev', config(), { files: [file], pollIntervalMs: 0 });
     expect(r.status).toBe('warn');
     expect(r.summary).toContain('could not be completed');
@@ -233,19 +229,16 @@ describe('runApexGuruCheck', () => {
   it('caps the analysis at maxClasses, largest classes first', async () => {
     const a = await writeCls('A.cls', 'x'.repeat(100));
     const c = await writeCls('C.cls', 'x'.repeat(50));
-    execa.mockResolvedValueOnce(sfOk({ status: 'Success' })); // validate
-    // one submit + one poll for the single selected class
+    execa.mockResolvedValueOnce(sfOk({ status: 'Success' }));
     execa.mockResolvedValueOnce(sfOk({ requestId: 'req-1' }));
     execa.mockResolvedValueOnce(sfOk({ status: 'success', report: b64([]) }));
     const r = await runApexGuruCheck('dev', config(), { files: [a, c], maxClasses: 1, pollIntervalMs: 0 });
     expect(r.status).toBe('ok');
-    // validate + submit + poll = 3 calls; the second class was never submitted
     expect(execa).toHaveBeenCalledTimes(3);
   });
 
   it('never surfaces an error status, even on unexpected failures', async () => {
     execa.mockResolvedValueOnce(sfOk({ status: 'Success' }));
-    // Force an unexpected throw inside the discovery path.
     const r = await runApexGuruCheck('dev', { _projectRoot: null, defaultSourcePath: null }, { files: null });
     expect(['ok', 'warn', 'skipped']).toContain(r.status);
     expect(r.status).not.toBe('error');
@@ -266,7 +259,6 @@ describe('persistApexGuruSnapshot', () => {
     };
     const latest = await persistApexGuruSnapshot({ logDir, _projectRoot: tmpDir }, result);
     expect(latest).toBe(path.join(logDir, 'apexguru-latest.json'));
-    // Raw on disk — no {status, result} stdout envelope.
     const onDisk = await fs.readJson(latest);
     expect(onDisk).toEqual(result);
     const archives = await fs.readdir(path.join(logDir, 'apexguru-results'));
@@ -286,5 +278,13 @@ describe('APEXGURU_DEFAULTS', () => {
   it('exposes the tunable defaults', () => {
     expect(APEXGURU_DEFAULTS.maxClasses).toBeGreaterThan(0);
     expect(APEXGURU_DEFAULTS.pollTimeoutMs).toBeGreaterThan(0);
+  });
+});
+
+describe('apexguru guards', () => {
+  it('an unexpected crash gives skipped, never error', async () => {
+    execa.mockResolvedValueOnce(sfOk({ status: 'Success' }));
+    const r = await runApexGuruCheck('dev', { apexGuru: { enabled: true } }, { files: { length: 1 } });
+    expect(r.status).toBe('skipped');
   });
 });

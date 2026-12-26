@@ -4,8 +4,7 @@ import { api, stream } from '../api.js';
 import { SnapshotRunCard } from './Docs.jsx';
 
 export default function MonitorPage() {
-  // Bump the key to remount HealthChecks after a run so it re-fetches the
-  // fresh snapshot written by the CLI.
+  // GUARD(test: gui/src/pages/SnapshotPages.test.jsx::page reads the new snapshot after a run): the page would keep showing the snapshot from before the run
   const [runSeq, setRunSeq] = useState(0);
 
   return (

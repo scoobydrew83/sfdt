@@ -22,8 +22,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ENTRYPOINT = path.resolve(__dirname, '..', '..', 'bin', 'sfdt.js');
 
-// An Apex class, with its namespace if it has one. The scripts split a list of
-// them at spaces, so a name with one would become a second word, or an option.
+// GUARD(test: test/lib/mcp-hardening.test.js::U154: a class name cannot smuggle a second word into the list the scripts split): a name with a space would become a second word or an option
 const APEX_CLASS = '^[A-Za-z]\\w*(\\.\\w+)*$';
 const AUTOMATION_TYPES = ['flow', 'validation-rule', 'duplicate-rule', 'workflow-rule', 'apex-trigger'];
 
@@ -39,12 +38,6 @@ class ToolOutcome {
   }
 }
 
-// Tool Use Examples (Anthropic advanced tool use): each in-scope tool — one with
-// 2+ inputSchema properties or any enum/array property — carries realistic example
-// invocations so agents get the parameter conventions the JSON schema alone can't
-// express. Single simple-parameter tools (preflight, drift, rollback, docs,
-// coverage, scan, flow_scan, get_parked_result) are intentionally left without
-// examples: the schema is self-evident and examples would add tokens for no gain.
 export const TOOLS = [
   {
     name: 'sfdt_preflight',
@@ -260,9 +253,6 @@ export const TOOLS = [
         org: { type: 'string', description: 'Salesforce org alias. Defaults to config defaultOrg.' },
         check: {
           type: 'string',
-          // Derived from the audit runner's CHECKS map — a new check is
-          // exposed here automatically (drift guarded by command-policy.test.js).
-          // `retirements` is the retirement radar (`sfdt audit retirements`).
           enum: ['all', ...AUDIT_CHECK_IDS, 'retirements'],
           description: 'Run a single named check, "retirements" for the retirement radar (dated Salesforce retirements with exposure and days left for the org and the repository CI config), or "all" (default).'
         },
@@ -288,8 +278,6 @@ export const TOOLS = [
         org: { type: 'string', description: 'Salesforce org alias. Defaults to config defaultOrg.' },
         check: {
           type: 'string',
-          // Derived from the monitor runner's CHECKS map; 'backup' is the
-          // separate full-metadata-backup path, not a CHECKS entry.
           enum: ['all', ...MONITOR_CHECK_IDS, 'backup'],
           description: 'Run a single named check, or "all" (default).'
         },
@@ -1098,9 +1086,6 @@ const CONFIRM_ORG_SCHEMA = {
   description: 'The alias of the org that is changed, after the person agreed. Needed when sfdt cannot confirm that the org is a sandbox and the client cannot ask the person itself; a client that can ask always does, whatever this says.',
 };
 
-// projectRoot is request routing metadata shared by every tool. It remains
-// optional for backward compatibility with servers launched from an initialized
-// project; neutral servers require it at call time.
 for (const tool of TOOLS) {
   tool.inputSchema.properties = {
     projectRoot: PROJECT_ROOT_SCHEMA,
@@ -1110,12 +1095,9 @@ for (const tool of TOOLS) {
   tool.annotations = toolAnnotations(tool.name);
 }
 
-// SEP-2549 cache metadata for tools/list: the list cannot change within a
-// process, so a client may keep it for the session. It is not one to share:
-// --toolsets and --read-only make it differ between servers.
+// GUARD(test: test/lib/mcp-hardening.test.js::U154: the tool list is not advertised as shareable: it depends on how the): the list differs between servers, so clients must not share it
 const TOOLS_LIST_CACHE = { ttlMs: 86_400_000, cacheScope: 'session' };
 
-// W3C Trace Context traceparent: version-traceid-parentid-flags, all lowercase hex.
 const TRACEPARENT_RE = /^[0-9a-f]{2}-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$/;
 const TRACESTATE_MAX_LENGTH = 512;
 
@@ -1188,13 +1170,8 @@ function smartDeployArgs(args, { validate = false } = {}) {
 export class SfdtMcpServer {
   #server;
   #config;
-  // The project this server was launched in, or null when it started neutral.
-  // Set once at startup — the difference between "scoped to a project" and
-  // "routes every call" is a property of how the server was launched, not of any
-  // individual request. See #assertRootAllowed.
+  // GUARD(test: test/lib/mcp-server.test.js::stays bound and refuses a foreign root when loadConfig throws at startup): a committed config that cannot be read must not lift the project limit
   #launchRoot = null;
-  // Per call: `config`, the abort `signal` of the request, and `confirm`, which
-  // lets a person agree to an org write.
   #call = new AsyncLocalStorage();
   #selection;
 
@@ -1206,22 +1183,11 @@ export class SfdtMcpServer {
   async start() {
     try {
       this.#config = await loadConfig();
-      // Stored as a PHYSICAL path so #assertRootAllowed compares realpath to realpath.
+      // GUARD(test: test/lib/mcp-server.test.js::compares the launch project by where it physically is): a launch path with a symlink would never match a resolved request
       this.#launchRoot = this.#config?._projectRoot
         ? await realpathOrSelf(path.resolve(this.#config._projectRoot))
         : null;
     } catch (err) {
-      // Neutral startup lets clients route each request with projectRoot while
-      // preserving legacy cwd-bound behavior when a default config is found.
-      //
-      // But "neutral" must mean "launched outside any project" — NOT "loadConfig() threw".
-      // loadConfig throws on the *content* of committed files (.sfdt/config.json,
-      // .sfdt/environments.json, sfdx-project.json), which arrive with whatever repo was
-      // cloned and which ARCHITECTURE.md classifies as untrusted input. Keying the binding
-      // decision off the throw let a hostile repo ship one malformed committed file and
-      // silently downgrade a project-bound server to unrestricted routing — the fix failing
-      // open in exactly the case it exists to close. So discovery is asked separately, and
-      // it does not care whether the project's files parse.
       this.#config = null;
       const discovered = findProjectRoot(process.cwd());
       this.#launchRoot = discovered ? await realpathOrSelf(discovered) : null;
@@ -1258,16 +1224,11 @@ export class SfdtMcpServer {
       const trace = extractTraceContext(request.params._meta);
       const traceSuffix = trace ? ` traceparent=${trace.traceparent}` : '';
 
-      // Log arg keys and size only — values can carry org aliases, file
-      // paths, and job IDs that must not land in audit logs. Key names are
-      // attacker-controlled, so neutralize characters (comma, brackets, CR/LF)
-      // that could forge the bracketed list or inject extra log lines.
+      // GUARD(test: test/lib/mcp-server.test.js::an argument name cannot forge a second log line): argument names are chosen by the caller and could forge log lines
       const argKeys = Object.keys(args ?? {}).map((k) => k.replace(/[^\w.-]/g, '_'));
       const argBytes = Buffer.byteLength(JSON.stringify(args ?? {}), 'utf8');
       console.error(`MCP Call: ${name} argKeys=[${argKeys.join(',')}] argBytes=${argBytes}${traceSuffix}`);
 
-      // Aborted when the client cancels the request, which it also does when it
-      // gives up waiting, and when the connection closes.
       const signal = extra?.signal;
       let failed = false;
       try {
@@ -1278,7 +1239,7 @@ export class SfdtMcpServer {
         const { projectRoot, ...checked } = checkToolArguments(tool, args, { writes: !tool.annotations.readOnlyHint });
         const config = await this.#resolveCallConfig(projectRoot);
         let toolArgs = checked;
-        // Without confirmExecution the handler refuses; nothing is looked up before.
+        // GUARD(test: test/command-policy.test.js::refuses without confirmExecution, and runs nothing): the org is only looked up for a call that may run
         const target = toolArgs.confirmExecution
           ? await orgWriteTarget(name, toolArgs, { config, logDir: config.logDir ?? path.join(config._projectRoot, 'logs') })
           : null;
@@ -1293,8 +1254,7 @@ export class SfdtMcpServer {
         const processed = await this.#call.run({ config, confirm, signal }, async () => {
           const result = await this.#executeTool(name, toolArgs);
           const outcome = result instanceof ToolOutcome ? result : new ToolOutcome(result, false);
-          // Automatically check if results exceed context budgets and park them.
-          // Parking a failure does not make it a success.
+          // GUARD(test: test/lib/mcp-hardening.test.js::is an error that keeps the exit code and the data): a parked failure must still read as a failure
           return new ToolOutcome(await parkIfNeeded(outcome.payload, config), outcome.isError);
         }).then(({ payload, isError }) => {
           failed = isError;
@@ -1368,15 +1328,9 @@ export class SfdtMcpServer {
    * is what a multi-project server is.
    */
   async #assertRootAllowed(requested) {
-    // PHYSICAL paths, not lexical ones. `path.resolve` does not follow symlinks but
-    // `loadConfig`'s discovery (fs.pathExistsSync) does, so a symlink committed inside the
-    // launch project — `hostile-repo/escape -> /` — produced a request that was lexically
-    // contained and physically somewhere else entirely. Both asserts passed and the server
-    // served the *other* checkout's authenticated org. Same defect class as the GUI symlink
-    // reads; the guard has to compare what the filesystem will actually open.
+    // GUARD(test: test/lib/mcp-server.test.js::compares the launch project by where it physically is): a committed symlink could lead to another project and its org
     const resolved = await realpathOrSelf(path.resolve(requested));
 
-    // Explicit allowlist wins wherever it is set.
     const allowed = await Promise.all(
       (process.env.SFDT_MCP_PROJECT_ROOTS ?? '')
         .split(path.delimiter)
@@ -1392,15 +1346,9 @@ export class SfdtMcpServer {
       );
     }
 
-    // Neutral server: routing each call is the whole point. Unrestricted.
     if (!this.#launchRoot) return;
 
-    // Containment, not identity. loadConfig() walks UP to the nearest ancestor holding
-    // sfdx-project.json + .sfdt/, so "/proj/force-app/main/default" has always resolved to
-    // "/proj" and served it. Comparing identity against the walked-up root refused those —
-    // naming the very same project — and the refusal message steers the user toward
-    // SFDT_MCP_PROJECT_ROOTS, i.e. toward switching the guard off to fix what reads as a bug.
-    // The path.sep terminator is what keeps a sibling like "/proj-evil" out.
+    // GUARD(test: test/lib/mcp-server.test.js::still refuses a sibling that merely shares the root as a prefix): a subfolder names the same project; a sibling with the same prefix does not
     if (resolved === this.#launchRoot || resolved.startsWith(this.#launchRoot + path.sep)) return;
     throw new Error(
       `projectRoot "${requested}" is outside this server's project (${this.#launchRoot}). ` +
@@ -1417,12 +1365,7 @@ export class SfdtMcpServer {
       }
       await this.#assertRootAllowed(projectRoot);
       const cfg = await loadConfig(projectRoot);
-      // Check the project that will actually be SERVED, not just the string that was asked
-      // for. loadConfig walks up to the nearest ancestor holding sfdx-project.json + .sfdt/,
-      // so the two can name different projects: in a monorepo where /work is initialized and
-      // /work/projA is only a package directory, asking for /work/projA serves /work — whose
-      // config and authenticated org were never allowlisted. Re-asserting on the resolved
-      // root closes the gap between what was checked and what was opened.
+      // GUARD(test: test/lib/mcp-server.test.js::checks the project that is served, not only the path that was asked for): config loading walks up, so another project may be served than was allowed
       if (cfg?._projectRoot) await this.#assertRootAllowed(cfg._projectRoot);
       return cfg;
     }
@@ -1435,7 +1378,6 @@ export class SfdtMcpServer {
     const projectRoot = config._projectRoot;
     const logDir = config.logDir ?? path.join(projectRoot, 'logs');
 
-    // Handle standard tool calls
     switch (name) {
       case 'sfdt_preflight': {
         const cmdArgs = ['preflight', '--json'];
@@ -1491,9 +1433,7 @@ export class SfdtMcpServer {
         return this.#runJson(name, cmdArgs);
       }
       case 'sfdt_events_publish': {
-        // The SDK does NOT validate a tool's inputSchema, and checkToolArguments
-        // leaves a missing confirmExecution to the handler, which can say what the
-        // tool would do. This check is the only thing that enforces it.
+        // GUARD(test: test/command-policy.test.js::refuses without confirmExecution, and runs nothing): nothing else enforces the confirmation; the SDK does not validate inputs
         if (!args.confirmExecution) {
           throw new Error('Publishing an event fires every real subscriber — flows, triggers, and any external system on the channel. Pass confirmExecution: true to proceed.');
         }
@@ -1517,8 +1457,7 @@ export class SfdtMcpServer {
         return this.#runJson(name, cmdArgs);
       }
       case 'sfdt_packages_note': {
-        // Writes .sfdt/packages.json, a COMMITTED repo file. See the note on
-        // sfdt_events_publish: the schema's `required` is not enforced by the SDK.
+        // GUARD(test: test/command-policy.test.js::refuses without confirmExecution, and runs nothing): nothing else enforces the confirmation; this writes a committed file
         if (!args.confirmExecution) {
           throw new Error('Annotating a package writes .sfdt/packages.json, a committed repo file. Pass confirmExecution: true to proceed.');
         }
@@ -1568,7 +1507,7 @@ export class SfdtMcpServer {
         if (args.dryRun) cmdArgs.push('--dry-run');
         if (await this.#confirmed()) cmdArgs.push('--production');
         if (args.org) cmdArgs.push('--org', args.org);
-        // `--` LAST: everything after it is a positional, whatever it looks like.
+        // GUARD(test: test/lib/mcp-server.test.js::passes valid fields AFTER a `--` terminator so nothing later can be read as an): a field name that starts with a dash would be read as an option
         cmdArgs.push('--', ...fields);
         return this.#runJson(name, cmdArgs);
       }
@@ -1601,9 +1540,7 @@ export class SfdtMcpServer {
         if (!args.confirmExecution) {
           throw new Error('Undoing a change writes to the org. Pass confirmExecution: true to proceed.');
         }
-        // `--yes` because confirmExecution above IS the confirmation at this
-        // layer, exactly as sfdt_automation_set does it — without it the CLI
-        // refuses, since --json is a non-interactive context.
+        // GUARD(test: test/lib/mcp-hardening.test.js::a confirmed sfdt_ledger_undo passes --yes, without which the CLI refuses): with --json the CLI refuses to run without --yes
         const cmdArgs = ['ledger', 'undo', args.id, '--json', '--yes'];
         if (await this.#confirmed()) cmdArgs.push('--production');
         return this.#runJson(name, cmdArgs);
@@ -1628,8 +1565,7 @@ export class SfdtMcpServer {
         if (args.version) cliArgs.push(String(args.version));
         if (args.package) cliArgs.push('--package', args.package);
         if (args.name) cliArgs.push('--name', args.name);
-        // Without a terminal the CLI wants to be told what to do in git. A commit
-        // and a tag are made only when the call asks for them; nothing is pushed.
+        // GUARD(test: test/lib/mcp-hardening.test.js::U159: %s returns the whole CLI envelope): a commit and a tag are made only when the call asks
         if (args.tag && !args.commit) {
           throw new Error('tag: true needs commit: true, because the tag names the release commit.');
         }
@@ -1710,9 +1646,7 @@ export class SfdtMcpServer {
       }
 
       case 'sfdt_data_export': {
-        // The set name becomes a positional argv element before the child's
-        // dataSetDir() ever sees it, so a flag-shaped value would be parsed by
-        // Commander rather than rejected. Validate at the argv boundary too.
+        // GUARD(test: test/lib/mcp-server.test.js::rejects a traversing data-set name for): the set name becomes a path and an argument
         assertSetName(args.set);
         const cliArgs = ['data', 'export', args.set, '--json'];
         if (args.org) cliArgs.push('--org', args.org);
@@ -1723,9 +1657,7 @@ export class SfdtMcpServer {
         if (!args.confirmExecution) {
           throw new Error('Importing a data set writes records to the org. Pass confirmExecution: true to proceed.');
         }
-        // The set name becomes a positional argv element before the child's
-        // dataSetDir() ever sees it, so a flag-shaped value would be parsed by
-        // Commander rather than rejected. Validate at the argv boundary too.
+        // GUARD(test: test/lib/mcp-server.test.js::still refuses a set name that is a path or a flag): the set name becomes a path and an argument
         assertSetName(args.set);
         const cliArgs = ['data', 'import', args.set, '--json'];
         if (args.org) cliArgs.push('--org', args.org);
@@ -1736,11 +1668,7 @@ export class SfdtMcpServer {
         if (!args.confirmExecution) {
           throw new Error('Loading a data set writes records to the org. Pass confirmExecution: true to proceed.');
         }
-        // `--yes` because confirmExecution above IS the confirmation at this
-        // layer; --json is non-interactive, so the CLI would otherwise refuse.
-        // The set name becomes a positional argv element before the child's
-        // dataSetDir() ever sees it, so a flag-shaped value would be parsed by
-        // Commander rather than rejected. Validate at the argv boundary too.
+        // GUARD(test: test/lib/mcp-server.test.js::still refuses a set name that is a path or a flag): the set name becomes a path and an argument; --yes repeats the confirmation
         assertSetName(args.set);
         const cliArgs = ['data', 'load', args.set, '--json', '--yes'];
         if (await this.#confirmed()) cliArgs.push('--production');
@@ -1754,9 +1682,7 @@ export class SfdtMcpServer {
         if (!args.confirmExecution) {
           throw new Error('Deleting a data set is destructive. Pass confirmExecution: true to proceed.');
         }
-        // The set name becomes a positional argv element before the child's
-        // dataSetDir() ever sees it, so a flag-shaped value would be parsed by
-        // Commander rather than rejected. Validate at the argv boundary too.
+        // GUARD(test: test/lib/mcp-server.test.js::still refuses a set name that is a path or a flag): the set name becomes a path and an argument
         assertSetName(args.set);
         const cliArgs = ['data', 'delete', args.set, '--yes', '--json'];
         if (await this.#confirmed()) cliArgs.push('--production');
@@ -1803,9 +1729,7 @@ export class SfdtMcpServer {
         if (!args.file && !args.apexCode) {
           throw new Error('Provide "file" (a path in the project) or "apexCode" (inline Apex).');
         }
-        // `sf` opens this file, not us — so O_NOFOLLOW is unavailable and physical containment
-        // has to be proven before the path is handed over. A committed symlink otherwise had
-        // its target uploaded to the org as anonymous Apex. (PR #353 review)
+        // GUARD(test: test/lib/mcp-server.test.js::rejects an absolute file for sfdt_apex_run despite confirmExecution): sf opens the file itself, so a symlink must be refused before
         let apexFile = args.file ? await resolveForExternalRead(projectRoot, args.file, 'file') : null;
         let tmpDir = null;
         if (!apexFile) {
@@ -1816,7 +1740,8 @@ export class SfdtMcpServer {
         try {
           const cliArgs = ['apex', 'run', '--file', apexFile, '--json'];
           if (args.org) cliArgs.push('--org', args.org);
-          return await this.#runJson(name, cliArgs); // awaited: the file is removed below
+          // GUARD(test: test/lib/mcp-hardening.test.js::U158, U159: the file with the code is there when the command runs, also after a): without await the file is deleted before sf reads it
+          return await this.#runJson(name, cliArgs);
         } finally {
           if (tmpDir) await fs.remove(tmpDir).catch(() => {});
         }
@@ -1895,7 +1820,6 @@ export class SfdtMcpServer {
       }
 
       case 'sfdt_quality': {
-        // Removed input: it wrote test classes into the project, and this tool only reads.
         if (args.generateStubs) {
           throw new Error(
             'The generateStubs input of sfdt_quality was removed; nothing was run and no stubs were written. ' +
@@ -1911,7 +1835,7 @@ export class SfdtMcpServer {
         const latestPath = path.join(logDir, args.apexGuru ? 'apexguru-latest.json' : 'quality-latest.json');
         if (exitCode === 0 && await fs.pathExists(latestPath)) {
           const latest = await fs.readJson(latestPath);
-          // The plan is only in the output, as is the reason when there is none.
+          // GUARD(test: test/lib/mcp-server.test.js::returns the fix plan, which is only in the output of the CLI): the fix plan is only in the output
           return args.fixPlan ? { ...latest, output: stdout } : latest;
         }
         return new ToolOutcome({ exitCode, stdout, stderr }, exitCode !== 0);
@@ -1989,16 +1913,7 @@ export class SfdtMcpServer {
       case 'sfdt_validate': {
         if (args.smart) return this.#runEnvelope(smartDeployArgs(args, { validate: true }));
 
-        // A real validation: `sfdt deploy` with SFDT_DRY_RUN=true makes
-        // deployment-assistant.sh run `sf project deploy validate` (check-only,
-        // nothing is deployed) and returns the validation job id. The CLI's own
-        // --dry-run flag is NOT used: it only prints the plan and exits 0, so
-        // nothing was validated and no job id came back. Preflight is skipped,
-        // as it was before (a dry-run preflight printed its plan and checked
-        // nothing); run sfdt_preflight for it.
-        // SFDT_DEPLOY_SOURCE_DIR and SFDT_VALIDATION_JOB_ID are per-run inputs this
-        // tool never takes: blank them so a value exported where the server runs
-        // cannot switch the script to a source-directory deploy or a quick deploy.
+        // GUARD(test: test/lib/mcp-validate.test.js::U002: a source directory or job id exported where the server runs cannot turn): exported values must not turn the validation into another deploy
         const env = {
           SFDT_NON_INTERACTIVE: 'true',
           SFDT_TARGET_ORG: args.targetOrg,
@@ -2030,8 +1945,7 @@ export class SfdtMcpServer {
           SFDT_NON_INTERACTIVE: 'true',
           SFDT_TARGET_ORG: args.targetOrg,
           SFDT_DRY_RUN: 'false',
-          // An exported source directory or job id (inputs this tool does not take)
-          // must not redirect the run.
+          // GUARD(test: test/lib/mcp-hardening.test.js::U159: a quick deploy or deploy cannot be redirected by variables exported where): exported values must not redirect the deploy
           SFDT_DEPLOY_SOURCE_DIR: '',
           SFDT_VALIDATION_JOB_ID: '',
         };
@@ -2069,15 +1983,14 @@ export class SfdtMcpServer {
         const cmdArgs = ['rollback', '--json'];
         if (args.org) cmdArgs.push('--org', args.org);
         if (args.manifest) cmdArgs.push('--manifest', args.manifest);
-        // The person agreed to args.org; the CLI asks for the alias once more. (For a
-        // confirmed sandbox it does not, unless its own lookup says otherwise.)
+        // GUARD(test: test/lib/mcp-hardening.test.js::passes the agreed org to the CLI as its confirmation): the CLI asks for the org alias again
         if (await this.#confirmed()) cmdArgs.push('--confirm-org', args.org);
         else if (args.confirmOrg) cmdArgs.push('--confirm-org', args.confirmOrg);
         return this.#runJson(name, cmdArgs);
       }
 
       case 'sfdt_audit': {
-        // --index lives on `audit all`, so it overrides a single-check request.
+        // GUARD(test: test/lib/mcp-server.test.js::sfdt_audit index:true runs audit all --index even when a single check is named): --index exists only on audit all
         const check = !args.index && args.check && args.check !== 'all' ? args.check : 'all';
         const cmdArgs = ['audit', check, '--json'];
         if (args.index === true) cmdArgs.push('--index');
@@ -2101,13 +2014,7 @@ export class SfdtMcpServer {
       }
 
       case 'sfdt_retrofit': {
-        // Gating only `execute` left the repo-mutating half open: without it,
-        // retrofit.js still runs parallelRetrieve and then `git add` + `git
-        // commit`, overwriting the working checkout with org metadata and
-        // landing a commit. command-policy.js marks that same capability
-        // mutating for the sibling `pull`. The schema-level declaration
-        // satisfied the contract lint while the handler let it through
-        // (golden principle #7).
+        // GUARD(test: test/command-policy.test.js::refuses without confirmExecution, and runs nothing): retrofit commits to the checkout even without execute
         if (!args.confirmExecution) {
           throw new Error(
             args.execute
@@ -2157,7 +2064,6 @@ export class SfdtMcpServer {
     try {
       envelope = JSON.parse(stdout);
     } catch {
-      // handled below
     }
     if (!envelope || typeof envelope !== 'object' || !('status' in envelope)) {
       const status = exitCode || 1;
@@ -2210,15 +2116,13 @@ export class SfdtMcpServer {
   }
 
   async #runCliCommand(args, envOverrides = {}) {
-    // Every command passes here, so no org write runs before the person agreed,
-    // and none is asked about that its handler refuses for another reason.
+    // GUARD(test: test/lib/mcp-hardening.test.js::asks the person through the client, naming the org, and runs nothing before the): no org write may run before the person agreed
     await this.#confirmed();
     const { config, signal } = this.#call.getStore();
     assertNotCancelled(signal);
     const projectRoot = config._projectRoot;
 
-    // Explicitly run with stdout/stderr captured (never inherit)
-    // so we do not corrupt standard stdio channels of the parent MCP process.
+    // GUARD(test: test/lib/mcp-start-e2e.test.js::is asked, and the deploy runs after the person typed the alias): output of the child on stdout would corrupt the MCP protocol
     const result = await execa('node', [ENTRYPOINT, ...args], {
       cwd: projectRoot,
       env: {

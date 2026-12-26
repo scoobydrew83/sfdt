@@ -4,7 +4,6 @@ import AgentTestPage from './AgentTest.jsx';
 import { api } from '../api.js';
 
 vi.mock('../api.js', () => ({ api: { orgs: vi.fn() } }));
-// Stand-in that shows what the page would run, so the test reads the request.
 vi.mock('../components/CommandRunner.jsx', () => ({
   default: ({ label, extraParams }) => (
     <div data-testid="runner" data-params={JSON.stringify(extraParams)}>{label}</div>

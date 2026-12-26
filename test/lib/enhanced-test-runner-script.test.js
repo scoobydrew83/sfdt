@@ -44,7 +44,6 @@ cat "$SF_REPLY"
 exit "\${SF_EXIT:-0}"
 `;
 
-// Each test runs bash and a fake sf in child processes; allow for a loaded machine.
 suite('enhanced-test-runner.sh and the test level', { timeout: 30_000 }, () => {
   let dir;
   let bin;

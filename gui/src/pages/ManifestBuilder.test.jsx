@@ -1,4 +1,4 @@
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent, act } from '@testing-library/react';
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 import ManifestBuilderPage from './ManifestBuilder.jsx';
 import { api } from '../api.js';
@@ -48,7 +48,6 @@ describe('ManifestBuilderPage', () => {
 
     fireEvent.click((await screen.findByText('Alpha')).closest('label').querySelector('input'));
 
-    // Preview is debounced, then rendered by the server (single-writer rule)
     await waitFor(() => expect(api.renderManifest).toHaveBeenCalledWith({
       items: [{ type: 'ApexClass', member: 'Alpha' }],
       mode: 'additive',
@@ -96,10 +95,8 @@ describe('ManifestBuilderPage', () => {
     render(<ManifestBuilderPage />);
     fireEvent.click(await screen.findByRole('button', { name: 'Local' }));
     await waitFor(() => expect(api.manifestTypes).toHaveBeenCalled());
-    // Neither was in the page's hard-coded list.
     expect(await screen.findByText('CompactLayout')).toBeInTheDocument();
     expect(screen.getByText('UIBundle')).toBeInTheDocument();
-    // In the old hard-coded list, but not in this project's source: not offered.
     expect(screen.queryByText('Dashboard')).not.toBeInTheDocument();
   });
 
@@ -109,6 +106,18 @@ describe('ManifestBuilderPage', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Local' }));
     expect(await screen.findByText(/registry unavailable/)).toBeInTheDocument();
     expect(screen.queryByText('ApexClass')).not.toBeInTheDocument();
+  });
+
+  it('a late answer for the org does not replace the list of the local source', async () => {
+    let answer;
+    api.discoverOrgTypes.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    render(<ManifestBuilderPage />);
+    await waitFor(() => expect(api.discoverOrgTypes).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole('button', { name: 'Local' }));
+    await screen.findByText('UIBundle');
+    await act(async () => answer({ types: ['OnlyInOrg'] }));
+    expect(screen.queryByText('OnlyInOrg')).toBeNull();
+    expect(screen.getByText('UIBundle')).toBeInTheDocument();
   });
 
   it('persists selections per org in localStorage', async () => {

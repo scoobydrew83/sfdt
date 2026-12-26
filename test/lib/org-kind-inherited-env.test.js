@@ -42,8 +42,6 @@ const PACKAGE_XML = `<?xml version="1.0" encoding="UTF-8"?>
 </Package>
 `;
 
-// Every call is logged with each argument in brackets. `data query` answers what
-// the test set up, after FAKE_QUERY_DELAY seconds when that is set.
 const FAKE_SF = `#!/bin/bash
 { for a in "$@"; do printf '[%s]' "$a"; done; echo; } >> "$SF_LOG"
 case "$1 $2" in
@@ -62,9 +60,6 @@ esac
 exit 0
 `;
 
-// What a process that ran the helper before would leave behind for "target", and what
-// someone who wants the guard gone would export. Bash takes a function from a variable
-// named BASH_FUNC_<name>%%.
 const kept = (org) => `sandbox\t-\t${org}\n`;
 const INHERITED = (org) => ({
   _SFDT_ORG_KIND_KEPT: kept(org),
@@ -123,8 +118,7 @@ suite('sandbox or production: nothing inherited from the environment decides', (
     fs.mkdirSync(bin);
     fs.mkdirSync(path.join(dir, 'home'));
     fs.writeFileSync(path.join(bin, 'sf'), FAKE_SF, { mode: 0o755 });
-    // A project with a release manifest and two deployed ones, as a repository with
-    // nothing uncommitted. git runs in the temporary project and nowhere else.
+    // GUARD(adr: 0038): git must never commit in this repository or in a real project
     fs.mkdirSync(path.join(dir, '.sfdt'));
     fs.mkdirSync(path.join(dir, 'manifest', 'release', 'deployed'), { recursive: true });
     fs.writeFileSync(path.join(dir, 'manifest', 'release', 'rl-1.0.0-package.xml'), PACKAGE_XML);
@@ -158,8 +152,6 @@ suite('sandbox or production: nothing inherited from the environment decides', (
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
-  // ── The helper ───────────────────────────────────────────────────────────
-
   it('I130: a kept answer that came in with the environment is not believed: the org is asked and says production', () => {
     const res = ask({ _SFDT_ORG_KIND_KEPT: kept('target') });
     expect(res.stdout.trim()).toBe('production||1');
@@ -186,8 +178,6 @@ suite('sandbox or production: nothing inherited from the environment decides', (
     expect(queries()).toHaveLength(1);
   });
 
-  // ── The scripts ──────────────────────────────────────────────────────────
-
   const scriptEnv = (extra) =>
     env({
       SFDT_NON_INTERACTIVE: 'true',
@@ -213,8 +203,6 @@ suite('sandbox or production: nothing inherited from the environment decides', (
   });
 
   it('I130: the deploy script in its menu, with everything exported: production warning, no "Skip Tests", tests on the deploy', () => {
-    // Full Deployment (2), manifest 1, "Skip tagging" (3), the org typed by hand; 5 would be
-    // "Skip Tests" in a sandbox and is no entry here, so the menu asks again and gets 2; then "y".
     const res = spawnSync('bash', [DEPLOY], {
       cwd: dir,
       encoding: 'utf8',
@@ -251,8 +239,6 @@ suite('sandbox or production: nothing inherited from the environment decides', (
     expect(queries()).toHaveLength(1);
     expect(deploys()).toEqual([]);
   });
-
-  // ── The CLI ──────────────────────────────────────────────────────────────
 
   const sfdt = (args, extra = {}) => {
     const res = spawnSync(process.execPath, [SFDT, ...args], {

@@ -4,8 +4,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { checkVersionMatch } from '../scripts/check-version-match.js';
 
-// The guard reads two JSON files and compares their `version`. Tests exercise
-// the core against temp files so no real build is required.
 describe('check-version-match (P0-7 packaging guard)', () => {
   let dir: string;
   let pkgPath: string;
@@ -33,13 +31,11 @@ describe('check-version-match (P0-7 packaging guard)', () => {
     expect(() => checkVersionMatch({ pkgPath, manifestPath })).toThrow(
       /0\.6\.0.*0\.5\.0|0\.5\.0.*0\.6\.0/,
     );
-    // The manifest path is named so the failure is actionable.
     expect(() => checkVersionMatch({ pkgPath, manifestPath })).toThrow(manifestPath);
   });
 
   it('throws a clear error when the built manifest is missing', () => {
     writeFileSync(pkgPath, JSON.stringify({ version: '0.7.0' }));
-    // manifestPath intentionally not written
     expect(() => checkVersionMatch({ pkgPath, manifestPath })).toThrow(/built manifest not found/);
   });
 

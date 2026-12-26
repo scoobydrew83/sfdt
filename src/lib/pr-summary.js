@@ -46,13 +46,10 @@ export function stickyMarker(key) {
   return `<!-- sfdt-pr-comment:${k} -->`;
 }
 
-// A relative logDir is under the project root, the rule the test runner
-// (run from the root) and the other readers of logs/ follow, so the summary
-// does not depend on the directory the command is run from.
 const logDirOf = resolveLogDir;
 
 const pct = (n) => (n === null || n === undefined || Number.isNaN(Number(n)) ? 'n/a' : `${Math.round(Number(n) * 10) / 10}%`);
-// Backslashes first, so a trailing `\` can't turn the `\|` that follows into a column break.
+// GUARD(test: test/lib/pr-summary.test.js::CodeQL #143: a backslash in a cell cannot escape the column pipe): a backslash at the end would undo the escaped column break
 const cell = (s) => String(s ?? '').replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\s+/g, ' ').slice(0, 200);
 
 /** Save the raw record a summary renders from. Best-effort: never throws. */
@@ -113,8 +110,6 @@ export function renderDeploySummary(r) {
 
 /** Pull counts, coverage and failures out of one saved test-results file. */
 function parseApexRun(raw) {
-  // sf apex run test --json: { status, result: { summary, tests } }; also the
-  // bare result, and the structured envelope writeLog produces.
   if (raw?.schemaVersion === '1' && raw.type === 'test-run') {
     const d = raw.data ?? {};
     return {
@@ -165,8 +160,7 @@ function combineRuns(parsed, files) {
     passed: runs.reduce((n, r) => n + (r.passed ?? 0), 0),
     failed: runs.reduce((n, r) => n + (r.failed ?? 0), 0),
     skipped: runs.reduce((n, r) => n + (r.skipped ?? 0), 0),
-    // Each batch reports coverage of its own classes only, so the run's
-    // coverage is known only for a single batch; org-wide is the same in all.
+    // GUARD(test: test/lib/pr-summary.test.js::gives no run coverage for several batches, because each covers its own classes): each batch measures only its own classes
     testRunCoverage: files.length === 1 ? last('testRunCoverage') : null,
     orgWideCoverage: last('orgWideCoverage'),
     failures: runs.flatMap((r) => r.failures ?? []),
@@ -195,7 +189,6 @@ export async function readLatestApexRun(config, { since } = {}) {
     try {
       mtime = (await fs.stat(path.join(dir, f))).mtimeMs;
     } catch {
-      // keep 0
     }
     const { key, sfdtRun, order } = runKey(f);
     const g = groups.get(key) ?? { key, sfdtRun, mtime: 0, files: [] };
@@ -203,7 +196,6 @@ export async function readLatestApexRun(config, { since } = {}) {
     g.mtime = Math.max(g.mtime, mtime);
     groups.set(key, g);
   }
-  // `since` (ms): only a run `sfdt test` wrote at or after that moment, or null.
   const wanted = [...groups.values()].filter((g) => since === undefined || (g.sfdtRun && g.mtime >= since));
   const ordered = wanted.sort((a, b) => b.mtime - a.mtime || b.key.localeCompare(a.key));
   for (const g of ordered) {
@@ -217,8 +209,7 @@ export async function readLatestApexRun(config, { since } = {}) {
         }
       }),
     );
-    // A run sfdt test wrote is reported even when a file of it is unreadable:
-    // falling back to an older run would hide the failure.
+    // GUARD(test: test/lib/pr-summary.test.js::U057: a batch result of the newest run that cannot be read is reported, and the): falling back to an older run would hide the failure
     if (g.sfdtRun) return combineRuns(parsed, files);
     if (parsed[0]) return parsed[0];
   }

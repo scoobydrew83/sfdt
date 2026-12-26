@@ -1,16 +1,3 @@
-// Field Impact Analysis (P4-4) — "what writes this field?".
-//
-// Three layers are covered here:
-//   1. lib/field-impact.ts   — the pure viewmodel, including the inferred vs
-//                              confirmed labelling that AC-2 turns on.
-//   2. features/field-impact.ts — query construction + the rendered surface
-//                              (badges, legend, scope notes, open links, a11y).
-//   3. the two AC-1 entry points — Schema Browser and Show API Names.
-//
-// The Flow parsing itself is flow-core's (`packages/flow-core/test/field-writes.test.ts`);
-// what is asserted here is that the extension consumes it and never re-labels an
-// inferred hit as confirmed.
-
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import {
   buildFieldImpactVM,
@@ -51,8 +38,6 @@ beforeEach(() => {
   _resetDescribeCachesForTests();
 });
 
-// --- Fixture flow metadata (Tooling `Flow.Metadata` shape) -----------------
-
 const writesIndustry = {
   label: 'Account Stamp',
   start: { object: 'Account', triggerType: 'RecordBeforeSave', recordTriggerType: 'Create' },
@@ -89,10 +74,6 @@ const writesIndustryUnbound = {
     },
   ],
 };
-
-// ---------------------------------------------------------------------------
-// 1. Pure viewmodel
-// ---------------------------------------------------------------------------
 
 function vmFor(overrides: Partial<FieldImpactInput> = {}) {
   return buildFieldImpactVM({
@@ -141,10 +122,6 @@ describe('lib/field-impact — viewmodel', () => {
   });
 
   describe('broad-scan candidates cannot be attributed on a name collision', () => {
-    // A flow that writes `Industry__c` into an UNTYPED wrapper variable. On the
-    // dependency-narrowed path this is a real lead (something already told us
-    // the flow references the field). On a broad scan it is nothing but a name
-    // match, and reporting it would attribute another object's field to ours.
     const collision = {
       versionId: '301xx7',
       apiName: 'Unrelated_Writer',
@@ -281,10 +258,6 @@ describe('lib/field-impact — viewmodel', () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// 2. Feature: queries + rendering
-// ---------------------------------------------------------------------------
-
 describe('features/field-impact — query construction', () => {
   it('resolves a custom field by developer name and entity, quote-escaped', () => {
     const q = customFieldIdQuery("O'Brien__c", 'Region__c');
@@ -304,9 +277,6 @@ describe('features/field-impact — query construction', () => {
     );
   });
 
-  // Regression: `Flow WHERE Status = 'Active'` returned nothing against orgs
-  // that plainly had active flows, and the panel reported "a broad scan of the 0
-  // most recently modified active flow(s)" as though that were a result.
   it('enumerates flows the way every other flow feature does, not by Flow.Status', () => {
     expect(recentActiveFlowsQuery()).not.toContain("Status = 'Active'");
     expect(recentActiveFlowsQuery()).toContain('ActiveVersionId');
@@ -316,10 +286,6 @@ describe('features/field-impact — query construction', () => {
     expect(flowMetadataQuery('301xx1')).toContain("WHERE Id = '301xx1' LIMIT 1");
   });
 
-  // Regression: `TableEnumOrId` is a column on WorkflowRule, NOT on
-  // WorkflowFieldUpdate. Asking for it made Salesforce reject the request, and
-  // the per-row "fallback" built its SOQL from the same builder — so it failed
-  // identically and field updates were never covered on any org.
   it('never asks WorkflowFieldUpdate for TableEnumOrId', () => {
     expect(workflowFieldUpdateListQuery()).not.toContain('TableEnumOrId');
     expect(workflowFieldUpdateDetailQuery('04Yxx1')).not.toContain('TableEnumOrId');
@@ -345,7 +311,6 @@ describe('features/field-impact — query construction', () => {
 
   it('caps the Apex search per RETURNING object, not just at the statement end', () => {
     const sosl = apexSearchSosl('Industry__c')!;
-    // A trailing LIMIT alone is not a reliable total across two returned types.
     expect(sosl).toContain('ApexClass(Id, Name LIMIT 25)');
     expect(sosl).toContain('ApexTrigger(Id, Name LIMIT 25)');
     expect(sosl.endsWith('LIMIT 25')).toBe(true);
@@ -434,7 +399,6 @@ describe('features/field-impact — rendered surface', () => {
     const badges = [...document.querySelectorAll('td span')]
       .map((el) => el.textContent)
       .filter((t) => t === 'confirmed' || t === 'inferred');
-    // Flow (confirmed) + workflow field update (confirmed) + Apex (inferred).
     expect(badges).toEqual(['confirmed', 'confirmed', 'inferred']);
   });
 
@@ -465,8 +429,6 @@ describe('features/field-impact — rendered surface', () => {
     expect(headers.length).toBe(5);
     for (const th of headers) {
       expect(th.getAttribute('scope')).toBe('col');
-      // A `scope="col"` header with neither text nor an accessible name is an
-      // unnamed column (CONVENTIONS item 10).
       const name = (th.textContent ?? '').trim() || th.getAttribute('aria-label');
       expect(name).toBeTruthy();
     }
@@ -487,21 +449,16 @@ describe('features/field-impact — rendered surface', () => {
     }
   });
 
-  // N1: named for what it asserts. A read-only flow is EXCLUDED from the result
-  // set — the other two sources still report, so the count drops from 3 to 2.
   it('excludes a read-only flow from the results rather than listing it', async () => {
     const feature = createFieldImpactFeature({ win: fakeWin(), api: stubApi({ flowWrites: false }) });
     await feature.openFor('Account', 'Industry__c');
     await tick();
     expect(document.querySelector('[role="status"]')!.textContent).toContain('2 source(s)');
-    // Only the workflow field update remains; no Flow row.
     expect(document.body.textContent).not.toContain('Account Stamp');
   });
 
   it('says plainly when a STANDARD field forced a partial flow scan', async () => {
     const feature = createFieldImpactFeature({ win: fakeWin(), api: stubApi() });
-    // A standard field has no CustomField row, so there is no dependency edge to
-    // narrow with — the fallback scan must announce itself rather than look complete.
     await feature.openFor('Account', 'Industry');
     await tick();
 
@@ -567,7 +524,6 @@ describe('features/field-impact — rendered surface', () => {
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     expect(document.querySelector('[role="status"]')).toBeNull();
 
-    // A second Escape after close must not throw (listener was removed).
     expect(() =>
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })),
     ).not.toThrow();
@@ -610,10 +566,6 @@ describe('features/field-impact — rendered surface', () => {
 });
 
 describe('features/field-impact — broad-scan precision (standard fields)', () => {
-  // A standard field name (`Status`) is the worst case: every org has flows
-  // writing SOME object's Status. Two flows come back from the broad sweep —
-  // one genuinely writes Case.Status, the other writes `Status` into an untyped
-  // Apex wrapper and has nothing to do with Case.
   const writesCaseStatus = {
     label: 'Case Triage',
     start: { object: 'Case', triggerType: 'RecordBeforeSave', recordTriggerType: 'Create' },
@@ -694,10 +646,6 @@ describe('features/field-impact — broad-scan precision (standard fields)', () 
     expect(queries.some((q: string) => q.includes('FROM FlowDefinition'))).toBe(true);
   });
 
-  // An empty fallback is not "a scan that found nothing" — nothing was scanned.
-  // The old wording ("a broad scan of the 0 most recently modified active
-  // flow(s)") read like a cap bug and buried the fact that Flow coverage was
-  // ZERO, so a "nothing writes this field" verdict looked scanned-for.
   it('says NO flow was examined when the fallback list comes back empty', async () => {
     const api = {
       apiVersion: 'v62.0',
@@ -714,9 +662,6 @@ describe('features/field-impact — broad-scan precision (standard fields)', () 
     expect(note).toContain('that query returned no active flow versions, so NO flow was examined');
     expect(note).toContain('says nothing about whether a flow writes Case.Status');
     expect(note).not.toContain('broad scan of the 0');
-    // The precision rule describes how scanned flows are adjudicated. With none
-    // scanned there is nothing for it to describe, and printing it implies a
-    // scan happened.
     expect(note).not.toContain('a flow is only reported when its metadata binds');
   });
 
@@ -740,27 +685,14 @@ describe('features/field-impact — broad-scan precision (standard fields)', () 
     await feature.openFor('Case', 'Status');
     await tick();
     const note = document.querySelector('[role="note"]')!.textContent!;
-    // Breadth (was already disclosed) …
     expect(note).toContain('not every flow in the org');
-    // … and precision: what the strict rule skips, and why.
     expect(note).toContain('only reported when its metadata binds the write to Case');
     expect(note).toContain('SKIPPED rather than guessed at');
     expect(note).toContain('are therefore missing from these results');
   });
 });
 
-// ---------------------------------------------------------------------------
-// The empty result is the dangerous one. A strict broad scan that just DROPPED
-// a real writer renders no table at all, so the only thing left is the
-// `role="status" aria-live="polite"` summary — the one region a screen reader
-// announces, and the one a hurried user reads. The Scan-scope panel sits
-// OUTSIDE the live region, so an unqualified "Nothing found" here is the
-// "asks, sees nothing, edits the field, breaks a flow" path.
-// ---------------------------------------------------------------------------
 describe('features/field-impact — the empty result carries its own caveat', () => {
-  // The org's one recently-modified flow DOES write Status, through a reference
-  // the parser cannot bind to an object. Strict adjudication drops it, and the
-  // user is left with zero rows.
   const writesStatusUnbindably = {
     label: 'Order Wrapper Builder',
     variables: [{ name: 'wrapper', dataType: 'Apex', apexClass: 'OrderWrapper' }],
@@ -819,22 +751,16 @@ describe('features/field-impact — the empty result carries its own caveat', ()
     await tick();
 
     const summary = document.querySelector('[role="status"]')!;
-    // It is the live region that must carry the qualifier — the note panel is
-    // never announced.
     expect(summary.getAttribute('aria-live')).toBe('polite');
     const text = summary.textContent!;
     expect(text).toContain('in the scanned set');
     expect(text).toContain('partial scan');
     expect(text).toContain('see Scan scope');
-    // The unqualified sentence must NOT be what gets announced.
     expect(text).not.toBe('Nothing found that writes Case.Status.');
     expect(text).not.toMatch(/writes Case\.Status\.$/);
   });
 
   it('still renders the Scan scope note when there are zero rows', async () => {
-    // buildNotes() sits OUTSIDE the `counts.total > 0` guard on purpose; an
-    // empty result is exactly when the caveats matter most. Pinned so a later
-    // refactor cannot quietly move it inside.
     const feature = createFieldImpactFeature({ win: fakeWin(), api: emptyResultApi() });
     await feature.openFor('Case', 'Status');
     await tick();
@@ -864,11 +790,6 @@ describe('features/field-impact — the empty result carries its own caveat', ()
   });
 });
 
-// ---------------------------------------------------------------------------
-// B2 — a refused query is a failed query, not a finding about the org. It also
-// silently switches adjudication to the strict rule, so misattributing it is
-// two wrongs compounding into one confident false story.
-// ---------------------------------------------------------------------------
 describe('features/field-impact — a refused query is never reported as a finding', () => {
   function refusedApi(which: 'customField' | 'dependency'): SalesforceApiClient {
     const toolingQuery = vi.fn(async (soql: string) => {
@@ -906,10 +827,7 @@ describe('features/field-impact — a refused query is never reported as a findi
     await feature.openFor('Account', 'Industry__c');
     await tick();
     const note = document.querySelector('[role="note"]')!.textContent!;
-    // Case-insensitive: the panel must not assert the absence of an edge in ANY
-    // casing when the query that would have found one never ran.
     expect(note.toLowerCase()).not.toContain('dependency edge for');
-    // …and the strictness is attributed to the real cause instead.
     expect(note).toContain('Because the lookup above failed');
     expect(note).toContain('could not be narrowed');
   });
@@ -923,13 +841,8 @@ describe('features/field-impact — a refused query is never reported as a findi
     expect(note.toLowerCase()).not.toContain('dependency edge for');
   });
 
-  // N8: only ONE of the four reasons for falling back is a measurement. The
-  // note must say which one applies rather than reaching for the strongest
-  // phrasing, and "no dependency edge" is only earned when the query ran.
   it('says "No dependency edge was found" only when the query actually RAN and was empty', async () => {
     const toolingQuery = vi.fn(async (soql: string) => {
-      // Custom field, CustomField row exists, dependency query returns nothing:
-      // the one case where the absence of an edge was genuinely measured.
       if (soql.includes('FROM CustomField')) return { records: [{ Id: '00Nxx1' }], size: 1, done: true };
       return { records: [], size: 0, done: true };
     });
@@ -959,7 +872,6 @@ describe('features/field-impact — a refused query is never reported as a findi
     expect(note).toContain('Account.Industry is a standard field');
     expect(note).toContain('no CustomField record for a dependency edge to point at');
     expect(note.toLowerCase()).not.toContain('no dependency edge was found');
-    // …and the claim is honest because the query genuinely was short-circuited.
     const queries = (api.toolingQuery as ReturnType<typeof vi.fn>).mock.calls.map((c) => c[0]);
     expect(queries.some((q: string) => q.includes('FROM CustomField'))).toBe(false);
   });
@@ -983,14 +895,6 @@ describe('features/field-impact — a refused query is never reported as a findi
   });
 });
 
-// ---------------------------------------------------------------------------
-// B3 — an un-analysable candidate must not assert a reference nobody
-// established. On the broad scan the flow is in the set only for being recently
-// modified, so with no metadata there is no evidence of ANYTHING: a row there
-// would contradict the note printed above it and, by making counts.total === 1,
-// silently disable the empty-state hedge on the exact path that needs it.
-// Both ways the metadata can go missing are covered on both paths.
-// ---------------------------------------------------------------------------
 describe('features/field-impact — an unreadable flow never implies a reference', () => {
   const UNRELATED = 'Unrelated Opportunity Flow';
 
@@ -1034,11 +938,6 @@ describe('features/field-impact — an unreadable flow never implies a reference
     } as unknown as SalesforceApiClient;
   }
 
-  // S4: a THIRD way to end up with nothing to analyse — the metadata query
-  // succeeds and returns no row at all (version deleted between the two
-  // queries, or a dangling dependency edge). It used to `continue`, dropping
-  // the candidate without counting it, so the note described a candidate the
-  // result set did not contain. It must behave exactly like the other two.
   describe('a metadata query that returns NO ROW is treated like any other unreadable flow', () => {
     function noRowApi(custom: boolean): SalesforceApiClient {
       const toolingQuery = vi.fn(async (soql: string) => {
@@ -1053,7 +952,6 @@ describe('features/field-impact — an unreadable flow never implies a reference
         if (soql.includes('FROM FlowDefinition')) {
           return { records: [{ ActiveVersionId: '301qqq' }], size: 1, done: true };
         }
-        // The candidate exists as an id, but the version row is gone.
         if (soql.includes('FROM Flow WHERE Id')) return { records: [], size: 0, done: true };
         return { records: [], size: 0, done: true };
       });
@@ -1078,15 +976,12 @@ describe('features/field-impact — an unreadable flow never implies a reference
     });
 
     it('keeps the dependency-path note truthful by actually listing the lead', async () => {
-      // The note promises these are "listed as an inferred lead rather than
-      // dropped". Dropping it here is what made the note contradict the result.
       const feature = createFieldImpactFeature({ win: fakeWin(), api: noRowApi(true) });
       await feature.openFor('Account', 'Industry__c');
       await tick();
       const note = document.querySelector('[role="note"]')!.textContent!;
       expect(note).toContain('1 flow(s) linked to Account.Industry__c could not be read');
       expect(note).toContain('inferred lead rather than dropped');
-      // …and the promise holds: the lead is really there.
       expect(document.querySelectorAll('tbody tr').length).toBe(1);
       expect(document.querySelector('[role="status"]')!.textContent).toContain('1 source(s)');
     });
@@ -1104,9 +999,6 @@ describe('features/field-impact — an unreadable flow never implies a reference
       });
 
       it('keeps the empty-state hedge instead of announcing a confident count', async () => {
-        // The regression this guards: a single unreadable flow made
-        // counts.total === 1, so the run took the populated branch and
-        // announced "1 source(s)" — defeating the hedge entirely.
         const feature = createFieldImpactFeature({ win: fakeWin(), api: unreadableApi(mode, false) });
         await feature.openFor('Account', 'Status');
         await tick();
@@ -1131,9 +1023,7 @@ describe('features/field-impact — an unreadable flow never implies a reference
         await feature.openFor('Account', 'Status');
         await tick();
         const note = document.querySelector('[role="note"]')!.textContent!;
-        // The promise is printed…
         expect(note).toContain('only reported when its metadata binds the write to Account');
-        // …and nothing is reported that would contradict it.
         expect(document.querySelectorAll('tbody tr').length).toBe(0);
       });
     });
@@ -1159,9 +1049,6 @@ describe('features/field-impact — an unreadable flow never implies a reference
   }
 });
 
-// ---------------------------------------------------------------------------
-// B1's user-facing half + the symmetric disclosure the lenient path was missing.
-// ---------------------------------------------------------------------------
 describe('features/field-impact — the parser states its OWN bound', () => {
   it('names the constructs it does not model whenever a flow was parsed', async () => {
     const feature = createFieldImpactFeature({ win: fakeWin(), api: stubApi() });
@@ -1198,9 +1085,6 @@ describe('features/field-impact — the parser states its OWN bound', () => {
   });
 
   it('discloses the LENIENT rule too, so the two paths are comparable', async () => {
-    // Disclosing only the strict side is what makes the asymmetry confusing:
-    // the same flow can be an inferred lead for a custom field and dropped for a
-    // standard one, with nothing telling the user the rule changed.
     const feature = createFieldImpactFeature({ win: fakeWin(), api: stubApi() });
     await feature.openFor('Account', 'Industry__c');
     await tick();
@@ -1211,13 +1095,6 @@ describe('features/field-impact — the parser states its OWN bound', () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// S1 — unreadable workflow `Metadata` turns a field update on the object into an
-// inferred row against whatever field was asked about. That noise needs a stated
-// cause. The list is ORG-WIDE (no object filter is possible), so the same
-// section pins down what happens to rows that cannot be tied to an object at
-// all — they must not land in this field's results.
-// ---------------------------------------------------------------------------
 describe('features/field-impact — unreadable workflow metadata explains itself', () => {
   /**
    * @param detail  per-Id behaviour: 'no-metadata' (FullName only), 'unbound'
@@ -1273,9 +1150,6 @@ describe('features/field-impact — unreadable workflow metadata explains itself
     expect(note).toContain('not evidence they write this field');
   });
 
-  // The list is org-wide, so an update with no FullName may belong to ANY
-  // object. Rendering it would drop every unreadable field update in the org
-  // into this field's results.
   it('drops updates whose object could not be bound, and says so instead', async () => {
     const feature = createFieldImpactFeature({ win: fakeWin(), api: workflowApi('unbound') });
     await feature.openFor('Account', 'Industry');
@@ -1295,10 +1169,6 @@ describe('features/field-impact — unreadable workflow metadata explains itself
     expect(note).toContain('carried no FullName');
   });
 
-  // Regression: the old code queried a `TableEnumOrId` column that does not
-  // exist on WorkflowFieldUpdate, then "fell back" to a second query built from
-  // the same builder — which failed identically while the panel claimed each
-  // update had been read individually.
   it('reports a failed list as a failed query, never as "nothing updates this"', async () => {
     const feature = createFieldImpactFeature({
       win: fakeWin(),
@@ -1316,9 +1186,6 @@ describe('features/field-impact — unreadable workflow metadata explains itself
 
 describe('features/field-impact — the Apex cap is a real bound', () => {
   function manyApexHitsApi(count: number): SalesforceApiClient {
-    // SOSL applies a statement-trailing LIMIT per returned sObject type, so two
-    // RETURNING types can hand back 2x the cap. The client-side truncation is
-    // what makes APEX_HIT_CAP mean what its name says.
     const searchRecords = Array.from({ length: count }, (_, i) => ({
       Id: `01p${String(i).padStart(12, '0')}`,
       Name: `AccountService${String(i).padStart(3, '0')}`,
@@ -1352,8 +1219,6 @@ describe('features/field-impact — the Apex cap is a real bound', () => {
     expect(note).toContain('RETURNED 50 classes/triggers');
     expect(note).toContain('the first 25');
     expect(note).toContain('More may exist');
-    // The count is measured AFTER the server-side per-object LIMITs, so it is
-    // min(actual, 50) — never assert it as the number of matches (N5).
     expect(note).not.toContain('matched 50');
     expect(note).toContain('not the true number of matches');
   });
@@ -1373,18 +1238,12 @@ describe('features/field-impact — the Apex cap is a real bound', () => {
     const rows = [...document.querySelectorAll('tbody tr')];
     const names = rows.map((tr) => tr.querySelectorAll('td')[2]!.textContent);
     const types = rows.map((tr) => tr.querySelectorAll('td')[1]!.textContent);
-    // 25 ApexClass + 25 ApexTrigger came back; sorting by type then name means
-    // the retained window is exactly the classes, in name order.
     expect(new Set(types)).toEqual(new Set(['Apex Class']));
     expect(names[0]).toBe('AccountService000');
     expect(names[names.length - 1]).toBe('AccountService048');
     expect(names).toEqual([...names].sort());
   });
 });
-
-// ---------------------------------------------------------------------------
-// 3. AC-1 entry points
-// ---------------------------------------------------------------------------
 
 describe('field impact entry points (AC-1)', () => {
   const accountDescribe = {

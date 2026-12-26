@@ -31,8 +31,7 @@ export function isValidLevel(level) {
 }
 
 function permissionFlags(level) {
-  // Edit implies read: a parent that can write a field can necessarily see it,
-  // and Salesforce rejects `PermissionsEdit` without `PermissionsRead`.
+  // GUARD(test: test/lib/permissions-write-runner.test.js::PATCHes an existing row): Salesforce refuses edit without read
   return {
     PermissionsRead: level === 'read' || level === 'edit',
     PermissionsEdit: level === 'edit',
@@ -41,9 +40,7 @@ function permissionFlags(level) {
 
 /** Resolve a permission set by label, refusing profiles with the reason. */
 export async function resolveParent(orgAlias, label) {
-  // flow-core's escapeSoql, not a local one: it escapes the BACKSLASH before the
-  // quote, so a value ending in `\` cannot escape its own closing delimiter and
-  // break out of the literal. Four other call sites in this repo already use it.
+  // GUARD(test: test/lib/permissions-write-runner.test.js::escapes the BACKSLASH as well as the quote, so a label cannot break out of the): a backslash at the end would break out of the quoted value
   const escaped = escapeSoql(String(label));
   const rows = await query(
     orgAlias,
@@ -142,9 +139,7 @@ export async function applyPermissionChange(config, orgAlias, { parent, fields, 
   const resolved = await resolveParent(orgAlias, parent);
   const dir = logDir ?? config.logDir ?? path.join(config._projectRoot, 'logs');
 
-  // Read every current grant BEFORE anything is written, so the recorded
-  // before-state is a coherent snapshot rather than a mix of pre- and
-  // post-change readings.
+  // GUARD(test: test/lib/permissions-write-runner.test.js::reports a PARTIAL application honestly and points at the undo): every old value must be read before the first write
   const planned = [];
   for (const qualified of fields) {
     const { object, field } = splitField(qualified);
@@ -188,9 +183,7 @@ export async function applyPermissionChange(config, orgAlias, { parent, fields, 
     await recordOutcome(dir, entry.id, { status: 'applied' });
     return { outcome: 'applied', parent: resolved.label, planned, applied, ledgerId: entry.id };
   } catch (err) {
-    // Partial application is the honest outcome, and the ledger's before-state
-    // still covers every field in the batch — so undo puts back the ones that
-    // did change and no-ops the rest.
+    // GUARD(test: test/lib/permissions-write-runner.test.js::reports a PARTIAL application honestly and points at the undo): a half applied change must stay undoable
     await recordOutcome(dir, entry.id, {
       status: 'failed',
       error: `${restErrorMessage(err)} (${applied.length} of ${changes.length} applied before the failure)`,
@@ -221,8 +214,6 @@ export async function applyDriftFix(config, orgAlias, object, { dryRun = false, 
     return { outcome: 'no-op', object, applied: [], skipped: drift.rows.length, notes: drift.notes };
   }
 
-  // One call per parent, so each parent's changes are one ledger entry and one
-  // undo.
   const byParent = new Map();
   for (const row of missing) {
     const list = byParent.get(row.parent) ?? [];
@@ -232,8 +223,7 @@ export async function applyDriftFix(config, orgAlias, object, { dryRun = false, 
 
   const results = [];
   for (const [parent, rows] of byParent) {
-    // The repo may declare `read` for one field and `edit` for another, so
-    // grouping by level keeps each batch a single intended state.
+    // GUARD(test: test/lib/permissions-write-runner.test.js::groups by level so each batch is one intended state): the repo may grant read for one field and edit for another
     const byLevel = new Map();
     for (const row of rows) {
       const list = byLevel.get(row.repo) ?? [];
@@ -318,10 +308,6 @@ export async function assignPermissionSet(config, orgAlias, { parent, user, dryR
   return { outcome: 'applied', ...summary, ledgerId: entry.id };
 }
 
-// --------------------------------------------------------------------------
-// Reversal
-// --------------------------------------------------------------------------
-
 async function reversePermissions(before, entry, ctx) {
   const org = ctx.org ?? entry.org;
   if (!org) throw new Error('Cannot undo a permission change without knowing which org it was made in.');
@@ -332,8 +318,7 @@ async function reversePermissions(before, entry, ctx) {
   for (const { field, level } of before.fields ?? []) {
     const { object, field: name } = splitField(field);
     const current = await currentFieldPermission(org, before.parentId, object, name);
-    // Idempotent: a field already back at its recorded level is a no-op, so a
-    // partially-applied change undoes cleanly.
+    // GUARD(test: test/lib/permissions-write-runner.test.js::is idempotent — a field already back at its recorded level is a no-op): undoing a half applied change must skip the untouched fields
     if ((current?.level ?? 'none') === level) {
       restored.push({ field, level, action: 'no-op' });
       continue;

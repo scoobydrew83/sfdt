@@ -1,8 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { Command } from 'commander';
 
-// `apex run` falls back to stdin when --file is absent; pin isTTY and restore
-// it so the mutation can't leak into other test files sharing the worker.
 const ORIGINAL_IS_TTY = process.stdin.isTTY;
 afterEach(() => {
   process.stdin.isTTY = ORIGINAL_IS_TTY;
@@ -167,5 +165,18 @@ describe('apex run', () => {
     expect(errSpy.mock.calls.map((c) => String(c[0])).join('\n')).toContain('System.NullPointerException');
     expect(process.exitCode).toBe(1);
     errSpy.mockRestore();
+  });
+});
+
+describe('apex guards', () => {
+  it('logs watch --json prints no log bodies', async () => {
+    watchLogs.mockImplementation(async (_org, { onLog }) => {
+      onLog({ meta: { id: 'L1' }, body: 'BODY' });
+      return { org: 'dev', watchedMs: 1, newLogs: 1, logs: [] };
+    });
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    await runJson(['apex', 'logs', 'watch', '--json']);
+    expect(log).not.toHaveBeenCalled();
+    log.mockRestore();
   });
 });

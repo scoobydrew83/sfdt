@@ -41,14 +41,12 @@ export async function buildSourceInventory(absDir, { projectRoot } = {}) {
   const forceIgnore = createForceIgnore(root);
   const kept = files.filter((f) => !isUnitTestPath(f) && !forceIgnore.denies(f));
 
-  // The few files that keep their members inside them are read; nothing else is.
   const contents = {};
   for (const file of kept) {
     if (!holdsInFileMembers(file)) continue;
     try {
       contents[file] = await fs.readFile(path.join(root, file), 'utf-8');
     } catch {
-      // Unreadable: the file still counts as its own member.
     }
   }
 

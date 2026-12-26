@@ -61,7 +61,7 @@ export class TtlCache<V> {
       this.#entries.delete(key);
       return undefined;
     }
-    // Refresh recency so the bound evicts genuinely cold entries.
+    // GUARD(test: packages/trailhead-client/test/cache.test.ts::evicts the coldest entry past maxEntries): the entry bound must evict cold entries, not old ones
     this.#entries.delete(key);
     this.#entries.set(key, entry);
     return entry.value;

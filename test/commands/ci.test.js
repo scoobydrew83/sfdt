@@ -33,7 +33,6 @@ describe('generateCi', () => {
     expect(r.content).toContain("cron: '15 3 * * 1'");
     expect(r.content).toContain('--org devhub');
     expect(r.content).toContain("node-version: '22'");
-    // GitHub ${{ secrets.X }} expressions must survive interpolation untouched.
     expect(r.content).toContain('${{ secrets.SFDX_AUTH_URL }}');
     expect(r.content).not.toMatch(/\{\{(cron|org|nodeVersion|deltaBase)\}\}/);
   });
@@ -74,19 +73,6 @@ describe('generateCi', () => {
 });
 
 describe('generateCi — back-compat with pre-partials output', () => {
-  // The golden fixtures capture the rendered output (org golden-org, comment
-  // lines stripped) from before the auth/quality partial refactor. The
-  // guarantee is that **every original line survives, in order** — templates
-  // may gain steps, they may never silently lose one.
-  //
-  // Monitor was asserted byte-identical until the scheduled `audit all` step
-  // was added, which is a deliberate feature, not drift. Byte-equality would
-  // have made every future addition look like a regression while catching
-  // nothing that the line-survival check below does not; deploy has always
-  // been held to the weaker-but-truer form for exactly that reason.
-  //
-  // The goldens were captured with the sfdx-url auth steps, which was the
-  // default then; JWT is the default now (U068), so they render sfdx-url explicitly.
   it.each(PROVIDERS)('%s monitor keeps every golden line, in order', async (provider) => {
     const golden = (await fs.readFile(path.join(GOLDEN_DIR, `${provider}-monitor.yml`), 'utf-8'))
       .split('\n')
@@ -342,8 +328,6 @@ describe('generateCi — agent-test type', () => {
   });
 
   it('G11: the GitHub pipeline keeps waiting runs in the queue instead of cancelling them', async () => {
-    // By default GitHub cancels the pending run of a concurrency group when a new one arrives.
-    // `queue: max` keeps up to 100 waiting; GitHub refuses it with `cancel-in-progress: true`.
     const gh = yaml.load((await generateCi({ provider: 'github', ...agentOpts })).content);
     expect(gh.concurrency).toEqual({ group: 'sfdt-agent-test-uat', queue: 'max', 'cancel-in-progress': false });
   });
@@ -393,7 +377,6 @@ describe('generateCi — JWT default and the auth URL rotation warning', () => {
       expect(r.auth).toBe('sfdx-url');
       expect(r.warnings.join('\n')).toMatch(/Refresh Token Rotation/);
       expect(r.warnings.join('\n')).toMatch(/--auth jwt/);
-      // The generated file carries the warning too: it outlives the terminal session.
       expect(r.content).toMatch(/^#.*Refresh Token Rotation/m);
     },
   );
@@ -433,14 +416,11 @@ describe('generateCi — JWT default and the auth URL rotation warning', () => {
 });
 
 describe('generateCi — scratch signup through an External Client App Dev Hub', () => {
-  // Salesforce's workaround for signup error C-1016, verbatim from the installed
-  // CLI's own message (@salesforce/core scratchOrgErrorCodes, action.C-1016).
   const WORKAROUND = {
     SF_SCRATCH_SIGNUP_CONNECTED_APP: 'PlatformCLI',
     SF_SCRATCH_SIGNUP_CALLBACK_URL: 'http://localhost:1717/OauthRedirect',
   };
 
-  // Uncomment exactly the lines the template tells the user to uncomment.
   const uncomment = (content) =>
     content.replace(/^(\s*)# (env:$|(?:- export SF_SCRATCH_SIGNUP_|\s+SF_SCRATCH_SIGNUP_).*$)/gm, '$1$2');
 
@@ -451,7 +431,6 @@ describe('generateCi — scratch signup through an External Client App Dev Hub',
       expect(r.content).toMatch(/External Client App/);
       expect(r.content).toMatch(/C-1016/);
       for (const [name, value] of Object.entries(WORKAROUND)) {
-        // Present, but only as a comment: a Dev Hub on a connected app must not get it.
         expect(r.content).toMatch(new RegExp(`^\\s*#.*${name}.*${value.replace(/[/.]/g, '\\$&')}`, 'm'));
         expect(stripComments(r.content)).not.toContain(name);
       }
@@ -487,9 +466,7 @@ describe('generateCi — runtimes for the quality step in container jobs', () =>
     const quality = lines.findIndex((l) => /quality \|\| true/.test(l));
     expect(install, 'no Java/Python install line').toBeGreaterThan(-1);
     expect(install).toBeLessThan(quality);
-    // An install failure must not block the validation that follows.
     expect(lines[install]).toMatch(/\|\| echo /);
-    // The line must stay one shell string, not turn into a YAML mapping.
     const doc = yaml.load(r.content);
     const script = provider === 'gitlab'
       ? doc['sfdt-smart-deploy'].script
@@ -512,17 +489,14 @@ describe('generateCi — official Code Analyzer action (github)', () => {
     const doc = yaml.load(r.content);
     const official = findStep(doc, 'forcedotcom/run-code-analyzer@v2');
     expect(official, 'official action step').toBeTruthy();
-    // PR review needs a token with pull-requests: write.
     expect(official.with['github-token']).toBe('${{ github.token }}');
     expect(official.with['run-arguments']).toMatch(/--output-file/);
     expect(official['continue-on-error']).toBe(true);
     expect(doc.permissions['pull-requests']).toBe('write');
-    // The plugin is installed first; the action does not install it.
     const steps = doc.jobs.validate.steps;
     const install = steps.findIndex((s) => /sf plugins install code-analyzer/.test(s.run || ''));
     expect(install).toBeGreaterThan(-1);
     expect(install).toBeLessThan(steps.indexOf(official));
-    // The custom SARIF upload stays.
     expect(findStep(doc, 'github/codeql-action/upload-sarif@v3')).toBeTruthy();
     expect(doc.permissions['security-events']).toBe('write');
   });
@@ -540,8 +514,6 @@ describe('generateCi — official Code Analyzer action (github)', () => {
 });
 
 describe('generateCi — scratch snapshots and faster JWT login', () => {
-  // Flag definitions of the installed CLI's `sf org create scratch` (read from
-  // its manifest, see the fixture README), and what a snapshot refuses.
   const SCRATCH_CLI = fs.readJsonSync(path.resolve(__dirname, '..', 'fixtures', 'sf-2.161.16', 'org-create-scratch.json'));
 
   /** The argv of the generated `sf org create scratch` line, checked against the CLI's flags. */
@@ -565,7 +537,6 @@ describe('generateCi — scratch snapshots and faster JWT login', () => {
     for (const name of Object.keys(flags)) {
       for (const other of SCRATCH_CLI.flags[name].exclusive ?? []) expect(flags[other], `--${name} with --${other}`).toBeUndefined();
     }
-    // target-dev-hub is required but falls back to the default Dev Hub the login step sets.
     for (const [name, def] of Object.entries(SCRATCH_CLI.flags)) {
       if (def.required && name !== 'target-dev-hub') expect(flags[name], `--${name} is required`).toBeDefined();
     }
@@ -576,8 +547,6 @@ describe('generateCi — scratch snapshots and faster JWT login', () => {
     const r = await generateCi({ provider, type: 'scratch', org: 'devhub', snapshot: 'NightlyBase' });
     const flags = scratchArgv(r.content);
     expect(flags.snapshot).toBe('NightlyBase');
-    // A standard definition file sets edition and features, which the CLI
-    // refuses together with a snapshot; none is passed.
     expect(SCRATCH_CLI.snapshotUnsupportedDefinitionOptions).toEqual(expect.arrayContaining(['edition', 'features']));
     expect(flags['definition-file']).toBeUndefined();
     expect(flags).toMatchObject({ alias: 'sfdt-ci', 'duration-days': '1', 'set-default': true, wait: '20' });
@@ -677,7 +646,6 @@ describe('generateCi — evidence archive', () => {
     const t = await text(provider);
     expect(t.match(/audit archive --org prod --notify --json/g)).toHaveLength(1);
     expect(t).toContain('SFDX_CONSUMER_KEY');
-    // Nothing prints a stored day: the archive is personal data.
     expect(t).not.toMatch(/\bcat\b|set -x|tee /);
   });
 
@@ -698,7 +666,6 @@ describe('generateCi — evidence archive', () => {
     expect(at(/Restore/)).toBeLessThan(at(/Archive the evidence/));
     expect(steps[at(/Upload/)].if).toBe("always() && steps.restore.outcome == 'success'");
     expect(steps[at(/Upload/)].with['retention-days']).toBe(90);
-    // The same action pins as the other templates.
     const pins = (c) => new Set(c.match(/uses: actions\/\S+/g));
     const monitor = pins((await generateCi({ provider: 'github', type: 'monitor', org: 'prod' })).content);
     for (const p of pins((await generateCi({ provider: 'github', type: 'archive', org: 'prod' })).content)) expect(monitor).toContain(p);
@@ -713,7 +680,6 @@ describe('generateCi — evidence archive', () => {
   it('G06: azure takes the archive of the newest run that stored one, also a failed run', async () => {
     const { steps } = await doc('azure');
     const restore = steps.find((s) => s.task === 'DownloadPipelineArtifact@2');
-    // A run that stopped before it published has no tag, so it cannot make every later restore fail.
     const tag = steps.findIndex((s) => /build\.addbuildtag/.test(s.script ?? ''));
     expect(restore.inputs).toMatchObject({ buildVersionToDownload: 'latestFromBranch', allowFailedBuilds: true, allowPartiallySucceededBuilds: true, tags: 'sfdt-evidence-archive-prod' });
     expect(steps[tag].script).toBe(`echo "##vso[build.addbuildtag]${restore.inputs.tags}"`);
@@ -726,7 +692,6 @@ describe('generateCi — evidence archive', () => {
     const restore = steps.find((s) => s.task === 'DownloadPipelineArtifact@2');
     expect(restore.continueOnError).toBeUndefined();
     expect(restore.condition).toBe("and(succeeded(), ne(variables['SFDT_ARCHIVE_FIRST_RUN'], 'true'))");
-    // No step runs after a failure, so a failed restore publishes nothing.
     for (const s of steps) {
       expect(s.continueOnError).toBeUndefined();
       if (s !== restore) expect(s.condition).toBeUndefined();
@@ -823,7 +788,6 @@ describe('generateCi — evidence archive', () => {
         configured(logDir);
         await expect(generateCi({ ...args, provider }), logDir).rejects.toThrow(/`logDir`.*outside the project.*Set `logDir` to a folder inside the project/s);
       }
-      // loadConfig drops such a value (and warns) unless SFDT_ALLOW_UNSAFE_CONFIG=1: the pipeline may run with that set.
       configured(undefined, { _refusedSettings: ['logDir'] });
       await expect(generateCi({ ...args, provider })).rejects.toThrow(/`logDir`.*outside the project/s);
     });
@@ -935,7 +899,6 @@ describe('evidence archive — the restore and store steps, run with stand-ins',
     await fs.outputFile(path.join(dir, 'old', 'day.json'), '{}');
     spawnSync('tar', ['-czf', path.join(dir, 'stored.tar.gz'), '-C', path.join(dir, 'old'), '.']);
     await curl(200);
-    // The stand-in for `sfdt audit archive`: it sees the restored day and stores a new one in the same folder.
     await stub('npx', 'ls build/out/evidence-archive; echo {} > build/out/evidence-archive/new.json');
     r = bash(await bitbucket(), { SFDT_BITBUCKET_TOKEN: 'placeholder', BITBUCKET_REPO_FULL_NAME: 'w/r' });
     expect(r.status, r.stderr).toBe(0);
@@ -957,5 +920,54 @@ describe('evidence archive — the restore and store steps, run with stand-ins',
     expect(bad.status).toBe(1);
     expect(bad.stdout).not.toContain('ran');
     expect((await run(500, ''))).toMatchObject({ status: 0, stdout: expect.stringContaining('not kept from run to run') });
+  });
+});
+
+describe('ci guards', () => {
+  it('refuses .. inside a template path value', async () => {
+    await expect(
+      generateCi({ provider: 'github', type: 'scratch', definitionFile: 'config/../../evil.json' }),
+    ).rejects.toThrow(/"scratchDef" is not a file path/);
+  });
+
+  it('finds its templates when the CWD is outside the package', async () => {
+    const cwd = vi.spyOn(process, 'cwd').mockReturnValue(os.tmpdir());
+    vi.resetModules();
+    try {
+      const fresh = await import('../../src/commands/ci.js');
+      const r = await fresh.generateCi({ provider: 'github', type: 'monitor', org: 'dev' });
+      expect(r.content).toContain('--org dev');
+    } finally {
+      cwd.mockRestore();
+    }
+  });
+
+  it('writes a fragment under .sfdt/ci for providers with one user-owned CI file', async () => {
+    const write = vi.spyOn(fs, 'writeFile').mockResolvedValue(undefined);
+    const mkdir = vi.spyOn(fs, 'ensureDir').mockResolvedValue(undefined);
+    const out = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    try {
+      for (const provider of ['gitlab', 'azure', 'bitbucket']) {
+        await runCiInit({ provider, type: 'monitor', org: 'dev', force: true, json: true });
+      }
+      expect(write.mock.calls.map(([file]) => file)).toEqual(
+        ['gitlab', 'azure', 'bitbucket'].map((p) => path.join('.sfdt', 'ci', `${p}-monitor.yml`)),
+      );
+    } finally {
+      for (const spy of [write, mkdir, out]) spy.mockRestore();
+    }
+  });
+
+  it('--print puts warnings on stderr only', async () => {
+    const out = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    const err = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    try {
+      await runCiInit({ provider: 'github', type: 'deploy', auth: 'sfdx-url', org: 'dev', print: true });
+      expect(err.mock.calls.flat().join('')).toMatch(/^Warning: .*Refresh Token Rotation/m);
+      expect(out.mock.calls.flat().join('')).not.toMatch(/^Warning: /m);
+    } finally {
+      out.mockRestore();
+      err.mockRestore();
+    }
   });
 });

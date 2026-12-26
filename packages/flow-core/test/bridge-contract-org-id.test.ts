@@ -1,10 +1,3 @@
-// The browser org's id on the two mutating bridge kinds (deploy, rollback).
-//
-// The extension acts on whatever org the browser tab is signed in to; the
-// bridge acts on whatever org `sf` resolves for the project's target alias.
-// Nothing tied the two together, so a click in one org could change another.
-// The request now carries the browser org's id and the validator refuses a
-// deploy or rollback without one.
 import { describe, it, expect } from 'vitest';
 import {
   KNOWN_KINDS,
@@ -20,7 +13,6 @@ import {
   validateSfdtRequest,
 } from '../src/bridge-contract.js';
 
-// Placeholders in the shape of an org id, not real orgs.
 const ORG_18 = '00D000000000001AAA';
 const ORG_15 = '00D000000000001';
 const OTHER_18 = '00D000000000002AAA';
@@ -105,9 +97,7 @@ describe('flow-core/bridge-contract — org id on deploy and rollback', () => {
     expect(sameOrgId(ORG_15, ORG_18)).toBe(true);
     expect(sameOrgId(ORG_18, ORG_15)).toBe(true);
     expect(sameOrgId(ORG_18, OTHER_18)).toBe(false);
-    // Ids are case-sensitive: these are two different orgs.
     expect(sameOrgId('00D00000000000a', '00D00000000000A')).toBe(false);
-    // Anything that is not an org id never matches, itself included.
     expect(sameOrgId('', '')).toBe(false);
     expect(sameOrgId(undefined, undefined)).toBe(false);
     expect(sameOrgId('my-sandbox', 'my-sandbox')).toBe(false);
@@ -157,8 +147,6 @@ describe('flow-core/bridge-contract — which kinds are bound to the browser org
   });
 
   it('U151: the validator asks for orgId on exactly the org-bound kinds', () => {
-    // A request with nothing but its kind: whatever else is missing, `orgId`
-    // is among the complaints for an org-bound kind and for no other.
     const asksForOrgId = KNOWN_KINDS.filter((kind) =>
       fieldsOf(validateSfdtRequest({ requestId: 'r1', kind })).includes('orgId'),
     );

@@ -33,7 +33,6 @@ beforeAll(async () => {
   tmp = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'sfdt-no-host-')));
   home = path.join(tmp, 'home');
   const pkg = path.join(tmp, 'pkg');
-  // doctor reads the project's .sfdt/ folder.
   await fs.outputJson(path.join(home, '.sfdt', 'config.json'), {});
   await fs.outputJson(path.join(home, 'sfdx-project.json'), { packageDirectories: [{ path: 'force-app', default: true }] });
   for (const item of ['bin', 'src', 'scripts', 'package.json', 'generated/commands.json']) {

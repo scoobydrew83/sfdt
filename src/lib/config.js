@@ -80,11 +80,7 @@ function formatAjvErrors(errors) {
     );
   }
   if (e.keyword === 'additionalProperties') {
-    // `ai.apiKey` was accepted by the schema but read by nothing — the HTTP
-    // provider has always taken its key from `process.env[ai.apiKeyEnv]`. It was
-    // dropped rather than left as a place a secret could accumulate (golden
-    // principle #4, sfdt-private#15 L4), so say what to do instead of leaving
-    // an upgrader with a bare "unknown key".
+    // GUARD(test: test/lib/config.test.js::says where the key goes when a config still holds ai.apiKey): upgraders with ai.apiKey need to know where the key goes
     if (fieldPath === 'ai' && e.params.additionalProperty === 'apiKey') {
       return (
         `Invalid configuration: "ai.apiKey" is no longer a config key — config stores the NAME of ` +
@@ -109,7 +105,7 @@ function formatAjvErrors(errors) {
 const REMOVED_CONFIG_KEYS = [
   { path: 'mcp.enabled', parent: 'mcp', key: 'enabled' },
   { path: 'mcp.salesforce', parent: 'mcp', key: 'salesforce' },
-  // `inUse` is what the removed plugin loader counted as on.
+  // GUARD(test: test/lib/plugin-removal.test.js::V21: the empty block an older `sfdt init` wrote prints nothing): a key the old loader treated as off must not warn
   {
     path: 'plugins',
     key: 'plugins',
@@ -118,7 +114,6 @@ const REMOVED_CONFIG_KEYS = [
   { path: 'pluginOptions', key: 'pluginOptions', inUse: (value) => value?.autoDiscover === true },
 ];
 
-// Why each removed key is ignored, and what to use instead. One warning line per group.
 const REMOVED_KEY_NOTES = [
   {
     matches: (dotted) => dotted.startsWith('mcp.'),
@@ -132,7 +127,7 @@ const REMOVED_KEY_NOTES = [
   },
 ];
 
-// One load can happen several times in a process (command, audit logger, dashboard).
+// GUARD(test: test/lib/config.test.js::warns about a removed key once, however often the config is loaded): one process loads the config several times
 const warnedRemovedKeys = new Set();
 
 function warnRemovedKeys(configPath, dropped) {
@@ -227,11 +222,9 @@ export async function loadConfig(startDir) {
   merged._configDir = configDir;
   merged._projectRoot = path.dirname(configDir);
 
-  // Enrich with sfdx-project.json values if not already set
   const sfdxPath = path.join(merged._projectRoot, SFDX_PROJECT_FILE);
   if (await fs.pathExists(sfdxPath)) {
-    // Committed file — a malformed one threw a raw SyntaxError here, which read as a crash
-    // rather than a config problem at every call site.
+    // GUARD(test: test/lib/config.test.js::reports a malformed sfdx-project.json as a config error): a raw SyntaxError reads as a crash, not a config problem
     let sfdxProject;
     try {
       sfdxProject = await fs.readJson(sfdxPath);
@@ -256,8 +249,7 @@ export async function loadConfig(startDir) {
         name: d.name ?? d.path.split('/').at(-1),
       }));
 
-      // Surface missing package directories at load time rather than letting
-      // deploy/manifest/pull fail later with an opaque sf CLI error.
+      // GUARD(test: test/lib/config.test.js::warns when a packageDirectories path does not exist on disk): a missing package directory fails later with an opaque sf error
       const missing = merged.packageDirectories.filter(
         (d) => !fs.pathExistsSync(d.absolutePath),
       );
@@ -272,15 +264,11 @@ export async function loadConfig(startDir) {
   merged.manifestLayout = merged.manifestLayout || 'flat';
   merged.changelogDir = merged.changelogDir || 'changelogs';
 
-  // `.sfdt/config.json` is committed and therefore arrives with whatever repo
-  // was cloned. Strip the keys that are not safe to take from it before any
-  // consumer can act on them. See config-trust.js for the list.
+  // GUARD(test: test/lib/config.test.js::U116: a refused setting is dropped, warned about, and recorded by name on the): the committed config arrives with whatever repo was cloned
   const { config: safe, refused } = sanitizeUntrustedConfig(merged);
   if (refused.length > 0) {
     console.warn(formatRefusals(refused, configPath));
-    // Which settings were dropped, by name only (the values are in the warning
-    // above). Most commands carry on with the default; one for which the default
-    // is not what was asked for (a backup into another folder) reads this and stops.
+    // GUARD(test: test/lib/config.test.js::U116: a refused setting is dropped, warned about, and recorded by name on the): a command whose default is not what was asked must be able to stop
     safe._refusedSettings = refused.map((r) => r.path);
   }
 

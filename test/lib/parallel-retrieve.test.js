@@ -8,36 +8,22 @@ vi.mock('execa', () => ({ execa: vi.fn() }));
 import { execa } from 'execa';
 import { parallelRetrieve } from '../../src/lib/parallel-retrieve.js';
 
-// Flags of `sf project retrieve start`, captured from Salesforce CLI 2.161.16 (`sf commands --json`).
 const RETRIEVE_FLAGS = JSON.parse(
   fs.readFileSync(new URL('../fixtures/sf-2.161.16/command-flags-typed.json', import.meta.url), 'utf8'),
 ).find((c) => c.id === 'project:retrieve:start').flags;
 
 const CONFIG = { pullCache: { batchSize: 2, parallelism: 2 } };
 
-// `sf project retrieve start --output-dir <dir> --json`, captured from a Developer Edition scratch
-// org at API 68.0 with Salesforce CLI 2.161.16 and scrubbed: once into a plain directory, once into
-// a directory whose path has a part that starts with a dot.
 const readFixture = (name) =>
   JSON.parse(fs.readFileSync(new URL(`../fixtures/sf-2.161.16/${name}`, import.meta.url), 'utf8'));
 const WRITTEN = readFixture('project-retrieve-start-output-dir-real.json');
 const NOTHING_WRITTEN = readFixture('project-retrieve-start-hidden-output-dir-real.json');
 const CLI_ERRORS = readFixture('errors.json');
-// The answer one of twelve parallel backup batches got from a source-tracked scratch org: the
-// batches share the CLI's local source-tracking store. A real capture, scrubbed.
 const TRACKING_STORE_ERROR = readFixture('project-retrieve-start-tracking-store-error-real.json');
-// A retrieve that names one class the org does not have: exit code 0, the missing member as a
-// `Failed` entry of `files`. A real capture, scrubbed.
 const ONE_MISSING_MEMBER = readFixture('project-retrieve-start-one-missing-member-real.json');
 
-// The answer a backup batch of 100 got that named three components of a metadata type the CLI's
-// registry does not know (97 healthy components were lost with it). A real capture, scrubbed.
 const REGISTRY_ERROR = readFixture('project-retrieve-start-registry-error-real.json');
-// A backup batch whose report has two `Failed` entries with an empty type and an empty name: the
-// org's reason is there, the component it is about is not. A real capture, reduced and scrubbed.
 const FAILED_WITHOUT_NAMES = readFixture('project-retrieve-start-failed-entries-without-names-real.json');
-// What a retrieve answers in a project whose source conflicts with a source-tracked org. A real
-// capture, scrubbed.
 const SOURCE_CONFLICT_ERROR = readFixture('project-retrieve-start-source-conflict-error-real.json');
 const UNKNOWN_TYPE = 'ContentWorkspacePermission';
 const registryError = (type) => ({ ...REGISTRY_ERROR, message: REGISTRY_ERROR.message.replace(UNKNOWN_TYPE, type) });
@@ -111,7 +97,6 @@ describe('parallelRetrieve', () => {
   it('calls onProgress callback after each window of batches', async () => {
     const onProgress = vi.fn();
     const delta = new Map([['ApexClass', new Set(['A', 'B', 'C'])]]);
-    // parallelism: 1 → each batch is its own window → 2 batches → 2 onProgress calls
     await parallelRetrieve(delta, { pullCache: { batchSize: 2, parallelism: 1 } }, { cwd: '/project', targetOrg: 'dev', onProgress });
     expect(onProgress).toHaveBeenCalledTimes(2);
   });
@@ -124,7 +109,6 @@ describe('parallelRetrieve', () => {
       expect(bin).toBe('sf');
       expect(args.slice(0, 3)).toEqual(['project', 'retrieve', 'start']);
       expect(args[args.indexOf('--target-org') + 1]).toBe('named-org');
-      // Only flags the installed command has.
       for (const flag of args.filter((a) => a.startsWith('--'))) {
         expect(Object.keys(RETRIEVE_FLAGS)).toContain(flag.slice(2));
       }
@@ -162,7 +146,6 @@ describe('parallelRetrieve', () => {
 
     const result = await parallelRetrieve(new Map([['ApexClass', new Set(['A'])]]), CONFIG, { cwd: '/project', targetOrg: 'dev' });
 
-    // The first pass and the one retry, with the same arguments as before.
     const expected = ['project', 'retrieve', 'start', '--metadata', 'ApexClass:A', '--target-org', 'dev'];
     expect(execa.mock.calls.map(([, args]) => args)).toEqual([expected, expected]);
     expect(result.retrieved).toBe(0);
@@ -170,8 +153,6 @@ describe('parallelRetrieve', () => {
     expect(result.errors[0].error).toMatch(/Retried once on its own and failed again: .*3 conflicts detected/s);
   });
 
-  // Parallel `sf project retrieve start` calls against a source-tracked org share
-  // `.sf/orgs/<org id>/localSourceTracking`, and one of them can fail on it as a whole.
   describe('components that share one file, without outputDir (pull, retrofit, dashboard pull)', () => {
     const metadataOf = (args) => args.filter((_, i) => args[i - 1] === '--metadata');
 
@@ -202,7 +183,6 @@ describe('parallelRetrieve', () => {
       });
       const result = await parallelRetrieve(new Map([['CustomLabel', ['A', 'B', 'C']]]), CONFIG, { cwd: '/project', targetOrg: 'dev' });
 
-      // Once in the parallel pass and once on its own.
       expect(seen).toHaveLength(2);
       for (const { file, xml, args } of seen) {
         expect(xml.match(/<members>.<\/members>/g)).toEqual(['<members>A</members>', '<members>B</members>', '<members>C</members>']);
@@ -237,7 +217,6 @@ describe('parallelRetrieve', () => {
         overlaps.push(running);
         await sideBySide();
         running -= 1;
-        // The batch with A fails the first time it runs, and only then.
         const firstTime = execa.mock.calls.filter(([, a]) => membersOf(a).includes('ApexClass:A')).length === 1;
         if (membersOf(args).includes('ApexClass:A') && firstTime) throw cliFailure(TRACKING_STORE_ERROR, { json: false });
         return { exitCode: 0 };
@@ -248,7 +227,6 @@ describe('parallelRetrieve', () => {
 
       expect(execa).toHaveBeenCalledTimes(3);
       const [first, second, again] = execa.mock.calls.map(([, args]) => args);
-      // The first pass still runs its batches side by side; the retry runs alone, after it.
       expect(overlaps).toEqual([1, 2, 1]);
       expect(membersOf(again)).toEqual(membersOf(first));
       expect(membersOf(second)).toEqual(['ApexClass:C']);
@@ -269,7 +247,6 @@ describe('parallelRetrieve', () => {
 
       const result = await parallelRetrieve(delta(), CONFIG, { cwd: '/project', targetOrg: 'named-org' });
 
-      // One retry, not a loop.
       expect(execa).toHaveBeenCalledTimes(3);
       expect(result.retrieved).toBe(1);
       expect(result.successfulMembers).toEqual(['ApexClass:C']);
@@ -304,7 +281,6 @@ describe('parallelRetrieve', () => {
 
       const result = await parallelRetrieve(inventory, { pullCache: { batchSize: 4, parallelism: 2 } }, { cwd: '/project', targetOrg: 'named-org' });
 
-      // Batch 1 (A, Author, Viewer, CEO), batch 2 (CFO), then batch 1 without the unknown type.
       expect(execa).toHaveBeenCalledTimes(3);
       const again = execa.mock.calls[2][1];
       expect(membersOf(again)).toEqual(['ApexClass:A', 'Role:CEO']);
@@ -316,7 +292,6 @@ describe('parallelRetrieve', () => {
       expect(result.errors[0].batch).toEqual(unknown);
       expect(result.errors[0].error).toMatch(/^Not retrievable with the Salesforce CLI: /);
       expect(result.errors[0].error).toContain(REGISTRY_ERROR.message);
-      // The reason, not the whole text of the failed command.
       expect(result.errors[0].error).not.toContain('Command failed');
     });
 
@@ -374,7 +349,6 @@ describe('parallelRetrieve', () => {
     it('U116: gives each batch its own --output-dir, then moves the files into one tree under outputDir', async () => {
       const outputDir = path.join(dir, 'backup');
       execa.mockImplementation(async (_bin, args) => {
-        // --output-dir cannot be combined with --source-dir or --package-name on the installed command.
         expect(RETRIEVE_FLAGS['output-dir'].exclusive).toEqual(['package-name', 'source-dir']);
         expect(args).not.toContain('--source-dir');
         const names = membersOf(args).map((member) => member.split(':')[1]);
@@ -392,7 +366,6 @@ describe('parallelRetrieve', () => {
       expect(new Set(stagingDirs).size).toBe(2);
       for (const [i, staging] of stagingDirs.entries()) {
         expect(path.isAbsolute(staging)).toBe(true);
-        // The place it would have under outputDir, in the project the retrieve runs in.
         const { cwd } = execa.mock.calls[i][2];
         expect(path.relative(cwd, staging)).toMatch(/^backup[\\/]sfdt-batch-000[12]$/);
         expect(fs.existsSync(cwd)).toBe(false);
@@ -420,8 +393,6 @@ describe('parallelRetrieve', () => {
 
     it('U115: a batch the Salesforce CLI reports as successful but that wrote no file is an error, not a success', async () => {
       const outputDir = path.join(dir, 'backup');
-      // What the real CLI answers when .forceignore excludes the output directory: exit code 0,
-      // success true, the components the org returned, files [] and nothing on disk.
       expect(NOTHING_WRITTEN).toMatchObject({ status: 0, result: { success: true, status: 'Succeeded', files: [] } });
       expect(NOTHING_WRITTEN.result.fileProperties.length).toBeGreaterThan(0);
       execa.mockResolvedValue({ exitCode: 0, stdout: JSON.stringify(NOTHING_WRITTEN) });
@@ -467,7 +438,6 @@ describe('parallelRetrieve', () => {
         const empty = packageDirectories.map((d) => fs.readdirSync(path.join(cwd, d.path)));
         seen.push({ cwd, empty });
         await sideBySide();
-        // The batch with A and B is lost once, so it is retrieved again.
         if (names.includes('A') && execa.mock.calls.length < 3) throw cliFailure(TRACKING_STORE_ERROR);
         for (const name of names) stagedFile(args, path.join('classes', `${name}.cls`), name);
         return reportOf(names.map((name) => written(args, name)));
@@ -484,7 +454,6 @@ describe('parallelRetrieve', () => {
       expect(new Set(seen.map((s) => s.cwd)).size).toBe(3);
       for (const { cwd, empty } of seen) {
         expect(path.relative(fs.realpathSync(dir), cwd).startsWith('..')).toBe(true);
-        // No local source, so nothing an org's change can conflict with.
         expect(empty).toEqual([[]]);
         expect(fs.existsSync(cwd)).toBe(false);
       }
@@ -559,7 +528,6 @@ describe('parallelRetrieve', () => {
       const outputDir = path.join(dir, 'backup');
       execa.mockImplementation(async (_bin, args) => {
         const members = membersOf(args).map((m) => m.split(':')[1]);
-        // B is reported with a path, but the file is not there.
         for (const name of members.filter((n) => n !== 'B')) stagedFile(args, path.join('classes', `${name}.cls`), name);
         return reportOf(members.map((name) => written(args, name)));
       });
@@ -605,7 +573,6 @@ describe('parallelRetrieve', () => {
           type: 'Layout',
           filePath: path.join(stagingOf(args), 'layouts', file),
         });
-        // One as the org listed it, one decoded.
         return reportOf([entry(listed[0], 'one.layout-meta.xml'), entry('Case-Case (Support) Layout', 'two.layout-meta.xml')]);
       });
 
@@ -617,8 +584,6 @@ describe('parallelRetrieve', () => {
 
     it("U115: a component the Salesforce CLI could not retrieve carries the CLI's own reason", async () => {
       const outputDir = path.join(dir, 'backup');
-      // The entry source-deploy-retrieve 13.14.5 builds from a retrieve message
-      // (lib/src/client/metadataApiRetrieve.js, getFileResponses). Not captured from an org.
       const problem = "Entity of type 'ApexClass' named 'B' cannot be found";
       execa.mockImplementation(async (_bin, args) => {
         stagedFile(args, path.join('classes', 'A.cls'), 'A');
@@ -637,8 +602,6 @@ describe('parallelRetrieve', () => {
 
     it('U115: a retrieve that ends unsuccessful is an error even when the exit code is 0', async () => {
       const outputDir = path.join(dir, 'backup');
-      // With --json, plugin-deploy-retrieve 4.4.7 returns a retrieve that did not succeed instead
-      // of throwing (lib/commands/project/retrieve/start.js). Not captured from an org.
       execa.mockImplementation(async (_bin, args) => {
         stagedFile(args, path.join('classes', 'A.cls'), 'A');
         return reportOf([written(args, 'A')], { success: false, status: 'Failed', errorMessage: 'UNKNOWN_EXCEPTION: boom' });
@@ -677,7 +640,6 @@ describe('parallelRetrieve', () => {
       execa.mockImplementation(async (_bin, args) => {
         const names = membersOf(args).map((member) => member.split(':')[1]);
         for (const name of names) stagedFile(args, path.join('classes', `${name}.cls`), name);
-        // The batch with A and B fails after it has written its files.
         if (names.includes('A')) throw new Error('retrieve failed');
         return reportOf(names.map((name) => written(args, name)));
       });
@@ -693,8 +655,6 @@ describe('parallelRetrieve', () => {
       expect(fs.readdirSync(path.join(outputDir, 'classes'))).toEqual(['C.cls']);
     });
 
-    // A zero exit code with a report that cannot be read says nothing about which component
-    // was written. Not captured from an org: these are the ways the report can be missing.
     const UNREADABLE_REPORTS = {
       'no stdout at all': undefined,
       'an empty stdout': '',
@@ -709,7 +669,6 @@ describe('parallelRetrieve', () => {
       it(`U115: with ${what} no component is confirmed, the files are kept and the batch says why`, async () => {
         const outputDir = path.join(dir, 'backup');
         execa.mockImplementation(async (_bin, args) => {
-          // Each batch writes the file of its first member only.
           const [first] = membersOf(args).map((member) => member.split(':')[1]);
           stagedFile(args, path.join('classes', `${first}.cls`), first);
           return { exitCode: 0, ...(stdout === undefined ? {} : { stdout }) };
@@ -773,7 +732,6 @@ describe('parallelRetrieve', () => {
       execa.mockImplementation(async (_bin, args) => {
         fs.mkdirSync(path.dirname(classFile(args, 'A')), { recursive: true });
         fs.symlinkSync(outside, classFile(args, 'A'));
-        // Named once by the link and once by where the link leads.
         return reportOf([written(args, 'A'), { ...written(args, 'A'), filePath: outside }]);
       });
 
@@ -851,8 +809,6 @@ describe('parallelRetrieve', () => {
       expect(result.files).toBe(1);
     });
 
-    // The Salesforce CLI writes these components into the one file of their parent, and its report
-    // names the parent, not them (source-deploy-retrieve 13.14.5, run on zips made for it).
     describe('components that share one file', () => {
       const NS = 'xmlns="http://soap.sforce.com/2006/04/metadata"';
       const LABELS = path.join('labels', 'CustomLabels.labels-meta.xml');
@@ -935,6 +891,25 @@ describe('parallelRetrieve', () => {
         expect(result.errors[0].batch).toEqual(['CustomLabel:B']);
         expect(result.errors[0].error).toMatch(/file .*written.*does not hold/);
         expect(result.errors[0].error).toContain('CustomLabel:B');
+      });
+
+      it('a label the report names is not counted when the labels file does not hold it', async () => {
+        execa.mockImplementation(async (_bin, args) => {
+          stagedFile(args, LABELS, xmlOf('CustomLabels', [['labels', 'A']]));
+          return reportOf(['A', 'B'].map((fullName) => ({
+            ...WRITTEN.result.files[0], type: 'CustomLabel', fullName, filePath: path.join(stagingOf(args), LABELS),
+          })));
+        });
+        const result = await run({ CustomLabel: ['A', 'B'] });
+        expect(result.successfulMembers).toEqual(['CustomLabel:A']);
+      });
+
+      it('components whose files could not be moved into the output are not counted', async () => {
+        fs.writeFileSync(path.join(dir, 'backup'), 'a file where the output folder should be');
+        execa.mockImplementation(cli());
+        const result = await run({ ApexClass: ['One'] });
+        expect(result.errors[0].error).toMatch(/Could not move retrieved files/);
+        expect(result.retrieved).toBe(0);
       });
 
       it('U115: a component is looked for as an element of its own type, by its whole name', async () => {
@@ -1062,7 +1037,6 @@ describe('parallelRetrieve', () => {
       it('U115: its reasons are given for the components of the batch that have no file', async () => {
         const outputDir = path.join(dir, 'backup');
         execa.mockImplementation(async (_bin, args) => captured(args));
-        // The two objects the org listed and did not return, and the two components it did return.
         const delta = new Map([
           ['CustomObject', new Set(['ConversationEntryCopy', 'ConvEntryRelatedRecordCopy'])],
           ['LightningComponentBundle', new Set(['orgMarker'])],
@@ -1078,7 +1052,6 @@ describe('parallelRetrieve', () => {
         expect(result.errors[0].error).toMatch(/without naming a component/);
         expect(result.errors[0].error).toContain(FIRST_REASON);
         expect(result.errors[0].error).toContain(SECOND_REASON);
-        // The guess about .forceignore is not made when the Salesforce CLI gave a reason.
         expect(result.errors[0].error).not.toMatch(/\.forceignore/);
       });
 
@@ -1095,7 +1068,6 @@ describe('parallelRetrieve', () => {
         expect(result.retrieved).toBe(2);
         expect(result.files).toBe(4);
         expect(result.errors).toHaveLength(1);
-        // No component can be named for it, and none is made up.
         expect(result.errors[0].batch).toEqual([]);
         expect(result.errors[0].error).toMatch(/2 failure\(s\) .*without naming a component/);
         expect(result.errors[0].error).toContain(FIRST_REASON);
@@ -1145,7 +1117,6 @@ describe('parallelRetrieve', () => {
     it('U115: a reported path that is a link inside the batch folder, to a file of the batch folder, confirms nothing', async () => {
       const outputDir = path.join(dir, 'backup');
       execa.mockImplementation(async (_bin, args) => {
-        // B is a file the retrieve wrote. A is reported at a link that leads to it.
         stagedFile(args, path.join('classes', 'B.cls'), 'B');
         fs.symlinkSync(classFile(args, 'B'), classFile(args, 'A'));
         return reportOf([written(args, 'A'), written(args, 'B')]);
@@ -1235,7 +1206,6 @@ describe('parallelRetrieve', () => {
             const staging = stagingOf(args);
             foundInStaging.push(fs.existsSync(staging) ? fs.readdirSync(staging) : []);
             if (callsWith('ApexClass:A').length === 1) {
-              // It fails after it has written one of its files, and one that is not asked for again.
               stagedFile(args, path.join('classes', 'A.cls'), 'from the failed attempt');
               stagedFile(args, path.join('classes', 'Stray.cls'), 'from the failed attempt');
               throw cliFailure({ ...TRACKING_STORE_ERROR, outputDir: staging });
@@ -1248,12 +1218,10 @@ describe('parallelRetrieve', () => {
         const result = await parallelRetrieve(delta(), CONFIG, { cwd: dir, targetOrg: 'named-org', outputDir, onProgress });
 
         expect(execa).toHaveBeenCalledTimes(3);
-        // The two batches of the first pass start side by side, in either order.
         const calls = execa.mock.calls.map(([, args]) => args);
         const again = calls[2];
         const first = calls.slice(0, 2).find((args) => membersOf(args).includes('ApexClass:A'));
         expect(overlaps).toEqual([1, 2, 1]);
-        // Same members, same org, and the folder was empty both times.
         expect(membersOf(again)).toEqual(membersOf(first));
         expect(again[again.indexOf('--target-org') + 1]).toBe('named-org');
         expect(foundInStaging).toEqual([[], []]);
@@ -1279,7 +1247,6 @@ describe('parallelRetrieve', () => {
 
         const result = await parallelRetrieve(delta(), CONFIG, { cwd: dir, targetOrg: 'named-org', outputDir });
 
-        // One retry, not a loop.
         expect(execa).toHaveBeenCalledTimes(3);
         expect(result.retrieved).toBe(1);
         expect(result.successfulMembers).toEqual(['ApexClass:C']);
@@ -1368,9 +1335,7 @@ describe('parallelRetrieve', () => {
 
           const result = await parallelRetrieve(inventory, BIG, { cwd: dir, targetOrg: 'named-org', outputDir, onProgress });
 
-          // Batch 1 (six members, three of the unknown type), batch 2 (Role:CFO), batch 1 again without the three.
           expect(execa).toHaveBeenCalledTimes(3);
-          // The two batches of the first pass start side by side, in either order.
           const calls = execa.mock.calls.map(([, args]) => args);
           const again = calls[2];
           expect(calls.slice(0, 2).map((args) => membersOf(args).length).sort()).toEqual([1, 6]);
@@ -1418,7 +1383,6 @@ describe('parallelRetrieve', () => {
 
           const result = await parallelRetrieve(inventory, BIG, { cwd: dir, targetOrg: 'named-org', outputDir });
 
-          // The batch as it was, then without one, two and three types. No fifth run.
           expect(execa).toHaveBeenCalledTimes(4);
           expect(result.retrieved).toBe(0);
           expect(result.errors.map((e) => e.batch)).toEqual([['TypeOne:x'], ['TypeTwo:x'], ['TypeThree:x'], ['ApexClass:A', 'TypeFour:x']]);
@@ -1499,7 +1463,6 @@ describe('parallelRetrieve', () => {
       const stale = path.join(outputDir, 'sfdt-batch-0001', 'classes', 'A.cls');
       fs.mkdirSync(path.dirname(stale), { recursive: true });
       fs.writeFileSync(stale, 'left by an earlier run');
-      // This run writes nothing and says so.
       execa.mockResolvedValue({ exitCode: 0, stdout: JSON.stringify(NOTHING_WRITTEN) });
 
       const result = await parallelRetrieve(new Map([['ApexClass', new Set(['A'])]]), CONFIG, { cwd: dir, targetOrg: 'named-org', outputDir });

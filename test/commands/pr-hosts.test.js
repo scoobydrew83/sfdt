@@ -50,7 +50,6 @@ describe('pr comment summary types', () => {
     const spy = vi.spyOn(summary, 'loadSummary');
     await run(['comment', '--type', 'deploy', '--host', 'gitlab', '--json']).catch(() => {});
     out.mockRestore();
-    // Without a deploy snapshot in /p/logs the command fails cleanly before posting.
     expect(postHostComment).not.toHaveBeenCalled();
     expect(process.exitCode).toBeGreaterThan(0);
     spy.mockRestore();

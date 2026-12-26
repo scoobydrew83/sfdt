@@ -1,22 +1,3 @@
-// `sfdt doctor` — diagnose the local sfdt installation.
-//
-// Two diagnostic groups, both run by default (`--core` / `--extension` narrow
-// to one). `--extension` answers "why isn't the Chrome extension talking to
-// my sfdt?" so users don't have to walk through three pages of docs to triage:
-//
-//   1. sfdt ui reachable on the configured localhost port (GET /api/bridge/ping)
-//   2. .sfdt/feature-flags.json well-formed if present (no JSON errors)
-//   3. .sfdt/telemetry-snapshot.json present (operator visibility)
-//
-// and warns when the deprecated native messaging host is still installed.
-//
-// `--core` (see ../lib/doctor-runner.js) covers the base environment: sf CLI,
-// node, git, config validity, AI provider, org connectivity.
-//
-// All checks are read-only. Returns an exit code of 1 if any FAIL-severity
-// check fails — WARN-severity checks (snapshot absent, native host installed) leave
-// exit code 0 so this can run unattended in CI without false-positiving.
-
 import chalk from 'chalk';
 import fs from 'fs-extra';
 import path from 'path';
@@ -175,7 +156,6 @@ export function registerDoctorCommand(program) {
         if (!Number.isInteger(parsedPort) || parsedPort < 1 || parsedPort > 65535) {
           throw new Error(`--port must be an integer in [1, 65535]. Got: ${options.port}`);
         }
-        // No flag, or both flags → run everything.
         const runCore = options.core || !options.extension;
         const runExt = options.extension || !options.core;
 

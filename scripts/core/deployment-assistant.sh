@@ -1,9 +1,6 @@
 #!/bin/bash
 
-# Enhanced Salesforce Deployment Assistant
-# Includes pre-deployment validation, CHANGELOG checks, git workflow, and coverage enforcement
-
-set -euo pipefail  # Exit on error, undefined vars, pipe failures
+set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${SCRIPT_DIR}/../lib/changelog-utils.sh"
@@ -11,40 +8,33 @@ source "${SCRIPT_DIR}/../lib/api-version.sh"
 source "${SCRIPT_DIR}/../lib/dry-run.sh"
 source "${SCRIPT_DIR}/../lib/org-kind.sh"
 
-# Read SFDT_DRY_RUN once, by the one rule (lib/dry-run.sh), before anything calls
-# sf. From here on it is exactly "true" or "false": TRUE, 1 and yes are a dry run,
-# and a value the rule does not know stops the script here instead of being read
-# as "deploy".
+# GUARD(test: test/lib/deploy-dry-run-script.test.js::U002: SFDT_DRY_RUN=TRUE, 1 or yes is a dry run too: the folder is validated): a mistyped dry-run value would deploy
 SFDT_DRY_RUN="$(sfdt_dry_run)" || exit 1
 
-# Color codes for better readability
 RED='\033[0;31m'
 GREEN='\033[0;32m'
 YELLOW='\033[1;33m'
 BLUE='\033[0;34m'
 CYAN='\033[0;36m'
 BOLD='\033[1m'
-NC='\033[0m' # No Color
+NC='\033[0m'
 
-# Project configuration
 PROJECT_NAME="${SFDT_PROJECT_NAME:-Salesforce Project}"
 MANIFEST_BASE_DIR="${SFDT_MANIFEST_DIR:-manifest/release}"
 COVERAGE_THRESHOLD="${SFDT_COVERAGE_THRESHOLD:-75}"
 
-# Global variables
 MANIFEST_PATH=""
 RELEASE_VERSION=""
 TARGET_ORG=""
 TEST_LEVEL=""
 SPECIFIED_TESTS=""
 IS_PRODUCTION=false
-PRODUCTION_UNKNOWN_TOLD_FOR=""  # the org detect_production already said "could not tell" for
-TAG_TIMING=""  # "now", "after", or "skip"
+# GUARD(test: test/lib/deploy-production-paths.test.js::I130: sandbox: no production line; an org that cannot be asked is told once): the same warning would appear for every check
+PRODUCTION_UNKNOWN_TOLD_FOR=""
+TAG_TIMING=""
 VALIDATION_JOB_ID=""
 DESTRUCTIVE_PATH=""
-DESTRUCTIVE_TIMING="post"  # "pre" or "post" - when to execute destructive changes
-
-# --- Error Handling ---
+DESTRUCTIVE_TIMING="post"
 
 error_handler() {
     local exit_code=$1
@@ -55,8 +45,6 @@ error_handler() {
 }
 
 trap 'error_handler $? $LINENO' ERR
-
-# --- Helper Functions ---
 
 print_header() {
     echo -e "\n${BOLD}${BLUE}═══════════════════════════════════════════════════${NC}"
@@ -80,96 +68,69 @@ print_error() {
     echo -e "${RED}❌ $1${NC}"
 }
 
-# Extract version from manifest filename (e.g., rl-0.1.6-package.xml -> 0.1.6)
 extract_version() {
     local manifest
     manifest=$(basename "$1")
-    # Primary: semver pattern rl-X.Y.Z[-suffix]-package.xml
     if [[ $manifest =~ rl-([0-9]+\.[0-9]+\.[0-9]+)(-[a-zA-Z0-9-]+)?-package\.xml ]]; then
         echo "${BASH_REMATCH[1]}"
-    # Fallback: capture slug between rl- and -package.xml
     elif [[ $manifest =~ rl-(.+)-package\.xml ]]; then
         echo "${BASH_REMATCH[1]}"
-    # Fallback: capture slug between rl- and .xml
     elif [[ $manifest =~ rl-(.+)\.xml ]]; then
         echo "${BASH_REMATCH[1]}"
-    # Fallback: any-prefix - capture slug before -package.xml
     elif [[ $manifest =~ ^(.+)-package\.xml$ ]]; then
         echo "${BASH_REMATCH[1]}"
-    # Final fallback: use filename stem as version label
     else
         echo "${manifest%.xml}"
     fi
 }
 
-# Check git status for uncommitted changes
 check_git_status() {
     if ! git diff-index --quiet HEAD --; then
-        return 1  # Has uncommitted changes
+        return 1
     fi
-    return 0  # Clean
+    return 0
 }
 
-# Get current git branch
 get_current_branch() {
     git branch --show-current
 }
 
-# Detect if target org is production. The org itself is asked, by the one rule
-# of lib/org-kind.sh: only an org that says it is a sandbox (a scratch org says
-# so too) is not production. An org that cannot be asked, or whose answer cannot
-# be read, is production, and the user is told once, on standard error, that it
-# could not be told.
-# sf's own error output is not shown. Returns 0 for production, 1 for a sandbox.
+# GUARD(test: test/lib/deploy-production-paths.test.js::I130: an org that cannot be asked is handled as production, and the script says): a warning on standard output mixes with the result
 detect_production() {
     local org=$1
 
     if sfdt_org_is_sandbox "$org"; then
-        return 1  # Is sandbox
+        return 1
     fi
 
     if [ "$SFDT_ORG_KIND" == "unknown" ] && [ "${PRODUCTION_UNKNOWN_TOLD_FOR:-}" != "$org" ]; then
         PRODUCTION_UNKNOWN_TOLD_FOR="$org"
         print_warning "Could not tell whether ${org} is a sandbox (${SFDT_ORG_KIND_REASON}). Treating it as production." >&2
     fi
-    return 0  # Is production
+    return 0
 }
 
-# Parse code coverage from SF CLI output. Prints the whole-number part of the figure ("87.5%" is
-# 87): against a whole-number threshold, 87.5 passes exactly when 87 does. A decimal threshold is
-# compared rounded up (coverage_threshold_whole), so against 87.5 a report of 87.9% fails. Prints 0
-# when no figure is found, and for a figure just over 100 ("100.5%"), which is no figure rather
-# than 100; "100.0%" is 100. A figure is read only when it stands on its own: one with a minus
-# sign in front, or run into other characters ("1,100%", "5e100%"), is not read in part. The
-# figure printed is not bounded here: bounded_coverage turns one over 100 into 0 (no figure).
 parse_coverage() {
     local output=$1
     local number='([0-9]+)(\.[0-9]+)?%'
-    # What may stand right in front of a figure found by pattern 4: the start, a space, ":", "=",
-    # "(" or "|". Not a digit, a dot, a comma, a sign or a letter.
+    # GUARD(test: test/lib/deploy-dry-run-script.test.js::U002: a decimal coverage figure in the text report is kept, as its whole-number): a figure cut from a longer one would pass, such as 7 from 87
     local before='(^|[[:space:]:=(|])'
 
-    # Try multiple patterns used by SF CLI
-    # Pattern 1: "Code Coverage: XX%" or "Apex Code Coverage: XX%"
     if [[ $output =~ [Cc]ode\ [Cc]overage:?\ $number ]]; then
         coverage_figure "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
         return
     fi
 
-    # Pattern 2: "Test Run Coverage XX%" (from deploy report)
     if [[ $output =~ [Tt]est\ [Rr]un\ [Cc]overage\ $number ]]; then
         coverage_figure "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
         return
     fi
 
-    # Pattern 3: Just "Coverage: XX%"
     if [[ $output =~ [Cc]overage:\ $number ]]; then
         coverage_figure "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
         return
     fi
 
-    # Pattern 4: "XX%" on a line with "coverage". The figure must stand on its own (see $before),
-    # so a greedy ".*" cannot leave only its last digits ("87%" read as 7%, "1,100%" as 100%).
     if [[ $output =~ coverage.*${before}${number} ]] || [[ $output =~ ${before}${number}.*coverage ]]; then
         coverage_figure "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}"
         return
@@ -178,9 +139,7 @@ parse_coverage() {
     echo "0"
 }
 
-# Print the figure parse_coverage found, given its whole part and its fraction (".5", or empty).
-# A whole part of 100 with a fraction that is not all zeros is over 100, so it prints 0 (no
-# figure) instead of the 100 its whole part would give. Anything else prints the whole part.
+# GUARD(test: test/lib/deploy-dry-run-script.test.js::U002: a text coverage figure just over 100 is not read as 100): a figure just over 100 would count as 100
 coverage_figure() {
     local whole=$1 fraction=$2
     if [[ $whole =~ ^0*100$ && $fraction =~ [1-9] ]]; then
@@ -190,10 +149,7 @@ coverage_figure() {
     fi
 }
 
-# Print a coverage figure as a plain whole number from 1 to 100 ("08" is 8). Anything else prints
-# 0, which check_code_coverage reads as no figure: an empty value, more than one line, a negative
-# or decimal value, a figure over 100, or one longer than three digits. A figure too long for a
-# bash integer used to make the threshold test error and fall through to "meets requirement".
+# GUARD(test: test/lib/deploy-dry-run-script.test.js::U002: an empty deploy report on stdout with a notice on stderr is not read as a): a figure too long for a number would pass the threshold
 bounded_coverage() {
     local value=$1
     if [[ "$value" =~ ^[0-9]{1,3}$ ]] && (( 10#$value <= 100 )); then
@@ -203,10 +159,7 @@ bounded_coverage() {
     fi
 }
 
-# Print the coverage threshold as the whole number the figure is compared with. A threshold with a
-# fraction is rounded up (87.5 prints 88), because the figure compared is always a whole number. A
-# whole part longer than three digits, leading zeros aside, prints 101, which no figure reaches. Returns 1, printing
-# nothing, when the value is not a number from 0 up written as digits with an optional fraction.
+# GUARD(test: test/lib/deploy-dry-run-script.test.js::U002: a decimal threshold of 87.5 is not met by 87% coverage): 87 would meet a threshold of 87.5
 coverage_threshold_whole() {
     local value=$1
     [[ "$value" =~ ^([0-9]+)(\.([0-9]+))?$ ]] || return 1
@@ -223,20 +176,9 @@ coverage_threshold_whole() {
     echo "$whole"
 }
 
-# Extract job ID from validation output
-#
-# NOTE: this is one of TWO independent parsers over the same validation output.
-# The GUI server re-scans the streamed lines with its own JOB_ID_PATTERN
-# (`src/lib/gui-server/index.js`, search JOB_ID_PATTERN) to surface the id to
-# the dashboard. The two regexes are shaped differently — this one matches the
-# bare `0Af…` token anywhere, that one anchors on the `Validation Job ID:`
-# label — so they can drift apart and disagree about whether a job id exists.
-# Change one, check the other.
 extract_job_id() {
     local output=$1
 
-    # Salesforce Job IDs start with 0Af and are 15 or 18 characters
-    # Format: 0Af[alphanumeric]{12,15}
     if [[ $output =~ (0Af[a-zA-Z0-9]{12,15}) ]]; then
         echo "${BASH_REMATCH[1]}"
     else
@@ -244,23 +186,11 @@ extract_job_id() {
     fi
 }
 
-# --- Pre-Deployment Functions ---
-
 select_manifest() {
     local include_deployed=${1:-false}
     print_step "Finding release manifests in ${MANIFEST_BASE_DIR}/..."
 
-    # Find manifests in main release folder. Any .xml file counts as a candidate
-    # manifest (not just the generated rl-*-package.xml convention), so hand-written
-    # package.xml files, `sf project generate manifest` output, and un-named
-    # `sfdt manifest` previews (preview-package.xml) are all offered. Companion
-    # artifacts (destructiveChanges, package-no-overwrite) are excluded. In subpath
-    # layout we descend one level into package subdirs, but must NOT sweep in the
-    # deploy/ (in-flight artifacts) or deployed/ (post-deploy snapshots — reached
-    # via the post-deploy flow below and the rollback command) subfolders, or the
-    # picker balloons and its numbered choices become unusable. Read newline-delimited
-    # so paths that contain spaces (e.g. a project root with a space) don't word-split
-    # the array.
+    # GUARD(test: test/lib/shell-script-guards.test.js::offers release manifests first and leaves out deployed ones): deployed manifests would fill the menu
     local max_depth=1
     if [[ "${SFDT_MANIFEST_LAYOUT:-flat}" == "subpath" ]]; then max_depth=2; fi
     local manifests=()
@@ -268,13 +198,11 @@ select_manifest() {
     found=$(find "${MANIFEST_BASE_DIR}/" -maxdepth "$max_depth" -name "*.xml" \
         -not -name "*destructiveChanges*.xml" -not -name "*no-overwrite*.xml" \
         -not -path '*/deploy/*' -not -path '*/deployed/*' 2>/dev/null | sort -V)
-    # Versioned rl-* release manifests first (the generated convention), then any
-    # other XML manifests, so existing pickers keep their familiar ordering.
+    # GUARD(test: test/lib/shell-script-guards.test.js::offers release manifests first and leaves out deployed ones): the release manifest would move down the menu
     while IFS= read -r m; do
         [[ -n "$m" ]] && manifests+=("$m")
     done < <(grep '/rl-[^/]*\.xml$' <<<"$found"; grep -v '/rl-[^/]*\.xml$' <<<"$found")
 
-    # Also include deployed manifests when called from post-deployment flow (last 3 only)
     if [ "$include_deployed" == "true" ] && [ ${#manifests[@]} -eq 0 ]; then
         print_warning "No undeployed manifests found. Showing recent deployed manifests..."
         local fallback_depth=1
@@ -313,7 +241,6 @@ select_manifest() {
     done
 }
 
-# Check for destructive changes file
 check_destructive_changes() {
     local raw_base
     raw_base=$(basename "$MANIFEST_PATH" .xml)
@@ -327,7 +254,6 @@ check_destructive_changes() {
         echo ""
         echo -e "${RED}${BOLD}Components to be deleted:${NC}"
 
-        # Parse and display components
         grep "<members>" "$destructive_path" | sed 's/.*<members>\(.*\)<\/members>/\1/' | while read -r member; do
             echo -e "  ${RED}✗${NC} $member"
         done
@@ -339,7 +265,6 @@ check_destructive_changes() {
         if [[ $REPLY =~ ^[Yy]$ ]]; then
             DESTRUCTIVE_PATH="$destructive_path"
 
-            # Ask about timing - CRITICAL decision
             echo ""
             echo -e "${CYAN}${BOLD}When should deletions occur?${NC}"
             echo ""
@@ -400,7 +325,6 @@ check_changelog_updated() {
             echo ""
             read -p "Press Enter to continue after AI has finished, or Ctrl+C to abort..."
 
-            # Re-check after user confirms
             if validate_version_entry "$RELEASE_VERSION"; then
                 print_success "CHANGELOG.md now contains version $RELEASE_VERSION"
             else
@@ -453,14 +377,12 @@ check_git_commit() {
 handle_release_tagging() {
     print_step "Release tagging for v${RELEASE_VERSION}..."
 
-    # Check if tag already exists
     if git tag | grep -q "^v${RELEASE_VERSION}$"; then
         print_warning "Tag v${RELEASE_VERSION} already exists"
         TAG_TIMING="skip"
         return 0
     fi
 
-    # --tag / SFDT_TAG_RELEASE pre-selects post-deploy tagging — skip the prompt.
     if [ "${SFDT_TAG_RELEASE:-false}" == "true" ]; then
         TAG_TIMING="after"
         print_success "Will tag after deployment completes (--tag)"
@@ -560,20 +482,15 @@ check_pr_status() {
     done
 }
 
-# Helper to select base branch and create or suggest PR
 create_new_pr() {
     local current_branch=$1
     local selected_base=""
 
-    # Fetch latest remote branches
     git fetch --prune --quiet 2>/dev/null || true
 
-    # Build branch list: main first, then release/*, develop/*, others — exclude current branch
     local remote_branches=()
     while IFS= read -r branch; do
-        # Strip "origin/" prefix
         branch="${branch#origin/}"
-        # Skip HEAD pointer and current branch
         [[ "$branch" == "HEAD" ]] && continue
         [[ "$branch" == *"HEAD"* ]] && continue
         [[ "$branch" == "$current_branch" ]] && continue
@@ -587,7 +504,6 @@ create_new_pr() {
             return 0
         fi
     else
-        # Sort: main/master first, then release/*, then rest
         local sorted_branches=()
         for b in "${remote_branches[@]}"; do
             [[ "$b" == "main" || "$b" == "master" ]] && sorted_branches+=("$b")
@@ -642,11 +558,7 @@ EOF
             "Create PR with Claude (AI-generated summary)")
                 echo ""
                 print_step "Asking Claude to draft the PR summary..."
-                # The model drafts text only. This script gathers the commits and runs
-                # git and gh itself: `Bash(git*)` covers `git log --output=<file>` and
-                # `git -c alias...`, `Bash(gh*)` covers `gh gist create <file>`, and commit
-                # subjects are written by whoever authored the history
-                # (test/lib/ai-tool-grants.test.js).
+                # GUARD(test: test/lib/ai-tool-grants.test.js::never grants git or gh to a model, in JS or in the shipped shell scripts): commit texts come from others, and git options can write files
                 local ai_title="release: ${RELEASE_VERSION} — merge ${current_branch} → ${selected_base}"
                 local commit_log
                 commit_log="$(git log --oneline "v${RELEASE_VERSION}~..HEAD" -- 2>/dev/null || true)"
@@ -714,13 +626,11 @@ PROMPT
     done
 }
 
-# Offer to create a PR for post-deployment flow
 offer_pr_creation() {
     local current_branch=$1
 
     print_warning "You are on branch '$current_branch'"
 
-    # Check if an open PR already exists for this branch
     local existing_pr=""
     if command -v gh &> /dev/null; then
         existing_pr=$(gh pr view "$current_branch" --json url,state 2>/dev/null || echo "")
@@ -760,7 +670,6 @@ offer_pr_creation() {
                 esac
             done
         else
-            # PR is MERGED or CLOSED — offer to create a new one
             echo -e "${GREEN}What would you like to do?${NC}"
             options=("Create new PR to another branch" "Will handle PR later" "Skip")
             COLUMNS=1
@@ -810,12 +719,8 @@ offer_pr_creation() {
     fi
 }
 
-# --- Deployment Functions ---
-
 select_target_org() {
-    # An org named up front (sfdt deploy --org, or an exported SFDT_TARGET_ORG)
-    # is used as given: no menu, and no silent switch to another org. It still
-    # goes through the connection and production checks below.
+    # GUARD(test: test/integration/named-org-deploy.test.js::U003: with an org from --org it does not ask for one and deploys to that org): the script could ask for, or use, a different org
     if [ -n "${SFDT_TARGET_ORG:-}" ]; then
         TARGET_ORG="$SFDT_TARGET_ORG"
         print_step "Using the target org named for this run: $TARGET_ORG"
@@ -828,7 +733,6 @@ select_target_org() {
         exit 1
     fi
 
-    # Verify org exists and is authenticated
     if ! sf org display --target-org "$TARGET_ORG" &> /dev/null; then
         print_error "Cannot connect to org: $TARGET_ORG"
         print_warning "Please authenticate with: sf org login web --alias $TARGET_ORG"
@@ -837,7 +741,6 @@ select_target_org() {
 
     print_success "Connected to org: $TARGET_ORG"
 
-    # Detect if production
     if detect_production "$TARGET_ORG"; then
         IS_PRODUCTION=true
         echo -e "${RED}${BOLD}⚠️  WARNING: This is a PRODUCTION org!${NC}"
@@ -847,42 +750,34 @@ select_target_org() {
     fi
 }
 
-# Ask which authorized org to deploy to (menu, or manual entry). Sets TARGET_ORG.
 prompt_for_target_org() {
     print_step "Retrieving authorized orgs..."
 
-    # Check if jq is installed
     if ! command -v jq &> /dev/null; then
         print_warning "jq not installed - falling back to manual entry"
         read -p "$(echo -e ${GREEN}Enter target org alias:${NC} )" TARGET_ORG
     else
-        # Get list of authorized orgs
         local orgs_json=$(sf org list --json 2>/dev/null)
 
         if [ $? -ne 0 ]; then
             print_warning "Could not retrieve org list - falling back to manual entry"
             read -p "$(echo -e ${GREEN}Enter target org alias:${NC} )" TARGET_ORG
         else
-            # Extract non-scratch orgs (more stable for deployments)
             local org_aliases=$(echo "$orgs_json" | jq -r '.result.nonScratchOrgs[]? | select(.alias != null) | .alias' 2>/dev/null | sort)
 
-            # Add scratch orgs as well
             local scratch_aliases=$(echo "$orgs_json" | jq -r '.result.scratchOrgs[]? | select(.alias != null) | .alias' 2>/dev/null | sort)
 
-            # Combine both lists
             local all_orgs=$(echo -e "${org_aliases}\n${scratch_aliases}" | grep -v "^$" | sort -u)
 
             if [ -z "$all_orgs" ]; then
                 print_warning "No authorized orgs found"
                 read -p "$(echo -e ${GREEN}Enter target org alias:${NC} )" TARGET_ORG
             else
-                # Convert to array for select menu
                 local org_array=()
                 while IFS= read -r org; do
                     org_array+=("$org")
                 done <<< "$all_orgs"
 
-                # Add manual entry option
                 org_array+=("Enter manually")
 
                 echo -e "${GREEN}Select target org:${NC}"
@@ -904,7 +799,6 @@ prompt_for_target_org() {
     fi
 }
 
-# Extract ApexClass test classes from manifest
 extract_test_classes_from_manifest() {
     local manifest=$1
 
@@ -913,10 +807,6 @@ extract_test_classes_from_manifest() {
         return 1
     fi
 
-    # Extract ApexClass members that likely are test classes
-    # Pattern: ends with "Test", "_Test", "Tests", or contains "Test" in name
-    # Note: In package.xml, <members> come BEFORE <name>ApexClass</name>
-    # Strategy: Extract the <types> section containing <name>ApexClass</name>
     local test_classes=$(awk '
         BEGIN { in_apex_types=0 }
         /<types>/ { buffer=""; in_types=1 }
@@ -938,17 +828,14 @@ extract_test_classes_from_manifest() {
         return 1
     fi
 
-    # Convert to space-separated list
     echo "$test_classes" | tr '\n' ' ' | sed 's/ $//'
 }
 
 select_test_level() {
     print_step "Selecting test level..."
 
-    # ponytail: menu entries are the literal --test-level values; RunRelevantTests is Spring '26 beta, API 66+
     local options=("RunSpecifiedTests" "RunLocalTests" "RunAllTestsInOrg" "RunRelevantTests")
 
-    # Add "Skip Tests" option only for sandboxes (omits --test-level flag)
     if [ "$IS_PRODUCTION" == false ]; then
         options+=("Skip Tests (No Apex deployments)")
     else
@@ -957,14 +844,13 @@ select_test_level() {
     fi
 
     echo -e "${GREEN}Please select a test level:${NC}"
-    COLUMNS=1  # Force vertical list display
+    COLUMNS=1
     PS3="$(echo -e ${GREEN}Choice:${NC} )"
     select TEST_LEVEL in "${options[@]}"; do
         if [[ -n "$TEST_LEVEL" ]]; then
             print_success "Selected test level: $TEST_LEVEL"
 
             if [ "$TEST_LEVEL" == "RunSpecifiedTests" ]; then
-                # Try to auto-detect test classes from manifest
                 local auto_detected=$(extract_test_classes_from_manifest "$MANIFEST_PATH")
 
                 if [ -n "$auto_detected" ]; then
@@ -975,7 +861,7 @@ select_test_level() {
 
                     echo -e "${GREEN}How would you like to specify test classes?${NC}"
                     local test_options=("Use detected classes" "Enter manually" "Combine both")
-                    COLUMNS=1  # Force vertical list for submenu too
+                    COLUMNS=1
                     PS3="$(echo -e ${GREEN}Choice:${NC} )"
                     select test_choice in "${test_options[@]}"; do
                         case $test_choice in
@@ -1011,7 +897,6 @@ select_test_level() {
                     exit 1
                 fi
 
-                # Show final list
                 echo -e "${BLUE}Test classes to run:${NC}"
                 echo "$SPECIFIED_TESTS" | tr ' ' '\n' | sed 's/^/  - /'
             fi
@@ -1025,8 +910,7 @@ select_test_level() {
 run_validation() {
     print_header "RUNNING DEPLOYMENT VALIDATION"
 
-    # Destructive-only mode swaps the regular manifest for a minimal empty
-    # package.xml so Salesforce accepts the validate command.
+    # GUARD(test: test/lib/shell-script-guards.test.js::a run that only deletes): the Salesforce CLI refuses deletions without a manifest
     local manifest_for_cmd="$MANIFEST_PATH"
     local tmp_empty_manifest=""
     if [ "$DESTRUCTIVE_TIMING" == "only" ]; then
@@ -1045,8 +929,7 @@ XML
         print_warning "Destructive-only mode: regular metadata will NOT be validated"
     fi
 
-    # A source-directory dry run (SFDT_DEPLOY_SOURCE_DIR with SFDT_DRY_RUN=true)
-    # validates the folder; everything else validates the manifest.
+    # GUARD(test: test/lib/deploy-dry-run-script.test.js::U002: a source-directory dry run validates the folder and never deploys it): a dry run of a folder would validate the manifest instead
     local cmd
     if [ -n "${VALIDATE_SOURCE_DIR:-}" ]; then
         cmd=(sf project deploy validate --source-dir "$VALIDATE_SOURCE_DIR" --target-org "$TARGET_ORG")
@@ -1054,7 +937,6 @@ XML
         cmd=(sf project deploy validate --manifest "$manifest_for_cmd" --target-org "$TARGET_ORG")
     fi
 
-    # Only add --test-level if not skipping tests
     if [ "$TEST_LEVEL" != "Skip Tests (No Apex deployments)" ]; then
         cmd+=(--test-level "$TEST_LEVEL")
 
@@ -1089,7 +971,6 @@ XML
     echo -e "${BLUE}Command:${NC} ${cmd[*]}"
     echo -e "${YELLOW}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}\n"
 
-    # Run validation: stream to stdout (GUI pipe) and capture for job ID extraction
     local validation_output
     local _vtmp
     _vtmp=$(mktemp)
@@ -1108,7 +989,6 @@ XML
 
     print_success "Validation succeeded"
 
-    # Extract job ID
     VALIDATION_JOB_ID=$(extract_job_id "$validation_output")
 
     if [ -n "$VALIDATION_JOB_ID" ]; then
@@ -1117,7 +997,6 @@ XML
         print_warning "Could not extract job ID from validation output"
     fi
 
-    # Check code coverage using job ID (only if tests were run)
     if [ "$TEST_LEVEL" != "Skip Tests (No Apex deployments)" ]; then
         check_code_coverage "$VALIDATION_JOB_ID"
     else
@@ -1132,11 +1011,7 @@ check_code_coverage() {
 
     if [ -z "$job_id" ]; then
         print_warning "No job ID available - cannot check coverage"
-        # Without a TTY (the GUI, CI) `read` returns immediately on EOF with an
-        # empty REPLY, which used to fall straight through to `exit 1` and kill
-        # a validation that had already SUCCEEDED (issue #346). Carry on and
-        # say so; the coverage check is advisory here, and the deploy itself
-        # still has its own gates.
+        # GUARD(test: test/lib/org-kind-inherited-env.test.js::I130: the deploy script, non-interactive, with everything exported: production): an empty answer would fail a validation that succeeded
         if [[ "${SFDT_NON_INTERACTIVE:-}" == "true" ]]; then
             print_warning "Non-interactive run - continuing without a coverage check"
             return 0
@@ -1149,10 +1024,7 @@ check_code_coverage() {
         return 0
     fi
 
-    # The threshold (deployment.coverageThreshold) may be any number from 0 to 100, so it can be a
-    # decimal: it is compared rounded up, so 87.5 needs a figure of 88. A value that is not digits
-    # with an optional fraction (a word, a negative number, 1e-7) fails the check here, before the
-    # report is fetched, instead of erroring in the comparison.
+    # GUARD(test: test/lib/deploy-dry-run-script.test.js::U002: a decimal threshold of 87.5 is not met by 50% coverage): a threshold that is no number would break the comparison
     local threshold
     if ! threshold=$(coverage_threshold_whole "$COVERAGE_THRESHOLD"); then
         print_error "Coverage threshold '${COVERAGE_THRESHOLD}' (SFDT_COVERAGE_THRESHOLD) is not a number from 0 up written in digits, such as 75 or 87.5 - cannot check coverage"
@@ -1160,26 +1032,12 @@ check_code_coverage() {
         exit 1
     fi
 
-    # Fetch detailed deployment report to get coverage
     print_step "Fetching deployment report for coverage details..."
 
-    # Only stdout is the report: sf prints warnings (an update notice, deprecations) on stderr
-    # even with --json, and a line in front of the JSON made jq fail, so every validation said
-    # "Could not parse code coverage". stderr goes to its own file and is shown when sf fails
-    # or no coverage figure is found. The JSON report is read first (when jq is installed), and
-    # the text report only when the JSON gives no figure. In either, the figure is the
-    # whole-number part of the coverage as reported (87.5% is 87, 100.0% is 100, 1000 lines with
-    # 251 uncovered is 74), and it is read only when that is from 1 to 100. No figure comes from
-    # an empty stdout, two JSON documents, a figure under 1% (0% included), a negative figure, a
-    # figure over 100 (100.5% included, never cut down to 100), a line count that is negative,
-    # fractional, not a number, missing or null, or a class with more uncovered lines than lines
-    # (even when other classes bring the total back between 0 and 100). When neither report gives
-    # a figure, the check takes the "Could not parse" path and does not pass the threshold check,
-    # as a 0% report did before.
+    # GUARD(test: test/lib/deploy-dry-run-script.test.js::U002: coverage after a validation is read when sf prints a warning on stderr): a warning before the JSON hides the coverage
     local report_stderr report_exit=0
     report_stderr=$(mktemp)
 
-    # Try JSON output first (most reliable)
     local coverage=0
     if command -v jq &> /dev/null; then
         local json_output
@@ -1192,11 +1050,7 @@ check_code_coverage() {
             exit "$report_exit"
         fi
 
-        # Calculate coverage from the per-class codeCoverage array; fall back to the summary fields
-        # when it is empty. Gives 0 (no figure) unless every line count read is a whole number
-        # from 0 up (a string of digits is read as a number), no uncovered count is missing or null,
-        # no class (and not the total) has more uncovered lines than lines, and the figure comes
-        # to between 0 and 100 as it is: one over 100 is not floored down to 100.
+        # GUARD(test: test/lib/deploy-dry-run-script.test.js::U002: a JSON report with a null or missing uncovered count is not read as a): wrong line counts would give a figure that passes
         coverage=$(echo "$json_output" | jq -r '
             def count: if type == "number" then .
                 elif type == "string" and test("^[0-9]+$") then tonumber
@@ -1224,7 +1078,6 @@ check_code_coverage() {
         coverage=$(bounded_coverage "$coverage")
     fi
 
-    # Fallback to text parsing if JSON didn't work
     if [ "$coverage" -eq 0 ]; then
         local report_output
         report_output=$(sf project deploy report --job-id "$job_id" --target-org "$TARGET_ORG" 2>>"$report_stderr") || report_exit=$?
@@ -1248,8 +1101,7 @@ check_code_coverage() {
         echo -e "${YELLOW}For production, coverage must be >=${COVERAGE_THRESHOLD}%. Please verify manually:${NC}"
         echo -e "${CYAN}sf project deploy report --job-id $job_id --target-org $TARGET_ORG${NC}"
         echo ""
-        # Same non-interactive trap as the missing-job-id branch above: an EOF
-        # `read` would abort a validation that already succeeded (issue #346).
+        # GUARD(test: test/lib/shell-script-guards.test.js::keeps a successful validation when the report has no coverage and nobody can): an empty answer would fail a validation that succeeded
         if [[ "${SFDT_NON_INTERACTIVE:-}" == "true" ]]; then
             print_warning "Non-interactive run - continuing with coverage unverified"
             return 0
@@ -1274,11 +1126,7 @@ check_code_coverage() {
     fi
 }
 
-# Promote a validated job. Returns only after `sf project deploy quick` exits 0,
-# which the Salesforce CLI does only for a Succeeded deploy; every other outcome
-# (no job id, a cancelled prompt, a failed or timed-out promotion) exits non-zero,
-# so callers archive the manifest and send deploy-success only after a real
-# promotion.
+# GUARD(test: test/lib/deploy-production-paths.test.js::I130: production: "n" at "Are you sure?" deploys nothing and exits 1): a cancelled deployment would be archived and reported as a success
 run_quick_deploy() {
     if [ -z "$VALIDATION_JOB_ID" ]; then
         print_warning "No validation job ID available"
@@ -1305,8 +1153,7 @@ run_quick_deploy() {
         echo -e "${RED}${BOLD}⚠️  THIS IS A PRODUCTION ORG!${NC}"
     fi
 
-    # Same guard as run_full_deployment: a non-interactive run has no one to
-    # answer, and an empty reply must not read as "cancelled, all done".
+    # GUARD(test: test/lib/deploy-production-paths.test.js::I130: quick deploy to production: says so, asks nothing, promotes the job): nobody can answer, and an empty answer would look like a cancellation
     if [[ "${SFDT_NON_INTERACTIVE:-}" != "true" ]]; then
         REPLY=""
         read -p "$(echo -e ${YELLOW}Are you sure? \(y/n\)${NC} )" -n 1 -r || true
@@ -1356,9 +1203,7 @@ run_full_deployment() {
         fi
     fi
 
-    # Destructive-only mode swaps the regular manifest for a minimal empty
-    # package.xml so Salesforce accepts the deploy command (the CLI rejects
-    # destructive-only deploys without a --manifest).
+    # GUARD(test: test/lib/shell-script-guards.test.js::a run that only deletes): the Salesforce CLI refuses deletions without a manifest
     local manifest_for_cmd="$MANIFEST_PATH"
     local tmp_empty_manifest=""
     if [ "$DESTRUCTIVE_TIMING" == "only" ]; then
@@ -1379,7 +1224,6 @@ XML
 
     local cmd=(sf project deploy start --manifest "$manifest_for_cmd" --target-org "$TARGET_ORG")
 
-    # Only add --test-level if not skipping tests
     if [ "$TEST_LEVEL" != "Skip Tests (No Apex deployments)" ]; then
         cmd+=(--test-level "$TEST_LEVEL")
 
@@ -1402,7 +1246,6 @@ XML
             cmd+=(--pre-destructive-changes "$DESTRUCTIVE_PATH")
             print_warning "Deployment includes PRE-destructive changes (delete first)"
         else
-            # Default and 'only' both fall through to post-destructive flag.
             cmd+=(--post-destructive-changes "$DESTRUCTIVE_PATH")
             if [ "$DESTRUCTIVE_TIMING" == "only" ]; then
                 print_warning "Destructive-only deployment (no metadata)"
@@ -1432,19 +1275,7 @@ XML
     fi
 }
 
-# --- Post-Deployment Functions ---
-
-# Archive deployed manifest files.
-#
-# Edge case (benign): if MANIFEST_PATH were a file at the filesystem root,
-# both `dirname` and `basename` would return "/" and `deployed_dir` could
-# end in a double slash. Salesforce DX projects always live below the
-# filesystem root in practice, so this branch is unreachable — POSIX path
-# semantics treat the double slash as equivalent regardless, so no fix is
-# needed. Documented here so a future reviewer who notices the dirname/
-# basename usage knows it was considered.
 archive_deployed_manifest() {
-    # Skip if manifest path not set (e.g., quick deploy only workflow)
     if [ -z "$MANIFEST_PATH" ]; then
         print_warning "Skipping manifest archiving (manifest path not set)"
         return 0
@@ -1452,13 +1283,9 @@ archive_deployed_manifest() {
 
     print_step "Archiving deployed manifest files..."
 
-    # Create deployed directory if it doesn't exist
-    # In subpath layout, mirror the package subfolder under deployed/
     local deployed_dir="${MANIFEST_BASE_DIR}/deployed"
     if [[ "${SFDT_MANIFEST_LAYOUT:-flat}" == "subpath" ]]; then
-        # Resolve both paths to absolute/canonical representations first
-        # to ensure prefix-stripping matches correctly and doesn't leak
-        # absolute folders or relative dot-segments.
+        # GUARD(test: test/lib/shell-script-guards.test.js::archives below the package folder when the manifest path starts with a dot): a dot in the path would end up in the archive folder
         local abs_manifest_path
         abs_manifest_path=$(cd "$(dirname "$MANIFEST_PATH")" && pwd)/$(basename "$MANIFEST_PATH")
         local abs_manifest_base
@@ -1475,13 +1302,10 @@ archive_deployed_manifest() {
     fi
     mkdir -p "$deployed_dir"
 
-    # Get base name of manifest (e.g., rl-0.1.2 or rl-phase-0c)
     local raw_base
     raw_base=$(basename "$MANIFEST_PATH" .xml)
     local manifest_base="${raw_base%-package}"
 
-    # Find all files for this release
-    # In subpath layout the companion files (README, destructiveChanges) live in the same package subfolder
     local manifest_dir
     manifest_dir=$(dirname "$MANIFEST_PATH")
     local files_to_move=(
@@ -1502,7 +1326,6 @@ archive_deployed_manifest() {
     if [ $moved_count -gt 0 ]; then
         print_success "Archived $moved_count file(s) to $deployed_dir/"
 
-        # Commit the move
         git add "$deployed_dir" "${MANIFEST_BASE_DIR}/"
         git commit -m "chore: Archive deployed release ${RELEASE_VERSION} manifests
 
@@ -1514,12 +1337,11 @@ Moved to $deployed_dir/ after successful deployment to ${TARGET_ORG}"
 }
 
 notify_slack_if_enabled() {
-    # Honour the GUI toggle (SFDT_NOTIFY_SLACK=true) and config-level webhook.
-    # Quietly no-op if either is missing — keeps non-Slack users out of the path.
+    # GUARD(test: test/lib/shell-script-guards.test.js::neither notifies nor opens a pull request unless asked): people who do not use Slack would get errors
     if [ "${SFDT_NOTIFY_SLACK:-false}" != "true" ]; then
         return 0
     fi
-    local event="$1"          # deploy-success | deploy-failure
+    local event="$1"
     local extra_message="${2:-}"
     local notify_args=(notify "$event" --org "$TARGET_ORG")
     if [ -n "$RELEASE_VERSION" ]; then
@@ -1528,13 +1350,12 @@ notify_slack_if_enabled() {
     if [ -n "$extra_message" ]; then
         notify_args+=(--message "$extra_message")
     fi
-    # `|| true` so a Slack failure never breaks the deploy report.
+    # GUARD(test: test/lib/shell-script-guards.test.js::a deployment stays a success when the notification fails): a failed notification would fail a deployment that succeeded
     sfdt "${notify_args[@]}" >/dev/null 2>&1 || true
 }
 
 create_release_pr() {
-    # Honour the --create-pr flag / GUI toggle (SFDT_CREATE_PR=true).
-    # Quietly no-op when unset so the default flow is unchanged.
+    # GUARD(test: test/lib/shell-script-guards.test.js::neither notifies nor opens a pull request unless asked): every deployment would open a pull request
     if [ "${SFDT_CREATE_PR:-false}" != "true" ]; then
         return 0
     fi
@@ -1552,10 +1373,8 @@ create_release_pr() {
 post_deployment_tasks() {
     print_header "POST-DEPLOYMENT TASKS"
 
-    # Archive manifest files
     archive_deployed_manifest
 
-    # Tag after deploy if requested (skip if release version not set)
     if [ "$TAG_TIMING" == "after" ] && [ -n "$RELEASE_VERSION" ]; then
         print_step "Creating release tag..."
         create_git_tag
@@ -1563,14 +1382,12 @@ post_deployment_tasks() {
         print_warning "Skipping git tagging (release version not set)"
     fi
 
-    # Remind about PR if not on main
     local current_branch=$(get_current_branch)
     if [ "$current_branch" != "main" ] && [ "$current_branch" != "master" ]; then
         print_warning "Remember: You are still on branch '$current_branch'"
         print_warning "Don't forget to merge your PR if not already done"
     fi
 
-    # Summary
     echo ""
     print_success "═══════════════════════════════════════════════════"
     if [ -n "$RELEASE_VERSION" ]; then
@@ -1589,10 +1406,6 @@ post_deployment_tasks() {
     notify_slack_if_enabled deploy-success "Deployment to ${TARGET_ORG} succeeded."
 }
 
-# --- Main Workflow ---
-
-# --- Source-dir Deploy (folder-mode) ---
-# When SFDT_DEPLOY_SOURCE_DIR is set, skip manifest selection and deploy the folder directly
 if [[ -n "${SFDT_DEPLOY_SOURCE_DIR:-}" ]]; then
     print_header "SOURCE DIRECTORY DEPLOY"
     TARGET_ORG="${SFDT_TARGET_ORG:-${SFDT_DEFAULT_ORG:-}}"
@@ -1601,9 +1414,7 @@ if [[ -n "${SFDT_DEPLOY_SOURCE_DIR:-}" ]]; then
         exit 1
     fi
     SOURCE_DIR_TEST_LEVEL="${SFDT_TEST_LEVEL:-RunLocalTests}"
-    # A dry run never deploys: validate the folder (check-only) and stop. Without
-    # this, SFDT_DRY_RUN=true (MCP sfdt_validate, the dashboard's validate) plus a
-    # source directory ran `sf project deploy start`.
+    # GUARD(test: test/lib/deploy-dry-run-script.test.js::U002: a source-directory dry run validates the folder and never deploys it): a dry run of a folder would deploy it
     if [[ "${SFDT_DRY_RUN:-false}" == "true" ]]; then
         print_step "Dry run: validating source directory ${SFDT_DEPLOY_SOURCE_DIR} (nothing is deployed)"
         print_step "Target org: ${TARGET_ORG}"
@@ -1626,9 +1437,7 @@ if [[ -n "${SFDT_DEPLOY_SOURCE_DIR:-}" ]]; then
     "${sf_cmd[@]}"
     print_success "Source directory deploy complete"
 
-    # Archive a manifest snapshot so `sfdt rollback` has a deployable artifact.
-    # Without this, folder-mode deploys leave manifest/release/deployed/ empty
-    # and rollback aborts with "No deployed manifests found".
+    # GUARD(test: test/lib/shell-script-guards.test.js::leaves a manifest for a rollback after a source folder was deployed): a rollback would find no manifest after a folder deployment
     snapshot_dir="${MANIFEST_BASE_DIR}/deployed"
     snapshot_name="source-dir-$(date +%Y%m%d_%H%M%S)"
     mkdir -p "$snapshot_dir"
@@ -1657,17 +1466,13 @@ if [[ "${SFDT_NON_INTERACTIVE:-}" == "true" ]]; then
     
     if [[ -z "$TARGET_ORG" ]]; then print_error "TARGET_ORG not set"; exit 1; fi
 
-    # If no manifest was passed explicitly, auto-select the newest one from MANIFEST_BASE_DIR
     if [[ -z "$MANIFEST_PATH" ]]; then
         _auto_max_depth=1
         if [[ "${SFDT_MANIFEST_LAYOUT:-flat}" == "subpath" ]]; then _auto_max_depth=2; fi
-        # Exclude deploy/ (in-flight) and deployed/ (already-deployed snapshots) so
-        # auto-select picks an active release manifest, not a stale artifact.
+        # GUARD(test: test/lib/shell-script-guards.test.js::picks a manifest that still waits, not one that was deployed): a release that was already deployed would be deployed again
         MANIFEST_PATH=$(find "${MANIFEST_BASE_DIR}/" -maxdepth "$_auto_max_depth" -name "rl-*-package.xml" \
             -not -path '*/deploy/*' -not -path '*/deployed/*' 2>/dev/null | sort -V | tail -1)
-        # Fall back to any other XML manifest (package.xml, preview-package.xml,
-        # hand-written names) if no versioned rl-* manifest found. Companion
-        # destructiveChanges / no-overwrite files are never deploy targets.
+        # GUARD(test: test/lib/shell-script-guards.test.js::never picks a list of deletions as the manifest): a list of deletions would be deployed as a manifest
         if [[ -z "$MANIFEST_PATH" ]]; then
             MANIFEST_PATH=$(find "${MANIFEST_BASE_DIR}/" -maxdepth "$_auto_max_depth" -name "*.xml" \
                 -not -name "*destructiveChanges*.xml" -not -name "*no-overwrite*.xml" \
@@ -1691,7 +1496,6 @@ if [[ "${SFDT_NON_INTERACTIVE:-}" == "true" ]]; then
         print_warning "Production environment detected"
     fi
     
-    # Check for destructive changes
     raw_base=$(basename "$MANIFEST_PATH" .xml)
     manifest_base="${raw_base%-package}"
     manifest_dir=$(dirname "$MANIFEST_PATH")
@@ -1704,9 +1508,7 @@ if [[ "${SFDT_NON_INTERACTIVE:-}" == "true" ]]; then
     if [[ "$DRY_RUN" == "true" ]]; then
         run_validation
     elif [[ -n "${SFDT_VALIDATION_JOB_ID:-}" ]]; then
-        # Quick Deploy path: reuse the validation job from a prior dry-run so
-        # the org doesn't re-run the full test suite. The GUI captures the job
-        # id from the validate stream and passes it back on Quick Deploy.
+        # GUARD(test: test/lib/deploy-production-paths.test.js::I130: quick deploy to production: says so, asks nothing, promotes the job): the org would run every test a second time
         VALIDATION_JOB_ID="$SFDT_VALIDATION_JOB_ID"
         print_step "Quick Deploy using validation job ID: $VALIDATION_JOB_ID"
         run_quick_deploy
@@ -1714,7 +1516,6 @@ if [[ "${SFDT_NON_INTERACTIVE:-}" == "true" ]]; then
         notify_slack_if_enabled deploy-success "Quick-deploy to ${TARGET_ORG} succeeded."
     else
         run_full_deployment
-        # Only archive and tag if it was a successful real deployment
         archive_deployed_manifest
 
         if [[ "$TAG_RELEASE" == "true" && -n "$RELEASE_VERSION" ]]; then
@@ -1735,22 +1536,17 @@ main_validate_and_deploy() {
     print_header "SALESFORCE DEPLOYMENT ASSISTANT"
     echo -e "${CYAN}Release Validation & Deployment Workflow${NC}\n"
 
-    # Pre-deployment checks
     select_manifest
     check_changelog_updated
     check_git_commit
     handle_release_tagging
     check_pr_status
 
-    # Deployment configuration
     select_target_org
     select_test_level
 
-    # Run validation
     run_validation
 
-    # Quick deploy requires a job ID and tests to have been run during validation.
-    # When unavailable (no job ID, or metadata-only like Flows), offer full deploy instead.
     echo ""
     local can_quick_deploy=true
     if [ -z "$VALIDATION_JOB_ID" ]; then
@@ -1790,18 +1586,15 @@ main_full_deploy() {
     print_header "SALESFORCE DEPLOYMENT ASSISTANT"
     echo -e "${CYAN}Full Deployment Workflow (No Validation)${NC}\n"
 
-    # Pre-deployment checks
     select_manifest
     check_changelog_updated
     check_git_commit
     handle_release_tagging
     check_pr_status
 
-    # Deployment configuration
     select_target_org
     select_test_level
 
-    # Run deployment
     run_full_deployment
     post_deployment_tasks
 }
@@ -1816,10 +1609,8 @@ main_quick_deploy_only() {
         exit 1
     fi
 
-    # Reuse the select_target_org function for consistency
     select_target_org
 
-    # Detect production (already done in select_target_org, but keeping for clarity)
     if detect_production "$TARGET_ORG"; then
         IS_PRODUCTION=true
     fi
@@ -1832,10 +1623,8 @@ main_post_deployment_only() {
     print_header "POST-DEPLOYMENT TASKS"
     echo -e "${CYAN}For deployments already completed outside this script${NC}\n"
 
-    # Select manifest - include deployed manifests since deployment already happened
     select_manifest true
 
-    # Check if already tagged
     local current_branch=$(get_current_branch)
     local existing_tag=$(git tag -l "v${RELEASE_VERSION}" 2>/dev/null)
 
@@ -1875,7 +1664,6 @@ main_post_deployment_only() {
         fi
     fi
 
-    # Archive manifest files (skip if already in deployed/)
     echo ""
     if [[ "$MANIFEST_PATH" != *"/deployed/"* ]]; then
         archive_deployed_manifest
@@ -1883,13 +1671,11 @@ main_post_deployment_only() {
         print_success "Manifest already archived in deployed/"
     fi
 
-    # Offer to create PR if not on main
     if [ "$current_branch" != "main" ] && [ "$current_branch" != "master" ]; then
         echo ""
         offer_pr_creation "$current_branch"
     fi
 
-    # Summary
     echo ""
     print_success "═══════════════════════════════════════════════════"
     print_success "  POST-DEPLOYMENT TASKS COMPLETE"
@@ -1901,10 +1687,7 @@ main_post_deployment_only() {
     echo ""
 }
 
-# --- Main Menu ---
-
-# Every menu entry can deploy or promote, and the menu reads no dry-run setting:
-# refuse rather than let a dry run reach a deployment.
+# GUARD(test: test/lib/deploy-dry-run-script.test.js::U002: the interactive menu refuses to run under a dry run instead of offering): every entry of the menu can deploy
 if [[ "${SFDT_DRY_RUN:-false}" == "true" ]]; then
     print_error "SFDT_DRY_RUN=true: the interactive deployment assistant can deploy, so it does not run in a dry run."
     echo "Unset SFDT_DRY_RUN to use the menu (its first entry validates before it offers to deploy)." >&2

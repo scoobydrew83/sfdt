@@ -1,13 +1,3 @@
-// Thin, page-side Salesforce API client. It holds NO sid and makes NO Salesforce
-// fetch itself — every REST/Tooling/SOAP call is described and handed to the
-// background service worker via the `sfApiFetch` message route (see
-// lib/sf-api-proxy.ts + entrypoints/background.ts). The worker reads the sid
-// cookie, injects Authorization, does the dual-host fallback + 401 retry, and
-// returns only the response *text*. This keeps the sid out of page-adjacent
-// memory entirely. As of P0-4 PR2 there are NO exceptions — the Event Streaming
-// Monitor's long-poll now runs worker-side too (lib/sf-stream-worker.ts), so no
-// page code ever holds a sid.
-
 import { escapeSoql } from './escape.js';
 import { releaseFromVersionList } from '@sfdt/flow-core';
 import { currentApiVersion, setSessionApiVersion } from './api-version.js';
@@ -22,40 +12,13 @@ import { parseRestErrorDetails, type SalesforceRestErrorDetail } from './sf-erro
 import { SOAP_SID_SENTINEL, type SfApiFetchResponse } from './sf-api-proxy.js';
 import { XML } from './xml.js';
 
-// How long we wait for the background worker to answer an `sfApiFetch`.
-//
-// READ (GET): a read is safe to abandon and safe to retry, so it gets the
-// tighter bound — but the old blanket 5s sat *below* the normal duration of
-// several reads we actually make (a describe on a large org, a multi-MB
-// ApexLog body, a wide SOQL page over a slow link), so it was cutting off
-// healthy requests. 30s clears those with margin while still failing fast
-// enough to be actionable.
-//
-// WRITE (POST/PATCH/PUT/DELETE, plus any SOAP call its caller declares
-// `mutating`): cutting a write short is the dangerous case — the request may
-// already have committed server-side, so an early give-up produces a false
-// failure and invites a duplicate retry. The budget is therefore set at the
-// platform's own ceiling for the longest synchronous operation these paths
-// trigger: Apex's 120s cumulative callout timeout, which bounds an
-// `apex-anonymous` run, a Tooling CustomField create, and a Partner-SOAP
-// `create`/`upsert` batch from `data-import`. Anything slower than that is
-// genuinely wedged, not merely slow.
-//
-// SOAP is split per call site rather than treated wholesale — see apiSoap.
-// A polled `checkDeployStatus` is a read and must not inherit the write
-// framing, or "may have committed" stops meaning anything.
+// GUARD(test: extension/test/salesforce-api.test.ts::a read times out at 30s): a short limit cuts off healthy reads and reports saved writes as failed
 const READ_MESSAGE_TIMEOUT_MS = 30_000;
 const WRITE_MESSAGE_TIMEOUT_MS = 120_000;
 
-// A bus timeout is NOT "no session" — it means the worker never answered, which
-// says nothing about whether a sid exists. The two are reported differently
-// (see buildTimeoutError), so the bus signals a timeout by *rejecting* with an
-// error carrying this name, and reserves a `null` resolution for "the worker
-// answered, with nothing".
+// GUARD(test: extension/test/salesforce-api.test.ts::reports a timeout as a timeout): a worker timeout would be reported as a lost session
 export const WORKER_TIMEOUT_ERROR_NAME = 'SfWorkerTimeoutError';
 
-// Constructor for that signal, exported so an alternative MessageBus (or a test
-// double) can produce a timeout the client recognises.
 export function workerTimeoutError(timeoutMs: number): Error {
   const err = new Error(`Background worker did not respond within ${timeoutMs}ms`);
   err.name = WORKER_TIMEOUT_ERROR_NAME;
@@ -66,37 +29,8 @@ function isWorkerTimeout(err: unknown): boolean {
   return err instanceof Error && err.name === WORKER_TIMEOUT_ERROR_NAME;
 }
 
-// ---------------------------------------------------------------------------
-// Machine-readable failure kinds
-//
-// Every error this client throws carries a stable `sfdtKind` discriminant so a
-// caller can branch on *why* a call failed without matching on prose. This is
-// purely additive — the `message` text of the no-session and HTTP-error cases
-// is unchanged, so callers that only render `err.message` keep working.
-//
-//  'timeout'    — the background worker never answered inside the budget. The
-//                 request's outcome is UNKNOWN. When `mutating` is true it may
-//                 already have committed server-side; a blind retry can
-//                 duplicate it.
-//  'no-session' — the worker answered but could not produce a session (no sid
-//                 for any candidate host). The request definitely did not run.
-//  'http-error' — Salesforce answered with a failing status. `status` carries
-//                 it; the request definitely did not succeed.
-// ---------------------------------------------------------------------------
 export type SfApiErrorKind = 'timeout' | 'no-session' | 'http-error';
 
-// ---------------------------------------------------------------------------
-// Structured REST error bodies
-//
-// The body SHAPE — the record type and its parser — lives in lib/sf-error-body.ts
-// because the worker proxy needs the same knowledge and cannot import this file.
-// Both are re-exported here so this stays the one public entry point callers
-// already import from.
-//
-// extractErrorDetail() below flattens a rejection to one human string for the
-// `.message`; a caller that wants to render an error against the exact field it
-// belongs to reads the records off `SalesforceRestError.details` instead.
-// ---------------------------------------------------------------------------
 export type { SalesforceRestErrorDetail } from './sf-error-body.js';
 export { parseRestErrorDetails } from './sf-error-body.js';
 
@@ -128,16 +62,11 @@ export class SalesforceRestError extends Error implements CarriesUserFacingParts
 
 export interface SfApiError extends Error {
   readonly sfdtKind: SfApiErrorKind;
-  // 'timeout' only: the budget that elapsed, and whether the call could have
-  // changed data (the pair a caller needs to decide "failed" vs "unknown").
   readonly timeoutMs?: number;
   readonly mutating?: boolean;
-  // 'http-error' (and 0 for 'timeout'/'no-session' on the SOAP path).
   readonly status?: number;
 }
 
-// Returns the discriminant for an error thrown by this client, or null for
-// anything else (a caller's own error, a JSON.parse failure, …).
 export function sfApiErrorKind(err: unknown): SfApiErrorKind | null {
   if (!(err instanceof Error)) return null;
   const kind = (err as Partial<SfApiError>).sfdtKind;
@@ -158,19 +87,12 @@ function contextInvalidated(): boolean {
   try {
     return typeof chrome !== 'undefined' && !!chrome.runtime && chrome.runtime.id === undefined;
   } catch {
-    // Reading through a dead handle can itself throw — that IS the condition.
+    // GUARD(test: extension/test/api-guards.test.ts::asks to reload the tab when even the runtime handle throws): reading a dead runtime handle can throw
     return true;
   }
 }
 
-// The single constructor for the no-session diagnosis.
-//
-// A null reply from the worker has two very different causes and they used to
-// report identically. "No Salesforce session available" sends you hunting for a
-// login problem when the actual fix is to reload the tab — which is exactly the
-// wrong direction, because the session is usually fine. The message text for the
-// genuine no-session case is byte-identical to what shipped, so existing UI copy
-// and tests are unaffected.
+// GUARD(test: extension/test/salesforce-api.test.ts::says RELOAD THE TAB, not "no session", when the context is invalidated): the user would look for a login problem instead of reloading
 function buildNoSessionError(): Error {
   if (contextInvalidated()) {
     return tagError(
@@ -188,10 +110,6 @@ function buildNoSessionError(): Error {
   });
 }
 
-// Lets tests mock messaging without pulling in chrome.runtime / window.location.
-// Contract: resolve the worker's reply, resolve `null` when the worker answered
-// with nothing (or the port is gone), and REJECT with workerTimeoutError() when
-// `timeoutMs` elapses with no answer at all.
 export interface MessageBus {
   sendMessage<T = unknown>(message: unknown, timeoutMs?: number): Promise<T | null>;
 }
@@ -200,14 +118,9 @@ export interface SfApiOptions {
   apiVersion?: string;
   win?: Window;
   messageBus?: MessageBus;
-  // Explicit org origin (e.g. "https://acme.lightning.force.com"). App-tab
-  // (chrome-extension://) callers set this so the worker can derive candidate
-  // hosts; content scripts leave it null and the worker uses the sender origin.
   targetOrigin?: string;
 }
 
-// REST query() returns `totalSize`; Tooling toolingQuery() returns `size`.
-// Optional on both so a single shape covers both endpoints.
 export interface QueryEnvelope<T = unknown> {
   records: T[];
   done: boolean;
@@ -220,9 +133,7 @@ export type HttpMethod = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
 
 type RequestFailure = { baseUrl: string; status: number; errorText: string };
 
-// Salesforce REST error bodies are usually JSON like
-// [{"message":"...","errorCode":"..."}]; pull out the human-readable message
-// so user-facing errors stay short instead of dumping raw JSON.
+// GUARD(test: extension/test/salesforce-api.test.ts::leads with the org text unchanged, then adds the code, field and advice): the user would read raw JSON
 function extractErrorDetail(errorText: string): string {
   if (!errorText) return '';
   try {
@@ -237,21 +148,11 @@ function extractErrorDetail(errorText: string): string {
       return (first as { message: string }).message;
     }
   } catch {
-    // not JSON — fall through to the raw text
   }
   return errorText.length > 200 ? `${errorText.slice(0, 200)}…` : errorText;
 }
 
-// Which of the per-host failures do we headline? The one the ORG explained.
-//
-// A body that parses into Salesforce error records is the org answering the
-// request; a bare 401 or 5xx from a fallback host is the transport failing
-// around it. Preferring the explained failure is what keeps a real
-// MALFORMED_QUERY from being displaced by another host's session error when
-// both are reported. INVALID_SESSION_ID is excluded from the first tier for
-// exactly that reason — it is the org describing our plumbing, not the user's
-// request. The previous "first non-401" rule is kept as the next tier, so
-// nothing that used to be chosen stops being chosen.
+// GUARD(test: extension/test/api-guards.test.ts::never puts a session error before an error about the request): a session error of one host would hide the real error
 function pickPrimary(errors: RequestFailure[]): {
   failure: RequestFailure;
   details: SalesforceRestErrorDetail[];
@@ -267,17 +168,9 @@ function pickPrimary(errors: RequestFailure[]): {
   );
 }
 
-// Multi-host failures log the full per-host breakdown to the console for
-// debugging. The thrown Error's message leads with the org's own text —
-// unchanged, and never replaced by ours — then adds the errorCode, the field(s)
-// the org blamed, and a short "what to do" line where we have one. Callers
-// surface err.message directly in toasts and error panels, so enriching it here
-// is what puts the guidance in front of the user everywhere at once; the parsed
-// records stay on `.details` for callers that render per-field errors.
 function buildRequestError(operation: string, endpoint: string, errors: RequestFailure[]): Error {
   const { failure: primary, details } = pickPrimary(errors);
-  // First arg is a constant literal — operation/endpoint are passed as separate
-  // arguments so they are never interpreted as console format-string specifiers.
+  // GUARD(test: extension/test/api-guards.test.ts::never uses an endpoint as the format string of the console): an endpoint would be read as a format string
   console.error(
     '[SFDT] Salesforce request failed:',
     `${operation} ${endpoint}`,
@@ -297,12 +190,7 @@ function buildRequestError(operation: string, endpoint: string, errors: RequestF
   );
 }
 
-// A worker that never answered is a different diagnosis from a worker that
-// answered "no session", and the two must never share a message: telling a user
-// their session is gone when it is fine sends them off to re-authenticate for
-// nothing. For a *mutating* call the message additionally refuses to claim the
-// operation failed — we did not hear back, so the request may well have
-// committed, and a blind retry is how you end up with two records.
+// GUARD(test: extension/test/salesforce-api.test.ts::does not claim the write failed — it says the outcome is unknown): a retry after a timeout can create the record twice
 function buildTimeoutError(operation: string, timeoutMs: number, mutating: boolean): Error {
   const seconds = Math.round(timeoutMs / 1000);
   const err = new Error(
@@ -315,9 +203,6 @@ function buildTimeoutError(operation: string, timeoutMs: number, mutating: boole
         `did not answer. This is a timeout, not a lost session; retry the request.`,
   );
   err.name = 'SfRequestTimeoutError';
-  // `sfdtKind: 'timeout'` + `mutating` is the pair a caller branches on to
-  // distinguish "definitely failed" from "outcome unknown". `status`/`detail`
-  // keep the shape apiSoap's callers already read off its errors.
   return tagError(err, {
     sfdtKind: 'timeout' as const,
     timeoutMs,
@@ -327,9 +212,7 @@ function buildTimeoutError(operation: string, timeoutMs: number, mutating: boole
   });
 }
 
-// SOAP responses may namespace-prefix every element (<soapenv:Envelope>
-// wrapping <ns:queryResponse xmlns:ns="...">). CSS selectors cannot express
-// namespace prefixes, so match on localName instead of querySelector().
+// GUARD(test: extension/test/api-guards.test.ts::reads a response whose elements have a namespace prefix): the prefix of SOAP elements varies
 function findElementByLocalName(doc: Document, localName: string): Element | null {
   for (const el of Array.from(doc.getElementsByTagName('*'))) {
     if (el.localName === localName) return el;
@@ -346,10 +229,7 @@ function extractFaultString(text: string): string {
   }
 }
 
-// A SOAP fault carries the same vocabulary as a REST errorCode, just in
-// <faultcode> and namespace-prefixed: `sf:INVALID_FIELD`. Stripping the prefix
-// lets a fault reuse the one guidance table, so a data-import batch or a
-// metadata retrieve explains itself the same way a REST call does.
+// GUARD(test: extension/test/api-guards.test.ts::gives the advice for a fault code that has a namespace prefix): the fault code has a namespace prefix
 function extractFaultCode(text: string): string {
   try {
     const doc = new DOMParser().parseFromString(text, 'text/xml');
@@ -372,8 +252,7 @@ function defaultMessageBus(): MessageBus {
           settler();
         };
         const finish = (value: unknown): void => settle(() => resolve(value as never));
-        // Timeout REJECTS (not resolve-null) so the client can tell "the worker
-        // never answered" apart from "the worker answered with nothing".
+        // GUARD(test: extension/test/salesforce-api.test.ts::the bus itself rejects): a timeout would look like an empty answer
         const timer = setTimeout(() => settle(() => reject(workerTimeoutError(timeoutMs))), timeoutMs);
         try {
           chrome.runtime.sendMessage(message, (resp) => {
@@ -404,18 +283,11 @@ export class SalesforceApiClient {
     this.targetOrigin = options.targetOrigin ?? null;
   }
 
-  // The REST version segment for this client's calls, e.g. "v68.0": an explicit
-  // `apiVersion` option, else the org's highest version once
-  // resolveSessionApiVersion has read it this session, else the baseline, the
-  // release before GA (lib/api-version.ts). Read at call time, so it follows the session.
+  // GUARD(test: extension/test/api-version.test.ts::U135: the baseline): the version changes during the session
   get apiVersion(): string {
     return this.explicitApiVersion ?? currentApiVersion();
   }
 
-  // The org origin this client is bound to (app-tab callers set it via
-  // configureSalesforceApi; content-script callers leave it null and the worker
-  // uses the sender origin). Exposed so the streaming Port can tell the worker
-  // which org to open the CometD connection against.
   get orgOrigin(): string | null {
     return this.targetOrigin;
   }
@@ -425,10 +297,6 @@ export class SalesforceApiClient {
     return params.get('flowId');
   }
 
-  // Single choke point for every worker round-trip. It applies the read/write
-  // timeout budget (the whole point of `mutating`) and translates a bus timeout
-  // into a message that says what actually happened, instead of letting it fall
-  // through to the `!resp` branch and be misreported as a lost session.
   private async sendProxied<T>(
     message: Record<string, unknown>,
     ctx: { operation: string; mutating: boolean },
@@ -443,11 +311,6 @@ export class SalesforceApiClient {
     }
   }
 
-  // Sends a proxied call to the worker and normalises the result:
-  //  - bus returns null (worker answered with nothing / port closed) → no session
-  //  - ok:false with no errors → no session (worker couldn't read a sid)
-  //  - ok:false with errors → short buildRequestError
-  //  - ok:true → the raw response text for the caller to parse
   private async proxyText(
     operation: string,
     endpoint: string,
@@ -483,9 +346,7 @@ export class SalesforceApiClient {
     return JSON.parse(text) as T;
   }
 
-  // Like apiGet but returns the raw response body as text instead of JSON.
-  // Some endpoints serve text/plain — most notably ApexLog/<id>/Body — where
-  // JSON.parse would throw.
+  // GUARD(test: extension/test/salesforce-api.test.ts::returns the raw response body): JSON.parse fails on a plain-text log body
   async apiGetText(endpoint: string, params: Record<string, string> = {}): Promise<string> {
     if (!endpoint.startsWith('/')) {
       throw new Error(`apiGetText: endpoint must start with "/". Got: ${endpoint}`);
@@ -506,7 +367,6 @@ export class SalesforceApiClient {
     if (!endpoint.startsWith('/')) {
       throw new Error(`apiRequest: endpoint must start with "/". Got: ${endpoint}`);
     }
-    // Every method that reaches here mutates, so this is always the write budget.
     const resp = await this.sendProxied<SfApiFetchResponse>(
       {
         action: 'sfApiFetch',
@@ -532,20 +392,7 @@ export class SalesforceApiClient {
     return this.apiRequest<T>('PATCH', endpoint, body);
   }
 
-  // `mutating` declares whether this SOAP operation can change data. Unlike
-  // apiRequest — where the HTTP method decides it — SOAP tunnels reads and
-  // writes through one POST, so only the caller knows. It selects the timeout
-  // budget AND the `mutating` flag on a timeout error, which is the sole signal
-  // that says "this may have committed". Declaring a read/poll as mutating is
-  // not merely noisy: it makes `sfdtKind === 'timeout' && mutating === true`
-  // mean "or a status poll was slow", which destroys the discriminant for the
-  // callers that need it.
-  //
-  // Undeclared defaults to `true` — the safe direction. A new call site that
-  // forgets to declare over-warns (a retry the user didn't need to think twice
-  // about) rather than under-warns (a duplicate record). soap-explore is the
-  // one deliberate user of the default: it sends an arbitrary user-chosen
-  // operation, so it genuinely cannot know.
+  // GUARD(test: extension/test/salesforce-api.test.ts::an undeclared SOAP caller over-warns rather than under-warns): a write that is not declared would say it is safe to retry
   async apiSoap<T = unknown>(
     apiName: 'Partner' | 'Metadata' | 'Tooling' | 'Enterprise' | 'Apex',
     method: string,
@@ -553,10 +400,7 @@ export class SalesforceApiClient {
     options: { headers?: Record<string, unknown>; mutating?: boolean } = {},
   ): Promise<T> {
     const mutating = options.mutating ?? true;
-    // SOAP service paths take a BARE version ("68.0"); only REST paths carry the
-    // `v` prefix that apiVersion ships with. Concatenating apiVersion raw
-    // yields /services/Soap/m/v68.0, which SF rejects with
-    // "Invalid Api version specified on URL".
+    // GUARD(test: extension/test/salesforce-api.test.ts::SOAP path with a bare version, no "v"): Salesforce rejects a SOAP path with v68.0
     const soapVersion = this.apiVersion.replace(/^v/i, '');
     const wsdls = {
       Enterprise: {
@@ -602,8 +446,7 @@ export class SalesforceApiClient {
       requestAttributes.push('xmlns:met="http://soap.sforce.com/2006/04/metadata"');
     }
 
-    // The sessionId carries a sentinel placeholder — the worker swaps it for the
-    // real sid inside the SessionHeader before sending. The page never sees it.
+    // GUARD(test: extension/test/salesforce-api.test.ts::builds an envelope with the sid sentinel and parses the response): the page must never hold the session id
     const requestBody = XML.stringify({
       name: 'soapenv:Envelope',
       attributes: ` ${requestAttributes.join(' ')}${wsdl.targetNamespaces}`,
@@ -646,9 +489,7 @@ export class SalesforceApiClient {
     if (!resp) throw soapError('No Salesforce session available', 0, 'no-session');
     if (!resp.ok) {
       if (!resp.errors.length) throw soapError('No Salesforce session available', 0, 'no-session');
-      // Same precedence as the REST path: a host that returned an actual SOAP
-      // fault explained the request, so it wins over one that merely 401'd or
-      // 5xx'd alongside it.
+      // GUARD(test: extension/test/api-guards.test.ts::prefers the fault of the org over a failure of the host): a failure of the host would hide the SOAP fault
       const primary =
         resp.errors.find((e) => extractFaultString(e.errorText)) ??
         resp.errors.find((e) => e.status >= 400 && e.status !== 401) ??
@@ -657,11 +498,7 @@ export class SalesforceApiClient {
       const detail = fault || primary.errorText;
       const headline = detail || `SOAP error ${primary.status}`;
       const faultCode = extractFaultCode(primary.errorText);
-      // The fault string usually already begins with the code, so only the
-      // guidance is appended — never a restatement of what the org just said.
-      // An UNRECOGNISED faultcode falls back to the status advice rather than
-      // yielding nothing, matching the REST path: not knowing the code is not a
-      // reason to leave the user with no next step.
+      // GUARD(test: extension/test/api-guards.test.ts::gives the advice for the status when the fault code is unknown): an unknown fault code would give no next step
       const advice =
         (faultCode ? guidanceForErrorCode(faultCode) : '') || guidanceForStatus(primary.status);
       throw soapError(advice ? `${headline}\n${advice}` : headline, primary.status, 'http-error');
@@ -683,8 +520,6 @@ export class SalesforceApiClient {
     return this.apiGet(`/services/data/${this.apiVersion}/query`, { q: soql });
   }
 
-  // nextRecordsUrl is a fully-formed path like /services/data/v62.0/query/01gxx-2000;
-  // pass it straight to apiGet without re-prepending the api version.
   queryMore<T = unknown>(nextRecordsUrl: string): Promise<QueryEnvelope<T>> {
     return this.apiGet(nextRecordsUrl);
   }
@@ -693,24 +528,12 @@ export class SalesforceApiClient {
     return this.apiGet(`/services/data/${this.apiVersion}/limits/`);
   }
 
-  // Method-agnostic passthrough for the REST Explorer. Composes on top of
-  // apiGet/apiRequest so the dual-host fallback + 401 retry stay in play.
   rawRequest(method: HttpMethod, endpoint: string, body?: unknown): Promise<unknown> {
     if (method === 'GET') return this.apiGet(endpoint);
     return this.apiRequest(method, endpoint, body ?? null);
   }
 
-  // Which version is read depends on what `flowId` is. No lookup filters on
-  // Status, so the version returned can be a draft.
-  //   1. Exactly 15 or 18 letters and digits: treated as a Salesforce Id, so it
-  //      never reaches the API-name lookup, even if a flow has that API name.
-  //      Tried as a DefinitionId first, which gives the newest saved version;
-  //      else as the Id of one version, which gives that version.
-  //   2. Anything else is a flow API name, including the managed-package path
-  //      `<namespace>__<devname>-<version>` that Flow Builder's `?flowId=` can
-  //      hold (e.g. `runtime_appointmentbooking__AddAttnd-1`). Looked up via
-  //      Definition.DeveloperName + Definition.NamespacePrefix; gives the
-  //      newest saved version.
+  // GUARD(test: extension/test/api-guards.test.ts::does not filter on the status, so a draft is found): an API name can have 16 letters
   async getFlowMetadata(flowId: string): Promise<Record<string, unknown>> {
     const COMMON_FIELDS =
       'Id, Definition.DeveloperName, FullName, Metadata, MasterLabel, Description, ProcessType, Status';
@@ -729,8 +552,7 @@ export class SalesforceApiClient {
       throw new Error(`No flow found for ID: ${flowId}`);
     }
 
-    // The trailing `-<digit>` is sometimes a version, sometimes a draft/runtime
-    // suffix — don't filter on it; just grab the latest matching version.
+    // GUARD(test: extension/test/api-guards.test.ts::ignores the version at the end of a managed flow name): the end of the name is not always a version
     const stripped = flowId.replace(/-\d+$/, '');
     const namespaceMatch = stripped.match(/^(.+?)__(.+)$/);
     const namespace = namespaceMatch ? namespaceMatch[1]! : '';
@@ -747,7 +569,7 @@ export class SalesforceApiClient {
     );
     if (result.records.length > 0) return result.records[0]!;
 
-    // Last-ditch fallback for unusual managed-package URLs: drop the namespace filter.
+    // GUARD(test: extension/test/api-guards.test.ts::looks again without the namespace when the first lookup finds nothing): some managed flows are not found by namespace
     if (namespace) {
       const fallback = await this.toolingQuery<Record<string, unknown>>(
         `SELECT ${COMMON_FIELDS} FROM Flow WHERE Definition.DeveloperName = '${escDev}' ORDER BY VersionNumber DESC LIMIT 1`,
@@ -766,14 +588,10 @@ export class SalesforceApiClient {
 let _singleton: SalesforceApiClient | null = null;
 let _singletonTargetOrigin: string | null = null;
 
-// Binds the shared singleton to an explicit org origin. The Workspace tab calls
-// this once at boot (before any feature registers) so even features that reach
-// for getSalesforceApi() directly — bypassing options.api — get an org-bound
-// client. Re-callable: the org-switcher invokes it again on org change.
 export function configureSalesforceApi(opts: { targetOrigin: string }): void {
   _singletonTargetOrigin = opts.targetOrigin;
   _singleton = new SalesforceApiClient({ targetOrigin: opts.targetOrigin });
-  // A different org is a new session: forget the previous org's API version.
+  // GUARD(test: extension/test/api-version.test.ts::U146: a late answer for the previous org does not overwrite the new org's): the new org would get the version of the previous one
   resetSessionApiVersion();
 }
 
@@ -792,13 +610,9 @@ export function _resetSalesforceApiSingletonForTests(): void {
   resetSessionApiVersion();
 }
 
-// One read of the org's REST version list per session (page load, or org
-// switch in the Workspace tab).
 let _sessionVersionRead: Promise<string> | null = null;
 
-// After a failed read: the client it used, and the earliest time (ms) a later
-// API call may try again. The cool-down keeps an org whose version list keeps
-// failing from doubling every call.
+// GUARD(test: extension/test/api-version.test.ts::U146: a failed version read is retried on a later API call): a failing version list would double every call
 const VERSION_READ_RETRY_MS = 30_000;
 let _versionRetry: { api: SalesforceApiClient; at: number } | null = null;
 
@@ -819,7 +633,7 @@ function resetSessionApiVersion(): void {
  */
 export function resolveSessionApiVersion(api: SalesforceApiClient = getSalesforceApi()): Promise<string> {
   if (!_sessionVersionRead) {
-    // Cleared before the read starts, so the read's own call does not retry.
+    // GUARD(test: extension/test/api-version.test.ts::U146: a failed version read is retried on a later API call): the read would start itself again
     _versionRetry = null;
     const failed = (): string => {
       if (_sessionVersionRead === read) {
@@ -831,7 +645,7 @@ export function resolveSessionApiVersion(api: SalesforceApiClient = getSalesforc
     const read: Promise<string> = api
       .apiGet('/services/data')
       .then((versions) => {
-        // A newer session (org switch) owns the version now.
+        // GUARD(test: extension/test/api-version.test.ts::U146: a late answer for the previous org does not overwrite the new org's): a late answer of the previous org would win
         if (_sessionVersionRead !== read) return currentApiVersion();
         const info = releaseFromVersionList(versions);
         if (!info) return failed();
@@ -844,8 +658,7 @@ export function resolveSessionApiVersion(api: SalesforceApiClient = getSalesforc
   return _sessionVersionRead;
 }
 
-// Called on every API call: after a failed version read, try again once the
-// cool-down has passed. The call that triggers it goes out at the baseline.
+// GUARD(test: extension/test/api-version.test.ts::U146: a failed version read is retried on a later API call): one failed read would keep the baseline for the session
 function retrySessionApiVersionRead(): void {
   if (!_versionRetry || _sessionVersionRead || Date.now() < _versionRetry.at) return;
   void resolveSessionApiVersion(_versionRetry.api);

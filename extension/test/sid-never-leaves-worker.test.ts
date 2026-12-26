@@ -1,14 +1,3 @@
-// Guard test for P0-4: the Salesforce `sid` must never enter page-adjacent
-// memory. Feature code, UI code, and non-worker entrypoints must reach the org
-// only through the worker-brokered `sfApiFetch` route (and the `sfApiStream`
-// Port for streaming) — never read the sid cookie, never call the getSidForUrls
-// route, never call getSessionDetails, never attach a raw `Authorization:
-// Bearer` header themselves.
-//
-// As of P0-4 PR2 there are ZERO exceptions: the Event Streaming Monitor's
-// CometD long-poll now runs worker-side (lib/sf-stream-worker.ts) behind the
-// sfApiStream Port, so no page-adjacent file is allowlisted.
-
 import { describe, it, expect } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -18,7 +7,6 @@ import { sfApiFetch } from '../lib/sf-api-proxy.js';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const EXT_ROOT = path.resolve(__dirname, '..');
 
-// Files under these roots are page-adjacent and must be sid-free.
 const SCANNED_ROOTS = [
   path.join(EXT_ROOT, 'features'),
   path.join(EXT_ROOT, 'ui'),
@@ -48,15 +36,12 @@ function allScannedFiles(): string[] {
   return files;
 }
 
-// Bans a raw Bearer auth header on a fetch — the worker owns Authorization.
 const BEARER_RE = /Authorization[^\n]*Bearer/;
 
 describe('sid never leaves the worker (P0-4 guard)', () => {
   const files = allScannedFiles();
 
   it('scans a non-trivial set of page-adjacent files', () => {
-    // Sanity: if the glob broke and matched nothing, the assertions below would
-    // pass vacuously. Anchor a floor so a mis-wired scan fails loudly.
     expect(files.length).toBeGreaterThan(20);
   });
 
@@ -98,7 +83,6 @@ describe('sid never leaves the worker (P0-4 guard)', () => {
     );
 
     expect(resp.ok).toBe(true);
-    // The whole serialized response must not leak the sid anywhere.
     const serialized = JSON.stringify(resp);
     expect(serialized).not.toContain('THE-SECRET-SID');
     expect(serialized.toLowerCase()).not.toContain('"sid"');

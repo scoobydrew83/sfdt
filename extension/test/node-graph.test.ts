@@ -24,8 +24,6 @@ function graph(
 
 describe('layoutGraph', () => {
   it('puts each depth in its own column, alphabetically within it', () => {
-    // Stable ordering matters: without it the same graph redraws differently on
-    // every render and the picture appears to change when nothing did.
     const { nodes } = layoutGraph(graph([
       { id: 'zeta', depth: 1 },
       { id: 'alpha', depth: 1 },
@@ -66,8 +64,6 @@ describe('buildNodeGraphSvg', () => {
   });
 
   it('paints declared cycles in the error colour, and nothing when none are declared', () => {
-    // The Schema Browser passes cycles: [] on purpose — an Account looking up to
-    // a parent Account is normal, and red would call it a defect.
     const cyc = buildNodeGraphSvg(document, graph(
       [{ id: 'a', depth: 0, out: ['b'] }, { id: 'b', depth: 1, out: ['a'] }],
       [{ members: ['a', 'b'] }],
@@ -103,8 +99,6 @@ describe('buildNodeGraphSvg', () => {
   });
 
   it('gives an activatable node a full keyboard path, not just a click', () => {
-    // An <g> is not focusable and takes no keyboard activation of its own —
-    // this is the classic way an SVG diagram ends up mouse-only.
     const onNodeClick = vi.fn();
     const svg = buildNodeGraphSvg(document, graph([{ id: 'a', depth: 0 }]), { onNodeClick });
     const node = svg.querySelector('g[role="button"]')!;
@@ -123,8 +117,6 @@ describe('buildNodeGraphSvg', () => {
   });
 
   it('paints colour through the CSS property, never the SVG attribute', () => {
-    // A var(--sfdt-*) does not resolve in a presentation attribute. This is the
-    // one rule that makes the whole diagram theme-aware.
     const svg = buildNodeGraphSvg(document, graph([{ id: 'a', depth: 0 }]));
     const rect = svg.querySelector('rect')!;
     expect(rect.style.fill).toContain('var(--sfdt-color');

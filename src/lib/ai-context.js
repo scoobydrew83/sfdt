@@ -43,13 +43,11 @@ export async function buildProjectContext(config) {
     lines.push(`- Apex Classes Under Test: ${apexClasses.join(', ')}`);
   }
 
-  // Read namespace from sfdx-project.json if present
   try {
     const sfdxPath = path.join(config._projectRoot, SFDX_PROJECT_FILE);
     const sfdxProject = await fs.readJson(sfdxPath);
     if (sfdxProject.namespace) lines.push(`- Namespace: ${sfdxProject.namespace}`);
   } catch {
-    // sfdx-project.json absent or unreadable — skip
   }
 
   if (!lines.length) return '';
@@ -86,7 +84,6 @@ export async function readLatestTestRuns(config, limit = 3) {
       continue;
     }
 
-    // New structured envelope format
     if (raw?.schemaVersion === '1' && raw.type === 'test-run') {
       const d = raw.data ?? {};
       runs.push({
@@ -146,7 +143,6 @@ export async function readLatestPreflight(config) {
     const primary = path.join(logDir, 'preflight-latest.json');
     if (await fs.pathExists(primary)) raw = await fs.readJson(primary);
   } catch {
-    // fall through to glob fallback
   }
 
   if (!raw) {
@@ -158,13 +154,11 @@ export async function readLatestPreflight(config) {
         .reverse();
       if (candidates.length) raw = await fs.readJson(path.join(logDir, candidates[0]));
     } catch {
-      // ignore
     }
   }
 
   if (!raw) return null;
 
-  // Normalize structured envelope to flat shape expected by formatPreflightSection
   if (raw?.schemaVersion === '1') {
     return { date: raw.timestamp, status: raw.data?.status, checks: raw.data?.checks ?? [] };
   }
@@ -285,8 +279,7 @@ export async function gatherLatestTestResults(config, maxChars = 20000) {
     } catch {
       return '';
     }
-    // Pick the most recently modified .json by mtime — robust to any filename
-    // scheme (ISO timestamps, UUIDs, etc.), unlike a lexicographic sort.
+    // GUARD(test: test/lib/ai-context.test.js::picks the newest file by time, not by name): file names do not sort by date
     const jsonFiles = entries.filter((f) => f.endsWith('.json'));
     if (!jsonFiles.length) return '';
     const stated = await Promise.all(

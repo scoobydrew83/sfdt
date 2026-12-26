@@ -75,12 +75,8 @@ const privateTelemetryPath = opt(
   path.join(REPO_ROOT, '.work', 'telemetry.jsonl'),
 );
 
-// Mirroring lives in src/lib/harness-telemetry.js so this tool and the
-// agent-fix path in agent-loop.js write the JSONL through one implementation —
-// including the public/private split and its redaction.
 const mirror = (row) => mirrorHarnessRow(row, { telemetryPath, privateTelemetryPath });
 
-// --- read the block ---
 const file = opt('--file', null);
 let raw;
 try {
@@ -90,7 +86,6 @@ try {
   process.exit(1);
 }
 
-// --- parse (CONVENTIONS §5) ---
 const vm = raw.match(/^VERDICT:\s*(PASS|FAIL|BLOCKED)\b/im);
 if (!vm) {
   console.error('record-verdict: no `VERDICT: PASS|FAIL|BLOCKED` line found in input');
@@ -104,18 +99,15 @@ for (const m of raw.matchAll(/^\s*-\s*\[(PASS|FAIL)\]\s*(.+?)\s*$/gim)) {
   criteria.push({ status: m[1].toUpperCase(), text: m[2].trim() });
 }
 
-// --- how many of the most recent verdicts for this phase were FAIL (before
-//     this one)? query first so this FAIL can be the third in a row. ---
+// GUARD(test: test/repo-tools-guards.test.js::record-verdict escalates on the third failure in a row, counting the one being): the count excludes the failure being recorded
 let priorFails = 0;
 for (const row of queryRuns(logDir, { type: 'verdict' }).filter((r) => r.summary?.phase === phase)) {
-  if (row.status === 'fail') priorFails++; // rows are newest-first
+  if (row.status === 'fail') priorFails++;
   else break;
 }
 
 const recorded = [];
 
-// Rows are built once and written twice — same shape in the db and the JSONL,
-// so the improver mines an identical structure whichever source it reads.
 const verdictRow = {
   type: 'verdict',
   timestamp: new Date().toISOString(),
@@ -126,7 +118,6 @@ await recordRun(logDir, verdictRow);
 mirror(verdictRow);
 recorded.push({ type: 'verdict', phase, verdict });
 
-// Third consecutive FAIL for this phase (2 prior + this one) → escalate once.
 const consecutive = verdict === 'FAIL' ? priorFails + 1 : 0;
 if (consecutive === 3) {
   const escalationRow = {

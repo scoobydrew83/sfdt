@@ -1,11 +1,7 @@
-// For unit tests that stub git instead of running it. The manifest engine
-// reads the file list of both refs of a diff (`git ls-tree`) and refuses to
-// work without it, so a stubbed diff needs lists that agree with it.
 import { parseNameStatus } from '../../src/lib/metadata-mapper.js';
 
 const withNeighbours = (paths) => {
   const out = new Set(paths);
-  // `Foo.cls-meta.xml` implies `Foo.cls`, as a real tree would hold both.
   for (const p of paths) if (p.endsWith('-meta.xml')) out.add(p.slice(0, -'-meta.xml'.length));
   return [...out];
 };

@@ -47,23 +47,20 @@ export async function generateManifest(config, options, { json = false } = {}) {
     throw new Error('Invalid git ref — refs must not start with "-" or contain shell metacharacters');
   }
 
-  // Resolve release name
   let releaseName = options.name || options.version || null;
   if (releaseName === 'today') {
     releaseName = new Date().toISOString().slice(0, 10);
   }
-  // Must start alphanumeric so labels like "..." or "-x" can't produce
-  // confusing or path-traversing filenames (matches the GUI validation).
+  // GUARD(test: test/commands/manifest.test.js::rejects a release name that does not start alphanumeric): the release name becomes a folder and a file name
   if (releaseName && !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(releaseName)) {
     throw new Error('--name must start with an alphanumeric character and contain only alphanumerics, dots, underscores, or hyphens');
   }
 
-  // Resolve package target and git diff paths
   const pkgTarget = options.package || 'all';
   const packages = config.packageDirectories || [];
 
-  let diffPaths; // array of path prefixes for git diff
-  let diffSourcePath = sourcePath; // scopes the delta to the package's files
+  let diffPaths;
+  let diffSourcePath = sourcePath;
   if (pkgTarget !== 'all') {
     if (packages.length === 0) {
       throw new Error(`--package requires packageDirectories to be configured in .sfdt/config.json`);
@@ -75,7 +72,6 @@ export async function generateManifest(config, options, { json = false } = {}) {
     diffPaths = [matched.path + '/'];
     diffSourcePath = matched.path;
   } else {
-    // all packages — use top-level roots (deduplicated)
     diffPaths = packages.length > 0
       ? [...new Set(packages.map((p) => p.path.split('/')[0] + '/'))]
       : [sourcePath.split('/')[0] + '/'];
@@ -83,7 +79,6 @@ export async function generateManifest(config, options, { json = false } = {}) {
 
   print.header(`Smart Manifest (${options.base}...${options.head})${pkgTarget !== 'all' ? ` [${pkgTarget}]` : ''}`);
 
-  // Resolve base ref — if it's a branch name that's not reachable, fall back to merge-base
   const baseRef = await resolveBaseRef(options.base, options.head, projectRoot);
   if (baseRef !== options.base) {
     print.info(`Using merge-base ${baseRef.slice(0, 7)} as diff base`);
@@ -97,7 +92,7 @@ export async function generateManifest(config, options, { json = false } = {}) {
     sourcePath: diffSourcePath,
   });
 
-  // A manifest that leaves changed files out is worse than no manifest.
+  // GUARD(test: test/commands/manifest-git.test.js::U009: a changed Data Cloud file fails with the truth about its type, and): a manifest without the unmapped files would look complete
   const unmapped = unmappedFilesError(unknown, unlistable);
   if (unmapped) throw unmapped;
 
@@ -112,7 +107,7 @@ export async function generateManifest(config, options, { json = false } = {}) {
     ignored,
     notDeleted,
   };
-  // A deletion the safeguard held back is never dropped in silence.
+  // GUARD(test: test/commands/manifest-git.test.js::U011: with nothing else changed, the component that is not deleted is still): a component held back from deletion must be reported to the user
   const tellNotDeleted = () => notDeletedReport(notDeleted).forEach((line) => print.warning(line));
 
   if (addCount === 0 && delCount === 0) {
@@ -133,7 +128,6 @@ export async function generateManifest(config, options, { json = false } = {}) {
     if (json) result.packageXml = packageXml;
     else console.log(packageXml);
   } else {
-    // Compute output path
     let outputPath;
     if (options.output) {
       outputPath = safeResolvePath(projectRoot, options.output);
@@ -171,9 +165,7 @@ export async function generateManifest(config, options, { json = false } = {}) {
     );
   }
 
-  // AI dependency cleanup. At a terminal it follows features.ai; without
-  // one it runs only when --ai-cleanup asked for it, and then as a single
-  // answer, never as a session that waits for input.
+  // GUARD(test: test/commands/manifest.test.js::U013: does not start the AI session when --ai-cleanup was not given): without a terminal an interactive AI session would hang
   const aiEnabled = config.features?.ai;
   const nonInteractive = json || isNonInteractive();
   const shouldRunAi = options.aiCleanup ?? (aiEnabled && !nonInteractive);

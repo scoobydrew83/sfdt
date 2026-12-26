@@ -86,7 +86,6 @@ describe('createThrowawayProject', () => {
   });
 
   it('U115: every .forceignore that applies in the project has the same place relative to the output directory', async () => {
-    // Above the project, and a nearer one between the project and the output directory.
     write(path.join(root, 'work', '.forceignore'), 'above\n');
     write(path.join(projectRoot, 'backups', '.forceignore'), 'nearer\n');
     const project = await make();
@@ -131,7 +130,6 @@ describe('createThrowawayProject', () => {
   it('U115: the warning about a file that cannot be deleted gives the reason of the system, not the ENOTDIR of Node.js', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const project = await make();
-    // As Node.js reports a file it is not permitted to delete (seen with an immutable file on Linux).
     const file = path.join(project.cwd, 'sfdx-project.json');
     vi.spyOn(fsp, 'rm').mockRejectedValueOnce(Object.assign(new Error('not a directory'), { code: 'ENOTDIR', syscall: 'scandir', path: file }));
     vi.spyOn(fsp, 'unlink').mockRejectedValueOnce(Object.assign(new Error('operation not permitted'), { code: 'EPERM', path: file }));
@@ -150,9 +148,51 @@ describe('createThrowawayProject', () => {
     const [atExit] = process.listeners('exit').filter((listener) => listener.name === 'removeAllNow');
     atExit();
     expect(fs.readdirSync(temp)).toEqual([]);
-    // Listeners are gone once a project has been removed with none left.
     await (await make()).remove();
     expect(process.listeners('exit').filter((listener) => listener.name === 'removeAllNow')).toEqual([]);
+  });
+});
+
+describe('guarded workarounds of the throwaway project', () => {
+  const listener = (event, name) => process.listeners(event).find((l) => l.name === name);
+
+  it('without a .forceignore in the project it writes one that excludes nothing', async () => {
+    const project = await make();
+    expect(fs.readFileSync(path.join(project.folder, '.forceignore'), 'utf8')).toBe('!**\n');
+    await project.remove();
+  });
+
+  it('is made below the resolved temporary folder, which sf compares with its own', async () => {
+    const link = path.join(root, 'linked-temp');
+    fs.symlinkSync(temp, link, 'dir');
+    for (const name of ['TMPDIR', 'TEMP', 'TMP']) vi.stubEnv(name, link);
+    const project = await make();
+    expect(path.dirname(project.folder)).toBe(temp);
+    await project.remove();
+  });
+
+  it('a signal stops sf, deletes the folder and still ends the process', async () => {
+    const kill = vi.spyOn(process, 'kill').mockImplementation(() => true);
+    const child = Object.assign(new Promise(() => {}), { kill: vi.fn() });
+    execa.mockReturnValue(child);
+    const project = await make();
+    void project.sf(['org', 'list']);
+    listener('SIGTERM', 'onSignal')('SIGTERM');
+    expect(child.kill).toHaveBeenCalledWith('SIGKILL');
+    expect(fs.readdirSync(temp)).toEqual([]);
+    expect(kill).toHaveBeenCalledWith(process.pid, 'SIGTERM');
+  });
+
+  it('is known to the clean-up at exit from the moment its folder exists', async () => {
+    const making = make().catch(() => null);
+    while (fs.readdirSync(temp).length === 0) {
+      await new Promise((resolve) => setImmediate(resolve));
+      const until = Date.now() + 20;
+      while (Date.now() < until && fs.readdirSync(temp).length === 0);
+    }
+    listener('exit', 'removeAllNow')();
+    expect(fs.readdirSync(temp)).toEqual([]);
+    await (await making)?.remove();
   });
 });
 

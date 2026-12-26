@@ -1,6 +1,3 @@
-// A throwaway git repository for tests that need real git behaviour (diffs,
-// renames, tags, merge-bases). Identity and signing are fixed here so the
-// developer's own git config never leaks into a test.
 import os from 'os';
 import path from 'path';
 import fs from 'fs-extra';

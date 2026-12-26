@@ -8,7 +8,6 @@ function Bomb() {
 }
 
 beforeEach(() => {
-  // Suppress React's console.error for expected boundary catches
   vi.spyOn(console, 'error').mockImplementation(() => {});
 });
 
@@ -28,7 +27,6 @@ describe('ErrorBoundary', () => {
     const user = userEvent.setup();
     render(<ErrorBoundary><Bomb /></ErrorBoundary>);
     await user.click(screen.getByRole('button', { name: /Try again/i }));
-    // After reset, Bomb throws again — boundary catches again
     expect(screen.getByText(/Something went wrong/i)).toBeInTheDocument();
   });
 });

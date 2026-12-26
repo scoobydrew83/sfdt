@@ -1,5 +1,3 @@
-// The git-aware half of the manifest engine, on a real repository: what git
-// reports for a rename, what a labels file held at each ref.
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import path from 'path';
 import fs from 'fs-extra';
@@ -49,7 +47,6 @@ describe('computeMetadataDelta', () => {
     repo.git('mv', `${SRC}/classes/OldName.cls-meta.xml`, `${SRC}/classes/NewName.cls-meta.xml`);
     repo.commit('rename');
 
-    // git reports this as R lines, not as a delete plus an add.
     expect(repo.git('diff', '--name-status', base, 'HEAD')).toMatch(/^R\d+\t/m);
 
     const result = await delta(base);
@@ -77,7 +74,6 @@ describe('computeMetadataDelta', () => {
     repo.commit('edit labels');
 
     const result = await delta(base);
-    // Greeting is untouched: it is not redeployed.
     expect(result.additive).toEqual({ CustomLabel: ['Farewell', 'Fresh'] });
     expect(result.destructive).toEqual({ CustomLabel: ['Stale'] });
     expect(result.unknown).toEqual([]);
@@ -118,11 +114,7 @@ describe('computeMetadataDelta', () => {
 const META = (root, body = '') =>
   `<?xml version="1.0" encoding="UTF-8"?>\n<${root} xmlns="http://soap.sforce.com/2006/04/metadata">${body}</${root}>\n`;
 
-// git prints a path that holds anything but plain ASCII inside double quotes,
-// with octal escapes, unless it is asked for NUL-separated output. The file
-// lists of the two refs are never quoted, so a quoted diff path matches nothing.
 describe('paths git would quote', () => {
-  // A space, a double quote, a backslash and a tab in one file name.
   const AWKWARD = 'a b"c\\d\te';
 
   it('U009: an added layout with an accented name gets the name the file has', async () => {
@@ -130,7 +122,6 @@ describe('paths git would quote', () => {
     await repo.write(`${SRC}/layouts/Compte-Présentation du compte.layout-meta.xml`, META('Layout'));
     repo.commit('add layout');
 
-    // What the plain diff prints: this is the string that used to become the member.
     expect(repo.git('diff', '--name-status', base, 'HEAD')).toContain('Pr\\303\\251sentation');
 
     const result = await delta(base);
@@ -216,9 +207,18 @@ describe('paths git would quote', () => {
   });
 });
 
-// Metadata API names do not depend on case. A destructive member that names a
-// component the head ref still holds deletes what the same deploy just wrote.
 describe('a member is deleted only when no component of that name is left at the head ref', () => {
+  it('U011: a package directory outside the project is not read', async () => {
+    await repo.write('sfdx-project.json', '{"packageDirectories":[{"path":"force-app","default":true},{"path":"../shared"},{"path":"/tmp"}]}\n');
+    await writeApexClass(repo, SRC, 'Gone');
+    await writeApexClass(repo, SRC, 'Kept');
+    const base = repo.commit('base');
+    await repo.remove(`${SRC}/classes/Gone.cls`);
+    await repo.remove(`${SRC}/classes/Gone.cls-meta.xml`);
+    repo.commit('drop');
+    expect((await delta(base)).destructive).toEqual({ ApexClass: ['Gone'] });
+  });
+
   it('U011: a case-only rename of an Apex class deletes nothing', async () => {
     await writeApexClass(repo, SRC, 'Billing');
     const base = repo.commit('base');
@@ -310,7 +310,6 @@ describe('a member is deleted only when no component of that name is left at the
     await repo.remove(`${SRC}/classes/Gone.cls-meta.xml`);
     repo.commit('move to the other package');
 
-    // The diff sees force-app/ only: there the class is simply gone.
     const result = await delta(base);
     expect(result.additive).toEqual({});
     expect(result.destructive).toEqual({ ApexClass: ['Gone'] });
@@ -367,7 +366,6 @@ describe('a member is deleted only when no component of that name is left at the
     const base = repo.commit('base');
     await repo.remove(`${SRC}/reports/Sales/Sub.report-meta.xml`);
     await repo.remove(`${SRC}/reports/Sales/Sub.reportFolder-meta.xml`);
-    // A document folder is written without a trailing slash: still a folder.
     await repo.remove(`${SRC}/documents/Logos.documentFolder-meta.xml`);
     repo.commit('drop the report and two folder files');
 
@@ -377,7 +375,6 @@ describe('a member is deleted only when no component of that name is left at the
   });
 
   it('U011: a deleted labels file whose labels cannot be read fails; it never deletes the whole CustomLabels member', async () => {
-    // The second entry has no name: the labels of this file cannot be listed.
     await repo.write(
       LABELS,
       '<?xml version="1.0" encoding="UTF-8"?>\n<CustomLabels xmlns="http://soap.sforce.com/2006/04/metadata">\n<labels><fullName>Named</fullName></labels>\n<labels><value>nameless</value></labels>\n</CustomLabels>\n',
@@ -417,7 +414,6 @@ describe('a ref whose name sfdt does not pass on to git as a ref', () => {
 
     const expected = { ApexClass: ['Legacy'], CustomLabel: ['Farewell'] };
     expect((await delta('v1.0.0+build.1')).destructive).toEqual(expected);
-    // As the head ref too, and through an annotated tag.
     expect((await delta('v1.0.0+build.1', 'v1.0.1+build.2')).destructive).toEqual(expected);
   });
 
@@ -434,6 +430,8 @@ describe('a ref whose name sfdt does not pass on to git as a ref', () => {
     for (const ref of ['v9.9.9+none', `${base}:sfdx-project.json`, `${base}..HEAD`, '--output=x', `${base} HEAD`]) {
       await expect(from(ref), ref).rejects.toThrow(/git could not list the files of .*Nothing was written/);
     }
+    await expect(metadataDeltaFromDiff(`A\0${SRC}/classes/New.cls\0`, { baseRef: base, head: 'v9.9.9+none', paths: ['force-app/'], cwd: repo.root, sourcePath: SRC }))
+      .rejects.toThrow(/git could not list the files of v9\.9\.9\+none/);
   });
 });
 
@@ -468,8 +466,6 @@ describe('types a manifest cannot list', () => {
   });
 });
 
-// A file sfdt never deploys (a Jest test, a file .forceignore names) is no
-// proof that the bundle whose folder it sits in still exists.
 describe('a bundle folder left with files that are never deployed', () => {
   const LWC = `${SRC}/lwc/gone`;
   const AURA = `${SRC}/aura/Gone`;
@@ -597,8 +593,6 @@ describe('a bundle folder left with files that are never deployed', () => {
   });
 });
 
-// .forceignore stops a component from being deployed. It is no order to delete
-// it: only the folder a change removed files from can be a deleted bundle.
 describe('a bundle whose name is still at the head ref in a folder that is not deployed', () => {
   const OTHER = 'pkg2/main/default';
   const bundles = {
@@ -770,7 +764,6 @@ describe('a bundle whose name is still at the head ref in a folder that is not d
     for (const dir of [SRC, OTHER]) for (const f of ['card.js', 'card.html', 'card.js-meta.xml']) await repo.remove(`${dir}/${LWC}/${f}`);
     repo.commit('delete both');
 
-    // As `sfdt release` asks: every package directory, no sourcePath.
     const result = await computeMetadataDelta({ baseRef: base, paths: ['force-app/', 'pkg2/'], cwd: repo.root });
     expect(result.destructive).toEqual({ LightningComponentBundle: ['card'] });
     expect(result.additive).toEqual({});
@@ -796,10 +789,6 @@ describe('a bundle whose name is still at the head ref in a folder that is not d
   });
 });
 
-// The last step before a member is listed as deleted: the source at the head
-// ref is read with the Salesforce library, with and without .forceignore, and
-// a member it still finds, or whose name cannot be decided, is not deleted.
-// Every member held back is reported with its reason.
 describe('the safeguard before a member is listed as deleted', () => {
   const ARCHIVED = '**/archive/**';
   const ignore = (...lines) => repo.write('.forceignore', `${['# ignored', ...lines].join('\n')}\n`);
@@ -848,7 +837,6 @@ describe('the safeguard before a member is listed as deleted', () => {
     repo.commit('delete the field of one object');
 
     const result = await delta(base);
-    // A deploy of this source reads Crate__c's field as a field of Parcel__c too.
     expect(result.destructive).toEqual({});
     expect(names(result.notDeleted)).toEqual(['CustomField:Parcel__c.Size__c']);
     expect(reasonOf(result, 'CustomField:Parcel__c.Size__c')).toBe(
@@ -909,7 +897,6 @@ describe('the safeguard before a member is listed as deleted', () => {
       await move(`${SRC}/${from}`, `${SRC}/${to}`);
       repo.commit('shelve');
 
-      // Redeployed under the name the library gives it there, or held back.
       const result = await delta(base);
       expect(result.destructive).toEqual({});
       expect([...names(result.notDeleted), ...deployed(result)]).toContain(`${type}:${member}`);
@@ -930,8 +917,6 @@ describe('the safeguard before a member is listed as deleted', () => {
     expect(names(result.notDeleted)).toEqual(['StaticResource:pack']);
   });
 
-  // Below lwc/ and aura/ the library reads `archive/card` as a bundle named
-  // `archive`. Emptied, that folder excuses the bundle `archive` and no other.
   const besideEmptied = {
     LightningComponentBundle: { dir: 'lwc', moved: 'tile', removed: 'card', files: (n) => [`${n}.js`, `${n}.html`, `${n}.js-meta.xml`] },
     AuraDefinitionBundle: { dir: 'aura', moved: 'Panel', removed: 'Card', files: (n) => [`${n}.cmp`, `${n}Controller.js`, `${n}.cmp-meta.xml`] },
@@ -979,7 +964,6 @@ describe('the safeguard before a member is listed as deleted', () => {
   });
 
   it('U011: a whole bot moved to a folder that is no type folder is not deleted, ignored or not', async () => {
-    // With other metadata beside it the library cannot list the bot's versions there.
     await writeApexClass(repo, SRC, 'Beside');
     for (const rule of [null, 'force-app/parked/**']) {
       if (rule) await ignore(rule);
@@ -991,7 +975,6 @@ describe('the safeguard before a member is listed as deleted', () => {
 
       const result = await delta(base);
       expect(result.destructive, String(rule)).toEqual({});
-      // Not ignored, the bot itself is deployed again from where it lies now.
       expect(names(result.notDeleted), String(rule)).toEqual(rule ? ['Bot:Astro', 'BotVersion:Astro.v1'] : ['BotVersion:Astro.v1']);
       if (!rule) expect(deployed(result)).toContain('Bot:Astro');
       repo.git('mv', 'force-app/parked/Astro', `${SRC}/bots/Astro`);
@@ -1124,17 +1107,12 @@ describe('the safeguard before a member is listed as deleted', () => {
   });
 });
 
-// A file that keeps its members inside it (CustomLabels) has two paths in a
-// rename or a copy, and each is judged on its own: is it such a file, and does
-// .forceignore name it? A path .forceignore names is not deployed, so nothing
-// is read from it as a changed file.
 describe('a labels file that is renamed, copied or named by .forceignore', () => {
   const OTHER = `${SRC}/labels/Other.labels-meta.xml`;
   const PARKED = `${SRC}/labels/old.txt`;
   const ARCHIVE = `${SRC}/archive/CustomLabels.labels-meta.xml`;
   const FOUR = { Greeting: 'Hello', Farewell: 'Bye', Thanks: 'Thank you', Stale: 'Old' };
   const THREE = { Greeting: 'Hello', Farewell: 'Bye', Thanks: 'Thank you' };
-  // Two labels the second of which has no name: the labels of the file cannot be listed.
   const UNREADABLE =
     '<?xml version="1.0" encoding="UTF-8"?>\n<CustomLabels xmlns="http://soap.sforce.com/2006/04/metadata">\n<labels><fullName>Named</fullName></labels>\n<labels><value>nameless</value></labels>\n</CustomLabels>\n';
 
@@ -1278,7 +1256,6 @@ describe('a labels file that is renamed, copied or named by .forceignore', () =>
     }
     repo.commit('copies');
 
-    // git reports a copy only when it is asked to look for one (or `diff.renames` is `copies`).
     const diff = repo.git('diff', '--name-status', '-z', '--find-copies-harder', base, 'HEAD', '--', 'force-app/');
     const copies = [...diff.matchAll(/C\d+\0([^\0]+)\0([^\0]+)/g)].map((m) => `${m[1]} -> ${m[2]}`).sort();
     expect(copies).toEqual([`${LABELS} -> ${EXTRA}`, `${LABELS} -> ${COPY}`, `${SEED} -> ${FROM_SEED}`].sort());

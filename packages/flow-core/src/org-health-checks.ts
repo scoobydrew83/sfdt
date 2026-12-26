@@ -1,9 +1,3 @@
-// Shared, browser-safe org-health rulebook. Pure logic only — no DOM, no chrome.*,
-// no Node APIs — so the CLI (audit/monitor runners), the GUI, and the Chrome
-// `org-health-live` feature all band findings from ONE set of thresholds. Each
-// surface keeps its own fetch layer (CLI: sf CLI; Chrome: salesforce-api) and
-// passes already-fetched rows to these summarisers.
-
 export type Band = 'green' | 'amber' | 'red';
 
 /** One health check's outcome. id/title are attached by the running surface. */
@@ -40,8 +34,6 @@ export const ORG_HEALTH_THRESHOLDS = {
   healthMinScore: 80,
 } as const;
 
-// ── Band functions (pure) ───────────────────────────────────────────────────
-
 /** Org-wide Apex coverage %, e.g. 82 → band. */
 export function coverageBand(pct: number): Band {
   if (pct >= ORG_HEALTH_THRESHOLDS.coverageHealthy) return 'green';
@@ -73,8 +65,6 @@ export function worstBand(bands: Band[]): Band {
 function pctText(fraction: number): string {
   return `${Math.round(fraction * 100)}%`;
 }
-
-// ── Pure summarisers (already-fetched rows → CheckBody) ──────────────────────
 
 export interface RawOrgWideCoverageRow {
   PercentCovered?: number | null;

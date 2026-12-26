@@ -176,7 +176,7 @@ describe('analyzeApexSource — missing-sharing', () => {
   it('only inspects the first (top-level) class declaration', () => {
     const src = [
       'public with sharing class Outer {',
-      '  public class Inner {', // nested, no sharing keyword — must not warn
+      '  public class Inner {',
       '  }',
       '}',
     ].join('\n');
@@ -219,10 +219,6 @@ describe('analyzeApexSource — system-mode-dml', () => {
   });
 });
 
-// U103 — a live API 68.0 org (2026-12-21) showed a trigger saved at 67.0
-// running its SOQL in user mode (2 rows where WITH SYSTEM_MODE saw 4; a field
-// the user could not see threw "No such column"), and the same trigger at 66.0
-// in system mode. Triggers therefore get the user-mode finding classes get.
 describe('U103: triggers and user mode by default', () => {
   const TRG = [
     'trigger AccTrig on Account (before insert, after update) {',
@@ -331,7 +327,6 @@ describe('scanApexReadiness', () => {
       path.join(trgDir, 'T.trigger'),
       'trigger T on Account (before insert) {\n  Object o = [SELECT Id FROM Case WITH SECURITY_ENFORCED];\n}\n',
     );
-    // Non-Apex file must be ignored.
     await fs.writeFile(path.join(clsDir, 'Svc.cls-meta.xml'), '<ApexClass/>');
   });
 
@@ -350,7 +345,6 @@ describe('scanApexReadiness', () => {
     };
     const report = await scanApexReadiness(config);
     expect(report.apiVersion).toBe(67);
-    // The trigger's SOQL also earns the user-mode finding (U103).
     expect(report.summary).toEqual({ errors: 2, warnings: 1, info: 1 });
     const files = report.findings.map((f) => f.file);
     expect(files).toContain(path.join('force-app', 'main', 'default', 'classes', 'Svc.cls'));
@@ -364,7 +358,6 @@ describe('scanApexReadiness', () => {
       defaultSourcePath: 'force-app/main/default',
     };
     const report = await scanApexReadiness(config);
-    // Only the classes dir this time — the pkg-b trigger is out of scope.
     expect(report.summary).toEqual({ errors: 1, warnings: 1, info: 0 });
     expect(report.apiVersion).toBeNull();
   });
@@ -425,7 +418,6 @@ describe('per-class API version and version-generic rules', () => {
       expect(Number.isInteger(rule.sinceApiVersion), rule.id).toBe(true);
       expect(rule.sources.length, rule.id).toBeGreaterThan(0);
     }
-    // A target below every rule's version scans for nothing.
     expect(analyzeApexSource(SE('X'), 'X.cls', { targetApiVersion: 66 })).toEqual([]);
   });
 

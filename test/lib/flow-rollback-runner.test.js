@@ -9,7 +9,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const execaCalls = [];
-let nextResponses = []; // FIFO queue of mocked execa responses
+let nextResponses = [];
 
 vi.mock('execa', () => ({
   execa: vi.fn(async (cmd, args, opts) => {
@@ -19,11 +19,7 @@ vi.mock('execa', () => ({
   }),
 }));
 
-// The runner reads the target org's id and username (one sf org display, via
-// org-session) to check the id against the browser's org before it runs
-// anything, and then names that username to sf. Answered here, per alias, so
-// the execa mock below only ever sees the runner's own calls.
-const ORG_ID = '00D000000000001AAA'; // placeholder in the shape of an org id
+const ORG_ID = '00D000000000001AAA';
 const OTHER_ORG_ID = '00D000000000002AAA';
 const usernameOf = (alias) => `${alias}-user@example.invalid`;
 let orgIds = {};
@@ -77,9 +73,17 @@ describe('flow-rollback-runner — two flows with one developer name', () => {
     expect(res).toMatchObject({ ok: false, code: 'REQUEST_INVALID' });
     expect(res.error).toContain('acme__My_Flow');
     expect(res.error).toContain('Nothing was changed');
-    // The lookup asks for a second match, and no update follows it.
     expect(execaCalls).toHaveLength(1);
     expect(execaCalls[0].args.join(' ')).toMatch(/LIMIT 2/);
+  });
+});
+
+describe('flow-rollback-runner — the version before the change', () => {
+  it('asks for the active version, not the latest one', async () => {
+    await runFlowRollback({ flowApiName: 'My_Flow', toVersion: 1, orgId: ORG_ID });
+    const soql = execaCalls[0].args.find((a) => a.startsWith('SELECT'));
+    expect(soql).toContain('ActiveVersion.VersionNumber');
+    expect(soql).not.toContain('LatestVersion');
   });
 });
 
@@ -88,7 +92,6 @@ function queueDefaultRollbackPair({
   activeVersionId = '3010W000000aaaAAA',
   versionNumber = 5,
 } = {}) {
-  // 1: FlowDefinition lookup
   queueResponses({
     exitCode: 0,
     stdout: JSON.stringify({
@@ -105,7 +108,6 @@ function queueDefaultRollbackPair({
     }),
     stderr: '',
   });
-  // 2: FlowDefinition update
   queueResponses({
     exitCode: 0,
     stdout: JSON.stringify({
@@ -157,7 +159,6 @@ describe('runFlowRollback — happy path', () => {
 
     expect(execaCalls).toHaveLength(2);
 
-    // First call: FlowDefinition lookup
     const lookup = execaCalls[0];
     expect(lookup.cmd).toBe('sf');
     expect(lookup.args).toContain('data');
@@ -165,11 +166,9 @@ describe('runFlowRollback — happy path', () => {
     expect(lookup.args).toContain('--use-tooling-api');
     const q = lookup.args[lookup.args.indexOf('-q') + 1];
     expect(q).toMatch(/FROM FlowDefinition WHERE DeveloperName = 'My_Flow'/);
-    // The org is named by the username the org check resolved the alias to.
     expect(lookup.args[lookup.args.indexOf('--target-org') + 1]).toBe(usernameOf('dev'));
     expect(lookup.args).toContain('--json');
 
-    // Second call: FlowDefinition update
     const update = execaCalls[1];
     expect(update.cmd).toBe('sf');
     expect(update.args).toContain('data');
@@ -184,10 +183,6 @@ describe('runFlowRollback — happy path', () => {
   });
 
   it('U150: the update passes Metadata as JSON inside single quotes, as one argument', async () => {
-    // `sf data update record --values` drops paired double quotes (plugin-data 5.1.32,
-    // lib/dataUtils.js), so bare JSON reaches the org as the text {activeVersionNumber:3} and is
-    // refused (test/fixtures/sf-2.161.16/data-update-record-metadata-string-real.json). Inside
-    // single quotes the JSON survives; that form succeeded against a real org.
     for (const toVersion of [3, 0]) {
       execaCalls.length = 0;
       queueDefaultRollbackPair({ flowDefinitionId: '3000W000000IdABC' });
@@ -238,11 +233,7 @@ describe('runFlowRollback — happy path', () => {
   });
 
   it('escapes apostrophes in flowApiName when building the SOQL', async () => {
-    // The regex blocks apostrophes outright at validation time, but if a
-    // future caller bypasses that check, the SOQL builder must still escape.
-    // Quick belt-and-braces test of the replace() call.
     queueDefaultRollbackPair();
-    // valid name — just confirm the escape line doesn't crash
     const r = await runFlowRollback({ orgId: ORG_ID, flowApiName: 'Some_Flow', toVersion: 1 });
     expect(r.ok).toBe(true);
   });
@@ -263,7 +254,6 @@ describe('runFlowRollback — failure modes', () => {
 
   it('returns INTERNAL_ERROR when sf data update returns status=1', async () => {
     queueResponses(
-      // FlowDefinition lookup ok
       {
         exitCode: 0,
         stdout: JSON.stringify({
@@ -272,7 +262,6 @@ describe('runFlowRollback — failure modes', () => {
         }),
         stderr: '',
       },
-      // Update fails
       {
         exitCode: 1,
         stdout: JSON.stringify({
@@ -307,7 +296,6 @@ describe('runFlowRollback — the browser org must be the target org', () => {
     expect(r.error).toContain('"dev"');
     expect(r.error).toMatch(/Nothing was changed/);
     expect(getOrgIdCalls).toEqual(['dev']);
-    // Neither the FlowDefinition lookup nor the update ran.
     expect(execaCalls).toHaveLength(0);
   });
 
@@ -344,8 +332,6 @@ describe('runFlowRollback — the browser org must be the target org', () => {
     const r = await runFlowRollback({ flowApiName: 'My_Flow', toVersion: 0, orgId: ORG_ID.slice(0, 15) });
     expect(r.ok).toBe(true);
     expect(execaCalls).toHaveLength(2);
-    // One lookup of the alias; the query and the update then name the username
-    // it returned, so neither can follow the alias to another org.
     expect(getOrgIdCalls).toEqual(['dev']);
     for (const call of execaCalls) {
       expect(call.args[call.args.indexOf('--target-org') + 1]).toBe(usernameOf('dev'));

@@ -16,8 +16,6 @@ import {
 
 const THEME_ATTR = 'data-sfdt-theme';
 
-// Controllable prefers-color-scheme mock. Captures registered change listeners
-// so the test can drive an OS scheme flip, mirroring a real MediaQueryList.
 function installMatchMedia(initialDark: boolean) {
   let dark = initialDark;
   const listeners = new Set<() => void>();
@@ -44,7 +42,7 @@ function installMatchMedia(initialDark: boolean) {
   };
 }
 
-// watchTheme applies asynchronously (loadSettings + storage microtasks).
+// GUARD(test: extension/test/theme.test.ts::reads the persisted setting on boot): the theme is applied only after the settings load
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
 describe('extension/lib/theme', () => {
@@ -101,7 +99,7 @@ describe('extension/lib/theme', () => {
     });
 
     it('defaults to auto and follows the OS when nothing is stored', async () => {
-      mm = installMatchMedia(true); // OS = dark
+      mm = installMatchMedia(true);
       const { stop } = watchTheme(document);
       await flush();
       expect(document.documentElement.getAttribute(THEME_ATTR)).toBe('dark');
@@ -109,12 +107,12 @@ describe('extension/lib/theme', () => {
     });
 
     it('auto re-applies live when the OS scheme flips (media-query listener)', async () => {
-      mm = installMatchMedia(false); // OS = light
+      mm = installMatchMedia(false);
       const { stop } = watchTheme(document);
       await flush();
       expect(document.documentElement.getAttribute(THEME_ATTR)).toBe('light');
 
-      mm.setDark(true); // OS flips to dark
+      mm.setDark(true);
       expect(document.documentElement.getAttribute(THEME_ATTR)).toBe('dark');
       stop();
     });
@@ -122,12 +120,11 @@ describe('extension/lib/theme', () => {
     it('re-applies when the setting changes in another surface', async () => {
       await saveSettings(SettingsSchema.parse({ theme: 'light' }));
       _clearSettingsCacheForTests();
-      mm = installMatchMedia(true); // OS dark, but setting is light
+      mm = installMatchMedia(true);
       const { stop } = watchTheme(document);
       await flush();
       expect(document.documentElement.getAttribute(THEME_ATTR)).toBe('light');
 
-      // Another surface writes dark → onSettingsChange fires.
       await saveSettings(SettingsSchema.parse({ theme: 'dark' }));
       await flush();
       expect(document.documentElement.getAttribute(THEME_ATTR)).toBe('dark');
@@ -145,7 +142,6 @@ describe('extension/lib/theme', () => {
 
     it('persists across a restart: saved dark survives a cache-cleared reload', async () => {
       await saveSettings(SettingsSchema.parse({ theme: 'dark' }));
-      // Simulate a fresh boot: cache cleared, storage retained.
       _clearSettingsCacheForTests();
       document.documentElement.removeAttribute(THEME_ATTR);
       mm = installMatchMedia(false);
@@ -156,20 +152,17 @@ describe('extension/lib/theme', () => {
     });
 
     it('preview via setSetting survives an OS scheme flip (manual wins for unsaved preview)', async () => {
-      // Repro of the options live-preview bug: saved=auto, OS=light, user
-      // previews "light"; OS flips to dark before Save must NOT revert to dark.
       await saveSettings(SettingsSchema.parse({ theme: 'auto' }));
       _clearSettingsCacheForTests();
-      mm = installMatchMedia(false); // OS = light
+      mm = installMatchMedia(false);
       const { stop, setSetting } = watchTheme(document);
       await flush();
-      expect(document.documentElement.getAttribute(THEME_ATTR)).toBe('light'); // auto → light
-
-      setSetting('light'); // user previews Light (unsaved)
       expect(document.documentElement.getAttribute(THEME_ATTR)).toBe('light');
 
-      mm.setDark(true); // OS flips to dark mid-preview
-      // Bug would resolve auto → dark; fixed behaviour keeps the previewed light.
+      setSetting('light');
+      expect(document.documentElement.getAttribute(THEME_ATTR)).toBe('light');
+
+      mm.setDark(true);
       expect(document.documentElement.getAttribute(THEME_ATTR)).toBe('light');
       stop();
     });
@@ -178,12 +171,6 @@ describe('extension/lib/theme', () => {
 
 const EXT_ROOT = path.resolve(fileURLToPath(import.meta.url), '..', '..');
 
-// Every surface that renders on its own chrome-extension:// page must RESOLVE
-// the stored theme, not merely ship the token sheet. The sheet's
-// `prefers-color-scheme` block is only a pre-JS fallback; without watchTheme
-// nothing writes `data-sfdt-theme`, so an explicit Light/Dark choice is ignored
-// and the surface silently follows the OS instead. The popup shipped that way —
-// it injected tokens and never resolved them.
 describe('own-page surfaces resolve the stored theme', () => {
   const SURFACES = [
     'entrypoints/app/main.ts',
@@ -196,14 +183,10 @@ describe('own-page surfaces resolve the stored theme', () => {
     const source = fs.readFileSync(path.join(EXT_ROOT, surface), 'utf8');
     expect(source, `${surface} must inject the token sheet`).toContain('SFDT_TOKENS_CSS');
     expect(source, `${surface} must resolve the stored theme`).toMatch(/watchTheme\s*\(/);
-    // color-scheme drives native control rendering (scrollbars, form widgets);
-    // without it a dark surface still paints light scrollbars.
     expect(source, `${surface} must set color-scheme`).toContain('OWN_PAGE_COLOR_SCHEME_CSS');
   });
 
   it('the guard would catch a surface that only injects tokens', () => {
-    // A file-scan assertion that silently matched nothing would stay green
-    // forever — this is the shape the popup actually had.
     const broken = "styleTag.textContent = `${SFDT_TOKENS_CSS}`;";
     expect(broken).toContain('SFDT_TOKENS_CSS');
     expect(broken).not.toMatch(/watchTheme\s*\(/);

@@ -29,7 +29,6 @@ const calls = (id) => project.calls().filter((c) => c.command === id);
 const orgCalls = () => project.calls().filter((c) => c.org).map((c) => `${c.command} → ${c.org}`);
 
 beforeEach(() => {
-  // sfdt's own default org is the OTHER org: on develop that is where the script deployed.
   project = createFakeSfProject({ sfdtDefaultOrg: DEFAULT_ORG });
   fs.mkdirSync(path.join(project.dir, 'manifest', 'release'), { recursive: true });
   fs.writeFileSync(path.join(project.dir, 'manifest', 'release', 'rl-1.0.0-package.xml'), PACKAGE_XML);
@@ -45,7 +44,6 @@ suite('sfdt deploy --org', () => {
     expect(deploys).toHaveLength(1);
     expect(flagValue(deploys[0].argv, '--target-org')).toBe(NAMED_ORG);
     expect(flagValue(deploys[0].argv, '--source-dir')).toBe('force-app');
-    // What the script was told, and what it would have fallen back to.
     expect(deploys[0].env.SFDT_TARGET_ORG).toBe(NAMED_ORG);
     expect(deploys[0].env.SFDT_DEFAULT_ORG).toBe(DEFAULT_ORG);
     expect(orgCalls().filter((c) => c.endsWith(DEFAULT_ORG))).toEqual([]);
@@ -53,7 +51,7 @@ suite('sfdt deploy --org', () => {
   });
 
   it('U003: the standard manifest deploy goes to the org named with --org, not to defaultOrg', () => {
-    project.initGit(); // the manifest flow archives and tags through git
+    project.initGit();
     const res = project.sfdt(['deploy', '--skip-preflight', '--org', NAMED_ORG], {
       env: { SFDT_TEST_LEVEL: 'NoTestRun' },
     });
@@ -64,7 +62,6 @@ suite('sfdt deploy --org', () => {
     expect(flagValue(deploys[0].argv, '--target-org')).toBe(NAMED_ORG);
     expect(flagValue(deploys[0].argv, '--manifest')).toMatch(/rl-1\.0\.0-package\.xml$/);
     expect(deploys[0].env.SFDT_TARGET_ORG).toBe(NAMED_ORG);
-    // Production detection and everything else of the run also asked the named org.
     expect(orgCalls().length).toBeGreaterThan(1);
     expect(orgCalls().filter((c) => !c.endsWith(NAMED_ORG))).toEqual([]);
   });
@@ -93,9 +90,6 @@ suite('sfdt deploy --org', () => {
 });
 
 suite('deployment-assistant.sh, interactive', () => {
-  // Menu choice 3 (quick deploy only), a validation job id, then "y" to the "Are you sure?" prompt.
-  // After the deploy the script goes on to post-deployment prompts and runs out of input there;
-  // these tests read what happened up to the deploy.
   const INPUT = '3\n0Af000000000000AAA\ny';
   const runInteractive = (env) =>
     project.script('core/deployment-assistant.sh', {
@@ -107,11 +101,9 @@ suite('deployment-assistant.sh, interactive', () => {
     const res = runInteractive({ SFDT_TARGET_ORG: NAMED_ORG });
     const out = res.stdout + res.stderr;
 
-    // It never built the org menu …
     expect(calls('org:list')).toHaveLength(0);
     expect(out).not.toContain('Select target org');
     expect(out).not.toContain('Enter target org alias');
-    // … it checked and used the named org.
     expect(out).toContain(`Connected to org: ${NAMED_ORG}`);
     expect(out).toContain(`You are about to deploy to: ${NAMED_ORG}`);
     const quick = calls('project:deploy:quick');

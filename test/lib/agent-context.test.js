@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -13,7 +13,6 @@ import {
 } from '../../src/lib/agent-context.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-// The real generated catalog: G14 context must come from it, not from a copy.
 const CATALOG = JSON.parse(readFileSync(path.join(ROOT, 'generated', 'commands.json'), 'utf-8'));
 const MCP_TOOLS = JSON.parse(readFileSync(path.join(ROOT, 'generated', 'mcp-tools.json'), 'utf-8'));
 
@@ -32,14 +31,11 @@ describe('agent context from the command catalog', () => {
     const toolsets = buildToolsets(CATALOG);
     const backed = CATALOG.commands.flatMap((c) => (c.mcpTools || []).map((t) => t.name)).sort();
     expect(toolsets.flatMap((t) => t.tools.map((x) => x.name)).sort()).toEqual(backed);
-    // One per docsCategory that has MCP tools, named so it cannot collide with a bundled skill.
     const categories = [
       ...new Set(CATALOG.commands.filter((c) => c.mcpTools?.length).map((c) => c.docsCategory)),
     ];
     expect(toolsets.map((t) => t.id).sort()).toEqual(categories.sort());
     for (const t of toolsets) expect(t.name).toBe(`sfdt-toolset-${t.id}`);
-    // Every MCP tool that is not internal plumbing is reachable through a toolset skill.
-    // `sfdt_org_list` is too: an agent with a shell has `sf org list`.
     const internal = new Set(['sfdt_logs', 'sfdt_org_list', 'sfdt_get_parked_result']);
     const all = MCP_TOOLS.tools.map((t) => t.name).filter((n) => !internal.has(n));
     expect(all.filter((n) => !backed.includes(n))).toEqual([]);
@@ -57,18 +53,13 @@ describe('agent context from the command catalog', () => {
       for (const tool of toolset.tools) expect(text).toContain(`\`${tool.name}\``);
     }
     const byId = Object.fromEntries(buildToolsets(CATALOG).map((t) => [t.id, renderToolsetSkill(t)]));
-    // A subcommand that takes --json is shown with it…
     expect(byId['org-health']).toContain('sfdt audit mfa --json');
     expect(byId['org-health']).toContain('sfdt data export');
     const section = (id) => byId.core.slice(byId.core.indexOf(`## sfdt ${id}\n`)).split('\n## ')[0];
-    // …with its arguments. (A command without --json, and one that takes it with
-    // another option only, are covered by a catalog of their own below.)
     expect(section('release')).toContain('```bash\nsfdt release [version] --json\n```');
     expect(section('deploy')).toContain('```bash\nsfdt deploy --json\n```');
-    // A command whose --json has no condition has no line about it.
     expect(section('rollback')).toContain('```bash\nsfdt rollback --json\n```');
     expect(section('rollback')).not.toMatch(/works with|exit code/);
-    // Tools that change the org are marked, and need the user's go-ahead.
     expect(byId.core).toMatch(/`sfdt_deploy` \(changes the org or project\)/);
     expect(byId.core).toMatch(/production/i);
   });
@@ -82,7 +73,6 @@ describe('agent context from the command catalog', () => {
     for (const id of ['deploy', 'rollback', 'release']) {
       expect(text).toMatch(new RegExp(`\\| \`sfdt ${id}\` \\|[^\\n]*\\| yes \\|`));
     }
-    // The --json column says what the command takes.
     const jsonCell = (id) => text.split('\n').find((l) => l.startsWith(`| \`sfdt ${id}\` |`)).split(' | ').at(-2);
     expect(jsonCell('deploy')).toBe('yes');
     expect(jsonCell('rollback')).toBe('yes');
@@ -111,7 +101,6 @@ describe('agent context from the command catalog', () => {
     expect(skill('With --fast: print one envelope')).toContain('```bash\nsfdt ship --fast --json\n```');
     expect(skill('With --fast: print one envelope')).toContain('`--json` works with `--fast` only.');
     expect(renderAgentsContext(entry('With --fast: print one envelope'))).toContain('| with `--fast` | yes |');
-    // Any other wording is a --json with no condition.
     for (const description of ['Emit structured JSON to stdout', 'Emit JSON (only honoured with --fast)', undefined]) {
       expect(skill(description)).toContain('```bash\nsfdt ship --json\n```');
       expect(skill(description)).not.toMatch(/works with|exit code/);
@@ -127,5 +116,18 @@ describe('agent context from the command catalog', () => {
     expect(text).toContain('[AGENTS.md](AGENTS.md)');
     expect(text).toContain('[sf-deploy](.agents/skills/sf-deploy/SKILL.md): Deploy metadata');
     for (const t of toolsets) expect(text).toContain(`(.agents/skills/${t.name}/SKILL.md)`);
+  });
+});
+
+describe('command catalog guards', () => {
+  it('finds its catalog when the CWD is outside the package', async () => {
+    const cwd = vi.spyOn(process, 'cwd').mockReturnValue('/somewhere/else');
+    vi.resetModules();
+    try {
+      const { loadCommandCatalog } = await import('../../src/lib/agent-context.js');
+      await expect(loadCommandCatalog()).resolves.toBeTruthy();
+    } finally {
+      cwd.mockRestore();
+    }
   });
 });

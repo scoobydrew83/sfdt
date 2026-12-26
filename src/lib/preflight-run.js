@@ -43,7 +43,7 @@ export async function runPreflightJson(config, { strict, deployResult } = {}) {
     const why = blocking.length ? blocking.map(label).join('; ') : `the script ended with exit code ${exitCode}`;
     throw failure(`Preflight: NO-GO. ${why}`, { data: { ...run, output }, warnings });
   }
-  // The script passed but printed no check that could be read: not a pass.
+  // GUARD(test: test/lib/preflight-run.test.js::a script that succeeds without one readable check is not a pass): no readable check is not a pass
   if (!run.checks.length) {
     throw failure('Preflight: the checks could not be read from its output.', { data: { ...run, passed: false, output }, warnings });
   }

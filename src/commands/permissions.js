@@ -29,7 +29,6 @@ function printMatrix(vm) {
   if (vm.parents.length === 0) {
     console.log(chalk.dim('  No profile or permission set carries an entry for this object.'));
   } else {
-    // Object level first — a field grant is meaningless without it.
     const o = vm.objectGranted;
     const flags = Object.entries(o)
       .filter(([, on]) => on)
@@ -175,8 +174,7 @@ export function registerPermissionsCommand(program) {
         let vm;
         if (offline) {
           if (options.user) {
-            // Assignments live in the org, not the repo. Saying so beats
-            // silently ignoring the flag.
+            // GUARD(test: test/commands/permissions.test.js::matrix refuses --user with --offline instead of ignoring it): --user must fail offline, not be ignored
             throw new Error('--user needs an org: permission set assignments are not in source.');
           }
           vm = await runOfflinePermissionMatrix(config, object);

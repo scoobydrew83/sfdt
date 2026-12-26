@@ -17,8 +17,7 @@ const STORAGE_KEY_DISABLED = 'aiPromptLibrary.disabledStandardIds';
 const STORAGE_KEY_CUSTOMS = 'aiPromptLibrary.customPrompts';
 const STORAGE_KEY_DEFAULT = 'aiPromptLibrary.defaultPromptId';
 
-// Storage keys above are pinned to legacy names so existing users' custom
-// prompts survive the upgrade — do not rename without a migration.
+// GUARD(test: extension/test/ai-assistant.test.ts::pins the legacy storage keys): saved prompts of existing users would be lost
 function chromeStorageAdapter() {
   return {
     async get<T = unknown>(key: string): Promise<T | null> {
@@ -175,8 +174,6 @@ export function createAiAssistantFeature(options: AiAssistantOptions = {}): Feat
 
       const buttons = doc.createElement('div');
       buttons.classList.add('sfdt-row', 'sfdt-wrap');
-      // One factory feeding five call sites — the emoji prefixes each label
-      // used to carry ('📋 Copy Raw') are now glyphs the shared builder renders.
       const makeBtn = (
         label: string,
         iconName: string,
@@ -201,15 +198,11 @@ export function createAiAssistantFeature(options: AiAssistantOptions = {}): Feat
           }
         }),
       );
-      // Result area for the bridge AI run — the response renders here, it is
-      // not just acknowledged with a toast.
       const resultArea = doc.createElement('div');
       resultArea.className = 'sfdt-ai-result';
       resultArea.style.cssText = 'margin-top: 12px;';
 
-      // Takes the error, not `err.message`: a failure raised by the API client
-      // carries its composition on `.userFacing`, and stringifying it here
-      // would flatten the org's text and our guidance back into one blob.
+      // GUARD(test: extension/test/sf-error-panel-contract.test.ts::nothing hands the renderer an already-stringified error): the org text and our advice would become one line
       const renderResultError = (message: unknown): void => {
         resultArea.replaceChildren(renderSfError(message, { doc }));
       };
@@ -261,16 +254,7 @@ export function createAiAssistantFeature(options: AiAssistantOptions = {}): Feat
       body.appendChild(buttons);
       body.appendChild(resultArea);
     } catch (err) {
-      // Until C-FIX-4 this wrote the org's Tooling failure straight into the
-      // "Fetching…" line as unstyled body text, with no role="alert". It now
-      // replaces that line where it still stands; if the view was already
-      // rebuilt past it, the panel takes the body — announced either way.
-      //
-      // `?? new Error(...)` because renderSfError deliberately renders NOTHING
-      // for null/undefined (an empty panel must not be a live alert region), and
-      // `throw undefined` is legal JavaScript — without this, swapping the
-      // "Fetching…" line for that empty panel would leave the view blank with no
-      // indication anything failed.
+      // GUARD(test: extension/test/ai-assistant.test.ts::still says something when the throw carries no value): the view would stay blank after a failure
       const panel = renderSfError(err ?? new Error('Could not load Flow metadata.'), { doc });
       if (loading.parentNode) loading.replaceWith(panel);
       else body.replaceChildren(panel);
@@ -297,7 +281,6 @@ export function createAiAssistantFeature(options: AiAssistantOptions = {}): Feat
   };
 }
 
-// Test seam — exposes the pinned storage keys for migration assertions.
 export function _aiAssistantTestApi() {
   return { STORAGE_KEY_DISABLED, STORAGE_KEY_CUSTOMS, STORAGE_KEY_DEFAULT };
 }

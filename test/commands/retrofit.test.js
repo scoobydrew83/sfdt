@@ -44,7 +44,6 @@ describe('retrofit', () => {
   it('U041: hands the --source alias to the batched retrieve', async () => {
     execa.mockResolvedValue({ stdout: '' });
     await run(['--source', 'prod', '--no-deploy', '--no-commit', '--json']);
-    // The inventory and the retrieve must name the same org: the source, not config.defaultOrg ('dev').
     expect(fetchOrgInventory.mock.calls[0][0]).toBe('prod');
     expect(parallelRetrieve.mock.calls[0][2]).toMatchObject({ targetOrg: 'prod', cwd: '/p' });
   });
@@ -97,23 +96,20 @@ describe('retrofit', () => {
   });
 
   it('retrieve-only with --no-commit does not commit or deploy', async () => {
-    execa.mockResolvedValue({ stdout: ' M force-app/x' }); // git status
+    execa.mockResolvedValue({ stdout: ' M force-app/x' });
     await run(['--source', 'prod', '--no-deploy', '--no-commit', '--json']);
-    // only git status was called; no git commit, no deploy
     expect(runSmartDeploy).not.toHaveBeenCalled();
     const calledCommit = execa.mock.calls.some((c) => c[1]?.[0] === 'commit');
     expect(calledCommit).toBe(false);
   });
 
   it('reports nothing to retrofit when the tree is clean', async () => {
-    execa.mockResolvedValue({ stdout: '' }); // git status clean
+    execa.mockResolvedValue({ stdout: '' });
     await run(['--source', 'prod', '--target', 'uat', '--json']);
     expect(runSmartDeploy).not.toHaveBeenCalled();
   });
 
   it('aborts before retrieving when the source tree is already dirty (auto-commit mode)', async () => {
-    // Pre-retrieve guard sees uncommitted work in the source path → must abort
-    // before touching the org, so pre-existing WIP is never bundled into the commit.
     execa.mockImplementation((bin, args) => {
       if (args[0] === 'status') return Promise.resolve({ stdout: ' M force-app/wip' });
       return Promise.resolve({ stdout: '' });
@@ -126,11 +122,9 @@ describe('retrofit', () => {
 
   it('commits and validate-deploys to the target by default', async () => {
     execa.mockImplementation((bin, args) => {
-      // Pre-retrieve clean-tree guard is path-scoped (`status --porcelain -- <dir>`);
-      // it must see a clean tree. The post-retrieve scan (no `--`) sees the change.
       if (args[0] === 'status' && args.includes('--')) return Promise.resolve({ stdout: '' });
       if (args[0] === 'status') return Promise.resolve({ stdout: ' M force-app/x' });
-      return Promise.resolve({ stdout: '' }); // add, commit
+      return Promise.resolve({ stdout: '' });
     });
     await run(['--source', 'prod', '--target', 'uat', '--json']);
     expect(runSmartDeploy).toHaveBeenCalledWith(
@@ -159,7 +153,7 @@ describe('retrofit', () => {
     const envelope = () => {
       const text = out.mock.calls.map(([t]) => t).join('');
       out.mockRestore();
-      return JSON.parse(text); // one document, and nothing beside it
+      return JSON.parse(text);
     };
     beforeEach(() => {
       out = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
@@ -201,5 +195,41 @@ describe('retrofit', () => {
       await run(['--source', 'prod', '--no-deploy', '--json']);
       expect(envelope()).toMatchObject({ status: 0, warnings: [expect.stringMatching(/1 of 2 .*timed out/)], result: { committed: true, deployed: false } });
     });
+  });
+});
+
+describe('retrofit guards', () => {
+  const treeChangesAfterRetrieve = async (_bin, args) => ({
+    stdout: args[0] === 'status' && !args.includes('--') ? ' M force-app/x' : '',
+  });
+
+  it('stages only the metadata source directories', async () => {
+    execa.mockImplementation(treeChangesAfterRetrieve);
+    await run(['--source', 'prod', '--no-deploy']);
+    const adds = execa.mock.calls.filter(([, args]) => args[0] === 'add').map(([, args]) => args);
+    expect(adds).toEqual([['add', '--', 'force-app']]);
+  });
+
+  it('fails when no metadata type of the source org could be listed', async () => {
+    fetchOrgInventory.mockImplementation(async (_org, _config, { onUnlisted }) => {
+      onUnlisted({ types: ['CustomField'], total: 1, message: 'Could not list CustomField' });
+      return new Map();
+    });
+    execa.mockResolvedValue({ stdout: '' });
+    const out = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    await run(['--source', 'prod', '--no-deploy', '--json']);
+    const { message } = JSON.parse(out.mock.calls.map(([t]) => t).join(''));
+    out.mockRestore();
+    expect(message).toContain('Could not list CustomField');
+    expect(process.exitCode).toBeGreaterThan(0);
+    expect(parallelRetrieve).not.toHaveBeenCalled();
+  });
+
+  it('leaves a failed deploy to the report runSmartDeploy already printed', async () => {
+    execa.mockImplementation(treeChangesAfterRetrieve);
+    runSmartDeploy.mockResolvedValue({ ok: false, failure: 'the org said no' });
+    await run(['--source', 'prod', '--target', 'uat']);
+    expect(runSmartDeploy).toHaveBeenCalled();
+    expect(print.error).not.toHaveBeenCalled();
   });
 });

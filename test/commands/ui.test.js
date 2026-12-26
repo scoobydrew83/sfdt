@@ -71,7 +71,6 @@ describe('ui command', () => {
   it('prints the launch URL with the auth token so it is copy-pasteable', async () => {
     await createProgram().parseAsync(['node', 'sfdt', 'ui', '--no-open']);
 
-    // Must include the tokened URL — printing the bare host would 401 when used.
     expect(print.success).toHaveBeenCalledWith(
       expect.stringContaining('localhost:7654?token=test-launch-token'),
     );
@@ -89,7 +88,6 @@ describe('ui command', () => {
 
     await createProgram().parseAsync(['node', 'sfdt', 'ui', '--no-open']);
 
-    // Should still start the server with a minimal config
     expect(startGuiServer).toHaveBeenCalledWith(
       7654,
       expect.objectContaining({ _projectRoot: expect.any(String) }),
@@ -124,21 +122,11 @@ describe('ui command', () => {
 
     expect(open).toHaveBeenCalledTimes(1);
     const url = open.mock.calls[0][0];
-    // Three slashes, not two: built with pathToFileURL, never `'file://' + path`.
-    // On Windows path.join yields `C:\Users\…`, and concatenation produces
-    // `file://C:\Users\…` — not a well-formed file URL, so the browser never
-    // resolves the stub and the whole point of the change is lost. Asserting the
-    // parsed form also catches the import going missing: a bare pathToFileURL
-    // reference throws, the catch swallows it, and open() is never called.
     expect(url).toMatch(/^file:\/\/\/.*sfdt-launch-[0-9a-f]+\.html$/);
     expect(() => new URL(url)).not.toThrow();
     expect(new URL(url).protocol).toBe('file:');
   });
 
-  // open() spawns a child with its argument as an argv element, so a tokened URL
-  // lands in the process table and the browser's own argv for its lifetime —
-  // readable by any other user on a shared host. ~/.sfdt/bridge-token defends the
-  // same threat with mode 0600; this had no equivalent. (issue #21)
   it('never passes the launch token to open() as an argv element', async () => {
     const { default: open } = await import('open');
 
@@ -161,7 +149,6 @@ describe('ui command', () => {
     const [stubPath, html, opts] = writeSpy.mock.calls[0];
     expect(opts).toEqual({ mode: 0o600 });
     expect(html).toContain('http://localhost:7654?token=test-launch-token');
-    // and it is that file, not the URL, that open() receives
     expect(open.mock.calls[0][0]).toBe(`file://${stubPath}`);
     writeSpy.mockRestore();
   });
@@ -236,5 +223,34 @@ describe('ui command', () => {
 
       expect(cleanup).toHaveBeenCalled();
     });
+  });
+});
+
+describe('ui redirect stub guards', () => {
+  let fsExtra;
+  beforeEach(async () => {
+    fsExtra = (await import('fs-extra')).default;
+    vi.spyOn(fsExtra, 'writeFile').mockResolvedValue(undefined);
+    vi.spyOn(fsExtra, 'remove').mockResolvedValue(undefined);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it('hands open() an encoded file URL, not a joined string', async () => {
+    const os = (await import('os')).default;
+    vi.spyOn(os, 'tmpdir').mockReturnValue('/tmp/with space');
+    const { default: open } = await import('open');
+    await createProgram().parseAsync(['node', 'sfdt', 'ui']);
+    expect(open.mock.calls[0][0]).toMatch(/^file:\/\/\/tmp\/with%20space\/sfdt-launch-/);
+  });
+
+  it('keeps the stub until the browser has had time to read it, then removes it', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout'] });
+    await createProgram().parseAsync(['node', 'sfdt', 'ui']);
+    expect(fsExtra.remove).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(15_000);
+    expect(fsExtra.remove).toHaveBeenCalledWith(expect.stringContaining('sfdt-launch-'));
   });
 });

@@ -210,13 +210,11 @@ export async function runFlowGraph(orgAlias) {
 
   const graph = buildSubflowGraph(candidates);
 
-  // Compile Mermaid flowchart string
   const mermaidLines = ['flowchart TD'];
   const nodesMap = {};
   
   for (const [id, node] of graph.nodes.entries()) {
-    // Escape backslashes before quotes so a label like `a\` can't break the
-    // Mermaid `["..."]` string (CodeQL: incomplete string escaping).
+    // GUARD(test: test/lib/flow-analyzer.test.js::escapes backslashes and quotes in node labels for Mermaid): a trailing backslash would break out of the Mermaid string
     const cleanLabel = (node.label ?? id).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
     mermaidLines.push(`  ${id}["${cleanLabel}"]`);
     nodesMap[id] = {
@@ -283,8 +281,7 @@ function cutOffMessage(read, total) {
 
 const RESULT_FIELDS =
   'FlowDefinitionId, FlowDefinition.DeveloperName, FlowTest.DeveloperName, Result, TestStartDateTime';
-// No LIMIT: newest first, so if the CLI's record cap cuts the list it keeps
-// the latest run of every test it reaches, and the cut is reported.
+// GUARD(test: test/lib/flow-map-runner.test.js::G19: reads every FlowTestResult row): newest first, so a record cap keeps the latest runs
 const resultQuery = (fields) => `SELECT ${fields} FROM FlowTestResult ORDER BY TestStartDateTime DESC`;
 const VERSION_LOOKUP_CHUNK = 200;
 
@@ -342,13 +339,7 @@ async function readFlowTestData(orgAlias, activeVersionIds = new Set()) {
     return { testData: null, errors: [{ source: 'FlowTest', message: errorMessage(err) }] };
   }
 
-  // One query per test. Salesforce's Tooling API is known to refuse a query
-  // that selects Metadata and may return more than one row ("the query
-  // qualifications must specify no more than one row for retrieval"). The
-  // org this was tried on did accept a three-row Metadata query on FlowTest
-  // (seen in the org check, not in the saved captures), but one org
-  // and three rows do not show it is safe for every org and test count, so the
-  // single-row read stays.
+  // GUARD(test: test/lib/flow-map-runner.test.js::G19: gives the trigger orders, next runs, test results and coverage the live): the Tooling API can refuse Metadata for more than one row
   const tests = [];
   const unresolvedTests = [];
   await inParallel(testRows, METADATA_FETCH_CONCURRENCY, async (row) => {
@@ -382,9 +373,7 @@ async function readFlowTestData(orgAlias, activeVersionIds = new Set()) {
       return null;
     }
   };
-  // FlowVersionNumber says which version each run tested. The bundled
-  // Salesforce type definitions list it on FlowTestResult; should an org
-  // refuse it, the rows are read without it and their version is unknown.
+  // GUARD(test: test/lib/flow-map-runner.test.js::G19: reads results without FlowVersionNumber when the org refuses the field): an org may lack FlowVersionNumber; results must still be read
   const readResults = async () => {
     let first;
     try {
@@ -412,7 +401,7 @@ async function readFlowTestData(orgAlias, activeVersionIds = new Set()) {
     optional('FlowElementTestCoverage', 'SELECT FlowVersionId, ElementName FROM FlowElementTestCoverage'),
   ]);
 
-  // Partial coverage rows could understate coverage: treat them as unread.
+  // GUARD(test: test/lib/flow-map-runner.test.js::G19: treats coverage rows that were cut off as unread, since a part would): cut-off rows understate coverage
   const coverageRows = coverage?.complete ? coverage.records : null;
   const otherVersionIds = [
     ...new Set(

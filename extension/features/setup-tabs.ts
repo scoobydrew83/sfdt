@@ -37,11 +37,6 @@ function isActiveTab(tabId: string, url: string): boolean {
   }
 }
 
-// Object Manager pages carry the object in the path:
-//   /lightning/setup/ObjectManager/<Object>/... (Account, MyObj__c, or a durable Id)
-// When on such a page we can offer a jump straight to that object's Field
-// Access page (Summer '26). The link is object-contextual — it only makes sense
-// with a concrete object — so we build it from the current URL, not statically.
 const OBJECT_MANAGER_RE = /\/lightning\/setup\/ObjectManager\/([^/]+)\//;
 
 function currentObjectManagerObject(url: string): string | null {
@@ -64,8 +59,7 @@ function removeInjectedTabs(doc: Document): void {
 }
 
 function navigateInPage(url: string, win: Window): void {
-  // Prefer Lightning's force:navigateToURL so we stay inside the SPA;
-  // fall back to a hard location assignment.
+  // GUARD(test: extension/test/setup-tabs.test.ts::navigates in-page via Lightning $A when the SPA event is available): the page would reload completely
   const winWithAura = win as unknown as {
     $A?: { get?: (event: string) => { setParams: (p: { url: string }) => void; fire: () => void } | null };
   };
@@ -77,7 +71,7 @@ function navigateInPage(url: string, win: Window): void {
       return;
     }
   } catch {
-    // Fall through to hard navigation.
+    // GUARD(test: extension/test/setup-tabs.test.ts::falls back to location.href when the $A lookup throws): the tab would do nothing when Lightning fails
   }
   win.location.href = url;
 }
@@ -184,7 +178,6 @@ function buildGroupedTab(
   chevronBtn.setAttribute('aria-expanded', 'false');
   chevronBtn.setAttribute('aria-haspopup', 'true');
   chevronBtn.setAttribute('title', `${GROUP_LABEL} options`);
-  // Build the chevron SVG via DOM nodes so this file has no innerHTML usage.
   const svgNs = 'http://www.w3.org/2000/svg';
   const svg = doc.createElementNS(svgNs, 'svg');
   svg.setAttribute('focusable', 'false');
@@ -287,7 +280,6 @@ export function createSetupTabsFeature(options: SetupTabsOptions = {}): Feature 
   const win = options.win ?? window;
   const timeoutMs = options.waitTimeoutMs ?? 10_000;
   let injecting = false;
-  // Captured so teardown can unsubscribe the storage-change listener.
   let _unsubscribeSettings: (() => void) | null = null;
 
   async function injectIfEnabled(): Promise<void> {
@@ -306,14 +298,14 @@ export function createSetupTabsFeature(options: SetupTabsOptions = {}): Feature 
         console.warn('[SFDT setup-tabs] tab bar not found within timeout');
         return;
       }
-      if (doc.querySelector(`.${TAB_CLASS}`)) return; // Re-check — another async pass may have mounted while we waited.
+      // GUARD(test: extension/test/setup-feature-guards.test.ts::setup tabs are not added beside ones that appeared while they waited): the tabs would appear twice
+      if (doc.querySelector(`.${TAB_CLASS}`)) return;
 
       const setupTabsConfig = settings.featureSettings?.['setup-tabs'] ?? settings.setupTabs;
       const tabsToInject: TabDefinition[] = [...BASE_TABS];
       if (setupTabsConfig.automationHomeEnabled) tabsToInject.push(AUTOMATION_HOME_TAB);
 
-      // Object-contextual: only on an Object Manager object page, and pointed at
-      // the object you're actually viewing.
+      // GUARD(test: extension/test/setup-tabs.test.ts::injects the base tabs when enabled): the tab needs an object to point at
       const omObject = currentObjectManagerObject(win.location.href);
       if (omObject) tabsToInject.push(fieldAccessTab(omObject));
 
@@ -340,8 +332,7 @@ export function createSetupTabsFeature(options: SetupTabsOptions = {}): Feature 
     async init() {
       await injectIfEnabled();
 
-      // Live re-inject when settings change so the user doesn't have to
-      // reload Salesforce to see the result of toggling the feature.
+      // GUARD(test: extension/test/setup-tabs.test.ts::removes injected tabs when the setting flips off after init): a changed setting would need a reload
       _unsubscribeSettings = onSettingsChange(async () => {
         removeInjectedTabs(doc);
         await injectIfEnabled();

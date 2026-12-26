@@ -24,9 +24,7 @@ export function resolveEnvHeaders(headers, headersEnv, context = 'headersEnv') {
   const resolved = { ...(headers ?? {}) };
   for (const [name, envVar] of Object.entries(headersEnv ?? {})) {
     const value = process.env[envVar];
-    // Unset is a hard error, not a skipped header. Silently sending the request
-    // without its auth header turns a local config typo into a 401 from the far
-    // end, which is far harder to trace back to here.
+    // GUARD(test: test/lib/env-headers.test.js::throws naming the env var when it is unset): a request without its auth header fails later as an opaque 401
     if (!value) {
       throw new Error(
         `${context}: header "${name}" is configured from env var ${envVar}, which is unset or empty — ` +

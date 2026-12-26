@@ -7,7 +7,6 @@ import { Command } from 'commander';
 import { describeCi } from '../../src/lib/ci-describe.js';
 import { registerCiCommand } from '../../src/commands/ci.js';
 
-// A throwaway sfdt project with placeholder values only.
 function makeProject() {
   const root = mkdtempSync(path.join(os.tmpdir(), 'sfdt-ci-describe-'));
   const write = (rel, data) => {
@@ -84,6 +83,12 @@ describe('sfdt ci describe', () => {
       changelogDir: 'changelogs',
       releaseNotesDir: 'release-notes',
     });
+  });
+
+  it('G14: reads an older environments.json that holds the map at the top level', async () => {
+    writeFileSync(path.join(root, '.sfdt/environments.json'), JSON.stringify({ staging: { orgAlias: 'staging-sandbox' } }));
+    const d = await describeCi(root);
+    expect(d.targets).toEqual([{ name: 'staging', orgAlias: 'staging-sandbox' }]);
   });
 
   it('G14: lists the sfdt pipelines on disk and the secret names (never values) the auth method needs', async () => {

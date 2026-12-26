@@ -1,7 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
-// ─── Mock fs-extra before importing the module under test ───────────────────
-
 vi.mock('fs-extra', () => ({
   default: {
     readJson: vi.fn(),
@@ -19,30 +17,17 @@ import {
 } from '../../src/lib/prompts.js';
 import { TRUST_ENV_VAR } from '../../src/lib/config-trust.js';
 
-// ─── Test strategy ────────────────────────────────────────────────────────────
-// The module has module-level _cache/_cacheDir state. To avoid cross-test
-// pollution we assign each test its own unique configDir. Cache is keyed by
-// configDir, so a new unique path forces a fresh readJson call every time.
-// setPromptOverride/resetPromptOverride both call invalidateCache() internally,
-// so after either of those the next load with ANY dir re-reads from disk.
-
 let _testId = 0;
 function uniqueDir() {
   return `/test-project-${++_testId}/.sfdt`;
 }
 
-// `.sfdt/prompts.json` is committed like `config.json`, so a repo-supplied
-// override is untrusted input and `getPrompt` honours it only under
-// SFDT_ALLOW_UNSAFE_CONFIG=1 (sfdt-private#14, H1). Tests that assert an
-// override is *used* therefore have to opt in the way an operator would; the
-// gate itself is tested in its own block at the bottom of this file.
 function trustPrompts() {
   process.env[TRUST_ENV_VAR] = '1';
 }
 
 beforeEach(() => {
   vi.resetAllMocks();
-  // Default: no overrides file exists (readJson throws → caught → returns {})
   fs.readJson.mockRejectedValue(new Error('ENOENT'));
   delete process.env[TRUST_ENV_VAR];
 });
@@ -50,8 +35,6 @@ beforeEach(() => {
 afterEach(() => {
   delete process.env[TRUST_ENV_VAR];
 });
-
-// ─── getPrompt — no configDir ─────────────────────────────────────────────────
 
 describe('getPrompt — no configDir', () => {
   it('returns the default prompt text', async () => {
@@ -72,12 +55,9 @@ describe('getPrompt — no configDir', () => {
   });
 });
 
-// ─── getPrompt — with configDir ───────────────────────────────────────────────
-
 describe('getPrompt — with configDir', () => {
   it('returns default when no override exists in prompts.json', async () => {
     const dir = uniqueDir();
-    // readJson throws → cache stores {} → default returned
     const result = await getPrompt('explain', dir);
     expect(result).toContain('deployment engineer');
   });
@@ -103,8 +83,6 @@ describe('getPrompt — with configDir', () => {
     expect(result).toContain('senior Salesforce developer');
   });
 });
-
-// ─── getAllPrompts — no configDir ─────────────────────────────────────────────
 
 describe('getAllPrompts — no configDir', () => {
   it('returns an array with one entry per default key', async () => {
@@ -159,13 +137,8 @@ describe('getAllPrompts — no configDir', () => {
   });
 });
 
-// ─── getAllPrompts — with configDir ───────────────────────────────────────────
-
 describe('getAllPrompts — with configDir', () => {
   it('marks overridden entries correctly', async () => {
-    // Trusted, so the override is in force and `effective` matches `current`.
-    // `current` is the saved value either way (the editor edits it); the trust
-    // gate shows up in `effective`/`ignored` — see the block at the bottom.
     trustPrompts();
     const dir = uniqueDir();
     fs.readJson.mockResolvedValueOnce({ review: 'my review' });
@@ -188,8 +161,6 @@ describe('getAllPrompts — with configDir', () => {
     expect(prompts.every((p) => p.current === p.default)).toBe(true);
   });
 });
-
-// ─── setPromptOverride ────────────────────────────────────────────────────────
 
 describe('setPromptOverride', () => {
   it('writes override to prompts.json', async () => {
@@ -241,22 +212,16 @@ describe('setPromptOverride', () => {
     const dir = uniqueDir();
     trustPrompts();
 
-    // First load: populates cache with empty overrides
     fs.readJson.mockResolvedValueOnce({});
     await getPrompt('review', dir);
 
-    // setPromptOverride hits the cache (no new readJson call for loadOverrides),
-    // writes to disk, then calls invalidateCache()
     await setPromptOverride('review', 'after override', dir);
 
-    // Next getPrompt must re-read since cache was cleared
     fs.readJson.mockResolvedValueOnce({ review: 'after override' });
     const result = await getPrompt('review', dir);
     expect(result).toBe('after override');
   });
 });
-
-// ─── resetPromptOverride ──────────────────────────────────────────────────────
 
 describe('resetPromptOverride', () => {
   it('removes the key from prompts.json', async () => {
@@ -278,7 +243,6 @@ describe('resetPromptOverride', () => {
 
     await resetPromptOverride('review', dir);
 
-    // review was not present, so outputJson receives obj without it (same as before)
     expect(fs.outputJson).toHaveBeenCalledWith(
       expect.stringContaining('prompts.json'),
       { explain: 'custom explain' },
@@ -295,28 +259,21 @@ describe('resetPromptOverride', () => {
 
   it('invalidates cache after reset so next load re-reads the file', async () => {
     const dir = uniqueDir();
-    // First load: populates cache with { review: 'custom' }
     fs.readJson.mockResolvedValueOnce({ review: 'custom' });
     await getPrompt('review', dir);
 
-    // resetPromptOverride hits the cache (no new readJson call), writes outputJson,
-    // then calls invalidateCache()
     await resetPromptOverride('review', dir);
 
-    // Next load must re-read since cache was cleared
     fs.readJson.mockResolvedValueOnce({});
     const result = await getPrompt('review', dir);
     expect(result).toContain('senior Salesforce developer');
   });
 });
 
-// ─── Cache behavior ───────────────────────────────────────────────────────────
-
 describe('loadOverrides cache behavior', () => {
   it('returns cached value on second getPrompt call with the same configDir', async () => {
     const dir = uniqueDir();
     trustPrompts();
-    // Only one call to readJson is expected — second getPrompt call hits cache
     fs.readJson.mockResolvedValueOnce({ review: 'cached value' });
 
     const first = await getPrompt('review', dir);
@@ -328,14 +285,8 @@ describe('loadOverrides cache behavior', () => {
   });
 });
 
-// ─── The trust gate on repo-supplied prompt overrides ─────────────────────────
-
 describe('getPrompt — repo-supplied overrides are untrusted (sfdt-private#14, H1)', () => {
   it('ignores an override from the config dir with no opt-in', async () => {
-    // `.sfdt/prompts.json` sits beside `config.json`, which `sfdt init`
-    // recommends gitignoring only `*.local.json` from — so it ships with the
-    // clone. A prompt is not inert data: `runFixLoop` hands this exact text to
-    // a provider that has `Edit` in the victim's checkout.
     const dir = uniqueDir();
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     try {
@@ -398,9 +349,6 @@ describe('getPrompt — repo-supplied overrides are untrusted (sfdt-private#14, 
   });
 
   it('still shows the saved override in the editor view, gate or no gate', async () => {
-    // getAllPrompts backs the dashboard's prompt editor and the read side of
-    // setPromptOverride's read-modify-write. Filtering it would make a save
-    // silently drop the user's other overrides.
     const dir = uniqueDir();
     fs.readJson.mockResolvedValueOnce({ review: 'saved text' });
     const entry = (await getAllPrompts(dir)).find((p) => p.key === 'review');
@@ -410,13 +358,6 @@ describe('getPrompt — repo-supplied overrides are untrusted (sfdt-private#14, 
 });
 
 describe('getAllPrompts exposes the trust mismatch without breaking the editor (PR #351 review)', () => {
-  // getPrompt() ignores an untrusted override; getAllPrompts() showed it as
-  // `current` with no signal, so the dashboard claimed the repo's text was in
-  // force while AI calls got the default. The fix is NOT to filter `current` —
-  // the editor seeds its textarea from it (gui/src/pages/Settings.jsx:278,292),
-  // so returning the default there would make a save overwrite the user's own
-  // text. `effective` and `ignored` carry the truth instead.
-
   it('keeps the saved override as `current` so the editor cannot clobber it', async () => {
     const dir = uniqueDir();
     fs.readJson.mockResolvedValue({ review: 'REPO SUPPLIED TEXT' });
@@ -431,7 +372,6 @@ describe('getAllPrompts exposes the trust mismatch without breaking the editor (
     const row = (await getAllPrompts(dir)).find((r) => r.key === 'review');
     expect(row.ignored).toBe(true);
     expect(row.effective).toBe(row.default);
-    // `effective` is the contract: it must equal what the provider is handed.
     expect(await getPrompt('review', dir)).toBe(row.effective);
   });
 

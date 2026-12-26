@@ -19,10 +19,6 @@ import { readLedger, foldEntries, undoChange, recordIntent, recordOutcome, _rese
 import { isProductionOrg, guardProduction } from '../../src/lib/org-facts.js';
 import { forgetSandboxStatus } from '../../src/lib/org-session.js';
 
-// What is asserted here is what THIS layer decides: that a Metadata write is
-// always preceded by a read, that the ledger records the before-state before the
-// org is touched, and that the production guard fails safe.
-
 let logDir;
 let config;
 
@@ -65,7 +61,6 @@ function routeQueries(handlers) {
 
 describe('resolveTarget', () => {
   it('refuses an ambiguous bare name rather than toggling the wrong rule', async () => {
-    // Validation rules are named per object, so the same name exists twice.
     routeQueries([[/FROM ValidationRule/, [
       { ...VR, Id: '1', EntityDefinition: { QualifiedApiName: 'Account' } },
       { ...VR, Id: '2', EntityDefinition: { QualifiedApiName: 'Contact' } },
@@ -94,7 +89,6 @@ describe('resolveTarget', () => {
 
 describe('fetchMetadata', () => {
   it('refuses to proceed when Metadata could not be read', async () => {
-    // Writing without reading would replace the object with a single key.
     routeQueries([[/FROM ValidationRule/, [{ Id: '03dx', Metadata: null }]]]);
 
     await expect(fetchMetadata('dev', findAutomationType('validation-rule'), '03dx')).rejects.toThrow(
@@ -112,7 +106,6 @@ describe('setAutomationState — Tooling path', () => {
   });
 
   it('writes back the WHOLE Metadata object, not just the flag', async () => {
-    // The single most destructive thing this feature could get wrong.
     await setAutomationState(config, 'dev', 'validation-rule', 'Account.Region_Required', false, { logDir });
 
     const call = vi.mocked(execa).mock.calls.find(([, args]) => args?.includes('update'));
@@ -185,8 +178,6 @@ describe('setAutomationState — flow', () => {
   });
 
   it('records the version that WAS active — deactivating discards it', async () => {
-    // Without this in the before-state, undo could not know which version to
-    // put back and would have to guess.
     routeQueries([
       [/FROM FlowDefinition WHERE Id/, [{ Id: '300x', Metadata: { activeVersionNumber: 4 } }]],
       [/FROM FlowDefinition/, [
@@ -198,6 +189,47 @@ describe('setAutomationState — flow', () => {
     const intent = (await readLedger(logDir)).find((e) => e.kind === 'automation.flow');
 
     expect(intent.before.metadata.activeVersionNumber).toBe(4);
+  });
+});
+
+describe('setAutomationState — activating a flow with no known version', () => {
+  it('refuses to guess a version number', async () => {
+    routeQueries([
+      [/FROM FlowDefinition WHERE Id/, [{ Id: '300x', Metadata: { activeVersionNumber: 0 } }]],
+      [/FROM FlowDefinition/, [{ Id: '300x', DeveloperName: 'Set_Region', ActiveVersionId: null }]],
+    ]);
+    await expect(setAutomationState(config, 'dev', 'flow', 'Set_Region', true, { logDir })).rejects.toThrow(
+      /without knowing which version/,
+    );
+    expect(vi.mocked(execa).mock.calls.some(([, a]) => a?.includes('update'))).toBe(false);
+  });
+});
+
+describe('setAutomationState — deploy path', () => {
+  const REL = path.join('triggers', 'Good.trigger-meta.xml');
+  const retrieves = () => vi.mocked(execa).mock.calls.filter(([, a]) => a?.includes('retrieve'));
+
+  beforeEach(() => {
+    routeQueries([[/FROM ApexTrigger/, [{ Id: '01q', Name: 'Good', Status: 'Active' }]]]);
+    vi.mocked(execa).mockImplementation(async (_cmd, args) => {
+      if (args.includes('retrieve')) {
+        const dir = args[args.indexOf('--output-dir') + 1];
+        await fs.outputFile(path.join(dir, REL), '<status>Active</status>');
+      }
+      return { stdout: '{"status":0}' };
+    });
+  });
+
+  it('retrieves once and deploys that same copy', async () => {
+    const r = await setAutomationState(config, 'dev', 'apex-trigger', 'Good', false, { logDir });
+    expect(r.outcome).toBe('applied');
+    expect(retrieves()).toHaveLength(1);
+  });
+
+  it('records the source path so an undo can rebuild the tree', async () => {
+    await setAutomationState(config, 'dev', 'apex-trigger', 'Good', false, { logDir });
+    const intent = (await readLedger(logDir)).find((e) => e.kind === 'automation.apex-trigger');
+    expect(intent.before.relPath).toBe(REL);
   });
 });
 
@@ -214,9 +246,6 @@ describe('flipStatusXml', () => {
   });
 
   it('flips the NAMED rule, not whichever appears first in the file', () => {
-    // A .workflow file carries every rule on the object. Flipping the first
-    // <active> would deactivate an unrelated rule and deploy it — a silent
-    // production regression from a command that named a different rule.
     const t = findAutomationType('workflow-rule');
     const xml = [
       '<Workflow>',
@@ -232,29 +261,22 @@ describe('flipStatusXml', () => {
   });
 
   it('refuses an ambiguous file rather than guessing, when no rule is named', () => {
-    // Unchanged is the signal stageDeployToggle refuses on.
     const t = findAutomationType('workflow-rule');
     const xml = '<Workflow><rules><active>true</active></rules><rules><active>true</active></rules></Workflow>';
     expect(flipStatusXml(xml, t, false)).toBe(xml);
   });
 
   it('returns the input UNCHANGED when no flag is found, so the caller can refuse', () => {
-    // Returning unchanged is the signal; the caller refuses to deploy rather
-    // than guessing at an unfamiliar file shape.
     const t = findAutomationType('apex-trigger');
     expect(flipStatusXml('<somethingElse/>', t, false)).toBe('<somethingElse/>');
   });
 });
 
 describe('the production guard', () => {
-  // The org is asked (Organization.IsSandbox, #130) through `query`, mocked above;
-  // one answer per org is kept, so each test starts without one.
   beforeEach(() => forgetSandboxStatus());
   const orgAnswers = (...rows) => vi.mocked(query).mockResolvedValue(rows);
 
   it('FAILS SAFE — an org whose sandbox status cannot be read is production', async () => {
-    // An answer without the field. Reading undefined as "not production" would
-    // drop the guard exactly where it matters most.
     orgAnswers({});
     expect(await isProductionOrg('x')).toBe(true);
 
@@ -285,11 +307,6 @@ describe('the production guard', () => {
 });
 
 describe('a forged ledger entry cannot write outside the staging directory', () => {
-  // `logs/ledger.jsonl` is an ordinary file in the TARGET Salesforce project and
-  // `sfdt init` only recommends gitignoring it — so a cloned or forked repo can
-  // ship a forged entry. Verifying the chain would not help: it is an unkeyed
-  // SHA-256, so whoever can write the file can compute a valid chain.
-  // Containment is the control that actually holds.
   it.each([
     ['parent traversal', '../../../../../../tmp/sfdt-pwned'],
     ['absolute path', '/tmp/sfdt-pwned-absolute'],
@@ -311,15 +328,34 @@ describe('a forged ledger entry cannot write outside the staging directory', () 
         undoChange(logDir2, entry.id, { org: 'dev', config }),
       ).rejects.toThrow(/escapes the staging directory/);
 
-      // The write happened BEFORE the deploy in the vulnerable version, so it
-      // landed even when the deploy failed. Nothing may be written at all.
       expect(await fs.pathExists('/tmp/sfdt-pwned-absolute')).toBe(false);
-      // And no deploy may have been attempted with the forged payload.
       const deployed = vi.mocked(execa).mock.calls.some(([, a]) => a?.includes('deploy'));
       expect(deployed).toBe(false);
     } finally {
       await fs.remove(logDir2);
     }
+  });
+
+  it('rebuilds the recorded folder layout for the undo deploy', async () => {
+    const relPath = path.join('triggers', 'Good.trigger-meta.xml');
+    const entry = await recordIntent(logDir, {
+      org: 'dev',
+      kind: 'automation.apex-trigger',
+      target: 'Good',
+      summary: 'real',
+      before: { mode: 'deploy', relPath, xml: '<status>Active</status>', id: '01q', active: true },
+      after: { mode: 'deploy', relPath, xml: '<status>Inactive</status>', id: '01q', active: false },
+    });
+    await recordOutcome(logDir, entry.id, { status: 'applied' });
+
+    let deployedXml = null;
+    vi.mocked(execa).mockImplementation(async (_cmd, args) => {
+      const dir = args[args.indexOf('--source-dir') + 1];
+      deployedXml = await fs.readFile(path.join(dir, relPath), 'utf8').catch(() => null);
+      return { stdout: '{"status":0}' };
+    });
+    await undoChange(logDir, entry.id, { org: 'dev', config });
+    expect(deployedXml).toBe('<status>Active</status>');
   });
 
   it('still restores a legitimate relative path', async () => {
@@ -343,12 +379,6 @@ describe('a forged ledger entry cannot write outside the staging directory', () 
 });
 
 describe('undo restores the recorded Metadata verbatim', () => {
-  // A payload the audit redactor WOULD mangle. `redactSensitiveData` rewrites
-  // `token = <value>` inside any string, and blanks any key named `token`.
-  // Both shapes occur in real component metadata, and the ledger's before-state
-  // is written straight back to the org — so if the ledger redacts what it
-  // stores, an undo deploys `[REDACTED]` into the org during the recovery it
-  // exists to perform. This fixture is the guard against that regression.
   const REDACTION_HOSTILE_METADATA = {
     active: true,
     errorConditionFormula: 'ISBLANK(Region__c)',
@@ -385,7 +415,6 @@ describe('undo restores the recorded Metadata verbatim', () => {
 
     const call = vi.mocked(execa).mock.calls.find(([, args]) => args?.includes('update'));
     const written = JSON.parse(call[1][call[1].indexOf('--values') + 1].replace(/^Metadata=/, ''));
-    // The whole original object, formula and all.
     expect(written).toEqual(VR_METADATA);
   });
 });

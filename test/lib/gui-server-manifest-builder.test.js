@@ -32,7 +32,6 @@ vi.mock('fs-extra', () => ({
     readJson: vi.fn().mockRejectedValue(new Error('ENOENT')),
     readdir: vi.fn().mockResolvedValue([]),
     readFile: vi.fn().mockResolvedValue(''),
-    // Identity: these suites use virtual paths, and readFileContained realpaths before reading.
     realpath: vi.fn().mockImplementation(async (p) => p),
     writeFile: vi.fn().mockResolvedValue(undefined),
     outputJson: vi.fn().mockResolvedValue(undefined),
@@ -62,7 +61,6 @@ const MOCK_CONFIG = {
   features: {},
 };
 
-// Default sf CLI behaviour: types list + ApexClass members.
 function mockSfHappyPath() {
   execa.mockImplementation(async (_bin, args = []) => {
     if (args.includes('metadata-types')) {
@@ -103,8 +101,6 @@ beforeEach(() => {
   fs.readJson.mockRejectedValue(new Error('ENOENT'));
   mockSfHappyPath();
 });
-
-// ─── GET /api/manifest/discover-org ──────────────────────────────────────────
 
 describe('GET /api/manifest/discover-org', () => {
   it('requires an org', async () => {
@@ -168,7 +164,7 @@ describe('GET /api/manifest/discover-org', () => {
 
   it('ignores a stale scan snapshot', async () => {
     fs.readJson.mockResolvedValue({
-      timestamp: new Date(Date.now() - 60 * 60 * 1000).toISOString(), // 1h old > 15m TTL
+      timestamp: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
       org: 'dev',
       inventory: { ApexClass: ['Cached'] },
     });
@@ -217,8 +213,6 @@ describe('GET /api/manifest/discover-org', () => {
     expect(res.body.error).toMatch(/org unreachable/);
   });
 });
-
-// ─── POST /api/manifest/render ───────────────────────────────────────────────
 
 describe('POST /api/manifest/render', () => {
   it('renders additive XML through renderPackageXml', async () => {
@@ -306,8 +300,6 @@ describe('POST /api/manifest/render', () => {
   });
 });
 
-// ─── POST /api/manifest/save ─────────────────────────────────────────────────
-
 describe('POST /api/manifest/save', () => {
   it('saves a new additive rl-<name>-package.xml', async () => {
     const res = await request(app)
@@ -375,7 +367,6 @@ describe('POST /api/manifest/save', () => {
       });
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ ok: true, added: 3, path: 'manifest/release/rl-1.0.0-package.xml' });
-    // One read + one write, not one round trip per component.
     expect(fs.readFile).toHaveBeenCalledTimes(1);
     expect(fs.writeFile).toHaveBeenCalledTimes(1);
     const written = fs.writeFile.mock.calls[0][1];
@@ -421,8 +412,6 @@ describe('POST /api/manifest/save', () => {
     expect(res.status).toBe(403);
   });
 });
-
-// ─── API version fallback when the project declares none ─────────────────────
 
 describe('dashboard manifest routes without a project sourceApiVersion', () => {
   let bareApp;

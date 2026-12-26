@@ -9,9 +9,6 @@ import yaml from 'js-yaml';
 import { registerSkillsCommand } from '../../src/commands/skills.js';
 import { buildToolsets, loadCommandCatalog, renderToolsetSkill } from '../../src/lib/agent-context.js';
 
-// Real exports into a temporary folder (no mocks), read back with a real YAML
-// parser: an agent that parses the frontmatter skips a skill it cannot parse.
-
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const SKILLS_DIR = path.join(ROOT, 'skills');
 const SKILLS_ROOTS = { agents: '.agents/skills', claude: '.claude/skills' };

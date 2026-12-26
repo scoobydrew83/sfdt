@@ -1,7 +1,3 @@
-// The Setup deep-link map, extracted from features/setup-tabs.ts so both the
-// injected Setup tab strip (setup-tabs) and the command palette (palette-sources)
-// build from one source of truth. Pure data + URL builders — no DOM, no chrome.*.
-
 import {
   lightningHostname as toLightningHost,
   setupHostname as toSetupHost,

@@ -27,7 +27,6 @@ export function registerUiCommand(program) {
       try {
         config = await loadConfig();
       } catch {
-        // Allow running ui without an sfdt project (shows empty data)
         config = { _projectRoot: process.cwd() };
       }
 
@@ -46,31 +45,13 @@ export function registerUiCommand(program) {
         return;
       }
 
-      // The dashboard authenticates with a one-time launch token generated fresh
-      // on every start. The browser must load the *tokened* URL — opening the
-      // bare http://localhost:<port> (a bookmark, history, or a tab left over
-      // from a previous launch) sends no/stale token and 401s on /api/csrf-token.
-      // So print the full tokened URL, not the bare host, to keep a working,
-      // copy-pasteable link available even when auto-open misfires.
+      // GUARD(test: test/commands/ui.test.js::prints the launch URL with the auth token so it is copy-pasteable): bare URL gives a 401
       const url = `http://localhost:${port}?token=${server.launchToken}`;
       print.success(`Dashboard running at ${url}`);
       print.info('Open the URL above — it includes a one-time auth token (regenerated each launch).');
       print.info('Press Ctrl+C to stop.');
 
-      // Open browser unless suppressed.
-      //
-      // The tokened URL is deliberately NOT passed to `open()`: that spawns a
-      // child process with the URL as an argv element, so the token lands in
-      // the process table and in the browser's own argv for its lifetime —
-      // readable by any other user on a shared or containerised host via
-      // `ps -Ao args` or /proc/<pid>/cmdline. `~/.sfdt/bridge-token` defends the
-      // same threat with mode 0600; this had no equivalent, and the client-side
-      // scrub in gui/src/api.js clears the address bar but cannot clear argv.
-      //
-      // Instead a 0600 redirect stub carries the token: only its path reaches
-      // argv, and the file is unlinked once the browser has had time to read it.
-      // Making the token single-use was the other option and would break a plain
-      // page reload, which re-exchanges it. (sfdt-private#21)
+      // GUARD(test: test/commands/ui.test.js::never passes the launch token to open): token in argv is readable by other users
       if (options.open !== false) {
         let stub;
         try {
@@ -83,25 +64,18 @@ export function registerUiCommand(program) {
               `<p>Opening <a href="${url}">the sfdt dashboard</a>…</p>`,
             { mode: 0o600 },
           );
-          // pathToFileURL, not string concatenation: path.join gives
-          // `C:\Users\…` on Windows, and `file://` + that is not a well-formed
-          // file URL (it needs `file:///C:/Users/…`). The browser would fail to
-          // resolve the stub, silently defeating the point of this change — the
-          // operator falls back to pasting the tokened URL by hand.
+          // GUARD(test: test/commands/ui.test.js::an encoded file URL, not a joined string): string-built file URL is malformed on Windows
           await open(pathToFileURL(stub).href);
         } catch {
-          // `open` is optional — non-fatal if unavailable.
           print.info(`Open ${url} in your browser.`);
         } finally {
           if (stub) {
-            // Long enough for any browser to have loaded and followed it; the
-            // file is 0600 in the meantime, so the window is not a real exposure.
+            // GUARD(test: test/commands/ui.test.js::keeps the stub until the browser has had time to read it, then removes it): deleting the stub at once breaks the browser redirect
             setTimeout(() => { fs.remove(stub).catch(() => {}); }, 15_000).unref?.();
           }
         }
       }
 
-      // Keep the process alive until Ctrl+C
       const shutdown = () => {
         server.close(async () => {
           await server.cleanup?.();

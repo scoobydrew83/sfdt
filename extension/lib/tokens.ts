@@ -1,30 +1,3 @@
-// Design tokens — the single source of truth for every colour value in the
-// extension UI. All three surfaces (content-script features on Salesforce
-// pages, the standalone Workspace app page, and the options page) reference
-// these as `var(--sfdt-color-*)` custom properties; the raw hex literals live
-// ONLY in this file. Consolidating them here is what lets the dark theme (P0-2)
-// swap values in one place instead of hunting hard-coded colours across
-// forty-odd files.
-//
-// This file is the documented exception to the "no hard-coded colours" rule
-// (the extension's design-token grep gate points here). The only other place a
-// raw hex is allowed is the user-configurable highlight colour default in
-// features/canvas-search.ts, which is a runtime data value string-concatenated
-// with an alpha suffix (`${colour}80`) and therefore cannot be a CSS variable.
-//
-// DARK MODE (P0-2): every token has a parallel dark value in SFDT_TOKENS_DARK.
-// A few P0-1 tokens were overloaded — used as BOTH a saturated background (with
-// white text on top) AND as coloured text on a light card. Those two roles need
-// opposite values in dark, so the foreground role was split into dedicated
-// alias tokens whose LIGHT value is byte-identical to the token they replaced
-// (so light rendering is unchanged) and whose DARK value is a bright tint:
-//   - color-on-accent   (was: color-surface used as `color:`)  white on fills
-//   - color-text-strong (was: color-brand-deep used as `color:`) strong text
-//   - color-brand-text  (was: color-brand used as `color:`)     link/accent text
-//   - color-error-text  (was: color-error used as `color:`)     error text
-//   - color-success-text(was: color-success used as `color:`)   success text
-// The background role keeps the original token (color-surface, color-brand, …).
-
 /**
  * Palette derived from the Salesforce Lightning Design System values the UI was
  * already using. Each ORIGINAL token maps 1:1 to exactly one former hex literal
@@ -33,13 +6,11 @@
  * pixel-for-pixel identical.
  */
 export const SFDT_TOKENS: Record<string, string> = {
-  // Brand blues
   'color-brand': '#0070d2',
   'color-brand-active': '#005fb2',
   'color-brand-deep': '#16325c',
   'color-info': '#1589ee',
 
-  // Text / neutrals
   'color-text': '#3e3e3c',
   'color-text-weak': '#54698d',
   'color-text-muted': '#706e6b',
@@ -47,7 +18,6 @@ export const SFDT_TOKENS: Record<string, string> = {
   'color-text-disabled': '#b0adab',
   'color-text-faint': '#a9a9a9',
 
-  // Surfaces
   'color-surface': '#fff',
   'color-surface-alt': '#fafaf9',
   'color-bg': '#f3f3f3',
@@ -58,12 +28,10 @@ export const SFDT_TOKENS: Record<string, string> = {
   'color-surface-shade-5': '#eef1f6',
   'color-surface-shade-6': '#e1e6eb',
 
-  // Borders
   'color-border': '#d8dde6',
   'color-border-2': '#e0e0e0',
   'color-border-3': '#d4d4d4',
 
-  // Error / red
   'color-error': '#c23934',
   'color-error-bg': '#fef2f1',
   'color-error-bg-2': '#fdf3f2',
@@ -72,13 +40,11 @@ export const SFDT_TOKENS: Record<string, string> = {
   'color-error-bg-5': '#f9d4d2',
   'color-error-border': '#f4c7c3',
 
-  // Success / green
   'color-success': '#04844b',
   'color-success-2': '#2e844a',
   'color-success-bg': '#ddf3e4',
   'color-success-bg-2': '#f4fbf7',
 
-  // Warning / amber
   'color-warning': '#fe9339',
   'color-warning-text': '#b46600',
   'color-warning-text-2': '#6b5a1f',
@@ -90,20 +56,10 @@ export const SFDT_TOKENS: Record<string, string> = {
   'color-warning-bg-5': '#fef4ec',
   'color-warning-bg-6': '#fef1e1',
 
-  // The dim behind a modal. A token because three overlays declared it inline
-  // and had already drifted (0.3 vs 0.4), so a dialog raised from another
-  // dialog dimmed the page by a different amount than the one under it.
   'color-scrim': 'rgba(0, 0, 0, 0.4)',
 
-  // Code / editor
   'color-code-bg': '#1e1e1e',
 
-  // Syntax-highlight scheme for lib/code-editor.ts. These are the one place the
-  // palette needs hues it doesn't otherwise carry: six token roles have to stay
-  // mutually distinguishable, and reusing brand/error/success/warning for them
-  // would make a string literal look like a success message. Values are the
-  // GitHub light scheme, which is designed for a near-white surface and is
-  // already contrast-tested against one.
   'color-code-keyword': '#cf222e',
   'color-code-type': '#8250df',
   'color-code-string': '#0a3069',
@@ -111,13 +67,11 @@ export const SFDT_TOKENS: Record<string, string> = {
   'color-code-number': '#0550ae',
   'color-code-annotation': '#953800',
 
-  // Foreground-on-accent + coloured-text aliases (see header note). Light
-  // values equal the token each split from, so light rendering is unchanged.
-  'color-on-accent': '#fff', // was color-surface used as `color:`
-  'color-text-strong': '#16325c', // was color-brand-deep used as `color:`
-  'color-brand-text': '#0070d2', // was color-brand used as `color:`
-  'color-error-text': '#c23934', // was color-error used as `color:`
-  'color-success-text': '#04844b', // was color-success used as `color:`
+  'color-on-accent': '#fff',
+  'color-text-strong': '#16325c',
+  'color-brand-text': '#0070d2',
+  'color-error-text': '#c23934',
+  'color-success-text': '#04844b',
 };
 
 /**
@@ -130,14 +84,12 @@ export const SFDT_TOKENS: Record<string, string> = {
  * (see test/tokens.test.ts, which asserts the ratios).
  */
 export const SFDT_TOKENS_DARK: Record<string, string> = {
-  // Brand blues — brand stays a button-friendly blue (white text ≥ 4.5:1);
-  // brand-deep stays a navy chrome/chip fill.
+  // GUARD(test: extension/test/tokens.test.ts::white text on brand button ≥ AA): white text on the button would be unreadable
   'color-brand': '#1573cf',
   'color-brand-active': '#2a8ae0',
   'color-brand-deep': '#1c3a63',
   'color-info': '#3a97ec',
 
-  // Text / neutrals — light on dark.
   'color-text': '#e6e6e8',
   'color-text-weak': '#aab4c4',
   'color-text-muted': '#adaba8',
@@ -145,7 +97,6 @@ export const SFDT_TOKENS_DARK: Record<string, string> = {
   'color-text-disabled': '#6f6f6d',
   'color-text-faint': '#7f7f7f',
 
-  // Surfaces — near-black neutrals, subtly stepped.
   'color-surface': '#202024',
   'color-surface-alt': '#1a1a1d',
   'color-bg': '#141416',
@@ -156,13 +107,11 @@ export const SFDT_TOKENS_DARK: Record<string, string> = {
   'color-surface-shade-5': '#2c2d33',
   'color-surface-shade-6': '#34353b',
 
-  // Borders — visible against the dark surfaces.
   'color-border': '#3a3a41',
   'color-border-2': '#3d3d3d',
   'color-border-3': '#464646',
 
-  // Error / red — `color-error` doubles as button bg (white text) and border;
-  // tuned so white (color-on-accent) on it clears AA (4.8:1).
+  // GUARD(test: extension/test/tokens.test.ts::white text on error button ≥ AA): white text on the button would be unreadable
   'color-error': '#c8453e',
   'color-error-bg': '#3a1e1c',
   'color-error-bg-2': '#3a1f1d',
@@ -171,14 +120,12 @@ export const SFDT_TOKENS_DARK: Record<string, string> = {
   'color-error-bg-5': '#552a27',
   'color-error-border': '#6e3733',
 
-  // Success / green — `color-success` doubles as button bg (white text);
-  // tuned so white on it clears AA (5.0:1).
+  // GUARD(test: extension/test/tokens.test.ts::white text on success button ≥ AA): white text on the button would be unreadable
   'color-success': '#158048',
   'color-success-2': '#2e9a5c',
   'color-success-bg': '#153021',
   'color-success-bg-2': '#13251a',
 
-  // Warning / amber — bright amber reads on dark; *-bg tints go dark amber.
   'color-warning': '#f5a04a',
   'color-warning-text': '#e0a94a',
   'color-warning-text-2': '#d8c58c',
@@ -190,16 +137,10 @@ export const SFDT_TOKENS_DARK: Record<string, string> = {
   'color-warning-bg-5': '#2f2510',
   'color-warning-bg-6': '#2e2410',
 
-  // Heavier in dark: the same 40% over a near-black page barely separates the
-  // modal from what is behind it.
   'color-scrim': 'rgba(0, 0, 0, 0.6)',
 
-  // Code / editor — keep dark.
   'color-code-bg': '#0d0d0d',
 
-  // Syntax-highlight scheme, GitHub dark. The light values are unreadable here
-  // (a #0a3069 string on a #141416 editor is very nearly invisible), so this is
-  // a real re-pick rather than a lightened copy.
   'color-code-keyword': '#ff7b72',
   'color-code-type': '#d2a8ff',
   'color-code-string': '#a5d6ff',
@@ -207,7 +148,6 @@ export const SFDT_TOKENS_DARK: Record<string, string> = {
   'color-code-number': '#79c0ff',
   'color-code-annotation': '#ffa657',
 
-  // Foreground-on-accent + coloured-text aliases.
   'color-on-accent': '#ffffff',
   'color-text-strong': '#eef2f8',
   'color-brand-text': '#4aa3f5',
@@ -231,8 +171,6 @@ export const SFDT_TOKENS_DARK: Record<string, string> = {
  * spacing can't ride in the shorthand, hence the separate `--sfdt-tracking-caps`.
  */
 export const SFDT_SCALES: Record<string, string> = {
-  // Spacing — 4px base unit. The names are multipliers, not t-shirt sizes, so
-  // `space-3` is unambiguously 12px at a glance.
   'space-1': '4px',
   'space-2': '8px',
   'space-3': '12px',
@@ -241,8 +179,6 @@ export const SFDT_SCALES: Record<string, string> = {
   'space-6': '24px',
   'space-8': '32px',
 
-  // Radius — 4px is the workhorse; `xl` is for top-level panels, `pill` for
-  // status badges and meters.
   'radius-sm': '2px',
   radius: '4px',
   'radius-md': '6px',
@@ -250,15 +186,9 @@ export const SFDT_SCALES: Record<string, string> = {
   'radius-xl': '12px',
   'radius-pill': '9999px',
 
-  // Families. Deliberately the system stack rather than Inter/JetBrains Mono:
-  // a webfont in an MV3 extension must be a bundled woff2 (a Google Fonts link
-  // is blocked by CSP and would be a third-party request from a tool that
-  // markets local-only telemetry), and the system UI face is close enough that
-  // ~100 KB of variable font buys almost nothing.
   'font-sans': '-apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif',
   'font-mono': 'ui-monospace, SFMono-Regular, Menlo, monospace',
 
-  // Type scale, as `font:` shorthand.
   'type-display': '600 30px/38px var(--sfdt-font-sans)',
   'type-metric': '600 32px/38px var(--sfdt-font-sans)',
   'type-headline-lg': '600 20px/28px var(--sfdt-font-sans)',
@@ -269,7 +199,6 @@ export const SFDT_SCALES: Record<string, string> = {
   'type-label-caps': '700 11px/16px var(--sfdt-font-sans)',
   'tracking-caps': '0.05em',
 
-  // Layout constants shared by the Workspace tab and the docked side panel.
   'sidebar-w': '240px',
   'sidebar-collapsed': '64px',
   'topbar-h': '64px',

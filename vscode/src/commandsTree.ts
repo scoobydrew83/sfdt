@@ -42,8 +42,6 @@ export class CommandsProvider implements vscode.TreeDataProvider<CmdNode> {
 
     if (!hasChildren) {
       item.command = { command: 'sfdt.runEntry', title: 'Run', arguments: [entry] };
-      // contextValue drives the right-click menu (Run / Copy / Docs); a
-      // destructive flag lets the menu warn before running.
       item.contextValue = entry.destructive ? 'sfdtCommandDestructive' : 'sfdtCommand';
     } else {
       item.contextValue = 'sfdtParent';

@@ -35,12 +35,7 @@ const HIGHLIGHT_CLASS = 'sfdt-canvas-highlight';
 const FOCUS_CLASS = 'sfdt-canvas-highlight-focus';
 const DYNAMIC_STYLE_ID = 'sfdt-canvas-search-dynamic';
 
-// Salesforce LWC custom-element tags contain underscores
-// (e.g. `builder_platform_interaction-alc-canvas`). Real browsers accept these
-// in CSS selectors; some DOM emulators (happy-dom >=20) reject them via stricter
-// CSS-identifier validation. getElementsByTagName bypasses CSS parsing entirely,
-// so route LWC tag lookups through it and apply any inner selector via
-// querySelectorAll on each match.
+// GUARD(test: extension/test/canvas-search.test.ts::returns element cards whose label or type contains the query): some selector engines reject underscores in tag names
 function queryByLwcTag(
   root: Document | Element,
   tagNames: string[],
@@ -91,8 +86,6 @@ function injectDynamicStyles(doc: Document, colour: string): void {
   doc.getElementById(DYNAMIC_STYLE_ID)?.remove();
   const style = doc.createElement('style');
   style.id = DYNAMIC_STYLE_ID;
-  // textContent on a <style> element is treated as CSS text by the parser;
-  // it is never parsed as HTML, so no escape pathway is needed.
   style.textContent = `
     .element-card.${HIGHLIGHT_CLASS} .base-card,
     .connector-badge.${HIGHLIGHT_CLASS} {
@@ -166,8 +159,7 @@ interface ScrollCanvasOptions {
   doc?: Document;
 }
 
-// scrollIntoView doesn't work with the matrix transform on `.flow-container`;
-// adjust the translation portion of the matrix directly instead.
+// GUARD(test: extension/test/canvas-search.test.ts::transform when no matrix is present): scrollIntoView does not work inside the canvas transform
 export function scrollCanvasToElement(el: Element, options: ScrollCanvasOptions = {}): void {
   const doc = options.doc ?? document;
   const canvas = (queryByLwcTag(
@@ -204,9 +196,6 @@ export function scrollCanvasToElement(el: Element, options: ScrollCanvasOptions 
   const dx = canvasRect.left + canvasRect.width / 2 - (elRect.left + elRect.width / 2);
   const dy = canvasRect.top + canvasRect.height / 2 - (elRect.top + elRect.height / 2);
 
-  // Class toggle, not an inline transition: the duration in the sheet and the
-  // 400ms timeout below have to agree, and two numbers in two files is how they
-  // stop agreeing. The transform itself stays inline — it is a computed matrix.
   flowContainer.classList.add('sfdt-animating');
   flowContainer.style.transform = `matrix(${scale}, 0, 0, ${scale}, ${tx + dx}, ${ty + dy})`;
   setTimeout(() => {
@@ -330,10 +319,6 @@ export function createCanvasSearchFeature(options: CanvasSearchOptions = {}): Fe
 
     const inputEl = doc.createElement('input');
     inputEl.type = 'text';
-    // The bar sits on Salesforce's Flow canvas, which declares no color-scheme,
-    // so a bare input renders as a white box on the dark palette. The
-    // '-bar-input' class is a test hook with no rule behind it; '.sfdt-field'
-    // is what actually paints it.
     inputEl.className = 'sfdt-field sfdt-canvas-search-bar-input';
     inputEl.placeholder = 'Search elements…';
     inputEl.setAttribute('autocomplete', 'off');
@@ -436,7 +421,6 @@ export function createCanvasSearchFeature(options: CanvasSearchOptions = {}): Fe
     try {
       closeSearch();
     } catch {
-      // closeSearch is defensive; ignore failure paths.
     }
     doc.getElementById(DYNAMIC_STYLE_ID)?.remove();
     if (boundKeydownListener) {

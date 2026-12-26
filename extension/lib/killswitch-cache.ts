@@ -1,11 +1,4 @@
-// The cache is a fallback for when the bridge ping fails. Entries are
-// stamped with a storedAt timestamp (`ts`) at write time; reads treat
-// anything older than 24h as stale and ignore it, falling back to the same
-// safe default as "no cache" (nothing remotely disabled). This stops a
-// bridge that has been offline since install — or a long-abandoned cache —
-// from pinning features off (or on) forever. Records without a valid `ts`
-// (pre-stamping writes, manual tampering) are treated as stale too: their
-// age is unknowable, and the next successful ping rewrites a stamped record.
+// GUARD(test: extension/test/killswitch-cache.test.ts::treats a cache older than 24h as stale and falls back to the default): an old cache would keep features switched off
 
 import { expandFeatureAliases } from './feature-aliases.js';
 import { storageGet, storageSet } from './storage.js';
@@ -23,7 +16,6 @@ interface CacheRecord {
 export async function readKillSwitchCache(now: number = Date.now()): Promise<readonly string[]> {
   const raw = await storageGet<CacheRecord>(STORAGE_KEY);
   if (!raw || !Array.isArray(raw.disabled)) return [];
-  // Stale or un-stamped → behave exactly as if no cache existed.
   if (typeof raw.ts !== 'number' || now - raw.ts > KILL_SWITCH_CACHE_MAX_AGE_MS) return [];
   return expandFeatureAliases(raw.disabled.filter((v) => typeof v === 'string' && v.length > 0));
 }

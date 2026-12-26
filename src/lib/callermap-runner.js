@@ -37,8 +37,7 @@ const distinct = (values) => new Set(values.filter(hasValue)).size;
  */
 export const stripControl = (v) => String(v ?? '').replace(/[\u0000-\u001f\u007f-\u009f]/g, '');
 /** One-line, control-free text of an error, as stored in a source's `error`. */
-// Control characters become spaces (so `INVALID\tFIELD` stays two words), and
-// the result is cleaned before `oneLine` caps its length.
+// GUARD(test: test/lib/callermap-runner.test.js::keeps words apart when an error contains tabs): removed instead of spaced control characters would join two words
 const cleanText = (text, mask = (t) => t) => oneLine(mask(String(text ?? '').replace(/[\u0000-\u001f\u007f-\u009f]/g, ' '))).replace(/ {2,}/g, ' ').trim();
 const errorText = (err) => cleanText(err?.message);
 /** The same for the inventory, which masks usernames and addresses. The probe passes sf's text on, as documented. */
@@ -46,7 +45,7 @@ const problemText = (text) => cleanText(text, maskErrorText);
 const tally = (values) => {
   const out = {};
   for (const v of values) {
-    // Clean first, so a value made only of control characters reads as blank.
+    // GUARD(test: test/lib/callermap-runner.test.js::treats a value made only of control characters as blank): a value of only control characters must count as blank
     const cleaned = v == null ? v : stripControl(v);
     const key = hasValue(cleaned) ? cleaned : '(blank)';
     out[key] = (out[key] ?? 0) + 1;
@@ -124,10 +123,7 @@ export const PROBE_SOURCES = [
     object: 'PermissionSetAssignment',
     purpose: 'Active users who hold API access, with and without "Use Any API Client"',
     fields: ['AssigneeId', 'PermissionSet.IsOwnedByProfile', 'PermissionSet.PermissionsApiEnabled', 'PermissionSet.PermissionsUseAnyApiClient'],
-    // A user can get API access from one profile or permission set and "Use Any
-    // API Client" from another, so fetch both kinds of grant and combine them per
-    // user in `stats`. When the newer permission doesn't exist, filter on API
-    // access alone so the query stays valid.
+    // GUARD(test: test/lib/callermap-runner.test.js::combines API access and "Use Any API Client" across a user's assignments): API access and Use Any API Client can come from different grants
     where: (_ctx, fields) =>
       fields.includes('PermissionSet.PermissionsUseAnyApiClient')
         ? 'Assignee.IsActive = true AND (PermissionSet.PermissionsApiEnabled = true OR PermissionSet.PermissionsUseAnyApiClient = true)'
@@ -181,14 +177,12 @@ export const PROBE_SOURCES = [
     orderByField: 'LogDate',
     limit: 7,
     stats: (rows, { sinceMs }, has) => {
-      // The query has no date: the columns can be read from an old log. An org can hold sample
-      // logs that are years old (seen: 2021-11-15), so say how many are in the window.
+      // GUARD(test: test/lib/callermap-runner.test.js::U112: the probe says when the only API usage logs are older than the window): orgs hold sample logs that are years old
       const logFilesInWindow = has('LogDate') ? rows.filter((r) => logDateDay(r.LogDate) >= utcDay(sinceMs)).length : null;
       if (!has('LogFileFieldNames')) {
         return { logFiles: rows.length, logFilesInWindow, newestLogDate: has('LogDate') ? rows[0]?.LogDate ?? null : null, columnsFromLogDate: null, columns: null, appColumnsPresent: null, hasApiClientCategory: null };
       }
-      // The newest log can still be generating with no field names yet, so use
-      // the first log that lists its columns.
+      // GUARD(test: test/lib/callermap-runner.test.js::reads ApiTotalUsage columns from the first log that lists them): the newest log can still lack its field names
       const withNames = rows.find((r) => String(r.LogFileFieldNames ?? '').trim());
       const columns = String(withNames?.LogFileFieldNames ?? '')
         .split(',')
@@ -198,7 +192,6 @@ export const PROBE_SOURCES = [
         logFiles: rows.length,
         logFilesInWindow,
         newestLogDate: rows[0]?.LogDate ?? null,
-        // The columns can come from an older log than the newest one; say which.
         columnsFromLogDate: withNames?.LogDate ?? null,
         columns: columns.length,
         appColumnsPresent: APP_COLUMNS.filter((c) => columns.includes(c)),
@@ -211,8 +204,7 @@ export const PROBE_SOURCES = [
 export function buildSoql(source, fields, ctx) {
   let soql = `SELECT ${fields.join(', ')} FROM ${source.object}`;
   if (source.where) soql += ` WHERE ${source.where(ctx, fields)}`;
-  // Sort only when the sort field is in the readable set, or a partial source
-  // would fail again on its ORDER BY.
+  // GUARD(test: test/lib/callermap-runner.test.js::drops the ORDER BY when its field is missing, so the source stays partial): a partial source would fail again on its ORDER BY
   if (source.orderBy && fields.includes(source.orderByField)) soql += ` ORDER BY ${source.orderBy}`;
   if (source.limit) soql += ` LIMIT ${source.limit}`;
   return soql;
@@ -249,9 +241,7 @@ export async function probeSource(orgAlias, source, ctx, { queryFn = query } = {
       await queryFn(orgAlias, `SELECT ${field} FROM ${source.object} LIMIT 1`);
       fieldsReadable.push(field);
     } catch (err) {
-      // Only a missing-field error means the field is absent. Anything else
-      // (timeout, expired session, rate limit) would make the report list real
-      // fields as missing, so stop and report the source as unreadable instead.
+      // GUARD(test: test/lib/callermap-runner.test.js::does not report a field as missing when its probe fails for another reason): a timeout or expired session would be reported as missing fields
       if (!MISSING_FIELD.test(err?.message ?? '')) {
         return { ...base, status: 'unreadable', soql: buildSoql(source, source.fields, ctx), fieldsReadable: [], fieldsMissing: [], error: errorText(err), stats: null };
       }
@@ -262,15 +252,14 @@ export async function probeSource(orgAlias, source, ctx, { queryFn = query } = {
     return { ...base, status: 'unreadable', soql: buildSoql(source, source.fields, ctx), fieldsReadable, fieldsMissing, error: 'None of the probed fields are readable', stats: null };
   }
   if (!fieldsMissing.length) {
-    // Every selected field exists, so the rejection came from elsewhere in the
-    // query (e.g. a WHERE field). Report the original error rather than retry.
+    // GUARD(test: test/lib/callermap-runner.test.js::does not query again when no selected field is missing): the rejection came from elsewhere, so a retry only hides the original error
     return { ...base, status: 'unreadable', soql: buildSoql(source, source.fields, ctx), fieldsReadable, fieldsMissing, error: errorText(firstError), stats: null };
   }
   try {
     const { soql, rows } = await run(fieldsReadable);
     return { ...base, status: 'partial', soql, fieldsReadable, fieldsMissing, truncated: rows.length >= source.limit, stats: source.stats(rows, ctx, (f) => fieldsReadable.includes(f)) };
   } catch (err) {
-    // The WHERE clause itself can reference a missing field.
+    // GUARD(test: test/lib/callermap-runner.test.js::reports the source as unreadable when the WHERE clause uses the missing field): the WHERE clause itself can use a missing field
     return { ...base, status: 'unreadable', soql: buildSoql(source, fieldsReadable, ctx), fieldsReadable, fieldsMissing, error: errorText(err), stats: null };
   }
 }
@@ -285,8 +274,7 @@ export function assessAppNaming(sources) {
   const oauth = by['oauth-tokens'];
   const elf = by['api-total-usage'];
 
-  // Each signal is null when its source or field could not be read, so a
-  // missing field reads as "unknown", never as "names nothing".
+  // GUARD(test: test/lib/callermap-runner.test.js::reports stats built on a missing field as unknown, not zero): an unreadable field must read as unknown, never as "names nothing"
   const signals = [];
   let coverage = null;
   const lhStats = lh?.stats;
@@ -318,8 +306,7 @@ export function assessAppNaming(sources) {
 
   const elfNamesApp = elf?.stats?.logFilesInWindow !== 0 && (elfCols ?? []).some((c) => c !== 'USER_ID' && c !== 'CLIENT_IP');
   let verdict;
-  // A capped sample only covers the newest logins; an older integration that
-  // never sets Application could be missing, so it can't support a plain "yes".
+  // GUARD(test: test/lib/callermap-runner.test.js::does not say yes from a LoginHistory sample that hit its row limit): a capped sample can miss older integrations, so it cannot support a yes
   if (coverage != null && coverage >= 0.8 && !lh.truncated) verdict = 'yes';
   else if ((coverage ?? 0) > 0 || (oauthApps ?? 0) > 0 || elfNamesApp) verdict = 'partly';
   else if (coverage === 0 && oauthApps === 0) verdict = 'no';
@@ -387,7 +374,8 @@ async function readLoginGroups(orgAlias, fromMs, toMs, { queryFn, onGroup }) {
         { strict: true },
       );
     } catch (err) {
-      if (b === toMs) throw err; // nothing has been read yet
+      // GUARD(test: test/lib/caller-inventory.test.js::U112: a source that cannot be read is named with its reason, and both together): with nothing read yet the error must surface
+      if (b === toMs) throw err;
       missing.push(`sign-ins before ${toSoqlDate(b)} were not read: ${problemText(err?.message)}`);
       break;
     }
@@ -426,8 +414,7 @@ function loginCaller(r) {
   const subType = blank(r.LoginSubType);
   const version = normalizeVersion(r.ApiVersion);
   if (isBrowserSignIn(r, { apiType, version, subType })) return null;
-  // Help 005132110: SOAP login() is LoginType "Other Apex API" or "Partner Product" with LoginSubType
-  // "SOAP API" and an ApiType that starts with SOAP. With neither field filled it cannot be told.
+  // GUARD(test: test/lib/caller-inventory.test.js::U112: says "unknown" for a possible SOAP login without a login subtype or API): without subtype and API type a SOAP login cannot be told
   let soapLogin = /^soap/i.test(apiType ?? '') || /^soap api/i.test(subType ?? '');
   if (!soapLogin && !apiType && !subType && MAYBE_SOAP.test(r.LoginType ?? '')) soapLogin = null;
   const application = cleanClientName(r.Application);
@@ -505,8 +492,7 @@ async function usageSource(orgAlias, { windowDays, queryFn, readLog, onProgress,
 
   const readDays = new Set();
   const columnsMissing = new Set();
-  // Calls of the callers that the logs with the connected app id column list, and those of them without one.
-  // (The totals of a log hold every call, but no app id.)
+  // GUARD(test: test/lib/caller-inventory.test.js::U112: does not guess about connected apps when the log has no CONNECTED_APP_ID): logs without the app id column would count as calls without an app
   const byApp = { calls: 0, without: 0 };
   const countLog = (log, day) => {
     for (const c of log.columnsMissing ?? []) columnsMissing.add(c);
@@ -516,12 +502,12 @@ async function usageSource(orgAlias, { windowDays, queryFn, readLog, onProgress,
         if (!appId) byApp.without += calls;
       }
     }
-    // A log lists a limited number of callers; its totals hold every call.
+    // GUARD(test: test/lib/caller-inventory.test.js::U112: a retired version whose callers are not listed still counts per rule, in): the caller list is limited; only the totals hold every call
     tally.addLog(log, { firstSeen: day });
   };
-  // Days `sfdt audit archive` stored whole are taken from there, whether or not the org still has the log.
+  // GUARD(test: test/lib/caller-inventory.test.js::U112: an archived day and a live day add up once each, and a day in both is): archived days would be counted twice
   const fromArchive = [];
-  const partialDays = new Map(); // day to the logs known of it, the org's own ones added below
+  const partialDays = new Map();
   for (const [day, held] of archive.days) {
     list.loggedDays.add(day);
     if (held.partial) {
@@ -642,7 +628,6 @@ export async function runCallerInventory(orgAlias, {
   ];
   const sources = parts.map((p) => p.source);
   const callers = parts.flatMap(({ source, tally }) => tally.callers().map(({ calls, ...c }) => ({ source: source.id, unit: source.unit, count: calls, ...c })));
-  // Every count below but `callers`, `affected` and `possible` is exact: the list of callers has a limit, the tallies have none.
   const byRule = {};
   const possibleByRule = {};
   for (const { source, tally } of parts) {
@@ -656,7 +641,6 @@ export async function runCallerInventory(orgAlias, {
     callers: callers.length,
     affected: affected.length,
     possible: possible.length,
-    // Sign-ins and calls that a rule names, or may name, whose callers the list leaves out.
     notListed: { affected: notListed('affectedCalls', affected), possible: notListed('possibleCalls', possible) },
     unknownVersion: parts.reduce((n, p) => n + p.tally.unknownVersion, 0),
     byRule,
@@ -699,7 +683,6 @@ function conclude({ status, complete, summary, sources, days }) {
   if (status !== 'unreadable' && unreadable.length) tail.push(...unreadable);
   const counted = sources.reduce((n, s) => n + s.total, 0);
   const unknown = summary.unknownVersion ? `${summary.unknownVersion} of ${counted} sign-in(s) or call(s) have no API version on record, so they are neither cleared nor counted as old` : '';
-  // With no version anywhere, that is the answer: what follows says little about the API version rules.
   const lead = unknown && summary.unknownVersion === counted ? `${unknown}. ` : '';
   if (unknown && !lead) tail.push(unknown);
   if (!complete && status !== 'unreadable') tail.push(`this is not an answer for the whole ${days} days: see what is missing per source`);

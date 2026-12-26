@@ -27,7 +27,6 @@ describe('the old id of the merged Trigger Conflicts tool', () => {
     [{ [OLD]: false }, false],
     [{ [NEW]: false }, false],
     [{ [OLD]: true }, true],
-    // When the two disagree, off wins.
     [{ [OLD]: false, [NEW]: true }, false],
     [{ [OLD]: true, [NEW]: false }, false],
     [{ [OLD]: true, [NEW]: true }, true],
@@ -40,7 +39,6 @@ describe('the old id of the merged Trigger Conflicts tool', () => {
     expect(featureTogglesToSave(stored, [{ id: NEW, enabled: true }])).toEqual({
       [OLD]: true, [NEW]: true, 'setup-tabs': true,
     });
-    // The old id is not introduced where it was never stored.
     expect(featureTogglesToSave({}, [{ id: NEW, enabled: false }])).toEqual({ [NEW]: false });
     const options = readFileSync(path.join(import.meta.dirname, '../entrypoints/options/main.ts'), 'utf8');
     expect(options).toContain('featureTogglesToSave(');

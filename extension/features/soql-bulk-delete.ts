@@ -1,38 +1,4 @@
-// C-P4-2 — bulk delete from the SOQL runner's result set.
-//
-// THE GUARD RAILS ARE THE FEATURE. Deleting N records by Id is four lines of
-// HTTP; everything that matters here is what has to be true before those four
-// lines are allowed to run. So the delete is not a function the UI can call —
-// it is the tail of ONE exported orchestrator, `runBulkDelete()`, which owns
-// all three gates and reaches `deps.deleteRecord` only after every one of them
-// has passed in order:
-//
-//   1. ELIGIBILITY — the rows must resolve to a single, well-formed sObject and
-//      at least one syntactically valid record Id. `planBulkDelete()` decides;
-//      a rejection returns `ineligible` and nothing else runs.
-//   2. BACKUP — `deps.backup(plan)` must resolve exactly `true`. A `false`, an
-//      `undefined`, or a throw all return `backup-failed`, and the confirm is
-//      never even shown. This is the AC-1 "automatic backup CSV download of the
-//      affected rows" made structural: there is no code path from an unbacked
-//      plan to a delete.
-//   3. TYPED CONFIRM — `deps.confirm(plan, phrase)` must resolve exactly
-//      `true`, where `phrase` is `confirmPhrase(plan)` (`DELETE 12 Account`).
-//      Anything else returns `not-confirmed`.
-//
-// Every gate is `=== true`, never truthy: a callback that accidentally returns
-// a non-empty string, a Promise, or a row count must not read as consent.
-//
-// The UI half of this lives in features/soql-runner.ts (the result toolbar's
-// "Delete rows" button, the backup download, the confirm dialog and the report
-// panel). This module is DOM-free and I/O-free by design so the guard rails can
-// be tested for what they REFUSE to do, which is the only property worth
-// testing here — see test/soql-bulk-delete.ts's "no delete path without backup
-// + confirm" suite.
-//
-// Off by default: the manifest declares `enabledByDefault: false`, which
-// lib/feature-defaults.ts seeds from the checked-in feature-manifests.json and
-// lib/settings.ts's isFeatureEnabled() honours. Nothing about this feature is
-// reachable until the user ticks its box on the options page.
+// GUARD(test: extension/test/soql-bulk-delete.test.ts::never deletes when the backup resolves anything other than exactly true): a failed backup would count as one
 
 import { CONTEXTS } from '../lib/context-detector.js';
 import { exportFilename } from '../lib/download.js';
@@ -57,10 +23,6 @@ export const DEFAULT_BATCH_SIZE = 25;
 
 /** Salesforce API names — also the only thing allowed into the endpoint path. */
 const SOBJECT_NAME_RE = /^[A-Za-z0-9_]+$/;
-
-// ---------------------------------------------------------------------------
-// Eligibility
-// ---------------------------------------------------------------------------
 
 export interface BulkDeletePlan {
   /** The single sObject every affected row belongs to. */
@@ -162,8 +124,7 @@ export function planBulkDelete(
 
   const declared = opts.sobject?.trim();
   if (declared !== undefined && declared.length > 0 && !SOBJECT_NAME_RE.test(declared)) {
-    // An object name reaches the REST path; anything that is not an API name is
-    // refused here rather than being escaped downstream.
+    // GUARD(test: extension/test/soql-bulk-delete.test.ts::drops a row whose own envelope disagrees with the explicit object name): a row of another object would be deleted as this one
     return { ok: false, reason: 'unknown-object' };
   }
 
@@ -181,10 +142,6 @@ export function planBulkDelete(
 
     let rowObject: string | null;
     if (declared && declared.length > 0) {
-      // A row naming a DIFFERENT object than the caller declared is dropped, not
-      // deleted against the declared one. A row carrying no envelope takes the
-      // declared name — that is what `opts.sobject` exists for, since the SOSL
-      // result groups strip `attributes` when they are built.
       const own = attributesType(row);
       if (own !== null && own !== declared) continue;
       rowObject = declared;
@@ -192,8 +149,7 @@ export function planBulkDelete(
       rowObject = attributesType(row);
     }
     if (!rowObject) {
-      // Keep looking: another row may carry the envelope. If none does we end
-      // with no objects and report 'unknown-object' below.
+      // GUARD(test: extension/test/soql-bulk-delete.test.ts::takes an explicit object name for rows with no attributes envelope): the refusal would give the wrong reason
       continue;
     }
     if (!SOBJECT_NAME_RE.test(rowObject)) continue;
@@ -207,8 +163,6 @@ export function planBulkDelete(
   if (!sawIdColumn) return { ok: false, reason: 'no-id-column' };
   if (objects.size > 1) return { ok: false, reason: 'mixed-objects' };
   if (ids.length === 0) {
-    // An Id column existed. Either every value in it was unusable, or the rows
-    // never said which object they are — tell the user which.
     const anyValidId = rows.some((row) => isRecordId(idColumnValue(row).value));
     return { ok: false, reason: anyValidId ? 'unknown-object' : 'no-valid-ids' };
   }
@@ -294,10 +248,6 @@ export function chunk<T>(items: readonly T[], size: number): T[][] {
   for (let i = 0; i < items.length; i += step) out.push(items.slice(i, i + step));
   return out;
 }
-
-// ---------------------------------------------------------------------------
-// Execution
-// ---------------------------------------------------------------------------
 
 /**
  * One row that did not delete.
@@ -410,33 +360,27 @@ export async function runBulkDelete(
   records: ReadonlyArray<Record<string, unknown>> | null | undefined,
   deps: BulkDeleteDeps,
 ): Promise<BulkDeleteOutcome> {
-  // ---- GATE 1: eligibility -------------------------------------------------
   const planned = planBulkDelete(records, { sobject: deps.sobject });
   if (!planned.ok) return { status: 'ineligible', reason: planned.reason };
   const plan = planned.plan;
 
-  // ---- GATE 2: backup ------------------------------------------------------
   let backedUp: unknown;
   try {
     backedUp = await deps.backup(plan);
   } catch (err) {
     return { status: 'backup-failed', message: errorMessage(err) };
   }
-  // `=== true`, not truthy: only an explicit success counts as a backup.
   if (backedUp !== true) return { status: 'backup-failed', message: BACKUP_REQUIRED_MESSAGE };
 
-  // ---- GATE 3: typed confirmation -----------------------------------------
+  // GUARD(test: extension/test/soql-bulk-delete.test.ts::never deletes when the confirm dialog itself throws): a dialog that cannot open would count as a yes
   let confirmed: unknown;
   try {
     confirmed = await deps.confirm(plan, confirmPhrase(plan));
   } catch {
-    // A dialog that failed to render is a refusal, never a consent.
     confirmed = false;
   }
   if (confirmed !== true) return { status: 'not-confirmed' };
 
-  // ---- Deletes -------------------------------------------------------------
-  // Past every gate: from here on the operation is destructive.
   deps.onConfirmed?.(plan);
 
   const total = plan.ids.length;
@@ -471,10 +415,6 @@ export async function runBulkDelete(
   };
 }
 
-// ---------------------------------------------------------------------------
-// Reporting
-// ---------------------------------------------------------------------------
-
 /** How many rows failed for each reason. Order is stable for rendering/tests. */
 export function summariseFailures(
   failures: readonly BulkDeleteFailure[],
@@ -487,11 +427,7 @@ export function summariseFailures(
     .map((kind) => ({ kind, count: counts.get(kind)! }));
 }
 
-// The summary reads `${count} ${label}` after a lead-in that already says how
-// many failed, so `unknown: 'failed'` produced "1 failed — 1 failed.": the
-// label collided with the word it was qualifying and told the reader nothing.
-// `unclassified` is what the kind actually means — `sfApiErrorKind` did not
-// recognise the error — and the per-row lines below carry the real message.
+// GUARD(test: extension/test/soql-bulk-delete.test.ts::does not summarise an unclassified failure as "failed" twice): the report would say failed twice
 const KIND_LABELS: Readonly<Record<BulkDeleteFailure['kind'], string>> = {
   timeout: 'timed out',
   'no-session': 'no Salesforce session',
@@ -528,9 +464,7 @@ export function formatBulkDeleteReport(outcome: BulkDeleteOutcome): string {
   }
 
   const breakdown = summariseFailures(failures);
-  // When `unclassified` is the only kind there is nothing to break down — the
-  // breakdown would just restate the count — so the lead-in stands alone and
-  // the per-row lines below do the explaining.
+  // GUARD(test: extension/test/soql-bulk-delete.test.ts::does not summarise an unclassified failure as "failed" twice): the report would only repeat the count
   if (breakdown.length === 1 && breakdown[0]!.kind === 'unknown') {
     lines.push(`${failures.length} failed.`);
   } else {
@@ -553,10 +487,6 @@ export function formatBulkDeleteReport(outcome: BulkDeleteOutcome): string {
   }
   return lines.join('\n');
 }
-
-// ---------------------------------------------------------------------------
-// Registry feature
-// ---------------------------------------------------------------------------
 
 /**
  * Metadata-only registry feature — the kill-switch id and the options-page
@@ -591,8 +521,7 @@ export function createSoqlBulkDeleteFeature(): Feature {
         CONTEXTS.FLOW_BUILDER,
         CONTEXTS.FLOW_TRIGGER_EXPLORER,
       ],
-      // Ships OFF, like every feature on SHIPS_OFF_BY_DESIGN in
-      // test/feature-manifests.test.ts, which is the list of record.
+      // GUARD(test: extension/test/feature-manifests.test.ts::matches the real manifests 1:1): bulk delete would be on for everyone
       enabledByDefault: false,
     },
   };

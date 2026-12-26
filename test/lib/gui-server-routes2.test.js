@@ -9,8 +9,6 @@
 import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
 import { constants as fsConstants } from 'fs';
 
-// ─── Mocks ──────────────────────────────────────────────────────────────────
-
 vi.mock('../../src/lib/log-writer.js', () => ({
   writeLog: vi.fn(),
   parseSfdtLogLines: vi.fn().mockReturnValue({ checks: [], components: [] }),
@@ -48,10 +46,6 @@ vi.mock('fs-extra', () => ({
     readFile: vi.fn().mockResolvedValue(''),
     outputJson: vi.fn().mockResolvedValue(undefined),
     stat: vi.fn().mockResolvedValue({ mtime: new Date(), size: 0, isDirectory: () => false }),
-    // /api/manifests/content refuses a symlink and re-checks containment against
-    // the resolved path, because scoping by string alone let a committed
-    // `prod-package.xml -> ~/.npmrc` through every check (sfdt-private#23, M-2).
-    // Default: a real file that resolves to itself.
     lstat: vi.fn().mockResolvedValue({ isSymbolicLink: () => false, isFile: () => true }),
     realpath: vi.fn(async (p) => p),
     remove: vi.fn().mockResolvedValue(undefined),
@@ -66,12 +60,8 @@ vi.mock('execa', () => ({
   execa: vi.fn().mockResolvedValue({ exitCode: 0, stdout: '', stderr: '' }),
 }));
 
-// ─── Imports ────────────────────────────────────────────────────────────────
-
 import request from 'supertest';
 import { createGuiApp } from '../../src/lib/gui-server/index.js';
-
-// ─── Shared config ──────────────────────────────────────────────────────────
 
 const MOCK_CONFIG = {
   _projectRoot: '/project',
@@ -88,8 +78,6 @@ const MOCK_CONFIG = {
 
 const VERSION = '0.0.0';
 const PORT = 7654;
-
-// ─── GET /api/ping ───────────────────────────────────────────────────────────
 
 describe('GET /api/ping', () => {
   let app;
@@ -108,8 +96,6 @@ describe('GET /api/ping', () => {
     expect(res.body.ok).toBe(true);
   });
 });
-
-// ─── GET /api/packages ───────────────────────────────────────────────────────
 
 describe('GET /api/packages', () => {
   let app;
@@ -155,13 +141,10 @@ describe('GET /api/packages', () => {
     const a = createGuiApp(singlePkgConfig, VERSION, PORT);
     const res = await request(a).get('/api/packages');
     expect(res.status).toBe(200);
-    // Single-package projects get empty array (UI hides the picker)
     expect(res.body.packages).toHaveLength(0);
     await a.cleanup?.();
   });
 });
-
-// ─── GET /api/quality ────────────────────────────────────────────────────────
 
 describe('GET /api/quality', () => {
   let app;
@@ -180,8 +163,6 @@ describe('GET /api/quality', () => {
     expect(typeof res.body).toBe('object');
   });
 });
-
-// ─── GET /api/pull/groups ────────────────────────────────────────────────────
 
 describe('GET /api/pull/groups', () => {
   let app;
@@ -221,8 +202,6 @@ describe('GET /api/pull/groups', () => {
   });
 });
 
-// ─── GET /api/test/classes ───────────────────────────────────────────────────
-
 describe('GET /api/test/classes', () => {
   let app;
 
@@ -253,8 +232,6 @@ describe('GET /api/test/classes', () => {
     await a.cleanup?.();
   });
 });
-
-// ─── GET /api/orgs ────────────────────────────────────────────────────────────
 
 describe('GET /api/orgs', () => {
   let app;
@@ -291,8 +268,6 @@ describe('GET /api/orgs', () => {
   });
 });
 
-// ─── GET /api/changelog/content ──────────────────────────────────────────────
-
 describe('GET /api/changelog/content', () => {
   let app;
 
@@ -327,8 +302,6 @@ describe('GET /api/changelog/content', () => {
     expect(res.body.content).toContain('New stuff');
   });
 });
-
-// ─── GET /api/manifests/content ──────────────────────────────────────────────
 
 describe('GET /api/manifests/content', () => {
   let app;
@@ -366,12 +339,6 @@ describe('GET /api/manifests/content', () => {
     expect(res.body.xml).toContain('<Package');
   });
 
-  // Containment was correct — traversal already failed — but nothing scoped the
-  // read to manifestDir or to .xml, so this was a general file-read primitive
-  // over the whole project. Verified live returning `.env` and
-  // `.sfdt/config.json`, which `sfdt init` designates for local secrets. The
-  // only relPaths /api/manifests hands the GUI are .xml under manifestDir
-  // (flat or one subdir deep) or under logDir. (issue #21)
   it.each([
     ['dotenv at the root',   '.env'],
     ['the config file',      '.sfdt/config.json'],
@@ -380,23 +347,14 @@ describe('GET /api/manifests/content', () => {
     ['source outside both dirs', 'force-app/main/default/classes/Foo.cls'],
     ['an xml outside both dirs', 'package.xml'],
   ])('refuses %s even though it is inside the project', async (_label, rel) => {
-    // Deliberately no readFile mock queued: the route must refuse *before*
-    // reading, and a queued value would leak into the next test if it did not.
     const res = await request(app).get(`/api/manifests/content?path=${encodeURIComponent(rel)}`);
     expect(res.status).toBe(403);
     expect(res.body.xml).toBeUndefined();
   });
 
-  // Scoping by string alone left the primitive intact and merely renamed it:
-  // path.resolve does not follow symlinks and readFile does, so a committed
-  // `manifest/release/prod-package.xml -> ~/.npmrc` passed the extension check,
-  // the containment check and the under() check. The listing route's fs.stat
-  // follows links too, so it appeared as a normal manifest. (issue #23, M-2)
   it('refuses a manifest-shaped symlink pointing outside the project', async () => {
     const { default: fsMock } = await import('fs-extra');
-    fsMock.readFile.mockClear();   // this file's mocks persist across tests
-    // O_NOFOLLOW makes the kernel refuse at open time; Node surfaces that as
-    // ELOOP. Verified against a real symlink outside the suite.
+    fsMock.readFile.mockClear();
     const eloop = Object.assign(new Error('ELOOP'), { code: 'ELOOP' });
     fsMock.readFile.mockRejectedValueOnce(eloop);
 
@@ -418,8 +376,6 @@ describe('GET /api/manifests/content', () => {
   it('refuses when the resolved path escapes the permitted directories', async () => {
     const { default: fsMock } = await import('fs-extra');
     fsMock.readFile.mockClear();
-    // O_NOFOLLOW only refuses a symlinked *leaf*; a symlinked parent directory
-    // resolves normally, so containment is re-checked on the realpath.
     fsMock.realpath.mockResolvedValueOnce('/etc/passwd');
 
     const res = await request(app).get('/api/manifests/content?path=manifest/release/pkg.xml');
@@ -444,8 +400,6 @@ describe('GET /api/manifests/content', () => {
   });
 });
 
-// ─── GET /api/release/suggest-version ────────────────────────────────────────
-
 describe('GET /api/release/suggest-version', () => {
   let app;
 
@@ -465,7 +419,7 @@ describe('GET /api/release/suggest-version', () => {
 
   it('returns 0.1.0 when no manifests or git tags exist', async () => {
     const { default: fsMock } = await import('fs-extra');
-    fsMock.pathExists.mockResolvedValueOnce(false); // no manifestDir
+    fsMock.pathExists.mockResolvedValueOnce(false);
 
     const { execa: execaMock } = await import('execa');
     vi.mocked(execaMock).mockRejectedValueOnce(new Error('git not found'));
@@ -475,8 +429,6 @@ describe('GET /api/release/suggest-version', () => {
     expect(res.body.version).toBe('0.1.0');
   });
 });
-
-// ─── GET /api/ai/available ────────────────────────────────────────────────────
 
 describe('GET /api/ai/available', () => {
   let app;
@@ -494,7 +446,6 @@ describe('GET /api/ai/available', () => {
     expect(res.status).toBe(200);
     expect(typeof res.body.available).toBe('boolean');
     expect(typeof res.body.enabled).toBe('boolean');
-    // provider can be string or null
   });
 
   it('returns enabled: false when features.ai is false', async () => {
@@ -503,8 +454,6 @@ describe('GET /api/ai/available', () => {
     expect(res.body.enabled).toBe(false);
   });
 });
-
-// ─── POST /api/manifest/remove-component — valid path ────────────────────────
 
 describe('POST /api/manifest/remove-component — valid path', () => {
   let app;
@@ -541,8 +490,6 @@ describe('POST /api/manifest/remove-component — valid path', () => {
   });
 });
 
-// ─── GET /api/manifest/discover ──────────────────────────────────────────────
-
 describe('GET /api/manifest/discover', () => {
   let app;
 
@@ -576,8 +523,6 @@ describe('GET /api/manifest/discover', () => {
     expect(res.body.members).toHaveLength(0);
   });
 });
-
-// ─── POST /api/manifest/add-component ────────────────────────────────────────
 
 describe('POST /api/manifest/add-component', () => {
   let app;
@@ -619,10 +564,6 @@ describe('POST /api/manifest/add-component', () => {
   });
 });
 
-// ─── GET /api/deploy/history ─────────────────────────────────────────────────
-// (Already tested in gui-server-routes.test.js, but adding a positive case
-// with the new config.js mock which doesn't affect that route)
-
 describe('GET /api/deploy/history (config.js mock context)', () => {
   let app;
 
@@ -643,8 +584,6 @@ describe('GET /api/deploy/history (config.js mock context)', () => {
     expect(Array.isArray(res.body.history)).toBe(true);
   });
 });
-
-// ─── GET /api/compare/diff ───────────────────────────────────────────────────
 
 describe('GET /api/compare/diff', () => {
   let app;
@@ -670,8 +609,6 @@ describe('GET /api/compare/diff', () => {
   });
 
   it('returns 200 with empty xml when compare data is available (readJson returns {})', async () => {
-    // readCompare reads compare-latest.json via tryReadJson; default mock returns {}
-    // which is truthy, so the route proceeds and returns empty xml
     const res = await request(app).get('/api/compare/diff?type=ApexClass&member=MyClass');
     expect(res.status).toBe(200);
     expect(res.body).toHaveProperty('sourceXml');
@@ -686,8 +623,6 @@ describe('GET /api/compare/diff', () => {
     expect(res.status).toBe(404);
   });
 });
-
-// ─── POST /api/compare — target required ─────────────────────────────────────
 
 describe('POST /api/compare', () => {
   let app;
@@ -721,8 +656,6 @@ describe('POST /api/compare', () => {
   });
 });
 
-// ─── GET /api/compare/stream ──────────────────────────────────────────────────
-
 describe('GET /api/compare/stream', () => {
   let app;
   let csrf;
@@ -737,9 +670,6 @@ describe('GET /api/compare/stream', () => {
   });
 
   it('returns 200 SSE stream when compare data exists (readJson returns {})', async () => {
-    // readJson returns {} by default → data = {} (truthy) → SSE mode.
-    // The endpoint requires CSRF via ?csrf= because EventSource cannot
-    // set custom headers.
     const res = await request(app).get(`/api/compare/stream?csrf=${csrf}`);
     expect(res.status).toBe(200);
     expect(res.headers['content-type']).toMatch(/text\/event-stream/);
@@ -752,8 +682,6 @@ describe('GET /api/compare/stream', () => {
     expect(res.status).toBe(403);
   });
 });
-
-// ─── GET /api/manifest/detect-tests ──────────────────────────────────────────
 
 describe('GET /api/manifest/detect-tests', () => {
   let app;
@@ -800,8 +728,6 @@ describe('GET /api/manifest/detect-tests', () => {
   });
 });
 
-// ─── POST /api/review (SSE — AI not available) ───────────────────────────────
-
 describe('POST /api/review', () => {
   let app;
 
@@ -815,7 +741,6 @@ describe('POST /api/review', () => {
 
   it('returns SSE stream (text/event-stream) and ends with error event when AI unavailable', async () => {
     const { execa: execaMock } = await import('execa');
-    // Return empty diff so it short-circuits early; also mock ai.js via execa not being the issue
     vi.mocked(execaMock).mockResolvedValue({ exitCode: 0, stdout: '', stderr: '' });
 
     const res = await request(app).post('/api/review').send({ base: 'main' });
@@ -823,8 +748,6 @@ describe('POST /api/review', () => {
     expect(res.headers['content-type']).toMatch(/text\/event-stream/);
   });
 });
-
-// ─── POST /api/quality/fix-plan (SSE — AI check runs) ────────────────────────
 
 describe('POST /api/quality/fix-plan', () => {
   let app;
@@ -843,8 +766,6 @@ describe('POST /api/quality/fix-plan', () => {
     expect(res.headers['content-type']).toMatch(/text\/event-stream/);
   });
 });
-
-// ─── POST /api/ai/chat (SSE — validation) ────────────────────────────────────
 
 describe('POST /api/ai/chat', () => {
   let app;
@@ -879,8 +800,6 @@ describe('POST /api/ai/chat', () => {
   });
 });
 
-// ─── POST /api/explain (SSE — logPath path guard) ────────────────────────────
-
 describe('POST /api/explain', () => {
   let app;
 
@@ -901,8 +820,6 @@ describe('POST /api/explain', () => {
     expect(res.text).toContain('error');
   });
 });
-
-// ─── POST /api/compare/manifest (no conflict) ────────────────────────────────
 
 describe('POST /api/compare/manifest (no conflict)', () => {
   let app;
@@ -926,8 +843,6 @@ describe('POST /api/compare/manifest (no conflict)', () => {
   });
 });
 
-// ─── POST /api/manifest/build (git not available) ────────────────────────────
-
 describe('POST /api/manifest/build', () => {
   let app;
 
@@ -941,10 +856,9 @@ describe('POST /api/manifest/build', () => {
 
   it('returns 200 with xml on empty diff', async () => {
     const { execa: execaMock } = await import('execa');
-    // merge-base returns empty base ref
     vi.mocked(execaMock)
-      .mockResolvedValueOnce({ exitCode: 0, stdout: 'abc123', stderr: '' }) // merge-base
-      .mockResolvedValueOnce({ exitCode: 0, stdout: '', stderr: '' }); // git diff
+      .mockResolvedValueOnce({ exitCode: 0, stdout: 'abc123', stderr: '' })
+      .mockResolvedValueOnce({ exitCode: 0, stdout: '', stderr: '' });
 
     const res = await request(app)
       .post('/api/manifest/build')
@@ -954,8 +868,6 @@ describe('POST /api/manifest/build', () => {
     expect(typeof res.body.xml).toBe('string');
   });
 });
-
-// ─── POST /api/command/run ────────────────────────────────────────────────────
 
 describe('POST /api/command/run', () => {
   let app;
@@ -988,13 +900,10 @@ describe('POST /api/command/run', () => {
   });
 });
 
-// ─── POST /api/init ───────────────────────────────────────────────────────────
-
 describe('POST /api/init', () => {
   let app;
 
   beforeAll(() => {
-    // Use a config without a configDir to simulate uninitialized project
     const uninitConfig = { ...MOCK_CONFIG, _configDir: undefined };
     app = createGuiApp(uninitConfig, VERSION, PORT);
   });
@@ -1005,7 +914,7 @@ describe('POST /api/init', () => {
 
   it('returns 400 when projectName is empty', async () => {
     const { default: fsMock } = await import('fs-extra');
-    fsMock.pathExists.mockResolvedValueOnce(false); // configDir does not exist
+    fsMock.pathExists.mockResolvedValueOnce(false);
 
     const res = await request(app)
       .post('/api/init')

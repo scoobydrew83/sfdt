@@ -53,7 +53,6 @@ beforeEach(async () => {
   process.exitCode = undefined;
   deployed = null;
 
-  // The command commits with the process environment: give it the test identity.
   savedEnv = { ...process.env };
   Object.assign(process.env, gitEnv());
 
@@ -66,8 +65,6 @@ beforeEach(async () => {
   loadConfig.mockResolvedValue(config);
   fetchOrgInventory.mockResolvedValue(new Map([['CompactLayout', new Set(['Invoice__c.Summary'])]]));
 
-  // What a retrieve of the default types writes: a compact layout, a list
-  // view, a new field, and the one labels file with a changed and a new label.
   parallelRetrieve.mockImplementation(async () => {
     await repo.write(`${SRC}/objects/Invoice__c/compactLayouts/Summary.compactLayout-meta.xml`, meta('CompactLayout', '<fullName>Summary</fullName><label>Summary</label>'));
     await repo.write(`${SRC}/objects/Invoice__c/listViews/Open.listView-meta.xml`, meta('ListView', '<fullName>Open</fullName><label>Open</label>'));
@@ -76,7 +73,6 @@ beforeEach(async () => {
     return { retrieved: 4, total: 4, errors: [] };
   });
 
-  // The real delta preparation, without the org call that follows it.
   runSmartDeploy.mockImplementation(async (cfg, options) => {
     const prep = await prepareSmartDeploy({
       base: options.deltaBase,
@@ -115,7 +111,6 @@ describe('retrofit deploys its whole commit', () => {
     expect(typeBlock('CompactLayout')).toEqual(['Invoice__c.Summary']);
     expect(typeBlock('ListView')).toEqual(['Invoice__c.Open']);
     expect(typeBlock('CustomField')).toEqual(['Invoice__c.Total__c']);
-    // The individual labels that changed, not the whole labels file and not the untouched one.
     expect(typeBlock('CustomLabel')).toEqual(['Greeting', 'Thanks']);
     expect(typeBlock('CustomLabels')).toBeNull();
     expect(deployed.destructivePath).toBeNull();

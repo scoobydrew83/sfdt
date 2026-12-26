@@ -1,20 +1,3 @@
-// Client for @sfdt/flow-core/bridge-contract. Both transports return the
-// same SfdtResponse error shape — callers branch on response.code, not on
-// which transport was used.
-//   localhost → HTTP only
-//   auto      → localhost, then an installed native messaging host when
-//               `sfdt ui` is not running or does not accept this client
-//   native    → native messaging host only
-//
-// One exception to all three: a request that changes an org (deploy,
-// rollback) takes a single path, whatever the setting — see sendOrgBound.
-//
-// The native messaging host is deprecated: `sfdt ui` on localhost is the
-// supported bridge. Chrome offers `connectNative` only to a build with the
-// `nativeMessaging` permission, which the published extension does not have, so
-// there every setting means localhost only. A stored 'native' setting loads as
-// 'auto' (lib/settings.ts).
-
 import { expandFeatureAliases } from './feature-aliases.js';
 import type {
   SfdtRequest,
@@ -39,10 +22,7 @@ const RETRY_DELAY_MS = 300;
 /** Per-call timeout for bridge operations that run real sf CLI work. */
 export const LONG_RUNNING_TIMEOUT_MS = 60000;
 
-// Read-only request kinds per the bridge contract — safe to retry once on a
-// transport failure. Mutating kinds (deploy, rollback), cost-incurring kinds
-// (ai), and write-on-server kinds (telemetry.snapshot) are deliberately
-// excluded: a retry there could double-apply the operation.
+// GUARD(test: extension/test/sfdt-bridge.test.ts::does NOT retry a cost-incurring kind on transport failure): a repeated deploy or AI request runs twice
 const IDEMPOTENT_KINDS: ReadonlySet<string> = new Set([
   'ping',
   'version',
@@ -99,17 +79,12 @@ function offlineResponse(requestId: string, message: string): SfdtErrorResponse 
   return { ok: false, requestId, error: message, code: 'BRIDGE_OFFLINE' };
 }
 
-// Background-worker bridgePing handler wraps the raw bridge response in
-// `{ ok, body }` so transport errors stay distinguishable from bridge-level errors.
 interface BridgePingResponse {
   ok: boolean;
   body?: unknown;
   error?: string;
 }
 
-// Routes fetches that violate Chrome's Private Network Access policy through
-// the service worker, which isn't subject to PNA. Returns null when
-// chrome.runtime is unavailable (test environments).
 async function chromeRuntimeSendMessage<T>(message: unknown): Promise<T | null> {
   if (typeof chrome === 'undefined' || !chrome.runtime?.sendMessage) return null;
   return new Promise<T | null>((resolve) => {
@@ -193,8 +168,7 @@ export function createBridgeClient(options: BridgeOptions): BridgeClient {
   const sendMessageImpl =
     options.sendMessageImpl ?? ((message: unknown) => chromeRuntimeSendMessage<unknown>(message));
 
-  // send() short-circuits non-ping/version traffic when the bridge is on
-  // an incompatible major version; ping/version stay open for diagnostics.
+  // GUARD(test: extension/test/lib-guards.test.ts::still answers a ping when the versions do not match): diagnosis must work when the versions do not match
   let cachedNegotiation: ProtocolNegotiation | null = null;
 
   function categorizeFailure(response: SfdtErrorResponse): BridgeFailureCategory {
@@ -209,15 +183,14 @@ export function createBridgeClient(options: BridgeOptions): BridgeClient {
     }
   }
 
-  // Fire-and-forget: never awaited, never throws into the caller, and never
-  // fires for telemetry's own bridge traffic (recursion guard).
+  // GUARD(test: extension/test/sfdt-bridge.test.ts::never emits for telemetry.* kinds): sending telemetry would create telemetry
   function emitFailure(kind: string, category: BridgeFailureCategory): void {
     if (!options.onBridgeFailure) return;
     if (kind.startsWith('telemetry')) return;
     try {
       options.onBridgeFailure({ kind, category });
     } catch {
-      // The hook must never affect bridge call results.
+      // GUARD(test: extension/test/sfdt-bridge.test.ts::a throwing hook never affects the bridge call result): the hook must not change the result
     }
   }
 
@@ -265,7 +238,6 @@ export function createBridgeClient(options: BridgeOptions): BridgeClient {
     requestTimeoutMs: number = timeoutMs,
   ): Promise<SfdtResponse> {
     if (!connectNativeImpl) {
-      // Tests and non-extension surfaces lack chrome.runtime.connectNative.
       return offlineResponse(request.requestId, 'Native messaging host is not available in this context.');
     }
     return new Promise<SfdtResponse>((resolve) => {
@@ -285,7 +257,6 @@ export function createBridgeClient(options: BridgeOptions): BridgeClient {
         try {
           port.disconnect();
         } catch {
-          // ignore
         }
         resolve(
           offlineResponse(request.requestId, `Native host timed out after ${requestTimeoutMs}ms.`),
@@ -297,7 +268,6 @@ export function createBridgeClient(options: BridgeOptions): BridgeClient {
         try {
           port.disconnect();
         } catch {
-          // ignore
         }
         resolve(msg);
       });
@@ -337,12 +307,7 @@ export function createBridgeClient(options: BridgeOptions): BridgeClient {
       const probe = await sendOverNative({ requestId: 'discover', kind: 'ping' } as SfdtRequest);
       return probe.ok ? 'native' : 'unknown';
     }
-    // Auto-discovery: prefer "fastest SUCCESS wins" over "fastest response
-    // wins" so a localhost probe that fails fast (BRIDGE_OFFLINE) does not
-    // mask a healthy native host that needed a few more ms to respond.
-    // Promise.any resolves on the first fulfilment and rejects only when ALL
-    // inputs reject — reject within each probe when ok=false so unsuccessful
-    // probes don't count as the winner.
+    // GUARD(test: extension/test/sfdt-bridge.test.ts::the first SUCCESSFUL transport): a fast failure would hide a working transport
     const localProbe: Promise<Transport> = sendOverLocalhost({
       requestId: 'discover-local',
       kind: 'ping',
@@ -362,7 +327,6 @@ export function createBridgeClient(options: BridgeOptions): BridgeClient {
     try {
       return await Promise.any<Transport>([localProbe, nativeProbe, timeout]);
     } catch {
-      // All probes rejected — neither transport is reachable.
       return 'unknown';
     }
   }
@@ -374,39 +338,20 @@ export function createBridgeClient(options: BridgeOptions): BridgeClient {
     const local = await sendOverLocalhost(request, requestTimeoutMs);
     if (local.ok) return local;
     if (!connectNativeImpl) return local;
-    // Only when localhost did not serve this client: any other error is the
-    // answer of a reachable `sfdt ui` and must not be shadowed.
+    // GUARD(test: extension/test/sfdt-bridge.test.ts::surfaces a non-offline localhost error instead of shadowing it with native): an error of a running bridge would be hidden
     const { code } = local as SfdtErrorResponse;
     const refused = code === 'BRIDGE_UNAUTHORIZED' || code === 'BRIDGE_FORBIDDEN';
     if (!refused && code && code !== 'BRIDGE_OFFLINE') return local;
     const native = await sendOverNative(request, requestTimeoutMs);
     if (refused && !native.ok) {
-      // Without an installed host, or for a kind it does not serve, pairing
-      // with `sfdt ui` is what the user has to fix.
+      // GUARD(test: extension/test/sfdt-bridge.test.ts::V18: with no native host answering, a missing token is still reported as such): the user has to pair, not to install a host
       const nativeCode = (native as SfdtErrorResponse).code;
       if (nativeCode === 'BRIDGE_OFFLINE' || nativeCode === 'NOT_IMPLEMENTED') return local;
     }
     return native;
   }
 
-  // A deploy or rollback changes an org. The bridge acts on its own target org
-  // and, from protocol 1.5 on, refuses when that is not the org the request
-  // names in `orgId`. An older bridge ignores the field and acts anyway, so the
-  // request must never reach one. The only thing that can say which bridge
-  // will receive it is that bridge:
-  //
-  //   1. Localhost only. The native host does not run these kinds, and with
-  //      the transport set to "native" nothing is sent at all.
-  //   2. A ping to the very URL the request goes to, with the same token,
-  //      immediately before it. Its answer decides. Nothing else does: not the
-  //      service worker's ping (getServerInfo — another route, which falls
-  //      back to the native host), not discover(), not an earlier request.
-  //      The version is read for every request and never kept, so restarting
-  //      an older `sfdt ui` is noticed on the next click.
-  //   3. One attempt: no retry, no second transport.
-  //
-  // What this cannot close: the bridge being replaced by an older one between
-  // the ping and the request, two HTTP requests apart.
+  // GUARD(test: extension/test/bridge-org-transport.test.ts::a deploy sent for the browser org never): an old bridge would change another org unchecked
   async function sendOrgBound(
     request: SfdtRequest,
     requestTimeoutMs: number,
@@ -438,15 +383,13 @@ export function createBridgeClient(options: BridgeOptions): BridgeClient {
       };
     }
 
-    // A ping answers at once; it never gets the long timeout of the request it
-    // precedes, and a caller's shorter timeout bounds it too.
+    // GUARD(test: extension/test/lib-guards.test.ts::does not wait the long time of a deploy for the ping before it): a dead bridge would block for the time of a deploy
     const ping = await sendOverLocalhost(
       { requestId: makeRequestId(), kind: 'ping' } as SfdtRequest,
       Math.min(timeoutMs, requestTimeoutMs),
     );
     if (!ping.ok) {
-      // Offline, wrong token, wrong origin: the bridge's own answer, under
-      // this request's id. No native fallback, in auto either.
+      // GUARD(test: extension/test/sfdt-bridge.test.ts::a per-call timeoutMs also bounds the ping that precedes a deploy): the caller could not match the answer
       return { response: { ...(ping as SfdtErrorResponse), requestId: request.requestId } };
     }
     const { protocolVersion } = getBridgeData<PingResponseData>(ping);
@@ -475,8 +418,6 @@ export function createBridgeClient(options: BridgeOptions): BridgeClient {
     request: SfdtRequest,
     callOptions?: BridgeCallOptions,
   ): Promise<SfdtResponse> {
-    // Major protocol mismatch → refuse non-diagnostic traffic. A remembered
-    // negotiation only ever refuses; it never lets a request through.
     if (
       cachedNegotiation &&
       !cachedNegotiation.ok &&
@@ -499,8 +440,7 @@ export function createBridgeClient(options: BridgeOptions): BridgeClient {
       return response;
     }
     const final = await sendWithRetry(request, requestTimeoutMs);
-    // One failure event per logical send(), emitted after the retry (if any)
-    // resolved — never one per attempt.
+    // GUARD(test: extension/test/sfdt-bridge.test.ts::emits ONE offline event per logical call even when the idempotent retry also): one failed call would count twice
     if (!final.ok) emitFailure(request.kind, categorizeFailure(final as SfdtErrorResponse));
     return final;
   }
@@ -511,8 +451,7 @@ export function createBridgeClient(options: BridgeOptions): BridgeClient {
   ): Promise<SfdtResponse> {
     const first = await sendOnce(request, requestTimeoutMs);
     if (first.ok) return first;
-    // One retry, idempotent kinds only, and only for transport-level failures
-    // (timeout / network) — BRIDGE_UNAUTHORIZED etc. won't fix themselves.
+    // GUARD(test: extension/test/lib-guards.test.ts::sends a refused request only once): a retry does not fix a wrong token
     if (!IDEMPOTENT_KINDS.has(request.kind)) return first;
     if ((first as SfdtErrorResponse).code !== 'BRIDGE_OFFLINE') return first;
     await sleep(RETRY_DELAY_MS);
@@ -533,10 +472,7 @@ export function createBridgeClient(options: BridgeOptions): BridgeClient {
     transport: 'localhost' | 'native';
     disabledFeatures: readonly string[];
   } | null> {
-    // Route through the service worker — Chrome's PNA blocks
-    // HTTPS-content-script → http://127.0.0.1 without server-side preflight;
-    // the worker isn't subject to PNA. /api/bridge/ping is also unauthenticated
-    // by design so the kill-switch works without a token.
+    // GUARD(test: extension/test/sfdt-bridge.test.ts::returns the full ping payload): Chrome blocks this request from a Salesforce page
     try {
       const response = (await sendMessageImpl({
         action: 'bridgePing',
@@ -557,7 +493,6 @@ export function createBridgeClient(options: BridgeOptions): BridgeClient {
         }
       }
     } catch {
-      // fall through to native or null
     }
     if (!connectNativeImpl) {
       emitFailure('ping', 'offline');

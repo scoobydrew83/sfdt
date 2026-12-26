@@ -17,10 +17,6 @@ describe('createCli', () => {
     const program = createCli();
     const commandNames = program.commands.map((cmd) => cmd.name());
 
-    // Exact-set (not toContain) so both drift directions fail: a new command file
-    // left unwired in src/cli.js, or a command silently dropped. `help` is
-    // Commander's built-in (addHelpCommand) and is materialized lazily, so it
-    // does not appear in program.commands here — it's intentionally not listed.
     const expected = [
       'init',
       'deploy',
@@ -97,5 +93,21 @@ describe('createCli', () => {
 
     spy.mockRestore();
     expect(lines.some((l) => /sfdt v\d+\.\d+\.\d+/.test(l))).toBe(true);
+  });
+});
+
+describe('cli guards', () => {
+  it('prints no banner above --help when stdout is not a terminal', () => {
+    const isTTY = process.stdout.isTTY;
+    process.stdout.isTTY = false;
+    try {
+      const program = createCli();
+      let out = '';
+      program.configureOutput({ writeOut: (s) => { out += s; } });
+      program.outputHelp();
+      expect(out).toMatch(/^Usage: sfdt/);
+    } finally {
+      process.stdout.isTTY = isTTY;
+    }
   });
 });

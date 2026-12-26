@@ -3,11 +3,6 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
-// Thin-wrap checks for the bundled agent skills (Salesforce currency audit, item X7).
-// Each skill keeps its name, its routing to sfdt commands and a short raw-`sf`
-// fallback; generic Salesforce guidance that Salesforce's own skills now cover is cut
-// to that fallback and points to Salesforce's skills. These read the REAL files.
-
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 const lines = (text) => text.split('\n');
@@ -30,7 +25,6 @@ describe('sf-deploy skill (thin-wrap)', () => {
     expect(text).toContain('/plugin install salesforce-development@claude-plugins-official');
     const fallback = section(text, 'Raw `sf` fallback');
     expect(fallback, 'a "Raw `sf` fallback" section').not.toBe('');
-    // The generic recipe catalog is gone: one compact block, not one heading per recipe.
     expect(text).not.toMatch(/^### Retrieve specific metadata types/m);
     expect(text).not.toMatch(/^### Deploy entire project/m);
     expect((text.match(/^```bash$/gm) ?? []).length).toBeLessThanOrEqual(3);
@@ -128,7 +122,6 @@ describe('sf-org-audit skill', () => {
     for (const id of [...auditChecks, ...monitorChecks]) {
       expect(fast, `fast path names "${id}"`).toContain(`\`${id}\``);
     }
-    // The backup is described, but it is not one of the commands the audit runs.
     const prose = fast.replace(/\s+/g, ' ');
     expect(prose).toContain('`sfdt monitor backup --org <alias>` retrieves the metadata the org lists');
     expect(prose).toContain('It is not one of the checks of this audit: run it when the user wants a copy.');
@@ -161,7 +154,6 @@ describe('sf-data and sf-scratch-org skills (thin-wrap)', () => {
     expect(data).toMatch(/^sf data export bulk .*--output-file \S+.*--result-format csv/m);
     const snapshot = scratch.split('\n').find((l) => /^sf org create scratch .*--snapshot /.test(l));
     expect(snapshot, 'a `sf org create scratch --snapshot` recipe').toBeDefined();
-    // Not confirmed GA: offered as optional, never as the default path.
     expect(scratch).toMatch(/optional[^\n]*snapshot|snapshot[^\n]*optional/i);
     expect(data).toContain('--snapshot');
   });
@@ -171,7 +163,6 @@ describe('sf-data and sf-scratch-org skills (thin-wrap)', () => {
     for (const cmd of ['sfdt data list', 'sfdt data export', 'sfdt data import', 'sfdt data load']) {
       expect(data).toContain(cmd);
     }
-    // The sfdt routing comes before the raw fallback.
     expect(data.indexOf('sfdt data export')).toBeLessThan(data.indexOf('sf data query'));
   });
 
@@ -184,13 +175,11 @@ describe('sf-data and sf-scratch-org skills (thin-wrap)', () => {
     }
     expect(scratch).toContain('sfdt scratch create|delete|list');
     expect(scratch).toContain('sfdt scratch pool');
-    // The confirm-the-org wording stays for agents that have no hook.
     expect(data).toMatch(/Confirm the target org with the user first; on production, get explicit approval\./);
     expect(data).toContain('sf data delete bulk');
     expect(data).toContain('sf apex run');
     expect(scratch).toContain('sf org delete scratch --target-org dev-scratch --no-prompt');
     expect(scratch).toContain('sf org list limits --target-org <devHubAlias>');
-    // The generic recipe catalogs are cut down.
     expect(data).not.toMatch(/^### SOQL Date Literals/m);
     expect(scratch).not.toMatch(/^## User Management/m);
     expect(lines(data).length).toBeLessThan(130);
@@ -218,7 +207,6 @@ describe('sf-lwc and sf-apex-review skills (kept, with a pointer and a deprecati
       expect(first).toContain("Salesforce's");
       expect(text).toMatch(/deprecated and will be removed in a future release/);
     }
-    // Retirement is a later step: both still ship in the pack.
     expect(skillDirs).toEqual(expect.arrayContaining(['sf-lwc', 'sf-apex-review']));
   });
 

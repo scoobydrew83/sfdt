@@ -62,8 +62,7 @@ async function twins(build) {
   const other = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'sfdt-release-parity-js-')));
   cleanups.push(other);
   await fs.copy(repo.root, other);
-  // A copied index holds the original files' stat data; without a refresh git
-  // would call every file in the copy modified.
+  // GUARD(test: test/lib/release-manifest-parity.test.js::V06: a tagged release gives the same package.xml, destructiveChanges.xml): git would report every file of the copy as changed
   for (const root of [repo.root, other]) {
     spawnSync('git', ['update-index', '-q', '--refresh'], { cwd: root, env: gitEnv() });
   }
@@ -111,10 +110,6 @@ function runBash(cwd, { args = [], env = {}, stdin = '' } = {}) {
       ...env,
     },
   });
-  // The script clears its progress line on stdout (`\r\033[K`) right before
-  // the version, so the captured "version" starts with an escape sequence.
-  // The command used that raw value for the release-notes file name; the
-  // engine returns the plain version.
   const version = res.stdout.trim().split('\n').pop().replace(/\r?\u001b\[K/g, '');
   return { status: res.status, version, stderr: res.stderr };
 }
@@ -160,7 +155,6 @@ describe.skipIf(!bashOk)('release manifest: bash writer and JS engine', () => {
       repo.commit('work for 1.1.0');
     });
 
-    // The one question on this path: move [Unreleased]? 1 = yes.
     const bash = runBash(bashRoot, { args: ['1.1.0'], stdin: '1\n' });
     expect(bash.status, bash.stderr).toBe(0);
     const expected = await outputs(bashRoot);
@@ -182,13 +176,12 @@ describe.skipIf(!bashOk)('release manifest: bash writer and JS engine', () => {
     ]);
     expect(actual).toEqual(expected);
 
-    // And the content is what a release of these changes should hold.
     expect(actual['manifest/release/rl-1.1.0-destructiveChanges.xml']).toContain('<members>Legacy</members>');
     expect(actual['manifest/release/rl-1.1.0-package.xml']).toContain('<members>Invoice__c.Total__c</members>');
     expect(actual['manifest/release/rl-1.1.0-README.md']).toContain('**Baseline:** v1.0.0');
     expect(actual['CHANGELOG.md']).toContain(`## [Unreleased]\n\n## [1.1.0] - `);
     expect(result.changelog.status).toBe('moved');
-  }, 30_000); // real bash and git, twice: over the 5 s default on a busy machine
+  }, 30_000);
 
   it('V06: declining the changelog move leaves the changelog alone in both', async () => {
     const { bashRoot, jsRoot } = await twins(async (repo) => {
@@ -200,7 +193,6 @@ describe.skipIf(!bashOk)('release manifest: bash writer and JS engine', () => {
       repo.commit('work');
     });
 
-    // 2 = "No - I'll update manually", then n to the follow-up offer of an AI update.
     const bash = runBash(bashRoot, { args: ['1.1.0'], stdin: '2\nn' });
     expect(bash.status, bash.stderr).toBe(0);
     const expected = await outputs(bashRoot);
@@ -225,7 +217,6 @@ describe.skipIf(!bashOk)('release manifest: bash writer and JS engine', () => {
       await writeChanges(repo);
       repo.commit('work');
     });
-    // An empty line accepts the suggestion.
     const bashA = runBash(fromManifests.bashRoot, { stdin: '\n' });
     expect(bashA.status, bashA.stderr).toBe(0);
     expect(bashA.version).toBe('1.10.1');
@@ -243,7 +234,6 @@ describe.skipIf(!bashOk)('release manifest: bash writer and JS engine', () => {
     expect(bashB.version).toBe('0.10.4');
     expect(await detectNextVersion({ cwd: fromTags.jsRoot, manifestDir: 'manifest/release' })).toBe(bashB.version);
 
-    // The engine asks with that suggestion and takes an empty answer as "yes".
     let asked;
     const result = await generateReleaseManifest(jsConfig(fromTags.jsRoot), {
       prompts: { askVersion: async (ctx) => { asked = ctx; return ''; } },
@@ -287,7 +277,6 @@ describe.skipIf(!bashOk)('release manifest: bash writer and JS engine', () => {
       repo.git('tag', 'v1.0.0');
       await writeChanges(repo);
       repo.commit('work');
-      // A tracked file with an uncommitted edit.
       await writeApexClass(repo, SRC, 'Alpha', 'public class Alpha { /* uncommitted */ }');
     };
 
@@ -328,7 +317,6 @@ describe.skipIf(!bashOk)('release manifest: bash writer and JS engine', () => {
       return { mainHead, midway };
     };
 
-    // 1 = divergence from main: only the branch's own classes.
     const a = await twins(build);
     const bashA = runBash(a.bashRoot, { args: ['1.1.0'], stdin: '1\n' });
     expect(bashA.status, bashA.stderr).toBe(0);
@@ -343,7 +331,6 @@ describe.skipIf(!bashOk)('release manifest: bash writer and JS engine', () => {
     expect(readmeOf(expectedA)).toContain(`**Baseline:** ${a.mainHead}`);
     expect(readmeOf(expectedA)).toContain('- **ApexClass**: Feature,Midway');
 
-    // 2 = the previous tag: main's class is in too.
     const b = await twins(build);
     const bashB = runBash(b.bashRoot, { args: ['1.1.0'], stdin: '2\n' });
     expect(bashB.status, bashB.stderr).toBe(0);
@@ -356,7 +343,6 @@ describe.skipIf(!bashOk)('release manifest: bash writer and JS engine', () => {
     expect(await outputs(b.jsRoot)).toEqual(expectedB);
     expect(readmeOf(expectedB)).toContain('- **ApexClass**: Feature,MainOnly,Midway');
 
-    // 3 = a named commit.
     const c = await twins(build);
     const bashC = runBash(c.bashRoot, { args: ['1.1.0'], stdin: `3\n${c.midway}\n` });
     expect(bashC.status, bashC.stderr).toBe(0);
@@ -379,7 +365,6 @@ describe.skipIf(!bashOk)('release manifest: bash writer and JS engine', () => {
       repo.commit('work');
     };
 
-    // 2 = main branch.
     const a = await twins(build);
     const bashA = runBash(a.bashRoot, { args: ['0.1.0'], stdin: '2\n' });
     expect(bashA.status, bashA.stderr).toBe(0);
@@ -392,7 +377,6 @@ describe.skipIf(!bashOk)('release manifest: bash writer and JS engine', () => {
     expect(await outputs(a.jsRoot)).toEqual(expectedA);
     expect(readmeOf(expectedA)).toContain('**Baseline:** main');
 
-    // 4 = include all of the source path.
     const b = await twins(build);
     const bashB = runBash(b.bashRoot, { args: ['0.1.0'], stdin: '4\n' });
     expect(bashB.status, bashB.stderr).toBe(0);
@@ -458,9 +442,6 @@ describe.skipIf(!bashOk)('release manifest: bash writer and JS engine', () => {
       expect(actual['manifest/release/rl-2.0.0-billing-package.xml']).toBe(expected['manifest/release/rl-2.0.0-billing-package.xml']);
       expect(actual['manifest/release/rl-2.0.0-billing-package.xml']).not.toContain('Beta');
 
-      // Deliberate difference: the script's README tells the reader to deploy
-      // manifest/release/rl-2.0.0-package.xml, a file this release never wrote.
-      // The port names the files it wrote; nothing else in the README differs.
       const readme = actual['manifest/release/rl-2.0.0-README.md'];
       expect(expected['manifest/release/rl-2.0.0-README.md']).toContain('--manifest manifest/release/rl-2.0.0-package.xml');
       expect(readme).toContain('--manifest manifest/release/rl-2.0.0-billing-package.xml');
@@ -485,7 +466,6 @@ describe.skipIf(!bashOk)('release manifest: bash writer and JS engine', () => {
       ]);
       expect(Object.keys(actualOne)).toEqual(Object.keys(expectedOne));
       for (const f of Object.keys(actualOne).filter((k) => k.endsWith('.xml'))) expect(actualOne[f], f).toBe(expectedOne[f]);
-      // Same deliberate difference as above: the README names the directory the files are in.
       expect(actualOne['manifest/release/core/rl-2.0.0-README.md'].replaceAll('manifest/release/core/rl-', 'manifest/release/rl-'))
         .toBe(expectedOne['manifest/release/core/rl-2.0.0-README.md']);
 
@@ -511,7 +491,6 @@ describe.skipIf(!bashOk)('release manifest: bash writer and JS engine', () => {
       repo.commit('work');
     });
 
-    // The script: one keypress and the release is written without the file.
     const bash = runBash(bashRoot, { args: ['1.1.0'], stdin: 'y' });
     expect(bash.status, bash.stderr).toBe(0);
     expect(bash.stderr).toContain('1 unknown file types detected');
@@ -519,7 +498,6 @@ describe.skipIf(!bashOk)('release manifest: bash writer and JS engine', () => {
     expect(shipped['manifest/release/rl-1.1.0-package.xml']).toContain('<members>Beta</members>');
     expect(JSON.stringify(shipped)).not.toContain('design');
 
-    // The engine: no question exists to answer.
     const asked = [];
     const prompts = new Proxy({}, { get: (_, name) => async () => { asked.push(name); return true; } });
     const failure = await generateReleaseManifest(jsConfig(jsRoot), { version: '1.1.0', prompts }).catch((e) => e);

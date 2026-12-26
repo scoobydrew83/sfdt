@@ -244,7 +244,6 @@ describe('runExtensionDoctor', () => {
 describe('sfdt doctor command wiring', () => {
   it('--json emits a structured result with ok/results', async () => {
     const writeSpy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
-    // Stub fetch so the bridge check doesn't actually try to hit localhost
     const originalFetch = globalThis.fetch;
     globalThis.fetch = mockFetchOk({
       ok: true,
@@ -339,7 +338,6 @@ describe('sfdt doctor command wiring', () => {
       globalThis.fetch = originalFetch;
     }
     const out = logSpy.mock.calls.map((c) => String(c[0])).join('\n');
-    // The extension checks run by default; no apologetic "defaulting" preamble.
     expect(out).toContain('Extension stack diagnostic');
     expect(out).not.toContain('defaulting to --extension');
     logSpy.mockRestore();
@@ -361,8 +359,6 @@ describe('sfdt doctor command wiring', () => {
   });
 
   it('runs both groups by default and tags results with their group', async () => {
-    // emitJson writes via process.stdout.write (see output.js), not console.log —
-    // spy on stdout to match every other --json test in this file.
     const writeSpy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
     const originalFetch = globalThis.fetch;
     globalThis.fetch = mockFetchOk({ ok: true, data: { serverVersion: 'X', protocolVersion: 'Y' } });

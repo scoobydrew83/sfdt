@@ -40,7 +40,6 @@ describe('pr comment', () => {
       summary: { ok: 0, warn: 1, fail: 0, error: 0 },
     });
     await run(['comment', '--type', 'monitor', '--host', 'github', '--json']);
-    // Snapshot comments are sticky (U057): one comment per type, updated per run.
     expect(upsertPrComment).toHaveBeenCalled();
     const [body, opts] = upsertPrComment.mock.calls[0];
     expect(body).toContain('Monitor report');

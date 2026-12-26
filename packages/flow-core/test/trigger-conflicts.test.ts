@@ -356,7 +356,6 @@ describe('flow-core/trigger-conflicts: trigger order', () => {
     const group = onlyGroup([withOrder, ordered('Mine', 10, 'Update')]);
     expect(group.triggerEvent).toBe('Update');
     expect(group.flows.map((f) => f.triggerOrder)).toEqual([10, 30]);
-    // The view does not carry entry criteria, which is not the same as having none.
     expect(group.flows[1]!.entryCriteriaRead).toBe(false);
   });
 
@@ -493,7 +492,6 @@ describe('flow-core/trigger-conflicts: trigger order', () => {
       candidates: [],
       unplaced: ['ns__M'],
     });
-    // A before-delete flow has one possible event.
     const deletes = rows.map((r) => ({ ...r, TriggerType: 'RecordBeforeDelete', RecordTriggerType: null }));
     const { candidates } = placeUnreadFlows([{ flowId: 'ns__M', activeVersionId: null }], deletes);
     expect(candidates[0]!.metadata.start!.recordTriggerType).toBe('Delete');

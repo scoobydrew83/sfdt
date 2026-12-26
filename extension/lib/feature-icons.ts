@@ -1,8 +1,3 @@
-// Single source of truth for feature display metadata (icon + label), shared by
-// the content-script side button (entrypoints/content.ts) and the standalone
-// Workspace shell (entrypoints/app/main.ts). Keeping it here avoids the two
-// surfaces drifting apart as features are added.
-
 export interface FeatureIcon {
   icon: string;
   label: string;
@@ -38,7 +33,6 @@ export const FEATURE_ICONS: Record<string, FeatureIcon> = {
   'soap-explore': { icon: '💬', label: 'SOAP API Explorer' },
   'event-monitor': { icon: '📡', label: 'Event Streaming Monitor' },
   'export-for-prompt': { icon: '📋', label: 'Copy Schema for Prompt' },
-  // Workspace-first tools (also surfaced on Salesforce pages where useful).
   'apex-anonymous': { icon: '⚡', label: 'Execute Anonymous Apex' },
   'debug-log-viewer': { icon: '🪵', label: 'Debug Logs' },
   'trace-flags': { icon: '⚑', label: 'Trace Flags' },
@@ -47,7 +41,6 @@ export const FEATURE_ICONS: Record<string, FeatureIcon> = {
   'apex-coverage': { icon: '📈', label: 'Apex Coverage' },
   'dependency-explorer': { icon: '🔗', label: 'Dependency Explorer' },
   'apex-test-runner': { icon: '🧪', label: 'Apex Test Runner' },
-  // Bridge-backed tools (need `sfdt ui` running, like flow-deploy).
   'flow-quality': { icon: '✅', label: 'Flow Quality Scan' },
   'quality-results': { icon: '🧹', label: 'Quality Results' },
   'drift-check': { icon: '🌊', label: 'Drift Check' },
@@ -55,15 +48,7 @@ export const FEATURE_ICONS: Record<string, FeatureIcon> = {
   'org-compare': { icon: '🔀', label: 'Org Compare' },
 };
 
-// Curated order of tools shown in the Workspace sidebar. The Workspace gives
-// features a synthetic win that reports SETUP_OTHER, so getAvailableFeatures()
-// would surface every Setup tool indiscriminately — this allowlist keeps the
-// sidebar intentional. SOQL-first, then the new Workspace tools, then the rest.
-// NOT here: 'inspect-record'. It is reached in the Workspace from a SOQL result
-// row's Id menu — you inspect a record you just found, you do not open an empty
-// inspector and go looking for one. The popup keeps it, because there the
-// starting point IS a record: the tab you are on. Membership in this list is a
-// curation call about how a tool is REACHED, not whether it works.
+// GUARD(test: extension/test/feature-icons.test.ts::leads with the SOQL runner): an empty inspector is no use in the sidebar
 export const WORKSPACE_TOOLS: readonly string[] = [
   'soql-runner',
   'saved-soql',

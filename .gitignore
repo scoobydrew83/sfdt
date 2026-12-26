@@ -12,6 +12,7 @@ gui/dist/
 
 # Coverage
 coverage/
+.comment-audit/
 
 # OS files
 .DS_Store
@@ -20,6 +21,10 @@ Thumbs.db
 # Logs
 *.log
 npm-debug.log*
+
+# Comment audit: only the baseline is shared
+.comment-audit/*
+!.comment-audit/baseline.json
 
 # Editor files
 .idea/

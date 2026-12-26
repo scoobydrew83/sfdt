@@ -1,9 +1,3 @@
-// ui/confirm-dialog.ts is the UNION of two hand-rolled dialogs: one trapped
-// focus, wired Esc and restored focus; the other had a type-to-confirm gate and
-// none of the a11y. Every user was getting whichever version their feature
-// happened to have. These tests pin both halves, plus the rule that matters most
-// for a destructive dialog — no path may resolve `true` by accident.
-
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { confirmDialog } from '../ui/confirm-dialog.js';
 import { setContentRoot } from '../ui/content-root.js';
@@ -56,15 +50,12 @@ describe('confirmDialog() — the two answers', () => {
 
 describe('confirmDialog() — Escape', () => {
   it('cancels, and can never confirm', async () => {
-    // A destructive dialog must not be dismissible into the destructive branch.
     const answer = confirmDialog(OPTS);
     pressEscape();
     await expect(answer).resolves.toBe(false);
   });
 
   it('answers only the TOPMOST dialog', async () => {
-    // Same rule as presentAsModal. Two confirms must never both answer one
-    // Escape — the one underneath is still a question the user hasn't seen.
     const first = confirmDialog({ ...OPTS, title: 'First' });
     const second = confirmDialog({ ...OPTS, title: 'Second' });
     expect(overlays()).toHaveLength(2);
@@ -79,12 +70,9 @@ describe('confirmDialog() — Escape', () => {
   });
 
   it('removes its document listener on close', async () => {
-    // Otherwise every dialog ever opened leaks one across SPA navigations —
-    // the same defect ui/menu.ts was written to fix for menus.
     const answer = confirmDialog(OPTS);
     findButton('Cancel').click();
     await answer;
-    // A second Escape with no dialog open must reach nothing.
     expect(() => pressEscape()).not.toThrow();
     expect(overlays()).toHaveLength(0);
   });
@@ -92,8 +80,6 @@ describe('confirmDialog() — Escape', () => {
 
 describe('confirmDialog() — focus', () => {
   it('opens with focus on the SAFE control', async () => {
-    // A stray Enter arriving right after the dialog opens must not delete
-    // anything.
     const answer = confirmDialog(OPTS);
     expect((document.activeElement as HTMLElement).textContent).toBe('Cancel');
     findButton('Cancel').click();
@@ -113,12 +99,8 @@ describe('confirmDialog() — focus', () => {
   });
 
   it('consumes the Escape it handles, so the modal underneath does not also close', async () => {
-    // present-view.ts listens for Escape on the document too and only defers to
-    // other `.sfdt-view-overlay`s — it cannot see this dialog stacked over it.
-    // Before this, one Escape closed the confirm AND the view behind it, taking
-    // the user's unsaved input with it.
     const behind = vi.fn();
-    document.addEventListener('keydown', behind); // bubble phase, like present-view
+    document.addEventListener('keydown', behind);
 
     const answer = confirmDialog(OPTS);
     pressEscape();
@@ -128,20 +110,13 @@ describe('confirmDialog() — focus', () => {
     document.removeEventListener('keydown', behind);
   });
 
-  // The caller contract in confirm-dialog.ts's doc comment, pinned. A disabled
-  // element cannot take focus, so a caller that disables its trigger BEFORE
-  // opening the dialog silently strands the keyboard user on <body> — and no
-  // change inside confirmDialog can rescue it, because `.focus()` on a disabled
-  // element is a specified no-op. These two cases exist so the next caller
-  // learns that from a red test instead of a code review; C-P4-2 shipped the
-  // bug in review round 1 precisely because nothing asserted it.
   it('cannot restore focus to a trigger the caller disabled — the documented failure mode', async () => {
     const opener = document.createElement('button');
     opener.textContent = 'Delete rows';
     document.body.appendChild(opener);
     opener.focus();
 
-    opener.disabled = true; // what a caller must NOT do
+    opener.disabled = true;
     const answer = confirmDialog(OPTS);
     findButton('Cancel').click();
     await answer;
@@ -151,9 +126,6 @@ describe('confirmDialog() — focus', () => {
   });
 
   it('restores focus to a trigger that is still enabled while the dialog is up', async () => {
-    // The correct call-site shape: leave the trigger enabled across the dialog
-    // (the modal scrim and focus trap already make it unreachable) and disable
-    // it only once the destructive phase actually begins.
     const opener = document.createElement('button');
     opener.textContent = 'Delete rows';
     document.body.appendChild(opener);
@@ -162,7 +134,7 @@ describe('confirmDialog() — focus', () => {
     const answer = confirmDialog(OPTS);
     findButton('Cancel').click();
     await answer;
-    opener.disabled = true; // disabling AFTER the restore is harmless
+    opener.disabled = true;
 
     expect(document.activeElement).toBe(opener);
   });
@@ -205,8 +177,6 @@ describe('confirmDialog() — type-to-confirm', () => {
   const TYPED = { ...OPTS, confirmLabel: 'Delete forever', requireTyped: 'DELETE' };
 
   it('starts with Confirm disabled', async () => {
-    // For an action that can neither be undone nor scoped down, a click is too
-    // cheap.
     const answer = confirmDialog(TYPED);
     expect(findButton('Delete forever').disabled).toBe(true);
     findButton('Cancel').click();
@@ -233,7 +203,6 @@ describe('confirmDialog() — type-to-confirm', () => {
   it('ignores a click on the still-disabled Confirm', async () => {
     const answer = confirmDialog(TYPED);
     findButton('Delete forever').click();
-    // Nothing resolved; the dialog is still up.
     expect(overlays()).toHaveLength(1);
     findButton('Cancel').click();
     await expect(answer).resolves.toBe(false);

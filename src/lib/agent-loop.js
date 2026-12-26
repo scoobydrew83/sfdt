@@ -68,8 +68,6 @@ export async function runFixLoop({ failureOutput, config, projectRoot, org, vali
   let lastOutput = failureOutput;
   const started = Date.now();
 
-  // Persist the loop outcome to run-history so agent-fix runs can be trended,
-  // not discarded by the caller. Best-effort (recordRun never throws).
   const finish = async (outcome) => {
     const logDir = config?.logDir ?? (projectRoot ? path.join(projectRoot, 'logs') : null);
     const base = {
@@ -78,12 +76,7 @@ export async function runFixLoop({ failureOutput, config, projectRoot, org, vali
       summary: { turns: outcome.turns.length, ran: outcome.ran },
     };
     await recordRun(logDir, { ...base, org, durationMs: Date.now() - started });
-    // Mirror into the tracked JSONL so agent-fix rows reach the weekly improver
-    // in CI — the db above is gitignored and never leaves this machine. Only
-    // when SFDT_HARNESS_TELEMETRY names a path (the sfdt dev checkout); see
-    // harness-telemetry.js for why this is opt-in rather than automatic.
-    // `org` is deliberately not mirrored: that file is committed to a public
-    // repo, and the improver clusters by category, never by org.
+    // GUARD(test: test/lib/agent-loop.test.js::mirrors an agent-fix row to SFDT_HARNESS_TELEMETRY without leaking org): org names must never reach the public telemetry file
     mirrorTelemetry({ ...base, timestamp: new Date().toISOString() }, process.env.SFDT_HARNESS_TELEMETRY);
     return outcome;
   };

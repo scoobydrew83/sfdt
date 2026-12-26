@@ -32,9 +32,6 @@ const FIXTURES = path.join(ROOT, 'test', 'fixtures', 'sf-2.161.16');
 const hasJq = spawnSync('bash', ['-c', 'command -v jq'], { encoding: 'utf8' }).status === 0;
 const suite = hasJq ? describe : describe.skip;
 
-// Every call is logged with each argument in brackets, so an org name that holds a space
-// shows as one argument. A deploy or validation succeeds without output; anything else
-// but the test run is answered as "no such org".
 const FAKE_SF = `#!/bin/bash
 { for a in "$@"; do printf '[%s]' "$a"; done; echo; } >> "$SF_LOG"
 if [ "$1 $2 $3" = "apex run test" ]; then
@@ -97,12 +94,10 @@ suite('preflight: the org the Apex tests run in', () => {
       JSON.stringify({ defaultOrg: 'default-org', features: {}, deployment: { preflight: { enforceTests: true } } }),
     );
     fs.writeFileSync(path.join(dir, '.gitignore'), 'bin/\nhome/\nlogs/\nsf.log\n');
-    // A release manifest, for the runs that go on to the deploy script.
     fs.mkdirSync(path.join(dir, 'manifest', 'release'), { recursive: true });
     fs.writeFileSync(path.join(dir, 'manifest', 'release', 'rl-1.0.0-package.xml'), PACKAGE_XML);
     fs.writeFileSync(path.join(dir, 'CHANGELOG.md'), '# Changelog\n\n## [1.0.0]\n\n- First release.\n');
-    // The preflight checks the git state, so the project is a repository with nothing
-    // uncommitted. git runs in the temporary project and nowhere else.
+    // GUARD(adr: 0038): git must never commit in this repository or in a real project
     const real = fs.realpathSync(dir);
     if (!real.startsWith(fs.realpathSync(os.tmpdir()) + path.sep) || real.startsWith(ROOT)) {
       throw new Error(`refusing to run git outside a temporary project: ${real}`);
@@ -194,7 +189,6 @@ suite('preflight: the org the Apex tests run in', () => {
     });
 
     it('I130: a test run that sf refuses (an alias that is not signed in) names the org in the failure', () => {
-      // CAPTURED from the installed CLI with an alias that does not exist (no org contacted).
       const res = script({
         SFDT_DEFAULT_ORG: 'default-org',
         SFDT_TARGET_ORG: 'named-org',
@@ -208,7 +202,6 @@ suite('preflight: the org the Apex tests run in', () => {
   });
 
   describe('the CLI', () => {
-    // One failing test: the preflight is a NO-GO, so no run gets as far as deploying.
     const sfdt = (args, env = {}) => {
       const res = spawnSync(process.execPath, [SFDT, ...args], {
         cwd: dir,
@@ -241,7 +234,6 @@ suite('preflight: the org the Apex tests run in', () => {
     });
 
     it('I130: deploy --smart without --org tests the default org, the org it deploys to, whatever SFDT_TARGET_ORG says', () => {
-      // A smart deploy goes to --org or defaultOrg and does not read SFDT_TARGET_ORG.
       const res = sfdt(['deploy', '--smart'], { SFDT_TARGET_ORG: 'ambient-org' });
 
       expect(testedOrg()).toBe('default-org');
@@ -277,7 +269,6 @@ suite('preflight: the org the Apex tests run in', () => {
     it('I130: deploy --dry-run (not smart) shows the same SFDT_TARGET_ORG, or none, for the preflight and for the deploy script', () => {
       const res = sfdt(['deploy', '--org', 'named-org', '--dry-run']);
 
-      // Two scripts are shown, each with the SFDT_ variables sfdt sets for it.
       const [preflight, deploy] = res.text.split('[dry-run] Script :').slice(1);
       expect(preflight).toContain('ops/preflight.sh');
       expect(deploy).toContain('core/deployment-assistant.sh');
@@ -294,10 +285,6 @@ suite('preflight: the org the Apex tests run in', () => {
     });
   });
 
-  // The preflight follows the deploy. These runs pass the preflight and go on, so the log
-  // of `sf` calls holds both the test run and the deploy (or validation) that followed.
-  // They do not say which org a run should name: only that the run names one. A change to
-  // how `sfdt deploy` picks its org (for one, reading --org without --smart) moves both.
   describe('the CLI: the preflight tests the org the deploy that follows goes to', () => {
     const sfdt = (args, env = {}) => {
       const res = spawnSync(process.execPath, [SFDT, ...args], {

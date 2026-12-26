@@ -150,6 +150,25 @@ describe('probeSource', () => {
     expect(r.error).toContain('in WHERE');
   });
 
+  it('does not query again when no selected field is missing', async () => {
+    const queryFn = vi.fn(async (_org, soql) => {
+      if (soql.includes('WHERE')) throw new Error("INVALID_FIELD: No such column 'X' in WHERE");
+      return [];
+    });
+    await probeSource('dev', source('api-permission'), ctx, { queryFn });
+    expect(queryFn.mock.calls.filter(([, soql]) => soql.includes('WHERE'))).toHaveLength(1);
+  });
+
+  it('reports the source as unreadable when the WHERE clause uses the missing field', async () => {
+    const queryFn = vi.fn(async (_org, soql) => {
+      if (soql.includes('PermissionsApiEnabled')) throw new Error("INVALID_FIELD: No such column 'PermissionsApiEnabled'");
+      return [];
+    });
+    const r = await probeSource('dev', source('api-permission'), ctx, { queryFn });
+    expect(r).toMatchObject({ status: 'unreadable', fieldsMissing: ['PermissionsApiEnabled'], stats: null });
+    expect(r.fieldsReadable).toContain('IsOwnedByProfile');
+  });
+
   it('reads ApiTotalUsage columns from the first log that lists them', async () => {
     const queryFn = vi.fn().mockResolvedValue([
       { LogDate: '2026-11-03T00:00:00.000+0000', LogFileFieldNames: '' },

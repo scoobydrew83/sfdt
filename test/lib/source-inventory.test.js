@@ -1,6 +1,3 @@
-// The local inventory (which members does this source tree hold?) built from
-// the Salesforce metadata registry, checked against what the installed
-// Salesforce CLI itself writes for the same project.
 import { describe, it, expect } from 'vitest';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -11,8 +8,6 @@ import { renderPackageXml } from '../../src/lib/metadata-mapper.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PROJECT = path.resolve(HERE, '..', 'fixtures', 'registry-project');
-// Captured with: sf project generate manifest --source-dir force-app --json
-// (Salesforce CLI 2.161.16) in test/fixtures/registry-project.
 const SF_MANIFEST = path.resolve(HERE, '..', 'fixtures', 'sf-2.161.16', 'generate-manifest-registry-project.package.xml');
 
 function parsePackageXml(xml) {
@@ -116,13 +111,11 @@ describe('fetchLocalInventory', () => {
       defaultSourcePath: 'force-app/main/default',
     });
 
-    // None of these had a row in the old suffix table.
     expect([...inventory.get('CompactLayout')]).toEqual(['Invoice__c.Summary']);
     expect([...inventory.get('ListView')]).toEqual(['Invoice__c.All']);
     expect([...inventory.get('PermissionSetGroup')]).toEqual(['Finance']);
     expect([...inventory.get('StaticResource')]).toEqual(['charts']);
     expect([...inventory.get('CustomLabel')].sort()).toEqual(['Farewell', 'Greeting']);
-    // Named the way `sf org list metadata` names them, so both sides match.
     expect([...inventory.get('EmailTemplate')].sort()).toEqual(['Support', 'Support/Welcome']);
     expect([...inventory.get('BotVersion')]).toEqual(['Concierge.v1']);
   });

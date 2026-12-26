@@ -78,9 +78,6 @@ beforeEach(() => {
   loadConfig.mockResolvedValue(defaultConfig);
   fs.ensureDir.mockResolvedValue();
   fs.writeFile.mockResolvedValue();
-  // A git call a test does not queue an answer for: the file list of a ref is
-  // the one the stubbed diff implies, anything else (the content of a file at
-  // a ref) fails.
   execa.mockImplementation(gitAnswersFromStubbedDiff(execa));
 });
 
@@ -92,8 +89,8 @@ describe('manifest command', () => {
     ].join('\n');
 
     execa
-      .mockResolvedValueOnce({ exitCode: 0, stdout: 'abc1234' }) // merge-base
-      .mockResolvedValueOnce({ exitCode: 0, stdout: diffOutput }); // git diff
+      .mockResolvedValueOnce({ exitCode: 0, stdout: 'abc1234' })
+      .mockResolvedValueOnce({ exitCode: 0, stdout: diffOutput });
 
     await createProgram().parseAsync(['node', 'sfdt', 'manifest']);
 
@@ -111,7 +108,7 @@ describe('manifest command', () => {
     const { sourceApiVersion: _omit, ...noVersion } = defaultConfig;
     loadConfig.mockResolvedValue(noVersion);
     execa
-      .mockResolvedValueOnce({ exitCode: 0, stdout: 'abc1234' }) // merge-base
+      .mockResolvedValueOnce({ exitCode: 0, stdout: 'abc1234' })
       .mockResolvedValueOnce({ exitCode: 0, stdout: 'A\tforce-app/main/default/classes/Foo.cls' });
 
     await createProgram().parseAsync(['node', 'sfdt', 'manifest']);
@@ -123,8 +120,8 @@ describe('manifest command', () => {
 
   it('warns when no metadata changes detected', async () => {
     execa
-      .mockResolvedValueOnce({ exitCode: 0, stdout: 'abc1234' }) // merge-base
-      .mockResolvedValueOnce({ exitCode: 0, stdout: '' }); // empty diff
+      .mockResolvedValueOnce({ exitCode: 0, stdout: 'abc1234' })
+      .mockResolvedValueOnce({ exitCode: 0, stdout: '' });
 
     await createProgram().parseAsync(['node', 'sfdt', 'manifest']);
 
@@ -177,8 +174,6 @@ describe('manifest command', () => {
       'manifest/destructive.xml',
     ]);
 
-    // The additive manifest should be written too (even if empty),
-    // but the destructive one is what we test here.
     expect(fs.writeFile).toHaveBeenCalledWith(
       expect.stringContaining('destructive.xml'),
       expect.stringContaining('<name>ApexClass</name>'),
@@ -362,11 +357,9 @@ describe('manifest command', () => {
 
     await createProgram().parseAsync(['node', 'sfdt', 'manifest', '--package', 'marketing']);
 
-    // git diff should have been called with the package-specific path
     const diffCall = execa.mock.calls.find((c) => c[1]?.includes('--name-status'));
     expect(diffCall[1]).toContain('force-app/marketing/');
 
-    // output filename should include the package name
     expect(fs.writeFile).toHaveBeenCalledWith(
       expect.stringContaining('preview-package.xml'),
       expect.any(String),
@@ -413,7 +406,6 @@ describe('manifest command', () => {
 
     await createProgram().parseAsync(['node', 'sfdt', 'manifest', '--name', '3.0.0']);
 
-    // With subpath layout and pkgTarget=all, subdir should be 'all'
     expect(fs.writeFile).toHaveBeenCalledWith(
       expect.stringContaining(path.join('all', 'rl-3.0.0-package.xml')),
       expect.any(String),
@@ -457,7 +449,6 @@ describe('manifest command', () => {
     await createProgram().parseAsync(['node', 'sfdt', 'manifest']);
 
     const diffCall = execa.mock.calls.find((c) => c[1]?.includes('--name-status'));
-    // both package roots collapse to the single 'force-app/' prefix
     expect(diffCall[1]).toContain('force-app/');
     expect(fs.writeFile).toHaveBeenCalled();
   });
@@ -552,7 +543,6 @@ describe('manifest command', () => {
   });
 
   it('U011: a changed path the file list of its ref does not hold fails the command and writes nothing', async () => {
-    // What a quoted diff path used to look like next to an exact file list.
     execa.mockImplementation(async (cmd, args) => {
       if (args.includes('merge-base')) return { exitCode: 0, stdout: 'abc1234' };
       if (args.includes('diff')) {

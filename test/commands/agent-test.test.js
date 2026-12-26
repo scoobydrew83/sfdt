@@ -8,7 +8,8 @@ vi.mock('execa', () => ({ execa: vi.fn() }));
 vi.mock('../../src/lib/github-pr.js', () => ({ postPrComment: vi.fn() }));
 vi.mock('../../src/lib/notifier.js', () => ({ dispatch: vi.fn(), notificationsConfigured: vi.fn() }));
 vi.mock('../../src/lib/run-history.js', () => ({ recordRun: vi.fn() }));
-vi.mock('../../src/lib/output.js', () => ({
+vi.mock('../../src/lib/output.js', async (importOriginal) => ({
+  ...(await importOriginal()),
   print: { header: vi.fn(), success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
 }));
 
@@ -20,15 +21,6 @@ import { print } from '../../src/lib/output.js';
 import { recordRun } from '../../src/lib/run-history.js';
 import { registerAgentTestCommand } from '../../src/commands/agent-test.js';
 
-// Fixtures in test/fixtures/sf-2.161.16 (Salesforce CLI 2.161.16, plugin-agent 2.4.1):
-// - agent-test-run-no-org.json is CAPTURED from the installed CLI (`sf agent test run --json`
-//   with an alias that is not signed in; the stack trace is removed).
-// - The other agent-test-run-*.json files are TAKEN FROM THE SOURCE of the installed plugin
-//   (lib/commands/agent/test/run.js) and the result types of @salesforce/agents 2.6.0
-//   (lib/types.d.ts): with --wait the command returns { ...results, status: 'COMPLETED', runId },
-//   sets exit code 1 only for legacy test cases whose status is ERROR (an assertion FAILURE leaves
-//   it at 0), and returns { status: 'IN_PROGRESS', runId } with exit 0 when --wait runs out.
-//   No org was signed in to; ids and text are placeholders.
 const fixture = (name) =>
   readFileSync(new URL(`../fixtures/sf-2.161.16/${name}.json`, import.meta.url), 'utf8');
 
@@ -107,8 +99,6 @@ describe('agent-test command', () => {
   });
 
   it('U082: --threshold does not pass a run sf exited non-zero on, even when the pass rate clears the bar', async () => {
-    // 4/5 pass = 80% >= 80, but sf exits non-zero only when a test case could not run
-    // (it exits 0 when assertions fail), so the run is not a pass.
     const result = {
       result: {
         testCases: [
@@ -378,7 +368,6 @@ describe('agent-test gate options and output', () => {
     });
 
     it('G11: "Graded on N runs" counts only the runs that cast a vote', async () => {
-      // First run fails case 2, the re-run passes it, the second re-run errors with no result.
       execa
         .mockResolvedValueOnce({ stdout: studio, all: studio, exitCode: 0 })
         .mockResolvedValueOnce({ stdout: allPass, all: allPass, exitCode: 0 })
@@ -391,7 +380,6 @@ describe('agent-test gate options and output', () => {
       expect(body).toContain('Graded on 2 runs');
       expect(body).not.toContain('Graded on 3 runs');
       expect(body).toContain('1 run gave no readable result and cast no vote');
-      // The run history keeps both counts: runs started and runs that voted.
       expect(recordRun).toHaveBeenCalledWith(
         expect.any(String),
         expect.objectContaining({ type: 'agent-test', status: 'fail', summary: expect.objectContaining({ runs: 3, gradedRuns: 2, outcome: 'fail' }) }),
@@ -422,5 +410,27 @@ describe('agent-test gate options and output', () => {
       expect(execa).not.toHaveBeenCalled();
       expect(process.exitCode).toBe(1);
     });
+  });
+});
+
+describe('agent-test guards', () => {
+  it('rejects a bad --wait before announcing the run', async () => {
+    await createProgram().parseAsync(['node', 'sfdt', 'agent-test', '--spec', 'MyTest', '--wait', 'abc']);
+    expect(print.header).not.toHaveBeenCalled();
+    expect(execa).not.toHaveBeenCalled();
+    expect(process.exitCode).toBeGreaterThan(0);
+  });
+
+  it('--json envelope omits the raw process error and the internal cases', async () => {
+    execa.mockRejectedValue(
+      Object.assign(new Error('eval failed'), { exitCode: 1, stdout: fixture('agent-test-run-legacy-pass'), all: 'x' }),
+    );
+    const out = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    await createProgram().parseAsync(['node', 'sfdt', 'agent-test', '--spec', 'MyTest', '--json']);
+    const { data } = JSON.parse(out.mock.calls.map(([s]) => s).join(''));
+    out.mockRestore();
+    expect(data.testCases.length).toBeGreaterThan(0);
+    expect(data).not.toHaveProperty('error');
+    expect(data).not.toHaveProperty('cases');
   });
 });

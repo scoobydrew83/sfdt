@@ -34,7 +34,6 @@ const MOVED = {
 };
 
 const STARTS_WITH_DASH = /^\s*-/;
-// The keys of an object become the left side of `Name=value`.
 const KEY = /^[A-Za-z][\w.:]*$/;
 const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const isScalar = (v) => ['string', 'boolean'].includes(typeof v) || Number.isFinite(v);
@@ -92,14 +91,14 @@ export function checkToolArguments({ name, inputSchema }, args, { writes = false
       if (!writes || value === false || TOLERATED.has(key) || TOLERATED.has(id)) continue;
       throw new Error(`${name} has no argument "${key.replace(/[^\w.-]/g, '_').slice(0, 60)}". Nothing was run.`);
     }
-    if (key === 'projectRoot') continue; // a path, checked where it is resolved
+    if (key === 'projectRoot') continue;
     if (CODES[id]?.includes(value)) continue;
     if (NUMBER_AS_TEXT.has(id) && Number.isSafeInteger(value) && value > 0) continue;
     const wrong = problem(value, properties[key], FREE_TEXT.has(id));
     if (wrong) throw new Error(`Argument "${key}" of ${name} ${wrong}.${MOVED[id] ?? ''} Nothing was run.`);
   }
 
-  // Without confirmExecution the handler refuses, and says what the tool would do.
+  // GUARD(test: test/lib/mcp-hardening.test.js::U156: sfdt_deploy with dryRun: true runs nothing and names sfdt_validate): the missing confirmation must be explained before missing arguments are
   if (!required.includes('confirmExecution') || given.confirmExecution === true) {
     const missing = required.filter((key) => given[key] === undefined || given[key] === '');
     if (missing.length) throw new Error(`${name} needs ${missing.map((m) => `"${m}"`).join(' and ')}. Nothing was run.`);

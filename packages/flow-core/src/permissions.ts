@@ -1,37 +1,3 @@
-// Object and field permissions — what is GRANTED, by whom.
-//
-// ---------------------------------------------------------------------------
-// The word this module will not use
-// ---------------------------------------------------------------------------
-// Not "effective". Never "effective".
-//
-// A user's real access is the union of what their profile and permission sets
-// grant, MINUS whatever a muting permission set inside a permission set group
-// takes away. Muting permission sets are **Metadata API only** — there is no
-// queryable sObject for them — so a computed union can be MORE PERMISSIVE THAN
-// REALITY, and no amount of care with the queries changes that.
-//
-// A tool that calls that number "effective access" is not slightly imprecise; it
-// is wrong in the direction that matters, and wrong in a way the reader cannot
-// detect. So this module reports what is **granted**, every result carries the
-// bound in words, and the caller is never handed a number that claims more than
-// it knows. A competitor claiming "effective" has the identical blind spot plus
-// a false label.
-//
-// ---------------------------------------------------------------------------
-// Why every query here is scoped to ONE object
-// ---------------------------------------------------------------------------
-// `SELECT … FROM FieldPermissions` with no WHERE is 100k–1M rows in a real org,
-// funnelled through `sf` stdout into `JSON.parse`. The existing audit checks
-// (`checkLintAccess`, `checkLintAccessFields`) do exactly that and are the only
-// unbounded queries in the audit runner. Scoping by `SobjectType` makes the
-// matrix bounded by construction rather than by a cap that has to be explained.
-//
-// Those audit checks are also where this module's shape comes from — by
-// contrast. They select `PermissionsRead` only, drop `ParentId` entirely, and
-// fold everything through an existential OR, so they can answer "does ANYONE
-// have read?" and nothing else. A matrix needs the parent axis they discard.
-
 import { escapeSoql } from './dependencies.js';
 
 /** What a parent grants on a field. */
@@ -85,10 +51,6 @@ export interface PermissionMatrixVM {
   notes: string[];
 }
 
-// --------------------------------------------------------------------------
-// Query builders — all scoped to one object
-// --------------------------------------------------------------------------
-
 /**
  * Object-level permissions for one sObject.
  *
@@ -141,10 +103,6 @@ export function groupComponentsQuery(groupIds: readonly string[]): string {
     ` FROM PermissionSetGroupComponent WHERE PermissionSetGroupId IN (${list})`
   );
 }
-
-// --------------------------------------------------------------------------
-// The fold
-// --------------------------------------------------------------------------
 
 /** `Account.Region__c` → `Region__c`. FieldPermissions qualifies its Field column. */
 export function unqualifyField(field: string): string {
@@ -269,8 +227,7 @@ export async function buildPermissionMatrix(
     fieldMap.set(field, byParent);
   }
 
-  // Profiles first, then permission sets; alphabetical within each. A stable
-  // column order is what makes two runs comparable by eye.
+  // GUARD(test: packages/flow-core/test/permissions.test.ts::orders profiles before permission sets, for a stable comparable grid): two runs are compared by eye
   const parentList = [...parents.values()].sort(
     (a, b) => Number(b.isProfile) - Number(a.isProfile) || a.label.localeCompare(b.label),
   );

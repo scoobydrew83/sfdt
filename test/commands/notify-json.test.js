@@ -106,7 +106,6 @@ describe('notify snapshot --json', () => {
       severity: 'error',
       attempted: ['slack', 'hook'],
       sent: ['slack'],
-      // The classified reason, never the human text (which here quotes the URL).
       failed: [{ channel: 'hook', error: 'dns lookup failed' }],
     });
     expect(text).not.toContain('SECRETSECRET');

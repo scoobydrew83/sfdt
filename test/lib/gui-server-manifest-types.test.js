@@ -44,11 +44,9 @@ describe('GET /api/manifest/types', () => {
   it('U014: lists the types present in the local source, resolved through the registry', async () => {
     const res = await request(app).get('/api/manifest/types');
     expect(res.status).toBe(200);
-    // Not in the picker list the pages used to hard-code:
     for (const type of ['CompactLayout', 'ListView', 'RecordType', 'CustomLabel', 'Bot', 'BotVersion', 'ApexTrigger']) {
       expect(res.body.types, type).toContain(type);
     }
-    // Types with nothing in the local source are not offered: their member list would be empty.
     expect(res.body.types).not.toContain('Dashboard');
     expect(res.body.types).toEqual([...res.body.types].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' })));
   });

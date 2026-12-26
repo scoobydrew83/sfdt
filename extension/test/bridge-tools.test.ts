@@ -54,7 +54,7 @@ describe('drift feature', () => {
     expect(bridge.call.mock.calls[0]![0]).toEqual({
       kind: 'drift',
       component: 'Account.MyField__c',
-      refresh: false, // "Run live" checkbox unchecked → snapshot
+      refresh: false,
     });
   });
 
@@ -99,12 +99,9 @@ describe('compare feature', () => {
     const feature = createCompareFeature({ bridgeFactory: async () => bridge });
     await feature.onActivate?.();
     setText('Source', 'dev');
-    // Leave target empty.
     clickRun('Compare');
 
     await vi.waitFor(() => expect(document.body.textContent).toContain('both a source and target'));
     expect(bridge.call).not.toHaveBeenCalled();
   });
 });
-
-// flow-quality is now a DIRECT feature (no bridge) — see flow-quality.test.ts.

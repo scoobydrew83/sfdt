@@ -1,11 +1,3 @@
-// Vanilla DOM by design — must work in content scripts that mount before
-// React is available. CSS is inlined so the toast renders without depending
-// on extension/ui/styles.css.
-//
-// Mounts into the shared content root when set (the closed shadow root on a
-// Salesforce page — ui/shadow-host.ts + ui/content-root.ts), else document.body,
-// so injected toasts share the same CSS-isolated boundary as the rest of the UI.
-
 import { getContentRoot } from './content-root.js';
 
 const TOAST_CONTAINER_ID = 'sfdt-toast-container';
@@ -20,16 +12,12 @@ export interface ToastOptions {
 }
 
 function ensureContainer(doc: Document): HTMLElement {
-  // When a content root is set it lives in the same document, so honour it;
-  // otherwise fall back to the caller-provided document's body.
   const mount = getContentRoot() ?? doc.body;
   const existing = mount.querySelector<HTMLElement>(`#${TOAST_CONTAINER_ID}`);
   if (existing) return existing;
   const container = doc.createElement('div');
   container.id = TOAST_CONTAINER_ID;
-  // z-index 100030: above presentView modals (100020, ui/present-view.ts) so a
-  // toast fired while a modal is open stays visible on top of its backdrop.
-  // Kept below browser-native dialogs.
+  // GUARD(test: extension/test/ui-guards.test.ts::puts a confirm dialog and a toast above an open modal): a toast would be hidden behind a modal
   container.style.cssText = [
     'position: fixed',
     'top: 20px',
@@ -51,7 +39,6 @@ const KIND_BACKGROUND: Record<ToastKind, string> = {
   error: 'var(--sfdt-color-error)',
 };
 
-// Returns a dismiss() so callers can close the toast early.
 export function showToast(message: string, options: ToastOptions = {}): () => void {
   const doc = options.doc ?? document;
   const kind = options.kind ?? 'info';
@@ -72,9 +59,7 @@ export function showToast(message: string, options: ToastOptions = {}): () => vo
     'pointer-events: auto',
     'max-width: 360px',
     'word-break: break-word',
-    // Salesforce errors arrive as "<the org's message>\n<what to do>" (see
-    // lib/sf-error-guidance.ts). Without this the guidance line would be
-    // collapsed onto the end of the org's text and read as one run-on sentence.
+    // GUARD(test: extension/test/error-render-newlines.test.ts::every element assigned): the advice under an org error would run into it
     'white-space: pre-line',
   ].join('; ');
   toast.textContent = message;

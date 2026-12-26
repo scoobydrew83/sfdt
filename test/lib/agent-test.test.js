@@ -73,7 +73,6 @@ describe('JUnit output and the summary', () => {
       'agent', 'test', 'run', '--api-name', 'X', '--target-org', 'dev', '--wait', '30',
       '--result-format', 'junit', '--output-dir', 'agent-test-results', '--json',
     ]);
-    // sf names the file test-result-<runId>.xml (plugin-agent 2.4.1 lib/handleTestResults.js).
     expect(junitFilePath('agent-test-results', 'RUN_ID_PLACEHOLDER_1')).toBe(
       path.join('agent-test-results', 'test-result-RUN_ID_PLACEHOLDER_1.xml'),
     );
@@ -136,7 +135,6 @@ describe('parseThreshold', () => {
 });
 
 describe('computePassRate', () => {
-  // Field names pinned from salesforcecli/plugin-agent handleTestResults.ts.
   it('grades the new Agentforce Studio shape (testScorerResults[].scorerResponse)', () => {
     const result = {
       status: 'COMPLETED',
@@ -173,8 +171,6 @@ describe('computePassRate', () => {
   });
 });
 
-// Built from the installed CLI's sources, not captured from a run: see
-// test/fixtures/sf-2.161.16/README.md.
 const studioScorers = JSON.parse(
   readFileSync(path.join(FIXTURES, 'agent-test-run-studio-scorers.json'), 'utf-8'),
 ).result;
@@ -183,12 +179,10 @@ const legacyMetrics = () =>
 
 describe('legacy (Testing Center) grading', () => {
   it('G11: the output_latency_milliseconds metric never fails a case, as the CLI treats it', () => {
-    // Every assertion and scored metric is PASS; the latency metric has result null.
     const result = legacyMetrics();
     expect(computePassRate(result)).toEqual({ total: 2, passed: 2, rate: 100 });
     const latency = caseResults(result)[0].scorers.find((s) => s.type === 'output_latency_milliseconds');
     expect(latency.passed).toBe(true);
-    // Also with FAILURE: the CLI's table shows it as passed ("will never fail").
     result.testCases[0].testResults.find((r) => r.name === 'output_latency_milliseconds').result = 'FAILURE';
     expect(computePassRate(result).passed).toBe(2);
   });
@@ -201,8 +195,6 @@ describe('legacy (Testing Center) grading', () => {
   });
 
   it('G11: a legacy entry with result null that is not the latency metric fails its case (fail closed)', () => {
-    // The CLI counts only `result === 'PASS'` (and the latency metric) as passed
-    // in its table, TAP output and pass percentages.
     const result = legacyMetrics();
     result.testCases[0].testResults.find((r) => r.name === 'completeness').result = null;
     expect(computePassRate(result)).toEqual({ total: 2, passed: 1, rate: 50 });
@@ -214,8 +206,6 @@ describe('no pass without positive evidence', () => {
   const envelope = (result, status = 0) => JSON.stringify({ status, result, warnings: [] });
 
   it('G11: a legacy test case that did not complete fails, even when its results all read PASS', () => {
-    // plugin-agent run.js exits 1 for a case with status ERROR, and agents
-    // agentTester.js counts a case as passing only when its status is completed.
     for (const status of ['ERROR', 'TERMINATED', 'IN_PROGRESS']) {
       const result = legacyMetrics();
       result.testCases[1].status = status;
@@ -255,7 +245,6 @@ describe('no pass without positive evidence', () => {
   });
 
   it('G11: a scorer that appears twice in a case passes it only when both pass', () => {
-    // Legacy custom evaluations can share one name (for example string_comparison).
     const twice = (second) => ({ testCases: [{ testNumber: 1, testResults: [{ name: 'string_comparison', result: 'PASS' }, { name: 'string_comparison', result: second }] }] });
     expect(scorerSummary(caseResults(twice('FAILURE')))).toEqual({ string_comparison: { passed: 0, total: 1, rate: 0 } });
     expect(scorerSummary(caseResults(twice('PASS')))).toEqual({ string_comparison: { passed: 1, total: 1, rate: 100 } });
@@ -284,12 +273,10 @@ describe('no pass without positive evidence', () => {
 
 describe('scorer statuses and types', () => {
   it('U084: grades a scorer status in any letter case, as the CLI does (isPassStatus)', () => {
-    // Cases 1 and 3 pass with "Pass" / "pass" statuses; case 2 has a "Fail".
     expect(computePassRate(studioScorers)).toEqual({ total: 3, passed: 2, rate: 200 / 3 });
   });
 
   it('U084: only Agentforce Studio statuses are read in any letter case; a legacy result must be exactly PASS, as the CLI compares it', () => {
-    // plugin-agent 2.4.1 handleTestResults.js compares legacy results with `=== 'PASS'`.
     const legacy = (result) => ({ subjectName: 'Example_Agent', testCases: [{ testResults: [{ name: 'topic_assertion', result }] }] });
     expect(computePassRate(legacy('PASS'))).toEqual({ total: 1, passed: 1, rate: 100 });
     expect(computePassRate(legacy('Pass'))).toEqual({ total: 1, passed: 0, rate: 0 });
@@ -361,5 +348,12 @@ describe('gradeAgentTestRun', () => {
     });
     expect(g.threshold).toBe(100);
     expect(g.outcome).toBe('fail');
+  });
+});
+
+describe('agent-test guards', () => {
+  it('counts a scorer that the org named __proto__', () => {
+    const summary = scorerSummary([{ passed: true, scorers: [{ type: '__proto__', name: null, passed: true }] }]);
+    expect(Object.keys(summary)).toEqual(['__proto__']);
   });
 });

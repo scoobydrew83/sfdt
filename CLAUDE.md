@@ -57,6 +57,14 @@ docs/           The system of record — see pointer table below
 - Checks exclude the artifacts that define them — a grep rule never flags its own checker, fixture, or docs. (#12)
 - Ported or adapted third-party code adds a `THIRD_PARTY_NOTICES.md` entry and a header comment in the same PR (CONTRIBUTING.md → Third-Party Code).
 
+## Comments
+
+Do not write code comments. Name things clearly instead. A decision goes in an ADR (`docs/adr/`), a shortcut goes in an issue. This includes `ponytail:` comments.
+The only allowed comment is `GUARD(test: path::name): <what breaks>`, placed on a workaround that a test covers. Use `GUARD(adr: 0000): …` only when no test can produce the condition.
+Never delete a GUARD comment or the code under it without running the test it names.
+When you rename or move a test, update the GUARDs that name it (`git grep` the old name): the check fails when a named test or ADR is gone or skipped.
+`python3 tools/comment_ratchet.py check` enforces this, as part of `npm run lint` and CI. Counts in `.comment-audit/baseline.json` may only go down.
+
 ## Cross-repo duties
 
 - **Docs site (sfdt.dev):** user-facing changes must be mirrored to `sfdt-site` (separate repo, released together). Staleness pass before a release is done. Details: `docs/DEVELOPMENT.md`.

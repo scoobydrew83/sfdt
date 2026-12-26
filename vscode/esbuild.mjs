@@ -8,10 +8,7 @@ import { build, context } from 'esbuild';
 const options = {
   entryPoints: ['src/extension.ts'],
   bundle: true,
-  // Emit a .cjs file so VS Code can require() the CommonJS bundle even though
-  // package.json declares "type": "module" (a bare .js would be parsed as ESM
-  // and fail to load, leaving activate() — and thus the views/commands —
-  // unregistered).
+  // GUARD(test: test/repo-tools-guards.test.js::the VS Code bundle is a .cjs file, because its package is an ES module package): VS Code cannot load a .js bundle from an ES module package
   outfile: 'dist/extension.cjs',
   external: ['vscode'],
   format: 'cjs',

@@ -1,16 +1,3 @@
-// Metadata Retrieve & Deploy — the extension's manifest builder (P5-4/P5-5).
-//
-// Two data paths, one UI (docs/design/visual-manifest-builder.md §PR-4):
-//   bridge-connected — type/member discovery via the read-only bridge kind
-//     `manifest.discover`, and manifest XML via `manifest.render`, so every
-//     byte of XML comes from the CLI's single writer (renderPackageXml in
-//     src/lib/metadata-mapper.js). The extension NEVER assembles XML itself
-//     on this path.
-//   offline — the original worker-proxied SOAP path (describeMetadata /
-//     listMetadata + the private writer below), kept unchanged as the
-//     fallback when no bridge answers.
-// Retrieve/deploy always run over SOAP — the bridge has no retrieve kind.
-
 import type {
   ManifestDiscoverResponseData,
   ManifestRenderResponseData,
@@ -48,10 +35,7 @@ interface MetadataObject {
   icon?: string;
   directoryName?: string;
   inFolder?: boolean;
-  // True only once this type's real member list has been fetched from the org
-  // (bridge or SOAP). Children seeded from a persisted selection or an
-  // imported package.xml leave it false, so expanding still fetches — a
-  // length check alone would truncate the tree to the seeded members forever.
+  // GUARD(test: extension/test/metadata-retrieve.test.ts::fetches the full member list on expand and keeps the restored tick): a restored type would never load its members
   membersLoaded?: boolean;
 }
 
@@ -83,12 +67,8 @@ interface DestructivePair {
   emptyPackageXml: string;
 }
 
-// Where the destructive-changes pairing + deploy timing (SFDT_DESTRUCTIVE_TIMING)
-// are documented — the same target the GUI builder links to.
 const DESTRUCTIVE_DOCS_URL = 'https://sfdt.dev/cli/dashboard#manifest-builder';
 
-// Selections persist per org host so a half-built manifest survives closing
-// the tool (P5-4 AC-3). One key per Salesforce host in chrome.storage.local.
 const SELECTION_STORE_PREFIX = 'sfdt-manifest-selections:';
 
 function defaultBridgeFactory(): () => Promise<ManifestBridge> {
@@ -160,17 +140,13 @@ export function createMetadataRetrieveFeature(options: {
   let includeManagedPackage = false;
   const sortMetadataBy: 'fullName' | 'fileName' = 'fullName';
 
-  // Bridge-path state. `bridge` is non-null only after a successful
-  // manifest.discover probe — everything else falls back to SOAP.
   let bridge: ManifestBridge | null = null;
   let bridgeOrg = '';
   let manifestMode: ManifestMode = 'additive';
   let destructivePair: DestructivePair | null = null;
-  // Monotonic guard so a slow manifest.render response can never overwrite
-  // the preview of a newer selection.
+  // GUARD(test: extension/test/metadata-retrieve.test.ts::discards a stale manifest.render response that resolves after a newer one): a slow answer would overwrite the newer manifest
   let renderSeq = 0;
 
-  // Deploy Options
   const deployOptions = {
     allowMissingFiles: false,
     checkOnly: false,
@@ -183,7 +159,6 @@ export function createMetadataRetrieveFeature(options: {
     runTests: '',
   };
 
-  // State
   let isWorking = false;
   const logMessages: { level: 'info' | 'working' | 'error' | 'success'; text: string }[] = [];
 
@@ -210,9 +185,6 @@ export function createMetadataRetrieveFeature(options: {
     if (!logsContainer) return;
     logsContainer.replaceChildren();
     for (const msg of logMessages) {
-      // Glyph + tone, not an emoji prefix. The glyph is aria-hidden and the
-      // tone is colour, so the LEVEL is also spelled out in the text — colour
-      // is never the only signal (CONVENTIONS.md).
       const item = doc.createElement('div');
       item.className = 'sfdt-row sfdt-mono';
       const level =
@@ -226,11 +198,7 @@ export function createMetadataRetrieveFeature(options: {
       setTone(item, level.tone);
       item.appendChild(glyph(level.icon, 12, doc));
       const text = doc.createElement('span');
-      // `.sfdt-msg` (white-space: pre-line) because this line really can carry
-      // a thrown error: addLog('error', `Describe metadata failed: ${err.message}`)
-      // is written at ten sites here, and since lib/sf-error-guidance.ts an org
-      // error's message is multi-line. Without the rule the guidance runs into
-      // the org's text — the #308 defect, in the retrieve log.
+      // GUARD(test: extension/test/record-tools-guards.test.ts::keeps the line breaks of a multi-line org error in the log): the advice would run into the org text
       text.className = 'sfdt-msg';
       text.textContent = `${level.word}: ${msg.text}`;
       item.appendChild(text);
@@ -242,10 +210,6 @@ export function createMetadataRetrieveFeature(options: {
   function cleanApiVersion(): string {
     return api.apiVersion.replace(/^v/, '');
   }
-
-  // -------------------------------------------------------------------------
-  // Selection model (shared by both data paths)
-  // -------------------------------------------------------------------------
 
   /** Flatten the tree selection into the [{type, member}] shape the bridge
    *  render kind takes (P5-4 AC-2). A ticked type means "entire type" and
@@ -304,12 +268,7 @@ export function createMetadataRetrieveFeature(options: {
         restored++;
         continue;
       }
-      // Deliberately left COLLAPSED. An expanded seeded node would present a
-      // one-member list as if it were the type's complete membership, and the
-      // only way to load the rest would be an undiscoverable
-      // collapse-then-expand. Collapsed, the first expand does the real fetch
-      // and merges these ticks; the tree still shows the selection exists via
-      // the partial-tick (indeterminate) state on the type row.
+      // GUARD(test: extension/test/metadata-retrieve.test.ts::fetches the full member list on expand and keeps the restored tick): a restored type would look as if it had one member
       match.expanded = false;
       const existing = (match.childXmlNames ?? []).find(
         (c: FileProperty) => c.fullName === member,
@@ -350,10 +309,6 @@ export function createMetadataRetrieveFeature(options: {
     void persistSelections();
     void updatePreview();
   }
-
-  // -------------------------------------------------------------------------
-  // Data source bootstrap: bridge first, SOAP fallback
-  // -------------------------------------------------------------------------
 
   async function initDataSource(): Promise<void> {
     isWorking = true;
@@ -412,7 +367,7 @@ export function createMetadataRetrieveFeature(options: {
     addLog('working', 'Loading metadata describe details...');
     try {
       const cleanVersion = cleanApiVersion();
-      // Pure read: describes the org's metadata types, changes nothing.
+      // GUARD(test: extension/test/metadata-retrieve.test.ts::runs retrieve and polls job status): a timeout would warn about a change that was never made
       const res = await api.apiSoap<any>('Metadata', 'describeMetadata', { apiVersion: cleanVersion }, { mutating: false });
       if (res && res.metadataObjects) {
         const objs = asArray(res.metadataObjects).map((obj: any) => ({
@@ -425,7 +380,6 @@ export function createMetadataRetrieveFeature(options: {
           inFolder: obj.inFolder === 'true' || obj.inFolder === true,
         }));
 
-        // Push CustomField as a virtual item
         if (!objs.some(o => o.xmlName === 'CustomField')) {
           objs.push({
             xmlName: 'CustomField',
@@ -519,9 +473,6 @@ export function createMetadataRetrieveFeature(options: {
     const anyMeta = meta as any;
     const signatureBefore = selectionSignature();
     anyMeta.expanded = !anyMeta.expanded;
-    // Fetch on completeness, not on emptiness: a node whose children were
-    // seeded from storage (or an imported package.xml) has entries but has
-    // never been loaded, and must still fetch its real member list.
     if (anyMeta.expanded && !anyMeta.membersLoaded) {
       const previouslySelected = selectedMemberNames(anyMeta);
       isWorking = true;
@@ -529,9 +480,7 @@ export function createMetadataRetrieveFeature(options: {
       addLog('working', `Fetching components for ${anyMeta.xmlName ?? anyMeta.fullName}...`);
       try {
         if (bridge) {
-          // Bridge path: one manifest.discover round-trip per type. A failure
-          // surfaces as an error and the node collapses again — never a
-          // fabricated empty member list.
+          // GUARD(test: extension/test/metadata-retrieve.test.ts::never marks the node loaded, so it stays re-fetchable): a bad answer would look like an empty type
           const res = await bridge.call(
             { kind: 'manifest.discover', type: anyMeta.xmlName } as BridgeReq,
             { timeoutMs: LONG_RUNNING_TIMEOUT_MS },
@@ -541,12 +490,6 @@ export function createMetadataRetrieveFeature(options: {
             throw new Error(res.error);
           }
           const data = getBridgeData<ManifestDiscoverResponseData>(res);
-          // An ok:true response without a `members` array is a contract
-          // violation, NOT an empty type. Coercing it to [] and marking the
-          // node loaded would make a fabricated empty tree permanent — the
-          // exact failure mode the "never a fabricated empty tree" invariant
-          // exists to prevent. Treat it as a failure: the node collapses,
-          // stays re-fetchable, and its seeded children/ticks are untouched.
           if (!Array.isArray(data.members)) {
             anyMeta.expanded = false;
             throw new Error(
@@ -571,7 +514,6 @@ export function createMetadataRetrieveFeature(options: {
         } else {
           const cleanVersion = cleanApiVersion();
           const folderProof = getMetaFolderProof(anyMeta);
-          // Pure read: enumerates existing components, changes nothing.
           const res = await api.apiSoap<any>('Metadata', 'listMetadata', {
             queries: {
               type: folderProof.xmlName,
@@ -580,10 +522,6 @@ export function createMetadataRetrieveFeature(options: {
             asOfVersion: cleanVersion,
           }, { mutating: false });
 
-          // No bridge-style hole on this path: `apiSoap` throws on every
-          // transport error and SOAP fault, so reaching here with a falsy
-          // `res` genuinely means the type has zero members — marking it
-          // loaded is correct rather than a fabricated empty tree.
           anyMeta.childXmlNames = [];
           if (res) {
             const resArray = asArray(res);
@@ -618,18 +556,13 @@ export function createMetadataRetrieveFeature(options: {
           addLog('success', `Loaded ${anyMeta.childXmlNames.length} members for ${anyMeta.xmlName ?? anyMeta.fullName}.`);
         }
       } catch (err: any) {
-        // membersLoaded stays false so a retry re-fetches rather than showing
-        // a partial tree; the seeded children (and their ticks) are untouched.
         addLog('error', `Failed to load members: ${err.message}`);
       } finally {
         isWorking = false;
         updateSpinner();
       }
     }
-    // Expand/collapse is browsing, not selecting — only persist + re-render
-    // when the effective selection actually moved (a seeded-member merge can
-    // move it, a plain expand cannot). Keeps the live-preview-on-every-
-    // selection-change contract without a bridge round-trip per click.
+    // GUARD(test: extension/test/metadata-retrieve.test.ts::keeps the whole-type wildcard sticky when the type is expanded): browsing the tree would call the bridge on each click
     if (selectionSignature() !== signatureBefore) onSelectionChanged();
     renderTree();
   }
@@ -640,17 +573,12 @@ export function createMetadataRetrieveFeature(options: {
     renderTree();
   }
 
-  // Cascade without the per-node preview/persist side effects.
   function cascadeSelect(meta: MetadataObject | FileProperty, selected: boolean): void {
     meta.selected = selected;
     if (meta.childXmlNames) {
       meta.childXmlNames.forEach((c: any) => cascadeSelect(c, selected));
     }
   }
-
-  // -------------------------------------------------------------------------
-  // Manifest preview — single writer over the bridge, private writer offline
-  // -------------------------------------------------------------------------
 
   /** The extension's private writer — OFFLINE FALLBACK ONLY. On the bridge
    *  path all XML comes from the CLI via manifest.render. */
@@ -698,7 +626,7 @@ export function createMetadataRetrieveFeature(options: {
         mode: manifestMode,
         apiVersion: cleanApiVersion(),
       } as BridgeReq);
-      if (seq !== renderSeq) return; // a newer selection superseded this render
+      if (seq !== renderSeq) return;
       if (!res.ok) {
         addLog('error', `Manifest render failed: ${res.error}`);
         return;
@@ -719,7 +647,6 @@ export function createMetadataRetrieveFeature(options: {
       return;
     }
 
-    // Offline path — the kept SOAP-era writer.
     const grouped = groupSelectedItems();
     if (manifestMode === 'destructive') {
       destructivePair = items.length === 0
@@ -751,9 +678,7 @@ export function createMetadataRetrieveFeature(options: {
         return;
       }
 
-      // Reset tree selections first. Clearing children also clears the
-      // loaded flag, so an imported type re-fetches its real member list on
-      // the next expand instead of showing only the imported members.
+      // GUARD(test: extension/test/record-tools-guards.test.ts::fetches the full member list again after a package.xml import): an imported type would never load its full list
       metadataObjects.forEach(o => {
         o.selected = false;
         o.expanded = false;
@@ -787,8 +712,6 @@ export function createMetadataRetrieveFeature(options: {
         }
       }
 
-      // Re-render through the active writer (the bridge when connected) so
-      // the preview always reflects what would actually be produced.
       onSelectionChanged();
       renderTree();
       addLog('success', 'package.xml imported successfully and tree updated.');
@@ -829,8 +752,6 @@ export function createMetadataRetrieveFeature(options: {
         },
       };
 
-      // Starts a read-only export job — it reads metadata out of the org and
-      // writes nothing into it, so a timeout here cannot have changed anything.
       const result = await api.apiSoap<any>('Metadata', 'retrieve', { retrieveRequest }, { mutating: false });
       if (!result || !result.id) {
         throw new Error('No retrieve ID returned from SOAP API');
@@ -839,9 +760,9 @@ export function createMetadataRetrieveFeature(options: {
       const jobId = result.id;
       addLog('working', `Retrieve job submitted. Job ID: ${jobId}`);
 
-      // Polling loop (capped to avoid hanging forever if the job stalls)
+      // GUARD(test: extension/test/record-tools-guards.test.ts::stops polling a stalled job after five minutes): a stalled job would be polled forever
       const pollDelayMs = 2000;
-      const maxPollMs = 5 * 60 * 1000; // ~5 minutes total wait
+      const maxPollMs = 5 * 60 * 1000;
       const maxChecks = Math.ceil(maxPollMs / pollDelayMs);
       let done = false;
       let checkCount = 0;
@@ -852,7 +773,7 @@ export function createMetadataRetrieveFeature(options: {
         checkCount++;
         await new Promise(r => setTimeout(r, pollDelayMs));
         addLog('working', `Checking retrieve status (attempt ${checkCount})...`);
-        // Status poll in a loop: a read. Must not carry the write framing.
+        // GUARD(test: extension/test/metadata-retrieve.test.ts::runs retrieve and polls job status): a timeout would warn about a change that was never made
         const statusRes = await api.apiSoap<any>('Metadata', 'checkRetrieveStatus', { id: jobId }, { mutating: false });
         if (statusRes.done === 'true' || statusRes.done === true) {
           done = true;
@@ -864,16 +785,12 @@ export function createMetadataRetrieveFeature(options: {
               resource: `job ${jobId}`,
               status: 'success',
             });
-            // Download zipFile
             if (statusRes.zipFile) {
               const binaryString = atob(statusRes.zipFile);
               const bytes = new Uint8Array(binaryString.length);
               for (let i = 0; i < binaryString.length; i++) {
                 bytes[i] = binaryString.charCodeAt(i);
               }
-              // Was a hand-rolled blob/anchor with NO revokeObjectURL — and a
-              // retrieved metadata zip is routinely tens of megabytes, pinned for
-              // the life of the tab. lib/download.ts revokes.
               triggerDownloadBlob(doc, `metadata_retrieve_${jobId}.zip`, bytes, 'application/zip');
               addLog('success', 'Metadata zip downloaded successfully.');
             } else {
@@ -927,8 +844,7 @@ export function createMetadataRetrieveFeature(options: {
         reqOpts.runTests = deployOptions.runTests.split(',').map(s => s.trim()).filter(Boolean);
       }
 
-      // The genuine write on this feature: a timeout here really may have
-      // started a deploy that lands.
+      // GUARD(test: extension/test/metadata-retrieve.test.ts::deploys a ZIP with specified tests and reports success): a timed-out deploy would not be reported as possibly done
       const result = await api.apiSoap<any>('Metadata', 'deploy', {
         zipFile: zipBase64,
         deployOptions: reqOpts,
@@ -941,9 +857,9 @@ export function createMetadataRetrieveFeature(options: {
       const jobId = result.id;
       addLog('working', `Deploy job submitted. Job ID: ${jobId}`);
 
-      // Polling loop (capped to avoid hanging forever if the job stalls)
+      // GUARD(test: extension/test/record-tools-guards.test.ts::stops polling a stalled job after five minutes): a stalled job would be polled forever
       const pollDelayMs = 2000;
-      const maxPollMs = 5 * 60 * 1000; // ~5 minutes total wait
+      const maxPollMs = 5 * 60 * 1000;
       const maxChecks = Math.ceil(maxPollMs / pollDelayMs);
       let done = false;
       let checkCount = 0;
@@ -954,9 +870,7 @@ export function createMetadataRetrieveFeature(options: {
         checkCount++;
         await new Promise(r => setTimeout(r, pollDelayMs));
         addLog('working', `Checking deploy status (attempt ${checkCount})...`);
-        // Status poll in a loop, with no try/catch around it: a read. Declaring
-        // this mutating told the user their change "may already have been saved"
-        // once per poll of a slow deploy, for a call that wrote nothing.
+        // GUARD(test: extension/test/metadata-retrieve.test.ts::deploys a ZIP with specified tests and reports success): a slow deploy would warn on each status check
         const statusRes = await api.apiSoap<any>('Metadata', 'checkDeployStatus', {
           id: jobId,
           includeDetails: true,
@@ -1049,10 +963,7 @@ export function createMetadataRetrieveFeature(options: {
       chk.type = 'checkbox';
       chk.className = 'sfdt-tree-chk';
       chk.checked = !!obj.selected;
-      // Partial tick when individual members are selected without the
-      // whole-type tick. This is what makes a restored member-level selection
-      // visible on a collapsed node — the selection is never hidden just
-      // because the member list hasn't been fetched yet.
+      // GUARD(test: extension/test/metadata-retrieve.test.ts::persists member-level selections and seeds them back into the tree): a restored selection would be invisible
       const partiallySelected =
         !obj.selected && (obj.childXmlNames ?? []).some((c: FileProperty) => c.selected);
       chk.indeterminate = partiallySelected;
@@ -1093,8 +1004,7 @@ export function createMetadataRetrieveFeature(options: {
             childChk.setAttribute('aria-label', `Select ${obj.xmlName} ${child.fullName}`);
             childChk.addEventListener('change', () => {
               child.selected = childChk.checked;
-              // Unticking a member while the whole type is ticked narrows the
-              // sticky `*` wildcard down to the remaining explicit members.
+              // GUARD(test: extension/test/metadata-retrieve.test.ts::maps Report to ReportFolder, filters managed members, and keeps the whole-type): removing one member would still retrieve all
               if (!childChk.checked && obj.selected) obj.selected = false;
               onSelectionChanged();
               renderTree();
@@ -1124,7 +1034,6 @@ export function createMetadataRetrieveFeature(options: {
     }
   }
 
-  // Mode/bridge-dependent DOM handles
   let bridgeStatusEl: HTMLElement | null = null;
   let managedLabelEl: HTMLLabelElement | null = null;
   let warningBannerEl: HTMLDivElement | null = null;
@@ -1141,17 +1050,12 @@ export function createMetadataRetrieveFeature(options: {
         ? `sfdt bridge connected${bridgeOrg ? ` (org: ${bridgeOrg})` : ''} — discovery and XML come from the sfdt CLI.`
         : 'sfdt bridge offline — using the Salesforce SOAP API directly. Run `sfdt ui` in your project to connect.';
     }
-    // Managed-package filtering is a SOAP-describe concept; the bridge path
-    // returns the CLI's org inventory as-is.
     if (managedLabelEl) managedLabelEl.style.display = bridge ? 'none' : 'flex';
   }
 
   function applyModeDom(): void {
     const destructive = manifestMode === 'destructive';
     if (modeAdditiveBtnEl && modeDestructiveBtnEl) {
-      // '.sfdt-segment' already paints the pressed row — the aria state IS the
-      // style hook, so setting both an attribute and four colours was saying the
-      // same thing twice and only one of them was theme-correct.
       modeAdditiveBtnEl.setAttribute('aria-pressed', destructive ? 'false' : 'true');
       modeDestructiveBtnEl.setAttribute('aria-pressed', destructive ? 'true' : 'false');
     }
@@ -1180,14 +1084,10 @@ export function createMetadataRetrieveFeature(options: {
     manifestMode = 'additive';
     destructivePair = null;
 
-    // Body wrapper presented into a Workspace tab (or a modal on a Salesforce page).
     const body = doc.createElement('div');
     body.className = 'sfdt-view-body';
 
-    // Tabs. '.sfdt-tab', NOT '.sfdt-nav-item' — see the note in lib/ui-styles.ts:
-    // a nav item is a vertical sidebar row and marks "current" with a LEFT
-    // border, which in a horizontal strip stretches every tab and puts the
-    // indicator on the wrong edge.
+    // GUARD(test: extension/test/metadata-retrieve.test.ts::uses a horizontal tab strip, not vertical sidebar rows): the selected tab would be marked on the wrong side
     const tabsRow = doc.createElement('div');
     tabsRow.className = 'sfdt-tabs';
     tabsRow.setAttribute('role', 'tablist');
@@ -1201,9 +1101,6 @@ export function createMetadataRetrieveFeature(options: {
     dTab.textContent = 'Deploy';
     dTab.className = 'sfdt-tab';
 
-    // The busy indicator sits with the tabs rather than in its own strip: it
-    // marks the WHOLE tool as working, and a row that exists only to hold a
-    // 14px dot is a row of empty space the rest of the time.
     spinnerEl = doc.createElement('div');
     spinnerEl.className = 'sfdt-spinner sfdt-toolbar-end';
     spinnerEl.setAttribute('role', 'status');
@@ -1213,18 +1110,14 @@ export function createMetadataRetrieveFeature(options: {
     tabsRow.append(rTab, dTab, spinnerEl);
     body.appendChild(tabsRow);
 
-    // Main Content wrapper
     const mainWrap = doc.createElement('div');
     mainWrap.className = 'sfdt-split-main';
     body.appendChild(mainWrap);
 
-    // Retrieve Panel — two equal columns: pick on the left, see the manifest
-    // you built on the right.
     const rPanel = doc.createElement('div');
     rPanel.className = 'sfdt-split';
     mainWrap.appendChild(rPanel);
 
-    // Left half (Tree & Filter)
     const treeDiv = doc.createElement('div');
     treeDiv.className = 'sfdt-split-half sfdt-stack';
     rPanel.appendChild(treeDiv);
@@ -1274,12 +1167,10 @@ export function createMetadataRetrieveFeature(options: {
     treeContainer.className = 'sfdt-scroll sfdt-frame';
     treeDiv.appendChild(treeContainer);
 
-    // Right half (XML Output)
     const xmlDiv = doc.createElement('div');
     xmlDiv.className = 'sfdt-split-half sfdt-stack';
     rPanel.appendChild(xmlDiv);
 
-    // Mode toggle: Additive (package.xml) | Destructive (destructiveChanges.xml pair)
     const modeRow = doc.createElement('div');
     modeRow.setAttribute('role', 'group');
     modeRow.setAttribute('aria-label', 'Manifest mode');
@@ -1296,14 +1187,6 @@ export function createMetadataRetrieveFeature(options: {
     modeRow.appendChild(modeDestructiveBtnEl);
     xmlDiv.appendChild(modeRow);
 
-    // Destructive warning banner (P5-5): deploying the pair DELETES components.
-    //
-    // '.sfdt-callout.sfdt-bad', not the error console. It carries OUR prose, not
-    // an org error — the distinction lib/ui-styles.ts draws at '.sfdt-callout':
-    // the console is a monospace block for the org's own text. It had been
-    // wearing the error console's classes, which made it the one static banner
-    // that looked like a Salesforce failure and put it inside every sweep aimed
-    // at the org-error path.
     warningBannerEl = doc.createElement('div');
     warningBannerEl.setAttribute('role', 'alert');
     warningBannerEl.classList.add('sfdt-callout', 'sfdt-bad');
@@ -1339,7 +1222,6 @@ export function createMetadataRetrieveFeature(options: {
     xmlTextareaEl = xmlTextarea;
     xmlDiv.appendChild(xmlTextarea);
 
-    // The destructive deploy pair: an empty package.xml deployed alongside.
     pairSectionEl = doc.createElement('div');
     pairSectionEl.className = 'sfdt-stack sfdt-tight';
     pairSectionEl.style.display = 'none';
@@ -1375,7 +1257,7 @@ export function createMetadataRetrieveFeature(options: {
     downloadXmlBtn.className = 'sfdt-btn sfdt-sm';
     downloadXmlBtn.addEventListener('click', () => {
       if (manifestMode === 'destructive') {
-        // The pair only makes sense together — download both files.
+        // GUARD(test: extension/test/record-tools-guards.test.ts::downloads both files of the destructive pair): a destructive manifest cannot be deployed alone
         downloadFile('destructiveChanges.xml', packageXml);
         downloadFile('package.xml', destructivePair?.emptyPackageXml ?? '');
       } else {
@@ -1420,7 +1302,6 @@ export function createMetadataRetrieveFeature(options: {
     rActions.appendChild(retrieveBtnEl);
     xmlDiv.appendChild(rActions);
 
-    // Deploy Panel (initially hidden)
     const dPanel = doc.createElement('div');
     dPanel.classList.add('sfdt-view-main');
     mainWrap.appendChild(dPanel);
@@ -1437,14 +1318,11 @@ export function createMetadataRetrieveFeature(options: {
     const fileInput = doc.createElement('input');
     fileInput.type = 'file';
     fileInput.accept = '.zip';
-    // A file input's chooser button is UA-drawn, but the filename beside it takes
-    // the inherited colour — which was unset, so it rendered dark-on-dark.
     fileInput.className = 'sfdt-field sfdt-auto';
     fileRow.appendChild(fileLabel);
     fileRow.appendChild(fileInput);
     deployForm.appendChild(fileRow);
 
-    // Deploy Options Grid
     const optsGrid = doc.createElement('div');
     optsGrid.style.cssText = 'display: grid; grid-template-columns: 1fr 1fr; gap: 8px;';
     deployForm.appendChild(optsGrid);
@@ -1532,10 +1410,6 @@ export function createMetadataRetrieveFeature(options: {
     });
     deployForm.appendChild(deployBtn);
 
-    // Logs Container (Shared bottom panel)
-    // Execution log — a fixed-height bottom pane, like a terminal drawer. The
-    // header is a real toolbar so its Clear action matches every other toolbar
-    // action in the product.
     const logsWrap = doc.createElement('div');
     logsWrap.className = 'sfdt-stack sfdt-tight sfdt-drawer';
     logsWrap.style.height = '150px';
@@ -1555,9 +1429,6 @@ export function createMetadataRetrieveFeature(options: {
     logsContainer.style.maxHeight = 'none';
     logsWrap.appendChild(logsContainer);
 
-    // Status bar: which data path is live, and against which API. The bridge
-    // line used to be a loose row under the tabs, where it read as content
-    // rather than as chrome.
     const statusBar = toolbar(doc, true);
     const bridgeLine = doc.createElement('span');
     bridgeLine.className = 'sfdt-muted';
@@ -1566,17 +1437,13 @@ export function createMetadataRetrieveFeature(options: {
     const apiLine = doc.createElement('span');
     apiLine.className = 'sfdt-muted sfdt-toolbar-end';
     apiLine.textContent = `Salesforce API ${currentApiVersion()}`;
-    // The session's version read can answer after the view mounts.
+    // GUARD(test: extension/test/record-tools-guards.test.ts::shows the API version that the session reports after the view opened): the view would show the fallback version
     const stopApiLine = onApiVersionChange(() => {
       apiLine.textContent = `Salesforce API ${currentApiVersion()}`;
     });
     statusBar.append(bridgeLine, apiLine);
     body.appendChild(statusBar);
 
-    // Tab Event listeners
-    // The tab pair is a '.sfdt-nav-item' group; 'aria-current' is both the
-    // accessible state and the style hook, so switching tabs is one attribute
-    // each rather than six colour writes.
     rTab.addEventListener('click', () => {
       rTab.setAttribute('aria-current', 'page');
       dTab.removeAttribute('aria-current');

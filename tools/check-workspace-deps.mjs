@@ -30,7 +30,6 @@ const rootPkg = await fs.readJson(path.join(ROOT, 'package.json'));
 const flowCoreVersion = (await fs.readJson(path.join(ROOT, 'packages/flow-core/package.json'))).version;
 const rootRange = rootPkg.dependencies?.['@sfdt/flow-core'];
 
-// Resolve the workspace globs from the root manifest ("packages/*" etc.).
 const workspaceDirs = [];
 for (const pattern of rootPkg.workspaces ?? []) {
   if (pattern.endsWith('/*')) {
@@ -41,7 +40,6 @@ for (const pattern of rootPkg.workspaces ?? []) {
   }
 }
 
-// Rule 1 — one flow-core range, satisfied by the workspace version.
 if (!rootRange) {
   violations.push('package.json: root does not declare @sfdt/flow-core');
 } else if (!semver.satisfies(flowCoreVersion, rootRange)) {
@@ -59,7 +57,6 @@ for (const dir of workspaceDirs) {
   }
 }
 
-// Rule 2 — @types/vscode may not outrun engines.vscode.
 const vscodePkg = await fs.readJson(path.join(ROOT, 'vscode/package.json'));
 const engine = vscodePkg.engines?.vscode;
 const types = vscodePkg.devDependencies?.['@types/vscode'];
@@ -76,7 +73,6 @@ if (engine && types) {
   }
 }
 
-// Rule 3 — the sf plugin must accept the CLI it is released with.
 const pluginPkg = await fs.readJson(path.join(ROOT, 'packages/plugin/package.json'));
 const cliRange = pluginPkg.dependencies?.['@sfdt/cli'];
 if (!cliRange) {

@@ -2,8 +2,6 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { createWorkspaceTabs } from '../ui/workspace-tabs.js';
 import { presentView, setWorkspaceViewSink } from '../ui/present-view.js';
 
-// A fake "feature" that, when dispatched, synchronously presents a body holding
-// an input — so we can prove its state survives tab switches.
 function makeHost() {
   const tabbar = document.createElement('div');
   const panes = document.createElement('div');
@@ -41,14 +39,10 @@ describe('createWorkspaceTabs', () => {
     expect(tabs.activeId()).toBe('soql');
     expect(tabbar.querySelectorAll('.tab').length).toBe(1);
     expect(welcome.style.display).toBe('none');
-    expect(document.querySelector('.sfdt-view-overlay')).toBeNull(); // not a modal
+    expect(document.querySelector('.sfdt-view-overlay')).toBeNull();
   });
 
   it('carries the subtitle and header actions into the pane', () => {
-    // The tab chip supplies the tool's title, but nothing supplies "which
-    // record am I looking at" or the view's own Fields/JSON toggle. Without a
-    // pane head those are silently dropped in the Workspace and the tool looks
-    // like a different product depending on where it was opened.
     const tabbar = document.createElement('div');
     const panes = document.createElement('div');
     const welcome = document.createElement('div');
@@ -75,8 +69,6 @@ describe('createWorkspaceTabs', () => {
     expect(head).not.toBeNull();
     expect(head.querySelector('.sfdt-panel-sub')?.textContent).toBe('Account · 001800000000001AAA');
     expect(head.querySelector('#acts')).not.toBeNull();
-    // The chip already says "INSPECT-RECORD" and owns the ×; repeating either
-    // in the pane would be two titles and two close affordances.
     expect(head.querySelector('.sfdt-panel-title')).toBeNull();
     expect(head.querySelector('button[aria-label="Close"]')).toBeNull();
   });
@@ -88,16 +80,13 @@ describe('createWorkspaceTabs', () => {
   });
 
   it('mounts a tab (not a modal) when the tool presents on a later microtask', async () => {
-    // Real tools like SOQL Runner `await loadSettings()` before calling
-    // presentView, so the view arrives after openTool has returned. The sink must
-    // still route it into the tab pane, not fall back to a modal.
     const tabbar = document.createElement('div');
     const panes = document.createElement('div');
     const welcome = document.createElement('div');
     document.body.append(tabbar, panes, welcome);
 
     const dispatch = vi.fn(async (id: string) => {
-      await Promise.resolve(); // yield the microtask, exactly like an awaited load
+      await Promise.resolve();
       const body = document.createElement('div');
       presentView({ title: id, body, doc: document });
     });
@@ -111,20 +100,80 @@ describe('createWorkspaceTabs', () => {
     });
 
     tabs.openTool('soql');
-    await Promise.resolve(); // let the async dispatch present
+    await Promise.resolve();
     await Promise.resolve();
 
     expect(tabs.count()).toBe(1);
     expect(tabs.activeId()).toBe('soql');
     expect(tabbar.querySelectorAll('.tab').length).toBe(1);
-    expect(document.querySelector('.sfdt-view-overlay')).toBeNull(); // not a modal
+    expect(document.querySelector('.sfdt-view-overlay')).toBeNull();
+  });
+
+  describe('when a second tool is opened before the first shows its view', () => {
+    function slowHost() {
+      const tabbar = document.createElement('div');
+      const panes = document.createElement('div');
+      const welcome = document.createElement('div');
+      document.body.append(tabbar, panes, welcome);
+      const go: Record<string, (show: boolean) => void> = {};
+      const dispatch = vi.fn(async (id: string) => {
+        const show = await new Promise<boolean>((resolve) => { go[id] = resolve; });
+        if (!show) return;
+        const body = document.createElement('div');
+        body.className = `body-${id}`;
+        presentView({ title: id, body, doc: document });
+      });
+      const tabs = createWorkspaceTabs({ tabbar, panes, welcome, dispatch, labelFor: (id) => id });
+      const finish = async (id: string, show = true) => {
+        go[id]!(show);
+        await new Promise((r) => setTimeout(r));
+      };
+      const paneOf = (id: string) => document.querySelector(`.body-${id}`)?.closest('.pane') as HTMLElement | null;
+      return { tabs, tabbar, dispatch, finish, paneOf };
+    }
+
+    it('gives each view the tab of its own tool, and shows the last one', async () => {
+      const { tabs, tabbar, finish, paneOf } = slowHost();
+      tabs.openTool('soql');
+      tabs.openTool('apex');
+      await finish('soql');
+      expect(tabs.activeId()).toBe('soql');
+      await finish('apex');
+      expect([...tabbar.querySelectorAll('.tab span')].map((s) => s.textContent)).toEqual(['soql', 'apex']);
+      expect(tabs.activeId()).toBe('apex');
+      expect(paneOf('apex')!.style.display).toBe('flex');
+      expect(paneOf('soql')!.style.display).toBe('none');
+      expect(document.querySelector('.sfdt-view-overlay')).toBeNull();
+    });
+
+    it('opens the second tool also when the first ends without a view', async () => {
+      const { tabs, finish } = slowHost();
+      tabs.openTool('soql');
+      tabs.openTool('apex');
+      await finish('soql', false);
+      await finish('apex');
+      expect(tabs.count()).toBe(1);
+      expect(tabs.activeId()).toBe('apex');
+    });
+
+    it('starts a tool once, however often it is clicked meanwhile', async () => {
+      const { tabs, dispatch, finish } = slowHost();
+      tabs.openTool('soql');
+      tabs.openTool('soql');
+      tabs.openTool('apex');
+      tabs.openTool('apex');
+      await finish('soql');
+      await finish('apex');
+      expect(dispatch.mock.calls.flat()).toEqual(['soql', 'apex']);
+      expect(tabs.count()).toBe(2);
+    });
   });
 
   it('re-opening an already-open tool just focuses it (no re-dispatch, no dup tab)', () => {
     const { tabs, dispatch } = makeHost();
     tabs.openTool('soql');
     tabs.openTool('apex');
-    tabs.openTool('soql'); // already open → activate, not recreate
+    tabs.openTool('soql');
     expect(dispatch).toHaveBeenCalledTimes(2);
     expect(tabs.count()).toBe(2);
     expect(tabs.activeId()).toBe('soql');
@@ -134,16 +183,16 @@ describe('createWorkspaceTabs', () => {
     const { tabs } = makeHost();
     tabs.openTool('soql');
     const soqlInput = document.querySelector('.input-soql') as HTMLInputElement;
-    soqlInput.value = 'SELECT Id FROM Account'; // user types
+    soqlInput.value = 'SELECT Id FROM Account';
 
-    tabs.openTool('apex'); // switch away — soql pane is hidden, not destroyed
+    tabs.openTool('apex');
     expect((document.querySelector('.input-soql') as HTMLInputElement)).not.toBeNull();
     expect(tabs.activeId()).toBe('apex');
 
-    tabs.openTool('soql'); // back
+    tabs.openTool('soql');
     expect((document.querySelector('.input-soql') as HTMLInputElement).value).toBe(
       'SELECT Id FROM Account',
-    ); // work preserved
+    );
   });
 
   it('only the active tab pane is displayed', () => {
@@ -159,7 +208,7 @@ describe('createWorkspaceTabs', () => {
     const { tabs, tabbar, welcome } = makeHost();
     tabs.openTool('soql');
     tabs.openTool('apex');
-    const closeBtn = tabbar.querySelector('.tab .x') as HTMLButtonElement; // soql's ×
+    const closeBtn = tabbar.querySelector('.tab .x') as HTMLButtonElement;
     closeBtn.click();
     expect(tabs.count()).toBe(1);
     expect(tabs.has('soql')).toBe(false);

@@ -74,16 +74,12 @@ beforeEach(() => {
   vi.resetAllMocks();
   process.exitCode = undefined;
   process.stdin.isTTY = true;
-  // No sf on this machine, unless a test says otherwise.
   execa.mockRejectedValue(new Error('spawn sf ENOENT'));
 
-  // Default: project root found
   fs.pathExistsSync.mockImplementation((p) => p.endsWith('sfdx-project.json'));
 
-  // .sfdt does not exist yet
   fs.pathExists.mockResolvedValue(false);
 
-  // fs.readJson: return template or sfdx-project.json based on path
   fs.readJson.mockImplementation((filePath) => {
     if (filePath.endsWith('sfdt.config.json')) {
       return Promise.resolve({
@@ -116,10 +112,8 @@ beforeEach(() => {
   fs.ensureDir.mockResolvedValue();
   fs.writeJson.mockResolvedValue();
 
-  // No apex classes found
   glob.mockResolvedValue([]);
 
-  // User answers
   inquirer.prompt.mockResolvedValue({
     projectName: 'test-project',
     defaultOrg: 'dev',
@@ -291,26 +285,21 @@ describe('init command', () => {
   it('enforces validation and conditional display rules on the prompts', async () => {
     await createProgram().parseAsync(['node', 'sfdt', 'init']);
 
-    // The main questionnaire is the prompt-call array holding the projectName question.
     const questions = inquirer.prompt.mock.calls
       .map((c) => c[0])
       .find((arg) => Array.isArray(arg) && arg.some((q) => q.name === 'projectName'));
     const byName = Object.fromEntries(questions.map((q) => [q.name, q]));
 
-    // defaultOrg requires a non-empty alias (line 131).
     expect(byName.defaultOrg.validate('  ')).toBe('Org alias is required');
     expect(byName.defaultOrg.validate('dev')).toBe(true);
 
-    // coverageThreshold must be an integer 0–100 (lines 138-140).
     expect(byName.coverageThreshold.validate(75)).toBe(true);
     expect(byName.coverageThreshold.validate(150)).toContain('between 0 and 100');
     expect(byName.coverageThreshold.validate(3.5)).toContain('between 0 and 100');
 
-    // aiProvider only shown when AI enabled (line 159).
     expect(byName.aiProvider.when({ aiEnabled: true })).toBe(true);
     expect(byName.aiProvider.when({ aiEnabled: false })).toBe(false);
 
-    // http-specific prompts only when provider === 'http' (lines 166, 172, 178).
     expect(byName.aiBaseURL.when({ aiEnabled: true, aiProvider: 'http' })).toBe(true);
     expect(byName.aiBaseURL.when({ aiEnabled: true, aiProvider: 'claude' })).toBe(false);
     expect(byName.aiModel.when({ aiEnabled: true, aiProvider: 'http' })).toBe(true);
@@ -353,7 +342,6 @@ describe('init command', () => {
 
     const config = fs.writeJson.mock.calls.find((c) => c[0].endsWith('config.json'))[1];
     expect(config.features.ai).toBe(false);
-    // http keys are omitted for non-http providers.
     expect(config.ai.baseURL).toBeUndefined();
     expect(print.step).toHaveBeenCalledWith('  AI features: disabled');
   });
@@ -461,5 +449,19 @@ describe('init command', () => {
       }
       expect(fs.writeJson).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('init guards', () => {
+  it('recommends ignoring prompts.json and the MCP result cache', async () => {
+    await createProgram().parseAsync(['node', 'sfdt', 'init']);
+    const steps = print.step.mock.calls.map(([line]) => line.trim());
+    expect(steps).toContain('.sfdt/prompts.json');
+    expect(steps).toContain('.sfdt/cache/');
+  });
+
+  it('writes no http-only AI keys for a CLI provider', async () => {
+    await createProgram().parseAsync(['node', 'sfdt', 'init']);
+    expect(Object.keys(written('config.json').ai).sort()).toEqual(['model', 'provider']);
   });
 });

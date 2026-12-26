@@ -1,144 +1,3 @@
-// A caller must not disable the control that opens the confirm dialog.
-//
-// `ui/confirm-dialog.ts` restores focus to whatever was focused when it opened
-// — normally the button that opened it. `.focus()` on a **disabled** element is
-// a no-op by specification, so a caller that does
-//
-//     btn.disabled = true;
-//     await confirmDialog({ … });
-//
-// strands the keyboard user on `<body>` after cancelling a destructive dialog,
-// and nothing inside the dialog can fix it. That is #326's B1, found by review
-// on the bulk-delete surface and fixed at the call site with an `onConfirmed`
-// hook that disables the trigger only once the destructive phase begins.
-//
-// ── Why this file exists at all ─────────────────────────────────────────────
-//
-// #326's PR body claimed the shared layer got tests "so the next caller hits a
-// red test". It did not. `test/confirm-dialog.test.ts` pins the DIALOG's
-// behaviour — that it restores focus to an enabled trigger, and that it cannot
-// restore focus to a disabled one. Neither assertion can detect a violating
-// CALLER: `features/debug-log-viewer.ts` had exactly the banned shape while the
-// whole suite was green, which is the proof. A doc comment plus two tests about
-// the callee is documentation, not a guard.
-//
-// What delivers the claim is this: a sweep over the source, in the shape of
-// `test/sf-error-panel-contract.test.ts`, that reads the code PATH.
-//
-// ── The rule, and the three things it is careful about ──────────────────────
-//
-// Flag a `.disabled = true` that lexically PRECEDES a `confirmDialog(…)` call
-// reached from the same function body.
-//
-// **Ordering** is the first, because the correct fix writes the same two tokens
-// in the other order:
-//
-//     const ok = await confirmDialog({ … });
-//     if (!ok) return;
-//     btn.disabled = true;            // the destructive phase — correct
-//
-// A rule that ignored position would flag that, and a guard that flags the fix
-// it is asking for teaches people to route around it.
-//
-// **Nesting direction** is the second. `features/soql-runner.ts` hands
-// `runBulkDelete` two SIBLING callbacks — `confirm:` opens the dialog,
-// `onConfirmed:` disables the trigger — and neither encloses the other, so the
-// fixed shape is clean whichever order the object literal happens to list them
-// in. But a disable in the ENCLOSING body, with the dialog call down in a
-// callback, is the B1 defect exactly:
-//
-//     async function start(btn) {
-//       btn.disabled = true;                                    // ← flagged
-//       await runBulkDelete(rows, { confirm: () => confirmDialog({ … }) });
-//     }
-//
-// so an enclosing function counts and a sibling does not. The round-2 review's
-// "B1 regressed" mutation is that shape; this sweep catches it independently of
-// the behavioural test that also does.
-//
-// **`await` is the third**, and it is what keeps the enclosing case honest. A
-// function expression handed to another call MIGHT be invoked during that call
-// or might be stored for later, and nothing lexical can tell those apart from
-// the callee's name — which is exactly the kind of guessing that has holed the
-// sibling guard three times. Measured before this rule had the condition, the
-// enclosing case reported `features/flow-version-manager.ts:187`, where
-//
-//     btn.disabled = true;                       // a freshly created button's
-//     btn.addEventListener('click', () => void handleBulkDelete());
-//
-// sets the INITIAL state of a toolbar button that `updateToolbar()` re-enables
-// the moment a row is selected. The trigger is enabled when the user can click
-// it, the click handler runs in a different turn, and flagging it would mean
-// editing correct code to satisfy a check.
-//
-// So the enclosing case additionally requires the body to **`await` something
-// after the disable**:
-//
-//     scan.awaits.some((a) => a.inFn === from && a.start > disable.at)
-//
-// The condition is about CONTROL FLOW — this body disabled a control and then
-// suspended on something, so a callback it handed out may well have run in
-// between — and the first version of it was not. It asked whether the dialog
-// call sat lexically INSIDE the await expression's text range, which is a
-// FORMATTING fact wearing a control-flow fact's clothes, and the review of #332
-// found the hole that opens: hoisting the callback to a `const` on the line
-// above is a behaviour-preserving refactor that moves the text out of the range
-// while the callback still runs during the await.
-//
-//     btn.disabled = true;
-//     const deps = { confirm: (p, phrase) => confirmDialog({ … }) };  // ← moved
-//     await runBulkDelete(rows, deps);
-//
-// Both forms are the B1 regression on the real `soql-runner.ts`; the text-range
-// rule caught the inline one and went GREEN on the hoisted one, so on the next
-// surface — which by construction has no focus test yet — nothing would have
-// caught it. `detects the B1 shape` now pins both, and the narrower condition
-// declines `flow-version-manager.ts:187` for the reason that actually applies:
-// `ensureToolbarButton()` awaits nothing at all.
-//
-// What it over-approximates, named rather than discovered later: a body that
-// disables a control, awaits something unrelated, and only THEN registers a
-// listener would be flagged. That fires in the safe direction — it produces a
-// site to look at, not a rule that goes quiet — and there is no such site in
-// the tree. `void doIt(cb)` in a body with no `await` at all remains open, and
-// is asserted as open below.
-//
-// ── Why it asks the compiler, and why it still masks ────────────────────────
-//
-// All three questions above are about SCOPE, and scope is the thing a regex
-// cannot answer. Hand-rolling brace matching to find function bodies is the
-// move this repo has now watched fail three times in the sibling guard — rounds
-// 3, 4 and 6 each shipped a fix that opened a new hole, twice inside the
-// machinery the fix itself added, and every one was a pattern that had to
-// guess. `ts.createSourceFile()` does not guess: a `{` inside a string is a
-// string, a `.disabled` inside a comment is not an assignment, and a function
-// body is exactly the span the grammar says it is.
-//
-// The mask is still load-bearing, for the one thing the AST alone does not
-// give: a fail-closed answer. `dynamicParts()` from `./error-source-scan.ts`
-// refuses, loudly, on an unterminated literal or block comment — the shape that
-// makes a scanner blank a region and go silently green over it. It is called
-// here for that refusal, and its output is cross-checked against the AST's
-// findings on every scanned file (`the AST and the mask agree about where the
-// disables are`), so the two mechanisms have to fail together or not at all.
-// That masker is parser-based and has survived two adversarial reviews; it is
-// reused, not re-derived.
-//
-// ── Golden principle #12 ────────────────────────────────────────────────────
-//
-// There are **no exclusions**, and that is a result rather than an omission.
-// `ui/confirm-dialog.ts` writes the banned shape verbatim in its own caller
-// contract — `btn.disabled = true;` on one line, `await confirmDialog({ … });`
-// on the next — inside a doc comment, and it is the file this whole rule is
-// about. Through the AST that comment is not code and through the mask it is
-// blanked prose, so the one file that would otherwise need an exemption needs
-// none. `the dialog's own caller contract is prose, not a violation` pins that
-// against the real file, and `there is nothing to exempt` pins the empty list,
-// so an entry cannot be added later without a reason that survives the
-// would-it-actually-fail bite-check the sibling guard applies. `test/` is not
-// scanned, for the same reason it is not scanned there: a test that writes the
-// shape in order to assert on it is describing the contract.
-
 import { describe, it, expect } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -164,8 +23,6 @@ const DIALOG = 'confirmDialog';
  * exclusion, it is a permanent hole bought for nothing.
  */
 const DEFINING_ARTIFACTS: { file: string; because: string }[] = [];
-
-// ── The compiler's answer to "which function is this in?" ───────────────────
 
 interface Span {
   readonly start: number;
@@ -299,8 +156,7 @@ export function scanSource(source: string): Scan {
     ) {
       scan.disables.push({ at: node.getStart(file), receiver: disabledTarget(node.left)! });
     } else if (
-      // `el.setAttribute('disabled', …)` — the third way to disable a control,
-      // and the value is irrelevant: any value of the attribute disables it.
+      // GUARD(test: extension/test/confirm-dialog-trigger-contract.test.ts::the two rarer disable spellings cost nothing, and that is measured): a control disabled through its attribute would be missed
       ts.isCallExpression(node) &&
       ts.isPropertyAccessExpression(node.expression) &&
       node.expression.name.text === 'setAttribute' &&
@@ -318,8 +174,7 @@ export function scanSource(source: string): Scan {
     ts.forEachChild(node, visit);
   };
   ts.forEachChild(file, visit);
-  // Function spans have to be complete before an await can be attributed to a
-  // body, so this is a second pass rather than part of the walk.
+  // GUARD(test: extension/test/confirm-dialog-trigger-contract.test.ts::declines a listener registered in the same body): an await would be credited to the wrong function
   for (const a of pendingAwaits) scan.awaits.push({ ...a, inFn: innermost(scan, a.start) });
   if (parsedChars + source.length > CACHE_BUDGET_CHARS) {
     PARSED.clear();
@@ -379,10 +234,7 @@ export function disablesTriggerBeforeDialog(source: string): string[] {
       const opened = innermost(scan, call.at);
       if (from === opened) return true;
       if (!encloses(from, opened)) return false;
-      // The enclosing case, and only when this body suspends after the disable
-      // — a control-flow fact, deliberately NOT "the call sits inside the await
-      // expression's text", which a `const` hoist walks straight out of. See
-      // the header.
+      // GUARD(test: extension/test/confirm-dialog-trigger-contract.test.ts::declines a listener registered in the same body): a dialog opened by a listener would be reported wrongly
       return scan.awaits.some((a) => a.inFn === from && a.start > disable.at);
     });
     if (!hit) continue;
@@ -391,8 +243,6 @@ export function disablesTriggerBeforeDialog(source: string): string[] {
   }
   return out;
 }
-
-// ── The scan ────────────────────────────────────────────────────────────────
 
 function sourceFiles(): string[] {
   const out: string[] = [];
@@ -438,7 +288,6 @@ describe('nothing disables the control that opens the confirm dialog', () => {
   });
 
   it('scans the files it claims to', () => {
-    // A file-scan assertion that silently matched nothing stays green forever.
     const scanned = new Set(sourceFiles().map((abs) => path.relative(ROOT, abs)));
     for (const rel of [
       'features/debug-log-viewer.ts',
@@ -452,9 +301,6 @@ describe('nothing disables the control that opens the confirm dialog', () => {
   });
 
   it('finds every caller of the dialog, and only those', () => {
-    // The other half of "scans the files it claims to": a rule that watches the
-    // wrong functions is decoration. These five are the whole caller set —
-    // `git grep confirmDialog` over features/ui/entrypoints/lib.
     const callers = scannedSources()
       .filter(({ source }) => dialogCallSites(source).length > 0)
       .map(({ rel }) => rel)
@@ -462,17 +308,10 @@ describe('nothing disables the control that opens the confirm dialog', () => {
     expect(callers).toEqual([
       'features/debug-log-viewer.ts',
       'features/flow-version-manager.ts',
-      // Record delete (P4-1 PR-4): typed confirm on the object API name. It
-      // does NOT disable its trigger around the dialog — see the caller
-      // contract in ui/confirm-dialog.ts, which the rest of this suite pins.
       'features/inspect-record.ts',
       'features/soql-runner.ts',
-      // Deactivate a flow: the dialog opens before the row's buttons are
-      // disabled, and re-entrancy is a flag, not `disabled`.
       'features/trigger-conflicts.ts',
     ]);
-    // …and the wrapper hop is live in the tree, not only in a fixture: the
-    // flow version manager never writes `confirmDialog(` at a call site.
     expect(dialogFunctionNames(read('features/flow-version-manager.ts'))).toContain('confirmModal');
     expect(read('features/flow-version-manager.ts')).not.toMatch(
       /=\s*confirmDialog\(|await confirmDialog\(/,
@@ -492,17 +331,6 @@ describe('nothing disables the control that opens the confirm dialog', () => {
   });
 
   it('detects the B1 shape — disabled in the body, dialog down in a callback', () => {
-    // The round-2 review's regression mutation, as a source shape. The
-    // behavioural test in test/soql-runner-bulk-delete.test.ts catches it on
-    // that one surface; this catches it on every surface, including the next
-    // one nobody has written a focus test for.
-    //
-    // BOTH forms, because the review of #332 regressed B1 on the real
-    // soql-runner.ts twice and the first version of this rule only caught the
-    // first. Hoisting the deps object to a `const` is a behaviour-preserving
-    // refactor — the callback still runs during the await — and it walked out
-    // of a condition that asked where the call sat in the await's TEXT. On the
-    // next surface, with no focus test, nothing would have been left.
     const inline = [
       'async function start(btn) {',
       '  btn.disabled = true;',
@@ -537,8 +365,6 @@ describe('nothing disables the control that opens the confirm dialog', () => {
   });
 
   it('declines the correct order — disabled AFTER the dialog answers', () => {
-    // The fix the rule is asking for. A guard that flagged this would push the
-    // next author into a helper function for no reason.
     const good = [
       'async function onClick() {',
       '  const ok = await confirmDialog({ doc, title: t, message: m, confirmLabel: l });',
@@ -551,10 +377,6 @@ describe('nothing disables the control that opens the confirm dialog', () => {
   });
 
   it('declines sibling callbacks, in either order', () => {
-    // features/soql-runner.ts's shape. `confirm:` and `onConfirmed:` are two
-    // callbacks of one call; neither encloses the other, and an object literal
-    // has no meaningful order — so a rule that read position alone would flag
-    // one arrangement of the CORRECT code and not the other.
     const confirmFirst = [
       'async function start(btn) {',
       '  await runBulkDelete(rows, {',
@@ -576,11 +398,6 @@ describe('nothing disables the control that opens the confirm dialog', () => {
   });
 
   it('declines a listener registered in the same body', () => {
-    // features/flow-version-manager.ts:187 verbatim in shape — the initial
-    // state of a freshly created toolbar button, next to the click handler that
-    // will one day open the dialog in a different turn. Measured: this was the
-    // enclosing case's one tree-wide false positive before the `await`
-    // condition, and it is why that condition exists.
     const good = [
       'function ensureToolbarButton() {',
       '  const btn = doc.createElement("input");',
@@ -595,16 +412,8 @@ describe('nothing disables the control that opens the confirm dialog', () => {
       '}',
     ].join('\n');
     expect(disablesTriggerBeforeDialog(good)).toEqual([]);
-    // …and the real file agrees.
     expect(disablesTriggerBeforeDialog(read('features/flow-version-manager.ts'))).toEqual([]);
 
-    // The same thing in an ASYNC body, which is why the await condition is
-    // "awaits something AFTER the disable" and not merely "awaits something".
-    // A render function that fetches, then paints a toolbar, has an `await` in
-    // it — but it happened before the disable, so no callback can have run
-    // between the two. Dropping the `> disable.at` half survived every other
-    // assertion in this file, which is exactly the kind of silent widening
-    // this guard exists to refuse.
     const asyncRender = [
       'async function render() {',
       '  await loadRows();',
@@ -616,8 +425,6 @@ describe('nothing disables the control that opens the confirm dialog', () => {
       '}',
     ].join('\n');
     expect(disablesTriggerBeforeDialog(asyncRender)).toEqual([]);
-    // …and the same body with the await moved AFTER the disable is caught, so
-    // the decline above is about ordering and not about the shape at large.
     const asyncRenderAwaitAfter = [
       'async function render() {',
       '  btn.disabled = true;',
@@ -632,9 +439,6 @@ describe('nothing disables the control that opens the confirm dialog', () => {
   });
 
   it('follows a local wrapper around the dialog', () => {
-    // Without the fixed point the rule would watch `confirmModal`'s body — one
-    // line that builds a message — and never look at the caller, which is where
-    // a disable goes. Both hops.
     const oneHop = [
       'async function onClick() {',
       '  btn.disabled = true;',
@@ -661,20 +465,9 @@ describe('nothing disables the control that opens the confirm dialog', () => {
   });
 
   it("the dialog's own caller contract is prose, not a violation", () => {
-    // ui/confirm-dialog.ts documents the banned shape verbatim:
-    //
-    //     btn.disabled = true;
-    //     await confirmDialog({ … });   // restore lands on <body>
-    //
-    // in a doc comment, and it also writes `confirmBtn.disabled = true` for its
-    // own typed gate. Read as raw text it is the loudest offender in the tree;
-    // read as code it is nothing. This is the file the mask and the AST are
-    // BOTH here for, and it is why the exclusion list is empty.
     const source = read('ui/confirm-dialog.ts');
     expect(source).toMatch(/btn\.disabled = true;\n \* {5}await confirmDialog\(/);
     expect(disablesTriggerBeforeDialog(source)).toEqual([]);
-    // The same shape in a comment, in a string, and in a template literal —
-    // none of them is code.
     const inComment = '// btn.disabled = true;\n// await confirmDialog({ doc });';
     const inBlock = '/*\nbtn.disabled = true;\nawait confirmDialog({ doc });\n*/';
     const inString = "const doc1 = 'btn.disabled = true; await confirmDialog({});';";
@@ -690,9 +483,6 @@ describe('nothing disables the control that opens the confirm dialog', () => {
   });
 
   it('a stray backtick in a comment cannot blind the rule', () => {
-    // #327's B1, applied to this guard. The masker it inherits is parser-based
-    // and cannot be opened by an unbalanced backtick; the AST cannot be either.
-    // Each case is the real defect with one blinder above it.
     const defect = [
       'async function onClick() {',
       '  btn.disabled = true;',
@@ -712,25 +502,16 @@ describe('nothing disables the control that opens the confirm dialog', () => {
     for (const [label, blinder] of blinders) {
       expect(disablesTriggerBeforeDialog(`${blinder}\n${defect}`), label).toHaveLength(1);
     }
-    // The control: if this ever fails, the cases above pass for the wrong reason.
     expect(disablesTriggerBeforeDialog(defect)).toHaveLength(1);
   });
 
   it('refuses to answer on source no scanner can read', () => {
-    // Fail closed, inherited from `dynamicParts()`. An unterminated literal or
-    // block comment blanks everything after it, and a blanked buffer is one
-    // this rule would read as containing no code — a silent green over an
-    // arbitrary span, which is the exact failure shape the sibling guard has
-    // shipped three times.
     for (const src of [
       '/* never closed\nbtn.disabled = true;\nawait confirmDialog({ doc });',
       "const s = 'never closed;\nbtn.disabled = true;\nawait confirmDialog({ doc });",
     ]) {
       expect(() => disablesTriggerBeforeDialog(src)).toThrow(/refusing to mask/);
     }
-    // …and a LINE CONTINUATION, which is legal source a contributor could write
-    // tomorrow, must not be mistaken for one. Round 6 shipped that regression
-    // in the masker; this guard must not re-import it.
     const continued = "const banner = 'Could not reach the org — \\\n  try again.';\n";
     const defect = 'async function f() {\n  b.disabled = true;\n  await confirmDialog({ doc });\n}';
     expect(() => disablesTriggerBeforeDialog(continued)).not.toThrow();
@@ -738,14 +519,6 @@ describe('nothing disables the control that opens the confirm dialog', () => {
   });
 
   it('the AST and the mask agree about where the disables are', () => {
-    // Two independent mechanisms over the same question, tree-wide. The AST
-    // finds a disable as a node; the masker finds it as text with every comment
-    // and string interior blanked. They can only disagree if one of them has
-    // started missing things — which is the failure this codebase cannot see
-    // any other way, because it fails GREEN.
-    //
-    // All three spellings the scan knows, so widening it cannot quietly narrow
-    // the agreement: the counterpart of each is counted on the masked buffer.
     const TEXTUAL = [
       /\.\s*disabled\s*=\s*true\b/g,
       /\[\s*['"]disabled['"]\s*\]\s*=\s*true\b/g,
@@ -759,18 +532,11 @@ describe('nothing disables the control that opens the confirm dialog', () => {
       if (viaAst !== viaMask) disagreements.push(`${rel}: ast=${viaAst} mask=${viaMask}`);
     }
     expect(disagreements).toEqual([]);
-    // And the count is not zero, or the agreement is vacuous.
     const total = scannedSources().reduce((n, f) => n + scanSource(f.source).disables.length, 0);
     expect(total).toBeGreaterThan(30);
   });
 
   it('the two rarer disable spellings cost nothing, and that is measured', () => {
-    // `el['disabled'] = true` and `el.setAttribute('disabled', …)` were flagged
-    // by review as declined and unnamed. They are caught instead of named,
-    // which is only defensible because the false-positive cost is measurably
-    // nil: there is no occurrence of either in the tree, so widening the scan
-    // moved no verdict. If one appears later this assertion is the prompt to
-    // re-measure rather than to assume.
     const rarer = [
       /\[\s*['"]disabled['"]\s*\]\s*=\s*true\b/g,
       /setAttribute\s*\(\s*['"]disabled['"]/g,
@@ -780,8 +546,6 @@ describe('nothing disables the control that opens the confirm dialog', () => {
       return rarer.flatMap((re) => [...masked.matchAll(re)].map(() => rel));
     });
     expect(found).toEqual([]);
-    // …and they ARE caught, so the zero above is a measurement and not a
-    // second way of saying the scan cannot see them.
     for (const src of [
       "async function f() { btn['disabled'] = true; await confirmDialog({ doc }); }",
       "async function f() { btn.setAttribute('disabled', 'true'); await confirmDialog({ doc }); }",
@@ -791,18 +555,11 @@ describe('nothing disables the control that opens the confirm dialog', () => {
   });
 
   it('there is nothing to exempt', () => {
-    // Principle #12's bite-check, in the only form it can take on an empty
-    // list: assert the list is empty, and assert the file that would most
-    // plausibly be added to it is genuinely in the scan. `every exclusion would
-    // actually fail without it` below holds for every future entry.
     expect(DEFINING_ARTIFACTS).toEqual([]);
     expect(scannedSources().map((s) => s.rel)).toContain('ui/confirm-dialog.ts');
   });
 
   it('every exclusion would actually fail without it', () => {
-    // The property that separates a principle-#12 exclusion from a hole: the
-    // file must TRIP THE RULE. Vacuous today by construction, and that is the
-    // point — it is here so the first entry has to earn itself.
     for (const entry of DEFINING_ARTIFACTS) {
       expect(
         disablesTriggerBeforeDialog(read(entry.file)),
@@ -813,10 +570,6 @@ describe('nothing disables the control that opens the confirm dialog', () => {
   });
 
   it('these are the shapes it does not close, and that is a decision', () => {
-    // Named rather than patched, so the next round finds a boundary instead of
-    // a surprise. Each needs either dataflow or a guess about what a callee
-    // does with a callback, and this guard's whole inherited history is
-    // patterns that guessed wrong in a way nobody could see.
     const open: [string, string][] = [
       [
         'the disable hidden behind a helper',
@@ -838,8 +591,6 @@ describe('nothing disables the control that opens the confirm dialog', () => {
     for (const [label, src] of open) {
       expect(disablesTriggerBeforeDialog(src), label).toEqual([]);
     }
-    // The nearest CLOSED neighbour of each, so "open" describes a boundary
-    // rather than a rule that never fires.
     expect(
       disablesTriggerBeforeDialog(
         'async function f() { btn.disabled = true; await confirmDialog({ doc }); }',

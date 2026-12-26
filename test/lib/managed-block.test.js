@@ -17,8 +17,6 @@ import { fileURLToPath } from 'node:url';
 import { exportAgentsLayout } from '../../src/lib/skills-export.js';
 import { findMarkers, mergeManagedBlock, ManagedBlockError } from '../../src/lib/agent-context.js';
 
-// Real files on disk, each export run twice: the sfdt block in AGENTS.md and
-// llms.txt must never eat the user's own text (U168 for AGENTS.md, G14 for llms.txt).
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const BIN = path.join(ROOT, 'bin', 'sfdt.js');
 
@@ -71,7 +69,6 @@ async function expectRefusedTwice(name, initial) {
     await expect(exportOnce(), `run ${run}`).rejects.toThrow(new RegExp(`${name.replace('.', '\\.')}.*sfdt`, 's'));
     expect(read(name), `run ${run}: ${name} unchanged`).toBe(initial);
   }
-  // Nothing else was written either: the refusal comes before any write.
   const other = name === 'AGENTS.md' ? 'llms.txt' : 'AGENTS.md';
   expect(existsSync(path.join(cwd, other))).toBe(false);
   expect(existsSync(path.join(cwd, '.agents'))).toBe(false);
@@ -86,7 +83,7 @@ describe.each([
     for (const out of [first, second]) {
       expect(out.startsWith(FENCED.trimEnd())).toBe(true);
       expect(out).toContain(KEEP);
-      expect(count(out, BEGIN)).toBe(2); // the fenced one and the real block
+      expect(count(out, BEGIN)).toBe(2);
       expect(count(out, END)).toBe(1);
     }
     expect(second).toBe(first);
@@ -121,7 +118,7 @@ describe.each([
     expect(first.startsWith('# Mine\r\n\r\nHouse rules.\r\n\r\n')).toBe(true);
     expect(first.endsWith(`${END}\r\n\r\n${KEEP}\r\n`)).toBe(true);
     expect(first).not.toContain('\nold\r');
-    expect(/[^\r]\n/.test(first)).toBe(false); // no bare LF slipped in
+    expect(/[^\r]\n/.test(first)).toBe(false);
     expect(second).toBe(first);
   });
 
@@ -138,8 +135,6 @@ describe.each([
     expect(again.second).toBe(again.first);
   });
 
-  // A byte order mark, invisible characters and unusual line separators must
-  // never change which lines read as markers or fences (verify round 2).
   it(`${id}: a byte order mark before a block on line 1: the block is updated in place on both runs and the mark stays`, async () => {
     const blockOnly = `${BOM}${BEGIN}\nold sfdt text\n${END}\n`;
     const { first, second } = await runTwiceKeeping(name, blockOnly);
@@ -164,7 +159,7 @@ describe.each([
     for (const out of [first, second]) {
       expect(out.startsWith(initial.trimEnd())).toBe(true);
       expect(out).toContain(KEEP);
-      expect(count(out, BEGIN)).toBe(2); // the fenced one and the appended block
+      expect(count(out, BEGIN)).toBe(2);
       expect(count(out, END)).toBe(2);
     }
     expect(second).toBe(first);
@@ -182,8 +177,6 @@ describe.each([
     ['U+2028', '\u2028'],
     ['U+2029', '\u2029'],
   ])(`${id}: fence lines that end in %s are refused and the text between two fenced markers stays`, async (_what, sep) => {
-    // Without the separator these are four fence lines; with it, only an
-    // editor that breaks the line there still shows them as fences.
     await expectRefusedTwice(name, `# Mine\n\n${F}${sep}\n${BEGIN}\n${F}${sep}\n\n${KEEP}\n\n${F}${sep}\n${END}\n${F}${sep}\n`);
   });
 
@@ -193,8 +186,6 @@ describe.each([
     ['a word joiner', '\u2060'],
     ['a no-break space', '\u00A0'],
   ])(`${id}: fences hidden by %s, showing a begin and an end marker, are refused and the text between stays`, async (_what, ch) => {
-    // The fences look like fences in an editor but are not fences to a Markdown
-    // parser, so the markers between them would pair up around the user's text.
     await expectRefusedTwice(name, `# Mine\n\n${ch}${F}\n${BEGIN}\n${ch}${F}\n\n${KEEP}\n\n${ch}${F}\n${END}\n${ch}${F}\n`);
   });
 
@@ -231,8 +222,6 @@ describe.each([
     expect(second).toBe(first);
   });
 
-  // Fences inside list items and block quotes (verify round 3). CommonMark
-  // reads each of these as a code block, so the markers shown in it are text.
   it.each([
     ['on the line of a bullet (- ```md)', `- ${F}md\n  ${BEGIN}\n  ${KEEP}\n  ${END}\n  ${F}\n`],
     ['on the line of a * bullet', `* ${F}\n  ${BEGIN}\n  ${KEEP}\n  ${END}\n  ${F}\n`],
@@ -248,9 +237,9 @@ describe.each([
     const initial = `# Mine\n\nHow the block looks:\n\n${shown}\nAfter.\n`;
     const { first, second } = await runTwiceKeeping(name, initial);
     for (const out of [first, second]) {
-      expect(out.startsWith(initial.trimEnd())).toBe(true); // nothing of the user's changed
+      expect(out.startsWith(initial.trimEnd())).toBe(true);
       expect(out).toContain(KEEP);
-      expect(count(out, BEGIN)).toBe(count(initial, BEGIN) + 1); // the shown ones and the real block, appended
+      expect(count(out, BEGIN)).toBe(count(initial, BEGIN) + 1);
     }
     expect(second).toBe(first);
   });
@@ -280,12 +269,9 @@ describe.each([
   });
 
   it.each([
-    // Markdown ends the fence with the list item; in the raw text it still looks open.
     ['a list item that never closes it', `- ${F}md\n  ${BEGIN}\n  ${KEEP}\n  ${END}\n\nAfter the list.\n`, 6],
     ['a list item that never closes it, with a block after the item', `- ${F}md\n  example\n\n${BEGIN}\nold\n${END}\n\n${KEEP}\n`, 4],
-    // After "-<tab>" the item's text starts at column 4, so the lines below, two spaces in, are outside it.
     ['a bullet and a tab, with the lines below indented less than the item', `-\t${F}\n  ${BEGIN}\n  ${KEEP}\n  ${END}\n  ${F}\n`, 2],
-    // Four spaces in: indented code to Markdown, a fence to the eye.
     ['four spaces of indentation', `para\n\n    ${F}\n${BEGIN}\n${KEEP}\n${END}\n    ${F}\n`, 3],
     ['a tab of indentation', `\t${F}\n${BEGIN}\n${KEEP}\n${END}\n\t${F}\n`, 1],
     ['a block quote that the closing fence is outside of', `> ${F}\n> example\n${F}\n\n${BEGIN}\n${KEEP}\n${END}\n`, 4],
@@ -294,8 +280,6 @@ describe.each([
     await expect(exportOnce()).rejects.toThrow(new RegExp(`${name.replace('.', '\\.')}:${line}\\b`));
   });
 
-  // Verify round 4: both readings fence the same lines and differ only in whether the fence ever
-  // closes, so there was no "first line read differently" to name and the refusal said "undefined".
   it.each([
     ['a list item', `# Notes\n\n- Run the tests:\n\n  ${F}bash\n  npm test\n`, 5],
     ['a list item on the marker line', `- ${F}bash\n  npm test\n`, 1],
@@ -318,8 +302,6 @@ describe.each([
   });
 
   it(`${id}: a fence inside an HTML block, which renderers read differently, is refused with its line named and the text between two shown markers stays`, async () => {
-    // CommonMark reads the lines after <div> as HTML up to a blank line, so the
-    // fence is no fence; an editor's preview may still draw one.
     const initial = `# Mine\n\n<div>\n${F}\n${BEGIN}\n${KEEP}\n${END}\n${F}\n</div>\n`;
     await expectRefusedTwice(name, initial);
     await expect(exportOnce()).rejects.toThrow(new RegExp(`${name.replace('.', '\\.')}:3\\b.*HTML`, 's'));
@@ -360,8 +342,6 @@ describe.each([
   });
 
   it(`${id}: a list-item fence that is one only if the lines above are a heading is refused with the line named`, async () => {
-    // "[notes]: ./notes.md" may be a link definition or a paragraph; only for
-    // the first is "===" plain text, and only then is "2. ```" not a list item.
     const initial = `[notes]: ./notes.md\n===\n2. ${F}\n   ${BEGIN}\n   ${KEEP}\n   ${END}\n   ${F}\n`;
     await expectRefusedTwice(name, initial);
     await expect(exportOnce()).rejects.toThrow(new RegExp(`${name.replace('.', '\\.')}:2\\b`, 's'));
@@ -394,17 +374,14 @@ describe('the sfdt block, other shapes', () => {
   });
 
   it('U168: on generated files with list items, block quotes, tabs and HTML, every line read as a marker is outside the code blocks of a CommonMark parser', async () => {
-    // The same generator as the verify round 3 probe, with list and quote
-    // markers in front of every kind of line; micromark is the judge.
     let fromMarkdown;
     try {
       ({ fromMarkdown } = await import('mdast-util-from-markdown'));
     } catch {
-      return; // the parser comes with the GUI's dependencies; without them there is nothing to compare with
+      return;
     }
     let seed = 20261222;
     const rnd = () => {
-      // mulberry32: the same files on every run
       seed = (seed + 0x6d2b79f5) | 0;
       let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
       t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
@@ -431,7 +408,6 @@ describe('the sfdt block, other shapes', () => {
     for (let n = 0; n < 6000; n++) {
       const lines = Array.from({ length: 3 + Math.floor(rnd() * 9) }, () => pick(prefixes) + pick(contents));
       if (rnd() < 0.5) {
-        // One begin and one end, as most real files have them, at a random place and depth.
         for (let k = 0; k < lines.length; k++) if (/sfdt:(begin|end)/.test(lines[k])) lines[k] = pick(prefixes) + pick(['text', F, '~~~', 'USER']);
         const i = Math.floor(rnd() * (lines.length - 1));
         const j = i + 1 + Math.floor(rnd() * (lines.length - 1 - i));
@@ -440,16 +416,12 @@ describe('the sfdt block, other shapes', () => {
         lines[j] = indent + END;
       }
       const text = lines.join('\n') + (rnd() < 0.8 ? '\n' : '');
-      // The Markdown reading on its own: a marker line is a marker exactly
-      // when the parser has it outside code.
       const { markers } = findMarkers(text);
       const code = codeLines(text);
       const real = new Set(markers.map((m) => m.line));
       const wrong = lines.map((line, k) => k + 1).filter((no) => MARKER_LINE.test(lines[no - 1]) && real.has(no) === code.has(no));
       candidates += lines.filter((line) => MARKER_LINE.test(line)).length;
       disagree += wrong.length;
-      // The merge refuses, or goes by a reading the parser shares and
-      // changes nothing outside those markers.
       let out;
       try {
         out = mergeManagedBlock(text, 'GENERATED', { file: 'AGENTS.md' });
@@ -467,13 +439,11 @@ describe('the sfdt block, other shapes', () => {
       expect(mergeManagedBlock(out, 'GENERATED', { file: 'AGENTS.md' }), text).toBe(out);
     }
     expect(acted).toEqual([]);
-    // The parser departs from the spec in a few places (see blockReader); the
-    // reading follows the spec there and the merge refuses.
     expect(disagree / candidates).toBeLessThan(0.002);
     expect(candidates).toBeGreaterThan(5000);
     expect(merged).toBeGreaterThan(2000);
     expect(replaced).toBeGreaterThan(1000);
-  }, 120000); // 6,000 files through two parsers: seconds alone, more when the whole suite runs
+  }, 120000);
 
   it('U168: a file ending inside an unclosed fence is refused instead of hiding a new block in the fence', async () => {
     await expectRefusedTwice('AGENTS.md', `# Mine\n\n\`\`\`bash\nsfdt deploy\n${KEEP}\n`);
@@ -498,7 +468,7 @@ describe('the sfdt block, other shapes', () => {
     expect(envelope.message).not.toMatch(/undefined/);
     expect(read(name)).toBe(initial);
     expect(existsSync(path.join(cwd, '.agents'))).toBe(false);
-  }, 60000); // two runs of the CLI: about a second alone, more when the whole suite runs
+  }, 60000);
 
   it('U168: under --json a refused export prints one clean error envelope, exits non-zero and changes nothing', () => {
     writeFileSync(path.join(cwd, 'AGENTS.md'), ORPHAN_BEGIN);
@@ -515,5 +485,41 @@ describe('the sfdt block, other shapes', () => {
     expect(read('AGENTS.md')).toBe(ORPHAN_BEGIN);
     expect(existsSync(path.join(cwd, 'llms.txt'))).toBe(false);
     expect(existsSync(path.join(cwd, '.agents'))).toBe(false);
+  });
+});
+
+describe('block reader guards', () => {
+  const fenced = (lines, options) => findMarkers(lines.join('\n'), options).fenced;
+
+  it('a backtick after U+2028 in the info string still makes it no fence', () => {
+    expect(fenced(['```a\u2028`', 'x'])).toEqual([]);
+  });
+
+  it('a second blank line ends an empty list item', () => {
+    expect(fenced(['-', '', '  ```', 'x'])).toEqual([3, 4]);
+  });
+
+  it('an indented line after a paragraph stays in the paragraph', () => {
+    expect(fenced(['para', '    code', '2. ```', 'x'])).toEqual([]);
+  });
+
+  it('a lone inline tag does not start an HTML block inside a paragraph', () => {
+    expect(fenced(['para', '<span>', '```', 'x'])).toEqual([3, 4]);
+  });
+
+  it('the micromark reading keeps the HTML block inside the block quote', () => {
+    expect(fenced(['> para', '<span>', '```', 'x'], { likeMicromark: true })).toEqual([3, 4]);
+  });
+
+  it('an underline outside the block quote does not end its paragraph', () => {
+    expect(fenced(['> para', '===', '> 2. ```', 'x'])).toEqual([]);
+  });
+
+  it('an empty list item does not interrupt a paragraph', () => {
+    expect(fenced(['para', '*', '  ```', 'x'])).toEqual([3, 4]);
+  });
+
+  it('a lazy line keeps the paragraph of the block quote open', () => {
+    expect(fenced(['> para', 'text', '> 2. ```', 'x'])).toEqual([]);
   });
 });

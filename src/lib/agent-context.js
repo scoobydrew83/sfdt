@@ -18,7 +18,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-// Package asset: resolved from this file, never from the working directory.
+// GUARD(test: test/lib/agent-context.test.js::finds its catalog when the CWD is outside the package): CWD-based catalog path breaks installed packages
 export const COMMAND_CATALOG = path.resolve(__dirname, '..', '..', 'generated', 'commands.json');
 
 export const TOOLSET_PREFIX = 'sfdt-toolset-';
@@ -36,44 +36,23 @@ export class ManagedBlockError extends Error {
 
 const BOM = '\uFEFF';
 
-// A marker on a line of its own: up to three spaces before it, spaces or tabs after.
 const MARKER = /^ {0,3}<!-- sfdt:(begin|end) -->[ \t]*$/;
 
-// A carriage return with no line feed after it. CommonMark ends a line
-// there; many tools, and this reader's plain reading, do not.
+// GUARD(test: test/lib/managed-block.test.js::instead of a line feed is refused and the text between two shown markers stays): tools disagree on whether a lone CR ends a line
 const LONE_CR = /\r(?!\n)/;
-// Characters an editor may draw as a line break although Markdown does not
-// end a line there: VT, FF, NEL, U+2028, U+2029.
+// GUARD(test: test/lib/managed-block.test.js::instead of a line feed is refused and the text between two shown markers stays): editors draw these as line breaks, Markdown does not
 const ODD_BREAK = /[\u000B\u000C\u0085\u2028\u2029]/;
-// Characters that draw nothing: controls, soft hyphen, zero-width and
-// direction marks, word joiner, variation selectors, interlinear annotation
-// marks, tag characters, a byte order mark that is not the first character of
-// the file.
+// GUARD(test: test/lib/managed-block.test.js::showing a begin and an end marker, are refused and the text between stays): invisible characters can hide or fake a marker
 const INVISIBLE =
   /[\u0000-\u0008\u000E-\u001F\u007F-\u0084\u0086-\u009F\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180B-\u180F\u200B-\u200F\u202A-\u202E\u2060-\u206F\u3164\uFE00-\uFE0F\uFEFF\uFFA0\uFFF9-\uFFFB]|\uDB40[\uDC00-\uDDEF]/g;
-// Characters that draw as blank space but are not the ASCII space Markdown
-// indents with: the Unicode spaces and the braille blank (U+2800).
+// GUARD(test: test/lib/managed-block.test.js::showing a begin and an end marker, are refused and the text between stays): wide spaces look like indentation but are not
 const WIDE_SPACE = /[\u00A0\u1680\u2000-\u200A\u202F\u205F\u2800\u3000]/g;
-
-// --- Markdown block structure ------------------------------------------------
-//
-// Which lines of a Markdown file are inside a fenced code block depends on the
-// blocks around them: a fence may open after a list marker ("- ```md") or a
-// block quote marker, a tab counts up to the next multiple of four columns, a
-// fence inside a list item ends where the item ends, and an indented "```" is
-// no fence at all. The reader below follows the CommonMark spec (0.31.2) for
-// the blocks that decide this: block quotes, list items, fenced and indented
-// code, HTML blocks, paragraphs with their lazy continuation lines, headings
-// and thematic breaks. It keeps no text and builds no tree; it only says, line
-// by line, whether the line belongs to a fenced code block. Tables, footnotes
-// and other extensions are not read.
 
 const isSpaceOrTab = (ch) => ch === ' ' || ch === '\t';
 const THEMATIC_BREAK = /^(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$/;
 const ATX_HEADING = /^#{1,6}(?:[ \t]|$)/;
 const SETEXT_UNDERLINE = /^(?:=+|-+)[ \t]*$/;
-// A backtick fence cannot have a backtick in its info string; the `s` flag
-// lets the info string hold any character, U+2028 included.
+// GUARD(test: test/lib/managed-block.test.js::a backtick after U+2028 in the info string still makes it no fence): without the s flag U+2028 hides a fence
 const FENCE_OPEN = /^(?:(`{3,})(?!.*`)|(~{3,}))/s;
 const FENCE_CLOSE = /^(`{3,}|~{3,})[ \t]*$/;
 const LIST_MARKER = /^(?:[-+*]|(\d{1,9})[.)])/;
@@ -135,7 +114,7 @@ function lineCursor(line) {
       }
       const toTabStop = 4 - (cur.column % 4);
       if (columns && toTabStop > count) {
-        cur.column += count; // part of the tab: stay on it
+        cur.column += count;
         return;
       }
       cur.column += toTabStop;
@@ -177,14 +156,9 @@ function lineCursor(line) {
  * `doubts` names the first line where each of these came up.
  */
 function blockReader({ htmlBlocks = true, setextText = false, likeMicromark = false } = {}) {
-  const containers = []; // open block quotes and list items, outermost first
-  // The open leaf block inside them: a paragraph, a fenced code block, an
-  // HTML block, or indented code (which runs on over blank lines).
+  const containers = [];
   let leaf = null;
   const doubts = { html: null, setext: null, parser: null };
-  // The last line read is inside a <pre>, <script>, <style> or <textarea>
-  // block, a comment, a processing instruction, a declaration or CDATA that
-  // started on a line above it.
   let raw = false;
   const touch = () => {
     if (containers.length) containers[containers.length - 1].empty = false;
@@ -195,7 +169,6 @@ function blockReader({ htmlBlocks = true, setextText = false, likeMicromark = fa
     const cur = lineCursor(line);
     raw = false;
 
-    // 1. The open containers this line continues.
     let matched = 0;
     for (; matched < containers.length; matched++) {
       const c = containers[matched];
@@ -206,7 +179,8 @@ function blockReader({ htmlBlocks = true, setextText = false, likeMicromark = fa
         cur.advance(1);
         cur.oneSpace();
       } else if (indent.blank) {
-        if (c.empty) break; // a list item can begin with at most one blank line
+        // GUARD(test: test/lib/managed-block.test.js::a second blank line ends an empty list item): a list item may begin with one blank line only
+        if (c.empty) break;
         cur.skip(indent);
       } else if (indent.width >= c.width) cur.advance(c.width, true);
       else break;
@@ -214,7 +188,6 @@ function blockReader({ htmlBlocks = true, setextText = false, likeMicromark = fa
     const allMatched = matched === containers.length;
     let indent = cur.indent();
 
-    // 2. A fenced code block or an HTML block takes the line as it is.
     if (allMatched && leaf?.type === 'fence') {
       const close = indent.width <= 3 ? FENCE_CLOSE.exec(line.slice(indent.at)) : null;
       if (close && close[1][0] === leaf.char && close[1].length >= leaf.length) leaf = null;
@@ -227,17 +200,13 @@ function blockReader({ htmlBlocks = true, setextText = false, likeMicromark = fa
       return false;
     }
     if (indent.blank) {
-      // A blank line ends a paragraph, an HTML block of kind 6 or 7, and the
-      // containers it does not continue.
+      // GUARD(test: test/lib/managed-block.test.js::a fence after an HTML tag and a blank line is a fence to every reader): a blank line ends paragraphs and HTML kinds 6 and 7
       containers.length = matched;
       if (!(allMatched && leaf?.type === 'code')) leaf = null;
       return false;
     }
 
-    // 3. New blocks. The first one closes what the line did not continue,
-    // and the open paragraph in any case (`close`).
-    const paragraph = leaf?.type === 'paragraph'; // an open paragraph, continued or not
-    // What micromark takes for "interrupting", for the whole line (likeMicromark).
+    const paragraph = leaf?.type === 'paragraph';
     const interrupting = allMatched && (paragraph || leaf?.type === 'code');
     let closed = false;
     const close = () => {
@@ -246,17 +215,18 @@ function blockReader({ htmlBlocks = true, setextText = false, likeMicromark = fa
         leaf = null;
         closed = true;
       }
-      touch(); // every caller adds a block to the innermost container
+      touch();
     };
     for (;;) {
       indent = cur.indent();
-      if (indent.blank) return false; // nothing after a container marker
-      const lazy = paragraph && !closed; // the line may still continue the paragraph
+      if (indent.blank) return false;
+      const lazy = paragraph && !closed;
       if (indent.width >= 4) {
-        if (lazy) break; // indented code cannot interrupt a paragraph
+        // GUARD(test: test/lib/managed-block.test.js::an indented line after a paragraph stays in the paragraph): indented code cannot interrupt a paragraph
+        if (lazy) break;
         close();
         leaf = { type: 'code' };
-        return false; // indented code: not a fence, and no block starts in it
+        return false;
       }
       const rest = line.slice(indent.at);
       if (rest[0] === '>') {
@@ -279,12 +249,11 @@ function blockReader({ htmlBlocks = true, setextText = false, likeMicromark = fa
         return true;
       }
       const kind = htmlBlockKind(rest);
-      // Kind 7 (any other tag alone on its line) cannot interrupt a paragraph.
+      // GUARD(test: test/lib/managed-block.test.js::a lone inline tag does not start an HTML block inside a paragraph): HTML kind 7 cannot interrupt a paragraph
       if (kind === 7 && lazy && !allMatched) {
         doubts.parser ??= lineNo;
         if (likeMicromark) {
-          // micromark starts the HTML block where the paragraph is, inside
-          // the containers this line did not continue.
+          // GUARD(test: test/lib/managed-block.test.js::the micromark reading keeps the HTML block inside the block quote): micromark reads this HTML block differently
           leaf = htmlBlocks ? { type: 'html', kind, line: lineNo } : null;
           return false;
         }
@@ -295,12 +264,12 @@ function blockReader({ htmlBlocks = true, setextText = false, likeMicromark = fa
         if (htmlBlocks && !ends) leaf = { type: 'html', kind, line: lineNo, top: containers.length === 0 };
         return false;
       }
-      // Only a paragraph this line continues in its own container can be underlined.
+      // GUARD(test: test/lib/managed-block.test.js::an underline outside the block quote does not end its paragraph): only a paragraph in its own container can be underlined
       if (lazy && allMatched && SETEXT_UNDERLINE.test(rest)) {
         const doubtful = leaf.bracket && !THEMATIC_BREAK.test(rest);
         if (doubtful) doubts.setext ??= lineNo;
         if (doubtful && setextText) break;
-        leaf = null; // a heading (or, for "---", a thematic break all the same)
+        leaf = null;
         return false;
       }
       if (THEMATIC_BREAK.test(rest)) {
@@ -310,7 +279,7 @@ function blockReader({ htmlBlocks = true, setextText = false, likeMicromark = fa
       const marker = LIST_MARKER.exec(rest);
       if (marker && (rest.length === marker[0].length || isSpaceOrTab(rest[marker[0].length]))) {
         const blankItem = !/[^ \t]/.test(rest.slice(marker[0].length));
-        // To interrupt a paragraph a list item must have text and, if numbered, start at 1.
+        // GUARD(test: test/lib/managed-block.test.js::an empty list item does not interrupt a paragraph): an empty or non-1 list item cannot interrupt a paragraph
         const weak = blankItem || (marker[1] !== undefined && Number(marker[1]) !== 1);
         const interrupts = lazy && allMatched;
         if (weak && interrupting && !interrupts) doubts.parser ??= lineNo;
@@ -321,7 +290,7 @@ function blockReader({ htmlBlocks = true, setextText = false, likeMicromark = fa
           const space = cur.indent();
           let padding = space.width;
           if (blankItem || space.width > 4) {
-            // Five columns or more after the marker: one belongs to it, the rest is indented code.
+            // GUARD(test: test/lib/managed-block.test.js::U168: on generated files with list items, block quotes, tabs and HTML, every): five columns after a marker make indented code
             padding = 1;
             cur.oneSpace();
           } else cur.skip(space);
@@ -332,8 +301,7 @@ function blockReader({ htmlBlocks = true, setextText = false, likeMicromark = fa
       break;
     }
 
-    // 4. Text: more of the open paragraph (also from outside its containers,
-    // a lazy continuation line), or a new paragraph.
+    // GUARD(test: test/lib/managed-block.test.js::a lazy line keeps the paragraph of the block quote open): lazy continuation lines stay in the paragraph
     if (paragraph && !closed) return false;
     close();
     leaf = { type: 'paragraph', bracket: line[indent.at] === '[' };
@@ -352,8 +320,6 @@ function blockReader({ htmlBlocks = true, setextText = false, likeMicromark = fa
   };
 }
 
-// Anything that shows a fence in the raw text: white space, block quote and
-// list markers in any order, then ``` or ~~~.
 const FENCE_LOOK = /^(?:[ \t]|>|(?:[-+*]|\d{1,9}[.)])(?=[ \t]))*(`{3,}|~{3,})(.*)$/s;
 
 /**
@@ -458,9 +424,7 @@ function readMarkers(text, file) {
   const plain = findMarkers(text);
   const shown = plain.markers.find((m) => m.raw);
   if (shown) {
-    // HTML's own ways of showing text as it is, or of hiding it. Markdown has
-    // the marker there as HTML, not as code, so nothing says whether it is an
-    // example or was commented out.
+    // GUARD(test: test/lib/managed-block.test.js::block opened on a line above, which may show them as an example or hide them): a marker inside raw HTML is ambiguous, so nothing may be written
     throw new ManagedBlockError(
       `${file}:${shown.line} has an sfdt marker inside a <pre>, <script>, <style> or <textarea> block or an HTML comment that starts on ` +
         'a line above it, where it may be an example or commented out. sfdt cannot tell, so the sfdt block cannot be placed safely. ' +
@@ -472,7 +436,6 @@ function readMarkers(text, file) {
   const loneCr = body.search(LONE_CR);
   const oddBreak = body.search(ODD_BREAK);
   const hiddenAt = body.search(new RegExp(`${INVISIBLE.source}|${WIDE_SPACE.source}`));
-  // Each way the file may be read differently, with the options that read it so.
   const turns = [];
   if (loneCr !== -1) turns.push({ crBreaks: true });
   if (oddBreak !== -1) turns.push({ oddBreaks: true });
@@ -727,7 +690,7 @@ export function renderToolsetSkill(toolset) {
   const lines = [
     '---',
     `name: ${toolset.name}`,
-    // Quoted: the text holds ": ", which YAML refuses in a plain value.
+    // GUARD(test: test/commands/skills-export-frontmatter.test.js::writes has frontmatter a YAML parser accepts): a plain YAML value cannot hold a colon and space
     `description: ${JSON.stringify(description)}`,
     '---',
     '',
@@ -825,6 +788,6 @@ export function renderLlmsTxt({ projectName, skills, toolsets, skillsRoot, exist
 
   if (existing && existing.trim()) return mergeManagedBlock(existing, block, { file: 'llms.txt' });
   const header = `# ${projectName}\n\n> Salesforce DX project. Agent context below is generated by \`sfdt skills export\`.\n\n`;
-  // An empty file that holds only a byte order mark keeps it.
+  // GUARD(test: test/lib/managed-block.test.js::a file that is only a byte order mark gets the block after the mark): a file with only a byte order mark keeps it
   return (existing?.startsWith(BOM) ? BOM : '') + header + mergeManagedBlock('', block);
 }

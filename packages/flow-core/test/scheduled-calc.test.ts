@@ -58,11 +58,6 @@ function onceFlow(startDate: string, startTime: string): FlowRecord {
   };
 }
 
-// All test fixtures use specific dates only to assert relative ordering and
-// day-of-week. 2026-04-30 is a Thursday (also asserted as one of the tests);
-// other dates are chosen to be unambiguously past/future relative to the
-// explicit `now` values each test passes in.
-
 describe('flow-core/scheduled-calc', () => {
   describe('parseSchedule', () => {
     it('parses a Daily flow', () => {
@@ -75,10 +70,9 @@ describe('flow-core/scheduled-calc', () => {
     });
 
     it('parses a Weekly flow and derives day-of-week from startDate', () => {
-      // 2026-04-30 is a Thursday.
       const parsed = parseSchedule(weeklyFlow('2026-04-30', '07:30:00.000Z'))!;
       expect(parsed.frequency).toBe('Weekly');
-      expect(parsed.weeklyDayOfWeek).toBe(4); // Thursday
+      expect(parsed.weeklyDayOfWeek).toBe(4);
     });
 
     it('returns null for an Autolaunched flow (not Scheduled)', () => {
@@ -96,8 +90,6 @@ describe('flow-core/scheduled-calc', () => {
     });
 
     it('rejects impossible calendar dates that JS would silently roll forward', () => {
-      // April has 30 days. JS Date(2026, 3, 31) silently rolls to May 1, which
-      // we explicitly catch.
       expect(parseSchedule(dailyFlow('2026-04-31', '08:00:00.000Z'))).toBeNull();
     });
 
@@ -156,7 +148,6 @@ describe('flow-core/scheduled-calc', () => {
     });
 
     it('returns null when scheduleStart is before activationDate', () => {
-      // Once flow whose scheduled time was already past when activated → never runs.
       const parsed = parseSchedule(onceFlow('2026-04-30', '08:00:00.000Z'))!;
       const activation = new Date(2026, 5, 1, 0, 0, 0);
       expect(calculateNextRun(parsed, activation, new Date(2026, 5, 2))).toBeNull();
@@ -169,7 +160,7 @@ describe('flow-core/scheduled-calc', () => {
       const next = calculateNextRun(parsed, null, new Date(2026, 5, 1, 10, 0, 0))!;
       expect(next.getHours()).toBe(22);
       expect(next.getDate()).toBe(1);
-      expect(next.getMonth()).toBe(5); // June
+      expect(next.getMonth()).toBe(5);
     });
 
     it('returns tomorrow\'s scheduled time when "now" is past today\'s', () => {
@@ -181,9 +172,8 @@ describe('flow-core/scheduled-calc', () => {
 
     it('respects activationDate when later than schedule start', () => {
       const parsed = parseSchedule(dailyFlow('2026-04-30', '08:00:00.000Z'))!;
-      const activation = new Date(2026, 5, 15, 12, 0, 0); // 15 June, after 08:00
+      const activation = new Date(2026, 5, 15, 12, 0, 0);
       const next = calculateNextRun(parsed, activation, new Date(2026, 5, 1))!;
-      // After activation on 15 June at 12:00, the next 08:00 run is 16 June.
       expect(next.getDate()).toBe(16);
       expect(next.getMonth()).toBe(5);
     });
@@ -191,9 +181,7 @@ describe('flow-core/scheduled-calc', () => {
 
   describe('calculateNextRun — Weekly', () => {
     it('snaps forward to the target day-of-week', () => {
-      // 2026-04-30 is a Thursday → weeklyDayOfWeek = 4.
       const parsed = parseSchedule(weeklyFlow('2026-04-30', '09:00:00.000Z'))!;
-      // Starting from a Monday (2026-06-08), the next run is Thursday 2026-06-11.
       const next = calculateNextRun(parsed, null, new Date(2026, 5, 8, 7, 0, 0))!;
       expect(next.getDay()).toBe(4);
       expect(next.getDate()).toBe(11);
@@ -201,7 +189,6 @@ describe('flow-core/scheduled-calc', () => {
 
     it('returns one week later when "now" is past the target hour on the right DOW', () => {
       const parsed = parseSchedule(weeklyFlow('2026-04-30', '09:00:00.000Z'))!;
-      // 2026-06-11 is also a Thursday; afternoon means next run is the following Thursday.
       const next = calculateNextRun(parsed, null, new Date(2026, 5, 11, 14, 0, 0))!;
       expect(next.getDay()).toBe(4);
       expect(next.getDate()).toBe(18);
@@ -239,7 +226,6 @@ describe('flow-core/scheduled-calc', () => {
     });
 
     it('enumerates weekly runs within a 1-month window', () => {
-      // 2026-04-30 is a Thursday; in June 2026 the Thursdays are 4, 11, 18, 25.
       const parsed = parseSchedule(weeklyFlow('2026-04-30', '09:00:00.000Z'))!;
       const runs = getRunsInRange(
         parsed,
@@ -274,7 +260,7 @@ describe('flow-core/scheduled-calc', () => {
       const parsed = parseSchedule(dailyFlow('2026-04-30', '22:00:00.000Z'))!;
       const dt = getScheduleStartDateTime(parsed);
       expect(dt.getFullYear()).toBe(2026);
-      expect(dt.getMonth()).toBe(3); // April
+      expect(dt.getMonth()).toBe(3);
       expect(dt.getDate()).toBe(30);
       expect(dt.getHours()).toBe(22);
     });
@@ -289,7 +275,6 @@ describe('flow-core/scheduled-calc', () => {
     });
 
     it('describes a Weekly flow', () => {
-      // 2026-04-30 is Thursday.
       const parsed = parseSchedule(weeklyFlow('2026-04-30', '07:30:00.000Z'))!;
       expect(buildSummarySentence(parsed)).toBe(
         'This flow runs every Thursday at 07:30 against all Opportunity records.',
@@ -406,7 +391,6 @@ describe('flow-core/scheduled-calc', () => {
     });
 
     it('formatDateLong / formatDateTimeLong', () => {
-      // Thursday, 30 April 2026 at 22:00.
       const d = new Date(2026, 3, 30, 22, 0, 0);
       expect(formatDateLong(d)).toBe('Thu, 30 Apr 2026');
       expect(formatDateTimeLong(d)).toBe('Thu, 30 Apr 2026 at 22:00');
@@ -437,8 +421,6 @@ describe('flow-core/scheduled-calc', () => {
 
     it('formatRelative — non-Date target returns empty; non-Date now falls back to today', () => {
       expect(formatRelative('nope' as never)).toBe('');
-      // now is invalid → defaults to the real current date; the target is also
-      // "now-ish" so this just confirms no throw and a non-empty label.
       expect(typeof formatRelative(new Date(), 'bad' as never)).toBe('string');
     });
 
@@ -505,24 +487,23 @@ describe('flow-core/scheduled-calc', () => {
 
     it('getRunsInRange honours an activationDate later than the schedule start (daily)', () => {
       const parsed = parseSchedule(dailyFlow('2026-04-30', '08:00:00.000Z'))!;
-      const activation = new Date(2026, 5, 10, 12, 0, 0); // 10 June, after 08:00
+      const activation = new Date(2026, 5, 10, 12, 0, 0);
       const runs = getRunsInRange(parsed, activation, new Date(2026, 5, 1), new Date(2026, 5, 15, 23, 59, 59));
-      // First run is 11 June (08:00 on the 10th already passed at activation).
       expect(runs[0]!.getDate()).toBe(11);
       expect(runs.every((r) => r.getDate() >= 11)).toBe(true);
     });
 
     it('getRunsInRange honours an activationDate later than the schedule start (weekly)', () => {
-      const parsed = parseSchedule(weeklyFlow('2026-04-30', '09:00:00.000Z'))!; // Thursdays
-      const activation = new Date(2026, 5, 20); // Sat 20 June
+      const parsed = parseSchedule(weeklyFlow('2026-04-30', '09:00:00.000Z'))!;
+      const activation = new Date(2026, 5, 20);
       const runs = getRunsInRange(parsed, activation, new Date(2026, 5, 1), new Date(2026, 6, 15, 23, 59, 59));
       expect(runs.length).toBeGreaterThan(0);
       expect(runs.every((r) => r.getDay() === 4 && r >= activation)).toBe(true);
     });
 
     it('calculateNextRun (weekly) anchors on the activation date when it is the later bound', () => {
-      const parsed = parseSchedule(weeklyFlow('2026-04-30', '09:00:00.000Z'))!; // Thursdays
-      const activation = new Date(2026, 5, 20); // Sat 20 June
+      const parsed = parseSchedule(weeklyFlow('2026-04-30', '09:00:00.000Z'))!;
+      const activation = new Date(2026, 5, 20);
       const next = calculateNextRun(parsed, activation, new Date(2026, 5, 1))!;
       expect(next.getDay()).toBe(4);
       expect(next >= activation).toBe(true);
@@ -573,8 +554,8 @@ describe('flow-core/scheduled-calc', () => {
     it('drops clauses missing a field or operator and passes unknown operators through verbatim', () => {
       const parsed = parseSchedule(
         filterFlow([
-          { field: 'OnlyField' }, // no operator → dropped
-          { operator: 'EqualTo' }, // no field → dropped
+          { field: 'OnlyField' },
+          { operator: 'EqualTo' },
           { field: 'Stage', operator: 'CustomOp', value: { stringValue: 'x' } },
         ]),
       )!;

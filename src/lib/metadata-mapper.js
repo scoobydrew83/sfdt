@@ -30,7 +30,7 @@ import { createNameKeys, decideDeletions } from './deletion-safeguard.js';
 export function getMetadataType(filePath) {
   if (!filePath || typeof filePath !== 'string') return 'UNKNOWN';
 
-  // Jest tests inside LWC bundles are never deployed.
+  // GUARD(test: test/metadata-mapper.test.js::returns SKIP for __tests__ files): test files of a component are never deployed
   if (isUnitTestPath(filePath)) return 'SKIP';
 
   return resolveSourcePath(filePath)?.type ?? 'UNKNOWN';
@@ -54,8 +54,6 @@ export function getMemberName(filePath, metadataType) {
   return path.basename(filePath).replace(/-meta\.xml$/, '').replace(/\.[^.]+$/, '');
 }
 
-// git wraps a path in double quotes and escapes it when it is printed in a
-// line: `"layouts/Pr\303\251sentation.layout-meta.xml"`.
 const C_ESCAPES = { a: 7, b: 8, f: 12, n: 10, r: 13, t: 9, v: 11, '"': 34, '\\': 92 };
 
 /** Undo git's quoting of one path. A path that is not quoted comes back as it is. */
@@ -93,7 +91,7 @@ export function parseNameStatus(diffOutput) {
     for (let i = 0; i < fields.length; ) {
       const code = fields[i++];
       if (code === '') continue;
-      // Out of step with git's fields: never guess which string is a path.
+      // GUARD(test: test/metadata-mapper.test.js::NUL-separated output): output that is out of step would turn a status into a path
       if (!/^[A-Z]\d*$/.test(code)) throw new Error(`Unexpected git diff output near "${code.slice(0, 80)}"`);
       const status = code.charAt(0);
       if (status === 'R' || status === 'C') {
@@ -279,7 +277,7 @@ export function parseDiffToMetadata(
       if (inScope(entry.path)) removed.push(entry.path);
     } else {
       if (inScope(entry.path)) added.push(entry.path);
-      // A rename removes the old path. A copy leaves it in place.
+      // GUARD(test: test/lib/metadata-delta.test.js::a copy of a labels file adds): a copy keeps its old path, so nothing is deleted
       if (entry.status === 'R' && entry.oldPath && inScope(entry.oldPath)) removed.push(entry.oldPath);
     }
   }
@@ -288,9 +286,7 @@ export function parseDiffToMetadata(
     return { additive, destructive, unknown, unlistable, ignored, notDeleted };
   }
 
-  // The lists are the refs as git holds them. A changed path is never added to
-  // them: one that is missing means the diff and the list do not describe the
-  // same tree, and a guess here ends as a member deleted by mistake.
+  // GUARD(test: test/metadata-mapper.test.js::a changed path the file list of its ref does not hold): a path missing from the list means the deletion check is unreliable
   const headKnown = Array.isArray(headFiles);
   const baseKnown = Array.isArray(baseFiles);
   if (headKnown) assertListedAtRef(added, headFiles, 'head');
@@ -308,8 +304,7 @@ export function parseDiffToMetadata(
     bucket[type].add(member);
     if (bucket === additive) additiveKeys.set(memberKey(type, member), member);
   };
-  // A removed member this change deploys under a name the org takes for the
-  // same one (another case, another encoding, without the namespace).
+  // GUARD(test: test/metadata-mapper.test.js::without file lists, a case-only rename): the org ignores case in names, so a case-only rename would delete the component
   const renamed = new Map();
   const deployedByThisChange = (type, member) => {
     const deployedAs = additiveKeys.get(memberKey(type, member));
@@ -332,8 +327,6 @@ export function parseDiffToMetadata(
     seen.add(key);
     list.push(filePath);
   };
-  // A file the resolver has no manifest entry for: no type at all, or a type
-  // no manifest can list.
   const noteUnresolved = (resolver, filePath) => {
     const hidden = resolver.unlistable(filePath);
     if (!hidden) {
@@ -363,7 +356,6 @@ export function parseDiffToMetadata(
     }
   }
 
-  // Deletions are decided after every addition is known.
   const removedSet = new Set(removed);
   const candidates = [];
   for (const filePath of removed) {
@@ -377,7 +369,7 @@ export function parseDiffToMetadata(
       noteUnresolved(base, filePath);
       continue;
     }
-    // Members kept inside the file are deleted one by one (see below).
+    // GUARD(test: test/lib/metadata-delta.test.js::a labels file renamed to a name that is no labels file deletes): deleting CustomLabels as a whole would delete every label in the org
     if (inFileChanges?.has(filePath)) continue;
     if (deployedByThisChange(resolved.type, resolved.member)) continue;
 
@@ -397,11 +389,7 @@ export function parseDiffToMetadata(
     }
   }
 
-  // The last guard, for every way a member gets here: a file that keeps its
-  // members inside it (CustomLabels) is never deleted as a whole. Its members
-  // are deleted one by one (see inFileChanges). Where they are not known, the
-  // file is held back and reported: its one member stands for every member the
-  // org holds.
+  // GUARD(test: test/metadata-mapper.test.js::a removed labels file whose labels are not known): deleting CustomLabels as a whole would delete every label in the org
   const wholeFiles = [];
   const listDeleted = ({ type, member }) => {
     if (!isInFileContainer(type)) {
@@ -420,15 +408,12 @@ export function parseDiffToMetadata(
     });
   };
 
-  // A candidate is deleted only when nothing of that name is deployed by this
-  // delta and the safeguard finds nothing at the head ref that can be it.
   const gone = candidates.filter((c) => !deployedByThisChange(c.type, c.member));
   if (gone.length > 0 && headKnown) {
     const decision = decideDeletions(gone, { head, headFiles, headMembers, forceIgnore, keys });
     decision.deleted.forEach(listDeleted);
     notDeleted = decision.notDeleted;
   } else {
-    // No head ref to ask: judged from the changed paths alone.
     gone.forEach(listDeleted);
   }
   notDeleted = [...renamed.values(), ...wholeFiles, ...notDeleted].sort((a, b) => {
@@ -436,7 +421,6 @@ export function parseDiffToMetadata(
     return x < y ? -1 : x > y ? 1 : 0;
   });
 
-  // Convert Sets → sorted arrays for stable output
   return {
     additive: sortBuckets(additive),
     destructive: sortBuckets(destructive),
@@ -457,8 +441,7 @@ export function parseDiffToMetadata(
  */
 function stillPresent(resolved, { head, headKnown, removedSet, forceIgnore }) {
   if (!headKnown) {
-    // Gone when its metadata file or its one content file was removed. A
-    // content folder (a bundle) is gone only with its metadata file.
+    // GUARD(test: test/metadata-mapper.test.js::handles rename status lines): without its metadata file or its one content file the component is gone
     const xmlRemoved = Boolean(resolved.xml && removedSet.has(resolved.xml));
     const contentRemoved = Boolean(resolved.content && removedSet.has(resolved.content));
     return !(xmlRemoved || contentRemoved);

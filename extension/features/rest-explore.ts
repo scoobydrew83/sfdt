@@ -35,10 +35,6 @@ interface HistoryEntry {
   ts: number;
 }
 
-// One shared capped ring (lib/history.ts) instead of a private read/write/push/
-// clear quartet. It also routes through lib/storage.ts, so recording a request
-// in a tab whose extension was updated underneath it fails quietly rather than
-// throwing onto the page.
 const history = createHistory<HistoryEntry>(HISTORY_STORAGE_KEY, {
   cap: HISTORY_CAP,
   sameAs: (a, b) => a.method === b.method && a.path === b.path && (a.body ?? '') === (b.body ?? ''),
@@ -110,8 +106,7 @@ export function createRestExploreFeature(options: RestExploreOptions = {}): Feat
     let shownDefault = defaultPath();
     pathInput.value = shownDefault;
     pathInput.placeholder = `${shownDefault}sobjects/Account/describe`;
-    // The session's version read can answer after the view mounts: follow it
-    // while the path is still the untouched default, never over the user's own.
+    // GUARD(test: extension/test/api-version.test.ts::U191: the REST Explorer's default path follows the session read until the user): the path would keep the fallback version
     const stopDefaultPath = onApiVersionChange(() => {
       const next = defaultPath();
       if (pathInput.value === shownDefault) pathInput.value = next;
@@ -164,10 +159,6 @@ export function createRestExploreFeature(options: RestExploreOptions = {}): Feat
     footer.appendChild(copyBtn);
 
     if (historyEnabled) {
-      // The dropdown is ui/menu.ts now. The hand-rolled one it replaces added a
-      // document click listener on every open and never removed it — the exact
-      // leak attachDismiss() was written to stop — and it had no Esc, no roles
-      // and no focus return.
       const historyBtn = button({
         label: 'History',
         iconName: 'history',
@@ -225,9 +216,7 @@ export function createRestExploreFeature(options: RestExploreOptions = {}): Feat
       onClose: () => { view = null; stopDefaultPath(); },
     });
 
-    // `unknown`, not `string` — see the note on the SOQL runner's showError.
-    // `guidance` is OUR line, rendered as its own node below whatever the error
-    // itself said, so a caller never has to compose the two into one string.
+    // GUARD(test: extension/test/sf-error-panel-contract.test.ts::nothing hands the renderer an already-stringified error): the org text and our advice would become one line
     function showError(message: unknown, guidance?: string): void {
       setSfError(errorPanel, message, { doc, guidance });
       errorPanel.style.display = 'block';

@@ -223,7 +223,7 @@ describe('extension/lib/feature-registry', () => {
       isUserEnabled: () => true,
     });
     expect(teardown).toHaveBeenCalledOnce();
-    expect(init).toHaveBeenCalledOnce(); // not re-inited
+    expect(init).toHaveBeenCalledOnce();
   });
 
   it('resetForRouteChange does not clear active features (teardown still fires after a route change)', async () => {
@@ -234,16 +234,13 @@ describe('extension/lib/feature-registry', () => {
       init: () => {},
       teardown,
     });
-    // Init the feature
     await reg.initForCurrentRoute(['alpha'], {
       disabledRemote: new Set(),
       isUserEnabled: () => true,
     });
-    // Three route changes go by without any gate change
     reg.resetForRouteChange('r2');
     reg.resetForRouteChange('r3');
     reg.resetForRouteChange('r4');
-    // Now disable the feature — teardown MUST still fire even after 3 resets
     await reg.initForCurrentRoute(['alpha'], {
       disabledRemote: new Set(['alpha']),
       isUserEnabled: () => true,
@@ -383,11 +380,6 @@ describe('extension/lib/feature-registry', () => {
   });
 });
 
-// End-to-end over the real gate the content script builds: manifest default →
-// stored preference → remote kill switch, in that order of increasing
-// precedence. `register()` is what publishes a manifest's default into
-// lib/feature-defaults, so these go through the registry rather than poking the
-// defaults map directly.
 describe('feature-registry — enabledByDefault, stored preference, and kill-switch precedence', () => {
   const OFF_ID = '__registry-off-by-default__';
   const ON_ID = '__registry-on-by-default__';

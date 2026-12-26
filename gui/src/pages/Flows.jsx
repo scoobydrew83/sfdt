@@ -23,16 +23,14 @@ function formatRelativeTime(dateStr) {
 export default function FlowsPage() {
   const [orgs, setOrgs] = useState([]);
   const [selectedOrg, setSelectedOrg] = useState('');
-  const [activeTab, setActiveTab] = useState('scan'); // 'scan', 'conflicts', 'graph'
+  const [activeTab, setActiveTab] = useState('scan');
   const [running, setRunning] = useState(false);
   const [error, setError] = useState(null);
 
-  // Data states
   const [scanData, setScanData] = useState(null);
   const [conflictsData, setConflictsData] = useState(null);
   const [graphData, setGraphData] = useState(null);
 
-  // Search/selection states
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedFlow, setSelectedFlow] = useState('');
 
@@ -44,7 +42,6 @@ export default function FlowsPage() {
       })
       .catch(() => {});
 
-    // Try to load cached data
     api.flowScan().then(setScanData).catch(() => {});
     api.flowConflicts().then(setConflictsData).catch(() => {});
     api.flowGraph().then(setGraphData).catch(() => {});
@@ -87,7 +84,6 @@ export default function FlowsPage() {
     return 'var(--status-conflict-bg)';
   };
 
-  // Pre-select a flow in graph if it is loaded
   useEffect(() => {
     if (graphData?.nodes && !selectedFlow) {
       const keys = Object.keys(graphData.nodes);
@@ -106,7 +102,6 @@ export default function FlowsPage() {
         </div>
       </div>
 
-      {/* Control panel */}
       <div className="card mb-4">
         <div className="card-body" style={{ display: 'flex', alignItems: 'flex-end', gap: 16, flexWrap: 'wrap' }}>
           <div className="input-field" style={{ flex: 1, minWidth: 200, margin: 0 }}>
@@ -138,7 +133,6 @@ export default function FlowsPage() {
         </div>
       )}
 
-      {/* Tabs selection */}
       <div style={{ display: 'flex', gap: 8, marginBottom: 20, borderBottom: '1px solid var(--border-subtle)', paddingBottom: 8 }}>
         <button
           className={`btn btn-sm ${activeTab === 'scan' ? 'btn-primary' : 'btn-ghost'}`}
@@ -166,7 +160,6 @@ export default function FlowsPage() {
 
       {!running && (
         <div>
-          {/* TAB 1: QUALITY SCAN */}
           {activeTab === 'scan' && (
             <div>
               {!scanData ? (
@@ -262,7 +255,6 @@ export default function FlowsPage() {
             </div>
           )}
 
-          {/* TAB 2: TRIGGER CONFLICTS */}
           {activeTab === 'conflicts' && (
             <div>
               {!conflictsData ? (
@@ -346,7 +338,6 @@ export default function FlowsPage() {
             </div>
           )}
 
-          {/* TAB 3: CALL GRAPH & RELATIONSHIPS */}
           {activeTab === 'graph' && (
             <div>
               {!graphData ? (
@@ -356,7 +347,6 @@ export default function FlowsPage() {
                 />
               ) : (
                 <div style={{ display: 'grid', gridTemplateColumns: '300px 1fr', gap: 16 }}>
-                  {/* Left: Searchable node selector */}
                   <div className="card" style={{ height: 600, display: 'flex', flexDirection: 'column' }}>
                     <div style={{ padding: 12, borderBottom: '1px solid var(--border-subtle)' }}>
                       <input
@@ -414,11 +404,9 @@ export default function FlowsPage() {
                     </div>
                   </div>
 
-                  {/* Right: Selected Flow Details & Call Chains */}
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
                     {selectedFlow && graphData.nodes[selectedFlow] ? (
                       <>
-                        {/* Node Meta Cards */}
                         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
                           <div className="card" style={{ padding: 16 }}>
                             <div style={{ fontSize: 12, color: 'var(--fg-subtle)', textTransform: 'uppercase', fontWeight: 600 }}>
@@ -446,13 +434,11 @@ export default function FlowsPage() {
                           </div>
                         </div>
 
-                        {/* Incoming/Outgoing Relations */}
                         <div className="card">
                           <div className="card-head">
                             <div className="card-title">Flow Call Relationships</div>
                           </div>
                           <div className="card-body" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
-                            {/* Callers (Incoming) */}
                             <div>
                               <h3 style={{ fontSize: 12, fontWeight: 700, borderBottom: '1px solid var(--border-subtle)', paddingBottom: 6 }}>
                                 Called By ({graphData.nodes[selectedFlow].incoming.length})
@@ -477,7 +463,6 @@ export default function FlowsPage() {
                               )}
                             </div>
 
-                            {/* Subflows (Outgoing) */}
                             <div>
                               <h3 style={{ fontSize: 12, fontWeight: 700, borderBottom: '1px solid var(--border-subtle)', paddingBottom: 6 }}>
                                 Calls Subflows ({graphData.nodes[selectedFlow].outgoing.length})
@@ -512,7 +497,6 @@ export default function FlowsPage() {
                           </div>
                         </div>
 
-                        {/* Mermaid export */}
                         <div className="card">
                           <div className="card-head">
                             <div className="card-title">Mermaid Call Graph Flowchart</div>

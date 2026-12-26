@@ -1,6 +1,3 @@
-// U097: the trigger checks on Flow metadata captured from an org
-// (test/fixtures/flow-map, see the README there).
-
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'fs';
 import { runFlowQuality } from '../../src/lib/flow-quality.js';

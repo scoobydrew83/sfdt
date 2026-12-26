@@ -57,7 +57,6 @@ describe('withFileLock', () => {
     expect(await withFileLock(file, async () => 'ran', opts)).toBe('ran');
     leave('', 0);
     expect(await withFileLock(file, async () => 'ran', opts)).toBe('ran');
-    // A time stamp in the future (a clock that is off) does not block for ever.
     leave({ token: 't', pid: 1, host: 'another-machine' }, -3_600_000);
     expect(await withFileLock(file, async () => 'ran', opts)).toBe('ran');
   });
@@ -85,7 +84,7 @@ describe('withFileLock', () => {
     fs.symlinkSync(path.join(dir, 'not-there'), file);
     const tries = vi.spyOn(fsExtra, 'writeFile');
     await expect(withFileLock(file, async () => 'ran', { ...opts, waitMs: 300 })).rejects.toThrow(/\.lock is a link to nothing.*Remove it/);
-    expect(tries.mock.calls.length).toBeLessThanOrEqual(40); // 300 ms at one try per 10 ms
+    expect(tries.mock.calls.length).toBeLessThanOrEqual(40);
     expect(fs.existsSync(path.join(dir, 'not-there'))).toBe(false);
     expect(fs.readdirSync(dir)).toEqual(['.lock']);
   });
@@ -120,8 +119,7 @@ describe('withFileLock', () => {
     try {
       expect(await ending()).toMatch(/\.lock could not be taken \(.*not the lock of a run.*remove it/);
     } finally {
-      // Whoever opened the FIFO to read it waits for a writer: let it go.
-      try { fs.closeSync(fs.openSync(fifo, fs.constants.O_WRONLY | fs.constants.O_NONBLOCK)); } catch { /* nobody reads it */ }
+      try { fs.closeSync(fs.openSync(fifo, fs.constants.O_WRONLY | fs.constants.O_NONBLOCK)); } catch { }
     }
     expect(reads).not.toHaveBeenCalled();
     expect(fs.lstatSync(fifo).isFIFO()).toBe(true);
@@ -129,7 +127,6 @@ describe('withFileLock', () => {
   });
 
   it('G06: a link in the lock folder is not followed, whatever it leads to, and the wait ends at its limit with the reason', async () => {
-    // What it leads to reads like the lock of a process that is gone, or is a device.
     const target = path.join(dir, 'target');
     fs.writeFileSync(target, JSON.stringify({ token: 'link', pid: deadPid(), host: os.hostname() }));
     fs.mkdirSync(file);
@@ -142,14 +139,12 @@ describe('withFileLock', () => {
     expect(fs.readdirSync(file).sort()).toEqual(names);
     expect(fs.lstatSync(path.join(file, 'link')).isSymbolicLink()).toBe(true);
     expect(fs.existsSync(target)).toBe(true);
-    // A holder's own file beside them is still read: the lock is held, and the message names the holder.
     fs.writeFileSync(path.join(file, 'held'), JSON.stringify({ token: 'held', pid: process.pid, host: os.hostname() }));
     expect(await ending({ staleMs: 60_000 })).toMatch(new RegExp(`Another run is at work.*process ${process.pid}\\b`));
     expect(fs.readdirSync(dir).sort()).toEqual(['.lock', 'target']);
   });
 
   it('G06: whoever takes the lock removes the folders that killed waiters left beside it, and nothing else', async () => {
-    // As a waiter leaves it that is killed while it makes its lock: a folder beside the lock, with its file in it.
     const beside = (name, ageMs) => {
       fs.mkdirSync(path.join(dir, name));
       fs.writeFileSync(path.join(dir, name, 'holder'), '{}');
@@ -160,16 +155,44 @@ describe('withFileLock', () => {
     beside(`..lock.${randomUUID()}.new`, 60_000);
     beside(`..lock.${randomUUID()}.new`, 60_000);
     const kept = [
-      beside(`..lock.${randomUUID()}.new`, 0), // of a waiter that is at work
-      beside('..lock.notes.new', 60_000), // not a name this lock gives
-      beside(`..other.lock.${randomUUID()}.new`, 60_000), // of another lock
+      beside(`..lock.${randomUUID()}.new`, 0),
+      beside('..lock.notes.new', 60_000),
+      beside(`..other.lock.${randomUUID()}.new`, 60_000),
       beside('elsewhere', 60_000),
-      `..lock.${randomUUID()}.new`, // a link is not a waiter's folder
+      `..lock.${randomUUID()}.new`,
     ];
     fs.symlinkSync(path.join(dir, 'elsewhere'), path.join(dir, kept.at(-1)));
     expect(await withFileLock(file, async () => fs.readdirSync(dir).sort(), opts)).toEqual([...kept, '.lock'].sort());
     expect(fs.readdirSync(dir).sort()).toEqual([...kept].sort());
     expect(fs.readdirSync(path.join(dir, 'elsewhere'))).toEqual(['holder']);
+  });
+
+  it('G06: a heartbeat that finds its file gone does not end the process (no spy: it would handle the rejection)', async () => {
+    const seen = [];
+    const onRejection = (err) => seen.push(err);
+    const { utimes } = fsExtra;
+    let beats = 0;
+    process.on('unhandledRejection', onRejection);
+    try {
+      fsExtra.utimes = async () => { beats++; throw Object.assign(new Error('gone'), { code: 'ENOENT' }); };
+      await withFileLock(file, () => sleep(120), opts);
+      await sleep(10);
+      expect(beats).toBeGreaterThan(0);
+      expect(seen).toEqual([]);
+    } finally {
+      fsExtra.utimes = utimes;
+      process.off('unhandledRejection', onRejection);
+    }
+  });
+
+  it('G06: an empty lock folder blocks nobody where a rename does not replace a folder (Windows)', async () => {
+    const rename = fsExtra.rename.bind(fsExtra);
+    vi.spyOn(fsExtra, 'rename').mockImplementation(async (from, to) => {
+      if (fs.existsSync(to)) throw Object.assign(new Error('EPERM'), { code: 'EPERM' });
+      return rename(from, to);
+    });
+    fs.mkdirSync(file);
+    expect(await withFileLock(file, async () => 'ran', opts)).toBe('ran');
   });
 
   it('G06: a waiter whose new lock was taken for one left behind makes it again', async () => {
@@ -191,7 +214,6 @@ describe('withFileLock', () => {
     await expect(withFileLock(file, async () => 'ran', { ...opts, waitMs: 300 })).rejects.toThrow(/old lock .*\.lock could not be removed \(EPERM/);
     expect(removals.mock.calls.length).toBeLessThanOrEqual(40);
     expect(fs.readdirSync(file)).toEqual(['t']);
-    // The same when the new lock cannot be moved into place.
     removals.mockRestore();
     const moves = vi.spyOn(fsExtra, 'rename').mockImplementation(async () => { throw refused(); });
     await expect(withFileLock(file, async () => 'ran', { ...opts, waitMs: 300 })).rejects.toThrow(/\.lock could not be taken \(EPERM/);
@@ -255,12 +277,9 @@ describe('withFileLock, between processes', () => {
 
   it('G06: a contender that judged the old lock abandoned does not remove the lock another one took meanwhile', async () => {
     const gone = await abandon();
-    // A is ready to take the abandoned lock over, and holds it until it is told to stop.
     const go = path.join(dir, 'go');
     const stop = path.join(dir, 'stop');
     const a = contender({ startFile: go, holdUntil: stop, opts: { staleMs: 60_000, waitMs: 20_000, pollMs: 5 } });
-    // B has read the old lock and asks whether its process is gone: the last thing before it acts.
-    // At that moment A takes the lock over, start to end, while B stands still.
     const kill = process.kill.bind(process);
     let interleaved = false;
     vi.spyOn(process, 'kill').mockImplementation((pid, signal) => {
@@ -276,7 +295,6 @@ describe('withFileLock, between processes', () => {
     await expect(b).rejects.toThrow(new RegExp(`Another run is at work.*process ${a.pid}\\b`));
     expect(interleaved).toBe(true);
     expect(ran).toBe(false);
-    // A still holds its lock, and ends in the usual way.
     fs.writeFileSync(stop, '');
     expect(await a.done).toEqual({ code: 0, stderr: '' });
     expect(lines()).toEqual([`+${a.pid}`, `-${a.pid}`]);
@@ -286,14 +304,13 @@ describe('withFileLock, between processes', () => {
   it('G06: of many processes that find one abandoned lock, never more than one holds it at a time', async () => {
     const count = 16;
     await abandon();
-    const startAt = Date.now() + 1500; // all of them are up by then, and judge the old lock together
+    const startAt = Date.now() + 1500;
     const all = Array.from({ length: count }, (_, i) => contender({ startAt, holdMs: 1 + (i % 4), opts: { staleMs: 60_000, waitMs: 60_000, pollMs: 1 + (i % 3) } }));
     const ends = await Promise.all(all.map((c) => c.done));
     expect(ends).toEqual(Array(count).fill({ code: 0, stderr: '' }));
     const seen = lines();
     expect(seen).not.toContain('CLASH');
     expect(seen).toHaveLength(2 * count);
-    // Each start is followed by the end of the same process: nobody started in between.
     for (let i = 0; i < seen.length; i += 2) expect([seen[i][0], seen[i + 1]]).toEqual(['+', `-${seen[i].slice(1)}`]);
     expect(new Set(seen.filter((l) => l[0] === '+')).size).toBe(count);
     expect(fs.readdirSync(dir)).toEqual(['journal']);

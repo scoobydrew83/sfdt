@@ -11,8 +11,6 @@ import {
   type SmartDeploySummary,
 } from '../src/lib/smart-deploy-output.js';
 
-// What `sfdt deploy --smart --dry-run --json` prints. The CLI's own test
-// (test/commands/deploy.test.js) checks that it emits exactly these files.
 const fixture = (name: string) =>
   readFileSync(new URL(`../../test/fixtures/sfdt-deploy-smart-json/${name}`, import.meta.url), 'utf8');
 const PASSED = fixture('validate-passed.json');
@@ -234,10 +232,6 @@ describe('isValidationJobId', () => {
 });
 
 describe('buildQuickDeployCommand', () => {
-  // The command targets the sf CLI directly: the sfdt deployment-assistant
-  // path can't promote a smart-deploy validation job (its quick-deploy
-  // confirm read is not SFDT_NON_INTERACTIVE-gated and its non-interactive
-  // branch requires — and would archive/tag — a manifest/release manifest).
   it('builds the direct sf quick-deploy command', () => {
     expect(buildQuickDeployCommand({ jobId: '0Af5g00000KxYzD', org: 'dev' })).toBe(
       'sf project deploy quick --job-id 0Af5g00000KxYzD --target-org dev',

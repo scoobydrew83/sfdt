@@ -3,8 +3,6 @@ import { Command } from 'commander';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
-// Mirrors the SKILLS_DIR resolution in src/commands/skills.js (both are two dirs
-// up from their own location → repo root → skills/).
 const TEST_DIR = path.dirname(fileURLToPath(import.meta.url));
 const SKILLS_DIR = path.resolve(TEST_DIR, '..', '..', 'skills');
 
@@ -84,13 +82,11 @@ describe('skills export command', () => {
   });
 
   describe('U168 layouts', () => {
-    // Real SKILLS_DIR-relative paths so folderRel resolves to clean skill names.
     beforeEach(() => {
       glob.mockResolvedValue([
         path.join(SKILLS_DIR, 'sf-apex-review', 'SKILL.md'),
         path.join(SKILLS_DIR, 'sf-flow-review', 'SKILL.md'),
       ]);
-      // Nothing exists in the target project yet; the bundled skills dir does.
       fs.pathExists.mockImplementation(async (p) => String(p) === SKILLS_DIR);
     });
 
@@ -316,9 +312,6 @@ describe('skills export command', () => {
 
 describe('skills export --target pack', () => {
   beforeEach(() => {
-    // Per-pattern glob: SKILL.md lookup returns absolute paths under the real
-    // SKILLS_DIR (so folderRel resolves cleanly); the file sweep returns repo-
-    // relative paths as glob(cwd: SKILLS_DIR) would.
     glob.mockImplementation(async (pattern) => {
       if (pattern === '**/SKILL.md') {
         return [
@@ -326,7 +319,6 @@ describe('skills export --target pack', () => {
           path.join(SKILLS_DIR, 'sfdt-cli', 'SKILL.md'),
         ];
       }
-      // Includes an eval seed to prove it's filtered out of manifests/packs.
       return [
         'sf-deploy/SKILL.md',
         'sf-deploy/evals/evals.json',
@@ -350,10 +342,8 @@ describe('skills export --target pack', () => {
 
     expect(process.exitCode).toBeUndefined();
 
-    // Output skills/ tree is emptied before copying so re-exports are reproducible.
     expect(fs.emptyDir).toHaveBeenCalledWith(expect.stringContaining(path.join('out-pack', 'skills')));
 
-    // One copy per skill folder, from SKILLS_DIR/<name> → <out>/skills/<name>
     expect(fs.copy).toHaveBeenCalledTimes(2);
     expect(fs.copy).toHaveBeenCalledWith(
       path.join(SKILLS_DIR, 'sf-deploy'),
@@ -361,7 +351,6 @@ describe('skills export --target pack', () => {
       expect.objectContaining({ filter: expect.any(Function) }),
     );
 
-    // Eval seeds are excluded from the pack copy
     const filter = fs.copy.mock.calls[0][2].filter;
     expect(filter(path.join(SKILLS_DIR, 'sf-deploy', 'evals', 'evals.json'))).toBe(false);
     expect(filter(path.join(SKILLS_DIR, 'sf-deploy', 'SKILL.md'))).toBe(true);
@@ -392,17 +381,12 @@ describe('skills export --target pack', () => {
 
     const cli = manifest.skills.find((s) => s.name === 'sfdt-cli');
     expect(cli.category).toBe('sfdt');
-    // SKILL.md first, then remaining files alphabetically.
     expect(cli.files).toEqual(['SKILL.md', 'references/commands.md']);
   });
 
   it('orders manifest skills deterministically regardless of glob order', async () => {
-    // glob() guarantees no ordering. Unsorted, every export reshuffles the
-    // manifest and shows up as a spurious diff in the generated pack repo
-    // (scoobydrew83/sfdt-skills), which the release job syncs.
     glob.mockImplementation(async (pattern) => {
       if (pattern === '**/SKILL.md') {
-        // Reverse of sorted order — a passing assertion below means we sorted.
         return [
           path.join(SKILLS_DIR, 'sfdt-cli', 'SKILL.md'),
           path.join(SKILLS_DIR, 'sf-deploy', 'SKILL.md'),
@@ -420,8 +404,6 @@ describe('skills export --target pack', () => {
   });
 
   it('bumps the mirror README "Synced from" footer from package.json', async () => {
-    // The pack repo's README footer must track the shipped CLI version — the
-    // export owns it so every sync (CI or manual) stays in step (harness H-014).
     fs.readFile.mockImplementation(async (file) => {
       if (String(file).endsWith('README.md')) {
         return '# SFDT Agent Skills\n\nSynced from `@sfdt/cli` v0.0.0.\n';
@@ -437,8 +419,6 @@ describe('skills export --target pack', () => {
     expect(readmeWrite, 'README.md should be rewritten').toBeTruthy();
     const written = readmeWrite[1];
     expect(written).not.toContain('v0.0.0.');
-    // Footer now carries the real package.json version — asserted structurally so
-    // the test doesn't need bumping on every release.
     expect(written).toMatch(/Synced from `@sfdt\/cli` v\d+\.\d+\.\d+\./);
   });
 
@@ -456,5 +436,35 @@ describe('skills export --target pack', () => {
     expect(output.result.target).toBe('pack');
     expect(output.result.skillsCount).toBe(2);
     expect(output.result.skills).toContain('sf-deploy');
+  });
+});
+
+describe('skills guards', () => {
+  it('exports a description holding a YAML escape that JSON does not have', async () => {
+    fs.readFile.mockResolvedValue('---\nname: sf-x\ndescription: "a \\_ b"\n---\nBody');
+    const out = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    await createProgram().parseAsync(['node', 'sfdt', 'skills', 'export', '--target', 'pack', '--json']);
+    out.mockRestore();
+    const [, manifest] = fs.writeJson.mock.calls.find(([file]) => file.endsWith('manifest.json'));
+    expect(manifest.skills[0].description).toBe('a \\_ b');
+  });
+
+  it('finds the bundled skills when the CWD is outside the package', async () => {
+    const cwd = vi.spyOn(process, 'cwd').mockReturnValue('/somewhere/else');
+    vi.resetModules();
+    let fresh;
+    try {
+      fresh = await import('../../src/commands/skills.js');
+    } finally {
+      cwd.mockRestore();
+    }
+    const freshFs = (await import('fs-extra')).default;
+    freshFs.pathExists.mockResolvedValue(false);
+    const out = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    const program = new Command();
+    fresh.registerSkillsCommand(program);
+    await program.parseAsync(['node', 'sfdt', 'skills', 'export', '--target', 'claude', '--json']);
+    out.mockRestore();
+    expect(freshFs.pathExists).toHaveBeenCalledWith(SKILLS_DIR);
   });
 });

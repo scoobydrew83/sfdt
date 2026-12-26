@@ -1,12 +1,6 @@
 import { execa } from 'execa';
 
-// Refs that start with '-' would be parsed by git as option flags rather
-// than refs; the rest of the class covers branch names, tags, SHAs, and
-// rev syntax (~, ^, @{...}, refs/heads/...). The leading `(?!.*\.\.)` rejects
-// any `..` sequence: git ref names never legitimately contain it, and barring
-// it keeps a validated ref safe to reuse in a file-path context downstream
-// (defense-in-depth — callers pass single refs, never range expressions).
-// Path lists of a large repository run to many megabytes.
+// GUARD(test: test/lib/git-utils.test.js::rejects refs containing ".."): a leading dash is a git option, and .. a range
 const GIT_LIST_BUFFER = 512 * 1024 * 1024;
 
 export const SAFE_GIT_REF_PATTERN = /^(?!.*\.\.)[A-Za-z0-9._/~^@:{}][A-Za-z0-9._/~^@:{}-]*$/;
@@ -26,7 +20,6 @@ export function isSafeGitRef(ref) {
  * @returns {Promise<string>} merge-base SHA, or `base` unchanged
  */
 export async function resolveBaseRef(base, head, cwd) {
-  // If the caller passed a specific commit SHA we trust it as-is.
   if (/^[0-9a-f]{7,40}$/i.test(base)) return base;
 
   const mergeBase = await execa('git', ['merge-base', base, head], { cwd, reject: false });
@@ -63,11 +56,6 @@ export async function diffNameStatus(base, head, paths, cwd) {
     { cwd, reject: false, stripFinalNewline: false, maxBuffer: GIT_LIST_BUFFER },
   );
 }
-
-// ── Release helpers ──────────────────────────────────────────────────────────
-// JS twins of scripts/lib/git-utils.sh, used by the release engine
-// (src/lib/release-manifest.js). test/lib/bash-twins-parity.test.js runs both
-// on the same repository.
 
 /**
  * The newest release tag (`v*`), by version order rather than by date.
@@ -116,8 +104,6 @@ export async function getCurrentBranch(cwd) {
   const result = await execa('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { cwd, reject: false });
   return result.exitCode === 0 ? (result.stdout || '').trim() : '';
 }
-
-// ── Tree helpers ─────────────────────────────────────────────────────────────
 
 /**
  * The commit id a ref names, as git itself resolves it
@@ -171,7 +157,7 @@ export async function listFilesAtRef(ref, paths, cwd) {
  */
 export async function showFileAtRef(ref, filePath, cwd) {
   if (!isSafeGitRef(ref)) return null;
-  // `./` makes git read the path from `cwd`, not from the repository root.
+  // GUARD(test: test/lib/git-utils.test.js::reads the path from the project directory, not from the repository root): git reads a plain path from the repository root, not the project folder
   const result = await execa('git', ['show', `${ref}:./${filePath}`], {
     cwd,
     reject: false,

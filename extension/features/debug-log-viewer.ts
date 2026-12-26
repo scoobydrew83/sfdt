@@ -20,13 +20,8 @@ const DEBUG_LOG_SETTINGS_SCHEMA = z.object({
 
 registerSettingsShape('debug-log-viewer', DEBUG_LOG_SETTINGS_SCHEMA);
 
-// Auto-refresh poll interval. 15s sits in the middle of the sanctioned 10–30s
-// band: frequent enough to surface new logs while a trace flag is active,
-// infrequent enough not to hammer the Tooling API. The timer is owned at
-// feature scope and cleared on close()/teardown() so it never orphans.
 export const AUTO_REFRESH_INTERVAL_MS = 15_000;
 
-// Tooling API single-record delete endpoint for an ApexLog row.
 export function buildLogDeleteEndpoint(id: string): string {
   return `/services/data/${currentApiVersion()}/tooling/sobjects/ApexLog/${id}`;
 }
@@ -42,7 +37,6 @@ export interface ApexLogRow {
   LogUser?: { Name?: string };
 }
 
-// Pure query builder so the SOQL is unit-testable without a live org.
 export function buildApexLogQuery(limit: number): string {
   const safeLimit = Math.max(1, Math.min(200, Math.floor(limit)));
   return (
@@ -58,15 +52,9 @@ export function formatBytes(n: number): string {
   return `${(n / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-// Import-from-disk cap. The parser handles 5 MB in ~30 ms, so 30 MB is generous
-// headroom while still rejecting absurd files before they hang the tab.
 export const MAX_IMPORT_BYTES = 30 * 1024 * 1024;
 
-// Analyze a LOCAL log file's text via the SAME analyzer path as an org log —
-// but with ZERO Salesforce calls (it's a user-picked file, no `api` involved).
-// Returns the ViewHandle, or null when the input is rejected (empty / not a log)
-// so the caller doesn't open an empty analyzer over garbage. The parser never
-// throws, so "clearly not a log" = no header AND no recognised events.
+// GUARD(test: extension/test/debug-log-import.test.ts::rejects a non-log file with a friendly note and never opens the analyzer): an empty analyzer would open over a wrong file
 export function importApexLogText(
   text: string,
   fileName: string,
@@ -88,9 +76,6 @@ export interface DebugLogViewerOptions {
   doc?: Document;
   win?: Window;
   api?: SalesforceApiClient;
-  // Cross-link into the Trace Flags manager (P3-1). When provided, the Debug
-  // Logs header shows a "⚑ Trace flags" entry that opens it — the two tools are
-  // siblings (a trace flag is what makes ApexLogs appear in the first place).
   onManageTraceFlags?: () => void;
 }
 
@@ -131,9 +116,6 @@ export function createDebugLogViewerFeature(options: DebugLogViewerOptions = {})
     const body = doc.createElement('div');
     body.className = 'sfdt-view-body';
 
-    // Toolbar lives at the top of the BODY, not in presentView's header, so it
-    // shows in both presentations — the workspace tab supplies its own chrome
-    // and would swallow anything put in the header there.
     const bar = toolbar(doc);
 
     const filterField = field({
@@ -143,8 +125,6 @@ export function createDebugLogViewerFeature(options: DebugLogViewerOptions = {})
     });
     filterField.classList.add('sfdt-toolbar-grow');
 
-    // Auto-refresh toggle — native checkbox in a <label> so it's labelled and
-    // keyboard-operable for free. OFF by default; toggling on starts the poll.
     const autoLabel = doc.createElement('label');
     autoLabel.className = 'sfdt-check';
     const autoToggle = doc.createElement('input');
@@ -171,9 +151,6 @@ export function createDebugLogViewerFeature(options: DebugLogViewerOptions = {})
 
     bar.appendChild(filterField);
     bar.appendChild(autoLabel);
-    // Entry into the Trace Flags manager (only when wired by the entrypoint).
-    // The two tools are siblings — a trace flag is what makes ApexLogs exist at
-    // all — so this is a cross-link, not a duplicate of that view.
     if (onManageTraceFlags) {
       bar.appendChild(
         button({
@@ -194,10 +171,6 @@ export function createDebugLogViewerFeature(options: DebugLogViewerOptions = {})
     main.className = 'sfdt-view-main';
     body.appendChild(main);
 
-    // Import-from-disk zone. Analyzes a LOCAL .log/.txt via the same analyzer as
-    // an org log, with NO Salesforce call — so it works with no session at all.
-    // The file input is natively labelled (wrapped in <label>) and keyboard-
-    // operable (Enter/Space opens the picker); the zone is also a drop target.
     const importZone = doc.createElement('div');
     importZone.className = 'sfdt-drop';
     const importLabel = doc.createElement('label');
@@ -234,12 +207,6 @@ export function createDebugLogViewerFeature(options: DebugLogViewerOptions = {})
     tableWrap.appendChild(table);
     main.appendChild(tableWrap);
 
-    // Governor limits of whichever log is selected — the same component the
-    // Execute Anonymous runner uses, fed by the body fetch that populates the
-    // pane below rather than a second call.
-    // Org-side failure (session, permissions, a bad query). A div rather than a
-    // <pre> on purpose: the log pane below is the only <pre> in this view, and
-    // tests — like a user's eye — reach for it by that.
     const errPanel = renderSfError(null, { doc });
     errPanel.style.display = 'none';
     main.appendChild(errPanel);
@@ -258,8 +225,7 @@ export function createDebugLogViewerFeature(options: DebugLogViewerOptions = {})
     statusBar.appendChild(status);
     body.appendChild(statusBar);
 
-    // Reads a user-picked/dropped file and opens the analyzer. Rejects oversized
-    // files up front (before reading) with a visible toast — never an org call.
+    // GUARD(test: extension/test/debug-log-import.test.ts::rejects an oversized file with a visible message and does not open the analyzer): a huge file would freeze the tab
     async function handleImportFile(file: File | null | undefined): Promise<void> {
       if (!file) return;
       if (file.size > MAX_IMPORT_BYTES) {
@@ -281,7 +247,7 @@ export function createDebugLogViewerFeature(options: DebugLogViewerOptions = {})
 
     importInput.addEventListener('change', () => {
       void handleImportFile(importInput.files?.[0]);
-      // Reset so re-picking the same file fires 'change' again.
+      // GUARD(test: extension/test/log-and-data-guards.test.ts::clears the file input so the same file can be picked again): the same file could not be picked twice
       importInput.value = '';
     });
     importZone.addEventListener('dragover', (e) => {
@@ -304,9 +270,6 @@ export function createDebugLogViewerFeature(options: DebugLogViewerOptions = {})
       onClose: () => { view = null; },
     });
 
-    // The rows currently loaded, held for the client-side filter. Re-querying on
-    // each keystroke would put a Tooling round-trip behind every character; the
-    // page is at most 200 rows, so filtering in memory is instant and free.
     let loaded: ApexLogRow[] = [];
     let selectedRow: HTMLTableRowElement | null = null;
 
@@ -316,25 +279,19 @@ export function createDebugLogViewerFeature(options: DebugLogViewerOptions = {})
       tr.setAttribute('aria-current', 'true');
       logPane.style.display = 'block';
       logPane.className = 'sfdt-console';
-      // The pane is reused, so a previous failure's role="alert" would still be
-      // on it — announcing the next log body as an error.
+      // GUARD(test: extension/test/log-and-data-guards.test.ts::stops announcing an error when the next log body loads): the next log would be announced as an error
       clearSfError(logPane);
       logPane.textContent = 'Loading log…';
       limits.render(null);
       try {
         const raw = await fetchBody(row.Id);
         renderApexLogBody(logPane, raw, doc);
-        // The body is already here, and parsing it is what the analyzer would do
-        // on click anyway — so the governor limits come for free rather than
-        // costing a second fetch behind a second button.
         limits.render(pickLimitSnapshot(parseApexLog(raw).limits));
       } catch (err) {
         setSfError(logPane, err, { doc });
       }
     }
 
-    // "Analyze" — fetch the body (same path as showLog, no second fetch route),
-    // parse it, and open the profiler view (timings + limits + inventories).
     async function analyze(row: ApexLogRow): Promise<void> {
       try {
         const raw = await fetchBody(row.Id);
@@ -347,8 +304,7 @@ export function createDebugLogViewerFeature(options: DebugLogViewerOptions = {})
 
     function matchesFilter(row: ApexLogRow, needle: string): boolean {
       if (!needle) return true;
-      // Match what is on screen, including the rendered timestamp — someone
-      // filtering "9:55" means the column they can see, not the ISO string.
+      // GUARD(test: extension/test/log-and-data-guards.test.ts::filters by the start time as it is shown in the table): a time copied from the table would match nothing
       return [
         new Date(row.StartTime).toLocaleString(),
         row.LogUser?.Name ?? '',
@@ -374,8 +330,6 @@ export function createDebugLogViewerFeature(options: DebugLogViewerOptions = {})
       const typed = filterField.value.trim();
       const rows = loaded.filter((r) => matchesFilter(r, typed.toLowerCase()));
       while (tbody.firstChild) tbody.removeChild(tbody.firstChild);
-      // The <tr> it pointed at is gone; holding the reference would leave the
-      // next removeAttribute() writing to a detached node.
       selectedRow = null;
 
       const noun = `log${loaded.length === 1 ? '' : 's'}`;
@@ -411,8 +365,6 @@ export function createDebugLogViewerFeature(options: DebugLogViewerOptions = {})
 
         const statusCell = doc.createElement('td');
         const pill = doc.createElement('span');
-        // Anything that is not 'Success' is a failure code the user needs to
-        // read verbatim (a LimitException, 'Skipped'), so the raw value stays.
         pill.className =
           row.Status === 'Success' ? 'sfdt-pill sfdt-success' : 'sfdt-pill sfdt-error';
         pill.textContent = row.Status;
@@ -429,7 +381,7 @@ export function createDebugLogViewerFeature(options: DebugLogViewerOptions = {})
             iconName: 'chart',
             small: true,
             ariaLabel: `Analyze log: ${row.Operation}`,
-            // stopPropagation so Analyze doesn't also trigger the row's click.
+            // GUARD(test: extension/test/log-and-data-guards.test.ts::Analyze does not also open the log in the pane): Analyze would also open the log below
             onClick: (e) => {
               e.stopPropagation();
               void analyze(row);
@@ -464,9 +416,7 @@ export function createDebugLogViewerFeature(options: DebugLogViewerOptions = {})
 
     filterField.addEventListener('input', renderRows);
 
-    // Fetch EVERY ApexLog Id in the org, following query pagination — the org's
-    // log count routinely exceeds the 2000-row first page, so a single query
-    // would under-count and leave logs behind.
+    // GUARD(test: extension/test/debug-log-viewer.test.ts::after count-confirm, then refreshes): only the first page of logs would be deleted
     async function fetchAllLogIds(): Promise<string[]> {
       const ids: string[] = [];
       let page = await api.query<{ Id: string }>('SELECT Id FROM ApexLog');
@@ -497,11 +447,7 @@ export function createDebugLogViewerFeature(options: DebugLogViewerOptions = {})
      * Returns null when the count failed; the user has already been told.
      */
     async function countAllLogIds(): Promise<string[] | null> {
-      // Disabling the FOCUSED element hands focus to <body> in a real browser,
-      // so the busy affordance would otherwise do exactly the damage the split
-      // prevents: the dialog captures `doc.activeElement` when it opens, and by
-      // then the trigger would no longer be it. Remembered against the same
-      // expression the dialog reads, and put back with the button.
+      // GUARD(test: extension/test/debug-log-viewer.test.ts::keeps the trigger busy across the count, and focusable once the dialog is up): focus would be lost while the logs are counted
       const hadFocus = doc.activeElement === deleteBtn;
       deleteBtn.disabled = true;
       try {
@@ -511,11 +457,9 @@ export function createDebugLogViewerFeature(options: DebugLogViewerOptions = {})
         showToast(err instanceof Error ? err.message : String(err), { doc, kind: 'error' });
         return null;
       } finally {
-        // Re-enabled BEFORE anything can open a dialog. See above.
+        // GUARD(test: extension/test/debug-log-viewer.test.ts::returns focus to the Delete button when the confirm is cancelled): focus cannot return to a disabled button
         deleteBtn.disabled = false;
-        // …and only when the disable is what lost the focus. If the user moved
-        // it somewhere real while the org was being counted, leave it there —
-        // a busy affordance that yanks focus back is its own bug.
+        // GUARD(test: extension/test/log-and-data-guards.test.ts::leaves the focus where the user moved it while the logs were counted): focus would jump back from where the user went
         if (hadFocus && (doc.activeElement === null || doc.activeElement === doc.body)) {
           deleteBtn.focus();
         }
@@ -527,9 +471,7 @@ export function createDebugLogViewerFeature(options: DebugLogViewerOptions = {})
       deleteBtn.disabled = true;
       status.textContent = `Deleting ${ids.length} ${logNoun(ids.length)}…`;
       try {
-        // Chunked concurrency so a large org doesn't fire thousands of requests
-        // at once (or serialise into a multi-minute hang). ponytail: fixed
-        // chunk of 10; make it adaptive only if rate limits bite.
+        // GUARD(test: extension/test/log-and-data-guards.test.ts::deletes at most ten logs at a time): thousands of requests would start at once
         const CHUNK = 10;
         for (let i = 0; i < ids.length; i += CHUNK) {
           await Promise.all(
@@ -545,14 +487,9 @@ export function createDebugLogViewerFeature(options: DebugLogViewerOptions = {})
       }
     }
 
-    // One run at a time. This is the re-entrancy guard the trigger's `disabled`
-    // used to be, and it is a flag for the reason ui/confirm-dialog.ts's caller
-    // contract gives: a disabled trigger cannot be focused, so it cannot be the
-    // thing that keeps a modal from being opened twice.
+    // GUARD(test: extension/test/log-and-data-guards.test.ts::opens one delete dialog however often Delete all logs is clicked): a second click would open a second dialog
     let deleteInFlight = false;
 
-    // Bulk delete — clears ALL of the org's ApexLog rows (the standard "clear my
-    // debug logs" dev action), not just the loaded page.
     async function deleteAll(): Promise<void> {
       if (deleteInFlight) return;
       deleteInFlight = true;
@@ -612,8 +549,7 @@ export function createDebugLogViewerFeature(options: DebugLogViewerOptions = {})
       await open();
     },
 
-    // Unwinds injected DOM and — critically — clears the auto-refresh interval
-    // so no orphan timer survives a kill-switch/route change (CONVENTIONS + AC1).
+    // GUARD(test: extension/test/debug-log-viewer.test.ts::toggling on starts an interval that re-runs the query, and teardown clears it): the refresh timer would run on after a shutdown
     teardown() {
       close();
     },

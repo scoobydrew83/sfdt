@@ -1,37 +1,20 @@
-// Worker-side Salesforce API proxy. This is the ONLY place the `sid` is joined
-// to an outbound request — it runs exclusively in the background service worker
-// (driven by the `sfApiFetch` route in background.ts). The page-side client
-// (lib/salesforce-api.ts) sends a description of the call here and receives back
-// only the response *text* — never the sid.
-//
-// Logic (host derivation, dual-host fallback, 401 clear-and-retry) mirrors the
-// old client-side `SalesforceApiClient` so its tests port over almost verbatim.
-// Everything platform-specific (real fetch, chrome.cookies) is injected, so the
-// core stays unit-testable without a browser.
-
 import { mySalesforceHostname } from './hostname.js';
 import { isSalesforceErrorBody } from './sf-error-body.js';
 
-// Placeholder the client stamps in place of the SOAP <sessionId>. The worker
-// swaps it for the real sid inside the SessionHeader before sending, so the
-// page never holds a session id even for SOAP calls.
+// GUARD(test: extension/test/api-guards.test.ts::puts the session into a header with the prefix of the Metadata API): the session id could be put into the body of the call
 export const SOAP_SID_SENTINEL = '__SFDT_SID_SENTINEL__';
 
-// Only these request headers survive to the outbound fetch. Authorization is
-// deliberately absent: the worker injects it from the cookie, and any
-// client-supplied Authorization is stripped so the page can't smuggle a sid in.
+// GUARD(test: extension/test/sf-api-proxy.test.ts::injects the Authorization header itself and strips any client-supplied one): the page could send its own session id
 const ALLOWED_HEADERS = new Set(['accept', 'content-type', 'soapaction', 'calloptions']);
 
 export interface SfApiFetchRequest {
   kind?: 'json' | 'text' | 'soap';
   method: string;
-  endpoint: string; // must start with '/'
+  endpoint: string;
   query?: Record<string, string>;
   body?: string | null;
   headers?: Record<string, string>;
   soap?: { sentinel: string };
-  // App-tab callers (chrome-extension:// page) pass their org origin explicitly;
-  // content scripts omit it and the worker uses the sender origin instead.
   targetOrigin?: string;
 }
 
@@ -50,15 +33,11 @@ export interface SfApiFetchFailure {
 
 export type SfApiFetchResponse = SfApiFetchSuccess | SfApiFetchFailure;
 
-// Cached resolution result for one page host. Holds NO sid — only the resolved
-// API base URL and the (non-secret) org id used to detect an org switch.
 export interface SessionCacheEntry {
   baseUrl: string;
   orgId: string;
 }
 
-// Worker-only per-host cache (chrome.storage.session, injected). See
-// lib/sf-session-cache.ts.
 export interface SessionCache {
   get(host: string): Promise<SessionCacheEntry | null>;
   set(host: string, entry: SessionCacheEntry): Promise<void>;
@@ -67,36 +46,18 @@ export interface SessionCache {
 
 export interface SfApiProxyDeps {
   fetchImpl: typeof fetch;
-  // Returns the raw `sid` cookie value for a base URL, or null. The caller is
-  // responsible for enforcing the Salesforce host allowlist before reading a
-  // cookie (background.ts wires isAllowedCookieUrl into this closure).
   cookieGet: (url: string) => Promise<string | null>;
-  // Origin the message came from (sender.origin / sender.tab.url), already
-  // validated against the allowlist. Used only when the request omits
-  // targetOrigin.
   senderOrigin?: string | null;
-  // Optional per-host session-resolution cache (chrome.storage.session). When
-  // present, a resolved base URL is remembered per page host so repeat calls
-  // read a single cookie instead of scanning every candidate domain.
   cache?: SessionCache;
 }
 
-// Salesforce sid cookies are `<OrgId(15)>!<sessionKey>`. The prefix before the
-// first `!` is the org id — non-secret (it appears in URLs) and stable per org.
-// Used to cross-match a sid against a candidate base domain: a candidate whose
-// cookie carries a DIFFERENT org id belongs to another org the user is also
-// logged into, and must not be used to authenticate this org's request.
+// GUARD(test: extension/test/sf-session-resolution.test.ts::drops a candidate whose sid is for a DIFFERENT org): the session of another org would be used
 export function orgIdFromSid(sid: string): string | null {
   const bang = sid.indexOf('!');
   return bang > 0 ? sid.slice(0, bang) : null;
 }
 
-// SID-prefix (Org ID) cross-matching across candidate base domains. Keeps only
-// the candidates whose sid shares the page origin's org id — this is what
-// resolves the true instance on exotic domains (mcas / gov / cn) where the
-// naive host guess could point at a stale cross-org cookie. A candidate whose
-// sid has no parseable org id is kept (best-effort); if the reference origin
-// itself has no usable org id, no filtering is applied.
+// GUARD(test: extension/test/api-guards.test.ts::keeps a host whose session names no org): an opaque session would exclude a working host
 export function crossMatchByOrgId(
   baseUrls: string[],
   sids: Map<string, string>,
@@ -133,10 +94,6 @@ function escapeForRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-// Replace the sentinel ONLY where it sits as a <sessionId> element value — never
-// a blanket string swap — so a sentinel that happens to appear inside the SOAP
-// body args can't be turned into the sid. Handles the `met:` namespace prefix
-// used by the Metadata API.
 function injectSoapSid(body: string, sentinel: string, sid: string): string {
   const esc = escapeForRegex(sentinel);
   const pattern = new RegExp(`(<(?:\\w+:)?sessionId>)${esc}(</(?:\\w+:)?sessionId>)`, 'g');
@@ -147,7 +104,7 @@ export function deriveBaseUrls(originStr: string): string[] {
   const url = new URL(originStr);
   const mySf = mySalesforceHostname(url.hostname);
   const mySfOrigin = mySf ? `https://${mySf}` : null;
-  // `.my.salesforce.com` first — REST/Tooling reliable; lightning.force.com often 401s.
+  // GUARD(test: extension/test/sf-api-proxy.test.ts::prefers my.salesforce.com over): lightning.force.com often answers 401
   return Array.from(new Set([mySfOrigin, url.origin].filter((v): v is string => !!v)));
 }
 
@@ -215,26 +172,7 @@ function isPure401(errors: SfApiFetchFailure['errors']): boolean {
   return errors.length > 0 && errors.every((e) => e.status === 401);
 }
 
-// Did the ORG answer this request, as opposed to the transport failing around
-// it? Salesforce rejecting what was asked — MALFORMED_QUERY, INVALID_FIELD,
-// INVALID_TYPE, an FLS denial — is a final answer. Both candidate base URLs are
-// two names for the SAME org, so a second host cannot answer such a request
-// differently; it can only fail differently. Retrying there cannot help, and it
-// actively hurts: `.lightning.force.com` routinely answers 401, so the
-// fallback's session error would stand in place of the real, actionable one.
-//
-// The test is the BODY, not the status. A status code cannot distinguish the
-// org from an intermediary — a 403 is Salesforce denying access when Salesforce
-// sends it and a block page when a corporate proxy sends it, and the two want
-// opposite handling. Requiring a body that actually parses as a Salesforce
-// error record (or a SOAP fault) means an opaque HTML 403 from a WAF, or a
-// routing 404 the org never saw, keeps the old fall-through to the other
-// candidate — while every error the org itself explained is still returned
-// verbatim.
-//
-// 401 (re-resolve the session), 5xx and network errors (status 0) are likewise
-// never definitive, whatever their body: those say something about the host,
-// not about the request.
+// GUARD(test: extension/test/sf-session-resolution.test.ts::falls through on an opaque WAF 403): a block page of a proxy would end the request
 function isDefinitiveOrgFailure(errors: SfApiFetchFailure['errors']): boolean {
   return (
     errors.length > 0 &&
@@ -248,11 +186,7 @@ function isDefinitiveOrgFailure(errors: SfApiFetchFailure['errors']): boolean {
   );
 }
 
-// Nothing that actually reached the org may be dropped. When the fast path
-// failed and we fell through to the remaining candidates anyway, its failure is
-// still the first thing that happened to this request, so it is carried into
-// the reported errors instead of being replaced by whatever the alternate host
-// said. The page-side client decides which of them to headline.
+// GUARD(test: extension/test/sf-session-resolution.test.ts::keeps the fast-path failure alongside the fallback failure when it does fall): the first failure would be lost
 function mergeFailures(
   result: SfApiFetchResponse,
   fastPathFailure: SfApiFetchFailure | null,
@@ -261,16 +195,6 @@ function mergeFailures(
   return { ok: false, errors: [...fastPathFailure.errors, ...result.errors] };
 }
 
-// Executes a Salesforce REST/Tooling/SOAP call from the worker. Never returns
-// the sid. Resolution order:
-//   1. Fast path — a cached, org-id-verified base URL for this page host reads a
-//      single cookie and runs directly.
-//   2. Full resolution — expand candidate base domains, read each candidate's
-//      sid, cross-match by org id, then run against the surviving candidates.
-// On all-candidate 401 (and no other error) it clears its per-request sids,
-// refetches the cookie, and retries exactly once — mirroring the old client's
-// 401 policy. A pure-401 outcome also invalidates the session cache so the next
-// call re-resolves; the page-side client surfaces the 401 as a toast.
 export async function sfApiFetch(
   req: SfApiFetchRequest,
   deps: SfApiProxyDeps,
@@ -290,14 +214,7 @@ export async function sfApiFetch(
     return { ok: false, errors: [] };
   }
 
-  // 1. Fast path: a previously resolved base URL for this page host. On ANY
-  // failure we fall through to full resolution so the OTHER derived candidates
-  // are tried (the cached host being down must never be less resilient than an
-  // uncached call). We remember the host we just tried (to exclude it from the
-  // re-resolution) and the failure itself (to return verbatim if no alternates
-  // exist — avoids a redundant re-fetch of the same failing host). A 401 also
-  // means the cached session is stale, so we drop the entry; other errors leave
-  // it intact (the host may recover) but still fall through for THIS request.
+  // GUARD(test: extension/test/api-guards.test.ts::forgets the cached host when every host answers 401): a stale host would be used again
   let excludeBaseUrl: string | null = null;
   let fastPathFailure: SfApiFetchFailure | null = null;
   if (deps.cache) {
@@ -308,22 +225,19 @@ export async function sfApiFetch(
       if (sid && orgIdFromSid(sid) === cached.orgId) {
         const result = await runOnce([cached.baseUrl], sids, req, deps.fetchImpl);
         if (result.ok) return result;
-        // The org answered — that answer IS the result. Falling through here is
-        // what used to turn a bad-type WHERE clause (HTTP 400 MALFORMED_QUERY,
-        // naming the offending field) into "HTTP 401: Session expired or
-        // invalid" from the second host, discarding the real error entirely.
+        // GUARD(test: extension/test/sf-session-resolution.test.ts::surfaces the org MALFORMED_QUERY): a session error would replace the answer of the org
         if (isDefinitiveOrgFailure(result.errors)) return result;
         excludeBaseUrl = cached.baseUrl;
         fastPathFailure = result;
         if (isPure401(result.errors)) await deps.cache.delete(pageHost);
       } else {
-        // Cookie gone or the user switched orgs on this host — stale entry.
+        // GUARD(test: extension/test/sf-session-resolution.test.ts::org switch on the host invalidates the fast path and re-resolves): the user may have switched the org on this host
         await deps.cache.delete(pageHost);
       }
     }
   }
 
-  // 2. Full resolution — over the candidates NOT already tried by the fast path.
+  // GUARD(test: extension/test/sf-session-resolution.test.ts::re-resolves WITHOUT re-fetching): the failing host would be called twice
   let baseUrls: string[];
   try {
     baseUrls = deriveBaseUrls(originStr);
@@ -331,8 +245,7 @@ export async function sfApiFetch(
     return fastPathFailure ?? { ok: false, errors: [] };
   }
   if (excludeBaseUrl) baseUrls = baseUrls.filter((u) => u !== excludeBaseUrl);
-  // No other candidate to try (e.g. a single-host family like .mcas.ms): return
-  // the fast-path failure rather than re-fetching the same host.
+  // GUARD(test: extension/test/sf-session-resolution.test.ts::single-candidate .mcas.ms family: cached host 401 → one fetch, returns the): a family with one host would lose its error
   if (baseUrls.length === 0) return fastPathFailure ?? { ok: false, errors: [] };
 
   let sids = await fetchSids(baseUrls, deps.cookieGet);
@@ -360,7 +273,5 @@ export async function sfApiFetch(
     const orgId = sid ? orgIdFromSid(sid) : null;
     if (orgId) await deps.cache.set(pageHost, { baseUrl: result.baseUrl, orgId });
   }
-  // Non-401 failures leave any existing cache entry intact (handled above); a
-  // stale/401 entry was already deleted, so there is nothing more to clear here.
   return mergeFailures(result, fastPathFailure);
 }

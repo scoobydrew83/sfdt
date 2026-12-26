@@ -18,7 +18,6 @@ const DRY = ['true', 'TRUE', 'True', '1', 'yes', 'YES', ' true ', 'true\r', '\ty
 const NOT_DRY = ['', 'false', 'FALSE', 'False', '0', 'no', 'NO', '  ', ' false '];
 const UNKNOWN = ['maybe', 'ture', 'on', 'off', '2', '-1', 'dry-run', 'true false', 'y', 'n', 'null', 'undefined'];
 
-// Runs the shell rule on one value; the value travels in the environment, never in the command text.
 const shell = (value) => {
   const env = { PATH: process.env.PATH };
   if (value !== undefined) env.SFDT_DRY_RUN = value;

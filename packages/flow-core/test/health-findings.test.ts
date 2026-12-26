@@ -25,6 +25,15 @@ describe('flow-core/health-findings', () => {
       expect(describeFinding({ username: 'jo@x.com' })).toBe('jo@x.com <jo@x.com>');
     });
 
+    it('renders a burst of setup changes with both rates', () => {
+      expect(
+        describeFinding({
+          anomaly: 'velocity', user: 'admin', name: 'Setup changes', used: 40, total: 5,
+          observed: 40, windowHours: 24, observedPerDay: 40, baselinePerDay: 5, ratio: 8,
+        }),
+      ).toBe('admin: 40 setup changes in 24h (40/day vs a 5/day baseline — 8×)');
+    });
+
     it('renders a setup audit-trail entry', () => {
       expect(
         describeFinding({ date: '2026-06-01', action: 'changedProfile', section: 'Manage Users', user: 'admin' }),

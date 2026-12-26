@@ -34,7 +34,6 @@ describe('isSandboxOrg asks the org', () => {
     await expect(isProductionOrg('dev')).resolves.toBe(false);
     answers(PRODUCTION);
     await expect(isProductionOrg('dev', { fresh: true })).resolves.toBe(true);
-    // The new answer replaces the kept one.
     await expect(isProductionOrg('dev')).resolves.toBe(true);
     expect(sfCalls()).toHaveLength(2);
   });
@@ -49,7 +48,6 @@ describe('isSandboxOrg asks the org', () => {
     expect(args).toEqual(['data', 'query', '--query', 'SELECT IsSandbox FROM Organization LIMIT 1', '--target-org', 'dev', '--json']);
     expect(sfCommandId(args)).toBe('data:query');
     expect(sfArgvProblem(args)).toBeNull();
-    // A time limit: a slow answer must not hold the command for ever.
     expect(options.timeout).toBeGreaterThan(0);
     expect(options.timeout).toBeLessThanOrEqual(60_000);
   });
@@ -106,6 +104,14 @@ describe('isSandboxOrg asks the org', () => {
     const status = await readSandboxStatus('slow');
     expect(status).toMatchObject({ isSandbox: false, known: false });
     expect(status.reason).toMatch(/no answer within \d+ seconds/);
+  });
+
+  it('the reason of a failed lookup never repeats what the command printed', async () => {
+    vi.mocked(execa).mockRejectedValue(
+      Object.assign(new Error('Command failed: sf data query\nPRINTED OUTPUT'), { shortMessage: 'Command failed: sf data query', stdout: '', stderr: '' }),
+    );
+    const { reason } = await readSandboxStatus('dev', { fresh: true });
+    expect(reason).toBe('Command failed: sf data query');
   });
 
   it('I130: no org named is production, without a call to sf', async () => {

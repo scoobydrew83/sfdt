@@ -1,8 +1,3 @@
-// Flow Quality Scan — DIRECT (no bridge). Fetches a Flow's Metadata via the
-// Tooling API and runs the shared @sfdt/flow-core quality pipeline in the
-// browser, so it works for any user on any org without `sfdt ui` running. Same
-// flow-core code the CLI bridge and GUI use → byte-identical scores.
-
 import { detectContext, CONTEXTS } from '../lib/context-detector.js';
 import type { Feature } from '../lib/feature-registry.js';
 import { getSalesforceApi, type SalesforceApiClient } from '../lib/salesforce-api.js';
@@ -45,8 +40,6 @@ export interface FlowQualityFeatureOptions {
   onExploreDependency?: (dep: { type: string; name: string }) => void;
 }
 
-// Map a flow-core Dependency.type to the MetadataComponent type the Dependency
-// Explorer resolves against. Unmapped types get no Explore link.
 const DEP_TYPE_TO_METADATA: Record<string, string> = {
   ApexAction: 'ApexClass',
   ApexDefinedType: 'ApexClass',
@@ -120,7 +113,6 @@ export function createFlowQualityFeature(options: FlowQualityFeatureOptions = {}
       inner.appendChild(ul);
     }
 
-    // Show the first recommendation for the family (findings in a family share a fix).
     const rec = findings.find((f) => f.recommendation)?.recommendation;
     if (rec) {
       const p = doc.createElement('p');
@@ -160,8 +152,6 @@ export function createFlowQualityFeature(options: FlowQualityFeatureOptions = {}
       results.appendChild(chips);
     }
 
-    // Issue families — the full detail (affected elements + recommendations),
-    // sorted by score impact so the biggest problems surface first.
     const families = [...report.issueFamilies].sort(
       (a, b) => (b.scoreImpact ?? 0) - (a.scoreImpact ?? 0),
     );
@@ -175,8 +165,6 @@ export function createFlowQualityFeature(options: FlowQualityFeatureOptions = {}
       results.appendChild(clean);
     }
 
-    // Dependencies — what this flow calls (Apex, LWC, subflows, types). Each row
-    // can hand off to the full org-wide Dependency Explorer when cross-linked.
     const deps = report.dependencies ?? [];
     if (deps.length > 0) {
       results.appendChild(sectionHeading('Dependencies'));
@@ -249,10 +237,8 @@ export function createFlowQualityFeature(options: FlowQualityFeatureOptions = {}
       runBtn.disabled = true;
       try {
         const record = (await api.getFlowMetadata(name)) as { Metadata?: unknown };
-        // Cast to runFlowQuality's input type (not `as never`) so a future signature
-        // change surfaces as a compile error here instead of an opaque runtime throw.
         const metadata = (record.Metadata ?? record) as Parameters<typeof runFlowQuality>[0];
-        // Score against the org's API version (the session client's), not a default.
+        // GUARD(test: extension/test/flow-quality.test.ts::U095: scores against the org's API version from the session client): the score would measure against a fixed version
         renderReport(results, runFlowQuality(metadata, { flowApiName: name, currentApiVersion: api.apiVersion }));
         status.textContent = 'Done';
       } catch (err) {

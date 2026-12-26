@@ -43,7 +43,6 @@ const config = { defaultSourcePath: 'force-app/main/default', packageDirectories
 beforeEach(() => {
   vi.resetAllMocks();
   isSafeGitRef.mockReturnValue(true);
-  // The file list of a ref is the one the stubbed diff implies.
   listFilesAtRef.mockImplementation(async (ref) => {
     const diff = await diffNameStatus.mock.results.at(-1)?.value;
     const lists = refFilesOfDiff(diff?.stdout ?? '');
@@ -146,7 +145,6 @@ describe('selectTestLevel', () => {
 
   it('U004: has no version-projected GA switch for RunRelevantTests', () => {
     expect(smartDeployModule.RELEVANT_TESTS_GA_API).toBeUndefined();
-    // A stale caller passing the old flag must not unlock production.
     const prod = selectTestLevel(
       { ApexClass: ['Foo'] },
       { isProd: true, useRelevantTests: true, relevantTestsGa: true },
@@ -374,7 +372,6 @@ describe('prepareSmartDeploy temp-dir cleanup', () => {
       stdout: 'A\tforce-app/main/default/classes/Foo.cls',
       stderr: '',
     });
-    // beforeEach's resetAllMocks clears the module-level fs defaults — re-set them.
     fs.mkdtemp.mockResolvedValue('/tmp/sfdt-smart-x');
     fs.pathExists.mockResolvedValue(false);
     fs.remove.mockResolvedValue(undefined);
@@ -420,7 +417,6 @@ describe('prepareSmartDeploy unmapped changed files', () => {
     expect(err.code).toBe('UNMAPPED_FILES');
     expect(err.files).toEqual(['force-app/main/default/brandNewThings/Thing.brandNewThing-meta.xml']);
     expect(err.message).toContain('Thing.brandNewThing-meta.xml');
-    // Nothing reached the disk: no temp dir, no package.xml to deploy from.
     expect(fs.mkdtemp).not.toHaveBeenCalled();
     expect(fs.writeFile).not.toHaveBeenCalled();
   });
@@ -433,10 +429,6 @@ describe('prepareSmartDeploy unmapped changed files', () => {
   });
 });
 
-// command-flags.json is CAPTURED from the installed Salesforce CLI 2.161.16 (`sf commands --json`):
-// `sf project deploy validate --test-level` accepts RunAllTestsInOrg, RunLocalTests,
-// RunSpecifiedTests and RunRelevantTests; `sf project deploy start` also accepts NoTestRun and has
-// --dry-run. See test/helpers/sf-flags.js.
 describe('buildSmartDeployArgs', () => {
   const prep = (over = {}) => ({
     manifestPath: '/tmp/sfdt-smart-x/package.xml',

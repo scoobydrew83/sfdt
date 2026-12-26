@@ -19,8 +19,7 @@ import { randomUUID } from 'node:crypto';
  * authorises the *operation*, while the model still supplies the argument.
  */
 
-// Data-set names become a path segment under the data dir — keep them to a
-// conservative identifier charset (no dots, slashes, or leading '-').
+// GUARD(test: test/lib/safe-path.test.js::rejects a traversal used as a data-set name): the name becomes a path segment
 export const SET_RE = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
 
 /**
@@ -183,7 +182,8 @@ export async function ensureDirContained(root, dir, { mode = 0o777, label = 'pat
   let existing = resolved;
   while (!(await fs.lstat(existing).catch(() => null)) && path.dirname(existing) !== existing) existing = path.dirname(existing);
   const real = await fs.realpath(existing).catch(() => null);
-  if (!real) throw new Error(`Invalid ${label}: symlinks are not allowed`); // a link to nowhere
+  // GUARD(test: test/lib/safe-path-symlink.test.js::G06: creates nothing through a link out of the project, dangling or not): a link that leads nowhere is refused
+  if (!real) throw new Error(`Invalid ${label}: symlinks are not allowed`);
   await assertInsideRoot(root, real, label);
   await fs.mkdir(resolved, { recursive: true, mode });
 }
@@ -301,9 +301,7 @@ export async function readFileContained(root, absPath, options = {}) {
 
   const realPath = await fs.realpath(resolved).catch(() => null);
   if (!realPath) {
-    // Distinguish "not there" from "escapes the project". Both are refusals, but a caller
-    // mapping one to a 404 and the other to a 403 needs to tell them apart, and an operator
-    // reading the log should not see a containment error for a plain missing file.
+    // GUARD(test: test/lib/safe-path-symlink.test.js::reports a missing file as ENOENT, not as a containment failure): callers answer 404 for a missing file and 403 for a refusal
     throw Object.assign(new Error(`Invalid ${label}: file not found`), { code: 'ENOENT' });
   }
   await assertInsideRoot(root, realPath, label);
@@ -314,8 +312,7 @@ export async function readFileContained(root, absPath, options = {}) {
       flag: fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW,
     });
   } catch (err) {
-    // ELOOP is O_NOFOLLOW refusing a symlink — a refusal, not a missing file. Callers map
-    // "not found" to 404 and this must not land there.
+    // GUARD(test: test/lib/safe-path-symlink.test.js::says that links are not allowed, so no caller reads it as a missing file): a refused link must not read as a missing file
     if (err?.code === 'ELOOP') {
       throw new Error(`Invalid ${label}: symlinks are not allowed`);
     }
@@ -364,8 +361,6 @@ export const API_NAME_RE = /^[A-Za-z][A-Za-z0-9_]*$/;
 export function assertApiName(value, what = 'API name') {
   const str = String(value ?? '');
   if (!API_NAME_RE.test(str)) {
-    // Wording kept from the original private copy in field-impact-runner.js —
-    // this is a shared extraction, not a change to what users see.
     throw new Error(`"${str}" is not a valid ${what} API name.`);
   }
   return str;

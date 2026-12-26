@@ -16,8 +16,6 @@
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from 'vitest';
 import { Readable } from 'stream';
 
-// ─── Mocks ──────────────────────────────────────────────────────────────────
-
 vi.mock('../../src/lib/log-writer.js', () => ({
   writeLog: vi.fn().mockResolvedValue(undefined),
   parseSfdtLogLines: vi.fn().mockReturnValue({ checks: [], components: [] }),
@@ -54,16 +52,12 @@ vi.mock('execa', () => ({
   execa: vi.fn(),
 }));
 
-// ─── Imports ────────────────────────────────────────────────────────────────
-
 import request from 'supertest';
 import fs from 'fs-extra';
 import { execa } from 'execa';
 import { createGuiApp } from '../../src/lib/gui-server/index.js';
 import { writeLog, parseSfdtLogLines } from '../../src/lib/log-writer.js';
 import { logAuditEvent } from '../../src/lib/audit-logger.js';
-
-// ─── Shared config & helpers ──────────────────────────────────────────────────
 
 const MOCK_CONFIG = {
   _projectRoot: '/project',
@@ -105,11 +99,6 @@ function fakeChild({ stdout = [], stderr = [], exitCode = 0 } = {}) {
   return promise;
 }
 
-// G03: the Release Hub reads a run's advisories only from the job that run
-// started (`sf project deploy report --job-id <the Validation Job ID it
-// printed>`); a run that printed no job id reads no report and shows its
-// advisories as unread, never another run's. `sf project deploy report
-// --json` for job 0Af000000000001AAA with no advisories:
 const NO_ADVISORIES = { stdout: '{"status":0,"result":{"id":"0Af000000000001AAA","done":true,"success":true}}', exitCode: 0 };
 const UNREAD = { advisoriesUnread: true };
 
@@ -135,8 +124,6 @@ beforeEach(() => {
   fs.outputJson.mockResolvedValue(undefined);
 });
 
-// ─── POST /api/update/stream — streaming (non-zero exit, no process.exit) ─────
-
 describe('POST /api/update/stream', () => {
   it('returns 405 on GET', async () => {
     const res = await request(app).get('/api/update/stream');
@@ -144,7 +131,6 @@ describe('POST /api/update/stream', () => {
   });
 
   it('streams npm output and a non-zero result without restarting', async () => {
-    // A non-zero exit avoids the success branch's process.exit(0).
     execa.mockReturnValue(fakeChild({ stdout: ['npm WARN', 'install failed'], exitCode: 1 }));
 
     const res = await request(app)
@@ -156,12 +142,9 @@ describe('POST /api/update/stream', () => {
     const events = collectSse(res.text);
     expect(events.some((e) => e.type === 'log' && e.line === 'npm WARN')).toBe(true);
     expect(events.some((e) => e.type === 'result' && e.exitCode === 1)).toBe(true);
-    // No 'restarting' event on a failed update.
     expect(events.some((e) => e.type === 'restarting')).toBe(false);
   });
 });
-
-// ─── POST /api/command/run — streaming success paths ──────────────────────────
 
 describe('POST /api/command/run — streaming success', () => {
   it('streams logs and writes a structured log for preflight', async () => {
@@ -288,11 +271,8 @@ describe('POST /api/command/run — streaming success', () => {
   });
 });
 
-// ─── POST /api/release/deploy — streaming success paths ───────────────────────
-
 describe('POST /api/release/deploy — streaming success', () => {
   it('runs preflight then deploy, appends history, and emits result', async () => {
-    // Both the preflight child and the deploy child succeed.
     execa
       .mockReturnValueOnce(fakeChild({ stdout: ['preflight pass'], exitCode: 0 }))
       .mockReturnValueOnce(fakeChild({ stdout: ['Deploy succeeded'], exitCode: 0 }));
@@ -305,8 +285,7 @@ describe('POST /api/release/deploy — streaming success', () => {
     expect(res.status).toBe(200);
     const events = collectSse(res.text);
     expect(events.at(-1)).toEqual({ type: 'result', exitCode: 0, content: UNREAD });
-    expect(fs.outputJson).toHaveBeenCalledOnce(); // deploy-history append
-    // start + end audit events
+    expect(fs.outputJson).toHaveBeenCalledOnce();
     expect(logAuditEvent).toHaveBeenCalledTimes(2);
     expect(logAuditEvent.mock.calls[0][0]).toBe('deployment-start');
     expect(logAuditEvent.mock.calls[1][0]).toBe('deployment-end');
@@ -322,9 +301,7 @@ describe('POST /api/release/deploy — streaming success', () => {
 
     const events = collectSse(res.text);
     expect(events.at(-1)).toEqual({ type: 'result', exitCode: 1 });
-    // Only the preflight child ran — deploy was never reached.
     expect(execa).toHaveBeenCalledTimes(1);
-    // No history append and no deployment-end audit on the preflight gate.
     expect(fs.outputJson).not.toHaveBeenCalled();
   });
 
@@ -358,21 +335,13 @@ describe('POST /api/release/deploy — streaming success', () => {
 
     expect(res.status).toBe(200);
     const result = collectSse(res.text).at(-1);
-    // A successful validate with no capturable id must still report success,
-    // and must not invent a job id — the dashboard keys its "Quick Deploy will
-    // reuse job …" claim off this field (issue #346). Its advisories are unread.
     expect(result).toEqual({ type: 'result', exitCode: 0, content: UNREAD });
     expect(result.content.validationJobId).toBeUndefined();
-    // The run is still audited as a completed validation.
     expect(logAuditEvent.mock.calls[1][0]).toBe('validation-end');
     expect(logAuditEvent.mock.calls[1][1].capturedValidationJobId).toBeNull();
   });
 
   it('does not capture a bare 0Af token that is not on a Validation Job ID line', async () => {
-    // JOB_ID_PATTERN anchors on the printed label, whereas the shell helper
-    // `extract_job_id()` in scripts/core/deployment-assistant.sh matches any
-    // bare `0Af…` token. This pins the server side of that divergence so the
-    // two parsers cannot drift silently.
     execa
       .mockReturnValueOnce(fakeChild({ stdout: ['Deploy request 0Af000000000001AAA queued'], exitCode: 0 }));
 
@@ -420,8 +389,6 @@ describe('POST /api/release/deploy — streaming success', () => {
     expect(events.some((e) => e.type === 'error' && /deploy exploded/.test(e.message))).toBe(true);
   });
 });
-
-// ─── G03: Release Hub carries deploy advisories ──────────────────────────────
 
 describe('POST /api/release/deploy — deploy advisories', () => {
   it('G03: adds the run\'s Salesforce advisories to the result and the deploy history', async () => {

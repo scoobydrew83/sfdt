@@ -1,12 +1,7 @@
-// Pure logic. No DOM, no API, no chrome.*, no Node.
-// Shared release-detection used by both the CLI (`src/lib/org-release.js`) and
-// the Chrome extension's release badge — so both compute "preview instance"
-// identically from an org's REST version list.
-
 /** One entry from Salesforce's `/services/data` REST version list. */
 export interface OrgApiVersionEntry {
-  version: string; // e.g. "63.0"
-  label: string; // e.g. "Summer '26"
+  version: string;
+  label: string;
   url?: string;
 }
 
@@ -64,11 +59,12 @@ export function canRunPreview(org: OrgKind): boolean {
 export function expectedGaApiVersion(date: Date = new Date()): number {
   const y = date.getUTCFullYear();
   const m = date.getUTCMonth() + 1;
-  const spring = 57 + (y - 2023) * 3; // Spring '23 = v57
-  if (m >= 10) return spring + 2; // Winter '(y+1)'
-  if (m >= 6) return spring + 1; // Summer 'y'
-  if (m >= 2) return spring; // Spring 'y'
-  return spring - 1; // January: still the prior year's Winter release
+  // GUARD(test: packages/flow-core/test/org-release.test.ts::follows the three-release cadence): every later release is counted from this version
+  const spring = 57 + (y - 2023) * 3;
+  if (m >= 10) return spring + 2;
+  if (m >= 6) return spring + 1;
+  if (m >= 2) return spring;
+  return spring - 1;
 }
 
 /**

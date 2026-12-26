@@ -55,9 +55,7 @@ beforeEach(() => {
 
 describe('getLongId', () => {
   it('derives the 18-char id from a 15-char id', () => {
-    // Block 0 '001A0' has an uppercase at position 3 → bits 8 → 'I'.
     expect(getLongId('001A0000004aaaa')).toBe('001A0000004aaaaIAA');
-    // All-uppercase block → bits 31 → '5'.
     expect(getLongId('ABCDEabcdeABCDE')).toBe('ABCDEabcdeABCDE5A5');
   });
 
@@ -255,8 +253,7 @@ describe('feature lifecycle', () => {
     window.history.replaceState({}, '', url);
   }
 
-  // Features hold live MutationObservers on the shared document — tear each
-  // one down after its test so it can't annotate a later test's DOM.
+  // GUARD(test: extension/test/show-api-names.test.ts::removes annotations and stops re-annotating on mutations): observers of one test would change the page of the next
   const createdFeatures: ReturnType<typeof createShowApiNamesFeature>[] = [];
   function makeFeature(api: SalesforceApiClient): ReturnType<typeof createShowApiNamesFeature> {
     const feature = createShowApiNamesFeature({ api });
@@ -298,7 +295,6 @@ describe('feature lifecycle', () => {
           ],
         };
       }
-      // record fetch
       return { attributes: {}, Id: '001A0000004aaaa', Name: 'Acme', RecordTypeId: '012000000000001AAA' };
     });
     return fakeApi({ apiGet: apiGet as never });
@@ -363,7 +359,6 @@ describe('feature lifecycle', () => {
     await feature.teardown?.();
     expect(document.querySelectorAll('.sfdt-api-name')).toHaveLength(0);
 
-    // New label after teardown must stay unannotated (observer disconnected).
     addFieldLabel('Account Name');
     await new Promise((r) => setTimeout(r, 50));
     expect(document.querySelectorAll('.sfdt-api-name')).toHaveLength(0);

@@ -21,7 +21,7 @@ import fs from 'fs';
 import { fileURLToPath } from 'url';
 import { expectedGaApiVersion } from '@sfdt/flow-core';
 
-// Package-internal asset: resolved from import.meta.url, never the CWD.
+// GUARD(test: test/lib/api-version-default.test.js::finds its registry when the CWD is outside the package): CWD-based registry path breaks installed packages
 const REGISTRY_PATH = fileURLToPath(new URL('./data/api-version-registry.json', import.meta.url));
 
 let registryMax;

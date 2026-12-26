@@ -3,8 +3,6 @@ import path from 'path';
 import os from 'os';
 import fs from 'fs-extra';
 
-// git runs for real in a throwaway repository; only `sf code-analyzer run` is
-// stood in for (no Salesforce CLI plugin is needed or called).
 vi.mock('execa', async (orig) => {
   const real = await orig();
   return { ...real, execa: vi.fn(real.execa) };
@@ -81,7 +79,6 @@ beforeEach(async () => {
   await git('init', '-q', '-b', 'main');
   await writeClass('A.cls', ['ApexCRUDViolation 2: Validate CRUD permission', 'ApexDoc 4: Missing ApexDoc comment']);
   await writeClass('B.cls', ['ApexSOQLInjection 1: Avoid SOQL injection']);
-  // The first baseline: a full scan, committed with the code.
   const first = await runQualityGate(config, { updateBaseline: true });
   expect(first.exitCode).toBe(0);
   expect((await readBaseline()).violations).toHaveLength(3);

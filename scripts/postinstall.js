@@ -1,6 +1,4 @@
 #!/usr/bin/env node
-// Runs after `npm install -g @sfdt/cli`
-// Kept intentionally minimal — no network calls, no telemetry.
 
 import { createRequire } from 'module';
 import { fileURLToPath } from 'url';

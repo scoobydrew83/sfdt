@@ -17,8 +17,6 @@ import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from 'vites
 import { Readable } from 'stream';
 import { EventEmitter } from 'events';
 
-// ─── Mocks ──────────────────────────────────────────────────────────────────
-
 vi.mock('../../src/lib/log-writer.js', () => ({
   writeLog: vi.fn().mockResolvedValue(undefined),
   parseSfdtLogLines: vi.fn().mockReturnValue({ checks: [], components: [] }),
@@ -89,8 +87,6 @@ vi.mock('execa', () => ({ execa: vi.fn().mockResolvedValue({ exitCode: 0, stdout
 
 vi.mock('child_process', () => ({ spawn: vi.fn() }));
 
-// ─── Imports ────────────────────────────────────────────────────────────────
-
 import request from 'supertest';
 import { spawn } from 'child_process';
 import { createGuiApp } from '../../src/lib/gui-server/index.js';
@@ -99,8 +95,6 @@ import { getDelta, updateCache } from '../../src/lib/pull-cache.js';
 import { parallelRetrieve } from '../../src/lib/parallel-retrieve.js';
 import { readCompare } from '../../src/lib/gui-server/parsers.js';
 import { batchRetrieveTypeMembers } from '../../src/lib/gui-server/handlers.js';
-
-// ─── Shared config & helpers ──────────────────────────────────────────────────
 
 const MOCK_CONFIG = {
   _projectRoot: '/project',
@@ -156,12 +150,10 @@ beforeEach(() => {
   vi.clearAllMocks();
 });
 
-// ─── POST /api/pull — mode branches ───────────────────────────────────────────
-
 describe('POST /api/pull — delta mode', () => {
   it('reports "nothing to pull" when the delta is empty', async () => {
     fetchOrgInventory.mockResolvedValue(new Map([['ApexClass', new Map([['Foo', {}]])]]));
-    getDelta.mockReturnValue(new Map()); // empty delta
+    getDelta.mockReturnValue(new Map());
 
     const res = await request(app)
       .post('/api/pull')
@@ -205,7 +197,6 @@ describe('POST /api/pull — delta mode', () => {
       .set('X-SFDT-CSRF', csrf)
       .send({ mode: 'delta', targetOrg: 'named-org' });
 
-    // The inventory and the retrieve must name the same org.
     expect(fetchOrgInventory.mock.calls[0][0]).toBe('named-org');
     expect(parallelRetrieve.mock.calls[0][2]).toMatchObject({ targetOrg: 'named-org' });
   });
@@ -225,7 +216,6 @@ describe('POST /api/pull — delta mode', () => {
     const lines = events.filter((e) => e.type === 'log').map((e) => e.line);
     expect(lines).toContain('1 batch(es) had errors:');
     expect(lines).toContain('  Retried once on its own and failed again: isomorphic-git error: Invalid checksum in GitIndex buffer');
-    // The reasons come before the result, which still says the pull failed.
     expect(events.at(-1)).toMatchObject({ type: 'result', exitCode: 1, retrieved: 1 });
   });
 
@@ -343,9 +333,6 @@ describe('POST /api/pull — spawning modes', () => {
     expect(events.at(-1)).toMatchObject({ type: 'result', exitCode: 0 });
   });
 
-  // Regression: these two branches `return` early out of the mode dispatch.
-  // Before the `finally { res.end() }` fix they left the SSE stream open, so
-  // supertest would hang. The request resolving at all proves it now closes.
   it('rejects an invalid groupKey and still closes the stream', async () => {
     const res = await request(app)
       .post('/api/pull')
@@ -387,8 +374,6 @@ describe('POST /api/pull — spawning modes', () => {
   });
 });
 
-// ─── GET /api/compare/stream — per-type diff loop ─────────────────────────────
-
 describe('GET /api/compare/stream — diff loop', () => {
   it('streams per-member diff + progress events for "both" items', async () => {
     readCompare.mockResolvedValue({
@@ -400,7 +385,6 @@ describe('GET /api/compare/stream — diff loop', () => {
         { type: 'Flow', member: 'Baz', status: 'only-source' },
       ],
     });
-    // target side has Foo (identical) ; source side returns different xml for Bar
     batchRetrieveTypeMembers.mockImplementation((org, type, members) => {
       if (org === 'prod') return Promise.resolve(new Map([['Foo', '<x/>'], ['Bar', '<a/>']]));
       return Promise.resolve(new Map([['Foo', '<x/>'], ['Bar', '<b/>']]));
@@ -414,6 +398,13 @@ describe('GET /api/compare/stream — diff loop', () => {
     expect(diffs.find((d) => d.member === 'Foo').status).toBe('identical');
     expect(diffs.find((d) => d.member === 'Bar').status).toBe('modified');
     expect(events.at(-1)).toEqual({ type: 'done' });
+  });
+
+  it('retrieves into a folder that only this request can have', async () => {
+    readCompare.mockResolvedValue({ target: 'prod', source: 'dev', items: [{ type: 'ApexClass', member: 'Foo', status: 'both' }] });
+    batchRetrieveTypeMembers.mockResolvedValue(new Map());
+    await request(app).get(`/api/compare/stream?csrf=${csrf}`);
+    expect(batchRetrieveTypeMembers.mock.calls[0][3]).toMatch(/sfdt-compare-mock$/);
   });
 
   it('returns 404 when no comparison result exists', async () => {

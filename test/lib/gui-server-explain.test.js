@@ -5,8 +5,6 @@
 
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from 'vitest';
 
-// ─── Mocks ──────────────────────────────────────────────────────────────────
-
 vi.mock('../../src/lib/log-writer.js', () => ({
   writeLog: vi.fn(),
   parseSfdtLogLines: vi.fn().mockReturnValue({ checks: [], components: [] }),
@@ -42,7 +40,6 @@ vi.mock('fs-extra', () => ({
     readJson: vi.fn().mockResolvedValue({}),
     readdir: vi.fn().mockResolvedValue([]),
     readFile: vi.fn().mockResolvedValue(''),
-    // Identity: these suites use virtual paths, and readFileContained realpaths before reading.
     realpath: vi.fn().mockImplementation(async (p) => p),
     outputJson: vi.fn().mockResolvedValue(undefined),
     stat: vi.fn().mockResolvedValue({ mtime: new Date(), mtimeMs: Date.now(), size: 100, isDirectory: () => false }),
@@ -86,13 +83,9 @@ vi.mock('../../src/lib/prompts.js', () => ({
   interpolate: vi.fn((s) => s),
 }));
 
-// ─── Imports ────────────────────────────────────────────────────────────────
-
 import request from 'supertest';
 import { createGuiApp } from '../../src/lib/gui-server/index.js';
 import { isAiAvailable, runAiPrompt } from '../../src/lib/ai.js';
-
-// ─── Shared config ───────────────────────────────────────────────────────────
 
 const MOCK_CONFIG = {
   _projectRoot: '/project',
@@ -105,8 +98,6 @@ const MOCK_CONFIG = {
 
 const VERSION = '1.2.3';
 const PORT = 7654;
-
-// ─── Helpers ─────────────────────────────────────────────────────────────────
 
 function collectSseEvents(text) {
   return text
@@ -121,8 +112,6 @@ async function setupLogFileMock() {
   fsMock.readFile.mockResolvedValue("No such column 'Amount' on entity 'Opportunity'");
   fsMock.stat.mockResolvedValue({ mtime: new Date(), mtimeMs: Date.now(), size: 100, isDirectory: () => false });
 }
-
-// ─── Reset mocks between tests ───────────────────────────────────────────────
 
 beforeEach(async () => {
   vi.resetAllMocks();
@@ -146,8 +135,6 @@ beforeEach(async () => {
   const { glob } = await import('glob');
   vi.mocked(glob).mockResolvedValue(['/project/logs/deploy.log']);
 });
-
-// ─── POST /api/explain — source field and heuristic fallback ─────────────────
 
 describe('POST /api/explain — source field and heuristic fallback', () => {
   let app;
@@ -193,8 +180,6 @@ describe('POST /api/explain — source field and heuristic fallback', () => {
   });
 
   it('resolves a project-relative logPath from /api/logs/list and returns a result event', async () => {
-    // Simulate the path returned by the fixed /api/logs/list: "logs/deploy-20260510.log"
-    // path.resolve('/project', 'logs/deploy-20260510.log') => '/project/logs/deploy-20260510.log'
     const { default: fsMock } = await import('fs-extra');
     fsMock.pathExists.mockResolvedValue(true);
     fsMock.readFile.mockResolvedValue("No such column 'CreatedDate' on entity 'Lead'");
@@ -213,12 +198,9 @@ describe('POST /api/explain — source field and heuristic fallback', () => {
     expect(resultEvent).toBeDefined();
     expect(resultEvent.source).toBe('heuristic');
     expect(resultEvent.exitCode).toBe(0);
-    // The resolved file content should be reflected in the explanation
     expect(resultEvent.content).toContain('CreatedDate');
   });
 });
-
-// ─── GET /api/logs/list ───────────────────────────────────────────────────────
 
 describe('GET /api/logs/list', () => {
   let app;
@@ -259,7 +241,6 @@ describe('GET /api/logs/list', () => {
 
     const res = await request(app).get('/api/logs/list');
     expect(res.status).toBe(200);
-    // Paths should be relative to projectRoot (e.g. "logs/new.log")
     expect(res.body.files[0]).toBe('logs/new.log');
     expect(res.body.files[1]).toBe('logs/deploy-results/archive.json');
     expect(res.body.files[2]).toBe('logs/old.log');

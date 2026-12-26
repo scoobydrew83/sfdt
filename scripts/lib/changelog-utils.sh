@@ -1,13 +1,7 @@
 #!/bin/bash
 
-# CHANGELOG Utilities Library
-# Helper functions for parsing and manipulating CHANGELOG.md
-
 set -euo pipefail
 
-# Extract the [Unreleased] section from CHANGELOG.md
-# Args: $1 = path to CHANGELOG.md
-# Output: Content of [Unreleased] section (without header)
 extract_unreleased_section() {
     local changelog_file=${1:-CHANGELOG.md}
 
@@ -15,7 +9,6 @@ extract_unreleased_section() {
         return 1
     fi
 
-    # Extract everything between ## [Unreleased] and the next ## [version]
     awk '/^## \[Unreleased\]$/,/^## \[[0-9]/ {
         if (/^## \[Unreleased\]$/) next;
         if (/^## \[[0-9]/) exit;
@@ -23,14 +16,10 @@ extract_unreleased_section() {
     }' "$changelog_file"
 }
 
-# Check if [Unreleased] section has content (not just empty/whitespace)
-# Args: $1 = path to CHANGELOG.md
-# Returns: 0 if has content, 1 if empty
 has_unreleased_content() {
     local changelog_file=${1:-CHANGELOG.md}
     local content=$(extract_unreleased_section "$changelog_file")
 
-    # Remove whitespace and check if anything remains
     if echo "$content" | grep -q '[^[:space:]]'; then
         return 0
     else
@@ -38,9 +27,6 @@ has_unreleased_content() {
     fi
 }
 
-# Parse CHANGELOG sections (Added, Changed, Fixed, Deprecated, Removed, Security)
-# Args: $1 = section content, $2 = section name (Added, Changed, etc.)
-# Output: Bullet points from that section
 parse_changelog_section() {
     local content=$1
     local section_name=$2
@@ -59,16 +45,11 @@ parse_changelog_section() {
     '
 }
 
-# Get all section names from CHANGELOG content
-# Args: $1 = changelog content
-# Output: Section names (Added, Changed, etc.)
 get_changelog_sections() {
     local content=$1
     echo "$content" | grep "^### " | sed 's/^### //' | sort -u
 }
 
-# Display formatted unreleased changes
-# Args: $1 = path to CHANGELOG.md
 display_unreleased_changes() {
     local changelog_file=${1:-CHANGELOG.md}
 
@@ -82,9 +63,6 @@ display_unreleased_changes() {
     echo "$content"
 }
 
-# Move [Unreleased] section to versioned release
-# Args: $1 = release version (e.g., 0.1.2), $2 = path to CHANGELOG.md
-# Creates: Backup file and updates CHANGELOG.md
 move_unreleased_to_version() {
     local version=$1
     local changelog_file=${2:-CHANGELOG.md}
@@ -95,10 +73,8 @@ move_unreleased_to_version() {
         return 1
     fi
 
-    # Create backup
     cp "$changelog_file" "${changelog_file}.backup"
 
-    # Get unreleased content
     local unreleased_content=$(extract_unreleased_section "$changelog_file")
 
     if [ -z "$(echo "$unreleased_content" | grep '[^[:space:]]')" ]; then
@@ -107,15 +83,12 @@ move_unreleased_to_version() {
         return 1
     fi
 
-    # Create new CHANGELOG with version section
-    # Process file to move [Unreleased] content to new version section
     awk -v version="$version" -v date="$release_date" '
         BEGIN {
             in_unreleased = 0
             printed_version = 0
         }
 
-        # Hit [Unreleased] header - print empty section and new version header
         /^## \[Unreleased\]$/ {
             print "## [Unreleased]"
             print ""
@@ -125,16 +98,13 @@ move_unreleased_to_version() {
             next
         }
 
-        # Hit next version section - stop capturing unreleased content
         in_unreleased && /^## \[[0-9]/ {
             in_unreleased = 0
         }
 
-        # Print everything (unreleased content goes under new version, rest stays same)
         { print }
     ' "$changelog_file" > "${changelog_file}.tmp"
 
-    # Validate the temp file is not empty and has content
     if [ ! -s "${changelog_file}.tmp" ]; then
         echo "Error: Generated CHANGELOG is empty! Restoring backup..." >&2
         mv "${changelog_file}.backup" "$changelog_file"
@@ -142,7 +112,6 @@ move_unreleased_to_version() {
         return 1
     fi
 
-    # Validate temp file has expected structure
     if ! grep -q "^## \[Unreleased\]" "${changelog_file}.tmp"; then
         echo "Error: Generated CHANGELOG is malformed! Restoring backup..." >&2
         mv "${changelog_file}.backup" "$changelog_file"
@@ -150,25 +119,17 @@ move_unreleased_to_version() {
         return 1
     fi
 
-    # Safe to replace original
     mv "${changelog_file}.tmp" "$changelog_file"
     echo "Updated CHANGELOG.md: [Unreleased] -> [$version]" >&2
 }
 
-# Extract metadata components mentioned in CHANGELOG
-# Args: $1 = path to CHANGELOG.md
-# Output: List of component types/names mentioned
 extract_changelog_components() {
     local changelog_file=${1:-CHANGELOG.md}
     local content=$(extract_unreleased_section "$changelog_file")
 
-    # Look for common Salesforce metadata patterns
     echo "$content" | grep -E "(Flow|Apex|Trigger|Custom Metadata|Platform Event|Field|Object|External Service)" || true
 }
 
-# Compare CHANGELOG documented changes vs git changed files
-# Args: $1 = path to CHANGELOG.md, $2 = git changes file (from detect_changed_files)
-# Output: Comparison report
 compare_changelog_vs_git() {
     local changelog_file=${1:-CHANGELOG.md}
     local git_changes_file=$2
@@ -209,9 +170,6 @@ compare_changelog_vs_git() {
     fi
 }
 
-# Validate CHANGELOG entry exists for a specific version
-# Args: $1 = version (e.g., 0.1.2), $2 = path to CHANGELOG.md
-# Returns: 0 if exists, 1 if not
 validate_version_entry() {
     local version=$1
     local changelog_file=${2:-CHANGELOG.md}
@@ -226,9 +184,6 @@ validate_version_entry() {
     grep -qi "^## \[${normalized_pattern}\]" "$changelog_file"
 }
 
-# Get the last released version from CHANGELOG
-# Args: $1 = path to CHANGELOG.md
-# Output: Version number (e.g., 0.1.6)
 get_last_changelog_version() {
     local changelog_file=${1:-CHANGELOG.md}
 
@@ -239,8 +194,6 @@ get_last_changelog_version() {
     grep "^## \[[0-9]" "$changelog_file" | head -1 | sed -E 's/^## \[([0-9.]+)\].*/\1/'
 }
 
-# Restore CHANGELOG from backup
-# Args: $1 = path to CHANGELOG.md
 restore_changelog_backup() {
     local changelog_file=${1:-CHANGELOG.md}
 
@@ -254,8 +207,6 @@ restore_changelog_backup() {
     fi
 }
 
-# Remove CHANGELOG backup file
-# Args: $1 = path to CHANGELOG.md
 cleanup_changelog_backup() {
     local changelog_file=${1:-CHANGELOG.md}
 

@@ -25,10 +25,8 @@ const FAKE_CLI = path.join(HERE, 'fake-sf-cli.mjs');
 
 export const NAMED_ORG = 'named-org';
 export const DEFAULT_ORG = 'default-org';
-// Placeholders in the shape of an org id (00D + 15 characters), not real orgs.
 export const NAMED_ORG_ID = '00D000000000001AAA';
 export const DEFAULT_ORG_ID = '00D000000000002AAA';
-// The username each alias is signed in as (what `sf org display` reports).
 export const NAMED_ORG_USERNAME = 'named-user@example.invalid';
 export const DEFAULT_ORG_USERNAME = 'default-user@example.invalid';
 
@@ -41,7 +39,7 @@ const DEFAULT_MEMBERS = { ApexClass: ['Alpha', 'Beta', 'Gamma'] };
  * @param {object} [options.orgs] per-alias overrides ({ id, isSandbox, members, records }).
  */
 export function createFakeSfProject({ sfdtDefaultOrg = DEFAULT_ORG, config = {}, orgs = {} } = {}) {
-  // realpath: macOS tmp is a symlink, and the fake compares resolved paths.
+  // GUARD(test: test/integration/fake-sf-cli.test.js::U115: without --ignore-conflicts it fails with the captured error and writes): compared paths differ on macOS, where the temporary folder is a link
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sfdt-named-org-')));
   const dir = path.join(root, 'project');
   const bin = path.join(root, 'bin');
@@ -66,10 +64,8 @@ export function createFakeSfProject({ sfdtDefaultOrg = DEFAULT_ORG, config = {},
       ...config,
     }),
   );
-  // Every project `sf project generate` makes has a .forceignore, and the Salesforce
-  // CLI only applies its built-in exclusions (hidden paths among them) when it finds one.
+  // GUARD(test: test/integration/fake-sf-cli.test.js::U115: a retrieve into a hidden directory exits 0, reports success and writes): the Salesforce CLI excludes hidden paths only when this file exists
   fs.writeFileSync(path.join(dir, '.forceignore'), 'package.xml\nnode_modules/\n');
-  // The Salesforce CLI's own default target org, local to this throwaway project.
   fs.writeFileSync(path.join(dir, '.sf', 'config.json'), JSON.stringify({ 'target-org': DEFAULT_ORG }));
 
   const initialState = {
@@ -113,7 +109,6 @@ export function createFakeSfProject({ sfdtDefaultOrg = DEFAULT_ORG, config = {},
       FAKE_SF_STATE: stateFile,
       SF_TARGET_ORG: DEFAULT_ORG,
       NO_COLOR: '1',
-      // git inside the throwaway project never reads or needs the machine's git config.
       GIT_CONFIG_GLOBAL: os.devNull,
       GIT_CONFIG_SYSTEM: os.devNull,
       GIT_AUTHOR_NAME: 'Test',

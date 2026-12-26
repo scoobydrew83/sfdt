@@ -8,9 +8,6 @@ import { parallelRetrieve } from '../lib/parallel-retrieve.js';
 import { runSmartDeploy } from './deploy.js';
 import { compareOrgReleases, releaseMismatchWarning } from '../lib/org-release.js';
 
-// Metadata commonly changed directly in an upstream org (e.g. admins in prod)
-// that teams want to "retrofit" back into source control / lower orgs. Override
-// with --metadata. Kept modest to bound the retrieve.
 const DEFAULT_RETROFIT_TYPES = [
   'CustomField',
   'ValidationRule',
@@ -23,7 +20,6 @@ const DEFAULT_RETROFIT_TYPES = [
   'CompactLayout',
 ];
 
-// How many reasons of failed retrieve batches are printed; --json carries all of them.
 const MAX_REASONS_SHOWN = 10;
 
 async function gitChangedFiles(cwd) {
@@ -45,21 +41,16 @@ async function retrofit(options, result, warnings) {
   const projectRoot = config._projectRoot;
   const source = options.source;
   const target = options.target;
-  // Commander maps --no-commit/--no-deploy to options.commit/options.deploy (false).
   const willCommit = options.commit !== false;
   const willDeploy = options.deploy !== false;
   if (!source) throw new Error('--source <alias> is required (the org to retrofit FROM)');
   if (!target && willDeploy) throw new Error('--target <alias> is required (the org to deploy TO), or pass --no-deploy');
 
-  // The metadata source dirs the retrieve writes into — also the only paths we
-  // ever stage (never `git add -A`, which would sweep in unrelated files).
+  // GUARD(test: test/commands/retrofit.test.js::stages only the metadata source directories): git add -A would sweep in unrelated files
   const stagePaths = (config.packageDirectories?.map((d) => d.path).filter(Boolean))
     || [config.defaultSourcePath || 'force-app'];
 
-  // When we'll auto-commit, refuse to start on a dirty source tree: the retrieve
-  // overwrites files in place, so pre-existing uncommitted work would be silently
-  // bundled into the machine retrofit commit. Make the user stash/commit first
-  // (or pass --no-commit to review + commit the result themselves).
+  // GUARD(test: test/commands/retrofit.test.js::aborts before retrieving when the source tree is already dirty): uncommitted work would be bundled into the commit
   if (willCommit) {
     const pre = await execa('git', ['status', '--porcelain', '--', ...stagePaths], { cwd: projectRoot, reject: false });
     if ((pre.stdout || '').trim()) {
@@ -79,7 +70,7 @@ async function retrofit(options, result, warnings) {
   let unlisted = null;
   try {
     const inventory = await fetchOrgInventory(source, config, { metadataTypes, onUnlisted: (u) => { unlisted = u; } });
-    // Nothing is known about the source org then: that is no "nothing to retrofit" either.
+    // GUARD(test: test/commands/retrofit.test.js::fails when no metadata type of the source org could be listed): failed listing must not read as nothing to retrofit
     if (unlisted && unlisted.types.length === unlisted.total) {
       throw new Error(`${unlisted.message}. Nothing was retrieved. Check the org alias, its login and the type names.`);
     }
@@ -98,7 +89,6 @@ async function retrofit(options, result, warnings) {
       },
     });
     result.retrieved = res.retrieved;
-    // Why batches of the retrieve failed, in the words of the retrieve.
     const reasons = (res.errors ?? []).map((e) => String(e?.error ?? e));
     failedBatches = reasons.length;
     if (failedBatches) result.retrieveErrors = reasons;
@@ -108,7 +98,7 @@ async function retrofit(options, result, warnings) {
       reasons.slice(0, MAX_REASONS_SHOWN).forEach((reason) => print.warning(`  ${reason}`));
       if (failedBatches > MAX_REASONS_SHOWN) print.warning(`  … +${failedBatches - MAX_REASONS_SHOWN} more (all of them with --json)`);
     };
-    // Nothing came back although there was something to get: that is no "nothing to retrofit".
+    // GUARD(test: test/commands/retrofit.test.js::U159: a retrieve that got nothing is a failure, not "nothing to retrofit"; one): failed retrieve must not read as nothing to retrofit
     if (failedBatches && !res.retrieved) {
       spinner?.stop();
       showReasons();
@@ -139,9 +129,7 @@ async function retrofit(options, result, warnings) {
   }
 
   const msg = options.commitMsg || `chore: retrofit metadata from ${source}`;
-  // Stage only the metadata source dirs (computed above) — never `git add -A`.
-  // Combined with the pre-retrieve clean-tree guard, the commit contains exactly
-  // what this retrieve produced.
+  // GUARD(test: test/commands/retrofit.test.js::stages only the metadata source directories): git add -A would sweep in unrelated files
   await execa('git', ['add', '--', ...stagePaths], { cwd: projectRoot });
   await execa('git', ['commit', '-m', msg], { cwd: projectRoot });
   result.committed = true;
@@ -152,11 +140,6 @@ async function retrofit(options, result, warnings) {
     return;
   }
 
-  // Deploy the just-committed delta to the target via the smart-deploy path.
-  // Defaults to validate-only; pass --execute for a real deploy.
-  // Heads-up when source and target run different Salesforce releases —
-  // retrofitting from a preview org into a GA target (or vice-versa) can carry
-  // metadata the other release won't accept. Best-effort, never fatal.
   const releaseCmp = await compareOrgReleases(source, target);
   result.validateOnly = !options.execute;
   result.releaseMismatch = releaseCmp?.differ === true;
@@ -172,6 +155,7 @@ async function retrofit(options, result, warnings) {
     org: target,
     deltaBase: 'HEAD~1',
     deltaHead: 'HEAD',
+    // GUARD(test: test/commands/retrofit.test.js::commits and validate-deploys to the target by default): deploy must stay validate-only by default
     dryRun: !options.execute,
     skipPreflight: options.skipPreflight,
     agent: jsonMode,
@@ -179,7 +163,7 @@ async function retrofit(options, result, warnings) {
   }, { warnings });
   result.deploy = deploy;
   result.deployed = !!options.execute && !!deploy?.ok && !deploy.noChanges;
-  // Without --json runSmartDeploy has printed the failure and set the exit code.
+  // GUARD(test: test/commands/retrofit.test.js::leaves a failed deploy to the report runSmartDeploy already printed): non-JSON failure already printed; do not report twice
   if (jsonMode && !deploy?.ok) {
     throw new Error(`The retrofit is committed, but its ${options.execute ? 'deploy' : 'validation'} failed: ${deploy?.failure ?? 'no reason was given'}`);
   }
@@ -201,7 +185,7 @@ async function runRetrofit(options) {
     await withConsoleOnStderr(() => retrofit(options, result, warnings));
     emitJson(result, { warnings });
   } catch (err) {
-    // process.exitCode is set when the deploy failed, and is then its exit code.
+    // GUARD(test: test/commands/retrofit.test.js::U159: a deploy that failed is a failure with its exit code, and says that the): deploy exit code must survive into the envelope
     emitJsonError(err, { warnings, data: { ...result, ok: false, error: err.message }, exitCode: process.exitCode });
   }
 }

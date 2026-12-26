@@ -101,7 +101,7 @@ export function applyLimit(query, limit) {
   if (existing == null) {
     const offsetMatch = text.match(TRAILING_OFFSET_RE);
     if (offsetMatch) {
-      // SOQL syntax order is `LIMIT n OFFSET m` — inject before the OFFSET.
+      // GUARD(test: test/lib/soql-runner.test.js::inserts LIMIT before a trailing OFFSET): SOQL wants LIMIT before OFFSET
       const head = text.slice(0, offsetMatch.index).trimEnd();
       return { query: `${head} LIMIT ${limit} ${offsetMatch[0].trim()}`, effectiveLimit: limit, action: 'appended' };
     }
@@ -158,7 +158,7 @@ export function validateLocal(query) {
 
 function balance(text, open, close) {
   let depth = 0;
-  // Ignore parens inside single-quoted string literals.
+  // GUARD(test: test/lib/soql-runner.test.js::a bracket inside a string is not counted as unbalanced): a bracket inside a string is text
   let inString = false;
   for (const ch of text) {
     if (ch === "'") inString = !inString;
@@ -208,8 +208,7 @@ export async function validateQuery(config, soql, { org, tooling = false, localO
     return { ...result, mode: 'org', valid: true };
   } catch (err) {
     const message = oneLine(err.message);
-    // An unreachable/unauthenticated org is a degraded validation, not an
-    // invalid query — never fabricate a verdict the org didn't give.
+    // GUARD(test: test/lib/soql-runner.test.js::when the org is unreachable): an org that cannot be reached says nothing about the query
     if (isOrgUnavailable(message)) {
       result.warnings = [...result.warnings, `Org "${orgAlias}" not reachable (${message}) — local checks only.`];
       return result;
@@ -265,14 +264,12 @@ export async function searchSObjects(config, term, { org, category = 'all', limi
     matches,
   };
   if (recordCount && matches.length) {
-    // One call for every object the org reports; objects it doesn't count
-    // (most setup and system objects) are simply absent.
     const { counts, reason } = await tryFetchRecordCounts(orgAlias);
     if (counts) {
       out.recordCounts = Object.fromEntries(matches.filter((n) => n in counts).map((n) => [n, counts[n]]));
       out.largeObjects = matches.filter((n) => counts[n] > LARGE_OBJECT_ROWS);
     } else {
-      // Say so: an absent count list would read as "no object has a count".
+      // GUARD(test: test/lib/soql-runner.test.js::G12: search says when record counts could not be read, instead of an empty): a missing list would read as no counts
       out.recordCountWarning = `Record counts could not be read: ${reason}`;
     }
   }
@@ -318,9 +315,7 @@ export async function describeSObject(config, name, { org, tooling = false, filt
       length: f.length ?? null,
       nillable: !!f.nillable,
       custom: !!f.custom,
-      // `unique` backs the field-usage removal predicate: a unique field may be
-      // an external key, so it is never a removal candidate even when empty and
-      // unreferenced.
+      // GUARD(test: test/lib/soql-runner.test.js::marks a unique field, which the removal check never offers for removal): a unique field can be an external key and is never offered for removal
       unique: !!f.unique,
       picklistValues: (f.picklistValues ?? []).filter((p) => p.active).map((p) => p.value),
       referenceTo: f.referenceTo ?? [],
@@ -335,10 +330,7 @@ export async function describeSObject(config, name, { org, tooling = false, filt
     if (!counts) {
       size.recordCountWarning = `Record count could not be read: ${reason}`;
     } else if (size.recordCount == null) {
-      // sf leaves out objects with no counted records (and answers [] for one
-      // it does not know), so absent is not 0: it may be empty, not counted
-      // yet (Storage Usage counts lag), or an object the org does not count.
-      // Say so rather than print nothing; not a warning — the call worked.
+      // GUARD(test: test/lib/soql-runner.test.js::G12: describe of an object missing from the record counts keeps recordCount): an absent count is not zero
       size.recordCountNote =
         `${d.name} is not in the org's record counts: it has no records counted yet ` +
         '(the counts are approximate and lag), or it is an object the org does not count';
@@ -408,8 +400,7 @@ export async function explainQuery(config, soql, { org, apiVersion } = {}) {
   const orgAlias = resolveOrg(config, { org });
   const version = normalizeApiVersion(apiVersion ?? config?.sourceApiVersion) ?? DEFAULT_PLAN_API_VERSION;
   const url = `/services/data/v${version}/query/?explain=${encodeURIComponent(soql)}`;
-  // sf colorizes `api request rest` output even without a TTY — force color off
-  // so the JSON parses (same caveat as org-release.js).
+  // GUARD(test: test/lib/soql-runner.test.js::calls the REST explain endpoint with the encoded query): sf colors this output without a terminal, which breaks the JSON
   const parsed = await runSf(['api', 'request', 'rest', url, '--target-org', orgAlias], {
     env: { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0' },
     rawStdout: true,
@@ -509,7 +500,6 @@ export function stripAttributes(record) {
   for (const [key, value] of Object.entries(record)) {
     if (key === 'attributes') continue;
     if (value != null && typeof value === 'object' && Array.isArray(value.records)) {
-      // Nested subquery result: keep the records array, drop paging metadata.
       out[key] = value.records.map(stripAttributes);
     } else if (value != null && typeof value === 'object' && !Array.isArray(value)) {
       out[key] = stripAttributes(value);

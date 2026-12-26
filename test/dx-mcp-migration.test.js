@@ -6,7 +6,6 @@ import { readFileSync } from 'fs';
 
 const read = (rel) => readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8');
 
-// The generally available tools of @salesforce/mcp 0.30.15, from its tools/list.
 const DX_TOOLS = `
 assign_permission_set
 check_devops_center_commit_status

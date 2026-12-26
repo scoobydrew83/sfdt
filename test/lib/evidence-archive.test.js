@@ -5,13 +5,14 @@ import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 
 import { runEvidenceArchive, archivedUsage, BASELINE_FILE } from '../../src/lib/evidence-archive.js';
+import { withFileLock } from '../../src/lib/file-lock.js';
 
 const ORG = '00D000000000001AAA';
 const U = '005000000000000AAA';
 const at = (day, hour = 6) => Date.parse(`${day}T${String(hour).padStart(2, '0')}:00:00Z`);
 
 let root;
-let org; // what the org answers; each test changes it
+let org;
 beforeEach(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'evidence-'));
   org = { logs: {}, composite: {}, trail: [], health: 81, contents: {}, fail: null, reads: 0 };
@@ -97,7 +98,6 @@ describe('evidence archive: storing', () => {
     org.trail = [{ Id: '0Ym000000000001AAA', CreatedDate: '2026-12-22T08:00:00.000+0000', Action: 'x', Section: 'y', CreatedById: U, DelegateUser: 'admin@example.com', Display: 'secret text jane@example.com' }];
     const r = await run('2026-12-23');
     expect(JSON.stringify(tree())).not.toMatch(/example\.com|secret text/);
-    // The report goes to a CI log: counts only.
     expect(JSON.stringify(r)).not.toMatch(/Old ETL|Loader|005000000000000/);
   });
 
@@ -181,7 +181,7 @@ describe('evidence archive: storing', () => {
     await run('2026-12-02');
     const r = await run('2026-12-23', { retentionDays: 10 });
     expect(fs.existsSync(dayFile('2026-12-01'))).toBe(false);
-    expect(r.removedDays).toBe(8); // the 7 days it looked at and the day it ran
+    expect(r.removedDays).toBe(8);
   });
 });
 
@@ -202,6 +202,51 @@ describe('evidence archive: gaps', () => {
     r = await run('2026-12-21');
     expect(check(r, 'usage-logs').status).toBe('ok');
     expect(r.gaps).toHaveLength(3);
+  });
+
+  it('G06: keeps the day on which a day without a log was first looked for', async () => {
+    await run('2026-12-16');
+    await run('2026-12-17');
+    expect(readDay('2026-12-15').usage.firstLooked).toBe('2026-12-16');
+  });
+
+  it('G06: warns when the day of the last run itself has no log', async () => {
+    for (const d of ['2026-12-15', '2026-12-17']) putLog(d, [old(1)]);
+    await run('2026-12-16');
+    const r = await run('2026-12-18');
+    expect(check(r, 'usage-logs').summary).toMatch(/did not run on 1 day\(s\) \(2026-12-17\), and 1 day\(s\) in that time have no log/);
+  });
+
+  it('G06: names the first and last day right when a longer window adds earlier days', async () => {
+    for (const d of ['2026-12-10', '2026-12-22']) putLog(d, [old(1)]);
+    await run('2026-12-23', { days: 2 });
+    const r = await run('2026-12-23', { days: 20 });
+    expect(r.archive).toEqual({ days: 2, from: '2026-12-10', to: '2026-12-22' });
+  });
+
+  it('G06: writes no file for a day about which it learned nothing', async () => {
+    org.health = null;
+    org.fail = /./;
+    await run('2026-12-23');
+    expect(fs.readdirSync(path.dirname(dayFile('x')))).toEqual(['2026-12-23.json']);
+  });
+
+  it('G06: waits for another run that writes the baseline and keeps the org it added', async () => {
+    putLog('2026-12-22', [old(4)]);
+    fs.mkdirSync(archiveDir(), { recursive: true });
+    fs.mkdirSync(path.join(root, '.sfdt'));
+    const file = path.join(root, BASELINE_FILE);
+    let mine;
+    await withFileLock(path.join(archiveDir(), '.baseline.lock'), async () => {
+      mine = run('2026-12-23', { updateBaseline: true });
+      await new Promise((r) => setTimeout(r, 400));
+      expect(fs.existsSync(file)).toBe(false);
+      fs.writeFileSync(file, JSON.stringify({ schema: 1, orgs: { other: { days: [], health: 80 } } }));
+    });
+    expect((await mine).baseline.updated).toBe(true);
+    const { orgs } = JSON.parse(fs.readFileSync(file, 'utf8'));
+    expect(Object.keys(orgs)).toHaveLength(2);
+    expect(orgs.other.health).toBe(80);
   });
 
   it('G06: days without a run do not warn when their logs were still there', async () => {
@@ -267,15 +312,13 @@ describe('evidence archive: baseline and regression', () => {
   });
 
   it('G06: a missing day is left out on both sides, so it neither hides nor fakes growth', async () => {
-    await baseline((_d, i) => (i === 0 ? [old(5000)] : [old(100)])); // Tuesday 1 December is the busy day
-    // Next week: Tuesday's log never came (retention), the other days are as before.
+    await baseline((_d, i) => (i === 0 ? [old(5000)] : [old(100)]));
     const r = await runDays('2026-12-09', 6, () => [old(100)]);
     expect(check(r, 'regression').status).toBe('ok');
     expect(check(r, 'regression').summary).toMatch(/6 day\(s\) compared/);
   });
 
   it('G06: affected calls that grow on a weekday without any in the baseline are a regression', async () => {
-    // 29.0 is in the baseline, on Tuesday 1 December only. Next week Wednesday is the only day that can be compared.
     await baseline((_d, i) => (i === 0 ? [old(100)] : [call()]));
     fs.rmSync(archiveDir(), { recursive: true });
     org.logs = {};
@@ -517,7 +560,7 @@ describe('evidence archive: a log that is read again', () => {
   it('G06: hourly logs never count on top of a complete daily one, and are not downloaded for it', async () => {
     putLog('2026-12-22', [old(4)]);
     await run('2026-12-23');
-    putLog('2026-12-22', [old(4)], { interval: 'Hourly' }); // the daily log has expired
+    putLog('2026-12-22', [old(4)], { interval: 'Hourly' });
     const reads = org.reads;
     const r = await run('2026-12-23');
     expect(org.reads).toBe(reads);

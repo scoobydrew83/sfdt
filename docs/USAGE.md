@@ -503,7 +503,7 @@ sfdt test --lwc                                      # local LWC (Jest) unit tes
 | `--wait <minutes>` | For `--logic`: streaming wait timeout (default 30) |
 | `--lwc` | Run the project's local LWC (Jest) unit tests. Detects a wired-up Jest runner (`@salesforce/sfdx-lwc-jest` dependency or a `test:unit` script) plus `__tests__` directories, then runs `npm run test:unit` or the `sfdx-lwc-jest` binary |
 
-> `--logic` is a thin pass-through to `sf logic run test`. On failure (with `features.ai` enabled) sfdt offers the same AI failure analysis as the Apex runner, feeding it the captured logic-test output.
+> `--logic` is a thin pass-through to `sf logic run test`. The result files go to `<logDir>/logic-results/<time>/`, and sfdt reads the number of tests from them: a run of zero tests fails unless you pass `--allow-zero-tests`. On failure (with `features.ai` enabled) sfdt offers the same AI failure analysis as the Apex runner, feeding it the captured logic-test output.
 
 **AI behavior on failure:** If tests fail and `features.ai` is `true` and the configured AI provider is available, sfdt prompts:
 
@@ -3291,7 +3291,11 @@ sfdt doctor --json          # CI-friendly structured output
 sfdt doctor --port 8080     # bridge runs on a non-default port
 ```
 
+All checks are read-only. The extension group asks `sfdt ui` for `/api/bridge/ping` on the configured port, checks that
+`.sfdt/feature-flags.json` is well-formed when it exists, and looks for `.sfdt/telemetry-snapshot.json`.
+
 Exits non-zero if any check fails (org connectivity never fails) — wire this into CI to detect a broken install early.
+A warning leaves the exit code at 0.
 
 In VS Code, **SFDT: Run Doctor** (and the **Doctor** entry of the Commands tree) runs
 `sfdt doctor --core`. The extension-stack group is a separate entry, **SFDT: Run Doctor
@@ -3308,7 +3312,11 @@ sfdt feature-flags enable flow-health-check   # remove it
 sfdt feature-flags clear --remove             # delete the entire kill-switch file
 ```
 
-The extension polls the bridge ping endpoint and stops loading any feature whose id appears in this file.
+The extension reads this file through every bridge ping and stops loading any feature whose id appears in it:
+
+```json
+{ "disabled": ["canvas-search", "flow-deploy"] }
+```
 
 An entry for a tool that was merged into another one still applies for one minor release: `flow-trigger-explorer-enhancer`
 switches off `trigger-conflicts`, which now contains it. When the two ids disagree, off wins, so `enable trigger-conflicts`

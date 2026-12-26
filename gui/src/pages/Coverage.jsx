@@ -4,8 +4,6 @@ import { ChatContext } from '../App.jsx';
 import StatCard from '../components/StatCard.jsx';
 import CommandRunner from '../components/CommandRunner.jsx';
 
-// ─── Helpers ─────────────────────────────────────────────────────────────────
-
 function formatLineRanges(lines) {
   if (!lines || lines.length === 0) return '';
   const sorted = [...lines].sort((a, b) => a - b);
@@ -19,14 +17,9 @@ function formatLineRanges(lines) {
   return ranges.join(', ');
 }
 
-// ─── FailingTestsModal ────────────────────────────────────────────────────────
-
 function FailingTestsModal({ run, classData, onClose }) {
   const { openChat } = useContext(ChatContext);
 
-  // run.tests is an array of { name, status, message, durationMs }
-  // Test class names follow the convention: ProdClassName + 'Test' (e.g. LightningLoginFormControllerTest)
-  // classData is the classCoverage entry with .name, .percent
   const allTests = run?.tests?.filter((t) => {
     const testClass = t.name?.split('.')?.[0] ?? '';
     return testClass.toLowerCase().startsWith(classData.name.toLowerCase());
@@ -108,8 +101,6 @@ function FailingTestsModal({ run, classData, onClose }) {
   );
 }
 
-// ─── CoveragePage ─────────────────────────────────────────────────────────────
-
 const LEVEL_LABELS = {
   RunLocalTests:     'Run Local Tests',
   RunAllTestsInOrg:  'Run All Tests in Org',
@@ -121,7 +112,7 @@ export default function CoveragePage() {
   const [orgs, setOrgs]                   = useState([]);
   const [selectedOrg, setSelectedOrg]     = useState('');
   const [runs, setRuns]                   = useState([]);
-  const [selectedRun, setSelectedRun]     = useState(null);  // null = latest
+  const [selectedRun, setSelectedRun]     = useState(null);
   const [filter, setFilter]               = useState('');
   const [belowOnly, setBelowOnly]         = useState(false);
   const [sortCol, setSortCol]             = useState('coverage');
@@ -129,9 +120,9 @@ export default function CoveragePage() {
   const [syncing, setSyncing]             = useState(false);
   const [syncMsg, setSyncMsg]             = useState('');
   const [selectedClass, setSelectedClass] = useState(null);
-  const [orgWide, setOrgWide]             = useState(null);   // live org-wide coverage snapshot
+  const [orgWide, setOrgWide]             = useState(null);
+  const [threshold, setThreshold]         = useState(75);
 
-  // Load test runs and orgs on mount
   useEffect(() => {
     api.testRuns().then(({ runs: r }) => setRuns(r ?? [])).catch(() => {});
     api.orgs()
@@ -140,9 +131,8 @@ export default function CoveragePage() {
         if (list?.length) setSelectedOrg(list[0].alias);
       })
       .catch(() => {});
-    // Live org-wide coverage from `sfdt coverage --json` (ApexOrgWideCoverage).
-    // Distinct from the per-run coverage above; degrades silently if unavailable.
     api.coverageOrgWide().then(setOrgWide).catch(() => {});
+    api.project().then((p) => setThreshold(p?.coverageThreshold ?? 75)).catch(() => {});
   }, []);
 
   const handleRefresh = useCallback(() => {
@@ -164,19 +154,15 @@ export default function CoveragePage() {
     }
   };
 
-  // ── Derived values ──────────────────────────────────────────────────────────
-
-  const threshold     = 75;  // hardcoded; config isn't passed to page components
   const activeRun     = selectedRun ?? runs[0] ?? null;
   const classCoverage = activeRun?.classCoverage ?? [];
-  const last          = activeRun?.coverage ?? null;   // overall coverage %
+  const last          = activeRun?.coverage ?? null;
   const lastDate      = activeRun ? new Date(activeRun.date).toLocaleDateString() : '—';
   const belowCount    = classCoverage.filter((c) => c.percent < threshold).length;
 
   const coverageAccent = (pct) =>
     pct == null ? 'neutral' : pct >= threshold ? 'green' : pct >= 60 ? 'yellow' : 'red';
 
-  // Filtered + sorted class list
   let displayed = classCoverage
     .filter((c) => !belowOnly || c.percent < threshold)
     .filter((c) => c.name.toLowerCase().includes(filter.toLowerCase()));
@@ -189,15 +175,12 @@ export default function CoveragePage() {
     return 0;
   });
 
-  // ── Render ──────────────────────────────────────────────────────────────────
-
   return (
     <div className="page">
       <div className="page-head">
         <h1 className="page-title">Coverage</h1>
       </div>
 
-      {/* ── Zone 1: Run Panel ─────────────────────────────────────────────── */}
       <div className="card" style={{ marginBottom: 16 }}>
         <div className="card-head"><div className="card-title">Run Coverage</div></div>
         <div style={{ padding: '12px 16px 16px' }}>
@@ -254,7 +237,6 @@ export default function CoveragePage() {
         </div>
       </div>
 
-      {/* ── Zone 2: Stat Cards ────────────────────────────────────────────── */}
       <div style={{ display: 'flex', gap: 12, marginBottom: 16 }}>
         <StatCard label="Last Coverage"   value={last != null ? `${last}%` : '—'} accent={coverageAccent(last)} />
         <StatCard label="Threshold"       value={`${threshold}%`} accent="neutral" />
@@ -262,7 +244,6 @@ export default function CoveragePage() {
         <StatCard label="Last Run"        value={lastDate} accent="neutral" />
       </div>
 
-      {/* ── Zone 2b: Org-Wide Coverage (live snapshot) ────────────────────── */}
       <div className="card" style={{ marginBottom: 16 }}>
         <div className="card-head">
           <div className="card-title">Org-Wide Coverage</div>
@@ -322,7 +303,6 @@ export default function CoveragePage() {
         </div>
       </div>
 
-      {/* ── Zone 3: Trend ─────────────────────────────────────────────────── */}
       <div className="card" style={{ marginBottom: 16 }}>
         <div className="card-head"><div className="card-title">Coverage Trend</div></div>
         <div style={{ padding: '8px 16px 16px' }}>
@@ -384,7 +364,6 @@ export default function CoveragePage() {
         </div>
       </div>
 
-      {/* ── Zone 4: Per-Class Table ───────────────────────────────────────── */}
       <div className="card" style={{ marginBottom: 16 }}>
         <div className="card-head"><div className="card-title">Per-Class Coverage</div></div>
         <div style={{ padding: '8px 16px 4px', display: 'flex', gap: 12, alignItems: 'center' }}>
@@ -459,7 +438,6 @@ export default function CoveragePage() {
         </div>
       </div>
 
-      {/* ── Failing Tests Modal ───────────────────────────────────────────── */}
       {selectedClass && (
         <FailingTestsModal
           run={activeRun}

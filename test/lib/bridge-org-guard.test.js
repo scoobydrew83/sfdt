@@ -8,10 +8,10 @@ vi.mock('../../src/lib/org-session.js', () => ({
   getOrgIdentity: vi.fn(async () => ({ id: '00D000000000009AAA', username: 'someone@example.invalid' })),
 }));
 
+import * as contract from '@sfdt/flow-core/bridge-contract';
 import { getOrgIdentity } from '../../src/lib/org-session.js';
 import { isOrgId, sameOrgId, verifyBrowserOrg } from '../../src/lib/bridge/org-guard.js';
 
-// Placeholders in the shape of an org id, not real orgs.
 const BROWSER = '00D000000000001AAA';
 const OTHER = '00D000000000002AAA';
 const USERNAME = 'user@example.invalid';
@@ -24,7 +24,6 @@ describe('bridge org guard', () => {
       ok: true,
       username: USERNAME,
     });
-    // One lookup gives both the id that is checked and the username that is acted on.
     expect(resolveOrg).toHaveBeenCalledTimes(1);
     expect(resolveOrg).toHaveBeenCalledWith('uat');
   });
@@ -49,7 +48,6 @@ describe('bridge org guard', () => {
     expect(res.error).toContain(BROWSER.slice(0, 15));
     expect(res.error).toContain(OTHER.slice(0, 15));
     expect(res.error).toContain('Nothing was deployed');
-    // The username stays out of what goes back to the browser.
     expect(res.error).not.toContain(USERNAME);
   });
 
@@ -71,8 +69,6 @@ describe('bridge org guard', () => {
   });
 
   it('U151: ORG_UNVERIFIED when the org matches but no usable username came with it', async () => {
-    // Without the username the runner could only name the alias again, and an
-    // alias can be re-pointed between the check and the action.
     for (const username of [undefined, null, '', 7, '-o', '--target-org', 'two words', 'tab\tbed', 'line\nbreak']) {
       const res = await verifyBrowserOrg({
         targetOrg: 'prod',
@@ -119,5 +115,11 @@ describe('bridge org guard', () => {
     expect(sameOrgId(BROWSER, OTHER)).toBe(false);
     expect(isOrgId(BROWSER)).toBe(true);
     expect(isOrgId('00D00000000001')).toBe(false);
+  });
+
+  it('accepts and rejects the same org ids as the bridge contract', () => {
+    const samples = ['00D000000000001', BROWSER, '00D0000000000', '00D0000000000012', '00D00000000000123', '001000000000001AAA', '', null];
+    for (const v of samples) expect(isOrgId(v), String(v)).toBe(contract.isValidOrgId(v));
+    for (const a of samples) for (const b of samples) expect(sameOrgId(a, b)).toBe(contract.sameOrgId(a, b));
   });
 });

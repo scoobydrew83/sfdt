@@ -7,15 +7,6 @@ import {
   type OfflineHit,
 } from '../src/field-usage-offline.js';
 
-// Offline mode has exactly two ways to be worthless, and both are silent:
-//
-//   1. Counting profiles, permission sets and layouts as "use" — they name every
-//      field they expose, so everything comes back referenced.
-//   2. Matching field names by substring — `Region__c` occurs inside
-//      `Sub_Region__c`, so short fields never appear as candidates.
-//
-// Most of what follows guards those two.
-
 const FIELDS = [
   { name: 'Region__c', label: 'Region', type: 'Picklist' },
   { name: 'Sub_Region__c', label: 'Sub Region', type: 'Text' },
@@ -37,8 +28,6 @@ describe('classifyOfflineSource', () => {
   });
 
   it('treats access and presentation metadata as STRUCTURAL, not use', () => {
-    // The distinction the whole mode rests on. A profile names a field because
-    // it exists, not because anything depends on its value.
     for (const p of [
       'force-app/main/default/layouts/Account-Account Layout.layout-meta.xml',
       'force-app/main/default/profiles/Admin.profile-meta.xml',
@@ -75,15 +64,12 @@ describe('isSelfDefinition', () => {
   it('recognises a field\'s own metadata file', () => {
     const p = 'force-app/main/default/objects/Account/fields/Region__c.field-meta.xml';
     expect(isSelfDefinition(p, 'Region__c')).toBe(true);
-    // A DIFFERENT field's file is a genuine reference candidate (a formula).
     expect(isSelfDefinition(p, 'Legacy__c')).toBe(false);
   });
 });
 
 describe('fieldReferenceRegex', () => {
   it('does not match a field name embedded in a longer one', () => {
-    // `\b` alone fails here: `_` is a word character, so `\bRegion__c\b` still
-    // matches inside `Sub_Region__c` and every short field stays alive forever.
     const re = fieldReferenceRegex('Region__c');
     expect(re.test('acc.Region__c = x;')).toBe(true);
     expect(re.test('acc.Sub_Region__c = x;')).toBe(false);
@@ -102,7 +88,6 @@ describe('buildOfflineUsageVM', () => {
     ({ field, path, type, kind });
 
   it('counts a field referenced only by a profile and a layout as UNREFERENCED', () => {
-    // The headline behaviour. Anything else makes the mode useless.
     const vm = buildOfflineUsageVM({
       object: 'Account',
       fields: FIELDS,
@@ -114,8 +99,6 @@ describe('buildOfflineUsageVM', () => {
     const row = vm.rows.find((r) => r.name === 'Legacy__c')!;
 
     expect(row.unreferenced).toBe(true);
-    // …but the structural hits are still reported, because removing the field
-    // means removing those entries too.
     expect(row.referenceCount).toBe(2);
     expect(row.references.map((g) => g.type)).toEqual(['Layout (structural)', 'Profile (structural)']);
     expect(vm.notes.some((n) => n.includes('ONLY in layouts, profiles'))).toBe(true);
@@ -133,8 +116,6 @@ describe('buildOfflineUsageVM', () => {
   });
 
   it('NEVER reports a field as safe to remove from a repo scan alone', () => {
-    // There is no data to count offline, and a field unreferenced in source may
-    // hold millions of values in every org it is deployed to.
     const vm = buildOfflineUsageVM({ object: 'Account', fields: FIELDS, hits: [] });
 
     expect(vm.rows.every((r) => r.safeToRemove === null)).toBe(true);
@@ -145,8 +126,6 @@ describe('buildOfflineUsageVM', () => {
   it('always states that a text match is not a reference', () => {
     const vm = buildOfflineUsageVM({ object: 'Account', fields: FIELDS, hits: [] });
     expect(vm.notes.some((n) => n.includes('ALWAYS inferred'))).toBe(true);
-    // Dynamic SOQL is invisible to any text scan; say so rather than let a
-    // clean result imply completeness.
     expect(vm.notes.some((n) => n.includes('dynamic'))).toBe(true);
   });
 

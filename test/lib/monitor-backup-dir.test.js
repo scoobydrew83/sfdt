@@ -31,9 +31,6 @@ beforeEach(() => {
 afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
 
 describe('resolveBackupDir and .forceignore', () => {
-  // The Salesforce CLI writes nothing into a directory that .forceignore excludes and still
-  // reports success (test/fixtures/sf-2.161.16/project-retrieve-start-hidden-output-dir-real.json,
-  // captured from an org). A project made by `sf project generate` always has a .forceignore.
   const forceignore = (text) => fs.writeFileSync(inProject('.forceignore'), text);
 
   it('U115: a backup directory with a path part that starts with a dot is refused', () => {
@@ -63,6 +60,11 @@ describe('resolveBackupDir and .forceignore', () => {
     expect(() => resolveBackupDir('dev', config('backups/org'))).toThrow(/\.forceignore/);
   });
 
+  it('a rule that excludes only the folder of a batch is found as well', () => {
+    forceignore('monitoring-backup/*/sfdt-batch-*/main\n');
+    expect(() => resolveBackupDir('dev', config())).toThrow(/is excluded by/);
+  });
+
   it('U115: a backup directory .forceignore does not match is accepted', () => {
     forceignore('package.xml\n**/profiles/**\nother-backup/\n');
     expect(resolveBackupDir('dev', config()).outDir).toContain(inProject('monitoring-backup', 'dev-'));
@@ -75,7 +77,6 @@ describe('resolveBackupDir and .forceignore', () => {
   });
 
   it('U115: a .forceignore above the project applies as well, and the refusal names the file', () => {
-    // No .forceignore in the project: the Salesforce CLI goes on looking above it.
     fs.writeFileSync(path.join(root, '.forceignore'), 'package.xml\n');
     const refusalOf = (cfg) => {
       try {
@@ -110,7 +111,6 @@ describe('resolveBackupDir and .forceignore', () => {
 });
 
 describe('resolveBackupDir and a folder that is already there', () => {
-  // The folder name carries the time to the millisecond, so the clock is held still.
   const outDir = () => inProject('monitoring-backup', 'dev-2026-12-21T00-00-00-000Z');
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['Date'] });
@@ -178,6 +178,13 @@ describe('resolveBackupDir on a real directory tree', () => {
     expect(() => resolveBackupDir('dev', config('backups/deeper'))).toThrow(/monitoring\.backupDir.*symbolic link/s);
   });
 
+  it('a link that cannot be followed is named as such, with the reason', () => {
+    fs.symlinkSync(path.join('force-app', 'later'), inProject('nowhere'), 'dir');
+    fs.symlinkSync('loop', inProject('loop'), 'dir');
+    expect(() => resolveBackupDir('dev', config('nowhere'))).toThrow(/cannot be followed \(ENOENT\)/);
+    expect(() => resolveBackupDir('dev', config('loop/deeper'))).toThrow(/cannot be followed \(ELOOP\)/);
+  });
+
   it('U116: a symlink that loops is refused', () => {
     fs.symlinkSync('b', inProject('a'), 'dir');
     fs.symlinkSync('a', inProject('b'), 'dir');
@@ -185,17 +192,12 @@ describe('resolveBackupDir on a real directory tree', () => {
   });
 
   it('U116: a package directory that is itself a symlink is compared by where it leads', () => {
-    // sfdx-project.json names "linked-app"; on disk that is real-src. A backup into real-src
-    // would land in the package directory although the two names share nothing.
     fs.mkdirSync(inProject('real-src'));
     fs.symlinkSync('real-src', inProject('linked-app'), 'dir');
     const cfg = config('real-src/backups', { packageDirectories: [{ path: 'linked-app' }] });
     expect(() => resolveBackupDir('dev', cfg)).toThrow(/package directory "linked-app"/);
   });
 
-  // Where a link leads does not matter to the Salesforce CLI's file writer: it refuses to write
-  // through any symbolic link below the project directory (source-deploy-retrieve 13.14.5,
-  // StandardWriter), so a backup into such a directory would fail on every retrieve.
   it('U116: a symlink to a plain folder of the project is refused, with the link named', () => {
     fs.mkdirSync(inProject('archive', 'org'), { recursive: true });
     fs.symlinkSync(path.join('archive', 'org'), inProject('backups'), 'dir');
@@ -211,7 +213,6 @@ describe('resolveBackupDir on a real directory tree', () => {
     expect(refusal).toMatch(/symbolic link/);
     expect(refusal).toMatch(/does not write/);
     expect(refusal).toContain(inProject('archive', 'org'));
-    // The folder under its real name is fine.
     expect(path.dirname(resolveBackupDir('dev', config('archive/org')).outDir)).toBe(inProject('archive', 'org'));
   });
 
@@ -242,7 +243,6 @@ describe('resolveBackupDir on a real directory tree', () => {
     const { projectRoot: cwd, outDir } = resolveBackupDir('dev', { ...config('backups'), _projectRoot: viaLink });
     expect(cwd).toBe(viaLink);
     expect(path.dirname(outDir)).toBe(path.join(viaLink, 'backups'));
-    // The package directory is still found through the same link.
     expect(() => resolveBackupDir('dev', { ...config('force-app/x'), _projectRoot: viaLink })).toThrow(/package directory/);
   });
 });

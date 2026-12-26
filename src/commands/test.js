@@ -1,13 +1,14 @@
+import path from 'path';
 import inquirer from 'inquirer';
 import { execa } from 'execa';
 import { loadConfig } from '../lib/config.js';
 import { runScript } from '../lib/script-runner.js';
 import { isAiAvailable, runAiPrompt, providerSupportsAgenticTools } from '../lib/ai.js';
-import { gatherLatestTestResults, frameProvidedContext } from '../lib/ai-context.js';
+import { gatherLatestTestResults, frameProvidedContext, resolveLogDir } from '../lib/ai-context.js';
 import { getPrompt } from '../lib/prompts.js';
 import { print, emitJson, emitJsonError, withConsoleOnStderr } from '../lib/output.js';
 import { ExitCode, resolveExitCode } from '../lib/exit-codes.js';
-import { buildLogicTestArgs, detectZeroTests } from '../lib/logic-test.js';
+import { buildLogicTestArgs, detectZeroTests, readLogicTestsRan } from '../lib/logic-test.js';
 import { detectLwcTests, buildLwcTestArgs } from '../lib/lwc-test.js';
 import { apexTestEnv, runApexTestsJson } from '../lib/apex-test-run.js';
 
@@ -23,7 +24,7 @@ import { apexTestEnv, runApexTestsJson } from '../lib/apex-test-run.js';
  */
 async function offerAiFailureAnalysis(config, projectRoot, { providedContext = null } = {}) {
   if (!config.features?.ai || !(await isAiAvailable(config))) return;
-  // A prompt with no one to answer it hangs CI or answers itself; skip the offer.
+  // GUARD(test: test/commands/test.test.js::U079: a run with no terminal skips the prompt and the analysis): unanswerable prompt hangs CI
   if (process.env.SFDT_NON_INTERACTIVE === 'true' || !process.stdin.isTTY) {
     print.info('Non-interactive run: AI failure analysis skipped. Run `sfdt test` in a terminal to be offered it.');
     return;
@@ -49,14 +50,13 @@ async function offerAiFailureAnalysis(config, projectRoot, { providedContext = n
 
   const analysis = await runAiPrompt(prompt, {
     config,
-    // The agent may rerun or fetch a run (sf has no `sf apex test` command).
+    // GUARD(test: test/commands/test.test.js::U079: grants the agent sf apex run test and sf apex get test, commands the): tool grant must match real sf commands
     allowedTools: ['Read', 'Grep', 'Bash(sf apex run test:*)', 'Bash(sf apex get test:*)'],
     cwd: projectRoot,
     aiEnabled: true,
     interactive: !httpMode,
   });
 
-  // CLI providers stream interactively; the http provider returns on stdout.
   if (httpMode) {
     if (analysis?.exitCode !== 0) {
       print.error(analysis?.stderr?.trim() || 'AI analysis failed.');
@@ -73,20 +73,20 @@ async function offerAiFailureAnalysis(config, projectRoot, { providedContext = n
  */
 async function runLogicTests(config, options) {
   const org = options.org || config.defaultOrg;
-  const args = buildLogicTestArgs(options, org); // throws on missing org / bad flags
+  const outputDir = path.join(resolveLogDir(config), 'logic-results', new Date().toISOString().replace(/[:.]/g, '-'));
+  const args = buildLogicTestArgs({ ...options, outputDir }, org);
   print.header(`Unified logic tests (Apex + Flow) → ${org}${options.dryRun ? ' [dry-run]' : ''}`);
   if (options.dryRun) {
     print.info(`Would run: sf ${args.join(' ')}`);
     return;
   }
 
-  // Stream live AND capture (execa 9 multi-destination stdio): the capture
-  // feeds the zero-test guard and, on failure, the AI analysis (logic results
-  // aren't written to the standard result dir).
+  // GUARD(test: test/commands/test.test.js::captures output and offers AI analysis on failure): capture feeds the zero-test guard and AI analysis
   const capture = { stdout: ['inherit', 'pipe'], stderr: ['inherit', 'pipe'], all: true };
   try {
     const res = await execa('sf', args, capture);
-    if (!options.allowZeroTests && detectZeroTests(res.all)) {
+    const testsRan = options.allowZeroTests ? null : await readLogicTestsRan(outputDir);
+    if (!options.allowZeroTests && (testsRan === null ? detectZeroTests(res.all) : testsRan === 0)) {
       print.error(
         `Zero tests were run on ${org}` +
           (options.tests ? ` (tests: ${options.tests})` : '') +
@@ -194,7 +194,6 @@ export function registerTestCommand(program) {
           print.error(`Tests failed: ${testErr.message}`);
         }
 
-        // Offer AI analysis on failure (skip in dry-run)
         if (testFailed && !options.dryRun) {
           await offerAiFailureAnalysis(config, projectRoot);
           process.exitCode = ExitCode.ERROR;

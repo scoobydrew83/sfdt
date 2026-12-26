@@ -74,7 +74,6 @@ describe('completion command', () => {
 
   it('U187: bash completion offers every command, subcommand and flag in generated/commands.json, at its own level', async () => {
     const bash = await script('bash');
-    // The generated table: one `"<path>") _sfdt_words="..." ;;` line per node.
     const table = new Map(
       [...bash.matchAll(/^\s+"([^"]*)"\) _sfdt_words="([^"]*)" ;;$/gm)].map((m) => [m[1], m[2].split(' ')]),
     );
@@ -89,6 +88,11 @@ describe('completion command', () => {
       for (const sub of node.subs) expect(words, `sfdt ${node.path} → ${sub}`).toContain(sub);
       for (const flag of node.flags) expect(words, `sfdt ${node.path} ${flag}`).toContain(flag);
     }
+  });
+
+  it('U187: completion offers the help command, which Commander adds only when it runs', async () => {
+    const top = (await script('bash')).match(/^\s+""\) _sfdt_words="([^"]*)" ;;$/m)[1].split(' ');
+    expect(top).toContain('help');
   });
 
   it('U187: zsh and fish completion cover the same nodes as the catalog', async () => {

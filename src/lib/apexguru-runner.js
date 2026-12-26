@@ -214,7 +214,7 @@ export async function runApexGuruCheck(orgAlias, config, overrides = {}) {
     const analyzed = selected.length - degraded.length;
     const scope = `${analyzed}/${selected.length} class(es)` + (classes.length > selected.length ? ` (largest of ${classes.length})` : '');
     if (analyzed === 0) {
-      // Enabled but nothing completed — degraded, not broken (gated-check policy).
+      // GUARD(test: test/lib/apexguru-runner.test.js::degrades to warn): a degraded ApexGuru run must warn, not error
       return result('warn', `ApexGuru analysis could not be completed for any of ${selected.length} class(es): ${degraded[0].error}`, [], { degraded });
     }
     if (findings.length === 0) {
@@ -227,7 +227,7 @@ export async function runApexGuruCheck(orgAlias, config, overrides = {}) {
       degraded.length ? { degraded } : {},
     );
   } catch (err) {
-    // Belt and braces: no failure inside a gated org check may become 'error'.
+    // GUARD(test: test/lib/apexguru-runner.test.js::an unexpected crash gives skipped, never error): a gated org check must never report error
     return result('skipped', `ApexGuru check could not run: ${oneLine(err?.message)}`);
   }
 }

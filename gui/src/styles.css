@@ -1,17 +1,7 @@
-/* ==========================================================
-   SFDT Design System — v0.2
-   Geist + Geist Mono · Indigo/Violet · 4px grid · CSS vars
-   Dark sidebar, dark content default (light mode opt-in via .content-light)
-   ========================================================== */
-
 @import url('https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&family=JetBrains+Mono:wght@400;500&family=IBM+Plex+Mono:wght@400;500&display=swap');
 
-/* ==========================================================
-   TOKENS
-   ========================================================== */
 :root {
   color-scheme: dark;
-  /* Brand (Indigo) */
   --brand-50:  #eef1ff;
   --brand-100: #e0e5ff;
   --brand-200: #c6cdff;
@@ -24,12 +14,10 @@
   --brand-900: #2f2978;
   --brand-950: #1b174a;
 
-  /* Accent (Violet) */
   --accent-400: #b78bff;
   --accent-500: #9a66ff;
   --accent-600: #8247ef;
 
-  /* Neutrals */
   --n-0:   #ffffff;
   --n-25:  #fafbfc;
   --n-50:  #f5f6f8;
@@ -44,7 +32,6 @@
   --n-900: #14161c;
   --n-950: #0a0b10;
 
-  /* Semantic surfaces — content area (dark default) */
   --bg-app:     oklch(11% 0.008 250);
   --bg-surface: oklch(15.5% 0.012 250);
   --bg-subtle:  oklch(20% 0.014 250);
@@ -62,41 +49,34 @@
   --fg-on-brand: #ffffff;
   --fg-brand:    var(--brand-400);
 
-  /* Selected-row background — translucent brand so it reads on dark surfaces. */
   --bg-selected: rgba(106, 98, 245, 0.16);
 
-  /* Status: source (blue) */
   --status-source-bg:     rgba(47,107,239,.15);
   --status-source-border: rgba(47,107,239,.45);
   --status-source-fg:     #9bbcff;
   --status-source-solid:  #2f6bef;
 
-  /* Status: target (violet) */
   --status-target-bg:     rgba(124,58,237,.18);
   --status-target-border: rgba(124,58,237,.5);
   --status-target-fg:     #c2a9ff;
   --status-target-solid:  #7c3aed;
 
-  /* Status: modified (amber) */
   --status-modified-bg:     rgba(217,119,6,.18);
   --status-modified-border: rgba(217,119,6,.5);
   --status-modified-fg:     #f3c969;
   --status-modified-solid:  #d97706;
 
-  /* Status: identical (green) */
   --status-identical-bg:     rgba(16,162,61,.18);
   --status-identical-border: rgba(16,162,61,.5);
   --status-identical-fg:     #7ed39a;
   --status-identical-solid:  #10a23d;
 
-  /* Status: conflict (red) */
   --status-conflict-bg:     rgba(220,38,38,.18);
   --status-conflict-border: rgba(220,38,38,.5);
   --status-conflict-fg:     #ffa3a3;
   --status-conflict-solid:  #dc2626;
   --status-error-fg:        var(--status-conflict-fg);
 
-  /* Diff */
   --diff-added-bg:      rgba(16,162,61,.14);
   --diff-added-fg:      #9ce4b3;
   --diff-added-gutter:  #10a23d;
@@ -104,7 +84,6 @@
   --diff-removed-fg:    #ffa8a8;
   --diff-removed-gutter:#dc2626;
 
-  /* Typography */
   --font-sans: 'Geist', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif;
   --font-mono: 'JetBrains Mono', 'IBM Plex Mono', 'Geist Mono', ui-monospace, 'SF Mono', Menlo, Monaco, Consolas, monospace;
 
@@ -127,23 +106,19 @@
   --fw-semibold: 600;
   --fw-bold:     700;
 
-  /* Spacing (4px base) */
   --s-1:  4px;  --s-2:  8px;  --s-3: 12px;  --s-4: 16px;
   --s-5: 20px;  --s-6: 24px;  --s-8: 32px;  --s-10: 40px;
   --s-12: 48px; --s-16: 64px;
 
-  /* Radius */
   --r-sm:   4px;  --r-md:  6px;  --r-lg:  8px;
   --r-xl:  12px;  --r-2xl: 16px; --r-full: 9999px;
 
-  /* Shadows */
   --shadow-xs:    0 1px 2px rgba(0,0,0,.3);
   --shadow-sm:    0 1px 3px rgba(0,0,0,.35), 0 1px 2px rgba(0,0,0,.25);
   --shadow-md:    0 4px 12px rgba(0,0,0,.45), 0 2px 4px rgba(0,0,0,.3);
   --shadow-lg:    0 12px 32px rgba(0,0,0,.55), 0 4px 8px rgba(0,0,0,.35);
   --shadow-focus: 0 0 0 3px rgba(106,98,245,.25);
 
-  /* Motion */
   --ease-out:    cubic-bezier(.16,1,.3,1);
   --ease-in-out: cubic-bezier(.4,0,.2,1);
   --dur-fast: 120ms;
@@ -151,7 +126,6 @@
   --dur-slow: 280ms;
 }
 
-/* Light mode opt-in for content area */
 .content-light {
   color-scheme: light;
   --bg-app:     oklch(98% 0.004 250);
@@ -202,9 +176,6 @@
   --shadow-lg: 0 12px 32px rgba(17,19,30,.10), 0 4px 8px rgba(17,19,30,.05);
 }
 
-/* ==========================================================
-   BASE
-   ========================================================== */
 *, *::before, *::after { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; height: 100%; }
 body {
@@ -224,9 +195,6 @@ input, select, textarea { font-family: inherit; }
     transition-duration: var(--dur-fast);
     transition-timing-function: var(--ease-out); }
 
-/* ==========================================================
-   APP SHELL
-   ========================================================== */
 .app-shell {
   display: grid;
   grid-template-columns: 220px 1fr;
@@ -234,9 +202,6 @@ input, select, textarea { font-family: inherit; }
   overflow: hidden;
 }
 
-/* ==========================================================
-   SIDEBAR — always dark
-   ========================================================== */
 .sidebar {
   background: #0d0e18;
   display: flex;
@@ -423,9 +388,6 @@ input, select, textarea { font-family: inherit; }
 .org-picker-item:hover { background: rgba(255,255,255,.06); }
 .org-picker-item.active { color: var(--brand-400, #818cf8); }
 
-/* ==========================================================
-   MAIN AREA
-   ========================================================== */
 .main-area {
   display: flex;
   flex-direction: column;
@@ -434,7 +396,6 @@ input, select, textarea { font-family: inherit; }
   overflow: hidden;
 }
 
-/* Top bar */
 .topbar {
   display: flex;
   align-items: center;
@@ -468,7 +429,6 @@ input, select, textarea { font-family: inherit; }
   gap: var(--s-2);
 }
 
-/* Theme toggle */
 .theme-toggle {
   display: inline-flex;
   align-items: center;
@@ -484,20 +444,18 @@ input, select, textarea { font-family: inherit; }
 .theme-toggle:hover { border-color: var(--border-default); color: var(--fg-default); }
 .theme-toggle svg { width: 13px; height: 13px; }
 
-/* Page content */
 .page-content {
   flex: 1;
   overflow-y: auto;
   overflow-x: hidden;
-  padding: var(--s-8) var(--s-10); /* Increased padding */
+  padding: var(--s-8) var(--s-10);
 }
 
-/* Page header */
 .page-header {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  margin-bottom: var(--s-8); /* Increased margin */
+  margin-bottom: var(--s-8);
   gap: var(--s-4);
   flex-wrap: wrap;
 }
@@ -521,9 +479,6 @@ input, select, textarea { font-family: inherit; }
   flex-shrink: 0;
 }
 
-/* ==========================================================
-   CARDS
-   ========================================================== */
 .card {
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
@@ -562,9 +517,6 @@ input, select, textarea { font-family: inherit; }
   border-radius: 0 0 var(--r-lg) var(--r-lg);
 }
 
-/* ==========================================================
-   STAT CARDS
-   ========================================================== */
 .stats-grid {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
@@ -622,9 +574,6 @@ input, select, textarea { font-family: inherit; }
 .stat-card.accent-brand  { --stat-accent: var(--brand-500); }
 .stat-card.accent-violet { --stat-accent: var(--accent-500); }
 
-/* ==========================================================
-   BUTTONS
-   ========================================================== */
 .btn {
   display: inline-flex;
   align-items: center;
@@ -692,9 +641,6 @@ input, select, textarea { font-family: inherit; }
 .btn-icon:not(:disabled):hover { background: var(--bg-muted); color: var(--fg-default); border-color: transparent; }
 .btn-icon svg { width: 15px; height: 15px; }
 
-/* ==========================================================
-   BADGES
-   ========================================================== */
 .badge {
   display: inline-flex;
   align-items: center;
@@ -732,9 +678,6 @@ input, select, textarea { font-family: inherit; }
 .badge-error     { background: var(--status-conflict-bg);  color: var(--status-conflict-fg);  border-color: var(--status-conflict-border); }
 .badge-error .badge-dot { background: var(--status-conflict-solid); }
 
-/* ==========================================================
-   INPUTS
-   ========================================================== */
 .input-field {
   display: flex;
   flex-direction: column;
@@ -779,9 +722,6 @@ input, select, textarea { font-family: inherit; }
 
 select.input { cursor: pointer; }
 
-/* ==========================================================
-   DATA TABLE
-   ========================================================== */
 .data-table {
   width: 100%;
   border-collapse: separate;
@@ -820,7 +760,6 @@ select.input { cursor: pointer; }
   overflow: hidden;
 }
 
-/* Checkbox */
 .cbx {
   appearance: none;
   -webkit-appearance: none;
@@ -849,9 +788,6 @@ select.input { cursor: pointer; }
 }
 .cbx:focus-visible { outline: none; box-shadow: var(--shadow-focus); }
 
-/* ==========================================================
-   PROGRESS / SKELETON / SPINNER
-   ========================================================== */
 .progress {
   width: 100%;
   height: 5px;
@@ -904,9 +840,6 @@ select.input { cursor: pointer; }
   padding: var(--s-12) 0;
 }
 
-/* ==========================================================
-   EMPTY STATE
-   ========================================================== */
 .empty-state {
   display: flex;
   flex-direction: column;
@@ -935,9 +868,6 @@ select.input { cursor: pointer; }
   max-width: 36ch;
 }
 
-/* ==========================================================
-   COMMAND RUNNER
-   ========================================================== */
 .cmd-runner {
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
@@ -973,9 +903,6 @@ select.input { cursor: pointer; }
 .cmd-terminal::-webkit-scrollbar-thumb { background: rgba(255,255,255,.15); border-radius: 3px; }
 .cmd-line { word-break: break-all; }
 
-/* ==========================================================
-   FILTER BAR
-   ========================================================== */
 .filter-bar {
   display: flex;
   align-items: center;
@@ -1015,9 +942,6 @@ select.input { cursor: pointer; }
   color: var(--brand-700);
 }
 
-/* ==========================================================
-   BULK ACTION BAR
-   ========================================================== */
 .bulk-bar {
   display: flex;
   align-items: center;
@@ -1040,9 +964,6 @@ select.input { cursor: pointer; }
 .content-light .bulk-label { color: var(--brand-700); }
 .bulk-spacer { flex: 1; }
 
-/* ==========================================================
-   ORG PAIR HEADER
-   ========================================================== */
 .org-pair {
   display: flex;
   align-items: center;
@@ -1091,9 +1012,6 @@ select.input { cursor: pointer; }
 }
 .org-pair-arrow svg { width: 16px; height: 16px; }
 
-/* ==========================================================
-   DIFF PANEL (slide-over)
-   ========================================================== */
 .diff-panel {
   position: fixed;
   inset: 0 0 0 auto;
@@ -1218,9 +1136,6 @@ select.input { cursor: pointer; }
   max-height: calc(100vh - 280px);
 }
 
-/* ==========================================================
-   ALERT / CALLOUT
-   ========================================================== */
 .alert {
   display: flex;
   align-items: flex-start;
@@ -1265,9 +1180,6 @@ select.input { cursor: pointer; }
   color: var(--status-identical-fg);
 }
 
-/* ==========================================================
-   MODAL
-   ========================================================== */
 .modal-backdrop {
   position: fixed;
   inset: 0;
@@ -1324,9 +1236,6 @@ select.input { cursor: pointer; }
   flex-shrink: 0;
 }
 
-/* ==========================================================
-   UPDATE PILL + MODAL CONTENT
-   ========================================================== */
 .update-pill {
   display: inline-flex;
   align-items: center;
@@ -1386,9 +1295,6 @@ select.input { cursor: pointer; }
   border-color: var(--status-conflict-border);
 }
 
-/* ==========================================================
-   SSE / LIVE INDICATOR
-   ========================================================== */
 .live-dot {
   display: inline-flex;
   align-items: center;
@@ -1408,9 +1314,6 @@ select.input { cursor: pointer; }
 }
 @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: .3; } }
 
-/* ==========================================================
-   ACTIVITY FEED
-   ========================================================== */
 .activity-list {
   display: flex;
   flex-direction: column;
@@ -1442,9 +1345,6 @@ select.input { cursor: pointer; }
 .activity-meta  { font-size: var(--fs-xs); color: var(--fg-muted); font-family: var(--font-mono); margin-top: 1px; }
 .activity-time  { font-size: var(--fs-xs); color: var(--fg-subtle); font-family: var(--font-mono); flex-shrink: 0; }
 
-/* ==========================================================
-   UTILITIES
-   ========================================================== */
 .mono  { font-family: var(--font-mono); }
 .muted { color: var(--fg-muted); }
 .subtle { color: var(--fg-subtle); }
@@ -1485,9 +1385,6 @@ select.input { cursor: pointer; }
 @media (max-width: 1100px) { .three-col { grid-template-columns: repeat(2, 1fr); } }
 @media (max-width: 640px)  { .three-col { grid-template-columns: 1fr; } }
 
-/* ==========================================================
-   STAT CARD EXTENSIONS — sparkline, trend, valueColor
-   ========================================================== */
 .stat-footer {
   display: flex;
   align-items: center;
@@ -1514,9 +1411,6 @@ select.input { cursor: pointer; }
 .stat-value-warning { color: var(--status-modified-fg); }
 .stat-value-danger  { color: var(--status-conflict-fg); }
 
-/* ==========================================================
-   FILTER TABS
-   ========================================================== */
 .filter-tabs {
   display: flex;
   flex-direction: row;
@@ -1574,7 +1468,6 @@ select.input { cursor: pointer; }
   color: var(--brand-300);
 }
 
-/* Variant badge colors */
 .filter-tab-mod .tab-count {
   background: var(--status-modified-bg);
   color: var(--status-modified-fg);
@@ -1593,9 +1486,6 @@ select.input { cursor: pointer; }
   border: 1px solid var(--status-conflict-border);
 }
 
-/* ==========================================================
-   ORG BAR
-   ========================================================== */
 .org-bar {
   display: flex;
   flex-direction: row;
@@ -1641,9 +1531,6 @@ select.input { cursor: pointer; }
   white-space: nowrap;
 }
 
-/* ==========================================================
-   STATUS PILLS (Compare page)
-   ========================================================== */
 .status-pill {
   display: inline-flex;
   align-items: center;
@@ -1661,9 +1548,6 @@ select.input { cursor: pointer; }
 .pill-rm       { background: color-mix(in srgb, var(--status-conflict-fg) 15%, transparent); color: var(--status-conflict-fg); }
 .pill-conflict { background: color-mix(in srgb, var(--status-conflict-fg) 18%, transparent); color: var(--status-conflict-fg); border: 1px solid color-mix(in srgb, var(--status-conflict-fg) 30%, transparent); }
 
-/* ==========================================================
-   COMPARE PAGE LAYOUT
-   ========================================================== */
 .stats-row {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
@@ -1681,9 +1565,6 @@ select.input { cursor: pointer; }
   background: color-mix(in srgb, var(--fg-default) 3%, transparent);
 }
 
-/* ==========================================================
-   RELEASE HUB — horizontal stepper
-   ========================================================== */
 .stepper {
   display: flex;
   align-items: flex-start;
@@ -1745,9 +1626,6 @@ select.input { cursor: pointer; }
 .step.done .step-lbl  { color: var(--status-identical-fg); }
 .step.active .step-lbl { color: var(--fg-default); font-weight: 500; }
 
-/* ==========================================================
-   RELEASE HUB — deploy step 2-col grid + metrics panel
-   ========================================================== */
 .deploy-grid {
   display: grid;
   grid-template-columns: 1fr 280px;
@@ -1783,7 +1661,6 @@ select.input { cursor: pointer; }
 .metric-val.ok   { color: var(--status-identical-fg); }
 .metric-val.warn { color: var(--status-modified-fg); }
 
-/* ── Subtask check-item rows (Preflight page) ─────────────────────── */
 .subtask { display: flex; align-items: center; gap: 10px; padding: 7px 14px; font-size: 12.5px; border-bottom: 1px solid color-mix(in srgb, var(--border-subtle) 50%, transparent); }
 .subtask:last-child { border-bottom: none; }
 .subtask .s-icon { width: 16px; height: 16px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
@@ -1797,10 +1674,6 @@ select.input { cursor: pointer; }
 .subtask.active .s-name { color: var(--status-modified-fg); }
 .subtask.pending .s-name { color: var(--fg-muted); opacity: 0.55; }
 
-/* ==========================================================
-   DEPENDENCY GRAPH PAGE
-   ========================================================== */
-/* graph-layout must break out of .page-content padding to fill available height */
 .page-content:has(.graph-layout) {
   padding: 0;
   overflow: hidden;
@@ -1923,7 +1796,6 @@ select.input { cursor: pointer; }
   z-index: 10;
 }
 
-/* ── Detail Rail ─────────────────────────────────────────────────────── */
 .graph-rail {
   background: var(--bg-surface);
   border-left: 1px solid var(--border-subtle);
@@ -2005,7 +1877,6 @@ select.input { cursor: pointer; }
   text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
 }
 
-/* ── Explain result card body ───────────────────────────────────────────── */
 .result-body h2,
 .result-body h3 {
   font-weight: 600;
@@ -2060,7 +1931,6 @@ select.input { cursor: pointer; }
   color: var(--fg-muted);
 }
 
-/* ── AI badge variant ───────────────────────────────────────────────────── */
 .badge-ai {
   background: var(--brand-50);
   color: var(--brand-500);

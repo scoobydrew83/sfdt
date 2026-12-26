@@ -35,9 +35,7 @@ import { safeParse } from './org-query.js';
 
 const isObject = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
 
-// Fields every deploy/validate result carries (DeployResult / MetadataApiDeployStatus
-// in @salesforce/source-deploy-retrieve). One of them marks an object as a deploy
-// result; `status` is left out because every sf envelope has one.
+// GUARD(test: test/lib/deploy-advisories.test.js::G03: readDeployResult tells "read, no advisories" from "could not read"): every sf envelope has status, so it cannot mark a deploy result
 const DEPLOY_RESULT_KEYS = ['notifications', 'done', 'success', 'numberComponentsTotal', 'numberComponentsDeployed', 'checkOnly', 'details'];
 const looksLikeDeployResult = (o) => isObject(o) && DEPLOY_RESULT_KEYS.some((k) => k in o);
 
@@ -109,14 +107,13 @@ export function readDeployResult(input) {
   return { advisories: extractAdvisories(holder), reason: null };
 }
 
-// A deploy job id, as `sf project deploy report --job-id` takes it
-// (report.js: `Flags.salesforceId({ startsWith: '0Af', length: 'both' })`).
+// GUARD(test: test/lib/deploy-advisories.test.js::G03: with no job id nothing is fetched and the result is unread): sf takes only 15- or 18-character ids that start with 0Af
 const JOB_ID = /^0Af[0-9A-Za-z]{12}(?:[0-9A-Za-z]{3})?$/;
 
 /** True for a 15- or 18-character deploy job id (`0Af…`). */
 export const isDeployJobId = (v) => typeof v === 'string' && JOB_ID.test(v);
 
-// 15- and 18-character forms of one id share their first 15 characters.
+// GUARD(test: test/lib/deploy-advisories.test.js::G03: a report of another job than the one asked for is not used): 15- and 18-character forms of one id must match
 const sameJob = (a, b) =>
   isDeployJobId(a) && isDeployJobId(b) && (a.length === b.length ? a === b : a.slice(0, 15) === b.slice(0, 15));
 
@@ -152,7 +149,7 @@ export async function fetchDeployResult(jobId, orgAlias) {
     const args = ['project', 'deploy', 'report', '--job-id', jobId];
     if (orgAlias) args.push('--target-org', orgAlias);
     args.push('--json');
-    // A failed deploy reports with a non-zero exit but still carries its result.
+    // GUARD(test: test/lib/deploy-advisories.test.js::G03: fetches the advisories of a named deploy job by --job-id, never): a failed deploy exits non-zero but still carries its result
     const res = await execa('sf', args, { reject: false });
     const parsed = safeParse(res?.stdout);
     const read = readDeployResult(parsed ?? res?.stdout);
@@ -176,8 +173,6 @@ export async function fetchDeployAdvisories(jobId, orgAlias) {
   return (await fetchDeployResult(jobId, orgAlias)).advisories;
 }
 
-// Loaded when needed, not at module load: the gui-server imports this module,
-// and pr-summary's own imports are not needed until a snapshot is read.
 const readDeploySnapshot = async (config) => (await import('./pr-summary.js')).readSummarySnapshot(config, 'deploy');
 
 /**
@@ -247,7 +242,8 @@ export async function savedDeployJob(config, org) {
   const snap = await readDeploySnapshot(config);
   if (!snap) return { jobId: null, reason: 'no deploy or validation by sfdt deploy --smart is on record for this project' };
   if (!isDeployJobId(snap.jobId)) return { jobId: null, reason: 'the last sfdt deploy --smart run saved no job id' };
-  const jobOrg = snap.jobOrg ?? snap.org; // no jobOrg: the job was the run's own
+  // GUARD(test: test/lib/deploy-advisories.test.js::G03: reads the job this project's last sfdt deploy saved, for the same org, by): a snapshot without jobOrg is from the run org
+  const jobOrg = snap.jobOrg ?? snap.org;
   if (!org || jobOrg !== org) {
     return { jobId: null, reason: `the job sfdt deploy --smart saved was for "${jobOrg ?? 'no org'}", not "${org ?? 'no org'}"` };
   }

@@ -28,8 +28,7 @@ export async function runScriptDeployJson(config, options, scriptEnv) {
     throw new Error('--json without --smart does not support --dry-run. To validate, set SFDT_DRY_RUN=true or use --smart --dry-run.');
   }
   const validate = readDryRunEnv();
-  // A source directory is always deployed or validated in full: the script reads
-  // the job id of a quick deploy only in the manifest flow.
+  // GUARD(test: test/lib/deploy-json.test.js::reports a full deploy, not a quick one, for a source directory with a): the script reads the validation job id only in the manifest flow
   const quick = !validate && !options.sourceDir && !process.env.SFDT_DEPLOY_SOURCE_DIR && !!process.env.SFDT_VALIDATION_JOB_ID;
   const operation = validate ? 'validate' : quick ? 'quick-deploy' : 'deploy';
   const org = options.org || process.env.SFDT_TARGET_ORG || config.defaultOrg || null;
@@ -38,7 +37,7 @@ export async function runScriptDeployJson(config, options, scriptEnv) {
   if (!options.skipPreflight) {
     const pre = await runPreflightChecks(config, {
       strict: !!config.deployment?.preflight?.strict,
-      // The same org the deploy script below gets, or none as that script does.
+      // GUARD(test: test/lib/deploy-json.test.js::checks the org the script deploys to, and no org when the script gets none): preflight must check the org that the script deploys to
       org: scriptEnv.SFDT_TARGET_ORG,
     });
     if (!pre.passed) {
@@ -52,7 +51,7 @@ export async function runScriptDeployJson(config, options, scriptEnv) {
   const run = await runScriptCaptured('core/deployment-assistant.sh', config, {
     env: {
       ...scriptEnv,
-      // The script compares with "true"; readDryRunEnv accepts more spellings.
+      // GUARD(test: test/lib/deploy-json.test.js::passes every accepted spelling of a dry run to the script as "true"): the script accepts only the exact text true
       ...(validate ? { SFDT_DRY_RUN: 'true' } : {}),
     },
   });
@@ -66,12 +65,10 @@ export async function runScriptDeployJson(config, options, scriptEnv) {
       retention: config.logRetention ?? 50,
     }).catch((e) => console.debug('Log write failed:', e.message));
   }
-  // Of a validation: whether it passed. Of a deploy: nothing was validated first (null).
   const result = {
     ...base,
     validated: validate ? ok : null,
-    // A failed run can end after the deployment itself (e.g. while archiving the
-    // manifest), so a failure does not say "not deployed".
+    // GUARD(test: test/lib/deploy-json.test.js::does not say "not deployed" when the script failed, since it can fail after the): a run can fail after the deployment itself succeeded
     deployed: validate ? false : ok ? true : null,
     jobId,
     output: run.output,

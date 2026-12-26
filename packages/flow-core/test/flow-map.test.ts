@@ -1,7 +1,3 @@
-// G19: the cross-object map of triggered flows. Inputs mirror Tooling API
-// records (Flow.Metadata and the FlowTest / FlowTestResult /
-// FlowTestCoverage / FlowElementTestCoverage rows) with placeholder ids.
-
 import { describe, it, expect } from 'vitest';
 import { buildFlowMap, type FlowMapCandidate } from '../src/flow-map.js';
 
@@ -93,7 +89,6 @@ const testData = {
     { FlowVersionId: '301_VER_Account_Set_Region', NumElementsCovered: 1, NumElementsNotCovered: 3 },
     { FlowVersionId: '301_VER_OLD_Account_Set_Region', NumElementsCovered: 4, NumElementsNotCovered: 0 },
   ],
-  // The Flow version behind each coverage row that points at no active version.
   coverageVersions: [
     { Id: '301_VER_OLD_Account_Set_Region', DefinitionId: '300_DEF_Account_Set_Region', VersionNumber: 2 },
   ],
@@ -105,7 +100,6 @@ const testData = {
   ],
 };
 
-// 2026-12-19 12:00 in Los Angeles (PST, UTC-8), whatever zone runs the test.
 const NOW = new Date('2026-12-19T20:00:00Z');
 const ORG = { orgTimeZone: 'America/Los_Angeles' };
 
@@ -134,7 +128,6 @@ describe('G19: flow map', () => {
       { triggerOrder: 10, flows: ['Account_Default_Owner', 'Account_Set_Region'] },
     ]);
     expect(before.flows.map((f) => f.orderIssue)).toEqual(['duplicate', 'duplicate', 'unset']);
-    // A flow alone in its group has nothing to be ordered against.
     const caseAfter = map.recordTriggered.find((g) => g.objectApiName === 'Case' && g.timing === 'AfterSave')!;
     expect(caseAfter.unsetOrder).toEqual([]);
     expect(caseAfter.flows[0]!.orderIssue).toBeNull();
@@ -173,7 +166,6 @@ describe('G19: flow map', () => {
     expect(group.flows.map((f) => f.apiName)).toEqual(['Mid', 'zz__Aaa', 'aa__Sync', 'bb__Sync']);
     expect(group.duplicateOrders).toEqual([{ triggerOrder: 10, flows: ['Mid', 'zz__Aaa'] }]);
     expect(group.unsetOrder).toEqual(['aa__Sync', 'bb__Sync']);
-    // Two flows with one DeveloperName keep their own test data.
     expect(group.flows.map((f) => f.hasTests)).toEqual([false, false, false, true]);
     expect(built.flows.map((f) => f.apiName)).toEqual(['aa__Sync', 'bb__Sync', 'Mid', 'zz__Aaa']);
   });
@@ -260,9 +252,6 @@ const scheduledFlow = (
 const nextRunOf = (c: FlowMapCandidate, now: Date, orgTimeZone: string | null) =>
   buildFlowMap([c], { tests: [] }, now, { orgTimeZone }).scheduled[0]!;
 
-// These tests give "now" as an instant (UTC) and must pass whatever TZ the
-// machine runs in: run this file under TZ=UTC, TZ=Asia/Tokyo and
-// TZ=America/Los_Angeles.
 describe('G19: next run in the org time zone, not the machine time zone', () => {
   it('G19: a Los Angeles org at 2026-12-18 19:00 local still runs today at 23:00', () => {
     const daily = scheduledFlow('LA_Daily', 'Daily', '2026-01-01', '23:00:00.000Z');
@@ -271,16 +260,11 @@ describe('G19: next run in the org time zone, not the machine time zone', () => 
   });
 
   it('G19: a Tokyo org whose 08:00 run has passed today runs tomorrow', () => {
-    // 2026-12-19T23:30Z is 2026-12-20 08:30 in Tokyo.
     const daily = scheduledFlow('Tokyo_Daily', 'Daily', '2026-01-01', '08:00:00.000Z');
     expect(nextRunOf(daily, new Date('2026-12-19T23:30:00Z'), 'Asia/Tokyo').nextRun).toBe('2026-12-21T08:00');
   });
 
   it("G19: a schedule always runs on the org's time zone: there is no per-flow zone to read", () => {
-    // Salesforce Help bases a schedule's start time on the org's default time
-    // zone. In the org check (not in the saved captures) the org refused
-    // timeZoneSidKey on a schedule-triggered flow and the activating user's
-    // zone did not matter. A value in the metadata is not used.
     const daily = scheduledFlow('Own_Zone', 'Daily', '2026-01-01', '08:00:00.000Z', 'Asia/Tokyo');
     const run = nextRunOf(daily, new Date('2026-12-19T23:30:00Z'), 'America/Los_Angeles');
     expect(run).toMatchObject({ nextRun: '2026-12-20T08:00', timeZone: 'America/Los_Angeles' });
@@ -288,12 +272,10 @@ describe('G19: next run in the org time zone, not the machine time zone', () => 
   });
 
   it('G19: weekly and one-time schedules use the org wall clock too', () => {
-    // 2026-12-14 is a Monday. 2026-12-21T05:00Z is Sunday 21:00 in LA but Monday 14:00 in Tokyo.
     const weekly = scheduledFlow('Weekly', 'Weekly', '2026-12-14', '09:00:00.000Z');
     const now = new Date('2026-12-21T05:00:00Z');
     expect(nextRunOf(weekly, now, 'America/Los_Angeles').nextRun).toBe('2026-12-21T09:00');
     expect(nextRunOf(weekly, now, 'Asia/Tokyo').nextRun).toBe('2026-12-28T09:00');
-    // Once on 2026-12-20 at 20:00: passed in LA (21:00), still ahead in Honolulu (19:00).
     const once = scheduledFlow('Once', 'Once', '2026-12-20', '20:00:00.000Z');
     expect(nextRunOf(once, now, 'America/Los_Angeles')).toMatchObject({ nextRun: null, nextRunStatus: 'none' });
     expect(nextRunOf(once, now, 'Pacific/Honolulu')).toMatchObject({
@@ -304,19 +286,14 @@ describe('G19: next run in the org time zone, not the machine time zone', () => 
 
   it('G19: right on both sides of the spring daylight-saving change (Los Angeles, 2026-03-08)', () => {
     const daily = scheduledFlow('Spring', 'Daily', '2026-01-01', '03:00:00.000Z');
-    // 09:30Z is 01:30 PST, before the change: today's 03:00 is still ahead.
     expect(nextRunOf(daily, new Date('2026-03-08T09:30:00Z'), 'America/Los_Angeles').nextRun).toBe('2026-03-08T03:00');
-    // 10:30Z is 03:30 PDT, after the change (a fixed UTC-8 would say 02:30): today's run has passed.
     expect(nextRunOf(daily, new Date('2026-03-08T10:30:00Z'), 'America/Los_Angeles').nextRun).toBe('2026-03-09T03:00');
   });
 
   it('G19: right on both sides of the autumn daylight-saving change (Los Angeles, 2026-11-01)', () => {
     const daily = scheduledFlow('Autumn', 'Daily', '2026-01-01', '01:45:00.000Z');
-    // 08:30Z is 01:30 PDT: today's 01:45 is ahead.
     expect(nextRunOf(daily, new Date('2026-11-01T08:30:00Z'), 'America/Los_Angeles').nextRun).toBe('2026-11-01T01:45');
-    // 09:30Z is 01:30 PST, after the clocks went back (a fixed UTC-7 would say 02:30 and skip a day).
     expect(nextRunOf(daily, new Date('2026-11-01T09:30:00Z'), 'America/Los_Angeles').nextRun).toBe('2026-11-01T01:45');
-    // 10:00Z is 02:00 PST: the run has passed.
     expect(nextRunOf(daily, new Date('2026-11-01T10:00:00Z'), 'America/Los_Angeles').nextRun).toBe('2026-11-02T01:45');
   });
 
@@ -356,7 +333,6 @@ describe('G19: a Flow test that could not be read is unknown, not absent', () =>
   it('G19: results cut off before a test appears leave that flow\'s results unknown', () => {
     const cut = buildFlowMap(
       candidates,
-      // Only the newest row survived the cut-off (rows come newest first).
       { ...testData, results: [testData.results[1]!], resultsComplete: false },
       NOW,
       ORG,
@@ -366,7 +342,6 @@ describe('G19: a Flow test that could not be read is unknown, not absent', () =>
     expect(region.tests?.unknown).toEqual(['results']);
     const night = cut.flows.find((f) => f.developerName === 'Nightly_Close')!;
     expect(night.tests).toMatchObject({ lastRunAt: null, unknown: ['results'] });
-    // A flow with no tests has no results to miss.
     expect(cut.flows.find((f) => f.developerName === 'Intake_Screen')!.tests?.unknown).toEqual([]);
   });
 
@@ -379,9 +354,6 @@ describe('G19: a Flow test that could not be read is unknown, not absent', () =>
 
 
 describe('G19: results and coverage from a version other than the active one', () => {
-  // Version 3 is active. Its Flow tests last ran, with coverage, on version 2:
-  // coverage rows stay on the version they were written for (seen in the org
-  // check, not in the capture), and the newest results name version 2.
   const versioned: FlowMapCandidate = {
     developerName: 'Lead_Score',
     label: 'Lead score',
@@ -431,7 +403,6 @@ describe('G19: results and coverage from a version other than the active one', (
   it('G19: marks coverage that sits only on an obsolete version instead of showing none', () => {
     const map = buildFlowMap([versioned], data, NOW, ORG);
     const tests = map.flows[0]!.tests!;
-    // Never counted as the active version's coverage.
     expect(tests.coverage).toBeNull();
     expect(map.recordTriggered[0]!.flows[0]!.coveragePercent).toBeNull();
     expect(tests.staleCoverageVersions).toEqual([2]);
@@ -451,7 +422,6 @@ describe('G19: results and coverage from a version other than the active one', (
   it('G19: coverage on a version that could not be looked up is unknown, not "none"', () => {
     const tests = buildFlowMap([versioned], { ...data, coverageVersions: null }, NOW, ORG).flows[0]!.tests!;
     expect(tests).toMatchObject({ coverage: null, staleCoverageVersions: [], unknown: ['coverage'] });
-    // Rows on another flow's active version are that flow's, so they leave nothing unknown here.
     const other: FlowMapCandidate = { ...versioned, developerName: 'Other', flowDefinitionId: '300_DEF_Other', flowVersionId: '301_VER_Lead_Score_v2' };
     const both = buildFlowMap([versioned, other], { ...data, coverageVersions: null }, NOW, ORG);
     expect(both.flows.find((f) => f.developerName === 'Lead_Score')!.tests).toMatchObject({ coverage: null, unknown: [] });

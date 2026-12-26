@@ -1,7 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
-// Capture calls into the analyzer without opening the real profiler view.
-// vi.mock is hoisted, so the spy must be created in a hoisted block too.
 const { presentSpy } = vi.hoisted(() => ({
   presentSpy: vi.fn((_opts: unknown) => ({ close: vi.fn(), root: { nodeType: 1 } })),
 }));
@@ -17,8 +15,6 @@ import type { SalesforceApiClient } from '../lib/salesforce-api.js';
 
 const { importApexLogText, MAX_IMPORT_BYTES } = _debugLogViewerTestApi();
 
-// A minimal-but-real Apex log: header line sets apiVersion, and the body carries
-// recognised events — so the "clearly not a log" guard does NOT trip.
 const SAMPLE_LOG = [
   '64.0 APEX_CODE,FINE;APEX_PROFILING,NONE;DB,INFO',
   '12:00:00.0 (1000)|EXECUTION_STARTED',
@@ -60,7 +56,6 @@ function toastText(): string {
   return document.querySelector('.sfdt-toast')?.textContent ?? '';
 }
 
-// happy-dom's File.text() may not be wired up; give the test a deterministic body.
 function fileOf(text: string, name: string, sizeOverride?: number): File {
   const f = new File([text], name, { type: 'text/plain' });
   Object.defineProperty(f, 'text', { value: async () => text, configurable: true });
@@ -70,7 +65,6 @@ function fileOf(text: string, name: string, sizeOverride?: number): File {
   return f;
 }
 
-// Drive a file selection through the input's change handler.
 function selectFile(input: HTMLInputElement, file: File): void {
   Object.defineProperty(input, 'files', { value: [file], configurable: true });
   input.dispatchEvent(new Event('change'));
@@ -93,7 +87,6 @@ describe('debug-log-viewer — importApexLogText (pure path)', () => {
     };
     expect(arg.rawText).toBe(SAMPLE_LOG);
     expect(arg.title).toBe('run.log');
-    // The parser ran (it's the single source of truth) — apiVersion came from it.
     expect(arg.parsed.apiVersion).toBe('64.0');
   });
 
@@ -132,7 +125,6 @@ describe('debug-log-viewer — Import log action (no org)', () => {
     const arg = presentSpy.mock.calls[0]![0] as { rawText: string; title: string };
     expect(arg.rawText).toBe(SAMPLE_LOG);
     expect(arg.title).toBe('local.log');
-    // The import path is org-free: it fetches no body and issues no request.
     expect(api.apiGetText).not.toHaveBeenCalled();
     expect(api.apiRequest).not.toHaveBeenCalled();
   });

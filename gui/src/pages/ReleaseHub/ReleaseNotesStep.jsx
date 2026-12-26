@@ -2,8 +2,6 @@ import { useState, useEffect, useRef } from 'react';
 import { api, stream } from '../../api.js';
 import { IconZap } from '../../Icons.jsx';
 
-// ─── Release Notes Step ───────────────────────────────────────────────────────────
-
 export default function ReleaseNotesStep({ aiAvailable, onMarkDone }) {
   const [content, setContent]         = useState('');
   const [generating, setGenerating]   = useState(false);

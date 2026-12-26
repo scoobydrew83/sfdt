@@ -13,10 +13,6 @@ import {
   streamAiResponse,
 } from '../../src/lib/ai.js';
 
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
 function makeConfig(overrides = {}) {
   return {
     features: { ai: true },
@@ -28,10 +24,6 @@ function makeConfig(overrides = {}) {
 beforeEach(() => {
   vi.resetAllMocks();
 });
-
-// ---------------------------------------------------------------------------
-// getConfiguredProvider
-// ---------------------------------------------------------------------------
 
 describe('getConfiguredProvider', () => {
   it('returns "claude" when config is undefined', () => {
@@ -58,10 +50,6 @@ describe('getConfiguredProvider', () => {
     expect(getConfiguredProvider({ ai: { provider: 'myai' } })).toBe('myai');
   });
 });
-
-// ---------------------------------------------------------------------------
-// aiUnavailableMessage
-// ---------------------------------------------------------------------------
 
 describe('aiUnavailableMessage', () => {
   it('returns claude install message when provider is claude', () => {
@@ -93,10 +81,6 @@ describe('aiUnavailableMessage', () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// isAiAvailable — feature-gate branch (no execa call needed)
-// ---------------------------------------------------------------------------
-
 describe('isAiAvailable (feature gate)', () => {
   it('returns false when features.ai is falsy (false)', async () => {
     const result = await isAiAvailable({ features: { ai: false } });
@@ -117,7 +101,6 @@ describe('isAiAvailable (feature gate)', () => {
   });
 
   it('returns false for unknown provider even when features.ai is true', async () => {
-    // unknown provider hits the default branch which returns false without calling execa
     const result = await isAiAvailable({
       features: { ai: true },
       ai: { provider: 'unknown-provider' },
@@ -125,10 +108,6 @@ describe('isAiAvailable (feature gate)', () => {
     expect(result).toBe(false);
   });
 });
-
-// ---------------------------------------------------------------------------
-// isAiAvailable — provider delegation (uses vi.resetModules for fresh cache)
-// ---------------------------------------------------------------------------
 
 describe('isAiAvailable (provider delegation)', () => {
   it('delegates to isClaudeAvailable when provider is claude', async () => {
@@ -190,10 +169,6 @@ describe('isAiAvailable (provider delegation)', () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Availability check caching — execa is called only once per CLI tool
-// ---------------------------------------------------------------------------
-
 describe('availability check caching', () => {
   it('isClaudeAvailable caches the result across repeated calls', async () => {
     execa.mockResolvedValue({ exitCode: 0 });
@@ -206,7 +181,6 @@ describe('availability check caching', () => {
 
     expect(first).toBe(true);
     expect(second).toBe(true);
-    // execa is called only once despite two invocations
     expect(execa).toHaveBeenCalledTimes(1);
   });
 
@@ -235,10 +209,6 @@ describe('availability check caching', () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// runAiPrompt — aiEnabled gate
-// ---------------------------------------------------------------------------
-
 describe('runAiPrompt (aiEnabled: false)', () => {
   it('returns null without calling execa when aiEnabled is false', async () => {
     const consoleSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
@@ -255,14 +225,8 @@ describe('runAiPrompt (aiEnabled: false)', () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// runAiPrompt — provider routing
-// ---------------------------------------------------------------------------
-
 describe('runAiPrompt (provider routing)', () => {
   it('calls claude CLI when provider is claude and it is available', async () => {
-    // First call: version check (exitCode 0 → available)
-    // Second call: the actual prompt
     execa
       .mockResolvedValueOnce({ exitCode: 0 })
       .mockResolvedValueOnce({ exitCode: 0, stdout: 'claude response', stderr: '' });
@@ -278,15 +242,8 @@ describe('runAiPrompt (provider routing)', () => {
   });
 
   it('sends a sandbox flag for allowedTools: [] — the most restrictive request, not the least', async () => {
-    // `allowedTools: []` means "no tools at all". The old `.length > 0` gate
-    // silently dropped --allowedTools entirely for the empty array, leaving the
-    // DEFAULT provider running under claude's ambient permission defaults.
-    // buildSnapshotSummary (notifier.js) passes [] while feeding the model
-    // org-derived text — exactly where a prompt injection lands. Both sibling
-    // providers already carried this fix; claude did not.
-    // Regression guard for security finding H2 (2026-08-23 pre-release review).
     execa
-      .mockResolvedValueOnce({ exitCode: 0 }) // isClaudeAvailable
+      .mockResolvedValueOnce({ exitCode: 0 })
       .mockResolvedValueOnce({ exitCode: 0, stdout: 'ok', stderr: '' });
 
     vi.resetModules();
@@ -300,8 +257,6 @@ describe('runAiPrompt (provider routing)', () => {
     const args = call[1];
     const idx = args.indexOf('--allowedTools');
     expect(idx, 'an empty allowlist must still send --allowedTools').toBeGreaterThan(-1);
-    // A sentinel rather than '' — an empty flag value is ambiguous and a CLI
-    // reading it as "unset" would reinstate the bug.
     expect(args[idx + 1]).toBe('__none__');
     expect(args[idx + 1]).not.toBe('');
   });
@@ -324,7 +279,7 @@ describe('runAiPrompt (provider routing)', () => {
 
   it('returns null and logs when claude is not available', async () => {
     const consoleSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
-    execa.mockResolvedValue({ exitCode: 1 }); // isClaudeAvailable → false
+    execa.mockResolvedValue({ exitCode: 1 });
 
     vi.resetModules();
     const { runAiPrompt: freshRun } = await import('../../src/lib/ai.js');
@@ -366,8 +321,8 @@ describe('runAiPrompt (provider routing)', () => {
 
   it('injects security guard prefix into the prompt before calling the provider', async () => {
     execa
-      .mockResolvedValueOnce({ exitCode: 0 })                               // isClaudeAvailable
-      .mockResolvedValueOnce({ exitCode: 0, stdout: 'ok', stderr: '' });    // prompt
+      .mockResolvedValueOnce({ exitCode: 0 })
+      .mockResolvedValueOnce({ exitCode: 0, stdout: 'ok', stderr: '' });
 
     vi.resetModules();
     const { runAiPrompt: freshRun } = await import('../../src/lib/ai.js');
@@ -375,7 +330,6 @@ describe('runAiPrompt (provider routing)', () => {
 
     await freshRun('my real prompt', { config, aiEnabled: true });
 
-    // The second execa call carries the prompt; find the value after '-p'
     const promptCall = execa.mock.calls[1];
     const pIdx = promptCall[1].indexOf('-p');
     const promptArg = pIdx !== -1 ? promptCall[1][pIdx + 1] : promptCall[1][0];
@@ -385,8 +339,8 @@ describe('runAiPrompt (provider routing)', () => {
 
   it('falls back to claude when provider is unknown', async () => {
     execa
-      .mockResolvedValueOnce({ exitCode: 0 })                                    // isClaudeAvailable
-      .mockResolvedValueOnce({ exitCode: 0, stdout: 'fallback', stderr: '' });   // prompt
+      .mockResolvedValueOnce({ exitCode: 0 })
+      .mockResolvedValueOnce({ exitCode: 0, stdout: 'fallback', stderr: '' });
 
     vi.resetModules();
     const { runAiPrompt: freshRun } = await import('../../src/lib/ai.js');
@@ -398,10 +352,6 @@ describe('runAiPrompt (provider routing)', () => {
     expect(execa.mock.calls.some(([cmd]) => cmd === 'claude')).toBe(true);
   });
 });
-
-// ---------------------------------------------------------------------------
-// streamAiResponse — error paths
-// ---------------------------------------------------------------------------
 
 describe('streamAiResponse', () => {
   it('throws immediately when messages array is empty', async () => {
@@ -417,9 +367,8 @@ describe('streamAiResponse', () => {
   });
 
   it('wraps provider errors with "AI stream failed" prefix for claude', async () => {
-    // version check passes; the stream proc's stdout throws
     execa
-      .mockResolvedValueOnce({ exitCode: 0 })    // isClaudeAvailable
+      .mockResolvedValueOnce({ exitCode: 0 })
       .mockImplementationOnce(() => ({
         stdout: {
           [Symbol.asyncIterator]() {
@@ -489,23 +438,17 @@ describe('streamAiResponse', () => {
   });
 
   it('restricts the claude streaming path to read-only tools (prompt-injection guard)', async () => {
-    // The /api/ai/chat prompt can carry attacker-controlled page context, so the
-    // claude streaming invocation must pass `--allowedTools Read,Grep,Glob` to deny
-    // Bash/Write/Edit — matching the codex (`-s read-only`) and gemini
-    // (`--approval-mode plan`) streaming guards. Regression guard for security
-    // finding H1 (2026-06-13 pre-release review).
     const proc = {
       stdout: {
         [Symbol.asyncIterator]() {
-          // emits no chunks, then completes
           return { next: () => Promise.resolve({ done: true, value: undefined }) };
         },
       },
       then: (resolve) => resolve({ exitCode: 0, stdout: '', stderr: '' }),
     };
     execa
-      .mockResolvedValueOnce({ exitCode: 0 }) // isClaudeAvailable --version
-      .mockReturnValueOnce(proc); // streaming proc
+      .mockResolvedValueOnce({ exitCode: 0 })
+      .mockReturnValueOnce(proc);
 
     vi.resetModules();
     const { streamAiResponse: freshStream } = await import('../../src/lib/ai.js');
@@ -525,10 +468,6 @@ describe('streamAiResponse', () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// http provider — ai.headersEnv
-// ---------------------------------------------------------------------------
-
 describe('http provider headers', () => {
   const httpConfig = (ai) =>
     makeConfig({ ai: { provider: 'http', baseURL: 'https://gw.example/v1', model: 'm', ...ai } });
@@ -541,9 +480,6 @@ describe('http provider headers', () => {
 
   afterEach(() => {
     delete process.env.SFDT_TEST_GW;
-    // These are the only stubGlobal calls in this file; without the unstub the
-    // mocked fetch leaks into later suites (it broke gui-server-routes9's AI
-    // review test, which passed in isolation and failed in the full run).
     vi.unstubAllGlobals();
   });
 
@@ -574,7 +510,6 @@ describe('http provider headers', () => {
       aiEnabled: true,
     });
 
-    // Must not call the endpoint unauthenticated.
     expect(fetchMock).not.toHaveBeenCalled();
     expect(res.exitCode).toBe(1);
     expect(res.stderr).toContain('SFDT_TEST_GW');

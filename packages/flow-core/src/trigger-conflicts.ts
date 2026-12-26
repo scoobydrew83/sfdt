@@ -1,14 +1,9 @@
-// Groups record-triggered Flows that share the same object + timing + event,
-// and says whether the flows in a group have a documented order. Pure data
-// analysis: the CLI, the dashboard and the extension share this engine and its
-// wording. The ordering rule and its Salesforce sources are in trigger-order.ts.
-
 import { normalize, type NormalizedFlow, type RawFlowMetadata } from './normalize.js';
 import { compareTriggerOrder, findOrderIssues, readTriggerOrder } from './trigger-order.js';
 
 export interface FlowConflictCandidate {
-  flowId: string;          // Whatever id the caller passes through — Flow's Id, DeveloperName, etc.
-  label: string;           // Display label
+  flowId: string;
+  label: string;
   metadata: RawFlowMetadata;
   /** The flow's full API name, which breaks ties in trigger order. Defaults to `flowId`. */
   apiName?: string;
@@ -24,10 +19,6 @@ export interface FlowConflictGroup {
   objectApiName: string;
   triggerTiming: NormalizedFlow['trigger']['timing'];
   triggerEvent: NormalizedFlow['trigger']['event'];
-  // entryCriteriaSummary is informational — a null-or-broad summary often
-  // turns out to be the real culprit, but two flows with different formulas
-  // can still legitimately co-exist. Include the summaries so the user can
-  // judge.
   flows: Array<{
     flowId: string;
     label: string;
@@ -91,12 +82,7 @@ export interface FlowDefinitionViewRow {
 
 type TriggerEvent = NormalizedFlow['trigger']['event'];
 
-// The record events a flow actually fires on. A CreateOrUpdate flow
-// (recordTriggerType "CreateAndUpdate") runs on BOTH create and update, so it
-// overlaps — and can therefore conflict with — Create-only and Update-only
-// flows on the same object + timing. Expanding it into both base events is what
-// lets the detector catch that overlap while still keeping pure Create and pure
-// Update flows in separate, non-conflicting buckets.
+// GUARD(test: packages/flow-core/test/trigger-conflicts.test.ts::groups a CreateAndUpdate flow with a Create-only): such a flow overlaps with create and with update flows
 function firesOn(event: TriggerEvent): TriggerEvent[] {
   return event === 'CreateOrUpdate' ? ['Create', 'Update'] : [event];
 }
@@ -281,9 +267,7 @@ export function detectTriggerConflicts(
     }
   }
 
-  // A group whose flows are all CreateOrUpdate lands identically under both the
-  // Create and Update buckets — collapse those by exact flow-id set so a pair of
-  // CreateAndUpdate flows reads as one conflict, not two.
+  // GUARD(test: packages/flow-core/test/trigger-conflicts.test.ts::reports a pair of CreateAndUpdate flows as ONE conflict, not two): the pair would be reported once for each event
   const seen = new Set<string>();
   return Array.from(buckets.values())
     .filter((bucket) => bucket.flows.length >= 2)
@@ -294,8 +278,7 @@ export function detectTriggerConflicts(
       return true;
     })
     .map((bucket): OrderedFlowConflictGroup => {
-      // Before-delete flows are normalized to BeforeSave timing, so the event
-      // tells them apart.
+      // GUARD(test: packages/flow-core/test/trigger-conflicts.test.ts::U149: before-delete flows stay flagged: trigger order is documented for): before-delete flows have the timing BeforeSave too
       const supported =
         (bucket.triggerTiming === 'BeforeSave' || bucket.triggerTiming === 'AfterSave') &&
         bucket.triggerEvent !== 'Delete';

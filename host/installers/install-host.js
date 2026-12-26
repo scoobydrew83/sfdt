@@ -44,17 +44,13 @@ function templatePathFor(platform) {
  * file; for `npm i -g @sfdt/cli` we resolve to the prefix's bin dir.
  */
 export async function resolveHostLauncherPath() {
-  // 1. Try the locally bundled host (most reliable — works in dev and
-  //    when sfdt is installed globally with @sfdt/host as a workspace dep).
   const local = path.resolve(__dirname, '..', 'src', 'index.js');
   if (await fs.pathExists(local)) return local;
 
-  // 2. Fall back to `which sfdt-host`.
   try {
     const result = await execa(process.platform === 'win32' ? 'where' : 'which', ['sfdt-host'], { reject: false });
     if (result.exitCode === 0) return result.stdout.trim().split(/\r?\n/)[0];
   } catch {
-    // ignore
   }
 
   throw new Error(
@@ -67,12 +63,7 @@ export async function resolveHostLauncherPath() {
  * path and the extension ID. Used by the install function and by tests.
  */
 export function buildManifest(templateString, { hostPath, extensionId }) {
-  // hostPath needs JSON-escaping. On Windows it contains backslashes
-  // (C:\Users\…) which are not valid JSON escape sequences and would crash
-  // JSON.parse. JSON.stringify produces a complete JSON string literal —
-  // surrounding quotes plus all required escapes — so we substitute the
-  // quoted placeholder. extensionId is validated against /^[a-p]{32}$/
-  // before we get here so a bare substring replace is safe.
+  // GUARD(test: host/installers/install-host.test.js::JSON-escapes backslashes in Windows paths so JSON.parse succeeds): backslashes in Windows paths would break the JSON
   const out = templateString
     .replace('"__SFDT_HOST_PATH__"', JSON.stringify(hostPath))
     .replace('__SFDT_EXTENSION_ID__', extensionId);
@@ -98,9 +89,6 @@ async function installOne({ platform, browser, hostPath, extensionId, templateSt
     const manifestPath = path.join(manifestDir, `${HOST_NAME}.json`);
     await fs.ensureDir(manifestDir);
     await fs.writeFile(manifestPath, manifestJson, 'utf-8');
-    // Set the HKCU registry entry that points Chrome (or whichever browser)
-    // at our manifest file. `reg add` is shipped with every supported
-    // Windows version and is the documented way to do this.
     const keyPath = `${dirs.registryKey}\\${HOST_NAME}`;
     await execa('reg', ['add', keyPath, '/ve', '/t', 'REG_SZ', '/d', manifestPath, '/f']);
     return { browser, ok: true, manifestPath, registryKey: keyPath };
@@ -136,10 +124,7 @@ export async function installNativeHost(opts) {
   if (!extensionId || typeof extensionId !== 'string') {
     return { ok: false, error: 'extensionId is required' };
   }
-  // Chrome extension IDs are exactly 32 lowercase letters a–p (base-16 with
-  // a-p alphabet). Reject anything else early — a manifest with a malformed
-  // origin is silently ignored by Chrome, which is the worst possible
-  // failure mode.
+  // GUARD(test: host/installers/install-host.test.js::rejects an extensionId with capital letters): Chrome ignores a manifest with a malformed ID in silence
   if (!/^[a-p]{32}$/.test(extensionId)) {
     return {
       ok: false,
@@ -170,16 +155,10 @@ export async function installNativeHost(opts) {
     return { ok: false, error: 'No browser manifest could be installed', results };
   }
 
-  // Record the project context so the host's read-only kinds can find logs/
-  // and .sfdt/config.json. The resolved logDir is persisted (not re-derived at
-  // runtime) so a custom config.logDir survives the host being launched by the
-  // browser, outside any project. Non-fatal: the manifest install already
-  // succeeded.
+  // GUARD(test: host/installers/install-host.test.js::persists a custom relative logDir resolved to an absolute path): the browser starts the host outside the project, so the folder is stored
   let hostConfigFile = null;
   if (opts.projectRoot) {
-    // Normalize projectRoot to absolute — it's persisted verbatim and used as
-    // the base for relative configDir/logDir, so a relative input would poison
-    // both the stored root and the derived paths.
+    // GUARD(test: host/installers/install-host.test.js::stores a relative project root as an absolute path, since the browser starts): the browser starts the host elsewhere, so a relative path would mislead
     const root = path.resolve(opts.projectRoot);
     const abs = (p, fallback) => {
       const v = p ?? fallback;
@@ -195,7 +174,7 @@ export async function installNativeHost(opts) {
         installedAt: new Date().toISOString(),
       }));
     } catch {
-      // Best-effort — the host falls back to SFDT_PROJECT_ROOT / errors clearly.
+      // GUARD(test: host/installers/install-host.test.js::is still installed when the project context cannot be stored): the manifest is installed already, so this must not fail it
     }
   }
   return { ok: true, hostPath, platform, results, projectRoot: opts.projectRoot ?? null, hostConfigFile };

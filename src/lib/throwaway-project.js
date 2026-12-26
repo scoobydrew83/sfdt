@@ -27,18 +27,13 @@ import { findForceIgnore } from './forceignore.js';
  * the throwaway project, and the caller moves them (`moveFile`).
  */
 
-// The settings of sfdx-project.json that decide what a retrieve asks for and how
-// it writes it: the API version, and the changes to the metadata registry
-// (@salesforce/source-deploy-retrieve 13.14.5, lib/src/registry/variants.js).
+// GUARD(test: test/lib/throwaway-project.test.js::U115: keeps the project settings that decide how a retrieve is written, and no): these settings decide how sf writes the files
 const PROJECT_SETTINGS = ['sourceApiVersion', 'registryCustomizations', 'registryPresets', 'sourceBehaviorOptions'];
 
-// The settings of the project's own Salesforce CLI config that still apply, with
-// the name each has in the older .sfdx/sfdx-config.json. Never the default org:
-// a call that names no org must fail here, not find one.
+// GUARD(test: test/lib/throwaway-project.test.js::U115: keeps the project's own API version and telemetry setting, never its): a call without an org must fail, not find the default one
 const CONFIG_SETTINGS = { 'org-api-version': 'apiVersion', 'disable-telemetry': 'disableTelemetry' };
 
-// Excludes nothing, the built-in rules of the Salesforce CLI (hidden paths among
-// them) included: they only apply with a .forceignore, and this one undoes them.
+// GUARD(test: test/lib/throwaway-project.test.js::without a .forceignore in the project it writes one that excludes nothing): a file above the temporary folder would apply its rules
 const EXCLUDE_NOTHING = '!**\n';
 
 const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGQUIT'];
@@ -52,11 +47,10 @@ let watching = false;
 function removeAllNow() {
   for (const [folder, child] of live) {
     try {
-      // It would go on writing into the folder that is being deleted.
+      // GUARD(test: test/lib/throwaway-project.test.js::a signal stops sf, deletes the folder and still ends the process): sf would go on writing into the folder being deleted
       child?.kill?.('SIGKILL');
       rmSync(folder, RM);
     } catch {
-      // The process is ending: nothing more can be done about this folder.
     }
   }
   live.clear();
@@ -64,8 +58,7 @@ function removeAllNow() {
 function onSignal(signal) {
   removeAllNow();
   unwatch();
-  // Raised again without this listener, so that it still ends the process. (Other listeners cannot be
-  // relied on for that: the one of execa leaves it to this one as long as this one is there.)
+  // GUARD(test: test/lib/throwaway-project.test.js::a signal stops sf, deletes the folder and still ends the process): a signal must still end the process
   process.kill(process.pid, signal);
 }
 function watch() {
@@ -83,7 +76,7 @@ function unwatch() {
 
 const readJson = async (file) => {
   try {
-    // Trimmed as the Salesforce CLI does: a byte order mark at the start is no error there.
+    // GUARD(test: test/lib/throwaway-project.test.js::U115: a Salesforce CLI config that starts with a byte order mark still hands): sf accepts a byte order mark, which JSON.parse refuses
     return JSON.parse((await fsp.readFile(file, 'utf8')).trim());
   } catch (err) {
     if (err?.code === 'ENOENT') return {};
@@ -97,7 +90,6 @@ const pick = (from, keys) => Object.fromEntries(keys.filter((key) => from?.[key]
 async function localConfig(projectRoot) {
   const [current, older] = await Promise.all(
     [path.join('.sf', 'config.json'), path.join('.sfdx', 'sfdx-config.json')].map((file) =>
-      // A config that cannot be read sets nothing.
       readJson(path.join(projectRoot, file)).catch(() => ({})),
     ),
   );
@@ -145,13 +137,12 @@ export async function createThrowawayProject(projectRoot, target) {
   if (relativeTarget === '' || relativeTarget.startsWith('..') || path.isAbsolute(relativeTarget)) {
     throw new Error(`Cannot retrieve into ${target}: it is not a folder inside the project ${projectRoot}.`);
   }
-  // Resolved: the Salesforce CLI compares --output-dir with its own working
-  // directory, which has every link followed (on macOS the temporary folder is one).
+  // GUARD(test: test/lib/throwaway-project.test.js::is made below the resolved temporary folder, which sf compares with its own): sf compares this path with its own resolved working directory
   const temp = await fsp.realpath(os.tmpdir());
   let folder;
   watch();
   try {
-    // In one go with the entry in `live`: nothing can end the process normally in between.
+    // GUARD(test: test/lib/throwaway-project.test.js::is known to the clean-up at exit from the moment its folder exists): an exit before the folder is recorded would leave org metadata behind
     folder = mkdtempSync(path.join(temp, 'sfdt-retrieve-'));
     live.set(folder, null);
   } finally {
@@ -164,8 +155,7 @@ export async function createThrowawayProject(projectRoot, target) {
       live.delete(folder);
       unwatch();
     } catch (err) {
-      // It stays in `live`: the end of the process tries once more.
-      // Node.js reports a file it may not delete as ENOTDIR: deleting that file alone gives the real reason.
+      // GUARD(test: test/lib/throwaway-project.test.js::U115: the warning about a file that cannot be deleted gives the reason of the): Node.js hides the real reason behind ENOTDIR
       const reason = err?.code === 'ENOTDIR' ? await fsp.unlink(err.path).then(() => err, (real) => real) : err;
       console.warn(`Warning: the temporary folder ${folder} could not be deleted (${reason?.code ?? reason?.message}). It can hold metadata of the org.`);
     }
@@ -174,7 +164,6 @@ export async function createThrowawayProject(projectRoot, target) {
   try {
     const forProject = findForceIgnore(projectRoot);
     const forTarget = findForceIgnore(target);
-    // `folder` stands for the folder of the project's .forceignore, which can be above the project.
     const top = forProject ? path.dirname(forProject) : projectRoot;
     const placeOf = (original) => path.join(folder, path.relative(top, original));
     const cwd = placeOf(projectRoot);

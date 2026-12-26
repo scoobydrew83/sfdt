@@ -17,7 +17,6 @@ let root;
 let project;
 const inProject = (...parts) => path.join(project, ...parts);
 const forceignore = (text, dir = project) => fs.writeFileSync(path.join(dir, '.forceignore'), text);
-// The file `sf project generate` writes (Salesforce CLI 2.161.16), without its comments.
 const GENERATED = 'package.xml\n**/jsconfig.json\n**/.eslintrc.json\n**/__tests__/**\nnode_modules/\n';
 
 beforeEach(() => {
@@ -31,6 +30,16 @@ describe('forceIgnoredDirectory', () => {
   it('U115: a plain directory of a project with the generated .forceignore is not excluded', () => {
     forceignore(GENERATED);
     expect(forceIgnoredDirectory(inProject('monitoring-backup', 'org-1', 'sfdt-batch-0001'))).toBeNull();
+  });
+
+  it('U115: a .forceignore that cannot be read excludes nothing, not even a hidden directory', () => {
+    fs.mkdirSync(inProject('.forceignore'));
+    expect(forceIgnoredDirectory(inProject('.hidden'))).toBeNull();
+  });
+
+  it('U115: a rule that matches only directories applies to the directory itself', () => {
+    forceignore('backups/\n');
+    expect(forceIgnoredDirectory(inProject('backups'))).toMatchObject({ reason: 'rule', relative: 'backups' });
   });
 
   it('U115: a directory with a path part that starts with a dot is excluded, whatever .forceignore says', () => {
@@ -79,14 +88,12 @@ describe('forceIgnoredDirectory', () => {
   });
 
   it('U115: the nearest .forceignore above the directory decides, and paths are read from where it is', () => {
-    // Only a .forceignore above the project: the project folder is part of the path it judges.
     forceignore('project/monitoring-backup/\n', root);
     expect(forceIgnoredDirectory(inProject('monitoring-backup', 'org-1'))).toMatchObject({
       reason: 'rule',
       file: path.join(root, '.forceignore'),
       relative: 'project/monitoring-backup/org-1',
     });
-    // The project's own .forceignore is nearer and has no such rule.
     forceignore(GENERATED);
     expect(forceIgnoredDirectory(inProject('monitoring-backup', 'org-1'))).toBeNull();
   });

@@ -14,9 +14,6 @@ import {
   resolveInProject,
 } from '../../src/lib/safe-path.js';
 
-// Real files, real symlinks, no mocks. A mocked fs cannot tell you whether readFile follows a
-// link — which is exactly the property that made lexical containment insufficient here.
-
 let tmp;
 let project;
 let secretPath;
@@ -26,11 +23,7 @@ beforeAll(async () => {
   project = path.join(tmp, 'project');
   await fs.ensureDir(path.join(project, 'logs'));
 
-  // Stands in for ~/.sfdx/<user>.json or ~/.aws/credentials — outside the project.
   secretPath = path.join(tmp, 'secrets.json');
-  // A canary, deliberately NOT shaped like a real credential. The test only needs a string it
-  // can prove never came back; giving it a Salesforce session-id shape adds nothing and trips
-  // secret scanners on every commit.
   await fs.writeJson(secretPath, { note: 'CANARY-MUST-NOT-BE-READ' });
 
   await fs.writeFile(path.join(project, 'logs', 'real.log'), 'ordinary log content\n');
@@ -53,14 +46,11 @@ describe('readFileInProject / readFileContained', () => {
     await expect(readFileInProject(project, '../secrets.json')).rejects.toThrow(/segments are not allowed|outside the project/);
   });
 
-  // The actual M-1 primitive: a symlink planted INSIDE the project, whose lexical path is
-  // impeccably contained, pointing at a file outside it. resolveInProject alone accepts this.
   it('refuses a symlinked leaf pointing outside the project', async () => {
     const link = path.join(project, 'logs', 'deploy.log');
     await fs.remove(link);
     await fs.symlink(secretPath, link);
 
-    // The lexical guard is happy — which is precisely the gap.
     expect(resolveInProject(project, 'logs/deploy.log')).toBe(link);
 
     await expect(readFileInProject(project, 'logs/deploy.log')).rejects.toThrow(
@@ -75,8 +65,6 @@ describe('readFileInProject / readFileContained', () => {
     );
   });
 
-  // O_NOFOLLOW only refuses a symlinked LEAF; a symlinked parent directory opens normally.
-  // The realpath containment re-check is what covers this one.
   it('refuses a file reached through a symlinked parent directory', async () => {
     const outsideDir = path.join(tmp, 'outside');
     await fs.ensureDir(outsideDir);
@@ -86,8 +74,6 @@ describe('readFileInProject / readFileContained', () => {
     await expect(readFileInProject(project, 'linkdir/note.txt')).rejects.toThrow(/outside the project/);
   });
 
-  // Writes need the same guard: lexical containment stops `../` but not a symlink, and a
-  // committed `changelogs/pkg.md -> ~/.zshrc` arrives with the clone.
   describe('writeFileContained', () => {
     it('writes an ordinary in-project file', async () => {
       await writeFileContained(project, path.join(project, 'notes.md'), 'hello\n');
@@ -104,7 +90,6 @@ describe('readFileInProject / readFileContained', () => {
       await expect(writeFileContained(project, link, 'PWNED\n')).rejects.toThrow(
         /symlinks are not allowed|outside the project/,
       );
-      // The point of the test: the target must be untouched.
       await expect(fs.readFile(target, 'utf8')).resolves.toBe('ORIGINAL\n');
     });
 
@@ -161,8 +146,6 @@ describe('readFileInProject / readFileContained', () => {
     });
   });
 
-  // The streaming counterpart (the `sfdt data load` mapped-CSV copy). Tested directly, not only
-  // through its one caller: a regression in the fd path would otherwise hide behind CSV details.
   describe('openFileContainedForWrite', () => {
     it('returns a writable fd for an ordinary in-project file', async () => {
       const target = path.join(project, 'streamed.csv');
@@ -193,9 +176,6 @@ describe('readFileInProject / readFileContained', () => {
     });
   });
 
-  // Several roots: the manifest-viewer route allows a file under manifestDir OR logDir. That
-  // rule is why the route kept a hand-written copy of this guard; the helper takes an array so
-  // there is one implementation again.
   describe('multiple roots', () => {
     it('accepts a file under either root', async () => {
       const other = path.join(tmp, 'second-root');
@@ -212,19 +192,12 @@ describe('readFileInProject / readFileContained', () => {
     });
   });
 
-  // A missing file and an escaping one are both refusals, but callers map them to 404 and 403.
-  // Reporting "resolves outside the project" for a mistyped filename sent operators hunting a
-  // security problem that was not there.
   it('reports a missing file as ENOENT, not as a containment failure', async () => {
     await expect(readFileInProject(project, 'logs/nope.log')).rejects.toMatchObject({
       code: 'ENOENT',
     });
   });
 
-  // A path handed to an EXTERNAL reader (`sf apex run --file`, the CI script env vars) cannot
-  // use O_NOFOLLOW, because this process never opens it. Physical containment has to be proven
-  // before handing it over — otherwise a committed symlink's target is uploaded to the org as
-  // anonymous Apex, and the compile error echoes it back to the model that chose the path.
   describe('resolveForExternalRead', () => {
     it('accepts an ordinary in-project file', async () => {
       await expect(resolveForExternalRead(project, 'logs/real.log', 'file')).resolves.toContain('real.log');
@@ -235,7 +208,6 @@ describe('readFileInProject / readFileContained', () => {
       await fs.remove(link);
       await fs.symlink(secretPath, link);
 
-      // The lexical guard accepts it — which is the entire gap.
       expect(resolveInProject(project, 'logs/escape.apex', 'file')).toBe(link);
       await expect(resolveForExternalRead(project, 'logs/escape.apex', 'file')).rejects.toThrow(
         /outside the project/,
@@ -254,5 +226,13 @@ describe('readFileInProject / readFileContained', () => {
       const result = await readFileInProject(project, attempt).catch((err) => err.message);
       expect(result).not.toContain('CANARY-MUST-NOT-BE-READ');
     }
+  });
+});
+
+describe('the refusal of a link that stays inside the project', () => {
+  it('says that links are not allowed, so no caller reads it as a missing file', async () => {
+    const link = path.join(project, 'logs', 'inside-link.log');
+    await fs.symlink(path.join(project, 'logs', 'real.log'), link);
+    await expect(readFileContained(project, link)).rejects.toThrow(/symlinks are not allowed/);
   });
 });

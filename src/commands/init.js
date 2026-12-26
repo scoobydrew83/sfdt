@@ -28,9 +28,7 @@ async function buildConfigTemplate({ projectName, defaultOrg, features, releaseN
       ...template.features,
       ai: features.ai,
     },
-    // Only write the keys the chosen provider needs. The http-specific keys
-    // (baseURL/apiKeyEnv) are included by the caller only for provider === 'http',
-    // so non-http configs stay clean (no inert baseURL/headers/timeoutMs clutter).
+    // GUARD(test: test/commands/init.test.js::writes no http-only AI keys for a CLI provider): non-http configs must not gain http-only provider keys
     ai: {
       ...ai,
       model: ai.model || '',
@@ -191,10 +189,8 @@ export function registerInitCommand(program) {
         const answers = asks
           ? { ...(await inquirer.prompt(questions.filter((q) => given[q.name] === undefined), given)), ...given }
           : await defaultAnswers(given, project);
-        // "Another org" in the list: the alias was typed.
         answers.defaultOrg = (answers.defaultOrg ?? answers.otherOrg).trim();
 
-        // Auto-scan for test classes and apex classes
         const spinner = (await import('../lib/output.js')).createSpinner(
           'Scanning for Apex classes...',
         );
@@ -215,7 +211,6 @@ export function registerInitCommand(program) {
           apexClasses.push(...nonTest.map((f) => path.basename(f, '.cls')));
         }
 
-        // Deduplicate
         testClasses = [...new Set(testClasses)].sort();
         apexClasses = [...new Set(apexClasses)].sort();
 
@@ -223,7 +218,6 @@ export function registerInitCommand(program) {
           `Found ${testClasses.length} test classes and ${apexClasses.length} Apex classes`,
         );
 
-        // Prompt for manifest layout when multiple packages detected
         let manifestLayout = 'flat';
         if (project.packageDirectories.length > 1 && !asks) {
           manifestLayout = 'subpath';
@@ -239,7 +233,6 @@ export function registerInitCommand(program) {
           if (useSubpath) manifestLayout = 'subpath';
         }
 
-        // Create .sfdt/ directory
         await fs.ensureDir(configDir);
 
         const config = await buildConfigTemplate({
@@ -284,7 +277,6 @@ export function registerInitCommand(program) {
           await fs.writeJson(path.join(configDir, file.name), file.data, { spaces: 2 });
         }
 
-        // Summary
         print.header('Initialization Complete');
 
         print.success(`Created ${configDir}/`);
@@ -304,17 +296,9 @@ export function registerInitCommand(program) {
         console.log('');
         print.warning('Recommended: add the following to your .gitignore:');
         print.step('  .sfdt/*.local.json');
-        // `prompts.json` holds the instruction text handed to your AI provider,
-        // including the write-capable auto-fix loop. Committed, it ships with
-        // every clone as attacker-controlled input — which is why `getPrompt`
-        // ignores overrides unless SFDT_ALLOW_UNSAFE_CONFIG=1 (sfdt-private#14,
-        // H1). Gitignoring it does not change that gate; it keeps *your*
-        // prompts from becoming the next cloner's untrusted input.
+        // GUARD(test: test/commands/init.test.js::recommends ignoring prompts.json and the MCP result cache): committed prompts.json is untrusted input for cloners
         print.step('  .sfdt/prompts.json');
-        // Parked MCP results: whole tool payloads over the inline threshold —
-        // Apex debug logs, SOQL rows. Redacted and 0600 on disk as of
-        // sfdt-private#21, but there is no reason for them in version control,
-        // and this list is where people look. (`cache/` is derived data too.)
+        // GUARD(test: test/commands/init.test.js::recommends ignoring prompts.json and the MCP result cache): parked results hold org data
         print.step('  .sfdt/cache/');
         console.log('');
       } catch (err) {

@@ -20,7 +20,7 @@ export function isApexTestClass(source: string): boolean {
   if (!source) return false;
   const code = source
     .replace(/\/\*[\s\S]*?\*\//g, ' ') // block comments
-    .replace(/\/\/[^\n]*/g, ' '); // line comments
+    .replace(/\/\/[^\n]*/g, ' ');
   return /@\s*isTest\b/i.test(code) || /\btestMethod\b/i.test(code);
 }
 

@@ -22,7 +22,7 @@ export function registerDriftCommand(program) {
 
         const env = { SFDT_TARGET_ORG: orgAlias };
 
-        // With --json stdout is for the envelope: the script's lines go to stderr.
+        // GUARD(test: test/commands/drift.test.js::--json captures the script output instead of letting it reach stdout): script output on stdout corrupts --json
         await runScript('ops/drift.sh', config, { cwd: projectRoot, env, ...(jsonMode && { capture: true }) });
 
         if (jsonMode) {

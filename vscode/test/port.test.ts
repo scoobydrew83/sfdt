@@ -42,7 +42,7 @@ describe('isRecognizedSfdtServer', () => {
   it('does NOT match foreign processes', () => {
     expect(isRecognizedSfdtServer('node /some/other/app/server.js')).toBe(false);
     expect(isRecognizedSfdtServer('/Applications/Some.app/Contents/MacOS/Some')).toBe(false);
-    expect(isRecognizedSfdtServer('sfdt audit')).toBe(false); // sfdt but not the ui server
+    expect(isRecognizedSfdtServer('sfdt audit')).toBe(false);
   });
 });
 

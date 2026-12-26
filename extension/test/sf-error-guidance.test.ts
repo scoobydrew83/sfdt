@@ -49,17 +49,12 @@ describe('guidanceForErrorCode', () => {
   });
 
   it('does not send a concurrent-limit user to a page that will show headroom', () => {
-    // REQUEST_LIMIT_EXCEEDED covers the 24-hour allowance AND the concurrent
-    // long-running request cap. Naming only the first means a user who hit the
-    // second checks the page, sees 2% used, and concludes the tool is broken.
     const advice = guidanceForErrorCode('REQUEST_LIMIT_EXCEEDED');
     expect(advice).toMatch(/concurrent/i);
     expect(advice).toMatch(/24-hour/i);
   });
 
   it('does not blame a validation rule for what may be an Apex trigger', () => {
-    // FIELD_CUSTOM_VALIDATION_EXCEPTION is also what addError() produces, so
-    // sending someone to Setup > Validation Rules can be a dead end.
     const advice = guidanceForErrorCode('FIELD_CUSTOM_VALIDATION_EXCEPTION');
     expect(advice).toMatch(/trigger/i);
     expect(advice).toMatch(/validation rule/i);
@@ -70,7 +65,6 @@ describe('guidanceForErrorCode', () => {
   });
 
   it('never advises re-authenticating for a code that is not a session problem', () => {
-    // The whole point of the bug: a session claim must be established, not guessed.
     for (const code of ['MALFORMED_QUERY', 'INVALID_FIELD', 'INVALID_TYPE']) {
       expect(guidanceForErrorCode(code).toLowerCase()).not.toContain('log in again');
       expect(guidanceForErrorCode(code).toLowerCase()).not.toContain('session');
@@ -152,12 +146,6 @@ describe('buildUserFacingMessage', () => {
   });
 });
 
-// ── The reported bug, end to end ───────────────────────────────────────────
-//
-// Drives the real path — page-side client → worker proxy → stubbed org — with
-// the exact query from the report and the body Salesforce actually returns for
-// a bad-type WHERE clause. Fails on develop, where the user was shown
-// "Salesforce GET request failed (HTTP 401): Session expired or invalid".
 describe("SELECT Id FROM Invoice__c WHERE Invoice_Status_Type__c = 'Chargeback'", () => {
   const ORG_ID = '00DORG1';
   const SID = `${ORG_ID}!secret`;
@@ -210,8 +198,6 @@ describe("SELECT Id FROM Invoice__c WHERE Invoice_Status_Type__c = 'Chargeback'"
         throw new Error(`no route for ${key}`);
       }) as typeof fetch,
       cookieGet: async () => SID,
-      // Warm cache — the steady state after any prior successful call, and the
-      // condition under which the bug appeared.
       cache: memoryCache({ 'acme.lightning.force.com': { baseUrl: MY, orgId: ORG_ID } }),
     };
     return new SalesforceApiClient({
@@ -243,14 +229,12 @@ describe("SELECT Id FROM Invoice__c WHERE Invoice_Status_Type__c = 'Chargeback'"
     });
 
     expect(err).toBeInstanceOf(SalesforceRestError);
-    // The org's own wording, in full.
     expect(err!.message).toContain(
       "value of filter criterion for field 'Invoice_Status_Type__c' must be of type double and should not be enclosed in quotes",
     );
     expect(err!.message).toContain('MALFORMED_QUERY');
     expect((err as SalesforceRestError).status).toBe(400);
 
-    // The session was fine. Nothing may suggest otherwise.
     expect(err!.message).not.toContain('Session expired');
     expect(err!.message).not.toContain('INVALID_SESSION_ID');
     expect(err!.message).not.toContain('401');
@@ -275,7 +259,6 @@ describe("SELECT Id FROM Invoice__c WHERE Invoice_Status_Type__c = 'Chargeback'"
   });
 
   it('still reports a genuine expired session as one', async () => {
-    // The fix must not make real session failures unreportable.
     const err = await runQuery({
       [MY]: { status: 401, body: SESSION_BODY },
       [ORIGIN]: { status: 401, body: SESSION_BODY },

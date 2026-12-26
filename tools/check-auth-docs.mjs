@@ -23,12 +23,9 @@ const PATTERNS = [
   {
     re: /org display --verbose/g,
     reason: 'auth URLs should be retrieved with `sf org auth show-sfdx-auth-url`, not scraped from org display output',
-    // The CI secrets-doc partial keeps one scoped mention as an old-CLI
-    // (< 2.136) fallback; CHANGELOG is historical.
     allow: new Set(['src/lib/ci-templates.js', 'CHANGELOG.md']),
   },
   {
-    // Anchor to the URL scheme so the host can't be prefixed (evilhooks.slack.com…).
     re: /https?:\/\/hooks\.slack\.com\/services\/T[A-Z0-9]{6,}/g,
     reason: 'inline Slack webhook URL — reference the env var NAME instead',
     allow: new Set(),

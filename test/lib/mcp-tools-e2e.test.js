@@ -23,8 +23,6 @@ const JOB_ID = '0Af000000000001AAA';
 const hasJq = spawnSync('bash', ['-c', 'command -v jq'], { encoding: 'utf8' }).status === 0;
 const suite = hasJq ? describe : describe.skip;
 
-// The org `sandbox` says it is a sandbox; any other org gives no answer, so sfdt
-// cannot place it. $FAKE_MODE names a JSON file with what the next run should do.
 const FAKE_SF = `#!/usr/bin/env node
 const fs = require('fs');
 const path = require('path');
@@ -114,7 +112,6 @@ suite('MCP tools against a project and an org', () => {
     try {
       body = JSON.parse(text);
     } catch {
-      // a refusal is plain text
     }
     return { isError: res.isError === true, text, body };
   }
@@ -197,7 +194,6 @@ suite('MCP tools against a project and an org', () => {
     expect(ran()).toBe('');
   }, 60_000);
 
-  // Every tool a read-only server offers, and what to call it with.
   const READS = {
     sfdt_agent_test: { spec: 'ExampleEval' },
     sfdt_compare: { source: 'local', target: 'sandbox' },
@@ -228,7 +224,6 @@ suite('MCP tools against a project and an org', () => {
     const wrote = [];
     for (const { name } of tools) {
       const { text } = await call(readOnly, name, READS[name]);
-      // A tool that only refuses its arguments has shown nothing: add them to READS.
       if (/(needs "|Argument ")/.test(text)) wrote.push(`${name} was not run: ${text}`);
       if (changed()) wrote.push(`${name}: ${changed()}`);
       const orgWrites = ran().split('\n').filter((l) => WRITES.test(l));
@@ -258,7 +253,6 @@ suite('MCP tools against a project and an org', () => {
     }
     expect(changed()).toBe('');
     expect(ran()).toBe('');
-    // The rest of sfdt_monitor stays, without the arguments that write.
     const monitor = offered.find((t) => t.name === 'sfdt_monitor').inputSchema.properties;
     expect(monitor.backup).toBeUndefined();
     expect(monitor.check.enum).toContain('limits');
@@ -283,7 +277,7 @@ suite('MCP tools against a project and an org', () => {
     const waiting = asks.callTool({ name: 'sfdt_deploy', arguments: args }, undefined, { timeout: 1000 });
     await expect(waiting).rejects.toThrow(/timed out/i);
     expect(asked).toBe(1);
-    await new Promise((r) => { setTimeout(r, 2500); }); // past the late answer
+    await new Promise((r) => { setTimeout(r, 2500); });
     expect(ran()).not.toMatch(/project deploy/);
 
     delay = 0;

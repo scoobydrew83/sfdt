@@ -68,8 +68,6 @@ beforeEach(() => {
     defaultOrg: 'dev',
     features: { ai: true },
   });
-  // Default posture for this environment: ApexGuru is org-side and gated, so
-  // most runs see a skipped result.
   runApexGuruCheck.mockResolvedValue(apexGuruSkipped);
   persistApexGuruSnapshot.mockResolvedValue('/project/logs/apexguru-latest.json');
 });
@@ -86,7 +84,6 @@ describe('quality command', () => {
       expect.any(Object),
       expect.objectContaining({ interactive: false }),
     );
-    // no fixes requested → no SFDT_ANALYZER_INCLUDE_FIXES in the env
     expect(runScript.mock.calls[0][2].env).toEqual({});
   });
 
@@ -197,7 +194,6 @@ describe('quality command', () => {
     expect(print.warning).toHaveBeenCalledWith(
       expect.stringContaining('sf plugins install code-analyzer'),
     );
-    // Skipped is not a failure — exit code must stay 0
     expect(process.exitCode).toBeUndefined();
     expect(print.error).not.toHaveBeenCalled();
   });
@@ -219,7 +215,6 @@ describe('quality command', () => {
   it('does not print the skipped warning for a real scan result', async () => {
     const scanLine = JSON.stringify({ status: 0, result: [{ fileName: 'A.cls', violations: [] }] });
     runScript.mockResolvedValue({ exitCode: 0, stdout: `log\n${scanLine}` });
-    // A clean ApexGuru pass too, so no warning comes from either check.
     runApexGuruCheck.mockResolvedValue({ ...apexGuruSkipped, status: 'ok', summary: 'ApexGuru found no issues in 1/1 class(es)' });
 
     await createProgram().parseAsync(['node', 'sfdt', 'quality']);
@@ -473,5 +468,13 @@ describe('quality --api67', () => {
 
     expect(print.error).toHaveBeenCalledWith(expect.stringContaining('boom'));
     expect(process.exitCode).toBe(1);
+  });
+});
+
+describe('quality guards', () => {
+  it('finds the skipped marker after a brace line that is not JSON', async () => {
+    runScript.mockResolvedValue({ exitCode: 0, stdout: '{ not json\n{"status":"skipped","reason":"no analyzer"}' });
+    await createProgram().parseAsync(['node', 'sfdt', 'quality']);
+    expect(print.warning).toHaveBeenCalledWith(expect.stringContaining('SKIPPED — no analyzer'));
   });
 });

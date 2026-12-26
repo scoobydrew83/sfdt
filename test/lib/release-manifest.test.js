@@ -111,7 +111,6 @@ describe('generateReleaseManifest', () => {
     expect(result.status).toBe('generated');
     expect(result.baseline).toBe('v1.0.0+build.1');
     expect(result.additive).toEqual({ ApexClass: ['Fresh'] });
-    // The class needs the file list of the tag, the label the labels file at the tag.
     expect(result.destructive).toEqual({ ApexClass: ['Legacy'], CustomLabel: ['Farewell'] });
     expect(result.files).toEqual({
       packageXml: 'manifest/release/rl-1.0.1-package.xml',
@@ -282,6 +281,23 @@ describe('generateReleaseManifest', () => {
     );
   });
 
+  it('a held back deletion is reported even when nothing else changed', async () => {
+    const repo = await project({ tag: null });
+    await repo.write('sfdx-project.json', '{"packageDirectories":[{"path":"force-app","default":true},{"path":"pkg2"}]}\n');
+    await repo.write('.forceignore', 'pkg2/**\n');
+    await repo.write('pkg2/main/default/lwc/.gitkeep');
+    await repo.write(`${SRC}/lwc/card/card.js`, 'export default class Card {}\n');
+    await repo.write(`${SRC}/lwc/card/card.js-meta.xml`, meta('LightningComponentBundle'));
+    repo.commit('bundle');
+    repo.git('tag', 'v1.0.0');
+    repo.git('mv', `${SRC}/lwc/card`, 'pkg2/main/default/lwc/card');
+    repo.commit('move the bundle');
+    const warnings = [];
+    const log = { step() {}, info() {}, success() {}, error() {}, warning: (line) => warnings.push(line) };
+    await expect(generateReleaseManifest(config(repo), { version: '1.0.1', log })).rejects.toThrow(/No changes detected/);
+    expect(warnings.join('\n')).toContain('LightningComponentBundle:card');
+  });
+
   it('U009: a changed Data Cloud file fails the release with the truth about its type, since the tag and for a first release', async () => {
     const dmo = `${SRC}/d360/dataspace/default/dataspaceMembers/Orders.json`;
     for (const tag of ['v1.0.0', null]) {
@@ -389,7 +405,6 @@ describe('generateReleaseManifest', () => {
       version: '1.1.0',
       now: new Date(2026, 11, 18),
       prompts: {
-        // Uncommitted by the time it is asked: the AI edit lands after the tree check.
         confirmAiChangelogUpdate: async () => true,
         updateChangelogWithAi: async ({ changelogFile, prompt }) => {
           aiPrompt = prompt;

@@ -63,7 +63,6 @@ export default function ComparePage() {
     };
   }, []);
 
-  // Bug 3: load cached compare results on mount
   useEffect(() => {
     api.compareResult()
       .then((data) => {
@@ -84,8 +83,7 @@ export default function ComparePage() {
     setPhase2Active(true);
     setPhase2Done(0);
 
-    // CSRF: the stream endpoint accepts the token via ?csrf because
-    // EventSource can't set custom headers.
+    // GUARD(test: gui/src/pages/Compare.test.jsx::the content stream carries the CSRF token in its URL): EventSource cannot send headers, so the token goes in the URL
     const query = await csrfQuery();
     const es = new EventSource(`/api/compare/stream?${query}`);
     esRef.current = es;
@@ -151,7 +149,6 @@ export default function ComparePage() {
       setManifestXml(xml);
       setManifestOpen(true);
 
-      // Fetch suggested version
       api.suggestVersion().then(d => {
         setSuggestedVersion(d.version);
         setVersion(d.version);
@@ -188,7 +185,6 @@ export default function ComparePage() {
     }
   };
 
-  // Derived counts for stats row and FilterTabs
   const totalCount    = items.length;
   const matchedCount  = items.filter((i) => i.status === 'identical' || i.status === 'match').length;
   const modifiedCount = items.filter((i) => i.status === 'modified' || i.status === 'both').length;
@@ -217,7 +213,6 @@ export default function ComparePage() {
         </div>
       </div>
 
-      {/* Org selector */}
       <div className="card mb-4">
         <div className="card-head">
           <div className="card-title">Configure comparison</div>
@@ -276,7 +271,6 @@ export default function ComparePage() {
         </div>
       </div>
 
-      {/* Phase 2 progress */}
       {phase2Active && (
         <div className="card mb-4">
           <div className="card-body" style={{ display: 'flex', alignItems: 'center', gap: 'var(--s-3)' }}>
@@ -321,14 +315,12 @@ export default function ComparePage() {
 
       {!running && hasResult && (
         <>
-          {/* OrgBar */}
           <OrgBar
             source={source.label}
             target={target?.label ?? '—'}
             lastScanned={formatRelativeTime(lastScannedDate)}
           />
 
-          {/* 4-up stats row */}
           {phase2Active ? (
             <div className="stats-row">
               <StatCard label="Total Components" value={totalCount || 0} accent="brand" />
@@ -362,14 +354,12 @@ export default function ComparePage() {
             </div>
           )}
 
-          {/* FilterTabs */}
           <FilterTabs
             tabs={filterTabs}
             active={activeTab}
             onChange={setActiveTab}
           />
 
-          {/* Results table */}
           <div className="card">
             <div className="card-body">
               <CompareTable
@@ -396,7 +386,6 @@ export default function ComparePage() {
             </div>
             <div className="modal-body" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20, maxHeight: '65vh' }}>
 
-              {/* Left Column: Component List */}
               <div style={{ display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
                 <div className="section-label" style={{ marginBottom: 10 }}>Components ({selectedItems.length})</div>
                 <div className="table-wrap" style={{ flex: 1, overflowY: 'auto' }}>
@@ -420,7 +409,6 @@ export default function ComparePage() {
                 </div>
               </div>
 
-              {/* Right Column: XML Preview & Save */}
               <div style={{ display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
                 <div className="section-label" style={{ marginBottom: 10 }}>XML Preview</div>
                 <pre style={{

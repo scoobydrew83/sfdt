@@ -3,8 +3,6 @@ import path from 'path';
 import os from 'os';
 import fs from 'fs-extra';
 
-// git runs for real in a throwaway repository; only `sf code-analyzer run` is
-// stood in for (no Salesforce CLI plugin is needed or called).
 vi.mock('execa', async (orig) => {
   const real = await orig();
   return { ...real, execa: vi.fn(real.execa) };
@@ -15,8 +13,8 @@ import { runQualityGate, normalizePackageDirs } from '../../src/lib/quality-gate
 const realExeca = (await vi.importActual('execa')).execa;
 const CLS = 'force-app/main/default/classes/A.cls';
 
-let top; // the git repository
-let root; // the Salesforce DX project (top, or a subdirectory of it)
+let top;
+let root;
 let analyzerTargets;
 
 /**

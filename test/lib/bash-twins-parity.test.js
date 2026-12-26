@@ -1,7 +1,3 @@
-// V02: the bash twins (scripts/lib/metadata-parser.sh, scripts/lib/git-utils.sh)
-// are folded into the JS engine. These tests run the bash function and the JS
-// function on the same input and compare the answers, so the bash sources can
-// be deleted later without a behaviour change nobody saw.
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -37,8 +33,6 @@ function bashOk(lib, script, opts) {
 describe('bash mapper twin (scripts/lib/metadata-parser.sh)', () => {
   const base = 'force-app/main/default';
 
-  // Paths in the layout Salesforce writes them. The bash mapper types every
-  // one of these; the registry-backed mapper must give the same answer.
   const SAME = [
     `${base}/classes/AccountService.cls`,
     `${base}/classes/AccountService.cls-meta.xml`,
@@ -74,10 +68,7 @@ describe('bash mapper twin (scripts/lib/metadata-parser.sh)', () => {
     `${base}/aiEvaluationDefinitions/Check.aiEvaluationDefinition-meta.xml`,
   ];
 
-  // Where the registry is right and the bash mapper is not. Each line is a
-  // difference a release manifest shows after the switch.
   const BETTER = [
-    // [path, bash type, bash member, registry type, registry member]
     [`${base}/email/Support/Welcome.email-meta.xml`, 'EmailTemplate', 'Welcome', 'EmailTemplate', 'Support/Welcome'],
     [`${base}/objects/Account/validationRules/NeedsOwner.validationRule-meta.xml`, 'UNKNOWN', null, 'ValidationRule', 'Account.NeedsOwner'],
     [`${base}/objects/Account/recordTypes/Partner.recordType-meta.xml`, 'UNKNOWN', null, 'RecordType', 'Account.Partner'],
@@ -177,8 +168,6 @@ describe('bash git helper twin (scripts/lib/git-utils.sh)', () => {
     const expected = sh('get_changed_files v0.9.0 HEAD force-app/');
     const actual = await gitUtils.diffNameStatus('v0.9.0', 'HEAD', ['force-app/'], repo.root);
     expect(actual.exitCode).toBe(0);
-    // The same changes, in a different dress: the script prints lines, the JS
-    // helper asks git for NUL-separated fields so that no path is ever quoted.
     expect(actual.stdout).toContain('\0');
     expect(parseNameStatus(actual.stdout)).toEqual(parseNameStatus(expected));
     expect(expected).toContain('D\tforce-app/main/default/classes/Alpha.cls');
@@ -201,7 +190,6 @@ describe('bash git helper twin (scripts/lib/git-utils.sh)', () => {
       const file = path.join(ROOT, 'scripts', 'ops', `${name}.sh`);
       const text = await fs.readFile(file, 'utf-8');
       expect(text, name).not.toMatch(/git-utils\.sh/);
-      // Still its own strict mode, and still parses.
       expect(text, name).toMatch(/^set -euo pipefail$/m);
       execFileSync('bash', ['-n', file]);
     }

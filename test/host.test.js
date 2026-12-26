@@ -19,9 +19,6 @@ import { fileURLToPath } from 'url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const HOST_ENTRY = path.resolve(__dirname, '..', 'host', 'src', 'index.js');
 
-// Env that guarantees the host resolves NO project: empty SFDT_PROJECT_ROOT and
-// an XDG_CONFIG_HOME pointed at a dir without a sfdt-host.json. Keeps the
-// "no project configured" assertions deterministic regardless of the dev machine.
 const NO_PROJECT_ENV = {
   SFDT_PROJECT_ROOT: '',
   XDG_CONFIG_HOME: path.join(os.tmpdir(), 'sfdt-host-test-noconfig'),
@@ -34,8 +31,7 @@ async function smoke(payload, env) {
     timeout: 10_000,
     env,
   });
-  // execa returns a Uint8Array (not a Node Buffer) under `encoding: 'buffer'`,
-  // so wrap it before using Buffer-specific methods.
+  // GUARD(test: test/host.test.js::responds to ping with pong + native transport): execa returns a Uint8Array, which has no Buffer methods
   const stdout = Buffer.from(result.stdout);
   if (stdout.length < 4) {
     throw new Error(
@@ -88,7 +84,7 @@ describe('@sfdt/host — smoke mode', () => {
   });
 
   it('rejects an invalid SfdtRequest with REQUEST_INVALID', async () => {
-    const response = await smoke({ requestId: 'r3', kind: 'compare' /* missing left/right */ });
+    const response = await smoke({ requestId: 'r3', kind: 'compare' });
     expect(response.ok).toBe(false);
     expect(response.code).toBe('REQUEST_INVALID');
     expect(response.requestId).toBe('r3');

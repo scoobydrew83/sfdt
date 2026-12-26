@@ -82,7 +82,6 @@ describe('diffNameStatus', () => {
     const [, args, options] = execa.mock.calls[0];
     expect(args.slice(0, 4)).toEqual(['diff', '--name-status', '-z', '--relative']);
     expect(options.cwd).toBe('/repo/apps/crm');
-    // A path may end in a newline: nothing is trimmed off the output.
     expect(options.stripFinalNewline).toBe(false);
   });
 
@@ -108,7 +107,6 @@ describe('listFilesAtRef', () => {
     const [command, args, options] = execa.mock.calls[0];
     expect(command).toBe('git');
     expect(args).toEqual(['ls-tree', '-r', '--name-only', '-z', 'HEAD', '--', 'force-app/']);
-    // Not --full-tree: the paths are the project's, also in a subdirectory of the repository.
     expect(options.cwd).toBe('/repo/apps/crm');
     expect(options.stripFinalNewline).toBe(false);
   });

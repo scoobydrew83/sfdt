@@ -22,8 +22,6 @@ describe('ui/menu', () => {
   afterEach(() => setContentRoot(null));
 
   it('builds menu rows as real buttons with menu semantics', () => {
-    // The three hand-rolled menus this replaces rendered <div>s with click
-    // handlers — openable, then nothing inside reachable from the keyboard.
     const handle = openMenu({ anchor: anchor(), items: ITEMS });
     expect(handle.element.getAttribute('role')).toBe('menu');
     expect(handle.element.getAttribute('aria-label')).toBeTruthy();
@@ -49,7 +47,6 @@ describe('ui/menu', () => {
 
   it('draws a separator only where asked', () => {
     const handle = openMenu({ anchor: anchor(), items: ITEMS });
-    // Two rows + one separator.
     expect(handle.element.children).toHaveLength(3);
   });
 
@@ -59,8 +56,6 @@ describe('ui/menu', () => {
   });
 
   it('closes BEFORE running the action', () => {
-    // A handler that opens another overlay would otherwise be torn down by this
-    // menu's own dismissal a tick later.
     let openWhenInvoked: boolean | null = null;
     const a = anchor();
     const handle = openMenu({
@@ -111,8 +106,6 @@ describe('ui/menu', () => {
   });
 
   it('mounts into the shared content root when one is set', () => {
-    // On a Salesforce page injected UI lives in a closed shadow root; a menu
-    // appended to document.body would escape it and lose the adopted sheet.
     const root = document.createElement('div');
     document.body.appendChild(root);
     setContentRoot(root);
@@ -122,9 +115,6 @@ describe('ui/menu', () => {
 
   describe('attachDismiss', () => {
     it('removes BOTH listeners on teardown, whichever path closed it', () => {
-      // The leak this replaces: the SOQL cell menu bound a document click
-      // listener on every open and removed it only on outside-click, so
-      // choosing an item leaked one listener per record Id ever clicked.
       const addSpy = vi.spyOn(document, 'addEventListener');
       const removeSpy = vi.spyOn(document, 'removeEventListener');
       const el = document.createElement('div');
@@ -138,7 +128,6 @@ describe('ui/menu', () => {
       const removed = removeSpy.mock.calls.filter(([type]) => type === 'click' || type === 'keydown');
       expect(removed.length).toBe(2);
 
-      // Idempotent — a second teardown must not double-remove or throw.
       teardown();
       expect(
         removeSpy.mock.calls.filter(([type]) => type === 'click' || type === 'keydown').length,

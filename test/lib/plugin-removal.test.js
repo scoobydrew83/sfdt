@@ -95,7 +95,6 @@ describe('the bespoke sfdt plugin system is removed (V21)', () => {
     expect(ignoredLines(stderr)).toHaveLength(0);
   }, 60_000);
 
-  // Verbatim from the template an older `sfdt init` copied.
   const OLD_DEFAULTS = { plugins: [], pluginOptions: { autoDiscover: false } };
 
   it('V21: the empty block an older `sfdt init` wrote prints nothing', async () => {

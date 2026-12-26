@@ -78,33 +78,17 @@ export default defineContentScript({
   runAt: 'document_idle',
   allFrames: true,
   async main() {
-    // The all_frames match runs this entrypoint in iframes too, but the
-    // side button must mount only in the top frame to avoid duplicates.
+    // GUARD(test: extension/test/entrypoint-pages.test.ts::stays out of an iframe): every iframe would get its own button
     if (window.top !== window.self) return;
 
     if (!SALESFORCE_HOST_PATTERN.test(window.location.href)) return;
 
-    // Inject the --sfdt-* design tokens into the host page so every feature's
-    // inline `var(--sfdt-*)` colours resolve. Idempotent + namespaced, so it
-    // can't collide with Salesforce's own styles.
     ensureTokens(document);
-    // Resolve + apply the user's theme (light/dark/auto) to our injected UI and
-    // keep it live (OS scheme change + settings change). Our tokens are
-    // `--sfdt-*` scoped, so this themes only the extension's overlays, never
-    // the host Salesforce page.
     watchTheme(document);
 
-    // Mount ALL injected UI (side button + menu, present-view modals, toasts)
-    // inside one closed shadow root so the host page's CSS can't restyle us and
-    // our styles can't leak out (P0-3, CONVENTIONS.md item 13). Tokens stay on
-    // the host `:root` (above) and inherit across the boundary, so dark mode
-    // keeps working. From here, the UI helpers read this root via getContentRoot().
+    // GUARD(test: extension/test/entrypoint-pages.test.ts::mounts its interface): styles of the page and of the extension would mix
     setContentRoot(getShadowHost(document).mount);
 
-    // Session start: read the org's highest API version once (best-effort,
-    // non-blocking) so every feature on this page uses it instead of the
-    // baseline. Calls made before it answers use the baseline, which every org
-    // serves; a failed read is retried on a later call.
     void resolveSessionApiVersion();
 
     const settings = await loadSettings();
@@ -116,22 +100,13 @@ export default defineContentScript({
     const router = createSpaRouter();
 
     registry.register(createSetupTabsFeature());
-    // Non-interactive pill in the Setup tab strip: org release + preview flag
-    // (derived via flow-core, same as CLI `monitor org-info`).
     registry.register(createOrgReleaseBadgeFeature());
-    // Click-to-open pill next to the badge: org max API version + per-type
-    // ApiVersion histograms, banded via flow-core's minApiVersionFloor.
     registry.register(createApiVersionAuditFeature());
     registry.register(createCanvasSearchFeature());
     registry.register(createFlowListSearchFeature());
     registry.register(createFlowHealthCheckFeature());
-    // Dependency Explorer + Flow Scanner. The Scanner's dependency rows cross-link
-    // into the Explorer (openFor pre-fills + searches), so both are registered
-    // here — on real Setup/Flow pages — not just in the Workspace app.
     const depExplorer = createDependencyExplorerFeature();
     registry.register(depExplorer);
-    // Flow Scanner: name/list-driven full quality report (issue families +
-    // dependencies) across Setup/Flow contexts, not just the builder canvas.
     registry.register(
       createFlowQualityFeature({
         onExploreDependency: (dep) => void depExplorer.openFor(dep.type, dep.name),
@@ -146,45 +121,21 @@ export default defineContentScript({
     registry.register(createTriggerConflictsFeature());
     registry.register(createSubflowGraphFeature());
     registry.register(createFlowDeployFeature());
-    // Kept as references so the Schema Browser can drop a field into the SOQL
-    // Runner draft and export a chosen field subset for a prompt (P2-1 PR-3).
     const soqlRunner = createSoqlRunnerFeature();
     registry.register(soqlRunner);
     registry.register(createOrgLimitsFeature());
-    // Org Health & Apex Coverage query the org's Tooling/REST API directly (via
-    // getSalesforceApi(), same as SOQL Runner) rather than reading static CLI
-    // snapshots — so they show live, org-specific data on the current page.
-        // Org Health (bridge): the CLI's audit/monitor snapshots via the local
-    // bridge (the `org-health` request kind). Distinct from the
-    // live-query tool above; surfaces the governance snapshots the CLI produces.
     registry.register(createOrgHealthFeature());
     registry.register(createCodeCoverageFeature());
     registry.register(createRestExploreFeature());
-    // Kept as a reference so the P1-8 context-menu message can open the
-    // inspector for a specific record Id (openFor), not just the page's URL.
-    // `canDelete` is a function DECLARATION below, not a closure over a `let`
-    // that is initialised further down — declarations hoist, so this reference
-    // is safe here regardless of where `disabledRemote` is assigned.
+    // GUARD(test: extension/test/entrypoint-pages.test.ts::mounts its interface): a const would be read before it is set
     const inspectRecord = createInspectRecordFeature({ canDelete: recordDeleteEnabled });
     registry.register(inspectRecord);
-    // Record-page ⚡ entry dispatches onActivate (reads the sObject from the URL);
-    // the reference is also kept so the command palette can drill an object into
-    // the richer Schema Browser via openFor() (wired into the opener below).
-    // Export for Prompt kept as a reference so the Schema Browser can export a
-    // chosen field subset for an object (P2-1 PR-3).
     const exportForPrompt = createExportForPromptFeature();
-    // Field Impact (P4-4) — "what writes this field?". Kept as a reference so
-    // BOTH its entry points (the Schema Browser's per-field action and the Show
-    // API Names panel) drive the one analysis surface rather than each growing
-    // their own. Flow parsing is @sfdt/flow-core's extractFieldWrites.
     const fieldImpact = createFieldImpactFeature();
     const schemaBrowser = createSchemaBrowserFeature({
       insertFieldIntoDraft: (field) => soqlRunner.insertFieldIntoDraft(field),
       exportForPrompt: (name, fields) => exportForPrompt.exportObject(name, fields),
       analyzeFieldImpact: (name, field) => void fieldImpact.openFor(name, field),
-      // "Generate SOQL" reuses the pending-query hand-off that Saved SOQL
-      // already uses, rather than adding a second setter to the runner: stage
-      // the query, then activate the runner, which consumes it on open.
       runQueryInRunner: async (soql) => {
         await writePendingQuery({ q: soql, api: 'rest', lang: 'soql' });
         await soqlRunner.onActivate?.();
@@ -204,8 +155,6 @@ export default defineContentScript({
     registry.register(createEventMonitorFeature());
     registry.register(exportForPrompt);
     registry.register(createApexAnonymousFeature());
-    // Debug Logs cross-links into the Trace Flags manager (a trace flag is what
-    // makes ApexLogs appear), so its header entry dispatches to it.
     registry.register(
       createDebugLogViewerFeature({
         onManageTraceFlags: () => void registry.dispatch('trace-flags', 'activate'),
@@ -214,33 +163,15 @@ export default defineContentScript({
     registry.register(createTraceFlagsFeature());
     registry.register(createSavedSoqlFeature());
     registry.register(createOrgSwitcherFeature());
-    // The command palette (P2-2): a global keyboard-first overlay listing every
-    // enabled-for-context action. Metadata-only feature so it gets an options
-    // toggle + kill-switch id; the overlay is opened imperatively below.
     registry.register(createCommandPaletteFeature());
-    // Bulk delete from a SOQL/SOSL result set (C-P4-2): metadata-only, like the
-    // palette above — features/soql-runner.ts reads its enablement when it
-    // builds a result toolbar. Registered here so it has a kill-switch id and
-    // an options toggle. Ships OFF (`enabledByDefault: false`), and has no
-    // FEATURE_ICONS entry, so it never appears in the ⚡ menu or the palette.
     registry.register(createSoqlBulkDeleteFeature());
-    // C-P4-5. Same shape as the line above: a control that lives inside the
-    // SOQL runner, registered here purely so it has a kill-switch id and an
-    // options toggle. Ships OFF (`enabledByDefault: false`) and has no
-    // FEATURE_ICONS entry, so it never appears in the ⚡ menu or the palette.
     registry.register(createSoqlNlGenerateFeature());
 
     setContextSource(buildContextToFeatures(registry.listManifests()));
 
-    // Boot awaits one ping with a 1.5s timeout; on miss, fall back to the
-    // last-known cache so the side button still renders something useful.
-    // Cache entries older than 24h are ignored (treated as no cache) so a
-    // long-dead bridge can't pin stale kill-switch state forever.
-    // Subsequent route changes refresh in the background.
+    // GUARD(test: extension/test/entrypoint-pages.test.ts::keeps the last known kill switch when the bridge does not answer): switched-off features would return when the bridge is down
     let disabledRemote: ReadonlySet<string> = new Set(await readKillSwitchCache());
 
-    // Fire-and-forget by design — the bridge never awaits this hook, and the
-    // bridge layer already skips telemetry.* kinds to avoid feedback loops.
     const onBridgeFailure = (failure: { category: BridgeFailureCategory }): void => {
       void telemetry.trackBridgeFailure(failure.category);
     };
@@ -289,15 +220,9 @@ export default defineContentScript({
 
     const ICONS = FEATURE_ICONS;
 
-    // Synthetic menu ids — not registered features. Selecting them opens the
-    // standalone Workspace tab / the command palette rather than dispatching to
-    // the registry.
     const OPEN_WORKSPACE_ID = '__open-workspace__';
     const OPEN_PALETTE_ID = '__open-palette__';
 
-    // The command palette opener. The ⚡ menu stays the dynamic, location-aware
-    // shortlist; the palette is the exhaustive searchable view — both surfaces
-    // are kept, bridged by the "View all features" menu entry below.
     const palette = createPaletteOpener({
       getGate: () => ({
         available: getAvailableFeatures(),
@@ -308,8 +233,6 @@ export default defineContentScript({
       getHostname: () => window.location.hostname,
       activateFeature: (id) => registry.dispatch(id, 'activate'),
       inspectRecord: (id) => inspectRecord.openFor(id),
-      // Drill a palette-selected object into the richer Schema Browser (falls back
-      // to the Object Manager page inside the opener if this is ever absent).
       openSchemaBrowser: (name) => schemaBrowser.openFor(name),
     });
 
@@ -330,23 +253,16 @@ export default defineContentScript({
       try {
         chrome.runtime.sendMessage(message, () => void chrome.runtime?.lastError);
       } catch {
-        // Invalidated context — the page is about to be reloaded by the user.
       }
     };
 
     const menuItemsProvider = (): MenuItem[] => {
-      // Always offer the Workspace first — it works on any Salesforce page.
-      // The two entries below are not registry features, so their glyphs are
-      // named here rather than resolved through ICON_FOR_FEATURE.
       const items: MenuItem[] = [
         { featureId: OPEN_WORKSPACE_ID, iconName: 'external', label: 'Open Workspace' },
       ];
-      // Bridge to the exhaustive palette (only when it's enabled-for-context).
       if (palette.isEnabled()) {
         items.push({ featureId: OPEN_PALETTE_ID, iconName: 'grid', label: 'View all features' });
       }
-      // Same enabled-for-context filter the command palette uses (AC-3), factored
-      // into lib/palette-sources so the two surfaces can't drift.
       const enabled = enabledFeatureIds({
         available: getAvailableFeatures(),
         isRegistered: (id) => registry.has(id),
@@ -356,8 +272,6 @@ export default defineContentScript({
       for (const featureId of enabled) {
         const entry = ICONS[featureId];
         if (!entry) continue;
-        // Label still comes from FEATURE_ICONS; the glyph comes from the line-icon
-        // map, which test/icons.test.ts keeps in lockstep with it.
         items.push({
           featureId,
           iconName: ICON_FOR_FEATURE[featureId] ?? 'grid',
@@ -387,13 +301,7 @@ export default defineContentScript({
       },
     });
 
-    // Keyboard-command targets forwarded from the background service worker.
-    // `open-palette` opens the command palette (P2-2); if it's kill-switched or
-    // user-disabled we fall back to the ⚡ side menu so the shortcut still does
-    // something useful. `toggle-inspector` is declared now but the LWC inspector
-    // doesn't exist yet (P6-1), so it surfaces a "not available yet" toast. These
-    // are separate from every feature's own in-page keydown listeners, which stay
-    // untouched.
+    // GUARD(test: extension/test/entrypoint-pages.test.ts::opens the menu for the shortcut when the palette is switched off): the shortcut would do nothing
     chrome.runtime.onMessage.addListener(
       (message: { action?: string; recordId?: string; sobjectName?: string }) => {
         if (message?.action === 'openPalette') {
@@ -404,10 +312,6 @@ export default defineContentScript({
             kind: 'info',
           });
         } else if (message?.action === 'inspectRecord') {
-          // Forwarded by the background worker's "Inspect this record" context
-          // menu. The worker already gated on the feature toggle + kill-switch
-          // and extracted the Id; we just open the modal (which fetches through
-          // the worker proxy — no sid touches this code).
           if (typeof message.recordId === 'string' && message.recordId.length > 0) {
             void inspectRecord.openFor(message.recordId, message.sobjectName);
           }
