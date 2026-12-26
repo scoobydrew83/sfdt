@@ -188,6 +188,9 @@ export function aiUnavailableMessage(config) {
  */
 const NO_TOOLS_SENTINEL = '__none__';
 
+// GUARD(test: test/lib/ai.test.js::never loads the project's own Claude settings): a cloned repo's hooks would run as the user
+const CLAUDE_TRUST_ARGS = ['--setting-sources', 'user'];
+
 async function runClaudePrompt(prompt, options) {
   const { allowedTools, input, interactive = false, cwd } = options;
 
@@ -197,7 +200,7 @@ async function runClaudePrompt(prompt, options) {
     return null;
   }
 
-  const args = ['-p', prompt];
+  const args = [...CLAUDE_TRUST_ARGS, '-p', prompt];
   // GUARD(test: test/lib/ai.test.js::sends a sandbox flag for allowedTools: [] — the most restrictive request, not): an empty allowedTools list must grant no tools (claude)
   if (Array.isArray(allowedTools)) {
     args.push('--allowedTools', allowedTools.length > 0 ? allowedTools.join(',') : NO_TOOLS_SENTINEL);
@@ -385,7 +388,7 @@ async function streamClaudeResponse(messages, systemPrompt, config, onChunk, onP
   // GUARD(test: test/lib/ai.test.js::restricts the claude streaming path to read-only tools): browser text can inject prompts; claude streaming stays read-only
   const proc = execa(
     'claude',
-    ['--output-format', 'stream-json', '--no-color', '--allowedTools', 'Read,Grep,Glob', '-p', serialized],
+    [...CLAUDE_TRUST_ARGS, '--output-format', 'stream-json', '--no-color', '--allowedTools', 'Read,Grep,Glob', '-p', serialized],
     { stdio: ['pipe', 'pipe', 'pipe'], reject: false, timeout: 300_000 },
   );
   if (onProcess) onProcess(proc);

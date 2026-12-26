@@ -155,6 +155,8 @@ Claude runs interactively — it can read your repository files directly using t
 
 No API key is needed in sfdt config. Claude Code handles its own authentication.
 
+sfdt starts Claude with `--setting-sources user`: your own Claude Code settings apply, but the project's settings, hooks, `.mcp.json` and `CLAUDE.md` are not loaded, so a cloned repository cannot run commands through them. If Claude reports an unknown option, update Claude Code.
+
 ### Provider: Gemini
 
 Requires the Gemini CLI:
@@ -172,6 +174,8 @@ Configure:
 ```
 
 Authentication and model selection are handled by the Gemini CLI.
+
+Gemini CLI loads a project's `.gemini/settings.json`, including its hooks and MCP servers, unless you turn on its [Trusted Folders](https://github.com/google-gemini/gemini-cli/blob/main/docs/cli/trusted-folders.md) setting. Turn it on before you run sfdt AI commands in a repository you did not write.
 
 ### Provider: OpenAI
 

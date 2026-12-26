@@ -30,4 +30,15 @@ describe('AI tool grants', () => {
     }
     expect(offenders).toEqual([]);
   });
+
+  it('starts claude from shell scripts without the project settings', async () => {
+    const files = await glob('scripts/**/*.sh', { cwd: ROOT });
+    const calls = [];
+    for (const rel of files) {
+      const text = await fs.readFile(path.join(ROOT, rel), 'utf-8');
+      calls.push(...text.split('\n').filter((l) => /\bclaude\b.*\s-p\s/.test(l)));
+    }
+    expect(calls.length).toBeGreaterThan(0);
+    for (const call of calls) expect(call).toContain('claude --setting-sources user ');
+  });
 });

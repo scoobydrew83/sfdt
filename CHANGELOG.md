@@ -16,6 +16,15 @@ extension 0.8.0. The bridge protocol moves from 1.4 to 1.5.
 a manifest or smart deploy, and `sfdt plugin create`, `sfdt deploy --managed` and the legacy test tools
 are gone. Details are under Changed and Removed.
 
+### Security
+
+- **A project's own Claude Code settings no longer load when sfdt starts Claude.** AI commands
+  (`sfdt review`, `sfdt explain`, the dashboard's AI features, the deployment assistant's PR summary) ran
+  `claude` in the project folder with that project's `.claude/settings.json`, so a hook in a cloned
+  repository could run a command as you. sfdt now passes `--setting-sources user`: your own settings
+  still apply, but the project's settings, hooks, `.mcp.json` and `CLAUDE.md` are not loaded. Update Claude Code if it
+  reports an unknown option.
+
 ### Deprecated
 
 - **The Chrome native messaging host and `sfdt extension install-host`** (V18, V22, DEC-09) are

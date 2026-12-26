@@ -563,7 +563,7 @@ EOF
                 local commit_log
                 commit_log="$(git log --oneline "v${RELEASE_VERSION}~..HEAD" -- 2>/dev/null || true)"
                 local ai_body
-                ai_body="$(claude -p "$(cat <<PROMPT
+                ai_body="$(claude --setting-sources user -p "$(cat <<PROMPT
 Write the markdown body of a pull request merging '${current_branch}' into '${selected_base}' for release ${RELEASE_VERSION}.
 
 Output ONLY the markdown body, in this shape, with nothing before or after it:

@@ -261,6 +261,28 @@ describe('runAiPrompt (provider routing)', () => {
     expect(args[idx + 1]).not.toBe('');
   });
 
+  it('never loads the project\'s own Claude settings', async () => {
+    const proc = {
+      stdout: { async *[Symbol.asyncIterator]() {} },
+      then: (resolve) => resolve({ exitCode: 0, stdout: '', stderr: '' }),
+    };
+    execa.mockImplementation((_cmd, args) =>
+      args.includes('stream-json') ? proc : Promise.resolve({ exitCode: 0, stdout: 'ok', stderr: '' }));
+
+    vi.resetModules();
+    const { runAiPrompt: freshRun, streamAiResponse: freshStream } = await import('../../src/lib/ai.js');
+    const config = makeConfig({ ai: { provider: 'claude' } });
+
+    await freshRun('p', { config, aiEnabled: true });
+    await freshStream([{ role: 'user', content: 'hello' }], 'system prompt', { config }, vi.fn());
+
+    const calls = execa.mock.calls.filter(([cmd, a]) => cmd === 'claude' && a.includes('-p'));
+    expect(calls).toHaveLength(2);
+    for (const [, args] of calls) {
+      expect(args[args.indexOf('--setting-sources') + 1]).toBe('user');
+    }
+  });
+
   it('passes a non-empty allowlist through verbatim', async () => {
     execa
       .mockResolvedValueOnce({ exitCode: 0 })
