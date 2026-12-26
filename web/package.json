@@ -20,12 +20,12 @@
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
-    "@opennextjs/cloudflare": "^1.21.1",
+    "@opennextjs/cloudflare": "^1.21.2",
     "@types/node": "^25.9.13",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "typescript": "^5.7.3",
     "vitest": "^4.1.4",
-    "wrangler": "^4.176.0"
+    "wrangler": "^4.177.0"
   }
 }
