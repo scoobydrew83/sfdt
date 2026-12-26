@@ -19,7 +19,7 @@ import {
 } from '../lib/ai-context.js';
 import { runHeuristicAnalysis, NO_MATCH_MESSAGE } from '../lib/explain-heuristics.js';
 
-const MAX_LOG_SIZE_BYTES = 512 * 1024; // 512 KB cap sent to the model
+const MAX_LOG_SIZE_BYTES = 512 * 1024;
 
 export function registerExplainCommand(program) {
   program
@@ -34,7 +34,7 @@ export function registerExplainCommand(program) {
         const projectRoot = config._projectRoot;
 
         const logContent = await resolveLogContent(file, options, config);
-        if (logContent === null) return; // message already printed
+        if (logContent === null) return;
 
         const trimmed = truncateLog(logContent);
 
@@ -46,7 +46,6 @@ export function registerExplainCommand(program) {
 
         print.info(`Analyzing ${trimmed.content.split('\n').length} lines of log output...`);
 
-        // Always print the heuristic summary first — it is fast and works offline.
         const { found, findings } = runHeuristicAnalysis(trimmed.content);
         if (found) {
           print.header('Heuristic Summary');
@@ -131,7 +130,6 @@ async function resolveLogContent(file, options, config) {
     return readStdin();
   }
 
-  // Default: find the latest log
   const logDir = config.logDir
     ? path.isAbsolute(config.logDir)
       ? config.logDir
@@ -152,7 +150,6 @@ async function resolveLogContent(file, options, config) {
     return null;
   }
 
-  // Pick most recently modified
   const statted = await Promise.all(
     candidates.map(async (p) => ({ path: p, mtime: (await fs.stat(p)).mtimeMs })),
   );
@@ -176,7 +173,7 @@ function truncateLog(content) {
   if (content.length <= MAX_LOG_SIZE_BYTES) {
     return { content, truncated: false };
   }
-  // Keep the tail — error details are usually at the bottom
+  // GUARD(test: test/commands/explain.test.js::keeps the tail of a log over the size cap): errors sit at the end of a log; keep the tail
   return { content: content.slice(-MAX_LOG_SIZE_BYTES), truncated: true };
 }
 

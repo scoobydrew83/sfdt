@@ -1,14 +1,3 @@
-// The in-browser half of Org Health.
-//
-// This was a separate registered feature, "Org Health (Live)", sitting beside
-// "Org Health" in the tool list. Two entries with near-identical names, and
-// nothing on screen said that one ran 5 checks and the other 17 — so the only
-// way to learn the difference was to open both and count.
-//
-// It is now the no-setup half of ONE tool: features/org-health.ts always runs
-// these five, then adds the CLI's twelve on top when the bridge answers. This
-// module owns the checks and the row renderer; it presents nothing itself.
-
 import {
   type CheckBody,
   type RawOrgWideCoverageRow,
@@ -31,24 +20,12 @@ import {
 } from '../lib/salesforce-api.js';
 import { BAND_CLASS } from './org-limits.js';
 
-// ---------------------------------------------------------------------------
-// Shapes
-// ---------------------------------------------------------------------------
-// Band/CheckBody, the band fns, the summarise* fns and the Raw* row types all
-// live in the shared @sfdt/flow-core rulebook (imported above) so the CLI, GUI
-// and this Chrome feature band findings from ONE set of thresholds. This file
-// keeps only the fetch (salesforce-api), the checks[] descriptors and rendering.
-
 /** One check's outcome plus the id/title attached by this feature. */
 export interface CheckResult extends CheckBody {
   id: string;
   title: string;
 }
 
-
-// ---------------------------------------------------------------------------
-// Feature
-// ---------------------------------------------------------------------------
 
 export interface OrgHealthLiveOptions {
   doc?: Document;
@@ -76,8 +53,7 @@ export function buildLiveChecks(options: OrgHealthLiveOptions = {}): {
 } {
   const api = options.api ?? getSalesforceApi();
 
-  // Each check owns its own query so one failing SOQL/Tooling call can't kill
-  // the panel — Promise.allSettled turns a rejection into a red "could not run" row.
+  // GUARD(test: extension/test/org-health-checks.test.ts::a single failing query renders a red "could not run" row, others still render): one failing check would empty the panel
   const checks: CheckDescriptor[] = [
     {
       id: 'apex-coverage',
@@ -126,8 +102,6 @@ export function buildLiveChecks(options: OrgHealthLiveOptions = {}): {
     },
   ];
 
-  // Settle each check independently so one failing SOQL/Tooling call degrades to
-  // a red row instead of taking the panel down with it.
   async function run(): Promise<CheckResult[]> {
     const settled = await Promise.allSettled(checks.map((c) => c.run()));
     return settled.map((s, i) => {
@@ -158,12 +132,7 @@ export function renderCheckRow(doc: Document, results: HTMLElement, check: Check
     titleEl.className = 'sfdt-subhead';
     titleEl.textContent = check.title;
     const summaryEl = doc.createElement('span');
-    // `.sfdt-msg` as well as `.sfdt-muted`: a check's summary is not always the
-    // check's own prose. When `run()` above settles a rejection it writes
-    // `Could not run: ${reason}` here, and a Salesforce error's message has been
-    // two lines since lib/sf-error-guidance.ts — the org's own text, then the
-    // "what to do" line. Without a white-space rule HTML collapses the newline
-    // and the guidance runs into the org's text, which is #308 exactly.
+    // GUARD(test: extension/test/org-health-checks.test.ts::keeps the guidance line on its own line when a check's error is two lines): the advice would run into the org text
     summaryEl.className = 'sfdt-muted sfdt-msg';
     summaryEl.textContent = check.summary;
     head.append(dot, titleEl, summaryEl);

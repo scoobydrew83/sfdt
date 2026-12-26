@@ -1,13 +1,14 @@
 /**
- * Pure helpers for the Apex "Run this test class" CodeLens. Detects whether a
- * `.cls` source is an Apex test class and derives the class name (which
- * `sfdt test --class-names <name>` runs). Free of any `vscode` import.
+ * Pure helpers for the `SFDT: Run This Test Class` palette command. Detects
+ * whether a `.cls` source is an Apex test class and derives the class name
+ * (which `sfdt test --class-names <name>` runs). Free of any `vscode` import.
  */
 
 import { basenameWithoutSuffix } from './basename.js';
 
-/** Glob (and CodeLens document pattern) for Apex classes. */
-export const APEX_CLASS_GLOB = '**/*.cls';
+/** Shown when the active editor is not an Apex test class. */
+export const RUN_TEST_CLASS_HINT =
+  'SFDT: open an Apex test class (a .cls with @isTest) to run it with sfdt. For ad-hoc runs, the Salesforce Apex extension runs tests from the Testing sidebar.';
 
 /**
  * Whether an Apex source is a test class — i.e. it carries an `@IsTest`
@@ -19,7 +20,7 @@ export function isApexTestClass(source: string): boolean {
   if (!source) return false;
   const code = source
     .replace(/\/\*[\s\S]*?\*\//g, ' ') // block comments
-    .replace(/\/\/[^\n]*/g, ' '); // line comments
+    .replace(/\/\/[^\n]*/g, ' ');
   return /@\s*isTest\b/i.test(code) || /\btestMethod\b/i.test(code);
 }
 

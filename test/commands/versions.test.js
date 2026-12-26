@@ -58,6 +58,20 @@ describe('versions command', () => {
     logSpy.mockRestore();
   });
 
+  it('U119: an org ahead of the calendar of unknown kind prints "ahead of the calendar", not "(preview)"', async () => {
+    fetchOrgApiVersions.mockResolvedValue({ ceiling: 69, release: "Spring '27", preview: false, aheadOfCalendar: true, byType: {}, degraded: [] });
+    buildReport.mockReturnValue({
+      ...REPORT,
+      org: { ceiling: 69, release: "Spring '27", preview: false, aheadOfCalendar: true, degraded: [], byType: {}, outliers: [] },
+    });
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    await createProgram().parseAsync(['node', 'sfdt', 'versions']);
+    const out = logSpy.mock.calls.map((c) => c.join(' ')).join('\n');
+    logSpy.mockRestore();
+    expect(out).toMatch(/Org max: .*v69.* — Spring '27 .*\(ahead of the calendar\)/);
+    expect(out).not.toContain('(preview)');
+  });
+
   it('--local-only never touches the org', async () => {
     await createProgram().parseAsync(['node', 'sfdt', 'versions', '--local-only']);
     expect(fetchOrgApiVersions).not.toHaveBeenCalled();
@@ -120,12 +134,10 @@ describe('versions command', () => {
     await createProgram().parseAsync(['node', 'sfdt', 'versions', '--local-only', '--advise', '--target', '60']);
 
     const [prompt, opts] = runAiPrompt.mock.calls[0];
-    // grounding rules + both JSON payloads present
     expect(prompt).toContain('ONLY from the REGISTRY JSON');
     expect(prompt).toContain('unknown — not in registry');
     expect(prompt).toContain('"ApexClass"');
-    expect(prompt).toContain("Spring '24"); // v60 registry entry made it into the slice
-    // read-only tool sandbox for agentic providers
+    expect(prompt).toContain("Spring '24");
     expect(opts.allowedTools).toEqual(['Read', 'Grep', 'Glob']);
     expect(logSpy.mock.calls.join('\n')).toContain('THE ADVICE');
     expect(process.exitCode).toBeUndefined();

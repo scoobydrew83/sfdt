@@ -1,0 +1,150 @@
+{
+  "status": 0,
+  "result": {
+    "validation": true,
+    "ok": true,
+    "org": "dev",
+    "production": true,
+    "base": "main",
+    "head": "HEAD",
+    "noChanges": false,
+    "addCount": 2,
+    "delCount": 1,
+    "overwriteProtected": 0,
+    "unmapped": 0,
+    "notDeleted": [],
+    "testLevel": "RunSpecifiedTests",
+    "tests": [
+      "N1FixATest"
+    ],
+    "testReason": "changed Apex",
+    "sfCommand": [
+      "project",
+      "deploy",
+      "validate",
+      "--manifest",
+      "/tmp/sfdt-smart-x/package.xml",
+      "--target-org",
+      "dev",
+      "--test-level",
+      "RunSpecifiedTests",
+      "--tests",
+      "N1FixATest",
+      "--post-destructive-changes",
+      "/tmp/sfdt-smart-x/destructiveChanges.xml",
+      "--json"
+    ],
+    "jobId": "0Af000000000001AAA",
+    "sfStatus": "Succeeded",
+    "failure": null,
+    "details": {
+      "errorMessage": null,
+      "files": [
+        {
+          "state": "Changed",
+          "type": "ApexClass",
+          "name": "N1FixA",
+          "path": "/example-project/force-app/main/default/classes/N1FixA.cls"
+        },
+        {
+          "state": "Changed",
+          "type": "ApexClass",
+          "name": "N1FixA",
+          "path": "/example-project/force-app/main/default/classes/N1FixA.cls-meta.xml"
+        },
+        {
+          "state": "Unchanged",
+          "type": "ApexClass",
+          "name": "N1FixATest",
+          "path": "/example-project/force-app/main/default/classes/N1FixATest.cls"
+        },
+        {
+          "state": "Unchanged",
+          "type": "ApexClass",
+          "name": "N1FixATest",
+          "path": "/example-project/force-app/main/default/classes/N1FixATest.cls-meta.xml"
+        },
+        {
+          "state": "Changed",
+          "type": "ApexClass",
+          "name": "N1FixB",
+          "path": "/example-project/force-app/main/default/classes/N1FixB.cls"
+        },
+        {
+          "state": "Changed",
+          "type": "ApexClass",
+          "name": "N1FixB",
+          "path": "/example-project/force-app/main/default/classes/N1FixB.cls-meta.xml"
+        }
+      ],
+      "componentFailures": [],
+      "testFailures": [],
+      "coverageWarnings": [],
+      "tests": {
+        "passing": 1,
+        "failing": 0,
+        "total": 1,
+        "timeMs": 52
+      },
+      "operations": [],
+      "notifications": [],
+      "extensions": [],
+      "warnings": [],
+      "actions": [],
+      "deployUrl": "<deploy-url>"
+    },
+    "report": [
+      {
+        "level": "info",
+        "text": "Validated Source [6]:"
+      },
+      {
+        "level": "info",
+        "text": "  Changed ApexClass N1FixA (force-app/main/default/classes/N1FixA.cls)"
+      },
+      {
+        "level": "info",
+        "text": "  Changed ApexClass N1FixA (force-app/main/default/classes/N1FixA.cls-meta.xml)"
+      },
+      {
+        "level": "info",
+        "text": "  Unchanged ApexClass N1FixATest (force-app/main/default/classes/N1FixATest.cls)"
+      },
+      {
+        "level": "info",
+        "text": "  Unchanged ApexClass N1FixATest (force-app/main/default/classes/N1FixATest.cls-meta.xml)"
+      },
+      {
+        "level": "info",
+        "text": "  Changed ApexClass N1FixB (force-app/main/default/classes/N1FixB.cls)"
+      },
+      {
+        "level": "info",
+        "text": "  Changed ApexClass N1FixB (force-app/main/default/classes/N1FixB.cls-meta.xml)"
+      },
+      {
+        "level": "info",
+        "text": "Tests: 1 passing, 0 failing, 1 total (52 ms)"
+      },
+      {
+        "level": "info",
+        "text": "Deploy URL: <deploy-url>"
+      }
+    ],
+    "quickDeploy": {
+      "eligible": true,
+      "reason": null,
+      "args": [
+        "project",
+        "deploy",
+        "quick",
+        "--job-id",
+        "0Af000000000001AAA",
+        "--target-org",
+        "dev"
+      ],
+      "command": "sf project deploy quick --job-id 0Af000000000001AAA --target-org dev"
+    }
+  },
+  "warnings": []
+}

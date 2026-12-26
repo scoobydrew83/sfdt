@@ -51,8 +51,8 @@
         "U150: npx vitest run -t \"U150:\" runs at least one test and passes",
         "U151: npx vitest run -t \"U151:\" runs at least one test and passes"
       ],
-      "passes": false,
-      "evidence": ""
+      "passes": true,
+      "evidence": "2026-12-23, branch claude/build-n2-named-org, verified at 03685ff (verify round 14, independent verifier, pass; develop a8361d5 merged). Titled tests on the branch: U003 8 passed, U015 30 passed, U115 177 passed, U116 58 passed, U041 4 passed, U150 21 passed, U151 99 passed; each fails or cannot load on develop. npm test 9355 passed, 3 skipped; npm run test:vscode 290 passed; npm run lint exit 0; npm run check:all-contracts exit 0; npm run build:plugin exit 0. Live org checks (scratch orgs at API 68.0, Salesforce CLI 2.161.16): five runs from 2026-12-21 to 2026-12-23 covered deploy, pull, retrofit, backup, dashboard and bridge against two orgs; a sixth on 2026-12-23 at 49d2cb6 covered components that share one file: 12 of 12 labels and 11 of 11 workflow parts and rules arrived, and every retrieve named the org. That run also met two faults that develop has too: the shared tracking store failing side-by-side retrieves (#122, one of four retrofit runs) and a retrofit overwriting an uncommitted label edit (own issue). Not run: the Chrome extension side in a browser, a production org or sandbox, Windows and macOS."
     },
     {
       "id": "F-N3",
@@ -247,8 +247,8 @@
         "V02: npx vitest run -t \"V02:\" (for a test that lives in a workspace: npm run test -w <workspace> -- -t \"V02:\") runs at least one test and passes",
         "V06: npx vitest run -t \"V06:\" (for a test that lives in a workspace: npm run test -w <workspace> -- -t \"V06:\") runs at least one test and passes"
       ],
-      "passes": false,
-      "evidence": ""
+      "passes": true,
+      "evidence": "2026-12-24, claude/build-x1-metadata-registry. An independent verifier passed 347c654 (round 7); only a changelog sentence changed afterwards. Tests per id (npx vitest run -t \"<id>:\", all pass): U007 3, U009 36, U010 1, U011 132, U014 10, U026 4, U042 5, U051 7, U053 5, U055 3, V02 9, V06 15. Full suite 10,583 passed, VS Code 297, dashboard 123, lint and contract checks pass. Live check in a scratch org (API 68.0): a registry-built manifest of 15 components of 9 types deployed unchanged; a smart deploy deleted exactly the four removed components and kept, and reported, a moved one; the release manifest validated."
     },
     {
       "id": "F-X2",
@@ -302,8 +302,8 @@
         "U182: npx vitest run -t \"U182:\" (for a test that lives in a workspace: npm run test -w <workspace> -- -t \"U182:\") runs at least one test and passes",
         "G07: npx vitest run -t \"G07:\" (for a test that lives in a workspace: npm run test -w <workspace> -- -t \"G07:\") runs at least one test and passes"
       ],
-      "passes": false,
-      "evidence": ""
+      "passes": true,
+      "evidence": "2026-12-23, branch claude/build-x3-mcp-hardening, verified at f9240884ad30d056eebad0c25ea79253c383cc2f by an independent verifier (round 3): U154 250 tests pass; U155 43; U158 92; U156 11; U159 75; U167 7; U013 4; U052 11; U182 13; G07 19; each run with npx vitest run -t \"<id>:\". npm test 9424 passed, check:all-contracts passed. Smoke test over MCP with the real Salesforce CLI against a scratch org (API 68.0): org list, query, tests, retrofit from an unknown org, read-only refusal, confirmation declined and accepted."
     },
     {
       "id": "F-X4",
@@ -359,8 +359,8 @@
         "V20: npx vitest run -t \"V20:\" (for a test that lives in a workspace: npm run test -w <workspace> -- -t \"V20:\") runs at least one test and passes",
         "G13: npx vitest run -t \"G13:\" (for a test that lives in a workspace: npm run test -w <workspace> -- -t \"G13:\") runs at least one test and passes"
       ],
-      "passes": false,
-      "evidence": ""
+      "passes": true,
+      "evidence": "2026-12-22, branch claude/build-x6-vscode-currency, verified at 677fb2f8 by an independent verifier (round 7; all behaviour passed in round 5 at 928642f and the source is unchanged since apart from comments, rounds 6 and 7 checked wording only). Steps, vitest -t '<id>:' at the root: U170 2 passed; U171 7; U006 82; U176 14; U177 4; U092 3; U172 3; U179 1; U173 2; U175 2; U186 2; V20 2; G13 12. env -u SFDX_AUTH_URL npm test 7251 passed; npm run test:vscode 289 passed; npm run lint and check:all-contracts exit 0. Round 5 ran 92 --ai-fix runs and a 236-run sweep of the smart deploy output with a stand-in Salesforce CLI: no raw control character reached the terminal or the JSON document. No org check is needed for this item. Not checked: the Agentforce Vibes IDE (owner)."
     },
     {
       "id": "F-X7",
@@ -382,8 +382,8 @@
         "G04: npx vitest run -t \"G04:\" (for a test that lives in a workspace: npm run test -w <workspace> -- -t \"G04:\") runs at least one test and passes",
         "V12: npx vitest run -t \"V12:\" (for a test that lives in a workspace: npm run test -w <workspace> -- -t \"V12:\") runs at least one test and passes"
       ],
-      "passes": false,
-      "evidence": ""
+      "passes": true,
+      "evidence": "2026-12-23, branch claude/build-x7-skills-distribution, verified at 015cf20 (verify round 11, independent verifier, pass; develop 3a1908d merged). Titled tests on the branch, all passed: U050 1, U108 1, U120 1, U121 1, U144 1, U145 1, V05 1, V11 1, V16 1, U168 75, G14 71, G04 1286, V12 2; V05 and V11 are review ids and were also passed by review. In verify round 9 (ed5430a) the tests of the other ids failed on develop or could not load there because they import modules this change adds; no source file changed after that round. npm test at 015cf20: 8942 passed, 1 failed, 3 skipped in the verifier's run; the failure was a 5 second timeout in extension/test/error-render-newlines.test.ts, a file this item does not change, on a loaded machine, and that file passes alone (18 of 18). The builder's full run of the same commit: 8943 passed, 3 skipped. npm run lint, npm run check:all-contracts and npm run build:plugin exit 0. Not run: the plugin in a live agent session, anything in Codex, Cursor or Windsurf, an install from a Git marketplace address, Windows."
     },
     {
       "id": "F-X8",
@@ -439,8 +439,8 @@
         "U086: npx vitest run -t \"U086:\" (for a test that lives in a workspace: npm run test -w <workspace> -- -t \"U086:\") runs at least one test and passes",
         "G11: npx vitest run -t \"G11:\" (for a test that lives in a workspace: npm run test -w <workspace> -- -t \"G11:\") runs at least one test and passes"
       ],
-      "passes": false,
-      "evidence": ""
+      "passes": true,
+      "evidence": "2026-12-24, branch claude/build-x10-agent-test-gate, verified at 598e193 (round 4): U084 4 tests pass; U085 9 tests pass (5 root, 3 VS Code, 1 dashboard); U086 8 tests pass; G11 63 tests pass (62 root, 1 VS Code). Live in an Agentforce scratch org (API 68.0): Testing Center runs graded correctly, passing and failing, with JUnit, re-runs, scorer threshold and resume; sf agent activate works twice in a row. An Agentforce Studio run could not be started in a scratch org; its grading rests on fixtures built from the CLI sources."
     },
     {
       "id": "F-X11",
@@ -452,8 +452,8 @@
         "U114: npx vitest run -t \"U114:\" (for a test that lives in a workspace: npm run test -w <workspace> -- -t \"U114:\") runs at least one test and passes",
         "G06: npx vitest run -t \"G06:\" (for a test that lives in a workspace: npm run test -w <workspace> -- -t \"G06:\") runs at least one test and passes"
       ],
-      "passes": false,
-      "evidence": ""
+      "passes": true,
+      "evidence": "2026-12-24, claude/build-x11-api-caller-inventory. An independent verifier passed 8e7c1c3; develop was merged afterwards by hand (8698561) and the merged code re-tested, not re-verified. U112: 51 tests pass; U114: 7 tests pass; G06: 91 tests pass (npx vitest run -t \"<id>:\" at 8698561). Full suite 10,318 passed, lint and contract checks pass. Live check in a scratch org (API 68.0): the inventory's counts per API type and version equal the raw API Total Usage logs of two days (9,580 calls); the archive stored the API Total Usage and Composite API logs and a second run changed nothing."
     },
     {
       "id": "F-X12",
@@ -494,8 +494,8 @@
         "U098: npx vitest run -t \"U098:\" (for a test that lives in a workspace: npm run test -w <workspace> -- -t \"U098:\") runs at least one test and passes",
         "G19: npx vitest run -t \"G19:\" (for a test that lives in a workspace: npm run test -w <workspace> -- -t \"G19:\") runs at least one test and passes"
       ],
-      "passes": false,
-      "evidence": ""
+      "passes": true,
+      "evidence": "2026-12-22, branch claude/build-x14-flow-quality, verified at ab790f0c7ad7c9f7c3c0ebe4bb90141fec5d5b21 by an independent verifier (round 6; behaviour passed in round 4 and is token-identical since, rounds 5 and 6 checked wording only). Steps: vitest -t 'U097:' 24 passed (20 in packages/flow-core, 4 in the root suite); -t 'U098:' 20 passed; -t 'G19:' 45 passed (23 in packages/flow-core, 22 in the root suite); each id's tests fail on develop for the audit's reason (round 4). env -u SFDX_AUTH_URL npm test 7205 passed; npm run test:flow-core 660 passed; npm run lint and check:all-contracts exit 0; extension lint and compile exit 0, extension tests 2262 passed; test:vscode 252 passed. Org check (scratch org, Salesforce CLI 2.161.16): sfdt flow map and sfdt flow scan ran against real flows, Flow tests and coverage rows; the flow-map fixtures are scrubbed captures of those records; an active schedule-triggered flow with a wait and an invalid after-save draft with a callout were captured. Not shown in the captures and said so in the docs: the org's refusal of a wait in after-save and platform-event flows, and whether a before-delete flow can have an asynchronous or scheduled path."
     },
     {
       "id": "F-X15",
@@ -515,8 +515,8 @@
         "G12: npx vitest run -t \"G12:\" (for a test that lives in a workspace: npm run test -w <workspace> -- -t \"G12:\") runs at least one test and passes",
         "G03: npx vitest run -t \"G03:\" (for a test that lives in a workspace: npm run test -w <workspace> -- -t \"G03:\") runs at least one test and passes"
       ],
-      "passes": false,
-      "evidence": ""
+      "passes": true,
+      "evidence": "2026-12-23, branch claude/build-x15-currency-fixes, verified at deb572a (verify round 10, independent verifier, pass). Titled tests on the branch: U187 3 passed, U188 5 passed, U119 14 passed, U093 4 passed, U094 1 passed, U102 2 passed, U103 12 passed, U189 1 passed, U139 5 passed, G12 31 passed, G03 85 passed; each fails or cannot load on develop. npm test 7502 passed, 3 skipped; npm run lint exit 0; npm run check:all-contracts exit 0; npm run build:plugin exit 0. No org check is part of this item; CHK-05 is the owner's."
     },
     {
       "id": "F-X16",

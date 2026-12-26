@@ -118,16 +118,11 @@ export async function readLocalComponentXml(config, _type, member) {
       (f.endsWith('.xml') || f.endsWith('.cls') || f.endsWith('.trigger'))
   );
   if (!xmlFile) return null;
-  // The `..` filter above is a string check on the glob hit's own path, so a symlink
-  // sitting inside absSource passes it and readFile would follow it anywhere on disk.
-  // readFileContained adds the realpath + O_NOFOLLOW layers. /api/manifests/content
-  // moved onto the same helper (index.js, sfdt-private#23 M-2); this sibling was missed.
+  // GUARD(test: test/lib/gui-server-component-symlink.test.js::refuses a symlink that escapes the source tree): a symlink in the source tree would be followed anywhere on disk
   try {
     return await readFileContained(absSource, xmlFile, { label: 'component' });
   } catch (err) {
-    // A containment/symlink refusal means there is no readable local component here —
-    // the same answer the `!xmlFile` branch above gives. Anything else (EACCES, a
-    // dangling link's ENOENT) propagates, as the bare readFile did before.
+    // GUARD(test: test/lib/gui-server-component-symlink.test.js::refuses a symlink that escapes the source tree): a refused symlink must read as no local component, not as a server error
     if (isContainmentRefusal(err)) return null;
     throw err;
   }

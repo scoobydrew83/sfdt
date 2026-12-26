@@ -128,10 +128,9 @@ describe('ensureDebugLevel', () => {
 
 describe('startTrace', () => {
   beforeEach(() => {
-    // getDefaultUsername → execa; resolveUserId + ensureDebugLevel → query
     query
-      .mockResolvedValueOnce([{ Id: '005xx0000012345' }]) // user
-      .mockResolvedValueOnce([{ Id: '7dl000000000001' }]); // debug level
+      .mockResolvedValueOnce([{ Id: '005xx0000012345' }])
+      .mockResolvedValueOnce([{ Id: '7dl000000000001' }]);
   });
 
   it('creates a USER_DEBUG trace flag with the requested window', async () => {
@@ -162,8 +161,8 @@ describe('startTrace', () => {
 
   it('resolves the authenticated user when none is given', async () => {
     execa
-      .mockResolvedValueOnce(envelope({ username: 'default@example.com' })) // org display
-      .mockResolvedValueOnce(envelope({ id: '7tf000000000009' })); // create record
+      .mockResolvedValueOnce(envelope({ username: 'default@example.com' }))
+      .mockResolvedValueOnce(envelope({ id: '7tf000000000009' }));
     const out = await startTrace('dev');
     expect(out.user).toBe('default@example.com');
   });
@@ -185,10 +184,10 @@ describe('listTraceFlags', () => {
 
 describe('stopTrace', () => {
   it('deletes the resolved user\'s flags', async () => {
-    execa.mockResolvedValueOnce(envelope({ username: 'admin@example.com' })); // org display
+    execa.mockResolvedValueOnce(envelope({ username: 'admin@example.com' }));
     query
-      .mockResolvedValueOnce([{ Id: '005xx0000012345' }]) // user id
-      .mockResolvedValueOnce([{ Id: '7tf1' }, { Id: '7tf2' }]); // trace flags
+      .mockResolvedValueOnce([{ Id: '005xx0000012345' }])
+      .mockResolvedValueOnce([{ Id: '7tf1' }, { Id: '7tf2' }]);
     execa
       .mockResolvedValueOnce(envelope({ id: '7tf1' }))
       .mockResolvedValueOnce(envelope({ id: '7tf2' }));
@@ -278,9 +277,9 @@ describe('watchLogs', () => {
   it('streams only logs newer than the watch start, oldest-first', async () => {
     const deps = makeDeps({
       polls: [
-        [meta('A', '1')], // seed
+        [meta('A', '1')],
         [meta('C', '3'), meta('B', '2'), meta('A', '1')],
-        [], // subsequent polls until duration elapses
+        [],
         [],
       ],
     });

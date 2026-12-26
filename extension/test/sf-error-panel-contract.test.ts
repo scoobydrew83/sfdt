@@ -1,80 +1,3 @@
-// One code path renders a Salesforce error. This is the check that keeps it one.
-//
-// PR #308 fixed sixteen surfaces, ONE AT A TIME, that were mis-rendering an org
-// error — collapsing our guidance line into the org's own text, and in several
-// cases discarding the org's error entirely. Every one of those sixteen was a
-// separate hand-roll of the same few lines:
-//
-//     const panel = doc.createElement('div');
-//     panel.classList.add('sfdt-console', 'sfdt-error');
-//     panel.textContent = err instanceof Error ? err.message : String(err);
-//
-// Fixing them individually left the cause untouched: nothing stopped the
-// seventeenth. The two behavioural guards that came out of #308 —
-// `error-render-newlines.test.ts` and `sf-error-guidance.test.ts` — pin what a
-// correct panel LOOKS like, but a brand-new hand-roll that happens to satisfy
-// both still passes them. This one pins the code PATH.
-//
-// Three rules. The first two are about the two shapes the hand-rolls had; the
-// third exists because the fix for the first two created a NEW way to get it
-// wrong that the type system cannot catch:
-//
-//   1. `.sfdt-console` + `.sfdt-error` on the same element is the Salesforce
-//      error block, and only `ui/panels.ts` may build it.
-//   2. An element wearing `.sfdt-console` may not be handed a caught error's
-//      text directly. That is the shape with no error styling AT ALL, where a
-//      failure is visually indistinguishable from a log body — rule 1 cannot
-//      see it, because it never applies the classes. `features/apex-anonymous.ts`
-//      shipped exactly that in its openLogBtn handler, and both #308 guards
-//      missed it because the pane's `.sfdt-console` satisfied the white-space
-//      rule they check.
-//   3. Nothing may hand a STRINGIFIED error to the shared renderer. The org's
-//      text and our guidance travel as structure on the error's `.userFacing`;
-//      `err.message` at the call site flattens them back into one blob and the
-//      renderer can no longer tell the halves apart. The renderer takes
-//      `unknown` because a caller legitimately passes its own prose too — and
-//      `unknown` accepts a string, so a wrong call site compiles clean and
-//      fails silently. There is no type that separates "our sentence" from "an
-//      error someone already stringified", so the check is here instead.
-//
-//      Rule 3 is a BACKSTOP, not a proof, and the difference matters enough to
-//      write down. It reads the call site and the local bindings feeding it, so
-//      it catches the flattening idioms written inline or one `const` earlier.
-//      It cannot see a helper in another module that returns a string, a
-//      flattened value passed through a function parameter, or an idiom nobody
-//      has thought of. Claiming it "closes the `unknown` hole" would be false;
-//      it closes the ordinary slip.
-//
-// Rule 1 is deliberately NOT a rule about `.sfdt-error` alone: that class is
-// also the red variant of `.sfdt-pill`, which several features legitimately
-// apply to a status chip. The PAIR is what identifies the panel.
-//
-// ── Why rule 1 reasons per ELEMENT and not per statement ────────────────────
-//
-// The first version of this file matched a single class application and asked
-// whether it named both classes. That caught the canonical one-liner and
-// nothing else: a hand-roll that adds the two classes in two statements —
-//
-//     pane.classList.add('sfdt-console');
-//     pane.classList.add('sfdt-error');
-//
-// — was invisible, and that is the shape an author writing a reused pane
-// produces FIRST, not an exotic bypass. So the scan now accumulates every class
-// each element identifier receives, across every application form in the
-// codebase, and asks the question once per element.
-//
-// ── Golden principle #12 ────────────────────────────────────────────────────
-//
-// The check excludes the artifact that defines it — `ui/panels.ts`, the one
-// place allowed to build the block — listed by name WITH the reason it cannot
-// be a violation, and with a test proving it WOULD trip a rule without the
-// exclusion. That proof is the whole discipline: an exclusion for a file that
-// trips nothing is not an exclusion, it is a hole, and this list carried one
-// (`lib/ui-styles.ts`) for two rounds on the strength of merely naming the
-// classes. `test/` is not scanned at all — a test asserting on the rendered
-// class pair is describing the contract, not violating it, and this file is the
-// proof.
-
 import { describe, it, expect } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -93,21 +16,8 @@ import {
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..');
 
-// Every directory that ships DOM-building code.
 const SCANNED_DIRS = ['features', 'ui', 'entrypoints', 'lib'];
 
-// The artifacts that DEFINE the rules, each with the reason it cannot be a
-// violation. Anything not on this list that trips a rule is one.
-//
-// An exclusion is only principle #12 if the file would OTHERWISE FAIL. A file
-// that trips nothing and is excluded anyway is not an exclusion — it is a hole,
-// permanently outside all three scans in exchange for nothing. This list held
-// exactly one of those: `lib/ui-styles.ts` was excluded as "the stylesheet that
-// declares the classes", but the class names live there inside a CSS template
-// string, and no rule reads CSS. It tripped rule1=false, rule2=[], rule3=[],
-// so removing it from the list costs nothing and puts the file back in the
-// scan. `every exclusion would actually fail without it` below now proves that
-// property for every entry, so the next one cannot be added on vibes.
 const DEFINING_ARTIFACTS: { file: string; because: string }[] = [
   {
     file: 'ui/panels.ts',
@@ -117,15 +27,6 @@ const DEFINING_ARTIFACTS: { file: string; because: string }[] = [
 
 const CONSOLE_CLASS = 'sfdt-console';
 const ERROR_CLASS = 'sfdt-error';
-
-// ── Reading class applications out of source ────────────────────────────────
-
-// `readExpression()` — the string- and nesting-aware reader that lets a class
-// application be read past the newline Prettier wraps it onto — now lives in
-// `./error-source-scan.ts`, shared with `error-render-newlines.test.ts`. The
-// blind spot it was written for is real and still in the tree:
-// `debug-log-viewer.ts` formats its `statusPill.className =` over two lines,
-// and a reader that stopped at the first newline recorded no classes at all.
 
 /**
  * The `.sfdt-*` names an expression mentions.
@@ -170,10 +71,7 @@ function constClassTokens(source: string): Map<string, string[]> {
     const tokens = sfdtTokens(readExpression(source, m.index! + m[0].length));
     if (tokens.length > 0) push(out, m[1]!, tokens);
   }
-  // …and later writes to the same name: `cls += ' sfdt-error'`, `cls = other`.
-  // The lookbehind keeps this off property writes (`p.className = …`), and the
-  // `out.has` filter means only names already known to hold a class are read —
-  // so over-matching an ordinary assignment costs nothing.
+  // GUARD(test: extension/test/sf-error-panel-contract.test.ts::survives every class-application form the codebase uses): classes added to a constant later would be missed
   const reassignment = /(?<![.\w$])([A-Za-z_$][\w$]*)\s*\+?=(?!=)/g;
   for (const m of source.matchAll(reassignment)) {
     if (!out.has(m[1]!)) continue;
@@ -187,13 +85,10 @@ function push(map: Map<string, string[]>, key: string, tokens: string[]): void {
   map.set(key, [...(map.get(key) ?? []), ...tokens]);
 }
 
-// Every way the codebase puts a class on an element. `classList.remove` is
-// absent on purpose — it takes one off.
 const APPLICATION =
   /\b([A-Za-z_$][\w$]*)\s*\.\s*(?:className\s*\+?=|classList\s*\.\s*(?:add|toggle|replace)\s*\(|setAttribute\s*\(\s*['"]class['"]\s*,)/g;
 
-// `Object.assign(el, { className: … })` — the one form that names the element
-// before the word `className` rather than after it.
+// GUARD(test: extension/test/sf-error-panel-contract.test.ts::survives every class-application form the codebase uses): classes set through Object.assign would be missed
 const OBJECT_ASSIGN = /\bObject\.assign\(\s*([A-Za-z_$][\w$]*)\s*,/g;
 
 /**
@@ -216,18 +111,14 @@ const OBJECT_ASSIGN = /\bObject\.assign\(\s*([A-Za-z_$][\w$]*)\s*,/g;
  *   hurry, which is who wrote the sixteen.
  */
 export function classesByElement(rawSource: string): Map<string, Set<string>> {
-  // Comments out, string literals IN. Rule 1 reads class names, and a class
-  // name is a string literal — so this is the one scan that cannot use
-  // `dynamicParts()`; running rule 1 over that mask stops `ui/panels.ts`
-  // tripping the rule it is excluded for. `withoutComments()` is the half it
-  // can use, and without it a commented-out hand-roll reads as a live one.
+  // GUARD(test: extension/test/sf-error-panel-contract.test.ts::does not read a commented-out hand-roll as a live one): a commented-out panel would read as a live one
   const source = withoutComments(rawSource);
   const consts = constClassTokens(source);
   const out = new Map<string, Set<string>>();
 
   const record = (name: string, expression: string): void => {
     const tokens = sfdtTokens(expression);
-    // …plus any constant the expression names, spread or not.
+    // GUARD(test: extension/test/sf-error-panel-contract.test.ts::survives every class-application form the codebase uses): classes applied through a constant would be missed
     for (const id of expression.matchAll(/\b([A-Za-z_$][\w$]*)\b/g)) {
       const resolved = consts.get(id[1]!);
       if (resolved) tokens.push(...resolved);
@@ -255,27 +146,7 @@ export function buildsSfErrorPanel(source: string): boolean {
   return false;
 }
 
-// Rule 2's matcher: the assignment, read as an EXPRESSION, and the question of
-// whether that expression carries an error asked by `carriesAnError()` in
-// `./error-source-scan.ts` — the same definition `error-render-newlines.test.ts`
-// uses, in one place, because the two guards disagreeing about what an error is
-// called is what produced three of the four holes this rule has now shipped.
-//
-// Two of those holes were in the code this replaces, and both were structural
-// rather than a missing name:
-//
-//   - `[^;\n]*` read ONE LINE. Rule 1 has been expression-scoped since it was
-//     rewritten; rule 2 was not, so the two shapes Prettier produces from a
-//     long assignment — a trailing `+` and an array `.join()` — walked through.
-//   - a `LITERAL_ONLY` suppressor excluded quote characters from its character
-//     class but not `$` or `{`, so an interpolating template literal read as
-//     fixed copy and `pane.textContent = \`Could not save: ${err.message}\``
-//     was suppressed outright. It was measured against the whole tree and
-//     suppressed NOTHING: with it short-circuited the suite stayed at 111 files
-//     / 2000 tests. An exclusion that excludes no false positive is not an
-//     exclusion, it is a hole — principle #12, one level up from the file list —
-//     so it is deleted rather than narrowed. `dynamicParts()` covers the intent
-//     it was reaching for, and cannot be fooled by a template literal.
+// GUARD(test: extension/test/sf-error-panel-contract.test.ts::rule 2 reads the whole expression, not the first line): a wrapped assignment would be read only to its first line
 const TEXT_CONTENT_ASSIGN = /\b([A-Za-z_$][\w$]*)\s*\.\s*textContent\s*=\s*/g;
 
 /** Rule 2: console panes handed a caught error's text directly. */
@@ -286,8 +157,7 @@ export function rendersErrorIntoConsole(source: string): string[] {
       .map(([name]) => name),
   );
   const { holdsError } = errorBoundNames(source);
-  // Scanned over the masked source: an assignment written inside a string
-  // literal is not an assignment. See `dynamicParts()`.
+  // GUARD(test: extension/test/sf-error-panel-contract.test.ts::ignores an assignment written inside a string literal): an assignment inside a string literal would be reported
   const code = dynamicParts(source);
   const out: string[] = [];
   for (const m of code.matchAll(TEXT_CONTENT_ASSIGN)) {
@@ -298,8 +168,6 @@ export function rendersErrorIntoConsole(source: string): string[] {
   }
   return out;
 }
-
-// ── Rule 3: stringified errors reaching the renderer ────────────────────────
 
 const SHARED_RENDERERS = ['renderSfError', 'setSfError'] as const;
 
@@ -366,8 +234,7 @@ export function passesStringifiedError(source: string): string[] {
     const call = new RegExp(`\\b${sink}\\s*\\(`, 'g');
     for (const m of code.matchAll(call)) {
       const args = readExpression(code, m.index! + m[0].length);
-      // `flattened`, not `holdsError`: passing the raw error IS the correct
-      // call, and only a name already tied to its TEXT is the violation.
+      // GUARD(test: extension/test/sf-error-panel-contract.test.ts::nothing hands the renderer an already-stringified error): passing the raw error, the correct call, would be reported
       const viaName = identifiersIn(dynamicParts(args)).some((id) => flattened.has(id));
       if (flattensAnError(args, holdsError) || viaName) {
         out.push(`${sink}(${args.trim().slice(0, 60)})`);
@@ -442,15 +309,12 @@ describe('only ui/panels.ts builds the Salesforce error panel', () => {
   });
 
   it('rule 3 catches the shape `unknown` cannot', () => {
-    // The whole reason this rule exists: every one of these compiles, because
-    // the parameter is `unknown` and `unknown` accepts a string.
     const sink = "import { setSfError, renderSfError } from '../ui/panels.js';\n";
     const bad = [
       'renderSfError(err instanceof Error ? err.message : String(err), { doc });',
       'setSfError(pane, err.message, { doc });',
       'function showError(message: unknown) { setSfError(p, message); }\nshowError(err.message);',
       'function showError(message: unknown) { setSfError(p, message); }\nshowError(e instanceof Error ? e.message : String(e));',
-      // The other flattening idioms — each one a way to reach a string.
       'renderSfError(String(err), { doc });',
       'renderSfError(err.toString(), { doc });',
       'renderSfError(`${err}`, { doc });',
@@ -458,13 +322,7 @@ describe('only ui/panels.ts builds the Salesforce error panel', () => {
       'renderSfError(err?.message, { doc });',
       'renderSfError(caught.message, { doc });',
       'renderSfError(ex.message, { doc });',
-      // `reason` is not an error SPELLING: ui/apex-log-analyzer.ts names a log
-      // TRUNCATION reason that, and claiming the word flags correct code. This
-      // is the structural half instead — bound by a catch clause, it is an
-      // error whatever it is called.
       'try {\n  go();\n} catch (reason) {\n  renderSfError(reason.message, { doc });\n}',
-      // …and the intermediate const, which is the ORDINARY refactor when the
-      // expression is needed twice, not an evasion.
       'const msg = err instanceof Error ? err.message : String(err);\nrenderSfError(msg, { doc });',
       'const text = String(error);\nsetSfError(pane, text, { doc });',
     ];
@@ -477,12 +335,7 @@ describe('only ui/panels.ts builds the Salesforce error panel', () => {
       'setSfError(pane, err, { doc });',
       "renderSfError(err, { doc, guidance: 'Reload the tab and retry.' });",
       "function showError(message: unknown) { setSfError(p, message); }\nshowError('Enter a query to run.');",
-      // A bridge reply's `error` is a string that never was an Error object —
-      // there is no structure to lose, so this is not the banned shape.
       'function renderError(message: unknown) { renderSfError(message); }\nrenderError(`Bridge: ${response.error}`);',
-      // `String(x)` on something that is not an error at all. apex-test-runner
-      // normalises a Salesforce record id this way and interpolates it into our
-      // own prose; flagging it would mean editing correct code.
       'const parentJobId = String(jobId);\nrenderError(r, s, `Unexpected test run id: ${parentJobId}`);',
     ];
     for (const src of good) {
@@ -491,15 +344,9 @@ describe('only ui/panels.ts builds the Salesforce error panel', () => {
   });
 
   it('rule 3 is a backstop, and these are the holes it does not close', () => {
-    // Documented rather than fixed, so the next reader knows the boundary is a
-    // decision. Each needs cross-module or dataflow analysis a regex guard
-    // cannot do; none is reachable by an ordinary slip, and the audit that
-    // motivated rule 3 found zero violations to begin with.
     const sink = "import { renderSfError } from '../ui/panels.js';\n";
     const open = [
-      // A helper in another module that returns a string.
       'renderSfError(formatFailure(err), { doc });',
-      // Flattened behind a function parameter rather than a local binding.
       'function report(text: string) { renderSfError(text); }\nreport(err.message);',
     ];
     for (const src of open) {
@@ -508,8 +355,6 @@ describe('only ui/panels.ts builds the Salesforce error panel', () => {
   });
 
   it('rule 3 finds the funnels this PR widened, and not the health modal', () => {
-    // The sink set is the load-bearing half — a rule that watches the wrong
-    // functions is decoration.
     for (const [rel, expected] of [
       ['features/soql-runner.ts', 'showError'],
       ['features/soap-explore.ts', 'showError'],
@@ -521,15 +366,12 @@ describe('only ui/panels.ts builds the Salesforce error panel', () => {
       const sinks = errorSinks(readFileSync(path.join(ROOT, rel), 'utf8'));
       expect(sinks, `${rel} must treat ${expected} as an error sink`).toContain(expected);
     }
-    // The health modal's showError takes a `string` and renders a different
-    // surface. Out of scope by design, not by oversight.
     expect(
       errorSinks(readFileSync(path.join(ROOT, 'features/flow-health-check.ts'), 'utf8')),
     ).not.toContain('showError');
   });
 
   it('scans the files it claims to', () => {
-    // A file-scan assertion that silently matched nothing stays green forever.
     const scanned = new Set(sourceFiles().map((abs) => path.relative(ROOT, abs)));
     for (const rel of [
       'features/soql-runner.ts',
@@ -549,9 +391,6 @@ describe('only ui/panels.ts builds the Salesforce error panel', () => {
   });
 
   it('detects a hand-roll SPLIT ACROSS STATEMENTS', () => {
-    // The bypass the first version of this file was blind to, and the reason it
-    // now accumulates per element. This is the shape an author writing a reused
-    // pane produces first — it is not an exotic evasion.
     const split = [
       "const pane = doc.createElement('div');",
       "pane.classList.add('sfdt-console');",
@@ -598,66 +437,40 @@ describe('only ui/panels.ts builds the Salesforce error panel', () => {
   });
 
   it('does not read a commented-out hand-roll as a live one', () => {
-    // Rule 1 reads class names, so it is the one scan that cannot run over
-    // `dynamicParts()` — that mask empties string literals, and a class name IS
-    // a string literal. (Measured: rule 1 over the full mask flips exactly one
-    // file, `ui/panels.ts`, which is the one file the rule must trip.) It can
-    // and now does use the comment half. A latent false positive rather than a
-    // hole — it fired in the safe direction — but the machinery was already
-    // here and, measured over every scanned file, no verdict changes.
     expect(buildsSfErrorPanel("// p.classList.add('sfdt-console', 'sfdt-error');")).toBe(false);
     expect(buildsSfErrorPanel('/* p.className = `sfdt-console sfdt-error`; */')).toBe(false);
-    // …and the live one one line below it is still caught.
     expect(
       buildsSfErrorPanel(
         "// p.classList.add('sfdt-console', 'sfdt-error');\np.className = 'sfdt-console sfdt-error';",
       ),
     ).toBe(true);
-    // The helper still trips it through its own constant, which is a real
-    // declaration and not a comment.
     expect(buildsSfErrorPanel(readFileSync(path.join(ROOT, 'ui/panels.ts'), 'utf8'))).toBe(true);
   });
 
   it('does not flag the class pair spread across two different elements', () => {
-    // `.sfdt-error` is also the red `.sfdt-pill`. A file with an output console
-    // and a failure chip names both classes and hand-rolls nothing — flagging
-    // it would mean editing correct code to satisfy a check.
     const legitimate = [
       "logPane.className = 'sfdt-console';",
       "pill.className = row.ok ? 'sfdt-pill sfdt-success' : 'sfdt-pill sfdt-error';",
     ].join('\n');
     expect(buildsSfErrorPanel(legitimate)).toBe(false);
-    // …and removing a class is not applying one.
     expect(
       buildsSfErrorPanel("p.classList.add('sfdt-console');\np.classList.remove('sfdt-error');"),
     ).toBe(false);
   });
 
   it('rule 2 detects an error rendered into a bare console pane', () => {
-    // features/apex-anonymous.ts:660 before C-FIX-4: a live Tooling failure as
-    // plain text in a `.sfdt-console`, no error class, no role. Rule 1 cannot
-    // see it — it never applies the classes.
     const bare = [
       "logPane.className = 'sfdt-console';",
       'logPane.textContent = err instanceof Error ? err.message : String(err);',
     ].join('\n');
     expect(rendersErrorIntoConsole(bare)).toEqual(['logPane']);
 
-    // …and the same defect spelled `message`, which is how the three
-    // showError() funnels name it. The first version of this rule omitted
-    // `message` from its alternation and was blind to exactly this, in a
-    // `.sfdt-console` pane, with no error class and no role — reproducing the
-    // omission `error-render-newlines.test.ts` had already documented and
-    // fixed. Every spelling that file accepts is pinned here.
     for (const ident of ['message', 'msg', 'err', 'error', 'errorMsg', 'errors']) {
       const src = ["logPane.className = 'sfdt-console';", `logPane.textContent = ${ident};`].join(
         '\n',
       );
       expect(rendersErrorIntoConsole(src), ident).toEqual(['logPane']);
     }
-    // Case-insensitively, since the source alternation carries /i. (A word
-    // boundary still applies: `errMessage` is one identifier and is NOT `err`,
-    // which is the source guard's behaviour too.)
     expect(
       rendersErrorIntoConsole("p.className = 'sfdt-console';\np.textContent = ErrorMsg;"),
     ).toEqual(['p']);
@@ -665,25 +478,20 @@ describe('only ui/panels.ts builds the Salesforce error panel', () => {
       rendersErrorIntoConsole("p.className = 'sfdt-console';\np.textContent = renderedOutput;"),
     ).toEqual([]);
 
-    // Fixed copy is not an error, however the pane is classed.
     expect(
       rendersErrorIntoConsole(
         "logPane.className = 'sfdt-console';\nlogPane.textContent = 'Loading log…';",
       ),
     ).toEqual([]);
 
-    // The migrated shape.
     expect(
       rendersErrorIntoConsole(
         "logPane.className = 'sfdt-console';\nsetSfError(logPane, err, { doc });",
       ),
     ).toEqual([]);
-    // A status line or a table cell is not a console; showing an error string
-    // inline there is correct and must not be flagged.
     expect(
       rendersErrorIntoConsole("s.className = 'sfdt-muted';\ns.textContent = err.message;"),
     ).toEqual([]);
-    // A COUNT is a number, not a message.
     expect(
       rendersErrorIntoConsole(
         "p.className = 'sfdt-console';\np.textContent = `${r.errors.length} failed`;",
@@ -692,14 +500,6 @@ describe('only ui/panels.ts builds the Salesforce error panel', () => {
   });
 
   it('rule 2 sees an error INTERPOLATED into a template literal', () => {
-    // The round-3 regression, pinned. A `LITERAL_ONLY` suppressor whose
-    // character class excluded quotes but not `$` or `{` classified every one
-    // of these as fixed copy and skipped them, so the #308 defect — a live org
-    // error in a `.sfdt-console` pane, no `.sfdt-error`, no `role="alert"` —
-    // left the suite at 111 files / 2000 tests. Round 2's rule 2, which had no
-    // suppressor, caught it; the fix for a missing alternation entry was paid
-    // for with a wider hole than it closed. Interpolation is the ORDINARY way
-    // to render an error with a lead-in, not an evasion.
     const pane = "preview.className = 'sfdt-console';\n";
     for (const assignment of [
       'preview.textContent = `Could not save: ${err instanceof Error ? err.message : String(err)}`;',
@@ -713,10 +513,6 @@ describe('only ui/panels.ts builds the Salesforce error panel', () => {
   });
 
   it('rule 2 reads the whole expression, not the first line', () => {
-    // Rule 1 has been expression-scoped since it was rewritten; rule 2 was
-    // still `[^;\n]*`, so both shapes Prettier produces from a long assignment
-    // walked through. Both of these are literally what `prettier --write`
-    // emits from an over-long one-liner.
     const pane = "preview.className = 'sfdt-console';\n";
     const wrapped = [
       "preview.textContent =\n  'Could not save the naming pattern for this object type: ' +\n  (err instanceof Error ? err.message : String(err));",
@@ -728,50 +524,30 @@ describe('only ui/panels.ts builds the Salesforce error panel', () => {
   });
 
   it('rule 2 knows an error by its binding, not only by its spelling', () => {
-    // The alternation was a NAME ALLOWLIST, and a name allowlist grows one
-    // reviewer-found spelling at a time: round 2 was missing `message`, round 3
-    // was missing `ex`/`caught`/`reason` — which rule 3 in this same file
-    // accepted — and neither ever had the compounds this codebase writes.
-    // `errorBoundNames()` derives the answer instead: a `catch` clause binds an
-    // error whatever it is called, and so does an assignment that flattens one.
     const pane = "preview.className = 'sfdt-console';\n";
 
-    // A catch binding, whatever it is spelled.
     for (const name of ['e', 'ex', 'caught', 'reason', 'problem', 'thrown', 'oops']) {
       const src = `${pane}try {\n  save();\n} catch (${name}) {\n  preview.textContent = String(${name});\n}`;
       expect(rendersErrorIntoConsole(src), `catch (${name})`).toEqual(['preview']);
     }
 
-    // An intermediate binding whose name is off any plausible list — the
-    // ordinary refactor when the value is needed twice.
     for (const name of ['detail', 'failure', 'text', 'bodyText', 'out']) {
       const src = `${pane}const ${name} = err instanceof Error ? err.message : String(err);\npreview.textContent = ${name};`;
       expect(rendersErrorIntoConsole(src), `const ${name} = …`).toEqual(['preview']);
     }
 
-    // …and its alias, one more hop out.
     expect(
       rendersErrorIntoConsole(
         `${pane}const detail = err.message;\nconst shown = detail;\npreview.textContent = shown;`,
       ),
     ).toEqual(['preview']);
 
-    // A `let` accumulator, which is the natural shape for a lead-in.
     expect(
       rendersErrorIntoConsole(
         `${pane}let out = 'Save failed. ';\nout += err instanceof Error ? err.message : String(err);\npreview.textContent = out;`,
       ),
     ).toEqual(['preview']);
 
-    // Compounds. `\\berr\\b` never matched any of these, so every one was a
-    // hole a longer alternation would have closed one spelling at a time.
-    //
-    // The NUMBERED ones are #327's N3: `wordsOf()` split on case and on
-    // punctuation but not on a digit, so `err2` was one word, was not `err`,
-    // and was off the spelling list entirely — while being the ordinary thing
-    // to write for a second local in a catch sitting next to an outer `err`.
-    // These reach the rule by spelling alone (there is no binding in the
-    // fragment to find them by), which is the path N3 was about.
     for (const name of [
       'errMsg',
       'errMessage',
@@ -788,17 +564,6 @@ describe('only ui/panels.ts builds the Salesforce error panel', () => {
   });
 
   it('rule 2 knows a catch binding in its PROMISE form too', () => {
-    // The binding syntax the structural rewrite missed while claiming to have
-    // replaced spelling with structure. #327 matched `\bcatch\s*\(\s*(\w+)`,
-    // and `\s*` does not match `(` — so the statement form was seen and
-    // `.catch((e) => …)` was not.
-    //
-    // This is not an exotic spelling: Prettier 3 defaults `arrowParens` to
-    // `"always"` and this repo overrides nothing, so the parenthesised form is
-    // the ONLY one `prettier --write` will ever emit for a single parameter,
-    // and the tree already writes it. Every name below is off the spelling
-    // list on purpose — `e`, `reason`, `oops` are reached by the binding or
-    // not at all, so each of these fails the moment the `\(?` comes back out.
     const pane = "preview.className = 'sfdt-console';\n";
     for (const [label, handler] of [
       ['.catch((e) => …)', '.catch((e) => {\n  preview.textContent = String(e);\n})'],
@@ -823,8 +588,6 @@ describe('only ui/panels.ts builds the Salesforce error panel', () => {
   });
 
   it('rule 3 knows a catch binding in its PROMISE form too', () => {
-    // The same gap on the other rule — the binding scan is shared, so the fix
-    // has to land on both or the two disagree again.
     const sink = "import { renderSfError } from '../ui/panels.js';\n";
     for (const src of [
       'void go().catch((oops) => {\n  renderSfError(oops.message, { doc });\n});',
@@ -835,11 +598,6 @@ describe('only ui/panels.ts builds the Salesforce error panel', () => {
   });
 
   it("rules 2 and 3 know a rejected settlement's reason", () => {
-    // #329's NB1, as the review constructed it. `Promise.allSettled` hands the
-    // thrown value back as `.reason` — a property name the language mandates,
-    // which is why no catch clause reaches it and why `reason` being off the
-    // spelling list left it uncovered. Both rules read the same binding scan,
-    // so both had the same hole and both close with it.
     const pane = "sink.className = 'sfdt-console';\n";
     for (const [label, body] of [
       [
@@ -862,7 +620,6 @@ describe('only ui/panels.ts builds the Salesforce error panel', () => {
       expect(rendersErrorIntoConsole(pane + body), label).toEqual(['sink']);
     }
 
-    // Rule 3, same binding.
     const sink = "import { renderSfError } from '../ui/panels.js';\n";
     expect(
       passesStringifiedError(
@@ -870,11 +627,6 @@ describe('only ui/panels.ts builds the Salesforce error panel', () => {
       ),
     ).not.toEqual([]);
 
-    // And the near-miss that made this look closed. `features/org-health-checks.ts`
-    // writes the `instanceof Error ?` form, which has `subject: 'always'`, so
-    // the site was caught on the IDIOM and the scan never had to know what
-    // `reason` meant. The simplification below is an entirely ordinary edit and
-    // it took the whole site dark before this round.
     const simplified =
       `${pane}const [r] = await Promise.allSettled([go()]);\n` +
       "if (r.status === 'rejected') sink.textContent = String(r.reason);";
@@ -886,24 +638,11 @@ describe('only ui/panels.ts builds the Salesforce error panel', () => {
   });
 
   it('a line continuation in the source does not take the rules down', () => {
-    // The round-6 review's blocking finding, pinned where it was measured. A
-    // backslash before a line break is legal ES and legal TS — `tsc --noEmit`
-    // and `eslint` both accept it — and the first version of the mask's
-    // fail-closed refusal turned it into a hard error, because blanking the
-    // string's interior ate the backslash and kept the newline. Review dropped
-    // one three-line legal file into `features/` and the three guard suites
-    // went from 52 passed to 6 failed / 54 passed: a REGRESSION against
-    // `c7547e7`, shipped by the change that was closing a hole.
-    //
-    // A guard that breaks on source a contributor could write tomorrow is worse
-    // than the silence it replaced, so all three rules are held to answering.
     const continued = "const banner = 'Could not reach the org — \\\n  try again.';\n";
     const pane = "preview.className = 'sfdt-console';\n";
     expect(() => buildsSfErrorPanel(continued)).not.toThrow();
     expect(() => rendersErrorIntoConsole(continued)).not.toThrow();
     expect(() => passesStringifiedError(continued)).not.toThrow();
-    // …and they must still SEE, not merely survive: the defect below the
-    // continuation is caught, and the continued string is not read as a value.
     expect(
       rendersErrorIntoConsole(
         `${continued}${pane}try {\n  go();\n} catch (zq) {\n  preview.textContent = String(zq);\n}`,
@@ -913,19 +652,6 @@ describe('only ui/panels.ts builds the Salesforce error panel', () => {
   });
 
   it('a stray backtick in a comment cannot blind rule 2', () => {
-    // B1 of the #327 review, reproduced as the reviewer constructed it. The
-    // masker every rule now scans through read EVERY backtick as a template
-    // delimiter, and its backtick branch — unlike the `'`/`"` branch two lines
-    // above it — was not newline-bounded. A backtick that opens no template
-    // (in a comment, in a regex character class) therefore started a mask that
-    // ran to the next backtick in the file, or to EOF, blinding rules 2 and 3
-    // and the newlines guard over an arbitrary span with nothing failing.
-    //
-    // It shipped to `develop` in #327 and it is a regression against `4ae470d`,
-    // which caught every one of these because rule 2 still matched raw source.
-    // Each case below is the canonical #308 defect — a `.sfdt-console` pane
-    // with no `.sfdt-error` and no `role="alert"`, handed a caught error — with
-    // one unbalanced backtick somewhere above it.
     const defect = 'responsePane.textContent = err instanceof Error ? err.message : String(err);';
     const pane = "responsePane.className = 'sfdt-console';\n";
     const blinders: [string, string][] = [
@@ -943,20 +669,16 @@ describe('only ui/panels.ts builds the Salesforce error panel', () => {
         'responsePane',
       ]);
     }
-    // …and the control: the same defect with nothing above it. If this ever
-    // fails, the cases above are passing for the wrong reason.
     expect(rendersErrorIntoConsole(pane + defect)).toEqual(['responsePane']);
   });
 
   it('rule 2 still declines the shapes that are not errors', () => {
-    // The other side of the widening. Each of these is correct code, and a
-    // guard that flagged it would mean editing correct code to satisfy a check.
     const pane = "p.className = 'sfdt-console';\n";
     for (const assignment of [
-      "p.textContent = 'Loading log…';", // fixed copy
-      'p.textContent = `Run finished in ${elapsed}ms`;', // a duration
-      'p.textContent = `${r.errors.length} failed`;', // a COUNT, not a message
-      'p.textContent = renderedOutput;', // not an error name
+      "p.textContent = 'Loading log…';",
+      'p.textContent = `Run finished in ${elapsed}ms`;',
+      'p.textContent = `${r.errors.length} failed`;',
+      'p.textContent = renderedOutput;',
       'p.textContent = `... and ${rows.length - 1000} more rows (errors will still download) ...`;',
       'const parentJobId = String(jobId);\np.textContent = `Run id ${parentJobId}`;',
     ]) {
@@ -965,11 +687,6 @@ describe('only ui/panels.ts builds the Salesforce error panel', () => {
   });
 
   it('rule 2 and rule 3 agree about what an error is called', () => {
-    // The disagreement was the generator. Rule 3's `ERRORISH` accepted
-    // `ex`/`caught`/`reason`; rule 2's alternation did not, so the same catch
-    // variable was an error to one rule and not to the other in the SAME file.
-    // Both now consult `./error-source-scan.ts`, and this is the assertion that
-    // keeps them from drifting apart again.
     const sink = "import { renderSfError } from '../ui/panels.js';\n";
     const pane = "p.className = 'sfdt-console';\n";
     for (const name of ['err', 'error', 'ex', 'caught', 'reason', 'problem', 'thrown', 'e']) {
@@ -985,9 +702,6 @@ describe('only ui/panels.ts builds the Salesforce error panel', () => {
   });
 
   it('the two-hop in-file funnel is open, and that is a decision', () => {
-    // Closing it needs parameter-level dataflow: the value is bound at the CALL
-    // site, which neither the catch scan nor the binding scan can follow. Named
-    // here so round 5 finds a documented boundary rather than a surprise.
     const pane = "preview.className = 'sfdt-console';\n";
     expect(
       rendersErrorIntoConsole(
@@ -997,41 +711,22 @@ describe('only ui/panels.ts builds the Salesforce error panel', () => {
   });
 
   it('the for-of binding is CLOSED, and the contrast case still holds', () => {
-    // Found by the round-6 review, closed here. `errorBoundNames()`'s
-    // declaration scan is `(const|let|var) NAME … =` — it requires an `=`, and a
-    // for-of head has none, so the name a `for (const X of …)` bound was not a
-    // binding this scanner had ever seen and all three rules went quiet on it.
-    // 265 heads in the tree made it the largest named gap by an order of
-    // magnitude. See `FOR_OF_BINDING` in `./error-source-scan.ts`.
     const pane = "preview.className = 'sfdt-console';\n";
     expect(
       rendersErrorIntoConsole(
         `${pane}try {\n  go();\n} catch (zq) {\n  for (const zline of String(zq).split('\\n')) {\n    preview.textContent = zline;\n  }\n}`,
       ),
     ).toEqual(['preview']);
-    // The CONTRAST case, kept from the version of this test that pinned the gap
-    // open: the same value one line later, through a binding the scan already
-    // followed. It was the proof that the gap was the head and nothing else, and
-    // it is now the proof that closing the head did not close it by widening
-    // something else into everything.
     expect(
       rendersErrorIntoConsole(
         `${pane}try {\n  go();\n} catch (zq) {\n  const zline = String(zq);\n  preview.textContent = zline;\n}`,
       ),
     ).toEqual(['preview']);
-    // The second tier: an iterable that CARRIES errors rather than flattening
-    // one. This is the `Promise.any` / AggregateError probe the round-6 review
-    // recorded as unconfirmed and its re-review identified as this same finding
-    // — it missed only because it was routed through a for-of head.
     expect(
       rendersErrorIntoConsole(
         `${pane}try {\n  go();\n} catch (zqAgg) {\n  for (const zsub of zqAgg.errors) {\n    preview.textContent = zsub.detail;\n  }\n}`,
       ),
     ).toEqual(['preview']);
-    // …and rule 3 keeps the distinction that makes the two tiers worth having.
-    // A flattened element reaching the shared renderer is the violation; the
-    // raw sub-error reaching it is the CORRECT call, and flagging that would
-    // mean editing correct code to satisfy a check.
     const sink = "import { renderSfError } from '../ui/panels.js';\n";
     expect(
       passesStringifiedError(
@@ -1043,8 +738,6 @@ describe('only ui/panels.ts builds the Salesforce error panel', () => {
         `${sink}try {\n  go();\n} catch (zqAgg) {\n  for (const zsub of zqAgg.errors) {\n    renderSfError(zsub, { doc });\n  }\n}`,
       ),
     ).toEqual([]);
-    // The head is not a spelling. A for-of over an ordinary collection binds
-    // nothing, which is what the other 265 heads in the tree are.
     expect(
       rendersErrorIntoConsole(
         `${pane}for (const zrow of zqRows) {\n  preview.textContent = zrow;\n}`,
@@ -1053,16 +746,6 @@ describe('only ui/panels.ts builds the Salesforce error panel', () => {
   });
 
   it('a for-of head over an error is caught in EVERY file in the tree', () => {
-    // The tree-wide half, and the reason it is here rather than in the PR body.
-    // Measured over the 125 scanned files, the widening adds nothing: the same
-    // 11 distinct binding names, the same per-file lists, `[]` for each of
-    // rules 1-3 and the same 12 `carriesAnError` sites. That is a fact about
-    // today's tree, and round 6 shipped a regression precisely by stating such a
-    // fact as a property. So the property is asserted instead, host by host:
-    // splice the defect into every real file and it must be CAUGHT there, and
-    // splice the decline into every real file and it must be DECLINED there —
-    // with each host's own verdict unchanged either way, so a splice cannot pass
-    // by perturbing the file it landed in.
     const DEFECT = [
       "const zqPane = doc.createElement('div');",
       "zqPane.className = 'sfdt-console';",
@@ -1102,9 +785,6 @@ describe('only ui/panels.ts builds the Salesforce error panel', () => {
   }, 60_000);
 
   it('every migrated surface reaches the helper by import', () => {
-    // The negative rules above are satisfiable by rendering no error at all.
-    // This is the positive half: the surfaces that DO show an org error must be
-    // importing the shared builder.
     for (const rel of [
       'features/soql-runner.ts',
       'features/soap-explore.ts',
@@ -1117,13 +797,11 @@ describe('only ui/panels.ts builds the Salesforce error panel', () => {
       'features/ai-assistant.ts',
       'features/field-impact.ts',
       'features/flow-quality.ts',
-      'features/flow-trigger-explorer-enhancer.ts',
+      'features/trigger-conflicts.ts',
       'features/bridge-tools.ts',
       'features/code-coverage.ts',
       'features/org-limits.ts',
       'features/schema-browser.ts',
-      // Added in C-FIX-4 round 4: the Platform-Event limits pane rendered a
-      // caught failure as bare text in a hand-styled div.
       'features/event-monitor.ts',
     ]) {
       const source = readFileSync(path.join(ROOT, rel), 'utf8');
@@ -1134,14 +812,6 @@ describe('only ui/panels.ts builds the Salesforce error panel', () => {
   });
 
   it('every exclusion would actually fail without it', () => {
-    // The property that separates a principle-#12 exclusion from a hole: the
-    // file must TRIP A RULE. An entry that trips nothing buys no exemption and
-    // costs a file's worth of coverage, permanently and invisibly.
-    //
-    // The earlier version of this test asserted only that the file still NAMED
-    // the two classes, which a stylesheet does by definition — so it happily
-    // vouched for `lib/ui-styles.ts`, which trips nothing. Checking the property
-    // the exclusion actually claims closes the whole class, not that instance.
     for (const entry of DEFINING_ARTIFACTS) {
       const source = readFileSync(path.join(ROOT, entry.file), 'utf8');
       const trips = [
@@ -1159,17 +829,10 @@ describe('only ui/panels.ts builds the Salesforce error panel', () => {
   });
 
   it('the helper trips rule 1 through its own constant', () => {
-    // Names the specific rule `ui/panels.ts` trips, so the generic proof above
-    // cannot start passing for the wrong reason. Also pins the const-resolution
-    // path: panels.ts applies the pair through `SF_ERROR_CLASSES` and never as
-    // two literals, so a guard that did not resolve constants would read the
-    // one legitimate implementation as clean.
     expect(buildsSfErrorPanel(readFileSync(path.join(ROOT, 'ui/panels.ts'), 'utf8'))).toBe(true);
   });
 
   it('the stylesheet is scanned like everything else', () => {
-    // It was excluded for two rounds on the strength of naming the classes. It
-    // declares them in CSS, which no rule reads, so it never needed exempting.
     const rel = 'lib/ui-styles.ts';
     expect(DEFINING_ARTIFACTS.map((a) => a.file)).not.toContain(rel);
     expect(scannedSources().map((s) => s.rel)).toContain(rel);
@@ -1177,9 +840,6 @@ describe('only ui/panels.ts builds the Salesforce error panel', () => {
 });
 
 describe('the rendered parts are styled by the shared sheet', () => {
-  // The helper emits `<span>`s, which are inline by default. Without the block
-  // rule the org's text and the guidance sit on one line — the exact defect,
-  // reintroduced from the other end.
   it('both parts are laid out as blocks', () => {
     for (const cls of ['sfdt-sf-error-text', 'sfdt-sf-error-note']) {
       const rule = new RegExp(`\\.${cls}\\s*\\{([^}]*)\\}`).exec(SFDT_COMPONENT_CSS);
@@ -1189,21 +849,21 @@ describe('the rendered parts are styled by the shared sheet', () => {
   });
 
   it('the org text keeps the newlines it arrived with', () => {
-    // Not about the boundary BETWEEN the parts — the block rule above handles
-    // that, and an earlier version of this assertion tested only that boundary,
-    // which under block layout it could never fail. This is about newlines
-    // INSIDE the org's own message: an Apex compile error and a stack trace are
-    // multi-line within a single record and render in ONE node, so that node
-    // still needs the white-space rule.
     const rule = /\.sfdt-sf-error-text\s*\{([^}]*)\}/.exec(SFDT_COMPONENT_CSS)![1]!;
     expect(rule).toMatch(/white-space:\s*pre-wrap/);
   });
 
   it('the note is body text, not more error text', () => {
-    // Our advice in the same alarm colour as the org's message reads as more of
-    // the failure. Both are theme tokens, so this is right in light and dark.
     const rule = /\.sfdt-sf-error-note\s*\{([^}]*)\}/.exec(SFDT_COMPONENT_CSS)![1]!;
     expect(rule).toContain('var(--sfdt-color-text)');
     expect(rule).not.toContain('#');
+  });
+});
+
+describe('rule 2 and string literals', () => {
+  it('ignores an assignment written inside a string literal', () => {
+    const pane = "pane.className = 'sfdt-console';\n";
+    expect(rendersErrorIntoConsole(`${pane}const help = "pane.textContent = err.message";`)).toEqual([]);
+    expect(rendersErrorIntoConsole(`${pane}pane.textContent = err.message;`)).toEqual(['pane']);
   });
 });

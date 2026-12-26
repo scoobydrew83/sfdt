@@ -22,7 +22,6 @@ describe('extension/features/missing-description-flags', () => {
       expect(names).toContain('D1');
       expect(names).toContain('V1');
       expect(names).not.toContain('V2');
-      // The flow-level entry is appended last.
       expect(missing.find((m) => m.isFlow)).toBeDefined();
     });
 
@@ -106,7 +105,6 @@ describe('missing-description-flags teardown', () => {
   });
 
   it('removes flag badges and stops the observer on teardown', async () => {
-    // Inject a card with a matching element so flagCanvas can place a badge.
     const card = document.createElement('div');
     card.className = 'element-card';
     const span = document.createElement('span');
@@ -124,7 +122,6 @@ describe('missing-description-flags teardown', () => {
     expect(document.querySelector('.sfdt-desc-flag')).not.toBeNull();
 
     const feature = createMissingDescriptionFlagsFeature();
-    // Teardown should clean up regardless of whether init ran.
     await feature.teardown?.();
     expect(document.querySelector('.sfdt-desc-flag')).toBeNull();
   });
@@ -161,7 +158,6 @@ describe('missing-description-flags fetch-failure surfacing', () => {
     expect(firstToasts[0]!.textContent).toContain('Missing-description check failed');
     expect(firstToasts[0]!.textContent).toContain('403 Forbidden');
 
-    // Simulate an SPA route re-init: still exactly one toast in total.
     await feature.init?.();
     expect(document.querySelectorAll('.sfdt-toast')).toHaveLength(1);
 

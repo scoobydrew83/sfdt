@@ -3,6 +3,7 @@ import fs from 'fs-extra';
 import { execa } from 'execa';
 import { rawQuery, safeParse } from './org-query.js';
 import { defaultApiVersion } from './api-version-default.js';
+import { tryFetchRecordCounts, sizeHint, LARGE_OBJECT_ROWS } from './record-counts.js';
 
 /**
  * SOQL/SOSL toolkit runner — schema search/describe, relationship discovery,
@@ -100,7 +101,7 @@ export function applyLimit(query, limit) {
   if (existing == null) {
     const offsetMatch = text.match(TRAILING_OFFSET_RE);
     if (offsetMatch) {
-      // SOQL syntax order is `LIMIT n OFFSET m` — inject before the OFFSET.
+      // GUARD(test: test/lib/soql-runner.test.js::inserts LIMIT before a trailing OFFSET): SOQL wants LIMIT before OFFSET
       const head = text.slice(0, offsetMatch.index).trimEnd();
       return { query: `${head} LIMIT ${limit} ${offsetMatch[0].trim()}`, effectiveLimit: limit, action: 'appended' };
     }
@@ -157,7 +158,7 @@ export function validateLocal(query) {
 
 function balance(text, open, close) {
   let depth = 0;
-  // Ignore parens inside single-quoted string literals.
+  // GUARD(test: test/lib/soql-runner.test.js::a bracket inside a string is not counted as unbalanced): a bracket inside a string is text
   let inString = false;
   for (const ch of text) {
     if (ch === "'") inString = !inString;
@@ -207,8 +208,7 @@ export async function validateQuery(config, soql, { org, tooling = false, localO
     return { ...result, mode: 'org', valid: true };
   } catch (err) {
     const message = oneLine(err.message);
-    // An unreachable/unauthenticated org is a degraded validation, not an
-    // invalid query — never fabricate a verdict the org didn't give.
+    // GUARD(test: test/lib/soql-runner.test.js::when the org is unreachable): an org that cannot be reached says nothing about the query
     if (isOrgUnavailable(message)) {
       result.warnings = [...result.warnings, `Org "${orgAlias}" not reachable (${message}) — local checks only.`];
       return result;
@@ -234,9 +234,13 @@ function isOrgUnavailable(message) {
  * @param {string} [options.org]
  * @param {string} [options.category] - all | custom | standard (default all).
  * @param {number|string} [options.limit] - Max matches returned (default 100).
+ * @param {boolean} [options.recordCount] - Also attach approximate record counts
+ *   (`recordCounts`, `largeObjects`) from `sf org list sobject record-counts`;
+ *   best effort, one extra call; when they cannot be read, `recordCountWarning`
+ *   says why instead. The `sfdt soql search` command sets it.
  * @returns {Promise<{ org: string, term: string|null, category: string, totalScanned: number, totalMatched: number, truncated: boolean, matches: string[] }>}
  */
-export async function searchSObjects(config, term, { org, category = 'all', limit } = {}) {
+export async function searchSObjects(config, term, { org, category = 'all', limit, recordCount = false } = {}) {
   const orgAlias = resolveOrg(config, { org });
   if (!['all', 'custom', 'standard'].includes(category)) {
     throw new Error(`--category must be one of: all, custom, standard (got: ${category})`);
@@ -249,15 +253,27 @@ export async function searchSObjects(config, term, { org, category = 'all', limi
   const names = (parsed?.result ?? []).filter((n) => typeof n === 'string');
   const needle = String(term ?? '').toLowerCase();
   const matched = needle ? names.filter((n) => n.toLowerCase().includes(needle)) : names;
-  return {
+  const matches = matched.slice(0, cap);
+  const out = {
     org: orgAlias,
     term: term ?? null,
     category,
     totalScanned: names.length,
     totalMatched: matched.length,
     truncated: matched.length > cap,
-    matches: matched.slice(0, cap),
+    matches,
   };
+  if (recordCount && matches.length) {
+    const { counts, reason } = await tryFetchRecordCounts(orgAlias);
+    if (counts) {
+      out.recordCounts = Object.fromEntries(matches.filter((n) => n in counts).map((n) => [n, counts[n]]));
+      out.largeObjects = matches.filter((n) => counts[n] > LARGE_OBJECT_ROWS);
+    } else {
+      // GUARD(test: test/lib/soql-runner.test.js::G12: search says when record counts could not be read, instead of an empty): a missing list would read as no counts
+      out.recordCountWarning = `Record counts could not be read: ${reason}`;
+    }
+  }
+  return out;
 }
 
 /**
@@ -268,8 +284,14 @@ export async function searchSObjects(config, term, { org, category = 'all', limi
  * @param {string} [options.org]
  * @param {boolean} [options.tooling] - Describe a Tooling API object.
  * @param {string} [options.filter] - Case-insensitive substring filter on field API name/label.
+ * @param {boolean} [options.recordCount] - Also attach the approximate record
+ *   count (`recordCount`) and a large-object `sizeHint`; best effort, one extra
+ *   call; when it cannot be read, `recordCountWarning` says why, and when the
+ *   object is missing from the answer, `recordCount` stays null and
+ *   `recordCountNote` says what that means. The `sfdt soql describe` command
+ *   sets it; internal callers don't.
  */
-export async function describeSObject(config, name, { org, tooling = false, filter } = {}) {
+export async function describeSObject(config, name, { org, tooling = false, filter, recordCount = false } = {}) {
   const orgAlias = resolveOrg(config, { org });
   if (!name) throw new Error('Provide an sObject API name, e.g. `sfdt soql describe Account`.');
   const args = ['sobject', 'describe', '--sobject', name, '--target-org', orgAlias, '--json'];
@@ -293,14 +315,27 @@ export async function describeSObject(config, name, { org, tooling = false, filt
       length: f.length ?? null,
       nillable: !!f.nillable,
       custom: !!f.custom,
-      // `unique` backs the field-usage removal predicate: a unique field may be
-      // an external key, so it is never a removal candidate even when empty and
-      // unreferenced.
+      // GUARD(test: test/lib/soql-runner.test.js::marks a unique field, which the removal check never offers for removal): a unique field can be an external key and is never offered for removal
       unique: !!f.unique,
       picklistValues: (f.picklistValues ?? []).filter((p) => p.active).map((p) => p.value),
       referenceTo: f.referenceTo ?? [],
       relationshipName: f.relationshipName ?? null,
     }));
+
+  const size = {};
+  if (recordCount && !tooling) {
+    const { counts, reason } = await tryFetchRecordCounts(orgAlias, { sobjects: [d.name] });
+    size.recordCount = counts?.[d.name] ?? null;
+    size.sizeHint = sizeHint(size.recordCount);
+    if (!counts) {
+      size.recordCountWarning = `Record count could not be read: ${reason}`;
+    } else if (size.recordCount == null) {
+      // GUARD(test: test/lib/soql-runner.test.js::G12: describe of an object missing from the record counts keeps recordCount): an absent count is not zero
+      size.recordCountNote =
+        `${d.name} is not in the org's record counts: it has no records counted yet ` +
+        '(the counts are approximate and lag), or it is an object the org does not count';
+    }
+  }
 
   return {
     org: orgAlias,
@@ -319,6 +354,7 @@ export async function describeSObject(config, name, { org, tooling = false, filt
         relationshipName: r.relationshipName,
         field: r.field,
       })),
+    ...size,
   };
 }
 
@@ -364,8 +400,7 @@ export async function explainQuery(config, soql, { org, apiVersion } = {}) {
   const orgAlias = resolveOrg(config, { org });
   const version = normalizeApiVersion(apiVersion ?? config?.sourceApiVersion) ?? DEFAULT_PLAN_API_VERSION;
   const url = `/services/data/v${version}/query/?explain=${encodeURIComponent(soql)}`;
-  // sf colorizes `api request rest` output even without a TTY — force color off
-  // so the JSON parses (same caveat as org-release.js).
+  // GUARD(test: test/lib/soql-runner.test.js::calls the REST explain endpoint with the encoded query): sf colors this output without a terminal, which breaks the JSON
   const parsed = await runSf(['api', 'request', 'rest', url, '--target-org', orgAlias], {
     env: { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0' },
     rawStdout: true,
@@ -465,7 +500,6 @@ export function stripAttributes(record) {
   for (const [key, value] of Object.entries(record)) {
     if (key === 'attributes') continue;
     if (value != null && typeof value === 'object' && Array.isArray(value.records)) {
-      // Nested subquery result: keep the records array, drop paging metadata.
       out[key] = value.records.map(stripAttributes);
     } else if (value != null && typeof value === 'object' && !Array.isArray(value)) {
       out[key] = stripAttributes(value);

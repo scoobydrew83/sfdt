@@ -21,20 +21,27 @@ const versionList = (...vs) =>
 
 describe('expectedGaApiVersion', () => {
   it('follows the three-release cadence anchored at Spring 23 = v57', () => {
-    expect(expectedGaApiVersion(new Date('2023-03-01T00:00:00Z'))).toBe(57); // Spring '23
-    expect(expectedGaApiVersion(new Date('2023-07-01T00:00:00Z'))).toBe(58); // Summer '23
-    expect(expectedGaApiVersion(new Date('2023-11-01T00:00:00Z'))).toBe(59); // Winter '24
-    expect(expectedGaApiVersion(new Date('2024-01-15T00:00:00Z'))).toBe(59); // Jan: prior Winter
-    expect(expectedGaApiVersion(new Date('2026-07-01T00:00:00Z'))).toBe(67); // Summer '26
+    expect(expectedGaApiVersion(new Date('2023-03-01T00:00:00Z'))).toBe(57);
+    expect(expectedGaApiVersion(new Date('2023-07-01T00:00:00Z'))).toBe(58);
+    expect(expectedGaApiVersion(new Date('2023-11-01T00:00:00Z'))).toBe(59);
+    expect(expectedGaApiVersion(new Date('2024-01-15T00:00:00Z'))).toBe(59);
+    expect(expectedGaApiVersion(new Date('2026-07-01T00:00:00Z'))).toBe(67);
   });
 });
 
 describe('detectOrgRelease', () => {
-  it('returns the newest version entry and flags a preview instance', async () => {
+  it('U119: without the org\'s kind, an org ahead of the calendar is not called a preview', async () => {
     const ga = expectedGaApiVersion();
-    execa.mockResolvedValueOnce(versionList(ga - 1, ga + 1)); // ahead of GA -> preview
+    execa.mockResolvedValueOnce(versionList(ga - 1, ga + 1));
     const r = await detectOrgRelease('dev');
-    expect(r).toMatchObject({ apiVersion: ga + 1, preview: true });
+    expect(r).toMatchObject({ apiVersion: ga + 1, preview: false, aheadOfCalendar: true });
+  });
+
+  it('U119: with a sandbox kind, an org ahead of the calendar is a preview', async () => {
+    const ga = expectedGaApiVersion();
+    execa.mockResolvedValueOnce(versionList(ga + 1));
+    const r = await detectOrgRelease('dev', { org: { isSandbox: true } });
+    expect(r).toMatchObject({ preview: true, aheadOfCalendar: true });
   });
 
   it('is not preview when the max version matches GA', async () => {
@@ -67,8 +74,8 @@ describe('compareOrgReleases', () => {
   it('differ=true when the two orgs report different API versions', async () => {
     const ga = expectedGaApiVersion();
     execa
-      .mockResolvedValueOnce(versionList(ga))       // source: GA
-      .mockResolvedValueOnce(versionList(ga + 1));  // target: preview
+      .mockResolvedValueOnce(versionList(ga))
+      .mockResolvedValueOnce(versionList(ga + 1));
     const cmp = await compareOrgReleases('src', 'tgt');
     expect(cmp.differ).toBe(true);
     expect(cmp.source.apiVersion).toBe(ga);
@@ -103,5 +110,24 @@ describe('releaseMismatchWarning', () => {
     expect(msg).toContain('sandbox');
     expect(msg).toContain("Summer '26");
     expect(msg).toContain("Winter '27");
+  });
+});
+
+describe('U119: compare and retrofit release check', () => {
+  it('U119: compareOrgReleases never calls an org of unknown kind a preview', async () => {
+    const ga = expectedGaApiVersion();
+    execa.mockResolvedValueOnce(versionList(ga + 1)).mockResolvedValueOnce(versionList(ga));
+    const cmp = await compareOrgReleases('prod', 'uat');
+    expect(cmp.source).toMatchObject({ preview: false, aheadOfCalendar: true });
+    expect(cmp.target).toMatchObject({ preview: false, aheadOfCalendar: false });
+  });
+});
+
+describe('the environment of sf api request rest', () => {
+  it('turns color off, which sf uses here even without a terminal', async () => {
+    execa.mockResolvedValueOnce(versionList(67));
+    await detectOrgRelease('dev');
+    const [, , options] = execa.mock.calls[0];
+    expect(options.env).toMatchObject({ NO_COLOR: '1', FORCE_COLOR: '0' });
   });
 });

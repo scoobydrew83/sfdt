@@ -1,0 +1,803 @@
+[
+  {
+    "id": "data:query",
+    "pluginName": "@salesforce/plugin-data",
+    "flags": {
+      "all-rows": {
+        "type": "boolean"
+      },
+      "api-version": {
+        "type": "option",
+        "aliases": [
+          "apiversion"
+        ]
+      },
+      "file": {
+        "type": "option",
+        "char": "f",
+        "aliases": [
+          "soqlqueryfile"
+        ]
+      },
+      "flags-dir": {
+        "type": "option"
+      },
+      "json": {
+        "type": "boolean"
+      },
+      "loglevel": {
+        "type": "option"
+      },
+      "output-file": {
+        "type": "option"
+      },
+      "perflog": {
+        "type": "boolean"
+      },
+      "query": {
+        "type": "option",
+        "char": "q"
+      },
+      "result-format": {
+        "type": "option",
+        "char": "r",
+        "aliases": [
+          "resultformat"
+        ]
+      },
+      "target-org": {
+        "type": "option",
+        "char": "o",
+        "required": true,
+        "aliases": [
+          "targetusername",
+          "u"
+        ],
+        "summary": "Username or alias of the target org. Not required if the `target-org` configuration variable is already set."
+      },
+      "use-tooling-api": {
+        "type": "boolean",
+        "char": "t",
+        "aliases": [
+          "usetoolingapi"
+        ]
+      }
+    }
+  },
+  {
+    "id": "data:update:record",
+    "pluginName": "@salesforce/plugin-data",
+    "flags": {
+      "api-version": {
+        "type": "option",
+        "aliases": [
+          "apiversion"
+        ]
+      },
+      "flags-dir": {
+        "type": "option"
+      },
+      "json": {
+        "type": "boolean"
+      },
+      "loglevel": {
+        "type": "option"
+      },
+      "perflog": {
+        "type": "boolean"
+      },
+      "record-id": {
+        "type": "option",
+        "char": "i",
+        "aliases": [
+          "sobjectid"
+        ]
+      },
+      "skip-assignment-rules": {
+        "type": "boolean"
+      },
+      "sobject": {
+        "type": "option",
+        "char": "s",
+        "required": true,
+        "aliases": [
+          "sobjecttype"
+        ]
+      },
+      "target-org": {
+        "type": "option",
+        "char": "o",
+        "required": true,
+        "aliases": [
+          "targetusername",
+          "u"
+        ],
+        "summary": "Username or alias of the target org. Not required if the `target-org` configuration variable is already set."
+      },
+      "use-tooling-api": {
+        "type": "boolean",
+        "char": "t",
+        "aliases": [
+          "usetoolingapi"
+        ]
+      },
+      "values": {
+        "type": "option",
+        "char": "v",
+        "required": true
+      },
+      "where": {
+        "type": "option",
+        "char": "w"
+      }
+    }
+  },
+  {
+    "id": "org:display",
+    "pluginName": "@salesforce/plugin-org",
+    "flags": {
+      "api-version": {
+        "type": "option",
+        "aliases": [
+          "apiversion"
+        ]
+      },
+      "flags-dir": {
+        "type": "option"
+      },
+      "json": {
+        "type": "boolean"
+      },
+      "loglevel": {
+        "type": "option"
+      },
+      "target-org": {
+        "type": "option",
+        "char": "o",
+        "required": true,
+        "aliases": [
+          "targetusername",
+          "u"
+        ],
+        "summary": "Username or alias of the target org. Not required if the `target-org` configuration variable is already set."
+      },
+      "verbose": {
+        "type": "boolean"
+      }
+    }
+  },
+  {
+    "id": "org:list",
+    "pluginName": "@salesforce/plugin-org",
+    "flags": {
+      "all": {
+        "type": "boolean"
+      },
+      "clean": {
+        "type": "boolean"
+      },
+      "flags-dir": {
+        "type": "option"
+      },
+      "json": {
+        "type": "boolean"
+      },
+      "loglevel": {
+        "type": "option"
+      },
+      "no-prompt": {
+        "type": "boolean",
+        "char": "p",
+        "aliases": [
+          "noprompt"
+        ]
+      },
+      "skip-connection-status": {
+        "type": "boolean",
+        "aliases": [
+          "skipconnectionstatus"
+        ]
+      },
+      "verbose": {
+        "type": "boolean"
+      }
+    }
+  },
+  {
+    "id": "org:list:metadata",
+    "pluginName": "@salesforce/plugin-org",
+    "flags": {
+      "api-version": {
+        "type": "option",
+        "aliases": [
+          "apiversion",
+          "a"
+        ]
+      },
+      "flags-dir": {
+        "type": "option"
+      },
+      "folder": {
+        "type": "option"
+      },
+      "json": {
+        "type": "boolean"
+      },
+      "loglevel": {
+        "type": "option"
+      },
+      "metadata-type": {
+        "type": "option",
+        "char": "m",
+        "required": true,
+        "aliases": [
+          "metadatatype"
+        ]
+      },
+      "output-file": {
+        "type": "option",
+        "char": "f",
+        "aliases": [
+          "resultfile"
+        ]
+      },
+      "target-org": {
+        "type": "option",
+        "char": "o",
+        "required": true,
+        "aliases": [
+          "targetusername",
+          "u"
+        ],
+        "summary": "Username or alias of the target org. Not required if the `target-org` configuration variable is already set."
+      }
+    }
+  },
+  {
+    "id": "org:list:metadata-types",
+    "pluginName": "@salesforce/plugin-org",
+    "flags": {
+      "api-version": {
+        "type": "option",
+        "aliases": [
+          "apiversion",
+          "a"
+        ]
+      },
+      "filter-known": {
+        "type": "boolean",
+        "char": "k",
+        "aliases": [
+          "filterknown"
+        ]
+      },
+      "flags-dir": {
+        "type": "option"
+      },
+      "json": {
+        "type": "boolean"
+      },
+      "loglevel": {
+        "type": "option"
+      },
+      "output-file": {
+        "type": "option",
+        "char": "f",
+        "aliases": [
+          "resultfile"
+        ]
+      },
+      "target-org": {
+        "type": "option",
+        "char": "o",
+        "required": true,
+        "aliases": [
+          "targetusername",
+          "u"
+        ],
+        "summary": "Username or alias of the target org. Not required if the `target-org` configuration variable is already set."
+      }
+    }
+  },
+  {
+    "id": "project:deploy:quick",
+    "pluginName": "@salesforce/plugin-deploy-retrieve",
+    "flags": {
+      "api-version": {
+        "type": "option",
+        "char": "a"
+      },
+      "async": {
+        "type": "boolean",
+        "exclusive": [
+          "wait"
+        ]
+      },
+      "concise": {
+        "type": "boolean",
+        "exclusive": [
+          "verbose"
+        ]
+      },
+      "flags-dir": {
+        "type": "option"
+      },
+      "job-id": {
+        "type": "option",
+        "char": "i"
+      },
+      "json": {
+        "type": "boolean"
+      },
+      "target-org": {
+        "type": "option",
+        "char": "o",
+        "summary": "Username or alias of the target org."
+      },
+      "use-most-recent": {
+        "type": "boolean",
+        "char": "r"
+      },
+      "verbose": {
+        "type": "boolean",
+        "exclusive": [
+          "concise"
+        ]
+      },
+      "wait": {
+        "type": "option",
+        "char": "w",
+        "exclusive": [
+          "async"
+        ]
+      }
+    }
+  },
+  {
+    "id": "project:deploy:report",
+    "pluginName": "@salesforce/plugin-deploy-retrieve",
+    "flags": {
+      "coverage-formatters": {
+        "type": "option",
+        "multiple": true
+      },
+      "flags-dir": {
+        "type": "option"
+      },
+      "job-id": {
+        "type": "option",
+        "char": "i"
+      },
+      "json": {
+        "type": "boolean"
+      },
+      "junit": {
+        "type": "boolean"
+      },
+      "results-dir": {
+        "type": "option"
+      },
+      "target-org": {
+        "type": "option",
+        "char": "o",
+        "summary": "Username or alias of the target org."
+      },
+      "use-most-recent": {
+        "type": "boolean",
+        "char": "r"
+      },
+      "wait": {
+        "type": "option",
+        "char": "w"
+      }
+    }
+  },
+  {
+    "id": "project:deploy:start",
+    "pluginName": "@salesforce/plugin-deploy-retrieve",
+    "flags": {
+      "api-version": {
+        "type": "option",
+        "char": "a"
+      },
+      "async": {
+        "type": "boolean",
+        "exclusive": [
+          "wait"
+        ]
+      },
+      "concise": {
+        "type": "boolean",
+        "exclusive": [
+          "verbose"
+        ]
+      },
+      "coverage-formatters": {
+        "type": "option",
+        "multiple": true
+      },
+      "dry-run": {
+        "type": "boolean"
+      },
+      "flags-dir": {
+        "type": "option"
+      },
+      "ignore-conflicts": {
+        "type": "boolean",
+        "char": "c"
+      },
+      "ignore-errors": {
+        "type": "boolean",
+        "char": "r"
+      },
+      "ignore-warnings": {
+        "type": "boolean",
+        "char": "g"
+      },
+      "json": {
+        "type": "boolean"
+      },
+      "junit": {
+        "type": "boolean"
+      },
+      "manifest": {
+        "type": "option",
+        "char": "x",
+        "exclusive": [
+          "source-dir",
+          "metadata",
+          "metadata-dir"
+        ]
+      },
+      "metadata": {
+        "type": "option",
+        "char": "m",
+        "multiple": true,
+        "exclusive": [
+          "manifest",
+          "source-dir",
+          "metadata-dir"
+        ]
+      },
+      "metadata-dir": {
+        "type": "option",
+        "exclusive": [
+          "manifest",
+          "source-dir",
+          "metadata"
+        ]
+      },
+      "post-destructive-changes": {
+        "type": "option"
+      },
+      "pre-destructive-changes": {
+        "type": "option"
+      },
+      "purge-on-delete": {
+        "type": "boolean"
+      },
+      "results-dir": {
+        "type": "option"
+      },
+      "single-package": {
+        "type": "boolean"
+      },
+      "source-dir": {
+        "type": "option",
+        "char": "d",
+        "multiple": true,
+        "exclusive": [
+          "manifest",
+          "metadata",
+          "metadata-dir"
+        ]
+      },
+      "target-org": {
+        "type": "option",
+        "char": "o",
+        "required": true,
+        "summary": "Username or alias of the target org. Not required if the `target-org` configuration variable is already set."
+      },
+      "test-level": {
+        "type": "option",
+        "char": "l"
+      },
+      "tests": {
+        "type": "option",
+        "char": "t",
+        "multiple": true
+      },
+      "verbose": {
+        "type": "boolean",
+        "exclusive": [
+          "concise"
+        ]
+      },
+      "wait": {
+        "type": "option",
+        "char": "w",
+        "exclusive": [
+          "async"
+        ]
+      }
+    }
+  },
+  {
+    "id": "project:deploy:validate",
+    "pluginName": "@salesforce/plugin-deploy-retrieve",
+    "flags": {
+      "api-version": {
+        "type": "option",
+        "char": "a"
+      },
+      "async": {
+        "type": "boolean"
+      },
+      "concise": {
+        "type": "boolean",
+        "exclusive": [
+          "verbose"
+        ]
+      },
+      "coverage-formatters": {
+        "type": "option",
+        "multiple": true
+      },
+      "flags-dir": {
+        "type": "option"
+      },
+      "ignore-warnings": {
+        "type": "boolean",
+        "char": "g"
+      },
+      "json": {
+        "type": "boolean"
+      },
+      "junit": {
+        "type": "boolean"
+      },
+      "manifest": {
+        "type": "option",
+        "char": "x"
+      },
+      "metadata": {
+        "type": "option",
+        "char": "m",
+        "multiple": true
+      },
+      "metadata-dir": {
+        "type": "option"
+      },
+      "post-destructive-changes": {
+        "type": "option"
+      },
+      "pre-destructive-changes": {
+        "type": "option"
+      },
+      "purge-on-delete": {
+        "type": "boolean"
+      },
+      "results-dir": {
+        "type": "option"
+      },
+      "single-package": {
+        "type": "boolean"
+      },
+      "source-dir": {
+        "type": "option",
+        "char": "d",
+        "multiple": true
+      },
+      "target-org": {
+        "type": "option",
+        "char": "o",
+        "required": true,
+        "summary": "Username or alias of the target org. Not required if the `target-org` configuration variable is already set."
+      },
+      "test-level": {
+        "type": "option",
+        "char": "l"
+      },
+      "tests": {
+        "type": "option",
+        "char": "t",
+        "multiple": true
+      },
+      "verbose": {
+        "type": "boolean",
+        "exclusive": [
+          "concise"
+        ]
+      },
+      "wait": {
+        "type": "option",
+        "char": "w"
+      }
+    }
+  },
+  {
+    "id": "project:generate:manifest",
+    "pluginName": "@salesforce/plugin-deploy-retrieve",
+    "flags": {
+      "api-version": {
+        "type": "option",
+        "aliases": [
+          "apiversion"
+        ]
+      },
+      "excluded-metadata": {
+        "type": "option",
+        "multiple": true
+      },
+      "flags-dir": {
+        "type": "option"
+      },
+      "from-org": {
+        "type": "option",
+        "exclusive": [
+          "source-dir"
+        ],
+        "aliases": [
+          "fromorg"
+        ]
+      },
+      "include-packages": {
+        "type": "option",
+        "char": "c",
+        "multiple": true,
+        "aliases": [
+          "includepackages"
+        ]
+      },
+      "json": {
+        "type": "boolean"
+      },
+      "loglevel": {
+        "type": "option"
+      },
+      "metadata": {
+        "type": "option",
+        "char": "m",
+        "multiple": true
+      },
+      "name": {
+        "type": "option",
+        "char": "n",
+        "exclusive": [
+          "type"
+        ],
+        "aliases": [
+          "manifestname"
+        ]
+      },
+      "output-dir": {
+        "type": "option",
+        "char": "d",
+        "aliases": [
+          "outputdir",
+          "o"
+        ],
+        "summary": "Directory to save the created manifest."
+      },
+      "source-dir": {
+        "type": "option",
+        "char": "p",
+        "multiple": true,
+        "aliases": [
+          "sourcepath"
+        ]
+      },
+      "type": {
+        "type": "option",
+        "char": "t",
+        "exclusive": [
+          "name"
+        ],
+        "aliases": [
+          "manifesttype"
+        ]
+      }
+    }
+  },
+  {
+    "id": "project:retrieve:start",
+    "pluginName": "@salesforce/plugin-deploy-retrieve",
+    "flags": {
+      "api-version": {
+        "type": "option",
+        "char": "a"
+      },
+      "flags-dir": {
+        "type": "option"
+      },
+      "ignore-conflicts": {
+        "type": "boolean",
+        "char": "c"
+      },
+      "json": {
+        "type": "boolean"
+      },
+      "manifest": {
+        "type": "option",
+        "char": "x",
+        "exclusive": [
+          "metadata",
+          "source-dir"
+        ]
+      },
+      "metadata": {
+        "type": "option",
+        "char": "m",
+        "multiple": true,
+        "exclusive": [
+          "manifest",
+          "source-dir"
+        ]
+      },
+      "output-dir": {
+        "type": "option",
+        "char": "r",
+        "exclusive": [
+          "package-name",
+          "source-dir"
+        ],
+        "summary": "Directory root for the retrieved source files.",
+        "description": "The root of the directory structure into which the source files are retrieved.\nIf the target directory matches one of the package directories in your sfdx-project.json file, the command fails.\nRunning the command multiple times with the same target adds new files and overwrites existing files."
+      },
+      "package-name": {
+        "type": "option",
+        "char": "n",
+        "multiple": true
+      },
+      "root-type-with-dependencies": {
+        "type": "option",
+        "multiple": true
+      },
+      "single-package": {
+        "type": "boolean",
+        "exclusive": [
+          "ignore-conflicts"
+        ]
+      },
+      "source-dir": {
+        "type": "option",
+        "char": "d",
+        "multiple": true,
+        "exclusive": [
+          "manifest",
+          "metadata"
+        ]
+      },
+      "target-metadata-dir": {
+        "type": "option",
+        "char": "t",
+        "exclusive": [
+          "ignore-conflicts"
+        ]
+      },
+      "target-org": {
+        "type": "option",
+        "char": "o",
+        "required": true,
+        "summary": "Username or alias of the target org. Not required if the `target-org` configuration variable is already set."
+      },
+      "unzip": {
+        "type": "boolean",
+        "char": "z",
+        "exclusive": [
+          "ignore-conflicts"
+        ]
+      },
+      "wait": {
+        "type": "option",
+        "char": "w"
+      },
+      "zip-file-name": {
+        "type": "option",
+        "exclusive": [
+          "ignore-conflicts"
+        ]
+      }
+    }
+  }
+]

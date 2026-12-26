@@ -1,0 +1,14 @@
+{
+  "name": "JSON_PARSER_ERROR",
+  "message": "Cannot deserialize instance of complexvalue from VALUE_STRING value {activeVersionNumber:0} or request may be missing a required field",
+  "exitCode": 1,
+  "context": "Update",
+  "data": {
+    "message": "Cannot deserialize instance of complexvalue from VALUE_STRING value {activeVersionNumber:0} or request may be missing a required field",
+    "errorCode": "JSON_PARSER_ERROR"
+  },
+  "warnings": [],
+  "code": "1",
+  "status": 1,
+  "commandName": "Update"
+}

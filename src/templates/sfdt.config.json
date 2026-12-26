@@ -27,6 +27,9 @@
       "downgradeTestsOnNonProd": true,
       "useRelevantTests": false,
       "assumeProd": false
+    },
+    "advisories": {
+      "failOn": []
     }
   },
   "features": {
@@ -58,10 +61,6 @@
       "enabled": false
     }
   },
-  "plugins": [],
-  "pluginOptions": {
-    "autoDiscover": false
-  },
   "mcp": {
     "parking": {
       "enabled": true,
@@ -88,11 +87,12 @@
     "licenseWarnThreshold": 0.75,
     "inactiveUserDays": 90,
     "minApiVersion": 45,
-    "apiVersionWarnBehind": 0,
+    "apiVersionWarnBehind": 8,
     "fieldDescriptionMaxMissing": 0,
     "connectedAppFlagPermissive": true,
     "soapLoginLookbackDays": 30,
-    "oauthFlowLookbackDays": 30
+    "oauthFlowLookbackDays": 30,
+    "archiveRetentionDays": 400
   },
   "monitoring": {
     "backupDir": "monitoring-backup",
@@ -101,7 +101,9 @@
     "healthMinScore": 80,
     "orgInfoTrialWarnDays": 14,
     "deployHistoryLookback": 20,
-    "deprecatedApiLookbackDays": 7
+    "deprecatedApiLookbackDays": 7,
+    "recordGrowthWarnPercent": 25,
+    "recordGrowthMinRecords": 10000
   },
   "docs": {
     "outputDir": "docs",

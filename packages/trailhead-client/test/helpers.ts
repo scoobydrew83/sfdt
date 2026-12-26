@@ -64,7 +64,6 @@ export function stubFetch(responses: (StubResponse | Error)[]): FetchStub {
     try {
       body = JSON.parse(init.body) as RecordedRequest['body'];
     } catch {
-      /* a malformed body is itself worth asserting on; keep it as {} */
     }
     requests.push({ url, init, body });
     const next = queue.shift();

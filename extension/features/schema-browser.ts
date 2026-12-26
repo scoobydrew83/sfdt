@@ -1,11 +1,3 @@
-// Schema Browser (P2-1) — a two-pane tool: a searchable, windowed object list on
-// the left and a per-object field table on the right. Available as a Workspace
-// tool and from a record page via the ⚡ menu.
-//
-// All describes flow through the SHARED describe cache (lib/describe-cache.ts) so
-// a describe fetched by one consumer (SOQL autocomplete, Inspect Record) is
-// reused here and vice-versa — there is no second describe path. Describe →
-// view-state mapping lives entirely in the pure mappers (lib/schema-viewmodel.ts).
 import { CONTEXTS, extractRecordContext } from '../lib/context-detector.js';
 import type { Feature } from '../lib/feature-registry.js';
 import { getSalesforceApi, type SalesforceApiClient } from '../lib/salesforce-api.js';
@@ -34,10 +26,7 @@ import { triggerDownload, exportFilename } from '../lib/download.js';
 import { recordsToCsv, recordsToJson } from './soql-runner.js';
 import { copyToClipboard } from '../ui/clipboard.js';
 
-// Object-list windowing: render at most PAGE rows up front and extend by PAGE as
-// the user scrolls (or when a filter narrows the set to ≤ PAGE). An 800+ object
-// org therefore never builds an unbounded DOM. No virtualization library — the
-// windowing is a plain slice + scroll handler.
+// GUARD(test: extension/test/schema-browser.test.ts::renders a bounded window over an 800+ object org): a large org would freeze the page
 const PAGE = 50;
 
 export interface SchemaBrowserOptions {
@@ -75,7 +64,7 @@ export function buildRecordCountEndpoint(sobjectName: string): string {
  * section rather than rendering four dashes and implying a permission problem.
  */
 export function buildObjectAuditQuery(sobjectName: string): string {
-  // CustomObject.DeveloperName is the API name WITHOUT the __c suffix.
+  // GUARD(test: extension/test/record-tools-guards.test.ts::asks for the audit row without the __c suffix): the audit row would never be found
   const developerName = sobjectName.replace(/__c$/i, '');
   return (
     'SELECT Id, DeveloperName, CreatedDate, CreatedBy.Name, LastModifiedDate, ' +
@@ -102,7 +91,6 @@ interface AuditInfo {
   modifiedDate: string;
 }
 
-// Tooling projections for the audit query.
 interface CustomObjectRow {
   CreatedDate?: string;
   LastModifiedDate?: string;
@@ -131,13 +119,9 @@ export function createSchemaBrowserFeature(options: SchemaBrowserOptions = {}): 
   const exportForPrompt = options.exportForPrompt;
   const analyzeFieldImpact = options.analyzeFieldImpact;
   const runQueryInRunner = options.runQueryInRunner;
-  // Per-object async rail data. Keyed by object so revisiting one doesn't refetch
-  // — the counts don't move fast enough to be worth a round-trip per click.
+  // GUARD(test: extension/test/record-tools-guards.test.ts::counts the records of an object once, however often it is shown): each visit would request the count again
   const recordCounts = new Map<string, AsyncCell<number>>();
   const audits = new Map<string, AsyncCell<AuditInfo>>();
-  // Per-object field selection for "Export selected for prompt": object API name →
-  // set of chosen field API names. Default = every field selected (users unselect
-  // what they don't want). Persists across reopens for the feature instance.
   const fieldSelection = new Map<string, Set<string>>();
 
   let view: ViewHandle | null = null;
@@ -145,8 +129,6 @@ export function createSchemaBrowserFeature(options: SchemaBrowserOptions = {}): 
   let stopApiLine: (() => void) | null = null;
   let previouslyFocused: Element | null = null;
 
-  // View-scoped renderers, wired up in open(). openFor() calls selectObject when
-  // a view is already mounted so cross-links navigate in place.
   let selectObject: ((name: string) => void) | null = null;
 
   function teardown(): void {
@@ -181,7 +163,6 @@ export function createSchemaBrowserFeature(options: SchemaBrowserOptions = {}): 
     split.className = 'sfdt-split';
     body.appendChild(split);
 
-    // --- Left pane: filter box + windowed object list ---
     const leftPane = doc.createElement('div');
     leftPane.className = 'sfdt-split-side';
 
@@ -200,9 +181,7 @@ export function createSchemaBrowserFeature(options: SchemaBrowserOptions = {}): 
 
     const countLabel = doc.createElement('div');
     countLabel.setAttribute('aria-live', 'polite');
-    // Doubles as the failure line, which carries the org's annotated message —
-    // '.sfdt-console' brings the white-space rule that keeps the guidance from
-    // collapsing onto the end of it.
+    // GUARD(test: extension/test/record-tools-guards.test.ts::shows why the object list failed, on separate lines): the advice would run into the org text
     countLabel.className = 'sfdt-muted sfdt-msg';
     countLabel.classList.add('sfdt-rail-note');
     leftPane.appendChild(countLabel);
@@ -213,7 +192,6 @@ export function createSchemaBrowserFeature(options: SchemaBrowserOptions = {}): 
     listScroll.className = 'sfdt-scroll';
     leftPane.appendChild(listScroll);
 
-    // --- Centre pane: object header + field table ---
     const centrePane = doc.createElement('div');
     centrePane.className = 'sfdt-split-main';
 
@@ -241,18 +219,16 @@ export function createSchemaBrowserFeature(options: SchemaBrowserOptions = {}): 
     placeholder.textContent = 'Select an object to view its fields.';
     detailScroll.appendChild(placeholder);
 
-    // --- Right rail: object metadata, counts, audit, relationships ---
     const railPane = doc.createElement('div');
     railPane.className = 'sfdt-split-side sfdt-split-end';
 
     split.append(leftPane, centrePane, railPane);
 
-    // --- Footer: what this view is reading, and how much of it ---
     const statusBar = toolbar(doc, true);
     const apiLine = doc.createElement('span');
     apiLine.className = 'sfdt-muted';
     apiLine.textContent = `Salesforce API ${currentApiVersion()}`;
-    // The session's version read can answer after the view mounts.
+    // GUARD(test: extension/test/record-tools-guards.test.ts::shows the API version that the session reports after the view opened): the view would show the fallback version
     stopApiLine = onApiVersionChange(() => {
       apiLine.textContent = `Salesforce API ${currentApiVersion()}`;
     });
@@ -274,20 +250,12 @@ export function createSchemaBrowserFeature(options: SchemaBrowserOptions = {}): 
       },
     });
 
-    // --- Object list state + windowed render ---
     let filtered: ObjectListItem[] = [];
     let windowCount = PAGE;
     let selectedName = '';
-    // Cache the mapped object-list VM — toObjectListVM over an 800+ object global
-    // describe is recomputed only when the underlying data reference changes (once
-    // on load, again on org switch/cache clear), not on every keystroke/scroll or
-    // unrelated cache-subscribe notification.
     let cachedAll: ObjectListItem[] = [];
     let cachedSource: unknown;
-    // Cache-entry refs last rendered into each pane. The shared describe cache's
-    // subscribe fires on ANY describe resolving (incl. other tools' unrelated
-    // fetches), so each pane re-renders only when its OWN entry changed — else
-    // unrelated activity would tear down visible state (e.g. an open picklist).
+    // GUARD(test: extension/test/schema-browser.test.ts::keeps an expanded picklist open when an unrelated describe resolves): an open picklist would close when another tool reads
     let lastRenderedGlobal: unknown;
     let lastRenderedDetail: unknown;
 
@@ -309,8 +277,7 @@ export function createSchemaBrowserFeature(options: SchemaBrowserOptions = {}): 
         return;
       }
       if (global.status === 'error' || !global.data) {
-        // Say why. The org's own reason is the only thing that tells the user
-        // whether to fix a permission, wait for an API limit, or log in again.
+        // GUARD(test: extension/test/record-tools-guards.test.ts::shows why the object list failed, on separate lines): the user would not learn what to fix
         countLabel.textContent = global.error
           ? `Failed to load objects — ${global.error}`
           : 'Failed to load objects.';
@@ -347,11 +314,6 @@ export function createSchemaBrowserFeature(options: SchemaBrowserOptions = {}): 
       row.setAttribute('role', 'option');
       row.setAttribute('aria-selected', active ? 'true' : 'false');
 
-      // Two glyphs, not a per-sObject icon map. An org has hundreds of objects
-      // and no API tells us what any of them MEANS, so a map would be a
-      // hand-maintained list of the dozen standard ones and a shrug for
-      // everything else. Custom vs standard is the distinction that is both
-      // knowable and actually useful when scanning.
       row.appendChild(glyph(item.custom ? 'table' : 'database', 16, doc));
 
       const names = doc.createElement('span');
@@ -368,7 +330,6 @@ export function createSchemaBrowserFeature(options: SchemaBrowserOptions = {}): 
       return row;
     }
 
-    // Extend the window as the user scrolls near the bottom.
     listScroll.addEventListener('scroll', () => {
       if (windowCount >= filtered.length) return;
       if (listScroll.scrollTop + listScroll.clientHeight >= listScroll.scrollHeight - 40) {
@@ -382,12 +343,7 @@ export function createSchemaBrowserFeature(options: SchemaBrowserOptions = {}): 
       renderList();
     });
 
-    // --- Rail data (the two things NOT already in the describe) ---
-
-    // Record count is a separate endpoint, so it is fetched per object and
-    // cached. A failure is shown in place rather than thrown: the rest of the
-    // rail is valid without it, and the usual cause (no "View All Data") is not
-    // something the user can act on from here.
+    // GUARD(test: extension/test/schema-browser.test.ts::keeps the rest of the rail when the record count fails): the rail would vanish when the count fails
     function ensureRecordCount(name: string): void {
       if (recordCounts.has(name)) return;
       recordCounts.set(name, { status: 'loading' });
@@ -408,7 +364,7 @@ export function createSchemaBrowserFeature(options: SchemaBrowserOptions = {}): 
       })();
     }
 
-    // Audit only exists for custom objects — see buildObjectAuditQuery.
+    // GUARD(test: extension/test/record-tools-guards.test.ts::asks for an audit row for custom objects only): standard objects have no audit row
     function ensureAudit(name: string, meta: ObjectMetaVM): void {
       if (!meta.custom || audits.has(name)) return;
       audits.set(name, { status: 'loading' });
@@ -439,17 +395,12 @@ export function createSchemaBrowserFeature(options: SchemaBrowserOptions = {}): 
       })();
     }
 
-    // --- Right-pane render ---
     function doSelectObject(name: string): void {
       selectedName = name;
-      // Reflect selection in the (possibly re-rendered) list.
       renderList();
       renderDetail();
     }
 
-    // A cross-link to another object — reused by reference-target fields, the
-    // child-relationship list and the relationship graph (keeps them from
-    // drifting).
     function buildCrossLink(name: string): HTMLAnchorElement {
       const link = doc.createElement('a');
       link.href = '#';
@@ -504,7 +455,6 @@ export function createSchemaBrowserFeature(options: SchemaBrowserOptions = {}): 
       const meta = toObjectMetaVM(describe.data);
       const vm = toFieldTableVM(describe.data);
 
-      // 1. Object metadata — free, straight out of the describe we already have.
       const metaSection = railSection('Object metadata', 'info');
       metaSection.appendChild(kv('API name', meta.name));
       metaSection.appendChild(kv('Label', meta.label));
@@ -517,7 +467,6 @@ export function createSchemaBrowserFeature(options: SchemaBrowserOptions = {}): 
       metaSection.appendChild(kv('Deletable', boolPill(meta.deletable)));
       railPane.appendChild(metaSection);
 
-      // 2. Record count — one extra call, so it has its own loading/error line.
       const countSection = railSection('Record count', 'database');
       const cell = recordCounts.get(selectedName);
       if (!cell || cell.status === 'loading') {
@@ -531,18 +480,12 @@ export function createSchemaBrowserFeature(options: SchemaBrowserOptions = {}): 
         countSection.appendChild(kv('Records', (cell.value ?? 0).toLocaleString()));
         const note = doc.createElement('div');
         note.className = 'sfdt-note';
-        // Salesforce documents this endpoint as approximate. Presenting it as
-        // exact is how a number like this ends up in a migration plan.
+        // GUARD(test: extension/test/schema-browser.test.ts::loads the record count and marks it approximate): an approximate count would look exact
         note.textContent = 'Approximate — Salesforce reports this figure lazily.';
         countSection.appendChild(note);
       }
       railPane.appendChild(countSection);
 
-      // 3. Custom-field budget. This replaces the mockup's "Density Score":
-      // that was a percentile with nothing behind it, and this is the same
-      // shape of answer ("how full is this object?") computed from data that
-      // actually exists. The ceiling is an edition constant, not org data —
-      // hence the caveat line rather than a bare percentage.
       const budgetSection = railSection('Custom field budget', 'gauge');
       const pct = meta.customFieldCount / CUSTOM_FIELD_LIMIT;
       budgetSection.appendChild(
@@ -553,8 +496,6 @@ export function createSchemaBrowserFeature(options: SchemaBrowserOptions = {}): 
       meter.setAttribute('aria-hidden', 'true');
       const fill = doc.createElement('i');
       fill.style.width = `${Math.round(Math.min(1, pct) * 100)}%`;
-      // The threshold is policy and stays here; the colour is presentation and
-      // lives in the sheet.
       fill.className = pct >= 0.85 ? 'sfdt-bad' : pct >= 0.6 ? 'sfdt-warn' : 'sfdt-ok';
       meter.appendChild(fill);
       budgetSection.appendChild(meter);
@@ -566,7 +507,6 @@ export function createSchemaBrowserFeature(options: SchemaBrowserOptions = {}): 
       budgetSection.appendChild(kv('Total fields', String(meta.fieldCount)));
       railPane.appendChild(budgetSection);
 
-      // 4. Audit — custom objects only, and it says so rather than showing dashes.
       const auditSection = railSection('Audit', 'history');
       if (!meta.custom) {
         const why = doc.createElement('div');
@@ -593,7 +533,6 @@ export function createSchemaBrowserFeature(options: SchemaBrowserOptions = {}): 
       }
       railPane.appendChild(auditSection);
 
-      // 5. Relationship graph — the shared renderer from ui/node-graph.ts.
       const graphSection = railSection('Relationships', 'compare');
       const graphVM = buildObjectGraphVM(selectedName, vm);
       if (graphVM.nodes.size <= 1) {
@@ -608,8 +547,7 @@ export function createSchemaBrowserFeature(options: SchemaBrowserOptions = {}): 
         graphBox.appendChild(buildGraphSvg(graphVM));
         graphSection.appendChild(graphBox);
 
-        // No silent caps (golden principle): a graph showing 12 of 63 children
-        // reads as "this object has 12 children" unless it says otherwise.
+        // GUARD(test: extension/test/record-tools-guards.test.ts::says how many related objects the graph leaves out): a cut graph would look complete
         const dropped = graphVM.truncated.children + graphVM.truncated.parents;
         if (dropped > 0) {
           const note = doc.createElement('div');
@@ -684,8 +622,7 @@ export function createSchemaBrowserFeature(options: SchemaBrowserOptions = {}): 
             onNodeClick: (node) => {
               if (node.id === root) return;
               root = node.id;
-              // Keep the browser behind in sync, and — the part that matters —
-              // this is also what asks the cache to fetch the new describe.
+              // GUARD(test: extension/test/schema-browser.test.ts::re-centres the expanded graph on the clicked node): the browser would stay on the previous object
               doSelectObject(node.id);
               paint();
             },
@@ -712,8 +649,6 @@ export function createSchemaBrowserFeature(options: SchemaBrowserOptions = {}): 
         },
       });
 
-      // Repaint only when THIS view's own entry changed — the shared cache
-      // notifies on any describe resolving, including other tools' fetches.
       unsubGraph = cache.subscribe(() => {
         if (cache.getSObject('rest', root) !== painted) paint();
       });
@@ -726,8 +661,6 @@ export function createSchemaBrowserFeature(options: SchemaBrowserOptions = {}): 
           node.id === selectedName
             ? `${node.label} (this object)`
             : `${node.label}\nClick to browse`,
-        // Clicking a node navigates the browser, which is what makes the picture
-        // a control rather than an illustration.
         onNodeClick: (node) => {
           if (node.id !== selectedName) void openFor(node.id);
         },
@@ -772,8 +705,7 @@ export function createSchemaBrowserFeature(options: SchemaBrowserOptions = {}): 
       const vm = toFieldTableVM(describe.data);
       fieldCountLine.textContent = `${vm.fields.length} field${vm.fields.length === 1 ? '' : 's'}`;
 
-      // Field selection is the input to BOTH export and Generate SOQL, so the
-      // set is initialised whenever either hook is wired.
+      // GUARD(test: extension/test/schema-browser.test.ts::builds a query from the checked fields, in describe order): the query button would have no fields to use
       const wantsSelection = Boolean(exportForPrompt || runQueryInRunner);
       if (wantsSelection && !fieldSelection.has(selectedName)) {
         fieldSelection.set(selectedName, new Set(vm.fields.map((f) => f.name)));
@@ -805,8 +737,6 @@ export function createSchemaBrowserFeature(options: SchemaBrowserOptions = {}): 
       }
     }
 
-    // Header actions — whole-object operations, as opposed to the per-field ones
-    // in each row and the selection controls above the table.
     function buildObjectActions(): HTMLElement[] {
       const out: HTMLElement[] = [];
       if (exportForPrompt || runQueryInRunner) {
@@ -817,10 +747,6 @@ export function createSchemaBrowserFeature(options: SchemaBrowserOptions = {}): 
           doc,
         });
         exportBtn.setAttribute('aria-haspopup', 'menu');
-        // A menu, not a single action. It used to copy AI-oriented markdown to
-        // the clipboard with no indication that was what it did or that any
-        // other shape existed — the button named a noun and performed one
-        // unadvertised verb.
         exportBtn.addEventListener('click', () => {
           const chosen = fieldSelection.get(selectedName);
           const n = chosen?.size ?? 0;
@@ -875,9 +801,7 @@ export function createSchemaBrowserFeature(options: SchemaBrowserOptions = {}): 
                 showToast('Select at least one field to build a query.', { doc, kind: 'warning' });
                 return;
               }
-              // Describe order, not Set-insertion order: the query should read
-              // like the table above it, and a Set preserves whatever order the
-              // user happened to click checkboxes in.
+              // GUARD(test: extension/test/record-tools-guards.test.ts::generates the query in describe order after a field is ticked again): the query would follow the order of the clicks
               const describe = cache.getSObject('rest', selectedName);
               const ordered = describe.data
                 ? toFieldTableVM(describe.data)
@@ -954,8 +878,6 @@ export function createSchemaBrowserFeature(options: SchemaBrowserOptions = {}): 
       void exportForPrompt!(selectedName, [...chosen]);
     }
 
-    // Select-all / clear-all + "Export selected for prompt". Mutating a selection
-    // re-renders the detail so the row checkboxes reflect the new state.
     function buildSelectionToolbar(fields: FieldRow[]): HTMLElement {
       const bar = toolbar(doc);
 
@@ -1027,11 +949,7 @@ export function createSchemaBrowserFeature(options: SchemaBrowserOptions = {}): 
       return table;
     }
 
-    // A boolean flag column. An UNSET flag renders as an empty cell rather than
-    // a "no" glyph: three columns of negative marks is visual noise, and empty
-    // already reads as false. When it IS set the glyph carries no text, so the
-    // meaning rides on a visually-hidden label — otherwise a screen reader gets
-    // an empty cell either way and the column is decorative.
+    // GUARD(test: extension/test/schema-browser.test.ts::marks Req/Unq/Ext with a labelled glyph, and leaves a false flag empty): screen readers would find an empty cell
     function flagCell(on: boolean, label: string): HTMLTableCellElement {
       const td = doc.createElement('td');
       td.className = 'sfdt-center';
@@ -1047,8 +965,6 @@ export function createSchemaBrowserFeature(options: SchemaBrowserOptions = {}): 
     function buildFieldRow(field: FieldRow, withSelection: boolean): HTMLElement {
       const tr = doc.createElement('tr');
 
-      // Leading selection checkbox. Pre-checked; unchecking drops the field from
-      // the exported subset and the generated query for this object.
       let tdSelect: HTMLTableCellElement | null = null;
       if (withSelection) {
         tdSelect = doc.createElement('td');
@@ -1082,8 +998,7 @@ export function createSchemaBrowserFeature(options: SchemaBrowserOptions = {}): 
       tdLength.className = 'sfdt-cell-code';
       tdLength.textContent = typeof field.length === 'number' && field.length > 0 ? String(field.length) : '';
 
-      // `nillable` is the describe's spelling of "optional", so Required is its
-      // negation — the one flag column that is not a straight read.
+      // GUARD(test: extension/test/schema-browser.test.ts::marks Req/Unq/Ext with a labelled glyph, and leaves a false flag empty): optional fields would be shown as required
       const tdRequired = flagCell(!field.nillable, 'Required');
       const tdUnique = flagCell(field.unique, 'Unique');
       const tdExternal = flagCell(field.externalId, 'External Id');
@@ -1093,14 +1008,10 @@ export function createSchemaBrowserFeature(options: SchemaBrowserOptions = {}): 
       tdHelp.textContent = field.helpText;
       if (field.helpText) tdHelp.title = field.helpText;
 
-      // Details cell: reference cross-links, picklist expander, formula source,
-      // and compound-component listing.
       const tdDetails = doc.createElement('td');
       tdDetails.className = 'sfdt-muted';
       appendFieldDetails(tdDetails, field);
 
-      // Quick actions cell: Copy API name, plus "Insert into query" when the SOQL
-      // Runner hook is wired (PR-3).
       const tdActions = doc.createElement('td');
       tdActions.className = 'sfdt-nowrap';
       const actionWrap = doc.createElement('div');
@@ -1138,9 +1049,6 @@ export function createSchemaBrowserFeature(options: SchemaBrowserOptions = {}): 
         );
       }
 
-      // P4-4 entry point: hand the field to Field Impact Analysis. The analysis
-      // itself lives in features/field-impact.ts (flow-core does the Flow
-      // parsing) — the Schema Browser only launches it.
       if (analyzeFieldImpact) {
         actionWrap.appendChild(
           button({
@@ -1174,7 +1082,6 @@ export function createSchemaBrowserFeature(options: SchemaBrowserOptions = {}): 
     }
 
     function appendFieldDetails(cell: HTMLElement, field: FieldRow): void {
-      // Reference targets → clickable cross-links that navigate the tool.
       if (field.referenceTo && field.referenceTo.length > 0) {
         const wrap = doc.createElement('div');
         wrap.appendChild(doc.createTextNode('→ '));
@@ -1185,7 +1092,6 @@ export function createSchemaBrowserFeature(options: SchemaBrowserOptions = {}): 
         cell.appendChild(wrap);
       }
 
-      // Picklist values — expand inline on demand.
       if (field.picklistValues && field.picklistValues.length > 0) {
         const values = field.picklistValues;
         const toggle = button({
@@ -1208,7 +1114,6 @@ export function createSchemaBrowserFeature(options: SchemaBrowserOptions = {}): 
         cell.appendChild(valuesList);
       }
 
-      // Formula source.
       if (field.formula) {
         const formula = doc.createElement('div');
         formula.className = 'sfdt-mono sfdt-msg';
@@ -1216,7 +1121,6 @@ export function createSchemaBrowserFeature(options: SchemaBrowserOptions = {}): 
         cell.appendChild(formula);
       }
 
-      // Compound components (address/geolocation parent).
       if (field.components && field.components.length > 0) {
         const comp = doc.createElement('div');
         comp.textContent = `Components: ${field.components.join(', ')}`;
@@ -1224,13 +1128,8 @@ export function createSchemaBrowserFeature(options: SchemaBrowserOptions = {}): 
       }
     }
 
-    // Expose the selector for openFor / cache updates.
     selectObject = doSelectObject;
 
-    // Re-render a pane only when its OWN cache entry changed. The shared cache
-    // notifies on ANY describe resolving (incl. other tools' unrelated fetches),
-    // so an unconditional rebuild would discard visible state — e.g. an expanded
-    // picklist collapsing when SOQL Runner describes a different object.
     unsubscribe = cache.subscribe(() => {
       if (cache.getGlobal('rest') !== lastRenderedGlobal) renderList();
       if (selectedName && cache.getSObject('rest', selectedName) !== lastRenderedDetail) {
@@ -1252,12 +1151,6 @@ export function createSchemaBrowserFeature(options: SchemaBrowserOptions = {}): 
         ensureAudit(initialSobject, toObjectMetaVM(ready.data));
       }
     }
-
-    // Esc and the focus trap are NOT wired here. ui/present-view.ts owns both,
-    // and it checks that this overlay is the topmost one before acting. The
-    // capture-phase document listener that used to live here skipped that check,
-    // so an Escape meant for a dialog opened ON TOP of this view closed this one
-    // too — third instance of that bug in this codebase.
 
     filterInput.focus();
   }

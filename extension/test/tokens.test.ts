@@ -12,7 +12,6 @@ import {
   THEME_ATTR,
 } from '../lib/tokens.js';
 
-// WCAG relative-luminance contrast ratio.
 function luminance(hex: string): number {
   let h = hex.replace('#', '');
   if (h.length === 3)
@@ -49,8 +48,6 @@ describe('extension/lib/tokens', () => {
   });
 
   it('the foreground alias tokens are byte-identical to their source in LIGHT (light unchanged)', () => {
-    // Each split-off foreground token must equal the token it replaced, so P0-1
-    // light rendering is preserved exactly.
     expect(SFDT_TOKENS['color-on-accent']).toBe(SFDT_TOKENS['color-surface']);
     expect(SFDT_TOKENS['color-text-strong']).toBe(SFDT_TOKENS['color-brand-deep']);
     expect(SFDT_TOKENS['color-brand-text']).toBe(SFDT_TOKENS['color-brand']);
@@ -63,14 +60,10 @@ describe('extension/lib/tokens', () => {
     expect(SFDT_TOKENS_CSS).toContain(`:root[${THEME_ATTR}="dark"] {`);
     expect(SFDT_TOKENS_CSS).toContain('@media (prefers-color-scheme: dark)');
     expect(SFDT_TOKENS_CSS).toContain(`:root:not([${THEME_ATTR}])`);
-    // Never emits a raw hex outside the custom-property declarations.
     expect(SFDT_TOKENS_CSS).toContain('--sfdt-color-surface: #fff;');
     expect(SFDT_TOKENS_CSS).toContain('--sfdt-color-surface: #202024;');
   });
 
-  // The non-colour half of the design system. Before these existed every
-  // surface hard-coded its own spacing/radius/type inline, which is what let
-  // the UI drift off-grid feature by feature.
   describe('non-colour scales', () => {
     it('emits the spacing, radius, type and layout scales into :root', () => {
       for (const [name, value] of Object.entries(SFDT_SCALES)) {
@@ -79,8 +72,6 @@ describe('extension/lib/tokens', () => {
     });
 
     it('keeps the spacing/radius/type scales theme-invariant (declared exactly once)', () => {
-      // A scale repeated in the dark block would be a value that silently
-      // diverges by theme — the bug shadows legitimately need and these don't.
       for (const name of Object.keys(SFDT_SCALES)) {
         const occurrences = SFDT_TOKENS_CSS.split(`--sfdt-${name}:`).length - 1;
         expect(occurrences, `--sfdt-${name} should be declared once`).toBe(1);
@@ -92,8 +83,6 @@ describe('extension/lib/tokens', () => {
       for (const [name, value] of Object.entries(SFDT_SHADOWS_DARK)) {
         expect(SFDT_TOKENS_CSS).toContain(`--sfdt-${name}: ${value};`);
       }
-      // Once in :root, once in the explicit dark block, once in the auto media
-      // fallback — the same three-place pattern the palette uses.
       for (const name of Object.keys(SFDT_SHADOWS)) {
         const occurrences = SFDT_TOKENS_CSS.split(`--sfdt-${name}:`).length - 1;
         expect(occurrences, `--sfdt-${name} should be declared three times`).toBe(3);
@@ -101,8 +90,6 @@ describe('extension/lib/tokens', () => {
     });
 
     it('type tokens are usable as the `font:` shorthand', () => {
-      // `font:` requires at least a size and a family, else the whole
-      // declaration is dropped by the parser and the rule silently does nothing.
       const typeTokens = Object.entries(SFDT_SCALES).filter(([name]) => name.startsWith('type-'));
       expect(typeTokens.length).toBeGreaterThan(0);
       for (const [name, value] of typeTokens) {
@@ -120,7 +107,6 @@ describe('extension/lib/tokens', () => {
     });
   });
 
-  // AC3 — body text ≥ 4.5:1 (normal) / ≥ 3:1 (large), both themes.
   const AA = 4.5;
   describe.each([
     ['LIGHT', SFDT_TOKENS],
@@ -150,27 +136,16 @@ describe('extension/lib/tokens', () => {
   });
 });
 
-// Regression guard for the defect class that hit the shadow host, the Workspace
-// host, and the toolbar popup: a saturated FILL token (surface / brand /
-// brand-deep) used as a `color:`. It looks fine in light mode — the light values
-// of the foreground aliases are byte-identical to the fills they replaced — and
-// goes dark-on-dark the moment the dark theme swaps the fill. Use the
-// foreground aliases instead: on-accent, brand-text, text-strong.
 describe('fill tokens are never used as a foreground', () => {
   const ROOT = path.resolve(fileURLToPath(import.meta.url), '..', '..');
   const DIRS = ['ui', 'entrypoints', 'features', 'lib'];
 
-  // Every fill that has a dedicated foreground variant. `info` is deliberately
-  // absent — it has no `-text` alias yet, so there is nothing to demand instead.
-  // (The v0.8.1 guard listed only surface/brand-deep/brand, which is why
-  // `color: var(--sfdt-color-warning)` in the API Version Audit slipped past it.)
   const FILLS = ['surface', 'brand-deep', 'brand', 'error', 'success', 'warning'];
-  // A trailing `\)` keeps the `-text` / `-bg-*` variants from matching.
+  // GUARD(test: extension/test/tokens.test.ts::no source file sets `color:` to a fill token): readable text and background variants would be reported
   const FILL_VAR = String.raw`var\(--sfdt-color-(?:${FILLS.join('|')})\)`;
-  // `(^|[^-])` so border-color / outline-color / background-color don't match.
+  // GUARD(test: extension/test/tokens.test.ts::no source file sets `color:` to a fill token): border and outline colors would be reported
   const FILL_AS_FG = new RegExp(String.raw`(^|[^-])color:\s*${FILL_VAR}`);
-  // The second hole: `color: ${SOME_CONST}` where the const holds a fill var.
-  // Resolve single-line `const X = 'var(--sfdt-color-fill)'` bindings per file.
+  // GUARD(test: extension/test/tokens.test.ts::catches a fill token reached through a const): a fill token behind a constant would be missed
   const FILL_CONST = new RegExp(String.raw`const\s+(\w+)\s*=\s*['"\`]${FILL_VAR}['"\`]`, 'g');
   const INTERPOLATED_FG = /(^|[^-])color:\s*\$\{(\w+)\}/;
 
@@ -204,8 +179,6 @@ describe('fill tokens are never used as a foreground', () => {
     expect(offenders).toEqual([]);
   });
 
-  // The guard must actually catch both shapes — a guard that silently matches
-  // nothing is worse than no guard, which is how this class escaped four times.
   it('catches a fill token used directly as a foreground', () => {
     expect(scan(`el.style.cssText = 'color: var(--sfdt-color-warning)';`)).toHaveLength(1);
     expect(scan(`el.style.cssText = 'color: var(--sfdt-color-brand)';`)).toHaveLength(1);

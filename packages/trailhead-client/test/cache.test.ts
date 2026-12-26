@@ -20,7 +20,6 @@ describe('TtlCache', () => {
 
     advance(1);
     expect(cache.get('k')).toBeUndefined();
-    // The expired entry is evicted on read, not merely hidden.
     expect(cache.size).toBe(0);
   });
 
@@ -35,7 +34,6 @@ describe('TtlCache', () => {
 
     cache.set('a', 1);
     cache.set('b', 2);
-    // Touching "a" makes "b" the coldest.
     expect(cache.get('a')).toBe(1);
     cache.set('c', 3);
 

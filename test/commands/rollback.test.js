@@ -169,3 +169,14 @@ describe('rollback command', () => {
     });
   });
 });
+
+describe('rollback guards', () => {
+  it('replays the captured script output on stderr when the script fails', async () => {
+    runScript.mockRejectedValue(Object.assign(new Error('Script exited with code 1'), { stdout: 'ERROR: no backup found' }));
+    const err = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    await createProgram().parseAsync(['node', 'sfdt', 'rollback']);
+    const text = err.mock.calls.flat().join('');
+    err.mockRestore();
+    expect(text).toContain('ERROR: no backup found');
+  });
+});

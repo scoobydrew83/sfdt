@@ -4,9 +4,7 @@ import { readLatestLog } from '../log-writer.js';
 import { tryReadJson, safeReaddir } from './shared.js';
 
 export function parseTestRunLines(lines) {
-  // Heuristic: find the first line that looks like an sf test result or summary JSON.
-  // sf --json guarantees a single blob, but if wrapper scripts echo other JSON,
-  // we look for these specific keys to identify the correct output.
+  // GUARD(test: test/lib/gui-server-parsers.test.js::skips JSON that a wrapper script prints before the test result): wrapper scripts can print other JSON before the test result
   const jsonLine = lines.find((l) => {
     try { const p = JSON.parse(l); return p && (p.result || p.summary || Array.isArray(p)); }
     catch { return false; }
@@ -20,8 +18,7 @@ export function parseTestRunLines(lines) {
     durationMs: t.RunTime ?? t.runTime ?? null,
     message: t.Message ?? t.message ?? null,
   }));
-  // sf apex run test --class-names → result.codeCoverage[]  (numLocations / numLocationsNotCovered)
-  // sf apex run test --test-level  → result.coverage.coverage[] (totalLines / lines dict)
+  // GUARD(test: test/lib/gui-server-parsers.test.js::parses classCoverage from a lines dict): sf puts coverage under different keys per test level
   const rawCoverageArr =
     raw.result?.codeCoverage ??
     raw.result?.details?.runTestResult?.codeCoverage ??
@@ -35,7 +32,6 @@ export function parseTestRunLines(lines) {
       const covered = total - notCovered;
       return { name: c.name ?? '', coveredLines: covered, totalLines: total, percent: total > 0 ? Math.round((covered / total) * 100) : 0 };
     }
-    // lines dict: { "28": 1, "32": 0, ... } — 1 = covered, 0 = not covered
     const lineEntries = Object.entries(c.lines ?? {});
     const total = lineEntries.length || (c.totalLines ?? 0);
     const covered = lineEntries.filter(([, v]) => v === 1).length;
@@ -53,7 +49,8 @@ export function parseTestRunLines(lines) {
   };
 }
 
-const isAnalyzerResult = (p) => !!p && (Array.isArray(p.violations) || Array.isArray(p.result) || Array.isArray(p));
+const isSkippedMarker = (p) => !!p && !Array.isArray(p) && (p.status === 'skipped' || !!p._sfdt_unavailable);
+const isAnalyzerResult = (p) => !!p && !Array.isArray(p) && (Array.isArray(p.violations) || isSkippedMarker(p));
 
 /**
  * Find the analyzer result in the script's output lines. Code Analyzer v5 writes
@@ -66,7 +63,7 @@ function findAnalyzerResult(lines) {
     try {
       const p = JSON.parse(l);
       if (isAnalyzerResult(p)) return p;
-    } catch { /* not a one-line result */ }
+    } catch { }
   }
   for (let i = 0; i < lines.length; i++) {
     const open = String(lines[i]).trim();
@@ -80,21 +77,15 @@ function findAnalyzerResult(lines) {
         const p = JSON.parse(buf);
         if (isAnalyzerResult(p)) return p;
         break;
-      } catch { /* not closed yet */ }
+      } catch { }
     }
   }
   return null;
 }
 
 export function parseQualityLines(lines) {
-  // Accept three analyzer output shapes on stdout, on one line or indented:
-  //   - Code Analyzer v5: `{ violations: [ { rule, engine, severity, message,
-  //     primaryLocationIndex, locations: [{ file, startLine, … }] } ], … }`
-  //   - Code Analyzer v4 (legacy sf scanner): `{ result: [ { fileName,
-  //     violations: [{ line, ruleName, severity, message }] } ] }` or a bare array
-  //   - skipped marker: `{ status: "skipped", result: [], _sfdt_unavailable }`
   const raw = findAnalyzerResult(lines ?? []);
-  // No result is not a clean scan: say the scan has no result, never PASS.
+  // GUARD(test: test/lib/gui-server-parsers.test.js::with no violations when no JSON line found): a scan without a result must never read as a clean pass
   if (!raw) {
     return {
       status: 'SKIPPED',
@@ -104,34 +95,18 @@ export function parseQualityLines(lines) {
     };
   }
 
-  let violations;
-  if (Array.isArray(raw.violations)) {
-    // Code Analyzer v5 — flat violations, location in `locations[primaryLocationIndex]`.
-    violations = raw.violations.map((v) => {
-      const idx = Number.isInteger(v.primaryLocationIndex) ? v.primaryLocationIndex : 0;
-      const loc = (Array.isArray(v.locations) && (v.locations[idx] || v.locations[0])) || {};
-      return {
-        file: loc.file ?? '',
-        line: loc.startLine ?? 0,
-        rule: v.rule ?? '',
-        engine: v.engine ?? '',
-        severity: typeof v.severity === 'number' ? v.severity : 3,
-        message: v.message ?? '',
-      };
-    });
-  } else {
-    // Code Analyzer v4 / legacy — file-grouped violations.
-    const rawViolations = Array.isArray(raw.result) ? raw.result : Array.isArray(raw) ? raw : [];
-    violations = rawViolations.flatMap((file) =>
-      (file.violations ?? []).map((v) => ({
-        file: file.fileName ?? '',
-        line: v.line ?? 0,
-        rule: v.ruleName ?? v.rule ?? '',
-        severity: v.severity ?? 3,
-        message: v.message ?? '',
-      }))
-    );
-  }
+  const violations = (Array.isArray(raw.violations) ? raw.violations : []).map((v) => {
+    const idx = Number.isInteger(v.primaryLocationIndex) ? v.primaryLocationIndex : 0;
+    const loc = (Array.isArray(v.locations) && (v.locations[idx] || v.locations[0])) || {};
+    return {
+      file: loc.file ?? '',
+      line: loc.startLine ?? 0,
+      rule: v.rule ?? '',
+      engine: v.engine ?? '',
+      severity: typeof v.severity === 'number' ? v.severity : 3,
+      message: v.message ?? '',
+    };
+  });
   const summary = violations.reduce(
     (acc, v) => {
       if (v.severity === 1) acc.critical++;
@@ -142,9 +117,8 @@ export function parseQualityLines(lines) {
     },
     { critical: 0, high: 0, medium: 0, low: 0 }
   );
-  // A skipped scan (scanner missing or crashed) must not read as a clean PASS
-  // — the snapshot and its consumers (GUI, MCP) would report a scan that never ran.
-  const skipped = raw.status === 'skipped' || !!raw._sfdt_unavailable;
+  // GUARD(test: test/lib/gui-server-parsers.test.js::handles the labelled skipped stub): a skipped or crashed scanner must never read as a clean pass
+  const skipped = isSkippedMarker(raw);
   const result = {
     status: skipped ? 'SKIPPED' : violations.length === 0 ? 'PASS' : 'FAIL',
     summary,
@@ -271,7 +245,6 @@ export async function readDrift(logDir) {
       date: log.timestamp,
       status: log.data.status,
       components: log.data.components ?? [],
-      // Set when the run failed (status 'error'): drift is unknown.
       ...(log.data.error ? { error: log.data.error } : {}),
     };
   }

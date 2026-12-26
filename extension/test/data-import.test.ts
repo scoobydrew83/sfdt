@@ -96,25 +96,21 @@ describe('data-import — UI Flow & Mock SOAP', () => {
     await feature.onActivate?.();
     await new Promise((r) => setTimeout(r, 0));
 
-    // Wizard is loaded, check DOM
     const overlay = document.querySelector('.sfdt-view-overlay');
     expect(overlay).not.toBeNull();
 
-    // Pasting data
     const pasteArea = document.querySelector('textarea') as HTMLTextAreaElement;
     expect(pasteArea).not.toBeNull();
     pasteArea.value = 'Name\nTest Account 1\nTest Account 2';
     pasteArea.dispatchEvent(new Event('input'));
     await new Promise((r) => setTimeout(r, 0));
 
-    // Choose SObject Account
     const select = document.querySelector('select') as HTMLSelectElement;
     expect(select).not.toBeNull();
     select.value = 'Account';
     select.dispatchEvent(new Event('change'));
     await new Promise((r) => setTimeout(r, 0));
 
-    // Start Import button
     const buttons = document.querySelectorAll('button');
     const importBtn = Array.from(buttons).find(b => b.textContent === 'Start Import');
     expect(importBtn).not.toBeUndefined();
@@ -124,7 +120,6 @@ describe('data-import — UI Flow & Mock SOAP', () => {
     await new Promise((r) => setTimeout(r, 0));
     await new Promise((r) => setTimeout(r, 0));
 
-    // Verify SOAP call is made and statuses are updated
     expect(api.apiSoap).toHaveBeenCalledWith('Partner', 'create', expect.objectContaining({
       sObjects: [
         { '$xsi:type': 'Account', Name: 'Test Account 1', fieldsToNull: [] },
@@ -166,19 +161,16 @@ describe('data-import — UI Flow & Mock SOAP', () => {
     await feature.onActivate?.();
     await new Promise((r) => setTimeout(r, 0));
 
-    // Paste data with a non-Id header so auto-guess maps "Name" but not "Id"
     const pasteArea = document.querySelector('textarea') as HTMLTextAreaElement;
     pasteArea.value = 'Name\nSome Account';
     pasteArea.dispatchEvent(new Event('input'));
     await new Promise((r) => setTimeout(r, 0));
 
-    // Choose Account
     const sobjSelect = document.querySelector('select') as HTMLSelectElement;
     sobjSelect.value = 'Account';
     sobjSelect.dispatchEvent(new Event('change'));
     await new Promise((r) => setTimeout(r, 0));
 
-    // Switch operation to Delete
     const opSelect = Array.from(document.querySelectorAll('select')).find(
       (s) => Array.from(s.options).some((o) => o.value === 'delete'),
     ) as HTMLSelectElement;
@@ -189,11 +181,8 @@ describe('data-import — UI Flow & Mock SOAP', () => {
     const importBtn = Array.from(document.querySelectorAll('button')).find(
       (b) => b.textContent === 'Start Import',
     ) as HTMLButtonElement;
-    // No Id mapped yet -> disabled
     expect(importBtn.disabled).toBe(true);
 
-    // Map the "Name" column's mapping select to "Id".
-    // Mapping selects are the only ones with a "Skip field" (empty-value) option.
     const mappingSelect = Array.from(document.querySelectorAll('select')).find(
       (s) =>
         Array.from(s.options).some((o) => o.value === 'Id') &&
@@ -209,7 +198,6 @@ describe('data-import — UI Flow & Mock SOAP', () => {
     await new Promise((r) => setTimeout(r, 0));
     await new Promise((r) => setTimeout(r, 0));
 
-    // Id column index is derived from columnMappings, so the mapped cell value is sent
     expect(api.apiSoap).toHaveBeenCalledWith('Partner', 'delete', expect.objectContaining({
       ID: ['Some Account'],
     }), { mutating: true });

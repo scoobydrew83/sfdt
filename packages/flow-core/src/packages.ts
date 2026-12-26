@@ -1,28 +1,3 @@
-// Installed package inventory.
-//
-// What is installed in an org, at what version, and — the part that takes work —
-// whether that version is behind something.
-//
-// ---------------------------------------------------------------------------
-// What "is there an update?" can and cannot mean here
-// ---------------------------------------------------------------------------
-// For a third-party managed package there is NO API that answers it:
-//
-//   - AppExchange has no public REST API and no per-listing version feed.
-//   - `SubscriberPackageVersion` is queryable only in a Dev Hub for packages you
-//     OWN. In a subscriber org it says nothing about someone else's package.
-//   - `InstalledSubscriberPackage` gives the installed version and nothing about
-//     what exists upstream.
-//
-// So this module never claims to have checked. Two things it CAN do honestly:
-//
-//   1. Compare the same package across orgs you are already authenticated to —
-//      "prod is behind UAT" is the question people actually have, and it is
-//      fully supported.
-//   2. Compare against a version a human recorded from the vendor. The result is
-//      labelled with where that number came from, so nobody reads it as an API
-//      answer.
-
 /** A package version, as Salesforce models it: four numeric components. */
 export interface PackageVersion {
   major: number;
@@ -98,7 +73,7 @@ export function versionFromParts(
     return Number.isFinite(num) ? num : null;
   };
   const M = n(major);
-  // A package with no readable major version is not a version at all.
+  // GUARD(test: packages/flow-core/test/packages.test.ts::refuses an absent major): an unreadable version must not compare as 0.0.0.0
   if (M === null) return null;
   return { major: M, minor: n(minor) ?? 0, patch: n(patch) ?? 0, build: n(build) ?? 0 };
 }
@@ -139,7 +114,6 @@ export function toInstalledRow(record: Record<string, unknown>): InstalledPackag
     : null;
   return {
     namespace,
-    // An unmanaged package has no namespace; its name is all there is.
     name: typeof pkg.Name === 'string' && pkg.Name ? pkg.Name : (namespace ?? '(unnamed package)'),
     packageId: typeof record.SubscriberPackageId === 'string' ? record.SubscriberPackageId : null,
     versionId:
@@ -162,10 +136,6 @@ export function toInstalledRow(record: Record<string, unknown>): InstalledPackag
 export function packageKey(row: Pick<InstalledPackageRow, 'namespace' | 'name'>): string {
   return row.namespace ?? row.name;
 }
-
-// --------------------------------------------------------------------------
-// Annotations and the viewmodel
-// --------------------------------------------------------------------------
 
 /** One package's entry in `.sfdt/packages.json`. */
 export interface PackageNote {
@@ -238,8 +208,7 @@ export function classifyUpdate(
     };
   }
   if (cmp > 0) {
-    // Not an error — the note is simply stale. Saying so is more useful than
-    // silently treating it as current.
+    // GUARD(test: packages/flow-core/test/packages.test.ts::says the NOTE is stale when installed is newer, rather than calling it current): a note older than the installed version is out of date
     return {
       status: 'ahead-of-record',
       detail: `Installed ${formatVersion(installed)} is NEWER than the recorded ${formatVersion(recorded)}${when} — the note is out of date.`,
@@ -307,14 +276,6 @@ export async function analyzePackages(
     notes: scopeNotes,
   };
 }
-
-// --------------------------------------------------------------------------
-// Cross-org drift
-// --------------------------------------------------------------------------
-//
-// The one update question that IS fully answerable: is this org behind that one?
-// No new auth, no vendor API, and it is what people actually want to know before
-// a release.
 
 export type DriftVerdict =
   | 'same'
@@ -402,7 +363,6 @@ export function comparePackageSets(
     rows.push({ key, name, namespace, sourceVersion: sv, targetVersion: tv, verdict, detail });
   }
 
-  // Drifted first — that is what the reader came for — then alphabetical.
   rows.sort((a, b) => {
     const rank = (r: PackageDriftRow) =>
       r.verdict === 'same' ? 2 : r.verdict === 'unknown' ? 1 : 0;

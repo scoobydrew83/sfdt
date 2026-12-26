@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
 import { Command } from 'commander';
 import path from 'path';
 
@@ -15,6 +15,8 @@ vi.mock('fs-extra', () => ({
 vi.mock('glob', () => ({
   glob: vi.fn(),
 }));
+
+vi.mock('execa', () => ({ execa: vi.fn() }));
 
 vi.mock('inquirer', () => ({
   default: { prompt: vi.fn() },
@@ -37,6 +39,7 @@ vi.mock('../../src/lib/output.js', () => ({
 }));
 
 import fs from 'fs-extra';
+import { execa } from 'execa';
 import { glob } from 'glob';
 import inquirer from 'inquirer';
 import { print } from '../../src/lib/output.js';
@@ -49,17 +52,34 @@ function createProgram() {
   return program;
 }
 
+const stdinWasTTY = process.stdin.isTTY;
+afterAll(() => {
+  process.stdin.isTTY = stdinWasTTY;
+});
+
+const orgList = (...orgs) => ({
+  stdout: JSON.stringify({
+    status: 0,
+    result: {
+      nonScratchOrgs: orgs.map((o) => ({
+        username: `${o.alias}@example.invalid`, accessToken: 'PLACEHOLDER-ACCESS-TOKEN', instanceUrl: 'https://example.invalid', ...o,
+      })),
+      scratchOrgs: [],
+    },
+  }),
+});
+const written = (name) => fs.writeJson.mock.calls.find((c) => c[0].endsWith(`/${name}`))?.[1];
+
 beforeEach(() => {
   vi.resetAllMocks();
   process.exitCode = undefined;
+  process.stdin.isTTY = true;
+  execa.mockRejectedValue(new Error('spawn sf ENOENT'));
 
-  // Default: project root found
   fs.pathExistsSync.mockImplementation((p) => p.endsWith('sfdx-project.json'));
 
-  // .sfdt does not exist yet
   fs.pathExists.mockResolvedValue(false);
 
-  // fs.readJson: return template or sfdx-project.json based on path
   fs.readJson.mockImplementation((filePath) => {
     if (filePath.endsWith('sfdt.config.json')) {
       return Promise.resolve({
@@ -92,10 +112,8 @@ beforeEach(() => {
   fs.ensureDir.mockResolvedValue();
   fs.writeJson.mockResolvedValue();
 
-  // No apex classes found
   glob.mockResolvedValue([]);
 
-  // User answers
   inquirer.prompt.mockResolvedValue({
     projectName: 'test-project',
     defaultOrg: 'dev',
@@ -267,26 +285,21 @@ describe('init command', () => {
   it('enforces validation and conditional display rules on the prompts', async () => {
     await createProgram().parseAsync(['node', 'sfdt', 'init']);
 
-    // The main questionnaire is the prompt-call array holding the projectName question.
     const questions = inquirer.prompt.mock.calls
       .map((c) => c[0])
       .find((arg) => Array.isArray(arg) && arg.some((q) => q.name === 'projectName'));
     const byName = Object.fromEntries(questions.map((q) => [q.name, q]));
 
-    // defaultOrg requires a non-empty alias (line 131).
     expect(byName.defaultOrg.validate('  ')).toBe('Org alias is required');
     expect(byName.defaultOrg.validate('dev')).toBe(true);
 
-    // coverageThreshold must be an integer 0–100 (lines 138-140).
     expect(byName.coverageThreshold.validate(75)).toBe(true);
     expect(byName.coverageThreshold.validate(150)).toContain('between 0 and 100');
     expect(byName.coverageThreshold.validate(3.5)).toContain('between 0 and 100');
 
-    // aiProvider only shown when AI enabled (line 159).
     expect(byName.aiProvider.when({ aiEnabled: true })).toBe(true);
     expect(byName.aiProvider.when({ aiEnabled: false })).toBe(false);
 
-    // http-specific prompts only when provider === 'http' (lines 166, 172, 178).
     expect(byName.aiBaseURL.when({ aiEnabled: true, aiProvider: 'http' })).toBe(true);
     expect(byName.aiBaseURL.when({ aiEnabled: true, aiProvider: 'claude' })).toBe(false);
     expect(byName.aiModel.when({ aiEnabled: true, aiProvider: 'http' })).toBe(true);
@@ -329,8 +342,126 @@ describe('init command', () => {
 
     const config = fs.writeJson.mock.calls.find((c) => c[0].endsWith('config.json'))[1];
     expect(config.features.ai).toBe(false);
-    // http keys are omitted for non-http providers.
     expect(config.ai.baseURL).toBeUndefined();
     expect(print.step).toHaveBeenCalledWith('  AI features: disabled');
+  });
+
+  it('U182: offers the authenticated orgs and preselects the target-org of sf', async () => {
+    execa.mockResolvedValue(orgList({ alias: 'uat', isSandbox: true }, { alias: 'dev', isDefaultUsername: true }));
+    await createProgram().parseAsync(['node', 'sfdt', 'init']);
+
+    const q = inquirer.prompt.mock.calls[0][0].find((x) => x.name === 'defaultOrg');
+    expect(q.type).toBe('select');
+    expect(q.choices.map((c) => c.value)).toEqual(['uat', 'dev', null]);
+    expect(q.default).toBe('dev');
+    expect(JSON.stringify(q.choices)).not.toMatch(/PLACEHOLDER|https:/);
+    const other = inquirer.prompt.mock.calls[0][0].find((x) => x.name === 'otherOrg');
+    expect(other.when({ defaultOrg: null })).toBe(true);
+    expect(other.when({ defaultOrg: 'dev' })).toBe(false);
+  });
+
+  it('U182: an alias typed under "another org" is the one written', async () => {
+    execa.mockResolvedValue(orgList({ alias: 'uat' }));
+    inquirer.prompt.mockResolvedValue({
+      projectName: 'p', defaultOrg: null, otherOrg: 'typed', coverageThreshold: 75, aiEnabled: false, releaseNotesDir: 'release-notes',
+    });
+    await createProgram().parseAsync(['node', 'sfdt', 'init']);
+    expect(written('config.json').defaultOrg).toBe('typed');
+  });
+
+  it('U182: falls back to typing the alias when sf cannot list orgs', async () => {
+    await createProgram().parseAsync(['node', 'sfdt', 'init']);
+    const q = inquirer.prompt.mock.calls[0][0].find((x) => x.name === 'defaultOrg');
+    expect(q.type).toBe('input');
+  });
+
+  it('U182: a question a flag answered is not asked', async () => {
+    inquirer.prompt.mockResolvedValue({ projectName: 'p', aiEnabled: false, releaseNotesDir: 'release-notes' });
+    await createProgram().parseAsync(['node', 'sfdt', 'init', '--org', 'uat', '--coverage-threshold', '80']);
+    const names = inquirer.prompt.mock.calls[0][0].map((x) => x.name);
+    expect(names).not.toContain('defaultOrg');
+    expect(names).not.toContain('coverageThreshold');
+    expect(execa).not.toHaveBeenCalled();
+    expect(written('config.json')).toMatchObject({ defaultOrg: 'uat', deployment: { coverageThreshold: 80 } });
+  });
+
+  describe('without a terminal', () => {
+    beforeEach(() => {
+      process.stdin.isTTY = false;
+    });
+
+    it('U182: without flags it stops, names the flags, and writes nothing', async () => {
+      await createProgram().parseAsync(['node', 'sfdt', 'init']);
+      expect(inquirer.prompt).not.toHaveBeenCalled();
+      expect(fs.writeJson).not.toHaveBeenCalled();
+      expect(print.error).toHaveBeenCalledWith(expect.stringMatching(/--org <alias>.*--yes/s));
+      expect(process.exitCode).toBe(1);
+    });
+
+    it('U182: --org is enough: defaults for the rest, no prompt, no org list', async () => {
+      await createProgram().parseAsync(['node', 'sfdt', 'init', '--org', 'uat', '--no-ai']);
+      expect(inquirer.prompt).not.toHaveBeenCalled();
+      expect(execa).not.toHaveBeenCalled();
+      expect(written('config.json')).toMatchObject({
+        projectName: 'test-project', defaultOrg: 'uat', features: { ai: false }, deployment: { coverageThreshold: 75 },
+      });
+      expect(written('environments.json').default).toBe('uat');
+      expect(process.exitCode).toBeUndefined();
+    });
+
+    it('U182: --yes takes the target-org of sf', async () => {
+      execa.mockResolvedValue(orgList({ alias: 'uat' }, { alias: 'dev', isDefaultUsername: true }));
+      await createProgram().parseAsync(['node', 'sfdt', 'init', '--yes']);
+      expect(inquirer.prompt).not.toHaveBeenCalled();
+      expect(written('config.json').defaultOrg).toBe('dev');
+    });
+
+    it('U182: --yes without a target-org stops and lists the aliases, no tokens', async () => {
+      execa.mockResolvedValue(orgList({ alias: 'uat' }, { alias: 'dev' }));
+      await createProgram().parseAsync(['node', 'sfdt', 'init', '--yes']);
+      expect(fs.writeJson).not.toHaveBeenCalled();
+      const said = JSON.stringify(print.error.mock.calls);
+      expect(said).toMatch(/--org/);
+      expect(said).toMatch(/uat, dev/);
+      expect(said).not.toMatch(/PLACEHOLDER|https:/);
+      expect(process.exitCode).toBe(1);
+    });
+
+    it('U182: an existing configuration is kept unless --force is given', async () => {
+      fs.pathExists.mockResolvedValue(true);
+      await createProgram().parseAsync(['node', 'sfdt', 'init', '--org', 'uat', '--yes']);
+      expect(fs.writeJson).not.toHaveBeenCalled();
+      expect(inquirer.prompt).not.toHaveBeenCalled();
+      expect(print.error).toHaveBeenCalledWith(expect.stringContaining('--force'));
+      expect(process.exitCode).toBe(1);
+
+      process.exitCode = undefined;
+      await createProgram().parseAsync(['node', 'sfdt', 'init', '--org', 'uat', '--yes', '--force']);
+      expect(written('config.json').defaultOrg).toBe('uat');
+      expect(process.exitCode).toBeUndefined();
+    });
+
+    it('U182: a value the prompts would refuse is refused as a flag too', async () => {
+      for (const args of [['--coverage-threshold', '150'], ['--coverage-threshold', '7x'], ['--ai-provider', 'nope'], ['--org', ' ']]) {
+        process.exitCode = undefined;
+        await createProgram().parseAsync(['node', 'sfdt', 'init', '--org', 'uat', ...args]);
+        expect(process.exitCode, args.join(' ')).toBe(1);
+      }
+      expect(fs.writeJson).not.toHaveBeenCalled();
+    });
+  });
+});
+
+describe('init guards', () => {
+  it('recommends ignoring prompts.json and the MCP result cache', async () => {
+    await createProgram().parseAsync(['node', 'sfdt', 'init']);
+    const steps = print.step.mock.calls.map(([line]) => line.trim());
+    expect(steps).toContain('.sfdt/prompts.json');
+    expect(steps).toContain('.sfdt/cache/');
+  });
+
+  it('writes no http-only AI keys for a CLI provider', async () => {
+    await createProgram().parseAsync(['node', 'sfdt', 'init']);
+    expect(Object.keys(written('config.json').ai).sort()).toEqual(['model', 'provider']);
   });
 });

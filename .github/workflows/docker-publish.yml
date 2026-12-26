@@ -1,23 +1,8 @@
 name: Docker Publish
 
-# Builds the official multi-arch image and pushes it to GHCR.
-#
-# - On every published GitHub Release tagged `v*` (a CLI release), builds that tag.
-# - On manual dispatch, builds the current branch (use this to (re)publish a
-#   specific version, e.g. after a Dockerfile fix that didn't ride a version bump).
-# - Weekly on a schedule, rebuilds the latest published sfdt release so the
-#   bundled Salesforce CLI and the base image track their own releases.
-#   Salesforce ships a CLI release every week and supports only the current
-#   one; without this the image keeps the CLI of the last sfdt release.
-#
-# Split out of ci.yml so it can be re-run on demand — a build failure no longer
-# requires a fresh version bump to retry.
-
 on:
   release:
     types: [published]
-  # Thursday 06:23 UTC: the day after Salesforce's usual Wednesday promotion of
-  # a new stable CLI.
   schedule:
     - cron: '23 6 * * 4'
   workflow_dispatch:
@@ -26,10 +11,7 @@ on:
         description: 'Image version tag (e.g. 0.14.0). Defaults to package.json version.'
         required: false
         default: ''
-  # Called by ci.yml's publish job so the image builds automatically on a CLI
-  # release — a GitHub Release created by GITHUB_TOKEN does NOT fire the
-  # `release: published` trigger above, so the CI publish flow invokes this
-  # directly instead of relying on the release event.
+  # GUARD(test: test/workflow-guards.test.js::can be called by the release, whose own event starts nothing): the release event of a workflow starts no other workflow
   workflow_call:
     inputs:
       version:
@@ -43,12 +25,9 @@ permissions:
 
 jobs:
   docker-publish:
-    # Run for dispatch and workflow_call (event_name is the caller's event, e.g.
-    # 'push'); for a `release` event only build CLI tags (`v*`), skipping
-    # ext-v* / vscode-v* releases.
+    # GUARD(test: test/workflow-guards.test.js::ignores the releases of the two extensions): a release of an extension would publish a CLI image
     if: github.repository == 'scoobydrew83/sfdt' && (github.event_name != 'release' || startsWith(github.event.release.tag_name, 'v'))
     runs-on: ubuntu-latest
-    # 15 min npm wait + multi-arch build.
     timeout-minutes: 45
     permissions:
       contents: read
@@ -58,36 +37,31 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          # release: build the released tag; dispatch: build the branch it ran on.
           ref: ${{ github.event_name == 'release' && github.event.release.tag_name || github.ref }}
 
       - name: Resolve + validate version
         id: ver
         env:
-          # `inputs` is populated for both workflow_dispatch and workflow_call.
           INPUT_VERSION: ${{ inputs.version }}
           RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
           if [ "${GITHUB_EVENT_NAME}" = "release" ]; then
             VERSION="${RELEASE_TAG#v}"
           elif [ "${GITHUB_EVENT_NAME}" = "schedule" ]; then
-            # The weekly rebuild republishes what users already run: the latest
-            # published release, not the (possibly unreleased) branch version.
+            # GUARD(test: test/workflow-guards.test.js::rebuilds the published version every week, with the current Salesforce CLI): the weekly build would publish an unreleased version
             VERSION="$(npm view @sfdt/cli version)"
           elif [ -n "${INPUT_VERSION}" ]; then
             VERSION="${INPUT_VERSION}"
           else
             VERSION="$(node -p "require('./package.json').version")"
           fi
-          # Guard against anything unexpected reaching the image tag.
+          # GUARD(test: test/workflow-guards.test.js::refuses a version that is no version): an odd version could end up in the image tag
           if ! printf '%s' "${VERSION}" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+([-.+][0-9A-Za-z.-]+)?$'; then
             echo "Refusing to publish: invalid version '${VERSION}'"; exit 1
           fi
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "Publishing image version ${VERSION}"
-          # The current Salesforce CLI, passed to the build as SF_CLI_VERSION.
-          # A cached `@latest` layer would never change; a version that moves
-          # with each CLI release makes the layer cache miss when it should.
+          # GUARD(test: test/workflow-guards.test.js::rebuilds the published version every week, with the current Salesforce CLI): the cached layer would keep an old Salesforce CLI
           SF_CLI_VERSION="$(npm view @salesforce/cli version)"
           if ! printf '%s' "${SF_CLI_VERSION}" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
             echo "Refusing to build: unexpected Salesforce CLI version '${SF_CLI_VERSION}'"; exit 1
@@ -95,26 +69,12 @@ jobs:
           echo "sf_cli_version=${SF_CLI_VERSION}" >> "$GITHUB_OUTPUT"
           echo "Bundling Salesforce CLI ${SF_CLI_VERSION}"
 
-      # The image installs from the public registry, and `publish` runs seconds
-      # earlier in the same workflow — npm's own output says the package "may
-      # take a few minutes to become available". v0.24.0 failed here: the build
-      # 404'd on @sfdt/flow-core's tarball ~100s after it was published, because
-      # a *transitive* dep had not propagated yet.
-      #
-      # `npm install --dry-run` resolves the whole tree and fetches nothing, so
-      # it fails on exactly the same 404 the image build would — a precise
-      # precondition rather than a proxy for one. `npm view` is not enough:
-      # metadata appears before the tarball is fetchable, which is what bit us.
+      # GUARD(test: test/workflow-guards.test.js::waits until npm serves the package and everything it needs): npm shows a version before its files and dependencies can be fetched
       - name: Wait for the npm tarball (and its deps) to be fetchable
         env:
           VERSION: ${{ steps.ver.outputs.version }}
         run: |
-          # Up to ~15 min with backoff (10s doubling to a 60s cap). v0.27.1's
-          # cli and plugin took 4–6 minutes after `npm publish` returned before
-          # they were installable, and the old 5-minute wait missed by seconds.
-          # Resolve in a scratch dir, not with -g: the global form additionally
-          # depends on the runner's npm prefix existing, which turns an
-          # unrelated environment problem into an indistinguishable failure.
+          # GUARD(test: test/workflow-guards.test.js::waits until npm serves the package and everything it needs): packages took up to six minutes to appear on npm
           PROBE="$(mktemp -d)"
           trap 'rm -rf "$PROBE"' EXIT
           cd "$PROBE"
@@ -130,7 +90,7 @@ jobs:
             sleep "${DELAY}"; DELAY=$(( DELAY * 2 > 60 ? 60 : DELAY * 2 ))
           done
           echo "::error::@sfdt/cli@${VERSION} still does not resolve after 15 minutes (${attempt} attempts). Re-run this workflow by dispatch once npm serves it."
-          # Surface the actual resolution error rather than only the timeout.
+          # GUARD(test: test/workflow-guards.test.js::waits until npm serves the package and everything it needs): the log would say that time ran out, and not why
           npm install --dry-run --no-audit --no-fund "@sfdt/cli@${VERSION}" || true
           exit 1
 
@@ -150,7 +110,7 @@ jobs:
           context: .
           platforms: linux/amd64,linux/arm64
           push: true
-          # Pull the base image fresh so OS fixes in node:22-slim ride along.
+          # GUARD(test: test/workflow-guards.test.js::rebuilds the published version every week, with the current Salesforce CLI): the image would miss fixes of the base image
           pull: true
           build-args: |
             VERSION=${{ steps.ver.outputs.version }}

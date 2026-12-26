@@ -159,7 +159,6 @@ describe('renderPopup', () => {
     const dots = root().querySelectorAll('.sfdt-popup-dot');
     expect(dots.length).toBe(2);
     dots.forEach((d) => expect(d.getAttribute('aria-hidden')).toBe('true'));
-    // Every status row carries a role and a readable value.
     const rows = root().querySelectorAll('[role="status"]');
     expect(rows.length).toBe(2);
     expect(root().textContent).toContain('not signed in');
@@ -227,7 +226,6 @@ describe('renderPopup', () => {
     );
     const buttons = Array.from(root().querySelectorAll('button'));
     const labels = buttons.map((b) => b.textContent);
-    // Side panel now leads; it's the primary button.
     expect(labels).toEqual(['Open side panel', 'Open Workspace', 'Quick menu', 'Settings']);
     expect(buttons[0]?.classList.contains('primary')).toBe(true);
     expect(buttons[1]?.classList.contains('primary')).toBe(false);
@@ -261,9 +259,6 @@ describe('renderPopup', () => {
     expect(headings.length).toBe(1);
   });
 
-  // The popup was rebuilt onto lib/ui-styles + lib/icons: a command list with a
-  // pinned footer, instead of four full-width bordered buttons that read as a
-  // form. These pin the structure the shared sheet styles.
   describe('shared component layer', () => {
     function render(over: Partial<PopupState> = {}): void {
       renderPopup(
@@ -294,8 +289,6 @@ describe('renderPopup', () => {
       for (const b of root().querySelectorAll('.sfdt-popup-actions button')) {
         const svg = b.querySelector('svg');
         expect(svg).not.toBeNull();
-        // Decorative: the label carries the meaning, so the glyph is hidden from
-        // assistive tech rather than read out as a second, redundant name.
         expect(b.querySelector('.sfdt-glyph')?.getAttribute('aria-hidden')).toBe('true');
         expect(svg?.getAttribute('stroke')).toBe('currentColor');
       }
@@ -307,7 +300,6 @@ describe('renderPopup', () => {
       expect(foot).not.toBeNull();
       expect(foot?.querySelector('.sfdt-popup-version')?.textContent).toBe('v0.7.0');
       expect(foot?.querySelector('button')?.textContent).toBe('Settings');
-      // Settings must not also appear in the main list.
       const listLabels = Array.from(
         root().querySelectorAll('.sfdt-popup-actions button'),
       ).map((b) => b.textContent);

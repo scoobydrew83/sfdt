@@ -9,8 +9,10 @@ any logic, so it stays in lockstep with whatever version of `sfdt` you have on
 your PATH.
 
 > Published to the VS Code Marketplace as **`sfdt.sfdt-devtools`** (publisher
-> `sfdt`, display name "SFDT for Salesforce"). Install from the Extensions view,
-> or: `code --install-extension sfdt.sfdt-devtools`. The npm workspace package is
+> `sfdt`, display name "SFDT for Salesforce"), and with every release to
+> [Open VSX](https://open-vsx.org/extension/sfdt/sfdt-devtools) under the same id
+> for editors built on VS Code that install from there. Install from the
+> Extensions view, or: `code --install-extension sfdt.sfdt-devtools`. The npm workspace package is
 > named `sfdt-devtools` — the Marketplace requires an unscoped name, so it is not
 > the scoped `@sfdt/...` form used by the other workspaces.
 
@@ -52,12 +54,42 @@ The SFDT activity-bar container holds three views plus a status bar:
   one of them in the workspace settings is replaced by the tint and is **not**
   restored when the tint goes off: the key is removed, so set it again yourself.
 - **Status bar** — shows the active org and the worst monitor/audit status.
+- **Agent tests** — a **▶ Run agent test** CodeLens at the top of every Agentforce
+  test definition, both `*.aiEvaluationDefinition-meta.xml` (Testing Center) and
+  `*.aiTestingDefinition-meta.xml` (Agentforce Studio), runs
+  `sfdt agent-test --spec <name>` in the terminal with the `--test-runner` that
+  matches the definition type. `SFDT: Run Agent Test (Agentforce)` does the
+  same for the active file, or asks for the API name (then `sf` detects the runner).
+- **MCP server for chat** — registers `sfdt mcp start` with VS Code's MCP
+  server definition provider API, so chat lists the **sfdt** tools without an
+  `mcp.json` entry. It is offered only when the first workspace folder is a
+  Salesforce DX project or inside one; it starts in that project and is pinned to
+  it with `SFDT_MCP_PROJECT_ROOTS`, so it serves that project only. With no
+  folder open, or a project only in a subfolder of the workspace folder, there is
+  no server: open the project folder. See [MCP](https://github.com/scoobydrew83/sfdt/blob/main/docs/MCP.md).
+- **Smart Deploy — Validate & Review** — runs `sfdt deploy --smart --dry-run --json`
+  and shows the delta, test level and validation job from the CLI's JSON result.
+  The **SFDT Results** channel lists what `sf` reported, as the CLI prints it:
+  each validated and each deleted file, the failures, the test summary.
+  After a passed validation against production, **Deploy now** promotes that job
+  with `sf project deploy quick --job-id <id> --target-org <org>` (its tests are
+  not run again); otherwise it runs `sfdt deploy --smart`. Both ask first, in a
+  modal that names the org, and the job id for a quick deploy. Needs an sfdt CLI
+  with `deploy --smart --json`.
+- **Run one Apex test class** — `SFDT: Run This Test Class` (command palette) runs
+  `sfdt test --class-names <name>` for the Apex test class in the active editor,
+  so the run lands in sfdt's test history. There is no CodeLens for it: for
+  ad-hoc runs, use the **Testing** sidebar of the Salesforce Apex extension (in
+  the Salesforce Extension Pack), which puts its own Run Test lenses on the same
+  classes.
 
 New here? When the `sfdt` CLI isn't found or the project isn't initialized, the
 views offer a one-click **Run sfdt init** and links to the install docs.
 
 ## Requirements
 
+- VS Code 1.129 or later (or an editor built on it), the same floor as the Salesforce Extension
+  Pack.
 - The `sfdt` CLI installed and on your PATH (`npm i -g @sfdt/cli`), or set
   `sfdt.cliPath` to its location.
 - A Salesforce DX project initialized with `sfdt init`.

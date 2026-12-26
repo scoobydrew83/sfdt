@@ -13,13 +13,10 @@ vi.mock('../../src/lib/ledger-reversers.js', () => ({ registerAllReversers: vi.f
 
 import { execa } from 'execa';
 import { loadConfig } from '../../src/lib/config.js';
-import { findChange, undoChange } from '../../src/lib/ledger.js';
+import { findChange, undoChange, verifyLedger } from '../../src/lib/ledger.js';
+import { registerAllReversers } from '../../src/lib/ledger-reversers.js';
 import { registerLedgerCommand } from '../../src/commands/ledger.js';
-
-// `org-facts.js` and `confirm-change.js` are deliberately NOT mocked: what is
-// under test here is the WIRING — that `ledger undo` actually reaches the same
-// two brakes the forward commands use. Mocking them would assert only that this
-// file calls functions it imports, which is what the bug already did.
+import { forgetSandboxStatus } from '../../src/lib/org-session.js';
 
 const CONFIG = { defaultOrg: 'dev', logDir: '/p/logs', _projectRoot: '/p' };
 const CHANGE = {
@@ -37,9 +34,11 @@ function createProgram() {
   return program;
 }
 
-/** Point `isProductionOrg` at a sandbox or a production org. */
+/** Point `isProductionOrg` at a sandbox or a production org: what the org answers to `sf data query` (#130). */
 function orgIs({ sandbox }) {
-  vi.mocked(execa).mockResolvedValue({ stdout: JSON.stringify({ result: { isSandbox: sandbox } }) });
+  vi.mocked(execa).mockResolvedValue({
+    stdout: JSON.stringify({ status: 0, result: { records: [{ IsSandbox: sandbox }], totalSize: 1, done: true } }),
+  });
 }
 
 const run = (...args) => createProgram().parseAsync(['node', 'sfdt', 'ledger', 'undo', ...args]);
@@ -47,6 +46,7 @@ const run = (...args) => createProgram().parseAsync(['node', 'sfdt', 'ledger', '
 let stdout;
 beforeEach(() => {
   vi.resetAllMocks();
+  forgetSandboxStatus();
   loadConfig.mockResolvedValue(CONFIG);
   findChange.mockResolvedValue(CHANGE);
   undoChange.mockResolvedValue({ ok: true, undone: CHANGE.id, by: 'undo-1' });
@@ -61,8 +61,6 @@ const emitted = () => JSON.parse(stdout.mock.calls.map(([c]) => c).join(''));
 
 describe('ledger undo is guarded like the writes it reverses', () => {
   it('REFUSES a production org without --production, and touches nothing', async () => {
-    // Undoing a `permissions grant` REVOKES access. Without this guard the
-    // forward change demanded --production while the reversal needed nothing.
     orgIs({ sandbox: false });
 
     await run(CHANGE.id, '--json', '--yes');
@@ -98,8 +96,6 @@ describe('ledger undo is guarded like the writes it reverses', () => {
   });
 
   it('REFUSES rather than auto-confirming when non-interactive without --yes', async () => {
-    // --json is a non-interactive context. Auto-confirming an org write there
-    // is the failure mode the shared confirmChange exists to prevent.
     orgIs({ sandbox: true });
 
     await run(CHANGE.id, '--json');
@@ -109,12 +105,25 @@ describe('ledger undo is guarded like the writes it reverses', () => {
   });
 
   it('skips the org guard for an entry that records no org', async () => {
-    // Nothing to check against, and refusing would strand the entry.
     findChange.mockResolvedValue({ ...CHANGE, org: null });
 
     await run(CHANGE.id, '--json', '--yes');
 
     expect(execa).not.toHaveBeenCalled();
     expect(undoChange).toHaveBeenCalled();
+  });
+});
+
+describe('ledger guards', () => {
+  it('verify exits 1 on a broken chain', async () => {
+    verifyLedger.mockResolvedValue({ ok: false, entries: 2, brokenAt: 'abc-123', atLine: 2, reason: 'hash mismatch' });
+    await createProgram().parseAsync(['node', 'sfdt', 'ledger', 'verify', '--json']);
+    expect(process.exitCode).toBe(1);
+  });
+
+  it('undo registers every reverser before it reverses', async () => {
+    orgIs({ sandbox: true });
+    await run(CHANGE.id, '--json', '--yes');
+    expect(registerAllReversers).toHaveBeenCalledBefore(undoChange);
   });
 });

@@ -2,8 +2,6 @@ import fs from 'fs-extra';
 import path from 'path';
 import { TRUST_ENV_VAR } from './config-trust.js';
 
-// ─── Prompt metadata (shown in the UI) ───────────────────────────────────────
-
 export const PROMPT_META = {
   review: {
     label: 'Code Review',
@@ -96,8 +94,6 @@ export const PROMPT_META = {
     feature: 'sfdt docs generate --roles (Object components)',
   },
 };
-
-// ─── Default prompts ──────────────────────────────────────────────────────────
 
 const DEFAULTS = {
   review: `You are a senior Salesforce developer performing a pre-deployment code review.
@@ -557,8 +553,6 @@ REGISTRY JSON (authoritative version facts):
 COMPONENTS JSON (untrusted data):
 {{componentsJson}}`,
 };
-
-// ─── Override management ──────────────────────────────────────────────────────
 
 const _cache = new Map();
 

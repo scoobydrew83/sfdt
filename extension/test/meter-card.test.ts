@@ -1,8 +1,3 @@
-// ui/meter-card.ts is the card four surfaces had each built: Apex governor
-// limits, org limits, code coverage, and the Workspace overview tiles. The BAND
-// stays the caller's call — 90% coverage is healthy, 90% of an API limit is an
-// incident — so what's tested here is the presentation contract and the clamp.
-
 import { describe, it, expect, beforeEach } from 'vitest';
 import { meterCard, meterGrid, usageTone } from '../ui/meter-card.js';
 
@@ -35,8 +30,6 @@ describe('meterCard()', () => {
   });
 
   it('CLAMPS a pct outside 0..1 rather than rendering a bar off the card', () => {
-    // Used > max is a real Salesforce answer for some limits, and a caller
-    // dividing by zero produces Infinity. Neither should be a layout bug.
     expect(fill(meterCard({ label: 'x', value: '1', pct: 1.4, tone: 'bad' })).style.width).toBe('100%');
     expect(fill(meterCard({ label: 'x', value: '1', pct: -0.2, tone: 'ok' })).style.width).toBe('0%');
     expect(
@@ -46,9 +39,6 @@ describe('meterCard()', () => {
   });
 
   it('carries the tone as a class, not as a colour', () => {
-    // The five independent BAND_COLOUR maps this replaced each wrote a colour
-    // inline, which is how one of them ended up using a FILL token as a
-    // foreground and rendering low-contrast in dark mode.
     expect(fill(meterCard({ label: 'x', value: '1', pct: 0.9, tone: 'bad' })).className).toBe('sfdt-bad');
     expect(fill(meterCard({ label: 'x', value: '1', pct: 0.1, tone: 'idle' })).className).toBe(
       'sfdt-idle',
@@ -56,8 +46,6 @@ describe('meterCard()', () => {
   });
 
   it('hides the bar from assistive tech', () => {
-    // The value above already states it in words, and a bar is the one thing a
-    // screen reader cannot usefully render.
     const card = meterCard({ label: 'Heap', value: '3.0 MB', pct: 0.5, tone: 'ok' });
     expect(card.querySelector('.sfdt-meter')?.getAttribute('aria-hidden')).toBe('true');
   });

@@ -27,7 +27,6 @@ export function evaluatePrereqs(probe: PrereqProbe): PrereqState {
   const missing: PrereqAction[] = [];
   if (!probe.hasSf) missing.push({ id: 'install-sf', label: 'Install the Salesforce CLI (sf)' });
   if (!probe.hasSfdt) missing.push({ id: 'install-sfdt', label: 'Install the sfdt CLI' });
-  // Config only matters once the CLI exists.
   if (probe.hasSfdt && !probe.hasConfig) missing.push({ id: 'init', label: 'Run sfdt init' });
   return { ready: missing.length === 0, missing };
 }

@@ -1,0 +1,279 @@
+import fs from 'fs-extra';
+import path from 'path';
+import { execa } from 'execa';
+import { glob } from 'glob';
+import inquirer from 'inquirer';
+import { runScript } from './script-runner.js';
+import { generateReleaseManifest } from './release-manifest.js';
+import { createReleasePrompts, createUnattendedReleaseAnswers } from './release-prompts.js';
+import { isAiAvailable, runAiPrompt } from './ai.js';
+import { gatherGitLog, frameProvidedContext } from './ai-context.js';
+import { getPrompt, interpolate } from './prompts.js';
+import { isNonInteractive } from './non-interactive.js';
+import { print } from './output.js';
+
+const FLAG_HELP =
+  'pass --yes to commit and tag, --yes --no-tag to commit only, or --no-commit to only write the files';
+
+/**
+ * What the flags decide, before anything runs.
+ *
+ * `null` means "ask". Without a terminal nothing can be asked, so a commit that
+ * no flag settled stops the run here, with the flags named, and nothing is
+ * written. `--json` counts as no terminal.
+ *
+ * @param {{yes?: boolean, commit?: boolean, tag?: boolean, json?: boolean}} options
+ */
+export function resolveReleaseMode(options) {
+  const interactive = !options.yes && !options.json && !isNonInteractive();
+  const commit = options.commit === false ? false : options.yes ? true : null;
+  if (!interactive && commit === null) {
+    throw new Error(`sfdt release cannot ask what to commit here (${options.json ? '--json' : 'no terminal'}): ${FLAG_HELP}.`);
+  }
+  const tag = options.commit === false || options.tag === false ? false : options.yes ? true : null;
+  return { interactive, commit, tag };
+}
+
+/**
+ * `sfdt release`: write the manifests, move the changelog section, optionally
+ * write AI release notes, then commit, tag, deploy and push, each only when the
+ * person or a flag said so. A push or a deploy has no flag: it happens only at
+ * a prompt.
+ *
+ * @param {object} config
+ * @param {object} args
+ * @param {string|null} args.releaseName - the label from the argument or --name;
+ *   without one the engine suggests the next version
+ * @param {string} args.pkgTarget
+ * @param {ReturnType<typeof resolveReleaseMode>} args.mode
+ * @returns {Promise<object>} what happened (the `result` of `--json`)
+ */
+export async function runRelease(config, { releaseName, pkgTarget, mode }) {
+  const projectRoot = config._projectRoot;
+  const changelogFile = pkgTarget !== 'all'
+    ? path.join(config.changelogDir || 'changelogs', `${pkgTarget}.md`)
+    : 'CHANGELOG.md';
+
+  if (!mode.interactive && mode.commit) await assertNoPendingChanges(projectRoot);
+
+  print.header('Generating Release Manifest');
+
+  const result = await generateReleaseManifest(config, {
+    version: releaseName || undefined,
+    packageTarget: pkgTarget,
+    changelogFile,
+    prompts: mode.interactive ? createReleasePrompts(config) : createUnattendedReleaseAnswers(),
+    log: print,
+  });
+  const label = result.version;
+  if (result.status === 'cancelled') {
+    print.info('No release generated.');
+    return { version: label, package: pkgTarget, files: [], notDeleted: [], committed: false, commit: null, tag: null, pushed: false, deployed: false };
+  }
+  print.success('Release manifest generated.');
+
+  if (mode.interactive) await offerReleaseNotes(config, pkgTarget, label);
+  else if (config.features?.ai) print.info('AI release notes are written only at a terminal; skipped.');
+
+  const outcome = {
+    version: label,
+    package: pkgTarget,
+    files: mode.interactive ? [] : await releaseFiles(config, label, changelogFile),
+    notDeleted: result.notDeleted ?? [],
+    committed: false,
+    commit: null,
+    tag: null,
+    pushed: false,
+    deployed: false,
+  };
+  if (mode.commit === false) {
+    print.info(`Files written, nothing committed (--no-commit). Version ${label}.`);
+    return outcome;
+  }
+  try {
+    await gitWorkflow(config, { version: label, pkgTarget, changelogFile, mode, outcome });
+  } catch (err) {
+    err.releaseOutcome = outcome;
+    throw err;
+  }
+  return outcome;
+}
+
+/** A run that commits by itself must not sweep staged or half-done work into the release commit. */
+async function assertNoPendingChanges(projectRoot) {
+  // GUARD(test: test/lib/release-noninteractive.test.js::U052: --yes does not take a touched file with the same contents for a change): diff-index compares file times, so a touched file looks changed
+  await execa('git', ['update-index', '-q', '--refresh'], { cwd: projectRoot, reject: false });
+  const res = await execa('git', ['diff-index', '--quiet', 'HEAD', '--'], { cwd: projectRoot, reject: false });
+  if (res.exitCode === 1) {
+    throw new Error('The working directory has uncommitted changes. Commit or stash them first, or pass --no-commit to only write the files.');
+  }
+  if (res.exitCode !== 0) throw new Error(`git could not read the working directory: ${res.stderr || 'unknown error'}`);
+}
+
+/** The files this release wrote, relative to the project root. */
+async function releaseFiles(config, version, changelogFile) {
+  const projectRoot = config._projectRoot;
+  const manifestDir = config.manifestDir || 'manifest/release';
+  const names = await glob(`**/rl-${version}-*`, { cwd: path.join(projectRoot, manifestDir), posix: true });
+  const files = names.sort().map((n) => path.posix.join(manifestDir, n));
+  const changelog = await execa('git', ['diff', '--quiet', '--', changelogFile], { cwd: projectRoot, reject: false });
+  if (changelog.exitCode === 1) files.push(changelogFile);
+  return files;
+}
+
+function resolveNotesPath(config, projectRoot, pkgTarget, version) {
+  const releaseNotesDir = config.releaseNotesDir || 'release-notes';
+  const layout = config.manifestLayout || 'flat';
+
+  let notesFileName, notesSubdir;
+  if (pkgTarget !== 'all') {
+    if (layout === 'subpath') {
+      notesFileName = `rl-${version}-RELEASE-NOTES.md`;
+      notesSubdir = pkgTarget;
+    } else {
+      notesFileName = `rl-${version}-${pkgTarget}-RELEASE-NOTES.md`;
+      notesSubdir = '';
+    }
+  } else {
+    notesFileName = `rl-${version}-RELEASE-NOTES.md`;
+    notesSubdir = '';
+  }
+
+  const notesRelPath = notesSubdir
+    ? path.join(releaseNotesDir, notesSubdir, notesFileName)
+    : path.join(releaseNotesDir, notesFileName);
+  const notesFilePath = path.join(projectRoot, notesRelPath);
+  return { notesRelPath, notesFilePath };
+}
+
+async function offerReleaseNotes(config, pkgTarget, version) {
+  const projectRoot = config._projectRoot;
+  if (!config.features?.ai || !(await isAiAvailable(config))) return;
+  const { generateNotes } = await inquirer.prompt([
+    {
+      type: 'confirm',
+      name: 'generateNotes',
+      message: 'Generate AI-powered release notes from git log?',
+      default: true,
+    },
+  ]);
+  if (!generateNotes) return;
+
+  const { notesRelPath, notesFilePath } = resolveNotesPath(config, projectRoot, pkgTarget, version);
+  await fs.ensureDir(path.dirname(notesFilePath));
+
+  const pkgDesc = pkgTarget !== 'all' ? ` for package "${pkgTarget}"` : '';
+  print.info(`Generating release notes for ${version}${pkgDesc}...`);
+
+  const releaseNotesTemplate = await getPrompt('release-notes', config._configDir);
+  let prompt = interpolate(releaseNotesTemplate, {
+    version,
+    outputPath: notesFilePath,
+    ...(pkgTarget !== 'all' ? { packageName: pkgTarget } : {}),
+  });
+
+  // GUARD(test: test/commands/release.test.js::gives the model the git history as text and lets it only read): git log can write files (--output), so the model gets no git tool
+  const gitLog = await gatherGitLog(projectRoot, { limit: 30 });
+  prompt += frameProvidedContext('Git history', gitLog);
+
+  // GUARD(test: test/commands/release.test.js::gives the model the git history as text and lets it only read): commit text could instruct the model to write a git hook
+  const notesResponse = await runAiPrompt(prompt, {
+    config,
+    allowedTools: ['Read'],
+    cwd: projectRoot,
+    aiEnabled: true,
+    interactive: false,
+  });
+
+  if (notesResponse?.stdout?.trim()) {
+    await fs.writeFile(notesFilePath, notesResponse.stdout.trim() + '\n');
+  }
+  if (await fs.pathExists(notesFilePath)) {
+    print.success(`Release notes saved to ${notesRelPath}`);
+  }
+}
+
+async function confirm(name, message, def) {
+  const answer = await inquirer.prompt([{ type: 'confirm', name, message, default: def }]);
+  return answer[name];
+}
+
+/** Run a git command that changes something: a refusal is an error, never a success message. */
+async function gitOrThrow(what, args, execOpts) {
+  const res = await execa('git', args, execOpts);
+  if (res.exitCode !== 0) throw new Error(`git ${what} failed: ${(res.stderr || res.stdout || `exit code ${res.exitCode}`).trim()}`);
+}
+
+/** Stage, commit, tag, offer the deploy, push. Fills in `outcome` as each step succeeds. */
+async function gitWorkflow(config, { version, pkgTarget, changelogFile, mode, outcome }) {
+  const projectRoot = config._projectRoot;
+  const manifestDir = config.manifestDir || 'manifest/release';
+  const execOpts = { cwd: projectRoot, reject: false };
+
+  print.header('Git Workflow');
+
+  // GUARD(test: test/commands/release.test.js::stages release notes and CHANGELOG in git workflow): subpath layouts keep the files one folder deeper
+  await execa('git', ['add', '-f', `${manifestDir}/rl-${version}-*`], execOpts);
+  await execa('git', ['add', '-f', `${manifestDir}/*/rl-${version}-*`], execOpts);
+
+  const changelogDiff = await execa('git', ['diff', '--quiet', changelogFile], execOpts);
+  if (changelogDiff.exitCode !== 0) {
+    await execa('git', ['add', changelogFile], execOpts);
+  }
+
+  const { notesRelPath, notesFilePath } = resolveNotesPath(config, projectRoot, pkgTarget, version);
+  if (await fs.pathExists(notesFilePath)) {
+    await execa('git', ['add', notesRelPath], execOpts);
+  }
+
+  const status = await execa('git', ['status', '--short'], execOpts);
+  const stagedFiles = (status.stdout || '').split('\n').filter((l) => /^[AM]/.test(l));
+
+  if (stagedFiles.length === 0) {
+    if (!mode.interactive) throw new Error('git staged none of the release files, so nothing was committed or tagged.');
+    print.warning('No files to commit (manifests may already be committed)');
+    return;
+  }
+
+  print.info('Staged files:');
+  for (const line of stagedFiles) {
+    print.step(`  ${line}`);
+  }
+
+  if (!(mode.commit ?? (await confirm('doCommit', 'Commit these changes?', true)))) {
+    print.warning('Changes not committed');
+    return;
+  }
+
+  const pkgLabel = pkgTarget !== 'all' ? `${pkgTarget} ` : '';
+  await gitOrThrow('commit', ['commit', '-m', `release: Generate manifests for ${pkgLabel}${version}`], execOpts);
+  outcome.committed = true;
+  outcome.commit = (await execa('git', ['rev-parse', 'HEAD'], execOpts)).stdout?.trim() || null;
+  print.success('Changes committed');
+
+  const tag = `v${version}`;
+  const doTag = mode.tag ?? (await confirm('doTag', `Create git tag ${tag}?`, true));
+  if (doTag) {
+    await gitOrThrow('tag', ['tag', '-a', tag, '-m', `Release ${version}`], execOpts);
+    outcome.tag = tag;
+    print.success(`Tag ${tag} created`);
+  }
+
+  if (!mode.interactive) {
+    if (doTag) print.info(`Nothing was pushed. Push the tag with: git push origin ${tag}`);
+    return;
+  }
+
+  if (await confirm('proceedToDeploy', 'Proceed to deployment?', false)) {
+    print.header('Deploying');
+    await runScript('core/deployment-assistant.sh', config, { cwd: projectRoot });
+    outcome.deployed = true;
+    print.success('Deployment completed successfully.');
+  }
+
+  if (doTag && (await confirm('doPush', `Push tag ${tag} to remote?`, false))) {
+    await gitOrThrow('push', ['push', 'origin', tag], execOpts);
+    outcome.pushed = true;
+    print.success('Tag pushed to remote');
+  }
+}

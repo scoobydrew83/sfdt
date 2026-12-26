@@ -33,14 +33,12 @@ describe('describe-cache — session singleton (AC-5)', () => {
     const apiGet = vi.fn().mockResolvedValue({ name: 'Account', fields: [] });
     const api = fakeApi({ apiGet, orgOrigin: 'https://acme.my.salesforce.com' } as Partial<SalesforceApiClient>);
 
-    // Two independent consumers reach for the shared cache.
     const consumerOne = getDescribeCache(api);
     const consumerTwo = getDescribeCache(api);
 
     consumerOne.getSObject('rest', 'Account');
     consumerTwo.getSObject('rest', 'Account');
     await tick();
-    // A third read after the fetch resolves still hits the cache.
     consumerOne.getSObject('rest', 'Account');
 
     expect(apiGet).toHaveBeenCalledTimes(1);
@@ -87,7 +85,7 @@ describe('describe-cache — listeners', () => {
     cache.getSObject('rest', 'Account');
     await tick();
     expect(first).toHaveBeenCalledTimes(2);
-    expect(second).toHaveBeenCalledTimes(1); // unsubscribed — not called again
+    expect(second).toHaveBeenCalledTimes(1);
   });
 
   it('still fires a constructor-supplied onUpdate (back-compat)', async () => {
@@ -100,10 +98,6 @@ describe('describe-cache — listeners', () => {
   });
 });
 
-// P4-1 declares the edit-relevant describe attributes on FieldDescribe. That is
-// a types-only change, and the claim it rests on is behavioural: the cache
-// stores the describe payload wholesale, so the attributes are already there.
-// This pins that claim so a future "mapping" refactor cannot quietly drop them.
 describe('describe-cache — edit-relevant field attributes (P4-1)', () => {
   it('passes the whole field payload through untouched', async () => {
     const wireField = {
@@ -138,9 +132,6 @@ describe('describe-cache — edit-relevant field attributes (P4-1)', () => {
   });
 });
 
-// A failed describe used to record only `status: 'error'`, so every consumer
-// (schema-browser, the SOQL runner's autocomplete) could say no more than
-// "failed to load" — the org's reason was thrown away at the cache boundary.
 describe('describe-cache keeps WHY a describe failed', () => {
   it('carries the org error message on a failed global describe', async () => {
     const apiGet = vi

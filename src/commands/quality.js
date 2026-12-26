@@ -5,7 +5,7 @@ import { isAiAvailable, runAiPrompt } from '../lib/ai.js';
 import { getPrompt } from '../lib/prompts.js';
 import { print, emitJson, emitJsonError } from '../lib/output.js';
 import { resolveExitCode } from '../lib/exit-codes.js';
-import { DEPRECATION_NOTICES } from '../lib/deprecations.js';
+import { isNonInteractive } from '../lib/non-interactive.js';
 import { scanApexReadiness, shouldFailBuild, API_V67 } from '../lib/api-readiness.js';
 import { runTestForHintsCheck } from '../lib/smart-deploy.js';
 import { runApexGuruCheck, persistApexGuruSnapshot } from '../lib/apexguru-runner.js';
@@ -23,9 +23,10 @@ import {
 
 /**
  * Scan analyzer stdout for the "scan skipped" JSON marker emitted by
- * scripts/quality/code-analyzer.sh when the Salesforce Code Analyzer
- * (sf scanner) is not installed or its run failed. Returns the reason
- * string when found, or null when the output represents a real scan.
+ * scripts/quality/code-analyzer.sh when Salesforce Code Analyzer v5
+ * (`sf code-analyzer run`) is not installed, or its run failed or wrote no
+ * readable JSON. Returns the reason string when found, or null when the
+ * output represents a real scan.
  */
 export function detectSkippedScan(output) {
   for (const line of String(output || '').split('\n')) {
@@ -37,7 +38,7 @@ export function detectSkippedScan(output) {
         return parsed.reason || parsed._sfdt_unavailable || 'static scan skipped';
       }
     } catch {
-      // Not a JSON line — keep scanning.
+      // GUARD(test: test/commands/quality.test.js::finds the skipped marker after a brace line that is not JSON): non-JSON lines in analyzer output must be skipped
     }
   }
   return null;
@@ -55,7 +56,7 @@ const FINDING_HINTS = {
   'missing-sharing':
     "Classes with no sharing keyword default to 'with sharing' at API v67 — declare the intended sharing mode explicitly.",
   'system-mode-dml':
-    "'without sharing' classes performing SOQL/DML rely on system mode — review whether user-mode-by-default changes their behaviour.",
+    "'without sharing' classes and trigger bodies performing SOQL/DML may rely on system mode — at API v67 database operations run in user mode by default (seen live for SOQL in a trigger body; DML there follows the same rule but was not observed); set an explicit access mode (WITH SYSTEM_MODE / 'as system' / AccessLevel.SYSTEM_MODE, or the USER_MODE forms).",
 };
 
 /**
@@ -112,7 +113,6 @@ function renderApexGuruResult(check) {
     print.success(check.summary);
     return;
   }
-  // warn — findings or a degraded (enabled-but-incomplete) analysis.
   print.warning(check.summary);
   for (const f of check.findings) {
     const where = `${f.file}${f.line != null ? `:${f.line}` : ''}`;
@@ -137,8 +137,7 @@ async function runApexGuruSection(config, options) {
     await persistApexGuruSnapshot(config, check);
     return check;
   } catch (err) {
-    // Defensive: even an unexpected bug in the check must not alter the
-    // quality exit code.
+    // GUARD(test: test/commands/quality.test.js::an unexpected ApexGuru crash degrades to a warning, never an error exit): ApexGuru bug must not change the exit code
     print.warning(`ApexGuru check skipped (unexpected failure): ${err.message}`);
     return null;
   }
@@ -163,8 +162,6 @@ async function runApexGuruOnly(options) {
     print.header('ApexGuru org-side analysis');
     renderApexGuruResult(check);
   } catch (err) {
-    // Only infrastructure failures land here (e.g. unreadable .sfdt config) —
-    // runApexGuruCheck itself never throws.
     if (jsonMode) {
       emitJsonError(err);
     } else {
@@ -227,14 +224,16 @@ async function runApi67Scan(options) {
       return;
     }
 
-    print.header(`API v${API_V67} Readiness (Summer '26 user-mode-by-default)`);
+    const target = report.targetApiVersion ?? API_V67;
+    print.header(`API v${target} Readiness (Summer '26 user-mode-by-default)`);
     print.info(
-      `Project sourceApiVersion: ${report.apiVersion ?? 'unknown'} — scanned Apex classes and triggers.`,
+      `Project sourceApiVersion: ${report.apiVersion ?? 'unknown'} — each class and trigger is judged by its own apiVersion (its -meta.xml).` +
+        (report.filesBelowTarget ? ` ${report.filesBelowTarget} file(s) are still saved below v${target}.` : ''),
     );
     console.log('');
 
     if (report.findings.length === 0) {
-      print.success(`No API v${API_V67} readiness issues found.`);
+      print.success(`No API v${target} readiness issues found.`);
     } else {
       const byType = new Map();
       for (const finding of report.findings) {
@@ -260,13 +259,11 @@ async function runApi67Scan(options) {
     );
 
     if (failing) {
-      print.error(
-        `Blocking findings exist and sourceApiVersion (${report.apiVersion}) is already >= ${API_V67} — failing.`,
-      );
+      print.error(`Blocking findings in classes or triggers saved at API v${target} or later — failing.`);
       process.exitCode = 1;
     } else if (errors > 0) {
       print.warning(
-        `Blocking findings exist but sourceApiVersion (${report.apiVersion ?? 'unknown'}) is below ${API_V67} — fix them before upgrading.`,
+        `Blocking findings exist only in files saved below v${target} (project sourceApiVersion: ${report.apiVersion ?? 'unknown'}) — fix them before upgrading those files.`,
       );
     }
   } catch (err) {
@@ -283,13 +280,10 @@ export function registerQualityCommand(program) {
   program
     .command('quality')
     .description('Run code quality analysis and optionally generate an AI fix plan')
-    .option('--tests', 'Deprecated: run test-analyzer only (use `sfdt quality` and `sfdt coverage`)')
-    .option('--all', 'Run code-analyzer (the test analyzer no longer runs; same as plain `sfdt quality`)')
+    .option('--all', 'Run code-analyzer (same as plain `sfdt quality`)')
     .option('--fix-plan', 'Generate an AI-powered fix plan from quality output')
-    .option('--generate-stubs', 'Deprecated: generate @IsTest stub classes for untested Apex classes (use `sf template generate apex class`)')
     .option('--include-fixes', 'Ask Code Analyzer v5 for actionable fixes/suggestions in the scan output (feeds the AI fix plan)')
     .option('--output-file <path>', 'Also write the Code Analyzer v5 results to a file; the format follows the extension (e.g. .sarif for code-scanning upload)')
-    .option('--dry-run', 'Deprecated with --generate-stubs: preview its output without writing files')
     .option('--agent', 'Non-interactive agent mode (do not block waiting on the AI fix-plan session)')
     .option('--api67', "Run only the API v67 (Summer '26) user-mode readiness scan of local Apex sources")
     .option('--test-hints', "Run only the RunRelevantTests hint check: flag @IsTest classes with no @IsTest(testFor=...) annotation (Spring '26)")
@@ -328,8 +322,6 @@ export function registerQualityCommand(program) {
 
         let qualityOutput = '';
 
-        // --include-fixes/--output-file only affect the Code Analyzer run
-        // (test-analyzer ignores them); the shell script reads the SFDT_ vars.
         const analyzerEnv = {
           ...(options.includeFixes ? { SFDT_ANALYZER_INCLUDE_FIXES: 'true' } : {}),
           ...(options.outputFile ? { SFDT_ANALYZER_OUTPUT_FILE: options.outputFile } : {}),
@@ -366,24 +358,16 @@ export function registerQualityCommand(program) {
           }
         };
 
-        if (options.tests) {
-          print.warning(DEPRECATION_NOTICES.qualityTests);
-          await runAnalyzer('quality/test-analyzer.sh', 'Test Analyzer');
-        } else {
-          await runAnalyzer('quality/code-analyzer.sh', 'Code Analyzer', analyzerEnv);
-        }
+        await runAnalyzer('quality/code-analyzer.sh', 'Code Analyzer', analyzerEnv);
 
-        // Additive ApexGuru org-side pass alongside Code Analyzer v5 (not in
-        // the --tests-only path). Advisory: a skipped/unavailable/finding-laden
-        // ApexGuru never changes the exit code the analyzers produced.
-        if (!options.tests && !options.skipApexguru) {
+        // GUARD(test: test/commands/quality.test.js::a skipped ApexGuru is loud but does not change the exit code): ApexGuru is advisory
+        if (!options.skipApexguru) {
           const apexGuru = await runApexGuruSection(config, options);
           if (apexGuru) {
             qualityOutput += `\n--- ApexGuru ---\n${JSON.stringify(apexGuru, null, 2)}\n`;
           }
         }
 
-        // AI fix plan
         if (options.fixPlan) {
           const aiEnabled = config.features?.ai;
           if (aiEnabled && (await isAiAvailable(config))) {
@@ -410,30 +394,22 @@ export function registerQualityCommand(program) {
               qualityOutput,
             ].join('\n');
 
-            await runAiPrompt(prompt, {
+            // GUARD(test: test/commands/quality.test.js::U154: without a terminal the fix plan is one printed answer, never an AI): AI session with no terminal hangs CI
+            const interactive = !options.agent && !isNonInteractive();
+            const answer = await runAiPrompt(prompt, {
               config,
               allowedTools: ['Read', 'Grep'],
               cwd: projectRoot,
               aiEnabled: true,
-              interactive: !options.agent,
+              interactive,
             });
+            if (!interactive) {
+              const plan = answer?.exitCode ? '' : answer?.stdout?.trim();
+              if (plan) console.log(plan);
+              else print.warning('The AI provider returned no fix plan.');
+            }
           } else {
             print.warning('AI features are not available. Skipping fix plan generation.');
-          }
-        }
-        if (options.generateStubs) {
-          print.warning(DEPRECATION_NOTICES.qualityGenerateStubs);
-          print.info('Generating test stubs...');
-          const stubEnv = options.dryRun ? { SFDT_DRY_RUN: 'true' } : {};
-          try {
-            await runScript('quality/generate-test-stubs.sh', config, {
-              cwd: projectRoot,
-              env: stubEnv,
-              interactive: false,
-            });
-            print.success('Stub generation complete.');
-          } catch (err) {
-            print.warning(`Stub generation encountered issues: ${err.message}`);
           }
         }
       } catch (err) {

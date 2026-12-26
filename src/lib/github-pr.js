@@ -32,13 +32,7 @@ export async function postPrComment(body, { pr, cwd } = {}) {
   if (!(await isGhAvailable())) {
     return { ok: false, error: 'gh CLI not found — install GitHub CLI and authenticate (gh auth login)' };
   }
-  // `gh pr comment <ref>` accepts a full URL, and a URL names a *repository* as
-  // well as a PR — so a caller that can choose this value can post as the
-  // operator's GitHub identity into a repo they do not own. The only thing any
-  // caller here needs is a PR in the current checkout, so the ref is constrained
-  // to a bare number and the repo is whatever `cwd` resolves to. This is the
-  // shared sink for every caller (CLI flag, MCP tool), so the guard lives here
-  // rather than at each entry point.
+  // GUARD(test: test/lib/github-pr.test.js::refuses the cross-repo reference): a URL or owner/repo#1 would post the report to a foreign repository
   let prRef = '';
   if (pr !== undefined && pr !== null && String(pr).trim() !== '') {
     prRef = String(pr).trim();
@@ -46,9 +40,7 @@ export async function postPrComment(body, { pr, cwd } = {}) {
       return { ok: false, error: `invalid PR reference "${prRef}" — pass a PR number for the current repository, not a URL` };
     }
   }
-  // The body is an org snapshot: org id, MFA gaps, inactive users, permissive
-  // connected apps. Every other path that ships this material off the machine
-  // redacts it first (notifier.js); this one is no different for being a PR.
+  // GUARD(test: test/lib/github-pr.test.js::redacts the snapshot body before it reaches GitHub): the body holds org output and lands on a pull request
   const safeBody = redactSensitiveData(body);
   const args = ['pr', 'comment'];
   if (prRef) args.push(prRef);
@@ -85,8 +77,7 @@ async function listOwnComments(prRef, cwd) {
       'api',
       'graphql',
       '--paginate',
-      // gh fills {owner}/{repo} from the current checkout, so the call cannot
-      // reach another repository.
+      // GUARD(test: test/lib/github-pr.test.js::U057: edits the comment that carries the marker): gh fills in the repository; a fixed name would post elsewhere
       '-F',
       'owner={owner}',
       '-F',
@@ -107,7 +98,6 @@ async function listOwnComments(prRef, cwd) {
       const c = JSON.parse(line);
       if (c && /^[0-9]+$/.test(String(c.id))) out.push({ id: String(c.id), mine: c.mine === true, body: String(c.body ?? '') });
     } catch {
-      // Not a comment line: skip it.
     }
   }
   return out;
@@ -150,7 +140,7 @@ export async function upsertPrComment(body, { pr, cwd, marker } = {}) {
     try {
       existing = (await listOwnComments(prRef, cwd)).filter((c) => c.mine && c.body.startsWith(marker)).pop();
     } catch {
-      // Authorship unknown: edit nothing, post a new comment below.
+      // GUARD(test: test/lib/github-pr.test.js::U057: when the posting identity cannot be determined, nothing is edited and a): without known authorship an edit could overwrite the comment of a person
     }
     if (existing) {
       try {
@@ -161,7 +151,7 @@ export async function upsertPrComment(body, { pr, cwd, marker } = {}) {
         );
         return { ok: true, action: 'updated', stdout };
       } catch {
-        // Gone, or the edit was refused: fall through and post a new one.
+        // GUARD(test: test/lib/github-pr.test.js::U057: posts a new comment when the edit of the old one is refused): the old comment may be deleted or locked; the report must still arrive
       }
     }
     const { stdout } = await execa('gh', ['pr', 'comment', prRef, '--body', safeBody], { cwd });

@@ -59,3 +59,82 @@
 {"type":"verdict","timestamp":"2026-12-21T07:06:22.663Z","status":"pass","summary":{"phase":"Salesforce currency build, item N1 (stop reporting the wrong result), round 8: narrow re-check of 1cdbc27","verdict":"PASS","criteriaCount":2}}
 {"type":"verdict","timestamp":"2026-12-18T06:48:13.327Z","status":"fail","summary":{"phase":"N12 Start the deprecation notices","verdict":"FAIL","criteriaCount":3}}
 {"type":"verdict","timestamp":"2026-12-18T06:57:16.330Z","status":"pass","summary":{"phase":"N12 Start the deprecation notices","verdict":"PASS","criteriaCount":3}}
+{"type":"verdict","timestamp":"2026-12-19T18:36:35.111Z","status":"fail","summary":{"phase":"X14 Flow quality: rule parity and a CI gate","verdict":"FAIL","criteriaCount":3}}
+{"type":"verdict","timestamp":"2026-12-19T19:04:06.741Z","status":"pass","summary":{"phase":"X14 Flow quality: rule parity and a CI gate","verdict":"PASS","criteriaCount":3}}
+{"type":"verdict","timestamp":"2026-12-21T05:32:13.344Z","status":"fail","summary":{"phase":"Salesforce currency build, item X14 (flow quality: rule parity and a CI gate), round 3: re-check after the live org check","verdict":"FAIL","criteriaCount":3}}
+{"type":"verdict","timestamp":"2026-12-22T04:40:18.165Z","status":"fail","summary":{"phase":"X14 verify round 4","verdict":"FAIL","criteriaCount":3}}
+{"type":"verdict","timestamp":"2026-12-22T08:04:00.910Z","status":"pass","summary":{"phase":"X14 verify round 6","verdict":"PASS","criteriaCount":3}}
+{"type":"verdict","timestamp":"2026-12-21T14:51:04.197Z","status":"fail","summary":{"phase":"currency-build X6 verify round 1 at 81da6ff","verdict":"FAIL","criteriaCount":13}}
+{"type":"verdict","timestamp":"2026-12-21T19:56:48.414Z","status":"fail","summary":{"phase":"currency-build X6 verify round 2 at 042a56e","verdict":"FAIL","criteriaCount":13}}
+{"type":"verdict","timestamp":"2026-12-22T00:03:50.656Z","status":"fail","summary":{"phase":"X6 verify round 3","verdict":"FAIL","criteriaCount":13}}
+{"type":"verdict","timestamp":"2026-12-22T02:35:34.247Z","status":"fail","summary":{"phase":"X6 verify round 4","verdict":"FAIL","criteriaCount":13}}
+{"type":"verdict","timestamp":"2026-12-22T04:22:23.622Z","status":"fail","summary":{"phase":"X6 verify round 5","verdict":"FAIL","criteriaCount":13}}
+{"type":"verdict","timestamp":"2026-12-22T06:44:59.469Z","status":"fail","summary":{"phase":"X6 verify round 6","verdict":"FAIL","criteriaCount":2}}
+{"type":"verdict","timestamp":"2026-12-22T07:47:51.249Z","status":"pass","summary":{"phase":"X6 verify round 7","verdict":"PASS","criteriaCount":13}}
+{"type":"verdict","timestamp":"2026-12-19T21:59:40.501Z","status":"fail","summary":{"phase":"X15 Smaller currency fixes","verdict":"FAIL","criteriaCount":11}}
+{"type":"verdict","timestamp":"2026-12-20T01:25:18.281Z","status":"pass","summary":{"phase":"X15 Smaller currency fixes","verdict":"PASS","criteriaCount":11}}
+{"type":"verdict","timestamp":"2026-12-21T05:07:38.263Z","status":"fail","summary":{"phase":"Salesforce currency build, item X15 (smaller currency fixes), round 3: re-check after the live org check","verdict":"FAIL","criteriaCount":5}}
+{"type":"verdict","timestamp":"2026-12-21T07:01:21.207Z","status":"pass","summary":{"phase":"Salesforce currency build, item X15 (smaller currency fixes), round 4: narrow re-check of 8c7f7b1","verdict":"PASS","criteriaCount":2}}
+{"type":"verdict","timestamp":"2026-12-21T07:28:34.639Z","status":"pass","summary":{"phase":"Salesforce currency build, item X15 (smaller currency fixes), round 5: re-check of the review fix aed08a0","verdict":"PASS","criteriaCount":2}}
+{"type":"verdict","timestamp":"2026-12-21T08:11:52.343Z","status":"fail","summary":{"phase":"Salesforce currency build, item X15 (smaller currency fixes), round 6: re-check of the second review fix 6b34926","verdict":"FAIL","criteriaCount":2}}
+{"type":"verdict","timestamp":"2026-12-22T03:22:50.494Z","status":"fail","summary":{"phase":"X15 verify round 7","verdict":"FAIL","criteriaCount":11}}
+{"type":"verdict","timestamp":"2026-12-22T19:48:08.483Z","status":"fail","summary":{"phase":"X15 verify round 8","verdict":"FAIL","criteriaCount":11}}
+{"type":"verdict","timestamp":"2026-12-22T22:04:05.085Z","status":"fail","summary":{"phase":"X15 verify round 9","verdict":"FAIL","criteriaCount":11}}
+{"type":"verdict","timestamp":"2026-12-23T00:19:39.486Z","status":"pass","summary":{"phase":"X15 verify round 10","verdict":"PASS","criteriaCount":11}}
+{"type":"verdict","timestamp":"2026-12-21T14:21:50.811Z","status":"fail","summary":{"phase":"currency-build X7 verify round 1 at bf63210","verdict":"FAIL","criteriaCount":13}}
+{"type":"verdict","timestamp":"2026-12-21T18:58:58.876Z","status":"fail","summary":{"phase":"currency-build X7 verify round 2 at 6abbb78","verdict":"FAIL","criteriaCount":13}}
+{"type":"verdict","timestamp":"2026-12-21T20:36:53.553Z","status":"fail","summary":{"phase":"X7 verify round 3","verdict":"FAIL","criteriaCount":13}}
+{"type":"verdict","timestamp":"2026-12-22T05:05:22.368Z","status":"fail","summary":{"phase":"X7 verify round 4","verdict":"FAIL","criteriaCount":13}}
+{"type":"verdict","timestamp":"2026-12-22T14:34:15.593Z","status":"fail","summary":{"phase":"X7 verify round 5","verdict":"FAIL","criteriaCount":13}}
+{"type":"verdict","timestamp":"2026-12-22T21:42:45.483Z","status":"fail","summary":{"phase":"X7 verify round 6","verdict":"FAIL","criteriaCount":13}}
+{"type":"verdict","timestamp":"2026-12-22T23:09:57.622Z","status":"fail","summary":{"phase":"X7 verify round 7","verdict":"FAIL","criteriaCount":13}}
+{"type":"verdict","timestamp":"2026-12-23T01:24:48.023Z","status":"fail","summary":{"phase":"X7 verify round 8","verdict":"FAIL","criteriaCount":13}}
+{"type":"verdict","timestamp":"2026-12-23T02:32:00.073Z","status":"fail","summary":{"phase":"X7 verify round 9","verdict":"FAIL","criteriaCount":13}}
+{"type":"verdict","timestamp":"2026-12-23T02:53:57.810Z","status":"fail","summary":{"phase":"X7 verify round 10","verdict":"FAIL","criteriaCount":13}}
+{"type":"verdict","timestamp":"2026-12-23T03:39:55.539Z","status":"pass","summary":{"phase":"X7 verify round 11","verdict":"PASS","criteriaCount":13}}
+{"type":"verdict","timestamp":"2026-12-23T04:27:47.298Z","status":"pass","summary":{"phase":"X7 verify round 12","verdict":"PASS","criteriaCount":2}}
+{"type":"verdict","timestamp":"2026-12-23T09:59:06.469Z","status":"fail","summary":{"phase":"N12-R verify round 1","verdict":"FAIL","criteriaCount":2}}
+{"type":"verdict","timestamp":"2026-12-23T10:10:43.426Z","status":"fail","summary":{"phase":"N12-R verify round 2","verdict":"FAIL","criteriaCount":2}}
+{"type":"verdict","timestamp":"2026-12-23T10:11:34.714Z","status":"pass","summary":{"phase":"N12-R verify round 3","verdict":"PASS","criteriaCount":2}}
+{"type":"verdict","timestamp":"2026-12-23T10:25:44.029Z","status":"fail","summary":{"phase":"X13-R verify round 1","verdict":"FAIL","criteriaCount":1}}
+{"type":"verdict","timestamp":"2026-12-23T10:28:16.792Z","status":"fail","summary":{"phase":"X13-R verify round 2","verdict":"FAIL","criteriaCount":1}}
+{"type":"verdict","timestamp":"2026-12-23T10:30:57.845Z","status":"pass","summary":{"phase":"X13-R verify round 3","verdict":"PASS","criteriaCount":1}}
+{"type":"verdict","timestamp":"2026-12-19T17:23:38.867Z","status":"fail","summary":{"phase":"X10 Agent test gate up to date","verdict":"FAIL","criteriaCount":4}}
+{"type":"verdict","timestamp":"2026-12-19T17:40:26.965Z","status":"fail","summary":{"phase":"X10 Agent test gate up to date","verdict":"FAIL","criteriaCount":5}}
+{"type":"verdict","timestamp":"2026-12-23T11:11:15.868Z","status":"fail","summary":{"phase":"X10 verify round 3","verdict":"FAIL","criteriaCount":4}}
+{"type":"verdict","timestamp":"2026-12-24T12:12:09.031Z","status":"pass","summary":{"phase":"X10 verify round 4","verdict":"PASS","criteriaCount":4}}
+{"type":"verdict","timestamp":"2026-12-18T16:22:55.737Z","status":"fail","summary":{"phase":"N2 Act on the org the user named","verdict":"FAIL","criteriaCount":8}}
+{"type":"verdict","timestamp":"2026-12-18T17:25:05.983Z","status":"pass","summary":{"phase":"N2 Act on the org the user named","verdict":"PASS","criteriaCount":8}}
+{"type":"verdict","timestamp":"2026-12-21T07:47:30.943Z","status":"fail","summary":{"phase":"Salesforce currency build, item N2 (act on the org the user named), live org check on two scratch orgs","verdict":"FAIL","criteriaCount":6}}
+{"type":"verdict","timestamp":"2026-12-21T18:04:04.971Z","status":"fail","summary":{"phase":"currency-build N2 verify round 3 at 81efffa","verdict":"FAIL","criteriaCount":7}}
+{"type":"verdict","timestamp":"2026-12-21T20:43:43.515Z","status":"pass","summary":{"phase":"N2 verify round 4","verdict":"PASS","criteriaCount":7}}
+{"type":"verdict","timestamp":"2026-12-22T07:49:48.569Z","status":"fail","summary":{"phase":"N2 verify round 5","verdict":"FAIL","criteriaCount":8}}
+{"type":"verdict","timestamp":"2026-12-22T13:41:59.468Z","status":"fail","summary":{"phase":"N2 verify round 6","verdict":"FAIL","criteriaCount":7}}
+{"type":"verdict","timestamp":"2026-12-22T19:17:03.125Z","status":"pass","summary":{"phase":"N2 verify round 7","verdict":"PASS","criteriaCount":7}}
+{"type":"verdict","timestamp":"2026-12-22T22:45:51.906Z","status":"fail","summary":{"phase":"N2 verify round 9","verdict":"FAIL","criteriaCount":7}}
+{"type":"verdict","timestamp":"2026-12-23T00:14:03.402Z","status":"fail","summary":{"phase":"N2 verify round 10","verdict":"FAIL","criteriaCount":7}}
+{"type":"verdict","timestamp":"2026-12-23T01:29:08.347Z","status":"fail","summary":{"phase":"N2 verify round 11","verdict":"FAIL","criteriaCount":7}}
+{"type":"verdict","timestamp":"2026-12-23T02:29:12.133Z","status":"pass","summary":{"phase":"N2 verify round 12","verdict":"PASS","criteriaCount":7}}
+{"type":"verdict","timestamp":"2026-12-23T04:49:19.893Z","status":"fail","summary":{"phase":"N2 verify round 13","verdict":"FAIL","criteriaCount":7}}
+{"type":"verdict","timestamp":"2026-12-23T05:22:02.120Z","status":"pass","summary":{"phase":"N2 verify round 14","verdict":"PASS","criteriaCount":7}}
+{"type":"verdict","timestamp":"2026-12-23T12:01:22.806Z","status":"fail","summary":{"phase":"X5 verify round 1","verdict":"FAIL","criteriaCount":6}}
+{"type":"verdict","timestamp":"2026-12-23T12:26:19.365Z","status":"fail","summary":{"phase":"X5 verify round 2","verdict":"FAIL","criteriaCount":6}}
+{"type":"verdict","timestamp":"2026-12-23T12:36:38.090Z","status":"fail","summary":{"phase":"X5 verify round 3","verdict":"FAIL","criteriaCount":6}}
+{"type":"verdict","timestamp":"2026-12-23T12:37:18.640Z","status":"pass","summary":{"phase":"X5 verify round 4","verdict":"PASS","criteriaCount":6}}
+{"type":"verdict","timestamp":"2026-12-23T12:18:56.310Z","status":"fail","summary":{"phase":"X3 verify round 1","verdict":"FAIL","criteriaCount":10}}
+{"type":"verdict","timestamp":"2026-12-23T13:02:03.639Z","status":"fail","summary":{"phase":"X3 verify round 2","verdict":"FAIL","criteriaCount":10}}
+{"type":"verdict","timestamp":"2026-12-23T13:24:41.941Z","status":"pass","summary":{"phase":"X3 verify round 3","verdict":"PASS","criteriaCount":10}}
+{"type":"verdict","timestamp":"2026-12-24T12:14:05.463Z","status":"fail","summary":{"phase":"I130 verify round 1","verdict":"FAIL","criteriaCount":4}}
+{"type":"verdict","timestamp":"2026-12-24T13:48:32.248Z","status":"fail","summary":{"phase":"I130 verify round 2","verdict":"FAIL","criteriaCount":5}}
+{"type":"verdict","timestamp":"2026-12-23T13:24:47.562Z","status":"fail","summary":{"phase":"X11 verify round 1","verdict":"FAIL","criteriaCount":3}}
+{"type":"verdict","timestamp":"2026-12-23T14:05:00.594Z","status":"fail","summary":{"phase":"X11 verify round 2","verdict":"FAIL","criteriaCount":3}}
+{"type":"verdict","timestamp":"2026-12-23T14:24:52.314Z","status":"fail","summary":{"phase":"X11 verify round 3","verdict":"FAIL","criteriaCount":3}}
+{"type":"verdict","timestamp":"2026-12-23T14:25:31.840Z","status":"pass","summary":{"phase":"X11 verify round 4","verdict":"PASS","criteriaCount":3}}
+{"type":"verdict","timestamp":"2026-12-18T22:09:03.280Z","status":"fail","summary":{"phase":"X1 Adopt the Salesforce metadata registry as the only type mapper","verdict":"FAIL","criteriaCount":13}}
+{"type":"verdict","timestamp":"2026-12-19T03:01:49.249Z","status":"pass","summary":{"phase":"X1 Adopt the Salesforce metadata registry as the only type mapper","verdict":"PASS","criteriaCount":13}}
+{"type":"verdict","timestamp":"2026-12-23T04:04:50.557Z","status":"fail","summary":{"phase":"X1 verify round 3","verdict":"FAIL","criteriaCount":12}}
+{"type":"verdict","timestamp":"2026-12-23T05:04:49.222Z","status":"fail","summary":{"phase":"X1 verify round 4","verdict":"FAIL","criteriaCount":12}}
+{"type":"verdict","timestamp":"2026-12-23T06:26:34.834Z","status":"fail","summary":{"phase":"X1 verify round 5","verdict":"FAIL","criteriaCount":12}}
+{"type":"verdict","timestamp":"2026-12-24T15:28:13.463Z","status":"fail","summary":{"phase":"X1 verify round 6","verdict":"FAIL","criteriaCount":12}}
+{"type":"verdict","timestamp":"2026-12-24T18:34:36.442Z","status":"pass","summary":{"phase":"X1 verify round 7","verdict":"PASS","criteriaCount":12}}
+{"type":"verdict","timestamp":"2026-12-24T19:26:52.090Z","status":"pass","summary":{"phase":"X1 verify round 8 (labels files)","verdict":"PASS","criteriaCount":4}}

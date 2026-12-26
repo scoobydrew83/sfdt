@@ -17,6 +17,7 @@ import {
   resolveParent,
   applyPermissionChange,
   applyDriftFix,
+  assignPermissionSet,
 } from '../../src/lib/permissions-write-runner.js';
 import { readLedger, foldEntries, undoChange } from '../../src/lib/ledger.js';
 
@@ -51,9 +52,6 @@ function routeQueries(handlers) {
 
 describe('resolveParent', () => {
   it('REFUSES a profile, naming why, before any write', async () => {
-    // Salesforce does not permit direct DML on profile-owned permission
-    // entries. Refusing by name beats an opaque INSUFFICIENT_ACCESS from the
-    // org, which reads like a problem with the user's own access.
     routeQueries([[/FROM PermissionSet/, [
       { Id: '0PS9', Label: 'Admin', IsOwnedByProfile: true, Profile: { Name: 'System Administrator' } },
     ]]]);
@@ -79,10 +77,6 @@ describe('resolveParent', () => {
   });
 
   it('escapes the BACKSLASH as well as the quote, so a label cannot break out of the literal', async () => {
-    // Escaping only `'` leaves a trailing backslash escaping the closing
-    // delimiter instead — `'Ops\'` — which ends the literal early and lets the
-    // rest of the label be read as SOQL. This is a permission-GRANTING path, so
-    // it uses flow-core's escapeSoql like every other query builder here.
     let seen = '';
     vi.mocked(query).mockImplementation(async (_org, soql) => {
       seen = soql;
@@ -106,8 +100,6 @@ describe('applyPermissionChange', () => {
   });
 
   it('POSTs a new row when the parent has no grant yet', async () => {
-    // Salesforce models "no access" as the ABSENCE of a row, so three shapes
-    // are needed and picking the wrong one fails opaquely.
     routeQueries([[/FROM PermissionSet/, [PERMSET]], [/FROM FieldPermissions/, []]]);
 
     await applyPermissionChange(config, 'dev', grant());
@@ -217,7 +209,6 @@ describe('undo restores the prior grants', () => {
       parent: 'Sales Ops', fields: ['Account.Region__c'], level: 'edit', logDir,
     });
 
-    // Current state now reads back as `edit`, so undo has real work to do.
     routeQueries([
       [/FROM PermissionSet/, [PERMSET]],
       [/FROM FieldPermissions/, [{ Id: 'FP1', PermissionsRead: true, PermissionsEdit: true }]],
@@ -234,7 +225,6 @@ describe('undo restores the prior grants', () => {
   });
 
   it('is idempotent — a field already back at its recorded level is a no-op', async () => {
-    // Which is what makes a partially-applied change undo cleanly.
     routeQueries([
       [/FROM PermissionSet/, [PERMSET]],
       [/FROM FieldPermissions/, [{ Id: 'FP1', PermissionsRead: true, PermissionsEdit: false }]],
@@ -253,8 +243,6 @@ describe('undo restores the prior grants', () => {
 
 describe('applyDriftFix — the bulk fix', () => {
   it('applies ONLY what the org is missing, never revoking extras', async () => {
-    // Removing access nobody asked to remove is a different and riskier
-    // decision than granting what source already declares.
     vi.mocked(runPermissionDrift).mockResolvedValue({
       object: 'Account',
       rows: [
@@ -273,7 +261,6 @@ describe('applyDriftFix — the bulk fix', () => {
   });
 
   it('groups by level so each batch is one intended state', async () => {
-    // The repo may declare read for one field and edit for another.
     vi.mocked(runPermissionDrift).mockResolvedValue({
       object: 'Account',
       rows: [
@@ -297,5 +284,65 @@ describe('applyDriftFix — the bulk fix', () => {
     const result = await applyDriftFix(config, 'dev', 'Account', { logDir });
     expect(result.outcome).toBe('no-op');
     expect(orgRest).not.toHaveBeenCalled();
+  });
+});
+
+describe('assignPermissionSet', () => {
+  const USER = { Id: '005000000000001AAA', Username: 'user@example.invalid', IsActive: true };
+  const assign = (over = {}) => ({ parent: 'Sales Ops', user: USER.Username, ...over });
+  const answers = ({ users = [USER], assigned = [] } = {}) => routeQueries([
+    [/FROM PermissionSetAssignment/, assigned],
+    [/FROM PermissionSet /, [PERMSET]],
+    [/FROM User/, users],
+  ]);
+
+  it('G07: assigns the permission set to the user and records it first', async () => {
+    answers();
+    vi.mocked(orgRest).mockImplementation(async () => {
+      expect((await readLedger(logDir)).some((e) => e.kind === 'permissions.assignment')).toBe(true);
+      return { id: '0Pa000000000001AAA', success: true };
+    });
+    const result = await assignPermissionSet(config, 'dev', assign());
+    expect(result).toMatchObject({ outcome: 'applied', parent: 'Sales Ops', user: USER.Username });
+    expect(orgRest).toHaveBeenCalledTimes(1);
+    expect(orgRest).toHaveBeenCalledWith('dev', '/services/data/v62.0/sobjects/PermissionSetAssignment/', {
+      method: 'POST', body: { AssigneeId: USER.Id, PermissionSetId: '0PS1' },
+    });
+    expect(foldEntries(await readLedger(logDir))[0]).toMatchObject({ id: result.ledgerId, status: 'applied' });
+  });
+
+  it('G07: writes and records nothing when it is already assigned, or on a dry run', async () => {
+    answers({ assigned: [{ Id: '0Pa000000000001AAA' }] });
+    expect((await assignPermissionSet(config, 'dev', assign())).outcome).toBe('no-op');
+    answers();
+    expect((await assignPermissionSet(config, 'dev', assign({ dryRun: true }))).outcome).toBe('dry-run');
+    expect(orgRest).not.toHaveBeenCalled();
+    expect(await readLedger(logDir)).toEqual([]);
+  });
+
+  it('G07: refuses an unknown or inactive user, a profile, and escapes the user name', async () => {
+    answers({ users: [] });
+    await expect(assignPermissionSet(config, 'dev', assign({ user: "x' OR Id != '" }))).rejects.toThrow(/No user/);
+    const soql = vi.mocked(query).mock.calls.map((c) => c[1]).find((q) => /FROM User/.test(q));
+    expect(soql).toContain("x\\' OR Id != \\'");
+    answers({ users: [{ ...USER, IsActive: false }] });
+    await expect(assignPermissionSet(config, 'dev', assign())).rejects.toThrow(/not active/);
+    expect(orgRest).not.toHaveBeenCalled();
+  });
+
+  it('G07: an org that refuses is a failure, in the ledger too', async () => {
+    answers();
+    vi.mocked(orgRest).mockRejectedValue(new Error('LICENSE_LIMIT_EXCEEDED'));
+    await expect(assignPermissionSet(config, 'dev', assign())).rejects.toThrow(/LICENSE_LIMIT_EXCEEDED/);
+    expect(foldEntries(await readLedger(logDir))[0].status).toBe('failed');
+  });
+
+  it('G07: undo removes the assignment it made', async () => {
+    answers();
+    const { ledgerId } = await assignPermissionSet(config, 'dev', assign());
+    answers({ assigned: [{ Id: '0Pa000000000001AAA' }] });
+    vi.mocked(orgRest).mockClear();
+    await undoChange(logDir, ledgerId, { org: 'dev', config });
+    expect(orgRest).toHaveBeenCalledWith('dev', '/services/data/v62.0/sobjects/PermissionSetAssignment/0Pa000000000001AAA', { method: 'DELETE' });
   });
 });

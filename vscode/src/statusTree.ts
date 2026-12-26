@@ -34,7 +34,6 @@ export class StatusProvider implements vscode.TreeDataProvider<TreeNode> {
     if (node.tooltip) item.tooltip = node.tooltip;
     if (node.status) item.iconPath = new vscode.ThemeIcon(statusIcon(node.status));
     if (node.command) {
-      // Sentinels route to the org picker / a file open; anything else runs as argv.
       if (node.command[0] === '__pickOrg') {
         item.command = { command: 'sfdt.pickOrg', title: 'Select Org', arguments: [] };
       } else if (node.command[0] === '__open' && node.command[1]) {

@@ -1,18 +1,3 @@
-// Destructive-action confirmation.
-//
-// Two features had grown their own: features/debug-log-viewer.ts ("Delete 148
-// logs?") and features/flow-version-manager.ts ("type DELETE to confirm"). They
-// had different a11y — the first trapped focus, wired Esc and restored focus on
-// close; the second did none of those and had a type-to-confirm gate the first
-// lacked. Merging them means both surfaces get the union, which is the actual
-// argument for consolidating: the copies were not equally good, and every user
-// was getting whichever version their feature happened to have.
-//
-// Not `presentAsModal`: that is a document surface with a title bar, a close ×
-// and a body the feature owns. This is a blocking question with two answers,
-// and it must be able to open ON TOP of a presentView modal — which is why it
-// carries its own overlay and its own topmost check.
-
 import { button } from '../lib/ui-controls.js';
 import { ensureComponentStyles } from '../lib/ui-styles.js';
 import { getContentRoot } from './content-root.js';
@@ -29,6 +14,12 @@ export interface ConfirmOpts {
    * too cheap. Omit for an ordinary confirm.
    */
   requireTyped?: string;
+  /**
+   * Glyph on the confirm button. Defaults to the bin, which is right for the
+   * deletes this dialog was built for and wrong for a confirm that removes
+   * nothing (deactivating a flow).
+   */
+  confirmIcon?: string;
   doc?: Document;
 }
 
@@ -66,9 +57,7 @@ export function confirmDialog(opts: ConfirmOpts): Promise<boolean> {
 
     const overlay = doc.createElement('div');
     overlay.className = 'sfdt-confirm-overlay';
-    // Positioning only — a fixed full-viewport scrim has no component class
-    // because nothing else needs one. z-index sits above presentView's 100020
-    // so a confirm raised from inside a modal lands on top of it.
+    // GUARD(test: extension/test/ui-guards.test.ts::puts a confirm dialog and a toast above an open modal): the dialog can open above a modal
     overlay.style.cssText =
       'position: fixed; inset: 0; background: var(--sfdt-color-scrim); z-index: 100025; display: flex; align-items: center; justify-content: center;';
 
@@ -84,8 +73,7 @@ export function confirmDialog(opts: ConfirmOpts): Promise<boolean> {
     title.textContent = opts.title;
 
     const msg = doc.createElement('p');
-    // '.sfdt-msg' keeps newlines: a confirm message can carry a wrapped
-    // explanation, and the type-to-confirm copy already does.
+    // GUARD(test: extension/test/error-render-newlines.test.ts::every element assigned an error message declares a white-space rule): the message can have several lines
     msg.className = 'sfdt-muted sfdt-msg';
     msg.textContent = opts.message;
 
@@ -104,7 +92,7 @@ export function confirmDialog(opts: ConfirmOpts): Promise<boolean> {
 
     const confirmBtn = button({
       label: opts.confirmLabel,
-      iconName: 'trash',
+      iconName: opts.confirmIcon ?? 'trash',
       variant: 'danger',
       doc,
     });
@@ -136,31 +124,20 @@ export function confirmDialog(opts: ConfirmOpts): Promise<boolean> {
 
     const onKeydown = (e: KeyboardEvent): void => {
       if (e.key !== 'Escape') return;
-      // Topmost-only, same rule as presentAsModal: two confirms should never
-      // both answer one Escape.
+      // GUARD(test: extension/test/confirm-dialog.test.ts::answers only the TOPMOST dialog): one Escape would answer two dialogs
       const peers = overlay.parentNode?.querySelectorAll('.sfdt-confirm-overlay');
       if (peers?.length && peers[peers.length - 1] !== overlay) return;
       e.preventDefault();
-      // Consume it. ui/present-view.ts also listens for Escape on the document
-      // and only defers to other `.sfdt-view-overlay`s — it cannot see this
-      // dialog stacked above it, so without this an Escape aimed at the confirm
-      // ALSO closed the modal underneath, discarding whatever the user had
-      // typed into it (in the SOQL runner, their query). ui/menu.ts already
-      // does exactly this from the capture phase, and present-view's own
-      // comment names that as the reason it never sees a menu's Escape;
-      // this dialog simply never did the same.
+      // GUARD(test: extension/test/confirm-dialog.test.ts::consumes the Escape it handles, so the modal underneath does not also close): the modal below would close too
       e.stopPropagation();
       e.stopImmediatePropagation();
-      // Escape is a CANCEL, never a confirm — a destructive dialog must not be
-      // dismissible into the destructive branch.
+      // GUARD(test: extension/test/confirm-dialog.test.ts::cancels, and can never confirm): Escape must never delete
       cleanup(false);
     };
-    // Capture phase so Esc fires even when focus sits in a Salesforce widget,
-    // and removed on close so it can't leak across SPA navigations.
+    // GUARD(test: extension/test/confirm-dialog.test.ts::consumes the Escape it handles, so the modal underneath does not also close): a page widget can stop the key
     doc.addEventListener('keydown', onKeydown, true);
 
-    // Focus trap across every control in the card (two buttons, or three with
-    // the type-to-confirm box) so Tab can never reach the page behind it.
+    // GUARD(test: extension/test/confirm-dialog.test.ts::cycles Tab back into the card rather than out to the page behind it): Tab would reach the page behind the dialog
     card.addEventListener('keydown', (e) => {
       if (e.key !== 'Tab') return;
       const focusables = Array.from(
@@ -195,8 +172,7 @@ export function confirmDialog(opts: ConfirmOpts): Promise<boolean> {
 
     overlay.appendChild(card);
     (getContentRoot() ?? doc.body).appendChild(overlay);
-    // Focus lands on the SAFE control, not the destructive one: a stray Enter
-    // arriving right after the dialog opens must not delete anything.
+    // GUARD(test: extension/test/confirm-dialog.test.ts::opens with focus on the SAFE control): a stray Enter would delete
     (typedInput ?? cancelBtn).focus();
   });
 }

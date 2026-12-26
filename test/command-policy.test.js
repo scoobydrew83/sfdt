@@ -7,9 +7,6 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-// The enforcement suite at the bottom drives the real CallTool handler, so the
-// SDK transport and every side-effecting dependency are stubbed. The contract
-// suites above execute nothing, so these mocks are inert for them.
 const mockRegisteredHandlers = new Map();
 
 vi.mock('@modelcontextprotocol/sdk/server/index.js', () => ({
@@ -54,6 +51,12 @@ function hasJsonOption(cmd) {
     cmd.commands.some((sub) => hasJsonOption(sub))
   );
 }
+
+describe('COMMAND_POLICY pr', () => {
+  it('counts posting a pull request comment as mutating, so MCP clients must confirm it', () => {
+    expect(COMMAND_POLICY.pr.mutating).toBe(true);
+  });
+});
 
 describe('COMMAND_POLICY coverage', () => {
   it('has exactly one entry per registered top-level command (no gaps, no orphans)', () => {
@@ -105,11 +108,6 @@ describe('COMMAND_POLICY ⇄ MCP tools', () => {
     }
   });
 
-  // NOTE: this asserts the SCHEMA only. The MCP SDK types `arguments` as
-  // `z.record(z.string(), z.unknown()).optional()` and never validates a tool's
-  // inputSchema, so `required: ['confirmExecution']` is documentation, not a
-  // control. Two tools once passed this test with no gate in the handler at all.
-  // The enforcement suite at the bottom of this file is what actually guards it.
   it('mutating MCP tools DECLARE confirmExecution — and read-only ones do not carry it', () => {
     for (const p of Object.values(COMMAND_POLICY)) {
       for (const [name, meta] of Object.entries(p.mcpTools)) {
@@ -122,11 +120,23 @@ describe('COMMAND_POLICY ⇄ MCP tools', () => {
     }
   });
 
+  it('U154: a tool that writes files without confirmExecution says so, with arguments it really has', () => {
+    const writers = Object.values(COMMAND_POLICY).flatMap((p) => Object.entries(p.mcpTools)).filter(([, meta]) => meta.writesFiles);
+    expect(writers.map(([name]) => name).sort()).toEqual(['sfdt_data_export', 'sfdt_docs', 'sfdt_manifest_from_git', 'sfdt_monitor']);
+    for (const [name, meta] of writers) {
+      expect(meta.mutating, name).toBe(false);
+      if (meta.writesFiles === true) continue;
+      const { properties } = toolByName.get(name).inputSchema;
+      for (const [arg, value] of Object.entries(meta.writesFiles)) {
+        expect(properties[arg]?.enum ?? [true], `${name}.${arg}`).toContain(value);
+      }
+    }
+  });
+
   it("the sfdt_audit check enum matches the audit runner's CHECK_IDS plus the retirement radar", () => {
     const audit = toolByName.get('sfdt_audit');
     const enumValues = audit?.inputSchema?.properties?.check?.enum;
     expect(enumValues, 'sfdt_audit must expose a check enum').toBeTruthy();
-    // G01: `retirements` is the `sfdt audit retirements` report, not a check.
     const expected = ['all', ...CHECK_IDS, 'retirements'].sort();
     expect([...enumValues].sort()).toEqual(expected);
   });
@@ -162,27 +172,18 @@ describe('mutating MCP tools ENFORCE confirmExecution in the handler', () => {
     callTool = (name, args = {}) => handler({ params: { name, arguments: args } });
   });
 
-  // Three tools default to a READ-ONLY sub-action and gate only the mutating
-  // branch, which is correct — a bare {} on these is a legitimate read. So the
-  // test has to ASK for the mutating shape. Every tool not listed here must
-  // refuse a bare {}.
   const MUTATING_ARGS = {
-    sfdt_apex_trace: { action: 'start' },  // default action is 'list' (read-only)
-    sfdt_scratch_pool: { action: 'fill' }, // default action is 'status' (read-only)
-    sfdt_retrofit: { execute: true },      // without execute it is validate-only
+    sfdt_apex_trace: { action: 'start' },
+    sfdt_scratch_pool: { action: 'fill' },
   };
 
   const mutatingArgsFor = (name) => MUTATING_ARGS[name] ?? {};
 
   it('covers every mutating tool the policy declares', () => {
-    // Guards the guard: if this ever reads 0, the suite below is vacuous.
     expect(mutatingTools.length).toBeGreaterThanOrEqual(21);
   });
 
   it('every conditionally-gated tool named above is still a real mutating tool', () => {
-    // Stops the exemption list from outliving the tool it exempts: a renamed or
-    // deleted tool would otherwise leave a stale entry that silently weakens
-    // nothing today but hides the next one.
     for (const name of Object.keys(MUTATING_ARGS)) {
       expect(mutatingTools, `${name} is exempted from the bare-{} check but is not a mutating tool`).toContain(name);
     }
@@ -203,8 +204,6 @@ describe('mutating MCP tools ENFORCE confirmExecution in the handler', () => {
   });
 
   it.each(mutatingTools)('%s proceeds past the gate when confirmExecution is true', async (name) => {
-    // The mirror image: proves each refusal above is the gate doing its job and
-    // not an unrelated failure that would mask a missing gate.
     const result = await callTool(name, { ...mutatingArgsFor(name), confirmExecution: true });
     const text = result.isError ? result.content[0].text : '';
     expect(text, `${name}: still blocked on confirmExecution when it was supplied`).not.toMatch(

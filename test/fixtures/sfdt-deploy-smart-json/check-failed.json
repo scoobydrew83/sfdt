@@ -1,0 +1,95 @@
+{
+  "status": 1,
+  "name": "Error",
+  "message": "Deploy failed with 2 component error(s): ApexClass N1FixA: Variable does not exist: missingValue (line 3:16); CustomObject Example__c: Must specify a non-empty label for the CustomObject",
+  "exitCode": 1,
+  "warnings": [],
+  "data": {
+    "validation": true,
+    "ok": false,
+    "org": "dev",
+    "production": false,
+    "base": "main",
+    "head": "HEAD",
+    "noChanges": false,
+    "addCount": 2,
+    "delCount": 0,
+    "overwriteProtected": 0,
+    "unmapped": 0,
+    "notDeleted": [],
+    "testLevel": "NoTestRun",
+    "tests": [],
+    "testReason": "no impacting metadata changed",
+    "sfCommand": [
+      "project",
+      "deploy",
+      "start",
+      "--dry-run",
+      "--manifest",
+      "/tmp/sfdt-smart-x/package.xml",
+      "--target-org",
+      "dev",
+      "--test-level",
+      "NoTestRun",
+      "--json"
+    ],
+    "jobId": "0Af000000000003AAA",
+    "sfStatus": "Failed",
+    "failure": "Deploy failed with 2 component error(s): ApexClass N1FixA: Variable does not exist: missingValue (line 3:16); CustomObject Example__c: Must specify a non-empty label for the CustomObject",
+    "details": {
+      "errorMessage": null,
+      "files": [],
+      "componentFailures": [
+        {
+          "type": "ApexClass",
+          "name": "N1FixA",
+          "problem": "Variable does not exist: missingValue",
+          "problemType": "Error",
+          "line": 3,
+          "column": 16
+        },
+        {
+          "type": "CustomObject",
+          "name": "Example__c",
+          "problem": "Must specify a non-empty label for the CustomObject",
+          "problemType": "Error",
+          "line": null,
+          "column": null
+        }
+      ],
+      "testFailures": [],
+      "coverageWarnings": [],
+      "tests": null,
+      "operations": [],
+      "notifications": [],
+      "extensions": [],
+      "warnings": [],
+      "actions": [],
+      "deployUrl": "<deploy-url>"
+    },
+    "report": [
+      {
+        "level": "error",
+        "text": "Component failures [2]:"
+      },
+      {
+        "level": "error",
+        "text": "  ApexClass N1FixA: Variable does not exist: missingValue (line 3:16)"
+      },
+      {
+        "level": "error",
+        "text": "  CustomObject Example__c: Must specify a non-empty label for the CustomObject"
+      },
+      {
+        "level": "info",
+        "text": "Deploy URL: <deploy-url>"
+      }
+    ],
+    "quickDeploy": {
+      "eligible": false,
+      "reason": "the validation did not pass",
+      "args": null,
+      "command": null
+    }
+  }
+}

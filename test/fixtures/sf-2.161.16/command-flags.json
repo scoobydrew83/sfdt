@@ -160,6 +160,31 @@
     "options": {}
   },
   {
+    "id": "data:query",
+    "plugin": "@salesforce/plugin-data",
+    "flags": [
+      "all-rows",
+      "api-version",
+      "file",
+      "flags-dir",
+      "json",
+      "loglevel",
+      "output-file",
+      "perflog",
+      "query",
+      "result-format",
+      "target-org",
+      "use-tooling-api"
+    ],
+    "options": {
+      "result-format": [
+        "human",
+        "csv",
+        "json"
+      ]
+    }
+  },
+  {
     "id": "data:upsert:bulk",
     "plugin": "@salesforce/plugin-data",
     "flags": [
@@ -228,6 +253,84 @@
       "verbose"
     ],
     "options": {}
+  },
+  {
+    "id": "project:deploy:quick",
+    "plugin": "@salesforce/plugin-deploy-retrieve",
+    "flags": [
+      "api-version",
+      "async",
+      "concise",
+      "flags-dir",
+      "job-id",
+      "json",
+      "target-org",
+      "use-most-recent",
+      "verbose",
+      "wait"
+    ],
+    "options": {}
+  },
+  {
+    "id": "project:deploy:report",
+    "plugin": "@salesforce/plugin-deploy-retrieve",
+    "flags": [
+      "coverage-formatters",
+      "flags-dir",
+      "job-id",
+      "json",
+      "junit",
+      "results-dir",
+      "target-org",
+      "use-most-recent",
+      "wait"
+    ],
+    "options": {
+      "coverage-formatters": [
+        "clover",
+        "cobertura",
+        "html-spa",
+        "html",
+        "json",
+        "json-summary",
+        "lcovonly",
+        "none",
+        "teamcity",
+        "text",
+        "text-summary"
+      ]
+    }
+  },
+  {
+    "id": "project:deploy:resume",
+    "plugin": "@salesforce/plugin-deploy-retrieve",
+    "flags": [
+      "concise",
+      "coverage-formatters",
+      "flags-dir",
+      "job-id",
+      "json",
+      "junit",
+      "results-dir",
+      "use-most-recent",
+      "verbose",
+      "wait"
+    ],
+    "options": {
+      "coverage-formatters": [
+        "clover",
+        "cobertura",
+        "html-spa",
+        "html",
+        "json",
+        "json-summary",
+        "lcovonly",
+        "none",
+        "teamcity",
+        "text",
+        "text-summary"
+      ]
+    }
   },
   {
     "id": "project:deploy:start",

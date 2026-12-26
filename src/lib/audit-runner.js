@@ -1,6 +1,7 @@
 import { ORG_HEALTH_THRESHOLDS } from '@sfdt/flow-core';
 import { query, toSoqlDate } from './org-query.js';
 import { result, errored, degraded, summarize, oneLine } from './check-result.js';
+import { DEFAULT_API_VERSION_WARN_BEHIND } from './api-version-floor.js';
 import { retirementDateText } from './retirement-registry.js';
 
 /**
@@ -33,50 +34,30 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  */
 export const AUDIT_DEFAULTS = {
   auditTrailLookbackDays: 30,
-  // Row cap for the SetupAuditTrail sweep. Deliberately a cap rather than an
-  // unbounded fetch: `sf data query` auto-paginates, but the whole result
-  // crosses a subprocess stdout buffer on its way back, so an unbounded sweep
-  // of a busy org trades a silent truncation for an ENOBUFS. The check reports
-  // when it hits this, which is the part that was missing.
+  // GUARD(test: test/lib/audit-runner.test.js::puts the row cap into the query): an unbounded sweep overflows the stdout buffer with ENOBUFS
   auditTrailMaxRows: 5000,
-  // The most recent N hours are the observation window; the rest of the
-  // lookback is the baseline each user is measured against.
   auditTrailVelocityWindowHours: 24,
-  // Observed daily rate must exceed this multiple of the user's own baseline.
   auditTrailVelocityFactor: 3,
-  // …and clear this absolute floor, so a user going from 1 change to 3 is not
-  // an incident. Without it every quiet admin trips the multiple on any busy day.
+  // GUARD(test: test/lib/audit-runner.test.js::does not flag a small absolute burst — 1 to 3 changes is not an incident): without a floor, every quiet admin trips the multiple
   auditTrailVelocityMinEvents: 10,
-  licenseWarnThreshold: ORG_HEALTH_THRESHOLDS.usageAmber, // 0.75 (was 0.9 before flow-core unification)
-  inactiveUserDays: ORG_HEALTH_THRESHOLDS.inactiveUserDays, // 90
-  minApiVersion: ORG_HEALTH_THRESHOLDS.minApiVersionFloor, // 45
-  apiVersionWarnBehind: 0, // 0 = disabled; N > 0 also warns on components > N versions behind the org max
+  licenseWarnThreshold: ORG_HEALTH_THRESHOLDS.usageAmber,
+  inactiveUserDays: ORG_HEALTH_THRESHOLDS.inactiveUserDays,
+  minApiVersion: ORG_HEALTH_THRESHOLDS.minApiVersionFloor,
+  apiVersionWarnBehind: DEFAULT_API_VERSION_WARN_BEHIND,
   fieldDescriptionMaxMissing: 0,
   connectedAppFlagPermissive: true,
   soapLoginLookbackDays: 30,
   oauthFlowLookbackDays: 30,
+  archiveRetentionDays: 400,
 };
 
-// SOAP login() retirement window: SOAP login() on API versions 31.0 through
-// 64.0 retires in Summer '27, and since 1 December 2026 every user who signs in
-// with SOAP login() needs the Use Any API Auth permission. The dates and their
-// sources live in the retirement registry (src/lib/data/retirement-registry.json).
 const SOAP_LOGIN_RETIREMENT = { minApi: 31, maxApi: 64, retires: retirementDateText('soap-login-retirement') };
 const USE_ANY_API_AUTH_SINCE = retirementDateText('soap-login-use-any-api-auth');
 const LOGIN_HISTORY_CAP = 2000;
-// User ids are interpolated into SOQL, so only real Salesforce ids get through.
+// GUARD(test: test/lib/audit-runner.test.js::U109: user ids that are not Salesforce ids never reach the permission query): ids go into SOQL, so anything else is injection
 const SALESFORCE_ID = /^[a-zA-Z0-9]{15}(?:[a-zA-Z0-9]{3})?$/;
 const ID_CHUNK = 100;
 
-// Where Salesforce stands on connected apps today, surfaced whenever an org
-// has any:
-// - Creating new connected apps is disabled by default in every org, and
-//   re-enabling it needs Salesforce Customer Support; existing connected apps
-//   keep working (Winter '27 identity changes, Trailhead).
-// - Since early September 2025, uninstalled connected apps are blocked for
-//   most users; Approve Uninstalled Connected Apps and Use Any API Client
-//   bypass that (Salesforce Admins blog, 25 August 2025).
-// - External Client Apps are the replacement.
 const ECA_MIGRATION_NOTE =
   'Creating new connected apps is disabled by default in every org (re-enabling needs Salesforce Support), and uninstalled connected apps are blocked for most users since September 2025. Existing connected apps keep working; build new integrations as External Client Apps and plan to move these.';
 
@@ -95,13 +76,11 @@ const ECA_MIGRATION_NOTE =
  * case-insensitively as substrings against `Action` and `Section`, as before.
  */
 const SUSPECT_PATTERNS = [
-  // Authentication and session posture.
   { pattern: 'changedpasswordpolicy', severity: 'critical', category: 'Password policy' },
   { pattern: 'changedsessionsettings', severity: 'critical', category: 'Session settings' },
   { pattern: 'manageipranges', severity: 'critical', category: 'Login IP ranges' },
   { pattern: 'changedpassword', severity: 'elevated', category: 'Password change' },
   { pattern: 'resetpassword', severity: 'elevated', category: 'Password reset' },
-  // Identity and impersonation.
   { pattern: 'suorgadminlogin', severity: 'critical', category: 'Login as another user' },
   { pattern: 'changedprofile', severity: 'critical', category: 'Profile assignment' },
   { pattern: 'changedadmin', severity: 'critical', category: 'Admin change' },
@@ -109,12 +88,10 @@ const SUSPECT_PATTERNS = [
   { pattern: 'permsetlicenseassign', severity: 'critical', category: 'Permission set licence' },
   { pattern: 'frozeuser', severity: 'elevated', category: 'User frozen' },
   { pattern: 'deactivateuser', severity: 'elevated', category: 'User deactivated' },
-  // Integration surface — each of these is a door into the org.
   { pattern: 'connectedapp', severity: 'critical', category: 'Connected app' },
   { pattern: 'remoteaccess', severity: 'critical', category: 'Remote access' },
   { pattern: 'namedcredential', severity: 'critical', category: 'Named credential' },
   { pattern: 'certificate', severity: 'critical', category: 'Certificate or key' },
-  // Destructive, but routine enough that it is not a pipeline stopper.
   { pattern: 'deleted', severity: 'elevated', category: 'Deletion' },
 ];
 
@@ -195,11 +172,10 @@ export function detectVelocityAnomalies(rows, { now, lookbackDays, windowHours, 
       ratio: Number(ratio.toFixed(1)),
     });
   }
-  // Loudest first: the report truncates, so the biggest spike must survive it.
+  // GUARD(test: test/lib/audit-runner.test.js::sorts the loudest spike first): the report truncates, so the biggest spike must come first
   return anomalies.sort((a, b) => b.ratio - a.ratio);
 }
 
-// SOQL datetime literal helper (shared) — strips the milliseconds Salesforce rejects.
 const ISODate = toSoqlDate;
 
 /**
@@ -223,10 +199,7 @@ export async function checkAuditTrail(orgAlias, {
         `FROM SetupAuditTrail WHERE CreatedDate >= ${since} ORDER BY CreatedDate DESC LIMIT ${maxRows}`,
     );
 
-    // Hitting the cap means the window is INCOMPLETE, and the rows we lost are
-    // the oldest — which is exactly the baseline half of the velocity split.
-    // Say so. A truncated scan reported as a clean result is the failure mode
-    // this check exists to prevent (same reasoning as checkMfa's cap note).
+    // GUARD(test: test/lib/audit-runner.test.js::reports truncation instead of presenting a partial scan as clean): a truncated scan loses the baseline and must not read as clean
     const truncated = records.length >= maxRows;
 
     const findings = [];
@@ -246,9 +219,7 @@ export async function checkAuditTrail(orgAlias, {
       });
     }
 
-    // Velocity runs over EVERY row, not just the classified ones: a burst of
-    // ordinary changes from one account at 3am is the signal, and filtering to
-    // the suspect list first would discard exactly the volume that makes it one.
+    // GUARD(test: test/lib/audit-runner.test.js::fails on a velocity anomaly even with no suspect action at all): filtering to suspect actions first discards the volume that signals a burst
     const anomalies = truncated
       ? []
       : detectVelocityAnomalies(records, {
@@ -270,9 +241,7 @@ export async function checkAuditTrail(orgAlias, {
       });
     }
 
-    // `fail` is what makes this check gate CI and clear the notifier's default
-    // `warn` threshold — both of which already exist and neither of which this
-    // check could ever reach while its worst status was `warn`.
+    // GUARD(test: test/lib/audit-runner.test.js::FAILS on a critical change, so it gates CI and clears the notify threshold): only fail gates CI and clears the notify threshold
     const status = criticalCount > 0 || anomalies.length > 0
       ? 'fail'
       : findings.length > 0
@@ -340,20 +309,10 @@ export async function checkMfa(orgAlias) {
   const id = 'mfa';
   const title = 'MFA coverage';
   try {
-    // Users that have registered at least one verification method.
-    // NOTE: this returns a single page (~2000 rows). A server-side semi-join
-    // (`User WHERE Id NOT IN (SELECT UserId FROM TwoFactorMethodsInfo)`) would be
-    // ideal but Salesforce rejects it (INVALID_TYPE — not semi-join-able), so we
-    // diff client-side; very large orgs may under-count enrolled users.
-    // Both queries return a single SOQL page (~2000 rows). The two truncations
-    // compound in opposite directions: a capped TwoFactorMethodsInfo over-reports
-    // non-compliance (enrolled users past the cap look unenrolled), while a capped
-    // User list under-reports it (non-enrolled users past the cap are invisible).
-    // We can't reliably page both, so flag when either hits the cap.
+    // GUARD(test: test/lib/audit-runner.test.js::checkMfa warns when the user rows were cut off): capped lists give wrong counts; Salesforce rejects the semi-join that would avoid them
     const PAGE = 2000;
     const mfaRows = await query(orgAlias, 'SELECT UserId FROM TwoFactorMethodsInfo');
     const enrolled = new Set(mfaRows.map((r) => r.UserId));
-    // Active, human (non-integration) users.
     const users = await query(
       orgAlias,
       `SELECT Id, Username, Name, Profile.UserLicense.Name FROM User ` +
@@ -372,11 +331,7 @@ export async function checkMfa(orgAlias) {
         : 'All active standard users have MFA registered') + truncNote,
       findings);
   } catch (err) {
-    // TwoFactorMethodsInfo is permission-gated and unsupported in some orgs
-    // (e.g. Dev Hub / Developer Edition returns INVALID_TYPE). A rejected query
-    // means "this org can't run the check", not "the org is broken" — degrade to
-    // warn so `audit all` doesn't fail CI over a missing API, matching
-    // checkMfaReadiness which queries the same object.
+    // GUARD(test: test/lib/audit-runner.test.js::when TwoFactorMethodsInfo is not queryable): some orgs reject TwoFactorMethodsInfo; that must not fail CI
     return degraded(id, title, err, 'MFA coverage (TwoFactorMethodsInfo)');
   }
 }
@@ -396,9 +351,7 @@ export async function checkMfaReadiness(orgAlias) {
   const id = 'mfa-readiness';
   const title = 'MFA enforcement readiness';
   try {
-    // Same single-page caveat as checkMfa: both queries return one SOQL page
-    // (~2000 rows) and Salesforce rejects the semi-join, so diff client-side and
-    // flag when either result hits the cap.
+    // GUARD(test: test/lib/audit-runner.test.js::checkMfaReadiness warns when its rows were cut off): capped lists give wrong counts; Salesforce rejects the semi-join that would avoid them
     const PAGE = 2000;
     const methods = await query(
       orgAlias,
@@ -472,29 +425,20 @@ export async function checkSoapLogins(orgAlias, { lookbackDays = AUDIT_DEFAULTS.
   const id = 'soap-logins';
   const title = 'SOAP login() retirement';
   try {
-    // lookbackDays is interpolated into SOQL and may come from user config —
-    // coerce to a safe integer (the checkApiVersions pattern).
+    // GUARD(test: test/lib/audit-runner.test.js::degrades to warn on a non-numeric configured lookback): lookbackDays comes from user config and goes into SOQL
     const days = Number.parseInt(lookbackDays, 10);
     if (!Number.isFinite(days)) {
       throw new Error(`audit.soapLoginLookbackDays must be a number, got: ${lookbackDays}`);
     }
     const since = ISODate(Date.now() - days * DAY_MS);
-    // LoginHistory's ApiType and ApiVersion can be grouped but not filtered (a
-    // live org refuses `ApiType LIKE 'SOAP%'` in WHERE and in HAVING), so only
-    // LoginTime is filtered: logins are counted per user, API type, API version
-    // and application, newest first, and SOAP is picked out client-side. The cap
-    // is on groups, not rows.
+    // GUARD(test: test/lib/audit-runner.test.js::U109: the login query is one the org accepts: no filter on ApiType, grouped): a live org refuses an ApiType filter in WHERE and HAVING
     const rows = await query(
       orgAlias,
       'SELECT UserId, ApiType, ApiVersion, Application, COUNT(Id) logins, MAX(LoginTime) lastLogin FROM LoginHistory ' +
         `WHERE LoginTime >= ${since} GROUP BY UserId, ApiType, ApiVersion, Application ` +
         `ORDER BY MAX(LoginTime) DESC LIMIT ${LOGIN_HISTORY_CAP}`,
     );
-    // Version banding is client-side too: ApiVersion is returned as a string.
-    // Two rules, two sets: the Use Any API Auth rule covers SOAP login() at any
-    // API version, so every SOAP login is a permission candidate; the Summer '27
-    // retirement covers only 31.0–64.0, kept per login as `inRetirementBand`
-    // (null when the version is missing or not a number, so it may be in band).
+    // GUARD(test: test/lib/audit-runner.test.js::U109: a SOAP login with a missing or non-numeric API version still reaches the): a login with no usable API version may still be in the band
     const { minApi, maxApi, retires } = SOAP_LOGIN_RETIREMENT;
     const agg = new Map();
     for (const r of rows) {
@@ -527,8 +471,7 @@ export async function checkSoapLogins(orgAlias, { lookbackDays = AUDIT_DEFAULTS.
       }
       if (notes.length) f.detail = notes.join('; ');
     }
-    // A login is a finding when it retires (or may) or its user lacks the
-    // permission (or may); a 65.0+ login by a user who holds it is neither.
+    // GUARD(test: test/lib/audit-runner.test.js::U109: a SOAP login on API 65.0 or later by a user without Use Any API Auth is a): the permission rule covers every API version, not only the band
     const findings = candidates.filter((f) => f.inRetirementBand !== false || f.useAnyApiAuth !== true);
     const truncated = rows.length >= LOGIN_HISTORY_CAP;
     const visibility = await loginHistoryVisibility(orgAlias);
@@ -579,12 +522,12 @@ export async function checkSoapLogins(orgAlias, { lookbackDays = AUDIT_DEFAULTS.
  */
 export const OAUTH_FLOW_LOGIN_SUBTYPES = Object.freeze({
   'username-password': Object.freeze([
-    'OAuth Username-Password', // the username-password flow for connected apps, named in the retirement
+    'OAuth Username-Password',
   ]),
   'user-agent': Object.freeze([
-    'OAuth User-Agent', // the user-agent flow, named in the retirement
-    'OAuth User-Agent for Hybrid Apps', // the hybrid user-agent flow, named in the retirement
-    'OAuth User-Agent with ID Token', // the user-agent flow asking for an ID token as well: still the user-agent flow
+    'OAuth User-Agent',
+    'OAuth User-Agent for Hybrid Apps',
+    'OAuth User-Agent with ID Token',
   ]),
 });
 
@@ -599,15 +542,15 @@ export const OAUTH_FLOW_LOGIN_SUBTYPES = Object.freeze({
  * missing here therefore costs a warning, not a wrong answer.
  */
 export const OAUTH_NON_RETIRING_LOGIN_SUBTYPES = Object.freeze([
-  'OAuth Web Server', // the web server flow: Salesforce's named replacement for people
-  'OAuth Web Server for Hybrid Apps', // the hybrid web server flow: the retirement names only the hybrid user-agent flow
-  'OAuth Refresh Token', // the refresh token flow: not named in the retirement
-  'OAuth Refresh Token for Hybrid Apps', // the hybrid refresh token flow: not named in the retirement
-  'OAuth Client Credentials', // the client credentials flow: Salesforce's named replacement for server-to-server
-  'OAuth JWT Bearer', // the JWT bearer flow (seen on real logins): not named in the retirement
-  'OAuth SAML Bearer Assertion', // the SAML bearer assertion flow: not named in the retirement
-  'OAuth Token Exchange', // the token exchange flow: not named in the retirement
-  'OAuth Device', // the device flow: restricted from 30 November 2026 (its own radar entry), not retired on 20 February 2027
+  'OAuth Web Server',
+  'OAuth Web Server for Hybrid Apps',
+  'OAuth Refresh Token',
+  'OAuth Refresh Token for Hybrid Apps',
+  'OAuth Client Credentials',
+  'OAuth JWT Bearer',
+  'OAuth SAML Bearer Assertion',
+  'OAuth Token Exchange',
+  'OAuth Device',
 ]);
 
 /**
@@ -618,16 +561,15 @@ export const OAUTH_NON_RETIRING_LOGIN_SUBTYPES = Object.freeze([
  * the answer stays unknown rather than guessing either way.
  */
 export const OAUTH_UNSETTLED_LOGIN_SUBTYPES = Object.freeze([
-  'OAuth Token Exchange for Hybrid Apps', // a hybrid-app flow the retirement does not mention; whether it rests on the retiring hybrid user-agent flow is not documented
-  'OAuth User JWT Bearer API Login Token', // not a flow Salesforce's OAuth or retirement documentation names
-  'OAuth OTP Login', // not a flow Salesforce's OAuth or retirement documentation names
-  'Enterprise-Managed Authorization Token Exchange', // on a Remote Access login; not named in the retirement
-  'Internal Salesforce Authentication', // on a Remote Access login; Salesforce's own sign-in, which the retirement does not cover or exclude
+  'OAuth Token Exchange for Hybrid Apps',
+  'OAuth User JWT Bearer API Login Token',
+  'OAuth OTP Login',
+  'Enterprise-Managed Authorization Token Exchange',
+  'Internal Salesforce Authentication',
 ]);
 
-// Both flows share the date; it lives in the retirement registry.
 const OAUTH_FLOWS_RETIRE = retirementDateText('oauth-username-password-flow');
-// The most groups one aggregate SOQL query returns.
+// GUARD(test: test/lib/audit-runner.test.js::U111: counts logins with grouped queries the org accepts instead of capping rows): one aggregate SOQL query returns 2000 groups at most
 const OAUTH_FLOW_CAP = 2000;
 const UNRECOGNISED_NAMED = 5;
 
@@ -652,8 +594,7 @@ const RETIRING_BY_NORMALISED = new Map(
 );
 const NON_RETIRING_NORMALISED = new Set(OAUTH_NON_RETIRING_LOGIN_SUBTYPES.map(normaliseSubType));
 
-// LoginType values the LoginHistory reference lists for OAuth logins
-// ("Oauth, Remote Access Client" and "Oauth2, Remote Access 2.0").
+// GUARD(test: test/lib/audit-runner.test.js::U111: an OAuth login whose subtype is not recognised is unknown, never an): LoginType has both "Oauth" and "Remote Access" forms
 const OAUTH_LOGIN_TYPE = /remote access|^oauth/i;
 
 /** A value as a quoted SOQL string literal. */
@@ -694,12 +635,7 @@ export async function checkOauthFlows(orgAlias, { lookbackDays = AUDIT_DEFAULTS.
       throw new Error(`audit.oauthFlowLookbackDays must be a number, got: ${lookbackDays}`);
     }
     const since = ISODate(Date.now() - days * DAY_MS);
-    // Two grouped counts, so the answer covers every login in the window
-    // instead of the newest N rows. LoginType, LoginSubType and Status can all
-    // be grouped, and LoginSubType can be filtered (the org's describe of
-    // LoginHistory). First the whole window by type, subtype and status, which
-    // classifies every login; then, only for the retiring subtypes it found,
-    // the clients: per subtype, status, user and application.
+    // GUARD(test: test/lib/audit-runner.test.js::U111: counts logins with grouped queries the org accepts instead of capping rows): grouped counts cover every login, not just the newest rows
     const groups = await query(
       orgAlias,
       'SELECT LoginType, LoginSubType, Status, COUNT(Id) logins FROM LoginHistory ' +
@@ -726,8 +662,7 @@ export async function checkOauthFlows(orgAlias, { lookbackDays = AUDIT_DEFAULTS.
         unrecognisedValues.add(printable(g.LoginSubType));
       }
     }
-    // The subtype values go back into SOQL exactly as the org returned them,
-    // quoted and escaped.
+    // GUARD(test: test/lib/audit-runner.test.js::U111: a subtype value from the org is escaped before it goes back into the): values from the org go back into SOQL and must be escaped
     const clients = retiringValues.size
       ? await query(
         orgAlias,
@@ -754,8 +689,7 @@ export async function checkOauthFlows(orgAlias, { lookbackDays = AUDIT_DEFAULTS.
         lastLogin: r.lastLogin,
         lastStatus: status,
       };
-      // Only Status "Success" is a sign-in; anything else (for example
-      // "Username-Password Flow Disabled") is a refused attempt.
+      // GUARD(test: test/lib/audit-runner.test.js::U111: a refused attempt): any status but Success is a refused attempt
       entry.logins += n;
       if (/^success$/i.test(String(r.Status ?? ''))) entry.succeeded += n;
       else entry.failed += n;
@@ -782,7 +716,7 @@ export async function checkOauthFlows(orgAlias, { lookbackDays = AUDIT_DEFAULTS.
     const empty = groups.length === 0;
     const truncated = groups.length >= OAUTH_FLOW_CAP || clients.length >= OAUTH_FLOW_CAP;
     const visibility = await loginHistoryVisibility(orgAlias);
-    // Every retiring login the overview counted must reach a finding.
+    // GUARD(test: test/lib/audit-runner.test.js::U111: retiring logins in the overview whose clients the detail query misses are): a retiring login with no finding must block the all-clear
     const missed = retiringLogins - findings.reduce((sum, f) => sum + f.logins, 0);
     const complete = !empty && !truncated && blank === 0 && unrecognised === 0 && missed <= 0 && visibility.all === true;
     const parts = [];
@@ -831,7 +765,7 @@ export async function checkOauthFlows(orgAlias, { lookbackDays = AUDIT_DEFAULTS.
  * Never throws: `all` is true, false, or null when it could not be read, and
  * `reason` says why it is not true.
  */
-async function loginHistoryVisibility(orgAlias) {
+export async function loginHistoryVisibility(orgAlias) {
   try {
     const rows = await query(orgAlias, 'SELECT PermissionsManageUsers, PermissionsMonitorLoginHistory FROM UserPermissionAccess');
     const r = Array.isArray(rows) ? rows[0] : null;
@@ -905,16 +839,12 @@ export async function checkUnusedApex(orgAlias) {
       `SELECT Id, Name, ApiVersion FROM ApexClass WHERE NamespacePrefix = null ORDER BY Name`,
       { tooling: true },
     );
-    // Aggregate coverage per class id. Note: this returns at most one page
-    // (~2000 rows); very large orgs may under-report coverage here.
     const coverage = await query(
       orgAlias,
       `SELECT ApexClassOrTriggerId, NumLinesCovered, NumLinesUncovered FROM ApexCodeCoverageAggregate`,
       { tooling: true },
     );
-    // ApexCodeCoverageAggregate is empty until tests have been run in the org.
-    // Without that data every class would look "uncovered", so don't flag a
-    // storm of false positives — report that coverage data is unavailable.
+    // GUARD(test: test/lib/audit-runner.test.js::when coverage data is empty): coverage is empty until tests run; every class would look unused
     if (coverage.length === 0) {
       return result(id, title, 'warn',
         'No Apex code-coverage data in this org (run tests first); unused-class detection skipped', []);
@@ -984,17 +914,14 @@ export async function checkApiVersions(orgAlias, {
   const id = 'api-versions';
   const title = 'Deprecated API versions';
   try {
-    // minApiVersion/warnBehind are interpolated into SOQL and may originate
-    // from user-editable config — coerce to safe numbers to prevent SOQL
-    // injection.
+    // GUARD(test: test/lib/audit-runner.test.js::rejects a non-numeric minApiVersion before it reaches a query): config values go into SOQL; anything but a number is injection
     const minApi = Number.parseInt(minApiVersion, 10);
     if (!Number.isFinite(minApi)) {
       throw new Error(`audit.minApiVersion must be a number, got: ${minApiVersion}`);
     }
     const behind = Number.parseInt(warnBehind, 10) || 0;
 
-    // Best-effort org ceiling (max API version) — adds context to the summary
-    // and drives the warnBehind threshold. Never fails the check.
+    // GUARD(test: test/lib/audit-runner.test.js::a detectOrgRelease failure never affects the result): the org release lookup is best effort and must not fail the check
     let release = null;
     try {
       const { detectOrgRelease } = await import('./org-release.js');
@@ -1008,9 +935,7 @@ export async function checkApiVersions(orgAlias, {
       behind > 0 && Number.isFinite(ceiling) ? ceiling - behind : 0,
     );
 
-    // ApexClass and ApexTrigger are independent Tooling queries — run them in
-    // parallel. Iterate the types in order afterwards so findings stay stable
-    // (all ApexClass rows before ApexTrigger rows).
+    // GUARD(test: test/lib/audit-runner.test.js::reports below-floor LWC and Aura bundles alongside Apex and Flows): findings must keep Apex classes before triggers
     const types = ['ApexClass', 'ApexTrigger'];
     const rowsByType = await Promise.all(
       types.map((type) => query(
@@ -1027,11 +952,7 @@ export async function checkApiVersions(orgAlias, {
       }
     });
 
-    // Flow / LWC / Aura coverage — below-floor components of each type. These
-    // degrade silently and INDEPENDENTLY, like the beta-gated checks: some
-    // orgs/API versions reject these Tooling queries, and that must not error
-    // the whole check (Apex above is the required core). Queried in parallel
-    // but consumed in declaration order so findings and the note stay stable.
+    // GUARD(test: test/lib/audit-runner.test.js::degrades to an Apex-only result when the Flow query is rejected): some orgs reject these queries; each must degrade on its own
     const optionalTypes = [
       {
         type: 'Flow',
@@ -1124,9 +1045,7 @@ export async function checkUnusedPermsets(orgAlias) {
   try {
     const assignments = await query(orgAlias, 'SELECT PermissionSetId FROM PermissionSetAssignment');
     const assigned = new Set(assignments.map((a) => a.PermissionSetId));
-    // A permission set used only inside an assigned permission set group has no
-    // direct PermissionSetAssignment row, so fold in group membership to avoid
-    // false positives.
+    // GUARD(test: test/lib/audit-runner.test.js::flags permission sets with no direct or group assignment): a set used only inside a group has no direct assignment
     const groupComponents = await query(orgAlias, 'SELECT PermissionSetId FROM PermissionSetGroupComponent');
     for (const g of groupComponents) assigned.add(g.PermissionSetId);
     const permsets = await query(
@@ -1175,8 +1094,6 @@ export async function checkConnectedApps(orgAlias, { flagPermissive = AUDIT_DEFA
           }))
       : [];
     const eca = await inventoryExternalClientApps(orgAlias);
-    // Additive context only — the ok/warn banding above is unchanged. Whenever
-    // the org has connected apps at all, state where Salesforce stands on them.
     const note = rows.length ? ` Note: ${ECA_MIGRATION_NOTE}` : '';
     const ecaText = eca.apps
       ? `${rows.length} connected app(s) and ${eca.apps.length} External Client App(s)`
@@ -1193,7 +1110,7 @@ export async function checkConnectedApps(orgAlias, { flagPermissive = AUDIT_DEFA
     };
     return res;
   } catch (err) {
-    // ConnectedApplication is not queryable for every user/permission set.
+    // GUARD(test: test/lib/audit-runner.test.js::when the query is rejected): ConnectedApplication is not queryable for every user
     return degraded(id, title, err, 'Connected apps review');
   }
 }
@@ -1268,8 +1185,7 @@ export async function checkApexUnreferenced(orgAlias) {
       `SELECT RefMetadataComponentName FROM MetadataComponentDependency WHERE RefMetadataComponentType = 'ApexClass'`,
       { tooling: true },
     );
-    // MetadataComponentDependency is empty/unsupported in some orgs; without it
-    // every class would look unreferenced, so skip rather than false-positive.
+    // GUARD(test: test/lib/audit-runner.test.js::when no dependency data is available): with no dependency data every class would look unreferenced
     if (deps.length === 0) {
       return result(id, title, 'warn',
         'No dependency data available (MetadataComponentDependency empty or unsupported); unreferenced-Apex detection skipped', []);
@@ -1284,8 +1200,7 @@ export async function checkApexUnreferenced(orgAlias) {
         : 'All Apex classes are referenced',
       findings);
   } catch (err) {
-    // MetadataComponentDependency is a Beta Tooling object with limited WHERE
-    // support and isn't available/queryable in every org.
+    // GUARD(test: test/lib/audit-runner.test.js::when the Beta dependency API is rejected): the Beta dependency object is not available in every org
     return degraded(id, title, err, 'Dependency analysis');
   }
 }
@@ -1300,9 +1215,7 @@ export async function checkLintAccess(orgAlias) {
   const id = 'lint-access';
   const title = 'Object access';
   try {
-    // Filter custom objects client-side: SOQL LIKE treats '_' as a wildcard, so
-    // a `LIKE '%__c'` filter would over-match — fetch grants and match the
-    // literal '__c' suffix in JS instead.
+    // GUARD(test: test/lib/audit-runner.test.js::does not treat a name that only resembles the __c suffix as a custom object): SOQL LIKE treats _ as a wildcard and over-matches
     const rows = await query(orgAlias, `SELECT SobjectType, PermissionsRead FROM ObjectPermissions`);
     const custom = rows.filter((r) => typeof r.SobjectType === 'string' && r.SobjectType.endsWith('__c'));
     if (custom.length === 0) {
@@ -1371,8 +1284,7 @@ export async function checkInactiveWorkflows(orgAlias) {
       findings.length ? `${findings.length} inactive workflow rule(s)` : 'No inactive workflow rules',
       findings);
   } catch (err) {
-    // "Cannot use: WorkflowRule in this organization" (INVALID_TYPE) means the
-    // org simply has no workflow rules — that's fine, report ok.
+    // GUARD(test: test/lib/audit-runner.test.js::when the org has no workflow feature): an org without workflow rules rejects the query; that is ok
     if (/cannot use|invalid_type/i.test(String(err?.message || ''))) {
       return result(id, title, 'ok', 'No workflow rules in this org', []);
     }
@@ -1392,7 +1304,6 @@ export async function checkLintAccessFields(orgAlias) {
   const title = 'Field access';
   try {
     const rows = await query(orgAlias, `SELECT Field, PermissionsRead FROM FieldPermissions`);
-    // FieldPermissions.Field is "SObject.FieldApiName"; custom fields end in __c.
     const custom = rows.filter((r) => typeof r.Field === 'string' && r.Field.endsWith('__c'));
     if (custom.length === 0) {
       return result(id, title, 'ok', 'No custom-field permission entries to evaluate', []);
@@ -1448,9 +1359,6 @@ export const CHECK_IDS = Object.keys(CHECKS);
  */
 export async function runAudit(orgAlias, { checks = CHECK_IDS, params = {} } = {}) {
   const selected = checks.filter((id) => CHECKS[id]);
-  // Each check makes independent SOQL/Tooling calls and catches its own errors
-  // (returning an 'error'-status result), so run them concurrently rather than
-  // serialising ~18 round-trips.
   const results = await Promise.all(selected.map((id) => CHECKS[id](orgAlias, params[id] ?? {})));
   return { timestamp: new Date().toISOString(), org: orgAlias, checks: results, summary: summarize(results) };
 }

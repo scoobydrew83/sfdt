@@ -1,13 +1,6 @@
 // Portions derived from SF Flow Utility Toolkit (c) 2026 Mark Jones,
 // MIT License. See THIRD_PARTY_NOTICES.md.
 
-// Pure logic; no DOM, no API. Turns Tooling API Flow.Metadata into the
-// stable shape that rules and scorer consume.
-
-// Raw input shapes — partial Tooling API Flow.Metadata, only what the
-// normalizer reads. Every field is optional because Salesforce omits keys
-// whose value is the default.
-
 export interface RawConnector {
   targetReference?: string;
 }
@@ -110,7 +103,10 @@ export interface RawStartBlock {
   eventType?: string;
   flowRunAsUser?: string;
   description?: string;
-  connector?: RawConnector;
+  /** The Tooling API returns absent connectors as null. */
+  connector?: RawConnector | null;
+  /** Scheduled and Run Asynchronously paths of a record-triggered flow. */
+  scheduledPaths?: unknown[] | null;
   schedule?: unknown;
   object?: string;
   filters?: unknown[];
@@ -124,6 +120,8 @@ export interface RawFlowMetadata {
   apiVersion?: number | string;
   status?: string;
   processType?: string;
+  /** Run order of a record-triggered flow, 1 to 2,000; null or absent when none is set. */
+  triggerOrder?: number | null;
   runInMode?: string;
   start?: RawStartBlock;
   actionCalls?: RawActionCall[];
@@ -149,9 +147,6 @@ export interface NormalizeOptions {
   flowVersionId?: string | null;
   flowApiName?: string | null;
 }
-
-// ---------------------------------------------------------------------------
-// Normalized output shapes.
 
 export type NodeType =
   | 'Start'
@@ -234,9 +229,6 @@ export interface NormalizedFlow {
   metadata: RawFlowMetadata;
 }
 
-// ---------------------------------------------------------------------------
-// Normalize
-
 const STANDARD_LIGHTNING_NAMESPACES = [
   'flowruntime:',
   'force:',
@@ -253,12 +245,7 @@ function isStandardLightningExtension(extensionName: string): boolean {
 }
 
 function detectFlowType(metadata: RawFlowMetadata): FlowType {
-  // recordTriggerType wins over processType — a record-triggered flow is
-  // almost always saved with processType="AutoLaunchedFlow", so the original
-  // upstream normalizer (which checked processType first) never classified any
-  // flow as RecordTriggered. The record-trigger-specific rules in rules.ts
-  // (broad_entry_criteria, trigger_timing_mismatch) consequently never fired.
-  // Promoting this check fixes that latent bug.
+  // GUARD(test: packages/flow-core/test/normalize.test.ts::RecordTriggered although Salesforce saves the flow as AutoLaunchedFlow): Salesforce saves record-triggered flows as AutoLaunchedFlow
   if (metadata.start?.recordTriggerType) return 'RecordTriggered';
   if ((metadata.screens ?? []).length > 0) return 'ScreenFlow';
   if (metadata.start?.schedule) return 'Scheduled';
@@ -270,12 +257,7 @@ function detectFlowType(metadata: RawFlowMetadata): FlowType {
 }
 
 function detectTriggerTiming(metadata: RawFlowMetadata): TriggerTiming {
-  // Timing lives in triggerType (RecordBeforeSave / RecordAfterSave / Async).
-  // recordTriggerType is the event (Create / Update / Delete / CreateAndUpdate)
-  // and has no timing words, so reading it here would always return Unknown.
-  // The original upstream normalizer had this bug too — it preferred recordTriggerType
-  // and consequently classified every record-triggered flow as Unknown
-  // timing, suppressing the trigger_timing_mismatch rule.
+  // GUARD(test: packages/flow-core/test/normalize.test.ts::timing comes from triggerType even when recordTriggerType is set): recordTriggerType holds the event and says nothing about timing
   const triggerType = metadata.start?.triggerType ?? metadata.start?.eventType ?? '';
   const normal = triggerType.toLowerCase();
   if (!normal) return 'Unknown';
@@ -287,13 +269,7 @@ function detectTriggerTiming(metadata: RawFlowMetadata): TriggerTiming {
 
 function detectTriggerEvent(metadata: RawFlowMetadata): TriggerEvent {
   const start = metadata.start ?? {};
-  // The record event (Create / Update / CreateAndUpdate / Delete) lives in
-  // recordTriggerType. triggerType holds the *timing* (RecordBeforeSave /
-  // RecordAfterSave / RecordBeforeDelete), which carries no Create/Update word —
-  // so reading it here made every save-triggered flow's event "Unknown",
-  // collapsing distinct Create-only and Update-only flows into one conflict
-  // bucket in detectTriggerConflicts (false positives). eventType is the
-  // fallback for platform-event flows (not used by the conflict grouping).
+  // GUARD(test: packages/flow-core/test/normalize.test.ts::event CreateOrUpdate from recordTriggerType): triggerType holds the timing, so every event would be unknown
   const event = start.recordTriggerType ?? start.eventType ?? '';
   const normal = String(event).toLowerCase();
   if (normal.includes('create') && normal.includes('update')) return 'CreateOrUpdate';
@@ -456,7 +432,6 @@ export function normalize(metadata: RawFlowMetadata, options: NormalizeOptions =
   const resources: NormalizedResource[] = [];
   const dependencies: Dependency[] = [];
 
-  // Start
   pushNode(
     nodes,
     {
@@ -473,7 +448,6 @@ export function normalize(metadata: RawFlowMetadata, options: NormalizeOptions =
     },
   );
 
-  // Actions
   (metadata.actionCalls ?? []).forEach((item) => {
     const isApex = item.actionType === 'apex';
     pushNode(
@@ -502,7 +476,6 @@ export function normalize(metadata: RawFlowMetadata, options: NormalizeOptions =
     }
   });
 
-  // Assignments
   (metadata.assignments ?? []).forEach((item) => {
     pushNode(
       nodes,
@@ -522,7 +495,6 @@ export function normalize(metadata: RawFlowMetadata, options: NormalizeOptions =
     );
   });
 
-  // Decisions
   (metadata.decisions ?? []).forEach((item) => {
     pushNode(
       nodes,
@@ -542,7 +514,6 @@ export function normalize(metadata: RawFlowMetadata, options: NormalizeOptions =
     );
   });
 
-  // Record ops
   const recordTypes: Array<['recordLookups' | 'recordCreates' | 'recordUpdates' | 'recordDeletes', NodeType]> = [
     ['recordLookups', 'GetRecords'],
     ['recordCreates', 'CreateRecords'],
@@ -573,7 +544,6 @@ export function normalize(metadata: RawFlowMetadata, options: NormalizeOptions =
     });
   }
 
-  // Screens
   (metadata.screens ?? []).forEach((item) => {
     pushNode(
       nodes,
@@ -601,7 +571,6 @@ export function normalize(metadata: RawFlowMetadata, options: NormalizeOptions =
     });
   });
 
-  // Loops
   (metadata.loops ?? []).forEach((item) => {
     pushNode(
       nodes,
@@ -622,7 +591,6 @@ export function normalize(metadata: RawFlowMetadata, options: NormalizeOptions =
     );
   });
 
-  // Transforms
   (metadata.transforms ?? []).forEach((item) => {
     pushNode(
       nodes,
@@ -637,7 +605,6 @@ export function normalize(metadata: RawFlowMetadata, options: NormalizeOptions =
     );
   });
 
-  // Subflows
   (metadata.subflows ?? []).forEach((item) => {
     pushNode(
       nodes,
@@ -658,7 +625,6 @@ export function normalize(metadata: RawFlowMetadata, options: NormalizeOptions =
     if (item.flowName) dependencies.push({ type: 'Subflow', name: item.flowName, count: 1 });
   });
 
-  // Collection processors
   (metadata.collectionProcessors ?? []).forEach((item) => {
     pushNode(
       nodes,
@@ -673,7 +639,6 @@ export function normalize(metadata: RawFlowMetadata, options: NormalizeOptions =
     );
   });
 
-  // Resources
   (metadata.variables ?? []).forEach((item) => {
     resources.push({
       name: item.name ?? '',

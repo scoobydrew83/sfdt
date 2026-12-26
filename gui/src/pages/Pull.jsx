@@ -117,7 +117,6 @@ export default function PullPage() {
         </div>
       </div>
 
-      {/* Mode cards */}
       <div style={{
         display: 'grid',
         gridTemplateColumns: `repeat(${visibleCards.length}, 1fr)`,
@@ -161,7 +160,6 @@ export default function PullPage() {
         })}
       </div>
 
-      {/* Group select */}
       {mode === 'group' && groups.length > 0 && (
         <div style={{ marginTop: 8 }}>
           <select
@@ -177,7 +175,6 @@ export default function PullPage() {
         </div>
       )}
 
-      {/* Run button */}
       {isIdle && (
         <div style={{ marginTop: 16 }}>
           <button className="btn btn-primary" onClick={run}>
@@ -186,7 +183,6 @@ export default function PullPage() {
         </div>
       )}
 
-      {/* Running state — progress card */}
       {status === 'running' && (
         <div className="card" style={{ marginTop: 16 }}>
           <div style={{
@@ -227,7 +223,6 @@ export default function PullPage() {
         </div>
       )}
 
-      {/* Done / error summary banner */}
       {(status === 'done' || status === 'error') && (
         <div style={{
           marginTop: 16,
@@ -251,7 +246,6 @@ export default function PullPage() {
         </div>
       )}
 
-      {/* Log terminal */}
       {lines.length > 0 && (
         <div className="cmd-terminal" ref={logRef} style={{ marginTop: 16 }}>
           {lines.map(({ id, text }) => (

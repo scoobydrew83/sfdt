@@ -24,6 +24,23 @@
  *                    classified mutating or not — a mutating MCP tool MUST
  *                    declare confirmExecution in its input schema (enforced by
  *                    test/command-policy.test.js).
+ *                    A mutating tool also says:
+ *                    - `orgArg`: the argument that names the org whose data or
+ *                      metadata it changes ('ledger': the org of the recorded
+ *                      change), or null when it changes none. A person confirms
+ *                      such a call unless the org is a confirmed sandbox
+ *                      (src/lib/mcp-confirm.js). The scratch tools are null:
+ *                      they only create and delete scratch orgs.
+ *                    - `onlyWith`: it writes to that org only with this argument.
+ *                    - `dryRun: true`: it honours dryRun and then writes nothing.
+ *                    A tool that changes no org but writes files into the project,
+ *                    without confirmExecution, says so in `writesFiles`: true, or
+ *                    the argument values it does so with. A read-only server
+ *                    offers neither (src/lib/mcp-toolsets.js). The logs and caches
+ *                    of sfdt itself are not project files.
+ *                    A tool that writes may say `destructive: false`: it only
+ *                    adds, never overwrites or deletes (the MCP destructiveHint;
+ *                    the default is true).
  *
  * Enforced invariants (test/command-policy.test.js):
  * - every createCli() top-level command has exactly one entry here (and no
@@ -40,13 +57,14 @@
 
 /** MCP tools that exist for the MCP transport itself, not a CLI command. */
 export const MCP_INTERNAL_TOOLS = [
-  'sfdt_logs', // reads log files directly
-  'sfdt_get_parked_result', // retrieves a parked long-running result
+  'sfdt_logs',
+  'sfdt_org_list',
+  'sfdt_get_parked_result',
 ];
 
 export const COMMAND_POLICY = {
   init: {
-    mutating: true, // writes .sfdt/ into the target project
+    mutating: true,
     requiresProject: false,
     requiresOrg: false,
     supportsJson: false,
@@ -58,63 +76,64 @@ export const COMMAND_POLICY = {
     mutating: true,
     requiresProject: true,
     requiresOrg: true,
-    supportsJson: false,
+    supportsJson: true,
     docsCategory: 'core',
     surfaces: { gui: true, vscode: true, chrome: false },
     mcpTools: {
-      sfdt_deploy: { mutating: true },
-      sfdt_quick_deploy: { mutating: true },
-      sfdt_validate: { mutating: false }, // check-only `sf project deploy validate`: deploys nothing
+      sfdt_deploy: { mutating: true, orgArg: 'targetOrg' },
+      sfdt_quick_deploy: { mutating: true, orgArg: 'targetOrg' },
+      sfdt_validate: { mutating: false },
     },
   },
   release: {
     mutating: true,
     requiresProject: true,
     requiresOrg: true,
-    supportsJson: false,
+    supportsJson: true,
     docsCategory: 'core',
     surfaces: { gui: true, vscode: true, chrome: false },
-    mcpTools: { sfdt_release: { mutating: true } },
+    mcpTools: { sfdt_release: { mutating: true, orgArg: null } },
   },
   test: {
-    mutating: false, // runs tests; no metadata/data change
+    mutating: false,
     requiresProject: true,
     requiresOrg: true,
-    supportsJson: false,
+    supportsJson: true,
     docsCategory: 'testing-quality',
     surfaces: { gui: true, vscode: true, chrome: false },
     mcpTools: { sfdt_test: { mutating: false } },
   },
   'agent-test': {
-    mutating: false,
+    mutating: true,
     requiresProject: true,
     requiresOrg: true,
-    supportsJson: false,
+    supportsJson: true,
     docsCategory: 'testing-quality',
     surfaces: { gui: true, vscode: true, chrome: false },
-    mcpTools: {},
+    mcpTools: { sfdt_agent_test: { mutating: true, orgArg: 'org' } },
   },
   apex: {
-    mutating: true, // trace-flag create/delete and Anonymous Apex change org state
+    mutating: true,
     requiresProject: true,
     requiresOrg: true,
     supportsJson: true,
     docsCategory: 'testing-quality',
     surfaces: { gui: false, vscode: true, chrome: false },
     mcpTools: {
-      sfdt_apex_logs: { mutating: false }, // log list/retrieve is read-only
-      sfdt_apex_trace: { mutating: true }, // start/stop write TraceFlag records
-      sfdt_apex_run: { mutating: true }, // Anonymous Apex executes code in the org
+      sfdt_apex_logs: { mutating: false },
+      sfdt_apex_trace_list: { mutating: false },
+      sfdt_apex_trace: { mutating: true, orgArg: 'org' },
+      sfdt_apex_run: { mutating: true, orgArg: 'org' },
     },
   },
   pull: {
-    mutating: true, // overwrites local source from the org
+    mutating: true,
     requiresProject: true,
     requiresOrg: true,
-    supportsJson: false,
+    supportsJson: true,
     docsCategory: 'metadata',
     surfaces: { gui: false, vscode: true, chrome: false },
-    mcpTools: {},
+    mcpTools: { sfdt_retrieve: { mutating: true, orgArg: null } },
   },
   quality: {
     mutating: false,
@@ -129,7 +148,7 @@ export const COMMAND_POLICY = {
     mutating: false,
     requiresProject: true,
     requiresOrg: false,
-    supportsJson: false,
+    supportsJson: true,
     docsCategory: 'core',
     surfaces: { gui: true, vscode: true, chrome: false },
     mcpTools: { sfdt_preflight: { mutating: false } },
@@ -141,7 +160,7 @@ export const COMMAND_POLICY = {
     supportsJson: true,
     docsCategory: 'core',
     surfaces: { gui: true, vscode: true, chrome: false },
-    mcpTools: { sfdt_rollback: { mutating: true } },
+    mcpTools: { sfdt_rollback: { mutating: true, orgArg: 'org' } },
   },
   smoke: {
     mutating: false,
@@ -169,7 +188,7 @@ export const COMMAND_POLICY = {
     supportsJson: true,
     docsCategory: 'org-health',
     surfaces: { gui: true, vscode: true, chrome: false },
-    mcpTools: { sfdt_notify: { mutating: true } },
+    mcpTools: { sfdt_notify: { mutating: true, destructive: false, orgArg: null } },
   },
   drift: {
     mutating: false,
@@ -181,7 +200,7 @@ export const COMMAND_POLICY = {
     mcpTools: { sfdt_drift: { mutating: false } },
   },
   changelog: {
-    mutating: true, // writes/releases changelog files
+    mutating: true,
     requiresProject: true,
     requiresOrg: false,
     supportsJson: false,
@@ -190,13 +209,13 @@ export const COMMAND_POLICY = {
     mcpTools: {},
   },
   manifest: {
-    mutating: false, // regenerable package.xml artifact
+    mutating: false,
     requiresProject: true,
     requiresOrg: false,
-    supportsJson: false,
+    supportsJson: true,
     docsCategory: 'metadata',
     surfaces: { gui: false, vscode: true, chrome: false },
-    mcpTools: { sfdt_manifest_from_git: { mutating: false } },
+    mcpTools: { sfdt_manifest_from_git: { mutating: false, writesFiles: true } },
   },
   explain: {
     mutating: false,
@@ -217,7 +236,7 @@ export const COMMAND_POLICY = {
     mcpTools: {},
   },
   ui: {
-    mutating: false, // launches the local dashboard server
+    mutating: false,
     requiresProject: true,
     requiresOrg: false,
     supportsJson: false,
@@ -244,7 +263,7 @@ export const COMMAND_POLICY = {
     mcpTools: {},
   },
   update: {
-    mutating: true, // updates the installed CLI
+    mutating: true,
     requiresProject: false,
     requiresOrg: false,
     supportsJson: false,
@@ -253,7 +272,7 @@ export const COMMAND_POLICY = {
     mcpTools: {},
   },
   config: {
-    mutating: true, // `config set` writes .sfdt/config.json
+    mutating: true,
     requiresProject: true,
     requiresOrg: false,
     supportsJson: false,
@@ -307,25 +326,25 @@ export const COMMAND_POLICY = {
     mcpTools: { sfdt_audit: { mutating: false } },
   },
   monitor: {
-    mutating: false, // backup writes a regenerable local snapshot
+    mutating: false,
     requiresProject: true,
     requiresOrg: true,
     supportsJson: true,
     docsCategory: 'org-health',
     surfaces: { gui: true, vscode: true, chrome: true },
-    mcpTools: { sfdt_monitor: { mutating: false } },
+    mcpTools: { sfdt_monitor: { mutating: false, destructive: false, writesFiles: { backup: true, check: 'backup' } } },
   },
   docs: {
-    mutating: false, // regenerable documentation output
+    mutating: false,
     requiresProject: true,
     requiresOrg: false,
     supportsJson: true,
     docsCategory: 'org-health',
     surfaces: { gui: true, vscode: true, chrome: false },
-    mcpTools: { sfdt_docs: { mutating: false } },
+    mcpTools: { sfdt_docs: { mutating: false, writesFiles: true } },
   },
   record: {
-    mutating: true, // edit/clone write records
+    mutating: true,
     requiresProject: true,
     requiresOrg: true,
     supportsJson: true,
@@ -333,12 +352,12 @@ export const COMMAND_POLICY = {
     surfaces: { gui: false, vscode: true, chrome: true },
     mcpTools: {
       sfdt_record_get: { mutating: false },
-      sfdt_record_edit: { mutating: true },
-      sfdt_record_clone: { mutating: true },
+      sfdt_record_edit: { mutating: true, orgArg: 'org', dryRun: true },
+      sfdt_record_clone: { mutating: true, destructive: false, orgArg: 'org', dryRun: true },
     },
   },
   field: {
-    mutating: false, // read-only analysis over Tooling queries
+    mutating: false,
     requiresProject: true,
     requiresOrg: true,
     supportsJson: true,
@@ -350,7 +369,6 @@ export const COMMAND_POLICY = {
     },
   },
   permissions: {
-    // `grant`/`revoke`/`fix` change who can see and edit org data.
     mutating: true,
     requiresProject: true,
     requiresOrg: true,
@@ -360,12 +378,12 @@ export const COMMAND_POLICY = {
     mcpTools: {
       sfdt_permissions_matrix: { mutating: false },
       sfdt_permissions_drift: { mutating: false },
-      sfdt_permissions_grant: { mutating: true },
-      sfdt_permissions_fix: { mutating: true },
+      sfdt_permissions_grant: { mutating: true, orgArg: 'org', dryRun: true },
+      sfdt_permissions_assign: { mutating: true, destructive: false, orgArg: 'org', dryRun: true },
+      sfdt_permissions_fix: { mutating: true, orgArg: 'org', dryRun: true },
     },
   },
   automation: {
-    // Toggling automation changes how the org behaves for every user.
     mutating: true,
     requiresProject: true,
     requiresOrg: true,
@@ -374,27 +392,22 @@ export const COMMAND_POLICY = {
     surfaces: { gui: false, vscode: true, chrome: false },
     mcpTools: {
       sfdt_automation_list: { mutating: false },
-      sfdt_automation_set: { mutating: true },
+      sfdt_automation_set: { mutating: true, orgArg: 'org', dryRun: true },
     },
   },
   ledger: {
-    // `undo` reverses a recorded org change, which is itself an org write.
     mutating: true,
     requiresProject: true,
-    // Reading and verifying the ledger is entirely local; only `undo` touches
-    // an org, and it gets the org from the entry it is reversing.
     requiresOrg: false,
     supportsJson: true,
     docsCategory: 'config-utils',
     surfaces: { gui: false, vscode: true, chrome: false },
     mcpTools: {
       sfdt_ledger_list: { mutating: false },
-      sfdt_ledger_undo: { mutating: true },
+      sfdt_ledger_undo: { mutating: true, orgArg: 'ledger' },
     },
   },
   packages: {
-    // `note` writes .sfdt/packages.json, a committed repo file. `list` and
-    // `compare` are read-only.
     mutating: true,
     requiresProject: true,
     requiresOrg: true,
@@ -404,12 +417,10 @@ export const COMMAND_POLICY = {
     mcpTools: {
       sfdt_packages_list: { mutating: false },
       sfdt_packages_compare: { mutating: false },
-      sfdt_packages_note: { mutating: true },
+      sfdt_packages_note: { mutating: true, orgArg: null },
     },
   },
   events: {
-    // `publish` writes an event to the org's event bus. `list` and `tail` are
-    // read-only, but the command as a whole can mutate.
     mutating: true,
     requiresProject: true,
     requiresOrg: true,
@@ -419,46 +430,35 @@ export const COMMAND_POLICY = {
     mcpTools: {
       sfdt_events_list: { mutating: false },
       sfdt_events_tail: { mutating: false },
-      sfdt_events_publish: { mutating: true },
+      sfdt_events_publish: { mutating: true, orgArg: 'org', dryRun: true },
     },
   },
   data: {
-    mutating: true, // import/delete change org data
+    mutating: true,
     requiresProject: true,
     requiresOrg: true,
     supportsJson: true,
     docsCategory: 'org-health',
     surfaces: { gui: true, vscode: true, chrome: false },
     mcpTools: {
-      // Deliberately un-gated (sfdt-private#6): it reads a queries.json, runs
-      // SOQL, and writes results under the data dir — no org mutation.
-      //
-      // What the fix closed is the *set name*: it is validated at the argv
-      // boundary and again inside dataSetDir(). What it does NOT close is
-      // `config.data.dir` itself, which dataSetDir() honours absolutely
-      // (data-runner.js:44) and config-trust.js does not strip — so a cloned
-      // repo's committed config can point the data dir out of the project.
-      // Not currently exploitable (export/import/delete all short-circuit on a
-      // queries.json or *-plan.json that must already exist there, which the
-      // repo author does not control), but the containment claim stops at the
-      // set name and this comment should not read wider than it is.
-      sfdt_data_export: { mutating: false },
-      sfdt_data_import: { mutating: true },
-      sfdt_data_load: { mutating: true },
-      sfdt_data_delete: { mutating: true },
+      sfdt_data_export: { mutating: false, writesFiles: true },
+      sfdt_data_import: { mutating: true, destructive: false, orgArg: 'org' },
+      sfdt_data_load: { mutating: true, orgArg: 'org' },
+      sfdt_data_delete: { mutating: true, orgArg: 'org' },
     },
   },
   scratch: {
-    mutating: true, // creates/deletes orgs
+    mutating: true,
     requiresProject: true,
-    requiresOrg: false, // uses the Dev Hub, not a target org
+    requiresOrg: false,
     supportsJson: true,
     docsCategory: 'org-health',
     surfaces: { gui: true, vscode: true, chrome: false },
     mcpTools: {
-      sfdt_scratch_create: { mutating: true },
-      sfdt_scratch_delete: { mutating: true },
-      sfdt_scratch_pool: { mutating: true },
+      sfdt_scratch_create: { mutating: true, destructive: false, orgArg: null },
+      sfdt_scratch_delete: { mutating: true, orgArg: null },
+      sfdt_scratch_pool_status: { mutating: false },
+      sfdt_scratch_pool: { mutating: true, destructive: false, orgArg: null },
     },
   },
   flow: {
@@ -471,7 +471,7 @@ export const COMMAND_POLICY = {
     mcpTools: { sfdt_flow_scan: { mutating: false } },
   },
   extension: {
-    mutating: true, // installs native-host manifests on the machine
+    mutating: true,
     requiresProject: false,
     requiresOrg: false,
     supportsJson: true,
@@ -480,7 +480,7 @@ export const COMMAND_POLICY = {
     mcpTools: {},
   },
   'feature-flags': {
-    mutating: true, // writes the extension kill-switch state
+    mutating: true,
     requiresProject: true,
     requiresOrg: false,
     supportsJson: true,
@@ -498,16 +498,7 @@ export const COMMAND_POLICY = {
     mcpTools: {},
   },
   mcp: {
-    mutating: false, // starts/cleans the MCP server process
-    requiresProject: true,
-    requiresOrg: false,
-    supportsJson: false,
-    docsCategory: 'platform-bridge',
-    surfaces: { gui: false, vscode: true, chrome: false },
-    mcpTools: {},
-  },
-  plugin: {
-    mutating: true, // scaffolds plugin files
+    mutating: false,
     requiresProject: true,
     requiresOrg: false,
     supportsJson: false,
@@ -516,7 +507,7 @@ export const COMMAND_POLICY = {
     mcpTools: {},
   },
   skills: {
-    mutating: true, // writes exported skill files
+    mutating: true,
     requiresProject: false,
     requiresOrg: false,
     supportsJson: true,
@@ -525,7 +516,7 @@ export const COMMAND_POLICY = {
     mcpTools: {},
   },
   ci: {
-    mutating: true, // writes a workflow file into the project
+    mutating: true,
     requiresProject: true,
     requiresOrg: false,
     supportsJson: true,
@@ -534,10 +525,7 @@ export const COMMAND_POLICY = {
     mcpTools: {},
   },
   pr: {
-    // Posts to a third-party service under the operator's GitHub identity, and
-    // the body is an org snapshot. `sideEffects` prose alone left it ungated:
-    // command-policy drives the confirmExecution contract, so a tool the MCP
-    // client renders as read-only could publish org findings without a prompt.
+    // GUARD(test: test/command-policy.test.js::counts posting a pull request comment as mutating, so MCP clients must confirm): an ungated tool could publish org findings without a prompt
     mutating: true,
     sideEffects: 'posts a comment on the current pull request',
     requiresProject: true,
@@ -545,16 +533,16 @@ export const COMMAND_POLICY = {
     supportsJson: true,
     docsCategory: 'core',
     surfaces: { gui: false, vscode: true, chrome: false },
-    mcpTools: { sfdt_pr_comment: { mutating: true } },
+    mcpTools: { sfdt_pr_comment: { mutating: true, destructive: false, orgArg: null } },
   },
   retrofit: {
-    mutating: true, // deploys to the target org when --execute
+    mutating: true,
     requiresProject: true,
     requiresOrg: true,
     supportsJson: true,
     docsCategory: 'metadata',
     surfaces: { gui: true, vscode: true, chrome: false },
-    mcpTools: { sfdt_retrofit: { mutating: true } },
+    mcpTools: { sfdt_retrofit: { mutating: true, orgArg: 'target', onlyWith: 'execute' } },
   },
   history: {
     mutating: false,
@@ -577,19 +565,19 @@ export const COMMAND_POLICY = {
   versions: {
     mutating: false,
     requiresProject: true,
-    requiresOrg: false, // org side is optional; local scan always works
+    requiresOrg: false,
     supportsJson: true,
     docsCategory: 'org-health',
-    surfaces: { gui: false, vscode: true, chrome: true }, // chrome = the org-side api-version-audit feature
+    surfaces: { gui: false, vscode: true, chrome: true },
     mcpTools: { sfdt_api_versions: { mutating: false } },
   },
   soql: {
-    mutating: false, // read-only query/schema lifecycle; exports are regenerable local files
+    mutating: false,
     requiresProject: true,
-    requiresOrg: true, // `validate --local-only` works offline, but the primary path queries the org
+    requiresOrg: true,
     supportsJson: true,
     docsCategory: 'metadata',
-    surfaces: { gui: true, vscode: true, chrome: false }, // gui = the SOQL Console page (D-4)
+    surfaces: { gui: true, vscode: true, chrome: false },
     mcpTools: {
       sfdt_soql_search: { mutating: false },
       sfdt_soql_describe: { mutating: false },

@@ -152,10 +152,7 @@ export function createFlowVersionManagerFeature(
     const confirmed = await confirmModal(doc, items);
     if (!confirmed) return;
 
-    // Bypass native confirm() dialogs while clicking each delete link in turn.
-    // Bounded: auto-accept at most one confirm per clicked link, restoring the
-    // original confirm immediately after the last expected one — a blanket
-    // override left in place would silently accept ANY confirm on the page.
+    // GUARD(test: extension/test/flow-version-manager.test.ts::bypass to one auto-accept per deleted row): any later question on the page would be accepted
     const origConfirm = win.confirm;
     let remaining = items.length;
     let restored = false;
@@ -174,7 +171,7 @@ export function createFlowVersionManagerFeature(
         item.deleteLink?.click();
       }
     } finally {
-      // Fallback for pages that fire fewer confirms than links (or none).
+      // GUARD(test: extension/test/setup-feature-guards.test.ts::gives the page its own confirm back when no delete link asked for one): the page would keep our confirm for good
       setTimeout(restore, 1000);
     }
   }
@@ -228,9 +225,7 @@ export function createFlowVersionManagerFeature(
         toolbarBtn = null;
       }
       doc.querySelectorAll(`.${TAB_CLASS}`).forEach((el) => el.remove());
-      // The confirm dialog is ui/confirm-dialog.ts now, so the stranded-overlay
-      // sweep has to look for ITS class. A teardown still hunting for the old
-      // private one would silently stop cleaning up.
+      // GUARD(test: extension/test/flow-version-manager.test.ts::removes any stranded modal backdrop on teardown): an open dialog would stay after a shutdown
       doc.querySelectorAll('.sfdt-confirm-overlay').forEach((el) => el.remove());
       selected.clear();
       rowMap.clear();

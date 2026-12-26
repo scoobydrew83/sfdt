@@ -1,5 +1,5 @@
 {
-  "protocolVersion": "1.4",
+  "protocolVersion": "1.5",
   "kinds": [
     {
       "kind": "ping",

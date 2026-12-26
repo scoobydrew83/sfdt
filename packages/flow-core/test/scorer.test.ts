@@ -82,16 +82,12 @@ describe('flow-core/scorer', () => {
         f('outdated_api_version', 'medium'),
       ]);
       expect(families.map((g) => g.severity)).toEqual(['high', 'high', 'medium', 'low']);
-      // two 'high' families: dml_inside_loops sorts before hard_coded_ids on title
       expect(families[0]!.title).toBe('DML inside loops');
       expect(families[1]!.title).toBe('Possible hard-coded Salesforce IDs found');
     });
   });
 
   describe('scoring formula — per-severity behaviour', () => {
-    // Validates the documented v1.2.2 formula:
-    //   deduction = min( appearance + weight * log2(instanceCount + 1), cap )
-
     it('high severity, 1 instance: deduction = 1.5 + 5.5*log2(2) = 7.0', () => {
       const families = buildIssueFamilies([f('hard_coded_ids', 'high')]);
       expect(families[0]!.scoreImpact).toBeCloseTo(7.0, 1);
@@ -134,15 +130,14 @@ describe('flow-core/scorer', () => {
   describe('calculateScore — totals and floors', () => {
     it('subtracts each family deduction from 100', () => {
       const families = buildIssueFamilies([
-        f('a', 'low'), // -1
-        f('b', 'low'), // -1
+        f('a', 'low'),
+        f('b', 'low'),
       ]);
       const result = calculateScore(families);
       expect(result.overallScore).toBe(98);
     });
 
     it('floors at 0 when deductions exceed 100', () => {
-      // Pile up many capped highs (22 each) — enough to drive score below zero
       const findings: Finding[] = [];
       for (let i = 0; i < 10; i += 1) {
         for (let j = 0; j < 1000; j += 1) {
@@ -156,12 +151,10 @@ describe('flow-core/scorer', () => {
     });
 
     it('lands an Account-Verification-shaped flow in the 40–55 band', () => {
-      // Two big high-severity families plus medium descriptive debt — the
-      // canonical mid-range failure mode the scoring formula was tuned against.
       const findings: Finding[] = [
-        ...Array.from({ length: 30 }, () => f('hard_coded_ids', 'high')), // caps at 22
-        ...Array.from({ length: 25 }, () => f('dml_inside_loops', 'high')), // caps at 22
-        ...Array.from({ length: 8 }, () => f('outdated_api_version', 'medium')), // ~9.5
+        ...Array.from({ length: 30 }, () => f('hard_coded_ids', 'high')),
+        ...Array.from({ length: 25 }, () => f('dml_inside_loops', 'high')),
+        ...Array.from({ length: 8 }, () => f('outdated_api_version', 'medium')),
       ];
       const families = buildIssueFamilies(findings);
       const result = calculateScore(families);
@@ -223,7 +216,7 @@ describe('flow-core/scorer', () => {
     it('counts families per severity (not findings)', () => {
       const families = buildIssueFamilies([
         f('a', 'high'),
-        f('a', 'high'), // same family — should not double-count
+        f('a', 'high'),
         f('b', 'medium'),
         f('c', 'low'),
         f('d', 'low'),

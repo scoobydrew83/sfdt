@@ -1,12 +1,3 @@
-// Debug Logs → "Analyze" view (P3-3). Renders a parsed Apex log for humans:
-// per-method timings (sortable), governor-limit snapshots, and SOQL / DML /
-// callout inventories whose "line N" controls deep-link into the raw log body
-// shown alongside. The parser is this view's only data source — we take a
-// ParsedLog (built by parseApexLog upstream) plus the raw text and never
-// re-parse. Built with createElement + textContent only (zero innerHTML), tokens
-// for every colour, and CONVENTIONS a11y (Esc closes, focus restore, native
-// controls, labelled headers).
-
 import {
   buildAnalyzerViewModel,
   sortMethodRows,
@@ -32,11 +23,6 @@ export interface ApexLogAnalyzerOptions {
   onClose?: () => void;
 }
 
-// The five private CSS constants that used to live here (HEADING/TABLE/CELL/
-// NUM_CELL/MUTED) are gone — each was a hand-rolled version of a class the
-// component sheet already had. That is the whole point of the sheet: this file
-// no longer has an opinion about what a table cell looks like.
-
 function cell(doc: Document, tag: 'td' | 'th', text: string, cls = ''): HTMLTableCellElement {
   const c = doc.createElement(tag);
   c.textContent = text;
@@ -54,13 +40,8 @@ export function presentApexLogAnalyzer(opts: ApexLogAnalyzerOptions): ViewHandle
   body.classList.add('sfdt-view-main');
   if (vm.truncated) body.appendChild(buildTruncationBanner(doc, vm));
 
-  // Raw-log pane is built first so the inventory jump controls can target its
-  // per-line elements.
   const { pane: rawPane, jumpTo } = buildRawLogPane(doc, opts.rawText);
 
-  // Flame chart + method table are wired bidirectionally: selecting a frame
-  // highlights its table row (chart→table, AC-1); activating a method name
-  // highlights its frames (table→chart, keyboard-reachable).
   let flame: FlameChartHandle | null = null;
   const firstControl = buildMethodTable(doc, vm, {
     onMethodActivate: (ns, name) => flame?.highlightKey(ns, name),
@@ -112,14 +93,7 @@ export function presentApexLogAnalyzer(opts: ApexLogAnalyzerOptions): ViewHandle
     },
   });
 
-  // Esc + focus restore are the modal shell's job now (presentAsModal), so the
-  // hand-rolled capture-phase handler that used to live here is gone. It had to
-  // go rather than merely duplicate: firing in the CAPTURE phase, it closed this
-  // overlay before the modal underneath could ask "am I the top one?" — so one
-  // Escape collapsed the whole stack instead of just the analyzer.
-  //
-  // The focus restore stays: cleanup also runs when the Workspace closes this
-  // as a tab, where there is no modal shell to do it.
+  // GUARD(test: extension/test/ui-guards.test.ts::returns the focus when the Workspace closes it as a tab): closing the analyzer as a tab has no modal to restore focus
   let cleanedUp = false;
   function cleanup(): void {
     if (cleanedUp) return;
@@ -128,7 +102,6 @@ export function presentApexLogAnalyzer(opts: ApexLogAnalyzerOptions): ViewHandle
     previouslyFocused?.focus?.();
   }
 
-  // Move focus into the overlay on open (item 8): the first sortable header.
   setTimeout(() => firstControl.firstHeaderButton.focus(), 0);
 
   return handle;
@@ -138,8 +111,6 @@ function buildTruncationBanner(doc: Document, vm: AnalyzerViewModel): HTMLElemen
   const banner = doc.createElement('div');
   banner.setAttribute('role', 'alert');
   banner.classList.add('sfdt-callout', 'sfdt-warn', 'sfdt-row');
-  // role="alert" above already announces this; the glyph is decoration, and
-  // the sentence carries the meaning on its own.
   const mark = doc.createElement('span');
   mark.setAttribute('aria-hidden', 'true');
   mark.style.display = 'flex';
@@ -181,7 +152,6 @@ function buildMethodTable(
     empty.textContent = 'No method or code-unit frames in this log.';
     empty.className = 'sfdt-muted';
     section.appendChild(empty);
-    // A disabled placeholder button keeps the focus contract simple when empty.
     const placeholder = doc.createElement('button');
     placeholder.type = 'button';
     placeholder.style.cssText = 'position: absolute; width: 1px; height: 1px; overflow: hidden;';
@@ -191,7 +161,6 @@ function buildMethodTable(
     return { section, firstHeaderButton: placeholder, highlightRow: () => {} };
   }
 
-  // key → current <tr>; rebuilt on each render (sort rebuilds the tbody).
   const rowByKey = new Map<string, HTMLTableRowElement>();
   let highlightedKey: string | null = null;
 
@@ -245,15 +214,13 @@ function buildMethodTable(
       btn.textContent = active ? `${label} ▼` : label;
     }
     for (const row of sortMethodRows(vm.methods, sortKey)) appendRow(row);
-    applyHighlight(); // re-apply across a sort re-render
+    applyHighlight();
   }
 
   function appendRow(row: MethodRow): void {
     const tr = doc.createElement('tr');
     rowByKey.set(methodKey(row.namespace, row.name), tr);
 
-    // The method name is a button so table→chart selection is keyboard-reachable
-    // (the table stays the fully accessible representation — CONVENTIONS a11y).
     const nameCell = doc.createElement('td');
     
     const nameBtn = doc.createElement('button');
@@ -365,7 +332,6 @@ function buildInventorySection<T extends HasLine>(
 
     const jump = doc.createElement('button');
     jump.type = 'button';
-    // Displayed 1-based for humans; jumpTo takes the parser's 0-based index.
     jump.textContent = `line ${entry.line + 1}`;
     jump.setAttribute('aria-label', `Jump to line ${entry.line + 1} in the raw log`);
     jump.style.cssText =
@@ -388,9 +354,6 @@ interface RawLogPane {
   jumpTo: (line: RawLineIndex) => void;
 }
 
-// ponytail: one <div> per line — O(lines) nodes. Fine for a deliberately-opened
-// dev tool at typical log sizes; virtualize only if multi-hundred-thousand-line
-// logs prove slow.
 function buildRawLogPane(doc: Document, rawText: string): RawLogPane {
   const pane = doc.createElement('div');
   pane.setAttribute('role', 'region');
@@ -403,7 +366,7 @@ function buildRawLogPane(doc: Document, rawText: string): RawLogPane {
   const lines = rawText.split('\n');
   for (const text of lines) {
     const lineEl = doc.createElement('div');
-    // Non-empty so blank lines keep height and remain a scroll target.
+    // GUARD(test: extension/test/ui-guards.test.ts::gives an empty line of the raw log a height): an empty line would collapse
     lineEl.textContent = text === '' ? ' ' : text;
     lineEls.push(lineEl);
     pane.appendChild(lineEl);

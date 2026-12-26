@@ -18,10 +18,6 @@ import { getPrompt, interpolate } from './prompts.js';
  * unit-test without a live org or filesystem fixtures.
  */
 
-// XML helpers (focused, not a full parser). `tag` is exported for other
-// meta-XML readers (src/lib/api-versions.js) — apiVersion and friends are flat
-// text nodes, so a focused regex beats a parser dependency.
-
 export function tag(xml, name) {
   const m = xml.match(new RegExp(`<${name}>([\\s\\S]*?)</${name}>`));
   return m ? decode(m[1].trim()) : null;
@@ -35,8 +31,6 @@ function decode(s) {
     .replace(/&#39;/g, "'")
     .replace(/&amp;/g, '&');
 }
-
-// Parsers
 
 /** Parse a *.field-meta.xml body into a field descriptor. */
 export function parseField(xml, fallbackName) {
@@ -85,8 +79,6 @@ export function extractLwcApexImports(js) {
   return [...names];
 }
 
-// Collection
-
 /**
  * Walk the project's source path and collect documentable metadata.
  * @returns {Promise<{objects: Array, apex: Array, flows: Array, sourcePath: string}>}
@@ -113,7 +105,7 @@ async function collectObjects(base) {
     if (!byObject.has(objName)) byObject.set(objName, { name: objName, fields: [] });
     byObject.get(objName).fields.push(parseField(xml, fieldName));
   }
-  // Also pick up objects that have a .object-meta.xml but no custom fields.
+  // GUARD(test: test/lib/doc-generator-collect.test.js::collects and sorts objects, apex, flows, and lwc from source): objects without custom fields would be left out
   const objMeta = await glob('objects/*/*.object-meta.xml', { cwd: base, absolute: true });
   for (const file of objMeta) {
     const objName = path.basename(path.dirname(file));
@@ -206,8 +198,6 @@ function extractLeadingComment(body) {
   return m[1].replace(/^\s*\*\s?/gm, '').trim() || null;
 }
 
-// Rendering (pure)
-
 export function renderObjectMarkdown(obj) {
   const lines = [`# ${obj.label ?? obj.name}`, ''];
   if (obj.description) lines.push(obj.description, '');
@@ -277,7 +267,6 @@ export function buildErdMermaid(objects) {
       lines.push(`  ${sanitizeId(obj.name)} }o--|| ${sanitizeId(f.referenceTo)} : "${f.name}"`);
     }
   }
-  // Entity attribute blocks (custom fields) for objects.
   for (const obj of objects) {
     if (!obj.fields.length) continue;
     lines.push(`  ${sanitizeId(obj.name)} {`);
@@ -316,8 +305,6 @@ export function renderIndex(meta, overview) {
   return lines.join('\n');
 }
 
-// Orchestration
-
 /**
  * Generate documentation for a project and write it to the output directory.
  *
@@ -344,8 +331,7 @@ export async function generateDocs(config, { ai = false, roles = null, diagrams 
 
   let overview = null;
   let aiUsed = false;
-  // Effective on/off is decided by the command (flags > config) — an explicit
-  // --ai must win over `docs.ai: false`, so no second gate here.
+  // GUARD(test: test/lib/doc-generator-collect.test.js::lets an explicit ai option win over config.docs.ai=false): an explicit --ai must win over docs.ai: false
   const wantAi = !!ai;
   if (wantAi && (await isAiAvailable(config))) {
     overview = await buildAiOverview(meta, config);
@@ -366,7 +352,6 @@ export async function generateDocs(config, { ai = false, roles = null, diagrams 
   for (const flow of meta.flows) await write(path.join('flows', `${flow.name}.md`), renderFlowMarkdown(flow));
   for (const cmp of meta.lwc) await write(path.join('lwc', `${cmp.name}.md`), renderLwcMarkdown(cmp));
 
-  // Optional per-component, per-role AI guides.
   let guides = null;
   const wantRoles = Array.isArray(roles) && roles.length > 0;
   if (wantRoles) {
@@ -376,8 +361,6 @@ export async function generateDocs(config, { ai = false, roles = null, diagrams 
     guides = await generateRoleGuides(meta, config, { roles, write, root, onProgress });
   }
 
-  // Optional standalone ER-diagram page — same Mermaid output as `docs diagram`,
-  // gated on config.docs.diagrams (resolved by the command into `diagrams`).
   let diagram = null;
   if (diagrams) {
     diagram = path.join('diagrams', 'erd.md');
@@ -395,8 +378,6 @@ export async function generateDocs(config, { ai = false, roles = null, diagrams 
     diagram,
   };
 }
-
-// Multi-role AI guides
 
 /** Built-in role focus + relevance constraints, injected as {{roleInstructions}}. */
 export const ROLE_GUIDES = {
@@ -498,23 +479,17 @@ async function generateRoleGuides(meta, config, { roles, write, root, onProgress
     ...meta.flows.map((c) => ({ type: 'flow', comp: c })),
   ];
 
-  // One unit of work per (component, role).
   const jobs = [];
   for (const { type, comp } of components) {
     for (const role of resolved) jobs.push({ type, comp, role });
   }
 
-  // Announce the total upfront — each job is a 30–60s AI call, so without this
-  // the first progress line only appears after the first job completes, leaving
-  // the user with no sense of scale (e.g. 75 components × 4 roles = 300 calls).
+  // GUARD(test: test/lib/doc-generator-collect.test.js::generates per-component role guides and reports progress): without a total the first progress line comes after a long wait
   onProgress?.(
     `Generating ${jobs.length} role guide${jobs.length === 1 ? '' : 's'} ` +
       `(${components.length} component${components.length === 1 ? '' : 's'} × ${resolved.length} role${resolved.length === 1 ? '' : 's'})…`,
   );
 
-  // Per-metadata-type prompt selection: use a type-tuned prompt when available,
-  // falling back to the generic role-guide template. Cached per type so each is
-  // read at most once.
   const roleTemplate = await getPrompt('doc-role-guide', config._configDir);
   const TYPE_PROMPT = { apex: 'doc-apex', flow: 'doc-flow', lwc: 'doc-lwc', object: 'doc-object' };
   const templateCache = new Map();
@@ -569,7 +544,7 @@ async function generateRoleGuides(meta, config, { roles, write, root, onProgress
     written += 1;
   };
 
-  // Small concurrency pool to keep AI load bounded.
+  // GUARD(test: test/lib/doc-generator-collect.test.js::runs at most three AI calls for the guides at a time): unbounded parallel AI calls overload the provider
   const CONCURRENCY = 3;
   let cursor = 0;
   const workers = Array.from({ length: Math.min(CONCURRENCY, jobs.length) }, async () => {
@@ -590,8 +565,7 @@ async function buildAiOverview(meta, config) {
     `Apex classes: ${meta.apex.map((a) => a.name).join(', ') || 'none'}. ` +
     `Flows: ${meta.flows.map((f) => f.label).join(', ') || 'none'}.`;
   try {
-    // runAiPrompt resolves to { stdout, stderr, exitCode } (or null), not a
-    // bare string — read .stdout, else the overview is silently always null.
+    // GUARD(test: test/lib/doc-generator-collect.test.js::enriches the index with an AI overview when AI is available): runAiPrompt resolves to an object, so a string check loses the overview
     const res = await runAiPrompt(prompt, { config, aiEnabled: true });
     return typeof res?.stdout === 'string' ? res.stdout.trim() || null : null;
   } catch {

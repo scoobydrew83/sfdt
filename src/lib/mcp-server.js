@@ -13,31 +13,31 @@ import fs from 'fs-extra';
 import { fileURLToPath } from 'url';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { resolveForExternalRead, assertSetName } from './safe-path.js';
-import { DEPRECATION_NOTICES } from './deprecations.js';
+import { TOOL_POLICY, toolAnnotations, resolveToolSelection } from './mcp-toolsets.js';
+import { listOrgs } from './org-list.js';
+import { orgWriteTarget, confirmOrgWrite, assertNotCancelled } from './mcp-confirm.js';
+import { checkToolArguments } from './mcp-args.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ENTRYPOINT = path.resolve(__dirname, '..', '..', 'bin', 'sfdt.js');
 
+// GUARD(test: test/lib/mcp-hardening.test.js::U154: a class name cannot smuggle a second word into the list the scripts split): a name with a space would become a second word or an option
+const APEX_CLASS = '^[A-Za-z]\\w*(\\.\\w+)*$';
+const AUTOMATION_TYPES = ['flow', 'validation-rule', 'duplicate-rule', 'workflow-rule', 'apex-trigger'];
+
 /**
- * The validation job id deployment-assistant.sh prints after a successful
- * `sf project deploy validate` ("Validation Job ID: 0Af…"), or null. Same
- * pattern as the dashboard's JOB_ID_PATTERN (src/lib/gui-server/index.js); the
- * line itself is printed by the script's run_validation() from the id its
- * extract_job_id() finds. Change one, check the others.
+ * What a tool returns when it ended in a failure (or, with `isError` false, a
+ * payload that is passed on as it is). The client gets the payload either way;
+ * `isError` tells it which one it is.
  */
-export function extractValidationJobId(output) {
-  const plain = String(output ?? '').replace(/\x1b\[[0-9;]*m/g, '');
-  const m = plain.match(/Validation Job ID:\s*([A-Za-z0-9]{15,18})/);
-  return m ? m[1] : null;
+class ToolOutcome {
+  constructor(payload, isError) {
+    this.payload = payload;
+    this.isError = isError;
+  }
 }
 
-// Tool Use Examples (Anthropic advanced tool use): each in-scope tool — one with
-// 2+ inputSchema properties or any enum/array property — carries realistic example
-// invocations so agents get the parameter conventions the JSON schema alone can't
-// express. Single simple-parameter tools (preflight, drift, rollback, docs,
-// coverage, scan, flow_scan, get_parked_result) are intentionally left without
-// examples: the schema is self-evident and examples would add tokens for no gain.
 export const TOOLS = [
   {
     name: 'sfdt_preflight',
@@ -77,20 +77,61 @@ export const TOOLS = [
   },
   {
     name: 'sfdt_quality',
-    description: 'Analyze Apex test quality, generate IsTest boilerplate stubs, or generate a fix-plan for coverage gaps.',
+    description: 'Run Salesforce Code Analyzer on the project, run only the ApexGuru org-side check, or generate an AI fix plan from the results.',
     inputSchema: {
       type: 'object',
       properties: {
-        generateStubs: { type: 'boolean', description: 'Deprecated, to be removed in a future release: use `sf template generate apex class` to create test classes and sfdt_coverage to find untested classes.' },
-        fixPlan: { type: 'boolean', description: 'Create an AI-powered plan to resolve code coverage gaps.' },
+        fixPlan: { type: 'boolean', description: 'Also ask the configured AI provider for a plan to fix what was found; it is in "output". A single answer, never an interactive session.' },
         apexGuru: { type: 'boolean', description: 'Run only the ApexGuru org-side analysis check (license/edition-gated; degrades to skipped, never an error).' },
         org: { type: 'string', description: 'Target org alias for the ApexGuru check (defaults to the configured defaultOrg).' }
       }
     },
     examples: [
-      { description: 'Generate an AI fix-plan for coverage gaps', input: { fixPlan: true } },
-      { description: 'Scaffold missing Apex test-class boilerplate stubs', input: { generateStubs: true } },
+      { description: 'Generate an AI fix plan for the findings', input: { fixPlan: true } },
       { description: 'Run the ApexGuru org-side analysis against the dev sandbox', input: { apexGuru: true, org: 'dev' } }
+    ]
+  },
+  {
+    name: 'sfdt_org_list',
+    description: 'List the orgs the Salesforce CLI on this machine is signed in to: alias, username, kind (sandbox, scratch or other, as sf lists it), whether it is the default org or a Dev Hub, and the expiry of a scratch org. No tokens. Read-only.',
+    inputSchema: { type: 'object', properties: {} },
+    examples: [
+      { description: 'See which orgs can be named in the other tools', input: {} }
+    ]
+  },
+  {
+    name: 'sfdt_retrieve',
+    description: 'Retrieve named metadata, or the metadata of a package.xml, from an org into the project. OVERWRITES the local files of that metadata, uncommitted changes included. Returns the files that were written; a component the org could not give is a failure that names it. Changes no org. Mutating — requires confirmExecution.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        metadata: { type: 'array', items: { type: 'string' }, description: 'Metadata as Type or Type:Name, e.g. ["ApexClass:MyClass", "Layout"]. Give this or manifest.' },
+        manifest: { type: 'string', description: 'Project-relative path to a package.xml. Give this or metadata.' },
+        org: { type: 'string', description: 'Salesforce org alias to retrieve from. Defaults to config defaultOrg.' },
+        confirmExecution: { type: 'boolean', description: 'Must be true to overwrite local files.' }
+      },
+      required: ['confirmExecution']
+    },
+    examples: [
+      { description: 'Retrieve one Apex class', input: { metadata: ['ApexClass:MyClass'], org: 'uat', confirmExecution: true } }
+    ]
+  },
+  {
+    name: 'sfdt_agent_test',
+    description: 'Run an Agentforce agent test in an org and wait for the result. Graded from the assertions: every test case must pass unless threshold allows fewer. Returns outcome (pass, fail, unfinished, error), passRate and testCases with their results; anything but a pass is an error with the same fields in data. The test runs the agent, so its actions run in the org and can change it. Mutating — requires confirmExecution.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        spec: { type: 'string', description: 'API name of the agent test (AiEvaluationDefinition).' },
+        org: { type: 'string', description: 'Salesforce org alias. Defaults to config defaultOrg.' },
+        wait: { type: 'number', description: 'Minutes to wait for the result (default 30).' },
+        threshold: { type: 'number', description: 'Pass when at least this percentage of the test cases pass (0-100, default 100).' },
+        confirmExecution: { type: 'boolean', description: 'Must be true to run the agent in the org.' }
+      },
+      required: ['spec', 'confirmExecution']
+    },
+    examples: [
+      { description: 'Run an agent test in a sandbox', input: { spec: 'My_Agent_Test', org: 'uat', confirmExecution: true } }
     ]
   },
   {
@@ -110,7 +151,7 @@ export const TOOLS = [
   },
   {
     name: 'sfdt_manifest_from_git',
-    description: 'Generate package.xml and destructiveChanges.xml manifests using Git diff analysis.',
+    description: 'Generate package.xml and destructiveChanges.xml from a git diff and WRITE them into the manifest directory of the project, over files of the same name. Changes no org. Not offered in read-only mode.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -127,43 +168,47 @@ export const TOOLS = [
   },
   {
     name: 'sfdt_validate',
-    description: 'Validate a manifest deployment against a Salesforce org (sf project deploy validate, check-only: nothing is deployed). Returns the validation job id (jobId) for sfdt_quick_deploy.',
+    description: 'Validate a manifest deployment, or the smart delta, against a Salesforce org (check-only: nothing is deployed). Returns the validation job id (result.jobId) for sfdt_quick_deploy.',
     inputSchema: {
       type: 'object',
       properties: {
         manifest: { type: 'string', description: 'Path to package.xml manifest.' },
         targetOrg: { type: 'string', description: 'Org alias.' },
         testLevel: { type: 'string', enum: ['NoTestRun', 'RunSpecifiedTests', 'RunLocalTests', 'RunAllTestsInOrg', 'RunRelevantTests'], description: 'Test level. RunRelevantTests is Beta, and Salesforce material advises against it in production pipelines; prefer RunLocalTests for production.' },
-        testClasses: { type: 'array', items: { type: 'string' }, description: 'Specific test classes to run.' }
+        testClasses: { type: 'array', items: { type: 'string', pattern: APEX_CLASS }, description: 'Specific test classes to run.' },
+        destructiveTiming: { type: 'string', enum: ['pre', 'post', 'none', 'only'] },
+        smart: { type: 'boolean', description: 'Validate the smart delta: only metadata changed between deltaBase and deltaHead, with smart test selection (manifest, testLevel and testClasses are ignored).' },
+        deltaBase: { type: 'string', description: 'Base git ref for the smart delta (default: config or "main").' },
+        deltaHead: { type: 'string', description: 'Head git ref for the smart delta (default: HEAD).' }
       },
       required: ['targetOrg']
     },
     examples: [
       { description: 'Validate the default manifest against staging with local tests', input: { targetOrg: 'staging', manifest: 'manifest/package.xml', testLevel: 'RunLocalTests' } },
+      { description: 'Validate the git-changed metadata against staging', input: { targetOrg: 'staging', smart: true, deltaBase: 'main', deltaHead: 'HEAD' } },
       { description: 'Validate running only two named test classes', input: { targetOrg: 'staging', testLevel: 'RunSpecifiedTests', testClasses: ['AccountServiceTest', 'ContactTriggerTest'] } }
     ]
   },
   {
     name: 'sfdt_deploy',
-    description: 'Perform a metadata deployment to a target Salesforce org. Supports a smart delta mode (only git-changed metadata with smart test selection). Potentially destructive.',
+    description: 'Perform a metadata deployment to a target Salesforce org. Supports a smart delta mode (only git-changed metadata with smart test selection). Potentially destructive. To validate without deploying, use sfdt_validate.',
     inputSchema: {
       type: 'object',
       properties: {
         manifest: { type: 'string', description: 'Path to package.xml manifest (ignored when smart=true).' },
         targetOrg: { type: 'string', description: 'Org alias.' },
         testLevel: { type: 'string', enum: ['NoTestRun', 'RunSpecifiedTests', 'RunLocalTests', 'RunAllTestsInOrg', 'RunRelevantTests'], description: 'Test level. RunRelevantTests is Beta, and Salesforce material advises against it in production pipelines; prefer RunLocalTests for production.' },
-        testClasses: { type: 'array', items: { type: 'string' }, description: 'Specific test classes to run.' },
+        testClasses: { type: 'array', items: { type: 'string', pattern: APEX_CLASS }, description: 'Specific test classes to run.' },
         destructiveTiming: { type: 'string', enum: ['pre', 'post', 'none', 'only'] },
         smart: { type: 'boolean', description: 'Smart delta deploy: only metadata changed between deltaBase and deltaHead, with smart test selection.' },
         deltaBase: { type: 'string', description: 'Base git ref for smart delta (default: config or "main").' },
         deltaHead: { type: 'string', description: 'Head git ref for smart delta (default: HEAD).' },
-        dryRun: { type: 'boolean', description: 'Validate only (no changes applied). Recommended for smart mode in CI.' },
-        confirmExecution: { type: 'boolean', description: 'Must be set to true to acknowledge safety and execute (not required when dryRun=true).' }
+        confirmExecution: { type: 'boolean', description: 'Must be set to true to acknowledge safety and execute.' }
       },
-      required: ['targetOrg']
+      required: ['targetOrg', 'confirmExecution']
     },
     examples: [
-      { description: 'Smart delta dry-run of git-changed metadata to staging (safe, no confirm needed)', input: { targetOrg: 'staging', smart: true, dryRun: true, deltaBase: 'main', deltaHead: 'HEAD' } },
+      { description: 'Smart delta deploy of git-changed metadata to staging', input: { targetOrg: 'staging', smart: true, deltaBase: 'main', deltaHead: 'HEAD', confirmExecution: true } },
       { description: 'Confirmed manifest deploy to production running local tests', input: { targetOrg: 'prod', manifest: 'manifest/package.xml', testLevel: 'RunLocalTests', confirmExecution: true } }
     ]
   },
@@ -185,19 +230,18 @@ export const TOOLS = [
   },
   {
     name: 'sfdt_rollback',
-    description: 'Redeploy the previous manifest: deploys an archived package.xml from manifest/release/deployed to the org. It does not restore earlier content and does not undo later deploys. A production org needs confirmOrg set to the org alias; an org not listed as a sandbox or scratch org (or whose status cannot be read) counts as production. Sandbox and scratch orgs deploy with NoTestRun, all others with RunLocalTests.',
+    description: 'Redeploy the previous manifest: deploys an archived package.xml from manifest/release/deployed to the org. It does not restore earlier content and does not undo later deploys. Sandbox and scratch orgs deploy with NoTestRun, all others with RunLocalTests.',
     inputSchema: {
       type: 'object',
       properties: {
         org: { type: 'string', description: 'Salesforce org alias to redeploy to. Defaults to config defaultOrg.' },
         manifest: { type: 'string', description: 'Archived manifest to redeploy, for example manifest/release/deployed/package-1.0.xml. Defaults to the previous deployed manifest.' },
-        confirmOrg: { type: 'string', description: 'Required when the org is production (an org not listed as a sandbox or scratch org counts as production): repeat the org alias.' },
         confirmExecution: { type: 'boolean', description: 'Must be set to true to acknowledge safety and execute.' }
       },
       required: ['confirmExecution']
     },
     examples: [
-      { description: 'Redeploy the previous manifest to a production org', input: { org: 'prod', confirmOrg: 'prod', confirmExecution: true } }
+      { description: 'Redeploy the previous manifest to a production org', input: { org: 'prod', confirmExecution: true } }
     ]
   },
   {
@@ -209,9 +253,6 @@ export const TOOLS = [
         org: { type: 'string', description: 'Salesforce org alias. Defaults to config defaultOrg.' },
         check: {
           type: 'string',
-          // Derived from the audit runner's CHECKS map — a new check is
-          // exposed here automatically (drift guarded by command-policy.test.js).
-          // `retirements` is the retirement radar (`sfdt audit retirements`).
           enum: ['all', ...AUDIT_CHECK_IDS, 'retirements'],
           description: 'Run a single named check, "retirements" for the retirement radar (dated Salesforce retirements with exposure and days left for the org and the repository CI config), or "all" (default).'
         },
@@ -230,19 +271,17 @@ export const TOOLS = [
   },
   {
     name: 'sfdt_monitor',
-    description: 'Run org monitoring checks (org limit consumption, recent Apex job failures, security health-check score, org info, recent deployment health, legacy API usage, paused flow interviews) and optionally a full metadata backup. Returns a normalised snapshot of check results.',
+    description: 'Run org monitoring checks (org limit consumption, recent Apex job failures, security health-check score, org info, recent deployment health, legacy API usage, paused flow interviews, Apex compile status, record growth) and optionally a metadata backup of the components the org lists (status "warn" when a component is missing or a Profile or PermissionSet file holds only part of its access). Returns a normalised snapshot of check results. The backup writes files into the project; in read-only mode it is not offered.',
     inputSchema: {
       type: 'object',
       properties: {
         org: { type: 'string', description: 'Salesforce org alias. Defaults to config defaultOrg.' },
         check: {
           type: 'string',
-          // Derived from the monitor runner's CHECKS map; 'backup' is the
-          // separate full-metadata-backup path, not a CHECKS entry.
           enum: ['all', ...MONITOR_CHECK_IDS, 'backup'],
-          description: 'Run a single named check, "backup" for a metadata backup, or "all" (default).'
+          description: 'Run a single named check, or "all" (default).'
         },
-        backup: { type: 'boolean', description: 'When running "all", also perform a metadata backup.' }
+        backup: { type: 'boolean', description: 'With check "all": also retrieve the metadata of the org into a new directory of the project (monitoring-backup/ by default). check "backup" does only that.' }
       }
     },
     examples: [
@@ -252,20 +291,20 @@ export const TOOLS = [
   },
   {
     name: 'sfdt_retrofit',
-    description: 'Retrofit metadata from a source org to a target org: retrieve specified metadata types, commit, then smart-deploy. Validate-only unless execute=true.',
+    description: 'Retrofit metadata from a source org to a target org: retrieve specified metadata types, which OVERWRITES local files, commit them, then validate the change against the target, or deploy it with execute=true. Mutating — requires confirmExecution.',
     inputSchema: {
       type: 'object',
       properties: {
         source: { type: 'string', description: 'Org alias to retrieve changes FROM.' },
         target: { type: 'string', description: 'Org alias to deploy changes TO.' },
-        metadata: { type: 'string', description: 'Comma-separated metadata types (defaults to a common admin-changed set).' },
+        metadata: { type: 'string', pattern: '^\\s*\\w+(\\s*,\\s*\\w+)*\\s*$', description: 'Comma-separated metadata types (defaults to a common admin-changed set).' },
         execute: { type: 'boolean', description: 'Perform a real deploy to the target (default: validate-only).' },
-        confirmExecution: { type: 'boolean', description: 'Required when execute=true to acknowledge a real deployment.' }
+        confirmExecution: { type: 'boolean', description: 'Must be true to overwrite local files and commit them, and with execute=true to deploy.' }
       },
-      required: ['source', 'target']
+      required: ['source', 'target', 'confirmExecution']
     },
     examples: [
-      { description: 'Validate-only retrofit of admin changes from prod into a sandbox', input: { source: 'prod', target: 'dev', metadata: 'Profile,CustomField,ValidationRule' } },
+      { description: 'Validate-only retrofit of admin changes from prod into a sandbox', input: { source: 'prod', target: 'dev', metadata: 'Profile,CustomField,ValidationRule', confirmExecution: true } },
       { description: 'Execute a real retrofit deploy from prod to staging', input: { source: 'prod', target: 'staging', execute: true, confirmExecution: true } }
     ]
   },
@@ -304,7 +343,7 @@ export const TOOLS = [
   },
   {
     name: 'sfdt_docs',
-    description: 'Generate MkDocs-compatible project documentation (custom objects + fields, Apex classes, Flows) with an optional AI overview and a Mermaid ER diagram of the data model.',
+    description: 'Generate MkDocs-compatible project documentation (custom objects + fields, Apex classes, Flows) with an optional AI overview and a Mermaid ER diagram of the data model. WRITES the pages into the docs directory of the project, over files of the same name. Not offered in read-only mode.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -426,7 +465,6 @@ export const TOOLS = [
         fields: { type: 'object', description: 'Field API name to value.', additionalProperties: true },
         org: { type: 'string', description: 'Salesforce org alias. Defaults to config defaultOrg.' },
         dryRun: { type: 'boolean', description: 'Return the exact request body without sending it.' },
-        production: { type: 'boolean', description: 'Acknowledge that the target org is production. Required there; detection fails safe.' },
         confirmExecution: { type: 'boolean', description: 'Must be true to publish to the org.' }
       },
       required: ['event', 'fields', 'confirmExecution']
@@ -521,7 +559,7 @@ export const TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
-        type: { type: 'string', description: 'Restrict to one type: flow, validation-rule, duplicate-rule, workflow-rule, apex-trigger.' },
+        type: { type: 'string', enum: AUTOMATION_TYPES, description: 'Restrict to one type.' },
         org: { type: 'string', description: 'Salesforce org alias. Defaults to config defaultOrg.' }
       }
     },
@@ -535,12 +573,11 @@ export const TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
-        type: { type: 'string', description: 'flow, validation-rule, duplicate-rule, workflow-rule, or apex-trigger.' },
+        type: { type: 'string', enum: AUTOMATION_TYPES, description: 'What the component is.' },
         name: { type: 'string', description: 'Component name, or Object.Name where the type is named per object.' },
         enable: { type: 'boolean', description: 'true to turn on, false to turn off.' },
         org: { type: 'string', description: 'Salesforce org alias. Defaults to config defaultOrg.' },
         dryRun: { type: 'boolean', description: 'Return exactly what would be written without writing it.' },
-        production: { type: 'boolean', description: 'Acknowledge that the target org is production. Required there; detection fails safe.' },
         confirmExecution: { type: 'boolean', description: 'Must be true to change the org.' }
       },
       required: ['type', 'name', 'enable', 'confirmExecution']
@@ -557,16 +594,33 @@ export const TOOLS = [
       properties: {
         parent: { type: 'string', description: 'Permission set label or API name.' },
         fields: { type: 'array', items: { type: 'string' }, description: 'Qualified field names, e.g. ["Account.Region__c"].' },
-        level: { type: 'string', description: '"read", "edit", or "none" to remove access.' },
+        level: { type: 'string', enum: ['read', 'edit', 'none'], description: '"none" removes the access.' },
         org: { type: 'string', description: 'Salesforce org alias. Defaults to config defaultOrg.' },
         dryRun: { type: 'boolean', description: 'Return the planned changes without applying them.' },
-        production: { type: 'boolean', description: 'Acknowledge that the target org is production.' },
         confirmExecution: { type: 'boolean', description: 'Must be true to change the org.' }
       },
       required: ['parent', 'fields', 'level', 'confirmExecution']
     },
     examples: [
       { description: 'Give Sales Ops read on a field', input: { parent: 'Sales Ops', fields: ['Account.Region__c'], level: 'read', confirmExecution: true } }
+    ]
+  },
+  {
+    name: 'sfdt_permissions_assign',
+    description: 'Assign a PERMISSION SET to one user. Profiles are refused, and so is an unknown or inactive user. Does nothing when the user already has it. Recorded in the ledger, so sfdt_ledger_undo can remove the assignment. Mutating — requires confirmExecution.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        parent: { type: 'string', description: 'Permission set label or API name.' },
+        user: { type: 'string', description: 'Username of the user who gets it.' },
+        org: { type: 'string', description: 'Salesforce org alias. Defaults to config defaultOrg.' },
+        dryRun: { type: 'boolean', description: 'Check the permission set and the user without assigning.' },
+        confirmExecution: { type: 'boolean', description: 'Must be true to change the org.' }
+      },
+      required: ['parent', 'user', 'confirmExecution']
+    },
+    examples: [
+      { description: 'Give a user a permission set in a sandbox', input: { parent: 'Sales Ops', user: 'user@example.com', org: 'uat', confirmExecution: true } }
     ]
   },
   {
@@ -578,7 +632,6 @@ export const TOOLS = [
         object: { type: 'string', description: 'sObject API name.' },
         org: { type: 'string', description: 'Salesforce org alias. Defaults to config defaultOrg.' },
         dryRun: { type: 'boolean', description: 'Return the planned changes without applying them.' },
-        production: { type: 'boolean', description: 'Acknowledge that the target org is production.' },
         confirmExecution: { type: 'boolean', description: 'Must be true to change the org.' }
       },
       required: ['object', 'confirmExecution']
@@ -602,12 +655,11 @@ export const TOOLS = [
   },
   {
     name: 'sfdt_ledger_undo',
-    description: 'Reverse a recorded org change, restoring the state it replaced. Appends a compensating entry rather than editing history. Refuses a second undo of the same change, and refuses one that was recorded as failed. An undo is itself an org write, so the production guard applies: pass production: true when the change was made in a production org. Mutating — requires confirmExecution.',
+    description: 'Reverse a recorded org change, restoring the state it replaced. Appends a compensating entry rather than editing history. Refuses a second undo of the same change, and refuses one that was recorded as failed. An undo is itself an org write, so a person confirms it like any other (confirmOrg). Mutating — requires confirmExecution.',
     inputSchema: {
       type: 'object',
       properties: {
         id: { type: 'string', description: 'The change id from sfdt_ledger_list.' },
-        production: { type: 'boolean', description: 'Acknowledge that the org the change was made in is production. Required there; detection fails safe.' },
         confirmExecution: { type: 'boolean', description: 'Must be true to change the org.' }
       },
       required: ['id', 'confirmExecution']
@@ -628,13 +680,15 @@ export const TOOLS = [
   },
   {
     name: 'sfdt_release',
-    description: 'Build a release: generate the release manifest (package.xml) and release notes for a package. Writes release artifacts to the repo. Mutating — requires confirmExecution.',
+    description: 'Build a release: generate the release manifest (package.xml, and destructiveChanges.xml when something was deleted), a README for it, and the section of the version in the changelog. Writes these files into the project; commits or tags them only with commit and tag, and never pushes or deploys. Mutating — requires confirmExecution.',
     inputSchema: {
       type: 'object',
       properties: {
-        version: { type: 'string', description: 'Release version/label (semver, free-form, or "today").' },
+        version: { type: 'string', description: 'Release version/label (semver, free-form, or "today"). Default: the version after the last one.' },
         package: { type: 'string', description: 'Package directory: a short name or "all" (default).' },
         name: { type: 'string', description: 'Release label override.' },
+        commit: { type: 'boolean', description: 'Also commit the release files (default false). Nothing is ever pushed.' },
+        tag: { type: 'boolean', description: 'Also tag that commit v<version> (default false; needs commit: true).' },
         confirmExecution: { type: 'boolean', description: 'Must be true to acknowledge writing release artifacts.' }
       },
       required: ['confirmExecution']
@@ -676,19 +730,23 @@ export const TOOLS = [
     ]
   },
   {
+    name: 'sfdt_scratch_pool_status',
+    description: 'Show the scratch-org pool: its size, the orgs in it and their state. Read-only.',
+    inputSchema: { type: 'object', properties: {} }
+  },
+  {
     name: 'sfdt_scratch_pool',
-    description: 'Inspect or top up the scratch-org pool. action="status" is read-only; action="fill" creates orgs to reach the target size and requires confirmExecution.',
+    description: 'Top up the scratch-org pool: action="fill" creates orgs to reach the target size. Mutating — requires confirmExecution. To look at the pool, use sfdt_scratch_pool_status.',
     inputSchema: {
       type: 'object',
       properties: {
-        action: { type: 'string', enum: ['status', 'fill'], description: 'status (read-only) or fill (mutating).' },
+        action: { type: 'string', enum: ['fill'], description: 'fill: create orgs up to the target size.' },
         size: { type: 'number', description: 'Desired pool size for fill (overrides config).' },
-        confirmExecution: { type: 'boolean', description: 'Required when action="fill".' }
+        confirmExecution: { type: 'boolean', description: 'Must be true to create the scratch orgs.' }
       },
-      required: ['action']
+      required: ['action', 'confirmExecution']
     },
     examples: [
-      { description: 'Check current scratch-org pool status (read-only)', input: { action: 'status' } },
       { description: 'Fill the pool up to five orgs', input: { action: 'fill', size: 5, confirmExecution: true } }
     ]
   },
@@ -719,6 +777,7 @@ export const TOOLS = [
         sobject: { type: 'string', description: 'Object API name. Optional.' },
         org: { type: 'string', description: 'Org alias. Defaults to config defaultOrg.' },
         dryRun: { type: 'boolean', description: 'Return the exact request body without sending it.' },
+        skipAssignmentRules: { type: 'boolean', description: 'Skip the active lead and case assignment rules on this write (Sforce-Auto-Assign: FALSE), as sf data update record --skip-assignment-rules does.' },
         confirmExecution: { type: 'boolean', description: 'Must be true to write to the org.' }
       },
       required: ['id', 'fields', 'confirmExecution']
@@ -738,6 +797,7 @@ export const TOOLS = [
         sobject: { type: 'string', description: 'Object API name. Optional.' },
         org: { type: 'string', description: 'Org alias. Defaults to config defaultOrg.' },
         dryRun: { type: 'boolean', description: 'Return the exact request body without sending it.' },
+        skipAssignmentRules: { type: 'boolean', description: 'Skip the active lead and case assignment rules on insert (Sforce-Auto-Assign: FALSE), as sf data create record --skip-assignment-rules does.' },
         confirmExecution: { type: 'boolean', description: 'Must be true to create a record.' }
       },
       required: ['id', 'confirmExecution']
@@ -748,7 +808,7 @@ export const TOOLS = [
   },
   {
     name: 'sfdt_data_export',
-    description: 'Export a configured data set from the org to local files. Reads from the org and writes local data files (read-only with respect to the org).',
+    description: 'Export a configured data set from the org and WRITE the records into data files of the project, over an earlier export. Changes no org. Not offered in read-only mode.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -787,7 +847,6 @@ export const TOOLS = [
         org: { type: 'string', description: 'Org alias. Defaults to config defaultOrg.' },
         wait: { type: 'integer', minimum: 0, description: 'Minutes to wait for each job. Defaults to config data.bulk.waitMinutes (10).' },
         async: { type: 'boolean', description: 'Queue each job and return immediately instead of waiting.' },
-        production: { type: 'boolean', description: 'Acknowledge that the target org is production. Required there; detection fails safe.' },
         confirmExecution: { type: 'boolean', description: 'Must be true to write records to the org.' }
       },
       required: ['set', 'confirmExecution']
@@ -804,7 +863,6 @@ export const TOOLS = [
       properties: {
         set: { type: 'string', description: 'Data set name (from config).' },
         org: { type: 'string', description: 'Org alias. Defaults to config defaultOrg.' },
-        production: { type: 'boolean', description: 'Acknowledge that the target org is production. Required there; detection fails safe.' },
         confirmExecution: { type: 'boolean', description: 'Must be true to delete records in the org.' }
       },
       required: ['set', 'confirmExecution']
@@ -830,23 +888,32 @@ export const TOOLS = [
     ]
   },
   {
-    name: 'sfdt_apex_trace',
-    description: 'Manage Apex debug trace flags. action="list" is read-only; action="start"/"stop" write TraceFlag records in the org and require confirmExecution.',
+    name: 'sfdt_apex_trace_list',
+    description: 'List the Apex debug trace flags of an org. Read-only.',
     inputSchema: {
       type: 'object',
       properties: {
-        action: { type: 'string', enum: ['start', 'stop', 'list'], description: 'start/stop trace flags (mutating) or list them (read-only).' },
+        org: { type: 'string', description: 'Salesforce org alias. Defaults to config defaultOrg.' }
+      }
+    }
+  },
+  {
+    name: 'sfdt_apex_trace',
+    description: 'Start or stop Apex debug trace flags: writes TraceFlag records in the org. Mutating — requires confirmExecution. To list them, use sfdt_apex_trace_list.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['start', 'stop'], description: 'Start or stop trace flags.' },
         org: { type: 'string', description: 'Salesforce org alias. Defaults to config defaultOrg.' },
         user: { type: 'string', description: 'Username to trace / stop tracing (defaults to the authenticated user).' },
         duration: { type: 'number', description: 'start only: trace window in minutes (max 1440).' },
         debugLevel: { type: 'string', description: 'start only: DebugLevel DeveloperName (default SFDT_Trace, created if missing).' },
         all: { type: 'boolean', description: 'stop only: delete every USER_DEBUG trace flag in the org.' },
-        confirmExecution: { type: 'boolean', description: 'Required when action="start" or "stop" (they write to the org).' }
+        confirmExecution: { type: 'boolean', description: 'Must be true to write to the org.' }
       },
-      required: ['action']
+      required: ['action', 'confirmExecution']
     },
     examples: [
-      { description: 'List trace flags (read-only)', input: { action: 'list', org: 'dev' } },
       { description: 'Start a 30-minute trace for a user', input: { action: 'start', org: 'dev', user: 'admin@example.com', duration: 30, confirmExecution: true } },
       { description: 'Stop the authenticated user\'s trace flags', input: { action: 'stop', org: 'dev', confirmExecution: true } }
     ]
@@ -871,15 +938,16 @@ export const TOOLS = [
   },
   {
     name: 'sfdt_test',
-    description: 'Run Apex tests via the enhanced test runner. Optionally limit to specific test classes. Consumes org test resources; not metadata-mutating.',
+    description: 'Run Apex tests in an org. Returns { status, result: { org, passed, failed, skipped, failures, coverage } }; when a test fails, none ran or the result cannot be read, an error whose data holds the same fields or the raw output. Optionally limit to specific test classes. Consumes org test resources; not metadata-mutating.',
     inputSchema: {
       type: 'object',
       properties: {
-        classNames: { type: 'array', items: { type: 'string' }, description: 'Only run these Apex test classes (defaults to the configured set).' }
+        org: { type: 'string', description: 'Org alias to run the tests in. Defaults to config defaultOrg.' },
+        classNames: { type: 'array', items: { type: 'string', pattern: APEX_CLASS }, description: 'Only run these Apex test classes (defaults to the configured set).' }
       }
     },
     examples: [
-      { description: 'Run two specific Apex test classes', input: { classNames: ['AccountServiceTest', 'ContactTriggerTest'] } }
+      { description: 'Run two specific Apex test classes', input: { org: 'staging', classNames: ['AccountServiceTest', 'ContactTriggerTest'] } }
     ]
   },
   {
@@ -914,7 +982,7 @@ export const TOOLS = [
   },
   {
     name: 'sfdt_soql_search',
-    description: 'Find sObjects in the org by name substring (schema search across the org inventory). Read-only.',
+    description: 'Find sObjects in the org by name substring (schema search across the org inventory). Matches carry approximate record counts (recordCounts) and the objects over 200,000 records (largeObjects), so check size before querying; recordCountWarning says why when the counts cannot be read. Read-only.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -931,7 +999,7 @@ export const TOOLS = [
   },
   {
     name: 'sfdt_soql_describe',
-    description: 'Describe an sObject — fields (type, picklists, references), key prefix, and child relationships. Read-only.',
+    description: 'Describe an sObject — fields (type, picklists, references), key prefix, child relationships, approximate record count (recordCount) and a sizeHint for objects over 200,000 records (recordCountWarning when the count cannot be read; recordCountNote when the org counts leave the object out, which sf does for objects with no counted records). Read-only.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1013,22 +1081,23 @@ const PROJECT_ROOT_SCHEMA = {
   description: 'Absolute or relative path to an initialized Salesforce DX project containing sfdx-project.json and .sfdt/. Required when the MCP server was launched outside a configured project.',
 };
 
-// projectRoot is request routing metadata shared by every tool. It remains
-// optional for backward compatibility with servers launched from an initialized
-// project; neutral servers require it at call time.
+const CONFIRM_ORG_SCHEMA = {
+  type: 'string',
+  description: 'The alias of the org that is changed, after the person agreed. Needed when sfdt cannot confirm that the org is a sandbox and the client cannot ask the person itself; a client that can ask always does, whatever this says.',
+};
+
 for (const tool of TOOLS) {
   tool.inputSchema.properties = {
     projectRoot: PROJECT_ROOT_SCHEMA,
     ...(tool.inputSchema.properties ?? {}),
+    ...(TOOL_POLICY[tool.name]?.orgArg && { confirmOrg: CONFIRM_ORG_SCHEMA }),
   };
+  tool.annotations = toolAnnotations(tool.name);
 }
 
-// SEP-2549 cache metadata for tools/list: the catalog is a static module
-// constant that cannot change within a process, so clients may cache it
-// long-lived and share it across users.
-const TOOLS_LIST_CACHE = { ttlMs: 86_400_000, cacheScope: 'global' };
+// GUARD(test: test/lib/mcp-hardening.test.js::U154: the tool list is not advertised as shareable: it depends on how the): the list differs between servers, so clients must not share it
+const TOOLS_LIST_CACHE = { ttlMs: 86_400_000, cacheScope: 'session' };
 
-// W3C Trace Context traceparent: version-traceid-parentid-flags, all lowercase hex.
 const TRACEPARENT_RE = /^[0-9a-f]{2}-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$/;
 const TRACESTATE_MAX_LENGTH = 512;
 
@@ -1064,7 +1133,7 @@ function extractTraceContext(meta) {
  * into child argv, and its CLI target is a Commander **variadic** positional that
  * also declares `--production`. Commander parses options anywhere in argv —
  * including in the middle of a variadic — so any element beginning with `-` is
- * consumed as a flag and silently removed from the field list. `--production` is
+ * consumed as a flag and silently removed from the field list. `--production` was
  * the sole gate on `guardProduction()`, so an injected element turned the
  * production refusal into a no-op and could redirect the write with `--org`.
  *
@@ -1088,35 +1157,37 @@ function validateFieldNames(fields) {
   return fields;
 }
 
+/** The smart delta run: a self-contained, non-interactive CLI path. */
+function smartDeployArgs(args, { validate = false } = {}) {
+  const cliArgs = ['deploy', '--smart', '--agent', '--json'];
+  if (validate) cliArgs.push('--dry-run');
+  if (args.targetOrg) cliArgs.push('--org', args.targetOrg);
+  if (args.deltaBase) cliArgs.push('--delta-base', args.deltaBase);
+  if (args.deltaHead) cliArgs.push('--delta-head', args.deltaHead);
+  return cliArgs;
+}
+
 export class SfdtMcpServer {
   #server;
   #config;
-  // The project this server was launched in, or null when it started neutral.
-  // Set once at startup — the difference between "scoped to a project" and
-  // "routes every call" is a property of how the server was launched, not of any
-  // individual request. See #assertRootAllowed.
+  // GUARD(test: test/lib/mcp-server.test.js::stays bound and refuses a foreign root when loadConfig throws at startup): a committed config that cannot be read must not lift the project limit
   #launchRoot = null;
-  #callConfig = new AsyncLocalStorage();
+  #call = new AsyncLocalStorage();
+  #selection;
+
+  /** @param {{ toolsets?: string, readOnly?: boolean }} [options] see resolveToolSelection */
+  constructor(options) {
+    this.#selection = resolveToolSelection(options);
+  }
 
   async start() {
     try {
       this.#config = await loadConfig();
-      // Stored as a PHYSICAL path so #assertRootAllowed compares realpath to realpath.
+      // GUARD(test: test/lib/mcp-server.test.js::compares the launch project by where it physically is): a launch path with a symlink would never match a resolved request
       this.#launchRoot = this.#config?._projectRoot
         ? await realpathOrSelf(path.resolve(this.#config._projectRoot))
         : null;
     } catch (err) {
-      // Neutral startup lets clients route each request with projectRoot while
-      // preserving legacy cwd-bound behavior when a default config is found.
-      //
-      // But "neutral" must mean "launched outside any project" — NOT "loadConfig() threw".
-      // loadConfig throws on the *content* of committed files (.sfdt/config.json,
-      // .sfdt/environments.json, sfdx-project.json), which arrive with whatever repo was
-      // cloned and which ARCHITECTURE.md classifies as untrusted input. Keying the binding
-      // decision off the throw let a hostile repo ship one malformed committed file and
-      // silently downgrade a project-bound server to unrestricted routing — the fix failing
-      // open in exactly the case it exists to close. So discovery is asked separately, and
-      // it does not care whether the project's files parse.
       this.#config = null;
       const discovered = findProjectRoot(process.cwd());
       this.#launchRoot = discovered ? await realpathOrSelf(discovered) : null;
@@ -1143,37 +1214,56 @@ export class SfdtMcpServer {
 
   #setupHandlers() {
     this.#server.setRequestHandler(ListToolsRequestSchema, async () => ({
-      tools: TOOLS,
+      tools: this.#selection.offered(TOOLS),
       ttlMs: TOOLS_LIST_CACHE.ttlMs,
       cacheScope: TOOLS_LIST_CACHE.cacheScope,
     }));
 
-    this.#server.setRequestHandler(CallToolRequestSchema, async (request) => {
+    this.#server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
       const { name, arguments: args } = request.params;
       const trace = extractTraceContext(request.params._meta);
       const traceSuffix = trace ? ` traceparent=${trace.traceparent}` : '';
 
-      // Log arg keys and size only — values can carry org aliases, file
-      // paths, and job IDs that must not land in audit logs. Key names are
-      // attacker-controlled, so neutralize characters (comma, brackets, CR/LF)
-      // that could forge the bracketed list or inject extra log lines.
+      // GUARD(test: test/lib/mcp-server.test.js::an argument name cannot forge a second log line): argument names are chosen by the caller and could forge log lines
       const argKeys = Object.keys(args ?? {}).map((k) => k.replace(/[^\w.-]/g, '_'));
       const argBytes = Buffer.byteLength(JSON.stringify(args ?? {}), 'utf8');
       console.error(`MCP Call: ${name} argKeys=[${argKeys.join(',')}] argBytes=${argBytes}${traceSuffix}`);
 
+      const signal = extra?.signal;
+      let failed = false;
       try {
-        const callArgs = args ?? {};
-        const config = await this.#resolveCallConfig(callArgs.projectRoot);
-        const toolArgs = { ...callArgs };
-        delete toolArgs.projectRoot;
-        const processed = await this.#callConfig.run(config, async () => {
+        const refusal = this.#selection.refusal(name, args ?? {});
+        if (refusal) throw new Error(refusal);
+        const tool = TOOLS.find((t) => t.name === name);
+        if (!tool) throw new Error(`Unknown tool: ${name}`);
+        const { projectRoot, ...checked } = checkToolArguments(tool, args, { writes: !tool.annotations.readOnlyHint });
+        const config = await this.#resolveCallConfig(projectRoot);
+        let toolArgs = checked;
+        // GUARD(test: test/command-policy.test.js::refuses without confirmExecution, and runs nothing): the org is only looked up for a call that may run
+        const target = toolArgs.confirmExecution
+          ? await orgWriteTarget(name, toolArgs, { config, logDir: config.logDir ?? path.join(config._projectRoot, 'logs') })
+          : null;
+        if (target) toolArgs = target.args;
+        let confirmation = null;
+        const confirm = async () => {
+          if (!target) return false;
+          confirmation ??= confirmOrgWrite(this.#server, { name, alias: target.alias, args: toolArgs, projectRoot: config._projectRoot, signal });
+          return confirmation;
+        };
+        assertNotCancelled(signal);
+        const processed = await this.#call.run({ config, confirm, signal }, async () => {
           const result = await this.#executeTool(name, toolArgs);
-          // Automatically check if results exceed context budgets and park them.
-          return parkIfNeeded(result, config);
+          const outcome = result instanceof ToolOutcome ? result : new ToolOutcome(result, false);
+          // GUARD(test: test/lib/mcp-hardening.test.js::is an error that keeps the exit code and the data): a parked failure must still read as a failure
+          return new ToolOutcome(await parkIfNeeded(outcome.payload, config), outcome.isError);
+        }).then(({ payload, isError }) => {
+          failed = isError;
+          return payload;
         });
 
         return {
           ...(trace && { _meta: trace }),
+          ...(failed && { isError: true }),
           content: [
             {
               type: 'text',
@@ -1206,7 +1296,7 @@ export class SfdtMcpServer {
    * the operator reads as "query the current project" could name a *different*
    * checkout and run against that project's authenticated org, while the tool
    * list still presented it as read-only. With `SFDT_ALLOW_UNSAFE_CONFIG=1`
-   * exported it also reached the other project's plugin `import()`.
+   * exported it also applied that project's otherwise refused settings.
    *
    * The distinction that makes a default safe here is **how the server was
    * launched**, not what the argument says:
@@ -1238,15 +1328,9 @@ export class SfdtMcpServer {
    * is what a multi-project server is.
    */
   async #assertRootAllowed(requested) {
-    // PHYSICAL paths, not lexical ones. `path.resolve` does not follow symlinks but
-    // `loadConfig`'s discovery (fs.pathExistsSync) does, so a symlink committed inside the
-    // launch project — `hostile-repo/escape -> /` — produced a request that was lexically
-    // contained and physically somewhere else entirely. Both asserts passed and the server
-    // served the *other* checkout's authenticated org. Same defect class as the GUI symlink
-    // reads; the guard has to compare what the filesystem will actually open.
+    // GUARD(test: test/lib/mcp-server.test.js::compares the launch project by where it physically is): a committed symlink could lead to another project and its org
     const resolved = await realpathOrSelf(path.resolve(requested));
 
-    // Explicit allowlist wins wherever it is set.
     const allowed = await Promise.all(
       (process.env.SFDT_MCP_PROJECT_ROOTS ?? '')
         .split(path.delimiter)
@@ -1262,15 +1346,9 @@ export class SfdtMcpServer {
       );
     }
 
-    // Neutral server: routing each call is the whole point. Unrestricted.
     if (!this.#launchRoot) return;
 
-    // Containment, not identity. loadConfig() walks UP to the nearest ancestor holding
-    // sfdx-project.json + .sfdt/, so "/proj/force-app/main/default" has always resolved to
-    // "/proj" and served it. Comparing identity against the walked-up root refused those —
-    // naming the very same project — and the refusal message steers the user toward
-    // SFDT_MCP_PROJECT_ROOTS, i.e. toward switching the guard off to fix what reads as a bug.
-    // The path.sep terminator is what keeps a sibling like "/proj-evil" out.
+    // GUARD(test: test/lib/mcp-server.test.js::still refuses a sibling that merely shares the root as a prefix): a subfolder names the same project; a sibling with the same prefix does not
     if (resolved === this.#launchRoot || resolved.startsWith(this.#launchRoot + path.sep)) return;
     throw new Error(
       `projectRoot "${requested}" is outside this server's project (${this.#launchRoot}). ` +
@@ -1287,12 +1365,7 @@ export class SfdtMcpServer {
       }
       await this.#assertRootAllowed(projectRoot);
       const cfg = await loadConfig(projectRoot);
-      // Check the project that will actually be SERVED, not just the string that was asked
-      // for. loadConfig walks up to the nearest ancestor holding sfdx-project.json + .sfdt/,
-      // so the two can name different projects: in a monorepo where /work is initialized and
-      // /work/projA is only a package directory, asking for /work/projA serves /work — whose
-      // config and authenticated org were never allowlisted. Re-asserting on the resolved
-      // root closes the gap between what was checked and what was opened.
+      // GUARD(test: test/lib/mcp-server.test.js::checks the project that is served, not only the path that was asked for): config loading walks up, so another project may be served than was allowed
       if (cfg?._projectRoot) await this.#assertRootAllowed(cfg._projectRoot);
       return cfg;
     }
@@ -1301,62 +1374,53 @@ export class SfdtMcpServer {
   }
 
   async #executeTool(name, args) {
-    const config = this.#callConfig.getStore() ?? this.#config;
+    const { config } = this.#call.getStore();
     const projectRoot = config._projectRoot;
     const logDir = config.logDir ?? path.join(projectRoot, 'logs');
 
-    // Handle standard tool calls
     switch (name) {
       case 'sfdt_preflight': {
-        const cmdArgs = ['preflight'];
+        const cmdArgs = ['preflight', '--json'];
         if (args.strict) cmdArgs.push('--strict');
-
-        const { exitCode, stdout, stderr } = await this.#runCliCommand(cmdArgs);
-        return { exitCode, stdout, stderr };
+        return this.#runEnvelope(cmdArgs);
       }
 
       case 'sfdt_drift': {
         const cmdArgs = ['drift', '--json'];
         if (args.org) cmdArgs.push('--org', args.org);
 
-        const { stdout } = await this.#runCliCommand(cmdArgs);
-        return this.#parseCliJson(stdout);
+        return this.#runJson(name, cmdArgs);
       }
 
       case 'sfdt_coverage': {
         const cmdArgs = ['coverage', '--json'];
         if (args.org) cmdArgs.push('--org', args.org);
-        const { stdout } = await this.#runCliCommand(cmdArgs);
-        return this.#parseCliJson(stdout);
+        return this.#runJson(name, cmdArgs);
       }
 
       case 'sfdt_scan': {
         const cmdArgs = ['scan', '--json'];
         if (args.org) cmdArgs.push('--org', args.org);
-        const { stdout } = await this.#runCliCommand(cmdArgs);
-        return this.#parseCliJson(stdout);
+        return this.#runJson(name, cmdArgs);
       }
 
       case 'sfdt_field_impact': {
         const cmdArgs = ['field', 'impact', args.field, '--json'];
         if (args.org) cmdArgs.push('--org', args.org);
         if (args.links) cmdArgs.push('--links');
-        const { stdout } = await this.#runCliCommand(cmdArgs);
-        return this.#parseCliJson(stdout);
+        return this.#runJson(name, cmdArgs);
       }
       case 'sfdt_field_usage': {
         const cmdArgs = ['field', 'usage', args.object, '--json'];
         if (args.offline) cmdArgs.push('--offline');
         if (args.population) cmdArgs.push('--population');
         if (args.org) cmdArgs.push('--org', args.org);
-        const { stdout } = await this.#runCliCommand(cmdArgs);
-        return this.#parseCliJson(stdout);
+        return this.#runJson(name, cmdArgs);
       }
       case 'sfdt_events_list': {
         const cmdArgs = ['events', 'list', '--json'];
         if (args.org) cmdArgs.push('--org', args.org);
-        const { stdout } = await this.#runCliCommand(cmdArgs);
-        return this.#parseCliJson(stdout);
+        return this.#runJson(name, cmdArgs);
       }
       case 'sfdt_events_tail': {
         const cmdArgs = ['events', 'tail', args.channel, '--json'];
@@ -1366,42 +1430,34 @@ export class SfdtMcpServer {
         for (const [k, v] of Object.entries(args.expect ?? {})) {
           cmdArgs.push('--expect', `${k}=${v}`);
         }
-        const { stdout } = await this.#runCliCommand(cmdArgs);
-        return this.#parseCliJson(stdout);
+        return this.#runJson(name, cmdArgs);
       }
       case 'sfdt_events_publish': {
-        // The SDK does NOT validate a tool's inputSchema — `arguments` is typed
-        // `z.record(z.string(), z.unknown()).optional()` — so declaring
-        // confirmExecution in `required` is documentation, not a control. The
-        // handler check is the only thing that enforces it.
+        // GUARD(test: test/command-policy.test.js::refuses without confirmExecution, and runs nothing): nothing else enforces the confirmation; the SDK does not validate inputs
         if (!args.confirmExecution) {
           throw new Error('Publishing an event fires every real subscriber — flows, triggers, and any external system on the channel. Pass confirmExecution: true to proceed.');
         }
         const cmdArgs = ['events', 'publish', args.event, '--json', '--yes'];
-        if (args.production) cmdArgs.push('--production');
+        if (await this.#confirmed()) cmdArgs.push('--production');
         for (const [k, v] of Object.entries(args.fields ?? {})) {
           cmdArgs.push('--field', `${k}=${v}`);
         }
         if (args.dryRun) cmdArgs.push('--dry-run');
         if (args.org) cmdArgs.push('--org', args.org);
-        const { stdout } = await this.#runCliCommand(cmdArgs);
-        return this.#parseCliJson(stdout);
+        return this.#runJson(name, cmdArgs);
       }
       case 'sfdt_packages_list': {
         const cmdArgs = ['packages', 'list', '--json'];
         if (args.org) cmdArgs.push('--org', args.org);
-        const { stdout } = await this.#runCliCommand(cmdArgs);
-        return this.#parseCliJson(stdout);
+        return this.#runJson(name, cmdArgs);
       }
       case 'sfdt_packages_compare': {
         const cmdArgs = ['packages', 'compare', '--source', args.source, '--json'];
         if (args.target) cmdArgs.push('--target', args.target);
-        const { stdout } = await this.#runCliCommand(cmdArgs);
-        return this.#parseCliJson(stdout);
+        return this.#runJson(name, cmdArgs);
       }
       case 'sfdt_packages_note': {
-        // Writes .sfdt/packages.json, a COMMITTED repo file. See the note on
-        // sfdt_events_publish: the schema's `required` is not enforced by the SDK.
+        // GUARD(test: test/command-policy.test.js::refuses without confirmExecution, and runs nothing): nothing else enforces the confirmation; this writes a committed file
         if (!args.confirmExecution) {
           throw new Error('Annotating a package writes .sfdt/packages.json, a committed repo file. Pass confirmExecution: true to proceed.');
         }
@@ -1410,29 +1466,25 @@ export class SfdtMcpServer {
         if (args.latest !== undefined) cmdArgs.push('--latest', args.latest);
         if (args.owner !== undefined) cmdArgs.push('--owner', args.owner);
         if (args.notes !== undefined) cmdArgs.push('--notes', args.notes);
-        const { stdout } = await this.#runCliCommand(cmdArgs);
-        return this.#parseCliJson(stdout);
+        return this.#runJson(name, cmdArgs);
       }
       case 'sfdt_permissions_matrix': {
         const cmdArgs = ['permissions', 'matrix', args.object, '--json'];
         if (args.user) cmdArgs.push('--user', args.user);
         if (args.offline) cmdArgs.push('--offline');
         if (args.org) cmdArgs.push('--org', args.org);
-        const { stdout } = await this.#runCliCommand(cmdArgs);
-        return this.#parseCliJson(stdout);
+        return this.#runJson(name, cmdArgs);
       }
       case 'sfdt_permissions_drift': {
         const cmdArgs = ['permissions', 'drift', args.object, '--json'];
         if (args.org) cmdArgs.push('--org', args.org);
-        const { stdout } = await this.#runCliCommand(cmdArgs);
-        return this.#parseCliJson(stdout);
+        return this.#runJson(name, cmdArgs);
       }
       case 'sfdt_automation_list': {
         const cmdArgs = ['automation', 'list', '--json'];
         if (args.type) cmdArgs.push('--type', args.type);
         if (args.org) cmdArgs.push('--org', args.org);
-        const { stdout } = await this.#runCliCommand(cmdArgs);
-        return this.#parseCliJson(stdout);
+        return this.#runJson(name, cmdArgs);
       }
       case 'sfdt_automation_set': {
         if (!args.confirmExecution) {
@@ -1440,10 +1492,9 @@ export class SfdtMcpServer {
         }
         const cmdArgs = ['automation', args.enable ? 'enable' : 'disable', args.type, args.name, '--json', '--yes'];
         if (args.dryRun) cmdArgs.push('--dry-run');
-        if (args.production) cmdArgs.push('--production');
+        if (await this.#confirmed()) cmdArgs.push('--production');
         if (args.org) cmdArgs.push('--org', args.org);
-        const { stdout } = await this.#runCliCommand(cmdArgs);
-        return this.#parseCliJson(stdout);
+        return this.#runJson(name, cmdArgs);
       }
       case 'sfdt_permissions_grant': {
         if (!args.confirmExecution) {
@@ -1454,12 +1505,21 @@ export class SfdtMcpServer {
         const cmdArgs = ['permissions', verb, '--parent', args.parent, '--json', '--yes'];
         if (verb === 'grant') cmdArgs.push('--level', args.level);
         if (args.dryRun) cmdArgs.push('--dry-run');
-        if (args.production) cmdArgs.push('--production');
+        if (await this.#confirmed()) cmdArgs.push('--production');
         if (args.org) cmdArgs.push('--org', args.org);
-        // `--` LAST: everything after it is a positional, whatever it looks like.
+        // GUARD(test: test/lib/mcp-server.test.js::passes valid fields AFTER a `--` terminator so nothing later can be read as an): a field name that starts with a dash would be read as an option
         cmdArgs.push('--', ...fields);
-        const { stdout } = await this.#runCliCommand(cmdArgs);
-        return this.#parseCliJson(stdout);
+        return this.#runJson(name, cmdArgs);
+      }
+      case 'sfdt_permissions_assign': {
+        if (!args.confirmExecution) {
+          throw new Error('Assigning a permission set alters who can see org data. Pass confirmExecution: true to proceed.');
+        }
+        const cmdArgs = ['permissions', 'assign', '--json', '--yes', '--parent', String(args.parent), '--user', String(args.user)];
+        if (args.dryRun) cmdArgs.push('--dry-run');
+        if (await this.#confirmed()) cmdArgs.push('--production');
+        if (args.org) cmdArgs.push('--org', args.org);
+        return this.#runJson(name, cmdArgs);
       }
       case 'sfdt_permissions_fix': {
         if (!args.confirmExecution) {
@@ -1467,41 +1527,34 @@ export class SfdtMcpServer {
         }
         const cmdArgs = ['permissions', 'fix', args.object, '--json', '--yes'];
         if (args.dryRun) cmdArgs.push('--dry-run');
-        if (args.production) cmdArgs.push('--production');
+        if (await this.#confirmed()) cmdArgs.push('--production');
         if (args.org) cmdArgs.push('--org', args.org);
-        const { stdout } = await this.#runCliCommand(cmdArgs);
-        return this.#parseCliJson(stdout);
+        return this.#runJson(name, cmdArgs);
       }
       case 'sfdt_ledger_list': {
         const cmdArgs = ['ledger', 'list', '--json'];
         if (args.limit) cmdArgs.push('--limit', String(args.limit));
-        const { stdout } = await this.#runCliCommand(cmdArgs);
-        return this.#parseCliJson(stdout);
+        return this.#runJson(name, cmdArgs);
       }
       case 'sfdt_ledger_undo': {
         if (!args.confirmExecution) {
           throw new Error('Undoing a change writes to the org. Pass confirmExecution: true to proceed.');
         }
-        // `--yes` because confirmExecution above IS the confirmation at this
-        // layer, exactly as sfdt_automation_set does it — without it the CLI
-        // refuses, since --json is a non-interactive context.
+        // GUARD(test: test/lib/mcp-hardening.test.js::a confirmed sfdt_ledger_undo passes --yes, without which the CLI refuses): with --json the CLI refuses to run without --yes
         const cmdArgs = ['ledger', 'undo', args.id, '--json', '--yes'];
-        if (args.production) cmdArgs.push('--production');
-        const { stdout } = await this.#runCliCommand(cmdArgs);
-        return this.#parseCliJson(stdout);
+        if (await this.#confirmed()) cmdArgs.push('--production');
+        return this.#runJson(name, cmdArgs);
       }
       case 'sfdt_dependencies': {
         const cmdArgs = ['dependencies', args.name, '--json'];
         if (args.org) cmdArgs.push('--org', args.org);
-        const { stdout } = await this.#runCliCommand(cmdArgs);
-        return this.#parseCliJson(stdout);
+        return this.#runJson(name, cmdArgs);
       }
 
       case 'sfdt_flow_scan': {
         const cmdArgs = ['flow', 'scan', '--json'];
         if (args.org) cmdArgs.push('--org', args.org);
-        const { stdout } = await this.#runCliCommand(cmdArgs);
-        return this.#parseCliJson(stdout);
+        return this.#runJson(name, cmdArgs);
       }
 
       case 'sfdt_release': {
@@ -1512,8 +1565,13 @@ export class SfdtMcpServer {
         if (args.version) cliArgs.push(String(args.version));
         if (args.package) cliArgs.push('--package', args.package);
         if (args.name) cliArgs.push('--name', args.name);
-        const { exitCode, stdout, stderr } = await this.#runCliCommand(cliArgs);
-        return { exitCode, stdout, stderr };
+        // GUARD(test: test/lib/mcp-hardening.test.js::U159: %s returns the whole CLI envelope): a commit and a tag are made only when the call asks
+        if (args.tag && !args.commit) {
+          throw new Error('tag: true needs commit: true, because the tag names the release commit.');
+        }
+        cliArgs.push('--json', args.commit ? '--yes' : '--no-commit');
+        if (args.commit && !args.tag) cliArgs.push('--no-tag');
+        return this.#runEnvelope(cliArgs);
       }
 
       case 'sfdt_scratch_create': {
@@ -1523,8 +1581,7 @@ export class SfdtMcpServer {
         const cliArgs = ['scratch', 'create', '--json'];
         if (args.alias) cliArgs.push('--alias', args.alias);
         if (args.days != null) cliArgs.push('--days', String(args.days));
-        const { stdout } = await this.#runCliCommand(cliArgs);
-        return this.#parseCliJson(stdout);
+        return this.#runJson(name, cliArgs);
       }
 
       case 'sfdt_scratch_delete': {
@@ -1532,27 +1589,30 @@ export class SfdtMcpServer {
           throw new Error('Deleting a scratch org is destructive. Pass confirmExecution: true to proceed.');
         }
         const cliArgs = ['scratch', 'delete', args.target, '--yes', '--json'];
-        const { stdout } = await this.#runCliCommand(cliArgs);
-        return this.#parseCliJson(stdout);
+        return this.#runJson(name, cliArgs);
+      }
+
+      case 'sfdt_scratch_pool_status': {
+        return this.#runJson(name, ['scratch', 'pool', 'status', '--json']);
       }
 
       case 'sfdt_scratch_pool': {
-        const action = args.action === 'fill' ? 'fill' : 'status';
-        if (action === 'fill' && !args.confirmExecution) {
+        if (args.action !== 'fill') {
+          throw new Error('sfdt_scratch_pool only fills the pool (action: "fill"). Use sfdt_scratch_pool_status to look at it. Nothing was run.');
+        }
+        if (!args.confirmExecution) {
           throw new Error('Filling the scratch pool creates scratch orgs. Pass confirmExecution: true to proceed.');
         }
-        const cliArgs = ['scratch', 'pool', action, '--json'];
-        if (action === 'fill' && args.size != null) cliArgs.push('--size', String(args.size));
-        const { stdout } = await this.#runCliCommand(cliArgs);
-        return this.#parseCliJson(stdout);
+        const cliArgs = ['scratch', 'pool', 'fill', '--json'];
+        if (args.size != null) cliArgs.push('--size', String(args.size));
+        return this.#runJson(name, cliArgs);
       }
 
       case 'sfdt_record_get': {
         const cliArgs = ['record', 'get', args.id, '--json'];
         if (args.sobject) cliArgs.push('--sobject', args.sobject);
         if (args.org) cliArgs.push('--org', args.org);
-        const { stdout } = await this.#runCliCommand(cliArgs);
-        return this.#parseCliJson(stdout);
+        return this.#runJson(name, cliArgs);
       }
 
       case 'sfdt_record_edit': {
@@ -1566,8 +1626,8 @@ export class SfdtMcpServer {
         if (args.sobject) cliArgs.push('--sobject', args.sobject);
         if (args.org) cliArgs.push('--org', args.org);
         if (args.dryRun) cliArgs.push('--dry-run');
-        const { stdout } = await this.#runCliCommand(cliArgs);
-        return this.#parseCliJson(stdout);
+        if (args.skipAssignmentRules) cliArgs.push('--skip-assignment-rules');
+        return this.#runJson(name, cliArgs);
       }
 
       case 'sfdt_record_clone': {
@@ -1581,67 +1641,53 @@ export class SfdtMcpServer {
         if (args.sobject) cliArgs.push('--sobject', args.sobject);
         if (args.org) cliArgs.push('--org', args.org);
         if (args.dryRun) cliArgs.push('--dry-run');
-        const { stdout } = await this.#runCliCommand(cliArgs);
-        return this.#parseCliJson(stdout);
+        if (args.skipAssignmentRules) cliArgs.push('--skip-assignment-rules');
+        return this.#runJson(name, cliArgs);
       }
 
       case 'sfdt_data_export': {
-        // The set name becomes a positional argv element before the child's
-        // dataSetDir() ever sees it, so a flag-shaped value would be parsed by
-        // Commander rather than rejected. Validate at the argv boundary too.
+        // GUARD(test: test/lib/mcp-server.test.js::rejects a traversing data-set name for): the set name becomes a path and an argument
         assertSetName(args.set);
         const cliArgs = ['data', 'export', args.set, '--json'];
         if (args.org) cliArgs.push('--org', args.org);
-        const { stdout } = await this.#runCliCommand(cliArgs);
-        return this.#parseCliJson(stdout);
+        return this.#runJson(name, cliArgs);
       }
 
       case 'sfdt_data_import': {
         if (!args.confirmExecution) {
           throw new Error('Importing a data set writes records to the org. Pass confirmExecution: true to proceed.');
         }
-        // The set name becomes a positional argv element before the child's
-        // dataSetDir() ever sees it, so a flag-shaped value would be parsed by
-        // Commander rather than rejected. Validate at the argv boundary too.
+        // GUARD(test: test/lib/mcp-server.test.js::still refuses a set name that is a path or a flag): the set name becomes a path and an argument
         assertSetName(args.set);
         const cliArgs = ['data', 'import', args.set, '--json'];
         if (args.org) cliArgs.push('--org', args.org);
-        const { stdout } = await this.#runCliCommand(cliArgs);
-        return this.#parseCliJson(stdout);
+        return this.#runJson(name, cliArgs);
       }
 
       case 'sfdt_data_load': {
         if (!args.confirmExecution) {
           throw new Error('Loading a data set writes records to the org. Pass confirmExecution: true to proceed.');
         }
-        // `--yes` because confirmExecution above IS the confirmation at this
-        // layer; --json is non-interactive, so the CLI would otherwise refuse.
-        // The set name becomes a positional argv element before the child's
-        // dataSetDir() ever sees it, so a flag-shaped value would be parsed by
-        // Commander rather than rejected. Validate at the argv boundary too.
+        // GUARD(test: test/lib/mcp-server.test.js::still refuses a set name that is a path or a flag): the set name becomes a path and an argument; --yes repeats the confirmation
         assertSetName(args.set);
         const cliArgs = ['data', 'load', args.set, '--json', '--yes'];
-        if (args.production) cliArgs.push('--production');
+        if (await this.#confirmed()) cliArgs.push('--production');
         if (args.org) cliArgs.push('--org', args.org);
         if (args.wait != null) cliArgs.push('--wait', String(args.wait));
         if (args.async) cliArgs.push('--async');
-        const { stdout } = await this.#runCliCommand(cliArgs);
-        return this.#parseCliJson(stdout);
+        return this.#runJson(name, cliArgs);
       }
 
       case 'sfdt_data_delete': {
         if (!args.confirmExecution) {
           throw new Error('Deleting a data set is destructive. Pass confirmExecution: true to proceed.');
         }
-        // The set name becomes a positional argv element before the child's
-        // dataSetDir() ever sees it, so a flag-shaped value would be parsed by
-        // Commander rather than rejected. Validate at the argv boundary too.
+        // GUARD(test: test/lib/mcp-server.test.js::still refuses a set name that is a path or a flag): the set name becomes a path and an argument
         assertSetName(args.set);
         const cliArgs = ['data', 'delete', args.set, '--yes', '--json'];
-        if (args.production) cliArgs.push('--production');
+        if (await this.#confirmed()) cliArgs.push('--production');
         if (args.org) cliArgs.push('--org', args.org);
-        const { stdout } = await this.#runCliCommand(cliArgs);
-        return this.#parseCliJson(stdout);
+        return this.#runJson(name, cliArgs);
       }
 
       case 'sfdt_apex_logs': {
@@ -1650,23 +1696,30 @@ export class SfdtMcpServer {
           : ['apex', 'logs', 'list', '--json'];
         if (!args.logId && args.limit != null) cliArgs.push('--limit', String(args.limit));
         if (args.org) cliArgs.push('--org', args.org);
-        const { stdout } = await this.#runCliCommand(cliArgs);
-        return this.#parseCliJson(stdout);
+        return this.#runJson(name, cliArgs);
+      }
+
+      case 'sfdt_apex_trace_list': {
+        const cliArgs = ['apex', 'trace', 'list', '--json'];
+        if (args.org) cliArgs.push('--org', args.org);
+        return this.#runJson(name, cliArgs);
       }
 
       case 'sfdt_apex_trace': {
-        const action = ['start', 'stop', 'list'].includes(args.action) ? args.action : 'list';
-        if (action !== 'list' && !args.confirmExecution) {
+        const { action } = args;
+        if (action !== 'start' && action !== 'stop') {
+          throw new Error('sfdt_apex_trace starts or stops trace flags (action: "start" or "stop"). Use sfdt_apex_trace_list to list them. Nothing was run.');
+        }
+        if (!args.confirmExecution) {
           throw new Error('Starting or stopping a trace flag writes to the org. Pass confirmExecution: true to proceed.');
         }
         const cliArgs = ['apex', 'trace', action, '--json'];
         if (args.org) cliArgs.push('--org', args.org);
-        if (action !== 'list' && args.user) cliArgs.push('--user', args.user);
+        if (args.user) cliArgs.push('--user', args.user);
         if (action === 'start' && args.duration != null) cliArgs.push('--duration', String(args.duration));
         if (action === 'start' && args.debugLevel) cliArgs.push('--level', args.debugLevel);
         if (action === 'stop' && args.all) cliArgs.push('--all');
-        const { stdout } = await this.#runCliCommand(cliArgs);
-        return this.#parseCliJson(stdout);
+        return this.#runJson(name, cliArgs);
       }
 
       case 'sfdt_apex_run': {
@@ -1676,9 +1729,7 @@ export class SfdtMcpServer {
         if (!args.file && !args.apexCode) {
           throw new Error('Provide "file" (a path in the project) or "apexCode" (inline Apex).');
         }
-        // `sf` opens this file, not us — so O_NOFOLLOW is unavailable and physical containment
-        // has to be proven before the path is handed over. A committed symlink otherwise had
-        // its target uploaded to the org as anonymous Apex. (PR #353 review)
+        // GUARD(test: test/lib/mcp-server.test.js::rejects an absolute file for sfdt_apex_run despite confirmExecution): sf opens the file itself, so a symlink must be refused before
         let apexFile = args.file ? await resolveForExternalRead(projectRoot, args.file, 'file') : null;
         let tmpDir = null;
         if (!apexFile) {
@@ -1689,28 +1740,27 @@ export class SfdtMcpServer {
         try {
           const cliArgs = ['apex', 'run', '--file', apexFile, '--json'];
           if (args.org) cliArgs.push('--org', args.org);
-          const { stdout } = await this.#runCliCommand(cliArgs);
-          return this.#parseCliJson(stdout);
+          // GUARD(test: test/lib/mcp-hardening.test.js::U158, U159: the file with the code is there when the command runs, also after a): without await the file is deleted before sf reads it
+          return await this.#runJson(name, cliArgs);
         } finally {
           if (tmpDir) await fs.remove(tmpDir).catch(() => {});
         }
       }
 
       case 'sfdt_test': {
-        const cliArgs = ['test'];
+        const cliArgs = ['test', '--json'];
+        if (args.org) cliArgs.push('--org', args.org);
         if (Array.isArray(args.classNames) && args.classNames.length > 0) {
           cliArgs.push('--class-names', args.classNames.join(','));
         }
-        const { exitCode, stdout, stderr } = await this.#runCliCommand(cliArgs);
-        return { exitCode, stdout, stderr };
+        return this.#runEnvelope(cliArgs);
       }
 
       case 'sfdt_history': {
         const cmdArgs = ['history', '--json'];
         if (args.type) cmdArgs.push('--type', args.type);
         if (args.limit != null) cmdArgs.push('--limit', String(args.limit));
-        const { stdout } = await this.#runCliCommand(cmdArgs);
-        return this.#parseCliJson(stdout);
+        return this.#runJson(name, cmdArgs);
       }
 
       case 'sfdt_soql_search': {
@@ -1720,8 +1770,7 @@ export class SfdtMcpServer {
         if (args.category) cmdArgs.push('--category', args.category);
         if (args.limit != null) cmdArgs.push('--limit', String(args.limit));
         if (args.org) cmdArgs.push('--org', args.org);
-        const { stdout } = await this.#runCliCommand(cmdArgs);
-        return this.#parseCliJson(stdout);
+        return this.#runJson(name, cmdArgs);
       }
 
       case 'sfdt_soql_describe': {
@@ -1729,22 +1778,19 @@ export class SfdtMcpServer {
         if (args.filter) cmdArgs.push('--filter', args.filter);
         if (args.tooling) cmdArgs.push('--tooling');
         if (args.org) cmdArgs.push('--org', args.org);
-        const { stdout } = await this.#runCliCommand(cmdArgs);
-        return this.#parseCliJson(stdout);
+        return this.#runJson(name, cmdArgs);
       }
 
       case 'sfdt_soql_validate': {
         const cmdArgs = ['soql', 'validate', args.query, '--json'];
         if (args.org) cmdArgs.push('--org', args.org);
-        const { stdout } = await this.#runCliCommand(cmdArgs);
-        return this.#parseCliJson(stdout);
+        return this.#runJson(name, cmdArgs);
       }
 
       case 'sfdt_soql_plan': {
         const cmdArgs = ['soql', 'plan', args.query, '--json'];
         if (args.org) cmdArgs.push('--org', args.org);
-        const { stdout } = await this.#runCliCommand(cmdArgs);
-        return this.#parseCliJson(stdout);
+        return this.#runJson(name, cmdArgs);
       }
 
       case 'sfdt_soql_query': {
@@ -1752,16 +1798,14 @@ export class SfdtMcpServer {
         if (args.limit != null) cmdArgs.push('--limit', String(args.limit));
         if (args.tooling) cmdArgs.push('--tooling');
         if (args.org) cmdArgs.push('--org', args.org);
-        const { stdout } = await this.#runCliCommand(cmdArgs);
-        return this.#parseCliJson(stdout);
+        return this.#runJson(name, cmdArgs);
       }
 
       case 'sfdt_api_versions': {
         const cmdArgs = ['versions', '--json'];
         if (args.org) cmdArgs.push('--org', args.org);
         if (args.localOnly) cmdArgs.push('--local-only');
-        const { stdout } = await this.#runCliCommand(cmdArgs);
-        return this.#parseCliJson(stdout);
+        return this.#runJson(name, cmdArgs);
       }
 
       case 'sfdt_compare': {
@@ -1772,26 +1816,54 @@ export class SfdtMcpServer {
         if (exitCode === 0 && await fs.pathExists(latestPath)) {
           return await fs.readJson(latestPath);
         }
-        return { exitCode, stdout, stderr };
+        return new ToolOutcome({ exitCode, stdout, stderr }, exitCode !== 0);
       }
 
       case 'sfdt_quality': {
+        if (args.generateStubs) {
+          throw new Error(
+            'The generateStubs input of sfdt_quality was removed; nothing was run and no stubs were written. ' +
+              'Use `sf template generate apex class` to create test classes, and sfdt_coverage to check coverage.',
+          );
+        }
         const cmdArgs = ['quality'];
-        if (args.generateStubs) cmdArgs.push('--generate-stubs');
         if (args.fixPlan) cmdArgs.push('--fix-plan');
         if (args.apexGuru) cmdArgs.push('--apexguru');
         if (args.org) cmdArgs.push('--org', args.org);
 
         const { exitCode, stdout, stderr } = await this.#runCliCommand(cmdArgs);
-        const notice = args.generateStubs ? { deprecationNotice: DEPRECATION_NOTICES.mcpGenerateStubs } : {};
         const latestPath = path.join(logDir, args.apexGuru ? 'apexguru-latest.json' : 'quality-latest.json');
         if (exitCode === 0 && await fs.pathExists(latestPath)) {
-          const snapshot = await fs.readJson(latestPath);
-          return Array.isArray(snapshot) || snapshot === null || typeof snapshot !== 'object'
-            ? (args.generateStubs ? { result: snapshot, ...notice } : snapshot)
-            : { ...snapshot, ...notice };
+          const latest = await fs.readJson(latestPath);
+          // GUARD(test: test/lib/mcp-server.test.js::returns the fix plan, which is only in the output of the CLI): the fix plan is only in the output
+          return args.fixPlan ? { ...latest, output: stdout } : latest;
         }
-        return { exitCode, stdout, stderr, ...notice };
+        return new ToolOutcome({ exitCode, stdout, stderr }, exitCode !== 0);
+      }
+
+      case 'sfdt_org_list':
+        return { orgs: await listOrgs({ cwd: projectRoot }) };
+
+      case 'sfdt_retrieve': {
+        if (!args.confirmExecution) {
+          throw new Error('A retrieve overwrites local files. Pass confirmExecution: true to proceed.');
+        }
+        const cmdArgs = ['pull', '--json'];
+        for (const item of args.metadata ?? []) cmdArgs.push('--metadata', String(item));
+        if (args.manifest) cmdArgs.push('--manifest', await resolveForExternalRead(projectRoot, args.manifest, 'manifest'));
+        if (args.org) cmdArgs.push('--org', args.org);
+        return this.#runEnvelope(cmdArgs);
+      }
+
+      case 'sfdt_agent_test': {
+        if (!args.confirmExecution) {
+          throw new Error('An agent test runs the agent, and its actions can change the org. Pass confirmExecution: true to proceed.');
+        }
+        const cmdArgs = ['agent-test', '--json', '--spec', String(args.spec)];
+        if (args.org) cmdArgs.push('--org', args.org);
+        if (args.wait !== undefined) cmdArgs.push('--wait', String(args.wait));
+        if (args.threshold !== undefined) cmdArgs.push('--threshold', String(args.threshold));
+        return this.#runEnvelope(cmdArgs);
       }
 
       case 'sfdt_logs': {
@@ -1830,27 +1902,18 @@ export class SfdtMcpServer {
       }
 
       case 'sfdt_manifest_from_git': {
-        const cmdArgs = ['manifest'];
+        const cmdArgs = ['manifest', '--json'];
         if (args.base) cmdArgs.push('--base', args.base);
         if (args.head) cmdArgs.push('--head', args.head);
         if (args.package) cmdArgs.push('--package', args.package);
         if (args.name) cmdArgs.push('--name', args.name);
-
-        const { exitCode, stdout, stderr } = await this.#runCliCommand(cmdArgs);
-        return { exitCode, stdout, stderr };
+        return this.#runEnvelope(cmdArgs);
       }
 
       case 'sfdt_validate': {
-        // A real validation: `sfdt deploy` with SFDT_DRY_RUN=true makes
-        // deployment-assistant.sh run `sf project deploy validate` (check-only,
-        // nothing is deployed) and print the validation job id. The CLI's own
-        // --dry-run flag is NOT used: it only prints the plan and exits 0, so
-        // nothing was validated and no job id came back. Preflight is skipped,
-        // as it was before (a dry-run preflight printed its plan and checked
-        // nothing); run sfdt_preflight for it.
-        // SFDT_DEPLOY_SOURCE_DIR and SFDT_VALIDATION_JOB_ID are per-run inputs this
-        // tool never takes: blank them so a value exported where the server runs
-        // cannot switch the script to a source-directory deploy or a quick deploy.
+        if (args.smart) return this.#runEnvelope(smartDeployArgs(args, { validate: true }));
+
+        // GUARD(test: test/lib/mcp-validate.test.js::U002: a source directory or job id exported where the server runs cannot turn): exported values must not turn the validation into another deploy
         const env = {
           SFDT_NON_INTERACTIVE: 'true',
           SFDT_TARGET_ORG: args.targetOrg,
@@ -1860,38 +1923,31 @@ export class SfdtMcpServer {
         };
         if (args.manifest) env.SFDT_MANIFEST_PATH = await resolveForExternalRead(projectRoot, args.manifest, 'manifest');
         if (args.testLevel) env.SFDT_TEST_LEVEL = args.testLevel;
+        if (args.destructiveTiming) env.SFDT_DESTRUCTIVE_TIMING = args.destructiveTiming;
         if (Array.isArray(args.testClasses) && args.testClasses.length > 0) {
           env.SFDT_SPECIFIED_TESTS = args.testClasses.join(' ');
         }
 
-        const { exitCode, stdout, stderr } = await this.#runCliCommand(['deploy', '--skip-preflight'], env);
-        const jobId = extractValidationJobId(stdout);
-        return { exitCode, validated: exitCode === 0, jobId, stdout, stderr };
+        return this.#runEnvelope(['deploy', '--skip-preflight', '--json'], env);
       }
 
       case 'sfdt_deploy': {
-        // A real (non-dry-run) deploy mutates the org and requires explicit ack.
-        if (!args.dryRun && !args.confirmExecution) {
-          throw new Error('A real deployment is a potentially destructive action. Pass confirmExecution: true (or dryRun: true to validate only).');
+        if (args.dryRun) {
+          throw new Error('sfdt_deploy deploys; it no longer takes dryRun. Call sfdt_validate with the same arguments to validate only. Nothing was run.');
+        }
+        if (!args.confirmExecution) {
+          throw new Error('A deployment is a potentially destructive action. Pass confirmExecution: true (or call sfdt_validate to validate only).');
         }
 
-        if (args.smart) {
-          // Smart delta deploy runs as a self-contained, non-interactive CLI path.
-          const cliArgs = ['deploy', '--smart', '--agent', '--target-org', args.targetOrg];
-          if (args.dryRun) cliArgs.push('--dry-run');
-          if (args.deltaBase) cliArgs.push('--delta-base', args.deltaBase);
-          if (args.deltaHead) cliArgs.push('--delta-head', args.deltaHead);
-          const { exitCode, stdout, stderr } = await this.#runCliCommand(cliArgs, { SFDT_NON_INTERACTIVE: 'true' });
-          return { exitCode, stdout, stderr };
-        }
+        if (args.smart) return this.#runEnvelope(smartDeployArgs(args));
 
         const env = {
           SFDT_NON_INTERACTIVE: 'true',
           SFDT_TARGET_ORG: args.targetOrg,
-          SFDT_DRY_RUN: args.dryRun ? 'true' : 'false',
-          // A dry run validates the manifest: an exported source directory or job id
-          // (inputs this tool does not take) must not redirect it.
-          ...(args.dryRun ? { SFDT_DEPLOY_SOURCE_DIR: '', SFDT_VALIDATION_JOB_ID: '' } : {}),
+          SFDT_DRY_RUN: 'false',
+          // GUARD(test: test/lib/mcp-hardening.test.js::U159: a quick deploy or deploy cannot be redirected by variables exported where): exported values must not redirect the deploy
+          SFDT_DEPLOY_SOURCE_DIR: '',
+          SFDT_VALIDATION_JOB_ID: '',
         };
         if (args.manifest) env.SFDT_MANIFEST_PATH = await resolveForExternalRead(projectRoot, args.manifest, 'manifest');
         if (args.testLevel) env.SFDT_TEST_LEVEL = args.testLevel;
@@ -1900,8 +1956,7 @@ export class SfdtMcpServer {
           env.SFDT_SPECIFIED_TESTS = args.testClasses.join(' ');
         }
 
-        const { exitCode, stdout, stderr } = await this.#runCliCommand(['deploy'], env);
-        return { exitCode, stdout, stderr };
+        return this.#runEnvelope(['deploy', '--json'], env);
       }
 
       case 'sfdt_quick_deploy': {
@@ -1913,11 +1968,11 @@ export class SfdtMcpServer {
           SFDT_NON_INTERACTIVE: 'true',
           SFDT_TARGET_ORG: args.targetOrg,
           SFDT_VALIDATION_JOB_ID: args.validationJobId,
+          SFDT_DEPLOY_SOURCE_DIR: '',
           SFDT_DRY_RUN: 'false',
         };
 
-        const { exitCode, stdout, stderr } = await this.#runCliCommand(['deploy'], env);
-        return { exitCode, stdout, stderr };
+        return this.#runEnvelope(['deploy', '--json'], env);
       }
 
       case 'sfdt_rollback': {
@@ -1928,19 +1983,19 @@ export class SfdtMcpServer {
         const cmdArgs = ['rollback', '--json'];
         if (args.org) cmdArgs.push('--org', args.org);
         if (args.manifest) cmdArgs.push('--manifest', args.manifest);
-        if (args.confirmOrg) cmdArgs.push('--confirm-org', args.confirmOrg);
-        const { stdout } = await this.#runCliCommand(cmdArgs);
-        return this.#parseCliJson(stdout);
+        // GUARD(test: test/lib/mcp-hardening.test.js::passes the agreed org to the CLI as its confirmation): the CLI asks for the org alias again
+        if (await this.#confirmed()) cmdArgs.push('--confirm-org', args.org);
+        else if (args.confirmOrg) cmdArgs.push('--confirm-org', args.confirmOrg);
+        return this.#runJson(name, cmdArgs);
       }
 
       case 'sfdt_audit': {
-        // --index lives on `audit all`, so it overrides a single-check request.
+        // GUARD(test: test/lib/mcp-server.test.js::sfdt_audit index:true runs audit all --index even when a single check is named): --index exists only on audit all
         const check = !args.index && args.check && args.check !== 'all' ? args.check : 'all';
         const cmdArgs = ['audit', check, '--json'];
         if (args.index === true) cmdArgs.push('--index');
         if (args.org) cmdArgs.push('--org', args.org);
-        const { stdout } = await this.#runCliCommand(cmdArgs);
-        return this.#parseCliJson(stdout);
+        return this.#runJson(name, cmdArgs);
       }
 
       case 'sfdt_monitor': {
@@ -1948,36 +2003,18 @@ export class SfdtMcpServer {
         const cmdArgs = ['monitor', check, '--json'];
         if (args.org) cmdArgs.push('--org', args.org);
         if (check === 'all' && args.backup) cmdArgs.push('--backup');
-        const { stdout } = await this.#runCliCommand(cmdArgs);
-        return this.#parseCliJson(stdout);
+        return this.#runJson(name, cmdArgs);
       }
 
       case 'sfdt_notify': {
         if (!args.confirmExecution) {
           throw new Error('Sending a notification publishes an org snapshot to external channels (Slack/Teams/Google Chat/email/webhook). Pass confirmExecution: true.');
         }
-        const type = args.type === 'audit' ? 'audit' : 'monitor';
-        const { exitCode, stdout, stderr } = await this.#runCliCommand(['notify', 'snapshot', '--type', type, '--json'], {
-          SFDT_NON_INTERACTIVE: 'true',
-        });
-        // Success envelope -> its `result`; error envelope (a channel failed, no
-        // channels configured) is returned whole so `data` and `message` survive.
-        try {
-          const parsed = JSON.parse(stdout);
-          return parsed && typeof parsed === 'object' && 'result' in parsed ? parsed.result : parsed;
-        } catch {
-          return { exitCode, stdout, stderr };
-        }
+        return this.#runJson(name, ['notify', 'snapshot', '--type', args.type ?? 'monitor', '--json']);
       }
 
       case 'sfdt_retrofit': {
-        // Gating only `execute` left the repo-mutating half open: without it,
-        // retrofit.js still runs parallelRetrieve and then `git add` + `git
-        // commit`, overwriting the working checkout with org metadata and
-        // landing a commit. command-policy.js marks that same capability
-        // mutating for the sibling `pull`. The schema-level declaration
-        // satisfied the contract lint while the handler let it through
-        // (golden principle #7).
+        // GUARD(test: test/command-policy.test.js::refuses without confirmExecution, and runs nothing): retrofit commits to the checkout even without execute
         if (!args.confirmExecution) {
           throw new Error(
             args.execute
@@ -1988,27 +2025,22 @@ export class SfdtMcpServer {
         const cliArgs = ['retrofit', '--source', args.source, '--target', args.target, '--json'];
         if (args.metadata) cliArgs.push('--metadata', args.metadata);
         if (args.execute) cliArgs.push('--execute');
-        const { exitCode, stdout, stderr } = await this.#runCliCommand(cliArgs, { SFDT_NON_INTERACTIVE: 'true' });
-        try { return JSON.parse(stdout); } catch { return { exitCode, stdout, stderr }; }
+        return this.#runEnvelope(cliArgs);
       }
 
       case 'sfdt_pr_comment': {
         if (!args.confirmExecution) {
           throw new Error('Posting a PR comment publishes an org snapshot to the pull request under your identity or CI token. Pass confirmExecution: true.');
         }
-        const PR_COMMENT_TYPES = ['audit', 'monitor', 'deploy', 'test', 'coverage', 'quality'];
-        const type = PR_COMMENT_TYPES.includes(args.type) ? args.type : 'monitor';
-        const cliArgs = ['pr', 'comment', '--type', type, '--json'];
+        const cliArgs = ['pr', 'comment', '--type', args.type ?? 'monitor', '--json'];
         if (args.pr) cliArgs.push('--pr', String(args.pr));
-        const { exitCode, stdout, stderr } = await this.#runCliCommand(cliArgs, { SFDT_NON_INTERACTIVE: 'true' });
-        try { return JSON.parse(stdout); } catch { return { exitCode, stdout, stderr }; }
+        return this.#runEnvelope(cliArgs);
       }
 
       case 'sfdt_docs': {
         const cmdArgs = ['docs', 'generate', '--json'];
         if (args.ai) cmdArgs.push('--ai');
-        const { stdout } = await this.#runCliCommand(cmdArgs);
-        return this.#parseCliJson(stdout);
+        return this.#runJson(name, cmdArgs);
       }
 
       case 'sfdt_get_parked_result': {
@@ -2020,28 +2052,77 @@ export class SfdtMcpServer {
     }
   }
 
-  // Unwrap the sf-native JSON envelope ({ status, result, warnings }) emitted by
-  // the CLI's --json commands: return the inner `result` on success. Falls back
-  // to the whole parsed object (error envelopes, which have no `result`) or the
-  // raw string when stdout is not JSON.
-  #parseCliJson(stdout) {
+  /**
+   * Run an sfdt `--json` command and return its whole envelope
+   * (`{ status, result, warnings }`, or `{ status, message, data, … }`). A
+   * failure is marked as one. Output that is no envelope is a failure too, even
+   * with exit code 0: nobody can say what it means, so the text is handed over.
+   */
+  async #runEnvelope(cliArgs, env) {
+    const { exitCode, stdout, stderr } = await this.#runCliCommand(cliArgs, env);
+    let envelope = null;
     try {
-      const parsed = JSON.parse(stdout);
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && 'result' in parsed) {
-        return parsed.result;
-      }
-      return parsed;
+      envelope = JSON.parse(stdout);
     } catch {
-      return stdout;
     }
+    if (!envelope || typeof envelope !== 'object' || !('status' in envelope)) {
+      const status = exitCode || 1;
+      return new ToolOutcome({
+        status,
+        name: 'UnreadableOutput',
+        message: `The output of "sfdt ${cliArgs[0]}" (exit code ${exitCode}) could not be read as JSON. The text is in data.`,
+        exitCode: status,
+        warnings: [],
+        data: { stdout, stderr },
+      }, true);
+    }
+    return new ToolOutcome(envelope, envelope.status !== 0 || !('result' in envelope) || exitCode !== 0);
+  }
+
+  /**
+   * Run an sfdt `--json` command and return only the `result` of its envelope, or
+   * the whole envelope when it failed. A command that returned a result and still
+   * ended with a non-zero code has findings (an audit check that fails, coverage
+   * below the threshold): the result gets that `exitCode`, and it is marked as an
+   * error only for a tool that writes, where it means the write did not succeed.
+   */
+  async #runJson(name, cliArgs) {
+    const { exitCode, stdout, stderr } = await this.#runCliCommand(cliArgs);
+    let parsed;
+    try {
+      parsed = JSON.parse(stdout);
+    } catch {
+      return new ToolOutcome({
+        message: `The output of "sfdt ${cliArgs.slice(0, 2).join(' ')}" (exit code ${exitCode}) could not be read as JSON.`,
+        exitCode, stdout, stderr,
+      }, true);
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || !('result' in parsed)) {
+      return new ToolOutcome(parsed, true);
+    }
+    const { result } = parsed;
+    if (exitCode === 0) return result;
+    const plain = result && typeof result === 'object' && !Array.isArray(result);
+    return new ToolOutcome(plain ? { ...result, exitCode } : { result, exitCode }, !!TOOL_POLICY[name]?.mutating);
+  }
+
+  /**
+   * Let a person agree to the org write of this call, when it is one and the org
+   * is not a confirmed sandbox. True when that was needed and given. Asked once
+   * per call.
+   */
+  async #confirmed() {
+    return (await this.#call.getStore()?.confirm()) ?? false;
   }
 
   async #runCliCommand(args, envOverrides = {}) {
-    const config = this.#callConfig.getStore() ?? this.#config;
+    // GUARD(test: test/lib/mcp-hardening.test.js::asks the person through the client, naming the org, and runs nothing before the): no org write may run before the person agreed
+    await this.#confirmed();
+    const { config, signal } = this.#call.getStore();
+    assertNotCancelled(signal);
     const projectRoot = config._projectRoot;
-    
-    // Explicitly run with stdout/stderr captured (never inherit)
-    // so we do not corrupt standard stdio channels of the parent MCP process.
+
+    // GUARD(test: test/lib/mcp-start-e2e.test.js::is asked, and the deploy runs after the person typed the alias): output of the child on stdout would corrupt the MCP protocol
     const result = await execa('node', [ENTRYPOINT, ...args], {
       cwd: projectRoot,
       env: {

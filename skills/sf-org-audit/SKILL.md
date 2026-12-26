@@ -1,7 +1,7 @@
 ---
 name: sf-org-audit
 license: Apache-2.0
-description: Runs a whole-project health audit of a Salesforce DX codebase — Apex inventory, test coverage gaps, trigger patterns, flow inventory, LWC count, CI/CD status — and produces a prioritized remediation report, delegating deep dives to the review skills. Use when the user asks for a health check, audit, project analysis, technical-debt assessment, or "how bad is this org/codebase", where a whole-project view is needed. Not for reviewing a single class or flow (sf-apex-review, sf-flow-review).
+description: Runs a whole-project health audit of a Salesforce DX codebase — Apex inventory, test coverage gaps, trigger patterns, flow inventory, LWC count, CI/CD status — and produces a prioritized remediation report, delegating deep dives to the review skills. Use when the user asks for a health check, audit, project analysis, technical-debt assessment, or "how bad is this org/codebase", where a whole-project view is needed. Not for reviewing a single class or flow (sf-flow-review for a flow).
 triggers:
   - org audit
   - project audit
@@ -22,11 +22,40 @@ For a live-org diagnosis, prefer the built-in commands (each emits `--json` and
 writes a snapshot the dashboard/VS Code extension read):
 
 ```bash
-sfdt audit all --org <alias> --json      # audit trail, licenses, MFA, unused Apex, inactive users, API versions
-sfdt monitor all --org <alias> --json    # org limits, Apex job failures, security health-check score
-sfdt monitor backup --org <alias>        # full metadata backup
+sfdt audit all --org <alias> --json      # the 18 checks listed below
+sfdt monitor all --org <alias> --json    # the 9 monitoring checks listed below
 sfdt docs generate --ai                  # objects/Apex/flows docs + ER diagram
 ```
+
+`sfdt audit all` runs 18 checks: `audittrail`, `licenses`, `mfa`, `mfa-readiness`,
+`soap-logins`, `oauth-flows`, `unused-apex`, `inactive-users`, `api-versions`,
+`inactive-flows`, `unused-permsets`, `connected-apps`, `field-descriptions`,
+`apex-unreferenced`, `lint-access`, `inactive-validations`, `inactive-workflows`
+and `lint-access-fields`. Run one with `sfdt audit <check> --org <alias> --json`.
+
+`sfdt audit callermap --org <alias> --json` is separate from `audit all`: it lists the clients that
+call the org's APIs and marks the ones an API retirement affects. Give its `conclusion` and the
+`missing` list of each source with the result; it covers only the log history the org still has and
+the days `sfdt audit archive` stored.
+
+`sfdt audit archive --org <alias> --json` stores the API usage logs, Setup Audit Trail rows and Security
+Health Check score of the last days in `logs/evidence-archive/` and compares them with a committed
+baseline. It is meant for a daily job (`sfdt ci init --type archive`). The stored files are personal
+data: do not commit or paste them.
+
+`sfdt monitor all` runs 9 checks: `limits`, `errors`, `health`, `org-info`,
+`deploy-history`, `deprecated-api`, `flow-errors`, `apex-compile` and `record-counts`
+(`sfdt monitor <check>` runs one). The last two report `ok` or `warn`, never `fail`:
+
+- `apex-compile`: the Apex classes and triggers that do not compile, or compile with warnings (`sf apex get compile-status`, API 68.0 or later).
+- `record-counts`: objects of at least 10,000 records that grew 25% or more since the previous monitor snapshot of the same org (both thresholds are set under `monitoring` in `.sfdt/config.json`), plus the objects over 200,000 records; counts are approximate (`sf org list sobject record-counts`).
+
+`sfdt monitor backup --org <alias>` retrieves the metadata the org lists into a new
+folder below the backup folder (`monitoring.backupDir` in `.sfdt/config.json`,
+`monitoring-backup` by default). It is not one of the checks of this audit: run it
+when the user wants a copy. The copy can be partial: the command reports `warn`, and
+still exits 0, when files were written but it could not confirm every component;
+its findings give the reasons.
 
 Use the source-tree phases below for static analysis when an org connection is
 unavailable, or to complement the live audit.
@@ -54,9 +83,34 @@ ls .github/workflows/ 2>/dev/null || echo "No GitHub Actions workflows"
 
 # Check for PMD config
 find . -name "pmd-ruleset.xml" -o -name ".pmdruleset.xml" | head -3
+
+# Flow inventory: active flows by type, and free-form canvas (vs auto-layout)
+grep -rh "<processType>" force-app --include="*.flow-meta.xml" | sort | uniq -c | sort -rn
+grep -rl "FREE_FORM_CANVAS" force-app --include="*.flow-meta.xml" | wc -l
+# Largest flows by element count
+grep -c "<name>" force-app/main/default/flows/*.flow-meta.xml 2>/dev/null | sort -t: -k2 -rn | head -10
 ```
 
 ## Phase 2: Anti-Pattern Detection
+
+Salesforce Code Analyzer v5 finds these with real rules (SOQL and DML in loops,
+hardcoded IDs, empty catch blocks, test classes without asserts). PMD needs Java;
+see `sf-pmd-scan` for setup and selectors. In an sfdt project, `sfdt quality`
+runs Code Analyzer with the project's config; `--output-file` writes the findings.
+
+```bash
+sfdt quality --output-file logs/audit-code-analyzer.json   # sfdt projects
+sf code-analyzer run --workspace force-app \
+  --rule-selector Recommended:Performance --rule-selector Recommended:ErrorProne \
+  --rule-selector Recommended:BestPractices \
+  --output-file docs/scans/audit-apex.json
+
+# Logic in triggers (high — triggers should be 1-3 lines)
+wc -l force-app/main/default/triggers/*.trigger 2>/dev/null | sort -rn | head -10
+```
+
+**Fallback without Java or Python** (no Code Analyzer engine can run): these greps
+approximate the rules and miss or over-report; say so in the report.
 
 ```bash
 # SOQL in loops (critical)
@@ -71,9 +125,6 @@ grep -rn "'[a-zA-Z0-9]\{15,18\}'" force-app --include="*.cls" --include="*.trigg
 # Empty catch blocks (high)
 grep -rn "catch.*{" force-app --include="*.cls" -A 1 | grep -B 1 "^--$\|^}"
 
-# Logic in triggers (high — triggers should be 1-3 lines)
-wc -l force-app/main/default/triggers/*.trigger 2>/dev/null | sort -rn | head -10
-
 # Test classes without assertions (medium) — covers legacy System.assert* and modern Assert class
 grep -rL "System.assert\|Assert\." \
   $(grep -rl "@isTest" force-app --include="*.cls") 2>/dev/null
@@ -81,27 +132,25 @@ grep -rL "System.assert\|Assert\." \
 # Missing @testSetup (medium)
 echo "Test classes:" && grep -rl "@isTest" force-app --include="*.cls" | wc -l
 echo "With @testSetup:" && grep -rl "@testSetup" force-app --include="*.cls" | wc -l
-
-# without sharing (review for security)
-grep -rn "without sharing" force-app --include="*.cls" | grep -v "//"
 ```
 
 ## Phase 3: Flow Analysis
 
-```bash
-# List all active flows by type
-grep -rh "<processType>" force-app --include="*.flow-meta.xml" | sort | uniq -c | sort -rn
+Code Analyzer's Flow engine (needs Python) has rules such as `DbInLoop`,
+`HardcodedId` and `MissingFaultHandler`; `sf-flow-review` covers single flows.
 
-# Check for missing fault paths on DML elements
+```bash
+sf code-analyzer run --workspace force-app --rule-selector flow \
+  --output-file docs/scans/audit-flows.json
+```
+
+**Fallback without Java or Python:**
+
+```bash
+# Missing fault paths on DML elements
 grep -rL "<faultConnector>" \
   $(grep -rl "<recordCreates>\|<recordUpdates>\|<recordDeletes>" \
     force-app --include="*.flow-meta.xml") 2>/dev/null | head -20
-
-# Check for free-form canvas (vs auto-layout)
-grep -rl "FREE_FORM_CANVAS" force-app --include="*.flow-meta.xml" | wc -l
-
-# Largest flows by element count
-grep -c "<name>" force-app/main/default/flows/*.flow-meta.xml 2>/dev/null | sort -t: -k2 -rn | head -10
 ```
 
 ## Phase 4: CI/CD Assessment
@@ -115,6 +164,18 @@ Check `.github/workflows/` for:
 ## Phase 5: Security Review
 
 ```bash
+# CRUD/FLS, sharing and injection rules (PMD needs Java)
+sf code-analyzer run --workspace force-app --rule-selector Recommended:Security \
+  --output-file docs/scans/audit-security.json
+
+```
+
+**Fallback without Java or Python:**
+
+```bash
+# without sharing (review for security)
+grep -rn "without sharing" force-app --include="*.cls" | grep -v "//"
+
 # Classes without sharing declaration (implicit = no sharing)
 grep -rL "with sharing\|without sharing\|inherited sharing" \
   force-app/main/default/classes/*.cls 2>/dev/null | grep -v Test
@@ -160,4 +221,4 @@ Produce this structured report after completing all phases:
 }
 ```
 
-**Next steps:** Work the remediation report top-down: `sf-apex-review` for flagged classes, `sf-flow-review` for flagged flows, `sf-test` for coverage gaps, and `sf-pmd-scan` to add a CI quality gate. Skip if the user only wanted the report.
+**Next steps:** Work the remediation report top-down: an Apex review of flagged classes (Salesforce's Apex skills where they are installed, or `sfdt review` in an sfdt project), `sf-flow-review` for flagged flows, `sf-test` for coverage gaps, and `sf-pmd-scan` to add a CI quality gate. Skip if the user only wanted the report.

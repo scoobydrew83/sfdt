@@ -1,26 +1,6 @@
-// Governor-limit tiles — the "how close did that run come to the wall" strip.
-//
-// The parser has always extracted these (lib/apex-log/parser.ts); for a long
-// time they were only reachable by opening the analyzer and scrolling to a
-// two-column table. This renders the four that matter as tiles with meters, so
-// any surface holding a parsed log can show them inline.
-//
-// Two consumers, which is the bar for this being a component rather than a
-// wrapper: Execute Anonymous shows the limits of the run it just made, and the
-// Debug Logs viewer shows the limits of whichever log is selected.
-//
-// Deliberately NOT a fixed side rail, though both mockups drew one. presentView
-// renders the same DOM at 860–960px as a modal and at full width as a Workspace
-// tab; a fixed rail is right in one and cramped in the other. '.sfdt-tiles' is
-// an auto-fit grid, so it is 4-across in the pane and 2-across in the modal.
-
 import type { LimitPair, NamespaceLimits } from '../lib/apex-log/types.js';
 import { meterCard, usageTone } from './meter-card.js';
 
-// The four worth a tile. The parser extracts eleven, but these are what a run is
-// actually measured against — the rest stay one click away in the analyzer
-// rather than turning a strip into a table. `key` matches LIMIT_LABEL_MAP in
-// lib/apex-log/parser.ts.
 export const LIMIT_TILES: ReadonlyArray<{ key: string; label: string; unit: string }> = [
   { key: 'heapSize', label: 'Heap', unit: 'B' },
   { key: 'cpuTime', label: 'CPU time', unit: 'ms' },
@@ -78,7 +58,6 @@ function limitTile(
     value: formatLimitValue(pair.used, spec.unit),
     sub: `/ ${formatLimitValue(pair.max, spec.unit)}`,
     pct,
-    // Governor limits are usage: more consumed is worse.
     tone: usageTone(pct),
   });
 }

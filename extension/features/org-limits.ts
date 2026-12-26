@@ -39,8 +39,6 @@ export function bandFor(pct: number): 'green' | 'amber' | 'red' {
   return 'green';
 }
 
-// Exported so the Workspace Overview's health tiles render the same bands and
-// labels as the full Org Limits tool — one definition, not two that drift.
 /**
  * Band → meter-fill CLASS. Was a token string set as an inline background at
  * each call site; the band thresholds are policy and stay here, the colours
@@ -59,9 +57,6 @@ export const BAND_CLASS: Record<'green' | 'amber' | 'red' | 'grey' | 'none', str
   green: 'sfdt-ok',
   amber: 'sfdt-warn',
   red: 'sfdt-bad',
-  // Two spellings of "no data" because the five features that each had a
-  // private copy of this map spelled it differently. One map, both keys, rather
-  // than a sixth copy.
   grey: 'sfdt-idle',
   none: 'sfdt-idle',
 };
@@ -111,7 +106,6 @@ export function createOrgLimitsFeature(options: OrgLimitsOptions = {}): Feature 
             value: `${r.used.toLocaleString()} / ${r.max.toLocaleString()}`,
             sub: `· ${(r.pct * 100).toFixed(1)}%`,
             pct: r.pct,
-            // Org limits are usage: a full bar is bad, unlike coverage.
             tone: BAND_TONE[bandFor(r.pct)],
           }),
         );
@@ -130,8 +124,6 @@ export function createOrgLimitsFeature(options: OrgLimitsOptions = {}): Feature 
 
     const body = doc.createElement('div');
     body.className = 'sfdt-view-body';
-    // Toolbar (status + actions) lives at the top of the body so it shows in both
-    // the modal and the workspace tab — presentView's header is title + × only.
     const bar = toolbar(doc);
     const status = doc.createElement('span');
     status.className = 'sfdt-muted';

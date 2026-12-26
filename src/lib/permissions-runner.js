@@ -70,15 +70,13 @@ export async function resolveUserParents(orgAlias, username) {
       for (const row of components) {
         if (row.PermissionSetId) parentIds.add(row.PermissionSetId);
       }
-      // Groups are exactly where muting is used, so the general caveat is at its
-      // sharpest here and is repeated pointing at the specific groups.
       notes.push(
         `${username} is assigned ${groupIds.size} permission set group(s) (${groups.join(', ')}); ` +
           `their member sets are included. A group may also contain a MUTING permission set, which ` +
           `subtracts access and cannot be queried — so this user's real access may be less than shown.`,
       );
     } catch (err) {
-      // Not "the group grants nothing". Say the hop failed.
+      // GUARD(test: test/lib/permissions-runner.test.js::reports a failed group hop as MISSING data, not as an empty group): a failed lookup must not read as a group that grants nothing
       notes.push(
         `The member sets of ${groupIds.size} permission set group(s) could not be read ` +
           `(${err.message}), so whatever they grant is MISSING from this result.`,
@@ -114,10 +112,6 @@ export async function runPermissionMatrix(orgAlias, object, { user } = {}) {
   vm.user = user;
   return vm;
 }
-
-// --------------------------------------------------------------------------
-// Offline: the same question, asked of the repo
-// --------------------------------------------------------------------------
 
 function packageBases(config) {
   const root = config._projectRoot ?? process.cwd();
@@ -190,8 +184,7 @@ export async function runOfflinePermissionMatrix(config, object) {
         const xml = await fs.readFile(file, 'utf8').catch(() => '');
         if (!xml) continue;
         const { fields, objectGrant } = parsePermissionXml(xml, object);
-        // A file that mentions the object nowhere is not a column: including it
-        // would fill the matrix with empty rows that read as "denied".
+        // GUARD(test: test/lib/permissions-runner.test.js::builds the matrix from source with no org call at all): an empty column would read as denied
         if (Object.keys(fields).length === 0 && !objectGrant) continue;
 
         const label = path.basename(file).replace(/\.(profile|permissionset)-meta\.xml$/i, '');
@@ -248,10 +241,6 @@ export async function runOfflinePermissionMatrix(config, object) {
   };
 }
 
-// --------------------------------------------------------------------------
-// Drift: org vs repo
-// --------------------------------------------------------------------------
-
 /**
  * Compare what the ORG grants against what the REPO declares, per parent+field.
  *
@@ -299,8 +288,6 @@ export function comparePermissionSets(orgVm, repoVm) {
         field,
         org: inOrg,
         repo: inRepo,
-        // Named by direction: an org granting MORE than source is the one that
-        // matters for a security review.
         verdict: inOrg === 'none' ? 'missing-in-org' : inRepo === 'none' ? 'extra-in-org' : 'changed',
       });
     }

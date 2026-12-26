@@ -1,38 +1,23 @@
 name: Harness Improver
 
-# Weekly meta-agent (Conductor Method phase: meta). Mines persisted verdict /
-# escalation / agent-fix telemetry for recurring failure categories and converts
-# each into exactly one encoded fix — a lint rule, a doc/skill edit, or a human
-# escalation. It opens PRs; it never merges. Self-improving is not self-approving.
-#
-# The agent definition is NOT vendored here — it lives in the skills repo
-# (harness-improver.md) so the three flywheel agents stay distributed from one
-# place. This workflow only supplies the schedule, the sandbox, and the
-# least-privilege allowlist.
-
 on:
   schedule:
-    # Mondays 11:00 UTC. Deliberately clear of the other Monday jobs:
-    # codeql.yml (08:00) and scheduled-audit.yml (09:00).
     - cron: '0 11 * * 1'
   workflow_dispatch:
 
-# Only one improver at a time — two concurrent runs would mine the same rows
-# and open duplicate PRs against the same category.
+# GUARD(test: test/workflow-guards.test.js::one improver runs at a time, in the public repository, with the whole history): two runs would open the same pull request
 concurrency:
   group: harness-improver
   cancel-in-progress: false
 
 jobs:
   improve:
-    # Public repo only. Its findings ship as PRs against the default branch,
-    # and other clones of this repo share it — two schedules mining the same
-    # telemetry would open duplicate PRs.
+    # GUARD(test: test/workflow-guards.test.js::one improver runs at a time, in the public repository, with the whole history): two repositories would open the same pull requests
     if: github.repository == 'scoobydrew83/sfdt'
     runs-on: ubuntu-latest
     permissions:
-      contents: write # pushes harness/<category-slug> branches
-      pull-requests: write # opens the PRs (never merges — see allowlist below)
+      contents: write
+      pull-requests: write
       issues: read
       id-token: write
 
@@ -40,8 +25,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
         with:
-          # Full history: the improver clusters failures partly by git log /
-          # file area, and a depth-1 checkout would hide that signal.
+          # GUARD(test: test/workflow-guards.test.js::one improver runs at a time, in the public repository, with the whole history): the improver groups failures by the git history
           fetch-depth: 0
 
       - name: Checkout agent definitions
@@ -53,11 +37,6 @@ jobs:
 
       - name: Verify the agent definition is present
         run: |
-          # Definitions live under agents/ in the skills repo — they were moved there
-          # on 2026-08-08 (scoobydrew83/skills b7bbba8, "collect agent definitions
-          # under agents/"). This path tracked the old root location and the job had
-          # failed every week since; the checkout is unpinned, so the move landed here
-          # the following Sunday.
           DEF=.harness-skills/agents/harness-improver.md
           if [ ! -f "$DEF" ]; then
             echo "::error::$DEF not found in scoobydrew83/skills."
@@ -76,13 +55,8 @@ jobs:
       - name: Install and link the CLI
         run: |
           npm ci
-          npm link # puts `sfdt` on PATH so the agent runs the documented commands
+          npm link
 
-      # Telemetry: `sfdt history` reads logs/history.db, which is gitignored and
-      # written only on the machine that runs the conductor loop — it never
-      # reaches CI. tools/record-verdict.mjs therefore mirrors every row into the
-      # tracked .harness/telemetry.jsonl, which arrives with the checkout. That
-      # file is the improver's source here; `sfdt history` is the local one.
       - name: Report telemetry depth
         run: |
           if [ -s .harness/telemetry.jsonl ]; then
@@ -93,22 +67,7 @@ jobs:
 
       - name: Write a minimal CLI config
         run: |
-          # `sfdt history` / `sfdt notify` both require a .sfdt/ config dir. This
-          # repo has none (it's the CLI itself, not a Salesforce project), so
-          # write an ephemeral one — and exclude it locally so the improver's own
-          # `git add` can never sweep it into a PR.
-          #
-          # One generic webhook channel, no `events` filter, so every event the
-          # improver emits reaches it. n8n owns routing from there; it keys off
-          # the payload's `kind` field (e.g. `harness-escalation`). Both secrets
-          # are referenced by env-var NAME — sfdt never stores either in config,
-          # so this file is safe to cat in a log.
-          #
-          # `headersEnv` carries the auth header for the n8n Webhook node's
-          # Header Auth. Without it the URL is the only credential, and anyone
-          # who learns it can post to the workflow. If HARNESS_WEBHOOK_TOKEN is
-          # unset, that channel fails loudly by design rather than sending
-          # unauthenticated — see resolveEnvHeaders in src/lib/env-headers.js.
+          # GUARD(test: test/workflow-guards.test.js::keeps the temporary configuration out of the pull requests of the improver): the temporary configuration could end up in a pull request
           mkdir -p .sfdt
           cat > .sfdt/config.json <<'JSON'
           {
@@ -139,24 +98,9 @@ jobs:
           HARNESS_WEBHOOK_TOKEN: ${{ secrets.HARNESS_WEBHOOK_TOKEN }}
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          # PRs opened with GITHUB_TOKEN do not trigger other workflows, so
-          # claude-code-review.yml would never grade the improver's own PRs —
-          # and self-improving is not self-approving. Set HARNESS_PR_TOKEN to a
-          # GitHub App installation token (or a PAT with repo scope) to close
-          # that loop; without it the fallback still works, the PRs just need
-          # review re-requested by hand.
+          # GUARD(test: test/workflow-guards.test.js::pull requests of the improver can start other workflows): nobody would review the pull requests of the improver
           github_token: ${{ secrets.HARNESS_PR_TOKEN || secrets.GITHUB_TOKEN }}
-          # Least-privilege, on the same pattern as claude-code-review.yml:
-          # enumerated subcommands, never `Bash(gh pr:*)` or `Bash(git:*)`.
-          # Deliberately absent, and deliberately NOT to be added:
-          #   gh pr merge / gh pr review  — the improver is a builder, never a
-          #                                 merger; gates and humans merge.
-          #   gh api                      — a write-capable escape hatch around
-          #                                 every restriction above it.
-          #   gh issue create             — findings ship as PRs, not issues.
-          # `git push` is unqualified because branch names are computed per
-          # finding; branch protection on the default branch is what stops a
-          # push there, not this list.
+          # GUARD(test: test/workflow-guards.test.js::gets single commands, and none that merges or approves): the improver could merge its own work
           claude_args: >-
             --allowedTools 'Read,Glob,Grep,Edit,Write,Bash(sfdt history:*),Bash(sfdt notify:*),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git branch:*),Bash(git switch:*),Bash(git checkout:*),Bash(git add:*),Bash(git commit:*),Bash(git push:*),Bash(gh pr create:*),Bash(gh pr list:*),Bash(gh pr view:*),Bash(npm run check:*),Bash(npm run generate:catalogs),Bash(npm test:*),Bash(node tools/:*)'
           prompt: |

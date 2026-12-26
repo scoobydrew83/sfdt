@@ -17,8 +17,6 @@ const FIXTURE_DIR = path.resolve(
 );
 const load = (name: string): string => readFileSync(path.join(FIXTURE_DIR, name), 'utf8');
 
-// A tiny synthetic log where one method (Svc.doThing()) is invoked twice, so the
-// aggregation (count 2, summed total/self) is exact and easy to assert.
 const TWICE_LOG = [
   '64.0 APEX_CODE,FINEST;SYSTEM,FINE',
   'Execution log',
@@ -39,7 +37,6 @@ describe('apex-log viewmodel — buildAnalyzerViewModel', () => {
     const row = vm.methods.find((m) => m.name === 'Svc.doThing()');
     expect(row).toBeDefined();
     expect(row!.count).toBe(2);
-    // Each invocation was a leaf lasting 5000ns → total & self are 10000 combined.
     expect(row!.totalNanos).toBe(10_000);
     expect(row!.selfNanos).toBe(10_000);
   });
@@ -47,9 +44,7 @@ describe('apex-log viewmodel — buildAnalyzerViewModel', () => {
   it('emits one row per unique method/code-unit name and skips the execution root', () => {
     const vm = buildAnalyzerViewModel(parseApexLog(TWICE_LOG));
     const names = vm.methods.map((m) => m.name);
-    // No duplicate rows for the repeated method.
     expect(names.filter((n) => n === 'Svc.doThing()')).toHaveLength(1);
-    // The code-unit is a row; the execution frame is not.
     expect(names).toContain('__sfdc_trigger/MyTrigger');
     expect(vm.methods.some((m) => m.count > 0)).toBe(true);
   });
@@ -105,7 +100,6 @@ describe('apex-log viewmodel — sortMethodRows', () => {
     expect(sortMethodRows(rows, 'self').map((r) => r.name)).toEqual(['a', 'c', 'b']);
   });
   it('sorts by count desc, stable on ties', () => {
-    // b and c both count 2 → keep input order (b before c).
     expect(sortMethodRows(rows, 'count').map((r) => r.name)).toEqual(['b', 'c', 'a']);
   });
   it('does not mutate the input array', () => {

@@ -6,8 +6,9 @@ vi.mock('../../src/lib/org-inventory.js', () => ({ fetchOrgInventory: vi.fn() })
 vi.mock('../../src/lib/parallel-retrieve.js', () => ({ parallelRetrieve: vi.fn() }));
 vi.mock('../../src/commands/deploy.js', () => ({ runSmartDeploy: vi.fn() }));
 vi.mock('execa', () => ({ execa: vi.fn() }));
-vi.mock('ora', () => ({ default: () => ({ start: () => ({ succeed: vi.fn(), fail: vi.fn(), text: '' }) }) }));
-vi.mock('../../src/lib/output.js', () => ({
+vi.mock('ora', () => ({ default: () => ({ start: () => ({ succeed: vi.fn(), fail: vi.fn(), stop: vi.fn(), text: '' }) }) }));
+vi.mock('../../src/lib/output.js', async (importOriginal) => ({
+  ...(await importOriginal()),
   print: { info: vi.fn(), success: vi.fn(), warning: vi.fn(), error: vi.fn(), header: vi.fn(), step: vi.fn() },
 }));
 
@@ -17,6 +18,7 @@ import { parallelRetrieve } from '../../src/lib/parallel-retrieve.js';
 import { runSmartDeploy } from '../../src/commands/deploy.js';
 import { execa } from 'execa';
 import { registerRetrofitCommand } from '../../src/commands/retrofit.js';
+import { print } from '../../src/lib/output.js';
 
 function run(args) {
   const program = new Command();
@@ -39,24 +41,75 @@ describe('retrofit', () => {
     expect(process.exitCode).toBeGreaterThan(0);
   });
 
-  it('retrieve-only with --no-commit does not commit or deploy', async () => {
-    execa.mockResolvedValue({ stdout: ' M force-app/x' }); // git status
+  it('U041: hands the --source alias to the batched retrieve', async () => {
+    execa.mockResolvedValue({ stdout: '' });
     await run(['--source', 'prod', '--no-deploy', '--no-commit', '--json']);
-    // only git status was called; no git commit, no deploy
+    expect(fetchOrgInventory.mock.calls[0][0]).toBe('prod');
+    expect(parallelRetrieve.mock.calls[0][2]).toMatchObject({ targetOrg: 'prod', cwd: '/p' });
+  });
+
+  describe('when batches of the retrieve failed', () => {
+    const REASONS = [
+      { batch: ['CustomField:Account.X__c'], error: 'Retried once on its own and failed again: isomorphic-git error: Invalid checksum in GitIndex buffer' },
+      { batch: ['ContentWorkspacePermission:Author'], error: "Not retrievable with the Salesforce CLI: Missing metadata type definition in registry for id 'ContentWorkspacePermission'." },
+    ];
+    beforeEach(() => {
+      parallelRetrieve.mockResolvedValue({ retrieved: 1, total: 3, errors: REASONS });
+      execa.mockResolvedValue({ stdout: ' M force-app/x' });
+    });
+
+    it('U015: sfdt retrofit says why, not only how many', async () => {
+      await run(['--source', 'prod', '--no-deploy', '--no-commit']);
+      const warned = print.warning.mock.calls.map(([text]) => String(text));
+      expect(warned[0]).toMatch(/2 batch\(es\) had errors/);
+      expect(warned).toContain(`  ${REASONS[0].error}`);
+      expect(warned).toContain(`  ${REASONS[1].error}`);
+    });
+
+    it('U015: sfdt retrofit --json carries the reasons', async () => {
+      const writeSpy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+      await run(['--source', 'prod', '--no-deploy', '--no-commit', '--json']);
+      const { result: out } = JSON.parse(writeSpy.mock.calls.map((c) => c[0]).join(''));
+      writeSpy.mockRestore();
+      expect(out).toEqual({ ok: true, retrieved: 1, changed: 1, committed: false, deployed: false, retrieveErrors: REASONS.map((e) => e.error) });
+      expect(print.warning).not.toHaveBeenCalled();
+    });
+
+    it('U015: a long list of reasons is shortened on screen, and whole with --json', async () => {
+      const many = Array.from({ length: 14 }, (_, i) => ({ batch: [`ApexClass:C${i}`], error: `reason ${i}` }));
+      parallelRetrieve.mockResolvedValue({ retrieved: 0, total: 14, errors: many });
+      await run(['--source', 'prod', '--no-deploy', '--no-commit']);
+      const warned = print.warning.mock.calls.map(([text]) => String(text));
+      expect(warned).toContain('  reason 9');
+      expect(warned).not.toContain('  reason 10');
+      expect(warned.at(-1)).toMatch(/\+4 more/);
+    });
+
+    it('U015: without errors the JSON result has no such key', async () => {
+      parallelRetrieve.mockResolvedValue({ retrieved: 1, total: 1, errors: [] });
+      const writeSpy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+      await run(['--source', 'prod', '--no-deploy', '--no-commit', '--json']);
+      const { result: out } = JSON.parse(writeSpy.mock.calls.map((c) => c[0]).join(''));
+      writeSpy.mockRestore();
+      expect(out).toEqual({ ok: true, retrieved: 1, changed: 1, committed: false, deployed: false });
+    });
+  });
+
+  it('retrieve-only with --no-commit does not commit or deploy', async () => {
+    execa.mockResolvedValue({ stdout: ' M force-app/x' });
+    await run(['--source', 'prod', '--no-deploy', '--no-commit', '--json']);
     expect(runSmartDeploy).not.toHaveBeenCalled();
     const calledCommit = execa.mock.calls.some((c) => c[1]?.[0] === 'commit');
     expect(calledCommit).toBe(false);
   });
 
   it('reports nothing to retrofit when the tree is clean', async () => {
-    execa.mockResolvedValue({ stdout: '' }); // git status clean
+    execa.mockResolvedValue({ stdout: '' });
     await run(['--source', 'prod', '--target', 'uat', '--json']);
     expect(runSmartDeploy).not.toHaveBeenCalled();
   });
 
   it('aborts before retrieving when the source tree is already dirty (auto-commit mode)', async () => {
-    // Pre-retrieve guard sees uncommitted work in the source path → must abort
-    // before touching the org, so pre-existing WIP is never bundled into the commit.
     execa.mockImplementation((bin, args) => {
       if (args[0] === 'status') return Promise.resolve({ stdout: ' M force-app/wip' });
       return Promise.resolve({ stdout: '' });
@@ -69,16 +122,15 @@ describe('retrofit', () => {
 
   it('commits and validate-deploys to the target by default', async () => {
     execa.mockImplementation((bin, args) => {
-      // Pre-retrieve clean-tree guard is path-scoped (`status --porcelain -- <dir>`);
-      // it must see a clean tree. The post-retrieve scan (no `--`) sees the change.
       if (args[0] === 'status' && args.includes('--')) return Promise.resolve({ stdout: '' });
       if (args[0] === 'status') return Promise.resolve({ stdout: ' M force-app/x' });
-      return Promise.resolve({ stdout: '' }); // add, commit
+      return Promise.resolve({ stdout: '' });
     });
     await run(['--source', 'prod', '--target', 'uat', '--json']);
     expect(runSmartDeploy).toHaveBeenCalledWith(
       expect.any(Object),
-      expect.objectContaining({ smart: true, org: 'uat', deltaBase: 'HEAD~1', dryRun: true }),
+      expect.objectContaining({ smart: true, org: 'uat', deltaBase: 'HEAD~1', dryRun: true, json: true }),
+      expect.any(Object),
     );
   });
 
@@ -92,6 +144,92 @@ describe('retrofit', () => {
     expect(runSmartDeploy).toHaveBeenCalledWith(
       expect.any(Object),
       expect.objectContaining({ dryRun: false }),
+      expect.any(Object),
     );
+  });
+
+  describe('--json', () => {
+    let out;
+    const envelope = () => {
+      const text = out.mock.calls.map(([t]) => t).join('');
+      out.mockRestore();
+      return JSON.parse(text);
+    };
+    beforeEach(() => {
+      out = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+      execa.mockImplementation(async (_bin, args) => ({
+        stdout: args[0] === 'status' && !args.includes('--') ? ' M force-app/x' : '',
+      }));
+    });
+
+    it('U159: a validated retrofit is one envelope with the old fields, and does not claim a deploy', async () => {
+      runSmartDeploy.mockResolvedValue({ ok: true, noChanges: false, jobId: '0Af000000000001AAA' });
+      await run(['--source', 'prod', '--target', 'uat', '--json']);
+      expect(envelope()).toMatchObject({
+        status: 0,
+        result: { ok: true, retrieved: 1, changed: 1, committed: true, deployed: false, validateOnly: true, releaseMismatch: false, deploy: { jobId: '0Af000000000001AAA' } },
+      });
+    });
+
+    it('U159: a deploy that failed is a failure with its exit code, and says that the commit was made', async () => {
+      runSmartDeploy.mockImplementation(async () => {
+        process.exitCode = 4;
+        return { ok: false, failure: 'the org said no' };
+      });
+      await run(['--source', 'prod', '--target', 'uat', '--execute', '--json']);
+      const body = envelope();
+      expect(body).toMatchObject({ status: 4, exitCode: 4, data: { ok: false, committed: true, deployed: false, validateOnly: false } });
+      expect(body.message).toMatch(/is committed, but its deploy failed: the org said no/);
+      expect(process.exitCode).toBe(4);
+    });
+
+    it('U159: a retrieve that got nothing is a failure, not "nothing to retrofit"; one that got a part says so', async () => {
+      parallelRetrieve.mockResolvedValue({ retrieved: 0, total: 2, errors: [{ error: 'no session' }] });
+      await run(['--source', 'prod', '--target', 'uat', '--json']);
+      expect(envelope()).toMatchObject({ status: expect.any(Number), message: expect.stringContaining('no session'), data: { ok: false, retrieved: 0 } });
+      expect(process.exitCode).toBeGreaterThan(0);
+
+      out = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+      process.exitCode = undefined;
+      parallelRetrieve.mockResolvedValue({ retrieved: 1, total: 2, errors: [{ error: 'timed out' }] });
+      await run(['--source', 'prod', '--no-deploy', '--json']);
+      expect(envelope()).toMatchObject({ status: 0, warnings: [expect.stringMatching(/1 of 2 .*timed out/)], result: { committed: true, deployed: false } });
+    });
+  });
+});
+
+describe('retrofit guards', () => {
+  const treeChangesAfterRetrieve = async (_bin, args) => ({
+    stdout: args[0] === 'status' && !args.includes('--') ? ' M force-app/x' : '',
+  });
+
+  it('stages only the metadata source directories', async () => {
+    execa.mockImplementation(treeChangesAfterRetrieve);
+    await run(['--source', 'prod', '--no-deploy']);
+    const adds = execa.mock.calls.filter(([, args]) => args[0] === 'add').map(([, args]) => args);
+    expect(adds).toEqual([['add', '--', 'force-app']]);
+  });
+
+  it('fails when no metadata type of the source org could be listed', async () => {
+    fetchOrgInventory.mockImplementation(async (_org, _config, { onUnlisted }) => {
+      onUnlisted({ types: ['CustomField'], total: 1, message: 'Could not list CustomField' });
+      return new Map();
+    });
+    execa.mockResolvedValue({ stdout: '' });
+    const out = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    await run(['--source', 'prod', '--no-deploy', '--json']);
+    const { message } = JSON.parse(out.mock.calls.map(([t]) => t).join(''));
+    out.mockRestore();
+    expect(message).toContain('Could not list CustomField');
+    expect(process.exitCode).toBeGreaterThan(0);
+    expect(parallelRetrieve).not.toHaveBeenCalled();
+  });
+
+  it('leaves a failed deploy to the report runSmartDeploy already printed', async () => {
+    execa.mockImplementation(treeChangesAfterRetrieve);
+    runSmartDeploy.mockResolvedValue({ ok: false, failure: 'the org said no' });
+    await run(['--source', 'prod', '--target', 'uat']);
+    expect(runSmartDeploy).toHaveBeenCalled();
+    expect(print.error).not.toHaveBeenCalled();
   });
 });

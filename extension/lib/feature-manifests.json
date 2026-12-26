@@ -299,17 +299,6 @@
     "bridgeRequired": false
   },
   {
-    "id": "flow-trigger-explorer-enhancer",
-    "name": "Flow Trigger Explorer Enhancer",
-    "contexts": [
-      "flow_trigger_explorer"
-    ],
-    "enabledByDefault": true,
-    "workspace": false,
-    "sideButton": true,
-    "bridgeRequired": false
-  },
-  {
     "id": "flow-version-manager",
     "name": "Flow Version Manager",
     "contexts": [

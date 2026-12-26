@@ -67,7 +67,7 @@ describe('inspect-record — context parser & helpers', () => {
       expect(isRecordId('001800000000001AAA')).toBe(true);
       expect(isRecordId('001800000000001')).toBe(true);
       expect(isRecordId('001')).toBe(false);
-      expect(isRecordId('000800000000001AAA')).toBe(false); // standard prefix exclusions
+      expect(isRecordId('000800000000001AAA')).toBe(false);
       expect(isRecordId('abc')).toBe(false);
     });
   });
@@ -114,12 +114,10 @@ describe('inspect-record — UI activation & inspection', () => {
 
     await feature.onActivate?.();
 
-    // Flush promises
     await new Promise((r) => setTimeout(r, 0));
     await new Promise((r) => setTimeout(r, 0));
     await new Promise((r) => setTimeout(r, 0));
 
-    // Verify modal elements are shown
     const recordInfo = Array.from(
       document.querySelectorAll('.sfdt-view-overlay span'),
     ).find((s) => s.textContent?.includes('Account · 001800000000001AAA'));
@@ -128,8 +126,6 @@ describe('inspect-record — UI activation & inspection', () => {
     const trs = document.querySelectorAll('tbody tr');
     expect(trs).toHaveLength(3);
 
-    // Editable fields now render their value INSIDE a typed control, so the
-    // value text lives on the control rather than in a span. Read both.
     const values = [
       ...Array.from(document.querySelectorAll('tbody tr td span')).map((s) => s.textContent),
       ...Array.from(document.querySelectorAll<HTMLInputElement>('tbody tr td input')).map((i) => i.value),
@@ -153,8 +149,6 @@ describe('inspect-record — UI activation & inspection', () => {
       ]
     });
 
-    // Raw REST payload is a superset of the describe fields (note `attributes`),
-    // proving the JSON view renders the raw payload, not the describe-mapped subset.
     const rawPayload = {
       attributes: { type: 'Account', url: '/services/data/v60.0/sobjects/Account/001800000000001AAA' },
       Id: '001800000000001AAA',
@@ -186,28 +180,23 @@ describe('inspect-record — UI activation & inspection', () => {
     expect(jsonTab).toBeTruthy();
     expect(fieldsTab).toBeTruthy();
 
-    // Defaults to Fields view.
     expect(fieldsTab.getAttribute('aria-pressed')).toBe('true');
     expect(jsonTab.getAttribute('aria-pressed')).toBe('false');
-    // The JSON <pre> exists but is empty and its container hidden in Fields view.
     const pre = document.querySelector('pre') as HTMLPreElement;
     expect(pre.textContent).toBe('');
     expect((pre.parentElement as HTMLElement).style.display).toBe('none');
 
-    // Switch to JSON → raw payload pretty-printed in a <pre> via textContent.
     jsonTab.click();
     expect((pre.parentElement as HTMLElement).style.display).toBe('flex');
     expect(pre.textContent).toBe(JSON.stringify(rawPayload, null, 2));
     expect(jsonTab.getAttribute('aria-pressed')).toBe('true');
     expect(fieldsTab.getAttribute('aria-pressed')).toBe('false');
 
-    // Copy button writes the same pretty-printed JSON to the clipboard.
     const copyBtn = Array.from(document.querySelectorAll('button')).find((b) => b.textContent?.includes('Copy JSON')) as HTMLButtonElement;
     copyBtn.click();
     await new Promise((r) => setTimeout(r, 0));
     expect(writeText).toHaveBeenCalledWith(JSON.stringify(rawPayload, null, 2));
 
-    // Toggle state is preserved across a re-render (switch back to Fields sticks).
     fieldsTab.click();
     expect(fieldsTab.getAttribute('aria-pressed')).toBe('true');
     expect(document.querySelector('tbody')).toBeTruthy();
@@ -253,14 +242,12 @@ describe('inspect-record — UI activation & inspection', () => {
 
     expect(document.querySelectorAll('tbody tr')).toHaveLength(3);
 
-    // Filter by 'Phone'
     const filterInput = document.querySelector('input[placeholder="Filter fields by label, API name, or value..."]') as HTMLInputElement;
     filterInput.value = 'Phone';
     filterInput.dispatchEvent(new Event('input'));
 
     expect(document.querySelectorAll('tbody tr')).toHaveLength(1);
 
-    // Hide null values
     const checkbox = document.querySelector('input[type="checkbox"]') as HTMLInputElement;
     checkbox.checked = false;
     checkbox.dispatchEvent(new Event('change'));
@@ -269,9 +256,6 @@ describe('inspect-record — UI activation & inspection', () => {
   });
 
   it('accounts for every field it is not showing, by reason', async () => {
-    // Both the filter and the null toggle remove rows silently. With 200+ fields
-    // on a real object, "Fields: 1 of 3" plus the reason is the difference
-    // between a filtered view and one that looks empty because the record is.
     setSalesforceUrl('https://x.lightning.force.com/lightning/r/Account/001800000000001AAA/view');
 
     const apiGetMock = vi.fn(async (path: string) => {
@@ -305,11 +289,9 @@ describe('inspect-record — UI activation & inspection', () => {
         .map((s) => s.textContent)
         .join(' | ');
 
-    // Nothing hidden: the total alone, no "of".
     expect(status()).toContain('Fields: 3');
     expect(status()).not.toContain('Hidden');
 
-    // Nulls hidden — counted as null, not as filtered.
     const checkbox = document.querySelector('input[type="checkbox"]') as HTMLInputElement;
     checkbox.checked = false;
     checkbox.dispatchEvent(new Event('change'));
@@ -317,7 +299,6 @@ describe('inspect-record — UI activation & inspection', () => {
     expect(status()).toContain('1 null');
     expect(status()).not.toContain('filtered');
 
-    // Filter on top of that — the two reasons stay separate, and they add up.
     const filterInput = document.querySelector('input[placeholder="Filter fields by label, API name, or value..."]') as HTMLInputElement;
     filterInput.value = 'Record ID';
     filterInput.dispatchEvent(new Event('input'));
@@ -349,11 +330,8 @@ describe('inspect-record — UI activation & inspection', () => {
     await new Promise((r) => setTimeout(r, 0));
     await new Promise((r) => setTimeout(r, 0));
 
-    // Rendered by the shared shell, so it reads identically as a modal on a
-    // Salesforce page and as a Workspace tab.
     const sub = document.querySelector('.sfdt-panel-sub') as HTMLElement;
     expect(sub.textContent).toBe('Account · 001800000000001AAA');
-    // The view toggle sits in the header, and only once a record is loaded.
     const segment = document.querySelector('.sfdt-panel-head .sfdt-segment') as HTMLElement;
     expect(segment.style.display).not.toBe('none');
   });
@@ -394,20 +372,15 @@ describe('inspect-record — UI activation & inspection', () => {
     await new Promise((r) => setTimeout(r, 0));
     await new Promise((r) => setTimeout(r, 0));
 
-    // Click the VALUE cell's span to start editing. Column-qualified on
-    // purpose: the label and type cells now carry spans of their own, so a bare
-    // `td span` picks the label and silently tests nothing.
     const valSpan = document.querySelector('tbody tr td:nth-child(4) span') as HTMLSpanElement;
     valSpan.click();
 
     const input = document.querySelector('tbody tr td input[type="text"]') as HTMLInputElement;
     expect(input.style.display).not.toBe('none');
 
-    // Change value and blur to finish editing
     input.value = 'New Corp Name';
     input.dispatchEvent(new Event('blur'));
 
-    // Re-render and check dirty state
     const saveBar = Array.from(document.querySelectorAll('div')).find(div => div.textContent?.includes('Save Changes'));
     expect(saveBar?.style.display).toBe('flex');
 
@@ -424,8 +397,6 @@ describe('inspect-record — UI activation & inspection', () => {
   });
 
   it('openFor loads a specific record Id (the context-menu path), ignoring the page URL', async () => {
-    // Page is a plain Setup page — the context menu passes an explicit Id from a
-    // right-clicked link, so openFor must load THAT record, not the page URL.
     setSalesforceUrl('https://x.lightning.force.com/lightning/setup/SetupOneHome/home');
 
     const globalMock = vi.fn().mockResolvedValue({
@@ -475,7 +446,6 @@ describe('inspect-record — UI activation & inspection', () => {
 
     const overlay = document.querySelector('.sfdt-view-overlay');
     expect(overlay).not.toBeNull();
-    // No record was auto-loaded, so the global describe / record fetch never ran.
     expect(api.apiGet).not.toHaveBeenCalled();
     const idInput = document.querySelector<HTMLInputElement>(
       'input[placeholder^="Paste Salesforce Record ID"]',

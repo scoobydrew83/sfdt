@@ -1,6 +1,3 @@
-// Coverage is intentionally narrow — only the Zod types feature settings
-// actually use today. Unsupported types throw so new shapes surface loudly.
-
 import { z, type ZodTypeAny } from 'zod';
 
 export interface Field<T> {
@@ -10,8 +7,6 @@ export interface Field<T> {
 
 export function buildField<T>(schema: ZodTypeAny, initial: T): Field<T> {
   if (schema instanceof z.ZodOptional || schema instanceof z.ZodDefault) {
-    // unwrap() is typed against zod's core $ZodType; buildField wants the
-    // classic ZodType surface the instanceof checks below rely on.
     return buildField(schema.unwrap() as ZodTypeAny, initial);
   }
   if (schema instanceof z.ZodBoolean) {
@@ -28,7 +23,6 @@ export function buildField<T>(schema: ZodTypeAny, initial: T): Field<T> {
     const looksHex =
       typeof initial === 'string' && initial.length === 7 && initial.startsWith('#');
     input.type = looksHex ? 'color' : 'text';
-    // A colour swatch is a UA-drawn widget; '.sfdt-field' would box it oddly.
     if (!looksHex) input.className = 'sfdt-field';
     input.value = typeof initial === 'string' ? initial : '';
     return {

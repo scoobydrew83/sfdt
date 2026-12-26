@@ -1,30 +1,3 @@
-// Field Impact Analysis (P4-4) — "What writes this field?".
-//
-// Launched from the Schema Browser's per-field actions and from the Show API
-// Names panel (the two surfaces where a user already has a field in front of
-// them); also usable standalone from the Workspace / ⚡ menu.
-//
-// Data sources, and why each lands where it does on the confirmed/inferred split
-// (`lib/field-impact.ts` documents the vocabulary — it is the dependency
-// `--gaps` convention):
-//
-//   Flows                  MetadataComponentDependency narrows the candidate set
-//                          (which flows so much as MENTION the field), then
-//                          @sfdt/flow-core's extractFieldWrites decides which of
-//                          them actually WRITE it. A parsed write is confirmed.
-//                          A candidate we could not analyse stays inferred.
-//   Workflow field updates Tooling WorkflowFieldUpdate.Metadata names the target
-//                          field outright → confirmed. Neither the object nor the
-//                          field can be filtered on in the query (see
-//                          workflowFieldUpdateListQuery), so this is an org-wide
-//                          list plus bounded per-row reads, matched client-side.
-//   Apex                   Tooling SOSL text search over class/trigger source.
-//                          A text hit is not a write → always inferred.
-//
-// Every org call goes through the worker-proxied API client (`sfApiFetch`); the
-// SID never reaches this module. Flow parsing is delegated to flow-core — there
-// is deliberately no second Flow parser in the extension.
-
 import { CONTEXTS, extractRecordContext } from '../lib/context-detector.js';
 import type { Feature } from '../lib/feature-registry.js';
 import { getSalesforceApi, type SalesforceApiClient } from '../lib/salesforce-api.js';
@@ -50,16 +23,6 @@ export type FieldImpactFeature = Feature & {
   openFor: (objectApiName: string, fieldApiName: string) => Promise<void>;
 };
 
-// --------------------------------------------------------------------------
-// Pure query builders (exported for tests — no DOM, no network)
-// --------------------------------------------------------------------------
-//
-// The pure query builders and the scan caps moved to `@sfdt/flow-core`
-// (`lib/field-impact.ts` re-exports them). They are re-exported here too,
-// because this module's public surface is what `test/field-impact.test.ts` and
-// the two entry-point features import — and because a builder that lived here
-// while the CLI used its own copy is exactly how the two surfaces would drift
-// to different scan depths.
 export {
   FLOW_CANDIDATE_CAP,
   FLOW_ANALYSE_CAP,
@@ -76,10 +39,6 @@ export {
   objectFromFullName,
   apexSearchSosl,
 } from '../lib/field-impact.js';
-
-// --------------------------------------------------------------------------
-// Feature
-// --------------------------------------------------------------------------
 
 export function createFieldImpactFeature(options: FieldImpactOptions = {}): FieldImpactFeature {
   const doc = options.doc ?? document;
@@ -105,22 +64,13 @@ export function createFieldImpactFeature(options: FieldImpactOptions = {}): Fiel
   }
 
   function close(): void {
-    teardown(); // before view.close(), while `view` still owns the trap listener
-    view?.close(); // re-enters via onClose; restoreFocus() tolerates that
+    teardown();
+    view?.close();
     view = null;
     restoreFocus();
   }
 
-  // ---- org fetching -------------------------------------------------------
-  //
-  // The scan moved to `@sfdt/flow-core` (`analyzeFieldImpact`). What stayed here
-  // is the transport: this feature supplies the worker-proxied Tooling client,
-  // the CLI supplies `sf data query --use-tooling-api`, and both get the same
-  // rows and — the part that matters — the same scope notes.
-  //
-  // Both methods let a refusal THROW. Resolving empty instead would tell the
-  // shared scan "your org has none of these", turning a permissions failure into
-  // a clean bill of health.
+  // GUARD(test: extension/test/field-impact.test.ts::surfaces a degraded Apex search as a scope note, not as a result): the reason why nothing was found would be lost
   const queries: FieldImpactQueries = {
     toolingQuery: (soql) => api.toolingQuery(soql),
     toolingSearch: async (sosl) => {
@@ -132,15 +82,12 @@ export function createFieldImpactFeature(options: FieldImpactOptions = {}): Fiel
   };
 
 
-  // ---- rendering ----------------------------------------------------------
-
   const CELL = 'padding: 6px 8px; vertical-align: top; font-size: 12px;';
 
   function statusBadge(status: FieldImpactRow['status']): HTMLElement {
     const badge = doc.createElement('span');
     const confirmed = status === 'confirmed';
     badge.textContent = confirmed ? 'confirmed' : 'inferred';
-    // The status is also the text, never colour alone (CONVENTIONS item 11).
     badge.style.cssText =
       'display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 11px; font-weight: 600; white-space: nowrap;' +
       (confirmed
@@ -225,9 +172,7 @@ export function createFieldImpactFeature(options: FieldImpactOptions = {}): Fiel
 
     const thead = doc.createElement('thead');
     const headRow = doc.createElement('tr');
-    // The last column holds the Open link and shows no visible heading. An empty
-    // `scope="col"` header is an UNNAMED column header, so it carries an
-    // accessible name instead (CONVENTIONS item 10).
+    // GUARD(test: extension/test/field-impact.test.ts::names every column header, including the actions column with no visible text): the last column would have no name for screen readers
     const columns: ReadonlyArray<readonly [text: string, accessibleName: string]> = [
       ['Status', 'Status'],
       ['Type', 'Type'],
@@ -304,8 +249,6 @@ export function createFieldImpactFeature(options: FieldImpactOptions = {}): Fiel
 
     const body = doc.createElement('div');
     body.className = 'sfdt-view-body';
-    // The object/field inputs and Analyze are this view's controls — pinned, so
-    // they stay reachable while a long impact report scrolls under them.
     const form = toolbar(doc);
     form.classList.add('sfdt-wrap', 'sfdt-bottom');
     const makeInput = (id: string, label: string, placeholder: string): HTMLInputElement => {
@@ -378,14 +321,7 @@ export function createFieldImpactFeature(options: FieldImpactOptions = {}): Fiel
           field: field.trim(),
           origin: win.location.origin,
         });
-        // A bare "nothing found" is the most dangerous sentence this panel can
-        // produce, and it is the ONLY one announced: the summary is the
-        // `role="status"` live region, while every caveat sits in the
-        // `role="note"` panel OUTSIDE it. So when the scan was bounded — a
-        // strict broad scan, a refused query, a construct class the parser does
-        // not model — the negative result must carry its qualifier with it,
-        // rather than leaving it to a panel a screen-reader user is never told
-        // about.
+        // GUARD(test: extension/test/field-impact.test.ts::HEDGES the announced summary rather than stating a flat negative): an incomplete scan would read as proof of no writers
         if (vm.counts.total === 0) {
           status.textContent =
             vm.notes.length > 0
@@ -424,18 +360,6 @@ export function createFieldImpactFeature(options: FieldImpactOptions = {}): Fiel
       });
     }
 
-    // --- A11y (CONVENTIONS items 1, 3, 4, 8): Esc closes in the capture phase
-    // and the listener is removed on close; focus is trapped in modal mode only
-    // (a Workspace tab pane is a persistent surface) and restored on close. ---
-    // Esc and the focus trap are NOT wired here. ui/present-view.ts owns both,
-    // and it checks that this overlay is the topmost one before acting. The
-    // capture-phase document listener that used to live here skipped that check,
-    // so an Escape meant for a dialog opened ON TOP of this view closed this one
-    // too — third instance of that bug in this codebase.
-
-    // Pre-fill whatever the caller knew. Both known (Schema Browser / Show API
-    // Names) → analyse immediately; object only (record page) → land the user on
-    // the field box so one keystroke path completes the task.
     if (preset?.object) objectInput.value = preset.object;
     if (preset?.field) fieldInput.value = preset.field;
     if (preset?.object && preset.field) {
@@ -469,8 +393,6 @@ export function createFieldImpactFeature(options: FieldImpactOptions = {}): Fiel
     },
 
     async onActivate() {
-      // On a record page the object is known from the URL; the user names the
-      // field. Elsewhere (Workspace, Setup) both boxes start empty.
       const ctx = extractRecordContext(win.location.href);
       open(ctx?.sobjectName ? { object: ctx.sobjectName } : undefined);
     },

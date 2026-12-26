@@ -1,17 +1,3 @@
-// Theme resolution + application (P0-2 dark mode).
-//
-// The user's choice is a single global preference (`settings.theme`:
-// 'light' | 'dark' | 'auto', default 'auto') — NOT a kill-switchable content
-// feature, so it lives on the top-level Settings shape alongside `telemetry`
-// and `bridge`, not in the feature registry. `auto` follows the OS via
-// `prefers-color-scheme`, live; a manual 'light'/'dark' wins over the OS.
-//
-// Rendering is CSS-token-driven (see lib/tokens.ts): applyTheme() writes the
-// RESOLVED light|dark value to `data-sfdt-theme` on the document root, which
-// selects the matching `:root[data-sfdt-theme=…]` block. The token stylesheet's
-// `@media (prefers-color-scheme: dark)` block only covers the flash before this
-// runs. Every surface calls watchTheme() on boot.
-
 import { THEME_ATTR } from './tokens.js';
 import { loadSettings, onSettingsChange } from './settings.js';
 

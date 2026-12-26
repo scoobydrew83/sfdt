@@ -7,10 +7,6 @@ vi.mock('../../src/lib/org-rest.js', () => ({
 }));
 vi.mock('../../src/lib/org-session.js', () => ({ getOrgSession: vi.fn() }));
 
-// The Bayeux client is flow-core's and is driven here through a fake so the
-// runner's bounding logic can be tested without a socket. The protocol itself
-// is exercised by extension/test/sf-stream-worker.test.ts against a mocked
-// fetch — the same implementation, from its new home.
 const clients = [];
 vi.mock('@sfdt/flow-core', async (importOriginal) => {
   const actual = await importOriginal();
@@ -72,16 +68,12 @@ describe('listEventChannels', () => {
     const { channels } = await listEventChannels('dev');
     const byName = Object.fromEntries(channels.map((c) => [c.name, c.path]));
 
-    // Getting these backwards does not error — the handshake succeeds and the
-    // subscription silently receives nothing, the worst failure for a tail.
     expect(byName.Order_Placed__e).toBe('/event/Order_Placed__e');
     expect(byName.AccountChangeEvent).toBe('/data/AccountChangeEvent');
     expect(byName.ChangeEvents).toBe('/data/ChangeEvents');
   });
 
   it('always offers the catch-all ChangeEvents channel', async () => {
-    // It is not a row in PlatformEventChannelMember, so querying for it would
-    // never find it.
     const { channels } = await listEventChannels('dev');
     expect(channels.some((c) => c.name === 'ChangeEvents')).toBe(true);
   });
@@ -95,26 +87,17 @@ describe('listEventChannels', () => {
     const { channels, notes } = await listEventChannels('dev');
     expect(notes.some((n) => n.includes('INSUFFICIENT_ACCESS'))).toBe(true);
     expect(notes.some((n) => n.includes('not a finding that your org has none'))).toBe(true);
-    // The other kinds still produced their answers.
     expect(channels.some((c) => c.name === 'ChangeEvents')).toBe(true);
   });
 });
 
 describe('publishEvent', () => {
   it('refuses a name that is not a platform event, before any call', async () => {
-    // The org's own error for this is unhelpful, and CDC events cannot be
-    // published at all.
     await expect(publishEvent(config, 'dev', 'AccountChangeEvent', { A: '1' }))
       .rejects.toThrow(/end in `__e`/);
     expect(orgRest).not.toHaveBeenCalled();
   });
 
-  // The `__e` check is a *suffix* test — it constrains nothing about the rest of
-  // the string, and its own comment calls it a usability check. On the MCP
-  // surface `event` is model-supplied, so these reached a REST path unvalidated
-  // and unencoded: the query-string form performs an arbitrary authenticated
-  // record insert behind a prompt the human approves as "publish a platform
-  // event", and the `../tooling/` form reaches the Tooling API. (issue #21, H5)
   it.each([
     ['query string smuggles a different sObject', 'PermissionSetAssignment?x=__e'],
     ['traversal reaches the Tooling API',          '../tooling/sobjects/ApexClass?x=__e'],
@@ -169,7 +152,6 @@ describe('matchesExpectation', () => {
   });
 
   it('walks a dotted path into a nested payload', () => {
-    // CDC puts everything useful in ChangeEventHeader.
     const payload = { payload: { ChangeEventHeader: { changeType: 'CREATE' } } };
     expect(matchesExpectation(payload, { 'payload.ChangeEventHeader.changeType': 'CREATE' })).toBe(true);
     expect(matchesExpectation(payload, { 'payload.ChangeEventHeader.changeType': 'UPDATE' })).toBe(false);
@@ -229,8 +211,19 @@ describe('tailEvents', () => {
 
     expect(result.events).toHaveLength(2);
     expect(result.outcome).toBe('max');
-    // Never leave the org holding a subscription for a finished command.
     expect(client.stopped).toBe(true);
+  });
+
+  it('returns only after the org has been told to unsubscribe', async () => {
+    let unsubscribed = false;
+    await tailWith({ max: 1 }, (c) => {
+      c.stop = async () => {
+        await new Promise((r) => setTimeout(r, 20));
+        unsubscribed = true;
+      };
+      c.emit({ n: 1 });
+    });
+    expect(unsubscribed).toBe(true);
   });
 
   it('stops on the first event matching an expectation', async () => {
@@ -245,8 +238,6 @@ describe('tailEvents', () => {
   });
 
   it('reports matched:false when the expectation never arrives', async () => {
-    // This is the CI assertion's whole purpose — not seeing the event IS the
-    // failure it exists to detect.
     const { result } = await tailWith({ timeoutMs: 40, expect: { Status__c: 'OK' } }, (c) => {
       c.emit({ Status__c: 'PENDING' });
     });
@@ -256,8 +247,6 @@ describe('tailEvents', () => {
   });
 
   it('ends early on a connection error rather than waiting out the timeout', async () => {
-    // A failed handshake never delivers an event, so waiting is just a slower
-    // way to report the same thing.
     const { result, client } = await tailWith({ timeoutMs: 30_000 }, (c) =>
       c.status('Connection failed: 401', true));
 

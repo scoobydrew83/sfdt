@@ -74,7 +74,6 @@ describe('buildScriptEnv integration', () => {
   });
 
   it('maps SFDT_FEATURE_ADVANCED_DEPLOY via camelCase → UPPER_SNAKE conversion', () => {
-    // advancedDeploy → insert _ before each uppercase letter → advanced_Deploy → toUpperCase → ADVANCED_DEPLOY
     expect(env.SFDT_FEATURE_ADVANCED_DEPLOY).toBe('true');
   });
 

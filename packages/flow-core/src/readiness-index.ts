@@ -1,19 +1,4 @@
-// AI-Readiness Index — evidence grouping.
-//
-// Maps the org-health checks every surface already runs (CLI `sfdt audit` /
-// `sfdt monitor` snapshots, and the Chrome extension's in-browser checks) onto
-// the eight dimensions of the AI-Readiness Index, so an architect assessing an
-// org sees the evidence for each dimension in one place.
-//
-// DELIBERATELY NO SCORE. The Index is scored by a person, on judgment; this
-// module only gathers and groups evidence. A per-dimension status here is the
-// worst status of the checks under it — a pointer to where to look, not a
-// rating. Do not add a numeric score without revisiting that decision: an
-// automated score turns this into a free scanner competing on feature count,
-// which is the thing the evidence pack exists to avoid.
-//
-// Pure: no I/O, no DOM. Shared by the CLI (`sfdt audit --index`) and the Chrome
-// Org Health panel so both group the same checks the same way.
+// GUARD(test: packages/flow-core/test/readiness-index.test.ts::carries no numeric score anywhere): a person scores the index, so no score belongs here
 
 import type { Band } from './org-health-checks.js';
 import { describeFinding } from './health-findings.js';
@@ -129,6 +114,7 @@ export const READINESS_INDEX_DIMENSIONS: readonly IndexDimension[] = [
       { source: 'live', id: 'apex-coverage' },
       { source: 'monitor', id: 'deploy-history' },
       { source: 'monitor', id: 'errors' },
+      { source: 'monitor', id: 'apex-compile' },
     ],
     manualNote:
       'Per-class coverage: `sfdt coverage`. Rollback strategy and sandbox discipline are process questions — ask how the last bad deploy was reversed.',
@@ -150,6 +136,7 @@ export const READINESS_INDEX_DIMENSIONS: readonly IndexDimension[] = [
 export const READINESS_INDEX_CONTEXT_CHECKS: readonly { source: IndexSource; id: string }[] = [
   { source: 'monitor', id: 'org-info' },
   { source: 'monitor', id: 'backup' },
+  { source: 'monitor', id: 'record-counts' },
 ];
 
 /** A check as any surface produces it. Live checks carry a Band status. */
@@ -308,7 +295,7 @@ function selectSnapshots(input: {
       drop(source, `The ${source} snapshot${s.org ? ` (${s.org})` : ''} has no org ID, so it can't be matched to this browser. Re-run \`sfdt ${source}\` with a current sfdt.`);
     }
   }
-  // No IDs anywhere: the aliases are the only evidence the two runs agree.
+  // GUARD(test: packages/flow-core/test/readiness-index.test.ts::with no org IDs, rejects a monitor snapshot whose alias differs from the audit): without org ids the aliases are the only evidence
   if (!ref && snaps.audit?.org && snaps.monitor?.org && snaps.audit.org !== snaps.monitor.org) {
     drop('monitor', `The monitor snapshot is for "${snaps.monitor.org}" but the audit snapshot is for "${snaps.audit.org}".`);
   }
@@ -349,7 +336,7 @@ export function buildIndexEvidence(input: {
     for (const ref of dim.checks) {
       const k = key(ref.source, ref.id);
       claimed.add(k);
-      // The deeper CLI check wins: skip a live check when its CLI twin ran.
+      // GUARD(test: packages/flow-core/test/readiness-index.test.ts::prefers the CLI check over its live twin when both ran): the CLI check looks deeper than the live one
       if (ref.supersededBy && byKey.has(key(ref.supersededBy.source, ref.supersededBy.id))) continue;
       const ev = byKey.get(k);
       if (ev) checks.push(ev);

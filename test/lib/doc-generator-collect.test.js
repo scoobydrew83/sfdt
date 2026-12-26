@@ -29,7 +29,6 @@ import {
 
 const BASE = '/project/force-app/main/default';
 
-// Virtual filesystem: pattern -> absolute paths, and path -> content.
 const GLOBS = {
   'objects/*/fields/*.field-meta.xml': [
     `${BASE}/objects/Invoice__c/fields/Amount__c.field-meta.xml`,
@@ -82,7 +81,6 @@ describe('collectProjectMetadata', () => {
 
     expect(meta.sourcePath).toBe('force-app/main/default');
 
-    // Objects: Empty__c (no fields) sorts before Invoice__c.
     expect(meta.objects.map((o) => o.name)).toEqual(['Empty__c', 'Invoice__c']);
     const invoice = meta.objects.find((o) => o.name === 'Invoice__c');
     expect(invoice.label).toBe('Invoice');
@@ -92,7 +90,6 @@ describe('collectProjectMetadata', () => {
     expect(empty.fields).toHaveLength(0);
     expect(empty.label).toBe('Empty');
 
-    // Apex: parses meta version, leading doc comment, isTest flag, methods.
     expect(meta.apex.map((c) => c.name)).toEqual(['FooController', 'FooTest']);
     const foo = meta.apex[0];
     expect(foo.apiVersion).toBe('59.0');
@@ -101,11 +98,9 @@ describe('collectProjectMetadata', () => {
     expect(foo.methods).toContain('getList');
     expect(meta.apex[1].isTest).toBe(true);
 
-    // Flows.
     expect(meta.flows).toHaveLength(1);
     expect(meta.flows[0]).toMatchObject({ name: 'My_Flow', label: 'My Flow', status: 'Active' });
 
-    // LWC: meta + js parsed.
     expect(meta.lwc).toHaveLength(1);
     expect(meta.lwc[0]).toMatchObject({ name: 'myCmp', label: 'My Cmp', isExposed: true });
     expect(meta.lwc[0].apexImports).toEqual(['FooController.getList']);
@@ -115,7 +110,6 @@ describe('collectProjectMetadata', () => {
   it('tolerates unreadable files by treating them as empty', async () => {
     fs.readFile.mockRejectedValue(new Error('EACCES'));
     const meta = await collectProjectMetadata(config);
-    // Fields still register (keyed off filename); parse just yields fallbacks.
     const invoice = meta.objects.find((o) => o.name === 'Invoice__c');
     expect(invoice.fields.map((f) => f.name).sort()).toEqual(['Account__c', 'Amount__c']);
     expect(invoice.fields[0].type).toBe('Unknown');
@@ -144,7 +138,6 @@ describe('generateDocs', () => {
     expect(res.files).toEqual(expect.arrayContaining([expect.stringMatching(/apex[\\/]FooController\.md$/)]));
     expect(res.files).toEqual(expect.arrayContaining([expect.stringMatching(/lwc[\\/]myCmp\.md$/)]));
 
-    // Every write ensures its dir and appends a trailing newline.
     const indexCall = fs.writeFile.mock.calls.find(([p]) => p.endsWith('index.md'));
     expect(indexCall[1].endsWith('\n')).toBe(true);
   });
@@ -196,6 +189,21 @@ describe('generateDocs role guides', () => {
     ).rejects.toThrow('AI is not available');
   });
 
+  it('runs at most three AI calls for the guides at a time', async () => {
+    isAiAvailable.mockResolvedValue(true);
+    let running = 0;
+    let most = 0;
+    runAiPrompt.mockImplementation(async () => {
+      most = Math.max(most, ++running);
+      await new Promise((r) => setTimeout(r, 5));
+      running--;
+      return { stdout: '# Guide body' };
+    });
+    const res = await generateDocs({ ...config, features: { ai: true } }, { roles: ['Developer'] });
+    expect(res.guides.written).toBe(6);
+    expect(most).toBe(3);
+  });
+
   it('generates per-component role guides and reports progress', async () => {
     isAiAvailable.mockResolvedValue(true);
     runAiPrompt.mockResolvedValue({ stdout: '# Guide body' });
@@ -207,7 +215,6 @@ describe('generateDocs role guides', () => {
     );
 
     expect(res.guides.roles).toEqual(['developer']);
-    // 4 components (2 objects + 2 apex + 1 flow + 1 lwc) -> actually 6 components x 1 role.
     expect(res.guides.written).toBe(6);
     expect(res.guides.skipped).toHaveLength(0);
     expect(res.guides.files.some((f) => /guides[\\/]apex[\\/]FooController[\\/]developer\.md$/.test(f))).toBe(true);

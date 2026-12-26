@@ -1,8 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { Command } from 'commander';
 
-// The checks themselves are tested in test/lib/ci-doctor.test.js; here only the
-// command's exit code and output are under test, so the runner is stubbed.
 vi.mock('../../src/lib/ci-doctor.js', () => ({
   runCiDoctor: vi.fn(),
   formatCiDoctorReport: vi.fn(() => 'report'),

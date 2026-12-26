@@ -16,7 +16,6 @@ export async function persistLastOrg(host: string): Promise<void> {
   await storageSet(LAST_ORG_STORAGE_KEY, host);
 }
 
-// Ask the background service worker which orgs the user is logged in to.
 export async function listOrgs(): Promise<OrgEntry[]> {
   return new Promise((resolve) => {
     try {
@@ -46,8 +45,6 @@ export interface OrgSwitcherOptions {
 }
 
 function defaultSwitch(host: string): void {
-  // Reload the standalone tab targeting the new org. A full reload is the
-  // simplest correct reset — it discards every feature's cached session.
   const base =
     typeof chrome !== 'undefined' && chrome.runtime?.getURL
       ? chrome.runtime.getURL('app.html')
@@ -105,8 +102,6 @@ export function createOrgSwitcherFeature(options: OrgSwitcherOptions = {}): Feat
       return;
     }
     for (const org of orgs) {
-      // A list row, not chrome: '.sfdt-nav-item' is the shared full-width,
-      // left-aligned, hoverable row — the same one the popup and sidebar use.
       const item = doc.createElement('button');
       item.type = 'button';
       item.className = 'sfdt-nav-item';
@@ -132,7 +127,6 @@ export function createOrgSwitcherFeature(options: OrgSwitcherOptions = {}): Feat
     },
 
     async onActivate() {
-      // Workspace-only; the synthetic win reports a real Salesforce context.
       const ctx = detectContext({ location: { href: win.location.href } }, doc);
       if (ctx === CONTEXTS.NONE) {
         showToast('Open the Workspace to switch orgs.', { doc, kind: 'warning' });

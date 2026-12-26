@@ -8,24 +8,51 @@ import { fetchOrgInventory } from '../lib/org-inventory.js';
 import { initCache, getDelta, updateCache, getCacheStatus } from '../lib/pull-cache.js';
 import { parallelRetrieve } from '../lib/parallel-retrieve.js';
 import { buildSourceDirArgs } from '../lib/source-dirs.js';
-import { print } from '../lib/output.js';
+import { buildRetrieveArgs, runRetrieveJson } from '../lib/retrieve-runner.js';
+import { print, emitJson, emitJsonError } from '../lib/output.js';
 import { resolveExitCode } from '../lib/exit-codes.js';
 
 export function registerPullCommand(program) {
   program
     .command('pull')
-    .description('Pull metadata changes from the default org')
+    .description('Pull metadata changes from the default org, or named metadata from any org')
     .option('--dry-run', 'show what would be retrieved without retrieving')
     .option('--full', 'force full retrieve and rebuild cache')
     .option('--status', 'show cache status and exit')
+    .option('--org <alias>', 'With --metadata or --manifest: org to retrieve from (default: config.defaultOrg)')
+    .option('--metadata <Type[:Name]>', 'Repeatable. Retrieve exactly this metadata, without the cache', (value, previous) => [...(previous ?? []), value])
+    .option('--manifest <file>', 'Retrieve exactly the metadata of this package.xml, without the cache')
+    .option('--json', 'Emit structured JSON to stdout (with --metadata or --manifest)')
     .action(async (options) => {
       try {
+        if (options.json || options.org || options.metadata || options.manifest) {
+          await runNamedPull(options);
+          return;
+        }
         await runPull(options);
       } catch (err) {
+        if (options.json) {
+          emitJsonError(err, { data: err.data, exitCode: err.exitCode });
+          return;
+        }
         print.error(`Pull failed: ${err.message}`);
         process.exitCode = resolveExitCode(err);
       }
     });
+}
+
+/** `--metadata` / `--manifest`: one plain retrieve, which neither reads nor updates the cache. */
+async function runNamedPull(options) {
+  const mode = ['dryRun', 'full', 'status'].find((name) => options[name]);
+  if (mode) throw new Error(`--${mode === 'dryRun' ? 'dry-run' : mode} cannot be combined with --metadata, --manifest, --org or --json.`);
+  const config = await loadConfig();
+  const org = options.org ?? config.defaultOrg;
+  const selection = { metadata: options.metadata, manifest: options.manifest ? path.resolve(options.manifest) : undefined };
+  if (options.json) {
+    emitJson(await runRetrieveJson(selection, { org, projectRoot: config._projectRoot }));
+    return;
+  }
+  await execa('sf', buildRetrieveArgs(selection, org), { stdio: 'inherit', cwd: config._projectRoot });
 }
 
 async function runPull(options) {
@@ -98,7 +125,7 @@ async function runPull(options) {
       await smartPull(config, { projectRoot, cacheDir, orgAlias, full: true, dryRun: options.dryRun });
       break;
     case 'preview':
-      // `sf project retrieve preview` reads source tracking and takes no --source-dir.
+      // GUARD(test: test/commands/pull.test.js::U017: calls sf project retrieve preview with flags the installed CLI accepts): sf retrieve preview has no --source-dir
       await execa('sf', ['project', 'retrieve', 'preview', '--target-org', orgAlias], { stdio: 'inherit', cwd: projectRoot });
       break;
     case 'source-dirs':
@@ -153,6 +180,7 @@ async function smartPull(config, { projectRoot, cacheDir, orgAlias, full = false
 
     const progressSpinner = ora('Retrieving changes...').start();
     const result = await parallelRetrieve(delta, config, {
+      targetOrg: orgAlias,
       cwd: projectRoot,
       onProgress: ({ retrieved, total }) => { progressSpinner.text = `Retrieving... ${retrieved}/${total}`; },
     });
@@ -164,9 +192,8 @@ async function smartPull(config, { projectRoot, cacheDir, orgAlias, full = false
     }
 
     if (result.retrieved > 0) {
-      // Build an inventory containing only the components that were successfully retrieved
-      // so that a partial failure does not prevent caching the successful batches.
-      const successSet = new Set(result.successfulMembers); // "Type:Name" strings
+      // GUARD(test: test/commands/pull.test.js::U016: a delta pull upserts the retrieved rows and prunes only against the full): partial failure must cache only what was retrieved
+      const successSet = new Set(result.successfulMembers);
       const successInventory = new Map();
       for (const [type, members] of freshInventory) {
         const filtered = new Map();

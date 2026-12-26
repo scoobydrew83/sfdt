@@ -3,6 +3,7 @@ import { spawn, execFile, type ChildProcess } from 'node:child_process';
 import * as http from 'node:http';
 import { parseLaunchToken, dashboardPageUrl, themeQueryFromKind } from './lib/dashboard-url.js';
 import { findPortOwner, isRecognizedSfdtServer, killPid, type Exec } from './lib/port.js';
+import { planSpawn } from './lib/spawn-command.js';
 
 /** Shell-free command runner (no string interpolation) for the port helpers. */
 const exec: Exec = (cmd, args) =>
@@ -61,7 +62,6 @@ export class DashboardController {
       { enableScripts: true, retainContextWhenHidden: true },
     );
     this.panel.webview.html = iframeHtml(url);
-    // Reload the iframe with the new ?theme= when the editor theme changes.
     this.themeListener = vscode.window.onDidChangeActiveColorTheme(() => this.reloadForTheme());
     this.panel.onDidDispose(() => {
       this.panel = undefined;
@@ -86,13 +86,10 @@ export class DashboardController {
 
     if ((await this.spawnAndWait(port)) === 'ok') return;
 
-    // Our `sfdt ui` couldn't bind. Find who holds the port and, only if it's a
-    // stale sfdt/node GUI server we recognise, free it and retry once. A foreign
-    // process is never killed — we surface an actionable error instead.
+    // GUARD(test: vscode/test/dashboard.test.ts::frees the port from an old sfdt server, and never from another program): another program on the port must never be stopped
     const owner = await findPortOwner(port, exec, process.platform);
     if (owner && isRecognizedSfdtServer(owner.command)) {
       await killPid(owner.pid, exec, process.platform);
-      // Give the OS a moment to release the socket before re-binding.
       await new Promise((r) => setTimeout(r, 400));
       if ((await this.spawnAndWait(port)) === 'ok') return;
       throw new Error(
@@ -119,13 +116,20 @@ export class DashboardController {
    */
   private spawnAndWait(port: number, timeoutMs = 15000): Promise<'ok' | 'busy' | 'failed'> {
     return new Promise((resolve) => {
-      // --no-open: we render the GUI in the webview, not an external browser.
-      const child = spawn(this.cliPath(), ['ui', '--no-open'], {
-        cwd: this.cwd(),
-        env: { ...process.env },
-        shell: false,
-        detached: false,
-      });
+      let child: ChildProcess;
+      try {
+        const plan = planSpawn(this.cliPath(), ['ui', '--no-open']);
+        child = spawn(plan.command, plan.args, {
+          cwd: this.cwd(),
+          env: { ...process.env },
+          shell: false,
+          detached: false,
+          windowsVerbatimArguments: plan.windowsVerbatimArguments,
+        });
+      } catch {
+        resolve('failed');
+        return;
+      }
       this.server = child;
       this.launchToken = undefined;
       let stderr = '';

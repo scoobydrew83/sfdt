@@ -77,7 +77,7 @@ The dist-tag is removed and the versions deprecated automatically when the PR cl
 ### Extension and VS Code (push to `main`)
 
 - `extension/package.json#version` changed → `extension.yml` tags `ext-vX.Y.Z`, attaches the zip to a GitHub Release, and uploads to the Chrome Web Store with `--auto-publish` (`CWS_*` secrets in the `extension-release` environment; validate them anytime with the manual `cws-verify` dispatch job — it uploads a **draft** only).
-- `vscode/package.json#version` changed → `vscode-release.yml` runs `vsce publish` (+ `ovsx publish` when `OVSX_PAT` is set), tags `vscode-vX.Y.Z`, attaches the `.vsix`. Needs `VSCE_PAT`.
+- `vscode/package.json#version` changed → `vscode-release.yml` runs `vsce publish` and `ovsx publish` (Open VSX, where VS Code forks such as Cursor, Windsurf and Agentforce Vibes IDE install from), tags `vscode-vX.Y.Z`, attaches the `.vsix`. Needs both `VSCE_PAT` and `OVSX_PAT`: the job checks them before publishing anything and fails when either is missing.
 
 ### Manual npm publish — RECOVERY ONLY
 
@@ -193,7 +193,7 @@ All on the release ref, before the release PR merges:
 - [ ] `npm test` and `npm run lint` clean (root workspace covers CLI + flow-core + host; run `npm run test:all` when extension/vscode/plugin changed too).
 - [ ] `npm run generate:catalogs` regenerated **from the release ref, AFTER the version bump** and committed. `generated/catalog-version.json` and `generated/packages.json` embed the package versions — bumping `package.json` without regenerating makes `check:catalogs` drift and fails the release CI. Run it as the last step before committing. The `generated/` catalogs (Commander command tree, Chrome features, GUI pages, MCP tools, parity matrix) are what the docs site and skills consume — never quote a hand-counted command number anywhere.
 - [ ] `npm run check:all-contracts` clean — catalog drift + license-string + Node-version-claim + auth-docs consistency (also enforced in CI).
-- [ ] **API-version registry current** — when Salesforce has shipped a new GA release since the last sfdt release, curate it in `src/lib/data/api-version-registry.json` (facts only from the official release notes; empty change lists are fine, wrong facts are not). `test/lib/api-version-registry.test.js` fails automatically when the registry falls behind the GA version.
+- [ ] **API-version registry current** — when Salesforce has shipped a new GA release since the last sfdt release, curate it in `src/lib/data/api-version-registry.json` (facts only from the official release notes; empty change lists are fine, wrong facts are not). `test/lib/api-version-registry.test.js` fails automatically when the registry falls behind the GA version. Re-check every Beta, developer-preview and pilot label against the newest release notes too: update its `labelChecks` entry (`status`, `confirmed`, `against`, `checked`), then raise `labelsCheckedThrough` to `maxVersion`; the same test fails while a label has no check or `labelsCheckedThrough` lags.
 - [ ] `npm run build:gui`, `npm run build:ext`, `npm run build:plugin` succeed.
 - [ ] Version-bump commit includes a synced lockfile: `npm install --package-lock-only`, stage `package-lock.json` — or CI's `npm ci` fails on the release commit.
 - [ ] **`@sfdt/flow-core` bumped at its OWN semver level, not the CLI's.** flow-core has no standalone trigger (§1) — it rides the CLI's release commit — so a patch-level CLI release will silently republish it as a patch even when it gained public API. Diff `packages/flow-core/src/index.ts` against the last released tag: any **new export** is a MINOR bump for flow-core (independently of what the CLI is doing), a **changed or removed** export is MAJOR. Move every consumer range (root, `extension/`, `gui/`, `host/`, `vscode/`, `web/`, and any other workspace that declares it) to the new `^` range in the same commit. On 0.x a caret does not cross minors, so a missed consumer silently installs a stale registry copy. `npm run check:workspace-deps` (part of `check:all-contracts`) fails if any range differs from the root's.
@@ -277,7 +277,7 @@ so merging to `master` is deploying.
 
 - Bump `vscode/package.json#version` + `vscode/CHANGELOG.md` (+ README if features/settings changed — the Marketplace re-renders it on publish).
 - Verify locally: `npm run lint -w vscode && npm run test:vscode && npm run build:vscode && npm run package:vscode`.
-- On merge to `main`, `vscode-release.yml` publishes to the Marketplace and Open VSX. Workspace selection is by **path** (`-w vscode`), never package name — the manifest name is unscoped. `VSCE_PAT` missing → manual `.vsix` upload at the publisher portal.
+- On merge to `main`, `vscode-release.yml` publishes to the Marketplace and Open VSX. Workspace selection is by **path** (`-w vscode`), never package name — the manifest name is unscoped. `VSCE_PAT` or `OVSX_PAT` missing → the job fails before publishing anything; add the secret and re-run it (or, as a last resort, upload the `.vsix` by hand at the Marketplace publisher portal and with `npx ovsx publish <file>.vsix`).
 
 ### sf plugin (`@sfdt/plugin`)
 

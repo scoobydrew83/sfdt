@@ -17,12 +17,9 @@ import { glob } from 'glob';
 import { tag } from './doc-generator.js';
 import { query } from './org-query.js';
 import { detectOrgRelease } from './org-release.js';
+import { DEFAULT_API_VERSION_WARN_BEHIND } from './api-version-floor.js';
 
-// Meta-file glob → component type. `**/`-prefixed so both package-root dirs
-// (force-app, whose metadata sits under main/default/...) and direct source
-// paths work. Aura bundles carry apiVersion in several meta variants
-// (.cmp/.app/.evt/.intf/.tokens-meta.xml); entries without an <apiVersion>
-// node (e.g. .design-meta.xml) are dropped by the null filter.
+// GUARD(test: test/lib/api-versions.test.js::scans apex/trigger/flow/lwc/aura meta files across package-root and direct): package roots nest metadata under main/default
 const LOCAL_PATTERNS = [
   { type: 'ApexClass', pattern: '**/classes/*.cls-meta.xml', strip: /\.cls-meta\.xml$/ },
   { type: 'ApexTrigger', pattern: '**/triggers/*.trigger-meta.xml', strip: /\.trigger-meta\.xml$/ },
@@ -41,8 +38,7 @@ const LOCAL_PATTERNS = [
  */
 export async function scanLocalApiVersions(config) {
   const root = config._projectRoot;
-  // config.packageDirectories entries are sfdx-project.json objects
-  // ({ path, absolutePath, ... }), not strings — normalize both shapes.
+  // GUARD(test: test/lib/api-versions.test.js::scans apex/trigger/flow/lwc/aura meta files across package-root and direct): packageDirectories entries are objects, not strings
   const dirs = (config.packageDirectories?.length
     ? config.packageDirectories.map((d) => d?.absolutePath ?? d?.path ?? d)
     : [config.defaultSourcePath ?? 'force-app/main/default']
@@ -57,7 +53,8 @@ export async function scanLocalApiVersions(config) {
       for (const file of files.sort()) {
         const xml = await fs.readFile(file, 'utf8').catch(() => '');
         const v = tag(xml, 'apiVersion');
-        if (type === 'Aura' && v == null) continue; // non-versioned aura meta variant
+        // GUARD(test: test/lib/api-versions.test.js::scans apex/trigger/flow/lwc/aura meta files across package-root and direct): some Aura meta files have no version
+        if (type === 'Aura' && v == null) continue;
         components.push({
           type,
           name: path.basename(file).replace(strip, ''),
@@ -75,16 +72,18 @@ export async function scanLocalApiVersions(config) {
  * rows via the Tooling API. Each type degrades independently — a Flow query
  * failure still returns Apex results.
  *
- * @returns {Promise<{ ceiling: number|null, release: string|null, preview: boolean,
+ * `preview` is only true when the org is known to be a preview; this read
+ * does not know the org's kind, so an org ahead of the calendar has
+ * `aheadOfCalendar` set instead (U119).
+ *
+ * @returns {Promise<{ ceiling: number|null, release: string|null, preview: boolean, aheadOfCalendar: boolean,
  *   byType: Record<string, Array<{name, apiVersion}>>, degraded: string[] }>}
  */
 export async function fetchOrgApiVersions(orgAlias) {
   const rel = await detectOrgRelease(orgAlias).catch(() => null);
   const ceiling = rel?.apiVersion ? Number.parseInt(rel.apiVersion, 10) : null;
 
-  // Keys match scanLocalApiVersions' component types so local and org sides of
-  // the report line up. Name field differs per type: Name (Apex),
-  // Definition.DeveloperName (Flow), DeveloperName (LWC/Aura).
+  // GUARD(test: test/lib/api-versions.test.js::collects per-type rows and the ceiling): org and local rows must use the same type keys
   const queries = {
     ApexClass: `SELECT Name, ApiVersion FROM ApexClass WHERE NamespacePrefix = null ORDER BY ApiVersion`,
     ApexTrigger: `SELECT Name, ApiVersion FROM ApexTrigger WHERE NamespacePrefix = null ORDER BY ApiVersion`,
@@ -93,7 +92,7 @@ export async function fetchOrgApiVersions(orgAlias) {
     Aura: `SELECT DeveloperName, ApiVersion FROM AuraDefinitionBundle WHERE NamespacePrefix = null ORDER BY ApiVersion`,
   };
   const byType = {};
-  // Settled in declaration order (not completion order) so `degraded` is stable.
+  // GUARD(test: test/lib/api-versions.test.js::reports degraded types in declaration order, not completion order): completion order would make the degraded list unstable
   const settled = await Promise.all(
     Object.entries(queries).map(async ([type, soql]) => {
       try {
@@ -118,6 +117,7 @@ export async function fetchOrgApiVersions(orgAlias) {
     ceiling: Number.isFinite(ceiling) ? ceiling : null,
     release: rel?.release ?? null,
     preview: !!rel?.preview,
+    aheadOfCalendar: !!rel?.aheadOfCalendar,
     byType,
     degraded,
   };
@@ -143,7 +143,7 @@ function histogram(items) {
  * Pure report builder. `local` from scanLocalApiVersions, `org` from
  * fetchOrgApiVersions (or null for offline mode).
  */
-export function buildReport(local, org, { minApiVersion = 45, warnBehind = 0 } = {}) {
+export function buildReport(local, org, { minApiVersion = 45, warnBehind = DEFAULT_API_VERSION_WARN_BEHIND } = {}) {
   const minApi = Number.parseInt(minApiVersion, 10);
   const behind = Number.parseInt(warnBehind, 10) || 0;
   const ceiling = org?.ceiling ?? null;
@@ -182,6 +182,7 @@ export function buildReport(local, org, { minApiVersion = 45, warnBehind = 0 } =
       ceiling,
       release: org.release,
       preview: org.preview,
+      aheadOfCalendar: !!org.aheadOfCalendar,
       degraded: org.degraded,
       byType: Object.fromEntries(
         Object.entries(org.byType).map(([t, items]) => [t, { count: items.length, histogram: histogram(items) }]),

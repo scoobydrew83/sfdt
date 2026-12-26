@@ -79,7 +79,8 @@ const PROJECT_FILE = 'sfdx-project.json';
 export function daysUntil(date, now = new Date()) {
   if (!date) return null;
   const days = Math.ceil((Date.parse(`${date}T00:00:00Z`) - now.getTime()) / DAY_MS);
-  return days === 0 ? 0 : days; // no -0
+  // GUARD(test: test/lib/retirement-radar.test.js::G01: counts whole days left, zero or less once in effect, null without a date): negative zero is no useful day count
+  return days === 0 ? 0 : days;
 }
 
 function entryState(daysLeft) {
@@ -87,10 +88,7 @@ function entryState(daysLeft) {
   return daysLeft <= 0 ? 'in-effect' : 'upcoming';
 }
 
-// The file is checked through the handle it is read from, so it cannot be swapped between the
-// check and the read. O_NOFOLLOW refuses a symlink at open, and O_NONBLOCK keeps a FIFO from
-// blocking the open until it is skipped as not a file. Windows has no O_NOFOLLOW: there the
-// path is checked after the open and must still name the same regular file.
+// GUARD(test: test/lib/retirement-radar.test.js::CodeQL #146: a symlinked CI file is not followed, a regular one is read): a symlink must not be followed, and a FIFO would block
 async function readSmallFile(abs) {
   let fh;
   try {
@@ -120,7 +118,6 @@ async function listCiFiles(root) {
         .map((d) => d.name)
         .sort();
     } catch {
-      // No such directory.
     }
     for (const name of names) out.push(`${dir}/${name}`);
   }
@@ -169,10 +166,8 @@ export async function scanRepository(root, registry = loadRetirementRegistry()) 
     try {
       raw = JSON.parse(projectText)?.sourceApiVersion ?? null;
     } catch {
-      // Not valid JSON: nothing to read.
     }
-    // Only the parsed number is ever printed: the raw value is the file's
-    // text and can carry anything (escape sequences, newlines, secrets).
+    // GUARD(test: test/lib/retirement-radar.test.js::G01: prints the parsed sourceApiVersion number, never the raw string): the raw value is text of the file and can hold anything
     const v = Number.parseFloat(raw);
     const shown = Number.isInteger(v) ? v.toFixed(1) : String(v);
     for (const rule of rules) {

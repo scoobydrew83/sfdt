@@ -1,13 +1,13 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { createBridgeClient, getBridgeData, type BridgeFailureEvent } from '../lib/sfdt-bridge.js';
+import { SettingsSchema } from '../lib/settings.js';
 import { PROTOCOL_VERSION } from '@sfdt/flow-core/bridge-contract';
+import { emulateBridges } from './bridge-emulator.js';
 
-// A server on the same major but a different minor — what the negotiation
-// warn-level case needs. Derived from the client's own version so a protocol
-// bump does not silently turn this suite's "mismatch" into a match (which is
-// exactly what happened when 1.3 → 1.4 landed with these values hard-coded).
 const [MAJOR, MINOR] = PROTOCOL_VERSION.split('.');
 const OTHER_MINOR_VERSION = `${MAJOR}.${Number(MINOR) + 1}`;
+
+const ORG_ID = '00D000000000001AAA';
 
 /**
  * Build a sendMessage stub that returns the given bridgePing response shape.
@@ -72,7 +72,6 @@ describe('createBridgeClient.getServerInfo', () => {
       preferredTransport: 'localhost',
       sendMessageImpl: fakeSendMessage({
         ok: true,
-        // data field intentionally missing
       }),
     });
     expect(await client.getServerInfo()).toBeNull();
@@ -92,7 +91,7 @@ describe('createBridgeClient.getServerInfo', () => {
       }),
     );
     const client = createBridgeClient({
-      token: '', // explicitly empty — pre-pairing scenario
+      token: '',
       preferredTransport: 'localhost',
       sendMessageImpl: sendSpy,
     });
@@ -104,7 +103,6 @@ describe('createBridgeClient.getServerInfo', () => {
       transport: 'localhost',
       disabledFeatures: ['canvas-search'],
     });
-    // Confirm the message routed through the bridgePing action (not POST exchange)
     expect(sendSpy).toHaveBeenCalledOnce();
     expect(sendSpy).toHaveBeenCalledWith(expect.objectContaining({ action: 'bridgePing' }));
   });
@@ -150,7 +148,6 @@ describe('createBridgeClient — protocol negotiation', () => {
     const info = await client.getServerInfo();
     expect(info?.negotiation.ok).toBe(false);
 
-    // A non-ping/version send is refused locally without hitting the network.
     const res = await client.send({ requestId: 'r1', kind: 'quality', flowXml: '{}' });
     expect(res.ok).toBe(false);
     if (!res.ok) {
@@ -188,7 +185,6 @@ describe('createBridgeClient — protocol negotiation', () => {
     await client.getServerInfo();
     expect(client.getNegotiation()?.ok).toBe(false);
 
-    // version still goes out — diagnostics must keep working
     const res = await client.send({ requestId: 'r2', kind: 'version' });
     expect(res.ok).toBe(true);
     expect(fetchSpy).toHaveBeenCalledOnce();
@@ -204,7 +200,6 @@ describe('createBridgeClient — protocol negotiation', () => {
           pong: true,
           serverVersion: '0.7.0',
           transport: 'localhost',
-          // protocolVersion intentionally absent
         },
       }),
     });
@@ -247,8 +242,6 @@ describe('createBridgeClient — retries and per-call timeout', () => {
   });
 
   it('retries the read-only manifest kinds once after a transport failure', async () => {
-    // manifest.discover and manifest.render are read-only/pure per the bridge
-    // contract, so they belong to the idempotent (retry-once) set.
     for (const kind of ['manifest.discover', 'manifest.render'] as const) {
       const fetchSpy = vi.fn(async () => {
         if (fetchSpy.mock.calls.length === 1) throw new Error('network down');
@@ -280,7 +273,13 @@ describe('createBridgeClient — retries and per-call timeout', () => {
   });
 
   it('does NOT retry a mutating kind on transport failure', async () => {
-    const fetchSpy = vi.fn(async () => {
+    const kinds: string[] = [];
+    const fetchSpy = vi.fn(async (_url: string, init: RequestInit) => {
+      const body = JSON.parse(String(init.body)) as { kind: string; requestId: string };
+      kinds.push(body.kind);
+      if (body.kind === 'ping') {
+        return okResponse(body.requestId, { pong: true, serverVersion: '0.9.0', protocolVersion: PROTOCOL_VERSION, transport: 'localhost' });
+      }
       throw new Error('network down');
     });
     const client = createBridgeClient({
@@ -292,7 +291,22 @@ describe('createBridgeClient — retries and per-call timeout', () => {
       requestId: 'r2',
       kind: 'deploy',
       flowApiName: 'My_Flow',
+      orgId: ORG_ID,
     });
+    expect(res.ok).toBe(false);
+    expect(kinds).toEqual(['ping', 'deploy']);
+  });
+
+  it('does NOT retry a cost-incurring kind on transport failure', async () => {
+    const fetchSpy = vi.fn(async () => {
+      throw new Error('network down');
+    });
+    const client = createBridgeClient({
+      token: 'token-x',
+      preferredTransport: 'localhost',
+      fetchImpl: fetchSpy as unknown as typeof fetch,
+    });
+    const res = await client.send({ requestId: 'r2b', kind: 'ai', prompt: 'hello' });
     expect(res.ok).toBe(false);
     expect(fetchSpy).toHaveBeenCalledOnce();
   });
@@ -300,7 +314,7 @@ describe('createBridgeClient — retries and per-call timeout', () => {
   it('does NOT retry non-transport errors (missing token short-circuits once)', async () => {
     const fetchSpy = vi.fn(async () => okResponse('r3'));
     const client = createBridgeClient({
-      token: '', // → BRIDGE_UNAUTHORIZED before any fetch
+      token: '',
       preferredTransport: 'localhost',
       fetchImpl: fetchSpy as unknown as typeof fetch,
     });
@@ -311,8 +325,26 @@ describe('createBridgeClient — retries and per-call timeout', () => {
   });
 
   it('honours a per-call timeoutMs override over the 8s default', async () => {
-    // Never resolves except via abort — only the per-call 50ms timeout can
-    // bring this test home before the suite timeout.
+    const fetchSpy = vi.fn(
+      (_url: string, init: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+        }),
+    );
+    const client = createBridgeClient({
+      token: 'token-x',
+      preferredTransport: 'localhost',
+      fetchImpl: fetchSpy as unknown as typeof fetch,
+    });
+    const started = Date.now();
+    const res = await client.send({ requestId: 'r4', kind: 'ai', prompt: 'hello' }, { timeoutMs: 50 });
+    expect(res.ok).toBe(false);
+    if (!res.ok) expect(res.code).toBe('BRIDGE_OFFLINE');
+    expect(Date.now() - started).toBeLessThan(4000);
+    expect(fetchSpy).toHaveBeenCalledOnce();
+  });
+
+  it('a per-call timeoutMs also bounds the ping that precedes a deploy', async () => {
     const fetchSpy = vi.fn(
       (_url: string, init: RequestInit) =>
         new Promise<Response>((_resolve, reject) => {
@@ -326,13 +358,17 @@ describe('createBridgeClient — retries and per-call timeout', () => {
     });
     const started = Date.now();
     const res = await client.send(
-      { requestId: 'r4', kind: 'deploy', flowApiName: 'My_Flow' },
+      { requestId: 'r4b', kind: 'deploy', flowApiName: 'My_Flow', orgId: ORG_ID },
       { timeoutMs: 50 },
     );
     expect(res.ok).toBe(false);
-    if (!res.ok) expect(res.code).toBe('BRIDGE_OFFLINE');
+    if (!res.ok) {
+      expect(res.code).toBe('BRIDGE_OFFLINE');
+      expect(res.requestId).toBe('r4b');
+    }
     expect(Date.now() - started).toBeLessThan(4000);
     expect(fetchSpy).toHaveBeenCalledOnce();
+    expect(JSON.parse(String(fetchSpy.mock.calls[0]![1].body)).kind).toBe('ping');
   });
 });
 
@@ -350,8 +386,8 @@ describe('createBridgeClient — bridge failure telemetry hook', () => {
     });
     const res = await client.send({ requestId: 'r1', kind: 'version' });
     expect(res.ok).toBe(false);
-    expect(fetchSpy).toHaveBeenCalledTimes(2); // two attempts…
-    expect(onBridgeFailure).toHaveBeenCalledOnce(); // …one event
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(onBridgeFailure).toHaveBeenCalledOnce();
     expect(onBridgeFailure).toHaveBeenCalledWith({ kind: 'version', category: 'offline' });
   });
 
@@ -390,11 +426,30 @@ describe('createBridgeClient — bridge failure telemetry hook', () => {
       onBridgeFailure,
     });
     await client.getServerInfo();
-    onBridgeFailure.mockClear(); // only interested in the send() below
+    onBridgeFailure.mockClear();
     const res = await client.send({ requestId: 'r3', kind: 'quality', flowXml: '{}' });
     expect(res.ok).toBe(false);
     expect(onBridgeFailure).toHaveBeenCalledOnce();
     expect(onBridgeFailure).toHaveBeenCalledWith({ kind: 'quality', category: 'protocol' });
+  });
+
+  it('emits ONE event for a deploy that was not sent, with the reason as its category', async () => {
+    const cases: Array<[string | undefined | null, string, string]> = [
+      ['2.0', 'protocol', 'BRIDGE_OFFLINE'],
+      ['1.4', 'other', 'ORG_UNVERIFIED'],
+      [null, 'offline', 'BRIDGE_OFFLINE'],
+    ];
+    for (const [protocolVersion, category, code] of cases) {
+      const emulator = emulateBridges({
+        localhost: protocolVersion === null ? null : { protocolVersion, targetOrgId: ORG_ID },
+      });
+      const onBridgeFailure = vi.fn((_f: BridgeFailureEvent) => {});
+      const client = createBridgeClient({ ...emulator.options, preferredTransport: 'auto', onBridgeFailure });
+      const res = await client.send({ requestId: 'd1', kind: 'deploy', flowApiName: 'F', orgId: ORG_ID });
+      expect(res).toMatchObject({ ok: false, requestId: 'd1', code });
+      expect(onBridgeFailure.mock.calls).toEqual([[{ kind: 'deploy', category }]]);
+      expect(emulator.localhostOrgBound()).toEqual([]);
+    }
   });
 
   it('never emits for telemetry.* kinds (no recursion when telemetry ships over the bridge)', async () => {
@@ -484,7 +539,7 @@ function makeNativeConnect(
           queueMicrotask(() => discListener?.());
           return;
         }
-        if (opts.silent) return; // never answers → exercises the timeout path
+        if (opts.silent) return;
         queueMicrotask(() => msgListener?.(handler(req)));
       },
       disconnect: () => {},
@@ -559,7 +614,7 @@ describe('createBridgeClient — native transport', () => {
       preferredTransport: 'native',
       connectNativeImpl: makeNativeConnect(() => ({}), { silent: true }),
     });
-    const res = await client.send({ requestId: 'n5', kind: 'deploy', flowApiName: 'F' }, { timeoutMs: 30 });
+    const res = await client.send({ requestId: 'n5', kind: 'ai', prompt: 'hello' }, { timeoutMs: 30 });
     expect(res.ok).toBe(false);
     if (!res.ok) expect(res.error).toContain('timed out');
   });
@@ -568,7 +623,6 @@ describe('createBridgeClient — native transport', () => {
     const client = createBridgeClient({
       token: 'token-x',
       preferredTransport: 'native',
-      // no connectNativeImpl
     });
     const res = await client.send({ requestId: 'n6', kind: 'version' });
     expect(res.ok).toBe(false);
@@ -593,7 +647,6 @@ describe('createBridgeClient — auto transport fallback (sendOnce)', () => {
   });
 
   it('surfaces a non-offline localhost error instead of shadowing it with native', async () => {
-    // localhost answers with a structured non-offline error → that wins.
     const fetchSpy = vi.fn(
       async () =>
         new Response(JSON.stringify({ ok: false, requestId: 'a2', error: 'boom', code: 'BRIDGE_INTERNAL' }), {
@@ -614,6 +667,61 @@ describe('createBridgeClient — auto transport fallback (sendOnce)', () => {
     expect(nativeSpy).not.toHaveBeenCalled();
   });
 
+  const refused = () =>
+    vi.fn(async () => {
+      throw new Error('connection refused');
+    });
+  const rejected = (code: string) =>
+    vi.fn(
+      async () =>
+        new Response(JSON.stringify({ ok: false, requestId: 'x', error: 'no', code }), {
+          status: 401,
+          headers: { 'content-type': 'application/json' },
+        }),
+    );
+  const nativeAnswer = (answer: object) =>
+    makeNativeConnect((req) => ({ requestId: req.requestId, ...answer }));
+
+  it.each([
+    ['no token, sfdt ui not running', '', refused()],
+    ['no token, sfdt ui running', '', rejected('BRIDGE_UNAUTHORIZED')],
+    ['a token, sfdt ui not running', 'token-x', refused()],
+    ['an outdated token, sfdt ui running', 'old', rejected('BRIDGE_UNAUTHORIZED')],
+    ['an origin sfdt ui refuses', 'token-x', rejected('BRIDGE_FORBIDDEN')],
+  ])('V18: auto keeps a working native host: %s', async (_name, token, fetchSpy) => {
+    const stored = SettingsSchema.parse({ bridge: { token, preferredTransport: 'native' } }).bridge;
+    const client = createBridgeClient({
+      token: stored.token,
+      preferredTransport: stored.preferredTransport,
+      fetchImpl: fetchSpy as unknown as typeof fetch,
+      connectNativeImpl: nativeAnswer({ ok: true, data: { via: 'native' } }),
+    });
+    const res = await client.call({ kind: 'drift' });
+    expect(res).toMatchObject({ ok: true, data: { via: 'native' } });
+  });
+
+  it('V18: with no native host answering, a missing token is still reported as such', async () => {
+    const client = createBridgeClient({
+      token: '',
+      preferredTransport: 'auto',
+      connectNativeImpl: makeNativeConnect(() => null, { disconnect: true }),
+    });
+    const res = await client.call({ kind: 'drift' });
+    expect(res).toMatchObject({ ok: false, code: 'BRIDGE_UNAUTHORIZED' });
+  });
+
+  it('V18: a kind the native host does not serve reports the token, a kind it does serve reports its own error', async () => {
+    const via = (answer: object) =>
+      createBridgeClient({ token: '', preferredTransport: 'auto', connectNativeImpl: nativeAnswer(answer) });
+    const ai = await via({ ok: false, error: 'start sfdt ui', code: 'NOT_IMPLEMENTED' }).call({
+      kind: 'ai',
+      prompt: 'hello',
+    });
+    expect(ai).toMatchObject({ ok: false, code: 'BRIDGE_UNAUTHORIZED' });
+    const drift = await via({ ok: false, error: 'no snapshot', code: 'NOT_FOUND' }).call({ kind: 'drift' });
+    expect(drift).toMatchObject({ ok: false, code: 'NOT_FOUND', error: 'no snapshot' });
+  });
+
   it('returns the localhost offline result when no native transport exists', async () => {
     const fetchSpy = vi.fn(async () => {
       throw new Error('connection refused');
@@ -622,9 +730,8 @@ describe('createBridgeClient — auto transport fallback (sendOnce)', () => {
       token: 'token-x',
       preferredTransport: 'auto',
       fetchImpl: fetchSpy as unknown as typeof fetch,
-      // no connectNativeImpl
     });
-    const res = await client.send({ requestId: 'a3', kind: 'deploy', flowApiName: 'F' });
+    const res = await client.send({ requestId: 'a3', kind: 'ai', prompt: 'hello' });
     expect(res.ok).toBe(false);
     if (!res.ok) expect(res.code).toBe('BRIDGE_OFFLINE');
   });
@@ -644,8 +751,8 @@ describe('createBridgeClient — auto transport fallback (sendOnce)', () => {
       fetchImpl: fetchSpy as unknown as typeof fetch,
       onBridgeFailure,
     });
-    await client.send({ requestId: 'a4', kind: 'deploy', flowApiName: 'F' });
-    expect(onBridgeFailure).toHaveBeenCalledWith({ kind: 'deploy', category: 'other' });
+    await client.send({ requestId: 'a4', kind: 'ai', prompt: 'hello' });
+    expect(onBridgeFailure).toHaveBeenCalledWith({ kind: 'ai', category: 'other' });
   });
 });
 
@@ -756,7 +863,6 @@ describe('createBridgeClient — discover', () => {
       token: 'token-x',
       preferredTransport: 'auto',
       fetchImpl: fetchSpy as unknown as typeof fetch,
-      // no native
     });
     expect(await client.discover()).toBe('unknown');
   });

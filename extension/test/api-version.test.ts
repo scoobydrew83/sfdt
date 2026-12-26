@@ -16,14 +16,7 @@ import { createSchemaBrowserFeature } from '../features/schema-browser.js';
 import { createMetadataRetrieveFeature } from '../features/metadata-retrieve.js';
 import { createRestExploreFeature } from '../features/rest-explore.js';
 
-// The shape of Salesforce's unversioned `/services/data` resource ("List
-// Available REST API Versions"): one entry per version the org serves. This org
-// is on a preview release, one version past GA.
 const GA = expectedGaApiVersion(new Date());
-// The baseline every client uses before the org answers: the release before
-// GA, which every production org serves on any date (GA moves on the 1st of
-// February, June and October; Salesforce upgrades production instances over
-// several release weekends, some of them later).
 const BASELINE = GA - 1;
 const ORG_MAX = GA + 1;
 const VERSION_LIST = [
@@ -44,8 +37,6 @@ function soapOk(method: string): SfApiFetchResponse {
   };
 }
 
-// Answers `/services/data` with VERSION_LIST (or a failure) and anything else
-// with a SOAP describeMetadata reply. Records every proxied endpoint.
 function makeBus(opts: { versionsOk?: boolean } = {}): MessageBus & { endpoints: string[] } {
   const endpoints: string[] = [];
   return {
@@ -87,8 +78,6 @@ function versionList(max: number): Array<{ label: string; url: string; version: 
   return [max - 2, max - 1, max].map((v) => ({ label: `API ${v}`, url: `/services/data/v${v}.0`, version: `${v}.0` }));
 }
 
-// A bus whose `/services/data` answer waits for `gate` and reports `max` as the
-// org's highest version; every other call answers an empty query result.
 function gatedBus(gate: Promise<void>, max: number): MessageBus & { endpoints: string[] } {
   const endpoints: string[] = [];
   return {
@@ -119,14 +108,11 @@ describe('extension API version', () => {
   it('U135: the baseline is the release before GA, not v62.0', () => {
     expect(SF_API_VERSION).toBe(`v${BASELINE}.0`);
     expect(SF_API_VERSION).not.toBe('v62.0');
-    // Before the org has answered, every client and feature uses the baseline.
     expect(new SalesforceApiClient({ win, messageBus: makeBus() }).apiVersion).toBe(`v${BASELINE}.0`);
     expect(currentApiVersion()).toBe(`v${BASELINE}.0`);
   });
 
   it('U135: in a release rollout window no call goes above the version the org serves, before or after the read', async () => {
-    // 2027-02-05: Spring '27 (69.0) is GA by the calendar, but this production
-    // org has not been upgraded yet and serves 68.0 at most.
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2027-02-05T12:00:00Z'));
     vi.resetModules();
@@ -137,7 +123,6 @@ describe('extension API version', () => {
       const bus = gatedBus(gate.promise, 68);
       const api = new sf.SalesforceApiClient({ win, messageBus: bus });
       const read = sf.resolveSessionApiVersion(api);
-      // Page-load calls go out before the version read answers.
       await api.query('SELECT Id FROM Account');
       await api.toolingQuery('SELECT Id FROM ApexClass');
       await api.apiSoap('Metadata', 'describeMetadata', {}, { mutating: false }).catch(() => undefined);
@@ -159,7 +144,6 @@ describe('extension API version', () => {
     const apiA = new SalesforceApiClient({ win, messageBus: gatedBus(gateA.promise, GA + 2), targetOrigin: 'https://a.my.salesforce.com' });
     const readA = resolveSessionApiVersion(apiA);
 
-    // Org switch while org A's read is still pending.
     configureSalesforceApi({ targetOrigin: 'https://b.my.salesforce.com' });
     const busB = gatedBus(gateB.promise, GA);
     const apiB = new SalesforceApiClient({ win, messageBus: busB, targetOrigin: 'https://b.my.salesforce.com' });
@@ -196,21 +180,17 @@ describe('extension API version', () => {
     const reads = () => endpoints.filter((e) => e === '/services/data').length;
     expect(reads()).toBe(1);
 
-    // The org recovers. A call right after the failure does not hammer the list...
     versionsOk = true;
     await api.query('SELECT Id FROM Account');
     expect(reads()).toBe(1);
 
-    // ...a later one reads it again, and calls after that use the org's version.
     vi.setSystemTime(new Date('2026-12-18T12:01:00Z'));
     await api.query('SELECT Id FROM Account');
-    // The retried read runs in the background; let it answer.
     await new Promise((r) => setTimeout(r, 0));
     expect(reads()).toBe(2);
     expect(api.apiVersion).toBe(`v${ORG_MAX}.0`);
     await api.query('SELECT Id FROM Account');
     expect(endpoints.at(-1)).toBe(`/services/data/v${ORG_MAX}.0/query`);
-    // Once read, the version is not read again.
     await api.query('SELECT Id FROM Account');
     expect(reads()).toBe(2);
   });
@@ -223,10 +203,8 @@ describe('extension API version', () => {
     expect(bus.endpoints.filter((e) => e === '/services/data')).toHaveLength(1);
     expect(api.apiVersion).toBe(`v${ORG_MAX}.0`);
     expect(getSalesforceApi().apiVersion).toBe(`v${ORG_MAX}.0`);
-    // An explicit version still wins.
     expect(new SalesforceApiClient({ win, messageBus: bus, apiVersion: 'v60.0' }).apiVersion).toBe('v60.0');
 
-    // A new org (org switcher) is a new session: back to the baseline until it answers.
     configureSalesforceApi({ targetOrigin: 'https://other.my.salesforce.com' });
     expect(getSalesforceApi().apiVersion).toBe(`v${BASELINE}.0`);
   });
@@ -326,7 +304,6 @@ describe('extension API version labels', () => {
     await tick();
     expect(apiLines()).toEqual([`Salesforce API v${BASELINE}.0`, `Salesforce API v${BASELINE}.0`]);
 
-    // The session read answers after the tools have mounted.
     setSessionApiVersion(ORG_MAX);
     expect(apiLines()).toEqual([`Salesforce API v${ORG_MAX}.0`, `Salesforce API v${ORG_MAX}.0`]);
   });
@@ -344,7 +321,6 @@ describe('extension API version labels', () => {
     expect(path.value).toBe(`/services/data/v${ORG_MAX}.0/`);
     expect(path.placeholder).toBe(`/services/data/v${ORG_MAX}.0/sobjects/Account/describe`);
 
-    // A path the user typed is theirs: a later version change leaves it alone.
     path.value = '/services/data/v60.0/limits/';
     setSessionApiVersion(ORG_MAX + 1);
     expect(path.value).toBe('/services/data/v60.0/limits/');

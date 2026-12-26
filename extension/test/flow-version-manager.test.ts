@@ -6,9 +6,6 @@ import {
 
 const { extractRowMeta } = _flowVersionManagerTestApi();
 
-// Build a row matching the Classic Flow Versions list structure that
-// extractRowMeta / decorateRows read: cells[1]=label, cells[2]=version,
-// cells[7]=status, plus an optional delete link carrying the version id.
 function makeRow(opts: {
   label?: string;
   version?: string;
@@ -36,7 +33,6 @@ function makeRow(opts: {
   return row;
 }
 
-// Build the full Classic Flow Versions page scaffold the feature decorates.
 function buildVersionsPage(rows: HTMLTableRowElement[]): HTMLTableElement {
   const table = document.createElement('table');
   table.className = 'list';
@@ -58,8 +54,6 @@ function buildVersionsPage(rows: HTMLTableRowElement[]): HTMLTableElement {
   for (const r of rows) tbody.appendChild(r);
   table.appendChild(tbody);
 
-  // Button bar lives outside the table in Classic, but selector only needs it
-  // present in the document.
   const bar = document.createElement('td');
   bar.id = 'view:form:thePageBlock:pageBlockButtons';
 
@@ -113,7 +107,6 @@ describe('flow-version-manager teardown', () => {
   it('removes any stranded modal backdrop on teardown', async () => {
     const feature = createFlowVersionManagerFeature();
     await feature.init?.();
-    // Simulate an open confirmation modal by manually injecting the backdrop
     const backdrop = document.createElement('div');
     backdrop.className = 'sfdt-confirm-overlay';
     document.body.appendChild(backdrop);
@@ -142,14 +135,12 @@ describe('flow-version-manager — extractRowMeta', () => {
     const meta = extractRowMeta(makeRow({ label: 'Order Flow', version: '7', status: 'Obsolete', deleteId: null }));
     expect(meta!.deleteLink).toBeNull();
     expect(meta!.canDelete).toBe(false);
-    // versionId is `${flowLabel}::${versionNumber}::${status}` when no id is parseable.
     expect(meta!.versionId).toBe('Order Flow::7::obsolete');
     expect(meta!.versionLabel).toBe('Version 7');
   });
 
   it('defaults the label to Unknown when the label cell is blank', () => {
     const meta = extractRowMeta(makeRow({ label: '   ', version: '', status: '', deleteId: null }));
-    // No version number → versionLabel falls back to the (Unknown) flow label.
     expect(meta!.versionLabel).toBe('Unknown');
     expect(meta!.status).toBe('unknown');
   });
@@ -174,7 +165,6 @@ describe('flow-version-manager — decorate, select, and bulk delete', () => {
     expect(btn!.disabled).toBe(true);
     expect(btn!.value).toBe('Delete Selected Versions');
 
-    // The Active row's checkbox is disabled; the Inactive row's is enabled.
     const checkboxes = document.querySelectorAll<HTMLInputElement>('.sfdt-version-select-checkbox');
     expect(checkboxes[0]!.disabled).toBe(false);
     expect(checkboxes[1]!.disabled).toBe(true);
@@ -197,7 +187,6 @@ describe('flow-version-manager — decorate, select, and bulk delete', () => {
     expect(btn.disabled).toBe(false);
     expect(btn.value).toBe('Delete Selected Versions (1)');
 
-    // Unchecking clears the selection and disables the toolbar again.
     checkbox.checked = false;
     checkbox.dispatchEvent(new Event('change'));
     expect(btn.disabled).toBe(true);
@@ -231,7 +220,6 @@ describe('flow-version-manager — decorate, select, and bulk delete', () => {
     const confirmBtn = Array.from(backdrop!.querySelectorAll('button')).find(
       (b) => b.textContent === 'Delete Selected Versions',
     ) as HTMLButtonElement;
-    // Confirm stays disabled until the exact word DELETE is typed.
     expect(confirmBtn.disabled).toBe(true);
 
     const input = backdrop!.querySelector('input[type="text"]') as HTMLInputElement;
@@ -285,7 +273,6 @@ describe('flow-version-manager — decorate, select, and bulk delete', () => {
       makeRow({ label: 'Flow', version: '3', status: 'Inactive', deleteId: '301AB0000001bbbAAA' }),
     ]);
 
-    // Fake window whose confirm the page (and anything else) calls.
     let originalConfirmCalls = 0;
     const fakeWin = {
       confirm: () => {
@@ -295,7 +282,6 @@ describe('flow-version-manager — decorate, select, and bulk delete', () => {
     } as unknown as Window;
     const originalConfirm = fakeWin.confirm;
 
-    // Mimic Classic delete links: each click asks the page's confirm().
     const confirmResults: boolean[] = [];
     for (const a of document.querySelectorAll('a[id$=":deleteLink"]')) {
       a.addEventListener('click', (e) => {
@@ -323,10 +309,7 @@ describe('flow-version-manager — decorate, select, and bulk delete', () => {
     confirmBtn.click();
     await new Promise((r) => setTimeout(r, 0));
 
-    // Both link-driven confirms were auto-accepted…
     expect(confirmResults).toEqual([true, true]);
-    // …and the override restored itself right after the last expected confirm:
-    // an unrelated confirm afterwards hits the ORIGINAL, which declines.
     expect(fakeWin.confirm).toBe(originalConfirm);
     expect(fakeWin.confirm('unrelated destructive action?')).toBe(false);
     expect(originalConfirmCalls).toBe(1);

@@ -1,9 +1,4 @@
 #!/usr/bin/env node
-// Writes the data file behind the private progress page: one JSON file built
-// from the work-item issues and open pull requests. It changes nothing on GitHub.
-//
-// The file names the repository, so it must be written outside the repository
-// and is meant for the private page only.
 
 import fs from 'node:fs';
 import path from 'node:path';

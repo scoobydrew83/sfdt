@@ -27,8 +27,6 @@ describe('extension/lib/fuzzy — fuzzyScore', () => {
   });
 
   it('prefix beats subsequence for the same query', () => {
-    // "abc" is a prefix of "abcdef" but only a scattered mid-word subsequence
-    // of "xaxbxcx" (a,b,c in order, none at a word boundary).
     const prefix = fuzzyScore('abc', 'abcdef')!;
     const subseq = fuzzyScore('abc', 'xaxbxcx')!;
     expect(prefix).not.toBeNull();
@@ -38,8 +36,6 @@ describe('extension/lib/fuzzy — fuzzyScore', () => {
 
   it('word-boundary acronyms match (fls -> Flow List Search)', () => {
     expect(fuzzyScore('fls', 'Flow List Search')).not.toBeNull();
-    // A word-boundary acronym outranks the same chars as a loose subsequence
-    // buried mid-word.
     const acronym = fuzzyScore('fls', 'Flow List Search')!;
     const loose = fuzzyScore('fls', 'baffles')!;
     expect(acronym).toBeGreaterThan(loose);
@@ -50,8 +46,6 @@ describe('extension/lib/fuzzy — fuzzyScore', () => {
   });
 
   it('ranks a tight acronym above the same letters scattered across more words', () => {
-    // "fbs" hits consecutive word boundaries in "Foo Bar Sample" but skips several
-    // words in the longer string — the tight match must score higher.
     const tight = fuzzyScore('fbs', 'Foo Bar Sample')!;
     const scattered = fuzzyScore('fbs', 'Foo AlphaX BetaY GammaZ Bar DeltaW Sample')!;
     expect(tight).not.toBeNull();
@@ -62,7 +56,6 @@ describe('extension/lib/fuzzy — fuzzyScore', () => {
 
 describe('extension/lib/fuzzy — fuzzyScoreFields', () => {
   it('takes the better of an api-name hit vs a label hit', () => {
-    // Query matches the api name as a prefix (strong) and the label loosely.
     const score = fuzzyScoreFields('setup-tabs', 'setup-tabs', 'Setup Tabs')!;
     const labelOnly = fuzzyScore('setup-tabs', 'Setup Tabs');
     const apiOnly = fuzzyScore('setup-tabs', 'setup-tabs')!;

@@ -6,8 +6,6 @@
 
 import { describe, it, expect, vi, beforeAll, beforeEach, afterAll } from 'vitest';
 
-// ─── Mocks ──────────────────────────────────────────────────────────────────
-
 vi.mock('../../src/lib/log-writer.js', () => ({
   writeLog: vi.fn(),
   parseSfdtLogLines: vi.fn().mockReturnValue({ checks: [], components: [] }),
@@ -59,13 +57,9 @@ vi.mock('glob', () => ({
   glob: vi.fn().mockResolvedValue([]),
 }));
 
-// ─── Imports ────────────────────────────────────────────────────────────────
-
 import request from 'supertest';
 import { createGuiApp } from '../../src/lib/gui-server/index.js';
 import { glob } from 'glob';
-
-// ─── Shared config ──────────────────────────────────────────────────────────
 
 const MOCK_CONFIG = {
   _projectRoot: '/project',
@@ -83,8 +77,6 @@ const MOCK_CONFIG = {
 const VERSION = '0.0.0';
 const PORT = 7654;
 
-// ─── Reset mocks before each test ───────────────────────────────────────────
-
 beforeEach(async () => {
   vi.resetAllMocks();
   const { default: fsMock } = await import('fs-extra');
@@ -101,8 +93,6 @@ beforeEach(async () => {
   fsMock.writeJson.mockResolvedValue(undefined);
   vi.mocked(glob).mockResolvedValue([]);
 });
-
-// ─── POST /api/command/run — testLevel validation ────────────────────────────
 
 describe('POST /api/command/run — testLevel validation', () => {
   let app;
@@ -127,13 +117,10 @@ describe('POST /api/command/run — testLevel validation', () => {
   });
 
   it('accepts RunLocalTests and begins streaming', async () => {
-    // A valid testLevel should pass validation — server starts SSE stream
-    // (execa is mocked so the script exits immediately)
     const res = await request(app)
       .post('/api/command/run')
       .set('X-SFDT-CSRF', csrf)
       .send({ command: 'test', testLevel: 'RunLocalTests' });
-    // SSE starts with 200 and the event-stream content type
     expect(res.status).toBe(200);
     expect(res.headers['content-type']).toMatch(/text\/event-stream/);
   });
@@ -166,8 +153,6 @@ describe('POST /api/command/run — testLevel validation', () => {
   });
 });
 
-// ─── POST /api/test/classes/sync ─────────────────────────────────────────────
-
 describe('POST /api/test/classes/sync', () => {
   let app;
   let csrf;
@@ -196,7 +181,7 @@ describe('POST /api/test/classes/sync', () => {
   it('returns 400 when no test classes are found in source', async () => {
     const { default: fsMock } = await import('fs-extra');
     fsMock.pathExists.mockResolvedValue(true);
-    vi.mocked(glob).mockResolvedValue([]); // no .cls files
+    vi.mocked(glob).mockResolvedValue([]);
 
     const res = await request(app)
       .post('/api/test/classes/sync')
@@ -209,7 +194,6 @@ describe('POST /api/test/classes/sync', () => {
   it('returns 400 when cls files exist but none match the Test/Tests naming convention', async () => {
     const { default: fsMock } = await import('fs-extra');
     fsMock.pathExists.mockResolvedValue(true);
-    // These are production classes, not test classes
     vi.mocked(glob).mockResolvedValue(['classes/AccountService.cls', 'classes/LeadHelper.cls']);
 
     const res = await request(app)
@@ -221,7 +205,6 @@ describe('POST /api/test/classes/sync', () => {
   });
 
   it('returns { added, removed, total } on success', async () => {
-    // App must be created with the pre-existing class in in-memory config
     const configWithExisting = {
       ...MOCK_CONFIG,
       testConfig: { testClasses: ['OldClassTest'] },
@@ -243,8 +226,8 @@ describe('POST /api/test/classes/sync', () => {
       .send({});
     expect(res.status).toBe(200);
     expect(res.body.total).toBe(2);
-    expect(res.body.added).toBe(2);   // AccountTest + LeadTests are new
-    expect(res.body.removed).toBe(1); // OldClassTest was removed
+    expect(res.body.added).toBe(2);
+    expect(res.body.removed).toBe(1);
 
     await appWithExisting.cleanup?.();
   });

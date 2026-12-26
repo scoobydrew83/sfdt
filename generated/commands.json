@@ -9,7 +9,64 @@
       "aliases": [],
       "hidden": false,
       "arguments": [],
-      "options": [],
+      "options": [
+        {
+          "flags": "--org <alias>",
+          "name": "org",
+          "required": false,
+          "default": null,
+          "description": "Default org alias (enough to run without a terminal)"
+        },
+        {
+          "flags": "--project-name <name>",
+          "name": "projectName",
+          "required": false,
+          "default": null,
+          "description": "Project name (default: the name in sfdx-project.json)"
+        },
+        {
+          "flags": "--coverage-threshold <percent>",
+          "name": "coverageThreshold",
+          "required": false,
+          "default": null,
+          "description": "Code coverage threshold, 0-100 (default: 75)"
+        },
+        {
+          "flags": "--ai-provider <provider>",
+          "name": "aiProvider",
+          "required": false,
+          "default": null,
+          "description": "Enable AI features with this provider: claude, gemini, openai"
+        },
+        {
+          "flags": "--no-ai",
+          "name": "ai",
+          "required": false,
+          "default": null,
+          "description": "Disable AI features"
+        },
+        {
+          "flags": "--release-notes-dir <dir>",
+          "name": "releaseNotesDir",
+          "required": false,
+          "default": null,
+          "description": "Release notes directory (default: release-notes)"
+        },
+        {
+          "flags": "--yes",
+          "name": "yes",
+          "required": false,
+          "default": null,
+          "description": "Ask nothing: flags, then defaults; the org is the target-org of the Salesforce CLI unless --org is given"
+        },
+        {
+          "flags": "--force",
+          "name": "force",
+          "required": false,
+          "default": null,
+          "description": "Overwrite an existing .sfdt configuration without asking"
+        }
+      ],
       "subcommands": [],
       "mutating": true,
       "requiresProject": false,
@@ -36,13 +93,6 @@
       "hidden": false,
       "arguments": [],
       "options": [
-        {
-          "flags": "--managed",
-          "name": "managed",
-          "required": false,
-          "default": null,
-          "description": "Deprecated: use deploy-manager.sh instead of deployment-assistant.sh (use `sfdt deploy` or `sfdt deploy --smart`)"
-        },
         {
           "flags": "--skip-preflight",
           "name": "skipPreflight",
@@ -161,13 +211,20 @@
           "required": false,
           "default": null,
           "description": "Send the deploy success/failure notification through the configured channels (smart and standard manifest deploys)"
+        },
+        {
+          "flags": "--json",
+          "name": "json",
+          "required": false,
+          "default": null,
+          "description": "Print the outcome as one JSON envelope on stdout: with --smart the delta, test level, production flag, validation job id and quick-deploy command; without it the operation, org, job id and output of a run without prompts (not with --dry-run)"
         }
       ],
       "subcommands": [],
       "mutating": true,
       "requiresProject": true,
       "requiresOrg": true,
-      "supportsJson": false,
+      "supportsJson": true,
       "docsCategory": "core",
       "surfaces": {
         "cli": true,
@@ -222,13 +279,41 @@
           "required": false,
           "default": null,
           "description": "Release label (semver, free-form, or \"today\")"
+        },
+        {
+          "flags": "--yes",
+          "name": "yes",
+          "required": false,
+          "default": null,
+          "description": "Commit and tag without asking (never pushes or deploys)"
+        },
+        {
+          "flags": "--no-commit",
+          "name": "commit",
+          "required": false,
+          "default": null,
+          "description": "Write the files only: no commit and no tag"
+        },
+        {
+          "flags": "--no-tag",
+          "name": "tag",
+          "required": false,
+          "default": null,
+          "description": "Do not create the git tag"
+        },
+        {
+          "flags": "--json",
+          "name": "json",
+          "required": false,
+          "default": null,
+          "description": "Emit the result as a JSON envelope on stdout; asks nothing, so it needs --yes or --no-commit"
         }
       ],
       "subcommands": [],
       "mutating": true,
       "requiresProject": true,
       "requiresOrg": true,
-      "supportsJson": false,
+      "supportsJson": true,
       "docsCategory": "core",
       "surfaces": {
         "cli": true,
@@ -255,20 +340,6 @@
       "hidden": false,
       "arguments": [],
       "options": [
-        {
-          "flags": "--legacy",
-          "name": "legacy",
-          "required": false,
-          "default": null,
-          "description": "Deprecated: use run-tests.sh instead of enhanced-test-runner.sh (use `sfdt test`)"
-        },
-        {
-          "flags": "--analyze",
-          "name": "analyze",
-          "required": false,
-          "default": null,
-          "description": "Deprecated: run test-analyzer after tests complete (use `sfdt quality` and `sfdt coverage`)"
-        },
         {
           "flags": "--dry-run",
           "name": "dryRun",
@@ -302,7 +373,7 @@
           "name": "org",
           "required": false,
           "default": null,
-          "description": "Target org for --logic (default: config.defaultOrg)"
+          "description": "Org to run the Apex or --logic tests in (default: config.defaultOrg)"
         },
         {
           "flags": "--test-level <level>",
@@ -345,13 +416,20 @@
           "required": false,
           "default": null,
           "description": "For --logic: exit 0 even when Salesforce runs zero tests (default: zero tests fail the run)"
+        },
+        {
+          "flags": "--json",
+          "name": "json",
+          "required": false,
+          "default": null,
+          "description": "Emit pass/fail counts, failures and coverage of the Apex runner as one JSON envelope on stdout"
         }
       ],
       "subcommands": [],
       "mutating": false,
       "requiresProject": true,
       "requiresOrg": true,
-      "supportsJson": false,
+      "supportsJson": true,
       "docsCategory": "testing-quality",
       "surfaces": {
         "cli": true,
@@ -383,7 +461,14 @@
           "name": "spec",
           "required": true,
           "default": null,
-          "description": "Agent test API name (AiEvaluationDefinition) to run"
+          "description": "Agent test API name to run: an AiTestingDefinition (Agentforce Studio) or an AiEvaluationDefinition (Testing Center)"
+        },
+        {
+          "flags": "--test-runner <runner>",
+          "name": "testRunner",
+          "required": false,
+          "default": null,
+          "description": "Test runner: agentforce-studio (AiTestingDefinition) | testing-center (AiEvaluationDefinition); default: sf detects it from the definition in the org"
         },
         {
           "flags": "--org <alias>",
@@ -407,6 +492,34 @@
           "description": "Pass if the aggregate pass rate is >= this percent (0-100), rather than requiring every test to pass"
         },
         {
+          "flags": "--junit <dir>",
+          "name": "junit",
+          "required": false,
+          "default": null,
+          "description": "Also have sf write the result as JUnit XML into <dir> (sf agent test run --result-format junit --output-dir <dir>)"
+        },
+        {
+          "flags": "--resume-attempts <n>",
+          "name": "resumeAttempts",
+          "required": false,
+          "default": null,
+          "description": "When the run is still going after --wait, pick it up with sf agent test resume up to <n> times (0-10; default 0)"
+        },
+        {
+          "flags": "--reruns <n>",
+          "name": "reruns",
+          "required": false,
+          "default": null,
+          "description": "When test cases fail, run the test up to <n> more times and pass a failed case only if it passes on a majority of runs (0-9; default 0)"
+        },
+        {
+          "flags": "--scorer-threshold <type=percent>",
+          "name": "scorerThreshold",
+          "required": false,
+          "default": [],
+          "description": "Also require this scorer (its evaluationType, e.g. task_resolution) to pass at least <percent> of test cases; repeatable"
+        },
+        {
           "flags": "--notify",
           "name": "notify",
           "required": false,
@@ -418,14 +531,21 @@
           "name": "prComment",
           "required": false,
           "default": null,
-          "description": "Post the pass/fail result to the current PR (via gh)"
+          "description": "Post the result (pass rate, failing test cases) to the current pull request (GitHub, GitLab, Azure DevOps or Bitbucket)"
+        },
+        {
+          "flags": "--json",
+          "name": "json",
+          "required": false,
+          "default": null,
+          "description": "Emit the verdict and the test cases as structured JSON to stdout"
         }
       ],
       "subcommands": [],
-      "mutating": false,
+      "mutating": true,
       "requiresProject": true,
       "requiresOrg": true,
-      "supportsJson": false,
+      "supportsJson": true,
       "docsCategory": "testing-quality",
       "surfaces": {
         "cli": true,
@@ -434,7 +554,12 @@
         "vscode": true,
         "chrome": false
       },
-      "mcpTools": [],
+      "mcpTools": [
+        {
+          "name": "sfdt_agent_test",
+          "mutating": true
+        }
+      ],
       "source": "src/commands/agent-test.js"
     },
     {
@@ -795,6 +920,10 @@
           "mutating": false
         },
         {
+          "name": "sfdt_apex_trace_list",
+          "mutating": false
+        },
+        {
           "name": "sfdt_apex_trace",
           "mutating": true
         },
@@ -810,7 +939,7 @@
       "path": [
         "pull"
       ],
-      "description": "Pull metadata changes from the default org",
+      "description": "Pull metadata changes from the default org, or named metadata from any org",
       "aliases": [],
       "hidden": false,
       "arguments": [],
@@ -835,13 +964,41 @@
           "required": false,
           "default": null,
           "description": "show cache status and exit"
+        },
+        {
+          "flags": "--org <alias>",
+          "name": "org",
+          "required": false,
+          "default": null,
+          "description": "With --metadata or --manifest: org to retrieve from (default: config.defaultOrg)"
+        },
+        {
+          "flags": "--metadata <Type[:Name]>",
+          "name": "metadata",
+          "required": false,
+          "default": null,
+          "description": "Repeatable. Retrieve exactly this metadata, without the cache"
+        },
+        {
+          "flags": "--manifest <file>",
+          "name": "manifest",
+          "required": false,
+          "default": null,
+          "description": "Retrieve exactly the metadata of this package.xml, without the cache"
+        },
+        {
+          "flags": "--json",
+          "name": "json",
+          "required": false,
+          "default": null,
+          "description": "Emit structured JSON to stdout (with --metadata or --manifest)"
         }
       ],
       "subcommands": [],
       "mutating": true,
       "requiresProject": true,
       "requiresOrg": true,
-      "supportsJson": false,
+      "supportsJson": true,
       "docsCategory": "metadata",
       "surfaces": {
         "cli": true,
@@ -850,7 +1007,12 @@
         "vscode": true,
         "chrome": false
       },
-      "mcpTools": [],
+      "mcpTools": [
+        {
+          "name": "sfdt_retrieve",
+          "mutating": true
+        }
+      ],
       "source": "src/commands/pull.js"
     },
     {
@@ -864,18 +1026,11 @@
       "arguments": [],
       "options": [
         {
-          "flags": "--tests",
-          "name": "tests",
-          "required": false,
-          "default": null,
-          "description": "Deprecated: run test-analyzer only (use `sfdt quality` and `sfdt coverage`)"
-        },
-        {
           "flags": "--all",
           "name": "all",
           "required": false,
           "default": null,
-          "description": "Run code-analyzer (the test analyzer no longer runs; same as plain `sfdt quality`)"
+          "description": "Run code-analyzer (same as plain `sfdt quality`)"
         },
         {
           "flags": "--fix-plan",
@@ -883,13 +1038,6 @@
           "required": false,
           "default": null,
           "description": "Generate an AI-powered fix plan from quality output"
-        },
-        {
-          "flags": "--generate-stubs",
-          "name": "generateStubs",
-          "required": false,
-          "default": null,
-          "description": "Deprecated: generate @IsTest stub classes for untested Apex classes (use `sf template generate apex class`)"
         },
         {
           "flags": "--include-fixes",
@@ -904,13 +1052,6 @@
           "required": false,
           "default": null,
           "description": "Also write the Code Analyzer v5 results to a file; the format follows the extension (e.g. .sarif for code-scanning upload)"
-        },
-        {
-          "flags": "--dry-run",
-          "name": "dryRun",
-          "required": false,
-          "default": null,
-          "description": "Deprecated with --generate-stubs: preview its output without writing files"
         },
         {
           "flags": "--agent",
@@ -1048,13 +1189,27 @@
           "required": false,
           "default": null,
           "description": "Show what would be executed without running"
+        },
+        {
+          "flags": "--deploy-result <file>",
+          "name": "deployResult",
+          "required": false,
+          "default": null,
+          "description": "Saved deploy or validate JSON (sf project deploy validate --json) whose advisories deployment.advisories.failOn gates (default: the job sfdt deploy --smart saved for the default org)"
+        },
+        {
+          "flags": "--json",
+          "name": "json",
+          "required": false,
+          "default": null,
+          "description": "Emit every check with its status as one JSON envelope on stdout (not with --dry-run)"
         }
       ],
       "subcommands": [],
       "mutating": false,
       "requiresProject": true,
       "requiresOrg": false,
-      "supportsJson": false,
+      "supportsJson": true,
       "docsCategory": "core",
       "surfaces": {
         "cli": true,
@@ -1488,7 +1643,7 @@
           "name": "aiCleanup",
           "required": false,
           "default": null,
-          "description": "Run AI dependency analysis on the generated manifest"
+          "description": "Run AI dependency analysis on the generated manifest (without a terminal it runs only with this flag)"
         },
         {
           "flags": "--no-ai-cleanup",
@@ -1524,13 +1679,20 @@
           "required": false,
           "default": null,
           "description": "Alias for --name (backward compat)"
+        },
+        {
+          "flags": "--json",
+          "name": "json",
+          "required": false,
+          "default": null,
+          "description": "Emit the file written and its components as one JSON envelope on stdout"
         }
       ],
       "subcommands": [],
       "mutating": false,
       "requiresProject": true,
       "requiresOrg": false,
-      "supportsJson": false,
+      "supportsJson": true,
       "docsCategory": "metadata",
       "surfaces": {
         "cli": true,
@@ -1798,7 +1960,7 @@
       "path": [
         "update"
       ],
-      "description": "Update sfdt to the latest version from npm",
+      "description": "Update sfdt to the latest version (npm install; prints the sf plugin or Docker image step for those installs)",
       "aliases": [],
       "hidden": false,
       "arguments": [],
@@ -2732,7 +2894,7 @@
             "audit",
             "callermap"
           ],
-          "description": "Inventory what signs into the org (read-only). Only --probe is available so far: it checks which login and API-usage data the org exposes",
+          "description": "List the clients that sign in to the org or call its APIs, per API type and version, and mark the ones an announced Salesforce retirement affects (read-only)",
           "aliases": [],
           "hidden": false,
           "arguments": [],
@@ -2756,14 +2918,63 @@
               "name": "probe",
               "required": false,
               "default": null,
-              "description": "Check which login and API-usage data sources the org exposes (read-only, writes nothing)"
+              "description": "Only check which login and API-usage data sources the org exposes"
             },
             {
               "flags": "--days <n>",
               "name": "days",
               "required": false,
               "default": "30",
-              "description": "Lookback window in days for LoginHistory and OAuth usage (1-180)"
+              "description": "Lookback window in days (1-180)"
+            }
+          ],
+          "subcommands": []
+        },
+        {
+          "id": "audit archive",
+          "path": [
+            "audit",
+            "archive"
+          ],
+          "description": "Store the API usage logs, Setup Audit Trail rows and Security Health Check score that Salesforce deletes, and compare them with a committed baseline (run it daily)",
+          "aliases": [],
+          "hidden": false,
+          "arguments": [],
+          "options": [
+            {
+              "flags": "--org <alias>",
+              "name": "org",
+              "required": false,
+              "default": null,
+              "description": "Org alias (defaults to config.defaultOrg)"
+            },
+            {
+              "flags": "--days <n>",
+              "name": "days",
+              "required": false,
+              "default": "7",
+              "description": "Whole days before today to fetch when they are not archived yet (1-180)"
+            },
+            {
+              "flags": "--update-baseline",
+              "name": "updateBaseline",
+              "required": false,
+              "default": null,
+              "description": "Write the committed baseline (.sfdt/evidence-baseline.json, totals only) from the last 7 days instead of comparing with it"
+            },
+            {
+              "flags": "--notify",
+              "name": "notify",
+              "required": false,
+              "default": null,
+              "description": "Send the result to configured notification channels"
+            },
+            {
+              "flags": "--json",
+              "name": "json",
+              "required": false,
+              "default": null,
+              "description": "Emit structured JSON to stdout"
             }
           ],
           "subcommands": []
@@ -2794,7 +3005,7 @@
       "path": [
         "monitor"
       ],
-      "description": "Monitor org health — limits (incl. elastic async Apex), Apex failures, security score, org info & release version, deployment history, legacy API usage, paused flows, and metadata backup",
+      "description": "Monitor org health — limits (incl. elastic async Apex), Apex failures, security score, org info & release version, deployment history, legacy API usage, paused flows, Apex compile status, record growth, and metadata backup",
       "aliases": [],
       "hidden": false,
       "arguments": [],
@@ -2823,7 +3034,7 @@
               "name": "backup",
               "required": false,
               "default": null,
-              "description": "Also run a full metadata backup"
+              "description": "Also back up the metadata the org lists (see \"monitor backup\")"
             },
             {
               "flags": "--json",
@@ -3039,12 +3250,68 @@
           "subcommands": []
         },
         {
+          "id": "monitor apex-compile",
+          "path": [
+            "monitor",
+            "apex-compile"
+          ],
+          "description": "Run only the \"apex-compile\" monitoring check",
+          "aliases": [],
+          "hidden": false,
+          "arguments": [],
+          "options": [
+            {
+              "flags": "--org <alias>",
+              "name": "org",
+              "required": false,
+              "default": null,
+              "description": "Org alias (defaults to config.defaultOrg)"
+            },
+            {
+              "flags": "--json",
+              "name": "json",
+              "required": false,
+              "default": null,
+              "description": "Emit structured JSON to stdout"
+            }
+          ],
+          "subcommands": []
+        },
+        {
+          "id": "monitor record-counts",
+          "path": [
+            "monitor",
+            "record-counts"
+          ],
+          "description": "Run only the \"record-counts\" monitoring check",
+          "aliases": [],
+          "hidden": false,
+          "arguments": [],
+          "options": [
+            {
+              "flags": "--org <alias>",
+              "name": "org",
+              "required": false,
+              "default": null,
+              "description": "Org alias (defaults to config.defaultOrg)"
+            },
+            {
+              "flags": "--json",
+              "name": "json",
+              "required": false,
+              "default": null,
+              "description": "Emit structured JSON to stdout"
+            }
+          ],
+          "subcommands": []
+        },
+        {
           "id": "monitor backup",
           "path": [
             "monitor",
             "backup"
           ],
-          "description": "Retrieve a full metadata backup into the configured backup directory",
+          "description": "Back up the metadata the org lists into the configured backup directory; the result says what is missing or partial",
           "aliases": [],
           "hidden": false,
           "arguments": [],
@@ -3117,7 +3384,7 @@
               "name": "node",
               "required": false,
               "default": "22",
-              "description": "Node.js version for the CI runner (@sfdt/cli requires >= 22.15)"
+              "description": "Node.js version for the CI runner (@sfdt/cli requires >= 22.19)"
             },
             {
               "flags": "--out <path>",
@@ -3724,6 +3991,10 @@
           "mutating": true
         },
         {
+          "name": "sfdt_scratch_pool_status",
+          "mutating": false
+        },
+        {
           "name": "sfdt_scratch_pool",
           "mutating": true
         }
@@ -3772,6 +4043,55 @@
               "required": false,
               "default": null,
               "description": "Emit the report to stdout instead of writing a file"
+            },
+            {
+              "flags": "--fail-on <severity>",
+              "name": "failOn",
+              "required": false,
+              "default": null,
+              "description": "Exit 1 when a flow has an issue of this severity or higher (info, low, medium, high)"
+            },
+            {
+              "flags": "--min-score <score>",
+              "name": "minScore",
+              "required": false,
+              "default": null,
+              "description": "Exit 1 when a flow scores below this (0-100)"
+            }
+          ],
+          "subcommands": []
+        },
+        {
+          "id": "flow map",
+          "path": [
+            "flow",
+            "map"
+          ],
+          "description": "Map record-triggered flows per object and timing with their trigger order, scheduled flows with their next run, and Flow tests per flow",
+          "aliases": [],
+          "hidden": false,
+          "arguments": [],
+          "options": [
+            {
+              "flags": "--org <alias>",
+              "name": "org",
+              "required": false,
+              "default": null,
+              "description": "Org alias (defaults to config.defaultOrg)"
+            },
+            {
+              "flags": "--output <file>",
+              "name": "output",
+              "required": false,
+              "default": null,
+              "description": "Write report to this path (default: logs/flow-map-latest.json)"
+            },
+            {
+              "flags": "--json",
+              "name": "json",
+              "required": false,
+              "default": null,
+              "description": "Emit the report to stdout instead of writing a file"
             }
           ],
           "subcommands": []
@@ -3782,7 +4102,7 @@
             "flow",
             "conflicts"
           ],
-          "description": "List record-triggered Flow groups that fire on the same object + timing + event",
+          "description": "List record-triggered Flows that fire on the same object + timing + event, in trigger order",
           "aliases": [],
           "hidden": false,
           "arguments": [],
@@ -3837,7 +4157,7 @@
       "path": [
         "extension"
       ],
-      "description": "Manage the Chrome extension bridge (native messaging host)",
+      "description": "Chrome extension: telemetry snapshot, and status and removal of the deprecated native messaging host",
       "aliases": [],
       "hidden": false,
       "arguments": [],
@@ -3849,7 +4169,7 @@
             "extension",
             "install-host"
           ],
-          "description": "Install the Chrome native messaging host manifest for the SFDT for Salesforce extension",
+          "description": "Deprecated: install the Chrome native messaging host manifest (the extension connects through `sfdt ui`)",
           "aliases": [],
           "hidden": false,
           "arguments": [],
@@ -3891,7 +4211,7 @@
             "extension",
             "uninstall-host"
           ],
-          "description": "Remove the native messaging host manifest from one or all browsers",
+          "description": "Remove the deprecated native messaging host (manifest and registry keys) from one or all browsers",
           "aliases": [],
           "hidden": false,
           "arguments": [],
@@ -3947,7 +4267,7 @@
             "extension",
             "status"
           ],
-          "description": "Report which browsers have the native host manifest installed",
+          "description": "Report which browsers have the deprecated native messaging host installed",
           "aliases": [],
           "hidden": false,
           "arguments": [],
@@ -4132,7 +4452,7 @@
           "name": "extension",
           "required": false,
           "default": null,
-          "description": "Run only the extension-stack checks (bridge, native host, feature flags, telemetry)"
+          "description": "Run only the extension-stack checks (bridge, feature flags, telemetry)"
         },
         {
           "flags": "--org <alias>",
@@ -4193,7 +4513,22 @@
           "aliases": [],
           "hidden": false,
           "arguments": [],
-          "options": [],
+          "options": [
+            {
+              "flags": "--toolsets <list>",
+              "name": "toolsets",
+              "required": false,
+              "default": null,
+              "description": "Offer only the tools of these groups (comma-separated): config-utils, core, metadata, org-health, testing-quality (default: all; env SFDT_MCP_TOOLSETS)"
+            },
+            {
+              "flags": "--read-only",
+              "name": "readOnly",
+              "required": false,
+              "default": null,
+              "description": "Offer no tool that changes an org or writes files into the project, and refuse a call to one; sfdt still writes its own logs and caches (env SFDT_MCP_READ_ONLY=true)"
+            }
+          ],
           "subcommands": []
         },
         {
@@ -4226,68 +4561,6 @@
       "source": "src/commands/mcp.js"
     },
     {
-      "id": "plugin",
-      "path": [
-        "plugin"
-      ],
-      "description": "Manage sfdt CLI plugins",
-      "aliases": [],
-      "hidden": false,
-      "arguments": [],
-      "options": [],
-      "subcommands": [
-        {
-          "id": "plugin create",
-          "path": [
-            "plugin",
-            "create"
-          ],
-          "description": "Scaffold a new sfdt CLI plugin project (deprecated: use `sf dev generate plugin`)",
-          "aliases": [],
-          "hidden": false,
-          "arguments": [
-            {
-              "name": "name",
-              "required": false,
-              "variadic": false,
-              "description": ""
-            }
-          ],
-          "options": [
-            {
-              "flags": "-d, --description <desc>",
-              "name": "description",
-              "required": false,
-              "default": null,
-              "description": "Plugin description"
-            },
-            {
-              "flags": "-a, --author <author>",
-              "name": "author",
-              "required": false,
-              "default": null,
-              "description": "Plugin author"
-            }
-          ],
-          "subcommands": []
-        }
-      ],
-      "mutating": true,
-      "requiresProject": true,
-      "requiresOrg": false,
-      "supportsJson": false,
-      "docsCategory": "platform-bridge",
-      "surfaces": {
-        "cli": true,
-        "sfPlugin": true,
-        "gui": false,
-        "vscode": true,
-        "chrome": false
-      },
-      "mcpTools": [],
-      "source": "src/commands/plugin.js"
-    },
-    {
       "id": "skills",
       "path": [
         "skills"
@@ -4304,7 +4577,7 @@
             "skills",
             "export"
           ],
-          "description": "Export local agent skills to IDE/agent-specific configurations",
+          "description": "Export the bundled agent skills into a project, one folder per skill, or as a pack",
           "aliases": [],
           "hidden": false,
           "arguments": [],
@@ -4314,7 +4587,7 @@
               "name": "target",
               "required": true,
               "default": null,
-              "description": "Target IDE/Agent format (claude | cursor | codex | windsurf | pack)"
+              "description": "Layout to write: agents (.agents/skills + AGENTS.md, the layout Codex, Cursor and Windsurf document; not tested with those agents) | claude (.claude/skills) | pack; cursor, codex and windsurf are deprecated aliases of agents"
             },
             {
               "flags": "--out <dir>",
@@ -4354,7 +4627,7 @@
       "path": [
         "ci"
       ],
-      "description": "Generate CI/CD pipeline templates (monitoring, smart deploy, release, scratch-org CI)",
+      "description": "Generate CI/CD pipeline templates (monitoring, smart deploy, release, scratch-org CI, agent test gate, evidence archive)",
       "aliases": [],
       "hidden": false,
       "arguments": [],
@@ -4383,7 +4656,7 @@
               "name": "type",
               "required": false,
               "default": "monitor",
-              "description": "Workflow type: monitor | deploy | release | scratch"
+              "description": "Workflow type: monitor | deploy | release | scratch | agent-test | archive"
             },
             {
               "flags": "--auth <method>",
@@ -4404,7 +4677,7 @@
               "name": "cron",
               "required": false,
               "default": "0 6 * * *",
-              "description": "Cron schedule for monitoring workflows"
+              "description": "Cron schedule for monitor and archive workflows (keep archive daily)"
             },
             {
               "flags": "--org <alias>",
@@ -4463,11 +4736,32 @@
               "description": "Deploy only: post the validation result on the pull request (sfdt deploy --smart --pr-comment), with the token wiring each provider needs"
             },
             {
+              "flags": "--agent <apiName>",
+              "name": "agent",
+              "required": false,
+              "default": null,
+              "description": "Agent API name to activate before the test, for --type agent-test"
+            },
+            {
+              "flags": "--agent-version <n>",
+              "name": "agentVersion",
+              "required": false,
+              "default": null,
+              "description": "Agent version number to activate (the vN of its BotVersion), for --type agent-test"
+            },
+            {
+              "flags": "--spec <apiName>",
+              "name": "spec",
+              "required": false,
+              "default": null,
+              "description": "Agent test API name (AiTestingDefinition or AiEvaluationDefinition) to run, for --type agent-test"
+            },
+            {
               "flags": "--node <version>",
               "name": "node",
               "required": false,
               "default": "22",
-              "description": "Node.js version for the CI runner (@sfdt/cli requires >= 22.15)"
+              "description": "Node.js version for the CI runner (@sfdt/cli requires >= 22.19)"
             },
             {
               "flags": "--out <path>",
@@ -4532,6 +4826,27 @@
               "default": null,
               "description": "Skip the sign-in attempt (static checks only)"
             },
+            {
+              "flags": "--json",
+              "name": "json",
+              "required": false,
+              "default": null,
+              "description": "Emit the result as JSON"
+            }
+          ],
+          "subcommands": []
+        },
+        {
+          "id": "ci describe",
+          "path": [
+            "ci",
+            "describe"
+          ],
+          "description": "Describe the project's pipeline rules (read-only): target orgs, coverage, preflight and smart-deploy gates, CI auth and secret names, release settings and the sfdt pipelines on disk",
+          "aliases": [],
+          "hidden": false,
+          "arguments": [],
+          "options": [
             {
               "flags": "--json",
               "name": "json",
@@ -4634,7 +4949,7 @@
               "name": "json",
               "required": false,
               "default": null,
-              "description": "Emit the result as JSON"
+              "description": "Emit the result as one JSON envelope on stdout"
             }
           ],
           "subcommands": []
@@ -4732,7 +5047,7 @@
           "name": "json",
           "required": false,
           "default": null,
-          "description": "Emit the result as JSON"
+          "description": "Emit the result as one JSON envelope on stdout"
         }
       ],
       "subcommands": [],
@@ -4900,7 +5215,7 @@
             "soql",
             "search"
           ],
-          "description": "Find sObjects by name (schema search across the org inventory)",
+          "description": "Find sObjects by name (schema search across the org inventory), with approximate record counts",
           "aliases": [],
           "hidden": false,
           "arguments": [
@@ -4949,7 +5264,7 @@
             "soql",
             "describe"
           ],
-          "description": "Describe an sObject: fields, types, picklists, and child relationships",
+          "description": "Describe an sObject: fields, types, picklists, child relationships, and approximate record count",
           "aliases": [],
           "hidden": false,
           "arguments": [
@@ -5381,6 +5696,13 @@
               "description": "Field to set; repeatable"
             },
             {
+              "flags": "--skip-assignment-rules",
+              "name": "skipAssignmentRules",
+              "required": false,
+              "default": null,
+              "description": "Skip the active lead and case assignment rules on this update (as sf data update record)"
+            },
+            {
               "flags": "--dry-run",
               "name": "dryRun",
               "required": false,
@@ -5435,6 +5757,13 @@
               "required": false,
               "default": null,
               "description": "Override a field on the copy; repeatable"
+            },
+            {
+              "flags": "--skip-assignment-rules",
+              "name": "skipAssignmentRules",
+              "required": false,
+              "default": null,
+              "description": "Skip the active lead and case assignment rules on insert (as sf data create record)"
             },
             {
               "flags": "--dry-run",
@@ -6226,6 +6555,69 @@
           "subcommands": []
         },
         {
+          "id": "permissions assign",
+          "path": [
+            "permissions",
+            "assign"
+          ],
+          "description": "Assign a permission set to a user",
+          "aliases": [],
+          "hidden": false,
+          "arguments": [],
+          "options": [
+            {
+              "flags": "--parent <label>",
+              "name": "parent",
+              "required": true,
+              "default": null,
+              "description": "Permission set label or API name"
+            },
+            {
+              "flags": "--user <username>",
+              "name": "user",
+              "required": true,
+              "default": null,
+              "description": "The user who gets it"
+            },
+            {
+              "flags": "--org <alias>",
+              "name": "org",
+              "required": false,
+              "default": null,
+              "description": "Org alias (defaults to config.defaultOrg)"
+            },
+            {
+              "flags": "--dry-run",
+              "name": "dryRun",
+              "required": false,
+              "default": null,
+              "description": "Check the permission set and the user, and change nothing"
+            },
+            {
+              "flags": "--yes",
+              "name": "yes",
+              "required": false,
+              "default": null,
+              "description": "Skip the confirmation prompt"
+            },
+            {
+              "flags": "--production",
+              "name": "production",
+              "required": false,
+              "default": null,
+              "description": "Acknowledge that the target org is production"
+            },
+            {
+              "flags": "--json",
+              "name": "json",
+              "required": false,
+              "default": null,
+              "description": "Emit structured JSON to stdout"
+            }
+          ],
+          "subcommands": []
+        },
+        {
           "id": "permissions fix",
           "path": [
             "permissions",
@@ -6305,6 +6697,10 @@
         },
         {
           "name": "sfdt_permissions_grant",
+          "mutating": true
+        },
+        {
+          "name": "sfdt_permissions_assign",
           "mutating": true
         },
         {

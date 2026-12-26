@@ -1,8 +1,3 @@
-// Fixture Flows for the field-write extractor (P4-4). Each is a realistic
-// Tooling API `Flow.Metadata` payload — the same shape `normalize()` consumes —
-// trimmed to the keys the extractor reads plus enough context (start block,
-// variables, filters) to exercise object resolution and the read/write split.
-
 import type { RawFlowMetadata } from '../../src/normalize.js';
 
 /**
@@ -34,15 +29,12 @@ export const beforeSaveCaseFlow: RawFlowMetadata = {
       assignmentItems: [
         { assignToReference: '$Record.Priority', operator: 'Assign', value: { stringValue: 'High' } },
         { assignToReference: '$Record.Status', operator: 'Assign', value: { stringValue: 'Escalated' } },
-        // Not a field write: a plain flow variable.
         { assignToReference: 'counterVar', operator: 'Add', value: { numberValue: 1 } },
-        // Not a field write: a non-record global.
         { assignToReference: '$Flow.CurrentDateTime', operator: 'Assign', value: {} },
       ],
     },
   ],
   recordLookups: [
-    // A pure READ — must produce no writes at all.
     {
       name: 'Get_Account',
       label: 'Get Account',
@@ -100,7 +92,6 @@ export const sobjectVariableFlow: RawFlowMetadata = {
   screens: [{ name: 'Collect', label: 'Collect Details', fields: [{ fieldType: 'InputField' }] }],
   variables: [
     { name: 'newContact', dataType: 'SObject', objectType: 'Contact', isCollection: false },
-    // Non-sObject variable: assigning "into" it cannot be bound to an object.
     { name: 'wrapper', dataType: 'Apex', apexClass: 'ContactWrapper' },
   ],
   assignments: [
@@ -110,7 +101,6 @@ export const sobjectVariableFlow: RawFlowMetadata = {
       assignmentItems: [
         { assignToReference: 'newContact.FirstName', operator: 'Assign', value: {} },
         { assignToReference: 'newContact.Email', operator: 'Assign', value: {} },
-        // Unresolvable head → reported, but only as `inferred`.
         { assignToReference: 'wrapper.Email', operator: 'Assign', value: {} },
       ],
     },
@@ -144,7 +134,6 @@ export const loopUpdateFlow: RawFlowMetadata = {
       label: 'Stamp Description',
       assignmentItems: [
         { assignToReference: 'Loop_Cases.Description', operator: 'Assign', value: {} },
-        // Relationship hop — real write attempt, object cannot be bound.
         { assignToReference: 'Loop_Cases.Account.Name', operator: 'Assign', value: {} },
       ],
     },

@@ -1,15 +1,13 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('execa', () => ({ execa: vi.fn() }));
-vi.mock('glob', () => ({ glob: vi.fn() }));
-vi.mock('../../src/lib/metadata-mapper.js', () => ({
-  getMetadataType: vi.fn(),
-  getMemberName: vi.fn(),
+vi.mock('../../src/lib/source-inventory.js', () => ({
+  buildSourceInventory: vi.fn(),
 }));
 
+import path from 'path';
 import { execa } from 'execa';
-import { glob } from 'glob';
-import { getMetadataType, getMemberName } from '../../src/lib/metadata-mapper.js';
+import { buildSourceInventory } from '../../src/lib/source-inventory.js';
 import { fetchInventory, fetchOrgInventory, fetchLocalInventory } from '../../src/lib/org-inventory.js';
 
 const BASE_CONFIG = {
@@ -21,7 +19,6 @@ beforeEach(() => vi.resetAllMocks());
 
 describe('fetchOrgInventory', () => {
   it('returns a Map with member Sets per type', async () => {
-    // First call: list metadata types
     execa.mockResolvedValueOnce({
       stdout: JSON.stringify({
         status: 0,
@@ -33,14 +30,12 @@ describe('fetchOrgInventory', () => {
         },
       }),
     });
-    // Second call: list ApexClass members
     execa.mockResolvedValueOnce({
       stdout: JSON.stringify({
         status: 0,
         result: [{ fullName: 'MyClass' }, { fullName: 'OtherClass' }],
       }),
     });
-    // Third call: list Flow members
     execa.mockResolvedValueOnce({
       stdout: JSON.stringify({ status: 0, result: [] }),
     });
@@ -48,7 +43,7 @@ describe('fetchOrgInventory', () => {
     const map = await fetchOrgInventory('dev', BASE_CONFIG);
 
     expect(map.get('ApexClass')).toEqual(new Set(['MyClass', 'OtherClass']));
-    expect(map.has('Flow')).toBe(false); // empty types omitted
+    expect(map.has('Flow')).toBe(false);
   });
 
   it('ignores types that return empty results', async () => {
@@ -67,31 +62,48 @@ describe('fetchOrgInventory', () => {
   });
 });
 
+describe('fetchOrgInventory and the types it could not list', () => {
+  const list = (options) => {
+    execa.mockImplementation(async (_bin, args) => {
+      const type = args[args.indexOf('--metadata-type') + 1];
+      if (type !== 'ApexClass') throw new Error('not listable');
+      return { stdout: JSON.stringify({ status: 0, result: [{ fullName: 'One' }] }) };
+    });
+    return fetchOrgInventory('dev', null, { metadataTypes: ['ApexClass', 'Layout'], ...options });
+  };
+
+  it('U159: a caller that asks is told, and told how many were asked for; the others get the Map and the printed warning', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const onUnlisted = vi.fn();
+    const told = await list({ onUnlisted });
+    expect(onUnlisted.mock.calls).toEqual([[{ types: ['Layout'], total: 2, message: expect.stringMatching(/could not list 1 metadata type\(s\) from dev: Layout/) }]]);
+    expect(warn).not.toHaveBeenCalled();
+
+    expect(await list()).toEqual(told);
+    expect(warn).toHaveBeenCalledWith('Warning: could not list 1 metadata type(s) from dev: Layout. Inventory may be incomplete.');
+    warn.mockRestore();
+  });
+});
+
 describe('fetchLocalInventory', () => {
-  it('returns a Map of type → Set<member> from globbed files', async () => {
-    glob.mockResolvedValue([
-      'classes/MyClass.cls-meta.xml',
-      'classes/OtherClass.cls-meta.xml',
-      'flows/MyFlow.flow-meta.xml',
+  it('returns the registry-backed inventory of the default source path', async () => {
+    const inventory = new Map([
+      ['ApexClass', new Set(['MyClass', 'OtherClass'])],
+      ['Flow', new Set(['MyFlow'])],
     ]);
-    getMetadataType
-      .mockReturnValueOnce('ApexClass')
-      .mockReturnValueOnce('ApexClass')
-      .mockReturnValueOnce('Flow');
-    getMemberName
-      .mockReturnValueOnce('MyClass')
-      .mockReturnValueOnce('OtherClass')
-      .mockReturnValueOnce('MyFlow');
+    buildSourceInventory.mockResolvedValue({ inventory, unmapped: [] });
 
     const map = await fetchLocalInventory(BASE_CONFIG);
 
-    expect(map.get('ApexClass')).toEqual(new Set(['MyClass', 'OtherClass']));
-    expect(map.get('Flow')).toEqual(new Set(['MyFlow']));
+    expect(map).toBe(inventory);
+    expect(buildSourceInventory).toHaveBeenCalledWith(
+      path.join('/project', 'force-app/main/default'),
+      { projectRoot: '/project' },
+    );
   });
 
-  it('skips files with SKIP or UNKNOWN type', async () => {
-    glob.mockResolvedValue(['__tests__/Foo.test.js', 'unknown/file.xml']);
-    getMetadataType.mockReturnValueOnce('SKIP').mockReturnValueOnce('UNKNOWN');
+  it('leaves files with no metadata type out of the inventory', async () => {
+    buildSourceInventory.mockResolvedValue({ inventory: new Map(), unmapped: ['force-app/main/default/unknown/file.xml'] });
 
     const map = await fetchLocalInventory(BASE_CONFIG);
     expect(map.size).toBe(0);
@@ -100,7 +112,7 @@ describe('fetchLocalInventory', () => {
 
 describe('fetchInventory', () => {
   it('calls fetchLocalInventory when source is "local"', async () => {
-    glob.mockResolvedValue([]);
+    buildSourceInventory.mockResolvedValue({ inventory: new Map(), unmapped: [] });
     const map = await fetchInventory('local', BASE_CONFIG);
     expect(map instanceof Map).toBe(true);
     expect(execa).not.toHaveBeenCalled();
@@ -121,7 +133,6 @@ describe('fetchInventory', () => {
 
 describe('fetchOrgInventory metadataTypes filter', () => {
   it('skips listMetadataTypes when metadataTypes is provided', async () => {
-    // Only mock the member listing calls — no list-metadata-types call should happen
     execa.mockResolvedValueOnce({
       stdout: JSON.stringify({ status: 0, result: [{ fullName: 'MyClass' }] }),
     });
@@ -135,7 +146,6 @@ describe('fetchOrgInventory metadataTypes filter', () => {
 
     expect(map.get('ApexClass')).toEqual(new Set(['MyClass']));
     expect(map.get('CustomObject')).toEqual(new Set(['Widget__c']));
-    // Two member-list calls — no extra call to list-metadata-types
     expect(execa).toHaveBeenCalledTimes(2);
     for (const call of execa.mock.calls) {
       expect(call[1]).not.toContain('metadata-types');
@@ -184,5 +194,15 @@ describe('fetchOrgInventory withDates mode', () => {
     const map = await fetchOrgInventory('dev', BASE_CONFIG);
     expect(map.get('ApexClass')).toBeInstanceOf(Set);
     expect(map.get('ApexClass').has('MyClass')).toBe(true);
+  });
+});
+
+describe('the warning about types that could not be listed', () => {
+  it('a line break in a type name or org alias cannot forge a log line', async () => {
+    execa.mockResolvedValueOnce({ stdout: JSON.stringify({ result: { metadataObjects: [{ xmlName: 'Bad\r\nType' }] } }) });
+    execa.mockRejectedValueOnce(new Error('not listable'));
+    const onUnlisted = vi.fn();
+    await fetchOrgInventory('dev\nforged', BASE_CONFIG, { onUnlisted });
+    expect(onUnlisted.mock.calls[0][0].message).not.toMatch(/[\r\n]/);
   });
 });

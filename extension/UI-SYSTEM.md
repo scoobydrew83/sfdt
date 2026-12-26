@@ -652,8 +652,8 @@ adds a flex container that does nothing.
 
 Applied: Org Health, Field Impact and Event Monitor got the shell because their
 status/filter/search rows have to remain reachable while long output scrolls
-under them. `trigger-conflicts`, `saved-soql`, `scheduled-flow-explorer`,
-`org-switcher` and friends did not, because their `.sfdt-row` uses are inline
+under them. So does Trigger Conflicts, whose view toggle and Refresh sit above a
+long list. `saved-soql`, `scheduled-flow-explorer`, `org-switcher` and friends did not, because their `.sfdt-row` uses are inline
 content — a legend, a heading, a list row — not a control strip.
 
 An earlier pass of this sweep matched on "has a `.sfdt-row` near the top" and

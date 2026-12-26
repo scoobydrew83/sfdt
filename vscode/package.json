@@ -2,7 +2,7 @@
   "name": "sfdt-devtools",
   "displayName": "SFDT for Salesforce",
   "description": "A full command center for the sfdt CLI in VS Code: a grouped Commands tree for every sfdt command, a live Status panel (org, branch, versions), the Org Health view, an org picker, the embedded dashboard, and per-org window theming.",
-  "version": "0.7.2",
+  "version": "0.8.0",
   "private": true,
   "type": "module",
   "publisher": "sfdt",
@@ -18,7 +18,7 @@
     "url": "https://github.com/scoobydrew83/sfdt/issues"
   },
   "engines": {
-    "vscode": "^1.80.0"
+    "vscode": "^1.129.0"
   },
   "categories": [
     "Other",
@@ -34,6 +34,7 @@
   ],
   "activationEvents": [
     "workspaceContains:**/*.aiEvaluationDefinition-meta.xml",
+    "workspaceContains:**/*.aiTestingDefinition-meta.xml",
     "workspaceContains:**/sfdx-project.json"
   ],
   "main": "./dist/extension.cjs",
@@ -46,6 +47,12 @@
     "package": "npm run build && vsce package --no-dependencies"
   },
   "contributes": {
+    "mcpServerDefinitionProviders": [
+      {
+        "id": "sfdt.mcpServer",
+        "label": "SFDT (sfdt mcp start)"
+      }
+    ],
     "viewsContainers": {
       "activitybar": [
         {
@@ -190,8 +197,13 @@
       },
       {
         "command": "sfdt.doctor",
-        "title": "SFDT: Run Doctor (browser-extension bridge)",
+        "title": "SFDT: Run Doctor",
         "icon": "$(verified)"
+      },
+      {
+        "command": "sfdt.doctor-extension",
+        "title": "SFDT: Run Doctor (browser-extension bridge)",
+        "icon": "$(plug)"
       },
       {
         "command": "sfdt.review",
@@ -474,11 +486,11 @@
     }
   },
   "dependencies": {
-    "@sfdt/flow-core": "^0.16.1"
+    "@sfdt/flow-core": "^0.17.0"
   },
   "devDependencies": {
     "@types/node": "^25.9.13",
-    "@types/vscode": "~1.80.0",
+    "@types/vscode": "~1.125.0",
     "@vscode/vsce": "^4.1.1",
     "esbuild": "^0.28.2",
     "typescript": "^5.6.3",

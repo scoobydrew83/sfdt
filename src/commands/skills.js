@@ -5,11 +5,31 @@ import { fileURLToPath } from 'url';
 import { glob } from 'glob';
 import { resolveExitCode } from '../lib/exit-codes.js';
 import { emitJson, emitJsonError } from '../lib/output.js';
+import {
+  AGENTS_TARGET,
+  DEPRECATED_TARGET_ALIASES,
+  exportAgentsLayout,
+  exportClaudeLayout,
+  isEvalFile,
+  resolveExportTarget,
+} from '../lib/skills-export.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-// skills/ lives at package root, which is 2 levels up from src/commands/
+// GUARD(test: test/commands/skills.test.js::finds the bundled skills when the CWD is outside the package): CWD-based skills path breaks installed packages
 const SKILLS_DIR = path.resolve(__dirname, '..', '..', 'skills');
+
+/** One frontmatter value without its quotes; a double-quoted one also has its escapes (\") decoded. */
+function parseScalar(text) {
+  if (/^".*"$/.test(text)) {
+    try {
+      return JSON.parse(text);
+    } catch {
+      // GUARD(test: test/commands/skills.test.js::exports a description holding a YAML escape that JSON does not have): YAML escapes that JSON lacks must not crash export
+    }
+  }
+  return text.replace(/^['"]|['"]$/g, '');
+}
 
 function parseFrontmatter(content) {
   const match = content.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n/);
@@ -24,37 +44,29 @@ function parseFrontmatter(content) {
   for (const line of lines) {
     if (!line.trim()) continue;
 
-    // Check for array item like "  - value"
     if (line.trim().startsWith('-') && currentKey) {
       if (!Array.isArray(frontmatter[currentKey])) {
         frontmatter[currentKey] = [];
       }
-      const val = line.trim().slice(1).trim().replace(/^['"]|['"]$/g, '');
+      const val = parseScalar(line.trim().slice(1).trim());
       frontmatter[currentKey].push(val);
       continue;
     }
 
-    // Check for key-value pair like "key: value" or "key:"
     const colonIndex = line.indexOf(':');
     if (colonIndex !== -1) {
       const key = line.slice(0, colonIndex).trim();
-      const val = line.slice(colonIndex + 1).trim().replace(/^['"]|['"]$/g, '');
+      const val = parseScalar(line.slice(colonIndex + 1).trim());
       currentKey = key;
       if (val) {
         frontmatter[key] = val;
       } else {
-        frontmatter[key] = []; // assume list is starting
+        frontmatter[key] = [];
       }
     }
   }
 
   return { frontmatter, body };
-}
-
-// Eval prompt seeds (skills/<name>/evals/) are authoring/benchmarking assets —
-// they must not ship in exported packs or installed .claude/skills folders.
-function isEvalFile(relOrAbsPath) {
-  return relOrAbsPath.split(/[\\/]/).includes('evals');
 }
 
 /**
@@ -65,13 +77,11 @@ function isEvalFile(relOrAbsPath) {
 async function exportPack(parsedSkills, outOption) {
   const outDir = path.resolve(process.cwd(), outOption || 'sfdt-skills-pack');
 
-  // Enumerate every file under the package skills/ dir once, then group by folder.
   const allFiles = (await glob('**/*', { cwd: SKILLS_DIR, nodir: true }))
     .map((f) => f.split(path.sep).join('/'))
     .filter((f) => !isEvalFile(f));
 
-  // Start from a clean skills/ tree so a renamed or removed skill doesn't leave a
-  // stale folder behind on re-export — keeps the pack reproducible from the source.
+  // GUARD(test: test/commands/skills.test.js::writes a manifest.json and copies each skill folder): renamed skills would leave stale folders in the pack
   await fs.emptyDir(path.join(outDir, 'skills'));
 
   const manifestSkills = [];
@@ -81,7 +91,6 @@ async function exportPack(parsedSkills, outOption) {
     const files = allFiles
       .filter((f) => f.startsWith(prefix))
       .map((f) => f.slice(prefix.length))
-      // SKILL.md first, remaining files alphabetically — matches sf-skills ordering.
       .sort((a, b) => (a === 'SKILL.md' ? -1 : b === 'SKILL.md' ? 1 : a.localeCompare(b)));
 
     await fs.copy(path.join(SKILLS_DIR, folderRel), path.join(outDir, 'skills', folderRel), {
@@ -106,11 +115,7 @@ async function exportPack(parsedSkills, outOption) {
   const manifestPath = path.join(outDir, 'manifest.json');
   await fs.writeJson(manifestPath, manifest, { spaces: 2 });
 
-  // The mirror repo (scoobydrew83/sfdt-skills) carries a hand-written README whose
-  // footer records which CLI version it was synced from. Own that one line here,
-  // derived from package.json, so *every* sync path — CI and the documented manual
-  // `sfdt skills export --target pack` command — bumps it in lockstep and it can
-  // never drift out of step with the shipped version (harness H-014).
+  // GUARD(test: test/commands/skills.test.js::bumps the mirror README "Synced from" footer from package.json): mirror README version would drift
   const readmePath = path.join(outDir, 'README.md');
   let readmeSynced = false;
   if (await fs.pathExists(readmePath)) {
@@ -141,10 +146,10 @@ export function registerSkillsCommand(program) {
 
   skills
     .command('export')
-    .description('Export local agent skills to IDE/agent-specific configurations')
+    .description('Export the bundled agent skills into a project, one folder per skill, or as a pack')
     .requiredOption(
       '--target <target>',
-      'Target IDE/Agent format (claude | cursor | codex | windsurf | pack)',
+      'Layout to write: agents (.agents/skills + AGENTS.md, the layout Codex, Cursor and Windsurf document; not tested with those agents) | claude (.claude/skills) | pack; cursor, codex and windsurf are deprecated aliases of agents',
     )
     .option(
       '--out <dir>',
@@ -153,23 +158,27 @@ export function registerSkillsCommand(program) {
     .option('--json', 'Emit the result as JSON')
     .action(async (options) => {
       const jsonMode = !!options.json;
+      const warnings = [];
       try {
-        const target = options.target.toLowerCase();
-        const validTargets = ['claude', 'cursor', 'codex', 'windsurf', 'pack'];
-        if (!validTargets.includes(target)) {
+        const requestedTarget = options.target.toLowerCase();
+        const { target, deprecation } = resolveExportTarget(requestedTarget);
+        const validTargets = [AGENTS_TARGET, 'claude', 'pack', ...Object.keys(DEPRECATED_TARGET_ALIASES)];
+        if (!validTargets.includes(requestedTarget)) {
           throw new Error(
             `--target must be one of: ${validTargets.join(', ')}. Got: ${options.target}`,
           );
+        }
+        if (deprecation) {
+          // GUARD(test: test/commands/skills.test.js::still works as a deprecated alias of agents): deprecation note on stdout corrupts --json
+          process.stderr.write(`${deprecation}\n`);
+          warnings.push(deprecation);
         }
 
         if (!(await fs.pathExists(SKILLS_DIR))) {
           throw new Error(`Skills directory not found at: ${SKILLS_DIR}`);
         }
 
-        // glob() gives no ordering guarantee, so sort — every target downstream
-        // renders in this order (pack manifest, rules markdown, .claude/skills).
-        // Unsorted, each export reshuffles skills and shows up as a spurious diff
-        // in the generated pack repo.
+        // GUARD(test: test/commands/skills.test.js::orders manifest skills deterministically regardless of glob order): unsorted glob makes spurious pack diffs
         const skillFiles = (await glob('**/SKILL.md', { cwd: SKILLS_DIR, absolute: true })).sort(
           (a, b) => a.localeCompare(b),
         );
@@ -185,13 +194,10 @@ export function registerSkillsCommand(program) {
             file: path.relative(SKILLS_DIR, file),
             name: frontmatter.name || path.basename(path.dirname(file)),
             description: frontmatter.description || '',
-            triggers: frontmatter.triggers || [],
             body: body.trim(),
           });
         }
 
-        // `pack` target emits an `npx skills add`-compatible pack (manifest.json +
-        // skill folders), mirroring forcedotcom/sf-skills, rather than IDE rules files.
         if (target === 'pack') {
           const result = await exportPack(parsedSkills, options.out);
           if (jsonMode) {
@@ -206,81 +212,36 @@ export function registerSkillsCommand(program) {
           return;
         }
 
-        // Compile rules markdown
-        let rulesMarkdown = `# Agent Rules & Capabilities\n\n`;
-        rulesMarkdown += `These rules are exported from sfdt CLI Skills Pack.\n\n`;
-        rulesMarkdown += `---\n\n`;
-
-        for (const skill of parsedSkills) {
-          rulesMarkdown += `# Skill: ${skill.name}\n`;
-          if (skill.description) {
-            rulesMarkdown += `**Description:** ${skill.description}\n`;
-          }
-          if (skill.triggers && skill.triggers.length > 0) {
-            rulesMarkdown += `**Triggers:** ${skill.triggers.join(', ')}\n`;
-          }
-          rulesMarkdown += `\n## Instructions\n\n`;
-          rulesMarkdown += `${skill.body}\n\n`;
-          rulesMarkdown += `---\n\n`;
-        }
-
-        const filesWritten = [];
         const cwd = process.cwd();
-
-        if (target === 'cursor') {
-          const outFile = path.join(cwd, '.cursorrules');
-          await fs.writeFile(outFile, rulesMarkdown, 'utf-8');
-          filesWritten.push(outFile);
-        } else if (target === 'windsurf') {
-          const outFile = path.join(cwd, '.windsurfrules');
-          await fs.writeFile(outFile, rulesMarkdown, 'utf-8');
-          filesWritten.push(outFile);
-        } else if (target === 'codex') {
-          const outFile = path.join(cwd, '.codexrules');
-          await fs.writeFile(outFile, rulesMarkdown, 'utf-8');
-          filesWritten.push(outFile);
-        } else if (target === 'claude') {
-          // Primary: the real Claude Code convention — project skills live as
-          // folders under .claude/skills/<name>/ and are discovered natively
-          // (name + description frontmatter drive triggering).
-          for (const skill of parsedSkills) {
-            const folderRel = path.dirname(skill.file).split(path.sep).join('/');
-            const dest = path.join(cwd, '.claude', 'skills', folderRel);
-            await fs.copy(path.join(SKILLS_DIR, folderRel), dest, {
-              filter: (src) => !isEvalFile(path.relative(SKILLS_DIR, src)),
-            });
-            filesWritten.push(dest);
-          }
-
-          // Legacy compatibility files kept for older tooling that read them
-          const clauderules = path.join(cwd, '.clauderules');
-          await fs.writeFile(clauderules, rulesMarkdown, 'utf-8');
-          filesWritten.push(clauderules);
-
-          const claudecodeJson = path.join(cwd, '.claudecode.json');
-          await fs.writeJson(claudecodeJson, { customInstructions: rulesMarkdown }, { spaces: 2 });
-          filesWritten.push(claudecodeJson);
+        const layout = target === 'claude' ? exportClaudeLayout : exportAgentsLayout;
+        const { files, notes } = await layout(parsedSkills, { skillsDir: SKILLS_DIR, cwd });
+        for (const note of notes) {
+          process.stderr.write(`${note}\n`);
+          warnings.push(note);
         }
 
         if (jsonMode) {
-          emitJson({
-            ok: true,
-            target,
-            skillsCount: parsedSkills.length,
-            files: filesWritten.map((f) => path.relative(cwd, f)),
-          });
+          emitJson(
+            {
+              ok: true,
+              target,
+              requestedTarget,
+              skillsCount: parsedSkills.length,
+              files: files.map((f) => path.relative(cwd, f)),
+            },
+            { warnings },
+          );
         } else {
-          console.log(chalk.green(`\n✓ Successfully exported skills for ${target}!`));
-          console.log(`  Parsed ${parsedSkills.length} skills from sfdt package.`);
-          console.log(`  Written config files:`);
-          for (const f of filesWritten) {
+          console.log(chalk.green(`\n✓ Exported ${parsedSkills.length} skills (${target} layout)`));
+          console.log(`  Written:`);
+          for (const f of files) {
             console.log(`    ${chalk.dim(path.relative(cwd, f))}`);
           }
           console.log('');
         }
       } catch (err) {
         if (jsonMode) {
-          emitJsonError(err);
+          emitJsonError(err, { warnings });
         } else {
           console.error(chalk.red(`skills export failed: ${err.message}`));
           process.exitCode = resolveExitCode(err);

@@ -60,11 +60,6 @@ describe('zod-to-dom buildField', () => {
     expect(() => buildField(z.bigint(), 0n as never)).toThrow(/Unsupported zod type/i);
   });
 
-  // The wrapper branch is the line the zod 4 migration actually changed:
-  // `_def.innerType ?? _def.schema` became `.unwrap()`. Every schema above is bare, so
-  // nothing here exercised it — it was reachable only indirectly through the options
-  // page rendering real feature settings. Real settings shapes are full of
-  // `.default(...)` and `.optional()`, so pin it directly for the next zod major.
   describe('unwraps ZodOptional / ZodDefault to the inner type', () => {
     it('renders a defaulted string as its inner text input', () => {
       const { node, getValue } = buildField(z.string().default('x'), 'hello');

@@ -1,27 +1,3 @@
-// Shared component stylesheet — the presentation half of the design system.
-//
-// lib/tokens.ts centralises the VALUES (colour, spacing, radius, type). This
-// file centralises the COMPONENTS built from them: card, button, pill, meter,
-// table, nav item. Before it existed there were four independently hand-rolled
-// stylesheets (popup, options, workspace-host, shadow-host) and 800+ inline
-// `element.style.cssText` assignments, so every surface reinvented a card and a
-// button slightly differently — which is the structural reason the UI drifted
-// toward looking hand-made.
-//
-// SCOPING RULE — every selector in here MUST start with `.sfdt-`.
-// This sheet is destined for content-script surfaces, where it lands on a live
-// Salesforce page. A bare element selector (`button { … }`, `table { … }`)
-// would restyle Salesforce's own UI, and a generic class (`.card`) would
-// collide with SLDS. test/ui-styles.test.ts enforces the prefix mechanically.
-//
-// COLOUR RULE — no raw hex here either; everything is a `var(--sfdt-color-*)`.
-// Foreground uses the `-text` / `-strong` / `-on-accent` aliases so dark mode is
-// correct (see the header of lib/tokens.ts for why the split exists).
-//
-// Adoption is incremental: surfaces move onto these classes as they're
-// rebuilt. Nothing is deleted from the existing inline styles until the surface
-// that owns them is migrated.
-
 const COMPONENT_STYLE_ID = 'sfdt-component-styles';
 
 export const SFDT_COMPONENT_CSS = `

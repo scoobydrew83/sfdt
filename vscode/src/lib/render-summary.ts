@@ -42,16 +42,9 @@ export const NATIVE_COMMANDS: Record<string, NativeCommandSpec> = {
   audit: { kind: 'audit', json: true, org: true },
   monitor: { kind: 'monitor', json: true, org: true },
   coverage: { kind: 'coverage', json: true, org: true },
-  // `sfdt quality` has no --json/--org yet, and it captures the scanner
-  // output internally: on a real run stdout carries only progress chrome and
-  // (at most) the "scan was SKIPPED" warning parsed by parseQualityOutput.
-  // Violation data comes from the logs/quality-latest.json snapshot the
-  // caller reads alongside the run (renderSummary `options.quality`); a run
-  // with no data from any source renders as inconclusive — never as a clean
-  // success.
+  // GUARD(test: vscode/test/render-summary.test.ts::covers the dedicated shortcuts and matches CLI capabilities): sfdt quality has no --json and no --org
   quality: { kind: 'quality', json: false, org: false },
-  // `sfdt preflight` has no --json yet — interpret by exit code and render
-  // the SFDT_LOG:check:<name>:<status>:<detail> markers it prints on stdout.
+  // GUARD(test: vscode/test/render-summary.test.ts::covers the dedicated shortcuts and matches CLI capabilities): sfdt preflight has no --json
   preflight: { kind: 'preflight', json: false, org: false },
 };
 
@@ -100,8 +93,7 @@ export function renderSummary(
 ): RenderedSummary {
   const label = options.label ?? KIND_LABEL[kind] ?? 'sfdt';
 
-  // Preflight communicates its checks via stdout markers and its verdict via
-  // the exit code — render the check list even when the run "failed".
+  // GUARD(test: vscode/test/render-summary.test.ts::renders check sections even when the run failed): a failed preflight still prints its checks
   if (kind === 'preflight') {
     const rendered = renderPreflight(label, run);
     if (rendered) return rendered;
@@ -126,16 +118,12 @@ export function renderSummary(
         renderQuality(label, run) ??
         renderQualityFromOutput(label, run);
       if (rendered) return rendered;
-      // No scan data from any source. Today's `sfdt quality` swallows the
-      // scanner output, so this is the normal outcome of a native run whose
-      // snapshot didn't update — never report it as a clean success.
+      // GUARD(test: vscode/test/render-summary.test.ts::when no source yields scan data): a run without scan data is not a clean result
       return renderQualityInconclusive(label, run);
     }
   }
   return renderGeneric(label, run);
 }
-
-/* ── audit / monitor snapshots ─────────────────────────────────────────── */
 
 function isSnapshot(v: unknown): v is Snapshot {
   const s = v as Snapshot | null;
@@ -189,8 +177,6 @@ function renderCheck(check: CheckResult, maxFindings = 5): string[] {
   return lines;
 }
 
-/* ── coverage ──────────────────────────────────────────────────────────── */
-
 interface CoverageResult {
   org?: string;
   threshold?: number;
@@ -232,8 +218,6 @@ function renderCoverage(label: string, run: SfdtJsonRun): RenderedSummary | null
   return { title, headline, markdown: lines.join('\n').trim(), severity };
 }
 
-/* ── quality (logs/quality-latest.json `data` shape) ───────────────────── */
-
 export interface QualityResult {
   status?: string;
   summary?: { critical?: number; high?: number; medium?: number; low?: number };
@@ -241,31 +225,41 @@ export interface QualityResult {
   unavailableMessage?: string | null;
 }
 
-// Strip ANSI color codes so chalk-colored CLI lines still match markers.
+interface AnalyzerViolation {
+  rule?: string;
+  severity?: number;
+  message?: string;
+  primaryLocationIndex?: number;
+  locations?: Array<{ file?: string; startLine?: number }>;
+}
 
 /**
- * Shape a Salesforce Code Analyzer JSON payload (`sf scanner run --format
- * json` → `{ result: [{ fileName, violations }] }` or a bare file array, plus
- * the `{"status":"skipped", …}` marker emitted by
- * scripts/quality/code-analyzer.sh) into the quality-latest.json `data` shape.
- * Same contract the GUI applies to the same script output (gui-server
- * parseQualityLines). Returns null for anything else.
+ * Shape a Salesforce Code Analyzer v5 result (`sf code-analyzer run`, JSON
+ * results format: `{ violations: [{ rule, severity, message,
+ * primaryLocationIndex, locations: [{ file, startLine }] }] }`), or the
+ * `{"status":"skipped", …}` marker scripts/quality/code-analyzer.sh prints
+ * when no scan ran, into the quality-latest.json `data` shape. Same contract
+ * the GUI applies to the same script output (gui-server parseQualityLines).
+ * Returns null for anything else.
  */
-function shapeScannerJson(raw: unknown): QualityResult | null {
-  const obj = raw as { status?: string; _sfdt_unavailable?: string; reason?: string; result?: unknown } | null;
-  const skipped = !!obj && !Array.isArray(obj) && (obj.status === 'skipped' || !!obj._sfdt_unavailable);
-  const files = Array.isArray(obj?.result) ? obj.result : Array.isArray(raw) ? raw : null;
-  if (!files && !skipped) return null;
+function shapeAnalyzerJson(raw: unknown): QualityResult | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const obj = raw as { status?: string; _sfdt_unavailable?: string; reason?: string; violations?: unknown };
+  const skipped = obj.status === 'skipped' || !!obj._sfdt_unavailable;
+  const list = Array.isArray(obj.violations) ? (obj.violations as AnalyzerViolation[]) : null;
+  if (!list && !skipped) return null;
 
-  const violations = (files ?? []).flatMap((file: { fileName?: string; violations?: Array<Record<string, unknown>> }) =>
-    (file.violations ?? []).map((v) => ({
-      file: file.fileName ?? '',
-      line: Number(v.line ?? 0),
-      rule: String(v.ruleName ?? v.rule ?? ''),
-      severity: Number(v.severity ?? 3),
+  const violations = (list ?? []).map((v) => {
+    const idx = Number.isInteger(v.primaryLocationIndex) ? (v.primaryLocationIndex as number) : 0;
+    const loc = (Array.isArray(v.locations) && (v.locations[idx] ?? v.locations[0])) || {};
+    return {
+      file: String(loc.file ?? ''),
+      line: Number(loc.startLine ?? 0),
+      rule: String(v.rule ?? ''),
+      severity: typeof v.severity === 'number' ? v.severity : 3,
       message: String(v.message ?? ''),
-    })),
-  );
+    };
+  });
   const summary = violations.reduce(
     (acc, v) => {
       if (v.severity === 1) acc.critical++;
@@ -276,22 +270,53 @@ function shapeScannerJson(raw: unknown): QualityResult | null {
     },
     { critical: 0, high: 0, medium: 0, low: 0 },
   );
-  // A skipped scan (scanner missing or crashed) must never read as a clean
-  // PASS — mirror the CLI/GUI guard.
+  // GUARD(test: vscode/test/render-summary.test.ts::maps the code-analyzer.sh skipped marker to SKIPPED with the reason): a skipped scan is not a clean result
   if (skipped) {
     return {
       status: 'SKIPPED',
       summary,
       violations,
-      unavailableMessage: obj?.reason ?? obj?._sfdt_unavailable ?? 'code scan skipped',
+      unavailableMessage: obj.reason ?? obj._sfdt_unavailable ?? 'code scan skipped',
     };
   }
   return { status: violations.length === 0 ? 'PASS' : 'FAIL', summary, violations };
 }
 
 /**
+ * JSON objects in captured output: each line that is one object, and each
+ * object printed indented from a line that is a bare `{` to its closing `}`
+ * (Code Analyzer v5 writes its results file indented).
+ */
+function jsonObjectsIn(lines: string[]): unknown[] {
+  const found: unknown[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const trimmed = lines[i].trim();
+    if (!trimmed.startsWith('{')) continue;
+    if (trimmed !== '{') {
+      try {
+        found.push(JSON.parse(trimmed));
+      } catch {
+      }
+      continue;
+    }
+    let buf = '';
+    for (let j = i; j < lines.length; j++) {
+      buf += `${lines[j]}\n`;
+      if (!lines[j].trim().startsWith('}')) continue;
+      try {
+        found.push(JSON.parse(buf));
+        i = j;
+        break;
+      } catch {
+      }
+    }
+  }
+  return found;
+}
+
+/**
  * Parse the structured quality result out of raw `sfdt quality` output:
- * a scanner JSON line when the CLI surfaces one, else the CLI's own
+ * a Code Analyzer v5 result when the CLI surfaces one, else the CLI's own
  * "static violation scan was SKIPPED — <reason>" warning (quality.js), so a
  * skipped scan is never rendered as a clean success. Returns null when no
  * marker is present — the caller falls back to the generic renderer, never a
@@ -300,15 +325,9 @@ function shapeScannerJson(raw: unknown): QualityResult | null {
 export function parseQualityOutput(output: string): QualityResult | null {
   const text = stripAnsi(String(output ?? ''));
   let found: QualityResult | null = null;
-  for (const line of text.split('\n')) {
-    const trimmed = line.trim();
-    if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) continue;
-    try {
-      const shaped = shapeScannerJson(JSON.parse(trimmed));
-      if (shaped) found = shaped;
-    } catch {
-      // Not a JSON line — keep scanning.
-    }
+  for (const obj of jsonObjectsIn(text.split('\n'))) {
+    const shaped = shapeAnalyzerJson(obj);
+    if (shaped) found = shaped;
   }
   if (found) return found;
   const skip = text.match(/static violation scan was SKIPPED — ([^\n]+)/);
@@ -395,8 +414,6 @@ function renderQualityResult(label: string, r: QualityResult, warnings: string[]
   return { title, headline, markdown: lines.join('\n').trim(), severity };
 }
 
-/* ── preflight (SFDT_LOG:check markers on stdout) ──────────────────────── */
-
 export interface PreflightCheck {
   name: string;
   status: string;
@@ -443,8 +460,6 @@ function renderPreflight(label: string, run: SfdtJsonRun): RenderedSummary | nul
   if (failed && run.error) lines.push(`> ${run.error}`, '');
   return { title: label, headline, markdown: lines.join('\n').trim(), severity };
 }
-
-/* ── failure / generic fallbacks ───────────────────────────────────────── */
 
 function fencedTail(raw: string, maxLines = 40, maxChars = 4000): string[] {
   const text = String(raw ?? '').trim();

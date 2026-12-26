@@ -1,6 +1,7 @@
 import chalk from 'chalk';
 import ora from 'ora';
 import { resolveExitCode } from './exit-codes.js';
+import { escapeControlCharsInJson } from './control-chars.js';
 
 const SPLASH_INDIGO = '#4F46E5';
 const SPLASH_VIOLET = '#7C3AED';
@@ -96,18 +97,41 @@ export const print = {
 };
 
 /**
+ * Write one envelope on stdout. No control character of a value is written raw (a
+ * value may come from an org or from another program, and stdout may be a
+ * terminal): the ones JSON.stringify leaves as they are become `\uNNNN` escapes,
+ * which a JSON parser reads back as the same characters. The line breaks between
+ * the lines of the indented document are the only raw control characters in it.
+ */
+function writeEnvelope(envelope) {
+  process.stdout.write(escapeControlCharsInJson(JSON.stringify(envelope, null, 2)) + '\n');
+}
+
+/**
  * Emit a successful command result as an sf-native JSON envelope on stdout.
  *
  * Matches the Salesforce CLI (`sf`) convention so `sfdt`/`sf sfdt` output
  * composes in sf-native pipelines: `{ status, result, warnings }` where
  * `status` is the numeric exit code (0 for success).
  *
+ * A command that ran to its end and has a result to show, but whose outcome is
+ * a failure (it will exit non-zero), passes that exit code as `exitCode`: the
+ * envelope then carries it as `status` beside the result, and the process exit
+ * code is set to it, so the two cannot disagree. This is what `sf` itself
+ * prints for such a command (`sf project deploy start --json` on a failed
+ * deploy: `{ status: 1, result, warnings }`). A command that could not run at
+ * all throws, and {@link emitJsonError} prints the error envelope.
+ *
  * @param {*} result - The command payload (previously the top-level object).
  * @param {object} [opts]
  * @param {string[]} [opts.warnings=[]] - Non-fatal warnings to surface.
+ * @param {number} [opts.exitCode=0] - The exit code of the command. When not 0
+ *   it is the envelope's `status` and becomes the process exit code.
  */
-export function emitJson(result, { warnings = [] } = {}) {
-  process.stdout.write(JSON.stringify({ status: 0, result, warnings }, null, 2) + '\n');
+export function emitJson(result, { warnings = [], exitCode = 0 } = {}) {
+  const status = Number.isInteger(exitCode) ? exitCode : 0;
+  writeEnvelope({ status, result, warnings });
+  if (status !== 0) process.exitCode = status;
 }
 
 /**
@@ -120,9 +144,11 @@ export function emitJson(result, { warnings = [] } = {}) {
  * @param {string[]} [opts.warnings=[]] - Non-fatal warnings to surface.
  * @param {object} [opts.data] - Optional structured error context (sf-idiomatic
  *   `data` field), e.g. domain fields a command wants to preserve on failure.
+ * @param {number} [opts.exitCode] - An exit code the command already resolved
+ *   (so `--json` exits as the run without it does); otherwise resolved from `err`.
  */
-export function emitJsonError(err, { warnings = [], data } = {}) {
-  const code = resolveExitCode(err);
+export function emitJsonError(err, { warnings = [], data, exitCode } = {}) {
+  const code = Number.isInteger(exitCode) && exitCode > 0 ? exitCode : resolveExitCode(err);
   const envelope = {
     status: code,
     name: err?.name ?? 'Error',
@@ -131,8 +157,26 @@ export function emitJsonError(err, { warnings = [], data } = {}) {
     warnings,
   };
   if (data !== undefined) envelope.data = data;
-  process.stdout.write(JSON.stringify(envelope, null, 2) + '\n');
+  writeEnvelope(envelope);
   process.exitCode = code;
+}
+
+/**
+ * Run `fn` with console.log going to stderr, so a `--json` run of a command that
+ * prints progress keeps stdout for its one envelope. Restores console.log after.
+ *
+ * @template T
+ * @param {() => Promise<T>} fn
+ * @returns {Promise<T>}
+ */
+export async function withConsoleOnStderr(fn) {
+  const log = console.log;
+  console.log = (...args) => console.error(...args);
+  try {
+    return await fn();
+  } finally {
+    console.log = log;
+  }
 }
 
 /**

@@ -23,11 +23,8 @@ const FIXTURES = path.join(ROOT, 'test', 'fixtures', 'sf-2.161.16');
 const hasJq = spawnSync('bash', ['-c', 'command -v jq'], { encoding: 'utf8' }).status === 0;
 const suite = hasJq ? describe : describe.skip;
 
-// The installed CLI prints a line on stderr on every call, --json included. CAPTURED from the
-// installed CLI: `sf config list --json 2>stderr-update-warning.txt` (no org involved).
 const UPDATE_WARNING = fs.readFileSync(path.join(FIXTURES, 'stderr-update-warning.txt'), 'utf8').trimEnd();
 
-// Like the real CLI: coverage is in the result only when --code-coverage was passed.
 const FAKE_SF = `#!/usr/bin/env bash
 echo "$*" >> "$SF_LOG"
 if [ -n "\${FAKE_STDERR:-}" ]; then echo "$FAKE_STDERR" >&2; fi
@@ -103,7 +100,6 @@ suite('preflight.sh coverage gate', () => {
   });
 
   it('U034: a result with no coverage figure is a warning, not 0% and a failure', () => {
-    // Both answers lack orgWideCoverage, as when the org returns no coverage.
     const res = run({ FAKE_WITH_COVERAGE: path.join(FIXTURES, 'apex-run-test-pass.json') });
     expect(res.stdout).not.toMatch(/Code coverage 0%/);
     expect(checks(res.stdout).some((c) => c.startsWith('Code coverage') && c.includes(':FAIL:'))).toBe(false);
@@ -112,7 +108,7 @@ suite('preflight.sh coverage gate', () => {
 
   it('U034: a warning sf prints on stderr does not stop the coverage from being read', () => {
     const res = run({ FAKE_STDERR: UPDATE_WARNING });
-    expect(checks(res.stdout)).toContain('All Apex tests passed:PASS:');
+    expect(checks(res.stdout)).toContain('All Apex tests passed:PASS:in target');
     expect(checks(res.stdout)).toContain('Code coverage 82% meets threshold (75%):PASS:');
     expect(res.stdout).toMatch(/PREFLIGHT:/);
     expect(res.status).toBe(0);

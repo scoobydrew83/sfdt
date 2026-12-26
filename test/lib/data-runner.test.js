@@ -121,7 +121,6 @@ describe('importDataSet', () => {
 });
 
 describe('deleteDataSet', () => {
-  // An Id export that matched nothing: the run stops there with 0 deleted (see data-delete.test.js).
   const NO_MATCHES = JSON.stringify({ status: 0, result: { totalSize: 0, filePath: '<OUTPUT_FILE>' } });
 
   it('bulk deletes one sObject per distinct query target', async () => {
@@ -152,7 +151,6 @@ describe('deleteDataSet', () => {
     });
     execa.mockResolvedValue({ stdout: NO_MATCHES });
     const res = await deleteDataSet(config, 'qa', 'dev');
-    // Both Account filters must run — deduping by sObject would drop the second.
     expect(execa).toHaveBeenCalledTimes(2);
     expect(res.sobjects).toHaveLength(2);
   });
@@ -160,9 +158,7 @@ describe('deleteDataSet', () => {
     fs.readJson.mockResolvedValueOnce({ queries: ['SELECT Id FROM Account', 'not soql'] });
     execa.mockResolvedValue({ stdout: NO_MATCHES });
     const res = await deleteDataSet(config, 'qa', 'dev');
-    // Only the parseable query runs (its Id export)…
     expect(execa).toHaveBeenCalledTimes(1);
-    // …but the skipped one is still surfaced in the results.
     expect(res.sobjects).toHaveLength(2);
     expect(res.sobjects[0]).toMatchObject({ sobject: 'Account', status: 'ok' });
     expect(res.sobjects[1]).toMatchObject({ sobject: null, status: 'skipped' });
@@ -175,10 +171,6 @@ describe('listDataSets', () => {
     expect(await listDataSets(config)).toEqual(['demo', 'qa']);
   });
 });
-
-// ---------------------------------------------------------------------------
-// Bulk API v2 loading
-// ---------------------------------------------------------------------------
 
 describe('parseCsvHeader', () => {
   it('splits a plain header and trims whitespace', () => {

@@ -1,10 +1,3 @@
-// P4-1 PR-2: edit mode in inspect-record.
-//
-// Two layers. The pure functions (`formatSaveOutcome`, `classifySaveError`,
-// `buildEditor`) are asserted directly, because the three save claims ARE the
-// contract and a test that pins their wording is what stops a later edit
-// softening them back into one vague "save failed". The DOM layer then proves
-// the feature actually routes through them.
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import {
   createInspectRecordFeature,
@@ -33,10 +26,6 @@ const editableOf = (f: FieldDescribe) => {
   if (!e.editable) throw new Error(`expected ${f.name} editable`);
   return e;
 };
-
-// ---------------------------------------------------------------------------
-// The three claims
-// ---------------------------------------------------------------------------
 
 describe('formatSaveOutcome', () => {
   it('counts saved fields, singular and plural', () => {
@@ -73,14 +62,9 @@ describe('classifySaveError', () => {
   });
 
   it('an unrecognised error is unknown, not rejected', () => {
-    // If we cannot tell the org answered, we must not claim it did.
     expect(classifySaveError(new Error('who knows'), 'b').status).toBe('unknown');
   });
 });
-
-// ---------------------------------------------------------------------------
-// Per-type editors
-// ---------------------------------------------------------------------------
 
 describe('buildEditor', () => {
   const doc = document;
@@ -153,10 +137,6 @@ describe('buildEditor', () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// The feature
-// ---------------------------------------------------------------------------
-
 const ACCOUNT_FIELDS = [
   field({ name: 'Id', type: 'id', updateable: false, createable: false }),
   field({ name: 'Name', type: 'string', label: 'Account Name' }),
@@ -203,7 +183,6 @@ describe('inspect-record edit mode', () => {
     await feature.onActivate?.();
     await flush();
 
-    // AC-2: still in the view, visibly not editable, and the reason is on it.
     const formulaRow = rowFor('Formula__c')!;
     expect(formulaRow).toBeTruthy();
     expect(formulaRow.querySelector('input')).toBeNull();
@@ -221,8 +200,6 @@ describe('inspect-record edit mode', () => {
     await feature.onActivate?.();
     await flush();
 
-    // Re-rendering the currency control writes a STRING back into the editor;
-    // before P4-1 that made 100 vs '100' read as a change.
     const revenue = rowFor('AnnualRevenue')!.querySelector('input')!;
     revenue.dispatchEvent(new Event('change'));
     await flush();
@@ -276,7 +253,6 @@ describe('inspect-record edit mode', () => {
     const err = rowFor('Name')!.querySelector('.sfdt-field-error');
     expect(err?.textContent).toBe('Name is too long');
     expect(rowFor('Name')!.querySelector('input')!.getAttribute('aria-describedby')).toBe(err!.id);
-    // Nothing was saved, so the edit must survive for the user to fix.
     expect(rowFor('Name')!.querySelector('input')!.value).toBe('x'.repeat(300));
   });
 
@@ -353,11 +329,9 @@ describe('inspect-record edit mode', () => {
     await flush();
 
     const overlay = document.querySelector('.sfdt-view-overlay') as HTMLElement;
-    // happy-dom does not implement window.confirm, so install one to spy on.
     const confirmSpy = vi.fn().mockReturnValue(false);
     Object.defineProperty(window, 'confirm', { value: confirmSpy, configurable: true, writable: true });
 
-    // Clean: no prompt, and it closes.
     overlay.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     expect(confirmSpy).not.toHaveBeenCalled();
 
@@ -371,19 +345,13 @@ describe('inspect-record edit mode', () => {
     const overlay2 = document.querySelector('.sfdt-view-overlay') as HTMLElement;
     overlay2.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     expect(confirmSpy).toHaveBeenCalledWith(expect.stringMatching(/Discard 1 unsaved change/));
-    // Declined, so the view is still there with the edit intact.
     expect(document.querySelector('.sfdt-view-overlay')).toBeTruthy();
     expect(rowFor('Name')!.querySelector('input')!.value).toBe('Dirty');
 
   });
 });
 
-// ---------------------------------------------------------------------------
-// Clone (PR-3)
-// ---------------------------------------------------------------------------
-
-// Scoped to the clone pane: the fields table stays mounted (its container is
-// merely hidden), so an unscoped `tbody tr` query matches the wrong table.
+// GUARD(test: extension/test/inspect-record-edit.test.ts::prefills createable fields and renders the rest with their reason): the hidden fields table would match instead of the clone table
 const clonePane = () => document.querySelector('.sfdt-clone-form')!;
 const cloneButton = () =>
   Array.from(document.querySelectorAll('button')).find((b) => b.textContent?.includes('Clone'))!;
@@ -404,7 +372,6 @@ describe('inspect-record clone', () => {
     await flush();
 
     expect(document.body.textContent).toMatch(/Nothing is created until you press Create/);
-    // Decision 6: clicking Clone must not insert.
     expect(apiRequest).not.toHaveBeenCalled();
   });
 
@@ -416,7 +383,6 @@ describe('inspect-record clone', () => {
     await flush();
 
     expect((cloneRowFor('Name')!.querySelector('input') as HTMLInputElement).value).toBe('Acme');
-    // Not createable: still shown, still explained, but no control.
     const formulaRow = cloneRowFor('Formula__c')!;
     expect(formulaRow.querySelector('input')).toBeNull();
     expect(formulaRow.querySelector('td:nth-child(3) .sfdt-pill')?.textContent).toBe('formula');
@@ -461,10 +427,6 @@ describe('inspect-record clone', () => {
     expect(text).not.toMatch(/No changes were saved/);
   });
 });
-
-// ---------------------------------------------------------------------------
-// Delete (PR-4) — gated, typed-confirmed, and honest about a timeout
-// ---------------------------------------------------------------------------
 
 const deleteButton = () =>
   Array.from(document.querySelectorAll('button')).find((b) => b.textContent?.includes('Delete'));
@@ -515,7 +477,6 @@ describe('inspect-record delete', () => {
     deleteButton()!.click();
     await flush();
 
-    // Wrong phrase: the confirm control must not enable.
     const input = Array.from(document.querySelectorAll('input')).at(-1) as HTMLInputElement;
     input.value = 'account';
     input.dispatchEvent(new Event('input'));
@@ -535,8 +496,6 @@ describe('inspect-record delete', () => {
     await confirmTyped('Account');
 
     expect(apiRequest).toHaveBeenCalledWith('DELETE', expect.stringContaining(`/sobjects/Account/${REC}`));
-    // The record is gone, so leaving its fields on screen would invite an edit
-    // that cannot land.
     expect(document.querySelector('tbody tr')).toBeNull();
     expect(document.body.textContent).toMatch(/No record loaded/);
   });

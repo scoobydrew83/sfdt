@@ -8,6 +8,7 @@
  */
 
 import chalk from 'chalk';
+import { releaseQualifier } from '@sfdt/flow-core';
 import { loadConfig } from '../lib/config.js';
 import { scanLocalApiVersions, fetchOrgApiVersions, buildReport } from '../lib/api-versions.js';
 import { AUDIT_DEFAULTS } from '../lib/audit-runner.js';
@@ -51,7 +52,7 @@ async function runAdvise(config, report, local, options) {
   const prompt = interpolate(await getPrompt('api-upgrade-advisor', config._configDir), vars);
   const res = await runAiPrompt(prompt, {
     config,
-    // Read-only: agentic providers may inspect component source; never write.
+    // GUARD(test: test/commands/versions.test.js::--advise grounds the prompt in the registry and runs read-only): --advise must never grant write tools
     allowedTools: providerSupportsAgenticTools(config) ? ['Read', 'Grep', 'Glob'] : [],
     cwd: config._projectRoot,
     aiEnabled: true,
@@ -151,7 +152,7 @@ export function registerVersionsCommand(program) {
           console.log(
             `Org max: ${chalk.bold(`v${report.org.ceiling}`)}` +
               (report.org.release ? ` — ${report.org.release}` : '') +
-              (report.org.preview ? chalk.yellow(' (preview)') : ''),
+              (releaseQualifier(report.org) ? chalk.yellow(` (${releaseQualifier(report.org)})`) : ''),
           );
           if (report.org.degraded.length) {
             console.log(chalk.dim(`  (${report.org.degraded.join(', ')} not queryable on this org)`));
@@ -171,7 +172,6 @@ export function registerVersionsCommand(program) {
           }
         }
         console.log('');
-        // ponytail: exit 0 always — informational report; add --strict if CI wants gating.
       } catch (err) {
         if (jsonMode) {
           emitJsonError(err);

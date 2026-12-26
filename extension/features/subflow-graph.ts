@@ -1,11 +1,3 @@
-// Subflow call graph. The SVG layout/render moved to ui/node-graph.ts when the
-// Schema Browser needed the same picture for object relationships — this file
-// keeps the Flow-specific parts: fetching the metadata, building the graph, and
-// the modal around it.
-//
-// Still hand-rolled SVG, no external graph library, to keep the bundle lean and
-// the security surface tiny.
-
 import {
   buildSubflowGraph,
   getCallChains,
@@ -56,7 +48,7 @@ async function fetchAllFlowMetadata(
             });
           }
         } catch {
-          // Skip — surfaces as a missing node downstream.
+          // GUARD(test: extension/test/setup-feature-guards.test.ts::subflow graph leaves out a flow it cannot read and keeps the others): one unreadable flow would lose the whole graph
         }
       }
     }),
@@ -85,8 +77,6 @@ export function buildSubflowGraphModal(doc: Document, graph: SubflowGraph): View
   const body = doc.createElement('div');
   body.style.cssText = 'padding: 16px; overflow: auto; flex: 1;';
 
-  // The Graph/List toggle used to live in the modal header; presentView's
-  // header is title + × only, so it sits at the top of the body now.
   const toggle = doc.createElement('div');
   toggle.className = 'sfdt-segment';
   const graphBtn = doc.createElement('button');
@@ -99,8 +89,6 @@ export function buildSubflowGraphModal(doc: Document, graph: SubflowGraph): View
   toggle.appendChild(listBtn);
   body.appendChild(toggle);
 
-  // Cycles sit above whichever view is active — recursion is the most
-  // actionable finding the modal surfaces.
   if (graph.cycles.length > 0) {
     const cycleBox = doc.createElement('div');
     cycleBox.style.cssText =
@@ -185,9 +173,6 @@ export function buildSubflowGraphModal(doc: Document, graph: SubflowGraph): View
     body.appendChild(unresolvedBox);
   }
 
-  // '.sfdt-segment' paints the pressed row off aria-pressed, so the state is
-  // declared once and is simultaneously the accessible state — the four colour
-  // writes per branch this replaces were neither.
   const setView = (mode: 'graph' | 'list') => {
     const onGraph = mode === 'graph';
     graphPane.style.display = onGraph ? '' : 'none';

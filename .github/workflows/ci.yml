@@ -5,16 +5,21 @@ on:
     branches: [main, develop]
   pull_request:
     branches: [main, develop]
+    # GUARD(test: test/ci-cost.test.js::skips drafts and cancels only outdated pull request runs): a draft that becomes ready would never be tested
+    types: [opened, synchronize, reopened, ready_for_review]
   schedule:
-    - cron: '0 2 * * *'    # 2am UTC nightly
-  workflow_dispatch: {}    # manual on-demand integration smoke
+    - cron: '0 2 * * *'
+  workflow_dispatch: {}
+
+# GUARD(test: test/ci-cost.test.js::skips drafts and cancels only outdated pull request runs): a run that publishes could be stopped halfway
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test:
-    # develop is pushed to more than one remote, so a push-triggered run would
-    # grade the same commit twice. This repo owns push (develop/main); elsewhere
-    # the suite runs on pull_request only.
-    if: github.event_name != 'push' || github.repository == 'scoobydrew83/sfdt'
+    # GUARD(test: test/workflow-guards.test.js::runs for a push in one repository only): every push would be tested twice, once for each remote
+    if: (github.event_name != 'push' || github.repository == 'scoobydrew83/sfdt') && github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -30,32 +35,17 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Security audit
-        # Runtime deps only (--omit=dev): high-severity advisories in build tooling
-        # (e.g. wxt -> web-ext-run -> firefox-profile -> adm-zip, and wxt's esbuild)
-        # never ship in any published artifact and can't be forward-fixed while wxt is
-        # at its latest version. The weekly scheduled-audit.yml still reports dev
-        # advisories at moderate so they stay visible for when an upstream fix lands.
+        # GUARD(test: test/workflow-guards.test.js::fails only on advisories in packages that ship): advisories in build tools that nobody can fix would block every merge
         run: npm audit --audit-level=high --omit=dev
       - run: npm run lint
       - name: Validate shipped skills (frontmatter + component structure)
-        # `skills/` is the source `sfdt skills export --target pack` publishes to
-        # scoobydrew83/sfdt-skills, so a malformed SKILL.md reaches every
-        # `npx skills add` user. Claude Code parses SKILL.md frontmatter on bare
-        # skills directories; --strict also fails on unrecognized fields that the
-        # runtime merely tolerates, which is what makes this a release gate.
-        #
-        # Pinned deliberately: `latest` lets an upstream Claude Code release turn
-        # this job red with no change in this repo. Bump the pin on purpose.
-        #
-        # Not validated here: .work/skills (the .claude/skills symlink target) is
-        # gitignored private process material and does not exist on a CI runner.
+        # GUARD(test: test/workflow-guards.test.js::checks the skills with a fixed version of Claude Code): a new Claude Code release could fail this job with no change here
         run: |
           npm i -g @anthropic-ai/claude-code@2.1.263
           claude plugin validate ./skills --strict
       - run: npm test
       - run: npm run test:web
-      # test:web only runs vitest. Neither the Next build nor web's tsc ran in CI
-      # until now, so a Next major could land green on unit tests alone.
+      # GUARD(test: test/workflow-guards.test.js::compiles the web app, which its tests do not): a Next.js update could break the web app unseen
       - name: Typecheck @sfdt/web
         run: npm run typecheck -w @sfdt/web
       - name: Build @sfdt/web (Next build — flow-core is already built by pretest)
@@ -70,8 +60,8 @@ jobs:
         run: npm publish --dry-run --workspace=@sfdt/plugin
 
   gui-build:
-    # Same push/pull_request split as `test` above.
-    if: github.event_name != 'push' || github.repository == 'scoobydrew83/sfdt'
+    # GUARD(test: test/workflow-guards.test.js::runs for a push in one repository only): every push would be tested twice, once for each remote
+    if: (github.event_name != 'push' || github.repository == 'scoobydrew83/sfdt') && github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -86,8 +76,7 @@ jobs:
           node-version: ${{ matrix.node-version }}
           cache: npm
       - run: npm ci
-      # The GUI imports @sfdt/flow-core, whose package `exports` resolve to its
-      # compiled dist/. Build flow-core first or `vite build` can't resolve it.
+      # GUARD(test: test/workflow-guards.test.js::builds flow-core before the dashboard): the dashboard cannot be built without the output of flow-core
       - name: Build @sfdt/flow-core (GUI build dependency)
         run: npm run build:flow-core
       - name: Test GUI
@@ -95,15 +84,7 @@ jobs:
       - name: Build GUI
         run: npm run build --workspace=gui
 
-  # Gate: skip the live integration smoke gracefully when the DevHub auth
-  # secret isn't configured, so the job is a no-op (not a failure) until a
-  # maintainer adds SFDX_AUTH_URL + SF_DEVHUB_USERNAME.
-  #
-  # Runs on the nightly schedule and manual dispatch ONLY — never per push.
-  # Creating a scratch org on every develop push exhausts the Dev Hub's daily
-  # scratch-org allocation; a once-nightly smoke (plus on-demand) is enough.
-  # (schedule/workflow_dispatch never carry a pull_request context, so fork PRs
-  # still never see the secrets.)
+  # GUARD(test: test/workflow-guards.test.js::makes a scratch org at night or on request only): a scratch org per push uses up the daily limit of the Dev Hub
   integration-gate:
     runs-on: ubuntu-latest
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
@@ -123,10 +104,6 @@ jobs:
             echo "::notice::Live integration smoke skipped — set the SFDX_AUTH_URL and SF_DEVHUB_USERNAME secrets (and the 'integration' environment) to enable it."
           fi
 
-  # Tier 2 live smoke against a real Dev Hub: create a scratch org, run the
-  # deploy/test/audit/versions/drift/rollback cycle against it, always delete.
-  # Behind the protected 'integration' environment and gated on secrets being
-  # present, on develop only.
   integration:
     needs: [test, gui-build, integration-gate]
     if: needs.integration-gate.outputs.configured == 'true'
@@ -148,19 +125,13 @@ jobs:
       - name: Build @sfdt/flow-core (CLI runtime dep)
         run: npm run build:flow-core
       - name: Pack @sfdt/flow-core and @sfdt/cli
-        # @sfdt/cli declares @sfdt/flow-core@^0.9.0 as a runtime dep. On a commit
-        # where flow-core is not yet on the public npm registry, the CLI tarball
-        # install would 404. Packing flow-core alongside and installing both at
-        # once keeps the integration job self-contained.
+        # GUARD(test: test/workflow-guards.test.js::installs flow-core from its own package next to the CLI): npm answers 404 for a flow-core version that is not published yet
         run: |
           npm pack --workspace=@sfdt/flow-core
           npm pack
       - name: Install Salesforce CLI
         run: npm install -g @salesforce/cli
       - name: Install sfdt globally from packed tarballs
-        # Install flow-core first so npm's local cache satisfies @sfdt/cli's
-        # runtime dep without hitting the registry. Explicit filenames so the
-        # glob doesn't double-list flow-core.
         run: npm install -g sfdt-flow-core-*.tgz sfdt-cli-*.tgz
       - name: Checkout synthetic-spark fixture
         uses: actions/checkout@v7
@@ -223,11 +194,7 @@ jobs:
         if: steps.version.outputs.changed == 'true'
         run: npm run build:gui
       - name: Pin npm for OIDC trusted publishing
-        # This repo publishes via npm OIDC trusted publishing (no token) + provenance.
-        # That needs npm >= 11.5.1; the runner's bundled npm 10.x can't (ENEEDAUTH).
-        # `npm@latest` is currently the broken 12.0.0 (missing `sigstore`, so
-        # --provenance crashes), so pin the newest stable 11.x. Bump deliberately —
-        # never a floating `@latest`.
+        # GUARD(test: test/workflow-guards.test.js::uses a fixed npm 11 and publishes in the order of the dependencies): npm 10 cannot publish without a token, and npm 12.0.0 is broken
         if: steps.version.outputs.changed == 'true'
         run: npm install -g npm@11.18.0
       - name: Publish @sfdt/flow-core beta to npm
@@ -237,8 +204,7 @@ jobs:
         if: steps.version.outputs.changed == 'true'
         run: npm publish --provenance --access public --tag beta
       - name: Publish @sfdt/plugin beta to npm
-        # Thin sf-CLI wrapper; published AFTER the CLI so its @sfdt/cli dep
-        # resolves. prepack builds dist/ + oclif.manifest.json.
+        # GUARD(test: test/workflow-guards.test.js::uses a fixed npm 11 and publishes in the order of the dependencies): the plugin needs the CLI on npm
         if: steps.version.outputs.changed == 'true'
         run: npm publish --workspace=@sfdt/plugin --provenance --access public --tag beta
       - name: Create GitHub Pre-Release
@@ -254,18 +220,14 @@ jobs:
     runs-on: ubuntu-latest
     if: github.repository == 'scoobydrew83/sfdt' && (github.ref == 'refs/heads/main' && github.event_name == 'push')
     environment: production
-    # GitHub can deliver one merge as two `push` events (v0.27.1: two CI runs on
-    # the same SHA, a minute apart). Queue publish runs instead of racing them;
-    # never cancel one mid-publish. The queued run then sees the published
-    # release in "Check for version bump" and skips.
+    # GUARD(test: test/workflow-guards.test.js::never stops a release halfway): a stopped run could leave a release half done
     concurrency:
       group: release-publish-main
       cancel-in-progress: false
     permissions:
       contents: write
       id-token: write
-      # issues: write is for the skills-pack escalation step only — a job-level
-      # permissions block is restrictive, so without it GITHUB_TOKEN 403s.
+      # GUARD(test: test/workflow-guards.test.js::may open an issue about a missed sync): the issue about a missed sync would fail with 403
       issues: write
     outputs:
       changed: ${{ steps.version.outputs.changed }}
@@ -287,25 +249,16 @@ jobs:
           PREV_VERSION=$(git show HEAD~1:package.json | node -p "JSON.parse(require('fs').readFileSync(0,'utf8')).version" 2>/dev/null || echo "0.0.0")
           FC_VERSION=$(node -p "require('./packages/flow-core/package.json').version")
           PLUGIN_VERSION=$(node -p "require('./packages/plugin/package.json').version")
-          # Refuse to publish a prerelease version as latest from main
+          # GUARD(test: test/workflow-guards.test.js::a published release, and not npm, decides whether a version is done): a prerelease would become the latest version
           if [[ "${CURR_VERSION}" == *"-"* ]]; then
             echo "ERROR: prerelease version ${CURR_VERSION} must not be published from main (use develop instead)"
             exit 1
           fi
-          # Exact-version lookups, never `latest`: right after a publish npm can
-          # report the new version as staged (E409 "previously staged version")
-          # while `latest` still shows the old one for minutes.
+          # GUARD(test: test/workflow-guards.test.js::a published release, and not npm, decides whether a version is done): npm serves the old version as latest for minutes after a release
           on_npm() { npm view "$1@$2" version >/dev/null 2>&1 && echo yes || echo no; }
           echo "package.json: v${CURR_VERSION} · previous commit: v${PREV_VERSION}"
           echo "npm: @sfdt/cli@${CURR_VERSION}=$(on_npm @sfdt/cli "${CURR_VERSION}") · @sfdt/plugin@${PLUGIN_VERSION}=$(on_npm @sfdt/plugin "${PLUGIN_VERSION}") · @sfdt/flow-core@${FC_VERSION}=$(on_npm @sfdt/flow-core "${FC_VERSION}")"
-          # The GitHub Release is the last thing this job creates, after all
-          # three npm publishes succeed, so a published (non-draft) release
-          # v<version> means the release is done. That holds even while npm is
-          # still serving the version as staged. Anything short of it (no
-          # release, or a draft) runs the job again, and every step below is
-          # idempotent, so a failed publish self-heals on the next push to main.
-          # A failed API call fails the step rather than guessing: a guess
-          # either double-publishes or skips a release.
+          # GUARD(test: test/workflow-guards.test.js::a published release, and not npm, decides whether a version is done): a failed release would never be finished, or a finished one repeated
           REL_STATE=$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
             --jq "[.[] | select(.tag_name == \"v${CURR_VERSION}\")][0] | if . == null then \"none\" elif .draft then \"draft\" else \"published\" end")
           echo "GitHub Release v${CURR_VERSION}: ${REL_STATE}"
@@ -318,21 +271,12 @@ jobs:
           fi
           echo "version=${CURR_VERSION}" >> "$GITHUB_OUTPUT"
       - name: Check distribution channels
-        # A published release only proves the tag, npm and the release itself
-        # are done. The channels after it (tap, skills pack, and the docker job,
-        # which a GITHUB_TOKEN-created release never triggers by event) can
-        # still be missing if a run was cancelled or lost its runner after the
-        # release step. The queued duplicate run would then skip them. So each
-        # channel is checked for this version on its own and re-runs when it is
-        # missing, even when changed=false. All three are idempotent. A failed
-        # lookup counts as "needed", because re-running is safe and skipping
-        # isn't.
+        # GUARD(test: test/workflow-guards.test.js::looks at each channel by itself and repeats the missing ones): a channel missed by a stopped run would stay missing
         id: distro
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ steps.version.outputs.version }}
         run: |
-          # GHCR image: anonymous pull token, then HEAD the manifest (index or single).
           TOKEN=$(curl -fsS "https://ghcr.io/token?scope=repository:scoobydrew83/sfdt:pull" | jq -r '.token // empty' || true)
           CODE=$(curl -s -o /dev/null -w '%{http_code}' -I \
             -H "Authorization: Bearer ${TOKEN}" \
@@ -343,11 +287,10 @@ jobs:
             404) DOCKER=true ;;
             *) echo "::warning::GHCR manifest lookup for ${VERSION} returned '${CODE}'; treating the image as missing."; DOCKER=true ;;
           esac
-          # Homebrew tap: the formula must point at this version's tarball with a real sha256.
+          # GUARD(test: test/workflow-guards.test.js::looks at each channel by itself and repeats the missing ones): a formula with the checksum of nothing would count as done
           EMPTY_SHA=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
           FORMULA=$(gh api repos/scoobydrew83/homebrew-sfdt/contents/Formula/sfdt.rb --jq .content 2>/dev/null | base64 -d 2>/dev/null || true)
           if printf '%s' "${FORMULA}" | grep -qF "cli-${VERSION}.tgz\"" && ! printf '%s' "${FORMULA}" | grep -qF "${EMPTY_SHA}"; then TAP=false; else TAP=true; fi
-          # Skills pack: the README footer names the version it was synced from.
           README=$(gh api repos/scoobydrew83/sfdt-skills/contents/README.md --jq .content 2>/dev/null | base64 -d 2>/dev/null || true)
           if printf '%s' "${README}" | grep -qF "@sfdt/cli\` v${VERSION}"; then SKILLS=false; else SKILLS=true; fi
           echo "v${VERSION} still needed: docker image=${DOCKER} · Homebrew tap=${TAP} · skills pack=${SKILLS}"
@@ -357,11 +300,7 @@ jobs:
             echo "skills_needed=${SKILLS}"
           } >> "$GITHUB_OUTPUT"
       - name: Create git tag
-        # Idempotent. Creates v<version> only if it's missing. A tag already on
-        # this commit is left alone. A tag on another commit is moved only if no
-        # GitHub Release (draft or published) uses it: deleting a release's tag
-        # turns that release into an untagged draft, which is what happened to
-        # v0.27.1 when a duplicate run re-created the tag.
+        # GUARD(test: test/workflow-guards.test.js::does not move a tag that a release uses): a release turns into a draft when its tag is deleted
         if: steps.version.outputs.changed == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -369,7 +308,7 @@ jobs:
         run: |
           TAG="v${RELEASE_VERSION}"
           TARGET=$(git rev-parse HEAD)
-          # Peeled commit for an annotated tag, else the lightweight tag's own sha.
+          # GUARD(test: test/workflow-guards.test.js::does not move a tag that a release uses): an annotated tag would look like another commit
           CURRENT=$(git ls-remote origin "refs/tags/${TAG}^{}" | awk '{print $1}')
           [ -n "${CURRENT}" ] || CURRENT=$(git ls-remote origin "refs/tags/${TAG}" | awk '{print $1}')
           if [ "${CURRENT}" = "${TARGET}" ]; then
@@ -392,10 +331,7 @@ jobs:
           git tag -a "${TAG}" -m "Release ${TAG}" "${TARGET}"
           git push origin "${TAG}"
       - name: Update floating major tag
-        # Consumers of the root composite action reference `scoobydrew83/sfdt@v0`
-        # (later `@v1`, …) — keep that tag pointing at the newest stable release.
-        # Stable releases only; beta publishes never move it. Moves (force-push)
-        # only when it doesn't already point at this release's commit.
+        # GUARD(test: test/workflow-guards.test.js::leaves the major tag alone when it is already right): a finished release would push the major tag again
         if: steps.version.outputs.changed == 'true'
         env:
           RELEASE_VERSION: ${{ steps.version.outputs.version }}
@@ -412,24 +348,17 @@ jobs:
           git tag -f "$MAJOR" "v${RELEASE_VERSION}"
           git push -f origin "$MAJOR"
       - run: npm ci
-        # Also needed by the skills pack sync (bin/sfdt.js) when only that channel lags.
+        # GUARD(test: test/workflow-guards.test.js::looks at each channel by itself and repeats the missing ones): the sync of the skills would have no packages
         if: steps.version.outputs.changed == 'true' || steps.distro.outputs.skills_needed == 'true'
       - name: Build GUI
         if: steps.version.outputs.changed == 'true'
         run: npm run build:gui
       - name: Pin npm for OIDC trusted publishing
-        # This repo publishes via npm OIDC trusted publishing (no token) + provenance.
-        # That needs npm >= 11.5.1; the runner's bundled npm 10.x can't (ENEEDAUTH).
-        # `npm@latest` is currently the broken 12.0.0 (missing `sigstore`, so
-        # --provenance crashes), so pin the newest stable 11.x. Bump deliberately —
-        # never a floating `@latest`.
+        # GUARD(test: test/workflow-guards.test.js::uses a fixed npm 11 and publishes in the order of the dependencies): npm 10 cannot publish without a token, and npm 12.0.0 is broken
         if: steps.version.outputs.changed == 'true'
         run: npm install -g npm@11.18.0
       - name: Publish @sfdt/flow-core to npm
-        # Must publish flow-core BEFORE @sfdt/cli — the CLI depends on it as
-        # a regular runtime dep. The workspace's prepack hook builds dist/
-        # before packing. Idempotent: a "you cannot publish over previously
-        # published version" error from npm is acceptable on republish.
+        # GUARD(test: test/workflow-guards.test.js::uses a fixed npm 11 and publishes in the order of the dependencies): the CLI needs flow-core on npm
         if: steps.version.outputs.changed == 'true'
         run: |
           npm publish --workspace=@sfdt/flow-core --provenance --access public || {
@@ -442,8 +371,7 @@ jobs:
           }
       - name: Publish @sfdt/cli to npm
         if: steps.version.outputs.changed == 'true'
-        # Idempotent (like flow-core/plugin): if publish fails but the version is
-        # already on npm, keep going — supports the self-healing re-run above.
+        # GUARD(test: test/workflow-guards.test.js::goes on when this version of): a second run could not finish a release
         run: |
           npm publish --provenance --access public || {
             EXIT=$?
@@ -454,9 +382,7 @@ jobs:
             fi
           }
       - name: Publish @sfdt/plugin to npm
-        # Thin sf-CLI wrapper. Publish AFTER @sfdt/cli so its `@sfdt/cli`
-        # dependency resolves on the registry. prepack builds dist/ +
-        # oclif.manifest.json. Idempotent: republishing the same version is OK.
+        # GUARD(test: test/workflow-guards.test.js::uses a fixed npm 11 and publishes in the order of the dependencies): the plugin needs the CLI on npm
         if: steps.version.outputs.changed == 'true'
         run: |
           npm publish --workspace=@sfdt/plugin --provenance --access public || {
@@ -472,11 +398,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ steps.version.outputs.version }}
-        # Idempotent. Creates the release only if none exists, pinned to the
-        # existing tag (--verify-tag: never let gh invent a tag or leave an
-        # untagged draft). If an earlier run's release became an untagged draft
-        # because its tag was deleted and re-created, re-attach and publish it.
-        # Then verify it is published, so a draft can't pass silently.
+        # GUARD(test: test/workflow-guards.test.js::makes a release on the existing tag and refuses to leave a draft): a release without a tag stays an unseen draft
         run: |
           TAG="v${VERSION}"
           EXISTING=$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
@@ -496,13 +418,7 @@ jobs:
             exit 1
           fi
       - name: Bump Homebrew tap
-        # Pushes the new tarball url + sha256 to the separate tap repo
-        # (scoobydrew83/homebrew-sfdt). The default GITHUB_TOKEN can't write to
-        # another repo, so this needs a fine-grained PAT (contents:write on the
-        # tap) stored as HOMEBREW_TAP_TOKEN. Skips cleanly if the secret is unset.
-        # continue-on-error: a cosmetic tap bump must never fail the release job
-        # (npm/GHCR already published by this point) or block the downstream
-        # `docker` job — a bad/expired PAT surfaces as a yellow step, not a red run.
+        # GUARD(test: test/workflow-guards.test.js::does not fail the release): a failed update of the tap would fail a finished release
         if: steps.version.outputs.changed == 'true' || steps.distro.outputs.tap_needed == 'true'
         continue-on-error: true
         env:
@@ -515,11 +431,7 @@ jobs:
           fi
           set -euo pipefail
           TARBALL="https://registry.npmjs.org/@sfdt/cli/-/cli-${VERSION}.tgz"
-          # npm can take minutes to serve a just-published tarball. v0.27.1's
-          # curl 404'd, the pipe hashed empty input, and the tap shipped the
-          # sha256 of nothing (e3b0c442…). So download to a file with backoff
-          # (up to ~15 min), refuse an empty file or the empty-input hash, and
-          # check the bytes against npm's own dist.integrity.
+          # GUARD(test: test/workflow-guards.test.js::never writes the checksum of an empty download into the tap): the tap once shipped the checksum of an empty download
           EMPTY_SHA=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
           TGZ="${RUNNER_TEMP}/cli-${VERSION}.tgz"
           DEADLINE=$((SECONDS + 900)); DELAY=10
@@ -560,25 +472,14 @@ jobs:
           git push
       - name: Sync skills pack repo
         id: skills_sync
-        # Regenerates the standalone pack repo (scoobydrew83/sfdt-skills) that
-        # backs `npx skills add scoobydrew83/sfdt-skills`. Same cross-repo
-        # constraint as the tap bump above: the default GITHUB_TOKEN can't write
-        # to another repo, so this needs a fine-grained PAT (contents:write on
-        # sfdt-skills) stored as SKILLS_PACK_TOKEN. Skips cleanly if unset.
-        # continue-on-error for the same reason as the tap: a downstream
-        # distribution sync must never fail an already-published release.
-        # The export only wipes skills/ in the target, so that repo's README and
-        # LICENSE (hand-written, not generated) survive each sync — except the
-        # README's "Synced from" footer, which the export bumps from package.json.
+        # GUARD(test: test/workflow-guards.test.js::does not fail the release): a failed sync would fail a finished release
         if: steps.version.outputs.changed == 'true' || steps.distro.outputs.skills_needed == 'true'
         continue-on-error: true
         env:
           SKILLS_PACK_TOKEN: ${{ secrets.SKILLS_PACK_TOKEN }}
           VERSION: ${{ steps.version.outputs.version }}
         run: |
-          # Default: not synced. The follow-up step turns a quiet miss into an
-          # issue — a skipped sync must be loud, or the mirror drifts (H-014,
-          # observed at 0.18.2→0.19.0: token-unset exit 0 looked like success).
+          # GUARD(test: test/workflow-guards.test.js::may open an issue about a missed sync): a missed sync would look like a success
           echo "synced=false" >> "$GITHUB_OUTPUT"
           if [ -z "${SKILLS_PACK_TOKEN}" ]; then
             echo "SKILLS_PACK_TOKEN not set — skipping skills pack sync."
@@ -588,11 +489,7 @@ jobs:
           git clone --depth 1 "https://x-access-token:${SKILLS_PACK_TOKEN}@github.com/scoobydrew83/sfdt-skills.git" skills-pack
           node bin/sfdt.js skills export --target pack --out skills-pack
           cd skills-pack
-          # The export bumps the README "Synced from" footer from package.json —
-          # no out-of-band sed needed, so a manual sync stays in step too.
-          # manifest.json carries a generatedAt timestamp that changes on every
-          # export, so diff the real content instead — otherwise a self-healing
-          # re-run of an already-published version pushes a timestamp-only commit.
+          # GUARD(test: test/workflow-guards.test.js::compares the skills without the manifest, whose time always changes): the time in the manifest would cause a commit on every run
           if git diff --quiet -- skills README.md; then
             echo "Skills pack already current at v${VERSION} — nothing to push."
             echo "synced=true" >> "$GITHUB_OUTPUT"
@@ -604,16 +501,7 @@ jobs:
           git push
           echo "synced=true" >> "$GITHUB_OUTPUT"
       - name: Escalate a missed skills pack sync
-        # The sync step is continue-on-error and skips quietly without the PAT —
-        # correct for a release job (distribution must never fail a published
-        # release), but the miss itself must surface. One idempotent issue per
-        # missed version; @claude answers issues in this repo, so the issue IS
-        # the escalation edge.
-        #
-        # continue-on-error for the same reason as the sync it reports on: this
-        # step only ever runs on an already-degraded release, and a failure to
-        # file the issue (403, API blip) must not turn that into a red run and
-        # block the downstream `docker` job.
+        # GUARD(test: test/workflow-guards.test.js::may open an issue about a missed sync): a failed issue would stop the Docker image
         if: (steps.version.outputs.changed == 'true' || steps.distro.outputs.skills_needed == 'true') && steps.skills_sync.outputs.synced != 'true'
         continue-on-error: true
         env:
@@ -627,23 +515,12 @@ jobs:
           fi
           gh issue create --title "${TITLE}" \
             --body "The release job for v${VERSION} did not sync scoobydrew83/sfdt-skills (SKILLS_PACK_TOKEN unset/expired, or the sync step failed — see this run's logs). The mirror drifts until this lands. Fix the token, then sync manually: \`sfdt skills export --target pack --out ../sfdt-skills\` and push. Harness check: H-014."
-        # The Docker image builds via the `docker` job below, which calls the
-        # reusable docker-publish.yml in this same run.
 
   docker:
     needs: publish
-    # Builds + pushes the multi-arch GHCR image in this same run. A
-    # GITHUB_TOKEN-created release does not fire docker-publish.yml's `release`
-    # trigger, so it is called directly instead of relying on the release event.
-    # Runs when publish released the version, and also when the image for the
-    # version is missing even though npm and the release are done (a cancelled
-    # first run, or the duplicate-push case). `needs` still requires publish
-    # to succeed. Tap and skills are continue-on-error, so only a tag, npm or
-    # release failure blocks the image.
+    # GUARD(test: test/workflow-guards.test.js::looks at each channel by itself and repeats the missing ones): the release event of a workflow starts no other workflow
     if: needs.publish.outputs.changed == 'true' || needs.publish.outputs.docker_needed == 'true'
-    # A duplicate run can see the image as missing while the first run's docker
-    # job is still waiting on npm. Queue the builds rather than race two pushes
-    # of the same tag. The second one only rebuilds the same version.
+    # GUARD(test: test/workflow-guards.test.js::never stops a release halfway): two builds would push the same tag
     concurrency:
       group: release-docker-main
       cancel-in-progress: false

@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
 import {
   COMMAND_GROUPS,
   COMMAND_CATALOG,
@@ -30,6 +31,10 @@ describe('COMMAND_GROUPS', () => {
     ]);
   });
 
+  it('V21: offers no plugin command', () => {
+    expect(allEntries().filter((e) => e.args?.[0] === 'plugin')).toEqual([]);
+  });
+
   it('every group has a docsUrl on sfdt.dev and an icon', () => {
     for (const g of COMMAND_GROUPS) {
       expect(g.docsUrl).toMatch(/^https:\/\/sfdt\.dev\//);
@@ -55,11 +60,19 @@ describe('COMMAND_GROUPS', () => {
 
   it('covers the ci init provider/type matrix', () => {
     for (const provider of ['github', 'gitlab', 'azure', 'bitbucket']) {
-      for (const type of ['monitor', 'deploy', 'release', 'scratch']) {
+      for (const type of ['monitor', 'deploy', 'release', 'scratch', 'archive']) {
         expect(findCommand(`ci-init-${provider}-${type}`)?.args).toEqual([
           'ci', 'init', '--provider', provider, '--type', type,
         ]);
       }
+    }
+  });
+
+  it('G11: offers the agent test gate pipeline for every provider, asking for the agent and test', () => {
+    for (const provider of ['github', 'gitlab', 'azure', 'bitbucket']) {
+      const entry = findCommand(`ci-init-${provider}-agent-test`);
+      expect(entry?.args).toEqual(['ci', 'init', '--provider', provider, '--type', 'agent-test']);
+      expect(entry?.argsIncomplete).toBe(true);
     }
   });
 
@@ -72,7 +85,6 @@ describe('COMMAND_GROUPS', () => {
   it('covers the feature-flags family', () => {
     expect(findCommand('feature-flags-list')?.args).toEqual(['feature-flags', 'list']);
     expect(findCommand('feature-flags-clear')?.args).toEqual(['feature-flags', 'clear']);
-    // disable/enable need a <featureId> the user appends in the terminal.
     expect(findCommand('feature-flags-disable')?.argsIncomplete).toBe(true);
     expect(findCommand('feature-flags-enable')?.argsIncomplete).toBe(true);
   });
@@ -101,12 +113,9 @@ describe('COMMAND_GROUPS', () => {
   });
 
   it('marks commands whose CLI takes no --org flag as noOrg', () => {
-    // These CLI commands reject --org with "unknown option" (exit 1), so the
-    // extension must not inject the configured sfdt.defaultOrg.
     for (const id of ['doctor', 'init', 'feature-flags-list', 'feature-flags-clear']) {
       expect(findCommand(id)?.noOrg, `${id} should be noOrg`).toBe(true);
     }
-    // Org-scoped commands must keep --org injection.
     for (const id of ['audit', 'monitor-limits', 'deploy', 'notify-monitor', 'ci-init-github-monitor']) {
       expect(findCommand(id)?.noOrg, `${id} should keep --org injection`).toBeUndefined();
     }
@@ -125,17 +134,20 @@ describe('COMMAND_GROUPS', () => {
     expect(findCommand('drift')?.refreshes).toBe('drift');
   });
 
+  it('V18: offers removal of the deprecated native messaging host, not its installation', () => {
+    expect(findCommand('extension-install-host')).toBeUndefined();
+    expect(findCommand('extension-uninstall-host')?.noOrg).toBe(true);
+    expect(findCommand('extension-status')?.args).toEqual(['extension', 'status']);
+    expect(findCommand('doctor-extension')?.detail).not.toMatch(/native/i);
+  });
+
   it('exposes the newly-added CLI commands', () => {
     expect(findCommand('agent-test')?.args).toEqual(['agent-test', '--spec']);
     expect(findCommand('agent-test')?.argsIncomplete).toBe(true);
     expect(findCommand('monitor-schedule')?.args).toEqual(['monitor', 'schedule']);
-    expect(findCommand('extension-install-host')?.argsIncomplete).toBe(true);
-    expect(findCommand('extension-install-host')?.noOrg).toBe(true);
     expect(findCommand('extension-uninstall-host')?.args).toEqual(['extension', 'uninstall-host']);
     expect(findCommand('skills-pack')?.args).toEqual(['skills', 'export', '--target', 'pack']);
     expect(findCommand('skills-pack')?.noOrg).toBe(true);
-    expect(findCommand('plugin-create')?.args).toEqual(['plugin', 'create']);
-    expect(findCommand('plugin-create')?.argsIncomplete).toBe(true);
   });
 });
 
@@ -162,5 +174,36 @@ describe('docsUrlFor', () => {
 describe('COMMAND_CATALOG (flattened)', () => {
   it('equals flattenCommands output', () => {
     expect(COMMAND_CATALOG).toEqual(flattenCommands());
+  });
+});
+
+describe('doctor entries', () => {
+  const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as {
+    contributes: { commands: Array<{ command: string; title: string }> };
+  };
+  const title = (command: string) => pkg.contributes.commands.find((c) => c.command === command)?.title;
+
+  it('U186: the Doctor entry runs the environment checks (doctor --core) and is not labelled bridge-only', () => {
+    const doctor = findCommand('doctor');
+    expect(doctor?.args).toEqual(['doctor', '--core']);
+    expect(doctor?.detail).not.toMatch(/bridge|sfdt ui/i);
+    expect(title('sfdt.doctor')).toBe('SFDT: Run Doctor');
+  });
+
+  it('U186: the extension-stack checks are a separate entry that says it expects sfdt ui', () => {
+    const ext = findCommand('doctor-extension');
+    expect(ext?.args).toEqual(['doctor', '--extension']);
+    expect(ext?.noOrg).toBe(true);
+    expect(ext?.detail).toMatch(/sfdt ui/);
+    expect(title('sfdt.doctor-extension')).toMatch(/bridge/i);
+  });
+});
+
+describe('backup entry', () => {
+  it('U115: the backup entry does not promise a full backup: it names what the org lists', () => {
+    const backup = findCommand('backup');
+    expect(backup?.args).toEqual(['monitor', 'backup']);
+    expect(backup?.detail).not.toMatch(/\b(full|complete|entire|whole|all)\b/i);
+    expect(backup?.detail).toMatch(/metadata the org lists/);
   });
 });

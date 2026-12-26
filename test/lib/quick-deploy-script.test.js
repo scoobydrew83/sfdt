@@ -96,7 +96,6 @@ suite('deployment-assistant.sh quick deploy', () => {
     fs.writeFileSync(path.join(bin, 'sfdt'), FAKE_SFDT, { mode: 0o755 });
     fs.mkdirSync(path.join(dir, 'manifest', 'release'), { recursive: true });
     fs.writeFileSync(path.join(dir, 'manifest', 'release', 'rl-1.0.0-package.xml'), PACKAGE_XML);
-    // Archiving commits the move, so the project is a git repository.
     const git = (...a) => spawnSync('git', a, { cwd: dir, encoding: 'utf8' });
     git('init', '-q');
     git('config', 'user.email', 'test@example.invalid');
@@ -111,7 +110,6 @@ suite('deployment-assistant.sh quick deploy', () => {
   });
 
   it('U005: a non-interactive quick deploy promotes the job without a prompt, then archives and notifies', () => {
-    // stdin is not a terminal and gives an empty reply, as in CI or the dashboard.
     const res = nonInteractive();
     expect(res.status).toBe(0);
     expect(sfCalls()).toContain(`project deploy quick --job-id ${JOB_ID} --target-org target`);
@@ -129,7 +127,6 @@ suite('deployment-assistant.sh quick deploy', () => {
   });
 
   it('U005: an interactive quick deploy that is cancelled is not reported as deployed', () => {
-    // Menu choice 3 (Quick Deploy Only), the job id, the org typed by hand, then "n".
     const res = run({ input: `3\n${JOB_ID}\ntarget\nn` });
     expect(res.stdout).toContain('Quick deploy cancelled');
     expect(res.status).not.toBe(0);

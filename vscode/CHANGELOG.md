@@ -6,6 +6,93 @@ All notable changes to the **SFDT for Salesforce** VS Code extension (`sfdt.sfdt
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-26
+
+Needs VS Code 1.129 or later. Made for `@sfdt/cli` 0.30.0.
+
+### Changed
+
+- **Smart deploy names the removed components that are not deleted** (U011). When the CLI keeps a
+  removed component out of the destructive manifest because the source may still hold it, the
+  summary shows one "Removed, not deleted" line for each, with the CLI's reason, also when nothing
+  else changed.
+- **Browser Extension group: Install Host removed** (V18). The CLI's Chrome native messaging host is
+  deprecated, so the Commands tree no longer offers to install it. **Status** and **Uninstall Host**
+  stay, to find and remove one you installed earlier.
+- **Agent Skills export menu** (U168). "Export → Claude Code" writes `.claude/skills/`, and the
+  Cursor, Codex and Windsurf entries are replaced by one "Export → Codex / Cursor / Windsurf" entry
+  that writes `.agents/skills/` and `AGENTS.md` (`sfdt skills export --target agents`).
+- **Deploy now promotes the validated job** (U177). After **Smart Deploy — Validate & Review**
+  passes against production, **Deploy now** runs `sf project deploy quick --job-id <id>
+  --target-org <org>` with the job id from the validation, instead of running `sfdt deploy --smart`
+  and its tests again. The modal confirmation is the same and names the job id. A sandbox, a
+  `NoTestRun` check or a validation without a job id still deploys with `sfdt deploy --smart`.
+- **Smart Deploy — Validate & Review reads the CLI's JSON** (U176): it runs
+  `sfdt deploy --smart --dry-run --json` and reads the envelope (delta, test level, production
+  flag, validation job id) instead of parsing printed lines. It needs an sfdt CLI with
+  `deploy --smart --json` and says so when the CLI prints no JSON result. The **SFDT Results**
+  channel shows what `sf` reported, as the CLI prints it: each file `sf` validated and each deleted
+  file, one line each and never cut, each component failure with its type, name, problem and
+  line:column, test failures with their stack traces, the test summary, `sf`'s warnings and the
+  deploy URL.
+- **Every release is published to Open VSX** (U175), next to the VS Code Marketplace, for editors
+  built on VS Code that install from there. The release job now checks both publish tokens before
+  publishing anything and fails when either is missing, instead of skipping Open VSX.
+- **Doctor runs the environment checks** (U186). **SFDT: Run Doctor** and the **Doctor** entry of
+  the Commands tree run `sfdt doctor --core` (sf, node, git, config, AI provider, org) instead of
+  plain `sfdt doctor`, which also ran the extension-stack checks and was labelled bridge-only. The
+  extension-stack checks are a separate entry, **SFDT: Run Doctor (browser-extension bridge)**
+  (`sfdt doctor --extension`), which expects `sfdt ui` to be running.
+- **Needs VS Code 1.129 or later** (U170). `engines.vscode` moves from `^1.80.0` (July 2023) to
+  `^1.129.0`, the floor of the Salesforce Extension Pack 68.21.7, and the typings move from
+  `~1.80.0` to `~1.125.0`, the newest published `@types/vscode` that is not newer than the floor.
+  An editor on an older VS Code base (some forks lag) keeps the last extension release that
+  installs there.
+
+### Fixed
+
+- **No shell on Windows** (U171). The extension started `sfdt` (and `sf`, `git`, `npm`) through
+  cmd.exe on Windows, which passed an org alias or test class name containing `&`, `|` or `>` on
+  as a second command. It now runs npm's `sfdt.cmd` shim as `node` plus the CLI's entry point,
+  spawns `.exe` files directly, and sends any other batch file (such as the Salesforce CLI
+  installer's `sf.cmd`) through cmd.exe only with every argument double-quoted, refusing an
+  argument that holds `"`, `%`, `!` or a line break; a refused status or setup check (`sf org
+  display`, `sf --version`, …) shows that reason as an error message instead of reading as no
+  output. **Open Dashboard** now also starts on Windows, where spawning the `.cmd` shim without a
+  shell had failed.
+
+### Added
+
+- **Agent test gate pipelines** (G11): "GitHub/GitLab/Azure/Bitbucket · Agent Test Gate" in the
+  CI group of "SFDT: Run Command…" run `sfdt ci init --type agent-test`; append `--agent`,
+  `--agent-version` and `--spec`.
+- **The sfdt MCP server in chat** (G13). The extension registers `sfdt mcp start` through VS Code's
+  MCP server definition provider API (`contributes.mcpServerDefinitionProviders`). It is offered
+  only when the first workspace folder is a Salesforce DX project or inside one, starts in that
+  project and is pinned to it with `SFDT_MCP_PROJECT_ROOTS`, so it serves that project only; with
+  no folder open, or a project only in a subfolder of the workspace folder, no server is offered.
+  The `sfdt.cliPath` setting is honoured; on Windows an npm-installed `sfdt` starts as `node` and
+  the CLI entry point, without a shell.
+- **Agentforce Studio test definitions** (U173). The **▶ Run agent test** CodeLens, the activation
+  event and the **Run Agent Test** prompt now cover `*.aiTestingDefinition-meta.xml`
+  (AiTestingDefinition, the Agentforce Studio runner) next to `*.aiEvaluationDefinition-meta.xml`.
+- **The agent test runner follows the file** (U085). The CodeLens and **Run Agent Test** on an open
+  definition file pass the matching `--test-runner` (`agentforce-studio` or `testing-center`).
+  Needs an `@sfdt/cli` with `sfdt agent-test --test-runner`.
+
+### Removed
+
+- **The "▶ Run test class" CodeLens on Apex test classes** (V20, DEC-23). The Salesforce Apex
+  extension (in the Salesforce Extension Pack) puts its own Run Test lenses on the same files and
+  runs and debugs tests from the **Testing** sidebar; use that for ad-hoc runs. **SFDT: Run This
+  Test Class** stays in the command palette and runs `sfdt test --class-names <name>` for the
+  active editor, so the run lands in sfdt's test history.
+- **The Code Analyzer v4 (`sf scanner`) result parser** (U172, U092). Code Analyzer v4 was retired
+  in August 2025. Quality output is now read only in the Code Analyzer v5 shape (`violations` with
+  `locations`), on one line or indented, plus the script's skipped marker; a v4 result is no longer
+  turned into Problems entries. Before this change a v5 result printed by the CLI was not read at
+  all.
+
 ## [0.7.2] - 2026-12-21
 
 ### Changed

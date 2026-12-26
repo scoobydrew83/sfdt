@@ -15,7 +15,7 @@ This file is a map, not a manual (harness H-008). Read the doc that matches your
 ## Directory map
 
 ```
-bin/            CLI entry point (loads plugins, then parses args)
+bin/            CLI entry point (parses args)
 src/commands/   One thin file per command — logic lives elsewhere
 src/lib/        Shared libraries (config, output, AI, runners, notifier, run-history, agent-loop, …)
 scripts/        De-parameterized shell scripts driven by SFDT_ env vars (see docs/ENV-VARS.md)
@@ -40,7 +40,6 @@ docs/           The system of record — see pointer table below
 | Dev workflow: build/link, GUI testing, changing a public surface, path resolution, docs-site duty | `docs/DEVELOPMENT.md` |
 | Command usage and flags | `docs/USAGE.md` |
 | MCP server and tools | `docs/MCP.md` |
-| Plugin system | `docs/PLUGINS.md` |
 
 ## Invariants you will hit today (full text in golden-principles.md)
 
@@ -57,6 +56,14 @@ docs/           The system of record — see pointer table below
 - FEATURES.json is ground truth — only `passes`/`evidence` flip, only with re-checkable evidence. (#11)
 - Checks exclude the artifacts that define them — a grep rule never flags its own checker, fixture, or docs. (#12)
 - Ported or adapted third-party code adds a `THIRD_PARTY_NOTICES.md` entry and a header comment in the same PR (CONTRIBUTING.md → Third-Party Code).
+
+## Comments
+
+Do not write code comments. Name things clearly instead. A decision goes in an ADR (`docs/adr/`), a shortcut goes in an issue. This includes `ponytail:` comments.
+The only allowed comment is `GUARD(test: path::name): <what breaks>`, placed on a workaround that a test covers. Use `GUARD(adr: 0000): …` only when no test can produce the condition.
+Never delete a GUARD comment or the code under it without running the test it names.
+When you rename or move a test, update the GUARDs that name it (`git grep` the old name): the check fails when a named test or ADR is gone or skipped.
+`python3 tools/comment_ratchet.py check` enforces this, as part of `npm run lint` and CI. Counts in `.comment-audit/baseline.json` may only go down.
 
 ## Cross-repo duties
 

@@ -28,8 +28,6 @@ function printFields(result) {
   }
   for (const f of locked) {
     const val = f.value === null || f.value === undefined ? chalk.dim('(null)') : String(f.value);
-    // Read-only fields are printed, never dropped, and they say WHY — the same
-    // rule the browser inspector follows.
     console.log(`  ${chalk.dim('·')} ${chalk.dim(f.name.padEnd(32))} ${chalk.dim(val)}  ${chalk.dim(`— ${f.reason}`)}`);
   }
   console.log('');
@@ -104,6 +102,7 @@ export function registerRecordCommand(program) {
     .option('--org <alias>', 'Org alias (defaults to config.defaultOrg)')
     .option('--sobject <name>', 'Skip key-prefix resolution by naming the object')
     .option('--set <Field=Value>', 'Field to set; repeatable', collectSet)
+    .option('--skip-assignment-rules', 'Skip the active lead and case assignment rules on this update (as sf data update record)')
     .option('--dry-run', 'Print the exact request body without sending it')
     .option('--json', 'Emit structured JSON to stdout')
     .action(async (id, options) => {
@@ -118,7 +117,9 @@ export function registerRecordCommand(program) {
         const spinner = jsonMode || options.dryRun ? null : ora(`Updating ${id} (${org})…`).start();
         let result;
         try {
-          result = await editRecord(config, id, values, { org, sobject: options.sobject, dryRun: options.dryRun });
+          result = await editRecord(config, id, values, {
+            org, sobject: options.sobject, dryRun: options.dryRun, skipAssignmentRules: !!options.skipAssignmentRules,
+          });
           if (result.outcome === 'saved') spinner?.succeed(`Saved ${result.changed.length} field(s) on ${id}`);
           else if (result.outcome === 'no-op') spinner?.succeed('No change — the record already holds those values');
           else spinner?.warn(`Update finished with issues: ${result.outcome}`);
@@ -144,6 +145,7 @@ export function registerRecordCommand(program) {
     .option('--org <alias>', 'Org alias (defaults to config.defaultOrg)')
     .option('--sobject <name>', 'Skip key-prefix resolution by naming the object')
     .option('--set <Field=Value>', 'Override a field on the copy; repeatable', collectSet)
+    .option('--skip-assignment-rules', 'Skip the active lead and case assignment rules on insert (as sf data create record)')
     .option('--dry-run', 'Print the exact request body without sending it')
     .option('--json', 'Emit structured JSON to stdout')
     .action(async (id, options) => {
@@ -155,7 +157,9 @@ export function registerRecordCommand(program) {
         const spinner = jsonMode || options.dryRun ? null : ora(`Cloning ${id} (${org})…`).start();
         let result;
         try {
-          result = await cloneRecord(config, id, values, { org, sobject: options.sobject, dryRun: options.dryRun });
+          result = await cloneRecord(config, id, values, {
+            org, sobject: options.sobject, dryRun: options.dryRun, skipAssignmentRules: !!options.skipAssignmentRules,
+          });
           if (result.outcome === 'created') spinner?.succeed(`Created ${result.sobject} ${result.id}`);
           else spinner?.warn(`Clone finished with issues: ${result.outcome}`);
         } catch (err) {

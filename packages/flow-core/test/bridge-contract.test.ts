@@ -1,10 +1,13 @@
 import { describe, it, expect } from 'vitest';
 import {
   collapseManifestItems,
+  isValidOrgAlias,
   makeErrorResponse,
   makeSuccessResponse,
   validateSfdtRequest,
 } from '../src/bridge-contract.js';
+
+const orgId = '00D000000000001AAA';
 
 describe('flow-core/bridge-contract', () => {
   describe('validateSfdtRequest — common envelope', () => {
@@ -35,19 +38,16 @@ describe('flow-core/bridge-contract', () => {
 
     it('deploy requires flowId', () => {
       expect(validateSfdtRequest({ requestId: 'r1', kind: 'deploy' }).ok).toBe(false);
-      expect(validateSfdtRequest({ requestId: 'r1', kind: 'deploy', flowId: '301AB' }).ok).toBe(true);
+      expect(validateSfdtRequest({ requestId: 'r1', kind: 'deploy', flowId: '301AB', orgId }).ok).toBe(true);
     });
 
     it('rollback requires a flow identifier and a non-negative integer toVersion', () => {
-      // No identifier at all
       expect(
         validateSfdtRequest({ requestId: 'r1', kind: 'rollback', toVersion: 1 }).ok,
       ).toBe(false);
-      // Identifier present but no toVersion
       expect(
         validateSfdtRequest({ requestId: 'r1', kind: 'rollback', flowApiName: 'My_Flow' }).ok,
       ).toBe(false);
-      // Negative toVersion
       expect(
         validateSfdtRequest({
           requestId: 'r1',
@@ -56,7 +56,6 @@ describe('flow-core/bridge-contract', () => {
           toVersion: -1,
         }).ok,
       ).toBe(false);
-      // Non-integer
       expect(
         validateSfdtRequest({
           requestId: 'r1',
@@ -65,31 +64,31 @@ describe('flow-core/bridge-contract', () => {
           toVersion: 1.5,
         }).ok,
       ).toBe(false);
-      // toVersion=0 is now the documented way to deactivate
       expect(
         validateSfdtRequest({
           requestId: 'r1',
           kind: 'rollback',
           flowApiName: 'My_Flow',
           toVersion: 0,
+          orgId,
         }).ok,
       ).toBe(true);
-      // Legacy callers passing flowId still work
       expect(
         validateSfdtRequest({
           requestId: 'r1',
           kind: 'rollback',
           flowId: '301AB',
           toVersion: 3,
+          orgId,
         }).ok,
       ).toBe(true);
-      // New canonical shape
       expect(
         validateSfdtRequest({
           requestId: 'r1',
           kind: 'rollback',
           flowApiName: 'My_Flow',
           toVersion: 3,
+          orgId,
         }).ok,
       ).toBe(true);
     });
@@ -137,7 +136,6 @@ describe('flow-core/bridge-contract', () => {
 
     it('quality.results needs only the envelope (no extra fields)', () => {
       expect(validateSfdtRequest({ requestId: 'r1', kind: 'quality.results' }).ok).toBe(true);
-      // It is a distinct kind from `quality`, which still requires flowXml.
       expect(validateSfdtRequest({ requestId: 'r1', kind: 'quality' }).ok).toBe(false);
     });
 
@@ -193,8 +191,6 @@ describe('flow-core/bridge-contract', () => {
       if (!result.ok) {
         const fields = result.errors.map((e) => e.field);
         expect(fields).toContain('requestId');
-        // Either flowApiName or flowId must be present — validator surfaces
-        // the canonical name in its error message.
         expect(fields).toContain('flowApiName');
         expect(fields).toContain('toVersion');
       }
@@ -204,7 +200,7 @@ describe('flow-core/bridge-contract', () => {
   describe('validateSfdtRequest — field-level validation', () => {
     it('deploy: accepts a valid targetOrg and rejects bad ones', () => {
       expect(
-        validateSfdtRequest({ requestId: 'r1', kind: 'deploy', flowApiName: 'My_Flow', targetOrg: 'my-org@example' }).ok,
+        validateSfdtRequest({ requestId: 'r1', kind: 'deploy', flowApiName: 'My_Flow', targetOrg: 'my-org@example', orgId }).ok,
       ).toBe(true);
       const bad = validateSfdtRequest({
         requestId: 'r1',
@@ -220,9 +216,9 @@ describe('flow-core/bridge-contract', () => {
       const result = validateSfdtRequest({
         requestId: 'r1',
         kind: 'deploy',
-        flowApiName: '1bad', // starts with a digit
-        flowId: '', // present but empty
-        validateOnly: 'yes', // not a boolean
+        flowApiName: '1bad',
+        flowId: '',
+        validateOnly: 'yes',
       });
       expect(result.ok).toBe(false);
       if (!result.ok) {
@@ -454,5 +450,24 @@ describe('flow-core/bridge-contract', () => {
         code: 'BRIDGE_UNAUTHORIZED',
       });
     });
+  });
+});
+
+describe('flow-core/bridge-contract: values that reach a command line', () => {
+  it('compare refuses an org alias that would be read as an option', () => {
+    const result = validateSfdtRequest({ kind: 'compare', requestId: 'r1', left: '--json', right: '-x' });
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.errors.map((e) => e.field)).toEqual(['left', 'right']);
+  });
+
+  it('an org alias longer than the limit is refused', () => {
+    expect(isValidOrgAlias('a'.repeat(80))).toBe(true);
+    expect(isValidOrgAlias('a'.repeat(81))).toBe(false);
+  });
+
+  it('deploy and rollback still accept the older flowId', () => {
+    const base = { requestId: 'r1', flowId: '301000000000001', orgId: '00D000000000001' };
+    expect(validateSfdtRequest({ ...base, kind: 'deploy' }).ok).toBe(true);
+    expect(validateSfdtRequest({ ...base, kind: 'rollback', toVersion: 1 }).ok).toBe(true);
   });
 });

@@ -1,14 +1,10 @@
-// Shared, browser-safe metadata-dependency logic (MetadataComponentDependency).
-// Pure — used by the Chrome `dependency-explorer`, the GUI Dependency page, and
-// the `sfdt dependencies` CLI command, so all three resolve and group identically.
-
 /** Escape single-quotes (and backslashes) for safe inclusion in a SOQL string literal. */
 export function escapeSoql(value: string): string {
   return value.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
 }
 
 /** Metadata types the explorer can resolve to a component Id (CLI single-lookup). */
-// Keep in sync with METADATA_TYPE_REGISTRY (resolvable entries) — TS can't derive this union from the runtime array.
+// GUARD(test: packages/flow-core/test/dependencies.test.ts::the MetadataType union names exactly the types the registry can resolve): TypeScript cannot derive this union from the registry
 export type MetadataType =
   | 'ApexClass'
   | 'ApexTrigger'
@@ -45,12 +41,10 @@ export const METADATA_TYPE_REGISTRY: MetadataTypeInfo[] = [
   { type: 'Flow',                     label: 'Flow',                  resolve: { object: 'FlowDefinition', nameField: 'DeveloperName' },           graphSource: true, graphDefaultOn: true },
   { type: 'LightningComponentBundle', label: 'LWC',                   resolve: { object: 'LightningComponentBundle', nameField: 'DeveloperName' }, graphSource: true, graphDefaultOn: true },
   { type: 'AuraDefinitionBundle',     label: 'Aura Component',        resolve: { object: 'AuraDefinitionBundle', nameField: 'DeveloperName' },     graphSource: true, graphDefaultOn: true },
-  { type: 'CustomObject',             label: 'Custom Object',         /* GUI-only: no CLI resolve */                                              graphSource: true, graphDefaultOn: false },
+  { type: 'CustomObject',             label: 'Custom Object', graphSource: true, graphDefaultOn: false },
   { type: 'CustomField',              label: 'Custom Field',          resolve: { object: 'CustomField', nameField: 'DeveloperName' },             graphSource: true, graphDefaultOn: false },
 ];
 
-// Per type: which Tooling object holds the Id, and which field carries the
-// developer-entered name. Derived from the registry so it never drifts.
 const RESOLVE: Record<string, { object: string; nameField: 'Name' | 'DeveloperName' }> =
   Object.fromEntries(
     METADATA_TYPE_REGISTRY.filter((m) => m.resolve).map((m) => [m.type, m.resolve!]),
@@ -99,10 +93,8 @@ export function neighborsQuery(
   const esc = escapeSoql(id);
   const limit = cap + 1;
   if (direction === 'references') {
-    // this → others: the referenced component is the neighbor.
     return `SELECT RefMetadataComponentId, RefMetadataComponentName, RefMetadataComponentType FROM MetadataComponentDependency WHERE MetadataComponentId = '${esc}' ORDER BY RefMetadataComponentType, RefMetadataComponentName LIMIT ${limit}`;
   }
-  // others → this: the referencing component is the neighbor.
   return `SELECT MetadataComponentId, MetadataComponentName, MetadataComponentType FROM MetadataComponentDependency WHERE RefMetadataComponentId = '${esc}' ORDER BY MetadataComponentType, MetadataComponentName LIMIT ${limit}`;
 }
 

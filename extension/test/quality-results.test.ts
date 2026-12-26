@@ -1,7 +1,3 @@
-// C-P5-1 — the Quality Results panel. Covers the bridge call shape, the three
-// render states (results / skipped / no-run), the severity + engine filters,
-// the absent-bridge message, and the Setup deep link.
-
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import type { SfdtResponse } from '@sfdt/flow-core/bridge-contract';
 import {
@@ -247,7 +243,6 @@ describe('quality-results — the skipped-analyzer state (J-1 parity)', () => {
     const text = document.body.textContent ?? '';
     expect(text).toContain('sf code-analyzer not installed');
     expect(text).toContain('not a clean result');
-    // The two phrasings a clean run would use must be absent.
     expect(text).not.toContain('No violations in the last recorded run');
     expect(text).not.toContain('Pass');
   });

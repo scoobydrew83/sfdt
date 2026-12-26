@@ -1,8 +1,3 @@
-// Unit tests for the shared host boot used by both the Workspace tab and the
-// docked side panel (ui/workspace-host.ts). Covers the pure derivations and the
-// happy-dom boot: feature registration into the host and the present-view sink
-// wiring (tools render into panes, not dismissible modals).
-
 import { describe, it, expect, beforeEach } from 'vitest';
 import {
   orgOriginFor,
@@ -51,16 +46,6 @@ describe('isAllowedSfHost', () => {
 
 describe('makeSyntheticWin', () => {
   it('reads brand-checked accessors without an Illegal invocation', () => {
-    // The real defect: `scrollY`, `innerWidth`, `scrollX`, `innerHeight` are
-    // WebIDL accessors on Window.prototype. Forwarding the PROXY as receiver ran
-    // those getters with `this` = proxy, which Chrome rejects with
-    // "TypeError: Illegal invocation" — so opening the SOQL runner's record-Id
-    // menu (which reads win.scrollY to position itself) threw, and the click
-    // died silently.
-    //
-    // happy-dom exposes these as plain data properties, which is precisely why
-    // every unit test passed while the Workspace was broken. So simulate the
-    // browser: an accessor that throws unless `this` is the real target.
     const realWindow = window as unknown as Record<string, unknown>;
     const BRANDED = '__sfdtBrandChecked';
     Object.defineProperty(realWindow, BRANDED, {
@@ -80,7 +65,6 @@ describe('makeSyntheticWin', () => {
   });
 
   it('still reports the org URL from the faked location', () => {
-    // The one property that must NOT come from the real window.
     const win = makeSyntheticWin('https://acme.lightning.force.com/lightning/setup/x');
     expect(win.location.hostname).toBe('acme.lightning.force.com');
     expect(window.location.hostname).not.toBe('acme.lightning.force.com');
@@ -90,7 +74,6 @@ describe('makeSyntheticWin', () => {
     const win = makeSyntheticWin('https://acme.lightning.force.com/lightning/setup/SetupOneHome/home');
     expect(win.location.hostname).toBe('acme.lightning.force.com');
     expect(win.location.origin).toBe('https://acme.lightning.force.com');
-    // A non-location member still delegates to the real window.
     expect(typeof win.setTimeout).toBe('function');
   });
 });
@@ -113,20 +96,13 @@ describe('bootHost', () => {
 
   it('renders the host chrome with the given title and org', () => {
     const root = boot();
-    // Product identity moved to the sidebar brand block; the header now carries
-    // only what's about the org.
     expect(root.querySelector('#sfdt-sidebar .brandblock .title')?.textContent).toBe('SFDT Panel');
-    // The mark is the SVG, not a character in the string. Callers pass plain
-    // text — this used to strip a leading ⚡ that every caller sent and the
-    // brand block immediately discarded.
     const brandIcon = root.querySelector('#sfdt-sidebar .brandblock .name svg[data-sfdt-icon]');
     expect(brandIcon?.getAttribute('data-sfdt-icon')).toBe('bolt');
     expect(root.querySelector('#sfdt-panes .welcome')).not.toBeNull();
   });
 
   it('shows the org short name with the full host on hover', () => {
-    // The raw host is ~50 characters and the shared suffix carries no
-    // information; rendering it in full took four lines of the panel header.
     const root = boot();
     const org = root.querySelector('#sfdt-topbar .org');
     expect(org?.textContent).toBe('acme');
@@ -154,18 +130,10 @@ describe('bootHost', () => {
     const root = boot();
     const tools = root.querySelectorAll<HTMLElement>('#sfdt-sidebar .tool');
     (tools[0] as HTMLElement).click();
-    // openTool appends a pending pane into #sfdt-panes and dispatches the tool;
-    // synchronous tools present immediately into that pane (a tab chip appears),
-    // async ones present on a later microtask — either way a pane now exists.
     expect(root.querySelectorAll('#sfdt-panes .pane').length).toBeGreaterThan(0);
   });
 });
 
-// Regression cover for the gap this replaced: the Workspace built its sidebar
-// straight from WORKSPACE_TOOLS with no reference to settings, so a tool the
-// user had switched off in Settings disappeared from the ⚡ menu on Salesforce
-// pages (entrypoints/content.ts gates on isFeatureEnabled) and stayed visible
-// here.
 describe('bootHost — feature kill switches', () => {
   beforeEach(() => {
     while (document.body.firstChild) document.body.removeChild(document.body.firstChild);
@@ -190,8 +158,6 @@ describe('bootHost — feature kill switches', () => {
   });
 
   it('omits a disabled tool from Quick actions too', () => {
-    // Quick actions are drawn from WORKSPACE_PRIMARY, so a naive implementation
-    // filters the sidebar and leaves a dead shortcut on the Overview.
     const root = bootWith((id) => id !== 'soql-runner');
     const quick = root.querySelectorAll('.welcome .quick [data-tool-id]');
     const ids = Array.from(quick).map((n) => n.getAttribute('data-tool-id'));
@@ -235,8 +201,6 @@ describe('bootHost — sidebar curation', () => {
     expect(allTools).not.toBeNull();
     expect(allTools!.hidden).toBe(true);
 
-    // A primary tool is a direct sidebar row; a non-primary one lives inside the
-    // collapsed disclosure. Getting this backwards is the whole point of the split.
     const primaryId = WORKSPACE_PRIMARY[0]!;
     const primaryBtn = root.querySelector(`[data-tool-id="${primaryId}"]`);
     expect(primaryBtn?.parentElement?.className).toBe('nav');
@@ -262,8 +226,6 @@ describe('bootHost — sidebar curation', () => {
   });
 
   it('reports every tool open so the MRU learns from the Workspace', async () => {
-    // Before this, pushRecent had exactly one caller (the command palette), so
-    // Recent could never reflect Workspace use.
     const opened: string[] = [];
     const root = boot({ onToolOpened: (id: string) => opened.push(id) });
     root.querySelector<HTMLElement>(`[data-tool-id="${WORKSPACE_PRIMARY[0]}"]`)!.click();
@@ -309,9 +271,6 @@ describe('bootHost — sidebar curation', () => {
   });
 
   it('omits recents that are already visible under Tools', async () => {
-    // Listing SOQL Query Runner in Recent and again six rows down under Tools is
-    // noise on the tab, and in the panel's icon rail it is the same glyph twice
-    // with nothing to tell them apart.
     const root = boot({
       loadRecents: async () => [WORKSPACE_PRIMARY[0]!, 'org-limits'],
     });
@@ -382,9 +341,6 @@ describe('bootHost — header tool search', () => {
   });
 
   it('searches the long tail too, not just the seven on show', () => {
-    // The trap: non-primary tools live inside a collapsed disclosure. A filter
-    // that only walked the visible rows would silently omit 18 of 25 tools —
-    // worse than having no search at all.
     const { root, search } = boot();
     const buried = WORKSPACE_TOOLS.find((id) => !WORKSPACE_PRIMARY.includes(id))!;
     type(search, FEATURE_ICONS[buried]!.label.toLowerCase());
@@ -457,10 +413,6 @@ describe('bootHost — header tool search', () => {
   });
 });
 
-// The docked panel is ~400px. Rendering the tab layout there produced a 160px
-// sidebar where every label truncated to "SOQL Query…", a brand block over four
-// lines, and a raw hostname header over four more — so the panel is a distinct
-// surface, not a breakpoint.
 describe('bootHost — panel surface', () => {
   beforeEach(() => {
     while (document.body.firstChild) document.body.removeChild(document.body.firstChild);
@@ -487,8 +439,6 @@ describe('bootHost — panel surface', () => {
   });
 
   it('keeps every tool name reachable when the rail hides labels', () => {
-    // The rail shows icons only, so the name has to survive for pointer hover
-    // AND assistive tech — an unlabelled icon button is unusable for both.
     const root = boot('panel');
     const tools = root.querySelectorAll<HTMLElement>('#sfdt-sidebar [data-tool-id]');
     expect(tools.length).toBeGreaterThan(0);
@@ -521,8 +471,6 @@ describe('bootHost — panel surface', () => {
   });
 
   it('builds the same DOM for both surfaces — the difference is CSS', () => {
-    // If the two surfaces diverged structurally they would need two DOM
-    // builders and would drift; the variant may only change the attribute.
     const panelTools = boot('panel').querySelectorAll('#sfdt-sidebar [data-tool-id]').length;
     const tabTools = boot('tab').querySelectorAll('#sfdt-sidebar [data-tool-id]').length;
     expect(panelTools).toBe(tabTools);
@@ -574,8 +522,6 @@ describe('bootHost — Overview activity panel', () => {
     const root = boot({ loadActivity: async () => [] });
     await flush();
     expect(root.querySelectorAll('.welcome .sfdt-table tbody tr').length).toBe(0);
-    // Match on the activity copy specifically: the health tiles render their own
-    // `.empty` node, so a bare `.empty` selector would pass on the wrong element.
     const empty = Array.from(root.querySelectorAll<HTMLElement>('.welcome .empty')).find((n) =>
       n.textContent?.startsWith('Nothing yet.'),
     );
@@ -625,9 +571,6 @@ describe('bootHost — Overview activity panel', () => {
   });
 });
 
-// The API version decides which endpoints every tool here calls. It used to
-// live only in the badge's `title`, so the one number a developer most often
-// wants to confirm was invisible until they hovered.
 describe('formatReleaseBadge', () => {
   it('shows the release and the API version together', () => {
     expect(formatReleaseBadge({ release: "Summer '26", apiVersion: 65, preview: false })).toBe(
@@ -636,8 +579,6 @@ describe('formatReleaseBadge', () => {
   });
 
   it('always writes one decimal place, as Salesforce does', () => {
-    // parseFloat('65.0') is 65 — printed bare it would read "v65", which is not
-    // how any Salesforce endpoint or doc spells it.
     expect(formatReleaseBadge({ release: "Winter '27", apiVersion: 66, preview: false })).toContain(
       'v66.0',
     );
@@ -645,10 +586,15 @@ describe('formatReleaseBadge', () => {
   });
 
   it('states preview in TEXT, not by the amber tint alone', () => {
-    // Colour must never be the only carrier of status (CONVENTIONS.md a11y).
     const out = formatReleaseBadge({ release: "Spring '27", apiVersion: 67, preview: true });
     expect(out).toBe("Spring '27 · v67.0 · preview");
     expect(out.toLowerCase()).toContain('preview');
+  });
+
+  it('U119: an org ahead of the calendar of unknown kind says so, and is not called a preview', () => {
+    const out = formatReleaseBadge({ release: "Spring '27", apiVersion: 69, preview: false, aheadOfCalendar: true });
+    expect(out).toBe("Spring '27 · v69.0 · ahead of the calendar");
+    expect(out).not.toContain('preview');
   });
 
   it('omits the preview marker on a GA org', () => {

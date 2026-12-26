@@ -170,8 +170,6 @@ describe('qualityFromRun', () => {
   });
 
   it('returns null for a real violations run (chrome-only stdout) with no snapshot', () => {
-    // The caller must then CLEAR previously published diagnostics — see
-    // extension.ts runNative — never keep stale ones or fabricate a result.
     expect(qualityFromRun(run({ raw: REAL_CLI_VIOLATIONS_RUN_STDOUT }))).toBeNull();
   });
 
@@ -184,7 +182,11 @@ describe('qualityFromRun', () => {
   it('parses scanner JSON out of raw output when a CLI version surfaces it', () => {
     const raw = [
       'Running scanner…',
-      JSON.stringify({ result: [{ fileName: 'classes/Foo.cls', violations: [{ line: 5, ruleName: 'EmptyCatchBlock', severity: 2, message: 'Empty catch' }] }] }),
+      JSON.stringify({
+        violations: [
+          { rule: 'EmptyCatchBlock', engine: 'pmd', severity: 2, message: 'Empty catch', primaryLocationIndex: 0, locations: [{ file: 'classes/Foo.cls', startLine: 5 }] },
+        ],
+      }),
     ].join('\n');
     const parsed = qualityFromRun(run({ raw }));
     expect(parsed?.status).toBe('FAIL');

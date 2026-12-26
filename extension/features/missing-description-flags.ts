@@ -193,8 +193,7 @@ export function createMissingDescriptionFlagsFeature(
   let observer: MutationObserver | null = null;
   let _settingsHookRegistered = false;
   let unsubscribeSettings: (() => void) | null = null;
-  // One error toast per page load — activate() re-runs on every SPA route
-  // change, and a persistently failing fetch must not spam the user.
+  // GUARD(test: extension/test/missing-description-flags.test.ts::shows an error toast once when metadata fetch fails, not once per route re-init): each page change would show the error again
   let fetchFailureNotified = false;
 
   function startObserver(): void {

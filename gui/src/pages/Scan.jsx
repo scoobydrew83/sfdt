@@ -80,7 +80,6 @@ export default function ScanPage() {
 
   return (
     <div>
-      {/* Page header */}
       <div className="page-header">
         <div className="page-header-text">
           <h1>Scan</h1>
@@ -88,7 +87,6 @@ export default function ScanPage() {
         </div>
       </div>
 
-      {/* Org selector card */}
       <div className="card mb-4">
         <div className="card-head">
           <div className="card-title">Run Scan</div>
@@ -120,19 +118,16 @@ export default function ScanPage() {
         </div>
       </div>
 
-      {/* Error banner */}
       {error && (
         <div className="alert alert-error mb-4">
           <span>{error}</span>
         </div>
       )}
 
-      {/* Spinner while running */}
       {running && (
         <div className="spinner-center"><div className="spinner spinner-lg" /></div>
       )}
 
-      {/* Empty state */}
       {!running && !scanData && (
         <EmptyState
           title="No scan yet"
@@ -140,10 +135,8 @@ export default function ScanPage() {
         />
       )}
 
-      {/* Results */}
       {!running && scanData && (
         <>
-          {/* Stats row — 3 cards */}
           <div className="stats-grid mb-6" style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}>
             <StatCard label="Types"   value={scanData.summary.totalTypes}   accent="brand" />
             <StatCard label="Members" value={scanData.summary.totalMembers} accent="brand" />
@@ -155,12 +148,10 @@ export default function ScanPage() {
             />
           </div>
 
-          {/* Two-panel inventory */}
           <div className="card" style={{ marginTop: 'var(--s-4)' }}>
             <div className="card-body" style={{ padding: 0, overflow: 'hidden' }}>
               <div style={{ display: 'grid', gridTemplateColumns: '280px 1fr', height: 500 }}>
 
-                {/* Left panel: metadata type list */}
                 <div style={{ borderRight: '1px solid var(--border-subtle)', overflowY: 'auto' }}>
                   {sortedTypes.map(([type, members]) => (
                     <button
@@ -189,7 +180,6 @@ export default function ScanPage() {
                   ))}
                 </div>
 
-                {/* Right panel: member grid */}
                 <div style={{ display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
                   <div style={{ padding: 'var(--s-3)', borderBottom: '1px solid var(--border-subtle)' }}>
                     <input

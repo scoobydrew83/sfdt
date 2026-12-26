@@ -1,32 +1,15 @@
-import { releaseFromVersionList, ORG_HEALTH_THRESHOLDS, type OrgReleaseInfo } from '@sfdt/flow-core';
+import { releaseFromVersionList, releaseQualifier, ORG_HEALTH_THRESHOLDS, type OrgReleaseInfo } from '@sfdt/flow-core';
 import type { Feature } from '../lib/feature-registry.js';
 import { CONTEXTS } from '../lib/context-detector.js';
 import { getSalesforceApi, type SalesforceApiClient } from '../lib/salesforce-api.js';
 import { presentView, type ViewHandle } from '../ui/present-view.js';
 
-// An org API-version audit, launched on demand from the ⚡ menu / command
-// palette (no always-on Setup-strip pill). Reports the org max API version +
-// release (via /services/data, same flow-core reduction as the release badge)
-// plus per-type ApiVersion histograms from the Tooling API. "Behind" =
-// components below flow-core's minApiVersionFloor, so the banding matches the
-// CLI's org-health checks. Opens as a Workspace tab or a page modal.
-//
-// Each histogram bucket carries the component NAMES at that version (the
-// queries select a name field, so this costs no extra round-trip). Below-floor
-// buckets render as disclosure buttons that expand to the name list — the
-// "which classes are actually behind?" answer the CLI already gives via
-// `sfdt versions` outliers.
-
 const PANEL_CLASS = 'sfdt-api-version-audit-panel';
-// Fills/bars use the base token; TEXT uses the foreground variant — a fill
-// token as .style.color renders low-contrast in dark (see extension CLAUDE.md).
 const BEHIND_FILL = 'var(--sfdt-color-warning)';
 const BEHIND_TEXT = 'var(--sfdt-color-warning-text)';
 
 interface ApiVersionRow {
   ApiVersion?: number | null;
-  // Name shape varies by type: Name (Apex), DeveloperName (LWC/Aura),
-  // Definition.DeveloperName (Flow).
   Name?: string | null;
   DeveloperName?: string | null;
   Definition?: { DeveloperName?: string | null } | null;
@@ -100,6 +83,15 @@ export function countBehind(types: ReadonlyArray<TypeDistribution>): number {
   return behind;
 }
 
+/**
+ * ' (preview)' / ' (ahead of the calendar)' / ''. The org's kind is not read
+ * here, so an org ahead of the calendar is never called a preview (U119).
+ */
+function qualifier(release: OrgReleaseInfo): string {
+  const q = releaseQualifier(release);
+  return q ? ` (${q})` : '';
+}
+
 /** Compose the short pill text + hover title from the fetched data. */
 export function describeAuditPill(data: AuditData): { text: string; title: string } {
   const behind = countBehind(data.types);
@@ -109,7 +101,7 @@ export function describeAuditPill(data: AuditData): { text: string; title: strin
   const titleBits: string[] = [];
   if (data.release) {
     titleBits.push(
-      `Org max API v${data.release.apiVersion} — ${data.release.release}${data.release.preview ? ' (preview)' : ''}`,
+      `Org max API v${data.release.apiVersion} — ${data.release.release}${qualifier(data.release)}`,
     );
   }
   titleBits.push(
@@ -126,7 +118,7 @@ async function fetchAuditData(api: SalesforceApiClient): Promise<AuditData | nul
   try {
     release = releaseFromVersionList(await api.apiGet('/services/data'));
   } catch {
-    // Informational — a failed version list just drops the footer.
+    // GUARD(test: extension/test/api-version-audit.test.ts::renders nothing when every fetch fails): the audit would fail without a version list
   }
 
   const types: TypeDistribution[] = [];
@@ -135,7 +127,7 @@ async function fetchAuditData(api: SalesforceApiClient): Promise<AuditData | nul
       const res = await api.toolingQuery<ApiVersionRow>(t.soql);
       types.push({ label: t.label, versions: aggregateVersions(res.records) });
     } catch {
-      // Each query stands alone — e.g. a failing Flow query still renders Apex.
+      // GUARD(test: extension/test/api-version-audit.test.ts::still renders Apex/Trigger when the Flow query fails): one failing query would empty the audit
     }
   }
 
@@ -146,9 +138,6 @@ async function fetchAuditData(api: SalesforceApiClient): Promise<AuditData | nul
 function buildPanel(doc: Document, data: AuditData): HTMLDivElement {
   const panel = doc.createElement('div');
   panel.className = PANEL_CLASS;
-  // Modal/tab-pane content: the presenter (present-view) supplies the card
-  // chrome, so this is a plain flex:1 scroll body rather than a floating pill
-  // dropdown.
   panel.style.cssText = [
     'flex: 1',
     'overflow-y: auto',
@@ -164,7 +153,7 @@ function buildPanel(doc: Document, data: AuditData): HTMLDivElement {
   panel.appendChild(summary);
 
   const floor = ORG_HEALTH_THRESHOLDS.minApiVersionFloor;
-  let listId = 0; // unique aria-controls targets within this panel
+  let listId = 0;
   for (const t of data.types) {
     const heading = doc.createElement('div');
     heading.classList.add('sfdt-caps', 'sfdt-below');
@@ -182,9 +171,7 @@ function buildPanel(doc: Document, data: AuditData): HTMLDivElement {
     const max = Math.max(...t.versions.map((b) => b.names.length));
     for (const bucket of t.versions) {
       const below = bucket.version < floor;
-      // Below-floor buckets are expandable (native <button>, aria-expanded,
-      // labelled) so the user can see WHICH components are behind. On-floor
-      // buckets stay inert — nothing to action there.
+      // GUARD(test: extension/test/api-version-audit.test.ts::on-floor rows are inert — no button, no name list): the user would not see which components are behind
       const row = doc.createElement(below ? 'button' : 'div');
       row.className = `${PANEL_CLASS}-row`;
       row.style.cssText = [
@@ -272,7 +259,7 @@ function buildPanel(doc: Document, data: AuditData): HTMLDivElement {
     const footer = doc.createElement('div');
     footer.className = `${PANEL_CLASS}-footer`;
     footer.style.cssText = 'margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--sfdt-color-border); color: var(--sfdt-color-text-weak);';
-    footer.textContent = `Org max: v${data.release.apiVersion} — ${data.release.release}${data.release.preview ? ' (preview)' : ''}`;
+    footer.textContent = `Org max: v${data.release.apiVersion} — ${data.release.release}${qualifier(data.release)}`;
     panel.appendChild(footer);
   }
 
@@ -287,7 +274,7 @@ export interface ApiVersionAuditOptions {
 export function createApiVersionAuditFeature(options: ApiVersionAuditOptions = {}): Feature {
   const doc = options.doc ?? document;
   const api = options.api ?? getSalesforceApi();
-  // Version spread doesn't change within a session — fetch once, reuse.
+  // GUARD(test: extension/test/setup-feature-guards.test.ts::API version audit reads the org once per session): each opening would read the whole org again
   let cached: AuditData | null = null;
   let handle: ViewHandle | null = null;
 
@@ -298,9 +285,6 @@ export function createApiVersionAuditFeature(options: ApiVersionAuditOptions = {
       contexts: [CONTEXTS.SETUP_FLOWS, CONTEXTS.FLOW_TRIGGER_EXPLORER, CONTEXTS.SETUP_OTHER],
     },
 
-    // Launched on demand from the ⚡ menu / command palette. Opens the audit as
-    // a view — a Workspace tab, or a centered modal on a Salesforce page. There
-    // is no always-on Setup-strip pill.
     async onActivate() {
       cached ??= await fetchAuditData(api);
       if (!cached) return;

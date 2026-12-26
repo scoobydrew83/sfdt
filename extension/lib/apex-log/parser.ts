@@ -1,16 +1,3 @@
-// Pure, synchronous Apex debug-log parser (P3-2 PR-1).
-//
-// string -> ParsedLog. Zero DOM, zero IO, zero chrome.*, no dependencies.
-// Single pass over lines: a state machine with an explicit invocation stack that
-// pushes on ENTRY tokens and pops on EXIT tokens, computing per-node durations at
-// pop time. Degrades gracefully on the three truncation shapes; never throws.
-//
-// PR-2 adds, in the same single pass: SOQL/DML/callout inventories (BEGIN records
-// an entry back-referencing the current stack-top node; END completes it) and
-// per-namespace governor-limit snapshots (LIMIT_USAGE_FOR_NS opens an indented
-// sub-block of `label: used out of max` lines). Out of scope: worker/chunking for
-// huge logs (PR-3).
-
 import { ENTRY_KINDS, EXIT_KINDS, parseHeader, splitEventLine } from './tokens.js';
 import type {
   CalloutEntry,
@@ -27,11 +14,9 @@ import type {
 const SKIPPED_BYTES_RE = /^\*+\s*Skipped\s+\d+\s+bytes of detailed log/i;
 const MAX_SIZE_RE = /MAXIMUM DEBUG LOG SIZE REACHED/;
 
-// A limit-block body line: "  Number of SOQL queries: 3 out of 100".
 const LIMIT_METRIC_RE = /^\s*(.+?):\s*(\d+)\s+out of\s+(\d+)\s*$/;
 
-// Stable camelCase keys for the common governor metrics. Unmatched labels fall
-// back to a normalized key (metricKey) so nothing is silently dropped.
+// GUARD(test: extension/test/lib-guards.test.ts::keeps a limit that it does not know): a limit that is not known would be lost
 const LIMIT_LABEL_MAP: Readonly<Record<string, string>> = {
   'Number of SOQL queries': 'soqlQueries',
   'Number of query rows': 'queryRows',
@@ -49,7 +34,6 @@ const LIMIT_LABEL_MAP: Readonly<Record<string, string>> = {
 function metricKey(label: string): string {
   const mapped = LIMIT_LABEL_MAP[label];
   if (mapped) return mapped;
-  // Fallback: camelCase the words so an unmapped metric still lands somewhere.
   const words = label.replace(/[^A-Za-z0-9]+/g, ' ').trim().split(' ');
   return words
     .map((w, i) =>
@@ -116,14 +100,11 @@ function nodeIdentity(
 ): { name: string; namespace: string | null } {
   const last = fields.length > 0 ? fields[fields.length - 1]! : '';
   if (token === 'METHOD_ENTRY') {
-    // [line] | classId | signature  → signature is the node name
     return { name: last || 'method', namespace: namespaceOf(last) };
   }
   if (token === 'CODE_UNIT_STARTED') {
-    // [EXTERNAL] | (optional id) | label  → label is the node name
     return { name: last || 'code unit', namespace: null };
   }
-  // EXECUTION_STARTED carries no fields.
   return { name: 'EXECUTION', namespace: null };
 }
 
@@ -136,8 +117,7 @@ function closeNode(node: InvocationNode, exitLine: number, endNanos: number): vo
     node.selfNanos = null;
     return;
   }
-  // selfNanos = total − Σ children.totalNanos, computed AT POP (children already
-  // closed by construction). Truncated children contribute nothing (null).
+  // GUARD(test: extension/test/apex-log-parser.test.ts::small-happy.log): the own time would include the time of the children
   let childSum = 0;
   for (const child of node.children) {
     if (child.totalNanos !== null) childSum += child.totalNanos;
@@ -153,26 +133,18 @@ export function parseApexLog(raw: string, opts: ParseOptions = {}): ParsedLog {
   const events: LogEvent[] = [];
   const parseErrors: string[] = [];
 
-  // Inventories: entries are pushed at BEGIN (document order) and completed at
-  // END by mutation; pending stacks match END→BEGIN. A missing END (truncation)
-  // leaves the entry with its END-derived field null.
+  // GUARD(test: extension/test/apex-log-parser.test.ts::does not misattribute a post-gap SOQL_END to a pre-gap pending BEGIN): a finished query would keep empty rows
   const soql: SoqlEntry[] = [];
   const dml: DmlEntry[] = [];
   const callouts: CalloutEntry[] = [];
   const pendingSoql: SoqlEntry[] = [];
   const pendingCallouts: CalloutEntry[] = [];
-  // On a truncation gap, drop any open BEGINs so a later, post-gap END can't pop a
-  // stale pre-gap entry and misattribute its rows/status — the orphaned entries
-  // keep their null rows/status (the honest result), mirroring how the invocation
-  // stack recovers across a gap.
+  // GUARD(test: extension/test/apex-log-parser.test.ts::does not misattribute a post-gap SOQL_END to a pre-gap pending BEGIN): an end after a gap would complete the wrong query
   const dropPendingInventories = (): void => {
     pendingSoql.length = 0;
     pendingCallouts.length = 0;
   };
 
-  // Governor-limit snapshots. `currentLimitBlock` is the open LIMIT_USAGE_FOR_NS
-  // sub-block being filled from indented body lines; `cumulative` tracks whether
-  // we're inside a CUMULATIVE_LIMIT_USAGE wrapper.
   const limits: NamespaceLimits[] = [];
   let currentLimitBlock: NamespaceLimits | null = null;
   let cumulative = false;
@@ -196,8 +168,7 @@ export function parseApexLog(raw: string, opts: ParseOptions = {}): ParsedLog {
     const line = lines[i]!;
     if (line === '') continue;
 
-    // Truncation markers (checked before header/event so a marker line is never
-    // mistaken for a header).
+    // GUARD(test: extension/test/apex-log-parser.test.ts::flags truncation with the MAXIMUM reason): the user would not learn that the log is cut
     if (MAX_SIZE_RE.test(line)) {
       truncated = true;
       truncationReason = 'MAXIMUM_DEBUG_LOG_SIZE_REACHED';
@@ -206,7 +177,7 @@ export function parseApexLog(raw: string, opts: ParseOptions = {}): ParsedLog {
     }
     if (SKIPPED_BYTES_RE.test(line)) {
       truncated = true;
-      // A later MAXIMUM marker outranks SKIPPED; don't overwrite one already set.
+      // GUARD(test: extension/test/lib-guards.test.ts::keeps the maximum size as the reason when bytes were skipped later): the maximum size is the real reason
       if (truncationReason === null) truncationReason = 'SKIPPED_BYTES';
       dropPendingInventories();
       continue;
@@ -214,9 +185,7 @@ export function parseApexLog(raw: string, opts: ParseOptions = {}): ParsedLog {
 
     const ev = splitEventLine(line);
     if (!ev) {
-      // Inside an open LIMIT_USAGE_FOR_NS block, indented `label: used out of max`
-      // lines fill the snapshot. A non-metric line (blank already skipped) leaves
-      // the block open; the block closes when the next event line arrives.
+      // GUARD(test: extension/test/apex-log-parser.test.ts::captures the myns limit snapshot with mapped metric keys): only the first limit of a block would be read
       if (currentLimitBlock) {
         const m = LIMIT_METRIC_RE.exec(line);
         if (m) {
@@ -227,8 +196,7 @@ export function parseApexLog(raw: string, opts: ParseOptions = {}): ParsedLog {
           continue;
         }
       }
-      // First non-event, non-marker line is the header (line 0-ish). Everything
-      // else unmatched is ignorable noise.
+      // GUARD(test: extension/test/lib-guards.test.ts::takes the version from the first header only): a later line can look like a header
       if (apiVersion === null) {
         const header = parseHeader(line);
         if (header) {
@@ -239,7 +207,7 @@ export function parseApexLog(raw: string, opts: ParseOptions = {}): ParsedLog {
       continue;
     }
 
-    // Any event line terminates an open limit sub-block.
+    // GUARD(test: extension/test/apex-log-parser.test.ts::keeps per-namespace snapshots in document order): the limits of two namespaces would mix
     flushLimitBlock();
 
     if (collectEvents) {
@@ -254,7 +222,6 @@ export function parseApexLog(raw: string, opts: ParseOptions = {}): ParsedLog {
     if (minNanos === null || ev.nanos < minNanos) minNanos = ev.nanos;
     if (maxNanos === null || ev.nanos > maxNanos) maxNanos = ev.nanos;
 
-    // Governor-limit snapshot framing.
     if (ev.type === 'CUMULATIVE_LIMIT_USAGE') {
       cumulative = true;
       continue;
@@ -272,13 +239,12 @@ export function parseApexLog(raw: string, opts: ParseOptions = {}): ParsedLog {
       continue;
     }
 
-    // Inventories. 0-based raw-body line (same convention as events/nodes) so P3-3 can deep-link.
     const node = stack[stack.length - 1] ?? null;
     if (ev.type === 'SOQL_EXECUTE_BEGIN') {
       const entry: SoqlEntry = {
         line: i,
         timestampNanos: ev.nanos,
-        // Last field is the query text (after the [line] + Aggregations fields).
+        // GUARD(test: extension/test/apex-log-parser.test.ts::collects one SOQL entry with query, rows, 0-based line, enclosing node): the first field is the line number
         query: ev.fields.length > 0 ? ev.fields[ev.fields.length - 1]! : '',
         rows: null,
         node,
@@ -293,8 +259,7 @@ export function parseApexLog(raw: string, opts: ParseOptions = {}): ParsedLog {
       continue;
     }
     if (ev.type === 'DML_BEGIN') {
-      // DML rows travel on BEGIN (not END), so the entry is complete here; DML_END
-      // carries no payload and is ignored.
+      // GUARD(test: extension/test/apex-log-parser.test.ts::collects one DML entry with op + sobject + rows + node): DML_END has no rows
       const { op, sobject } = extractDml(ev.fields);
       dml.push({
         line: i,
@@ -356,9 +321,7 @@ export function parseApexLog(raw: string, opts: ParseOptions = {}): ParsedLog {
         stack.pop();
         continue;
       }
-      // Mismatch (typically after a Skipped-bytes gap ate the matching ENTRY):
-      // pop up to the nearest frame of this kind, closing skipped frames as
-      // truncated; if none match, drop the orphan EXIT.
+      // GUARD(test: extension/test/lib-guards.test.ts::marks a frame whose exit was lost): after a gap an exit can have lost its entry
       let matchIdx = -1;
       for (let s = stack.length - 1; s >= 0; s--) {
         if (stack[s]!.kind === exitKind) {
@@ -383,12 +346,10 @@ export function parseApexLog(raw: string, opts: ParseOptions = {}): ParsedLog {
     }
   }
 
-  // A limit block still open at EOF (e.g. log ends inside the block) is kept.
+  // GUARD(test: extension/test/lib-guards.test.ts::keeps a limit block that is still open at the end of the log): a log can end inside a limit block
   flushLimitBlock();
 
-  // EOF with open frames → truncation. An explicit marker (if seen) is the real
-  // cause; otherwise it's an abrupt EOF. Close every dangling frame with null
-  // durations.
+  // GUARD(test: extension/test/apex-log-parser.test.ts::flags truncation with the MAXIMUM reason): a marker in the log is the real reason
   if (stack.length > 0) {
     truncated = true;
     if (truncationReason === null) truncationReason = 'ABRUPT_EOF';

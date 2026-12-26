@@ -117,8 +117,13 @@
     },
     {
       "command": "sfdt.doctor",
-      "title": "SFDT: Run Doctor (browser-extension bridge)",
+      "title": "SFDT: Run Doctor",
       "icon": "$(verified)"
+    },
+    {
+      "command": "sfdt.doctor-extension",
+      "title": "SFDT: Run Doctor (browser-extension bridge)",
+      "icon": "$(plug)"
     },
     {
       "command": "sfdt.review",
@@ -541,6 +546,26 @@
       "group": null
     },
     {
+      "id": "monitor-apex-compile",
+      "label": "Apex Compile Status",
+      "detail": "Apex that does not compile or has compiler warnings",
+      "args": [
+        "monitor",
+        "apex-compile"
+      ],
+      "group": null
+    },
+    {
+      "id": "monitor-record-counts",
+      "label": "Record Growth",
+      "detail": "Approximate record counts and growth since the last snapshot",
+      "args": [
+        "monitor",
+        "record-counts"
+      ],
+      "group": null
+    },
+    {
       "id": "monitor-schedule",
       "label": "Schedule (CI workflow)",
       "detail": "Generate a scheduled org-monitoring CI workflow",
@@ -574,7 +599,7 @@
     {
       "id": "backup",
       "label": "Backup Metadata",
-      "detail": "Retrieve a full metadata backup",
+      "detail": "Retrieve the metadata the org lists into the backup folder",
       "args": [
         "monitor",
         "backup"
@@ -602,16 +627,27 @@
     {
       "id": "doctor",
       "label": "Doctor",
-      "detail": "Diagnose the browser-extension bridge stack (expects `sfdt ui` to be running)",
+      "detail": "Diagnose the local environment: sf, node, git, sfdt config, AI provider and org reachability",
       "args": [
-        "doctor"
+        "doctor",
+        "--core"
+      ],
+      "group": null
+    },
+    {
+      "id": "doctor-extension",
+      "label": "Doctor: Browser-Extension Bridge",
+      "detail": "Check the Chrome extension stack: bridge, feature flags, telemetry (expects `sfdt ui` to be running)",
+      "args": [
+        "doctor",
+        "--extension"
       ],
       "group": null
     },
     {
       "id": "quality",
       "label": "Quality Analysis",
-      "detail": "Analyze Apex test quality",
+      "detail": "Run Code Analyzer on the project",
       "args": [
         "quality"
       ],
@@ -639,7 +675,7 @@
     {
       "id": "agent-test",
       "label": "Agent Test (Agentforce)",
-      "detail": "Run an Agentforce agent test as a CI gate (sf agent test run) — append the AiEvaluationDefinition API name",
+      "detail": "Run an Agentforce agent test as a CI gate (sf agent test run) — append the AiEvaluationDefinition or AiTestingDefinition API name",
       "args": [
         "agent-test",
         "--spec"
@@ -822,7 +858,7 @@
     {
       "id": "flow-conflicts",
       "label": "Conflicts",
-      "detail": "Find conflicting Flows per object",
+      "detail": "Flows on the same object and event, in trigger order",
       "args": [
         "flow",
         "conflicts"
@@ -1404,6 +1440,118 @@
       "group": null
     },
     {
+      "id": "ci-init-github-agent-test",
+      "label": "GitHub · Agent Test Gate",
+      "detail": "Agentforce agent test gate workflow for GitHub Actions (activate the agent, run, resume, re-run failing cases); append --agent, --agent-version and --spec",
+      "args": [
+        "ci",
+        "init",
+        "--provider",
+        "github",
+        "--type",
+        "agent-test"
+      ],
+      "group": null
+    },
+    {
+      "id": "ci-init-gitlab-agent-test",
+      "label": "GitLab · Agent Test Gate",
+      "detail": "Agentforce agent test gate MR job for GitLab CI (activate the agent, run, resume, re-run failing cases); append --agent, --agent-version and --spec",
+      "args": [
+        "ci",
+        "init",
+        "--provider",
+        "gitlab",
+        "--type",
+        "agent-test"
+      ],
+      "group": null
+    },
+    {
+      "id": "ci-init-azure-agent-test",
+      "label": "Azure · Agent Test Gate",
+      "detail": "Agentforce agent test gate pipeline for Azure DevOps (activate the agent, run, resume, re-run failing cases); append --agent, --agent-version and --spec",
+      "args": [
+        "ci",
+        "init",
+        "--provider",
+        "azure",
+        "--type",
+        "agent-test"
+      ],
+      "group": null
+    },
+    {
+      "id": "ci-init-bitbucket-agent-test",
+      "label": "Bitbucket · Agent Test Gate",
+      "detail": "Agentforce agent test gate pipeline for Bitbucket Pipelines (activate the agent, run, resume, re-run failing cases); append --agent, --agent-version and --spec",
+      "args": [
+        "ci",
+        "init",
+        "--provider",
+        "bitbucket",
+        "--type",
+        "agent-test"
+      ],
+      "group": null
+    },
+    {
+      "id": "ci-init-github-archive",
+      "label": "GitHub · Evidence Archive",
+      "detail": "Daily archive of API usage logs and Setup Audit Trail rows for GitHub Actions",
+      "args": [
+        "ci",
+        "init",
+        "--provider",
+        "github",
+        "--type",
+        "archive"
+      ],
+      "group": null
+    },
+    {
+      "id": "ci-init-gitlab-archive",
+      "label": "GitLab · Evidence Archive",
+      "detail": "Daily archive of API usage logs and Setup Audit Trail rows for GitLab CI",
+      "args": [
+        "ci",
+        "init",
+        "--provider",
+        "gitlab",
+        "--type",
+        "archive"
+      ],
+      "group": null
+    },
+    {
+      "id": "ci-init-azure-archive",
+      "label": "Azure · Evidence Archive",
+      "detail": "Daily archive of API usage logs and Setup Audit Trail rows for Azure DevOps",
+      "args": [
+        "ci",
+        "init",
+        "--provider",
+        "azure",
+        "--type",
+        "archive"
+      ],
+      "group": null
+    },
+    {
+      "id": "ci-init-bitbucket-archive",
+      "label": "Bitbucket · Evidence Archive",
+      "detail": "Daily archive of API usage logs and Setup Audit Trail rows for Bitbucket Pipelines",
+      "args": [
+        "ci",
+        "init",
+        "--provider",
+        "bitbucket",
+        "--type",
+        "archive"
+      ],
+      "group": null
+    },
+    {
       "id": "pull",
       "label": "Pull Metadata",
       "detail": "Retrieve metadata into the project",
@@ -1431,7 +1579,7 @@
     {
       "id": "extension-status",
       "label": "Status",
-      "detail": "Show native-host status",
+      "detail": "Show where the deprecated native messaging host is installed",
       "args": [
         "extension",
         "status"
@@ -1449,20 +1597,9 @@
       "group": null
     },
     {
-      "id": "extension-install-host",
-      "label": "Install Host",
-      "detail": "Register the native messaging host — append --extension-id <id>",
-      "args": [
-        "extension",
-        "install-host",
-        "--extension-id"
-      ],
-      "group": null
-    },
-    {
       "id": "extension-uninstall-host",
       "label": "Uninstall Host",
-      "detail": "Remove the native messaging host manifest",
+      "detail": "Remove the deprecated native messaging host from every browser",
       "args": [
         "extension",
         "uninstall-host"
@@ -1471,8 +1608,8 @@
     },
     {
       "id": "skills-claude",
-      "label": "Export → Claude",
-      "detail": "Write Claude rules files",
+      "label": "Export → Claude Code",
+      "detail": "Write .claude/skills/",
       "args": [
         "skills",
         "export",
@@ -1482,38 +1619,14 @@
       "group": null
     },
     {
-      "id": "skills-cursor",
-      "label": "Export → Cursor",
-      "detail": "Write .cursorrules",
+      "id": "skills-agents",
+      "label": "Export → Codex / Cursor / Windsurf",
+      "detail": "Write .agents/skills/ and AGENTS.md",
       "args": [
         "skills",
         "export",
         "--target",
-        "cursor"
-      ],
-      "group": null
-    },
-    {
-      "id": "skills-codex",
-      "label": "Export → Codex",
-      "detail": "Write .codexrules",
-      "args": [
-        "skills",
-        "export",
-        "--target",
-        "codex"
-      ],
-      "group": null
-    },
-    {
-      "id": "skills-windsurf",
-      "label": "Export → Windsurf",
-      "detail": "Write .windsurfrules",
-      "args": [
-        "skills",
-        "export",
-        "--target",
-        "windsurf"
+        "agents"
       ],
       "group": null
     },
@@ -1526,16 +1639,6 @@
         "export",
         "--target",
         "pack"
-      ],
-      "group": null
-    },
-    {
-      "id": "plugin-create",
-      "label": "Create Plugin",
-      "detail": "Scaffold a new sfdt CLI plugin — append a name",
-      "args": [
-        "plugin",
-        "create"
       ],
       "group": null
     },

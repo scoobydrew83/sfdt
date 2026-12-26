@@ -1,13 +1,3 @@
-// Deployment Status (DIRECT, Workspace tool). Lists recent Tooling DeployRequest
-// rows and, for a failed deploy, the SOAP Metadata checkDeployStatus component
-// errors. Read-only: it never starts, cancels, or retries a deploy.
-//
-// Auto-refresh is data-driven, not a user toggle: an interval runs only while
-// any loaded row is Pending / InProgress / Canceling, and is cleared on close
-// and teardown. A DeployRequest query the org rejects degrades to a warning
-// callout (same convention as the CLI's checkDeployHistory) — it is not an
-// error panel, and it must not rethrow (that would fire feature.errored).
-
 import { detectContext, CONTEXTS } from '../lib/context-detector.js';
 import type { Feature } from '../lib/feature-registry.js';
 import {
@@ -276,7 +266,6 @@ export function createDeployStatusFeature(options: DeployStatusOptions = {}): Fe
     main.className = 'sfdt-view-main';
     body.appendChild(main);
 
-    // OUR prose, not an org-error console — see lib/ui-styles.ts at .sfdt-callout.
     const warnPanel = doc.createElement('div');
     warnPanel.className = 'sfdt-callout sfdt-warn sfdt-msg';
     warnPanel.setAttribute('role', 'status');
@@ -322,9 +311,7 @@ export function createDeployStatusFeature(options: DeployStatusOptions = {}): Fe
       doc,
       width: '960px',
       onClose: () => {
-        // presentView does not call teardown. Clearing here is what stops the
-        // interval when the user dismisses the overlay (debug-log-viewer leaks
-        // on this path; do not copy that).
+        // GUARD(test: extension/test/deploy-status.test.ts::clears the interval when the overlay is dismissed): the refresh timer would run on after closing
         loadSeq += 1;
         stopAutoRefresh();
         setWatch(false);
@@ -612,8 +599,7 @@ export function createDeployStatusFeature(options: DeployStatusOptions = {}): Fe
         tbody.appendChild(emptyRow('Deployment history is unavailable.'));
         stopAutoRefresh();
         setWatch(false);
-        // Do not rethrow — a rejected DeployRequest query is a warn, not
-        // feature.errored (CLI checkDeployHistory catch-all).
+        // GUARD(test: extension/test/deploy-status.test.ts::INVALID_TYPE becomes a warn callout, not an error console, and the view stays): a refused query would be logged as a crash
       }
     }
 

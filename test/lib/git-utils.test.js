@@ -5,7 +5,14 @@ vi.mock('execa', () => ({
 }));
 
 import { execa } from 'execa';
-import { isSafeGitRef, resolveBaseRef, diffNameStatus } from '../../src/lib/git-utils.js';
+import {
+  isSafeGitRef,
+  resolveBaseRef,
+  diffNameStatus,
+  listFilesAtRef,
+  showFileAtRef,
+  resolveCommitId,
+} from '../../src/lib/git-utils.js';
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -69,14 +76,90 @@ describe('resolveBaseRef', () => {
 });
 
 describe('diffNameStatus', () => {
+  it('U009: asks git for NUL-separated paths relative to the project, so no path is ever quoted', async () => {
+    execa.mockResolvedValueOnce({ exitCode: 0, stdout: 'M\0force-app/x\0', stderr: '' });
+    await diffNameStatus('main', 'HEAD', ['force-app/'], '/repo/apps/crm');
+    const [, args, options] = execa.mock.calls[0];
+    expect(args.slice(0, 4)).toEqual(['diff', '--name-status', '-z', '--relative']);
+    expect(options.cwd).toBe('/repo/apps/crm');
+    expect(options.stripFinalNewline).toBe(false);
+  });
+
   it('runs git diff --name-status scoped to the given paths', async () => {
     execa.mockResolvedValueOnce({ exitCode: 0, stdout: 'M\tforce-app/x', stderr: '' });
     const result = await diffNameStatus('main', 'HEAD', ['force-app/'], '/repo');
     expect(execa).toHaveBeenCalledWith(
       'git',
-      ['diff', '--name-status', 'main', 'HEAD', '--', 'force-app/'],
-      { cwd: '/repo', reject: false },
+      ['diff', '--name-status', '-z', '--relative', 'main', 'HEAD', '--', 'force-app/'],
+      expect.objectContaining({ cwd: '/repo', reject: false, stripFinalNewline: false }),
     );
     expect(result.stdout).toContain('force-app/x');
+  });
+});
+
+describe('listFilesAtRef', () => {
+  it('U009: reads the tree NUL-separated and relative to the project, and returns the names as they are', async () => {
+    const names = ['force-app/lwc/card/aperçu.html', 'force-app/lwc/card/a b"c\\d\te.css', 'force-app/classes/A.cls'];
+    execa.mockResolvedValueOnce({ exitCode: 0, stdout: names.map((n) => `${n}\0`).join(''), stderr: '' });
+
+    expect(await listFilesAtRef('HEAD', ['force-app/'], '/repo/apps/crm')).toEqual(names);
+
+    const [command, args, options] = execa.mock.calls[0];
+    expect(command).toBe('git');
+    expect(args).toEqual(['ls-tree', '-r', '--name-only', '-z', 'HEAD', '--', 'force-app/']);
+    expect(options.cwd).toBe('/repo/apps/crm');
+    expect(options.stripFinalNewline).toBe(false);
+  });
+
+  it('returns null when git cannot list the ref, or the ref is not safe to pass on', async () => {
+    execa.mockResolvedValueOnce({ exitCode: 128, stdout: '', stderr: 'fatal: Not a valid object name' });
+    expect(await listFilesAtRef('nope', ['force-app/'], '/repo')).toBeNull();
+    expect(await listFilesAtRef('--output=x', ['force-app/'], '/repo')).toBeNull();
+    expect(execa).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('showFileAtRef', () => {
+  it('reads the path from the project directory, not from the repository root', async () => {
+    execa.mockResolvedValueOnce({ exitCode: 0, stdout: 'text\n', stderr: '' });
+    expect(await showFileAtRef('HEAD', 'force-app/labels/aperçu.labels-meta.xml', '/repo/apps/crm')).toBe('text\n');
+    expect(execa.mock.calls[0][1]).toEqual(['show', 'HEAD:./force-app/labels/aperçu.labels-meta.xml']);
+    expect(execa.mock.calls[0][2].cwd).toBe('/repo/apps/crm');
+  });
+
+  it('returns null when the file is not at the ref', async () => {
+    execa.mockResolvedValueOnce({ exitCode: 128, stdout: '', stderr: 'fatal: path does not exist' });
+    expect(await showFileAtRef('HEAD', 'nope.txt', '/repo')).toBeNull();
+  });
+});
+
+describe('resolveCommitId', () => {
+  const ID = '0123456789abcdef0123456789abcdef01234567';
+
+  it('V06: asks git for the commit a ref names, the ref as one argument of an argument array', async () => {
+    execa.mockResolvedValue({ exitCode: 0, stdout: `${ID}\n` });
+
+    expect(await resolveCommitId('v1.0.0+build.1', '/repo')).toBe(ID);
+    expect(execa).toHaveBeenCalledWith(
+      'git',
+      ['rev-parse', '--verify', '--quiet', 'v1.0.0+build.1^{commit}'],
+      expect.objectContaining({ cwd: '/repo', reject: false }),
+    );
+    expect(execa.mock.calls[0][2].shell).toBeUndefined();
+  });
+
+  it('V06: returns null when git names no commit, and never hands git a value it would read as an option', async () => {
+    execa.mockResolvedValue({ exitCode: 1, stdout: '' });
+    expect(await resolveCommitId('v9.9.9+none', '/repo')).toBeNull();
+
+    execa.mockResolvedValue({ exitCode: 0, stdout: 'not an id\n' });
+    expect(await resolveCommitId('odd', '/repo')).toBeNull();
+
+    execa.mockClear();
+    execa.mockResolvedValue({ exitCode: 0, stdout: `${ID}\n` });
+    for (const ref of ['--output=/tmp/x', '-c', '', undefined, 'line\nbreak', 'nul\0byte']) {
+      expect(await resolveCommitId(ref, '/repo'), String(ref)).toBeNull();
+    }
+    expect(execa).not.toHaveBeenCalled();
   });
 });

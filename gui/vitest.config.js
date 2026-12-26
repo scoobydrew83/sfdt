@@ -4,13 +4,7 @@ import react from '@vitejs/plugin-react';
 export default defineConfig({
   plugins: [react()],
   test: {
-    // `jsdom` is ALSO declared in the ROOT package.json devDependencies, and must
-    // stay there. vitest hoists to the workspace root, and its jsdom environment
-    // loader resolves `jsdom` relative to its own location — so a copy nested in
-    // gui/node_modules is invisible to it (ERR_MODULE_NOT_FOUND, every test file
-    // failing to start). npm only hoists jsdom while its transitive pins are
-    // compatible with the root tree; declaring it at root forces the hoist
-    // regardless. Bump both together.
+    // GUARD(test: test/repo-tools-guards.test.js::jsdom is declared at the root as well, where vitest looks for it): vitest resolves jsdom from the root and misses the copy in gui
     environment: 'jsdom',
     globals: true,
     setupFiles: ['./src/test-setup.js'],

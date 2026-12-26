@@ -18,11 +18,7 @@ function resolveRoleOption(roleOption, config) {
   if (typeof roleOption === 'string') {
     return roleOption.split(',').map((r) => r.trim()).filter(Boolean);
   }
-  // Bare --roles (boolean true), or flag absent with docs.roleGuides enabled:
-  // fall back to config.docs.roles, then the built-in default list. The config
-  // path additionally requires features.ai — role guides are AI-authored, and a
-  // config-driven default must not turn a working `docs generate` into an
-  // AI-unavailable error (an explicit --roles flag still may).
+  // GUARD(test: test/commands/docs.test.js::ignores docs.roleGuides when features.ai is off): config default must not turn docs generate into an AI error
   if (roleOption === true || (roleOption == null && config.features?.ai && config.docs?.roleGuides)) {
     return config.docs?.roles?.length ? config.docs.roles : DEFAULT_ROLES;
   }

@@ -1,8 +1,8 @@
 # SFDT Architecture
 
-> For end-user command walkthroughs see [USAGE.md](USAGE.md); for the plugin API see
-> [PLUGINS.md](PLUGINS.md); for the MCP server see [MCP.md](MCP.md). This document is for
-> contributors: how the pieces fit, why they fit that way, and what to touch when you add things.
+> For end-user command walkthroughs see [USAGE.md](USAGE.md); for the MCP server see
+> [MCP.md](MCP.md). This document is for contributors: how the pieces fit, why they fit that way,
+> and what to touch when you add things.
 
 ## 1. System context
 
@@ -26,7 +26,7 @@ One codebase ships several **surfaces** over the same engine:
 The public docs site (https://sfdt.dev/) lives in a separate repo (`sfdt-site`) and must be
 updated alongside any user-facing change here.
 
-The CLI is pure ESM, no transpilation, targeting Node `>=22.15.0` (the `engines` floor in
+The CLI is pure ESM, no transpilation, targeting Node `>=22.19.0` (the `engines` floor in
 `package.json` — `tools/check-node-version-consistency.mjs` enforces that every other place a
 Node version appears agrees with it).
 
@@ -54,8 +54,8 @@ versions).
   path, because npm does not symlink the monorepo *root* package into `node_modules`. It
   declares `@sfdt/cli` as a `>=` dependency (not an exact pin) so the version-bump commit's
   `npm ci` never 404s on a not-yet-published version; the two always publish together.
-- **`@sfdt/host`** is launched by Chrome (not by the CLI), so it cannot discover a project from
-  its cwd — it reads a pointer file (`~/.config/sfdt-host.json`, written by
+- **`@sfdt/host`** (deprecated, see §7) is launched by Chrome (not by the CLI), so it cannot
+  discover a project from its cwd — it reads a pointer file (`~/.config/sfdt-host.json`, written by
   `sfdt extension install-host`) to find the project's `logs/` and `.sfdt/config.json`.
 - **`vscode/`** publishes to the Marketplace, which rejects scoped names — its manifest `name`
   is unscoped (`sfdt-devtools`), so root scripts select it by path (`-w vscode`), not by name.
@@ -69,17 +69,11 @@ agreement.
 bin/sfdt.js
   → createCli()                 src/cli.js — builds the Commander program, registers every
                                 src/commands/*.js module (one register function per command)
-  → loadPlugins(program)        src/lib/plugin-loader.js — BEFORE parseAsync, so plugin
-                                commands appear in --help and completion
   → program.parseAsync(argv)
         → command module action
               → src/lib/*.js runner (native Node), or
               → runScript() via src/lib/script-runner.js (shell script)
 ```
-
-Plugins load from three sources: `config.plugins[]` package names, any `sfdt-plugin-*` package
-in the project's `node_modules/`, and local `.sfdt/plugins/*.js` files. Each exports
-`register(program)`.
 
 **The SFDT_ env-var contract.** Shell scripts take *no positional configuration*. Before
 spawning a script with execa (`stdio: 'inherit'` for full TTY passthrough), `script-runner.js`'s
@@ -147,8 +141,18 @@ The original core is bash; new features are native Node. Current split:
   errors, `--json` envelopes, and unit tests; bash gets neither, which is why the boundary only
   moves in one direction.
 
-`src/lib/metadata-mapper.js` is a pure-JS mirror of `scripts/lib/metadata-parser.sh` so Node
-commands (`manifest`, `pr-description`, smart deploy) don't shell out for type mapping.
+`src/lib/metadata-mapper.js` resolves source files to metadata types and members through the
+Salesforce metadata registry. `src/lib/metadata-registry.js` is the only module that loads
+`@salesforce/source-deploy-retrieve` (lazily: the library costs about half a second to load, so
+commands that never map a file never pay for it). On top of the mapper, `metadata-delta.js` turns
+a git diff into a manifest delta, `deletion-safeguard.js` is its last step before a member is
+listed as deleted (nothing at the head ref may be that component; what it holds back is reported
+with a reason), `source-inventory.js` lists what a source directory holds, and
+`release-manifest.js` writes release manifests. Every surface that maps files goes through them:
+`manifest`, smart deploy, `retrofit`, `release`, `compare`, `pr-description` and the dashboard.
+The bash twins (`scripts/lib/metadata-parser.sh`, `scripts/lib/git-utils.sh`,
+`scripts/core/generate-release-manifest.sh`) are no longer called; they stay until their removal,
+with parity tests against the JS engine.
 
 ## 6. Shared core: @sfdt/flow-core
 
@@ -156,7 +160,7 @@ commands (`manifest`, `pr-description`, smart deploy) don't shell out for type m
 logic runs in Node (CLI, host) and the browser (GUI, Chrome extension):
 
 - **Flow analysis & scoring** — `rules.ts`, `scorer.ts`, `flow-quality.ts`, plus
-  `subflow-graph.ts`, `trigger-conflicts.ts`, `scheduled-calc.ts`.
+  `subflow-graph.ts`, `trigger-conflicts.ts`, `trigger-order.ts`, `scheduled-calc.ts`.
 - **Bridge contract** — `bridge-contract.ts` defines the `SfdtRequest`/`SfdtResponse`
   discriminated union, the protocol version, and a validator (§7).
 - **Org release & health** — `org-release.ts`, `org-health-checks.ts`, `health-findings.ts`.
@@ -172,25 +176,68 @@ imports it lazily in server paths so `sfdt ui` can boot with a helpful error bef
 ## 7. Bridge and native host
 
 The Chrome extension needs local capabilities (drift, quality scoring with project context,
-deploys). Two transports serve one contract:
+deploys). The HTTP bridge is the supported transport. A second one, the native messaging host, is
+deprecated and goes away in a future release; until then both serve one contract:
 
 1. **HTTP bridge** — mounted at `/api/bridge/` by the GUI server (`src/lib/bridge/`):
    - `GET /api/bridge/ping` — CORS-only discovery probe; also delivers the kill-switch list.
    - `POST /api/bridge/exchange` — the request router. Requires a Bearer token and an allowed
      Origin. Payloads are validated by flow-core's contract validator before any handler runs;
      each envelope carries a `requestId` echoed back so concurrent calls pair up.
-2. **Native messaging host** (`host/`) — fallback when `sfdt ui` isn't running. Chrome launches
-   it via `chrome.runtime.connectNative('com.sfdt.host')`; messages are length-framed JSON per
-   Chrome's native-messaging protocol. Its dispatcher deliberately mirrors the HTTP one, so the
+2. **Native messaging host** (`host/`, deprecated) — in a custom build of the extension only (see
+   below), tried after localhost when a user installed one. Chrome launches it via
+   `chrome.runtime.connectNative('com.sfdt.host')`; messages are
+   length-framed JSON per Chrome's native-messaging protocol. Its dispatcher deliberately mirrors the HTTP one, so the
    extension is written against a single `SfdtRequest`/`SfdtResponse` contract regardless of
    transport.
 
-The contract is versioned (`protocolVersion`, currently 1.3 — see
+The published extension does not request Chrome's `nativeMessaging` permission, so the host is
+reachable only from a custom build that adds `nativeMessaging`. Nothing under `src/` depends on `host/` except
+`sfdt extension install-host`, which loads the installer when it runs: the status and removal code is in
+`src/lib/native-host.js`, so users can still remove a host after `host/` is gone.
+
+The contract is versioned (`protocolVersion`, currently 1.5 — see
 `generated/bridge-contract.json` for the authoritative kind list). Each kind declares
 `mutating` and `nativeHost`. **The native host is read-only by design**: mutating kinds
 (`deploy`, `rollback`) and `ai` are bridge-only (`nativeHost: false`) — a Chrome-launched
 process with no visible terminal must never deploy or invoke a paid AI backend; those flows
 require the user to have deliberately started `sfdt ui`.
+
+**Mutating kinds are bound to the browser's org.** A deploy or a flow activation starts with a
+click in a browser tab signed in to one org, while the bridge runs `sf` against the project's
+target org (`targetOrg` of the request, else `defaultOrg`). Since protocol 1.5 a `deploy` or
+`rollback` request must carry `orgId`, the browser's `Organization.Id`. The runner
+(`src/lib/bridge/org-guard.js`) reads the id of the org behind its target alias with
+`sf org display` and stops before any other `sf` call unless the two are the same org:
+`ORG_MISMATCH` when they differ, `ORG_UNVERIFIED` when the target org's id cannot be read. The
+same `sf org display` call returns the username the alias is signed in as, and every later `sf`
+call of that request names that username (`--target-org <username>`), not the alias: an alias
+re-pointed between the check and the action does not move the action to another org. (One case is
+left: the Salesforce CLI reads a `--target-org` value as an alias first, so an alias spelled exactly
+like that username would be followed.) If no usable username comes back, the request is refused
+(`ORG_UNVERIFIED`).
+
+Each side fails closed on what it can know. The bridge: the validator rejects a `deploy` or
+`rollback` without `orgId`, so an extension older than 1.5 cannot change an org through it. The
+extension: a bridge older than 1.5 ignores `orgId` and cannot defend itself, so the request must
+never reach one. That is enforced in the bridge client itself (`sendOrgBound` in
+`extension/lib/sfdt-bridge.ts`), for every caller and every transport setting:
+
+- the two kinds (`ORG_BOUND_KINDS` in the contract) go to the localhost bridge only, never to the
+  native host; with the transport set to `native` nothing is sent
+- before each request the client pings the URL the request will go to
+  (`POST /api/bridge/exchange`, same token) and sends only when the answer is protocol 1.5 or later.
+  No other source of a version counts: not the service worker's `GET /api/bridge/ping`
+  (`getServerInfo`, which falls back to the native host), not `discover()`, not an earlier request.
+  The version is never cached, so an older `sfdt ui` started on the same port is refused on the
+  next click
+- one attempt: no retry and no fallback to another transport
+- `extension/lib/bridge-org.ts` reads the browser's `Organization.Id` and sends nothing when it
+  cannot
+
+Not closed: a bridge replaced by an older one between that ping and the request, two HTTP
+requests apart. A bridge older than 1.5 rejects nothing it does not know, so the client cannot
+close it.
 
 Auth: the bridge token is a user-global secret in `~/.sfdt/bridge-token` (created lazily,
 chmod 0600), pasted once into the extension's options page. It is a bearer token rather than the
@@ -261,8 +308,9 @@ permissions cover Salesforce domains plus `http://127.0.0.1/*` for the bridge).
 - an **Org Health tree** and status bar fed by the snapshot files (§8);
 - **diagnostics**: quality snapshots are mapped into a `DiagnosticCollection`, so analyzer
   findings appear as squiggles in the editor;
-- **CodeLens**: "Run test class" on Apex `@isTest` classes and "Run agent test" on Agentforce
-  test specs;
+- **CodeLens**: "Run agent test" on Agentforce test definitions (`AiEvaluationDefinition` and
+  `AiTestingDefinition`), listed in `vscode/src/lib/codelens.ts`. Apex test classes get no lens:
+  the Salesforce Apex extension has its own, and `SFDT: Run This Test Class` stays in the palette;
 - an **embedded dashboard** webview wrapping the local `sfdt ui`.
 
 The invariant it keeps: **it reimplements no CLI logic** — it spawns the `sfdt` binary and reads
@@ -282,16 +330,28 @@ CI builds the plugin on every PR precisely because the codegen + tsc catches com
 ## 12. MCP server
 
 `sfdt mcp` runs a stdio MCP server (`src/lib/mcp-server.js`). The `TOOLS` array is the registry
-(mirrored to `generated/mcp-tools.json`; roughly 30 tools, a third of them confirm-gated —
-catalog-derived, see `generated/summary.json`). Design rules:
+(mirrored to `generated/mcp-tools.json`; the counts are in `generated/summary.json`). Design rules:
 
 - **confirmExecution gating**: every mutating tool's input schema requires
   `confirmExecution: true` (deploys, rollback, release, scratch create/delete, data import, …).
   The mapping of tools to commands and their mutating classification lives in
   `src/lib/command-policy.js` and is *enforced* by `test/command-policy.test.js` — a mutating
-  tool without the gate fails the suite. `sfdt_data_export` is deliberately **not** gated: it
-  runs SOQL and writes files but mutates nothing in the org. Its containment comes from
-  `src/lib/safe-path.js` instead — see below.
+  tool without the gate fails the suite. A tool that only writes its output into the project
+  (`sfdt_data_export`, `sfdt_docs`, `sfdt_manifest_from_git`, the backup of `sfdt_monitor`) is
+  deliberately **not** gated, but it says so with `writesFiles` in the policy: it is not hinted
+  read-only, and a read-only server does not offer it.
+- **Argument check** (`src/lib/mcp-args.js`): the SDK does not check a call against the tool's
+  `inputSchema`, so the call handler does, once for all tools and before anything runs: types,
+  enums, required arguments, and no text that begins with `-`, which would become an option of the
+  child command (the exceptions, such as notes and inline Apex, are listed in that file).
+- **A person agrees to org writes** (`src/lib/mcp-confirm.js`): `confirmExecution` is set by the
+  model, so a call that writes to an org also needs the person's answer to a client prompt
+  (elicitation) that names the org, or `confirmOrg` on a client that cannot ask. Only an org that
+  `isProductionOrg()` clears is exempt. Which argument names the org is `orgArg` in
+  `src/lib/command-policy.js`; the check sits in `#runCliCommand`, so no handler can skip it. What
+  each path protects against is in [MCP.md](./MCP.md#who-confirms-a-write).
+- **Toolsets, read-only mode, annotations** (`src/lib/mcp-toolsets.js`): derived from the same
+  policy; a tool that is not offered is refused when called, not only hidden.
 - **Path containment** (`src/lib/safe-path.js`): MCP arguments are chosen by a model, and this
   CLI's AI surfaces feed that model untrusted org content, so any path-shaped argument is an
   untrusted input. `resolveInProject()` guards `sfdt_apex_run`'s `file` and the `manifest` of
@@ -311,7 +371,7 @@ catalog-derived, see `generated/summary.json`). Design rules:
   `projectRoot` per call. `loadConfig(projectRoot)` validates the target before execution, and
   `AsyncLocalStorage` keeps config, CLI cwd, logs, and parked results isolated across concurrent
   requests. Never replace this with mutable shared request state.
-- Two tools are transport-internal, not command-backed: `sfdt_logs` and
+- Three tools are not command-backed: `sfdt_logs`, `sfdt_org_list` and
   `sfdt_get_parked_result` (`MCP_INTERNAL_TOOLS`).
 
 ## 13. AI system
@@ -418,14 +478,14 @@ Publishing is **CI-first** (`.github/workflows/ci.yml`); humans merge, CI ships:
 | Boundary | Control |
 |----------|---------|
 | GUI server | Binds localhost only; launch-token → CSRF-token handshake; origin guard; rate limits; constant-time token compares |
-| HTTP bridge | User-global bearer token (`~/.sfdt/bridge-token`, 0600); anchored-regex origin allowlist (Salesforce domains + `chrome-extension://`); payload validation + size caps before parsing |
-| Native host | **Read-only** — mutating kinds and `ai` are `nativeHost: false` in the contract; project access only via the explicit install-host pointer file |
+| HTTP bridge | User-global bearer token (`~/.sfdt/bridge-token`, 0600); anchored-regex origin allowlist (Salesforce domains + `chrome-extension://`); payload validation + size caps before parsing; `deploy` and `rollback` run only when the bridge's target org is the org open in the browser (`orgId`, §7) |
+| Native host (deprecated) | **Read-only** — mutating kinds and `ai` are `nativeHost: false` in the contract; project access only via the explicit install-host pointer file |
 | GitHub Action | `args-json` input is spawned **with no shell** (a JSON argv array); the legacy `command` string is restricted to shell-neutral characters unless `allow-shell-command: true` is explicitly set |
-| MCP | Every mutating tool requires `confirmExecution: true`; enforced by tests, not convention. Path-shaped arguments (`file`, `manifest`, data-set `set`) are contained by `src/lib/safe-path.js` — the model supplies them, so the confirm gate is not the control |
-| `.sfdt/config.json` | **Untrusted input.** `sfdt init` gitignores only `*.local.json`, so `config.json` is committed and arrives with whatever repo was cloned. `loadConfig()` refuses settings **by capability, not by key name** — the first version enumerated five keys, so every new path-, URL- or privilege-shaped key shipped unguarded until someone remembered it. The classes: **code execution** (`plugins[]`, `pluginOptions.autoDiscover`), **privilege** (`ai.agent.enabled`/`allowWrite`), **destination** (non-loopback `ai.baseURL`; a channel's literal `webhookUrl`/`url`, `*Env` forms still allowed), **path** (every key in `PROJECT_PATH_CONFIG_KEYS`, contained to the project root by `isPathWithinRoot`). All overridable by `SFDT_ALLOW_UNSAFE_CONFIG=1`. Note `autoDiscover` is guarded for the same reason as `plugins[]`, not as a lesser sibling: it imports every `sfdt-plugin-*` in the project's `node_modules/` **and** every file in `.sfdt/plugins/`, so guarding only `plugins[]` would leave two equivalent paths open. The opt-in is an env var **by necessity**: an in-config flag would be set by the same attacker. See `src/lib/config-trust.js` |
+| MCP | Every mutating tool requires `confirmExecution: true`; enforced by tests, not convention. A write to an org that is not a confirmed sandbox also needs a person's answer through the client, or `confirmOrg` where the client cannot ask; the model can write that argument, so it guards against the wrong org and not against the model (`--read-only` does). Path-shaped arguments (`file`, `manifest`, data-set `set`) are contained by `src/lib/safe-path.js` — the model supplies them, so the confirm gate is not the control |
+| `.sfdt/config.json` | **Untrusted input.** `sfdt init` gitignores only `*.local.json`, so `config.json` is committed and arrives with whatever repo was cloned. `loadConfig()` refuses settings **by capability, not by key name** — the first version enumerated five keys, so every new path-, URL- or privilege-shaped key shipped unguarded until someone remembered it. The classes: **privilege** (`ai.agent.enabled`/`allowWrite`), **destination** (non-loopback `ai.baseURL`; a channel's literal `webhookUrl`/`url`, `*Env` forms still allowed), **path** (every key in `PROJECT_PATH_CONFIG_KEYS`, contained to the project root by `isPathWithinRoot`). All overridable by `SFDT_ALLOW_UNSAFE_CONFIG=1`. The opt-in is an env var **by necessity**: an in-config flag would be set by the same attacker. See `src/lib/config-trust.js` |
 | `.sfdt/prompts.json` | **Untrusted input, same reasoning.** It is not inert data — it is the instruction text handed to an AI provider, including the write-capable auto-fix loop, and it ships with the clone. `getPrompt()` ignores repo-supplied overrides unless `SFDT_ALLOW_UNSAFE_CONFIG=1` and says once what it ignored. Free-form instruction text has no safe subset, so the choice is the whole file or none of it; the dashboard's prompt editor reads and writes the raw file either way, since filtering the read side would make a save drop the user's other overrides. `sfdt init` recommends gitignoring it |
 | Secrets | Config stores env-var **names**, never values (`ai.apiKeyEnv`, `webhookUrlEnv`, `headersEnv`, SMTP `*Env`); AI payloads pass through `redactSensitiveData`. Note the name alone is a primitive: whoever controls the config picks *which* var is read, so the guard above removes the attacker-chosen **destination** rather than the name |
-| AI subprocesses | CLI providers run in read-only sandboxes; the write-capable agent loop is granted **only** by `SFDT_ALLOW_AI_WRITE=1` in the operator's environment and is dry-run-verified per turn. It used to be gated on `ai.agent.enabled` + `ai.agent.allowWrite`, both read from the committed config file — two booleans an attacker sets in one edit are one gate, not two, and "double-opt-in" was never true of them. The variable is separate from `SFDT_ALLOW_UNSAFE_CONFIG` on purpose: trusting a repo's plugin list should not imply handing a model `Edit`. The sandbox is gated on `allowedTools` **existing**, not on it being non-empty — `[]` means "no tools", the most restrictive request, and must not read as "unrestricted" |
+| AI subprocesses | CLI providers run in read-only sandboxes; the write-capable agent loop is granted **only** by `SFDT_ALLOW_AI_WRITE=1` in the operator's environment and is dry-run-verified per turn. It used to be gated on `ai.agent.enabled` + `ai.agent.allowWrite`, both read from the committed config file — two booleans an attacker sets in one edit are one gate, not two, and "double-opt-in" was never true of them. The variable is separate from `SFDT_ALLOW_UNSAFE_CONFIG` on purpose: trusting a repo's unsafe config settings should not imply handing a model `Edit`. The sandbox is gated on `allowedTools` **existing**, not on it being non-empty — `[]` means "no tools", the most restrictive request, and must not read as "unrestricted" |
 
 ## 19. "Adding a ..." recipes
 
@@ -442,7 +502,7 @@ Publishing is **CI-first** (`.github/workflows/ci.yml`); humans merge, CI ships:
   testing.
 - **An MCP tool**: entry in `TOOLS` + handler in `src/lib/mcp-server.js`; claim it in the owning
   command's `mcpTools` in `COMMAND_POLICY` (or `MCP_INTERNAL_TOOLS`); if mutating, add
-  `confirmExecution` to its schema; regenerate catalogs.
+  `confirmExecution` to its schema and `orgArg` to its policy entry; regenerate catalogs.
 - **A bridge kind**: add the type + validator arm in `packages/flow-core/src/bridge-contract.ts`
   (bump `protocolVersion` on shape changes); handler in `src/lib/bridge/routes.js`; mirror it in
   `host/src/index.js` **only if read-only**; `npm run build:flow-core`; regenerate catalogs.

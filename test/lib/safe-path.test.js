@@ -21,8 +21,6 @@ const ROOT = path.resolve('/tmp/sfdt-project');
 
 describe('resolveInProject', () => {
   it('rejects an absolute path', () => {
-    // path.resolve() returns an absolute input verbatim — this is the
-    // sfdt_apex_run arbitrary-file-read case.
     expect(() => resolveInProject(ROOT, '/Users/victim/.sf/alias.json')).toThrow(/absolute/);
   });
 
@@ -53,8 +51,6 @@ describe('resolveInProject', () => {
   });
 
   it('does not accept a sibling directory sharing the root prefix', () => {
-    // `/tmp/sfdt-project-evil` starts with the root string but is not inside
-    // it — the separator in the containment check is what rejects it.
     expect(() => resolveInProject(ROOT, '../sfdt-project-evil/x')).toThrow();
   });
 
@@ -65,7 +61,6 @@ describe('resolveInProject', () => {
 
 describe('assertSetName / SET_RE', () => {
   it('rejects a traversal used as a data-set name', () => {
-    // The sfdt_data_export case: no confirmExecution gates this tool.
     expect(() => assertSetName('../../../../tmp/stage')).toThrow(/Invalid data set name/);
   });
 
@@ -85,8 +80,6 @@ describe('dataSetDir containment', () => {
   const config = { _projectRoot: ROOT };
 
   it('rejects a traversing set name at the sink', () => {
-    // Guarding the sink rather than each handler is what covers sfdt_data_load
-    // too — a fourth caller the original report did not list.
     expect(() => dataSetDir(config, '../../../../tmp/stage')).toThrow(/Invalid data set name/);
   });
 
@@ -116,9 +109,6 @@ describe('isPathWithinRoot', () => {
   });
 
   it('refuses an absolute value even when it happens to land inside the root', () => {
-    // A project-relative setting has no business naming a filesystem root, and
-    // accepting the inside-the-root case would make the rule depend on where
-    // the victim happens to have cloned the repo.
     expect(isPathWithinRoot(ROOT, '/Users/victim')).toBe(false);
     expect(isPathWithinRoot(ROOT, path.join(ROOT, 'logs'))).toBe(false);
   });
@@ -142,8 +132,6 @@ describe('isPathWithinRoot', () => {
 
 describe('PROJECT_PATH_CONFIG_KEYS', () => {
   it('covers every path key the issue enumerated, plus the GUI PATCH set', () => {
-    // The point of the set is that it is one list two surfaces read. A key
-    // dropped from here silently un-guards both.
     for (const key of [
       'logDir',
       'manifestDir',

@@ -4,11 +4,6 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { createCli } from '../../src/cli.js';
 
-// Content invariants for the bundled skills under skills/. These read the REAL
-// files (no mocks): the skills ship in the npm package and are exported into
-// user projects, so drift between them and the CLI is a user-facing bug.
-// See docs/skills-audit-2026-07-12.md for the audit that motivated this guard.
-
 const TEST_DIR = path.dirname(fileURLToPath(import.meta.url));
 const SKILLS_DIR = path.resolve(TEST_DIR, '..', '..', 'skills');
 
@@ -46,9 +41,7 @@ describe('bundled skills content invariants', () => {
     expect(fs.existsSync(skillPath), `${dir}/SKILL.md missing`).toBe(true);
 
     const fm = parseFrontmatter(fs.readFileSync(skillPath, 'utf-8'));
-    // name must match the folder — skill libraries key installs off it
     expect(fm.name).toBe(dir);
-    // description drives triggering; the agent-skills spec caps it at 1024 chars
     expect(fm.description, `${dir} description missing`).toBeTruthy();
     expect(fm.description.length).toBeLessThanOrEqual(1024);
     // license is required by skill registries/marketplaces
@@ -85,8 +78,6 @@ describe('sfdt-cli skill stays in sync with the CLI', () => {
       (name) => !new RegExp(`sfdt ${name}\\b`).test(skillText),
     );
 
-    // When this fails: a command was added/renamed in src/cli.js without
-    // updating skills/sfdt-cli/SKILL.md or references/commands.md.
     expect(missing).toEqual([]);
   });
 });

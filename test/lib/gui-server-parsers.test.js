@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { readFileSync } from 'node:fs';
 
 vi.mock('fs-extra', () => ({
   default: {
@@ -25,9 +26,15 @@ import {
 
 beforeEach(() => vi.clearAllMocks());
 
-// ─── parseTestRunLines ────────────────────────────────────────────────────────
-
 describe('parseTestRunLines', () => {
+  it('skips JSON that a wrapper script prints before the test result', () => {
+    const result = parseTestRunLines([
+      '{"level":"info","msg":"starting"}',
+      JSON.stringify({ result: { tests: [{ ApexClass: { Name: 'ATest' }, MethodName: 'm', Outcome: 'Pass' }] } }),
+    ]);
+    expect(result.tests).toHaveLength(1);
+  });
+
   it('returns zero counts when no JSON line is present', () => {
     const result = parseTestRunLines(['[INFO] running tests', '[PASS] done']);
     expect(result).toEqual({
@@ -110,8 +117,6 @@ describe('parseTestRunLines', () => {
   });
 
   it('parses classCoverage from a lines dict (totalLines/lines shape)', () => {
-    // Covers the c.numLocations == null branch: coverage expressed as a
-    // per-line dict where 1 = covered, 0 = not covered.
     const payload = {
       result: {
         summary: { passing: 1, failing: 0, skipped: 0 },
@@ -174,8 +179,6 @@ describe('parseTestRunLines', () => {
   });
 });
 
-// ─── parseQualityLines ────────────────────────────────────────────────────────
-
 describe('parseQualityLines', () => {
   it('returns SKIPPED (never PASS) with no violations when no JSON line found', () => {
     const result = parseQualityLines(['no json here']);
@@ -183,8 +186,8 @@ describe('parseQualityLines', () => {
     expect(result.violations).toHaveLength(0);
   });
 
-  it('parses violations and sets FAIL status', () => {
-    const payload = {
+  it('U179: does not read the retired Code Analyzer v4 (sf scanner) result as violations', () => {
+    const v4 = {
       result: [
         {
           fileName: 'src/MyClass.cls',
@@ -193,6 +196,35 @@ describe('parseQualityLines', () => {
             { line: 25, ruleName: 'ApexDoc', severity: 3, message: 'Missing doc' },
           ],
         },
+      ],
+    };
+    const result = parseQualityLines([JSON.stringify(v4)]);
+    expect(result.status).toBe('SKIPPED');
+    expect(result.violations).toEqual([]);
+    expect(result.unavailableMessage).toMatch(/no Code Analyzer result/i);
+  });
+
+  it('U092: no sf scanner (v4) code or comment is left in the GUI quality parser or src/commands/quality.js', () => {
+    for (const file of ['../../src/lib/gui-server/parsers.js', '../../src/commands/quality.js']) {
+      const source = readFileSync(new URL(file, import.meta.url), 'utf8');
+      expect(source, file).not.toMatch(/sf scanner/);
+    }
+  });
+
+  it('U092: neither the v4 file-grouped object nor a bare v4 file array is a scan result', () => {
+    const files = [{ fileName: 'A.cls', violations: [{ line: 1, severity: 1, ruleName: 'R', message: 'M' }] }];
+    for (const payload of [files, { result: files }, { result: [] }]) {
+      const result = parseQualityLines([JSON.stringify(payload)]);
+      expect(result.status).toBe('SKIPPED');
+      expect(result.violations).toEqual([]);
+    }
+  });
+
+  it('parses v5 violations and sets FAIL status', () => {
+    const payload = {
+      violations: [
+        { rule: 'AvoidGlobalModifier', engine: 'pmd', severity: 2, message: 'Use public', primaryLocationIndex: 0, locations: [{ file: 'src/MyClass.cls', startLine: 10 }] },
+        { rule: 'ApexDoc', engine: 'pmd', severity: 3, message: 'Missing doc', primaryLocationIndex: 0, locations: [{ file: 'src/MyClass.cls', startLine: 25 }] },
       ],
     };
     const result = parseQualityLines([JSON.stringify(payload)]);
@@ -225,14 +257,12 @@ describe('parseQualityLines', () => {
     const result = parseQualityLines([JSON.stringify(payload)]);
     expect(result.status).toBe('FAIL');
     expect(result.violations).toHaveLength(2);
-    // primary location (index 1) is used, not the first
     expect(result.violations[0]).toMatchObject({
       file: 'force-app/MyClass.cls', line: 42, rule: 'ApexCRUDViolation', engine: 'pmd', severity: 1,
     });
-    // missing primaryLocationIndex falls back to locations[0]
     expect(result.violations[1]).toMatchObject({ file: 'force-app/lwc/x/x.js', line: 8, engine: 'eslint' });
-    expect(result.summary.critical).toBe(1); // severity 1
-    expect(result.summary.low).toBe(1); // severity 4
+    expect(result.summary.critical).toBe(1);
+    expect(result.summary.low).toBe(1);
   });
 
   it('returns PASS for a v5 run with an empty violations array', () => {
@@ -242,31 +272,19 @@ describe('parseQualityLines', () => {
   });
 
   it('accumulates summary counts across severity levels', () => {
-    const payload = [
-      {
-        fileName: 'A.cls',
-        violations: [
-          { line: 1, severity: 1, ruleName: 'R', message: 'M' },
-          { line: 2, severity: 2, ruleName: 'R', message: 'M' },
-          { line: 3, severity: 3, ruleName: 'R', message: 'M' },
-          { line: 4, severity: 4, ruleName: 'R', message: 'M' },
-        ],
-      },
-    ];
+    const payload = {
+      violations: [1, 2, 3, 4].map((severity) => ({
+        rule: 'R', engine: 'pmd', severity, message: 'M', primaryLocationIndex: 0, locations: [{ file: 'A.cls', startLine: severity }],
+      })),
+    };
     const result = parseQualityLines([JSON.stringify(payload)]);
     expect(result.summary).toEqual({ critical: 1, high: 1, medium: 1, low: 1 });
   });
 
-  it('returns PASS when violations array is empty', () => {
-    const payload = { result: [] };
-    const result = parseQualityLines([JSON.stringify(payload)]);
-    expect(result.status).toBe('PASS');
-  });
-
   it('attaches unavailableMessage when _sfdt_unavailable is present', () => {
-    const payload = { result: [], _sfdt_unavailable: 'Scanner CLI not installed' };
+    const payload = { result: [], _sfdt_unavailable: 'sf code-analyzer not available' };
     const result = parseQualityLines([JSON.stringify(payload)]);
-    expect(result.unavailableMessage).toBe('Scanner CLI not installed');
+    expect(result.unavailableMessage).toBe('sf code-analyzer not available');
   });
 
   it('handles the labelled skipped stub (status "skipped" + reason) without crashing', () => {
@@ -274,7 +292,7 @@ describe('parseQualityLines', () => {
       status: 'skipped',
       reason: 'sf code-analyzer not installed',
       result: [],
-      _sfdt_unavailable: 'sf scanner plugin not installed. Run: sf plugins install @salesforce/sfdx-scanner',
+      _sfdt_unavailable: 'sf code-analyzer not available. It auto-installs with a modern sf CLI, or run: sf plugins install code-analyzer',
     };
     const result = parseQualityLines([JSON.stringify(payload)]);
     expect(result.violations).toEqual([]);
@@ -286,17 +304,15 @@ describe('parseQualityLines', () => {
   it('marks a crashed-scanner stub as SKIPPED with the crash reason', () => {
     const payload = {
       status: 'skipped',
-      reason: 'sf scanner run failed',
+      reason: 'sf code-analyzer run failed',
       result: [],
-      _sfdt_unavailable: 'sf scanner plugin not installed. Run: sf plugins install @salesforce/sfdx-scanner',
+      _sfdt_unavailable: 'sf code-analyzer run failed — no violation data available for this run',
     };
     const result = parseQualityLines([JSON.stringify(payload)]);
     expect(result.status).toBe('SKIPPED');
-    expect(result.unavailableMessage).toBe('sf scanner run failed');
+    expect(result.unavailableMessage).toBe('sf code-analyzer run failed');
   });
 });
-
-// ─── readTestRuns ─────────────────────────────────────────────────────────────
 
 describe('readTestRuns', () => {
   it('returns empty array when results directory does not exist', async () => {
@@ -325,8 +341,6 @@ describe('readTestRuns', () => {
   });
 
   it('skips files that fail to parse as JSON', async () => {
-    // tryReadJson swallows the read/parse error and returns null, so the
-    // file is skipped via the `if (!raw) continue` guard.
     fs.pathExists.mockResolvedValue(true);
     fs.readdir.mockResolvedValue(['corrupt.json']);
     fs.readJson.mockRejectedValue(new Error('Unexpected token'));
@@ -407,8 +421,6 @@ describe('readTestRuns', () => {
   });
 });
 
-// ─── readPreflight ────────────────────────────────────────────────────────────
-
 describe('readPreflight', () => {
   it('returns shaped preflight data from log-writer envelope', async () => {
     readLatestLog.mockResolvedValue({
@@ -436,8 +448,6 @@ describe('readPreflight', () => {
   });
 });
 
-// ─── readQuality ──────────────────────────────────────────────────────────────
-
 describe('readQuality', () => {
   it('returns shaped quality data from log-writer envelope', async () => {
     readLatestLog.mockResolvedValue({
@@ -461,8 +471,6 @@ describe('readQuality', () => {
     expect(await readQuality('/logs')).toBeNull();
   });
 });
-
-// ─── readDrift ────────────────────────────────────────────────────────────────
 
 describe('readDrift', () => {
   it('returns shaped drift data from log-writer envelope', async () => {

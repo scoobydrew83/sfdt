@@ -1,31 +1,10 @@
-// Line-icon set — 24×24, 1.5px stroke, `currentColor`.
-//
-// Why hand-authored SVG primitives rather than an icon font or an npm pack:
-//   - Material Symbols / Font Awesome are WEBFONTS. An MV3 extension cannot pull
-//     one from a CDN (CSP blocks it, and it would be a third-party request from
-//     a tool that markets local-only telemetry). Bundling a subset is possible
 //     but adds a binary to ship, version and licence-audit.
-//   - Inline SVG has none of that: no network, no FOUT, works inside a shadow
-//     root, inherits `currentColor` so it themes for free, and only the icons
-//     actually referenced exist.
-//   - Built from primitives (line/circle/rect/polyline/polygon/path/ellipse) so
-//     every shape is valid by construction and the stroke weight is uniform
-//     across the set. That uniformity is the point — a mixed-weight or
-//     mixed-metaphor icon set is what makes a UI read as hand-made.
-//
-// These replace the emoji in lib/feature-icons.ts for surfaces that have been
-// migrated. FEATURE_ICONS keeps its emoji for surfaces that haven't — the two
-// are parallel, and ICON_FOR_FEATURE is parity-tested against it so a new
-// feature can't land with an emoji and no line icon.
-//
-// Built with createElementNS, never innerHTML (extension rule #1).
 
 type Shape = [tag: string, attrs: Record<string, string>];
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 const ICONS: Record<string, Shape[]> = {
-  // — navigation / chrome —
   grid: [
     ['rect', { x: '3', y: '3', width: '7', height: '7', rx: '1.5' }],
     ['rect', { x: '14', y: '3', width: '7', height: '7', rx: '1.5' }],
@@ -87,7 +66,6 @@ const ICONS: Record<string, Shape[]> = {
     ['path', { d: 'M10 21v-4h4v4' }],
   ],
 
-  // — tools —
   database: [
     ['ellipse', { cx: '12', cy: '6', rx: '8', ry: '3' }],
     ['path', { d: 'M4 6v12c0 1.66 3.58 3 8 3s8-1.34 8-3V6' }],
@@ -272,7 +250,6 @@ const FALLBACK: Shape[] = [['circle', { cx: '12', cy: '12', r: '3' }]];
  * without a line icon, so the two can't drift.
  */
 export const ICON_FOR_FEATURE: Record<string, string> = {
-  // Flow tooling (Salesforce-page features)
   'setup-tabs': 'panel',
   'flow-list-search': 'filter',
   'canvas-search': 'highlight',
@@ -281,7 +258,6 @@ export const ICON_FOR_FEATURE: Record<string, string> = {
   'api-name-generator': 'tag',
   'comparison-exporter': 'chart',
   'flow-version-manager': 'versions',
-  'flow-trigger-explorer-enhancer': 'compass',
   'flow-health-check': 'heart',
   'scheduled-flow-explorer': 'clock',
   'trigger-conflicts': 'bolt',
@@ -290,7 +266,6 @@ export const ICON_FOR_FEATURE: Record<string, string> = {
   'show-api-names': 'tag',
   'api-version-audit': 'chart',
 
-  // Data & schema
   'soql-runner': 'database',
   'saved-soql': 'star',
   'inspect-record': 'record',
@@ -300,14 +275,12 @@ export const ICON_FOR_FEATURE: Record<string, string> = {
   'data-import': 'upload',
   'export-for-prompt': 'clipboard',
 
-  // Apex & logs
   'apex-anonymous': 'terminal',
   'apex-test-runner': 'flask',
   'apex-coverage': 'gauge',
   'debug-log-viewer': 'logs',
   'trace-flags': 'flow',
 
-  // APIs & org
   'rest-explore': 'api',
   'soap-explore': 'api',
   'event-monitor': 'wave',
@@ -315,7 +288,6 @@ export const ICON_FOR_FEATURE: Record<string, string> = {
   'org-health': 'check',
   'org-switcher': 'building',
 
-  // Metadata & bridge-backed
   'metadata-retrieve': 'metadata',
   'deploy-status': 'rocket',
   'metadata-scan': 'layers',
@@ -345,9 +317,7 @@ export function icon(name: string, size = 20, doc: Document = document): SVGSVGE
   svg.setAttribute('stroke-linecap', 'round');
   svg.setAttribute('stroke-linejoin', 'round');
   svg.setAttribute('aria-hidden', 'true');
-  // Records which glyph was resolved. Icons sit in flex rows where a fallback
-  // dot and a real icon look similar at a glance, so this is what lets a test
-  // (and a devtools inspect) tell "no icon mapped" from "icon rendered".
+  // GUARD(test: extension/test/icons.test.ts::every workspace tool resolves to a real glyph, not the fallback): tests could not tell an icon from the fallback
   svg.setAttribute('data-sfdt-icon', name);
 
   for (const [tag, attrs] of ICONS[name] ?? FALLBACK) {

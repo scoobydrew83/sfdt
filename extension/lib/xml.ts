@@ -14,7 +14,6 @@ export class XML {
           } else if (key === "$xsi:type") {
             el.setAttribute("xsi:type", val as string);
           } else if (val === undefined) {
-            // ignore
           } else if (Array.isArray(val)) {
             for (const element of val) {
               const x = doc.createElement(key);
@@ -38,15 +37,13 @@ export class XML {
 
   static parse(element: Element): any {
     function parseResponse(el: Element): any {
-      let str = ""; // XSD Simple Type value
-      let obj: any = null; // XSD Complex Type value
-      // If the element has child elements, it is a complex type. Otherwise we assume it is a simple type.
+      let str = "";
+      let obj: any = null;
       if (el.getAttribute("xsi:nil") === "true") {
         return null;
       }
       const type = el.getAttribute("xsi:type");
       if (type) {
-        // Salesforce never sets the xsi:type attribute on simple types. It is only used on sObjects.
         obj = {
           "$xsi:type": type
         };

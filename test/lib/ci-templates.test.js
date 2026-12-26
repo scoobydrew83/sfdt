@@ -14,6 +14,10 @@ describe('injectBlock', () => {
     expect(out).toContain('${{ secrets.SFDX_AUTH_URL }}');
   });
 
+  it('inserts replacement patterns such as $& and $$ literally', () => {
+    expect(injectBlock('  {{authSteps}}\n', 'authSteps', 'run: echo $& $$')).toBe('  run: echo $& $$\n');
+  });
+
   it('removes the placeholder line entirely for an empty block', () => {
     const out = injectBlock('a:\n  {{cliSetup}}\n  b: 1\n', 'cliSetup', '');
     expect(out).toBe('a:\n  b: 1\n');

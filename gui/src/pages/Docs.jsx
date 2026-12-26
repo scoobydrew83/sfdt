@@ -3,13 +3,6 @@ import { api, stream } from '../api.js';
 import StatCard from '../components/StatCard.jsx';
 import EmptyState from '../components/EmptyState.jsx';
 
-// ─── Shared run-from-dashboard plumbing ──────────────────────────────────────
-// The snapshot/action pages (Audit, Monitor, Scratch, Data, Docs) all stream a
-// server-side CLI run over SSE and show the output in a small terminal. The
-// shared hook + components live HERE because this page has the lightest
-// import graph of the five (no HealthChecks → App.jsx chain), which keeps the
-// sibling pages' unit tests free of heavy transitive imports.
-
 /**
  * Manage a single streaming CLI run at a time.
  *
@@ -157,8 +150,6 @@ export function SnapshotRunCard({ title, commandLabel, startStream, onComplete }
     </div>
   );
 }
-
-// ─── Docs page ────────────────────────────────────────────────────────────────
 
 export default function DocsPage() {
   const [data, setData]       = useState(null);

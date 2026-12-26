@@ -37,7 +37,7 @@ describe('killswitch-cache', () => {
     chrome.storage.local.set({
       'sfdt.killswitch.cache': {
         disabled: ['canvas-search'],
-        ts: now - (KILL_SWITCH_CACHE_MAX_AGE_MS - 60_000), // 23h59m old
+        ts: now - (KILL_SWITCH_CACHE_MAX_AGE_MS - 60_000),
       },
     } as any);
     expect(await readKillSwitchCache(now)).toEqual(['canvas-search']);
@@ -48,7 +48,7 @@ describe('killswitch-cache', () => {
     chrome.storage.local.set({
       'sfdt.killswitch.cache': {
         disabled: ['canvas-search'],
-        ts: now - (KILL_SWITCH_CACHE_MAX_AGE_MS + 60_000), // 24h01m old
+        ts: now - (KILL_SWITCH_CACHE_MAX_AGE_MS + 60_000),
       },
     } as any);
     expect(await readKillSwitchCache(now)).toEqual([]);

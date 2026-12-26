@@ -98,9 +98,7 @@ export function registerChangelogCommand(program) {
           ...(pkg ? { packagePath: pkg.path, packageName: pkg.name } : {}),
         });
 
-        // Always pre-gather the history, for every provider. Granting the model
-        // `git log` is granting it a file write (`--output=<file>`), and what it reads
-        // here is commit text authored by whoever wrote the history.
+        // GUARD(test: test/commands/changelog.test.js::passes the git history in the prompt and grants only Read): granting the model git log grants a file write
         const gitLog = await gatherGitLog(projectRoot, {
           limit: options.limit,
           pkgPath: pkg?.path,
@@ -108,8 +106,7 @@ export function registerChangelogCommand(program) {
         prompt += frameProvidedContext('Git history', gitLog);
 
         print.header('AI Changelog Generation');
-        // Capture (not interactive) so the generated entries are returned on
-        // stdout and can be appended to the changelog.
+        // GUARD(test: test/commands/changelog.test.js::captures the AI answer instead of running interactively): interactive mode would return no entries to append
         const response = await runAiPrompt(prompt, {
           config,
           allowedTools: ['Read'],

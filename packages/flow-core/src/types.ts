@@ -27,6 +27,8 @@ export interface Finding {
   recommendation?: string;
   location?: FindingLocation;
   metadata?: FindingMetadata;
+  /** The Salesforce Code Analyzer Flow engine rule that checks the same thing, when there is one. */
+  codeAnalyzerRule?: string;
 }
 
 export interface AffectedItem {

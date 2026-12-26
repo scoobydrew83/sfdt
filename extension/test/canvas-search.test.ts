@@ -10,8 +10,6 @@ import { patchSettings } from '../lib/settings.js';
 
 const { HIGHLIGHT_CLASS, FOCUS_CLASS, DYNAMIC_STYLE_ID, findMatches } = _canvasSearchTestApi();
 
-// Builds the Flow Builder toolbox palette structure findMatches/focusMatch walk:
-// left-panel-resources → accordion-section → tr.palette-item → palette-item → .slds-truncate.
 function toolboxPanel(name: string, sectionTitle: string): HTMLElement {
   const panel = document.createElement('builder_platform_interaction-left-panel-resources');
   const section = document.createElement('lightning-accordion-section');
@@ -21,8 +19,6 @@ function toolboxPanel(name: string, sectionTitle: string): HTMLElement {
   summary.setAttribute('title', sectionTitle);
   section.appendChild(summary);
 
-  // A collapsed accordion section (no slds-is-open) with an expand action so
-  // focusMatch's expand branch runs.
   const accSection = document.createElement('div');
   accSection.className = 'slds-accordion__section';
   const expandBtn = document.createElement('button');
@@ -44,7 +40,6 @@ function toolboxPanel(name: string, sectionTitle: string): HTMLElement {
   return panel;
 }
 
-// Builds the alc-canvas → .canvas → .flow-container chain scrollCanvasToElement walks.
 function canvasWithTransform(transform: string): HTMLElement {
   const host = document.createElement('builder_platform_interaction-alc-canvas');
   const canvas = document.createElement('div');
@@ -69,7 +64,6 @@ function elementCard(label: string, type: string): HTMLElement {
   t.className = 'element-type-label';
   t.setAttribute('title', type);
   card.appendChild(t);
-  // Add the .base-card child so the CSS rule has a target.
   const base = document.createElement('div');
   base.className = 'base-card';
   card.appendChild(base);
@@ -252,8 +246,6 @@ describe('extension/features/canvas-search — scrollCanvasToElement', () => {
     const el = document.createElement('div');
     document.body.appendChild(el);
     scrollCanvasToElement(el, { doc: document });
-    // getBoundingClientRect is all-zero under happy-dom, so dx/dy are 0 and the
-    // existing translation/scale survive the rewrite.
     expect(host.querySelector<HTMLElement>('.flow-container')!.style.transform).toBe(
       'matrix(2, 0, 0, 2, 10, 20)',
     );
@@ -272,9 +264,6 @@ describe('extension/features/canvas-search — scrollCanvasToElement', () => {
 });
 
 describe('extension/features/canvas-search — search + navigation handlers', () => {
-  // Each feature attaches a capturing keydown listener + settings subscription to
-  // `document`; without teardown they accumulate and stale features react to
-  // shortcuts fired by later tests. Track and tear down every feature created.
   const created: Array<ReturnType<typeof createCanvasSearchFeature>> = [];
 
   function makeFeature() {
@@ -325,9 +314,9 @@ describe('extension/features/canvas-search — search + navigation handlers', ()
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     expect(count()).toBe('2 of 2');
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-    expect(count()).toBe('1 of 2'); // wrapped
+    expect(count()).toBe('1 of 2');
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', shiftKey: true, bubbles: true }));
-    expect(count()).toBe('2 of 2'); // back
+    expect(count()).toBe('2 of 2');
   });
 
   it('ArrowDown / ArrowUp on the input navigate matches', async () => {
@@ -340,9 +329,9 @@ describe('extension/features/canvas-search — search + navigation handlers', ()
 
   it('the prev/next nav buttons navigate matches', async () => {
     await openAndSearch('get');
-    document.querySelectorAll<HTMLButtonElement>('.sfdt-canvas-search-bar-nav')[1]!.click(); // next
+    document.querySelectorAll<HTMLButtonElement>('.sfdt-canvas-search-bar-nav')[1]!.click();
     expect(document.querySelector('.sfdt-canvas-search-bar-count')?.textContent).toBe('2 of 2');
-    document.querySelectorAll<HTMLButtonElement>('.sfdt-canvas-search-bar-nav')[0]!.click(); // prev
+    document.querySelectorAll<HTMLButtonElement>('.sfdt-canvas-search-bar-nav')[0]!.click();
     expect(document.querySelector('.sfdt-canvas-search-bar-count')?.textContent).toBe('1 of 2');
   });
 

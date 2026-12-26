@@ -150,6 +150,25 @@ describe('probeSource', () => {
     expect(r.error).toContain('in WHERE');
   });
 
+  it('does not query again when no selected field is missing', async () => {
+    const queryFn = vi.fn(async (_org, soql) => {
+      if (soql.includes('WHERE')) throw new Error("INVALID_FIELD: No such column 'X' in WHERE");
+      return [];
+    });
+    await probeSource('dev', source('api-permission'), ctx, { queryFn });
+    expect(queryFn.mock.calls.filter(([, soql]) => soql.includes('WHERE'))).toHaveLength(1);
+  });
+
+  it('reports the source as unreadable when the WHERE clause uses the missing field', async () => {
+    const queryFn = vi.fn(async (_org, soql) => {
+      if (soql.includes('PermissionsApiEnabled')) throw new Error("INVALID_FIELD: No such column 'PermissionsApiEnabled'");
+      return [];
+    });
+    const r = await probeSource('dev', source('api-permission'), ctx, { queryFn });
+    expect(r).toMatchObject({ status: 'unreadable', fieldsMissing: ['PermissionsApiEnabled'], stats: null });
+    expect(r.fieldsReadable).toContain('IsOwnedByProfile');
+  });
+
   it('reads ApiTotalUsage columns from the first log that lists them', async () => {
     const queryFn = vi.fn().mockResolvedValue([
       { LogDate: '2026-11-03T00:00:00.000+0000', LogFileFieldNames: '' },
@@ -201,6 +220,18 @@ describe('probeSource', () => {
     const queryFn = vi.fn().mockResolvedValue(Array.from({ length: 2000 }, () => ({ UserType: 'Standard' })));
     const r = await probeSource('dev', source('users'), ctx, { queryFn });
     expect(r.truncated).toBe(true);
+  });
+
+  it('U112: the probe says when the only API usage logs are older than the window (sample logs of 2021)', () => {
+    const elf = PROBE_SOURCES.find((x) => x.id === 'api-total-usage');
+    const sinceMs = Date.UTC(2026, 10, 23);
+    const row = (d) => ({ LogDate: `${d}T00:00:00.000+0000`, LogFileFieldNames: 'EVENT_TYPE,CLIENT_NAME' });
+    const old = elf.stats([row('2021-11-15')], { sinceMs }, () => true);
+    expect(old).toMatchObject({ logFiles: 1, logFilesInWindow: 0 });
+    const naming = assessAppNaming([{ id: 'api-total-usage', stats: old }]);
+    expect(naming.verdict).toBe('unknown');
+    expect(naming.signals.join(' ')).toMatch(/older than the window.*2021-11-15/);
+    expect(elf.stats([row('2026-12-22'), row('2021-11-15')], { sinceMs }, () => true)).toMatchObject({ logFiles: 2, logFilesInWindow: 1 });
   });
 
   it('reads ApiTotalUsage column names without downloading the log', async () => {

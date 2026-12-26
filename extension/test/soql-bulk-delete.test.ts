@@ -1,12 +1,3 @@
-// C-P4-2 — bulk delete from the SOQL runner.
-//
-// The suite that matters here is "the guard rails" below. Everything else in
-// this file is ordinary coverage; that describe block is the feature. It asserts
-// what `runBulkDelete` REFUSES to do — that there is no reachable path from an
-// ineligible result set, a failed backup, or an unconfirmed dialog to a single
-// `deleteRecord` call. A happy-path delete test proves nothing about a guard
-// rail, so the negative cases are pinned first and pinned hardest.
-
 import { describe, it, expect, vi } from 'vitest';
 import {
   BACKUP_REQUIRED_MESSAGE,
@@ -58,10 +49,6 @@ function passingDeps(overrides: Partial<BulkDeleteDeps> = {}): {
   };
 }
 
-// ---------------------------------------------------------------------------
-// THE GUARD RAILS — no delete path without eligibility + backup + confirm
-// ---------------------------------------------------------------------------
-
 describe('the guard rails — there is no delete path without a backup and a typed confirm', () => {
   it('never deletes when the result set has no Id column (AC-1: only offered when Id is present)', async () => {
     const { deps, backup, confirm, deleteRecord } = passingDeps();
@@ -70,7 +57,6 @@ describe('the guard rails — there is no delete path without a backup and a typ
       deps,
     );
     expect(outcome).toEqual({ status: 'ineligible', reason: 'no-id-column' });
-    // Not merely "no delete" — the user is never even asked, and no file is written.
     expect(deleteRecord).not.toHaveBeenCalled();
     expect(backup).not.toHaveBeenCalled();
     expect(confirm).not.toHaveBeenCalled();
@@ -125,8 +111,6 @@ describe('the guard rails — there is no delete path without a backup and a typ
   });
 
   it('never deletes when the backup resolves anything other than exactly true', async () => {
-    // A callback that forgets to return, or returns a row count, must not read
-    // as consent. `=== true` is the contract; truthiness is not.
     for (const value of [undefined, null, 0, '', 'ok', 1, {}] as unknown[]) {
       const { deps, confirm, deleteRecord } = passingDeps({
         backup: (() => value) as unknown as BulkDeleteDeps['backup'],
@@ -142,7 +126,7 @@ describe('the guard rails — there is no delete path without a backup and a typ
     const { deps, backup, deleteRecord } = passingDeps({ confirm: () => false });
     const outcome = await runBulkDelete(ACCOUNT_ROWS, deps);
     expect(outcome).toEqual({ status: 'not-confirmed' });
-    expect(backup).toHaveBeenCalledTimes(1); // the backup DID run — order is backup, then ask
+    expect(backup).toHaveBeenCalledTimes(1);
     expect(deleteRecord).not.toHaveBeenCalled();
   });
 
@@ -153,7 +137,6 @@ describe('the guard rails — there is no delete path without a backup and a typ
       },
     });
     const outcome = await runBulkDelete(ACCOUNT_ROWS, deps);
-    // A dialog that could not be shown is a refusal, never a consent.
     expect(outcome).toEqual({ status: 'not-confirmed' });
     expect(deleteRecord).not.toHaveBeenCalled();
   });
@@ -170,8 +153,6 @@ describe('the guard rails — there is no delete path without a backup and a typ
   });
 
   it('runs the gates in order: backup completes BEFORE the confirm is shown', async () => {
-    // The AC's ordering is load-bearing — a confirm shown before the backup
-    // exists would let a user consent to a delete with no recovery file.
     const calls: string[] = [];
     const outcome = await runBulkDelete(ACCOUNT_ROWS, {
       backup: () => {
@@ -199,8 +180,6 @@ describe('the guard rails — there is no delete path without a backup and a typ
     const [plan, phrase] = confirm.mock.calls[0]!;
     expect(phrase).toBe('DELETE 3 Account');
     expect(phrase).toBe(confirmPhrase(plan));
-    // The backup sees the same plan — the rows it writes are the rows the
-    // phrase counted, not the whole result set.
     expect(backup.mock.calls[0]![0]).toBe(plan);
     expect(plan.rows).toEqual(ACCOUNT_ROWS);
   });
@@ -221,9 +200,6 @@ describe('the guard rails — there is no delete path without a backup and a typ
   });
 
   it('never signals the destructive phase when a gate refuses', async () => {
-    // `onConfirmed` is what the UI hangs "the point of no return" on (it is
-    // where the runner disables its trigger). Firing it on a refused operation
-    // would leave the UI in a deleting state for a delete that never ran.
     const onConfirmed = vi.fn();
     const noBackup = passingDeps({ backup: () => false, onConfirmed });
     await runBulkDelete(ACCOUNT_ROWS, { ...noBackup.deps, onConfirmed });
@@ -260,10 +236,6 @@ describe('the guard rails — there is no delete path without a backup and a typ
   });
 
   it('is the only exported way to reach a delete — the module exposes no unguarded deleter', () => {
-    // A structural check, not a behavioural one: if a future change adds a
-    // second exported function that issues deletes, the guard rails above stop
-    // being a guarantee about the module and become a guarantee about one
-    // function. Keep the delete on runBulkDelete.
     const moduleExports = Object.keys({
       BACKUP_REQUIRED_MESSAGE,
       DEFAULT_BATCH_SIZE,
@@ -282,23 +254,17 @@ describe('the guard rails — there is no delete path without a backup and a typ
       runBulkDelete,
       summariseFailures,
     });
-    // buildDeleteEndpoint only builds a string; everything else is pure.
     expect(moduleExports.filter((name) => /^run|^delete|^execute/i.test(name))).toEqual([
       'runBulkDelete',
     ]);
   });
 });
 
-// ---------------------------------------------------------------------------
-// Opt-in (AC-2)
-// ---------------------------------------------------------------------------
-
 describe('opt-in — the feature ships off', () => {
   it('declares enabledByDefault: false on its manifest', () => {
     const feature = createSoqlBulkDeleteFeature();
     expect(feature.manifest.id).toBe('soql-bulk-delete');
     expect(feature.manifest.enabledByDefault).toBe(false);
-    // Metadata only: no injected UI of its own, so nothing to init or activate.
     expect(feature.init).toBeUndefined();
     expect(feature.onActivate).toBeUndefined();
   });
@@ -328,10 +294,6 @@ describe('opt-in — the feature ships off', () => {
     ]);
   });
 });
-
-// ---------------------------------------------------------------------------
-// Eligibility
-// ---------------------------------------------------------------------------
 
 describe('planBulkDelete', () => {
   it('reduces a result set to its object, its Ids and the rows they came from', () => {
@@ -375,10 +337,6 @@ describe('planBulkDelete', () => {
   });
 
   it('drops a row whose own envelope disagrees with the explicit object name', () => {
-    // The doc contract: "When both are available the explicit name wins, and rows
-    // that disagree with it are dropped rather than silently deleted against the
-    // wrong object." Every Id here is valid, so reaching 'unknown-object' means
-    // the rows were dropped by the disagreement — not by an unusable Id.
     const contactRows = [
       { attributes: { type: 'Contact' }, Id: '003000000000001AAA' },
       { attributes: { type: 'Contact' }, Id: '003000000000002AAA' },
@@ -390,8 +348,6 @@ describe('planBulkDelete', () => {
   });
 
   it('keeps the agreeing rows and drops only the disagreeing one', () => {
-    // Guards the other half: the check must not be so blunt that one foreign row
-    // takes the whole plan down, and must not widen the plan to the foreign row.
     const mixed = [
       ACCOUNT_ROWS[0]!,
       { attributes: { type: 'Contact' }, Id: '003000000000009AAA' },
@@ -407,8 +363,6 @@ describe('planBulkDelete', () => {
   });
 
   it('still takes the declared name for a row with no envelope, alongside an enveloped one', () => {
-    // The declared name exists FOR the envelope-less SOSL rows — the disagreement
-    // check must not start dropping them, which is the obvious way to break this.
     const result = planBulkDelete(
       [ACCOUNT_ROWS[0]!, { Id: '001000000000009AAA', Name: 'No envelope' }],
       { sobject: 'Account' },
@@ -525,15 +479,10 @@ describe('buildDeleteEndpoint', () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Batching
-// ---------------------------------------------------------------------------
-
 describe('batching', () => {
   it('splits into fixed-size waves, preserving order', () => {
     expect(chunk([1, 2, 3, 4, 5], 2)).toEqual([[1, 2], [3, 4], [5]]);
     expect(chunk([], 3)).toEqual([]);
-    // A nonsense size degrades to one-at-a-time rather than looping forever.
     expect(chunk([1, 2], 0)).toEqual([[1], [2]]);
   });
 
@@ -542,8 +491,6 @@ describe('batching', () => {
       attributes: { type: 'Account' },
       Id: `00100000000000${i + 1}AAA`,
     }));
-    // Each delete stays pending for a macrotask, so the peak concurrency is the
-    // wave size — an unbatched `Promise.all` over all five would peak at 5.
     let inFlight = 0;
     let peak = 0;
     const outcome = await runBulkDelete(rows, {
@@ -564,7 +511,6 @@ describe('batching', () => {
     expect(outcome.status).toBe('done');
     if (outcome.status !== 'done') return;
     expect(outcome.deleted).toBe(5);
-    // 5 rows at batchSize 2 ⇒ waves of 2, 2, 1 — never 5 concurrent requests.
     expect(peak).toBe(2);
   });
 
@@ -585,8 +531,6 @@ describe('batching', () => {
       deleteRecord: async () => null,
       onProgress: (p) => progress.push({ ...p }),
     });
-    // One initial 0-of-3 tick so the status line appears before the first
-    // round-trip, then one per wave.
     expect(progress).toEqual([
       { deleted: 0, failed: 0, total: 3 },
       { deleted: 1, failed: 0, total: 3 },
@@ -602,7 +546,7 @@ describe('batching', () => {
     }));
     const signal = { aborted: false };
     const deleteRecord = vi.fn(async () => {
-      signal.aborted = true; // abort during the first wave
+      signal.aborted = true;
       return null;
     });
     const outcome = await runBulkDelete(rows, {
@@ -615,16 +559,11 @@ describe('batching', () => {
     expect(outcome.status).toBe('done');
     if (outcome.status !== 'done') return;
     expect(outcome.canceled).toBe(true);
-    // The in-flight wave finished; the next one never started.
     expect(deleteRecord).toHaveBeenCalledTimes(2);
     expect(outcome.deleted).toBe(2);
     expect(outcome.total).toBe(4);
   });
 });
-
-// ---------------------------------------------------------------------------
-// Failure aggregation
-// ---------------------------------------------------------------------------
 
 function taggedError(message: string, kind: string): Error {
   const err = new Error(message);
@@ -656,20 +595,13 @@ describe('failure aggregation', () => {
       { id: '001000000000002AAA', kind: 'http-error', message: 'ENTITY_IS_DELETED' },
       { id: '001000000000003AAA', kind: 'timeout', message: 'worker did not respond' },
     ]);
-    // N7: a run that hit failures but was never aborted is NOT canceled. Without
-    // this, an implementation that gave up after the first failure and reported
-    // `canceled: true` would satisfy every other assertion here.
     expect(outcome.canceled).toBe(false);
-    // Every id is accounted for exactly once, as either deleted or failed.
     expect([...outcome.deletedIds, ...outcome.failures.map((f) => f.id)].sort()).toEqual(
       rows.map((r) => r.Id).sort(),
     );
   });
 
   it('names the rows the org confirmed gone, and never a timed-out one', async () => {
-    // `deletedIds` drives which rows the UI removes from the table, so a
-    // timed-out row — outcome unknown — must not be in it. Dropping it from the
-    // view would tell the user it is gone when nobody knows that.
     const rows = Array.from({ length: 3 }, (_, i) => ({
       attributes: { type: 'Account' },
       Id: `00100000000000${i + 1}AAA`,
@@ -689,8 +621,6 @@ describe('failure aggregation', () => {
   });
 
   it('classifies each failure by sfApiErrorKind, not by matching the message text', async () => {
-    // The point of C-FIX-1's discriminant. An error whose MESSAGE says
-    // "timeout" but whose tag says http-error is an http-error.
     const outcome = await runBulkDelete([ACCOUNT_ROWS[0]!], {
       backup: () => true,
       confirm: () => true,
@@ -769,8 +699,6 @@ describe('formatBulkDeleteReport', () => {
   });
 
   it('says a timed-out delete may still have committed', () => {
-    // The failure whose outcome is genuinely unknown. Calling it "failed" and
-    // inviting a retry is how a record gets deleted twice, or believed alive.
     const report = formatBulkDeleteReport(
       done({
         deleted: 2,
@@ -782,10 +710,6 @@ describe('formatBulkDeleteReport', () => {
   });
 
   it('does not summarise an unclassified failure as "failed" twice (C-FIX-5)', () => {
-    // The summary reads `${count} ${label}` under a lead-in that already gives
-    // the count, and `unknown`'s label was the word "failed" — so a single
-    // unrecognised error printed `1 failed — 1 failed.`, which told the reader
-    // nothing and read like a bug. Pre-existing from round 1.
     const report = formatBulkDeleteReport(
       done({
         deleted: 2,
@@ -795,8 +719,6 @@ describe('formatBulkDeleteReport', () => {
     expect(report).not.toContain('1 failed — 1 failed');
     expect(report).toContain('1 failed.');
     expect(report).toContain('001000000000003AAA — boom');
-    // …and alongside a kind that DOES have something to say, the breakdown is
-    // still there and still names the unclassified one.
     const mixed = formatBulkDeleteReport(
       done({
         deleted: 1,

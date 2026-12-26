@@ -1,8 +1,3 @@
-// Org Release Badge tests — a non-interactive pill in the Setup tab strip
-// showing the org's Salesforce release + preview flag. We exercise both the
-// pure text composer and the feature against a happy-dom tab bar with a mocked
-// Salesforce API client.
-
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
   createOrgReleaseBadgeFeature,
@@ -19,7 +14,6 @@ function resetDom(): void {
   document.body.appendChild(tabBar);
 }
 
-// A version list where 68 is the newest; GA at the pinned date (see the clock hook below) is 67, so 68 = preview.
 const PREVIEW_VERSIONS = [
   { version: '67.0', label: "Summer '26" },
   { version: '68.0', label: "Winter '27" },
@@ -42,8 +36,7 @@ function fakeApi(over: Partial<Record<'apiGet' | 'query', unknown>> = {}): Sales
   } as unknown as SalesforceApiClient;
 }
 
-// Pin the clock to mid-Summer '26 (GA = v67) so v68 reads as a preview release
-// regardless of the real date — preview status comes from expectedGaApiVersion(now).
+// GUARD(test: extension/test/org-release-badge.test.ts::renders an amber pill for a preview instance): the preview state would depend on the real date
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date('2026-07-15T00:00:00Z'));
@@ -87,6 +80,18 @@ describe('describeBadge', () => {
     expect(title).toContain('GA release');
   });
 
+  it('U119: a production org ahead of the calendar shows the new release without a Preview marker', () => {
+    const { text, title } = describeBadge(
+      mk({
+        release: { release: "Spring '27", apiVersion: 69, preview: false, aheadOfCalendar: true },
+        org: { InstanceName: 'NA1', IsSandbox: false, OrganizationType: 'Enterprise Edition' },
+      }),
+    );
+    expect(text).toBe("Spring '27");
+    expect(title).toContain('new release, ahead of the calendar');
+    expect(title).not.toContain('preview');
+  });
+
   it('falls back to org type when the release could not be read', () => {
     const { text } = describeBadge(mk({ org: { OrganizationType: 'Enterprise Edition' } }));
     expect(text).toBe('Enterprise Edition');
@@ -111,7 +116,7 @@ describe('org-release-badge feature', () => {
     await feature.init?.();
     const pill = document.querySelector<HTMLElement>('.sfdt-org-release-badge span');
     expect(pill?.textContent).toBe("Winter '27 · Preview");
-    expect(pill?.style.background).toBe('var(--sfdt-color-warning)'); // amber preview colour
+    expect(pill?.style.background).toBe('var(--sfdt-color-warning)');
   });
 
   it('renders nothing when neither release nor org can be read', async () => {

@@ -82,6 +82,15 @@ describe('flow-core/subflow-graph', () => {
       expect(graph.cycles[1]!.members).toEqual(['X', 'Y']);
     });
 
+    it('lists cycles by name, whatever order the flows are read in', () => {
+      const pair = (a: string, b: string) => [
+        { id: a, metadata: withSubflows(a, [b]) },
+        { id: b, metadata: withSubflows(b, [a]) },
+      ];
+      const graph = buildSubflowGraph([...pair('X', 'Y'), ...pair('A', 'B')]);
+      expect(graph.cycles.map((c) => c.members[0])).toEqual(['A', 'X']);
+    });
+
     it('returns deterministic cycle ordering across runs', () => {
       const a = buildSubflowGraph([
         { id: 'A', metadata: withSubflows('A', ['B']) },
@@ -104,7 +113,6 @@ describe('flow-core/subflow-graph', () => {
     });
 
     it('returns the longest acyclic chain length', () => {
-      // A → B → C → D, plus A → E
       const graph = buildSubflowGraph([
         { id: 'A', metadata: withSubflows('A', ['B', 'E']) },
         { id: 'B', metadata: withSubflows('B', ['C']) },
@@ -122,10 +130,6 @@ describe('flow-core/subflow-graph', () => {
         { id: 'A', metadata: withSubflows('A', ['B']) },
         { id: 'B', metadata: withSubflows('B', ['A']) },
       ]);
-      // Memoization makes the exact depth order-dependent (whichever node
-      // we recurse from first stores a longer chain in the memo). The
-      // important guarantees are: depths stay finite (no infinite
-      // recursion), and the cycle is surfaced in graph.cycles separately.
       const depthA = graph.maxDepth.get('A') ?? -1;
       const depthB = graph.maxDepth.get('B') ?? -1;
       expect(depthA).toBeGreaterThanOrEqual(1);
@@ -164,7 +168,6 @@ describe('flow-core/subflow-graph', () => {
     });
 
     it('caps very long chains with an ellipsis marker', () => {
-      // 12-deep linear chain, request maxLength 4.
       const records: Array<{ id: string; metadata: RawFlowMetadata }> = [];
       for (let i = 0; i < 12; i += 1) {
         records.push({

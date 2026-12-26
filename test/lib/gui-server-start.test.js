@@ -61,14 +61,13 @@ describe('GUI Server Startup & MCP integration', () => {
     const port = server.address().port;
     expect(port).toBeGreaterThan(0);
 
-    // Call cleanup route directly
     await new Promise((resolve) => {
       server.close(resolve);
     });
   });
 
   it('serves fallback HTML when GUI dist/ index.html does not exist', async () => {
-    fs.existsSync.mockReturnValueOnce(false); // gui/dist path check
+    fs.existsSync.mockReturnValueOnce(false);
     const app = createGuiApp(MOCK_CONFIG, VERSION, PORT);
 
     const res = await request(app).get('/');

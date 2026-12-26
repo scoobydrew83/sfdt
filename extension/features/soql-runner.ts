@@ -172,8 +172,6 @@ export function entryLang(entry: { q: string; lang?: QueryLang } | null | undefi
   return entry?.lang ?? detectQueryLang(entry?.q);
 }
 
-// Shared capped ring (lib/history.ts) — and via lib/storage.ts, so recording a
-// query in a tab whose extension was updated underneath it fails quietly.
 const soqlHistory = createHistory<HistoryEntry>(HISTORY_STORAGE_KEY, {
   cap: HISTORY_CAP,
   sameAs: (a, b) => a.q === b.q && a.api === b.api && entryLang(a) === entryLang(b),
@@ -184,7 +182,6 @@ export const writeSoqlHistory = (entries: HistoryEntry[]): Promise<void> => soql
 export const pushSoqlHistory = (entry: HistoryEntry): Promise<void> => soqlHistory.push(entry);
 export const clearSoqlHistory = (): Promise<void> => soqlHistory.clear();
 
-// --- SAVED QUERIES DEFINITIONS ---
 const SAVED_QUERIES_STORAGE_KEY = 'soqlRunner.savedQueries';
 
 export interface SavedQuery {
@@ -222,10 +219,6 @@ export async function deleteSavedQuery(name: string): Promise<void> {
   await writeSavedQueries(filtered);
 }
 
-// --- PENDING QUERY HAND-OFF ---
-// The Saved SOQL workspace panel stashes a chosen query here, then opens the
-// runner; open() consumes and clears it to pre-fill the editor. This keeps the
-// two features decoupled (saved-soql depends on soql-runner, not vice-versa).
 const PENDING_QUERY_STORAGE_KEY = 'soqlRunner.pendingQuery';
 
 export interface PendingQuery {
@@ -254,8 +247,6 @@ export async function takePendingQuery(): Promise<PendingQuery | null> {
   });
 }
 
-// Shape shared by every autocomplete chip (objects, fields, values, retry).
-// `rank`/`dataType` are optional because sentinel entries (e.g. Retry) omit them.
 interface AutocompleteSuggestion {
   value: string;
   title: string;
@@ -296,8 +287,6 @@ function csvEscape(s: string): string {
   return s;
 }
 
-// Serialize one page of records to CSV data rows (no header) for a fixed column
-// set. Used by both recordsToCsv and the streaming export-all path.
 function csvRows(cols: string[], records: ReadonlyArray<Record<string, unknown>>): string {
   return records.map((r) => cols.map((c) => csvEscape(formatCell(r[c]))).join(',')).join('\n');
 }
@@ -322,13 +311,6 @@ export interface ExportAllResult {
   canceled: boolean;
 }
 
-// Streams a query to completion via queryMore(), building CSV incrementally.
-// Memory approach: columns are fixed from the first page, then each page's rows
-// are converted to a CSV text chunk and pushed onto a `parts[]` array — the raw
-// record objects for that page are never retained past conversion, and we never
-// build one giant concatenated string (the caller hands `parts` straight to
-// `new Blob(parts, …)`, which concatenates lazily). Peak memory is therefore one
-// page of records plus the accumulated CSV text, not every record object at once.
 export async function exportAllToCsv(
   api: SalesforceApiClient,
   first: QueryEnvelope<Record<string, unknown>>,
@@ -350,16 +332,14 @@ export async function exportAllToCsv(
   pushPage(first.records);
   pages = 1;
   onProgress?.({ pages, rows });
-  // Check even for a single-page (already-done) export so a Cancel between the
-  // first page and the return still aborts instead of downloading.
+  // GUARD(test: extension/test/soql-runner.test.ts::export instead of returning success): a cancelled export would still download
   if (signal?.aborted) return { parts, rows, pages, canceled: true };
 
   let envelope = first;
   while (!envelope.done && envelope.nextRecordsUrl) {
     if (signal?.aborted) return { parts, rows, pages, canceled: true };
     envelope = await api.queryMore<Record<string, unknown>>(envelope.nextRecordsUrl);
-    // Re-check after the await: if cancelled mid-fetch, don't process/emit this
-    // page (avoids a trailing onProgress that would stomp a superseding run).
+    // GUARD(test: extension/test/soql-runner.test.ts::stops without emitting a page when aborted mid-fetch): a cancelled export would overwrite the progress of a newer run
     if (signal?.aborted) return { parts, rows, pages, canceled: true };
     pushPage(envelope.records);
     pages += 1;
@@ -368,20 +348,12 @@ export async function exportAllToCsv(
   return { parts, rows, pages, canceled: false };
 }
 
-// Pretty-printed JSON of the current result set. The Salesforce `attributes`
-// envelope is dropped so the output matches the columns shown in the table
-// (and what CSV/TSV export). Nested relationship records keep their real
-// structure — this is not a stringified-cell flattening like CSV/TSV.
 export function recordsToJson(records: ReadonlyArray<Record<string, unknown>>): string {
   const stripped = records.map(({ attributes: _attributes, ...rest }) => rest);
   return JSON.stringify(stripped, null, 2);
 }
 
-// Tab-separated values for pasting into a spreadsheet. Mirrors recordsToCsv's
-// RFC-4180-style quoting but on the TAB delimiter, so a value containing a tab
-// or newline is quoted and can't break the column/row grid on paste.
-// ponytail: near-copy of recordsToCsv; fold into one delimiter-parametrised
-// helper only if a third delimiter ever shows up.
+// GUARD(test: extension/test/soql-runner.test.ts::quotes/escapes values containing tabs, newlines, and quotes so columns do not): a tab or line break in a value would shift the columns
 export function recordsToTsv(records: ReadonlyArray<Record<string, unknown>>): string {
   const cols = columnsFromRecords(records);
   if (cols.length === 0) return '';
@@ -399,8 +371,7 @@ export function recordsToTsv(records: ReadonlyArray<Record<string, unknown>>): s
 export function generateLangGraphNode(soql: string, records: ReadonlyArray<Record<string, unknown>>): string {
   const cols = columnsFromRecords(records);
   const typeMap: Record<string, string> = {};
-  // Escape backslashes first, then double-quotes, so the query can't break out
-  // of the Python triple-quoted string literal it is embedded in below.
+  // GUARD(test: extension/test/soql-runner-guards.test.ts::escapes backslashes before quotes in the generated Python node): a quote in the query would end the Python string
   const safeSoql = soql.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
 
   if (records.length > 0) {
@@ -479,8 +450,7 @@ export function downloadDeleteBackup(
   now = new Date(),
 ): string {
   const csv = recordsToCsv(plan.rows);
-  // Verify the PAYLOAD, not just that the call returned. Checking the call is
-  // how a backup of nothing passes for a backup.
+  // GUARD(test: extension/test/soql-runner-guards.test.ts::refuses a backup file that misses a row of the delete plan): an incomplete backup would pass and rows would be deleted
   if (!backupCsvCoversPlan(csv, plan)) {
     throw new Error(
       `The backup CSV did not contain all ${plan.ids.length} row${
@@ -522,11 +492,6 @@ async function runQuery(
   const trimmed = soql.trim();
   const apiVersion = api.apiVersion;
 
-  // SOSL search mode. The runner's SOSL mode calls runSearch() directly to keep
-  // the per-object grouping; this branch is the flat view of the same rows, for
-  // callers that only want an envelope (and for a FIND query typed while the
-  // toggle somehow still says SOQL). Both go through groupSearchRecords, so
-  // there is exactly one SOSL response mapping.
   if (isSoslQuery(trimmed)) {
     const groups = await runSearch(api, soql);
     return {
@@ -535,14 +500,13 @@ async function runQuery(
     };
   }
 
-  // GraphQL query mode
   if (trimmed.startsWith('{') || trimmed.toLowerCase().startsWith('query')) {
     const response = await api.apiRequest<{ data: unknown; errors?: Array<{ message?: string }> }>(
       'POST',
       `/services/data/${apiVersion}/graphql`,
       { query: soql }
     );
-    // The GraphQL endpoint returns HTTP 200 even on failure; surface any errors.
+    // GUARD(test: extension/test/soql-runner.test.ts::should throw GraphQL errors even when the endpoint returns HTTP 200): GraphQL answers 200 for errors, so they would stay hidden
     if (Array.isArray(response?.errors) && response.errors.length > 0) {
       const messages = response.errors
         .map((e) => e?.message)
@@ -583,7 +547,6 @@ async function runQuery(
     };
   }
 
-  // Default SOQL queries
   if (mode === 'tooling') {
     const result = await api.toolingQuery<Record<string, unknown>>(soql);
     return result;
@@ -591,12 +554,6 @@ async function runQuery(
   return api.query<Record<string, unknown>>(soql);
 }
 
-// --- QUERY PLAN / EXPLAIN ---
-// Salesforce's query-plan endpoint is the same query resource with an
-// `?explain=<soql>` param instead of `?q=`; the Tooling variant lives under
-// /tooling/query. It returns one plan per candidate access path (the first is
-// the one the optimizer picks). Non-explainable queries (SOSL, aggregate-only,
-// malformed) return an HTTP error, which the caller surfaces inline.
 export interface QueryPlanNote {
   description?: string;
   tableEnumOrId?: string;
@@ -627,16 +584,6 @@ async function explainQuery(
 
 const EXPLAIN_TITLE =
   'Show the query plan (cost, cardinality, leading operation) without running the query';
-
-// --- C-P4-5: the AI bridge seam ------------------------------------------
-//
-// Deliberately the SAME plumbing features/ai-assistant.ts uses — a
-// `createBridgeClient(...)` from lib/sfdt-bridge.ts, called with the contract's
-// existing `{ kind: 'ai', prompt }`. AC-1's hard constraint is that the
-// extension holds no LLM endpoint of its own, and the way to keep that true is
-// to add no transport: the bridge already had one, and the CLI on the other end
-// already owns the provider, the API key, and the redaction/anti-injection
-// preamble in `src/lib/ai.js`.
 
 const NL_GENERATE_TITLE = 'Describe a query in plain English and drop the generated SOQL into the editor';
 
@@ -683,8 +630,7 @@ export async function askAiViaBridge(
     const bridge = await bridgeFactory();
     response = await bridge.call({ kind: 'ai', prompt }, { timeoutMs: LONG_RUNNING_TIMEOUT_MS });
   } catch (err) {
-    // A transport that threw is the same user problem as one that answered
-    // "offline" — keep the throwable so ui/panels.ts renders its structure.
+    // GUARD(test: extension/test/soql-runner-nl-generate.test.ts::survives a transport that threw rather than answered): the error panel would lose the parts of the message
     return {
       ok: false,
       message: err instanceof Error ? err.message : String(err),
@@ -731,9 +677,6 @@ export type SoqlRunnerFeature = Feature & {
   insertFieldIntoDraft: (fieldApiName: string) => void;
 };
 
-// Append a field into a draft SOQL query predictably: slot it into the SELECT
-// list (before FROM when present, else at the end). Comma-separates unless the
-// insertion point already follows SELECT or a trailing comma.
 export function insertFieldIntoQuery(query: string, field: string): string {
   if (!query.trim()) return field;
   const sep = (before: string): string =>
@@ -809,18 +752,13 @@ export function createSoqlRunnerFeature(options: SoqlRunnerOptions = {}): SoqlRu
   const bridgeFactory = options.bridgeFactory ?? defaultBridgeFactory();
 
   let view: ViewHandle | null = null;
-  // The live query textarea while the runner is open (null once closed), plus a
-  // field fragment stashed by insertFieldIntoDraft() when the runner is closed —
-  // applied to the draft on the next open(). Mirrors the pending-query hand-off.
   let activeTextarea: HTMLTextAreaElement | null = null;
   let pendingFieldFragment: string | null = null;
 
-  // Drop a field API name into the draft: append to the open textarea, or stash
-  // it for the next open() when the runner isn't up.
   function insertFieldIntoDraft(fieldApiName: string): void {
     if (activeTextarea) {
       activeTextarea.value = insertFieldIntoQuery(activeTextarea.value, fieldApiName);
-      // Re-run autocomplete + keep the field list in sync via the existing input path.
+      // GUARD(test: extension/test/soql-runner.test.ts::repaints after a field is inserted into the draft): inserting a field would leave suggestions and language stale
       activeTextarea.dispatchEvent(new Event('input'));
       activeTextarea.focus();
       return;
@@ -845,26 +783,10 @@ export function createSoqlRunnerFeature(options: SoqlRunnerOptions = {}): SoqlRu
     let mode: ApiMode = config.defaultApi;
     let lang: QueryLang = 'soql';
     const historyEnabled = config.historyEnabled;
-    // C-P4-2. Its own registry feature, so this is the ordinary feature gate —
-    // and it ships `enabledByDefault: false`, so with no stored preference this
-    // is FALSE and no delete control is ever built. Read once per open(), the
-    // same lifetime as `historyEnabled`: toggling it in Settings takes effect
-    // the next time the runner is opened.
+    // GUARD(test: extension/test/soql-runner-bulk-delete.test.ts::does not build the control at all for a user who has not opted in): a delete button would exist without the opt-in
     const bulkDeleteEnabled = isFeatureEnabled(settings, SOQL_BULK_DELETE_ID);
-    // C-P4-5, and the same posture as the line above it. There is no
-    // `features.ai` key in this codebase — `settings.features` is keyed by
-    // feature id — so the AI gate for this control is its own registry id,
-    // exactly as C-P4-2 did. It ships `enabledByDefault: false`, so with no
-    // stored preference this is FALSE and neither the toolbar button nor the
-    // prompt panel is constructed. Not built-then-hidden: a hidden control is
-    // one `style.display` away from being usable, and this one moves org
-    // schema out of the browser. (The CLI's own `features.ai` flag lives in the
-    // project's .sfdt/config.json and is enforced bridge-side; when it is off
-    // the bridge answers REQUEST_INVALID and the panel renders AC-3's
-    // how-to-enable copy.)
+    // GUARD(test: extension/test/soql-runner-bulk-delete.test.ts::offers it, labelled with the row count, once the user opts in): the AI control would exist without the opt-in
     const nlGenerateEnabled = isFeatureEnabled(settings, SOQL_NL_GENERATE_ID);
-    // Assigned in the toolbar / panel blocks below when the feature is on; they
-    // stay null otherwise, and every reader is null-guarded.
     let nlGenerateBtn: HTMLButtonElement | null = null;
     let nlPanel: HTMLElement | null = null;
     let nlRequestInput: HTMLTextAreaElement | null = null;
@@ -878,16 +800,9 @@ export function createSoqlRunnerFeature(options: SoqlRunnerOptions = {}): SoqlRu
 
     const body = doc.createElement('div');
     body.className = 'sfdt-view-body';
-    // Language/transport toggles and the history + saved menus stay pinned:
-    // they describe what the editor below IS, and losing them to the scroll on
-    // a large result set is exactly when you want to change one.
     const bar = toolbar(doc);
     bar.classList.add('sfdt-wrap');
-    // --- SOQL / SOSL language toggle ---
-    // A real radiogroup (roles + aria-checked + roving tabindex + arrow keys),
-    // because two <button>s styled as a segmented control are otherwise
-    // indistinguishable from unrelated buttons to a screen reader
-    // (CONVENTIONS.md items 9 and 11).
+    // GUARD(test: extension/test/soql-runner.test.ts::exposes the language toggle as a labelled radiogroup, SOQL selected by default): screen readers would not see a choice between two languages
     const langGroup = doc.createElement('div');
     langGroup.setAttribute('role', 'radiogroup');
     langGroup.setAttribute('aria-label', 'Query language');
@@ -908,10 +823,7 @@ export function createSoqlRunnerFeature(options: SoqlRunnerOptions = {}): SoqlRu
       btn.textContent = value.toUpperCase();
       btn.title = LANG_TITLES[value];
       btn.addEventListener('click', () => setLang(value, { explicit: true }));
-      // Arrow keys move the selection inside the group, as a radiogroup must.
-      // The target is computed from the CURRENT selection, not from the button
-      // the key landed on, so it stays correct if focus is ever moved
-      // programmatically to the unselected radio.
+      // GUARD(test: extension/test/soql-runner.test.ts::moves the selection from the current radio, whichever one has focus): arrow keys would move from the wrong button
       btn.addEventListener('keydown', (e) => {
         if (['ArrowRight', 'ArrowLeft', 'ArrowUp', 'ArrowDown'].includes(e.key)) {
           e.preventDefault();
@@ -927,21 +839,13 @@ export function createSoqlRunnerFeature(options: SoqlRunnerOptions = {}): SoqlRu
     const TRANSPORT_SOSL_TITLE =
       'Not available in SOSL mode — the Search resource is REST-only. Your SOQL choice is restored when you switch back.';
 
-    // The transport actually used for a run. `mode` is the user's SOQL
-    // transport CHOICE and is never overwritten by the language toggle; SOSL
-    // simply has no Tooling variant of the Search resource, so it runs REST
-    // regardless. Keeping the two apart is what lets a Tooling user paste a
-    // FIND query and get their Tooling selection back afterwards.
+    // GUARD(test: extension/test/soql-runner.test.ts::preserves and restores the Tooling transport across a SOSL round trip): a SOSL round trip would lose the Tooling choice
     function effectiveMode(): ApiMode {
       return lang === 'sosl' ? 'rest' : mode;
     }
 
-    // Paint the transport toggle from the effective transport, and mark the
-    // whole control unavailable (genuinely disabled, not hidden) in SOSL mode.
     function paintModeToggle(): void {
       const isRest = effectiveMode() === 'rest';
-      // Appearance follows aria-pressed via '.sfdt-segment' — the state is
-      // declared once, in the DOM, rather than painted a second time inline.
       restBtn.setAttribute('aria-pressed', String(isRest));
       toolingBtn.setAttribute('aria-pressed', String(!isRest));
       const sosl = lang === 'sosl';
@@ -952,9 +856,7 @@ export function createSoqlRunnerFeature(options: SoqlRunnerOptions = {}): SoqlRu
     }
 
     const setMode = (next: ApiMode): void => {
-      // The transport control is unavailable in SOSL mode; ignore programmatic
-      // or stray activations there rather than silently recording a choice the
-      // user can't see taking effect.
+      // GUARD(test: extension/test/soql-runner-guards.test.ts::ignores a stray transport click in SOSL mode): a hidden transport change would take effect later
       if (lang === 'sosl') return;
       mode = next;
       paintModeToggle();
@@ -973,7 +875,6 @@ export function createSoqlRunnerFeature(options: SoqlRunnerOptions = {}): SoqlRu
     modeGroup.append(restBtn, toolingBtn);
     bar.appendChild(modeGroup);
 
-    // C-P4-5. Built ONLY when the feature is on (see nlGenerateEnabled above).
     if (nlGenerateEnabled) {
       nlGenerateBtn = button({
         label: 'Generate query',
@@ -983,26 +884,14 @@ export function createSoqlRunnerFeature(options: SoqlRunnerOptions = {}): SoqlRu
         doc,
         onClick: () => toggleNlPanel(),
       });
-      // No aria-haspopup. It is defined as "opens a menu", and this opens a
-      // `role="group"` form — promising a menu and delivering a set of text
-      // boxes is worse than promising nothing. aria-expanded + aria-controls is
-      // the disclosure pattern, and it is complete on its own.
+      // GUARD(test: extension/test/soql-runner-nl-generate.test.ts::does not promise a menu it cannot deliver): the button would promise a menu and open a form
       nlGenerateBtn.setAttribute('aria-expanded', 'false');
       bar.appendChild(nlGenerateBtn);
     }
 
-    // Explicit-choice latch. `langExplicit` records that the user *chose* the
-    // current language (clicked the toggle, or restored a stored entry);
-    // `langChoiceBaseline` is what the editor text detected as at that moment.
-    // Together they encode "this choice holds until the query itself changes
-    // language" — see syncLangFromText().
     let langExplicit = false;
     let langChoiceBaseline: QueryLang | null = null;
 
-    // Switch query language. Drives the editor affordances that differ between
-    // the two languages: SOSL has no Tooling variant of the Search resource, no
-    // query plan (same as the GUI console, which disables Plan for a FIND
-    // query), and no SOQL field/object autocomplete.
     function setLang(next: QueryLang, opts: { focus?: boolean; explicit?: boolean } = {}): void {
       lang = next;
       langExplicit = opts.explicit === true;
@@ -1017,19 +906,12 @@ export function createSoqlRunnerFeature(options: SoqlRunnerOptions = {}): SoqlRu
       textarea.placeholder = sosl
         ? 'FIND {Acme} IN ALL FIELDS RETURNING Account(Id, Name), Contact(Id, Name)'
         : 'SELECT Id, Name FROM Account LIMIT 10';
-      // The accessible name follows the language too. A placeholder is not a
-      // name — it disappears the moment anything is typed.
+      // GUARD(test: extension/test/soql-runner-guards.test.ts::names the editor after the current language): the editor would have no name once text is typed
       textarea.setAttribute('aria-label', sosl ? 'SOSL search' : 'SOQL query');
-      // The transport control is unavailable in SOSL (no Tooling Search
-      // resource) but the user's SOQL choice is preserved, not reset.
       paintModeToggle();
       explainBtn.disabled = sosl;
       explainBtn.title = sosl ? 'Query plans are SOQL-only' : EXPLAIN_TITLE;
-      // The generator writes SELECT … FROM …; there is no SOSL mode for it, so
-      // the control goes genuinely unavailable rather than silently producing
-      // the wrong language (same treatment as Explain and the transport
-      // toggle). Closing an open panel first, so a disabled trigger never ends
-      // up as the focus-restore target.
+      // GUARD(test: extension/test/soql-runner-nl-generate.test.ts::closes the panel and disables the trigger in SOSL mode, with focus left): the generator would write SOQL in SOSL mode
       if (nlGenerateBtn) {
         if (sosl) closeNlPanel({ restoreFocus: false });
         nlGenerateBtn.disabled = sosl;
@@ -1041,33 +923,21 @@ export function createSoqlRunnerFeature(options: SoqlRunnerOptions = {}): SoqlRu
       void runAutocomplete();
     }
 
-    // What the editor text says the language is, or null when it doesn't say —
-    // an empty or half-typed query settles nothing and must not move the toggle.
+    // GUARD(test: extension/test/soql-runner-guards.test.ts::keeps the language when the editor text does not name one): an empty editor would change the language
     function detectedLang(text: string): QueryLang | null {
       if (isSoslQuery(text)) return 'sosl';
       if (/^\s*select\b/i.test(text)) return 'soql';
       return null;
     }
 
-    // Keep the toggle honest when the user types or pastes: a query whose first
-    // keyword is FIND is SOSL, a SELECT is SOQL — the same auto-routing the GUI
-    // console does.
-    //
-    // Precedence: an explicit click is a stronger signal than inference, so a
-    // chosen mode is NOT reverted by text the user did not just change. The
-    // latch only lifts when the query's own language moves away from what it
-    // was when the choice was made — e.g. choose SOSL over a leftover SELECT
-    // and it sticks through further edits of that SELECT, but pasting a real
-    // FIND (or later going back to a SELECT after the choice) hands control
-    // back to detection.
+    // GUARD(test: extension/test/soql-runner.test.ts::an explicit toggle click survives further edits of the same query): typing would undo the language the user chose
     function syncLangFromText(): void {
       const detected = detectedLang(textarea.value);
-      if (detected === null) return; // text settles nothing — keep the current mode
-      if (langExplicit && detected === langChoiceBaseline) return; // user's choice wins
+      if (detected === null) return;
+      if (langExplicit && detected === langChoiceBaseline) return;
       if (detected !== lang) setLang(detected);
       else {
-        // Detection now agrees with the current mode on its own merits; the
-        // latch has done its job and is released.
+        // GUARD(test: extension/test/soql-runner.test.ts::hands control back to detection once the query itself changes language): the language would stay fixed after the query changed
         langExplicit = false;
         langChoiceBaseline = null;
       }
@@ -1106,7 +976,6 @@ export function createSoqlRunnerFeature(options: SoqlRunnerOptions = {}): SoqlRu
       bar.appendChild(histWrap);
     }
 
-    // Saved queries menu
     const savedQueriesBtn = button({ label: 'Bookmarks', iconName: 'star', small: true, doc });
     savedQueriesBtn.setAttribute('aria-haspopup', 'true');
     savedQueriesBtn.setAttribute('aria-expanded', 'false');
@@ -1142,12 +1011,6 @@ export function createSoqlRunnerFeature(options: SoqlRunnerOptions = {}): SoqlRu
     main.className = 'sfdt-view-main';
     body.appendChild(main);
 
-    // The line-numbered, highlighted editor rather than a bare <textarea>.
-    // `editor.input` IS a real textarea — the caret, selection, undo stack, IME
-    // and native find are the browser's, and every call site below (including
-    // `setRangeText` for autocomplete) works on it unchanged. What it adds:
-    // line numbers for the "Malformed query at line 3" the org reports back, and
-    // an accessible name the textarea never had.
     const editor = createCodeEditor({
       ariaLabel: 'SOQL query',
       placeholder: 'SELECT Id, Name FROM Account LIMIT 10',
@@ -1157,7 +1020,6 @@ export function createSoqlRunnerFeature(options: SoqlRunnerOptions = {}): SoqlRu
     const textarea = editor.input;
     main.appendChild(editor.root);
 
-    // --- AUTOCOMPLETE UI SETUP ---
     let expandAutocomplete = false;
     const describeCache = getDescribeCache(api);
     const unsubscribeDescribe = describeCache.subscribe(() => {
@@ -1192,16 +1054,7 @@ export function createSoqlRunnerFeature(options: SoqlRunnerOptions = {}): SoqlRu
 
     main.appendChild(autocompleteBox);
 
-    // ---- C-P4-5: "Generate query" prompt panel ---------------------------
-    //
-    // A disclosure inside the runner rather than a second modal on top of it:
-    // the whole point of the feature is that you read the generated query in
-    // the editor, and a dialog that covers the editor is the wrong shape for
-    // that. It sits ABOVE the editor so the flow reads top-to-bottom —
-    // describe, then review.
-    //
-    // Nothing in here runs a query. The only button that can is `Run`, which is
-    // where it has always been, and which the user presses.
+    // GUARD(test: extension/test/soql-runner-nl-generate.test.ts::puts the query in the editor and makes ZERO org calls doing it): a generated query would run without review
     if (nlGenerateEnabled) {
       const panelId = `sfdt-nl-panel-${Math.random().toString(36).slice(2)}`;
       const requestId = `${panelId}-request`;
@@ -1210,8 +1063,6 @@ export function createSoqlRunnerFeature(options: SoqlRunnerOptions = {}): SoqlRu
       const panel = doc.createElement('div');
       panel.id = panelId;
       panel.className = 'sfdt-frame sfdt-stack sfdt-snug';
-      // Padding/margin only — the border, radius and stack layout are the
-      // shared classes'. No colour is set here, so both themes come free.
       panel.style.cssText = 'display: none; padding: 12px; margin-bottom: 8px;';
       panel.setAttribute('role', 'group');
       panel.setAttribute('aria-label', 'Generate SOQL from a description');
@@ -1272,8 +1123,6 @@ export function createSoqlRunnerFeature(options: SoqlRunnerOptions = {}): SoqlRu
       generateStatus.setAttribute('aria-live', 'polite');
       actionsRow.append(generateRunBtn, closeBtn, generateStatus);
 
-      // Errors go through the shared funnel (C-FIX-4). This file never builds
-      // the `.sfdt-console`+`.sfdt-error` pair itself.
       const generateError = renderSfError(null, { doc });
       generateError.style.display = 'none';
 
@@ -1292,8 +1141,6 @@ export function createSoqlRunnerFeature(options: SoqlRunnerOptions = {}): SoqlRu
       nlStatus = generateStatus;
       nlErrorPanel = generateError;
 
-      // Enter submits from the single-line Objects box; the description box
-      // keeps Enter for newlines and uses Ctrl/Cmd+Enter, matching the editor.
       objectsBox.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') {
           e.preventDefault();
@@ -1336,9 +1183,6 @@ export function createSoqlRunnerFeature(options: SoqlRunnerOptions = {}): SoqlRu
         doc.removeEventListener('keydown', nlEscHandler, true);
         nlEscHandler = null;
       }
-      // Only ever restore to the trigger, and only when it can actually take
-      // focus: `.focus()` on a disabled element is a specified no-op, which is
-      // how a keyboard user gets stranded on <body>.
       if (opts.restoreFocus && nlGenerateBtn && !nlGenerateBtn.disabled) nlGenerateBtn.focus();
     }
 
@@ -1349,11 +1193,7 @@ export function createSoqlRunnerFeature(options: SoqlRunnerOptions = {}): SoqlRu
       nlGenerateBtn.setAttribute('aria-expanded', 'true');
       nlEscHandler = (e: KeyboardEvent): void => {
         if (e.key !== 'Escape' || !nlPanelOpen || !nlPanel) return;
-        // Escape belongs to the innermost thing the user is IN. With focus in
-        // the editor it must still close the runner, as it always has — so this
-        // only claims the key when focus is inside the panel. composedPath()
-        // rather than e.target: inside the closed shadow root the target is
-        // retargeted to the host (CONVENTIONS.md item 13).
+        // GUARD(test: extension/test/soql-runner-nl-generate.test.ts::moves focus into the panel on open and back to the trigger on Escape): Escape in the editor would close the panel, not the runner
         const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
         const inside =
           path.includes(nlPanel) ||
@@ -1364,7 +1204,7 @@ export function createSoqlRunnerFeature(options: SoqlRunnerOptions = {}): SoqlRu
         e.stopImmediatePropagation();
         closeNlPanel({ restoreFocus: true });
       };
-      // Capture phase, and removed on close — CONVENTIONS.md item 1.
+      // GUARD(test: extension/test/soql-runner-nl-generate.test.ts::moves focus into the panel on open and back to the trigger on Escape): the Escape listener would outlive the panel
       doc.addEventListener('keydown', nlEscHandler, true);
       nlRequestInput?.focus();
     }
@@ -1418,8 +1258,7 @@ export function createSoqlRunnerFeature(options: SoqlRunnerOptions = {}): SoqlRu
           const next = read();
           if (next !== undefined) finish(next);
         });
-        // A describe that never settles must not leave Generate spinning
-        // forever; treat it as "could not describe", which the caller reports.
+        // GUARD(test: extension/test/soql-runner-guards.test.ts::gives up on a describe that never answers): Generate would wait forever for a describe
         const timer = setTimeout(() => finish(null), 20000);
       });
     }
@@ -1461,19 +1300,12 @@ export function createSoqlRunnerFeature(options: SoqlRunnerOptions = {}): SoqlRu
       if (!nlRunBtn || !nlRequestInput || nlBusy) return;
       if (nlGenerateBtn?.disabled) return;
       nlBusy = true;
-      // The trigger that opened the panel is NOT disabled — only this in-panel
-      // button is, and nothing restores focus to it while it is disabled.
       nlRunBtn.disabled = true;
       setLabel(nlRunBtn, 'Generating…');
       clearNlError();
       if (nlStatus) nlStatus.textContent = 'Reading schema…';
       const request = nlRequestInput.value;
-      // The runner is NOT frozen while a generation is in flight: a round trip
-      // through the bridge to a model takes seconds, and in those seconds the
-      // user can switch to SOSL, close the panel, or close the whole view. The
-      // reply that arrives afterwards belongs to a runner state that no longer
-      // exists, so it is checked against this snapshot before it is allowed to
-      // touch anything. See nlGenerationStale().
+      // GUARD(test: extension/test/soql-runner-guards.test.ts::drops a reply that arrives after the user switched to SOSL): a late reply would overwrite the editor in another mode
       const langAtDispatch = lang;
       const viewAtDispatch = view;
       try {
@@ -1482,15 +1314,10 @@ export function createSoqlRunnerFeature(options: SoqlRunnerOptions = {}): SoqlRu
           {
             describeObject: describeForPrompt,
             knownObjects: knownObjectNames,
-            // AC-4's backstop, wired in as a gate the orchestrator must clear
-            // before it may send anything. The records live here, in the UI —
-            // the prompt assembler never receives them.
+            // GUARD(test: extension/test/soql-runner-guards.test.ts::sends nothing when a value on screen also appears in the prompt): record values could reach the AI provider
             inspectPrompt: (prompt, requestText, context) => {
               const leak = recordValueLeak(prompt, requestText, onScreenRows(), {
                 ignore: [...context.objects, ...context.fieldNames],
-                // The span the assembler put the description at. The gate
-                // excludes the user's own words by INDEX; excluding them by
-                // text let a one-character description gut the whole haystack.
                 requestRange: context.requestRange,
               });
               if (leak === null) return null;
@@ -1505,10 +1332,6 @@ export function createSoqlRunnerFeature(options: SoqlRunnerOptions = {}): SoqlRu
 
         if (nlStatus) nlStatus.textContent = '';
 
-        // The whole outcome is abandoned, not just the editor write: an error
-        // rendered into a panel the user closed is invisible, and a toast about
-        // an abandoned generation is noise. Nothing here has any side effect
-        // outside this view, so dropping it is complete.
         if (nlGenerationStale(langAtDispatch, viewAtDispatch)) return;
 
         switch (outcome.status) {
@@ -1545,8 +1368,7 @@ export function createSoqlRunnerFeature(options: SoqlRunnerOptions = {}): SoqlRu
             );
             return;
           case 'invalid':
-            // Reported, not pasted: an unusable answer must not overwrite the
-            // draft the user already had in the editor.
+            // GUARD(test: extension/test/soql-runner-nl-generate.test.ts::reports an unusable answer instead of pasting it over the draft): an unusable answer would replace the draft
             showNlError(
               `The generated query did not pass the local SOQL checks:\n${outcome.errors.join('\n')}`,
               'Rephrase the description, or copy the query out of the description box and fix it by hand.',
@@ -1556,13 +1378,11 @@ export function createSoqlRunnerFeature(options: SoqlRunnerOptions = {}): SoqlRu
             break;
         }
 
-        // --- The whole success path. Note what is absent: execute(). ---
         editor.setValue(outcome.soql);
         syncLangFromText();
         void runAutocomplete();
         closeNlPanel();
-        // Focus goes to the EDITOR, not back to the trigger: the next thing the
-        // user has to do is read what arrived.
+        // GUARD(test: extension/test/soql-runner-nl-generate.test.ts::hands focus to the EDITOR after a successful generation, never to a disabled): focus would not move to the new query
         textarea.focus();
         textarea.setSelectionRange(outcome.soql.length, outcome.soql.length);
         status.textContent = outcome.provider
@@ -1572,17 +1392,11 @@ export function createSoqlRunnerFeature(options: SoqlRunnerOptions = {}): SoqlRu
         void recordActivity({
           featureId: SOQL_NL_GENERATE_ID,
           action: 'Generate SOQL',
-          // The objects, never the user's free text: the activity log is a
-          // stored, human-readable list and the description is the one field
-          // here that a user might type something personal into.
+          // GUARD(test: extension/test/soql-runner-guards.test.ts::records the objects and never the description in the activity log): personal text would be stored in the activity log
           resource: outcome.objects.join(', '),
           status: 'success',
         });
       } catch (err) {
-        // generateSoql() returns outcomes rather than throwing, so this covers
-        // the unexpected only — but an AI panel that swallows a crash silently
-        // is worse than one that shows it. Unless the panel is gone, in which
-        // case there is nowhere to show it and nobody looking.
         if (nlStatus) nlStatus.textContent = '';
         if (nlGenerationStale(langAtDispatch, viewAtDispatch)) return;
         showNlError(err);
@@ -1626,17 +1440,10 @@ export function createSoqlRunnerFeature(options: SoqlRunnerOptions = {}): SoqlRu
     errorPanel.style.display = 'none';
     main.appendChild(errorPanel);
 
-    // Bulk-delete outcome (C-P4-2). Its own container rather than reusing
-    // `errorPanel`: a partial delete is not a query error, and showError()
-    // hides the results table — which is the last thing you want to lose while
-    // reading which of its rows failed to delete. Empty and hidden until a
-    // delete has actually run; the block inside is built by ui/panels.ts.
     const deleteReport = doc.createElement('div');
     deleteReport.style.display = 'none';
     main.appendChild(deleteReport);
 
-    // Query-plan (EXPLAIN) output panel — separate from the results table so a
-    // plan and a result set don't clobber each other.
     const explainPanel = doc.createElement('div');
     explainPanel.classList.add('sfdt-frame');
     explainPanel.style.display = 'none';
@@ -1647,26 +1454,13 @@ export function createSoqlRunnerFeature(options: SoqlRunnerOptions = {}): SoqlRu
     resultsWrap.style.display = 'none';
     main.appendChild(resultsWrap);
 
-    // Result-set state. Declared before the toolbar factory below because its
-    // buttons read whichever set they were built for.
-    // `records` is the flat SOQL result set; `groups` is the SOSL one (one
-    // entry per returned sObject). Exactly one of them is populated at a time —
-    // whichever the last run produced.
     let records: Array<Record<string, unknown>> = [];
     let groups: SoslGroup[] = [];
     let lastEnvelope: QueryEnvelope<Record<string, unknown>> | null = null;
     let pagesLoaded = 0;
-    // Tracks an in-flight "Export all" so a new run/loadMore/error can supersede
-    // it: the running export compares against this and stays silent once null'd.
     let exportController: AbortController | null = null;
 
-    // ---- Bulk delete (C-P4-2) --------------------------------------------
-    //
-    // One delete at a time, and always stoppable. `deleteInFlight` covers the
-    // whole operation including the dialog (so a second group's Delete button
-    // cannot start a parallel run over the same status line); `deleteController`
-    // is the live run's abort handle, checked by runBulkDelete between waves and
-    // tripped by the Cancel button, by closing the view, and by a fresh query.
+    // GUARD(test: extension/test/soql-runner-bulk-delete.test.ts::refuses to start a second group’s delete while one is running): two deletes could run at once
     let deleteInFlight = false;
     let deleteController: AbortController | null = null;
     /**
@@ -1703,14 +1497,6 @@ export function createSoqlRunnerFeature(options: SoqlRunnerOptions = {}): SoqlRu
       deleteStop = reason;
       deleteController.abort();
     }
-    //
-    // Every gate lives in features/soql-bulk-delete.ts; this half is only the
-    // wiring — a backup that reuses recordsToCsv + lib/download.ts, a confirm
-    // that is ui/confirm-dialog.ts's typed gate, one DELETE per row through the
-    // worker proxy, and a report built by ui/panels.ts. There is deliberately
-    // no `api.apiRequest('DELETE', …)` anywhere else in this file: the only
-    // caller is the `deleteRecord` dep below, and `runBulkDelete` is the only
-    // thing that calls that.
 
     function clearDeleteReport(): void {
       while (deleteReport.firstChild) deleteReport.removeChild(deleteReport.firstChild);
@@ -1719,10 +1505,6 @@ export function createSoqlRunnerFeature(options: SoqlRunnerOptions = {}): SoqlRu
 
     function showDeleteReport(text: string): void {
       clearDeleteReport();
-      // C-FIX-4's shared renderer, not a hand-rolled console block: it carries
-      // role="alert" so the report is announced, and it puts every line of a
-      // multi-line message in its own node — which is exactly the shape of a
-      // per-row failure report (a summary line, then one line per failed Id).
       deleteReport.appendChild(renderSfError(text, { doc }));
       deleteReport.style.display = 'block';
     }
@@ -1751,11 +1533,7 @@ export function createSoqlRunnerFeature(options: SoqlRunnerOptions = {}): SoqlRu
       const n = planned.plan.ids.length;
       setLabel(btn, `Delete ${n} row${n === 1 ? '' : 's'}`);
       btn.setAttribute('aria-label', `Delete ${describePlan(planned.plan)}`);
-      // The wording the B2 copy sweep settled on, and the one spot it missed:
-      // the extension can see that a CSV was generated and handed to the
-      // browser, and nothing after that. "Downloads" claimed the part it
-      // cannot observe, on the one control whose whole safety story is the
-      // backup. The dialog, features.mdx and privacy.mdx all say this already.
+      // GUARD(test: extension/test/soql-runner-bulk-delete.test.ts::the toolbar tooltip claims only what the extension can observe): the message would claim that the backup reached the disk
       btn.title =
         `Generates a backup CSV of the ${n} row${n === 1 ? '' : 's'} and hands it to your ` +
         `browser — SFDT cannot confirm it reached your disk — then asks you to type ` +
@@ -1774,26 +1552,19 @@ export function createSoqlRunnerFeature(options: SoqlRunnerOptions = {}): SoqlRu
         return;
       }
       if (outcome.status === 'backup-failed') {
-        // The one failure worth a panel even though nothing happened: the user
-        // asked for a destructive thing and has to know it did NOT run.
+        // GUARD(test: extension/test/soql-runner-bulk-delete.test.ts::blocks the delete when the download silently no-ops): the user would not learn that nothing was deleted
         showDeleteReport(`${outcome.message}\nNo records were deleted.`);
         showToast('Backup failed — nothing was deleted.', { doc, kind: 'error' });
         status.textContent = prevStatus;
         return;
       }
       if (outcome.status === 'not-confirmed') {
-        // Cancelled at the dialog. Silent by design — the user just said no.
         status.textContent = prevStatus;
         return;
       }
       const failed = outcome.failures.length;
       if (stop === 'superseded') {
-        // The table this outcome belongs to has already been replaced. Writing
-        // `Deleted 25 of 60 · re-run the query to refresh the table` above a
-        // fresh result set describes rows that are no longer on screen and
-        // gives advice the user has just taken, and the report panel beside new
-        // rows reads as if THOSE failed — which is why `execute()` clears it.
-        // A toast is the one channel that is not anchored to the table.
+        // GUARD(test: extension/test/soql-runner-bulk-delete.test.ts::a new query stops the delete, and says so somewhere that is not the table): an old delete report would describe rows no longer shown
         showToast(
           `Delete stopped by the new query — ${outcome.deleted} of ${outcome.total} ` +
             `${outcome.sobject} record(s) had already been deleted` +
@@ -1805,13 +1576,7 @@ export function createSoqlRunnerFeature(options: SoqlRunnerOptions = {}): SoqlRu
         status.textContent =
           `Deleted ${outcome.deleted} of ${outcome.total} · re-run the query to refresh the table`;
         if (outcome.canceled) {
-          // A cancel is not a success, whatever the failure count says. The
-          // numbers in the old toast were honest and the table was
-          // authoritative, but a green tick is the wrong affect after someone
-          // stops a destructive operation — and with no failures the report was
-          // never shown at all, which left `formatBulkDeleteReport`'s
-          // "Canceled before the remaining rows were attempted." unreachable in
-          // the common case. Both halves are the same bug.
+          // GUARD(test: extension/test/soql-runner-bulk-delete.test.ts::warns rather than congratulating, and shows the report it used to hide): a stopped delete would look like a success
           showDeleteReport(report);
           showToast(
             `Stopped after ${outcome.deleted} of ${outcome.total} ${outcome.sobject} record(s)` +
@@ -1832,8 +1597,7 @@ export function createSoqlRunnerFeature(options: SoqlRunnerOptions = {}): SoqlRu
         featureId: SOQL_BULK_DELETE_ID,
         action: outcome.canceled ? 'Bulk delete (stopped)' : 'Bulk delete',
         resource: `${outcome.sobject} × ${outcome.total}`,
-        // `ActivityStatus` has two values, and a run the user stopped part-way
-        // is not the one that means "did what you asked".
+        // GUARD(test: extension/test/soql-runner-bulk-delete.test.ts::does not record the cancelled run as a success): a stopped delete would be logged as done
         status: failed > 0 || outcome.canceled ? 'failed' : 'success',
       });
     }
@@ -1845,16 +1609,8 @@ export function createSoqlRunnerFeature(options: SoqlRunnerOptions = {}): SoqlRu
       pruneDeleted: (ids: ReadonlySet<string>) => void,
       sobject?: string,
     ): Promise<void> {
-      // Re-entrancy guard, and the reason the trigger is NOT disabled here.
-      // It also serialises the SOSL groups: each object group has its own
-      // Delete button over the same `status` line and the same report panel, so
-      // two running at once would interleave progress and leave whichever
-      // finished last owning a report about the other one's rows.
       if (deleteInFlight) return;
       const rows = getRecords();
-      // Preview first so an ineligible set never opens a dialog at all. The
-      // authoritative check is still inside runBulkDelete — this one only
-      // decides whether it is worth starting.
       const preview = planBulkDelete(rows, { sobject });
       if (!preview.ok) {
         showToast(REJECTION_MESSAGES[preview.reason], { doc, kind: 'warning' });
@@ -1865,38 +1621,21 @@ export function createSoqlRunnerFeature(options: SoqlRunnerOptions = {}): SoqlRu
       clearDeleteReport();
       clearError();
       const prevStatus = status.textContent;
-      // Snapshot the transport at click time: a delete has to go to the same
-      // API the rows came from, and the toggle stays live while the dialog is up.
+      // GUARD(test: extension/test/soql-runner-guards.test.ts::deletes through the transport that was active when Delete was clicked): a delete could go to another API than the rows
       const transport = effectiveMode();
       const controller = new AbortController();
       deleteController = controller;
-      // The filename the backup actually went out under, captured from the
-      // backup gate so the confirm dialog can name it. Empty until gate 2 has
-      // run, which is exactly the ordering the dialog copy depends on.
       let backupName = '';
       try {
         const outcome = await runBulkDelete(rows, {
           sobject,
           signal: controller.signal,
-          // GATE: the backup. Only `true` proceeds. downloadDeleteBackup throws
-          // — which runBulkDelete turns into 'backup-failed', deleting nothing —
-          // when the CSV does not contain every Id in the plan, when the browser
-          // will not mint a blob URL for it, or when the handoff did not happen.
-          // It cannot prove the file reached disk; see its doc comment and the
-          // dialog copy below, which are deliberately worded to match.
           backup: (plan) => {
             backupName = downloadDeleteBackup(doc, plan);
             return true;
           },
-          // GATE: the typed confirm. ui/confirm-dialog.ts owns the focus trap,
-          // Esc-cancels-never-confirms, focus restore, and the typed gate that
-          // keeps the Confirm button disabled until the phrase matches exactly.
-          //
-          // The copy states only what the extension can actually observe, and
-          // names the file so the user — the only party who CAN check whether it
-          // reached disk — is able to. It also says what the backup contains,
-          // because a CSV of the columns you happened to SELECT restores those
-          // columns and no others.
+          // GUARD(test: extension/test/soql-runner-bulk-delete.test.ts::is a labelled modal dialog with the phrase spelled out): one click would delete without the typed phrase
+          // GUARD(test: extension/test/soql-runner-bulk-delete.test.ts::claims only what it can observe — generated and handed over, not saved to disk): the user would not learn what the backup holds
           confirm: (plan, phrase) =>
             confirmDialog({
               doc,
@@ -1912,15 +1651,7 @@ export function createSoqlRunnerFeature(options: SoqlRunnerOptions = {}): SoqlRu
               confirmLabel: `Delete ${describePlan(plan)}`,
               requireTyped: phrase,
             }),
-          // Both gates are behind us; the destructive phase starts now.
-          //
-          // This is where the trigger goes disabled, NOT at click time. A
-          // disabled element cannot receive focus, so disabling it before the
-          // dialog opens makes the dialog's focus-restore land on <body> and
-          // strands the keyboard user (ui/confirm-dialog.ts documents the
-          // contract; test/confirm-dialog.test.ts pins it). Re-entrancy in the
-          // meantime is covered by `deleteInFlight` above, and in any case the
-          // modal's own scrim and focus trap make the trigger unreachable.
+          // GUARD(test: extension/test/soql-runner-bulk-delete.test.ts::returns focus to the Delete button when the dialog is cancelled): focus would go to the page body after the dialog
           onConfirmed: () => {
             btn.disabled = true;
             cancelDeleteBtn.style.display = 'inline-block';
@@ -1931,11 +1662,7 @@ export function createSoqlRunnerFeature(options: SoqlRunnerOptions = {}): SoqlRu
               buildDeleteEndpoint(api.apiVersion, plan.sobject, id, transport),
             ),
           onProgress: ({ deleted, failed, total }) => {
-            // Once the run has been stopped the status line is no longer ours
-            // to write: a new query has already replaced the table and put its
-            // own count there, and a `Deleting… 25 of 60` landing on top of it
-            // describes rows that are no longer on screen. reportDeleteOutcome
-            // owns what the user is told from here.
+            // GUARD(test: extension/test/soql-runner-bulk-delete.test.ts::a new query stops the delete, and says so somewhere that is not the table): late delete progress would overwrite a new result
             if (deleteStop !== null) return;
             status.textContent = `Deleting… ${deleted + failed} of ${total}${
               failed > 0 ? ` · ${failed} failed` : ''
@@ -1945,16 +1672,9 @@ export function createSoqlRunnerFeature(options: SoqlRunnerOptions = {}): SoqlRu
         const stop = deleteStop;
         reportDeleteOutcome(outcome, prevStatus, stop);
         if (outcome.status === 'done' && outcome.deletedIds.length > 0 && stop !== 'superseded') {
-          // Drop exactly the rows the org confirmed gone and re-render. Leaving
-          // them on screen is not cosmetic: the Delete button would recount
-          // them and re-issue DELETEs against Ids that no longer exist. Rows
-          // that FAILED — including the timed-out ones, whose outcome is
-          // unknown — deliberately stay, because they are what you re-check.
+          // GUARD(test: extension/test/soql-runner-bulk-delete.test.ts::hands focus to Run when the completed delete takes the trigger off screen): the next delete would count rows that are already gone
           pruneDeleted(new Set(outcome.deletedIds));
-          // The trigger may have been re-rendered away (all rows gone, or the
-          // SOSL group's toolbar rebuilt). Focus was correctly restored to it
-          // when the dialog closed, so if it is no longer reachable, hand the
-          // keyboard user the view's primary control rather than <body>.
+          // GUARD(test: extension/test/soql-runner-bulk-delete.test.ts::hands focus to Run when the completed delete takes the trigger off screen): focus would be lost when the button disappears
           if (!btn.isConnected || btn.style.display === 'none') runBtn.focus();
         }
       } finally {
@@ -2031,9 +1751,7 @@ export function createSoqlRunnerFeature(options: SoqlRunnerOptions = {}): SoqlRu
       const copyExcel = mk('Copy for Excel', `Copy ${of}rows for Excel`, 'table', () =>
         copyText(recordsToTsv(getRecords()), 'for Excel'));
 
-      // Built ONLY when the feature is enabled. Not built-then-hidden: a hidden
-      // button is one `style.display` away from being clickable, and this one
-      // deletes data. Off ⇒ the control does not exist in the DOM.
+      // GUARD(test: extension/test/soql-runner-bulk-delete.test.ts::does not build the control at all for a user who has not opted in): a hidden delete button could still be clicked
       let deleteRows: HTMLButtonElement | null = null;
       if (bulkDeleteEnabled) {
         const btn: HTMLButtonElement = button({
@@ -2109,8 +1827,6 @@ export function createSoqlRunnerFeature(options: SoqlRunnerOptions = {}): SoqlRu
     footer.appendChild(copyJsonBtn);
     footer.appendChild(copyExcelBtn);
     footer.appendChild(langGraphBtn);
-    // Last of the row-scoped actions, after every read-only one — the
-    // destructive control should never be the button next to your thumb.
     if (deleteRowsBtn) {
       footer.appendChild(deleteRowsBtn);
       footer.appendChild(cancelDeleteBtn);
@@ -2145,18 +1861,13 @@ export function createSoqlRunnerFeature(options: SoqlRunnerOptions = {}): SoqlRu
         view = null;
         activeTextarea = null;
         unsubscribeDescribe();
-        // Closing the runner is the other way to stop a delete: the progress
-        // line and the failure report both live in a view that no longer
-        // exists, so continuing would destroy rows with nowhere to report it.
+        // GUARD(test: extension/test/soql-runner-bulk-delete.test.ts::stops a running delete when the runner is closed): rows would be deleted with nowhere to report it
         stopBulkDelete('closed');
-        // Drops the generator panel's document-level Escape listener. Without
-        // this it outlives the view and swallows the next surface's Escape.
+        // GUARD(test: extension/test/soql-runner-guards.test.ts::releases the Escape listener when the runner closes): the next view would not receive Escape
         closeNlPanel();
       },
     });
 
-    // Cancel any in-flight export and reset its UI. Idempotent; the running
-    // handler's owns()-guard skips its own cleanup once superseded here.
     function abortExport(): void {
       if (!exportController) return;
       exportController.abort();
@@ -2165,21 +1876,15 @@ export function createSoqlRunnerFeature(options: SoqlRunnerOptions = {}): SoqlRu
       cancelExportBtn.style.display = 'none';
     }
 
-    // Run and Explain share `records`/`lastEnvelope`/`status` and toggle the same
-    // panels, so only one may be in flight at a time. Guard both entry points —
-    // including the Ctrl+Enter path, which bypasses the disabled button — and
-    // disable both buttons for visual feedback.
+    // GUARD(test: extension/test/soql-runner-guards.test.ts::ignores Ctrl+Enter while a query is running): Ctrl+Enter would start a second run
     let busy = false;
     function setBusy(next: boolean): void {
       busy = next;
       runBtn.disabled = next;
-      // Explain stays disabled in SOSL mode regardless of the busy flag —
-      // there is no query plan for a FIND query.
+      // GUARD(test: extension/test/soql-runner-guards.test.ts::keeps Explain disabled after a SOSL run): Explain would be offered for a search
       explainBtn.disabled = next || lang === 'sosl';
     }
 
-    // Hide every footer action that belongs to a result set (the shared
-    // toolbar's four, plus the pagination/export-all/LangGraph extras).
     function hideResultActions(): void {
       for (const btn of [
         loadMoreBtn,
@@ -2196,9 +1901,7 @@ export function createSoqlRunnerFeature(options: SoqlRunnerOptions = {}): SoqlRu
       }
     }
 
-    // `unknown`, not `string`: a failure from the API client carries the
-    // org's text and our appended guidance separately on `.userFacing`, and
-    // `err.message` at the call site flattens the two back together.
+    // GUARD(test: extension/test/soql-runner-guards.test.ts::shows the org text and our advice as separate lines when a query fails): the org text and our advice would become one line
     function showError(message: unknown): void {
       abortExport();
       setSfError(errorPanel, message, { doc });
@@ -2213,10 +1916,6 @@ export function createSoqlRunnerFeature(options: SoqlRunnerOptions = {}): SoqlRu
       errorPanel.style.display = 'none';
     }
 
-    // Record-Id row menu. Rebuilt on ui/menu.ts: the previous version rendered
-    // <div> rows (no keyboard path), used emoji labels, and registered a
-    // document click listener on every open that was only removed on
-    // outside-click — so choosing an item leaked it, once per Id ever clicked.
     function showCellMenu(element: HTMLElement, id: string) {
       const items: MenuAction[] = [
         {
@@ -2240,9 +1939,7 @@ export function createSoqlRunnerFeature(options: SoqlRunnerOptions = {}): SoqlRu
         },
       ];
 
-      // Only offered when the host wired the Inspect Record tool in — the
-      // Workspace does; a bare feature instance (tests, an unwired surface)
-      // simply doesn't show a row that would do nothing.
+      // GUARD(test: extension/test/soql-runner.test.ts::decorates cell text matching ID and shows options menu): the menu would offer a row that does nothing
       if (options.inspectRecord) {
         items.push({
           label: 'View all fields',
@@ -2270,22 +1967,15 @@ export function createSoqlRunnerFeature(options: SoqlRunnerOptions = {}): SoqlRu
       return empty;
     }
 
-    // Build the result table for a record set. Shared by the flat SOQL view and
-    // each SOSL object group so the two never drift (record-Id cells, the
-    // 200-char cell clamp, and the sticky header behave identically).
     function buildRecordsTable(rows: ReadonlyArray<Record<string, unknown>>): HTMLTableElement {
       const cols = columnsFromRecords(rows);
       const table = doc.createElement('table');
-      // .sfdt-table supplies the header band, row rules and hover; only the
-      // sticky header (specific to this scrolling result pane) is added here.
       table.className = 'sfdt-table';
       const thead = doc.createElement('thead');
       const headRow = doc.createElement('tr');
       for (const c of cols) {
         const th = doc.createElement('th');
         th.textContent = c;
-        // Sticky is the one thing the shared table does not own — it only
-        // makes sense inside a scrolling results pane.
         th.style.cssText = 'position: sticky; top: 0; z-index: 1;';
         headRow.appendChild(th);
       }
@@ -2298,9 +1988,6 @@ export function createSoqlRunnerFeature(options: SoqlRunnerOptions = {}): SoqlRu
           const td = doc.createElement('td');
           const raw = formatCell(r[c]);
           if (isRecordId(raw)) {
-            // A <button>, not an <a href="#">: it opens a menu rather than
-            // navigating, and the fake href made it a keyboard trap that looked
-            // like a link and went nowhere.
             const link = doc.createElement('button');
             link.type = 'button';
             link.textContent = raw.length > 200 ? raw.slice(0, 200) + '…' : raw;
@@ -2323,7 +2010,6 @@ export function createSoqlRunnerFeature(options: SoqlRunnerOptions = {}): SoqlRu
       return table;
     }
 
-    // Flat SOQL result set.
     function renderResults(): void {
       explainPanel.style.display = 'none';
       while (resultsWrap.firstChild) resultsWrap.removeChild(resultsWrap.firstChild);
@@ -2341,19 +2027,14 @@ export function createSoqlRunnerFeature(options: SoqlRunnerOptions = {}): SoqlRu
       copyJsonBtn.style.display = 'inline-block';
       copyExcelBtn.style.display = 'inline-block';
       langGraphBtn.style.display = 'inline-block';
-      // Only offered when these rows actually carry Ids (AC-1). Re-evaluated on
-      // every render, so a Load-more that adds rows re-counts the preview and a
-      // query without Id takes the button away again.
+      // GUARD(test: extension/test/soql-runner-bulk-delete.test.ts::offers it, labelled with the row count, once the user opts in): Delete would be offered for rows without Ids
       paintDeleteButton(deleteRowsBtn, records);
       const canPaginate =
         !!lastEnvelope && lastEnvelope.done === false && !!lastEnvelope.nextRecordsUrl;
       loadMoreBtn.style.display = canPaginate && pagesLoaded < PAGE_CAP ? 'inline-block' : 'none';
     }
 
-    // SOSL result set: one section per returned sObject, each with its own copy
-    // of the shared result toolbar scoped to that group's rows. The footer
-    // actions stay hidden — they act on the flat SOQL set, and SOSL has no
-    // queryMore to paginate or export-all.
+    // GUARD(test: extension/test/soql-runner-guards.test.ts::hides the SOQL footer actions when search groups render): the footer would act on an empty result set
     function renderGroupedResults(): void {
       explainPanel.style.display = 'none';
       hideResultActions();
@@ -2379,25 +2060,18 @@ export function createSoqlRunnerFeature(options: SoqlRunnerOptions = {}): SoqlRu
         spacer.style.cssText = 'flex: 1;';
         head.appendChild(spacer);
         const groupActions = createResultActions({
-          // The sObject name is org-supplied and reaches a download filename
-          // here — real API names are already [A-Za-z0-9_], so this only ever
-          // bites on a malformed describe, but the filename is not the place to
-          // find that out.
+          // GUARD(test: extension/test/soql-runner-guards.test.ts::cleans the object name before it becomes a search export filename): a bad object name would reach a file name
           filePrefix: `sosl-${group.sobject.replace(/[^A-Za-z0-9_]+/g, '_')}`,
           getRecords: () => group.records,
           scope: group.sobject,
-          // SOSL rows have their `attributes` envelope stripped by
-          // groupSearchRecords, so the group's own heading is the only place
-          // the object name survives. Without this the delete plan would refuse
-          // the rows as 'unknown-object' rather than guess.
+          // GUARD(test: extension/test/soql-runner-bulk-delete.test.ts::deletes only that group’s rows, against that group’s object): the delete plan would refuse every search row
           sobject: group.sobject,
           pruneDeleted: (ids) => {
             group.records = group.records.filter((row) => {
               const id = rowRecordId(row);
               return id === null || !ids.has(id);
             });
-            // Drop a group with nothing left rather than render an object
-            // heading over an empty table.
+            // GUARD(test: extension/test/soql-runner-bulk-delete.test.ts::drops the emptied group from the view and leaves the other one alone): an empty group would stay after a delete
             groups = groups.filter((g) => g.records.length > 0);
             renderGroupedResults();
           },
@@ -2445,10 +2119,7 @@ export function createSoqlRunnerFeature(options: SoqlRunnerOptions = {}): SoqlRu
         item.appendChild(text);
         item.addEventListener('click', () => {
           editor.setValue(entry.q);
-          // Language first (it decides whether the transport control is even
-          // available), then the recorded transport for a SOQL entry. A SOSL
-          // entry leaves the user's SOQL transport choice untouched — it ran on
-          // REST because SOSL always does, not because they chose REST.
+          // GUARD(test: extension/test/soql-runner.test.ts::restores a Tooling SOQL entry from SOSL mode, and a SOSL entry leaves the): a stored query would open in the wrong mode
           setLang(entryMode, { explicit: true });
           if (entryMode === 'soql') setMode(entry.api);
           if (historyMenu) historyMenu.style.display = 'none';
@@ -2503,7 +2174,6 @@ export function createSoqlRunnerFeature(options: SoqlRunnerOptions = {}): SoqlRu
         
         item.appendChild(contentWrap);
 
-        // Was a bare '×' with no accessible name — button() will not build one.
         const deleteBtn = button({
           iconName: 'trash',
           ariaLabel: `Delete bookmark ${entry.name}`,
@@ -2539,15 +2209,12 @@ export function createSoqlRunnerFeature(options: SoqlRunnerOptions = {}): SoqlRu
         showError('Enter a SOQL query to run.');
         return;
       }
-      abortExport(); // a fresh run supersedes any in-flight export
-      // …and so does it supersede an in-flight delete: the new result set will
-      // replace the rows the delete is working through, and a progress line for
-      // rows that are no longer on screen is worse than no progress line.
+      // GUARD(test: extension/test/soql-runner-guards.test.ts::a new run stops an export that is still fetching): an old export would finish over a new run
+      abortExport();
+      // GUARD(test: extension/test/soql-runner-bulk-delete.test.ts::a new query stops the delete, and says so somewhere that is not the table): a delete would continue for rows no longer shown
       stopBulkDelete('superseded');
       clearError();
-      // The previous delete's report describes rows that are about to be
-      // replaced; leaving it up next to a fresh result set reads as if the new
-      // rows failed.
+      // GUARD(test: extension/test/soql-runner-bulk-delete.test.ts::clears a previous delete report when a new query runs): an old delete report would sit beside new rows
       clearDeleteReport();
       setBusy(true);
       status.textContent = 'Running…';
@@ -2603,8 +2270,7 @@ export function createSoqlRunnerFeature(options: SoqlRunnerOptions = {}): SoqlRu
 
     function renderPlan(plans: QueryPlan[]): void {
       while (explainPanel.firstChild) explainPanel.removeChild(explainPanel.firstChild);
-      // Hide the results-table + its footer actions: they're bound to the stale
-      // result set and would flip the view back to the (now-hidden) table.
+      // GUARD(test: extension/test/soql-runner-guards.test.ts::a query plan hides the old table and its Delete button): the footer would switch back to the old table
       resultsWrap.style.display = 'none';
       loadMoreBtn.style.display = 'none';
       copyCsvBtn.style.display = 'none';
@@ -2614,8 +2280,7 @@ export function createSoqlRunnerFeature(options: SoqlRunnerOptions = {}): SoqlRu
       copyJsonBtn.style.display = 'none';
       copyExcelBtn.style.display = 'none';
       langGraphBtn.style.display = 'none';
-      // Same reason as the rest: a Delete bound to a result set that is no
-      // longer on screen is the worst possible stale button.
+      // GUARD(test: extension/test/soql-runner-guards.test.ts::a query plan hides the old table and its Delete button): Delete would act on rows no longer shown
       if (deleteRowsBtn) deleteRowsBtn.style.display = 'none';
       if (plans.length === 0) {
         const empty = doc.createElement('div');
@@ -2683,7 +2348,8 @@ export function createSoqlRunnerFeature(options: SoqlRunnerOptions = {}): SoqlRu
         showError('Enter a SOQL query to explain.');
         return;
       }
-      abortExport(); // Explain supersedes any in-flight export (shares status/panels)
+      // GUARD(test: extension/test/soql-runner.test.ts::Explain aborts an in-flight export, hides Cancel, and the late export result): an old export would write over the query plan
+      abortExport();
       clearError();
       setBusy(true);
       status.textContent = 'Explaining…';
@@ -2702,7 +2368,8 @@ export function createSoqlRunnerFeature(options: SoqlRunnerOptions = {}): SoqlRu
 
     async function loadMore(): Promise<void> {
       if (!lastEnvelope?.nextRecordsUrl || lastEnvelope.done) return;
-      abortExport(); // loading a page supersedes any in-flight export
+      // GUARD(test: extension/test/soql-runner-guards.test.ts::loading another page stops an export that is still fetching): an old export would write over the new page
+      abortExport();
       if (pagesLoaded >= PAGE_CAP) {
         showToast(`Stopped at ${PAGE_CAP} pages — narrow your query for more.`, {
           doc,
@@ -2731,12 +2398,8 @@ export function createSoqlRunnerFeature(options: SoqlRunnerOptions = {}): SoqlRu
       }
     }
 
-    // --- AUTOCOMPLETE STATE & ENGINE ---
     let autocompleteState = '';
     async function runAutocomplete(ctrlSpace = false) {
-      // The suggestion engine parses SELECT/FROM/WHERE — SOSL has none of that
-      // grammar, so the box is hidden (setLang) and the engine stays idle
-      // rather than emitting SOQL suggestions for a FIND query.
       if (lang === 'sosl') {
         autocompleteState = '';
         return;
@@ -2903,9 +2566,6 @@ export function createSoqlRunnerFeature(options: SoqlRunnerOptions = {}): SoqlRu
       let contextSobjectDescribes = [sobjectDesc.data!];
       const contextPath = query.substring(0, contextEnd).match(/[a-zA-Z0-9_.]*$/)?.[0] ?? '';
       const sobjectStatuses = new Map<string, string>();
-      // Why the last relationship-target describe failed, so the autocomplete
-      // can say more than "failed" when a lookup's target object is unreadable
-      // (the usual cause: the user has no access to the referenced object).
       let describeError = '';
 
       if (contextPath) {
@@ -3145,8 +2805,7 @@ export function createSoqlRunnerFeature(options: SoqlRunnerOptions = {}): SoqlRu
         if (allMatching.length > 0) {
           textarea.focus();
           textarea.setRangeText(allMatching.join(', ') + (isAfterFrom ? ' ' : ''), replaceStart - contextPath.length, selEnd, 'end');
-          // setRangeText mutates the value without firing 'input', so the
-          // highlight and gutter have to be told.
+          // GUARD(test: extension/test/soql-runner-guards.test.ts::repaints the highlight after Ctrl+Space inserts every field): the highlight would show the old query
           editor.refresh();
         }
         void runAutocomplete();
@@ -3209,11 +2868,6 @@ export function createSoqlRunnerFeature(options: SoqlRunnerOptions = {}): SoqlRu
       });
     }
 
-    // Suggestion chips carry no type LABEL — the glyph is the only thing that
-    // separates an object from a field from a picklist value in a dense row —
-    // so unlike the Inspect Record type column this map earns its keep. It
-    // returns an icon NAME (lib/icons.ts), not an emoji: an emoji renders at the
-    // platform font's mercy and was the loudest "this is old" tell in the UI.
     function getIconForSuggestion(type: string, dataType: string | undefined): string {
       if (type === 'object') return 'metadata';
       if (type === 'relationshipName') return 'link';
@@ -3264,9 +2918,6 @@ export function createSoqlRunnerFeature(options: SoqlRunnerOptions = {}): SoqlRu
       }
 
       for (const item of data.results) {
-        // Hover/leave used to be two JS listeners repainting three inline
-        // properties per chip; '.sfdt-btn:hover' does it for free, and a chip
-        // row can be hundreds of elements.
         const btn = button({
           label: item.value,
           iconName: getIconForSuggestion(item.autocompleteType, item.dataType),
@@ -3320,16 +2971,13 @@ export function createSoqlRunnerFeature(options: SoqlRunnerOptions = {}): SoqlRu
       if (item.value.startsWith('FIELDS') && !textarea.value.toLowerCase().includes('limit')) {
         textarea.value += ' LIMIT 200';
       }
-      // Both branches above mutate the value without an 'input' event.
+      // GUARD(test: extension/test/soql-runner-guards.test.ts::repaints the highlight after a suggestion is picked): the highlight would show the old query
       editor.refresh();
 
       void runAutocomplete();
     }
 
     function updateResultsWrap() {
-      // One class toggle rather than four style writes per branch — the two
-      // layouts now sit next to each other in the sheet instead of being
-      // reconstructable only by reading both halves of this if.
       autocompleteResults.classList.toggle('sfdt-chiprow-wrap', expandAutocomplete);
       if (expandAutocomplete) {
         setLabel(toggleWrapBtn, 'Collapse');
@@ -3344,8 +2992,6 @@ export function createSoqlRunnerFeature(options: SoqlRunnerOptions = {}): SoqlRu
     explainBtn.addEventListener('click', () => void explain());
     loadMoreBtn.addEventListener('click', () => void loadMore());
     
-    // Wire up autocomplete events (and keep the language toggle in step with
-    // whatever the user has typed).
     textarea.addEventListener('input', () => {
       syncLangFromText();
       void runAutocomplete();
@@ -3370,20 +3016,14 @@ export function createSoqlRunnerFeature(options: SoqlRunnerOptions = {}): SoqlRu
       }
     });
 
-    // Copy CSV / Export CSV / Copy JSON / Copy for Excel are wired by
-    // createResultActions() above — the same code path the per-object SOSL
-    // toolbars use.
-
     cancelExportBtn.addEventListener('click', () => exportController?.abort());
     exportAllBtn.addEventListener('click', async () => {
       const soql = textarea.value.trim();
       if (!soql) return;
-      abortExport(); // never run two exports at once
+      abortExport();
       const controller = new AbortController();
       exportController = controller;
-      // Whether this handler is still the active export — false once a new
-      // run/loadMore/error (or a subsequent export) has superseded it. Guards
-      // every status/UI write so a stale export can't stomp a newer run.
+      // GUARD(test: extension/test/soql-runner.test.ts::Explain aborts an in-flight export, hides Cancel, and the late export result): an old export would write over a newer run
       const owns = (): boolean => exportController === controller;
       exportAllBtn.disabled = true;
       cancelExportBtn.style.display = 'inline-block';
@@ -3391,9 +3031,8 @@ export function createSoqlRunnerFeature(options: SoqlRunnerOptions = {}): SoqlRu
       status.textContent = 'Exporting all… fetching page 1';
       try {
         const first = await runQuery(api, soql, effectiveMode());
-        // The worker-proxied page-1 fetch can't be aborted mid-flight; guarantee
-        // the data-correctness half — a Cancel during page 1 yields NO download.
-        if (!owns()) return; // superseded by a new run/loadMore/explain — stay silent
+        // GUARD(test: extension/test/soql-runner-guards.test.ts::a superseded export stays silent when its first page arrives late): an old export would report over a newer run
+        if (!owns()) return;
         if (controller.signal.aborted) {
           showToast('Export canceled', { doc, kind: 'warning' });
           status.textContent = prevStatus;
@@ -3407,7 +3046,8 @@ export function createSoqlRunnerFeature(options: SoqlRunnerOptions = {}): SoqlRu
             }
           },
         });
-        if (!owns()) return; // superseded — stay silent, superseder owns the UI
+        // GUARD(test: extension/test/soql-runner.test.ts::Explain aborts an in-flight export, hides Cancel, and the late export result): an old export would report over a newer run
+        if (!owns()) return;
         if (result.canceled) {
           showToast('Export canceled', { doc, kind: 'warning' });
           status.textContent = prevStatus;
@@ -3441,15 +3081,6 @@ export function createSoqlRunnerFeature(options: SoqlRunnerOptions = {}): SoqlRu
       await copyToClipboard(code, { doc, win: win, label: 'LangGraph node copied to clipboard' });
     });
 
-    // Esc is the modal shell's (presentAsModal), which only closes the overlay
-    // on top. This used to be a doc-level handler here, registered before the
-    // inspector's — so Escape from an Inspect Record opened over the runner
-    // closed the RUNNER, discarding the query, and left the inspector standing.
-    // In the Workspace this deliberately does nothing: a tab is closed by its ×,
-    // never by a stray keystroke.
-
-    // A Saved SOQL panel selection pre-fills the editor (and the API mode +
-    // query language, so a staged SOSL bookmark opens in SOSL mode).
     const pending = await takePendingQuery();
     if (pending) {
       editor.setValue(pending.q);
@@ -3457,8 +3088,6 @@ export function createSoqlRunnerFeature(options: SoqlRunnerOptions = {}): SoqlRu
       lang = entryLang(pending);
     }
 
-    // Expose the live textarea so insertFieldIntoDraft() targets it, and drain
-    // any field fragment stashed while the runner was closed.
     activeTextarea = textarea;
     if (pendingFieldFragment) {
       editor.setValue(insertFieldIntoQuery(textarea.value, pendingFieldFragment));
@@ -3466,8 +3095,6 @@ export function createSoqlRunnerFeature(options: SoqlRunnerOptions = {}): SoqlRu
     }
 
     textarea.focus();
-    // setLang paints the transport toggle too (and marks it unavailable when
-    // the staged entry is SOSL), so this one call establishes both controls.
     setLang(lang);
   }
 

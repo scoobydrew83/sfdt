@@ -32,10 +32,6 @@ interface SoapHistoryEntry {
   ts: number;
 }
 
-// One shared capped ring (lib/history.ts) instead of a private read/write/push/
-// clear quartet. It also routes through lib/storage.ts, so recording a request
-// in a tab whose extension was updated underneath it fails quietly rather than
-// throwing onto the page.
 const history = createHistory<SoapHistoryEntry>(HISTORY_STORAGE_KEY, {
   cap: HISTORY_CAP,
   sameAs: (a, b) => a.wsdl === b.wsdl && a.operation === b.operation && a.payload === b.payload,
@@ -46,8 +42,6 @@ export const writeSoapHistory = (entries: SoapHistoryEntry[]): Promise<void> => 
 export const pushSoapHistory = (entry: SoapHistoryEntry): Promise<void> => history.push(entry);
 export const clearSoapHistory = (): Promise<void> => history.clear();
 
-// Built when a template is shown, so it carries the session's API version.
-// SOAP request bodies take the bare numeric version (e.g. "68.0"), not "v68.0".
 const templates = (): Record<string, Record<string, string>> => ({
   Partner: {
     getUserInfo: '{}',
@@ -107,15 +101,12 @@ export function createSoapExploreFeature(options: {
 
     const body = doc.createElement('div');
     body.className = 'sfdt-view-body';
-    // '.sfdt-spinner' from the sheet — this had its own copy of the ring AND its
-    // own @keyframes, like metadata-retrieve did.
     const spinner = doc.createElement('div');
     spinner.className = 'sfdt-spinner';
     spinner.setAttribute('role', 'status');
     spinner.setAttribute('aria-label', 'Working');
     spinner.style.display = 'none';
 
-    // The config row IS this view's toolbar.
     const configRow = toolbar(doc);
     configRow.appendChild(spinner);
 
@@ -165,7 +156,6 @@ export function createSoapExploreFeature(options: {
         opt.textContent = op;
         opSelect.appendChild(opt);
       });
-      // Add "Custom" option
       const customOpt = doc.createElement('option');
       customOpt.value = 'custom';
       customOpt.textContent = 'Custom Operation...';
@@ -222,10 +212,6 @@ export function createSoapExploreFeature(options: {
     footer.appendChild(copyBtn);
 
     if (historyEnabled) {
-      // ui/menu.ts owns the dropdown now. The hand-rolled version added a
-      // document click listener per open and only removed it via a teardown that
-      // had to remember to — attachDismiss() removes both listeners on every
-      // exit path, which is the bug it was written for.
       const historyBtn = button({ label: 'History', iconName: 'history', small: true, doc });
       historyBtn.setAttribute('aria-haspopup', 'menu');
       historyBtn.addEventListener('click', () => {
@@ -283,9 +269,7 @@ export function createSoapExploreFeature(options: {
       },
     });
 
-    // `unknown`, not `string` — see the note on the SOQL runner's showError.
-    // `guidance` is OUR line, rendered as its own node below whatever the error
-    // itself said, so a caller never has to compose the two into one string.
+    // GUARD(test: extension/test/sf-error-panel-contract.test.ts::nothing hands the renderer an already-stringified error): the org text and our advice would become one line
     function showError(message: unknown, guidance?: string): void {
       setSfError(errorPanel, message, { doc, guidance });
       errorPanel.style.display = 'block';
@@ -323,10 +307,7 @@ export function createSoapExploreFeature(options: {
       const t0 = Date.now();
 
       try {
-        // `mutating` is deliberately left undeclared here: the operation is
-        // whatever the user typed, so this call site genuinely cannot know
-        // whether it writes. It therefore takes apiSoap's safe default
-        // (mutating), and a timeout over-warns rather than under-warns.
+        // GUARD(test: extension/test/soap-explore.test.ts::submits requests via apiSoap): a timeout would not warn that data may be saved
         const res = await api.apiSoap(wsdl, operation, parsedPayload);
         const elapsed = Date.now() - t0;
         statusPanel.textContent = `⏱ ${elapsed} ms · OK`;

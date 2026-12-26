@@ -4,7 +4,7 @@ import ora from 'ora';
 import chalk from 'chalk';
 import { describeFinding } from '@sfdt/flow-core';
 import { loadConfig } from '../lib/config.js';
-import { runMonitor, runBackup, CHECK_IDS, MONITOR_DEFAULTS } from '../lib/monitor-runner.js';
+import { runMonitor, runBackup, CHECK_IDS, MONITOR_DEFAULTS, loadRecordCountsBaseline } from '../lib/monitor-runner.js';
 import { resolveExitCode } from '../lib/exit-codes.js';
 import { dispatchSnapshot } from '../lib/notifier.js';
 import { runCiInit } from './ci.js';
@@ -30,6 +30,10 @@ export function buildMonitorParams(config) {
     'org-info': { trialWarnDays: m.orgInfoTrialWarnDays ?? MONITOR_DEFAULTS.orgInfoTrialWarnDays },
     'deploy-history': { lookback: m.deployHistoryLookback ?? MONITOR_DEFAULTS.deployHistoryLookback },
     'deprecated-api': { lookbackDays: m.deprecatedApiLookbackDays ?? MONITOR_DEFAULTS.deprecatedApiLookbackDays },
+    'record-counts': {
+      warnPercent: m.recordGrowthWarnPercent ?? MONITOR_DEFAULTS.recordGrowthWarnPercent,
+      minRecords: m.recordGrowthMinRecords ?? MONITOR_DEFAULTS.recordGrowthMinRecords,
+    },
   };
 }
 
@@ -47,15 +51,16 @@ async function executeMonitor(checks, options, { backup = false } = {}) {
     const spinner = jsonMode ? null : ora(`Monitoring ${orgAlias}…`).start();
     let snapshot;
     try {
-      const [snap, orgId] = await Promise.all([
-        runMonitor(orgAlias, config, {
-          checks,
-          backup: backup || !!options.backup,
-          params: buildMonitorParams(config),
-        }),
-        getOrgId(orgAlias),
-      ]);
-      // The org ID lets the bridge / Chrome refuse to merge two orgs' snapshots.
+      // GUARD(test: test/commands/monitor.test.js::G12: passes the previous snapshot's record counts for the same org to the): record growth must not compare two orgs
+      const orgId = await getOrgId(orgAlias);
+      const params = buildMonitorParams(config);
+      const previous = await loadRecordCountsBaseline(outPath, { org: orgAlias, orgId });
+      if (previous) params['record-counts'].previous = previous;
+      const snap = await runMonitor(orgAlias, config, {
+        checks,
+        backup: backup || !!options.backup,
+        params,
+      });
       snapshot = orgId ? { ...snap, orgId } : snap;
       spinner?.succeed(`Monitoring complete (${orgAlias})`);
     } catch (err) {
@@ -63,10 +68,7 @@ async function executeMonitor(checks, options, { backup = false } = {}) {
       throw err;
     }
 
-    // Always persist the snapshot — the GUI (/api/monitor) and bridge org-health
-    // handler read this file, so --json runs (CI/automation) must update it too.
-    // A write failure must not fail the run or emit a second JSON envelope to
-    // stdout — warn on stderr and carry on.
+    // GUARD(test: test/commands/monitor.test.js::warns on stderr but does not fail the run when the snapshot write fails): snapshot write failure must not fail the run
     try {
       await fs.ensureDir(logDir);
       await fs.writeJson(outPath, snapshot, { spaces: 2 });
@@ -74,7 +76,6 @@ async function executeMonitor(checks, options, { backup = false } = {}) {
       process.stderr.write(`Warning: could not write snapshot to ${outPath}: ${writeErr.message}\n`);
     }
 
-    // History: timestamped snapshot archive + compact run-index row (best-effort).
     try {
       const s = snapshot?.summary ?? {};
       await archiveSnapshot(logDir, 'monitor-results', snapshot);
@@ -86,7 +87,7 @@ async function executeMonitor(checks, options, { backup = false } = {}) {
         summary: { ok: s.ok ?? 0, warn: s.warn ?? 0, fail: s.fail ?? 0, error: s.error ?? 0, total: s.total ?? (snapshot?.checks?.length ?? 0) },
       });
     } catch {
-      // History is best-effort.
+      // GUARD(test: test/commands/monitor.test.js::warns on stderr but does not fail the run when the snapshot write fails): history failure must not fail the run
     }
 
     if (options.notify) {
@@ -105,8 +106,7 @@ async function executeMonitor(checks, options, { backup = false } = {}) {
       printReport(snapshot);
       console.log(chalk.dim(`\nSnapshot written to ${outPath}`));
     }
-    // Fail the exit code for outright failures AND errored checks (e.g. an
-    // unreachable org), so monitoring can't silently pass in CI.
+    // GUARD(test: test/commands/monitor.test.js::exits 1 when a check errored): errored checks must exit non-zero
     if (snapshot.summary.fail > 0 || snapshot.summary.error > 0) process.exitCode = 1;
   } catch (err) {
     if (jsonMode) {
@@ -134,17 +134,19 @@ async function executeBackup(options) {
           if (spinner) spinner.text = `Backing up ${orgAlias}… ${retrieved}/${total}`;
         },
       });
-      // Surface the backup's own error summary (auth/network/etc.) rather than a
-      // bare "Backup failed" — the error-status return path never reaches the
-      // outer catch, so this is the only place it's shown in non-JSON mode.
+      // GUARD(test: test/commands/monitor.test.js::shows why a backup failed): backup error summary shown nowhere else
       if (res.status === 'error') spinner?.fail(res.summary || 'Backup failed');
+      else if (res.status === 'warn') spinner?.warn(res.summary);
       else spinner?.succeed(res.summary);
     } catch (err) {
       spinner?.fail('Backup failed');
       throw err;
     }
-    if (jsonMode) emitJson(res);
-    if (res.status === 'error') process.exitCode = 1;
+    // GUARD(test: test/commands/monitor.test.js::sets exit code 1 and shows the summary when the backup returns an error status): envelope status must equal the exit code
+    const exitCode = res.status === 'error' ? 1 : 0;
+    if (jsonMode) emitJson(res, { exitCode });
+    else printFindings(res.findings ?? []);
+    if (exitCode !== 0) process.exitCode = exitCode;
   } catch (err) {
     if (jsonMode) {
       emitJsonError(err);
@@ -155,15 +157,19 @@ async function executeBackup(options) {
   }
 }
 
+function printFindings(findings) {
+  for (const f of findings.slice(0, 8)) {
+    console.log(chalk.dim(`        · ${describeFinding(f)}`));
+  }
+  if (findings.length > 8) console.log(chalk.dim(`        … +${findings.length - 8} more`));
+}
+
 function printReport(snapshot) {
   console.log('');
   for (const c of snapshot.checks) {
     const color = STATUS_COLOR[c.status] ?? chalk.white;
     console.log(`${color(c.status.toUpperCase().padEnd(5))} ${chalk.bold(c.title)} — ${c.summary}`);
-    for (const f of c.findings.slice(0, 8)) {
-      console.log(chalk.dim(`        · ${describeFinding(f)}`));
-    }
-    if (c.findings.length > 8) console.log(chalk.dim(`        … +${c.findings.length - 8} more`));
+    printFindings(c.findings);
   }
   const s = snapshot.summary;
   console.log('');
@@ -174,13 +180,13 @@ function printReport(snapshot) {
 export function registerMonitorCommand(program) {
   const monitor = program
     .command('monitor')
-    .description('Monitor org health — limits (incl. elastic async Apex), Apex failures, security score, org info & release version, deployment history, legacy API usage, paused flows, and metadata backup');
+    .description('Monitor org health — limits (incl. elastic async Apex), Apex failures, security score, org info & release version, deployment history, legacy API usage, paused flows, Apex compile status, record growth, and metadata backup');
 
   monitor
     .command('all', { isDefault: true })
     .description('Run every monitoring check (add --backup to include a metadata backup)')
     .option('--org <alias>', 'Org alias (defaults to config.defaultOrg)')
-    .option('--backup', 'Also run a full metadata backup')
+    .option('--backup', 'Also back up the metadata the org lists (see "monitor backup")')
     .option('--json', 'Emit structured JSON to stdout')
     .option('--notify', 'Send the snapshot to configured notification channels')
     .action((options) => executeMonitor(CHECK_IDS, options));
@@ -196,13 +202,11 @@ export function registerMonitorCommand(program) {
 
   monitor
     .command('backup')
-    .description('Retrieve a full metadata backup into the configured backup directory')
+    .description('Back up the metadata the org lists into the configured backup directory; the result says what is missing or partial')
     .option('--org <alias>', 'Org alias (defaults to config.defaultOrg)')
     .option('--json', 'Emit structured JSON to stdout')
     .action((options) => executeBackup(options));
 
-  // Convenience alias for generating a scheduled-monitoring CI workflow. Thin
-  // delegate to `sfdt ci init --type monitor`.
   monitor
     .command('schedule')
     .description('Generate a scheduled org-monitoring CI workflow (alias for "ci init --type monitor")')
@@ -211,7 +215,7 @@ export function registerMonitorCommand(program) {
     .option('--runner <name>', 'CLI runner: npx | docker (gitlab/bitbucket) | action (github)')
     .option('--cron <expr>', 'Cron schedule', '0 6 * * *')
     .option('--org <alias>', 'Target org alias (defaults to config.defaultOrg)')
-    .option('--node <version>', 'Node.js version for the CI runner (@sfdt/cli requires >= 22.15)', '22')
+    .option('--node <version>', 'Node.js version for the CI runner (@sfdt/cli requires >= 22.19)', '22')
     .option('--out <path>', 'Output file path (defaults to the provider convention)')
     .option('--print', 'Print to stdout instead of writing a file')
     .option('--force', 'Overwrite an existing file')

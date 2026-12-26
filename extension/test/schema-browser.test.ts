@@ -63,8 +63,6 @@ function makeApi(fixtures: Fixtures): SalesforceApiClient {
   } as unknown as SalesforceApiClient;
 }
 
-// `writeText` takes its argument so a test can assert on what was COPIED, not
-// merely that copying happened — which is the whole point for the export menu.
 function fakeWin(
   href = SETUP_URL,
   writeText: (text: string) => Promise<void> = vi.fn(async () => {}),
@@ -99,7 +97,6 @@ describe('schema-browser — object list windowing (AC-1)', () => {
     await tick();
 
     const options = document.querySelectorAll('[role="option"]');
-    // Windowed: far fewer than 900 rows built up front.
     expect(options.length).toBeLessThanOrEqual(50);
     expect(options.length).toBeGreaterThan(0);
   });
@@ -112,7 +109,6 @@ describe('schema-browser — object list windowing (AC-1)', () => {
 
     const filter = document.getElementById('sfdt-schema-object-filter') as HTMLInputElement;
     expect(filter).toBeTruthy();
-    // 'obj123' matches only Obj123__c (the label "Object 123" has a space).
     filter.value = 'obj123';
     filter.dispatchEvent(new Event('input'));
 
@@ -178,7 +174,6 @@ describe('schema-browser — field table (AC-2)', () => {
 
     const bodyText = document.body.textContent ?? '';
     expect(bodyText).toContain('BillingAddress');
-    // The compound parent lists its component fields inline.
     expect(bodyText).toContain('Components: BillingStreet');
   });
 
@@ -196,7 +191,6 @@ describe('schema-browser — field table (AC-2)', () => {
 
     toggle.click();
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
-    // The values are now visible next to the toggle.
     const values = toggle.nextElementSibling as HTMLElement;
     expect(values.style.display).toBe('block');
     expect(values.textContent).toContain('Tech');
@@ -215,16 +209,13 @@ describe('schema-browser — field table (AC-2)', () => {
     toggle.click();
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
 
-    // Another tool describes a DIFFERENT object through the same shared cache,
-    // firing the cache's subscribe while Account is still shown. The detail pane
-    // must NOT be torn down (which would collapse the open picklist).
     getDescribeCache(api).getSObject('rest', 'Contact');
     await tick();
 
     const toggleAfter = Array.from(document.querySelectorAll('button')).find((b) =>
       b.textContent?.startsWith('Picklist'),
     ) as HTMLButtonElement;
-    expect(toggleAfter).toBe(toggle); // same node — the pane was not rebuilt
+    expect(toggleAfter).toBe(toggle);
     expect(toggleAfter.getAttribute('aria-expanded')).toBe('true');
   });
 
@@ -238,8 +229,6 @@ describe('schema-browser — field table (AC-2)', () => {
     const link = Array.from(document.querySelectorAll('a')).find((a) => a.textContent === 'Contact');
     expect(link).toBeTruthy();
 
-    // Activating the reference link jumps the tool to the target object in place
-    // (the link handler calls openFor(target) → selectObject).
     link!.click();
     await tick();
     expect(document.querySelector('h2')?.textContent).toBe('Contact');
@@ -318,7 +307,6 @@ describe('schema-browser — a11y (P0-8)', () => {
     const feature = createSchemaBrowserFeature({ win: fakeWin(), api });
     await feature.onActivate!();
     await tick();
-    // Overlay is mounted.
     expect(document.querySelector('.sfdt-view-overlay')).toBeTruthy();
 
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
@@ -382,10 +370,8 @@ describe('schema-browser — SOQL insert + export selection (P2-1 PR-3)', () => 
       document.querySelectorAll('input[type="checkbox"]'),
     ) as HTMLInputElement[];
     expect(boxes).toHaveLength(3);
-    // Default: all selected.
     expect(boxes.every((b) => b.checked)).toBe(true);
 
-    // Unselect "Industry" (aria-label carries the field name).
     const industry = boxes.find((b) =>
       b.getAttribute('aria-label')?.includes('Industry'),
     ) as HTMLInputElement;
@@ -408,7 +394,6 @@ describe('schema-browser — SOQL insert + export selection (P2-1 PR-3)', () => 
     let boxes = Array.from(document.querySelectorAll('input[type="checkbox"]')) as HTMLInputElement[];
     expect(boxes.some((b) => b.checked)).toBe(false);
 
-    // Exporting with nothing selected warns and does not call the hook.
     byText('Export selected for prompt')!.click();
     expect(exportForPrompt).not.toHaveBeenCalled();
 
@@ -500,8 +485,6 @@ describe('schema-browser — field table columns and rail', () => {
   });
 
   it('marks Req/Unq/Ext with a labelled glyph, and leaves a false flag empty', async () => {
-    // The glyph is aria-hidden, so the meaning has to ride on hidden text —
-    // otherwise a screen reader gets an empty cell either way.
     const feature = createSchemaBrowserFeature({ win: fakeWin(), api: makeRichApi() });
     await feature.openFor('Account');
     await tick();
@@ -517,7 +500,6 @@ describe('schema-browser — field table columns and rail', () => {
     const flags = Array.from(numberRow.querySelectorAll('.sfdt-sr')).map((s) => s.textContent);
     expect(flags).toEqual(['Unique', 'External Id']);
 
-    // ParentId has none of the three — three empty cells, no stray glyphs.
     const parentRow = Array.from(document.querySelectorAll('tbody tr')).find((r) =>
       r.textContent?.includes('ParentId'),
     )!;
@@ -542,8 +524,6 @@ describe('schema-browser — field table columns and rail', () => {
   });
 
   it('states the custom-field ceiling is an assumption, not measured data', async () => {
-    // The mockup's "88th percentile" had nothing behind it. This replaces it
-    // with a real count against an edition constant — and says which constant.
     const feature = createSchemaBrowserFeature({ win: fakeWin(), api: makeRichApi() });
     await feature.openFor('Account');
     await tick();
@@ -572,8 +552,6 @@ describe('schema-browser — field table columns and rail', () => {
   });
 
   it('keeps the rest of the rail when the record count fails', async () => {
-    // The usual cause is no "View All Data", which the user cannot fix here —
-    // so it degrades one section rather than the view.
     const api = makeRichApi({
       apiGet: vi.fn(async (endpoint: string) => {
         if (endpoint.includes('/limits/recordCount')) throw new Error('INSUFFICIENT_ACCESS');
@@ -595,11 +573,7 @@ describe('schema-browser — field table columns and rail', () => {
     const feature = createSchemaBrowserFeature({ win: fakeWin(), api: makeRichApi() });
     await feature.openFor('Account');
     await tick();
-    // Scope by the node role, not by 'svg' — every rail section heading also
-    // renders an icon <svg>, so a bare selector picks one of those.
     const nodes = Array.from(document.querySelectorAll('.sfdt-split-end g[role="button"]'));
-    // Contact (child) + Account (root) + User (lookup target). The Account
-    // self-reference on ParentId is deliberately not a node.
     expect(nodes).toHaveLength(3);
 
     const userNode = nodes.find((g) => g.getAttribute('aria-label') === 'User')!;
@@ -632,7 +606,6 @@ describe('schema-browser — Generate SOQL', () => {
       | undefined;
 
   it('builds a query from the checked fields, in describe order', async () => {
-    // Describe order, not click order: the query should read like the table.
     const runQueryInRunner = vi.fn();
     const feature = createSchemaBrowserFeature({
       win: fakeWin(),
@@ -674,8 +647,6 @@ describe('schema-browser — Generate SOQL', () => {
   });
 
   it('offers selection when only the runner hook is wired, with no export button', async () => {
-    // Selection feeds BOTH features now, so it must not depend on the export
-    // hook the way it did when export was its only consumer.
     const feature = createSchemaBrowserFeature({
       win: fakeWin(),
       api: makeApi(SIMPLE),
@@ -724,8 +695,6 @@ describe('schema-browser — export menu and graph re-centring', () => {
     );
 
   it('offers formats instead of performing one unadvertised action', async () => {
-    // The button used to copy AI markdown silently. A noun that performs one
-    // hidden verb is the complaint this fixes.
     const feature = createSchemaBrowserFeature({
       win: fakeWin(),
       api: makeApi(TWO),
@@ -764,15 +733,11 @@ describe('schema-browser — export menu and graph re-centring', () => {
     const csv = writeText.mock.calls[0]![0];
     expect(csv).toContain('Label,API Name,Type');
     expect(csv).toContain('Account Name');
-    // The unselected field is gone; the header row is not mistaken for data.
     expect(csv).not.toContain('OwnerId');
     expect(csv.trim().split('\n')).toHaveLength(2);
   });
 
   it('re-centres the expanded graph on the clicked node', async () => {
-    // The regression: the modal rendered once from a captured viewmodel, so a
-    // node click updated the list BEHIND it while the graph kept showing the
-    // previous object — the picture and the thing it described diverged.
     const feature = createSchemaBrowserFeature({ win: fakeWin(), api: makeApi(TWO) });
     await feature.openFor('Account');
     await tick();
@@ -792,21 +757,16 @@ describe('schema-browser — export menu and graph re-centring', () => {
     await tick();
     await tick();
 
-    // The graph itself re-rooted — not just the browser underneath it.
     expect(modal.querySelector('h2')?.textContent).toBe('User relationships');
     const labels = Array.from(modal.querySelectorAll('g[role="button"]')).map((g) =>
       g.getAttribute('aria-label'),
     );
     expect(labels).toContain('User');
     expect(labels).toContain('Account');
-    // …and the browser behind it followed.
     expect(document.querySelector('h2')?.textContent).toBe('User');
   });
 
   it('shows a loading state while the clicked object is still being described', async () => {
-    // The object just clicked is normally NOT in the cache, so the view has to
-    // paint something and repaint when the fetch lands rather than render an
-    // empty box.
     const feature = createSchemaBrowserFeature({ win: fakeWin(), api: makeApi(TWO) });
     await feature.openFor('Account');
     await tick();

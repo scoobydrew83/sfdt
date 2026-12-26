@@ -76,7 +76,6 @@ describe('violations and the baseline', () => {
     };
     const { newViolations, matched } = diffAgainstBaseline(current, baseline);
     expect(matched).toBe(2);
-    // The second ApexDoc is new: the baseline counts occurrences, not just kinds.
     expect(newViolations.map((v) => `${v.rule}@${v.line}`)).toEqual(['ApexDoc@30', 'MissingFaultHandler@40']);
   });
 
@@ -111,13 +110,11 @@ describe('runQualityGate', () => {
       violations: [{ engine: 'pmd', rule: 'ApexCRUDViolation', severity: 2, file: CLS, line: 12, message: 'Validate CRUD permission before SOQL/DML operation or use user mode' }],
     });
     const { record, exitCode } = await runQualityGate(config, { base: 'origin/main', severityThreshold: 3 });
-    // New: ApexDoc x2 (severity 4, below the threshold) and MissingFaultHandler (severity 2).
     expect(record.codeAnalyzer.newViolations).toHaveLength(3);
     expect(record.codeAnalyzer.blocking).toBe(1);
     expect(record.codeAnalyzer.baselineMatched).toBe(1);
     expect(record.passed).toBe(false);
     expect(exitCode).toBe(1);
-    // Only the changed package files were scanned, from the whole workspace.
     const sf = execa.mock.calls.find(([c]) => c === 'sf')[1];
     expect(sf.slice(0, 4)).toEqual(['code-analyzer', 'run', '--workspace', '.']);
     expect(sf.filter((a, i) => sf[i - 1] === '--target')).toEqual([CLS, FLOW]);
@@ -152,7 +149,6 @@ describe('runQualityGate', () => {
     expect(record.baseline.updated).toBe(true);
     const saved = await fs.readJson(path.join(root, '.sfdt', 'quality-baseline.json'));
     expect(saved.violations).toHaveLength(4);
-    // The next run finds nothing new.
     const next = await runQualityGate(config, { base: 'origin/main' });
     expect(next.record.codeAnalyzer.newViolations).toHaveLength(0);
     expect(next.exitCode).toBe(0);

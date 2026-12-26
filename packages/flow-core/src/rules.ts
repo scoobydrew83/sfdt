@@ -1,10 +1,7 @@
 // Portions derived from SF Flow Utility Toolkit (c) 2026 Mark Jones,
 // MIT License. See THIRD_PARTY_NOTICES.md.
 
-// Produces raw Finding objects; scoring is downstream in scorer.ts.
-// Pure logic; no DOM, no API, no chrome.*.
-// Finding ids use a per-evaluation monotonic counter (not Math.random) so
-// evaluate() output is deterministic and snapshottable.
+// GUARD(test: packages/flow-core/test/rules.test.ts::finding IDs are deterministic per evaluate): random ids would change the output of every run
 
 import type {
   Category,
@@ -16,6 +13,35 @@ import type {
 } from './types.js';
 import type { Dependency, NormalizedFlow, NormalizedNode, NormalizedResource } from './normalize.js';
 import { expectedGaApiVersion } from './org-release.js';
+import {
+  checkLoopsMissingNextValue,
+  checkTriggerSyncCallouts,
+  checkTriggerWaitEvents,
+  checkUnreachableElements,
+  checkUnusedResources,
+} from './rules-parity.js';
+
+/**
+ * sfdt rule id -> the Salesforce Code Analyzer Flow engine rule that checks
+ * the same thing (`sf code-analyzer rules --rule-selector flow`). Rule ids
+ * missing here have no counterpart there (naming, API version, URLs, data
+ * operation count, dependency inventory, trigger timing).
+ */
+export const CODE_ANALYZER_FLOW_RULES: Readonly<Record<string, string>> = Object.freeze({
+  FLOW_DESC_MISSING: 'MissingDescription',
+  ELEMENT_DESC_MISSING: 'MissingDescription',
+  RESOURCE_DESC_MISSING: 'MissingDescription',
+  FAULT_PATH_MISSING: 'MissingFaultHandler',
+  DML_INSIDE_LOOP: 'DbInLoop',
+  QUERIES_INSIDE_LOOP: 'DbInLoop',
+  HARD_CODED_ID: 'HardcodedId',
+  BROAD_ENTRY_CRITERIA: 'TriggerEntryCriteria',
+  UNUSED_RESOURCE: 'UnusedResource',
+  UNREACHABLE_ELEMENT: 'UnreachableElement',
+  LOOP_MISSING_NEXT_VALUE: 'MissingNextValueConnector',
+  TRIGGER_SYNC_CALLOUT: 'TriggerCallout',
+  TRIGGER_WAIT_EVENT: 'TriggerWaitEvent',
+});
 
 export interface RulesConfig {
   namingConventions?: {
@@ -46,6 +72,7 @@ function makeFindingFactory() {
   let counter = 0;
   return function finding(draft: FindingDraft): Finding {
     counter += 1;
+    const codeAnalyzerRule = CODE_ANALYZER_FLOW_RULES[draft.ruleId];
     return {
       id: `${draft.ruleId}-${counter}`,
       ruleId: draft.ruleId,
@@ -58,12 +85,10 @@ function makeFindingFactory() {
       ...(draft.recommendation !== undefined ? { recommendation: draft.recommendation } : {}),
       ...(draft.location !== undefined ? { location: draft.location } : {}),
       ...(draft.metadata !== undefined ? { metadata: draft.metadata } : {}),
+      ...(codeAnalyzerRule !== undefined ? { codeAnalyzerRule } : {}),
     };
   };
 }
-
-// ---------------------------------------------------------------------------
-// Individual rule checks. Each returns 0..N findings.
 
 function checkFlowDescription(flow: NormalizedFlow, finding: ReturnType<typeof makeFindingFactory>): Finding[] {
   if (flow.metadata.description) return [];
@@ -401,10 +426,6 @@ function checkOutdatedApiVersion(
   ];
 }
 
-// Hard-coded ID and URL detection. Walks the metadata blobs hanging off each
-// node / resource and inspects only certain "literal" keys to avoid false
-// positives from internal references.
-
 const INSPECTABLE_LITERAL_KEYS = new Set(['stringValue', 'formulaExpression', 'expression', 'text', 'fieldText']);
 
 const ID_REGEX = /\b([a-zA-Z0-9]{15}|[a-zA-Z0-9]{18})\b/g;
@@ -564,9 +585,6 @@ function checkDependencyInventory(
   });
 }
 
-// ---------------------------------------------------------------------------
-// Public entrypoint.
-
 export function evaluate(flow: NormalizedFlow, config: RulesConfig = {}): Finding[] {
   const finding = makeFindingFactory();
   return [
@@ -586,5 +604,10 @@ export function evaluate(flow: NormalizedFlow, config: RulesConfig = {}): Findin
     ...checkHardCodedIds(flow, finding),
     ...checkHardCodedUrls(flow, finding),
     ...checkDependencyInventory(flow, finding),
+    ...checkUnusedResources(flow, finding),
+    ...checkUnreachableElements(flow, finding),
+    ...checkLoopsMissingNextValue(flow, finding),
+    ...checkTriggerSyncCallouts(flow, finding),
+    ...checkTriggerWaitEvents(flow, finding),
   ];
 }

@@ -1,7 +1,7 @@
 ---
 name: sf-flow-review
 license: Apache-2.0
-description: Reviews Salesforce Flow metadata for fault paths, bulk safety, hardcoded IDs, element naming, auto-layout, duplicate automation, and Flow-vs-Apex fit. Use when reviewing, writing, or debugging a .flow-meta.xml file, or when the user asks about flows, record-triggered automation, migrating Process Builder or Workflow Rules, or "why is my flow failing". Not for Apex code review (sf-apex-review) or a whole-project automation inventory (sf-org-audit).
+description: Reviews Salesforce Flow metadata for fault paths, bulk safety, hardcoded IDs, element naming, auto-layout, duplicate automation, and Flow-vs-Apex fit. Use when reviewing, writing, or debugging a .flow-meta.xml file, or when the user asks about flows, record-triggered automation, migrating Process Builder or Workflow Rules, or "why is my flow failing". Not for Apex code review or a whole-project automation inventory (sf-org-audit).
 triggers:
   - flow review
   - review flow
@@ -103,11 +103,12 @@ If the project uses the sfdt CLI (`.sfdt/` directory present), it has native flo
 # Health analysis of every Flow with an active version (writes logs/flow-scan-latest.json)
 sfdt flow scan --org <alias> --json
 
-# Find record-triggered flows that collide on the same object + timing + event
+# Record-triggered flows on the same object + timing + event, in trigger order;
+# `flagged` groups have a flow without a trigger order of its own, or one that could not be read
 sfdt flow conflicts --org <alias> --json
 ```
 
-Alternatively, Salesforce Code Analyzer v5 scans Flows through its Flow Scanner engine (see `sf-pmd-scan` for setup):
+Alternatively, Salesforce Code Analyzer v5 scans Flows through its Flow Scanner engine (see `sf-pmd-scan` for setup). Salesforce's `dx-code-analyzer-run` skill drives the same scan where Salesforce's skills are installed; Salesforce ships no Flow review skill, so the checklist above is the review:
 ```bash
 # Install Code Analyzer plugin (once)
 sf plugins install code-analyzer@latest
@@ -152,4 +153,4 @@ Flows reviewed: 1
 Critical issues: 1 | High: 1 | Medium: 1
 ```
 
-**Next steps:** When a flow should move to Apex (complex logic, heavy volume), hand the design to `sf-apex-review`. When the flow is ready to ship, use `sf-deploy`. Skip if the user only wanted the review.
+**Next steps:** When a flow should move to Apex (complex logic, heavy volume), hand the design to an Apex review (Salesforce's Apex skills where they are installed, or `sfdt review` in an sfdt project). When the flow is ready to ship, use `sf-deploy`. Skip if the user only wanted the review.

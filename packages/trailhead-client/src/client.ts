@@ -98,7 +98,6 @@ interface RuntimeGlobals {
   setTimeout(handler: () => void, timeout: number): unknown;
   clearTimeout(handle: unknown): void;
   AbortController?: new () => { readonly signal: unknown; abort(): void };
-  // Optional: a runtime without AbortController may equally lack console.
   console?: { warn?: (message: string) => void };
 }
 const runtime = globalThis as unknown as RuntimeGlobals;
@@ -291,7 +290,6 @@ export class TrailheadClient {
       try {
         response = await this.#send(body);
       } catch (cause) {
-        // Transport failures are retryable; the last one surfaces as-is.
         if (attempt < this.#maxRetries) {
           await this.#sleep(this.#backoffMs(attempt, null));
           continue;
@@ -309,10 +307,7 @@ export class TrailheadClient {
           if (response.status === 429) {
             lastRateLimit = new TrailheadRateLimitError(response.status, retryAfter);
           } else {
-            // Cleared, or a 429 on an early attempt masks whatever actually
-            // ended the loop: 429 then 503 threw a rate-limit error for a
-            // response that was not one, so a caller branching on the type (to
-            // honour retryAfterSeconds, say) got a wrong diagnosis.
+            // GUARD(test: packages/trailhead-client/test/client.test.ts::reports the status that actually ended the loop, not a stale 429): a stale 429 would hide the failure that ended the loop
             lastRateLimit = null;
           }
           if (attempt < this.#maxRetries) {
@@ -340,12 +335,7 @@ export class TrailheadClient {
       }
 
       if (isNotFound(payload.errors)) throw new TrailheadProfileNotFoundError(handle);
-      // `data: {}` counts as no data. Only checking null/undefined meant an
-      // unrecognised error alongside an empty object was dropped entirely, and
-      // normalize then threw TrailheadProfileNotFoundError — reporting a
-      // transient server error as "this handle does not exist", permanently.
-      // A *partial* response (some fields present) still normalizes on its
-      // merits, which is the documented behaviour below.
+      // GUARD(test: packages/trailhead-client/test/client.test.ts::surfaces a GraphQL error when data is an empty object): a server error would read as a missing profile
       const noData =
         payload.data === null ||
         payload.data === undefined ||
@@ -358,9 +348,6 @@ export class TrailheadClient {
           payload.errors
         );
       }
-      // A partial response (data + errors) is normalized on its merits;
-      // `normalize.ts` treats every field as optional, so a dropped field
-      // degrades to null instead of throwing.
       return (payload.data ?? null) as T;
     }
 
@@ -377,8 +364,7 @@ export class TrailheadClient {
         'user-agent': this.#userAgent,
       },
       body,
-      // Public, unauthenticated API: never let a runtime attach a cookie or
-      // any other ambient credential to these requests.
+      // GUARD(test: packages/trailhead-client/test/client.test.ts::sends no cookies and no credentials): no runtime may attach a cookie to these requests
       credentials: 'omit',
     };
     if (this.#cfCacheTtlSeconds !== undefined) {
@@ -388,12 +374,7 @@ export class TrailheadClient {
     const Abort = runtime.AbortController;
     if (!this.#timeoutMs) return this.#fetch(this.endpoint, init);
     if (!Abort) {
-      // A missing AbortController is not the same as `timeoutMs: 0`. Treating
-      // them alike meant a caller who configured a hang-guard silently did not
-      // have one, and a network stall on such a runtime hangs forever with
-      // nothing to explain why. Warn once rather than throw: the request itself
-      // is still valid, and refusing to work on an exotic runtime is a worse
-      // default than working without the guard and saying so. (sfdt-private#21)
+      // GUARD(test: packages/trailhead-client/test/client.test.ts::warns once when a timeout is set but the runtime cannot abort a request): a timeout that cannot work must not stay silent
       if (!this.#warnedNoAbort) {
         this.#warnedNoAbort = true;
         runtime.console?.warn?.(
@@ -435,8 +416,7 @@ export class TrailheadClient {
       if (waitMs > 0) await this.#sleep(waitMs);
       this.#lastRequestAt = this.#now().getTime();
     });
-    // Keep the chain alive even if a link rejects, so one failure does not
-    // wedge every later request behind it.
+    // GUARD(test: packages/trailhead-client/test/client.test.ts::one failed wait does not block every later request): one failure would block every later request
     this.#throttleChain = next.catch(() => undefined);
     return next;
   }

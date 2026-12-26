@@ -1,9 +1,3 @@
-// ui/apex-limit-tiles.ts renders the governor-limit strip shared by Execute
-// Anonymous and the Debug Logs viewer. The interesting logic is the SNAPSHOT
-// choice: a log carries one block per namespace plus a cumulative roll-up when
-// managed-package code ran, and leading with the cumulative one over-reports
-// what the user's own Apex consumed.
-
 import { describe, it, expect, beforeEach } from 'vitest';
 import type { NamespaceLimits } from '../lib/apex-log/types.js';
 import {
@@ -46,7 +40,6 @@ describe('pickLimitSnapshot()', () => {
   });
 
   it('skips a block with no parsed metrics', () => {
-    // A header-only block would otherwise win and render an empty panel.
     const picked = pickLimitSnapshot([snapshot('', false, {}), snapshot('ns', true, FULL)]);
     expect(picked?.namespace).toBe('ns');
   });
@@ -99,8 +92,6 @@ describe('createLimitTiles()', () => {
   });
 
   it('hides again when a run reports nothing usable', () => {
-    // Log capture can be off, and a snapshot can carry only metrics outside the
-    // four we tile. Either way an empty strip should not occupy the layout.
     const tiles = createLimitTiles();
     tiles.render(snapshot('', false, FULL));
     tiles.render(snapshot('', false, { queueableJobs: { used: 0, max: 50 } }));
@@ -111,8 +102,6 @@ describe('createLimitTiles()', () => {
   });
 
   it('REPLACES the previous run rather than appending to it', () => {
-    // Both consumers re-render into the same element — Execute Anonymous on
-    // every run, Debug Logs on every row selected.
     const tiles = createLimitTiles();
     tiles.render(snapshot('', false, FULL));
     tiles.render(snapshot('', false, FULL));

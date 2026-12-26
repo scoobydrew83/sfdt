@@ -1,3 +1,6 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
 import { Command } from 'commander';
 
@@ -20,6 +23,7 @@ vi.mock('../../src/lib/ai.js', () => ({
 vi.mock('../../src/lib/ai-context.js', () => ({
   gatherLatestTestResults: vi.fn(),
   frameProvidedContext: vi.fn(() => '\n[context]'),
+  resolveLogDir: vi.fn(() => '/project/logs'),
 }));
 
 vi.mock('inquirer', () => ({
@@ -41,7 +45,7 @@ import { loadConfig } from '../../src/lib/config.js';
 import { execa } from 'execa';
 import { runScript } from '../../src/lib/script-runner.js';
 import { isAiAvailable, runAiPrompt, providerSupportsAgenticTools } from '../../src/lib/ai.js';
-import { gatherLatestTestResults } from '../../src/lib/ai-context.js';
+import { gatherLatestTestResults, resolveLogDir } from '../../src/lib/ai-context.js';
 import inquirer from 'inquirer';
 import { print } from '../../src/lib/output.js';
 import { registerTestCommand } from '../../src/commands/test.js';
@@ -65,8 +69,8 @@ const ORIGINAL_NON_INTERACTIVE = process.env.SFDT_NON_INTERACTIVE;
 
 beforeEach(() => {
   vi.resetAllMocks();
+  resolveLogDir.mockReturnValue('/project/logs');
   process.exitCode = undefined;
-  // The AI-analysis offer is a prompt, so these runs stand at a terminal unless a test says not.
   process.stdin.isTTY = true;
   delete process.env.SFDT_NON_INTERACTIVE;
   loadConfig.mockResolvedValue({
@@ -91,18 +95,6 @@ describe('test command', () => {
     expect(print.success).toHaveBeenCalled();
   });
 
-  it('runs run-tests.sh with --legacy flag', async () => {
-    runScript.mockResolvedValue({ exitCode: 0 });
-
-    await createProgram().parseAsync(['node', 'sfdt', 'test', '--legacy']);
-
-    expect(runScript).toHaveBeenCalledWith(
-      'core/run-tests.sh',
-      expect.any(Object),
-      expect.any(Object),
-    );
-  });
-
   it('U076: --class-names runs only those classes and forces RunSpecifiedTests over the configured test level', async () => {
     loadConfig.mockResolvedValue({
       _projectRoot: '/project',
@@ -114,8 +106,6 @@ describe('test command', () => {
 
     await createProgram().parseAsync(['node', 'sfdt', 'test', '--class-names', ' A_Test, B_Test ,C_Test']);
 
-    // runScript lays this env over the config-derived one (SFDT_TEST_LEVEL=RunLocalTests here),
-    // so the runner's whole-org shortcut for RunLocalTests/RunAllTestsInOrg is skipped.
     expect(runScript).toHaveBeenCalledWith(
       'core/enhanced-test-runner.sh',
       expect.any(Object),
@@ -132,19 +122,6 @@ describe('test command', () => {
       'core/enhanced-test-runner.sh',
       expect.any(Object),
       expect.objectContaining({ env: {} }),
-    );
-  });
-
-  it('runs test-analyzer with --analyze flag', async () => {
-    runScript.mockResolvedValue({ exitCode: 0 });
-
-    await createProgram().parseAsync(['node', 'sfdt', 'test', '--analyze']);
-
-    expect(runScript).toHaveBeenCalledTimes(2);
-    expect(runScript).toHaveBeenCalledWith(
-      'quality/test-analyzer.sh',
-      expect.any(Object),
-      expect.any(Object),
     );
   });
 
@@ -189,16 +166,6 @@ describe('test command', () => {
     expect(process.exitCode).toBe(1);
   });
 
-  it('warns but continues when the analyzer fails with --analyze', async () => {
-    runScript.mockResolvedValueOnce({ exitCode: 0 }); // main run passes
-    runScript.mockRejectedValueOnce(new Error('analyzer blew up')); // analyzer fails
-
-    await createProgram().parseAsync(['node', 'sfdt', 'test', '--analyze']);
-
-    expect(print.warning).toHaveBeenCalledWith(expect.stringContaining('analyzer blew up'));
-    expect(process.exitCode).toBeUndefined();
-  });
-
   it('skips AI analysis entirely in --dry-run even if the dry-run "fails"', async () => {
     runScript.mockRejectedValueOnce(new Error('tests failed'));
     isAiAvailable.mockResolvedValue(true);
@@ -233,9 +200,8 @@ describe('test command', () => {
         [
           'logic', 'run', 'test', '--target-org', 'qa', '--wait', '30',
           '--test-level', 'RunSpecifiedTests', '--tests', 'FooTest,FlowTesting.MyFlow', '--code-coverage',
+          '--output-dir', expect.stringMatching(/logs.logic-results.[\dTZ-]+$/),
         ],
-        // Always stream + capture (execa multi-destination stdio): the capture
-        // feeds the zero-test guard and, on failure, the AI analysis.
         { stdout: ['inherit', 'pipe'], stderr: ['inherit', 'pipe'], all: true },
       );
       expect(print.success).toHaveBeenCalled();
@@ -251,6 +217,28 @@ describe('test command', () => {
       expect(print.error).toHaveBeenCalledWith(expect.stringContaining('NopeTest'));
       expect(print.success).not.toHaveBeenCalled();
       expect(process.exitCode).toBe(1);
+    });
+
+    it.each([
+      [0, 'Tests Ran        12', 1],
+      [12, 'Tests Ran        0', undefined],
+    ])('takes the number of tests from the result file (%s), and not from the printed text', async (testsRan, all, exitCode) => {
+      const logs = mkdtempSync(path.join(tmpdir(), 'sfdt-logic-'));
+      resolveLogDir.mockReturnValue(logs);
+      execa.mockImplementation(async (_cmd, args) => {
+        const dir = args[args.indexOf('--output-dir') + 1];
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(path.join(dir, 'test-result-707000000000001-codecoverage.json'), '[]');
+        writeFileSync(path.join(dir, 'test-result-707000000000001.json'), JSON.stringify({ summary: { testsRan }, tests: [] }));
+        return { exitCode: 0, all };
+      });
+      try {
+        await createProgram().parseAsync(['node', 'sfdt', 'test', '--logic']);
+        expect(process.exitCode).toBe(exitCode);
+        expect(print.success).toHaveBeenCalledTimes(testsRan ? 1 : 0);
+      } finally {
+        rmSync(logs, { recursive: true, force: true });
+      }
     });
 
     it('allows a zero-test run with --allow-zero-tests', async () => {
@@ -295,7 +283,6 @@ describe('test command', () => {
     });
 
     it('captures output and offers AI analysis on failure, injecting the captured run output', async () => {
-      // AI enabled (default config) → capture mode; agentic provider by default.
       execa.mockRejectedValue(Object.assign(new Error('failed'), { exitCode: 1, all: 'LOGIC RUN OUTPUT: 1 failure' }));
       isAiAvailable.mockResolvedValue(true);
       inquirer.prompt.mockResolvedValue({ analyzeFailure: true });
@@ -303,13 +290,11 @@ describe('test command', () => {
 
       await createProgram().parseAsync(['node', 'sfdt', 'test', '--logic']);
 
-      // stream + capture mode — the capture feeds the AI analysis
       expect(execa).toHaveBeenCalledWith(
         'sf',
         expect.any(Array),
         expect.objectContaining({ all: true }),
       );
-      // the captured run output is injected as context for every provider
       expect(gatherLatestTestResults).not.toHaveBeenCalled();
       expect(runAiPrompt).toHaveBeenCalledWith(
         expect.stringContaining('[context]'),
@@ -324,8 +309,6 @@ describe('test command', () => {
 
       await createProgram().parseAsync(['node', 'sfdt', 'test', '--logic']);
 
-      // capture is unconditional now (zero-test guard needs the output);
-      // 'inherit' in the stdio arrays keeps the live streaming behavior.
       expect(execa).toHaveBeenCalledWith(
         'sf',
         expect.any(Array),
@@ -381,8 +364,6 @@ describe('test command', () => {
   });
 });
 
-// command-flags.json is CAPTURED from the installed Salesforce CLI 2.161.16 (`sf commands --json`):
-// it has apex:run:test and apex:get:test, and no apex:test. See test/helpers/sf-flags.js.
 describe('AI failure analysis after an Apex test failure', () => {
   beforeEach(() => {
     runScript.mockRejectedValueOnce(new Error('tests failed'));

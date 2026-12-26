@@ -4,6 +4,8 @@ vi.mock('../../src/lib/git-utils.js', () => ({
   isSafeGitRef: vi.fn(() => true),
   resolveBaseRef: vi.fn(async (base) => base),
   diffNameStatus: vi.fn(),
+  listFilesAtRef: vi.fn(),
+  showFileAtRef: vi.fn(async () => null),
 }));
 
 vi.mock('fs-extra', () => ({
@@ -18,8 +20,8 @@ vi.mock('fs-extra', () => ({
 }));
 
 import fs from 'fs-extra';
-import { diffNameStatus, isSafeGitRef } from '../../src/lib/git-utils.js';
-import { sfArgvProblem } from '../helpers/sf-flags.js';
+import { diffNameStatus, isSafeGitRef, listFilesAtRef, showFileAtRef } from '../../src/lib/git-utils.js';
+import { sfArgvProblem, sfFixture } from '../helpers/sf-flags.js';
 import {
   computeDelta,
   parseNoOverwrite,
@@ -34,12 +36,19 @@ import {
   RELEVANT_TESTS_BETA_API,
 } from '../../src/lib/smart-deploy.js';
 import * as smartDeployModule from '../../src/lib/smart-deploy.js';
+import { refFilesOfDiff } from '../helpers/git-stub.js';
 
 const config = { defaultSourcePath: 'force-app/main/default', packageDirectories: [{ path: 'force-app/main/default' }] };
 
 beforeEach(() => {
   vi.resetAllMocks();
   isSafeGitRef.mockReturnValue(true);
+  listFilesAtRef.mockImplementation(async (ref) => {
+    const diff = await diffNameStatus.mock.results.at(-1)?.value;
+    const lists = refFilesOfDiff(diff?.stdout ?? '');
+    return ref === 'HEAD' ? lists.head : lists.base;
+  });
+  showFileAtRef.mockResolvedValue(null);
 });
 
 describe('computeDelta', () => {
@@ -136,7 +145,6 @@ describe('selectTestLevel', () => {
 
   it('U004: has no version-projected GA switch for RunRelevantTests', () => {
     expect(smartDeployModule.RELEVANT_TESTS_GA_API).toBeUndefined();
-    // A stale caller passing the old flag must not unlock production.
     const prod = selectTestLevel(
       { ApexClass: ['Foo'] },
       { isProd: true, useRelevantTests: true, relevantTestsGa: true },
@@ -364,7 +372,6 @@ describe('prepareSmartDeploy temp-dir cleanup', () => {
       stdout: 'A\tforce-app/main/default/classes/Foo.cls',
       stderr: '',
     });
-    // beforeEach's resetAllMocks clears the module-level fs defaults — re-set them.
     fs.mkdtemp.mockResolvedValue('/tmp/sfdt-smart-x');
     fs.pathExists.mockResolvedValue(false);
     fs.remove.mockResolvedValue(undefined);
@@ -392,10 +399,36 @@ describe('prepareSmartDeploy API version fallback', () => {
   });
 });
 
-// command-flags.json is CAPTURED from the installed Salesforce CLI 2.161.16 (`sf commands --json`):
-// `sf project deploy validate --test-level` accepts RunAllTestsInOrg, RunLocalTests,
-// RunSpecifiedTests and RunRelevantTests; `sf project deploy start` also accepts NoTestRun and has
-// --dry-run. See test/helpers/sf-flags.js.
+describe('prepareSmartDeploy unmapped changed files', () => {
+  const unmappedDiff = [
+    'A\tforce-app/main/default/classes/Foo.cls',
+    'A\tforce-app/main/default/brandNewThings/Thing.brandNewThing-meta.xml',
+  ].join('\n');
+
+  it('U007: fails, and writes no manifest, when a changed file maps to no metadata type', async () => {
+    diffNameStatus.mockResolvedValueOnce({ exitCode: 0, stdout: unmappedDiff, stderr: '' });
+    fs.mkdtemp.mockResolvedValue('/tmp/sfdt-smart-x');
+    fs.pathExists.mockResolvedValue(false);
+    fs.writeFile.mockResolvedValue(undefined);
+
+    const err = await prepareSmartDeploy({ base: 'main', projectRoot: '/p', config }).catch((e) => e);
+
+    expect(err).toBeInstanceOf(Error);
+    expect(err.code).toBe('UNMAPPED_FILES');
+    expect(err.files).toEqual(['force-app/main/default/brandNewThings/Thing.brandNewThing-meta.xml']);
+    expect(err.message).toContain('Thing.brandNewThing-meta.xml');
+    expect(fs.mkdtemp).not.toHaveBeenCalled();
+    expect(fs.writeFile).not.toHaveBeenCalled();
+  });
+
+  it('U007: computeDelta still reports the unmapped files to callers that only describe a diff', async () => {
+    diffNameStatus.mockResolvedValueOnce({ exitCode: 0, stdout: unmappedDiff, stderr: '' });
+    const delta = await computeDelta({ base: 'main', projectRoot: '/p', config });
+    expect(delta.additive).toEqual({ ApexClass: ['Foo'] });
+    expect(delta.unknown).toEqual(['force-app/main/default/brandNewThings/Thing.brandNewThing-meta.xml']);
+  });
+});
+
 describe('buildSmartDeployArgs', () => {
   const prep = (over = {}) => ({
     manifestPath: '/tmp/sfdt-smart-x/package.xml',

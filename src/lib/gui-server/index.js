@@ -50,26 +50,20 @@ import {
   searchSObjects, describeSObject, discoverRelationships,
   validateQuery, explainQuery, runQuery, runSearch, toCsv,
 } from '../soql-runner.js';
+import { fetchDeployResult } from '../deploy-advisories.js';
 import { resolveInProject, readFileContained, writeFileContained, isPathWithinRoot, isContainmentRefusal, PROJECT_PATH_CONFIG_KEYS } from '../safe-path.js';
 import { PRIVILEGE_CONFIG_KEYS } from '../config-trust.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-// Hoisted once — used to resolve installed package metadata (e.g. @sfdt/flow-core)
-// from the CLI's own module graph, regardless of how the CLI was installed.
 const moduleRequire = createRequire(import.meta.url);
 
-// index.js lives at src/lib/gui-server/ — three levels up reaches the package root
 const SCRIPTS_DIR = path.resolve(__dirname, '..', '..', '..', 'scripts');
 const TEMPLATE_PATH = path.resolve(__dirname, '..', '..', 'templates', 'sfdt.config.json');
 
-// gui/dist lives at <package-root>/gui/dist
 const GUI_DIST = path.resolve(__dirname, '..', '..', '..', 'gui', 'dist');
 
-// ─── Command runner config ────────────────────────────────────────────────────
-
-// Commands that get written as structured logs via log-writer
 const STRUCTURED_LOG_TYPES = new Set(['preflight', 'drift', 'test', 'quality']);
 
 const COMMANDS = {
@@ -99,8 +93,6 @@ const COMMANDS = {
   },
 };
 
-// ─── Server factory ───────────────────────────────────────────────────────────
-
 /**
  * Create and configure the Express app.
  *
@@ -116,29 +108,15 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
   const app = express();
   app.launchToken = launchToken;
 
-  // Defense-in-depth response headers. Set globally before any route handler
-  // runs so static assets and JSON responses both inherit them. The bind is
-  // localhost-only so the exposure is low, but these are zero-cost and stop
-  // browser-side MIME-sniffing/clickjacking edge cases dead.
+  // GUARD(test: test/lib/gui-server-routes.test.js::sets defence-in-depth response headers on every endpoint): without nosniff a browser may guess another content type
   app.use((_req, res, next) => {
     res.set('X-Content-Type-Options', 'nosniff');
-    // frame-ancestors instead of X-Frame-Options: the VS Code dashboard embeds
-    // this GUI in a webview iframe from a `vscode-webview://` origin, which is
-    // cross-origin to localhost — SAMEORIGIN blocked it (blank panel). Bind is
-    // localhost-only, so allowing self + the webview keeps clickjacking covered.
+    // GUARD(test: test/lib/gui-server-routes.test.js::sets defence-in-depth response headers on every endpoint): X-Frame-Options would leave the VS Code dashboard panel blank
     res.set('Content-Security-Policy', "frame-ancestors 'self' vscode-webview:");
     next();
   });
 
-  // Body parsers split by route prefix so legitimately large bridge payloads
-  // are not rejected by Express's 100 KB default. The bridge `quality`
-  // handler accepts JSON-stringified Flow.Metadata, which for a complex flow
-  // routinely runs 200–800 KB. Mounting a 6 MB parser on /api/bridge BEFORE
-  // the global 100 KB default keeps every other endpoint conservative —
-  // changelog/save and release-notes/save have their own 1 MB content caps
-  // applied AFTER parsing, so the 100 KB Express default would actually
-  // truncate legitimate writes there too. The MAX_FLOW_XML_BYTES check in
-  // bridge/routes.js (5 MB) is now reachable as intended.
+  // GUARD(test: test/lib/bridge-routes.test.js::accepts a legitimate 300 KB flowXml payload): the metadata of a complex flow is larger than the default body limit
   app.use('/api/bridge', express.json({ limit: '6mb' }));
   app.use(express.json({ limit: '2mb' }));
 
@@ -149,10 +127,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
   const apiLimiter = createRateLimiter(60, 60_000);
   const csrfLimiter = createRateLimiter(10, 60_000);
 
-  // Bridge routes are mounted BEFORE the default origin guard because they
-  // accept cross-origin requests from chrome-extension:// and *.salesforce.com.
-  // Each bridge route applies its own origin allowlist + bearer-token auth
-  // (see src/lib/bridge/middleware.js).
+  // GUARD(test: test/lib/bridge-routes.test.js::echoes CORS headers for an allowed salesforce origin): bridge requests come from other origins, which the guard refuses
   mountBridgeRoutes(app, {
     port,
     version,
@@ -166,17 +141,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
   const originGuard = createOriginGuard(port);
   app.use('/api/', originGuard);
 
-  // The `?csrf=` form exists because EventSource cannot set headers, and
-  // security.js's docstring scopes it to that. It was wired globally, so all
-  // ~55 GET routes accepted a token in the query string — and the route at
-  // /api/compare/stream documents the consequence itself: "any cross-origin
-  // page could trigger retrieves by loading the URL in an <img>". A subresource
-  // load sends no Origin, and the origin guard only rejects a *present* bad
-  // one, so once the token appears anywhere the design already treats as leaky
-  // (access log, HAR, support bundle) every GET route was drivable from any
-  // site. A header-only token forces a preflight, which sends Origin, which
-  // 403s. gui/src/api.js's csrfQuery() has exactly one caller — Compare.jsx —
-  // so this is the whole surface that needs the exception. (sfdt-private#21)
+  // GUARD(test: test/lib/gui-server-guards.test.js::takes a CSRF token from the query string on the compare stream only): an image tag on any site could trigger a GET route
   const QUERY_CSRF_ROUTES = new Set(['/compare/stream']);
   app.use('/api/', (req, res, next) => {
     if (req.path === '/health' || req.path === '/csrf-token' || req.path.startsWith('/bridge')) {
@@ -188,8 +153,6 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
     if (!check(req, res, csrfToken)) return;
     next();
   });
-
-  // ── API routes ──────────────────────────────────────────────────────────────
 
   app.get('/api/health', apiLimiter, (_req, res) => {
     res.json({ ok: true, timestamp: new Date().toISOString() });
@@ -222,47 +185,13 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
     }
   });
 
-  // Keys that must not be API-writable. Two categories:
-  //   - Shell-command keys whose values would execute as commands.
-  //   - `defaultOrg`: flows into `--target-org` for every sf invocation; the
-  //     dashboard's intended path is POST /api/session/org which validates the
-  //     alias against a strict regex. PATCH-ing it directly would let a write
-  //     coerce sf to point at an attacker-controlled org.
-  //
-  // Note: `deployment.preflight.*` is intentionally NOT blocked — those safety
-  // flags are editable from the Settings page, which renders an inline caution.
-  //
-  // The match check below is `key === prefix || key.startsWith(`${prefix}.`)`
-  // — exact match OR a dot-bounded prefix. That means:
-  //   - `defaultOrg` blocks the literal key (the schema's only legitimate
-  //     shape — defaultOrg is a string, not a nested object).
-  //   - `defaultOrgFoo` is NOT blocked (different key entirely; the dot
-  //     boundary prevents over-broad matching).
-  // Companion to `src/lib/config-trust.js`, which applies the same threat model
-  // one layer lower — at config *load* time, where the committed file crosses
-  // the trust boundary. This list stays because the two guard different things:
-  // that one refuses what a cloned repo supplies (overridable by the operator
-  // via SFDT_ALLOW_UNSAFE_CONFIG), this one refuses what the HTTP API may
-  // *write*, which nothing should override. `defaultOrg` is API-blocked here but
-  // deliberately not load-blocked there — every project legitimately sets it.
+  // GUARD(test: test/lib/gui-server-routes.test.js::returns 403 when key targets defaultOrg): an API write could point every sf call at another org
   const BLOCKED_CONFIG_KEY_PREFIXES = [
     'defaultOrg',
-    // `plugins` entries are dynamically import()ed at CLI startup, so allowing
-    // the API to set them would be an arbitrary-code-execution path.
-    'plugins',
-    // Privilege keys, *derived* from config-trust rather than restated here.
-    // They are inert today only because agent-loop.js reads SFDT_ALLOW_AI_WRITE
-    // and never the config — incidental, not enforced by this list. Deriving
-    // them means a future privilege key is blocked at this layer the moment it
-    // is added there, rather than depending on someone editing two files. Same
-    // reasoning as the path keys below.
+    // GUARD(test: test/lib/gui-server-guards.test.js::refuses to write a config key that grants a privilege): a new privilege key must be refused here without editing this file
     ...PRIVILEGE_CONFIG_KEYS,
   ];
-  // Path keys must resolve within projectRoot to prevent logDir/manifestDir
-  // redirection attacks. The key set and the containment rule both come from
-  // `safe-path.js` now: this route used to carry its own copy of both, which is
-  // how it ended up guarding five keys while config load guarded none of them
-  // (sfdt-private#14, M1). One set, two surfaces, no drift.
+  // GUARD(test: test/lib/gui-server-routes.test.js::rejects logDir set to an absolute path outside projectRoot): a path outside the project would redirect reads and writes
   const PATH_KEYS_WITHIN_ROOT = new Set(PROJECT_PATH_CONFIG_KEYS);
 
   app.patch('/api/config', apiLimiter, async (req, res) => {
@@ -288,7 +217,6 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
       setNestedValue(raw, key, coerced);
       await fs.writeJson(rawConfigPath, raw, { spaces: 2 });
       await logAuditEvent('config-update', { key, value: coerced }, { actor: 'GUI Operator', ip: req.ip });
-      // Refresh in-memory config so subsequent script runs use updated values
       const fresh = await loadConfig(config._projectRoot);
       Object.assign(config, fresh);
       res.json({ ok: true, key, value: coerced });
@@ -347,7 +275,6 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
 
       rawConfigPath = path.join(configDir, 'config.json');
 
-      // Reload in-memory config so all endpoints see the new values immediately
       const fresh = await loadConfig(projectRoot);
       Object.assign(config, fresh);
 
@@ -384,9 +311,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
     if (!org || typeof org !== 'string') return res.status(400).json({ error: 'org is required' });
     const safe = org.trim().slice(0, 80);
     if (!safe) return res.status(400).json({ error: 'org is required' });
-    // Match the bridge-contract ORG_ALIAS_RE and the /api/compare org checks:
-    // first char must be alphanumeric or '@' (no leading '-' so a flag-style
-    // value can't sneak into `sf --target-org`).
+    // GUARD(test: test/lib/gui-server-guards.test.js::refuses a session org that starts with a dash): an alias that starts with a dash would reach sf as an option
     if (!/^[A-Za-z0-9@][A-Za-z0-9_.\-@]*$/.test(safe)) {
       return res.status(400).json({ error: 'Invalid org alias' });
     }
@@ -450,7 +375,6 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
       raw.testConfig.testClasses = discovered;
       await fs.writeJson(configPath, raw, { spaces: 2 });
 
-      // Refresh in-memory config so subsequent requests see the change
       const fresh = await loadConfig(config._projectRoot);
       Object.assign(config, fresh);
 
@@ -508,9 +432,6 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
     }
   });
 
-  // Org diagnose/audit and monitoring snapshots are plain JSON written by the
-  // `sfdt audit` / `sfdt monitor` commands; serve them read-only for the
-  // Audit and Monitor dashboard pages.
   const readSnapshotFile = async (name) => {
     const file = path.join(logDir, name);
     if (!(await fs.pathExists(file))) return null;
@@ -526,14 +447,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
     }
   });
 
-  // Installed package inventory. The annotations come from .sfdt/packages.json,
-  // a committed repo file — so this page edits something the whole team shares
-  // and reviews, not browser-local state.
-  //
-  // Namespaced `installed-packages`, NOT `packages`: `/api/packages` already
-  // exists and means the sfdx-project.json packageDirectories. Two unrelated
-  // things under one path is how a route gets silently shadowed — which is
-  // exactly what happened on the first attempt at this.
+  // GUARD(test: test/lib/gui-server-routes2.test.js::returns 200 with empty packages array when no packageDirectories configured): /api/packages is the route of the package directories
   app.get('/api/installed-packages', apiLimiter, async (req, res) => {
     try {
       const org = typeof req.query.org === 'string' && req.query.org
@@ -561,7 +475,6 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
     }
   });
 
-  // The annotations alone, for rendering the editor without an org round-trip.
   app.get('/api/installed-packages/notes', apiLimiter, async (_req, res) => {
     try {
       res.json(await readPackageNotes(config));
@@ -576,8 +489,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
     if (!namespace || typeof namespace !== 'string') {
       return res.status(400).json({ error: 'namespace is required' });
     }
-    // Only the fields the note model knows about; anything else in the body is
-    // ignored rather than written through into a committed file.
+    // GUARD(test: test/lib/gui-server-guards.test.js::refuses a note that has only fields the note file does not know): the notes file is committed; other fields must not get in
     const allowed = {};
     for (const key of ['url', 'latestKnown', 'owner', 'notes']) {
       if (patch[key] !== undefined) allowed[key] = patch[key];
@@ -590,8 +502,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
       await logAuditEvent('packages-note', { namespace, fields: Object.keys(allowed) }, { actor: 'GUI Operator', ip: req.ip });
       res.json({ ok: true, ...result });
     } catch (err) {
-      // Validation failures (an unparseable version, a non-http URL) are the
-      // caller's fault, not a server error.
+      // GUARD(test: test/lib/gui-server-guards.test.js::answers 400 for a note that is not valid): a note that is not valid is the mistake of the caller
       res.status(400).json({ error: err.message });
     }
   });
@@ -605,7 +516,6 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
     }
   });
 
-  // Redacted notification-channel config (never returns secrets/URLs).
   app.get('/api/notifications', apiLimiter, async (_req, res) => {
     try {
       const { describeChannels } = await import('../notifier.js');
@@ -619,7 +529,6 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
     }
   });
 
-  // Send a test message to all configured channels.
   app.post('/api/notifications/test', apiLimiter, async (req, res) => {
     if (!requireCsrfToken(req, res, csrfToken)) return;
     try {
@@ -640,11 +549,6 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
     }
   });
 
-  // Flow-specific quality endpoint: takes a Tooling-API-shaped Flow.Metadata
-  // payload in the request body and returns the @sfdt/flow-core report.
-  // The Chrome extension hits this via the bridge; the dashboard hits it
-  // directly. Same engine in both paths, so results match the CLI's
-  // `sfdt flow scan` output byte-for-byte.
   app.post('/api/flow/quality', apiLimiter, async (req, res) => {
     if (!requireCsrfToken(req, res, csrfToken)) return;
     try {
@@ -656,8 +560,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
       const report = runFlowQuality(metadata, {
         flowApiName: req.body?.flowApiName,
         flowVersionId: req.body?.flowVersionId,
-        // The project's API version is the target the outdated-version rule
-        // measures against; flow-core falls back to the GA version without it.
+        // GUARD(test: test/lib/bridge-routes.test.js::U095: /api/flow/quality measures a flow's version against the project's): without it the outdated-version rule measures against the newest version
         currentApiVersion: config.sourceApiVersion || undefined,
       });
       res.json(report);
@@ -698,7 +601,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
 
         for (const file of jsonFiles) {
           const filePath = path.resolve(archiveDir, file);
-          if (!filePath.startsWith(path.resolve(logDir) + path.sep)) continue; // path traversal guard
+          if (!filePath.startsWith(path.resolve(logDir) + path.sep)) continue;
           const envelope = await tryReadJson(filePath);
           if (!envelope || envelope.schemaVersion !== '1') continue;
           logs.push(envelope);
@@ -735,8 +638,6 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
     }
   });
 
-  // ── Check for updates ──────────────────────────────────────────────────────
-
   app.get('/api/check-updates', apiLimiter, async (_req, res) => {
     try {
       const latest = await fetchLatestVersion();
@@ -746,26 +647,16 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
     }
   });
 
-  // ── Flow Core package info ──────────────────────────────────────────────────
-  // Read-only panel data for the Settings → Flow Core tab. @sfdt/flow-core ships
-  // as a pinned runtime dependency of the CLI, so "updating" it means updating
-  // the CLI (the panel reuses POST /api/update/stream). Always returns 200 and
-  // degrades gracefully — installed info stays useful even when npm is offline.
   app.get('/api/flow-core/info', apiLimiter, async (_req, res) => {
     let installedVersion = null;
     let description = null;
     let protocolVersion = null;
 
-    // Resolve flow-core from the CLI's own module graph so it works when the CLI
-    // is installed globally (avoid hardcoded node_modules paths).
     try {
       let pkg = null;
       try {
-        // Preferred: flow-core exposes ./package.json in its exports map.
         pkg = moduleRequire('@sfdt/flow-core/package.json');
       } catch {
-        // Fallback for older flow-core builds (e.g. 0.9.0) whose exports map
-        // omits ./package.json: resolve the package entry and walk up to it.
         let dir = path.dirname(moduleRequire.resolve('@sfdt/flow-core'));
         const { root } = path.parse(dir);
         for (;;) {
@@ -781,14 +672,12 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
       installedVersion = pkg?.version ?? null;
       description = pkg?.description ?? null;
     } catch {
-      // Older install without flow-core, or not resolvable — leave null.
     }
 
     try {
       const contract = await import('@sfdt/flow-core/bridge-contract');
       protocolVersion = contract.PROTOCOL_VERSION ?? null;
     } catch {
-      // Bridge contract not resolvable — leave null.
     }
 
     let latestVersion = null;
@@ -796,7 +685,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
     try {
       latestVersion = await fetchLatestVersion('@sfdt/flow-core');
     } catch {
-      latestError = true; // Still return installed info.
+      latestError = true;
     }
 
     const updateAvailable = isUpdateAvailable(latestVersion, installedVersion);
@@ -812,8 +701,6 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
       cliVersion: version,
     });
   });
-
-  // ── Update via npm (SSE) ────────────────────────────────────────────────────
 
   app.get('/api/update/stream', apiLimiter, (_req, res) => {
     res.status(405).json({ error: 'Use POST /api/update/stream' });
@@ -858,7 +745,6 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
       try {
         await child;
       } catch (execErr) {
-        // exitCode 1 covers both real errors and SIGKILL on client disconnect
         exitCode = execErr.exitCode ?? 1;
       } finally {
         rlOut.close();
@@ -896,13 +782,6 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
     }
   });
 
-  // ── Native-CLI runner (SSE) ─────────────────────────────────────────────────
-  // Runs the sfdt CLI entrypoint itself (same convention as runSfdtJson and
-  // mcp-server.js) for commands that are native Node runners rather than
-  // shell scripts (audit, monitor, scratch, data, docs), streaming stdout +
-  // stderr over SSE with the same event shapes as /api/command/run. The
-  // commands write their own snapshots/artifacts (e.g. logs/audit-latest.json),
-  // so the existing GET endpoints serve fresh data after a run completes.
   const streamCliOverSse = async (req, res, argv) => {
     res.setHeader('Content-Type', 'text/event-stream');
     res.setHeader('Cache-Control', 'no-cache');
@@ -923,7 +802,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
       const streamLines = (readable) => {
         const rl = createInterface({ input: readable, crlfDelay: Infinity });
         rl.on('line', (rawLine) => {
-          // Redact at ingest so secrets never reach the SSE stream.
+          // GUARD(test: test/lib/gui-server-guards.test.js::redacts a session id printed by): the output of sf can hold session ids
           const stripped = stripAnsi(redactSensitiveData(rawLine));
           if (!res.writableEnded && !stripped.startsWith('SFDT_LOG:')) {
             res.write('data: ' + JSON.stringify({ type: 'log', line: stripped, ts: new Date().toISOString() }) + '\n\n');
@@ -957,11 +836,6 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
     }
   };
 
-  // ── Audit / Monitor: run from the dashboard (SSE) ───────────────────────────
-  // POST /api/audit/run and /api/monitor/run run `sfdt audit all` /
-  // `sfdt monitor all` (optionally against the session org or a validated
-  // body.targetOrg) so the snapshot file updates and GET /api/audit /
-  // GET /api/monitor return fresh data.
   for (const snapshotCommand of ['audit', 'monitor']) {
     app.get(`/api/${snapshotCommand}/run`, apiLimiter, (_req, res) => {
       res.status(405).json({ error: `Use POST /api/${snapshotCommand}/run` });
@@ -974,8 +848,6 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
       await streamCliOverSse(req, res, built.argv);
     });
   }
-
-  // ── Generic command runner (SSE) ───────────────────────────────────────────
 
   app.get('/api/command/run', apiLimiter, (_req, res) => {
     res.status(405).json({ error: 'Use POST /api/command/run' });
@@ -990,10 +862,6 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
     }
     const cmd = COMMANDS[command];
     if (!cmd) {
-      // Native-CLI allowlist (scratch/data/docs actions + audit/monitor):
-      // fixed argv templates with strictly validated user values — see
-      // ./cli-run.js. Mutating operations are recorded in the audit trail;
-      // the GUI confirms them with the user before calling this endpoint.
       if (isCliRunCommand(command)) {
         const built = buildCliRunArgv(command, req.body ?? {}, sessionOrg ?? '');
         if (built.error) return res.status(400).json({ error: built.error });
@@ -1066,8 +934,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
       const streamLines = (readable) => {
         const rl = createInterface({ input: readable, crlfDelay: Infinity });
         rl.on('line', (rawLine) => {
-          // Redact at ingest so secrets never sit in the in-memory buffer or
-          // reach the browser via the SSE stream.
+          // GUARD(test: test/lib/gui-server-guards.test.js::redacts a session id printed by): the output of sf can hold session ids
           const line = redactSensitiveData(rawLine);
           lines.push(line);
           const stripped = stripAnsi(line);
@@ -1104,9 +971,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
             checks,
           };
         } else if (command === 'drift') {
-          // A run that did not exit 0 read nothing it can vouch for (sf failed, its
-          // output could not be read, or the run was stopped): record an error, never
-          // 'clean'. Readers show "drift is unknown" for it.
+          // GUARD(test: test/lib/gui-server-routes7.test.js::U021: a drift run that exits non-zero records an error status, never clean): a run that failed read nothing, so it must not count as clean
           if (exitCode !== 0) {
             data = {
               status: 'error',
@@ -1135,8 +1000,6 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
           retention: config.logRetention ?? 50,
         });
       } else {
-        // Non-structured commands (deploy, rollback) keep raw format.
-        // Lines were already redacted at ingest in streamLines.
         const logPayload = {
           date: new Date().toISOString(),
           command,
@@ -1158,8 +1021,6 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
       }
     }
   });
-
-  // ── Pull endpoint (SSE) ────────────────────────────────────────────────────
 
   app.get('/api/pull', apiLimiter, (_req, res) => {
     res.status(405).json({ error: 'Use POST /api/pull' });
@@ -1238,6 +1099,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
           } else {
             emit({ type: 'log', line: `${deltaCount} component(s) to retrieve` });
             const result = await parallelRetrieve(delta, config, {
+              targetOrg: org,
               cwd: projectRoot,
               signal: ac.signal,
               onProgress: ({ retrieved, total: t }) => emit({ type: 'progress', retrieved, total: t }),
@@ -1254,6 +1116,12 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
                 if (filtered.size > 0) successInventory.set(type, filtered);
               }
               updateCache(db, successInventory, { fullInventory: freshInventory });
+            }
+
+            if (result.errors.length > 0) {
+              emit({ type: 'log', line: `${result.errors.length} batch(es) had errors:` });
+              for (const e of result.errors.slice(0, 20)) emit({ type: 'log', line: `  ${stripAnsi(String(e?.error ?? e))}` });
+              if (result.errors.length > 20) emit({ type: 'log', line: `  … +${result.errors.length - 20} more` });
             }
 
             const elapsed = Math.round((Date.now() - startTime) / 1000);
@@ -1322,14 +1190,10 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
       emit({ type: 'log', line: `Pull failed: ${err.message}` });
       emit({ type: 'result', exitCode: 1, retrieved: 0, elapsed });
     } finally {
-      // Always close the SSE stream. Early returns in the mode dispatch above
-      // (invalid groupKey / invalid metadata entry) must not leave the
-      // connection hanging open.
+      // GUARD(test: test/lib/gui-server-routes8.test.js::reports "nothing to pull" when the delta is empty): an early return above would leave the connection open
       if (!res.writableEnded) res.end();
     }
   });
-
-  // ── Compare routes ─────────────────────────────────────────────────────────
 
   app.get('/api/orgs', apiLimiter, async (_req, res) => {
     try {
@@ -1346,7 +1210,6 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
           .filter((o) => o.alias)
           .map((o) => ({ alias: o.alias, username: o.username }));
       } catch {
-        // sf not available or no orgs authorized
       }
 
       const configOrgs = (config.environments?.orgs ?? []).map((o) => ({
@@ -1354,7 +1217,6 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
         username: o.username ?? '',
       }));
 
-      // Merge, deduplicate by alias
       const byAlias = new Map();
       for (const org of [...sfOrgs, ...configOrgs]) {
         if (!byAlias.has(org.alias)) byAlias.set(org.alias, org);
@@ -1413,8 +1275,6 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
       res.status(500).json({ error: err.message });
     }
   });
-
-  // ── Flow Intelligence endpoints ──────────────────────────────────────────
 
   app.get('/api/flow/scan', apiLimiter, async (_req, res) => {
     try {
@@ -1511,8 +1371,6 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
     }
   });
 
-  // ── Governance & Audit Trail ──────────────────────────────────────────────
-
   app.get('/api/audit/logs', apiLimiter, async (_req, res) => {
     try {
       const auditFilePath = path.join(logDir, 'audit.json');
@@ -1558,10 +1416,6 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
   });
 
   app.get('/api/compare/stream', apiLimiter, async (req, res) => {
-    // EventSource can't set custom headers, so accept the CSRF token from
-    // `?csrf=`. The route spawns `sf project retrieve start` and creates temp
-    // dirs — without this guard, any cross-origin page could trigger retrieves
-    // by loading the URL in an <img> or via fetch.
     if (!requireCsrfTokenFromQueryOrHeader(req, res, csrfToken)) return;
     const data = await readCompare(logDir);
     if (!data) return res.status(404).json({ error: 'No comparison result found. Run compare first.' });
@@ -1577,9 +1431,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
     });
 
     const os = await import('os');
-    // mkdtemp creates a uniquely-named, mode-0700 directory atomically —
-    // robust against the race where a predictable `${Date.now()}` name
-    // already exists on a busy box.
+    // GUARD(test: test/lib/gui-server-routes8.test.js::retrieves into a folder that only this request can have): a predictable folder name can exist already or be shared
     let tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'sfdt-compare-'));
 
     try {
@@ -1594,7 +1446,6 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
 
       sendEvent({ type: 'progress', total: bothItems.length, completed: 0 });
 
-      // Group by type so we can batch-retrieve all members of each type in one SF CLI call
       const byType = new Map();
       for (const item of bothItems) {
         if (!byType.has(item.type)) byType.set(item.type, []);
@@ -1604,7 +1455,6 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
       for (const [type, members] of byType) {
         if (clientClosed || res.destroyed) break;
 
-        // Batch-retrieve all members of this type from both sides in parallel
         const [targetXmlMap, sourceXmlMap] = await Promise.all([
           batchRetrieveTypeMembers(data.target, type, members, tmpDir),
           data.source !== 'local'
@@ -1650,7 +1500,6 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
       
       let latestVersion = '';
 
-      // Check manifest files (including deployed/ subdirectory)
       if (await fs.pathExists(manifestDir)) {
         const files = await fs.readdir(manifestDir);
         const deployedDir = path.join(manifestDir, 'deployed');
@@ -1672,13 +1521,12 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
         }
       }
 
-      // Fallback to git tags
       if (!latestVersion) {
         try {
           const { stdout } = await execa('git', ['tag', '--list', 'v*', '--sort=-version:refname'], { cwd: projectRoot });
           const topTag = stdout.split('\n')[0];
           if (topTag) latestVersion = topTag.replace(/^v/, '');
-        } catch { /* ignore git errors */ }
+        } catch { }
       }
 
       if (!latestVersion) return res.json({ version: '0.1.0' });
@@ -1747,8 +1595,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
     if (typeof type !== 'string' || typeof member !== 'string' || !type || !member) {
       return res.status(400).json({ error: 'type and member are required' });
     }
-    // Block path traversal: null bytes, parent-directory sequences, absolute paths.
-    // Dots and slashes are valid in Salesforce member names (e.g. CustomMetadata__mdt.Record, reports/Folder/Name).
+    // GUARD(test: test/lib/gui-server-routes2.test.js::returns 400 when member contains path traversal): dots and slashes are valid in member names, so only traversal is refused
     if (/[\x00]|\.\./.test(member) || /^[/\\]/.test(member)) {
       return res.status(400).json({ error: 'Invalid member name' });
     }
@@ -1775,11 +1622,8 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
     }
   });
 
-  // ── Manifest routes ────────────────────────────────────────────────────────
-
   app.get('/api/packages', apiLimiter, (_req, res) => {
     const packages = config.packageDirectories ?? [];
-    // Return empty array for single-package (caller hides the picker)
     res.json({ packages: packages.length > 1 ? packages.map((p) => ({ name: p.name, path: p.path, default: p.default })) : [] });
   });
 
@@ -1797,7 +1641,6 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
         if (stat) manifests.push({ name: file, source: 'compare', date: stat.mtime.toISOString(), size: stat.size, relPath: `logs/${file}` });
       }
 
-      // Scan current release manifests
       const releaseFiles = await safeReaddir(manifestReleaseDir);
       for (const file of releaseFiles.filter((f) => f.endsWith('.xml')).sort().reverse()) {
         const filePath = path.join(manifestReleaseDir, file);
@@ -1805,14 +1648,12 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
         if (stat) manifests.push({ name: file, source: 'release', date: stat.mtime.toISOString(), size: stat.size, relPath: `${relManifestDir}/${file}` });
       }
 
-      // When using subpath layout, also scan one level of subdirectories
       if ((config.manifestLayout ?? 'flat') === 'subpath') {
         const subdirs = await safeReaddir(manifestReleaseDir);
         for (const subdir of subdirs) {
           const subdirPath = path.join(manifestReleaseDir, subdir);
           const subdirStat = await fs.stat(subdirPath).catch(() => null);
-          // Skip deploy/ (in-flight artifacts) and deployed/ (post-deploy
-          // snapshots — surfaced via the Rollback step, not the manifest list).
+          // GUARD(test: test/lib/gui-server-guards.test.js::lists package folders, but not the working folders of a deployment): deploy and deployed hold working files of deployments, not packages
           if (!subdirStat?.isDirectory() || subdir === 'deployed' || subdir === 'deploy') continue;
           const subdirFiles = await safeReaddir(subdirPath);
           for (const file of subdirFiles.filter((f) => f.endsWith('.xml')).sort().reverse()) {
@@ -1822,9 +1663,6 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
           }
         }
       }
-
-      // deployed/ snapshots are intentionally omitted here — they are surfaced
-      // through the Rollback step (log-based deployHistory), not the deploy list.
 
       res.json({ manifests });
     } catch (err) {
@@ -1844,50 +1682,19 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
       if (!absPath.startsWith(projectRoot + path.sep) && absPath !== projectRoot) {
         return res.status(403).json({ error: 'Forbidden' });
       }
-      // Containment alone made this a general file-read primitive scoped to the
-      // project: verified reading `.env` and `.sfdt/config.json`, the very file
-      // `sfdt init` designates for local secrets. Nothing about the route's name
-      // or its callers wants that. The only relPaths /api/manifests hands the GUI
-      // are `.xml` under manifestDir (flat or one subdir deep) or under logDir,
-      // so that is the whole permitted surface. Scoping it costs nothing and
-      // removes the primitive. (sfdt-private#21)
+      // GUARD(test: test/lib/gui-server-guards.test.js::serves only XML files, even from the folders it may read): the route would read .env and .sfdt/config.json
       const manifestDir = path.resolve(projectRoot, config.manifestDir ?? 'manifest/release');
       const logDirAbs = path.resolve(projectRoot, config.logDir ?? 'logs');
       const under = (dir) => absPath === dir || absPath.startsWith(dir + path.sep);
       if (!absPath.toLowerCase().endsWith('.xml') || !(under(manifestDir) || under(logDirAbs))) {
         return res.status(403).json({ error: 'Forbidden' });
       }
-      // The checks above are all on the *string*. path.resolve does not follow
-      // symlinks and readFile does — so scoping by name alone left the primitive
-      // intact and merely renamed it: a committed
-      // `manifest/release/prod-package.xml` symlinked to ~/.npmrc, ~/.aws/credentials
-      // or the project's .env passed every check and rendered in the dashboard,
-      // and the listing route's fs.stat follows links so it looked like a real
-      // manifest. Resolve the real path and re-check, and refuse a symlink
-      // outright so the failure is explicit rather than silently following it
-      // somewhere legitimate. (sfdt-private#23, M-2)
-      // O_NOFOLLOW on the read itself, so there is no window between the check
-      // and the read. lstat-then-readFile is separate syscalls against a *name*:
-      // a concurrent write could swap the file for a symlink after the check said
-      // "not a symlink" and before the read followed it. Passing the flag makes
-      // the kernel refuse at open time, so the check and the read are one
-      // operation and the race has nowhere to live. (sfdt-private#23)
-      //
-      // Containment is still re-checked on the resolved path below, because
-      // O_NOFOLLOW only refuses a symlinked *leaf* — a symlinked parent
-      // directory resolves normally.
-      // This route was the first to get the guard and, until now, the only hand-written copy
-      // of it — the same two layers readFileContained implements, kept in parallel. Since the
-      // whole point of that helper is that a guard applied at one call site drifts from its
-      // siblings, the duplicate is the risk it exists to remove. It takes several roots so
-      // this route's "under manifestDir OR logDir" rule fits without a bespoke check.
+      // GUARD(test: test/lib/gui-server-routes2.test.js::refuses a manifest-shaped symlink pointing outside the project): a committed symlink could point at a credentials file
       let xml;
       try {
         xml = await readFileContained([manifestDir, logDirAbs], absPath, { label: 'manifest' });
       } catch (err) {
-        // Only a containment/symlink refusal is a 403. Everything else — a missing file, an
-        // unreadable one (EACCES) — falls through to the outer catch's 404, which is what the
-        // inline version did before this route moved onto the shared helper.
+        // GUARD(test: test/lib/gui-server-guards.test.js::answers 404, not 403, for a manifest that does not exist): a missing manifest is no containment refusal
         const refused = isContainmentRefusal(err);
         if (!refused) throw err;
         return res.status(403).json({ error: 'Forbidden' });
@@ -1910,7 +1717,8 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
       const sourcePath = config.defaultSourcePath ?? 'force-app/main/default';
       const apiVersion = config.sourceApiVersion || defaultApiVersion();
 
-      const { parseDiffToMetadata, renderPackageXml: renderXml, countMembers } = await import('../metadata-mapper.js');
+      const { renderPackageXml: renderXml, unmappedFilesError } = await import('../metadata-mapper.js');
+      const { computeMetadataDelta } = await import('../metadata-delta.js');
 
       const baseRef = await resolveBaseRef(base, head, projectRoot);
 
@@ -1927,19 +1735,22 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
           : [sourcePath.split('/')[0] + '/'];
       }
 
-      const diffResult = await execa(
-        'git',
-        ['diff', '--name-status', baseRef, head, '--', ...diffPaths],
-        { cwd: projectRoot, reject: false }
-      );
-
-      if (diffResult.exitCode !== 0) {
-        return res.status(500).json({ error: `git diff failed: ${diffResult.stderr || 'unknown error'}` });
+      const { additive, destructive, unknown, unlistable, notDeleted, addCount, delCount } = await computeMetadataDelta({
+        baseRef,
+        head,
+        paths: diffPaths,
+        cwd: projectRoot,
+        sourcePath: diffSourcePath,
+      });
+      const unmapped = unmappedFilesError(unknown, unlistable);
+      if (unmapped) {
+        return res.status(422).json({
+          error: unmapped.message,
+          code: unmapped.code,
+          unmapped: unmapped.files,
+          unlistable: unmapped.unlistable,
+        });
       }
-
-      const { additive, destructive } = parseDiffToMetadata(diffResult.stdout, { sourcePath: diffSourcePath });
-      const addCount = countMembers(additive);
-      const delCount = countMembers(destructive);
       const xml = renderXml(additive, apiVersion);
 
       const { version, save = false } = req.body ?? {};
@@ -1962,7 +1773,6 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
         const destFilename = rawDestFilename ? path.basename(rawDestFilename) : null;
         const destFilePath = destFilename ? path.join(manifestDir, destFilename) : null;
 
-        // Path-containment guard: ensure constructed paths stay within manifestDir parent
         const resolvedManifestBase = path.resolve(projectRoot, config.manifestDir ?? 'manifest/release');
         if (!path.resolve(filePath).startsWith(resolvedManifestBase + path.sep)) {
           return res.status(400).json({ error: 'Invalid manifest path' });
@@ -1972,7 +1782,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
         }
         await fs.ensureDir(manifestDir);
 
-        // Conflict check both files before writing either (avoid orphaned primary on 409)
+        // GUARD(test: test/lib/gui-server-routes9.test.js::writes neither manifest when only the destructive one exists): a conflict found after the first write leaves half a pair
         if (effectiveName && await fs.pathExists(filePath)) {
           return res.status(409).json({ error: `${filename} already exists.` });
         }
@@ -1991,13 +1801,11 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
         }
       }
 
-      res.json({ xml, addCount, delCount, filename, path: savedPath, ok: true });
+      res.json({ xml, addCount, delCount, notDeleted, filename, path: savedPath, ok: true });
     } catch (err) {
       res.status(500).json({ error: err.message });
     }
   });
-
-  // ── Release Hub: deploy with options (SSE) ────────────────────────────────
 
   app.post('/api/release/deploy', apiLimiter, async (req, res) => {
     if (!requireCsrfToken(req, res, csrfToken)) return;
@@ -2019,7 +1827,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
     const projectRoot = config._projectRoot ?? process.cwd();
 
     if (manifest !== undefined && manifest !== null) {
-      // Same guard the MCP handlers apply to this parameter — see safe-path.js.
+      // GUARD(test: test/lib/gui-server-routes.test.js::returns 400 for path traversal in manifest param): a manifest path must not leave the project
       try {
         resolveInProject(projectRoot, manifest, 'manifest');
       } catch {
@@ -2052,8 +1860,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
       return res.status(400).json({ error: 'Invalid destructiveTiming' });
     }
 
-    // Salesforce job IDs are 15- or 18-char alphanumeric — reject anything else so
-    // we don't shell out with arbitrary user input.
+    // GUARD(test: test/lib/gui-server-guards.test.js::refuses a validation job id that is not a Salesforce id): the id goes to a shell script
     if (validationJobId !== undefined && validationJobId !== null) {
       if (typeof validationJobId !== 'string' || !/^[A-Za-z0-9]{15,18}$/.test(validationJobId)) {
         return res.status(400).json({ error: 'Invalid validationJobId' });
@@ -2108,20 +1915,13 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
       };
 
       const lines = [];
-      // Captured job id from a dry-run / validate flow, surfaced to the client
-      // in the final `result` message so the next click can do a true quick deploy.
       let capturedValidationJobId = null;
-      // NOTE: this is the second of TWO independent parsers over the same
-      // validation output — `extract_job_id()` in
-      // scripts/core/deployment-assistant.sh matches the bare `0Af…` token
-      // anywhere, while this one anchors on the printed `Validation Job ID:`
-      // label. They can drift apart and disagree about whether a job id
-      // exists; change one, check the other.
+      // GUARD(test: test/lib/gui-server-routes7.test.js::does not capture a bare 0Af token that is not on a Validation Job ID line): deployment-assistant.sh has its own parser for this id; keep both in step
       const JOB_ID_PATTERN = /Validation Job ID:\s*([A-Za-z0-9]{15,18})/;
       const streamLines = (readable) => {
         const rl = createInterface({ input: readable, crlfDelay: Infinity });
         rl.on('line', (rawLine) => {
-          // Redact at ingest so secrets never reach the buffer or the SSE stream.
+          // GUARD(test: test/lib/gui-server-guards.test.js::redacts a session id printed by): the output of sf can hold session ids
           const line = redactSensitiveData(rawLine);
           lines.push(line);
           const stripped = stripAnsi(line);
@@ -2176,7 +1976,11 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
         rlErr.close();
       }
 
-      // Append to deploy history
+      // GUARD(test: test/lib/gui-server-routes7.test.js::runs preflight then deploy, appends history, and emits result): without a job id of its own, a run would show the advisories of another
+      const advisoryRead = await fetchDeployResult(capturedValidationJobId, org ?? config.defaultOrg);
+      const advisories = advisoryRead.advisories ?? [];
+      const advisoriesUnread = advisoryRead.advisories == null;
+
       const historyPath = path.join(logDir, 'deploy-history.json');
       const history = await fs.readJson(historyPath).catch(() => []);
       history.unshift({
@@ -2186,6 +1990,8 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
         dryRun,
         skipPreflight,
         exitCode,
+        ...(advisories.length ? { advisories } : {}),
+        ...(advisoriesUnread ? { advisoriesUnread } : {}),
       });
       await fs.outputJson(historyPath, history.slice(0, 100), { spaces: 2 });
 
@@ -2198,6 +2004,8 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
       if (!res.writableEnded) {
         const resultMsg = { type: 'result', exitCode };
         if (capturedValidationJobId) resultMsg.content = { validationJobId: capturedValidationJobId };
+        if (advisories.length) resultMsg.content = { ...resultMsg.content, advisories };
+        if (advisoriesUnread) resultMsg.content = { ...resultMsg.content, advisoriesUnread };
         res.write('data: ' + JSON.stringify(resultMsg) + '\n\n');
         res.end();
       }
@@ -2209,8 +2017,6 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
     }
   });
 
-  // ── Release Hub: deployment history ───────────────────────────────────────
-
   app.get('/api/deploy/history', apiLimiter, async (_req, res) => {
     try {
       const historyPath = path.join(logDir, 'deploy-history.json');
@@ -2221,11 +2027,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
     }
   });
 
-  // ── Release Hub: path helpers ─────────────────────────────────────────────
-
-  // Reject anything that could introduce a path separator or `..` traversal
-  // segment once interpolated into a file path. Package names are simple
-  // identifiers; versions may contain dots (semver) but never `..`.
+  // GUARD(test: test/lib/gui-server-routes.test.js::returns 400 when package contains path traversal segments): the values become path segments
   const PKG_SEGMENT_RE = /^[A-Za-z0-9_-]+$/;
   const VERSION_SEGMENT_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
@@ -2273,8 +2075,6 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
     const name = version ? `rl-${version}-${pkgTarget}-RELEASE-NOTES.md` : `release-notes-${pkgTarget}-${ts}.md`;
     return path.join(projectRoot, releaseNotesDir, name);
   }
-
-  // ── Release Hub: changelog content ────────────────────────────────────────
 
   app.get('/api/changelog/content', apiLimiter, async (req, res) => {
     try {
@@ -2370,8 +2170,6 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
     }
   });
 
-  // ── Release Hub: AI changelog generation (SSE) ────────────────────────────
-
   app.post('/api/changelog/generate', apiLimiter, async (req, res) => {
     if (!requireCsrfToken(req, res, csrfToken)) return;
     res.setHeader('Content-Type', 'text/event-stream');
@@ -2403,9 +2201,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
         ...(pkg ? { packagePath: pkg.path, packageName: pkg.name } : {}),
       });
 
-      // Always pre-gather the history, for every provider. Granting the model `git log`
-      // is granting it a file write (`--output=<file>`), and what it reads here is commit
-      // text authored by whoever wrote the history.
+      // GUARD(test: test/lib/gui-server-routes9.test.js::streams the AI changelog output): git log can write files (--output), so the model gets no git tool
       const gitLog = await gatherGitLog(projectRoot, { limit, pkgPath: pkg?.path });
       prompt += frameProvidedContext('Git history', gitLog);
 
@@ -2431,8 +2227,6 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
       if (!res.writableEnded) res.end();
     }
   });
-
-  // ── Release Hub: AI release notes generation (SSE) ────────────────────────
 
   app.post('/api/release-notes/generate', apiLimiter, async (req, res) => {
     if (!requireCsrfToken(req, res, csrfToken)) return;
@@ -2465,8 +2259,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
         ...(pkg ? { packageName: pkg.name } : {}),
       });
 
-      // Always pre-gather the history, for every provider (see the changelog route above).
-      // `git diff` is not replaced: `gatherGitLog` already includes `--stat`.
+      // GUARD(test: test/lib/gui-server-routes9.test.js::streams the AI release notes output): git log can write files (--output), so the model gets no git tool
       const gitLog = await gatherGitLog(projectRoot, { limit: 30, pkgPath: pkg?.path });
       prompt += frameProvidedContext('Git history', gitLog);
 
@@ -2491,8 +2284,6 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
       if (!res.writableEnded) res.end();
     }
   });
-
-  // ── Release Hub: remove component from manifest ────────────────────────────
 
   app.post('/api/manifest/remove-component', apiLimiter, async (req, res) => {
     if (!requireCsrfToken(req, res, csrfToken)) return;
@@ -2531,78 +2322,64 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
     }
   });
 
-  // ── Discover local components by metadata type ────────────────────────────
-  app.get('/api/manifest/discover', apiLimiter, async (req, res) => {
+  const LOCAL_INVENTORY_TTL_MS = 5000;
+  const localInventoryCache = new Map();
+
+  async function localInventory(pkg) {
+    const projectRoot = config._projectRoot ?? process.cwd();
+    let sourcePath = config.defaultSourcePath ?? 'force-app/main/default';
+    if (pkg && pkg !== 'all') {
+      const packages = config.packageDirectories ?? [];
+      const matched = packages.find((p) => p.name === pkg);
+      if (matched) sourcePath = matched.path;
+    }
+    const absSource = path.join(projectRoot, sourcePath);
+    // GUARD(test: test/lib/gui-server-guards.test.js::offers no cached members once the source folder is gone): a source folder that is gone must not answer from the cache
+    if (!(await fs.pathExists(absSource))) {
+      localInventoryCache.delete(absSource);
+      return new Map();
+    }
+    const cached = localInventoryCache.get(absSource);
+    if (cached && Date.now() - cached.at < LOCAL_INVENTORY_TTL_MS) return cached.inventory;
+    const { buildSourceInventory } = await import('../source-inventory.js');
+    const { inventory } = await buildSourceInventory(absSource, { projectRoot });
+    localInventoryCache.set(absSource, { at: Date.now(), inventory });
+    return inventory;
+  }
+
+  app.get('/api/manifest/types', apiLimiter, async (req, res) => {
     try {
-      const { type, exclude, package: pkg } = req.query;
-      if (!type) return res.status(400).json({ error: 'type is required' });
-
-      const projectRoot = config._projectRoot ?? process.cwd();
-      let sourcePath = config.defaultSourcePath ?? 'force-app/main/default';
-      if (pkg && pkg !== 'all') {
-        const packages = config.packageDirectories ?? [];
-        const matched = packages.find((p) => p.name === pkg);
-        if (matched) sourcePath = matched.path;
-      }
-      const absSource   = path.join(projectRoot, sourcePath);
-      const { glob }    = await import('glob');
-
-      // Already-in-manifest members to exclude
-      const excluded = new Set(exclude ? String(exclude).split(',') : []);
-
-      // Type → glob pattern + name extractor
-      const TYPE_MAP = {
-        ApexClass:               { pat: '**/classes/*.cls',                              ext: (f) => path.basename(f, '.cls') },
-        ApexTrigger:             { pat: '**/triggers/*.trigger',                          ext: (f) => path.basename(f, '.trigger') },
-        ApexPage:                { pat: '**/pages/*.page',                                ext: (f) => path.basename(f, '.page') },
-        ApexComponent:           { pat: '**/components/*.component',                      ext: (f) => path.basename(f, '.component') },
-        LightningComponentBundle:{ pat: '**/lwc/*/',                                      ext: (f) => path.basename(f) },
-        AuraDefinitionBundle:    { pat: '**/aura/*/',                                     ext: (f) => path.basename(f) },
-        Flow:                    { pat: '**/flows/*.flow-meta.xml',                        ext: (f) => path.basename(f, '.flow-meta.xml') },
-        FlowDefinition:          { pat: '**/flowDefinitions/*.flowDefinition-meta.xml',    ext: (f) => path.basename(f, '.flowDefinition-meta.xml') },
-        CustomObject:            { pat: '**/objects/*/*.object-meta.xml',                  ext: (f) => path.basename(path.dirname(f)) },
-        CustomField:             { pat: '**/objects/*/fields/*.field-meta.xml',            ext: (f) => `${path.basename(path.dirname(path.dirname(f)))}.${path.basename(f, '.field-meta.xml')}` },
-        Layout:                  { pat: '**/layouts/*.layout-meta.xml',                    ext: (f) => path.basename(f, '.layout-meta.xml') },
-        FlexiPage:               { pat: '**/flexipages/*.flexipage-meta.xml',              ext: (f) => path.basename(f, '.flexipage-meta.xml') },
-        PermissionSet:           { pat: '**/permissionsets/*.permissionset-meta.xml',      ext: (f) => path.basename(f, '.permissionset-meta.xml') },
-        PermissionSetGroup:      { pat: '**/permissionsetgroups/*.permissionsetgroup-meta.xml', ext: (f) => path.basename(f, '.permissionsetgroup-meta.xml') },
-        Profile:                 { pat: '**/profiles/*.profile-meta.xml',                  ext: (f) => path.basename(f, '.profile-meta.xml') },
-        StaticResource:          { pat: '**/staticresources/*.resource-meta.xml',          ext: (f) => path.basename(f, '.resource-meta.xml') },
-        ContentAsset:            { pat: '**/contentassets/*.asset-meta.xml',               ext: (f) => path.basename(f, '.asset-meta.xml') },
-        CustomMetadata:          { pat: '**/customMetadata/*.md-meta.xml',                 ext: (f) => path.basename(f, '.md-meta.xml') },
-        CustomPermission:        { pat: '**/customPermissions/*.customPermission-meta.xml',ext: (f) => path.basename(f, '.customPermission-meta.xml') },
-        CustomTab:               { pat: '**/tabs/*.tab-meta.xml',                          ext: (f) => path.basename(f, '.tab-meta.xml') },
-        ValidationRule:          { pat: '**/objects/*/validationRules/*.validationRule-meta.xml', ext: (f) => `${path.basename(path.dirname(path.dirname(f)))}.${path.basename(f, '.validationRule-meta.xml')}` },
-        EmailTemplate:           { pat: '**/email/**/*.email-meta.xml',                    ext: (f) => path.basename(f, '.email-meta.xml') },
-        Report:                  { pat: '**/reports/**/*.report-meta.xml',                 ext: (f) => path.basename(f, '.report-meta.xml') },
-        Dashboard:               { pat: '**/dashboards/**/*.dashboard-meta.xml',           ext: (f) => path.basename(f, '.dashboard-meta.xml') },
-      };
-
-      const mapping = TYPE_MAP[String(type)];
-      if (!mapping) return res.json({ members: [] });
-
-      if (!(await fs.pathExists(absSource))) return res.json({ members: [] });
-
-      const files = await glob(mapping.pat, { cwd: absSource, nodir: !mapping.pat.endsWith('/') });
-      const members = files
-        .map(mapping.ext)
-        .filter((m) => m && !excluded.has(m))
-        .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
-
-      res.json({ members: [...new Set(members)] });
+      const { listRegistryTypes, registryVersion } = await import('../metadata-registry.js');
+      const inventory = await localInventory(req.query.package ? String(req.query.package) : undefined);
+      const byName = (a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' });
+      res.json({
+        types: [...inventory.keys()].sort(byName),
+        registryTypes: listRegistryTypes().map((t) => t.name).sort(byName),
+        registryVersion: registryVersion(),
+      });
     } catch (err) {
       res.status(500).json({ error: err.message });
     }
   });
 
-  // ── Manifest builder: org discovery, render, batch save ───────────────────
-  //
-  // These three routes back the Manifest Builder GUI page (and, in PR-3, the
-  // matching bridge kinds). All XML rendering goes through renderPackageXml
-  // (metadata-mapper.js) — the single manifest writer across every surface.
+  app.get('/api/manifest/discover', apiLimiter, async (req, res) => {
+    try {
+      const { type, exclude, package: pkg } = req.query;
+      if (!type) return res.status(400).json({ error: 'type is required' });
 
-  // How long a logs/scan-latest.json snapshot may serve discover-org requests
-  // before the route re-queries the org. `?refresh=1` always bypasses it.
+      const excluded = new Set(exclude ? String(exclude).split(',') : []);
+
+      const inventory = await localInventory(pkg ? String(pkg) : undefined);
+      const members = [...(inventory.get(String(type)) ?? [])]
+        .filter((m) => m && !excluded.has(m))
+        .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+
+      res.json({ members });
+    } catch (err) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
   const SCAN_CACHE_TTL_MS = 15 * 60 * 1000;
 
   /**
@@ -2640,7 +2417,6 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
       const wantTypes = types === '1' || types === 'true';
       const wantRefresh = refresh === '1' || refresh === 'true';
 
-      // Serve from the scan snapshot when it is fresh for this org.
       let cached = null;
       if (!wantRefresh) {
         const scan = await tryReadJson(path.join(logDir, 'scan-latest.json'));
@@ -2662,8 +2438,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
             timestamp: cached.timestamp,
           });
         }
-        // Throws on sf failure → 500 with the real message. Never degrade a
-        // listMetadata failure into a fabricated empty tree.
+        // GUARD(test: test/lib/gui-server-manifest-builder.test.js::returns 500 with the real message when the types listing fails): a failed listing must not look like an empty org
         const typeList = await listMetadataTypes(orgAlias);
         return res.json({ org: orgAlias, types: [...typeList].sort(), cached: false });
       }
@@ -2689,7 +2464,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
 
       const members = await listMetadataMembers(orgAlias, metadataType);
       if (members === null) {
-        // sf could not list this type — surface it as an error state.
+        // GUARD(test: test/lib/gui-server-manifest-builder.test.js::when sf cannot list a type): a failed listing must not look like an empty type
         return res.status(502).json({
           error: `Could not list ${metadataType} members from ${orgAlias}. The type may not be listable, or the org is unreachable.`,
         });
@@ -2731,8 +2506,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
       const resolvedVersion = apiVersion ?? (config.sourceApiVersion || defaultApiVersion());
 
       if (mode === 'destructive') {
-        // Destructive deploys need the pair: the destructiveChanges.xml plus
-        // an empty package.xml submitted alongside it.
+        // GUARD(test: test/lib/gui-server-manifest-builder.test.js::returns the destructive pair in destructive mode): sf deploys destructive changes only together with a package.xml
         return res.json({
           mode,
           destructiveChangesXml: renderPackageXml(metadata, resolvedVersion),
@@ -2771,8 +2545,6 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
       const manifestBase = path.resolve(projectRoot, config.manifestDir ?? 'manifest/release');
       const deployedDir = path.join(manifestBase, 'deployed');
 
-      // Existing-file mode: batch-add every item into one manifest in a single
-      // round trip (replaces the former per-component add-component loop).
       if (relPath !== undefined && relPath !== null) {
         if (typeof relPath !== 'string' || path.isAbsolute(relPath) || relPath.includes('..')) {
           return res.status(400).json({ error: 'Invalid path' });
@@ -2796,7 +2568,6 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
         return res.json({ ok: true, added, path: path.relative(projectRoot, absPath) });
       }
 
-      // New-file mode: write to manifestDir with the rl-… release naming.
       if (typeof name !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(name)) {
         return res.status(400).json({ error: 'Invalid release label. Must start with alphanumeric.' });
       }
@@ -2819,7 +2590,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
         }
       }
 
-      // Conflict-check every file before writing any (no orphaned halves).
+      // GUARD(test: test/lib/gui-server-guards.test.js::writes neither file of a destructive pair when one of them exists): a conflict found after the first write leaves half a pair
       if (await fs.pathExists(packagePath)) {
         return res.status(409).json({ error: `${packageFilename} already exists. Delete it or use a different name.` });
       }
@@ -2830,8 +2601,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
       await fs.ensureDir(manifestBase);
 
       if (mode === 'destructive') {
-        // The pair: destructiveChanges.xml + an empty package.xml with the
-        // same rl-<name> prefix so the deploy script finds them together.
+        // GUARD(test: test/lib/gui-server-manifest-builder.test.js::saves the destructive pair): the deploy script finds the two files by their shared name
         const destructiveChangesXml = renderPackageXml(metadata, resolvedVersion);
         const emptyPackageXml = renderPackageXml({}, resolvedVersion);
         await fs.writeFile(destructivePath, destructiveChangesXml);
@@ -2861,21 +2631,9 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
     }
   });
 
-  // ── SOQL console: schema browse, validation, plans, bounded execution ──────
-  //
-  // Thin wrappers over src/lib/soql-runner.js — the single query/schema engine
-  // shared with `sfdt soql`, MCP, and VS Code (no logic reimplemented here).
-  // Responses are the runner's RAW result shapes: the sf-native
-  // {status, result, warnings} envelope is a stdout-only contract (golden
-  // principle #6). Failures surface the runner's real message — never a
-  // fabricated empty result. Execution inherits the runner's row bounds
-  // (soql.defaultLimit clamped to soql.maxLimit, bound/truncated metadata);
-  // exports are client-side downloads, so these routes never accept an output
-  // path and never write files.
-
   const SOQL_ORG_RE = /^[A-Za-z0-9@][A-Za-z0-9_.\-@]*$/;
   const SOQL_SOBJECT_RE = /^[A-Za-z][A-Za-z0-9_]*$/;
-  const SOQL_MAX_QUERY_CHARS = 100_000; // REST caps SOQL well below this; guard the process, not the grammar
+  const SOQL_MAX_QUERY_CHARS = 100_000;
 
   /** Validate an optional org alias param. Returns false after responding 400. */
   function checkSoqlOrg(org, res) {
@@ -2968,8 +2726,6 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
       const { query, org, tooling = false, localOnly = false } = req.body ?? {};
       if (!checkSoqlOrg(org, res)) return;
       if (!checkSoqlQueryText(query, res)) return;
-      // validateQuery only throws on unexpected failures — an invalid query is
-      // a 200 with { valid: false, errors } (the org's verdict, verbatim).
       const result = await validateQuery(config, query, {
         org: org || undefined,
         tooling: Boolean(tooling),
@@ -3006,9 +2762,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
       const { query, org, limit, tooling = false, allRows = false } = req.body ?? {};
       if (!checkSoqlOrg(org, res)) return;
       if (!checkSoqlQueryText(query, res)) return;
-      // No `out`/`format` here on purpose: the runner's file export is a CLI
-      // concern. The GUI downloads client-side; `csv` below reuses the runner's
-      // own CSV shaping so there is exactly one export format per kind.
+      // GUARD(test: test/lib/gui-server-soql.test.js::never writes files — an `out` path in the body is ignored): only the CLI writes export files
       const result = await runQuery(config, query, {
         org: org || undefined,
         limit: limit ?? undefined,
@@ -3084,8 +2838,6 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
 
       const xml = await readFileContained(projectRoot, absPath, { label: 'manifest' });
 
-      // Ported logic from deployment-assistant.sh:
-      // Extract <types> block where <name>ApexClass</name> exists
       const typeBlocks = xml.split(/<\/types>/);
       const apexClasses = [];
 
@@ -3094,7 +2846,6 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
           const members = block.match(/<members>([^<]+)<\/members>/g) || [];
           for (const m of members) {
             const name = m.replace(/<\/?members>/g, '');
-            // Filter for classes likely to be tests: ends with Test, _Test, Tests, or has Test followed by capital
             if (/(?:Test|_Test|Tests)$/i.test(name) || /Test[A-Z]/.test(name)) {
               apexClasses.push(name);
             }
@@ -3107,8 +2858,6 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
       res.status(500).json({ error: err.message });
     }
   });
-
-  // ── Release Hub: AI code review (SSE) ─────────────────────────────────────
 
   app.post('/api/review', apiLimiter, async (req, res) => {
     if (!requireCsrfToken(req, res, csrfToken)) return;
@@ -3145,7 +2894,8 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
 
       const [diffResult, nameStatusResult] = await Promise.all([
         execa('git', ['diff', `${base}...HEAD`], { cwd: projectRoot, reject: false }),
-        execa('git', ['diff', '--name-status', `${base}...HEAD`], { cwd: projectRoot, reject: false }),
+        // GUARD(test: test/lib/gui-server-routes9.test.js::asks git for exact paths, which it quotes without -z): without -z git quotes and escapes non-ASCII paths
+        execa('git', ['diff', '--name-status', '-z', `${base}...HEAD`], { cwd: projectRoot, reject: false }),
       ]);
       const diff = diffResult.stdout || '';
 
@@ -3194,8 +2944,6 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
     }
   });
 
-  // ── Release Hub: AI explain (SSE) ─────────────────────────────────────────
-
   app.post('/api/explain', apiLimiter, async (req, res) => {
     if (!requireCsrfToken(req, res, csrfToken)) return;
     const { logPath } = req.body ?? {};
@@ -3213,7 +2961,6 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
       const { isAiAvailable: checkAi, runAiPrompt: runAi } = await import('../ai.js');
       const projectRoot = config._projectRoot ?? process.cwd();
 
-      // Resolve log file
       let resolvedLogPath;
       if (logPath) {
         if (path.isAbsolute(logPath) || logPath.includes('..')) {
@@ -3229,7 +2976,6 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
         }
         resolvedLogPath = abs;
       } else {
-        // Find most recent .log file
         const { glob } = await import('glob');
         const candidates = await glob('**/*.log', { cwd: logDir, absolute: true });
         if (candidates.length === 0) {
@@ -3248,9 +2994,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
       try {
         logContent = await readFileContained(projectRoot, resolvedLogPath, { label: 'log' });
       } catch (err) {
-        // A missing file is a 404-shaped condition, not a containment refusal. Without this
-        // the SSE stream reported "resolves outside the project" for a path the caller simply
-        // mistyped.
+        // GUARD(test: test/lib/gui-server-guards.test.js::says that a log to explain does not exist): a mistyped path would read as a path outside the project
         if (err?.code === 'ENOENT') {
           send({ type: 'error', message: `Log file not found: ${path.relative(projectRoot, resolvedLogPath)}` });
           res.end();
@@ -3311,15 +3055,12 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
     }
   });
 
-  // ── Explain: list available log files ─────────────────────────────────────
-
   app.get('/api/logs/list', apiLimiter, async (_req, res) => {
     try {
       if (!(await fs.pathExists(logDir))) {
         return res.json({ files: [] });
       }
       const { glob } = await import('glob');
-      // Root .log files + deploy/rollback .json archives
       const patterns = ['*.log', 'deploy-results/*.json', 'rollback-results/*.json'];
       const logFiles = await glob(patterns, { cwd: logDir });
 
@@ -3337,8 +3078,6 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
       res.status(500).json({ error: err.message });
     }
   });
-
-  // ── Quality: AI fix plan (SSE) ────────────────────────────────────────────
 
   app.post('/api/quality/fix-plan', apiLimiter, async (req, res) => {
     if (!requireCsrfToken(req, res, csrfToken)) return;
@@ -3409,8 +3148,6 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
       if (!res.writableEnded) res.end();
     }
   });
-
-  // ── AI chat (SSE) ─────────────────────────────────────────────────────────
 
   app.post('/api/ai/chat', apiLimiter, async (req, res) => {
     if (!requireCsrfToken(req, res, csrfToken)) return;
@@ -3485,8 +3222,6 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
     }
   });
 
-  // ── Prompt management ─────────────────────────────────────────────────────
-
   app.get('/api/prompts', apiLimiter, async (_req, res) => {
     try {
       const prompts = await getAllPrompts(config._configDir);
@@ -3521,8 +3256,6 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
       res.status(err.message.startsWith('Unknown') ? 404 : 500).json({ error: err.message });
     }
   });
-
-  // ── Dependencies: Tooling API graph ───────────────────────────────────────
 
   /** 5-minute in-memory cache keyed by `org|types` */
   const depCache = new Map();
@@ -3560,7 +3293,6 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
       if (!org || typeof org !== 'string' || !org.trim()) {
         return res.status(400).json({ error: 'org is required' });
       }
-      // Sanitize: org aliases are alphanumeric + hyphens/underscores/dots only
       const safeOrg = String(org).trim();
       if (!/^[A-Za-z0-9@][A-Za-z0-9_.\-@]*$/.test(safeOrg)) {
         return res.status(400).json({ error: 'Invalid org alias' });
@@ -3570,7 +3302,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
         .split(',')
         .map((t) => t.trim())
         .filter(Boolean)
-        .filter((t) => /^[A-Za-z][A-Za-z0-9]*$/.test(t)); // only valid SF type names
+        .filter((t) => /^[A-Za-z][A-Za-z0-9]*$/.test(t));
       if (!typeList.length) {
         return res.status(400).json({ error: 'types must contain at least one valid metadata type' });
       }
@@ -3598,7 +3330,6 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
         return res.status(500).json({ error: err.message });
       }
 
-      // Build graph — deduplicate nodes by id
       const nodesById = new Map();
       const edges = [];
       const edgeSet = new Set();
@@ -3645,8 +3376,6 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
     }
   });
 
-  // ── Dependencies: seed resolution + expand-on-click neighbors (Tier 2) ──────
-
   const DEP_ORG_RE = /^[A-Za-z0-9@][A-Za-z0-9_.\-@]*$/;
 
   /** Run a Tooling SOQL query and return its records, or throw with an sf-extracted message. */
@@ -3654,7 +3383,6 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
     try {
       return await orgQuery(safeOrg, soql, { tooling: true });
     } catch (execErr) {
-      // orgQuery already surfaces sf's structured error message.
       const e = new Error(execErr.message ?? 'sf command failed');
       e.isSfError = true;
       throw e;
@@ -3674,7 +3402,6 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
       const safeName = String(req.query.name ?? '').trim();
       if (!safeName) return res.status(400).json({ error: 'name is required' });
 
-      // CustomObject (and any non-CLI-resolvable graph type) has no resolver: reject as a seed.
       let soql;
       try {
         soql = resolveQueryFor(safeType, safeName);
@@ -3781,13 +3508,11 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
         return res.status(400).json({ error: 'org is required' });
       }
 
-      // Validate org alias
       const safeOrg = String(org).trim();
       if (!/^[A-Za-z0-9@][A-Za-z0-9_.\-@]*$/.test(safeOrg)) {
         return res.status(400).json({ error: 'Invalid org alias' });
       }
 
-      // Only accept relative paths; validate character set before resolving
       const projectRoot = config._projectRoot ?? process.cwd();
       if (path.isAbsolute(manifestParam) || !/^[A-Za-z0-9_.\-/]+$/.test(manifestParam) || manifestParam.includes('..')) {
         return res.status(400).json({ error: 'Invalid manifest path' });
@@ -3807,10 +3532,9 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
         return res.json({ status: 'pass', missing: [], warnings: [] });
       }
 
-      // Build SOQL scoped to the manifest's component names
       const nameList = [...manifestComponents].map((n) => `'${n.replace(/'/g, "''")}'`).join(',');
 
-      // Guard against MALFORMED_QUERY: SOQL IN clause has a character limit
+      // GUARD(test: test/lib/gui-server-guards.test.js::does not query dependencies for a manifest too large for one SOQL query): the query would exceed the SOQL length limit
       if (nameList.length > 15000) {
         return res.status(200).json({
           status: 'warn',
@@ -3831,12 +3555,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
         records = await runToolingQuery(soql, safeOrg);
       } catch (execErr) {
         const errMsg = execErr.message;
-        // MetadataComponentDependency is a capability-gated Tooling object: some
-        // orgs (Dev Hub / Developer Edition) reject the query (INVALID_TYPE /
-        // INVALID_FIELD "…is unknown"). A rejected query means "this org can't run
-        // the dependency check", not "the manifest is bad" — degrade to warn so the
-        // Preflight page shows a tidy "unavailable" note instead of a raw 500 dump,
-        // matching the audit/monitor runners' degrade-to-warn (never error) pattern.
+        // GUARD(test: test/lib/gui-server-routes.test.js::when MetadataComponentDependency is not queryable, not a 500): some orgs do not offer this object; the manifest is not at fault
         return res.status(200).json({
           status: 'warn',
           missing: [],
@@ -3848,10 +3567,8 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
         });
       }
 
-      // For each dependency: if RefMetadataComponentName is not in the manifest,
-      // categorize as either warning (standard type) or missing (custom/unknown type).
-      const missingMap = new Map(); // key: `type:name`, value: { name, type, referencedBy: [] }
-      const warningsMap = new Map(); // key: `type:name`, value: { name, type, referencedBy: [] }
+      const missingMap = new Map();
+      const warningsMap = new Map();
 
       for (const rec of records) {
         const refName = rec.RefMetadataComponentName;
@@ -3859,7 +3576,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
         const srcName = rec.MetadataComponentName;
 
         if (!refName) continue;
-        if (manifestComponents.has(refName)) continue; // deployed together — OK
+        if (manifestComponents.has(refName)) continue;
 
         const key = `${refType}:${refName}`;
         const targetMap = STANDARD_REF_TYPES.has(refType) ? warningsMap : missingMap;
@@ -3888,8 +3605,6 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
     }
   });
 
-  // ── AI availability ────────────────────────────────────────────────────────
-
   app.get('/api/ai/available', apiLimiter, async (_req, res) => {
     try {
       const { isAiAvailable } = await import('../ai.js');
@@ -3900,15 +3615,11 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
     }
   });
 
-  // ── Capability dashboards: scratch / data / docs / coverage ────────────────
-  // These shell out to the `sfdt` binary itself with `--json` and unwrap the
-  // sf-native `{ status, result, warnings }` envelope (see src/lib/output.js).
-  // Read-only commands only — write actions (scratch fill, docs generate) stay
-  // in the CLI / CommandRunner stream path.
   const runSfdtJson = async (args) => {
     const { stdout } = await execa(process.argv[0], [process.argv[1], ...args, '--json'], {
       cwd: config._projectRoot ?? process.cwd(),
-      reject: false, // emitJsonError still prints the envelope on non-zero exit
+      // GUARD(test: test/lib/gui-server-guards.test.js::shows the message of a command that exits non-zero): a failed command still prints its error as JSON
+      reject: false,
     });
     let envelope;
     try { envelope = JSON.parse(stdout); }
@@ -3952,9 +3663,6 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
     }
   });
 
-  // Docs has no read-only query command — generation is a write action. Surface
-  // the configured docs settings + AI gate so the page can show status and a
-  // "generate" trigger note instead of shelling out.
   app.get('/api/docs', apiLimiter, (_req, res) => {
     const docs = config.docs ?? {};
     res.json({
@@ -3970,17 +3678,13 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
     });
   });
 
-  // ── Static: serve pre-built React app ──────────────────────────────────────
-
   if (fs.existsSync(GUI_DIST)) {
     app.use(express.static(GUI_DIST)); // codeql[js/missing-rate-limiting] - localhost-only dev server; static asset delivery does not require rate limiting
 
-    // SPA fallback — all non-API routes return index.html
     app.use(apiLimiter, (_req, res) => {
       res.sendFile(path.join(GUI_DIST, 'index.html'));
     });
   } else {
-    // GUI not built yet — serve a helpful plain-HTML placeholder
     app.get('/', (_req, res) => {
       res.send(buildPlaceholderHtml(version));
     });

@@ -12,7 +12,6 @@ function setSendMessage(impl: SendMessage): void {
 function clearBody(): void {
   document.body.innerHTML = '';
   setWorkspaceViewSink(null);
-  // Workspace is detected as a normal Salesforce context via the synthetic win.
   window.history.replaceState({}, '', 'https://x.lightning.force.com/lightning/setup/SetupOneHome/home');
 }
 
@@ -43,9 +42,6 @@ describe('org-switcher feature', () => {
     const feature = createOrgSwitcherFeature({ onSwitch });
     await feature.onActivate?.();
 
-    // Match the acme org button by its short displayName ('acme'), not the full
-    // host — a URL-shaped substring here trips CodeQL's url-substring rule (a
-    // false positive in a test, but cheaper to dodge than to dismiss).
     const orgBtn = Array.from(
       document.querySelectorAll<HTMLButtonElement>('.sfdt-view-overlay button'),
     ).find((b) => b.textContent?.includes('acme'));

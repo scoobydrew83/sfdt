@@ -42,9 +42,6 @@ import { GUI_ROUTES, initialPageFromPath } from './routes.js';
 
 export const ChatContext = createContext(null);
 
-// Per-page icon and component maps. GUI_ROUTES (routes.js) is the single
-// source of truth for ids/labels/groups — these maps only bind each id to
-// its JSX pieces. Adding a page = one GUI_ROUTES entry + one entry in each.
 const ICONS = {
   dashboard: IconHome,
   drift: IconRefresh,
@@ -107,13 +104,11 @@ const PAGES = {
   settings: SettingsPage,
 };
 
-// Fail fast at module load: every route must have an icon and a component.
 for (const { id } of GUI_ROUTES) {
   if (!ICONS[id]) throw new Error(`GUI route "${id}" has no entry in ICONS (App.jsx)`);
   if (!PAGES[id]) throw new Error(`GUI route "${id}" has no entry in PAGES (App.jsx)`);
 }
 
-// Grouped nav structure derived from GUI_ROUTES: each group has a label and items
 const NAV_GROUPS = GUI_ROUTES.reduce((groups, { id, label, group }) => {
   if (groups.at(-1)?.label !== group) groups.push({ label: group, items: [] });
   groups.at(-1).items.push({ id, label, Icon: ICONS[id] });
@@ -124,8 +119,6 @@ const PAGE_LABELS = Object.fromEntries(
   GUI_ROUTES.map(({ id, label, pageLabel }) => [id, pageLabel ?? label]));
 
 export default function App() {
-  // Boot on the page named by the URL path (e.g. /manifest-builder from the
-  // VS Code extension's deep link); unknown paths fall back to the dashboard.
   const [page, setPage]           = useState(() => initialPageFromPath(window.location.pathname));
   const [project, setProject]     = useState(null);
   const [dark, setDark]           = useState(() =>
@@ -141,8 +134,6 @@ export default function App() {
   const [orgPickerOpen, setOrgPickerOpen] = useState(false);
   const [authExpired, setAuthExpired] = useState(false);
 
-  // Surface a recoverable banner when the launch-token handshake fails, instead
-  // of letting every page silently render an error/empty state.
   useEffect(() => onAuthExpired(() => setAuthExpired(true)), []);
   const orgPickerRef = useRef(null);
 
@@ -192,7 +183,7 @@ export default function App() {
   };
 
   const renderPage = () => {
-    const Page = PAGES[page] ?? Dashboard; // unknown page falls back to Dashboard
+    const Page = PAGES[page] ?? Dashboard;
     return Page === Dashboard ? <Dashboard project={project} /> : <Page />;
   };
 
@@ -232,7 +223,6 @@ export default function App() {
     )}
     <div className="app-shell">
 
-      {/* ── Sidebar ──────────────────────────────────────────────── */}
       <aside className="sidebar">
         <div className="sidebar-brand">
           <div className="brand-mark">
@@ -307,10 +297,8 @@ export default function App() {
         </div>
       </aside>
 
-      {/* ── Main area ─────────────────────────────────────────────── */}
       <div className={`main-area${dark ? '' : ' content-light'}`}>
 
-        {/* Top bar */}
         <header className="topbar">
           <nav className="topbar-crumbs">
             <span>sfdt</span>
@@ -326,7 +314,6 @@ export default function App() {
           </div>
         </header>
 
-        {/* Page content */}
         <div className="page-content">
           <ErrorBoundary key={page}>
             {renderPage()}

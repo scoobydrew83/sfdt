@@ -24,9 +24,6 @@ registerSettingsShape('api-name-generator', API_NAME_GENERATOR_SETTINGS_SCHEMA);
 
 const STORAGE_KEY = 'apiNameGenerator.customPrefixes';
 
-// A thin shim over lib/storage.ts, which is what absorbs the invalidated
-// context. The hand-rolled promise wrappers this replaces called chrome.* on
-// the raw handle, so an orphaned tab threw synchronously on the first read.
 function chromeStorageAdapter() {
   return {
     async get<T = unknown>(key: string): Promise<T | null> {
@@ -70,17 +67,12 @@ export function createApiNameGeneratorFeature(
     const pattern: NamingPattern = apiNameConfig.namingPattern;
     const prefixes: readonly PrefixEntry[] = library.isCustom() ? library.getAll() : DEFAULT_PREFIXES;
 
-    // '.sfdt-stack' supplies the column and the gap, so the controls below stop
-    // carrying their own margin-bottom.
     const body = doc.createElement('div');
     body.className = 'sfdt-view-main sfdt-stack';
 
     const labelInput = doc.createElement('input');
     labelInput.type = 'text';
     labelInput.placeholder = 'Element or resource label';
-    // Was a bare UA-styled input: no border, no background, no colour. On an
-    // injected modal — which declares no color-scheme — Chrome renders that as a
-    // white box with black text, i.e. a glaring rectangle on the dark palette.
     labelInput.className = 'sfdt-field';
     labelInput.setAttribute('aria-label', 'Element or resource label');
     body.appendChild(labelInput);

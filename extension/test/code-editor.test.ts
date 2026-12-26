@@ -23,9 +23,6 @@ function classOf(
 
 describe('tokenizeCode', () => {
   it('is lossless — the tokens always rebuild the source', () => {
-    // The single property that matters: the highlight layer must render the
-    // same characters as the textarea it sits under. Any dropped or duplicated
-    // character shifts every glyph after it out of alignment with the caret.
     const samples = [
       '',
       'x',
@@ -52,8 +49,6 @@ describe('tokenizeCode', () => {
   });
 
   it('treats CAPITALIZED words as types, not keywords', () => {
-    // Apex is case-insensitive, so a fully case-insensitive keyword match would
-    // paint Set/Date/Delete as keywords. Those appear far more often as types.
     expect(classOf('Set<Id> ids;', 'Set')).toBe('t');
     expect(classOf('Date d;', 'Date')).toBe('t');
     expect(classOf('set { x = 1; }', 'set')).toBe('k');
@@ -62,19 +57,11 @@ describe('tokenizeCode', () => {
   });
 
   it('DOES claim a shouted keyword, which is how SOQL is written', () => {
-    // Exact-matching the lowercase set left `SELECT Id FROM Account` — the
-    // conventional spelling of every query — with no highlighting whatsoever,
-    // because each keyword was uppercase and fell through to the type rule.
-    // Uniform case is the discriminator: shouted or quiet is a keyword,
-    // Capitalized is a type or an sObject.
     expect(classOf('SELECT Id FROM Account', 'FROM', SOQL_KEYWORDS)).toBe('k');
     expect(classOf('SELECT Id FROM Account', 'SELECT', SOQL_KEYWORDS)).toBe('k');
     expect(classOf('select id from account', 'from', SOQL_KEYWORDS)).toBe('k');
-    // …and the sObjects whose names ARE keywords stay sObjects, which is the
-    // whole reason this is not just a `toLowerCase()` on both sides.
     expect(classOf('SELECT Id FROM Order', 'Order', SOQL_KEYWORDS)).toBe('t');
     expect(classOf('SELECT Id FROM Group', 'Group', SOQL_KEYWORDS)).toBe('t');
-    // Apex gains the same fix for its inline SOQL, and keeps its type rule.
     expect(classOf('List<Account> a = [SELECT Id FROM Account];', 'SELECT')).toBe('k');
     expect(classOf('Delete d;', 'Delete')).toBe('t');
     expect(classOf('DELETE accounts;', 'DELETE')).toBe('k');
@@ -83,14 +70,10 @@ describe('tokenizeCode', () => {
   it('does not let an apostrophe inside a comment open a string', () => {
     const toks = tokenizeCode("// it's fine\nInteger n = 1;");
     expect(toks[0]).toEqual({ text: "// it's fine", cls: 'c' });
-    // The rest of the line after the comment must still tokenize normally —
-    // i.e. the apostrophe did not swallow it.
     expect(classOf("// it's fine\nInteger n = 1;", '1')).toBe('n');
   });
 
   it('keeps an unterminated string on its own line', () => {
-    // Mid-keystroke state: the user has typed the opening quote and nothing
-    // else. Without the newline bound this eats the remainder of the buffer.
     const src = "String s = 'oops\nInteger n = 7;";
     expect(classOf(src, '7')).toBe('n');
     expect(classOf(src, 'Integer')).toBe('t');
@@ -122,7 +105,6 @@ describe('createCodeEditor', () => {
     ed.setValue('a\nb\nc\nd\ne');
     expect(gutter.textContent).toBe('1\n2\n3\n4\n5');
 
-    // A trailing newline opens a real (empty) line, and the caret can sit on it.
     ed.setValue('a\n');
     expect(gutter.textContent).toBe('1\n2');
   });
@@ -130,7 +112,6 @@ describe('createCodeEditor', () => {
   it('renders the highlight layer with the same text as the textarea', () => {
     const ed = mount("System.debug('hi');");
     const hl = ed.root.querySelector('.sfdt-editor-hl')!;
-    // The builder appends one trailing newline because <pre> swallows it.
     expect(hl.textContent).toBe("System.debug('hi');\n");
     expect(hl.querySelector('.sfdt-tok-s')?.textContent).toBe("'hi'");
   });
@@ -156,8 +137,6 @@ describe('createCodeEditor', () => {
   });
 
   it('builds the highlight layer without innerHTML (markup in source stays text)', () => {
-    // DOM discipline check with teeth: if any path ever used innerHTML, this
-    // source would produce an element rather than a text node.
     const ed = mount("String s = '<img src=x onerror=1>';");
     const hl = ed.root.querySelector('.sfdt-editor-hl')!;
     expect(hl.querySelector('img')).toBeNull();

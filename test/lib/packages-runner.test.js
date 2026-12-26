@@ -15,10 +15,6 @@ import {
   NOTES_FORMAT_VERSION,
 } from '../../src/lib/packages-runner.js';
 
-// The notes file is driven against a REAL temp directory rather than a mocked
-// fs: what breaks here is path resolution and merge semantics, and a mocked fs
-// would only assert my assumptions about them.
-
 let root;
 let config;
 
@@ -36,10 +32,6 @@ afterEach(async () => {
 const notesFile = () => path.join(root, '.sfdt', 'packages.json');
 
 describe('a package key cannot be a JavaScript property name', () => {
-  // The key is caller-supplied (CLI arg, or `args.namespace` on the MCP tool an
-  // LLM may drive from org text) and lands as a property name in
-  // `.sfdt/packages.json` — a COMMITTED file, so a poisoned key travels with a
-  // clone. Flagged by CodeQL as remote property injection on the release PR.
   it.each(['__proto__', 'constructor', 'prototype'])('refuses %s as a key', async (key) => {
     await expect(writePackageNote(config, key, { owner: 'x' })).rejects.toThrow(
       /not a namespace/,
@@ -59,8 +51,6 @@ describe('a package key cannot be a JavaScript property name', () => {
   });
 
   it('does not return a prototype member when a note is absent', async () => {
-    // A bare `store.packages[key]` lookup for an inherited name would hand back
-    // something off Object.prototype instead of a note.
     const res = await writePackageNote(config, 'brandnew', { owner: 'c' });
     expect(res.note).toEqual({ owner: 'c' });
   });
@@ -84,9 +74,13 @@ describe('readPackageNotes', () => {
     await expect(readPackageNotes(config)).rejects.toThrow(/missing a "packages" object/);
   });
 
+  it('drops a poisoned key of a committed file and keeps the rest', async () => {
+    await fs.writeFile(notesFile(), '{"packages":{"__proto__":{"owner":"x"},"constructor":{"owner":"y"},"acme":{"owner":"z"}}}');
+    const { packages } = await readPackageNotes(config);
+    expect(Object.getOwnPropertyNames(packages)).toEqual(['acme']);
+  });
+
   it('refuses a NEWER format version rather than guessing at it', async () => {
-    // A newer sfdt may mean something different by the same keys; rewriting the
-    // file would destroy that.
     await fs.writeJson(notesFile(), { version: NOTES_FORMAT_VERSION + 1, packages: {} });
     await expect(readPackageNotes(config)).rejects.toThrow(/Upgrade sfdt/);
   });
@@ -94,12 +88,8 @@ describe('readPackageNotes', () => {
 
 describe('validateNote', () => {
   it('rejects a latest version that cannot be compared', async () => {
-    // The load-bearing check: an unparseable string stores fine and then
-    // compares against nothing forever, so the package sits at "unknown" while
-    // its owner believes it is being watched.
     expect(validateNote({ latestKnown: 'Winter 26' })).toHaveLength(1);
     expect(validateNote({ latestKnown: '3.10.0' })).toEqual([]);
-    // An explicit clear is allowed.
     expect(validateNote({ latestKnown: '' })).toEqual([]);
   });
 
@@ -133,8 +123,6 @@ describe('writePackageNote', () => {
   });
 
   it('preserves keys written by a NEWER sfdt', async () => {
-    // An older CLI must not strip a colleague's data just by editing a
-    // neighbouring field.
     await fs.writeJson(notesFile(), {
       version: NOTES_FORMAT_VERSION,
       packages: { acme: { url: 'https://a', futureField: 'keep me' } },
@@ -210,8 +198,6 @@ describe('comparePackages', () => {
   });
 
   it('rejects when EITHER org fails — half a comparison is not a comparison', async () => {
-    // Reporting one org's packages as "only in source" because the other query
-    // failed would be a confidently wrong answer.
     vi.mocked(query).mockImplementation(async (org) => {
       if (org === 'prod') throw new Error('no auth for prod');
       return [];

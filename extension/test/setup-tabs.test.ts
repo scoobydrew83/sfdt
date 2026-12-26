@@ -1,13 +1,3 @@
-// Setup Tabs feature tests.
-//
-// We exercise the feature against a happy-dom document seeded with a Setup
-// tab bar (`ul.tabBarItems`). The feature should:
-//
-//   - Inject three tabs when `features.setupTabs` is enabled.
-//   - Add the Automation Home tab when `setupTabs.automationHomeEnabled` is on.
-//   - Collapse into a single dropdown when `setupTabs.groupingEnabled` is on.
-//   - Remove all injected tabs when the toggle flips off, without reload.
-
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { createSetupTabsFeature } from '../features/setup-tabs.js';
 import {
@@ -25,8 +15,6 @@ function resetDom(): void {
 }
 
 async function flushSettings(): Promise<void> {
-  // The chrome.storage shim resolves via queueMicrotask; await a couple of
-  // ticks so the in-memory cache catches up.
   await new Promise((r) => setTimeout(r, 0));
   await new Promise((r) => setTimeout(r, 0));
 }
@@ -85,10 +73,6 @@ describe('extension/features/setup-tabs', () => {
   });
 
   it('uses the org identifier from the URL hostname (v1.2.2 fix)', async () => {
-    // happy-dom is configured with x.lightning.force.com as the page origin,
-    // so the Flows tab href should land on x.my.salesforce-setup.com — NOT
-    // on x.my.salesforce-setup.com via a two-segment construction that
-    // would yield a non-existent host.
     await saveSettings(SettingsSchema.parse({ features: { setupTabs: true } }));
     const feature = createSetupTabsFeature({ waitTimeoutMs: 0 });
     await feature.init?.();
@@ -107,7 +91,6 @@ describe('extension/features/setup-tabs', () => {
     await feature.onActivate?.();
     await flushSettings();
 
-    // The toast shim writes a `.sfdt-toast` div into a container.
     expect(document.querySelector('#sfdt-toast-container')).not.toBeNull();
     expect(document.querySelector('.sfdt-toast')?.textContent).toBe('Setup Tabs enabled');
   });
@@ -130,14 +113,12 @@ describe('extension/features/setup-tabs', () => {
     await feature.init?.();
     expect(document.querySelectorAll('.sfdt-custom-tab')).toHaveLength(3);
 
-    // Force-remove and call refresh — should restore the base tabs.
     document.querySelectorAll('.sfdt-custom-tab').forEach((t) => t.remove());
     await feature.refresh?.();
     expect(document.querySelectorAll('.sfdt-custom-tab')).toHaveLength(3);
   });
 
   it('does nothing if the tab bar never appears (timeout, falsy bar)', async () => {
-    // Drop the tab bar entirely so the wait-for-tab-bar timeout fires.
     document.body.replaceChildren();
     await saveSettings(SettingsSchema.parse({ features: { setupTabs: true } }));
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -177,9 +158,6 @@ describe('setup-tabs teardown', () => {
   });
 });
 
-// A minimal stand-in for `window` so navigation tests can observe
-// `location.href` mutations and provide a Lightning `$A` without touching the
-// real happy-dom window (which would change the page origin for later tests).
 function fakeWin(
   href = 'https://x.lightning.force.com/lightning/setup/Other/home',
 ): { location: { href: string; hostname: string; host: string } } {
@@ -266,12 +244,10 @@ describe('setup-tabs — grouped dropdown interaction', () => {
     expect(dropdown.classList.contains('sfdt-group-dropdown--open')).toBe(true);
     expect(chevron.getAttribute('aria-expanded')).toBe('true');
 
-    // The chevron has its own click handler that re-runs the toggle.
     chevron.click();
     expect(dropdown.classList.contains('sfdt-group-dropdown--open')).toBe(false);
     expect(chevron.getAttribute('aria-expanded')).toBe('false');
 
-    // Re-open and click an in-page menu item (Flows).
     anchor.click();
     const flowsItem = Array.from(
       dropdown.querySelectorAll<HTMLAnchorElement>('a[role="menuitem"]'),
@@ -366,12 +342,11 @@ describe('setup-tabs — Field Access (object-contextual)', () => {
 
 describe('setup-tabs — deferred tab bar', () => {
   it('injects once the tab bar appears after init (MutationObserver path)', async () => {
-    document.body.replaceChildren(); // no tab bar yet
+    document.body.replaceChildren();
     await saveSettings(SettingsSchema.parse({ features: { setupTabs: true } }));
     const feature = createSetupTabsFeature({ waitTimeoutMs: 1000 });
     const pending = feature.init?.();
 
-    // Let the observer attach, then add the tab bar so it fires.
     await new Promise((r) => setTimeout(r, 0));
     const bar = document.createElement('ul');
     bar.className = 'tabBarItems';

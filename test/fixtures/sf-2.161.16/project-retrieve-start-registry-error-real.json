@@ -1,0 +1,9 @@
+{
+  "exitCode": 1,
+  "outputDir": "<scratch>/proj/monitoring-backup/<alias>-<timestamp>/sfdt-batch-0007",
+  "status": 1,
+  "name": "RegistryError",
+  "message": "Missing metadata type definition in registry for id 'ContentWorkspacePermission'.",
+  "warnings": [],
+  "result": null
+}

@@ -1,0 +1,9 @@
+{
+  "exitCode": 1,
+  "outputDir": "<scratch>/proj/monitoring-backup/<alias>-<timestamp>/sfdt-batch-0009",
+  "status": 1,
+  "name": "MetadataTransferError",
+  "message": "Metadata API request failed: An internal error caused this command to fail. isomorphic-git error:\nInvalid checksum in GitIndex buffer: expected 656374732f496e766f6963652f6669656c64732f but saw 838a5ceff83b4587a927b3490fe9a2aaf6e51be7",
+  "warnings": [],
+  "result": null
+}

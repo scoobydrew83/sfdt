@@ -1,48 +1,17 @@
 #!/bin/bash
 
-# Metadata Parser Library
-# Handles mapping of file paths to Salesforce metadata types
-
 set -euo pipefail
 
-# Load custom metadata mappings from config file
-load_custom_mappings() {
-    local config_file="${SFDT_CONFIG_DIR:-tools/config}/metadata-mapping.json"
-
-    if [ ! -f "$config_file" ]; then
-        return 0
-    fi
-
-    # Check if jq is available
-    if ! command -v jq &> /dev/null; then
-        return 0
-    fi
-
-    # Export custom patterns (store in global for now)
-    CUSTOM_PATTERNS=$(jq -r '.customPatterns // {}' "$config_file")
-}
-
-# Hardcoded metadata type mappings
-# Maps file extension/suffix to Salesforce metadata type
 get_metadata_type() {
     local file_path=$1
     local filename=$(basename "$file_path")
 
-    # Check custom patterns first
-    if [ -n "${CUSTOM_PATTERNS:-}" ]; then
-        # This is simplified - in practice would need more robust pattern matching
-        # For now, hardcoded mappings are sufficient
-        :
-    fi
-
-    # Skip test files inside LWC/Aura bundles (e.g., __tests__/*.test.js)
+    # GUARD(test: test/lib/bash-twins-parity.test.js::V02: the JS mapper gives the bash mapper's type and member for every path the): test files would count as components
     if [[ "$file_path" =~ /__tests__/ ]]; then
         echo "SKIP"
         return
     fi
 
-    # Check for bundled components by directory path (LWC, Aura)
-    # These have multiple file types (.js, .html, .css) in same folder
     if [[ "$file_path" =~ /lwc/ ]]; then
         echo "LightningComponentBundle"
         return
@@ -51,17 +20,13 @@ get_metadata_type() {
         echo "AuraDefinitionBundle"
         return
     fi
-    # Agentforce Agent Script authoring bundle: its files (.bundle-meta.xml,
-    # .agent) have no distinctive suffix — identify it by its parent folder.
+    # GUARD(test: test/lib/bash-twins-parity.test.js::V02: the JS mapper gives the bash mapper's type and member for every path the): the files of an agent bundle would have no type
     if [[ "$file_path" =~ /aiAuthoringBundles/ ]]; then
         echo "AiAuthoringBundle"
         return
     fi
 
-    # Extract extension
     case "$filename" in
-        # Agentforce / Einstein agent metadata (Summer '26); suffixes per the
-        # Salesforce metadata registry (source-deploy-retrieve).
         *.bot-meta.xml)
             echo "Bot"
             ;;
@@ -143,34 +108,25 @@ get_metadata_type() {
     esac
 }
 
-# Extract metadata member name from file path
-# Handles special cases like CustomField (Account.Field__c)
 get_member_name() {
     local file_path=$1
     local metadata_type=$2
     local filename=$(basename "$file_path")
 
-    # Handle CustomField special case
     if [ "$metadata_type" == "CustomField" ]; then
-        # Path like: objects/Account/fields/Custom__c.field-meta.xml
-        # Extract: Account.Custom__c
         local object_name=$(echo "$file_path" | sed -n 's/.*objects\/\([^\/]*\)\/.*/\1/p')
         local field_name=$(echo "$filename" | sed 's/\.field-meta\.xml$//')
         echo "${object_name}.${field_name}"
         return
     fi
 
-    # Handle bundled components (LWC, Aura, Agent Script authoring bundle)
     if [ "$metadata_type" == "LightningComponentBundle" ] || [ "$metadata_type" == "AuraDefinitionBundle" ] || [ "$metadata_type" == "AiAuthoringBundle" ]; then
-        # Path like: lwc/myComponent/myComponent.js → myComponent (parent folder)
         local parent_dir=$(dirname "$file_path")
         echo "$(basename "$parent_dir")"
         return
     fi
 
-    # Handle BotVersion: bots/MyBot/v1.botVersion-meta.xml → MyBot.v1
-    # Falls back to the bare version name when the path has no bots/<name>/ segment
-    # (mirrors src/lib/metadata-mapper.js, which returns versionName in that case).
+    # GUARD(test: test/lib/shell-script-guards.test.js::names a bot version alone when its path has no bot): the name would begin with a dot
     if [ "$metadata_type" == "BotVersion" ]; then
         local bot_name=$(echo "$file_path" | sed -n 's/.*bots\/\([^\/]*\)\/.*/\1/p')
         local version_name=$(echo "$filename" | sed 's/\.botVersion-meta\.xml$//')
@@ -182,6 +138,5 @@ get_member_name() {
         return
     fi
 
-    # Standard case: strip all suffixes
     echo "$filename" | sed -E 's/\.(cls-meta\.xml|cls|trigger-meta\.xml|trigger|flow-meta\.xml|object-meta\.xml|permissionset-meta\.xml|layout-meta\.xml|page-meta\.xml|component-meta\.xml|email-meta\.xml|app-meta\.xml|tab-meta\.xml|labels-meta\.xml|lwc-meta\.xml|customMetadata-meta\.xml|md-meta\.xml|externalServiceRegistration-meta\.xml|bot-meta\.xml|genAiPlannerBundle-meta\.xml|genAiPlanner-meta\.xml|genAiPlugin-meta\.xml|genAiFunction-meta\.xml|genAiPromptTemplate-meta\.xml|aiEvaluationDefinition-meta\.xml)$//'
 }

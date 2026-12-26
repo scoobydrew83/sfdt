@@ -39,7 +39,6 @@ describe.skipIf(!LIVE)('live public Trailhead API', () => {
   const client = () =>
     createTrailheadClient({
       fetch: realFetch,
-      // Be a considerate client of a public API we do not pay for.
       minRequestIntervalMs: 250,
       timeoutMs: 20_000,
     });
@@ -58,8 +57,6 @@ describe.skipIf(!LIVE)('live public Trailhead API', () => {
 
     for (const cert of profile.certifications) {
       expect(cert.title).toEqual(expect.any(String));
-      // The non-padded upstream format is the reason toIsoDate exists; if this
-      // ever stops matching, the normalizer needs revisiting.
       if (cert.dateCompletedRaw !== null) {
         expect(cert.dateCompletedRaw).toMatch(/^\d{4}-\d{1,2}-\d{1,2}$/);
         expect(cert.dateCompleted).toMatch(/^\d{4}-\d{2}-\d{2}$/);

@@ -20,7 +20,6 @@
         "testClasses": { "type": "array", "items": { "type": "string" } }
       }
     },
-    "plugins": { "type": "array", "items": { "type": "string" } },
     "features": {
       "type": "object",
       "additionalProperties": { "type": "boolean" }
@@ -141,14 +140,14 @@
             "useRelevantTests": { "type": "boolean" },
             "assumeProd": { "type": "boolean" }
           }
+        },
+        "advisories": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "failOn": { "type": "array", "items": { "type": "string", "minLength": 1 } }
+          }
         }
-      }
-    },
-    "pluginOptions": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "autoDiscover": { "type": "boolean" }
       }
     },
     "pullCache": {
@@ -201,7 +200,8 @@
         "fieldDescriptionMaxMissing": { "type": "integer", "minimum": 0 },
         "connectedAppFlagPermissive": { "type": "boolean" },
         "soapLoginLookbackDays": { "type": "integer", "minimum": 1 },
-        "oauthFlowLookbackDays": { "type": "integer", "minimum": 1 }
+        "oauthFlowLookbackDays": { "type": "integer", "minimum": 1 },
+        "archiveRetentionDays": { "type": "integer", "minimum": 30 }
       }
     },
     "monitoring": {
@@ -214,7 +214,9 @@
         "healthMinScore": { "type": "number", "minimum": 0, "maximum": 100 },
         "orgInfoTrialWarnDays": { "type": "integer", "minimum": 1 },
         "deployHistoryLookback": { "type": "integer", "minimum": 1 },
-        "deprecatedApiLookbackDays": { "type": "integer", "minimum": 1 }
+        "deprecatedApiLookbackDays": { "type": "integer", "minimum": 1 },
+        "recordGrowthWarnPercent": { "type": "number", "minimum": 0 },
+        "recordGrowthMinRecords": { "type": "integer", "minimum": 0 }
       }
     },
     "docs": {

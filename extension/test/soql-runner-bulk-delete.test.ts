@@ -1,19 +1,3 @@
-// C-P4-2 — bulk delete, as WIRED INTO the SOQL runner.
-//
-// features/soql-bulk-delete.ts owns the gates and test/soql-bulk-delete.test.ts
-// pins them in isolation. This file pins the call site, because a guard rail
-// that is correct in the model and bypassed by the UI is not a guard rail:
-//
-//   - the control is not built at all unless the user opted in (AC-2);
-//   - clicking it writes the backup CSV — through the P1-3 `recordsToCsv`, not
-//     a second serialiser — BEFORE the confirm dialog appears (AC-1);
-//   - Confirm stays disabled until the exact phrase is typed, and Cancel or
-//     Escape leave the org untouched;
-//   - only after all of that does a DELETE reach the worker proxy.
-//
-// Separate from test/soql-runner.test.ts (2,200 lines already) so the
-// destructive path has one file a reviewer can read end to end.
-
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
   createSoqlRunnerFeature,
@@ -74,10 +58,7 @@ beforeEach(() => {
   downloads = [];
   origCreate = URL.createObjectURL;
   origRevoke = URL.revokeObjectURL;
-  // A same-origin stub rather than a real `blob:` URL: happy-dom follows the
-  // hidden <a download>'s click and navigates the document, and a blob: URL
-  // leaves it on an opaque origin where the next test's history.replaceState
-  // throws. Same trick as test/metadata-retrieve.test.ts.
+  // GUARD(test: extension/test/soql-runner-bulk-delete.test.ts::is a labelled modal dialog with the phrase spelled out): happy-dom follows the link and breaks the origin of later tests
   URL.createObjectURL = ((part: Blob) => {
     downloads.push(part);
     return BLOB_STUB_URL;
@@ -87,11 +68,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  // Dismiss any dialog a test left standing. `cleanup()` is what removes the
-  // dialog's document-level keydown listener, and beforeEach's DOM wipe does
-  // not run it — so a left-open dialog leaks a listener that then swallows the
-  // NEXT test's Escape (the dialog consumes the key so it cannot also close the
-  // modal behind it). Cheap to prevent here; very confusing to debug later.
+  // GUARD(test: extension/test/soql-runner-bulk-delete.test.ts::deletes nothing when the dialog is dismissed with Escape): an open dialog would swallow the Escape of the next test
   for (let guard = 0; guard < 5; guard += 1) {
     const open = document.querySelector('.sfdt-confirm-overlay');
     if (!open) break;
@@ -146,8 +123,6 @@ async function confirmWith(phrase: string, confirmLabel: string): Promise<void> 
 describe('bulk delete is not reachable without the opt-in (AC-2)', () => {
   it('does not build the control at all for a user who has not opted in', async () => {
     await openWithRows(ROWS, { enabled: false });
-    // Absent, not hidden: a hidden destructive button is one style write away
-    // from being clickable.
     expect(deleteBtn()).toBeUndefined();
     expect(
       Array.from(document.querySelectorAll('button')).some((b) =>
@@ -161,8 +136,6 @@ describe('bulk delete is not reachable without the opt-in (AC-2)', () => {
     const del = deleteBtn()!;
     expect(del.textContent).toBe('Delete 2 rows');
     expect(del.getAttribute('aria-label')).toBe('Delete 2 Account records');
-    // The preview count is on the button before anything is clicked, and the
-    // title says exactly what will be asked for.
     expect(del.title).toContain('DELETE 2 Account');
     expect(del.className).toContain('sfdt-danger');
   });
@@ -183,9 +156,6 @@ describe('the backup runs before the question is asked (AC-1)', () => {
 
     expect(downloads).toHaveLength(1);
     const csv = await downloads[0]!.text();
-    // Byte-identical to what Export CSV produces for the same rows: ONE
-    // serialiser, so the backup quotes exactly the way the export the user
-    // already trusts does.
     expect(csv).toBe(recordsToCsv(ROWS));
     expect(csv).toContain('001000000000001AAA');
     expect(overlay()).not.toBeNull();
@@ -202,7 +172,6 @@ describe('the typed confirm gate (AC-1)', () => {
     expect(card.getAttribute('aria-labelledby')).toBeTruthy();
     const input = overlay()!.querySelector('input') as HTMLInputElement;
     expect(input.getAttribute('aria-label')).toBe('Type DELETE 2 Account to confirm');
-    // Focus lands on the safe control, never the destructive one.
     expect(document.activeElement).toBe(input);
   });
 
@@ -218,7 +187,7 @@ describe('the typed confirm gate (AC-1)', () => {
     )!;
     expect(confirm.disabled).toBe(true);
 
-    input.value = 'DELETE 2 Accounts'; // plural — wrong
+    input.value = 'DELETE 2 Accounts';
     input.dispatchEvent(new Event('input'));
     expect(confirm.disabled).toBe(true);
     confirm.click();
@@ -240,8 +209,6 @@ describe('the typed confirm gate (AC-1)', () => {
     await tick();
     await tick();
     expect(api.apiRequest).not.toHaveBeenCalled();
-    // The backup still went out. A CSV of rows you did NOT delete is harmless;
-    // the reverse is not.
     expect(downloads).toHaveLength(1);
   });
 
@@ -257,14 +224,6 @@ describe('the typed confirm gate (AC-1)', () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// B1 (review round 1) — focus restore
-//
-// The trigger used to be disabled at click time, before the dialog opened. A
-// disabled element cannot receive focus, so the dialog's focus-restore landed
-// on <body> and the keyboard user was stranded — while the PR claimed "focus
-// restore ✅". Nothing asserted it. These do.
-// ---------------------------------------------------------------------------
 describe('focus is restored to the trigger (B1)', () => {
   it('returns focus to the Delete button when the dialog is cancelled', async () => {
     await openWithRows(ROWS);
@@ -296,13 +255,6 @@ describe('focus is restored to the trigger (B1)', () => {
   });
 
   it('leaves the trigger enabled while the dialog is up, and disables it only once deleting starts', async () => {
-    // The mechanism, not just the symptom: if this button is disabled while the
-    // dialog is open, the restore above cannot work no matter what the dialog
-    // does.
-    //
-    // Both halves, because for one round only the first was asserted and the
-    // mutation that stops `onConfirmed` disabling the trigger survived — a test
-    // whose NAME described behaviour nothing checked.
     let disabledDuringDialog: boolean | null = null;
     let disabledAtFirstDelete: boolean | null = null;
     const trigger: { el: HTMLButtonElement | null } = { el: null };
@@ -327,9 +279,6 @@ describe('focus is restored to the trigger (B1)', () => {
   });
 
   it('hands focus to Run when the completed delete takes the trigger off screen', async () => {
-    // Every row deleted ⇒ the result set is empty ⇒ the Delete button is gone.
-    // Focus was correctly restored to it when the dialog closed, so leaving it
-    // there would strand the user on a detached node.
     await openWithRows(ROWS);
     const del = deleteBtn()!;
     del.focus();
@@ -341,37 +290,22 @@ describe('focus is restored to the trigger (B1)', () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// B2 (review round 1) — the backup guarantee
-//
-// "If the backup cannot be written, nothing is deleted" was a false safety
-// claim: the gate only checked that the download call did not throw, so a
-// download that silently no-opped still let the delete run. The gate now checks
-// the PAYLOAD and the handoff, and the copy claims only what is checkable.
-// ---------------------------------------------------------------------------
 describe('the backup gate checks the payload, not just the call (B2)', () => {
   it('blocks the delete when the download silently no-ops', async () => {
-    // The reviewer's probe. `triggerDownload` returns the object URL it minted;
-    // a browser (or a stub) that hands back nothing means the handoff did not
-    // happen, and that is now a failed gate rather than a cheerful "saved".
     URL.createObjectURL = (() => '') as unknown as typeof URL.createObjectURL;
     const api = await openWithRows(ROWS);
     deleteBtn()!.click();
     await tick();
     await tick();
 
-    expect(overlay()).toBeNull(); // never even asked
+    expect(overlay()).toBeNull();
     expect(api.apiRequest).not.toHaveBeenCalled();
     expect(document.body.textContent).toContain('No records were deleted.');
   });
 
   it('blocks the delete when the generated CSV does not contain every row', async () => {
-    // A backup of nothing must not pass for a backup. The rows carry an Id the
-    // plan will use, but the serialised CSV is emptied out from under it.
     const rows = [{ attributes: { type: 'Account' }, Id: '001000000000009AAA' }];
     const api = await openWithRows(rows);
-    // Empty the blob the download would carry, simulating a serialiser that
-    // produced nothing while still "succeeding".
     const realBlobText = Blob.prototype.text;
     URL.createObjectURL = ((part: Blob) => {
       downloads.push(part);
@@ -379,7 +313,6 @@ describe('the backup gate checks the payload, not just the call (B2)', () => {
     }) as unknown as typeof URL.createObjectURL;
     expect(realBlobText).toBeDefined();
 
-    // Drive the payload check directly — it is the gate, and it is pure.
     const { backupCsvCoversPlan, planBulkDelete } = await import(
       '../features/soql-bulk-delete.js'
     );
@@ -408,15 +341,10 @@ describe('the backup gate checks the payload, not just the call (B2)', () => {
     const text = overlay()!.textContent ?? '';
     expect(text).toContain('generated and handed to your browser');
     expect(text).toContain('cannot confirm it reached your disk');
-    // The old, false claim must not come back.
     expect(text).not.toContain('has just been downloaded');
   });
 
   it('the toolbar tooltip claims only what the extension can observe (C-FIX-5)', async () => {
-    // The one spot the B2 copy sweep missed. "Downloads a backup CSV" asserts
-    // the part that is structurally unobservable without the `downloads`
-    // permission — on the control whose entire safety story is the backup —
-    // while the dialog, features.mdx and privacy.mdx all say the honest thing.
     await openWithRows(ROWS);
     const title = deleteBtn()!.title;
     expect(title).not.toContain('Downloads a backup');
@@ -426,8 +354,6 @@ describe('the backup gate checks the payload, not just the call (B2)', () => {
   });
 
   it('says the backup holds only the selected columns (N2)', async () => {
-    // A partial backup is a partial restore, and the user finds that out at
-    // restore time unless it is said here.
     await openWithRows(ROWS);
     deleteBtn()!.click();
     await tick();
@@ -435,9 +361,6 @@ describe('the backup gate checks the payload, not just the call (B2)', () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// B3 (review round 1) — stopping a confirmed delete
-// ---------------------------------------------------------------------------
 describe('a confirmed delete can be stopped (B3)', () => {
   const manyRows = Array.from({ length: 60 }, (_, i) => ({
     attributes: { type: 'Account' },
@@ -446,9 +369,6 @@ describe('a confirmed delete can be stopped (B3)', () => {
 
   it('offers a Cancel control only while deleting, and stops the next wave', async () => {
     const seen: string[] = [];
-    // Each delete spans a macrotask, so the waves are actually separated in
-    // time — a wave of instantly-resolved promises drains in one microtask
-    // checkpoint and there is no moment at which a human could cancel.
     const apiRequest = vi.fn(
       (_m: string, endpoint: string) =>
         new Promise((resolve) => {
@@ -462,7 +382,7 @@ describe('a confirmed delete can be stopped (B3)', () => {
     const cancel = Array.from(document.querySelectorAll('button')).find(
       (b) => b.getAttribute('aria-label') === 'Stop deleting',
     )!;
-    expect(cancel.style.display).toBe('none'); // hidden until deleting starts
+    expect(cancel.style.display).toBe('none');
 
     deleteBtn()!.click();
     await tick();
@@ -470,7 +390,6 @@ describe('a confirmed delete can be stopped (B3)', () => {
     const input = card.querySelector('input') as HTMLInputElement;
     input.value = 'DELETE 60 Account';
     input.dispatchEvent(new Event('input'));
-    // Press Confirm and cancel before the waves drain.
     Array.from(card.querySelectorAll('button'))
       .find((b) => b.textContent === 'Delete 60 Account records')!
       .click();
@@ -478,10 +397,8 @@ describe('a confirmed delete can be stopped (B3)', () => {
     cancel.click();
     for (let i = 0; i < 10; i += 1) await tick();
 
-    // 60 rows at the default wave of 25 would be 60 requests uninterrupted;
-    // cancelled during the first wave, only that wave is ever issued.
     expect(seen.length).toBe(25);
-    expect(cancel.style.display).toBe('none'); // reset afterwards
+    expect(cancel.style.display).toBe('none');
     const status = document.querySelector('[role="status"]') as HTMLElement;
     expect(status.textContent).toContain('Deleted');
   });
@@ -522,7 +439,6 @@ describe('a confirmed delete can be stopped (B3)', () => {
       .find((b) => b.textContent === 'Delete 60 Account records')!
       .click();
     await tick();
-    // Close the view out from under the running delete.
     (
       Array.from(document.querySelectorAll('button')).find(
         (b) => b.getAttribute('aria-label') === 'Close',
@@ -534,17 +450,6 @@ describe('a confirmed delete can be stopped (B3)', () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// C-FIX-5 — a stopped run is reported as stopped
-//
-// Round 2's N1. With zero failures a CANCELLED run took the else branch: a
-// GREEN "Deleted 25 Account record(s)" toast, no report panel at all, and
-// `recordActivity` logging `status: 'success'`. So round 1's N6 —
-// `formatBulkDeleteReport`'s "Canceled before the remaining rows were
-// attempted." being unreachable in production — did not fall out when the
-// signal was wired; it moved. The numbers were honest and the table was
-// authoritative; a green tick after someone presses Cancel is still wrong.
-// ---------------------------------------------------------------------------
 describe('a stopped run is reported as stopped (C-FIX-5)', () => {
   const manyRows = Array.from({ length: 60 }, (_, i) => ({
     attributes: { type: 'Account' },
@@ -565,10 +470,6 @@ describe('a stopped run is reported as stopped (C-FIX-5)', () => {
       () =>
         new Promise((resolve) => {
           issued += 1;
-          // The Cancel control has to be REACHABLE while the deletes run, not
-          // merely reset afterwards — the existing B3 test asserted 'none'
-          // before and after and clicked it in between, which a mutation that
-          // never showed it survived.
           if (seen.cancel && seen.cancel.style.display !== 'none') {
             cancelVisibleWhileDeleting = true;
           }
@@ -627,33 +528,20 @@ describe('a stopped run is reported as stopped (C-FIX-5)', () => {
   });
 
   it('a new query stops the delete, and says so somewhere that is not the table', async () => {
-    // Documented in the CHANGELOG and on sfdt.dev, and until now entirely
-    // untested. The status line is the second half: `Deleted 25 of 60 · re-run
-    // the query to refresh the table` used to land ABOVE the new result set —
-    // describing rows that are no longer on screen, advising the user to do the
-    // thing they just did.
     const { issued } = await runAndStop(() => btn('Run')!.click());
 
     expect(issued, 'the new query aborted the run between waves').toBe(25);
     const status = document.querySelector('[role="status"]') as HTMLElement;
     expect(status.textContent).not.toContain('re-run the query to refresh the table');
     expect(status.textContent).toContain('60 rows');
-    // …and the report panel is not left describing the replaced rows either.
     expect(document.body.textContent).not.toContain(
       'Canceled before the remaining rows were attempted.',
     );
-    // The user is still told, through the one channel not anchored to a table.
     expect(document.body.textContent).toContain('Delete stopped by the new query');
     expect(document.body.textContent).toContain('25 of 60 Account record(s)');
   });
 });
 
-// ---------------------------------------------------------------------------
-// C-FIX-5 — the rest of round 2's mutation survivors.
-//
-// Every one is behaviour that is CORRECT today and was asserted by nothing, so
-// the mutation that broke it stayed green.
-// ---------------------------------------------------------------------------
 describe('pruning keeps every row the org did not confirm gone (C-FIX-5)', () => {
   const THREE = [
     { attributes: { type: 'Account' }, Id: '001000000000001AAA', Name: 'Gone' },
@@ -665,9 +553,6 @@ describe('pruning keeps every row the org did not confirm gone (C-FIX-5)', () =>
     (document.querySelector('table.sfdt-table') as HTMLElement | null)?.textContent ?? '';
 
   it('leaves the failed and the timed-out rows in the table', async () => {
-    // The entire point of N4's replacement: only the Ids the org CONFIRMED
-    // gone are dropped. The timed-out row especially — its outcome is unknown,
-    // and it is the one to re-check.
     const apiRequest = vi.fn(async (_method: string, endpoint: string) => {
       if (endpoint.endsWith('002AAA')) {
         const err = new Error('ENTITY_IS_DELETED') as Error & { sfdtKind: string };
@@ -695,9 +580,6 @@ describe('pruning keeps every row the org did not confirm gone (C-FIX-5)', () =>
   });
 
   it('leaves rows that carry no usable Id exactly where they were', async () => {
-    // `planBulkDelete` skips an unusable Id rather than refusing the set, so a
-    // result set can legitimately mix deletable and undeletable rows. Pruning
-    // must not take the ones it never touched.
     await openWithRows([
       { attributes: { type: 'Account' }, Id: '001000000000001AAA', Name: 'Deletable' },
       { attributes: { type: 'Account' }, Id: '', Name: 'NoIdHere' },
@@ -709,16 +591,12 @@ describe('pruning keeps every row the org did not confirm gone (C-FIX-5)', () =>
 
     expect(tableText()).not.toContain('001000000000001AAA');
     expect(tableText()).toContain('NoIdHere');
-    // Nothing deletable is left, so the control takes itself off screen.
     expect(deleteBtn()!.style.display).toBe('none');
   });
 });
 
 describe('the feature is usable again after a run (C-FIX-5)', () => {
   it('a second delete works once the first has finished', async () => {
-    // `deleteInFlight = false` in the finally is what makes this true, and
-    // nothing asserted it — the mutation that leaves the flag latched high
-    // disables the whole feature after one use and survived green.
     const FOUR = [
       { attributes: { type: 'Account' }, Id: '001000000000001AAA', Name: 'A' },
       { attributes: { type: 'Account' }, Id: '001000000000002AAA', Name: 'B' },
@@ -726,8 +604,6 @@ describe('the feature is usable again after a run (C-FIX-5)', () => {
     const api = await openWithRows(FOUR);
     deleteBtn()!.click();
     await tick();
-    // Refuse the first one: even a run that deleted nothing must release the
-    // latch, or a mis-typed phrase costs the user the feature.
     Array.from(overlay()!.querySelectorAll('button'))
       .find((b) => b.textContent === 'Cancel')!
       .click();
@@ -762,8 +638,6 @@ describe('the delete itself', () => {
     );
     const status = document.querySelector('[role="status"]') as HTMLElement;
     expect(status.textContent).toContain('Deleted 2 of 2');
-    // The table on screen is now stale, and the status line says so rather than
-    // leaving the user to guess.
     expect(status.textContent).toContain('re-run the query');
   });
 
@@ -816,7 +690,6 @@ describe('the delete itself', () => {
     expect(report).toBeDefined();
     expect(report!.textContent).toContain('Deleted 1 of 2 Account records.');
     expect(report!.textContent).toContain('ENTITY_IS_DELETED');
-    // renderSfError() from ui/panels.ts (C-FIX-4), not a hand-rolled console div.
     expect(report!.className).toBe('sfdt-console sfdt-error');
   });
 
@@ -835,18 +708,10 @@ describe('the delete itself', () => {
     btn('Run')!.click();
     await tick();
     await tick();
-    // A stale report next to fresh rows reads as if the NEW rows failed.
     expect(document.body.textContent).not.toContain('001000000000002AAA — nope');
   });
 });
 
-// ---------------------------------------------------------------------------
-// N8 (review round 1) — the SOSL path had no coverage at all.
-//
-// It is the path most likely to break: groupSearchRecords strips the
-// `attributes` envelope, so those rows cannot say which object they belong to
-// and the group heading is the only source of that name.
-// ---------------------------------------------------------------------------
 describe('SOSL result groups', () => {
   async function openSosl(
     apiOverrides: Partial<SalesforceApiClient> = {},
@@ -885,9 +750,6 @@ describe('SOSL result groups', () => {
   });
 
   it('deletes only that group’s rows, against that group’s object', async () => {
-    // The rows carry no `attributes` by the time they reach the toolbar, so
-    // without the group heading feeding the plan this would refuse as
-    // 'unknown-object' — or, worse, delete against the wrong object.
     const apiRequest = vi.fn(async () => null);
     const api = await openSosl({
       apiRequest: apiRequest as unknown as SalesforceApiClient['apiRequest'],
@@ -915,8 +777,6 @@ describe('SOSL result groups', () => {
     await tick();
     await confirmWith('DELETE 1 Contact', 'Delete 1 Contact record');
 
-    // The Contact group had one row; it is gone, heading and all. Account is
-    // untouched and still offers its own delete.
     expect(document.body.textContent).not.toContain('Contact · ');
     expect(document.body.textContent).toContain('Account · 2 rows');
     const remaining = Array.from(document.querySelectorAll('button')).filter((b) =>
@@ -926,9 +786,6 @@ describe('SOSL result groups', () => {
   });
 
   it('refuses to start a second group’s delete while one is running (N3)', async () => {
-    // Both groups' buttons write to the same status line and the same report
-    // panel; two in flight would interleave and leave a report about the wrong
-    // rows. The first click owns the operation until it finishes.
     const api = await openSosl({
       apiRequest: vi.fn(
         () => new Promise((resolve) => setTimeout(() => resolve(null), 0)),
@@ -942,8 +799,6 @@ describe('SOSL result groups', () => {
     )!;
     accountDelete.click();
     await tick();
-    // A second group's Delete while the first dialog is up must do nothing —
-    // in particular it must not open a second dialog over the first.
     contactDelete.click();
     await tick();
     expect(document.querySelectorAll('.sfdt-confirm-overlay')).toHaveLength(1);
@@ -951,7 +806,6 @@ describe('SOSL result groups', () => {
 
     await confirmWith('DELETE 2 Account', 'Delete 2 Account records');
     for (let i = 0; i < 6; i += 1) await tick();
-    // Only the Account rows were ever deleted.
     const calls = (api.apiRequest as unknown as ReturnType<typeof vi.fn>).mock.calls;
     expect(calls.every(([, endpoint]) => String(endpoint).includes('/Account/'))).toBe(true);
   });
@@ -974,10 +828,7 @@ describe('downloadDeleteBackup()', () => {
     expect(downloads).toHaveLength(1);
     const csv = await downloads[0]!.text();
     expect(csv).toBe(recordsToCsv(rows));
-    // The quoting the shared serialiser already does — not re-implemented here.
     expect(csv).toContain('"Comma, Inc ""quoted"""');
-    // lib/download.ts's revoke, which is half the reason the backup goes
-    // through it rather than hand-rolling the blob dance a sixth time.
     expect(revoked).toEqual([BLOB_STUB_URL]);
   });
 });

@@ -41,12 +41,8 @@ export default function Dashboard({ project }) {
     return cancel;
   }, [loadData]);
 
-  // ─── Derived stat values ──────────────────────────────────────────────────
-
-  // Test Runs card
   const testRuns    = tests?.runs ?? [];
   const testRunCount = testRuns.length;
-  // Sparkline: last 7 pass-rates (0–100)
   const testSparkline = testRuns.slice(-7).map((r) => {
     const total = (r.passed ?? 0) + (r.failed ?? 0);
     return total > 0 ? Math.round(((r.passed ?? 0) / total) * 100) : 0;
@@ -56,7 +52,6 @@ export default function Dashboard({ project }) {
   }).length;
   const testTrend = thisWeek > 0 ? `+${thisWeek} this week` : undefined;
 
-  // Preflight card
   const preflightChecks = preflight?.checks ?? [];
   const preflightPassed = preflightChecks.filter((c) => c.status === 'pass').length;
   const preflightFailed = preflightChecks.filter((c) => c.status === 'fail' || c.status === 'error').length;
@@ -69,10 +64,7 @@ export default function Dashboard({ project }) {
     : preflightTotal > 0 ? 'All passed' : undefined;
   const preflightTrendColor = preflightFailed > 0 ? 'danger' : 'success';
 
-  // Drift card. The drift script records each differing component as Added,
-  // Modified or Deleted, so anything not "clean" has drifted. Only a check that
-  // ran ('drift' or 'clean') may say Clean; a failed check ('error') or no check
-  // yet says so instead.
+  // GUARD(test: gui/src/pages/Dashboard.test.jsx::U021: with no drift snapshot yet the card does not say Clean): no snapshot and a failed check are not clean
   const driftFailed     = drift?.status === 'error';
   const driftRead       = drift?.status === 'drift' || drift?.status === 'clean';
   const driftComponents = driftRead ? (drift?.components ?? []) : [];
@@ -85,10 +77,8 @@ export default function Dashboard({ project }) {
       : undefined;
   const driftTrendColor = driftFailed || driftedCount > 0 ? 'danger' : 'success';
   const driftAccent     = driftFailed ? 'red' : !driftRead ? 'brand' : driftedCount > 0 ? 'red' : 'green';
-  // Flat sparkline from single value
   const driftSparkline  = driftRead ? Array(7).fill(driftedCount) : undefined;
 
-  // Deployments card
   const deployHistory   = deploys?.history ?? [];
   const deployCount     = deployHistory.length;
   const recentDeploys   = deployHistory.filter((d) => {
@@ -96,8 +86,6 @@ export default function Dashboard({ project }) {
   }).length;
   const deploySparkline = deployHistory.slice(-7).map((d) => (d.exitCode === 0 ? 1 : 0));
   const deployTrend     = recentDeploys > 0 ? `+${recentDeploys} this week` : undefined;
-
-  // ─── Loading skeleton ─────────────────────────────────────────────────────
 
   if (loading) {
     return (
@@ -139,7 +127,6 @@ export default function Dashboard({ project }) {
     );
   }
 
-  // ─── Activity feed ────────────────────────────────────────────────────────
   const lastTest = testRuns[0];
   const activity = [];
   if (lastTest) {
@@ -189,7 +176,6 @@ export default function Dashboard({ project }) {
         </div>
       </div>
 
-      {/* 4-up stat cards */}
       <div className="stats-grid">
         <StatCard
           label="Test Runs"
@@ -231,7 +217,6 @@ export default function Dashboard({ project }) {
 
       <div className="two-col" style={{ gap: 24 }}>
 
-        {/* Recent tests */}
         <div className="card">
           <div className="card-head">
             <div>
@@ -275,7 +260,6 @@ export default function Dashboard({ project }) {
           )}
         </div>
 
-        {/* Activity + preflight */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--s-4)' }}>
 
           <div className="card">

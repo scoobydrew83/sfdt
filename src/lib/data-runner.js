@@ -155,15 +155,7 @@ function sfError(err) {
   return err;
 }
 
-// ---------------------------------------------------------------------------
-// Delete planning
-//
-// A delete replaces a query's select list with `Id` and runs the rest as written.
-// That is only the same set of records when the query selects records in the
-// first place, and when this code finds the same top-level FROM the org would.
-// Everything below therefore accepts a known shape and skips the rest: a query
-// that cannot be shown to match the same records is never rewritten.
-// ---------------------------------------------------------------------------
+// GUARD(test: test/lib/data-delete.test.js::U125: a select-list function not known to keep one row per record is refused): a misread query would delete other records than it selects
 
 /** Select-list functions that turn a query into counts or groups. */
 const AGGREGATE_FUNCTIONS = new Set(['count', 'count_distinct', 'sum', 'avg', 'min', 'max', 'grouping']);
@@ -187,7 +179,7 @@ const SOQL_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const SOQL_FIELD_PATH = /^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/;
 const SOQL_WORD_CHAR = /[A-Za-z0-9_.]/;
 const SOQL_OPERATOR_CHAR = /[=!<>+\-:]/;
-// Tab, line feed and carriage return are whitespace; every other control character is refused.
+// GUARD(test: test/lib/data-delete.test.js::U125: a top-level GROUP BY is refused, also without an aggregate in the select): tab, line feed and carriage return are valid SOQL whitespace
 const CONTROL_CHAR = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
 
 const SKIP_NOT_TEXT = 'not a text query';
@@ -256,7 +248,7 @@ function rowFunctionCallEnd(list, i) {
   for (let j = i + 2; j < list.length; j++) {
     const t = list[j];
     if (t.kind === ')') return j + 1;
-    // No bare parentheses, and no operator other than the sign of a number.
+    // GUARD(test: test/lib/data-delete.test.js::U125: a select list that is empty or not made of fields is refused, not): bare parentheses or operators mean this is not a field list
     if (t.kind === '(' || (t.kind === 'operator' && t.text !== '-' && t.text !== '+')) return SKIP_SELECT_LIST;
     if (t.kind === 'word' && list[j + 1]?.kind === '(') {
       const end = rowFunctionCallEnd(list, j);
@@ -272,7 +264,7 @@ function selectItemEnd(list, i) {
   const t = list[i];
   if (!t) return SKIP_SELECT_LIST;
   if (t.kind === '(') {
-    // A child subquery. Its own fields and filter do not change which parent records match.
+    // GUARD(test: test/lib/data-delete.test.js::U164: a select list with a child subquery still deletes the parent object): a child subquery does not change which parent records match
     if (!isWord(list[i + 1], 'select')) return SKIP_SELECT_LIST;
     return list.findIndex((c, j) => j > i && c.kind === ')' && c.depth === t.depth) + 1;
   }
@@ -288,7 +280,7 @@ function selectItemEnd(list, i) {
   if (list[i + 1]?.kind === '(') {
     const end = rowFunctionCallEnd(list, i);
     if (typeof end === 'string') return end;
-    // A function result may carry an alias: FORMAT(Amount) amt.
+    // GUARD(test: test/lib/data-delete.test.js::U125: select lists of fields, child subqueries, TYPEOF and row functions are): a function result may carry an alias
     return list[end]?.kind === 'word' && SOQL_NAME.test(list[end].text) ? end + 1 : end;
   }
   return SOQL_FIELD_PATH.test(t.text) ? i + 1 : SKIP_SELECT_LIST;
@@ -438,19 +430,15 @@ function count(v) {
  */
 export async function deleteDataSet(config, setName, orgAlias) {
   const queries = await readQueries(config, setName);
-  // A delete job must finish before its result can be reported, so it always waits.
+  // GUARD(test: test/lib/data-delete.test.js::U125: still waits for both jobs when data.bulk.waitMinutes is): without a wait the delete result is unknown
   const waitMinutes = Math.max(1, Number(config.data?.bulk?.waitMinutes) || BULK_DEFAULT_WAIT_MINUTES);
   const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'sfdt-delete-'));
   const results = [];
   try {
-    // Run a delete for EVERY query — a data set may have multiple queries for the
-    // same sObject (different WHERE filters). Deduping by sObject would silently
-    // leave the records matched by all but the first such query behind.
+    // GUARD(test: test/lib/data-runner.test.js::runs every query, including multiple for the same sObject): deduplicating by object leaves records of later queries behind
     for (const [n, step] of planDataSetDelete(queries).entries()) {
       if (step.skip) {
-        // Record as skipped rather than silently dropping — the user already
-        // confirmed deletion and would otherwise have no way to know a query was
-        // not run.
+        // GUARD(test: test/lib/data-delete.test.js::U125: a skipped query is reported with its reason, and runs no sf command): the user confirmed the delete and must see what was not run
         results.push({ sobject: null, status: 'skipped', query: oneLine(step.query), reason: step.skip });
         continue;
       }
@@ -505,12 +493,10 @@ async function deleteMatching(sobject, idQuery, orgAlias, idFile, waitMinutes) {
     }
     return { ...entry, status: 'ok' };
   } catch (err) {
-    // Prefer sf's structured error (stdout/stderr) over the opaque execa
-    // message, matching org-query/monitor-runner.
+    // GUARD(test: test/lib/data-delete.test.js::is an error with sf's own message, and nothing is deleted): the execa message hides the reason that sf gives
     const sfErr = safeParse(err?.stdout) ?? safeParse(err?.stderr);
     const result = { ...entry, status: 'error', error: oneLine(sfErr?.message ?? err.message) };
-    // A delete job that finished with rejected records is an sf error (exit 1) that carries
-    // the job id in `data.jobId` and no record counts (plugin-data 5.1.32, lib/bulkIngest.js).
+    // GUARD(test: test/lib/data-delete.test.js::make the object an error that keeps the job id): rejected records make sf exit 1 with only a job id
     const jobId = deleting && typeof sfErr?.data?.jobId === 'string' ? sfErr.data.jobId : null;
     if (jobId) {
       result.jobId = jobId;
@@ -523,25 +509,6 @@ async function deleteMatching(sobject, idQuery, orgAlias, idFile, waitMinutes) {
 function oneLine(s) {
   return String(s ?? '').replace(/[\r\n]+/g, ' ').slice(0, 300);
 }
-
-// ---------------------------------------------------------------------------
-// Bulk API v2 loading
-//
-// `sf data import tree` tops out in the low thousands of records and cannot
-// upsert, so a data set that needs either uses a `bulk.json` spec instead:
-//
-//   { "operations": [
-//       { "sobject": "Account", "file": "accounts.csv", "operation": "insert" },
-//       { "sobject": "Contact", "file": "contacts.csv", "operation": "upsert",
-//         "externalId": "External_Id__c",
-//         "fieldMap": { "Company Name": "Name", "email": "Email" } }
-//   ] }
-//
-// `fieldMap` exists because `sf data import bulk` has no mapping flag — it
-// matches CSV column headers to field API names verbatim. Rather than make the
-// user hand-edit exported CSVs, a declared map rewrites the header row (only
-// the header) into a sibling file under `.mapped/`, which is what gets loaded.
-// ---------------------------------------------------------------------------
 
 /** Load operations we support. `delete` stays on `data delete`, which owns the confirmation gate. */
 export const BULK_OPERATIONS = ['insert', 'upsert'];
@@ -839,12 +806,7 @@ export async function bulkLoadDataSet(config, setName, orgAlias, options = {}) {
   for (const op of spec.operations) {
     const entry = { sobject: op.sobject, operation: op.operation, file: op.file, status: 'ok' };
     try {
-      // Physical containment, not just lexical: `sf` (and the mapped copy below) open this
-      // path and follow links, so a committed `data.csv -> ~/.sfdx/<user>.json` would be
-      // uploaded to the org.
-      // Normalised first: resolveBulkOperation already proved `op.file` stays inside the set
-      // lexically, and has always accepted a path like `exports/../a.csv`. resolveInProject
-      // rejects any raw '..', so handing it the raw string would narrow what loads.
+      // GUARD(test: test/lib/data-runner-bulk.test.js::refuses a source CSV that links out of the data set instead of uploading it): sf follows links, so a committed link could upload a private file
       await resolveForExternalRead(spec.setDir, path.relative(spec.setDir, op.filePath), 'file').catch((err) => {
         throw err.code === 'ENOENT' ? new Error(`CSV not found: ${op.filePath}`) : err;
       });
@@ -858,7 +820,7 @@ export async function bulkLoadDataSet(config, setName, orgAlias, options = {}) {
         entry.mappedFile = loadPath;
         entry.renamedColumns = header.renamed;
         if (header.unmatched.length > 0) {
-          // Surfaced, never swallowed — see mapCsvHeader.
+          // GUARD(test: test/lib/data-runner-bulk.test.js::surfaces fieldMap keys that matched no column): a mistyped fieldMap key would go unnoticed
           entry.unmatchedFieldMapKeys = header.unmatched;
         }
       }
@@ -871,8 +833,7 @@ export async function bulkLoadDataSet(config, setName, orgAlias, options = {}) {
       const summary = summariseBulkResult(safeParse(result.stdout));
       Object.assign(entry, summary);
       if (runOpts.async) {
-        // A queued job has no counts yet; its id is the whole result, and the
-        // only way to follow it up. Without one there is nothing to report.
+        // GUARD(test: test/lib/data-load-async.test.js::U126: a queued job whose id sf did not print is an error, not queued): the job id is the only way to follow a queued job
         if (!summary.jobId) {
           entry.status = 'error';
           entry.error = 'sf did not print a job id for the queued job; check Setup > Bulk Data Load Jobs.';

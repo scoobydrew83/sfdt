@@ -178,7 +178,6 @@ describe('SoqlConsolePage', () => {
     expect(screen.getByText('Globex')).toBeInTheDocument();
     expect(screen.getByText(/2 row\(s\) of 2 total/)).toBeInTheDocument();
     expect(screen.getByText('LIMIT 200 applied')).toBeInTheDocument();
-    // Export buttons are live once records exist.
     expect(screen.getByRole('button', { name: /JSON/ })).toBeEnabled();
     expect(screen.getByRole('button', { name: /CSV/ })).toBeEnabled();
   });

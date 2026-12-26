@@ -183,9 +183,6 @@ describe('flow-core/rules', () => {
   });
 
   it('detects hard-coded Salesforce IDs inside inspectable literal fields', () => {
-    // Real Salesforce IDs are 15 or 18 chars, mixed-case alphanumeric, with at
-    // least one digit and one uppercase letter. 001AB000000xyz1 is the 15-char
-    // shape.
     const findings = run({
       assignments: [
         {

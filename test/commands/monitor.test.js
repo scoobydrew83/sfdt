@@ -8,7 +8,7 @@ vi.mock('../../src/lib/monitor-runner.js', async (importOriginal) => {
   return { ...actual, runMonitor: vi.fn(), runBackup: vi.fn() };
 });
 vi.mock('../../src/lib/exit-codes.js', () => ({ resolveExitCode: vi.fn(() => 1) }));
-vi.mock('fs-extra', () => ({ default: { ensureDir: vi.fn(), writeJson: vi.fn() } }));
+vi.mock('fs-extra', () => ({ default: { ensureDir: vi.fn(), writeJson: vi.fn(), readJson: vi.fn() } }));
 vi.mock('ora', () => ({
   default: vi.fn(() => ({
     start: vi.fn().mockReturnThis(),
@@ -18,8 +18,10 @@ vi.mock('ora', () => ({
 }));
 
 import { loadConfig } from '../../src/lib/config.js';
+import { getOrgId } from '../../src/lib/org-session.js';
 import { runMonitor, runBackup } from '../../src/lib/monitor-runner.js';
 import fs from 'fs-extra';
+import ora from 'ora';
 import { registerMonitorCommand } from '../../src/commands/monitor.js';
 
 function createProgram() {
@@ -83,7 +85,6 @@ describe('monitor command', () => {
   it('emits JSON to stdout AND persists the snapshot in --json mode', async () => {
     const writeSpy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
     await createProgram().parseAsync(['node', 'sfdt', 'monitor', 'all', '--json']);
-    // The snapshot must be written even in --json mode — the GUI/bridge read it.
     expect(fs.writeJson).toHaveBeenCalled();
     const out = writeSpy.mock.calls.map((c) => c[0]).join('');
     expect(JSON.parse(out)).toMatchObject({ status: 0, result: { org: 'dev-org' } });
@@ -148,8 +149,24 @@ describe('monitor backup', () => {
     await createProgram().parseAsync(['node', 'sfdt', 'monitor', 'backup', '--json']);
     expect(process.exitCode).toBe(1);
     const out = writeSpy.mock.calls.map((c) => c[0]).join('');
-    expect(JSON.parse(out)).toMatchObject({ status: 0, result: { status: 'error' } });
+    expect(JSON.parse(out)).toEqual({
+      status: 1,
+      result: { id: 'backup', title: 'Metadata backup', status: 'error', summary: 'auth failed', findings: [] },
+      warnings: [],
+    });
     writeSpy.mockRestore();
+  });
+
+  it('U116: --json for a backup that is ok or a warning prints status 0 and leaves the exit code alone', async () => {
+    for (const status of ['ok', 'warn']) {
+      runBackup.mockResolvedValue({ id: 'backup', title: 'Metadata backup', status, summary: 'done', findings: [] });
+      const writeSpy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+      await createProgram().parseAsync(['node', 'sfdt', 'monitor', 'backup', '--json']);
+      const out = writeSpy.mock.calls.map((c) => c[0]).join('');
+      writeSpy.mockRestore();
+      expect(JSON.parse(out)).toMatchObject({ status: 0, result: { status } });
+      expect(process.exitCode).toBeUndefined();
+    }
   });
 
   it('reports a thrown backup failure as JSON', async () => {
@@ -177,5 +194,74 @@ describe('monitor backup', () => {
     expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('No org specified'));
     expect(process.exitCode).toBe(1);
     errSpy.mockRestore();
+  });
+});
+
+describe('G12: record growth compares with the previous snapshot', () => {
+  it('G12: passes the previous snapshot\'s record counts for the same org to the record-counts check', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    getOrgId.mockResolvedValue('00D000000000001AAA');
+    fs.readJson.mockResolvedValue({
+      org: 'dev-org',
+      orgId: '00D000000000001AAA',
+      timestamp: '2026-12-01T00:00:00.000Z',
+      checks: [{ id: 'record-counts', status: 'ok', counts: { Account: 10 } }],
+    });
+    await createProgram().parseAsync(['node', 'sfdt', 'monitor', 'all']);
+    expect(fs.readJson).toHaveBeenCalledWith('/project/logs/monitor-latest.json');
+    const params = runMonitor.mock.calls[0][2].params;
+    expect(params['record-counts']).toEqual({
+      warnPercent: 25,
+      minRecords: 10000,
+      previous: { timestamp: '2026-12-01T00:00:00.000Z', counts: { Account: 10 } },
+    });
+  });
+
+  it('G12: a snapshot of another org behind the same alias is not used as the baseline', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    getOrgId.mockResolvedValue('00D000000000002AAA');
+    fs.readJson.mockResolvedValue({
+      org: 'dev-org',
+      orgId: '00D000000000001AAA',
+      timestamp: '2026-12-01T00:00:00.000Z',
+      checks: [{ id: 'record-counts', status: 'ok', counts: { Account: 150000 } }],
+    });
+    await createProgram().parseAsync(['node', 'sfdt', 'monitor', 'record-counts']);
+    expect(runMonitor.mock.calls[0][2].params['record-counts'].previous).toBeUndefined();
+    expect(fs.writeJson.mock.calls[0][1].orgId).toBe('00D000000000002AAA');
+  });
+
+  it('G12: a missing or unreadable previous snapshot does not fail the run', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    fs.readJson.mockRejectedValue(Object.assign(new Error('ENOENT'), { code: 'ENOENT' }));
+    await createProgram().parseAsync(['node', 'sfdt', 'monitor', 'all']);
+    expect(runMonitor.mock.calls[0][2].params['record-counts'].previous).toBeUndefined();
+    expect(process.exitCode).toBeUndefined();
+  });
+
+  it('G12: monitor has apex-compile and record-counts subcommands', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    await createProgram().parseAsync(['node', 'sfdt', 'monitor', 'apex-compile']);
+    expect(runMonitor).toHaveBeenCalledWith('dev-org', mockConfig, expect.objectContaining({ checks: ['apex-compile'] }));
+  });
+});
+
+describe('monitor guards', () => {
+  beforeEach(() => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+  });
+
+  it('exits 1 when a check errored', async () => {
+    runMonitor.mockResolvedValue({ ...okSnapshot, summary: { total: 1, ok: 0, warn: 0, fail: 0, error: 1 } });
+    await createProgram().parseAsync(['node', 'sfdt', 'monitor', 'all']);
+    expect(process.exitCode).toBe(1);
+  });
+
+  it('shows why a backup failed', async () => {
+    const spinner = { start: vi.fn().mockReturnThis(), succeed: vi.fn(), warn: vi.fn(), fail: vi.fn() };
+    ora.mockReturnValueOnce(spinner);
+    runBackup.mockResolvedValue({ id: 'backup', status: 'error', summary: 'auth failed', findings: [] });
+    await createProgram().parseAsync(['node', 'sfdt', 'monitor', 'backup']);
+    expect(spinner.fail).toHaveBeenCalledWith('auth failed');
   });
 });

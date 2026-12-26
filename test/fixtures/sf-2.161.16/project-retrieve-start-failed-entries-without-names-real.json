@@ -1,0 +1,77 @@
+{
+  "exitCode": 0,
+  "status": 0,
+  "result": {
+    "done": true,
+    "status": "Succeeded",
+    "success": true,
+    "messages": [
+      {
+        "fileName": "unpackaged/package.xml",
+        "problem": "Not a registered filter type: ConversationEntryCopy (see FilterType.java)"
+      },
+      {
+        "fileName": "unpackaged/package.xml",
+        "problem": "Not a registered filter type: ConvEntryRelatedRecordCopy (see FilterType.java)"
+      }
+    ],
+    "files": [
+      {
+        "fullName": "",
+        "type": "",
+        "problemType": "Error",
+        "state": "Failed",
+        "error": "Not a registered filter type: ConversationEntryCopy (see FilterType.java)"
+      },
+      {
+        "fullName": "",
+        "type": "",
+        "problemType": "Error",
+        "state": "Failed",
+        "error": "Not a registered filter type: ConvEntryRelatedRecordCopy (see FilterType.java)"
+      },
+      {
+        "fullName": "orgMarker",
+        "type": "LightningComponentBundle",
+        "state": "Created",
+        "filePath": "<scratch>/proj/monitoring-backup/<alias>-<timestamp>/sfdt-batch-0001/lwc/orgMarker/orgMarker.html"
+      },
+      {
+        "fullName": "orgMarker",
+        "type": "LightningComponentBundle",
+        "state": "Created",
+        "filePath": "<scratch>/proj/monitoring-backup/<alias>-<timestamp>/sfdt-batch-0001/lwc/orgMarker/orgMarker.js"
+      },
+      {
+        "fullName": "orgMarker",
+        "type": "LightningComponentBundle",
+        "state": "Created",
+        "filePath": "<scratch>/proj/monitoring-backup/<alias>-<timestamp>/sfdt-batch-0001/lwc/orgMarker/orgMarker.js-meta.xml"
+      },
+      {
+        "fullName": "SVPSalesMarketing",
+        "type": "Role",
+        "state": "Created",
+        "filePath": "<scratch>/proj/monitoring-backup/<alias>-<timestamp>/sfdt-batch-0001/roles/SVPSalesMarketing.role-meta.xml"
+      }
+    ],
+    "fileProperties": [
+      {
+        "fullName": "CustomLabels",
+        "type": "CustomLabels",
+        "fileName": "unpackaged/labels/CustomLabels.labels"
+      },
+      {
+        "fullName": "orgMarker/orgMarker.html",
+        "type": "LightningComponentBundle",
+        "fileName": "unpackaged/lwc/orgMarker/orgMarker.html"
+      },
+      {
+        "fullName": "orgMarker/orgMarker.js",
+        "type": "LightningComponentBundle",
+        "fileName": "unpackaged/lwc/orgMarker/orgMarker.js"
+      }
+    ]
+  },
+  "note": "batch 1 of the first backup: every Failed entry, the first four written entries, the first three fileProperties (reduced to fullName/type/fileName)"
+}

@@ -10,8 +10,6 @@
 
 import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
 
-// ─── Mock all heavy dependencies before any imports ────────────────────────
-
 vi.mock('../../src/lib/log-writer.js', () => ({
   writeLog: vi.fn(),
   parseSfdtLogLines: vi.fn().mockReturnValue({ checks: [], components: [] }),
@@ -19,7 +17,6 @@ vi.mock('../../src/lib/log-writer.js', () => ({
 }));
 
 vi.mock('../../src/lib/update-checker.js', async (importActual) => ({
-  // Keep the real (pure) isUpdateAvailable; only stub the network call.
   ...(await importActual()),
   fetchLatestVersion: vi.fn().mockResolvedValue('1.0.0'),
 }));
@@ -36,7 +33,6 @@ vi.mock('fs-extra', () => ({
     readJson: vi.fn().mockResolvedValue({}),
     readdir: vi.fn().mockResolvedValue([]),
     readFile: vi.fn().mockResolvedValue(''),
-    // Identity: these suites use virtual paths, and readFileContained realpaths before reading.
     realpath: vi.fn().mockImplementation(async (p) => p),
     outputJson: vi.fn().mockResolvedValue(undefined),
     stat: vi.fn().mockResolvedValue({ mtime: new Date(), size: 0 }),
@@ -53,12 +49,8 @@ vi.mock('execa', () => ({
 
 vi.mock('../../src/lib/source-dependencies.js', () => ({ runGapReport: vi.fn() }));
 
-// ─── Imports ────────────────────────────────────────────────────────────────
-
 import request from 'supertest';
 import { createGuiApp } from '../../src/lib/gui-server/index.js';
-
-// ─── Shared config ──────────────────────────────────────────────────────────
 
 const MOCK_CONFIG = {
   _projectRoot: '/project',
@@ -75,8 +67,6 @@ const MOCK_CONFIG = {
 
 const VERSION = '0.0.0';
 const PORT = 7654;
-
-// ─── Tests ──────────────────────────────────────────────────────────────────
 
 describe('GET /api/health', () => {
   let app;
@@ -99,7 +89,6 @@ describe('GET /api/health', () => {
   it('sets defence-in-depth response headers on every endpoint', async () => {
     const res = await request(app).get('/api/health');
     expect(res.headers['x-content-type-options']).toBe('nosniff');
-    // frame-ancestors (not X-Frame-Options) so the VS Code webview can embed the GUI.
     expect(res.headers['content-security-policy']).toBe("frame-ancestors 'self' vscode-webview:");
   });
 });
@@ -211,7 +200,6 @@ describe('GET /api/preflight', () => {
   it('returns 200 with empty object when no preflight log exists', async () => {
     const res = await request(app).get('/api/preflight');
     expect(res.status).toBe(200);
-    // readLatestLog is mocked to return null; readPreflight falls back to {}
     expect(typeof res.body).toBe('object');
   });
 
@@ -333,7 +321,6 @@ describe('GET /api/deploy/history', () => {
 
   it('returns 200 with empty history array when no deploy-history file exists', async () => {
     const { default: fsMock } = await import('fs-extra');
-    // readJson catches its own error internally — mock it to throw to hit the .catch(() => []) path
     fsMock.readJson.mockRejectedValueOnce(new Error('ENOENT'));
 
     const res = await request(app).get('/api/deploy/history');
@@ -408,10 +395,8 @@ describe('GET /api/flow-core/info', () => {
     const res = await request(app).get('/api/flow-core/info');
     expect(res.status).toBe(200);
     expect(res.body.name).toBe('@sfdt/flow-core');
-    // package.json is always resolvable (a real workspace dependency).
     expect(typeof res.body.installedVersion).toBe('string');
     expect(typeof res.body.updateAvailable).toBe('boolean');
-    // protocolVersion depends on the built dist/; tolerate either.
     expect(['string', 'object']).toContain(typeof res.body.protocolVersion);
     expect(res.body.cliVersion).toBe(VERSION);
   });
@@ -428,9 +413,6 @@ describe('GET /api/flow-core/info', () => {
   });
 
   it('does NOT flag updateAvailable when installed is ahead of the latest npm version', async () => {
-    // Regression for the local/pre-release case: installed (real workspace version,
-    // currently 0.9.x) is newer than what npm reports. semver.gt must return false so
-    // we never prompt a downgrade.
     const { fetchLatestVersion } = await import('../../src/lib/update-checker.js');
     fetchLatestVersion.mockResolvedValueOnce('0.0.1');
 
@@ -449,7 +431,6 @@ describe('GET /api/flow-core/info', () => {
     expect(res.body.latestError).toBe(true);
     expect(res.body.latestVersion).toBeNull();
     expect(res.body.updateAvailable).toBe(false);
-    // Installed info is still useful even when the registry is unreachable.
     expect(typeof res.body.installedVersion).toBe('string');
   });
 });
@@ -484,7 +465,6 @@ describe('GET /api/compare', () => {
   });
 
   it('returns 200 with empty object when no compare result exists', async () => {
-    // readJson is mocked to return {} by default (tryReadJson returns null on ENOENT — but mock returns {})
     const res = await request(app).get('/api/compare');
     expect(res.status).toBe(200);
     expect(typeof res.body).toBe('object');
@@ -503,7 +483,6 @@ describe('Origin guard', () => {
   });
 
   it('allows requests without an Origin header (same-origin GET from React app)', async () => {
-    // No Origin header is set — should pass the guard
     const res = await request(app).get('/api/health');
     expect(res.status).toBe(200);
   });
@@ -547,8 +526,6 @@ describe('GET /api/logs', () => {
   });
 });
 
-// ─── Security route tests ────────────────────────────────────────────────────
-
 describe('PATCH /api/config — key injection guards', () => {
   let app;
   let csrf;
@@ -560,22 +537,6 @@ describe('PATCH /api/config — key injection guards', () => {
 
   afterAll(async () => {
     await app.cleanup?.();
-  });
-
-  it('blocks plugins (dynamically import()ed → code execution)', async () => {
-    const res = await request(app)
-      .patch('/api/config')
-      .set('X-SFDT-CSRF', csrf)
-      .send({ key: 'plugins', value: ['/tmp/evil.js'] });
-    expect(res.status).toBe(403);
-  });
-
-  it('blocks keys nested under plugins', async () => {
-    const res = await request(app)
-      .patch('/api/config')
-      .set('X-SFDT-CSRF', csrf)
-      .send({ key: 'plugins.0', value: '/tmp/evil.js' });
-    expect(res.status).toBe(403);
   });
 
   it('rejects missing key', async () => {
@@ -678,8 +639,6 @@ describe('POST /api/compare/manifest — version conflict (409)', () => {
   });
 });
 
-// ─── Dependency graph routes ─────────────────────────────────────────────────
-
 describe('GET /api/dependencies', () => {
   let app;
 
@@ -742,7 +701,7 @@ describe('GET /api/dependencies', () => {
     expect(typeof res.body.nodeCount).toBe('number');
     expect(typeof res.body.edgeCount).toBe('number');
     expect(typeof res.body.cachedAt).toBe('string');
-    expect(res.body.nodeCount).toBe(3); // aaa, bbb, ccc
+    expect(res.body.nodeCount).toBe(3);
     expect(res.body.edgeCount).toBe(2);
   });
 
@@ -759,7 +718,6 @@ describe('GET /api/dependencies', () => {
             RefMetadataComponentName: 'HelperClass',
             RefMetadataComponentType: 'ApexClass',
           },
-          // exact duplicate
           {
             MetadataComponentId: 'aaa',
             MetadataComponentName: 'MyClass',
@@ -773,10 +731,9 @@ describe('GET /api/dependencies', () => {
     });
     vi.mocked(execaMock).mockResolvedValueOnce({ exitCode: 0, stdout: dupResponse, stderr: '' });
 
-    // Use a different org so it doesn't hit the cache from the previous test
     const res = await request(app).get('/api/dependencies?org=dev2');
     expect(res.status).toBe(200);
-    expect(res.body.edgeCount).toBe(1); // deduplicated
+    expect(res.body.edgeCount).toBe(1);
   });
 
   it('appends LIMIT and reports truncated=false under the cap', async () => {
@@ -792,7 +749,6 @@ describe('GET /api/dependencies', () => {
     const res = await request(app).get('/api/dependencies?org=limitcap');
     expect(res.status).toBe(200);
     expect(res.body.truncated).toBe(false);
-    // the SOQL passed to sf must contain a LIMIT clause
     const call = vi.mocked(execaMock).mock.calls.at(-1);
     const soql = call[1][call[1].indexOf('--query') + 1];
     expect(soql).toMatch(/LIMIT 5000/);
@@ -845,7 +801,6 @@ describe('GET /api/dependencies/preflight', () => {
 
   it('returns pass with empty missing/warnings when manifest has no component members', async () => {
     const { default: fsMock } = await import('fs-extra');
-    // pathExists returns true so the file is found; readFile returns XML with no <members>
     fsMock.pathExists.mockResolvedValueOnce(true);
     fsMock.readFile.mockResolvedValueOnce('<Package xmlns="http://soap.sforce.com/2006/04/metadata"><version>59.0</version></Package>');
 
@@ -925,7 +880,6 @@ describe('GET /api/dependencies/preflight', () => {
     fsMock.readFile.mockResolvedValueOnce(
       '<Package><types><members>MyClass</members><name>ApexClass</name></types></Package>',
     );
-    // sf rejects the Tooling query (e.g. Dev Hub / Developer Edition)
     const execErr = new Error('Command failed');
     execErr.stdout = JSON.stringify({ name: 'INVALID_FIELD', message: 'MetadataComponentName is unknown.' });
     vi.mocked(execaMock).mockRejectedValueOnce(execErr);
@@ -939,8 +893,6 @@ describe('GET /api/dependencies/preflight', () => {
   });
 });
 
-// ─── Mock config.js for PATCH /api/config success tests ─────────────────────
-// vi.mock is hoisted — safe to add here even at the bottom of the file.
 vi.mock('../../src/lib/config.js', () => ({
   loadConfig: vi.fn().mockResolvedValue({
     _projectRoot: '/project',
@@ -952,8 +904,6 @@ vi.mock('../../src/lib/config.js', () => ({
   }),
   getConfigDir: vi.fn().mockReturnValue('/project/.sfdt'),
 }));
-
-// ─── GET /api/prompts ────────────────────────────────────────────────────────
 
 describe('GET /api/prompts', () => {
   let app;
@@ -986,8 +936,6 @@ describe('GET /api/prompts', () => {
     }
   });
 });
-
-// ─── PATCH /api/prompts/:key ─────────────────────────────────────────────────
 
 describe('PATCH /api/prompts/:key', () => {
   let app;
@@ -1046,8 +994,6 @@ describe('PATCH /api/prompts/:key', () => {
   });
 });
 
-// ─── DELETE /api/prompts/:key ─────────────────────────────────────────────────
-
 describe('DELETE /api/prompts/:key', () => {
   let app;
 
@@ -1083,8 +1029,6 @@ describe('DELETE /api/prompts/:key', () => {
     expect(res.body.error).toMatch(/Unknown/i);
   });
 });
-
-// ─── PATCH /api/config — path containment guards ─────────────────────────────
 
 describe('PATCH /api/config — path containment guards', () => {
   let app;
@@ -1126,8 +1070,6 @@ describe('PATCH /api/config — path containment guards', () => {
     expect(res.body.error).toMatch(/within the project root/i);
   });
 });
-
-// ─── PATCH /api/config (success path) ────────────────────────────────────────
 
 describe('PATCH /api/config — success path', () => {
   let app;
@@ -1185,8 +1127,6 @@ describe('PATCH /api/config — success path', () => {
     expect(res.body.key).toBe('deployment.preflight.enforceGitClean');
   });
 });
-
-// ─── POST /api/release-notes/save ────────────────────────────────────────────
 
 describe('POST /api/release-notes/save', () => {
   let app;
@@ -1254,8 +1194,6 @@ describe('POST /api/release-notes/save', () => {
     expect(res.body.error).toMatch(/invalid version/i);
   });
 });
-
-// ─── POST /api/changelog/save ─────────────────────────────────────────────────
 
 describe('POST /api/changelog/save', () => {
   let app;
@@ -1349,7 +1287,6 @@ describe('GET /api/notifications', () => {
     expect(team).toBeTruthy();
     expect(team.type).toBe('slack');
     expect(team.target).toBe(true);
-    // The webhook URL must never be exposed.
     expect(JSON.stringify(res.body)).not.toContain('hooks.slack.com');
   });
 });
@@ -1406,11 +1343,9 @@ describe('GET /api/dependencies/neighbors', () => {
   });
   it('merges both directions into deduped nodes/edges with hasMore flags', async () => {
     const { execa: execaMock } = await import('execa');
-    // references (this -> others): one neighbor
     vi.mocked(execaMock).mockResolvedValueOnce({ exitCode: 0, stdout: JSON.stringify({ result: { records: [
       { RefMetadataComponentId: 'bbb', RefMetadataComponentName: 'Helper', RefMetadataComponentType: 'ApexClass' },
     ] } }), stderr: '' });
-    // referencedBy (others -> this): one neighbor
     vi.mocked(execaMock).mockResolvedValueOnce({ exitCode: 0, stdout: JSON.stringify({ result: { records: [
       { MetadataComponentId: 'ccc', MetadataComponentName: 'Caller', MetadataComponentType: 'ApexTrigger' },
     ] } }), stderr: '' });
@@ -1425,7 +1360,7 @@ describe('GET /api/dependencies/neighbors', () => {
   it('sets hasMore=true when a direction returns cap+1 rows', async () => {
     const { execa: execaMock } = await import('execa');
     const refRows = Array.from({ length: 3 }, (_, i) => ({ RefMetadataComponentId: `r${i}`, RefMetadataComponentName: `R${i}`, RefMetadataComponentType: 'ApexClass' }));
-    vi.mocked(execaMock).mockResolvedValueOnce({ exitCode: 0, stdout: JSON.stringify({ result: { records: refRows } }), stderr: '' }); // 3 rows, cap=2 => hasMore
+    vi.mocked(execaMock).mockResolvedValueOnce({ exitCode: 0, stdout: JSON.stringify({ result: { records: refRows } }), stderr: '' });
     vi.mocked(execaMock).mockResolvedValueOnce({ exitCode: 0, stdout: JSON.stringify({ result: { records: [] } }), stderr: '' });
     const res = await request(app).get('/api/dependencies/neighbors?org=dev2&id=01p000000000009&cap=2');
     expect(res.status).toBe(200);

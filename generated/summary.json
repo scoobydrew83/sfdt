@@ -1,35 +1,35 @@
 {
   "cli": {
-    "topLevelCommands": 53,
-    "jsonCapableCommands": 31,
+    "topLevelCommands": 52,
+    "jsonCapableCommands": 38,
     "mutatingCommands": 24
   },
   "chrome": {
-    "registeredFeatures": 49,
-    "displayTools": 43,
+    "registeredFeatures": 48,
+    "displayTools": 42,
     "workspaceTools": 25,
     "bridgeRequired": 7,
-    "standalone": 42,
+    "standalone": 41,
     "syntheticMenuItems": 1
   },
   "gui": {
     "pages": 28
   },
   "vscode": {
-    "contributedCommands": 31,
-    "cliCatalogEntries": 133
+    "contributedCommands": 32,
+    "cliCatalogEntries": 140
   },
   "mcp": {
-    "tools": 59,
-    "confirmGated": 23
+    "tools": 65,
+    "confirmGated": 26
   },
   "bridge": {
-    "protocolVersion": "1.4",
+    "protocolVersion": "1.5",
     "kinds": 14,
     "nativeHostKinds": 11
   },
   "ci": {
     "providers": 4,
-    "types": 4
+    "types": 6
   }
 }

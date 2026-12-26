@@ -5,6 +5,10 @@
       "description": "Run sfdt pre-deployment validation checks (git clean state, branch naming rules, Apex test runs, coverage threshold checks, etc.). Useful before validation or deployment.",
       "confirmExecution": false,
       "internal": false,
+      "toolset": "core",
+      "readOnly": true,
+      "destructive": false,
+      "orgArg": null,
       "inputProperties": [
         "projectRoot",
         "strict"
@@ -15,6 +19,10 @@
       "description": "Run metadata drift detection between a target Salesforce org and local source directories.",
       "confirmExecution": false,
       "internal": false,
+      "toolset": "metadata",
+      "readOnly": true,
+      "destructive": false,
+      "orgArg": null,
       "inputProperties": [
         "projectRoot",
         "org"
@@ -25,6 +33,10 @@
       "description": "Compare metadata between two orgs, or between local source and an org. Returns compare results.",
       "confirmExecution": false,
       "internal": false,
+      "toolset": "metadata",
+      "readOnly": true,
+      "destructive": false,
+      "orgArg": null,
       "inputProperties": [
         "projectRoot",
         "source",
@@ -33,15 +45,67 @@
     },
     {
       "name": "sfdt_quality",
-      "description": "Analyze Apex test quality, generate IsTest boilerplate stubs, or generate a fix-plan for coverage gaps.",
+      "description": "Run Salesforce Code Analyzer on the project, run only the ApexGuru org-side check, or generate an AI fix plan from the results.",
       "confirmExecution": false,
       "internal": false,
+      "toolset": "testing-quality",
+      "readOnly": true,
+      "destructive": false,
+      "orgArg": null,
       "inputProperties": [
         "projectRoot",
-        "generateStubs",
         "fixPlan",
         "apexGuru",
         "org"
+      ]
+    },
+    {
+      "name": "sfdt_org_list",
+      "description": "List the orgs the Salesforce CLI on this machine is signed in to: alias, username, kind (sandbox, scratch or other, as sf lists it), whether it is the default org or a Dev Hub, and the expiry of a scratch org. No tokens. Read-only.",
+      "confirmExecution": false,
+      "internal": true,
+      "toolset": null,
+      "readOnly": true,
+      "destructive": false,
+      "orgArg": null,
+      "inputProperties": [
+        "projectRoot"
+      ]
+    },
+    {
+      "name": "sfdt_retrieve",
+      "description": "Retrieve named metadata, or the metadata of a package.xml, from an org into the project. OVERWRITES the local files of that metadata, uncommitted changes included. Returns the files that were written; a component the org could not give is a failure that names it. Changes no org. Mutating — requires confirmExecution.",
+      "confirmExecution": true,
+      "internal": false,
+      "toolset": "metadata",
+      "readOnly": false,
+      "destructive": true,
+      "orgArg": null,
+      "inputProperties": [
+        "projectRoot",
+        "metadata",
+        "manifest",
+        "org",
+        "confirmExecution"
+      ]
+    },
+    {
+      "name": "sfdt_agent_test",
+      "description": "Run an Agentforce agent test in an org and wait for the result. Graded from the assertions: every test case must pass unless threshold allows fewer. Returns outcome (pass, fail, unfinished, error), passRate and testCases with their results; anything but a pass is an error with the same fields in data. The test runs the agent, so its actions run in the org and can change it. Mutating — requires confirmExecution.",
+      "confirmExecution": true,
+      "internal": false,
+      "toolset": "testing-quality",
+      "readOnly": false,
+      "destructive": true,
+      "orgArg": "org",
+      "inputProperties": [
+        "projectRoot",
+        "spec",
+        "org",
+        "wait",
+        "threshold",
+        "confirmExecution",
+        "confirmOrg"
       ]
     },
     {
@@ -49,6 +113,10 @@
       "description": "Retrieve the latest structured or raw execution logs for DevOps actions.",
       "confirmExecution": false,
       "internal": true,
+      "toolset": null,
+      "readOnly": true,
+      "destructive": false,
+      "orgArg": null,
       "inputProperties": [
         "projectRoot",
         "type"
@@ -56,9 +124,13 @@
     },
     {
       "name": "sfdt_manifest_from_git",
-      "description": "Generate package.xml and destructiveChanges.xml manifests using Git diff analysis.",
+      "description": "Generate package.xml and destructiveChanges.xml from a git diff and WRITE them into the manifest directory of the project, over files of the same name. Changes no org. Not offered in read-only mode.",
       "confirmExecution": false,
       "internal": false,
+      "toolset": "metadata",
+      "readOnly": false,
+      "destructive": true,
+      "orgArg": null,
       "inputProperties": [
         "projectRoot",
         "base",
@@ -69,22 +141,34 @@
     },
     {
       "name": "sfdt_validate",
-      "description": "Validate a manifest deployment against a Salesforce org (sf project deploy validate, check-only: nothing is deployed). Returns the validation job id (jobId) for sfdt_quick_deploy.",
+      "description": "Validate a manifest deployment, or the smart delta, against a Salesforce org (check-only: nothing is deployed). Returns the validation job id (result.jobId) for sfdt_quick_deploy.",
       "confirmExecution": false,
       "internal": false,
+      "toolset": "core",
+      "readOnly": true,
+      "destructive": false,
+      "orgArg": null,
       "inputProperties": [
         "projectRoot",
         "manifest",
         "targetOrg",
         "testLevel",
-        "testClasses"
+        "testClasses",
+        "destructiveTiming",
+        "smart",
+        "deltaBase",
+        "deltaHead"
       ]
     },
     {
       "name": "sfdt_deploy",
-      "description": "Perform a metadata deployment to a target Salesforce org. Supports a smart delta mode (only git-changed metadata with smart test selection). Potentially destructive.",
+      "description": "Perform a metadata deployment to a target Salesforce org. Supports a smart delta mode (only git-changed metadata with smart test selection). Potentially destructive. To validate without deploying, use sfdt_validate.",
       "confirmExecution": true,
       "internal": false,
+      "toolset": "core",
+      "readOnly": false,
+      "destructive": true,
+      "orgArg": "targetOrg",
       "inputProperties": [
         "projectRoot",
         "manifest",
@@ -95,8 +179,8 @@
         "smart",
         "deltaBase",
         "deltaHead",
-        "dryRun",
-        "confirmExecution"
+        "confirmExecution",
+        "confirmOrg"
       ]
     },
     {
@@ -104,24 +188,33 @@
       "description": "Quick deploy a previously validated metadata validation job using validation job ID.",
       "confirmExecution": true,
       "internal": false,
+      "toolset": "core",
+      "readOnly": false,
+      "destructive": true,
+      "orgArg": "targetOrg",
       "inputProperties": [
         "projectRoot",
         "validationJobId",
         "targetOrg",
-        "confirmExecution"
+        "confirmExecution",
+        "confirmOrg"
       ]
     },
     {
       "name": "sfdt_rollback",
-      "description": "Redeploy the previous manifest: deploys an archived package.xml from manifest/release/deployed to the org. It does not restore earlier content and does not undo later deploys. A production org needs confirmOrg set to the org alias; an org not listed as a sandbox or scratch org (or whose status cannot be read) counts as production. Sandbox and scratch orgs deploy with NoTestRun, all others with RunLocalTests.",
+      "description": "Redeploy the previous manifest: deploys an archived package.xml from manifest/release/deployed to the org. It does not restore earlier content and does not undo later deploys. Sandbox and scratch orgs deploy with NoTestRun, all others with RunLocalTests.",
       "confirmExecution": true,
       "internal": false,
+      "toolset": "core",
+      "readOnly": false,
+      "destructive": true,
+      "orgArg": "org",
       "inputProperties": [
         "projectRoot",
         "org",
         "manifest",
-        "confirmOrg",
-        "confirmExecution"
+        "confirmExecution",
+        "confirmOrg"
       ]
     },
     {
@@ -129,6 +222,10 @@
       "description": "Run read-only org health diagnostics (suspicious setup audit trail, license usage, MFA coverage, SOAP login() retirement and Use Any API Auth, retiring OAuth username-password and user-agent flows, unused Apex classes, inactive users, deprecated API versions, inactive flows, unused permission sets, connected apps, missing field descriptions, unreferenced Apex, object access lint). Returns a normalised snapshot of check results.",
       "confirmExecution": false,
       "internal": false,
+      "toolset": "org-health",
+      "readOnly": true,
+      "destructive": false,
+      "orgArg": null,
       "inputProperties": [
         "projectRoot",
         "org",
@@ -138,9 +235,13 @@
     },
     {
       "name": "sfdt_monitor",
-      "description": "Run org monitoring checks (org limit consumption, recent Apex job failures, security health-check score, org info, recent deployment health, legacy API usage, paused flow interviews) and optionally a full metadata backup. Returns a normalised snapshot of check results.",
+      "description": "Run org monitoring checks (org limit consumption, recent Apex job failures, security health-check score, org info, recent deployment health, legacy API usage, paused flow interviews, Apex compile status, record growth) and optionally a metadata backup of the components the org lists (status \"warn\" when a component is missing or a Profile or PermissionSet file holds only part of its access). Returns a normalised snapshot of check results. The backup writes files into the project; in read-only mode it is not offered.",
       "confirmExecution": false,
       "internal": false,
+      "toolset": "org-health",
+      "readOnly": false,
+      "destructive": false,
+      "orgArg": null,
       "inputProperties": [
         "projectRoot",
         "org",
@@ -150,16 +251,21 @@
     },
     {
       "name": "sfdt_retrofit",
-      "description": "Retrofit metadata from a source org to a target org: retrieve specified metadata types, commit, then smart-deploy. Validate-only unless execute=true.",
+      "description": "Retrofit metadata from a source org to a target org: retrieve specified metadata types, which OVERWRITES local files, commit them, then validate the change against the target, or deploy it with execute=true. Mutating — requires confirmExecution.",
       "confirmExecution": true,
       "internal": false,
+      "toolset": "metadata",
+      "readOnly": false,
+      "destructive": true,
+      "orgArg": "target",
       "inputProperties": [
         "projectRoot",
         "source",
         "target",
         "metadata",
         "execute",
-        "confirmExecution"
+        "confirmExecution",
+        "confirmOrg"
       ]
     },
     {
@@ -167,6 +273,10 @@
       "description": "Post the latest audit, monitor, deploy, test, coverage or quality-gate result to the current pull request as one markdown comment per type, updated on each run (GitHub via the gh CLI; GitLab, Azure DevOps and Bitbucket from inside their CI jobs).",
       "confirmExecution": true,
       "internal": false,
+      "toolset": "core",
+      "readOnly": false,
+      "destructive": false,
+      "orgArg": null,
       "inputProperties": [
         "projectRoot",
         "type",
@@ -179,6 +289,10 @@
       "description": "Send the latest audit or monitor snapshot to configured notification channels (Slack/Teams/Google Chat/email/webhook), applying each channel's event filter and severity threshold. Run an audit/monitor first so a snapshot exists.",
       "confirmExecution": true,
       "internal": false,
+      "toolset": "org-health",
+      "readOnly": false,
+      "destructive": false,
+      "orgArg": null,
       "inputProperties": [
         "projectRoot",
         "type",
@@ -187,9 +301,13 @@
     },
     {
       "name": "sfdt_docs",
-      "description": "Generate MkDocs-compatible project documentation (custom objects + fields, Apex classes, Flows) with an optional AI overview and a Mermaid ER diagram of the data model.",
+      "description": "Generate MkDocs-compatible project documentation (custom objects + fields, Apex classes, Flows) with an optional AI overview and a Mermaid ER diagram of the data model. WRITES the pages into the docs directory of the project, over files of the same name. Not offered in read-only mode.",
       "confirmExecution": false,
       "internal": false,
+      "toolset": "org-health",
+      "readOnly": false,
+      "destructive": true,
+      "orgArg": null,
       "inputProperties": [
         "projectRoot",
         "ai"
@@ -200,6 +318,10 @@
       "description": "Report Apex code coverage for a Salesforce org — org-wide percentage plus per-class coverage. Read-only.",
       "confirmExecution": false,
       "internal": false,
+      "toolset": "testing-quality",
+      "readOnly": true,
+      "destructive": false,
+      "orgArg": null,
       "inputProperties": [
         "projectRoot",
         "org"
@@ -210,6 +332,10 @@
       "description": "Fetch the complete metadata inventory of a Salesforce org (all component types and members). Read-only.",
       "confirmExecution": false,
       "internal": false,
+      "toolset": "metadata",
+      "readOnly": true,
+      "destructive": false,
+      "orgArg": null,
       "inputProperties": [
         "projectRoot",
         "org"
@@ -220,6 +346,10 @@
       "description": "Show the metadata dependencies of a component — what it references and what references it. Read-only.",
       "confirmExecution": false,
       "internal": false,
+      "toolset": "metadata",
+      "readOnly": true,
+      "destructive": false,
+      "orgArg": null,
       "inputProperties": [
         "projectRoot",
         "name",
@@ -231,6 +361,10 @@
       "description": "Show what WRITES a Salesforce field — flows, workflow field updates and Apex — with each finding marked confirmed (the metadata states the write) or inferred (a lead only). The result carries scope notes saying what was NOT scanned; an empty row list means no writer was found by the bounded sources scanned, never that none exists. Read-only.",
       "confirmExecution": false,
       "internal": false,
+      "toolset": "metadata",
+      "readOnly": true,
+      "destructive": false,
+      "orgArg": null,
       "inputProperties": [
         "projectRoot",
         "field",
@@ -243,6 +377,10 @@
       "description": "Sweep EVERY field on an object for references, to find cleanup candidates. Batches the dependency lookup so N fields cost ceil(N/200) queries. Fields come back in three states: unreferenced (nothing found), referenced, and UNKNOWN (not scanned — a standard field has no CustomField record, so a dependency sweep can say nothing about it). Never conflate unknown with unreferenced. With population=true it also counts non-null values, and only then can a field be flagged safeToRemove: unreferenced AND empty AND not required/unique. Read-only.",
       "confirmExecution": false,
       "internal": false,
+      "toolset": "metadata",
+      "readOnly": true,
+      "destructive": false,
+      "orgArg": null,
       "inputProperties": [
         "projectRoot",
         "object",
@@ -256,6 +394,10 @@
       "description": "List every subscribable streaming channel in the org — custom and standard platform events, custom channels, and Change Data Capture entities — with each channel's Bayeux path. Read-only.",
       "confirmExecution": false,
       "internal": false,
+      "toolset": "org-health",
+      "readOnly": true,
+      "destructive": false,
+      "orgArg": null,
       "inputProperties": [
         "projectRoot",
         "org"
@@ -266,6 +408,10 @@
       "description": "Subscribe to a platform event or CDC channel and collect events. ALWAYS bounded — it returns after timeoutSeconds, or earlier once max events arrive or an expectation matches. Set replay to \"all\" to receive events already in the retention window (roughly 24h), which is how you inspect something that has already happened. Read-only.",
       "confirmExecution": false,
       "internal": false,
+      "toolset": "org-health",
+      "readOnly": true,
+      "destructive": false,
+      "orgArg": null,
       "inputProperties": [
         "projectRoot",
         "channel",
@@ -281,14 +427,18 @@
       "description": "Publish one platform event to the org's event bus. This FIRES real subscribers — flows, triggers, and any external system listening. Mutating — requires confirmExecution.",
       "confirmExecution": true,
       "internal": false,
+      "toolset": "org-health",
+      "readOnly": false,
+      "destructive": true,
+      "orgArg": "org",
       "inputProperties": [
         "projectRoot",
         "event",
         "fields",
         "org",
         "dryRun",
-        "production",
-        "confirmExecution"
+        "confirmExecution",
+        "confirmOrg"
       ]
     },
     {
@@ -296,6 +446,10 @@
       "description": "List every package installed in the org, with its version, and fold in any annotations recorded in .sfdt/packages.json. IMPORTANT: Salesforce exposes NO API for the latest available version of a managed package — AppExchange has no public API, and SubscriberPackageVersion is queryable only in a Dev Hub for packages you own. An updateStatus of \"update-available\" therefore means the installed version is behind a version a HUMAN recorded, never that an API was checked; \"unknown\" means nothing was recorded to compare against. Read-only.",
       "confirmExecution": false,
       "internal": false,
+      "toolset": "org-health",
+      "readOnly": true,
+      "destructive": false,
+      "orgArg": null,
       "inputProperties": [
         "projectRoot",
         "org"
@@ -306,6 +460,10 @@
       "description": "Compare installed package versions between two orgs — the one update question that IS fully answerable, since both orgs are already authenticated. Each package gets a verdict: same, source-ahead, target-ahead, only-in-source, only-in-target, or unknown (a version could not be read — NOT the same as matching). Read-only.",
       "confirmExecution": false,
       "internal": false,
+      "toolset": "org-health",
+      "readOnly": true,
+      "destructive": false,
+      "orgArg": null,
       "inputProperties": [
         "projectRoot",
         "source",
@@ -317,6 +475,10 @@
       "description": "Record the vendor URL, the latest version you have confirmed, and the internal owner for one package. Writes .sfdt/packages.json, a COMMITTED repo file, so the annotation is shared and code-reviewed rather than trapped in one machine. Merges additively — fields not supplied are left alone. Mutating — requires confirmExecution.",
       "confirmExecution": true,
       "internal": false,
+      "toolset": "org-health",
+      "readOnly": false,
+      "destructive": true,
+      "orgArg": null,
       "inputProperties": [
         "projectRoot",
         "namespace",
@@ -332,6 +494,10 @@
       "description": "Show what each profile and permission set GRANTS on one object — object-level CRUD plus per-field read/edit. CRITICAL WORDING: these are GRANTED permissions, never \"effective\". Muting permission sets subtract access inside a permission set group and are Metadata-API only, so they cannot be queried and a user's real access may be LESS than shown. Do not describe the result as effective, actual, or final access. Read-only.",
       "confirmExecution": false,
       "internal": false,
+      "toolset": "org-health",
+      "readOnly": true,
+      "destructive": false,
+      "orgArg": null,
       "inputProperties": [
         "projectRoot",
         "object",
@@ -345,6 +511,10 @@
       "description": "Compare what the org grants on an object against what this repository declares in its profiles and permission sets. Verdicts: extra-in-org (granted in the org but absent from source — the one a security review cares about), missing-in-org, changed, and only-in-org / only-in-repo for a parent present on one side. Read-only.",
       "confirmExecution": false,
       "internal": false,
+      "toolset": "org-health",
+      "readOnly": true,
+      "destructive": false,
+      "orgArg": null,
       "inputProperties": [
         "projectRoot",
         "object",
@@ -356,6 +526,10 @@
       "description": "List every automation component in the org and whether it is on — flows (including Process Builder), validation rules, duplicate rules, workflow rules and Apex triggers. Each row carries its writeMode, because the five types are NOT written the same way: flows, validation rules and duplicate rules are a Tooling record write, while workflow rules and Apex triggers require a METADATA DEPLOY (which in production runs tests). Read-only.",
       "confirmExecution": false,
       "internal": false,
+      "toolset": "org-health",
+      "readOnly": true,
+      "destructive": false,
+      "orgArg": null,
       "inputProperties": [
         "projectRoot",
         "type",
@@ -367,6 +541,10 @@
       "description": "Turn one automation component on or off. This changes how the org behaves for EVERY user immediately. The prior state is recorded in the ledger, so sfdt_ledger_undo can reverse it. For a workflow rule or Apex trigger this performs a metadata deploy, not a record update — in production that runs tests. Mutating — requires confirmExecution.",
       "confirmExecution": true,
       "internal": false,
+      "toolset": "org-health",
+      "readOnly": false,
+      "destructive": true,
+      "orgArg": "org",
       "inputProperties": [
         "projectRoot",
         "type",
@@ -374,8 +552,8 @@
         "enable",
         "org",
         "dryRun",
-        "production",
-        "confirmExecution"
+        "confirmExecution",
+        "confirmOrg"
       ]
     },
     {
@@ -383,6 +561,10 @@
       "description": "Grant or remove field access for a PERMISSION SET. Profiles are refused: Salesforce does not permit direct updates to profile-owned permission entries, which must go through the Metadata API. The prior grant is recorded in the ledger so sfdt_ledger_undo can restore it. Mutating — requires confirmExecution.",
       "confirmExecution": true,
       "internal": false,
+      "toolset": "org-health",
+      "readOnly": false,
+      "destructive": true,
+      "orgArg": "org",
       "inputProperties": [
         "projectRoot",
         "parent",
@@ -390,8 +572,27 @@
         "level",
         "org",
         "dryRun",
-        "production",
-        "confirmExecution"
+        "confirmExecution",
+        "confirmOrg"
+      ]
+    },
+    {
+      "name": "sfdt_permissions_assign",
+      "description": "Assign a PERMISSION SET to one user. Profiles are refused, and so is an unknown or inactive user. Does nothing when the user already has it. Recorded in the ledger, so sfdt_ledger_undo can remove the assignment. Mutating — requires confirmExecution.",
+      "confirmExecution": true,
+      "internal": false,
+      "toolset": "org-health",
+      "readOnly": false,
+      "destructive": false,
+      "orgArg": "org",
+      "inputProperties": [
+        "projectRoot",
+        "parent",
+        "user",
+        "org",
+        "dryRun",
+        "confirmExecution",
+        "confirmOrg"
       ]
     },
     {
@@ -399,13 +600,17 @@
       "description": "Apply the field grants this REPOSITORY declares but the org is missing, for one object — the bulk fix, driven by code-reviewed source rather than a UI. Only missing-in-org grants are applied; grants the org has that source does not are deliberately left alone, because removing access nobody asked to remove is a different and riskier decision. Mutating — requires confirmExecution.",
       "confirmExecution": true,
       "internal": false,
+      "toolset": "org-health",
+      "readOnly": false,
+      "destructive": true,
+      "orgArg": "org",
       "inputProperties": [
         "projectRoot",
         "object",
         "org",
         "dryRun",
-        "production",
-        "confirmExecution"
+        "confirmExecution",
+        "confirmOrg"
       ]
     },
     {
@@ -413,6 +618,10 @@
       "description": "List org changes sfdt has recorded, newest first, with the state each replaced. Status is derived: applied, failed, undone, or PENDING — pending means the change was recorded but its outcome never was, so the command may have been interrupted mid-write and the org should be checked. Read-only.",
       "confirmExecution": false,
       "internal": false,
+      "toolset": "config-utils",
+      "readOnly": true,
+      "destructive": false,
+      "orgArg": null,
       "inputProperties": [
         "projectRoot",
         "limit"
@@ -420,14 +629,18 @@
     },
     {
       "name": "sfdt_ledger_undo",
-      "description": "Reverse a recorded org change, restoring the state it replaced. Appends a compensating entry rather than editing history. Refuses a second undo of the same change, and refuses one that was recorded as failed. An undo is itself an org write, so the production guard applies: pass production: true when the change was made in a production org. Mutating — requires confirmExecution.",
+      "description": "Reverse a recorded org change, restoring the state it replaced. Appends a compensating entry rather than editing history. Refuses a second undo of the same change, and refuses one that was recorded as failed. An undo is itself an org write, so a person confirms it like any other (confirmOrg). Mutating — requires confirmExecution.",
       "confirmExecution": true,
       "internal": false,
+      "toolset": "config-utils",
+      "readOnly": false,
+      "destructive": true,
+      "orgArg": "ledger",
       "inputProperties": [
         "projectRoot",
         "id",
-        "production",
-        "confirmExecution"
+        "confirmExecution",
+        "confirmOrg"
       ]
     },
     {
@@ -435,6 +648,10 @@
       "description": "Analyze a Salesforce org's Flows for quality issues and anti-patterns (via @sfdt/flow-core) — lists FlowDefinitions and fetches each active version from the org, then runs the health checks. Returns the flow-scan report. Read-only.",
       "confirmExecution": false,
       "internal": false,
+      "toolset": "metadata",
+      "readOnly": true,
+      "destructive": false,
+      "orgArg": null,
       "inputProperties": [
         "projectRoot",
         "org"
@@ -442,14 +659,20 @@
     },
     {
       "name": "sfdt_release",
-      "description": "Build a release: generate the release manifest (package.xml) and release notes for a package. Writes release artifacts to the repo. Mutating — requires confirmExecution.",
+      "description": "Build a release: generate the release manifest (package.xml, and destructiveChanges.xml when something was deleted), a README for it, and the section of the version in the changelog. Writes these files into the project; commits or tags them only with commit and tag, and never pushes or deploys. Mutating — requires confirmExecution.",
       "confirmExecution": true,
       "internal": false,
+      "toolset": "core",
+      "readOnly": false,
+      "destructive": true,
+      "orgArg": null,
       "inputProperties": [
         "projectRoot",
         "version",
         "package",
         "name",
+        "commit",
+        "tag",
         "confirmExecution"
       ]
     },
@@ -458,6 +681,10 @@
       "description": "Create a Salesforce scratch org. Mutating (consumes a DevHub scratch-org allocation) — requires confirmExecution.",
       "confirmExecution": true,
       "internal": false,
+      "toolset": "org-health",
+      "readOnly": false,
+      "destructive": false,
+      "orgArg": null,
       "inputProperties": [
         "projectRoot",
         "alias",
@@ -470,6 +697,10 @@
       "description": "Delete a scratch org by alias or username. Destructive — requires confirmExecution.",
       "confirmExecution": true,
       "internal": false,
+      "toolset": "org-health",
+      "readOnly": false,
+      "destructive": true,
+      "orgArg": null,
       "inputProperties": [
         "projectRoot",
         "target",
@@ -477,10 +708,27 @@
       ]
     },
     {
+      "name": "sfdt_scratch_pool_status",
+      "description": "Show the scratch-org pool: its size, the orgs in it and their state. Read-only.",
+      "confirmExecution": false,
+      "internal": false,
+      "toolset": "org-health",
+      "readOnly": true,
+      "destructive": false,
+      "orgArg": null,
+      "inputProperties": [
+        "projectRoot"
+      ]
+    },
+    {
       "name": "sfdt_scratch_pool",
-      "description": "Inspect or top up the scratch-org pool. action=\"status\" is read-only; action=\"fill\" creates orgs to reach the target size and requires confirmExecution.",
+      "description": "Top up the scratch-org pool: action=\"fill\" creates orgs to reach the target size. Mutating — requires confirmExecution. To look at the pool, use sfdt_scratch_pool_status.",
       "confirmExecution": true,
       "internal": false,
+      "toolset": "org-health",
+      "readOnly": false,
+      "destructive": false,
+      "orgArg": null,
       "inputProperties": [
         "projectRoot",
         "action",
@@ -493,6 +741,10 @@
       "description": "Read one Salesforce record and report which fields are editable, and why the rest are not. Read-only.",
       "confirmExecution": false,
       "internal": false,
+      "toolset": "org-health",
+      "readOnly": true,
+      "destructive": false,
+      "orgArg": null,
       "inputProperties": [
         "projectRoot",
         "id",
@@ -505,6 +757,10 @@
       "description": "Update fields on one record. Fields the org reports as non-editable are refused locally, with the reason, before anything is sent. Mutating — requires confirmExecution.",
       "confirmExecution": true,
       "internal": false,
+      "toolset": "org-health",
+      "readOnly": false,
+      "destructive": true,
+      "orgArg": "org",
       "inputProperties": [
         "projectRoot",
         "id",
@@ -512,7 +768,9 @@
         "sobject",
         "org",
         "dryRun",
-        "confirmExecution"
+        "skipAssignmentRules",
+        "confirmExecution",
+        "confirmOrg"
       ]
     },
     {
@@ -520,6 +778,10 @@
       "description": "Create a copy of a record from its createable fields, with optional overrides. Mutating — requires confirmExecution.",
       "confirmExecution": true,
       "internal": false,
+      "toolset": "org-health",
+      "readOnly": false,
+      "destructive": false,
+      "orgArg": "org",
       "inputProperties": [
         "projectRoot",
         "id",
@@ -527,14 +789,20 @@
         "sobject",
         "org",
         "dryRun",
-        "confirmExecution"
+        "skipAssignmentRules",
+        "confirmExecution",
+        "confirmOrg"
       ]
     },
     {
       "name": "sfdt_data_export",
-      "description": "Export a configured data set from the org to local files. Reads from the org and writes local data files (read-only with respect to the org).",
+      "description": "Export a configured data set from the org and WRITE the records into data files of the project, over an earlier export. Changes no org. Not offered in read-only mode.",
       "confirmExecution": false,
       "internal": false,
+      "toolset": "org-health",
+      "readOnly": false,
+      "destructive": true,
+      "orgArg": null,
       "inputProperties": [
         "projectRoot",
         "set",
@@ -546,11 +814,16 @@
       "description": "Import a configured data set into the org. Mutating (writes records) — requires confirmExecution.",
       "confirmExecution": true,
       "internal": false,
+      "toolset": "org-health",
+      "readOnly": false,
+      "destructive": false,
+      "orgArg": "org",
       "inputProperties": [
         "projectRoot",
         "set",
         "org",
-        "confirmExecution"
+        "confirmExecution",
+        "confirmOrg"
       ]
     },
     {
@@ -558,14 +831,18 @@
       "description": "Load a bulk data set (bulk.json) into the org over Bulk API v2 — insert or upsert by external id. Mutating (writes records) — requires confirmExecution.",
       "confirmExecution": true,
       "internal": false,
+      "toolset": "org-health",
+      "readOnly": false,
+      "destructive": true,
+      "orgArg": "org",
       "inputProperties": [
         "projectRoot",
         "set",
         "org",
         "wait",
         "async",
-        "production",
-        "confirmExecution"
+        "confirmExecution",
+        "confirmOrg"
       ]
     },
     {
@@ -573,12 +850,16 @@
       "description": "Bulk-delete a configured data set in the org. Destructive — requires confirmExecution.",
       "confirmExecution": true,
       "internal": false,
+      "toolset": "org-health",
+      "readOnly": false,
+      "destructive": true,
+      "orgArg": "org",
       "inputProperties": [
         "projectRoot",
         "set",
         "org",
-        "production",
-        "confirmExecution"
+        "confirmExecution",
+        "confirmOrg"
       ]
     },
     {
@@ -586,6 +867,10 @@
       "description": "List recent Apex debug logs, or retrieve one log body by Id. Read-only.",
       "confirmExecution": false,
       "internal": false,
+      "toolset": "testing-quality",
+      "readOnly": true,
+      "destructive": false,
+      "orgArg": null,
       "inputProperties": [
         "projectRoot",
         "org",
@@ -594,10 +879,28 @@
       ]
     },
     {
+      "name": "sfdt_apex_trace_list",
+      "description": "List the Apex debug trace flags of an org. Read-only.",
+      "confirmExecution": false,
+      "internal": false,
+      "toolset": "testing-quality",
+      "readOnly": true,
+      "destructive": false,
+      "orgArg": null,
+      "inputProperties": [
+        "projectRoot",
+        "org"
+      ]
+    },
+    {
       "name": "sfdt_apex_trace",
-      "description": "Manage Apex debug trace flags. action=\"list\" is read-only; action=\"start\"/\"stop\" write TraceFlag records in the org and require confirmExecution.",
+      "description": "Start or stop Apex debug trace flags: writes TraceFlag records in the org. Mutating — requires confirmExecution. To list them, use sfdt_apex_trace_list.",
       "confirmExecution": true,
       "internal": false,
+      "toolset": "testing-quality",
+      "readOnly": false,
+      "destructive": true,
+      "orgArg": "org",
       "inputProperties": [
         "projectRoot",
         "action",
@@ -606,7 +909,8 @@
         "duration",
         "debugLevel",
         "all",
-        "confirmExecution"
+        "confirmExecution",
+        "confirmOrg"
       ]
     },
     {
@@ -614,21 +918,31 @@
       "description": "Execute Anonymous Apex in the org from a file or inline code. Mutating (the code runs with the authenticated user's permissions) — requires confirmExecution.",
       "confirmExecution": true,
       "internal": false,
+      "toolset": "testing-quality",
+      "readOnly": false,
+      "destructive": true,
+      "orgArg": "org",
       "inputProperties": [
         "projectRoot",
         "org",
         "file",
         "apexCode",
-        "confirmExecution"
+        "confirmExecution",
+        "confirmOrg"
       ]
     },
     {
       "name": "sfdt_test",
-      "description": "Run Apex tests via the enhanced test runner. Optionally limit to specific test classes. Consumes org test resources; not metadata-mutating.",
+      "description": "Run Apex tests in an org. Returns { status, result: { org, passed, failed, skipped, failures, coverage } }; when a test fails, none ran or the result cannot be read, an error whose data holds the same fields or the raw output. Optionally limit to specific test classes. Consumes org test resources; not metadata-mutating.",
       "confirmExecution": false,
       "internal": false,
+      "toolset": "testing-quality",
+      "readOnly": true,
+      "destructive": false,
+      "orgArg": null,
       "inputProperties": [
         "projectRoot",
+        "org",
         "classNames"
       ]
     },
@@ -637,6 +951,10 @@
       "description": "Show recent sfdt run history (audit, monitor, quality, test, deploy, agent-test, …) from the local run index — trend org-health, test, and deploy outcomes over time. Read-only.",
       "confirmExecution": false,
       "internal": false,
+      "toolset": "org-health",
+      "readOnly": true,
+      "destructive": false,
+      "orgArg": null,
       "inputProperties": [
         "projectRoot",
         "type",
@@ -648,6 +966,10 @@
       "description": "Audit Salesforce API versions across local source and the org — per-type version distributions (Apex classes/triggers, Flows, LWC, Aura), sourceApiVersion, the org's max API version, and below-floor/behind-ceiling outliers. Read-only.",
       "confirmExecution": false,
       "internal": false,
+      "toolset": "org-health",
+      "readOnly": true,
+      "destructive": false,
+      "orgArg": null,
       "inputProperties": [
         "projectRoot",
         "org",
@@ -656,9 +978,13 @@
     },
     {
       "name": "sfdt_soql_search",
-      "description": "Find sObjects in the org by name substring (schema search across the org inventory). Read-only.",
+      "description": "Find sObjects in the org by name substring (schema search across the org inventory). Matches carry approximate record counts (recordCounts) and the objects over 200,000 records (largeObjects), so check size before querying; recordCountWarning says why when the counts cannot be read. Read-only.",
       "confirmExecution": false,
       "internal": false,
+      "toolset": "metadata",
+      "readOnly": true,
+      "destructive": false,
+      "orgArg": null,
       "inputProperties": [
         "projectRoot",
         "term",
@@ -669,9 +995,13 @@
     },
     {
       "name": "sfdt_soql_describe",
-      "description": "Describe an sObject — fields (type, picklists, references), key prefix, and child relationships. Read-only.",
+      "description": "Describe an sObject — fields (type, picklists, references), key prefix, child relationships, approximate record count (recordCount) and a sizeHint for objects over 200,000 records (recordCountWarning when the count cannot be read; recordCountNote when the org counts leave the object out, which sf does for objects with no counted records). Read-only.",
       "confirmExecution": false,
       "internal": false,
+      "toolset": "metadata",
+      "readOnly": true,
+      "destructive": false,
+      "orgArg": null,
       "inputProperties": [
         "projectRoot",
         "sobject",
@@ -685,6 +1015,10 @@
       "description": "Validate a SOQL query without executing it — local static checks plus an org LIMIT 0 round-trip (degrades to local-only when the org is unreachable). Read-only.",
       "confirmExecution": false,
       "internal": false,
+      "toolset": "metadata",
+      "readOnly": true,
+      "destructive": false,
+      "orgArg": null,
       "inputProperties": [
         "projectRoot",
         "query",
@@ -696,6 +1030,10 @@
       "description": "Fetch the org query plans for a SOQL query (REST explain endpoint) — leading operation, relative cost, cardinality, and notes. The query is never executed. Read-only.",
       "confirmExecution": false,
       "internal": false,
+      "toolset": "metadata",
+      "readOnly": true,
+      "destructive": false,
+      "orgArg": null,
       "inputProperties": [
         "projectRoot",
         "query",
@@ -707,6 +1045,10 @@
       "description": "Execute a SOQL SELECT with a row bound enforced (config soql.defaultLimit/maxLimit — never unbounded). Returns records plus truncation metadata. Read-only.",
       "confirmExecution": false,
       "internal": false,
+      "toolset": "metadata",
+      "readOnly": true,
+      "destructive": false,
+      "orgArg": null,
       "inputProperties": [
         "projectRoot",
         "query",
@@ -720,6 +1062,10 @@
       "description": "Retrieve the full payload of a previously parked tool result.",
       "confirmExecution": false,
       "internal": true,
+      "toolset": null,
+      "readOnly": true,
+      "destructive": false,
+      "orgArg": null,
       "inputProperties": [
         "projectRoot",
         "ref"

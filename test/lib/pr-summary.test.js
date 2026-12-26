@@ -52,6 +52,31 @@ describe('renderers', () => {
       .toMatch(/^### SFDT Smart Deploy: passed/m);
   });
 
+  it('G03: a saved summary whose advisory gate failed after Salesforce completed is not "passed" and says what happened', () => {
+    const base = { org: 'prod', base: 'main', head: 'HEAD', addCount: 1, delCount: 0, testLevel: 'RunLocalTests', tests: [] };
+    const deployed = renderDeploySummary({
+      ...base, validation: false, ok: false, salesforceOk: true,
+      advisoryGate: { failed: true, unread: false, blocking: ['ApexApiVersionRetirement'] },
+    });
+    expect(deployed).not.toMatch(/passed/);
+    expect(deployed).toMatch(/^### SFDT Smart Deploy: completed, advisory gate failed/m);
+    expect(deployed).toContain('**Salesforce:** the deploy completed; the metadata is in the org');
+    expect(deployed).toContain('**Advisory gate:** failed (`deployment.advisories.failOn`): blocking `ApexApiVersionRetirement`');
+    const unread = renderDeploySummary({
+      ...base, validation: true, ok: false, salesforceOk: true, advisoryGate: { failed: true, unread: true, blocking: [] },
+    });
+    expect(unread).toMatch(/^### SFDT Smart Validation: completed, advisory gate failed/m);
+    expect(unread).toContain('**Salesforce:** the validation completed; no changes were applied');
+    expect(unread).toContain('the deploy report could not be read');
+    const rejected = renderDeploySummary({
+      ...base, validation: false, ok: false, salesforceOk: false,
+      advisoryGate: { failed: true, unread: false, blocking: ['ApexApiVersionRetirement'] },
+    });
+    expect(rejected).toMatch(/^### SFDT Smart Deploy: failed$/m);
+    expect(rejected).not.toContain('**Salesforce:**');
+    expect(renderDeploySummary({ ...base, validation: false, ok: false })).toMatch(/^### SFDT Smart Deploy: failed$/m);
+  });
+
   it('U057: reads the latest Apex test run from the sf apex run test --json result', async () => {
     const dir = path.join(config.logDir, 'test-results');
     await fs.ensureDir(dir);
@@ -114,7 +139,6 @@ describe('renderers', () => {
       },
     });
     const row = md.split('\n').find((l) => l.includes('A.cls'));
-    // Four cells: the separators are the pipes that no backslash escapes.
     const separators = row.replace(/\\./g, '').match(/\|/g);
     expect(separators).toHaveLength(5);
     expect(row).toContain('ends in a backslash \\\\');
@@ -123,7 +147,6 @@ describe('renderers', () => {
 
 describe('parallel batch runs (sfdt test writes one file per batch)', () => {
   const dir = () => path.join(config.logDir, 'test-results');
-  // The failing fixture run, and the same run with every test passing.
   async function failingRun() {
     return fs.readJson(APEX_RUN);
   }
@@ -143,9 +166,8 @@ describe('parallel batch runs (sfdt test writes one file per batch)', () => {
   }
 
   it('U057: adds up every batch of the newest run, even when the failing batch is the older file', async () => {
-    await put('batch_1_20261218_100000.json', await failingRun(), 20); // older, failing
-    await put('batch_2_20261218_100000.json', await passingRun(), 10); // newer, all passing
-    // Logs another branch writes next to the batch files, and an older run.
+    await put('batch_1_20261218_100000.json', await failingRun(), 20);
+    await put('batch_2_20261218_100000.json', await passingRun(), 10);
     await put('batch_1_20261218_100000.stderr.log', 'Warning: something', 5);
     await put('batch_1_20261217_090000.json', await passingRun(), 3600);
     const run = await readLatestApexRun(config);
@@ -157,9 +179,14 @@ describe('parallel batch runs (sfdt test writes one file per batch)', () => {
     expect(md).toContain('5 passed, 1 failed, 0 skipped');
   });
 
+  it('gives no run coverage for several batches, because each covers its own classes only', async () => {
+    await put('batch_1_20261218_100000.json', await passingRun(), 20);
+    await put('batch_2_20261218_100000.json', await passingRun(), 10);
+    expect(await readLatestApexRun(config)).toMatchObject({ testRunCoverage: null, orgWideCoverage: 81 });
+  });
+
   it('U057: a batch result of the newest run that cannot be read is reported, and the run is not "passed"', async () => {
     await put('batch_1_20261218_100000.json', await passingRun(), 20);
-    // sf failed before it could run the batch: JSON without a test result.
     await put('batch_2_20261218_100000.json', { status: 1, name: 'NoTestsFound', message: 'no tests' }, 15);
     await put('batch_3_20261218_100000.json', 'Error: not JSON at all', 10);
     const run = await readLatestApexRun(config);
@@ -210,7 +237,6 @@ describe('quality summary after a baseline update', () => {
     expect(md).not.toMatch(/passed/);
     expect(md).not.toMatch(/\b2 new\b/);
     expect(md).toContain('2 violation(s) recorded in `.sfdt/quality-baseline.json`');
-    // The violations are recorded, not reported as failures of this change.
     expect(md).not.toContain('| Severity | Rule |');
   });
 });

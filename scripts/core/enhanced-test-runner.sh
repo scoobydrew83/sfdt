@@ -1,16 +1,12 @@
 #!/usr/bin/env bash
 
-# SFDT - Enhanced Test Runner v2.0
 set -euo pipefail
 
-# Source shared utilities
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/../utils/shared.sh"
 
-# Project configuration
 PROJECT_NAME="${SFDT_PROJECT_NAME:-Salesforce Project}"
 
-# Color codes (from shared.sh or redefined here for safety)
 BLUE='\033[0;34m'
 YELLOW='\033[1;33m'
 NC='\033[0m'
@@ -19,18 +15,15 @@ echo -e "${BLUE}${PROJECT_NAME} - Enhanced Test Runner v2.0${NC}"
 echo -e "${YELLOW}================================================================${NC}"
 require_jq || exit 1
 
-# Initialize environment variables from script-runner env if available
 TIMESTAMP=$(date +"%Y%m%d_%H%M%S")
 LOG_DIR="${SFDT_LOG_DIR:-${SFDT_PROJECT_ROOT:-$SCRIPT_DIR/../..}/logs}"
 RESULTS_DIR="$LOG_DIR/test-results"
-PERFORMANCE_LOG="$RESULTS_DIR/performance_$TIMESTAMP.log"
 PARALLEL_JOBS=3
 PARALLEL_BATCH_DELAY=${SFDT_PARALLEL_DELAY:-1}
 MIN_COVERAGE_THRESHOLD=${SFDT_TEST_COVERAGE_THRESHOLD:-75}
 
 mkdir -p "$RESULTS_DIR"
 
-# ─── TestLevel shortcut path ─────────────────────────────────────────────────
 if [[ "${SFDT_TEST_LEVEL:-}" == "RunLocalTests" || "${SFDT_TEST_LEVEL:-}" == "RunAllTestsInOrg" ]]; then
     TARGET_ORG="${SFDT_TARGET_ORG:-${SFDT_DEFAULT_ORG:-}}"
     if [[ -z "$TARGET_ORG" ]]; then
@@ -52,20 +45,16 @@ if [[ "${SFDT_TEST_LEVEL:-}" == "RunLocalTests" || "${SFDT_TEST_LEVEL:-}" == "Ru
         --target-org "$TARGET_ORG" \
         > "$OUTPUT_FILE" 2>"$STDERR_FILE" || EXIT_CODE=$?
 
-    # Emit the raw JSON — parsers.js handles result.coverage.coverage[] and result.codeCoverage
     if [[ -f "$OUTPUT_FILE" ]]; then
         jq -c '.' "$OUTPUT_FILE" 2>/dev/null || true
     fi
 
     exit ${EXIT_CODE}
 fi
-# ─── End TestLevel shortcut path ─────────────────────────────────────────────
 
-# Load test classes
 if [[ -n "${SFDT_TEST_CLASSES:-}" ]]; then
     IFS=',' read -r -a PROJECT_TEST_CLASSES <<< "$SFDT_TEST_CLASSES"
 else
-    # Fallback to config file using jq (proper paths)
     TEST_CONFIG_FILE="${SFDT_CONFIG_DIR:-${SFDT_PROJECT_ROOT:-.}/.sfdt}/test-config.json"
     if [[ -f "$TEST_CONFIG_FILE" ]]; then
         PROJECT_TEST_CLASSES=($(jq -r '.testClasses[]' "$TEST_CONFIG_FILE" 2>/dev/null || echo ""))
@@ -92,16 +81,14 @@ fi
 
 log_info "Identified ${#PROJECT_TEST_CLASSES[@]} test classes."
 
-# Resolve target org (same precedence as deployment-assistant.sh)
 TARGET_ORG="${SFDT_TARGET_ORG:-${SFDT_DEFAULT_ORG:-}}"
 if [[ -z "$TARGET_ORG" ]]; then
     log_error "No target org set. Set SFDT_DEFAULT_ORG or SFDT_TARGET_ORG."
     exit 1
 fi
 
-# Handle Non-Interactive Mode
 NON_INTERACTIVE="${SFDT_NON_INTERACTIVE:-false}"
-OPTION="1" # Default: Parallel with coverage
+OPTION="1"
 
 if [[ "$NON_INTERACTIVE" != "true" ]]; then
     echo ""
@@ -109,17 +96,14 @@ if [[ "$NON_INTERACTIVE" != "true" ]]; then
     echo "=============================================="
     echo "1. Parallel test execution with coverage (recommended)"
     echo "2. Quick parallel tests without coverage"
-    echo "3. Performance regression testing"
-    echo "4. Test quality analysis (removed: use sfdt quality and sfdt coverage)"
     echo "5. Clean up test results"
 
-    read -p "Choose option (1-5): " -n 1 -r OPTION
+    read -p "Choose option (1, 2 or 5): " -n 1 -r OPTION
     echo ""
 else
     log_info "Non-interactive mode: Parallel tests with coverage."
 fi
 
-# Function for parallel tests
 run_parallel_tests() {
     local with_coverage=$1
     log_info "Starting parallel execution (${PARALLEL_JOBS} concurrent jobs)"
@@ -138,21 +122,19 @@ run_parallel_tests() {
         (
             local args=("--target-org" "$TARGET_ORG" "--class-names" "$batch_list" "--json" "--wait" "20")
             [[ "$with_coverage" == "true" ]] && args+=("--code-coverage")
-            # stdout only: sf writes warnings to stderr on every call, and mixing them in
-            # makes the batch file unparseable. stderr is kept beside it and shown on failure.
+            # GUARD(test: test/lib/enhanced-test-runner-script.test.js::U076: a --class-names run whose classes pass exits 0 and reports them; sf's): a warning before the JSON hides the results of the batch
             sf apex run test "${args[@]}" > "$RESULTS_DIR/batch_${batch_num}_$TIMESTAMP.json" \
                 2> "$RESULTS_DIR/batch_${batch_num}_$TIMESTAMP.stderr.log"
         ) &
         pids+=($!)
         batch_count=$batch_num
 
-        # Respect Salesforce API rate limits between batch launches
+        # GUARD(test: test/lib/shell-script-guards.test.js::waits between two batches of tests, because an org limits its calls): an org limits its API calls
         if (( i + batch_size < total_classes )); then
             sleep "$PARALLEL_BATCH_DELAY"
         fi
     done
 
-    # Print what sf wrote to stderr for each batch (on stderr), when a run went wrong.
     show_batch_stderr() {
         local b err_file
         for ((b=1; b<=batch_count; b++)); do
@@ -173,7 +155,6 @@ run_parallel_tests() {
     log_success "Parallel batches completed."
     log_info "Aggregating results..."
 
-    # Aggregate results from all batch JSON files
     local total_passing=0
     local total_failing=0
     local total_ran=0
@@ -193,7 +174,6 @@ run_parallel_tests() {
         total_failing=$(( total_failing + failing ))
         total_ran=$(( total_ran + passing + failing ))
 
-        # Collect names of failing tests
         if (( failing > 0 )); then
             while IFS= read -r name; do
                 [[ -n "$name" ]] && failed_tests+=("$name")
@@ -218,7 +198,7 @@ run_parallel_tests() {
     echo -e "${BLUE}==================================${NC}"
     echo ""
 
-    # Emit combined JSON to stdout for GUI result parsing (single compact line)
+    # GUARD(test: test/lib/enhanced-test-runner-script.test.js::U076: a --class-names run whose classes pass exits 0 and reports them; sf's): the dashboard reads the result as one line
     if compgen -G "$RESULTS_DIR/batch_*_${TIMESTAMP}.json" > /dev/null 2>&1; then
         jq -c -s '
           reduce .[] as $b (
@@ -268,8 +248,6 @@ run_parallel_tests() {
 case $OPTION in
     1|"") run_parallel_tests true ;;
     2)    run_parallel_tests false ;;
-    3)    log_info "Running performance tests..." ;; # Implement as needed
-    4)    log_warning "The test quality analyzer was removed from this menu and goes away in a future release. Use sfdt quality and sfdt coverage." ;;
     5)    rm -f "$RESULTS_DIR"/*.json "$RESULTS_DIR"/*.stderr.log && log_success "Cleanup complete." ;;
     *)    log_error "Invalid option" && exit 1 ;;
 esac

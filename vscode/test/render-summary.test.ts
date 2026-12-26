@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, it, expect } from 'vitest';
 import {
   renderSummary,
@@ -62,9 +63,7 @@ describe('renderSummary — audit/monitor snapshots', () => {
     expect(s.markdown).toContain('**Checks:** 1 ok · 1 warn · 1 fail · 0 error');
     expect(s.markdown).toContain('### FAIL · MFA Coverage');
     expect(s.markdown).toContain('4 users without MFA');
-    // Findings are capped at 5 with a "+n more" marker.
     expect(s.markdown).toContain('… +1 more');
-    // Passing checks are listed compactly.
     expect(s.markdown).toContain('- Setup Audit Trail — no suspicious activity');
   });
 
@@ -125,7 +124,7 @@ describe('renderSummary — coverage', () => {
     expect(s.markdown).toContain('1 ≥90%');
     expect(s.markdown).toContain('- 10% — BadClass');
     expect(s.markdown).toContain('- no lines — NoLines');
-    expect(s.markdown).not.toContain('GoodClass'); // green classes are not listed
+    expect(s.markdown).not.toContain('GoodClass');
   });
 
   it('is info severity when above threshold with healthy classes', () => {
@@ -182,10 +181,14 @@ describe('renderSummary — quality', () => {
     const raw = [
       'Running Code Analyzer...',
       JSON.stringify({
-        result: [
+        violations: [
           {
-            fileName: 'classes/A.cls',
-            violations: [{ line: 10, ruleName: 'ApexCRUDViolation', severity: 1, message: 'no CRUD check' }],
+            rule: 'ApexCRUDViolation',
+            engine: 'pmd',
+            severity: 1,
+            message: 'no CRUD check',
+            primaryLocationIndex: 0,
+            locations: [{ file: 'classes/A.cls', startLine: 10 }],
           },
         ],
       }),
@@ -205,8 +208,6 @@ describe('renderSummary — quality', () => {
   });
 
   it('renders a pre-resolved quality result (e.g. from the quality snapshot) ahead of run output', () => {
-    // Today's `sfdt quality` swallows the scanner output, so the caller
-    // resolves violations from logs/quality-latest.json and passes them in.
     const s = renderSummary('quality', okRun(null, { raw: 'chrome only', noEnvelope: true }), { quality });
     expect(s.severity).toBe('error');
     expect(s.headline).toContain('1 critical · 2 high');
@@ -214,8 +215,6 @@ describe('renderSummary — quality', () => {
   });
 
   it('is inconclusive (warn, no success claim) when no source yields scan data', () => {
-    // A real violations run prints only progress chrome — the outcome is
-    // unknown, so it must never toast as an info-level clean success.
     const s = renderSummary('quality', okRun(null, { raw: 'Quality Analysis\nall done', noEnvelope: true }));
     expect(s.severity).toBe('warn');
     expect(s.headline).toContain('no scan results were captured');
@@ -225,38 +224,57 @@ describe('renderSummary — quality', () => {
 });
 
 describe('parseQualityOutput', () => {
-  it('parses the sf scanner JSON envelope and counts severities', () => {
-    const out = [
-      'noise',
-      JSON.stringify({
-        result: [
-          {
-            fileName: 'classes/A.cls',
-            violations: [
-              { line: 1, ruleName: 'R1', severity: 1, message: 'm1' },
-              { line: 2, rule: 'R2', severity: 3, message: 'm2' },
-            ],
-          },
-        ],
-      }),
-    ].join('\n');
-    const r = parseQualityOutput(out);
-    expect(r).not.toBeNull();
+  const fixture = readFileSync(
+    new URL('../../test/fixtures/code-analyzer-5.17.0/run-results.json', import.meta.url),
+    'utf8',
+  );
+
+  it('U172: reads the Code Analyzer v5 result (5.17.0 fixture), indented as code-analyzer.sh prints it', () => {
+    const r = parseQualityOutput(`Running Code Analyzer...\n${fixture}\nDone.`);
     expect(r?.status).toBe('FAIL');
-    expect(r?.summary).toEqual({ critical: 1, high: 0, medium: 1, low: 0 });
-    expect(r?.violations).toHaveLength(2);
-    expect(r?.violations?.[0]).toEqual({ file: 'classes/A.cls', line: 1, rule: 'R1', severity: 1, message: 'm1' });
+    expect(r?.summary).toEqual({ critical: 0, high: 2, medium: 0, low: 2 });
+    expect(r?.violations?.[0]).toEqual({
+      file: 'force-app/main/default/classes/InvoiceService.cls',
+      line: 12,
+      rule: 'ApexCRUDViolation',
+      severity: 2,
+      message: 'Validate CRUD permission before SOQL/DML operation or use user mode',
+    });
   });
 
-  it('parses a bare file array and reports PASS when violation-free', () => {
-    const out = JSON.stringify([{ fileName: 'classes/B.cls', violations: [] }]);
-    const r = parseQualityOutput(out);
-    expect(r?.status).toBe('PASS');
-    expect(r?.violations).toEqual([]);
+  it('U172: reads the v5 result on one line, uses the primary location, and reports PASS when violation-free', () => {
+    const one = JSON.stringify({
+      violations: [
+        {
+          rule: 'R1',
+          engine: 'pmd',
+          severity: 1,
+          message: 'm1',
+          primaryLocationIndex: 1,
+          locations: [{ file: 'classes/Other.cls', startLine: 3 }, { file: 'classes/A.cls', startLine: 7 }],
+        },
+      ],
+    });
+    expect(parseQualityOutput(`noise\n${one}`)?.violations).toEqual([
+      { file: 'classes/A.cls', line: 7, rule: 'R1', severity: 1, message: 'm1' },
+    ]);
+    const clean = parseQualityOutput(JSON.stringify({ violations: [], violationCounts: { total: 0 } }));
+    expect(clean?.status).toBe('PASS');
+  });
+
+  it('U172: no longer shapes the retired Code Analyzer v4 (sf scanner) result', () => {
+    const files = [{ fileName: 'classes/A.cls', violations: [{ line: 1, ruleName: 'R1', severity: 1, message: 'm1' }] }];
+    expect(parseQualityOutput(JSON.stringify({ result: files }))).toBeNull();
+    expect(parseQualityOutput(JSON.stringify(files))).toBeNull();
+  });
+
+  it('U092: the VS Code quality parser has no sf scanner (v4) code or comment left', () => {
+    const source = readFileSync(new URL('../src/lib/render-summary.ts', import.meta.url), 'utf8');
+    expect(source).not.toMatch(/sf scanner|fileName/);
   });
 
   it('maps the code-analyzer.sh skipped marker to SKIPPED with the reason', () => {
-    const out = '{"status":"skipped","reason":"sf code-analyzer not installed","result":[],"_sfdt_unavailable":"sf scanner plugin not installed."}';
+    const out = '{"status":"skipped","reason":"sf code-analyzer not installed","result":[],"_sfdt_unavailable":"sf code-analyzer not available."}';
     const r = parseQualityOutput(out);
     expect(r?.status).toBe('SKIPPED');
     expect(r?.unavailableMessage).toBe('sf code-analyzer not installed');
@@ -281,7 +299,7 @@ describe('parsePreflightChecks', () => {
       'some banner',
       'SFDT_LOG:check:Git working directory is clean:PASS:',
       'SFDT_LOG:check:CHANGELOG.md:WARN:no unreleased content: see docs',
-      'SFDT_LOG:component:Foo:ApexClass:changed', // not a check
+      'SFDT_LOG:component:Foo:ApexClass:changed',
       'noise',
     ].join('\n');
     expect(parsePreflightChecks(out)).toEqual([
@@ -363,11 +381,8 @@ describe('NATIVE_COMMANDS', () => {
     expect(NATIVE_COMMANDS.audit).toEqual({ kind: 'audit', json: true, org: true });
     expect(NATIVE_COMMANDS.monitor).toEqual({ kind: 'monitor', json: true, org: true });
     expect(NATIVE_COMMANDS.coverage).toEqual({ kind: 'coverage', json: true, org: true });
-    // preflight and quality support neither --json nor --org today — passing
-    // them would make Commander reject the invocation.
     expect(NATIVE_COMMANDS.preflight).toEqual({ kind: 'preflight', json: false, org: false });
     expect(NATIVE_COMMANDS.quality).toEqual({ kind: 'quality', json: false, org: false });
-    // Interactive commands must NOT be routed natively.
     expect(NATIVE_COMMANDS.deploy).toBeUndefined();
     expect(NATIVE_COMMANDS.init).toBeUndefined();
   });
@@ -391,7 +406,6 @@ describe('nativeSpecFor', () => {
   it('keeps the terminal for interactive, destructive, and non-CLI entries', () => {
     expect(nativeSpecFor({ id: 'deploy', args: ['deploy'], destructive: true })).toBeUndefined();
     expect(nativeSpecFor({ id: 'deploy-smart', args: ['deploy', '--smart', '--dry-run'] })).toBeUndefined();
-    // `monitor backup` is destructive — never run it silently in the background.
     expect(nativeSpecFor({ id: 'backup', args: ['monitor', 'backup'], destructive: true })).toBeUndefined();
     expect(nativeSpecFor({ id: 'dashboard' })).toBeUndefined();
     expect(nativeSpecFor({ id: 'init', args: ['init'] })).toBeUndefined();

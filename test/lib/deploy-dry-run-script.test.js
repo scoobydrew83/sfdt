@@ -21,10 +21,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const SCRIPT = path.join(ROOT, 'scripts', 'core', 'deployment-assistant.sh');
 const JOB_ID = '0Af000000000001AAA';
 const FIXTURES = path.join(ROOT, 'test', 'fixtures', 'sf-2.161.16');
-// The installed CLI prints this line on stderr on every call, --json included (captured).
 const UPDATE_WARNING = fs.readFileSync(path.join(FIXTURES, 'stderr-update-warning.txt'), 'utf8').trimEnd();
-// `sf project deploy report --json` for a validation that ran tests, CAPTURED from a Developer
-// Edition scratch org at API 68.0 and scrubbed: two classes, every line covered (100%).
 const REPORT = path.join(FIXTURES, 'project-deploy-report-validated.json');
 
 const hasJq = spawnSync('bash', ['-c', 'command -v jq'], { encoding: 'utf8' }).status === 0;
@@ -98,7 +95,6 @@ suite('deployment-assistant.sh with SFDT_DRY_RUN=true', () => {
     const calls = sfCalls();
     expect(calls).toContain('project deploy validate --source-dir force-app --target-org target --test-level RunLocalTests');
     expect(calls.some((c) => /^project deploy (start|quick)/.test(c))).toBe(false);
-    // No deployment happened, so no deployed-manifest snapshot is archived for rollback.
     expect(calls.some((c) => c.startsWith('project generate manifest'))).toBe(false);
     expect(fs.existsSync(path.join(dir, 'manifest', 'release', 'deployed'))).toBe(false);
     expect(res.stdout).toContain(`Validation Job ID: ${JOB_ID}`);
@@ -130,7 +126,6 @@ suite('deployment-assistant.sh with SFDT_DRY_RUN=true', () => {
       SFDT_COVERAGE_THRESHOLD: '95',
       FAKE_STDERR: UPDATE_WARNING,
     });
-    // The default fake report covers 9 of 10 lines.
     expect(res.status).not.toBe(0);
     expect(res.stdout + res.stderr).toContain('Code coverage 90% is below required 95%');
   });
@@ -150,8 +145,6 @@ suite('deployment-assistant.sh with SFDT_DRY_RUN=true', () => {
     expect(res.stdout).not.toMatch(/Code coverage \d+% meets requirement/);
   });
 
-  // A report that is not one whole-number figure must go down the "Could not parse" path, never
-  // print "Code Coverage: %" and pass the threshold check.
   const DRY_RUN_VALIDATION = {
     SFDT_NON_INTERACTIVE: 'true',
     SFDT_TARGET_ORG: 'target',
@@ -188,7 +181,6 @@ suite('deployment-assistant.sh with SFDT_DRY_RUN=true', () => {
   });
 
   it('U002: line counts sent as strings are still read', () => {
-    // plugin-deploy-retrieve reads these with parseInt (lib/utils/coverage.js getCoverageNumbers).
     const report = '{"status":0,"result":{"details":{"runTestResult":{"codeCoverage":[{"numLocations":"10","numLocationsNotCovered":"1"}]}}}}';
     const res = run({ ...DRY_RUN_VALIDATION, FAKE_REPORT: writeReport('str.json', report) });
     expect(res.status).toBe(0);
@@ -213,8 +205,6 @@ suite('deployment-assistant.sh with SFDT_DRY_RUN=true', () => {
     expect(fail.stdout + fail.stderr).toContain('Code coverage 74% is below required 75%');
   });
 
-  // A figure over 100, or one too long for bash arithmetic, is no figure: it must take the
-  // "Could not parse" path, never error inside a test and fall through to "meets requirement".
   const textReport = (name, text, env = {}) =>
     run({
       ...DRY_RUN_VALIDATION,
@@ -268,8 +258,6 @@ suite('deployment-assistant.sh with SFDT_DRY_RUN=true', () => {
     expect(low.stdout + low.stderr).toContain('Code coverage 8% is below required 75%');
   });
 
-  // SFDT_COVERAGE_THRESHOLD comes from deployment.coverageThreshold, which the schema lets be any
-  // number from 0 to 100, so it can hold a decimal. It is compared rounded up (87.5 needs 88).
   it('U002: a decimal threshold of 87.5 is not met by 50% coverage', () => {
     const res = jsonReport('half.json', [{ numLocations: 10, numLocationsNotCovered: 5 }], {
       SFDT_COVERAGE_THRESHOLD: '87.5',
@@ -310,9 +298,6 @@ suite('deployment-assistant.sh with SFDT_DRY_RUN=true', () => {
     expect(all).toContain("Coverage threshold 'high' (SFDT_COVERAGE_THRESHOLD) is not a number");
   });
 
-  // A figure is read only from line counts that are whole numbers from 0 up, with no class
-  // reporting more uncovered lines than it has, and only when it lands from 0 to 100 as it is:
-  // nothing over 100 is pulled down to 100, and no bad count is offset by another class.
   const noFigure = (res) => {
     const all = res.stdout + res.stderr;
     expect(all).not.toMatch(/meets requirement/);
@@ -437,8 +422,6 @@ suite('deployment-assistant.sh with SFDT_DRY_RUN=true', () => {
     expect(sfCalls()).toContain('project deploy start --source-dir force-app --target-org target --test-level RunLocalTests');
   });
 
-  // One rule for SFDT_DRY_RUN (scripts/lib/dry-run.sh): true, 1 and yes are a dry run, false, 0, no
-  // and unset are not, and any other value stops the script before it calls sf.
   const SOURCE_DIR_RUN = { SFDT_NON_INTERACTIVE: 'true', SFDT_TARGET_ORG: 'target', SFDT_DEPLOY_SOURCE_DIR: 'force-app' };
   const writeManifest = () =>
     fs.writeFileSync(
@@ -478,7 +461,7 @@ suite('deployment-assistant.sh with SFDT_DRY_RUN=true', () => {
       [SOURCE_DIR_RUN, ''],
       [{ SFDT_NON_INTERACTIVE: 'true', SFDT_TARGET_ORG: 'target' }, ''],
       [{ SFDT_NON_INTERACTIVE: 'true', SFDT_TARGET_ORG: 'target', SFDT_VALIDATION_JOB_ID: JOB_ID }, ''],
-      [{ SFDT_TARGET_ORG: 'target' }, '2\n'], // the interactive menu, "Full Deployment (No Validation)"
+      [{ SFDT_TARGET_ORG: 'target' }, '2\n'],
     ];
     for (const value of ['maybe', 'ture', 'on', '2', 'dry-run', 'true false']) {
       for (const [env, input] of flows) {
@@ -507,7 +490,6 @@ suite('deployment-assistant.sh with SFDT_DRY_RUN=true', () => {
   });
 
   it('U002: the interactive menu refuses to run under a dry run instead of offering deployments', () => {
-    // "2" would pick "Full Deployment (No Validation)".
     const res = run({ SFDT_DRY_RUN: 'true', SFDT_TARGET_ORG: 'target' }, '2\n');
     expect(res.status).not.toBe(0);
     expect(res.stdout + res.stderr).toMatch(/SFDT_DRY_RUN=true/);

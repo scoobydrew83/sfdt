@@ -7,8 +7,6 @@
 
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from 'vitest';
 
-// ─── Mocks ──────────────────────────────────────────────────────────────────
-
 vi.mock('../../src/lib/log-writer.js', () => ({
   writeLog: vi.fn(),
   parseSfdtLogLines: vi.fn().mockReturnValue({ checks: [], components: [] }),
@@ -57,13 +55,9 @@ vi.mock('execa', () => ({
   execa: vi.fn().mockResolvedValue({ exitCode: 0, stdout: '', stderr: '' }),
 }));
 
-// ─── Imports ────────────────────────────────────────────────────────────────
-
 import request from 'supertest';
 import { createGuiApp } from '../../src/lib/gui-server/index.js';
 import { fetchLatestVersion } from '../../src/lib/update-checker.js';
-
-// ─── Shared config ───────────────────────────────────────────────────────────
 
 const MOCK_CONFIG = {
   _projectRoot: '/project',
@@ -82,7 +76,6 @@ const MOCK_CONFIG = {
 const VERSION = '1.2.3';
 const PORT = 7654;
 
-// ─── Reset mocks between tests ───────────────────────────────────────────────
 beforeEach(async () => {
   vi.resetAllMocks();
   const { default: fsMock } = await import('fs-extra');
@@ -99,8 +92,6 @@ beforeEach(async () => {
   fsMock.writeJson.mockResolvedValue(undefined);
   vi.mocked(fetchLatestVersion).mockResolvedValue('1.0.0');
 });
-
-// ─── GET /api/health ─────────────────────────────────────────────────────────
 
 describe('GET /api/health', () => {
   let app;
@@ -120,8 +111,6 @@ describe('GET /api/health', () => {
     expect(typeof res.body.timestamp).toBe('string');
   });
 });
-
-// ─── GET /api/project ────────────────────────────────────────────────────────
 
 describe('GET /api/project', () => {
   let app;
@@ -145,8 +134,6 @@ describe('GET /api/project', () => {
     expect(res.body.features).toEqual({ ai: false });
   });
 });
-
-// ─── GET /api/check-updates ──────────────────────────────────────────────────
 
 describe('GET /api/check-updates', () => {
   let app;
@@ -186,13 +173,10 @@ describe('GET /api/check-updates', () => {
   });
 });
 
-// ─── POST /api/changelog/generate — AI unavailable ──────────────────────────
-
 describe('POST /api/changelog/generate — AI unavailable', () => {
   let app;
 
   beforeAll(() => {
-    // config with ai=false → isAiAvailable returns false immediately
     app = createGuiApp(MOCK_CONFIG, VERSION, PORT);
   });
 
@@ -204,13 +188,10 @@ describe('POST /api/changelog/generate — AI unavailable', () => {
     const res = await request(app).post('/api/changelog/generate').send({});
     expect(res.status).toBe(200);
     expect(res.headers['content-type']).toMatch(/text\/event-stream/);
-    // Response should contain SSE error event
     expect(res.text).toContain('"type":"error"');
     expect(res.text).toContain('AI is not available');
   });
 });
-
-// ─── POST /api/release-notes/generate — AI unavailable ──────────────────────
 
 describe('POST /api/release-notes/generate — AI unavailable', () => {
   let app;
@@ -231,8 +212,6 @@ describe('POST /api/release-notes/generate — AI unavailable', () => {
     expect(res.text).toContain('AI is not available');
   });
 });
-
-// ─── GET /api/session/org ────────────────────────────────────────────────────
 
 describe('GET /api/session/org', () => {
   let app;
@@ -260,8 +239,6 @@ describe('GET /api/session/org', () => {
     expect(res.body.org).toBe('staging');
   });
 });
-
-// ─── POST /api/session/org ───────────────────────────────────────────────────
 
 describe('POST /api/session/org', () => {
   let app;

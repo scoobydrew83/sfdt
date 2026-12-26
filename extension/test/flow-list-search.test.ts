@@ -8,9 +8,6 @@ import {
 
 const { humanizeEnum, typeDisplay, normalizeStatus } = _flowListSearchTestApi();
 
-// Builds rows from arbitrary cell elements so extractRowData's cellValue /
-// checkboxValue branches (data-value, aria-label, img alt, text fallback) can be
-// exercised. Column order mirrors buildTable: [num], th(name), api, proc, trig, status.
 function customTable(
   rows: Array<{ name: HTMLElement | null; cells: Array<HTMLElement | null> }>,
 ): HTMLTableElement {
@@ -18,7 +15,7 @@ function customTable(
   const tbody = document.createElement('tbody');
   for (const r of rows) {
     const tr = document.createElement('tr');
-    tr.appendChild(document.createElement('td')); // tds[0] — row number
+    tr.appendChild(document.createElement('td'));
     const th = document.createElement('th');
     th.setAttribute('scope', 'row');
     if (r.name) th.appendChild(r.name);
@@ -60,7 +57,6 @@ function buildTable(rows: Array<{
   active: boolean;
 }>): HTMLTableElement {
   const table = document.createElement('table');
-  // No <thead> needed — leaving it off avoids any innerHTML cleanup.
   const tbody = document.createElement('tbody');
   for (const r of rows) {
     const tr = document.createElement('tr');
@@ -235,7 +231,6 @@ describe('extension/features/flow-list-search', () => {
       await feature.init?.();
       const select = document.getElementById('sfdt-flow-type-filter') as HTMLSelectElement;
       expect(select).not.toBeNull();
-      // Two trigger types plus the "All Types" placeholder.
       expect(select.options.length).toBe(3);
     });
   });
@@ -247,7 +242,7 @@ describe('extension/features/flow-list-search', () => {
           {
             name: el('a', {}, 'Alpha'),
             cells: [
-              el('span', { 'data-value': 'Alpha_Api' }), // apiName via data-value
+              el('span', { 'data-value': 'Alpha_Api' }),
               null,
               el('span', { title: 'RecordAfterSave' }),
               el('span', { 'role': 'checkbox', 'aria-checked': 'true' }),
@@ -256,7 +251,7 @@ describe('extension/features/flow-list-search', () => {
           {
             name: el('a', {}, 'Beta'),
             cells: [
-              el('span', { 'aria-label': 'Beta_Api' }), // apiName via aria-label
+              el('span', { 'aria-label': 'Beta_Api' }),
               null,
               el('span', { title: 'Scheduled' }),
               el('span', { 'role': 'checkbox', 'aria-checked': 'false' }),
@@ -394,7 +389,7 @@ describe('extension/features/flow-list-search', () => {
       input.value = 'sync';
       input.dispatchEvent(new Event('input', { bubbles: true }));
       await new Promise((r) => setTimeout(r, 200));
-      expect(type.value).toBe('Scheduled'); // survived refreshFilterOptions
+      expect(type.value).toBe('Scheduled');
     });
 
     it('reports an empty count when all rows disappear', async () => {
@@ -410,7 +405,7 @@ describe('extension/features/flow-list-search', () => {
       const { status, count } = await initPopulated(true);
       status.value = 'inactive';
       status.dispatchEvent(new Event('change', { bubbles: true }));
-      // autoScrollToLoadAll polls in 300ms ticks until the row count stabilises.
+      // GUARD(test: extension/test/flow-list-search.test.ts::auto-scrolls a scroll container to load all rows on first filter): scrolling polls in steps of 300 ms
       await new Promise((r) => setTimeout(r, 1500));
       expect(count.textContent).toBe('1 of 2 flows');
     }, 5000);
@@ -432,7 +427,6 @@ describe('extension/features/flow-list-search', () => {
     });
 
     it('init times out without injecting when the list view never appears', async () => {
-      // Setup Flows context but no table — waitForListView exhausts its budget.
       const feature = createFlowListSearchFeature({ waitTimeoutMs: 50 });
       await feature.init?.();
       expect(document.getElementById('sfdt-flow-search-container')).toBeNull();

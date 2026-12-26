@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, it, expect } from 'vitest';
 import {
   escapeSoql,
@@ -93,6 +94,12 @@ describe('METADATA_TYPE_REGISTRY', () => {
   it('keeps CustomField CLI-resolvable but never CustomObject', () => {
     expect(METADATA_TYPES).toContain('CustomField');
     expect(METADATA_TYPES).not.toContain('CustomObject');
+  });
+
+  it('the MetadataType union names exactly the types the registry can resolve', () => {
+    const source = readFileSync(new URL('../src/dependencies.ts', import.meta.url), 'utf8');
+    const union = /export type MetadataType =([^;]*);/.exec(source)![1]!.match(/'\w+'/g)!.map((t) => t.slice(1, -1));
+    expect(union.sort()).toEqual([...METADATA_TYPES].sort());
   });
 
   it('exposes all 9 graph source types with labels', () => {

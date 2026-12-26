@@ -14,11 +14,6 @@ import {
   comparePermissionSets,
 } from '../../src/lib/permissions-runner.js';
 
-// The model is flow-core's and tested there. What is asserted here is what this
-// layer decides: the two-hop group walk (skipping it silently loses every grant
-// a group carries), the repo parse, and a drift comparison that never invents a
-// match between an org id and a filename.
-
 let root;
 let config;
 
@@ -82,9 +77,6 @@ describe('parsePermissionXml', () => {
 
 describe('resolveUserParents', () => {
   it('walks permission set GROUPS to their member sets', async () => {
-    // Skipping the second hop would silently drop every grant a group carries —
-    // and groups are where large orgs put most of their access, so the answer
-    // would look plausible and be badly incomplete.
     vi.mocked(query).mockImplementation(async (_org, soql) => {
       if (/PermissionSetAssignment/.test(soql)) {
         return [
@@ -98,7 +90,6 @@ describe('resolveUserParents', () => {
 
     const { parentIds, notes } = await resolveUserParents('dev', 'ana@example.com');
     expect([...parentIds].sort()).toEqual(['0PS_direct', '0PS_from_group']);
-    // And says so, naming the group, because a group is where muting lives.
     expect(notes.some((n) => n.includes('Sales_Bundle'))).toBe(true);
     expect(notes.some((n) => n.includes('MUTING'))).toBe(true);
   });
@@ -114,9 +105,6 @@ describe('resolveUserParents', () => {
   });
 
   it('errors clearly on an unknown username instead of returning an empty matrix', async () => {
-    // Every active user has at least their profile's implicit set, so zero
-    // assignments means the username is wrong — a much more useful thing to say
-    // than "this user has no access".
     vi.mocked(query).mockResolvedValue([]);
     await expect(resolveUserParents('dev', 'typo@example.com')).rejects.toThrow(/Check the username/);
   });
@@ -153,7 +141,6 @@ describe('runOfflinePermissionMatrix', () => {
       `${base}/permissionsets/Sales_Ops.permissionset-meta.xml`,
       permXml('Account', [{ name: 'Region__c', readable: true }]),
     );
-    // Mentions a different object only — must not become a column.
     await write(
       `${base}/permissionsets/Unrelated.permissionset-meta.xml`,
       permXml('Contact', [{ name: 'X__c', readable: true }]),
@@ -169,7 +156,6 @@ describe('runOfflinePermissionMatrix', () => {
   });
 
   it('excludes a file that never mentions the object', async () => {
-    // Including it would fill the matrix with empty rows that read as "denied".
     const vm = await runOfflinePermissionMatrix(config, 'Account');
     expect(vm.parents.map((p) => p.label)).not.toContain('Unrelated');
   });
@@ -191,7 +177,6 @@ describe('comparePermissionSets', () => {
   const vm = (parents, fields) => ({ object: 'Account', parents, fields });
 
   it('flags a grant present in the org but absent from source', async () => {
-    // The verdict a security review actually cares about.
     const org = vm(
       [{ id: '0PS1', label: 'Sales Ops', isProfile: false }],
       [{ field: 'Secret__c', byParent: { '0PS1': 'edit' }, granted: 'edit' }],
@@ -216,8 +201,6 @@ describe('comparePermissionSets', () => {
   });
 
   it('reports a parent present on one side only, rather than dropping it', () => {
-    // The org knows parents by id and the repo by filename, so they can only be
-    // matched on label — a real limitation that must be visible.
     const drift = comparePermissionSets(
       vm([{ id: '0PS1', label: 'Only In Org', isProfile: false }], []),
       vm([{ id: 'permset:Only In Repo', label: 'Only In Repo', isProfile: false }], []),

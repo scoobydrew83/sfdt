@@ -1,0 +1,71 @@
+{
+  "status": 1,
+  "name": "Error",
+  "message": "Failed to validate the deployment (0Af000000000002AAA). Due To:\nN1FixATest.testA - System.AssertException: Assertion Failed",
+  "exitCode": 1,
+  "warnings": [],
+  "data": {
+    "validation": true,
+    "ok": false,
+    "org": "dev",
+    "production": true,
+    "base": "main",
+    "head": "HEAD",
+    "noChanges": false,
+    "addCount": 2,
+    "delCount": 1,
+    "overwriteProtected": 0,
+    "unmapped": 0,
+    "notDeleted": [],
+    "testLevel": "RunSpecifiedTests",
+    "tests": [
+      "N1FixATest"
+    ],
+    "testReason": "changed Apex",
+    "sfCommand": [
+      "project",
+      "deploy",
+      "validate",
+      "--manifest",
+      "/tmp/sfdt-smart-x/package.xml",
+      "--target-org",
+      "dev",
+      "--test-level",
+      "RunSpecifiedTests",
+      "--tests",
+      "N1FixATest",
+      "--post-destructive-changes",
+      "/tmp/sfdt-smart-x/destructiveChanges.xml",
+      "--json"
+    ],
+    "jobId": "0Af000000000002AAA",
+    "sfStatus": null,
+    "failure": "Failed to validate the deployment (0Af000000000002AAA). Due To:\nN1FixATest.testA - System.AssertException: Assertion Failed",
+    "details": {
+      "errorMessage": null,
+      "files": [],
+      "componentFailures": [],
+      "testFailures": [],
+      "coverageWarnings": [],
+      "tests": null,
+      "operations": [],
+      "notifications": [],
+      "extensions": [],
+      "warnings": [],
+      "actions": [],
+      "deployUrl": null
+    },
+    "report": [
+      {
+        "level": "info",
+        "text": "For each component and test failure with its stack trace: sf project deploy report --job-id 0Af000000000002AAA --target-org dev"
+      }
+    ],
+    "quickDeploy": {
+      "eligible": false,
+      "reason": "the validation did not pass",
+      "args": null,
+      "command": null
+    }
+  }
+}

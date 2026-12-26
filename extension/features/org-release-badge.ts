@@ -5,20 +5,15 @@ import { CONTEXTS } from '../lib/context-detector.js';
 import { waitForTabBar } from '../lib/setup-tab-bar.js';
 import { getSalesforceApi, type SalesforceApiClient } from '../lib/salesforce-api.js';
 
-// A non-interactive pill in the Setup tab strip showing the org's Salesforce
-// release + whether it's a preview instance. Mirrors the CLI's `monitor
-// org-info` release detection (both derive it via flow-core so "preview" means
-// the same thing everywhere). The Release Manager *channel* has no queryable
-// API, so it's deliberately out of scope — version + preview only.
-
 const BADGE_CLASS = 'sfdt-org-release-badge';
-const PREVIEW_COLOUR = 'var(--sfdt-color-warning)'; // amber — matches org-health-checks' preview/amber band
-const GA_COLOUR = 'var(--sfdt-color-text-muted)'; // neutral grey
+const PREVIEW_COLOUR = 'var(--sfdt-color-warning)';
+const GA_COLOUR = 'var(--sfdt-color-text-muted)';
 
 interface OrgRow {
   InstanceName?: string | null;
   IsSandbox?: boolean | null;
   OrganizationType?: string | null;
+  TrialExpirationDate?: string | null;
 }
 
 export interface BadgeData {
@@ -28,22 +23,31 @@ export interface BadgeData {
 
 /** Fetch release + org info; returns null only when neither could be read. */
 async function fetchBadgeData(api: SalesforceApiClient): Promise<BadgeData | null> {
-  let release: OrgReleaseInfo | null = null;
-  try {
-    // `/services/data` (unversioned) lists every supported API version + label.
-    release = releaseFromVersionList(await api.apiGet('/services/data'));
-  } catch {
-    // Informational — a failed version list just drops the release half.
-  }
-
   let org: OrgRow | null = null;
   try {
     const res = await api.query<OrgRow>(
-      'SELECT InstanceName, IsSandbox, OrganizationType FROM Organization LIMIT 1',
+      'SELECT InstanceName, IsSandbox, OrganizationType, TrialExpirationDate FROM Organization LIMIT 1',
     );
     org = res.records[0] ?? null;
   } catch {
-    // Same — the badge still renders with whatever half succeeded.
+    // GUARD(test: extension/test/setup-feature-guards.test.ts::release badge still shows when only the): the badge would vanish when one read fails
+  }
+
+  let release: OrgReleaseInfo | null = null;
+  try {
+    release = releaseFromVersionList(
+      await api.apiGet('/services/data'),
+      new Date(),
+      org
+        ? {
+            isSandbox: org.IsSandbox,
+            organizationType: org.OrganizationType,
+            trialExpirationDate: org.TrialExpirationDate,
+          }
+        : null,
+    );
+  } catch {
+    // GUARD(test: extension/test/setup-feature-guards.test.ts::release badge still shows when only the): the badge would vanish when one read fails
   }
 
   if (!release && !org) return null;
@@ -64,9 +68,12 @@ export function describeBadge(data: BadgeData): { text: string; title: string } 
   if (org?.OrganizationType) titleBits.push(String(org.OrganizationType) + (sandbox ? ' (sandbox)' : ''));
   if (org?.InstanceName) titleBits.push(`instance ${org.InstanceName}`);
   if (release) {
-    titleBits.push(
-      `newest API v${release.apiVersion} — ${release.preview ? 'preview instance' : 'GA release'}`,
-    );
+    const state = release.preview
+      ? 'preview instance'
+      : release.aheadOfCalendar
+        ? 'new release, ahead of the calendar'
+        : 'GA release';
+    titleBits.push(`newest API v${release.apiVersion} — ${state}`);
   }
   return { text, title: titleBits.join(' · ') || text };
 }
@@ -114,8 +121,7 @@ export function createOrgReleaseBadgeFeature(options: OrgReleaseBadgeOptions = {
   const timeoutMs = options.waitTimeoutMs ?? 10_000;
   let injecting = false;
   let unsubscribe: (() => void) | null = null;
-  // Release/instance don't change within a session — fetch once, reuse across
-  // SPA navigations (each nav rebuilds the tab bar, so we re-inject the badge).
+  // GUARD(test: extension/test/setup-feature-guards.test.ts::release badge reads the org once and survives a rebuilt tab bar): each page change would read the org again
   let cached: BadgeData | null = null;
 
   async function injectIfEnabled(): Promise<void> {
@@ -131,7 +137,8 @@ export function createOrgReleaseBadgeFeature(options: OrgReleaseBadgeOptions = {
     try {
       const tabBar = await waitForTabBar(doc, timeoutMs);
       if (!tabBar) return;
-      if (doc.querySelector(`.${BADGE_CLASS}`)) return; // another pass mounted it while we waited
+      // GUARD(test: extension/test/setup-feature-guards.test.ts::release badge is not added beside one that appeared while it waited): the badge would appear twice
+      if (doc.querySelector(`.${BADGE_CLASS}`)) return;
 
       cached ??= await fetchBadgeData(api);
       if (!cached) return;

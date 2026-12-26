@@ -1,29 +1,7 @@
-// What to do about a Salesforce error, in the user's own terms.
-//
-// Salesforce's REST errors are already specific and usually name the exact
-// field at fault. Historically the extension threw all of that away and showed
-// one line, so the rules this module exists to enforce are:
-//
-//  1. The org's own `message` is rendered IN FULL and is never replaced. Our
-//     text is only ever appended beside it.
 //  2. An unrecognised `errorCode` is not a licence to fall back to something
-//     generic. It renders the org's message and the code verbatim; it just
-//     means we have no extra advice to add.
-//  3. Nothing here infers a cause. Guidance is keyed off the code the org
-//     actually returned — INVALID_SESSION_ID advice can only ever attach to a
-//     record the org itself tagged INVALID_SESSION_ID.
-//  4. `fields[]` survives. Naming the offending field is most of the value of
-//     a Salesforce error, and it is the first thing a one-line summary loses.
-//
-// Pure string logic, no DOM: every surface that renders an error (toasts, the
-// SOQL error panel, data-import's per-row column, the field-creator form) gets
-// the same text.
 
 import type { SalesforceRestErrorDetail } from './sf-error-body.js';
 
-// Keyed by the org's errorCode. Each entry is a single "what to do" sentence —
-// it must add an action the org's own message does not already state, and must
-// never contradict or restate it.
 const CODE_GUIDANCE: Readonly<Record<string, string>> = {
   MALFORMED_QUERY:
     'Check the SOQL syntax and the value types in the WHERE clause — text and id values are quoted, but number, boolean and date values must not be.',
@@ -33,11 +11,7 @@ const CODE_GUIDANCE: Readonly<Record<string, string>> = {
     'That object does not exist, or your user has no access to it. Check the API name (custom objects end in __c) and the object permissions on your profile.',
   INVALID_SESSION_ID:
     'Your Salesforce session is no longer valid. Reload the Salesforce tab, or log in again, then retry.',
-  // Salesforce returns this for TWO different limits: the rolling 24-hour
-  // request allowance and the concurrent long-running request cap
-  // (ConcurrentPerOrgLongTxn). Naming only the first sends anyone who hit the
-  // second to a page showing plenty of headroom, from which the only available
-  // conclusion is that the extension is wrong.
+  // GUARD(test: extension/test/sf-error-guidance.test.ts::does not send a concurrent-limit user to a page that will show headroom): the 24-hour page shows headroom for the concurrent limit
   REQUEST_LIMIT_EXCEEDED:
     "The org hit either its rolling 24-hour API request allowance or its cap on concurrent long-running requests. Check Setup › Company Information › 'API Requests, Last 24 Hours' — if that shows headroom, it is the concurrent limit, so let running queries finish and retry.",
   INSUFFICIENT_ACCESS:
@@ -46,9 +20,7 @@ const CODE_GUIDANCE: Readonly<Record<string, string>> = {
     'Your user cannot edit this — it is read-only for you, or the record is locked by an approval process. Check your field-level security and the record’s approval status.',
   INSUFFICIENT_ACCESS_ON_CROSS_REFERENCE_ENTITY:
     'The record is fine, but you lack access to something it points at (a lookup target or its parent). Ask an admin about access to the related record.',
-  // Apex `addError()` on a field produces this code too, so it must not send
-  // anyone hunting through Setup › Validation Rules for a rule that is not
-  // there. Kept consistent with CANNOT_INSERT_UPDATE_ACTIVATE_ENTITY below.
+  // GUARD(test: extension/test/sf-error-guidance.test.ts::does not blame a validation rule for what may be an Apex trigger): an Apex trigger gives this code too
   FIELD_CUSTOM_VALIDATION_EXCEPTION:
     'A validation rule or an Apex trigger on the object rejected the value — the message above is that rule or code’s own error text, not the extension’s.',
   REQUIRED_FIELD_MISSING:
@@ -82,14 +54,9 @@ const CODE_GUIDANCE: Readonly<Record<string, string>> = {
     'That field cannot be written — it is a formula, rollup, autonumber, or otherwise read-only. Remove it from the write.',
 };
 
-// Used only when the org gave us NO structured record to key off (an HTML error
-// page, an empty body, plain text). Deliberately narrow: it describes what the
-// status means and stops short of asserting why.
 const STATUS_GUIDANCE: Readonly<Record<number, string>> = {
   0: 'The request never reached Salesforce. Check your network connection and any VPN or proxy.',
-  // The most common status on these paths, so a 400 whose body did not parse
-  // (an HTML page from an intermediary, a truncated reply) still gets a next
-  // step rather than a bare headline.
+  // GUARD(test: extension/test/sf-error-guidance.test.ts::has advice for a 400, the most common status on these paths): an answer without a body would give no next step
   400: 'Salesforce rejected the request as malformed. Check the query or request body — the object and field API names, and the value types.',
   401: 'Salesforce rejected the request as unauthenticated. Reload the Salesforce tab, or log in again, then retry.',
   403: 'Salesforce refused the request. This is usually a permission, an org-level API restriction, or an IP/login-range policy.',
@@ -110,10 +77,6 @@ export function guidanceForStatus(status: number): string {
   return STATUS_GUIDANCE[status] ?? '';
 }
 
-// Renders one org error record as "code (field: X) — what to do", or '' when
-// there is nothing to add beyond the message itself. The record's `message` is
-// NOT included: the caller has already shown it, and repeating it verbatim
-// under its own annotation reads as noise.
 function annotate(detail: SalesforceRestErrorDetail): string {
   const errorCode = typeof detail?.errorCode === 'string' ? detail.errorCode.trim() : '';
   const fields = Array.isArray(detail?.fields)
@@ -122,8 +85,7 @@ function annotate(detail: SalesforceRestErrorDetail): string {
 
   const parts: string[] = [];
   if (errorCode) parts.push(errorCode);
-  // The field the org blamed. This is the single most useful thing in a
-  // Salesforce error and the first casualty of a one-line summary.
+  // GUARD(test: extension/test/sf-error-guidance.test.ts::names the offending field): the user would not learn which field is wrong
   if (fields.length === 1) parts.push(`field: ${fields[0]}`);
   else if (fields.length > 1) parts.push(`fields: ${fields.join(', ')}`);
 
@@ -133,16 +95,6 @@ function annotate(detail: SalesforceRestErrorDetail): string {
   return head || advice;
 }
 
-// Builds the user-facing message for a failed Salesforce call.
-//
-// `headline` is the caller's existing one-line summary (unchanged, so anything
-// matching on its prefix keeps working). Everything after it is additive: the
-// org's remaining records, the codes and fields it named, and our "what to do"
-// line where we have one.
-//
-// Newlines are used rather than a run-on sentence because every surface that
-// shows these either pre-wraps or wraps on width; see the `pre-line` on the
-// shared toast.
 export function buildUserFacingMessage(
   headline: string,
   details: readonly SalesforceRestErrorDetail[] | null | undefined,
@@ -184,7 +136,6 @@ export function buildUserFacingParts(
   const notes: string[] = [];
 
   if (records.length === 0) {
-    // No structured record — say only what the status establishes.
     const advice = guidanceForStatus(status);
     if (advice) notes.push(advice);
     return { orgText: headline, notes };
@@ -194,10 +145,7 @@ export function buildUserFacingParts(
   const firstAnnotation = annotate(first!);
   if (firstAnnotation) notes.push(firstAnnotation);
 
-  // The org can return several records; the headline only ever showed the
-  // first. The rest are real errors about the same request and must not be
-  // silently dropped. They are the ORG's words, but they reach the renderer
-  // through this list, so they are prefixed to say so.
+  // GUARD(test: extension/test/sf-error-guidance.test.ts::keeps the records the headline could not show): only the first error would be shown
   for (const record of rest) {
     const message = typeof record.message === 'string' ? record.message : '';
     const annotation = annotate(record);

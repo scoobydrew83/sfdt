@@ -66,8 +66,6 @@ describe('flow-core/prompts', () => {
         'aiPromptLibrary.disabledStandardIds': ['improvements'],
       });
       await lib.load();
-      // Should fall through to the first enabled prompt — which is the
-      // fallback default (summarise).
       expect(lib.getDefaultPromptId()).toBe('summarise');
     });
 
@@ -83,7 +81,6 @@ describe('flow-core/prompts', () => {
       });
       await lib.load();
       expect(lib.getDefaultPromptId()).toBe('summarise');
-      // After the call, summarise is no longer in the disabled list.
       expect(lib.getStandardPrompts().find((p) => p.id === 'summarise')?.enabled).toBe(true);
     });
   });
@@ -320,7 +317,7 @@ describe('flow-core/prompts', () => {
       const payload = {
         version: 1,
         prompts: [
-          { title: 'no description' }, // invalid — should be reported
+          { title: 'no description' },
           { title: 'Good', description: 'D', prompt: 'P', category: 'Analysis' },
         ],
       };
@@ -360,7 +357,6 @@ describe('flow-core/prompts', () => {
   });
 
   describe('default id + timestamp generators', () => {
-    // No now/generateId overrides → exercises defaultIdGenerator + defaultNow.
     it('mints a custom_ id and a real ISO timestamp', async () => {
       const lib = new PromptLibrary({ storage: createMemoryStorage() });
       await lib.load();
@@ -487,8 +483,6 @@ describe('flow-core/prompts', () => {
   });
 
   describe('custom defaults', () => {
-    // A template with no `contexts` array exercises the DEFAULT_CONTEXTS
-    // fallback in shapeStandard and cloneToCustom.
     const minimalDefaults = [
       {
         id: 'only-one',
@@ -524,16 +518,16 @@ describe('flow-core/prompts', () => {
   describe('customs hydrated from storage', () => {
     it('normalises stored customs and drops malformed entries', async () => {
       const stored = [
-        null, // not an object
-        { id: 'not-custom', title: 'T', prompt: 'P' }, // wrong id prefix
-        { id: 'custom_a', prompt: 'P' }, // missing title
-        { id: 'custom_b', title: 'B' }, // missing prompt
+        null,
+        { id: 'not-custom', title: 'T', prompt: 'P' },
+        { id: 'custom_a', prompt: 'P' },
+        { id: 'custom_b', title: 'B' },
         {
           id: 'custom_full',
           title: '  Full  ',
           description: '  desc  ',
           prompt: 'body',
-          category: 'NopeCategory', // invalid → coerced to Documentation
+          category: 'NopeCategory',
           contexts: ['flow-canvas'],
           enabled: false,
           createdAt: '2020-01-01T00:00:00.000Z',
@@ -542,7 +536,7 @@ describe('flow-core/prompts', () => {
         {
           id: 'custom_min',
           title: 'Min',
-          prompt: 'body', // no description, no timestamps → defaults applied
+          prompt: 'body',
         },
       ];
       const { lib } = makeLib({ 'aiPromptLibrary.customPrompts': stored });
@@ -551,15 +545,15 @@ describe('flow-core/prompts', () => {
       expect(customs.map((c) => c.id).sort()).toEqual(['custom_full', 'custom_min']);
 
       const full = customs.find((c) => c.id === 'custom_full')!;
-      expect(full.title).toBe('Full'); // trimmed
-      expect(full.description).toBe('desc'); // trimmed
-      expect(full.category).toBe('Documentation'); // invalid coerced
+      expect(full.title).toBe('Full');
+      expect(full.description).toBe('desc');
+      expect(full.category).toBe('Documentation');
       expect(full.enabled).toBe(false);
       expect(full.createdAt).toBe('2020-01-01T00:00:00.000Z');
 
       const min = customs.find((c) => c.id === 'custom_min')!;
       expect(min.description).toBe('');
-      expect(min.createdAt).toBe('2026-05-14T12:00:00.000Z'); // from now()
+      expect(min.createdAt).toBe('2026-05-14T12:00:00.000Z');
     });
   });
 

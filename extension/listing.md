@@ -1,12 +1,12 @@
 # Chrome Web Store Listing
 
-> **Store-sync status:** Updated for **v0.18.0** (49 features — the count is read from
+> **Store-sync status:** Updated for **v0.19.0** (48 features — the count is read from
 > `generated/chrome-features.json`, never counted by hand; re-derive it each release
-> instead of incrementing it). Three of those 49 ship **off by default**: Delete records
+> instead of incrementing it). Three of those 48 ship **off by default**: Delete records
 > (`record-delete`), Bulk delete from SOQL results (`soql-bulk-delete`), and Generate
-> SOQL from a description (`soql-nl-generate`). v0.18.0 uses the org's own API version
-> instead of a fixed v62.0, and labels the Apex Test Runner as superseded by Web Console
-> (it still works). Since the last listing rewrite this
+> SOQL from a description (`soql-nl-generate`). v0.19.0 makes Flow Trigger Explorer
+> Enhancer a view of Trigger Conflicts, reads each flow's trigger order, and changes a flow
+> only in the org of the open tab. Since the last listing rewrite this
 > adds the Org Health **Index view** (checks grouped under the eight AI-Readiness Index
 > dimensions, with a copyable evidence pack), **Quality Results** (the last `sfdt quality` Code Analyzer run, per file, over the
 > local CLI bridge) and **Deployment Status** (recent deploys, their component errors,
@@ -87,7 +87,7 @@ Developer Tools (alt: Workflow & Planning)
 English (United States)
 
 ## Detailed description
-SFDT for Salesforce adds 49 productivity features for Salesforce admins and developers across Flow Builder, Setup, Object Manager, and record pages — now including a standalone Workspace tab that runs SOQL, Apex, and other tools in their own browser tab so they never disturb the Salesforce page you're on. Features span flow analysis, schema and dependency exploration, data tooling, SOQL/REST/SOAP exploration, anonymous Apex, Apex test running and coverage, debug-log/trace-flag and event monitoring, org health diagnostics, and optional AI assistance. Every feature can be switched off via the options page; three ship off by default (Delete records, Bulk delete from SOQL results, Generate SOQL from a description); and any feature can be remotely disabled without a Web Store re-review.
+SFDT for Salesforce adds 48 productivity features for Salesforce admins and developers across Flow Builder, Setup, Object Manager, and record pages — now including a standalone Workspace tab that runs SOQL, Apex, and other tools in their own browser tab so they never disturb the Salesforce page you're on. Features span flow analysis, schema and dependency exploration, data tooling, SOQL/REST/SOAP exploration, anonymous Apex, Apex test running and coverage, debug-log/trace-flag and event monitoring, org health diagnostics, and optional AI assistance. Every feature can be switched off via the options page; three ship off by default (Delete records, Bulk delete from SOQL results, Generate SOQL from a description); and any feature can be remotely disabled without a Web Store re-review.
 
 Features include:
 - Setup Tabs — adds an Automation Home tab plus reorderable, groupable tabs to the Setup tab bar
@@ -96,7 +96,6 @@ Features include:
 - Flow Version Manager — side panel listing active/draft Flow versions with one-click activate or rollback
 - API Name Generator — auto-generates API names from labels using configurable case style
 - Scheduled Flow Explorer — list and calendar view of every scheduled Flow run in the org
-- Flow Trigger Explorer Enhancer — adds bulk fetch and visual grouping to the native Trigger Explorer
 - Flow List Search — fuzzy search over the Flow Definitions list
 - Flow Health Check — scores the currently-open Flow against the @sfdt/flow-core rules engine
 - Flow Deploy — deploy the current Flow via the local sfdt CLI bridge
@@ -108,7 +107,7 @@ Features include:
 - Org Limits — current org limit utilization at a glance
 - REST API Explorer — explore the REST API of the current org
 - Subflow Caller Graph — visualize which Flows call the current Flow
-- Trigger Conflicts — surface conflicting Flow Triggers on the same object
+- Trigger Conflicts — every active record-triggered Flow in one list by object, with timing, trigger order and Flow Builder links, plus a view of the Flows that run on the same object and event, in the order Salesforce documents, with those that have no set order flagged
 - Inspect Record — view a record's complete field set (including empty and system fields) via the REST API, edit fields with the control that field deserves (picklists, dates, numbers), and clone into a form you review before anything is created
 - Delete records (opt-in) — delete the inspected record after typing the object's API name; ships off, with its own feature id so it can be killed without taking the inspector with it
 - Data Import Wizard — guided CSV-based data import into the org

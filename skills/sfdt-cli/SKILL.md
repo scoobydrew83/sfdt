@@ -23,7 +23,7 @@ sfdt is a **generic tool** — it contains no project-specific values. All confi
 User runs command → Load .sfdt/ config → Set SFDT_* env vars → Execute shell script
 ```
 
-**Prerequisites**: Node.js >= 22.15.0 (see `engines` in package.json), Salesforce CLI (`sf`), and optionally an AI provider (see "AI features" below).
+**Prerequisites**: Node.js >= 22.19.0 (see `engines` in package.json), Salesforce CLI (`sf`), and optionally an AI provider (see "AI features" below).
 
 ## Commands quick reference
 
@@ -31,12 +31,12 @@ User runs command → Load .sfdt/ config → Set SFDT_* env vars → Execute she
 
 | Command | What it does |
 |---------|-------------|
-| `sfdt deploy [--managed] [--smart] [--source-dir <path>]` | Deploy to an org (`--managed` is deprecated, removed in a future release); `--smart` computes a git delta with smart test selection; `--source-dir` deploys a folder without a manifest |
+| `sfdt deploy [--smart] [--source-dir <path>]` | Deploy to an org; `--smart` computes a git delta with smart test selection; `--source-dir` deploys a folder without a manifest |
 | `sfdt preflight [--strict]` | Pre-deployment validation gates |
 | `sfdt rollback [--org <alias>] [--manifest <path>] [--confirm-org <alias>] [--json]` | Redeploy previous manifest (does not restore earlier content; production needs `--confirm-org` when non-interactive) |
 | `sfdt smoke [--org <alias>]` | Post-deploy smoke tests |
 | `sfdt manifest [--package <name\|all>] [--name <label>] [--destructive <path>]` | Generate scoped `package.xml` (and destructive manifest) from git diff |
-| `sfdt release [--package <name\|all>] [--name <label>]` | Release manifest + optional AI release notes |
+| `sfdt release [version] [--package <name\|all>] [--name <label>] [--yes] [--no-commit] [--no-tag] [--json]` | Release manifest + optional AI release notes. Without a terminal pass `--yes` (commit and tag) or `--no-commit` (files only) |
 | `sfdt changelog generate\|release\|check` | AI-generate entries, cut a version section, verify vs git |
 | `sfdt retrofit --source <a> --target <b> [--execute]` | Retrieve from source org → commit → smart-deploy to target |
 | `sfdt explain [file]` | AI analysis of a deployment error log |
@@ -45,9 +45,9 @@ User runs command → Load .sfdt/ config → Set SFDT_* env vars → Execute she
 
 | Command | What it does |
 |---------|-------------|
-| `sfdt test [--analyze] [--logic] [--class-names <list>]` | Run Apex tests (`--logic`: unified Apex + Flow tests; `--analyze` is deprecated, removed in a future release: use `sfdt quality` and `sfdt coverage`) |
+| `sfdt test [--logic] [--class-names <list>]` | Run Apex tests (`--logic`: unified Apex + Flow tests) |
 | `sfdt coverage [--org <alias>] [--threshold <pct>]` | Org-wide + per-class coverage; non-zero exit below threshold |
-| `sfdt quality [--all] [--fix-plan] [--include-fixes]` | Code Analyzer (`--all` is the same as the default; the test analyzer no longer runs); optional AI fix plan |
+| `sfdt quality [--all] [--fix-plan] [--include-fixes]` | Code Analyzer (`--all` is the same as the default); optional AI fix plan |
 | `sfdt review [--base <branch>]` | AI-powered code review of branch diff |
 | `sfdt agent-test` | Run an Agentforce agent test as a CI gate |
 
@@ -61,7 +61,7 @@ User runs command → Load .sfdt/ config → Set SFDT_* env vars → Execute she
 | `sfdt compare [--source <alias\|local>] [--target <alias>]` | Diff two orgs or local vs org; `--output` writes package.xml |
 | `sfdt scan [--org <alias>] [--format json\|table]` | Full metadata inventory from an org |
 | `sfdt dependencies <name> [--gaps]` | What a component references / is referenced by (Tooling API + source parsing) |
-| `sfdt flow scan\|conflicts [--org] [--json]` | Flow health analysis; record-triggered flow collision detection |
+| `sfdt flow scan\|map\|conflicts [--org] [--json]` | Flow health analysis (`scan --fail-on <severity>` / `--min-score <0-100>` gate CI); map of trigger order, next runs and Flow tests; record-triggered flows that share object, timing and event, flagged when their trigger order is not fully set or could not be read |
 | `sfdt history [--type <t>] [--limit <n>] [--json]` | Recent run history from the local index |
 | `sfdt versions [--org <alias>] [--local-only] [--advise] [--json]` | API-version audit: local meta files (Apex/Flow/LWC/Aura) + org distributions vs the org max; `--advise` adds registry-grounded AI upgrade advice (`--target <ver>`, `--type apex\|flow\|lwc`) |
 | `sfdt pull` | Pull metadata from default org |
@@ -70,7 +70,7 @@ User runs command → Load .sfdt/ config → Set SFDT_* env vars → Execute she
 
 | Command | What it does |
 |---------|-------------|
-| `sfdt init` | Initialize `.sfdt/` config (interactive prompts) |
+| `sfdt init [--org <alias>] [--yes] [--force] [--no-ai]` | Initialize `.sfdt/` config. Without a terminal pass `--org <alias>` or `--yes`; an existing config is kept unless `--force` |
 | `sfdt config get\|set <key> [value]` | Read/write config with dot notation |
 | `sfdt docs generate [--ai] [--roles [list]]` | Generate project docs (objects/Apex/flows/LWC) + ER diagram |
 | `sfdt data list\|export\|import <set>` | Named data sets over `sf data export tree` and `sf data import tree` for sandbox/scratch seeding |
@@ -79,6 +79,7 @@ User runs command → Load .sfdt/ config → Set SFDT_* env vars → Execute she
 | `sfdt pr comment [--type audit\|monitor]` | Post snapshots/results as PR comments (via `gh`) |
 | `sfdt pr-description` | Generate a PR description from deployment changes |
 | `sfdt ci init --provider <p> --type <t>` | Generate CI pipeline templates (GitHub/GitLab/Azure/Bitbucket) |
+| `sfdt ci describe --json` | Read the project's pipeline rules: target orgs, gates, CI auth, release settings |
 
 **Tooling & integrations**
 
@@ -86,8 +87,7 @@ User runs command → Load .sfdt/ config → Set SFDT_* env vars → Execute she
 |---------|-------------|
 | `sfdt ui` | Local web dashboard (port 7654) |
 | `sfdt mcp` | Manage the MCP server (for AI agents/IDEs) |
-| `sfdt skills export --target <t>` | Export these agent skills to Claude/Cursor/Codex/Windsurf or an `npx skills` pack |
-| `sfdt plugin` | Manage sfdt CLI plugins |
+| `sfdt skills export --target <t>` | Export these agent skills as per-skill folders (`agents`: `.agents/skills` + AGENTS.md; `claude`: `.claude/skills`) or an `npx skills` pack |
 | `sfdt extension` / `sfdt feature-flags` | Chrome extension bridge + kill-switches |
 | `sfdt doctor [--extension]` | Diagnose the local sfdt install |
 | `sfdt ai` / `sfdt completion` / `sfdt update` | AI utilities, shell completion, self-update |
@@ -127,7 +127,6 @@ sfdt init
 sfdt preflight              # Validate before deploy
 sfdt deploy                 # Deploy to default org
 sfdt smoke                  # Verify deployment
-sfdt test --analyze         # Run tests + analysis (deprecated, removed in a future release: use `sfdt quality`)
 ```
 
 ### AI features require opt-in
@@ -145,7 +144,6 @@ Most commands use the `defaultOrg` from config. Commands that accept `--org <ali
 ### Deploy modes
 
 `sfdt deploy` uses `deployment-assistant.sh` by default (interactive). Two alternatives:
-- `--managed` (deprecated, removed in a future release) uses `deploy-manager.sh`; use plain `sfdt deploy` or `--smart` instead
 - `--smart` runs a self-contained non-interactive delta deploy: computes changed metadata from the git diff, respects `package-no-overwrite.xml`, and picks the minimal safe test level (never downgrades tests in production). Combine with `--dry-run` for validate-only, `--pr-comment` to decorate the PR, or `--ai-fix` for AI-assisted error fixing. This is the mode CI pipelines use.
 
 ## Common tasks
@@ -154,7 +152,7 @@ Most commands use the `defaultOrg` from config. Commands that accept `--org <ali
 ```bash
 cd /path/to/salesforce-project
 npm install -g @sfdt/cli   # or: npx @sfdt/cli init
-sfdt init                   # Interactive setup
+sfdt init                   # Interactive setup (an agent or CI: sfdt init --org <alias>)
 ```
 
 ### "Deploy and verify"

@@ -4,6 +4,84 @@ All notable changes to `@sfdt/extension` are documented here. Format follows [Ke
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-26
+
+Works with `@sfdt/cli` 0.27.0 or later. Activating, deactivating, deploying and rolling back a flow
+through `sfdt ui` needs `@sfdt/cli` 0.30.0 or later, which speaks bridge protocol 1.5.
+
+### Changed
+
+- **Flow Trigger Explorer Enhancer is now part of Trigger Conflicts** (V17). Trigger Conflicts opens on
+  "All triggered flows", the cross-object list, from one query and without `sfdt ui`; it now also shows
+  each flow's trigger order. "Conflicts" is the second view and reads only the flows that share an
+  object, timing and event. The old feature id `flow-trigger-explorer-enhancer` still counts for one
+  minor release, in saved options and in the kill-switch file. When the old and the new id disagree,
+  the tool is off.
+- **Conflicts reads each flow's trigger order** (U096, U149). A group lists its flows in the sequence
+  Salesforce documents and is flagged only when a flow has no order of its own there: none set, a value
+  shared with another flow, an order or paths that could not be read, only scheduled or asynchronous
+  paths, or a before-delete flow. The panel no longer says that the
+  order is never guaranteed. A flow whose definition the org does not return, such as one from a
+  managed package, is listed from its `FlowDefinitionView` record instead of being left out. That
+  record does not say whether an after-save flow has only scheduled or asynchronous paths, so its group
+  stays flagged and says to check the flow in Salesforce's Flow Trigger Explorer. A before-save flow
+  cannot have such paths, so an unread one does not flag its group for that reason. Flows are
+  grouped by the API name of their object, not its label, and named by their full API name; one
+  whose object the org does not name is listed as not compared when it may share a trigger with
+  another flow.
+
+### Deprecated
+
+- **The native messaging host as a way to reach sfdt** (V18). `sfdt ui` on localhost is the supported
+  connection; the host will be removed in a future release. "Native messaging host only" is no longer
+  offered under Options → Preferred transport, and a stored one is read as **Auto**. The published
+  extension cannot use a host, because it does not request Chrome's `nativeMessaging` permission. In a
+  custom build that has `nativeMessaging`, an installed host stays usable until the removal: Auto now
+  also tries it when `sfdt ui` has not been paired or refuses the token, not only when it is not
+  running. Error messages no longer suggest installing it.
+
+### Fixed
+
+- **The release badge says "Preview" only for orgs that can run a preview** (U119): sandboxes,
+  Developer Edition orgs (pre-release sign-ups) and scratch or trial orgs. A production org that
+  Salesforce upgraded ahead of the calendar cut-over (first-wave production orgs get the new release
+  about two weeks early) shows the new release without the Preview marker, and its hover text says
+  "new release, ahead of the calendar". The API version audit and the Workspace release badge,
+  which do not read the org's kind, say "ahead of the calendar" for such an org instead of
+  "preview".
+- **Trigger Conflicts: Activate and Deactivate change the org you are looking at, or nothing.**
+  The request named a flow and a version and no org, so sfdt changed the flow in whatever org its
+  project pointed at, which could be production while the tab showed a sandbox. The request now
+  carries the id of the org open in the tab, and sfdt refuses it when its target org is a
+  different org; the row shows "Failed" with the reason and the flow keeps its state. Nothing is
+  sent when the tab's org id cannot be read. **Deactivate asks for confirmation** before anything
+  is sent. A failed action no longer shows "Inactive" beside a flow that is still active.
+- **Deploy or Rollback (Flow Builder) is bound to the org in the tab** in the same way: the
+  request carries the browser org's id and sfdt refuses it for any other org.
+- **These four requests reach only a bridge that checks the org.** A CLI older than bridge
+  protocol 1.5 ignores the org id, so the extension must not send to one. The bridge client asks
+  the localhost bridge for its protocol version on the address the request goes to, before every
+  such request, and sends only to 1.5 or later; it sends once, to localhost only, never to the
+  native messaging host, whatever the transport setting. A version learned any other way (the
+  background ping, the native host, an earlier request) is not used, so an older `sfdt ui`
+  started on the same port is refused on the next click. When `sfdt ui` does not answer, the
+  message no longer suggests installing the native messaging host, which cannot run these
+  actions, and a bridge on another major protocol version is reported as that, not as "not
+  running".
+- **Bridge protocol `1.4` → `1.5`**: `deploy` and `rollback` requests carry a required `orgId`;
+  new error codes `ORG_MISMATCH` and `ORG_UNVERIFIED`.
+
+Deploy, Rollback, Activate and Deactivate need `@sfdt/cli` with bridge protocol 1.5 or later
+(the release that carries this change). With an older CLI the extension sends none of them and
+says to update the CLI; every other bridge feature keeps working. The four need `sfdt ui` on
+localhost: with **Preferred transport** set to "Native messaging host only" they are
+refused with a message to switch to Auto or Localhost (the native host never ran them; before,
+the click ended in "not available").
+
+### Added
+
+- **Flow Scanner and Run Health Check** also flag unused resources, elements that cannot be reached from the start, loops with no next-value connector, External Services callouts on the path a trigger runs at once, and wait elements in triggered flows; flows with these issues score lower.
+
 ## [0.18.0] - 2026-12-21
 
 Works with `@sfdt/cli` 0.27.0 or later; the bridge protocol is unchanged. The Drift Check tool

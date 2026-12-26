@@ -8,7 +8,6 @@ import { defaultApiVersion } from './api-version-default.js';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-// scripts/ lives at the package root, two levels up from src/lib/
 const SCRIPTS_DIR = path.resolve(__dirname, '..', '..', 'scripts');
 
 /**
@@ -27,18 +26,14 @@ export function buildScriptEnv(config) {
   env.SFDT_SOURCE_PATH = config.defaultSourcePath || 'force-app/main/default';
   env.SFDT_MANIFEST_DIR = config.manifestDir || 'manifest/release';
   env.SFDT_RELEASE_NOTES_DIR = config.releaseNotesDir || 'release-notes';
-  // Never empty: scripts that write manifests get the registry default when the
-  // project declares no sourceApiVersion (src/lib/api-version-default.js).
+  // GUARD(test: test/script-runner.test.js::U008: hands the deployment assistant the api-version registry value when the): scripts that write manifests need a version
   env.SFDT_API_VERSION = config.sourceApiVersion || defaultApiVersion();
   env.SFDT_COVERAGE_THRESHOLD = String(config.deployment?.coverageThreshold || 75);
   env.SFDT_LOG_DIR = config.logDir || '';
-  // Per-run rollback inputs: blanked here so an exported value in the server's
-  // environment can neither pre-confirm a production redeploy nor redirect it.
-  // `sfdt rollback` sets them per run from --manifest and --confirm-org.
+  // GUARD(test: test/script-runner.test.js::blanks the per-run rollback inputs, so an exported value cannot confirm or): an exported value could confirm a production redeploy or redirect it
   env.SFDT_ROLLBACK_MANIFEST = '';
   env.SFDT_CONFIRM_ORG = '';
-  // User-exported env wins over config for passthrough tunables the scripts
-  // historically read straight from the environment.
+  // GUARD(test: test/lib/script-runner.test.js::lets user-exported SFDT_DEFAULT_BRANCH and SFDT_PARALLEL_DELAY win over config): scripts used to read this from the environment, so it wins
   env.SFDT_DEFAULT_BRANCH = process.env.SFDT_DEFAULT_BRANCH || config.defaultBranch || 'main';
   env.SFDT_PREFLIGHT_ENFORCE_TESTS = config.deployment?.preflight?.enforceTests ? 'true' : '';
   env.SFDT_PREFLIGHT_ENFORCE_BRANCH = config.deployment?.preflight?.enforceBranchNaming ? 'true' : '';
@@ -48,7 +43,6 @@ export function buildScriptEnv(config) {
   env.SFDT_PREFLIGHT_ENFORCE_UNTRACKED = config.deployment?.preflight?.enforceUntrackedFiles ? 'true' : '';
   env.SFDT_PREFLIGHT_STRICT = config.deployment?.preflight?.strict ? 'true' : '';
 
-  // Flatten features
   if (config.features && typeof config.features === 'object') {
     for (const [key, value] of Object.entries(config.features)) {
       const envKey = `SFDT_FEATURE_${key.replace(/([A-Z])/g, '_$1').toUpperCase()}`;
@@ -56,7 +50,6 @@ export function buildScriptEnv(config) {
     }
   }
 
-  // Flatten environments
   if (config.environments && typeof config.environments === 'object') {
     if (config.environments.default) {
       env.SFDT_DEFAULT_ENV = config.environments.default;
@@ -66,7 +59,6 @@ export function buildScriptEnv(config) {
     }
   }
 
-  // Test config
   if (config.testConfig && typeof config.testConfig === 'object') {
     if (config.testConfig.coverageThreshold !== undefined) {
       env.SFDT_TEST_COVERAGE_THRESHOLD = String(config.testConfig.coverageThreshold);
@@ -88,7 +80,6 @@ export function buildScriptEnv(config) {
     }
   }
 
-  // Multi-package support
   if (Array.isArray(config.packageDirectories)) {
     env.SFDT_PACKAGE_DIRS = JSON.stringify(config.packageDirectories.map((d) => d.path));
   }
@@ -108,6 +99,7 @@ export function buildScriptEnv(config) {
  * @param {string} [options.cwd] - Working directory (defaults to project root)
  * @param {object} [options.env] - Additional environment variables
  * @param {boolean} [options.interactive] - Use stdio inherit for TTY passthrough (default: true)
+ * @param {boolean} [options.capture] - For `--json`: run without a terminal (SFDT_NON_INTERACTIVE=true, stdin closed), show the output on stderr and return it, stdout and stderr interleaved, as `all` (also on the error)
  * @param {boolean} [options.dryRun] - Print what would be executed without running (default: false)
  */
 export async function runScript(scriptPath, config, options = {}) {
@@ -117,6 +109,7 @@ export async function runScript(scriptPath, config, options = {}) {
     env: extraEnv = {},
     interactive = true,
     captureStdout = false,
+    capture = false,
     dryRun = false,
   } = options;
 
@@ -147,7 +140,6 @@ export async function runScript(scriptPath, config, options = {}) {
     return { exitCode: 0, stdout: '', stderr: '' };
   }
 
-  // Ensure the script is executable
   try {
     await fs.chmod(fullPath, 0o755);
   } catch (err) {
@@ -158,7 +150,7 @@ export async function runScript(scriptPath, config, options = {}) {
   const mergedEnv = {
     ...process.env,
     ...scriptEnv,
-    SFDT_NON_INTERACTIVE: !process.stdin.isTTY || options.interactive === false ? 'true' : 'false',
+    SFDT_NON_INTERACTIVE: !process.stdin.isTTY || options.interactive === false || capture ? 'true' : 'false',
     ...extraEnv,
   };
 
@@ -168,8 +160,10 @@ export async function runScript(scriptPath, config, options = {}) {
     reject: false,
   };
 
-  if (captureStdout) {
-    // Interactive stdin/stderr but capture stdout for return value
+  if (capture) {
+    execOptions.stdio = ['ignore', ['pipe', 2], ['pipe', 2]];
+    execOptions.all = true;
+  } else if (captureStdout) {
     execOptions.stdio = ['inherit', 'pipe', 'inherit'];
   } else if (interactive) {
     execOptions.stdio = 'inherit';
@@ -185,6 +179,7 @@ export async function runScript(scriptPath, config, options = {}) {
     error.exitCode = result.exitCode;
     error.stdout = result.stdout;
     error.stderr = result.stderr;
+    error.all = result.all;
     throw error;
   }
 

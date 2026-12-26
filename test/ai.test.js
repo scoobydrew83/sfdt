@@ -20,8 +20,6 @@ beforeEach(() => {
   vi.unstubAllGlobals();
 });
 
-// ─── getConfiguredProvider ────────────────────────────────────────────────────
-
 describe('getConfiguredProvider', () => {
   it('defaults to claude when config has no ai section', () => {
     expect(getConfiguredProvider({})).toBe('claude');
@@ -35,8 +33,6 @@ describe('getConfiguredProvider', () => {
     expect(getConfiguredProvider({ ai: { provider: 'claude' } })).toBe('claude');
   });
 });
-
-// ─── aiUnavailableMessage ─────────────────────────────────────────────────────
 
 describe('aiUnavailableMessage', () => {
   it('returns Claude CLI install instructions for claude provider', () => {
@@ -61,8 +57,6 @@ describe('aiUnavailableMessage', () => {
   });
 });
 
-// ─── isAiAvailable ────────────────────────────────────────────────────────────
-
 describe('isAiAvailable', () => {
   it('returns false when features.ai is false', async () => {
     const result = await isAiAvailable({ features: { ai: false } });
@@ -84,8 +78,6 @@ describe('isAiAvailable', () => {
     expect(typeof result).toBe('boolean');
   });
 });
-
-// ─── runAiPrompt ─────────────────────────────────────────────────────────────
 
 describe('runAiPrompt', () => {
   it('returns null when aiEnabled is false', async () => {
@@ -138,13 +130,10 @@ describe('runAiPrompt', () => {
       config: { ai: { provider: 'gemini' } },
     });
 
-    // First gemini call is the availability probe (`--version`); find the
-    // actual prompt invocation by its `-p` flag.
     const promptCall = execa.mock.calls.find(
       (call) => call[0] === 'gemini' && call[1]?.includes('-p'),
     );
     expect(promptCall).toBeDefined();
-    // runAiPrompt defaults allowedTools to read-only, so gemini runs in plan mode.
     expect(promptCall[1]).toContain('--approval-mode');
     expect(promptCall[1]).toContain('plan');
     expect(promptCall[1].join(' ')).toContain('test prompt');
@@ -158,24 +147,16 @@ describe('runAiPrompt', () => {
       config: { ai: { provider: 'openai' } },
     });
 
-    // First codex call is the availability probe (`--version`); the prompt
-    // invocation is the one carrying the actual prompt (not `--version`).
     const promptCall = execa.mock.calls.find(
       (call) => call[0] === 'codex' && call[1]?.[0] !== '--version',
     );
     expect(promptCall).toBeDefined();
-    // runAiPrompt defaults allowedTools to read-only, so codex runs sandboxed.
     expect(promptCall[1]).toContain('-s');
     expect(promptCall[1]).toContain('read-only');
     expect(promptCall[1][promptCall[1].length - 1]).toContain('test prompt');
     expect(result.stdout).toBe('codex result');
   });
 
-  // `allowedTools: []` means "no tools at all" — the most restrictive request a
-  // caller can make. Both providers gated the sandbox on `.length > 0`, so an
-  // empty array silently read as "no restriction" and dropped the sandbox
-  // entirely. `buildSnapshotSummary` (notifier.js) passes `[]` while feeding the
-  // model org-derived text, which is exactly where prompt injection lands.
   it('keeps gemini in plan mode when allowedTools is an EMPTY array', async () => {
     execa.mockResolvedValue({ exitCode: 0, stdout: 'gemini result', stderr: '' });
 
@@ -223,14 +204,11 @@ describe('runAiPrompt', () => {
   });
 });
 
-// ─── streamAiResponse ─────────────────────────────────────────────────────────
-
 describe('streamAiResponse', () => {
   const claudeConfig = { ai: { provider: 'claude' }, features: { ai: true } };
   const openaiConfig = { ai: { provider: 'openai' }, features: { ai: true } };
   const geminiConfig = { ai: { provider: 'gemini' }, features: { ai: true } };
 
-  // Returns a fake execa proc whose .stdout is an async iterable of Buffer chunks.
   function makeCLIProc(chunks, exitCode = 0, stderr = '') {
     async function* genChunks() {
       for (const chunk of chunks) {
@@ -321,8 +299,6 @@ describe('streamAiResponse', () => {
     expect(onChunk).toHaveBeenCalledWith('there');
     const geminiCall = execa.mock.calls.find((c) => c[0] === 'gemini');
     expect(geminiCall).toBeDefined();
-    // Stream path forces Gemini into the read-only 'plan' approval mode so
-    // prompt-injected commit messages cannot trigger destructive tool use.
     expect(geminiCall[1]).toContain('--approval-mode');
     expect(geminiCall[1]).toContain('plan');
     expect(geminiCall[1]).toContain('-p');
@@ -384,7 +360,6 @@ describe('streamAiResponse', () => {
 
     execa.mockImplementation((_cmd, args) => {
       if (args[0] === '--version') return Promise.resolve({ exitCode: 0 });
-      // No trailing newline — forces the remaining buffer path
       return makeCLIProc([jsonLine]);
     });
 
@@ -445,8 +420,6 @@ describe('streamAiResponse', () => {
   });
 });
 
-// ─── HTTP (OpenAI-compatible) provider ────────────────────────────────────────
-
 describe('providerSupportsAgenticTools', () => {
   it('is false for http and true for CLI providers', () => {
     expect(providerSupportsAgenticTools({ ai: { provider: 'http' } })).toBe(false);
@@ -492,7 +465,6 @@ describe('http provider — isAiAvailable', () => {
     vi.stubGlobal('fetch', fetchMock);
     const ok = await isAiAvailable({
       features: { ai: true },
-      // Unique host avoids the per-process availability cache from prior tests.
       ai: { provider: 'http', baseURL: 'https://cloud-no-probe.example/api/v1', apiKeyEnv: 'OPENROUTER_API_KEY' },
     });
     expect(ok).toBe(true);
@@ -603,8 +575,6 @@ describe('http provider — streamAiResponse', () => {
 
   it('processes a trailing event when the server closes without [DONE]', async () => {
     vi.stubEnv('TEST_KEY', 'sk-abc');
-    // Last event has no terminating blank line and there is no [DONE] sentinel —
-    // it must still be flushed from the buffer after the stream ends.
     const sse = [
       'data: ' + JSON.stringify({ choices: [{ delta: { content: 'A' } }] }) + '\n\n',
       'data: ' + JSON.stringify({ choices: [{ delta: { content: 'B' } }] }),
@@ -621,6 +591,75 @@ describe('http provider — streamAiResponse', () => {
     );
 
     expect(onChunk).toHaveBeenCalledWith('A');
-    expect(onChunk).toHaveBeenCalledWith('B'); // tail event not dropped
+    expect(onChunk).toHaveBeenCalledWith('B');
+  });
+});
+
+describe('ai provider guards', () => {
+  const http = (ai = {}) => ({ features: { ai: true }, ai: { provider: 'http', baseURL: 'https://api.example.com/v1', ...ai } });
+  const hi = [{ role: 'user', content: 'hi' }];
+  const sse = (text) => new TextEncoder().encode(`data: ${JSON.stringify({ choices: [{ delta: { content: text } }] })}\n\n`);
+
+  it('asks an unreachable local server again instead of caching the failure', async () => {
+    const config = http({ baseURL: 'http://localhost:45991/v1' });
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValueOnce(new Error('refused')).mockResolvedValue({ ok: true }));
+    expect(await isAiAvailable(config)).toBe(false);
+    expect(await isAiAvailable(config)).toBe(true);
+  });
+
+  it('does not treat a lookalike host as loopback', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    await isAiAvailable(http({ baseURL: 'http://127.0.0.1.example.com/v1' }));
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('returns a failure, not null, when the http provider has no baseURL', async () => {
+    expect(await runAiPrompt('hello', { config: http({ baseURL: '' }) })).toMatchObject({ exitCode: 1 });
+  });
+
+  it('streams codex in its read-only sandbox', async () => {
+    execa.mockImplementation((_cmd, args) => {
+      const proc = Promise.resolve({ exitCode: 0, stderr: '' });
+      if (args[0] !== '--version') proc.stdout = (async function* () {})();
+      return proc;
+    });
+    await streamAiResponse(hi, 'system', { config: { features: { ai: true }, ai: { provider: 'openai' } } }, vi.fn());
+    expect(execa.mock.calls.at(-1)[1].slice(0, 2)).toEqual(['-s', 'read-only']);
+  });
+
+  it('cancelling the http process aborts the request', async () => {
+    let signal;
+    vi.stubGlobal('fetch', vi.fn(async (_url, init) => {
+      signal = init.signal;
+      return { ok: true, body: (async function* () {})() };
+    }));
+    let proc;
+    await streamAiResponse(hi, 'system', { config: http() }, vi.fn(), (p) => { proc = p; });
+    proc.kill();
+    expect(signal.aborted).toBe(true);
+  });
+
+  it('a stream that keeps sending is not cut off by the timeout', async () => {
+    vi.useFakeTimers();
+    try {
+      let signal;
+      vi.stubGlobal('fetch', vi.fn(async (_url, init) => {
+        signal = init.signal;
+        return {
+          ok: true,
+          body: (async function* () {
+            for (const text of ['a', 'b', 'c']) {
+              vi.advanceTimersByTime(60);
+              yield sse(text);
+            }
+          })(),
+        };
+      }));
+      await streamAiResponse(hi, 'system', { config: http({ timeoutMs: 100 }) }, vi.fn());
+      expect(signal.aborted).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

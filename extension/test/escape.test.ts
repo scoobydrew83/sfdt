@@ -47,8 +47,6 @@ describe('extension/lib/escape', () => {
     });
 
     it('escapes backslashes before single quotes (order matters)', () => {
-      // Input ends with a backslash; without the leading backslash-escape the
-      // emitted SOQL would terminate the string early.
       expect(escapeSoql('foo\\')).toBe('foo\\\\');
     });
 

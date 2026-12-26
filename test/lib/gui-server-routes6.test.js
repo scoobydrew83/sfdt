@@ -12,8 +12,6 @@
 
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from 'vitest';
 
-// ─── Mocks ──────────────────────────────────────────────────────────────────
-
 vi.mock('../../src/lib/log-writer.js', () => ({
   writeLog: vi.fn(),
   parseSfdtLogLines: vi.fn().mockReturnValue({ checks: [], components: [] }),
@@ -51,14 +49,10 @@ vi.mock('execa', () => ({
   execa: vi.fn().mockResolvedValue({ exitCode: 0, stdout: '', stderr: '' }),
 }));
 
-// ─── Imports ────────────────────────────────────────────────────────────────
-
 import request from 'supertest';
 import fs from 'fs-extra';
 import { createGuiApp } from '../../src/lib/gui-server/index.js';
 import { runFlowScan, runFlowConflicts, runFlowGraph } from '../../src/lib/flow-analyzer.js';
-
-// ─── Shared config ───────────────────────────────────────────────────────────
 
 const MOCK_CONFIG = {
   _projectRoot: '/project',
@@ -88,9 +82,6 @@ beforeEach(() => {
   fs.outputJson.mockResolvedValue(undefined);
 });
 
-// ─── Flow Intelligence GET endpoints (cached snapshot reads) ──────────────────
-
-// One table drives the three structurally-identical GET routes.
 const GET_ENDPOINTS = [
   { route: '/api/flow/scan', file: 'flow-scan-latest.json' },
   { route: '/api/flow/conflicts', file: 'flow-conflicts-latest.json' },
@@ -122,8 +113,6 @@ for (const { route, file } of GET_ENDPOINTS) {
     });
   });
 }
-
-// ─── Flow Intelligence POST endpoints (validation + dispatch) ─────────────────
 
 const POST_ENDPOINTS = [
   { route: '/api/flow/scan', runner: runFlowScan },
@@ -162,8 +151,6 @@ for (const { route, runner } of POST_ENDPOINTS) {
     });
   });
 }
-
-// ─── Audit trail ──────────────────────────────────────────────────────────────
 
 describe('GET /api/audit/logs', () => {
   it('returns an empty logs array when audit.json does not exist', async () => {

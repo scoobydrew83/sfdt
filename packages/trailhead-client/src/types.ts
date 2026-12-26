@@ -16,10 +16,6 @@
  * browser, in a Web Worker, on Cloudflare's edge runtime, and under Node.
  */
 
-// ---------------------------------------------------------------------------
-// Runtime-agnostic fetch typing
-// ---------------------------------------------------------------------------
-
 /**
  * The slice of the `Response` interface this client actually reads. Declaring
  * it structurally means the package needs neither the `DOM` lib nor
@@ -58,10 +54,6 @@ export interface HttpRequestInit {
 
 /** Any `fetch`-shaped function. Injectable so tests never need the network. */
 export type FetchLike = (url: string, init: HttpRequestInit) => Promise<HttpResponseLike>;
-
-// ---------------------------------------------------------------------------
-// Wire shapes (verified against the live schema — see queries.ts)
-// ---------------------------------------------------------------------------
 
 export interface RawGraphQLError {
   message?: string;
@@ -137,10 +129,6 @@ export interface RawEarnedAwardsQueryData {
     } | null;
   } | null;
 }
-
-// ---------------------------------------------------------------------------
-// Normalized surface
-// ---------------------------------------------------------------------------
 
 export interface TrailheadRank {
   title: string | null;

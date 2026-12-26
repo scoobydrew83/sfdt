@@ -71,7 +71,6 @@ describe('extension/ui/command-palette', () => {
     handle = null;
   });
 
-  // --- AC-1: no network on open; Objects come after an awaited describe ---
   describe('AC-1 — no api/network on open', () => {
     it('does not call loadObjects (the api seam) before first render', () => {
       const loadObjects = vi.fn().mockResolvedValue([]);
@@ -80,8 +79,6 @@ describe('extension/ui/command-palette', () => {
         loadObjects,
         executors: noopExecutors(),
       });
-      // Synchronously after open, the palette is painted but the describe seam
-      // has not been touched.
       expect(overlay()).not.toBeNull();
       expect(loadObjects).not.toHaveBeenCalled();
     });
@@ -95,7 +92,6 @@ describe('extension/ui/command-palette', () => {
         loadObjects,
         executors: noopExecutors(),
       });
-      // No Objects group before the async describe resolves.
       expect(overlay()!.querySelector('[role="group"][aria-label="Objects"]')).toBeNull();
 
       await flush();
@@ -114,42 +110,36 @@ describe('extension/ui/command-palette', () => {
       const objGroup = overlay()!.querySelector('[role="group"][aria-label="Objects"]')!;
       const objOptions = objGroup.querySelectorAll('[role="option"]');
       expect(objOptions.length).toBeGreaterThan(0);
-      expect(objOptions.length).toBeLessThanOrEqual(50); // windowed, not all 120
+      expect(objOptions.length).toBeLessThanOrEqual(50);
     });
 
     it('keeps the active selection when the Objects describe resolves mid-use', async () => {
       const loadObjects = vi.fn().mockResolvedValue([{ name: 'Account', label: 'Account' }]);
       handle = openCommandPalette({ sourceInputs: inputs(), loadObjects, executors: noopExecutors() });
-      // Arrow down off row 0 before the async Objects load lands.
       key(searchInput(), 'ArrowDown');
       const activeBefore = overlay()!.querySelector('[aria-selected="true"]')?.textContent;
-      await flush(); // Objects resolve → background rebuild
+      await flush();
       const activeAfter = overlay()!.querySelector('[aria-selected="true"]')?.textContent;
-      expect(activeAfter).toBe(activeBefore); // selection preserved, not reset to row 0
+      expect(activeAfter).toBe(activeBefore);
     });
   });
 
-  // --- single live instance: a re-open must not leak the prior instance ---
   describe('single live instance', () => {
     it('closes the previous palette when a new one opens (no leaked listener/node)', () => {
       const first = openCommandPalette({ sourceInputs: inputs(), executors: noopExecutors() });
       expect(first.isOpen()).toBe(true);
       handle = openCommandPalette({ sourceInputs: inputs(), executors: noopExecutors() });
-      // Prior instance fully closed (its capture-phase Esc listener removed), and
-      // exactly one overlay is mounted — no leaked node or handler.
       expect(first.isOpen()).toBe(false);
       expect(document.querySelectorAll('#sfdt-command-palette').length).toBe(1);
     });
   });
 
-  // --- AC-2: keyboard-first overlay ---
   describe('AC-2 — keyboard & a11y contract', () => {
     it('renders a labelled listbox of options and focuses the input on open', () => {
       handle = openCommandPalette({ sourceInputs: inputs(), executors: noopExecutors() });
       const list = overlay()!.querySelector('[role="listbox"]');
       expect(list).not.toBeNull();
       expect(options().length).toBeGreaterThan(0);
-      // Every option carries an accessible name (its label text).
       expect(options().every((o) => (o.textContent ?? '').trim().length > 0)).toBe(true);
       expect(document.activeElement).toBe(searchInput());
     });
@@ -179,7 +169,6 @@ describe('extension/ui/command-palette', () => {
       const second = input.getAttribute('aria-activedescendant');
       expect(second).toBeTruthy();
       expect(second).not.toBe(first);
-      // The active option reflects selection state, not colour alone.
       expect(overlay()!.querySelector(`#${second}`)!.getAttribute('aria-selected')).toBe('true');
     });
 
@@ -191,7 +180,7 @@ describe('extension/ui/command-palette', () => {
       });
       key(searchInput(), 'Enter');
       expect(executors.activateFeature).toHaveBeenCalledWith('soql-runner');
-      await flush(); // execute() awaits the action, so close() lands next tick
+      await flush();
       expect(overlay()).toBeNull();
     });
 
@@ -222,15 +211,14 @@ describe('extension/ui/command-palette', () => {
     });
   });
 
-  // --- AC-3: disabled / kill-switched features are absent ---
   describe('AC-3 — gating is enforced (via buildPaletteSources)', () => {
     it('omits a user-disabled and a kill-switched feature; keeps the enabled one', () => {
       handle = openCommandPalette({
         sourceInputs: inputs({
           gate: gate({
             available: ['soql-runner', 'org-limits', 'inspect-record'],
-            disabledRemote: new Set(['inspect-record']), // kill-switched
-            isEnabled: (id) => id !== 'org-limits', // user-disabled
+            disabledRemote: new Set(['inspect-record']),
+            isEnabled: (id) => id !== 'org-limits',
           }),
         }),
         executors: noopExecutors(),
@@ -242,7 +230,6 @@ describe('extension/ui/command-palette', () => {
     });
   });
 
-  // --- AC-6: the palette reflects the current context's feature set ---
   describe('AC-6 — per-context feature listing', () => {
     it('lists the FLOW_BUILDER feature set', () => {
       handle = openCommandPalette({
@@ -265,7 +252,6 @@ describe('extension/ui/command-palette', () => {
     });
   });
 
-  // --- P2-2 PR-3: custom shortcuts + recents ---
   describe('custom shortcuts', () => {
     const shortcut = {
       id: 'My Report',
@@ -297,7 +283,6 @@ describe('extension/ui/command-palette', () => {
       key(input, 'Enter');
       expect(executors.navigate).toHaveBeenCalledWith('https://example.com/r', true);
       await flush();
-      // Stable id → a used shortcut can resurface in "Recent" on reopen.
       expect(onExecute).toHaveBeenCalledWith('shortcut:My Report');
     });
 
@@ -319,10 +304,7 @@ describe('extension/features/command-palette — global availability', () => {
     const map = buildContextToFeatures([
       { id: feature.manifest.id, contexts: feature.manifest.contexts },
     ]);
-    // Without NONE, Ctrl/Cmd+Shift+K and the "View all features" entry would be
-    // dead on every plain Salesforce page.
     expect(map[CONTEXTS.NONE]).toContain('command-palette');
-    // Still available on the named page contexts.
     expect(map[CONTEXTS.RECORD_PAGE]).toContain('command-palette');
     expect(map[CONTEXTS.SETUP_OTHER]).toContain('command-palette');
   });

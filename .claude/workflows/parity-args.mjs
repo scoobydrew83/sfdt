@@ -1,22 +1,15 @@
 #!/usr/bin/env node
-// Emits the `args` payload for the sfdt-surface-parity workflow.
-//   node .claude/workflows/parity-args.mjs            # print args JSON
-//   node .claude/workflows/parity-args.mjs --selftest # run the check
-// Then: Workflow({name: 'sfdt-surface-parity', args: <that JSON>})
 import { readFileSync } from 'node:fs'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { dirname, resolve } from 'node:path'
 
-// golden principle #8 — resolve from this file, never CWD
+// GUARD(test: test/repo-tools-guards.test.js::parity-args finds the catalog from any working directory, for surfaces the): package files are found from this file, never from the working directory
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 
-// ponytail: surfaces hardcoded; they change about as often as the repo topology does.
-// If a sixth surface lands, add it here and to SURFACE_DIR in sfdt-surface-parity.js.
+// GUARD(test: test/repo-tools-guards.test.js::parity-args finds the catalog from any working directory, for surfaces the): every surface needs an entry in SURFACE_DIR too
 const SURFACES = ['gui', 'chrome', 'vscode']
 
-// A gap is a command the CLI has that a given surface does not. Commands absent
-// from the CLI itself aren't parity gaps — they're not features yet. A surface with no
-// gaps is dropped: an agent handed an empty list can still invent verdicts.
+// GUARD(test: test/repo-tools-guards.test.js::parity-args drops a surface without gaps, for which an agent could still invent): an agent handed an empty list can still invent verdicts
 export const buildArgs = (commands, surfaces = SURFACES) =>
   surfaces
     .map(surface => ({

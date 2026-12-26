@@ -68,8 +68,6 @@ beforeEach(() => {
     defaultOrg: 'dev',
     features: { ai: true },
   });
-  // Default posture for this environment: ApexGuru is org-side and gated, so
-  // most runs see a skipped result.
   runApexGuruCheck.mockResolvedValue(apexGuruSkipped);
   persistApexGuruSnapshot.mockResolvedValue('/project/logs/apexguru-latest.json');
 });
@@ -86,7 +84,6 @@ describe('quality command', () => {
       expect.any(Object),
       expect.objectContaining({ interactive: false }),
     );
-    // no fixes requested → no SFDT_ANALYZER_INCLUDE_FIXES in the env
     expect(runScript.mock.calls[0][2].env).toEqual({});
   });
 
@@ -114,20 +111,7 @@ describe('quality command', () => {
     );
   });
 
-  it('runs only test-analyzer with --tests', async () => {
-    runScript.mockResolvedValue({ exitCode: 0, stdout: 'ok' });
-
-    await createProgram().parseAsync(['node', 'sfdt', 'quality', '--tests']);
-
-    expect(runScript).toHaveBeenCalledTimes(1);
-    expect(runScript).toHaveBeenCalledWith(
-      'quality/test-analyzer.sh',
-      expect.any(Object),
-      expect.any(Object),
-    );
-  });
-
-  it('runs only the code analyzer with --all (the test analyzer is deprecated)', async () => {
+  it('runs only the code analyzer with --all (the test analyzer was removed)', async () => {
     runScript.mockResolvedValue({ exitCode: 0, stdout: 'ok' });
 
     await createProgram().parseAsync(['node', 'sfdt', 'quality', '--all']);
@@ -151,6 +135,27 @@ describe('quality command', () => {
       expect.stringContaining('Quality Report'),
       expect.objectContaining({ aiEnabled: true }),
     );
+  });
+
+  it('U154: without a terminal the fix plan is one printed answer, never an AI session that waits for input', async () => {
+    runScript.mockResolvedValue({ exitCode: 0, stdout: 'issues found' });
+    isAiAvailable.mockResolvedValue(true);
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.stubEnv('SFDT_NON_INTERACTIVE', 'true');
+    try {
+      runAiPrompt.mockResolvedValue({ stdout: 'fix this first', exitCode: 0 });
+      await createProgram().parseAsync(['node', 'sfdt', 'quality', '--fix-plan']);
+      expect(runAiPrompt).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ interactive: false }));
+      expect(log).toHaveBeenCalledWith('fix this first');
+
+      runAiPrompt.mockResolvedValue({ stdout: 'half an', stderr: 'no session', exitCode: 1 });
+      await createProgram().parseAsync(['node', 'sfdt', 'quality', '--fix-plan']);
+      expect(print.warning).toHaveBeenCalledWith(expect.stringContaining('no fix plan'));
+      expect(log).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllEnvs();
+      log.mockRestore();
+    }
   });
 
   it('warns when AI unavailable for --fix-plan', async () => {
@@ -189,7 +194,6 @@ describe('quality command', () => {
     expect(print.warning).toHaveBeenCalledWith(
       expect.stringContaining('sf plugins install code-analyzer'),
     );
-    // Skipped is not a failure — exit code must stay 0
     expect(process.exitCode).toBeUndefined();
     expect(print.error).not.toHaveBeenCalled();
   });
@@ -211,7 +215,6 @@ describe('quality command', () => {
   it('does not print the skipped warning for a real scan result', async () => {
     const scanLine = JSON.stringify({ status: 0, result: [{ fileName: 'A.cls', violations: [] }] });
     runScript.mockResolvedValue({ exitCode: 0, stdout: `log\n${scanLine}` });
-    // A clean ApexGuru pass too, so no warning comes from either check.
     runApexGuruCheck.mockResolvedValue({ ...apexGuruSkipped, status: 'ok', summary: 'ApexGuru found no issues in 1/1 class(es)' });
 
     await createProgram().parseAsync(['node', 'sfdt', 'quality']);
@@ -237,26 +240,6 @@ describe('quality command', () => {
       expect.stringContaining('sf code-analyzer not installed'),
     );
     expect(print.warning).toHaveBeenCalledWith(expect.stringContaining('found issues'));
-  });
-
-  it('--generate-stubs calls generate-test-stubs.sh', async () => {
-    runScript.mockResolvedValue({ exitCode: 0, stdout: '' });
-
-    await createProgram().parseAsync(['node', 'sfdt', 'quality', '--generate-stubs']);
-
-    const stubCall = runScript.mock.calls.find((call) => call[0] === 'quality/generate-test-stubs.sh');
-    expect(stubCall).toBeDefined();
-    expect(stubCall[2].env).not.toMatchObject({ SFDT_DRY_RUN: 'true' });
-  });
-
-  it('--generate-stubs --dry-run passes SFDT_DRY_RUN: true', async () => {
-    runScript.mockResolvedValue({ exitCode: 0, stdout: '' });
-
-    await createProgram().parseAsync(['node', 'sfdt', 'quality', '--generate-stubs', '--dry-run']);
-
-    const stubCall = runScript.mock.calls.find((call) => call[0] === 'quality/generate-test-stubs.sh');
-    expect(stubCall).toBeDefined();
-    expect(stubCall[2].env).toMatchObject({ SFDT_DRY_RUN: 'true' });
   });
 });
 
@@ -304,15 +287,11 @@ describe('quality — additive ApexGuru check', () => {
     expect(runApexGuruCheck).toHaveBeenCalledWith('staging', expect.any(Object));
   });
 
-  it('also runs with --all, but not with --tests', async () => {
+  it('also runs with --all', async () => {
     runScript.mockResolvedValue({ exitCode: 0, stdout: 'ok' });
 
     await createProgram().parseAsync(['node', 'sfdt', 'quality', '--all']);
     expect(runApexGuruCheck).toHaveBeenCalledTimes(1);
-
-    runApexGuruCheck.mockClear();
-    await createProgram().parseAsync(['node', 'sfdt', 'quality', '--tests']);
-    expect(runApexGuruCheck).not.toHaveBeenCalled();
   });
 
   it('--skip-apexguru opts out of the org-side check', async () => {
@@ -489,5 +468,13 @@ describe('quality --api67', () => {
 
     expect(print.error).toHaveBeenCalledWith(expect.stringContaining('boom'));
     expect(process.exitCode).toBe(1);
+  });
+});
+
+describe('quality guards', () => {
+  it('finds the skipped marker after a brace line that is not JSON', async () => {
+    runScript.mockResolvedValue({ exitCode: 0, stdout: '{ not json\n{"status":"skipped","reason":"no analyzer"}' });
+    await createProgram().parseAsync(['node', 'sfdt', 'quality']);
+    expect(print.warning).toHaveBeenCalledWith(expect.stringContaining('SKIPPED — no analyzer'));
   });
 });

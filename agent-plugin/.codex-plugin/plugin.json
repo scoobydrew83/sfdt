@@ -1,0 +1,16 @@
+{
+  "name": "sfdt",
+  "description": "sfdt for Salesforce DX: the sfdt agent skills, the sfdt MCP server (sfdt mcp start) and a hook that asks before a command that mentions sfdt deploy, rollback or release (a guard against accidents, not a security boundary).",
+  "author": {
+    "name": "sfdt"
+  },
+  "homepage": "https://github.com/scoobydrew83/sfdt#readme",
+  "license": "Apache-2.0",
+  "skills": "./skills/",
+  "hooks": "./hooks/codex-hooks.json",
+  "interface": {
+    "displayName": "sfdt",
+    "shortDescription": "Salesforce DX deploy, test, quality and release with sfdt",
+    "category": "Developer Tools"
+  }
+}

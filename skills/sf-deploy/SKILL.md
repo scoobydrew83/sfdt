@@ -33,15 +33,16 @@ Use the raw `sf` commands below when sfdt is not configured or for one-off opera
    back to them before running anything.
 2. **What to deploy** — specific path, package.xml manifest, or the whole package directory?
 3. **Test level** — see the table below.
-4. **Is the target production?** Check before every deploy, retrieve-and-redeploy, or destructive change:
+4. **Is the target production?** Check before every deploy, retrieve-and-redeploy, or destructive change, by asking the org itself:
    ```bash
-   sf org display --target-org <alias> --json
+   sf data query --query "SELECT IsSandbox FROM Organization LIMIT 1" --target-org <alias> --json
    ```
-   The org is a sandbox **only** when `result.isSandbox` is literally `true`. Treat
-   everything else as production: `isSandbox: false`, a missing `isSandbox` field
-   (some scratch orgs, Dev Hubs, older `sf` versions), or a failed lookup. This
-   matches sfdt's own `isProductionOrg` check. A scratch org may therefore hit the
-   gate — that is the safe direction; confirming the alias with the user clears it.
+   The org is a sandbox **only** when `result.records[0].IsSandbox` is literally `true`
+   (a sandbox or a scratch org). Treat everything else as production: `IsSandbox: false`
+   (production, and also a Developer Edition org), no row, or a failed
+   lookup. `sf org display --json` does not report it. This matches sfdt's own
+   `isProductionOrg` check. A Developer Edition org therefore hits the gate — that
+   is the safe direction; confirming the alias with the user clears it.
    With sfdt, `.sfdt/environments.json` entries marked `type: production` also count.
 
 ### Production gate
@@ -61,99 +62,34 @@ Never deploy straight to production without a passing validation, and never add
 `--pre-destructive-changes` / `--post-destructive-changes` or run `sfdt rollback` (redeploy previous manifest; it does not restore earlier content)
 against production without a fresh confirmation for that step.
 
-## Common Deployment Commands
+## Raw `sf` fallback
 
-### Deploy specific metadata path
-```bash
-sf project deploy start \
-  --source-dir force-app/main/default/classes/MyClass.cls \
-  --target-org <alias> \
-  --test-level RunLocalTests \
-  --wait 30
-```
+Generic `sf` deploy guidance is maintained by Salesforce. In Claude Code, install Salesforce's `salesforce-development` plugin for it (`/plugin install salesforce-development@claude-plugins-official`); its deploy skills cover manifest, destructive and validate-then-quick-deploy flows, and its hook gates production deploys run as `sf project deploy`. Other agents can add Salesforce's skills pack with `npx skills add forcedotcom/sf-skills`. Salesforce says its skills may be renamed or removed between releases, so this fallback stays usable on its own. The production gate above applies to every command here, and to `sfdt deploy`, which Salesforce's hook does not see.
 
-### Deploy via manifest (package.xml)
 ```bash
-sf project deploy start \
-  --manifest manifest/package.xml \
-  --target-org <alias> \
-  --test-level RunLocalTests \
-  --wait 30
-```
-
-### Deploy entire project
-```bash
-sf project deploy start \
-  --source-dir force-app \
-  --target-org <alias> \
-  --test-level RunLocalTests
-```
-
-### Quick Deploy (after validated deploy)
-```bash
-sf project deploy quick \
-  --job-id <deployId> \
-  --target-org <alias>
-```
-
-### Validate only (no deploy, gets deploy ID for quick deploy)
-```bash
-sf project deploy validate \
-  --source-dir force-app \
-  --target-org <alias> \
-  --test-level RunLocalTests
-```
-
-### Check status of async deploy
-```bash
+# Deploy (by path, or by manifest with --manifest manifest/package.xml)
+sf project deploy start --source-dir force-app --target-org <alias> --test-level RunLocalTests --wait 30
+# Validate only (returns the job id), then quick deploy that validated job
+sf project deploy validate --source-dir force-app --target-org <alias> --test-level RunLocalTests
+sf project deploy quick --job-id <deployId> --target-org <alias>
+# Status and cancel of an async deploy
 sf project deploy report --job-id <deployId> --target-org <alias>
-```
-
-### Cancel a stuck deploy
-```bash
 sf project deploy cancel --job-id <deployId> --target-org <alias>
+# Retrieve by path, by manifest, or by type (--metadata ApexClass:MyClass,CustomObject:Account__c)
+sf project retrieve start --source-dir force-app/main/default/objects/Account --target-org <alias>
+sf project retrieve start --manifest manifest/package.xml --target-org <alias>
 ```
-
-## Retrieve Metadata
-
-### Retrieve by source path (source-tracked org)
-```bash
-sf project retrieve start \
-  --source-dir force-app/main/default/objects/Account \
-  --target-org <alias>
-```
-
-### Retrieve via manifest
-```bash
-sf project retrieve start \
-  --manifest manifest/package.xml \
-  --target-org <alias>
-```
-
-### Retrieve specific metadata types
-```bash
-sf project retrieve start \
-  --metadata ApexClass:MyClass,CustomObject:Account__c \
-  --target-org <alias>
-```
-
-## Scratch Org Push/Pull
 
 Source-tracked push/pull and conflict handling for scratch orgs live in `sf-scratch-org`.
 
-## Destructive Changes
+### Destructive changes
 
-Deletes metadata from the target org — on production, this always goes through the production gate above. A destructive deploy needs two files: a (possibly empty) `package.xml` and a `destructiveChangesPre.xml` or `destructiveChangesPost.xml` listing the members to delete (same XML format as package.xml).
+Deletes metadata from the target org — on production, this always goes through the production gate above. A destructive deploy needs a (possibly empty) `package.xml` plus a `destructiveChangesPre.xml` or `destructiveChangesPost.xml` listing the members to delete (same XML format as package.xml). With sfdt, `sfdt manifest --destructive <path>` generates the destructive manifest from the git diff (deleted files).
 
 ```bash
-# Deploy with destructive changes applied after the deploy
-sf project deploy start \
-  --manifest manifest/package.xml \
-  --post-destructive-changes manifest/destructiveChangesPost.xml \
-  --target-org <alias>
+sf project deploy start --manifest manifest/package.xml \
+  --post-destructive-changes manifest/destructiveChangesPost.xml --target-org <alias>
 ```
-
-With sfdt: `sfdt manifest --destructive <path>` generates the destructive manifest from the git diff (deleted files).
 
 ## Test Levels Explained
 
@@ -180,4 +116,4 @@ Before deploying to Production (in addition to the production gate):
 - **Test failure on deploy**: Run `sf apex run test --target-org <alias>` to see details
 - **Deploy stuck**: Use `sf project deploy cancel` then retry
 
-**Next steps:** When a deploy fails on tests or coverage, hand off to `sf-test`. Before a production deploy of Apex that hasn't been reviewed, suggest `sf-apex-review` (and `sf-pmd-scan` for a static-analysis gate). Skip if the deploy succeeded and the user is done.
+**Next steps:** When a deploy fails on tests or coverage, hand off to `sf-test`. Before a production deploy of Apex that hasn't been reviewed, suggest an Apex review (Salesforce's Apex skills where they are installed, or `sfdt review` in an sfdt project) and `sf-pmd-scan` for a static-analysis gate. Skip if the deploy succeeded and the user is done.

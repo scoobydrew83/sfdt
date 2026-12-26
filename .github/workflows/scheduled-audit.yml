@@ -2,7 +2,6 @@ name: Scheduled Security Audit
 
 on:
   schedule:
-    # Every Monday at 09:00 UTC — after Dependabot runs
     - cron: '0 9 * * 1'
   workflow_dispatch:
 

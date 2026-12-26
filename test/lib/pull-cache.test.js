@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdtempSync, rmSync } from 'fs';
+import { existsSync, mkdtempSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import {
@@ -20,6 +20,20 @@ describe('initCache', () => {
     const tables = db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(r => r.name);
     expect(tables).toContain('components');
     expect(tables).toContain('sync_meta');
+  });
+});
+
+describe('guarded workarounds', () => {
+  it('an org alias cannot lead the cache file out of the cache folder', () => {
+    const cacheDir = join(tmpDir, 'cache');
+    initCache(cacheDir, '../escaped').close();
+    expect(existsSync(join(tmpDir, 'escaped.db'))).toBe(false);
+  });
+
+  it('a cached date that cannot be read counts as the oldest, so the component is retrieved again', () => {
+    updateCache(db, new Map([['ApexClass', new Map([['A', 'not a date']])]]));
+    const delta = getDelta(db, new Map([['ApexClass', new Map([['A', '2026-04-01T00:00:00.000Z']])]]));
+    expect([...delta.get('ApexClass')]).toEqual(['A']);
   });
 });
 
@@ -53,7 +67,6 @@ describe('getDelta', () => {
 
   it('handles dates with and without milliseconds correctly', () => {
     updateCache(db, new Map([['ApexClass', new Map([['A', '2026-04-01T00:00:00.000Z']])]]));
-    // Same instant, no milliseconds — should NOT appear in delta
     const fresh = new Map([['ApexClass', new Map([['A', '2026-04-01T00:00:00Z']])]]);
     expect(getDelta(db, fresh).size).toBe(0);
   });
@@ -82,7 +95,6 @@ describe('updateCache after a delta pull', () => {
   it('U016: upserting only the retrieved delta keeps every other cached row', () => {
     updateCache(db, new Map([['ApexClass', new Map([['A', at], ['B', at], ['C', at]])]]));
 
-    // Only B changed in the org, so only B was retrieved.
     updateCache(db, new Map([['ApexClass', new Map([['B', later]])]]));
 
     expect(names()).toEqual(['A', 'B', 'C']);
@@ -100,7 +112,6 @@ describe('updateCache after a delta pull', () => {
   it('U016: prunes only against the full fresh inventory: a component gone from the org leaves the cache', () => {
     updateCache(db, new Map([['ApexClass', new Map([['A', at], ['B', at], ['C', at]])]]));
 
-    // C was deleted in the org; B changed and was retrieved.
     const fresh = new Map([['ApexClass', new Map([['A', at], ['B', later]])]]);
     updateCache(db, new Map([['ApexClass', new Map([['B', later]])]]), { fullInventory: fresh });
 
