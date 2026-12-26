@@ -1,13 +1,12 @@
 # Chrome Web Store Listing
 
-> **Store-sync status:** Updated for **v0.18.0** (48 features as of the release after it — the count is read from
+> **Store-sync status:** Updated for **v0.19.0** (48 features — the count is read from
 > `generated/chrome-features.json`, never counted by hand; re-derive it each release
-> instead of incrementing it. v0.18.0 itself shipped with 49: Flow Trigger Explorer Enhancer
-> has since become a view of Trigger Conflicts). Three of those 48 ship **off by default**: Delete records
+> instead of incrementing it). Three of those 48 ship **off by default**: Delete records
 > (`record-delete`), Bulk delete from SOQL results (`soql-bulk-delete`), and Generate
-> SOQL from a description (`soql-nl-generate`). v0.18.0 uses the org's own API version
-> instead of a fixed v62.0, and labels the Apex Test Runner as superseded by Web Console
-> (it still works). Since the last listing rewrite this
+> SOQL from a description (`soql-nl-generate`). v0.19.0 makes Flow Trigger Explorer
+> Enhancer a view of Trigger Conflicts, reads each flow's trigger order, and changes a flow
+> only in the org of the open tab. Since the last listing rewrite this
 > adds the Org Health **Index view** (checks grouped under the eight AI-Readiness Index
 > dimensions, with a copyable evidence pack), **Quality Results** (the last `sfdt quality` Code Analyzer run, per file, over the
 > local CLI bridge) and **Deployment Status** (recent deploys, their component errors,

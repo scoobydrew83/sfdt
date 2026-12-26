@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.30.0] - 2026-12-26
+
+Ships with `@sfdt/flow-core` 0.17.0, `@sfdt/plugin` 0.30.0, the Chrome extension 0.19.0 and the VS Code
+extension 0.8.0. The bridge protocol moves from 1.4 to 1.5.
+
+**Before you upgrade:** it needs Node.js 22.19.0 or later, a changed file with no metadata type now stops
+a manifest or smart deploy, and `sfdt plugin create`, `sfdt deploy --managed` and the legacy test tools
+are gone. Details are under Changed and Removed.
+
 ### Deprecated
 
 - **The Chrome native messaging host and `sfdt extension install-host`** (V18, V22, DEC-09) are
@@ -372,7 +381,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Extension Workspace: two tools opened in quick succession each get their own tab.** The view of the
   first could land in the tab of the second. A tool clicked twice while it opens starts once.
 - **The menu of `sfdt test` no longer offers "Performance regression testing"**, which ran nothing.
-
 - **`sfdt monitor deprecated-api` says how much log history there was** (U114). The default window is
   still 7 days, but an org without the Event Monitoring add-on keeps one day of API Total Usage logs,
   so most of the window is usually not there. The summary now gives the oldest and newest log date
@@ -644,55 +652,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`sfdt skills export` no longer writes `\"` into the descriptions of `sf-lwc` and
   `sf-scratch-org`** (G14). The quotes in the two descriptions kept their escape characters in the
   exported lists of skills, such as the `manifest.json` of `--target pack`.
-- **VS Code extension: no shell on Windows** (U171). `sfdt`, `sf`, `git` and `npm` were started
-  through cmd.exe, so an org alias or class name holding `&`, `|` or `>` ran as a second command.
-  npm's `sfdt.cmd` shim now runs as `node` plus the CLI entry point; other batch files get every
-  argument double-quoted, and an argument with `"`, `%`, `!` or a line break is refused, with an
-  error message that says so. The embedded dashboard also starts on Windows again.
-- **`sfdt agent-test --help` names every git host `--pr-comment` posts on.** It said "via gh",
-  but since 0.29.0 the comment goes to GitHub, GitLab, Azure DevOps or Bitbucket.
-- **`@sfdt/flow-core` exports its real version** (U189). `VERSION` was the literal `0.0.1` while
-  the package was at 0.16.0; it is now written from `package.json` at build and test time
-  (`scripts/write-version.mjs`), so it cannot drift again.
-- **`sfdt quality` no longer prints a "Test Coverage Ratio"** (U094). The number was test class
-  files over all `.cls` files, not Apex code coverage, and was banded Good/Critical as if it were.
-  It now reads `Test class files: N% of .cls files (file count, not Apex code coverage; …)` as
-  plain information, and the summary says "Most classes have a matching test class file". Apex
-  coverage comes from `sfdt test`.
-- **API-version outliers follow Salesforce's three-year rule** (U102). `audit.apiVersionWarnBehind`
-  now defaults to 8 instead of 0 (off), so `sfdt audit api-versions` and `sfdt versions` flag
-  components on the org's newest API version minus nine or older, the versions Code Analyzer's
-  `AvoidOldSalesforceApiVersions` rule calls three or more years old. With 68.0 GA that is 59.0 and
-  older, where the fixed floor of 45 flagged almost nothing. Configs written by `sfdt init` before
-  this release say `0` and keep the old behaviour; set it to `8` (or remove the key) to adopt.
-- **A production org on the new release is no longer called a preview** (U119). `monitor org-info`
-  and the extension's release badge called any org ahead of the calendar GA version a "preview
-  instance", so first-wave production orgs were mislabelled for about two weeks each release. Only
-  a sandbox, a Developer Edition org (pre-release orgs are Developer Edition sign-ups) or a scratch
-  or trial org is a preview now; a production org ahead of the calendar reads "new release, ahead
-  of the calendar". `@sfdt/flow-core`'s `releaseFromVersionList` takes the org's kind as an
-  optional third argument, returns `aheadOfCalendar`, and exports `canRunPreview` and
-  `releaseQualifier`. Without an org kind an org ahead of the calendar is never a preview
-  (`preview: false, aheadOfCalendar: true`), which also holds for the release data of `compare`
-  and `retrofit`. `sfdt versions` (and its `--json` report, which gains `org.aheadOfCalendar`) and
-  the extension's API version audit and Workspace release badge now show "(ahead of the
-  calendar)" for such an org instead of "(preview)".
-- **The API 67 trigger entry in the version registry is confirmed in a live org, and the readiness
-  scan now covers triggers** (U103). A live API 68.0 org (2026-12-21) showed a trigger saved at
-  67.0 running its SOQL in user mode (it counted only the rows the user could see and could not
-  read a field the user had no access to) and the same trigger at 66.0 in system mode, so the
-  entry says SOQL in a trigger body runs in user mode from 67.0 unless `WITH SYSTEM_MODE` is
-  written. DML and `Database` methods in a trigger body were not observed; the entry says they are
-  expected to follow the general 67.0 user-mode rule (seen for classes, stated by the release note).
-  The same check showed that below 67.0 a class with no sharing keyword took its caller's sharing
-  mode (and ran without sharing only as the entry point), so the sharing entry no longer says
-  "previously without sharing". `sfdt quality --api67` now gives a trigger doing SOQL or DML the
-  user-mode finding classes get (applying at 67.0 and later, advice below), never the
-  missing-sharing warning. The v67 entry cites the Apex Developer Guide's versioned behaviour
-  changes and the sharing-default release note. Every Beta, developer-preview and pilot label in
-  the registry now has a dated `labelChecks` entry naming the source it was checked against, and
-  `labelsCheckedThrough` makes the registry test fail until the labels are re-checked for each
-  new release (RELEASING.md checklist updated).
 - **MCP `sfdt_deploy` with `smart: true` works** (U159). It passed `--target-org`, which
   `sfdt deploy` does not have, so every smart deploy through MCP failed. A source directory or job
   id exported where the server runs no longer redirects `sfdt_deploy` or `sfdt_quick_deploy`.
@@ -702,58 +661,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   in front of it, so MCP `sfdt_drift` could not read the result.
 - **`sfdt release` reported a commit, tag or push that git had refused as done** (U052). It now ends
   with git's message and a non-zero exit code.
-- **`sfdt skills export` no longer writes `\"` into the descriptions of `sf-lwc` and
-  `sf-scratch-org`** (G14). The quotes in the two descriptions kept their escape characters in the
-  exported lists of skills, such as the `manifest.json` of `--target pack`.
-- **VS Code extension: no shell on Windows** (U171). `sfdt`, `sf`, `git` and `npm` were started
-  through cmd.exe, so an org alias or class name holding `&`, `|` or `>` ran as a second command.
-  npm's `sfdt.cmd` shim now runs as `node` plus the CLI entry point; other batch files get every
-  argument double-quoted, and an argument with `"`, `%`, `!` or a line break is refused, with an
-  error message that says so. The embedded dashboard also starts on Windows again.
-- **`sfdt agent-test --help` names every git host `--pr-comment` posts on.** It said "via gh",
-  but since 0.29.0 the comment goes to GitHub, GitLab, Azure DevOps or Bitbucket.
-- **`@sfdt/flow-core` exports its real version** (U189). `VERSION` was the literal `0.0.1` while
-  the package was at 0.16.0; it is now written from `package.json` at build and test time
-  (`scripts/write-version.mjs`), so it cannot drift again.
-- **`sfdt quality` no longer prints a "Test Coverage Ratio"** (U094). The number was test class
-  files over all `.cls` files, not Apex code coverage, and was banded Good/Critical as if it were.
-  It now reads `Test class files: N% of .cls files (file count, not Apex code coverage; …)` as
-  plain information, and the summary says "Most classes have a matching test class file". Apex
-  coverage comes from `sfdt test`.
-- **API-version outliers follow Salesforce's three-year rule** (U102). `audit.apiVersionWarnBehind`
-  now defaults to 8 instead of 0 (off), so `sfdt audit api-versions` and `sfdt versions` flag
-  components on the org's newest API version minus nine or older, the versions Code Analyzer's
-  `AvoidOldSalesforceApiVersions` rule calls three or more years old. With 68.0 GA that is 59.0 and
-  older, where the fixed floor of 45 flagged almost nothing. Configs written by `sfdt init` before
-  this release say `0` and keep the old behaviour; set it to `8` (or remove the key) to adopt.
-- **A production org on the new release is no longer called a preview** (U119). `monitor org-info`
-  and the extension's release badge called any org ahead of the calendar GA version a "preview
-  instance", so first-wave production orgs were mislabelled for about two weeks each release. Only
-  a sandbox, a Developer Edition org (pre-release orgs are Developer Edition sign-ups) or a scratch
-  or trial org is a preview now; a production org ahead of the calendar reads "new release, ahead
-  of the calendar". `@sfdt/flow-core`'s `releaseFromVersionList` takes the org's kind as an
-  optional third argument, returns `aheadOfCalendar`, and exports `canRunPreview` and
-  `releaseQualifier`. Without an org kind an org ahead of the calendar is never a preview
-  (`preview: false, aheadOfCalendar: true`), which also holds for the release data of `compare`
-  and `retrofit`. `sfdt versions` (and its `--json` report, which gains `org.aheadOfCalendar`) and
-  the extension's API version audit and Workspace release badge now show "(ahead of the
-  calendar)" for such an org instead of "(preview)".
-- **The API 67 trigger entry in the version registry is confirmed in a live org, and the readiness
-  scan now covers triggers** (U103). A live API 68.0 org (2026-12-21) showed a trigger saved at
-  67.0 running its SOQL in user mode (it counted only the rows the user could see and could not
-  read a field the user had no access to) and the same trigger at 66.0 in system mode, so the
-  entry says SOQL in a trigger body runs in user mode from 67.0 unless `WITH SYSTEM_MODE` is
-  written. DML and `Database` methods in a trigger body were not observed; the entry says they are
-  expected to follow the general 67.0 user-mode rule (seen for classes, stated by the release note).
-  The same check showed that below 67.0 a class with no sharing keyword took its caller's sharing
-  mode (and ran without sharing only as the entry point), so the sharing entry no longer says
-  "previously without sharing". `sfdt quality --api67` now gives a trigger doing SOQL or DML the
-  user-mode finding classes get (applying at 67.0 and later, advice below), never the
-  missing-sharing warning. The v67 entry cites the Apex Developer Guide's versioned behaviour
-  changes and the sharing-default release note. Every Beta, developer-preview and pilot label in
-  the registry now has a dated `labelChecks` entry naming the source it was checked against, and
-  `labelsCheckedThrough` makes the registry test fail until the labels are re-checked for each
-  new release (RELEASING.md checklist updated).
 
 ### Added
 

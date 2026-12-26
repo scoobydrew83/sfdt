@@ -12,7 +12,7 @@
     "test:watch": "vitest"
   },
   "dependencies": {
-    "@sfdt/flow-core": "^0.16.1",
+    "@sfdt/flow-core": "^0.17.0",
     "d3": "^7.9.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

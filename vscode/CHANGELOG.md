@@ -6,7 +6,12 @@ All notable changes to the **SFDT for Salesforce** VS Code extension (`sfdt.sfdt
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-26
+
+Needs VS Code 1.129 or later. Made for `@sfdt/cli` 0.30.0.
+
 ### Changed
+
 - **Smart deploy names the removed components that are not deleted** (U011). When the CLI keeps a
   removed component out of the destructive manifest because the source may still hold it, the
   summary shows one "Removed, not deleted" line for each, with the CLI's reason, also when nothing
@@ -17,6 +22,32 @@ All notable changes to the **SFDT for Salesforce** VS Code extension (`sfdt.sfdt
 - **Agent Skills export menu** (U168). "Export → Claude Code" writes `.claude/skills/`, and the
   Cursor, Codex and Windsurf entries are replaced by one "Export → Codex / Cursor / Windsurf" entry
   that writes `.agents/skills/` and `AGENTS.md` (`sfdt skills export --target agents`).
+- **Deploy now promotes the validated job** (U177). After **Smart Deploy — Validate & Review**
+  passes against production, **Deploy now** runs `sf project deploy quick --job-id <id>
+  --target-org <org>` with the job id from the validation, instead of running `sfdt deploy --smart`
+  and its tests again. The modal confirmation is the same and names the job id. A sandbox, a
+  `NoTestRun` check or a validation without a job id still deploys with `sfdt deploy --smart`.
+- **Smart Deploy — Validate & Review reads the CLI's JSON** (U176): it runs
+  `sfdt deploy --smart --dry-run --json` and reads the envelope (delta, test level, production
+  flag, validation job id) instead of parsing printed lines. It needs an sfdt CLI with
+  `deploy --smart --json` and says so when the CLI prints no JSON result. The **SFDT Results**
+  channel shows what `sf` reported, as the CLI prints it: each file `sf` validated and each deleted
+  file, one line each and never cut, each component failure with its type, name, problem and
+  line:column, test failures with their stack traces, the test summary, `sf`'s warnings and the
+  deploy URL.
+- **Every release is published to Open VSX** (U175), next to the VS Code Marketplace, for editors
+  built on VS Code that install from there. The release job now checks both publish tokens before
+  publishing anything and fails when either is missing, instead of skipping Open VSX.
+- **Doctor runs the environment checks** (U186). **SFDT: Run Doctor** and the **Doctor** entry of
+  the Commands tree run `sfdt doctor --core` (sf, node, git, config, AI provider, org) instead of
+  plain `sfdt doctor`, which also ran the extension-stack checks and was labelled bridge-only. The
+  extension-stack checks are a separate entry, **SFDT: Run Doctor (browser-extension bridge)**
+  (`sfdt doctor --extension`), which expects `sfdt ui` to be running.
+- **Needs VS Code 1.129 or later** (U170). `engines.vscode` moves from `^1.80.0` (July 2023) to
+  `^1.129.0`, the floor of the Salesforce Extension Pack 68.21.7, and the typings move from
+  `~1.80.0` to `~1.125.0`, the newest published `@types/vscode` that is not newer than the floor.
+  An editor on an older VS Code base (some forks lag) keeps the last extension release that
+  installs there.
 
 ### Fixed
 
@@ -48,35 +79,6 @@ All notable changes to the **SFDT for Salesforce** VS Code extension (`sfdt.sfdt
 - **The agent test runner follows the file** (U085). The CodeLens and **Run Agent Test** on an open
   definition file pass the matching `--test-runner` (`agentforce-studio` or `testing-center`).
   Needs an `@sfdt/cli` with `sfdt agent-test --test-runner`.
-
-### Changed
-
-- **Deploy now promotes the validated job** (U177). After **Smart Deploy — Validate & Review**
-  passes against production, **Deploy now** runs `sf project deploy quick --job-id <id>
-  --target-org <org>` with the job id from the validation, instead of running `sfdt deploy --smart`
-  and its tests again. The modal confirmation is the same and names the job id. A sandbox, a
-  `NoTestRun` check or a validation without a job id still deploys with `sfdt deploy --smart`.
-- **Smart Deploy — Validate & Review reads the CLI's JSON** (U176): it runs
-  `sfdt deploy --smart --dry-run --json` and reads the envelope (delta, test level, production
-  flag, validation job id) instead of parsing printed lines. It needs an sfdt CLI with
-  `deploy --smart --json` and says so when the CLI prints no JSON result. The **SFDT Results**
-  channel shows what `sf` reported, as the CLI prints it: each file `sf` validated and each deleted
-  file, one line each and never cut, each component failure with its type, name, problem and
-  line:column, test failures with their stack traces, the test summary, `sf`'s warnings and the
-  deploy URL.
-- **Every release is published to Open VSX** (U175), next to the VS Code Marketplace, for editors
-  built on VS Code that install from there. The release job now checks both publish tokens before
-  publishing anything and fails when either is missing, instead of skipping Open VSX.
-- **Doctor runs the environment checks** (U186). **SFDT: Run Doctor** and the **Doctor** entry of
-  the Commands tree run `sfdt doctor --core` (sf, node, git, config, AI provider, org) instead of
-  plain `sfdt doctor`, which also ran the extension-stack checks and was labelled bridge-only. The
-  extension-stack checks are a separate entry, **SFDT: Run Doctor (browser-extension bridge)**
-  (`sfdt doctor --extension`), which expects `sfdt ui` to be running.
-- **Needs VS Code 1.129 or later** (U170). `engines.vscode` moves from `^1.80.0` (July 2023) to
-  `^1.129.0`, the floor of the Salesforce Extension Pack 68.21.7, and the typings move from
-  `~1.80.0` to `~1.125.0`, the newest published `@types/vscode` that is not newer than the floor.
-  An editor on an older VS Code base (some forks lag) keeps the last extension release that
-  installs there.
 
 ### Removed
 

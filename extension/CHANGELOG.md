@@ -4,6 +4,11 @@ All notable changes to `@sfdt/extension` are documented here. Format follows [Ke
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-26
+
+Works with `@sfdt/cli` 0.27.0 or later. Activating, deactivating, deploying and rolling back a flow
+through `sfdt ui` needs `@sfdt/cli` 0.30.0 or later, which speaks bridge protocol 1.5.
+
 ### Changed
 
 - **Flow Trigger Explorer Enhancer is now part of Trigger Conflicts** (V17). Trigger Conflicts opens on
@@ -44,13 +49,6 @@ All notable changes to `@sfdt/extension` are documented here. Format follows [Ke
   "new release, ahead of the calendar". The API version audit and the Workspace release badge,
   which do not read the org's kind, say "ahead of the calendar" for such an org instead of
   "preview".
-
-### Added
-
-- **Flow Scanner and Run Health Check** also flag unused resources, elements that cannot be reached from the start, loops with no next-value connector, External Services callouts on the path a trigger runs at once, and wait elements in triggered flows; flows with these issues score lower.
-
-### Fixed
-
 - **Trigger Conflicts: Activate and Deactivate change the org you are looking at, or nothing.**
   The request named a flow and a version and no org, so sfdt changed the flow in whatever org its
   project pointed at, which could be production while the tab showed a sandbox. The request now
@@ -79,6 +77,10 @@ says to update the CLI; every other bridge feature keeps working. The four need 
 localhost: with **Preferred transport** set to "Native messaging host only" they are
 refused with a message to switch to Auto or Localhost (the native host never ran them; before,
 the click ended in "not available").
+
+### Added
+
+- **Flow Scanner and Run Health Check** also flag unused resources, elements that cannot be reached from the start, loops with no next-value connector, External Services callouts on the path a trigger runs at once, and wait elements in triggered flows; flows with these issues score lower.
 
 ## [0.18.0] - 2026-12-21
 
