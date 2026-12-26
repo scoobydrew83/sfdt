@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ESLint } from 'eslint';
-import { createGitRepo } from './helpers/git-repo.js';
+import { createGitRepo, gitEnv } from './helpers/git-repo.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (...p) => fs.readFileSync(path.join(ROOT, ...p), 'utf8');
@@ -43,7 +43,7 @@ describe('check-features-edits', () => {
       repo.git('branch', '-M', 'main');
       repo.git('checkout', '-q', '-b', 'develop');
       await repo.write('FEATURES.json', features('F1', 'F2'));
-      spawnSync('git', ['commit', '-qam', 'second'], { cwd: root, env: { ...process.env, GIT_COMMITTER_DATE: '2040-01-01T00:00:00Z' } });
+      spawnSync('git', ['commit', '-qam', 'second'], { cwd: root, env: gitEnv({ GIT_COMMITTER_DATE: '2040-01-01T00:00:00Z' }) });
       repo.git('checkout', '-q', '-b', 'feature');
       expect(runTool(root, 'check-features-edits.mjs')).toMatchObject({ code: 0 });
       await repo.write('FEATURES.json', features('F1', 'F2').replace('"category": "c"', '"category": "x"'));
