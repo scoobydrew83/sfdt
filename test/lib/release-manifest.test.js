@@ -177,6 +177,29 @@ describe('generateReleaseManifest', () => {
     expect(result.notDeleted).toEqual([]);
   });
 
+  it('a release that renames an outside directory to another letter case, and moves a label there, does not delete the label', async () => {
+    const repo = await createGitRepo('sfdt-release-case-');
+    repos.push(repo);
+    const dirs = [{ name: 'force-app', path: 'force-app' }, { name: 'shared', path: '../Libs/shared' }];
+    await repo.write('app/sfdx-project.json', `${JSON.stringify({ packageDirectories: dirs })}\n`);
+    const labels = `app/${SRC}/labels/CustomLabels.labels-meta.xml`;
+    await repo.write(labels, customLabelsXml({ Kept: 'a', Moved: 'b' }));
+    await writeApexClass(repo, 'Libs/shared/main/default', 'Last');
+    repo.commit('base');
+    repo.git('tag', 'v1.0.0');
+    await repo.remove('Libs/shared');
+    await repo.write('Libs/Shared/main/default/labels/CustomLabels.labels-meta.xml', customLabelsXml({ Moved: 'b' }));
+    await repo.write(labels, customLabelsXml({ Kept: 'a' }));
+    await writeApexClass(repo, `app/${SRC}`, 'Fresh');
+    repo.commit('work');
+    await repo.remove('Libs/Shared');
+
+    const inApp = config(repo, { _projectRoot: path.join(repo.root, 'app'), packageDirectories: dirs });
+    const result = await generateReleaseManifest(inApp, { version: '1.1.0', prompts: { confirmDirtyTree: async () => true } });
+    expect(result.destructive).toEqual({});
+    expect(result.notDeleted.map((d) => `${d.member}: ${d.code}`)).toEqual(['Moved: source-unlisted']);
+  });
+
   it('I153: a release of all packages keeps the classes that package directories one and two levels above the project still hold', async () => {
     const repo = await createGitRepo('sfdt-release-above-');
     repos.push(repo);

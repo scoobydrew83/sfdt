@@ -108,7 +108,7 @@ export async function metadataDeltaFromDiff(
   const compared = new Set(paths.map((dir) => path.posix.normalize(dir)));
   for (const [i, dir] of outside.entries()) {
     const isEmpty = outsideFiles[i]?.length === 0;
-    if (isEmpty && compared.has(path.posix.normalize(dir)) && (await listFilesAtRef(baseRef, [dir], cwd))?.length > 0) continue;
+    if (isEmpty && compared.has(path.posix.normalize(dir)) && (await isEmptiedBetween(baseRef, head, dir, cwd))) continue;
     const name = `the package directory "${dir.replace(/\/+$/, '')}" at ${headName}`;
     if (outsideFiles[i] === null) unlisted.push(`git cannot list ${name}`);
     else if (isEmpty) unlisted.push(`git lists no file in ${name}`);
@@ -155,6 +155,15 @@ export async function metadataDeltaFromDiff(
     delCount: countMembers(result.destructive),
     changedFiles: entries.length,
   };
+}
+
+/** Whether a directory without files at the head ref had some at the base, and was not renamed to another letter case. */
+async function isEmptiedBetween(baseRef, head, dir, cwd) {
+  const before = await listFilesAtRef(baseRef, [dir], cwd);
+  if (!before?.length) return false;
+  const folder = path.posix.normalize(dir).replace(/\/$/, '');
+  const beside = await listFilesAtRef(head, [`${path.posix.dirname(folder)}/`], cwd);
+  return beside !== null && !beside.some((file) => isUnderFolders([folder.toLowerCase()], file.toLowerCase()));
 }
 
 /**
