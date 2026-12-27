@@ -1,4 +1,3 @@
-import fs from 'fs-extra';
 import path from 'path';
 import { isSafeGitRef, resolveBaseRef } from './git-utils.js';
 import { isAiAvailable, runAiPrompt } from './ai.js';
@@ -11,6 +10,7 @@ import { renderPackageXml, unmappedFilesError } from './metadata-mapper.js';
 import { computeMetadataDelta } from './metadata-delta.js';
 import { notDeletedReport } from './deletion-safeguard.js';
 import { packageDiffScope } from './source-dirs.js';
+import { containmentRoots, ensureDirContained, writeFileContained } from './safe-path.js';
 
 /**
  * Write a package.xml from the metadata that changed between two git refs, and
@@ -141,8 +141,9 @@ export async function generateManifest(config, options, { json = false } = {}) {
     } else {
       outputPath = path.join(projectRoot, manifestDir, 'preview-package.xml');
     }
-    await fs.ensureDir(path.dirname(outputPath));
-    await fs.writeFile(outputPath, packageXml);
+    const roots = options.output ? [projectRoot] : containmentRoots(projectRoot, path.join(projectRoot, manifestDir));
+    await ensureDirContained(roots, path.dirname(outputPath), { label: 'manifest' });
+    await writeFileContained(roots, outputPath, packageXml, { label: 'manifest' });
     result.manifest = path.relative(projectRoot, outputPath);
     print.success(`Wrote package.xml → ${path.relative(projectRoot, outputPath)}`);
   }
@@ -150,8 +151,8 @@ export async function generateManifest(config, options, { json = false } = {}) {
   if (delCount > 0 && options.destructive) {
     const destructiveXml = renderPackageXml(destructive, apiVersion);
     const destPath = safeResolvePath(projectRoot, options.destructive);
-    await fs.ensureDir(path.dirname(destPath));
-    await fs.writeFile(destPath, destructiveXml);
+    await ensureDirContained(projectRoot, path.dirname(destPath), { label: 'destructive manifest' });
+    await writeFileContained(projectRoot, destPath, destructiveXml, { label: 'destructive manifest' });
     result.destructiveManifest = path.relative(projectRoot, destPath);
     print.success(
       `Wrote destructiveChanges.xml → ${path.relative(projectRoot, destPath)}`,

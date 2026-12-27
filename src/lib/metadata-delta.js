@@ -93,7 +93,7 @@ export async function metadataDeltaFromDiff(
   const project = await readProjectAtRef({ head, cwd });
   const holding = [...paths, ...project.packageDirectories];
   const headPaths = [...new Set([...holding, ...holding.map(topFolder)])];
-  const outside = [...new Set([...protect, ...project.outside])].filter((dir) => !paths.includes(dir));
+  const outside = [...new Set([...protect, ...project.outside])];
   const [listed, baseFiles, ...outsideFiles] = await Promise.all([
     listFilesAtRef(head, headPaths, cwd),
     removes ? listFilesAtRef(baseRef, paths, cwd) : Promise.resolve(null),
@@ -105,11 +105,14 @@ export async function metadataDeltaFromDiff(
 
   // GUARD(test: test/lib/metadata-delta.test.js::U011: a package directory outside the git repository is not read, and holds back every deletion): a directory git cannot list may still hold a removed component
   const unlisted = [];
-  outside.forEach((dir, i) => {
+  const compared = new Set(paths.map((dir) => path.posix.normalize(dir)));
+  for (const [i, dir] of outside.entries()) {
+    const isEmpty = outsideFiles[i]?.length === 0;
+    if (isEmpty && compared.has(path.posix.normalize(dir)) && (await isEmptiedBetween(baseRef, head, dir, cwd))) continue;
     const name = `the package directory "${dir.replace(/\/+$/, '')}" at ${headName}`;
     if (outsideFiles[i] === null) unlisted.push(`git cannot list ${name}`);
-    else if (outsideFiles[i].length === 0) unlisted.push(`git lists no file in ${name}`);
-  });
+    else if (isEmpty) unlisted.push(`git lists no file in ${name}`);
+  }
   const headFiles = [...new Set([...listed, ...outsideFiles.flatMap((files) => files ?? [])])];
 
   const inFileChanges = await collectInFileChanges(entries, { baseRef, head, cwd });
@@ -152,6 +155,16 @@ export async function metadataDeltaFromDiff(
     delCount: countMembers(result.destructive),
     changedFiles: entries.length,
   };
+}
+
+/** Whether a directory without files at the head ref had some at the base, and was not renamed to another letter case. */
+async function isEmptiedBetween(baseRef, head, dir, cwd) {
+  const before = await listFilesAtRef(baseRef, [dir], cwd);
+  if (!before?.length) return false;
+  const folder = path.posix.normalize(dir).replace(/\/$/, '');
+  const above = folder.match(/^(\.\.\/)*/)[0] || '.';
+  const beside = await listFilesAtRef(head, [above], cwd);
+  return beside !== null && !beside.some((file) => isUnderFolders([folder.toLowerCase()], file.toLowerCase()));
 }
 
 /**

@@ -27,6 +27,8 @@ import { loadConfig } from '../../src/lib/config.js';
 import { runAiPrompt } from '../../src/lib/ai.js';
 import { print } from '../../src/lib/output.js';
 import { registerChangelogCommand } from '../../src/commands/changelog.js';
+import { registerManifestCommand } from '../../src/commands/manifest.js';
+import { registerPrDescriptionCommand } from '../../src/commands/prDescription.js';
 import { registerExplainCommand } from '../../src/commands/explain.js';
 import { registerReleaseCommand } from '../../src/commands/release.js';
 
@@ -41,6 +43,8 @@ async function run(...args) {
   program.exitOverride();
   registerChangelogCommand(program);
   registerExplainCommand(program);
+  registerManifestCommand(program);
+  registerPrDescriptionCommand(program);
   registerReleaseCommand(program);
   await program.parseAsync(['node', 'sfdt', ...args]);
 }
@@ -121,6 +125,52 @@ describe('files a repository commits as symlinks', () => {
     await run('release', '1.1.0', '--no-commit');
     expect(runAiPrompt).toHaveBeenCalled();
     await secretIsUntouched();
+  });
+
+  const commitClassChange = async () => {
+    const git = (...args) => execa('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], { cwd: project });
+    const classes = path.join(project, 'force-app/main/default/classes');
+    for (const name of ['Changed', 'Gone']) {
+      await fs.outputFile(path.join(classes, `${name}.cls`), `public class ${name} {}\n`);
+      await fs.outputFile(path.join(classes, `${name}.cls-meta.xml`), '<ApexClass/>\n');
+    }
+    await git('init', '-q');
+    await git('add', '-A');
+    await git('commit', '-q', '-m', 'base');
+    await fs.outputFile(path.join(classes, 'Changed.cls'), 'public class Changed { }\n');
+    await fs.remove(path.join(classes, 'Gone.cls'));
+    await fs.remove(path.join(classes, 'Gone.cls-meta.xml'));
+    await git('add', '-A');
+    await git('commit', '-q', '-m', 'change');
+  };
+
+  it.each([
+    ['manifest/release/preview-package.xml', ['manifest', '--base', 'HEAD~1']],
+    ['manifest/release/rl-1.1.0-package.xml', ['manifest', '--base', 'HEAD~1', '--name', '1.1.0']],
+    ['out/package.xml', ['manifest', '--base', 'HEAD~1', '--output', 'out/package.xml']],
+    ['out/destructive.xml', ['manifest', '--base', 'HEAD~1', '--destructive', 'out/destructive.xml']],
+    ['out/pr.md', ['pr-description', '--base', 'HEAD~1', '--output', 'out/pr.md']],
+  ])('%s is not written through a link, nor through a linked folder', async (file, args) => {
+    await commitClassChange();
+    await link(file);
+    await run(...args);
+    await secretIsUntouched();
+    expect(print.error).toHaveBeenCalledWith(expect.stringMatching(/symlinks are not allowed|resolves outside the project/));
+    expect(process.exitCode).toBeTruthy();
+
+    const folder = file.split('/')[0];
+    const home = path.join(dir, 'empty');
+    await fs.remove(path.join(project, folder));
+    await fs.ensureDir(home);
+    await fs.symlink(home, path.join(project, folder));
+    await run(...args);
+    expect(await fs.readdir(home)).toEqual([]);
+
+    await fs.remove(path.join(project, folder));
+    process.exitCode = undefined;
+    await run(...args);
+    expect((await fs.lstat(path.join(project, file))).isFile()).toBe(true);
+    expect(process.exitCode).toBeFalsy();
   });
 
   it('explain does not send a linked log to the AI provider', async () => {

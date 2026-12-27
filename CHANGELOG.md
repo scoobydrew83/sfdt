@@ -30,7 +30,8 @@ deploy. Details are under Security and Fixed.
   commit `CHANGELOG.md`, `CHANGELOG.md.backup` or a release notes file as a link to a file such as
   `~/.zshrc`, and sfdt wrote changelog text or AI text into it. A linked changelog is now refused, also when
   it points inside the project; `sfdt release` warns and leaves it as it is. The manifests and the README of
-  `sfdt release`, and what the dashboard saves (release notes, changelog, manifests), are refused the same way.
+  `sfdt release`, the files of `sfdt manifest` and `sfdt pr-description --output`, and what the dashboard saves
+  (release notes, changelog, manifests), are refused the same way.
 - **`sfdt explain` no longer reads a log through a symlink**, which could send a private file to your AI
   provider. If your `logs` folder is a link to a place outside the project, pipe the log in with
   `--from-stdin`.
@@ -79,8 +80,9 @@ deploy. Details are under Security and Fixed.
     and still in another package directory (`.` and one outside the project included), or in a folder
     beside one, is not deleted.
   - `sfdt release` now stops on a labels file beside a package directory that cannot be read, as
-    `sfdt manifest` does: a label removed elsewhere may still be in it. With `--package <name>` it
-    also keeps, or holds back, deletions for a package directory outside the project.
+    `sfdt manifest` does: a label removed elsewhere may still be in it. It
+    also keeps, or holds back, deletions for a package directory outside the project. While git has no
+    file in that directory, no deletion is listed, unless a release that includes the directory emptied it.
   - With `packageDirectories: []` the top folder of `defaultSourcePath` is compared, as before.
 - **The dashboard's AI chat works again with the Claude provider** (#144). sfdt started Claude Code with
   an option it no longer accepts, without one it requires, and could not read the format it now streams
