@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **The dashboard's AI chat works again with the Claude provider** (#144). sfdt started Claude Code with
+  an option it no longer accepts, without one it requires, and could not read the format it now streams
+  text in, so every question ended in an error. The answer now streams as it is written and appears once,
+  Claude no longer waits three seconds for input before it starts, and a failure that Claude reports,
+  such as an expired sign-in, or a run that ends without an answer is shown as an error.
+- **`sfdt flow map` no longer shows the test results of another flow with the same name.** A local
+  `Sync` and a packaged `pkg__Sync` could show each other's results. A result now belongs to a flow by
+  its definition id; the name is used only when an id is missing (#145).
 ### Changed
 
 - **`sfdt explain` with no file reads the latest deploy log** (U065). The default (and `--latest`)
