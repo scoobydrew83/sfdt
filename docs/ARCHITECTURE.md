@@ -150,9 +150,6 @@ listed as deleted (nothing at the head ref may be that component; what it holds 
 with a reason), `source-inventory.js` lists what a source directory holds, and
 `release-manifest.js` writes release manifests. Every surface that maps files goes through them:
 `manifest`, smart deploy, `retrofit`, `release`, `compare`, `pr-description` and the dashboard.
-The bash twins (`scripts/lib/metadata-parser.sh`, `scripts/lib/git-utils.sh`,
-`scripts/core/generate-release-manifest.sh`) are no longer called; they stay until their removal,
-with parity tests against the JS engine.
 
 ## 6. Shared core: @sfdt/flow-core
 

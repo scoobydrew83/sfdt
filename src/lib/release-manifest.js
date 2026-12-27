@@ -21,13 +21,11 @@ import { containmentRoots, ensureDirContained, isContainmentRefusal, readFileCon
  * `rl-<version>` package.xml / destructiveChanges.xml / README, and the move of
  * the changelog's Unreleased entries under the new version.
  *
- * It is the JS port of scripts/core/generate-release-manifest.sh, with types
- * and members resolved through the Salesforce metadata registry (the engine of
- * `sfdt manifest`) instead of the bash suffix table.
- * test/lib/release-manifest-parity.test.js runs the script and this module on
- * the same repositories.
+ * Types and members are resolved through the Salesforce metadata registry (the
+ * engine of `sfdt manifest`).
+ * test/lib/release-manifest-output.test.js pins the files it writes.
  *
- * Every question the script asked on the terminal is a function in `prompts`.
+ * Every question for the person at the terminal is a function in `prompts`.
  * A missing function means "nobody to ask": the engine then takes the safe
  * path documented on each one, and never waits on stdin.
  */

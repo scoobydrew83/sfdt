@@ -1,8 +1,7 @@
 /**
- * The release engine where the bash writer has no counterpart to compare with:
- * what it does when there is nobody to ask, the registry-resolved types, and
- * the changelog helpers. Real git, no mocks. Parity with the script lives in
- * release-manifest-parity.test.js.
+ * The release engine: what it does when there is nobody to ask, the
+ * registry-resolved types, and the changelog helpers. Real git, no mocks. The
+ * full text of the files it writes is in release-manifest-output.test.js.
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import path from 'path';
@@ -52,7 +51,7 @@ const read = (repo, rel) => fs.readFile(path.join(repo.root, rel), 'utf-8');
 const exists = (repo, rel) => fs.pathExists(path.join(repo.root, rel));
 
 describe('generateReleaseManifest', () => {
-  it('U051: names types the bash suffix table never knew, a rename and the individual labels that changed', async () => {
+  it('U051: names types that a suffix table would miss, a rename and the individual labels that changed', async () => {
     const repo = await project();
     await repo.write(`${SRC}/labels/CustomLabels.labels-meta.xml`, customLabelsXml({ Greeting: 'Hello' }));
     await writeApexClass(repo, SRC, 'Legacy');
