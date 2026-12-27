@@ -1032,6 +1032,23 @@ describe('API version of each reviewed Apex file (U059)', () => {
     }
   });
 
+  it('U059: a version in an XML comment is not the version, and a meta file without a readable version is unknown', async () => {
+    const answer = (texts) =>
+      Buffer.concat(texts.map((t) => Buffer.concat([Buffer.from(`${'a'.repeat(40)} blob ${Buffer.byteLength(t)}\n`), Buffer.from(t), Buffer.from('\n')])));
+    const cases = [
+      ['<ApexClass><!-- <apiVersion>67.0</apiVersion> --><apiVersion>60.0</apiVersion></ApexClass>', 60],
+      ['<ApexClass><apiVersion>60.0<!-- c --></apiVersion></ApexClass>', 60],
+      ['<ApexClass><apiVersion >60.0</apiVersion></ApexClass>', null],
+      ['<ApexClass><apiVersion><![CDATA[60.0]]></apiVersion></ApexClass>', null],
+      ['<ApexClass><apiVersion>66.0</apiVers', null],
+      ['<ApexClass><status>Active</status></ApexClass>', null],
+    ];
+    const files = cases.map((_, i) => ({ status: 'M', path: `force-app/classes/C${i}.cls` }));
+    const execaFn = vi.fn().mockResolvedValue({ exitCode: 0, stdout: answer(cases.map(([xml]) => xml)) });
+    const versions = await runner.readApexVersions({ projectRoot: '/p', files, projectVersion: '67.0', execaFn });
+    expect(versions.map((v) => v.apiVersion)).toEqual(cases.map(([, version]) => version));
+  });
+
   it('U059: a change without Apex asks git for no version', async () => {
     const execaFn = vi.fn();
     const files = [{ status: 'M', path: 'force-app/lwc/a/a.js' }, { status: 'D', path: 'force-app/classes/Gone.cls' }];

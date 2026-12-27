@@ -216,6 +216,8 @@ function parseBlobBatch(stdout, count) {
   return blobs;
 }
 
+const committedApiVersion = (metaXml) => parseMetaApiVersion(metaXml.replace(/<!--[\s\S]*?-->/g, ''));
+
 export async function readApexVersions({ projectRoot, files, projectVersion, execaFn = defaultExeca }) {
   const apex = new Set();
   for (const f of files) {
@@ -232,7 +234,7 @@ export async function readApexVersions({ projectRoot, files, projectVersion, exe
   });
   const blobs = gitFailed(result) ? [] : parseBlobBatch(result.stdout, askable.length);
   const versions = new Map(
-    blobs.map((blob, i) => [askable[i], (blob.found ? parseMetaApiVersion(blob.text) : null) ?? projectVersion ?? null]),
+    blobs.map((blob, i) => [askable[i], blob.found ? committedApiVersion(blob.text) : (projectVersion ?? null)]),
   );
   return [...apex].map((file) => ({ path: file, apiVersion: versions.get(file) ?? null }));
 }
