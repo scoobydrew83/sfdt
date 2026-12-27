@@ -105,13 +105,14 @@ export async function metadataDeltaFromDiff(
 
   // GUARD(test: test/lib/metadata-delta.test.js::U011: a package directory outside the git repository is not read, and holds back every deletion): a directory git cannot list may still hold a removed component
   const unlisted = [];
-  outside.forEach((dir, i) => {
-    const isEmptiedByChange = paths.includes(dir) && baseFiles?.some((file) => isUnderFolders([dir], file));
-    if (isEmptiedByChange && outsideFiles[i]?.length === 0) return;
+  const compared = new Set(paths.map((dir) => path.posix.normalize(dir)));
+  for (const [i, dir] of outside.entries()) {
+    const isEmpty = outsideFiles[i]?.length === 0;
+    if (isEmpty && compared.has(path.posix.normalize(dir)) && (await listFilesAtRef(baseRef, [dir], cwd))?.length > 0) continue;
     const name = `the package directory "${dir.replace(/\/+$/, '')}" at ${headName}`;
     if (outsideFiles[i] === null) unlisted.push(`git cannot list ${name}`);
-    else if (outsideFiles[i].length === 0) unlisted.push(`git lists no file in ${name}`);
-  });
+    else if (isEmpty) unlisted.push(`git lists no file in ${name}`);
+  }
   const headFiles = [...new Set([...listed, ...outsideFiles.flatMap((files) => files ?? [])])];
 
   const inFileChanges = await collectInFileChanges(entries, { baseRef, head, cwd });

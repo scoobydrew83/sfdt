@@ -156,6 +156,27 @@ describe('generateReleaseManifest', () => {
     expect(emptied.notDeleted).toEqual([]);
   });
 
+  it.each(['../shared', './../shared/'])('a release that empties %s and removes a label still deletes the label', async (shared) => {
+    const repo = await createGitRepo('sfdt-release-emptied-');
+    repos.push(repo);
+    const dirs = [{ name: 'force-app', path: 'force-app' }, { name: 'shared', path: shared }];
+    await repo.write('app/sfdx-project.json', `${JSON.stringify({ packageDirectories: dirs })}\n`);
+    const labels = `app/${SRC}/labels/CustomLabels.labels-meta.xml`;
+    await repo.write(labels, customLabelsXml({ Kept: 'a', Gone: 'b' }));
+    await writeApexClass(repo, 'shared/main/default', 'Last');
+    repo.commit('base');
+    repo.git('tag', 'v1.0.0');
+    await repo.remove('shared/main/default/classes/Last.cls');
+    await repo.remove('shared/main/default/classes/Last.cls-meta.xml');
+    await repo.write(labels, customLabelsXml({ Kept: 'a' }));
+    repo.commit('work');
+
+    const inApp = config(repo, { _projectRoot: path.join(repo.root, 'app'), packageDirectories: dirs });
+    const result = await generateReleaseManifest(inApp, { version: '1.1.0' });
+    expect(result.destructive).toEqual({ CustomLabel: ['Gone'] });
+    expect(result.notDeleted).toEqual([]);
+  });
+
   it('I153: a release of all packages keeps the classes that package directories one and two levels above the project still hold', async () => {
     const repo = await createGitRepo('sfdt-release-above-');
     repos.push(repo);

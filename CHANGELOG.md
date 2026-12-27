@@ -80,8 +80,9 @@ deploy. Details are under Security and Fixed.
     and still in another package directory (`.` and one outside the project included), or in a folder
     beside one, is not deleted.
   - `sfdt release` now stops on a labels file beside a package directory that cannot be read, as
-    `sfdt manifest` does: a label removed elsewhere may still be in it. With `--package <name>` it
-    also keeps, or holds back, deletions for a package directory outside the project.
+    `sfdt manifest` does: a label removed elsewhere may still be in it. It
+    also keeps, or holds back, deletions for a package directory outside the project. While git has no
+    file in that directory, no deletion is listed, unless the release itself emptied it.
   - With `packageDirectories: []` the top folder of `defaultSourcePath` is compared, as before.
 - **The dashboard's AI chat works again with the Claude provider** (#144). sfdt started Claude Code with
   an option it no longer accepts, without one it requires, and could not read the format it now streams
