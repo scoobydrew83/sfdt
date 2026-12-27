@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('execa', () => ({
@@ -220,6 +221,140 @@ describe('streamAiResponse', () => {
     return promise;
   }
 
+  const claudeLine = (event) => JSON.stringify(event);
+  const streamEvent = (event, parent = null) => ({ type: 'stream_event', event, parent_tool_use_id: parent });
+  const messageStart = (id) => streamEvent({ type: 'message_start', message: { id, role: 'assistant', content: [] } });
+  const blockStart = (type) => streamEvent({ type: 'content_block_start', content_block: { type } });
+  const textDelta = (text, parent) =>
+    streamEvent({ type: 'content_block_delta', delta: { type: 'text_delta', text } }, parent);
+  const assistantText = (id, text, extra = {}) => ({
+    type: 'assistant',
+    message: { id, role: 'assistant', content: [{ type: 'text', text }] },
+    parent_tool_use_id: null,
+    ...extra,
+  });
+  const resultLine = (result, extra = {}) => ({ type: 'result', subtype: 'success', is_error: false, result, ...extra });
+
+  async function runClaudeStream(events, { exitCode = 0, stderr = '' } = {}) {
+    const output = typeof events === 'string' ? events : events.map((e) => claudeLine(e) + '\n').join('');
+    let args;
+    let options;
+    execa.mockImplementation((_cmd, a, o) => {
+      if (a[0] === '--version') return Promise.resolve({ exitCode: 0 });
+      args = a;
+      options = o;
+      return makeCLIProc([output], exitCode, stderr);
+    });
+    const chunks = [];
+    let error = null;
+    try {
+      await streamAiResponse([{ role: 'user', content: 'test' }], 'sys', { config: claudeConfig }, (c) => chunks.push(c));
+    } catch (err) {
+      error = err;
+    }
+    return { args, options, chunks, error };
+  }
+
+  it('Claude: starts the CLI with the options its streaming output needs, and no option it rejects', async () => {
+    const { args } = await runClaudeStream([resultLine('ok')]);
+    expect(args.slice(0, -1)).toEqual([
+      '--setting-sources', 'user',
+      '--output-format', 'stream-json',
+      '--verbose',
+      '--include-partial-messages',
+      '--allowedTools', 'Read,Grep,Glob',
+      '-p',
+    ]);
+  });
+
+  it('Claude: closes stdin, so the CLI does not wait for input before it answers', async () => {
+    const { options } = await runClaudeStream([resultLine('ok')]);
+    expect(options.stdio).toEqual(['ignore', 'pipe', 'pipe']);
+  });
+
+  it('Claude: shows the text of a captured run once', async () => {
+    const captured = readFileSync(
+      new URL('./fixtures/claude-code/stream-partial-messages.jsonl', import.meta.url),
+      'utf8',
+    );
+    const { chunks, error } = await runClaudeStream(captured);
+    expect(error).toBeNull();
+    expect(chunks).toEqual(['one two three']);
+  });
+
+  it('Claude: shows the answer once when the run has no partial events', async () => {
+    const { chunks } = await runClaudeStream([assistantText('m1', 'whole answer'), resultLine('whole answer')]);
+    expect(chunks).toEqual(['whole answer']);
+  });
+
+  it('Claude: shows the result when it is the only line with the answer', async () => {
+    const { chunks } = await runClaudeStream([resultLine('only here')]);
+    expect(chunks).toEqual(['only here']);
+  });
+
+  it('Claude: shows a message without partial events after a streamed one', async () => {
+    const { chunks } = await runClaudeStream([
+      messageStart('m1'), blockStart('text'), textDelta('Let me check.'), assistantText('m1', 'Let me check.'),
+      assistantText('m2', 'All good.'),
+      resultLine('All good.'),
+    ]);
+    expect(chunks.join('')).toBe('Let me check.\n\nAll good.');
+  });
+
+  it('Claude: separates text blocks and hides thinking, tool input and subagent text', async () => {
+    const { chunks } = await runClaudeStream([
+      messageStart('m1'),
+      blockStart('thinking'),
+      streamEvent({ type: 'content_block_delta', delta: { type: 'thinking_delta', thinking: 'secret thought' } }),
+      blockStart('text'), textDelta('First '), textDelta('block.'),
+      blockStart('tool_use'),
+      streamEvent({ type: 'content_block_delta', delta: { type: 'input_json_delta', partial_json: '{"path":' } }),
+      { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', content: 'file text' }] } },
+      textDelta('subagent text', 'tool-1'),
+      assistantText('s1', 'subagent text', { parent_tool_use_id: 'tool-1' }),
+      messageStart('m2'), blockStart('text'), textDelta('Second block.'),
+      assistantText('m2', 'Second block.'),
+      resultLine('Second block.'),
+    ]);
+    expect(chunks.join('')).toBe('First block.\n\nSecond block.');
+  });
+
+  it.each([0, 1])('Claude: reports a failed result as an error when the exit code is %i', async (exitCode) => {
+    const { chunks, error } = await runClaudeStream(
+      [
+        assistantText('m1', 'Please sign in', { error: 'authentication_failed' }),
+        resultLine('Please sign in', { is_error: true }),
+      ],
+      { exitCode },
+    );
+    expect(chunks).toEqual([]);
+    expect(error?.message).toBe('AI stream failed [claude]: Please sign in');
+  });
+
+  it('Claude: names the kind of failure when a failed result has no text', async () => {
+    const { error } = await runClaudeStream([
+      { type: 'result', subtype: 'error_during_execution', is_error: true },
+    ]);
+    expect(error?.message).toContain('error_during_execution');
+  });
+
+  it.each([
+    ['there is no output', ''],
+    ['the only line is not JSON', 'not json\n'],
+    ['the result is empty', [resultLine('')]],
+    ['a tool-only turn ends in an empty result', [
+      messageStart('m1'),
+      blockStart('tool_use'),
+      { type: 'assistant', message: { id: 'm1', role: 'assistant', content: [{ type: 'tool_use', id: 't1', name: 'Read', input: {} }] } },
+      { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', content: 'file text' }] } },
+      resultLine(''),
+    ]],
+  ])('Claude: reports that no answer came when %s', async (_case, events) => {
+    const { chunks, error } = await runClaudeStream(events);
+    expect(chunks).toEqual([]);
+    expect(error?.message).toBe('AI stream failed [claude]: Claude returned no answer. Try asking again.');
+  });
+
   it('throws on empty messages array', async () => {
     await expect(
       streamAiResponse([], 'system', { config: claudeConfig }, vi.fn()),
@@ -227,10 +362,7 @@ describe('streamAiResponse', () => {
   });
 
   it('Claude: calls onChunk with text from stream-json output', async () => {
-    const jsonLine = JSON.stringify({
-      type: 'content_block_delta',
-      delta: { type: 'text_delta', text: 'hello' },
-    });
+    const jsonLine = claudeLine(textDelta('hello'));
 
     execa.mockImplementation((_cmd, args) => {
       if (args[0] === '--version') return Promise.resolve({ exitCode: 0 });
@@ -353,10 +485,7 @@ describe('streamAiResponse', () => {
   });
 
   it('Claude: processes remaining buffer content without trailing newline', async () => {
-    const jsonLine = JSON.stringify({
-      type: 'content_block_delta',
-      delta: { type: 'text_delta', text: 'buffered' },
-    });
+    const jsonLine = claudeLine(textDelta('buffered'));
 
     execa.mockImplementation((_cmd, args) => {
       if (args[0] === '--version') return Promise.resolve({ exitCode: 0 });
@@ -374,10 +503,7 @@ describe('streamAiResponse', () => {
   });
 
   it('includes conversation history when multiple messages are passed', async () => {
-    const jsonLine = JSON.stringify({
-      type: 'content_block_delta',
-      delta: { type: 'text_delta', text: 'ok' },
-    });
+    const jsonLine = claudeLine(textDelta('ok'));
 
     let capturedArgs;
     execa.mockImplementation((_cmd, args) => {

@@ -330,8 +330,9 @@ function testsFor(candidate: FlowMapCandidate, data: FlowMapTestData, activeVers
   let lastRunAt: string | null = null;
   for (const row of data.results ?? []) {
     const sameDefinition =
-      (candidate.flowDefinitionId && row.FlowDefinitionId === candidate.flowDefinitionId) ||
-      str(row.FlowDefinition?.DeveloperName)?.toLowerCase() === name;
+      candidate.flowDefinitionId && row.FlowDefinitionId
+        ? row.FlowDefinitionId === candidate.flowDefinitionId
+        : str(row.FlowDefinition?.DeveloperName)?.toLowerCase() === name;
     if (!sameDefinition) continue;
     const test = str(row.FlowTest?.DeveloperName);
     const at = str(row.TestStartDateTime) ?? '';
