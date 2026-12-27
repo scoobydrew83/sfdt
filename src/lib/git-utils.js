@@ -1,3 +1,4 @@
+import fs from 'node:fs/promises';
 import path from 'node:path';
 import { execa } from 'execa';
 
@@ -171,15 +172,25 @@ export async function listLinksAtRef(ref, paths, cwd) {
 
 /**
  * The submodules of the whole repository at a ref, as absolute paths, also
- * those beside or above `cwd`.
+ * those beside or above `cwd`, and those inside a submodule that is checked out.
  * @returns {Promise<string[]|null>} null when git cannot list them
  */
 export async function listSubmodulesAtRef(ref, cwd) {
-  const toRoot = await execa('git', ['rev-parse', '--show-cdup'], { cwd, reject: false });
-  if (toRoot.exitCode !== 0) return null;
-  const root = path.resolve(cwd, (toRoot.stdout || '').trim());
+  const top = await execa('git', ['rev-parse', '--show-toplevel'], { cwd, reject: false });
+  if (top.exitCode !== 0) return null;
+  const root = (top.stdout || '').trim();
   const links = await listLinksAtRef(ref, ['.'], root);
-  return links && links.filter((link) => link.submodule).map((link) => path.join(root, link.path));
+  if (links === null) return null;
+  const submodules = [];
+  for (const link of links.filter(({ submodule }) => submodule)) {
+    const at = path.join(root, link.path);
+    submodules.push(at);
+    if (!(await fs.stat(path.join(at, '.git')).catch(() => null))) continue;
+    const inside = await listSubmodulesAtRef('HEAD', at);
+    if (inside === null) return null;
+    submodules.push(...inside);
+  }
+  return submodules;
 }
 
 /**

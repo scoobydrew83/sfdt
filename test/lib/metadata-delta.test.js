@@ -395,9 +395,9 @@ describe('a member is deleted only when no component of that name is left at the
 
     it('holds back every deletion, and does not hang, when folders link to each other', async () => {
       await start('pkg');
-      for (let i = 0; i < 9; i++) {
+      for (let i = 0; i < 12; i++) {
         await repo.write(`pkg/d${i}/.gitkeep`, '');
-        for (let j = 0; j < 9; j++) if (i !== j) await fs.symlink(`../d${j}`, path.join(repo.root, `pkg/d${i}/l${j}`));
+        for (let j = 0; j < 12; j++) if (i !== j) await fs.symlink(`../d${j}`, path.join(repo.root, `pkg/d${i}/l${j}`));
       }
       const base = repo.commit('base');
       await drop('Gone');
@@ -437,6 +437,99 @@ describe('a member is deleted only when no component of that name is left at the
       const result = await delta(base);
       expect(result.destructive).toEqual({});
       expect(result.notDeleted[0].reason).toContain(`"${submodule}"`);
+    });
+
+    const dropGoneAfterSubmodule = async (submodule) => {
+      const first = repo.commit('base');
+      repo.git('update-index', '--add', '--cacheinfo', `160000,${first},${submodule}`);
+      repo.git('commit', '-q', '-m', 'submodule');
+      const base = repo.git('rev-parse', 'HEAD');
+      repo.git('rm', '-q', `${SRC}/classes/Gone.cls`, `${SRC}/classes/Gone.cls-meta.xml`);
+      repo.git('commit', '-q', '-m', 'drop');
+      return base;
+    };
+
+    it('holds back every deletion when only a dotfile is in the submodule behind a link', async () => {
+      await start('pkg');
+      await repo.write('.gitignore', '.DS_Store\n');
+      await repo.write('pkg/classes/.gitkeep', '');
+      await fs.symlink('../vendor/sub', path.join(repo.root, 'pkg/shared'));
+      const base = await dropGoneAfterSubmodule('vendor/sub');
+      await repo.write('vendor/sub/.DS_Store', '');
+      const result = await delta(base);
+      expect(result.destructive).toEqual({});
+      expect(result.notDeleted[0].reason).toContain('"vendor/sub"');
+    });
+
+    it.each(['vendor/outer', 'pkg/outer'])('holds back every deletion when a submodule inside the submodule %s is not checked out', async (outer) => {
+      await start('pkg');
+      await repo.write('pkg/classes/.gitkeep', '');
+      if (outer.startsWith('vendor')) await fs.symlink('../vendor/outer', path.join(repo.root, 'pkg/shared'));
+      const base = await dropGoneAfterSubmodule(outer);
+      const at = path.join(repo.root, outer);
+      await repo.write(`${outer}/classes/Other.cls`, 'x');
+      repo.git('init', '-q', at);
+      repo.git('-C', at, 'add', '-A');
+      repo.git('-C', at, 'update-index', '--add', '--cacheinfo', `160000,${base},inner`);
+      repo.git('-C', at, '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-q', '-m', 'inner');
+      await fs.ensureDir(path.join(at, 'inner'));
+      const result = await delta(base);
+      expect(result.destructive).toEqual({});
+      expect(result.notDeleted[0].reason).toContain(`"${outer}/inner"`);
+    });
+
+    it('holds back every deletion when only the head ref has the submodule in a linked folder', async () => {
+      await start('pkg');
+      await repo.write('pkg/classes/.gitkeep', '');
+      await repo.write('vendor/readme.txt', 'x');
+      await fs.symlink('../vendor', path.join(repo.root, 'pkg/shared'));
+      repo.commit('start');
+      repo.git('checkout', '-q', '-b', 'feature');
+      const base = await dropGoneAfterSubmodule('vendor/sub');
+      repo.git('checkout', '-q', 'main');
+      await fs.remove(path.join(repo.root, 'vendor/sub'));
+      const result = await delta(base, 'feature');
+      expect(result.destructive).toEqual({});
+      expect(result.notDeleted[0].reason).toContain('"vendor/sub"');
+    });
+
+    it('still deletes beside a submodule that no package directory reaches', async () => {
+      await start('pkg');
+      await repo.write('pkg/classes/.gitkeep', '');
+      const base = await dropGoneAfterSubmodule('vendor/sub');
+      expect((await delta(base)).destructive).toEqual({ ApexClass: ['Gone'] });
+    });
+
+    it('still deletes when 60 folders link to one shared folder of 200 folders', async () => {
+      await start('pkg');
+      await repo.write('.gitignore', 'shared/\n');
+      for (let i = 0; i < 200; i++) await repo.write(`shared/lwc/c${i}/c${i}.js`, 'x');
+      for (let i = 0; i < 60; i++) {
+        await repo.write(`pkg/d${i}/.gitkeep`, '');
+        await fs.symlink('../../shared', path.join(repo.root, `pkg/d${i}/shared`));
+      }
+      const base = repo.commit('base');
+      await drop('Gone');
+      repo.commit('drop');
+      expect((await delta(base)).destructive).toEqual({ ApexClass: ['Gone'] });
+    });
+
+    it('still deletes when the project is reached through a symlink to a folder of the repository', async () => {
+      await repo.write('app/sfdx-project.json', JSON.stringify({ packageDirectories: [{ path: 'force-app', default: true }] }));
+      await writeApexClass(repo, `app/${SRC}`, 'Gone');
+      await writeApexClass(repo, `app/${SRC}`, 'Stay');
+      const base = repo.commit('base');
+      await repo.remove(`app/${SRC}/classes/Gone.cls`);
+      await repo.remove(`app/${SRC}/classes/Gone.cls-meta.xml`);
+      repo.commit('drop');
+      const link = `${repo.root}-link`;
+      await fs.symlink(path.join(repo.root, 'app'), link);
+      try {
+        const result = await computeMetadataDelta({ baseRef: base, paths: ['force-app/'], cwd: link });
+        expect(result.destructive).toEqual({ ApexClass: ['Gone'] });
+      } finally {
+        await fs.remove(link);
+      }
     });
 
     it('holds back every deletion behind a link to a folder that holds a dangling link', async () => {

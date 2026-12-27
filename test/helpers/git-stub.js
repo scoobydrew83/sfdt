@@ -36,7 +36,7 @@ export function refFilesOfDiff(diffOutput) {
 export function gitAnswersFromStubbedDiff(execaMock) {
   return async (command, args = []) => {
     const notStubbed = { exitCode: 1, stdout: '', stderr: 'not stubbed' };
-    if (command === 'git' && args[1] === '--show-cdup') return { exitCode: 0, stdout: '', stderr: '' };
+    if (command === 'git' && args[1] === '--show-toplevel') return { exitCode: 0, stdout: '', stderr: '' };
     if (command !== 'git' || args[0] !== 'ls-tree') return notStubbed;
     const { calls, results } = execaMock.mock;
     let index = -1;

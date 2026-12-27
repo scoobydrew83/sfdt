@@ -102,7 +102,7 @@ export function isUnderFolders(folders, filePath) {
 }
 
 const MAX_FILES_ON_DISK = 500_000;
-const MAX_REPEAT_VISITS = 10_000;
+const MAX_REPEAT_VISITS = 1_000_000;
 
 /** Names no deploy reads: dotfiles and `node_modules`. */
 export const isNeverSource = (name) => name.startsWith('.') || name === 'node_modules';
@@ -114,10 +114,11 @@ export const isNeverSource = (name) => name.startsWith('.') || name === 'node_mo
  * `problems` has one sentence part for each folder that could not be read in
  * full. Reading folders again through other links is limited in total, or
  * folders that link to each other would take forever. `dangling` are the
- * symlinks that lead nowhere, `empty` the real paths of the empty folders.
+ * symlinks that lead nowhere, `visited` the real paths of the folders read, and
+ * `empty` those of them that hold nothing a deploy reads.
  *
  * @param {string[]} folders - Relative to `cwd`; a missing one holds nothing
- * @returns {Promise<{ files: Set<string>, problems: string[], dangling: string[], empty: Set<string> }>}
+ * @returns {Promise<{ files: Set<string>, problems: string[], dangling: string[], empty: Set<string>, visited: Set<string> }>}
  */
 export async function listFilesOnDisk(folders, cwd) {
   const files = new Set();
@@ -129,7 +130,6 @@ export async function listFilesOnDisk(folders, cwd) {
 
   const list = async (real) => {
     const entries = await fs.readdir(real, { withFileTypes: true });
-    if (entries.length === 0) empty.add(real);
     const listing = [];
     for (const entry of entries) {
       if (isNeverSource(entry.name)) continue;
@@ -142,6 +142,7 @@ export async function listFilesOnDisk(folders, cwd) {
       const stat = target && (await fs.stat(target).catch(() => null));
       listing.push({ name: entry.name, folder: stat?.isDirectory() ? target : null, dangling: !stat });
     }
+    if (listing.length === 0) empty.add(real);
     return listing;
   };
 
@@ -156,7 +157,8 @@ export async function listFilesOnDisk(folders, cwd) {
       problems.add(`the links under ${folders.join(', ')} lead to the same folders too many times`);
       return;
     }
-    if (!listings.has(real)) listings.set(real, await list(real).catch(() => null));
+    const isFirst = !listings.has(real);
+    if (isFirst) listings.set(real, await list(real).catch(() => null));
     const listing = listings.get(real);
     if (listing === null) {
       problems.add(`the folder "${rel}" cannot be read`);
@@ -165,7 +167,9 @@ export async function listFilesOnDisk(folders, cwd) {
     for (const entry of listing) {
       const child = rel === '.' ? entry.name : `${rel}/${entry.name}`;
       if (entry.folder) await visit(child, entry.folder, [...parents, real]);
-      else if (entry.dangling) dangling.push(child);
+      else if (entry.dangling) {
+        if (isFirst) dangling.push(child);
+      }
       else files.add(child);
     }
   };
@@ -177,5 +181,5 @@ export async function listFilesOnDisk(folders, cwd) {
       if (err.code !== 'ENOENT') problems.add(`the folder "${folder}" cannot be read`);
     }
   }
-  return { files, problems: [...problems], dangling, empty };
+  return { files, problems: [...problems], dangling, empty, visited: new Set(listings.keys()) };
 }
