@@ -1,8 +1,9 @@
 import path from 'path';
-import { diffNameStatus, listFilesAtRef, listUntrackedFiles, showFileAtRef, isSafeGitRef, resolveCommitId } from './git-utils.js';
+import fs from 'node:fs/promises';
+import { diffNameStatus, listFilesAtRef, listLinksAtRef, showFileAtRef, isSafeGitRef, resolveCommitId } from './git-utils.js';
 import { parseDiffToMetadata, parseNameStatus, countMembers } from './metadata-mapper.js';
 import { createForceIgnore, holdsInFileMembers, readInFileMembers } from './metadata-registry.js';
-import { isUnderFolders } from './source-dirs.js';
+import { isUnderFolders, listFilesOnDisk } from './source-dirs.js';
 
 /**
  * The metadata delta between two git refs: one function for every surface that
@@ -23,9 +24,10 @@ import { isUnderFolders } from './source-dirs.js';
  *   (`../shared`), whether `protect` names it or `sfdx-project.json` at the
  *   head ref does. Such a directory is not compared, and a component it holds
  *   is not deleted. When git cannot list one, or lists no file in it, no
- *   deletion is decided: every removed member comes back in `notDeleted`. The
- *   same holds for a directory inside the project that git lists no file in
- *   while it may hold some (mayHoldUnlistedFiles).
+ *   deletion is decided: every removed member comes back in `notDeleted`.
+ * - the files on disk in those directories that git does not list at the head
+ *   ref: ignored, not committed, or behind a symlink or submodule. A component
+ *   they hold is not deleted (findFilesGitDoesNotList).
  *
  * Every path is relative to `cwd`, the project root, which may be a
  * subdirectory of the repository.
@@ -108,22 +110,33 @@ export async function metadataDeltaFromDiff(
     if (outsideFiles[i] === null) unlisted.push(`git cannot list ${name}`);
     else if (outsideFiles[i].length === 0) unlisted.push(`git lists no file in ${name}`);
   });
-  if (removes) {
-    for (const dir of new Set(holding)) {
-      if (listed.some((file) => isUnderFolders([dir], file))) continue;
-      if (await mayHoldUnlistedFiles(dir, { head, cwd })) {
-        unlisted.push(`git lists no file in the package directory "${dir.replace(/\/+$/, '')}" at ${headName}`);
-      }
-    }
-  }
   const headFiles = [...new Set([...listed, ...outsideFiles.flatMap((files) => files ?? [])])];
 
   const inFileChanges = await collectInFileChanges(entries, { baseRef, head, cwd });
-  const headMembers = await collectHeadInFileMembers(inFileChanges, { headFiles, head, cwd });
+  let diskFiles = [];
+  if (removes || [...inFileChanges.values()].some((change) => change.removed.length > 0)) {
+    const reachable = outside.filter((_, i) => outsideFiles[i]?.length > 0);
+    const found = await findFilesGitDoesNotList([...holding, ...reachable], { headFiles, head, headName, reachable, cwd });
+    diskFiles = found.files;
+    unlisted.push(...found.unlisted);
+  }
+  const headMembers = [
+    ...(await collectHeadInFileMembers(inFileChanges, {
+      files: headFiles,
+      read: (file) => showFileAtRef(head, file, cwd),
+      where: `at ${head}`,
+    })),
+    ...(await collectHeadInFileMembers(inFileChanges, {
+      files: diskFiles,
+      read: (file) => fs.readFile(path.join(cwd, file), 'utf8').catch(() => null),
+      where: 'on disk',
+    })),
+  ];
 
   const result = parseDiffToMetadata(diffOutput, {
     projectRoot: cwd,
     headFiles,
+    diskFiles,
     baseFiles: baseFiles ?? undefined,
     inFileChanges,
     headMembers,
@@ -139,20 +152,40 @@ export async function metadataDeltaFromDiff(
 }
 
 /**
- * Whether a package directory with no file at the head ref may still hold source:
- * it is, or is below, a symlink or submodule (git lists those as one entry), git
- * has it under another letter case, or it holds files git does not track.
+ * The files on disk that may hold a removed component while git does not list
+ * them at the head ref. A file the checked-out commit tracks and the head ref
+ * does not is left out: the change deletes it.
+ *
+ * `unlisted` names what the disk cannot answer for: a symlink or submodule with
+ * nothing readable behind it, and a package directory that git has only under
+ * another letter case and that is not on disk.
  */
-async function mayHoldUnlistedFiles(dir, { head, cwd }) {
-  const folder = dir.replace(/\/+$/, '').toLowerCase();
-  const files = await listFilesAtRef(head, ['.'], cwd);
-  if (files === null) return true;
-  const elsewhere = files
-    .map((file) => file.toLowerCase())
-    .some((file) => isUnderFolders([folder], file) || isUnderFolders([file], `${folder}/`));
-  if (elsewhere) return true;
-  const untracked = await listUntrackedFiles(dir, cwd);
-  return untracked === null || untracked.some((file) => !path.basename(file).startsWith('.'));
+async function findFilesGitDoesNotList(dirs, { headFiles, head, headName, reachable, cwd }) {
+  const everywhere = ['.', ...reachable];
+  const [onDisk, atHead, links, checkedOut] = await Promise.all([
+    listFilesOnDisk(dirs, cwd),
+    listFilesAtRef(head, everywhere, cwd),
+    listLinksAtRef(head, everywhere, cwd),
+    listFilesAtRef('HEAD', everywhere, cwd),
+  ]);
+  const tracked = new Set([...headFiles, ...(checkedOut ?? [])]);
+  const diskFiles = [...onDisk.files];
+  const files = diskFiles.filter((file) => !tracked.has(file));
+
+  const unlisted = onDisk.unreadable.map((dir) => `the folder "${dir}" cannot be read`);
+  for (const link of links) {
+    const holds = isUnderFolders(dirs, link) || dirs.some((dir) => isUnderFolders([link], `${dir.replace(/\/+$/, '')}/`));
+    if (holds && !diskFiles.some((file) => file === link || isUnderFolders([link], file))) {
+      unlisted.push(`git lists no file behind the link or submodule "${link}" at ${headName}`);
+    }
+  }
+  for (const dir of new Set(dirs)) {
+    if ([...headFiles, ...diskFiles].some((file) => isUnderFolders([dir], file))) continue;
+    if ((atHead ?? []).some((file) => isUnderFolders([dir.toLowerCase()], file.toLowerCase()))) {
+      unlisted.push(`git lists the package directory "${dir.replace(/\/+$/, '')}" at ${headName} only under another letter case`);
+    }
+  }
+  return { files, unlisted };
 }
 
 function topFolder(prefix) {
@@ -263,20 +296,20 @@ async function collectInFileChanges(entries, { baseRef, head, cwd }) {
 
 /**
  * When a member was removed from a file: the members every such file holds at
- * the head ref. A label taken out of one CustomLabels file and still in
+ * the head ref, or on disk. A label taken out of one CustomLabels file and still in
  * another is not deleted. A file that cannot be read fails: its members are
  * not known, so nothing may be deleted on the strength of it.
  */
-async function collectHeadInFileMembers(inFileChanges, { headFiles, head, cwd }) {
+async function collectHeadInFileMembers(inFileChanges, { files, read, where }) {
   const members = [];
   if (![...inFileChanges.values()].some((change) => change.removed.length > 0)) return members;
-  for (const filePath of headFiles) {
+  for (const filePath of files) {
     if (!holdsInFileMembers(filePath)) continue;
-    const text = await showFileAtRef(head, filePath, cwd);
+    const text = await read(filePath);
     const held = text === null ? null : readInFileMembers(filePath, text);
     if (!held) {
       throw new Error(
-        `The members ${filePath} holds at ${head} cannot be read. ` +
+        `The members ${filePath} holds ${where} cannot be read. ` +
           'Nothing was written: a member removed elsewhere may still be in this file.',
       );
     }

@@ -1,4 +1,5 @@
 import path from 'path';
+import fs from 'node:fs/promises';
 
 /**
  * Build repeated `--source-dir <path>` argument pairs for `sf project
@@ -98,4 +99,43 @@ export function isUnderFolders(folders, filePath) {
     const dir = folder.replace(/\/+$/, '');
     return dir === '.' || filePath.startsWith(`${dir}/`);
   });
+}
+
+const MAX_FILES_ON_DISK = 500_000;
+
+/**
+ * Every file on disk under the folders, through symlinks too, as paths relative
+ * to `cwd`. Dotfiles and `node_modules` are left out, as no deploy reads them.
+ *
+ * @param {string[]} folders - Relative to `cwd`; a missing one holds nothing
+ * @returns {Promise<{ files: Set<string>, unreadable: string[] }>}
+ */
+export async function listFilesOnDisk(folders, cwd) {
+  const files = new Set();
+  const unreadable = [];
+  const visit = async (rel, parents) => {
+    const abs = path.join(cwd, rel);
+    let real;
+    let entries;
+    try {
+      real = await fs.realpath(abs);
+      if (parents.includes(real)) return;
+      entries = await fs.readdir(real, { withFileTypes: true });
+    } catch (err) {
+      if (err.code !== 'ENOENT') unreadable.push(rel);
+      return;
+    }
+    for (const entry of entries) {
+      if (entry.name.startsWith('.') || entry.name === 'node_modules') continue;
+      const child = rel === '.' ? entry.name : `${rel}/${entry.name}`;
+      const isDirectory = entry.isSymbolicLink()
+        ? await fs.stat(path.join(cwd, child)).then((stat) => stat.isDirectory(), () => null)
+        : entry.isDirectory();
+      if (isDirectory) await visit(child, [...parents, real]);
+      else if (isDirectory === false) files.add(child);
+      if (files.size > MAX_FILES_ON_DISK) throw new Error(`More than ${MAX_FILES_ON_DISK} files under ${folders.join(', ')}`);
+    }
+  };
+  for (const folder of new Set(folders.map((dir) => dir.replace(/\/+$/, '')))) await visit(folder, []);
+  return { files, unreadable };
 }

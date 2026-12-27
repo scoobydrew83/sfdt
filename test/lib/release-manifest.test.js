@@ -498,6 +498,19 @@ describe('generateReleaseManifest', () => {
       await fs.remove(outside);
     }
   });
+
+  it.each(['rl-1.1.0-package.xml', 'rl-1.1.0-destructiveChanges.xml', 'rl-1.1.0-README.md'])('does not write %s through a link', async (name) => {
+    const repo = await project();
+    const target = `${repo.root}-outside`;
+    await repo.write('manifest/release/.gitkeep', '');
+    await fs.symlink(target, path.join(repo.root, 'manifest/release', name));
+    await repo.remove(`${SRC}/classes/Alpha.cls`);
+    await repo.remove(`${SRC}/classes/Alpha.cls-meta.xml`);
+    await writeApexClass(repo, SRC, 'Beta');
+    repo.commit('work');
+    await expect(generateReleaseManifest(config(repo), { version: '1.1.0' })).rejects.toThrow('symlinks are not allowed');
+    expect(await fs.pathExists(target)).toBe(false);
+  });
 });
 
 describe('resolveReleaseLayout', () => {

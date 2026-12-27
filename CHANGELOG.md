@@ -29,7 +29,8 @@ deploy. Details are under Security and Fixed.
 - **`sfdt changelog` and `sfdt release` no longer write through a symlink.** A cloned repository could
   commit `CHANGELOG.md`, `CHANGELOG.md.backup` or a release notes file as a link to a file such as
   `~/.zshrc`, and sfdt wrote changelog text or AI text into it. A linked changelog is now refused, also when
-  it points inside the project; `sfdt release` warns and leaves it as it is.
+  it points inside the project; `sfdt release` warns and leaves it as it is. The manifests and the README of
+  `sfdt release`, and what the dashboard saves (release notes, changelog, manifests), are refused the same way.
 - **`sfdt explain` no longer reads a log through a symlink**, which could send a private file to your AI
   provider. If your `logs` folder is a link to a place outside the project, pipe the log in with
   `--from-stdin`.
@@ -38,10 +39,12 @@ deploy. Details are under Security and Fixed.
 
 ### Fixed
 
-- **A component is no longer deleted when git cannot see the package directory that holds it.** A class
-  moved to a package directory that is a symlink, a submodule, ignored by git or written in another letter
-  case was listed for deletion by `sfdt manifest`, `sfdt deploy --smart` and `sfdt release`. Now nothing is
-  deleted in that run, and each component is reported with the reason.
+- **A component that is still on disk is no longer deleted because git does not list it.** A class moved to
+  a place that git ignores, that is not committed yet, or that is behind a symlink or submodule was listed
+  for deletion by `sfdt manifest`, `sfdt deploy --smart` and `sfdt release`. Now sfdt also looks for it on
+  disk in every package directory, holds back that component only, and names where it is. A symlink or
+  submodule with no file behind it, such as a submodule that is not checked out, holds back every deletion
+  of that run.
 - **A change in a package directory other than the default one is no longer left out** (#153). In a
   project with more than one package directory, `sfdt manifest`, `sfdt deploy --smart`,
   `sfdt pr-description`, the component list of `sfdt review` and the dashboard's "Build manifest from git

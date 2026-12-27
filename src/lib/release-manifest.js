@@ -14,7 +14,7 @@ import { formatNotDeleted, notDeletedReport } from './deletion-safeguard.js';
 import { buildSourceInventory } from './source-inventory.js';
 import { renderPackageXml, countMembers, unmappedFilesError } from './metadata-mapper.js';
 import { defaultApiVersion } from './api-version-default.js';
-import { containmentRoots, isContainmentRefusal, readFileContained, writeFileContained } from './safe-path.js';
+import { containmentRoots, ensureDirContained, isContainmentRefusal, readFileContained, writeFileContained } from './safe-path.js';
 
 /**
  * The release manifest engine behind `sfdt release`: version, guards, baseline,
@@ -563,24 +563,26 @@ export async function generateReleaseManifest(config, options = {}) {
   const destructiveChangesPath = `${outputDir}/rl-${version}${suffix}-destructiveChanges.xml`;
   const readmePath = `${outputDir}/rl-${version}-README.md`;
 
-  await fs.ensureDir(path.resolve(cwd, outputDir));
+  const manifestRoots = containmentRoots(cwd, path.resolve(cwd, outputDir));
+  const write = (file, text) => writeFileContained(manifestRoots, path.resolve(cwd, file), text, { label: 'manifest' });
+  await ensureDirContained(manifestRoots, path.resolve(cwd, outputDir), { label: 'manifest' });
   const files = { packageXml: null, destructiveChanges: null, readme: readmePath };
   if (additiveCount > 0) {
-    await fs.writeFile(path.resolve(cwd, packageXmlPath), renderPackageXml(changes.additive, apiVersion));
+    await write(packageXmlPath, renderPackageXml(changes.additive, apiVersion));
     files.packageXml = packageXmlPath;
     log.success(`Generated: ${packageXmlPath}`);
   } else {
     log.warning('No additive components - skipping package.xml');
   }
   if (destructiveCount > 0) {
-    await fs.writeFile(path.resolve(cwd, destructiveChangesPath), renderPackageXml(changes.destructive, apiVersion));
+    await write(destructiveChangesPath, renderPackageXml(changes.destructive, apiVersion));
     files.destructiveChanges = destructiveChangesPath;
     log.success(`Generated: ${destructiveChangesPath}`);
   } else {
     log.success('No destructive components');
   }
-  await fs.writeFile(
-    path.resolve(cwd, readmePath),
+  await write(
+    readmePath,
     renderReleaseReadme({
       version,
       date,
