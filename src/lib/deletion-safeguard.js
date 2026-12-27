@@ -123,9 +123,15 @@ export function decideDeletions(
   // GUARD(test: test/lib/deletion-safeguard.test.js::U011: files in a bundle folder the change emptied hold back every candidate but): a bundle left without deployable files must hold back other candidates
   const emptied = new Map();
   const notDeployed = (filePath) => isUnitTestPath(filePath) || forceIgnore.denies(filePath);
-  const stillDeploys = (folder) => headFiles.some((f) => f.startsWith(`${folder}/`) && !notDeployed(f));
+  const present = new Set(headFiles);
+  // GUARD(test: test/lib/metadata-delta.test.js::holds back a %s taken out of git and still on disk): a bundle whose own files are still on disk is no leftover
+  const keepsItsFiles = (folder) => {
+    const removed = candidates.map((c) => c.file).filter((file) => file?.startsWith(`${folder}/`));
+    const metadata = removed.filter((file) => file.endsWith('-meta.xml'));
+    return (metadata.length ? metadata : removed).some((file) => present.has(file) && !notDeployed(file));
+  };
   for (const c of candidates) {
-    if (!c.bundleFolder || !c.file?.startsWith(`${c.bundleFolder}/`) || stillDeploys(c.bundleFolder)) continue;
+    if (!c.bundleFolder || !c.file?.startsWith(`${c.bundleFolder}/`) || keepsItsFiles(c.bundleFolder)) continue;
     const key = memberKey(c.type, c.member);
     if (!emptied.has(key)) emptied.set(key, new Set());
     emptied.get(key).add(c.bundleFolder);

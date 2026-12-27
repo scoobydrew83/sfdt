@@ -404,8 +404,67 @@ describe('a member is deleted only when no component of that name is left at the
       repo.commit('drop');
       const result = await delta(base);
       expect(result.destructive).toEqual({});
-      expect(result.notDeleted[0].reason).toContain('links lead to the folder');
-    }, 15_000);
+      expect(result.notDeleted[0].reason).toContain('lead to the same folders too many times');
+    }, 30_000);
+
+    it('still deletes when 120 folders link to one shared folder', async () => {
+      await start('pkg');
+      await writeApexClass(repo, 'shared', 'Common');
+      for (let i = 0; i < 120; i++) {
+        await repo.write(`pkg/d${i}/.gitkeep`, '');
+        await fs.symlink('../../shared', path.join(repo.root, `pkg/d${i}/shared`));
+      }
+      const base = repo.commit('base');
+      await drop('Gone');
+      repo.commit('drop');
+      expect((await delta(base)).destructive).toEqual({ ApexClass: ['Gone'] });
+    });
+
+    it.each([
+      ['a link to a submodule that is not checked out', '../vendor/sub', 'vendor/sub'],
+      ['a link to a folder that holds such a submodule', '../vendor', 'vendor/sub'],
+    ])('holds back every deletion behind %s', async (_, target, submodule) => {
+      await start('pkg');
+      await repo.write('pkg/classes/.gitkeep', '');
+      await fs.symlink(target, path.join(repo.root, 'pkg/shared'));
+      const first = repo.commit('base');
+      repo.git('update-index', '--add', '--cacheinfo', `160000,${first},${submodule}`);
+      await fs.ensureDir(path.join(repo.root, submodule));
+      repo.git('commit', '-q', '-m', 'submodule');
+      const base = repo.git('rev-parse', 'HEAD');
+      repo.git('rm', '-q', `${SRC}/classes/Gone.cls`, `${SRC}/classes/Gone.cls-meta.xml`);
+      repo.git('commit', '-q', '-m', 'drop');
+      const result = await delta(base);
+      expect(result.destructive).toEqual({});
+      expect(result.notDeleted[0].reason).toContain(`"${submodule}"`);
+    });
+
+    it('holds back every deletion behind a link to a folder that holds a dangling link', async () => {
+      await start('pkg');
+      await repo.write('pkg/classes/.gitkeep', '');
+      await repo.write('common/classes/.gitkeep', '');
+      await fs.symlink('../common', path.join(repo.root, 'pkg/shared'));
+      await fs.symlink('../missing', path.join(repo.root, 'common/main'));
+      const base = repo.commit('base');
+      await drop('Gone');
+      repo.commit('drop');
+      const result = await delta(base);
+      expect(result.destructive).toEqual({});
+      expect(result.notDeleted[0].reason).toContain('"pkg/shared/main"');
+    });
+
+    it('still deletes an LWC that leaves only files git ignored, such as its compiled code', async () => {
+      await repo.write('.gitignore', '*.js\n');
+      await repo.write(`${SRC}/lwc/card/card.ts`, 'x\n');
+      await repo.write(`${SRC}/lwc/card/card.html`, '<template></template>\n');
+      await repo.write(`${SRC}/lwc/card/card.js-meta.xml`, '<LightningComponentBundle/>');
+      await repo.write(`${SRC}/lwc/card/card.js`, 'x\n');
+      const base = repo.commit('base');
+      repo.git('rm', '-r', '-q', `${SRC}/lwc/card`);
+      repo.git('commit', '-q', '-m', 'drop');
+      expect(await fs.pathExists(path.join(repo.root, SRC, 'lwc/card/card.js'))).toBe(true);
+      expect((await delta(base)).destructive).toEqual({ LightningComponentBundle: ['card'] });
+    });
 
     it('survives a symlink that leads back to its own folder', async () => {
       await start('pkg');

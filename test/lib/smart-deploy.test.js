@@ -6,6 +6,7 @@ vi.mock('../../src/lib/git-utils.js', () => ({
   diffNameStatus: vi.fn(),
   listFilesAtRef: vi.fn(),
   listLinksAtRef: vi.fn(async () => []),
+  listSubmodulesAtRef: vi.fn(async () => []),
   showFileAtRef: vi.fn(async () => null),
 }));
 

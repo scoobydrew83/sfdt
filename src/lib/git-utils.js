@@ -1,3 +1,4 @@
+import path from 'node:path';
 import { execa } from 'execa';
 
 // GUARD(test: test/lib/git-utils.test.js::rejects refs containing ".."): a leading dash is a git option, and .. a range
@@ -166,6 +167,19 @@ export async function listLinksAtRef(ref, paths, cwd) {
     .split('\0')
     .filter((entry) => /^(120000|160000) /.test(entry))
     .map((entry) => ({ path: entry.slice(entry.indexOf('\t') + 1), submodule: entry.startsWith('160000') }));
+}
+
+/**
+ * The submodules of the whole repository at a ref, as absolute paths, also
+ * those beside or above `cwd`.
+ * @returns {Promise<string[]|null>} null when git cannot list them
+ */
+export async function listSubmodulesAtRef(ref, cwd) {
+  const toRoot = await execa('git', ['rev-parse', '--show-cdup'], { cwd, reject: false });
+  if (toRoot.exitCode !== 0) return null;
+  const root = path.resolve(cwd, (toRoot.stdout || '').trim());
+  const links = await listLinksAtRef(ref, ['.'], root);
+  return links && links.filter((link) => link.submodule).map((link) => path.join(root, link.path));
 }
 
 /**

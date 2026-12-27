@@ -1,6 +1,6 @@
 import path from 'path';
 import fs from 'node:fs/promises';
-import { diffNameStatus, listFilesAtRef, listLinksAtRef, showFileAtRef, isSafeGitRef, resolveCommitId } from './git-utils.js';
+import { diffNameStatus, listFilesAtRef, listLinksAtRef, listSubmodulesAtRef, showFileAtRef, isSafeGitRef, resolveCommitId } from './git-utils.js';
 import { parseDiffToMetadata, parseNameStatus, countMembers } from './metadata-mapper.js';
 import { createForceIgnore, holdsInFileMembers, readInFileMembers } from './metadata-registry.js';
 import { isNeverSource, isUnderFolders, listFilesOnDisk } from './source-dirs.js';
@@ -166,18 +166,19 @@ export async function metadataDeltaFromDiff(
  */
 async function findFilesGitDoesNotList(dirs, { headFiles, head, headName, reachable, cwd }) {
   const everywhere = ['.', ...reachable];
-  const [onDisk, atHead, links, checkedOut] = await Promise.all([
+  const [onDisk, atHead, links, checkedOut, submodules] = await Promise.all([
     listFilesOnDisk(dirs, cwd),
     listFilesAtRef(head, everywhere, cwd),
     listLinksAtRef(head, everywhere, cwd),
     listFilesAtRef('HEAD', everywhere, cwd),
+    listSubmodulesAtRef(head, cwd),
   ]);
   const tracked = new Set([...headFiles, ...(checkedOut ?? [])]);
   const diskFiles = [...onDisk.files];
   const files = diskFiles.filter((file) => !tracked.has(file));
 
   const unlisted = [...onDisk.problems];
-  if (links === null || atHead === null) unlisted.push(`git cannot list the links and submodules at ${headName}`);
+  if (links === null || atHead === null || submodules === null) unlisted.push(`git cannot list the links and submodules at ${headName}`);
   const mayHoldSource = (link) =>
     dirs.some((dir) => {
       const folder = dir.replace(/\/+$/, '');
@@ -186,15 +187,20 @@ async function findFilesGitDoesNotList(dirs, { headFiles, head, headName, reacha
       const below = folder === '.' ? link : link.slice(folder.length + 1);
       return !below.split('/').some(isNeverSource);
     });
+  const unanswered = new Set(onDisk.dangling);
   for (const { path: link, submodule } of links ?? []) {
     if (!mayHoldSource(link)) continue;
     const answered = submodule
       ? diskFiles.some((file) => isUnderFolders([link], file))
       : await fs.stat(path.join(cwd, link)).then(() => true, () => false);
-    if (!answered) {
-      unlisted.push(`git lists no file behind the link or submodule "${link}" at ${headName}`);
-    }
+    if (!answered) unanswered.add(link);
   }
+  for (const submodule of submodules ?? []) {
+    const real = await fs.realpath(submodule).catch(() => null);
+    const rel = path.relative(cwd, submodule).split(path.sep).join('/');
+    if (real && onDisk.empty.has(real)) unanswered.add(rel);
+  }
+  for (const link of unanswered) unlisted.push(`git lists no file behind the link or submodule "${link}" at ${headName}`);
   for (const dir of new Set(dirs)) {
     if ([...headFiles, ...diskFiles].some((file) => isUnderFolders([dir], file))) continue;
     if ((atHead ?? []).some((file) => isUnderFolders([dir.toLowerCase()], file.toLowerCase()))) {
