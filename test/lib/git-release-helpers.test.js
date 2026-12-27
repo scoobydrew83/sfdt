@@ -34,6 +34,10 @@ describe('the git helpers of a release, on a real repository', () => {
     await repo.remove(`${CLASSES}/Alpha.cls`);
     await repo.remove(`${CLASSES}/Alpha.cls-meta.xml`);
     repo.commit('third');
+    repo.git('checkout', '-q', 'main');
+    await writeApexClass(repo, 'force-app/main/default', 'Hotfix');
+    repo.commit('later on main');
+    repo.git('checkout', '-q', 'feature/billing');
   });
 
   afterAll(async () => {

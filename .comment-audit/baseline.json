@@ -2,7 +2,7 @@
  "paths": [
   "."
  ],
- "total": 719,
+ "total": 707,
  "files": {
   "extension/entrypoints/content.ts": 1,
   "extension/features/ai-assistant.ts": 1,

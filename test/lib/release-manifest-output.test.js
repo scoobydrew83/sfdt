@@ -328,7 +328,7 @@ describe('the files a release writes', () => {
     });
   });
 
-  it('V06: the manifest names the API version of the project, and the registry version when the project has none', async () => {
+  it('U054: V06: the manifest names the API version of the project, and the registry version when the project has none', async () => {
     const { repo } = await project(taggedWithWork);
     await generate(repo, { version: '1.1.0' }, { sourceApiVersion: '60.0' });
     await generate(repo, { version: '1.2.0' }, { sourceApiVersion: undefined });

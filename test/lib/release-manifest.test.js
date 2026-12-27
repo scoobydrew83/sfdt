@@ -51,7 +51,7 @@ const read = (repo, rel) => fs.readFile(path.join(repo.root, rel), 'utf-8');
 const exists = (repo, rel) => fs.pathExists(path.join(repo.root, rel));
 
 describe('generateReleaseManifest', () => {
-  it('U051: names types the bash suffix table never knew, a rename and the individual labels that changed', async () => {
+  it('U051: names types that a suffix table would miss, a rename and the individual labels that changed', async () => {
     const repo = await project();
     await repo.write(`${SRC}/labels/CustomLabels.labels-meta.xml`, customLabelsXml({ Greeting: 'Hello' }));
     await writeApexClass(repo, SRC, 'Legacy');
