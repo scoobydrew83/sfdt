@@ -1,34 +1,6 @@
 import path from 'path';
-import fs from 'fs-extra';
+import { readDeploySource } from './metadata-registry.js';
 
-/**
- * The members a manifest deploy takes along without naming them.
- *
- * `sf project deploy start --manifest` reads the project's source: with
- * CustomObject:Foo__c in the manifest it also deploys every child the project
- * holds for that object (fields, record types, …), and with CustomLabels every
- * label in the file. Checked with the source-deploy-retrieve of sf 2.161.16 by
- * converting such a manifest. The child types and suffixes are those of its
- * metadataRegistry.json.
- */
-
-const OBJECT_CHILD_SUFFIXES = {
-  businessProcess: 'BusinessProcess',
-  compactLayout: 'CompactLayout',
-  field: 'CustomField',
-  fieldSet: 'FieldSet',
-  index: 'Index',
-  listView: 'ListView',
-  recordType: 'RecordType',
-  sharingReason: 'SharingReason',
-  validationRule: 'ValidationRule',
-  webLink: 'WebLink',
-};
-
-/**
- * Other types whose members hold members of their own (the registry's
- * `children`), which nothing here lists one by one.
- */
 export const UNLISTED_CARRIER_TYPES = new Set([
   'AIScoringModelDefinition',
   'AssignmentRules',
@@ -47,68 +19,60 @@ export const UNLISTED_CARRIER_TYPES = new Set([
   'WorkSkillRouting',
 ]);
 
-function sourceRoots(config) {
+const WILDCARD = '*';
+
+export function comparableName(name) {
+  let comparable = String(name);
+  try {
+    comparable = decodeURIComponent(comparable);
+  } catch {
+  }
+  return comparable.toLowerCase();
+}
+
+export const memberKey = (type, name) => `${type}\u0000${comparableName(name)}`;
+
+function packageDirectories(config) {
   const dirs = config?.packageDirectories?.length
     ? config.packageDirectories.map((d) => d.path)
     : [config?.defaultSourcePath || 'force-app'];
   return [...new Set(dirs.filter(Boolean))].map((d) => path.resolve(config._projectRoot, d));
 }
 
-/** Every file under `dir`; a directory that is not there has none, any other error is thrown. */
-async function walk(dir, visit) {
-  let entries;
-  try {
-    entries = await fs.readdir(dir, { withFileTypes: true });
-  } catch (err) {
-    if (err.code === 'ENOENT') return;
-    throw err;
+function namedMembers(additive) {
+  const named = [];
+  for (const [type, members] of Object.entries(additive || {})) {
+    const names = typeof members === 'string' ? [members] : Array.from(members ?? []);
+    for (const name of names) if (name !== WILDCARD) named.push({ type, name });
   }
-  for (const entry of entries) {
-    if (entry.name === 'node_modules' || entry.name.startsWith('.')) continue;
-    const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) await walk(full, visit);
-    else await visit(full);
-  }
+  return named;
 }
 
-function labelNames(xml) {
-  const blocks = xml.replace(/<!--[\s\S]*?-->/g, '').match(/<labels>[\s\S]*?<\/labels>/g) || [];
-  return blocks.map((b) => b.match(/<fullName>\s*([^<]+?)\s*<\/fullName>/)?.[1]).filter(Boolean);
-}
+const firstLine = (err) => String(err?.message ?? err).split('\n')[0];
 
-/**
- * The members the additive part of a delta carries along, read from the
- * working tree (what sf deploys).
- *
- * @param {Record<string, string[]>} additive
- * @param {object} config needs `_projectRoot`; without it nothing can be read
- * @returns {Promise<{ members: Array<{type: string, name: string, carrier: string}>, error: string|null }>}
- *   `error` when the source could not be read, so the list may be short.
- */
-export async function carriedMembers(additive, config) {
-  const objects = new Map([...(additive?.CustomObject ?? [])].map((name) => [name.toLowerCase(), name]));
-  const withLabels = [...(additive?.CustomLabels ?? [])].length > 0;
-  if (!objects.size && !withLabels) return { members: [], error: null };
-  if (!config?._projectRoot) return { members: [], error: 'no project folder' };
-  const members = [];
+export function deploySource(additive, config) {
+  const result = { read: false, error: null, members: [], notInSource: new Set(), unreadable: new Map() };
+  const named = namedMembers(additive);
+  if (!named.length) return { ...result, read: true };
+  if (!config?._projectRoot) return { ...result, error: 'no project folder' };
+  let source;
   try {
-    for (const root of sourceRoots(config)) {
-      await walk(root, async (file) => {
-        if (withLabels && file.endsWith('.labels-meta.xml')) {
-          for (const name of labelNames(await fs.readFile(file, 'utf-8'))) {
-            members.push({ type: 'CustomLabel', name, carrier: 'CustomLabels:CustomLabels' });
-          }
-          return;
-        }
-        const child = path.basename(file).match(/^(.+)\.(\w+)-meta\.xml$/);
-        const type = child && Object.hasOwn(OBJECT_CHILD_SUFFIXES, child[2]) ? OBJECT_CHILD_SUFFIXES[child[2]] : null;
-        if (!type) return;
-        const object = objects.get(path.basename(path.dirname(path.dirname(file))).toLowerCase());
-        if (object) members.push({ type, name: `${object}.${child[1]}`, carrier: `CustomObject:${object}` });
-      });
-    }
+    source = readDeploySource(config._projectRoot, packageDirectories(config), named);
   } catch (err) {
-    return { members, error: err.message };
+    return { ...result, error: firstLine(err) };
   }
-  return { members, error: null };
+  const byKey = new Map(named.map((m) => [memberKey(m.type, m.name), m]));
+  const inSource = new Set();
+  for (const component of source.found) {
+    const own = memberKey(component.type, component.name);
+    if (byKey.has(own)) inSource.add(own);
+    const carrier = component.parent ? byKey.get(memberKey(component.parent.type, component.parent.name)) : null;
+    if (!carrier) continue;
+    inSource.add(memberKey(carrier.type, carrier.name));
+    if (UNLISTED_CARRIER_TYPES.has(carrier.type)) continue;
+    result.members.push({ type: component.type, name: component.name, carrier: `${carrier.type}:${carrier.name}` });
+  }
+  for (const key of byKey.keys()) if (!inSource.has(key)) result.notInSource.add(key);
+  for (const parent of source.unreadable) result.unreadable.set(memberKey(parent.type, parent.name), parent.message);
+  return { ...result, read: true };
 }

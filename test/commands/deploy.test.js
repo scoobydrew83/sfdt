@@ -313,6 +313,11 @@ describe('deploy command', () => {
 
     beforeEach(() => {
       configDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sfdt-deploy-guard-'));
+      for (const name of ['AccountService', 'RetiredService']) {
+        fs.mkdirSync(path.join(configDir, 'force-app/classes'), { recursive: true });
+        fs.writeFileSync(path.join(configDir, 'force-app/classes', `${name}.cls`), 'public class X {}');
+        fs.writeFileSync(path.join(configDir, 'force-app/classes', `${name}.cls-meta.xml`), '<x/>');
+      }
       const db = initCache(path.join(configDir, 'cache'), 'uat');
       recordMembers(db, [{ type: 'ApexClass', name: 'AccountService', lastModified: '2026-11-01T00:00:00.000Z' }]);
       db.close();
@@ -340,7 +345,7 @@ describe('deploy command', () => {
 
     it('G09: stops before sf project deploy when the org copy changed since the last recorded sync (block)', async () => {
       loadConfig.mockResolvedValue({
-        _projectRoot: '/project',
+        _projectRoot: configDir,
         _configDir: configDir,
         defaultOrg: 'uat',
         features: {},
@@ -366,7 +371,7 @@ describe('deploy command', () => {
         manifestPath: '/tmp/none/package.xml', destructivePath: null, tmpDir: null,
       });
       loadConfig.mockResolvedValue({
-        _projectRoot: '/project',
+        _projectRoot: configDir,
         _configDir: configDir,
         defaultOrg: 'uat',
         features: {},
@@ -383,7 +388,7 @@ describe('deploy command', () => {
 
     it('G09: warn mode deploys, warns, and records the sync afterwards', async () => {
       loadConfig.mockResolvedValue({
-        _projectRoot: '/project',
+        _projectRoot: configDir,
         _configDir: configDir,
         defaultOrg: 'uat',
         features: {},
@@ -407,7 +412,7 @@ describe('deploy command', () => {
 
     it('G09: a validate-only run reports but never records a sync', async () => {
       loadConfig.mockResolvedValue({
-        _projectRoot: '/project',
+        _projectRoot: configDir,
         _configDir: configDir,
         defaultOrg: 'uat',
         features: {},
@@ -435,7 +440,7 @@ describe('deploy command', () => {
       }
     };
     const useMode = (mode) => loadConfig.mockResolvedValue({
-      _projectRoot: '/project', _configDir: configDir, defaultOrg: 'uat', features: {}, deployment: { smart: { overwriteGuard: mode } },
+      _projectRoot: configDir, _configDir: configDir, defaultOrg: 'uat', features: {}, deployment: { smart: { overwriteGuard: mode } },
     });
 
     for (const [how, args, env] of [
@@ -499,7 +504,7 @@ describe('deploy command', () => {
 
     it('G09: compares with the org after the AI dependency step, right before the deploy', async () => {
       loadConfig.mockResolvedValue({
-        _projectRoot: '/project', _configDir: configDir, defaultOrg: 'uat', features: { ai: true }, deployment: { smart: { overwriteGuard: 'warn' } },
+        _projectRoot: configDir, _configDir: configDir, defaultOrg: 'uat', features: { ai: true }, deployment: { smart: { overwriteGuard: 'warn' } },
       });
       const manifestPath = path.join(configDir, 'package.xml');
       fs.writeFileSync(manifestPath, '<Package/>');

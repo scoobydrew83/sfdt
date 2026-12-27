@@ -300,8 +300,9 @@ the last recorded sync for that org:
 - **unverified**: it cannot tell — no recorded sync, no date from the org, a type the org cannot
   list, a folder, a listing that came back empty or did not answer in time (each
   `sf org list metadata` call is stopped after 120 seconds, and after one call times out the
-  remaining types are not listed), a record that cannot be read, or a member missing from a
-  listing that is not known to be complete (see below);
+  remaining types are not listed), a record that cannot be read, a member missing from a
+  listing that is not known to be complete, or project source that cannot be read or does not
+  hold the member (see below);
 - **not in the org**: the member is missing from a complete listing of its type and has no
   recorded sync, so it deploys as new. When that member is a custom object, its fields, record types
   and other children without a recorded sync are not in the org either.
@@ -316,12 +317,26 @@ and types with built-in members such as `Layout` or `Profile` — a member the o
 unverified. So is a member the org lists only under a namespace of its own (`ns__Util` for `Util`).
 
 The check also covers what the deploy takes along without naming it. With an object in the delta,
-`sf` deploys every field, record type, validation rule and other child the project holds for that
-object, and with `CustomLabels` every label in the file, so each of those is compared too (a labels
-file is compared label by label) and recorded after the deploy. In `block` mode, expect an object
-with standard fields or with children that have no recorded sync to stop. Always unverified, even
-when their own date matches: the deletion of an object, and types such as `Workflow` and `Bot`, whose
-members the check does not list.
+`sf` deploys the fields, record types, validation rules and other children the project holds for
+that object, and with `CustomLabels` every label in the file. Which ones those are is not guessed
+from folder names: the check asks Salesforce's own library (`@salesforce/source-deploy-retrieve`,
+the one behind `sf project deploy start`) to read the package directories of the working tree for
+the members of the delta, with the project's `.forceignore`. A child in a subfolder, directly in the
+object's folder, behind a symlink or in another package directory is found the way a deploy finds
+it, and each one is compared too (a labels file is compared label by label) and recorded after the
+deploy. A file `.forceignore` leaves out of a deploy is not compared and not recorded. The library is
+the version sfdt ships with, which can differ from the one in your Salesforce CLI.
+
+A member of the delta that the library does not find in the project (the file is not in the working
+tree, or `.forceignore` leaves it out) is unverified and is not recorded, since the deploy would not
+carry it. When the library cannot read the source at all, for example a package directory that does
+not exist or a metadata file without its source file anywhere in the project, every member of the
+delta is unverified; `sf` reads the source the same way, so expect the deploy itself to fail there.
+An object or a labels file whose children cannot be read in full is unverified too.
+
+In `block` mode, expect an object with standard fields or with children that have no recorded sync
+to stop. Always unverified, even when their own date matches: the deletion of an object, and types
+such as `Workflow` and `Bot`, whose members the check does not compare.
 
 `warn` (the default) prints the changed and unverified members and deploys. `block` stops before
 the deploy when any member is changed or unverified, and deploys nothing; re-run with
@@ -331,13 +346,25 @@ records no sync. `off` skips the check. With `--json`, a stopped deploy is an er
 exit code 1 and `data.failure`; the members are listed on stderr. `sfdt retrofit` deploys through the
 same path, so the guard runs there too (see [sfdt retrofit](#sfdt-retrofit)).
 
-The record of the last sync is the per-org cache in `.sfdt/cache/<org>.db`: `sfdt pull` records
-the date it retrieved each member of the default org, and a successful smart deploy records the date and user the org
-reports for each member it deployed (and forgets the members it deleted). A deployed member whose
-date it cannot read back is kept without a date, so the next deploy reports it as unverified (or as
-changed if the org no longer lists it) until a pull or a deploy records it. A fresh checkout, such as
-a CI runner, has no record, so every member that exists in the org shows as unverified there.
-After a sandbox refresh, expect changed members until the next pull or deploy records them again.
+The record of the last sync is the per-org cache in `.sfdt/cache/<org>.db`. Two commands write it:
+
+- A successful smart deploy that ran with the guard in `warn` or `block` records the date and user
+  the org reports for each member it deployed, children included, and forgets the members it
+  deleted. A deploy with the guard `off` reads nothing from the org and records nothing: the next
+  guarded deploy of the same members reports your own deploy as a change in the org (or, where
+  there was no record yet, as unverified).
+- `sfdt pull` records the date of each member it retrieved from the default org, for the types it
+  lists: those the org names as metadata types, or `pullConfig.metadataTypes` when that is set. An
+  object is among them; its fields, record types and other children, and single labels, are not
+  unless `pullConfig.metadataTypes` names their types. After a pull alone, a `block` deploy of an
+  existing field therefore still stops with "no recorded sync". A child that is already in the
+  org gets its record from the first guarded deploy that carries it, which has to run in `warn`.
+
+A deployed member whose date it cannot read back is kept without a date, so the next deploy reports
+it as unverified (or as changed if the org no longer lists it) until a pull or a deploy records it.
+A fresh checkout, such as a CI runner, has no record, so every member that exists in the org shows
+as unverified there. After a sandbox refresh, expect changed members until a pull (for the types it
+lists) or a guarded deploy in `warn` records them again.
 The guard never retrieves, deploys or deletes anything itself. It compares once, right before the
 deploy: a change made in the org while the deploy starts, or between the deploy and the moment its
 dates are read back, is not seen.

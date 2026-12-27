@@ -15,14 +15,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`"block"`) when the org copy changed. Members it cannot compare are reported as unverified;
   `block` stops on those too. New flag `--overwrite-guard off|warn|block`. A successful smart
   deploy now records the org's date and user for the members it deployed in
-  `.sfdt/cache/<org>.db`, next to what `sfdt pull` records. The check makes one read-only
-  `sf org list metadata` call per changed type (per folder for reports, dashboards, documents and
-  email templates), each stopped after 120 seconds. A member is deployed as new only when a
+  `.sfdt/cache/<org>.db`, next to what `sfdt pull` records; with the guard `off` it records nothing.
+  The check makes one read-only `sf org list metadata` call per type it compares (per folder for
+  reports, dashboards, documents and email templates; an object adds the types of its children),
+  each stopped after 120 seconds, and the same calls again after the deploy to record it. A member is deployed as new only when a
   complete listing of its type does not have it and there is no recorded sync: a recorded member
   the org no longer lists counts as changed, and a member missing from a listing that is not known
   to be complete (standard fields and objects, child types, types with built-in members) is
   unverified. The fields and other children an object takes along, and each label of a labels file,
-  are compared and recorded as well. A validation records nothing.
+  are compared and recorded as well. What a deploy takes from the project is read with Salesforce's
+  own library (`@salesforce/source-deploy-retrieve`) and the project's `.forceignore`, the way
+  `sf project deploy start` reads it: a child in a subfolder or behind a symlink is compared, a file
+  `.forceignore` leaves out is neither compared nor recorded, and a member the library does not find,
+  or source it cannot read, is unverified. A validation records nothing.
 
 ## [0.30.0] - 2026-12-26
 

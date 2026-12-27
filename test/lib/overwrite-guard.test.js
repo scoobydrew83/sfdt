@@ -223,6 +223,10 @@ describe('checkOverwrites', () => {
 
   it('G09: a standard object missing from the CustomObject listing is unverified; a new custom object is new', async () => {
     stubListing({ CustomObject: listingWith('CustomObject', ['Account', 'Invoice__c']) });
+    for (const name of ['Idea', 'Shipment__c']) {
+      fs.mkdirSync(path.join(tmp, 'force-app/objects', name), { recursive: true });
+      fs.writeFileSync(path.join(tmp, 'force-app/objects', name, `${name}.object-meta.xml`), '<x/>');
+    }
 
     const report = await checkOverwrites({ org: 'uat', additive: { CustomObject: ['Idea', 'Shipment__c'] }, destructive: {}, cacheDir, config: { _projectRoot: tmp } });
 
@@ -499,6 +503,8 @@ describe('members the deploy carries along', () => {
   });
 
   it('G09: a member that carries others the check does not compare is unverified even when its own date matches', async () => {
+    source('workflows/Account.workflow-meta.xml', '<Workflow><alerts><fullName>Notify</fullName></alerts></Workflow>');
+    source('bots/Helper/Helper.bot-meta.xml');
     stubListing({ Workflow: listingWith('Workflow', ['Account']), Bot: listingWith('Bot', ['Helper']) });
     seedRecord([{ type: 'Workflow', name: 'Account', lastModified: DATE }, { type: 'Bot', name: 'Helper', lastModified: DATE }]);
 
@@ -529,6 +535,142 @@ describe('members the deploy carries along', () => {
     expect(res.recorded).toBe(2);
     expect(labels(next.unchanged)).toEqual(['CustomField:Foo__c.Bar__c', 'CustomObject:Foo__c']);
     expect(decideOverwriteGuard(next, { mode: 'block' }).block).toBe(false);
+  });
+
+  it('G09: a field in a subfolder of fields/ or directly in the object folder is compared when only its object is deployed', async () => {
+    source('objects/Foo__c/Foo__c.object-meta.xml');
+    source('objects/Foo__c/fields/billing/Nested__c.field-meta.xml');
+    source('objects/Foo__c/Direct__c.field-meta.xml');
+    source('objects/Foo__c/recordTypes/emea/Deep.recordType-meta.xml');
+    stubListing({
+      CustomObject: listingWith('CustomObject', ['Foo__c']),
+      CustomField: listingWith('CustomField', ['Foo__c.Nested__c', 'Foo__c.Direct__c']),
+      RecordType: listingWith('RecordType', ['Foo__c.Deep']),
+    });
+    seedRecord([
+      { type: 'CustomObject', name: 'Foo__c', lastModified: DATE },
+      { type: 'CustomField', name: 'Foo__c.Nested__c', lastModified: OLD },
+      { type: 'CustomField', name: 'Foo__c.Direct__c', lastModified: OLD },
+      { type: 'RecordType', name: 'Foo__c.Deep', lastModified: OLD },
+    ]);
+
+    const report = await check({ CustomObject: ['Foo__c'] });
+
+    expect(labels(report.changed)).toEqual(['CustomField:Foo__c.Direct__c', 'CustomField:Foo__c.Nested__c', 'RecordType:Foo__c.Deep']);
+    expect(report.changed.every((m) => m.carrier === 'CustomObject:Foo__c')).toBe(true);
+    expect(decideOverwriteGuard(report, { mode: 'block' }).block).toBe(true);
+  });
+
+  it.skipIf(process.platform === 'win32')('G09: a field behind a symlinked folder is compared when only its object is deployed', async () => {
+    source('objects/Foo__c/Foo__c.object-meta.xml');
+    const elsewhere = path.join(tmp, 'shared-fields');
+    fs.mkdirSync(elsewhere);
+    fs.writeFileSync(path.join(elsewhere, 'Linked__c.field-meta.xml'), '<x/>');
+    fs.symlinkSync(elsewhere, path.join(tmp, 'force-app/main/default/objects/Foo__c/fields'));
+    stubListing({ CustomObject: listingWith('CustomObject', ['Foo__c']), CustomField: listingWith('CustomField', ['Foo__c.Linked__c']) });
+    seedRecord([{ type: 'CustomObject', name: 'Foo__c', lastModified: DATE }, { type: 'CustomField', name: 'Foo__c.Linked__c', lastModified: OLD }]);
+
+    const report = await check({ CustomObject: ['Foo__c'] });
+
+    expect(labels(report.changed)).toEqual(['CustomField:Foo__c.Linked__c']);
+  });
+
+  it('G09: a child that .forceignore keeps out of the deploy is neither compared nor recorded as synced', async () => {
+    fs.writeFileSync(path.join(tmp, '.forceignore'), '**/listViews/**\n');
+    source('objects/Foo__c/Foo__c.object-meta.xml');
+    source('objects/Foo__c/listViews/All.listView-meta.xml');
+    source('objects/Foo__c/fields/Kept__c.field-meta.xml');
+    stubListing({
+      CustomObject: listingWith('CustomObject', ['Foo__c']),
+      CustomField: listingWith('CustomField', ['Foo__c.Kept__c']),
+      ListView: listingWith('ListView', ['Foo__c.All']),
+    });
+    seedRecord([
+      { type: 'CustomObject', name: 'Foo__c', lastModified: DATE },
+      { type: 'CustomField', name: 'Foo__c.Kept__c', lastModified: DATE },
+      { type: 'ListView', name: 'Foo__c.All', lastModified: OLD },
+    ]);
+    const prep = { additive: { CustomObject: ['Foo__c'] }, destructive: {} };
+
+    const report = await check(prep.additive);
+    await recordDeploySync({ config: { ...config(), _configDir: tmp }, org: 'uat', prep, print: { info: vi.fn(), warning: vi.fn() } });
+
+    expect(Object.values(report).flat().map((m) => m.type).sort()).toEqual(['CustomField', 'CustomObject']);
+    expect(decideOverwriteGuard(report, { mode: 'block' }).block).toBe(false);
+    const db = initCache(cacheDir, 'uat');
+    try {
+      expect(getRecordedMembers(db, 'ListView').get('foo__c.all')).toMatchObject({ lastModified: OLD });
+    } finally {
+      db.close();
+    }
+  });
+
+  it('G09: a member the delta names but the deploy leaves out (ignored, or not in the project) is unverified and never recorded as synced', async () => {
+    fs.writeFileSync(path.join(tmp, '.forceignore'), '**/Ignored.cls*\n');
+    for (const name of ['AccountService', 'Ignored']) {
+      source(`classes/${name}.cls`, 'public class X {}');
+      source(`classes/${name}.cls-meta.xml`);
+    }
+    const names = ['AccountService', 'Ignored', 'NotThere'];
+    stubListing({ ApexClass: listingWith('ApexClass', names) });
+    seedRecord(names.map((name) => ({ type: 'ApexClass', name, lastModified: OLD })));
+    const prep = { additive: { ApexClass: names }, destructive: {} };
+
+    const report = await check(prep.additive);
+    await recordDeploySync({ config: { ...config(), _configDir: tmp }, org: 'uat', prep, print: { info: vi.fn(), warning: vi.fn() } });
+
+    expect(labels(report.changed)).toEqual(['ApexClass:AccountService']);
+    expect(labels(report.unverified)).toEqual(['ApexClass:Ignored', 'ApexClass:NotThere']);
+    for (const m of report.unverified) expect(m.reason).toMatch(/does not find it in the project/i);
+    const db = initCache(cacheDir, 'uat');
+    try {
+      const recorded = getRecordedMembers(db, 'ApexClass');
+      expect(recorded.get('accountservice')).toMatchObject({ lastModified: DATE });
+      expect(recorded.get('ignored')).toMatchObject({ lastModified: OLD });
+      expect(recorded.get('notthere')).toMatchObject({ lastModified: OLD });
+    } finally {
+      db.close();
+    }
+  });
+
+  it('G09: when the project source cannot be read, no member is called unchanged', async () => {
+    source('classes/AccountService.cls', 'public class X {}');
+    source('classes/AccountService.cls-meta.xml');
+    stubListing({ ApexClass: fixture('apexclass') });
+    seedRecord([{ type: 'ApexClass', name: 'AccountService', lastModified: DATE }]);
+    const withMissingDirectory = { _projectRoot: tmp, packageDirectories: [{ path: 'force-app' }, { path: 'not-there' }] };
+
+    const report = await checkOverwrites({ org: 'uat', additive: { ApexClass: ['AccountService'] }, destructive: {}, cacheDir, config: withMissingDirectory });
+
+    expect(report.unchanged).toEqual([]);
+    expect(labels(report.unverified)).toEqual(['ApexClass:AccountService']);
+    expect(report.unverified[0].reason).toMatch(/project source could not be read/i);
+    expect(decideOverwriteGuard(report, { mode: 'block' }).block).toBe(true);
+  });
+
+  it('G09: an object whose children the library cannot read is unverified even when its own date matches', async () => {
+    source('objects/Foo__c/Foo__c.object-meta.xml');
+    source('objects/Foo__c/fields/Bar__c.field-meta.xml');
+    source('objects/Foo__c/oddities/Thing.notAChild-meta.xml');
+    stubListing({ CustomObject: listingWith('CustomObject', ['Foo__c']), CustomField: listingWith('CustomField', ['Foo__c.Bar__c']) });
+    seedRecord([{ type: 'CustomObject', name: 'Foo__c', lastModified: DATE }, { type: 'CustomField', name: 'Foo__c.Bar__c', lastModified: DATE }]);
+
+    const report = await check({ CustomObject: ['Foo__c'] });
+
+    expect(labels(report.unverified)).toEqual(['CustomObject:Foo__c']);
+    expect(report.unverified[0].reason).toMatch(/could not be read from the project/i);
+    expect(report.unchanged).toEqual([]);
+  });
+
+  it('G09: a labels file that cannot be read in full is unverified, not compared by the labels that could be read', async () => {
+    source('labels/CustomLabels.labels-meta.xml', '<CustomLabels><labels><fullName>One</fullName></labels>\n<<<<<<< ours\n<labels><fullName>Two</fullName></labels>\n=======\n<labels><fullName>Three</fullName></labels>\n>>>>>>> theirs\n</CustomLabels>');
+    stubListing({ CustomLabel: listingWith('CustomLabel', ['One', 'Two', 'Three']) });
+    seedRecord(['One', 'Two', 'Three'].map((name) => ({ type: 'CustomLabel', name, lastModified: DATE })));
+
+    const report = await check({ CustomLabels: ['CustomLabels'] });
+
+    expect(labels(report.unverified)).toEqual(['CustomLabels:CustomLabels']);
+    expect(report.unchanged).toEqual([]);
   });
 });
 

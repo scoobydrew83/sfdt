@@ -3,7 +3,7 @@ import path from 'path';
 import { execa } from 'execa';
 import fs from 'fs';
 import { cachePath, initCache, getRecordedMembers, recordMembers, forgetMembers } from './pull-cache.js';
-import { carriedMembers, UNLISTED_CARRIER_TYPES } from './deploy-carried-members.js';
+import { deploySource, memberKey, comparableName, UNLISTED_CARRIER_TYPES } from './deploy-carried-members.js';
 import { print as defaultPrint } from './output.js';
 
 /**
@@ -29,8 +29,10 @@ import { print as defaultPrint } from './output.js';
  * be read), and `block` stops on it. It never deploys, retrieves or deletes
  * anything itself.
  *
- * The check covers what the deploy takes along without naming it: the fields,
- * record types, … of an object, and the labels of a labels file
+ * The check covers what the deploy takes from the project, as Salesforce's own
+ * library reads it with the project's `.forceignore`: the fields, record
+ * types, … of an object and the labels of a labels file are compared too, and
+ * a member the library does not find in the project is unverified
  * (deploy-carried-members.js).
  */
 
@@ -100,14 +102,7 @@ function oneLine(value) {
   return String(value).replace(/[\r\n]+/g, ' ');
 }
 
-function normName(name) {
-  let n = String(name);
-  try {
-    n = decodeURIComponent(n);
-  } catch {
-  }
-  return n.toLowerCase();
-}
+const normName = comparableName;
 
 /** ISO date → ms; 0 for missing, unparseable or epoch dates (treated as "no date"). */
 function toMs(value) {
@@ -283,7 +278,7 @@ function toItem(type, name, change, carrier) {
  * comes before its children. A labels file holds nothing but its labels, so
  * they stand in for it.
  */
-async function deltaItems(additive = {}, destructive = {}, config) {
+function deltaItems(additive = {}, destructive = {}, config) {
   const items = [];
   const seen = new Set();
   const add = (type, name, change, carrier = null) => {
@@ -292,10 +287,10 @@ async function deltaItems(additive = {}, destructive = {}, config) {
     seen.add(key);
     items.push(toItem(type, name, change, carrier));
   };
-  const carried = await carriedMembers(additive, config);
-  const labelsRead = !carried.error && carried.members.some((m) => m.type === 'CustomLabel');
+  const source = deploySource(additive, config);
+  const labelsRead = source.read && source.members.some((m) => m.type === 'CustomLabel');
   for (const name of toList(additive?.CustomObject)) add('CustomObject', name, 'deploy');
-  for (const m of carried.members) add(m.type, m.name, 'deploy', m.carrier);
+  for (const m of source.members) add(m.type, m.name, 'deploy', m.carrier);
   for (const [change, map] of [['deploy', additive], ['delete', destructive]]) {
     for (const [type, members] of Object.entries(map || {})) {
       if (type === 'CustomLabels' && change === 'deploy' && labelsRead) continue;
@@ -303,11 +298,27 @@ async function deltaItems(additive = {}, destructive = {}, config) {
     }
   }
   for (const it of items) {
-    if (it.change !== 'deploy') continue;
-    if (it.type === 'CustomLabels') it.reason = `its labels could not be read from the project${carried.error ? ` (${oneLine(carried.error)})` : ''}`;
-    else if (it.type === 'CustomObject' && carried.error) it.reason = `the fields and other members deployed with it could not be read from the project (${oneLine(carried.error)})`;
+    if (it.change === 'deploy' && !it.carrier) it.reason = sourceGap(it, source, config) ?? it.reason;
   }
   return items;
+}
+
+function sourceGap(it, source, config) {
+  const key = memberKey(it.type, it.name);
+  if (source.read && !it.reason && source.notInSource.has(key)) {
+    it.inSource = false;
+    return "Salesforce's library does not find it in the project (not there, or left out by .forceignore), so the deploy would not carry it";
+  }
+  const unreadable = source.unreadable.get(key);
+  const why = source.error ?? unreadable;
+  const detail = why ? ` (${oneLine(why)})` : '';
+  if (it.type === 'CustomLabels') return `its labels could not be read from the project${detail}`;
+  if (!source.read) {
+    if (it.type === 'CustomObject') return `the fields and other members deployed with it could not be read from the project${detail}`;
+    return config?._projectRoot ? `the project source could not be read${detail}, so what the deploy carries is unknown` : null;
+  }
+  if (unreadable && !it.reason) return `the members deployed with it could not be read from the project${detail}`;
+  return null;
 }
 
 /** Why a member whose own date and user match still cannot be called unchanged, or null. */
@@ -362,7 +373,7 @@ function openRecord(cacheDir, org, { create = true } = {}) {
  * @returns {Promise<{changed: object[], unverified: object[], notInOrg: object[], unchanged: object[]}>}
  */
 export async function checkOverwrites({ org, additive, destructive, cacheDir, config, timeoutMs = DEFAULT_LIST_TIMEOUT_MS }) {
-  const items = await deltaItems(additive, destructive, config);
+  const items = deltaItems(additive, destructive, config);
   const listings = await listAll(org, items, { timeoutMs });
   const report = { changed: [], unverified: [], notInOrg: [], unchanged: [] };
 
@@ -554,13 +565,14 @@ export async function runOverwriteGuard({ config, org, prep, options = {}, print
 export async function recordDeploySync({ config, org, prep, print = defaultPrint, listTimeoutMs = DEFAULT_LIST_TIMEOUT_MS }) {
   const cacheDir = config?._configDir ? path.join(config._configDir, 'cache') : null;
   try {
-    const items = await deltaItems(prep.additive, prep.destructive, config);
-    const listings = await listAll(org, items.filter((it) => it.change === 'deploy'), { timeoutMs: listTimeoutMs });
+    const items = deltaItems(prep.additive, prep.destructive, config);
+    const listings = await listAll(org, items.filter((it) => it.change === 'deploy' && it.inSource !== false), { timeoutMs: listTimeoutMs });
     const rows = [];
     const forget = [];
     let recorded = 0;
     let unreadable = 0;
     for (const it of items) {
+      if (it.inSource === false) continue;
       const listing = it.change === 'deploy' && it.query ? listings.get(it.key) : null;
       const props = listing?.ok ? listing.byName.get(normName(it.name)) : null;
       if (props && toMs(props.lastModifiedDate)) {
