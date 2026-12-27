@@ -274,6 +274,15 @@ async function assertInsideRoot(root, physical, label) {
 /** `root` may be a single directory or several — a file legitimately reachable under any. */
 const toRoots = (root) => (Array.isArray(root) ? root : [root]);
 
+/**
+ * The roots for a file in a configured folder: the project, and that folder too when the
+ * configuration places it outside. A folder inside the project is no root of its own, or a
+ * committed `logs -> ~/.aws` would be its own permission.
+ */
+export function containmentRoots(projectRoot, dir) {
+  return lexicallyInside(projectRoot, path.resolve(dir)) ? [projectRoot] : [projectRoot, dir];
+}
+
 /** Lexical containment against any of the roots. Cheap pre-check; never a proof on its own. */
 function lexicallyInside(root, resolved) {
   return toRoots(root).some((r) => {

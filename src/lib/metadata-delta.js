@@ -1,7 +1,8 @@
 import path from 'path';
-import { diffNameStatus, listFilesAtRef, showFileAtRef, isSafeGitRef, resolveCommitId } from './git-utils.js';
+import { diffNameStatus, listFilesAtRef, listUntrackedFiles, showFileAtRef, isSafeGitRef, resolveCommitId } from './git-utils.js';
 import { parseDiffToMetadata, parseNameStatus, countMembers } from './metadata-mapper.js';
 import { createForceIgnore, holdsInFileMembers, readInFileMembers } from './metadata-registry.js';
+import { isUnderFolders } from './source-dirs.js';
 
 /**
  * The metadata delta between two git refs: one function for every surface that
@@ -22,7 +23,9 @@ import { createForceIgnore, holdsInFileMembers, readInFileMembers } from './meta
  *   (`../shared`), whether `protect` names it or `sfdx-project.json` at the
  *   head ref does. Such a directory is not compared, and a component it holds
  *   is not deleted. When git cannot list one, or lists no file in it, no
- *   deletion is decided: every removed member comes back in `notDeleted`.
+ *   deletion is decided: every removed member comes back in `notDeleted`. The
+ *   same holds for a directory inside the project that git lists no file in
+ *   while it may hold some (mayHoldUnlistedFiles).
  *
  * Every path is relative to `cwd`, the project root, which may be a
  * subdirectory of the repository.
@@ -105,6 +108,14 @@ export async function metadataDeltaFromDiff(
     if (outsideFiles[i] === null) unlisted.push(`git cannot list ${name}`);
     else if (outsideFiles[i].length === 0) unlisted.push(`git lists no file in ${name}`);
   });
+  if (removes) {
+    for (const dir of new Set(holding)) {
+      if (listed.some((file) => isUnderFolders([dir], file))) continue;
+      if (await mayHoldUnlistedFiles(dir, { head, cwd })) {
+        unlisted.push(`git lists no file in the package directory "${dir.replace(/\/+$/, '')}" at ${headName}`);
+      }
+    }
+  }
   const headFiles = [...new Set([...listed, ...outsideFiles.flatMap((files) => files ?? [])])];
 
   const inFileChanges = await collectInFileChanges(entries, { baseRef, head, cwd });
@@ -125,6 +136,23 @@ export async function metadataDeltaFromDiff(
     delCount: countMembers(result.destructive),
     changedFiles: entries.length,
   };
+}
+
+/**
+ * Whether a package directory with no file at the head ref may still hold source:
+ * it is, or is below, a symlink or submodule (git lists those as one entry), git
+ * has it under another letter case, or it holds files git does not track.
+ */
+async function mayHoldUnlistedFiles(dir, { head, cwd }) {
+  const folder = dir.replace(/\/+$/, '').toLowerCase();
+  const files = await listFilesAtRef(head, ['.'], cwd);
+  if (files === null) return true;
+  const elsewhere = files
+    .map((file) => file.toLowerCase())
+    .some((file) => isUnderFolders([folder], file) || isUnderFolders([file], `${folder}/`));
+  if (elsewhere) return true;
+  const untracked = await listUntrackedFiles(dir, cwd);
+  return untracked === null || untracked.some((file) => !path.basename(file).startsWith('.'));
 }
 
 function topFolder(prefix) {

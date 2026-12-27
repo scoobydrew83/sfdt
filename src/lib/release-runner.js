@@ -11,6 +11,7 @@ import { gatherGitLog, frameProvidedContext } from './ai-context.js';
 import { getPrompt, interpolate } from './prompts.js';
 import { isNonInteractive } from './non-interactive.js';
 import { print } from './output.js';
+import { containmentRoots, ensureDirContained, writeFileContained } from './safe-path.js';
 
 const FLAG_HELP =
   'pass --yes to commit and tag, --yes --no-tag to commit only, or --no-commit to only write the files';
@@ -160,7 +161,8 @@ async function offerReleaseNotes(config, pkgTarget, version) {
   if (!generateNotes) return;
 
   const { notesRelPath, notesFilePath } = resolveNotesPath(config, projectRoot, pkgTarget, version);
-  await fs.ensureDir(path.dirname(notesFilePath));
+  const roots = containmentRoots(projectRoot, path.dirname(notesFilePath));
+  await ensureDirContained(roots, path.dirname(notesFilePath), { label: 'release notes' });
 
   const pkgDesc = pkgTarget !== 'all' ? ` for package "${pkgTarget}"` : '';
   print.info(`Generating release notes for ${version}${pkgDesc}...`);
@@ -186,7 +188,7 @@ async function offerReleaseNotes(config, pkgTarget, version) {
   });
 
   if (notesResponse?.stdout?.trim()) {
-    await fs.writeFile(notesFilePath, notesResponse.stdout.trim() + '\n');
+    await writeFileContained(roots, notesFilePath, notesResponse.stdout.trim() + '\n', { label: 'release notes' });
   }
   if (await fs.pathExists(notesFilePath)) {
     print.success(`Release notes saved to ${notesRelPath}`);

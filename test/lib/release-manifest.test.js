@@ -4,7 +4,7 @@
  * the changelog helpers. Real git, no mocks. Parity with the script lives in
  * release-manifest-parity.test.js.
  */
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import path from 'path';
 import fs from 'fs-extra';
 import { createGitRepo, writeApexClass, customLabelsXml } from '../helpers/git-repo.js';
@@ -476,6 +476,27 @@ describe('generateReleaseManifest', () => {
     expect(await read(repo, 'CHANGELOG.md')).toBe(
       '# Changelog\n\n## [Unreleased]\n\n## [1.1.0] - 2026-12-18\n\n- Beta service\n\n## [1.0.0] - 2026-01-05\n\n- First\n',
     );
+  });
+
+  it('leaves a changelog that is a symlink out of the project as it is, with a warning', async () => {
+    const repo = await project();
+    const outside = `${repo.root}-outside.md`;
+    const text = '# Changelog\n\n## [Unreleased]\n\n- entry\n';
+    await fs.writeFile(outside, text);
+    try {
+      await fs.symlink(outside, path.join(repo.root, 'CHANGELOG.md'));
+      await writeApexClass(repo, SRC, 'Beta');
+      repo.commit('work');
+      const log = { step: vi.fn(), success: vi.fn(), warning: vi.fn(), info: vi.fn() };
+      const result = await generateReleaseManifest(config(repo), {
+        version: '1.1.0', log, prompts: { confirmChangelogMove: async () => true },
+      });
+      expect(result.changelog).toEqual({ status: 'skipped' });
+      expect(log.warning).toHaveBeenCalledWith(expect.stringContaining('CHANGELOG.md not updated'));
+      expect(await fs.readFile(outside, 'utf8')).toBe(text);
+    } finally {
+      await fs.remove(outside);
+    }
   });
 });
 

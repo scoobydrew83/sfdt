@@ -89,7 +89,7 @@ describe('GET /api/health', () => {
   it('sets defence-in-depth response headers on every endpoint', async () => {
     const res = await request(app).get('/api/health');
     expect(res.headers['x-content-type-options']).toBe('nosniff');
-    expect(res.headers['content-security-policy']).toBe("frame-ancestors 'self' vscode-webview:");
+    expect(res.headers['content-security-policy']).toBe("frame-ancestors 'self' vscode-webview:; img-src 'self' data:");
   });
 });
 

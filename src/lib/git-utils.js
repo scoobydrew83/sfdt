@@ -150,6 +150,20 @@ export async function listFilesAtRef(ref, paths, cwd) {
 }
 
 /**
+ * Files on disk under a folder that git does not track, ignored ones included.
+ * @returns {Promise<string[]|null>} null when git cannot list them
+ */
+export async function listUntrackedFiles(dir, cwd) {
+  const result = await execa(
+    'git',
+    ['ls-files', '--others', '-z', '--', dir],
+    { cwd, reject: false, stripFinalNewline: false, maxBuffer: GIT_LIST_BUFFER },
+  );
+  if (result.exitCode !== 0) return null;
+  return (result.stdout || '').split('\0').filter(Boolean);
+}
+
+/**
  * The text of one file at a ref.
  * @param {string} filePath - Relative to `cwd`, as diffNameStatus and
  *   listFilesAtRef print it

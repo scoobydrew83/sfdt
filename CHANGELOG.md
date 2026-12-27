@@ -26,9 +26,22 @@ deploy. Details are under Security and Fixed.
   turned its Trusted Folders setting off, a project's hooks still run.
 - **`nodemailer` 10.6.11 or later**, for GHSA-ppgq-hq5v-jvjg: a malformed address could be read as an
   address at another domain. sfdt takes its addresses from your own configuration, so the risk was low.
+- **`sfdt changelog` and `sfdt release` no longer write through a symlink.** A cloned repository could
+  commit `CHANGELOG.md`, `CHANGELOG.md.backup` or a release notes file as a link to a file such as
+  `~/.zshrc`, and sfdt wrote changelog text or AI text into it. A linked changelog is now refused, also when
+  it points inside the project; `sfdt release` warns and leaves it as it is.
+- **`sfdt explain` no longer reads a log through a symlink**, which could send a private file to your AI
+  provider. If your `logs` folder is a link to a place outside the project, pipe the log in with
+  `--from-stdin`.
+- **The dashboard does not load remote images.** An image address in an AI analysis on the Explain page
+  could send data to another site.
 
 ### Fixed
 
+- **A component is no longer deleted when git cannot see the package directory that holds it.** A class
+  moved to a package directory that is a symlink, a submodule, ignored by git or written in another letter
+  case was listed for deletion by `sfdt manifest`, `sfdt deploy --smart` and `sfdt release`. Now nothing is
+  deleted in that run, and each component is reported with the reason.
 - **A change in a package directory other than the default one is no longer left out** (#153). In a
   project with more than one package directory, `sfdt manifest`, `sfdt deploy --smart`,
   `sfdt pr-description`, the component list of `sfdt review` and the dashboard's "Build manifest from git

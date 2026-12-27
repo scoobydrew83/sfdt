@@ -28,7 +28,7 @@ export function refFilesOfDiff(diffOutput) {
 /**
  * An `execa` implementation for every git call a test did not queue an answer
  * for. `git ls-tree` is answered from the most recent stubbed
- * `git diff --name-status`; anything else fails, as git does for a path or a
+ * `git diff --name-status`, and `git ls-files` finds nothing; anything else fails, as git does for a path or a
  * ref that is not there.
  *
  * @param {import('vitest').Mock} execaMock - The mocked `execa`
@@ -36,6 +36,7 @@ export function refFilesOfDiff(diffOutput) {
 export function gitAnswersFromStubbedDiff(execaMock) {
   return async (command, args = []) => {
     const notStubbed = { exitCode: 1, stdout: '', stderr: 'not stubbed' };
+    if (command === 'git' && args[0] === 'ls-files') return { exitCode: 0, stdout: '', stderr: '' };
     if (command !== 'git' || args[0] !== 'ls-tree') return notStubbed;
     const { calls, results } = execaMock.mock;
     let index = -1;
