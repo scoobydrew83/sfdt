@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.30.1] - 2026-12-27
+
+Ships with `@sfdt/flow-core` 0.17.1 and `@sfdt/plugin` 0.30.1. The Chrome extension (0.19.0), the VS Code
+extension (0.8.0) and the bridge protocol (1.5) do not change.
+
+**Before you upgrade:** sfdt now refuses Gemini CLI older than 0.40.0, and in a project with more than one
+package directory, a changed file with no metadata type in any of them now stops a manifest or smart
+deploy. Details are under Security and Fixed.
+
 ### Security
 
 - **sfdt refuses Gemini CLI older than 0.40.0** (#147). Those versions run the hooks and MCP servers of
@@ -66,6 +75,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`sfdt flow map` no longer shows the test results of another flow with the same name.** A local
   `Sync` and a packaged `pkg__Sync` could show each other's results. A result now belongs to a flow by
   its definition id; the name is used only when an id is missing (#145).
+
+### Changed
+
+- `@salesforce/source-deploy-retrieve` 13.20.0, which adds the metadata type `SchedulingPolicy`, and
+  `glob` 15.0.10.
 
 ## [0.30.0] - 2026-12-26
 
