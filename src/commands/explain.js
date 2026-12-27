@@ -110,9 +110,10 @@ export function registerExplainCommand(program) {
           };
           let fitted = fitWith(buildContextBlock([contextBlock, structuredBlock]));
           const contextIsLarge = providerPromptBytes(contextBlock) > limitBytes * LARGE_CONTEXT_SHARE;
-          if (!fitted || (fitted.cut && contextIsLarge)) {
-            fitted = fitWith(structuredBlock);
-            if (fitted) print.warning('The project context is too large for the AI provider and was left out of the AI analysis.');
+          const alone = !fitted || (fitted.cut && contextIsLarge) ? fitWith(structuredBlock) : null;
+          if (alone && (!fitted || !alone.cut || countOmitted(alone) < countOmitted(fitted))) {
+            fitted = alone;
+            print.warning('The project context is too large for the AI provider and was left out of the AI analysis.');
           }
           if (!fitted) {
             print.warning(
@@ -145,6 +146,8 @@ const LIST_NAMES = {
   coverageWarnings: 'coverage warnings',
   notifications: 'notifications',
 };
+
+const countOmitted = ({ omitted }) => Object.values(omitted).reduce((sum, count) => sum + count, 0);
 
 function describeCut(omitted) {
   const parts = Object.entries(omitted).map(([list, count]) => `${count} ${LIST_NAMES[list]}`);

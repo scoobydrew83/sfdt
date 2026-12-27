@@ -307,6 +307,18 @@ describe('a structured result larger than the AI provider takes (U063)', () => {
     }
   });
 
+  it('U063: a large project context stays when leaving it out sends no more of the failures', async () => {
+    const huge = [failure(1, `Start ${'x'.repeat(200 * 1024)}`)];
+    for (let size = 0; size <= 124000; size += 2000) {
+      vi.clearAllMocks();
+      const { prompt, bytes, limit } = await explain(huge, { testConfig: { testClasses: ['T'.repeat(size)] } });
+      expect(bytes).toBeLessThanOrEqual(limit);
+      expect(prompt).toContain('T'.repeat(size));
+      expect(prompt).toContain('"problem": "Start xxx');
+      expect(print.warning.mock.calls, `${size} characters of context`).toEqual([[expect.stringContaining('long messages were cut')]]);
+    }
+  });
+
   it('U063: a small project context stays when failures are cut', async () => {
     const { prompt } = await explain(Array.from({ length: 1000 }, (_, i) => failure(i)));
     expect(prompt).toContain('Org: dev');
