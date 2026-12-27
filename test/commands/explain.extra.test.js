@@ -14,6 +14,7 @@ vi.mock('fs-extra', () => ({
     pathExists: vi.fn(),
     readFile: vi.fn(),
     stat: vi.fn(),
+    realpath: async (p) => p,
   },
 }));
 

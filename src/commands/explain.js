@@ -6,6 +6,7 @@ import { buildExplainPrompt } from '../lib/explain-prompt.js';
 import { print } from '../lib/output.js';
 import { resolveExitCode } from '../lib/exit-codes.js';
 import { safeResolvePath } from '../lib/project-detect.js';
+import { containmentRoots } from '../lib/safe-path.js';
 import { findLatestDeployLog, readLogFile } from '../lib/explain-source.js';
 import { runHeuristicAnalysis, NO_MATCH_MESSAGE } from '../lib/explain-heuristics.js';
 
@@ -106,7 +107,7 @@ async function resolveLogContent(file, options, config) {
       process.exitCode = 1;
       return null;
     }
-    return readLogFile(absolute);
+    return readLogFile(projectRoot, absolute);
   }
 
   if (options.fromStdin) {
@@ -137,7 +138,7 @@ async function resolveLogContent(file, options, config) {
   }
   const what = latest.kind === 'deploy-history' ? 'latest deploy-history entry' : 'latest deploy log';
   print.info(`Analyzing ${what}: ${path.relative(config._projectRoot, latest.path)}`);
-  return readLogFile(latest.path);
+  return readLogFile(containmentRoots(config._projectRoot, logDir), latest.path);
 }
 
 function readStdin() {

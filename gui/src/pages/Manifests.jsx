@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { api } from '../api.js';
 import EmptyState from '../components/EmptyState.jsx';
 import NotDeletedList from '../components/NotDeletedList.jsx';
+import BuildWarnings from '../components/BuildWarnings.jsx';
 import { IconX, IconCopy, IconDownload, IconFileText, IconPackage, IconPlus } from '../Icons.jsx';
 
 function fmtSize(bytes) {
@@ -427,6 +428,7 @@ export function BuilderSection({ aiInfo, onBuilt }) {
             </button>
           </div>
         )}
+        <BuildWarnings warnings={result?.warnings} />
         <NotDeletedList notDeleted={result?.notDeleted} />
       </div>
       {viewerOpen && result && (

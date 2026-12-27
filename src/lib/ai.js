@@ -1,12 +1,17 @@
 import { execa } from 'execa';
+import semver from 'semver';
 import { redactSensitiveData } from './audit-logger.js';
 import { resolveEnvHeaders } from './env-headers.js';
 import { isLoopbackUrl } from './config-trust.js';
 
 let claudeAvailableCache = null;
 let geminiAvailableCache = null;
+let geminiRefusal = null;
 let codexAvailableCache = null;
 const httpAvailableCache = new Map();
+
+// GUARD(test: test/lib/ai.test.js::refuses Gemini CLI %s, which runs a cloned project's hooks): older versions run a cloned repo's hooks without asking
+const GEMINI_MIN_VERSION = '0.40.0';
 
 const HTTP_DEFAULT_TIMEOUT = 300_000;
 
@@ -97,11 +102,22 @@ export async function isClaudeAvailable() {
   return claudeAvailableCache;
 }
 
+function geminiVersionRefusal(stdout) {
+  const version = semver.valid((stdout || '').trim().split('\n').pop());
+  if (version && semver.gte(version, GEMINI_MIN_VERSION)) return null;
+  const found = version ? `Gemini CLI ${version} is too old` : 'The Gemini CLI version could not be read';
+  return (
+    `${found}: sfdt needs ${GEMINI_MIN_VERSION} or later, because older versions run the hooks and MCP servers ` +
+    'of any project they start in. Upgrade it with: npm install -g @google/gemini-cli@latest'
+  );
+}
+
 export async function isGeminiAvailable() {
   if (geminiAvailableCache !== null) return geminiAvailableCache;
   try {
     const result = await execa('gemini', ['--version'], { reject: false, timeout: 5000 });
-    geminiAvailableCache = result.exitCode === 0;
+    geminiRefusal = result.exitCode === 0 ? geminiVersionRefusal(result.stdout) : null;
+    geminiAvailableCache = result.exitCode === 0 && !geminiRefusal;
   } catch {
     geminiAvailableCache = false;
   }
@@ -185,7 +201,7 @@ export function aiUnavailableMessage(config) {
         'Install it from https://docs.anthropic.com/en/docs/claude-code to enable AI features.'
       );
     case 'gemini':
-      return 'Gemini CLI is not installed or not in PATH. Install it to enable AI features.';
+      return geminiRefusal ?? 'Gemini CLI is not installed or not in PATH. Install it to enable AI features.';
     case 'openai':
       return 'Codex CLI is not installed or not in PATH. Install it to enable AI features.';
     case 'http': {

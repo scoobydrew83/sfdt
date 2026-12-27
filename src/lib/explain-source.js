@@ -1,6 +1,7 @@
 import path from 'path';
 import fs from 'fs-extra';
 import { glob } from 'glob';
+import { readFileContained } from './safe-path.js';
 
 export const DEPLOY_LOG_PATTERNS = ['deploy*.log', 'deploy*.txt', 'deploy*.json', 'deploy-results/*.json'];
 
@@ -23,8 +24,8 @@ export async function findLatestDeployLog(logDir) {
   return { path: latest, kind };
 }
 
-export async function readLogFile(file) {
-  const content = await fs.readFile(file, 'utf8');
+export async function readLogFile(root, file) {
+  const content = await readFileContained(root, file, { label: 'log' });
   if (!content.trimStart().startsWith('{')) return content;
   try {
     const parsed = JSON.parse(content);

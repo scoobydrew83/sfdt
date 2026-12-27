@@ -10,6 +10,7 @@ import { print, emitJson, emitJsonError } from './output.js';
 import { postPrComment } from './github-pr.js';
 import { resolveExitCode } from './exit-codes.js';
 import { parseDiffToMetadata } from './metadata-mapper.js';
+import { packageDiffScope } from './source-dirs.js';
 import { readApexMetaVersion } from './apex-meta-version.js';
 import { FINDINGS_BLOCK_SECTION, countFindings, evaluateGate, readReview } from './review-reading.js';
 import {
@@ -121,11 +122,9 @@ function normalizeDir(dir) {
   return text.replace(/^(?:\.\/+)+/, '').replace(/\/+$/, '') || (text ? '.' : '');
 }
 
-export function reviewPackageDirs(config) {
-  const dirs = (config.packageDirectories ?? []).map((d) => normalizeDir(d.path)).filter(Boolean);
-  if (dirs.length) return dirs;
-  const fallback = normalizeDir(config.defaultSourcePath ?? 'force-app').split('/')[0];
-  return [fallback || 'force-app'];
+export function reviewScope(config) {
+  const { paths, warnings } = packageDiffScope(config);
+  return { packageDirs: paths.map(normalizeDir), scopePaths: paths, warnings };
 }
 
 function inDir(file, dir) {
@@ -456,7 +455,7 @@ export function buildReviewComment({ base, review, analyzer, notReviewed = [], u
   return parts.join('\n').trimEnd() + '\n';
 }
 
-function reportNothingToReview({ json, msg, base, packageDirs, excluded, binaryAssets, maxBytes, failOn }) {
+function reportNothingToReview({ json, msg, warnings, base, packageDirs, excluded, binaryAssets, maxBytes, failOn }) {
   if (!json) {
     print.warning(msg);
     if (!excluded.length && !binaryAssets.length) print.info('Make sure you have commits on your branch that differ from the base.');
@@ -481,7 +480,7 @@ function reportNothingToReview({ json, msg, base, packageDirs, excluded, binaryA
       gate,
       review: '',
     },
-    { warnings: [msg] },
+    { warnings: [...warnings, msg] },
   );
 }
 
@@ -505,7 +504,11 @@ export async function runReview(options) {
 
     say('header', `Code Review (vs ${base})`);
 
-    const packageDirs = reviewPackageDirs(config);
+    const { packageDirs, scopePaths, warnings: scopeWarnings } = reviewScope(config);
+    for (const msg of scopeWarnings) {
+      warnings.push(msg);
+      say('warning', msg);
+    }
     const changed = await listChangedFiles({ projectRoot, base });
     const { reviewed, excluded } = selectReviewFiles(changed, packageDirs);
     const patches = new Map();
@@ -517,7 +520,7 @@ export async function runReview(options) {
       const msg = excluded.length
         ? `Nothing to review between ${base} and HEAD: ${plural(excluded.length, 'changed file')}, all outside the package directories (${dirs}) or static resources.`
         : `No changes found in package directories (${dirs}) between ${base} and HEAD.`;
-      reportNothingToReview({ json, msg, base, packageDirs, excluded, binaryAssets: [], maxBytes, failOn: options.failOn });
+      reportNothingToReview({ json, msg, warnings, base, packageDirs, excluded, binaryAssets: [], maxBytes, failOn: options.failOn });
       return;
     }
     const firstDiff = await collect(maxBytes);
@@ -527,7 +530,7 @@ export async function runReview(options) {
       }
       const { binaryAssets } = firstDiff;
       const msg = `Nothing to review between ${base} and HEAD: the only changes in the package directories are ${plural(binaryAssets.length, 'binary asset')}, not reviewed: ${nameList(binaryAssets)}.`;
-      reportNothingToReview({ json, msg, base, packageDirs, excluded, binaryAssets, maxBytes, failOn: options.failOn });
+      reportNothingToReview({ json, msg, warnings, base, packageDirs, excluded, binaryAssets, maxBytes, failOn: options.failOn });
       return;
     }
 
@@ -552,7 +555,7 @@ export async function runReview(options) {
     ]);
 
     const metadataTypes = formatMetadataTypesSection(
-      parseDiffToMetadata(toNameStatusText(reviewed), { sourcePath: config.defaultSourcePath }),
+      parseDiffToMetadata(toNameStatusText(reviewed), { scope: scopePaths }),
       { maxMembers: MAX_NAMES },
     );
 

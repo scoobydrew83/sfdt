@@ -894,9 +894,17 @@ describe('the prompt is measured as it is sent (U062)', () => {
 
   it('U062: a package directory of "." or "./" covers the whole project', () => {
     for (const dot of ['.', './']) {
-      const dirs = runner.reviewPackageDirs({ packageDirectories: [{ path: dot }] });
+      const dirs = runner.reviewScope({ _projectRoot: '/p', packageDirectories: [{ path: dot }] }).packageDirs;
       expect(selectReviewFiles([{ status: 'M', path: 'classes/A.cls' }], dirs).reviewed, dot).toHaveLength(1);
     }
+  });
+
+  it('U062: a package directory outside the project is left out with a warning, and none inside is an error', () => {
+    const scope = (...dirs) => runner.reviewScope({ _projectRoot: '/p', packageDirectories: dirs.map((dir) => ({ path: dir })) });
+    const { packageDirs, warnings } = scope('./force-app', 'packages/b/', '../shared');
+    expect(packageDirs).toEqual(['force-app', 'packages/b']);
+    expect(warnings).toEqual([expect.stringContaining('"../shared" is outside the project folder')]);
+    expect(() => scope('../shared')).toThrow(/No package directory to compare is inside the project folder/);
   });
 
   it('U062: a file whose diff comes back empty is named, not forgotten', async () => {

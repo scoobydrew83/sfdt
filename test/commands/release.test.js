@@ -30,7 +30,9 @@ vi.mock('inquirer', () => ({
 
 vi.mock('fs-extra', () => ({
   default: {
-    ensureDir: vi.fn(),
+    lstat: async () => ({}),
+    mkdir: async () => {},
+    realpath: async (p) => p,
     pathExists: vi.fn().mockResolvedValue(false),
     writeFile: vi.fn().mockResolvedValue(undefined),
   },

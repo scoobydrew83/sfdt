@@ -12,6 +12,7 @@ vi.mock('fs-extra', () => ({
     readFile: vi.fn(),
     readJson: vi.fn(),
     stat: vi.fn(),
+    realpath: async (p) => p,
   },
 }));
 
@@ -182,8 +183,9 @@ describe('explain command', () => {
 
     await createProgram().parseAsync(['node', 'sfdt', 'explain']);
 
-    expect(fs.readFile).toHaveBeenCalledWith('/project/logs/deploy-latest.log', 'utf8');
-    expect(fs.readFile).not.toHaveBeenCalledWith('/project/logs/notes.txt', 'utf8');
+    const read = fs.readFile.mock.calls.map(([file]) => file);
+    expect(read).toContain('/project/logs/deploy-latest.log');
+    expect(read).not.toContain('/project/logs/notes.txt');
     expect(print.info).toHaveBeenCalledWith(expect.stringContaining('latest deploy log: logs/deploy-latest.log'));
   });
 

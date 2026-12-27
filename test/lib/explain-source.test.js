@@ -54,8 +54,20 @@ describe('default log for sfdt explain (U065)', () => {
 
   it('U065: a deploy-history archive is read as the deploy output it holds', async () => {
     const p = write('deploy-results/a.json', JSON.stringify({ schemaVersion: 'raw-1', rawOutput: 'the output' }), 1000);
-    expect(await readLogFile(p)).toBe('the output');
+    expect(await readLogFile(dir, p)).toBe('the output');
     const plain = write('deploy-1.log', 'plain text', 1000);
-    expect(await readLogFile(plain)).toBe('plain text');
+    expect(await readLogFile(dir, plain)).toBe('plain text');
+  });
+
+  it('U065: a deploy log that is a link to a file outside the project is refused, not read', async () => {
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'sfdt-outside-'));
+    try {
+      fs.writeFileSync(path.join(outside, 'secret.txt'), 'secret');
+      const link = path.join(dir, 'deploy-linked.log');
+      fs.symlinkSync(path.join(outside, 'secret.txt'), link);
+      await expect(readLogFile(dir, link)).rejects.toThrow(/Invalid log/);
+    } finally {
+      fs.rmSync(outside, { recursive: true, force: true });
+    }
   });
 });

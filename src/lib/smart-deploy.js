@@ -6,6 +6,7 @@ import { renderPackageXml, countMembers, unmappedFilesError } from './metadata-m
 import { computeMetadataDelta } from './metadata-delta.js';
 import { sanitizeApexSource } from './api-readiness.js';
 import { defaultApiVersion } from './api-version-default.js';
+import { packageDiffScope } from './source-dirs.js';
 
 /**
  * Smart-deploy planning: compute a changed-metadata delta from git, apply
@@ -27,14 +28,6 @@ export const DEFAULT_IMPACTING_TYPES = ['ApexClass', 'ApexTrigger', 'Flow'];
  */
 export const RELEVANT_TESTS_BETA_API = 66;
 
-function diffPathsForConfig(config) {
-  const sourcePath = config.defaultSourcePath || 'force-app/main/default';
-  const packages = config.packageDirectories || [];
-  return packages.length > 0
-    ? [...new Set(packages.map((p) => p.path.split('/')[0] + '/'))]
-    : [sourcePath.split('/')[0] + '/'];
-}
-
 /**
  * Compute the additive/destructive metadata delta between two git refs.
  */
@@ -42,16 +35,16 @@ export async function computeDelta({ base, head = 'HEAD', projectRoot, config })
   if (!isSafeGitRef(base) || !isSafeGitRef(head)) {
     throw new Error('Invalid git ref — refs must not start with "-" or contain shell metacharacters');
   }
-  const sourcePath = config.defaultSourcePath || 'force-app/main/default';
+  const scope = packageDiffScope({ ...config, _projectRoot: projectRoot });
   const baseRef = await resolveBaseRef(base, head, projectRoot);
   const { additive, destructive, unknown, unlistable, ignored, notDeleted, addCount, delCount } = await computeMetadataDelta({
     baseRef,
     head,
-    paths: diffPathsForConfig(config),
+    paths: scope.paths,
     cwd: projectRoot,
-    sourcePath,
+    protect: scope.leftOut,
   });
-  return { baseRef, additive, destructive, unknown, unlistable, ignored, notDeleted, addCount, delCount };
+  return { baseRef, additive, destructive, unknown, unlistable, ignored, notDeleted, addCount, delCount, warnings: scope.warnings };
 }
 
 /**
@@ -422,5 +415,6 @@ export async function prepareSmartDeploy({
     unknown: delta.unknown,
     unlistable: delta.unlistable ?? [],
     notDeleted: delta.notDeleted ?? [],
+    warnings: delta.warnings ?? [],
   };
 }

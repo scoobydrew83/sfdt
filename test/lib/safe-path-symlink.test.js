@@ -12,6 +12,7 @@ import {
   openFileContainedForWrite,
   resolveForExternalRead,
   resolveInProject,
+  containmentRoots,
 } from '../../src/lib/safe-path.js';
 
 let tmp;
@@ -234,5 +235,25 @@ describe('the refusal of a link that stays inside the project', () => {
     const link = path.join(project, 'logs', 'inside-link.log');
     await fs.symlink(path.join(project, 'logs', 'real.log'), link);
     await expect(readFileContained(project, link)).rejects.toThrow(/symlinks are not allowed/);
+  });
+});
+
+describe('containmentRoots', () => {
+  it('adds the configured folder only when it is outside the project, so a linked folder inside is no root', () => {
+    expect(containmentRoots('/project', '/project/logs')).toEqual(['/project']);
+    expect(containmentRoots('/project', '/var/log/sfdt')).toEqual(['/project', '/var/log/sfdt']);
+  });
+
+  it('creates a configured folder outside the project that does not exist yet', async () => {
+    const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'sfdt-roots-')));
+    try {
+      const project = path.join(dir, 'project');
+      const outside = path.join(dir, 'shared/manifests');
+      await fs.ensureDir(project);
+      await ensureDirContained(containmentRoots(project, outside), outside);
+      expect(await fs.pathExists(outside)).toBe(true);
+    } finally {
+      await fs.remove(dir);
+    }
   });
 });
