@@ -1,11 +1,3 @@
-// createElement + textContent only — every label and icon is escaped
-// automatically, so a rogue feature label has zero XSS surface here.
-// Gating is the caller's responsibility (see entrypoints/content.ts);
-// the menu rebuilds on every open so dynamic labels stay accurate.
-//
-// Mounts into the shared content root when one is set (the closed shadow root on
-// a Salesforce page — ui/shadow-host.ts + ui/content-root.ts), else document.body.
-
 import { getContentRoot } from './content-root.js';
 import { icon } from '../lib/icons.js';
 
@@ -54,8 +46,6 @@ const BUTTON_STYLE = [
   'transform: translateY(-50%)',
   'width: 32px',
   'height: 48px',
-  // A native <button> brings a UA border and its own font; strip both so the
-  // launcher looks identical to the <div> it replaced.
   'border: 0',
   'padding: 0',
   'font: inherit',
@@ -71,8 +61,6 @@ const BUTTON_STYLE = [
   'user-select: none',
 ].join('; ');
 
-// Matches the toolbar popup: header, scrollable command list, pinned footer.
-// Width tracks the popup's 320px so the two launchers feel like one thing.
 const MENU_STYLE = [
   'position: fixed',
   'top: 50%',
@@ -104,8 +92,6 @@ function styled<K extends keyof HTMLElementTagNameMap>(
   return el;
 }
 
-// The caller supplies menuItemsProvider so this module stays oblivious
-// to the registry shape.
 export function mountSideButton(opts: {
   doc?: Document;
   win?: Window;
@@ -115,7 +101,7 @@ export function mountSideButton(opts: {
   const doc = opts.doc ?? document;
   const win = opts.win ?? window;
 
-  // Only render in the top window, never inside Salesforce VF iframes.
+  // GUARD(test: extension/test/side-button.test.ts::does not render when running in a sub-frame): every iframe would get its own button
   if (win.top !== win.self) {
     return {
       refresh: () => {},
@@ -125,18 +111,13 @@ export function mountSideButton(opts: {
     };
   }
 
-  // Shadow root (Salesforce page) when set, else the light-DOM body (own pages
-  // + unit tests). Query our own nodes within the mount, not `doc`, since the
-  // closed shadow root is invisible to document.getElementById.
   const mount = getContentRoot() ?? doc.body;
 
-  // Re-mounts on the same page must not accumulate duplicate buttons.
+  // GUARD(test: extension/test/ui-guards.test.ts::replaces an earlier button instead of adding a second one): a second mount would add a second button
   mount.querySelector(`#${BUTTON_ID}`)?.remove();
   mount.querySelector(`#${MENU_ID}`)?.remove();
 
-  // A real <button>, not a <div> with a click handler: the launcher for every
-  // on-page tool was previously unreachable by keyboard, which made the whole
-  // injected menu mouse-only.
+  // GUARD(test: extension/test/side-button.test.ts::the launcher, the rows, close and Settings are all real buttons): the menu could not be used by keyboard
   const button = styled(doc, 'button', BUTTON_STYLE, {
     id: BUTTON_ID,
     type: 'button',
@@ -157,9 +138,6 @@ export function mountSideButton(opts: {
   menu.className = `sfdt-menu ${MENU_HIDDEN_CLASS}`;
 
   const header = doc.createElement('div');
-  // Shared with the toolbar popup (lib/ui-styles.ts). This row's padding,
-  // border and gap were previously an inline cssText string here and a
-  // byte-identical rule in the popup's stylesheet.
   header.className = 'sfdt-menu-header sfdt-panel-head';
   const headerIcon = doc.createElement('span');
   headerIcon.className = 'sfdt-glyph';
@@ -168,8 +146,6 @@ export function mountSideButton(opts: {
   const headerTitle = doc.createElement('span');
   headerTitle.className = 'sfdt-menu-title sfdt-panel-title';
   headerTitle.textContent = 'SFDT for Salesforce';
-  // A real <button>, not a styled <span>: the close affordance has to be
-  // reachable and activatable from the keyboard (CONVENTIONS.md a11y checklist).
   const headerClose = doc.createElement('button');
   headerClose.type = 'button';
   headerClose.className = 'sfdt-menu-close sfdt-btn sfdt-ghost';
@@ -188,8 +164,6 @@ export function mountSideButton(opts: {
   footer.className = 'sfdt-menu-footer';
   footer.style.cssText =
     'border-top: 1px solid var(--sfdt-color-border); background: var(--sfdt-color-surface-alt);';
-  // Was an <a href="#"> whose only job was to be clicked — a button that
-  // performs an in-page action, spelled as a link, with a fake target.
   const settingsLink = doc.createElement('button');
   settingsLink.type = 'button';
   settingsLink.id = 'sfdt-settings-link';
@@ -222,8 +196,6 @@ export function mountSideButton(opts: {
   }
 
   function buildMenuItemNode(item: MenuItem): HTMLButtonElement {
-    // A real <button>: these were <div>s with click handlers, so the menu had no
-    // keyboard path at all — you could open it and then not reach anything in it.
     const node = doc.createElement('button');
     node.type = 'button';
     node.className = 'sfdt-menu-item sfdt-nav-item';
@@ -275,8 +247,6 @@ export function mountSideButton(opts: {
     menu.classList.toggle(MENU_HIDDEN_CLASS, !state);
     menu.classList.toggle(MENU_VISIBLE_CLASS, state);
     button.setAttribute('aria-expanded', String(state));
-    // Move focus into the menu on open, so a keyboard user lands on the first
-    // command instead of having to tab through the whole host page to reach it.
     if (state) content.querySelector<HTMLElement>('.sfdt-menu-item')?.focus();
   }
 
@@ -293,8 +263,6 @@ export function mountSideButton(opts: {
     setOpen(false);
   });
 
-  // Esc closes the menu and returns focus to the launcher — the overlay rule
-  // from CONVENTIONS.md, which this menu previously did not honour.
   const keyHandler = (e: KeyboardEvent): void => {
     if (!isOpen || e.key !== 'Escape') return;
     e.stopPropagation();
@@ -305,16 +273,13 @@ export function mountSideButton(opts: {
 
   const docClickHandler = (e: MouseEvent): void => {
     if (!isOpen) return;
-    // composedPath() crosses the shadow boundary, so this works whether the menu
-    // lives in light DOM or inside the closed shadow root (where e.target is
-    // retargeted to the host and menu.contains(target) would wrongly miss).
+    // GUARD(test: extension/test/ui-guards.test.ts::stays open for a click inside the menu in the closed shadow root): in a closed shadow root the target is always the host
     const path = e.composedPath();
     if (path.includes(menu) || path.includes(button)) return;
     setOpen(false);
   };
   doc.addEventListener('click', docClickHandler);
 
-  // Initial render so the menu structure exists before the first open.
   renderMenu();
 
   return {

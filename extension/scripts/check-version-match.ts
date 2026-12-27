@@ -68,9 +68,6 @@ export function checkVersionMatch(opts: CheckOptions = {}): { version: string } 
   return { version: pkgVersion };
 }
 
-// --- Thin CLI wrapper ------------------------------------------------------
-// Only runs the guard when executed directly (node scripts/check-version-match.ts),
-// never when imported by the test.
 const invokedDirectly =
   typeof process.argv[1] === 'string' &&
   resolve(process.argv[1]) === fileURLToPath(import.meta.url);

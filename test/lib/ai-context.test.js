@@ -31,10 +31,6 @@ import {
   frameProvidedContext,
 } from '../../src/lib/ai-context.js';
 
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
 function makeConfig(overrides = {}) {
   return { _projectRoot: '/project', ...overrides };
 }
@@ -42,10 +38,6 @@ function makeConfig(overrides = {}) {
 beforeEach(() => {
   vi.resetAllMocks();
 });
-
-// ---------------------------------------------------------------------------
-// resolveLogDir
-// ---------------------------------------------------------------------------
 
 describe('resolveLogDir', () => {
   it('returns logDir as-is when it is an absolute path', () => {
@@ -63,10 +55,6 @@ describe('resolveLogDir', () => {
     expect(resolveLogDir(config)).toBe('/project/logs');
   });
 });
-
-// ---------------------------------------------------------------------------
-// buildProjectContext
-// ---------------------------------------------------------------------------
 
 describe('buildProjectContext', () => {
   it('returns empty string when config has no relevant fields', async () => {
@@ -132,10 +120,6 @@ describe('buildProjectContext', () => {
     expect(result).not.toContain('Apex Classes');
   });
 });
-
-// ---------------------------------------------------------------------------
-// readLatestTestRuns
-// ---------------------------------------------------------------------------
 
 describe('readLatestTestRuns', () => {
   it('returns [] when test-results dir does not exist', async () => {
@@ -252,7 +236,6 @@ describe('readLatestTestRuns', () => {
       'b.json',
       'a.json',
     ]);
-    // Each readJson call returns a valid envelope
     fs.readJson.mockResolvedValue({
       schemaVersion: '1',
       type: 'test-run',
@@ -266,7 +249,6 @@ describe('readLatestTestRuns', () => {
 
   it('skips latest.json in archive listing', async () => {
     fs.pathExists.mockResolvedValue(true);
-    // latest.json must be filtered out; only one real archive file
     fs.readdir.mockResolvedValue(['latest.json', '2026-04-20T10-00-00.json']);
     fs.readJson.mockResolvedValue({
       schemaVersion: '1',
@@ -279,10 +261,6 @@ describe('readLatestTestRuns', () => {
     expect(runs).toHaveLength(1);
   });
 });
-
-// ---------------------------------------------------------------------------
-// readLatestPreflight
-// ---------------------------------------------------------------------------
 
 describe('readLatestPreflight', () => {
   it('returns null when no preflight files exist', async () => {
@@ -321,7 +299,6 @@ describe('readLatestPreflight', () => {
   });
 
   it('falls back to preflight_*.json legacy files when primary does not exist', async () => {
-    // pathExists returns false so primary is skipped
     fs.pathExists.mockResolvedValue(false);
     fs.readdir.mockResolvedValue(['preflight_2026-04-24.json', 'preflight_2026-04-23.json']);
     fs.readJson.mockResolvedValue({
@@ -342,10 +319,6 @@ describe('readLatestPreflight', () => {
     expect(result).toBeNull();
   });
 });
-
-// ---------------------------------------------------------------------------
-// readDeployHistory
-// ---------------------------------------------------------------------------
 
 describe('readDeployHistory', () => {
   it('returns [] when deploy-history.json is missing', async () => {
@@ -382,10 +355,6 @@ describe('readDeployHistory', () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// buildContextBlock
-// ---------------------------------------------------------------------------
-
 describe('buildContextBlock', () => {
   it('joins non-empty sections with two newlines', () => {
     const result = buildContextBlock(['section one', 'section two', 'section three']);
@@ -405,10 +374,6 @@ describe('buildContextBlock', () => {
     expect(buildContextBlock(['only'])).toBe('only');
   });
 });
-
-// ---------------------------------------------------------------------------
-// formatTestRunsSection
-// ---------------------------------------------------------------------------
 
 describe('formatTestRunsSection', () => {
   it('returns empty string for empty array', () => {
@@ -450,13 +415,9 @@ describe('formatTestRunsSection', () => {
     ];
     const result = formatTestRunsSection(runs);
     const lines = result.split('\n');
-    expect(lines).toHaveLength(3); // header + 2 run lines
+    expect(lines).toHaveLength(3);
   });
 });
-
-// ---------------------------------------------------------------------------
-// formatPreflightSection
-// ---------------------------------------------------------------------------
 
 describe('formatPreflightSection', () => {
   it('returns empty string for null input', () => {
@@ -506,10 +467,6 @@ describe('formatPreflightSection', () => {
     expect(result).toContain('unknown');
   });
 });
-
-// ---------------------------------------------------------------------------
-// formatDeployHistorySection
-// ---------------------------------------------------------------------------
 
 describe('formatDeployHistorySection', () => {
   it('returns empty string for empty array', () => {
@@ -563,10 +520,6 @@ describe('formatDeployHistorySection', () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// formatMetadataTypesSection
-// ---------------------------------------------------------------------------
-
 describe('formatMetadataTypesSection', () => {
   it('returns empty string when no types present', () => {
     expect(formatMetadataTypesSection({ additive: {}, destructive: {} })).toBe('');
@@ -605,10 +558,6 @@ describe('formatMetadataTypesSection', () => {
     expect(result).toContain('ApexClass');
   });
 });
-
-// ---------------------------------------------------------------------------
-// HTTP-provider context shims
-// ---------------------------------------------------------------------------
 
 describe('frameProvidedContext', () => {
   it('returns empty string when content is empty', () => {
@@ -665,5 +614,16 @@ describe('gatherLatestTestResults', () => {
     const out = await gatherLatestTestResults(makeConfig(), 10);
     expect(out).toMatch(/truncated/);
     expect(out.length).toBeLessThan(50);
+  });
+});
+
+describe('gatherLatestTestResults guards', () => {
+  it('picks the newest file by time, not by name', async () => {
+    vi.resetAllMocks();
+    fs.pathExists.mockImplementation(async (p) => p.endsWith('test-results'));
+    fs.readdir.mockResolvedValue(['a.json', 'z.json']);
+    fs.stat.mockImplementation(async (p) => ({ mtimeMs: p.endsWith('a.json') ? 2 : 1 }));
+    fs.readFile.mockImplementation(async (p) => path.basename(p));
+    expect(await gatherLatestTestResults(makeConfig())).toBe('a.json');
   });
 });

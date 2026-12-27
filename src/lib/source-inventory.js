@@ -1,0 +1,74 @@
+import path from 'path';
+import fs from 'fs-extra';
+import { glob } from 'glob';
+import { createSourceResolver, createForceIgnore, holdsInFileMembers, isUnitTestPath } from './metadata-registry.js';
+
+/**
+ * Which metadata members does a source directory hold? Resolved through the
+ * Salesforce metadata registry, so the answer covers every type the
+ * Salesforce CLI deploys and names members the way package.xml and
+ * `sf org list metadata` do.
+ *
+ * Members kept inside one file are listed too: a CustomLabels file yields
+ * `CustomLabels` and each `CustomLabel` in it.
+ *
+ * @param {string} absDir - Absolute path of the directory to scan
+ * @param {object} [options]
+ * @param {string} [options.projectRoot] - Project root: paths are reported
+ *   relative to it and its .forceignore is honoured. Defaults to `absDir`.
+ * @returns {Promise<{ inventory: Map<string, Set<string>>, unmapped: string[], unlistable: Array<{ file: string, type: string }> }>}
+ *   `unmapped` lists files that are not ignored and have no metadata type.
+ *   `unlistable` lists files of a type the registry keeps out of every
+ *   manifest (the Data Cloud types of a `d360` folder): they are not part of
+ *   the inventory, and they are not unmapped either.
+ */
+export async function buildSourceInventory(absDir, { projectRoot } = {}) {
+  const root = projectRoot ?? absDir;
+  const inventory = new Map();
+  const unmapped = [];
+  const unlistable = [];
+
+  if (!(await fs.pathExists(absDir))) return { inventory, unmapped, unlistable };
+
+  const found = await glob('**/*', { cwd: absDir, nodir: true, dot: true, absolute: false });
+  const prefix = path.relative(root, absDir).split(path.sep).join('/');
+  const files = found
+    .map((f) => f.split(path.sep).join('/'))
+    .map((f) => (prefix ? `${prefix}/${f}` : f))
+    .sort();
+  if (files.length === 0) return { inventory, unmapped, unlistable };
+
+  const forceIgnore = createForceIgnore(root);
+  const kept = files.filter((f) => !isUnitTestPath(f) && !forceIgnore.denies(f));
+
+  const contents = {};
+  for (const file of kept) {
+    if (!holdsInFileMembers(file)) continue;
+    try {
+      contents[file] = await fs.readFile(path.join(root, file), 'utf-8');
+    } catch {
+    }
+  }
+
+  const resolver = createSourceResolver(kept, { contents });
+  const add = (type, member) => {
+    if (!inventory.has(type)) inventory.set(type, new Set());
+    inventory.get(type).add(member);
+  };
+
+  for (const file of kept) {
+    const resolved = resolver.resolve(file);
+    if (!resolved) {
+      const hidden = resolver.unlistable(file);
+      if (hidden) unlistable.push({ file, type: hidden.type });
+      else unmapped.push(file);
+      continue;
+    }
+    add(resolved.type, resolved.member);
+    if (resolved.childType) {
+      for (const child of resolved.children) add(resolved.childType, child);
+    }
+  }
+
+  return { inventory, unmapped, unlistable };
+}

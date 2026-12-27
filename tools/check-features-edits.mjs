@@ -26,7 +26,6 @@ const FEATURES = path.join(ROOT, 'FEATURES.json');
 const GP = 'docs/golden-principles.md';
 const violations = [];
 
-// ── Rule 1: structure ──────────────────────────────────────────────────────
 let data;
 try {
   data = JSON.parse(fs.readFileSync(FEATURES, 'utf-8'));
@@ -43,7 +42,6 @@ if (!Array.isArray(data.features)) {
   process.exit(1);
 }
 
-// field -> (value) => ok?
 const REQUIRED = {
   id: (v) => typeof v === 'string' && v.length > 0,
   category: (v) => typeof v === 'string' && v.length > 0,
@@ -68,7 +66,6 @@ data.features.forEach((entry, i) => {
       );
     }
   }
-  // Coupling: a passing feature must cite evidence.
   if (entry.passes === true && (entry.evidence === null || entry.evidence === undefined || entry.evidence === '')) {
     violations.push(
       `entry "${id}" — passes:true but evidence is empty.\n` +
@@ -81,7 +78,6 @@ data.features.forEach((entry, i) => {
   }
 });
 
-// ── Rule 2: edit scope (only when diverged from the default branch) ─────────
 function git(args) {
   const r = spawnSync('git', args, { cwd: ROOT, encoding: 'utf-8' });
   return r.status === 0 ? r.stdout.trim() : null;
@@ -89,18 +85,12 @@ function git(args) {
 
 function baseCandidates() {
   const names = ['develop', 'main', 'master'];
-  const head = git(['rev-parse', '--abbrev-ref', 'origin/HEAD']); // e.g. "origin/main"
+  const head = git(['rev-parse', '--abbrev-ref', 'origin/HEAD']);
   if (head) names.unshift(head.replace(/^origin\//, ''));
   return [...new Set(names)].filter((b) => git(['rev-parse', '--verify', '--quiet', b]) !== null);
 }
 
-// The fork point is the merge-base CLOSEST to HEAD, not the merge-base with
-// whatever `origin/HEAD` happens to name. In a develop -> main gitflow
-// `origin/HEAD` is main, but work forks from develop — and merge-base(HEAD, main)
-// sits back at the last release merge, so every develop commit since then
-// replays as if this branch had added it. That made the whole of FEATURES.json
-// (added to develop after the last promotion) read as one giant addition and
-// tripped Rule 2 on every branch, develop included.
+// GUARD(test: test/repo-tools-guards.test.js::compares with the closest branch, so entries added on develop are not this): origin/HEAD is main, so entries from develop would read as edits
 function forkPoint() {
   let best = null;
   for (const b of baseCandidates()) {
@@ -113,9 +103,6 @@ function forkPoint() {
 }
 
 const inRepo = git(['rev-parse', '--is-inside-work-tree']) === 'true';
-// Compare the fork point to the working tree — captures both this branch's
-// commits and uncommitted edits. On the integration branch itself the fork
-// point IS HEAD, so the diff is empty and only the structure rules apply.
 const mergeBase = inRepo ? forkPoint() : null;
 const diff = mergeBase ? git(['diff', '--no-color', '-U0', mergeBase, '--', 'FEATURES.json']) : null;
 
@@ -123,13 +110,11 @@ if (diff) {
   const allowed = /^\s*"(passes|evidence)"\s*:/;
   const locked = /^\s*"(id|category|description|steps|source)"\s*:/;
   for (const raw of diff.split('\n')) {
-    if (!/^[+-]/.test(raw) || /^(\+\+\+|---)/.test(raw)) continue; // skip file headers
+    if (!/^[+-]/.test(raw) || /^(\+\+\+|---)/.test(raw)) continue;
     const content = raw.slice(1);
-    if (allowed.test(content)) continue; // passes/evidence changes are fine
-    if (content.trim() === '') continue; // pure whitespace add/remove
-    // ponytail: skip brace/bracket-only lines — they're reformat/EOF-newline
-    // noise, never a real edit. An added/removed ENTRY still trips this check
-    // via its "id"/"description"/… key lines below, so nothing slips through.
+    if (allowed.test(content)) continue;
+    if (content.trim() === '') continue;
+    // GUARD(test: test/repo-tools-guards.test.js::lets a line with only brackets change, since every real edit also changes a): reformatting changes bracket lines; a real edit changes a keyed line
     if (/^[{}[\],\s]+$/.test(content)) continue;
     const m = content.match(locked);
     if (m) {

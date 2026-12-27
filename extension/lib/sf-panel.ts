@@ -1,16 +1,6 @@
-// Pure, chrome-free decision logic for the docked side panel's org-follow and
-// auto-enable behaviours (P2-3 PR-2). Kept out of ui/workspace-host.ts — which
-// pulls in every feature module — so the *background service worker* can import
-// just these predicates without dragging the whole tool host into the worker
-// bundle. Both the panel (entrypoints/sidepanel) and the worker
-// (entrypoints/background) share these, so the two can't drift.
-
 import { salesforceHostFromUrl } from './sf-tab.js';
 import { lightningHostname } from './hostname.js';
 
-// The Salesforce host suffixes the panel can bind to. Mirrors the content
-// script's match patterns; `salesforceHostFromUrl` already gates a URL to this
-// same family, so this is the panel-binding gate on an already-extracted host.
 export const SF_HOST_SUFFIXES = [
   '.salesforce.com',
   '.salesforce-setup.com',

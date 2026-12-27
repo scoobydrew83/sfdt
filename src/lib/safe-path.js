@@ -1,6 +1,7 @@
 import path from 'path';
 import fs from 'fs-extra';
 import { constants as fsConstants } from 'node:fs';
+import { randomUUID } from 'node:crypto';
 
 /**
  * Path-containment guards shared by every surface that turns caller-supplied
@@ -18,8 +19,7 @@ import { constants as fsConstants } from 'node:fs';
  * authorises the *operation*, while the model still supplies the argument.
  */
 
-// Data-set names become a path segment under the data dir — keep them to a
-// conservative identifier charset (no dots, slashes, or leading '-').
+// GUARD(test: test/lib/safe-path.test.js::rejects a traversal used as a data-set name): the name becomes a path segment
 export const SET_RE = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
 
 /**
@@ -140,6 +140,55 @@ export async function openFileContainedForWrite(root, absPath, options = {}) {
 const WRITE_NOFOLLOW = fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_TRUNC | fsConstants.O_NOFOLLOW;
 
 /**
+ * `writeFileContained`, but all or nothing: the data goes to a temporary file in the same
+ * folder, which then replaces the target in one step. A write that is interrupted leaves the
+ * old file as it was (and a `.<name>.*.tmp` beside it), and a reader never sees half a file.
+ *
+ * A rename would replace a symlink rather than follow it, but a symlinked target is refused
+ * here as it is by the other writers.
+ *
+ * @param {object} [options] `mode` of the file (default 0o666 less the umask), `label`.
+ */
+export async function writeFileAtomicContained(root, absPath, data, { mode = 0o666, label = 'path' } = {}) {
+  const target = await containedWriteTarget(root, absPath, label);
+  const existing = await fs.lstat(target).catch(() => null);
+  if (existing?.isSymbolicLink()) throw new Error(`Invalid ${label}: symlinks are not allowed`);
+  const tmp = path.join(path.dirname(target), `.${path.basename(target)}.${process.pid}-${randomUUID()}.tmp`);
+  try {
+    const fd = await fs.open(tmp, fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_EXCL, mode);
+    try {
+      await fs.writeFile(fd, data, 'utf8');
+      await fs.fsync(fd);
+    } finally {
+      await fs.close(fd);
+    }
+    await fs.rename(tmp, target);
+  } catch (err) {
+    await fs.remove(tmp).catch(() => {});
+    throw err;
+  }
+}
+
+/**
+ * Create `dir` and its missing parents, only when the place they would really be created in
+ * lies inside `root`. `fs.ensureDir` follows a symlink and creates folders at its target
+ * before any contained write gets to refuse it.
+ *
+ * @param {object} [options] `mode` of the folders it creates, `label` (default 'path').
+ */
+export async function ensureDirContained(root, dir, { mode = 0o777, label = 'path' } = {}) {
+  const resolved = path.resolve(dir);
+  if (!lexicallyInside(root, resolved)) throw new Error(`Invalid ${label}: resolves outside the project`);
+  let existing = resolved;
+  while (!(await fs.lstat(existing).catch(() => null)) && path.dirname(existing) !== existing) existing = path.dirname(existing);
+  const real = await fs.realpath(existing).catch(() => null);
+  // GUARD(test: test/lib/safe-path-symlink.test.js::G06: creates nothing through a link out of the project, dangling or not): a link that leads nowhere is refused
+  if (!real) throw new Error(`Invalid ${label}: symlinks are not allowed`);
+  await assertInsideRoot(root, real, label);
+  await fs.mkdir(resolved, { recursive: true, mode });
+}
+
+/**
  * The containment half of a contained write, shared by the whole-string and streaming
  * writers so there is one copy of it: lexical pre-check, then the PARENT realpath-checked
  * (the leaf may not exist yet, so it has no realpath of its own). Returns the physical path
@@ -252,9 +301,7 @@ export async function readFileContained(root, absPath, options = {}) {
 
   const realPath = await fs.realpath(resolved).catch(() => null);
   if (!realPath) {
-    // Distinguish "not there" from "escapes the project". Both are refusals, but a caller
-    // mapping one to a 404 and the other to a 403 needs to tell them apart, and an operator
-    // reading the log should not see a containment error for a plain missing file.
+    // GUARD(test: test/lib/safe-path-symlink.test.js::reports a missing file as ENOENT, not as a containment failure): callers answer 404 for a missing file and 403 for a refusal
     throw Object.assign(new Error(`Invalid ${label}: file not found`), { code: 'ENOENT' });
   }
   await assertInsideRoot(root, realPath, label);
@@ -265,8 +312,7 @@ export async function readFileContained(root, absPath, options = {}) {
       flag: fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW,
     });
   } catch (err) {
-    // ELOOP is O_NOFOLLOW refusing a symlink — a refusal, not a missing file. Callers map
-    // "not found" to 404 and this must not land there.
+    // GUARD(test: test/lib/safe-path-symlink.test.js::says that links are not allowed, so no caller reads it as a missing file): a refused link must not read as a missing file
     if (err?.code === 'ELOOP') {
       throw new Error(`Invalid ${label}: symlinks are not allowed`);
     }
@@ -315,8 +361,6 @@ export const API_NAME_RE = /^[A-Za-z][A-Za-z0-9_]*$/;
 export function assertApiName(value, what = 'API name') {
   const str = String(value ?? '');
   if (!API_NAME_RE.test(str)) {
-    // Wording kept from the original private copy in field-impact-runner.js —
-    // this is a shared extraction, not a change to what users see.
     throw new Error(`"${str}" is not a valid ${what} API name.`);
   }
   return str;

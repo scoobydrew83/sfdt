@@ -28,10 +28,6 @@ function spyModal() {
   return { modal, calls };
 }
 
-// The client now delegates every Salesforce call to the worker's sfApiFetch
-// route, so the test bus plays the worker: it returns the response *text* (never
-// a sid). recordsBus answers any query with the given records; failingBus
-// returns a proxy error.
 function recordsBus(records: unknown[]): MessageBus {
   return {
     sendMessage: (async () => ({
@@ -89,7 +85,6 @@ describe('extension/features/flow-health-check', () => {
 
   describe('buildReport', () => {
     it('produces a report with metrics, issue families, and raw JSON', () => {
-      // Use a minimal in-memory normalized flow shape.
       const normalized = {
         meta: {
           flowVersionId: null,
@@ -179,7 +174,7 @@ describe('extension/features/flow-health-check', () => {
         Metadata: {
           label: 'Demo Flow',
           description: 'A demo flow.',
-          // Saved at the current API version so the outdated-version rule stays quiet.
+          // GUARD(test: extension/test/flow-health-check.test.ts::runs the full pipeline end-to-end and renders a report): the outdated version rule would add a finding
           apiVersion: expectedGaApiVersion(new Date()),
           processType: 'Flow',
           start: { recordTriggerType: 'CreateAndUpdate', object: 'Account', filters: [{}] },
@@ -212,7 +207,6 @@ describe('extension/features/flow-health-check', () => {
     });
 
     it("U095: measures the flow's API version against the org's, not a fixed 65", async () => {
-      // Six versions behind an org on v70.0; only one behind the old fixed 65.
       const flow = {
         Id: '301abc',
         MasterLabel: 'Lagging Flow',
@@ -264,7 +258,6 @@ describe('extension/features/flow-health-check', () => {
       });
       await feature.onActivate?.();
       const report = (calls.find((c) => c.kind === 'report')!.payload) as HealthReport;
-      // High severity finding present.
       expect(report.summary.severityCounts.high).toBeGreaterThanOrEqual(1);
       expect(report.summary.overallScore).toBeLessThan(100);
     });

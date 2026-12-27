@@ -45,7 +45,6 @@ describe('mirrorTelemetry', () => {
   it('never throws when the destination is unwritable — telemetry cannot break the measured', () => {
     const file = path.join(dir, 'a-file');
     fs.writeFileSync(file, 'not a directory');
-    // parent of the target is a regular file, so mkdir/append must fail
     expect(mirrorTelemetry({ type: 'verdict' }, path.join(file, 'telemetry.jsonl'))).toBe(false);
   });
 });
@@ -69,7 +68,6 @@ describe('redactForPublic', () => {
     expect(out.summary.criteria).toBeUndefined();
     expect(out.summary.phase).toBe('p1');
     expect(JSON.stringify(out)).not.toContain('secret sauce');
-    // input is not mutated — the private mirror still needs the full row
     expect(row.summary.criteria).toHaveLength(2);
   });
 

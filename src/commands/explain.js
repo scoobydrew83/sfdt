@@ -19,9 +19,7 @@ import {
 import { findLatestDeployLog, readLogFile } from '../lib/explain-source.js';
 import { runHeuristicAnalysis, formatStructuredForAi, NO_MATCH_MESSAGE } from '../lib/explain-heuristics.js';
 
-const MAX_LOG_SIZE_BYTES = 512 * 1024; // 512 KB cap sent to the model
-// A structured deploy result is parsed whole up to this size (componentSuccesses and coverage
-// make a large deploy's JSON big); only its failures go to the model.
+const MAX_LOG_SIZE_BYTES = 512 * 1024;
 const MAX_STRUCTURED_BYTES = 64 * 1024 * 1024;
 
 export function registerExplainCommand(program) {
@@ -37,13 +35,10 @@ export function registerExplainCommand(program) {
         const projectRoot = config._projectRoot;
 
         const logContent = await resolveLogContent(file, options, config);
-        if (logContent === null) return; // message already printed
+        if (logContent === null) return;
 
         const trimmed = truncateLog(logContent);
 
-        // Always print the offline summary first — it is fast and works offline. A structured
-        // deploy result (`sf project deploy ... --json`) is read first; patterns are for pasted text.
-        // The structured read uses the whole content: cutting JSON to its tail would break it.
         const analysis = runHeuristicAnalysis(logContent.length <= MAX_STRUCTURED_BYTES ? logContent : trimmed.content);
         const { found, findings, structured } = analysis;
 
@@ -96,8 +91,6 @@ export function registerExplainCommand(program) {
         ]);
 
         const explainPrompt = await getPrompt('explain', config._configDir);
-        // With a structured result, the model gets its failures (not successes, coverage
-        // data or file lists) and is told where they came from.
         const structuredBlock = structured
           ? '## STRUCTURED DEPLOY RESULT\nThe deployment log below is the structured result of `sf project deploy ... --json`, reduced to its failures, test failures, coverage warnings and notifications.'
           : '';
@@ -148,7 +141,6 @@ async function resolveLogContent(file, options, config) {
     return readStdin();
   }
 
-  // Default: find the latest log
   const logDir = config.logDir
     ? path.isAbsolute(config.logDir)
       ? config.logDir
@@ -190,7 +182,7 @@ function truncateLog(content) {
   if (content.length <= MAX_LOG_SIZE_BYTES) {
     return { content, truncated: false };
   }
-  // Keep the tail — error details are usually at the bottom
+  // GUARD(test: test/commands/explain.test.js::keeps the tail of a log over the size cap): errors sit at the end of a log; keep the tail
   return { content: content.slice(-MAX_LOG_SIZE_BYTES), truncated: true };
 }
 

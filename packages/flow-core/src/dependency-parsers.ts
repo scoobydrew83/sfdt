@@ -1,7 +1,3 @@
-// Pure, browser-safe heuristic extractors for dependency edges that Salesforce's
-// MetadataComponentDependency Tooling API does not record. Regex/string only —
-// no fs, no org, no XML-parser dependency. Best-effort by design.
-
 export type InferredRefKind =
   | 'apex-dynamic'
   | 'apex-string'
@@ -89,7 +85,6 @@ export function extractLwcApexRefs(js: string): InferredRef[] {
   return dedupe(refs);
 }
 
-// Common formula function/operator names to ignore when scanning for field refs.
 const FORMULA_KEYWORDS = new Set([
   'IF', 'AND', 'OR', 'NOT', 'TEXT', 'VALUE', 'LEN', 'TRIM', 'ABS', 'ROUND',
   'MIN', 'MAX', 'MOD', 'FLOOR', 'CEILING', 'SQRT', 'ISBLANK', 'ISNULL', 'BLANKVALUE',
@@ -101,13 +96,11 @@ const FORMULA_KEYWORDS = new Set([
 
 /** Field/object references inside a custom field's <formula>. */
 export function extractFormulaRefs(fieldXml: string): InferredRef[] {
-  // `[^<]*` (not `[\s\S]*?`) keeps this linear: in valid metadata XML a `<` inside
-  // formula text is entity-escaped (`&lt;`), so the body never contains a raw `<`.
+  // GUARD(test: packages/flow-core/test/dependency-parsers.test.ts::a file full of unclosed formula tags is read in linear time): a lazy match takes quadratic time on unclosed tags
   const fm = /<formula>([^<]*)<\/formula>/i.exec(fieldXml);
   if (!fm) return [];
   const formula = fm[1]!;
   const refs: InferredRef[] = [];
-  // Relationship-qualified refs first (e.g. Territory__r.Code__c, Account.Name).
   const dotted = /\b([A-Za-z]\w*)\.([A-Za-z]\w*(?:__c|__r)?)\b/g;
   let m: RegExpExecArray | null;
   while ((m = dotted.exec(formula)) !== null) {
@@ -117,7 +110,6 @@ export function extractFormulaRefs(fieldXml: string): InferredRef[] {
       refs.push({ toName: head, toType, kind: 'formula', evidence: `${m[1]!}.${m[2]!}`, line: 1 });
     }
   }
-  // Bare custom field tokens (Region__c).
   const tokens = /\b[A-Za-z]\w*__c\b/g;
   while ((m = tokens.exec(formula)) !== null) {
     refs.push({ toName: m[0]!, toType: 'CustomField', kind: 'formula', evidence: m[0]!, line: 1 });
@@ -130,9 +122,7 @@ export function extractFlowRefs(xml: string): InferredRef[] {
   const refs: InferredRef[] = [];
   let m: RegExpExecArray | null;
 
-  // Match the whole <subflows> block first, then pull <flowName> from inside it —
-  // one lazy segment per regex (like the <actionCalls> handling below) instead of
-  // two, which keeps matching linear (avoids the polynomial-backtracking shape).
+  // GUARD(test: packages/flow-core/test/dependency-parsers.test.ts::a subflow element without a flow name does not take the name of the next one): a subflow without a name would take the name of the next
   const subflow = /<subflows\b[\s\S]*?<\/subflows>/g;
   while ((m = subflow.exec(xml)) !== null) {
     const nameM = /<flowName>([^<]+)<\/flowName>/.exec(m[0]!);

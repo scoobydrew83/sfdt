@@ -18,8 +18,7 @@ import { mountHealthModal, type HealthModalHandle, type HealthReport } from '../
 import { showToast } from '../ui/toast.js';
 import { copyToClipboard } from '../ui/clipboard.js';
 
-// flow-core's rules, measured against the org's API version (the session
-// client's) rather than a fixed number.
+// GUARD(test: extension/test/flow-health-check.test.ts::U095: measures the flow's API version against the org's, not a fixed 65): the check would measure against a fixed version
 function rulesConfigFor(api: SalesforceApiClient) {
   const orgVersion = parseApiVersion(api.apiVersion);
   return orgVersion === null ? DEFAULT_RULES_CONFIG : { ...DEFAULT_RULES_CONFIG, currentApiVersion: orgVersion };
@@ -109,7 +108,6 @@ export interface FlowHealthCheckOptions {
   doc?: Document;
   win?: Window;
   api?: SalesforceApiClient;
-  // Test seam — pre-mount a stub modal to bypass DOM assertions.
   modal?: HealthModalHandle;
 }
 
@@ -150,9 +148,6 @@ export function createFlowHealthCheckFeature(options: FlowHealthCheckOptions = {
         return;
       }
 
-      // Read flowId from the feature's own window so it stays consistent
-      // with the context check above — the api may use a different window
-      // in tests.
       const flowId = new URL(win.location.href).searchParams.get('flowId');
       if (!flowId) {
         getModal().showError('Could not determine the current Flow ID from the URL.');

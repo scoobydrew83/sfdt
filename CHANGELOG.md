@@ -7,20 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Deprecated
-
-- **`sfdt skills export --target cursor | codex | windsurf`** (U168) are deprecated aliases of the
-  new `--target agents`. They still work: each writes the `agents` layout and prints one deprecation
-  line on stderr (and a warning in the `--json` envelope). Use `--target agents`.
-- **The `sf-lwc` and `sf-apex-review` agent skills** (V12, DEC-11) are deprecated and will be
-  removed in a future release. Nothing is removed yet: both still ship in the skills pack. Each now
-  opens with a line pointing to Salesforce's replacement skill (`experience-lwc-generate` and
-  `platform-apex-generate`, from `npx skills add forcedotcom/sf-skills` or, in Claude Code,
-  `/plugin install salesforce-development@claude-plugins-official`) and carries the deprecation
-  notice. The six sibling skills that handed off to `sf-apex-review` by name (`sf-deploy`,
-  `sf-data`, `sf-org-audit`, `sf-pmd-scan`, `sf-flow-review`, `sf-test`), and `sf-lwc`, now hand
-  off to an Apex review with Salesforce's Apex skills or `sfdt review` instead.
-
 ### Changed
 
 - **`sfdt explain` with no file reads the latest deploy log** (U065). The default (and `--latest`)
@@ -48,8 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the review text. `--fail-on critical|high|medium|low` exits 1 when a finding is at or above that
   severity, and also when the review has no clear verdict. `--comment` (with optional `--pr <number>`) posts
   the review on the pull request through the same sink as `sfdt pr comment`. With any of the three the
-  AI provider runs without blocking; an AI run that returns nothing now fails the command. `emitJson`
-  takes an optional `status` so a JSON result that fails a gate carries exit code 1 in `status`.
+  AI provider runs without blocking; an AI run that returns nothing now fails the command.
   With any of the three options the prompt also asks for one verdict, a JSON block of findings
   (`sfdtFindings`) that is the last thing in the answer; it is removed before the review is shown,
   posted or returned. The verdict is what the gate judges. When it is missing, not at the end, there
@@ -99,6 +84,236 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   API 67.0 and later and which `sfdt quality --api67` already flags. The review also gets an
   API VERSION SECURITY section built from the project's `sourceApiVersion`: below 67.0 Apex runs in
   system mode by default, from 67.0 in user mode, and an unknown version gets both rules.
+
+## [0.30.0] - 2026-12-26
+
+Ships with `@sfdt/flow-core` 0.17.0, `@sfdt/plugin` 0.30.0, the Chrome extension 0.19.0 and the VS Code
+extension 0.8.0. The bridge protocol moves from 1.4 to 1.5.
+
+**Before you upgrade:** it needs Node.js 22.19.0 or later, a changed file with no metadata type now stops
+a manifest or smart deploy, and `sfdt plugin create`, `sfdt deploy --managed` and the legacy test tools
+are gone. Details are under Changed and Removed.
+
+### Security
+
+- **A project's own Claude Code settings no longer load when sfdt starts Claude.** AI commands
+  (`sfdt review`, `sfdt explain`, the dashboard's AI features, the deployment assistant's PR summary) ran
+  `claude` in the project folder with that project's `.claude/settings.json`, so a hook in a cloned
+  repository could run a command as you. sfdt now passes `--setting-sources user`: your own settings
+  still apply, but the project's settings, hooks, `.mcp.json` and `CLAUDE.md` are not loaded. Update Claude Code if it
+  reports an unknown option.
+
+### Deprecated
+
+- **The Chrome native messaging host and `sfdt extension install-host`** (V18, V22, DEC-09) are
+  deprecated and will be removed in a future release. `sfdt ui` on localhost is the supported way for
+  the Chrome extension to reach sfdt. Nothing is removed yet: `install-host` still works and prints one
+  deprecation notice on stderr (and a warning in the `--json` envelope). Only a custom build of the
+  extension with Chrome's `nativeMessaging` permission can use an installed host, and it still can; the
+  published extension does not request that permission. `sfdt extension status` and `uninstall-host`
+  stay available after the removal; they no longer depend on the host's own code. The install banner
+  and `sfdt doctor` no longer recommend the host.
+- **`sfdt skills export --target cursor | codex | windsurf`** (U168) are deprecated aliases of the
+  new `--target agents`. They still work: each writes the `agents` layout and prints one deprecation
+  line on stderr (and a warning in the `--json` envelope). Use `--target agents`.
+- **The `sf-lwc` and `sf-apex-review` agent skills** (V12, DEC-11) are deprecated and will be
+  removed in a future release. Nothing is removed yet: both still ship in the skills pack. Each now
+  opens with a line pointing to Salesforce's replacement skill (`experience-lwc-generate` and
+  `platform-apex-generate`, from `npx skills add forcedotcom/sf-skills` or, in Claude Code,
+  `/plugin install salesforce-development@claude-plugins-official`) and carries the deprecation
+  notice. The six sibling skills that handed off to `sf-apex-review` by name (`sf-deploy`,
+  `sf-data`, `sf-org-audit`, `sf-pmd-scan`, `sf-flow-review`, `sf-test`), and `sf-lwc`, now hand
+  off to an Apex review with Salesforce's Apex skills or `sfdt review` instead.
+
+### Changed
+
+- **Metadata types and members now come from the Salesforce metadata registry** (X1: U007, U009,
+  U010, U011, U014, U026, U042, U051, U053, U055, V02, V06). `sfdt manifest`, `sfdt deploy --smart`,
+  `sfdt retrofit`, `sfdt release`, `sfdt compare`, `sfdt pr-description` and the dashboard's manifest
+  pages resolve source files with `@salesforce/source-deploy-retrieve`, the library the Salesforce
+  CLI uses, in place of sfdt's own suffix table. What changes for you:
+  - **A changed file with no metadata type is an error, not a warning.** `sfdt manifest`,
+    `sfdt deploy --smart`, `sfdt retrofit`, `sfdt release` and the dashboard's "Build manifest from
+    git diff" (HTTP 422) list the files, write nothing and exit 1. Before, the file was left out and
+    the deploy went ahead without it. If the file is not metadata, add it to `.forceignore`.
+    `sfdt pr-description` lists such files in its prompt and carries on.
+  - **A changed file of a type no manifest can list is an error too.** The registry keeps four Data
+    Cloud types (`DataspaceMember`, `DataModelObjectMapping`, `DataModelObjectRelationship`,
+    `SecondaryIndex`, the files of a `d360` folder) out of every `package.xml`: the Salesforce CLI
+    sends them only in a deploy from source. A manifest would leave them out, so the same commands
+    name the files and their type, write nothing and exit 1.
+  - **`.forceignore` is honoured.** Ignored files, dotfiles and `__tests__/` are left out of
+    manifests and of the local side of `sfdt compare`.
+  - **Every type the Salesforce CLI deploys is mapped**, including `CompactLayout`, `ListView`,
+    `AiAgentDefinition`, `AiAgentDefinitionVersion` and `UIBundle`. Types the old table skipped now
+    appear in manifests, and `sfdt compare` no longer reports them as target-only.
+  - **Member names follow `package.xml`.** Folder items are `Folder/Name`, a folder's own file is
+    listed under its content type (report and dashboard folders with a trailing slash), a bot
+    version is `Bot.v1`.
+  - **Renames and partial deletes.** A git rename that gives a component a new name puts the old
+    member in `destructiveChanges.xml`. Deleting one file of a bundle that still exists redeploys
+    the bundle and no longer deletes it. An LWC or Aura folder that the change leaves with only
+    `__tests__/` or ignored files is a deleted bundle; so is a static resource folder when the
+    `.resource-meta.xml` beside it is deleted too.
+  - **A member is deleted only when nothing at the head ref can be that component.** Before a
+    member goes to `destructiveChanges.xml`, the source at the head ref is read with the Salesforce
+    library across every package directory of `sfdx-project.json`, once as a deploy reads it and
+    once with the files `.forceignore` names. The member is not deleted when the library still
+    finds a component of that type and name, a child of it (an object whose fields remain) or a
+    member of it (a folder that still holds a report); when a file at the head ref ends with the
+    path of one of its removed files (`card/card.js`, `Account/fields/Tier__c.field-meta.xml`),
+    wherever that file lies, so a component moved to a folder the library cannot place is not
+    deleted either; or when the library cannot read the source. Names are compared without regard
+    to case, URL-encoding (`%28`), Unicode form or the project's namespace prefix, so a rename that
+    changes only the case of a name deletes nothing. One exception: files left in an LWC, Aura or
+    static resource folder that the change removed every deployable file from (see above) keep
+    nothing. That exception is for the bundle of that folder only: another component of the
+    same type whose files lie in such a folder, for example one the same change moved there, is not
+    deleted.
+  - **A removed component that is not deleted is reported, one line each with the reason**: on the
+    terminal by `sfdt manifest`, `sfdt deploy --smart` and `sfdt release`, in the `notDeleted` field
+    of their `--json` envelopes (`type`, `member`, `code`, `reason`, `path`), in the release README,
+    in the answer of the dashboard's "Build manifest from git diff" and on its pages, in the VS Code
+    smart deploy summary and in the prompt of `sfdt pr-description`. To remove such a component from
+    the org, delete what is left of it in the source, or delete it in the org yourself.
+  - **File names are read exactly.** Git is asked for NUL-separated paths, so a name with accents,
+    spaces, quotes, backslashes or tabs is the member name the file has, and a project in a
+    subdirectory of the repository reads its own tree. When the diff and the file list of a ref
+    disagree, or a ref cannot be listed, the command fails and writes nothing.
+  - **Custom labels are individual members.** A changed `CustomLabels` file contributes the
+    `CustomLabel` members that were added or changed; a removed label goes to
+    `destructiveChanges.xml`. A retrofit commit with labels, compact layouts and list views now
+    deploys in full.
+  - **Suffixes that were never Salesforce's stop matching** (for example `.customMetadata-meta.xml`;
+    the real one is `.md-meta.xml`).
+  - **Dashboard.** The Manifest Builder and Manifests type pickers list the types present in your
+    source (`GET /api/manifest/types`), and local member lists cover every type.
+- **`sfdt release` generates its manifests with the JS engine** (U051, U053, V06), no longer with
+  `scripts/core/generate-release-manifest.sh`. Flags, the `sfdt_release` MCP tool and the
+  `rl-<version>` file names are unchanged, and the output is byte-identical for the types the script
+  knew (a parity test runs both). Differences:
+  - The script asked "Continue? (y/n)" when changed files had no metadata type, and one keypress
+    released without them. That is now an error; nothing is written.
+  - The README's deploy commands name the files the release wrote. With `--package <name>` or
+    `manifestLayout: subpath` the script named a file that did not exist.
+  - A run that asks nothing (`--yes`, `--no-commit` without a terminal, `--json`; see U052 under
+    Added) gives the engine fixed answers: the suggested next version, the branch's divergence
+    from `main` on a work branch, the whole source when there is no release tag, and the move of
+    the Unreleased changelog entries. A release with no changes is an error there.
+  - Declining a release with no changes ends the command. The script exited 0 and the command
+    carried on into the git workflow with the version `latest`.
+  - The version taken from the script could start with a terminal escape sequence, which ended up
+    in the release-notes file name. The engine returns the plain version.
+  - Members are in the same order on every machine. The script used the system `sort`, so the
+    order depended on the locale.
+  - The script and the bash libraries it sourced (`scripts/lib/metadata-parser.sh`,
+    `scripts/lib/git-utils.sh`) still ship, marked superseded, and go in a later release.
+- **New runtime dependency: `@salesforce/source-deploy-retrieve` ^13.18.0** (Apache-2.0). It adds
+  about 230 packages (about 51 MB installed) to a global install. It is loaded only by commands
+  that map files, so the start-up time of other commands is unchanged. Through `@salesforce/core`
+  and `@jsforce/jsforce-node` it depends on `undici` 8, which declares `node >=22.19.0`; the
+  minimum Node.js version moves up to match (next entry).
+- **The minimum Node.js version is now 22.19.0** (was 22.15.0). `undici` 8, a dependency of the
+  Salesforce deploy library above, requires it. `engines.node` of `@sfdt/cli` and `@sfdt/plugin`,
+  `sfdt doctor` (which warns below 22.19.0), `install.sh`, the GitHub Action's error message, the
+  `--node` help of `sfdt ci init` and `sfdt monitor schedule`, and the docs say 22.19. The
+  Salesforce CLI's own floor (22.20, or 24.5 on the 24 line) is still checked by `sfdt doctor` as a
+  separate warning. Generated CI workflows and the Action keep `22` as the default, which resolves
+  to a current 22.x release.
+- **MCP tools return the CLI's JSON envelope and mark failures as errors** (U159, U167).
+  `sfdt_deploy`, `sfdt_quick_deploy`, `sfdt_validate`, `sfdt_preflight`, `sfdt_manifest_from_git`,
+  `sfdt_release` and `sfdt_test` returned `{ exitCode, stdout, stderr }`; they now return
+  `{ status, result, warnings }`, or `{ status, message, data, … }` with `isError: true` when the
+  command failed. The text of a deploy or validation is in `result.output` (`data.output` on
+  failure), and `jobId` and `validated` of `sfdt_validate` are in `result`. Every other tool now
+  sets `isError: true` when its command failed; before, the failure was returned as an ordinary
+  result. Output that is not JSON is an error that holds the raw text.
+- **MCP tools either read or write, never both by argument** (U156). An old call of the other half
+  is refused, runs nothing and names the tool to use:
+  - `sfdt_deploy` no longer takes `dryRun`; `sfdt_validate` now also takes `smart`, `deltaBase`,
+    `deltaHead` and `destructiveTiming`. The plugin's confirmation hook therefore asks about every
+    `sfdt_deploy` call, with `dryRun: true` as well.
+  - `sfdt_apex_trace` starts and stops; `sfdt_apex_trace_list` lists.
+  - `sfdt_scratch_pool` fills; `sfdt_scratch_pool_status` shows the pool.
+- **MCP `sfdt_release` writes files and nothing else by default** (U159). `commit: true` also
+  commits them and `tag: true` tags that commit. It never pushes or deploys.
+- **MCP calls that write to an org need more than `confirmExecution`** (U155, U158). A call that
+  passed only `confirmExecution: true` is now stopped unless sfdt can confirm that the org is a
+  sandbox or scratch org: before every such call it asks the org (#130). A client that supports elicitation shows the person a question that
+  names the org; for any other client the call must repeat the org alias in `confirmOrg`, which the
+  model can also write itself (`docs/MCP.md`, "Who confirms a write"). This applies to 18 tools,
+  among them `sfdt_deploy`, `sfdt_record_edit`, `sfdt_data_import` and `sfdt_apex_run`; a dry run is
+  not asked about. A call the client cancels or stops waiting for before the answer runs nothing. The `production` argument is gone and has no effect when sent. The CLI commands
+  are unchanged.
+- **MCP calls are checked against the declared arguments** (U154). A wrong type (`"false"` for a
+  boolean), a value outside an enum, a missing required argument and a text that begins with `-` are
+  refused before anything runs; before, `check: "--notify"` of `sfdt_monitor` became an option of the
+  command. Notes, inline Apex and field values may begin with `-`, and so may the `replay` codes
+  `"-1"` and `"-2"` of `sfdt_events_tail`. A tool that changes something also refuses an argument it
+  does not have.
+- **`sfdt retrofit --json` and `sfdt pr comment --json` print the sf-style envelope** (U159). The
+  fields they printed are now in `result`, or in `data` when the command failed (`ok` and `error`
+  included), and progress goes to stderr. For `retrofit`, `deployed` is now true only after a real
+  deploy; it was also true after a validation and after a deploy that failed. A failed deploy or
+  validation is an error, with or without `--json`, and so is a retrofit for which no metadata type of
+  the source org could be listed, or whose components could not be retrieved; before, both ended as
+  "Nothing to retrofit". When only a part could be listed or retrieved, the run goes on with a warning.
+- **`sfdt quality --fix-plan` starts no AI session without a terminal** (U154). Without one, or with
+  `SFDT_NON_INTERACTIVE=true`, it asks once and prints the plan. MCP `sfdt_quality` with `fixPlan`
+  returns it in `output`.
+- **`sfdt manifest` starts no AI session without a terminal** (U013). With `features.ai` on, the
+  dependency check used to open an interactive AI session in CI and under the MCP server too.
+  Without a terminal, or with `SFDT_NON_INTERACTIVE=true`, it now runs only with `--ai-cleanup`,
+  asks once and prints the answer. At a terminal nothing changes.
+- **Chrome extension: Flow Trigger Explorer Enhancer is now a view of Trigger Conflicts** (V17). A
+  `sfdt feature-flags` entry for the old id `flow-trigger-explorer-enhancer` switches off
+  `trigger-conflicts` for one minor release.
+- **`sfdt doctor` mentions the native messaging host only when one is installed** (U185). It then
+  warns that the host is deprecated and says how to remove it; before, it warned when none was installed
+  and recommended installing one. With no host installed the extension group has three checks, so a
+  consumer of `doctor --json` no longer finds a `native messaging host` entry.
+- **`sfdt flow conflicts` reads trigger order** (U096, U149). Each group lists its flows in the
+  sequence Salesforce documents (1 to 1,000, then flows without a value, then 1,001 to 2,000, ties by
+  API name) and is flagged only when a flow has no order of its own there: none set, a shared value, an
+  order or paths that could not be read, only scheduled or asynchronous paths, or a before-delete flow
+  (Salesforce documents no order for those). Groups whose flows all have their own value and are known
+  to have an immediate path are still listed, but not flagged. The JSON report
+  gains `flaggedGroups`, `unplacedFlows` and, per group, `flagged`; each flow gains `apiName`,
+  `triggerOrder`, `orderIssue`, `scheduledPaths` and `entryCriteriaRead`. `totalGroups` and
+  `totalFlowsInConflicts` still count every overlap. A flow whose definition the org does not return
+  (typically from a managed package) used to be dropped silently; it is now listed in `errors` and
+  compared from its `FlowDefinitionView` row. The dashboard's Flows page shows the same: it marked
+  every flow "Missing Order Flag" before, whatever its order. `@sfdt/flow-core` holds the one
+  implementation; its existing types are unchanged. Three things follow from what the org can tell:
+  - An after-save flow whose definition was not read keeps its group flagged (`scheduledPaths: null`,
+    and `orderIssue: "pathsUnread"` when it has a value of its own): it may have only scheduled or
+    asynchronous paths, on which trigger order has no direct effect. The report says to check it in
+    Salesforce's Flow Trigger Explorer. A before-save flow cannot have such paths, so an unread one
+    does not flag its group for that reason.
+  - Flows are grouped by the API name of their object, never by its label. A flow whose object the org
+    does not name is in `unplacedFlows` when it may share a trigger with another flow.
+  - `flowId`, `apiName` and `unplacedFlows` hold the full API name, so the `flowId` of a flow with a
+    namespace changes from `Name` to `ns__Name`. `errors` entries for a flow gain `apiName`.
+- **`sfdt flow map` lists flows without a trigger order between 1,000 and 1,001** (U096), where
+  Salesforce runs them. They were listed after every flow with a value. Ties and names use the full API
+  name, with the namespace: each flow gains `apiName`, and `unsetOrder` and `duplicateOrders` list it.
+- **A successful bridge `deploy` no longer forwards the raw `sf` output.** The response's
+  `data.stdout` carried the first 4000 characters of `sf project deploy start --json`, which
+  include the instance URL, the deploying user's record id and absolute local paths. After a
+  successful deploy it is now an empty string; `status`, `deployId`, `summary` and the component
+  counts are unchanged. A deploy that did not succeed still carries it, because the Salesforce
+  CLI's error message is nowhere else in the response. The extension never read the field, and
+  the bridge protocol version is unchanged.
+- **`sfdt agent-test` names scorers by type** (U084). Agentforce Studio scorer statuses are read in
+  any letter case (`Pass`, `pass`) and legacy (Testing Center) results only as exactly `PASS`, as the
+  Salesforce CLI compares each. Each Studio scorer is now identified by the `evaluationType` inside
+  its `scorerResponse` (`evaluator.task_resolution` reads as `task_resolution`), not by its display
+  name, falling back to the name when there is none.
+- **`sfdt agent-test` runs both kinds of agent test** (U085). `--spec` takes an `AiTestingDefinition`
+  (Agentforce Studio) as well as an `AiEvaluationDefinition` (Testing Center) API name, and the new
+  `--test-runner agentforce-studio|testing-center` is passed to `sf agent test run`. The GUI Agent
+  Test page offers the runner and names both types. The VS Code extension runs each definition file
+  with the runner that matches its type.
 - **`sfdt skills export` writes one folder per skill instead of flattened rules files** (U168).
   The new `--target agents` writes `.agents/skills/<name>/`, which Codex, Cursor and Windsurf
   document as a skills folder (this is taken from their documentation and was not tested with
@@ -135,11 +350,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`sf-org-audit` agent skill runs Code Analyzer and names the current checks** (U120, U121).
   Phases 2, 3 and 5 now run `sf code-analyzer run` (or `sfdt quality --output-file` in an sfdt
   project) and keep the grep heuristics only as the fallback when Java or Python is missing. The
-  fast path names the 18 `sfdt audit` checks and the 9 `sfdt monitor` checks, and no longer
-  recommends `sfdt monitor backup`, which is held back until its metadata retrieve is fixed.
+  fast path names the 18 `sfdt audit` checks and the 9 `sfdt monitor` checks. `sfdt monitor backup`
+  is no longer in its list of audit commands: the skill describes it as a separate command, for when
+  the user wants a copy of the org's metadata, and says that the copy can be partial (`warn`).
 - **`sf-test`, `sf-pmd-scan` and `sf-flow-review` agent skills point to Salesforce's skills** (U108,
-  V11). `sf-test` keeps its `sfdt test` / `sfdt coverage` routing (including `sfdt test --analyze`,
-  which goes with a later removal) and its four `sf apex run test` recipes; its sample classes,
+  V11). `sf-test` keeps its `sfdt test` / `sfdt coverage` routing and its four `sf apex run test` recipes; its sample classes,
   coverage-gap list and TestDataFactory code became a short standards checklist that names
   Salesforce's `platform-apex-test-run` and `platform-apex-test-generate` skills. `sf-pmd-scan` names
   `dx-code-analyzer-run` and has a shorter sample ruleset; `sf-flow-review` keeps its Flow checklist
@@ -159,6 +374,66 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `VSCE_PAT` and `OVSX_PAT` before publishing anything and fails when either is missing; Open VSX
   is no longer skipped when its token is unset. The token reaches `ovsx` through its environment
   variable instead of the command line.
+- **sfdt asks the org whether it is a sandbox, and production is told apart from a sandbox** (#130).
+  sfdt read `isSandbox` from `sf org display --json`, which does not hold that field (Salesforce CLI
+  2.161.16). So the commands written in JavaScript took every org for production, and the deploy
+  script (`.result.isSandbox // true` in jq) took every org for a sandbox. There is now one rule,
+  in `src/lib/org-session.js` and, for the scripts, in `scripts/lib/org-kind.sh`: the org is asked
+  with `sf data query` for `Organization.IsSandbox`. Only an org that answers `true`, a sandbox or
+  a scratch org, is a sandbox. An org that answers `false` (production, and also a Developer
+  Edition org) is production. An answer that fails, is empty, is something else, or does not come
+  within 30 seconds counts as production too, and sfdt says that it could not tell and why: the
+  deploy script, the rollback and `deploy --smart` on standard error, a guarded command in its
+  refusal. One command asks an org once and keeps its answer for at most 60 seconds.
+  What changes:
+  - **`sfdt deploy --smart` in a sandbox or scratch org** uses the test level of the delta instead
+    of `RunLocalTests`: `NoTestRun` when no Apex class, Apex trigger or flow was added or changed
+    (a `--dry-run` then runs `sf project deploy start --dry-run`), `RunSpecifiedTests` when only
+    Apex test classes were, and `RunLocalTests` otherwise (`RunRelevantTests` with
+    `deployment.smart.useRelevantTests` and a `sourceApiVersion` of 66 or higher). A deletion
+    does not count: a delta that only deletes an Apex class gets `NoTestRun`. The three types
+    are the default of `deployment.smart.impactingTypes`. The header no longer says
+    `[PRODUCTION]` there, `--json` reports `production: false`, and a validation prints no
+    quick-deploy command. Production orgs keep `RunLocalTests`. To keep `RunLocalTests`
+    everywhere, set `deployment.smart.downgradeTestsOnNonProd: false`, or pass `--prod`. For an
+    org that cannot be asked the run prints `Could not tell whether "<org>" is a sandbox
+    (<reason>). Treating it as production.` on standard error, also with `--json`.
+  - **The commands with a production guard** (`automation enable|disable`, `permissions`
+    writes, `events publish`, `data load|delete`, `ledger undo`) no longer ask for
+    `--production` in a sandbox or scratch org. They still do for production, for a Developer
+    Edition org, and for an org that cannot be asked. The refusal says one of two things: that
+    the org is a production org because it says it is not a sandbox (a Developer Edition org is
+    called a production org too), or that sfdt could not tell, and why. The MCP tools that run
+    these commands (`sfdt_automation_set`, `sfdt_permissions_grant`, `sfdt_permissions_fix`,
+    `sfdt_events_publish`, `sfdt_data_load`, `sfdt_data_delete`, `sfdt_ledger_undo`) change
+    with them.
+  - **`sfdt deploy` (the deploy script) shows its production warnings**, which it never did with
+    jq installed. Interactive: `WARNING: This is a PRODUCTION org!` when the org is chosen, no
+    `Skip Tests (No Apex deployments)` entry in the test level menu, and `THIS IS A PRODUCTION
+    ORG!` above `Are you sure? (y/n)`. Non-interactive (CI, the dashboard, the MCP tools):
+    `Production environment detected` is printed, and `THIS IS A PRODUCTION ORG!` above the
+    deploy or quick deploy; a dry run, which only validates, prints the first line alone.
+    Nothing is asked, and the test level is the one given (`SFDT_TEST_LEVEL`, default
+    `RunLocalTests`), as before. Sandboxes and scratch orgs see what every org saw before.
+  - **`sfdt rollback` asks the org** instead of reading the local sign-in files (`sf org list`),
+    so it cannot disagree with `sfdt deploy`. A sandbox that `sf org list` did not mark as one
+    now deploys with `NoTestRun` and needs no `--confirm-org`; an org marked as a sandbox there
+    that answers `false`, and an org that cannot be reached, is production: `RunLocalTests`, and
+    `--confirm-org` when non-interactive.
+- **The preflight Apex tests run in the org being deployed to** (#130, reported as #103). With
+  `deployment.preflight.enforceTests`, `sfdt deploy --smart --org <alias>` ran the preflight tests
+  in the project's default org and deployed to `<alias>`. `ops/preflight.sh` now reads
+  `SFDT_TARGET_ORG` ahead of `SFDT_DEFAULT_ORG` and names the org (`Checking Apex tests in
+  <org>...`, and in the result of the check). `sfdt deploy --smart` sets it for its preflight, to
+  `--org` or else `defaultOrg`, the org it deploys to. Without `--smart` the preflight is given
+  the same `SFDT_TARGET_ORG` as the deploy script that follows, or none as the deploy script is,
+  and both scripts then read an exported `SFDT_TARGET_ORG` or else `defaultOrg`: the two name
+  one org. So a preflight started from the dashboard, which already set `SFDT_TARGET_ORG`, now
+  tests the org chosen there instead of the default org, and the preflight of the MCP deploy
+  tools tests their `targetOrg`. One case is left: when the deploy script asks for the org in its
+  own menu (the manifest flow in a terminal), it asks after the preflight has
+  run, and the org picked there is not tested again; the preflight names the org it tested.
+  `sfdt preflight` has no `--org` and tests an exported `SFDT_TARGET_ORG` or else `defaultOrg`.
 - **VS Code extension: Doctor runs `sfdt doctor --core`** (U186). The extension-stack group is a
   separate entry, **SFDT: Run Doctor (browser-extension bridge)** (`sfdt doctor --extension`),
   which expects `sfdt ui` to be running.
@@ -173,8 +448,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   used a hand-written map of 21 of about 53 top-level commands, with no subcommands. It is now
   built from the same tree as `generated/commands.json` (shared walker in
   `src/lib/command-tree.js`), so it completes every command, nested subcommand and flag, and a
-  flag removed from a command (such as `deploy --managed` or `test --legacy` when those features
-  go) leaves completion with it. Regenerate saved completion files after upgrading.
+  flag removed from a command (such as `deploy --managed` or `test --legacy`, see Removed) leaves
+  completion with it. Regenerate saved completion files after upgrading.
 - **`sfdt quality --api67` judges each class by its own API version** (U093). The scan failed the
   build on the project's `sourceApiVersion`, but Apex applies the API 67.0 changes by the version a
   class is saved at. Each class and trigger is now read with its `-meta.xml` `apiVersion`: an error
@@ -185,8 +460,378 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   version (`READINESS_RULES`), and JSON findings carry `fileApiVersion`, `sinceApiVersion` and
   `applies`. A live compile check of classes saved at 66.0 and 67.0 is still to run (CHK-05).
 
+### Fixed
+
+- **`sfdt test --logic` reads the number of tests from the result file** of the Salesforce CLI, and no
+  longer from the printed text. The files are kept in `<logDir>/logic-results/<time>/`.
+- **The dashboard's Coverage page uses the project's `deployment.coverageThreshold`.** It always used 75.
+- **Extension Workspace: two tools opened in quick succession each get their own tab.** The view of the
+  first could land in the tab of the second. A tool clicked twice while it opens starts once.
+- **The menu of `sfdt test` no longer offers "Performance regression testing"**, which ran nothing.
+- **`sfdt monitor deprecated-api` says how much log history there was** (U114). The default window is
+  still 7 days, but an org without the Event Monitoring add-on keeps one day of API Total Usage logs,
+  so most of the window is usually not there. The summary now gives the oldest and newest log date
+  found next to the window asked for, and the result carries the same as `history`. When the logs
+  cannot be listed the check names the user permissions it takes, instead of saying that Event
+  Monitoring is required, which was wrong. When there is no log it names the Setup setting that turns
+  log files on.
+- **`sfdt pull`, `sfdt retrofit` and the dashboard pull retrieve from the org you named** (U015,
+  U041). The batched retrieve passed no org, so the component list came from the named org
+  (`defaultOrg` for `pull`, `--source` for `retrofit`, the chosen org in the dashboard) while the
+  content was retrieved from the Salesforce CLI's own default org (`sf config get target-org`,
+  `SF_TARGET_ORG`). Every batch now carries `--target-org`. A retrieve with no org is an error, not a
+  fallback to the Salesforce CLI default. The `sfdt_retrofit` MCP tool is fixed with the command.
+- **The bridge deploys and activates flows only in the org open in the browser** (U150, U151). A
+  Deploy, Rollback, Activate or Deactivate click in the Chrome extension made `sfdt ui` run `sf`
+  against the project's `defaultOrg`, whichever org the browser tab was signed in to: with the tab
+  on a sandbox and the project on production, the flow changed in production. Bridge `deploy` and
+  `rollback` requests now carry a required `orgId` (the browser's `Organization.Id`). Before any
+  other `sf` call, sfdt reads the id of its target org (`sf org display`) and refuses the request
+  when it is another org (`ORG_MISMATCH`) or when that id, or the username behind the alias,
+  cannot be read (`ORG_UNVERIFIED`). The `ORG_MISMATCH` message names the alias and both ids, the
+  `ORG_UNVERIFIED` message the alias. The deploy or flow change then names the username that
+  same `sf org display` reported, not the alias, so the org that was checked is the org that is
+  changed even if the alias is re-pointed meanwhile. One case is left: the Salesforce CLI reads a
+  `--target-org` value as an alias first, so an alias spelled exactly like that username would be
+  followed. A request without `orgId` is rejected. Trigger Conflicts
+  asks for confirmation before deactivating a flow. **`PROTOCOL_VERSION` is now 1.5.** An
+  extension that predates it can no longer deploy, roll back, activate or deactivate through this
+  CLI (the request is rejected with a message to update the extension); every other bridge
+  feature keeps working with it, with the usual minor-mismatch warning. A CLI that predates 1.5
+  ignores `orgId`, so the extension keeps these requests away from it: its bridge client asks the
+  localhost bridge for its protocol version on the address the request goes to, before each one,
+  and sends only to 1.5 or later, once, and never to the native messaging host.
+- **Activate and Deactivate from the Chrome extension reach the org as a change it accepts** (U150).
+  A check against a real org showed that a matching Activate or Deactivate (and a bridge
+  `rollback`) failed with `INTERNAL_ERROR: FlowDefinition update failed`. sfdt passed
+  `Metadata={"activeVersionNumber":N}` to `sf data update record --values`, the Salesforce CLI
+  dropped the double quotes, and the org refused the remaining text for a complex field. The JSON
+  is now passed inside single quotes (`Metadata='{"activeVersionNumber":N}'`), the form the
+  Salesforce CLI turns into an object (checked against Salesforce CLI 2.161.16 and an org at API
+  68.0).
+- **`sfdt deploy --org <alias>` deploys to that org** (U003). On the standard manifest deploy and
+  with `--source-dir`, `--org` only labelled the run log. `--source-dir`, in a terminal or not, and
+  a standard deploy that is not interactive (stdin is not a terminal) used an exported, non-empty
+  `SFDT_TARGET_ORG` or else `defaultOrg`; an interactive standard deploy asked which org to use as
+  if the flag were absent. `--org` now reaches the deploy script as `SFDT_TARGET_ORG`, ahead of an
+  exported `SFDT_TARGET_ORG` and of `defaultOrg`. With an org named by `--org` or by an exported `SFDT_TARGET_ORG`, the interactive
+  standard deploy does not ask for one; before it deploys, it checks that the org is signed in and
+  stops if it is not. Without `--org` one thing changes: an interactive standard deploy with an
+  exported, non-empty `SFDT_TARGET_ORG` now uses that org without asking, where it asked before.
+- **Activate and Deactivate from the Chrome extension never pick between two flows with one name**
+  (U150). A flow of the org and a flow of a managed package can share a developer name; sfdt changed
+  the first one the org returned. It now changes nothing and names both flows.
+- **`sfdt monitor backup` backs up the org you named, into the backup folder** (U115, U116). The
+  backup (`monitor backup`, `monitor all --backup`, the `sfdt_monitor` MCP tool) read the Salesforce
+  CLI's default org and wrote the files into the project's package directories, over the working
+  source tree; the timestamped folder stayed empty. Every retrieve now names the org
+  (`--target-org`), and the files land in `<monitoring.backupDir>/<org>-<timestamp>/` as one tree (in the folder name, every character of
+  the org's name other than an ASCII letter, a digit, `_` or `-` is replaced by `_`).
+  `monitoring.backupDir` must be inside the project and outside every package directory; another
+  value is refused with the key named, before anything is retrieved. Before, a backup directory
+  outside the project failed inside the Salesforce CLI. The check follows symbolic links, so a backup directory that is, or is
+  below, a link into a package directory or out of the project is refused as well, and so is a link
+  that leads nowhere. A link to an ordinary folder of the project is refused too, with the link
+  named: a backup does not write through a symbolic link. `monitoring.backupDir` has to be a real
+  directory all the way down from the project root.
+- **A backup leaves the project's source tracking alone** (U115, U116). In a project, `sf project
+  retrieve start` records every component as retrieved in the project's source-tracking state, also
+  when `--output-dir` sends the files somewhere else: after such a retrieve `sf project retrieve
+  preview` no longer listed a change in the org that the source never got. And it fails a whole
+  batch with `SourceConflictError` when the batch names a component whose local source conflicts
+  with a change in a source-tracked org: a backup of a scratch org held 805 of 1106 components, with
+  three batches (297 components) lost that way. No retrieve of a backup runs in the project any
+  more. Each runs in a temporary Salesforce DX project of its own in the system's temporary folder,
+  and the files are then moved into the backup folder. The backup changes neither the project's
+  source nor its source-tracking state, and a conflict does not keep a component out of it.
+  The `.forceignore` files that apply to a retrieve into the backup folder (the nearest one at or
+  above the project's root folder and the nearest one at or above the backup folder, normally the
+  same file) still apply, with the same effect, and so do the API version and the metadata registry
+  settings of the project. The temporary folders are deleted when a retrieve is done or has failed
+  and when the backup is stopped with Ctrl+C (`SIGINT`) or by `SIGTERM`, `SIGHUP` or `SIGQUIT`;
+  `docs/USAGE.md` says when one can stay behind. `sfdt pull`, `sfdt retrofit` and the dashboard pull
+  still retrieve in the project, where a conflict still fails their retrieve.
+- **`sfdt monitor backup` reports what is in the backup folder, and no longer leaves it empty**
+  (U115). A check against a real org showed the folder empty while the command said "Backed up
+  1061/1101 component(s)" and exited 0. Each batch was retrieved into a folder whose name started
+  with a dot. When the nearest `.forceignore` at or above such a folder is above it and can be read,
+  the Salesforce CLI normally writes nothing into the folder and still reports success. The batch
+  folders are no longer hidden. A component now counts as backed up only when the Salesforce
+  CLI reports a file for it and that file is on disk, and the summary counts the files in the
+  folder: `Backed up N/N component(s) (F file(s))` when everything is there (`ok`),
+  `Partial backup: X of N ...` with the reasons, and the components each is about, in the findings
+  (`warn`; the result keeps the first 20 findings, and without `--json` the text of the first
+  eight is printed), and `Nothing was backed up: ...` with exit code 1 when the folder
+  holds no file (the empty folder is removed) or the org's inventory is empty. `--json` gains
+  `files`. The Salesforce CLI reads the nearest `.forceignore` at or above the backup folder, looking
+  up to the filesystem root. When that file can be read, sfdt refuses a `monitoring.backupDir` that the
+  rules of the file exclude, or that has a path part starting with a dot below the folder holding it
+  (even where a rule of the file would re-include that part), before anything is retrieved, with the
+  file named, because the Salesforce CLI normally writes nothing into such a directory and still
+  reports success. With no such file, or with one that cannot be read
+  (it excludes nothing), nothing is refused on these grounds. The
+  documentation advised adding the backup directory to `.forceignore`, which normally empties the backup:
+  it now says to use `.gitignore` only.
+  Adds the `ignore` package (the one the Salesforce CLI reads `.forceignore` with) as a dependency.
+  `sfdt pull` and `sfdt retrofit` are not affected: they retrieve into the package directories.
+  A batch whose report cannot be read (the Salesforce CLI exits 0 and prints nothing, text that is
+  not JSON, JSON with neither a result nor an error message, or a result without a list of files)
+  confirms no component: its files are kept, the backup is `warn` (`error` when no file is on
+  disk) and a reason says that the report could not be read. Before, files on disk were taken as proof for every component of the batch. `files`
+  counts a path two batches both wrote once, and a symbolic link in a batch folder is neither
+  counted nor moved into the backup. A timestamped backup folder that already exists and is not
+  empty is refused before anything is retrieved (`error`, exit code 1): its files were counted as this run's, so a retrieve
+  that wrote nothing was reported as a partial backup.
+- **A retrieve batch that fails as a whole is run once more, on its own** (U115, U015). `sfdt pull`,
+  `sfdt retrofit`, the dashboard's delta pull and `sfdt monitor backup` retrieve in batches that run
+  side by side. Against two source-tracked scratch orgs, 1 of 12 backup batches and 3 of 8
+  `sfdt pull --full` batches failed with `isomorphic-git error: Invalid checksum in GitIndex buffer`
+  (Salesforce CLI 2.161.16): parallel `sf` processes in one project share its source-tracking
+  store (those of a backup no longer run in one), and each failure lost its whole batch. A batch
+  the Salesforce CLI ends with an error is now retrieved again after the parallel pass, one batch at a time and once (a batch
+  whose error names a metadata type the Salesforce CLI does not know is handled as the next entry
+  says). If it works
+  then, it counts like any other batch (for a backup: into a new, empty folder, counted once).
+  If it fails again, it is reported once, with the second error and the words
+  `Retried once on its own and failed again:`. The first pass runs side by side as before. A batch
+  whose report only lists some components as failed, and one that timed out, was cancelled or could
+  not be started, is not run again.
+- **Components that share one file are retrieved together** (U115, U015). Custom labels and the
+  single parts of a workflow, of sharing rules and of matching, assignment, auto-response and
+  escalation rules normally have no file of their own: the Salesforce CLI writes them into the file
+  of their parent. (A project can change that with `sourceBehaviorOptions` in `sfdx-project.json`,
+  for example with `decomposeCustomLabelsBeta2` or `decomposeWorkflowBeta`.) Batches were cut by
+  number alone, so two batches could each write such a file, and the later one could drop what the
+  other had written. `sfdt retrofit` could lose labels this way: it retrieves `CustomLabel` by
+  default. So could `sfdt pull` when `pull-config.json` names such a type. (Seen by running the
+  retrieve code of Salesforce CLI 2.161.16 side by side on made-up labels, not against an org.) All
+  components that are being retrieved and normally belong in one such file are now in one batch,
+  also when that batch is larger than `pullCache.batchSize`; it then names them in a temporary
+  `package.xml`. The orgs `sfdt monitor backup` was checked against list only the parents, so no
+  backup is known to have lost any; a backup counts a component that is written into the file of its
+  parent only when that file holds it.
+- **One metadata type the Salesforce CLI does not know no longer costs its whole batch** (U115,
+  U015). An org listed three `ContentWorkspacePermission` components, a type the registry of
+  Salesforce CLI 2.161.16 does not have, and the Salesforce CLI failed their batch of 100 with
+  `Missing metadata type definition in registry for id 'ContentWorkspacePermission'`: 97 healthy
+  components were lost with them, in the backup, `sfdt pull`, `sfdt retrofit` and the dashboard pull
+  alike. A batch that fails this way is now retrieved again without the components of the type the
+  error names (up to three such types per batch; a batch that holds nothing else is not retrieved
+  again). Those components are reported as `Not retrievable with the Salesforce CLI: ...` with the
+  Salesforce CLI's reason, and what the new retrieve returns for the rest of the batch counts like
+  any other batch.
+- **Profiles and permission sets in a backup are complete, or the backup says they are not** (U115).
+  The Metadata API fills a Profile file only with the access for the components named in the same
+  retrieve request, and `sfdt monitor backup` retrieves in batches: against a real org a Profile
+  from a batch of 100 had 397 lines, against 7487 when the whole inventory was retrieved at once,
+  and the backup still counted it and could be `ok`. After the batches, when they confirmed a
+  component of these types, the backup now retrieves the whole inventory once more in one
+  `sf project retrieve start --manifest` request (same org, in a temporary project of its own)
+  and keeps only the Profile, PermissionSet, MutingPermissionSet and PermissionSetGroup
+  files from it, in place of the batch copies. Files from two requests are never merged. The
+  request is not made when the backup folder already holds more than 10,000 files or 600 MB: the
+  numbers the code uses for what one retrieve returns, taken from Salesforce's Metadata Limits
+  page. When the request is not made, fails, or reports no file for a component, the batch copies
+  stay and the backup is `warn`: the summary ends
+  `N Profile or PermissionSet file(s) hold only part of their access`. The findings that name the
+  components and give the reason come last, and the result keeps only the first 20 findings: when
+  20 or more other findings come before them they are not in the result, and only the summary and
+  the status say that access is partial. A backup is never `ok` while a file of these types is a
+  batch copy. A backup that makes this request retrieves the org a second time. `sfdt pull` and
+  `sfdt retrofit` are unchanged: what they retrieve in a batch holds the access for that batch only, and the
+  documentation now says so. `sfdt monitor backup` and `--backup` are no longer described as a
+  "full" metadata backup, and backup findings keep up to 700 characters (300 before), so the
+  Salesforce CLI's reason at the end of a finding is not cut off.
+- **A backup no longer falls back to the default folder when config loading drops
+  `monitoring.backupDir`** (U116). The documentation said a `monitoring.backupDir` outside the
+  project is refused before the retrieve starts, with exit code 1. In fact config loading had
+  already dropped the setting with a warning (`Refused 1 setting ... escapes the project root`),
+  and the backup then ran into the default `monitoring-backup` folder and exited 0. Config loading
+  drops every absolute `monitoring.backupDir` and every one with a `..` part, also one that names
+  a directory inside the project. The loaded config now records which settings were refused, by
+  name, and the backup reads that record. Its message says the value "leads outside the project"
+  also when the dropped value names a directory inside the project. Other commands still carry on
+  after the warning. `SFDT_ALLOW_UNSAFE_CONFIG=1` behaves as before: the value loads and the backup
+  checks it itself: an absolute path inside the project is accepted like any other directory inside
+  the project, unless it reaches the project through a symbolic link, and a path outside the
+  project is refused. What the two commands do when the setting was dropped:
+  - `sfdt monitor backup` stops with status `error` and exit code 1, naming
+    `monitoring.backupDir`, before the org is read. No `sf` command runs and nothing is written to
+    the project.
+  - `sfdt monitor all --backup` refuses only the backup check (status `error`, the same message,
+    no `sf` command for it). The other checks run against the org and the snapshot is written as
+    on any run. The exit code is 1, the snapshot counts the backup under `summary.error`, and the
+    run history records the run as `error` (`fail` when another check ended in `fail`).
+- **Smaller fixes to the batched retrieve and the backup** (U115, U116, U015).
+  - The Salesforce CLI can report a failed entry with an empty type and an empty name (seen from a
+    real org: `Not a registered filter type: ... (see FilterType.java)`). Its reason was lost, and
+    two of them were taken for one. For a batch whose report can be read and does not say that
+    the retrieve failed: when the batch wrote files, up to five of them are now quoted in the
+    finding of the components of that batch that have neither a file nor a reason of their own,
+    and when the batch has no such component they are a finding of their own; a batch that wrote
+    no file has one finding with the first three reasons the Salesforce CLI gave. In each case the
+    backup is not `ok`.
+  - `sfdt monitor backup --json` printed `"status": 0` in its envelope for a backup that ended in
+    `error` and exited 1. The envelope's `status` is now the exit code (`1`), with the result still
+    in `result`, as `sf` prints a failed deploy. `ok` and `warn` are unchanged. `emitJson` takes an
+    `exitCode` option for this; other commands are unchanged. `sfdt monitor all --backup --json` is
+    one of them: its envelope still says `"status": 0` when the command exits 1 because a check,
+    the backup included, ended in `error`.
+  - A file the report names confirms its component only when that path is itself an ordinary file
+    in the batch's folder. A symbolic link there that leads to another file of the folder used to
+    count.
+  - A refusal of the backup directory was cut at 300 characters, which removed the advice at its
+    end when the paths in it were long. The reason is now cut if need be (at 600 characters, marked
+    `…`) and the advice is shown after it. One refusal has no advice: a timestamped backup folder
+    that cannot be read. Other checks' messages are cut at 300 as before.
+  - `sfdt retrofit` printed only `(N batch error(s))`. It now prints the reasons (the first ten; all
+    of them as `retrieveErrors` with `--json`), and the dashboard's delta pull lists the first 20 in
+    its log, followed by `… +N more` when there are more.
+- **VS Code extension: no shell on Windows** (U171). `sfdt`, `sf`, `git` and `npm` were started
+  through cmd.exe, so an org alias or class name holding `&`, `|` or `>` ran as a second command.
+  npm's `sfdt.cmd` shim now runs as `node` plus the CLI entry point; other batch files get every
+  argument double-quoted, and an argument with `"`, `%`, `!` or a line break is refused, with an
+  error message that says so. The embedded dashboard also starts on Windows again.
+- **`sfdt agent-test --help` names every git host `--pr-comment` posts on.** It said "via gh",
+  but since 0.29.0 the comment goes to GitHub, GitLab, Azure DevOps or Bitbucket.
+- **`@sfdt/flow-core` exports its real version** (U189). `VERSION` was the literal `0.0.1` while
+  the package was at 0.16.0; it is now written from `package.json` at build and test time
+  (`scripts/write-version.mjs`), so it cannot drift again.
+- **`sfdt quality` no longer prints a "Test Coverage Ratio"** (U094). The number was test class
+  files over all `.cls` files, not Apex code coverage, and was banded Good/Critical as if it were.
+  It now reads `Test class files: N% of .cls files (file count, not Apex code coverage; …)` as
+  plain information, and the summary says "Most classes have a matching test class file". Apex
+  coverage comes from `sfdt test`.
+- **API-version outliers follow Salesforce's three-year rule** (U102). `audit.apiVersionWarnBehind`
+  now defaults to 8 instead of 0 (off), so `sfdt audit api-versions` and `sfdt versions` flag
+  components on the org's newest API version minus nine or older, the versions Code Analyzer's
+  `AvoidOldSalesforceApiVersions` rule calls three or more years old. With 68.0 GA that is 59.0 and
+  older, where the fixed floor of 45 flagged almost nothing. Configs written by `sfdt init` before
+  this release say `0` and keep the old behaviour; set it to `8` (or remove the key) to adopt.
+- **A production org on the new release is no longer called a preview** (U119). `monitor org-info`
+  and the extension's release badge called any org ahead of the calendar GA version a "preview
+  instance", so first-wave production orgs were mislabelled for about two weeks each release. Only
+  a sandbox, a Developer Edition org (pre-release orgs are Developer Edition sign-ups) or a scratch
+  or trial org is a preview now; a production org ahead of the calendar reads "new release, ahead
+  of the calendar". `@sfdt/flow-core`'s `releaseFromVersionList` takes the org's kind as an
+  optional third argument, returns `aheadOfCalendar`, and exports `canRunPreview` and
+  `releaseQualifier`. Without an org kind an org ahead of the calendar is never a preview
+  (`preview: false, aheadOfCalendar: true`), which also holds for the release data of `compare`
+  and `retrofit`. `sfdt versions` (and its `--json` report, which gains `org.aheadOfCalendar`) and
+  the extension's API version audit and Workspace release badge now show "(ahead of the
+  calendar)" for such an org instead of "(preview)".
+- **The API 67 trigger entry in the version registry is confirmed in a live org, and the readiness
+  scan now covers triggers** (U103). A live API 68.0 org (2026-12-21) showed a trigger saved at
+  67.0 running its SOQL in user mode (it counted only the rows the user could see and could not
+  read a field the user had no access to) and the same trigger at 66.0 in system mode, so the
+  entry says SOQL in a trigger body runs in user mode from 67.0 unless `WITH SYSTEM_MODE` is
+  written. DML and `Database` methods in a trigger body were not observed; the entry says they are
+  expected to follow the general 67.0 user-mode rule (seen for classes, stated by the release note).
+  The same check showed that below 67.0 a class with no sharing keyword took its caller's sharing
+  mode (and ran without sharing only as the entry point), so the sharing entry no longer says
+  "previously without sharing". `sfdt quality --api67` now gives a trigger doing SOQL or DML the
+  user-mode finding classes get (applying at 67.0 and later, advice below), never the
+  missing-sharing warning. The v67 entry cites the Apex Developer Guide's versioned behaviour
+  changes and the sharing-default release note. Every Beta, developer-preview and pilot label in
+  the registry now has a dated `labelChecks` entry naming the source it was checked against, and
+  `labelsCheckedThrough` makes the registry test fail until the labels are re-checked for each
+  new release (RELEASING.md checklist updated).
+- **`sfdt skills export` no longer writes `\"` into the descriptions of `sf-lwc` and
+  `sf-scratch-org`** (G14). The quotes in the two descriptions kept their escape characters in the
+  exported lists of skills, such as the `manifest.json` of `--target pack`.
+- **MCP `sfdt_deploy` with `smart: true` works** (U159). It passed `--target-org`, which
+  `sfdt deploy` does not have, so every smart deploy through MCP failed. A source directory or job
+  id exported where the server runs no longer redirects `sfdt_deploy` or `sfdt_quick_deploy`.
+- **`sfdt release` without a version** (U052): the generated version came with a terminal control
+  code in front, so the manifests were left out of the release commit and git refused the tag.
+- **`sfdt drift --json` prints only the envelope on stdout** (U159). The script's progress lines were
+  in front of it, so MCP `sfdt_drift` could not read the result.
+- **`sfdt release` reported a commit, tag or push that git had refused as done** (U052). It now ends
+  with git's message and a non-zero exit code.
+
 ### Added
 
+- **`sfdt audit callermap` lists the callers an API retirement affects** (U112). It reads the sign-ins
+  in LoginHistory and the calls in the API Total Usage event logs, counts them per client, API type and
+  API version, and marks the ones that fall under an announced retirement: API 30.0 and below (retired), API
+  31.0-40.0 (calls fail from Summer '28), SOAP `login()` on API 31.0-64.0 (Summer '27) and the OAuth
+  username-password and user-agent flows (20 February 2027). For each source it says what was asked
+  for, what was really there and what is missing and why; "no affected callers" is only said about
+  what was read. A sign-in without an API version counts as unknown, and the answer starts with that count
+  when nothing that was read has a version; browser sign-ins, also through
+  single sign-on, are left out. Logs are streamed through a
+  temporary file, not held in memory. Read-only; exits non-zero only when no source could be read.
+  Until now only `--probe` worked; it is unchanged.
+- **`sfdt audit archive` keeps the evidence Salesforce deletes** (G06). It stores the API Total Usage and
+  Composite API event logs (reduced to callers and counts), the Setup Audit Trail rows and the Security
+  Health Check score, one file per day under `<logDir>/evidence-archive/`. Run it daily: an org without
+  the Event Monitoring add-on keeps these logs for one day. Running it twice adds nothing twice, days
+  without a log are listed with the reason, and `callermap` reads the stored days back. The files hold
+  user ids and client names, so the folder keeps itself out of git and only the user can read it (0700,
+  files 0600); the log columns with IP addresses, URIs and session keys and the display text of Setup
+  changes are not stored, and usernames in error messages are masked. Only one run at a time changes an org's archive. `--update-baseline` writes
+  `.sfdt/evidence-baseline.json` (totals only, to commit); later runs fail when a retired or retiring API
+  version is new, when its calls grow by half and by at least 100, or when the health score drops by 5
+  points, comparing only weekdays that were fully read on both sides. When the baseline has the org but
+  no earlier day is stored, it warns that the archive may be lost. New config key
+  `audit.archiveRetentionDays` (default 400).
+- **`sfdt ci init --type archive`** (G06) generates the daily job for GitHub, GitLab, Azure and Bitbucket,
+  also from the VS Code CI menu. Each restores the archive of the last run and stores it again; the
+  header of each file, and a warning of the command, say who can open it. On GitHub, Azure and Bitbucket a
+  failed restore stops the job; the first run on Azure needs the variable `SFDT_ARCHIVE_FIRST_RUN`. The
+  templates were not run on the providers yet.
+- **`sfdt mcp start --toolsets <list>` and `--read-only`** (U154), also `SFDT_MCP_TOOLSETS` and
+  `SFDT_MCP_READ_ONLY`: offer only some groups of tools, or no tool that changes an org or
+  writes files into the project (sfdt's own logs and caches aside). A tool that is not offered is also
+  refused when called. The default is every tool, as before. An empty list or value is an error.
+- **MCP tools carry `readOnlyHint` and `destructiveHint`** (U155). A tool that writes files into the
+  project is not hinted read-only.
+- **MCP tools `sfdt_org_list`, `sfdt_retrieve`, `sfdt_permissions_assign` and `sfdt_agent_test`**
+  (G07), and `docs/DX-MCP-MIGRATION.md`, which maps the 74 tools of Salesforce's retired DX MCP
+  server to sfdt's.
+- **`sfdt pull --metadata <Type[:Name]>` / `--manifest <file>`, with `--org` and `--json`** (G07):
+  retrieve exactly the named metadata, without the cache.
+- **`sfdt permissions assign --parent <permission set> --user <username>`** (G07), recorded in the
+  ledger, and **`sfdt agent-test --json`** (G07).
+- **`--json` for `sfdt deploy` without `--smart`, `sfdt preflight`, `sfdt manifest` and `sfdt test`**
+  (U159, U167). Each prints one envelope on stdout and asks nothing. `sfdt test --json` reports
+  passed, failed and skipped tests, each failure and the coverage; a run without tests, or one
+  whose results cannot be read, is a failure.
+- **`sfdt test --org <alias>` and an `org` argument on MCP `sfdt_test`** (U167): the org the Apex
+  tests run in. `--org` used to apply to `--logic` only.
+- **`sfdt init` runs without prompts and offers your signed-in orgs** (U182). At a terminal it lists
+  the orgs `sf` is signed in to, with the target-org of `sf` preselected. New flags: `--org`,
+  `--project-name`, `--coverage-threshold`, `--ai-provider`, `--no-ai`, `--release-notes-dir`,
+  `--yes` and `--force`. Without a terminal it needs `--org` or `--yes`, and it keeps an existing
+  `.sfdt/` unless `--force` is given. No token or URL from `sf org list` is printed.
+- **`sfdt release` runs without prompts** (U052): `--yes` commits and tags, `--no-tag` leaves the
+  tag out, `--no-commit` only writes the files, `--json` prints what happened as an envelope. No flag
+  pushes or deploys. Without a terminal and without one of these flags the command now stops before
+  it writes anything and names them; before, it failed at the first question. `--yes` stops on
+  uncommitted changes, on files that map to no metadata type and when nothing changed.
+- **An Agentforce agent test gate for CI** (G11). `sfdt agent-test` gains `--resume-attempts <n>`
+  (a run still going after `--wait` is picked up with `sf agent test resume`; still going after the
+  last attempt fails with the resume command), `--reruns <n>` (when test cases fail, the test runs
+  again and a failed case passes only on a majority of its runs, since agent test results vary
+  between runs) and `--scorer-threshold <type=percent>` (a pass rate per scorer, repeatable). Every
+  run is graded from its parsed result, and a run `sf` exits non-zero on votes "failed" for every
+  test case it holds. In a legacy (Testing Center) result the `output_latency_milliseconds` metric
+  never fails a test case, as the Salesforce CLI treats it; any other legacy result that is not
+  `PASS`, `null` included, fails its case. The gate does not pass on missing evidence: a legacy case
+  that did not complete, a case with only the latency metric, a run with another status than
+  `COMPLETED` or `SUCCESS` and a blank `--threshold` all fail, and a case with no usable result
+  counts against every `--scorer-threshold`. Runs are matched on the test number, so once a re-run
+  gives a result a case without a numeric `testNumber` fails too. The PR comment's "Graded on N
+  runs" counts only the runs that produced a result. `sfdt ci init --type agent-test` (all four
+  providers; `--agent`, `--agent-version`, `--spec`) writes a pull-request pipeline that signs in
+  with JWT by default, runs `sf agent activate` for the named version, runs that gate with JUnit
+  output, and hands the results to the provider. The GitHub workflow sets `queue: max`, so
+  overlapping runs wait (up to 100) instead of cancelling each other. Salesforce documents agent
+  testing as available in sandboxes, so the pipeline is meant for a sandbox.
+- **`sfdt agent-test --junit <dir>`** (U086) has `sf agent test run` write the result as JUnit XML
+  (`--result-format junit --output-dir <dir>`) for a CI test report, and prints the file name. The
+  PR comment (`--pr-comment`) and the notification (`--notify`) now carry the pass rate and the
+  failing test cases with the scorers that failed, instead of a bare passed or failed.
 - **sfdt as a Claude Code and Codex plugin** (G04), in the repository and not published anywhere:
   `agent-plugin/` bundles the sfdt skills, the `sfdt mcp start` server entry and a production
   confirmation hook, listed by `.claude-plugin/marketplace.json` (Claude Code) and
@@ -201,7 +846,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   directory the command does not name, or `sf project deploy start`, which does not go through
   sfdt), and some commands that would deploy nothing are asked about (for example
   `echo "sfdt deploy"`). The hook gives itself 2,000 milliseconds: at its first look at the clock
-  after that it stops and asks. An MCP `sfdt_deploy` call with `dryRun: true` is let through.
+  after that it stops and asks. A call of the MCP `sfdt_validate` tool is let through.
   Claude Code's PowerShell tool on Windows is not covered. docs/MCP.md describes the hook with
   examples; the exact rules are in the comments of `agent-plugin/hooks/sfdt-confirm.mjs` and in
   `test/agent-plugin.test.js`.
@@ -424,6 +1069,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- **The `generateStubs` input of the MCP tool `sfdt_quality`** (U156), deprecated before. It wrote
+  test classes from a tool that only reads. Use `sf template generate apex class`.
+- **The bespoke sfdt plugin system** (V21) is removed: `sfdt plugin create`, the loader that ran
+  `config.plugins`, `sfdt-plugin-*` packages and `.sfdt/plugins/` files, the `plugins` and
+  `pluginOptions` config keys, the dashboard's "Auto-discover Plugins" setting, the VS Code
+  "Create Plugin" entry and `docs/PLUGINS.md`. Build an sf plugin instead
+  (`sf dev generate plugin`, then `sf plugins link`). sf plugins are installed per user, so
+  commands a repository carried in `.sfdt/plugins/` no longer reach everyone who clones it. A
+  config that still has either key loads as before and sfdt ignores the keys. It says so on stderr
+  only when `plugins` names a package or `pluginOptions.autoDiscover` is `true`; the empty values
+  `sfdt init` wrote are ignored silently. `@sfdt/plugin` (`sf sfdt ...`) is a different thing and
+  stays.
+- **`sfdt deploy --managed`** (V01), deprecated in 0.29.0. The flag and its script,
+  `scripts/core/deploy-manager.sh`, are gone, and `sfdt deploy --managed` now fails with
+  `unknown option '--managed'`. Use `sfdt deploy` for the standard manifest deploy or
+  `sfdt deploy --smart` for a delta deploy.
+- **The legacy test runner, the grep test analyzer and the placeholder test stubs** (V08),
+  deprecated in 0.29.0:
+  - `sfdt test --legacy` and `scripts/core/run-tests.sh`. Use `sfdt test`.
+  - `sfdt test --analyze`, `sfdt quality --tests` and `scripts/quality/test-analyzer.sh`. Use
+    `sfdt quality` and `sfdt coverage`.
+  - `sfdt quality --generate-stubs` and `scripts/quality/generate-test-stubs.sh`. Use
+    `sf template generate apex class` to create test classes. `sfdt quality --dry-run`, which
+    previewed the stubs, is removed with it. `sfdt quality --dry-run` on its own used to run a real
+    scan and now ends with an unknown-option error.
+  - The `generateStubs` input of the MCP tool `sfdt_quality`. A call that sends it as true gets an
+    error that names the replacement, and nothing runs.
+  - Option 4 of the enhanced test runner's menu. The other options keep their numbers.
+
+  A removed CLI flag now fails with `unknown option`. One thing has no replacement: the offline
+  list of Apex classes with no test class of the same name. `sfdt coverage` needs an org.
+  `sfdt quality --all` stays and does the same as plain `sfdt quality`.
 - **VS Code extension: the "▶ Run test class" CodeLens** (V20, DEC-23). The Salesforce Apex
   extension puts its own Run Test lenses on the same classes and runs tests from the **Testing**
   sidebar; use that for ad-hoc runs. **SFDT: Run This Test Class** stays in the command palette
@@ -435,61 +1112,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   as violations or a clean PASS. The dashboard reads the v5 `violations` shape and the skipped
   marker. The VS Code extension, which only knew the v4 shape, now reads the v5 shape, on one line
   or indented as the script prints it.
-
-### Fixed
-
-- **`sfdt skills export` no longer writes `\"` into the descriptions of `sf-lwc` and
-  `sf-scratch-org`** (G14). The quotes in the two descriptions kept their escape characters in the
-  exported lists of skills, such as the `manifest.json` of `--target pack`.
-- **VS Code extension: no shell on Windows** (U171). `sfdt`, `sf`, `git` and `npm` were started
-  through cmd.exe, so an org alias or class name holding `&`, `|` or `>` ran as a second command.
-  npm's `sfdt.cmd` shim now runs as `node` plus the CLI entry point; other batch files get every
-  argument double-quoted, and an argument with `"`, `%`, `!` or a line break is refused, with an
-  error message that says so. The embedded dashboard also starts on Windows again.
-- **`sfdt agent-test --help` names every git host `--pr-comment` posts on.** It said "via gh",
-  but since 0.29.0 the comment goes to GitHub, GitLab, Azure DevOps or Bitbucket.
-- **`@sfdt/flow-core` exports its real version** (U189). `VERSION` was the literal `0.0.1` while
-  the package was at 0.16.0; it is now written from `package.json` at build and test time
-  (`scripts/write-version.mjs`), so it cannot drift again.
-- **`sfdt quality` no longer prints a "Test Coverage Ratio"** (U094). The number was test class
-  files over all `.cls` files, not Apex code coverage, and was banded Good/Critical as if it were.
-  It now reads `Test class files: N% of .cls files (file count, not Apex code coverage; …)` as
-  plain information, and the summary says "Most classes have a matching test class file". Apex
-  coverage comes from `sfdt test`.
-- **API-version outliers follow Salesforce's three-year rule** (U102). `audit.apiVersionWarnBehind`
-  now defaults to 8 instead of 0 (off), so `sfdt audit api-versions` and `sfdt versions` flag
-  components on the org's newest API version minus nine or older, the versions Code Analyzer's
-  `AvoidOldSalesforceApiVersions` rule calls three or more years old. With 68.0 GA that is 59.0 and
-  older, where the fixed floor of 45 flagged almost nothing. Configs written by `sfdt init` before
-  this release say `0` and keep the old behaviour; set it to `8` (or remove the key) to adopt.
-- **A production org on the new release is no longer called a preview** (U119). `monitor org-info`
-  and the extension's release badge called any org ahead of the calendar GA version a "preview
-  instance", so first-wave production orgs were mislabelled for about two weeks each release. Only
-  a sandbox, a Developer Edition org (pre-release orgs are Developer Edition sign-ups) or a scratch
-  or trial org is a preview now; a production org ahead of the calendar reads "new release, ahead
-  of the calendar". `@sfdt/flow-core`'s `releaseFromVersionList` takes the org's kind as an
-  optional third argument, returns `aheadOfCalendar`, and exports `canRunPreview` and
-  `releaseQualifier`. Without an org kind an org ahead of the calendar is never a preview
-  (`preview: false, aheadOfCalendar: true`), which also holds for the release data of `compare`
-  and `retrofit`. `sfdt versions` (and its `--json` report, which gains `org.aheadOfCalendar`) and
-  the extension's API version audit and Workspace release badge now show "(ahead of the
-  calendar)" for such an org instead of "(preview)".
-- **The API 67 trigger entry in the version registry is confirmed in a live org, and the readiness
-  scan now covers triggers** (U103). A live API 68.0 org (2026-12-21) showed a trigger saved at
-  67.0 running its SOQL in user mode (it counted only the rows the user could see and could not
-  read a field the user had no access to) and the same trigger at 66.0 in system mode, so the
-  entry says SOQL in a trigger body runs in user mode from 67.0 unless `WITH SYSTEM_MODE` is
-  written. DML and `Database` methods in a trigger body were not observed; the entry says they are
-  expected to follow the general 67.0 user-mode rule (seen for classes, stated by the release note).
-  The same check showed that below 67.0 a class with no sharing keyword took its caller's sharing
-  mode (and ran without sharing only as the entry point), so the sharing entry no longer says
-  "previously without sharing". `sfdt quality --api67` now gives a trigger doing SOQL or DML the
-  user-mode finding classes get (applying at 67.0 and later, advice below), never the
-  missing-sharing warning. The v67 entry cites the Apex Developer Guide's versioned behaviour
-  changes and the sharing-default release note. Every Beta, developer-preview and pilot label in
-  the registry now has a dated `labelChecks` entry naming the source it was checked against, and
-  `labelsCheckedThrough` makes the registry test fail until the labels are re-checked for each
-  new release (RELEASING.md checklist updated).
 
 ## [0.29.0] - 2026-12-21
 

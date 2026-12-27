@@ -1,8 +1,3 @@
-// Bulk-load paths that touch the filesystem for real.
-//
-// writeMappedCsv is streamed and its whole point is not holding the file in
-// memory, so mocking fs would test the opposite of the thing that matters.
-// These use a real temp dir; only `sf` itself is mocked.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import os from 'os';
 import path from 'path';
@@ -83,7 +78,7 @@ describe('writeMappedCsv', () => {
     const out = await fs.readFile(dest, 'utf8');
     expect(out.startsWith('Name,b\n')).toBe(true);
     expect(out.endsWith('row19999,19999\n')).toBe(true);
-    expect(out.split('\n')).toHaveLength(20_002); // header + rows + trailing ''
+    expect(out.split('\n')).toHaveLength(20_002);
   });
 
   it('rejects a file with no header row in the first megabyte', async () => {
@@ -215,8 +210,6 @@ describe('bulkLoadDataSet', () => {
     expect(result.operations[0].unmatchedFieldMapKeys).toEqual(['Nmae']);
   });
 
-  // resolveBulkOperation has always accepted a path that wanders but stays inside the set; the
-  // symlink check added on top must not narrow that.
   it('still loads a file path with a ".." segment that stays inside the set', async () => {
     const dir = await makeSet('seed', {
       'bulk.json': JSON.stringify({ operations: [{ sobject: 'Account', file: 'exports/../a.csv' }] }),
@@ -251,8 +244,6 @@ describe('bulkLoadDataSet', () => {
     expect(execa).not.toHaveBeenCalled();
   });
 
-  // A data set arrives with a clone, symlinks included. Each of these was an arbitrary file
-  // write (or an upload of a local file to the org) before the load went through safe-path.
   describe('committed symlinks', () => {
     const mappedOp = { sobject: 'Account', file: 'config', fieldMap: { x: 'y' } };
 

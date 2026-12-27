@@ -16,7 +16,7 @@
 # Extension
 /extension/             @scoobydrew83
 
-# Native messaging host
+# Native messaging host (deprecated)
 /host/                  @scoobydrew83
 
 # Shared TypeScript library

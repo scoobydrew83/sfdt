@@ -75,8 +75,7 @@ describe('explain command — additional coverage', () => {
   });
 
   it('handles large log file by truncating and printing a warning', async () => {
-    // Generate a log larger than 512 KB
-    const bigLog = 'X'.repeat(600 * 1024); // 600 KB
+    const bigLog = 'X'.repeat(600 * 1024);
     fs.pathExists.mockResolvedValue(true);
     fs.readFile.mockResolvedValue(bigLog);
     isAiAvailable.mockResolvedValue(false);
@@ -84,21 +83,14 @@ describe('explain command — additional coverage', () => {
     await createProgram().parseAsync(['node', 'sfdt', 'explain', 'logs/big.log']);
 
     expect(print.warning).toHaveBeenCalledWith(expect.stringContaining('KB'));
-    // AI disabled — heuristic only (no matches = info message)
     expect(print.info).toHaveBeenCalled();
   });
 
   it('sets exitCode 1 when file path is outside project root (safeResolvePath throws)', async () => {
-    // safeResolvePath throws when the resolved path is outside projectRoot
-    // We achieve this by giving a path that escapes the project root
-    // Note: the actual check in safeResolvePath uses realpath/resolve — with /project as root,
-    // /project/../etc/passwd would escape. But since we're using mocked fs, we need the
-    // path.resolve result to escape: provide an absolute path outside /project.
     fs.pathExists.mockResolvedValue(false);
 
     await createProgram().parseAsync(['node', 'sfdt', 'explain', '/etc/passwd']);
 
-    // Either it fails with "outside project" or "not found" — either way exitCode is 1
     expect(process.exitCode).toBe(1);
   });
 
@@ -108,7 +100,6 @@ describe('explain command — additional coverage', () => {
       logDir: '/custom/logs',
     };
     loadConfig.mockResolvedValue(configWithLogDir);
-    // logDir exists but is empty
     fs.pathExists.mockResolvedValue(true);
     const { glob } = await import('glob');
     const globMock = vi.mocked(glob);

@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import path from 'path';
 
-// Mock fs-extra
 vi.mock('fs-extra', () => {
   return {
     default: {
@@ -53,13 +52,12 @@ describe('MCP Parking', () => {
     });
 
     it('returns original payload if size is below threshold', async () => {
-      const payload = { msg: 'short' }; // JSON is ~16 bytes
+      const payload = { msg: 'short' };
       const result = await parkIfNeeded(payload, config);
       expect(result).toBe(payload);
     });
 
     it('parks payload, writes to file, and returns envelope if above threshold', async () => {
-      // Large object that exceeds 100 bytes
       const payload = {
         data: 'a'.repeat(200),
       };
@@ -74,7 +72,6 @@ describe('MCP Parking', () => {
       expect(result.ref).toMatch(/^parked:\/\/[a-f0-9-]{36}$/);
       expect(result.byteSize).toBeGreaterThan(100);
       expect(result.preview).toContain('a'.repeat(200));
-      // SEP-2549 cache metadata shape — config sets ttlSeconds: 60
       expect(result.ttlMs).toBe(60_000);
       expect(result.cacheScope).toBe('session');
       expect(result.expiresAt).toBeUndefined();
@@ -183,10 +180,10 @@ describe('MCP Parking', () => {
       const now = Date.now();
       fs.stat.mockImplementation(async (filePath) => {
         if (filePath.endsWith('expired.json')) {
-          return { mtimeMs: now - 120 * 1000 }; // 120 seconds old (TTL is 60 seconds)
+          return { mtimeMs: now - 120 * 1000 };
         }
         if (filePath.endsWith('fresh.json')) {
-          return { mtimeMs: now - 10 * 1000 }; // 10 seconds old
+          return { mtimeMs: now - 10 * 1000 };
         }
         return { mtimeMs: now };
       });
@@ -203,10 +200,6 @@ describe('MCP Parking', () => {
 });
 
 describe('parked payloads are 0600 and redacted (issue #21)', () => {
-  // A parked payload is a whole tool result — Apex debug logs, where session ids
-  // reliably appear, and SOQL rows. The same material is redacted on its way to
-  // a webhook. It was written with no mode (umask, usually 0644) and no
-  // redaction, into a directory the init gitignore guidance did not name.
   const config = { _configDir: '/project/.sfdt' };
   const big = (s) => s.padEnd(200_000, ' ');
 
@@ -238,18 +231,8 @@ describe('parked payloads are 0600 and redacted (issue #21)', () => {
 });
 
 describe('redaction operates on the object, not its serialization (issue #23)', () => {
-  // Redacting the JSON *string* had two defects, both introduced by the very
-  // commit that added redaction here:
-  //   M-1  PRIVATE_KEY_BLOCK_RE is BEGIN…[\s\S]*?…END, and [\s\S]*? does not stop
-  //        at JSON structure. Two attacker-written field values acting as
-  //        bookends deleted every record between them, and the output stayed
-  //        VALID JSON — so the loss was silent and the model was handed a
-  //        truncated set as complete.
-  //   L-1  redactSensitiveData only applies the SENSITIVE_KEYS backstop
-  //        (password/accessToken/sessionId/sid) on its object branch, so a
-  //        string skipped it entirely.
   const config = { _configDir: '/project/.sfdt' };
-  const pad = (s) => s + ' '.repeat(80_000);   // comfortably over the park threshold
+  const pad = (s) => s + ' '.repeat(80_000);
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -282,6 +265,18 @@ describe('redaction operates on the object, not its serialization (issue #23)', 
     expect(written).not.toContain('Hunter2!');
     expect(written).toContain('[REDACTED]');
     expect(JSON.parse(written).nested.access_token).toBe('[REDACTED]');
+  });
+
+  it('redacts a whole value below a sensitive key, which redacting the text would miss', async () => {
+    await parkIfNeeded({ password: ['Hunter2!'], rows: pad('x') }, config);
+    expect(String(fs.writeFile.mock.calls[0][1])).not.toContain('Hunter2!');
+  });
+
+  it('builds the preview from the redacted payload', async () => {
+    const SECRET = '00Dxx00000abcdEAA!secretvalue';
+    const rows = await parkIfNeeded([{ log: `token=${SECRET}` }, { log: pad('x') }], config);
+    expect(rows.preview).toContain('log');
+    expect(rows.preview).not.toContain('secretvalue');
   });
 
   it('still redacts a payload that arrives already serialized', async () => {

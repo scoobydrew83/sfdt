@@ -1,8 +1,3 @@
-// G19: `runFlowMap` reads the org through `sf data query --use-tooling-api`
-// and shapes the result with @sfdt/flow-core's buildFlowMap. execa is mocked;
-// each SOQL statement is answered from test/fixtures/flow-map, records
-// captured from an org (see the README there).
-
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { readFileSync } from 'fs';
 
@@ -10,15 +5,8 @@ const fixture = JSON.parse(
   readFileSync(new URL('../fixtures/flow-map/tooling-records.json', import.meta.url), 'utf-8'),
 );
 
-// The capture holds the active version of five of the org's ten active flows;
-// the map is built from those five.
 const capturedDefinitions = fixture.FlowDefinition.filter((d) => fixture.Flow[d.ActiveVersionId]);
 
-// Neither of these was read in the capture, so the values below are inferred,
-// not captured: X14_Acct_Before_A's version 2 was saved at 04:37:30, so its
-// test run at 04:34:40 ran on version 1 and the run at 04:38:52 on version 2,
-// and the two coverage rows on 301PLACEHOLDER0011 match the two tests of that
-// earlier run.
 const RESULT_VERSIONS = { '2026-12-21T04:34:40.000+0000': 1, '2026-12-21T04:38:52.000+0000': 2 };
 const resultsWithVersions = fixture.FlowTestResult.map((r) =>
   r.FlowDefinitionId === '300PLACEHOLDER0002' ? { ...r, FlowVersionNumber: RESULT_VERSIONS[r.TestStartDateTime] } : r,
@@ -32,13 +20,9 @@ const OLD_BEFORE_A = {
 
 const calls = [];
 let failing = new Set();
-// { re, field }: a query matching `re` fails as if the org had no such field.
 let failingField = null;
-// Per-test answers: id -> record to return instead of the fixture, or 'fail'.
 let flowTestById = {};
-// object -> { records, totalSize } to return instead of the fixture.
 let overrides = {};
-// Answers to the Flow version lookup behind coverage rows (`WHERE Id IN (...)`).
 let flowVersions = [OLD_BEFORE_A];
 
 function envelope(records, totalSize = records.length) {
@@ -84,7 +68,6 @@ vi.mock('execa', () => ({
 
 import { runFlowMap } from '../../src/lib/flow-analyzer.js';
 
-// When the live `sfdt flow map --json` ran against the captured org.
 const NOW = new Date('2026-12-21T04:45:21.911Z');
 
 beforeEach(() => {
@@ -109,16 +92,10 @@ describe('G19: runFlowMap', () => {
         'FlowDefinition', 'Flow', 'FlowTest', 'FlowTestResult', 'FlowTestCoverage', 'FlowElementTestCoverage', 'Organization',
       ]),
     );
-    // Organization is a data object; the flow objects are Tooling objects.
     for (const c of calls) {
       expect(c.args.includes('--use-tooling-api')).toBe(!/FROM Organization/.test(c.soql));
     }
 
-    // The trigger orders (per version: X14_Acct_Before_A's active version 2 carries order 30),
-    // next runs, test results and coverage below are what the live run printed for these five
-    // flows. The live run covered all ten active flows, so its groups and summary counts were
-    // larger. It printed no version keys (`activeVersion`, `latestResultVersions`, `staleResults`,
-    // `staleCoverageVersions`): those were added later, and the result versions are inferred (above).
     expect(out.org).toBe('dev');
     expect(out.recordTriggered).toEqual([
       expect.objectContaining({
@@ -160,7 +137,6 @@ describe('G19: runFlowMap', () => {
   });
 
   it('G19: reads FlowTestResult.FlowVersionNumber and marks a newest result from an earlier version', async () => {
-    // The newest run of each test happened before version 2 was activated.
     overrides = {
       FlowTestResult: {
         records: resultsWithVersions.filter((r) => r.TestStartDateTime === '2026-12-21T04:34:40.000+0000'),
@@ -176,7 +152,6 @@ describe('G19: runFlowMap', () => {
   });
 
   it('G19: says coverage sits only on an obsolete version after a new one is activated', async () => {
-    // Version 2 is active and the only coverage rows are the run on version 1.
     overrides = {
       FlowTestCoverage: { records: fixture.FlowTestCoverage.filter((r) => r.FlowVersionId === '301PLACEHOLDER0011') },
       FlowElementTestCoverage: {
@@ -200,7 +175,6 @@ describe('G19: runFlowMap', () => {
   });
 
   it('G19: asks for no version lookup when every coverage row is on an active version', async () => {
-    // 301PLACEHOLDER0002 is X14_Acct_Before_A's active version.
     overrides = { FlowTestCoverage: { records: fixture.FlowTestCoverage.filter((r) => r.FlowVersionId === '301PLACEHOLDER0002') } };
     await runFlowMap('dev', { now: NOW });
     expect(calls.some((c) => /WHERE Id IN/.test(c.soql))).toBe(false);
@@ -233,6 +207,12 @@ describe('G19: runFlowMap', () => {
     expect(out.errors).toEqual([expect.objectContaining({ source: 'FlowTest', message: expect.stringMatching(/not supported/) })]);
   });
 
+  it('G19: treats coverage rows that were cut off as unread, since a part would understate coverage', async () => {
+    overrides = { FlowTestCoverage: { records: fixture.FlowTestCoverage, totalSize: fixture.FlowTestCoverage.length + 1 } };
+    const out = await runFlowMap('dev');
+    expect(byName(out, 'X14_Acct_Before_A').tests).toMatchObject({ count: 2, coverage: null, unknown: ['coverage'] });
+  });
+
   it('G19: keeps tests but drops coverage when coverage rows cannot be read', async () => {
     failing = new Set(['FlowTestCoverage', 'FlowElementTestCoverage']);
     const out = await runFlowMap('dev', { now: NOW });
@@ -241,7 +221,6 @@ describe('G19: runFlowMap', () => {
   });
 
   it('G19: reads the org time zone once and works out every next run on its wall clock', async () => {
-    // 2026-12-21T12:00Z is 04:00 on 21 December in Los Angeles and 21:00 in Tokyo.
     const now = new Date('2026-12-21T12:00:00Z');
     const la = await runFlowMap('dev', { now });
     expect(calls.filter((c) => /FROM Organization/.test(c.soql))).toHaveLength(1);

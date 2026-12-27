@@ -1,6 +1,3 @@
-// Opt-in, local-only — no network egress. The data exists so the user
-// (or support) can see which features run in this browser profile.
-
 import { storageGet, storageSet } from './storage.js';
 
 const STORAGE_KEY = 'sfdt.telemetry';

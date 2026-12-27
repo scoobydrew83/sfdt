@@ -125,7 +125,7 @@ export function parseMetaApiVersion(xml) {
 export function sanitizeApexSource(source) {
   const src = String(source ?? '');
   const out = [];
-  let state = 'code'; // code | string | triple | line-comment | block-comment
+  let state = 'code';
   let i = 0;
 
   while (i < src.length) {
@@ -198,7 +198,6 @@ export function sanitizeApexSource(source) {
       continue;
     }
 
-    // line-comment: swallow until newline
     out.push(' ');
     i += 1;
   }
@@ -268,7 +267,6 @@ function analyzeRaw(source, file, active) {
   const sanitizedLines = sanitized.split('\n');
   const findings = [];
 
-  // 1. WITH SECURITY_ENFORCED — fails to compile at v67.
   sanitizedLines.forEach((line, idx) => {
     if (active('security-enforced') && SECURITY_ENFORCED_RE.test(line)) {
       findings.push({
@@ -281,14 +279,7 @@ function analyzeRaw(source, file, active) {
     }
   });
 
-  // Triggers: no sharing keyword, so no missing-sharing finding. But a trigger
-  // body saved at 67.0 runs its SOQL in user mode unless WITH SYSTEM_MODE is
-  // written (live API 68.0 org, 2026-12-21: 2 rows where WITH SYSTEM_MODE saw
-  // 4; the same trigger at 66.0 ran in system mode). DML and Database methods
-  // in a trigger body were not observed; they are expected to follow the
-  // general 67.0 user-mode rule (seen for classes, stated by the release
-  // note), so a trigger doing SOQL or DML gets the user-mode finding. Only the
-  // body is read: `before insert, after update` in the header is not DML.
+  // GUARD(test: test/lib/api-readiness.test.js::U103: a trigger saved at 67.0 doing SOQL or DML gets the user-mode finding, and): triggers saved at 67.0 run SOQL in user mode
   if (file.endsWith('.trigger')) {
     const trig = TRIGGER_DECL_RE.exec(sanitized);
     const open = sanitized.indexOf('{', trig ? trig.index : 0);
@@ -305,7 +296,6 @@ function analyzeRaw(source, file, active) {
     return findings;
   }
 
-  // Sharing checks apply to classes only (.cls).
   if (!file.endsWith('.cls')) return findings;
 
   const declMatch = TYPE_DECL_RE.exec(sanitized);
@@ -317,7 +307,6 @@ function analyzeRaw(source, file, active) {
   const sharingMatch = SHARING_RE.exec(header);
   const isTest = IS_TEST_RE.test(header);
 
-  // 2. Missing sharing keyword — behaviour changes to `with sharing` at v67.
   if (active('missing-sharing') && !sharingMatch && !isTest) {
     findings.push({
       type: 'missing-sharing',
@@ -328,7 +317,6 @@ function analyzeRaw(source, file, active) {
     });
   }
 
-  // 3. `without sharing` classes doing SOQL/DML — likely rely on system mode.
   if (active('system-mode-dml') && sharingMatch && sharingMatch[1].toLowerCase() === 'without') {
     if (doesDatabaseWork(sanitized.slice(declMatch.index))) {
       findings.push({
@@ -423,7 +411,6 @@ export async function scanApexReadiness(config, { targetApiVersion = DEFAULT_TAR
     try {
       fileApiVersion = parseMetaApiVersion(await fs.readFile(`${file}-meta.xml`, 'utf8'));
     } catch {
-      // No meta file: the project's sourceApiVersion stands in.
     }
     const effective = fileApiVersion ?? apiVersion;
     if (effective == null || effective < targetApiVersion) filesBelowTarget += 1;

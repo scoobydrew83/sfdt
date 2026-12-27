@@ -8,6 +8,13 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
+const { compare } = vi.hoisted(() => ({ compare: vi.fn() }));
+vi.mock('../../src/lib/bridge/token.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  compare.mockImplementation(actual.constantTimeEqual);
+  return { ...actual, constantTimeEqual: compare };
+});
+
 import { createOriginGuard, createCsrfToken, requireCsrfToken } from '../../src/lib/gui-server/security.js';
 
 function makeRes() {
@@ -110,7 +117,6 @@ describe('CSRF token helpers', () => {
   it('createCsrfToken returns 32 bytes of base64url entropy', () => {
     const token = createCsrfToken();
     expect(typeof token).toBe('string');
-    // 32 bytes → 43 base64url chars (no padding)
     expect(token.length).toBe(43);
     expect(token).toMatch(/^[A-Za-z0-9_-]+$/);
   });
@@ -121,6 +127,12 @@ describe('CSRF token helpers', () => {
     const ok = requireCsrfToken(req, res, 'expected-token');
     expect(ok).toBe(false);
     expect(res.statusCode).toBe(403);
+  });
+
+  it('requireCsrfToken compares a missing token like a wrong one', () => {
+    compare.mockClear();
+    requireCsrfToken(makeReq(), makeRes(), 'expected-token');
+    expect(compare).toHaveBeenCalledTimes(1);
   });
 
   it('requireCsrfToken returns false when header value mismatches', () => {

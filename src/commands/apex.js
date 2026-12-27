@@ -23,7 +23,7 @@ function resolveOrg(config, options) {
 /** Shared action wrapper: config + org resolution, spinner, envelope/errors. */
 function makeAction(label, fn, { spin = true } = {}) {
   return async (...cliArgs) => {
-    // Commander invokes handlers with (...positionals, options, command).
+    // GUARD(test: test/commands/apex.test.js::passes --user, --duration, --level and --org through): Commander appends (options, command) to handler args
     const options = cliArgs[cliArgs.length - 2];
     const positionals = cliArgs.slice(0, -2);
     const jsonMode = !!options.json;
@@ -70,7 +70,6 @@ export function registerApexCommand(program) {
     .command('apex')
     .description('Apex observability — trace flags, debug log retrieve/watch, Anonymous Apex execution (complements `sfdt test`)');
 
-  // ---------------------------------------------------------------- trace
   const trace = apex.command('trace').description('Manage Apex debug trace flags (Tooling API)');
 
   trace
@@ -143,7 +142,6 @@ export function registerApexCommand(program) {
       }),
     );
 
-  // ----------------------------------------------------------------- logs
   const logs = apex.command('logs').description('Retrieve and watch Apex debug logs (read-only)');
 
   logs
@@ -218,7 +216,8 @@ export function registerApexCommand(program) {
             maxLogs: options.max ? Number(options.max) : Infinity,
             fetchBody: options.body !== false,
             onLog: ({ meta, body }) => {
-              if (jsonMode) return; // summary envelope only — stdout stays clean JSON
+              // GUARD(test: test/commands/apex.test.js::logs watch --json prints no log bodies): log bodies on stdout corrupt --json
+              if (jsonMode) return;
               console.log(chalk.bold(`\n─── ${meta.id} · ${meta.operation ?? ''} · ${meta.startTime ?? ''} (${meta.user ?? '?'})`));
               if (body) console.log(body);
             },
@@ -232,7 +231,6 @@ export function registerApexCommand(program) {
       ),
     );
 
-  // ------------------------------------------------------------------ run
   apex
     .command('run')
     .description('Execute Anonymous Apex from --file or stdin (mutating — code runs in the org)')

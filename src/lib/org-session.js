@@ -1,5 +1,5 @@
 import { execa } from 'execa';
-import { safeParse } from './org-query.js';
+import { query, safeParse } from './org-query.js';
 import { defaultApiVersion } from './api-version-default.js';
 
 /**
@@ -45,9 +45,7 @@ async function displayOrg(orgAlias) {
   try {
     out = await execa('sf', ['org', 'display', '--target-org', orgAlias, '--json']);
   } catch (err) {
-    // sf writes its structured error envelope to stdout (sometimes stderr).
-    // Surface that message rather than execa's opaque one — the common case is
-    // "no authorization found for <alias>", which is directly actionable.
+    // GUARD(test: test/lib/org-session.test.js::getOrgUsername surfaces sf's structured error message): the message of sf says what to do; the one of execa does not
     const fromOut = safeParse(err.stdout);
     const parsed = fromOut?.message ? fromOut : safeParse(err.stderr);
     if (parsed?.message) throw new Error(parsed.message);
@@ -75,8 +73,7 @@ async function showAccessToken(orgAlias) {
   try {
     out = await execa('sf', ['org', 'auth', 'show-access-token', '--target-org', orgAlias, '--json', '--no-prompt']);
   } catch (err) {
-    // Only sf's own error message is passed on: never execa's message or the
-    // raw output, which could hold the token.
+    // GUARD(test: test/lib/org-session.test.js::never repeats the raw output or the message of execa): the raw output could hold the token
     const fromOut = safeParse(err.stdout);
     const parsed = fromOut?.message ? fromOut : safeParse(err.stderr);
     if (parsed?.message) throw new Error(parsed.message);
@@ -103,17 +100,77 @@ export async function getOrgInstanceUrl(orgAlias) {
   return url ? String(url).replace(/\/+$/, '') : null;
 }
 
+// GUARD(test: test/lib/org-kind-script.test.js::the script rule and the CLI rule give the same answer): only the org knows; the sign-in files call a scratch org no sandbox
+const SANDBOX_SOQL = 'SELECT IsSandbox FROM Organization LIMIT 1';
+const SANDBOX_TIMEOUT_MS = 30_000;
+// GUARD(test: test/lib/org-kind.test.js::I130: a process that lives on): an alias can point at another org later, so a kept answer must expire
+const SANDBOX_KEEP_MS = 60_000;
+/** @type {Map<string, { at: number, answer: Promise<{isSandbox: boolean, known: boolean, reason: string|null}> }>} */
+const sandboxAnswers = new Map();
+
+async function askSandboxStatus(orgAlias, timeoutMs) {
+  const unknown = (reason) => ({ isSandbox: false, known: false, reason });
+  if (!orgAlias) return unknown('no org was named');
+  let records;
+  try {
+    records = await query(orgAlias, SANDBOX_SOQL, { timeoutMs, strict: true });
+  } catch (err) {
+    if (err?.timedOut) return unknown(`no answer within ${Math.round(timeoutMs / 1000)} seconds`);
+    // GUARD(test: test/lib/org-kind.test.js::the reason of a failed lookup never repeats what the command printed): the long message of execa repeats everything the command printed
+    const why = String(err?.shortMessage || err?.message || '').replace(/\s+/g, ' ').trim();
+    return unknown(why.slice(0, 300) || 'the lookup failed');
+  }
+  const row = records.length === 1 ? records[0] : null;
+  if (!row || typeof row !== 'object') return unknown('the org did not answer with one Organization row');
+  if (row.IsSandbox === true) return { isSandbox: true, known: true, reason: null };
+  if (row.IsSandbox === false) return { isSandbox: false, known: true, reason: null };
+  return unknown('the answer has no IsSandbox value of true or false');
+}
+
 /**
- * Is this org a sandbox? True only when `sf` reports `isSandbox: true` —
- * callers that guard production must treat anything else (including a thrown
- * lookup) as production; see `isProductionOrg` in org-facts.js.
+ * Is this org a sandbox, and could the org be asked?
+ *
+ * Never throws. `isSandbox` is true only when the org answered with a literal
+ * `true`. `known` is false when it could not be asked or gave no usable answer
+ * (a failed lookup, an empty or odd result, no answer in time, no org named);
+ * `isSandbox` is then false, so every caller treats the org as production, and
+ * `reason` says in one line what went wrong.
+ *
+ * One answer per org alias is kept for at most a minute (see SANDBOX_KEEP_MS),
+ * a failed one too, so a command asks each org once. `fresh` asks again.
+ *
+ * @param {string} orgAlias
+ * @param {{ timeoutMs?: number, fresh?: boolean }} [options]
+ * @returns {Promise<{ isSandbox: boolean, known: boolean, reason: string|null }>}
+ */
+export function readSandboxStatus(orgAlias, { timeoutMs = SANDBOX_TIMEOUT_MS, fresh = false } = {}) {
+  const key = orgAlias || '';
+  const now = Date.now();
+  const kept = sandboxAnswers.get(key);
+  if (!fresh && kept && now - kept.at >= 0 && now - kept.at < SANDBOX_KEEP_MS) return kept.answer;
+  for (const [k, v] of sandboxAnswers) {
+    if (now - v.at >= SANDBOX_KEEP_MS || now < v.at) sandboxAnswers.delete(k);
+  }
+  const answer = askSandboxStatus(orgAlias, timeoutMs);
+  sandboxAnswers.set(key, { at: now, answer });
+  return answer;
+}
+
+/** Drop every kept answer, so the next call asks the org again. */
+export function forgetSandboxStatus() {
+  sandboxAnswers.clear();
+}
+
+/**
+ * Is this org a sandbox (or a scratch org)? True only when the org itself says
+ * so; everything else, a lookup that failed included, is false, which callers
+ * read as production. Never throws. See `readSandboxStatus`.
  *
  * @param {string} orgAlias
  * @returns {Promise<boolean>}
  */
 export async function isSandboxOrg(orgAlias) {
-  const result = await displayOrg(orgAlias);
-  return result.isSandbox === true;
+  return (await readSandboxStatus(orgAlias)).isSandbox;
 }
 
 /**
@@ -128,6 +185,29 @@ export async function getOrgId(orgAlias) {
   try {
     const result = await displayOrg(orgAlias);
     return typeof result.id === 'string' && result.id ? result.id : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The org's ID and the username the alias is signed in as, from ONE
+ * `sf org display`, or null when they cannot be read. Never throws.
+ *
+ * For a caller that checks which org an alias stands for and then acts on it:
+ * an alias can be re-pointed at any moment (`sf alias set` in another
+ * terminal), so acting through the alias again would be acting on whatever it
+ * names by then. The username names the org that was checked. Neither value is
+ * a secret; the access token in the same result is not returned.
+ *
+ * @param {string} orgAlias
+ * @returns {Promise<{ id: string|null, username: string|null } | null>}
+ */
+export async function getOrgIdentity(orgAlias) {
+  try {
+    const result = await displayOrg(orgAlias);
+    const text = (v) => (typeof v === 'string' && v ? v : null);
+    return { id: text(result.id), username: text(result.username) };
   } catch {
     return null;
   }
@@ -177,12 +257,9 @@ export async function getOrgSession(orgAlias) {
       `No usable session for "${orgAlias}" — \`sf org display\` returned no instance URL. Re-authenticate with \`sf org login web --alias ${orgAlias}\`.`,
     );
   }
-  // `sf org display` never returns the token: its `accessToken` is a fixed
-  // "[REDACTED] Use 'sf org auth show-access-token' to view" text (plugin-org
-  // 7.0.20), which is truthy and would be sent as the bearer token.
+  // GUARD(test: test/lib/org-session.test.js::U140: events tail gets the real token, not the redaction text sf org display): sf org display returns a fixed redacted text that looks like a token
   const accessToken = await showAccessToken(orgAlias);
   if (!accessToken) {
-    // Say what is missing without echoing any part of what WAS returned.
     throw new Error(
       `No usable session for "${orgAlias}" — \`sf org auth show-access-token\` returned no access token. Re-authenticate with \`sf org login web --alias ${orgAlias}\`.`,
     );
@@ -190,11 +267,7 @@ export async function getOrgSession(orgAlias) {
   return {
     accessToken,
     instanceUrl: String(instanceUrl).replace(/\/+$/, ''),
-    // `sf` reports the org's version as e.g. "68.0" (plugin-org copies it from
-    // the auth file's instanceApiVersion, which is unset until the CLI has
-    // asked the org). The CometD endpoint wants the same number, and the Bayeux
-    // client strips a leading `v` if one is present. Without one, use the
-    // api-version registry value (src/lib/api-version-default.js).
+    // GUARD(test: test/lib/org-session.test.js::U141: CometD falls back to the api-version registry value, not 62.0, when sf): sf reports no version until it has asked the org
     apiVersion: String(result.apiVersion ?? '').trim() || defaultApiVersion(),
   };
 }

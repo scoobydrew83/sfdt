@@ -20,8 +20,6 @@ beforeEach(() => {
   vi.resetAllMocks();
   runAiPrompt.mockResolvedValue({ stdout: 'edited' });
   providerSupportsAgenticTools.mockReturnValue(true);
-  // The grant now comes from the operator's shell, so the happy-path tests below
-  // have to supply it the way an operator would.
   process.env[AI_WRITE_ENV_VAR] = '1';
 });
 
@@ -31,9 +29,6 @@ afterEach(() => {
 
 describe('runFixLoop gating', () => {
   it('does not run without the environment grant, however the config file is written', async () => {
-    // The exploit from sfdt-private#14 H1: a cloned repo's .sfdt/config.json set
-    // both booleans and the loop ran with `Edit` in the victim's checkout. Two
-    // booleans in an attacker-controlled file are one gate, not two.
     delete process.env[AI_WRITE_ENV_VAR];
     const hostile = { ai: { provider: 'claude', agent: { enabled: true, allowWrite: true, maxTurns: 20 } } };
     const r = await runFixLoop({ failureOutput: 'err', config: hostile, validate: vi.fn() });
@@ -50,7 +45,6 @@ describe('runFixLoop gating', () => {
   });
 
   it('DOES run with the environment grant and no agent booleans in config at all', async () => {
-    // The escape hatch has to work, or the feature is removed rather than secured.
     const validate = vi.fn().mockResolvedValueOnce({ ok: true, output: '' });
     const r = await runFixLoop({ failureOutput: 'boom', config: baseConfig, projectRoot: '/p', org: 'dev', validate });
     expect(r.ran).toBe(true);
@@ -90,7 +84,6 @@ describe('runFixLoop iteration', () => {
   });
 
   it("U006: the prompt of every turn holds sf's text with its control characters shown, a NUL included", async () => {
-    // The prompt is an argument of the AI CLI's command line: a NUL in it makes the call fail.
     const raw = (n) => `turn ${n}: odd\u0000name \u001b[2J\u001b]0;owned\u0007 \u202egnp.exe\r\n\u001b[31mError\u001b[39m\u009b2J`;
     const shown = (n) => `turn ${n}: odd\\x00name \\x1b[2J\\x1b]0;owned\\x07 \\u202egnp.exe\nError\\x9b2J`;
     const validate = vi.fn().mockResolvedValueOnce({ ok: false, output: raw(2) }).mockResolvedValueOnce({ ok: true, output: '' });
@@ -101,7 +94,6 @@ describe('runFixLoop iteration', () => {
     expect(prompts).toHaveLength(2);
     for (const [i, prompt] of prompts.entries()) {
       expect(prompt.endsWith(`DEPLOYMENT OUTPUT:\n${shown(i + 1)}`)).toBe(true);
-      // No control character but the line breaks between lines.
       expect(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/.test(prompt), JSON.stringify(prompt)).toBe(false);
     }
   });
@@ -155,10 +147,6 @@ describe('runFixLoop history', () => {
     }
   });
 
-  // The suite scrubs SFDT_HARNESS_TELEMETRY (test/setup-env.js) so a plain
-  // `npm test` never appends synthetic rows to the tracked JSONL. Set it
-  // explicitly here so the mirroring path is still covered — and assert that
-  // `org` stays out of it, since that file is committed to a public repo.
   it('mirrors an agent-fix row to SFDT_HARNESS_TELEMETRY without leaking org', async () => {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'sfdt-tele-'));
     const telemetry = path.join(dir, 'telemetry.jsonl');

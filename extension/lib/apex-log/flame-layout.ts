@@ -1,15 +1,3 @@
-// Flame-chart layout (P3-4) — pure, zero-DOM. Maps the parser's invocation tree
-// into positioned rectangles for a canvas flame chart. This is the testable core
-// of the flame view: given the invocation `tree` (InvocationNode roots) it emits
-// one FlameRect per node with time-scaled x/width and depth-scaled y. No canvas,
-// no chrome.*, no DOM — the renderer (ui/apex-log-flame-chart.ts) consumes this.
-//
-// Coordinates: `x`/`width` are FRACTIONS (0..1) of the active time range, so the
-// renderer multiplies by the pixel width of the canvas. `y` is in the same unit
-// as `rowHeight` (pixels by default). A child's [start,end] is always ⊆ its
-// parent's span in nanoseconds, and the transform is linear, so a child rect
-// always sits within its parent's x-span — the flame invariant.
-
 import type { InvocationNode } from './types.js';
 
 export interface FlameRect {
@@ -83,8 +71,7 @@ export function layoutFlame(roots: InvocationNode[], opts: FlameLayoutOptions = 
     [rangeStart, rangeEnd] = rootRange(roots);
   }
   const span = rangeEnd - rangeStart;
-  // Degenerate range (single instant / all-truncated): every width collapses to
-  // the floor rather than dividing by zero.
+  // GUARD(test: extension/test/apex-log-flame-layout.test.ts::range without dividing by zero): a log of one instant would divide by zero
   const denom = span > 0 ? span : 1;
 
   const rects: FlameRect[] = [];

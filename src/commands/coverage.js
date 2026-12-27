@@ -61,7 +61,6 @@ export function registerCoverageCommand(program) {
         };
 
         if (belowThreshold) process.exitCode = 1;
-        // Kept for `sfdt pr comment --type coverage` (best-effort, raw).
         await saveSummarySnapshot(config, 'coverage', result);
 
         if (jsonMode) {

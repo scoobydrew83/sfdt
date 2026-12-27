@@ -11,8 +11,6 @@
 
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from 'vitest';
 
-// ─── Mocks ──────────────────────────────────────────────────────────────────
-
 vi.mock('../../src/lib/log-writer.js', () => ({
   writeLog: vi.fn(),
   parseSfdtLogLines: vi.fn().mockReturnValue({ checks: [], components: [] }),
@@ -50,15 +48,11 @@ vi.mock('fs-extra', () => ({
 
 vi.mock('execa', () => ({ execa: vi.fn().mockResolvedValue({ exitCode: 0, stdout: '', stderr: '' }) }));
 
-// ─── Imports ────────────────────────────────────────────────────────────────
-
 import request from 'supertest';
 import fs from 'fs-extra';
 import { glob } from 'glob';
 import { createGuiApp } from '../../src/lib/gui-server/index.js';
 import { runFlowQuality } from '../../src/lib/flow-quality.js';
-
-// ─── Shared config & helpers ──────────────────────────────────────────────────
 
 const MOCK_CONFIG = {
   _projectRoot: '/project',
@@ -90,16 +84,14 @@ beforeEach(() => {
   glob.mockResolvedValue([]);
 });
 
-// ─── GET /api/test/classes — discovery ────────────────────────────────────────
-
 describe('GET /api/test/classes', () => {
   it('returns configured classes and discovered *Test classes from globbed files', async () => {
     fs.pathExists.mockResolvedValue(true);
     glob.mockResolvedValue([
       'classes/FooTest.cls',
       'classes/BarTests.cls',
-      'classes/Helper.cls',   // filtered out (no Test suffix)
-      'classes/ExistingTest.cls', // filtered out (already configured)
+      'classes/Helper.cls',
+      'classes/ExistingTest.cls',
     ]);
 
     const res = await request(app).get('/api/test/classes');
@@ -115,8 +107,6 @@ describe('GET /api/test/classes', () => {
     expect(res.body.discovered).toEqual([]);
   });
 });
-
-// ─── GET /api/manifest/discover ───────────────────────────────────────────────
 
 describe('GET /api/manifest/discover', () => {
   it('returns 400 when type is missing', async () => {
@@ -148,8 +138,6 @@ describe('GET /api/manifest/discover', () => {
   });
 });
 
-// ─── POST /api/flow/quality ───────────────────────────────────────────────────
-
 describe('POST /api/flow/quality', () => {
   it('returns 400 when metadata is missing', async () => {
     const res = await request(app)
@@ -169,6 +157,7 @@ describe('POST /api/flow/quality', () => {
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ score: 90, violations: [] });
     expect(runFlowQuality).toHaveBeenCalledOnce();
+    expect(runFlowQuality.mock.calls[0]).toContainEqual(expect.objectContaining({ currentApiVersion: '59.0' }));
   });
 
   it('returns 500 when the flow-core engine throws', async () => {

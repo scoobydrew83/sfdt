@@ -2,7 +2,6 @@ import { describe, it, expect } from 'vitest';
 import { layoutFlame, hitTestFlame } from '../lib/apex-log/flame-layout.js';
 import type { InvocationNode } from '../lib/apex-log/types.js';
 
-// Minimal node factory — only the fields the layout reads.
 function node(
   name: string,
   start: number | null,
@@ -68,7 +67,6 @@ describe('flame-layout — layoutFlame', () => {
     const c = byName.get('child')!;
     expect(c.x).toBeCloseTo(0);
     expect(c.width).toBeCloseTo(1);
-    // The root now extends left of the viewport (starts before the focus).
     expect(byName.get('root')!.x).toBeLessThan(0);
   });
 
@@ -78,7 +76,6 @@ describe('flame-layout — layoutFlame', () => {
     const rects = layoutFlame([root]);
     const t = rects.find((r) => r.node.name === 'dangling')!;
     expect(t.width).toBe(0);
-    // minWidth floor is honoured when asked.
     const floored = layoutFlame([root], { minWidth: 0.01 });
     expect(floored.find((r) => r.node.name === 'dangling')!.width).toBeCloseTo(0.01);
   });
@@ -91,7 +88,6 @@ describe('flame-layout — layoutFlame', () => {
   });
 
   it('scales to a large synthetic tree (O(n), one rect per node)', () => {
-    // 8-ary tree, depth 4 → 1 + 8 + 64 + 512 + 4096 = 4681 nodes.
     let id = 0;
     const build = (depth: number, start: number, end: number): InvocationNode => {
       const kids: InvocationNode[] = [];
@@ -116,14 +112,12 @@ describe('flame-layout — hitTestFlame', () => {
   const rects = layoutFlame([root], { rowHeight: 10 });
 
   it('returns the node whose rect covers the pixel', () => {
-    // width 200px: child spans px 50..150 at y-band 10..20.
     expect(hitTestFlame(rects, 100, 15, 200, 10)?.name).toBe('child');
-    // Top band is the root.
     expect(hitTestFlame(rects, 100, 5, 200, 10)?.name).toBe('root');
   });
 
   it('returns null outside any rect', () => {
     expect(hitTestFlame(rects, 100, 500, 200, 10)).toBeNull();
-    expect(hitTestFlame(rects, 10, 15, 200, 10)).toBeNull(); // left of child
+    expect(hitTestFlame(rects, 10, 15, 200, 10)).toBeNull();
   });
 });

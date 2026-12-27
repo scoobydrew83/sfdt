@@ -106,7 +106,7 @@ export function shimEntryPoint(shimPath: string, shimText: string): string | nul
 /** Double-quote one argument for cmd.exe; refuse what quotes cannot protect. */
 export function quoteForCmd(arg: string): string {
   if (CMD_UNSAFE.test(arg)) throw new UnsafeArgumentError(arg);
-  // A trailing backslash would escape the closing quote for the program's argv parser.
+  // GUARD(test: vscode/test/spawn-command.test.ts::doubles a trailing backslash so it cannot escape the closing quote): the backslash would escape the closing quote
   return `"${arg.replace(/(\\+)$/, '$1$1')}"`;
 }
 
@@ -122,7 +122,7 @@ export function planSpawn(command: string, args: string[], overrides: Partial<Sp
   if (/\.[cm]?js$/i.test(command)) return { command: 'node', args: [command, ...args], shell: false };
 
   const found = whichWindows(command, deps);
-  if (!found) return { command, args, shell: false }; // spawn reports ENOENT
+  if (!found) return { command, args, shell: false };
   if (/\.(exe|com)$/i.test(found)) return { command: found, args, shell: false };
 
   if (/\.(cmd|bat)$/i.test(found)) {
@@ -130,7 +130,6 @@ export function planSpawn(command: string, args: string[], overrides: Partial<Sp
     try {
       text = deps.readFile(found);
     } catch {
-      /* unreadable shim: fall through to cmd.exe */
     }
     const entry = shimEntryPoint(found, text);
     if (entry && deps.exists(entry)) {

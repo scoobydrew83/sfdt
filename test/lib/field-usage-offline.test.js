@@ -4,10 +4,6 @@ import os from 'os';
 import path from 'path';
 import { runOfflineFieldUsage } from '../../src/lib/field-usage-offline.js';
 
-// Driven against a REAL temporary source tree rather than mocks. The thing most
-// likely to break here is path handling and file enumeration, and a mocked fs
-// would assert my assumptions about globbing rather than test them.
-
 let root;
 
 const write = async (rel, body) => {
@@ -29,18 +25,14 @@ beforeAll(async () => {
   await write(`${base}/objects/Account/fields/Derived__c.field-meta.xml`,
     field('Derived__c', 'Formula').replace('</CustomField>', '  <formula>Region__c &amp; "x"</formula>\n</CustomField>'));
 
-  // Logical use of Sub_Region__c only. If substring matching leaked, Region__c
-  // would be marked used by this file too.
   await write(`${base}/classes/AccountService.cls`,
     'public class AccountService { void go(Account a) { a.Sub_Region__c = \'x\'; } }');
 
-  // Structural-only references for Legacy__c.
   await write(`${base}/profiles/Admin.profile-meta.xml`,
     '<Profile><fieldPermissions><field>Account.Legacy__c</field></fieldPermissions></Profile>');
   await write(`${base}/layouts/Account-Account Layout.layout-meta.xml`,
     '<Layout><layoutSections><layoutColumns><layoutItems><field>Legacy__c</field></layoutItems></layoutColumns></layoutSections></Layout>');
 
-  // Must never be scanned.
   await write(`${base}/objects/Account/Account.object-meta.xml`,
     '<CustomObject><fields><fullName>Legacy__c</fullName></fields></CustomObject>');
   await write('node_modules/junk/index.js', 'const Legacy__c = 1;');
@@ -61,11 +53,6 @@ describe('runOfflineFieldUsage', () => {
     expect(vm.object).toBe('Account');
   });
 
-  // The online sibling asserts the API name (field-impact-runner.js); this
-  // branch did not, and `sfdt_field_usage` is a read-only MCP tool with no
-  // confirmExecution — so a traversing `object` walked out of the project and
-  // returned another repo's schema, with a non-match returning [] as a
-  // directory-existence oracle. (issue #21)
   it.each([
     ['parent traversal',   '../../../../etc'],
     ['absolute path',      '/etc/passwd'],
@@ -86,8 +73,6 @@ describe('runOfflineFieldUsage', () => {
   });
 
   it('does not let a field reference itself through its own definition file', async () => {
-    // Every `.field-meta.xml` names its own field in `<fullName>`. Without the
-    // self-match guard nothing would ever be a candidate.
     const vm = await runOfflineFieldUsage(config(), 'Account');
     const derived = vm.rows.find((r) => r.name === 'Derived__c');
 
@@ -95,7 +80,6 @@ describe('runOfflineFieldUsage', () => {
   });
 
   it('does not match a short field name inside a longer one', async () => {
-    // AccountService.cls mentions Sub_Region__c only.
     const vm = await runOfflineFieldUsage(config(), 'Account');
     const sub = vm.rows.find((r) => r.name === 'Sub_Region__c');
     const region = vm.rows.find((r) => r.name === 'Region__c');
@@ -115,7 +99,6 @@ describe('runOfflineFieldUsage', () => {
   });
 
   it('never scans the object file or node_modules', async () => {
-    // Both mention Legacy__c; either would wrongly mark it used.
     const vm = await runOfflineFieldUsage(config(), 'Account');
     const legacy = vm.rows.find((r) => r.name === 'Legacy__c');
 
@@ -128,7 +111,6 @@ describe('runOfflineFieldUsage', () => {
 
     expect(vm.rows).toEqual([]);
     expect(vm.notes.some((n) => n.includes('No field metadata found'))).toBe(true);
-    // A fact about the repo, not a finding about any field.
     expect(vm.counts.unreferenced).toBe(0);
   });
 

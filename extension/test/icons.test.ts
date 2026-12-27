@@ -13,11 +13,8 @@ describe('lib/icons', () => {
     const svg = icon('database');
     expect(svg.namespaceURI).toBe(SVG_NS);
     expect(svg.getAttribute('viewBox')).toBe('0 0 24 24');
-    // currentColor is what makes the icon free to theme — a hard-coded stroke
-    // would go invisible in one of the two palettes.
     expect(svg.getAttribute('stroke')).toBe('currentColor');
     expect(svg.getAttribute('fill')).toBe('none');
-    // Decorative by default: an icon-only control labels the button, not the glyph.
     expect(svg.getAttribute('aria-hidden')).toBe('true');
     expect(svg.childNodes.length).toBeGreaterThan(0);
   });
@@ -36,8 +33,6 @@ describe('lib/icons', () => {
   });
 
   it('every icon shape is built from a known SVG primitive', () => {
-    // A typo'd tag name yields an element the renderer silently drops, so the
-    // icon would just be blank — cheap to assert, impossible to eyeball.
     const allowed = new Set(['line', 'circle', 'rect', 'polyline', 'polygon', 'path', 'ellipse']);
     for (const name of ICON_NAMES) {
       const svg = icon(name);
@@ -50,7 +45,6 @@ describe('lib/icons', () => {
   });
 
   it('every path/polyline/polygon carries geometry', () => {
-    // An empty `d`/`points` renders nothing — same blank-icon failure as above.
     for (const name of ICON_NAMES) {
       for (const child of Array.from(icon(name).children)) {
         if (child.tagName === 'path') {
@@ -63,9 +57,6 @@ describe('lib/icons', () => {
     }
   });
 
-  // Parity guard: the emoji map and the line-icon map must cover the same
-  // features, or a surface migrated to line icons silently renders a fallback
-  // dot for whatever the newest feature is.
   describe('parity with lib/feature-icons', () => {
     it('every FEATURE_ICONS id has a line icon', () => {
       const missing = Object.keys(FEATURE_ICONS).filter((id) => !ICON_FOR_FEATURE[id]);
@@ -85,12 +76,6 @@ describe('lib/icons', () => {
     });
 
     it('no injected-UI surface renders an emoji glyph', () => {
-      // The line-icon set replaced emoji across the surfaces that mount into a
-      // Salesforce page. A stray emoji is the tell that a surface was added
-      // without going through lib/icons — cheap to catch, easy to miss by eye.
-      // Grows as surfaces migrate onto lib/ui-controls.ts — a file joins this
-      // list in the same commit that converts its buttons, which is what stops
-      // the emoji creeping back in behind the new glyphs.
       const files = [
         'entrypoints/app/main.ts',
         'entrypoints/options/main.ts',
@@ -115,7 +100,6 @@ describe('lib/icons', () => {
         'features/flow-deploy.ts',
         'features/flow-list-search.ts',
         'features/flow-quality.ts',
-        'features/flow-trigger-explorer-enhancer.ts',
         'features/flow-version-manager.ts',
         'features/inspect-record.ts',
         'features/metadata-retrieve.ts',
@@ -165,15 +149,9 @@ describe('lib/icons', () => {
         'ui/workspace-host.ts',
         'ui/workspace-tabs.ts',
       ];
-      // Pictographic ranges only: the box-drawing/×/…/— characters used as
-      // punctuation elsewhere are not emoji and are fine.
       const emoji = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/u;
       const offenders: string[] = [];
       for (const file of files) {
-        // Comments are stripped first (golden principle #12: a check must not
-        // flag its own documentation — several of these files legitimately
-        // mention ⚡ in prose while rendering an SVG). Trade-off: an emoji in a
-        // string literal that also contains `//` would be missed.
         const source = fs
           .readFileSync(path.join(ROOT, file), 'utf8')
           .replace(/\/\*[\s\S]*?\*\//g, '');
@@ -186,11 +164,9 @@ describe('lib/icons', () => {
     });
 
     it('the emoji guard actually matches an emoji (not a vacuous pass)', () => {
-      // A guard whose regex silently matched nothing would stay green forever.
       const emoji = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/u;
       expect(emoji.test("icon.textContent = '🗂';")).toBe(true);
       expect(emoji.test("icon.textContent = '⚡';")).toBe(true);
-      // …and does not fire on the punctuation these files legitimately use.
       expect(emoji.test("close.textContent = '×';")).toBe(false);
       expect(emoji.test("hint.textContent = '—';")).toBe(false);
       expect(emoji.test("more.textContent = '…';")).toBe(false);

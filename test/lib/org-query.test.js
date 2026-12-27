@@ -137,11 +137,18 @@ describe('org-query count()', () => {
   });
 
   it('returns totalSize for an aggregate COUNT() query (empty records)', async () => {
-    // `SELECT COUNT() FROM …` returns totalSize with NO records — counting
-    // records.length would wrongly yield 0.
     execa.mockResolvedValueOnce({
       stdout: JSON.stringify({ result: { records: [], totalSize: 42 } }),
     });
     expect(await count('dev', 'SELECT COUNT() FROM Account')).toBe(42);
+  });
+});
+
+describe('the error of a failed query', () => {
+  it('is read from stderr when the envelope on stdout has no message', async () => {
+    execa.mockRejectedValueOnce(
+      Object.assign(new Error('Command failed'), { stdout: '{"status":1}', stderr: '{"message":"sObject type Foo is not supported"}' }),
+    );
+    await expect(query('dev', 'SELECT Id FROM Foo')).rejects.toThrow('sObject type Foo is not supported');
   });
 });

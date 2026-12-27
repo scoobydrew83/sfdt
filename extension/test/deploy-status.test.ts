@@ -493,7 +493,6 @@ describe('deploy-status — auto-refresh timer lifecycle', () => {
     cb();
     await flush();
     expect(toolingQuery).toHaveBeenCalledTimes(2);
-    // Still in-flight: do not start a second interval.
     expect(setSpy).toHaveBeenCalledTimes(1);
 
     await feature.teardown?.();

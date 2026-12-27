@@ -47,7 +47,6 @@ export const CLI_NODE_FLOOR_SINCE = '2.162.7';
 export const CERT_WARN_DAYS = 30;
 
 const JWT_VARS = ['SFDX_CONSUMER_KEY', 'SFDX_JWT_SECRET_KEY', 'SFDX_USERNAME'];
-// SFDX_USERNAME is stored as a pipeline secret by the generated templates.
 const SECRET_VARS = ['SFDX_AUTH_URL', 'SFDX_JWT_SECRET_KEY', 'SFDX_CONSUMER_KEY', 'SFDX_USERNAME'];
 const DEFAULT_LOGIN_URL = 'https://login.salesforce.com';
 const LOGIN_TIMEOUT_MS = 120_000;
@@ -102,7 +101,7 @@ function redact(text, env) {
     const value = env[name];
     if (typeof value === 'string' && value.trim().length >= 8) {
       out = out.split(value).join(REDACTED);
-      // sf may echo the value without its trailing newline.
+      // GUARD(test: test/lib/ci-doctor.test.js::G02: redacts a secret that sf prints without its trailing newline): sf may print the secret without its trailing newline, unredacted
       const trimmed = value.trim();
       if (trimmed !== value) out = out.split(trimmed).join(REDACTED);
     }
@@ -219,8 +218,7 @@ export async function checkLogin(method, env, { execaImpl = execa, timeoutMs = L
       XDG_CACHE_HOME: path.join(dir, '.cache'),
       SF_AUTOUPDATE_DISABLE: 'true',
       SF_SKIP_NEW_VERSION_CHECK: 'true',
-      // sf's telemetry runs in a detached process that inherits HOME and writes
-      // to it after sf exits, recreating the directory removed below.
+      // GUARD(test: test/lib/ci-doctor.test.js::G02: the sign-in disables sf telemetry, whose detached process would recreate): a detached telemetry process would recreate the removed home directory
       SF_DISABLE_TELEMETRY: 'true',
     };
     let args;
@@ -238,7 +236,7 @@ export async function checkLogin(method, env, { execaImpl = execa, timeoutMs = L
         '--json',
       ];
     } else {
-      // stdin, never argv: argv is visible to every process on the runner.
+      // GUARD(test: test/lib/ci-doctor.test.js::G02: verifies SFDX_AUTH_URL through stdin, in a throwaway home directory that): argv is visible to every process on the runner
       args = ['org', 'login', 'sfdx-url', '--sfdx-url-stdin', '--json'];
       input = String(env.SFDX_AUTH_URL);
     }
@@ -251,8 +249,7 @@ export async function checkLogin(method, env, { execaImpl = execa, timeoutMs = L
     }
     if (r.timedOut) return result(id, name, 'error', `sf org login ${method} did not finish within ${Math.round(timeoutMs / 1000)}s.`);
     if (!envelope && (r.exitCode === undefined || r.exitCode === null)) {
-      // Not shortMessage or message: execa puts the whole command line in them,
-      // and the JWT command line carries the username and consumer key.
+      // GUARD(test: test/lib/ci-doctor.test.js::G02: when sf cannot be run the detail names the error, not the command line): shortMessage and message hold the command line with username and consumer key
       const cause = r.code ?? r.originalMessage ?? 'unknown error';
       return result(id, name, 'error', redact(`Could not run sf (${cause}). Is the Salesforce CLI installed and on the PATH?`, env));
     }
@@ -270,8 +267,7 @@ export async function checkLogin(method, env, { execaImpl = execa, timeoutMs = L
       );
     }
 
-    // Redact before cutting: a cut through a secret would leave a fragment
-    // that redact() no longer recognises.
+    // GUARD(test: test/lib/ci-doctor.test.js::G02: a secret sf echoes across the 500-character cut is redacted, never left as): a cut through a secret leaves a fragment that redaction misses
     const reason = envelope
       ? [`${envelope.name ?? 'Error'}: ${envelope.message ?? ''}`.trim(), ...(Array.isArray(envelope.actions) ? envelope.actions : [])].join(' ')
       : truncate(redact(String(r.stderr || r.stdout || `exit code ${r.exitCode}`), env), RAW_OUTPUT_MAX);
@@ -368,13 +364,12 @@ export async function checkCliNodeFloor({ nodeVersion = process.versions.node, e
     const r = await execaImpl('sf', ['--version'], { reject: false, timeout: 30_000 });
     if (r.exitCode === 0) sfLine = String(r.stdout ?? '').split('\n').find((l) => l.includes('@salesforce/cli/')) ?? null;
   } catch {
-    // No sf on PATH: the check still applies to the Node that will install it.
+    // GUARD(test: test/lib/ci-doctor.test.js::G02: without sf on PATH it checks the Node of the job): without sf the check still applies to the job Node
   }
   const sfNode = sfLine?.match(/node-v(\d+\.\d+\.\d+)/)?.[1] ?? null;
   const sfVersion = sfLine?.match(/@salesforce\/cli\/(\d+\.\d+\.\d+)/)?.[1] ?? null;
 
-  // Check the Node that runs sf when it reports one (an installer-bundled sf
-  // has its own), else the Node of this job, which `npm install --global` uses.
+  // GUARD(test: test/lib/ci-doctor.test.js::G02: checks the Node the installed sf reports when it differs from this process): an installer-bundled sf runs on its own Node
   const node = sfNode ?? nodeVersion;
   const source = sfNode ? `the Node the installed sf ${sfVersion} runs on` : 'this job\'s Node';
   if (!semver.valid(node)) return result(id, name, 'skip', `Not checked: could not read a Node version (${node}).`);
@@ -420,7 +415,6 @@ export async function checkPluginTrust({ cwd = process.cwd(), sfConfigDir = defa
     const list = await fs.readJson(path.join(sfConfigDir, 'unsignedPluginAllowList.json'));
     if (Array.isArray(list)) localAllow = list.map(String);
   } catch {
-    // No allowlist file: nothing allow-listed locally.
   }
 
   const flagged = [];
@@ -433,7 +427,7 @@ export async function checkPluginTrust({ cwd = process.cwd(), sfConfigDir = defa
     for (const line of text.split('\n')) {
       const m = line.match(/^(.*?)\bsf\s+plugins\s+install\s+(.*)$/);
       if (!m) continue;
-      // `echo y | sf plugins install x` answers the prompt itself.
+      // GUARD(test: test/lib/ci-doctor.test.js::G02: an install whose prompt is answered by): piping yes answers the trust prompt, so nothing is wrong
       if (/\b(?:echo\s+["']?y["']?|yes)\s*\|\s*$/.test(m[1])) continue;
       for (const spec of m[2].split(/\s+/)) {
         if (!spec || spec.startsWith('-')) continue;

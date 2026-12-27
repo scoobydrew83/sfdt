@@ -9,14 +9,21 @@ on:
       - '.github/workflows/extension.yml'
   pull_request:
     branches: [main, develop]
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - 'extension/**'
       - 'packages/flow-core/**'
       - '.github/workflows/extension.yml'
   workflow_dispatch:
 
+# GUARD(test: test/ci-cost.test.js::skips drafts and cancels only outdated pull request runs): a run that publishes could be stopped halfway
+concurrency:
+  group: extension-ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   build:
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -112,8 +119,6 @@ jobs:
             --generate-notes \
             extension/.output/*.zip
 
-      # Credentials live in the `extension-release` environment; validate them
-      # anytime with the manual cws-verify job below.
       - name: Publish to Chrome Web Store
         if: steps.version.outputs.changed == 'true'
         env:
@@ -131,10 +136,6 @@ jobs:
             --refresh-token "${CWS_REFRESH_TOKEN}" \
             --auto-publish
 
-  # Manual credential smoke test: builds the zip and uploads it to the Chrome
-  # Web Store as a DRAFT (no --auto-publish → nothing goes live to users).
-  # Run from Actions → "Extension CI" → Run workflow. A green run proves the
-  # CWS_* secrets in the `extension-release` environment are valid.
   cws-verify:
     if: github.repository == 'scoobydrew83/sfdt' && (github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest

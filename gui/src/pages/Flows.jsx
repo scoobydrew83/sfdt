@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { describeFlowOrder, describeGroupOrder } from '@sfdt/flow-core';
 import { api } from '../api.js';
 import EmptyState from '../components/EmptyState.jsx';
 import StatCard from '../components/StatCard.jsx';
@@ -22,16 +23,14 @@ function formatRelativeTime(dateStr) {
 export default function FlowsPage() {
   const [orgs, setOrgs] = useState([]);
   const [selectedOrg, setSelectedOrg] = useState('');
-  const [activeTab, setActiveTab] = useState('scan'); // 'scan', 'conflicts', 'graph'
+  const [activeTab, setActiveTab] = useState('scan');
   const [running, setRunning] = useState(false);
   const [error, setError] = useState(null);
 
-  // Data states
   const [scanData, setScanData] = useState(null);
   const [conflictsData, setConflictsData] = useState(null);
   const [graphData, setGraphData] = useState(null);
 
-  // Search/selection states
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedFlow, setSelectedFlow] = useState('');
 
@@ -43,7 +42,6 @@ export default function FlowsPage() {
       })
       .catch(() => {});
 
-    // Try to load cached data
     api.flowScan().then(setScanData).catch(() => {});
     api.flowConflicts().then(setConflictsData).catch(() => {});
     api.flowGraph().then(setGraphData).catch(() => {});
@@ -86,7 +84,6 @@ export default function FlowsPage() {
     return 'var(--status-conflict-bg)';
   };
 
-  // Pre-select a flow in graph if it is loaded
   useEffect(() => {
     if (graphData?.nodes && !selectedFlow) {
       const keys = Object.keys(graphData.nodes);
@@ -105,7 +102,6 @@ export default function FlowsPage() {
         </div>
       </div>
 
-      {/* Control panel */}
       <div className="card mb-4">
         <div className="card-body" style={{ display: 'flex', alignItems: 'flex-end', gap: 16, flexWrap: 'wrap' }}>
           <div className="input-field" style={{ flex: 1, minWidth: 200, margin: 0 }}>
@@ -137,7 +133,6 @@ export default function FlowsPage() {
         </div>
       )}
 
-      {/* Tabs selection */}
       <div style={{ display: 'flex', gap: 8, marginBottom: 20, borderBottom: '1px solid var(--border-subtle)', paddingBottom: 8 }}>
         <button
           className={`btn btn-sm ${activeTab === 'scan' ? 'btn-primary' : 'btn-ghost'}`}
@@ -165,7 +160,6 @@ export default function FlowsPage() {
 
       {!running && (
         <div>
-          {/* TAB 1: QUALITY SCAN */}
           {activeTab === 'scan' && (
             <div>
               {!scanData ? (
@@ -261,7 +255,6 @@ export default function FlowsPage() {
             </div>
           )}
 
-          {/* TAB 2: TRIGGER CONFLICTS */}
           {activeTab === 'conflicts' && (
             <div>
               {!conflictsData ? (
@@ -271,15 +264,28 @@ export default function FlowsPage() {
                 />
               ) : (
                 <div>
-                  <div className="stats-grid mb-4" style={{ gridTemplateColumns: 'repeat(2, 1fr)' }}>
-                    <StatCard label="Conflict Groups" value={conflictsData.totalGroups} accent="orange" />
-                    <StatCard label="Flows in Conflicts" value={conflictsData.totalFlowsInConflicts} accent="brand" />
+                  <div className="stats-grid mb-4" style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}>
+                    <StatCard label="Groups of overlapping flows" value={conflictsData.totalGroups} accent="brand" />
+                    <StatCard label="Trigger order not fully set or known" value={conflictsData.flaggedGroups ?? '-'} accent="orange" />
+                    <StatCard label="Flows in groups" value={conflictsData.totalFlowsInConflicts} accent="brand" />
                   </div>
 
-                  {conflictsData.groups.length === 0 ? (
-                    <div className="card" style={{ padding: 24, textAlign: 'center', color: 'var(--status-identical-fg)' }}>
-                      ✓ No record-triggered overlaps detected. All trigger events are isolated.
+                  {conflictsData.unplacedFlows?.length > 0 && (
+                    <div className="card mb-4" style={{ padding: 16, color: 'var(--status-conflict-fg)' }}>
+                      Could not be compared, so a group may be missing one: {conflictsData.unplacedFlows.join(', ')}
                     </div>
+                  )}
+
+                  {conflictsData.groups.length === 0 ? (
+                    conflictsData.unplacedFlows?.length > 0 ? (
+                      <div className="card" style={{ padding: 24, textAlign: 'center' }}>
+                        No overlaps among the flows that could be read.
+                      </div>
+                    ) : (
+                      <div className="card" style={{ padding: 24, textAlign: 'center', color: 'var(--status-identical-fg)' }}>
+                        ✓ No record-triggered overlaps detected. All trigger events are isolated.
+                      </div>
+                    )
                   ) : (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
                       {conflictsData.groups.map((group, gIdx) => (
@@ -290,6 +296,11 @@ export default function FlowsPage() {
                             </div>
                           </div>
                           <div className="card-body" style={{ padding: 0 }}>
+                            <div style={{ padding: '10px 16px', fontSize: 12, color: group.flagged ? 'var(--status-conflict-fg)' : 'var(--fg-muted)' }}>
+                              {group.flagged === undefined
+                                ? 'This report was saved before trigger order was read. Run the analysis again to see the order.'
+                                : describeGroupOrder(group)}
+                            </div>
                             <table className="table" style={{ margin: 0 }}>
                               <thead>
                                 <tr>
@@ -300,26 +311,17 @@ export default function FlowsPage() {
                               </thead>
                               <tbody>
                                 {group.flows.map((flow, fIdx) => {
-                                  const hasTriggerOrder = flow.triggerOrder != null;
                                   return (
                                     <tr key={fIdx}>
                                       <td>
                                         <div style={{ fontWeight: 600 }}>{flow.label}</div>
                                         <div style={{ fontSize: 10, color: 'var(--fg-muted)', fontFamily: 'var(--font-mono)' }}>{flow.flowId}</div>
                                       </td>
-                                      <td>
-                                        {hasTriggerOrder ? (
-                                          <span style={{ color: 'var(--status-identical-fg)', fontWeight: 600 }}>
-                                            {flow.triggerOrder}
-                                          </span>
-                                        ) : (
-                                          <span style={{ color: 'var(--status-conflict-fg)', background: 'var(--status-conflict-bg)', padding: '2px 6px', borderRadius: 4, fontSize: 10, fontWeight: 'bold' }}>
-                                            Missing Order Flag
-                                          </span>
-                                        )}
+                                      <td style={{ color: flow.orderIssue ? 'var(--status-conflict-fg)' : undefined }}>
+                                        {group.flagged === undefined ? 'Not in this report' : describeFlowOrder(flow)}
                                       </td>
                                       <td style={{ fontSize: 11, color: 'var(--fg-muted)' }}>
-                                        {flow.entryCriteriaSummary ?? <span style={{ fontStyle: 'italic', color: 'var(--status-conflict-fg)' }}>no entry criteria</span>}
+                                        {flow.entryCriteriaSummary ?? <span style={{ fontStyle: 'italic', color: 'var(--status-conflict-fg)' }}>{flow.entryCriteriaRead === false ? 'entry criteria not read' : 'no entry criteria'}</span>}
                                       </td>
                                     </tr>
                                   );
@@ -336,7 +338,6 @@ export default function FlowsPage() {
             </div>
           )}
 
-          {/* TAB 3: CALL GRAPH & RELATIONSHIPS */}
           {activeTab === 'graph' && (
             <div>
               {!graphData ? (
@@ -346,7 +347,6 @@ export default function FlowsPage() {
                 />
               ) : (
                 <div style={{ display: 'grid', gridTemplateColumns: '300px 1fr', gap: 16 }}>
-                  {/* Left: Searchable node selector */}
                   <div className="card" style={{ height: 600, display: 'flex', flexDirection: 'column' }}>
                     <div style={{ padding: 12, borderBottom: '1px solid var(--border-subtle)' }}>
                       <input
@@ -404,11 +404,9 @@ export default function FlowsPage() {
                     </div>
                   </div>
 
-                  {/* Right: Selected Flow Details & Call Chains */}
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
                     {selectedFlow && graphData.nodes[selectedFlow] ? (
                       <>
-                        {/* Node Meta Cards */}
                         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
                           <div className="card" style={{ padding: 16 }}>
                             <div style={{ fontSize: 12, color: 'var(--fg-subtle)', textTransform: 'uppercase', fontWeight: 600 }}>
@@ -436,13 +434,11 @@ export default function FlowsPage() {
                           </div>
                         </div>
 
-                        {/* Incoming/Outgoing Relations */}
                         <div className="card">
                           <div className="card-head">
                             <div className="card-title">Flow Call Relationships</div>
                           </div>
                           <div className="card-body" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
-                            {/* Callers (Incoming) */}
                             <div>
                               <h3 style={{ fontSize: 12, fontWeight: 700, borderBottom: '1px solid var(--border-subtle)', paddingBottom: 6 }}>
                                 Called By ({graphData.nodes[selectedFlow].incoming.length})
@@ -467,7 +463,6 @@ export default function FlowsPage() {
                               )}
                             </div>
 
-                            {/* Subflows (Outgoing) */}
                             <div>
                               <h3 style={{ fontSize: 12, fontWeight: 700, borderBottom: '1px solid var(--border-subtle)', paddingBottom: 6 }}>
                                 Calls Subflows ({graphData.nodes[selectedFlow].outgoing.length})
@@ -502,7 +497,6 @@ export default function FlowsPage() {
                           </div>
                         </div>
 
-                        {/* Mermaid export */}
                         <div className="card">
                           <div className="card-head">
                             <div className="card-title">Mermaid Call Graph Flowchart</div>

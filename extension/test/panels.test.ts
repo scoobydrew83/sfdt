@@ -1,9 +1,3 @@
-// ui/panels.ts owns the four blocks every feature used to re-invent. Two of the
-// properties here are load-bearing rather than cosmetic: the error panel's class
-// is what carries `white-space: pre-wrap` for multi-line org errors, and
-// busyOverlay mounts into the shared content root — the three copies it replaced
-// used doc.body, which on a Salesforce page is OUTSIDE our closed shadow root.
-
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import {
   renderSfError,
@@ -24,9 +18,6 @@ afterEach(() => {
   setContentRoot(null);
 });
 
-// The org's own wording, and the line lib/sf-error-guidance.ts appends beside
-// it. They travel SEPARATELY on a SalesforceRestError's `.userFacing`; the
-// flattened `.message` is what a toast shows.
 const ORG_TEXT = "No such column 'Invoice_Statuss__c' on entity 'Invoice__c'.";
 const NOTE = 'INVALID_FIELD · field: Invoice_Statuss__c — That field is not on the object.';
 
@@ -36,9 +27,6 @@ function orgError(orgText = ORG_TEXT, notes: string[] = [NOTE]): SalesforceRestE
 
 describe('renderSfError()', () => {
   it('announces itself as an alert', () => {
-    // The a11y half of the item: fifteen hand-rolled copies of this block set
-    // the classes and forgot the role, so a screen reader never announced a
-    // failure. A builder cannot forget.
     const el = renderSfError(new Error(ORG_TEXT));
     expect(el.getAttribute('role')).toBe('alert');
     expect(el.textContent).toBe(ORG_TEXT);
@@ -49,9 +37,6 @@ describe('renderSfError()', () => {
   });
 
   it('renders the org text and the guidance as SEPARATE nodes', () => {
-    // The root cause of PR #308's sixteen one-by-one fixes: with the two halves
-    // in one text node, whether they stayed apart depended on a `white-space`
-    // rule each surface had to remember. Separate element nodes cannot collapse.
     const el = renderSfError(orgError());
     expect([...el.children].map((c) => c.textContent)).toEqual([ORG_TEXT, NOTE]);
     expect(el.querySelector('.sfdt-sf-error-text')?.textContent).toBe(ORG_TEXT);
@@ -59,8 +44,6 @@ describe('renderSfError()', () => {
   });
 
   it('never drops the org’s own text in favour of ours', () => {
-    // The other half of what #308 fixed: several surfaces kept the guidance and
-    // threw the org's real error away. The org's wording is always node one.
     const el = renderSfError(orgError(), { guidance: 'Check field-level security.' });
     expect(el.firstElementChild?.textContent).toBe(ORG_TEXT);
     expect(el.textContent).toContain('Check field-level security.');
@@ -74,15 +57,6 @@ describe('renderSfError()', () => {
     ]);
   });
 
-  // ── The part that must NOT be clever ──────────────────────────────────────
-  //
-  // A first draft split on newlines: line one was the org, everything after it
-  // was ours. That is right for a single-line org message and WRONG for a
-  // multi-line one — an Apex compile error or a stack trace arrives with real
-  // newlines inside ONE record, and the split re-labelled the org's own
-  // continuation lines as our advice and painted them in our colour. That is
-  // the #308 defect inverted. The renderer now uses the structure the error
-  // carried, and declines to guess when there is none.
   it('keeps a multi-line ORG message in one node', () => {
     const stack = 'System.NullPointerException: Attempt to de-reference a null object\n\nClass.Foo.bar: line 12, column 1\nClass.Foo.baz: line 40, column 3';
     const el = renderSfError(orgError(stack, []));
@@ -92,9 +66,6 @@ describe('renderSfError()', () => {
   });
 
   it('does not guess where our words start in an unstructured message', () => {
-    // A plain string — a feature-composed message, a TypeError, a bridge reply.
-    // Nothing here is ours, so nothing is styled as ours; the single node is
-    // `pre-wrap`, so the newlines it already had survive.
     const el = renderSfError('Could not load Account — boom\nsecond line of the org text');
     expect(el.children).toHaveLength(1);
     expect(el.firstElementChild?.className).toBe('sfdt-sf-error-text');
@@ -112,7 +83,6 @@ describe('renderSfError()', () => {
   });
 
   it('is total over a hostile `.userFacing`', () => {
-    // The parts arrive on an object, and an object can be anything.
     const hostile = [
       Object.assign(new Error('m'), { userFacing: 'nope' }),
       Object.assign(new Error('m'), { userFacing: { orgText: 7, notes: [] } }),
@@ -124,10 +94,6 @@ describe('renderSfError()', () => {
   });
 
   it('builds nothing at all — including the role — for an empty panel', () => {
-    // Four surfaces mount a hidden panel at open() and fill it later. An empty
-    // `role="alert"` region parked in the tree is a live announcement point for
-    // whatever lands in it next, which is the same defect `clearSfError` takes
-    // the role back off to avoid.
     const el = renderSfError(null);
     expect(el.children).toHaveLength(0);
     expect(el.getAttribute('role')).toBeNull();
@@ -135,25 +101,12 @@ describe('renderSfError()', () => {
   });
 
   it('still renders a panel for a thrown error with no message', () => {
-    // N5 of the #327 review, and the sharp edge of the null contract above.
-    // `sfErrorParts()` falls back to `errorText()`, which is `''` for
-    // `new Error('')` — so `parts.length === 0` and the empty-panel branch
-    // swallowed the failure whole: no panel, no `role="alert"`, no text, from
-    // every call site that forwards a caught error. That is #308 itself (a
-    // failure the user never sees), reached through the helper this PR line
-    // exists to centralise, and the sweep cannot see it because every call
-    // site is CORRECT.
-    //
-    // `null`/`undefined` still render nothing — that is a caller saying "there
-    // is no error", which is a different statement from an error saying
-    // nothing.
     for (const thrown of [new Error(''), new Error(), '']) {
       const el = renderSfError(thrown);
       expect(el.getAttribute('role'), String(thrown)).toBe('alert');
       expect(el.classList.contains('sfdt-error'), String(thrown)).toBe(true);
       expect(el.textContent, String(thrown)).toMatch(/no message/);
     }
-    // …and into a pane the caller owns, which is the path the funnels take.
     const pane = document.createElement('pre');
     pane.className = 'sfdt-console';
     setSfError(pane, new Error(''));
@@ -180,9 +133,6 @@ describe('renderSfError()', () => {
 
 describe('setSfError() / clearSfError()', () => {
   it('turns a plain console pane into a real alert', () => {
-    // The debug-log and Execute Anonymous panes are a `<pre class="sfdt-console">`
-    // that renders output until it has to render a failure. Re-classing it by
-    // hand was the hand-roll; the role was what got left off.
     const pane = document.createElement('pre');
     pane.className = 'sfdt-console';
     setSfError(pane, orgError());
@@ -199,9 +149,6 @@ describe('setSfError() / clearSfError()', () => {
   });
 
   it('clears the alert role with the content', () => {
-    // A reused pane that keeps role="alert" announces the NEXT thing rendered
-    // into it as a failure — the success path's log body, in the three surfaces
-    // that reuse a pane.
     const pane = document.createElement('div');
     setSfError(pane, new Error('boom'));
     clearSfError(pane);
@@ -211,8 +158,6 @@ describe('setSfError() / clearSfError()', () => {
   });
 
   it('builds into a `<pre>` without nesting block elements inside it', () => {
-    // `<pre>` takes phrasing content; the parts are spans laid out as blocks by
-    // the shared sheet, not divs.
     const pane = document.createElement('pre');
     setSfError(pane, orgError());
     expect([...pane.children].every((c) => c.tagName === 'SPAN')).toBe(true);
@@ -239,7 +184,6 @@ describe('emptyPanel()', () => {
   });
 
   it('adds the hint that says what WOULD produce results', () => {
-    // "No results" on its own is a dead end.
     const el = emptyPanel('No results', { hint: 'Try removing the WHERE clause.' });
     expect(el.textContent).toContain('Try removing the WHERE clause.');
   });
@@ -252,10 +196,6 @@ describe('emptyPanel()', () => {
 
 describe('busyOverlay()', () => {
   it('mounts into the shared content root when there is one', () => {
-    // On a Salesforce page that root is the closed shadow root's wrapper.
-    // doc.body — what all three replaced copies used — puts the scrim outside
-    // it, where the host page's CSS can restyle it and it sits in a different
-    // stacking context from every other overlay we own.
     const root = document.createElement('div');
     document.body.appendChild(root);
     setContentRoot(root);
@@ -266,7 +206,6 @@ describe('busyOverlay()', () => {
   });
 
   it('falls back to the body on our own full-page surfaces', () => {
-    // The Workspace and options page render in light DOM and set no root.
     const busy = busyOverlay('Retrieving…');
     expect(document.body.querySelector('.sfdt-busy')).not.toBeNull();
     busy.close();
@@ -288,8 +227,6 @@ describe('busyOverlay()', () => {
   });
 
   it('closes idempotently', () => {
-    // Callers close it on both the success and the failure path, and some do
-    // both in a finally.
     const busy = busyOverlay('Retrieving…');
     busy.close();
     expect(() => busy.close()).not.toThrow();

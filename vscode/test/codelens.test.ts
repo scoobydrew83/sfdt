@@ -31,4 +31,11 @@ describe('CodeLens providers', () => {
     expect(agent?.argFor('a/b/Support.aiTestingDefinition-meta.xml')).toBe('Support');
     expect(agent?.argFor('a/b/Service.cls')).toBeNull();
   });
+
+  it('U085: the agent-test CodeLens also passes the runner that matches the definition type', () => {
+    const agent = CODELENS_SPECS.find((s) => s.command === 'sfdt.agentTest');
+    expect(agent?.extraArgsFor?.('a/b/Support.aiTestingDefinition-meta.xml')).toEqual(['agentforce-studio']);
+    expect(agent?.extraArgsFor?.('a/b/Support.aiEvaluationDefinition-meta.xml')).toEqual(['testing-center']);
+    expect(agent?.extraArgsFor?.('a/b/Service.cls')).toEqual([]);
+  });
 });

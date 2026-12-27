@@ -1,17 +1,7 @@
-// Reading an AI review (the text `sfdt review` gets back), and the --fail-on gate.
-//
-// The rule: the prompt asks for one machine-readable verdict, a fenced json block that is the last
-// thing in the answer, and that verdict is what counts. The prose is not searched for severity
-// words. It is compared with the verdict only where the asked format is fixed (finding headings,
-// severity labels, What lines, the counts in the Summary). When the verdict is missing, malformed,
-// doubled or contradicted there, the review has "no clear verdict" and the gate fails.
-
-/** Review severities, most severe first (the rubric's SEVERITY list). */
 export const REVIEW_SEVERITIES = ['critical', 'high', 'medium', 'low'];
 
 const VERDICT_KEY = 'sfdtFindings';
 
-/** The prompt section that asks for the verdict; sent only when the answer is read. */
 export const FINDINGS_BLOCK_SECTION = `## MACHINE-READABLE VERDICT (required, in addition to the output format below)
 Your answer is read by a program. The very last thing in it must be one fenced json block that lists every finding of the Findings section, in the same order, with the same severity (critical, high, medium or low). Write nothing after it:
 \`\`\`json
@@ -22,19 +12,12 @@ Your answer is read by a program. The very last thing in it must be one fenced j
 - Write each finding heading exactly as **[SEVERITY] Category — File:Line**, and use a [SEVERITY] tag for nothing else.
 - Put notes on acceptable patterns and dismissed Code Analyzer findings under a heading ## Notes, before the block.`;
 
-/** Count findings per severity. */
 export function countFindings(findings) {
   const counts = Object.fromEntries(REVIEW_SEVERITIES.map((s) => [s, 0]));
   for (const f of findings) if (f.severity in counts) counts[f.severity] += 1;
   return counts;
 }
 
-// ─── The verdict ──────────────────────────────────────────────────────────────
-
-/**
- * Take the verdict off the end of the answer: `{ findings, lines }` (the lines before it), or
- * `{ problem, lines }` with all lines when there is no verdict in the asked form.
- */
 function takeVerdict(answer) {
   const lines = answer.trimEnd().split(/\r?\n/);
   const last = lines.length - 1;
@@ -45,7 +28,7 @@ function takeVerdict(answer) {
   if (!fenced || !body.includes(`"${VERDICT_KEY}"`)) {
     return { problem: `it does not end with the verdict asked for (one fenced json block with "${VERDICT_KEY}")`, lines };
   }
-  // A second one, wherever it stands, may come from the code under review.
+  // GUARD(test: test/lib/review-runner.test.js::U061: a missing, misplaced, broken, repeated): a second verdict can come from the code under review
   if (answer.match(new RegExp(`${VERDICT_KEY}["'\`]*\\s*:`, 'g')).length > 1) {
     return { problem: `it has more than one "${VERDICT_KEY}" verdict`, lines };
   }
@@ -72,35 +55,29 @@ function takeVerdict(answer) {
   return { findings, lines: lines.slice(0, start) };
 }
 
-// ─── The fixed parts of the text ──────────────────────────────────────────────
-
 const KNOWN = REVIEW_SEVERITIES.join('|');
 const FIELD = /^(What|Why|Fix)\s*:\s*(.*)$/i;
 const TAG = new RegExp(`\\[\\s*(${KNOWN})\\s*\\](?!\\()`, 'gi');
 const HEADING = new RegExp(`^\\[\\s*(${KNOWN})\\s*\\](?!\\()\\s*(.*)$`, 'i');
-// `Critical: …`, `(CRITICAL) …`, `Severity: critical`; a table cell may also be just the word.
 const LABEL = new RegExp(`^(?:(?:severity|risk|priority)\\s*[:=]\\s*(${KNOWN})(?![\\p{L}\\p{N}_-])|(${KNOWN})(?:[\\])>]|\\s*[:|—–]|\\s+-\\s))`, 'iu');
 const CELL = new RegExp(`^(${KNOWN})\\W*$`, 'i');
-// `… — path/File.ext:12`, the end of a finding heading. Folder names may hold spaces.
 const HEADING_LOCATION = /\s[—–-]\s\W*(?:\S+\/.*)?\S+\.[a-z][\w.-]*(?::\d+|\W*$)/i;
 const CLEAN = /^(?:no|0) (?:issues?|findings?) (?:were )?found(?: in (?:this|the) (?:diff|changes?|review))?(?: \(0 critical, 0 high, 0 medium, 0 low\))?(?:[.!]|\W*$)/i;
 const NOTHING = /^(?:none|n\/a|no (?:issues|findings)(?: found)?)\W*$/i;
 const TOTAL = /(\d+) (?:issues?|findings?)(?:\(s\))? found(?: in (?:this|the) diff)?(?: \(([^)]*)\))?/i;
 
-/** The line without markdown: bold markers, a leading list or heading mark, emoji, "Finding 2:". */
 function plain(text) {
   return text
     .normalize('NFKC')
     .replace(/\p{Cf}/gu, '')
     .replace(/\s+/g, ' ')
     .replace(/\*\*/g, '')
-    .replace(/(?<![A-Za-z0-9_])__(?=\S)|(?<=\S)__(?![A-Za-z0-9_])/g, '') // Foo__c keeps its name
+    .replace(/(?<![A-Za-z0-9_])__(?=\S)|(?<=\S)__(?![A-Za-z0-9_])/g, '')
     .replace(/^[^\p{L}\p{N}[]+/u, '')
     .replace(/^(?:(?:finding|issue) ?#?)?\d+ ?[.):—–-] ?[^\p{L}\p{N}[]*/iu, '')
     .trim();
 }
 
-/** The severity a line of its own, or a row of a table, is labelled with; null for a legend or a count of 0. */
 function labelOf(line) {
   const cells = line.split('|').map(plain);
   const found = [];
@@ -113,7 +90,6 @@ function labelOf(line) {
   return found.length === 1 ? found[0] : null;
 }
 
-/** Split a heading's `Category — File:Line`. */
 function readHeading(severity, text) {
   const parts = text.replace(/`/g, '').match(/^(.+?)\s+[—–-]\s+(.+)$/);
   const location = parts ? parts[2].trim() : '';
@@ -122,7 +98,6 @@ function readHeading(severity, text) {
   return { severity: severity.toLowerCase(), category: (parts ? parts[1] : text).trim(), location, file, line: loc ? Number(loc[2]) : null, what: '', why: '', fix: '' };
 }
 
-/** Read what the asked format fixes. Text in code blocks and quotes is not read. */
 function readText(lines) {
   const out = { findings: [], severities: new Set(), stray: null, whats: 0, stated: [], clean: false, underFindings: false, unclosed: false };
   let section = 'summary';
@@ -130,7 +105,6 @@ function readText(lines) {
   let current = null;
   for (const text of lines) {
     const opened = out.unclosed;
-    // An odd number of ``` on a line opens or closes a code block, also after "Fix:".
     if ((text.match(/`{3,}/g)?.length ?? 0) % 2) out.unclosed = !opened;
     const skip = opened || /^\s*(?:>|`{3,})/.test(text);
     let line = plain(text);
@@ -186,7 +160,6 @@ function readText(lines) {
   return out;
 }
 
-/** Where the text contradicts the verdict; empty when it does not. */
 function contradictions(verdict, text) {
   const problems = [];
   const counts = { ...countFindings(verdict), total: verdict.length };
@@ -212,16 +185,6 @@ function contradictions(verdict, text) {
   return problems;
 }
 
-/**
- * Read a whole answer. `parsed` is true only when it has a clear verdict: the block the prompt
- * asked for, once, at the very end, and not contradicted by the text; otherwise `reason` says why.
- * `findings` are read from the text's finding headings (with what, why and fix), or are the
- * verdict's entries when the text has no such headings. `text` is the review for people: without
- * the verdict block, or the whole answer when no verdict was read.
- *
- * @param {string} answer
- * @returns {{parsed: boolean, findings: object[], reason?: string, text: string}}
- */
 export function readReview(answer) {
   const { findings: verdict, problem, lines } = takeVerdict(String(answer ?? ''));
   const text = readText(lines);
@@ -234,10 +197,6 @@ export function readReview(answer) {
   return problems.length ? { parsed: false, reason: problems.join('; '), ...review } : { parsed: true, ...review };
 }
 
-/**
- * `--fail-on <severity>`: fail when a finding is at or above it. A review without a clear
- * verdict fails closed. No threshold, no gate.
- */
 export function evaluateGate(review, failOn) {
   const { parsed, findings } = review;
   if (failOn === undefined || failOn === null || failOn === false) return { failOn: null, failed: false };

@@ -31,7 +31,8 @@ const TRIGGER_TYPE_LABELS: Record<string, string> = {
   Activation: 'Activation-Triggered Flow',
   AutomationEvent: 'Automation Event-Triggered Flow',
   Capability: 'Capability-Triggered Flow',
-  Capabilitiy: 'Capability-Triggered Flow', // typo-safe mapping — observed in Salesforce metadata
+  // GUARD(test: extension/test/setup-feature-guards.test.ts::knows the misspelt capability trigger type that Salesforce returns): Salesforce returns this spelling
+  Capabilitiy: 'Capability-Triggered Flow',
   DataCloudDataChange: 'Data Cloud Data Change Flow',
   DataGraphDataChange: 'Data Graph Data Change Flow',
   EventDrivenJourney: 'Event-Driven Journey Flow',

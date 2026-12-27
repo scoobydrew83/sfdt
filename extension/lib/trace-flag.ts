@@ -1,19 +1,3 @@
-// TraceFlag lifecycle — the Salesforce rules, in one place.
-//
-// Two features arm trace flags for different reasons: features/trace-flags.ts
-// manages them as a tool, and features/apex-anonymous.ts arms one so that
-// Execute Anonymous can capture its own debug log. Both had grown their own
-// copy of `traceFlagWindow` and `traceFlagCreatePayload` — byte-identical, down
-// to the back-dating buffer — plus their own `TRACE_FLAG_DURATION_MS`.
-//
-// That is not a styling duplication, it is a PLATFORM CONSTRAINT duplicated.
-// The 24h cap is Salesforce's, not ours; if it ever changes, or if we get the
-// window wrong, two files have to be found and only one will be. The rules
-// live here now and nothing else may restate them.
-//
-// Everything is pure and takes `nowMs`, so the dates are deterministic in tests
-// rather than depending on when the suite runs.
-
 /**
  * A DEVELOPER_LOG trace flag may span at most 24h from its StartDate.
  * Salesforce rejects a longer window outright.

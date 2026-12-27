@@ -138,9 +138,8 @@ describe('soql-runner — pure helpers', () => {
   });
 
   describe('exportAllToCsv', () => {
-    // Builds a fake api whose queryMore walks a fixed list of pages.
     function pagedApi(pages: Array<Record<string, unknown>>[]): SalesforceApiClient {
-      let idx = 0; // pages[0] is the "first" envelope; queryMore serves the rest
+      let idx = 0;
       const envelope = (i: number): QueryEnvelope<Record<string, unknown>> => ({
         records: pages[i]!,
         done: i >= pages.length - 1,
@@ -176,10 +175,9 @@ describe('soql-runner — pure helpers', () => {
       expect(api.queryMore).toHaveBeenCalledTimes(2);
 
       const csv = result.parts.join('');
-      // one header, five data rows, no dupes/missing
       expect(csv).toBe('Id,Name\n1,A\n2,B\n3,C\n4,D\n5,E\n');
       for (const id of ['1', '2', '3', '4', '5']) {
-        expect(csv.split(`\n${id},`).length).toBe(2); // appears exactly once
+        expect(csv.split(`\n${id},`).length).toBe(2);
       }
     });
 
@@ -206,8 +204,8 @@ describe('soql-runner — pure helpers', () => {
         { signal: controller.signal },
       );
       expect(result.canceled).toBe(true);
-      expect(api.queryMore).not.toHaveBeenCalled(); // stopped before paging further
-      expect(result.rows).toBe(1); // only the already-fetched first page
+      expect(api.queryMore).not.toHaveBeenCalled();
+      expect(result.rows).toBe(1);
     });
 
     it('cancels a single-page (already-done) export instead of returning success', async () => {
@@ -216,18 +214,16 @@ describe('soql-runner — pure helpers', () => {
       controller.abort();
       const result = await exportAllToCsv(
         api,
-        { records: [{ Id: '1' }], done: true }, // no nextRecordsUrl → loop never runs
+        { records: [{ Id: '1' }], done: true },
         { signal: controller.signal },
       );
-      expect(result.canceled).toBe(true); // BUG2: must observe the abort even single-page
+      expect(result.canceled).toBe(true);
       expect(api.queryMore).not.toHaveBeenCalled();
     });
 
     it('stops without emitting a page when aborted mid-fetch', async () => {
       const controller = new AbortController();
       const seen: number[] = [];
-      // queryMore aborts as it resolves page 2, so the abort lands after the
-      // await but before the page is processed.
       const api = fakeApi({
         queryMore: vi.fn(async () => {
           controller.abort();
@@ -240,8 +236,8 @@ describe('soql-runner — pure helpers', () => {
         { signal: controller.signal, onProgress: ({ pages }) => seen.push(pages) },
       );
       expect(result.canceled).toBe(true);
-      expect(result.rows).toBe(1); // page 2 fetched but not appended
-      expect(seen).toEqual([1]); // no trailing progress for the discarded page
+      expect(result.rows).toBe(1);
+      expect(seen).toEqual([1]);
     });
   });
 
@@ -280,7 +276,6 @@ describe('soql-runner — pure helpers', () => {
       const json = recordsToJson([
         { Notes: 'has "quotes"\tand a tab', Body: 'line1\nline2' },
       ]);
-      // Round-trips losslessly — the delimiters do not corrupt the output.
       expect(JSON.parse(json)).toEqual([
         { Notes: 'has "quotes"\tand a tab', Body: 'line1\nline2' },
       ]);
@@ -559,8 +554,6 @@ describe('soql-runner — modal execution', () => {
     expect(document.querySelectorAll('tbody tr')).toHaveLength(3);
   });
 
-  // Interaction between "Export all" and the sibling Run/Explain/Load-more
-  // actions that share `status` and the result panels.
   describe('Export-all concurrency', () => {
     const tick = () => new Promise((r) => setTimeout(r, 0));
     const btn = (t: string) =>
@@ -581,8 +574,6 @@ describe('soql-runner — modal execution', () => {
       URL.revokeObjectURL = origRevoke;
     });
 
-    // Runs one query (page 1, done:false) so the "Export all" button appears,
-    // then starts an export that stalls awaiting queryMore.
     async function startStalledExport(release: { fn: (v: unknown) => void }) {
       setSalesforceUrl();
       const queryMore = vi.fn(
@@ -601,7 +592,7 @@ describe('soql-runner — modal execution', () => {
       btn('Run')!.click();
       await tick(); await tick();
       btn('Export all as CSV')!.click();
-      await tick(); await tick(); // page-1 resolves, onProgress fires, now stalled on queryMore
+      await tick(); await tick();
       return api;
     }
 
@@ -610,35 +601,33 @@ describe('soql-runner — modal execution', () => {
       await startStalledExport(release);
 
       const cancelBtn = btn('Cancel')!;
-      expect(cancelBtn.style.display).not.toBe('none'); // visible while exporting
+      expect(cancelBtn.style.display).not.toBe('none');
 
       btn('Explain')!.click();
       await tick(); await tick();
 
-      expect(cancelBtn.style.display).toBe('none'); // abortExport() hid it
+      expect(cancelBtn.style.display).toBe('none');
       const status = document.querySelector('[role="status"]') as HTMLElement;
       expect(status.textContent).toContain('query plan');
       const planStatus = status.textContent;
 
-      // Release the stalled export — it must stay silent (superseded).
       release.fn({ done: true, records: [{ Id: '2' }] });
       await tick(); await tick();
-      expect(status.textContent).toBe(planStatus); // export did NOT stomp the plan
-      expect(createObjectURL).not.toHaveBeenCalled(); // and produced no download
+      expect(status.textContent).toBe(planStatus);
+      expect(createObjectURL).not.toHaveBeenCalled();
     });
 
     it('Cancel during a stalled page fetch produces no download', async () => {
       const release = { fn: (_: unknown) => {} };
       await startStalledExport(release);
 
-      btn('Cancel')!.click(); // abort while queryMore is still pending
+      btn('Cancel')!.click();
       await tick();
-      // Page fetch completes AFTER cancel (worker fetch can't be network-aborted).
       release.fn({ done: true, records: [{ Id: '2' }] });
       await tick(); await tick();
 
-      expect(createObjectURL).not.toHaveBeenCalled(); // canceled ⇒ no file
-      expect(btn('Cancel')!.style.display).toBe('none'); // UI reset
+      expect(createObjectURL).not.toHaveBeenCalled();
+      expect(btn('Cancel')!.style.display).toBe('none');
     });
   });
 
@@ -702,9 +691,6 @@ describe('soql-runner — modal execution', () => {
     await new Promise((r) => setTimeout(r, 0));
     await new Promise((r) => setTimeout(r, 0));
 
-    // The Id cell is a <button>, not an <a href="#">: it opens a menu rather
-    // than navigating, and the fake href was a keyboard trap that looked like a
-    // link and went nowhere.
     const link = document.querySelector('tbody tr td button') as HTMLButtonElement;
     expect(link).toBeTruthy();
     expect(link.tagName).toBe('BUTTON');
@@ -717,8 +703,6 @@ describe('soql-runner — modal execution', () => {
     expect(menu).toBeTruthy();
     expect(menu?.getAttribute('role')).toBe('menu');
 
-    // Copy Id / Query this record / Open in Salesforce. "View all fields" is
-    // absent because no inspectRecord hook was injected into this instance.
     const menuItems = Array.from(menu?.querySelectorAll('[role="menuitem"]') ?? []);
     expect(menuItems.length).toBe(3);
     for (const item of menuItems) expect(item.tagName).toBe('BUTTON');
@@ -941,7 +925,6 @@ describe('soql-runner — pending query handoff', () => {
     await writePendingQuery({ q: 'SELECT Id FROM Lead', api: 'rest' });
     const first = await takePendingQuery();
     expect(first).toEqual({ q: 'SELECT Id FROM Lead', api: 'rest' });
-    // Second take returns null — the entry was consumed.
     expect(await takePendingQuery()).toBeNull();
   });
 
@@ -982,7 +965,6 @@ describe('soql-runner — insertFieldIntoDraft (P2-1 PR-3)', () => {
     setSalesforceUrl();
     const feature = createSoqlRunnerFeature({ api: fakeApi() });
 
-    // Runner not open yet — the field is stashed, not dropped.
     feature.insertFieldIntoDraft('Name');
     expect(document.querySelector('textarea')).toBeNull();
 
@@ -1001,12 +983,6 @@ describe('soql-runner — the query editor', () => {
     );
   }
 
-  // The <textarea> became lib/code-editor.ts's line-numbered, highlighted
-  // editor. `editor.input` is still a real textarea, so everything above works
-  // unchanged — what these pin is the part that CAN silently break: the
-  // highlight and gutter only repaint on an 'input' event, and every
-  // programmatic edit (a history pick, a saved query, a pending hand-off,
-  // autocomplete's setRangeText) mutates the value without firing one.
   const hl = (): string => document.querySelector('.sfdt-editor-hl')?.textContent ?? '';
   const gutter = (): string => document.querySelector('.sfdt-editor-gutter')?.textContent ?? '';
 
@@ -1017,8 +993,6 @@ describe('soql-runner — the query editor', () => {
 
     const textarea = document.querySelector('textarea') as HTMLTextAreaElement;
     expect(textarea.className).toContain('sfdt-editor-input');
-    // A placeholder is not an accessible name — it vanishes on the first
-    // keystroke, and this field never had a <label>.
     expect(textarea.getAttribute('aria-label')).toBe('SOQL query');
     expect(document.querySelector('.sfdt-editor')).not.toBeNull();
   });
@@ -1031,15 +1005,9 @@ describe('soql-runner — the query editor', () => {
 
     const textarea = document.querySelector('textarea') as HTMLTextAreaElement;
     expect(textarea.value).toBe('SELECT Id\nFROM Lead');
-    // The highlight layer must carry the same text, or the caret sits over
-    // stale glyphs; the gutter must count the same logical lines.
     expect(hl()).toContain('SELECT Id\nFROM Lead');
     expect(gutter()).toBe('1\n2');
   });
-
-  // The History and Saved Queries pickers set the draft through the same
-  // `editor.setValue` the pending hand-off above uses, so they are covered by
-  // that case rather than by re-driving each menu.
 
   it('repaints after a field is inserted into the draft', async () => {
     setSalesforceUrl();
@@ -1064,7 +1032,6 @@ describe('soql-runner — the query editor', () => {
       (el) => el.textContent,
     );
     expect(keywords).toContain('FROM');
-    // 'Account' is a type-shaped word, not a keyword — the case-sensitive rule.
     expect(keywords).not.toContain('Account');
   });
 });
@@ -1086,7 +1053,7 @@ describe('soql-runner — DescribeCache extra branches', () => {
     const apiGet = vi.fn().mockResolvedValue({ sobjects: [] });
     const cache = new DescribeCache(fakeApi({ apiGet }), vi.fn());
     cache.getGlobal('rest');
-    cache.getGlobal('rest'); // second synchronous call hits the loading cache
+    cache.getGlobal('rest');
     cache.getSObject('rest', 'Account');
     cache.getSObject('rest', 'Account');
     expect(apiGet).toHaveBeenCalledTimes(2);
@@ -1264,7 +1231,6 @@ describe('soql-runner — Explain modal', () => {
     const alert = document.querySelector('[role="alert"]') as HTMLElement | null;
     expect(alert).toBeTruthy();
     expect(alert?.textContent).toContain('explain not supported');
-    // The error is inline, not a thrown toast.
     expect(document.querySelector('.sfdt-toast')).toBeNull();
     expect(document.querySelectorAll('table')).toHaveLength(0);
   });
@@ -1299,15 +1265,12 @@ describe('soql-runner — Explain modal', () => {
     textarea.value = 'SELECT Id, Name FROM Account';
     findButton('Run')?.click();
     await flush();
-    // Results + footer actions are visible after a query.
     expect(findButton('Copy CSV')?.style.display).not.toBe('none');
 
     findButton('Explain')?.click();
     await flush();
-    // The plan replaced the table; the table's footer actions are hidden so they
-    // can't act on the now-hidden stale result set.
     const resultsTable = document.querySelector('table');
-    expect(resultsTable).toBeTruthy(); // this is the plan table
+    expect(resultsTable).toBeTruthy();
     for (const label of ['Load more', 'Copy CSV', 'Export CSV', 'LangGraph Node']) {
       expect(findButton(label)?.style.display).toBe('none');
     }
@@ -1329,10 +1292,8 @@ describe('soql-runner — Explain modal', () => {
     runBtn.click();
     await flush();
 
-    // Run is pending — BOTH buttons are disabled (Explain can't race it).
     expect(runBtn.disabled).toBe(true);
     expect(explainBtn.disabled).toBe(true);
-    // A guarded second call is a no-op while busy: apiGet (explain) never fires.
     explainBtn.click();
     await flush();
     expect(api.apiGet).not.toHaveBeenCalled();
@@ -1381,8 +1342,6 @@ describe('soql-runner — modal menus & exports', () => {
   }
 
   it('warns when activated off a Salesforce page', async () => {
-    // Pass a non-Salesforce location via the win option rather than mutating
-    // the real (cross-origin) window history.
     const feature = createSoqlRunnerFeature({
       api: fakeApi(),
       win: { location: { href: 'https://example.com/' } } as never,
@@ -1406,8 +1365,6 @@ describe('soql-runner — modal menus & exports', () => {
     await flush();
     const menuText = document.body.textContent ?? '';
     expect(menuText).toContain('TOOL');
-    // Click the item row (the parent of the query-text span), not the menu
-    // container which has the same textContent but no click handler.
     const textSpan = Array.from(document.querySelectorAll('span')).find(
       (s) => s.textContent === 'SELECT Id FROM Flow',
     );
@@ -1444,9 +1401,6 @@ describe('soql-runner — modal menus & exports', () => {
     findButton('Bookmarks')?.click();
     await flush();
     expect(document.body.textContent).toContain('Mine:');
-    // Named, not positional: this used to pick "the last of the two '×'
-    // buttons", which happened to be the delete only because the modal's close
-    // sorted first. The delete now says what it deletes.
     const del = document.querySelector(
       'button[aria-label="Delete bookmark Mine"]',
     ) as HTMLButtonElement;
@@ -1512,8 +1466,7 @@ describe('soql-runner — modal menus & exports', () => {
     await flush();
     expect(writeText).toHaveBeenCalledWith(expect.stringContaining('class SoqlResult(BaseModel):'));
 
-    // The download anchor would otherwise navigate to the blob: URL and break
-    // the page origin for later tests — cancel its default during this click.
+    // GUARD(test: extension/test/soql-runner.test.ts::reports a clipboard failure when copy throws): the download would navigate away from the test page
     const stopNav = (e: Event): void => e.preventDefault();
     document.addEventListener('click', stopNav, true);
     findButton('Export CSV')?.click();
@@ -1685,7 +1638,6 @@ describe('soql-runner — autocomplete field paths', () => {
     const retryBtn = Array.from(
       document.querySelectorAll('.sfdt-soql-autocomplete-box button'),
     ).find((b) => b.textContent?.includes('Retry')) as HTMLButtonElement;
-    // Clicking Retry runs the cache-clearing branch in onAutocompleteClick.
     expect(() => retryBtn.click()).not.toThrow();
     expect(document.querySelector('.sfdt-soql-autocomplete-box')).toBeTruthy();
     err.mockRestore();
@@ -1698,7 +1650,6 @@ describe('soql-runner — autocomplete field paths', () => {
         : { sobjects: [{ name: 'Account', label: 'Account', keyPrefix: '001' }] },
     );
     const textarea = await openRunner(apiGet);
-    // Warm the describe cache first.
     textarea.value = 'SELECT  FROM Account';
     textarea.selectionStart = 7;
     textarea.selectionEnd = 7;
@@ -1716,10 +1667,6 @@ describe('soql-runner — autocomplete field paths', () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// P4-3 — SOSL mode
-// ---------------------------------------------------------------------------
-
 describe('soql-runner — SOSL language detection', () => {
   it('treats a leading FIND (any case, leading whitespace) as SOSL', () => {
     expect(isSoslQuery('FIND {Acme}')).toBe(true);
@@ -1736,8 +1683,6 @@ describe('soql-runner — SOSL language detection', () => {
   });
 
   it('requires FIND to be a whole word, not a prefix', () => {
-    // `Finder__c` starts with "find" but is not a SOSL query — the CLI's
-    // /^find\b/i rule (validateLocal) says the same.
     expect(isSoslQuery('SELECT Id FROM Finder__c')).toBe(false);
     expect(isSoslQuery('finder')).toBe(false);
   });
@@ -1772,9 +1717,6 @@ describe('soql-runner — SOSL result mapping', () => {
   });
 
   it('yields no groups at all for an empty result set', () => {
-    // An object that matched nothing simply isn't in the response, so an empty
-    // search produces zero groups — never a group with an empty record list,
-    // which would present a heading for rows that do not exist.
     expect(groupSearchRecords({ searchRecords: [] })).toEqual([]);
     expect(soslRowCount(groupSearchRecords({ searchRecords: [] }))).toBe(0);
   });
@@ -1823,8 +1765,6 @@ describe('soql-runner — SOSL result mapping', () => {
   });
 
   it('runQuery flattens the same groups for a FIND query', async () => {
-    // One SOSL mapping: runQuery's FIND branch is the flat view of runSearch's
-    // groups, so both surfaces see identical rows.
     const apiGet = vi.fn().mockResolvedValue(multiObject);
     const envelope = await runQuery(fakeApi({ apiGet }), 'FIND {Acme} IN ALL FIELDS', 'rest');
     expect(envelope.done).toBe(true);
@@ -1926,7 +1866,6 @@ describe('soql-runner — SOSL mode in the runner UI', () => {
     expect(langButton('SOQL').getAttribute('role')).toBe('radio');
     expect(langButton('SOQL').getAttribute('aria-checked')).toBe('true');
     expect(langButton('SOSL').getAttribute('aria-checked')).toBe('false');
-    // Roving tabindex: only the selected radio is in the tab order.
     expect(langButton('SOQL').tabIndex).toBe(0);
     expect(langButton('SOSL').tabIndex).toBe(-1);
   });
@@ -1959,7 +1898,6 @@ describe('soql-runner — SOSL mode in the runner UI', () => {
     expect(findButton('Explain')?.disabled).toBe(false);
     langButton('SOSL').click();
     expect(findButton('Explain')?.disabled).toBe(true);
-    // Genuinely disabled, not hidden, and labelled as unavailable-in-this-mode.
     expect(findButton('Tooling')?.disabled).toBe(true);
     expect(findButton('REST')?.disabled).toBe(true);
     expect(findButton('Tooling')?.title).toContain('Not available in SOSL mode');
@@ -1980,16 +1918,12 @@ describe('soql-runner — SOSL mode in the runner UI', () => {
     findButton('Tooling')!.click();
     expect(findButton('Tooling')?.getAttribute('aria-pressed')).toBe('true');
 
-    // Merely PASTING a FIND query must not spend the user's transport choice.
     textarea.value = 'FIND {Acme} IN ALL FIELDS';
     textarea.dispatchEvent(new Event('input'));
     expect(langButton('SOSL').getAttribute('aria-checked')).toBe('true');
-    // In SOSL the control reads REST — that IS the transport in effect — and
-    // is disabled rather than silently reassigning the user's choice.
     expect(findButton('REST')?.getAttribute('aria-pressed')).toBe('true');
     expect(findButton('Tooling')?.disabled).toBe(true);
 
-    // ...and the SOSL run really goes over the REST search resource.
     findButton('Run')?.click();
     await flush();
     expect(apiGet).toHaveBeenCalledWith(
@@ -1997,10 +1931,8 @@ describe('soql-runner — SOSL mode in the runner UI', () => {
       expect.objectContaining({ q: 'FIND {Acme} IN ALL FIELDS' }),
     );
     expect(toolingQuery).not.toHaveBeenCalled();
-    // History records the transport that actually ran, not the stashed choice.
     expect((await readSoqlHistory())[0]).toMatchObject({ api: 'rest', lang: 'sosl' });
 
-    // Back to SOQL: the choice comes back on its own, no re-click needed.
     textarea.value = 'SELECT Id FROM Account';
     textarea.dispatchEvent(new Event('input'));
     expect(langButton('SOQL').getAttribute('aria-checked')).toBe('true');
@@ -2014,8 +1946,6 @@ describe('soql-runner — SOSL mode in the runner UI', () => {
   });
 
   it('an explicit toggle click survives further edits of the same query', async () => {
-    // Regression: the click used to be reverted by the very next keystroke,
-    // because detection re-ran against text the user had not just changed.
     const textarea = await openWith(fakeApi());
     textarea.value = 'SELECT Id FROM Account';
     textarea.dispatchEvent(new Event('input'));
@@ -2024,7 +1954,6 @@ describe('soql-runner — SOSL mode in the runner UI', () => {
     langButton('SOSL').click();
     expect(langButton('SOSL').getAttribute('aria-checked')).toBe('true');
 
-    // Keep editing the leftover SELECT — the explicit choice holds.
     textarea.value = 'SELECT Id, Name FROM Account';
     textarea.dispatchEvent(new Event('input'));
     expect(langButton('SOSL').getAttribute('aria-checked')).toBe('true');
@@ -2038,11 +1967,9 @@ describe('soql-runner — SOSL mode in the runner UI', () => {
     textarea.dispatchEvent(new Event('input'));
     langButton('SOSL').click();
 
-    // The query becomes real SOSL — detection agrees, latch releases.
     textarea.value = 'FIND {Acme}';
     textarea.dispatchEvent(new Event('input'));
     expect(langButton('SOSL').getAttribute('aria-checked')).toBe('true');
-    // ...so a later SELECT is free to switch the mode back.
     textarea.value = 'SELECT Id FROM Contact';
     textarea.dispatchEvent(new Event('input'));
     expect(langButton('SOQL').getAttribute('aria-checked')).toBe('true');
@@ -2072,8 +1999,6 @@ describe('soql-runner — SOSL mode in the runner UI', () => {
 
   it('moves the selection from the current radio, whichever one has focus', async () => {
     await openWith(fakeApi());
-    // Focus the UNSELECTED radio and press an arrow: selection moves to the
-    // other language relative to the current selection, not to this button's.
     langButton('SOSL').focus();
     langButton('SOSL').dispatchEvent(
       new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }),
@@ -2097,7 +2022,6 @@ describe('soql-runner — SOSL mode in the runner UI', () => {
     expect(document.body.textContent).toContain('Account · 1 row');
     expect(document.body.textContent).toContain('Contact · 1 row');
     expect(document.body.textContent).toContain('1 row');
-    // One table per group, each with the group's own rows.
     expect(document.querySelectorAll('section table')).toHaveLength(2);
     expect(sections[0]?.textContent).toContain('Acme Inc');
     expect(sections[0]?.textContent).not.toContain('Ada Acme');
@@ -2111,7 +2035,6 @@ describe('soql-runner — SOSL mode in the runner UI', () => {
         (b) => b.textContent === label,
       );
       expect(buttons).toHaveLength(2);
-      // Same visible label, per-group accessible names (checklist item 10).
       expect(buttons[0]?.getAttribute('aria-label')).toContain('Account');
       expect(buttons[1]?.getAttribute('aria-label')).toContain('Contact');
     }
@@ -2141,7 +2064,6 @@ describe('soql-runner — SOSL mode in the runner UI', () => {
 
     btn('Copy CSV').click();
     await flush();
-    // The Contact group only — the shared recordsToCsv serialiser, one group's rows.
     expect(writeText).toHaveBeenLastCalledWith('Id,Name\n003C,Ada Acme');
     expect(document.querySelector('.sfdt-toast')?.textContent).toBe('Copied 1 Contact row as CSV');
 
@@ -2155,9 +2077,7 @@ describe('soql-runner — SOSL mode in the runner UI', () => {
       { Id: '003C', Name: 'Ada Acme' },
     ]);
 
-    // Export CSV downloads that group under a per-object filename. The
-    // download anchor's click() is neutered so happy-dom doesn't navigate the
-    // test document to the blob URL.
+    // GUARD(test: extension/test/soql-runner.test.ts::hides the SOQL-only footer actions while showing SOSL results): the download would navigate away from the test page
     const spy = vi.spyOn(document, 'createElement').mockImplementation(((tag: string) => {
       const el = realCreate(tag);
       if (tag === 'a') {
@@ -2175,8 +2095,6 @@ describe('soql-runner — SOSL mode in the runner UI', () => {
   it('hides the SOQL-only footer actions while showing SOSL results', async () => {
     const apiGet = vi.fn().mockResolvedValue(twoObjectSearch);
     await runSosl(apiGet);
-    // The footer's own copy of the toolbar (and pagination/LangGraph) belongs to
-    // the flat SOQL set and stays hidden.
     const footerButtons = Array.from(document.querySelectorAll('button')).filter(
       (b) => !b.closest('section'),
     );
@@ -2201,7 +2119,6 @@ describe('soql-runner — SOSL mode in the runner UI', () => {
     expect(entries[0]).toMatchObject({ lang: 'sosl', api: 'rest' });
     expect(entries[0]?.q).toContain('FIND {Acme}');
 
-    // Back to SOQL, then restore the SOSL entry from the menu.
     textarea.value = 'SELECT Id FROM Account';
     textarea.dispatchEvent(new Event('input'));
     expect(langButton('SOQL').getAttribute('aria-checked')).toBe('true');
@@ -2230,7 +2147,6 @@ describe('soql-runner — SOSL mode in the runner UI', () => {
     (qSpan?.closest('div[style*="cursor: pointer"]') as HTMLElement | undefined)?.click();
     expect(langButton('SOSL').getAttribute('aria-checked')).toBe('true');
 
-    // A pending query staged by the Saved SOQL panel opens the runner in SOSL.
     clearBody();
     await writePendingQuery({ q: 'FIND {Universal}', api: 'rest', lang: 'sosl' });
     const textarea = await openWith(fakeApi());
@@ -2244,8 +2160,6 @@ describe('soql-runner — SOSL mode in the runner UI', () => {
     await pushSoqlHistory({ q: 'SELECT Id FROM Flow', api: 'tooling', lang: 'soql', ts: 2 });
     await openWith(fakeApi());
 
-    // Pick the Tooling SOQL entry while sitting in SOSL mode: the language
-    // re-enables the transport control, then the recorded transport applies.
     langButton('SOSL').click();
     findButton('History')?.click();
     await flush();
@@ -2256,8 +2170,6 @@ describe('soql-runner — SOSL mode in the runner UI', () => {
     expect(langButton('SOQL').getAttribute('aria-checked')).toBe('true');
     expect(findButton('Tooling')?.getAttribute('aria-pressed')).toBe('true');
 
-    // Now pick the SOSL entry: it ran on REST because SOSL always does, so it
-    // must not be read as the user choosing REST for their SOQL work.
     findButton('History')?.click();
     await flush();
     const soslSpan = Array.from(document.querySelectorAll('span')).find(
@@ -2271,7 +2183,6 @@ describe('soql-runner — SOSL mode in the runner UI', () => {
 
   it('restores SOSL for a pre-P4-3 entry that has no recorded language', async () => {
     await clearSoqlHistory();
-    // Written before the toggle existed: no `lang` key at all.
     await writeSoqlHistory([{ q: 'FIND {Legacy}', api: 'rest', ts: 1 }]);
     const textarea = await openWith(fakeApi());
     findButton('History')?.click();

@@ -32,7 +32,6 @@ export function logsDir(projectRoot: string): string {
       dir = path.isAbsolute(logDir) ? logDir : path.join(projectRoot, logDir);
     }
   } catch {
-    /* no config / unparseable — default logs/ */
   }
   logDirCache.set(projectRoot, { at: Date.now(), dir });
   return dir;

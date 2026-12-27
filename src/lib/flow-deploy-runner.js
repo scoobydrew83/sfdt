@@ -1,23 +1,8 @@
-// Flow deploy runner — invoked by the bridge `deploy` handler so the
-// extension's Flow Builder "Deploy" button completes a real round-trip.
-//
-// Wraps `sf project deploy start --metadata Flow:<name>` via execa. This is
-// the "deploy what's already in the local force-app" path: the user is
-// responsible for having pulled the flow into source first (via sfdt pull
-// or sf project retrieve start). A future enhancement is "fetch from source
-// org → write locally → deploy" so the user doesn't have to pull first,
-// but that's more state to manage.
-
 import { execa } from 'execa';
 import { loadConfig } from './config.js';
+import { verifyBrowserOrg } from './bridge/org-guard.js';
 
-// Defence in depth: the bridge contract already validates targetOrg, but this
-// runner is also reachable from the CLI, plugins, and tests. Independent
-// validation here forecloses flag-injection (--target-org "--garbage") for
-// every caller, not just bridge-routed ones. Mirrors ORG_ALIAS_RE in
-// packages/flow-core/src/bridge-contract.ts and the gui-server's
-// /api/session/org check; kept inline so this lib stays node-only with no
-// flow-core dependency.
+// GUARD(test: test/lib/flow-deploy-runner.test.js::rejects a malformed targetOrg before invoking sf): an alias that starts with a dash would reach sf as an option
 const ORG_ALIAS_RE = /^[A-Za-z0-9@][A-Za-z0-9_.\-@]*$/;
 const ORG_ALIAS_MAX_LEN = 80;
 function assertValidTargetOrg(value) {
@@ -37,6 +22,8 @@ function assertValidTargetOrg(value) {
  * @param {object} options
  * @param {string} options.flowApiName       Developer name of the Flow to deploy.
  * @param {string} [options.targetOrg]       Org alias. Defaults to config.defaultOrg.
+ * @param {string} options.orgId             Id of the org open in the browser. The deploy
+ *   runs only when the target org is that org (ORG_MISMATCH / ORG_UNVERIFIED otherwise).
  * @param {boolean} [options.validateOnly]   When true, runs --dry-run (check-only).
  * @param {number} [options.timeoutMs]       Defaults to 5 minutes — sf CLI deploys can be slow.
  * @returns {Promise<{
@@ -49,7 +36,7 @@ function assertValidTargetOrg(value) {
  *     numberComponentErrors: number,
  *     numberTestsCompleted: number,
  *     componentFailures: Array<{ fullName: string, problem: string, problemType: string }>,
- *     stdout: string,
+ *     stdout: string,   // '' after a successful deploy; else the first 4000 characters of sf's output
  *   },
  * } | {
  *   ok: false,
@@ -91,6 +78,14 @@ export async function runFlowDeploy(options) {
   const orgErr = assertValidTargetOrg(targetOrg);
   if (orgErr) return orgErr;
 
+  // GUARD(test: test/lib/flow-deploy-runner.test.js::U151: refuses with ORG_MISMATCH when the target org is another org, before any): the click came from a tab on another org; nothing may run there
+  const checked = await verifyBrowserOrg({
+    targetOrg,
+    browserOrgId: options.orgId,
+    action: 'deployed',
+  });
+  if (!checked.ok) return checked;
+
   const args = [
     'project',
     'deploy',
@@ -98,7 +93,8 @@ export async function runFlowDeploy(options) {
     '--metadata',
     `Flow:${flowApiName}`,
     '--target-org',
-    targetOrg,
+    // GUARD(test: test/lib/flow-deploy-runner.test.js::spawns sf project deploy start with the right argv): an alias re-pointed since the check would move the deploy to another org
+    checked.username,
     '--json',
     '--wait',
     '10',
@@ -110,7 +106,8 @@ export async function runFlowDeploy(options) {
     result = await execa('sf', args, {
       cwd: config._projectRoot,
       timeout: options.timeoutMs ?? 5 * 60 * 1000,
-      reject: false, // We parse the JSON regardless of exit code so failures still surface useful info.
+      // GUARD(test: test/lib/flow-deploy-runner.test.js::reads the failure from the JSON when sf exits non-zero): a failed deploy exits non-zero but its JSON holds the reason
+      reject: false,
     });
   } catch (err) {
     return {
@@ -131,9 +128,6 @@ export async function runFlowDeploy(options) {
     };
   }
 
-  // `sf project deploy start --json` shape: { status, result: { ... } }
-  // when successful. When it fails, result still carries the diagnostic
-  // payload (deployId, details.componentFailures, etc.).
   const r = parsed?.result ?? {};
   const details = r.details ?? {};
   const failures = Array.isArray(details.componentFailures)
@@ -159,7 +153,8 @@ export async function runFlowDeploy(options) {
       numberComponentErrors: r.numberComponentErrors ?? failures.length,
       numberTestsCompleted: r.numberTestsCompleted ?? 0,
       componentFailures: failures,
-      stdout: typeof result.stdout === 'string' ? result.stdout.slice(0, 4000) : '',
+      // GUARD(test: test/lib/flow-deploy-runner.test.js::a successful deploy does not forward the raw sf output, which names the): the raw output names the instance, the user and local paths
+      stdout: !succeeded && typeof result.stdout === 'string' ? result.stdout.slice(0, 4000) : '',
     },
   };
 }

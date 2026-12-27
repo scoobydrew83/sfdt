@@ -1,0 +1,30 @@
+{
+  "records": [
+    {
+      "attributes": {
+        "type": "LoginHistory"
+      },
+      "UserId": "005000000000000AAA",
+      "LoginTime": "2026-12-23T12:00:00.000+0000",
+      "LoginType": "Other Apex API",
+      "Application": "N/A",
+      "ClientVersion": "N/A",
+      "Status": "Invalid Password",
+      "ApiType": "SOAP Partner",
+      "ApiVersion": "31.0"
+    },
+    {
+      "attributes": {
+        "type": "LoginHistory"
+      },
+      "UserId": "005000000000000AAA",
+      "LoginTime": "2026-12-23T12:00:00.000+0000",
+      "LoginType": "Other Apex API",
+      "Application": "N/A",
+      "ClientVersion": "N/A",
+      "Status": "Invalid Password",
+      "ApiType": "SOAP Enterprise",
+      "ApiVersion": "31.0"
+    }
+  ]
+}

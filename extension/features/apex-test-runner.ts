@@ -1,8 +1,3 @@
-// Apex Test Runner (DIRECT, Workspace tool). Submits an async Apex test run via
-// the Tooling REST `runTestsAsynchronous` endpoint, then polls `ApexTestRunResult`
-// until the run reaches a terminal state and renders pass/fail counts plus any
-// failing methods. Pure result-shaping is exported via `_apexTestRunnerTestApi`.
-
 import { detectContext, CONTEXTS } from '../lib/context-detector.js';
 import type { Feature } from '../lib/feature-registry.js';
 import {
@@ -13,10 +8,6 @@ import { showToast } from '../ui/toast.js';
 import { presentView, type ViewHandle } from '../ui/present-view.js';
 import { renderSfError } from '../ui/panels.js';
 import { button, toolbar } from '../lib/ui-controls.js';
-
-// ---------------------------------------------------------------------------
-// Pure helpers (exported for tests)
-// ---------------------------------------------------------------------------
 
 /** Raw row from `ApexTestResult` (Tooling API). */
 export interface RawApexTestResultRow {
@@ -53,7 +44,6 @@ export function shapeTestResults(rows: RawApexTestResultRow[]): ApexTestSummary 
     } else if (outcome === 'Skip') {
       skipped += 1;
     } else {
-      // Fail, CompileFail, or anything non-passing.
       failed += 1;
       const cls = r.ApexClass?.Name ?? '(unknown)';
       const method = r.MethodName ?? '(unknown)';
@@ -64,18 +54,10 @@ export function shapeTestResults(rows: RawApexTestResultRow[]): ApexTestSummary 
   return { total: rows.length, passed, failed, skipped, failures };
 }
 
-// Pass/fail banner accent. The band→colour map that used to live here was the
-// fifth copy in the codebase; the colours are in lib/ui-styles.ts now.
 const BAND_CALLOUT = { green: 'sfdt-ok', red: 'sfdt-bad' } as const;
 
-// Test levels that need no class selection — RunSpecifiedTests is omitted
-// because it requires a class list the Workspace can't supply cleanly.
 const TEST_LEVELS = ['RunLocalTests', 'RunAllTestsInOrg'] as const;
 type TestLevel = (typeof TEST_LEVELS)[number];
-
-// ---------------------------------------------------------------------------
-// Feature
-// ---------------------------------------------------------------------------
 
 const WEB_CONSOLE_GUIDE_URL =
   'https://developer.salesforce.com/docs/platform/webconsole/guide/webconsole-apex-tests.html';
@@ -109,8 +91,7 @@ export function createApexTestRunnerFeature(options: ApexTestRunnerOptions = {})
     view = null;
   }
 
-  // `unknown`, not `string`: an API-client failure carries the org's text and
-  // our guidance separately, and `err.message` here would flatten them.
+  // GUARD(test: extension/test/sf-error-panel-contract.test.ts::nothing hands the renderer an already-stringified error): the org text and our advice would become one line
   function renderError(results: HTMLElement, status: HTMLSpanElement, message: unknown): void {
     results.appendChild(renderSfError(message, { doc }));
     status.textContent = 'Failed';
@@ -181,9 +162,7 @@ export function createApexTestRunnerFeature(options: ApexTestRunnerOptions = {})
         return;
       }
       const parentJobId = String(jobId);
-      // Defense-in-depth: parentJobId is interpolated into SOQL below. Salesforce
-      // ids are always 15/18-char alphanumeric — reject anything else so an
-      // unexpected response shape can't inject into the query.
+      // GUARD(test: extension/test/setup-feature-guards.test.ts::Apex test runner refuses a run id that is not a Salesforce id): an unexpected answer could change the query
       if (!/^[A-Za-z0-9]{15,18}$/.test(parentJobId)) {
         renderError(results, status, `Unexpected test run id from Salesforce: ${parentJobId}`);
         return;
@@ -222,7 +201,6 @@ export function createApexTestRunnerFeature(options: ApexTestRunnerOptions = {})
 
     const body = doc.createElement('div');
     body.className = 'sfdt-view-body';
-    // Toolbar at the top of the body (presentView's header is title + × only).
     const bar = toolbar(doc);
     const levelSelect = doc.createElement('select');
     levelSelect.className = 'sfdt-field sfdt-auto';

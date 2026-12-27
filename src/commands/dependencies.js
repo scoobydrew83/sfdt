@@ -30,7 +30,8 @@ export function registerDependenciesCommand(program) {
         const jsonMode = !!options.json;
         try {
           const config = await loadConfig();
-          const org = options.org ?? undefined; // gaps is offline by default; --org explicitly opts into the Tooling diff
+          // GUARD(test: test/commands/dependencies.test.js::runs the gap report offline): gaps must not touch an org unless --org is given
+          const org = options.org ?? undefined;
           const report = await runGapReport(config, { name, type: options.type, org });
           if (jsonMode) { emitJson(report); return; }
           printGapReport(report);
@@ -50,7 +51,6 @@ export function registerDependenciesCommand(program) {
         }
 
         const type = options.type;
-        // resolveQueryFor throws on an unsupported type — let it surface as a clean error.
         const idRows = await query(orgAlias, resolveQueryFor(type, name), { tooling: true });
 
         if (idRows.length === 0) {

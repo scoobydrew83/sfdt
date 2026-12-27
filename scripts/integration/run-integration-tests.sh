@@ -1,23 +1,16 @@
 #!/usr/bin/env bash
-# Usage: ./scripts/integration/run-integration-tests.sh [path-to-synthetic-spark]
-# Requires: sf CLI, sfdt (npm link from this repo or installed globally)
-# DevHub must be authenticated: sf org login jwt ...
 set -euo pipefail
 
-# Config
 SYNTHETIC_SPARK_DIR="${1:-./synthetic-spark}"
 
-# Resolve to absolute path so cd doesn't confuse it
 SYNTHETIC_SPARK_DIR="$(cd "$SYNTHETIC_SPARK_DIR" && pwd)"
 
-# Prerequisite: fixture must have a scratch org definition file
 if [[ ! -f "$SYNTHETIC_SPARK_DIR/config/project-scratch-def.json" ]]; then
   echo "ERROR: project-scratch-def.json not found in $SYNTHETIC_SPARK_DIR/config/" >&2
   echo "Pass the path to the synthetic-spark fixture as the first argument." >&2
   exit 1
 fi
 
-# Prerequisite: required binaries must be on PATH
 for cmd in sf sfdt node; do
   if ! command -v "$cmd" &>/dev/null; then
     echo "ERROR: '$cmd' not found on PATH. See usage comment." >&2
@@ -25,17 +18,14 @@ for cmd in sf sfdt node; do
   fi
 done
 
-# Unique alias per run so parallel CI jobs don't collide
 SCRATCH_ORG_ALIAS="sfdt-integration-$(date +%s)"
 
-# Helpers
 step() {
   echo ""
   echo "=== $1 ==="
   echo ""
 }
 
-# Cleanup — runs on any exit (success or failure)
 TEMP_FIELD_FILE=""
 
 cleanup() {
@@ -49,8 +39,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# 1. Create scratch org
-#    Must run from within the Salesforce project so the CLI finds sfdx-project.json
+# GUARD(adr: 0043): the Salesforce CLI needs a project in the working folder
 step "Creating scratch org: $SCRATCH_ORG_ALIAS"
 
 cd "$SYNTHETIC_SPARK_DIR"
@@ -63,7 +52,6 @@ sf org create scratch \
   --duration-days 1 \
   --wait 15
 
-# 2a. Bootstrap .sfdt config if the fixture doesn't have one committed
 if [[ ! -f "$SYNTHETIC_SPARK_DIR/.sfdt/config.json" ]]; then
   step "Bootstrapping .sfdt config (fixture has no committed config)"
   mkdir -p "$SYNTHETIC_SPARK_DIR/.sfdt"
@@ -91,8 +79,6 @@ if [[ ! -f "$SYNTHETIC_SPARK_DIR/.sfdt/config.json" ]]; then
       },
       features: { ai: false, notifications: false, releaseManagement: true },
       ai: { provider: 'claude', model: '' },
-      plugins: [],
-      pluginOptions: { autoDiscover: false },
       mcp: { enabled: false },
       pullCache: { enabled: true, parallelism: 5, batchSize: 100, retrieveTimeoutSeconds: 360 },
       manifestLayout: 'flat',
@@ -125,8 +111,7 @@ if [[ ! -f "$SYNTHETIC_SPARK_DIR/.sfdt/config.json" ]]; then
   "
 fi
 
-# 2b. Write alias into .sfdt config files (CRITICAL — must happen before any
-#     sfdt command runs, otherwise config.js throws ConfigError and exits 2)
+# GUARD(adr: 0043): sfdt stops when the config names no org
 step "Patching .sfdt config with scratch org alias: $SCRATCH_ORG_ALIAS"
 
 SFDT_DIR="$SYNTHETIC_SPARK_DIR" SFDT_ALIAS="$SCRATCH_ORG_ALIAS" node -e "
@@ -154,51 +139,36 @@ SFDT_DIR="$SYNTHETIC_SPARK_DIR" SFDT_ALIAS="$SCRATCH_ORG_ALIAS" node -e "
   console.log('Wrote orgs[0].alias to .sfdt/environments.json');
 "
 
-# 3. Run sfdt commands from within the fixture project directory
 export SFDT_NON_INTERACTIVE=true
 
-# sfdt pull
 step "sfdt pull"
 sfdt pull
 
-# sfdt preflight
 step "sfdt preflight"
 sfdt preflight
 
-# sfdt deploy
 step "sfdt deploy"
 sfdt deploy --source-dir force-app/main/default
 
-# sfdt test
-# Must run after deploy so Apex classes exist in the org
+# GUARD(adr: 0043): the test classes are in the org only after the deployment
 step "sfdt test"
 sfdt test
 
-# sfdt smoke
 step "sfdt smoke"
 sfdt smoke
 
-# sfdt drift
 step "sfdt drift"
 sfdt drift
 
-# sfdt compare
 step "sfdt compare"
 sfdt compare
 
-# sfdt versions — local + org API-version audit (read-only)
 step "sfdt versions"
 sfdt versions --org "$SCRATCH_ORG_ALIAS"
 
-# sfdt audit — org-health checks incl. the extended api-versions check (read-only)
 step "sfdt audit api-versions"
 sfdt audit api-versions --org "$SCRATCH_ORG_ALIAS"
 
-# 4. Redeploy-previous-manifest sequence (sfdt rollback)
-#    v1 state  → deploy (archives the v1 manifest snapshot)
-#    patch XML → deploy (archives the v2 manifest snapshot)
-#    rollback  → redeploys the v1 manifest from the current source; it does not
-#                restore v1 content, and the v2 field stays in the org
 step "Rollback sequence — deploy v1 baseline"
 sfdt deploy --source-dir force-app/main/default
 
@@ -226,5 +196,4 @@ step "Rollback sequence — cleaning up temp field file"
 rm -f "$TEMP_FIELD_FILE"
 TEMP_FIELD_FILE=""
 
-# Done
 step "All integration tests passed"

@@ -27,8 +27,6 @@ export function registerCompareCommand(program) {
         print.header(`Comparing ${source} → ${target}`);
         print.info('Fetching source inventory…');
 
-        // Heads-up when comparing two orgs on different Salesforce releases —
-        // best-effort, never fatal (skips org↔local and undetectable orgs).
         const releaseCmp = await compareOrgReleases(source, target);
         const releaseWarning = releaseMismatchWarning(releaseCmp, source, target);
         if (releaseWarning) print.warning(releaseWarning);

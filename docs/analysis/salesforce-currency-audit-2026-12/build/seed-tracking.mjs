@@ -1,11 +1,4 @@
 #!/usr/bin/env node
-// Creates the GitHub tracking for the Salesforce currency build from roadmap.json:
-// three milestones, the labels, one issue per work item and three build issues.
-//
-// Without --apply it changes nothing: it reads GitHub and prints what exists and
-// what it would create. It is safe to re-run: an item issue is recognised by the
-// id at the start of its title, a build issue by a marker line in its body, so
-// nothing is created twice and nothing existing is overwritten.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -19,8 +12,6 @@ const USAGE = `Usage: node seed-tracking.mjs [--repo owner/name] [--apply] [--du
   --repo       the repository; without --apply it defaults to the origin remote
   --dump       also write every issue body to <dir> (outside the repository), for review
   --offline    do not read GitHub; treat everything as missing (for --dump)`;
-
-// ---------------------------------------------------------------- labels
 
 const LABELS = [
   ['currency-build', '0b6e99', 'Salesforce currency build work item'],
@@ -45,11 +36,7 @@ const LABELS = [
   ['status:needs-human', 'b60205', 'Needs the owner'],
 ];
 
-// ---------------------------------------------------------------- text
-
-// Audit text is written into issue bodies. Outside code spans, GitHub would
-// read "<alias>" as an HTML tag, "@scope/name" as a mention and a pair of "*"
-// as emphasis, so escape all three.
+// GUARD(test: test/audit-tracking-scripts.test.js::puts no HTML tag and no mention from the audit into an issue): audit text would mention people and hide words
 function md(text) {
   return String(text)
     .split(/(`[^`]*`)/)
@@ -57,7 +44,7 @@ function md(text) {
     .join('');
 }
 
-// What must never be left in a body, outside code spans and the marker comments.
+// GUARD(test: test/audit-tracking-scripts.test.js::puts no HTML tag and no mention from the audit into an issue): audit text would mention people and hide words
 function unsafe(body) {
   const bare = body.replace(/<!-- currency-build:[a-z]+ -->/g, '').split(/(`[^`]*`)/).filter((_, i) => i % 2 === 0).join('');
   const hits = [];
@@ -65,8 +52,6 @@ function unsafe(body) {
   if (/(^|[^\w`])@[A-Za-z]/m.test(bare)) hits.push('a mention');
   return hits;
 }
-
-// ---------------------------------------------------------------- bodies
 
 const WAVE_TITLE = Object.fromEntries(roadmap.waves.map((w) => [w.id, w.title]));
 const WHO = { session: 'build session', owner: 'owner', both: 'build session and owner' };
@@ -229,8 +214,6 @@ function trackerBody() {
   ].join('\n');
 }
 
-// ---------------------------------------------------------------- run
-
 let AUDIT = '';
 
 function main() {
@@ -259,7 +242,7 @@ function main() {
   let exists = 0;
   const say = (what, state) => report.push(`  ${state.padEnd(12)} ${what}`);
 
-  // Check every body before the first write, so a bad one cannot leave half a seed behind.
+  // GUARD(adr: 0045): one bad text would leave half of the issues behind
   const existingItem = (item) => issues.find((i) => itemIdOf(i.title) === item.id) || null;
   const BUILD = [['decisions', decisionsBody()], ['release', releaseBody()], ['tracker', trackerBody()]];
   const problems = [];

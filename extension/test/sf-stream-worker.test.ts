@@ -13,7 +13,6 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-// A structural mock of chrome.runtime.Port for the worker (server) side.
 function makeMockPort(): {
   port: StreamPort;
   posted: unknown[];
@@ -419,7 +418,6 @@ describe('resolveStreamSession', () => {
 describe('handleStreamPort', () => {
   it('subscribe over the Port drives the worker Bayeux client and forwards status + events', async () => {
     const fetchSpy = vi.fn(async (url, options: any) => {
-      // The sid is injected worker-side here — proof it lives in the worker.
       expect(options.headers.Authorization).toBe('Bearer THE-SID');
       const body = JSON.parse(options.body);
       const channel = body[0]?.channel;
@@ -430,7 +428,6 @@ describe('handleStreamPort', () => {
         return { ok: true, json: async () => [{ channel: '/meta/subscribe', successful: true }] } as Response;
       }
       if (channel === '/meta/connect') {
-        // Deliver one event, then a connect-lost so the loop stops cleanly.
         return {
           ok: true,
           json: async () => [
@@ -460,7 +457,6 @@ describe('handleStreamPort', () => {
     const events = posted.filter((p: any) => p.type === 'event');
     expect(events).toEqual([{ type: 'event', data: { payload: { Message__c: 'hi' } } }]);
 
-    // The sid must never appear in anything sent back over the Port.
     expect(JSON.stringify(posted)).not.toContain('THE-SID');
   });
 
@@ -530,14 +526,10 @@ describe('handleStreamPort', () => {
     expect(posted).toContainEqual({ type: 'status', status: 'No Salesforce session available.', isError: true });
   });
 
-  // Regression (P0-4 PR2): an unsubscribe/disconnect that arrives WHILE the
-  // async session lookup is in flight must abort the subscribe — no orphaned,
-  // sid-bound long-poll may be started once the lookup resolves.
   it('unsubscribe during the session lookup starts NO client (no orphaned long-poll)', async () => {
     const startSpy = vi.spyOn(SalesforceBayeuxClient.prototype, 'start').mockResolvedValue();
     const fetchSpy = vi.fn(async () => ({ ok: true, json: async () => [] }) as Response);
 
-    // Deferred cookie read — leaves resolveStreamSession() pending until released.
     let releaseCookie!: () => void;
     const cookieGet = () =>
       new Promise<string>((resolve) => {
@@ -553,13 +545,13 @@ describe('handleStreamPort', () => {
     });
 
     emit({ cmd: 'subscribe', channelPath: '/event/My_Event__e', replayId: -1 });
-    await new Promise((r) => setTimeout(r, 5)); // handler now parked on the cookie read
-    emit({ cmd: 'unsubscribe' }); // abort arrives mid-lookup
-    releaseCookie(); // lookup resolves AFTER the abort
+    await new Promise((r) => setTimeout(r, 5));
+    emit({ cmd: 'unsubscribe' });
+    releaseCookie();
     await new Promise((r) => setTimeout(r, 5));
 
     expect(startSpy).not.toHaveBeenCalled();
-    expect(fetchSpy).not.toHaveBeenCalled(); // no Bayeux handshake ever fired
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 
   it('port disconnect during the session lookup starts NO client (no orphaned long-poll)', async () => {
@@ -582,7 +574,7 @@ describe('handleStreamPort', () => {
 
     emit({ cmd: 'subscribe', channelPath: '/event/My_Event__e', replayId: -1 });
     await new Promise((r) => setTimeout(r, 5));
-    fireDisconnect(); // MV3 eviction / tab close mid-lookup
+    fireDisconnect();
     releaseCookie();
     await new Promise((r) => setTimeout(r, 5));
 
@@ -592,24 +584,8 @@ describe('handleStreamPort', () => {
 });
 
 describe('SalesforceBayeuxClient — fetch receiver', () => {
-  // The bug this pins, as reported from a real org:
-  //
-  //   Connection failed: Failed to execute 'fetch' on 'WorkerGlobalScope':
-  //   Illegal invocation
-  //
-  // `fetch` is a WebIDL operation with a brand check on its receiver. Held as a
-  // plain property and called as `this.fetchImpl(url)`, the receiver is the
-  // client instance and Chrome refuses. lib/sf-api-proxy.ts never hit it
-  // because it calls its copy BARE, where there is no receiver to check —
-  // which is why REST worked and only the Event Streaming Monitor broke.
-  //
-  // Every other test in this file passed WITH the bug present, because a
-  // vi.fn() is an ordinary function and does not brand-check anything. These
-  // two assert the receiver directly.
-
   it('never invokes fetch with the client as receiver', async () => {
     const receivers: unknown[] = [];
-    // A non-arrow function so `this` is whatever the call site supplies.
     const spy = function (this: unknown): Promise<Response> {
       receivers.push(this);
       return Promise.resolve({
@@ -635,8 +611,6 @@ describe('SalesforceBayeuxClient — fetch receiver', () => {
   });
 
   it('binds the impl it was handed rather than storing it raw', () => {
-    // The guarantee is "bound at construction", so a caller passing an unbound
-    // global `fetch` — which both of ours do — cannot reintroduce the bug.
     const raw = vi.fn();
     const client = new SalesforceBayeuxClient(
       'https://test.salesforce.com',

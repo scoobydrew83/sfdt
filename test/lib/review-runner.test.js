@@ -4,22 +4,13 @@ import * as runner from '../../src/lib/review-runner.js';
 
 const { parseNameStatus, selectReviewFiles, collectReviewDiff, formatDiffScopeSection } = runner;
 
-// `sf plugins --json` captured from the installed Salesforce CLI 2.161.16: Code Analyzer is a
-// just-in-time plugin there (listed, `type: "jit"`, installed on first use).
 const PLUGINS = JSON.parse(fs.readFileSync(new URL('../fixtures/sf-2.161.16/plugins.json', import.meta.url), 'utf8'));
-// Code Analyzer v5 JSON results (`--output-file x.json`), in the JsonResultsOutput shape of
-// @salesforce/code-analyzer-core 0.54.0, the core of plugin-code-analyzer 5.17.0. Written from
-// the package's published type, not run: the plugin is installed on first use and is not run here.
 const CA_RESULTS = fs.readFileSync(new URL('../fixtures/code-analyzer-5.17.0/review-run-results.json', import.meta.url), 'utf8');
 
 function pluginsWith(type) {
   return PLUGINS.map((p) => (p.name === '@salesforce/plugin-code-analyzer' ? { ...p, type } : p));
 }
 
-/**
- * execa stand-in: `sf plugins --json` returns `plugins`; `sf code-analyzer run` writes the
- * fixture, with `runDir` set to the working directory it was run in, as the real run does.
- */
 function sfStub(plugins) {
   return vi.fn(async (cmd, args, opts) => {
     if (cmd === 'sf' && args[0] === 'plugins') return { exitCode: 0, stdout: JSON.stringify(plugins) };
@@ -255,9 +246,6 @@ describe('machine output and severity gate (U061)', () => {
   });
 });
 
-// ─── Round 2: real git repository, prompt size, unchanged-file violations, fail-closed gate ──
-
-/** A throwaway git repository: `main` holds the base, HEAD the change. */
 async function makeRepo() {
   const { execa } = await import('execa');
   const os = await import('os');
@@ -503,7 +491,6 @@ describe('Code Analyzer run directory (U060)', () => {
     try {
       const execaFn = vi.fn(async (cmd, args) => {
         if (args[0] === 'plugins') return { exitCode: 0, stdout: JSON.stringify(pluginsWith('user')) };
-        // The core sets runDir to process.cwd() + sep, which is the resolved path.
         fs.writeFileSync(args[args.indexOf('--output-file') + 1], JSON.stringify({ ...JSON.parse(CA_RESULTS), runDir: `${fs.realpathSync(real)}/` }));
         return { exitCode: 0, stdout: '' };
       });
@@ -522,9 +509,6 @@ describe('Code Analyzer run directory (U060)', () => {
   });
 });
 
-// ─── Round 3: each check states a rule, not a list of cases ──────────────────────────────────
-
-/** The machine-readable block a review ends with. */
 function block(...severities) {
   const findings = severities.map((severity) => ({ severity, category: 'c', file: 'force-app/a.cls', line: 1 }));
   return `\n\`\`\`json\n${JSON.stringify({ sfdtFindings: findings })}\n\`\`\`\n`;
@@ -540,7 +524,6 @@ describe('the gate passes only on a clear verdict (U061)', () => {
     expect(gateOf(CLEAN + block(), 'low')).toEqual({ failOn: 'low', failed: false });
     expect(gateOf(LOW_REVIEW + block('low'))).toEqual({ failOn: 'critical', failed: false });
     expect(gateOf(LOW_REVIEW + block('low'), 'low').failed).toBe(true);
-    // Notes on acceptable code and on dismissed rule findings have a place of their own.
     const notes = '\n## Notes\n- pmd:ApexCRUDViolation at force-app/a.cls:3 dismissed: the class runs in user mode.\n';
     expect(gateOf(CLEAN + notes + block(), 'low').failed).toBe(false);
   });
@@ -576,7 +559,6 @@ describe('the gate passes only on a clear verdict (U061)', () => {
     }
   });
 
-  // A line the asked format has a fixed place for, and that claims more than the verdict.
   const LABELS = {
     'unknown tag': '**[BLOCKER] Security — force-app/a.cls:12**',
     'unknown tag in another language': '**[KRITISCH] Security — force-app/a.cls:12**',
@@ -605,8 +587,6 @@ describe('the gate passes only on a clear verdict (U061)', () => {
     'label in a What': 'What: Critical: SOQL injection',
     'tag in a What': 'What: this is [CRITICAL]',
   };
-  // Prose, which is not judged: beside a verdict with findings the verdict counts. Under an empty
-  // verdict nothing at all may stand under Findings.
   const PROSE = {
     'prose': 'There is also a critical SOQL injection in force-app/a.cls.',
     'list item in a sentence': '* a critical SOQL injection in force-app/a.cls:12',
@@ -661,7 +641,6 @@ describe('the gate passes only on a clear verdict (U061)', () => {
     }
     expect(gateOf(`${CLEAN}\n## Findings\n\nNone.\n${block()}`).failed).toBe(false);
     expect(gateOf(`## Summary\n0 issues found (0 critical, 0 high, 0 medium, 0 low).\n${block()}`).failed).toBe(false);
-    // Said beside a finding, it contradicts the finding.
     const both = gateOf(`${CLEAN}\n## Findings\n\n${LOW}${block('low')}`);
     expect(both.failed).toBe(true);
     expect(both.reason).toMatch(/Summary says 0 issue/);
@@ -726,8 +705,6 @@ describe('Code Analyzer is clean only when that is known (U060)', () => {
   });
 
   it('U060: an engine that failed is named, not dropped as a violation without a file', async () => {
-    // code-analyzer-core reports a crashed engine as a violation with no file (dist/results.js,
-    // AbstractLocationlessViolation; rule names from dist/rules.js).
     const crash = {
       rule: 'UnexpectedEngineError',
       engine: 'pmd',
@@ -784,7 +761,6 @@ describe('the prompt is measured as it is sent (U062)', () => {
       compose: (d) => `rubric\n${d.diff}`,
     });
     expect(ai.providerPromptBytes(out.prompt)).toBeLessThanOrEqual(argLimit);
-    // Not shrunk to nothing either: most of the room is used.
     expect(ai.providerPromptBytes(out.prompt)).toBeGreaterThan(argLimit * 0.8);
     expect(out.clamped).toBe(true);
   });

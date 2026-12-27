@@ -3,17 +3,11 @@ import {
   _orgHealthLiveTestApi,
   type OrgHealthLiveOptions,
 } from '../features/org-health-checks.js';
-// The five in-browser checks are no longer a feature of their own — they are the
-// no-setup half of Org Health. These tests drive the module directly.
 import { createOrgHealthFeature } from '../features/org-health.js';
 import { setWorkspaceViewSink } from '../ui/present-view.js';
 import type { SalesforceApiClient } from '../lib/salesforce-api.js';
 import { SFDT_COMPONENT_CSS } from '../lib/ui-styles.js';
 
-// The classes the shared sheet says preserve newlines, read out of the sheet —
-// the same derivation `test/error-render-newlines.test.ts` makes, for the same
-// reason: a test that vouches for '.sfdt-msg' by name keeps vouching for it
-// after someone deletes the `white-space` declaration from the rule.
 const WHITE_SPACE_CLASSES: ReadonlySet<string> = (() => {
   const out = new Set<string>();
   for (const rule of SFDT_COMPONENT_CSS.matchAll(/([^{}]+)\{([^}]*)\}/g)) {
@@ -53,10 +47,6 @@ function fakeApi(overrides: Record<string, unknown> = {}): OrgHealthLiveOptions[
     ...overrides,
   } as unknown as SalesforceApiClient;
 }
-
-// ---------------------------------------------------------------------------
-// Pure summarisers
-// ---------------------------------------------------------------------------
 
 describe('bands', () => {
   it('coverageBand: red <75, amber 75–90, green ≥90', () => {
@@ -120,10 +110,10 @@ describe('summariseInactiveUsers', () => {
 describe('summariseLicenses', () => {
   it('flags types at/over thresholds and ignores unlimited (-1)', () => {
     const out = summariseLicenses([
-      { Name: 'Salesforce', TotalLicenses: 100, UsedLicenses: 95 }, // red
-      { Name: 'Chatter', TotalLicenses: 100, UsedLicenses: 80 }, // amber
-      { Name: 'Identity', TotalLicenses: 100, UsedLicenses: 10 }, // green
-      { Name: 'Unlimited', TotalLicenses: -1, UsedLicenses: 5 }, // skipped
+      { Name: 'Salesforce', TotalLicenses: 100, UsedLicenses: 95 },
+      { Name: 'Chatter', TotalLicenses: 100, UsedLicenses: 80 },
+      { Name: 'Identity', TotalLicenses: 100, UsedLicenses: 10 },
+      { Name: 'Unlimited', TotalLicenses: -1, UsedLicenses: 5 },
     ]);
     expect(out.status).toBe('red');
     expect(out.summary).toContain('2 of 3');
@@ -143,7 +133,7 @@ describe('summariseApiVersions', () => {
     const out = summariseApiVersions([
       { ApiVersion: 62 },
       { ApiVersion: 62 },
-      { ApiVersion: 40 }, // 22 behind → lagging
+      { ApiVersion: 40 },
       { ApiVersion: 40 },
     ]);
     expect(out.status).toBe('amber');
@@ -163,20 +153,16 @@ describe('summariseApiVersions', () => {
 describe('summariseLimits', () => {
   it('flags limits near cap, ignores zero-max', () => {
     const out = summariseLimits({
-      DailyApiRequests: { Max: 100, Remaining: 5 }, // 95% red
-      DataStorageMB: { Max: 100, Remaining: 20 }, // 80% amber
-      Quiet: { Max: 100, Remaining: 100 }, // 0% green
-      Bogus: { Max: 0, Remaining: 0 }, // skipped
+      DailyApiRequests: { Max: 100, Remaining: 5 },
+      DataStorageMB: { Max: 100, Remaining: 20 },
+      Quiet: { Max: 100, Remaining: 100 },
+      Bogus: { Max: 0, Remaining: 0 },
     });
     expect(out.status).toBe('red');
     expect(out.summary).toContain('2 of 3');
-    expect(out.findings[0]!).toContain('DailyApiRequests: 95/100 (95%)'); // worst first
+    expect(out.findings[0]!).toContain('DailyApiRequests: 95/100 (95%)');
   });
 });
-
-// ---------------------------------------------------------------------------
-// Feature wiring
-// ---------------------------------------------------------------------------
 
 describe('org-health-live feature', () => {
   beforeEach(clearBody);
@@ -189,7 +175,7 @@ describe('org-health-live feature', () => {
     });
     const query = vi.fn(async (soql: string) => {
       if (soql.includes('UserLicense')) return envelope([{ Name: 'Salesforce', TotalLicenses: 100, UsedLicenses: 10 }]);
-      return envelope([]); // no inactive users
+      return envelope([]);
     });
     const limits = vi.fn(async () => ({ DailyApiRequests: { Max: 100, Remaining: 90 } }));
     const feature = createOrgHealthFeature({ api: fakeApi({ toolingQuery, query, limits }) });
@@ -197,8 +183,6 @@ describe('org-health-live feature', () => {
     await flush();
 
     expect(toolingQuery).toHaveBeenCalledTimes(2);
-    // Two queries for the live checks, plus the panel's one Organization lookup
-    // (it stops CLI snapshots for another org merging into the Index view).
     const soqls = query.mock.calls.map(([soql]) => soql);
     expect(soqls.filter((s) => !s.includes('FROM Organization'))).toHaveLength(2);
     expect(soqls.filter((s) => s.includes('FROM Organization'))).toHaveLength(1);
@@ -208,7 +192,7 @@ describe('org-health-live feature', () => {
     expect(text).toContain('95% org-wide Apex coverage');
     expect(text).toContain('License utilisation');
     expect(text).toContain('Org limits near cap');
-    expect(text).toContain('0 issues'); // all green
+    expect(text).toContain('0 issues');
   });
 
   it('a single failing query renders a red "could not run" row, others still render', async () => {
@@ -222,31 +206,10 @@ describe('org-health-live feature', () => {
 
     const text = document.body.textContent ?? '';
     expect(text).toContain('Could not run: INVALID_TYPE: coverage');
-    expect(text).toContain('Apex API-version spread'); // sibling check still ran
+    expect(text).toContain('Apex API-version spread');
   });
 
   it("keeps the guidance line on its own line when a check's error is two lines", async () => {
-    // #308, inside `features/` — the directory the newlines guard scans — and
-    // invisible to it for four rounds. The chain is four hops and every one of
-    // them is ordinary code:
-    //
-    //   lib/salesforce-api.ts   throws `${headline}\n${advice}`, because a
-    //                           Salesforce error has carried its "what to do"
-    //                           line on a second line since sf-error-guidance.ts;
-    //   run() above             folds it into `summary` as `Could not run: …`;
-    //   renderCheckRow()        writes `check.summary` into a span;
-    //   lib/ui-styles.ts        gives `.sfdt-muted` a font and a colour and no
-    //                           `white-space` rule at all.
-    //
-    // So the guidance ran into the org's own text, on screen, for real. The
-    // guard could not see it because `summary` is a struct FIELD written in one
-    // function and read in another — the cross-function funnel both guards
-    // document as open — so the enforcement for this one is here, as a rendered
-    // DOM fact, rather than as another source pattern.
-    //
-    // Asserted against the sheet rather than against the string 'sfdt-msg':
-    // vouching for a class name from a hardcoded list keeps vouching for it
-    // after someone deletes the declaration from the rule.
     const toolingQuery = vi.fn(async (soql: string) => {
       if (soql.includes('ApexOrgWideCoverage'))
         throw new Error(

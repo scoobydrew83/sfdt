@@ -19,11 +19,6 @@ import {
   LEDGER_FILE,
 } from '../../src/lib/ledger.js';
 
-// Driven against a REAL temp directory, never a mocked fs: the properties this
-// module exists for — append-only, tamper-evident, survives a crash mid-change —
-// are properties of the FILE, and a mock would only assert my assumptions about
-// it.
-
 let logDir;
 const ledgerFile = () => path.join(logDir, LEDGER_FILE);
 const lines = async () =>
@@ -50,9 +45,6 @@ const intent = (over = {}) => ({
 
 describe('canonicalJson', () => {
   it('is key-order independent, so identical content hashes identically', () => {
-    // JSON.stringify preserves insertion order; two structurally identical
-    // entries built in different orders would otherwise appear to break the
-    // chain.
     expect(canonicalJson({ b: 1, a: 2 })).toBe(canonicalJson({ a: 2, b: 1 }));
     expect(canonicalJson({ a: { z: 1, y: 2 } })).toBe(canonicalJson({ a: { y: 2, z: 1 } }));
   });
@@ -87,7 +79,6 @@ describe('append-only writing', () => {
 
     const all = await lines();
     expect(all).toHaveLength(3);
-    // Byte-identical: proof nothing rewrote it.
     expect(all[0]).toBe(firstLine);
   });
 
@@ -100,9 +91,6 @@ describe('append-only writing', () => {
   });
 
   it('stores the payload RAW — a redacted before-state cannot restore anything', async () => {
-    // `before` is what `undoChange` writes back to the org. Redaction is lossy
-    // and one-way, so a redacted copy would deploy `[REDACTED]` into the org
-    // during the recovery it exists to perform.
     await recordIntent(logDir, intent({ before: { accessToken: 'SECRET', ok: 'keep' } }));
     const [entry] = await readLedger(logDir);
 
@@ -113,7 +101,6 @@ describe('append-only writing', () => {
   it('redacts on the READ side, so nothing shown or emitted carries a secret', async () => {
     const written = await recordIntent(logDir, intent({ before: { accessToken: 'SECRET', ok: 'keep' } }));
 
-    // Both display paths — `ledger show` and `ledger list` — go through these.
     const shown = await findChange(logDir, written.id);
     expect(shown.before.accessToken).toBe('[REDACTED]');
     expect(shown.before.ok).toBe('keep');
@@ -123,11 +110,6 @@ describe('append-only writing', () => {
   });
 
   it('keeps the chain intact under concurrent appends', async () => {
-    // `append` reads the last entry to compute seq/prevHash, then writes.
-    // Unserialised, two writers read the same last entry and both claim the
-    // same prevHash — and `verifyLedger` then reports the SECOND as tampering.
-    // A false tamper alarm on a tamper-evidence mechanism discredits the real
-    // ones, so the lock is load-bearing rather than cosmetic.
     await Promise.all(
       Array.from({ length: 12 }, (_, i) => recordIntent(logDir, intent({ target: `T${i}` }))),
     );
@@ -135,11 +117,20 @@ describe('append-only writing', () => {
     const result = await verifyLedger(logDir);
     expect(result).toMatchObject({ ok: true, entries: 12 });
 
-    // Every seq handed out exactly once — no two writers agreed on a number.
     const entries = await readLedger(logDir);
     expect(entries.map((e) => e.seq).sort((a, b) => a - b)).toEqual([...Array(12).keys()].map((n) => n + 1));
     expect(new Set(entries.map((e) => e.target)).size).toBe(12);
   });
+
+  it('takes over at once a lock that a crashed process left', async () => {
+    const lock = `${ledgerFile()}.lock`;
+    await fs.writeFile(lock, '');
+    const old = new Date(Date.now() - 3_600_000);
+    await fs.utimes(lock, old, old);
+    await recordIntent(logDir, intent());
+    expect(await lines()).toHaveLength(1);
+    expect(await fs.pathExists(lock)).toBe(false);
+  }, 10_000);
 
   it('leaves no lock file behind', async () => {
     await recordIntent(logDir, intent());
@@ -153,10 +144,6 @@ describe('append-only writing', () => {
 
 describe('recordIntent THROWS — the principle #5 carve-out', () => {
   it('propagates a write failure instead of degrading silently', async () => {
-    // Telemetry never throws; this deliberately does. An unrecorded change is
-    // an unreversible one, so the caller must abort rather than change an org
-    // it cannot put back. A directory where the file should be makes the
-    // append fail for real.
     await fs.ensureDir(ledgerFile());
 
     await expect(recordIntent(logDir, intent())).rejects.toThrow();
@@ -172,7 +159,6 @@ describe('recordIntent THROWS — the principle #5 carve-out', () => {
 
 describe('recordOutcome is best-effort, by contrast', () => {
   it('does not throw when it cannot write — the org has already changed', async () => {
-    // Throwing here would report failure for a change that succeeded.
     const entry = await recordIntent(logDir, intent());
     await fs.remove(logDir);
     await fs.ensureDir(path.join(logDir, LEDGER_FILE));
@@ -219,9 +205,6 @@ describe('verifyLedger', () => {
 
     const result = await verifyLedger(logDir);
     expect(result.ok).toBe(false);
-    // The survivor still carries its own seq 3 while now sitting on line 2 —
-    // and that divergence IS the evidence a line was removed, which is why both
-    // numbers are reported.
     expect(result.brokenAt).toBe(3);
     expect(result.atLine).toBe(2);
     expect(result.reason).toContain('a line was edited or removed');
@@ -233,8 +216,6 @@ describe('verifyLedger', () => {
     all[0] = JSON.stringify({ ...JSON.parse(all[0]), summary: 'x' });
     await fs.writeFile(ledgerFile(), `${all.join('\n')}\n`, 'utf8');
 
-    // Everything after a broken link is unverifiable; listing them all would
-    // present consequences as if they were problems.
     expect((await verifyLedger(logDir)).brokenAt).toBe(1);
   });
 
@@ -248,8 +229,6 @@ describe('verifyLedger', () => {
 
 describe('status is derived, never stored', () => {
   it('leaves a change pending until an outcome says otherwise', async () => {
-    // A crash between the write and its outcome leaves exactly this — the
-    // honest reading of "may be half-done".
     const entry = await recordIntent(logDir, intent());
     expect(foldEntries(await readLedger(logDir))[0].status).toBe('pending');
 
@@ -288,6 +267,14 @@ describe('undo', () => {
     expect(result).toMatchObject({ ok: true, undone: entry.id, result: 'restored' });
   });
 
+  it('records an undo with the before and after of the original swapped', async () => {
+    registerReverser('test.thing', async () => 'ok');
+    const entry = await recordIntent(logDir, intent({ before: { active: true }, after: { active: false } }));
+    await undoChange(logDir, entry.id);
+    const undo = (await readLedger(logDir)).find((e) => e.kind === 'undo:test.thing');
+    expect(undo).toMatchObject({ before: { active: false }, after: { active: true } });
+  });
+
   it('appends rather than editing the original entry', async () => {
     registerReverser('test.thing', async () => 'ok');
     const entry = await recordIntent(logDir, intent());
@@ -295,10 +282,8 @@ describe('undo', () => {
 
     await undoChange(logDir, entry.id);
 
-    // Byte-identical — the original was never touched.
     expect((await lines())[0]).toBe(originalLine);
     expect((await findChange(logDir, entry.id)).status).toBe('undone');
-    // And the chain still verifies after an undo.
     expect((await verifyLedger(logDir)).ok).toBe(true);
   });
 
@@ -319,10 +304,6 @@ describe('undo', () => {
   });
 
   it('reports an unreversible kind and says WHERE the before-state is, rather than skipping it', async () => {
-    // Silently skipping would leave the user believing the change was reversed.
-    // The payload itself is not echoed: it is a raw restore blob, and stdout is
-    // where it must not go. Naming the file and the id keeps a hand restore
-    // possible without printing a secret.
     const entry = await recordIntent(logDir, intent({ kind: 'unknown.kind', before: { accessToken: 'SECRET' } }));
 
     expect(hasReverser('unknown.kind')).toBe(false);
@@ -330,7 +311,6 @@ describe('undo', () => {
     await expect(undoChange(logDir, entry.id)).rejects.toThrow(new RegExp(LEDGER_FILE));
     await expect(undoChange(logDir, entry.id)).rejects.toThrow(new RegExp(entry.id));
 
-    // What IS attached for the JSON envelope is the redacted copy.
     const err = await undoChange(logDir, entry.id).catch((e) => e);
     expect(err.before.accessToken).toBe('[REDACTED]');
     expect(await fs.readFile(ledgerFile(), 'utf8')).toContain('SECRET');
@@ -343,7 +323,6 @@ describe('undo', () => {
     const entry = await recordIntent(logDir, intent());
 
     await expect(undoChange(logDir, entry.id)).rejects.toThrow('org refused');
-    // The original is NOT marked undone, so it can be retried.
     expect((await findChange(logDir, entry.id)).status).toBe('pending');
     expect((await verifyLedger(logDir)).ok).toBe(true);
   });

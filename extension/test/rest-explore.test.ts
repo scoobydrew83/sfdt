@@ -211,11 +211,6 @@ describe('rest-explore — modal', () => {
     await new Promise((r) => setTimeout(r, 0));
 
     expect(api.rawRequest).not.toHaveBeenCalled();
-    // The parser's own words, then ours, as separate nodes. This used to be one
-    // concatenated string ("Body is not valid JSON: <parser message>"), which
-    // is the flattening C-FIX-4 removed: a call site that composes the two can
-    // keep the wrong half, and this one is reached through the same funnel a
-    // real Salesforce error uses.
     const panel = document.querySelector('.sfdt-console.sfdt-error');
     expect(panel?.getAttribute('role')).toBe('alert');
     expect(panel?.querySelector('.sfdt-sf-error-text')?.textContent).toContain('JSON at position');
@@ -254,7 +249,7 @@ describe('rest-explore — modal interactions', () => {
     const api = fakeApi({
       rawRequest: vi.fn(async () => ({ deleted: true })) as unknown as SalesforceApiClient['rawRequest'],
     });
-    const feature = createRestExploreFeature({ api }); // destructive confirm enabled
+    const feature = createRestExploreFeature({ api });
     await feature.onActivate?.();
 
     const select = document.querySelector('select') as HTMLSelectElement;
@@ -317,7 +312,7 @@ describe('rest-explore — modal interactions', () => {
     await feature.onActivate?.();
     const overlay = document.querySelector('.sfdt-view-overlay') as HTMLDivElement;
     expect(overlay).not.toBeNull();
-    overlay.click(); // e.target === overlay
+    overlay.click();
     expect(document.querySelector('.sfdt-view-overlay')).toBeNull();
   });
 
@@ -397,7 +392,6 @@ describe('rest-explore — history menu', () => {
     historyButton().click();
     await flush();
 
-    // The dropdown is ui/menu.ts now: rows are real buttons in a role="menu".
     const item = Array.from(
       document.querySelectorAll<HTMLButtonElement>('.sfdt-menu-surface button'),
     ).find((b) => b.textContent?.includes('/services/data/v62.0/sobjects/Account'))!;

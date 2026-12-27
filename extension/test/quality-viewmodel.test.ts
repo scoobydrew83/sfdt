@@ -1,8 +1,3 @@
-// C-P5-1 AC-3: snapshot → viewmodel mapping, including the skipped-analyzer
-// marker. The skipped cases are the load-bearing ones — a skipped scan reports
-// zero violations exactly like a clean one, and rendering it as a pass is the
-// J-1 policy failure this whole file exists to prevent.
-
 import { describe, it, expect } from 'vitest';
 import {
   toQualityViewModel,
@@ -62,7 +57,6 @@ describe('severityBucket', () => {
     expect(severityBucket(3)).toBe('medium');
     expect(severityBucket(4)).toBe('low');
     expect(severityBucket(5)).toBe('low');
-    // Defensive: a nonsense rank still lands somewhere, never undefined.
     expect(severityBucket(0)).toBe('critical');
   });
 });
@@ -82,7 +76,6 @@ describe('toQualityViewModel — a real run', () => {
     expect(vm.groups.map((g) => g.fileLabel)).toEqual(['AccountService.cls', 'accountCard.js']);
     const apex = vm.groups[0]!;
     expect(apex.worst).toBe('critical');
-    // Within a file, most severe first (rank 1 before rank 3).
     expect(apex.issues.map((i) => i.rule)).toEqual(['ApexCRUDViolation', 'ApexDoc']);
     expect(apex.issues[0]!.message).toContain('Validate CRUD permission');
     expect(apex.issues[0]!.line).toBe(42);
@@ -130,8 +123,6 @@ describe('toQualityViewModel — the skipped-analyzer marker (J-1 parity)', () =
   });
 
   it('treats a bare unavailableMessage as SKIPPED even when status says PASS', () => {
-    // Belt and braces: an older or partial snapshot could carry the reason
-    // without the status. The reason alone is enough — the scan did not run.
     const vm = toQualityViewModel(
       snapshot({
         status: 'PASS',
@@ -146,7 +137,6 @@ describe('toQualityViewModel — the skipped-analyzer marker (J-1 parity)', () =
   it('stays SKIPPED even when the payload happens to carry violations', () => {
     const vm = toQualityViewModel(snapshot({ status: 'SKIPPED', unavailableMessage: 'crashed' }));
     expect(vm.status).toBe('SKIPPED');
-    // The issues are still surfaced — the verdict is what must not be a pass.
     expect(vm.total).toBe(3);
   });
 
@@ -183,7 +173,7 @@ describe('toQualityViewModel — no run recorded', () => {
   it('tolerates violations with missing fields', () => {
     const vm = toQualityViewModel({ available: true, violations: [{}] });
     expect(vm.total).toBe(1);
-    expect(vm.groups[0]!.issues[0]!.severity).toBe('medium'); // default rank 3
+    expect(vm.groups[0]!.issues[0]!.severity).toBe('medium');
     expect(vm.groups[0]!.issues[0]!.line).toBe(0);
     expect(vm.groups[0]!.component).toBeNull();
   });
@@ -219,7 +209,6 @@ describe('componentForFile', () => {
     expect(componentForFile('force-app/main/default/lwc/loose.js')).toBeNull();
     expect(componentForFile('README.md')).toBeNull();
     expect(componentForFile('')).toBeNull();
-    // A .cls outside a classes/ directory is not an Apex class we can link.
     expect(componentForFile('scratch/Foo.cls')).toBeNull();
   });
 });

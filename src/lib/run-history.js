@@ -1,10 +1,3 @@
-// Run history — a compact, queryable index of every sfdt command run, backed by
-// the same node:sqlite (DatabaseSync) already used by pull-cache.js. This is the
-// index; the full per-run snapshots still live as timestamped JSON archives
-// under logs/<type>-results/ (see log-writer.js). Recording is always
-// best-effort: a history failure must never fail the command that produced it.
-//
-// node:sqlite (DatabaseSync) is experimental/stability-1 in Node 22.x.
 import { DatabaseSync } from 'node:sqlite';
 import path from 'path';
 import fs from 'fs-extra';
@@ -67,7 +60,6 @@ export async function recordRun(logDir, run) {
         run.status ?? null,
         run.summary != null ? JSON.stringify(run.summary) : null,
       );
-      // Prune oldest rows of this type beyond the retention cap.
       db.prepare(
         `DELETE FROM runs WHERE type = ? AND id NOT IN (
            SELECT id FROM runs WHERE type = ? ORDER BY id DESC LIMIT ${RETENTION_PER_TYPE}
@@ -77,7 +69,7 @@ export async function recordRun(logDir, run) {
       db.close();
     }
   } catch {
-    // History is best-effort — never throw.
+    // GUARD(test: test/lib/agent-loop.test.js::DOES run with the environment grant and no agent booleans in config at all): a history failure must not fail the command
   }
 }
 

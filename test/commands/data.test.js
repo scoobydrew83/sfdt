@@ -1,9 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { Command } from 'commander';
 
-// Some tests toggle process.stdin.isTTY to exercise interactive paths; always
-// restore it so the mutation can't leak into other test files sharing the
-// worker (vitest's thread pool shares process globals).
 const ORIGINAL_IS_TTY = process.stdin.isTTY;
 afterEach(() => {
   process.stdin.isTTY = ORIGINAL_IS_TTY;
@@ -17,12 +14,9 @@ vi.mock('../../src/lib/data-runner.js', async (importOriginal) => ({
   bulkLoadDataSet: vi.fn(),
   listDataSets: vi.fn(),
   readQueries: vi.fn(),
-  // Pure: the real one, so the prompt shows what the delete would really do.
   planDataSetDelete: (await importOriginal()).planDataSetDelete,
 }));
 vi.mock('../../src/lib/exit-codes.js', () => ({ resolveExitCode: vi.fn(() => 1) }));
-// The guard itself is covered in org-facts/automation tests; here we assert the
-// WIRING — that `data load` calls it, and with the right subject.
 vi.mock('../../src/lib/org-facts.js', () => ({
   guardProduction: vi.fn().mockResolvedValue({ isProduction: false, acknowledged: false }),
   isProductionOrg: vi.fn().mockResolvedValue(false),
@@ -60,8 +54,6 @@ describe('data command', () => {
   it('exports a data set using the default org', async () => {
     const writeSpy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
     await createProgram().parseAsync(['node', 'sfdt', 'data', 'export', 'qa', '--json']);
-    // makeAction threads the parsed options through to every runner so the bulk
-    // verbs can read --wait/--async; the tree verbs simply ignore it.
     expect(exportDataSet).toHaveBeenCalledWith(expect.any(Object), 'qa', 'dev', expect.any(Object));
     writeSpy.mockRestore();
   });
@@ -143,10 +135,6 @@ describe('data command', () => {
 });
 
 describe('data delete is guarded against production', () => {
-  // Bulk delete removes every record the set's queries match — the most
-  // destructive operation in this CLI. Before this it was the one write that
-  // was EASIER to run against production than a permission grant: it had a
-  // confirmation but no production guard.
   beforeEach(() => {
     readQueries.mockResolvedValue(['SELECT Id FROM Account']);
     deleteDataSet.mockResolvedValue({ set: 'seed', org: 'dev', sobjects: [] });
@@ -163,8 +151,6 @@ describe('data delete is guarded against production', () => {
   });
 
   it('refuses BEFORE prompting, so a refused org is never asked about', async () => {
-    // Order matters: a guard that ran after the prompt would make the operator
-    // confirm a deletion the CLI was always going to refuse.
     process.stdin.isTTY = true;
     const refusal = new Error('"prod" looks like a production org — re-run with --production');
     guardProduction.mockRejectedValueOnce(refusal);
@@ -256,7 +242,6 @@ describe('data delete confirmation', () => {
 
   it('refuses to delete non-interactively without --yes', async () => {
     const writeSpy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
-    // --json forces non-interactive; without --yes the delete must be refused.
     await createProgram().parseAsync(['node', 'sfdt', 'data', 'delete', 'qa', '--json']);
     expect(deleteDataSet).not.toHaveBeenCalled();
     const out = writeSpy.mock.calls.map((c) => c[0]).join('');
@@ -313,10 +298,6 @@ describe('data delete confirmation', () => {
 });
 
 describe('data load is braked like the writes beside it', () => {
-  // `load` inserts or UPSERTS — an upsert overwrites existing records, which is
-  // not obviously safer than the operations that were already gated. `delete`
-  // has demanded a confirmation since it shipped; `load` shipped with neither a
-  // guard nor a confirmation. These assert the rule is now uniform.
   beforeEach(() => {
     bulkLoadDataSet.mockResolvedValue({
       set: 'seed', org: 'dev', kind: 'bulk',
@@ -335,8 +316,6 @@ describe('data load is braked like the writes beside it', () => {
   });
 
   it('REFUSES when non-interactive without --yes, and loads nothing', async () => {
-    // A prompt in CI is either a hang or a silent yes. Refusing is the only
-    // honest third option — the same rule `data delete` already follows.
     process.stdin.isTTY = false;
 
     await createProgram().parseAsync(['node', 'sfdt', 'data', 'load', 'seed']);

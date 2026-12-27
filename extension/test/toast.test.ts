@@ -24,7 +24,6 @@ describe('toast — showToast', () => {
     showToast('<img src=x onerror=alert(1)>');
     const toast = document.querySelector('.sfdt-toast')!;
     expect(toast.getAttribute('role')).toBe('status');
-    // textContent path means no <img> element is ever produced.
     expect(toast.querySelector('img')).toBeNull();
     expect(toast.textContent).toBe('<img src=x onerror=alert(1)>');
   });
@@ -43,7 +42,6 @@ describe('toast — showToast', () => {
     const otherDoc = document.implementation.createHTMLDocument('other');
     showToast('hi', { doc: otherDoc });
     expect(otherDoc.getElementById(CONTAINER_ID)).not.toBeNull();
-    // Default document untouched.
     expect(document.getElementById(CONTAINER_ID)).toBeNull();
   });
 });
@@ -68,7 +66,6 @@ describe('toast — dismissal', () => {
     expect(document.querySelectorAll('.sfdt-toast')).toHaveLength(1);
     dismiss();
     expect(document.querySelectorAll('.sfdt-toast')).toHaveLength(0);
-    // The pending auto-dismiss timer was cleared, so advancing time is a no-op.
     vi.advanceTimersByTime(5000);
     expect(document.querySelectorAll('.sfdt-toast')).toHaveLength(0);
   });

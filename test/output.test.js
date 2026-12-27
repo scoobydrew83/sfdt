@@ -60,7 +60,6 @@ describe('print', () => {
   it('print.header outputs formatted title', () => {
     const spy = vi.spyOn(console, 'log').mockImplementation(() => {});
     print.header('Test Header');
-    // header calls console.log 4 times (blank, line, title, line, blank)
     expect(spy).toHaveBeenCalledWith(expect.stringContaining('Test Header'));
     spy.mockRestore();
   });
@@ -68,7 +67,6 @@ describe('print', () => {
   it('print.header calls console.log multiple times (dashes + title)', () => {
     const spy = vi.spyOn(console, 'log').mockImplementation(() => {});
     print.header('My Title');
-    // blank before, dashes, title, dashes, blank after = 5 calls
     expect(spy.mock.calls.length).toBeGreaterThanOrEqual(4);
     spy.mockRestore();
   });
@@ -77,7 +75,6 @@ describe('print', () => {
     const spy = vi.spyOn(console, 'log').mockImplementation(() => {});
     const title = 'Exact';
     print.header(title);
-    // dash line length = title.length + 4
     const expectedDashes = '-'.repeat(title.length + 4);
     const allArgs = spy.mock.calls.map((c) => c[0]);
     expect(allArgs.some((arg) => typeof arg === 'string' && arg.includes(expectedDashes))).toBe(true);
@@ -111,7 +108,6 @@ describe('formatSplash', () => {
     const out = formatSplash({ version: '9.9.9' });
     expect(out).toContain('v9.9.9');
     expect(out).toContain('sfdt.dev');
-    // Compact banner contains the rounded box character set
     expect(out).toContain('┌');
     expect(out).toContain('└');
   });
@@ -121,7 +117,6 @@ describe('formatSplash', () => {
     const out = formatSplash({ version: '0.1.0', size: 'block' });
     expect(out).toContain('v0.1.0');
     expect(out).toContain('Salesforce DevOps Toolkit');
-    // Block banner uses full-width block characters
     expect(out).toContain('███');
   });
 
@@ -160,14 +155,12 @@ describe('createSpinner', () => {
 
   it('returns a spinner with the text provided', () => {
     const spinner = createSpinner('Deploying...');
-    // ora accepts an options object; the text is passed in and the spinner is configured
     expect(spinner).toBeDefined();
   });
 
   it('returns different spinner instances on each call', () => {
     const a = createSpinner('First');
     const b = createSpinner('Second');
-    // Both should be valid spinner objects (ora always creates new instances)
     expect(a).toBeDefined();
     expect(b).toBeDefined();
   });
@@ -250,7 +243,6 @@ describe('the JSON envelope on stdout and control characters', () => {
     }
     return writes.join('');
   }
-  // One of each kind: C0, DEL, C1, a separator, a bidirectional override and an isolate.
   const VALUE = 'a\u001b[2Jb\u0007c\u007fd\u009b2Je\u0085f\u2028g\u2029h\u202ei\u2066j\nk';
   const RAW = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/u;
 
@@ -260,7 +252,6 @@ describe('the JSON envelope on stdout and control characters', () => {
     expect(RAW.test(text)).toBe(false);
     expect(JSON.parse(text)).toEqual({ status: 0, result, warnings: [VALUE] });
     expect(text).toContain('\\u009b2Je\\u0085f\\u2028g\\u2029h\\u202ei\\u2066j\\nk');
-    // Text without them is written as before.
     const plain = { a: 'Ünïcödé 组织 🚀', b: [1, null, true] };
     expect(written(() => emitJson(plain))).toBe(`${JSON.stringify({ status: 0, result: plain, warnings: [] }, null, 2)}\n`);
   });

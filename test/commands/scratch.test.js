@@ -20,8 +20,6 @@ import { loadConfig } from '../../src/lib/config.js';
 import { createScratch, deleteScratch, listScratch, ensurePool, readPool } from '../../src/lib/scratch-pool.js';
 import { registerScratchCommand } from '../../src/commands/scratch.js';
 
-// Some tests toggle process.stdin.isTTY; always restore it (vitest's thread
-// pool shares process globals across files).
 const ORIGINAL_IS_TTY = process.stdin.isTTY;
 afterEach(() => {
   process.stdin.isTTY = ORIGINAL_IS_TTY;

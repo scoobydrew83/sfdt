@@ -1,9 +1,3 @@
-// Unit tests for the pure side-panel decision helpers (lib/sf-panel.ts) — the
-// chrome-free logic behind org-follow (behaviour A) and auto-enable (behaviour
-// B) in P2-3 PR-2. The chrome glue (background listeners, the panel's message
-// handler) is esbuild-bundled and delegates to these, so testing these covers
-// the make-or-break logic.
-
 import { describe, it, expect } from 'vitest';
 import {
   isAllowedSfHost,
@@ -44,10 +38,7 @@ describe('panelOrgForUrl / panelEnabledForUrl (auto-enable predicate, behaviour 
 
 describe('shouldRebindPanel (org-follow, behaviour A)', () => {
   it('does NOT rebind when switching to the SAME org (different hostname of it)', () => {
-    // Panel bound to the my.salesforce.com host; user tabs to the org's Lightning
-    // UI — same org, so no needless rebind.
     expect(shouldRebindPanel('acme.my.salesforce.com', ACME_LIGHTNING)).toBeNull();
-    // And the exact same host is trivially no rebind.
     expect(shouldRebindPanel('acme.lightning.force.com', ACME_LIGHTNING)).toBeNull();
   });
 
@@ -64,8 +55,7 @@ describe('shouldRebindPanel (org-follow, behaviour A)', () => {
   });
 
   it('follows across the my.salesforce.com / lightning.force.com identity boundary', () => {
-    // Bound to acme lightning; a globex my.salesforce.com API host tab → rebind.
-    expect(shouldRebindPanel('acme.lightning.force.com', ACME_MY)).toBeNull(); // same org
+    expect(shouldRebindPanel('acme.lightning.force.com', ACME_MY)).toBeNull();
     expect(shouldRebindPanel('globex.lightning.force.com', ACME_MY)).toBe('acme.my.salesforce.com');
   });
 });

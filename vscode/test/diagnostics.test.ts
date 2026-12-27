@@ -170,8 +170,6 @@ describe('qualityFromRun', () => {
   });
 
   it('returns null for a real violations run (chrome-only stdout) with no snapshot', () => {
-    // The caller must then CLEAR previously published diagnostics — see
-    // extension.ts runNative — never keep stale ones or fabricate a result.
     expect(qualityFromRun(run({ raw: REAL_CLI_VIOLATIONS_RUN_STDOUT }))).toBeNull();
   });
 

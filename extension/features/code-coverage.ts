@@ -16,18 +16,12 @@ import { button, toolbar } from '../lib/ui-controls.js';
 import { meterCard, meterGrid, type MeterTone } from '../ui/meter-card.js';
 import { emptyPanel, renderSfError } from '../ui/panels.js';
 
-// Per-class coverage shaping/banding now lives in @sfdt/flow-core so the Chrome
-// viewer, the GUI Coverage page, and `sfdt coverage` band identically. These
-// aliases keep the historical local names (and this module's test) working.
 export const shapeCoverage = shapeClassCoverage;
 export const coverageBand = classCoverageBand;
 export type RawCoverageRow = RawClassCoverageRow;
 export type CoverageRow = ClassCoverageRow;
 
-// Band → meter tone. Coverage INVERTS the usual reading: high is healthy here,
-// where a high API-limit figure is an incident. That is why meterCard() takes a
-// tone rather than deriving one — the shared usageTone() would paint 95%
-// coverage red.
+// GUARD(test: extension/test/setup-feature-guards.test.ts::code coverage paints high coverage as healthy): high coverage would be painted red
 const BAND_TONE: Record<'green' | 'amber' | 'red' | 'none', MeterTone> = {
   green: 'ok',
   amber: 'warn',
@@ -74,9 +68,6 @@ export function createCodeCoverageFeature(options: CodeCoverageOptions = {}): Fe
       const orgPct = orgWide.records[0]?.PercentCovered;
       status.textContent = `${rows.length} component${rows.length === 1 ? '' : 's'}`;
 
-      // Org-wide summary, as the same card as everything below it — the version
-      // this replaces was a bespoke banner with its own border, radius and type
-      // scale, so the headline number looked unrelated to the figures it summed.
       const orgFrac = typeof orgPct === 'number' ? orgPct / 100 : null;
       const summary = meterCard({
         doc,
@@ -90,9 +81,7 @@ export function createCodeCoverageFeature(options: CodeCoverageOptions = {}): Fe
       results.appendChild(summary);
 
       if (rows.length === 0) {
-        // Says WHY it is empty: ApexCodeCoverageAggregate only holds the last
-        // test run's results, so no rows means nobody has run tests — not that
-        // coverage is zero.
+        // GUARD(test: extension/test/code-coverage.test.ts::shows a friendly empty state when there is no coverage data): no test run would look like no coverage
         results.appendChild(
           emptyPanel('No coverage data yet.', {
             hint: 'Salesforce only reports coverage from the last test run. Run Apex tests in this org first.',
@@ -128,8 +117,6 @@ export function createCodeCoverageFeature(options: CodeCoverageOptions = {}): Fe
 
     const body = doc.createElement('div');
     body.className = 'sfdt-view-body';
-    // Toolbar (status + refresh) lives at the top of the body so it shows in both
-    // the modal and the workspace tab — presentView's header is title + × only.
     const bar = toolbar(doc);
     const status = doc.createElement('span');
     status.className = 'sfdt-muted';

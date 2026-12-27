@@ -29,7 +29,7 @@ function SubtaskIcon({ status }) {
 const MAX_MISSING_SHOWN = 5;
 
 function DependencyCheckSection() {
-  const [depState, setDepState] = useState('idle'); // idle | loading | done | error
+  const [depState, setDepState] = useState('idle');
   const [depResult, setDepResult] = useState(null);
   const [depError, setDepError] = useState(null);
 
@@ -39,7 +39,6 @@ function DependencyCheckSection() {
     async function run() {
       setDepState('loading');
       try {
-        // Resolve org from project info
         const projectInfo = await api.project();
         const org = projectInfo?.org;
         if (!org) {
@@ -50,7 +49,6 @@ function DependencyCheckSection() {
           return;
         }
 
-        // Resolve manifest: use the first available manifest
         const manifestsData = await api.listManifests();
         const manifests = manifestsData?.manifests ?? [];
         if (manifests.length === 0) {

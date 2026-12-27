@@ -206,28 +206,25 @@ export default function ChatDrawer({ isOpen, onClose, pageContext, messages, onM
   const abortRef = useRef(null);
   const textareaRef = useRef(null);
 
-  // Auto-scroll to bottom when messages change
   useEffect(() => {
     if (messagesEndRef.current) {
       messagesEndRef.current.scrollIntoView({ behavior: 'smooth' });
     }
   }, [messages]);
 
-  // Focus textarea when drawer opens
   useEffect(() => {
     if (isOpen && textareaRef.current) {
       setTimeout(() => textareaRef.current?.focus(), 50);
     }
   }, [isOpen]);
 
-  // Pre-seed input with initialMessage when drawer opens
   useEffect(() => {
     if (isOpen && initialMessage) {
       setInput(initialMessage);
     }
   }, [isOpen, initialMessage]);
 
-  // Abort in-flight stream when drawer closes or component unmounts
+  // GUARD(test: gui/src/components/ChatDrawer.test.jsx::closing the drawer stops the answer that is still streaming): the answer would go on streaming into a closed drawer
   useEffect(() => {
     if (!isOpen && abortRef.current) {
       abortRef.current();
@@ -248,7 +245,6 @@ export default function ChatDrawer({ isOpen, onClose, pageContext, messages, onM
     const text = input.trim();
     if (!text || isStreaming) return;
 
-    // Abort any in-flight stream before starting a new one
     if (abortRef.current) {
       abortRef.current();
       abortRef.current = null;
@@ -264,10 +260,8 @@ export default function ChatDrawer({ isOpen, onClose, pageContext, messages, onM
     setIsStreaming(true);
 
     const abort = streamChatMessage(
-      // Send conversation history (excluding the empty streaming placeholder)
       [...messages, userMsg],
       pageContext,
-      // onChunk — append text to the last message
       (chunk) => {
         onMessagesChange((prev) => {
           const updated = [...prev];
@@ -278,7 +272,6 @@ export default function ChatDrawer({ isOpen, onClose, pageContext, messages, onM
           return updated;
         });
       },
-      // onDone
       () => {
         onMessagesChange((prev) => {
           const updated = [...prev];
@@ -289,7 +282,6 @@ export default function ChatDrawer({ isOpen, onClose, pageContext, messages, onM
         setIsStreaming(false);
         abortRef.current = null;
       },
-      // onError
       (errMsg) => {
         onMessagesChange((prev) => {
           const updated = [...prev];
@@ -345,7 +337,6 @@ export default function ChatDrawer({ isOpen, onClose, pageContext, messages, onM
       )}
 
       <div style={styles.drawer(isOpen)} role="complementary" aria-label="AI Assistant">
-        {/* Header */}
         <div style={styles.header}>
           <span style={styles.headerTitle}>AI Assistant</span>
           {pageName && (
@@ -366,7 +357,6 @@ export default function ChatDrawer({ isOpen, onClose, pageContext, messages, onM
           </button>
         </div>
 
-        {/* Message list or empty state */}
         {!hasMessages ? (
           <div style={styles.emptyState}>
             <div style={styles.emptyInner}>
@@ -402,7 +392,6 @@ export default function ChatDrawer({ isOpen, onClose, pageContext, messages, onM
           </div>
         )}
 
-        {/* Input area */}
         <div style={styles.inputArea}>
           <div style={styles.inputRow}>
             <textarea

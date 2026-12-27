@@ -1,20 +1,3 @@
-// Quality Results (C-P5-1) — the Chrome surface for `sfdt quality`.
-//
-// Renders the latest Salesforce Code Analyzer run the CLI recorded, fetched
-// over the bridge's read-only `quality.results` kind (protocol 1.4). The kind
-// reads `logs/quality-latest.json` through the same `readQuality` parser the
-// dashboard's GET /api/quality uses, so this panel and the dashboard cannot
-// disagree about a run — and it works over the HTTP bridge AND the native
-// messaging host, both of which implement the kind.
-//
-// Read-only by construction. A Code Analyzer sweep is minutes of work; nothing
-// here starts one. With no recorded run the panel says how to record one
-// rather than showing an empty (and therefore falsely clean) result.
-//
-// The J-1 invariant lives in lib/quality-viewmodel.ts and is the reason that
-// file exists: a SKIPPED scan reports zero violations exactly like a clean one,
-// so it is rendered as SKIPPED with the reason, never as a pass.
-
 import { detectContext, CONTEXTS } from '../lib/context-detector.js';
 import type { Feature } from '../lib/feature-registry.js';
 import { getSalesforceApi, type SalesforceApiClient } from '../lib/salesforce-api.js';
@@ -121,8 +104,7 @@ export function createQualityResultsFeature(options: QualityResultsOptions = {})
         const result = await api.toolingQuery<{ Id?: string }>(soql);
         recordId = result.records?.[0]?.Id ?? null;
       } catch {
-        // Fall through to the list page — a failed lookup is not worth an
-        // error panel when a usable destination exists.
+        // GUARD(test: extension/test/setup-feature-guards.test.ts::opens the Setup list when the class lookup fails): the link would do nothing when the lookup fails
         recordId = null;
       }
     }
@@ -290,8 +272,7 @@ export function createQualityResultsFeature(options: QualityResultsOptions = {})
       const groups = filterGroups(model.groups, { severity, engine });
 
       if (model.groups.length === 0) {
-        // Nothing to filter. PASS says so; SKIPPED/UNAVAILABLE already carry a
-        // notice above and must not also claim a clean result here.
+        // GUARD(test: extension/test/quality-results.test.ts::says SKIPPED with the reason and never claims a clean result): a skipped scan would claim a clean result
         if (model.status === 'PASS') {
           const clean = doc.createElement('p');
           clean.classList.add('sfdt-muted');
@@ -339,8 +320,7 @@ export function createQualityResultsFeature(options: QualityResultsOptions = {})
         notice.style.display = 'none';
       }
 
-      // Rebuild the engine filter from the run's own attribution, preserving
-      // the current choice when it still exists.
+      // GUARD(test: extension/test/setup-feature-guards.test.ts::keeps the chosen engine when the results are refreshed): a refresh would reset the chosen engine
       const previous = engineSelect.value;
       while (engineSelect.firstChild) engineSelect.removeChild(engineSelect.firstChild);
       const all = doc.createElement('option');
@@ -370,11 +350,7 @@ export function createQualityResultsFeature(options: QualityResultsOptions = {})
       refreshBtn.disabled = true;
       try {
         const bridge = await bridgeFactory();
-        // The bridge's default (~8s), not LONG_RUNNING_TIMEOUT_MS. This kind
-        // reads one already-written file off disk — it never starts a scan, which
-        // is the whole reason the kind is snapshot-only. Borrowing the 60s
-        // deploy/retrieve/AI timeout meant a hung host left the panel on
-        // "Loading" for a minute before surfacing anything. (sfdt-private#21)
+        // GUARD(test: extension/test/setup-feature-guards.test.ts::waits no longer than the default bridge timeout for a file read): a stopped host would show Loading for a minute
         const response = await bridge.call({ kind: 'quality.results' });
         if (!response.ok) {
           statusPill.className = 'sfdt-pill sfdt-warning';

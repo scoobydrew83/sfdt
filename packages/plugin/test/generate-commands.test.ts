@@ -2,8 +2,6 @@ import { describe, it, expect, afterEach } from 'vitest';
 import { mkdtempSync, readFileSync, rmSync, existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-// Import the CLI from local source (the monorepo root @sfdt/cli is not
-// symlinked into node_modules); matches what the codegen script does.
 import { createCli } from '../../../src/cli.js';
 import {
   planCommands,
@@ -30,7 +28,6 @@ describe('planCommands', () => {
   });
 
   it('emits a container with a default subcommand (audit) so the bare topic runs', () => {
-    // `audit all` is the default subcommand, so `sf sfdt audit` must be runnable.
     expect(byChain(['audit'])).toBeDefined();
     expect(byChain(['audit', 'all'])).toBeDefined();
   });
@@ -45,8 +42,6 @@ describe('planCommands', () => {
     const paths = plan.map((p) => p.chain.join('/'));
     expect(new Set(classes).size).toBe(classes.length);
     expect(new Set(paths).size).toBe(paths.length);
-    // Sanity floor: the CLI has 30+ commands; a regression that silently drops
-    // most commands (e.g. a changed commander private field) trips this.
     expect(plan.length).toBeGreaterThanOrEqual(30);
   });
 
@@ -62,7 +57,6 @@ describe('generateCommands (disk I/O)', () => {
     if (outDir) rmSync(outDir, { recursive: true, force: true });
   });
 
-  // Minimal Commander-shaped fakes — just the fields planCommands/flagHelp read.
   const leaf = (name: string, opts: Array<{ flags: string; description?: string }> = []) => ({
     name: () => name,
     commands: [] as unknown[],
@@ -76,9 +70,8 @@ describe('generateCommands (disk I/O)', () => {
     const create = leaf('create', [{ flags: '-f, --flag', description: 'a flag' }]);
     const program = {
       commands: [
-        // A topic with no own action/default + one subcommand → only the leaf emits.
         { name: () => 'demo', commands: [create], options: [], description: () => 'Demo topic' },
-        { name: () => 'help', commands: [], options: [], description: () => 'help' }, // skipped
+        { name: () => 'help', commands: [], options: [], description: () => 'help' },
       ],
     };
 
@@ -92,7 +85,6 @@ describe('generateCommands (disk I/O)', () => {
     const src = readFileSync(file, 'utf8');
     expect(src).toContain('export default class SfdtDemoCreate extends Command');
     expect(src).toContain('forward(["demo","create"].concat(this.argv))');
-    // flagHelp rendered the subcommand's flags into the description.
     expect(src).toContain('a flag');
   });
 
@@ -102,7 +94,6 @@ describe('generateCommands (disk I/O)', () => {
     generateCommands(outDir, program);
     expect(existsSync(path.join(outDir, 'alpha.ts'))).toBe(true);
 
-    // Second run with a different command must not leave the stale file behind.
     generateCommands(outDir, { commands: [leaf('beta')] });
     expect(existsSync(path.join(outDir, 'alpha.ts'))).toBe(false);
     expect(existsSync(path.join(outDir, 'beta.ts'))).toBe(true);

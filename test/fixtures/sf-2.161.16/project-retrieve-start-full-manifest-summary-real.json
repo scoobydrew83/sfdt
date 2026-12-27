@@ -1,0 +1,50 @@
+{
+  "status": 0,
+  "result": {
+    "done": true,
+    "status": "Succeeded",
+    "success": true,
+    "messages": [
+      {
+        "fileName": "unpackaged/package.xml",
+        "problem": "Not a registered filter type: ConversationEntryCopy (see FilterType.java)"
+      },
+      {
+        "fileName": "unpackaged/package.xml",
+        "problem": "Not a registered filter type: ConvEntryRelatedRecordCopy (see FilterType.java)"
+      },
+      {
+        "fileName": "unpackaged/package.xml",
+        "problem": "Metadata API received improper input. Please ensure file name and capitalization is correct. Load of metadata from db failed for metadata of type:ConnectedApp and file name:CPQIntegrationUserApp."
+      }
+    ],
+    "failed": [
+      {
+        "fullName": "",
+        "type": "",
+        "problemType": "Error",
+        "state": "Failed",
+        "error": "Not a registered filter type: ConversationEntryCopy (see FilterType.java)"
+      },
+      {
+        "fullName": "",
+        "type": "",
+        "problemType": "Error",
+        "state": "Failed",
+        "error": "Not a registered filter type: ConvEntryRelatedRecordCopy (see FilterType.java)"
+      },
+      {
+        "fullName": "",
+        "type": "",
+        "problemType": "Error",
+        "state": "Failed",
+        "error": "Metadata API received improper input. Please ensure file name and capitalization is correct. Load of metadata from db failed for metadata of type:ConnectedApp and file name:CPQIntegrationUserApp."
+      }
+    ],
+    "nfiles": 4062
+  },
+  "warnings": [
+    "Unable to find type GenOpAgentConfig in registry",
+    "Unable to find type GenOpAgentConfig in registry"
+  ]
+}

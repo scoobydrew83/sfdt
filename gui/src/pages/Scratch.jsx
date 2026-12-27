@@ -23,8 +23,7 @@ export default function ScratchPage() {
   const { run, start, running } = useCliRun(() => load());
   const { pending, request, confirm, cancel } = useConfirm();
 
-  // In-app create form instead of window.prompt(): native dialogs are blocked
-  // inside the VS Code dashboard's sandboxed iframe (see useConfirm in Docs.jsx).
+  // GUARD(test: gui/src/pages/Scratch.test.jsx::asks for the alias in the page, since the VS Code iframe blocks native dialogs): the VS Code iframe blocks window.prompt()
   const [createOpen, setCreateOpen] = useState(false);
   const [alias, setAlias]           = useState('');
 

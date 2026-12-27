@@ -72,7 +72,6 @@ describe('explain command', () => {
 
     await createProgram().parseAsync(['node', 'sfdt', 'explain', 'logs/deploy.log']);
 
-    // Should call AI with the log content
     expect(runAiPrompt).toHaveBeenCalledWith(
       expect.stringContaining('DEPLOYMENT LOG'),
       expect.objectContaining({ interactive: true }),
@@ -113,13 +112,11 @@ describe('explain command', () => {
   });
 
   it('finds latest log when no file arg is given', async () => {
-    // First pathExists: log directory exists
-    // Second pathExists in resolveLogContent for logDir
     fs.pathExists.mockResolvedValue(true);
     glob.mockResolvedValue(['/project/logs/deploy-old.log', '/project/logs/deploy-new.log']);
     fs.stat
-      .mockResolvedValueOnce({ mtimeMs: 1000 }) // deploy-old.log
-      .mockResolvedValueOnce({ mtimeMs: 2000 }); // deploy-new.log
+      .mockResolvedValueOnce({ mtimeMs: 1000 })
+      .mockResolvedValueOnce({ mtimeMs: 2000 });
     fs.readFile.mockResolvedValue('Latest log content');
     isAiAvailable.mockResolvedValue(true);
     runAiPrompt.mockResolvedValue({ stdout: 'result', exitCode: 0 });
@@ -150,7 +147,6 @@ describe('explain command', () => {
   });
 
   it('U063: a --json deploy result is read structurally and the AI gets its failures, not the raw JSON', async () => {
-    // `sf project deploy start --json` result captured with Salesforce CLI 2.161.16 (see test/lib/explain-structured.test.js).
     const json = realFs.readFileSync(new URL('../fixtures/sf-2.161.16/deploy-start-failed.json', import.meta.url), 'utf8');
     fs.pathExists.mockResolvedValue(true);
     fs.readFile.mockResolvedValue(json);
@@ -194,5 +190,18 @@ describe('explain command', () => {
     expect(print.warning).toHaveBeenCalledWith(expect.stringContaining('No deploy log'));
     expect(print.info).toHaveBeenCalledWith(expect.stringContaining('sf project deploy report --use-most-recent --json'));
     expect(process.exitCode).toBe(1);
+  });
+});
+
+describe('explain guards', () => {
+  it('keeps the tail of a log over the size cap', async () => {
+    fs.pathExists.mockResolvedValue(true);
+    fs.readFile.mockResolvedValue(`HEAD_MARKER${'x'.repeat(512 * 1024)}TAIL_MARKER`);
+    isAiAvailable.mockResolvedValue(true);
+    runAiPrompt.mockResolvedValue({ stdout: '', exitCode: 0 });
+    await createProgram().parseAsync(['node', 'sfdt', 'explain', 'logs/deploy.log']);
+    const prompt = runAiPrompt.mock.calls[0][0];
+    expect(prompt).toContain('TAIL_MARKER');
+    expect(prompt).not.toContain('HEAD_MARKER');
   });
 });

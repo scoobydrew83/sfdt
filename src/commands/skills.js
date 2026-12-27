@@ -16,7 +16,7 @@ import {
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-// skills/ lives at package root, which is 2 levels up from src/commands/
+// GUARD(test: test/commands/skills.test.js::finds the bundled skills when the CWD is outside the package): CWD-based skills path breaks installed packages
 const SKILLS_DIR = path.resolve(__dirname, '..', '..', 'skills');
 
 /** One frontmatter value without its quotes; a double-quoted one also has its escapes (\") decoded. */
@@ -25,7 +25,7 @@ function parseScalar(text) {
     try {
       return JSON.parse(text);
     } catch {
-      // A YAML escape JSON does not have: only take the quotes off.
+      // GUARD(test: test/commands/skills.test.js::exports a description holding a YAML escape that JSON does not have): YAML escapes that JSON lacks must not crash export
     }
   }
   return text.replace(/^['"]|['"]$/g, '');
@@ -44,7 +44,6 @@ function parseFrontmatter(content) {
   for (const line of lines) {
     if (!line.trim()) continue;
 
-    // Check for array item like "  - value"
     if (line.trim().startsWith('-') && currentKey) {
       if (!Array.isArray(frontmatter[currentKey])) {
         frontmatter[currentKey] = [];
@@ -54,7 +53,6 @@ function parseFrontmatter(content) {
       continue;
     }
 
-    // Check for key-value pair like "key: value" or "key:"
     const colonIndex = line.indexOf(':');
     if (colonIndex !== -1) {
       const key = line.slice(0, colonIndex).trim();
@@ -63,7 +61,7 @@ function parseFrontmatter(content) {
       if (val) {
         frontmatter[key] = val;
       } else {
-        frontmatter[key] = []; // assume list is starting
+        frontmatter[key] = [];
       }
     }
   }
@@ -79,13 +77,11 @@ function parseFrontmatter(content) {
 async function exportPack(parsedSkills, outOption) {
   const outDir = path.resolve(process.cwd(), outOption || 'sfdt-skills-pack');
 
-  // Enumerate every file under the package skills/ dir once, then group by folder.
   const allFiles = (await glob('**/*', { cwd: SKILLS_DIR, nodir: true }))
     .map((f) => f.split(path.sep).join('/'))
     .filter((f) => !isEvalFile(f));
 
-  // Start from a clean skills/ tree so a renamed or removed skill doesn't leave a
-  // stale folder behind on re-export — keeps the pack reproducible from the source.
+  // GUARD(test: test/commands/skills.test.js::writes a manifest.json and copies each skill folder): renamed skills would leave stale folders in the pack
   await fs.emptyDir(path.join(outDir, 'skills'));
 
   const manifestSkills = [];
@@ -95,7 +91,6 @@ async function exportPack(parsedSkills, outOption) {
     const files = allFiles
       .filter((f) => f.startsWith(prefix))
       .map((f) => f.slice(prefix.length))
-      // SKILL.md first, remaining files alphabetically — matches sf-skills ordering.
       .sort((a, b) => (a === 'SKILL.md' ? -1 : b === 'SKILL.md' ? 1 : a.localeCompare(b)));
 
     await fs.copy(path.join(SKILLS_DIR, folderRel), path.join(outDir, 'skills', folderRel), {
@@ -120,11 +115,7 @@ async function exportPack(parsedSkills, outOption) {
   const manifestPath = path.join(outDir, 'manifest.json');
   await fs.writeJson(manifestPath, manifest, { spaces: 2 });
 
-  // The mirror repo (scoobydrew83/sfdt-skills) carries a hand-written README whose
-  // footer records which CLI version it was synced from. Own that one line here,
-  // derived from package.json, so *every* sync path — CI and the documented manual
-  // `sfdt skills export --target pack` command — bumps it in lockstep and it can
-  // never drift out of step with the shipped version (harness H-014).
+  // GUARD(test: test/commands/skills.test.js::bumps the mirror README "Synced from" footer from package.json): mirror README version would drift
   const readmePath = path.join(outDir, 'README.md');
   let readmeSynced = false;
   if (await fs.pathExists(readmePath)) {
@@ -178,7 +169,7 @@ export function registerSkillsCommand(program) {
           );
         }
         if (deprecation) {
-          // One line on stderr so it never mixes with the JSON envelope on stdout.
+          // GUARD(test: test/commands/skills.test.js::still works as a deprecated alias of agents): deprecation note on stdout corrupts --json
           process.stderr.write(`${deprecation}\n`);
           warnings.push(deprecation);
         }
@@ -187,10 +178,7 @@ export function registerSkillsCommand(program) {
           throw new Error(`Skills directory not found at: ${SKILLS_DIR}`);
         }
 
-        // glob() gives no ordering guarantee, so sort — every target downstream
-        // renders in this order (pack manifest, rules markdown, .claude/skills).
-        // Unsorted, each export reshuffles skills and shows up as a spurious diff
-        // in the generated pack repo.
+        // GUARD(test: test/commands/skills.test.js::orders manifest skills deterministically regardless of glob order): unsorted glob makes spurious pack diffs
         const skillFiles = (await glob('**/SKILL.md', { cwd: SKILLS_DIR, absolute: true })).sort(
           (a, b) => a.localeCompare(b),
         );
@@ -210,8 +198,6 @@ export function registerSkillsCommand(program) {
           });
         }
 
-        // `pack` target emits an `npx skills add`-compatible pack (manifest.json +
-        // skill folders), mirroring forcedotcom/sf-skills, rather than IDE rules files.
         if (target === 'pack') {
           const result = await exportPack(parsedSkills, options.out);
           if (jsonMode) {

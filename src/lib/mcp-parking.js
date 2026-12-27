@@ -3,8 +3,8 @@ import { redactSensitiveData } from './audit-logger.js';
 import path from 'path';
 import crypto from 'crypto';
 
-const DEFAULT_THRESHOLD_BYTES = 50 * 1024; // 50 KB
-const DEFAULT_TTL_SECONDS = 24 * 60 * 60; // 24 hours
+const DEFAULT_THRESHOLD_BYTES = 50 * 1024;
+const DEFAULT_TTL_SECONDS = 24 * 60 * 60;
 
 /**
  * Checks if a payload should be parked, and if so, writes it to the local cache.
@@ -15,7 +15,7 @@ const DEFAULT_TTL_SECONDS = 24 * 60 * 60; // 24 hours
  * @returns {Promise<any>}
  */
 export async function parkIfNeeded(payload, config) {
-  // JSON.stringify(undefined) returns undefined, which would throw in Buffer.byteLength below.
+  // GUARD(test: test/lib/mcp-parking.test.js::returns undefined without throwing when payload is undefined): JSON.stringify(undefined) is undefined and would crash the size check
   if (payload === undefined) return undefined;
   const mcpConfig = config.mcp ?? {};
   const parkingConfig = mcpConfig.parking ?? {};
@@ -36,7 +36,6 @@ export async function parkIfNeeded(payload, config) {
     byteSize = Buffer.byteLength(jsonString, 'utf8');
   }
 
-  // If size is below threshold, return original payload
   if (byteSize <= threshold) {
     return payload;
   }
@@ -46,43 +45,14 @@ export async function parkIfNeeded(payload, config) {
   await fs.ensureDir(cacheDir);
 
   const filePath = path.join(cacheDir, `${uuid}.json`);
-  // 0600, and redacted first. Parked payloads are whole tool results — Apex
-  // debug logs (where session ids reliably appear) and SOQL rows (PII) — and
-  // the same material is redacted when it goes to a webhook. `.sfdt/cache/` is
-  // also absent from the gitignore guidance in init.js, which lists only
-  // *.local.json and prompts.json, so a habitual `git add .sfdt` publishes it.
-  // apex-runner.js already writes its artifacts { mode: 0o600 }. (sfdt-private#21)
-  //
-  // Redact the OBJECT, then serialize — never the serialized string. Two reasons,
-  // both verified rather than assumed:
-  //
-  //  1. `PRIVATE_KEY_BLOCK_RE` is `BEGIN…[\s\S]*?…END`, and `[\s\S]*?` does not
-  //     stop at JSON structure. Two attacker-written field values acting as
-  //     bookends deleted every record between them — 8 rows became 3 — and the
-  //     result stayed *valid JSON*, so the loss was silent and `getParkedResult`
-  //     handed the truncated set to the model as complete. That is an evasion
-  //     primitive against the very scanning these tools perform.
-  //  2. `redactSensitiveData` only applies the SENSITIVE_KEYS backstop
-  //     (`password`, `accessToken`, `sessionId`, `sid`, …) on its *object*
-  //     branch. Passing a string skipped it entirely, which is the backstop
-  //     org-session.js explicitly relies on.
-  //
-  // notifier.js redacts the object for the same reason. (sfdt-private#23)
-  // Redact ONCE. This function only runs on payloads past the parking threshold (50 KB by
-  // default), so walking a large object twice — once for the file, once for the preview — is
-  // exactly the case it exists to handle.
+  // GUARD(test: test/lib/mcp-parking.test.js::redacts a whole value below a sensitive key, which redacting the text would miss): redacting the text drops records and misses sensitive keys
   const safePayload = typeof payload === 'string'
     ? redactSensitiveData(jsonString)
     : redactSensitiveData(payload);
   const redacted = typeof payload === 'string' ? safePayload : JSON.stringify(safePayload, null, 2);
   await fs.writeFile(filePath, redacted, { encoding: 'utf8', mode: 0o600 });
 
-  // Generate a preview — from the REDACTED payload, never the raw one. The file above is
-  // written redacted and 0600, but the preview is the copy that actually leaves the machine:
-  // mcp-server.js serializes it straight into the tool envelope handed to the model client.
-  // Redacting the on-disk artifact while shipping the original in the response inverted the
-  // whole point of parking these results — and the payloads are exactly the sensitive ones
-  // named above (Apex debug logs carrying session ids, SOQL rows carrying PII).
+  // GUARD(test: test/lib/mcp-parking.test.js::builds the preview from the redacted payload): the preview goes to the model client and must be redacted too
   let preview = '';
   let rowCount = undefined;
 
@@ -104,8 +74,7 @@ export async function parkIfNeeded(payload, config) {
     preview = preview.slice(0, 1000) + '\n... (truncated preview)';
   }
 
-  // SEP-2549 cache metadata shape (ttlMs/cacheScope) so the envelope matches
-  // the MCP 2026-07-28 RC fields rather than a parallel expiresAt timestamp.
+  // GUARD(test: test/lib/mcp-parking.test.js::parks payload, writes to file, and returns envelope if above threshold): MCP clients read ttlMs and cacheScope
   const ttl = parkingConfig.ttlSeconds ?? DEFAULT_TTL_SECONDS;
 
   return {
@@ -177,7 +146,6 @@ export async function cleanupParkedResults(config) {
         cleanedCount++;
       }
     } catch {
-      // ignore errors
     }
   }
 

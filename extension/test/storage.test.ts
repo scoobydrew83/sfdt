@@ -57,15 +57,11 @@ describe('lib/storage — invalidated-context guard', () => {
   });
 
   it('reports true for a write that actually lands', async () => {
-    // The false above has to mean something — a guard that always reported
-    // failure would pass the previous case for the wrong reason.
     await expect(storageSet('sfdt.anything', { a: 1 })).resolves.toBe(true);
     await expect(storageRemove('sfdt.anything')).resolves.toBe(true);
   });
 
   it('reports false when the write fails asynchronously via lastError', async () => {
-    // Quota exceeded: the callback still fires, so only lastError distinguishes
-    // this from success. A try/catch alone would call it a successful save.
     AREA.set = (_items: unknown, cb: () => void) => {
       (chrome.runtime as unknown as Record<string, unknown>).lastError = {
         message: 'QUOTA_BYTES quota exceeded',
@@ -88,8 +84,6 @@ describe('lib/storage — invalidated-context guard', () => {
   });
 
   it('survives unsubscribing after the context dies mid-session', () => {
-    // The real ordering: the page registers while healthy, then teardown runs
-    // during the same window that killed the context.
     const unsubscribe = onStorageChange('sfdt.settings', () => {});
     invalidateContext();
     expect(() => unsubscribe()).not.toThrow();
@@ -121,9 +115,6 @@ describe('storage consumers degrade to defaults on an invalidated context', () =
     _clearSettingsCacheForTests();
   });
 
-  // Each of these runs on a Salesforce page, so each is reachable from an
-  // orphaned content script after a Web Store auto-update.
-
   it('loadSettings returns schema defaults', async () => {
     const settings = await loadSettings();
     expect(settings.theme).toBe('auto');
@@ -131,8 +122,6 @@ describe('storage consumers degrade to defaults on an invalidated context', () =
   });
 
   it('readKillSwitchCache reports nothing disabled', async () => {
-    // Failing open matters here: failing CLOSED would silently disable every
-    // feature in the tab rather than just stopping the cache read.
     await expect(readKillSwitchCache()).resolves.toEqual([]);
     await expect(writeKillSwitchCache(['soql-runner'])).resolves.toBeUndefined();
   });

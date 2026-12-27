@@ -85,13 +85,11 @@ describe('soap-explore — UI', () => {
     expect(wsdlSelect.value).toBe('Partner');
 
     const textarea = document.querySelector('textarea') as HTMLTextAreaElement;
-    expect(textarea.value).toBe('{}'); // default for getUserInfo template
+    expect(textarea.value).toBe('{}');
 
-    // Switch WSDL to Metadata
     wsdlSelect.value = 'Metadata';
     wsdlSelect.dispatchEvent(new Event('change'));
 
-    // Should load describeMetadata template
     expect(textarea.value).toContain('apiVersion');
   });
 
@@ -155,8 +153,6 @@ describe('soap-explore — UI', () => {
 
     await new Promise((r) => setTimeout(r, 0));
     expect(api.apiSoap).not.toHaveBeenCalled();
-    // The parser's own words, then ours, as separate nodes — see the matching
-    // case in rest-explore.test.ts for why the concatenated string went.
     const panel = document.querySelector('.sfdt-console.sfdt-error');
     expect(panel?.getAttribute('role')).toBe('alert');
     expect(panel?.querySelector('.sfdt-sf-error-text')?.textContent).toContain('JSON at position');
@@ -171,7 +167,6 @@ describe('soap-explore — UI', () => {
     const feature = createSoapExploreFeature({ api });
     await feature.onActivate?.();
 
-    // Switch operation dropdown to Custom and leave the input blank.
     const opSelect = document.querySelectorAll('select')[1] as HTMLSelectElement;
     opSelect.value = 'custom';
     opSelect.dispatchEvent(new Event('change'));
@@ -224,7 +219,7 @@ describe('soap-explore — UI', () => {
     ) as HTMLButtonElement;
     sendBtn.click();
     await new Promise((r) => setTimeout(r, 0));
-    sendBtn.click(); // should be a no-op: isWorking guard
+    sendBtn.click();
     await new Promise((r) => setTimeout(r, 0));
 
     expect(apiSoap).toHaveBeenCalledTimes(1);
@@ -261,7 +256,7 @@ describe('soap-explore — UI', () => {
     expect(overlay).not.toBeNull();
 
     const closeBtn = document.querySelector('button[aria-label="Close"]') as HTMLButtonElement;
-    closeBtn.click(); // hits close() with docClickHandler set
+    closeBtn.click();
     expect(document.querySelector('.sfdt-view-overlay')).toBeNull();
   });
 
@@ -353,7 +348,6 @@ describe('soap-explore — history menu', () => {
     historyButton().click();
     await flush();
 
-    // The dropdown is ui/menu.ts now: rows are real buttons in a role="menu".
     const item = Array.from(
       document.querySelectorAll<HTMLButtonElement>('.sfdt-menu-surface button'),
     ).find((b) => b.textContent?.includes('Tooling'))!;

@@ -1,22 +1,8 @@
 import { useState, useEffect } from 'react';
 import { api } from '../api.js';
 import EmptyState from '../components/EmptyState.jsx';
+import NotDeletedList from '../components/NotDeletedList.jsx';
 import { IconX, IconCopy, IconDownload, IconFileText, IconPackage, IconPlus } from '../Icons.jsx';
-
-const METADATA_TYPES = [
-  'ApexClass', 'ApexTrigger', 'ApexComponent', 'ApexPage',
-  'AuraDefinitionBundle', 'LightningComponentBundle',
-  'CustomObject', 'CustomField', 'CustomMetadata', 'CustomLabel', 'CustomLabels',
-  'CustomPermission', 'CustomSite', 'CustomTab',
-  'Flow', 'FlowDefinition',
-  'Layout', 'FlexiPage', 'CompactLayout',
-  'PermissionSet', 'PermissionSetGroup', 'Profile',
-  'StaticResource', 'ContentAsset',
-  'EmailTemplate', 'Report', 'Dashboard',
-  'ValidationRule', 'WorkflowRule', 'WorkflowAlert', 'WorkflowFieldUpdate',
-  'AssignmentRule', 'EscalationRule', 'AutoResponseRule',
-  'SharingRule', 'Territory2', 'Queue',
-];
 
 function fmtSize(bytes) {
   if (bytes < 1024) return `${bytes} B`;
@@ -27,18 +13,33 @@ function fmtDate(iso) {
   try { return new Date(iso).toLocaleString(); } catch { return iso; }
 }
 
-function AddComponentForm({ existingComponents, onAddBatch }) {
-  const [type, setType]         = useState('ApexClass');
+export function AddComponentForm({ existingComponents, onAddBatch }) {
+  const [allTypes, setAllTypes] = useState([]);
+  const [typesError, setTypesError] = useState(null);
+  const [type, setType]         = useState('');
   const [typeSearch, setTypeSearch] = useState('');
-  const [members, setMembers]   = useState([]);   // discovered from source
+  const [members, setMembers]   = useState([]);
   const [filter, setFilter]     = useState('');
   const [selected, setSelected] = useState(new Set());
   const [loading, setLoading]   = useState(false);
   const [busy, setBusy]         = useState(false);
 
+  useEffect(() => {
+    let cancelled = false;
+    api.manifestTypes()
+      .then(({ types = [], registryTypes = [] }) => {
+        if (cancelled) return;
+        const list = types.length ? types : registryTypes;
+        setAllTypes(list);
+        setType(list.includes('ApexClass') ? 'ApexClass' : (list[0] ?? ''));
+      })
+      .catch((err) => { if (!cancelled) setTypesError(err.message ?? 'Could not list metadata types'); });
+    return () => { cancelled = true; };
+  }, []);
+
   const filteredTypes = typeSearch
-    ? METADATA_TYPES.filter((t) => t.toLowerCase().includes(typeSearch.toLowerCase()))
-    : METADATA_TYPES;
+    ? allTypes.filter((t) => t.toLowerCase().includes(typeSearch.toLowerCase()))
+    : allTypes;
 
   const existingForType = existingComponents
     .filter((c) => c.type === type)
@@ -49,6 +50,7 @@ function AddComponentForm({ existingComponents, onAddBatch }) {
     setMembers([]);
     setSelected(new Set());
     setFilter('');
+    if (!type) return undefined;
     setLoading(true);
     api.discoverComponents(type, existingForType)
       .then(({ members: m = [] }) => { if (!cancelled) setMembers(m); })
@@ -77,11 +79,8 @@ function AddComponentForm({ existingComponents, onAddBatch }) {
   const handleAdd = async () => {
     if (!selected.size) return;
     setBusy(true);
-    // One batch round trip (POST /api/manifest/save) instead of one request
-    // per component.
     await onAddBatch(type, [...selected]);
     setSelected(new Set());
-    // Refresh discovered list
     const { members: fresh = [] } = await api.discoverComponents(type, existingForType).catch(() => ({ members: [] }));
     setMembers(fresh);
     setBusy(false);
@@ -99,7 +98,7 @@ function AddComponentForm({ existingComponents, onAddBatch }) {
           onChange={(e) => {
             const val = e.target.value;
             setTypeSearch(val);
-            const matches = METADATA_TYPES.filter(t => t.toLowerCase().includes(val.toLowerCase()));
+            const matches = allTypes.filter(t => t.toLowerCase().includes(val.toLowerCase()));
             if (matches.length > 0 && !matches.includes(type)) {
               setType(matches[0]);
             }
@@ -124,9 +123,15 @@ function AddComponentForm({ existingComponents, onAddBatch }) {
         />
       </div>
 
+      {typesError && (
+        <div role="alert" style={{ color: 'var(--status-conflict-fg)', fontSize: 'var(--fs-xs)', padding: '6px 0' }}>
+          Could not load metadata types: {typesError}
+        </div>
+      )}
+
       {loading && <div style={{ color: 'var(--fg-muted)', fontSize: 'var(--fs-xs)', padding: '6px 0' }}>Discovering…</div>}
 
-      {!loading && members.length === 0 && (
+      {!loading && type && members.length === 0 && (
         <div style={{ color: 'var(--fg-subtle)', fontSize: 'var(--fs-xs)', padding: '6px 0' }}>
           No {type} components found in source path (or all already in manifest).
         </div>
@@ -159,7 +164,7 @@ function AddComponentForm({ existingComponents, onAddBatch }) {
 }
 
 function ManifestViewer({ manifest, preloadedXml, onClose }) {
-  const [data, setData] = useState(null); // { xml, components: [] }
+  const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
 
   const load = async () => {
@@ -224,7 +229,6 @@ function ManifestViewer({ manifest, preloadedXml, onClose }) {
             <div style={{ gridColumn: 'span 2', padding: 40, textAlign: 'center' }}><div className="spinner" /></div>
           ) : (
             <>
-              {/* Left Column: Component List */}
               <div style={{ display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
                 <div className="section-label" style={{ marginBottom: 10 }}>Components ({data?.components?.length ?? 0})</div>
                 <div className="table-wrap" style={{ flex: 1, overflowY: 'auto' }}>
@@ -253,7 +257,6 @@ function ManifestViewer({ manifest, preloadedXml, onClose }) {
                 )}
               </div>
 
-              {/* Right Column: XML Preview */}
               <div style={{ display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
                 <div className="section-label" style={{ marginBottom: 10 }}>XML Preview</div>
                 <pre style={{
@@ -294,7 +297,7 @@ function computeFilename(name, pkg, packages) {
   return `manifest/release/rl-${name}${suffix}-package.xml`;
 }
 
-function BuilderSection({ aiInfo, onBuilt }) {
+export function BuilderSection({ aiInfo, onBuilt }) {
   const [base, setBase] = useState('main');
   const [head, setHead] = useState('HEAD');
   const [packages, setPackages] = useState([]);
@@ -424,6 +427,7 @@ function BuilderSection({ aiInfo, onBuilt }) {
             </button>
           </div>
         )}
+        <NotDeletedList notDeleted={result?.notDeleted} />
       </div>
       {viewerOpen && result && (
         <ManifestViewer

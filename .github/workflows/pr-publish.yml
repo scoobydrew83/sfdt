@@ -145,8 +145,7 @@ jobs:
         run: |
           TAG="pr-${PR_NUMBER}"
           TAGS=$(npm view @sfdt/cli dist-tags --json 2>/dev/null || echo '{}')
-          # node reads these via process.env — they must be exported, or
-          # JSON.parse(undefined) throws and the job fails on every PR close.
+          # GUARD(test: test/workflow-guards.test.js::exports the names that a Node.js script reads): the script would read undefined and fail on every closed pull request
           export TAG TAGS
           EXISTS=$(node -e "
             const t = JSON.parse(process.env.TAGS);

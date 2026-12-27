@@ -75,8 +75,6 @@ describe('normalizeProfile', () => {
       dateCompleted: '2023-09-12',
       dateExpiredRaw: null,
       dateExpired: null,
-      // Verbatim: this client reports Trailhead's own label and leaves the
-      // maintenance policy to callers (WEB-3).
       statusTitle: 'Maintenance Due',
       expired: false,
     });

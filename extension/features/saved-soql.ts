@@ -87,8 +87,6 @@ export function createSavedSoqlFeature(options: SavedSoqlOptions = {}): Feature 
       const row = doc.createElement('div');
       row.style.cssText =
         'display: flex; gap: 8px; align-items: center; padding: 6px 8px; border: 1px solid var(--sfdt-color-surface-shade-3); border-radius: 4px;';
-      // Query language first — it decides how the entry runs; the API mode
-      // (REST/Tooling) only applies to SOQL.
       const langBadge = doc.createElement('span');
       langBadge.textContent = lang === 'sosl' ? 'SOSL' : 'SOQL';
       langBadge.style.cssText =
@@ -108,7 +106,6 @@ export function createSavedSoqlFeature(options: SavedSoqlOptions = {}): Feature 
       row.appendChild(text);
       row.appendChild(loadBtn);
       if (onDelete) {
-        // Was a bare '🗑' with no accessible name.
         const delBtn = button({ iconName: 'trash', ariaLabel: `Delete bookmark ${q}`, variant: 'danger', small: true, doc });
         delBtn.addEventListener('click', onDelete);
         row.appendChild(delBtn);
@@ -116,7 +113,6 @@ export function createSavedSoqlFeature(options: SavedSoqlOptions = {}): Feature 
       return row;
     }
 
-    // --- Saved (bookmarked) queries ---
     const savedSection = doc.createElement('div');
     savedSection.classList.add('sfdt-stack', 'sfdt-snug');
     savedSection.appendChild(sectionTitle('Bookmarks'));
@@ -150,7 +146,6 @@ export function createSavedSoqlFeature(options: SavedSoqlOptions = {}): Feature 
     }
     await renderSaved();
 
-    // --- Built-in templates (read-only, no delete affordance) ---
     const tplSection = doc.createElement('div');
     tplSection.classList.add('sfdt-stack', 'sfdt-snug');
     tplSection.appendChild(sectionTitle('Templates'));
@@ -166,9 +161,6 @@ export function createSavedSoqlFeature(options: SavedSoqlOptions = {}): Feature 
     bodyEl.appendChild(tplSection);
 
     for (const tpl of SOQL_TEMPLATES) {
-      // Visually distinct from user bookmarks: brand-accent left border + a
-      // "Built-in" tag. No delete button is rendered (queryRow omits onDelete),
-      // so built-ins cannot be deleted (AC3).
       const wrap = doc.createElement('div');
       wrap.setAttribute('role', 'listitem');
       wrap.style.cssText =
@@ -193,7 +185,6 @@ export function createSavedSoqlFeature(options: SavedSoqlOptions = {}): Feature 
       tplList.appendChild(wrap);
     }
 
-    // --- Recent history ---
     if (config.showHistory) {
       const histSection = doc.createElement('div');
       histSection.classList.add('sfdt-stack', 'sfdt-snug');

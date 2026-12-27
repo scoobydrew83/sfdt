@@ -243,9 +243,8 @@ describe('describeSObject', () => {
     const r = await describeSObject(CONFIG, 'Account', {});
     expect(execa).toHaveBeenCalledWith('sf', expect.arrayContaining(['sobject', 'describe', '--sobject', 'Account']));
     expect(r).toMatchObject({ name: 'Account', keyPrefix: '001', fieldCount: 3 });
-    expect(r.fields[2].picklistValues).toEqual(['Hot']); // inactive values dropped
+    expect(r.fields[2].picklistValues).toEqual(['Hot']);
     expect(r.fields[1]).toMatchObject({ referenceTo: ['User'], relationshipName: 'Owner' });
-    // relationship-less child rows are dropped (not addressable in SOQL)
     expect(r.childRelationships).toEqual([{ childSObject: 'Contact', relationshipName: 'Contacts', field: 'AccountId' }]);
   });
 
@@ -253,7 +252,7 @@ describe('describeSObject', () => {
     execa.mockResolvedValueOnce(sfJson(DESCRIBE));
     const r = await describeSObject(CONFIG, 'Account', { filter: 'rating' });
     expect(r.fields.map((f) => f.name)).toEqual(['Rating']);
-    expect(r.fieldCount).toBe(3); // total is unfiltered
+    expect(r.fieldCount).toBe(3);
   });
 
   it('adds --use-tooling-api when tooling is set', async () => {
@@ -421,7 +420,6 @@ describe('csv/export helpers', () => {
     const jsonOut = path.join(dir, 'rows.json');
     const r = await writeExport([{ Id: '1' }], { out: jsonOut });
     expect(r.format).toBe('json');
-    // Raw records on disk — never the stdout envelope shape.
     expect(await fs.readJson(jsonOut)).toEqual([{ Id: '1' }]);
     await expect(writeExport([], { out: jsonOut, format: 'xml' })).rejects.toThrow(/--format/);
     await fs.remove(dir);
@@ -465,13 +463,10 @@ describe('G12: table-size hints from sf org list sobject record-counts', () => {
   });
 
   it('G12: describe of an object missing from the record counts keeps recordCount null and says why', async () => {
-    // Real answer (live API 68.0 org, 2026-12-21): objects with no counted
-    // records are left out, and an unknown object gives [] with exit 0.
     const real = fs.readFileSync(new URL('../fixtures/sf-2.161.16/org-list-sobject-record-counts.empty.json', import.meta.url), 'utf8');
     execa.mockResolvedValueOnce(sfJson({ ...DESCRIBE_MIN, name: 'Contact', label: 'Contact' }));
     execa.mockResolvedValueOnce({ stdout: real });
     const r = await describeSObject(CONFIG, 'Contact', { recordCount: true });
-    // Not 0: sf does not say whether the object has no records or is not counted.
     expect(r.recordCount).toBeNull();
     expect(r.sizeHint).toBeNull();
     expect(r.recordCountWarning).toBeUndefined();
@@ -523,4 +518,23 @@ describe('G12: table-size hints from sf org list sobject record-counts', () => {
       out.mockRestore();
     }
   });
+});
+
+describe('guarded workarounds', () => {
+  it('a bracket inside a string is not counted as unbalanced', () => {
+    expect(validateLocal("SELECT Id FROM Account WHERE Name = 'a (b' LIMIT 1").errors).toEqual([]);
+  });
+
+  it('marks a unique field, which the removal check never offers for removal', async () => {
+    execa.mockResolvedValueOnce(sfJson({ name: 'Account', fields: [{ name: 'Key__c', type: 'string', unique: true }], childRelationships: [] }));
+    const d = await describeSObject(CONFIG, 'Account');
+    expect(d.fields[0].unique).toBe(true);
+  });
+});
+
+it('the record count warning gives the message of sf, not the one of execa', async () => {
+  execa.mockResolvedValueOnce(sfJson({ name: 'Account', fields: [], childRelationships: [] }));
+  execa.mockRejectedValueOnce(Object.assign(new Error('Command failed with exit code 1'), { stdout: '{"message":"No authorization found"}' }));
+  const d = await describeSObject(CONFIG, 'Account', { recordCount: true });
+  expect(d.recordCountWarning).toBe('Record count could not be read: No authorization found');
 });

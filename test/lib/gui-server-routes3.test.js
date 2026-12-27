@@ -5,8 +5,6 @@
 
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from 'vitest';
 
-// ─── Mocks ──────────────────────────────────────────────────────────────────
-
 vi.mock('../../src/lib/log-writer.js', () => ({
   writeLog: vi.fn(),
   parseSfdtLogLines: vi.fn().mockReturnValue({ checks: [], components: [] }),
@@ -55,13 +53,9 @@ vi.mock('execa', () => ({
   execa: vi.fn().mockResolvedValue({ exitCode: 0, stdout: '', stderr: '' }),
 }));
 
-// ─── Imports ────────────────────────────────────────────────────────────────
-
 import request from 'supertest';
 import { createGuiApp } from '../../src/lib/gui-server/index.js';
 
-// ─── Reset mocks between tests ───────────────────────────────────────────────
-// vi.resetAllMocks() clears the Once queue AND implementations. Re-setup defaults here.
 beforeEach(async () => {
   vi.resetAllMocks();
   const { default: fsMock } = await import('fs-extra');
@@ -76,12 +70,9 @@ beforeEach(async () => {
   fsMock.ensureDir.mockResolvedValue(undefined);
   fsMock.writeFile.mockResolvedValue(undefined);
   fsMock.writeJson.mockResolvedValue(undefined);
-  // Reset log-writer and other mocks to their module-level defaults
   const { readLatestLog } = await import('../../src/lib/log-writer.js');
   vi.mocked(readLatestLog).mockResolvedValue(null);
 });
-
-// ─── Shared config ──────────────────────────────────────────────────────────
 
 const MOCK_CONFIG = {
   _projectRoot: '/project',
@@ -99,14 +90,11 @@ const MOCK_CONFIG = {
 const VERSION = '0.0.0';
 const PORT = 7654;
 
-// ─── POST /api/pull (SSE — validation paths) ─────────────────────────────────
-
 describe('POST /api/pull — SSE validation', () => {
   let app;
   let csrf;
 
   beforeAll(async () => {
-    // Config without defaultOrg to trigger the "no org" path
     const noOrgConfig = { ...MOCK_CONFIG, defaultOrg: '' };
     app = createGuiApp(noOrgConfig, VERSION, PORT);
     csrf = (await request(app).get('/api/csrf-token')).body.token;
@@ -182,13 +170,10 @@ describe('POST /api/flow/scan — invalid org alias', () => {
   });
 });
 
-// ─── POST /api/init (already initialized) ────────────────────────────────────
-
 describe('POST /api/init — already initialized', () => {
   let app;
 
   beforeAll(() => {
-    // Config WITH a configDir means already initialized
     app = createGuiApp(MOCK_CONFIG, VERSION, PORT);
   });
 
@@ -204,8 +189,6 @@ describe('POST /api/init — already initialized', () => {
     expect(res.body.error).toMatch(/already initialized/i);
   });
 });
-
-// ─── DELETE /api/test-runs/:filename ──────────────────────────────────────────
 
 describe('DELETE /api/test-runs/:filename', () => {
   let app;
@@ -232,18 +215,16 @@ describe('DELETE /api/test-runs/:filename', () => {
   });
 
   it('rejects path traversal attempts', async () => {
-    // Note: express router naturally blocks / in params by 404ing
-    // So we test encoded slashes or backslashes which would make it into the parameter
     const maliciousPaths = [
-      '..%5Ctest-runs%5Cmy-test-run.json', // ..\test-runs\my-test-run.json
-      '%2e%2e%2fmy-test-run.json', // ../my-test-run.json
-      'subdir%2fmy-test-run.json', // subdir/my-test-run.json
-      '..%2fmy-test-run.json' // ../my-test-run.json
+      '..%5Ctest-runs%5Cmy-test-run.json',
+      '%2e%2e%2fmy-test-run.json',
+      'subdir%2fmy-test-run.json',
+      '..%2fmy-test-run.json'
     ];
 
     for (const p of maliciousPaths) {
       const res = await request(app)
-        .delete(`/api/test-runs/${p}`) // already URI encoded in the strings above for slashes
+        .delete(`/api/test-runs/${p}`)
         .set('Authorization', `Bearer ${app.launchToken}`);
 
       expect(res.status).toBe(400);
@@ -273,8 +254,6 @@ describe('DELETE /api/test-runs/:filename', () => {
   });
 });
 
-// ─── GET /api/test-runs (with data) ──────────────────────────────────────────
-
 describe('GET /api/test-runs with test results directory', () => {
   let app;
 
@@ -288,10 +267,8 @@ describe('GET /api/test-runs with test results directory', () => {
 
   it('returns 200 with runs from test-results directory', async () => {
     const { default: fsMock } = await import('fs-extra');
-    // pathExists for test-results dir returns true, then readdir returns files
     fsMock.pathExists.mockResolvedValueOnce(true);
     fsMock.readdir.mockResolvedValueOnce(['run-001.json', 'run-002.json', 'latest.json']);
-    // readJson for each file
     fsMock.readJson
       .mockResolvedValueOnce({
         schemaVersion: '1',
@@ -315,8 +292,6 @@ describe('GET /api/test-runs with test results directory', () => {
     expect(res.body.runs[0].passed).toBe(10);
   });
 });
-
-// ─── GET /api/preflight (with data from readLatestLog) ───────────────────────
 
 describe('GET /api/preflight with data', () => {
   let app;
@@ -345,12 +320,10 @@ describe('GET /api/preflight with data', () => {
     const res = await request(app).get('/api/preflight');
     expect(res.status).toBe(200);
     expect(res.body.status).toBe('PASS');
-    expect(res.body.checks[0].message).toBeNull(); // empty → null normalization
+    expect(res.body.checks[0].message).toBeNull();
     expect(res.body.checks[1].message).toBe('Missing entry');
   });
 });
-
-// ─── GET /api/drift (with data) ───────────────────────────────────────────────
 
 describe('GET /api/drift with data', () => {
   let app;
@@ -379,8 +352,6 @@ describe('GET /api/drift with data', () => {
     expect(Array.isArray(res.body.components)).toBe(true);
   });
 });
-
-// ─── GET /api/quality (with data from readLatestLog) ─────────────────────────
 
 describe('GET /api/quality with data', () => {
   let app;
@@ -411,8 +382,6 @@ describe('GET /api/quality with data', () => {
   });
 });
 
-// ─── GET /api/manifests with files ───────────────────────────────────────────
-
 describe('GET /api/manifests with files present', () => {
   let app;
 
@@ -426,10 +395,9 @@ describe('GET /api/manifests with files present', () => {
 
   it('returns manifests list when XML files are present', async () => {
     const { default: fsMock } = await import('fs-extra');
-    // flat layout → readdir called twice: logDir (compare files), then release dir
     fsMock.readdir
-      .mockResolvedValueOnce([]) // log files
-      .mockResolvedValueOnce(['rl-1.0.0-package.xml', 'rl-0.9.0-package.xml']); // release manifests
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce(['rl-1.0.0-package.xml', 'rl-0.9.0-package.xml']);
 
     fsMock.stat.mockResolvedValue({ mtime: new Date('2026-05-01'), size: 1024, isDirectory: () => false });
 
@@ -440,8 +408,6 @@ describe('GET /api/manifests with files present', () => {
     expect(res.body.manifests[0].name).toBe('rl-1.0.0-package.xml');
   });
 });
-
-// ─── GET /api/manifests — subpath layout excludes deploy/ and deployed/ ───────
 
 describe('GET /api/manifests — subpath excludes deploy/ and deployed/', () => {
   let app;
@@ -457,12 +423,11 @@ describe('GET /api/manifests — subpath excludes deploy/ and deployed/', () => 
   it('lists only real package subdirs, not deploy/ or deployed/ artifacts', async () => {
     const { default: fsMock } = await import('fs-extra');
     fsMock.readdir
-      .mockResolvedValueOnce([]) // logDir compare files
-      .mockResolvedValueOnce([]) // release dir top-level xml
-      .mockResolvedValueOnce(['all', 'deploy', 'deployed']) // subdirs
-      .mockResolvedValueOnce(['rl-1.0.0-package.xml']); // files inside 'all' (deploy/deployed skipped, never read)
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce(['all', 'deploy', 'deployed'])
+      .mockResolvedValueOnce(['rl-1.0.0-package.xml']);
 
-    // Every stat resolves as a directory; file entries just use mtime/size.
     fsMock.stat.mockResolvedValue({ mtime: new Date('2026-05-01'), size: 1024, isDirectory: () => true });
 
     const res = await request(app).get('/api/manifests');
@@ -472,8 +437,6 @@ describe('GET /api/manifests — subpath excludes deploy/ and deployed/', () => 
     expect(names.some((n) => n.startsWith('deploy/') || n.startsWith('deployed/'))).toBe(false);
   });
 });
-
-// ─── GET /api/logs with various types ────────────────────────────────────────
 
 describe('GET /api/logs with filter types', () => {
   let app;
@@ -542,8 +505,6 @@ describe('GET /api/logs with filter types', () => {
   });
 });
 
-// ─── GET /api/release/suggest-version with manifests ─────────────────────────
-
 describe('GET /api/release/suggest-version with versioned manifests', () => {
   let app;
 
@@ -557,23 +518,18 @@ describe('GET /api/release/suggest-version with versioned manifests', () => {
 
   it('increments patch version when versioned manifests exist', async () => {
     const { default: fsMock } = await import('fs-extra');
-    fsMock.pathExists.mockResolvedValueOnce(true); // manifestDir exists
+    fsMock.pathExists.mockResolvedValueOnce(true);
     fsMock.readdir
-      .mockResolvedValueOnce(['rl-1.2.3-package.xml', 'rl-1.2.0-package.xml']) // manifestDir files
-      .mockResolvedValueOnce(false); // deployed dir doesn't exist (pathExists returns false above)
+      .mockResolvedValueOnce(['rl-1.2.3-package.xml', 'rl-1.2.0-package.xml'])
+      .mockResolvedValueOnce(false);
 
-    // The second readdir call is for deployedDir — pathExists is already false
-    // Actually let me simplify: just mock pathExists for deployed to false
-    fsMock.pathExists.mockResolvedValueOnce(false); // deployedDir
+    fsMock.pathExists.mockResolvedValueOnce(false);
 
     const res = await request(app).get('/api/release/suggest-version');
     expect(res.status).toBe(200);
     expect(res.body.version).toBe('1.2.4');
   });
 });
-
-// ─── GET /api/test-runs — legacy formats ─────────────────────────────────────
-// Each test gets its own app instance to avoid mock state bleed-through
 
 describe('GET /api/test-runs — legacy raw.result format', () => {
   let app;
@@ -661,8 +617,6 @@ describe('GET /api/test-runs — legacy array format', () => {
   });
 });
 
-// ─── GET /api/preflight — legacy fallback ────────────────────────────────────
-
 describe('GET /api/preflight — legacy file fallback', () => {
   let app;
 
@@ -679,7 +633,6 @@ describe('GET /api/preflight — legacy file fallback', () => {
     vi.mocked(readLatestLog).mockResolvedValueOnce(null);
 
     const { default: fsMock } = await import('fs-extra');
-    // safeReaddir for logDir returns a legacy file
     fsMock.readdir.mockResolvedValueOnce(['preflight_2026-05-01.json']);
     fsMock.readJson.mockResolvedValueOnce({
       status: 'PASS',
@@ -690,8 +643,6 @@ describe('GET /api/preflight — legacy file fallback', () => {
     expect(res.status).toBe(200);
   });
 });
-
-// ─── GET /api/drift — legacy fallback ────────────────────────────────────────
 
 describe('GET /api/drift — legacy file fallback', () => {
   let app;
@@ -720,8 +671,6 @@ describe('GET /api/drift — legacy file fallback', () => {
   });
 });
 
-// ─── GET /api/logs — with actual log files ────────────────────────────────────
-
 describe('GET /api/logs — with actual envelope files', () => {
   let app;
 
@@ -735,7 +684,6 @@ describe('GET /api/logs — with actual envelope files', () => {
 
   it('returns structured log envelopes from archive directories', async () => {
     const { default: fsMock } = await import('fs-extra');
-    // pathExists for preflight-results dir returns true
     fsMock.pathExists.mockResolvedValueOnce(true);
     fsMock.readdir.mockResolvedValueOnce(['preflight-2026-05-01.json']);
     fsMock.readJson.mockResolvedValueOnce({

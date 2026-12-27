@@ -27,7 +27,7 @@ describe('shapeCoverage', () => {
       { ApexClassOrTrigger: { Name: 'Bad' }, NumLinesCovered: 2, NumLinesUncovered: 8 },
     ];
     const out = shapeCoverage(rows);
-    expect(out[0]!.name).toBe('Bad'); // worst first
+    expect(out[0]!.name).toBe('Bad');
     expect(out[0]!.pct).toBeCloseTo(0.2);
     expect(out[0]!.total).toBe(10);
     expect(out[1]!.name).toBe('Good');
@@ -83,9 +83,9 @@ describe('code-coverage feature', () => {
 
     expect(toolingQuery).toHaveBeenCalledTimes(2);
     const text = document.body.textContent ?? '';
-    expect(text).toContain('82%'); // org-wide banner
+    expect(text).toContain('82%');
     expect(text).toContain('AccountSvc');
-    expect(text).toContain('80.0%'); // 8/10
+    expect(text).toContain('80.0%');
   });
 
   it('shows a friendly empty state when there is no coverage data', async () => {

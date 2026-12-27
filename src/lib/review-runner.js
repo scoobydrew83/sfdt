@@ -1,5 +1,3 @@
-// AI code review of a branch diff (`sfdt review`). The command registers flags and calls
-// runReview(); everything else lives here.
 import os from 'os';
 import path from 'path';
 import fs from 'fs-extra';
@@ -25,11 +23,6 @@ import {
 
 export { REVIEW_SEVERITIES, countFindings, evaluateGate, readReview } from './review-reading.js';
 
-/**
- * Default cap on the diff sent to the model, in KB. The default provider gets the whole prompt
- * as one command-line argument (at most 128 KB on Linux), so the default leaves room for the
- * rubric and context; assembleReviewPrompt() lowers the cap further when the prompt would not fit.
- */
 export const DEFAULT_MAX_DIFF_KB = 96;
 
 class ReviewError extends Error {
@@ -39,19 +32,12 @@ class ReviewError extends Error {
   }
 }
 
-// Lines of file content start with `+`, `-` or a space, so a file cannot fake this one.
+// GUARD(test: test/lib/review-runner.test.js::U062: a class git calls binary): file content starts with +, - or a space, so only git can write this line unindented
 const BINARY_PATCH = /(?:^|\n)Binary files [^\n]* differ(?:\n|$)/;
 const BINARY_WHY = 'binary to git: a NUL byte, UTF-16, or a .gitattributes rule';
 
 const CUT_MARKER = '\n[sfdt: diff of this file cut at the size cap]';
 
-/**
- * Parse `git diff --name-status` output. With `-z` (NUL-separated, what listChangedFiles asks
- * for) paths come back verbatim, whatever they contain; rename and copy records carry two
- * paths. Tab-separated lines are still read for callers that pass that form.
- * @param {string} text
- * @returns {Array<{status: string, path: string, oldPath?: string}>}
- */
 export function parseNameStatus(text) {
   const entries = [];
   const raw = String(text ?? '');
@@ -94,45 +80,32 @@ function gitFailed(result) {
   return !result || result.failed === true || (result.exitCode ?? 0) !== 0;
 }
 
-/**
- * `--base` as git gets it. An empty value (an unset CI variable) would compare HEAD with itself,
- * and one that starts with `-` would be read as an option: both give an empty diff and exit 0.
- */
 export function checkBase(base) {
+  // GUARD(test: test/commands/review.test.js::U061: an empty --base or one git would read as an option): both would give an empty diff and exit 0
   const text = String(base ?? '').trim();
   if (!text || text.startsWith('-')) throw new ReviewError(`--base must be a branch, tag or commit (got "${base ?? ''}")`);
   return text;
 }
 
-/**
- * The files changed between `base` and HEAD (`git diff --name-status -z`), relative to the
- * project (which may be a subdirectory of the repository; files outside it are not listed).
- * Throws, with git's own message, when git fails (an unknown base on a shallow clone, for
- * example): an empty list must mean "no changes", never "git could not tell".
- */
 export async function listChangedFiles({ projectRoot, base, execaFn = defaultExeca }) {
+  // GUARD(test: test/commands/review.test.js::reads the changed file names with -z): without -z git quotes unusual paths
   const result = await execaFn('git', ['diff', '--relative', '--name-status', '-z', `${base}...HEAD`], { cwd: projectRoot, reject: false });
+  // GUARD(test: test/lib/review-runner.test.js::U062: a base git cannot resolve is an error): an empty list would read as no changes
   if (gitFailed(result)) throw gitFailure(`git diff ${base}...HEAD`, result);
   const entries = parseNameStatus(result.stdout || '');
   if (!entries.length && String(result.stdout ?? '').trim()) throw new ReviewError('Could not read the list of changed files git returned.');
   return entries;
 }
 
-/** The entries as `git diff --name-status` lines, for parseDiffToMetadata. */
 function toNameStatusText(entries) {
-  return entries.map((e) => [e.status, ...(e.oldPath ? [e.oldPath] : []), e.path].join('\t')).join('\n');
+  return entries.map((e) => [e.status, ...(e.oldPath ? [e.oldPath] : []), e.path].join('\0')).join('\0') + '\0';
 }
 
-/** `./force-app/` → `force-app`; `.` and `./` (the whole project) → `.`. */
 function normalizeDir(dir) {
   const text = String(dir ?? '').replace(/\\/g, '/');
   return text.replace(/^(?:\.\/+)+/, '').replace(/\/+$/, '') || (text ? '.' : '');
 }
 
-/**
- * The package directories of the project: sfdx-project.json `packageDirectories` (as loaded
- * into config), else the top folder of the default source path.
- */
 export function reviewPackageDirs(config) {
   const dirs = (config.packageDirectories ?? []).map((d) => normalizeDir(d.path)).filter(Boolean);
   if (dirs.length) return dirs;
@@ -144,11 +117,6 @@ function inDir(file, dir) {
   return dir === '.' || file === dir || file.startsWith(`${dir}/`);
 }
 
-/**
- * Keep the changed files that sit under a package directory and are not static resources
- * (archives and binaries the model cannot review). Everything else is listed as excluded. A
- * `staticresources` folder inside a code folder (`classes/staticresources/A.cls`) holds code.
- */
 export function selectReviewFiles(entries, packageDirs) {
   const dirs = packageDirs.map(normalizeDir).filter(Boolean);
   const reviewed = [];
@@ -157,7 +125,7 @@ export function selectReviewFiles(entries, packageDirs) {
     const file = entry.path.replace(/\\/g, '/');
     if (!dirs.some((d) => inDir(file, d))) {
       excluded.push({ path: entry.path, reason: 'outside package directories' });
-    } else if (/(?:^|\/)staticresources\//.test(file) && !/(?:^|\/)(?:classes|triggers|lwc|aura|pages|components)\/(?:.*\/)?staticresources\//.test(file)) {
+    } else if (/(?:^|\/)staticresources[/]/.test(file) && !/(?:^|\/)(?:classes|triggers|lwc|aura|pages|components)\/(?:.*\/)?staticresources[/]/.test(file)) {
       excluded.push({ path: entry.path, reason: 'static resource' });
     } else {
       reviewed.push(entry);
@@ -166,20 +134,6 @@ export function selectReviewFiles(entries, packageDirs) {
   return { reviewed, excluded };
 }
 
-/**
- * Diff the reviewed files one at a time (so each file is named by its own path, never parsed
- * back out of the patch text), then cap the size at file boundaries: files that do not fit are
- * omitted (and named), and a first file larger than the whole cap is cut, not dropped. A file git
- * gives no diff text for is named in `empty`: that includes a file git calls binary (a NUL byte,
- * UTF-16, or a `.gitattributes` rule), for which it says only that the two sides differ.
- *
- * Each patch is redacted here, as runAiPrompt would do later: the cap then counts what is sent,
- * and a secret is gone before a file is cut (half a private key no longer looks like one).
- *
- * `cache` (a Map) keeps each file's patch between calls with different caps.
- *
- * @returns {Promise<{diff: string, omitted: string[], truncated: string[], empty: string[]}>}
- */
 export async function collectReviewDiff({ projectRoot, base, files, maxBytes, execaFn = defaultExeca, cache = new Map() }) {
   const kept = [];
   const omitted = [];
@@ -195,6 +149,7 @@ export async function collectReviewDiff({ projectRoot, base, files, maxBytes, ex
       const paths = f.oldPath ? [f.oldPath, f.path] : [f.path];
       const result = await execaFn('git', ['diff', '--relative', `${base}...HEAD`, '--', ...paths], { cwd: projectRoot, reject: false });
       if (gitFailed(result)) throw gitFailure(`git diff ${base}...HEAD -- ${f.path}`, result);
+      // GUARD(test: test/lib/review-runner.test.js::U062: a private key in a file that is cut is redacted): half a private key no longer looks like one
       cache.set(f.path, redactSensitiveData(result.stdout || ''));
     }
     const raw = cache.get(f.path);
@@ -221,17 +176,6 @@ export async function collectReviewDiff({ projectRoot, base, files, maxBytes, ex
 
 const MIN_DIFF_BYTES = 4 * 1024;
 
-/**
- * Build the review prompt so that, for a provider that takes the prompt as one command-line
- * argument (`argLimit` bytes, see promptArgumentLimitBytes in ai.js), what the provider is sent
- * fits: the prompt is measured with providerPromptBytes (guard and redaction included) and the
- * diff cap is lowered until it fits. `argLimit` null means no such limit.
- *
- * @param {{maxBytes: number, argLimit: number|null,
- *   collect: (cap: number) => Promise<{diff: string, omitted: string[], truncated: string[]}>,
- *   compose: (diffResult: object, cap: number) => string}} opts
- * @returns {Promise<{prompt: string, cap: number, clamped: boolean, diffResult: object}>}
- */
 export async function assembleReviewPrompt({ maxBytes, argLimit, collect, compose }) {
   let cap = argLimit ? Math.min(maxBytes, argLimit) : maxBytes;
   for (;;) {
@@ -240,7 +184,6 @@ export async function assembleReviewPrompt({ maxBytes, argLimit, collect, compos
     const size = argLimit ? providerPromptBytes(prompt) : 0;
     if (!argLimit || size <= argLimit) return { prompt, cap, clamped: cap < maxBytes, diffResult };
     if (cap <= MIN_DIFF_BYTES) break;
-    // Scale the diff to the room beside everything else; always at least 1 KB less than before.
     const around = providerPromptBytes(compose({ ...diffResult, diff: '' }, cap));
     const share = Math.max(0, argLimit - around) / Math.max(1, size - around);
     cap = Math.max(MIN_DIFF_BYTES, Math.min(cap - 1024, Math.floor(Buffer.byteLength(diffResult.diff) * share)));
@@ -257,13 +200,11 @@ function plural(n, word) {
 
 const MAX_NAMES = 20;
 
-/** The first names, and how many more there are. */
 function nameList(names) {
   const more = names.length - MAX_NAMES;
   return names.slice(0, MAX_NAMES).join(', ') + (more > 0 ? ` and ${more} more` : '');
 }
 
-/** The DIFF SCOPE section: what the model got and what it did not (lists are bounded). */
 export function formatDiffScopeSection({ packageDirs, reviewed, excluded, omitted, truncated, empty = [], maxBytes }) {
   const lines = [`- Reviewed: ${plural(reviewed.length, 'changed file')} under ${packageDirs.join(', ')}.`];
   const outside = excluded.filter((e) => e.reason === 'outside package directories');
@@ -283,22 +224,14 @@ export function formatDiffScopeSection({ packageDirs, reviewed, excluded, omitte
   return `## DIFF SCOPE\n${lines.join('\n')}`;
 }
 
-// ─── Code Analyzer grounding ──────────────────────────────────────────────────
-
 const CODE_ANALYZER_PLUGIN = '@salesforce/plugin-code-analyzer';
 const CODE_ANALYZER_TIMEOUT_MS = 10 * 60 * 1000;
 const SEVERITY_NAMES = { 1: 'Critical', 2: 'High', 3: 'Moderate', 4: 'Low', 5: 'Info' };
 const MAX_FINDINGS_IN_PROMPT = 50;
 const MAX_MESSAGE_CHARS = 300;
-// The rules code-analyzer-core reports a crashed or unavailable engine with (no file, severity 1).
 const ENGINE_ERROR_RULES = new Set(['UnexpectedEngineError', 'UninstantiableEngineError']);
 const SF_ENV = { SF_DISABLE_AUTOUPDATE: 'true' };
 
-/**
- * Is Code Analyzer v5 installed? `sf plugins --json` lists a just-in-time plugin with
- * `type: "jit"` before it is installed; running any of its commands would install it, so review
- * runs it only when it is already installed (type other than jit, major version 5 or later).
- */
 async function codeAnalyzerInstalled(execaFn) {
   let list;
   try {
@@ -310,6 +243,7 @@ async function codeAnalyzerInstalled(execaFn) {
   if (!Array.isArray(list)) return { installed: false, reason: 'could not list the plugins of the Salesforce CLI (`sf plugins --json`)' };
   const plugin = list.find((p) => p?.name === CODE_ANALYZER_PLUGIN);
   const major = parseInt(String(plugin?.version ?? '').split('.')[0], 10);
+  // GUARD(test: test/lib/review-runner.test.js::is not run, so review never installs it): running a just-in-time plugin installs it
   if (!plugin || plugin.type === 'jit') {
     return { installed: false, reason: 'Code Analyzer v5 is not installed (install it with `sf plugins install code-analyzer`)' };
   }
@@ -319,20 +253,6 @@ async function codeAnalyzerInstalled(execaFn) {
   return { installed: true, version: plugin.version };
 }
 
-/**
- * Run `sf code-analyzer run` (Recommended rules) on the changed files that still exist, with the
- * package directories as the workspace, and read its JSON results. Never throws: anything that
- * prevents a real result is `{ status: 'skipped', reason }`, never an empty "clean" result.
- *
- * `problems` lists what is not known about a result: violations that match no reviewed file,
- * engines that failed, an exit code or a total that does not fit. With no violation on a reviewed
- * file, `ok` means there was none of these; otherwise the status is `unmatched` (violations were
- * reported, none on a reviewed file) or `incomplete`.
- *
- * @returns {Promise<{status: 'ok'|'unmatched'|'incomplete', version?: string, violationCounts: object,
- *   violations: object[], droppedOutsideReviewed: number, engineErrors: object[], problems: string[]}
- *   | {status: 'skipped', reason: string}>}
- */
 export async function runCodeAnalyzer({ projectRoot, packageDirs, files, execaFn = defaultExeca }) {
   const targets = files.filter((f) => f.status !== 'D').map((f) => f.path);
   if (!targets.length) return { status: 'skipped', reason: 'no changed files to analyze' };
@@ -356,18 +276,13 @@ export async function runCodeAnalyzer({ projectRoot, packageDirs, files, execaFn
     if (!parsed || !Array.isArray(parsed.violations)) {
       return { status: 'skipped', reason: 'sf code-analyzer run wrote no violations list' };
     }
-    // Code Analyzer writes paths relative to its run directory (runDir, the working directory we
-    // gave it) or absolute. Keep only violations whose primary file is one of the reviewed files:
-    // the workspace is whole package directories, and the model must not be handed findings on
-    // files the change did not touch.
-    // runDir is the run's process.cwd(), i.e. the project root with symlinks resolved.
     const runDir = typeof parsed.runDir === 'string' && path.isAbsolute(parsed.runDir) ? parsed.runDir : projectRoot;
     let realRoot = projectRoot;
     try {
       realRoot = fs.realpathSync(projectRoot);
     } catch {
-      // keep projectRoot
     }
+    // GUARD(test: test/lib/review-runner.test.js::U060: a project reached through a symlink keeps its violations): Code Analyzer reports the resolved path
     const roots = [...new Set([projectRoot, realRoot])];
     const wanted = new Set(targets.map((t) => projectRelative(roots, projectRoot, t)));
     const all = parsed.violations.map((entry) => {
@@ -418,11 +333,6 @@ export async function runCodeAnalyzer({ projectRoot, packageDirs, files, execaFn
   }
 }
 
-/**
- * `file` (relative to `baseDir`, or absolute) as a `/`-separated path relative to the project,
- * whichever spelling of the project root (as given, or with symlinks resolved) contains it.
- * A file outside the project stays absolute.
- */
 function projectRelative(roots, baseDir, file) {
   const abs = path.resolve(baseDir, file);
   for (const root of roots) {
@@ -432,14 +342,12 @@ function projectRelative(roots, baseDir, file) {
   return abs.split(path.sep).join('/');
 }
 
-/** What to warn about in a Code Analyzer result; empty when the result is complete. */
 export function codeAnalyzerWarnings(result) {
   if (!result) return [];
   if (result.status === 'skipped') return [`Code Analyzer not run: ${result.reason}. The review runs without rule-based findings.`];
   return result.problems?.length ? [`Code Analyzer: ${result.problems.join('; ')}.`] : [];
 }
 
-/** The CODE ANALYZER FINDINGS section of the review prompt. */
 export function formatCodeAnalyzerSection(result) {
   const header = '## CODE ANALYZER FINDINGS (sf code-analyzer run, Recommended rules, changed files only)';
   if (!result || result.status === 'skipped') {
@@ -460,10 +368,6 @@ export function formatCodeAnalyzerSection(result) {
   return `${header}\n${lines.join('\n')}`;
 }
 
-/**
- * Parse `--max-diff-kb`: a whole number of KB above 0, or the default when absent. Anything else
- * (0, negatives, fractions, words) is an error, raised before any work is done.
- */
 export function parseMaxDiffKb(value) {
   if (value === undefined || value === null) return DEFAULT_MAX_DIFF_KB;
   const text = String(value).trim();
@@ -473,7 +377,6 @@ export function parseMaxDiffKb(value) {
   return Number(text);
 }
 
-/** The PR comment body: the review, then what it did not get and a line on the Code Analyzer run. */
 export function buildReviewComment({ base, review, analyzer, notReviewed = [], unclear }) {
   const parts = [`## sfdt review (vs ${base})`, '', String(review ?? '').trim(), ''];
   if (notReviewed.length) parts.push(`_Not reviewed in full (diff size cap, or no diff text from git): ${nameList(notReviewed)}._`, '');
@@ -489,25 +392,12 @@ export function buildReviewComment({ base, review, analyzer, notReviewed = [], u
   return parts.join('\n').trimEnd() + '\n';
 }
 
-/**
- * `sfdt review`: review the package-directory diff between `base` and HEAD with the
- * configured AI provider.
- *
- * Interactive by default (a CLI provider streams to the terminal; the http provider's answer is
- * printed when it is complete). `--json`, `--fail-on` and
- * `--comment` need the review text, so they run the provider without blocking and read it;
- * `--agent` runs it without blocking and prints it.
- *
- * @param {object} options - Commander options (base, agent, maxDiffKb, codeAnalyzer, json,
- *   failOn, comment, pr)
- */
 export async function runReview(options) {
   const json = !!options.json;
   const capture = json || options.failOn !== undefined || !!options.comment;
   const say = json ? () => {} : (fn, msg) => print[fn](msg);
   const warnings = [];
   try {
-    // Validate the options before any work.
     evaluateGate({ parsed: true, findings: [] }, options.failOn);
     const base = checkBase(options.base);
     const maxBytes = parseMaxDiffKb(options.maxDiffKb) * 1024;
@@ -626,8 +516,6 @@ export async function runReview(options) {
       aiEnabled: true,
       interactive: capture ? false : !options.agent,
     });
-    // An exit code that is not 0 (missing on a timeout or a failed start) means the answer may be
-    // absent or cut off, whatever text came back.
     const answer = String(aiResult?.stdout ?? '').trim();
     const streamed = !capture && !options.agent && getConfiguredProvider(config) !== 'http';
     if (aiResult?.exitCode !== 0 || aiResult.cutOff || (!answer && !streamed)) {
@@ -645,7 +533,6 @@ export async function runReview(options) {
     const gate = evaluateGate(reading, options.failOn);
     if (gate.failOn && notReviewed.length) gate.notReviewed = notReviewed;
     if (gate.failOn && empty.length) {
-      // Never a pass on code nobody reviewed. (Files past the size cap are named instead.)
       const unseen = `git gave no diff text for ${nameList(empty)}, so the review did not see ${empty.length === 1 ? 'it' : 'them'}`;
       gate.reason = [gate.reason, unseen].filter(Boolean).join('; ');
       gate.failed = true;
@@ -677,7 +564,7 @@ export async function runReview(options) {
           ...(comment ? { comment } : {}),
           review,
         },
-        { warnings, status: failed ? 1 : 0 },
+        { warnings, exitCode: failed ? 1 : 0 },
       );
     } else {
       console.log(review);

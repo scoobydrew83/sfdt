@@ -89,8 +89,7 @@ export function renderSkillsIndex(skills, skillsRoot) {
   return lines.join('\n');
 }
 
-// Eval prompt seeds (skills/<name>/evals/) are authoring/benchmarking assets —
-// they must not ship in exported packs or installed skills folders.
+// GUARD(test: test/commands/skills.test.js::U168: --target agents writes one folder per skill under .agents/skills and an): evaluation prompts must not ship with a skill
 export function isEvalFile(relOrAbsPath) {
   return relOrAbsPath.split(/[\\/]/).includes('evals');
 }
@@ -164,9 +163,7 @@ export async function exportAgentsLayout(parsedSkills, { skillsDir, cwd }) {
   const index = renderSkillsIndex(skills, skillsRootRel);
   const block = catalog ? `${index}\n\n${renderAgentsContext(catalog, { toolsetsRoot: skillsRootRel })}` : index;
 
-  // Merge both managed files before writing anything: if either file's sfdt
-  // markers cannot be paired safely, mergeManagedBlock throws and the project
-  // is left exactly as it was.
+  // GUARD(test: test/lib/managed-block.test.js::a begin marker with no end marker is refused on both runs and the file stays): a file that cannot be merged must stop the export before any write
   const agentsMd = path.join(cwd, 'AGENTS.md');
   const agentsText = mergeManagedBlock(await readIfExists(agentsMd), block, { file: 'AGENTS.md' });
   const llmsTxt = path.join(cwd, 'llms.txt');

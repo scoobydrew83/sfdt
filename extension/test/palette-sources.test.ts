@@ -13,7 +13,6 @@ const ICONS = {
   'inspect-record': { icon: '🔍', label: 'Inspect Record' },
 };
 
-// available: all three; org-limits user-disabled; inspect-record kill-switched.
 function gate(overrides: Partial<FeatureGate> = {}): FeatureGate {
   return {
     available: ['soql-runner', 'org-limits', 'inspect-record'],
@@ -55,17 +54,16 @@ describe('extension/lib/palette-sources — buildPaletteSources', () => {
   it('omits a disabled feature and a kill-switched feature; keeps the enabled one (AC-3)', () => {
     const sections = buildPaletteSources(base);
     const labels = allCandidates(sections).map((c) => c.label);
-    expect(labels).toContain('SOQL Query Runner'); // enabled
-    expect(labels).not.toContain('Org Limits'); // user-disabled
-    expect(labels).not.toContain('Inspect Record'); // kill-switched
+    expect(labels).toContain('SOQL Query Runner');
+    expect(labels).not.toContain('Org Limits');
+    expect(labels).not.toContain('Inspect Record');
   });
 
   it('assembles per-category sections', () => {
     const sections = buildPaletteSources(base);
     expect(sectionFor(sections, 'feature')?.candidates).toHaveLength(1);
-    // BASE_TABS deep-links all land in the Setup section.
     expect(sectionFor(sections, 'setup')?.candidates).toHaveLength(BASE_TABS.length);
-    expect(sectionFor(sections, 'object')).toBeUndefined(); // stub is empty
+    expect(sectionFor(sections, 'object')).toBeUndefined();
   });
 
   it('materialises setup-link URLs for the current org', () => {
@@ -89,8 +87,6 @@ describe('extension/lib/palette-sources — buildPaletteSources', () => {
   });
 
   it('routes a real record Id to an inspect candidate, at the top', () => {
-    // inspect-record must be enabled for the record candidate to appear — it opens
-    // that feature, so it is gated like any other (base's gate() kill-switches it).
     const sections = buildPaletteSources({
       ...base,
       gate: gate({ disabledRemote: new Set(), isEnabled: () => true }),
@@ -101,13 +97,10 @@ describe('extension/lib/palette-sources — buildPaletteSources', () => {
       kind: 'inspect-record',
       recordId: '001000000000001AAA',
     });
-    // Record section leads the non-recent sections.
     expect(sections[0]?.category).toBe('record');
   });
 
   it('suppresses the record candidate when inspect-record is kill-switched/disabled (AC-3)', () => {
-    // base's gate() kill-switches inspect-record; the record entry opens that same
-    // feature, so it must be gated too — not a kill-switch bypass.
     const sections = buildPaletteSources({ ...base, recordIdHint: '001000000000001AAA' });
     expect(sectionFor(sections, 'record')).toBeUndefined();
   });
@@ -124,9 +117,7 @@ describe('extension/lib/palette-sources — buildPaletteSources', () => {
       'setup:sfdt_tab_flows',
       'feature:soql-runner',
     ]);
-    // The recent feature is not repeated in the Features section.
     expect(sectionFor(sections, 'feature')).toBeUndefined();
-    // The recent setup link is removed from the Setup section.
     const setupIds = sectionFor(sections, 'setup')?.candidates.map((c) => c.id) ?? [];
     expect(setupIds).not.toContain('setup:sfdt_tab_flows');
   });
@@ -141,7 +132,6 @@ describe('extension/lib/palette-sources — buildPaletteSources', () => {
       { name: 'Account', label: 'Account' },
       { name: 'Contact', label: 'Contact' },
     ];
-    // No recents → objects appear only under the Objects section, in input order.
     const plain = buildPaletteSources({ ...base, objects });
     expect(sectionFor(plain, 'object')?.candidates.map((c) => c.id)).toEqual([
       'object:Account',
@@ -149,7 +139,6 @@ describe('extension/lib/palette-sources — buildPaletteSources', () => {
     ]);
     expect(sectionFor(plain, 'recent')).toBeUndefined();
 
-    // A recently-used object resolves into "Recent" and is de-duped from Objects.
     const withRecent = buildPaletteSources({ ...base, objects, recents: ['object:Account'] });
     expect(sectionFor(withRecent, 'recent')?.candidates.map((c) => c.id)).toEqual(['object:Account']);
     expect(sectionFor(withRecent, 'object')?.candidates.map((c) => c.id)).toEqual(['object:Contact']);

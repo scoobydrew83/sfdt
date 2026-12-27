@@ -17,8 +17,6 @@ export class TrailheadError extends Error {
   constructor(message: string, options?: { cause?: unknown }) {
     super(message);
     if (options && 'cause' in options) {
-      // `cause` is ES2022, but assigning it explicitly keeps the property
-      // present even when a downlevel target strips the constructor option.
       (this as { cause?: unknown }).cause = options.cause;
     }
   }

@@ -73,9 +73,6 @@ describe('context-menu-inspect — menu → inspect-record wiring', () => {
     expect(buildInspectMenuMessage({ pageUrl: SETUP_URL })).toBeNull();
   });
 
-  // Simulates the worker's onClicked path against a mocked chrome.contextMenus /
-  // chrome.tabs: a click on our menu item forwards exactly the built message to
-  // the active tab, and a no-Id click sends nothing.
   it('forwards the inspect message to the tab (mocked chrome APIs)', async () => {
     const sendMessage = vi.fn(async (_tabId: number, _message: unknown) => undefined);
     const chromeMock = {
@@ -116,7 +113,6 @@ describe('context-menu-inspect — feature manifest & constants', () => {
     const { manifest } = createContextMenuInspectFeature();
     expect(manifest.id).toBe(CONTEXT_MENU_INSPECT_ID);
     expect(manifest.permissions).toContain('contextMenus');
-    // Metadata-only feature: no injected content-script UI.
     expect(createContextMenuInspectFeature().init).toBeUndefined();
     expect(createContextMenuInspectFeature().onActivate).toBeUndefined();
   });
@@ -126,7 +122,6 @@ describe('context-menu-inspect — feature manifest & constants', () => {
     for (const pattern of INSPECT_MENU_URL_PATTERNS) {
       expect(pattern.startsWith('https://*.')).toBe(true);
     }
-    // No wildcard/non-Salesforce host slips into the patterns.
     expect(INSPECT_MENU_URL_PATTERNS.some((p) => p.includes('salesforce') || p.includes('force.com'))).toBe(
       true,
     );
@@ -147,25 +142,17 @@ describe('context-menu-inspect — gate honours toggle + kill-switch without a w
     _clearSettingsCacheForTests();
   });
 
-  // Mirror the background worker's gate: memoised loadSettings() + the uncached
-  // kill-switch cache.
   async function gate(): Promise<boolean> {
     const [settings, disabledRemote] = await Promise.all([loadSettings(), readKillSwitchCache()]);
     return isInspectMenuEnabled(settings, disabledRemote);
   }
 
   it('flips to disabled after another surface writes the toggle off (BUG 1 — cache refresh)', async () => {
-    // Enabled by default (no explicit entry).
     expect(await gate()).toBe(true);
 
-    // The worker registers this on boot; its side effect is refreshing settings.ts's
-    // memoised cache on every storage write — the fix. Without it, the first gate()
-    // above caches `true` and the direct write below (which bypasses this module's
-    // saveSettings) never reaches the cache, so gate() would stay stale `true`.
+    // GUARD(test: extension/test/context-menu-inspect.test.ts::flips to disabled after another surface writes the toggle off): the settings cache would keep the old value
     const unsubscribe = onSettingsChange(() => {});
 
-    // Simulate the options page (a DIFFERENT context) writing the toggle off,
-    // straight to storage.
     chrome.storage.local.set({
       'sfdt.settings': { features: { [CONTEXT_MENU_INSPECT_ID]: false } },
     } as never);

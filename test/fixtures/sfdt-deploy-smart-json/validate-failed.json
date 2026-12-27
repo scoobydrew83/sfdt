@@ -16,6 +16,7 @@
     "delCount": 1,
     "overwriteProtected": 0,
     "unmapped": 0,
+    "notDeleted": [],
     "testLevel": "RunSpecifiedTests",
     "tests": [
       "N1FixATest"

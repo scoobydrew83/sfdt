@@ -1,23 +1,3 @@
-// Layered node-graph renderer — boxes in depth columns, curved edges between.
-//
-// This was `layoutGraph` + `buildSubflowGraphSvg` inside features/subflow-graph.ts.
-// It moved here when the Schema Browser needed the same picture for object
-// relationships, and the move was cheap for a reason worth recording: the
-// structure it draws was never Flow-specific. `SubflowGraphNode` is
-// `{ id, label, outgoing, incoming }` and `SubflowGraph` is
-// `{ nodes, cycles, maxDepth }` — only the NAMES were about Flows. Nothing in
-// the layout or the SVG ever read a Flow field.
-//
-// So `GraphNode`/`NodeGraph` below are declared with exactly that shape, which
-// makes a `SubflowGraph` structurally assignable with no adapter, no cast and no
-// change to flow-core. If this file had needed a `toGenericGraph()` shim, that
-// would have been the signal that the reuse was a costume and the honest answer
-// was a second renderer.
-//
-// Colour comes from `var(--sfdt-color-*)` set via the CSS `fill`/`stroke`
-// PROPERTIES rather than the SVG presentation attributes — a custom property
-// does not resolve in an attribute, and it inherits into the <marker> subtree.
-
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 export interface GraphNode {
@@ -68,9 +48,6 @@ const ROW_GAP = 16;
 const MARGIN = 24;
 const MAX_LABEL_CHARS = 22;
 
-// Within-column ordering is alphabetical for run-to-run stability.
-// No barycentric edge-crossing minimisation — the graphs this draws are tens of
-// nodes, not thousands, so the complexity isn't worth it.
 export function layoutGraph(graph: NodeGraph): {
   nodes: LaidOutNode[];
   width: number;
@@ -113,8 +90,6 @@ export function buildNodeGraphSvg(
   const { nodes: laid, width, height } = layoutGraph(graph);
   const byId = new Map<string, LaidOutNode>(laid.map((n) => [n.node.id, n]));
 
-  // An edge (a→b) is in a cycle when a and b are adjacent (with wrap-around)
-  // in the cycle's members list.
   const cycleEdges = new Set<string>();
   for (const cycle of graph.cycles) {
     const m = cycle.members;
@@ -157,21 +132,17 @@ export function buildNodeGraphSvg(
     marker.setAttribute('orient', 'auto-start-reverse');
     const path = doc.createElementNS(SVG_NS, 'path');
     path.setAttribute('d', 'M 0 0 L 10 5 L 0 10 z');
-    // SVG paint via the CSS `fill` property (not the presentation attribute) so
-    // the `var(--sfdt-*)` token resolves; the custom property inherits from the
-    // injected :root block into the <marker> subtree.
+    // GUARD(test: extension/test/ui-guards.test.ts::never puts a token in an SVG attribute, where it does not resolve): a token does not resolve in an SVG attribute
     path.style.fill = fill;
     marker.appendChild(path);
     defs.appendChild(marker);
   }
   svg.appendChild(defs);
 
-  // Edges first so node rectangles paint on top of them.
   for (const from of laid) {
     for (const edge of from.node.outgoing) {
       const to = byId.get(edge.id);
       const isCycle = cycleEdges.has(`${from.node.id}->${edge.id}`);
-      // Unresolved target → render a dashed stub since we have no box to land on.
       if (!to) {
         const line = doc.createElementNS(SVG_NS, 'line');
         const sx = from.x + from.width;
@@ -223,11 +194,7 @@ export function buildNodeGraphSvg(
     text.setAttribute('y', String(lay.height / 2 + 4));
     text.setAttribute('text-anchor', 'middle');
     text.setAttribute('font-size', '12');
-    // '-text-strong', NOT '-brand-deep'. The latter is a FILL token: #16325c in
-    // light (fine on a pale node) but #1c3a63 in dark — near-black navy on a
-    // #26272c node, which is what shipped and was unreadable. Foreground needs a
-    // foreground alias. Same for the cycle colour: '-error' is the fill, and
-    // '-error-text' is the one meant to be read.
+    // GUARD(test: extension/test/ui-guards.test.ts::writes labels in a text colour, which stays readable in the dark theme): fill colours are unreadable as text in the dark theme
     text.style.fill = inCycle
       ? 'var(--sfdt-color-error-text)'
       : 'var(--sfdt-color-text-strong)';
@@ -243,10 +210,7 @@ export function buildNodeGraphSvg(
 
     if (opts.onNodeClick) {
       const onClick = opts.onNodeClick;
-      // A <g> is not focusable and takes no keyboard activation on its own, so
-      // it gets the role, a tab stop and Enter/Space by hand. Without this the
-      // graph is a mouse-only navigation surface, which is the classic way an
-      // SVG diagram fails the keyboard path in CONVENTIONS.md.
+      // GUARD(test: extension/test/node-graph.test.ts::gives an activatable node a full keyboard path, not just a click): the graph could not be used by keyboard
       group.setAttribute('role', 'button');
       group.setAttribute('tabindex', '0');
       group.setAttribute('aria-label', lay.node.label);

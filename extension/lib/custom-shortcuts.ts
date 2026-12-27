@@ -1,7 +1,3 @@
-// Validation for the options-page "Custom shortcuts" CRUD (P2-2). Kept out of
-// the entrypoint so the branch/loop + URL boundary is unit-testable without
-// rendering the whole options page.
-
 import { z } from 'zod';
 
 export interface CustomShortcutEntry {

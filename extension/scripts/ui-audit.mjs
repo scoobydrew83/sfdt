@@ -1,24 +1,4 @@
 #!/usr/bin/env node
-// UI design-system migration audit.
-//
-// Prints, per source file, how much of it still builds UI by hand instead of
-// through the shared layers (lib/tokens.ts → lib/ui-styles.ts → lib/icons.ts →
-// lib/ui-controls.ts). Run it to answer "what is left, and where", and to check
-// that a file you just migrated actually came out clean:
-//
-//   npm run audit:ui              full inventory, worst first
-//   npm run audit:ui -- --todo    only files with work remaining
-//   npm run audit:ui -- ui/       only paths matching a prefix
-//
-// This is a REPORT, never a gate. `npx vitest run` owns enforcement — the
-// BUTTON_MIGRATED guard in test/ui-styles.test.ts and the emoji guard in
-// test/icons.test.ts are what actually fail CI. This script exists because a
-// hand-maintained checklist in a markdown file goes stale on the first commit
-// that forgets to update it, and then "we didn't miss anything" stops being
-// true without anyone noticing.
-//
-// The migrated lists are READ FROM THE TEST FILES rather than restated here,
-// so the audit cannot disagree with the guards.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -57,25 +37,10 @@ function code(src) {
 
 const count = (s, re) => (s.match(re) ?? []).length;
 
-// A hand-rolled button: padding + border-radius + cursor:pointer in one string.
-// Same signature the BUTTON_MIGRATED guard enforces, so a file that scores 0
-// here is a file that can safely join that list.
 const HAND_ROLLED_BTN =
   /padding:[^'"`]*border-radius:[^'"`]*cursor:\s*pointer|cursor:\s*pointer[^'"`]*padding:[^'"`]*border-radius:|border-radius:[^'"`]*padding:[^'"`]*cursor:\s*pointer/;
 const EMOJI = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/u;
 
-// Inline STYLING, counted separately from inline LAYOUT STATE.
-//
-// This column exists because the audit was gameable and got gamed. It counted
-// `style.cssText` only, so migrating a file by moving the same declarations into
-// discrete `el.style.padding = …` calls scored zero and reported DONE — which is
-// exactly what happened to schema-browser (0 cssText, 54 discrete assignments)
-// and inspect-record. The metric measured the syntax, not the behaviour.
-//
-// The allowlist below is the honest line: these properties carry per-instance
-// VALUES that no stylesheet can know — a meter fill's width, a show/hide toggle,
-// a computed position. Everything else — padding, margin, border, colour, font,
-// gap, alignment — is styling, belongs in lib/ui-styles.ts, and is counted.
 const DYNAMIC_STYLE_PROPS = new Set([
   'display',
   'width',
@@ -90,19 +55,11 @@ const DYNAMIC_STYLE_PROPS = new Set([
   'visibility',
   'maxHeight',
   'scrollTop',
-  // SVG paint. A `var(--sfdt-*)` does not resolve in a presentation attribute,
-  // so setting the CSS property is the ONLY way an SVG shape can be themed —
-  // and the value is per-node. This is a real exception, not an escape hatch.
   'fill',
   'stroke',
 ]);
 const STYLE_PROP_ASSIGN = /\.style\.([a-zA-Z]+)\s*=/g;
 
-// Reviewed exceptions — a NAMED list, not a widened allowlist, so each one is a
-// decision someone made rather than a hole a whole property class fell through.
-// Both surviving entries have the same shape: they read an element's CURRENT
-// value and only set it if absent, on DOM this extension does not own. A class
-// always sets, so it would clobber the host page's own layout.
 const EXEMPT_INLINE = [
   {
     file: 'features/canvas-search.ts',
@@ -116,8 +73,6 @@ const EXEMPT_INLINE = [
   },
 ];
 
-// These define the system rather than consume it; they contain CSS text by
-// nature and would otherwise report as permanently un-migrated.
 const SYSTEM_FILES = new Set(['lib/tokens.ts', 'lib/ui-styles.ts', 'lib/icons.ts', 'lib/ui-controls.ts']);
 
 const rows = [];
@@ -125,15 +80,13 @@ for (const dir of DIRS) {
   for (const file of walk(dir)) {
     if (SYSTEM_FILES.has(file)) continue;
     const src = code(fs.readFileSync(path.join(ROOT, file), 'utf8'));
-    if (!/createElement|cssText|sfdt-/.test(src)) continue; // not a UI file
+    if (!/createElement|cssText|sfdt-/.test(src)) continue;
 
     const emojiLines = src.split('\n').filter((l) => EMOJI.test(l));
     const btnRaw = count(src, /createElement\('button'\)/g);
     const inputRaw = count(src, /createElement\('input'\)/g);
     const cssText = count(src, /\.style\.cssText/g);
 
-    // Discrete `el.style.foo = …` assignments whose property is NOT in the
-    // dynamic allowlist. Reported as `inl`.
     let inlineStyle = 0;
     const exemptions = EXEMPT_INLINE.filter((e) => e.file === file);
     for (const line of src.split('\n')) {
@@ -145,9 +98,6 @@ for (const dir of DIRS) {
       }
     }
 
-    // Split by WHERE the button CSS lives, because the fix differs: an inline
-    // cssText site becomes a button() call, while a rule inside a page-local
-    // stylesheet template becomes a class on the element instead.
     let inlineBtn = 0;
     let sheetBtn = 0;
     for (const line of src.split('\n')) {
@@ -169,9 +119,6 @@ for (const dir of DIRS) {
       inlineStyle,
       emoji: emojiLines.length,
       emojiSample: emojiLines[0]?.trim().slice(0, 60) ?? '',
-      // Does this file build any UI at all? A router or a message handler that
-      // merely mentions `sfdt-` has nothing to migrate and should not sit on a
-      // to-do list forever.
       buildsUi: btnRaw + inputRaw + cssText + inlineStyle > 0 || /createElement\(/.test(src),
       guardedBtn: buttonMigrated.has(file),
       guardedEmoji: emojiGuarded.has(file),
@@ -179,11 +126,6 @@ for (const dir of DIRS) {
   }
 }
 
-// "Work remaining" is what the guards would reject today: a hand-rolled button
-// signature, an emoji in code, or inline styling that a component class should
-// own. cssText is reported but NOT counted as todo on its own — a `cssText`
-// holding only dynamic properties is fine, and the `inl` column is the honest
-// measure of the same thing at a finer grain.
 const todo = (r) => r.handRolled + r.emoji + r.inlineStyle;
 const done = (r) => todo(r) === 0 && (r.guardedBtn || !r.buildsUi) && (r.guardedEmoji || !r.buildsUi);
 

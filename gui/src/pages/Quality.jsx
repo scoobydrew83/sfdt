@@ -52,10 +52,8 @@ export default function QualityPage() {
   const violations = qualityData?.violations ?? [];
   const summary = qualityData?.summary ?? { critical: 0, high: 0, medium: 0, low: 0 };
 
-  // Use clamped severity consistently
   const clampSev = (v) => Math.min(Math.max(v.severity ?? 3, 1), 4);
 
-  // Severity buckets: Error = sev 1, Warning = sev 2+3, Info = sev 4
   const errorCount   = violations.filter((v) => clampSev(v) === 1).length;
   const warningCount = violations.filter((v) => clampSev(v) === 2 || clampSev(v) === 3).length;
   const infoCount    = violations.filter((v) => clampSev(v) === 4).length;

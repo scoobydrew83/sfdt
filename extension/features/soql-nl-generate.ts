@@ -1,43 +1,4 @@
-// C-P4-5 — natural-language → SOQL, inside the query runner.
-//
-// TWO THINGS THIS MUST NOT DO, AND ONE PLACE EACH IS PREVENTED.
-//
-//  1. IT MUST NOT RUN THE QUERY IT GENERATED. `generateSoql()` is the only
-//     orchestrator, and its dependency type (`GenerateDeps`) has no executor in
-//     it — no `query`, no `apiGet`, no client. The success outcome is a STRING.
-//     There is therefore no code path from "the model answered" to "the org ran
-//     it": the module that talks to the model cannot reach the org, and the
-//     caller in features/soql-runner.ts does nothing with the string but put it
-//     in the editor. `test/soql-nl-generate.test.ts` proxies the deps object and
-//     asserts the property names this function ever reads, so a future executor
-//     dep shows up as a failing test rather than as a silently-running query.
-//
-//  2. IT MUST NOT PUT RECORD DATA IN THE PROMPT. The prompt is assembled from a
-//     describe, through `schemaFieldsForPrompt()` — an ALLOWLIST of five
-//     metadata properties (name, label, type, nillable, inlineHelpText). Nothing
-//     else survives the mapping, so a describe payload polluted with anything
-//     (including rows) contributes nothing to the prompt. `buildGeneratePrompt()`
-//     has no records parameter and no way to obtain one.
-//
-//     That is the guarantee. `recordValueLeak()` is the BACKSTOP for it: the
-//     runner wires it in as `deps.inspectPrompt`, a gate that runs after the
-//     prompt is assembled and before `askAi` is reached, and refuses the send if
-//     a value from the on-screen result set appears in the assembled text. It is
-//     a heuristic (see its own doc comment) and is deliberately NOT the thing
-//     the guarantee rests on — it exists so that a future edit which starts
-//     splicing rows into the prompt fails closed instead of shipping.
-//
-// AC-1 (hard): there is no LLM endpoint here. The only way out of this module is
-// `deps.askAi`, which features/soql-runner.ts implements with the SAME
-// `createBridgeClient(...).call({ kind: 'ai', … })` plumbing
-// features/ai-assistant.ts already uses. No provider host, no API key, no new
-// manifest permission. `test/no-llm-endpoints.test.ts` scans the whole extension
-// source for that.
-//
-// Off by default — the manifest declares `enabledByDefault: false`. This feature
-// sends org schema (object and field API names, labels, help text) out of the
-// browser to whatever provider the local CLI is configured with. That is a
-// data-egress decision, and the user makes it, not us.
+// GUARD(test: extension/test/soql-nl-generate.test.ts::sends NOTHING when the prompt gate objects): record values could be sent to the AI provider
 
 import { CONTEXTS } from '../lib/context-detector.js';
 import type { Feature } from '../lib/feature-registry.js';
@@ -130,8 +91,7 @@ export function schemaFieldsForPrompt(describe: PromptSchemaSource | null | unde
       name,
       label: str(entry.label),
       type: str(entry.type),
-      // Absent ⇒ treated as nillable. The value only decides whether the
-      // markdown says "Required: Yes"; it is a hint to the model, not a gate.
+      // GUARD(test: extension/test/log-and-data-guards.test.ts::does not call a field required when the describe omits nillable): optional fields would be described as required
       nillable: entry.nillable !== false,
       inlineHelpText: typeof entry.inlineHelpText === 'string' ? entry.inlineHelpText : null,
     });
@@ -225,7 +185,6 @@ export function inferObjectNames(
     const trimmed = String(name ?? '').trim();
     if (!SOBJECT_NAME_RE.test(trimmed)) continue;
     const key = trimmed.toLowerCase();
-    // First spelling wins, so a duplicate in the global describe can't reorder.
     if (!byLower.has(key)) byLower.set(key, trimmed);
   }
   if (byLower.size === 0) return [];
@@ -247,10 +206,6 @@ export function inferObjectNames(
   }
   return normaliseObjectNames(hits, max);
 }
-
-// ---------------------------------------------------------------------------
-// Prompt assembly
-// ---------------------------------------------------------------------------
 
 /**
  * The instruction block. Kept as one exported constant so the test asserts
@@ -322,18 +277,12 @@ export function buildGeneratePrompt(input: {
     blocks.push(schemaMarkdown(schema));
   }
   const schemaBlock = blocks.join('\n\n');
-  // Assembled by index rather than by join() so the request's span is a fact we
-  // computed, not one a later reader has to re-derive by searching for it.
   const head = `${PROMPT_INSTRUCTIONS}\n\n${REQUEST_HEADING}`;
   const tail = `\n\n## Schema\n${schemaBlock}`;
   const prompt = `${head}${request}${tail}`;
   const requestRange: readonly [number, number] = [head.length, head.length + request.length];
   return { prompt, schemaBlock, objects, fieldNames, requestRange };
 }
-
-// ---------------------------------------------------------------------------
-// The leak backstop
-// ---------------------------------------------------------------------------
 
 /** Below this many characters a value is too generic to be evidence of a leak. */
 const LEAK_MIN_LENGTH = 8;
@@ -371,9 +320,7 @@ function collectRecordValues(
     if (seen.has(value)) return;
     seen.add(value);
     for (const key of Object.keys(value)) {
-      // The Salesforce envelope carries the object's own API name as a VALUE
-      // (`attributes.type: 'Account'`), which the schema block legitimately
-      // contains. Skipping it is not a hole: it holds no field data.
+      // GUARD(test: extension/test/log-and-data-guards.test.ts::does not mistake the object name in the row envelope for a leaked value): the object name would block every request
       if (key.toLowerCase() === 'attributes') continue;
       collectRecordValues(value[key], into, seen);
     }
@@ -431,7 +378,7 @@ function subtractRequest(
     }
   }
   const heading = prompt.indexOf(REQUEST_HEADING);
-  // No heading, no span: do not guess where the request is. Scan everything.
+  // GUARD(test: extension/test/soql-nl-generate.test.ts::subtracts nothing when the prompt has no Request heading): a guessed position could hide a leaked value
   if (heading < 0) return prompt;
   const at = prompt.indexOf(request, heading + REQUEST_HEADING.length);
   if (at < 0) return prompt;
@@ -476,7 +423,7 @@ export function recordValueLeak(
 ): string | null {
   if (!records || records.length === 0) return null;
   const request = String(requestText ?? '');
-  // Subtract the user's own words — the occurrence, not the characters.
+  // GUARD(test: extension/test/soql-nl-generate.test.ts::catches the leak with): one letter typed by the user would switch the check off
   const haystack = subtractRequest(prompt, request, opts.requestRange).toLowerCase();
   const ignore = new Set<string>();
   for (const name of opts.ignore ?? []) ignore.add(String(name).trim().toLowerCase());
@@ -491,10 +438,6 @@ export function recordValueLeak(
   }
   return null;
 }
-
-// ---------------------------------------------------------------------------
-// Reading the model's reply
-// ---------------------------------------------------------------------------
 
 const FENCE_RE = /```(?:soql|sql)?[ \t]*\r?\n([\s\S]*?)```/i;
 
@@ -514,7 +457,7 @@ export function extractSoql(reply: string | null | undefined): string {
   const select = /\bselect\b/i.exec(body);
   if (!select) return '';
   let query = body.slice(select.index);
-  // A model that adds a trailing sentence puts it after a blank line.
+  // GUARD(test: extension/test/soql-nl-generate.test.ts::falls back to the first SELECT when the model ignored the fence rule): the explanation of the model would end up in the query
   const blank = /\r?\n[ \t]*\r?\n/.exec(query);
   if (blank) query = query.slice(0, blank.index);
   return query.trim().replace(/;+\s*$/, '').trim();
@@ -563,10 +506,6 @@ export function validateGeneratedSoql(soql: string | null | undefined): LocalVal
   if ((text.match(/'/g) ?? []).length % 2 !== 0) errors.push('Unbalanced single quotes.');
   return { valid: errors.length === 0, errors };
 }
-
-// ---------------------------------------------------------------------------
-// The orchestrator
-// ---------------------------------------------------------------------------
 
 export type AskAiResult =
   | { ok: true; response: string; provider?: string }
@@ -669,7 +608,6 @@ export async function generateSoql(
 
   const built = buildGeneratePrompt({ request, schemas });
 
-  // ---- GATE: nothing from the result set may be in what we send -----------
   if (deps.inspectPrompt) {
     let refusal: string | null;
     try {
@@ -703,10 +641,6 @@ export async function generateSoql(
   return { status: 'generated', soql, objects: built.objects, provider: reply.provider };
 }
 
-// ---------------------------------------------------------------------------
-// Copy
-// ---------------------------------------------------------------------------
-
 /**
  * AC-3's how-to-enable text, appended below whatever the bridge said.
  *
@@ -726,10 +660,6 @@ export const PROMPT_DISCLOSURE =
   'Values from the results table are not included. The generated query is placed in the editor ' +
   'for you to review — it is never run for you.';
 
-// ---------------------------------------------------------------------------
-// Registry feature
-// ---------------------------------------------------------------------------
-
 /**
  * The registry entry. Like C-P4-2's bulk delete this feature has no activation
  * of its own — it is a control inside the SOQL runner — so it registers purely
@@ -747,7 +677,7 @@ export function createSoqlNlGenerateFeature(): Feature {
         CONTEXTS.FLOW_BUILDER,
         CONTEXTS.FLOW_TRIGGER_EXPLORER,
       ],
-      // Ships OFF: it moves org schema out of the browser through the bridge.
+      // GUARD(test: extension/test/feature-manifests.test.ts::matches the real manifests 1:1): the control would be on for everyone
       enabledByDefault: false,
     },
   };

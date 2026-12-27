@@ -2,8 +2,6 @@ import { describe, it, expect } from 'vitest';
 import { createSessionCache, type StorageAreaLike } from '../lib/sf-session-cache.js';
 import type { SessionCacheEntry } from '../lib/sf-api-proxy.js';
 
-// In-memory stand-in for chrome.storage.session's promise API. Records every
-// key it's asked to write so tests can assert the `sfData_<host>` key format.
 function fakeArea(): StorageAreaLike & { store: Map<string, unknown> } {
   const store = new Map<string, unknown>();
   return {

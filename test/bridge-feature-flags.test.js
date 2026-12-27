@@ -7,9 +7,6 @@ import { readDisabledFeatures } from '../src/lib/bridge/feature-flags.js';
 describe('readDisabledFeatures', () => {
   let tmp;
   beforeEach(async () => {
-    // mkdtemp gives us an OS-allocated, unguessable, mode-0700 directory.
-    // Predictable `${Date.now()}-${Math.random()}` names race on a busy
-    // worker and trip CodeQL's "insecure temp file" rule.
     tmp = await mkdtemp(join(tmpdir(), 'sfdt-ff-'));
     await mkdir(join(tmp, '.sfdt'), { recursive: true });
   });

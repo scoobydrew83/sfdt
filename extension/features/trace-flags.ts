@@ -26,12 +26,6 @@ import { renderSfError } from '../ui/panels.js';
 import { setTone, button } from '../lib/ui-controls.js';
 import { storageGet, storageSet } from '../lib/storage.js';
 
-// --- Constants -------------------------------------------------------------
-
-// The DebugLevel categories every TraceFlag/DebugLevel carries. Kept to the
-// eight always-present ones so a create never fails on an org that lacks the
-// newer optional categories (Nba/Wave). ponytail: fixed 8; widen only if a
-// user actually needs Nba/Wave tracing.
 export const DEBUG_CATEGORIES = [
   'ApexCode',
   'ApexProfiling',
@@ -44,7 +38,6 @@ export const DEBUG_CATEGORIES = [
 ] as const;
 export type DebugCategory = (typeof DEBUG_CATEGORIES)[number];
 
-// Valid log levels, coarsest → finest. Drives the per-category <select> options.
 export const DEBUG_LEVELS = [
   'NONE',
   'ERROR',
@@ -60,8 +53,6 @@ export type CategoryMap = Record<DebugCategory, string>;
 
 export type Preset = 'basic' | 'full' | 'custom';
 
-// A light "Basic" level — enough Apex/System debug for everyday work without the
-// log-bloat of FINEST everywhere.
 export const PRESET_BASIC: CategoryMap = {
   ApexCode: 'DEBUG',
   ApexProfiling: 'NONE',
@@ -73,14 +64,11 @@ export const PRESET_BASIC: CategoryMap = {
   Workflow: 'INFO',
 };
 
-// "Full" — every category at FINEST.
 export const PRESET_FULL: CategoryMap = DEBUG_CATEGORIES.reduce((acc, c) => {
   acc[c] = 'FINEST';
   return acc;
 }, {} as CategoryMap);
 
-// DeveloperNames of the feature-managed DebugLevels, one per preset. Reused
-// across sessions so we don't litter the org with a fresh DebugLevel each time.
 export const MANAGED_LEVEL_NAMES: Record<Preset, string> = {
   basic: 'SFDT_TF_Basic',
   full: 'SFDT_TF_Full',
@@ -94,8 +82,6 @@ const TRACE_FLAGS_SETTINGS_SCHEMA = z.object({
   defaultPreset: z.enum(['basic', 'full', 'custom']).default('basic'),
 });
 registerSettingsShape('trace-flags', TRACE_FLAGS_SETTINGS_SCHEMA);
-
-// --- Row shapes ------------------------------------------------------------
 
 export interface TraceFlagRow {
   Id: string;
@@ -116,16 +102,12 @@ interface DebugLevelRow {
   MasterLabel?: string;
 }
 
-// --- Pure helpers (unit-tested without a live org) -------------------------
-
 export function presetCategories(preset: Preset, custom?: CategoryMap): CategoryMap {
   if (preset === 'full') return { ...PRESET_FULL };
   if (preset === 'custom') return { ...PRESET_BASIC, ...(custom ?? {}) };
   return { ...PRESET_BASIC };
 }
 
-// TraceFlags carry many LogTypes; the manager lists them all (expired ones are
-// styled distinct client-side, so no now-filter is needed here).
 export function buildActiveTraceFlagsQuery(): string {
   return (
     'SELECT Id, TracedEntityId, DebugLevelId, LogType, StartDate, ExpirationDate ' +
@@ -133,8 +115,7 @@ export function buildActiveTraceFlagsQuery(): string {
   );
 }
 
-// The one active DEVELOPER_LOG flag for an entity (Salesforce rejects a second
-// overlapping one), used to decide create-vs-patch when starting a session.
+// GUARD(test: extension/test/log-and-data-guards.test.ts::extends the existing trace flag instead of adding a second one): Salesforce rejects a second flag for one user
 export function buildEntityTraceFlagLookup(entityId: string): string {
   return (
     'SELECT Id, TracedEntityId, DebugLevelId, LogType, StartDate, ExpirationDate FROM TraceFlag ' +
@@ -143,7 +124,6 @@ export function buildEntityTraceFlagLookup(entityId: string): string {
   );
 }
 
-// User lookup for the start-session picker (name OR username, case-insensitive).
 export function buildUserSearchQuery(term: string): string {
   const t = escapeSoql(term);
   return (
@@ -153,13 +133,11 @@ export function buildUserSearchQuery(term: string): string {
   );
 }
 
-// Resolve a batch of TracedEntityIds → user names for the list.
 export function buildUsersByIdQuery(ids: readonly string[]): string {
   const inList = ids.map((id) => `'${escapeSoql(id)}'`).join(', ');
   return `SELECT Id, Name, Username FROM User WHERE Id IN (${inList})`;
 }
 
-// Resolve a batch of DebugLevelIds → level names for the list.
 export function buildDebugLevelsByIdQuery(ids: readonly string[]): string {
   const inList = ids.map((id) => `'${escapeSoql(id)}'`).join(', ');
   return `SELECT Id, DeveloperName, MasterLabel FROM DebugLevel WHERE Id IN (${inList})`;
@@ -190,7 +168,6 @@ export function debugLevelPayload(
   return { DeveloperName: developerName, MasterLabel: developerName, ...categories };
 }
 
-// Given an ExpirationDate + the current time, compute the remaining window.
 export function traceFlagCountdown(
   expirationDate: string | undefined | null,
   nowMs: number,
@@ -216,19 +193,15 @@ function uniq(ids: readonly string[]): string[] {
   return [...new Set(ids.filter(Boolean))];
 }
 
-// --- Custom-preset persistence (round-trips exactly) -----------------------
-
 export async function readCustomPreset(): Promise<CategoryMap> {
   const raw = await storageGet<Partial<CategoryMap>>(CUSTOM_PRESET_STORAGE_KEY);
-  // Merge onto Basic so a partial/older stored map still yields every category.
+  // GUARD(test: extension/test/trace-flags.test.ts::defaults to Basic when nothing is stored): an older stored preset would miss categories
   return { ...PRESET_BASIC, ...(raw ?? {}) };
 }
 
 export async function writeCustomPreset(categories: CategoryMap): Promise<void> {
   await storageSet(CUSTOM_PRESET_STORAGE_KEY, categories);
 }
-
-// --- Feature ---------------------------------------------------------------
 
 export interface TraceFlagsOptions {
   doc?: Document;
@@ -262,7 +235,7 @@ export function createTraceFlagsFeature(options: TraceFlagsOptions = {}): Featur
       const info = await api.apiGet<{ user_id?: string }>('/services/oauth2/userinfo');
       if (info?.user_id) return info.user_id;
     } catch {
-      // fall through to Chatter identity
+      // GUARD(test: extension/test/log-and-data-guards.test.ts::asks Chatter who the user is when userinfo fails): the user would not be found when userinfo fails
     }
     try {
       const me = await api.apiGet<{ id?: string }>(
@@ -270,14 +243,11 @@ export function createTraceFlagsFeature(options: TraceFlagsOptions = {}): Featur
       );
       if (me?.id) return me.id;
     } catch {
-      // both failed
     }
     return null;
   }
 
-  // Reuse the managed DebugLevel for this preset if it exists; create it
-  // otherwise. Custom is re-applied (PATCH) so an edited custom preset takes
-  // effect even when the managed level already exists.
+  // GUARD(test: extension/test/log-and-data-guards.test.ts::writes an edited custom preset to the level that already exists): an edited preset would have no effect
   async function ensureDebugLevel(preset: Preset): Promise<string> {
     const developerName = MANAGED_LEVEL_NAMES[preset];
     const categories =
@@ -301,8 +271,6 @@ export function createTraceFlagsFeature(options: TraceFlagsOptions = {}): Featur
     return created.id;
   }
 
-  // Start (or re-point) a DEVELOPER_LOG session for an entity. An existing
-  // active flag is patched in place; otherwise a new flag is created.
   async function startSession(entityId: string, preset: Preset): Promise<void> {
     const debugLevelId = await ensureDebugLevel(preset);
     const now = Date.now();
@@ -342,7 +310,6 @@ export function createTraceFlagsFeature(options: TraceFlagsOptions = {}): Featur
     body.className = 'sfdt-view-body';
     const main = doc.createElement('div');
     main.className = 'sfdt-view-main';
-    // ---- Start-session panel ----
     const startPanel = doc.createElement('div');
     startPanel.style.cssText =
       'display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--sfdt-color-border); border-radius: 6px; background: var(--sfdt-color-surface-alt);';
@@ -361,7 +328,6 @@ export function createTraceFlagsFeature(options: TraceFlagsOptions = {}): Featur
     userSearch.classList.add('sfdt-search');
     const meBtn = button({ label: 'Me', iconName: 'user', ariaLabel: 'Trace my own user', doc });
 
-    // Preset picker.
     const presetLabel = doc.createElement('label');
     presetLabel.classList.add('sfdt-row', 'sfdt-snug');
     const presetLabelText = doc.createElement('span');
@@ -384,12 +350,10 @@ export function createTraceFlagsFeature(options: TraceFlagsOptions = {}): Featur
     startRow.append(userSearch, meBtn, presetLabel);
     startPanel.appendChild(startRow);
 
-    // Search results (buttons that start a session for the chosen user).
     const results = doc.createElement('div');
     results.classList.add('sfdt-stack', 'sfdt-tight');
     startPanel.appendChild(results);
 
-    // ---- Custom-preset editor (per-category selects) ----
     const customEditor = doc.createElement('div');
     customEditor.style.cssText =
       'display: none; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 6px; margin-top: 4px;';
@@ -408,7 +372,6 @@ export function createTraceFlagsFeature(options: TraceFlagsOptions = {}): Featur
         o.textContent = lvl;
         sel.appendChild(o);
       }
-      // Persist the whole custom map on any change so it round-trips exactly.
       sel.addEventListener('change', () => void writeCustomPreset(readCustomEditor()));
       wrap.append(name, sel);
       customEditor.appendChild(wrap);
@@ -444,7 +407,6 @@ export function createTraceFlagsFeature(options: TraceFlagsOptions = {}): Featur
 
     main.appendChild(startPanel);
 
-    // ---- Toolbar + flag list ----
     const toolbar = doc.createElement('div');
     toolbar.classList.add('sfdt-row');
     const status = doc.createElement('div');
@@ -472,7 +434,6 @@ export function createTraceFlagsFeature(options: TraceFlagsOptions = {}): Featur
       },
     });
 
-    // Countdown spans rebuilt on each load; a single interval refreshes them.
     let countdowns: Array<{ span: HTMLElement; exp: string }> = [];
     function refreshCountdowns(): void {
       const now = Date.now();
@@ -509,7 +470,6 @@ export function createTraceFlagsFeature(options: TraceFlagsOptions = {}): Featur
           table.appendChild(empty);
           return;
         }
-        // Resolve entity + level names (best-effort; ids shown if lookups fail).
         const userNames = new Map<string, string>();
         const levelNames = new Map<string, string>();
         const entityIds = uniq(flags.map((f) => f.TracedEntityId));
@@ -520,7 +480,7 @@ export function createTraceFlagsFeature(options: TraceFlagsOptions = {}): Featur
             for (const u of users.records) userNames.set(u.Id, u.Name);
           }
         } catch {
-          // ids will be shown instead of names
+          // GUARD(test: extension/test/log-and-data-guards.test.ts::shows ids when the user names cannot be read): the list would fail when names cannot be read
         }
         try {
           if (levelIds.length) {
@@ -532,7 +492,6 @@ export function createTraceFlagsFeature(options: TraceFlagsOptions = {}): Featur
             }
           }
         } catch {
-          // ids will be shown instead of names
         }
 
         const now = Date.now();
@@ -541,10 +500,6 @@ export function createTraceFlagsFeature(options: TraceFlagsOptions = {}): Featur
           const row = doc.createElement('div');
           row.style.cssText =
             'display: flex; gap: 10px; align-items: center; padding: 7px 8px; border-bottom: 1px solid var(--sfdt-color-bg); font-size: 12px;';
-          // Expired rows are distinguished by the red "Expired" countdown text
-          // (error-text token) — NOT by dimming the whole row: opacity multiplies
-          // the error token below WCAG AA contrast and the row still has active
-          // Renew/Stop controls, so it must stay full-contrast (CONVENTIONS.md 15).
 
           const user = doc.createElement('span');
           user.textContent = userNames.get(flag.TracedEntityId) ?? flag.TracedEntityId;
@@ -597,7 +552,6 @@ export function createTraceFlagsFeature(options: TraceFlagsOptions = {}): Featur
           row.append(user, level, type, countdown, spacer, renewBtn, stopBtn);
           table.appendChild(row);
         }
-        // Live countdown while the list is open (cleared on load()/close()).
         tick = setInterval(refreshCountdowns, 1000);
       } catch (err) {
         status.textContent = '';
@@ -609,7 +563,6 @@ export function createTraceFlagsFeature(options: TraceFlagsOptions = {}): Featur
       return presetSelect.value as Preset;
     }
 
-    // Render user-search results as start buttons.
     async function runUserSearch(term: string): Promise<void> {
       while (results.firstChild) results.removeChild(results.firstChild);
       if (term.trim().length < 2) return;
@@ -644,7 +597,7 @@ export function createTraceFlagsFeature(options: TraceFlagsOptions = {}): Featur
       }
     }
 
-    // Debounce the search so we don't fire a query per keystroke.
+    // GUARD(test: extension/test/log-and-data-guards.test.ts::searches users once after the typing stops): each key press would send a query
     let searchTimer: ReturnType<typeof setTimeout> | null = null;
     userSearch.addEventListener('input', () => {
       if (searchTimer) clearTimeout(searchTimer);
@@ -686,8 +639,7 @@ export function createTraceFlagsFeature(options: TraceFlagsOptions = {}): Featur
       await open();
     },
 
-    // Clear the countdown interval so no orphan timer survives a kill-switch /
-    // route change (CONVENTIONS + debug-log-viewer precedent).
+    // GUARD(test: extension/test/log-and-data-guards.test.ts::stops the countdown when the feature is torn down): the countdown would run on after a shutdown
     teardown() {
       close();
     },

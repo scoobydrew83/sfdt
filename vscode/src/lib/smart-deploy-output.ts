@@ -42,6 +42,11 @@ export interface SmartDeploySummary {
   overwriteProtected: number;
   /** Changed files the CLI could not map to a metadata type. */
   unmappedCount: number;
+  /**
+   * Removed components the CLI kept out of the destructive manifest because
+   * the source may still hold them: one line each, `Type:Member: reason`.
+   */
+  notDeleted: string[];
   /** Chosen test level (e.g. RunLocalTests, RunSpecifiedTests). */
   testLevel?: string;
   /** Specified test classes when testLevel is RunSpecifiedTests. */
@@ -109,6 +114,14 @@ export function readSmartDeployJson(stdout: string): SmartDeployRead {
       delCount: num(outcome.delCount),
       overwriteProtected: num(outcome.overwriteProtected) ?? 0,
       unmappedCount: num(outcome.unmapped) ?? 0,
+      notDeleted: Array.isArray(outcome.notDeleted)
+        ? outcome.notDeleted.flatMap((d) => {
+            const held = d && typeof d === 'object' ? (d as Outcome) : {};
+            const type = str(held.type);
+            const member = str(held.member);
+            return type && member ? [`${type}:${member}: ${str(held.reason) ?? 'no reason given'}`] : [];
+          })
+        : [],
       testLevel: str(outcome.testLevel),
       tests: Array.isArray(outcome.tests) ? outcome.tests.filter((t): t is string => typeof t === 'string') : [],
       testReason: str(outcome.testReason),
@@ -132,9 +145,10 @@ export function summaryLines(summary: SmartDeploySummary): string[] {
   const lines: string[] = [];
   if (summary.org) lines.push(`Org: ${summary.org}${summary.production ? '  ⚠ PRODUCTION' : ''}`);
   if (summary.base && summary.head) lines.push(`Delta range: ${summary.base}...${summary.head}`);
+  const notDeleted = (summary.notDeleted ?? []).map((line) => `Removed, not deleted: ${line}`);
   if (summary.noChanges) {
     lines.push('No metadata changes detected — nothing to deploy.');
-    return lines;
+    return [...lines, ...notDeleted];
   }
   if (summary.addCount !== null && summary.delCount !== null) {
     lines.push(`Delta: ${summary.addCount} additive, ${summary.delCount} destructive component(s)`);
@@ -145,6 +159,7 @@ export function summaryLines(summary: SmartDeploySummary): string[] {
   }
   if (summary.overwriteProtected > 0) lines.push(`Overwrite-protected (skipped): ${summary.overwriteProtected} component(s)`);
   if (summary.unmappedCount > 0) lines.push(`Unmapped changed files (skipped): ${summary.unmappedCount}`);
+  lines.push(...notDeleted);
   if (summary.jobId) lines.push(`Validation job: ${summary.jobId}`);
   if (summary.failed) lines.push(`Validation failed${summary.failureDetail ? `: ${summary.failureDetail}` : ''}`);
   return lines;

@@ -20,7 +20,6 @@
         "testClasses": { "type": "array", "items": { "type": "string" } }
       }
     },
-    "plugins": { "type": "array", "items": { "type": "string" } },
     "features": {
       "type": "object",
       "additionalProperties": { "type": "boolean" }
@@ -151,13 +150,6 @@
         }
       }
     },
-    "pluginOptions": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "autoDiscover": { "type": "boolean" }
-      }
-    },
     "pullCache": {
       "type": "object",
       "additionalProperties": false,
@@ -208,7 +200,8 @@
         "fieldDescriptionMaxMissing": { "type": "integer", "minimum": 0 },
         "connectedAppFlagPermissive": { "type": "boolean" },
         "soapLoginLookbackDays": { "type": "integer", "minimum": 1 },
-        "oauthFlowLookbackDays": { "type": "integer", "minimum": 1 }
+        "oauthFlowLookbackDays": { "type": "integer", "minimum": 1 },
+        "archiveRetentionDays": { "type": "integer", "minimum": 30 }
       }
     },
     "monitoring": {

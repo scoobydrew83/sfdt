@@ -1,10 +1,6 @@
 // Portions derived from SF Flow Utility Toolkit (c) 2026 Mark Jones,
 // MIT License. See THIRD_PARTY_NOTICES.md.
 
-// Storage is injected via KeyValueStorage so this module stays free of
-// chrome.storage.*; the legacy-sync migration lives in the extension
-// wrapper where it has access to chrome.storage.sync.
-
 import {
   DEFAULT_PROMPT_TEMPLATES,
   type DefaultPromptTemplate,
@@ -95,7 +91,6 @@ export interface ImportResult {
 export interface PromptLibraryOptions {
   storage?: KeyValueStorage;
   defaults?: readonly DefaultPromptTemplate[];
-  // Override for tests so timestamps and IDs are deterministic.
   now?: () => string;
   generateId?: () => string;
 }
@@ -106,12 +101,7 @@ interface CryptoLike {
 }
 
 function defaultIdGenerator(): string {
-  // crypto.randomUUID is available in Node 22+ and all modern browsers via
-  // globalThis. Look it up without referring to the ambient `crypto` global
-  // so flow-core's tsconfig stays DOM-free. Fall back to crypto.getRandomValues
-  // (also universally available in our runtime targets) before Math.random,
-  // so the ID is never derived from a non-cryptographic source even though it
-  // isn't strictly used in a security-sensitive context.
+  // GUARD(test: packages/flow-core/test/prompts.test.ts::uses the getRandomValues fallback when randomUUID is unavailable): the id must not come from Math.random or the clock
   const g = (globalThis as unknown as { crypto?: CryptoLike }).crypto;
   if (g && typeof g.randomUUID === 'function') {
     return `${CUSTOM_ID_PREFIX}${g.randomUUID().replace(/-/g, '').slice(0, 8)}`;
@@ -122,8 +112,6 @@ function defaultIdGenerator(): string {
     const hex = Array.from(buf, (b) => b.toString(16).padStart(2, '0')).join('');
     return `${CUSTOM_ID_PREFIX}${hex}`;
   }
-  // Defensive fallback for exotic runtimes that lack both APIs. Documented as
-  // non-security-sensitive (collision-tolerant prompt ID, not a token).
   return `${CUSTOM_ID_PREFIX}${Date.now().toString(16).slice(-8)}`;
 }
 
@@ -266,8 +254,6 @@ export class PromptLibrary {
     if (this.storage) await this.storage.set(STORAGE_KEY_CUSTOMS, this.customs);
   }
 
-  // ----- Read API -----
-
   getCategories(): readonly PromptCategory[] {
     return PROMPT_CATEGORIES;
   }
@@ -300,8 +286,6 @@ export class PromptLibrary {
     return this.defaultId;
   }
 
-  // Resolves the current default prompt id, self-healing if nothing is enabled.
-  // Returns null only if the library has no prompts at all.
   getDefaultPromptId(): string | null {
     const all = this.getAll();
 
@@ -315,7 +299,7 @@ export class PromptLibrary {
 
     const fallback = this.defaults.find((t) => t.isFallbackDefault) ?? this.defaults[0];
     if (fallback) {
-      // Force-enable the fallback so the AI Assistant never opens with nothing.
+      // GUARD(test: packages/flow-core/test/prompts.test.ts::self-heals by re-enabling the fallback when every prompt is disabled): the assistant would open without any prompt
       this.disabledIds = this.disabledIds.filter((x) => x !== fallback.id);
       void this.writeDisabled();
       return fallback.id;
@@ -336,8 +320,6 @@ export class PromptLibrary {
     if (!prompt) return null;
     return prompt.prompt + metadataJson;
   }
-
-  // ----- Standard prompt actions -----
 
   async setStandardEnabled(id: string, enabled: boolean): Promise<void> {
     await this.load();
@@ -376,8 +358,6 @@ export class PromptLibrary {
     await this.setStandardEnabled(standardId, false);
     return shapeCustom(custom);
   }
-
-  // ----- Custom prompt actions -----
 
   async addCustom(data: Partial<CustomPrompt>): Promise<ResolvedPrompt> {
     await this.load();
@@ -440,8 +420,6 @@ export class PromptLibrary {
     }
     return true;
   }
-
-  // ----- Import / export -----
 
   exportCustomsAsJson(): string {
     return JSON.stringify(
@@ -540,8 +518,6 @@ export class PromptLibrary {
     }
     return result;
   }
-
-  // ----- Validation -----
 
   validateCustomPrompt(data: unknown): ValidationResult {
     const errors: string[] = [];

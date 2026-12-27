@@ -70,3 +70,16 @@ describe('extractFlowRefs', () => {
     expect(r).toContainEqual(expect.objectContaining({ toName: 'Contact', toType: 'CustomObject', kind: 'flow-field' }));
   });
 });
+
+describe('large or odd metadata', () => {
+  it('a file full of unclosed formula tags is read in linear time', () => {
+    const start = performance.now();
+    expect(extractFormulaRefs('<formula>'.repeat(150_000))).toEqual([]);
+    expect(performance.now() - start).toBeLessThan(2000);
+  });
+
+  it('a subflow element without a flow name does not take the name of the next one', () => {
+    const xml = '<subflows><name>a</name></subflows>\n<subflows><flowName>Child</flowName></subflows>';
+    expect(extractFlowRefs(xml)).toMatchObject([{ toName: 'Child', line: 2 }]);
+  });
+});

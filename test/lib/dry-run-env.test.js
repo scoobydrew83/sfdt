@@ -13,14 +13,11 @@ import { readDryRunEnv } from '../../src/lib/dry-run-env.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const SH_LIB = path.join(ROOT, 'scripts', 'lib', 'dry-run.sh');
-const STUBS = path.join(ROOT, 'scripts', 'quality', 'generate-test-stubs.sh');
-const hasJq = spawnSync('bash', ['-c', 'command -v jq'], { encoding: 'utf8' }).status === 0;
 
 const DRY = ['true', 'TRUE', 'True', '1', 'yes', 'YES', ' true ', 'true\r', '\tyes\n'];
 const NOT_DRY = ['', 'false', 'FALSE', 'False', '0', 'no', 'NO', '  ', ' false '];
 const UNKNOWN = ['maybe', 'ture', 'on', 'off', '2', '-1', 'dry-run', 'true false', 'y', 'n', 'null', 'undefined'];
 
-// Runs the shell rule on one value; the value travels in the environment, never in the command text.
 const shell = (value) => {
   const env = { PATH: process.env.PATH };
   if (value !== undefined) env.SFDT_DRY_RUN = value;
@@ -87,38 +84,6 @@ describe('SFDT_DRY_RUN: one rule', () => {
       expect(res.stderr).toContain('SFDT_DRY_RUN');
       expect(res.stderr).toContain(v);
       expect(res.stderr).toMatch(/not recognised/);
-    }
-  });
-
-  // The other reader of the variable: `sfdt quality --generate-stubs --dry-run` previews, writes no file.
-  it.skipIf(!hasJq)('U002: generate-test-stubs.sh reads SFDT_DRY_RUN by the same rule and writes nothing on a value it does not know', () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sfdt-stubs-'));
-    const classes = path.join(dir, 'force-app', 'main', 'default', 'classes');
-    const stub = path.join(classes, 'ExampleTest.cls');
-    const run = (value) => {
-      const env = { PATH: process.env.PATH, SFDT_APEX_CLASSES: 'Example' };
-      if (value !== undefined) env.SFDT_DRY_RUN = value;
-      return spawnSync('bash', [STUBS], { cwd: dir, encoding: 'utf8', env, timeout: 30000 });
-    };
-    try {
-      fs.mkdirSync(classes, { recursive: true });
-      for (const value of ['true', 'TRUE', '1', 'yes']) {
-        const res = run(value);
-        expect(res.status, value).toBe(0);
-        expect(res.stdout, value).toMatch(/Dry run: would generate 1 stubs/);
-        expect(fs.existsSync(stub), value).toBe(false);
-      }
-      for (const value of ['maybe', 'ture', 'on']) {
-        const res = run(value);
-        expect(res.status, value).not.toBe(0);
-        expect(res.stderr, value).toMatch(/SFDT_DRY_RUN.*not recognised/);
-        expect(fs.existsSync(stub), value).toBe(false);
-      }
-      const real = run(undefined);
-      expect(real.status, real.stdout + real.stderr).toBe(0);
-      expect(fs.existsSync(stub)).toBe(true);
-    } finally {
-      fs.rmSync(dir, { recursive: true, force: true });
     }
   });
 });

@@ -33,15 +33,16 @@ Use the raw `sf` commands below when sfdt is not configured or for one-off opera
    back to them before running anything.
 2. **What to deploy** — specific path, package.xml manifest, or the whole package directory?
 3. **Test level** — see the table below.
-4. **Is the target production?** Check before every deploy, retrieve-and-redeploy, or destructive change:
+4. **Is the target production?** Check before every deploy, retrieve-and-redeploy, or destructive change, by asking the org itself:
    ```bash
-   sf org display --target-org <alias> --json
+   sf data query --query "SELECT IsSandbox FROM Organization LIMIT 1" --target-org <alias> --json
    ```
-   The org is a sandbox **only** when `result.isSandbox` is literally `true`. Treat
-   everything else as production: `isSandbox: false`, a missing `isSandbox` field
-   (some scratch orgs, Dev Hubs, older `sf` versions), or a failed lookup. This
-   matches sfdt's own `isProductionOrg` check. A scratch org may therefore hit the
-   gate — that is the safe direction; confirming the alias with the user clears it.
+   The org is a sandbox **only** when `result.records[0].IsSandbox` is literally `true`
+   (a sandbox or a scratch org). Treat everything else as production: `IsSandbox: false`
+   (production, and also a Developer Edition org), no row, or a failed
+   lookup. `sf org display --json` does not report it. This matches sfdt's own
+   `isProductionOrg` check. A Developer Edition org therefore hits the gate — that
+   is the safe direction; confirming the alias with the user clears it.
    With sfdt, `.sfdt/environments.json` entries marked `type: production` also count.
 
 ### Production gate

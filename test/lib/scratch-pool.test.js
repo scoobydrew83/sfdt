@@ -58,6 +58,13 @@ describe('createScratch', () => {
   });
 });
 
+describe('createScratch with output that cannot be read', () => {
+  it('says that the org may exist and where to look', async () => {
+    execa.mockResolvedValueOnce({ stdout: 'Warning: something\n{' });
+    await expect(createScratch(config, { alias: 'dev' })).rejects.toThrow(/the org may exist.*sf org list/);
+  });
+});
+
 describe('deleteScratch', () => {
   it('deletes by target with --no-prompt', async () => {
     execa.mockResolvedValueOnce({ stdout: '{}' });
@@ -102,11 +109,6 @@ describe('readPool', () => {
   });
 });
 
-// `sf org create scratch --json` error envelope for signup error C-1016, built by
-// the installed Salesforce CLI 2.161.16's own code (@salesforce/core 9.6.0
-// checkScratchOrgInfoForErrors raising the error, sf-plugins-core 13.0.9
-// SfCommandError.toJson() serializing it as SfCommand.catch() does). The stack
-// trace is scrubbed; nothing else in it is org- or user-specific.
 const FIXTURES = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'fixtures', 'sf-cli');
 const c1016Stdout = () => readFileSync(path.join(FIXTURES, 'org-create-scratch-c1016.json'), 'utf-8');
 
@@ -132,17 +134,15 @@ describe('createScratch — External Client App Dev Hub signup failure', () => {
     expect(err).toBeInstanceOf(Error);
     expect(err.message).toMatch(/C-1016/);
     expect(err.message).toMatch(/External Client App/);
-    // One variable per line, ready to copy into a shell or a CI variable list.
     expect(err.message).toMatch(/^\s*SF_SCRATCH_SIGNUP_CONNECTED_APP=PlatformCLI$/m);
     expect(err.message).toMatch(/^\s*SF_SCRATCH_SIGNUP_CALLBACK_URL=http:\/\/localhost:1717\/OauthRedirect$/m);
-    // sf's own explanation is kept.
     expect(err.message).toContain('configure and approve the Connected App');
     expect(err.signupErrorCode).toBe('C-1016');
   });
 
   it('U129: the workaround is printed for an older CLI whose C-1016 error carries no workaround action', async () => {
     const older = JSON.parse(c1016Stdout());
-    older.actions = older.actions.slice(0, 1); // the shape before the CLI added its ECA hint
+    older.actions = older.actions.slice(0, 1);
     execa.mockRejectedValueOnce(sfFailure(JSON.stringify(older)));
     const err = await createScratch(config, {}).catch((e) => e);
     expect(err.message).toMatch(/^\s*SF_SCRATCH_SIGNUP_CONNECTED_APP=PlatformCLI$/m);

@@ -14,7 +14,9 @@ import { maxStatus } from '../lib/check-status.js';
 import { runIndexEvidence } from '../lib/readiness-index.js';
 import { getOrgId } from '../lib/org-session.js';
 import { buildMonitorParams } from './monitor.js';
-import { runCallermapProbe, CALLERMAP_DEFAULTS } from '../lib/callermap-runner.js';
+import { runCallermapProbe, runCallerInventory, CALLERMAP_DEFAULTS } from '../lib/callermap-runner.js';
+import { runEvidenceArchive, ARCHIVE_DEFAULTS } from '../lib/evidence-archive.js';
+import { maskErrorText } from '../lib/api-callers.js';
 import { runRetirementRadar, shouldFailRadar } from '../lib/retirement-radar.js';
 
 const STATUS_COLOR = {
@@ -67,7 +69,7 @@ async function executeAudit(checks, options) {
         runAudit(orgAlias, { checks, params: buildParams(config) }),
         getOrgId(orgAlias),
       ]);
-      // The org ID lets the bridge / Chrome refuse to merge two orgs' snapshots.
+      // GUARD(test: test/commands/audit.test.js::stamps the org ID on the snapshot so other surfaces can refuse a different org): snapshots of two orgs could be merged
       snapshot = orgId ? { ...snap, orgId } : snap;
       spinner?.succeed(`Audit complete (${orgAlias})`);
     } catch (err) {
@@ -75,10 +77,7 @@ async function executeAudit(checks, options) {
       throw err;
     }
 
-    // Always persist the snapshot — the GUI (/api/audit) and bridge org-health
-    // handler read this file, so --json runs (CI/automation) must update it too.
-    // A write failure must not fail the (successful) audit or emit a second JSON
-    // envelope to stdout — warn on stderr and carry on.
+    // GUARD(test: test/commands/audit.test.js::warns but does not fail when the snapshot cannot be written): snapshot write failure must not fail the audit
     await writeSnapshot(outPath, snapshot);
 
     await recordHistory(logDir, 'audit', snapshot, orgAlias);
@@ -91,9 +90,7 @@ async function executeAudit(checks, options) {
       console.log(chalk.dim(`\nSnapshot written to ${outPath}`));
     }
 
-    // Non-zero exit when any check failed outright OR errored (e.g. an
-    // unreachable org / missing permission) — but not for warnings. An errored
-    // check must not read as a healthy org in CI.
+    // GUARD(test: test/commands/audit.test.js::sets a non-zero exit code when a check errors): errored checks must exit non-zero
     if (snapshot.summary.fail > 0 || snapshot.summary.error > 0) process.exitCode = 1;
   } catch (err) {
     if (jsonMode) {
@@ -137,7 +134,7 @@ async function recordHistory(logDir, type, snapshot, orgAlias) {
       summary: { ok: s.ok ?? 0, warn: s.warn ?? 0, fail: s.fail ?? 0, error: s.error ?? 0, total: s.total ?? (snapshot?.checks?.length ?? 0) },
     });
   } catch {
-    // History is best-effort.
+    // GUARD(test: test/commands/audit.test.js::emits JSON to stdout AND persists the snapshot in --json mode): history failure must not fail the audit
   }
 }
 
@@ -152,7 +149,7 @@ async function notify(snapshot, config, type, jsonMode, { labelled = false } = {
     const sent = results.filter((r) => r.ok).map((r) => r.channel);
     if (!jsonMode) console.log(chalk.dim(`Notified${tag}: ${sent.length ? sent.join(', ') : 'no matching channel'}`));
   } catch (notifyErr) {
-    process.stderr.write(`Warning: notification${tag} failed: ${notifyErr.message}\n`);
+    process.stderr.write(`Warning: notification${tag} failed: ${maskErrorText(notifyErr.message)}\n`);
   }
 }
 
@@ -182,8 +179,6 @@ async function executeIndex(orgAlias, config, logDir, options) {
   await writeSnapshot(path.join(logDir, 'monitor-latest.json'), monitor);
   await writeSnapshot(path.join(logDir, 'index-latest.json'), evidence);
   await writeSnapshot(mdPath, renderIndexMarkdown(evidence), { text: true });
-  // Same lifecycle as running `sfdt audit` and `sfdt monitor` separately: the
-  // runs are archived and indexed, and --notify dispatches both snapshots.
   await recordHistory(logDir, 'audit', audit, orgAlias);
   await recordHistory(logDir, 'monitor', monitor, orgAlias);
   if (options.notify) {
@@ -197,7 +192,7 @@ async function executeIndex(orgAlias, config, logDir, options) {
     printIndexReport(evidence);
     console.log(chalk.dim(`\nEvidence pack written to ${mdPath}`));
   }
-  // Same CI contract as a plain audit: a failed or errored check is non-zero.
+  // GUARD(test: test/commands/audit-index.test.js::exits 1 when only a monitor check errored): combined audit+monitor run must keep the CI exit contract
   const failing = [audit, monitor].some((s) => s.summary.fail > 0 || s.summary.error > 0);
   if (failing) process.exitCode = 1;
 }
@@ -240,52 +235,55 @@ function printReport(snapshot) {
 const PROBE_COLOR = { readable: chalk.green, partial: chalk.yellow, unreadable: chalk.red };
 
 /**
- * `sfdt audit callermap --probe`: read-only check of which login and API-usage
- * data the org exposes. Writes nothing to the org or to disk; stdout only.
+ * `sfdt audit callermap`: the caller inventory, or with `--probe` the check of
+ * which login and API-usage data the org exposes. Both are read-only and write
+ * nothing to the org or to the project; stdout only.
  */
 async function executeCallermap(options) {
   const jsonMode = !!options.json;
   try {
-    if (!options.probe) {
-      throw new Error('Only `sfdt audit callermap --probe` is available so far. It checks which login and API-usage data this org exposes, before the full caller inventory is built.');
-    }
-    const rawDays = String(options.days ?? CALLERMAP_DEFAULTS.lookbackDays);
-    const days = Number(rawDays);
-    if (!/^\d+$/.test(rawDays) || days < 1 || days > CALLERMAP_DEFAULTS.maxLookbackDays) {
-      throw new Error(`--days must be a whole number from 1 to ${CALLERMAP_DEFAULTS.maxLookbackDays}`);
-    }
+    const days = wholeNumber(options.days, '--days', CALLERMAP_DEFAULTS.lookbackDays, CALLERMAP_DEFAULTS.maxLookbackDays);
     const config = await loadConfig();
     const orgAlias = options.org ?? config.defaultOrg;
     if (!orgAlias) {
       throw new Error('No org specified — pass --org <alias> or set defaultOrg in .sfdt/config.json');
     }
 
-    const spinner = jsonMode ? null : ora(`Probing caller data sources in ${orgAlias} (read-only)…`).start();
-    let probe;
+    const label = options.probe ? 'Probe' : 'Caller inventory';
+    const spinner = jsonMode ? null : ora(options.probe
+      ? `Probing caller data sources in ${orgAlias} (read-only)…`
+      : `Reading API callers of ${orgAlias} (read-only)…`).start();
+    let report;
     try {
-      probe = await runCallermapProbe(orgAlias, { lookbackDays: days });
-      spinner?.succeed(`Probe complete (${orgAlias})`);
+      report = options.probe
+        ? await runCallermapProbe(orgAlias, { lookbackDays: days })
+        : await runCallerInventory(orgAlias, {
+          lookbackDays: days,
+          logDir: path.resolve(config._projectRoot, config.logDir ?? 'logs'),
+          onProgress: (text) => { if (spinner) spinner.text = `API callers of ${orgAlias}: ${text}`; },
+        });
+      spinner?.succeed(`${label} complete (${orgAlias})`);
     } catch (err) {
-      spinner?.fail('Probe failed');
+      spinner?.fail(`${label} failed`);
       throw err;
     }
 
-    // Nothing readable usually means an auth or connection problem, not an org
-    // without login data, so it must not read as a clean run in CI. In JSON mode
-    // that is an error envelope (with the probe kept under `data`), so a consumer
-    // reading stdout sees the failure, not only the exit code.
-    const nothingReadable = probe.summary.readable + probe.summary.partial === 0;
+    // GUARD(test: test/commands/audit.test.js::emits an error envelope with the probe as data): unreadable org must not read as clean
+    const nothingReadable = options.probe ? report.summary.readable + report.summary.partial === 0 : report.status === 'unreadable';
     if (jsonMode) {
       if (nothingReadable) {
-        emitJsonError(new Error(`No caller data source was readable in ${orgAlias}. This usually means an auth or connection problem; see data.sources for each error.`), { data: probe });
+        emitJsonError(new Error(`No caller data source was readable in ${orgAlias}. This usually means an auth or connection problem; see data.sources for each error.`), { data: report });
       } else {
-        emitJson(probe);
+        emitJson(report);
       }
     } else {
-      printCallermapProbe(probe);
+      if (options.probe) printCallermapProbe(report);
+      else printCallerInventory(report);
       if (nothingReadable) process.exitCode = 1;
     }
   } catch (err) {
+    // GUARD(test: test/commands/audit.test.js::U112: callermap masks usernames in an error of the run too): sf error text names a username
+    if (err instanceof Error) err.message = maskErrorText(err.message);
     if (jsonMode) {
       emitJsonError(err);
     } else {
@@ -293,6 +291,60 @@ async function executeCallermap(options) {
       process.exitCode = resolveExitCode(err);
     }
   }
+}
+
+/** A whole-number option from 1 to `max`, or `fallback` when it was not given. */
+function wholeNumber(value, flag, fallback, max) {
+  const raw = String(value ?? fallback);
+  const n = Number(raw);
+  if (!/^\d+$/.test(raw) || n < 1 || n > max) throw new Error(`${flag} must be a whole number from 1 to ${max}`);
+  return n;
+}
+
+const SOURCE_COLOR = { read: chalk.green, partial: chalk.yellow, empty: chalk.yellow, unreadable: chalk.red };
+const CALLERS_SHOWN = 50;
+
+function callerLine(c) {
+  const name = c.client ?? '(no client name)';
+  const what = [c.family ?? c.loginSubType ?? c.loginType, c.version ? `API ${c.version}` : 'API version unknown', c.soapLogin ? 'SOAP login()' : null]
+    .filter(Boolean).join(', ');
+  const who = [c.userId && `user ${c.userId}`, c.appId && `app ${c.appId}`].filter(Boolean).join(', ');
+  const failed = c.failed ? `, ${c.failed} failed` : '';
+  return `${name} — ${what} — ${c.count} ${c.unit}(s)${failed}, last ${c.lastSeen ?? 'unknown'}${who ? ` (${who})` : ''}`;
+}
+
+function printCallerInventory(report) {
+  console.log('');
+  for (const s of report.sources) {
+    console.log(`${SOURCE_COLOR[s.status](s.status.toUpperCase().padEnd(10))} ${chalk.bold(s.title)}`);
+    console.log(chalk.dim(`           asked for: ${s.asked}`));
+    console.log(chalk.dim(`           available: ${s.available?.text ?? 'unknown'}; ${s.total} ${s.unit}(s) counted`));
+    for (const m of s.missing) console.log(chalk.yellow(`           missing: ${m}`));
+    for (const n of s.notes ?? []) console.log(chalk.dim(`           note: ${n}`));
+  }
+  console.log('');
+  for (const rule of report.rules.rules) {
+    for (const [kind, totals, heading, color] of [['affected', report.summary.byRule, '', chalk.red], ['possible', report.summary.possibleByRule, 'may be affected: ', chalk.yellow]]) {
+      const hit = report.callers.filter((c) => c[kind].includes(rule.id));
+      // GUARD(test: test/commands/audit.test.js::U112: a rule whose callers are not all listed shows its exact count, also when): callers beyond the list limit would vanish from the report
+      const notListed = report.sources
+        .map((s) => [s, (totals?.[rule.id]?.[s.id] ?? 0) - hit.filter((c) => c.source === s.id).reduce((n, c) => n + c.count, 0)])
+        .filter(([, n]) => n > 0);
+      if (!hit.length && !notListed.length) continue;
+      console.log(`${color(`${heading}${rule.title}`)} — ${rule.when}`);
+      console.log(chalk.dim(`  ${rule.source}`));
+      for (const c of hit.slice(0, CALLERS_SHOWN)) console.log(`  · ${callerLine(c)}`);
+      if (hit.length > CALLERS_SHOWN) console.log(chalk.dim(`  … +${hit.length - CALLERS_SHOWN} more (use --json for all)`));
+      for (const [s, n] of notListed) console.log(chalk.yellow(`  · ${n} ${hit.length ? 'more ' : ''}${s.unit}(s) of callers that are not listed (${s.title})`));
+    }
+  }
+  const others = report.callers.filter((c) => !c.affected.length && !c.possible.length).length;
+  if (others) console.log(chalk.dim(`${others} other caller(s) that no rule names (use --json for the list)`));
+  console.log('');
+  console.log(chalk.bold(report.conclusion));
+  console.log(chalk.dim(`Retirement table last checked against Salesforce's documentation on ${report.rules.checked}.`));
+  for (const t of report.cannotTell) console.log(chalk.dim(`  · ${t}`));
+  console.log(chalk.dim('Read-only. The report names client programs and user ids: check it before sharing.'));
 }
 
 function formatStats(stats) {
@@ -325,6 +377,76 @@ function printCallermapProbe(probe) {
   console.log('');
   console.log(chalk.bold(`Summary: ${s.readable} readable · ${s.partial} partial · ${s.unreadable} unreadable (last ${probe.lookbackDays} days)`));
   console.log(chalk.dim('Read-only. Org data is reduced to counts and Salesforce field names (no user IDs, app names or IP addresses). The org alias and any sf error text are shown as-is, so check those before sharing.'));
+}
+
+const TREND_SHOWN = 14;
+
+/**
+ * `sfdt audit archive`: store today's evidence and compare it with the committed
+ * baseline. Logic lives in evidence-archive.js. The output goes to CI logs, so it
+ * holds counts and days only, and usernames in error texts are masked. Does not touch audit-latest.json.
+ */
+async function executeArchive(options) {
+  const jsonMode = !!options.json;
+  try {
+    const days = wholeNumber(options.days, '--days', ARCHIVE_DEFAULTS.days, ARCHIVE_DEFAULTS.maxDays);
+    const config = await loadConfig();
+    const orgAlias = options.org ?? config.defaultOrg;
+    if (!orgAlias) {
+      throw new Error('No org specified — pass --org <alias> or set defaultOrg in .sfdt/config.json');
+    }
+    const spinner = jsonMode ? null : ora(`Archiving API usage evidence of ${orgAlias}…`).start();
+    let report;
+    try {
+      report = await runEvidenceArchive(orgAlias, {
+        orgId: await getOrgId(orgAlias),
+        projectRoot: config._projectRoot,
+        logDir: path.resolve(config._projectRoot, config.logDir ?? 'logs'),
+        days,
+        retentionDays: config.audit?.archiveRetentionDays ?? AUDIT_DEFAULTS.archiveRetentionDays,
+        updateBaseline: !!options.updateBaseline,
+        onProgress: (text) => { if (spinner) spinner.text = `Archiving ${orgAlias}: ${text}`; },
+      });
+      spinner?.succeed(`Archive run complete (${orgAlias})`);
+    } catch (err) {
+      spinner?.fail('Archive run failed');
+      throw err;
+    }
+    if (options.notify) await notify(report, config, 'audit', jsonMode);
+    if (jsonMode) emitJson(report);
+    else printArchive(report);
+    // GUARD(test: test/commands/audit.test.js::G06: a regression or a source that could not be read exits 1; a warning does not): archive exit contract
+    if (report.summary.fail > 0 || report.summary.error > 0) process.exitCode = 1;
+  } catch (err) {
+    // GUARD(test: test/commands/audit.test.js::G06: masks usernames in an error of the run, on the console, in --json and in a): sf error text names a username in CI logs
+    if (err instanceof Error) err.message = maskErrorText(err.message);
+    if (jsonMode) {
+      emitJsonError(err);
+    } else {
+      console.error(chalk.red(`Archive failed: ${err.message}`));
+      process.exitCode = resolveExitCode(err);
+    }
+  }
+}
+
+function printArchive(report) {
+  printReport(report);
+  const a = report.archive;
+  console.log(chalk.dim(`\nArchive: ${a.days} day(s) with API usage logs${a.days ? `, ${a.from} to ${a.to}` : ''} in ${report.archiveDir}`));
+  if (report.removedDays) console.log(chalk.dim(`Removed ${report.removedDays} day(s) past the retention.`));
+  if (report.gaps.length) {
+    const shown = report.gaps.slice(-10).map((g) => `${g.day} (${g.reason})`).join(', ');
+    console.log(chalk.dim(`Days without a log: ${report.gaps.length > 10 ? '… ' : ''}${shown}`));
+  }
+  if (report.trend.length) {
+    const cell = (v) => String(v ?? '-').padStart(9);
+    console.log(chalk.bold(`\n${'Day'.padEnd(10)}${['calls', 'affected', 'setup', 'critical', 'health'].map(cell).join('')}`));
+    for (const t of report.trend.slice(-TREND_SHOWN)) {
+      console.log(`${t.day}${[t.calls, t.affectedCalls, t.auditRows, t.critical, t.health].map(cell).join('')}`);
+    }
+    console.log(chalk.dim('calls and affected: API calls, and those a retirement affects; setup and critical: Setup Audit Trail rows; - : not read'));
+  }
+  console.log(chalk.dim('The archive holds user ids and client names: treat it as personal data.'));
 }
 
 const EXPOSURE_COLOR = { exposed: chalk.red, unknown: chalk.yellow, clear: chalk.green, 'not-measured': chalk.dim };
@@ -446,10 +568,20 @@ export function registerAuditCommand(program) {
 
   audit
     .command('callermap')
-    .description('Inventory what signs into the org (read-only). Only --probe is available so far: it checks which login and API-usage data the org exposes')
+    .description('List the clients that sign in to the org or call its APIs, per API type and version, and mark the ones an announced Salesforce retirement affects (read-only)')
     .option('--org <alias>', 'Org alias (defaults to config.defaultOrg)')
     .option('--json', 'Emit structured JSON to stdout')
-    .option('--probe', 'Check which login and API-usage data sources the org exposes (read-only, writes nothing)')
-    .option('--days <n>', `Lookback window in days for LoginHistory and OAuth usage (1-${CALLERMAP_DEFAULTS.maxLookbackDays})`, String(CALLERMAP_DEFAULTS.lookbackDays))
+    .option('--probe', 'Only check which login and API-usage data sources the org exposes')
+    .option('--days <n>', `Lookback window in days (1-${CALLERMAP_DEFAULTS.maxLookbackDays})`, String(CALLERMAP_DEFAULTS.lookbackDays))
     .action((options) => executeCallermap(options));
+
+  audit
+    .command('archive')
+    .description('Store the API usage logs, Setup Audit Trail rows and Security Health Check score that Salesforce deletes, and compare them with a committed baseline (run it daily)')
+    .option('--org <alias>', 'Org alias (defaults to config.defaultOrg)')
+    .option('--days <n>', `Whole days before today to fetch when they are not archived yet (1-${ARCHIVE_DEFAULTS.maxDays})`, String(ARCHIVE_DEFAULTS.days))
+    .option('--update-baseline', 'Write the committed baseline (.sfdt/evidence-baseline.json, totals only) from the last 7 days instead of comparing with it')
+    .option('--notify', 'Send the result to configured notification channels')
+    .option('--json', 'Emit structured JSON to stdout')
+    .action((options) => executeArchive(options));
 }

@@ -1,7 +1,3 @@
-// Rule parity with Salesforce Code Analyzer's Flow engine (U097). The inputs
-// are Tooling API Flow.Metadata shapes: the Tooling API returns absent
-// connectors as null and absent lists as [], so the fixtures do too.
-
 import { describe, it, expect } from 'vitest';
 import { normalize, type RawFlowMetadata } from '../src/normalize.js';
 import { evaluate, CODE_ANALYZER_FLOW_RULES } from '../src/rules.js';
@@ -218,7 +214,6 @@ describe('U097: rules Salesforce Code Analyzer has and sfdt lacked', () => {
   });
 
   it('U097: flags a wait element in a schedule-triggered flow, in words that fit it', () => {
-    // The shape of X14_Wait_Sched, an active flow in the captured records (test/fixtures/flow-map).
     const findings = run({
       processType: 'AutoLaunchedFlow',
       start: {
@@ -238,10 +233,6 @@ describe('U097: rules Salesforce Code Analyzer has and sfdt lacked', () => {
     expect(words).not.toMatch(/scheduled path/i);
   });
 
-  // A before-save flow can only update the triggering record (Salesforce Help). The "Scheduled Paths" page
-  // of Salesforce Help lists "A record is deleted" among the record-triggered flows that can have scheduled
-  // paths; whether a before-delete flow can have a scheduled or Run Asynchronously path was not confirmed
-  // in an org.
   const recordFlow = (triggerType: string): RawFlowMetadata => ({
     start: { triggerType, object: 'Account', connector: { targetReference: 'C' } },
     actionCalls: [{ name: 'C', actionType: 'externalService', connector: { targetReference: 'W' } }],
@@ -255,7 +246,6 @@ describe('U097: rules Salesforce Code Analyzer has and sfdt lacked', () => {
 
   it('U097: the advice of a before-delete callout finding names asynchronous Apex, and no Run Asynchronously path, scheduled path or after-save flow', () => {
     const advice = adviceFor('RecordBeforeDelete', 'TRIGGER_SYNC_CALLOUT');
-    // The advice relies on no path of a record-triggered flow, so none is named.
     expect(advice).not.toMatch(/Run Asynchronously|scheduled path|asynchronous path|after-save/i);
     expect(advice).toMatch(/asynchronous Apex/);
   });
@@ -312,7 +302,6 @@ describe('U097: rules Salesforce Code Analyzer has and sfdt lacked', () => {
       expect(byRule(findings, 'TRIGGER_SYNC_CALLOUT'), triggerType).toHaveLength(1);
       expect(byRule(findings, 'TRIGGER_WAIT_EVENT'), triggerType).toHaveLength(1);
       for (const f of [...byRule(findings, 'TRIGGER_SYNC_CALLOUT'), ...byRule(findings, 'TRIGGER_WAIT_EVENT')]) {
-        // The title and message describe this flow; only advice may point at another flow type.
         expect(`${f.title} ${f.message}`, triggerType).not.toMatch(/record/i);
       }
     }

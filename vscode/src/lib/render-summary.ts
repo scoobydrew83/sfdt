@@ -42,16 +42,9 @@ export const NATIVE_COMMANDS: Record<string, NativeCommandSpec> = {
   audit: { kind: 'audit', json: true, org: true },
   monitor: { kind: 'monitor', json: true, org: true },
   coverage: { kind: 'coverage', json: true, org: true },
-  // `sfdt quality` has no --json/--org yet, and it captures the scanner
-  // output internally: on a real run stdout carries only progress chrome and
-  // (at most) the "scan was SKIPPED" warning parsed by parseQualityOutput.
-  // Violation data comes from the logs/quality-latest.json snapshot the
-  // caller reads alongside the run (renderSummary `options.quality`); a run
-  // with no data from any source renders as inconclusive — never as a clean
-  // success.
+  // GUARD(test: vscode/test/render-summary.test.ts::covers the dedicated shortcuts and matches CLI capabilities): sfdt quality has no --json and no --org
   quality: { kind: 'quality', json: false, org: false },
-  // `sfdt preflight` has no --json yet — interpret by exit code and render
-  // the SFDT_LOG:check:<name>:<status>:<detail> markers it prints on stdout.
+  // GUARD(test: vscode/test/render-summary.test.ts::covers the dedicated shortcuts and matches CLI capabilities): sfdt preflight has no --json
   preflight: { kind: 'preflight', json: false, org: false },
 };
 
@@ -100,8 +93,7 @@ export function renderSummary(
 ): RenderedSummary {
   const label = options.label ?? KIND_LABEL[kind] ?? 'sfdt';
 
-  // Preflight communicates its checks via stdout markers and its verdict via
-  // the exit code — render the check list even when the run "failed".
+  // GUARD(test: vscode/test/render-summary.test.ts::renders check sections even when the run failed): a failed preflight still prints its checks
   if (kind === 'preflight') {
     const rendered = renderPreflight(label, run);
     if (rendered) return rendered;
@@ -126,16 +118,12 @@ export function renderSummary(
         renderQuality(label, run) ??
         renderQualityFromOutput(label, run);
       if (rendered) return rendered;
-      // No scan data from any source. Today's `sfdt quality` swallows the
-      // scanner output, so this is the normal outcome of a native run whose
-      // snapshot didn't update — never report it as a clean success.
+      // GUARD(test: vscode/test/render-summary.test.ts::when no source yields scan data): a run without scan data is not a clean result
       return renderQualityInconclusive(label, run);
     }
   }
   return renderGeneric(label, run);
 }
-
-/* ── audit / monitor snapshots ─────────────────────────────────────────── */
 
 function isSnapshot(v: unknown): v is Snapshot {
   const s = v as Snapshot | null;
@@ -189,8 +177,6 @@ function renderCheck(check: CheckResult, maxFindings = 5): string[] {
   return lines;
 }
 
-/* ── coverage ──────────────────────────────────────────────────────────── */
-
 interface CoverageResult {
   org?: string;
   threshold?: number;
@@ -232,16 +218,12 @@ function renderCoverage(label: string, run: SfdtJsonRun): RenderedSummary | null
   return { title, headline, markdown: lines.join('\n').trim(), severity };
 }
 
-/* ── quality (logs/quality-latest.json `data` shape) ───────────────────── */
-
 export interface QualityResult {
   status?: string;
   summary?: { critical?: number; high?: number; medium?: number; low?: number };
   violations?: Array<{ file?: string; line?: number; rule?: string; severity?: number; message?: string }>;
   unavailableMessage?: string | null;
 }
-
-// Strip ANSI color codes so chalk-colored CLI lines still match markers.
 
 interface AnalyzerViolation {
   rule?: string;
@@ -288,8 +270,7 @@ function shapeAnalyzerJson(raw: unknown): QualityResult | null {
     },
     { critical: 0, high: 0, medium: 0, low: 0 },
   );
-  // A skipped scan (analyzer missing or crashed) must never read as a clean
-  // PASS — mirror the CLI/GUI guard.
+  // GUARD(test: vscode/test/render-summary.test.ts::maps the code-analyzer.sh skipped marker to SKIPPED with the reason): a skipped scan is not a clean result
   if (skipped) {
     return {
       status: 'SKIPPED',
@@ -315,7 +296,6 @@ function jsonObjectsIn(lines: string[]): unknown[] {
       try {
         found.push(JSON.parse(trimmed));
       } catch {
-        /* not a one-line object */
       }
       continue;
     }
@@ -328,7 +308,6 @@ function jsonObjectsIn(lines: string[]): unknown[] {
         i = j;
         break;
       } catch {
-        /* not closed yet */
       }
     }
   }
@@ -435,8 +414,6 @@ function renderQualityResult(label: string, r: QualityResult, warnings: string[]
   return { title, headline, markdown: lines.join('\n').trim(), severity };
 }
 
-/* ── preflight (SFDT_LOG:check markers on stdout) ──────────────────────── */
-
 export interface PreflightCheck {
   name: string;
   status: string;
@@ -483,8 +460,6 @@ function renderPreflight(label: string, run: SfdtJsonRun): RenderedSummary | nul
   if (failed && run.error) lines.push(`> ${run.error}`, '');
   return { title: label, headline, markdown: lines.join('\n').trim(), severity };
 }
-
-/* ── failure / generic fallbacks ───────────────────────────────────────── */
 
 function fencedTail(raw: string, maxLines = 40, maxChars = 4000): string[] {
   const text = String(raw ?? '').trim();

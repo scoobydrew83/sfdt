@@ -25,14 +25,14 @@ const PACKAGE_XML = `<?xml version="1.0" encoding="UTF-8"?>
 </Package>
 `;
 
-// Fixture for `sf org list --json` (Salesforce CLI 2.161.16).
-// CAPTURED from the installed CLI with no org signed in: the envelope
-// (status, result with the five arrays other/sandboxes/nonScratchOrgs/devHubs/scratchOrgs,
-// warnings). TAKEN FROM THE TYPE DEFINITIONS of the installed plugin-org
-// (lib/shared/orgTypes.d.ts) and core (AuthFields): the per-org field names, and that
-// only the auth fields carry isSandbox (sf org display does not return it). Every value
-// is a placeholder; no org was signed in to. connectedStatus is left out because the
-// script runs the list with --skip-connection-status, which omits it.
+const FIXTURES = path.join(ROOT, 'test', 'fixtures', 'sf-2.161.16');
+const ORG_ANSWERS = {
+  sandbox: ['data-query-organization-sandbox.json', 0],
+  scratch: ['data-query-organization-sandbox.json', 0],
+  production: ['data-query-organization-production.json', 0],
+  empty: ['data-query-no-org.json', 2],
+};
+
 const orgEntry = (extra) => ({
   username: 'user@example.invalid',
   orgId: '00D000000000000AAA',
@@ -85,6 +85,12 @@ const ORG_LISTS = {
 const FAKE_SF = `#!/usr/bin/env bash
 echo "$*" >> "$SF_LOG"
 case "$1 $2" in
+  "data query")
+    # No answer set up: the lookup fails.
+    [ -n "\${FAKE_ORG_ANSWER:-}" ] || exit 1
+    cat "$FAKE_ORG_ANSWER"
+    exit "\${FAKE_ORG_ANSWER_EXIT:-0}"
+    ;;
   "org list")
     [ -n "\${FAKE_ORG_LIST:-}" ] && [ -f "$FAKE_ORG_LIST" ] && cat "$FAKE_ORG_LIST" || exit 1
     ;;
@@ -113,7 +119,11 @@ suite('rollback.sh (redeploy previous manifest)', () => {
     const { ORGS, ...rest } = env;
     const listFile = path.join(dir, 'org-list.json');
     if (ORGS) fs.writeFileSync(listFile, JSON.stringify(ORG_LISTS[ORGS]));
-    env = { ...rest, ...(ORGS ? { FAKE_ORG_LIST: listFile } : {}) };
+    const [answer, answerExit] = ORG_ANSWERS[ORGS] ?? [];
+    env = {
+      ...rest,
+      ...(ORGS ? { FAKE_ORG_LIST: listFile, FAKE_ORG_ANSWER: path.join(FIXTURES, answer), FAKE_ORG_ANSWER_EXIT: String(answerExit) } : {}),
+    };
     const clean = {};
     for (const [k, v] of Object.entries(process.env)) {
       if (!k.startsWith('SFDT_') && k !== 'SFDX_AUTH_URL') clean[k] = v;
@@ -151,9 +161,6 @@ suite('rollback.sh (redeploy previous manifest)', () => {
   });
 
   it('U030: never offers a destructiveChanges file and orders by deploy time, not by version-sorted names', () => {
-    // Newest first by deploy time: the destructive file, then package-1.9, then package-1.10, then 1.2.
-    // A version sort of the names would put the destructive file between 1.2 and 1.9, so the
-    // old script picks package-1.9, the newest deploy, as the one to go back to.
     touch('package-1.2.xml', 400);
     touch('package-1.10.xml', 300);
     touch('package-1.9.xml', 200);
@@ -162,7 +169,6 @@ suite('rollback.sh (redeploy previous manifest)', () => {
     const res = run({ ORGS: 'sandbox' });
     expect(res.status).toBe(0);
     expect(res.stdout).not.toContain('destructiveChanges');
-    // The previous manifest is the second most recent deploy: package-1.10 (1.9 is the latest).
     expect(deployCall()).toContain('--manifest manifest/release/deployed/package-1.10.xml');
   });
 
@@ -175,8 +181,6 @@ suite('rollback.sh (redeploy previous manifest)', () => {
     expect(deployCall()).toContain('--manifest manifest/release/deployed/package-1.9.xml');
   });
 
-  // Equal deploy times: every file in a depth-1 clone has the same commit time, so the
-  // version in the name decides which is "previous" (the second newest).
   const pickOnTie = (names) => {
     for (const n of names) touch(n, 100);
     const res = run({ ORGS: 'sandbox' });
@@ -281,32 +285,35 @@ suite('rollback.sh (redeploy previous manifest)', () => {
 
   it('U031: treats an org whose sandbox status cannot be read as production', () => {
     twoManifests();
-    // org list fails
     const res = run();
     expect(res.status).not.toBe(0);
     expect(res.stdout).toContain('--confirm-org');
     expect(deployCall()).toBeUndefined();
   });
 
-  it('U031: an org that is not in the org list counts as production', () => {
+  it('U031: an alias that is not signed in counts as production', () => {
     twoManifests();
     const res = run({ ORGS: 'empty' });
     expect(res.status).not.toBe(0);
     expect(deployCall()).toBeUndefined();
   });
 
-  it('U031: sandbox status comes from sf org list, not from sf org display', () => {
+  it('U031: sandbox status comes from the org itself (#130), not from sf org list or sf org display', () => {
     twoManifests();
     run({ ORGS: 'sandbox' });
     const calls = sfCalls();
-    expect(calls.some((l) => l.startsWith('org list') && l.includes('--json'))).toBe(true);
+    expect(calls.filter((l) => l.startsWith('data query'))).toEqual([
+      'data query --query SELECT IsSandbox FROM Organization LIMIT 1 --target-org target --json',
+    ]);
+    expect(calls.some((l) => l.startsWith('org list'))).toBe(false);
     expect(calls.some((l) => l.startsWith('org display'))).toBe(false);
   });
 
-  it('U031: a sandbox found by its username needs no confirmation', () => {
+  it('U031: a sandbox named by its username needs no confirmation', () => {
     twoManifests();
     const res = run({ ORGS: 'sandbox', SFDT_TARGET_ORG: 'user@example.invalid.sbx' });
     expect(res.status).toBe(0);
+    expect(sfCalls().find((l) => l.startsWith('data query'))).toContain('--target-org user@example.invalid.sbx --json');
     expect(deployCall()).toContain('--test-level NoTestRun');
   });
 
@@ -368,19 +375,27 @@ describe('rollback confirmation environment', () => {
   it('U031: USAGE.md, MCP.md, the MCP tool and the changelog say which orgs need confirmation and which test level runs', () => {
     const usage = read('docs', 'USAGE.md');
     const section = usage.slice(usage.indexOf('### sfdt rollback'), usage.indexOf('### sfdt smoke'));
-    expect(section).toContain('sf org list');
+    expect(section).toContain('Organization.IsSandbox');
+    expect(section).not.toContain('sandbox status is read from `sf org list --json`');
     expect(section).toMatch(/scratch/i);
     expect(section).not.toContain('`NoTestRun` for a sandbox.');
     expect(read('docs', 'MCP.md')).toMatch(/scratch/i);
     expect(read('src', 'lib', 'mcp-server.js')).toMatch(/scratch org/);
-    expect(read('CHANGELOG.md')).toContain('sf org list --json');
+    const changelog = read('CHANGELOG.md');
+    const start = changelog.indexOf('## [0.30.0]');
+    const release = changelog.slice(start, changelog.indexOf('\n## [', start));
+    expect(release).toMatch(/`sfdt rollback` asks the org/);
   });
 
-  it('U031: the CLI skill command reference says, like USAGE.md, that an org not listed as a sandbox or scratch org needs --confirm-org', () => {
+  it('U031: the CLI skill command reference says, like USAGE.md, that an org that does not say it is a sandbox or scratch org needs --confirm-org', () => {
     const ref = read('skills', 'sfdt-cli', 'references', 'commands.md');
     const row = ref.split('\n').find((l) => l.startsWith('| `--confirm-org'));
-    expect(row).toContain('sf org list --json');
-    expect(row).toMatch(/not listed as a sandbox or scratch org/);
+    const usageRow = read('docs', 'USAGE.md').split('\n').find((l) => l.startsWith('| `--confirm-org'));
+    expect(row).toMatch(/does not say it is a sandbox or scratch org/);
+    expect(usageRow).toMatch(/does not say it is a sandbox or scratch org/);
+    expect(row).not.toContain('sf org list');
+    expect(usageRow).not.toContain('sf org list');
+    expect(row).toContain('Organization.IsSandbox');
   });
 });
 
@@ -434,7 +449,6 @@ describe('rollback wording in help, docs and skills', () => {
     const integ = read('scripts', 'integration', 'run-integration-tests.sh');
     expect(integ).not.toContain('should revert to v1');
     expect(integ).not.toContain('rollback to v1');
-    // Across every user-facing file: no sentence says sfdt rolls a deployment back.
     const claim = /\brolls? back (a|the|your) (last )?(successful )?deploy|rollback of (a|the) deploy|deployment rollback|reverts? to (the )?(previous|earlier) (state|content|version)/i;
     for (const f of [
       ['README.md'],

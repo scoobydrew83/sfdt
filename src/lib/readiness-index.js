@@ -22,8 +22,7 @@ export async function runIndexEvidence(orgAlias, config, { auditParams = {}, mon
     runMonitor(orgAlias, config, { params: monitorParams }),
     getOrgId(orgAlias),
   ]);
-  // Both snapshots come from this one run, so they share the org ID; stamping
-  // it lets the Chrome panel later refuse them when it is on another org.
+  // GUARD(test: test/lib/readiness-index.test.js::runIndexEvidence stamps the org ID on both snapshots and the evidence): the Chrome panel refuses results of another org by this id
   const audit = orgId ? { ...auditRun, orgId } : auditRun;
   const monitor = orgId ? { ...monitorRun, orgId } : monitorRun;
   return { audit, monitor, evidence: buildIndexEvidence({ audit, monitor }) };

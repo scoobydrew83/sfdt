@@ -1,8 +1,3 @@
-// ui/clipboard.ts replaced 20 hand-rolled copy sites, several of which had NO
-// catch at all — in a blocked context (an iframe without the permission, a
-// non-secure context) the click did nothing and said nothing. The failure path
-// is therefore the important test here, not the success one.
-
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { copyToClipboard } from '../ui/clipboard.js';
 
@@ -48,16 +43,11 @@ describe('copyToClipboard() — failure', () => {
   });
 
   it('carries the label on the failure message too', async () => {
-    // Folding 12 hand-written failure toasts into one helper initially LOST
-    // this: "Could not copy response" became a generic message, and on a view
-    // with several copy buttons you could no longer tell which one did nothing.
     await copyToClipboard('x', { label: 'response', win: blocked() });
     expect(toastText()).toContain('Could not copy response');
   });
 
   it('does not surface the raw DOMException', async () => {
-    // NotAllowedError / a permissions-policy string tells a user nothing they
-    // can act on.
     await copyToClipboard('x', { label: 'response', win: blocked() });
     expect(toastText()).not.toContain('NotAllowedError');
   });
@@ -65,8 +55,6 @@ describe('copyToClipboard() — failure', () => {
 
 describe('copyToClipboard() — which window', () => {
   it('uses the passed window, never the global one', async () => {
-    // The Workspace hands features a SYNTHETIC window; reading `navigator` off
-    // the global there reaches the wrong one.
     const writeText = vi.fn(async () => {});
     await copyToClipboard('x', { win: fakeWin(writeText) });
     expect(writeText).toHaveBeenCalledOnce();

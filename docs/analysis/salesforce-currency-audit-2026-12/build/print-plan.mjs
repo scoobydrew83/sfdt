@@ -1,7 +1,4 @@
 #!/usr/bin/env node
-// Prints the planning fields of roadmap.json in a compact form. roadmap.json is
-// large; read the plan through this script instead of loading the whole file.
-// It reads one local file and nothing else.
 
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';

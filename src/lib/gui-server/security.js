@@ -21,9 +21,7 @@ export function createOriginGuard(port) {
         return res.status(403).json({ error: 'Forbidden' });
       }
     } else if (!SAFE_METHODS.has(req.method)) {
-      // Non-browser clients (curl, native apps) and stripped-Origin edge cases
-      // cannot drive mutating endpoints. Browsers always send Origin on
-      // cross-origin POST/PATCH/DELETE.
+      // GUARD(test: test/lib/gui-server-security.test.js::rejects POST requests with no Origin header): a mutating request without an Origin header must be refused
       return res.status(403).json({ error: 'Forbidden' });
     }
     next();
@@ -36,9 +34,7 @@ export function createCsrfToken() {
 
 export function requireCsrfToken(req, res, token) {
   const provided = req.get('x-sfdt-csrf');
-  // constantTimeEqual handles non-string / empty input by returning false, so
-  // we don't need a separate `!provided` short-circuit (which would leak
-  // presence-vs-mismatch timing).
+  // GUARD(test: test/lib/gui-server-security.test.js::requireCsrfToken compares a missing token like a wrong one): an early return for a missing token would leak through timing
   if (!constantTimeEqual(provided, token)) {
     res.status(403).json({ error: 'Forbidden' });
     return false;

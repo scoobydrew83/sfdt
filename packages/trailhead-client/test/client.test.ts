@@ -54,8 +54,6 @@ describe('request shape — the hard constraints from the board row', () => {
     const { fetch, requests } = stubFixture('profile-public.json');
     await createTrailheadClient({ fetch }).getProfile('example-handle');
 
-    // The endpoint is unauthenticated, so there is no key for this package to
-    // hold and none should appear anywhere in what it sends (principle #4).
     const serialized = JSON.stringify(requests[0]).toLowerCase();
     for (const marker of ['bearer ', 'apikey', 'api_key', 'sessionid', 'access_token']) {
       expect(serialized, marker).not.toContain(marker);
@@ -202,8 +200,6 @@ describe('retries, rate limiting and backoff', () => {
   it('spaces requests out when a minimum interval is configured', async () => {
     const { fetch } = stubFixture('profile-public.json', 2);
     const { sleep, waits } = recordingSleep();
-    // A frozen clock is the worst case for a throttle: every request looks
-    // instantaneous, so the full interval must be waited each time.
     const client = createTrailheadClient({ fetch, sleep, now: FIXED_NOW, minRequestIntervalMs: 250 });
 
     await client.getProfile('handle-one');
@@ -321,9 +317,6 @@ describe('construction', () => {
 
 describe('error classification is accurate, not just safe (issue #21)', () => {
   it('reports the status that actually ended the loop, not a stale 429', async () => {
-    // lastRateLimit was set on any 429 and never cleared, so a 429 followed by a
-    // 503 threw a rate-limit error for a response that was not one — a caller
-    // branching on the type to honour retryAfterSeconds got a wrong diagnosis.
     const { sleep } = recordingSleep();
     const { fetch } = stubFetch([
       { status: 429, headers: { 'retry-after': '1' } },
@@ -334,7 +327,7 @@ describe('error classification is accurate, not just safe (issue #21)', () => {
     const err = await client.getProfile('example-handle').catch((e) => e);
     expect(err).toBeInstanceOf(TrailheadTransportError);
     expect(err).not.toBeInstanceOf(TrailheadRateLimitError);
-    expect(err.status).toBe(503);   // the response that actually ended the loop
+    expect(err.status).toBe(503);
   });
 
   it('still reports a rate limit when 429 is what exhausted the retries', async () => {
@@ -349,9 +342,6 @@ describe('error classification is accurate, not just safe (issue #21)', () => {
   });
 
   it('surfaces a GraphQL error when data is an empty object', async () => {
-    // Only null/undefined counted as "no data", so an unrecognised error beside
-    // `data: {}` was dropped and normalize then threw NotFound — reporting a
-    // transient server error as "this handle does not exist", permanently.
     const { fetch } = stubFetch([
       {
         status: 200,
@@ -385,7 +375,6 @@ describe('an unknown profile typename is not called "private" (issue #21)', () =
       expect(err).toBeInstanceOf(TrailheadProfileUnavailableError);
       expect(err).not.toBeInstanceOf(TrailheadProfilePrivateError);
       expect(err.typename).toBe(typename);
-      // it must still refuse to read — failing safe was never the problem
       expect(err.message).not.toMatch(/is private/);
     },
   );
@@ -393,9 +382,6 @@ describe('an unknown profile typename is not called "private" (issue #21)', () =
 
 describe('concurrent calls for one handle make one request (issue #21)', () => {
   it('de-duplicates in-flight loads, not just resolved ones', async () => {
-    // The cache was only consulted before load() started and only stored the
-    // resolved value, so a burst racing the first request all missed — the
-    // opposite of what cache.ts says the cache is for.
     const { fetch, requests } = stubFixture('profile-public.json');
     const client = createTrailheadClient({ fetch, now: FIXED_NOW, cacheTtlMs: 60_000 });
 
@@ -405,5 +391,46 @@ describe('concurrent calls for one handle make one request (issue #21)', () => {
 
     expect(requests).toHaveLength(1);
     expect(new Set(results.map((r) => r.handle)).size).toBe(1);
+  });
+});
+
+describe('guards of the request loop', () => {
+  it('the awards of an unrecognised profile type are unavailable, not private', async () => {
+    const { fetch } = stubFetch([{ status: 200, body: JSON.stringify({ data: { profile: { __typename: 'DeletedProfile' } } }) }]);
+    const err = await createTrailheadClient({ fetch }).getEarnedAwards('example-handle').catch((e) => e);
+    expect(err).toBeInstanceOf(TrailheadProfileUnavailableError);
+  });
+
+  it('warns once when a timeout is set but the runtime cannot abort a request', async () => {
+    const warnings: string[] = [];
+    const runtime = globalThis as { AbortController?: unknown; console: { warn: unknown } };
+    const { AbortController: saved } = runtime;
+    const { warn } = runtime.console;
+    delete runtime.AbortController;
+    runtime.console.warn = (message: string) => warnings.push(message);
+    try {
+      const body = readFixture('profile-public.json');
+      const { fetch } = stubFetch([{ status: 200, body }, { status: 200, body }]);
+      const client = createTrailheadClient({ fetch, timeoutMs: 1000 });
+      await client.getProfile('handle-one');
+      await client.getProfile('handle-two');
+    } finally {
+      runtime.AbortController = saved;
+      runtime.console.warn = warn;
+    }
+    expect(warnings).toEqual([expect.stringMatching(/no timeout is applied/)]);
+  });
+
+  it('one failed wait does not block every later request', async () => {
+    const body = readFixture('profile-public.json');
+    const { fetch } = stubFetch([{ status: 200, body }, { status: 200, body }]);
+    let waits = 0;
+    const sleep = async () => {
+      if (++waits === 1) throw new Error('interrupted');
+    };
+    const client = createTrailheadClient({ fetch, sleep, now: FIXED_NOW, minRequestIntervalMs: 250 });
+    await client.getProfile('handle-one');
+    await expect(client.getProfile('handle-two')).rejects.toThrow('interrupted');
+    await expect(client.getProfile('handle-three')).resolves.toBeDefined();
   });
 });

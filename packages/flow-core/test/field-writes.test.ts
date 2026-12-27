@@ -1,3 +1,4 @@
+import type { RawFlowMetadata } from '../src/normalize.js';
 import { describe, it, expect } from 'vitest';
 import {
   extractFieldWrites,
@@ -45,8 +46,6 @@ describe('flow-core/field-writes', () => {
     });
 
     it('never reports a READ as a write (Get Records, entry criteria, filters)', () => {
-      // Industry is read by the entry criteria and by Get_Account's filter;
-      // Origin is the start filter; Subject/Id are queried fields.
       for (const readOnlyField of ['Industry', 'Origin', 'Id']) {
         expect(writes.some((w) => w.field === readOnlyField)).toBe(false);
       }
@@ -75,7 +74,6 @@ describe('flow-core/field-writes', () => {
     });
 
     it('does not treat the element filters as writes', () => {
-      // Id appears only in Update_Account_Rating's filter.
       expect(writes.some((w) => w.field === 'Id')).toBe(false);
     });
   });
@@ -88,6 +86,16 @@ describe('flow-core/field-writes', () => {
         '?.Email:assignment:inferred',
         'Contact.FirstName:assignment:confirmed',
       ]);
+    });
+
+    it('takes the object of an update from the record variable it points at', () => {
+      const writes = extractFieldWrites({
+        variables: [{ name: 'acct', dataType: 'SObject', objectType: 'Account' }],
+        recordUpdates: [
+          { name: 'Save', inputReference: 'acct', inputAssignments: [{ field: 'Region__c', value: { stringValue: 'EMEA' } }] },
+        ],
+      } as unknown as RawFlowMetadata);
+      expect(writes).toMatchObject([{ object: 'Account', field: 'Region__c', status: 'confirmed' }]);
     });
 
     it('marks an unresolvable head as inferred rather than dropping or confirming it', () => {
@@ -111,12 +119,7 @@ describe('flow-core/field-writes', () => {
       expect(hop.status).toBe('inferred');
     });
 
-    // The resolver used to run a fixed two passes, so a chain longer than two —
-    // or one declared in reverse dependency order — silently degraded to
-    // `inferred`. It now iterates to a fixed point, which is order-independent.
     describe('a chain of loops resolves regardless of declaration order', () => {
-      // outer -> mid -> inner, each iterating the previous loop's output. Only
-      // `Get_Cases` states an object; every other binding is transitive.
       const chained = (order: 'forward' | 'reverse') => {
         const loops = [
           { name: 'Outer', collectionReference: 'Get_Cases' },
@@ -151,8 +154,6 @@ describe('flow-core/field-writes', () => {
     });
 
     it('terminates on a cyclic loop chain instead of spinning', () => {
-      // A self-referential / mutually-referential collection can never resolve;
-      // the fixed point must stop rather than iterate forever.
       const cyclic = {
         label: 'Cyclic',
         loops: [
@@ -251,8 +252,6 @@ describe('flow-core/field-writes', () => {
       });
 
       it('never rescues a same-named write on a DIFFERENT object', () => {
-        // Task.Status is a real, bound write — it must not answer a Case.Status query
-        // under either mode.
         for (const requireResolvedObject of [false, true]) {
           const rows = filterFieldWrites(writes, {
             field: 'Status',

@@ -4,12 +4,6 @@ import * as heuristics from '../../src/lib/explain-heuristics.js';
 
 const { runHeuristicAnalysis } = heuristics;
 
-// Captured with the installed Salesforce CLI 2.161.16 (no org exists here): its own
-// DeployResultFormatter (plugin-deploy-retrieve 4.4.7) and source-deploy-retrieve turned a
-// failed Metadata API deploy response into the `--json` envelope and the terminal text that
-// `sf project deploy start|report` print. The response itself is synthetic, with placeholder
-// ids and paths; the notification code is a placeholder. `deploy-start-no-org.json` is the
-// real error envelope of `sf project deploy start --json` with no org (stack trimmed).
 const fixture = (name) => fs.readFileSync(new URL(`../fixtures/sf-2.161.16/${name}`, import.meta.url), 'utf8');
 const FAILED_JSON = fixture('deploy-start-failed.json');
 const FAILED_TEXT = fixture('deploy-start-failed.txt');
@@ -73,7 +67,6 @@ describe('structured deploy result first (U063)', () => {
     expect(all).toContain('ApexClass AccountService (classes/AccountService.cls:12:9): Variable does not exist: accountRepo');
     expect(all).toContain('Test AccountServiceTest.createsInvoice failed');
     expect(all).toContain('Average test coverage across all Apex Classes and Triggers is 61%');
-    // catalogue hints still attach to the structured problem text
     expect(all).toContain('`CustomField Invoice__c.Amount__c` is not in the org');
     expect(r.markdown).toContain('structured deploy result');
   });

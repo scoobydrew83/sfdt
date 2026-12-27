@@ -1,14 +1,3 @@
-// State + rendering for the browser-action popup — the thin entry point users
-// expect after installing. It shows, for the active tab: whether it's a
-// Salesforce page, which org, whether the user has a live session for that org,
-// and whether the local sfdt bridge is reachable — plus quick buttons and a
-// version line.
-//
-// Split from the entrypoint (entrypoints/popup/main.ts) so the state machine
-// and the DOM builder are unit-testable in happy-dom. Rendering is
-// createElement + textContent only (zero innerHTML). Colours are --sfdt-*
-// tokens, so the popup inherits any future theme (P0-2) automatically.
-
 import { salesforceHostFromUrl } from './sf-tab.js';
 import { mySalesforceHostname } from './hostname.js';
 import { icon } from './icons.js';
@@ -101,8 +90,6 @@ export interface PopupHandlers {
   onOpenOptions: () => void;
 }
 
-// Status → dot CLASS. Was a token string set as an inline background; the
-// colours now live with every other threshold colour in lib/ui-styles.ts.
 const CLASS_FOR_STATUS: Record<SessionStatus | BridgeStatus, string> = {
   active: 'sfdt-ok',
   connected: 'sfdt-ok',
@@ -199,14 +186,11 @@ export function renderPopup(
   while (root.firstChild) root.removeChild(root.firstChild);
 
   const head = doc.createElement('div');
-  // Shared with the ⚡ side menu (lib/ui-styles.ts). Both surfaces used to
-  // declare this row's padding/border/gap independently and identically.
   head.className = 'sfdt-panel-head';
   head.appendChild(glyph(doc, 'bolt'));
   const heading = doc.createElement('h1');
   heading.id = 'sfdt-popup-title';
   heading.className = 'sfdt-panel-title';
-  // The ⚡ moved into the icon beside it — two bolts side by side otherwise.
   heading.textContent = 'SFDT for Salesforce';
   head.appendChild(heading);
   root.appendChild(head);
@@ -245,12 +229,7 @@ export function renderPopup(
 
   const actions = doc.createElement('div');
   actions.className = 'sfdt-popup-actions';
-  // The docked side panel and the Workspace both host the same tools and both
-  // work from any tab (bind-on-open, else an org picker). Which one leads is the
-  // user's `defaultSurface` preference (P2-3 PR-2, behaviour C): when they prefer
-  // the panel AND this browser has chrome.sidePanel (Chrome; Firefox uses the
-  // native sidebar and has no button here), the panel is the primary action;
-  // otherwise the Workspace leads as before.
+  // GUARD(test: extension/test/popup.test.ts::ignores the 'panel' preference on Firefox): Firefox has no side panel to open
   const panelPreferred = state.defaultSurface === 'panel' && state.hasSidePanel;
   if (panelPreferred) {
     actions.appendChild(button(doc, 'Open side panel', handlers.onOpenPanel, true, 'panel'));
@@ -261,14 +240,12 @@ export function renderPopup(
       actions.appendChild(button(doc, 'Open side panel', handlers.onOpenPanel, false, 'panel'));
     }
   }
-  // The palette (⚡ menu) only exists on a Salesforce page's content script.
+  // GUARD(test: extension/test/popup.test.ts::renders the "not a Salesforce tab" state and hides the Quick menu button): the menu exists on Salesforce pages only
   if (state.isSalesforceTab) {
     actions.appendChild(button(doc, 'Quick menu', handlers.onOpenPalette, false, 'search'));
   }
   root.appendChild(actions);
 
-  // Settings + version pinned to the bottom edge, so the action list above can
-  // grow without pushing the version off or leaving it floating mid-card.
   const foot = doc.createElement('div');
   foot.className = 'sfdt-popup-foot';
   const settings = button(doc, 'Settings', handlers.onOpenOptions, false, 'settings');

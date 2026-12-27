@@ -38,8 +38,6 @@ const HEURISTIC_PATTERNS = [
     pattern: /Entity is not org-accessible/gi,
     hint: () => 'A referenced object/permission is not enabled in the target org.',
   },
-  // Dependency ordering: the component refers to metadata that is neither in the org nor in
-  // this deployment (Metadata API wording, for example from a permission set or layout).
   {
     pattern: /no (\w+) named (\S+?) found/g,
     hint: (m) =>
@@ -55,7 +53,6 @@ const HEURISTIC_PATTERNS = [
     hint: () =>
       'INVALID_CROSS_REFERENCE_KEY: a reference points at a record or component the target org does not have — a missing dependency; include the referenced metadata first.',
   },
-  // A record save failed inside a trigger, flow or validation rule, usually in a test.
   {
     pattern: /CANNOT_INSERT_UPDATE_ACTIVATE_ENTITY(?:,\s*(\w+): execution of (\w+))?/g,
     hint: (m) =>
@@ -63,7 +60,6 @@ const HEURISTIC_PATTERNS = [
         ? `CANNOT_INSERT_UPDATE_ACTIVATE_ENTITY: \`${m[1]}\` (${m[2]}) failed while saving a record — a trigger, flow or validation rule side effect; fix that automation or the test data that reaches it.`
         : 'CANNOT_INSERT_UPDATE_ACTIVATE_ENTITY: a trigger, flow or validation rule failed while saving a record — inspect the automation named in the message.',
   },
-  // Test failures in a deploy (the `Test Failures [n]` block of `sf project deploy start|report`).
   {
     pattern: /^Test Failures \[(\d+)\]/gm,
     hint: (m) =>
@@ -73,7 +69,6 @@ const HEURISTIC_PATTERNS = [
     pattern: /System\.AssertException: Assertion Failed(?::\s*([^\n]*))?/g,
     hint: (m) => `A test assertion failed${m[1] ? ` (${m[1].trim()})` : ''} — the code or the test's expectation changed.`,
   },
-  // API version retirement (Salesforce CLI messages and the SOAP fault for a retired version).
   {
     pattern: /API versions up to (\d+) are deprecated/g,
     hint: (m) =>
@@ -89,7 +84,6 @@ const HEURISTIC_PATTERNS = [
   },
 ];
 
-/** Catalogue hints for one piece of text (a whole log, or one structured problem). */
 function catalogueHints(text, limit = MAX_HEURISTIC_ERRORS) {
   const findings = [];
   for (const { pattern, hint } of HEURISTIC_PATTERNS) {
@@ -109,7 +103,6 @@ function location(f) {
   return ` (${f.file}${pos})`;
 }
 
-/** Findings from a structured deploy result: every failure, then the catalogue hints on its text. */
 function structuredFindings(result) {
   if (result.kind === 'error') {
     return [`sf reported ${result.name}: ${result.message}`, ...catalogueHints(result.message)];
@@ -146,24 +139,10 @@ function structuredFindings(result) {
   return [...lines.slice(0, MAX_HEURISTIC_ERRORS), ...hints];
 }
 
-/**
- * The failures of a structured result, for the AI prompt: the summary without successes,
- * coverage data or file lists.
- */
 export function formatStructuredForAi(result) {
   return JSON.stringify(result, null, 2);
 }
 
-/**
- * Offline analysis of a deploy log. A structured deploy result (`sf project deploy
- * start|validate|report|resume|quick --json`, or an sfdt deploy archive holding one) is read
- * first, from componentFailures and runTestResult; the regex catalogue runs on the text only
- * when there is no structured result (pasted terminal output), and otherwise on the problem
- * text of each structured failure.
- *
- * @param {string} logContent
- * @returns {{found: boolean, findings: string[], markdown: string, source: 'deploy-result'|'text', structured: object|null}}
- */
 export function runHeuristicAnalysis(logContent) {
   const structured = readDeployResult(logContent);
   const findings = structured ? structuredFindings(structured) : catalogueHints(logContent);

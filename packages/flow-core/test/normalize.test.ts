@@ -24,6 +24,15 @@ describe('flow-core/normalize', () => {
       expect(normalize(meta).meta.flowType).toBe('RecordTriggered');
     });
 
+    it('RecordTriggered although Salesforce saves the flow as AutoLaunchedFlow', () => {
+      const meta: RawFlowMetadata = {
+        label: 't',
+        processType: 'AutoLaunchedFlow',
+        start: { recordTriggerType: 'Update', object: 'Account' },
+      };
+      expect(normalize(meta).meta.flowType).toBe('RecordTriggered');
+    });
+
     it('Autolaunched for processType Flow / AutoLaunchedFlow / Workflow', () => {
       for (const pt of ['Flow', 'AutoLaunchedFlow', 'Workflow']) {
         const meta: RawFlowMetadata = { label: 't', processType: pt };
@@ -48,16 +57,16 @@ describe('flow-core/normalize', () => {
     });
 
     it('timing BeforeSave', () => {
-      // The original upstream detectTriggerTiming preferred recordTriggerType when set; only
-      // falls back to triggerType when it is absent. So this fixture omits
-      // recordTriggerType.
       const flow = normalize({ start: { triggerType: 'RecordBeforeSave' } });
       expect(flow.trigger.timing).toBe('BeforeSave');
     });
 
+    it('timing comes from triggerType even when recordTriggerType is set', () => {
+      const flow = normalize({ start: { triggerType: 'RecordAfterSave', recordTriggerType: 'Update' } });
+      expect(flow.trigger.timing).toBe('AfterSave');
+    });
+
     it('event CreateOrUpdate from recordTriggerType (real Salesforce shape)', () => {
-      // Real metadata: timing lives in triggerType (RecordAfterSave), the
-      // event in recordTriggerType (CreateAndUpdate) — not baked into one field.
       const flow = normalize({
         start: { triggerType: 'RecordAfterSave', recordTriggerType: 'CreateAndUpdate' },
       });
@@ -254,7 +263,7 @@ describe('flow-core/normalize', () => {
             name: 'S',
             fields: [
               { fieldType: 'ComponentInstance', extensionName: 'c:MyComponent' },
-              { fieldType: 'ComponentInstance', extensionName: 'flowruntime:input' }, // standard, ignored
+              { fieldType: 'ComponentInstance', extensionName: 'flowruntime:input' },
             ],
           },
         ],
@@ -268,12 +277,8 @@ describe('flow-core/normalize', () => {
           {
             name: 'S',
             fields: [
-              // User component — should be kept.
               { fieldType: 'ComponentInstance', extensionName: 'c:CustomCmp' },
-              // Managed-package component — should be kept.
               { fieldType: 'ComponentInstance', extensionName: 'mypkg:Widget' },
-              // Standard Lightning namespaces — every one of these ships
-              // with Salesforce, so they must not surface as dependencies.
               { fieldType: 'ComponentInstance', extensionName: 'flowruntime:input' },
               { fieldType: 'ComponentInstance', extensionName: 'force:outputField' },
               { fieldType: 'ComponentInstance', extensionName: 'forceContent:fileUpload' },

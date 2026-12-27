@@ -18,8 +18,6 @@ function setSetupUrl(): void {
 }
 
 function setNonSalesforceUrl(): void {
-  // Same-origin (cross-origin replaceState is blocked) but matches no context →
-  // detectContext returns NONE.
   window.history.replaceState({}, '', 'https://x.lightning.force.com/lightning/page/home');
 }
 
@@ -88,7 +86,6 @@ describe('debug-log-viewer — onActivate context gate', () => {
     await flush();
     expect(document.querySelector('.sfdt-view-overlay')).toBeNull();
     expect(api.toolingQuery).not.toHaveBeenCalled();
-    // A warning toast is shown instead.
     expect(document.querySelector('.sfdt-toast')?.textContent).toContain('debug logs');
   });
 });
@@ -149,7 +146,6 @@ describe('debug-log-viewer — log table', () => {
     const feature = createDebugLogViewerFeature({ api });
     await feature.onActivate?.();
     await flush();
-    // The clickable row is inside the table; click the one containing the operation.
     const rows = Array.from(
       document.querySelectorAll<HTMLElement>('.sfdt-view-overlay tbody tr'),
     ).filter((tr) => tr.textContent?.includes('/apex/run'));
@@ -248,13 +244,11 @@ describe('debug-log-viewer — auto-refresh timer lifecycle', () => {
     expect(setSpy.mock.calls[0]![1]).toBe(AUTO_REFRESH_INTERVAL_MS);
     const handle = setSpy.mock.results[0]!.value;
 
-    // The interval callback re-runs load().
     const cb = setSpy.mock.calls[0]![0] as () => void;
     cb();
     await flush();
     expect(toolingQuery).toHaveBeenCalledTimes(2);
 
-    // Teardown must clear the exact interval — no orphan timer.
     await feature.teardown?.();
     expect(clearSpy).toHaveBeenCalledWith(handle);
 
@@ -295,8 +289,6 @@ describe('debug-log-viewer — bulk delete', () => {
   }
 
   it('deletes ALL org ApexLogs (paginated) after count-confirm, then refreshes', async () => {
-    // Page 1 is not `done` and carries a nextRecordsUrl → the feature must
-    // follow it via queryMore to get the true total, not the first page.
     const query = vi.fn(async () => ({
       records: [{ Id: '07L000000000001' }, { Id: '07L000000000002' }],
       done: false,
@@ -323,11 +315,9 @@ describe('debug-log-viewer — bulk delete', () => {
     deleteButton().click();
     await flush();
 
-    // The Id query paginated to the true total (3), not the first page (2).
     expect(query).toHaveBeenCalledWith('SELECT Id FROM ApexLog');
     expect(queryMore).toHaveBeenCalledWith('/services/data/query/next-1');
 
-    // Count-confirm dialog quotes the TRUE org total.
     const dialog = document.querySelector<HTMLElement>('.sfdt-confirm-overlay [role="dialog"]')!;
     expect(dialog).not.toBeNull();
     expect(dialog.getAttribute('aria-modal')).toBe('true');
@@ -339,12 +329,10 @@ describe('debug-log-viewer — bulk delete', () => {
     confirm.click();
     await flush();
 
-    // One DELETE per Id across BOTH pages, to the Tooling ApexLog endpoint.
     expect(apiRequest).toHaveBeenCalledTimes(3);
     for (const id of ['07L000000000001', '07L000000000002', '07L000000000003']) {
       expect(apiRequest).toHaveBeenCalledWith('DELETE', buildLogDeleteEndpoint(id));
     }
-    // Dialog dismissed and the list re-queried.
     expect(document.querySelector('.sfdt-confirm-overlay')).toBeNull();
     expect(toolingQuery).toHaveBeenCalledTimes(2);
   });
@@ -376,13 +364,6 @@ describe('debug-log-viewer — bulk delete', () => {
   });
 
   it('returns focus to the Delete button when the confirm is cancelled (C-FIX-5)', async () => {
-    // #326's B1, on the surface it was deferred from. The trigger used to be
-    // disabled across the count fetch AND the dialog, and `.focus()` on a
-    // disabled element is a specified no-op — so cancelling a destructive
-    // dialog dropped a keyboard user on <body>. The sweep in
-    // test/confirm-dialog-trigger-contract.test.ts catches the SHAPE; this
-    // catches the behaviour, because a shape rule can be satisfied by moving
-    // the disable into a helper without fixing anything.
     const apiRequest = vi.fn(async () => null);
     const feature = createDebugLogViewerFeature({
       api: fakeApi({
@@ -416,9 +397,6 @@ describe('debug-log-viewer — bulk delete', () => {
   });
 
   it('keeps the trigger busy across the count, and focusable once the dialog is up', async () => {
-    // The reason a one-line move was not the fix. The count is a paginated
-    // fetch that genuinely needs a busy affordance; what it must not do is
-    // still hold it when the dialog opens. Both halves, in one run.
     let release!: () => void;
     const counted = new Promise<void>((r) => {
       release = r;
@@ -441,11 +419,7 @@ describe('debug-log-viewer — bulk delete', () => {
     expect(btn.disabled, 'disabled while the org is being counted').toBe(true);
     expect(document.querySelector('.sfdt-confirm-overlay')).toBeNull();
 
-    // Chrome moves focus to <body> when the focused element is disabled;
-    // happy-dom keeps `activeElement` on it (and makes `blur()` a no-op once
-    // disabled), so the test does it by hand. Without this line the feature's
-    // focus restore is unobservable here and the busy affordance would quietly
-    // re-create B1 in a real browser only.
+    // GUARD(test: extension/test/debug-log-viewer.test.ts::keeps the trigger busy across the count, and focusable once the dialog is up): happy-dom keeps focus on a disabled button; Chrome does not
     document.body.focus();
     expect(document.activeElement).toBe(document.body);
 
@@ -511,7 +485,6 @@ describe('debug-log-viewer — filter, selection and limits', () => {
   }
 
   it('filters the loaded page in memory, without re-querying', async () => {
-    // A Tooling round-trip per keystroke would be the obvious wrong shape here.
     const api = threeLogs();
     const feature = createDebugLogViewerFeature({ api });
     await feature.onActivate?.();
@@ -524,7 +497,6 @@ describe('debug-log-viewer — filter, selection and limits', () => {
     expect(rows()[0]?.textContent).toContain('/apex/two');
     expect(api.toolingQuery).toHaveBeenCalledTimes(1);
 
-    // The count reports both numbers while a filter is narrowing the view.
     expect(document.querySelector('.sfdt-view-overlay')?.textContent).toContain('1 of 3 logs');
 
     filterInput().value = '';
@@ -561,7 +533,6 @@ describe('debug-log-viewer — filter, selection and limits', () => {
     expect(rows()[0]!.getAttribute('aria-current')).toBe('true');
     expect(rows()[1]!.getAttribute('aria-current')).toBeNull();
 
-    // Selecting another row moves the marker rather than accumulating one.
     rows()[1]!.click();
     await flush();
     expect(rows()[0]!.getAttribute('aria-current')).toBeNull();
@@ -611,7 +582,6 @@ describe('debug-log-viewer — filter, selection and limits', () => {
       'SOQL',
     ]);
     expect(tiles[0]?.textContent).toContain('3.0 MB');
-    // The body was fetched once — the limits ride on the pane's fetch.
     expect(apiGetText).toHaveBeenCalledTimes(1);
   });
 

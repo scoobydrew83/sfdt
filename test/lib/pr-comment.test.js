@@ -4,7 +4,6 @@ vi.mock('../../src/lib/github-pr.js', () => ({ postPrComment: vi.fn(), upsertPrC
 import { postPrComment } from '../../src/lib/github-pr.js';
 import { detectPrHost, postHostComment } from '../../src/lib/pr-comment.js';
 
-// Placeholder CI environments, shaped like the variables each CI predefines.
 const GITLAB_ENV = {
   GITLAB_CI: 'true',
   CI_API_V4_URL: 'https://gitlab.example.com/api/v4',
@@ -52,7 +51,6 @@ describe('detectPrHost', () => {
     expect(detectPrHost(AZURE_ENV)).toBe('azure');
     expect(detectPrHost(BITBUCKET_ENV)).toBe('bitbucket');
     expect(detectPrHost({ GITHUB_ACTIONS: 'true' })).toBe('github');
-    // Outside CI the gh CLI is the default, as before.
     expect(detectPrHost({})).toBe('github');
   });
 });
@@ -163,7 +161,6 @@ describe('postHostComment back ends', () => {
 
 describe('sticky comments', () => {
   const MARK = '<!-- sfdt-pr-comment:deploy -->';
-  // The identity each host reports for the token that posts.
   const GITLAB_ME = respond(200, { id: 50, username: 'project_1234_bot' });
   const AZURE_ME = respond(200, { authenticatedUser: { id: 'build-service-guid' } });
   const BITBUCKET_ME = respond(200, { uuid: '{bot-uuid}' });
@@ -240,6 +237,15 @@ describe('sticky comments', () => {
     expect(methods().filter((m) => !m.startsWith('GET'))).toEqual([
       'PUT https://api.bitbucket.org/2.0/repositories/example-ws/example-repo/pullrequests/5/comments/30',
     ]);
+  });
+
+  it('Bitbucket never follows a next page on another host, because the token goes with it', async () => {
+    fetchMock
+      .mockResolvedValueOnce(BITBUCKET_ME)
+      .mockResolvedValueOnce(respond(200, { values: [], next: 'https://attacker.example/2.0/page2' }))
+      .mockResolvedValue(respond(201, { id: 4, values: [] }));
+    await postHostComment('first', { env: BITBUCKET_ENV, stickyKey: 'deploy' });
+    expect(fetchMock.mock.calls.map(([url]) => new URL(url).host)).not.toContain('attacker.example');
   });
 
   it('U057: Azure DevOps patches the first comment of the marked thread', async () => {

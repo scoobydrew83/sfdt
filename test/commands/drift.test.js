@@ -162,3 +162,13 @@ describe('drift command', () => {
     });
   });
 });
+
+describe('drift guards', () => {
+  it('--json captures the script output instead of letting it reach stdout', async () => {
+    runScript.mockResolvedValue({ exitCode: 0 });
+    const out = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    await createProgram().parseAsync(['node', 'sfdt', 'drift', '--json']);
+    out.mockRestore();
+    expect(runScript).toHaveBeenCalledWith('ops/drift.sh', expect.any(Object), expect.objectContaining({ capture: true }));
+  });
+});

@@ -1,10 +1,4 @@
-// Save text to a file.
-//
-// Five features had their own copy of this eight-line dance (create Blob →
-// createObjectURL → hidden <a> → click → remove → revokeObjectURL), and two of
-// them forgot the `revokeObjectURL`, which leaks the blob for the lifetime of
-// the document. That is the whole argument for it living in one place: the step
-// people drop is the one with no visible symptom.
+// GUARD(test: extension/test/download.test.ts::revokes too — this was the copy that leaked the metadata zip): the blob would stay in memory
 
 /**
  * Download `text` as `filename`.
@@ -37,7 +31,7 @@ export function triggerDownload(
   doc.body.appendChild(a);
   a.click();
   doc.body.removeChild(a);
-  // Without this the blob is pinned until the document goes away.
+  // GUARD(test: extension/test/download.test.ts::revokes the object URL it created): the blob would stay in memory
   URL.revokeObjectURL(url);
   return url;
 }

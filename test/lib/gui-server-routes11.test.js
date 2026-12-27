@@ -38,7 +38,6 @@ vi.mock('fs-extra', () => ({
   },
 }));
 
-// Dispatch the mocked `sfdt <subcommand> --json` envelope off the args array.
 const execa = vi.hoisted(() => vi.fn(async (_bin, args = []) => {
   const sub = args.filter((a) => !a.startsWith('-') && !a.includes('/')).join(' ');
   const env = (result, status = 0, message) => ({
@@ -70,7 +69,7 @@ const MOCK_CONFIG = {
 let app;
 beforeAll(async () => {
   app = createGuiApp(MOCK_CONFIG, '0.0.0', 7654);
-  await request(app).get('/api/csrf-token'); // warm up; these GETs need no CSRF
+  await request(app).get('/api/csrf-token');
 });
 afterAll(async () => { await app.cleanup?.(); });
 beforeEach(() => { execa.mockClear(); });

@@ -103,7 +103,8 @@ If the project uses the sfdt CLI (`.sfdt/` directory present), it has native flo
 # Health analysis of every Flow with an active version (writes logs/flow-scan-latest.json)
 sfdt flow scan --org <alias> --json
 
-# Find record-triggered flows that collide on the same object + timing + event
+# Record-triggered flows on the same object + timing + event, in trigger order;
+# `flagged` groups have a flow without a trigger order of its own, or one that could not be read
 sfdt flow conflicts --org <alias> --json
 ```
 

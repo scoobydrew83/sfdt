@@ -1,7 +1,3 @@
-// Vitest setup: install a minimal in-memory shim for chrome.storage and
-// chrome.runtime so settings.ts and feature-registry.ts can run unmodified
-// under happy-dom. Production code uses the real chrome.* APIs.
-
 import { vi } from 'vitest';
 
 type StorageBucket = Record<string, unknown>;
@@ -60,10 +56,7 @@ function makeStorageArea(bucket: StorageBucket, areaName: 'local' | 'sync') {
     },
   },
   runtime: {
-    // Real Chrome always exposes this in a content script / extension page; it
-    // goes undefined only when the context is invalidated. lib/salesforce-api.ts
-    // reads it to tell "extension was swapped under this tab" apart from "no
-    // Salesforce session", so a mock without it is an unfaithful mock.
+    // GUARD(test: extension/test/salesforce-api.test.ts::throws "No Salesforce session" when the proxy returns no errors): a live extension would look like a replaced one
     id: 'sfdt-test-extension-id',
     sendMessage: vi.fn(),
     lastError: undefined,
@@ -77,7 +70,6 @@ function makeStorageArea(bucket: StorageBucket, areaName: 'local' | 'sync') {
   },
 };
 
-// Reset between test files so storage state doesn't leak.
 import { beforeEach } from 'vitest';
 beforeEach(() => {
   for (const k of Object.keys(localBucket)) delete localBucket[k];

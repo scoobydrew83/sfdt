@@ -10,8 +10,6 @@ const { asArray } = _metadataRetrieveTestApi();
 
 function fakeApi(overrides: Partial<SalesforceApiClient> = {}): SalesforceApiClient {
   return {
-    // The real client always exposes apiVersion (sourced from SF_API_VERSION);
-    // the feature reads it synchronously to build the SOAP version string.
     apiVersion: 'v62.0',
     apiSoap: vi.fn(async (wsdl: string, method: string, _args: any) => {
       if (method === 'describeMetadata') {
@@ -91,10 +89,8 @@ describe('metadata-retrieve — UI & Operations', () => {
     await new Promise((r) => setTimeout(r, 0));
     await new Promise((r) => setTimeout(r, 0));
 
-    // Verify describe was called
     expect(api.apiSoap).toHaveBeenCalledWith('Metadata', 'describeMetadata', { apiVersion: '62.0' }, { mutating: false });
 
-    // Renders the metadata types in the tree
     expect(document.body.textContent).toContain('ApexClass');
     expect(document.body.textContent).toContain('CustomObject');
   });
@@ -136,7 +132,6 @@ describe('metadata-retrieve — UI & Operations', () => {
 
   it('runs retrieve and polls job status', async () => {
     setSalesforceUrl();
-    // Custom mock to verify polling works
     let checkCount = 0;
     const api = fakeApi({
       apiSoap: vi.fn(async (wsdl: string, method: string, _args: any) => {
@@ -167,7 +162,6 @@ describe('metadata-retrieve — UI & Operations', () => {
     expect(retrieveBtn).not.toBeNull();
     retrieveBtn?.click();
 
-    // Fast-forward standard polling timeouts
     await new Promise((r) => setTimeout(r, 0));
     await new Promise((r) => setTimeout(r, 2050));
     await new Promise((r) => setTimeout(r, 2050));
@@ -177,12 +171,6 @@ describe('metadata-retrieve — UI & Operations', () => {
     expect(checkCount).toBe(2);
   });
 });
-
-// ---------------------------------------------------------------------------
-// Logic-focused additions. The runners (loadMetadataDescribe, toggleExpand,
-// generatePackageXml, runRetrieve, runDeploy, loadFromPackageXml) aren't
-// exported, so they're driven through the same DOM the production UI builds.
-// ---------------------------------------------------------------------------
 
 function flush(): Promise<void> {
   return new Promise((r) => setTimeout(r, 0));
@@ -237,7 +225,6 @@ describe('metadata-retrieve — tree expansion & package.xml', () => {
     await flush();
     await flush();
 
-    // Report (not a folder itself) is queried as the ReportFolder pseudo-type
     expect(api.apiSoap).toHaveBeenCalledWith(
       'Metadata',
       'listMetadata',
@@ -245,12 +232,9 @@ describe('metadata-retrieve — tree expansion & package.xml', () => {
       { mutating: false },
     );
 
-    // Managed (namespaced) member excluded; unmanaged member rendered
     expect(document.body.textContent).toContain('MyReport');
     expect(document.body.textContent).not.toContain('Pkg__Report');
 
-    // Selecting the parent cascades to children in the tree, but the manifest
-    // keeps the sticky whole-type wildcard (expanding never narrows it).
     const reportChk = Array.from(document.querySelectorAll('span'))
       .find((s) => s.textContent === 'Report')!
       .parentElement!.querySelector('input[type="checkbox"]') as HTMLInputElement;
@@ -261,7 +245,6 @@ describe('metadata-retrieve — tree expansion & package.xml', () => {
     expect(textarea.value).toContain('<name>Report</name>');
     expect(textarea.value).toContain('<members>*</members>');
 
-    // Unticking one member narrows the wildcard to the remaining explicit list.
     const memberChk = Array.from(document.querySelectorAll('span'))
       .find((s) => s.textContent === 'MyReport')!
       .parentElement!.querySelector('input[type="checkbox"]') as HTMLInputElement;
@@ -284,7 +267,6 @@ describe('metadata-retrieve — tree expansion & package.xml', () => {
           };
         }
         if (method === 'listMetadata') {
-          // Out of order + a folder-typed child to exercise the sort + isFolder paths
           return [
             { fullName: 'B_Item', fileName: 'b', type: 'Dashboard', id: '1' },
             { fullName: 'A_Folder', fileName: 'a', type: 'DashboardFolder', id: '2' },
@@ -394,11 +376,6 @@ describe('metadata-retrieve — describe failure branches', () => {
   });
 });
 
-// NOTE: the package.xml import path (loadFromPackageXml) is intentionally not
-// covered — its <input type="file"> is created detached (never appended to the
-// document) and the helper isn't exported, so there is no DOM/test seam to
-// drive it without modifying production source.
-
 describe('metadata-retrieve — retrieve polling outcomes', () => {
   function selectFirstType(): void {
     const chk = document.querySelector('.sfdt-tree-chk') as HTMLInputElement;
@@ -408,8 +385,7 @@ describe('metadata-retrieve — retrieve polling outcomes', () => {
 
   it('downloads the zip on a successful retrieve', async () => {
     setSalesforceUrl();
-    // Return a same-origin URL: happy-dom navigates on anchor.click(), and a
-    // null-origin blob: URL would break replaceState in later tests.
+    // GUARD(test: extension/test/metadata-retrieve.test.ts::reports a missing zip payload on an otherwise successful retrieve): happy-dom follows the link and breaks the origin of later tests
     const createObjSpy = vi.spyOn(URL, 'createObjectURL').mockReturnValue('https://x.lightning.force.com/zip-stub');
     const api = fakeApi({
       apiSoap: vi.fn(async (_w: string, method: string) => {
@@ -490,7 +466,7 @@ describe('metadata-retrieve — retrieve polling outcomes', () => {
     const api = fakeApi({
       apiSoap: vi.fn(async (_w: string, method: string) => {
         if (method === 'describeMetadata') return { metadataObjects: [{ xmlName: 'ApexClass' }] };
-        if (method === 'retrieve') return {}; // no id
+        if (method === 'retrieve') return {};
         return {};
       }) as unknown as SalesforceApiClient['apiSoap'],
     });
@@ -558,7 +534,6 @@ describe('metadata-retrieve — deploy flow', () => {
     await flush();
     switchToDeploy();
 
-    // Choose RunSpecifiedTests so reqOpts.runTests is built from the input
     const testLevel = document.querySelector('select') as HTMLSelectElement;
     testLevel.value = 'RunSpecifiedTests';
     testLevel.dispatchEvent(new Event('change'));
@@ -580,17 +555,11 @@ describe('metadata-retrieve — deploy flow', () => {
     }), { mutating: true });
     expect(document.body.textContent).toContain('Deployment completed successfully');
 
-    // The polled status check is a READ. It must not declare itself mutating:
-    // this loop has no try/catch, so a slow deploy would otherwise tell the
-    // user once per poll that their change "may already have been saved" — for
-    // a call that wrote nothing — and would break the guarantee that
-    // `timeout + mutating` uniquely means "may have committed".
     const soapCalls = (api.apiSoap as unknown as ReturnType<typeof vi.fn>).mock.calls;
     const polls = soapCalls.filter((c) => c[1] === 'checkDeployStatus');
     expect(polls.length).toBeGreaterThan(0);
     for (const call of polls) expect(call[3]).toEqual({ mutating: false });
 
-    // …and exactly one call in the whole deploy flow is declared mutating.
     const mutatingCalls = soapCalls.filter((c) => (c[3] as { mutating?: boolean } | undefined)?.mutating === true);
     expect(mutatingCalls.map((c) => c[1])).toEqual(['deploy']);
   });
@@ -600,7 +569,7 @@ describe('metadata-retrieve — deploy flow', () => {
     const api = fakeApi({
       apiSoap: vi.fn(async (_w: string, method: string) => {
         if (method === 'describeMetadata') return { metadataObjects: [{ xmlName: 'ApexClass' }] };
-        if (method === 'deploy') return {}; // no id
+        if (method === 'deploy') return {};
         return {};
       }) as unknown as SalesforceApiClient['apiSoap'],
     });
@@ -686,7 +655,6 @@ describe('metadata-retrieve — toolbar & overlay', () => {
     btnExact('Download XML')!.click();
     expect(createObjSpy).toHaveBeenCalled();
 
-    // Tab toggles
     btnExact('Deploy')!.click();
     btnExact('Retrieve')!.click();
     btnExact('Clear Logs')!.click();
@@ -705,14 +673,6 @@ describe('metadata-retrieve — toolbar & overlay', () => {
     expect(document.querySelector('.sfdt-view-overlay')).toBeNull();
   });
 });
-
-// ---------------------------------------------------------------------------
-// B-4: bridge-connected path. The bridge is mocked at the bridge-client
-// boundary (bridgeFactory → { call }), the same seam bridge-tools tests use.
-// Server XML is returned as sentinels so the tests can assert the
-// single-writer rule literally: the preview shows the CLI's bytes verbatim,
-// never anything the extension assembled itself.
-// ---------------------------------------------------------------------------
 
 const SERVER_ADDITIVE_XML = 'SERVER-ADDITIVE-XML';
 const SERVER_DESTRUCTIVE_XML = 'SERVER-DESTRUCTIVE-XML';
@@ -776,7 +736,6 @@ describe('metadata-retrieve — bridge-connected path', () => {
     const feature = createMetadataRetrieveFeature({ api, bridgeFactory: factory });
     await feature.onActivate?.();
 
-    // The type list came from manifest.discover (no `type` field) …
     expect(call).toHaveBeenCalledWith(
       expect.objectContaining({ kind: 'manifest.discover' }),
       expect.anything(),
@@ -785,10 +744,8 @@ describe('metadata-retrieve — bridge-connected path', () => {
     expect(document.body.textContent).toContain('CustomObject');
     expect(document.body.textContent).toContain('sfdt bridge connected');
 
-    // … and the SOAP path was not touched at all.
     expect(api.apiSoap).not.toHaveBeenCalled();
 
-    // Managed-package filtering is a SOAP-describe concept — hidden on the bridge path.
     const managedLabel = Array.from(document.querySelectorAll('label')).find(
       (l) => l.textContent?.includes('Managed'),
     ) as HTMLLabelElement;
@@ -832,8 +789,6 @@ describe('metadata-retrieve — bridge-connected path', () => {
         apiVersion: '62.0',
       }),
     );
-    // The preview is byte-for-byte what the bridge returned — the extension
-    // did not assemble any XML itself on this path.
     expect(mainTextarea().value).toBe(SERVER_ADDITIVE_XML);
   });
 
@@ -847,7 +802,6 @@ describe('metadata-retrieve — bridge-connected path', () => {
     await flush();
     await flush();
 
-    // Tick just the "Alpha" child.
     const alphaChk = Array.from(document.querySelectorAll('span'))
       .find((s) => s.textContent === 'Alpha')!
       .parentElement!.querySelector('input[type="checkbox"]') as HTMLInputElement;
@@ -891,7 +845,6 @@ describe('metadata-retrieve — bridge-connected path', () => {
     const retrieveBtn = btnExact('Retrieve Zip')!;
     expect(retrieveBtn.disabled).toBe(true);
 
-    // Switching back to additive re-renders and re-enables retrieve.
     btnExact('Additive')!.click();
     await flush();
     expect(mainTextarea().value).toBe(SERVER_ADDITIVE_XML);
@@ -905,8 +858,6 @@ describe('metadata-retrieve — bridge-connected path', () => {
     const feature = createMetadataRetrieveFeature({ api: fakeApi(), bridgeFactory: factory });
     await feature.onActivate?.();
 
-    // Tick the whole type, then expand it — the children render ticked, but
-    // the manifest (and the persisted selection) stay the `*` wildcard.
     const chk = document.querySelector('.sfdt-tree-chk') as HTMLInputElement;
     chk.checked = true;
     chk.dispatchEvent(new Event('change'));
@@ -917,16 +868,12 @@ describe('metadata-retrieve — bridge-connected path', () => {
     await flush();
     await flush();
 
-    // Expanding is browsing: it changes no selection, so it fires no render …
     expect(call.mock.calls.filter((c: any[]) => c[0].kind === 'manifest.render').length).toBe(0);
-    // … and the children render ticked.
     const betaTick = Array.from(document.querySelectorAll('span'))
       .find((s) => s.textContent === 'Beta')!
       .parentElement!.querySelector('input[type="checkbox"]') as HTMLInputElement;
     expect(betaTick.checked).toBe(true);
 
-    // The next real selection change proves ApexClass is STILL a wildcard
-    // after expansion rather than an explicit member list.
     const objChk = document.querySelectorAll('.sfdt-tree-chk')[1] as HTMLInputElement;
     objChk.checked = true;
     objChk.dispatchEvent(new Event('change'));
@@ -941,7 +888,6 @@ describe('metadata-retrieve — bridge-connected path', () => {
     objChk.dispatchEvent(new Event('change'));
     await flush();
 
-    // Unticking one member narrows `*` to the remaining explicit members.
     const betaChk = Array.from(document.querySelectorAll('span'))
       .find((s) => s.textContent === 'Beta')!
       .parentElement!.querySelector('input[type="checkbox"]') as HTMLInputElement;
@@ -959,7 +905,6 @@ describe('metadata-retrieve — bridge-connected path', () => {
 
   it('discards a stale manifest.render response that resolves after a newer one', async () => {
     setSalesforceUrl();
-    // Deferred render responses so the test controls resolution order.
     const pendingRenders: Array<{ items: any; resolve: (r: any) => void }> = [];
     const { factory } = fakeBridge((req) => {
       if (req.kind === 'manifest.render') {
@@ -972,8 +917,6 @@ describe('metadata-retrieve — bridge-connected path', () => {
     const feature = createMetadataRetrieveFeature({ api: fakeApi(), bridgeFactory: factory });
     await feature.onActivate?.();
 
-    // Selection 1 (ApexClass) starts render A; selection 2 (CustomObject too)
-    // starts render B while A is still in flight.
     const checks = document.querySelectorAll('.sfdt-tree-chk');
     (checks[0] as HTMLInputElement).checked = true;
     checks[0]!.dispatchEvent(new Event('change'));
@@ -983,7 +926,6 @@ describe('metadata-retrieve — bridge-connected path', () => {
     await flush();
     expect(pendingRenders.length).toBe(2);
 
-    // Resolve out of order: newer render B first, then stale render A.
     pendingRenders[1]!.resolve({
       ok: true,
       requestId: 'r',
@@ -999,7 +941,6 @@ describe('metadata-retrieve — bridge-connected path', () => {
     });
     await flush();
 
-    // The stale response must NOT clobber the newer preview.
     expect(mainTextarea().value).toBe('XML-FOR-NEWER-SELECTION');
   });
 
@@ -1023,7 +964,6 @@ describe('metadata-retrieve — bridge-connected path', () => {
     await flush();
     expect(pendingRenders.length).toBe(1);
 
-    // Clear all while the render is still in flight, then let it resolve.
     btnExact('Clear all')!.click();
     await flush();
     expect(mainTextarea().value).toBe('');
@@ -1049,7 +989,6 @@ describe('metadata-retrieve — bridge-connected path', () => {
     await flush();
 
     expect(document.body.textContent).toContain('Failed to load members: org unreachable');
-    // The node collapsed back — nothing pretends the type is empty.
     const expBtn = Array.from(document.querySelectorAll('button')).find(
       (b) => b.getAttribute('aria-label') === 'Expand ApexClass',
     );
@@ -1095,7 +1034,6 @@ describe('metadata-retrieve — offline fallback', () => {
     expect(document.body.textContent).toContain('sfdt bridge unavailable');
     expect(document.body.textContent).toContain('ApexClass');
 
-    // Selection renders through the kept private writer.
     const chk = document.querySelector('.sfdt-tree-chk') as HTMLInputElement;
     chk.checked = true;
     chk.dispatchEvent(new Event('change'));
@@ -1115,10 +1053,8 @@ describe('metadata-retrieve — offline fallback', () => {
     btnExact('Destructive')!.click();
     await flush();
 
-    // destructiveChanges.xml lists the members …
     expect(mainTextarea().value).toContain('<members>*</members>');
     expect(mainTextarea().value).toContain('<name>ApexClass</name>');
-    // … and the paired package.xml is empty (version only, no <types>).
     expect(pairTextarea().value).toContain('<version>62.0</version>');
     expect(pairTextarea().value).not.toContain('<types>');
   });
@@ -1136,7 +1072,6 @@ describe('metadata-retrieve — per-org selection persistence', () => {
     chk.dispatchEvent(new Event('change'));
     await flush();
 
-    // Simulate closing and reopening the tool in a brand-new feature instance.
     clearBody();
     const second = createMetadataRetrieveFeature({ api: fakeApi(), bridgeFactory: factory });
     await second.onActivate?.();
@@ -1169,9 +1104,6 @@ describe('metadata-retrieve — per-org selection persistence', () => {
     await second.onActivate?.();
 
     expect(document.body.textContent).toContain('Restored 1 saved selection');
-    // The restored node stays collapsed (so a partial list is never presented
-    // as complete); the selection is visible as a partial tick on the type row
-    // and in the rendered manifest.
     const typeChk = Array.from(document.querySelectorAll('span'))
       .find((s) => s.textContent === 'ApexClass')!
       .parentElement!.querySelector('.sfdt-tree-chk') as HTMLInputElement;
@@ -1201,7 +1133,6 @@ describe('metadata-retrieve — per-org selection persistence', () => {
     expect((document.querySelector('.sfdt-tree-chk') as HTMLInputElement).checked).toBe(false);
     expect(mainTextarea().value).toBe('');
 
-    // A fresh instance restores nothing.
     clearBody();
     const second = createMetadataRetrieveFeature({ api: fakeApi(), bridgeFactory: factory });
     await second.onActivate?.();
@@ -1210,8 +1141,6 @@ describe('metadata-retrieve — per-org selection persistence', () => {
 
   it('keys the stored selection by Salesforce host — another org restores nothing', async () => {
     setSalesforceUrl();
-    // happy-dom refuses cross-origin history rewrites, so the second org is
-    // modelled through the feature's `win` seam instead.
     function winForHost(hostname: string): Window {
       return { location: { hostname }, navigator: window.navigator } as unknown as Window;
     }
@@ -1228,7 +1157,6 @@ describe('metadata-retrieve — per-org selection persistence', () => {
     chk.dispatchEvent(new Event('change'));
     await flush();
 
-    // A different org host sees no restored selection …
     clearBody();
     const otherOrg = createMetadataRetrieveFeature({
       api: fakeApi(),
@@ -1239,7 +1167,6 @@ describe('metadata-retrieve — per-org selection persistence', () => {
     expect(document.body.textContent).not.toContain('Restored');
     expect((document.querySelector('.sfdt-tree-chk') as HTMLInputElement).checked).toBe(false);
 
-    // … while the original host still restores its selection.
     clearBody();
     const sameOrg = createMetadataRetrieveFeature({
       api: fakeApi(),
@@ -1270,14 +1197,6 @@ describe('metadata-retrieve — per-org selection persistence', () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// B-4 follow-up (CI review bot on #297):
-//   1. restoring a member-level selection must not truncate that type's tree —
-//      a seeded node still fetches its real member list on expand, and the
-//      restored ticks survive the merge (both paths).
-//   2. plain expand/collapse must not fire a manifest.render round-trip.
-// ---------------------------------------------------------------------------
-
 describe('metadata-retrieve — seeded member restore does not truncate the tree', () => {
   it('fetches the full member list on expand and keeps the restored tick (bridge path)', async () => {
     setSalesforceUrl();
@@ -1285,7 +1204,6 @@ describe('metadata-retrieve — seeded member restore does not truncate the tree
     const first = createMetadataRetrieveFeature({ api: fakeApi(), bridgeFactory: factory });
     await first.onActivate?.();
 
-    // Tick one member, then reopen the tool so the selection is restored.
     expandType('ApexClass');
     await flush();
     await flush();
@@ -1301,11 +1219,9 @@ describe('metadata-retrieve — seeded member restore does not truncate the tree
     const second = createMetadataRetrieveFeature({ api: fakeApi(), bridgeFactory: factory });
     await second.onActivate?.();
     expect(document.body.textContent).toContain('Restored 1 saved selection');
-    // The seeded node is collapsed, so no partial member list is presented.
     expect(document.body.textContent).not.toContain('Alpha');
     expect(document.body.textContent).not.toContain('Beta');
 
-    // The FIRST expand does the real fetch (no hidden collapse-then-expand).
     expandType('ApexClass');
     await flush();
     await flush();
@@ -1314,11 +1230,9 @@ describe('metadata-retrieve — seeded member restore does not truncate the tree
       expect.objectContaining({ kind: 'manifest.discover', type: 'ApexClass' }),
       expect.anything(),
     );
-    // Full member list is visible …
     expect(document.body.textContent).toContain('Alpha');
     expect(document.body.textContent).toContain('Beta');
 
-    // … and the restored tick survived the merge (Alpha ticked, Beta not).
     const tickState = (name: string) =>
       (Array.from(document.querySelectorAll('span'))
         .find((s) => s.textContent === name)!
@@ -1326,7 +1240,6 @@ describe('metadata-retrieve — seeded member restore does not truncate the tree
     expect(tickState('Alpha')).toBe(true);
     expect(tickState('Beta')).toBe(false);
 
-    // The manifest still carries exactly the restored member.
     const renderCalls = call.mock.calls.filter((c: any[]) => c[0].kind === 'manifest.render');
     for (const c of renderCalls) {
       expect(c[0].items).toEqual([{ type: 'ApexClass', member: 'Alpha' }]);
@@ -1371,7 +1284,7 @@ describe('metadata-retrieve — seeded member restore does not truncate the tree
     expect(document.body.textContent).toContain('Restored 1 saved selection');
     expect(document.body.textContent).not.toContain('Beta');
 
-    expandType('ApexClass'); // first expand → SOAP listMetadata
+    expandType('ApexClass');
     await flush();
     await flush();
 
@@ -1388,14 +1301,12 @@ describe('metadata-retrieve — seeded member restore does not truncate the tree
         .parentElement!.querySelector('input[type="checkbox"]') as HTMLInputElement).checked;
     expect(tickState('Alpha')).toBe(true);
     expect(tickState('Beta')).toBe(false);
-    // The offline preview still lists only the restored member.
     expect(mainTextarea().value).toContain('<members>Alpha</members>');
     expect(mainTextarea().value).not.toContain('<members>Beta</members>');
   });
 
   it('keeps a restored member the org no longer lists rather than dropping the selection', async () => {
     setSalesforceUrl();
-    // Persist a member that the discover response does not contain.
     await new Promise<void>((resolve) => {
       chrome.storage.local.set(
         { 'sfdt-manifest-selections:x.lightning.force.com': { items: [{ type: 'ApexClass', member: 'Gone' }] } },
@@ -1407,7 +1318,7 @@ describe('metadata-retrieve — seeded member restore does not truncate the tree
     await feature.onActivate?.();
     expect(document.body.textContent).toContain('Restored 1 saved selection');
 
-    expandType('ApexClass'); // first expand → fetch
+    expandType('ApexClass');
     await flush();
     await flush();
 
@@ -1432,9 +1343,9 @@ describe('metadata-retrieve — seeded member restore does not truncate the tree
       call.mock.calls.filter((c: any[]) => c[0].kind === 'manifest.discover' && c[0].type === 'ApexClass').length;
     expect(discoverCount()).toBe(1);
 
-    expandType('ApexClass'); // collapse
+    expandType('ApexClass');
     await flush();
-    expandType('ApexClass'); // expand again — already loaded
+    expandType('ApexClass');
     await flush();
     await flush();
     expect(discoverCount()).toBe(1);
@@ -1448,18 +1359,16 @@ describe('metadata-retrieve — expand/collapse is browsing, not selecting', () 
     const feature = createMetadataRetrieveFeature({ api: fakeApi(), bridgeFactory: factory });
     await feature.onActivate?.();
 
-    // A selection exists on another type, so an unconditional re-render would
-    // be a real (wasted) round-trip rather than a no-op empty render.
     const objChk = document.querySelectorAll('.sfdt-tree-chk')[1] as HTMLInputElement;
     objChk.checked = true;
     objChk.dispatchEvent(new Event('change'));
     await flush();
 
     call.mockClear();
-    expandType('ApexClass'); // expand → discover only
+    expandType('ApexClass');
     await flush();
     await flush();
-    expandType('ApexClass'); // collapse
+    expandType('ApexClass');
     await flush();
 
     const kinds = call.mock.calls.map((c: any[]) => c[0].kind);
@@ -1500,14 +1409,12 @@ describe('metadata-retrieve — expand/collapse is browsing, not selecting', () 
     await flush();
     call.mockClear();
 
-    // Type tick → render.
     const typeChk = document.querySelector('.sfdt-tree-chk') as HTMLInputElement;
     typeChk.checked = true;
     typeChk.dispatchEvent(new Event('change'));
     await flush();
     expect(call.mock.calls.filter((c: any[]) => c[0].kind === 'manifest.render').length).toBe(1);
 
-    // Member untick (narrowing the sticky wildcard) → another render.
     const betaChk = Array.from(document.querySelectorAll('span'))
       .find((s) => s.textContent === 'Beta')!
       .parentElement!.querySelector('input[type="checkbox"]') as HTMLInputElement;
@@ -1516,22 +1423,13 @@ describe('metadata-retrieve — expand/collapse is browsing, not selecting', () 
     await flush();
     expect(call.mock.calls.filter((c: any[]) => c[0].kind === 'manifest.render').length).toBe(2);
 
-    // Expanding a wildcard-selected type does not re-render (sticky `*`).
-    expandType('ApexClass'); // collapse
+    expandType('ApexClass');
     await flush();
-    expandType('ApexClass'); // expand (already loaded)
+    expandType('ApexClass');
     await flush();
     expect(call.mock.calls.filter((c: any[]) => c[0].kind === 'manifest.render').length).toBe(2);
   });
 });
-
-// ---------------------------------------------------------------------------
-// B-4 follow-up, review round 2 (PR #298 review, non-blocking notes 1 + 3a):
-//   - a restored node must not PRESENT a partial member list as complete: it
-//     stays collapsed, with a partial tick so the selection is still visible;
-//   - an ok:true manifest.discover without a `members` array must not become a
-//     permanent fabricated empty tree.
-// ---------------------------------------------------------------------------
 
 describe('metadata-retrieve — restored nodes stay collapsed but visibly selected', () => {
   async function seedStoredMember(member = 'Alpha'): Promise<void> {
@@ -1562,12 +1460,10 @@ describe('metadata-retrieve — restored nodes stay collapsed but visibly select
     const feature = createMetadataRetrieveFeature({ api: fakeApi(), bridgeFactory: factory });
     await feature.onActivate?.();
 
-    // Collapsed: the control offers "Expand", and no member rows are rendered.
     expect(expandButton('ApexClass').getAttribute('aria-label')).toBe('Expand ApexClass');
     expect(expandButton('ApexClass').getAttribute('aria-expanded')).toBe('false');
     expect(document.body.textContent).not.toContain('Alpha');
 
-    // One expand click — not a collapse-then-expand — loads the real list.
     call.mockClear();
     expandType('ApexClass');
     await flush();
@@ -1590,10 +1486,8 @@ describe('metadata-retrieve — restored nodes stay collapsed but visibly select
     expect(chk.checked).toBe(false);
     expect(chk.indeterminate).toBe(true);
     expect(chk.getAttribute('aria-label')).toBe('Select all ApexClass (some members selected)');
-    // The preview already carries the restored member too.
     expect(mainTextarea().value).toBe(SERVER_ADDITIVE_XML);
 
-    // A whole-type tick is a full tick, never partial.
     chk.checked = true;
     chk.dispatchEvent(new Event('change'));
     await flush();
@@ -1645,7 +1539,6 @@ describe('metadata-retrieve — a members-less discover response is a failure, n
     setSalesforceUrl();
     let breakPayload = true;
     const { call, factory } = fakeBridge((req) => {
-      // ok:true but no `members` array — a contract violation.
       if (req.kind === 'manifest.discover' && req.type && breakPayload) {
         return { ok: true, requestId: 'r', data: { org: 'devhub', type: req.type } };
       }
@@ -1658,7 +1551,6 @@ describe('metadata-retrieve — a members-less discover response is a failure, n
     await flush();
     await flush();
 
-    // Surfaced as an error, and the node collapsed rather than showing empty.
     expect(document.body.textContent).toContain('Failed to load members');
     expect(document.body.textContent).toContain('missing its "members" array');
     const expBtn = Array.from(document.querySelectorAll('button')).find(
@@ -1666,7 +1558,6 @@ describe('metadata-retrieve — a members-less discover response is a failure, n
     );
     expect(expBtn).not.toBeUndefined();
 
-    // The very next expand re-fetches — the failure did not stick.
     breakPayload = false;
     expandType('ApexClass');
     await flush();
@@ -1700,7 +1591,6 @@ describe('metadata-retrieve — a members-less discover response is a failure, n
     await flush();
 
     expect(document.body.textContent).toContain('missing its "members" array');
-    // The seeded tick (and therefore the manifest) survived the bad response.
     const chk = Array.from(document.querySelectorAll('span'))
       .find((s) => s.textContent === 'ApexClass')!
       .parentElement!.querySelector('.sfdt-tree-chk') as HTMLInputElement;
@@ -1722,10 +1612,6 @@ describe('metadata-retrieve — shell layout', () => {
   });
 
   it('uses a horizontal tab strip, not vertical sidebar rows', async () => {
-    // '.sfdt-nav-item' is a SIDEBAR row: full-width, current marked with a LEFT
-    // border. Used in a horizontal strip every tab stretches and the indicator
-    // points the wrong way. A bulk migration matched on "row button with an
-    // active state" and missed that the axis is the whole difference.
     const feature = createMetadataRetrieveFeature(deps());
     await feature.onActivate?.();
     await flush();
@@ -1749,9 +1635,6 @@ describe('metadata-retrieve — shell layout', () => {
   });
 
   it('declares the spin keyframes once in the sheet, not per open()', async () => {
-    // The version this replaces appended a <style> with its own @keyframes to
-    // doc.head on EVERY open and never removed it, so re-opening the tool ten
-    // times left ten identical keyframe blocks behind.
     const before = document.head.querySelectorAll('style').length;
     const feature = createMetadataRetrieveFeature(deps());
     await feature.onActivate?.();
@@ -1764,9 +1647,6 @@ describe('metadata-retrieve — shell layout', () => {
   });
 
   it('gives both columns min-width so the 50/50 cannot collapse', async () => {
-    // Same trap as the Schema Browser's left pane: a flex item defaults to
-    // min-width:auto and refuses to shrink below its content, so a long
-    // metadata type name silently turns 50/50 into 80/20.
     const feature = createMetadataRetrieveFeature(deps());
     await feature.onActivate?.();
     await flush();

@@ -1,29 +1,7 @@
-// `sfdt doctor` — diagnose the local sfdt installation.
-//
-// Two diagnostic groups, both run by default (`--core` / `--extension` narrow
-// to one). `--extension` answers "why isn't the Chrome extension talking to
-// my sfdt?" so users don't have to walk through three pages of docs to triage:
-//
-//   1. sfdt ui reachable on the configured localhost port (GET /api/bridge/ping)
-//   2. Native host installed for at least one browser (fallback transport)
-//   3. .sfdt/feature-flags.json well-formed if present (no JSON errors)
-//   4. .sfdt/telemetry-snapshot.json present (operator visibility)
-//
-// `--core` (see ../lib/doctor-runner.js) covers the base environment: sf CLI,
-// node, git, config validity, AI provider, org connectivity.
-//
-// All checks are read-only. Returns an exit code of 1 if any FAIL-severity
-// check fails — WARN-severity checks (snapshot absent, no native host) leave
-// exit code 0 so this can run unattended in CI without false-positiving.
-
 import chalk from 'chalk';
 import fs from 'fs-extra';
 import path from 'path';
-// See src/commands/extension.js for the rationale: host/ ships bundled inside
-// the @sfdt/cli tarball, @sfdt/host is private so a named-package dep would
-// 404 on npm install. test/lib/host-installer-resolves.test.js guards the
-// relative path from silently breaking.
-import { nativeHostStatus } from '../../host/installers/install-host.js';
+import { nativeHostStatus } from '../lib/native-host.js';
 import { getConfigDir } from '../lib/config.js';
 import { resolveExitCode } from '../lib/exit-codes.js';
 import { emitJson, emitJsonError } from '../lib/output.js';
@@ -72,29 +50,22 @@ async function checkBridgePing(port, fetchImpl) {
   }
 }
 
+/**
+ * The deprecated native messaging host: a finding only when one is installed.
+ * Resolves to null otherwise, also when that cannot be read.
+ */
 async function checkNativeHost() {
-  try {
-    const status = await nativeHostStatus();
-    const installed = status.browsers.filter((b) => b.installed);
-    if (installed.length === 0) {
-      return {
-        name: 'native messaging host',
-        status: 'warn',
-        detail: `Not installed on any browser (${status.platform}). Run \`sfdt extension install-host --extension-id <id>\` to enable the fallback transport.`,
-      };
-    }
-    return {
-      name: 'native messaging host',
-      status: 'ok',
-      detail: `Installed for: ${installed.map((b) => b.browser).join(', ')}`,
-    };
-  } catch (err) {
-    return {
-      name: 'native messaging host',
-      status: 'warn',
-      detail: `Could not query: ${err.message}`,
-    };
-  }
+  const status = await nativeHostStatus().catch(() => null);
+  const installed = (status?.browsers ?? []).filter((b) => b.installed);
+  if (installed.length === 0) return null;
+  return {
+    name: 'native messaging host',
+    status: 'warn',
+    detail:
+      `Installed for ${installed.map((b) => b.browser).join(', ')}. The native messaging host is deprecated and will be ` +
+      'removed in a future release: the extension connects through `sfdt ui`. ' +
+      'Once that works for you, remove the host with `sfdt extension uninstall-host`.',
+  };
 }
 
 async function checkFeatureFlags() {
@@ -159,12 +130,13 @@ async function checkTelemetrySnapshot() {
 }
 
 export async function runExtensionDoctor({ port = DEFAULT_UI_PORT, fetchImpl = globalThis.fetch } = {}) {
-  const results = await Promise.all([
+  const checks = await Promise.all([
     checkBridgePing(port, fetchImpl),
     checkNativeHost(),
     checkFeatureFlags(),
     checkTelemetrySnapshot(),
   ]);
+  const results = checks.filter(Boolean);
   const failed = results.some((r) => r.status === 'fail');
   return { results, ok: !failed };
 }
@@ -174,7 +146,7 @@ export function registerDoctorCommand(program) {
     .command('doctor')
     .description('Diagnose the local sfdt environment and extension stack')
     .option('--core', 'Run only the environment checks (sf, node, git, config, AI, org)')
-    .option('--extension', 'Run only the extension-stack checks (bridge, native host, feature flags, telemetry)')
+    .option('--extension', 'Run only the extension-stack checks (bridge, feature flags, telemetry)')
     .option('--org <alias>', 'Org alias for the connectivity check (default: config defaultOrg)')
     .option('--port <port>', 'Localhost port the bridge listens on', String(DEFAULT_UI_PORT))
     .option('--json', 'Emit the result as JSON')
@@ -184,7 +156,6 @@ export function registerDoctorCommand(program) {
         if (!Number.isInteger(parsedPort) || parsedPort < 1 || parsedPort > 65535) {
           throw new Error(`--port must be an integer in [1, 65535]. Got: ${options.port}`);
         }
-        // No flag, or both flags → run everything.
         const runCore = options.core || !options.extension;
         const runExt = options.extension || !options.core;
 

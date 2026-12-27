@@ -2,8 +2,6 @@ import fs from 'fs-extra';
 import path from 'path';
 import { TRUST_ENV_VAR } from './config-trust.js';
 
-// ─── Prompt metadata (shown in the UI) ───────────────────────────────────────
-
 export const PROMPT_META = {
   review: {
     label: 'Code Review',
@@ -97,14 +95,6 @@ export const PROMPT_META = {
   },
 };
 
-// ─── Current Salesforce CLI commands ──────────────────────────────────────────
-
-/**
- * The `sf` commands a deployment fix may need, named for the model so it does not recall
- * them (command names change: `sf deploy metadata` and `sf apex test run` are gone).
- * Checked against `sf commands --json` and the command flags of Salesforce CLI 2.161.16;
- * test/lib/grounded-prompts.test.js keeps every name in the captured command list.
- */
 export const CURRENT_SF_COMMANDS = [
   { command: 'sf project deploy start --source-dir <path> | --metadata <Type:Name> | --manifest <package.xml>', use: 'deploy source' },
   { command: 'sf project deploy validate --manifest <package.xml> --test-level RunLocalTests', use: 'check-only deploy with tests; returns a job id' },
@@ -120,8 +110,6 @@ export const CURRENT_SF_COMMANDS = [
 ];
 
 const SF_COMMANDS_BLOCK = CURRENT_SF_COMMANDS.map((c) => `- \`${c.command}\` — ${c.use}`).join('\n');
-
-// ─── Default prompts ──────────────────────────────────────────────────────────
 
 const DEFAULTS = {
   review: `You are a senior Salesforce developer performing a pre-deployment code review.
@@ -588,8 +576,6 @@ COMPONENTS JSON (untrusted data):
 {{componentsJson}}`,
 };
 
-// ─── Override management ──────────────────────────────────────────────────────
-
 const _cache = new Map();
 
 function promptsPath(configDir) {
@@ -739,21 +725,8 @@ export function interpolate(template, vars) {
   return template.replace(/\{\{(\w+)\}\}/g, (_, k) => (vars[k] != null ? String(vars[k]) : `{{${k}}}`));
 }
 
-// ─── Version-aware guidance ───────────────────────────────────────────────────
-
-/** The API version at which Apex runs in user mode by default (see api-readiness.js). */
 const USER_MODE_DEFAULT_API = 67;
 
-/**
- * The API VERSION SECURITY section of the review prompt, written for the project's
- * sourceApiVersion. At API 67.0 and later Apex runs in user mode by default and
- * `WITH SECURITY_ENFORCED` no longer compiles (sfdt's own readiness scan flags it);
- * below 67.0 Apex runs in system mode, so a query or DML without user-mode enforcement
- * is a real finding. An unknown version gets both rules, named as such.
- *
- * @param {string|number|undefined} sourceApiVersion - e.g. '66.0'
- * @returns {string} A markdown section for the review context block
- */
 export function reviewSecurityGuidance(sourceApiVersion) {
   const major = parseInt(String(sourceApiVersion ?? ''), 10);
   const known = Number.isInteger(major) && major > 0;

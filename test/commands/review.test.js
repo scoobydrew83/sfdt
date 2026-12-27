@@ -11,7 +11,6 @@ vi.mock('../../src/lib/config.js', () => ({
 }));
 
 vi.mock('../../src/lib/ai.js', async (importOriginal) => ({
-  // The real measure: what the provider is sent is the guard plus the redacted prompt.
   providerPromptBytes: (await importOriginal()).providerPromptBytes,
   getConfiguredProvider: (await importOriginal()).getConfiguredProvider,
   isAiAvailable: vi.fn(),
@@ -61,7 +60,6 @@ beforeEach(() => {
   });
 });
 
-/** The machine-readable findings block a captured review ends with. */
 function block(...severities) {
   return `\n\n\`\`\`json\n${JSON.stringify({ sfdtFindings: severities.map((severity) => ({ severity })) })}\n\`\`\``;
 }
@@ -220,7 +218,6 @@ describe('review command', () => {
   });
 
   describe('Code Analyzer grounding', () => {
-    // Captured `sf plugins --json` (CLI 2.161.16), with Code Analyzer marked installed.
     const plugins = JSON.parse(
       fs.readFileSync(new URL('../fixtures/sf-2.161.16/plugins.json', import.meta.url), 'utf8'),
     ).map((p) => (p.name === '@salesforce/plugin-code-analyzer' ? { ...p, type: 'user' } : p));
@@ -230,7 +227,6 @@ describe('review command', () => {
       execa.mockImplementation(async (cmd, args) => {
         if (cmd === 'sf' && args[0] === 'plugins') return { exitCode: 0, stdout: JSON.stringify(plugins) };
         if (cmd === 'sf' && args[0] === 'code-analyzer') {
-          // runDir is the working directory of the run, as with the real plugin.
           fs.writeFileSync(args[args.indexOf('--output-file') + 1], JSON.stringify({ ...JSON.parse(results), runDir: '/project/' }));
           return { exitCode: 0, stdout: '' };
         }
@@ -636,7 +632,6 @@ describe('review command', () => {
       const env = JSON.parse(await run('--json', '--fail-on', 'critical'));
       expect(env.status).toBe(1);
       expect(env.result).toMatchObject({ empty: [B], findingsReliable: true, gate: { failed: true, notReviewed: [B] } });
-      // Without a gate it is a warning.
       process.exitCode = undefined;
       expect(JSON.parse(await run('--json')).status).toBe(0);
     });
@@ -677,7 +672,7 @@ describe('review command', () => {
       const results = JSON.parse(
         fs.readFileSync(new URL('../fixtures/code-analyzer-5.17.0/review-run-results.json', import.meta.url), 'utf8'),
       );
-      stub({ results }); // runDir is /PROJECT/, not the project root
+      stub({ results });
       runAiPrompt.mockResolvedValue({ stdout: clean + block(), exitCode: 0 });
       postPrComment.mockResolvedValue({ ok: true });
       await run('--comment');
@@ -702,5 +697,16 @@ describe('review command', () => {
       expect(prompt).toContain('- ApexClass: AVeryLongClassNameForThisProject0');
       expect(prompt).toMatch(/and [\d,]+ more/);
     });
+  });
+});
+
+describe('review guards', () => {
+  it('reads the changed file names with -z', async () => {
+    isAiAvailable.mockResolvedValue(true);
+    execa.mockResolvedValue({ stdout: '+ added line', stderr: '' });
+    runAiPrompt.mockResolvedValue({ stdout: 'review', exitCode: 0 });
+    await createProgram().parseAsync(['node', 'sfdt', 'review']);
+    const nameStatus = execa.mock.calls.map(([, args]) => args).find((args) => args.includes('--name-status'));
+    expect(nameStatus).toContain('-z');
   });
 });

@@ -1,13 +1,4 @@
-// Copy-to-clipboard with the confirmation and the failure path.
-//
-// Twenty-one call sites did this by hand, and twelve of them wrote their own
-// try/catch + toast pair. The copies were not identical: several omitted the
-// catch entirely, so on a page where the Clipboard API is blocked — an iframe
-// without the permission, or a non-secure context — the click did nothing at
-// all and said nothing about it.
-//
-// The `win` parameter exists because the Workspace hands features a synthetic
-// window; reading `navigator` off the global would reach the wrong one there.
+// GUARD(test: extension/test/clipboard.test.ts::uses the passed window): the Workspace passes its own window
 
 import { showToast } from './toast.js';
 
@@ -35,14 +26,7 @@ export async function copyToClipboard(text: string, opts: CopyOpts = {}): Promis
     });
     return true;
   } catch {
-    // The label rides on the FAILURE message too, not just the success one:
-    // "Could not copy response" tells you which button did nothing, which
-    // matters on a view with several. Callers that had a specific failure
-    // message before keep it.
-    //
-    // Deliberately not surfacing the raw DOMException: it is either
-    // NotAllowedError or a permissions-policy string, neither of which tells a
-    // user anything they can act on.
+    // GUARD(test: extension/test/clipboard.test.ts::does not surface the raw DOMException): the error text of the browser helps no user
     showToast(opts.label ? `Could not copy ${opts.label}` : 'Could not copy to clipboard', {
       doc,
       kind: 'error',

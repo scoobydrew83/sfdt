@@ -52,7 +52,7 @@ async function runAdvise(config, report, local, options) {
   const prompt = interpolate(await getPrompt('api-upgrade-advisor', config._configDir), vars);
   const res = await runAiPrompt(prompt, {
     config,
-    // Read-only: agentic providers may inspect component source; never write.
+    // GUARD(test: test/commands/versions.test.js::--advise grounds the prompt in the registry and runs read-only): --advise must never grant write tools
     allowedTools: providerSupportsAgenticTools(config) ? ['Read', 'Grep', 'Glob'] : [],
     cwd: config._projectRoot,
     aiEnabled: true,
@@ -172,7 +172,6 @@ export function registerVersionsCommand(program) {
           }
         }
         console.log('');
-        // ponytail: exit 0 always — informational report; add --strict if CI wants gating.
       } catch (err) {
         if (jsonMode) {
           emitJsonError(err);

@@ -20,7 +20,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import fs from 'fs-extra';
 
-// Package-internal asset — resolve from the module location, never the CWD.
+// GUARD(test: test/lib/api-version-advisor.test.js::finds its registry when the CWD is outside the package): CWD-based registry path breaks installed packages
 const REGISTRY_PATH = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   'data',

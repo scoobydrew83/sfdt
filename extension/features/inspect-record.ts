@@ -27,12 +27,6 @@ import { confirmDialog } from '../ui/confirm-dialog.js';
 import { setTone, button, setLabel } from '../lib/ui-controls.js';
 import { copyToClipboard } from '../ui/clipboard.js';
 
-// Describe types come from lib/describe-cache.ts. This file used to declare its
-// own narrow FieldDescribe (name/label/type/updateable/relationshipName/
-// referenceTo) and its own two caches; the shared ones already carry
-// picklistValues, scale, and the P4-1 permission block, and re-declaring them
-// here is exactly the second describe layer the design forbids.
-
 export function isRecordId(id: string): boolean {
   return typeof id === 'string'
     && /^[a-zA-Z0-9]{15,18}$/.test(id)
@@ -145,10 +139,6 @@ export function buildEditor(
       select.appendChild(blank);
     }
     const selected = new Set(Array.isArray(formatted) ? formatted : [String(formatted)]);
-    // Decision 5: a dependent picklist renders its FULL value set. `validFor`
-    // is a base64 bitmap and decoding it is its own correctness surface; the
-    // org rejects an invalid combination, and that rejection lands on this
-    // exact field because the error mapping makes it.
     for (const pv of field.picklistValues ?? []) {
       const opt = doc.createElement('option');
       opt.value = pv.value;
@@ -156,8 +146,7 @@ export function buildEditor(
       if (selected.has(pv.value)) opt.selected = true;
       select.appendChild(opt);
     }
-    // An unrestricted picklist accepts values outside the list, so the current
-    // value must survive even when the describe has never heard of it.
+    // GUARD(test: extension/test/inspect-record-edit.test.ts::keeps a value the picklist does not list — unrestricted picklists accept it): the current value would be lost on save
     for (const v of selected) {
       if (!v) continue;
       if (!(field.picklistValues ?? []).some((pv) => pv.value === v)) {
@@ -168,8 +157,7 @@ export function buildEditor(
         select.appendChild(opt);
       }
     }
-    // Setting `selected` on an option appended after the others does not
-    // reliably move a single-select's value — say it outright.
+    // GUARD(test: extension/test/inspect-record-edit.test.ts::keeps a value the picklist does not list — unrestricted picklists accept it): the current value would not be selected
     if (!select.multiple) {
       const first = [...selected][0];
       if (first !== undefined) select.value = String(first);
@@ -209,9 +197,6 @@ export function buildEditor(
       input.type = 'time';
       input.step = stepFor(text);
       break;
-    // No client-side format validation on these three — the server is
-    // authoritative, and a browser that refuses a value the org would have
-    // accepted is a worse failure than a round trip.
     case 'email': input.type = 'email'; break;
     case 'phone': input.type = 'tel'; break;
     case 'url': input.type = 'url'; break;
@@ -264,9 +249,6 @@ export function createInspectRecordFeature(options: InspectRecordOptions = {}): 
   const canDelete = options.canDelete ?? (() => false);
 
   let view: ViewHandle | null = null;
-  // The shared cache, not a private one: it already de-duplicates describes
-  // across every feature in the page, so the inspector's second look at an
-  // object it has seen is free rather than merely cheap.
   const describes = getDescribeCache(api);
 
   function close(): void {
@@ -292,8 +274,6 @@ export function createInspectRecordFeature(options: InspectRecordOptions = {}): 
           return true;
         }
         if (entry.status === 'error') {
-          // The cache has already annotated this with the org's errorCode and
-          // guidance; re-wrapping it would only bury that.
           reject(new Error(entry.error ?? 'Describe failed'));
           return true;
         }
@@ -324,10 +304,6 @@ export function createInspectRecordFeature(options: InspectRecordOptions = {}): 
     const body = doc.createElement('div');
     body.style.cssText = 'display: flex; flex-direction: column; flex: 1; min-height: 0;';
 
-    // Record identity, shown as the view's subtitle. presentView renders it in
-    // the modal header and in the Workspace pane head, so the record being
-    // inspected is stated once and reads the same on every surface. The two
-    // spans concatenate to "Account · 001…" — one string, two type treatments.
     const recordInfo = doc.createElement('span');
     const recordObj = doc.createElement('span');
     recordObj.textContent = 'No record loaded';
@@ -336,9 +312,6 @@ export function createInspectRecordFeature(options: InspectRecordOptions = {}): 
     setTone(recordIdSpan, 'info');
     recordInfo.append(recordObj, recordIdSpan);
 
-    // Fields / JSON toggle. Lives in the header rather than the body: it selects
-    // between two renderings of the same record, which is identity, not content.
-    // Hidden until a record is loaded — there is nothing to toggle before that.
     const viewToggleRow = doc.createElement('div');
     viewToggleRow.className = 'sfdt-segment';
     viewToggleRow.style.display = 'none';
@@ -352,17 +325,11 @@ export function createInspectRecordFeature(options: InspectRecordOptions = {}): 
     jsonTabBtn.textContent = 'JSON';
     viewToggleRow.append(fieldsTabBtn, jsonTabBtn);
 
-    // Clone sits with the view toggle because it acts on the record identity,
-    // not on the current view of it. Hidden until a record is loaded.
     const headerRow = doc.createElement('div');
     headerRow.className = 'sfdt-row';
     const cloneBtn = button({ label: 'Clone', iconName: 'copy', small: true, doc });
     cloneBtn.style.display = 'none';
-    // Constructed once (so its listener is attached once) but MOUNTED only when
-    // the capability gate passes — absent from the DOM, not merely hidden. A
-    // display:none button is still reachable by a query, by assistive tech in
-    // some configurations, and by anything walking the tree; for an
-    // irreversible action the honest state is "there is no such control".
+    // GUARD(test: extension/test/inspect-record-edit.test.ts::shows no Delete button when the capability is off — the default): a hidden delete button could still be reached
     const deleteBtn = button({ label: 'Delete', iconName: 'trash', variant: 'danger', small: true, doc });
     headerRow.append(viewToggleRow, cloneBtn);
 
@@ -378,7 +345,6 @@ export function createInspectRecordFeature(options: InspectRecordOptions = {}): 
     const toolbar = doc.createElement('div');
     toolbar.className = 'sfdt-toolbar';
 
-    // Filter + null toggle apply to a loaded record, so they appear with one.
     const filterWrap = doc.createElement('div');
     filterWrap.className = 'sfdt-toolbar-grow';
     filterWrap.style.display = 'none';
@@ -412,13 +378,10 @@ export function createInspectRecordFeature(options: InspectRecordOptions = {}): 
     toolbar.append(filterWrap, checkboxLabel, idWrap);
     body.appendChild(toolbar);
 
-    // The table owns the remaining height and scrolls inside it, so the sticky
-    // `.sfdt-table th` header stays put and the toolbar never scrolls away.
     const tableContainer = doc.createElement('div');
     tableContainer.style.cssText = 'flex: 1; min-height: 0; overflow: auto; display: none;';
     body.appendChild(tableContainer);
 
-    // Raw-JSON view: the REST record payload, pretty-printed with a copy button.
     const jsonContainer = doc.createElement('div');
     jsonContainer.style.cssText = 'display: none; flex-direction: column; gap: var(--sfdt-space-2); padding: var(--sfdt-space-4); flex: 1; min-height: 0; overflow: auto;';
     const jsonCopyRow = doc.createElement('div');
@@ -432,21 +395,12 @@ export function createInspectRecordFeature(options: InspectRecordOptions = {}): 
     jsonContainer.appendChild(jsonPre);
     body.appendChild(jsonContainer);
 
-    // Clone: a staged create form. Deliberately a third view rather than a
-    // dialog over the table — it is a different record being composed, and
-    // showing it in place makes that unmistakable.
     const cloneContainer = doc.createElement('div');
     cloneContainer.className = 'sfdt-clone-form';
     cloneContainer.style.cssText = 'display: none; flex-direction: column; gap: var(--sfdt-space-2); padding: var(--sfdt-space-4); flex: 1; min-height: 0; overflow: auto;';
     body.appendChild(cloneContainer);
 
-    // Footer carries two strips: the save bar (only while dirty) above a
-    // permanent count line, so "how much am I not seeing?" is always answerable
-    // — the filter and the null toggle both hide rows silently otherwise.
     const footer = doc.createElement('div');
-    // Form-level save banner: object-level validation rules, row locks, trigger
-    // addError() on the record, and any field error whose field is not rendered
-    // (which is why the banner names that field explicitly).
     const saveBanner = doc.createElement('div');
     saveBanner.style.display = 'none';
     const saveBar = doc.createElement('div');
@@ -473,8 +427,6 @@ export function createInspectRecordFeature(options: InspectRecordOptions = {}): 
     statusBar.append(countNote, hiddenNote);
     footer.append(saveBanner, saveBar, statusBar);
 
-    // Assigned once the record state below exists. presentView only calls it on
-    // a dismissal (Escape, backdrop), never on an explicit close().
     let confirmDiscard: () => boolean = () => true;
 
     view = presentView({
@@ -501,14 +453,10 @@ export function createInspectRecordFeature(options: InspectRecordOptions = {}): 
     let currentView: 'fields' | 'json' | 'clone' = 'fields';
     let cloneValues: Record<string, unknown> = {};
     let cloneErrors = new Map<string, string>();
-    // Field errors from the last rejected save, keyed lower-case because the org
-    // echoes back its own casing, not the describe's.
+    // GUARD(test: extension/test/inspect-record-edit.test.ts::places a rejected field error on that exact field and keeps the edit): the org spells field names in its own case
     let fieldErrorMessages = new Map<string, string>();
-    // Set during a render pass so a failed save can scroll to the first bad row.
     let firstErrorRow: HTMLElement | null = null;
 
-    // `.sfdt-segment > button[aria-pressed="true"]` carries the appearance; this
-    // only has to state the truth the CSS selects on.
     function styleToggleBtn(btn: HTMLButtonElement, active: boolean): void {
       btn.setAttribute('aria-pressed', active ? 'true' : 'false');
     }
@@ -529,7 +477,6 @@ export function createInspectRecordFeature(options: InspectRecordOptions = {}): 
       tableContainer.style.display = isFields ? 'block' : 'none';
       jsonContainer.style.display = isJson ? 'flex' : 'none';
       cloneContainer.style.display = isClone ? 'flex' : 'none';
-      // The save bar belongs to the record being edited, not to the draft.
       if (!isFields) saveBar.style.display = 'none';
       else updateSaveBar();
       if (isJson) renderJson();
@@ -590,9 +537,6 @@ export function createInspectRecordFeature(options: InspectRecordOptions = {}): 
         tdApi.className = 'sfdt-cell-code';
         tdApi.textContent = field.name;
 
-        // The type name is the information; the chip is just the frame for it.
-        // (This replaced an emoji-per-type map — an emoji renders at the mercy
-        // of the platform font and carried nothing the word next to it didn't.)
         const tdType = doc.createElement('td');
         const typePill = doc.createElement('span');
         typePill.className = 'sfdt-pill sfdt-square';
@@ -604,18 +548,13 @@ export function createInspectRecordFeature(options: InspectRecordOptions = {}): 
 
         const isDirty = originalRecordData[field.name] !== rawValue;
         if (isDirty) {
-          // Unsaved edit. Colour is a reinforcement here, not the signal — the
-          // save bar below states the count in words.
           tr.classList.add('sfdt-row-flagged');
         }
 
         const editability = classifyFieldEditability(field, 'update');
 
         if (!editability.editable) {
-          // AC-2: nothing is filtered out of the VIEW, only out of the payload.
-          // The row still renders, and it carries the reason — a field that
-          // simply refuses to accept typing, with no explanation, is the
-          // silent-drop this criterion exists to prevent.
+          // GUARD(test: extension/test/inspect-record-edit.test.ts::renders read-only fields with a stated reason rather than dropping them): a read-only field would give no reason
           const readSpan = doc.createElement('span');
           readSpan.textContent = isNull ? '(null)' : valStr;
           if (isNull) {
@@ -655,18 +594,14 @@ export function createInspectRecordFeature(options: InspectRecordOptions = {}): 
             updateSaveBar();
             renderFields();
           };
-          // `change` rather than `input`: renderFields() rebuilds the whole
-          // table, so committing per keystroke would tear the focused control
-          // out from under the caret on every character.
+          // GUARD(test: extension/test/inspect-record-edit.test.ts::edits through one diff, so an untouched number is never phantom-dirty): the control would be replaced while typing
           control.addEventListener('change', commit);
           if (control instanceof HTMLInputElement && control.type !== 'checkbox') {
             control.addEventListener('blur', commit);
             control.addEventListener('keydown', (e) => {
               if ((e as KeyboardEvent).key === 'Enter') commit();
               if ((e as KeyboardEvent).key === 'Escape') {
-                // Abandon this cell, not the inspector. present-view listens on
-                // the document, so without stopping this the whole view would
-                // close and take every other unsaved edit with it.
+                // GUARD(test: extension/test/record-tools-guards.test.ts::Escape in a cell restores the value and leaves the inspector open): Escape in a cell would close the whole view
                 e.stopPropagation();
                 control.value = String(formatForInput(field, originalRecordData[field.name]));
               }
@@ -707,8 +642,6 @@ export function createInspectRecordFeature(options: InspectRecordOptions = {}): 
       countNote.textContent = shown === total
         ? `Fields: ${total}`
         : `Fields: ${shown} of ${total}`;
-      // Two ways a row can be missing, and they are fixed by different controls
-      // — so they are counted separately rather than lumped into "hidden".
       const hiddenByFilter = total - shown - hiddenByNull;
       const parts: string[] = [];
       if (hiddenByNull) parts.push(`${hiddenByNull} null`);
@@ -761,9 +694,6 @@ export function createInspectRecordFeature(options: InspectRecordOptions = {}): 
       saveBanner.style.display = 'block';
       while (saveBanner.firstChild) saveBanner.removeChild(saveBanner.firstChild);
       saveBanner.setAttribute('role', 'alert');
-      // Our verdict first — "No changes were saved" is the sentence the user
-      // needs before anything else — then the org's own words underneath it, in
-      // their own nodes.
       const lead = doc.createElement('div');
       lead.className = 'sfdt-cell-strong';
       lead.textContent = text;
@@ -866,8 +796,6 @@ export function createInspectRecordFeature(options: InspectRecordOptions = {}): 
         tdValue.classList.add('sfdt-anchor');
 
         if (!editability.editable) {
-          // Same rule as edit mode: rendered, greyed, and carrying its reason —
-          // never dropped from the view just because it is out of the body.
           const readSpan = doc.createElement('span');
           readSpan.className = 'sfdt-null';
           readSpan.textContent = String(originalRecordData[field.name] ?? '(null)');
@@ -950,8 +878,6 @@ export function createInspectRecordFeature(options: InspectRecordOptions = {}): 
           showToast(`Created ${activeSobjectName} ${newId}`, { doc, kind: 'success' });
           renderCloneResult(resultRow, newId);
         } catch (err) {
-          // Identical mapping to a rejected save — one error path, so a create
-          // and an update explain themselves the same way.
           const details = err instanceof SalesforceRestError ? err.details : [];
           const rendered = (activeDescribe?.fields ?? []).map((f) => f.name);
           const { fieldErrors, bannerErrors } = mapSaveErrors(details, rendered);
@@ -1015,9 +941,7 @@ export function createInspectRecordFeature(options: InspectRecordOptions = {}): 
           showToast('Could not resolve SObject for referenced ID', { doc, kind: 'error' });
         }
       } catch (err) {
-        // Following a lookup fails most often because the user cannot read the
-        // referenced record. "Navigation failed" hid exactly the sentence that
-        // said so.
+        // GUARD(test: extension/test/record-tools-guards.test.ts::says why a referenced record could not be opened): the user would not learn why the lookup failed
         showToast(`Navigation failed — ${err instanceof Error ? err.message : String(err)}`, {
           doc,
           kind: 'error',
@@ -1083,7 +1007,7 @@ export function createInspectRecordFeature(options: InspectRecordOptions = {}): 
     }
 
     inspectBtn.addEventListener('click', () => {
-      activeSobjectName = ''; // reset so it auto-detects from the new ID prefix
+      activeSobjectName = '';
       void loadRecord();
     });
 
@@ -1109,10 +1033,7 @@ export function createInspectRecordFeature(options: InspectRecordOptions = {}): 
       await copyToClipboard(JSON.stringify(rawRecordData, null, 2), { doc, win: win, label: 'Record JSON copied to clipboard' });
     });
 
-    // CONVENTIONS.md item 2: a surface holding unsaved input must not
-    // click-outside-dismiss. Escape and the backdrop now ask first; the ✕ and
-    // an explicit close() still go straight through, because pressing the close
-    // button IS the decision.
+    // GUARD(test: extension/test/inspect-record-edit.test.ts::asks before discarding unsaved edits on a backdrop dismissal): a click outside would discard unsaved edits
     confirmDiscard = () => {
       if (!isDirty()) return true;
       const count = currentDiff().changedFieldNames.length;
@@ -1158,13 +1079,10 @@ export function createInspectRecordFeature(options: InspectRecordOptions = {}): 
           `/services/data/${apiVersion}/sobjects/${activeSobjectName}/${activeRecordId}`,
         );
         showToast(`Deleted ${activeSobjectName} ${activeRecordId}`, { doc, kind: 'success' });
-        // Back to the empty state: the record on screen no longer exists, and
-        // leaving its fields rendered would invite an edit that cannot land.
+        // GUARD(test: extension/test/inspect-record-edit.test.ts::issues a DELETE for the record once confirmed, and clears the inspector): the deleted record could still be edited
         resetToEmpty();
       } catch (err) {
-        // Same three-state honesty as a save. A timed-out DELETE may well have
-        // committed, so saying "not deleted" would be a guess — and the retry
-        // it invites is harmless only if the guess was right.
+        // GUARD(test: extension/test/inspect-record-edit.test.ts::reports a timed-out delete as unknown, never as "not deleted"): a delete that may have happened would read as failed
         const outcome = classifySaveError(err, '');
         if (outcome.status === 'unknown') {
           showToast(
@@ -1215,8 +1133,7 @@ export function createInspectRecordFeature(options: InspectRecordOptions = {}): 
       const { patchBody, changedFieldNames } = currentDiff();
       if (changedFieldNames.length === 0) return;
 
-      // Clear last attempt's errors before this one, or a fixed field keeps its
-      // red message.
+      // GUARD(test: extension/test/record-tools-guards.test.ts::clears the previous field error when a save is retried): a corrected field would keep its red message
       fieldErrorMessages = new Map();
       setSaveBanner(null);
 
@@ -1224,9 +1141,6 @@ export function createInspectRecordFeature(options: InspectRecordOptions = {}): 
       setLabel(saveChangesBtn, 'Saving…');
       try {
         const apiVersion = api.apiVersion;
-        // Note: patchBody has a null prototype (buildDirtyDiff builds it with
-        // Object.create(null) so a field named __proto__ lands as an own key).
-        // Don't call .hasOwnProperty on it or coerce it to a string.
         await api.apiRequest(
           'PATCH',
           `/services/data/${apiVersion}/sobjects/${activeSobjectName}/${activeRecordId}`,
@@ -1234,12 +1148,7 @@ export function createInspectRecordFeature(options: InspectRecordOptions = {}): 
         );
         const outcome: SaveOutcome = { status: 'saved', fieldCount: changedFieldNames.length };
         showToast(formatSaveOutcome(outcome), { doc, kind: 'success' });
-        // Re-GET rather than trusting our own echo. Formula fields, roll-up
-        // summaries, audit fields and anything a trigger touched are only
-        // knowable from the server's copy — the old
-        // `originalRecordData = { ...editedRecordData }` promoted the values we
-        // SENT to the baseline, so the record on screen quietly stopped being
-        // the record in the org.
+        // GUARD(test: extension/test/inspect-record-edit.test.ts::re-reads the record after a save instead of trusting its own echo): formula and trigger changes would not be shown
         await reloadActiveRecord();
       } catch (err) {
         const details = err instanceof SalesforceRestError ? err.details : [];
@@ -1252,23 +1161,18 @@ export function createInspectRecordFeature(options: InspectRecordOptions = {}): 
         const outcome = classifySaveError(err, bannerText);
 
         if (outcome.status === 'unknown') {
-          // The worker never answered: the write MAY have committed. Say so and
-          // reload, so what the user sees next is the org's answer rather than
-          // our guess.
+          // GUARD(test: extension/test/inspect-record-edit.test.ts::a timeout says the outcome is unknown and reloads — never "no session"): a save that may have happened would read as failed
           setSaveBanner(formatSaveOutcome(outcome));
           showToast(formatSaveOutcome(outcome), { doc, kind: 'warning' });
           await reloadActiveRecord();
         } else {
           setSaveBanner(formatSaveOutcome(outcome), err);
           showToast(formatSaveOutcome(outcome), { doc, kind: 'error' });
-          // An error must never land on a row the current filter is hiding —
-          // that is the silent failure this whole criterion exists to prevent.
+          // GUARD(test: extension/test/inspect-record-edit.test.ts::clears the filter on a field error, so the error cannot land on a hidden row): an error could sit on a hidden row
           if (fieldErrors.length > 0) {
             filterInput.value = '';
             showNullsCheckbox.checked = true;
           }
-          // Dirty edits are preserved verbatim: nothing was saved, so the user
-          // fixes and retries rather than retyping.
           renderFields();
           updateSaveBar();
           firstErrorRow?.scrollIntoView({ block: 'center' });
@@ -1279,7 +1183,6 @@ export function createInspectRecordFeature(options: InspectRecordOptions = {}): 
       }
     });
 
-    // Handle initial inputs
     if (initialRecordId) {
       idInput.value = initialRecordId;
       activeRecordId = initialRecordId;
@@ -1289,10 +1192,6 @@ export function createInspectRecordFeature(options: InspectRecordOptions = {}): 
       void loadRecord();
     }
 
-    // No Esc handler here: presentAsModal owns it, and it checks which overlay
-    // is on top first. A doc-level handler in this file closed the inspector
-    // AND whatever opened it — the SOQL runner's own handler is registered
-    // earlier, so one Escape from the inspector tore down the query underneath.
   }
 
   return {

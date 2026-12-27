@@ -1,17 +1,5 @@
 #!/bin/bash
 
-# API Version Library
-# The Salesforce API version scripts write into generated manifests when the
-# project does not declare one. There is one source for that default: the
-# api-version registry, read through src/lib/api-version-default.js.
-#
-# Precedence:
-#   1. SFDT_API_VERSION: the CLI sets it (buildScriptEnv) to the project's
-#      sourceApiVersion, or to the registry default when there is none.
-#   2. The registry default itself, for a script run outside the CLI.
-
-# Print the API version to use, e.g. "68.0". Returns 1 (with a message on
-# stderr) when no version can be determined.
 sfdt_api_version() {
     if [ -n "${SFDT_API_VERSION:-}" ]; then
         printf '%s\n' "${SFDT_API_VERSION}"

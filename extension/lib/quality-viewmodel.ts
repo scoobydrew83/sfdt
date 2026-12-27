@@ -1,16 +1,4 @@
-// Pure snapshot → viewmodel mapping for the Quality Results panel (C-P5-1).
-// No DOM, no chrome.*, no network — everything the panel renders is derived
-// here so it can be unit-tested against canned bridge payloads.
-//
-// THE ONE RULE THIS FILE EXISTS TO ENFORCE (J-1 policy parity): a scan that
-// was SKIPPED is not a scan that passed. `scripts/quality/code-analyzer.sh`
-// emits an explicit skipped marker when Salesforce Code Analyzer is missing or
-// its run failed, and the CLI's `parseQualityLines` turns that into
-// `status: 'SKIPPED'` + `unavailableMessage` with an empty violations array.
-// An empty violations array is exactly what a clean scan also produces, so any
-// consumer that maps "no violations" to "pass" reports a scan that never ran
-// as a green result. `toQualityViewModel` therefore decides the status from
-// the marker FIRST and from the violation count only afterwards.
+// GUARD(test: extension/test/quality-results.test.ts::says SKIPPED with the reason): a scan that never ran would look clean
 
 import { setupHostname } from './hostname.js';
 
@@ -100,9 +88,7 @@ export function severityBucket(rank: number): QualitySeverity {
   return 'low';
 }
 
-// Source-path → Setup component. Deliberately driven by the source-tree layout
-// (`.../classes/Foo.cls`) rather than by file extension alone, so a stray
-// `.cls` outside a classes directory doesn't produce a Setup link that 404s.
+// GUARD(test: extension/test/quality-viewmodel.test.ts::maps source paths to their Setup component): a file outside its folder has no page in Setup
 const PATH_RULES: ReadonlyArray<{
   dir: string;
   suffix: string;
@@ -141,9 +127,7 @@ export function componentForFile(file: string): QualityComponent | null {
     const dirIndex = parts.lastIndexOf(rule.dir);
     if (dirIndex === -1 || dirIndex >= parts.length - 1) continue;
     if (rule.useParentDir) {
-      // .../lwc/myCmp/myCmp.js → the bundle is the directory under `lwc`, so
-      // there must be at least one path segment after it. A file sitting
-      // directly in lwc/ is not a bundle and gets no link.
+      // GUARD(test: extension/test/quality-viewmodel.test.ts::returns null for paths Setup cannot open): a file directly in lwc is no component
       if (dirIndex + 1 >= parts.length - 1) continue;
       return {
         toolingObject: rule.toolingObject,
@@ -152,7 +136,6 @@ export function componentForFile(file: string): QualityComponent | null {
       };
     }
     if (!rule.suffix || !fileName.endsWith(rule.suffix)) continue;
-    // The component must sit directly in its type directory.
     if (dirIndex !== parts.length - 2) continue;
     return {
       toolingObject: rule.toolingObject,
@@ -235,7 +218,7 @@ export function toQualityViewModel(raw: RawQualitySnapshot | null | undefined): 
   const counts = { ...empty };
   for (const issue of issues) counts[issue.severity] += 1;
 
-  // Skipped wins over the violation count. See the file header.
+  // GUARD(test: extension/test/quality-viewmodel.test.ts::treats a bare unavailableMessage as SKIPPED even when status says PASS): a scan that never ran would look clean
   const skipped = snapshot.status === 'SKIPPED' || !!snapshot.unavailableMessage;
   const status: QualityStatus = skipped ? 'SKIPPED' : issues.length > 0 ? 'FAIL' : 'PASS';
 
@@ -254,7 +237,6 @@ export function toQualityViewModel(raw: RawQualitySnapshot | null | undefined): 
       file,
       fileLabel: fileNameOf(file),
       component: componentForFile(file),
-      // Non-empty by construction: `byFile` only gains a key when an issue is pushed.
       worst: sorted[0]!.severity,
       issues: sorted,
     };
@@ -303,7 +285,7 @@ export function filterGroups(
 export function statusPillClass(status: QualityStatus): string {
   if (status === 'PASS') return 'sfdt-pill sfdt-success';
   if (status === 'FAIL') return 'sfdt-pill sfdt-error';
-  // SKIPPED / UNAVAILABLE: a warning, never a pass.
+  // GUARD(test: extension/test/lib-guards.test.ts::never shows a skipped scan): a skipped scan would look green
   return 'sfdt-pill sfdt-warning';
 }
 

@@ -1,9 +1,7 @@
 name: License Check
 
 on:
-  # No paths filter on pull_request: license-check is a required status check
-  # on main, and a path-filtered required check never reports on PRs that
-  # don't touch these files, which leaves the PR blocked forever.
+  # GUARD(test: test/workflow-guards.test.js::the license check reports on every pull request, because main requires it): a required check that never reports blocks the pull request forever
   pull_request:
     branches: [main]
   push:

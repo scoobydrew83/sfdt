@@ -1,13 +1,3 @@
-// Read the structured result of `sf project deploy start|validate|report|resume|quick --json`.
-//
-// Shapes (Salesforce CLI 2.161.16, plugin-deploy-retrieve 4.4.7):
-//   - success or failed deploy: `{ status, result: DeployResultJson, warnings }`, where
-//     `result.details.componentFailures` and `result.details.runTestResult.failures` are an
-//     object or an array (the Metadata API returns a bare object for one entry);
-//   - a command error: `{ name, message, exitCode, status, ... }`, sometimes with `data`;
-//   - an sfdt deploy archive (logs/deploy-results/*.json): `{ schemaVersion: 'raw-1', rawOutput }`.
-// Text that is not JSON (pasted terminal output) is not a structured result.
-
 const toArray = (v) => (v === undefined || v === null ? [] : Array.isArray(v) ? v : [v]);
 const toInt = (v) => {
   const n = parseInt(String(v ?? ''), 10);
@@ -23,7 +13,6 @@ function parseJsonObject(text) {
   }
 }
 
-/** The JSON object in `text`: the whole text, or from the first line that opens one. */
 function findJsonObject(text) {
   const trimmed = String(text ?? '').trim();
   if (!trimmed) return null;
@@ -59,7 +48,6 @@ function summarizeResult(r) {
     problemType: f.problemType ?? 'Error',
   }));
   if (!componentFailures.length) {
-    // Without details (for example a trimmed report), the failed file responses carry the error.
     componentFailures = toArray(r.files)
       .filter((f) => f?.state === 'Failed')
       .map((f) => ({
@@ -97,13 +85,6 @@ function summarizeResult(r) {
   };
 }
 
-/**
- * Read a structured deploy result from `text`, or return null when the text holds none.
- *
- * @param {string} text
- * @param {number} [depth] - internal: unwrapping an sfdt archive
- * @returns {object|null} `{ kind: 'deploy', ... }` or `{ kind: 'error', name, message }`
- */
 export function readDeployResult(text, depth = 0) {
   const obj = findJsonObject(text);
   if (!obj) return null;

@@ -87,8 +87,7 @@ export async function createScratch(config, { alias, durationDays } = {}) {
   }
   const parsed = safeParse(result.stdout);
   if (!parsed) {
-    // The org may already have been created; surface a clear, actionable error
-    // instead of a raw SyntaxError so the user can reconcile via `sf org list`.
+    // GUARD(test: test/lib/scratch-pool.test.js::says that the org may exist and where to look): the org may exist although the answer could not be read
     throw new Error(`Unparseable output from 'sf org create scratch' (the org may exist — check 'sf org list'): ${String(result.stdout).slice(0, 200)}`);
   }
   const r = parsed.result ?? {};
@@ -119,10 +118,6 @@ export async function listScratch() {
     status: o.status ?? null,
   }));
 }
-
-// ---------------------------------------------------------------------------
-// Pool state (pure where possible)
-// ---------------------------------------------------------------------------
 
 export async function readPool(config) {
   return fs.readJson(poolFile(config)).catch(() => ({ size: config.scratch?.poolSize ?? 0, members: [] }));

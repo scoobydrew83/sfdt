@@ -1,0 +1,61 @@
+{
+  "_source": "Salesforce CLI 2.161.16. noDefaultEnv was captured by running `sf org display --json` in an empty directory with no org signed in; the stack field is dropped. namedOrgNotFound is `sf org display --target-org no-such-alias --json` on a machine with orgs signed in: the CLI then adds `actions`, a suggestion that names the signed-in alias nearest to the one asked for (here replaced by the placeholder <alias>). Everything under retrieveStart is a REAL capture, scrubbed: the envelope `sf project retrieve start --metadata ApexClass:<one class> --target-org <alias> --output-dir <dir> --json` printed against a Developer Edition scratch org at API 68.0, with <dir> inside a package directory (retrieveTargetDirOverlapsPackage), outside the project (outputDirOutsideProject) and below a symbolic link inside the project (retrieveSymlink). In each message the parts that depend on the machine are replaced by %s: the --output-dir value as it was given (first two), and the file, the link relative to the project and the project directory (retrieveSymlink). The retrieve id in retrieveSymlink.data is a placeholder. The symlink refusal comes from the file writer of the bundled @salesforce/source-deploy-retrieve 13.14.5 (StandardWriter in lib/src/convert/streams.js, message error_retrieve_symlink in messages/sdr.md); the CLI reports it as a failed Metadata API request, not under the writer's own error name. No username, org id, record id, URL or token is in this file.",
+  "noDefaultEnv": {
+    "name": "NoDefaultEnvError",
+    "message": "No default environment found. Use -o or --target-org to specify an environment.",
+    "exitCode": 1,
+    "context": "OrgDisplayCommand",
+    "warnings": [],
+    "code": "NoDefaultEnvError",
+    "status": 1,
+    "commandName": "OrgDisplayCommand"
+  },
+  "namedOrgNotFound": {
+    "actions": [
+      "It looks like you mistyped the username or alias. Did you mean \"<alias>\"?"
+    ],
+    "code": "NamedOrgNotFoundError",
+    "commandName": "OrgDisplayCommand",
+    "context": "OrgDisplayCommand",
+    "exitCode": 2,
+    "message": "Parsing --target-org \n\tNo authorization information found for no-such-alias.\nSee more help with --help",
+    "name": "NamedOrgNotFoundError",
+    "status": 2,
+    "warnings": []
+  },
+  "retrieveStart": {
+    "retrieveTargetDirOverlapsPackage": {
+      "name": "RetrieveTargetDirOverlapsPackageError",
+      "message": "The retrieve target directory [%s] overlaps one of your package directories. Specify a different retrieve target directory and try again.",
+      "exitCode": 1,
+      "context": "RetrieveMetadata",
+      "warnings": [],
+      "code": "RetrieveTargetDirOverlapsPackageError",
+      "status": 1,
+      "commandName": "RetrieveMetadata"
+    },
+    "outputDirOutsideProject": {
+      "name": "OutputDirOutsideProjectError",
+      "message": "The output directory must be inside the current project. The path relative you provided %s is outside the project root.",
+      "exitCode": 1,
+      "context": "RetrieveMetadata",
+      "warnings": [],
+      "code": "OutputDirOutsideProjectError",
+      "status": 1,
+      "commandName": "RetrieveMetadata"
+    },
+    "retrieveSymlink": {
+      "name": "MetadataTransferError",
+      "message": "Metadata API request failed: File '%s' would be written through a symbolic link ('%s'). Writing through symbolic links is not allowed during retrieve because it can place files outside the project directory ('%s').",
+      "exitCode": 1,
+      "context": "RetrieveMetadata",
+      "data": {
+        "id": "<retrieve-id>"
+      },
+      "warnings": [],
+      "code": "MetadataTransferError",
+      "status": 1,
+      "commandName": "RetrieveMetadata"
+    }
+  }
+}

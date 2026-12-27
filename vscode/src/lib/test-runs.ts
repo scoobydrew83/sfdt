@@ -84,7 +84,6 @@ function fromSfSummary(file: string, s: Record<string, unknown>, timestamp?: unk
 export function shapeTestRun(file: string, raw: unknown): TestRunSummary | null {
   if (!raw || typeof raw !== 'object') return null;
 
-  // Shape 3: bare array of per-test rows.
   if (Array.isArray(raw)) {
     const rows = raw as Array<{ outcome?: unknown; testTimestamp?: unknown }>;
     const passed = rows.filter((t) => t?.outcome === 'Pass').length;
@@ -95,7 +94,6 @@ export function shapeTestRun(file: string, raw: unknown): TestRunSummary | null 
 
   const o = raw as Record<string, unknown>;
 
-  // Shape 1: structured log envelope (log-writer.js).
   if (o.schemaVersion === '1' && o.type === 'test-run') {
     const d = (o.data ?? {}) as Record<string, unknown>;
     return {
@@ -110,7 +108,6 @@ export function shapeTestRun(file: string, raw: unknown): TestRunSummary | null 
     };
   }
 
-  // Shape 2: raw sf apex run test capture ({ result: { summary } } wins).
   const result = o.result as Record<string, unknown> | undefined;
   if (result && typeof result === 'object') {
     return fromSfSummary(file, (result.summary ?? {}) as Record<string, unknown>, o.timestamp);
@@ -139,8 +136,7 @@ export async function readTestRuns(projectRoot: string, limit = 10): Promise<Tes
   } catch {
     return [];
   }
-  // Archive filenames are timestamp-prefixed, so a lexicographic sort is a
-  // chronological sort; newest first.
+  // GUARD(test: vscode/test/test-runs.test.ts::reads runs newest-first, skipping excluded and corrupt files): the names start with the time, so sorting gives the order
   const files = entries.filter(isTestRunFile).sort().reverse();
   const runs: TestRunSummary[] = [];
   for (const file of files) {

@@ -58,8 +58,7 @@ export async function listEventChannels(orgAlias) {
     }
 
     if (kind === 'changeEvent') {
-      // The catch-all channel is not a row in PlatformEventChannelMember; it is
-      // always subscribable, so it is added rather than queried for.
+      // GUARD(test: test/lib/events-runner.test.js::builds the right Bayeux path for each kind): ChangeEvents has no channel member row
       channels.push({
         kind,
         name: 'ChangeEvents',
@@ -105,16 +104,9 @@ export async function listEventChannels(orgAlias) {
  * @param {boolean} [options.dryRun] - Return the body without sending it.
  */
 export async function publishEvent(config, orgAlias, eventApiName, fields, { dryRun = false } = {}) {
-  // Shape first: this value is interpolated into a REST path below, and on the
-  // MCP surface it is model-supplied (see safe-path.js's header). The `__e`
-  // check under it is a usability check, not a security one — it is a *suffix*
-  // test, so it constrains nothing about the rest of the string. On its own it
-  // let `PermissionSetAssignment?x=__e` through, turning an approved "publish a
-  // platform event" into an arbitrary authenticated record insert, and a
-  // `../tooling/sobjects/ApexClass?x=__e` variant into an Apex class write.
+  // GUARD(test: test/lib/events-runner.test.js::refuses %s, before any call): the name goes into a REST path; __e alone allows arbitrary writes
   assertApiName(eventApiName, 'platform event');
   if (!/__e$/i.test(eventApiName)) {
-    // A near-certain mistake, and the org's error for it is unhelpful.
     throw new Error(
       `"${eventApiName}" is not a platform event — those end in \`__e\`. ` +
         `Change Data Capture events are published by Salesforce and cannot be posted.`,
@@ -127,9 +119,6 @@ export async function publishEvent(config, orgAlias, eventApiName, fields, { dry
     return { outcome: 'dry-run', event: eventApiName, body: fields, id: null };
   }
   try {
-    // Encoded as well as validated — the same treatment soql-runner.js:362 gives
-    // its path segments. Belt and braces: the assert above already rejects
-    // anything needing encoding, but the encode is what makes that non-load-bearing.
     const result = await orgRest(orgAlias, `/services/data/${apiVersion(config)}/sobjects/${encodeURIComponent(eventApiName)}/`, {
       method: 'POST',
       body: fields,
@@ -138,8 +127,6 @@ export async function publishEvent(config, orgAlias, eventApiName, fields, { dry
       outcome: result?.success ? 'published' : 'rejected',
       event: eventApiName,
       body: fields,
-      // A platform event id is transient — it identifies the publish, not a row
-      // you can go and read back.
       id: result?.id ?? null,
       error: result?.success ? null : 'The org did not report success.',
     };
@@ -224,8 +211,7 @@ export async function tailEvents(orgAlias, channel, {
       settled = true;
       clearTimeout(timer);
       signal?.removeEventListener('abort', onAbort);
-      // Unsubscribe before resolving, so the org is not left holding a
-      // subscription for a command that has already exited.
+      // GUARD(test: test/lib/events-runner.test.js::returns only after the org has been told to unsubscribe): the org would keep a subscription for a finished command
       void client.stop().finally(() => resolve(outcome));
     };
 
@@ -236,19 +222,14 @@ export async function tailEvents(orgAlias, channel, {
     client.onStatus((status, isError) => {
       onStatus?.(status, isError);
       if (isError) {
-        // A failed handshake or subscribe never delivers an event, so waiting
-        // for the timeout would just be a slower way to report the same thing.
+        // GUARD(test: test/lib/events-runner.test.js::ends early on a connection error rather than waiting out the timeout): after a failed handshake no event ever comes
         failure = status;
         finish('error');
       }
     });
 
     client.onMessage((data) => {
-      // Drop anything that arrives after the tail has ended. `stop()` is async
-      // and one `/meta/connect` response carries a BATCH, so the client hands
-      // over every message in that batch before the abort can take effect —
-      // without this guard `--max 2` reports three events, and a `--expect` run
-      // keeps collecting after it has already succeeded.
+      // GUARD(test: test/lib/events-runner.test.js::stops at --max and unsubscribes): one response carries a batch, which would exceed --max
       if (settled) return;
       events.push(data);
       onEvent?.(data);

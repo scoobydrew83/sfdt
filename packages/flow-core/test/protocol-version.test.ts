@@ -6,14 +6,12 @@ describe('flow-core/bridge-contract — PROTOCOL_VERSION', () => {
     expect(PROTOCOL_VERSION).toMatch(/^\d+\.\d+$/);
   });
 
-  it('is 1.4 (quality.results — additive minor bump)', () => {
-    expect(PROTOCOL_VERSION).toBe('1.4');
+  it('is 1.5 (deploy and rollback carry the browser org id)', () => {
+    expect(PROTOCOL_VERSION).toBe('1.5');
   });
 });
 
 describe('flow-core/bridge-contract — 1.2 ↔ 1.3 negotiation (PR-3 bump)', () => {
-  // The 1.2 → 1.3 bump is additive (two new read-only kinds), so a client
-  // still on 1.2 must be WARNED about the mismatch, never refused.
   it('a 1.2 client against the current 1.3 server warns, not refuses', () => {
     const result = negotiateProtocolVersion(PROTOCOL_VERSION, '1.2');
     expect(result.ok).toBe(true);

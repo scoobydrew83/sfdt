@@ -9,16 +9,13 @@
  */
 
 export const CI_PROVIDERS = ['github', 'gitlab', 'azure', 'bitbucket'];
-export const CI_TYPES = ['monitor', 'deploy', 'release', 'scratch'];
+export const CI_TYPES = ['monitor', 'deploy', 'release', 'scratch', 'agent-test', 'archive'];
 export const AUTH_METHODS = ['sfdx-url', 'jwt'];
 export const RUNNERS = ['npx', 'docker', 'action'];
 
-// Providers whose jobs run in a user-chosen container image, where the official
-// sfdt image (sf CLI + sfdt preinstalled) can replace the per-run npm installs.
 export const DOCKER_RUNNER_PROVIDERS = ['gitlab', 'bitbucket'];
 
-// Scratch pipelines drive raw `sf` commands with their own cleanup semantics,
-// which the single-command action deliberately does not wrap.
+// GUARD(test: test/commands/ci.test.js::is rejected for non-github providers and for the scratch type): these pipelines need steps around the command that the action cannot run
 export const ACTION_RUNNER_TYPES = ['monitor', 'deploy', 'release'];
 
 /** Runner modes valid for each provider (derived from the constants above). */

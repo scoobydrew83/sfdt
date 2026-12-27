@@ -1,6 +1,3 @@
-// createElement + textContent throughout — labels and findings are
-// XSS-safe by construction with no escape pathway needed.
-
 import type { IssueFamily, Rating, ScoreSummary, Severity } from '@sfdt/flow-core';
 import { presentView, type ViewHandle } from './present-view.js';
 import { button, setTone, toolbar, type Tone } from '../lib/ui-controls.js';
@@ -104,20 +101,13 @@ export interface MountHealthModalOptions {
 export function mountHealthModal(options: MountHealthModalOptions = {}): HealthModalHandle {
   const doc = options.doc ?? document;
 
-  // Owned content containers. presentView mounts these once; the render*
-  // helpers swap their contents. The overlay/card/header (+ ×) chrome is
-  // supplied by presentView, so the modal looks identical to every other view.
   const body = doc.createElement('div');
   body.className = 'sfdt-view-main sfdt-modal-body sfdt-health-modal-body';
-  // The footer strip is `toolbar(doc, foot)` — the same bordered, right-aligned
-  // action row every other view's footer uses.
   const footer = toolbar(doc, true);
   footer.classList.add('sfdt-modal-footer', 'sfdt-health-modal-footer');
 
   let view: ViewHandle | null = null;
 
-  // Present (or re-present after a close) the owned body/footer through the
-  // shared presenter. Re-presentable so a cached handle can be reopened.
   function show(): void {
     if (view) return;
     view = presentView({
@@ -164,12 +154,7 @@ export function mountHealthModal(options: MountHealthModalOptions = {}): HealthM
     title.classList.add('sfdt-subhead');
     title.textContent = 'Health Check Failed';
     const msg = doc.createElement('div');
-    // flow-health-check hands this a Tooling error's `.message`, which since
-    // lib/sf-error-guidance.ts carries the org's text and the "what to do" line
-    // separated by a newline. `.sfdt-msg` is the sheet's white-space rule —
-    // test/error-render-newlines.test.ts derives the qualifying class names from
-    // SFDT_COMPONENT_CSS, so it can never vouch for a class whose declaration
-    // has been deleted.
+    // GUARD(test: extension/test/error-render-newlines.test.ts::every element assigned an error message): the advice under an org error would run into it
     msg.classList.add('sfdt-health-error-message', 'sfdt-msg');
     msg.textContent = message || 'Unknown error';
     wrap.appendChild(title);
@@ -178,15 +163,10 @@ export function mountHealthModal(options: MountHealthModalOptions = {}): HealthM
     show();
   }
 
-  // Both card shapes are '.sfdt-tile' — the same card the Workspace overview,
-  // the org-limit strip and the Apex governor tiles use. They were three
-  // independent borders at two radii and three paddings for one shape.
   function buildSummaryCard(label: string, value: number, severity: Severity): HTMLDivElement {
     const card = block(doc, 'sfdt-health-card', 'sfdt-tile');
     const lbl = doc.createElement('div');
     lbl.classList.add('sfdt-health-card-label', 'sfdt-tile-label');
-    // Tone on the LABEL, not the number: the count is the datum and stays in the
-    // body colour, while the severity it belongs to is what carries the meaning.
     setTone(lbl, severityTone(severity));
     lbl.textContent = label;
     const val = doc.createElement('div');
@@ -212,8 +192,6 @@ export function mountHealthModal(options: MountHealthModalOptions = {}): HealthM
 
   function buildFamilyDisclosure(family: IssueFamily): HTMLDetailsElement {
     const details = doc.createElement('details');
-    // '.sfdt-panel' is the sheet's bordered block-inside-a-pane; '.sfdt-below'
-    // is its trailing rhythm. Both replace the border/radius/margin string.
     details.classList.add('sfdt-health-family', 'sfdt-panel', 'sfdt-below');
 
     const summary = doc.createElement('summary');
@@ -225,9 +203,6 @@ export function mountHealthModal(options: MountHealthModalOptions = {}): HealthM
       `sfdt-health-severity-${family.severity}`,
       'sfdt-pill',
     );
-    // The pill variants own the fill/foreground pairing. Low and info get the
-    // neutral pill rather than a fourth colour — three severities already carry
-    // colour and a fourth stops reading as a scale.
     const pillVariant = severityPillClass(family.severity);
     if (pillVariant) sevBadge.classList.add(pillVariant);
     sevBadge.textContent = family.severity.toUpperCase();
@@ -302,9 +277,6 @@ export function mountHealthModal(options: MountHealthModalOptions = {}): HealthM
     const scoreWrap = block(doc, 'sfdt-health-score-wrap', 'sfdt-row', 'sfdt-baseline', 'sfdt-snug');
     const scoreNum = doc.createElement('div');
     scoreNum.classList.add('sfdt-health-score');
-    // The one genuinely single-site declaration left in this file: a hero
-    // number, at the sheet's metric size. The COLOUR is a tone class — it was a
-    // fill token written to `.style.color`, which renders low-contrast in dark.
     scoreNum.style.cssText = 'font: var(--sfdt-type-metric);';
     setTone(scoreNum, ratingTone(report.summary.rating));
     scoreNum.textContent = String(report.summary.overallScore);
@@ -318,8 +290,6 @@ export function mountHealthModal(options: MountHealthModalOptions = {}): HealthM
 
     body.appendChild(headerBlock);
 
-    // '.sfdt-tiles' is the auto-fit grid, so the strip is 4-across in the
-    // Workspace pane and 2-across in the 720px modal without a media query.
     const cards = block(doc, 'sfdt-health-summary-cards', 'sfdt-tiles', 'sfdt-below');
     cards.appendChild(buildSummaryCard('High', report.summary.severityCounts.high, 'high'));
     cards.appendChild(buildSummaryCard('Medium', report.summary.severityCounts.medium, 'medium'));
@@ -351,9 +321,6 @@ export function mountHealthModal(options: MountHealthModalOptions = {}): HealthM
     profileTitle.classList.add('sfdt-subhead');
     profileTitle.textContent = 'Flow Profile';
     profileSection.appendChild(profileTitle);
-    // Auto-fit rather than the old fixed `repeat(5, 1fr)`: five 1fr columns in a
-    // 720px modal is a 130px cell holding "Dependencies", which wrapped to three
-    // lines and pushed the number it labelled out of view.
     const metricsGrid = block(doc, 'sfdt-health-metrics-grid', 'sfdt-tiles');
     metricsGrid.appendChild(buildMetricCard('Elements', report.summary.metrics.elementCount));
     metricsGrid.appendChild(buildMetricCard('Decisions', report.summary.metrics.decisionCount));

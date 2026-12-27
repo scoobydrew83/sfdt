@@ -4,8 +4,6 @@ import * as prompts from '../../src/lib/prompts.js';
 
 const { getPrompt } = prompts;
 
-// The built-in review and explain prompts, read without a config dir (no overrides).
-
 describe('review prompt: Code Analyzer findings (U060)', () => {
   it('U060: the review prompt tells the model to triage Code Analyzer findings instead of hunting for them', async () => {
     const text = await getPrompt('review');
@@ -23,7 +21,6 @@ describe('review prompt: security guidance (U059)', () => {
     expect(line).toBeDefined();
     expect(line).toContain('WITH USER_MODE');
     expect(line).toContain('AccessLevel.USER_MODE');
-    // SECURITY_ENFORCED may only appear as something to flag, never as the fix.
     expect(text).not.toMatch(/missing WITH SECURITY_ENFORCED/);
     for (const l of text.split('\n').filter((x) => x.includes('SECURITY_ENFORCED'))) {
       expect(l).toMatch(/never recommend/i);
@@ -57,12 +54,10 @@ describe('review prompt: security guidance (U059)', () => {
   });
 });
 
-// `sf commands --json` captured from the installed Salesforce CLI 2.161.16 (see doctor-runner.test.js).
 const SF_COMMAND_IDS = new Set(
   JSON.parse(fs.readFileSync(new URL('../fixtures/sf-2.161.16/commands.json', import.meta.url), 'utf8')).map((c) => c.id),
 );
 
-/** `sf project deploy report --job-id <id>` → `project:deploy:report` */
 function commandIds(text) {
   const ids = [];
   for (const m of text.matchAll(/`sf ([^`]+)`/g)) {

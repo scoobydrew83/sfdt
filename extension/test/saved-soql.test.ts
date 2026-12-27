@@ -12,7 +12,6 @@ function setStorage(obj: Record<string, unknown>): Promise<void> {
 beforeEach(async () => {
   document.body.innerHTML = '';
   setWorkspaceViewSink(null);
-  // Start each test from empty saved/history storage.
   await setStorage({ 'soqlRunner.savedQueries': { entries: [] }, 'soqlRunner.history': { entries: [] } });
   window.history.replaceState({}, '', 'https://x.lightning.force.com/lightning/setup/SetupOneHome/home');
 });
@@ -66,13 +65,10 @@ describe('saved-soql feature', () => {
       expect(overlay.textContent).toContain(tpl.name);
     }
 
-    // Built-ins live in their own labelled list...
     const tplList = overlay.querySelector('[aria-label="Built-in SOQL templates"]') as HTMLElement;
     expect(tplList).toBeTruthy();
-    // ...each with a Load button (keyboard-reachable native <button>)...
     const loadBtns = [...tplList.querySelectorAll('button')].filter((b) => b.textContent === 'Load');
     expect(loadBtns.length).toBe(SOQL_TEMPLATES.length);
-    // ...and NO delete affordance (built-ins cannot be deleted).
     const deleteBtns = [...tplList.querySelectorAll('button')].filter((b) => b.textContent === '🗑');
     expect(deleteBtns.length).toBe(0);
   });
@@ -91,8 +87,6 @@ describe('saved-soql feature', () => {
   });
 
   it('does not open outside a Salesforce context', async () => {
-    // Drive the context guard via the window the feature reads, rather than
-    // mutating the document origin (happy-dom blocks cross-origin pushState).
     const feature = createSavedSoqlFeature({
       win: { location: { href: 'https://example.com/' } } as unknown as Window,
     });
@@ -114,7 +108,6 @@ describe('SOQL template pack (data)', () => {
     }
   });
 
-  // AC2: every template parses via the extension's SOQL validation.
   it('every template is structurally valid SOQL', () => {
     for (const tpl of SOQL_TEMPLATES) {
       expect(isValidTemplateSoql(tpl.q), `${tpl.name}: ${tpl.q}`).toBe(true);
@@ -124,9 +117,9 @@ describe('SOQL template pack (data)', () => {
   it('rejects malformed SOQL (validator sanity)', () => {
     expect(isValidTemplateSoql('SELECT Id FROM Account')).toBe(true);
     expect(isValidTemplateSoql('DELETE FROM Account')).toBe(false);
-    expect(isValidTemplateSoql('SELECT Id Account')).toBe(false); // no FROM
-    expect(isValidTemplateSoql("SELECT Id FROM Account WHERE Name = 'x")).toBe(false); // unbalanced quote
-    expect(isValidTemplateSoql('SELECT Id FROM Account;')).toBe(false); // trailing semicolon
+    expect(isValidTemplateSoql('SELECT Id Account')).toBe(false);
+    expect(isValidTemplateSoql("SELECT Id FROM Account WHERE Name = 'x")).toBe(false);
+    expect(isValidTemplateSoql('SELECT Id FROM Account;')).toBe(false);
   });
 });
 
@@ -162,7 +155,6 @@ describe('saved-soql feature — query language (P4-3)', () => {
   it('infers the language for entries stored before the toggle shipped', async () => {
     await setStorage({
       'soqlRunner.history': {
-        // No `lang` key — written by an older version.
         entries: [{ q: 'FIND {Legacy}', api: 'rest', ts: 1 }],
       },
     });

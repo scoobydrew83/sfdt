@@ -23,8 +23,6 @@ function fetchResponder(
   }) as typeof fetch;
 }
 
-// Every allowed org host maps to the same sid here. cookieGet is a spy so tests
-// can assert the refetch-on-401 behaviour.
 function makeCookieGet(sid: string | null = 'sid-1'): SfApiProxyDeps['cookieGet'] {
   return vi.fn(async () => sid);
 }
@@ -68,7 +66,7 @@ describe('sfApiFetch (worker proxy)', () => {
     let pass = 0;
     const fetchImpl = vi.fn(async () => {
       pass += 1;
-      const status = pass <= 2 ? 401 : 200; // 2 candidates 401 on the first attempt
+      const status = pass <= 2 ? 401 : 200;
       return {
         ok: status === 200,
         status,
@@ -84,7 +82,6 @@ describe('sfApiFetch (worker proxy)', () => {
       { fetchImpl, cookieGet },
     );
     expect(resp.ok).toBe(true);
-    // Two candidates × two passes = cookie read four times (refetched on retry).
     expect((cookieGet as ReturnType<typeof vi.fn>).mock.calls.length).toBe(4);
   });
 
@@ -108,7 +105,6 @@ describe('sfApiFetch (worker proxy)', () => {
     );
     expect(resp.ok).toBe(false);
     if (!resp.ok) expect(resp.errors.some((e) => e.status === 400)).toBe(true);
-    // No refetch: cookieGet read once per candidate only.
     expect((cookieGet as ReturnType<typeof vi.fn>).mock.calls.length).toBe(2);
   });
 
@@ -209,7 +205,6 @@ describe('sfApiFetch (worker proxy)', () => {
     );
     expect(sentHeaders.Authorization).toBe('Bearer real-sid');
     expect(sentHeaders.Accept).toBe('application/json');
-    // Non-allowlisted headers are dropped.
     expect(sentHeaders['X-Evil']).toBeUndefined();
   });
 
@@ -244,9 +239,7 @@ describe('sfApiFetch (worker proxy)', () => {
       { fetchImpl: fetchImpl as unknown as typeof fetch, cookieGet: makeCookieGet('SOAP-SID') },
     );
     expect(sentBody).toContain('<sessionId>SOAP-SID</sessionId>');
-    // The sentinel inside the body args is NOT replaced — only the SessionHeader.
     expect(sentBody).toContain(`${SOAP_SID_SENTINEL} is not a session`);
-    // And the header no longer holds the sentinel.
     expect(sentBody).not.toContain(`<sessionId>${SOAP_SID_SENTINEL}</sessionId>`);
   });
 });

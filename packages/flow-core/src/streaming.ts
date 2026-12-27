@@ -1,34 +1,3 @@
-// Salesforce streaming (CometD / Bayeux) client.
-//
-// Handshake → subscribe (with the replay extension) → `/meta/connect`
-// long-poll loop → disconnect, with exponential backoff on a dropped
-// connection.
-//
-// ---------------------------------------------------------------------------
-// Why this lives in flow-core
-// ---------------------------------------------------------------------------
-// It was written for the Chrome extension's background worker and moved here
-// verbatim so `sfdt events tail` can use the SAME client rather than a second
-// Node implementation of the same protocol. Bayeux is a stateful handshake with
-// a replay extension and a reconnect policy; two implementations would drift on
-// exactly the parts that only show up against a real org.
-//
-// Nothing here is browser-specific. It uses `fetch`, `AbortController` and
-// `setTimeout` — all Node 22 globals — and `fetchImpl` is injected, so the
-// worker passes its own and the CLI passes Node's.
-//
-// ---------------------------------------------------------------------------
-// The session
-// ---------------------------------------------------------------------------
-// `sessionId` is a bearer token. In the extension it is the `sid` cookie and is
-// read in the background worker, never in page code. In the CLI it comes from
-// `sf org display` and lives in memory for the life of the command. This module
-// holds it in a private field, sends it only as an `Authorization` header to the
-// CometD endpoint it was given, and never logs it — the status callback receives
-// prose, never the token or the raw response.
-
-// Bayeux/CometD `ext` field — this client only uses the Salesforce replay
-// extension (replayId per channel), but servers may echo arbitrary keys.
 interface BayeuxExt {
   replay?: Record<string, number>;
   [key: string]: unknown;
@@ -44,8 +13,6 @@ export interface BayeuxMessage {
   subscription?: string;
   ext?: BayeuxExt;
   id?: string;
-  // Event payload shape depends entirely on the subscribed channel; consumers
-  // must narrow before use.
   data?: unknown;
   successful?: boolean;
   error?: string;
@@ -67,22 +34,7 @@ export class SalesforceBayeuxClient {
     private readonly apiVersion: string,
     fetchImpl: typeof fetch = fetch,
   ) {
-    // BOUND TO THE GLOBAL, deliberately.
-    //
-    // `fetch` is a WebIDL operation with a brand check on its receiver. Stored
-    // as a plain property and called as `this.fetchImpl(url)`, the receiver is
-    // this client instance, and Chrome throws:
-    //
-    //   Failed to execute 'fetch' on 'WorkerGlobalScope': Illegal invocation
-    //
-    // …which is what the Event Streaming Monitor reported. lib/sf-api-proxy.ts
-    // never hit it because it calls its copy BARE — `fetchImpl(url)` — where
-    // there is no receiver to fail the check. Same value, same worker, two
-    // call shapes, one of them broken.
-    //
-    // Binding here rather than at the call sites means a future `this.fetchImpl`
-    // is safe by construction, and a caller passing an unbound `fetch` (both of
-    // ours do) cannot reintroduce it.
+    // GUARD(test: packages/flow-core/test/streaming.test.ts::calls fetch with the global object as its receiver, as Chrome requires): Chrome refuses fetch when it is called as a method of this client
     this.fetchImpl = fetchImpl.bind(globalThis);
   }
 
@@ -110,7 +62,6 @@ export class SalesforceBayeuxClient {
       this.logStatus('Initiating handshake...');
       const endpoint = `${this.baseUrl}/cometd/${this.apiVersion.replace(/^v/, '')}`;
 
-      // 1. Handshake
       const handshakePayload: BayeuxMessage[] = [
         {
           version: '1.0',
@@ -129,7 +80,6 @@ export class SalesforceBayeuxClient {
       this.clientId = handshakeData.clientId;
       this.logStatus('Handshake successful. Subscribing...');
 
-      // 2. Subscribe
       const subscribePayload: BayeuxMessage[] = [
         {
           channel: '/meta/subscribe',
@@ -151,7 +101,6 @@ export class SalesforceBayeuxClient {
 
       this.logStatus(`Listening on ${channelPath}...`);
 
-      // 3. Connect Loop
       void this.connectLoop(endpoint, channelPath);
 
     } catch (err) {
@@ -195,7 +144,6 @@ export class SalesforceBayeuxClient {
         const message = err instanceof Error ? err.message : String(err);
         this.logStatus(`Connection error (attempt ${this.connectAttempts}): ${message}`, true);
 
-        // Exponential backoff up to 30 seconds
         const delay = Math.min(30000, 1000 * Math.pow(2, this.connectAttempts));
         await new Promise((resolve) => setTimeout(resolve, delay));
       }
@@ -239,18 +187,6 @@ export class SalesforceBayeuxClient {
     return (await response.json()) as T;
   }
 }
-
-// --------------------------------------------------------------------------
-// Channel discovery
-// --------------------------------------------------------------------------
-//
-// What can be subscribed to, and what each channel's Bayeux path is. Shared so
-// `sfdt events list` and the extension's channel picker enumerate the same
-// things — a channel one surface offers and the other does not is a support
-// question nobody can answer.
-//
-// The four kinds are genuinely different queries against different objects, not
-// one query with a filter:
 
 /** The kinds of subscribable channel Salesforce exposes. */
 export type EventChannelKind =

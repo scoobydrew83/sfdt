@@ -1,5 +1,3 @@
-// Generic "is this binary on PATH?" probe. Unlike the cached AI/gh helpers in
-// ai.js / github-pr.js, this is uncached and returns the version string too.
 import { execa } from 'execa';
 
 export async function isToolAvailable(bin, versionArgs = ['--version']) {

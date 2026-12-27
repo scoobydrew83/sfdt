@@ -7,9 +7,9 @@ import { runPermissionDrift } from './permissions-runner.js';
 import { recordIntent, recordOutcome, registerReverser } from './ledger.js';
 
 /**
- * `sfdt permissions grant|revoke` — the writable half.
+ * `sfdt permissions grant|revoke|assign` — the writable half.
  *
- * `ObjectPermissions` and `FieldPermissions` are ordinary updatable sObjects, so
+ * `ObjectPermissions`, `FieldPermissions` and `PermissionSetAssignment` are ordinary writable sObjects, so
  * this is plain REST — no metadata deploy, no Tooling.
  *
  * **Profiles are refused.** Salesforce does not allow direct DML on a
@@ -31,8 +31,7 @@ export function isValidLevel(level) {
 }
 
 function permissionFlags(level) {
-  // Edit implies read: a parent that can write a field can necessarily see it,
-  // and Salesforce rejects `PermissionsEdit` without `PermissionsRead`.
+  // GUARD(test: test/lib/permissions-write-runner.test.js::PATCHes an existing row): Salesforce refuses edit without read
   return {
     PermissionsRead: level === 'read' || level === 'edit',
     PermissionsEdit: level === 'edit',
@@ -41,9 +40,7 @@ function permissionFlags(level) {
 
 /** Resolve a permission set by label, refusing profiles with the reason. */
 export async function resolveParent(orgAlias, label) {
-  // flow-core's escapeSoql, not a local one: it escapes the BACKSLASH before the
-  // quote, so a value ending in `\` cannot escape its own closing delimiter and
-  // break out of the literal. Four other call sites in this repo already use it.
+  // GUARD(test: test/lib/permissions-write-runner.test.js::escapes the BACKSLASH as well as the quote, so a label cannot break out of the): a backslash at the end would break out of the quoted value
   const escaped = escapeSoql(String(label));
   const rows = await query(
     orgAlias,
@@ -142,9 +139,7 @@ export async function applyPermissionChange(config, orgAlias, { parent, fields, 
   const resolved = await resolveParent(orgAlias, parent);
   const dir = logDir ?? config.logDir ?? path.join(config._projectRoot, 'logs');
 
-  // Read every current grant BEFORE anything is written, so the recorded
-  // before-state is a coherent snapshot rather than a mix of pre- and
-  // post-change readings.
+  // GUARD(test: test/lib/permissions-write-runner.test.js::reports a PARTIAL application honestly and points at the undo): every old value must be read before the first write
   const planned = [];
   for (const qualified of fields) {
     const { object, field } = splitField(qualified);
@@ -188,9 +183,7 @@ export async function applyPermissionChange(config, orgAlias, { parent, fields, 
     await recordOutcome(dir, entry.id, { status: 'applied' });
     return { outcome: 'applied', parent: resolved.label, planned, applied, ledgerId: entry.id };
   } catch (err) {
-    // Partial application is the honest outcome, and the ledger's before-state
-    // still covers every field in the batch — so undo puts back the ones that
-    // did change and no-ops the rest.
+    // GUARD(test: test/lib/permissions-write-runner.test.js::reports a PARTIAL application honestly and points at the undo): a half applied change must stay undoable
     await recordOutcome(dir, entry.id, {
       status: 'failed',
       error: `${restErrorMessage(err)} (${applied.length} of ${changes.length} applied before the failure)`,
@@ -221,8 +214,6 @@ export async function applyDriftFix(config, orgAlias, object, { dryRun = false, 
     return { outcome: 'no-op', object, applied: [], skipped: drift.rows.length, notes: drift.notes };
   }
 
-  // One call per parent, so each parent's changes are one ledger entry and one
-  // undo.
   const byParent = new Map();
   for (const row of missing) {
     const list = byParent.get(row.parent) ?? [];
@@ -232,8 +223,7 @@ export async function applyDriftFix(config, orgAlias, object, { dryRun = false, 
 
   const results = [];
   for (const [parent, rows] of byParent) {
-    // The repo may declare `read` for one field and `edit` for another, so
-    // grouping by level keeps each batch a single intended state.
+    // GUARD(test: test/lib/permissions-write-runner.test.js::groups by level so each batch is one intended state): the repo may grant read for one field and edit for another
     const byLevel = new Map();
     for (const row of rows) {
       const list = byLevel.get(row.repo) ?? [];
@@ -260,9 +250,63 @@ export async function applyDriftFix(config, orgAlias, object, { dryRun = false, 
   };
 }
 
-// --------------------------------------------------------------------------
-// Reversal
-// --------------------------------------------------------------------------
+async function currentAssignment(orgAlias, parentId, userId) {
+  const rows = await query(
+    orgAlias,
+    `SELECT Id FROM PermissionSetAssignment WHERE PermissionSetId = '${escapeSoql(String(parentId))}'` +
+      ` AND AssigneeId = '${escapeSoql(String(userId))}' LIMIT 1`,
+  );
+  return rows[0]?.Id ?? null;
+}
+
+const assignmentPath = (config, id = '') => `/services/data/${apiVersion(config)}/sobjects/PermissionSetAssignment/${id}`;
+
+/**
+ * Assign one permission set to one user.
+ *
+ * @param {object} config
+ * @param {string} orgAlias
+ * @param {object} args
+ * @param {string} args.parent - permission set label or API name
+ * @param {string} args.user - username
+ * @param {boolean} [args.dryRun]
+ * @param {string} [args.logDir]
+ */
+export async function assignPermissionSet(config, orgAlias, { parent, user, dryRun = false, logDir }) {
+  const resolved = await resolveParent(orgAlias, parent);
+  const [found] = await query(
+    orgAlias,
+    `SELECT Id, Username, IsActive FROM User WHERE Username = '${escapeSoql(String(user))}' LIMIT 1`,
+  );
+  if (!found) throw new Error(`No user with the username "${user}" in ${orgAlias}.`);
+  if (found.IsActive === false) throw new Error(`The user "${user}" is not active in ${orgAlias}.`);
+
+  const summary = { parent: resolved.label, user: found.Username ?? user };
+  if (await currentAssignment(orgAlias, resolved.id, found.Id)) return { outcome: 'no-op', ...summary };
+  if (dryRun) return { outcome: 'dry-run', ...summary };
+
+  const dir = logDir ?? config.logDir ?? path.join(config._projectRoot, 'logs');
+  const state = { parentId: resolved.id, parentLabel: resolved.label, userId: found.Id, username: summary.user };
+  const entry = await recordIntent(dir, {
+    org: orgAlias,
+    kind: 'permissions.assignment',
+    target: resolved.label,
+    summary: `Assign ${resolved.label} to ${summary.user}`,
+    before: { ...state, assigned: false },
+    after: { ...state, assigned: true },
+  });
+  try {
+    await orgRest(orgAlias, assignmentPath(config), {
+      method: 'POST',
+      body: { AssigneeId: found.Id, PermissionSetId: resolved.id },
+    });
+  } catch (err) {
+    await recordOutcome(dir, entry.id, { status: 'failed', error: restErrorMessage(err) });
+    throw new Error(`${resolved.label} was not assigned to ${summary.user}: ${restErrorMessage(err)}`, { cause: err });
+  }
+  await recordOutcome(dir, entry.id, { status: 'applied' });
+  return { outcome: 'applied', ...summary, ledgerId: entry.id };
+}
 
 async function reversePermissions(before, entry, ctx) {
   const org = ctx.org ?? entry.org;
@@ -274,8 +318,7 @@ async function reversePermissions(before, entry, ctx) {
   for (const { field, level } of before.fields ?? []) {
     const { object, field: name } = splitField(field);
     const current = await currentFieldPermission(org, before.parentId, object, name);
-    // Idempotent: a field already back at its recorded level is a no-op, so a
-    // partially-applied change undoes cleanly.
+    // GUARD(test: test/lib/permissions-write-runner.test.js::is idempotent — a field already back at its recorded level is a no-op): undoing a half applied change must skip the untouched fields
     if ((current?.level ?? 'none') === level) {
       restored.push({ field, level, action: 'no-op' });
       continue;
@@ -286,4 +329,15 @@ async function reversePermissions(before, entry, ctx) {
   return { restored };
 }
 
+async function reverseAssignment(before, entry, ctx) {
+  const org = ctx.org ?? entry.org;
+  if (!org) throw new Error('Cannot undo a permission set assignment without knowing which org it was made in.');
+  if (!ctx.config) throw new Error('Cannot undo a permission set assignment without the project config.');
+  const id = await currentAssignment(org, before.parentId, before.userId);
+  if (!id) return { action: 'no-op' };
+  await orgRest(org, assignmentPath(ctx.config, id), { method: 'DELETE' });
+  return { action: 'removed' };
+}
+
 registerReverser('permissions.field', reversePermissions);
+registerReverser('permissions.assignment', reverseAssignment);

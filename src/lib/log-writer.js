@@ -1,4 +1,3 @@
-// src/lib/log-writer.js
 import fs from 'fs-extra';
 import path from 'path';
 import { recordRun } from './run-history.js';
@@ -33,7 +32,6 @@ export function parseSfdtLogLines(lines) {
   for (const line of lines) {
     if (!line.startsWith('SFDT_LOG:')) continue;
     const parts = line.split(':');
-    // parts: ['SFDT_LOG', kind, field2, field3, ...rest]
     const kind = parts[1];
     if (kind === 'check') {
       const name = parts[2];
@@ -90,18 +88,15 @@ export async function writeLog(logDir, type, data, meta = {}) {
     data,
   };
 
-  // Write latest
   const latestPath = path.join(logDir, LATEST_FILES[type]);
   await fs.outputJson(latestPath, envelope, { spaces: 2 });
 
-  // Archive (timestamped filename — colons replaced so it's filesystem-safe)
   const archiveDir = path.join(logDir, ARCHIVE_DIRS[type]);
   await fs.ensureDir(archiveDir);
   const suffix = Math.random().toString(36).slice(2, 7);
   const archiveName = timestamp.replace(/:/g, '-').replace(/\./g, '-') + `-${suffix}` + '.json';
   await fs.outputJson(path.join(archiveDir, archiveName), envelope, { spaces: 2 });
 
-  // Prune oldest archives beyond retention limit
   const entries = (await fs.readdir(archiveDir))
     .filter((f) => f.endsWith('.json') && f !== 'latest.json')
     .sort();
@@ -110,7 +105,6 @@ export async function writeLog(logDir, type, data, meta = {}) {
     await Promise.all(toDelete.map((f) => fs.remove(path.join(archiveDir, f))));
   }
 
-  // Index the run in the queryable history (best-effort; never throws).
   await recordRun(logDir, {
     type,
     timestamp,

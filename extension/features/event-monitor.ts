@@ -20,10 +20,6 @@ const EVENT_MONITOR_SETTINGS_SCHEMA = z.object({
 
 registerSettingsShape('event-monitor', EVENT_MONITOR_SETTINGS_SCHEMA);
 
-// Client (page) side of the `sfApiStream` Port. The CometD/Bayeux long-poll and
-// the sid live entirely in the service worker (lib/sf-stream-worker.ts); this
-// feature only sends subscribe/unsubscribe and renders the status/event
-// messages the worker pushes back.
 interface StreamClientPort {
   postMessage(message: unknown): void;
   onMessage: { addListener(cb: (message: unknown) => void): void };
@@ -31,7 +27,6 @@ interface StreamClientPort {
   disconnect(): void;
 }
 
-// Messages the worker pushes back over the Port.
 type StreamInbound =
   | { type: 'status'; status: string; isError?: boolean }
   | { type: 'event'; data: unknown };
@@ -45,7 +40,6 @@ export function createEventMonitorFeature(options: {
   doc?: Document;
   win?: Window;
   api?: SalesforceApiClient;
-  // Injectable so tests can supply a mock Port without chrome.runtime.
   connect?: (name: string) => StreamClientPort;
 } = {}): Feature {
   const doc = options.doc ?? document;
@@ -57,22 +51,19 @@ export function createEventMonitorFeature(options: {
   let view: ViewHandle | null = null;
   let port: StreamClientPort | null = null;
 
-  // Live-stream teardown — must run whenever the view closes (tab close fires
-  // onClose; modal dismiss / re-open call close()). Disconnecting the Port stops
-  // the worker-side long-poll.
+  // GUARD(test: extension/test/log-and-data-guards.test.ts::disconnects the stream when the view closes): the worker would go on listening
   function stopStream(): void {
     if (port) {
       try {
         port.postMessage({ cmd: 'unsubscribe' });
       } catch {
-        // Port already gone — disconnect below is a no-op.
+        // GUARD(test: extension/test/log-and-data-guards.test.ts::closes cleanly when the worker has already dropped the stream): closing would fail after the worker stopped
       }
       port.disconnect();
       port = null;
     }
   }
 
-  // UI state
   let selectedChannelType = 'platformEvent';
   let selectedChannelName = '';
   let customChannelPath = '';
@@ -82,7 +73,6 @@ export function createEventMonitorFeature(options: {
   const events: unknown[] = [];
   let selectedEvent: unknown = null;
 
-  // Cached lists
   const channelsCache: Record<string, ChannelOption[]> = {
     standardPlatformEvent: [],
     platformEvent: [],
@@ -104,9 +94,6 @@ export function createEventMonitorFeature(options: {
     const apiVersion = api.apiVersion;
     const list: ChannelOption[] = [];
 
-    // The SOQL lives in flow-core so `sfdt events list` enumerates exactly the
-    // same channels — one surface offering a channel the other does not is a
-    // support question nobody can answer.
     const { soql, tooling } = eventChannelQuery(type as EventChannelKind);
 
     try {
@@ -239,11 +226,7 @@ export function createEventMonitorFeature(options: {
           limitsContainer!.appendChild(p);
         });
       } catch (err) {
-        // The error object, not `err.message`: a failure from
-        // lib/salesforce-api.ts carries the org's text and our guidance as
-        // separate parts on `.userFacing`, and flattening it here is the #308
-        // defect. Until C-FIX-4 round 4 this rendered as bare text in a
-        // hand-styled div — no class, no role, no white-space rule.
+        // GUARD(test: extension/test/error-render-newlines.test.ts::every element assigned an error message declares a white-space rule): the advice would run into the org text
         setSfError(limitsContainer, err, { doc });
       }
     }
@@ -260,11 +243,8 @@ export function createEventMonitorFeature(options: {
   async function open(): Promise<void> {
     close();
 
-    // Body
     const body = doc.createElement('div');
     body.className = 'sfdt-view-body';
-    // The channel/filter row is this view's toolbar — it stays put while the
-    // event stream scrolls under it, which is the whole point of a live monitor.
     const configRow = toolbar(doc);
     configRow.classList.add('sfdt-wrap');
     body.appendChild(configRow);
@@ -349,7 +329,6 @@ export function createEventMonitorFeature(options: {
 
     await updateChannelDropdown();
 
-    // Streaming Control Actions Row
     const actionRow = doc.createElement('div');
     actionRow.classList.add('sfdt-row');
     main.appendChild(actionRow);
@@ -373,7 +352,6 @@ export function createEventMonitorFeature(options: {
     actionRow.appendChild(statusLabel);
     actionRow.appendChild(limitsBtn);
 
-    // Limits pane
     limitsContainer = doc.createElement('div');
     limitsContainer.style.cssText = 'display: none; padding: 10px; background: var(--sfdt-color-warning-bg-4); border: 1px solid var(--sfdt-color-warning); border-radius: 4px; margin-bottom: 8px;';
     main.appendChild(limitsContainer);
@@ -385,8 +363,7 @@ export function createEventMonitorFeature(options: {
       replayInput.disabled = disabled;
     }
 
-    // Return the UI to the idle (not-streaming) state so Subscribe works again.
-    // Shared by explicit unsubscribe and by Port disconnect.
+    // GUARD(test: extension/test/event-monitor.test.ts::surfaces a Port disconnect as "Disconnected" and re-enables Subscribe): Subscribe would stay disabled after a lost connection
     function resetToIdle(): void {
       subscribeBtn.disabled = false;
       unsubscribeBtn.disabled = true;
@@ -411,9 +388,7 @@ export function createEventMonitorFeature(options: {
       setControlsDisabled(true);
       unsubscribeBtn.disabled = false;
 
-      // Open the long-lived Port to the worker. The worker reads the sid,
-      // opens the CometD long-poll, and streams status/event messages back —
-      // the sid never reaches this page.
+      // GUARD(test: extension/test/event-monitor.test.ts::subscribes over the Port, renders status + events, filters, copies, clears, and): the worker would listen to the wrong org
       port = connect('sfApiStream');
 
       port.onMessage.addListener((raw) => {
@@ -427,8 +402,6 @@ export function createEventMonitorFeature(options: {
       });
 
       port.onDisconnect.addListener(() => {
-        // Worker evicted (MV3), session lost, or worker closed the Port. Surface
-        // it and re-enable Subscribe so the user can reconnect/re-subscribe.
         port = null;
         updateStatus('Disconnected', false);
         resetToIdle();
@@ -438,10 +411,8 @@ export function createEventMonitorFeature(options: {
         cmd: 'subscribe',
         channelPath: path,
         replayId,
-        // App-tab callers pass their org origin; content scripts omit it and the
-        // worker falls back to the validated sender origin.
         targetOrigin: api.orgOrigin ?? undefined,
-        // The worker connects CometD at the session's API version.
+        // GUARD(test: extension/test/event-monitor.test.ts::subscribes over the Port, renders status + events, filters, copies, clears, and): the stream would use another version than the session
         apiVersion: api.apiVersion,
       });
     });
@@ -455,12 +426,10 @@ export function createEventMonitorFeature(options: {
       resetToIdle();
     });
 
-    // Content Display Area
     const contentRow = doc.createElement('div');
     contentRow.style.cssText = 'flex: 1; display: flex; gap: 16px; overflow: hidden; height: 350px;';
     main.appendChild(contentRow);
 
-    // Left List Pane
     const listWrap = doc.createElement('div');
     listWrap.style.cssText = 'flex: 1; display: flex; flex-direction: column; border: 1px solid var(--sfdt-color-border); border-radius: 4px; overflow: hidden;';
     contentRow.appendChild(listWrap);
@@ -491,7 +460,6 @@ export function createEventMonitorFeature(options: {
     eventListContainer.style.cssText = 'flex: 1; overflow-y: auto; background: var(--sfdt-color-surface);';
     listWrap.appendChild(eventListContainer);
 
-    // Right Details Inspector Pane
     const detailsWrap = doc.createElement('div');
     detailsWrap.style.cssText = 'width: 400px; display: flex; flex-direction: column; border: 1px solid var(--sfdt-color-border); border-radius: 4px; overflow: hidden;';
     contentRow.appendChild(detailsWrap);

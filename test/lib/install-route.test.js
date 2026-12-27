@@ -21,8 +21,6 @@ const noContainer = () => false;
 
 describe('detectInstallRoute', () => {
   it('U188: recognises the sf CLI data directory that installed @sfdt/plugin', () => {
-    // The shape `sf plugins install` writes (plugin-plugins plugins.js: a
-    // private package.json with oclif.schema and oclif.plugins).
     mkPkg('sf', {
       private: true,
       oclif: { schema: 1, plugins: [{ name: '@sfdt/plugin', tag: 'latest', type: 'user' }] },

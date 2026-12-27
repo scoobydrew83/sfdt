@@ -1,26 +1,11 @@
-// Which log `sfdt explain` reads when it is given none.
 import path from 'path';
 import fs from 'fs-extra';
 import { glob } from 'glob';
 
-/**
- * Deploy logs and deploy-history entries in the log directory:
- *   - `deploy*.log|txt|json` at its top: `deploy-latest.log` (written by the dashboard's deploy)
- *     and deploy output saved by hand, such as `sf project deploy report --json > logs/deploy.json`;
- *   - `deploy-results/*.json`: the deploy-history archive `sfdt deploy` writes for each deploy.
- * `deploy-history.json` is an index without any output, so it is never picked.
- */
 export const DEPLOY_LOG_PATTERNS = ['deploy*.log', 'deploy*.txt', 'deploy*.json', 'deploy-results/*.json'];
 
 const NOT_A_LOG = new Set(['deploy-history.json']);
 
-/**
- * The newest deploy log or deploy-history entry in `logDir`, or null when there is none.
- * Logs of other kinds (tests, quality, notes) are never picked, however new.
- *
- * @param {string} logDir - absolute path
- * @returns {Promise<{path: string, kind: 'deploy-log'|'deploy-history'}|null>}
- */
 export async function findLatestDeployLog(logDir) {
   const found = await glob(DEPLOY_LOG_PATTERNS, { cwd: logDir, absolute: true, nodir: true });
   const candidates = found.filter((p) => {
@@ -38,10 +23,6 @@ export async function findLatestDeployLog(logDir) {
   return { path: latest, kind };
 }
 
-/**
- * Read a log file. An sfdt archive (`{ schemaVersion: 'raw-1', rawOutput }`) is read as the
- * output it holds.
- */
 export async function readLogFile(file) {
   const content = await fs.readFile(file, 'utf8');
   if (!content.trimStart().startsWith('{')) return content;
@@ -49,7 +30,6 @@ export async function readLogFile(file) {
     const parsed = JSON.parse(content);
     if (parsed?.schemaVersion === 'raw-1' && typeof parsed.rawOutput === 'string') return parsed.rawOutput;
   } catch {
-    // not JSON, or JSON of another kind: read as is
   }
   return content;
 }

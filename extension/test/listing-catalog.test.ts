@@ -1,14 +1,3 @@
-// Drift guard for extension/listing.md. The CWS paste copy is a dashboard field,
-// not a zip field, so it silently lags the catalog. This test reads
-// generated/chrome-features.json (never a hand-count) and asserts the listing
-// names every shipped feature, states the catalog count, and calls out the
-// three that ship off.
-//
-// CWS-facing bullet titles that predate the catalog name live in
-// LISTING_TITLE_ALIASES. Adding an alias is a product decision, same class as
-// SHIPS_OFF_BY_DESIGN in feature-manifests.test.ts: a new catalog feature
-// without a listing bullet must fail, not grow the alias map.
-
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -66,10 +55,6 @@ const titles = bullets.map(bulletTitle);
 describe('listing.md tracks generated/chrome-features.json', () => {
   it('does not hand-count — the catalog is the count', () => {
     expect(features.length).toBeGreaterThan(0);
-    // Plain substring, not a built regex: the assertion never needed one, and
-    // hand-escaping a version into a pattern is the incomplete-escape class
-    // CodeQL flags (js/incomplete-sanitization) — it escaped `.` but nothing
-    // else. Matches the sibling assertion on the next line.
     expect(listing).toContain(`Updated for **v${pkg.version}** (${features.length} features`);
     expect(listing).toContain(`adds ${features.length} productivity features`);
   });

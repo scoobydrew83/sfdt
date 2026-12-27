@@ -7,8 +7,6 @@ const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..
 const execaMock = vi.fn();
 vi.mock('execa', () => ({ execa: (...args: unknown[]) => execaMock(...args) }));
 
-// Point the forwarder at a fake bin so it doesn't need @sfdt/cli resolvable in
-// the monorepo (the root package isn't symlinked into node_modules).
 const FAKE_BIN = '/fake/node_modules/@sfdt/cli/bin/sfdt.js';
 
 describe('forward', () => {
@@ -52,8 +50,6 @@ describe('forward', () => {
   });
 
   it('uses the monorepo CLI when running from a checkout and no override is set', async () => {
-    // Four levels up from src/lib/forward.ts is the repo root, whose package is
-    // @sfdt/cli — the working tree the plugin's commands were generated from.
     delete process.env.SFDT_CLI_ENTRYPOINT;
     execaMock.mockResolvedValue({ exitCode: 0 });
     const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => {

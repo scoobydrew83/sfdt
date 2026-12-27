@@ -1,19 +1,3 @@
-// Raw-log console rendering.
-//
-// A debug log is line-oriented, not token-oriented: every line already declares
-// what it is in its second pipe-delimited field. So unlike lib/code-editor.ts —
-// which tokenizes *within* a line — this classifies whole lines by event type
-// and puts one class on each. That is the entire technique, and it is why this
-// is ~40 lines rather than a parser.
-//
-// The point is scanning. A FINEST log is mostly HEAP_ALLOCATE and
-// STATEMENT_EXECUTE chatter; the three lines anyone opened it for are the
-// USER_DEBUG output, the exception, and the limit block. Dimming the volume and
-// lifting those three turns a wall of text into something readable without
-// hiding anything.
-//
-// Two consumers: the Debug Logs viewer's log pane and Execute Anonymous's.
-
 const FRAME_EVENTS: ReadonlySet<string> = new Set([
   'EXECUTION_STARTED',
   'EXECUTION_FINISHED',
@@ -27,12 +11,7 @@ const NOISE_EVENTS: ReadonlySet<string> = new Set([
   'STATEMENT_EXECUTE',
 ]);
 
-// Above this the pane renders as one plain text node. Element count, not byte
-// count, is what makes a pane janky, and a 24 MB log would otherwise mean a
-// quarter-million spans. The log stays fully readable — it just stops being
-// tinted.
-// ponytail: flat cutoff, no virtualisation. The analyzer is the tool for a log
-// that large; this pane is for reading one.
+// GUARD(test: extension/test/apex-log-console.test.ts::falls back to plain text past the element-count cap): a very large log would make the page slow
 export const MAX_TINTED_LINES = 5000;
 
 /**
@@ -43,8 +22,6 @@ export const MAX_TINTED_LINES = 5000;
  * than one asserting on rendered spans.
  */
 export function classifyLogLine(line: string): string {
-  // "19:55:30.0 (872383)|EXECUTION_STARTED" → field 1 is the event type. The
-  // header line has no pipes at all and falls through to no tint.
   const type = line.split('|')[1] ?? '';
   if (!type) return '';
   if (type === 'USER_DEBUG') return 'sfdt-log-debug';
@@ -77,10 +54,7 @@ export function renderApexLogBody(
     return;
   }
   lines.forEach((line, i) => {
-    // Real newline text nodes between lines, NOT 'display: block' spans. The
-    // console is 'white-space: pre-wrap', so this lays out identically — and it
-    // is the only version where `pre.textContent` still equals the log and a
-    // user's select-all-copy produces the log rather than one endless line.
+    // GUARD(test: extension/test/apex-log-console.test.ts::is lossless — textContent still equals the log): copying the log would lose its line breaks
     if (i) pre.appendChild(doc.createTextNode('\n'));
     const cls = classifyLogLine(line);
     if (!cls) {

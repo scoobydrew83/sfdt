@@ -34,7 +34,6 @@ describe('sfdt MCP server definition provider', () => {
     expect(extensionSource).toContain('new vscode.McpStdioServerDefinition(');
   });
 
-  // A file system holding only the given files (POSIX paths unless the deps say win32).
   const onDisk = (...files: string[]) => ({ exists: (f: string) => files.includes(f) });
 
   it('G13: a project at the workspace root: `sfdt mcp start` there, pinned to it with SFDT_MCP_PROJECT_ROOTS', () => {
@@ -59,7 +58,6 @@ describe('sfdt MCP server definition provider', () => {
   });
 
   it('G13: a project nested below the workspace folder: no server, so none can serve another checkout', () => {
-    // The extension's commands run in the workspace folder, where the CLI finds no project.
     expect(
       mcpServerSpec({ cliPath: 'sfdt', workspaceRoot: '/work' }, { platform: 'linux', ...onDisk('/work/apps/acme/sfdx-project.json') }),
     ).toBeNull();

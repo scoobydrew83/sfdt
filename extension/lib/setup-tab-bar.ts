@@ -1,7 +1,3 @@
-// The Lightning Setup console tab strip (`ul.tabBarItems`) is the shared
-// injection point for setup-nav enhancements (custom tabs + the org release
-// badge). Both wait for it the same way, so the waiter lives here once.
-
 export function findTabBar(doc: Document): Element | null {
   return doc.querySelector('ul.tabBarItems');
 }

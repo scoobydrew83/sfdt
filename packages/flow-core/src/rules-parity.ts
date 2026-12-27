@@ -3,36 +3,6 @@
 // UnusedResource, UnreachableElement, MissingNextValueConnector,
 // TriggerCallout and TriggerWaitEvent), (c) 2024 Salesforce.com, Inc.,
 // BSD 3-Clause License. See THIRD_PARTY_NOTICES.md.
-//
-// The engine works on Flow XML files; these checks are written fresh for the
-// Tooling API Flow.Metadata JSON that sfdt reads from the org. What is adapted
-// is the rule semantics: which element lists hold resources, which tags carry
-// a reference to a resource, which lists are traversable elements, that a
-// callout is an action of type externalService, and that the two trigger
-// checks apply to every flow whose start has a trigger type.
-//
-// The trigger checks follow the engine on trigger types; limited to
-// record-triggered flows, the wait check found nothing among the active flows
-// of the org it was tried on (seen in the org check, not in the saved
-// captures). The captures saved from that org (test/fixtures/flow-map) show an active
-// schedule-triggered flow with a wait (Pause) element, and an after-save
-// record-triggered flow with an External Services action on its immediate path,
-// stored as an invalid draft. Seen in the org check but not in the saved
-// captures: the org refused a wait in an after-save record-triggered flow and
-// in a platform event-triggered flow, as Active and as Draft, and refused to
-// activate that callout flow. No other trigger type was tried with a wait, and
-// only an after-save flow was tried with a callout on its start path.
-//
-// `sfdt flow scan` reads active versions, so it does not see that invalid
-// draft. The browser extension reads the version whose id it is given (from
-// Flow Builder's URL), or the newest saved version when it is given a
-// definition id or an API name (exactly 15 or 18 letters and digits are always
-// taken as an id); no lookup filters on status, so it can read a draft. The finding titles name record-, schedule- and platform
-// event-triggered flows; any other trigger type is called "a triggered flow".
-//
-// Deliberate difference, documented in docs/USAGE.md: the engine follows
-// subflows; these checks see one flow at a time.
-// Pure logic; no DOM, no API.
 
 import type { Finding, FindingLocation, FindingMetadata, Severity, Category, Confidence } from './types.js';
 import type { NormalizedFlow, RawFlowMetadata } from './normalize.js';
@@ -294,8 +264,7 @@ export function checkUnreachableElements(flow: NormalizedFlow, finding: FindingF
   collectTargets(flow.metadata.start ?? null, roots);
   const legacyStart = (flow.metadata as { startElementReference?: unknown }).startElementReference;
   if (typeof legacyStart === 'string' && legacyStart) roots.push(legacyStart);
-  // With nothing to start from, every element would read as unreachable;
-  // that says more about the metadata we were given than about the flow.
+  // GUARD(test: packages/flow-core/test/rules-parity.test.ts::U097: does not flag every element when the flow has no start connector to follow): without a start every element would count as unreachable
   if (roots.length === 0) return [];
 
   const graph = elementGraph(flow.metadata);
@@ -345,8 +314,7 @@ export function checkTriggerSyncCallouts(flow: NormalizedFlow, finding: FindingF
   const start = flow.metadata.start;
   const syncRoot = start?.connector?.targetReference;
   if (!syncRoot) return [];
-  // Only the start's own connector is the path the trigger runs at once;
-  // scheduledPaths (including Run Asynchronously) are async and may call out.
+  // GUARD(test: packages/flow-core/test/rules-parity.test.ts::U097: flags an external-service callout on the synchronous path of a record): scheduled and asynchronous paths may make callouts
   const reached = reachableFrom([syncRoot], elementGraph(flow.metadata));
   const words = triggerWording(triggerType);
   const isRecord = triggerType.startsWith('Record');

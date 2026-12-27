@@ -2,8 +2,6 @@ import { execa } from 'execa';
 import { expectedGaApiVersion, releaseFromVersionList } from '@sfdt/flow-core';
 import { safeParse } from './org-query.js';
 
-// The pure release-detection logic lives in @sfdt/flow-core so the CLI and the
-// Chrome extension's release badge compute "preview instance" identically.
 export { expectedGaApiVersion };
 
 /**
@@ -30,8 +28,7 @@ export { expectedGaApiVersion };
 export async function detectOrgRelease(orgAlias, { timeoutMs, org } = {}) {
   try {
     const args = ['api', 'request', 'rest', '/services/data', '--target-org', orgAlias];
-    // sf colorizes `api request rest` output even without a TTY (unlike
-    // --json commands), which breaks JSON.parse — force color off.
+    // GUARD(test: test/lib/org-release.test.js::turns color off, which sf uses here even without a terminal): sf colors this output without a terminal, which breaks the JSON
     const opts = { env: { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0' } };
     if (timeoutMs) opts.timeout = timeoutMs;
     const resp = await execa('sf', args, opts);

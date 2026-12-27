@@ -126,8 +126,7 @@ export function registerEventsCommand(program) {
         const orgAlias = resolveOrg(config, options);
         const expectPairs = options.expect?.length ? parseSetPairs(options.expect) : null;
 
-        // Ctrl-C ends the tail cleanly — unsubscribing from the org rather than
-        // leaving it holding a subscription for a process that has exited.
+        // GUARD(test: test/commands/events.test.js::SIGINT aborts the tail): Ctrl-C must unsubscribe from the org
         const controller = new AbortController();
         const onSigint = () => controller.abort();
         process.once('SIGINT', onSigint);
@@ -145,8 +144,7 @@ export function registerEventsCommand(program) {
           expect: expectPairs,
           signal: controller.signal,
           onStatus: (status, isError) => {
-            // Status goes to stderr so it never contaminates stdout, which in
-            // --json mode carries the envelope and nothing else.
+            // GUARD(test: test/commands/events.test.js::writes status lines to stderr): status lines on stdout corrupt --json
             if (!jsonMode || isError) {
               console.error(isError ? chalk.red(`  ${status}`) : chalk.dim(`  ${status}`));
             }
@@ -154,12 +152,7 @@ export function registerEventsCommand(program) {
           onEvent: (event) => {
             const line = JSON.stringify(event);
             outStream?.write(`${line}\n`);
-            // THE ENVELOPE DECISION (golden principle #6). The JSON envelope is
-            // ONE object on stdout; a tail is a stream, and both cannot be true
-            // at once. So --json prints nothing live and emits a single
-            // envelope at the end, bounded by --timeout/--max; without --json,
-            // events stream as NDJSON as they arrive. The invariant wins over
-            // the convenience.
+            // GUARD(test: test/commands/events.test.js::--json prints one envelope and no live events): streaming in --json breaks the single envelope
             if (!jsonMode) console.log(line);
           },
         });
@@ -167,8 +160,7 @@ export function registerEventsCommand(program) {
         process.off('SIGINT', onSigint);
         outStream?.end();
 
-        // `expect` is an assertion: not seeing the event is the failure it
-        // exists to detect, so the exit code has to carry it.
+        // GUARD(test: test/commands/events.test.js::--expect exits 1 when no event matched): event not seen must exit 1
         if (expectPairs && !result.matched) process.exitCode = 1;
 
         if (jsonMode) {
@@ -210,10 +202,7 @@ export function registerEventsCommand(program) {
         const orgAlias = resolveOrg(config, options);
         const fields = parseSetPairs(options.field ?? []);
 
-        // Publishing is behavioural, not just a data write: the event fires every
-        // real subscriber — flows, Apex triggers, and any external system on the
-        // channel — and none of that is reversible from here. That puts it in the
-        // same class as toggling automation, so it takes the same two brakes.
+        // GUARD(test: test/commands/events.test.js::asks the production guard before publishing): publishing fires irreversible subscribers
         if (!options.dryRun) {
           await guardProduction(orgAlias, options, 'fire every subscriber listening on that channel');
           const ok = await confirmChange(
@@ -246,7 +235,6 @@ export function registerEventsCommand(program) {
         }
         if (result.outcome === 'published') {
           console.log(chalk.green(`\n✔ Published ${result.event}`));
-          // Worth stating: this id is not a row you can go and read back.
           console.log(chalk.dim(`  ${result.id ?? '(no id returned)'} — a publish id, not a record`));
           return;
         }

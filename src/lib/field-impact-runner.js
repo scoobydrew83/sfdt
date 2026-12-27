@@ -27,9 +27,6 @@ import { getOrgInstanceUrl } from './org-session.js';
  * nothing to escape. The only defence is refusing anything that is not shaped
  * like an API name in the first place.
  */
-// The guard now lives in safe-path.js, imported above: it was private here while
-// events-runner.js and field-usage-offline.js interpolated the same class of
-// value with no check. One definition, so a new caller reaches for it.
 
 /** `Account.Region__c` → `{ object, field }`. */
 export function parseFieldRef(ref) {
@@ -78,8 +75,7 @@ export async function runFieldImpact(orgAlias, ref, { links = false } = {}) {
   const { object, field } = parseFieldRef(ref);
   let origin = '';
   if (links) {
-    // A missing instance URL costs deep links, not the scan. Degrading to no
-    // links beats failing an analysis the user can still read.
+    // GUARD(test: test/lib/field-impact-runner.test.js::still returns the analysis when the host cannot be resolved): a missing instance URL costs links, not the analysis
     try {
       origin = (await getOrgInstanceUrl(orgAlias)) ?? '';
     } catch {
@@ -88,10 +84,6 @@ export async function runFieldImpact(orgAlias, ref, { links = false } = {}) {
   }
   return analyzeFieldImpact(toolingQueriesFor(orgAlias), { object, field, origin });
 }
-
-// --------------------------------------------------------------------------
-// `sfdt field usage <Object>` — the object-wide sweep
-// --------------------------------------------------------------------------
 
 /**
  * Count non-null values for one field.
@@ -154,7 +146,7 @@ export async function runFieldUsage(config, orgAlias, object, { population = fal
     label: f.label,
     type: f.type,
     custom: f.custom,
-    // A describe reports "required" as `nillable: false`.
+    // GUARD(test: test/lib/field-impact-runner.test.js::flags an unreferenced, empty field as safe to remove): a describe has no required flag
     required: f.nillable === false,
     unique: f.unique,
   }));
@@ -162,9 +154,7 @@ export async function runFieldUsage(config, orgAlias, object, { population = fal
   const vm = await analyzeFieldUsage(toolingQueriesFor(orgAlias), { object, fields });
 
   if (!population) {
-    // Without counts `safeToRemove` stays null on every row, which is the
-    // honest answer — so say why, rather than leaving a column of nulls to be
-    // read as "no".
+    // GUARD(test: test/lib/field-impact-runner.test.js::says the data was not counted when --population is omitted): a column of nulls would be read as no
     vm.notes.push(
       'Field data was NOT counted (pass --population). Without it no field can be called safe to ' +
         'remove: an unreferenced field may still hold values.',
@@ -172,9 +162,7 @@ export async function runFieldUsage(config, orgAlias, object, { population = fal
     return vm;
   }
 
-  // Only fields that could actually be scanned AND came back clean are worth
-  // counting — counting the rest would be N queries spent to learn nothing,
-  // since a referenced field is not a removal candidate whatever its data says.
+  // GUARD(test: test/lib/field-impact-runner.test.js::counts only the unreferenced custom fields, not every field): counting referenced fields spends queries on nothing
   const candidates = vm.rows.filter((r) => r.custom && r.unreferenced === true);
   const populations = await mapWithConcurrency(
     candidates,
@@ -199,7 +187,7 @@ export async function runFieldUsage(config, orgAlias, object, { population = fal
     );
   }
   if (totalRecords === 0) {
-    // Every count is trivially zero, so "empty" says nothing about the field.
+    // GUARD(test: test/lib/field-impact-runner.test.js::warns that an empty object makes every count meaningless): with no records every field looks empty
     vm.notes.push(
       `${object} has no records at all, so every field counts zero. That is a fact about the ` +
         'object, not evidence about any field.',

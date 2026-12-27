@@ -33,7 +33,7 @@ const isCheckOnly = (args) => args.includes('validate') || args.includes('--dry-
 const running = (args) => print.info(`Running: sf ${args.join(' ')}`);
 const list = (v) => (Array.isArray(v) ? v : v ? [v] : []);
 
-// Enough for the result tables, which sf prints last; a long run's progress is dropped.
+// GUARD(test: test/lib/deploy-run.test.js::G03: of a very long output it keeps the end, with the result tables): sf prints the result tables last
 const KEEP = 1_000_000;
 
 /**
@@ -114,7 +114,7 @@ export function describeStartFailure(stdout) {
   }
   for (const a of list(parsed?.actions)) lines.push(`  Try this: ${a}`);
   if (parsed?.name === 'SourceConflictError') {
-    // start.js adds this advice only when it prints for people.
+    // GUARD(test: test/lib/deploy-run.test.js::G03: a conflict is described with both ways to resolve it, which sf leaves out): sf leaves this advice out of its JSON
     lines.push(
       'There are changes in the org that conflict with the local changes you are trying to deploy.',
       '  To overwrite the local changes, run "sf project retrieve start" with --ignore-conflicts.',

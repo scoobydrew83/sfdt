@@ -64,10 +64,6 @@ describe('flow-core/default-prompts', () => {
   });
 
   it('draw-io prompt preserves the exact phrasing that constrains the model', () => {
-    // The draw-io prompt is sensitive: the exact phrasing "Return exactly one
-    // markdown code block fenced with xml" is what stops ChatGPT from adding
-    // commentary around the XML. If a refactor drifts that wording, the
-    // template breaks downstream.
     const t = getDefaultPromptById('draw-io')!;
     expect(t.prompt).toContain('Return exactly one markdown code block fenced with xml');
     expect(t.prompt).toContain('<mxfile>');

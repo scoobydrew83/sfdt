@@ -12,9 +12,6 @@ import {
   type SfApiProxyDeps,
 } from '../lib/sf-api-proxy.js';
 
-// ── AC1: candidate-domain expansion matrix ─────────────────────────────────
-// Each domain family resolves to the correct API instance host, OR (Defender
-// proxy) fails cleanly by falling back to the page origin — never throws.
 describe('deriveBaseUrls — resolution matrix (AC1)', () => {
   it('standard prod (lightning → my.salesforce.com)', () => {
     expect(deriveBaseUrls('https://acme.lightning.force.com')).toEqual([
@@ -67,7 +64,6 @@ describe('deriveBaseUrls — resolution matrix (AC1)', () => {
   });
 });
 
-// ── SID-prefix (Org ID) cross-matching ─────────────────────────────────────
 describe('orgIdFromSid', () => {
   it('extracts the org id prefix before the first "!"', () => {
     expect(orgIdFromSid('00D5g000004abcd!AQEAQ.long.session.key')).toBe('00D5g000004abcd');
@@ -92,8 +88,8 @@ describe('crossMatchByOrgId', () => {
 
   it('drops a candidate whose sid is for a DIFFERENT org (stale cross-org cookie)', () => {
     const sids = new Map([
-      [A, '00DOTHER!tokenA'], // a different org the user is also logged into
-      [B, '00DORG1!tokenB'], // the page origin
+      [A, '00DOTHER!tokenA'],
+      [B, '00DORG1!tokenB'],
     ]);
     expect(crossMatchByOrgId([A, B], sids, B)).toEqual([B]);
   });
@@ -112,7 +108,6 @@ describe('crossMatchByOrgId', () => {
   });
 });
 
-// ── AC2: chrome.storage.session cache behaviour (through sfApiFetch) ────────
 function memoryCache(seed?: Record<string, SessionCacheEntry>): SessionCache & {
   store: Map<string, SessionCacheEntry>;
 } {
@@ -131,7 +126,6 @@ function memoryCache(seed?: Record<string, SessionCacheEntry>): SessionCache & {
   };
 }
 
-// cookieGet keyed by base URL; routes keyed by URL prefix → status/body.
 function makeDeps(
   cookies: Record<string, string | null>,
   routes: Record<string, { status: number; body: string }>,
@@ -174,7 +168,6 @@ describe('sfApiFetch session cache (AC2)', () => {
     expect(resp.ok).toBe(true);
     const entry = cache.store.get('acme.lightning.force.com');
     expect(entry).toEqual({ baseUrl: MY, orgId: '00DORG1' });
-    // The cache never holds the sid.
     expect(JSON.stringify(entry)).not.toContain('secret');
   });
 
@@ -188,13 +181,11 @@ describe('sfApiFetch session cache (AC2)', () => {
     const resp = await sfApiFetch(REQ, deps);
     expect(resp.ok).toBe(true);
     if (resp.ok) expect(resp.baseUrl).toBe(MY);
-    // Only the cached host's cookie was read — no candidate scan.
     expect(deps.cookieSpy).toHaveBeenCalledTimes(1);
     expect(deps.cookieSpy).toHaveBeenCalledWith(MY);
   });
 
   it('org switch on the host invalidates the fast path and re-resolves', async () => {
-    // Cache says org1 @ my.salesforce, but the cookie is now org2 → stale entry.
     const cache = memoryCache({ 'acme.lightning.force.com': { baseUrl: MY, orgId: '00DORG1' } });
     const deps = makeDeps(
       { [MY]: '00DORG2!secret', [ORIGIN]: '00DORG2!secret' },
@@ -219,13 +210,12 @@ describe('sfApiFetch session cache (AC2)', () => {
     const resp = await sfApiFetch(REQ, deps);
     expect(resp.ok).toBe(true);
     if (resp.ok) expect(resp.baseUrl).toBe(ORIGIN);
-    // Re-resolved: the cache now points at the host that actually worked.
     expect(cache.store.get('acme.lightning.force.com')).toEqual({ baseUrl: ORIGIN, orgId: '00DORG1' });
   });
 
   it('a cleared cache re-resolves with no user action', async () => {
     const cache = memoryCache({ 'acme.lightning.force.com': { baseUrl: MY, orgId: '00DORG1' } });
-    cache.store.clear(); // browser closed / cache cleared
+    cache.store.clear();
     const deps = makeDeps(
       { [MY]: '00DORG1!secret', [ORIGIN]: '00DORG1!secret' },
       { [MY]: { status: 200, body: '{"records":[]}' } },
@@ -237,8 +227,6 @@ describe('sfApiFetch session cache (AC2)', () => {
   });
 
   it('drops a stale cross-org candidate during full resolution', async () => {
-    // my.salesforce.com carries a DIFFERENT org's cookie; only the page origin
-    // matches the reference org, so the request must go there.
     const deps = makeDeps(
       { [MY]: '00DOTHER!secret', [ORIGIN]: '00DORG1!secret' },
       { [ORIGIN]: { status: 200, body: '{"records":[]}' } },
@@ -249,8 +237,6 @@ describe('sfApiFetch session cache (AC2)', () => {
     if (resp.ok) expect(resp.baseUrl).toBe(ORIGIN);
   });
 
-  // FINDING 1: a non-401 error on the cached host must still fall through to the
-  // other derived candidates (caching must never reduce resiliency).
   it('cached host returns 500 → falls through to a healthy alternate and succeeds', async () => {
     const cache = memoryCache({ 'acme.lightning.force.com': { baseUrl: MY, orgId: '00DORG1' } });
     const deps = makeDeps(
@@ -266,8 +252,6 @@ describe('sfApiFetch session cache (AC2)', () => {
     if (resp.ok) expect(resp.baseUrl).toBe(ORIGIN);
   });
 
-  // FINDING 2: after a fast-path failure, full resolution must NOT re-fetch the
-  // just-tried cached host.
   it('cached host 401 → invalidates cache, re-resolves WITHOUT re-fetching the cached host', async () => {
     const cache = memoryCache({ 'acme.lightning.force.com': { baseUrl: MY, orgId: '00DORG1' } });
     const deps = makeDeps(
@@ -281,16 +265,11 @@ describe('sfApiFetch session cache (AC2)', () => {
     const resp = await sfApiFetch(REQ, deps);
     expect(resp.ok).toBe(true);
     if (resp.ok) expect(resp.baseUrl).toBe(ORIGIN);
-    // MY was fetched exactly once (the fast path) — never re-fetched.
     const myFetches = deps.fetchSpy.mock.calls.filter(([u]) => String(u).startsWith(MY));
     expect(myFetches).toHaveLength(1);
-    // Cache re-resolved onto the working host.
     expect(cache.store.get('acme.lightning.force.com')).toEqual({ baseUrl: ORIGIN, orgId: '00DORG1' });
   });
 
-  // FINDING 2 edge: single-candidate family (.mcas.ms) — excluding the tried
-  // host leaves NO alternates, so return the fast-path error with exactly ONE
-  // fetch (no redundant re-fetch, no throw).
   it('single-candidate .mcas.ms family: cached host 401 → one fetch, returns the error cleanly', async () => {
     const MCAS = 'https://acme-my-salesforce-com.us.mcas.ms';
     const MCAS_HOST = 'acme-my-salesforce-com.us.mcas.ms';
@@ -306,20 +285,10 @@ describe('sfApiFetch session cache (AC2)', () => {
     );
     expect(resp.ok).toBe(false);
     if (!resp.ok) expect(resp.errors.some((e) => e.status === 401)).toBe(true);
-    // Exactly one fetch — the fast path — with no redundant second attempt.
     expect(deps.fetchSpy).toHaveBeenCalledTimes(1);
   });
 });
 
-// ── The reported bug: a real org error replaced by the fallback host's 401 ──
-//
-// A warm session cache (the steady state after any prior successful call) sends
-// the request to the cached `.my.salesforce.com` host. When the ORG rejects the
-// request itself — a bad-type WHERE clause is HTTP 400 MALFORMED_QUERY — the
-// old code treated that like a dead host and fell through to the remaining
-// candidate. `.lightning.force.com` routinely answers 401, and only THAT error
-// was returned, so the user was told their session had expired when it had not
-// and never saw the field the org had named.
 describe('a definitive org error is never displaced by a fallback host (regression)', () => {
   const MALFORMED = JSON.stringify([
     {
@@ -352,10 +321,8 @@ describe('a definitive org error is never displaced by a fallback host (regressi
     expect(resp.errors).toHaveLength(1);
     expect(resp.errors[0]!.status).toBe(400);
     expect(resp.errors[0]!.errorText).toContain('MALFORMED_QUERY');
-    // The session error must not appear anywhere in the reported failure.
     expect(JSON.stringify(resp.errors)).not.toContain('INVALID_SESSION_ID');
     expect(JSON.stringify(resp.errors)).not.toContain('Session expired');
-    // And the org's answer is final: no pointless second round trip.
     expect(deps.fetchSpy).toHaveBeenCalledTimes(1);
   });
 
@@ -371,7 +338,6 @@ describe('a definitive org error is never displaced by a fallback host (regressi
   });
 
   it('a mutating call rejected by the org is not re-sent to the other host', async () => {
-    // The old fallthrough re-POSTed a body the org had already rejected.
     const deps = warmCacheDeps({
       [MY]: { status: 400, body: MALFORMED },
       [ORIGIN]: { status: 401, body: SESSION_EXPIRED },
@@ -391,8 +357,6 @@ describe('a definitive org error is never displaced by a fallback host (regressi
   });
 
   it('keeps the fast-path failure alongside the fallback failure when it does fall through', async () => {
-    // 503 then 401: the fallthrough is correct here, but the first failure must
-    // still be reported rather than being replaced by the second.
     const deps = warmCacheDeps({
       [MY]: { status: 503, body: 'unavailable' },
       [ORIGIN]: { status: 401, body: SESSION_EXPIRED },
@@ -404,10 +368,6 @@ describe('a definitive org error is never displaced by a fallback host (regressi
     expect(resp.errors.map((e) => e.status)).toContain(401);
   });
 
-  // "The org answered" is a claim about the BODY, not the status. An
-  // intermediary that returns 4xx with its own page never reached Salesforce,
-  // so its failure says nothing about whether the org would have accepted the
-  // request — and the other candidate must still be tried.
   it('falls through on an opaque WAF 403 that no Salesforce body explains', async () => {
     const deps = warmCacheDeps({
       [MY]: { status: 403, body: '<html><body>Blocked by corporate policy</body></html>' },
@@ -439,8 +399,6 @@ describe('a definitive org error is never displaced by a fallback host (regressi
   });
 
   it('treats a Salesforce-explained 404 as final, unlike an opaque one', async () => {
-    // Same status, opposite handling — which is exactly why the status alone
-    // cannot decide this.
     const deps = warmCacheDeps({
       [MY]: {
         status: 404,
@@ -468,8 +426,6 @@ describe('a definitive org error is never displaced by a fallback host (regressi
     expect(deps.fetchSpy).toHaveBeenCalledTimes(1);
   });
 
-  // A JSON-speaking intermediary is not the org. Every documented Salesforce
-  // rejection carries an errorCode; an API gateway's bare `message` does not.
   it.each([
     ['AWS API Gateway 403', '{"message":"Forbidden"}'],
     ['AWS API Gateway 404', '{"message":"Missing Authentication Token"}'],
@@ -485,7 +441,6 @@ describe('a definitive org error is never displaced by a fallback host (regressi
   });
 
   it('a genuine 401 on every candidate is still reported as 401', async () => {
-    // The fix must not make real session failures unreportable.
     const deps = warmCacheDeps({
       [MY]: { status: 401, body: SESSION_EXPIRED },
       [ORIGIN]: { status: 401, body: SESSION_EXPIRED },
@@ -497,7 +452,6 @@ describe('a definitive org error is never displaced by a fallback host (regressi
   });
 });
 
-// ── AC2: the wiring uses chrome.storage.session, NEVER chrome.storage.local ──
 describe('background worker wiring', () => {
   const bg = readFileSync(
     path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'entrypoints', 'background.ts'),

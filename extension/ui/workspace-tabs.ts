@@ -1,12 +1,3 @@
-// Tabbed tool host for the Workspace. Each opened tool becomes a persistent
-// tab: its pane keeps its DOM (and therefore its state) when you switch away,
-// and only the tab's × tears it down — so a stray click never discards work.
-//
-// Features don't know about tabs: they call presentView(), which (because the
-// Workspace registers a sink here) routes into the active tool's pane instead of
-// a dismissible modal. Extracted from the app entrypoint so the tab lifecycle is
-// unit-testable without booting the whole Workspace.
-
 import {
   setWorkspaceViewSink,
   presentAsModal,
@@ -22,8 +13,12 @@ export interface WorkspaceTabsOptions {
   panes: HTMLElement;
   /** Shown when no tab is active; hidden while a tool is open. */
   welcome: HTMLElement;
-  /** Activate a tool (the registry's `dispatch(id, 'activate')`). */
-  dispatch: (id: string) => void;
+  /**
+   * Activate a tool (the registry's `dispatch(id, 'activate')`). While the returned
+   * promise is open and no view was shown, the next tool waits, so a view always
+   * lands in the tab of the tool that showed it.
+   */
+  dispatch: (id: string) => void | Promise<void>;
   /** Display label for a tool's tab chip. */
   labelFor: (id: string) => string;
   /** Document to build in (defaults to the global document). */
@@ -51,8 +46,8 @@ export function createWorkspaceTabs(opts: WorkspaceTabsOptions): WorkspaceTabs {
   const doc = opts.doc ?? document;
   const tabs = new Map<string, Tab>();
   let active: string | null = null;
-  let pendingPane: HTMLElement | null = null;
-  let pendingToolId: string | null = null;
+  let pending: { id: string; pane: HTMLElement; settled: boolean } | null = null;
+  const waiting: string[] = [];
 
   function activate(id: string | null): void {
     active = id;
@@ -91,31 +86,15 @@ export function createWorkspaceTabs(opts: WorkspaceTabsOptions): WorkspaceTabs {
     return chip;
   }
 
-  // Workspace sink: mount the feature's body/footer into the pending tool's pane.
-  // Single-instance by design — `setWorkspaceViewSink` writes a module-level
-  // singleton in present-view.ts. There is exactly one Workspace per page load
-  // (an org switch navigates via window.location, reloading the page), so this is
-  // never called twice in one lifetime. If that ever changes, the sink would need
-  // clearing on teardown to avoid stale-tab fallback-to-modal.
   setWorkspaceViewSink((view: PresentOpts): ViewHandle => {
-    const pane = pendingPane;
-    const toolId = pendingToolId;
-    if (!pane || !toolId) {
-      // A feature presented outside a tool click — fall back to a modal.
+    if (!pending) {
       return presentAsModal(view);
     }
-    // Consume the pending slot: the first presentView after openTool claims the
-    // tab. Tools that `await` (e.g. loadSettings()) before presenting reach here
-    // on a later microtask — clearing here rather than synchronously in openTool
-    // is what lets those async tools become tabs instead of falling to a modal.
-    // Any further presentView from the same tool (nested dialogs) then correctly
-    // gets a modal.
-    pendingPane = null;
-    pendingToolId = null;
-    // The tab chip already carries the tool's title and its ×, so the pane head
-    // renders only what the chip cannot: the context line and the view's own
-    // controls. No subtitle and no actions ⇒ no head at all, which is every
-    // feature that hasn't opted in.
+    const { pane, id: toolId } = pending;
+    // GUARD(test: extension/test/workspace-tabs.test.ts::when the tool presents on a later microtask): some tools show their view only after an await
+    pending = null;
+    queueMicrotask(openNext);
+    // GUARD(test: extension/test/workspace-tabs.test.ts::adds no pane head for a view that supplies neither): the tab already shows title and close button
     if (view.subtitle !== undefined || view.headerActions) {
       pane.appendChild(buildViewHead(view, view.doc ?? doc, { title: false }));
     }
@@ -129,26 +108,34 @@ export function createWorkspaceTabs(opts: WorkspaceTabsOptions): WorkspaceTabs {
     return { close: () => closeTab(toolId), root: pane };
   });
 
+  function openNext(): void {
+    while (waiting.length > 0 && (!pending || pending.settled)) openTool(waiting.shift()!);
+  }
+
   function openTool(id: string): void {
+    if (pending && !pending.settled && !tabs.has(id)) {
+      if (pending.id !== id && !waiting.includes(id)) waiting.push(id);
+      return;
+    }
     if (tabs.has(id)) {
       activate(id);
       return;
     }
-    // Drop a stale empty pane from a previous open that never presented.
-    if (pendingPane && !pendingPane.firstChild) pendingPane.remove();
+    // GUARD(test: extension/test/ui-guards.test.ts::removes the empty pane of a tool that showed nothing): an empty pane would stay behind
+    if (pending && !pending.pane.firstChild) pending.pane.remove();
     const pane = doc.createElement('div');
     pane.className = 'pane';
     pane.style.display = 'none';
     opts.panes.appendChild(pane);
-    pendingPane = pane;
-    pendingToolId = id;
-    // The sink consumes pendingPane/pendingToolId when the feature presents —
-    // which may be synchronous or on a later microtask (async tools await first).
-    // So we must NOT null them here; the sink clears them on first present, and
-    // the stale-empty-pane cleanup above reclaims the pane if a tool never presents.
-    // ponytail: two tool clicks within one async tool's pre-present await window
-    // could reassign the pending slot to the second click — pre-existing, rare.
-    opts.dispatch(id);
+    const slot = { id, pane, settled: false };
+    pending = slot;
+    const settle = () => {
+      slot.settled = true;
+      openNext();
+    };
+    const opening = opts.dispatch(id);
+    if (opening) void opening.then(settle, settle);
+    else slot.settled = true;
   }
 
   return {

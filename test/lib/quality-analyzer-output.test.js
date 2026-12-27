@@ -25,7 +25,6 @@ const FIXTURES = path.join(ROOT, 'test', 'fixtures', 'code-analyzer-core-0.54.0'
 const RESULTS = fs.readFileSync(path.join(FIXTURES, 'results.json'), 'utf8');
 const CLEAN = fs.readFileSync(path.join(FIXTURES, 'results-clean.json'), 'utf8');
 
-// What the script printed before it ran the analyzer, then the results file as it was written.
 const scriptLines = (json) => [
   'Example Project - Code Quality Analyzer',
   '[INFO] Checking project structure...',
@@ -62,8 +61,6 @@ scriptSuite('code-analyzer.sh prints the result on one line', () => {
   let dir;
   let bin;
 
-  // Fake `sf`: `code-analyzer --help` succeeds (plugin present) and `code-analyzer run` writes the
-  // fixture to the --output-file it is given, as the plugin does.
   const FAKE_SF = `#!/usr/bin/env bash
 if [ "$1" = "code-analyzer" ] && [ "$2" = "run" ]; then
   out=""

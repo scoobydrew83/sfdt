@@ -99,7 +99,6 @@ describe('feature-flags list', () => {
     fs.readJson.mockResolvedValue({ disabled: [] });
     await createProgram().parseAsync(['node', 'sfdt', 'feature-flags', 'list']);
     expect(print.info).toHaveBeenCalledWith('No features are disabled.');
-    // file exists → no "does not exist yet" suffix
     expect(print.step).toHaveBeenCalledWith(`(file: ${FILE})`);
   });
 

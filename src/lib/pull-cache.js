@@ -1,4 +1,3 @@
-// node:sqlite (DatabaseSync) is experimental/stability-1 in Node 22.x — watch Node release notes for API changes.
 import { DatabaseSync } from 'node:sqlite';
 import path from 'path';
 import fs from 'fs-extra';
@@ -16,9 +15,7 @@ const SCHEMA = `
   );
 `;
 
-// Convert ISO 8601 date string to milliseconds for reliable numeric comparison.
-// Returns 0 for null/undefined/invalid dates so they are treated as "oldest possible"
-// rather than NaN (which makes every comparison false, silently skipping changed detection).
+// GUARD(test: test/lib/pull-cache.test.js::a cached date that cannot be read counts as the oldest, so the component is): NaN makes every comparison false, so a change would be missed
 function toMs(dateStr) {
   if (!dateStr) return 0;
   const ms = new Date(dateStr).getTime();
@@ -27,8 +24,7 @@ function toMs(dateStr) {
 
 export function initCache(cacheDir, orgAlias) {
   fs.ensureDirSync(cacheDir);
-  // Sanitize orgAlias before using it as a filename component to prevent
-  // path traversal attacks (e.g. aliases containing "../" or other unsafe chars).
+  // GUARD(test: test/lib/pull-cache.test.js::an org alias cannot lead the cache file out of the cache folder): an alias could lead out of the cache folder
   const safeAlias = orgAlias.replace(/[^a-zA-Z0-9_\-\.]/g, '_');
   const dbPath = path.join(cacheDir, `${safeAlias}.db`);
   const db = new DatabaseSync(dbPath);

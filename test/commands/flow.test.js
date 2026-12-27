@@ -14,6 +14,7 @@ vi.mock('ora', () => ({
 }));
 
 import fs from 'fs-extra';
+import ora from 'ora';
 import { loadConfig } from '../../src/lib/config.js';
 import { runFlowScan, runFlowConflicts, runFlowMap } from '../../src/lib/flow-analyzer.js';
 import { registerFlowCommand } from '../../src/commands/flow.js';
@@ -126,6 +127,120 @@ describe('flow conflicts', () => {
     expect(out).toContain('Account');
     expect(out).toContain('Flow A');
     logSpy.mockRestore();
+  });
+
+  const orderedGroup = (over, flows) => ({
+    objectApiName: 'Account',
+    triggerTiming: 'AfterSave',
+    triggerEvent: 'Create',
+    flagged: over.flagged,
+    flows: flows.map(([label, triggerOrder, orderIssue, extra]) => ({
+      flowId: label,
+      apiName: label,
+      label,
+      entryCriteriaSummary: null,
+      entryCriteriaRead: true,
+      triggerOrder,
+      orderIssue,
+      scheduledPaths: 0,
+      ...extra,
+    })),
+  });
+  const prettyRun = async (output) => {
+    runFlowConflicts.mockResolvedValue(output);
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    await createProgram().parseAsync(['node', 'sfdt', 'flow', 'conflicts']);
+    const out = logSpy.mock.calls.map((c) => String(c[0])).join('\n');
+    logSpy.mockRestore();
+    return out;
+  };
+
+  it('U096: prints the sequence and why a group is flagged', async () => {
+    const out = await prettyRun({
+      totalGroups: 1,
+      flaggedGroups: 1,
+      totalFlowsInConflicts: 2,
+      groups: [orderedGroup({ flagged: true }, [['Flow A', 10, null], ['Flow B', null, 'unset']])],
+      errors: [],
+      unplacedFlows: [],
+    });
+    expect(out).toMatch(/Trigger order 10[\s\S]*No trigger order/);
+    expect(out).toContain('No trigger order set: Flow B.');
+  });
+
+  it('U149: the headline also fits a group whose values are set but whose paths are unknown', async () => {
+    const out = await prettyRun({
+      totalGroups: 1,
+      flaggedGroups: 1,
+      totalFlowsInConflicts: 2,
+      groups: [orderedGroup({ flagged: true }, [
+        ['Flow A', 10, null],
+        ['ns__M', 20, 'pathsUnread', { scheduledPaths: null, entryCriteriaRead: false }],
+      ])],
+      errors: [],
+      unplacedFlows: [],
+    });
+    expect(ora.mock.results[0].value.succeed).toHaveBeenCalledWith(
+      'Found 1 group of overlapping flows, 1 with trigger order not fully set or known',
+    );
+    expect(out).toContain("Check it in Salesforce's Flow Trigger Explorer.");
+  });
+
+  it('U149: says when every overlap has its order set, and does not call it a problem', async () => {
+    const out = await prettyRun({
+      totalGroups: 1,
+      flaggedGroups: 0,
+      totalFlowsInConflicts: 2,
+      groups: [orderedGroup({ flagged: false }, [['Flow A', 10, null], ['Flow B', 20, null]])],
+      errors: [],
+      unplacedFlows: [],
+    });
+    expect(out).toContain('Every flow has its own trigger order value.');
+    expect(out).not.toMatch(/guarantee|needs an order/i);
+  });
+
+  it('U096: prints the API name beside the label, which is what breaks a tie', async () => {
+    const out = await prettyRun({
+      totalGroups: 1,
+      flaggedGroups: 1,
+      totalFlowsInConflicts: 2,
+      groups: [orderedGroup({ flagged: true }, [
+        ['Sync', 10, 'duplicate', { apiName: 'aa__Sync' }],
+        ['Sync', 10, 'duplicate', { apiName: 'bb__Sync' }],
+      ])],
+      errors: [],
+      unplacedFlows: [],
+    });
+    expect(out).toMatch(/Sync \(aa__Sync\)[\s\S]*Sync \(bb__Sync\)/);
+  });
+
+  it('U096: names flows that could not be compared, also when no group was found', async () => {
+    const out = await prettyRun({
+      totalGroups: 0,
+      flaggedGroups: 0,
+      totalFlowsInConflicts: 0,
+      groups: [],
+      errors: [{ developerName: 'Managed', message: 'x' }],
+      unplacedFlows: ['Managed'],
+    });
+    expect(out).toMatch(/could not be compared.*Managed/);
+    expect(out).toContain('among the flows that could be read');
+  });
+
+  it('U096: does not print "no entry criteria" for a flow whose criteria were not read', async () => {
+    const out = await prettyRun({
+      totalGroups: 1,
+      flaggedGroups: 0,
+      totalFlowsInConflicts: 2,
+      groups: [orderedGroup({ flagged: false }, [
+        ['Flow A', 10, null, { entryCriteriaSummary: 'Formula criteria defined' }],
+        ['Managed', 20, null, { entryCriteriaRead: false }],
+      ])],
+      errors: [],
+      unplacedFlows: [],
+    });
+    expect(out).toContain('entry criteria not read');
+    expect(out).not.toContain('no entry criteria');
   });
 
   it('prints the "no conflicts" line when there are none', async () => {
@@ -291,13 +406,13 @@ describe('G19: flow map', () => {
         unsetOrder: ['Account_Stamp'],
         duplicateOrders: [{ triggerOrder: 10, flows: ['Account_A', 'Account_B'] }],
         flows: [
-          { developerName: 'Account_A', label: 'Account A', event: 'Create', triggerOrder: 10, orderIssue: 'duplicate', hasTests: true, coveragePercent: 75 },
-          { developerName: 'Account_B', label: 'Account B', event: 'Update', triggerOrder: 10, orderIssue: 'duplicate', hasTests: false, coveragePercent: null },
-          { developerName: 'Account_Stamp', label: 'Account stamp', event: 'Update', triggerOrder: null, orderIssue: 'unset', hasTests: false, coveragePercent: null },
+          { developerName: 'Account_A', apiName: 'Account_A', label: 'Account A', event: 'Create', triggerOrder: 10, orderIssue: 'duplicate', hasTests: true, coveragePercent: 75 },
+          { developerName: 'Account_B', apiName: 'Account_B', label: 'Account B', event: 'Update', triggerOrder: 10, orderIssue: 'duplicate', hasTests: false, coveragePercent: null },
+          { developerName: 'Account_Stamp', apiName: 'Account_Stamp', label: 'Account stamp', event: 'Update', triggerOrder: null, orderIssue: 'unset', hasTests: false, coveragePercent: null },
         ],
       },
     ],
-    scheduled: [{ developerName: 'Nightly_Close', label: 'Nightly close', frequency: 'Daily', nextRun: '2026-12-20T02:00', hasTests: false }],
+    scheduled: [{ developerName: 'Nightly_Close', apiName: 'Nightly_Close', label: 'Nightly close', frequency: 'Daily', nextRun: '2026-12-20T02:00', hasTests: false }],
     flows: [],
     errors: [],
   };
@@ -331,8 +446,8 @@ describe('G19: flow map', () => {
     runFlowMap.mockResolvedValue({
       ...mapOutput,
       scheduled: [
-        { developerName: 'Nightly_Close', label: 'Nightly close', frequency: 'Daily', timeZone: null, nextRun: null, nextRunStatus: 'unknown', hasTests: null },
-        { developerName: 'Year_End', label: 'Year end', frequency: 'Once', timeZone: 'Europe/Paris', nextRun: null, nextRunStatus: 'none', hasTests: false },
+        { developerName: 'Nightly_Close', apiName: 'Nightly_Close', label: 'Nightly close', frequency: 'Daily', timeZone: null, nextRun: null, nextRunStatus: 'unknown', hasTests: null },
+        { developerName: 'Year_End', apiName: 'Year_End', label: 'Year end', frequency: 'Once', timeZone: 'Europe/Paris', nextRun: null, nextRunStatus: 'none', hasTests: false },
       ],
       errors: [{ source: 'Organization', message: 'INVALID_SESSION_ID' }],
     });
@@ -352,7 +467,7 @@ describe('G19: flow map', () => {
       ...over,
     });
     const flow = (developerName) => ({
-      developerName, label: developerName, event: 'Create', triggerOrder: 10, orderIssue: null, hasTests: true, coveragePercent: null,
+      developerName, apiName: developerName, label: developerName, event: 'Create', triggerOrder: 10, orderIssue: null, hasTests: true, coveragePercent: null,
     });
     runFlowMap.mockResolvedValue({
       ...mapOutput,
@@ -364,10 +479,10 @@ describe('G19: flow map', () => {
       ],
       scheduled: [],
       flows: [
-        { developerName: 'Lead_Old_Results', tests: tests({ latestResultVersions: { T: 2 }, staleResults: ['T'], coverage: { elementsCovered: 1, elementsTotal: 2, percent: 50 } }) },
-        { developerName: 'Lead_Old_Coverage', tests: tests({ staleCoverageVersions: [1, 2] }) },
-        { developerName: 'Lead_No_Coverage', tests: tests({}) },
-        { developerName: 'Lead_Unknown', tests: tests({ latestResultVersions: { T: null }, unknown: ['resultVersions', 'coverage'] }) },
+        { developerName: 'Lead_Old_Results', apiName: 'Lead_Old_Results', tests: tests({ latestResultVersions: { T: 2 }, staleResults: ['T'], coverage: { elementsCovered: 1, elementsTotal: 2, percent: 50 } }) },
+        { developerName: 'Lead_Old_Coverage', apiName: 'Lead_Old_Coverage', tests: tests({ staleCoverageVersions: [1, 2] }) },
+        { developerName: 'Lead_No_Coverage', apiName: 'Lead_No_Coverage', tests: tests({}) },
+        { developerName: 'Lead_Unknown', apiName: 'Lead_Unknown', tests: tests({ latestResultVersions: { T: null }, unknown: ['resultVersions', 'coverage'] }) },
       ],
     });
     const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});

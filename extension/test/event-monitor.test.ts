@@ -13,9 +13,6 @@ function fakeApi(overrides: Partial<SalesforceApiClient> = {}): SalesforceApiCli
   } as unknown as SalesforceApiClient;
 }
 
-// Structural client-Port shape. The postMessage/disconnect values are vi.fn
-// spies at runtime (so toHaveBeenCalledWith works) but typed as plain functions
-// so the object is assignable to the feature's StreamClientPort option.
 interface MockPort {
   postMessage: (message: unknown) => void;
   onMessage: { addListener: (cb: (m: unknown) => void) => void };
@@ -23,7 +20,6 @@ interface MockPort {
   disconnect: () => void;
 }
 
-// Mock of the client (page) side of a chrome.runtime.Port.
 function makeMockPort(): {
   port: MockPort;
   posted: unknown[];
@@ -47,7 +43,6 @@ function makeMockPort(): {
   };
 }
 
-// A connect factory that records the ports it hands out.
 function makeConnect(): {
   connect: (name: string) => MockPort;
   ports: ReturnType<typeof makeMockPort>[];
@@ -129,7 +124,6 @@ describe('Event Streaming Monitor UI Feature', () => {
     const nameSelect = document.querySelectorAll('select')[1] as HTMLSelectElement;
     expect(nameSelect).not.toBeNull();
 
-    // Default is platformEvent
     expect(nameSelect.textContent).toContain('Custom Event (Custom_Event__e)');
 
     typeSelect.value = 'standardPlatformEvent';
@@ -171,11 +165,6 @@ describe('Event Streaming Monitor UI Feature', () => {
   });
 
   it('announces a limits failure as an error, and stops announcing it on retry', async () => {
-    // Until C-FIX-4 round 4 this catch flattened the error into a template
-    // literal and wrote it as bare text into a hand-styled div: no class, no
-    // role="alert", no white-space rule. A live Platform-Event limits failure
-    // was visually and audibly indistinguishable from a status line, and the
-    // org's guidance line collapsed into its message.
     const err = new Error('Org text here.\nWhat to do about it.');
     const limits = vi
       .fn<() => Promise<Record<string, { Max: number; Remaining: number }>>>()
@@ -199,16 +188,10 @@ describe('Event Streaming Monitor UI Feature', () => {
     const alert = document.querySelector('[role="alert"]');
     expect(alert, 'a failed limits fetch must be an announced alert').not.toBeNull();
     expect(alert!.classList.contains('sfdt-error')).toBe(true);
-    // A plain Error carries no `.userFacing`, so it renders as ONE node — and
-    // that node must be the `pre-wrap` one, or the newline it arrived with is
-    // collapsed and the guidance runs into the org's text. That collapse is
-    // exactly what the old hand-styled div did.
     const line = alert!.querySelector('.sfdt-sf-error-text');
     expect(line, 'the org text must land in the pre-wrap node').not.toBeNull();
     expect(line!.textContent).toBe('Org text here.\nWhat to do about it.');
 
-    // Toggle off, then on again: the retry succeeds and must not still be
-    // announced as the previous failure.
     limitsBtn?.click();
     limitsBtn?.click();
     await new Promise((r) => setTimeout(r, 0));
@@ -219,8 +202,6 @@ describe('Event Streaming Monitor UI Feature', () => {
 
   it('does not open a Port when no channel is selected and no custom path is provided', async () => {
     const { connect } = makeConnect();
-    // fakeApi returns empty records, so the channel dropdown falls back to the
-    // placeholder option whose name is '' (empty), and no custom path is typed.
     const api = fakeApi();
 
     const feature = createEventMonitorFeature({ api, connect });
@@ -254,7 +235,6 @@ describe('Event Streaming Monitor UI Feature', () => {
     subscribeBtn?.click();
     await new Promise((r) => setTimeout(r, 0));
 
-    // Port opened with the subscribe command, including the org origin.
     expect(conn.connect).toHaveBeenCalledWith('sfApiStream');
     const mp = conn.last()!;
     expect(mp.port.postMessage).toHaveBeenCalledWith({
@@ -262,25 +242,21 @@ describe('Event Streaming Monitor UI Feature', () => {
       channelPath: '/event/My_Event__e',
       replayId: -1,
       targetOrigin: 'https://acme.lightning.force.com',
-      // The client's session API version rides along for the worker's CometD URL.
       apiVersion: 'v62.0',
     });
 
-    // Worker pushes a status message.
     const statusLabel = Array.from(document.querySelectorAll('span')).find(
       (s) => s.textContent === 'Ready to stream',
     );
     mp.emit({ type: 'status', status: 'Listening on /event/My_Event__e...', isError: false });
     expect(statusLabel?.textContent).toBe('Listening on /event/My_Event__e...');
 
-    // Worker pushes an event.
     mp.emit({
       type: 'event',
       data: { schema: 'eventSchema', payload: { Message__c: 'Event payload message text' } },
     });
     expect(document.body.textContent).toContain('Event payload message text');
 
-    // Click on event to view details
     const eventItem = Array.from(document.querySelectorAll('div')).find(
       (d) => d.textContent?.includes('Event payload message text') && d.style.cursor === 'pointer',
     );
@@ -290,7 +266,6 @@ describe('Event Streaming Monitor UI Feature', () => {
     const detailsPre = document.querySelector('pre');
     expect(detailsPre?.textContent).toContain('Event payload message text');
 
-    // Copy JSON
     const writeTextSpy = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', {
       value: { writeText: writeTextSpy },
@@ -301,7 +276,6 @@ describe('Event Streaming Monitor UI Feature', () => {
     copyBtn?.click();
     expect(writeTextSpy).toHaveBeenCalled();
 
-    // Filtering
     const filterInput = document.querySelector('input[placeholder="Filter events..."]') as HTMLInputElement;
     expect(filterInput).not.toBeNull();
     const listContainer = filterInput.parentElement?.nextElementSibling;
@@ -316,13 +290,11 @@ describe('Event Streaming Monitor UI Feature', () => {
     filterInput.dispatchEvent(new Event('input'));
     expect(listContainer?.textContent).toContain('Event payload message text');
 
-    // Clear
     const clearBtn = Array.from(document.querySelectorAll('button')).find((b) => b.textContent === 'Clear');
     clearBtn?.click();
     expect(listContainer?.textContent).not.toContain('Event payload message text');
     expect(detailsPre?.textContent).toContain('Select an event to inspect details');
 
-    // Unsubscribe → sends the command and disconnects the Port.
     const unsubscribeBtn = Array.from(document.querySelectorAll('button')).find((b) => b.textContent === 'Unsubscribe');
     unsubscribeBtn?.click();
     expect(mp.port.postMessage).toHaveBeenCalledWith({ cmd: 'unsubscribe' });
@@ -353,7 +325,6 @@ describe('Event Streaming Monitor UI Feature', () => {
     expect(subscribeBtn.disabled).toBe(true);
     expect(unsubscribeBtn.disabled).toBe(false);
 
-    // Worker evicted / session lost → Port disconnects.
     conn.last()!.fireDisconnect();
 
     const statusLabel = Array.from(document.querySelectorAll('span')).find((s) => s.textContent === 'Disconnected');

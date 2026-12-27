@@ -113,8 +113,6 @@ async function resolveTargetObject(
   url: string,
 ): Promise<string | null> {
   const setupSegment = extractSetupObject(url);
-  // The segment is the API name for standard objects and most custom objects;
-  // describeObject() falls back to an entity-id lookup when it isn't.
   if (setupSegment) return setupSegment;
 
   const recordContext = extractRecordContext(url);
@@ -168,7 +166,6 @@ export function createExportForPromptFeature(
   const win = options.win ?? window;
   const nav = options.navigator ?? navigator;
 
-  // Describe an object and copy its (optionally field-subset) schema markdown.
   async function runExport(
     sfApi: SalesforceApiClient,
     objectName: string,

@@ -1,7 +1,3 @@
-// Directed graph: node per Flow (id = DeveloperName), edge A→B when A's
-// `subflows` block references B by `flowName`. Cycle detection uses
-// Tarjan SCC; maxDepth is the longest acyclic path starting from a node.
-
 import type { RawFlowMetadata } from './normalize.js';
 
 export interface SubflowGraphCandidate {
@@ -15,16 +11,11 @@ export interface SubflowGraphCandidate {
 export interface SubflowGraphNode {
   id: string;
   label: string;
-  // Outgoing — flows this flow calls. Each entry is { id, missing }: `missing`
-  // is true when the caller references a flowName we don't have metadata for.
   outgoing: Array<{ id: string; missing: boolean }>;
-  // Incoming — flows that call this flow.
   incoming: string[];
 }
 
 export interface SubflowCycle {
-  // Cycle members in order, starting with the lexicographically-smallest id
-  // so equivalent cycles compare equal across runs.
   members: string[];
 }
 
@@ -93,7 +84,7 @@ function tarjanCycles(nodes: Map<string, SubflowGraphNode>): SubflowCycle[] {
         continue;
       }
       const childId = next.value.id;
-      if (!nodes.has(childId)) continue; // unresolved reference, skip
+      if (!nodes.has(childId)) continue;
       if (!indices.has(childId)) {
         indices.set(childId, index);
         lowlink.set(childId, index);
@@ -118,12 +109,11 @@ function tarjanCycles(nodes: Map<string, SubflowGraphNode>): SubflowCycle[] {
       cycles.push({ members: rotateToMin(sorted) });
       continue;
     }
-    // Single-node SCC — only count it as a cycle if it has a self-edge.
     const only = scc[0]!;
     const hasSelfLoop = nodes.get(only)!.outgoing.some((e) => e.id === only);
     if (hasSelfLoop) cycles.push({ members: [only] });
   }
-  // Stable sort cycles by their first member so output is deterministic.
+  // GUARD(test: packages/flow-core/test/subflow-graph.test.ts::lists cycles by name, whatever order the flows are read in): the output must not depend on the order of the input
   cycles.sort((a, b) => (a.members[0] ?? '').localeCompare(b.members[0] ?? ''));
   return cycles;
 }
@@ -231,7 +221,6 @@ export function getCallChains(
     let extended = false;
     for (const edge of current.outgoing) {
       if (path.includes(edge.id)) {
-        // Cycle — terminate with a marker so callers can render it.
         chains.push([...path, `${edge.id} (cycle)`]);
         continue;
       }

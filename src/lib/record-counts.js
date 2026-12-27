@@ -59,7 +59,7 @@ export async function fetchRecordCounts(orgAlias, { sobjects = [] } = {}) {
   args.push('--target-org', orgAlias, '--json');
   const res = await execa('sf', args);
   const { counts, reason } = readRecordCounts(res?.stdout);
-  // Tagged so the monitor check can say "could not be read" rather than "unavailable".
+  // GUARD(test: test/lib/monitor-runner.test.js::G12: record-counts output that does not parse, or is not a list, is a warning): the monitor check tells unreadable from unavailable by this mark
   if (!counts) throw Object.assign(new Error(reason), { unreadable: true });
   return counts;
 }
@@ -73,7 +73,7 @@ export async function tryFetchRecordCounts(orgAlias, options) {
   try {
     return { counts: await fetchRecordCounts(orgAlias, options), reason: null };
   } catch (err) {
-    // sf puts its own message in the JSON envelope on stdout; prefer it.
+    // GUARD(test: test/lib/soql-runner.test.js::the record count warning gives the message of sf, not the one of execa): the message of sf says what went wrong
     const msg = safeParse(err?.stdout)?.message || err?.message || String(err);
     return { counts: null, reason: String(msg).replace(/\s+/g, ' ').trim() };
   }

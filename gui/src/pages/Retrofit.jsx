@@ -26,9 +26,7 @@ export default function RetrofitPage() {
     const params = { source, target, metadata: metadata || undefined, execute };
     const label = `sfdt retrofit --source ${source} --target ${target}${execute ? ' --execute' : ' (validate-only)'}`;
     const go = () => start(label, () => stream.commandRun('retrofit', params));
-    // A real deploy to the target is gated behind an explicit confirmation,
-    // mirroring the other mutating GUI actions (Data import/delete). Validate-
-    // only runs immediately since it applies no changes.
+    // GUARD(test: gui/src/pages/Retrofit.test.jsx::a real deploy starts only after the user confirms it): this deploys to the target org
     if (execute) {
       request(
         `Deploy metadata from "${source}" to "${target}"? This performs a REAL deploy to the target org.`,

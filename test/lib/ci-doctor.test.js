@@ -21,28 +21,16 @@ import {
 } from '../../src/lib/ci-doctor.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-// Error envelopes captured from the installed Salesforce CLI 2.161.16 with a
-// throwaway home directory and placeholder secrets (no org): `sf org login
-// sfdx-url --sfdx-url-stdin --json` against an unreachable host
-// (org-login-sfdx-url-refresh-token-error.json, a network failure) and against
-// a local stand-in token endpoint that answers `invalid_grant` / `expired
-// access/refresh token` as Salesforce documents for a refresh token it no
-// longer accepts (org-login-sfdx-url-rejected.json), and `sf org login jwt
-// --json` with a throwaway key. Stack traces and network details are scrubbed.
 const SF_FIXTURES = path.resolve(__dirname, '..', 'fixtures', 'sf-cli');
 const sfFixture = (name) => readFileSync(path.join(SF_FIXTURES, name), 'utf-8');
-// A self-signed placeholder certificate (no private key is committed), valid ten years from 2026-12-18.
 const CERT = path.resolve(__dirname, '..', 'fixtures', 'ci-doctor', 'jwt-placeholder.crt');
 
-// Placeholder secrets: shaped like the real thing, valid nowhere.
 const AUTH_URL = 'force://PlatformCLI::placeholder-refresh-token-0123456789@example.invalid';
 const JWT_ENV = {
   SFDX_CONSUMER_KEY: 'placeholder-consumer-key-0123456789',
   SFDX_JWT_SECRET_KEY: '-----BEGIN PRIVATE KEY-----\nplaceholder\n-----END PRIVATE KEY-----',
   SFDX_USERNAME: 'ci-user@example.invalid',
 };
-// What SfCommand.toSuccessJson() prints for a successful login (shape from
-// @salesforce/sf-plugins-core 13.0.9; values are placeholders).
 const LOGIN_OK = JSON.stringify({
   status: 0,
   result: { username: 'ci-user@example.invalid', orgId: '00D000000000000AAA', instanceUrl: 'https://example.invalid' },
@@ -91,7 +79,6 @@ describe('sfdt ci doctor — the stored secret still signs in', () => {
     expect(call.args).toEqual(['org', 'login', 'sfdx-url', '--sfdx-url-stdin', '--json']);
     expect(call.opts.input).toBe(AUTH_URL);
     expect(call.args.join(' ')).not.toContain(AUTH_URL);
-    // Never the user's own sf state: a fresh home that is gone afterwards.
     expect(call.opts.env.HOME).not.toBe(os.homedir());
     expect(call.opts.env.HOME.startsWith(os.tmpdir())).toBe(true);
     expect(existsSync(call.opts.env.HOME)).toBe(false);
@@ -115,6 +102,13 @@ describe('sfdt ci doctor — the stored secret still signs in', () => {
     expect(r.detail).toMatch(/Could not reach Salesforce/);
     expect(r.detail).toContain('fetch failed');
     expect(r.detail).not.toMatch(/does not sign in|no longer valid/);
+  });
+
+  it('G02: redacts a secret that sf prints without its trailing newline', async () => {
+    const { impl } = stubSf(() => ({ exitCode: 1, stdout: '', stderr: `cannot read ${AUTH_URL} here` }));
+    const r = await checkLogin('sfdx-url', { SFDX_AUTH_URL: `${AUTH_URL}\n` }, { execaImpl: impl });
+    expect(JSON.stringify(r)).toContain('cannot read');
+    expect(JSON.stringify(r)).not.toContain('placeholder-refresh-token');
   });
 
   it('G02: the sign-in disables sf telemetry, whose detached process would recreate the removed home directory', async () => {
@@ -198,7 +192,6 @@ describe('sfdt ci doctor — the stored secret still signs in', () => {
   });
 
   it('G02: when sf cannot be run the detail names the error, not the command line with the username', async () => {
-    // Real execa, PATH without sf: nothing is run.
     const r = await checkLogin('jwt', { PATH: '/nonexistent-dir', ...JWT_ENV }, { execaImpl: execa });
     expect(r.status).toBe('error');
     expect(r.detail).toContain('ENOENT');
@@ -377,6 +370,13 @@ describe('sfdt ci doctor — the Salesforce CLI Node floor', () => {
     expect(r.status).toBe('ok');
   });
 
+  it('G02: without sf on PATH it checks the Node of the job', async () => {
+    const impl = vi.fn(async () => { throw Object.assign(new Error('spawn sf ENOENT'), { code: 'ENOENT' }); });
+    const r = await checkCliNodeFloor({ nodeVersion: '22.15.0', execaImpl: impl });
+    expect(r.status).toBe('warn');
+    expect(r.detail).toContain('22.15.0');
+  });
+
   it('G02: Node 24.4 is between the two ranges and warns', async () => {
     const { impl } = stubSf(() => sfVersion('24.4.0'));
     const r = await checkCliNodeFloor({ nodeVersion: '24.4.0', execaImpl: impl });
@@ -409,6 +409,15 @@ describe('sfdt ci doctor — unsigned-plugin trust prompts', () => {
       expect(r.status).toBe('warn');
       expect(r.detail).toContain('sfdx-git-delta');
       expect(r.detail).toContain('sf plugins trust allowlist add --name sfdx-git-delta');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it.each(['echo y |', 'yes |'])('G02: an install whose prompt is answered by "%s" is not flagged', async (answer) => {
+    const dir = project({ '.github/workflows/ci.yml': `steps:\n  - run: ${answer} sf plugins install sfdx-git-delta\n` });
+    try {
+      expect((await checkPluginTrust({ cwd: dir, sfConfigDir: '/nonexistent' })).status).toBe('ok');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

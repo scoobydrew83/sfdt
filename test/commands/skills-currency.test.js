@@ -3,12 +3,6 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
-// Currency checks for retired or wrong Salesforce CLI command names in the bundled
-// skills and docs. Command names were checked against the installed Salesforce CLI
-// (`sf apex run test`, `sf org list limits`, `sf template generate project`,
-// `sf code-analyzer run`, `sf data export tree`, `sf data import tree`).
-// These read the REAL files (no mocks).
-
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 

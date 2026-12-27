@@ -1,8 +1,9 @@
 import path from 'path';
 import os from 'os';
 import fs from 'fs-extra';
-import { resolveBaseRef, diffNameStatus, isSafeGitRef } from './git-utils.js';
-import { parseDiffToMetadata, renderPackageXml, countMembers } from './metadata-mapper.js';
+import { resolveBaseRef, isSafeGitRef } from './git-utils.js';
+import { renderPackageXml, countMembers, unmappedFilesError } from './metadata-mapper.js';
+import { computeMetadataDelta } from './metadata-delta.js';
 import { sanitizeApexSource } from './api-readiness.js';
 import { defaultApiVersion } from './api-version-default.js';
 
@@ -11,7 +12,9 @@ import { defaultApiVersion } from './api-version-default.js';
  * overwrite-protection rules, and choose the minimal safe test level. Pure logic
  * (the actual `sf project deploy` execution lives in the deploy command), so it
  * is unit-testable by mocking git-utils. Reuses the same manifest engine as
- * `sfdt manifest` (metadata-mapper) so destructive changes are separated for free.
+ * `sfdt manifest` (metadata-delta, metadata-mapper), so types and members come
+ * from the Salesforce metadata registry and destructive changes are separated
+ * for free.
  */
 
 export const DEFAULT_IMPACTING_TYPES = ['ApexClass', 'ApexTrigger', 'Flow'];
@@ -41,19 +44,14 @@ export async function computeDelta({ base, head = 'HEAD', projectRoot, config })
   }
   const sourcePath = config.defaultSourcePath || 'force-app/main/default';
   const baseRef = await resolveBaseRef(base, head, projectRoot);
-  const diffResult = await diffNameStatus(baseRef, head, diffPathsForConfig(config), projectRoot);
-  if (diffResult.exitCode !== 0) {
-    throw new Error(`git diff failed: ${diffResult.stderr || 'unknown error'}`);
-  }
-  const { additive, destructive, unknown } = parseDiffToMetadata(diffResult.stdout, { sourcePath });
-  return {
+  const { additive, destructive, unknown, unlistable, ignored, notDeleted, addCount, delCount } = await computeMetadataDelta({
     baseRef,
-    additive,
-    destructive,
-    unknown,
-    addCount: countMembers(additive),
-    delCount: countMembers(destructive),
-  };
+    head,
+    paths: diffPathsForConfig(config),
+    cwd: projectRoot,
+    sourcePath,
+  });
+  return { baseRef, additive, destructive, unknown, unlistable, ignored, notDeleted, addCount, delCount };
 }
 
 /**
@@ -184,7 +182,7 @@ export async function scanTestClassSources(projectRoot, config) {
     try {
       entries = await fs.readdir(dir, { withFileTypes: true });
     } catch {
-      return; // unreadable dir — skip, selection degrades to the name heuristic
+      return;
     }
     for (const entry of entries) {
       if (entry.name.startsWith('.')) continue;
@@ -196,7 +194,6 @@ export async function scanTestClassSources(projectRoot, config) {
           const src = await fs.readFile(full, 'utf-8');
           if (IS_TEST_RE.test(sanitizeApexSource(src))) sources[path.basename(entry.name, '.cls')] = src;
         } catch {
-          // unreadable file — skip
         }
       }
     }
@@ -351,6 +348,10 @@ export async function prepareSmartDeploy({
   const apiVersion = config.sourceApiVersion || defaultApiVersion();
   const delta = await computeDelta({ base, head, projectRoot, config });
 
+  // GUARD(test: test/commands/manifest-git.test.js::U009: a changed Data Cloud file stops the deploy before a manifest exists): a file without a type would be missing from the deploy
+  const unmapped = unmappedFilesError(delta.unknown, delta.unlistable);
+  if (unmapped) throw unmapped;
+
   let additive = delta.additive;
   let removed = [];
   const noOverwritePath = noOverwriteManifest ?? smart.noOverwriteManifest;
@@ -376,16 +377,14 @@ export async function prepareSmartDeploy({
       await fs.writeFile(destructivePath, renderPackageXml(delta.destructive, apiVersion));
     }
   } catch (err) {
-    // Don't leak the temp dir we just created if a write fails — the caller's
-    // cleanup only runs once this function returns a `prep` with `tmpDir`.
+    // GUARD(test: test/lib/smart-deploy.test.js::removes the temp dir it created if a manifest write fails): the caller cleans up only after this function returns
     if (ownsDir) await fs.remove(dir).catch(() => {});
     throw err;
   }
 
   const impactingTypes = smart.impactingTypes || DEFAULT_IMPACTING_TYPES;
   const downgradeTestsOnNonProd = smart.downgradeTestsOnNonProd !== false;
-  // RunRelevantTests requires API 66+ (Spring '26 beta); below that, fall back
-  // silently. It is Beta, so selectTestLevel never uses it for production.
+  // GUARD(test: test/lib/smart-deploy.test.js::falls back to RunLocalTests when sourceApiVersion < 66): below API 66 the test level does not exist
   const apiNumber = parseFloat(apiVersion);
   const useRelevantTests = smart.useRelevantTests === true && apiNumber >= RELEVANT_TESTS_BETA_API;
   const selection = selectTestLevel(additive, {
@@ -397,18 +396,13 @@ export async function prepareSmartDeploy({
   const { testLevel, reason } = selection;
   let { tests } = selection;
 
-  // testFor-aware selection (Spring '26 @IsTest annotations): when we already
-  // committed to RunSpecifiedTests, widen the run with test classes that
-  // declare coverage of a changed component (`testFor`) plus every
-  // `critical=true` test (Salesforce always runs those — mirroring that keeps
-  // validate parity). Best-effort: a scan failure falls back to the heuristic.
+  // GUARD(test: test/lib/smart-deploy.test.js::widens RunSpecifiedTests with testFor-matching and critical tests, deduped): validation must run the tests Salesforce always runs
   if (testLevel === 'RunSpecifiedTests') {
     try {
       const testSources = await scanTestClassSources(projectRoot, config);
       const annotated = selectAnnotatedTests(additive, testSources);
       tests = [...new Set([...tests, ...annotated])];
     } catch {
-      // keep the name-heuristic selection
     }
   }
 
@@ -426,5 +420,7 @@ export async function prepareSmartDeploy({
     testReason: reason,
     baseRef: delta.baseRef,
     unknown: delta.unknown,
+    unlistable: delta.unlistable ?? [],
+    notDeleted: delta.notDeleted ?? [],
   };
 }

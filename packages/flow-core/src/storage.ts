@@ -1,7 +1,3 @@
-// Pluggable async key-value storage so flow-core stays free of chrome.* and Node fs.
-// The extension wraps chrome.storage.local; sfdt CLI wraps a JSON file under
-// ~/.sfdt/flow-core/; tests use the in-memory adapter below.
-
 export interface KeyValueStorage {
   get<T = unknown>(key: string): Promise<T | null>;
   set<T = unknown>(key: string, value: T): Promise<void>;
