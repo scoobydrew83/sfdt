@@ -378,6 +378,66 @@ export async function streamAiResponse(messages, systemPrompt, options, onChunk,
   }
 }
 
+function parseJsonLine(line) {
+  try {
+    return JSON.parse(line);
+  } catch {
+    return null;
+  }
+}
+
+function createClaudeStreamReader(onChunk) {
+  const streamedMessageIds = new Set();
+  let currentMessageId;
+  let hasText = false;
+  let startsNewBlock = false;
+
+  const emit = (text) => {
+    if (!text) return;
+    onChunk(hasText && startsNewBlock ? `\n\n${text}` : text);
+    hasText = true;
+    startsNewBlock = false;
+  };
+  const emitBlock = (text) => {
+    startsNewBlock = true;
+    emit(text);
+  };
+
+  const readPartial = (event) => {
+    if (event?.type === 'message_start') currentMessageId = event.message?.id;
+    if (event?.type === 'content_block_start') startsNewBlock = true;
+    if (event?.type === 'content_block_delta' && event.delta?.type === 'text_delta') {
+      streamedMessageIds.add(currentMessageId);
+      emit(event.delta.text);
+    }
+  };
+
+  const readMessage = ({ message, error }) => {
+    if (error || streamedMessageIds.has(message?.id) || !Array.isArray(message?.content)) return;
+    for (const block of message.content) {
+      if (block.type === 'text') emitBlock(block.text);
+    }
+  };
+
+  const reader = {
+    failure: null,
+    get hasText() {
+      return hasText;
+    },
+    read(line) {
+      const entry = parseJsonLine(line);
+      if (!entry || entry.parent_tool_use_id) return;
+      if (entry.type === 'stream_event') readPartial(entry.event);
+      if (entry.type === 'assistant') readMessage(entry);
+      if (entry.type === 'result') {
+        if (entry.is_error) reader.failure = entry.result || `claude reported ${entry.subtype || 'an error'}`;
+        else if (!hasText) emit(entry.result);
+      }
+    },
+  };
+  return reader;
+}
+
 async function streamClaudeResponse(messages, systemPrompt, config, onChunk, onProcess) {
   if (!(await isAiAvailable(config))) {
     throw new Error(aiUnavailableMessage(config));
@@ -388,11 +448,12 @@ async function streamClaudeResponse(messages, systemPrompt, config, onChunk, onP
   // GUARD(test: test/lib/ai.test.js::restricts the claude streaming path to read-only tools): browser text can inject prompts; claude streaming stays read-only
   const proc = execa(
     'claude',
-    [...CLAUDE_TRUST_ARGS, '--output-format', 'stream-json', '--no-color', '--allowedTools', 'Read,Grep,Glob', '-p', serialized],
-    { stdio: ['pipe', 'pipe', 'pipe'], reject: false, timeout: 300_000 },
+    [...CLAUDE_TRUST_ARGS, '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--allowedTools', 'Read,Grep,Glob', '-p', serialized],
+    { stdio: ['ignore', 'pipe', 'pipe'], reject: false, timeout: 300_000 },
   );
   if (onProcess) onProcess(proc);
 
+  const reader = createClaudeStreamReader(onChunk);
   let buffer = '';
 
   for await (const chunk of proc.stdout) {
@@ -401,42 +462,18 @@ async function streamClaudeResponse(messages, systemPrompt, config, onChunk, onP
     // GUARD(test: test/ai.test.js::Claude: processes remaining buffer content without trailing newline): a chunk can end in the middle of a line
     buffer = lines.pop() ?? '';
 
-    for (const line of lines) {
-      const trimmed = line.trim();
-      if (!trimmed) continue;
-      try {
-        const event = JSON.parse(trimmed);
-        if (
-          event.type === 'content_block_delta' &&
-          event.delta?.type === 'text_delta' &&
-          event.delta?.text
-        ) {
-          onChunk(event.delta.text);
-        }
-      } catch {
-      }
-    }
+    for (const line of lines) reader.read(line);
   }
 
   // GUARD(test: test/ai.test.js::Claude: processes remaining buffer content without trailing newline): the last event can come without a newline
-  if (buffer.trim()) {
-    try {
-      const event = JSON.parse(buffer.trim());
-      if (
-        event.type === 'content_block_delta' &&
-        event.delta?.type === 'text_delta' &&
-        event.delta?.text
-      ) {
-        onChunk(event.delta.text);
-      }
-    } catch {
-    }
-  }
+  reader.read(buffer);
 
   const result = await proc;
+  if (reader.failure) throw new Error(reader.failure);
   if (result.exitCode !== 0) {
     throw new Error(`claude exited with code ${result.exitCode}: ${result.stderr || 'unknown error'}`);
   }
+  if (!reader.hasText) throw new Error('Claude returned no answer. Try asking again.');
 }
 
 async function streamOpenAiResponse(messages, systemPrompt, config, onChunk, onProcess) {

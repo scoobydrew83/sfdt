@@ -25,6 +25,14 @@ beforeEach(() => {
   vi.resetAllMocks();
 });
 
+function claudeAnswerProc() {
+  const proc = Promise.resolve({ exitCode: 0, stdout: '', stderr: '' });
+  proc.stdout = (async function* () {
+    yield `${JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: 'ok' })}\n`;
+  })();
+  return proc;
+}
+
 describe('getConfiguredProvider', () => {
   it('returns "claude" when config is undefined', () => {
     expect(getConfiguredProvider(undefined)).toBe('claude');
@@ -262,10 +270,7 @@ describe('runAiPrompt (provider routing)', () => {
   });
 
   it('never loads the project\'s own Claude settings', async () => {
-    const proc = {
-      stdout: { async *[Symbol.asyncIterator]() {} },
-      then: (resolve) => resolve({ exitCode: 0, stdout: '', stderr: '' }),
-    };
+    const proc = claudeAnswerProc();
     execa.mockImplementation((_cmd, args) =>
       args.includes('stream-json') ? proc : Promise.resolve({ exitCode: 0, stdout: 'ok', stderr: '' }));
 
@@ -460,14 +465,7 @@ describe('streamAiResponse', () => {
   });
 
   it('restricts the claude streaming path to read-only tools (prompt-injection guard)', async () => {
-    const proc = {
-      stdout: {
-        [Symbol.asyncIterator]() {
-          return { next: () => Promise.resolve({ done: true, value: undefined }) };
-        },
-      },
-      then: (resolve) => resolve({ exitCode: 0, stdout: '', stderr: '' }),
-    };
+    const proc = claudeAnswerProc();
     execa
       .mockResolvedValueOnce({ exitCode: 0 })
       .mockReturnValueOnce(proc);
