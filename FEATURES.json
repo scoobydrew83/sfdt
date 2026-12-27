@@ -526,8 +526,8 @@
       "steps": [
         "G09: npx vitest run -t \"G09:\" (for a test that lives in a workspace: npm run test -w <workspace> -- -t \"G09:\") runs at least one test and passes"
       ],
-      "passes": false,
-      "evidence": ""
+      "passes": true,
+      "evidence": "2026-12-27, branch claude/build-x16-overwrite-guard at ff17ecd. G09: npx vitest run -t \"G09:\" test/lib/overwrite-guard.test.js: 58 passed; the full suite holds the other G09 tests (test/commands, test/lib) and passes (11,361 tests). Independent verifier: pass, round 5. Live, in a Developer scratch org on API 66.0: unchanged members deploy in block; a field (also in a nested folder), a list view, a label and a split permission set changed in the org stop the deploy; an ignored list view does not; a broken labels file stops; a deploy after off, and a field after a pull alone, stop as documented."
     },
     {
       "id": "F-X17",
