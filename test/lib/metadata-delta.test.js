@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import path from 'path';
 import fs from 'fs-extra';
 import { createGitRepo, writeApexClass, customLabelsXml } from '../helpers/git-repo.js';
@@ -334,7 +334,7 @@ describe('a member is deleted only when no component of that name is left at the
         expect.objectContaining({
           member: 'Moved',
           code: 'source-unlisted',
-          reason: expect.stringContaining(`git lists no file behind the link or submodule "${at}" at HEAD`),
+          reason: expect.stringContaining(`the submodule "${at}" is not checked out at the commit HEAD has`),
         }),
       ]);
     });
@@ -390,7 +390,7 @@ describe('a member is deleted only when no component of that name is left at the
       repo.commit('drop');
       const result = await delta(base);
       expect(result.destructive).toEqual({});
-      expect(result.notDeleted[0].reason).toContain('behind the link or submodule "pkg/main"');
+      expect(result.notDeleted[0].reason).toContain('the link "pkg/main" leads nowhere');
     });
 
     it('holds back every deletion, and does not hang, when folders link to each other', async () => {
@@ -439,9 +439,10 @@ describe('a member is deleted only when no component of that name is left at the
       expect(result.notDeleted[0].reason).toContain(`"${submodule}"`);
     });
 
-    const dropGoneAfterSubmodule = async (submodule) => {
-      const first = repo.commit('base');
-      repo.git('update-index', '--add', '--cacheinfo', `160000,${first},${submodule}`);
+    const dropGoneAfterSubmodule = async (submodule, commit = 'a'.repeat(40)) => {
+      repo.git('add', '-A', '--', '.', `:!${submodule}`);
+      repo.git('commit', '-q', '--allow-empty', '-m', 'base');
+      repo.git('update-index', '--add', '--cacheinfo', `160000,${commit},${submodule}`);
       repo.git('commit', '-q', '-m', 'submodule');
       const base = repo.git('rev-parse', 'HEAD');
       repo.git('rm', '-q', `${SRC}/classes/Gone.cls`, `${SRC}/classes/Gone.cls-meta.xml`);
@@ -461,22 +462,77 @@ describe('a member is deleted only when no component of that name is left at the
       expect(result.notDeleted[0].reason).toContain('"vendor/sub"');
     });
 
-    it.each(['vendor/outer', 'pkg/outer'])('holds back every deletion when a submodule inside the submodule %s is not checked out', async (outer) => {
+    const makeRepository = async (at, files, submodule) => {
+      const git = (...args) => repo.git('-C', path.join(repo.root, at), ...args);
+      for (const file of files) await repo.write(`${at}/${file}`, 'x');
+      repo.git('init', '-q', path.join(repo.root, at));
+      git('config', 'user.name', 'Test');
+      git('config', 'user.email', 'test@example.com');
+      git('add', '-A');
+      if (submodule) git('update-index', '--add', '--cacheinfo', `160000,${'a'.repeat(40)},${submodule}`);
+      git('commit', '-q', '-m', 'files');
+      return git('rev-parse', 'HEAD').trim();
+    };
+    const linkPackageTo = async (target) => {
       await start('pkg');
       await repo.write('pkg/classes/.gitkeep', '');
-      if (outer.startsWith('vendor')) await fs.symlink('../vendor/outer', path.join(repo.root, 'pkg/shared'));
-      const base = await dropGoneAfterSubmodule(outer);
-      const at = path.join(repo.root, outer);
-      await repo.write(`${outer}/classes/Other.cls`, 'x');
-      repo.git('init', '-q', at);
-      repo.git('-C', at, 'add', '-A');
-      repo.git('-C', at, 'update-index', '--add', '--cacheinfo', `160000,${base},inner`);
-      repo.git('-C', at, '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-q', '-m', 'inner');
-      await fs.ensureDir(path.join(at, 'inner'));
-      const result = await delta(base);
+      if (target) await fs.symlink(target, path.join(repo.root, 'pkg/shared'));
+      repo.commit('start');
+    };
+    const expectHeldFor = (result, submodule) => {
       expect(result.destructive).toEqual({});
-      expect(result.notDeleted[0].reason).toContain(`"${outer}/inner"`);
+      expect(result.notDeleted[0].reason).toContain(`the submodule "${submodule}" is not checked out at the commit HEAD has`);
+    };
+
+    it.each(['vendor/outer', 'pkg/outer'])('holds back every deletion when a submodule inside the submodule %s is not checked out', async (outer) => {
+      await linkPackageTo(outer.startsWith('vendor') ? '../vendor/outer' : null);
+      const commit = await makeRepository(outer, ['classes/Other.cls'], 'inner');
+      const base = await dropGoneAfterSubmodule(outer, commit);
+      expectHeldFor(await delta(base), `${outer}/inner`);
     });
+
+    it.each([
+      ['a link to it', '../vendor/sub'],
+      ['a link to a folder in it', '../vendor/sub/classes'],
+    ])('holds back every deletion when a submodule behind %s is at another commit', async (_, target) => {
+      await linkPackageTo(target);
+      await makeRepository('vendor/sub', ['classes/Other.cls']);
+      const base = await dropGoneAfterSubmodule('vendor/sub', 'b'.repeat(40));
+      expectHeldFor(await delta(base), 'vendor/sub');
+    });
+
+    it('holds back only the component that a submodule at its commit has, also inside a git hook', async () => {
+      await linkPackageTo('../vendor/sub');
+      const commit = await makeRepository('vendor/sub', ['classes/Moved.cls', 'classes/Moved.cls-meta.xml']);
+      const first = await dropGoneAfterSubmodule('vendor/sub', commit);
+      repo.git('rm', '-q', `${SRC}/classes/Moved.cls`, `${SRC}/classes/Moved.cls-meta.xml`);
+      repo.git('commit', '-q', '-m', 'move');
+      expectOnlyMovedHeld(await delta(first), 'pkg/shared');
+      vi.stubEnv('GIT_DIR', path.join(repo.root, '.git'));
+      try {
+        expectOnlyMovedHeld(await delta(first), 'pkg/shared');
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+
+    it('holds back every deletion, and does not hang, when a submodule has an empty .git folder', async () => {
+      await linkPackageTo(null);
+      const base = await dropGoneAfterSubmodule('pkg/sub');
+      await fs.ensureDir(path.join(repo.root, 'pkg/sub/.git'));
+      expectHeldFor(await delta(base), 'pkg/sub');
+    }, 15_000);
+
+    it.each([
+      ['an empty .git folder', (at) => fs.ensureDir(path.join(at, '.git'))],
+      ['a broken .git file', (at) => fs.outputFile(path.join(at, '.git'), 'gitdir: ../missing')],
+      ['no commit yet', (at) => repo.git('init', '-q', at)],
+    ])('still deletes when a submodule no package directory reaches has %s', async (_, prepare) => {
+      await linkPackageTo(null);
+      const base = await dropGoneAfterSubmodule('docs/theme');
+      await prepare(path.join(repo.root, 'docs/theme'));
+      expect((await delta(base)).destructive).toEqual({ ApexClass: ['Gone'] });
+    }, 15_000);
 
     it('holds back every deletion when only the head ref has the submodule in a linked folder', async () => {
       await start('pkg');

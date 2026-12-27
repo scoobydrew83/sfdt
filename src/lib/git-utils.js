@@ -153,44 +153,70 @@ export async function listFilesAtRef(ref, paths, cwd) {
 
 /**
  * The symlinks and submodules at a ref. Git lists each as one entry and never
- * the files behind it.
- * @returns {Promise<Array<{ path: string, submodule: boolean }>|null>} null when git cannot list them
+ * the files behind it. `commit` is the one a submodule is at, null for a symlink.
+ * @returns {Promise<Array<{ path: string, commit: string|null }>|null>} null when git cannot list them
  */
-export async function listLinksAtRef(ref, paths, cwd) {
+export async function listLinksAtRef(ref, paths, cwd, env = {}) {
   if (!isSafeGitRef(ref)) return null;
   const result = await execa(
     'git',
     ['ls-tree', '-r', '-z', ref, '--', ...paths],
-    { cwd, reject: false, stripFinalNewline: false, maxBuffer: GIT_LIST_BUFFER },
+    { cwd, env, reject: false, stripFinalNewline: false, maxBuffer: GIT_LIST_BUFFER },
   );
   if (result.exitCode !== 0) return null;
   return (result.stdout || '')
     .split('\0')
     .filter((entry) => /^(120000|160000) /.test(entry))
-    .map((entry) => ({ path: entry.slice(entry.indexOf('\t') + 1), submodule: entry.startsWith('160000') }));
+    .map((entry) => ({
+      path: entry.slice(entry.indexOf('\t') + 1),
+      commit: entry.startsWith('160000') ? entry.slice(0, entry.indexOf('\t')).split(' ')[2] : null,
+    }));
 }
 
+/** What git sets for a hook, and what would point a command in a submodule at the repository around it. */
+const NO_OUTER_REPOSITORY = {
+  GIT_DIR: undefined,
+  GIT_WORK_TREE: undefined,
+  GIT_COMMON_DIR: undefined,
+  GIT_INDEX_FILE: undefined,
+  GIT_PREFIX: undefined,
+  GIT_OBJECT_DIRECTORY: undefined,
+  GIT_ALTERNATE_OBJECT_DIRECTORIES: undefined,
+};
+
 /**
- * The submodules of the whole repository at a ref, as absolute paths, also
- * those beside or above `cwd`, and those inside a submodule that is checked out.
- * @returns {Promise<string[]|null>} null when git cannot list them
+ * The submodules of the whole repository at a ref, also those beside or above
+ * `cwd`, and those inside a submodule. `current` says that the folder is checked
+ * out at the commit the ref has, so its files are the ones that belong to it.
+ * @returns {Promise<Array<{ path: string, current: boolean }>|null>} absolute
+ *   paths; null when git cannot list them
  */
 export async function listSubmodulesAtRef(ref, cwd) {
   const top = await execa('git', ['rev-parse', '--show-toplevel'], { cwd, reject: false });
   if (top.exitCode !== 0) return null;
   const root = (top.stdout || '').trim();
   const links = await listLinksAtRef(ref, ['.'], root);
-  if (links === null) return null;
+  return links && describeSubmodules(root, links);
+}
+
+async function describeSubmodules(root, links) {
   const submodules = [];
-  for (const link of links.filter(({ submodule }) => submodule)) {
-    const at = path.join(root, link.path);
-    submodules.push(at);
-    if (!(await fs.stat(path.join(at, '.git')).catch(() => null))) continue;
-    const inside = await listSubmodulesAtRef('HEAD', at);
-    if (inside === null) return null;
-    submodules.push(...inside);
+  for (const { path: link, commit } of links) {
+    if (!commit) continue;
+    const at = path.join(root, link);
+    const inside = (await isCheckedOutAt(at, commit)) ? await listLinksAtRef('HEAD', ['.'], at, NO_OUTER_REPOSITORY) : null;
+    submodules.push({ path: at, current: inside !== null });
+    if (inside) submodules.push(...(await describeSubmodules(at, inside)));
   }
   return submodules;
+}
+
+async function isCheckedOutAt(folder, commit) {
+  if (!(await fs.stat(folder).catch(() => null))?.isDirectory()) return false;
+  // GUARD(test: test/lib/metadata-delta.test.js::holds back every deletion, and does not hang, when a submodule has an empty .git folder): there git answers for the repository around the folder, with a prefix
+  const result = await execa('git', ['rev-parse', '--show-prefix', 'HEAD'], { cwd: folder, env: NO_OUTER_REPOSITORY, reject: false });
+  const [prefix, head] = (result.stdout || '').split('\n');
+  return result.exitCode === 0 && prefix === '' && head === commit;
 }
 
 /**

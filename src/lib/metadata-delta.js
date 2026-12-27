@@ -161,8 +161,9 @@ export async function metadataDeltaFromDiff(
  *
  * `tracked` are the files on disk that the checked-out commit has too.
  * `unlisted` names what the disk cannot answer for: a symlink that leads
- * nowhere, a submodule with no file in it, a list git failed to give, and a package directory that git has only under
- * another letter case and that is not on disk.
+ * nowhere, a submodule that is not checked out at its commit, a list git failed
+ * to give, and a package directory that git has only under another letter case
+ * and that is not on disk.
  */
 async function findFilesGitDoesNotList(dirs, { headFiles, head, headName, reachable, cwd }) {
   const everywhere = ['.', ...reachable];
@@ -188,20 +189,18 @@ async function findFilesGitDoesNotList(dirs, { headFiles, head, headName, reacha
       return !below.split('/').some(isNeverSource);
     });
   const unanswered = new Set(onDisk.dangling);
-  for (const { path: link, submodule } of links ?? []) {
-    if (!mayHoldSource(link)) continue;
-    const answered = submodule
-      ? diskFiles.some((file) => isUnderFolders([link], file))
-      : await fs.stat(path.join(cwd, link)).then(() => true, () => false);
-    if (!answered) unanswered.add(link);
+  for (const { path: link, commit } of links ?? []) {
+    if (commit || !mayHoldSource(link)) continue;
+    if (!(await fs.stat(path.join(cwd, link)).catch(() => null))) unanswered.add(link);
   }
+  for (const link of unanswered) unlisted.push(`the link "${link}" leads nowhere`);
   const realCwd = await fs.realpath(cwd).catch(() => cwd);
-  for (const submodule of submodules ?? []) {
-    if (await isUnansweredSubmodule(submodule, onDisk)) {
-      unanswered.add(path.relative(realCwd, submodule).split(path.sep).join('/'));
-    }
+  const packageDirs = dirs.map((dir) => path.resolve(realCwd, dir));
+  for (const { path: submodule, current } of submodules ?? []) {
+    if (current || !(await isReached(submodule, packageDirs, onDisk.visited))) continue;
+    const name = path.relative(realCwd, submodule).split(path.sep).join('/');
+    unlisted.push(`the submodule "${name}" is not checked out at the commit ${headName} has`);
   }
-  for (const link of unanswered) unlisted.push(`git lists no file behind the link or submodule "${link}" at ${headName}`);
   for (const dir of new Set(dirs)) {
     if ([...headFiles, ...diskFiles].some((file) => isUnderFolders([dir], file))) continue;
     if ((atHead ?? []).some((file) => isUnderFolders([dir.toLowerCase()], file.toLowerCase()))) {
@@ -213,15 +212,18 @@ async function findFilesGitDoesNotList(dirs, { headFiles, head, headName, reacha
 }
 
 /**
- * Whether the package directories reach a submodule that has no files: its
- * folder is empty, or missing from a folder that was read.
+ * Whether the package directories lead to a submodule or into it. A folder that
+ * is missing on disk is reached when the folder it belongs in was read.
  */
-async function isUnansweredSubmodule(submodule, { empty, visited }) {
+async function isReached(submodule, packageDirs, visited) {
+  const isIn = (folder, at) => at === folder || at.startsWith(folder + path.sep);
+  if (packageDirs.some((dir) => isIn(submodule, dir))) return true;
   const missing = [];
   let at = submodule;
   for (;;) {
     const real = await fs.realpath(at).catch(() => null);
-    if (real) return missing.length === 0 ? empty.has(real) : visited.has(real) && !missing.some(isNeverSource);
+    if (real && missing.length === 0) return [...visited].some((folder) => isIn(real, folder));
+    if (real) return visited.has(real) && !missing.some(isNeverSource);
     if (path.dirname(at) === at) return false;
     missing.push(path.basename(at));
     at = path.dirname(at);

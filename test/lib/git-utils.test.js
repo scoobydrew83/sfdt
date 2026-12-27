@@ -169,8 +169,8 @@ describe('listLinksAtRef', () => {
   it('returns the symlinks and submodules of a ref', async () => {
     execa.mockResolvedValue({ exitCode: 0, stdout: ['100644 blob a\ta.cls', '120000 blob b\tlink', '160000 commit c\tsub mod', ''].join('\0') });
     expect(await listLinksAtRef('HEAD', ['.'], '/repo')).toEqual([
-      { path: 'link', submodule: false },
-      { path: 'sub mod', submodule: true },
+      { path: 'link', commit: null },
+      { path: 'sub mod', commit: 'c' },
     ]);
   });
 

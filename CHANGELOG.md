@@ -43,7 +43,7 @@ deploy. Details are under Security and Fixed.
   a place that git ignores, that is not committed yet, or that is behind a symlink or submodule was listed
   for deletion by `sfdt manifest`, `sfdt deploy --smart` and `sfdt release`. Now sfdt also looks for it on
   disk in every package directory, holds back that component only, and names where it is. A symlink that
-  leads nowhere, or a submodule that is not checked out, holds back every deletion of that run.
+  leads nowhere, or a submodule that is not checked out at its commit, holds back every deletion of that run.
 - **A change in a package directory other than the default one is no longer left out** (#153). In a
   project with more than one package directory, `sfdt manifest`, `sfdt deploy --smart`,
   `sfdt pr-description`, the component list of `sfdt review` and the dashboard's "Build manifest from git
