@@ -177,7 +177,7 @@ describe('generateReleaseManifest', () => {
     expect(result.notDeleted).toEqual([]);
   });
 
-  it('a release that renames an outside directory to another letter case, and moves a label there, does not delete the label', async () => {
+  it.each(['Libs/Shared', 'libs/shared'])('a release that renames the outside directory Libs/shared to %s, and moves a label there, does not delete the label', async (renamed) => {
     const repo = await createGitRepo('sfdt-release-case-');
     repos.push(repo);
     const dirs = [{ name: 'force-app', path: 'force-app' }, { name: 'shared', path: '../Libs/shared' }];
@@ -187,12 +187,12 @@ describe('generateReleaseManifest', () => {
     await writeApexClass(repo, 'Libs/shared/main/default', 'Last');
     repo.commit('base');
     repo.git('tag', 'v1.0.0');
-    await repo.remove('Libs/shared');
-    await repo.write('Libs/Shared/main/default/labels/CustomLabels.labels-meta.xml', customLabelsXml({ Moved: 'b' }));
+    await repo.remove('Libs');
+    await repo.write(`${renamed}/main/default/labels/CustomLabels.labels-meta.xml`, customLabelsXml({ Moved: 'b' }));
     await repo.write(labels, customLabelsXml({ Kept: 'a' }));
     await writeApexClass(repo, `app/${SRC}`, 'Fresh');
     repo.commit('work');
-    await repo.remove('Libs/Shared');
+    await repo.remove(renamed);
 
     const inApp = config(repo, { _projectRoot: path.join(repo.root, 'app'), packageDirectories: dirs });
     const result = await generateReleaseManifest(inApp, { version: '1.1.0', prompts: { confirmDirtyTree: async () => true } });

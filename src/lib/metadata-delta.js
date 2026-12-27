@@ -162,7 +162,8 @@ async function isEmptiedBetween(baseRef, head, dir, cwd) {
   const before = await listFilesAtRef(baseRef, [dir], cwd);
   if (!before?.length) return false;
   const folder = path.posix.normalize(dir).replace(/\/$/, '');
-  const beside = await listFilesAtRef(head, [`${path.posix.dirname(folder)}/`], cwd);
+  const above = folder.match(/^(\.\.\/)*/)[0] || '.';
+  const beside = await listFilesAtRef(head, [above], cwd);
   return beside !== null && !beside.some((file) => isUnderFolders([folder.toLowerCase()], file.toLowerCase()));
 }
 
