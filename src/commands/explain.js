@@ -1,33 +1,24 @@
 import fs from 'fs-extra';
 import path from 'path';
-import { glob } from 'glob';
 import { loadConfig } from '../lib/config.js';
 import { isAiAvailable, aiUnavailableMessage, runAiPrompt } from '../lib/ai.js';
-import { getPrompt } from '../lib/prompts.js';
+import { buildExplainPrompt } from '../lib/explain-prompt.js';
 import { print } from '../lib/output.js';
 import { resolveExitCode } from '../lib/exit-codes.js';
 import { safeResolvePath } from '../lib/project-detect.js';
-import { containmentRoots, readFileContained } from '../lib/safe-path.js';
-import {
-  buildProjectContext,
-  readLatestTestRuns,
-  readLatestPreflight,
-  readDeployHistory,
-  buildContextBlock,
-  formatTestRunsSection,
-  formatPreflightSection,
-  formatDeployHistorySection,
-} from '../lib/ai-context.js';
+import { containmentRoots } from '../lib/safe-path.js';
+import { findLatestDeployLog, readLogFile } from '../lib/explain-source.js';
 import { runHeuristicAnalysis, NO_MATCH_MESSAGE } from '../lib/explain-heuristics.js';
 
 const MAX_LOG_SIZE_BYTES = 512 * 1024;
+const MAX_STRUCTURED_BYTES = 64 * 1024 * 1024;
 
 export function registerExplainCommand(program) {
   program
     .command('explain [file]')
     .description('AI-powered analysis of a Salesforce deployment error log')
     .option('--from-stdin', 'Read the deployment log from stdin')
-    .option('--latest', 'Use the most recent log in the configured log directory (default)')
+    .option('--latest', 'Use the newest deploy log or deploy-history entry in the configured log directory (default)')
     .option('--agent', 'Non-interactive agent mode (do not block waiting on the AI session)')
     .action(async (file, options) => {
       try {
@@ -39,17 +30,24 @@ export function registerExplainCommand(program) {
 
         const trimmed = truncateLog(logContent);
 
-        if (trimmed.truncated) {
+        const analysis = runHeuristicAnalysis(logContent.length <= MAX_STRUCTURED_BYTES ? logContent : trimmed.content, {
+          plainText: trimmed.content,
+        });
+        const { found, findings, structured } = analysis;
+
+        if (trimmed.truncated && !structured) {
           print.warning(
             `Log is larger than ${Math.floor(MAX_LOG_SIZE_BYTES / 1024)} KB — only the tail will be analyzed.`,
           );
         }
 
-        print.info(`Analyzing ${trimmed.content.split('\n').length} lines of log output...`);
-
-        const { found, findings } = runHeuristicAnalysis(trimmed.content);
+        print.info(
+          structured
+            ? 'Reading the structured deploy result (componentFailures, test failures)...'
+            : `Analyzing ${trimmed.content.split('\n').length} lines of log output...`,
+        );
         if (found) {
-          print.header('Heuristic Summary');
+          print.header(structured ? 'Deploy Result (structured)' : 'Heuristic Summary');
           for (const h of findings) print.step(`• ${h}`);
           console.log('');
         } else {
@@ -71,31 +69,16 @@ export function registerExplainCommand(program) {
 
         print.header('AI Error Analysis');
 
-        const [projectCtx, testRuns, preflight, deployHistory] = await Promise.all([
-          buildProjectContext(config),
-          readLatestTestRuns(config, 1),
-          readLatestPreflight(config),
-          readDeployHistory(config, 3),
-        ]);
-
-        const contextBlock = buildContextBlock([
-          projectCtx,
-          formatDeployHistorySection(deployHistory),
-          formatPreflightSection(preflight),
-          formatTestRunsSection(testRuns),
-        ]);
-
-        const explainPrompt = await getPrompt('explain', config._configDir);
-        await runAiPrompt(
-          (contextBlock ? contextBlock + '\n\n' : '') + explainPrompt + trimmed.content,
-          {
-            config,
-            allowedTools: ['Read', 'Grep', 'Glob'],
-            cwd: projectRoot,
-            aiEnabled: true,
-            interactive: !options.agent,
-          },
-        );
+        const { prompt, warnings } = await buildExplainPrompt(config, { structured, logText: trimmed.content });
+        for (const warning of warnings) print.warning(warning);
+        if (prompt === null) return;
+        await runAiPrompt(prompt, {
+          config,
+          allowedTools: ['Read', 'Grep', 'Glob'],
+          cwd: projectRoot,
+          aiEnabled: true,
+          interactive: !options.agent,
+        });
       } catch (err) {
         print.error(`Explain failed: ${err.message}`);
         process.exitCode = resolveExitCode(err);
@@ -124,7 +107,7 @@ async function resolveLogContent(file, options, config) {
       process.exitCode = 1;
       return null;
     }
-    return readFileContained(projectRoot, absolute, { label: 'log' });
+    return readLogFile(projectRoot, absolute);
   }
 
   if (options.fromStdin) {
@@ -144,20 +127,18 @@ async function resolveLogContent(file, options, config) {
     return null;
   }
 
-  const candidates = await glob('**/*.{log,txt}', { cwd: logDir, absolute: true });
-  if (candidates.length === 0) {
-    print.warning(`No log files found in ${path.relative(config._projectRoot, logDir)}.`);
+  const latest = await findLatestDeployLog(logDir);
+  if (!latest) {
+    print.warning(`No deploy log or deploy-history entry found in ${path.relative(config._projectRoot, logDir)}.`);
+    print.info(
+      'Explain a deploy with: sf project deploy report --use-most-recent --json | sfdt explain --from-stdin  (or pass a log file)',
+    );
     process.exitCode = 1;
     return null;
   }
-
-  const statted = await Promise.all(
-    candidates.map(async (p) => ({ path: p, mtime: (await fs.stat(p)).mtimeMs })),
-  );
-  statted.sort((a, b) => b.mtime - a.mtime);
-  const latest = statted[0].path;
-  print.info(`Analyzing latest log: ${path.relative(config._projectRoot, latest)}`);
-  return readFileContained(containmentRoots(config._projectRoot, logDir), latest, { label: 'log' });
+  const what = latest.kind === 'deploy-history' ? 'latest deploy-history entry' : 'latest deploy log';
+  print.info(`Analyzing ${what}: ${path.relative(config._projectRoot, latest.path)}`);
+  return readLogFile(containmentRoots(config._projectRoot, logDir), latest.path);
 }
 
 function readStdin() {

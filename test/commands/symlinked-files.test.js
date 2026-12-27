@@ -60,7 +60,7 @@ beforeEach(async () => {
   process.exitCode = undefined;
   dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'sfdt-links-')));
   project = path.join(dir, 'project');
-  secret = path.join(dir, 'home', 'secret.log');
+  secret = path.join(dir, 'home', 'deploy-secret.log');
   await fs.outputFile(secret, PRIVATE);
   await fs.ensureDir(project);
   await execa('git', ['init', '-q'], { cwd: project });
@@ -116,7 +116,7 @@ describe('files a repository commits as symlinks', () => {
     loadConfig.mockResolvedValue({ _projectRoot: project, packageDirectories: [{ name: 'core', path: 'force-app' }] });
     await run('changelog', 'release', '1.1.0', '--package', 'core');
     expect(await fs.readFile(outside, 'utf8')).toBe(CHANGELOG);
-    expect(await fs.readdir(path.dirname(outside))).toEqual(['core.md', 'secret.log']);
+    expect(await fs.readdir(path.dirname(outside))).toEqual(['core.md', 'deploy-secret.log']);
     expect(print.error).toHaveBeenCalledWith(expect.stringContaining('resolves outside the project'));
   });
 
@@ -184,7 +184,7 @@ describe('files a repository commits as symlinks', () => {
   it('explain does not accept a linked logs folder as permission to leave the project', async () => {
     await link('logs', path.dirname(secret));
     await run('explain');
-    await run('explain', 'logs/secret.log');
+    await run('explain', 'logs/deploy-secret.log');
     expect(runAiPrompt).not.toHaveBeenCalled();
     expect(print.error).toHaveBeenCalledWith(expect.stringContaining('resolves outside the project'));
   });

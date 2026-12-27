@@ -1147,12 +1147,15 @@ Use this as a pre-commit or CI check to enforce that changes are documented befo
 
 Analyzes a Salesforce deployment error log. Always runs a fast heuristic scan first (offline-capable), then optionally passes the log to AI for a deeper analysis with root cause identification, failing component list, and suggested fixes.
 
+The best input is the structured result: `sf project deploy start|validate|report|resume|quick --json`. `sfdt explain` reads it first, from `result.details.componentFailures` and `result.details.runTestResult` (failures, coverage warnings) plus the deploy notifications, so every failure is reported whatever its wording, with its component, file and line. An sf error envelope is reported by its name and message, and an sfdt deploy archive (`logs/deploy-results/*.json`) holding such a result is read the same way. With a structured result the AI gets these failures rather than the whole JSON. When they are more than the AI provider takes as one command-line argument (128 KB, 30 KB on Windows), the first ones of each kind go to it, very long messages are cut, and the command says how many it left out (a project context larger than a quarter of that size is left out first when that lets more of the failures through, which is also said); the summary it prints itself is not affected. The pattern list below is used for pasted terminal text, and on the problem text of each structured failure.
+
 ```bash
-sfdt explain                          # analyze the most recent log file in logs/
+sfdt explain                          # analyze the newest deploy log or deploy-history entry in logs/
 sfdt explain logs/deploy-2026-04.log  # analyze a specific file
 sfdt explain --from-stdin             # pipe a log from another command
+sf project deploy report --job-id <id> --json | sfdt explain --from-stdin   # structured result (best)
 sf project deploy start ... 2>&1 | sfdt explain --from-stdin
-sfdt explain --latest                 # explicit: use most recent log (same as default)
+sfdt explain --latest                 # explicit: same as the default
 ```
 
 **Options:**
@@ -1161,7 +1164,9 @@ sfdt explain --latest                 # explicit: use most recent log (same as d
 |---|---|
 | `[file]` | Path to a log file to analyze |
 | `--from-stdin` | Read log content from stdin (pipe-friendly) |
-| `--latest` | Explicitly use the most recently modified log in the configured log directory |
+| `--latest` | Explicitly use the newest deploy log or deploy-history entry in the configured log directory (the default) |
+
+With no file and no `--from-stdin`, `sfdt explain` reads the newest of: a deploy log at the top of the log directory (`deploy*.log`, `deploy*.txt` or `deploy*.json`, such as `deploy-latest.log` from the dashboard or `sf project deploy report --json > logs/deploy.json`) and a deploy-history entry (`logs/deploy-results/*.json`, written by `sfdt deploy`; its saved output is read). Logs of other kinds, such as test or quality output, are never picked, however new. When there is none it says so and suggests `sf project deploy report --use-most-recent --json | sfdt explain --from-stdin`.
 
 **Heuristic patterns (offline, no AI required):**
 
@@ -1170,14 +1175,18 @@ sfdt explain --latest                 # explicit: use most recent log (same as d
 - Undefined types (`Invalid type`)
 - Coverage failures (`Average test coverage ... is X%`)
 - Insufficient access rights, duplicate value constraints, inaccessible entities
+- Dependency order (`no CustomField named ... found`, `Entity of type ... cannot be found`, `INVALID_CROSS_REFERENCE_KEY`): deploy the referenced component first or in the same deployment
+- `CANNOT_INSERT_UPDATE_ACTIVATE_ENTITY`, naming the trigger, flow or validation rule that failed
+- Apex test failures in a deploy (`Test Failures [n]`) and failed assertions
+- API version retirement (`API versions up to N are deprecated`, `The API version must be greater than N`, `UNSUPPORTED_API_VERSION`)
 
 **AI analysis (when enabled):** Produces a structured report with:
 - **Root Cause** — one or two sentences on the most likely failure cause
 - **Failing Components** — bulleted list of component names and their specific errors
-- **Suggested Fixes** — ordered, actionable steps with file paths and commands
+- **Suggested Fixes** — ordered, actionable steps with file paths and commands. The prompt lists the current `sf` commands (checked against Salesforce CLI 2.161.16) and the model may name only those, so it does not suggest retired command names
 - **References** — relevant metadata types or Salesforce documentation
 
-Large logs (>512 KB) are automatically truncated to the tail before being sent to the AI, since deployment errors appear at the bottom.
+For a plain-text log over 512 KB, only the last 512 KB is scanned for the patterns above and sent to the AI, since deployment errors appear at the bottom. A structured result is read whole, up to 64 MB.
 
 ---
 
@@ -1188,25 +1197,59 @@ AI-powered code review of your current branch changes versus a base branch. Anal
 ```bash
 sfdt review
 sfdt review --base develop
+sfdt review --max-diff-kb 512
+sfdt review --base origin/main --fail-on high --comment   # CI: post the review, fail on HIGH or CRITICAL
+sfdt review --json > review.json
 ```
 
 **Options:**
 
 | Option | Description |
 |---|---|
-| `--base <branch>` | Base branch to diff against (default: `main`) |
+| `--base <branch>` | Base branch to diff against (default: `main`). An empty value (an unset CI variable) is refused |
+| `--agent` | Non-interactive agent mode: do not block waiting on the AI session; the review is printed when it is done |
+| `--max-diff-kb <n>` | Cap on the diff sent to the AI, in KB: a whole number above 0 (default `96`; `0`, negatives, fractions and words are refused). Whole files that do not fit are left out and named to the model; a single file larger than the cap is cut. With the `claude`, `gemini` and `openai` providers, which get the whole prompt as one command-line argument (at most 128 KB on Linux), the cap is lowered as needed so the prompt fits as it is sent (after secrets are redacted, which can make it longer), and the review says so |
+| `--no-code-analyzer` | Do not run Salesforce Code Analyzer v5 on the changed files first |
+| `--json` | Print one JSON envelope on stdout: `reviewed`, `excluded`, `omitted`, `truncated`, `empty` (no diff text from git, as for a class it calls binary) and `binaryAssets` (images and other binary assets, not reviewed) files, the Code Analyzer result, `findings` (severity, category, file, line, what, why, fix), `counts` per severity, `findingsReliable` (`false` when the review has no clear verdict; `warnings` says why), the `gate` result, the `comment` result and the review text |
+| `--fail-on <severity>` | Exit `1` when a finding is at or above `critical`, `high`, `medium` or `low`. A review without a clear verdict also fails, with a warning that says why, and so does a changed file git gives no text for, unless it is a binary asset such as an image (see "How the gate reads a review") |
+| `--comment` | Post the review as a comment on the pull request, through the same sink as `sfdt pr comment` (needs the GitHub CLI, `gh`); exit `1` if it cannot be posted |
+| `--pr <number>` | Pull request number for `--comment` (default: the PR of the current branch) |
+
+Only files under the project's package directories (`packageDirectories` in `sfdx-project.json`) are sent; lockfiles, CI files and other files outside them, and static resources (files under a `staticresources` folder that is not itself inside a code folder such as `classes`), are not. Any file name works, including names with spaces or non-ASCII characters. The prompt names what was left out: the first 20 files of each kind, and how many more there are. When the project is a subdirectory of the git repository, only changes inside the project are looked at.
+
+If git cannot compute the diff (for example a `--base` that does not exist, as on a shallow CI clone without the base branch fetched), the review stops with git's error and exits `1`; it never reports "No changes found" for a failed git call. It also stops with exit `1` when git lists changed files but gives no diff text for any of them (binary assets such as images aside), when the AI provider fails, and when the provider reports that its answer was cut off, even if it returned some text. The `http` provider reports a cut-off as `finish_reason` (`length`, `content_filter` and similar), and the `claude` and `codex` CLIs are expected to end with a non-zero exit code. The `gemini` CLI prints the partial text and reports nothing, so a cut-off there is noticed only with `--json`, `--fail-on` or `--comment`, where the verdict at the end is missing. When every changed file is outside the package directories, a static resource or a binary asset, it says there is nothing to review, and exits `0` without calling the AI provider.
+
+**How the gate reads a review.** With `--json`, `--fail-on` or `--comment`, the prompt also asks the model for one machine-readable verdict: a fenced JSON block that lists its findings (`{"sfdtFindings": [{"severity": "high", ...}]}`) and is the very last thing in the answer. The verdict is what counts. `sfdt` takes it out before it prints, posts or returns the review. The review has a clear verdict only when the block is at the end, is there once, is valid JSON that holds only that list and no `\u` escape, and has only the severities `critical`, `high`, `medium` and `low`, and when the text does not contradict it in one of these places:
+
+- The finding headings (`**[SEVERITY] Category — File:Line**`) list the same number of findings of each severity, and no heading under Findings or the Summary has a file location with an unknown severity (`[BLOCKER] Security — a.cls:12`).
+- No tag or label (`[CRITICAL]`, `Critical: ...`, a `Severity:` field, a table cell) names a severity above the worst one in the verdict.
+- The counts in the Summary sentence ("2 issues found (0 critical, 1 high, ...)") are those of the verdict.
+- With an empty verdict, the Summary says "No issues found in this diff." and there is no text under Findings or any other heading except Summary and Notes ("None." is fine).
+- Every code block in the text is closed.
+
+Anything else is "no clear verdict": the review is still printed, a warning says why, and `--fail-on` fails; run the review again. The rest of the text is not judged. Severity words in ordinary sentences ("safe for high-volume loads", "the enum value HIGH") do not fail a review, and neither does a problem that the model describes only in a sentence and leaves out of its verdict, so read the review as well. Text in code blocks and quotes is not compared with the verdict, except that with an empty verdict it counts as text under its heading. Dismissed Code Analyzer findings belong under Notes, named by rule and location without a severity label; the prompt asks for that.
+
+The gate judges what the model reported about the diff it was sent. It never passes when git gives no text for a changed file under a package directory, because the review did not see that file; binary assets are the one exception (below). Git calls a file binary when it holds a NUL byte, is saved as UTF-16, or has a `.gitattributes` rule such as `*.cls binary`. The file is named in the warning, in `empty` and in the PR comment: save it as UTF-8 or remove the rule, or review it by hand.
+
+A changed binary asset does not fail the gate, because there is no text in it to review. That is a file git calls binary whose name marks it as an image, font, archive, audio, video, PDF or Office file, or that is a `contentassets/*.asset` or `siteDotComSites/*.site` file. It is named as not reviewed in the prompt, the warning, `binaryAssets`, `gate.notReviewed` and the PR comment. Every other file git calls binary fails the gate, whatever its type. When only binary assets changed, there is nothing to review and the exit code is `0`.
+
+When files were cut or left out by the size cap, a gate can still pass; it then says how many, `gate.notReviewed` lists them, and the PR comment names them.
+
+**Code Analyzer findings as grounding.** Before the AI pass, `sfdt review` runs `sf code-analyzer run` (Recommended rules) on the changed files that still exist, with the package directories as the workspace, and gives the model the findings on those files (violations in files the change did not touch are dropped, and counted). The model is told to confirm or dismiss each one and explain it, and to spend its own review on what rules cannot see, rather than hunting for rule-detectable issues itself. Code Analyzer v5 is a just-in-time plugin of the Salesforce CLI; `sfdt review` runs it only when it is already installed (`sf plugins install code-analyzer`), so a review never installs a plugin. When it is not installed, or its run fails, the review says so and goes on without rule-based findings. When violations were dropped, an engine failed, or the run's exit code or total does not fit its results, the prompt, the console, the PR comment and the `--json` warnings say so. If violations were reported but none matches a reviewed file, the result is "none could be matched" (`codeAnalyzer.status` `unmatched`), not "no violations"; if there are no violations on the reviewed files but the run may be incomplete, the status is `incomplete`.
 
 Requires `features.ai: true` and a configured provider.
 
 **What it checks:**
 
 - **Governor Limits & Performance** — SOQL/DML inside loops, unbulkified operations, missing LIMIT clauses, inefficient collections
-- **Security** — Missing CRUD/FLS checks, SOQL injection via string concatenation, sensitive data in debug logs
+- **Security** — SOQL and DML that skip the running user's access checks (the fix it suggests is `WITH USER_MODE` in SOQL and `AccessLevel.USER_MODE` on `Database` methods, never `WITH SECURITY_ENFORCED`, which does not compile at API 67.0 and later), `without sharing` or `SYSTEM_MODE` with no stated reason, SOQL injection via string concatenation, sensitive data in debug logs. The guidance follows the `apiVersion` in the `-meta.xml` of each reviewed class or trigger, as committed on the branch (the project's `sourceApiVersion` when it has no such file; a file in which sfdt does not find exactly one plain version, for example one with comments or conflict markers, counts as unknown): below 67.0 Apex runs in system mode by default, from 67.0 in user mode. When the versions differ, the prompt names the files of each group, at most 50 per group, and has the model assume system mode for a file it does not name
 - **Null Safety & Error Handling** — Missing null checks, unhandled exceptions in `@AuraEnabled` methods, missing try/catch around DML
 - **Test Coverage** — Changed Apex classes without corresponding test class updates, missing assertions, no bulk test scenarios
 - **LWC Best Practices** — Wire vs imperative Apex misuse, missing error handling, inline boolean expressions in templates, missing `disconnectedCallback` cleanup
 
 Each finding is rated CRITICAL, HIGH, MEDIUM, or LOW with a specific line reference from the diff. The AI can also read the full source files for additional context.
+
+With `--json`, `--fail-on` or `--comment` the AI provider runs without blocking (as with `--agent`) and sfdt reads its answer: the severities come from the verdict at its end, and the category, location, what, why and fix of each finding from the `**[SEVERITY] Category — File:Line**` headings the review prompt asks for (also written as a `###` heading, a list item or a numbered item), or from the verdict when the text has no such headings. The `http` provider does not stream, so without these options its review is printed when it is complete. Without `--fail-on` the exit code does not depend on the findings.
 
 ---
 
@@ -3408,7 +3451,7 @@ sfdt notify release-created --version 1.5.0
 ### Investigate a failed deployment
 
 ```bash
-sfdt explain                   # analyze the most recent log file
+sfdt explain                   # analyze the newest deploy log or deploy-history entry
 # or pipe directly:
 sf project deploy start ... 2>&1 | sfdt explain --from-stdin
 ```
@@ -3442,6 +3485,8 @@ sfdt pr-description | gh pr create --title "feat: ..." --body-file /dev/stdin
 sfdt review --base main
 # or from the PR:
 sfdt review --base origin/main
+# in CI: post the review on the PR and fail the job on a HIGH or CRITICAL finding
+sfdt review --base origin/main --comment --fail-on high
 ```
 
 ---

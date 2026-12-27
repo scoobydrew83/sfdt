@@ -7,7 +7,8 @@ vi.mock('../../src/lib/config.js', () => ({ loadConfig: vi.fn() }));
 vi.mock('../../src/lib/output.js', () => ({
   print: { info: vi.fn(), success: vi.fn(), warning: vi.fn(), error: vi.fn(), header: vi.fn(), step: vi.fn() },
 }));
-vi.mock('../../src/lib/ai.js', () => ({
+vi.mock('../../src/lib/ai.js', async (original) => ({
+  ...(await original()),
   isAiAvailable: vi.fn(),
   aiUnavailableMessage: vi.fn().mockReturnValue('AI provider not available'),
   runAiPrompt: vi.fn(),

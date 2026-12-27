@@ -324,13 +324,17 @@ export function frameProvidedContext(label, content) {
  * Format metadata type breakdown (from parseDiffToMetadata) as a section string.
  * Returns '' if both additive and destructive are empty.
  */
-export function formatMetadataTypesSection(parsed) {
+export function formatMetadataTypesSection(parsed, { maxMembers = Infinity } = {}) {
   const lines = [];
+  const names = (members) =>
+    members.length > maxMembers
+      ? `${members.slice(0, maxMembers).join(', ')} and ${members.length - maxMembers} more`
+      : members.join(', ');
   for (const [type, members] of Object.entries(parsed.additive ?? {})) {
-    if (members.length) lines.push(`- ${type}: ${members.join(', ')}`);
+    if (members.length) lines.push(`- ${type}: ${names(members)}`);
   }
   for (const [type, members] of Object.entries(parsed.destructive ?? {})) {
-    if (members.length) lines.push(`- ${type} (deleted): ${members.join(', ')}`);
+    if (members.length) lines.push(`- ${type} (deleted): ${names(members)}`);
   }
   if (!lines.length) return '';
   return '## AFFECTED METADATA TYPES\n' + lines.join('\n');

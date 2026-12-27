@@ -165,7 +165,7 @@
         "chrome": false
       },
       "mcpTools": [],
-      "sideEffects": null
+      "sideEffects": "with --comment, posts the review as a comment on the current pull request"
     },
     {
       "id": "notify",

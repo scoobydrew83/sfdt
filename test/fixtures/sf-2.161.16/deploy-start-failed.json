@@ -1,0 +1,135 @@
+{
+  "status": 1,
+  "result": {
+    "id": "0Af000000000000AAA",
+    "status": "Failed",
+    "success": false,
+    "done": true,
+    "checkOnly": false,
+    "createdBy": "005000000000000AAA",
+    "createdByName": "User User",
+    "createdDate": "2026-12-19T10:00:00.000Z",
+    "startDate": "2026-12-19T10:00:00.000Z",
+    "completedDate": "2026-12-19T10:00:00.000Z",
+    "lastModifiedDate": "2026-12-19T10:00:00.000Z",
+    "ignoreWarnings": false,
+    "rollbackOnError": true,
+    "runTestsEnabled": true,
+    "numberComponentErrors": 2,
+    "numberComponentsDeployed": 1,
+    "numberComponentsTotal": 3,
+    "numberTestErrors": 1,
+    "numberTestsCompleted": 1,
+    "numberTestsTotal": 2,
+    "details": {
+      "componentFailures": [
+        {
+          "changed": "false",
+          "created": "false",
+          "createdDate": "2026-12-19T10:00:00.000Z",
+          "deleted": "false",
+          "componentType": "ApexClass",
+          "fullName": "AccountService",
+          "fileName": "classes/AccountService.cls",
+          "lineNumber": "12",
+          "columnNumber": "9",
+          "problem": "Variable does not exist: accountRepo",
+          "problemType": "Error",
+          "success": "false"
+        },
+        {
+          "changed": "false",
+          "created": "false",
+          "createdDate": "2026-12-19T10:00:00.000Z",
+          "deleted": "false",
+          "componentType": "PermissionSet",
+          "fullName": "Invoice_Access",
+          "fileName": "permissionsets/Invoice_Access.permissionset",
+          "problem": "In field: field - no CustomField named Invoice__c.Amount__c found",
+          "problemType": "Error",
+          "success": "false"
+        }
+      ],
+      "componentSuccesses": [
+        {
+          "changed": "true",
+          "created": "false",
+          "createdDate": "2026-12-19T10:00:00.000Z",
+          "deleted": "false",
+          "componentType": "ApexClass",
+          "fullName": "AccountServiceTest",
+          "fileName": "classes/AccountServiceTest.cls",
+          "id": "01p000000000000AAA",
+          "success": "true"
+        }
+      ],
+      "runTestResult": {
+        "numFailures": "1",
+        "numTestsRun": "2",
+        "totalTime": "512",
+        "failures": {
+          "id": "01p000000000000AAA",
+          "message": "System.DmlException: Insert failed. First exception on row 0; first error: CANNOT_INSERT_UPDATE_ACTIVATE_ENTITY, AccountTrigger: execution of AfterInsert caused by: System.NullPointerException: Attempt to de-reference a null object: []",
+          "methodName": "createsInvoice",
+          "name": "AccountServiceTest",
+          "namespace": "",
+          "packageName": "AccountServiceTest",
+          "stackTrace": "Class.AccountServiceTest.createsInvoice: line 14, column 1",
+          "time": "231",
+          "type": "Class"
+        },
+        "successes": {
+          "id": "01p000000000000AAA",
+          "methodName": "readsAccounts",
+          "name": "AccountServiceTest",
+          "namespace": "",
+          "time": "110"
+        },
+        "codeCoverageWarnings": {
+          "id": "01p000000000000AAA",
+          "message": "Average test coverage across all Apex Classes and Triggers is 61%, at least 75% test coverage is required.",
+          "namespace": ""
+        }
+      }
+    },
+    "notifications": [
+      {
+        "messageCode": "PLACEHOLDER_NOTIFICATION",
+        "messageText": "API versions up to 30 are deprecated. See the Salesforce help article for more information."
+      }
+    ],
+    "files": [
+      {
+        "fullName": "AccountService",
+        "type": "ApexClass",
+        "state": "Failed",
+        "problemType": "Error",
+        "filePath": "/PROJECT/force-app/main/default/classes/AccountService.cls",
+        "lineNumber": 12,
+        "columnNumber": 9,
+        "error": "Variable does not exist: accountRepo (12:9)"
+      },
+      {
+        "fullName": "AccountServiceTest",
+        "type": "ApexClass",
+        "state": "Changed",
+        "filePath": "/PROJECT/force-app/main/default/classes/AccountServiceTest.cls"
+      },
+      {
+        "fullName": "AccountServiceTest",
+        "type": "ApexClass",
+        "state": "Changed",
+        "filePath": "/PROJECT/force-app/main/default/classes/AccountServiceTest.cls-meta.xml"
+      },
+      {
+        "fullName": "Invoice_Access",
+        "type": "PermissionSet",
+        "state": "Failed",
+        "problemType": "Error",
+        "filePath": "/PROJECT/force-app/main/default/permissionsets/Invoice_Access.permissionset-meta.xml",
+        "error": "In field: field - no CustomField named Invoice__c.Amount__c found"
+      }
+    ]
+  },
+  "warnings": []
+}

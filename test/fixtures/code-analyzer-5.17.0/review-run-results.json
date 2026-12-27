@@ -1,0 +1,69 @@
+{
+  "runDir": "/PROJECT/",
+  "violationCounts": {
+    "total": 3,
+    "sev1": 0,
+    "sev2": 1,
+    "sev3": 1,
+    "sev4": 1,
+    "sev5": 0
+  },
+  "versions": {
+    "code-analyzer": "0.54.0",
+    "pmd": "0.0.0-placeholder"
+  },
+  "violations": [
+    {
+      "rule": "ApexCRUDViolation",
+      "engine": "pmd",
+      "severity": 2,
+      "tags": ["Recommended", "Security", "Apex"],
+      "primaryLocationIndex": 0,
+      "locations": [
+        {
+          "file": "force-app/main/default/classes/AccountService.cls",
+          "startLine": 12,
+          "startColumn": 9,
+          "endLine": 12,
+          "endColumn": 58
+        }
+      ],
+      "message": "Validate CRUD permission before SOQL/DML operation or enforce user mode",
+      "resources": ["https://pmd.github.io/pmd/pmd_rules_apex_security.html#apexcrudviolation"]
+    },
+    {
+      "rule": "OperationWithLimitsInLoop",
+      "engine": "pmd",
+      "severity": 3,
+      "tags": ["Recommended", "Performance", "Apex"],
+      "primaryLocationIndex": 0,
+      "locations": [
+        {
+          "file": "force-app/main/default/classes/AccountService.cls",
+          "startLine": 20,
+          "startColumn": 13,
+          "endLine": 20,
+          "endColumn": 40
+        }
+      ],
+      "message": "Avoid operations in loops that may hit governor limits",
+      "resources": ["https://pmd.github.io/pmd/pmd_rules_apex_performance.html#operationwithlimitsinloop"]
+    },
+    {
+      "rule": "ApexDoc",
+      "engine": "pmd",
+      "severity": 4,
+      "tags": ["Documentation", "Apex"],
+      "primaryLocationIndex": 0,
+      "locations": [
+        {
+          "file": "force-app/main/default/classes/AccountService.cls",
+          "startLine": 1,
+          "startColumn": 1
+        }
+      ],
+      "message": "Missing ApexDoc comment",
+      "resources": []
+    }
+  ]
+}

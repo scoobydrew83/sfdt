@@ -16,6 +16,95 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   gone too: sfdt no longer sets `SFDT_PACKAGE_DIRS` for its shell scripts, and `SFDT_PACKAGE_TARGET`
   and `SFDT_RELEASE_NAME` have no effect.
 
+### Changed
+
+- **`sfdt explain` with no file reads the latest deploy log** (U065). The default (and `--latest`)
+  used to take the newest `.log` or `.txt` file of any kind under the log directory. It now takes the
+  newest deploy log (`deploy*.log|txt|json` at the top of the log directory) or deploy-history entry
+  (`logs/deploy-results/*.json`, read as the deploy output it holds), and when there is none it says
+  so and exits 1 instead of reading a test or quality log.
+- **`sfdt explain` reads the structured deploy result first** (U063). Given the output of
+  `sf project deploy start|validate|report|resume|quick --json` (also after CLI warning lines, as with
+  `2>&1`, or inside an sfdt deploy archive), it reports every component failure from
+  `details.componentFailures` (type, name, file, line, problem), every test failure and coverage
+  warning from `details.runTestResult`, and the deploy notifications, whatever their wording; an sf
+  error envelope is reported by name and message. The regex catalogue now runs on pasted text, and on
+  the problem text of each structured failure. The AI pass gets the failures instead of the whole JSON;
+  when they are more than the provider takes on a command line, the rest is left out and counted.
+  `runHeuristicAnalysis()` also returns `source` (`deploy-result` or `text`) and `structured`. A
+  structured result is read whole up to 64 MB; of plain text over 512 KB only the tail is scanned.
+- **`sfdt explain` knows more deploy errors offline** (U064): dependency order (`no <Type> named
+  <Name> found`, `Entity of type ... cannot be found`, `INVALID_CROSS_REFERENCE_KEY`),
+  `CANNOT_INSERT_UPDATE_ACTIVATE_ENTITY` (naming the trigger, flow or validation rule), Apex test
+  failures in a deploy and failed assertions, and API version retirement (the Salesforce CLI's
+  `API versions up to N are deprecated` and `The API version must be greater than N`, and
+  `UNSUPPORTED_API_VERSION`).
+- **`sfdt review --json`, `--fail-on <severity>` and `--comment`** (U061). `--json` prints one
+  envelope with the reviewed and left-out files, the Code Analyzer result, the findings read from the
+  review (severity, category, file, line, what, why, fix), counts per severity, the gate result and
+  the review text. `--fail-on critical|high|medium|low` exits 1 when a finding is at or above that
+  severity, and also when the review has no clear verdict. `--comment` (with optional `--pr <number>`) posts
+  the review on the pull request through the same sink as `sfdt pr comment`. With any of the three the
+  AI provider runs without blocking; an AI run that returns nothing now fails the command.
+  With any of the three options the prompt also asks for one verdict, a JSON block of findings
+  (`sfdtFindings`) that is the last thing in the answer; it is removed before the review is shown,
+  posted or returned. The verdict is what the gate judges. When it is missing, not at the end, there
+  twice, malformed (a `\u` escape in it counts as that), or contradicted by the review's finding
+  headings, severity labels, Summary counts or, for an empty verdict, text under any heading but
+  Summary and Notes, the review has "no clear verdict": it is still printed, a warning says why, and
+  `--fail-on` fails. Severity words in ordinary sentences do not matter. `findingsReliable` in the
+  JSON says whether there was a clear verdict. The gate also fails when git gives no text for a
+  changed file (a NUL byte, UTF-16 or a `.gitattributes` rule makes it binary), because the review
+  did not see it. Binary assets are the exception: a changed image, font, archive, media, PDF or
+  Office file, `contentassets/*.asset` or `siteDotComSites/*.site` file that git calls binary is
+  named as not reviewed (`binaryAssets` and `gate.notReviewed` in the JSON) and does not fail the
+  gate. A passed gate says how many files were not reviewed in full.
+- **`sfdt review` no longer exits 0 when it does not know the answer** (U061). It exits 1 when `git
+  diff` fails (an unknown `--base`), when `--base` or `--fail-on` is empty, when git lists changed
+  files but gives no diff for them (binary assets aside), when the AI provider fails, and when it reports that its answer
+  was cut off (`finish_reason: length` and similar from the `http` provider), in any mode.
+  `--agent` prints the review, and so does a plain run with the `http` provider; both used to be
+  discarded. Changes that are all outside the package
+  directories, static resources or binary assets are reported as such, not as "No changes found".
+- **`sfdt review` grounds the AI pass in Code Analyzer findings** (U060). When Code Analyzer v5 is
+  installed, the review first runs `sf code-analyzer run` (Recommended rules) on the changed files
+  and passes the violations to the model, which is told to confirm or dismiss each one and to review
+  what rules cannot see instead of hunting for rule-detectable issues. A just-in-time plugin that is
+  not installed yet is not run (the review never installs it); the review then says it ran without
+  rule-based findings. `--no-code-analyzer` skips the run. Violations in files the change did not
+  touch are dropped, and the prompt, the console, the PR comment and the `--json` warnings say how
+  many. When none of the reported violations matches a reviewed file, the result is "none could be
+  matched" instead of "no violations"; failed engines and a non-zero exit code are reported too.
+- **`sfdt review` sends only the package-directory diff, capped in size** (U062). Files outside the
+  `packageDirectories` of `sfdx-project.json` (lockfiles, CI files, scripts) and static resources no
+  longer go to the AI provider (Apex in a folder that is only named `staticresources`, inside
+  `classes`, still does), and the diff is capped at 96 KB by default (`--max-diff-kb <n>`, a
+  whole number above 0; other values are refused before any work): whole files that do not fit are
+  left out, a single larger file is cut, and the prompt names both. Providers that get the prompt as
+  one command-line argument (`claude`, `gemini`, `openai`; at most 128 KB on Linux) get a lower cap
+  when needed so the whole prompt fits, instead of failing; the prompt is measured as it is sent,
+  after redaction (`providerPromptBytes()` in `src/lib/ai.js`), and its lists of files and metadata
+  are bounded. A project in a subdirectory of the git repository is reviewed (its changes used to
+  count as outside the package directories), and so is a package directory of `.`. File names are read NUL-separated from
+  git and each file is diffed on its own, so names with spaces or non-ASCII characters are reviewed
+  and named correctly. `promptArgumentLimitBytes()` in `src/lib/ai.js` gives that limit.
+- **`sfdt explain` gives the model the current `sf` command names** (U066). The explain prompt used
+  to ask the model to recall a command; it now lists the `sf` commands a deployment fix may need
+  (`sf project deploy start|validate|quick|report|resume|preview`, `sf project retrieve start`,
+  `sf apex run test`, `sf apex get test`, `sf org list metadata`, `sf data query`), checked against
+  Salesforce CLI 2.161.16, and tells the model to name no other command.
+- **`sfdt review` recommends user mode, not `WITH SECURITY_ENFORCED`** (U059). The Security rule of
+  the review prompt now suggests `WITH USER_MODE` in SOQL and `AccessLevel.USER_MODE` on `Database`
+  methods, and tells the model never to recommend `WITH SECURITY_ENFORCED`, which does not compile at
+  API 67.0 and later and which `sfdt quality --api67` already flags. The review also gets an
+  API VERSION SECURITY section built from the `apiVersion` in the `-meta.xml` of each reviewed class
+  and trigger, as committed on the branch, with the project's `sourceApiVersion` for a class or
+  trigger without that file: below 67.0 Apex runs in system mode by default, from 67.0 in user mode,
+  and an unknown version (also a file without exactly one plain version, for example one with
+  conflict markers) gets both rules. When the versions differ, the section names the files of each
+  group (at most 50 per group), and the model is told to assume system mode for a file it does not
+  name.
+
 ## [0.30.1] - 2026-12-27
 
 Ships with `@sfdt/flow-core` 0.17.1 and `@sfdt/plugin` 0.30.1. The Chrome extension (0.19.0), the VS Code
