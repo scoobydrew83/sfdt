@@ -1032,16 +1032,34 @@ describe('API version of each reviewed Apex file (U059)', () => {
     }
   });
 
-  it('U059: a version in an XML comment is not the version, and a meta file without a readable version is unknown', async () => {
+  it('U059: a meta file that is not plain, well-formed XML with one version is unknown, not the project version', async () => {
     const answer = (texts) =>
       Buffer.concat(texts.map((t) => Buffer.concat([Buffer.from(`${'a'.repeat(40)} blob ${Buffer.byteLength(t)}\n`), Buffer.from(t), Buffer.from('\n')])));
+    const v = (n) => `<apiVersion>${n}</apiVersion>`;
     const cases = [
-      ['<ApexClass><!-- <apiVersion>67.0</apiVersion> --><apiVersion>60.0</apiVersion></ApexClass>', 60],
-      ['<ApexClass><apiVersion>60.0<!-- c --></apiVersion></ApexClass>', 60],
-      ['<ApexClass><apiVersion >60.0</apiVersion></ApexClass>', null],
-      ['<ApexClass><apiVersion><![CDATA[60.0]]></apiVersion></ApexClass>', null],
-      ['<ApexClass><apiVersion>66.0</apiVers', null],
+      [`<?xml version="1.0" encoding="UTF-8"?>\r\n<ApexClass xmlns="http://soap.sforce.com/2006/04/metadata" fqn="A">\r\n    ${v('60.0')}\r\n    <status>Active</status>\r\n</ApexClass>\r\n`, 60],
+      [`\uFEFF<ApexTrigger><packageVersions><majorNumber>1</majorNumber></packageVersions><apiVersion >\n 61.0 </apiVersion></ApexTrigger>`, 61],
+      [`<ApexClass><!-- ${v('67.0')} -->${v('60.0')}</ApexClass>`, null],
+      [`<ApexClass><!-- ${v('67.0')}${v('60.0')}</ApexClass>`, null],
+      [`<ApexClass><status><![CDATA[${v('67.0')}]]></status>${v('60.0')}</ApexClass>`, null],
+      [`<?note ${v('67.0')} ?><ApexClass>${v('60.0')}</ApexClass>`, null],
+      [`<!DOCTYPE ApexClass [<!ENTITY v '${v('67.0')}'>]><ApexClass>${v('60.0')}</ApexClass>`, null],
+      [`<ApexClass>\n<<<<<<< HEAD\n${v('67.0')}\n=======\n${v('60.0')}\n>>>>>>> other\n</ApexClass>`, null],
+      [`<ApexClass>\n=======\n${v('67.0')}</ApexClass>`, null],
+      [`<ApexClass>${v('67.0')}${v('60.0')}</ApexClass>`, null],
+      [`<ApexClass><packageVersions>${v('67.0')}</packageVersions></ApexClass>`, null],
+      [`<ApexClass><packageVersions>${v('67.0')}</packageVersions>${v('60.0')}</ApexClass>`, 60],
+      [`<ApexClass a="${v('67.0')}">${v('60.0')}</ApexClass>`, null],
+      [`<ApexClass>${v('60.0')}</ApexClass><ApexClass>${v('67.0')}</ApexClass>`, null],
+      [`${v('67.0')}<ApexClass/>`, null],
+      [`{"a":"${v('67.0')}"}`, null],
+      [`<ApexClass>${v('67.0.1')}</ApexClass>`, null],
+      [`<ApexClass>${v('\u00a067.0')}</ApexClass>`, null],
+      [`<ApexClass><apiVersion>67.0</status></ApexClass>`, null],
+      ['<ApexClass><apiVersion>67.0</apiVers', null],
+      ['<ApexClass><apiVersion/></ApexClass>', null],
       ['<ApexClass><status>Active</status></ApexClass>', null],
+      ['', null],
     ];
     const files = cases.map((_, i) => ({ status: 'M', path: `force-app/classes/C${i}.cls` }));
     const execaFn = vi.fn().mockResolvedValue({ exitCode: 0, stdout: answer(cases.map(([xml]) => xml)) });

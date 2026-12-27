@@ -99,8 +99,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   API 67.0 and later and which `sfdt quality --api67` already flags. The review also gets an
   API VERSION SECURITY section built from the `apiVersion` in the `-meta.xml` of each reviewed class
   and trigger, as committed on the branch, with the project's `sourceApiVersion` for a class or
-  trigger without that file: below 67.0 Apex runs in system mode by default, from 67.0 in user mode, and an unknown version
-  gets both rules. When the versions differ, the section names the files of each group (at most 50 per
+  trigger without that file: below 67.0 Apex runs in system mode by default, from 67.0 in user mode,
+  and an unknown version (also a file that is not plain XML with one version) gets both rules. When the versions differ, the section names the files of each group (at most 50 per
   group), and the model is told to assume system mode for a file it does not name.
 
 ## [0.30.0] - 2026-12-26

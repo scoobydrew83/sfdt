@@ -10,7 +10,7 @@ import { print, emitJson, emitJsonError } from './output.js';
 import { postPrComment } from './github-pr.js';
 import { resolveExitCode } from './exit-codes.js';
 import { parseDiffToMetadata } from './metadata-mapper.js';
-import { parseMetaApiVersion } from './api-readiness.js';
+import { readApexMetaVersion } from './apex-meta-version.js';
 import { FINDINGS_BLOCK_SECTION, countFindings, evaluateGate, readReview } from './review-reading.js';
 import {
   buildProjectContext,
@@ -216,8 +216,6 @@ function parseBlobBatch(stdout, count) {
   return blobs;
 }
 
-const committedApiVersion = (metaXml) => parseMetaApiVersion(metaXml.replace(/<!--[\s\S]*?-->/g, ''));
-
 export async function readApexVersions({ projectRoot, files, projectVersion, execaFn = defaultExeca }) {
   const apex = new Set();
   for (const f of files) {
@@ -234,7 +232,7 @@ export async function readApexVersions({ projectRoot, files, projectVersion, exe
   });
   const blobs = gitFailed(result) ? [] : parseBlobBatch(result.stdout, askable.length);
   const versions = new Map(
-    blobs.map((blob, i) => [askable[i], blob.found ? committedApiVersion(blob.text) : (projectVersion ?? null)]),
+    blobs.map((blob, i) => [askable[i], blob.found ? readApexMetaVersion(blob.text) : (projectVersion ?? null)]),
   );
   return [...apex].map((file) => ({ path: file, apiVersion: versions.get(file) ?? null }));
 }
