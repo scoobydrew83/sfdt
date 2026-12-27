@@ -135,8 +135,10 @@ function toProviderPrompt(prompt) {
 }
 
 // GUARD(test: test/lib/review-runner.test.js::U062: a diff that grows under redaction still fits): redaction can make a prompt longer than its source
-export function providerPromptBytes(prompt) {
-  return Buffer.byteLength(toProviderPrompt(prompt));
+export function providerPromptBytes(prompt, platform = process.platform) {
+  const sent = toProviderPrompt(prompt);
+  const escapes = platform === 'win32' ? (sent.match(/["\\]/g)?.length ?? 0) : 0;
+  return Buffer.byteLength(sent) + escapes;
 }
 
 // GUARD(test: test/lib/review-runner.test.js::U062: the default cap is below what a provider): Linux refuses a single argument over 128 KiB, and a Windows command line holds 32,767 characters

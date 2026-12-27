@@ -96,18 +96,34 @@ export function registerExplainCommand(program) {
         const structuredBlock = structured
           ? '## STRUCTURED DEPLOY RESULT\nThe deployment log below is the structured result of `sf project deploy ... --json`, reduced to its failures, test failures, coverage warnings and notifications.'
           : '';
-        const fullContext = buildContextBlock([contextBlock, structuredBlock]);
-        const compose = (log) => (fullContext ? fullContext + '\n\n' : '') + explainPrompt + log;
-        let logForAi = trimmed.content;
+        const compose = (context, log) => (context ? context + '\n\n' : '') + explainPrompt + log;
+        let prompt;
         if (structured) {
-          const fitted = fitStructuredForAi(structured, {
-            limitBytes: promptArgumentLimitBytes(config),
-            promptBytes: (log) => providerPromptBytes(compose(log)),
-          });
-          logForAi = fitted.text;
+          const limitBytes = promptArgumentLimitBytes(config);
+          const fitWith = (context) => {
+            const fitted = fitStructuredForAi(structured, {
+              limitBytes,
+              promptBytes: (log) => providerPromptBytes(compose(context, log)),
+            });
+            return fitted && { ...fitted, prompt: compose(context, fitted.text) };
+          };
+          let fitted = fitWith(buildContextBlock([contextBlock, structuredBlock]));
+          if (!fitted) {
+            fitted = fitWith(structuredBlock);
+            if (fitted) print.warning('The project context is too large for the AI provider and was left out of the AI analysis.');
+          }
+          if (!fitted) {
+            print.warning(
+              `The explain prompt does not fit in the ${Math.floor(limitBytes / 1024)} KB the AI provider takes as one command-line argument — heuristic analysis only.`,
+            );
+            return;
+          }
           if (fitted.cut) print.warning(describeCut(fitted.omitted));
+          prompt = fitted.prompt;
+        } else {
+          prompt = compose(contextBlock, trimmed.content);
         }
-        await runAiPrompt(compose(logForAi), {
+        await runAiPrompt(prompt, {
           config,
           allowedTools: ['Read', 'Grep', 'Glob'],
           cwd: projectRoot,

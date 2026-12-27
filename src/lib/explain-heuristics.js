@@ -188,11 +188,6 @@ export function fitStructuredForAi(result, { limitBytes, promptBytes }) {
       high = perList - 1;
     }
   }
-  if (!best) {
-    throw new Error(
-      `The deploy result does not fit in the ${Math.floor(limitBytes / 1024)} KB the AI provider takes as one command-line argument.`,
-    );
-  }
   return best;
 }
 

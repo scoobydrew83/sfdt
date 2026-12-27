@@ -10,6 +10,7 @@ vi.mock('fs-extra', () => ({
   default: {
     pathExists: vi.fn(),
     readFile: vi.fn(),
+    readJson: vi.fn(),
     stat: vi.fn(),
   },
 }));
@@ -45,6 +46,7 @@ import { glob } from 'glob';
 import { loadConfig } from '../../src/lib/config.js';
 import { isAiAvailable, aiUnavailableMessage, runAiPrompt, promptArgumentLimitBytes, providerPromptBytes } from '../../src/lib/ai.js';
 import { print } from '../../src/lib/output.js';
+import { TRUST_ENV_VAR } from '../../src/lib/config-trust.js';
 import { registerExplainCommand } from '../../src/commands/explain.js';
 
 function createProgram() {
@@ -277,6 +279,45 @@ describe('a structured result larger than the AI provider takes (U063)', () => {
     expect(prompt).toContain('"problem": "Start xxx');
     expect(prompt).toContain('… (cut)');
     expect(print.warning).toHaveBeenCalledWith(expect.stringContaining('long messages were cut'));
+  });
+
+  it('U063: a project context over the limit is left out, and the failures still reach the AI', async () => {
+    const testClasses = Array.from({ length: 7000 }, (_, i) => `SomeLongNamedTest${i}`);
+    const { prompt, bytes, limit } = await explain([failure(1)], { testConfig: { testClasses } });
+
+    expect(bytes).toBeLessThanOrEqual(limit);
+    expect(prompt).toContain('"Class1"');
+    expect(prompt).toContain('## STRUCTURED DEPLOY RESULT');
+    expect(prompt).not.toContain('SomeLongNamedTest1');
+    expect(prompt).not.toContain('omittedToFit');
+    expect(print.warning.mock.calls).toEqual([
+      ['The project context is too large for the AI provider and was left out of the AI analysis.'],
+    ]);
+    expect(process.exitCode).toBeUndefined();
+  });
+
+  it('U063: an explain prompt that is itself over the limit skips the AI, says so and does not fail', async () => {
+    fs.pathExists.mockResolvedValue(true);
+    loadConfig.mockResolvedValue({ ...defaultConfig, _configDir: '/project/.sfdt' });
+    const result = JSON.stringify({ status: 1, result: { status: 'Failed', details: { componentFailures: [failure(1)] } } });
+    fs.readFile.mockResolvedValue(result);
+    fs.readJson.mockResolvedValue({ explain: 'long prompt '.repeat(20000) });
+    vi.stubEnv(TRUST_ENV_VAR, '1');
+    isAiAvailable.mockResolvedValue(true);
+
+    await createProgram().parseAsync(['node', 'sfdt', 'explain', 'logs/deploy.json']);
+
+    expect(runAiPrompt).not.toHaveBeenCalled();
+    expect(print.step).toHaveBeenCalledWith(expect.stringContaining('ApexClass Class1'));
+    expect(print.warning).toHaveBeenCalledWith(expect.stringMatching(/^The explain prompt does not fit in the 127 KB .* heuristic analysis only\.$/));
+    expect(process.exitCode).toBeUndefined();
+    vi.unstubAllEnvs();
+  });
+
+  it('U063: on Windows every quote and backslash counts twice, as the command line escapes them', () => {
+    const plain = providerPromptBytes('abcd', 'linux');
+    expect(providerPromptBytes('abcd', 'win32')).toBe(plain);
+    expect(providerPromptBytes('a"\\"', 'win32')).toBe(plain + 3);
   });
 
   it('U063: a result that fits, or a provider without a limit, gets every failure', async () => {
