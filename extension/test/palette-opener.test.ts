@@ -1,7 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-// Capture what createPaletteOpener hands the overlay, and stub the overlay so the
-// real describe/network path (loadObjects) never runs in this unit test.
 const h = vi.hoisted(() => ({ captured: null as any }));
 vi.mock('../ui/command-palette.js', () => ({
   openCommandPalette: (opts: any) => {
@@ -65,7 +63,6 @@ describe('createPaletteOpener — custom shortcuts (P2-2 PR-3)', () => {
     const win = makeWin();
     await opener(win).open();
     const sc = h.captured.sourceInputs.customShortcuts[0];
-    // The overlay dispatches a url action through executors.navigate — drive it.
     h.captured.executors.navigate(sc.url, sc.openInNewTab);
     expect(win.open).toHaveBeenCalledWith('https://sfdt.dev/', '_blank', 'noopener');
     expect(win.location.assign).not.toHaveBeenCalled();

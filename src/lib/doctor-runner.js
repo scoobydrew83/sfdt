@@ -7,11 +7,10 @@ import { isAiAvailable, aiUnavailableMessage } from './ai.js';
 import { checkOrgInfo } from './monitor-runner.js';
 import { maxStatus } from './check-status.js';
 
-const NODE_FLOOR = [22, 15, 0]; // package.json engines: >=22.15.0
+// GUARD(test: test/lib/doctor-runner.test.js::X1-node: ok at 22.19.0, the floor a dependency of the Salesforce deploy library): must match engines in package.json
+const NODE_FLOOR = [22, 19, 0];
 
-// Salesforce CLI's own Node.js floor, per release line (CLI 2.162.7: Node 22.20+, or 24.5+ on the
-// 24 line; later lines are accepted). Checked against the npm package's `engines` on 2026-12-17.
-// sfdt's own floor stays NODE_FLOOR above (DEC-05: raised to 22.20 in the next major release).
+// GUARD(test: test/lib/doctor-runner.test.js::N10-a: warns on 22.19, at the sfdt floor but below the 22.20 floor of): the sf floor is higher than the sfdt floor and changes per line
 const SF_NODE_FLOORS = { 22: [22, 20, 0], 24: [24, 5, 0] };
 const SF_NODE_FLOOR_TEXT = '22.20 (22 line) or 24.5 (24 line)';
 const SF_FIX = 'update it with `sf update` (installer) or `npm install --global @salesforce/cli`';
@@ -24,8 +23,7 @@ function coreResult(name, status, detail) {
 function satisfiesFloor(versionString, floor) {
   const parts = String(versionString).replace(/^v/, '').split('.').map((n) => parseInt(n, 10));
   for (let i = 0; i < floor.length; i++) {
-    // A missing or unparseable segment counts as 0 (conservatively "below") so a
-    // malformed version like "22.x.0" can never silently fall through as satisfied.
+    // GUARD(test: test/lib/doctor-runner.test.js::when a version segment is unparseable): a malformed version must never count as satisfied
     const got = Number.isInteger(parts[i]) ? parts[i] : 0;
     if (got > floor[i]) return true;
     if (got < floor[i]) return false;
@@ -66,16 +64,11 @@ function listSf(args, timeoutMs) {
   return { subprocess, result };
 }
 
-// Let go of a listing the probe no longer waits for, so it cannot hold sfdt's process open: kill
-// the direct child, close our ends of its pipes (a grandchild that outlives the kill, as under a
-// wrapper script, would otherwise keep them open for as long as it runs), and stop it counting as
-// a reason for Node to stay alive. The grandchild itself is not hunted down: it is a read-only
-// listing and ends on its own, at the latest when it writes to the closed pipe.
+// GUARD(test: test/lib/doctor-runner.test.js::U183: a listing that never settles is killed, its pipes are closed and it is): open pipes of an abandoned child keep sfdt running
 function abandonListing(subprocess) {
   try {
     subprocess?.kill?.('SIGKILL');
   } catch {
-    // already gone
   }
   for (const stream of [subprocess?.stdin, subprocess?.stdout, subprocess?.stderr]) stream?.destroy?.();
   subprocess?.unref?.();
@@ -110,7 +103,7 @@ export async function checkSfCapabilities(timeoutMs = 5000) {
     const settled = await Promise.race([Promise.all(listings.map((l) => l.result)), timeout]);
     if (settled === PROBE_TIMED_OUT) {
       timedOut = true;
-      // The late result, if any, is ignored; the listings are let go so they cannot linger.
+      // GUARD(test: test/lib/doctor-runner.test.js::U183: a listing that never settles is killed, its pipes are closed and it is): abandoned listings must not keep sfdt running
       for (const { subprocess } of listings) abandonListing(subprocess);
     } else {
       const [c, p] = settled;
@@ -119,7 +112,6 @@ export async function checkSfCapabilities(timeoutMs = 5000) {
       timedOut = c.timedOut || p.timedOut;
     }
   } catch {
-    // fall through: handled as an unreadable listing below
   } finally {
     clearTimeout(timer);
   }
@@ -166,7 +158,7 @@ export async function checkSfNodeFloor(nodeVersion = process.versions.node) {
     return coreResult(name, 'ok', `v${String(nodeVersion).replace(/^v/, '')} meets the Salesforce CLI floor (${SF_NODE_FLOOR_TEXT}).`);
   }
   const shown = `v${String(nodeVersion).replace(/^v/, '')}`;
-  // Between the supported lines (for example 23.x) is outside the range, not below it.
+  // GUARD(test: test/lib/doctor-runner.test.js::N10-a: a version outside the supported range but not below it is not called): 23.x is outside the range, not below it
   const below = !(major > 22 && major < 24);
   const lead = below
     ? `${shown} is below the Salesforce CLI's own floor, ${SF_NODE_FLOOR_TEXT}.`
@@ -205,7 +197,7 @@ export async function checkConfig(config, loadError) {
   } catch {
     return coreResult('config', 'warn', 'No .sfdt/ project found here — run `sfdt init` in your project root.');
   }
-  const configPath = path.join(configDir, 'config.json'); // CONFIG_FILES.config in config.js
+  const configPath = path.join(configDir, 'config.json');
   if (!(await fs.pathExists(configPath))) {
     return coreResult('config', 'warn', `Not initialized (${configPath} absent) — run \`sfdt init\`.`);
   }
@@ -244,11 +236,7 @@ export async function checkOrg(orgAlias, timeoutMs = 5000) {
   });
   let info;
   try {
-    // checkOrgInfo makes two SEQUENTIAL sf calls (query + detectOrgRelease), each bounded by the
-    // timeout we pass. Give each half the budget so their total wall-clock stays ≤ timeoutMs and
-    // execa kills the loser's child before the outer race resolves — otherwise doctor prints its
-    // result and then lingers (up to timeoutMs) on an orphaned subprocess, since bin/sfdt.js never
-    // calls process.exit(). ponytail: split-budget, not an AbortController thread through org-query.
+    // GUARD(test: test/lib/doctor-runner.test.js::gives checkOrgInfo half the budget so its two sequential sf calls total <=): two sequential calls with the full budget linger after doctor prints
     const perCallTimeoutMs = Math.max(1, Math.floor(timeoutMs / 2));
     info = await Promise.race([checkOrgInfo(orgAlias, { timeoutMs: perCallTimeoutMs }), timeout]);
   } catch (err) {
@@ -262,7 +250,7 @@ export async function checkOrg(orgAlias, timeoutMs = 5000) {
   if (info?.status === 'ok') {
     return coreResult('org', 'ok', `Reachable — ${info.summary}`);
   }
-  // Any non-ok (warn/error/fail) is reported as warn: this check never fails the run.
+  // GUARD(test: test/lib/doctor-runner.test.js::downgrades a checkOrgInfo error to warn): the org check must never fail the run
   return coreResult('org', 'warn', `Org "${orgAlias}": ${info?.summary ?? 'not reachable'}`);
 }
 

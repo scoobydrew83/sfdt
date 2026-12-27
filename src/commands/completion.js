@@ -32,8 +32,6 @@ Examples:
         return;
       }
 
-      // Generated from the live command tree (root program), the same tree
-      // generated/commands.json is written from — never a hand-kept list.
       let root = command;
       while (root.parent) root = root.parent;
       process.stdout.write(completionScript(target, root));

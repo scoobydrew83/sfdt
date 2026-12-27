@@ -1,6 +1,3 @@
-// Test helper: the API version a project with no sourceApiVersion should get,
-// computed straight from the registry JSON and the flow-core GA cadence, so the
-// tests do not take the expected value from the module under test.
 import fs from 'fs';
 import { fileURLToPath } from 'url';
 import { expectedGaApiVersion } from '@sfdt/flow-core';

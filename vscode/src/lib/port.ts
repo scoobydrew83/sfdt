@@ -33,7 +33,6 @@ export function parseNetstatPid(stdout: string, port: number): number | null {
     const line = raw.trim();
     if (!/^TCP\b/i.test(line) || !/\bLISTENING\b/i.test(line)) continue;
     const cols = line.split(/\s+/);
-    // cols: TCP  <local>  <foreign>  LISTENING  <pid>
     const local = cols[1] ?? '';
     if (!local.endsWith(`:${port}`)) continue;
     const pid = Number.parseInt(cols[cols.length - 1] ?? '', 10);

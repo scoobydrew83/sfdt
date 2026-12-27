@@ -52,7 +52,6 @@ export function overallHealth(audit: Snapshot | null, monitor: Snapshot | null):
 export function buildStatusTree(input: StatusInput): TreeNode[] {
   const nodes: TreeNode[] = [];
 
-  // ── Org ──
   const orgChildren: TreeNode[] = [];
   if (input.instanceUrl) orgChildren.push({ id: 'status.org.url', label: input.instanceUrl });
   orgChildren.push({
@@ -69,14 +68,12 @@ export function buildStatusTree(input: StatusInput): TreeNode[] {
     children: orgChildren,
   });
 
-  // ── Git ──
   nodes.push({
     id: 'status.git',
     label: 'Branch',
     description: input.gitBranch ?? 'no git repo',
   });
 
-  // ── Health rollup ──
   const ran = input.audit !== null || input.monitor !== null;
   const health = overallHealth(input.audit, input.monitor);
   const issues = ['warn', 'fail', 'error'].reduce((sum, k) => {
@@ -91,12 +88,10 @@ export function buildStatusTree(input: StatusInput): TreeNode[] {
     command: ['audit', 'all'],
   });
 
-  // ── Test runs ──
   if (input.testRuns !== undefined) {
     nodes.push(testRunsSection(input.testRuns, input.testResultsDir));
   }
 
-  // ── Versions ──
   const versionChildren: TreeNode[] = [];
   const outdated = isOutdated(input.sfdtVersion, input.latestSfdtVersion);
   if (input.sfdtVersion) {

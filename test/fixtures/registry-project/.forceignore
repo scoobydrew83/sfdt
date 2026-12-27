@@ -1,0 +1,3 @@
+# Not metadata: never deployed, never in a manifest.
+**/__tests__/**
+**/jsconfig.json

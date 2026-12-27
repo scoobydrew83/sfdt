@@ -37,7 +37,6 @@ describe('VS Code extension release workflow', () => {
     expect(check).toBeLessThan(marketplace);
     expect(marketplace).toBeLessThan(openVsx);
     expect(openVsx).toBeLessThan(tag);
-    // The token reaches ovsx through its OVSX_PAT environment variable, not the command line.
     expect(runOf(steps[openVsx])).not.toMatch(/-p\s|--pat/);
     expect(steps[openVsx].env.OVSX_PAT).toBe('${{ secrets.OVSX_PAT }}');
   });

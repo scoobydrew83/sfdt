@@ -21,8 +21,6 @@ import {
   renderEmail,
 } from '../../src/lib/notifier-formatters.js';
 
-// Representative audit snapshot — same shape as logs/audit-latest.json
-// ({ org, checks[], summary }) used by the notifier tests.
 const SNAPSHOT = {
   org: 'dev-org',
   checks: [
@@ -69,7 +67,7 @@ describe('buildSnapshotMessage', () => {
     ]);
     expect(msg.text).toContain('*Unused flow versions* — 3 obsolete versions');
     expect(msg.text).toContain('*Suspicious setup actions* — 1 profile change');
-    expect(msg.text).not.toContain('Legacy API usage'); // ok checks excluded
+    expect(msg.text).not.toContain('Legacy API usage');
   });
 
   it('derives severity when the caller did not precompute it', () => {
@@ -184,7 +182,7 @@ describe('renderLoki', () => {
     expect(stream).toEqual({ source: 'sfdt', kind: 'audit-snapshot', severity: 'fail', org: 'dev-org' });
     expect(values).toHaveLength(1);
     const [ts, line] = values[0];
-    expect(ts).toMatch(/^\d+000000$/); // ms epoch padded to nanoseconds
+    expect(ts).toMatch(/^\d+000000$/);
     const parsed = JSON.parse(line);
     expect(parsed).toEqual({ title: msg.title, severity: 'fail', text: msg.text, fields: msg.fields });
   });

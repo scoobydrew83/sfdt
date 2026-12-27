@@ -1,15 +1,16 @@
+import path from 'path';
 import inquirer from 'inquirer';
 import { execa } from 'execa';
 import { loadConfig } from '../lib/config.js';
 import { runScript } from '../lib/script-runner.js';
 import { isAiAvailable, runAiPrompt, providerSupportsAgenticTools } from '../lib/ai.js';
-import { gatherLatestTestResults, frameProvidedContext } from '../lib/ai-context.js';
+import { gatherLatestTestResults, frameProvidedContext, resolveLogDir } from '../lib/ai-context.js';
 import { getPrompt } from '../lib/prompts.js';
-import { print } from '../lib/output.js';
+import { print, emitJson, emitJsonError, withConsoleOnStderr } from '../lib/output.js';
 import { ExitCode, resolveExitCode } from '../lib/exit-codes.js';
-import { buildLogicTestArgs, detectZeroTests } from '../lib/logic-test.js';
-import { DEPRECATION_NOTICES } from '../lib/deprecations.js';
+import { buildLogicTestArgs, detectZeroTests, readLogicTestsRan } from '../lib/logic-test.js';
 import { detectLwcTests, buildLwcTestArgs } from '../lib/lwc-test.js';
+import { apexTestEnv, runApexTestsJson } from '../lib/apex-test-run.js';
 
 /**
  * On a test failure, offer AI failure analysis (when `features.ai` is on and a
@@ -23,7 +24,7 @@ import { detectLwcTests, buildLwcTestArgs } from '../lib/lwc-test.js';
  */
 async function offerAiFailureAnalysis(config, projectRoot, { providedContext = null } = {}) {
   if (!config.features?.ai || !(await isAiAvailable(config))) return;
-  // A prompt with no one to answer it hangs CI or answers itself; skip the offer.
+  // GUARD(test: test/commands/test.test.js::U079: a run with no terminal skips the prompt and the analysis): unanswerable prompt hangs CI
   if (process.env.SFDT_NON_INTERACTIVE === 'true' || !process.stdin.isTTY) {
     print.info('Non-interactive run: AI failure analysis skipped. Run `sfdt test` in a terminal to be offered it.');
     return;
@@ -49,14 +50,13 @@ async function offerAiFailureAnalysis(config, projectRoot, { providedContext = n
 
   const analysis = await runAiPrompt(prompt, {
     config,
-    // The agent may rerun or fetch a run (sf has no `sf apex test` command).
+    // GUARD(test: test/commands/test.test.js::U079: grants the agent sf apex run test and sf apex get test, commands the): tool grant must match real sf commands
     allowedTools: ['Read', 'Grep', 'Bash(sf apex run test:*)', 'Bash(sf apex get test:*)'],
     cwd: projectRoot,
     aiEnabled: true,
     interactive: !httpMode,
   });
 
-  // CLI providers stream interactively; the http provider returns on stdout.
   if (httpMode) {
     if (analysis?.exitCode !== 0) {
       print.error(analysis?.stderr?.trim() || 'AI analysis failed.');
@@ -73,20 +73,20 @@ async function offerAiFailureAnalysis(config, projectRoot, { providedContext = n
  */
 async function runLogicTests(config, options) {
   const org = options.org || config.defaultOrg;
-  const args = buildLogicTestArgs(options, org); // throws on missing org / bad flags
+  const outputDir = path.join(resolveLogDir(config), 'logic-results', new Date().toISOString().replace(/[:.]/g, '-'));
+  const args = buildLogicTestArgs({ ...options, outputDir }, org);
   print.header(`Unified logic tests (Apex + Flow) → ${org}${options.dryRun ? ' [dry-run]' : ''}`);
   if (options.dryRun) {
     print.info(`Would run: sf ${args.join(' ')}`);
     return;
   }
 
-  // Stream live AND capture (execa 9 multi-destination stdio): the capture
-  // feeds the zero-test guard and, on failure, the AI analysis (logic results
-  // aren't written to the standard result dir).
+  // GUARD(test: test/commands/test.test.js::captures output and offers AI analysis on failure): capture feeds the zero-test guard and AI analysis
   const capture = { stdout: ['inherit', 'pipe'], stderr: ['inherit', 'pipe'], all: true };
   try {
     const res = await execa('sf', args, capture);
-    if (!options.allowZeroTests && detectZeroTests(res.all)) {
+    const testsRan = options.allowZeroTests ? null : await readLogicTestsRan(outputDir);
+    if (!options.allowZeroTests && (testsRan === null ? detectZeroTests(res.all) : testsRan === 0)) {
       print.error(
         `Zero tests were run on ${org}` +
           (options.tests ? ` (tests: ${options.tests})` : '') +
@@ -139,20 +139,27 @@ export function registerTestCommand(program) {
   program
     .command('test')
     .description('Run Apex tests with the enhanced test runner (or --logic for unified Apex + Flow tests)')
-    .option('--legacy', 'Deprecated: use run-tests.sh instead of enhanced-test-runner.sh (use `sfdt test`)')
-    .option('--analyze', 'Deprecated: run test-analyzer after tests complete (use `sfdt quality` and `sfdt coverage`)')
     .option('--dry-run', 'Show what would be executed without running')
     .option('--class-names <list>', 'Run only these Apex test classes (comma-separated); overrides the configured test classes for this run')
     .option('--logic', 'Run Apex + Flow tests together via `sf logic run test` (Spring \'26 beta; needs "View All Data")')
     .option('--lwc', 'Run the project\'s LWC (Jest) unit tests locally (npm run test:unit or sfdx-lwc-jest)')
-    .option('--org <alias>', 'Target org for --logic (default: config.defaultOrg)')
+    .option('--org <alias>', 'Org to run the Apex or --logic tests in (default: config.defaultOrg)')
     .option('--test-level <level>', 'For --logic: RunLocalTests | RunAllTestsInOrg | RunSpecifiedTests')
     .option('--tests <list>', 'For --logic: comma-separated test names (Apex classes and FlowTesting.<name>)')
     .option('--category <cat>', 'For --logic: restrict to Apex or Flow')
     .option('--code-coverage', 'For --logic: retrieve code coverage results')
     .option('--wait <minutes>', 'For --logic: streaming wait timeout in whole minutes, >= 1 (default: 30)')
     .option('--allow-zero-tests', 'For --logic: exit 0 even when Salesforce runs zero tests (default: zero tests fail the run)')
+    .option('--json', 'Emit pass/fail counts, failures and coverage of the Apex runner as one JSON envelope on stdout')
     .action(async (options) => {
+      if (options.json) {
+        try {
+          emitJson(await withConsoleOnStderr(async () => runApexTestsJson(await loadConfig(), options)));
+        } catch (err) {
+          emitJsonError(err, { data: err.data });
+        }
+        return;
+      }
       try {
         const config = await loadConfig();
         const projectRoot = config._projectRoot;
@@ -167,32 +174,16 @@ export function registerTestCommand(program) {
           return;
         }
 
-        if (options.legacy) print.warning(DEPRECATION_NOTICES.testLegacy);
-        if (options.analyze) print.warning(DEPRECATION_NOTICES.testAnalyze);
-
-        const scriptPath = options.legacy ? 'core/run-tests.sh' : 'core/enhanced-test-runner.sh';
-
-        // `--class-names` runs a specific subset (e.g. from the VS Code "Run this
-        // test class" CodeLens). It overrides the config-derived SFDT_TEST_CLASSES
-        // for this run only; the runner already batches whatever list it's given.
-        // It also forces RunSpecifiedTests: a configured RunLocalTests or
-        // RunAllTestsInOrg sends the runner down its whole-org shortcut, which
-        // ignores the class list.
-        const classNames =
-          typeof options.classNames === 'string'
-            ? options.classNames.split(',').map((s) => s.trim()).filter(Boolean).join(',')
-            : '';
-        const scriptEnv = classNames
-          ? { SFDT_TEST_CLASSES: classNames, SFDT_TEST_LEVEL: 'RunSpecifiedTests' }
-          : {};
+        const scriptEnv = apexTestEnv(options);
+        const classNames = scriptEnv.SFDT_TEST_CLASSES;
 
         print.header(
-          `Running Tests${options.legacy ? ' (legacy)' : ''}${classNames ? ` [${classNames}]` : ''}${options.dryRun ? ' [dry-run]' : ''}`,
+          `Running Tests${classNames ? ` [${classNames}]` : ''}${options.dryRun ? ' [dry-run]' : ''}`,
         );
 
         let testFailed = false;
         try {
-          await runScript(scriptPath, config, {
+          await runScript('core/enhanced-test-runner.sh', config, {
             cwd: projectRoot,
             dryRun: options.dryRun,
             env: scriptEnv,
@@ -203,20 +194,6 @@ export function registerTestCommand(program) {
           print.error(`Tests failed: ${testErr.message}`);
         }
 
-        // Run test-analyzer if requested
-        if (options.analyze) {
-          print.info('Running test analyzer...');
-          try {
-            await runScript('quality/test-analyzer.sh', config, {
-              cwd: projectRoot,
-              dryRun: options.dryRun,
-            });
-          } catch (analyzeErr) {
-            print.warning(`Test analyzer encountered issues: ${analyzeErr.message}`);
-          }
-        }
-
-        // Offer AI analysis on failure (skip in dry-run)
         if (testFailed && !options.dryRun) {
           await offerAiFailureAnalysis(config, projectRoot);
           process.exitCode = ExitCode.ERROR;

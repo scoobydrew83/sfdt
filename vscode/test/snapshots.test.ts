@@ -47,7 +47,6 @@ describe('buildHealthTree', () => {
     expect(diag.status).toBe('warn');
     expect(diag.children?.[0].label).toBe('MFA coverage');
     expect(diag.children?.[0].command).toEqual(['audit', 'mfa']);
-    // monitoring not run yet → placeholder
     expect(mon.description).toMatch(/not run/);
     expect(mon.command).toEqual(['monitor', 'all']);
   });

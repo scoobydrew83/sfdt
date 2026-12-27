@@ -119,3 +119,14 @@ describe('review command', () => {
     expect(process.exitCode).toBe(1);
   });
 });
+
+describe('review guards', () => {
+  it('reads the changed file names with -z', async () => {
+    isAiAvailable.mockResolvedValue(true);
+    execa.mockResolvedValue({ stdout: '+ added line', stderr: '' });
+    runAiPrompt.mockResolvedValue({ stdout: 'review', exitCode: 0 });
+    await createProgram().parseAsync(['node', 'sfdt', 'review']);
+    const nameStatus = execa.mock.calls.map(([, args]) => args).find((args) => args.includes('--name-status'));
+    expect(nameStatus).toContain('-z');
+  });
+});

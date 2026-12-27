@@ -1,20 +1,4 @@
-// Single source of truth for the Salesforce API version every surface uses.
-//
-// SF_API_VERSION is the baseline: the API version of the release BEFORE the
-// currently-GA one, from the same release cadence the CLI and flow-core use
-// (`expectedGaApiVersion` in @sfdt/flow-core), so it cannot lag a release the
-// way a pinned literal did. It is one behind GA because the calendar GA moves
-// on the 1st of February, June and October while Salesforce upgrades
-// production instances over several release weekends, some of them after that
-// date. On any date every production org serves the release before GA, and a
-// call made before the org has answered must never ask for a version the org
-// does not serve yet.
-// Once per session the client reads the org's own highest version from
-// `/services/data` (resolveSessionApiVersion in salesforce-api.ts) and records
-// it here; from then on currentApiVersion() returns the org's version.
-//
-// Build REST paths with currentApiVersion() (or `api.apiVersion`) at call time,
-// never with a hard-coded `vNN.0`.
+// GUARD(test: extension/test/api-version.test.ts::U135: the baseline): on some production orgs the newest version does not exist yet
 import { expectedGaApiVersion } from '@sfdt/flow-core';
 
 /** The baseline REST version segment before the org has answered: the release before GA, e.g. "v67.0" while 68.0 is GA. */
@@ -55,7 +39,7 @@ export function setSessionApiVersion(version: number | null): void {
     try {
       listener();
     } catch {
-      // A label that fails to update must not break the version change.
+      // GUARD(test: extension/test/lib-guards.test.ts::tells every listener about a new API version when one of them throws): one label must not stop the version change
     }
   }
 }

@@ -108,8 +108,6 @@ describe('notify command', () => {
   });
 
   it('routes harness-escalation to a generic webhook channel with the event as the kind', async () => {
-    // The harness-improver's escalation path (.github/workflows/harness-improver.yml):
-    // a generic webhook with no `events` filter, so n8n routes on `kind`.
     loadConfig.mockResolvedValue({
       _projectRoot: '/project',
       projectName: 'sfdt harness',

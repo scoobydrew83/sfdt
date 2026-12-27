@@ -12,15 +12,6 @@ import {
   DEFAULT_LIST_TIMEOUT_MS,
 } from '../../src/lib/overwrite-guard.js';
 
-/*
- * Real subprocesses, no execa mock: a stub `sf` on PATH whose
- * `org list metadata` never answers. The guard must give up after its
- * timeout, report the member as unverified, and never hang the deploy.
- *
- * Two stubs: one that blocks in its own process, and one that leaves a child
- * process holding stdout open (a wrapper script that does not `exec`), which
- * a plain subprocess timeout does not end.
- */
 
 const HANGS = {
   self: '#!/bin/sh\necho "$@" >> "$STUB_LOG"\necho $$ >> "$STUB_PIDS"\nexec node -e "setInterval(() => {}, 1000)"\n',

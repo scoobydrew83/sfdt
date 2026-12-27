@@ -1,10 +1,4 @@
 #!/usr/bin/env node
-// Writes the private progress page: one self-contained index.html with the
-// progress data embedded. It reads progress.json (from progress-data.mjs) and
-// changes nothing anywhere else. No dependencies.
-//
-// The page names the repository, so it must be written outside any git
-// repository and is meant for the private page only.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -33,8 +27,7 @@ function parseArgs(argv) {
   return out;
 }
 
-// Refuse an --out inside a git repository: walk up to the nearest existing
-// directory and ask git whether it is inside a work tree.
+// GUARD(test: test/audit-tracking-scripts.test.js::writes no file that names the repository into the repository): a page that names the repository could be committed
 function outsideRepo(dir) {
   const target = path.resolve(dir);
   let probe = target;
@@ -46,7 +39,6 @@ function outsideRepo(dir) {
 }
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-// Titles may carry `code`; escape first, then mark it up.
 const title = (t) => esc(t).replace(/`([^`]+)`/g, '<code>$1</code>');
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const longDate = (iso) => { const [y, m, d] = iso.split('-').map(Number); return `${d} ${MONTHS[m - 1]} ${y}`; };
@@ -77,7 +69,6 @@ function render(d) {
 
   const figHtml = figures.map((f) => `<div class="fig" id="${f.id}"><p class="num">${esc(f.big)}${f.of != null ? `<span class="of"> of ${esc(f.of)}</span>` : ''}</p><p class="lab">${f.href ? `<a href="${esc(f.href)}">${esc(f.label)}</a>` : esc(f.label)}${f.note ? ` <span class="muted">· ${esc(f.note)}</span>` : ''}</p>${f.bar != null ? `<div class="meter" role="img" aria-label="${f.bar}%"><i style="width:${f.bar}%"></i></div>` : ''}</div>`).join('');
 
-  // The scale: one cell per work item, in wave order, filled when merged.
   const scale = (d.waves || []).map((w) => {
     const mine = items.filter((i) => i.wave === w.id);
     return `<div class="seg" style="flex:${mine.length}"><div class="cells">${mine.map((i) => `<span class="cell ${i.status === 'done' ? 'on' : i.status === 'partly-merged' ? 'half' : i.status === 'not-planned' ? 'off' : ''}" title="${esc(i.id)}"></span>`).join('')}</div><p>${esc(w.title)} <span class="muted">${w.merged}/${w.total}</span></p></div>`;

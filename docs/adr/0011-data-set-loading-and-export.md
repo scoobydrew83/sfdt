@@ -1,0 +1,39 @@
+# 0011. How data sets are loaded, and why export is not gated
+
+## Status
+
+Accepted. Recorded on 2026-12-24 from comments in the code.
+
+## Context
+
+`sfdt data` works on data sets: folders below `data.dir`. `sf data import tree` tops out in the low thousands of records and
+cannot upsert. `sf data import bulk` has no mapping flag and matches CSV headers to field API names verbatim.
+
+## Decision
+
+**Bulk loads.** A data set that needs more records or an upsert has a `bulk.json`:
+
+```json
+{ "operations": [
+  { "sobject": "Account", "file": "accounts.csv", "operation": "insert" },
+  { "sobject": "Contact", "file": "contacts.csv", "operation": "upsert", "externalId": "External_Id__c",
+    "fieldMap": { "Company Name": "Name", "email": "Email" } }
+] }
+```
+
+`fieldMap` rewrites only the header row, into a copy below `.mapped/`, and that copy is loaded. Users do not edit exported CSVs.
+
+**Export.** The MCP tool `sfdt_data_export` needs no `confirmExecution`: it runs SOQL and writes files below the data folder, and
+changes nothing in the org. The set name is validated where it enters and again in `dataSetDir()`. A committed `data.dir` that leads
+outside the project is refused by `config-trust.js`.
+
+## Consequences
+
+- Deleting stays with `sfdt data delete`, which has its own confirmation; `bulk.json` does not accept it.
+- If export ever writes outside the data folder or to the org, it must be gated.
+
+## Governs
+
+- `src/lib/data-runner.js`
+- `src/lib/command-policy.js`
+- `src/lib/config-trust.js`

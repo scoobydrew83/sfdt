@@ -90,10 +90,7 @@ export function normalizeProfile(
   if (!profile) throw new TrailheadProfileNotFoundError(handle);
 
   const typename = normalizeString(profile.__typename) ?? 'Unknown';
-  // Private stays private; anything else is *unrecognised*, not private. The
-  // union is Trailhead's, not ours, so a new member is expected eventually and
-  // asserting "this user hid their profile" for a deleted account is a wrong
-  // answer dressed as a safe one. Both still refuse to read. (sfdt-private#21)
+  // GUARD(test: packages/trailhead-client/test/client.test.ts::as unavailable, naming the typename): a deleted account must not read as a private one
   if (typename === 'PrivateProfile') throw new TrailheadProfilePrivateError(handle);
   if (typename !== 'PublicProfile') throw new TrailheadProfileUnavailableError(handle, typename);
 
@@ -133,10 +130,7 @@ export function normalizeEarnedAwards(
   if (!profile) throw new TrailheadProfileNotFoundError(handle);
 
   const typename = normalizeString(profile.__typename) ?? 'Unknown';
-  // Private stays private; anything else is *unrecognised*, not private. The
-  // union is Trailhead's, not ours, so a new member is expected eventually and
-  // asserting "this user hid their profile" for a deleted account is a wrong
-  // answer dressed as a safe one. Both still refuse to read. (sfdt-private#21)
+  // GUARD(test: packages/trailhead-client/test/client.test.ts::the awards of an unrecognised profile type are unavailable, not private): a deleted account must not read as a private one
   if (typename === 'PrivateProfile') throw new TrailheadProfilePrivateError(handle);
   if (typename !== 'PublicProfile') throw new TrailheadProfileUnavailableError(handle, typename);
 

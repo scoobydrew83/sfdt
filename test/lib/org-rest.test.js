@@ -20,6 +20,12 @@ describe('orgRest', () => {
     expect(args.indexOf('--header')).toBe(args.indexOf('Sforce-Auto-Assign:FALSE') - 1);
   });
 
+  it('turns color off, which sf uses here even without a terminal', async () => {
+    execa.mockResolvedValueOnce({ stdout: '{}' });
+    await orgRest('dev', '/services/data');
+    expect(execa.mock.calls[0][2].env).toMatchObject({ NO_COLOR: '1', FORCE_COLOR: '0' });
+  });
+
   it('sends no --header when none are given', async () => {
     execa.mockResolvedValueOnce({ stdout: '{}' });
     await orgRest('dev', '/services/data');

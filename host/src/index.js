@@ -11,7 +11,8 @@
  *
  * Why this exists: the extension's primary transport is HTTP to the running
  * `sfdt ui` server on http://127.0.0.1:7654. When that server is not running,
- * this host is the fallback: the extension launches it via
+ * this host is the fallback for a custom build with the `nativeMessaging`
+ * permission (the published extension does not have it): it launches the host via
  * `chrome.runtime.connectNative('com.sfdt.host')`, sends a framed SfdtRequest,
  * and waits for the framed SfdtResponse.
  *
@@ -30,12 +31,9 @@ import { readHostConfig } from './host-config.js';
 
 const require = createRequire(import.meta.url);
 
-// Mirrors the HTTP bridge's cap on `quality.flowXml` payloads (routes.js).
+// GUARD(test: host/src/index.test.js::quality refuses a flow over the size limit of the HTTP bridge): same limit as the HTTP bridge
 const MAX_FLOW_XML_BYTES = 5 * 1024 * 1024;
 
-// flow-core's bridge-contract module ships compiled to dist/. Load it
-// lazily; if the build is missing we still respond to messages with a
-// useful error rather than crashing the host.
 let _contract = null;
 async function loadContract() {
   if (_contract) return _contract;
@@ -50,13 +48,6 @@ async function loadContract() {
   return _contract;
 }
 
-// The host ships inside the published @sfdt/cli package (host/src/ sits next
-// to the CLI's src/ — see the root package.json "files" list), so the CLI's
-// own libraries are importable by relative path. Loading them this way keeps
-// the single-writer rule: manifest XML comes from the CLI's renderPackageXml
-// and org discovery from the CLI's org-inventory helpers — never a private
-// reimplementation. Lazy, like loadContract, so the host still boots (and
-// answers with a useful error) if the CLI tree is somehow absent.
 async function loadCliLib(relFile) {
   try {
     return await import(new URL(`../../src/lib/${relFile}`, import.meta.url).href);
@@ -76,22 +67,15 @@ const HOST_VERSION = (() => {
   }
 })();
 
-// ─── Framing ────────────────────────────────────────────────────────────────
-
-const MAX_RESPONSE_BYTES = 1024 * 1024; // Chrome's host→extension limit
-// Chrome's documented extension→host limit is 64 MB, but the host only ever
-// needs to receive SfdtRequest envelopes (a few KB at most for routine calls,
-// up to a couple hundred KB for the largest realistic flow-quality payload).
-// Cap at 4 MB so a 0xFFFFFFFF length header — which would otherwise allocate
-// 4 GB before any validation runs — fails fast.
+const MAX_RESPONSE_BYTES = 1024 * 1024;
+// GUARD(test: test/host-stdio.test.js::refuses a length no request has, before it reserves the memory): the length header alone could reserve 4 GB
 const MAX_REQUEST_BYTES = 4 * 1024 * 1024;
 
 function writeFrame(payload) {
   const json = JSON.stringify(payload);
   const body = Buffer.from(json, 'utf8');
   if (body.length > MAX_RESPONSE_BYTES) {
-    // Truncate to something Chrome will accept; preserve the requestId so
-    // the extension can correlate.
+    // GUARD(test: test/host-stdio.test.js::answers with an error that names the request when the result is too large for): the extension matches the answer by requestId
     const trimmed = {
       ok: false,
       requestId: payload?.requestId ?? 'unknown',
@@ -108,21 +92,12 @@ function writeFrame(payload) {
 
 function setupStdinReader(onMessage) {
   let buffer = Buffer.alloc(0);
-  // Concurrency guard: process.stdin can emit `data` for a new chunk while a
-  // previous drain() is still awaiting onMessage(). Without this lock, two
-  // drain() invocations could observe the same buffer state and either
-  // advance past the same frame twice or interleave their `buffer =
-  // buffer.subarray(...)` writes, corrupting the framing. Chrome's native
-  // messaging protocol is half-duplex in practice so this rarely triggers,
-  // but the implementation is racy without it.
+  // GUARD(test: test/host-stdio.test.js::answers requests one at a time, in the order they came): input arrives while a request is still being answered
   let draining = false;
   let pending = false;
 
   const drain = async () => {
     if (draining) {
-      // Mark that more data arrived. The active drain() will re-check
-      // `pending` after each frame and keep going until the buffer is
-      // either drained or short of a complete frame.
       pending = true;
       return;
     }
@@ -133,9 +108,6 @@ function setupStdinReader(onMessage) {
         while (buffer.length >= 4) {
           const length = buffer.readUInt32LE(0);
           if (length > MAX_REQUEST_BYTES) {
-            // Reject the frame; Chrome closes the channel after an oversized
-            // message, so exiting prevents a multi-GB allocation on the
-            // next loop iteration.
             writeFrame({
               ok: false,
               requestId: 'oversized',
@@ -169,12 +141,7 @@ function setupStdinReader(onMessage) {
   };
 
   process.stdin.on('data', (chunk) => {
-    // Guard the ACCUMULATING buffer, not just the per-frame length. A peer
-    // streaming a 4 MB - 1 byte partial frame with a valid length header
-    // would otherwise hold that memory indefinitely. MAX_REQUEST_BYTES + a
-    // small headroom for the 4-byte length prefix and any chunk-boundary
-    // overshoot keeps the buffer bounded while still accepting legitimate
-    // back-to-back frames.
+    // GUARD(test: test/host-stdio.test.js::refuses input that piles up behind a request being answered): partial frames could hold memory without limit
     const projectedSize = buffer.length + chunk.length;
     if (projectedSize > MAX_REQUEST_BYTES + 1024) {
       writeFrame({
@@ -199,12 +166,9 @@ function setupStdinReader(onMessage) {
   process.stdin.on('end', () => process.exit(0));
 }
 
-// ─── CLI + project helpers ──────────────────────────────────────────────────
-
 const NO_PROJECT_MSG =
-  'The native host has no Salesforce project configured. Run ' +
-  '`sfdt extension install-host --extension-id <id>` from your project (or set ' +
-  'SFDT_PROJECT_ROOT) so the host can read logs/ and .sfdt/config.json.';
+  'The native host (deprecated) has no Salesforce project configured. Run `sfdt ui` in your ' +
+  'project and pair the extension with it, or set SFDT_PROJECT_ROOT for the host.';
 
 /**
  * Resolve the target project for read-only kinds: the host config file written
@@ -253,8 +217,6 @@ async function readJsonIfExists(file) {
   }
 }
 
-// ─── Request handling ───────────────────────────────────────────────────────
-
 async function dispatch(request) {
   const { makeSuccessResponse, makeErrorResponse } = await loadContract();
 
@@ -266,8 +228,7 @@ async function dispatch(request) {
         transport: 'native',
       });
     case 'version': {
-      // The native host runs at extension-installer time, before sfdt is
-      // necessarily on PATH. Try sfdt first; fall back to our own version.
+      // GUARD(test: test/host-stdio.test.js::gives its own version when there is no sfdt on PATH): the host may run before sfdt is on PATH
       try {
         const { stdout } = await execa('sfdt', ['version'], { timeout: 5000 });
         return makeSuccessResponse(request.requestId, { version: stdout.trim() });
@@ -278,7 +239,6 @@ async function dispatch(request) {
       }
     }
     case 'quality': {
-      // Pure flow-core — no project/org needed. Mirrors the HTTP bridge exactly.
       if (
         typeof request.flowXml === 'string' &&
         Buffer.byteLength(request.flowXml, 'utf8') > MAX_FLOW_XML_BYTES
@@ -310,7 +270,6 @@ async function dispatch(request) {
       });
     }
     case 'org-health': {
-      // Read the latest audit/monitor snapshots the CLI wrote under logs/.
       const ctx = await resolveProjectContext();
       if (!ctx) return makeErrorResponse(request.requestId, NO_PROJECT_MSG, 'NOT_FOUND');
       const readSnapshot = async (name) => {
@@ -325,9 +284,6 @@ async function dispatch(request) {
       return makeSuccessResponse(request.requestId, { audit, monitor });
     }
     case 'quality.results': {
-      // Latest `sfdt quality` run recorded under logs/ — same read-only shape
-      // as the HTTP bridge, through the same `readQuality` parser, so the two
-      // transports cannot disagree about a run (SKIPPED verdict included).
       const ctx = await resolveProjectContext();
       if (!ctx) return makeErrorResponse(request.requestId, NO_PROJECT_MSG, 'NOT_FOUND');
       const { readQuality } = await loadCliLib('gui-server/parsers.js');
@@ -348,8 +304,6 @@ async function dispatch(request) {
       });
     }
     case 'drift': {
-      // Return the latest drift snapshot (optionally refreshed), scoped to a
-      // component — same read-only shape as the HTTP bridge.
       const ctx = await resolveProjectContext();
       if (!ctx) return makeErrorResponse(request.requestId, NO_PROJECT_MSG, 'NOT_FOUND');
       if (request.refresh) {
@@ -369,8 +323,7 @@ async function dispatch(request) {
           hint: 'No drift snapshot yet — run `sfdt drift` in your project to generate one.',
         });
       }
-      // drift.sh and the dashboard write the log-writer envelope, with status and
-      // components under `data`; older snapshots kept them at the top level.
+      // GUARD(test: host/src/index.test.js::U021: drift reads the snapshot the drift script writes, a failed run included): older snapshots keep these fields at the top level
       const payload = snapshot?.data && typeof snapshot.data === 'object' ? snapshot.data : snapshot;
       let components = Array.isArray(payload?.components) ? payload.components : [];
       if (request.component) {
@@ -382,7 +335,6 @@ async function dispatch(request) {
       return makeSuccessResponse(request.requestId, {
         available: true,
         org: snapshot?.org ?? null,
-        // 'drift', 'clean', or 'error' when the last run failed (drift is unknown).
         driftStatus: payload?.status ?? snapshot?.driftStatus ?? null,
         ...(payload?.error ? { error: payload.error } : {}),
         timestamp: snapshot?.timestamp ?? snapshot?.date ?? null,
@@ -391,8 +343,6 @@ async function dispatch(request) {
       });
     }
     case 'scan': {
-      // Live metadata inventory via `sfdt scan --json`, reshaped to the bridge
-      // contract (`{org, scanType, totalTypes, totalMembers, inventory}`).
       const ctx = await resolveProjectContext();
       if (!ctx) return makeErrorResponse(request.requestId, NO_PROJECT_MSG, 'NOT_FOUND');
       const run = await runSfdt(['scan', '--json'], { cwd: ctx.projectRoot });
@@ -418,9 +368,6 @@ async function dispatch(request) {
       });
     }
     case 'compare': {
-      // Live inventory diff via `sfdt compare` (writes logs/compare-latest.json),
-      // reshaped to the bridge contract (`{left, right, sourceOnly, targetOnly,
-      // both, items}`).
       const ctx = await resolveProjectContext();
       if (!ctx) return makeErrorResponse(request.requestId, NO_PROJECT_MSG, 'NOT_FOUND');
       const run = await runSfdt(['compare', '--source', request.left, '--target', request.right], {
@@ -449,10 +396,6 @@ async function dispatch(request) {
       });
     }
     case 'manifest.discover': {
-      // Read-only org metadata discovery — mirrors the HTTP bridge: the same
-      // org-inventory helpers, loaded from the CLI tree the host ships inside,
-      // so both transports see the same type/member tree. The org falls back
-      // to the configured project's defaultOrg when the request omits it.
       let org = request.org;
       if (!org) {
         const ctx = await resolveProjectContext();
@@ -478,7 +421,7 @@ async function dispatch(request) {
         }
         const members = await listMetadataMembers(org, request.type);
         if (members === null) {
-          // Never degrade a listMetadata failure into a fabricated empty tree.
+          // GUARD(test: host/src/index.test.js::manifest.discover surfaces an unlistable type as an error, never an empty tree): a failed listing must not read as an empty type
           return makeErrorResponse(
             request.requestId,
             `Could not list ${request.type} members from ${org}. The type may not be listable, or the org is unreachable.`,
@@ -495,10 +438,7 @@ async function dispatch(request) {
       }
     }
     case 'manifest.render': {
-      // Pure render — no org round-trip, no project required. XML goes
-      // through the CLI's renderPackageXml (metadata-mapper.js), the single
-      // manifest writer, so host output is byte-identical to the HTTP bridge,
-      // the GUI builder, and `sfdt manifest`.
+      // GUARD(test: host/src/index.test.js::is byte-identical to the CLI renderPackageXml): both transports must give the same manifest
       const { collapseManifestItems } = await loadContract();
       const metadata = collapseManifestItems(request.items);
       if (Object.keys(metadata).length === 0) {
@@ -532,7 +472,6 @@ async function dispatch(request) {
     case 'deploy':
     case 'rollback':
     case 'ai':
-      // Mutating kinds stay bridge-only — the native host is a read-only fallback.
       return makeErrorResponse(
         request.requestId,
         `Request kind "${request.kind}" is not available via the native messaging host, ` +
@@ -567,12 +506,7 @@ export async function handleMessage(raw) {
   }
 }
 
-// ─── Entrypoint ─────────────────────────────────────────────────────────────
-
 async function main() {
-  // --smoke mode: read a single JSON request from argv[2], write the framed
-  // response to stdout, and exit. Used by tests and by humans poking at the
-  // host without running Chrome.
   const smokeArg = process.argv.find((a) => a.startsWith('--smoke='));
   if (smokeArg) {
     const json = smokeArg.slice('--smoke='.length);
@@ -593,15 +527,13 @@ async function main() {
     process.exit(0);
   }
 
-  // Stdio (native messaging) mode.
   setupStdinReader(async (msg) => {
     const response = await handleMessage(msg);
     writeFrame(response);
   });
 }
 
-// Run the stdio loop only when executed as the launcher (Chrome / --smoke),
-// not when imported by tests — importing must not attach a stdin reader.
+// GUARD(test: test/host-stdio.test.js::does not wait for input when it is only imported): importing the host must not attach a reader to stdin
 const invokedDirectly =
   process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
 if (invokedDirectly) {

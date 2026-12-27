@@ -1,10 +1,6 @@
 // Portions derived from SF Flow Utility Toolkit (c) 2026 Mark Jones,
 // MIT License. See THIRD_PARTY_NOTICES.md.
 
-// Strips canvas coordinates, builder internals, nulls, and empty containers
-// from a Tooling API Flow.Metadata blob — smaller AI payload, cleaner CLI
-// serialisation.
-
 export interface FlowMetadataSummary {
   label: string;
   processType: string;

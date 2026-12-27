@@ -1,7 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-// Mocks are only exercised by the generateDocs orchestration tests at the
-// bottom of this file; the pure parse/render helpers never touch fs or glob.
 vi.mock('glob', () => ({ glob: vi.fn() }));
 vi.mock('fs-extra', () => ({
   default: {

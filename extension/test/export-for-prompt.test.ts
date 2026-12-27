@@ -35,7 +35,6 @@ describe('export-for-prompt — buildSchemaMarkdown', () => {
     const md = buildSchemaMarkdown('Account', describe, ['Name', 'Phone']);
     expect(md).toContain('| `Name` |');
     expect(md).toContain('| `Phone` |');
-    // The unselected field is dropped.
     expect(md).not.toContain('| `Industry` |');
   });
 
@@ -74,7 +73,6 @@ describe('export-for-prompt — buildSchemaMarkdown', () => {
   });
 
   it('escapes backslashes before other metacharacters', () => {
-    // A literal backslash is doubled first, so `\|` becomes `\\\|`.
     expect(escapeCell('path\\to')).toBe('path\\\\to');
     expect(escapeCell('a\\|b')).toBe('a\\\\\\|b');
   });
@@ -90,8 +88,6 @@ describe('export-for-prompt — extractSetupObject decoding', () => {
   });
 
   it('falls back to the raw segment when decoding throws', () => {
-    // A lone `%` is not a valid escape sequence — decodeURIComponent throws and
-    // the raw segment is used.
     expect(
       extractSetupObject('https://my.lightning.force.com/lightning/setup/ObjectManager/Bad%ZZ/view'),
     ).toBe('Bad%ZZ');

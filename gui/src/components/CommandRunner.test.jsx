@@ -8,8 +8,6 @@ vi.mock('../api.js', () => ({ stream: { commandRun: vi.fn() } }));
 const chat = vi.hoisted(() => ({ openChat: vi.fn() }));
 vi.mock('../App.jsx', () => ({ ChatContext: { _currentValue: chat, _currentValue2: chat } }));
 
-// Minimal stand-in for the SSE handle returned by stream.commandRun: it records
-// the handlers CommandRunner assigns so tests can drive messages by hand.
 function makeFakeEs() {
   const es = { handlers: {}, closed: false };
   Object.defineProperty(es, 'onmessage', { set(fn) { es.handlers.message = fn; } });
@@ -71,7 +69,6 @@ describe('CommandRunner', () => {
     emit({ type: 'log', line: 'Deployment failed: boom' });
     emit({ type: 'result', exitCode: 1 });
     expect(screen.getAllByText(/Exit 1/i).length).toBeGreaterThan(0);
-    // The line appears in both the terminal log and the failure panel.
     expect(screen.getAllByText('Deployment failed: boom').length).toBeGreaterThan(0);
     expect(screen.getByRole('button', { name: /Ask AI/i })).toBeInTheDocument();
   });

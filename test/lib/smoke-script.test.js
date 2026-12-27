@@ -31,11 +31,8 @@ const SF_COMMANDS = new Set(
 const hasJq = spawnSync('bash', ['-c', 'command -v jq'], { encoding: 'utf8' }).status === 0;
 const suite = hasJq ? describe : describe.skip;
 
-// The installed CLI prints a line on stderr on every call, --json included. CAPTURED from the
-// installed CLI: `sf config list --json 2>stderr-update-warning.txt` (no org involved).
 const UPDATE_WARNING = fs.readFileSync(path.join(FIXTURES, 'stderr-update-warning.txt'), 'utf8').trimEnd();
 
-// Answers only real commands of the installed CLI; anything else fails like an unknown command.
 const FAKE_SF = `#!/usr/bin/env bash
 echo "$*" >> "$SF_LOG"
 if [ -n "\${FAKE_STDERR:-}" ]; then echo "$FAKE_STDERR" >&2; fi
@@ -120,7 +117,6 @@ suite('smoke.sh reads the Salesforce CLI output', () => {
 
     const listCall = sfCalls().find((l) => l.includes('--metadata-type'));
     expect(listCall).toBe('org list metadata --metadata-type ApexClass --target-org target --json');
-    // Every command the script ran exists in the captured command list of the installed CLI.
     for (const call of sfCalls()) {
       const words = call.split(' ').filter((w) => !w.startsWith('-'));
       const id = words.slice(0, 3).join(':');
@@ -135,7 +131,6 @@ suite('smoke.sh reads the Salesforce CLI output', () => {
     const res = run({ FAKE_METADATA_LIST: bad, FAKE_STDERR: 'sf: a line only on stderr' });
     expect(res.stdout).not.toContain('Key class missing: ExampleService');
     expect(res.stdout).toContain('[FAIL] Key class check');
-    // The list call's stderr is not thrown away: it is shown with the failure.
     expect(res.stderr).toContain('sf: a line only on stderr');
     expect(res.status).toBe(1);
   });
@@ -159,7 +154,6 @@ suite('smoke.sh reads the Salesforce CLI output', () => {
   });
 
   it('U037: the RunLocalTests fallback reads its result when sf warns on stderr', () => {
-    // No smoke classes configured, interactive: the script offers RunLocalTests and gets "y".
     const res = run({ SFDT_SMOKE_TESTS: '', SFDT_NON_INTERACTIVE: '', FAKE_STDERR: UPDATE_WARNING }, 'y\n');
     expect(sfCalls()[0]).toContain('apex run test --test-level RunLocalTests');
     expect(res.stdout).toContain('[PASS] RunLocalTests - 2 passed, 0 failed');

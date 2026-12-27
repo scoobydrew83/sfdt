@@ -28,10 +28,10 @@ export function classifyOrg(facts: OrgFacts): OrgType {
 }
 
 const TINT: Record<OrgType, string | null> = {
-  production: '#8b1a1a', // red — be careful
-  sandbox: '#a8580f', // orange
-  scratch: '#1f7a3d', // green
-  developer: '#1f7a3d', // green
+  production: '#8b1a1a',
+  sandbox: '#a8580f',
+  scratch: '#1f7a3d',
+  developer: '#1f7a3d',
   other: null,
 };
 

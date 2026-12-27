@@ -1,41 +1,4 @@
-// Automation state — what is switched on, and what it takes to switch it off.
-//
-// ---------------------------------------------------------------------------
-// The thing their SwitchBoard hides
-// ---------------------------------------------------------------------------
-// A grid of on/off toggles implies every row costs the same. It does not. The
-// five kinds of Salesforce automation are written three different ways, and two
-// of them are not a record update at all:
-//
-//   Flow, ValidationRule, DuplicateRule  → a Tooling `Metadata` write
-//   WorkflowRule, ApexTrigger            → a METADATA DEPLOY
-//
-// And in production an Apex trigger's `Status` cannot change any other way,
-// because a trigger's status is part of its source: flipping it is a code
-// deployment, with the test run that implies. A single button that hides that
-// distinction is the failure mode this module exists to avoid — every descriptor
-// carries its write mechanism, and the caller is expected to surface it.
-//
-// ---------------------------------------------------------------------------
-// Process Builder is not a sixth type
-// ---------------------------------------------------------------------------
-// A Process Builder process IS a Flow (it differs only by `ProcessType`), so
-// `FlowDefinition` already covers it. Their feature list names it separately;
-// listing it as its own row here would be marketing, not modelling.
-//
-// ---------------------------------------------------------------------------
-// A Tooling `Metadata` write is read-modify-write of the WHOLE object
-// ---------------------------------------------------------------------------
-// `Metadata` is a compound field. Writing `{ active: false }` to a
-// ValidationRule does not merge — it replaces, and the rule's formula and error
-// message go with it. So every Tooling toggle must read the current `Metadata`,
-// change exactly one key, and send all of it back. That is the single most
-// dangerous operation in this module, and it is also why the before-state comes
-// for free: the object you read IS the thing to put back.
-//
-// `FlowDefinition.Metadata` is the exception that makes the danger easy to miss
-// — it carries almost nothing besides `activeVersionNumber`, so the existing
-// flow-rollback code can write it wholesale without appearing to read first.
+// GUARD(test: packages/flow-core/test/automation.test.ts::preserves every other key): a Metadata write replaces everything, so an unsent key is lost
 
 import { escapeSoql } from './dependencies.js';
 
@@ -122,15 +85,7 @@ export function findAutomationType(id: string): AutomationType | null {
   );
 }
 
-// --------------------------------------------------------------------------
-// Queries
-// --------------------------------------------------------------------------
-//
-// These deliberately differ from the `audit inactive-*` checks in two ways that
-// matter: they select `Id` (without which a row cannot be acted on) and they
-// query BOTH states (the audit checks filter to inactive only, because they
-// answer "is anything switched off?" rather than "what is the state of
-// everything?").
+// GUARD(test: packages/flow-core/test/automation.test.ts::query BOTH states, unlike the audit checks): the grid shows automation that is on as well as off
 
 export function automationListQuery(type: AutomationType): string {
   switch (type.id) {
@@ -162,10 +117,6 @@ export function automationListQuery(type: AutomationType): string {
 export function metadataFetchQuery(type: AutomationType, id: string): string {
   return `SELECT Id, Metadata FROM ${type.sobject} WHERE Id = '${escapeSoql(id)}' LIMIT 1`;
 }
-
-// --------------------------------------------------------------------------
-// Rows
-// --------------------------------------------------------------------------
 
 export interface AutomationRow {
   typeId: string;
@@ -226,9 +177,7 @@ export function toAutomationRow(type: AutomationType, record: Record<string, unk
         ...base,
         name: String(record.Name ?? id),
         object: (record.TableEnumOrId as string) ?? null,
-        // A trigger has three statuses; only 'Active' is on. 'Deleted' is
-        // neither on nor a normal state, and lumping it with Inactive would
-        // offer a toggle that cannot work.
+        // GUARD(test: packages/flow-core/test/automation.test.ts::treats a trigger as on ONLY when its status is exactly Active): a deleted trigger is not on and cannot be switched
         active: record.Status === 'Active',
         activeVersion: null,
       };
@@ -308,8 +257,7 @@ export async function buildAutomationGrid(
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      // An org without the workflow feature rejects the object outright. That
-      // is "not applicable here", not a failure — and it is not "none exist".
+      // GUARD(test: packages/flow-core/test/automation.test.ts::distinguishes "not available in this org" from "none exist"): a feature the org lacks is neither a failure nor an empty list
       if (/cannot use|invalid_type/i.test(message)) {
         notes.push(`${type.label}s are not available in this org, so none were listed.`);
       } else {

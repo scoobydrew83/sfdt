@@ -1,12 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
-// nodemailer is lazy-imported inside the notifier; provide a mock so the email
-// path is testable without the real dependency or a live SMTP server.
 const sendMail = vi.fn().mockResolvedValue({ messageId: 'x' });
 const createTransport = vi.fn(() => ({ sendMail }));
 vi.mock('nodemailer', () => ({ default: { createTransport } }));
 
-// ai/prompts are lazy-imported by the summary path; mock them so no real provider runs.
 vi.mock('../../src/lib/ai.js', () => ({
   isAiAvailable: vi.fn().mockResolvedValue(true),
   runAiPrompt: vi.fn().mockResolvedValue({ stdout: 'AI EXEC SUMMARY' }),
@@ -51,8 +48,6 @@ describe('resolveChannels', () => {
       notifications: { slack: { webhookUrl: 'https://hooks.slack.com/x' } },
     });
     expect(channels).toHaveLength(1);
-    // Legacy channels are pinned to the original four lifecycle events — they must
-    // NOT auto-opt-in to newer events (e.g. snapshot) via a null/all-events filter.
     expect(channels[0]).toMatchObject({
       type: 'slack',
       events: ['deploy-success', 'deploy-failure', 'test-failure', 'release-created'],
@@ -66,7 +61,6 @@ describe('resolveChannels', () => {
       { features: { notifications: true }, notifications: { slack: { webhookUrl: 'https://hooks.slack.com/x' } } },
       { type: 'audit' },
     );
-    // The legacy channel does not allow 'snapshot', so nothing is dispatched.
     expect(results.results).toHaveLength(0);
   });
 
@@ -151,7 +145,6 @@ describe('headersEnv', () => {
     const fetchMock = vi.fn().mockResolvedValue({ ok: true });
     vi.stubGlobal('fetch', fetchMock);
     const results = await dispatch('deploy-success', {}, cfgWith({ headersEnv: { 'X-Token': 'SFDT_TEST_HEADER' } }));
-    // Silently dropping an auth header would surface as a 401 from the far end.
     expect(results[0].ok).toBe(false);
     expect(results[0].error).toContain('SFDT_TEST_HEADER');
     expect(fetchMock).not.toHaveBeenCalled();
@@ -254,7 +247,7 @@ describe('dispatchSnapshot (severity routing)', () => {
     };
     const { severity, results } = await dispatchSnapshot(snapshot, config, { type: 'monitor' });
     expect(severity).toBe('warn');
-    expect(results.map((r) => r.channel)).toEqual(['low']); // 'high' (fail) filtered out
+    expect(results.map((r) => r.channel)).toEqual(['low']);
   });
 
   it('formats a Teams MessageCard for teams channels', async () => {
@@ -281,7 +274,7 @@ describe('dispatchSnapshot (severity routing)', () => {
       },
     };
     const { results } = await dispatchSnapshot(snapshot, config, { type: 'audit' });
-    expect(results.map((r) => r.channel)).toEqual(['low']); // 'high' (fail) filtered out
+    expect(results.map((r) => r.channel)).toEqual(['low']);
     const body = JSON.parse(fetchMock.mock.calls[0][1].body);
     expect(body.text).toContain('*Audit report — dev*');
     expect(body.text).toContain('careful');
@@ -322,6 +315,23 @@ describe('dispatchSnapshot (severity routing)', () => {
     expect(runAiPrompt).toHaveBeenCalled();
     const body = JSON.parse(fetchMock.mock.calls[0][1].body);
     expect(JSON.stringify(body)).toContain('AI EXEC SUMMARY');
+  });
+
+  it('redacts a whole value below a sensitive key before the AI summary reads the snapshot', async () => {
+    const { isAiAvailable, runAiPrompt } = await import('../../src/lib/ai.js');
+    isAiAvailable.mockResolvedValue(true);
+    runAiPrompt.mockResolvedValue({ stdout: 'ok' });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true }));
+    await dispatchSnapshot({ ...snapshot, summary: { ...snapshot.summary, password: ['Hunter2!'] } }, {
+      features: { ai: true },
+      notifications: {
+        enabled: true,
+        summary: { enabled: true },
+        channels: [{ type: 'slack', webhookUrl: 'https://hooks.example.test/u', severityThreshold: 'ok', events: ['snapshot'] }],
+      },
+    }, { type: 'monitor' });
+    expect(runAiPrompt).toHaveBeenCalled();
+    expect(runAiPrompt.mock.calls[0][0]).not.toContain('Hunter2!');
   });
 
   it('falls back to the normal snapshot body when AI is unavailable', async () => {
@@ -437,18 +447,8 @@ describe('redaction covers every renderer, not just webhook', () => {
 });
 
 describe('every channel redacts, email included (v0.24.0 security gate, H3)', () => {
-  // `sendToChannel` used to redact per webhook shape, *below* the email branch —
-  // and the email branch returns early. So email, the one channel that mails a
-  // body out through the operator's own SMTP relay, sent raw org output, while
-  // the comment above the webhook block claimed every body was redacted.
   const SECRET = '00Dxx00000abcdEAA!secretvalue';
 
-  // The first cut of the H3 fix redacted `message` up front and dropped the
-  // `redactSensitiveData(renderWebhook(...))` wrapper. But renderWebhook embeds
-  // the raw `snapshot` argument and renderLoki the raw `org` — neither is part
-  // of `message` — so webhook channels started shipping the full unredacted
-  // checks[] array. Caught in review on PR #351. These assert every channel
-  // type against the same snapshot so the gap cannot reopen for one of them.
   const CHANNELS = [
     ['webhook', { type: 'webhook', url: 'http://x/hook' }],
     ['loki',    { type: 'webhook', format: 'loki', url: 'http://x/loki' }],
@@ -504,12 +504,6 @@ describe('every channel redacts, email included (v0.24.0 security gate, H3)', ()
 });
 
 describe('webhook redirects are refused (issue #21)', () => {
-  // undici follows by default, and 307/308 preserve method AND body — so a
-  // configured host answering `307 Location: https://attacker.example` receives
-  // the notification body plus any headersEnv gateway token. undici strips
-  // Authorization cross-origin but not custom headers. This defeats
-  // config-trust's URL check rather than merely lacking depth: that validates
-  // the configured URL and has no say over a redirect target.
   beforeEach(() => { process.env.GW_TOKEN = 'gateway-secret'; });
   afterEach(() => { delete process.env.GW_TOKEN; });
 
@@ -531,11 +525,8 @@ describe('webhook redirects are refused (issue #21)', () => {
 
     expect(results[0].ok).toBe(false);
     expect(results[0].error).toMatch(/redirected/i);
-    // one attempt only — the point is that the body never reaches the second host
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock.mock.calls[0][1].redirect).toBe('manual');
-    // The gateway token WAS on the first request — which is the whole point:
-    // following the redirect would have re-sent it to the attacker's host.
     expect(fetchMock.mock.calls[0][1].headers['X-Api-Key']).toBe('gateway-secret');
   });
 });
@@ -565,6 +556,13 @@ describe('U161: channel errors never quote the channel\'s own configured values'
     expect(r.reason).toBe('http 401');
     expect(r.error).toMatch(/^401: bad key/);
     for (const v of ['UNITTOKEN', 'SECRETSECRET', 'hooks.example.invalid', 'T000/B000']) expect(r.error).not.toContain(v);
+  });
+
+  it('U161: a lone surrogate in a header does not stop the dispatch', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, status: 200 }));
+    const channel = { type: 'webhook', name: 'gw', webhookUrl: 'https://hooks.example.invalid/x', headers: { 'X-Tag': 'abcdef\ud800' } };
+    const [r] = await dispatch('deploy-failure', { org: 'dev' }, { notifications: { enabled: true, channels: [channel] } });
+    expect(r).toMatchObject({ channel: 'gw', ok: true });
   });
 
   it('U161: a scheme-less URL fails with a fixed message and is never passed to fetch', async () => {

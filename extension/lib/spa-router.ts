@@ -1,6 +1,4 @@
-// Detects Salesforce SPA navigations via MutationObserver — Lightning's
-// pushState/replaceState don't fire a window event, but every route swap
-// mutates document.body. Cheaper than polling location.href.
+// GUARD(test: extension/test/lib-guards.test.ts::notices a route change deep in the page): Lightning replaces elements deep in the page
 
 export type RouteChangeListener = (info: { url: string; previousUrl: string }) => void | Promise<void>;
 
@@ -52,8 +50,6 @@ export function createSpaRouter(options: {
       if (started) return;
       started = true;
       lastUrl = win.location.href;
-      // Any childList mutation on body could mean Lightning swapped a route.
-      // Checking the URL string is cheap; the listener pays the real cost.
       observer = new MutationObserver(() => {
         const url = win.location.href;
         if (url !== lastUrl) fire(url);

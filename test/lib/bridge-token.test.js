@@ -39,16 +39,24 @@ describe('bridge/token', () => {
     it('creates a new token on first call and persists it to ~/.sfdt/bridge-token', async () => {
       const token = await getOrCreateBridgeToken();
       expect(typeof token).toBe('string');
-      // 32 bytes base64url ~= 43 chars (no padding)
       expect(token.length).toBeGreaterThanOrEqual(40);
 
       const stored = (await fs.readFile(getBridgeTokenPath(), 'utf8')).trim();
       expect(stored).toBe(token);
     });
 
+    it('gives concurrent first callers the same token', async () => {
+      const pathExists = vi.spyOn(fs, 'pathExists').mockResolvedValue(false);
+      try {
+        const tokens = await Promise.all([getOrCreateBridgeToken(), getOrCreateBridgeToken(), getOrCreateBridgeToken()]);
+        expect(new Set(tokens).size).toBe(1);
+      } finally {
+        pathExists.mockRestore();
+      }
+    });
+
     it('returns the cached token on subsequent calls (does not re-read disk)', async () => {
       const first = await getOrCreateBridgeToken();
-      // Tamper with the file — cache should win
       await fs.writeFile(getBridgeTokenPath(), 'tampered\n');
       const second = await getOrCreateBridgeToken();
       expect(second).toBe(first);
@@ -72,10 +80,9 @@ describe('bridge/token', () => {
     });
 
     it('writes the token file with 0600 permissions on POSIX', async () => {
-      if (process.platform === 'win32') return; // chmod is a no-op on Windows
+      if (process.platform === 'win32') return;
       await getOrCreateBridgeToken();
       const stat = await fs.stat(getBridgeTokenPath());
-      // Last 9 bits are the mode; 0o600 = rw- --- ---
       expect(stat.mode & 0o777).toBe(0o600);
     });
   });
@@ -103,11 +110,24 @@ describe('bridge/token', () => {
     });
   });
 
+  describe('on a filesystem that refuses chmod', () => {
+    it.each([
+      ['creating', getOrCreateBridgeToken],
+      ['rotating', rotateBridgeToken],
+    ])('still returns a token when %s', async (_label, run) => {
+      const chmod = vi.spyOn(fs, 'chmod').mockRejectedValue(new Error('ENOTSUP'));
+      try {
+        expect((await run()).length).toBeGreaterThanOrEqual(40);
+      } finally {
+        chmod.mockRestore();
+      }
+    });
+  });
+
   describe('clearBridgeTokenCache', () => {
     it('forces a re-read from disk on the next getOrCreate call', async () => {
       const first = await getOrCreateBridgeToken();
       clearBridgeTokenCache();
-      // Overwrite disk; clearing the cache means we should pick this up
       await fs.writeFile(getBridgeTokenPath(), 'reloaded-token-1234567890abcdef\n');
       const second = await getOrCreateBridgeToken();
       expect(second).toBe('reloaded-token-1234567890abcdef');
@@ -131,6 +151,16 @@ describe('bridge/token', () => {
       expect(constantTimeEqual('short', 'a-much-longer-string')).toBe(false);
     });
 
+    it('runs the constant-time compare even when the lengths differ', () => {
+      const compare = vi.spyOn(crypto, 'timingSafeEqual');
+      try {
+        expect(constantTimeEqual('short', 'a-much-longer-string')).toBe(false);
+        expect(compare).toHaveBeenCalledTimes(1);
+      } finally {
+        compare.mockRestore();
+      }
+    });
+
     it('returns false when either argument is not a string', () => {
       expect(constantTimeEqual(null, 'abc')).toBe(false);
       expect(constantTimeEqual('abc', null)).toBe(false);
@@ -139,7 +169,6 @@ describe('bridge/token', () => {
     });
 
     it('returns false for two empty strings of equal length — wait, both empty should be equal', () => {
-      // Edge case: empty strings are equal by definition
       expect(constantTimeEqual('', '')).toBe(true);
     });
   });

@@ -7,8 +7,6 @@ import {
   escapeControlCharsInJson,
 } from '../../src/lib/control-chars.js';
 
-// Every character the helper must never let through raw: C0, DEL, C1, the line
-// and paragraph separators, the bidirectional overrides and isolates.
 const CODE_POINTS = [
   ...Array.from({ length: 0xa0 }, (_, i) => i).filter((c) => c < 0x20 || c >= 0x7f),
   0x2028,
@@ -76,7 +74,6 @@ describe('escapeControlCharsInJson (a JSON document that may be printed)', () =>
     const value = { name: CODE_POINTS.map((c) => String.fromCodePoint(c)).join('x'), plain: 'Ünïcödé 组织 🚀' };
     const json = JSON.stringify(value, null, 2);
     const escaped = escapeControlCharsInJson(json);
-    // Only the line breaks of the layout are left of all 76 characters.
     expect(new RegExp(CONTROL_CHARS.source, 'u').test(escaped.replace(/\n/g, ''))).toBe(false);
     expect(JSON.parse(escaped)).toEqual(value);
     expect(escaped).toContain('\\u007fx\\u0080x');

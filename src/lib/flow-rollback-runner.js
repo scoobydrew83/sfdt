@@ -1,34 +1,10 @@
-// Flow rollback runner — invoked by the bridge `rollback` handler.
-//
-// Salesforce represents the "active" version of a Flow via the
-// FlowDefinition.Metadata.activeVersionNumber field. Changing this field
-// activates / deactivates / rolls back without re-deploying any source:
-//
-//   - activeVersionNumber = N (N >= 1)  → version N is active
-//   - activeVersionNumber = 0           → the Flow is deactivated (no active
-//                                         version). This is what the
-//                                         Tooling API expects when callers
-//                                         pass toVersion=0 from the bridge.
-//
-// The implementation is two `sf` CLI calls:
-//
-//   1. `sf data query --use-tooling-api` to resolve FlowDefinition.Id from
-//      its DeveloperName (the bridge gives us the developer name).
-//   2. `sf data update record --use-tooling-api --sobject FlowDefinition
-//      --record-id <id> --values "Metadata={\"activeVersionNumber\":<n>}"`
-//      to write the new active version.
-//
-// Both are JSON-mode so we can parse exit codes + error payloads
-// deterministically and bubble them back through the bridge contract.
-
 import { execa } from 'execa';
+import { verifyBrowserOrg } from './bridge/org-guard.js';
 import { loadConfig } from './config.js';
 
 const DEVELOPER_NAME_RE = /^[A-Za-z][A-Za-z0-9_]*$/;
 
-// Defence in depth: the bridge contract already validates targetOrg, but this
-// runner is also reachable from the CLI, plugins, and tests. Mirrors
-// ORG_ALIAS_RE in packages/flow-core/src/bridge-contract.ts.
+// GUARD(test: test/lib/flow-rollback-runner.test.js::rejects a malformed targetOrg before invoking sf): an alias that starts with a dash would reach sf as an option
 const ORG_ALIAS_RE = /^[A-Za-z0-9@][A-Za-z0-9_.\-@]*$/;
 const ORG_ALIAS_MAX_LEN = 80;
 function assertValidTargetOrg(value) {
@@ -42,12 +18,6 @@ function assertValidTargetOrg(value) {
   return null;
 }
 
-// SOQL string-literal escape. SOQL only treats `\` and `'` as special inside
-// single-quoted string literals — and backslash MUST be escaped first so the
-// quote's escape isn't itself double-escaped on the second pass. Defense in
-// depth: the caller is already gated by DEVELOPER_NAME_RE which forbids both
-// characters, so this is structural correctness rather than exploit
-// mitigation, but it satisfies the CodeQL string-escape rule too.
 function escapeSoql(value) {
   return String(value).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
 }
@@ -59,6 +29,8 @@ function escapeSoql(value) {
  * @param {string} options.flowApiName     FlowDefinition.DeveloperName.
  * @param {number} options.toVersion       Target activeVersionNumber. >=1 activates that version. 0 deactivates.
  * @param {string} [options.targetOrg]     Org alias. Defaults to config.defaultOrg.
+ * @param {string} options.orgId           Id of the org open in the browser. The flow is
+ *   changed only when the target org is that org (ORG_MISMATCH / ORG_UNVERIFIED otherwise).
  * @param {number} [options.timeoutMs]     Defaults to 60s — Tooling API round-trip is fast.
  * @returns {Promise<{
  *   ok: true,
@@ -123,24 +95,28 @@ export async function runFlowRollback(options) {
   const orgErr = assertValidTargetOrg(targetOrg);
   if (orgErr) return orgErr;
 
+  // GUARD(test: test/lib/flow-rollback-runner.test.js::U151: refuses to deactivate with ORG_MISMATCH when the target org is another org): the click came from a tab on another org; nothing may change there
+  const checked = await verifyBrowserOrg({
+    targetOrg,
+    browserOrgId: options.orgId,
+    action: 'changed',
+  });
+  if (!checked.ok) return checked;
+  // GUARD(test: test/lib/flow-rollback-runner.test.js::spawns the right two sf invocations in the right order): an alias re-pointed since the check would move the update to another org
+  const sfTargetOrg = checked.username;
+
   const timeout = options.timeoutMs ?? 60 * 1000;
   const cwd = config._projectRoot;
 
-  // ─── Step 1: resolve FlowDefinition.Id + current active version. ─────────
   const queryArgs = [
     'data',
     'query',
     '--use-tooling-api',
     '-q',
-    // ActiveVersion.VersionNumber (NOT LatestVersion.VersionNumber) — we need
-    // the version that is currently active so the extension can render a
-    // truthful "before → after" toast. After a prior rollback the latest
-    // version may be higher than the active one (e.g. v3 active, v5 latest),
-    // and reporting v5 as the pre-rollback baseline would silently corrupt
-    // audit trails downstream.
-    `SELECT Id, ActiveVersionId, ActiveVersion.VersionNumber FROM FlowDefinition WHERE DeveloperName = '${escapeSoql(flowApiName)}' LIMIT 1`,
+    // GUARD(test: test/lib/flow-rollback-runner.test.js::asks for the active version, not the latest one): the newest version is often not the active one
+    `SELECT Id, NamespacePrefix, ActiveVersionId, ActiveVersion.VersionNumber FROM FlowDefinition WHERE DeveloperName = '${escapeSoql(flowApiName)}' LIMIT 2`,
     '--target-org',
-    targetOrg,
+    sfTargetOrg,
     '--json',
   ];
 
@@ -175,20 +151,24 @@ export async function runFlowRollback(options) {
     };
   }
 
+  // GUARD(test: test/lib/flow-rollback-runner.test.js::U150: changes nothing when the name fits a flow of the org and one of a managed): a managed flow can share the name; guessing could stop the wrong flow
+  if (records.length > 1) {
+    const names = records.map((r) => (r.NamespacePrefix ? `${r.NamespacePrefix}__${flowApiName}` : flowApiName));
+    return {
+      ok: false,
+      error: `More than one flow in ${targetOrg} has the developer name "${flowApiName}" (${names.join(', ')}). Nothing was changed. Activate or deactivate it in Setup > Flows.`,
+      code: 'REQUEST_INVALID',
+    };
+  }
+
   const definition = records[0];
   const flowDefinitionId = definition.Id;
-  // Pre-rollback active version, surfaced back so the extension can show a
-  // "before → after" message in the toast.
   const previousActiveVersion = definition.ActiveVersionId
     ? definition.ActiveVersion?.VersionNumber ?? null
     : null;
 
-  // ─── Step 2: PATCH FlowDefinition.Metadata.activeVersionNumber. ──────────
-  // `sf data update record --values` accepts a single key=value pair. The
-  // Metadata field on FlowDefinition is a complex JSON sObject; passing the
-  // whole JSON literal in the value works because sf parses --values payloads
-  // as `<field>=<json-or-string>`.
-  const metadataValue = `Metadata={"activeVersionNumber":${toVersion}}`;
+  // GUARD(test: test/lib/flow-rollback-runner.test.js::U150: the update passes Metadata as JSON inside single quotes, as one argument): sf reads the value as JSON only inside single quotes
+  const metadataValue = `Metadata='{"activeVersionNumber":${toVersion}}'`;
   const updateArgs = [
     'data',
     'update',
@@ -201,7 +181,7 @@ export async function runFlowRollback(options) {
     '--values',
     metadataValue,
     '--target-org',
-    targetOrg,
+    sfTargetOrg,
     '--json',
   ];
 
@@ -228,8 +208,6 @@ export async function runFlowRollback(options) {
   }
 
   if (updateParsed.status !== 0 && updateParsed.status !== undefined) {
-    // sf CLI sets status=1 on failure; the error message lives in
-    // updateParsed.message or updateParsed.name.
     const errMsg = updateParsed.message ?? updateParsed.name ?? 'unknown sf data update failure';
     return {
       ok: false,

@@ -1,7 +1,7 @@
 import ora from 'ora';
 import chalk from 'chalk';
 import { loadConfig } from '../lib/config.js';
-import { applyPermissionChange, applyDriftFix } from '../lib/permissions-write-runner.js';
+import { applyPermissionChange, assignPermissionSet, applyDriftFix } from '../lib/permissions-write-runner.js';
 import { guardProduction } from '../lib/org-facts.js';
 import { confirmChange } from '../lib/confirm-change.js';
 import {
@@ -29,7 +29,6 @@ function printMatrix(vm) {
   if (vm.parents.length === 0) {
     console.log(chalk.dim('  No profile or permission set carries an entry for this object.'));
   } else {
-    // Object level first — a field grant is meaningless without it.
     const o = vm.objectGranted;
     const flags = Object.entries(o)
       .filter(([, on]) => on)
@@ -144,7 +143,7 @@ function printWriteResult(result, level) {
 /**
  * `sfdt permissions` — object and field access, read and write.
  *
- * `matrix` and `drift` read. `grant`, `revoke` and `fix` write, each behind a
+ * `matrix` and `drift` read. `grant`, `revoke`, `assign` and `fix` write, each behind a
  * production guard, a confirmation, `--dry-run`, and a ledger entry that records
  * the prior grant so `sfdt ledger undo` can restore it.
  *
@@ -175,8 +174,7 @@ export function registerPermissionsCommand(program) {
         let vm;
         if (offline) {
           if (options.user) {
-            // Assignments live in the org, not the repo. Saying so beats
-            // silently ignoring the flag.
+            // GUARD(test: test/commands/permissions.test.js::matrix refuses --user with --offline instead of ignoring it): --user must fail offline, not be ignored
             throw new Error('--user needs an org: permission set assignments are not in source.');
           }
           vm = await runOfflinePermissionMatrix(config, object);
@@ -278,6 +276,53 @@ export function registerPermissionsCommand(program) {
         }
       });
   }
+
+  permissions
+    .command('assign')
+    .description('Assign a permission set to a user')
+    .requiredOption('--parent <label>', 'Permission set label or API name')
+    .requiredOption('--user <username>', 'The user who gets it')
+    .option('--org <alias>', 'Org alias (defaults to config.defaultOrg)')
+    .option('--dry-run', 'Check the permission set and the user, and change nothing')
+    .option('--yes', 'Skip the confirmation prompt')
+    .option('--production', 'Acknowledge that the target org is production')
+    .option('--json', 'Emit structured JSON to stdout')
+    .action(async (options) => {
+      const jsonMode = !!options.json;
+      try {
+        const config = await loadConfig();
+        const orgAlias = resolveOrg(config, options);
+        if (!options.dryRun) {
+          await guardProduction(orgAlias, options, 'change who can see or edit data in it');
+          const ok = await confirmChange(
+            `assign "${options.parent}" to ${options.user} in ${orgAlias}`,
+            ['Recorded in the ledger; reversible with `sfdt ledger undo`.'],
+            options,
+            jsonMode,
+          );
+          if (!ok) return;
+        }
+        const result = await assignPermissionSet(config, orgAlias, {
+          parent: options.parent, user: options.user, dryRun: !!options.dryRun,
+        });
+        if (jsonMode) {
+          emitJson(result);
+          return;
+        }
+        const text = {
+          'no-op': `${result.user} already has ${result.parent}. Nothing to do.`,
+          'dry-run': `Would assign ${result.parent} to ${result.user}.`,
+          applied: `Assigned ${result.parent} to ${result.user}. Reverse it with \`sfdt ledger undo ${result.ledgerId}\`.`,
+        };
+        console.log(text[result.outcome]);
+      } catch (err) {
+        if (jsonMode) emitJsonError(err);
+        else {
+          console.error(chalk.red(`Permissions assign failed: ${err.message}`));
+          process.exitCode = resolveExitCode(err);
+        }
+      }
+    });
 
   permissions
     .command('fix <Object>')

@@ -17,17 +17,13 @@ describe('loadConfig integration', () => {
   beforeEach(async () => {
     tempDir = await mkdtemp(join(tmpdir(), 'sfdt-test-'));
 
-    // Write sfdx-project.json at the project root
     await writeFile(join(tempDir, 'sfdx-project.json'), readFixture('sfdx-project.json'));
 
-    // Create .sfdt/ directory
     const sfdtDir = join(tempDir, '.sfdt');
     await mkdir(sfdtDir);
 
-    // Write config.json
     await writeFile(join(sfdtDir, 'config.json'), readFixture('sfdt-config.json'));
 
-    // Write test-config.json
     await writeFile(join(sfdtDir, 'test-config.json'), readFixture('sfdt-test-config.json'));
   });
 
@@ -42,7 +38,6 @@ describe('loadConfig integration', () => {
 
   it('derives defaultSourcePath from packageDirectories with /main/default suffix', async () => {
     const config = await loadConfig(tempDir);
-    // config.js appends '/main/default' to the package path
     expect(config.defaultSourcePath).toBe('force-app/main/default');
   });
 
@@ -72,13 +67,8 @@ describe('loadConfig integration', () => {
   });
 
   it('does not duplicate sourceApiVersion from sfdt-config.json (sfdx-project.json value wins when config does not set it)', async () => {
-    // Our sfdt-config.json fixture does NOT contain sourceApiVersion.
-    // loadConfig sets it only when !merged.sourceApiVersion, so the value
-    // should be exactly the one from sfdx-project.json ('61.0'), not undefined
-    // and not a duplicated/conflicting value.
     const config = await loadConfig(tempDir);
     expect(config.sourceApiVersion).toBe('61.0');
-    // Confirm it is a single string, not an array or object
     expect(typeof config.sourceApiVersion).toBe('string');
   });
 });

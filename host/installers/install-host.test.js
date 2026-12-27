@@ -6,8 +6,6 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-// In-memory filesystem keyed by path. Mock fs-extra so we can observe what
-// the installer writes without actually creating manifests anywhere real.
 const fsState = new Map();
 
 vi.mock('fs-extra', () => {
@@ -19,9 +17,6 @@ vi.mock('fs-extra', () => {
   });
   const readFile = vi.fn(async (p) => {
     if (fsState.has(p)) return fsState.get(p);
-    // Fall back to the real fs for the manifest templates that ship with the
-    // host workspace — we want to verify they parse cleanly through the
-    // template substitution.
     const real = await import('node:fs/promises');
     return real.readFile(p, 'utf-8');
   });
@@ -60,15 +55,14 @@ vi.mock('execa', () => ({
   }),
 }));
 
+import { buildManifest, installNativeHost } from './install-host.js';
 import {
-  buildManifest,
-  installNativeHost,
   uninstallNativeHost,
   nativeHostStatus,
   manifestDirsForBrowser,
-} from './install-host.js';
+} from '../../src/lib/native-host.js';
 
-const VALID_EXTENSION_ID = 'abcdefghijklmnopabcdefghijklmnop'; // 32 lowercase a–p
+const VALID_EXTENSION_ID = 'abcdefghijklmnopabcdefghijklmnop';
 const HOST_PATH = '/Users/dev/sfdt/host/src/index.js';
 
 beforeEach(() => {
@@ -128,9 +122,6 @@ describe('installNativeHost — validation', () => {
   });
 
   it('rejects an extensionId with capital letters', async () => {
-    // Chrome IDs are lowercase a–p only. Catching this early prevents a
-    // silent failure where the manifest is "installed" but Chrome never
-    // considers it valid.
     const r = await installNativeHost({ extensionId: 'A'.repeat(32), hostPath: HOST_PATH });
     expect(r.ok).toBe(false);
     expect(r.error).toMatch(/Invalid extension ID/);
@@ -177,6 +168,19 @@ describe('installNativeHost — darwin', () => {
       logDir: '/work/my-sf-project/logs',
     });
     expect(written.installedAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+  });
+
+  it('stores a relative project root as an absolute path, since the browser starts the host elsewhere', async () => {
+    const r = await installNativeHost({ extensionId: VALID_EXTENSION_ID, hostPath: HOST_PATH, platform: 'darwin', projectRoot: 'my-project' });
+    const root = `${process.cwd()}/my-project`;
+    expect(JSON.parse(fsState.get(r.hostConfigFile))).toMatchObject({ projectRoot: root, logDir: `${root}/logs` });
+  });
+
+  it('is still installed when the project context cannot be stored', async () => {
+    const { default: fs } = await import('fs-extra');
+    fs.writeJson.mockRejectedValueOnce(new Error('EACCES'));
+    const r = await installNativeHost({ extensionId: VALID_EXTENSION_ID, hostPath: HOST_PATH, platform: 'darwin', projectRoot: '/work/p' });
+    expect(r).toMatchObject({ ok: true, hostConfigFile: null });
   });
 
   it('persists a custom relative logDir resolved to an absolute path', async () => {
@@ -232,10 +236,8 @@ describe('installNativeHost — darwin', () => {
       browser: 'all',
     });
     expect(r.ok).toBe(true);
-    // chrome, edge, brave, chromium, vivaldi
     expect(r.results).toHaveLength(5);
     expect(r.results.every((res) => res.ok)).toBe(true);
-    // Each browser writes to its own directory.
     const paths = r.results.map((res) => res.manifestPath);
     expect(new Set(paths).size).toBe(5);
   });
@@ -268,7 +270,6 @@ describe('installNativeHost — win32', () => {
     expect(installed.ok).toBe(true);
     expect(installed.registryKey).toMatch(/HKCU\\Software\\Google\\Chrome\\NativeMessagingHosts\\com\.sfdt\.host$/);
 
-    // The installer should have spawned `reg add <key> /ve /t REG_SZ /d <manifestPath> /f`.
     const regAdd = execaCalls.find((c) => c.cmd === 'reg' && c.args.includes('add'));
     expect(regAdd).toBeTruthy();
     expect(regAdd.args).toContain('/ve');
@@ -290,7 +291,6 @@ describe('uninstallNativeHost', () => {
     const r = await uninstallNativeHost({ platform: 'darwin', browser: 'chrome' });
     expect(r.ok).toBe(true);
     expect(r.results[0].removed).toBe(true);
-    // After uninstall, the file is gone.
     expect(fsState.has(r.results[0].manifestPath)).toBe(false);
   });
 
@@ -301,8 +301,6 @@ describe('uninstallNativeHost', () => {
   });
 
   it('reports "not supported" for browsers on an unknown platform', async () => {
-    // BROWSER_DIRS has no entry for e.g. freebsd, so manifestDirsForBrowser
-    // returns undefined for every browser and uninstall skips them.
     const r = await uninstallNativeHost({ platform: 'freebsd', browser: 'all' });
     expect(r.ok).toBe(true);
     expect(r.results.every((res) => res.removed === false && res.reason === 'not supported')).toBe(true);
@@ -340,9 +338,6 @@ describe('nativeHostStatus', () => {
   });
 
   it('treats a corrupt manifest as installed-but-unreadable (null host metadata)', async () => {
-    // Install to get the real manifest path, then overwrite it with invalid
-    // JSON so readJson throws and the catch falls back to manifest=null —
-    // installed:true but no hostPath/origins.
     const install = await installNativeHost({
       extensionId: VALID_EXTENSION_ID,
       hostPath: HOST_PATH,

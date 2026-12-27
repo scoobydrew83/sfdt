@@ -49,8 +49,7 @@ export function registerScratchCommand(program) {
     .action(async (target, options) => {
       const jsonMode = !!options.json;
       try {
-        // Deleting a scratch org is irreversible — confirm first, mirroring
-        // `data delete`. Non-interactive runs must pass --yes.
+        // GUARD(test: test/commands/scratch.test.js::refuses to delete non-interactively without --yes): scratch org deletion is irreversible
         if (!options.yes) {
           const nonInteractive =
             jsonMode || process.env.SFDT_NON_INTERACTIVE === 'true' || !process.stdin.isTTY;

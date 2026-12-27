@@ -1,6 +1,3 @@
-// Shared helpers for the build tracking scripts. Only REST endpoints are used,
-// through the `gh` CLI, which must be signed in with access to the repository.
-
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -15,17 +12,13 @@ export const TITLES = {
   release: '[Build] Release checklist',
 };
 
-// A hidden first line that identifies each build issue even if its title is edited.
 export const MARKERS = {
   tracker: '<!-- currency-build:tracker -->',
   decisions: '<!-- currency-build:decisions -->',
   release: '<!-- currency-build:release -->',
 };
 
-// ---------------------------------------------------------------- arguments
-
-// spec maps each accepted option to 'flag' or 'value'. Anything else is an error,
-// so a mistyped option can never start a real run.
+// GUARD(test: test/audit-tracking-scripts.test.js::refuses an option it does not know, so a typing error starts no real run): a mistyped option could start a real run
 export function parseArgs(spec, usage) {
   const out = {};
   const argv = process.argv.slice(2);
@@ -61,8 +54,7 @@ export function detectRepo(given) {
   return `${m[1]}/${m[2]}`;
 }
 
-// Refuses a directory inside the repository: these files name the repository
-// and must never be committed.
+// GUARD(test: test/audit-tracking-scripts.test.js::writes no file that names the repository into the repository): a file that names the repository could be committed
 export function outsideRepo(dir, option) {
   const r = spawnSync('git', ['rev-parse', '--show-toplevel'], { cwd: HERE, encoding: 'utf8' });
   const root = (r.stdout || '').trim();
@@ -72,8 +64,6 @@ export function outsideRepo(dir, option) {
   }
   return target;
 }
-
-// ---------------------------------------------------------------- GitHub
 
 export function gh(method, endpoint, body) {
   const cmd = ['api', '-X', method, endpoint];
@@ -86,8 +76,7 @@ export function gh(method, endpoint, body) {
 
 const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
-// Every write goes through here: a pause between writes, and up to three
-// retries when GitHub answers with a rate limit.
+// GUARD(adr: 0045): GitHub limits how fast issues may be created
 export function write(method, endpoint, body) {
   for (let attempt = 1; ; attempt++) {
     try {
@@ -102,7 +91,7 @@ export function write(method, endpoint, body) {
   }
 }
 
-// `gh api --paginate` can stop after the first page, so page by hand.
+// GUARD(test: test/audit-tracking-scripts.test.js::reads every page of a list from GitHub): gh --paginate can stop after the first page
 export function listAll(endpoint) {
   const out = [];
   for (let page = 1; ; page++) {
@@ -115,23 +104,15 @@ export function listAll(endpoint) {
   return out;
 }
 
-// The work item id at the start of an issue title: "[N1] ..." gives "N1",
-// "[N12-R] ..." gives "N12-R" (a removal follow-up).
 export const itemIdOf = (title) => (title.match(/^\[([NXL]\d+(?:-R)?)\]/) || [])[1] || null;
 
-// A build issue is found by the marker that opens its body, or by its exact
-// title. An issue that only quotes the marker somewhere in its text is not one.
+// GUARD(test: test/audit-tracking-scripts.test.js::finds an issue by the marker at its start, and not by a quote of the marker): an issue that quotes the marker would be overwritten
 export function findBuildIssue(issues, key) {
   const found = issues.find((i) => (i.body || '').trimStart().startsWith(MARKERS[key])) || issues.find((i) => i.title === TITLES[key]);
   if (found || key !== 'tracker') return found || null;
-  // A tracker whose marker and title were both edited away is still the one
-  // issue labelled "tracker" that carries the "Progress page:" line.
   return issues.find((i) => (i.labels || []).some((l) => l.name === 'tracker') && /^Progress page:/m.test(i.body || '')) || null;
 }
 
-// ---------------------------------------------------------------- build state
-
-// Status labels in the order they win when an issue carries more than one.
 export const STATUS = [
   ['status:needs-human', 'needs-human', 'Needs the owner'],
   ['status:in-review', 'in-review', 'In review'],
@@ -143,9 +124,6 @@ export const STATUS = [
   ['status:waits-for-salesforce', 'waits-for-salesforce', 'Waiting for Salesforce'],
 ];
 
-// `met` holds the ids of items whose dependents may start: closed items and
-// items of which a pull request has merged (status:partly-merged, or any
-// ticked box, whatever label a later pull request sets).
 export function statusOf(issue, item, met) {
   if (issue.state === 'closed') {
     return ['not_planned', 'duplicate'].includes(issue.state_reason) ? { key: 'not-planned', text: 'Not planned' } : { key: 'done', text: 'Done' };
@@ -158,11 +136,7 @@ export function statusOf(issue, item, met) {
   return { key: 'not-started', text: 'Not started' };
 }
 
-// Reads markdown task boxes whose bold id matches `idPattern`, for example
-// "- [x] **U012** ...". In a work-item issue a ticked box means the id is
-// merged: the build session ticks it after the merge. A ticked box whose text
-// starts "not planned" after the id ("- [x] **G26** not planned (DEC-16): ...")
-// is counted apart.
+// GUARD(test: test/audit-tracking-scripts.test.js::counts a ticked box marked as not planned by itself): an id that will never be built would count as built
 export function boxes(body, idPattern) {
   const re = new RegExp(`^- \\[([ xX])\\] \\*\\*(${idPattern})\\*\\*(.*)$`);
   const out = { total: 0, ticked: new Set(), open: new Set(), notPlanned: new Set() };
@@ -180,8 +154,6 @@ export function boxes(body, idPattern) {
 const BOX_IDS = '(?:[UVG]\\d+|[NXL]\\d+-[a-z])';
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-// Reads issues and open pull requests once and returns the state every
-// tracking script reports from. It changes nothing.
 export function collectState(repo) {
   const issues = listAll(`repos/${repo}/issues?state=all`).filter((i) => !i.pull_request);
   const pulls = listAll(`repos/${repo}/pulls?state=open`);
@@ -200,8 +172,6 @@ export function collectState(repo) {
   const hasLabel = (issue, name) => issue.labels.some((l) => l.name === name);
   const met = new Set([...byItem].filter(([, i]) => i.state === 'closed' || hasLabel(i, 'status:partly-merged') || boxes(i.body, BOX_IDS).ticked.size > 0).map(([id]) => id));
 
-  // A pull request belongs to an issue when its body says "Part of #<issue>",
-  // or, failing that, when its branch is the one the roadmap names.
   const partOf = (issue) => (issue ? pulls.find((p) => new RegExp(`\\bPart of #${issue.number}\\b`).test(p.body || '')) : null);
   const pullFor = (item, issue) => partOf(issue) || pulls.find((p) => new RegExp(`^${escapeRe(item.branch)}(-\\d+)?$`).test(p.head.ref)) || null;
 
@@ -211,8 +181,6 @@ export function collectState(repo) {
     const status = issue ? statusOf(issue, item, met) : { key: 'no-issue', text: 'No issue' };
     const b = boxes(issue ? issue.body : '', BOX_IDS);
     const all = [...item.ids.map((e) => e.id), ...item.extra_checks.map((x) => x.id)];
-    // What counts as merged: the ticked boxes, and every box of an item closed
-    // as completed, except those marked not planned.
     const done = new Set(status.key === 'done' ? all.filter((id) => !b.notPlanned.has(id)) : status.key === 'not-planned' ? [] : [...b.ticked]);
     const notPlanned = new Set(status.key === 'not-planned' ? all : [...b.notPlanned]);
     return {
@@ -226,8 +194,6 @@ export function collectState(repo) {
   });
   const stateOf = new Map(items.map((i) => [i.id, i]));
 
-  // An audit id can be listed in two items. It is done when it is done in
-  // every item that lists it, and not planned when no item will build it.
   const listings = new Map();
   for (const item of roadmap.items) for (const e of item.ids) listings.set(e.id, [...(listings.get(e.id) || []), item.id]);
   let idsDone = 0;
@@ -236,7 +202,6 @@ export function collectState(repo) {
     if (where.every((w) => stateOf.get(w)._notPlanned.has(id))) idsNotPlanned++;
     else if (where.every((w) => stateOf.get(w)._done.has(id) || stateOf.get(w)._notPlanned.has(id))) idsDone++;
   }
-  // A defect is fixed when the box of its upgrade id is ticked, that is, merged.
   let defectsFixed = 0;
   for (const item of roadmap.items) {
     const s = stateOf.get(item.id);

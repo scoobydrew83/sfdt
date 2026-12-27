@@ -12,6 +12,7 @@
     "delCount": 1,
     "overwriteProtected": 0,
     "unmapped": 0,
+    "notDeleted": [],
     "testLevel": "NoTestRun",
     "tests": [],
     "testReason": "no impacting metadata changed",

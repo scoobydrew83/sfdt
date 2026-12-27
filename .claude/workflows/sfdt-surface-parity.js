@@ -56,7 +56,6 @@ const REFUTES_PER_SURFACE = 3
 const results = await pipeline(
   args,
 
-  // Stage 1 - derive the surface's real inclusion rule, then classify every gap against it.
   (item) => agent(
     `You are auditing the sfdt repo (CWD is the repo root) for CLI-to-surface parity.
 
@@ -78,10 +77,9 @@ Note: generated/ is machine-generated and must never be hand-edited (golden prin
     { label: `intent:${item.surface}`, phase: 'Intent', schema: CLASSIFY_SCHEMA },
   ),
 
-  // Stage 2 - adversarially refute this surface's REAL_GAP claims as soon as its stage 1 lands.
   (res, item) => {
     if (!res) return null
-    // Only ids we actually handed the agent count; a misspelled or invented id is dropped.
+    // GUARD(test: test/repo-tools-guards.test.js::drops ids an agent made up, and reports undocumented gaps without a refutation): an agent can misspell or invent an id
     const known = new Set(item.gaps.map(g => g.id))
     const classified = res.classified.filter(c => known.has(c.id))
     const real = classified.filter(c => c.verdict === 'REAL_GAP')
@@ -94,9 +92,7 @@ Note: generated/ is machine-generated and must never be hand-edited (golden prin
     if (unverified.length) {
       log(`${item.surface}: ${real.length} REAL_GAP claims, verifying the top ${picked.length} by MCP-tool signal - ${real.length - picked.length} carried forward unverified`)
     }
-    // UNDOCUMENTED is where the drift signal lands ("the flag says false but the
-    // feature ships"). Do NOT refute these - they are policy-vs-reality claims a
-    // contract lint can settle mechanically. Carry them to the report untouched.
+    // GUARD(test: test/repo-tools-guards.test.js::drops ids an agent made up, and reports undocumented gaps without a refutation): these are policy claims, so they go to the report without a refutation
     const undocumented = classified.filter(c => c.verdict === 'UNDOCUMENTED')
 
     return parallel(picked.map(c => () =>

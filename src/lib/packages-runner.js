@@ -88,9 +88,7 @@ export async function readPackageNotes(config) {
   if (!parsed || typeof parsed !== 'object' || typeof parsed.packages !== 'object' || parsed.packages === null) {
     throw new Error(`${file} is missing a "packages" object.`);
   }
-  // Keys from the file are untrusted (see UNSAFE_KEYS): the file is committed, so
-  // a poisoned key travels with a clone. Dropped rather than refused, because one
-  // bad key should not make an otherwise readable store unusable.
+  // GUARD(test: test/lib/packages-runner.test.js::drops a poisoned key of a committed file and keeps the rest): the notes file is committed; one bad key must not block the rest
   const unsafe = Object.keys(parsed.packages).filter((k) => UNSAFE_KEYS.has(k));
   if (unsafe.length > 0) {
     parsed.packages = Object.fromEntries(
@@ -98,8 +96,7 @@ export async function readPackageNotes(config) {
     );
   }
   if (parsed.version !== undefined && Number(parsed.version) > NOTES_FORMAT_VERSION) {
-    // Refuse rather than guess: a newer sfdt may mean something different by
-    // the same keys, and quietly rewriting the file would destroy that.
+    // GUARD(test: test/lib/packages-runner.test.js::refuses a NEWER format version rather than guessing at it): rewriting a newer format would destroy it
     throw new Error(
       `${file} is format version ${parsed.version}, but this sfdt understands ${NOTES_FORMAT_VERSION}. Upgrade sfdt.`,
     );
@@ -154,8 +151,6 @@ export async function writePackageNote(config, key, patch, { now } = {}) {
   if (errors.length > 0) throw new Error(errors.join(' '));
 
   const store = await readPackageNotes(config);
-  // `hasOwn`, not a bare index: a bare lookup for an inherited name would return
-  // something off Object.prototype instead of a note.
   const existing = Object.hasOwn(store.packages, key) ? { ...store.packages[key] } : {};
 
   for (const field of KNOWN_NOTE_FIELDS) {
@@ -164,18 +159,10 @@ export async function writePackageNote(config, key, patch, { now } = {}) {
     if (value === '' || value === null) delete existing[field];
     else existing[field] = value;
   }
-  // Stamp WHEN the version was recorded, because a two-year-old note is weak
-  // evidence and the reader deserves to see that rather than a bare number.
   if ('latestKnown' in patch && patch.latestKnown) {
     existing.latestCheckedAt = now ?? new Date().toISOString().slice(0, 10);
   }
 
-  // Assembled on a NULL-PROTOTYPE object rather than an object literal. The
-  // UNSAFE_KEYS refusal above already rejects the three dangerous names; this
-  // removes the thing they would have reached, so the write is inert even if a
-  // future caller finds a path around the guard. `JSON.stringify` treats a
-  // null-prototype object exactly like a plain one, so the file shape is
-  // unchanged.
   const packages = Object.assign(Object.create(null), store.packages);
   packages[key] = existing;
 

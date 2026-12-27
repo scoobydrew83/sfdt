@@ -39,33 +39,22 @@ ICON = EXT / "public" / "icon" / "128.png"
 CATALOG = REPO / "generated" / "chrome-features.json"
 LISTING = EXT / "listing.md"
 
-# The background is a bilinear blend of four corner colours, not a simple
-# diagonal ramp. These were least-squares fitted to the 0.10.0 tile's clean
-# background pixels (rmse 4.7; a naive diagonal ramp scored 19.7). Colours are
-# size-independent, so both tiles share them.
 GRAD_TL, GRAD_TR = (0x4D, 0x3E, 0xC3), (0x85, 0x6E, 0xF3)
 GRAD_BL, GRAD_BR = (0x58, 0x4F, 0xE1), (0x7C, 0x4B, 0xEE)
 
 SPECS = {
-    # Measured off the shipped 0.10.0 tile — keep stable so rebuilds don't drift.
     "small": dict(
         out="promo-small-440x280.png",
         size=(440, 280),
-        pill=(40, 36, 190, 66),          # x0, y0, x1, y1 — fully rounded
-        tile_xy=(40, 92), tile_wh=96, tile_r=22,   # white rounded square
+        pill=(40, 36, 190, 66),
+        tile_xy=(40, 92), tile_wh=96, tile_r=22,
         icon_xy=(58, 110), icon_wh=60,
-        # Soft drop shadow under the white tile, profiled off the original: ~0.81
-        # brightness right at the lower edge, back to 1.0 by ~18px below.
         shadow_offset=(0, 6), shadow_blur=10, shadow_alpha=80,
         text_x=161, pill_pad=7,
         y_wordmark=95, y_name=143, y_tag1=185, y_tag2=206,
         f_pill=13, f_wordmark=40, f_name=24, f_tag=15,
         dots_y=232, dots_x=16, dots_step=12, dots_r=2,
     ),
-    # Authored for 2.5:1, not scaled from the small tile. The lockup centres on
-    # both axes — left-anchoring it the way the 440x280 does leaves the right
-    # half of a 1400px canvas visibly empty — and runs bigger, since the marquee
-    # is only ever displayed large.
     "marquee": dict(
         out="promo-marquee-1400x560.png",
         size=(1400, 560),
@@ -142,7 +131,6 @@ def rounded(size, box, radius, fill):
 
 def build(spec) -> Image.Image:
     name, count = item_name(), feature_count()
-    # "SFDT for Salesforce" renders as a bold wordmark plus a lighter qualifier.
     wordmark, _, qualifier = name.partition(" ")
 
     size = spec["size"]
@@ -150,7 +138,6 @@ def build(spec) -> Image.Image:
     pill = spec["pill"]
     img = gradient(size)
 
-    # Dot texture along the lower band — subtle, matches the original art.
     dots = Image.new("RGBA", size, (0, 0, 0, 0))
     d = ImageDraw.Draw(dots)
     step, r = spec["dots_step"], spec["dots_r"]
@@ -196,7 +183,7 @@ def build(spec) -> Image.Image:
     draw.text((x, spec["y_tag2"]), "admins & developers",
               font=f_tag, fill=(255, 255, 255, 200))
 
-    return img.convert("RGB")  # CWS: 24-bit RGB, no alpha
+    return img.convert("RGB")
 
 
 def render(spec) -> bytes:

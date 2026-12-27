@@ -63,7 +63,7 @@ export function mcpServerSpec(
   const exists = deps.exists ?? ((f: string) => existsSync(f));
   const projectRoot = findProjectRoot(options.workspaceRoot, { platform, exists });
   if (!projectRoot) return null;
-  // The server splits SFDT_MCP_PROJECT_ROOTS on the path delimiter.
+  // GUARD(test: vscode/test/mcp-provider.test.ts::G13: a project path that SFDT_MCP_PROJECT_ROOTS cannot hold as one entry gets): the server splits this variable at the path delimiter
   if (projectRoot.includes(platform === 'win32' ? path.win32.delimiter : path.posix.delimiter)) return null;
   const cli = options.cliPath || 'sfdt';
   const args = ['mcp', 'start'];

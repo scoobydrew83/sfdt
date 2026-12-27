@@ -131,10 +131,8 @@ describe('health-modal — showReport', () => {
     expect(document.querySelector('.sfdt-health-flow-name')?.textContent).toBe('My Flow');
     expect(document.querySelector('.sfdt-health-score')?.textContent).toBe('84');
     expect(document.querySelector('.sfdt-health-rating')?.textContent).toBe('Very Good');
-    // Four severity summary cards.
     expect(document.querySelectorAll('.sfdt-health-card')).toHaveLength(4);
-    expect(document.querySelector('.sfdt-health-card-value')?.textContent).toBe('1'); // high count
-    // Five profile metric cards.
+    expect(document.querySelector('.sfdt-health-card-value')?.textContent).toBe('1');
     expect(document.querySelectorAll('.sfdt-health-metric')).toHaveLength(5);
   });
 

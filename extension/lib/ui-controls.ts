@@ -1,23 +1,3 @@
-// Shared control builders — the constructive half of the design system.
-//
-// lib/tokens.ts holds the VALUES, lib/ui-styles.ts holds the CLASSES, and this
-// file holds the BUILDERS that put them together. It exists because a class on
-// its own does not get used: at the time it was written the extension had 134
-// hand-built `<button>` elements and only 11 of them wore `.sfdt-btn`. Every
-// other one was `createElement('button')` + a `style.cssText` string, and
-// because each site retyped that string from memory, the same button existed in
-// four slightly different sizes with three different glyph conventions
-// (`▶ Run`, `★ Save`, `🔎 Explain`).
-//
-// The fix is not a stricter rule, it is a shorter path: `button({...})` is less
-// typing than the cssText line it replaces, so the correct thing is also the
-// lazy thing. lib/popup.ts had already discovered this and grown a private
-// `button()`; this is that helper promoted, with the variants the other
-// surfaces needed.
-//
-// DOM discipline (CLAUDE.md rule 1) holds here: createElement + textContent,
-// never innerHTML. Icons are inline SVG from lib/icons.ts.
-
 import { icon } from './icons.js';
 
 export type ButtonVariant = 'default' | 'primary' | 'ghost' | 'danger';
@@ -79,9 +59,6 @@ export function button(opts: ButtonOpts): HTMLButtonElement {
   }
 
   if (opts.title) b.title = opts.title;
-  // Only set aria-label when it adds something: on a labelled button whose
-  // visible text already IS the name, a redundant aria-label is noise that can
-  // also drift out of sync with the text beside it.
   if (opts.ariaLabel || !opts.label) b.setAttribute('aria-label', name);
   if (opts.disabled) b.disabled = true;
   if (opts.onClick) b.addEventListener('click', opts.onClick);

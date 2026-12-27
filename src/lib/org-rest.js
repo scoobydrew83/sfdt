@@ -32,8 +32,7 @@ export async function orgRest(orgAlias, urlPath, { method = 'GET', body, timeout
   if (method !== 'GET') args.push('--method', method);
   for (const [name, value] of Object.entries(headers ?? {})) args.push('--header', `${name}:${value}`);
   if (body !== undefined) args.push('--body', JSON.stringify(body));
-  // sf colorizes this command's output even without a TTY, which breaks
-  // JSON.parse. Same workaround as detectOrgRelease in org-release.js.
+  // GUARD(test: test/lib/org-rest.test.js::turns color off, which sf uses here even without a terminal): sf colors this output without a terminal, which breaks the JSON
   const opts = { env: { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0' } };
   if (timeoutMs) opts.timeout = timeoutMs;
   const resp = await execa('sf', args, opts);

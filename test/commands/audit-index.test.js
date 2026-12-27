@@ -128,3 +128,13 @@ describe('audit --index', () => {
     expect(process.exitCode).toBe(1);
   });
 });
+
+describe('audit --index guards', () => {
+  it('exits 1 when only a monitor check errored', async () => {
+    const errored = snap([{ id: 'limits', title: 'Org limits', status: 'error', summary: 'unreachable', findings: [] }]);
+    runIndexEvidence.mockResolvedValue({ audit, monitor: errored, evidence: buildIndexEvidence({ audit, monitor: errored }) });
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    await createProgram().parseAsync(['node', 'sfdt', 'audit', '--index']);
+    expect(process.exitCode).toBe(1);
+  });
+});

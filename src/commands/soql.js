@@ -20,7 +20,7 @@ import { emitJson, emitJsonError } from '../lib/output.js';
 
 /** Wrap a runner call with the shared config/json/error plumbing. */
 function makeAction(fn, { render } = {}) {
-  // Commander invokes actions with (positionals..., options, command).
+  // GUARD(test: test/commands/soql.test.js::describe delegates the sObject name and flags): Commander appends (options, command) to action args
   return async (...cliArgs) => {
     const options = cliArgs[cliArgs.length - 2];
     const positionals = cliArgs.slice(0, -2);
@@ -164,7 +164,7 @@ export function registerSoqlCommand(program) {
           tooling: options.tooling,
           localOnly: options.localOnly,
         });
-        // CI gate: an invalid query exits non-zero (envelope still emitted in --json).
+        // GUARD(test: test/commands/soql.test.js::validate exits 0 for a valid query and 1 for an invalid one): invalid query must exit 1
         if (!result.valid) process.exitCode = 1;
         return result;
       },

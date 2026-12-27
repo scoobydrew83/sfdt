@@ -14,11 +14,6 @@ import { PROTOCOL_VERSION } from '@sfdt/flow-core/bridge-contract';
 
 const FIXED_TOKEN = 'test-bridge-token-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 
-// ─── Mock fs-extra so the bridge token loader reads a known value. ───────────
-// Match the token file by suffix rather than full path — this stays correct
-// regardless of what the real homedir resolves to on the test machine, so we
-// don't have to mock the `os` built-in (which is fragile through Vitest ESM).
-
 const TOKEN_PATH_SUFFIX = '/.sfdt/bridge-token';
 const isTokenPath = (p) => typeof p === 'string' && p.endsWith(TOKEN_PATH_SUFFIX);
 
@@ -157,7 +152,7 @@ describe('POST /api/bridge/exchange — contract validation', () => {
     const res = await request(app)
       .post('/api/bridge/exchange')
       .set('Authorization', `Bearer ${FIXED_TOKEN}`)
-      .send({ requestId: 'r1', kind: 'rollback', flowId: '301AB' /* no toVersion */ });
+      .send({ requestId: 'r1', kind: 'rollback', flowId: '301AB' });
     expect(res.status).toBe(400);
     expect(res.body.code).toBe('REQUEST_INVALID');
   });
@@ -166,15 +161,13 @@ describe('POST /api/bridge/exchange — contract validation', () => {
     const res = await request(app)
       .post('/api/bridge/exchange')
       .set('Authorization', `Bearer ${FIXED_TOKEN}`)
-      .send({ requestId: 'echo-me', kind: 'compare', left: 'a' /* no right */ });
+      .send({ requestId: 'echo-me', kind: 'compare', left: 'a' });
     expect(res.body.requestId).toBe('echo-me');
   });
 });
 
 describe('POST /api/bridge/exchange — dispatch', () => {
   it('rejects ai when the project has not opted into AI features', async () => {
-    // MOCK_CONFIG.features = {} → features.ai is falsy, so the handler short-
-    // circuits before touching any AI provider.
     const res = await request(app)
       .post('/api/bridge/exchange')
       .set('Authorization', `Bearer ${FIXED_TOKEN}`)
@@ -228,7 +221,6 @@ describe('POST /api/bridge/exchange — dispatch', () => {
       expect(res.body.data.audit).toMatchObject({ timestamp: 't-a', data: { org: 'dev' } });
       expect(res.body.data.monitor).toMatchObject({ timestamp: 't-m', data: { org: 'dev' } });
     } finally {
-      // Restore the default suffix-based mocks for subsequent tests.
       fs.pathExists.mockImplementation(async (p) => typeof p === 'string' && p.endsWith('/.sfdt/bridge-token'));
       fs.readJson.mockResolvedValue({});
     }
@@ -246,9 +238,6 @@ describe('POST /api/bridge/exchange — dispatch', () => {
   });
 
   it('returns the latest quality snapshot, preserving a SKIPPED verdict', async () => {
-    // A skipped scan reports zero violations exactly like a clean one. The
-    // route must pass the verdict through untouched so the extension can show
-    // "skipped" rather than a green result (J-1 policy parity).
     const { readLatestLog } = await import('../../src/lib/log-writer.js');
     readLatestLog.mockResolvedValue({
       schemaVersion: '1',
@@ -321,10 +310,6 @@ describe('POST /api/bridge/exchange — dispatch', () => {
   });
 
   it('runs flow-core for the quality kind and returns a score', async () => {
-    // Phase 5: the bridge now wires `quality` through to @sfdt/flow-core.
-    // The contract field is named `flowXml` for the eventual file-path
-    // shape; for now we ship JSON-stringified Tooling-API Metadata.
-    // Saved at the current API version so the outdated-version rule stays quiet.
     const { CURRENT_API_NUMBER } = await import('../helpers/current-api-version.js');
     const flowMetadata = {
       label: 'Demo',
@@ -349,16 +334,11 @@ describe('POST /api/bridge/exchange — dispatch', () => {
   });
 
   it('accepts a legitimate 300 KB flowXml payload (above Express default but under MAX_FLOW_XML_BYTES)', async () => {
-    // Express's default body limit is 100 KB; the bridge mounts a 6 MB
-    // parser on /api/bridge so realistic Flow.Metadata (200–800 KB)
-    // reaches the handler. This test exists to prevent a regression that
-    // would silently truncate complex flows.
     const flow = {
       label: 'Big',
       description: 'present',
       apiVersion: 60,
       processType: 'Flow',
-      // pad with assignments to push the payload well over the 100 KB Express default
       assignments: Array.from({ length: 5000 }, (_, i) => ({
         name: `A_${i}`,
         label: 'Set',
@@ -366,7 +346,7 @@ describe('POST /api/bridge/exchange — dispatch', () => {
       })),
     };
     const flowXml = JSON.stringify(flow);
-    expect(flowXml.length).toBeGreaterThan(150_000); // sanity: well above 100 KB
+    expect(flowXml.length).toBeGreaterThan(150_000);
     const res = await request(app)
       .post('/api/bridge/exchange')
       .set('Authorization', `Bearer ${FIXED_TOKEN}`)
@@ -376,8 +356,6 @@ describe('POST /api/bridge/exchange — dispatch', () => {
   });
 
   it('rejects an over-the-5MB-cap flowXml at the route guard (REQUEST_INVALID, not Express 413)', async () => {
-    // 6 MB string — above MAX_FLOW_XML_BYTES (5 MB) but under the express.json
-    // limit (6 MB) so the route guard is what fires, not the body parser.
     const oversized = '"' + 'a'.repeat(5 * 1024 * 1024 + 1024) + '"';
     const res = await request(app)
       .post('/api/bridge/exchange')
@@ -385,6 +363,17 @@ describe('POST /api/bridge/exchange — dispatch', () => {
       .send({ requestId: 'r-big', kind: 'quality', flowXml: oversized });
     expect(res.status).toBe(200);
     expect(res.body.ok).toBe(false);
+    expect(res.body.code).toBe('REQUEST_INVALID');
+    expect(res.body.error).toMatch(/exceeds/i);
+  });
+
+  it('measures the flowXml cap in UTF-8 bytes, not string length', async () => {
+    const flowXml = JSON.stringify({ label: '\u20ac'.repeat(1_900_000) });
+    expect(flowXml.length).toBeLessThan(5 * 1024 * 1024);
+    const res = await request(app)
+      .post('/api/bridge/exchange')
+      .set('Authorization', `Bearer ${FIXED_TOKEN}`)
+      .send({ requestId: 'r-multibyte', kind: 'quality', flowXml });
     expect(res.body.code).toBe('REQUEST_INVALID');
     expect(res.body.error).toMatch(/exceeds/i);
   });
@@ -401,11 +390,6 @@ describe('POST /api/bridge/exchange — dispatch', () => {
 });
 
 describe('POST /api/bridge/exchange — telemetry.snapshot dispatch', () => {
-  // The bridge resolves the snapshot file against the projectRoot threaded
-  // through mountBridgeRoutes (MOCK_CONFIG._projectRoot === '/project'), and
-  // fs-extra.outputJson is mocked at the top of this file — no real disk I/O
-  // happens, so no temp dir or chdir is required.
-
   it('writes a snapshot to .sfdt/telemetry-snapshot.json and echoes the path back', async () => {
     outputJsonSpy.mockClear();
     const res = await request(app)
@@ -426,7 +410,7 @@ describe('POST /api/bridge/exchange — telemetry.snapshot dispatch', () => {
     expect(res.body.data.writtenTo).toContain('telemetry-snapshot.json');
     expect(outputJsonSpy).toHaveBeenCalledOnce();
     const [file, payload] = outputJsonSpy.mock.calls[0];
-    expect(file).toContain('.sfdt/telemetry-snapshot.json');
+    expect(file).toBe('/project/.sfdt/telemetry-snapshot.json');
     expect(payload.monthKey).toBe('2026-05');
     expect(payload.counters['canvas-search'].activated).toBe(3);
     expect(payload.writtenAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
@@ -462,11 +446,6 @@ describe('POST /api/bridge/exchange — telemetry.snapshot dispatch', () => {
 });
 
 describe('GET /api/bridge/ping — disabledFeatures wiring', () => {
-  // Integration test: build a fresh app whose projectRoot points at a temp
-  // dir, write a real .sfdt/feature-flags.json there, and assert the disabled
-  // array flows through. The bridge resolves feature-flags.json against the
-  // explicit projectRoot passed to mountBridgeRoutes (NOT process.cwd()), so
-  // each case stands up its own app instance scoped to its temp dir.
   let tmp;
   let localApp;
   beforeEach(async () => {
@@ -540,7 +519,6 @@ describe('POST /api/bridge/exchange — manifest.discover / manifest.render (pro
       .send({ requestId: 'md1', kind: 'manifest.discover' });
     expect(res.status).toBe(200);
     expect(res.body.ok).toBe(true);
-    // MOCK_CONFIG.defaultOrg === 'dev' backs the org fallback.
     expect(res.body.data).toEqual({ org: 'dev', types: ['ApexClass', 'Flow'] });
     expect(execa).toHaveBeenCalledWith('sf', [
       'org', 'list', 'metadata-types', '--json', '--target-org', 'dev',
@@ -684,10 +662,6 @@ describe('POST /api/flow/quality (direct endpoint)', () => {
 });
 
 describe('flow quality takes the project API version', () => {
-  // A project on a preview release (one past GA) and a flow saved six versions
-  // behind it: past the six-version threshold for the project, but only five
-  // behind the GA default and two behind the old fixed default of 65, so only
-  // a caller that passes the project's version reports it.
   let flow;
   let projectVersion;
   let projectApp;

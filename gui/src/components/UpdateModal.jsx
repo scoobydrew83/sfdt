@@ -3,7 +3,7 @@ import { IconX, IconDownload, IconAlertTri } from '../Icons.jsx';
 import { stream } from '../api.js';
 
 export default function UpdateModal({ current, latest, onClose }) {
-  const [status, setStatus]   = useState('idle'); // idle | running | restarting | done | error
+  const [status, setStatus]   = useState('idle');
   const [lines, setLines]     = useState([]);
   const [exitCode, setExitCode] = useState(null);
   const [errorMsg, setErrorMsg] = useState(null);
@@ -87,7 +87,7 @@ export default function UpdateModal({ current, latest, onClose }) {
 
     es.onerror = (err) => {
       if (deadRef.current) return;
-      // Surface the server's message (e.g. 409 "An update is already in progress").
+      // GUARD(test: gui/src/components/UpdateModal.test.jsx::a refused update shows the reason the server gave): the user would not learn why the update was refused
       if (err?.message) setErrorMsg(err.message);
       setStatus('error');
       es.close();

@@ -1,7 +1,5 @@
 const BASE = '/api';
 
-// ─── Response type definitions ────────────────────────────────────────────────
-
 /**
  * @typedef {{ date: string|null, status: string|null, checks: Array<{name:string, status:string, message:string|null}> }} PreflightResult
  * @typedef {{ date: string|null, status: 'drift'|'clean'|'error'|null, error?: string, components: Array<{name:string, type:string, drift:string}> }} DriftResult
@@ -25,18 +23,12 @@ async function httpError(res) {
   try {
     const body = await res.clone().json();
     if (body && typeof body.error === 'string') detail = body.error;
-  } catch { /* non-JSON / empty body */ }
+  } catch { }
   const err = new Error(detail ? `${res.status} ${detail}` : `${res.status} ${res.statusText}`);
   err.status = res.status;
   err.detail = detail || res.statusText;
   return err;
 }
-
-// ─── Auth state ──────────────────────────────────────────────────────────────
-// The dashboard authenticates every /api call with a one-time launch token
-// (regenerated on each `sfdt ui` start). If that token is missing or stale, the
-// CSRF handshake 401s. We must NOT cache that rejection forever (it would brick
-// every page), and we must tell the user how to recover.
 
 let csrfTokenPromise = null;
 let authExpired = false;
@@ -55,7 +47,7 @@ export function isAuthExpired() {
 
 function flagAuthExpired() {
   authExpired = true;
-  authListeners.forEach((cb) => { try { cb(); } catch { /* ignore */ } });
+  authListeners.forEach((cb) => { try { cb(); } catch { } });
 }
 
 /** Read the launch token from the URL or sessionStorage. On the first read from
@@ -67,8 +59,7 @@ export function launchToken() {
   const fromUrl = new URLSearchParams(window.location.search).get('token');
   if (fromUrl) {
     sessionStorage.setItem('sfdt_launch_token', fromUrl);
-    // Remove only the token, preserving other params (e.g. ?theme= from the
-    // VS Code extension). The canonical tokened URL is the one `sfdt ui` prints.
+    // GUARD(test: gui/src/api.test.js::reads the token from the URL, persists it, and scrubs it from the URL): the theme parameter must survive when the token goes
     const url = new URL(window.location.href);
     url.searchParams.delete('token');
     window.history.replaceState({}, '', url.pathname + url.search + url.hash);
@@ -85,8 +76,7 @@ async function getCsrfToken() {
         headers: token ? { 'Authorization': `Bearer ${token}` } : {},
       });
       if (!res.ok) {
-        // Stale/missing launch token: drop it so a fresh ?token= can replace it,
-        // and surface a recoverable "session expired" state to the UI.
+        // GUARD(test: gui/src/api.test.js::a refused handshake is reported, forgets the launch token and is tried again): a stale token would block the login with a new one
         sessionStorage.removeItem('sfdt_launch_token');
         flagAuthExpired();
         throw await httpError(res);
@@ -94,7 +84,7 @@ async function getCsrfToken() {
       authExpired = false;
       return (await res.json()).token;
     })();
-    // Never memoize a rejected handshake — the next request must retry.
+    // GUARD(test: gui/src/api.test.js::a refused handshake is reported, forgets the launch token and is tried again): one refused handshake would break every later request
     csrfTokenPromise.catch(() => { csrfTokenPromise = null; });
   }
   return csrfTokenPromise;
@@ -107,9 +97,6 @@ function onMaybeAuthError(res) {
   if (res.status === 401 || res.status === 403) csrfTokenPromise = null;
 }
 
-// EventSource can't set custom headers — callers that need to start an SSE
-// stream against a CSRF-protected endpoint use this to splice the token
-// into the URL.
 export async function csrfQuery() {
   return `csrf=${encodeURIComponent(await getCsrfToken())}`;
 }
@@ -228,7 +215,10 @@ export const api = {
   listManifests:          () => fetchJson('/manifests'),
   /** @returns {Promise<{ xml: string, components: Array<{type:string, member:string}> }>} */
   getManifestContent:     (relPath) => fetchJson(`/manifests/content?path=${encodeURIComponent(relPath)}`),
-  /** @returns {Promise<{ xml: string, addCount: number, delCount: number, filename: string, path: string, ok: boolean }>} */
+  /**
+   * `notDeleted`: removed components kept out of the destructive manifest, each with the reason.
+   * @returns {Promise<{ xml: string, addCount: number, delCount: number, notDeleted: Array<{ type: string, member: string, code: string, reason: string, path: string|null }>, filename: string, path: string, ok: boolean }>}
+   */
   buildManifestFromGit:   (base, head, opts = {}) => postJson('/manifest/build', { base, head, ...opts }),
   /** @returns {Promise<AiAvailability>} */
   aiAvailable:            () => fetchJson('/ai/available'),
@@ -245,6 +235,8 @@ export const api = {
   /** @returns {Promise<{ ok: boolean }>} */
   removeManifestComponent:(relPath, type, member) => postJson('/manifest/remove-component', { relPath, type, member }),
   addManifestComponent:   (relPath, type, member) => postJson('/manifest/add-component',    { relPath, type, member }),
+  /** Type pickers: `types` present in the local source, `registryTypes` every type the Salesforce metadata registry knows. @returns {Promise<{ types: string[], registryTypes: string[], registryVersion: string }>} */
+  manifestTypes:          (pkg) => fetchJson(`/manifest/types${pkg && pkg !== 'all' ? `?package=${encodeURIComponent(pkg)}` : ''}`),
   /** Discover local components of one type. `pkg` scopes to a packageDirectory name ('all' = default source path). @returns {Promise<{ members: string[] }>} */
   discoverComponents:     (type, exclude = [], pkg) => fetchJson(`/manifest/discover?type=${encodeURIComponent(type)}${exclude.length ? `&exclude=${encodeURIComponent(exclude.join(','))}` : ''}${pkg && pkg !== 'all' ? `&package=${encodeURIComponent(pkg)}` : ''}`),
   /** List metadata types in an org (cached scan snapshot when fresh). @returns {Promise<{ org: string, types: string[], cached: boolean, timestamp?: string }>} */
@@ -298,7 +290,6 @@ export const api = {
   docs:                   () => fetchJson('/docs'),
   /** Org-wide Apex coverage + per-class. @returns {Promise<{org:string|null, threshold:number|null, orgWide:number|null, belowThreshold:boolean, classes:Array<{name:string, covered:number, uncovered:number, total:number, pct:number|null}>}>} */
   coverageOrgWide:        () => fetchJson('/coverage'),
-  // ── SOQL console (thin wrappers over soql-runner.js — the single engine) ──
   /** Find sObjects by name substring. @returns {Promise<{org:string, term:string|null, category:string, totalScanned:number, totalMatched:number, truncated:boolean, matches:string[]}>} */
   soqlSObjects:           (org, { term, category, limit } = {}) => fetchJson(`/soql/sobjects?org=${encodeURIComponent(org)}${term ? `&term=${encodeURIComponent(term)}` : ''}${category ? `&category=${encodeURIComponent(category)}` : ''}${limit ? `&limit=${encodeURIComponent(limit)}` : ''}`),
   /** Describe an sObject (fields + child relationships). @returns {Promise<{org:string, name:string, label:string, custom:boolean, queryable:boolean, keyPrefix:string|null, fieldCount:number, filter:string|null, fields:Array, childRelationships:Array}>} */
@@ -315,9 +306,6 @@ export const api = {
   soqlSosl:               (body) => postJson('/soql/sosl', body),
 };
 
-// ─── SSE helpers ──────────────────────────────────────────────────────────────
-// Returns an EventSource-like object with onmessage/onerror setters + close()
-
 export function ssePost(path, body) {
   const url = `${BASE}${path}`;
   let controller = new AbortController();
@@ -332,14 +320,12 @@ export function ssePost(path, body) {
         signal: controller.signal,
       });
       if (!res.ok) {
-        // Surface the server's error body (e.g. 409 "An update is already in
-        // progress") instead of a bare status line, so callers can show a
-        // meaningful message rather than a generic "failed".
+        // GUARD(test: gui/src/api.test.js::a stream the server refuses reports the reason the server gave): the user would see only a status code
         let message = `${res.status} ${res.statusText}`;
         try {
           const data = await res.json();
           if (data?.error) message = data.error;
-        } catch { /* non-JSON body — keep the status line */ }
+        } catch { }
         if (handlers.onerror) handlers.onerror(new Error(message));
         return;
       }
@@ -358,7 +344,7 @@ export function ssePost(path, body) {
           try {
             const payload = JSON.parse(dataLine.slice(6));
             if (handlers.onmessage) handlers.onmessage({ data: payload });
-          } catch { /* skip malformed */ }
+          } catch { }
         }
       }
       if (handlers.ondone) handlers.ondone();
@@ -433,11 +419,10 @@ export function streamChatMessage(messages, pageContext, onChunk, onDone, onErro
             else if (event.type === 'done') { onDone(); return; }
             else if (event.type === 'error') { onError(event.message); return; }
           } catch {
-            // skip malformed lines
           }
         }
       }
-      // Stream ended without explicit done event
+      // GUARD(test: gui/src/api.test.js::a chat stream that ends without a done event still finishes): the chat would wait forever
       onDone();
     } catch (err) {
       if (err.name !== 'AbortError') onError(err.message);

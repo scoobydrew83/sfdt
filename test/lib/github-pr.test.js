@@ -25,7 +25,7 @@ describe('postPrComment', () => {
   });
 
   it('errors clearly when gh is unavailable', async () => {
-    execa.mockRejectedValueOnce(new Error('not found')); // isGhAvailable
+    execa.mockRejectedValueOnce(new Error('not found'));
     const r = await postPrComment('hello');
     expect(r.ok).toBe(false);
     expect(r.error).toMatch(/gh CLI not found/);
@@ -33,8 +33,8 @@ describe('postPrComment', () => {
 
   it('posts the comment via gh pr comment', async () => {
     execa
-      .mockResolvedValueOnce({ stdout: 'gh version 2.0.0' }) // isGhAvailable
-      .mockResolvedValueOnce({ stdout: 'https://github.com/x/y/pull/1#comment' }); // post
+      .mockResolvedValueOnce({ stdout: 'gh version 2.0.0' })
+      .mockResolvedValueOnce({ stdout: 'https://github.com/x/y/pull/1#comment' });
     const r = await postPrComment('hello', { pr: '42', cwd: '/p' });
     expect(r.ok).toBe(true);
     expect(execa).toHaveBeenLastCalledWith('gh', ['pr', 'comment', '42', '--body', 'hello'], { cwd: '/p' });
@@ -51,10 +51,6 @@ describe('postPrComment', () => {
 });
 
 describe('postPrComment is scoped to this repo and redacts (v0.24.0 security gate, H4)', () => {
-  // `gh pr comment <ref>` accepts a full URL, and a URL names a *repository*.
-  // The MCP tool sfdt_pr_comment passes a model-chosen value straight through,
-  // so an injected model could post an org snapshot into a repo the operator
-  // does not own, under the operator's own GitHub identity.
   const okGh = () => execa.mockResolvedValueOnce({ stdout: 'gh version 2.0.0' });
 
   it.each([
@@ -67,7 +63,6 @@ describe('postPrComment is scoped to this repo and redacts (v0.24.0 security gat
     const res = await postPrComment('body', { pr });
     expect(res.ok).toBe(false);
     expect(res.error).toMatch(/invalid PR reference/);
-    // gh was called once for the availability probe, never for the comment.
     expect(execa).toHaveBeenCalledTimes(1);
   });
 
@@ -92,14 +87,13 @@ describe('upsertPrComment (sticky)', () => {
   const MARK = '<!-- sfdt-pr-comment:deploy -->';
   const okGh = () => execa.mockResolvedValueOnce({ stdout: 'gh version 2.0.0' });
 
-  // One line per PR comment, as the --jq filter of the GraphQL listing prints it.
   const line = (id, mine, body) => JSON.stringify({ id, mine, body });
 
   it('U057: edits the comment that carries the marker', async () => {
     const { upsertPrComment } = await import('../../src/lib/github-pr.js');
     okGh();
     execa.mockResolvedValueOnce({ stdout: [line(111, true, `${MARK}\nolder`), line(222, true, `${MARK}\nold`)].join('\n') });
-    execa.mockResolvedValueOnce({ stdout: '{}' }); // PATCH
+    execa.mockResolvedValueOnce({ stdout: '{}' });
     const r = await upsertPrComment('body', { pr: '42', cwd: '/p', marker: MARK });
     expect(r).toMatchObject({ ok: true, action: 'updated' });
     const list = execa.mock.calls[1][1];
@@ -117,9 +111,7 @@ describe('upsertPrComment (sticky)', () => {
     execa.mockResolvedValueOnce({
       stdout: [
         line(101, true, `${MARK}\nours`),
-        // A reviewer quoting our comment, written later.
         line(202, false, `> ${MARK}\n> ours\n\nwhy did this fail?`),
-        // Another account whose body starts with the marker.
         line(303, false, `${MARK}\nsomeone else`),
       ].join('\n'),
     });
@@ -152,11 +144,21 @@ describe('upsertPrComment (sticky)', () => {
     expect(execa.mock.calls[2][1]).toEqual(['pr', 'comment', '42', '--body', `${MARK}\nbody`]);
   });
 
+  it('U057: posts a new comment when the edit of the old one is refused', async () => {
+    const { upsertPrComment } = await import('../../src/lib/github-pr.js');
+    okGh();
+    execa.mockResolvedValueOnce({ stdout: line(111, true, `${MARK}\nold`) });
+    execa.mockRejectedValueOnce(Object.assign(new Error('HTTP 404'), { stderr: 'Not Found' }));
+    execa.mockResolvedValueOnce({ stdout: 'posted' });
+    const r = await upsertPrComment('body', { pr: '42', cwd: '/p', marker: MARK });
+    expect(r).toMatchObject({ ok: true, action: 'created' });
+  });
+
   it('U057: creates the marked comment when none exists, resolving the PR of the branch', async () => {
     const { upsertPrComment } = await import('../../src/lib/github-pr.js');
     okGh();
-    execa.mockResolvedValueOnce({ stdout: '42' }); // gh pr view
-    execa.mockResolvedValueOnce({ stdout: '' }); // no marked comment
+    execa.mockResolvedValueOnce({ stdout: '42' });
+    execa.mockResolvedValueOnce({ stdout: '' });
     execa.mockResolvedValueOnce({ stdout: 'posted' });
     const r = await upsertPrComment('body', { cwd: '/p', marker: MARK });
     expect(r).toMatchObject({ ok: true, action: 'created' });

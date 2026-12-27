@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import path from 'path';
 
-// Mock fs-extra before importing the module under test
 vi.mock('fs-extra', () => {
   return {
     default: {
@@ -75,7 +74,6 @@ describe('loadConfig', () => {
   const configDir = path.join(projectRoot, '.sfdt');
 
   beforeEach(() => {
-    // Default: project root found immediately
     fs.pathExistsSync.mockImplementation((p) => {
       if (p.endsWith('sfdx-project.json')) return true;
       if (p.endsWith('.sfdt')) return true;
@@ -189,7 +187,6 @@ describe('loadConfig', () => {
 
     expect(result.sourceApiVersion).toBe('59.0');
     expect(result.defaultSourcePath).toBe('custom/path');
-    // packageDirectories is always set from sfdx-project.json regardless of defaultSourcePath
     expect(result.packageDirectories).toEqual([
       {
         path: 'force-app',

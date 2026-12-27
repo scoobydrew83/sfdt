@@ -1,19 +1,3 @@
-// Shared view presenter. A feature builds its `body` (and optional `footer`)
-// and hands it to `presentView()`, which places it in one of two ways:
-//
-//   • On a Salesforce page (content script) — a centered modal overlay, matching
-//     the long-standing look. Clicking the backdrop closes it.
-//   • In the Workspace tab — the body is mounted into a persistent tab pane via
-//     a registered "sink"; there is NO backdrop and NO click-outside dismiss, so
-//     a stray click can never discard the user's work. The tab chrome (title + ×)
-//     is supplied by the Workspace, so the in-card header is omitted there.
-//
-// Features call the same `presentView()` either way and never branch on context.
-//
-// On a Salesforce page the modal mounts into the shared content root (the closed
-// shadow root — ui/shadow-host.ts + ui/content-root.ts) so the host page's CSS
-// can't restyle it; on our own pages / in tests it falls back to document.body.
-
 import { getContentRoot } from './content-root.js';
 import { icon } from '../lib/icons.js';
 import { ensureComponentStyles } from '../lib/ui-styles.js';
@@ -82,9 +66,7 @@ export function buildViewHead(
   const titles = doc.createElement('div');
   titles.className = 'sfdt-panel-titles';
   if (parts.title) {
-    // A <span>, not an <h2>: features put their own <h2>s inside the body, and
-    // a heading here would sit above them at the same level. The dialog's
-    // accessible name comes from aria-label on the card instead.
+    // GUARD(test: extension/test/present-view.test.ts::names the dialog for assistive tech): features put their own h2 in the body
     const label = doc.createElement('span');
     label.className = 'sfdt-panel-title';
     label.textContent = opts.title;
@@ -151,10 +133,6 @@ export function presentView(opts: PresentOpts): ViewHandle {
 /** Build the classic centered modal overlay. Exported for the page context and tests. */
 export function presentAsModal(opts: PresentOpts): ViewHandle {
   const doc = opts.doc ?? document;
-  // The card and its header are `.sfdt-*` component classes now, so the sheet
-  // has to be present. Injecting it is idempotent and every selector in it is
-  // prefixed, so this is safe even in the doc.body fallback on a live
-  // Salesforce page — it cannot restyle the host.
   ensureComponentStyles(doc);
 
   const card = doc.createElement('div');
@@ -169,7 +147,6 @@ export function presentAsModal(opts: PresentOpts): ViewHandle {
   overlay.style.cssText =
     'position: fixed; inset: 0; background: var(--sfdt-color-scrim); z-index: 100020; display: flex; align-items: center; justify-content: center; font-family: var(--sfdt-font-sans, system-ui, sans-serif);';
 
-  // Captured before mounting so focus can go back where the user left it.
   const returnFocusTo = doc.activeElement as HTMLElement | null;
   let onKey: ((e: KeyboardEvent) => void) | null = null;
 
@@ -184,8 +161,6 @@ export function presentAsModal(opts: PresentOpts): ViewHandle {
     if (returnFocusTo && typeof returnFocusTo.focus === 'function') returnFocusTo.focus();
     opts.onClose?.();
   };
-  // Dismissal paths ask first; `close()` itself does not, so a feature calling
-  // handle.close() is never second-guessed.
   const dismiss = (): void => {
     if (opts.confirmClose && opts.confirmClose() === false) return;
     close();
@@ -194,34 +169,21 @@ export function presentAsModal(opts: PresentOpts): ViewHandle {
     if (e.target === overlay) dismiss();
   });
 
-  // Bubble phase on purpose: ui/menu.ts listens in the CAPTURE phase and calls
-  // stopPropagation on Escape, so dismissing an open menu inside this modal
-  // never reaches here and closes the whole view.
+  // GUARD(test: extension/test/ui-guards.test.ts::closes only the menu when Escape is pressed in a menu above a modal): Escape in an open menu would close the view
   onKey = (e: KeyboardEvent) => {
     if (e.key !== 'Escape' || !overlay) return;
-    // Modals stack (a feature opens an analyzer over itself), and every one of
-    // them has a listener on the same document — so without this, one Escape
-    // collapses the whole stack instead of the view on top. Last-mounted wins.
+    // GUARD(test: extension/test/present-view.test.ts::Escape closes ONLY the topmost): one Escape would close every stacked view
     const siblings = overlay.parentNode?.querySelectorAll('.sfdt-view-overlay');
     if (siblings?.length && siblings[siblings.length - 1] !== overlay) return;
     dismiss();
   };
   doc.addEventListener('keydown', onKey);
 
-  // Focus trap. This lived, byte-similar, in features/schema-browser.ts and
-  // features/field-impact.ts before it lived here — both had hand-rolled it
-  // against `view.root`, which IS this card. A modal that leaks Tab to the
-  // Salesforce page behind it is a CONVENTIONS.md item 3 failure, and leaving
-  // the trap to each feature meant every new `presentView` caller either
-  // rewrote it or silently shipped without one. Only modal mode needs it: a
-  // Workspace tab pane is a persistent surface, not a trap, and the workspace
-  // path never reaches this function.
   card.addEventListener(
     'keydown',
     (e) => {
       if (e.key !== 'Tab' || !overlay) return;
-      // Same last-mounted-wins rule as Escape: with two stacked modals the
-      // lower card must not cycle focus for a dialog sitting on top of it.
+      // GUARD(test: extension/test/present-view.test.ts::only the topmost modal traps — a stacked dialog owns the keyboard): the lower view would move the focus
       const siblings = overlay.parentNode?.querySelectorAll('.sfdt-view-overlay');
       if (siblings?.length && siblings[siblings.length - 1] !== overlay) return;
       const focusables = card.querySelectorAll<HTMLElement>(

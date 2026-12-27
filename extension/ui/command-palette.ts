@@ -1,18 +1,3 @@
-// The command palette: a global, keyboard-first overlay listing every action the
-// user can reach on the current Salesforce page — features, Setup deep-links,
-// custom shortcuts, the current record, and (loaded lazily) the org's objects.
-//
-// Candidate assembly and ranking are NOT reimplemented here: candidates come
-// from lib/palette-sources (buildPaletteSources) and ranking from lib/fuzzy
-// (fuzzyScoreFields + stableSortByScore). This module owns only the overlay: the
-// searchable listbox, the keyboard contract (Arrow/Enter/Esc + focus trap), and
-// dispatching a chosen candidate through injected executors.
-//
-// House rules honoured: zero innerHTML (createElement + textContent — untrusted
-// feature/object/setup labels are text-only), design tokens via var(--sfdt-*),
-// shadow-root mounting via getContentRoot(), composedPath() for shadow-safe
-// click-outside, and a capture-phase Esc listener removed on close.
-
 import {
   buildPaletteSources,
   type PaletteCandidate,
@@ -127,9 +112,7 @@ const OPTION_STYLE = [
 
 /** Filter each section to matching candidates and rank them; drop empty sections.
  *  Empty query keeps the source order (recents first). */
-// Cap candidates rendered per section so a large org's Objects list (potentially
-// 800+ sobjects) can't materialise hundreds of DOM rows on open — fuzzy ranking
-// surfaces the best matches, and typing narrows further.
+// GUARD(test: extension/test/command-palette.test.ts::caps the Objects section so a large org does not build unbounded DOM rows): an org can have more than 800 objects
 const MAX_PER_SECTION = 50;
 
 function filterSections(sections: readonly PaletteSection[], query: string): PaletteSection[] {
@@ -141,7 +124,6 @@ function filterSections(sections: readonly PaletteSection[], query: string): Pal
   }
   return sections
     .map((s) => {
-      // Score each candidate ONCE (filter + sort share it), then cap.
       const scored = s.candidates
         .map((c) => ({ c, score: fuzzyScoreFields(q, c.label, c.apiName) }))
         .filter((x): x is { c: PaletteCandidate; score: number } => x.score !== null);
@@ -156,29 +138,18 @@ function optionDomId(candidateId: string): string {
   return `sfdt-cp-opt-${candidateId.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
 }
 
-// The single live palette instance, if any. A re-open fully closes the previous
-// one (removing its capture-phase Esc listener + restoring focus) before mounting
-// a new overlay — otherwise a double-open would leak the old listener, which would
-// keep firing on Escape and fight the new instance's focus restoration.
+// GUARD(test: extension/test/command-palette.test.ts::closes the previous palette when a new one opens): the old palette would keep its key listener
 let activeHandle: CommandPaletteHandle | null = null;
 
 export function openCommandPalette(opts: CommandPaletteOptions): CommandPaletteHandle {
   const doc = opts.doc ?? document;
   const mount = getContentRoot() ?? doc.body;
 
-  // One palette at a time — properly close the prior instance (not just drop its
-  // DOM node), then clear any stray overlay left behind.
   if (activeHandle?.isOpen()) activeHandle.close();
   mount.querySelector(`#${OVERLAY_ID}`)?.remove();
 
-  // Focus restore (checklist item 4): remember where focus was before opening.
   const previouslyFocused = doc.activeElement as HTMLElement | null;
 
-  // Synchronous categories (recents/record/features/setup/shortcuts). The
-  // Objects section is filled after first paint from loadObjects().
-  // The built section list — rebuilt WITH objects once loadObjects resolves, so a
-  // recently-used object resolves into "Recent" (and dedupes from the Objects
-  // section) uniformly, rather than being appended as a standalone section.
   let sourceSections = buildPaletteSources(opts.sourceInputs);
 
   let closed = false;
@@ -195,7 +166,6 @@ export function openCommandPalette(opts: CommandPaletteOptions): CommandPaletteH
   card.setAttribute('aria-modal', 'true');
   card.setAttribute('aria-label', 'Command palette');
 
-  // --- Header: search input + close button ---
   const header = doc.createElement('div');
   header.style.cssText = HEADER_STYLE;
 
@@ -226,7 +196,6 @@ export function openCommandPalette(opts: CommandPaletteOptions): CommandPaletteH
 
   header.append(searchIcon, input, closeBtn);
 
-  // --- Results listbox ---
   const listbox = doc.createElement('div');
   listbox.id = listId;
   listbox.style.cssText = LIST_STYLE;
@@ -242,7 +211,6 @@ export function openCommandPalette(opts: CommandPaletteOptions): CommandPaletteH
       input.removeAttribute('aria-activedescendant');
       return;
     }
-    // Wrap so ArrowDown past the end returns to the top and vice-versa.
     const next = ((index % visible.length) + visible.length) % visible.length;
     const prev = visible[activeIndex];
     if (prev) {
@@ -258,9 +226,7 @@ export function openCommandPalette(opts: CommandPaletteOptions): CommandPaletteH
   }
 
   function render(query: string, preserveActive = false): void {
-    // A background rebuild (the async Objects load) must keep the user's current
-    // selection rather than snapping back to row 0 — the user didn't change the
-    // query, so Enter should still fire what they had arrowed to.
+    // GUARD(test: extension/test/command-palette.test.ts::keeps the active selection when the Objects describe resolves mid-use): loading the objects would move the selection
     const keepId = preserveActive ? visible[activeIndex]?.candidate.id : undefined;
     while (listbox.firstChild) listbox.removeChild(listbox.firstChild);
     visible = [];
@@ -307,8 +273,6 @@ export function openCommandPalette(opts: CommandPaletteOptions): CommandPaletteH
         label.textContent = candidate.label;
         option.appendChild(label);
 
-        // A secondary api-name hint (feature id / object api name) so the
-        // accessible name and the visible row both carry the match key.
         if (candidate.apiName && candidate.apiName !== candidate.label) {
           const hint = doc.createElement('span');
           hint.className = 'sfdt-faint';
@@ -357,8 +321,6 @@ export function openCommandPalette(opts: CommandPaletteOptions): CommandPaletteH
     }
   }
 
-  // Focus trap (checklist item 3): Tab cycles only within [input, closeBtn];
-  // options are reached via Arrow keys + aria-activedescendant, not Tab.
   function trapTab(e: KeyboardEvent): void {
     if (e.key !== 'Tab') return;
     const focusables: HTMLElement[] = [input, closeBtn];
@@ -387,14 +349,11 @@ export function openCommandPalette(opts: CommandPaletteOptions): CommandPaletteH
 
   closeBtn.addEventListener('click', () => close());
 
-  // Click-outside dismiss — composedPath() so it works inside the closed shadow
-  // root, where e.target is retargeted to the host (checklist item 2 / item 13).
   overlay.addEventListener('click', (e) => {
     if (!e.composedPath().includes(card)) close();
   });
 
-  // Esc closes — capture phase on the document so it fires even if focus somehow
-  // sits in a host widget; removed on close so it can't leak (checklist item 1).
+  // GUARD(test: extension/test/ui-guards.test.ts::closes the palette when a page widget stops the key): a page widget can stop the key
   const escHandler = (e: KeyboardEvent): void => {
     if (e.key === 'Escape') {
       e.preventDefault();
@@ -412,25 +371,20 @@ export function openCommandPalette(opts: CommandPaletteOptions): CommandPaletteH
     previouslyFocused?.focus?.();
   }
 
-  // First paint: mount, render the synchronous sections, focus the input.
   render('');
   mount.appendChild(overlay);
   input.focus();
 
-  // AFTER first paint: kick off the Objects describe. queueMicrotask keeps it off
-  // the synchronous open path, so open() itself makes zero api calls (AC-1).
+  // GUARD(test: extension/test/command-palette.test.ts::does not call loadObjects): opening must not call the org
   if (opts.loadObjects) {
     queueMicrotask(async () => {
       try {
         const objects = await opts.loadObjects!();
         if (closed || objects.length === 0) return;
-        // Rebuild through buildPaletteSources WITH objects so a recently-used
-        // object resolves into "Recent" (and dedupes from Objects) like any other
-        // category — not just appended as a standalone section.
         sourceSections = buildPaletteSources({ ...opts.sourceInputs, objects });
         if (!closed) render(input.value, true);
       } catch {
-        // Objects are best-effort — a describe failure must never break the palette.
+        // GUARD(test: extension/test/ui-guards.test.ts::keeps the palette open when the objects cannot be read): the palette must work without the objects
       }
     });
   }

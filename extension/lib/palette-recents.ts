@@ -1,8 +1,3 @@
-// A small most-recently-used store for command-palette selections, kept in
-// chrome.storage.local (same bucket + rationale as lib/settings.ts). Read by
-// palette-sources for recent-first ordering; the ordering logic itself stays
-// pure in palette-sources — this module only persists the id list.
-
 import { storageGet, storageSet } from './storage.js';
 
 const RECENTS_KEY = 'sfdt.palette.recents';

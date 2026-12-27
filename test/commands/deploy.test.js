@@ -62,7 +62,7 @@ import { prepareSmartDeploy } from '../../src/lib/smart-deploy.js';
 import { runFixLoop } from '../../src/lib/agent-loop.js';
 import { isAiAvailable, runAiPrompt } from '../../src/lib/ai.js';
 import { postHostComment } from '../../src/lib/pr-comment.js';
-import { registerDeployCommand } from '../../src/commands/deploy.js';
+import { registerDeployCommand, explainDeployFailure } from '../../src/commands/deploy.js';
 import { initCache, recordMembers, getRecordedMembers } from '../../src/lib/pull-cache.js';
 import { sfArgvProblem, sfFixture, SF_STDERR_WARNING } from '../helpers/sf-flags.js';
 import chalk from 'chalk';
@@ -99,18 +99,6 @@ describe('deploy command', () => {
       expect.objectContaining({ cwd: '/project' }),
     );
     expect(print.success).toHaveBeenCalled();
-  });
-
-  it('runs deploy-manager.sh with --managed flag', async () => {
-    runScript.mockResolvedValue({ exitCode: 0 });
-
-    await createProgram().parseAsync(['node', 'sfdt', 'deploy', '--managed', '--skip-preflight']);
-
-    expect(runScript).toHaveBeenCalledWith(
-      'core/deploy-manager.sh',
-      expect.any(Object),
-      expect.objectContaining({ cwd: '/project' }),
-    );
   });
 
   it('sets exitCode 1 on failure', async () => {
@@ -164,6 +152,46 @@ describe('deploy command', () => {
     );
   });
 
+  it('U003: forwards --org to the deploy script as SFDT_TARGET_ORG on the standard path', async () => {
+    runScript.mockResolvedValue({ exitCode: 0 });
+
+    await createProgram().parseAsync(['node', 'sfdt', 'deploy', '--skip-preflight', '--org', 'staging']);
+
+    expect(runScript).toHaveBeenCalledWith(
+      'core/deployment-assistant.sh',
+      expect.any(Object),
+      expect.objectContaining({ env: expect.objectContaining({ SFDT_TARGET_ORG: 'staging' }) }),
+    );
+  });
+
+  it('U003: forwards --org to the deploy script as SFDT_TARGET_ORG on the --source-dir path', async () => {
+    runScript.mockResolvedValue({ exitCode: 0 });
+
+    await createProgram().parseAsync([
+      'node', 'sfdt', 'deploy', '--skip-preflight', '--org', 'staging', '--source-dir', 'force-app/feature-a',
+    ]);
+
+    const env = runScript.mock.calls[0][2].env;
+    expect(env).toMatchObject({ SFDT_TARGET_ORG: 'staging', SFDT_DEPLOY_SOURCE_DIR: 'force-app/feature-a' });
+  });
+
+  it('U003: the run log names the org given with --org', async () => {
+    runScript.mockResolvedValue({ exitCode: 0, stdout: '' });
+
+    await createProgram().parseAsync(['node', 'sfdt', 'deploy', '--skip-preflight', '--org', 'staging']);
+
+    expect(writeRawLog).toHaveBeenCalledWith(expect.anything(), 'deploy', '', expect.objectContaining({ org: 'staging' }));
+  });
+
+  it('leaves SFDT_TARGET_ORG alone without --org, so an exported value (or the MCP tool) still reaches the script', async () => {
+    runScript.mockResolvedValue({ exitCode: 0 });
+
+    await createProgram().parseAsync(['node', 'sfdt', 'deploy', '--skip-preflight']);
+
+    const callEnv = runScript.mock.calls[0][2]?.env ?? {};
+    expect(callEnv).not.toHaveProperty('SFDT_TARGET_ORG');
+  });
+
   it('does not set SFDT_DEPLOY_SOURCE_DIR when --source-dir is not provided', async () => {
     runScript.mockResolvedValue({ exitCode: 0 });
 
@@ -205,18 +233,53 @@ describe('deploy command', () => {
     expect(callEnv).not.toHaveProperty('SFDT_NOTIFY_SLACK');
   });
 
-  it('warns and leaves env unset when --tag/--create-pr/--notify are combined with --managed', async () => {
+  it('warns and leaves env unset when --tag/--create-pr/--notify are combined with --source-dir', async () => {
     runScript.mockResolvedValue({ exitCode: 0 });
 
     await createProgram().parseAsync([
-      'node', 'sfdt', 'deploy', '--skip-preflight', '--managed', '--tag', '--notify',
+      'node', 'sfdt', 'deploy', '--skip-preflight', '--source-dir', 'force-app', '--tag', '--notify',
     ]);
 
-    expect(print.warning).toHaveBeenCalledWith(expect.stringContaining('--managed'));
+    expect(print.warning).toHaveBeenCalledWith(expect.stringContaining('--source-dir'));
     const callEnv = runScript.mock.calls[0][2]?.env ?? {};
     expect(callEnv).not.toHaveProperty('SFDT_TAG_RELEASE');
     expect(callEnv).not.toHaveProperty('SFDT_NOTIFY_SLACK');
     expect(print.error).not.toHaveBeenCalled();
+  });
+
+  it('U007: --smart stops with exit code 1, and runs no deploy, when changed files map to no metadata type', async () => {
+    const unmapped = new Error('1 changed file(s) map to no metadata type in the Salesforce metadata registry:\n  - force-app/main/default/x/y.z');
+    unmapped.code = 'UNMAPPED_FILES';
+    unmapped.files = ['force-app/main/default/x/y.z'];
+    prepareSmartDeploy.mockRejectedValue(unmapped);
+
+    await createProgram().parseAsync(['node', 'sfdt', 'deploy', '--smart', '--skip-preflight', '--org', 'dev']);
+
+    expect(print.error).toHaveBeenCalledWith(expect.stringContaining('map to no metadata type'));
+    expect(print.error).toHaveBeenCalledWith(expect.stringContaining('force-app/main/default/x/y.z'));
+    expect(process.exitCode).toBe(1);
+    const deployCalls = execa.mock.calls.filter(([cmd, args]) => cmd === 'sf' && args?.[0] === 'project' && args?.[1] === 'deploy');
+    expect(deployCalls).toEqual([]);
+  });
+
+  it('U011: --smart names each removed component that is not deleted, in one line with its reason', async () => {
+    execa.mockRejectedValue(new Error('no sf CLI in tests'));
+    const reason = 'still in the source at force-app/parked/classes/Parked.cls, which is not deployed (.forceignore or __tests__)';
+    prepareSmartDeploy.mockResolvedValue({
+      addCount: 0,
+      delCount: 0,
+      removed: [],
+      unknown: [],
+      tests: [],
+      testLevel: 'NoTestRun',
+      notDeleted: [{ type: 'ApexClass', member: 'Parked', code: 'in-source-not-deployed', reason, path: 'force-app/parked/classes/Parked.cls' }],
+    });
+
+    await createProgram().parseAsync(['node', 'sfdt', 'deploy', '--smart', '--skip-preflight']);
+
+    expect(print.warning).toHaveBeenCalledWith('1 removed component(s) not listed as deleted, because the source may still hold them:');
+    expect(print.warning).toHaveBeenCalledWith(`  - ApexClass:Parked: ${reason}`);
+    expect(process.exitCode).toBeUndefined();
   });
 
   it('warns (without erroring) when --tag/--create-pr/--notify are combined with --smart', async () => {
@@ -242,8 +305,6 @@ describe('deploy command', () => {
   });
 
   describe('overwrite guard (smart deploy)', () => {
-    // `sf org list metadata --json` stdout captured from the installed CLI 2.161.16
-    // (see test/lib/overwrite-guard.test.js for how it was produced).
     const apexListing = fs.readFileSync(
       new URL('../fixtures/sf-2.161.16/org-list-metadata/apexclass.json', import.meta.url),
       'utf8',
@@ -356,7 +417,6 @@ describe('deploy command', () => {
       await createProgram().parseAsync(['node', 'sfdt', 'deploy', '--smart', '--skip-preflight', '--prod', '--dry-run']);
 
       expect(deployCalls()).toHaveLength(1);
-      // No test level to run: the check-only form is `start --dry-run` (see buildSmartDeployArgs).
       expect(deployCalls()[0][1][2]).toBe('start');
       expect(deployCalls()[0][1]).toContain('--dry-run');
       expect(print.warning).toHaveBeenCalledWith(expect.stringMatching(/changed in the org/i));
@@ -366,7 +426,6 @@ describe('deploy command', () => {
       fs.rmSync(configDir, { recursive: true, force: true });
     });
 
-    // Every way to ask for a validation: none of them may record a sync.
     const recorded = () => {
       const db = initCache(path.join(configDir, 'cache'), 'uat');
       try {
@@ -496,14 +555,6 @@ describe('deploy command', () => {
       expect(writeRawLog).not.toHaveBeenCalled();
     });
 
-    it('U002: --managed refuses to run, since deploy-manager.sh cannot validate', async () => {
-      await createProgram().parseAsync(['node', 'sfdt', 'deploy', '--skip-preflight', '--managed']);
-
-      expect(runScript).not.toHaveBeenCalled();
-      expect(print.error).toHaveBeenCalledWith(expect.stringContaining('SFDT_DRY_RUN=true'));
-      expect(process.exitCode).toBe(1);
-    });
-
     it('U002: --smart validates instead of deploying', async () => {
       prepareSmartDeploy.mockResolvedValue({
         addCount: 1,
@@ -531,12 +582,6 @@ describe('deploy command', () => {
         process.exitCode = undefined;
         process.env.SFDT_DRY_RUN = value;
 
-        await createProgram().parseAsync(['node', 'sfdt', 'deploy', '--skip-preflight', '--managed']);
-        expect(runScript, value).not.toHaveBeenCalled();
-        expect(process.exitCode, value).toBe(1);
-
-        vi.clearAllMocks();
-        process.exitCode = undefined;
         runScript.mockResolvedValue({ exitCode: 0, stdout: 'Validation Job ID: 0Af000000000001AAA' });
         await createProgram().parseAsync(['node', 'sfdt', 'deploy', '--skip-preflight']);
         expect(print.success, value).toHaveBeenCalledWith(expect.stringContaining('Validation completed'));
@@ -568,7 +613,7 @@ describe('deploy command', () => {
 
     it('U002: an unrecognised SFDT_DRY_RUN value stops sfdt deploy before preflight, a script or sf', async () => {
       for (const value of ['maybe', 'ture', 'on', '2']) {
-        for (const flags of [[], ['--skip-preflight'], ['--smart'], ['--managed'], ['--source-dir', 'force-app'], ['--dry-run']]) {
+        for (const flags of [[], ['--skip-preflight'], ['--smart'], ['--source-dir', 'force-app'], ['--dry-run']]) {
           vi.clearAllMocks();
           process.exitCode = undefined;
           process.env.SFDT_DRY_RUN = value;
@@ -613,8 +658,6 @@ describe('deploy command', () => {
   });
 });
 
-// command-flags.json is CAPTURED from the installed Salesforce CLI 2.161.16 (`sf commands --json`):
-// `sf project deploy validate --test-level` has no NoTestRun. See test/helpers/sf-flags.js.
 describe('deploy --smart --dry-run with no impacting change (NoTestRun)', () => {
   beforeEach(() => {
     prepareSmartDeploy.mockResolvedValue({
@@ -628,7 +671,6 @@ describe('deploy --smart --dry-run with no impacting change (NoTestRun)', () => 
       manifestPath: '/tmp/sfdt-smart-x/package.xml',
       destructivePath: null,
     });
-    // Refuses an argv the installed CLI refuses; `sf org display` (production detection) fails.
     execa.mockImplementation(async (bin, args) => {
       if (args[0] !== 'project') throw Object.assign(new Error('no org'), { stdout: '{}' });
       const problem = sfArgvProblem(args);
@@ -655,8 +697,6 @@ describe('deploy --smart --dry-run with no impacting change (NoTestRun)', () => 
   });
 });
 
-// The sf JSON below is the installed CLI's: project-deploy-validate-*.json in
-// test/fixtures/sf-2.161.16 (see its README for which parts were captured).
 describe('deploy --smart validation reads the sf JSON (U006, U176)', () => {
   const prep = {
     addCount: 2,
@@ -671,7 +711,6 @@ describe('deploy --smart validation reads the sf JSON (U006, U176)', () => {
   };
   const sfCalls = () => execa.mock.calls.filter(([bin, args]) => bin === 'sf' && args[0] === 'project');
   const infoLines = () => print.info.mock.calls.map(([line]) => line);
-  // test/fixtures/sfdt-deploy-smart-json: the envelopes `sfdt deploy --smart --dry-run --json` prints.
   const sfdtFixture = (name) =>
     JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'fixtures', 'sfdt-deploy-smart-json', name), 'utf8'));
 
@@ -686,7 +725,6 @@ describe('deploy --smart validation reads the sf JSON (U006, U176)', () => {
     });
   }
 
-  // sf prints file paths relative to the folder it runs in; the fixtures' project is /example-project.
   let cwd;
   beforeEach(() => {
     prepareSmartDeploy.mockResolvedValue(prep);
@@ -761,7 +799,6 @@ describe('deploy --smart validation reads the sf JSON (U006, U176)', () => {
     });
     expect(sfArgvProblem(result.quickDeploy.args)).toBeNull();
     expect(process.exitCode).toBeUndefined();
-    // The VS Code extension's tests read this file: it is what the CLI emits.
     expect({ status: 0, result, warnings: [] }).toEqual(sfdtFixture('validate-passed.json'));
   });
 
@@ -780,17 +817,14 @@ describe('deploy --smart validation reads the sf JSON (U006, U176)', () => {
     expect(err.message).toBe(fixture.message);
   });
 
-  it('U176: --json without --smart is refused with an error envelope', async () => {
-    await createProgram().parseAsync(['node', 'sfdt', 'deploy', '--json', '--skip-preflight']);
+  it('U176: --json --dry-run without --smart, which would run nothing, is refused with an error envelope that names --smart', async () => {
+    await createProgram().parseAsync(['node', 'sfdt', 'deploy', '--json', '--dry-run', '--skip-preflight']);
 
     expect(runScript).not.toHaveBeenCalled();
-    expect(emitJsonError).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('--smart') }));
+    expect(emitJsonError.mock.calls[0][0].message).toContain('--smart');
   });
 });
 
-// A failed smart deploy says why: the reasons are read from sf's JSON
-// (test/fixtures/sf-2.161.16/project-deploy-start-dry-run-failed.json and the
-// validate fixtures; see that folder's README for how each was obtained).
 describe('deploy --smart reports what sf reported (U006, U176)', () => {
   const noTestRunPrep = {
     addCount: 2,
@@ -807,20 +841,17 @@ describe('deploy --smart reports what sf reported (U006, U176)', () => {
   const printed = (level) => print[level].mock.calls.map(([line]) => line);
   const SMART_CHECK = ['node', 'sfdt', 'deploy', '--smart', '--dry-run', '--skip-preflight', '--org', 'dev'];
 
-  // sf prints file paths relative to the folder it runs in; the fixtures' project is /example-project.
   let cwd;
   beforeEach(() => {
     cwd = vi.spyOn(process, 'cwd').mockReturnValue('/example-project');
   });
   afterEach(() => cwd.mockRestore());
+  beforeEach(async () => (await import('../../src/lib/org-session.js')).forgetSandboxStatus());
 
-  // sf exits with `exitCode` and prints `stdout` (its --json envelope). `sf org display`
-  // says the org is a sandbox (the NoTestRun check is the sandbox path), or fails
-  // (production by the fail-safe rule) where a test passes --prod anyway.
-  const SANDBOX_ORG = JSON.stringify({ status: 0, result: { ...JSON.parse(sfFixture('org-display.json')).result, isSandbox: true } });
+  const SANDBOX_ORG = sfFixture('data-query-organization-sandbox.json');
   function sfPrints(stdout, exitCode, stderr = SF_STDERR_WARNING) {
     execa.mockImplementation(async (bin, args) => {
-      if (args[0] === 'org' && args[1] === 'display') return { exitCode: 0, stdout: SANDBOX_ORG, stderr: '' };
+      if (args[0] === 'data' && args[1] === 'query') return { exitCode: 0, stdout: SANDBOX_ORG, stderr: '' };
       if (args[0] !== 'project') throw Object.assign(new Error('no org'), { stdout: '{}' });
       if (exitCode === 0) return { exitCode: 0, stdout, stderr };
       throw Object.assign(new Error(`Command failed with exit code ${exitCode}: sf ${args.join(' ')}`), {
@@ -865,7 +896,6 @@ describe('deploy --smart reports what sf reported (U006, U176)', () => {
       expect.objectContaining({ type: 'CustomObject', name: 'Example__c', line: null }),
     ]);
     expect(data.details.deployUrl).toBe('<deploy-url>');
-    // The VS Code extension's tests read this file: it is what the CLI emits.
     const fixture = JSON.parse(
       fs.readFileSync(path.join(import.meta.dirname, '..', 'fixtures', 'sfdt-deploy-smart-json', 'check-failed.json'), 'utf8'),
     );
@@ -876,7 +906,6 @@ describe('deploy --smart reports what sf reported (U006, U176)', () => {
   it("U006: the --json envelope carries sf's own text beside the two details fields sfdt derives (a file failure's problem, a test failure's name)", async () => {
     prepareSmartDeploy.mockResolvedValue(noTestRunPrep);
     const envelope = JSON.parse(sfFixture('project-deploy-start-dry-run-failed.json'));
-    // sf lists the failures only under `files`, and one test failed.
     envelope.result.details.componentFailures = [];
     envelope.result.details.runTestResult = { failures: [{ name: 'N1FixATest', methodName: 'says', message: 'boom', stackTrace: 'Class.N1FixATest.says: line 7, column 1' }] };
     sfPrints(JSON.stringify(envelope), 1);
@@ -896,7 +925,6 @@ describe('deploy --smart reports what sf reported (U006, U176)', () => {
     expect(details.testFailures).toEqual([
       { name: 'N1FixATest.says', className: 'N1FixATest', methodName: 'says', message: 'boom', stackTrace: 'Class.N1FixATest.says: line 7, column 1' },
     ]);
-    // The lines are the ones a reader had before: the location once, the test as class.method.
     expect(report.map((l) => l.text)).toEqual(
       expect.arrayContaining(['  ApexClass N1FixA: Variable does not exist: missingValue (line 3:16)', '  N1FixATest.says: boom']),
     );
@@ -1004,7 +1032,6 @@ describe('deploy --smart reports what sf reported (U006, U176)', () => {
       ]),
     );
     expect(result.quickDeploy.eligible).toBe(false);
-    // The VS Code extension's tests read this file: it is what the CLI emits.
     const fixture = JSON.parse(
       fs.readFileSync(path.join(import.meta.dirname, '..', 'fixtures', 'sfdt-deploy-smart-json', 'check-passed.json'), 'utf8'),
     );
@@ -1019,7 +1046,6 @@ describe('deploy --smart reports what sf reported (U006, U176)', () => {
     await createProgram().parseAsync([...SMART_CHECK, '--json', '--tag', '--create-pr']);
 
     expect(emitJson).toHaveBeenCalledWith(expect.objectContaining({ ok: true }), { warnings: [WARNING] });
-    // Still printed for the person watching; with --json that is stderr.
     expect(print.warning).toHaveBeenCalledWith(WARNING);
 
     sfPrints(sfFixture('project-deploy-start-dry-run-failed.json'), 1);
@@ -1027,7 +1053,6 @@ describe('deploy --smart reports what sf reported (U006, U176)', () => {
 
     expect(emitJsonError.mock.calls[0][1]).toMatchObject({ warnings: [WARNING], exitCode: 1 });
 
-    // Without those flags the envelope has no warning.
     emitJson.mockClear();
     sfPrints(sfFixture('project-deploy-start-dry-run-succeeded.json'), 0);
     await createProgram().parseAsync([...SMART_CHECK, '--json']);
@@ -1094,14 +1119,12 @@ describe('deploy --smart reports what sf reported (U006, U176)', () => {
     );
   });
 
-  // Text from sf's JSON never reaches the terminal raw (U006).
   describe('control characters in what sf reported', () => {
     const RAW = new RegExp(CONTROL_CHARS.source, 'u');
     const DIR = '/example-project/force-app/main/default/classes/';
     const FORGED = '  Validation job: 0Af000000000009AAA';
     const HOSTILE_PATH = `${DIR}\u001b[2J\u001b[H\u001b]0;owned\u0007sub\n${FORGED}/A.cls`;
     const HOSTILE_NAME = `Line\n${FORGED}\r\n  FORGED LINE`;
-    // What JSON.stringify leaves as it is: DEL, a C1 control sequence introducer, the separators, a bidirectional override.
     const NOT_C0 = 'N\u007f\u009b2J\u2028\u2029\u202e';
     const everyPrinted = () => ['header', 'success', 'error', 'warning', 'info', 'step'].flatMap((level) => printed(level));
     const withEnvelope = (name, change) => {
@@ -1132,7 +1155,6 @@ describe('deploy --smart reports what sf reported (U006, U176)', () => {
         `  Created ApexClass A (force-app/main/default/classes/\\x1b[2J\\x1b[H\\x1b]0;owned\\x07sub\\n${FORGED}/A.cls)`,
         `  Changed ApexClass Line\\n${FORGED}\\r\\n  FORGED LINE (force-app/main/default/classes/Cr\\rOVERWRITE\\x07.cls)`,
       ]);
-      // Nothing sfdt printed holds a raw control character, and the one job line is its own.
       const all = everyPrinted();
       expect(all.length).toBeGreaterThan(8);
       for (const line of all) expect(RAW.test(line), line).toBe(false);
@@ -1171,14 +1193,11 @@ describe('deploy --smart reports what sf reported (U006, U176)', () => {
       ]);
       const all = everyPrinted();
       for (const line of all) expect(RAW.test(line), line).toBe(false);
-      // sfdt's own job line is the one that is not indented.
       expect(all.filter((l) => l.startsWith('Validation job:'))).toEqual(['Validation job: 0Af000000000002AAA']);
-      // --ai-fix reads the same cleaned lines.
       const { failureOutput } = runFixLoop.mock.calls[0][0];
       expect(failureOutput).toContain('N1FixATest.testA - boom\\x1b[2J\\x1b[H');
       expect(RAW.test(failureOutput.replace(/\n/g, ''))).toBe(false);
 
-      // The --json envelope's message and failure are the cleaned text.
       await createProgram().parseAsync([...SMART_CHECK, '--prod', '--json']);
       const [err, { data }] = emitJsonError.mock.calls[0];
       expect(err.message).toBe(
@@ -1201,7 +1220,6 @@ describe('deploy --smart reports what sf reported (U006, U176)', () => {
 
       expect(printed('error')).toEqual(['Smart deploy failed.', 'sf: Validation job: 0Af000000000009AAA']);
       expect(printed('warning')).toEqual(['sf warning: Validation job: 0Af000000000009AAA']);
-      // The one line that starts with those words is sfdt's own, with the job sf really ran.
       expect(everyPrinted().filter((line) => line.trimStart().startsWith('Validation job:'))).toEqual(['Validation job: 0Af000000000002AAA']);
     });
 
@@ -1212,7 +1230,6 @@ describe('deploy --smart reports what sf reported (U006, U176)', () => {
       emitJsonError.mockImplementation(actual.emitJsonError);
       withConsoleOnStderr.mockImplementation(actual.withConsoleOnStderr);
       prepareSmartDeploy.mockResolvedValue(noTestRunPrep);
-      // sf's own stderr is replayed: a colour code goes, any other control character is shown.
       sfPrints(hostileCheck(), 0, `${SF_STDERR_WARNING}\n\u001b[33mcoloured\u001b[39m \u001b[2Jcleared\u0007\rback`);
 
       const out = [];
@@ -1234,7 +1251,6 @@ describe('deploy --smart reports what sf reported (U006, U176)', () => {
 
       const stdout = out.join('');
       const stderr = err.join('');
-      // One document, with every byte of sf's values escaped by JSON.
       const envelope = JSON.parse(stdout);
       expect(stdout.trimStart().startsWith('{') && stdout.trimEnd().endsWith('}')).toBe(true);
       expect(RAW.test(stdout.replace(/\n/g, ''))).toBe(false);
@@ -1250,7 +1266,6 @@ describe('deploy --smart reports what sf reported (U006, U176)', () => {
       expect(envelope.result.report.map((l) => l.text)).toContain(
         `  Created ApexClass A (force-app/main/default/classes/\\x1b[2J\\x1b[H\\x1b]0;owned\\x07sub\\n${FORGED}/A.cls)`,
       );
-      // stderr: the same lines as a run without --json, and sf's stderr, cleaned.
       expect(stderr).toContain(`    Created ApexClass A (force-app/main/default/classes/\\x1b[2J\\x1b[H\\x1b]0;owned\\x07sub\\n${FORGED}/A.cls)\n`);
       expect(stderr).toContain(`${SF_STDERR_WARNING}\ncoloured \\x1b[2Jcleared\\x07\\rback\n`);
       expect(stderr.split('\n').length).toBeGreaterThan(8);
@@ -1267,7 +1282,6 @@ describe('deploy --smart reports what sf reported (U006, U176)', () => {
       const logged = [];
       const log = vi.spyOn(console, 'log').mockImplementation((...args) => logged.push(args.join(' ')));
       try {
-        // A real deploy with --ai-fix captures sf's own (not JSON) output and prints it afterwards.
         execa.mockImplementation(async (bin, args) => {
           if (args[0] === 'org') return { exitCode: 0, stdout: SANDBOX_ORG, stderr: '' };
           return { exitCode: 0, stdout: human, stderr: '', all: human };
@@ -1283,22 +1297,16 @@ describe('deploy --smart reports what sf reported (U006, U176)', () => {
       }
       expect(execa.mock.calls.filter(([, a]) => a[0] === 'project').every(([, a]) => !a.includes('--json'))).toBe(true);
       expect(logged).toEqual([shown, shown]);
-      // The AI reads the same text as the terminal shows.
       expect(runFixLoop.mock.calls[0][0].failureOutput).toBe(shown);
     });
 
-    // --ai-fix: what sf wrote is an argument of the AI CLI's command line. A NUL in an
-    // argument makes the call fail before the CLI runs (execa refuses it, and its error
-    // quotes the whole argument), so the AI is handed the cleaned text.
     const NUL_STDERR = 'Warning: odd\u0000name \u001b[2J\u001b]0;owned\u0007 \u202egnp.exe\r\nsecond\u0000line\u009b2J';
     const NUL_STDERR_SHOWN = 'Warning: odd\\x00name \\x1b[2J\\x1b]0;owned\\x07 \\u202egnp.exe\nsecond\\x00line\\x9b2J';
     const NUL_ALL = 'Deploying ApexClass Odd\u0000Name \u001b[2J\u001b]0;owned\u0007 \u202egnp.exe\r\n\u001b[31mError\u001b[39m\u0000';
     const NUL_ALL_SHOWN = 'Deploying ApexClass Odd\\x00Name \\x1b[2J\\x1b]0;owned\\x07 \\u202egnp.exe\nError\\x00';
     const AI_CONFIG = { _projectRoot: '/project', defaultOrg: 'dev', features: { ai: true } };
     const SMART_REAL = ['node', 'sfdt', 'deploy', '--smart', '--skip-preflight', '--org', 'dev'];
-    // No control character but the line breaks between lines.
     const clean = (value) => typeof value === 'string' && !RAW.test(value.replace(/\n/g, ''));
-    // What the AI CLI's command line would hold: the whole prompt of a failed call.
     const PROMPT = `SYSTEM: You are a secure AI assistant.\n\nTARGET ORG: dev\n\nDEPLOYMENT OUTPUT:\nWarning: odd\u0000name \u001b[2J\u0007`;
     const quiet = () => [
       vi.spyOn(process.stderr, 'write').mockImplementation(() => true),
@@ -1323,7 +1331,6 @@ describe('deploy --smart reports what sf reported (U006, U176)', () => {
       expect(failureOutput).toContain('  ApexClass N1FixA: Variable does not exist: missingValue (line 3:16)');
       expect(failureOutput).toContain(NUL_STDERR_SHOWN);
       expect(clean(failureOutput), JSON.stringify(failureOutput)).toBe(true);
-      // The read-only explanation gets the same text.
       const [prompt] = runAiPrompt.mock.calls[0];
       expect(prompt).toContain(NUL_STDERR_SHOWN);
       expect(clean(prompt), JSON.stringify(prompt)).toBe(true);
@@ -1344,7 +1351,6 @@ describe('deploy --smart reports what sf reported (U006, U176)', () => {
       };
       const spies = quiet();
       try {
-        // sf's output as execa interleaves it (`all`), then the other texts the failure can be read from.
         failing({ all: `${NUL_ALL}\n${NUL_STDERR}`, stdout: NUL_ALL, stderr: NUL_STDERR });
         await createProgram().parseAsync([...SMART_REAL, '--ai-fix', '--agent']);
         failing({ stderr: NUL_STDERR });
@@ -1392,7 +1398,6 @@ describe('deploy --smart reports what sf reported (U006, U176)', () => {
       expect(await validate()).toEqual({ ok: false, output: `Command failed\n${NUL_ALL_SHOWN}` });
       execa.mockResolvedValue({ exitCode: 0, all: NUL_ALL });
       expect(await validate()).toEqual({ ok: true, output: NUL_ALL_SHOWN });
-      // The re-validation is a dry run of the same delta, read as sf prints it (no --json).
       expect(execa.mock.calls.at(-1)[1]).toEqual(expect.arrayContaining(['project', 'deploy', 'start', '--dry-run']));
     });
 
@@ -1400,11 +1405,7 @@ describe('deploy --smart reports what sf reported (U006, U176)', () => {
       prepareSmartDeploy.mockResolvedValue(validatePrep);
       loadConfig.mockResolvedValue(AI_CONFIG);
       const failures = [
-        // The fix loop: execa refuses a NUL in an argument and quotes the argument.
         () => runFixLoop.mockRejectedValue(new TypeError(`Arguments cannot contain null bytes ("\\0"): ${PROMPT}`)),
-        // The explanation: an error thrown by the AI step, shaped like an execa error (it has
-        // `originalMessage`). A missing AI CLI does not get here: ai.js runs the CLI with
-        // `reject: false`, so that call returns and throws nothing.
         () => {
           runFixLoop.mockResolvedValue({ ran: false, fixed: false, turns: [] });
           isAiAvailable.mockResolvedValue(true);
@@ -1416,7 +1417,6 @@ describe('deploy --smart reports what sf reported (U006, U176)', () => {
             }),
           );
         },
-        // Anything else that is thrown, an error or not.
         () => runFixLoop.mockRejectedValue(`${'x'.repeat(5000)}\n${PROMPT}`),
       ];
       const shown = [
@@ -1428,7 +1428,6 @@ describe('deploy --smart reports what sf reported (U006, U176)', () => {
         vi.clearAllMocks();
         process.exitCode = undefined;
         fail();
-        // sf exits 2 for an org it does not know: that is the deploy's own exit code.
         sfPrints(sfFixture('project-deploy-validate-no-org.json'), 2);
 
         await createProgram().parseAsync([...SMART_CHECK, '--prod', '--ai-fix', '--agent']);
@@ -1443,7 +1442,6 @@ describe('deploy --smart reports what sf reported (U006, U176)', () => {
           expect(RAW.test(line), line).toBe(false);
           expect(line).not.toContain('DEPLOYMENT OUTPUT');
         }
-        // The rest of the run still happens: sf's suggestion was printed before, the summary is kept after.
         expect(printed('info')).toContain('Try this: It looks like you mistyped the username or alias. Did you mean "<username>"?');
       }
     });
@@ -1459,7 +1457,6 @@ describe('deploy --smart reports what sf reported (U006, U176)', () => {
       expect(emitJson).not.toHaveBeenCalled();
       expect(emitJsonError).toHaveBeenCalledTimes(1);
       const [err, opts] = emitJsonError.mock.calls[0];
-      // The deploy's own failure, not the AI step's error.
       expect(err.name).toBe('Error');
       expect(err.message).toContain('No authorization information found');
       expect(opts.exitCode).toBe(2);
@@ -1469,19 +1466,16 @@ describe('deploy --smart reports what sf reported (U006, U176)', () => {
         '--tag only applies to the standard manifest deploy — ignored with --smart.',
         'The AI step of --ai-fix failed (TypeError: Arguments cannot contain null bytes ("\\0")); the deploy result is unchanged.',
       ]);
-      // The warning is printed too (stderr in a --json run).
       expect(print.warning).toHaveBeenCalledWith(opts.warnings[1]);
     });
 
     it('U006: an error message from a child process on the smart path (preflight, git, the PR comment) is printed with its control characters shown', async () => {
       const raw = 'Command failed with exit code 1: bash preflight.sh\n\u001b[2Jcleared\u0007 odd\u0000name\r\n\u001b[31mred\u001b[39m \u202egnp.exe';
       const shownMessage = 'Command failed with exit code 1: bash preflight.sh\n\\x1b[2Jcleared\\x07 odd\\x00name\nred \\u202egnp.exe';
-      // The preflight script.
       runScript.mockRejectedValue(Object.assign(new Error(raw), { exitCode: 1 }));
       await createProgram().parseAsync(['node', 'sfdt', 'deploy', '--smart', '--dry-run', '--org', 'dev']);
       expect(printed('error')).toEqual([`Preflight failed — aborting deploy: ${shownMessage}`]);
 
-      // git, when the delta is computed.
       vi.clearAllMocks();
       prepareSmartDeploy.mockRejectedValue(new Error(`git diff failed: ${raw}`));
       execa.mockRejectedValue(Object.assign(new Error('no org'), { stdout: '{}' }));
@@ -1489,7 +1483,6 @@ describe('deploy --smart reports what sf reported (U006, U176)', () => {
       expect(printed('error')).toEqual([`Deployment failed: git diff failed: ${shownMessage}`]);
       expect(process.exitCode).toBe(1);
 
-      // With --json the preflight failure is the envelope's message and `failure`: the cleaned text.
       vi.clearAllMocks();
       runScript.mockRejectedValue(Object.assign(new Error(raw), { exitCode: 1 }));
       await createProgram().parseAsync(['node', 'sfdt', 'deploy', '--smart', '--dry-run', '--org', 'dev', '--json']);
@@ -1497,8 +1490,8 @@ describe('deploy --smart reports what sf reported (U006, U176)', () => {
       expect(err.message).toBe(`Preflight failed: ${shownMessage}`);
       expect(data.failure).toBe(err.message);
 
-      // gh, when the outcome is posted on the pull request: a failed comment never fails the run.
       vi.clearAllMocks();
+      (await import('../../src/lib/org-session.js')).forgetSandboxStatus();
       process.exitCode = undefined;
       prepareSmartDeploy.mockResolvedValue(noTestRunPrep);
       sfPrints(sfFixture('project-deploy-start-dry-run-succeeded.json'), 0, '');
@@ -1597,5 +1590,30 @@ describe('deploy --smart reports what sf reported (U006, U176)', () => {
     expect(runAiPrompt).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ interactive: false }));
     expect(emitJsonError).toHaveBeenCalledTimes(1);
     expect(emitJsonError.mock.calls[0][0].message).toContain('ApexClass N1FixA');
+  });
+});
+
+describe('deploy guards', () => {
+  it('--json captures the preflight output instead of letting it reach stdout', async () => {
+    runScript.mockRejectedValue(new Error('stop here'));
+    await createProgram().parseAsync(['node', 'sfdt', 'deploy', '--smart', '--json', '--org', 'dev']);
+    expect(runScript).toHaveBeenCalledWith('ops/preflight.sh', expect.any(Object), expect.objectContaining({ captureStdout: true }));
+  });
+
+  it('preflight and the deploy script receive the same --org', async () => {
+    runScript.mockResolvedValue({ exitCode: 0, stdout: '' });
+    await createProgram().parseAsync(['node', 'sfdt', 'deploy', '--org', 'staging']);
+    expect(runScript.mock.calls.map(([script, , opts]) => [script, opts.env.SFDT_TARGET_ORG])).toEqual([
+      ['ops/preflight.sh', 'staging'],
+      ['core/deployment-assistant.sh', 'staging'],
+    ]);
+  });
+
+  it('explainDeployFailure sends the AI no NUL from raw sf output', async () => {
+    isAiAvailable.mockResolvedValue(true);
+    await explainDeployFailure({ features: { ai: true } }, { stderr: 'bad\u0000byte' }, { projectRoot: '/project', org: 'dev' });
+    const prompt = runAiPrompt.mock.calls[0][0];
+    expect(prompt).toMatch(/bad.+byte/);
+    expect(prompt).not.toContain('\u0000');
   });
 });

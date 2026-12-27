@@ -1,7 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
-// Mock flow-core's runFlowQuality so this feature test asserts the wiring + render,
-// not flow-core's scoring (that's covered in flow-core's own tests).
 vi.mock('@sfdt/flow-core', async (importActual) => ({
   ...(await importActual()),
   runFlowQuality: vi.fn(() => ({
@@ -52,7 +50,6 @@ describe('flow-quality feature (Direct)', () => {
     expect(vi.mocked(runFlowQuality)).toHaveBeenCalledWith({ label: 'My Flow' }, { flowApiName: 'My_Flow' });
     expect(document.body.textContent).toContain('Good');
     expect(document.body.textContent).toContain('high: 1');
-    // Full report: issue family, affected element, recommendation, and dependency.
     expect(document.body.textContent).toContain('Missing fault paths');
     expect(document.body.textContent).toContain('Create Account');
     expect(document.body.textContent).toContain('Add a fault connector.');
@@ -109,7 +106,6 @@ describe('flow-quality feature (Direct)', () => {
     const explore = [...document.querySelectorAll('button')].find((b) => b.textContent?.includes('Explore'));
     expect(explore).toBeTruthy();
     explore!.click();
-    // flow-core 'ApexAction' maps to the MetadataComponent type 'ApexClass'.
     expect(onExploreDependency).toHaveBeenCalledWith({ type: 'ApexClass', name: 'MyController' });
   });
 

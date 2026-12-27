@@ -15,14 +15,18 @@ export function result(id, title, status, summary, findings) {
   return { id, title, status, summary, findings };
 }
 
-/** Collapse a message to one line, capped so a stack dump can't flood a summary. */
-export function oneLine(s) {
-  return String(s ?? '').replace(/[\r\n]+/g, ' ').slice(0, 300);
+/**
+ * Collapse a message to one line, capped so a stack dump can't flood a summary.
+ *
+ * @param {*} s
+ * @param {number} [max=300] - most characters kept. A caller whose message ends
+ *   with what the reader needs (a reason, advice) asks for more.
+ */
+export function oneLine(s, max = 300) {
+  return String(s ?? '').replace(/[\r\n]+/g, ' ').slice(0, max);
 }
 
-// sf emits a JSON error envelope (e.g. auth failure, invalid org alias) usually
-// on stdout, but some commands route it to stderr — check both, and prefer its
-// structured `message` over the opaque execa error string.
+// GUARD(test: test/lib/check-result.test.js::errored prefers the sf JSON message from stdout, then stderr, then err.message): some sf commands print the JSON error on stderr
 function structuredMessage(err) {
   return safeParse(err?.stdout)?.message ?? safeParse(err?.stderr)?.message;
 }

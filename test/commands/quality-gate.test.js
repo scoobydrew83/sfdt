@@ -54,7 +54,6 @@ describe('sfdt quality --gate', () => {
     );
     expect(emitJson).toHaveBeenCalledWith(RECORD);
     expect(process.exitCode).toBe(1);
-    // The gate does not run the full analyzer scripts.
     expect(runScript).not.toHaveBeenCalled();
   });
 

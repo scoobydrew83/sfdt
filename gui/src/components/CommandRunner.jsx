@@ -3,8 +3,6 @@ import { IconPlay, IconX, IconRefresh, IconTerminal } from '../Icons.jsx';
 import { stream } from '../api.js';
 import { ChatContext } from '../App.jsx';
 
-// Patterns that mark a line as a meaningful failure signal in deploy/validate
-// streams. Ordered by priority — the first match wins for the summary line.
 const ERROR_PATTERNS = [
   /\bComponent validation failed\b/i,
   /\bDeployment failed\b/i,
@@ -41,8 +39,6 @@ export default function CommandRunner({ command, label, extraParams = {}, onComp
   const counterRef = useRef(0);
   const deadRef    = useRef(false);
 
-  // openChat is available everywhere CommandRunner mounts; the App-level
-  // provider wraps the whole tree.
   const { openChat } = useContext(ChatContext) ?? {};
 
   useEffect(() => {

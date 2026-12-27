@@ -7,7 +7,7 @@ export default defineConfig({
     environment: 'happy-dom',
     environmentOptions: {
       happyDOM: {
-        // Salesforce origin so history.replaceState() in tests is same-origin.
+        // GUARD(test: extension/test/spa-router.test.ts::fires listener on URL change after a DOM mutation): history calls with a Salesforce address would be refused
         url: 'https://x.lightning.force.com/',
       },
     },
@@ -15,8 +15,6 @@ export default defineConfig({
   },
   resolve: {
     alias: {
-      // WXT path aliases — match what the build pipeline uses so the same
-      // module imports resolve identically in tests.
       '@': path.resolve(__dirname),
       '~': path.resolve(__dirname),
     },

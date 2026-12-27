@@ -5,8 +5,6 @@ import type { SfdtResponse } from '@sfdt/flow-core/bridge-contract';
 import type { SalesforceApiClient } from '../lib/salesforce-api.js';
 import { SFDT_COMPONENT_CSS } from '../lib/ui-styles.js';
 
-// Read out of the sheet, not listed here — see the same derivation in
-// test/error-render-newlines.test.ts and test/org-health-checks.test.ts.
 const WHITE_SPACE_CLASSES: ReadonlySet<string> = (() => {
   const out = new Set<string>();
   for (const rule of SFDT_COMPONENT_CSS.matchAll(/([^{}]+)\{([^}]*)\}/g)) {
@@ -30,9 +28,6 @@ function fakeBridge(response: SfdtResponse) {
 
 beforeEach(() => clearBody());
 
-// Org Health now ALWAYS runs the five in-browser checks before reaching for the
-// bridge, so every test needs a Salesforce client — without one the real client
-// is used and the panel hangs waiting on it.
 function fakeLiveApi(): SalesforceApiClient {
   return {
     toolingQuery: vi.fn(async () => ({ records: [], size: 0, done: true })),
@@ -107,13 +102,6 @@ describe('org-health — modal', () => {
   });
 
   it('keeps a snapshot summary on two lines when the CLI reports a two-line failure', async () => {
-    // The same field, the same span, the same missing rule as the live rows in
-    // org-health-checks.ts — these ones just arrive from the CLI snapshot
-    // instead of from a settled rejection. `sfdt audit` reports a failed check
-    // by putting the error text in `summary`, and a Salesforce error has been
-    // two lines since lib/sf-error-guidance.ts. Fixing only the live half would
-    // have left the identical bug one function away, which is the shape this
-    // line of work keeps shipping.
     setSalesforceUrl();
     const bridge = fakeBridge({
       ok: true,
@@ -211,7 +199,7 @@ describe('org-health — AI-Readiness Index view', () => {
     expect(body).toContain('MFA coverage — 2 users');
     expect(body).toContain('not a score');
     expect(body).not.toContain('Diagnostics & Audit');
-    expect(bridge.call).toHaveBeenCalledTimes(1); // toggling never refetches
+    expect(bridge.call).toHaveBeenCalledTimes(1);
 
     buttonNamed('Check view').click();
     expect(document.body.textContent).toContain('Diagnostics & Audit');

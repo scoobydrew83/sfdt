@@ -93,16 +93,6 @@ export function hashEntry(entry) {
   return createHash('sha256').update(canonicalJson(content)).digest('hex');
 }
 
-// --------------------------------------------------------------------------
-// Reverser registry
-// --------------------------------------------------------------------------
-//
-// This module must not know what a permission or a flow is. Each writing
-// feature registers a function that knows how to put its own `before` back, and
-// `undoChange` looks it up by kind. A kind with no registered reverser is
-// reported as not automatically reversible, with its before-state printed, so
-// it can be restored by hand — never silently skipped.
-
 const reversers = new Map();
 
 /**
@@ -121,10 +111,6 @@ export function hasReverser(kind) {
 export function _resetReversersForTests() {
   reversers.clear();
 }
-
-// --------------------------------------------------------------------------
-// Reading
-// --------------------------------------------------------------------------
 
 /**
  * Read every entry.
@@ -160,9 +146,7 @@ export async function readLedger(logDir) {
 export async function verifyLedger(logDir) {
   const entries = await readLedger(logDir);
   let prevHash = null;
-  // `brokenAt` is the entry's OWN recorded seq; `atLine` is where it now sits in
-  // the file. After a deleted line those diverge — and the gap between them is
-  // itself the evidence, so both are reported rather than one ambiguous number.
+  // GUARD(test: test/lib/ledger.test.js::detects a REMOVED line): the gap between recorded and actual position is the evidence of a deletion
   const broken = (entry, atLine, reason) => ({
     ok: false,
     entries: entries.length,
@@ -199,7 +183,6 @@ export function foldEntries(entries) {
   const changes = new Map();
   for (const entry of entries) {
     if (entry._malformed) continue;
-    // Bookkeeping entries update an existing change; they are not changes.
     if (entry.kind === 'outcome') {
       const target = changes.get(entry.of);
       if (target) target.status = entry.status;
@@ -210,9 +193,7 @@ export function foldEntries(entries) {
       if (target) target.status = 'undone';
       continue;
     }
-    // An intent starts pending and stays that way until an outcome says
-    // otherwise — a crash between the write and its outcome leaves exactly
-    // that, which is the honest reading of "may be half-done".
+    // GUARD(test: test/lib/ledger.test.js::leaves a change pending until): a crash in mid-change must leave a pending entry, not a success
     changes.set(entry.id, { ...entry, status: 'pending' });
   }
   return [...changes.values()];
@@ -241,10 +222,6 @@ export async function findChange(logDir, id) {
   return found && redactForDisplay(found);
 }
 
-// --------------------------------------------------------------------------
-// Writing
-// --------------------------------------------------------------------------
-
 /**
  * How long a lock may sit before it is treated as abandoned.
  *
@@ -256,7 +233,7 @@ export async function findChange(logDir, id) {
 export const LOCK_STALE_MS = 30_000;
 
 const LOCK_RETRY_MS = 25;
-const LOCK_ATTEMPTS = 200; // 200 × 25ms ≈ 5s before the stale check bites.
+const LOCK_ATTEMPTS = 200;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -284,9 +261,7 @@ async function withAppendLock(logDir, fn) {
       handle = await fs.open(lockFile, 'wx');
     } catch (err) {
       if (err.code !== 'EEXIST') throw err;
-      // Reclaim a lock whose holder died. Checked on every attempt rather than
-      // only at the end, so a stale lock costs one retry instead of five
-      // seconds of waiting for a process that is never coming back.
+      // GUARD(test: test/lib/ledger.test.js::takes over at once a lock that a crashed process left): a crashed process leaves its lock behind and would block every change
       const age = await fs.stat(lockFile).then((st) => Date.now() - st.mtimeMs).catch(() => 0);
       if (age > LOCK_STALE_MS) await fs.remove(lockFile).catch(() => {});
       else await sleep(LOCK_RETRY_MS);
@@ -331,8 +306,7 @@ async function appendLocked(logDir, partial) {
     prevHash: last?.hash ?? null,
   };
   entry.hash = hashEntry(entry);
-  // Append-only, by the open mode itself. Nothing in this module ever opens the
-  // file for writing or truncation.
+  // GUARD(test: test/lib/automation-runner.test.js::records the before-state in the ledger BEFORE writing): opening the file for writing would destroy the history
   await fs.appendFile(ledgerPath(logDir), `${JSON.stringify(entry)}\n`, 'utf8');
   return entry;
 }
@@ -361,16 +335,7 @@ export async function recordIntent(logDir, { org, kind, target, summary, before,
     org: org ?? null,
     target: target ?? null,
     summary: summary ?? null,
-    // Stored RAW, deliberately. `before` is a RESTORE payload: `undoChange`
-    // hands it to a reverser that writes it straight back to the org. Redaction
-    // is lossy and one-way, so redacting it here would deploy `[REDACTED]` into
-    // a Flow, a validation rule or a `.workflow` during an undo — corrupting the
-    // org at the exact moment the user is relying on this file to repair it.
-    //
-    // Redaction moved to the READ side instead (`listChanges` / `findChange`),
-    // which is what every display, JSON envelope and MCP response goes through.
-    // Nothing that leaves this process carries an unredacted payload; the file
-    // on disk stays faithful because only a faithful copy can restore anything.
+    // GUARD(test: test/lib/automation-runner.test.js::does NOT redact the restore payload — a redacted before-state corrupts the org): redacting here would write [REDACTED] into the org on undo
     before: before ?? null,
     after: after ?? null,
   });
@@ -418,10 +383,7 @@ export async function undoChange(logDir, id, ctx = {}) {
 
   const reverse = reversers.get(original.kind);
   if (!reverse) {
-    // The before-state is NOT printed here. It is a raw restore payload, and
-    // stdout is the one place it must not go (golden principle #6). Point at
-    // the file that holds it instead — a hand restore needs the faithful copy,
-    // which is precisely the copy that cannot be echoed.
+    // GUARD(test: test/lib/ledger.test.js::reports an unreversible kind and says WHERE the before-state is, rather than): the before-state is raw org data and must not reach stdout
     const err = new Error(
       `No reverser is registered for kind "${original.kind}", so this change cannot be undone ` +
         `automatically. Its before-state is recorded verbatim in ${ledgerPath(logDir)}, in the ` +
@@ -431,8 +393,6 @@ export async function undoChange(logDir, id, ctx = {}) {
     throw err;
   }
 
-  // The undo is itself a change, so its intent is recorded before it runs —
-  // and its own before/after are the original's after/before.
   const intent = await recordIntent(logDir, {
     org: original.org,
     kind: `undo:${original.kind}`,
@@ -445,8 +405,7 @@ export async function undoChange(logDir, id, ctx = {}) {
   try {
     const result = await reverse(original.before, original, ctx);
     await append(logDir, { kind: 'outcome', of: intent.id, status: 'applied', error: null });
-    // The marker that makes `status: undone` derivable, appended last so it is
-    // only true once the reversal really happened.
+    // GUARD(test: test/lib/ledger.test.js::records the undo as failed when the reverser throws, and leaves the original): a marker written earlier would report a failed reversal as undone
     await append(logDir, { kind: 'undo-marker', undoes: id, by: intent.id, id: randomUUID() });
     return { ok: true, undone: id, by: intent.id, result };
   } catch (err) {

@@ -1,22 +1,3 @@
-// C-P4-5 — NL→SOQL, as WIRED INTO the SOQL runner.
-//
-// features/soql-nl-generate.ts owns the model and test/soql-nl-generate.test.ts
-// pins it in isolation. This file pins the call site, because a guarantee that
-// holds in the model and is broken by the UI is not a guarantee:
-//
-//   - the control is not BUILT unless the user opted in (AC-3);
-//   - a generated query lands in the editor and the org is never touched — the
-//     Salesforce client records zero query calls across a whole generation, and
-//     then one as soon as the user presses Run, so the assertion is not vacuous
-//     (AC-2);
-//   - what goes on the wire is schema, and never a value from the table that is
-//     on screen at that moment (AC-4);
-//   - with no bridge, the panel says how to get one (AC-3);
-//   - Escape, focus and labelling behave (CONVENTIONS.md).
-//
-// Separate from test/soql-runner.test.ts, which is already 2,200 lines, so the
-// AI path has one file a reviewer can read end to end.
-
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import {
   createSoqlRunnerFeature,
@@ -179,20 +160,15 @@ beforeEach(() => {
   window.history.replaceState({}, '', 'https://x.lightning.force.com/lightning/setup/Flows/home');
 });
 
-// ---------------------------------------------------------------------------
-
 describe('the feature gate (AC-3)', () => {
   it('builds no trigger and no panel at all for a user who has not opted in', async () => {
     await openRunner({ enabled: false });
     expect(generateTrigger()).toBeUndefined();
     expect(panel()).toBeNull();
-    // Absent, not hidden — a hidden control is one style write from being live.
     expect(document.body.textContent).not.toContain('Generate');
   });
 
   it('is off for a user with no stored preference at all', async () => {
-    // No patchSettings() call: this is the out-of-the-box state, which is what
-    // `enabledByDefault: false` has to actually produce at runtime.
     const api = fakeApi();
     const feature = createSoqlRunnerFeature({ api });
     await feature.onActivate?.();
@@ -215,11 +191,9 @@ describe('a generated query never runs itself (AC-2)', () => {
     await generate();
 
     expect(editorBox().value).toBe('SELECT Id, Name FROM Account LIMIT 10');
-    // The three ways this feature's file can reach an org. None of them fired.
     expect(api.query).not.toHaveBeenCalled();
     expect(api.toolingQuery).not.toHaveBeenCalled();
     expect(api.apiRequest).not.toHaveBeenCalled();
-    // …and the only apiGet traffic is describes, which is the schema fetch.
     for (const call of (api.apiGet as ReturnType<typeof vi.fn>).mock.calls) {
       expect(String(call[0])).toMatch(/\/(describe|sobjects\/)$|\/describe$/);
     }
@@ -278,14 +252,12 @@ describe('what goes on the wire is schema, not data (AC-1, AC-4)', () => {
 
   it('carries NO value from the result set that is on screen', async () => {
     const { prompts } = await openRunner({ rows: SECRET_ROWS });
-    // The table is up, with a distinctive name and a record Id in it.
     expect(document.body.textContent).toContain('Zenith Prosthetics Consortium');
 
     await generate('all accounts');
     expect(prompts).toHaveLength(1);
     expect(prompts[0]).not.toContain('Zenith Prosthetics Consortium');
     expect(prompts[0]).not.toContain('001000000000001AAA');
-    // …while still being a real prompt, so the assertion above means something.
     expect(prompts[0]).toContain('# Schema: Account');
   });
 
@@ -326,9 +298,7 @@ describe('the unavailable state explains how to enable it (AC-3)', () => {
     });
     await generate();
     const text = errorBlock()!.textContent ?? '';
-    // The org/bridge's own words are kept…
     expect(text).toContain('connection refused');
-    // …and our steps are appended as their own node, not concatenated into it.
     expect(text).toContain('sfdt ui');
     expect(text).toContain('features.ai');
     expect(errorBlock()!.getAttribute('role')).toBe('alert');
@@ -369,7 +339,6 @@ describe('the unavailable state explains how to enable it (AC-3)', () => {
     await generate();
     expect(errorBlock()!.textContent).toContain('native host disconnected');
     expect(errorBlock()!.textContent).toContain('sfdt ui');
-    // And the button comes back, so the user can retry.
     expect(byText('Generate')!.disabled).toBe(false);
   });
 
@@ -409,7 +378,6 @@ describe('accessibility and keyboard path (CONVENTIONS.md)', () => {
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     expect(panel()!.style.display).toBe('none');
     expect(trigger.getAttribute('aria-expanded')).toBe('false');
-    // The trigger is never disabled, so the restore actually lands.
     expect(trigger.disabled).toBe(false);
     expect(document.activeElement).toBe(trigger);
   });
@@ -421,9 +389,6 @@ describe('accessibility and keyboard path (CONVENTIONS.md)', () => {
     document.dispatchEvent(
       new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
     );
-    // The panel did NOT claim the key: the modal shell closed the whole runner,
-    // exactly as it did before this feature existed. An open disclosure inside
-    // a modal must not quietly change what Escape means in the editor.
     expect(panel()).toBeNull();
     expect(document.querySelector('textarea.sfdt-editor-input')).toBeNull();
   });
@@ -455,8 +420,6 @@ describe('accessibility and keyboard path (CONVENTIONS.md)', () => {
     expect(panel()!.style.display).toBe('none');
     expect(generateTrigger()!.disabled).toBe(true);
     expect(generateTrigger()!.title).toContain('SOQL-only');
-    // The SOSL radio took the focus (setLang focuses the chosen radio) — the
-    // point is that focus was NOT parked on the control we just disabled.
     expect(document.activeElement).not.toBe(generateTrigger());
 
     byText('SOQL')!.click();
@@ -465,9 +428,6 @@ describe('accessibility and keyboard path (CONVENTIONS.md)', () => {
   });
 
   it('does not promise a menu it cannot deliver', async () => {
-    // aria-haspopup="true" is defined as "opens a MENU". This opens a
-    // role="group" form. aria-expanded + aria-controls is the disclosure
-    // pattern and is complete without it.
     await openRunner();
     expect(generateTrigger()!.hasAttribute('aria-haspopup')).toBe(false);
     expect(generateTrigger()!.getAttribute('aria-expanded')).toBe('false');
@@ -481,7 +441,6 @@ describe('accessibility and keyboard path (CONVENTIONS.md)', () => {
     expect(block.classList.contains('sfdt-console')).toBe(true);
     expect(block.classList.contains('sfdt-error')).toBe(true);
     expect(block.getAttribute('role')).toBe('alert');
-    // The org's text and each of our lines are separate nodes (PR #308).
     expect(block.querySelector('.sfdt-sf-error-text')?.textContent).toBe('nope');
   });
 
@@ -496,15 +455,6 @@ describe('accessibility and keyboard path (CONVENTIONS.md)', () => {
     expect(inline).not.toMatch(/\brgba?\(/i);
   });
 });
-
-// ---------------------------------------------------------------------------
-// Regression: N4. A generation is a multi-second round trip and the runner
-// stays live throughout it, so the user can walk away from it — switch the
-// editor to SOSL and type a FIND, dismiss the generator, close the runner.
-// The success path used to check `nlGenerateBtn.disabled` only at the START,
-// so whatever came back afterwards was written into the editor regardless,
-// destroying the query the user typed instead and silently flipping the
-// language back. Each test below fails against the unguarded success path.
 
 /** Open a runner whose bridge hangs until the returned `release()` is called. */
 async function openRunnerWithHungBridge(): Promise<{
@@ -547,7 +497,6 @@ describe('a generation the user walked away from does not land (N4)', () => {
   it('does not overwrite the SOSL query typed while it was in flight', async () => {
     const { release } = await openRunnerWithHungBridge();
 
-    // The user gives up on the generator and writes a SOSL search by hand.
     byText('SOSL')!.click();
     await settle();
     editorBox().value = 'FIND {Acme} IN ALL FIELDS';
@@ -556,12 +505,9 @@ describe('a generation the user walked away from does not land (N4)', () => {
     release();
     await settle(10);
 
-    // Their query survives, and the language toggle did not flip back.
     expect(editorBox().value).toBe('FIND {Acme} IN ALL FIELDS');
     expect(byText('SOSL')!.getAttribute('aria-checked')).toBe('true');
     expect(byText('SOQL')!.getAttribute('aria-checked')).toBe('false');
-    // The panel stayed shut and the trigger stayed unavailable — no half-open
-    // state left behind by an outcome that was never applied.
     expect(panel()!.style.display).toBe('none');
     expect(generateTrigger()!.disabled).toBe(true);
   });
@@ -582,7 +528,6 @@ describe('a generation the user walked away from does not land (N4)', () => {
   it('writes nothing anywhere after the runner was closed', async () => {
     const { release } = await openRunnerWithHungBridge();
 
-    // Escape from the editor closes the whole view (the modal shell's own key).
     editorBox().focus();
     document.dispatchEvent(
       new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
@@ -593,20 +538,12 @@ describe('a generation the user walked away from does not land (N4)', () => {
     release();
     await settle(10);
 
-    // Nothing was resurrected, and nothing threw on the way past. The toast is
-    // the load-bearing assertion: the editor write lands on a detached node and
-    // is invisible either way, but the success path also announces itself into
-    // the LIVE document, so an unguarded late success is still user-visible —
-    // a "Query generated" toast for a runner that is not on screen.
     expect(document.querySelector('textarea.sfdt-editor-input')).toBeNull();
     expect(panel()).toBeNull();
     expect(document.body.textContent).not.toContain('Query generated');
   });
 
   it('is not vacuous: the untouched case still lands in the editor', async () => {
-    // Same harness, same hung bridge — the ONLY difference is that the user
-    // waited. If the guard were simply "never write", the three tests above
-    // would pass for the wrong reason and this one would fail.
     const { release } = await openRunnerWithHungBridge();
     release();
     await settle(10);
@@ -614,21 +551,6 @@ describe('a generation the user walked away from does not land (N4)', () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// F2. The four tests above drive the guard through the UI, and between them
-// they only ever exercise ONE of its four clauses: every route to a changed
-// view or a changed language shuts the panel on the way past, so `!panelOpen`
-// fires first and the other three never get a chance to. Review confirmed it by
-// deleting them one at a time — three of the four could be removed with the
-// whole suite still green, and the guard could be reduced to `!panelOpen`
-// alone without reddening anything.
-//
-// That is a coverage hole, not a behaviour bug: the redundancy is real today
-// but it is held up by `setLang()` and `presentView`'s `onClose` both calling
-// `closeNlPanel()`, and an ordinary refactor of either could take it away
-// silently. So the predicate is pure and exported, and each clause gets a case
-// that varies ONLY that clause — drop any one of the four and exactly one of
-// these four goes red.
 describe('nlGenerationIsStale — one case per clause (F2)', () => {
   const VIEW = { id: 'the view that asked' };
   const PANEL = { id: 'the generator panel' };
@@ -637,14 +559,11 @@ describe('nlGenerationIsStale — one case per clause (F2)', () => {
   const FRESH: NlCurrentState = { view: VIEW, panel: PANEL, panelOpen: true, lang: 'soql' };
 
   it('is not vacuous: nothing changed, so the answer may land', () => {
-    // Without this, every assertion below could pass by always returning true.
     expect(nlGenerationIsStale(AT, FRESH)).toBe(false);
   });
 
   it('view identity — the runner was closed, or closed and reopened', () => {
     expect(nlGenerationIsStale(AT, { ...FRESH, view: null })).toBe(true);
-    // The reopen case is the one the clause is really for: a DIFFERENT view is
-    // just as stale as no view, and "not null" is not the test.
     expect(nlGenerationIsStale(AT, { ...FRESH, view: { id: 'a second view' } })).toBe(true);
   });
 
@@ -658,8 +577,6 @@ describe('nlGenerationIsStale — one case per clause (F2)', () => {
 
   it('language — the editor is in SOSL now', () => {
     expect(nlGenerationIsStale(AT, { ...FRESH, lang: 'sosl' })).toBe(true);
-    // Symmetrically: dispatched from SOSL and back in SOQL is equally stale, so
-    // the clause is a comparison and not a hard-coded "is it sosl".
     expect(
       nlGenerationIsStale({ view: VIEW, lang: 'sosl' }, { ...FRESH, lang: 'soql' }),
     ).toBe(true);
@@ -694,8 +611,6 @@ describe('re-entrancy', () => {
     requestBox().value = 'all accounts';
     byText('Generate')!.click();
     await settle();
-    // The in-panel button is disabled while running — and it is the ONLY thing
-    // disabled, so nothing is stranding focus.
     const running = panel()!.querySelector('button') as HTMLButtonElement;
     expect(running.disabled).toBe(true);
     expect(generateTrigger()!.disabled).toBe(false);

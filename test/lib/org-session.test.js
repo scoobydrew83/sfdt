@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 vi.mock('execa', () => ({ execa: vi.fn() }));
 
 import { execa } from 'execa';
-import { getOrgId, isSandboxOrg, getOrgUsername, getOrgSession } from '../../src/lib/org-session.js';
+import { getOrgId, getOrgIdentity, isSandboxOrg, getOrgUsername, getOrgSession } from '../../src/lib/org-session.js';
 import { CURRENT_API_VERSION } from '../helpers/current-api-version.js';
 import { sfArgvProblem, sfCommandId, sfFixture, SF_STDERR_WARNING } from '../helpers/sf-flags.js';
 
@@ -18,6 +18,25 @@ describe('org-session accessors', () => {
     expect(execa).toHaveBeenCalledWith('sf', ['org', 'display', '--target-org', 'prod', '--json']);
   });
 
+  it('U151: getOrgIdentity returns the id and the username from ONE sf org display, and no token', async () => {
+    vi.mocked(execa).mockResolvedValue(
+      display({ id: '00D000000000001AAA', username: 'user@example.invalid', accessToken: 'x', instanceUrl: 'https://example.invalid' }),
+    );
+    await expect(getOrgIdentity('prod')).resolves.toEqual({ id: '00D000000000001AAA', username: 'user@example.invalid' });
+    expect(execa).toHaveBeenCalledTimes(1);
+    expect(execa).toHaveBeenCalledWith('sf', ['org', 'display', '--target-org', 'prod', '--json']);
+  });
+
+  it('U151: getOrgIdentity never throws — a failed lookup is null, a missing field is null', async () => {
+    vi.mocked(execa).mockRejectedValue(Object.assign(new Error('boom'), { stdout: '{"message":"No authorization"}' }));
+    await expect(getOrgIdentity('prod')).resolves.toBeNull();
+    await expect(getOrgIdentity(undefined)).resolves.toBeNull();
+    vi.mocked(execa).mockResolvedValue(display({ id: '00D000000000001AAA' }));
+    await expect(getOrgIdentity('prod')).resolves.toEqual({ id: '00D000000000001AAA', username: null });
+    vi.mocked(execa).mockResolvedValue(display({ username: 7, id: '' }));
+    await expect(getOrgIdentity('prod')).resolves.toEqual({ id: null, username: null });
+  });
+
   it('getOrgId never throws — a failed lookup is null', async () => {
     vi.mocked(execa).mockRejectedValue(Object.assign(new Error('boom'), { stdout: '{"message":"No authorization"}' }));
     await expect(getOrgId('prod')).resolves.toBeNull();
@@ -26,11 +45,12 @@ describe('org-session accessors', () => {
     await expect(getOrgId(undefined)).resolves.toBeNull();
   });
 
-  it('isSandboxOrg is true only for isSandbox: true', async () => {
+  it('isSandboxOrg is true only when the org itself answers IsSandbox: true (#130; every case is in org-kind.test.js)', async () => {
+    vi.mocked(execa).mockResolvedValue(display({ records: [{ IsSandbox: true }], totalSize: 1, done: true }));
+    await expect(isSandboxOrg('asked-sandbox')).resolves.toBe(true);
+    expect(vi.mocked(execa).mock.calls[0][1].slice(0, 2)).toEqual(['data', 'query']);
     vi.mocked(execa).mockResolvedValue(display({ isSandbox: true }));
-    await expect(isSandboxOrg('dev')).resolves.toBe(true);
-    vi.mocked(execa).mockResolvedValue(display({}));
-    await expect(isSandboxOrg('dev')).resolves.toBe(false);
+    await expect(isSandboxOrg('asked-display-shape')).resolves.toBe(false);
   });
 
   it("getOrgUsername surfaces sf's structured error message", async () => {
@@ -46,9 +66,6 @@ describe('org-session accessors', () => {
   });
 });
 
-// `sf org display --json` (plugin-org in sf 2.161.16) copies `apiVersion` from
-// the auth file's `instanceApiVersion`, which is unset until the CLI has asked
-// the org for it, so the key can be missing from the result.
 describe('getOrgSession API version', () => {
   const session = (over) => display({ accessToken: '<ACCESS_TOKEN>', instanceUrl: 'https://example.my.salesforce.com/', ...over });
 
@@ -70,15 +87,6 @@ describe('getOrgSession API version', () => {
   });
 });
 
-// Fixtures (test/fixtures/sf-2.161.16), Salesforce CLI 2.161.16, plugin-org 7.0.20:
-// - org-display.json is TAKEN FROM THE SOURCE (lib/commands/org/display.js): `accessToken` is
-//   always the fixed text of messages/secrets-redacted.md, never the token.
-// - org-auth-show-access-token.json is TAKEN FROM THE SOURCE
-//   (lib/commands/org/auth/show-access-token.js): with --json it returns { accessToken } and puts
-//   its security warning in `warnings` (and on stderr).
-// - org-auth-show-access-token-no-org.json is CAPTURED: `sf org auth show-access-token
-//   --target-org no-such-org --json --no-prompt` (an alias with no sign-in; stack trace removed).
-// No org was signed in to; the token, ids and URLs are placeholders.
 describe('getOrgSession reads the token from sf org auth show-access-token', () => {
   const REDACTED = JSON.parse(sfFixture('org-display.json')).result.accessToken;
 
@@ -138,5 +146,17 @@ describe('getOrgSession reads the token from sf org auth show-access-token', () 
     }));
 
     await expect(getOrgSession('dev')).rejects.toThrow(/No authorization information found for no-such-org/);
+  });
+});
+
+describe('a failed token lookup', () => {
+  it('never repeats the raw output or the message of execa', async () => {
+    vi.mocked(execa).mockImplementation(async (_bin, args) => {
+      if (args.includes('display')) return display({ instanceUrl: 'https://example.my.salesforce.com' });
+      throw Object.assign(new Error('Command failed: PLACEHOLDER-TOKEN'), { stdout: 'PLACEHOLDER-TOKEN', stderr: '' });
+    });
+    const err = await getOrgSession('dev').catch((e) => e);
+    expect(err.message).toMatch(/show-access-token` failed for "dev"/);
+    expect(err.message).not.toContain('PLACEHOLDER-TOKEN');
   });
 });

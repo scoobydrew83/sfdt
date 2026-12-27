@@ -42,13 +42,19 @@ describe('gapsForComponent', () => {
 
 describe('runGapReport diff', () => {
   it('marks refs missing/confirmed against Tooling when org is given', async () => {
-    // resolve -> id, then referencesQuery -> one confirmed ref (a different class)
     vi.mocked(query)
-      .mockResolvedValueOnce([{ Id: '01pXXXXXXXXXXXX' }]) // resolveQueryFor
-      .mockResolvedValueOnce([{ RefMetadataComponentName: 'SomethingElse', RefMetadataComponentType: 'ApexClass' }]); // referencesQuery
+      .mockResolvedValueOnce([{ Id: '01pXXXXXXXXXXXX' }])
+      .mockResolvedValueOnce([{ RefMetadataComponentName: 'SomethingElse', RefMetadataComponentType: 'ApexClass' }]);
     const rep = await runGapReport(cfg(), { name: 'AccountSvc', type: 'ApexClass', org: 'dev' });
     const billing = rep.gaps.find((g) => g.ref.toName === 'BillingHandler');
     expect(billing.status).toBe('missing');
+  });
+  it('confirms a reference by name, whatever type the org gives it', async () => {
+    vi.mocked(query)
+      .mockResolvedValueOnce([{ Id: '01pXXXXXXXXXXXX' }])
+      .mockResolvedValueOnce([{ RefMetadataComponentName: 'BillingHandler', RefMetadataComponentType: 'SomeOtherType' }]);
+    const rep = await runGapReport(cfg(), { name: 'AccountSvc', type: 'ApexClass', org: 'dev' });
+    expect(rep.gaps.find((g) => g.ref.toName === 'BillingHandler').status).toBe('confirmed');
   });
   it('uses status "inferred" when no org is given', async () => {
     const rep = await runGapReport(cfg(), { name: 'AccountSvc', type: 'ApexClass' });

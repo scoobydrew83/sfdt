@@ -112,6 +112,14 @@ describe('data delete reads matching Ids, then deletes them by file', () => {
     for (const args of calls()) expect(args[args.indexOf('--wait') + 1]).toBe('4');
   });
 
+  it.each([0, 'soon'])('U125: still waits for both jobs when data.bulk.waitMinutes is %s', async (waitMinutes) => {
+    writeSet(['SELECT Id FROM Account']);
+    execa.mockImplementation(fakeSf());
+    await deleteDataSet({ ...config, data: { ...config.data, bulk: { waitMinutes } } }, 'qa', 'dev');
+    expect(calls()).toHaveLength(2);
+    for (const args of calls()) expect(Number(args[args.indexOf('--wait') + 1])).toBeGreaterThanOrEqual(1);
+  });
+
   it('U125: removes the temporary Id files afterwards', async () => {
     writeSet(['SELECT Id FROM Account']);
     execa.mockImplementation(fakeSf());
@@ -178,15 +186,11 @@ describe('data delete reads matching Ids, then deletes them by file', () => {
     expect(res.sobjects[0]).toMatchObject({ sobject: 'Account', status: 'error', matched: 2, jobId: '750000000000000AAA' });
     expect(res.sobjects[0].error).toMatch(/failed to process 1 records/);
     expect(res.sobjects[0].error).toMatch(/sf data bulk results --job-id 750000000000000AAA/);
-    // sf reports no per-job counts in this error, so none are made up.
     expect(res.sobjects[0].deleted).toBeUndefined();
     expect(res.sobjects[0].failed).toBeUndefined();
   });
 
   it('U164: a delete reply that reports rejected records with exit 0 is an error too, with the job id', async () => {
-    // The installed plugin-data 5.1.32 exits 1 for this (see the test above). The exit-0 shape is
-    // kept as a second guard: the reply below is the captured-from-source success reply with one
-    // record marked failed.
     writeSet(['SELECT Id FROM Account']);
     const partial = JSON.parse(sfFixture('data-delete-bulk.json'));
     partial.result.jobInfo.numberRecordsFailed = 1;

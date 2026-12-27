@@ -92,6 +92,12 @@ describe('pull smart delta (menu option: smart)', () => {
 });
 
 describe('pull --full', () => {
+  it('U015: hands the configured org to the batched retrieve', async () => {
+    await createProgram().parseAsync(['node', 'sfdt', 'pull', '--full']);
+    expect(fetchOrgInventory.mock.calls[0][0]).toBe('dev');
+    expect(parallelRetrieve.mock.calls[0][2]).toMatchObject({ targetOrg: 'dev', cwd: '/project' });
+  });
+
   it('bypasses menu, retrieves all components, updates cache', async () => {
     await createProgram().parseAsync(['node', 'sfdt', 'pull', '--full']);
     expect(inquirer.prompt).not.toHaveBeenCalled();
@@ -163,9 +169,6 @@ describe('pull --status when no cache exists', () => {
   });
 });
 
-// command-flags.json is CAPTURED from the installed Salesforce CLI 2.161.16 (`sf commands --json`):
-// `sf project retrieve preview` has only --ignore-conflicts, --target-org and --concise (plus the
-// global flags), and `sf project retrieve start` has no --verbose. See test/helpers/sf-flags.js.
 describe('pull menu option: preview', () => {
   it('U017: calls sf project retrieve preview with flags the installed CLI accepts', async () => {
     inquirer.prompt.mockResolvedValue({ action: 'preview' });

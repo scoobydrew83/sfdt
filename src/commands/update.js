@@ -23,9 +23,7 @@ export function registerUpdateCommand(program) {
 
         const current = pkg.version;
 
-        // Only treat a strictly-newer published version as an update — never
-        // offer to "update" a local/pre-release build that is ahead of npm
-        // (which would silently downgrade it).
+        // GUARD(test: test/commands/update.test.js::does not offer a downgrade when the installed version is ahead of npm): offering an older version downgrades silently
         if (!isUpdateAvailable(latestVersion, current)) {
           print.success(`sfdt is up to date (v${current})`);
           return;
@@ -34,8 +32,7 @@ export function registerUpdateCommand(program) {
         print.info(`Current version: v${current}`);
         print.info(`Latest version:  v${latestVersion}`);
 
-        // An sf plugin or container install is updated by its own route, never
-        // by a global npm install (which would install a second, unused copy).
+        // GUARD(test: test/commands/update.test.js::U188: as the sf plugin, prints sf plugins update and never runs a global npm): global npm install adds an unused second copy
         const manual = updateInstructions(detectInstallRoute(), latestVersion);
         if (manual) {
           for (const line of manual.lines) print.info(line);

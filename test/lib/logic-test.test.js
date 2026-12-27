@@ -52,7 +52,6 @@ describe('buildLogicTestArgs', () => {
 
   it('rejects an invalid test level', () => {
     expect(() => buildLogicTestArgs({ testLevel: 'RunAllTests' }, 'dev')).toThrow(/Invalid --test-level/);
-    // every advertised level is accepted
     for (const level of LOGIC_TEST_LEVELS) {
       expect(() => buildLogicTestArgs({ testLevel: level }, 'dev')).not.toThrow();
     }

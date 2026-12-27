@@ -1,6 +1,3 @@
-// initialisedKeys is route-scoped so SPA navigations get a fresh init() pass
-// without double-initialising on the same URL.
-
 import type { Context } from './context-detector.js';
 import { registerFeatureDefault } from './feature-defaults.js';
 import { showToast } from '../ui/toast.js';
@@ -67,7 +64,6 @@ export type TrackFn = (
 ) => void | Promise<void>;
 
 function readManifestPermissions(): readonly chrome.runtime.ManifestPermission[] {
-  // chrome.runtime is undefined in tests and other non-extension surfaces.
   if (typeof chrome === 'undefined' || !chrome.runtime?.getManifest) return [];
   try {
     const m = chrome.runtime.getManifest();
@@ -95,17 +91,13 @@ export function createFeatureRegistry(options: {
   const notify: (message: string) => void =
     options.notify ??
     ((message) => {
-      // The registry also runs in tests and the options page; only toast when
-      // a document is available, and never let the toast break init flow.
       if (typeof document === 'undefined' || !document.body) return;
       try {
         showToast(message, { kind: 'warning' });
       } catch {
-        // ignore — the console log above is the source of truth
       }
     });
-  // One toast per feature per page load — init retries on every SPA route
-  // change, and a persistently broken feature must not spam the user.
+  // GUARD(test: extension/test/feature-registry.test.ts::notifies once per feature per page load when init throws): a broken feature would warn on every page change
   const initFailureNotified = new Set<FeatureId>();
 
   const manifestPermissions: ReadonlySet<string> = new Set(
@@ -113,20 +105,15 @@ export function createFeatureRegistry(options: {
   );
 
   const features = new Map<FeatureId, Feature>();
-  // Route-scoped: key is `${routeKey}::${id}` so a route change resets only
-  // those entries without forgetting that the feature is currently active.
+  // GUARD(test: extension/test/lib-guards.test.ts::starts a feature again when the user comes back to a page): coming back to a page would not start the feature
   let initialisedKeys = new Set<string>();
   let currentRouteKey = '__initial__';
-  // Lives across route changes — teardown only fires when the gate disables
-  // a currently-active feature, not on every navigation.
+  // GUARD(test: extension/test/feature-registry.test.ts::resetForRouteChange does not clear): a feature could not be torn down after a page change
   const activeFeatureIds = new Set<FeatureId>();
 
   return {
     register(feature) {
-      // Record the manifest default before the permission gate below: even a
-      // feature we decline to register can still be asked about by the options
-      // page or a stale stored id, and it must answer from its own manifest
-      // rather than falling back to "enabled".
+      // GUARD(test: extension/test/lib-guards.test.ts::knows the default of a feature that it does not register): a feature that is not registered still needs its default
       registerFeatureDefault(feature.manifest.id, feature.manifest.enabledByDefault);
 
       const declared = feature.manifest.permissions ?? [];
@@ -167,7 +154,7 @@ export function createFeatureRegistry(options: {
         const allowed = !gate || (!gate.disabledRemote.has(id) && gate.isUserEnabled(id));
         const key = `${currentRouteKey}::${id}`;
         if (!allowed) {
-          // Previously-active feature is now gated off → unwind its DOM.
+          // GUARD(test: extension/test/feature-registry.test.ts::a previously-initialised feature is newly remote-disabled): the elements of a disabled feature would stay
           if (activeFeatureIds.has(id)) {
             if (typeof feature.teardown === 'function') {
               try {
@@ -178,7 +165,7 @@ export function createFeatureRegistry(options: {
               }
             }
             activeFeatureIds.delete(id);
-            // Only attribute disabled.remote when the kill-switch caused the disable.
+            // GUARD(test: extension/test/lib-guards.test.ts::does not report a feature that the user switched off as switched off remotely): a choice of the user is not a remote switch
             if (gate && gate.disabledRemote.has(id)) {
               void track('feature.disabled.remote', { featureId: id });
             }
@@ -228,7 +215,6 @@ export function createFeatureRegistry(options: {
         }
         return;
       }
-      // activate
       if (typeof feature.onActivate !== 'function') {
         log(`Feature '${id}' does not implement onActivate().`);
         return;

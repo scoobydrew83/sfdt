@@ -1,40 +1,3 @@
-// Offline field usage — the same question as field-usage.ts, asked of a repo
-// instead of an org.
-//
-// This is the half a hosted competitor structurally cannot offer: it needs your
-// source tree, not your org, so it runs in CI on a pull request, before the
-// field is ever deployed anywhere.
-//
-// ---------------------------------------------------------------------------
-// The distinction that makes this useful: structural vs logical
-// ---------------------------------------------------------------------------
-// A naive "grep the field name across force-app" reports every field as
-// referenced, and is therefore worthless. Two metadata types reference fields
-// almost universally:
-//
-//   - **Profiles and permission sets** carry a `fieldPermissions` entry for
-//     every field they grant. A field is named there because it EXISTS, not
-//     because anything uses it.
-//   - **Page layouts** list most fields on the object for the same reason.
-//
-// Those are STRUCTURAL references: they describe access and presentation, and
-// they follow a field around whether or not any behaviour depends on it. A field
-// referenced only structurally is precisely what "unused" means in practice, so
-// `unreferenced` is keyed on LOGICAL references only — Apex, flows, validation
-// rules, formulas on other fields, reports, email templates, LWC and Aura.
-//
-// Structural hits are still counted and reported, because a field with a layout
-// entry needs that entry removed too, and pretending we never saw it would make
-// the removal instructions wrong.
-//
-// ---------------------------------------------------------------------------
-// Everything here is `inferred`, by construction
-// ---------------------------------------------------------------------------
-// A text match in a file is not a reference. It may be a comment, a string
-// literal, or a longer field name that contains this one. There is no org to
-// confirm against, so nothing offline is ever `confirmed` — the same rule the
-// dependency `--gaps` report already applies.
-
 import type { FieldUsageRow, FieldUsageVM } from './field-usage.js';
 
 export type ReferenceKind = 'logical' | 'structural';
@@ -55,13 +18,9 @@ export interface OfflineSourceType {
 export function classifyOfflineSource(relPath: string): OfflineSourceType | null {
   const p = relPath.replace(/\\/g, '/');
 
-  // Another field's FORMULA is a real logical reference, so field definitions
-  // are scanned — but a field's OWN file names it in `<fullName>`, so the
-  // scanner must skip the self-match. `isSelfDefinition` below is that check;
-  // without it every field would be referenced by itself and nothing would ever
-  // be a candidate.
+  // GUARD(test: packages/flow-core/test/field-usage-offline.test.ts::does scan field files, because another field's formula is real use): another field's formula is real use
   if (/\/fields\/[^/]+\.field-meta\.xml$/.test(p)) return { type: 'CustomField', kind: 'logical' };
-  // The object file lists every field in its own right — existence, not use.
+  // GUARD(test: packages/flow-core/test/field-usage-offline.test.ts::never scans the object file, where every field is named by definition): the object file names every field, used or not
   if (/\.object-meta\.xml$/.test(p)) return null;
 
   if (/\.cls$/.test(p)) return { type: 'ApexClass', kind: 'logical' };
@@ -79,8 +38,7 @@ export function classifyOfflineSource(relPath: string): OfflineSourceType | null
     return { type: 'QuickAction', kind: 'logical' };
   }
 
-  // Structural — a hit here says the field exists and is exposed, not that
-  // anything depends on its value.
+  // GUARD(test: packages/flow-core/test/field-usage-offline.test.ts::treats access and presentation metadata as STRUCTURAL, not use): these files name a field because it exists
   if (/\.layout-meta\.xml$/.test(p)) return { type: 'Layout', kind: 'structural' };
   if (/\.profile-meta\.xml$/.test(p)) return { type: 'Profile', kind: 'structural' };
   if (/\.permissionset-meta\.xml$/.test(p)) return { type: 'PermissionSet', kind: 'structural' };
@@ -195,7 +153,7 @@ export function buildOfflineUsageVM({
       type,
       names: [...names].sort(),
     }));
-    // Structural groups are labelled so they can never be mistaken for use.
+    // GUARD(test: packages/flow-core/test/field-usage-offline.test.ts::counts a field referenced only by a profile and a layout as UNREFERENCED): a reader must not take these entries for use
     for (const [type, names] of str ?? new Map<string, string[]>()) {
       groups.push({ type: `${type} (structural)`, names: [...names].sort() });
     }
@@ -203,7 +161,7 @@ export function buildOfflineUsageVM({
 
     row.references = groups;
     row.referenceCount = groups.reduce((n, g) => n + g.names.length, 0);
-    // Keyed on LOGICAL hits only — see the header.
+    // GUARD(test: packages/flow-core/test/field-usage-offline.test.ts::counts a field referenced only by a profile and a layout as UNREFERENCED): a field named only in layouts and profiles counts as unused
     row.unreferenced = !log || log.size === 0;
     if (row.unreferenced && str && str.size > 0) structuralOnly++;
   }

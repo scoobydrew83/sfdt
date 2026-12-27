@@ -1,24 +1,3 @@
-// The four blocks every feature re-invented.
-//
-// Before this file: ten features hand-built an error panel with their own
-// `error-bg` / `error-text` / padding / radius string, six built their own
-// "Loading…" div, and several built their own empty state. None of them were
-// wrong; they were just each 6 lines of slightly different CSS, which is how a
-// UI ends up looking assembled rather than designed.
-//
-// The rule these follow: a builder here owns the CHROME (which class, which
-// glyph, which spacing) and the caller owns the WORDS. If you find yourself
-// wanting a variant, add a parameter — do not copy the function.
-//
-// The error block is the one that owns more than chrome. `renderSfError()` also
-// owns the SHAPE of a Salesforce failure — the org's own text and every line we
-// appended to it, each as its own node. The single-string builder it replaces
-// left that composition to the caller, and 16 callers each got it slightly
-// wrong (PR #308). Nothing outside this file may build that block; the class
-// pair is a contract, enforced by test/sf-error-panel-contract.test.ts.
-//
-// DOM discipline (CLAUDE.md rule 1): createElement + textContent throughout.
-
 import { sfErrorParts } from '../lib/sf-error-guidance.js';
 import { glyph } from '../lib/ui-controls.js';
 import { ensureComponentStyles } from '../lib/ui-styles.js';
@@ -120,18 +99,11 @@ export function setSfError(el: HTMLElement, error: unknown, opts: SfErrorOptions
   if (opts.guidance) parts.push(sfErrorLine(doc, 'sfdt-sf-error-note', opts.guidance));
 
   if (parts.length === 0) {
-    // Nothing thrown and nothing to say: the deliberate clear. See below.
+    // GUARD(test: extension/test/panels.test.ts::still renders a panel for a thrown error with no message): a failure without a message would show an empty pane
     if (error === null || error === undefined) {
       clearSfError(el);
       return el;
     }
-    // Something WAS thrown and it had no text — `new Error('')`, or a bare
-    // `throw new Error()`. Rendering nothing for that is the #308 defect
-    // arriving through the null contract this helper introduced: the caller
-    // handled a failure, the user sees an empty pane, and every guard in
-    // `test/sf-error-panel-contract.test.ts` is satisfied because the call site
-    // is correct. A failure with no message is still a failure, so it gets the
-    // classes, the `role="alert"` and a line saying exactly that.
     parts.push(sfErrorLine(doc, 'sfdt-sf-error-text', 'The request failed with no message.'));
   }
   el.classList.add(...SF_ERROR_CLASSES);
@@ -157,9 +129,7 @@ export function clearSfError(el: HTMLElement): void {
   el.removeAttribute('role');
 }
 
-// `<span>`, not `<div>`: two of the panes this fills are `<pre>` elements,
-// whose content model is phrasing content. The block layout comes from the
-// class.
+// GUARD(test: extension/test/panels.test.ts::builds into a `<pre>` without nesting block elements inside it): a pre element may contain only inline elements
 function sfErrorLine(doc: Document, className: string, text: string): HTMLElement {
   const line = doc.createElement('span');
   line.className = className;
@@ -231,8 +201,7 @@ export function busyOverlay(message: string, doc: Document = document): BusyOver
   const spinner = doc.createElement('div');
   spinner.className = 'sfdt-spinner';
   spinner.setAttribute('aria-hidden', 'true');
-  // '.sfdt-msg' keeps newlines: callers report a failure through setMessage()
-  // before dismissing, and a Salesforce error's message is multi-line.
+  // GUARD(test: extension/test/error-render-newlines.test.ts::every element assigned): an org error can have several lines
   const text = doc.createElement('span');
   text.className = 'sfdt-msg';
   text.textContent = message;

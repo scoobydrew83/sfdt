@@ -5,16 +5,6 @@ import fs from 'fs-extra';
 
 import { readLocalComponentXml } from '../../src/lib/gui-server/handlers.js';
 
-// Real files, real symlinks, no mocks — a mocked fs cannot tell you whether readFile
-// follows a link, which is the whole property under test. Mirrors the setup in
-// safe-path-symlink.test.js.
-//
-// Regression guard for the pre-v0.26.1 gate finding: readLocalComponentXml globbed the
-// source tree and read the hit with a bare fs-extra readFile. The `..` filter it relied
-// on is a *string* check on the glob hit's own path, so a symlink placed inside
-// force-app/ passed it and the read followed the link off disk. A developer who cloned
-// a hostile SFDX repo and opened the Compare page leaked the target into the browser.
-
 let tmp;
 let project;
 let secretPath;
@@ -25,7 +15,6 @@ beforeAll(async () => {
   project = path.join(tmp, 'project');
   await fs.ensureDir(path.join(project, sourcePath, 'classes'));
 
-  // Stands in for ~/.sfdx/<user>.json. A canary, deliberately not credential-shaped.
   secretPath = path.join(tmp, 'outside.json');
   await fs.writeFile(secretPath, 'CANARY-MUST-NOT-BE-READ\n');
 
@@ -34,7 +23,6 @@ beforeAll(async () => {
     'public class RealClass {}\n'
   );
 
-  // The attack: a .cls inside the source tree that is really a link outside it.
   await fs.symlink(
     secretPath,
     path.join(project, sourcePath, 'classes', 'EscapingClass.cls')

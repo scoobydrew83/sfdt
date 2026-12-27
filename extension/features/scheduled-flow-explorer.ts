@@ -90,7 +90,7 @@ export async function discoverScheduledFlows(
         const record = result.records[0];
         if (!record) continue;
         const parsed = parseSchedule(record as never);
-        if (!parsed) continue; // not Scheduled-Triggered
+        if (!parsed) continue;
         flows.push({
           flowDefinitionId: def.Id,
           activeVersionId: def.ActiveVersionId,
@@ -118,9 +118,6 @@ export async function discoverScheduledFlows(
   return { flows, errors };
 }
 
-// Builds the modal body content. The count summary lives at the top of the body
-// (presentView owns the header — title + × only). Returned so onActivate (and
-// tests) can mount it via presentView.
 function buildModal(doc: Document, result: DiscoveryResult, now: Date): HTMLDivElement {
   const body = doc.createElement('div');
   body.className = 'sfdt-view-main';
@@ -174,7 +171,6 @@ export interface ScheduledFlowExplorerOptions {
   doc?: Document;
   win?: Window;
   api?: SalesforceApiClient;
-  // For tests: lets the modal show "now" relative to a deterministic date.
   now?: () => Date;
 }
 

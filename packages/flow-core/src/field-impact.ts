@@ -1,32 +1,3 @@
-// Field Impact Analysis (P4-4) — "What writes this field?".
-//
-// PURE viewmodel: it takes org data a caller already fetched and turns it into a
-// labelled row list. No DOM, no chrome.*, no network, no `sf` — fetching is the
-// caller's job, so the browser (worker-proxied API) and the CLI (`sf data query
-// --use-tooling-api`) reach identical conclusions from identical inputs.
-//
-// The Flow half is NOT parsed here. `field-writes.ts` is the single Flow engine
-// (shared by the CLI, the GUI and the extension); this module only decides how
-// its output is presented.
-//
-// ---------------------------------------------------------------------------
-// Inferred vs confirmed
-// ---------------------------------------------------------------------------
-// Same vocabulary as the dependency `--gaps` report (`src/lib/source-dependencies.js`,
-// `GET /api/dependencies/gaps`, the GUI Gaps panel and its "— confirmed ┄ inferred"
-// legend):
-//
-//   confirmed — the metadata itself states the write. A Flow assignment or
-//               inputAssignment parsed out of `Flow.Metadata`; a workflow field
-//               update whose `Metadata.field` names this field.
-//   inferred  — our best effort found a signal, but nothing states the write.
-//               Apex is a Tooling TEXT search (a hit may read the field, mention
-//               it in a comment, or share a name); a Flow whose metadata we did
-//               not analyse; a Flow write whose object could not be bound.
-//
-// An inferred row is NEVER presented as confirmed. Rows keep their own status,
-// the counts are reported separately, and the renderer badges each row.
-
 import {
   extractFieldWrites,
   filterFieldWrites,
@@ -209,20 +180,7 @@ function flowRow(
   const url = flowBuilderUrl(input.origin, candidate.versionId);
   const statusSuffix = candidate.status ? ` · ${candidate.status}` : '';
 
-  // Not analysed. What that is worth depends ENTIRELY on how the candidate was
-  // found, because the evidence string below asserts a reference:
-  //
-  // - `dependency` — the flow is in the set precisely BECAUSE an edge links it
-  //   to this field. "References this field" is established, the metadata just
-  //   wasn't readable, so an `inferred` lead is honest.
-  // - `broad-scan` — the flow is in the set only for being recently modified.
-  //   Nothing links it to the field. With no metadata there is no evidence of
-  //   anything, so a row here would assert a relationship that was never
-  //   established, contradict the note promising that a broad-scan flow is
-  //   reported only when its metadata binds the write, and inflate the count so
-  //   the empty-result hedge never fires. Dropped instead — the same call the
-  //   unbindable-write rule already makes on this path. The feature counts these
-  //   and discloses them as a scope note, so the drop is never silent.
+  // GUARD(test: packages/flow-core/test/field-impact.test.ts::an unreadable flow is a lead only when a dependency edge links it to the field): nothing links this flow to the field, so it is no lead
   if (candidate.metadata == null) {
     if (candidate.discovery === 'broad-scan') return null;
     return {
@@ -236,19 +194,14 @@ function flowRow(
     };
   }
 
-  // A broad-scan candidate has no evidence it touches this field, so an
-  // unbindable write there is a name collision, not a lead. flow-core drops
-  // those under `requireResolvedObject`; the dependency-narrowed path keeps its
-  // lenient behaviour, where an unbindable write IS a real lead.
+  // GUARD(test: packages/flow-core/test/field-impact.test.ts::a write to an unknown object counts only when a dependency edge links the flow): without an edge an unbound write is only a name that matches
   const broadScan = candidate.discovery === 'broad-scan';
   const matches = filterFieldWrites(extractFieldWrites(candidate.metadata), {
     field: input.field,
     object: input.object,
     requireResolvedObject: broadScan,
   });
-  // Analysed and writes nothing → it only READS the field (or, on a broad scan,
-  // merely shares a field name). Not a row: this is exactly what flow-core buys
-  // us over a raw dependency query.
+  // GUARD(test: packages/flow-core/test/field-impact.test.ts::a linked flow that writes nothing): a flow that only reads the field is not a writer
   if (matches.length === 0) return null;
 
   const confirmed = matches.some((w) => w.status === 'confirmed');
@@ -303,15 +256,13 @@ function apexRow(hit: ApexSearchHit, input: FieldImpactInput): FieldImpactRow {
     typeLabel: SOURCE_TYPES[hit.type].label,
     name: hit.name,
     label: hit.name,
-    // ALWAYS inferred: a Tooling text search cannot distinguish a write from a
-    // read, a comment, or an unrelated identifier that happens to match.
+    // GUARD(test: packages/flow-core/test/field-impact.test.ts::puts confirmed rows before inferred ones): a text match may be a read or a comment
     status: 'inferred',
     detail: `Tooling text search matched "${input.field}" in the source — may read it, not write it`,
     url: setupRecordUrl(input.origin, node, hit.id),
   };
 }
 
-// Confirmed before inferred, then by source type, then by name.
 function compareRows(a: FieldImpactRow, b: FieldImpactRow): number {
   if (a.status !== b.status) return a.status === 'confirmed' ? -1 : 1;
   const order = SOURCE_TYPES[a.sourceType].order - SOURCE_TYPES[b.sourceType].order;
@@ -346,24 +297,11 @@ export function buildFieldImpactVM(input: FieldImpactInput): FieldImpactVM {
     field: input.field,
     rows,
     counts: { confirmed, inferred: rows.length - confirmed, total: rows.length },
-    // Empty unless a caller fills them in (analyzeFieldImpact does). The pure
-    // viewmodel is about WRITERS; references come from a separate scan.
     references: [],
     referenceCount: 0,
     notes: [...(input.notes ?? [])],
   };
 }
-
-// --------------------------------------------------------------------------
-// Scan bounds
-// --------------------------------------------------------------------------
-//
-// Every one of these costs org round-trips, and an unbounded sweep of a big org
-// would hang whichever surface is driving. They live here, beside the query
-// builders that embed them, so the browser and the CLI scan to the SAME depth —
-// a field reported clean by one and dirty by the other would be worse than
-// either answer alone. Whatever a cap excludes is reported as a scope note,
-// never silently dropped.
 
 /** Flows narrowed by a dependency edge before any metadata is read. */
 export const FLOW_CANDIDATE_CAP = 50;
@@ -379,10 +317,6 @@ export const WORKFLOW_DETAIL_CONCURRENCY = 5;
 export const APEX_HIT_CAP = 25;
 /** Non-Flow referencing components listed for one field. */
 export const REFERENCE_CAP = 200;
-
-// --------------------------------------------------------------------------
-// Pure Tooling query builders
-// --------------------------------------------------------------------------
 
 /** Tooling SOQL resolving a CUSTOM field to its CustomField Id. */
 export function customFieldIdQuery(object: string, field: string): string {
@@ -510,24 +444,6 @@ export function apexSearchSosl(field: string): string | null {
   );
 }
 
-// --------------------------------------------------------------------------
-// Orchestration
-// --------------------------------------------------------------------------
-//
-// The scan itself — which queries run, in what order, what each failure means,
-// and above all WHICH SCOPE NOTES the result carries.
-//
-// This lives here rather than in whichever surface is driving because the notes
-// ARE the product. A second implementation would not merely duplicate query
-// strings; it would re-adjudicate "refused" versus "not found", re-decide when a
-// broad scan may assert a reference, and re-word the caveats — and two surfaces
-// that hedge differently about the same org are worse than one surface that
-// hedges badly, because a user has no way to tell which of them to believe.
-//
-// Everything I/O-shaped is injected through `FieldImpactQueries`, so the browser
-// (worker-proxied Tooling API) and the CLI (`sf data query --use-tooling-api`)
-// supply transport and nothing else.
-
 /**
  * The org access this scan needs. Two calls, both read-only.
  *
@@ -581,7 +497,7 @@ export async function analyzeFieldImpact(
     object: string,
     field: string,
   ): Promise<{ id: string | null; error: string | null }> {
-    if (!/__c$/i.test(field)) return { id: null, error: null }; // no CustomField row exists
+    if (!/__c$/i.test(field)) return { id: null, error: null };
     try {
       const result = await q.toolingQuery<{ Id?: string }>(customFieldIdQuery(object, field));
       return { id: result.records[0]?.Id ?? null, error: null };
@@ -601,16 +517,11 @@ export async function analyzeFieldImpact(
     resolved: { id: string | null; error: string | null },
   ): Promise<FlowFetch> {
     const notes: string[] = [];
-    // Resolved by the caller and shared with the reference scan — two
-    // independent lookups would double the cost and could disagree.
+    // GUARD(test: packages/flow-core/test/field-impact.test.ts::resolves the CustomField id ONCE for both scans): two lookups cost twice and could disagree
     const { id: fieldId, error: fieldIdError } = resolved;
     let versionIds: string[] = [];
-    // Provenance decides how much benefit of the doubt each candidate's writes
-    // get downstream (see FlowCandidate.discovery in lib/field-impact.ts).
     let discovery: FlowCandidate['discovery'] = 'dependency';
-    // Did we actually establish that no dependency edge exists, or were we just
-    // unable to look? The fallback note must not assert the former for the
-    // latter — a refused query is not evidence about the user's org.
+    // GUARD(test: packages/flow-core/test/field-impact.test.ts::says the CustomField lookup was REFUSED rather than implying no edge exists): a refused query says nothing about the org
     let edgeLookupFailed = false;
 
     if (fieldIdError) {
@@ -637,9 +548,7 @@ export async function analyzeFieldImpact(
         );
       }
       if (versionIds.length > 0) {
-        // Symmetry with the broad-scan precision note below. The two paths
-        // adjudicate differently, so BOTH must say which rule they applied —
-        // otherwise the user cannot tell that two answers aren't comparable.
+        // GUARD(test: packages/flow-core/test/field-impact.test.ts::a write to an unknown object counts only when a dependency edge links the flow): results under the two rules cannot be compared
         notes.push(
           `${versionIds.length} flow(s) are linked to ${object}.${field} by a dependency edge, so ` +
             `writes in them that cannot be bound to an object are listed as inferred leads rather ` +
@@ -650,18 +559,8 @@ export async function analyzeFieldImpact(
     }
 
     if (!fieldId || versionIds.length === 0) {
-      // No dependency edge (a standard field has no CustomField row; some orgs
-      // record none; or the lookup above was refused) — fall back to a broad
-      // sweep of the most recently modified ACTIVE flows. Because nothing ties
-      // these flows to the field, they are adjudicated STRICTLY: only a write
-      // bound to `object` in the flow's own metadata counts. Both the breadth
-      // AND that precision rule are disclosed.
       discovery = 'broad-scan';
-      // Say which of the four reasons actually applies. Only the last is a
-      // MEASUREMENT — the dependency query ran and came back empty. The others
-      // are a failure or a derivation (for a standard field the CustomField
-      // query is short-circuited and never runs at all), and reporting them as
-      // "no dependency edge" states more than the evidence supports.
+      // GUARD(test: packages/flow-core/test/field-impact.test.ts::says that no CustomField record was found, not that no dependency edge exists): only an empty dependency query proves that no edge exists
       const cause = edgeLookupFailed
         ? `Because the lookup above failed, the scan for ${object}.${field} could not be narrowed`
         : !/__c$/i.test(field)
@@ -676,10 +575,7 @@ export async function analyzeFieldImpact(
         versionIds = flows.records
           .map((r) => r.ActiveVersionId)
           .filter((id): id is string => typeof id === 'string' && id.length > 0);
-        // An empty result is not "a scan that found nothing" — nothing was
-        // scanned. Reported as its own sentence, because "a broad scan of the 0
-        // most recently modified active flow(s)" reads like a cap bug and buries
-        // the fact that Flow coverage here is ZERO.
+        // GUARD(test: packages/flow-core/test/field-impact.test.ts::does not present an empty broad scan as "nothing writes it"): zero flows scanned is no coverage, not a clean result
         notes.push(
           versionIds.length === 0
             ? `${cause}, so Flow coverage fell back to a broad scan — but that query returned no ` +
@@ -724,17 +620,7 @@ export async function analyzeFieldImpact(
           Metadata?: unknown;
         }>(flowMetadataQuery(versionId));
         const record = result.records[0];
-        // A query can SUCCEED and still leave nothing to analyse, two ways: the
-        // row comes back without `Metadata` (some orgs refuse the projection per
-        // row rather than failing the request), or no row comes back at all (the
-        // version was deleted between the candidate query and this one, or a
-        // dependency edge is dangling). Downstream they are the same thing — a
-        // candidate we could not analyse — so they are counted and pushed
-        // together. `continue`-ing the no-row case instead would drop it without
-        // counting it, leaving the note describing a candidate the result set
-        // does not contain: on the dependency path the note would promise it was
-        // "listed as an inferred lead rather than dropped" when it was dropped.
-        // A drop the user cannot see is the failure this panel exists to avoid.
+        // GUARD(test: packages/flow-core/test/field-impact.test.ts::an unreadable flow is a lead only when a dependency edge links it to the field): a flow without a row or metadata must still be counted
         if (record?.Metadata == null) unreadable++;
         candidates.push({
           versionId,
@@ -756,17 +642,7 @@ export async function analyzeFieldImpact(
         });
       }
     }
-    // An ANALYSED candidate can still end up with no metadata — the fetch threw,
-    // or the row came back without `Metadata`. That is a different case from the
-    // cap overflow below, and it is the one that decides whether a row may
-    // assert "references this field":
-    //
-    // - `dependency` — the edge already established the reference, so the row is
-    //   an honest `inferred` lead and needs no note beyond its own evidence.
-    // - `broad-scan` — nothing links the flow to the field, so `flowRow` drops
-    //   it rather than assert a reference we never had. Disclosed here, because
-    //   a drop the user cannot see is exactly the failure this panel exists to
-    //   avoid (and because, unlike a row, a drop leaves no evidence of itself).
+    // GUARD(test: packages/flow-core/test/field-impact.test.ts::an unreadable flow is a lead only when a dependency edge links it to the field): a dropped flow leaves no other trace
     if (unreadable > 0) {
       notes.push(
         discovery === 'broad-scan'
@@ -777,10 +653,7 @@ export async function analyzeFieldImpact(
               `was unavailable); each is listed as an inferred lead rather than dropped.`,
       );
     }
-    // Distinct from the above: these were never fetched at all. Only the
-    // dependency path can overflow the cap (the broad scan queries at most
-    // FLOW_ANALYSE_CAP rows), so a cap-skipped candidate always carries a real
-    // dependency edge and is honestly an `inferred` lead.
+    // GUARD(test: packages/flow-core/test/field-impact.test.ts::linked flows beyond the analysis cap are still listed, as inferred): their dependency edge is proof of a reference
     for (const versionId of skipped) {
       candidates.push({
         versionId,
@@ -791,13 +664,7 @@ export async function analyzeFieldImpact(
         discovery,
       });
     }
-    // The parser's OWN bound, distinct from either scan's bound. flow-core
-    // models Create/Update Records inputAssignments and `<record>.<Field>`
-    // Assignments; a flow writing the field only through a construct it does
-    // not model produces no writes at all, so it is dropped with no row and no
-    // other note — on BOTH the dependency and broad-scan paths. Stated whenever
-    // any flow was actually parsed, so the Scan-scope panel is not read as an
-    // exhaustive account of the gaps when it is missing this class entirely.
+    // GUARD(test: packages/flow-core/test/field-impact.test.ts::always discloses the Flow parser's own unmodelled constructs once it parsed): writes through other elements are missing without any other sign
     if (candidates.some((c) => c.metadata != null)) {
       notes.push(
         `Flow analysis covers Create/Update Records field assignments and ` +
@@ -851,8 +718,7 @@ export async function analyzeFieldImpact(
     }
     if (listed.length === 0) return { candidates: [], notes };
 
-    // Which rows get read is not relevance-driven (see the query builder), so
-    // both bounds are stated before any result is.
+    // GUARD(test: packages/flow-core/test/field-impact.test.ts::says how many workflow updates were not read): the user must know which updates were not read
     const read = listed.slice(0, WORKFLOW_METADATA_CAP);
     const unread = listed.length - read.length;
     if (unread > 0 || listed.length >= WORKFLOW_LIST_CAP) {
@@ -885,12 +751,7 @@ export async function analyzeFieldImpact(
             detail = undefined;
           }
           const target = objectFromFullName(detail?.FullName);
-          // No object → no row, the same call flowRow makes on the broad-scan
-          // path. The list is ORG-WIDE now, so an unbound update is not "an
-          // update on this object whose field we could not read" — it may belong
-          // to any object at all, and listing it would drop every unreadable
-          // field update in the org into THIS field's results. Counted and
-          // disclosed below; never silently discarded.
+          // GUARD(test: packages/flow-core/test/field-impact.test.ts::a workflow update whose object is unknown is counted in a note, not listed): an update without an object may belong to any object
           if (!target) {
             unbound++;
             continue;
@@ -914,8 +775,7 @@ export async function analyzeFieldImpact(
           `of them could update it.`,
       );
     }
-    // Only the ones that survive the object match reach the table, so only those
-    // are what the "unreadable Metadata" note is accounting for.
+    // GUARD(test: packages/flow-core/test/field-impact.test.ts::an unreadable workflow update on another object is not mentioned): updates on other objects are not in the results
     noteUnreadableFieldUpdates(
       candidates.filter((c) => (c.object ?? '').toLowerCase() === object.toLowerCase()),
       object,
@@ -946,8 +806,7 @@ export async function analyzeFieldImpact(
         if (!record.Id || !record.Name) continue;
         hits.push({ id: record.Id, name: record.Name, type });
       }
-      // The real bound. Sorted first so the truncation is deterministic rather
-      // than "whatever order the search happened to return".
+      // GUARD(test: packages/flow-core/test/field-impact.test.ts::a capped Apex list is the same whatever order the search returns, and its count): the search returns no fixed order, so the cut must
       hits.sort((a, b) => a.type.localeCompare(b.type) || a.name.localeCompare(b.name));
       if (hits.length > APEX_HIT_CAP) {
         const total = hits.length;
@@ -955,10 +814,7 @@ export async function analyzeFieldImpact(
         return {
           hits,
           notes: [
-            // NOT a match count: `total` is measured after the server-side
-            // per-object LIMITs in the SOSL, so it is itself capped and an org
-            // with 300 matching classes reports the cap, not 300. Say what the
-            // number actually is.
+            // GUARD(test: packages/flow-core/test/field-impact.test.ts::a capped Apex list is the same whatever order the search returns, and its count): the search itself is limited, so this is no total
             `The Apex text search RETURNED ${total} classes/triggers — itself a capped result, ` +
               `not the true number of matches; the first ${APEX_HIT_CAP} (by type, then name) are ` +
               `listed. More may exist.`,
@@ -999,9 +855,7 @@ export async function analyzeFieldImpact(
    * a change would break.
    */
   async function fetchOtherReferences(fieldId: string | null): Promise<ReferenceFetch> {
-    // No CustomField id — a standard field, or a lookup that failed. Either way
-    // there is nothing to query, and the flow scan has already said so in words;
-    // repeating it here would double every such note.
+    // GUARD(test: packages/flow-core/test/field-impact.test.ts::without a field id the reference scan adds no second failure note): the flow scan already reports the missing id
     if (!fieldId) return { groups: [], total: 0, notes: [] };
     try {
       const result = await q.toolingQuery<{
@@ -1041,9 +895,6 @@ export async function analyzeFieldImpact(
     }
   }
 
-  // Resolved ONCE and shared: the flow scan needs the CustomField id to narrow
-  // its candidates, and the reference scan needs it to list everything else.
-  // Two independent lookups would double the cost and could disagree.
   const resolved = await resolveCustomFieldId(object, field);
 
   const [flows, workflows, apex, refs] = await Promise.all([

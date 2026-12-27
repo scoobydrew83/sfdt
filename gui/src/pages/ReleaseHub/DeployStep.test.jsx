@@ -25,8 +25,6 @@ vi.mock('../../api.js', () => ({
 const chat = vi.hoisted(() => ({ openChat: vi.fn(), setPageContext: vi.fn() }));
 vi.mock('../../App.jsx', () => ({ ChatContext: { _currentValue: chat, _currentValue2: chat } }));
 
-// Minimal stand-in for the SSE handle returned by stream.deploy: records the
-// handlers StreamRunner assigns so tests can emit messages on demand.
 function makeFakeEs() {
   const es = { handlers: {}, closed: false };
   Object.defineProperty(es, 'onmessage', { set(fn) { es.handlers.message = fn; } });
@@ -72,7 +70,6 @@ describe('DeployStep validation banner', () => {
 
   it('does not render the banner while the stream is still running', async () => {
     await startValidation();
-    // Stream is open and producing output, but no terminal result yet.
     expect(screen.queryByText(BANNER)).not.toBeInTheDocument();
     emit({ type: 'log', line: 'Validating deployment...' });
     emit({ type: 'log', line: 'Running tests...' });
@@ -129,8 +126,6 @@ describe('DeployStep validation rehydrate', () => {
     render(<DeployStep manifest={MANIFEST} onMarkDone={vi.fn()} />);
     await waitFor(() => expect(screen.getByRole('button', { name: /Execute Deployment/i })).toBeEnabled());
 
-    // The stored record is adopted for the matching org: starting a deploy
-    // sends it to the server so Salesforce can skip the test re-run.
     fireEvent.click(screen.getByRole('button', { name: /Execute Deployment/i }));
     await waitFor(() => expect(stream.deploy).toHaveBeenCalled());
     expect(stream.deploy.mock.calls[0][0]).toMatchObject({ validationJobId: '0Af000000000009AAA' });
@@ -149,7 +144,6 @@ describe('DeployStep validation rehydrate', () => {
     fireEvent.click(screen.getByRole('button', { name: /Execute Deployment/i }));
     await waitFor(() => expect(stream.deploy).toHaveBeenCalled());
     const payload = stream.deploy.mock.calls[0][0];
-    // The org the user selected wins, and the foreign job id is not offered.
     expect(payload.org).toBe('prod');
     expect(payload.validationJobId).toBeUndefined();
   });
@@ -158,7 +152,7 @@ describe('DeployStep validation rehydrate', () => {
     localStorage.setItem(key, JSON.stringify({
       validationJobId: '0Af000000000009AAA',
       targetOrg: 'prod',
-      timestamp: Date.now() - 2 * 60 * 60 * 1000, // 2h — past the 1h TTL
+      timestamp: Date.now() - 2 * 60 * 60 * 1000,
     }));
 
     render(<DeployStep manifest={MANIFEST} onMarkDone={vi.fn()} />);
@@ -168,6 +162,46 @@ describe('DeployStep validation rehydrate', () => {
     fireEvent.click(screen.getByRole('button', { name: /Execute Deployment/i }));
     await waitFor(() => expect(stream.deploy).toHaveBeenCalled());
     expect(stream.deploy.mock.calls[0][0].validationJobId).toBeUndefined();
+  });
+});
+
+describe('DeployStep after a run', () => {
+  const KEY = `sfdt_validation_${MANIFEST.relPath}`;
+  const store = (targetOrg) =>
+    localStorage.setItem(KEY, JSON.stringify({ validationJobId: '0Af000000000009AAA', targetOrg, timestamp: Date.now() }));
+
+  it('a finished validation stays on this step', async () => {
+    const onMarkDone = vi.fn();
+    render(<DeployStep manifest={MANIFEST} onMarkDone={onMarkDone} />);
+    await waitFor(() => expect(screen.getByRole('option', { name: /prod/ })).toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: /Validate Only/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Execute Validation/i }));
+    await waitFor(() => expect(stream.deploy).toHaveBeenCalled());
+    emit({ type: 'result', exitCode: 0, content: {} });
+    expect(screen.getByText(BANNER)).toBeInTheDocument();
+    expect(onMarkDone).not.toHaveBeenCalled();
+  });
+
+  it('a finished deploy forgets the validation job it used', async () => {
+    store('prod');
+    render(<DeployStep manifest={MANIFEST} onMarkDone={vi.fn()} />);
+    await waitFor(() => expect(screen.getByRole('option', { name: /prod/ })).toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: /Execute Deployment/i }));
+    await waitFor(() => expect(stream.deploy).toHaveBeenCalled());
+    emit({ type: 'result', exitCode: 0, content: {} });
+    expect(localStorage.getItem(KEY)).toBeNull();
+  });
+
+  it('looking at another org keeps the validation job of the first', async () => {
+    store('prod');
+    render(<DeployStep manifest={MANIFEST} onMarkDone={vi.fn()} />);
+    await waitFor(() => expect(screen.getByDisplayValue(/prod/)).toBeInTheDocument());
+    const org = screen.getByDisplayValue(/prod/);
+    fireEvent.change(org, { target: { value: 'uat' } });
+    fireEvent.change(org, { target: { value: 'prod' } });
+    fireEvent.click(screen.getByRole('button', { name: /Execute Deployment/i }));
+    await waitFor(() => expect(stream.deploy).toHaveBeenCalled());
+    expect(stream.deploy.mock.calls[0][0]).toMatchObject({ org: 'prod', validationJobId: '0Af000000000009AAA' });
   });
 });
 

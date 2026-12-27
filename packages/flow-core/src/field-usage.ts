@@ -1,41 +1,3 @@
-// Object-wide field usage — "which of this object's fields has nothing pointing
-// at it?"
-//
-// The sibling of field-impact.ts. That module answers a deep question about ONE
-// field; this one answers a shallow question about ALL of them, which is the
-// shape you actually want before a cleanup.
-//
-// ---------------------------------------------------------------------------
-// Why this is batched, and what that buys
-// ---------------------------------------------------------------------------
-// The naive implementation asks `MetadataComponentDependency` once per field.
-// On an object with 300 custom fields that is 300 round trips, which is slow
-// enough that nobody runs it, and slow enough that the honest bounds get
-// dropped to make it bearable. Instead the field ids are chunked into
-// `RefMetadataComponentId IN (…)` batches, so 300 fields cost
-// `ceil(300 / DEPENDENCY_CHUNK)` queries. The row cap per query still applies,
-// so a chunk that comes back AT the cap is reported as truncated rather than
-// read as a complete picture of those fields.
-//
-// ---------------------------------------------------------------------------
-// The word this module will not use
-// ---------------------------------------------------------------------------
-// It never says a field is "unused". It says `unreferenced` — no reference was
-// found by the sources scanned — and it carries the sources with it. Three
-// separate things make "unused" a lie here:
-//
-//   1. `MetadataComponentDependency` is incomplete. Salesforce does not record
-//      an edge for every reference, and the gaps are not documented.
-//   2. A STANDARD field has no `CustomField` row, so there is no id for a
-//      dependency edge to point at. Such a field is `scannable: false` and its
-//      `unreferenced` is `null` — unknown, not clean. Reporting standard fields
-//      as unreferenced would flag half of every object.
-//   3. Metadata references say nothing about DATA. A field with no reference
-//      can still hold millions of values.
-//
-// `safeToRemove` (below) is the only flag that means anything actionable, and it
-// requires the caller to have measured (3) as well.
-
 import { escapeSoql, groupByType, type DependencyGroup } from './dependencies.js';
 
 /** Field ids per `IN (…)` batch. 200 × ~21 chars stays far inside SOQL length limits. */
@@ -183,7 +145,6 @@ export async function analyzeFieldUsage(
   const rows = fields.map(emptyRow);
   const byName = new Map(rows.map((r) => [r.name.toLowerCase(), r]));
 
-  // ---- resolve custom field ids -------------------------------------------
   let idRows: Array<{ Id?: string; DeveloperName?: string }> = [];
   try {
     const result = await q.toolingQuery<{ Id?: string; DeveloperName?: string }>(
@@ -191,7 +152,7 @@ export async function analyzeFieldUsage(
     );
     idRows = result.records;
   } catch (err) {
-    // Not "this object has no custom fields". Every field stays unknown.
+    // GUARD(test: packages/flow-core/test/field-usage.test.ts::reports every field as unknown when the CustomField lookup is refused): an empty list would make every field look unused
     notes.push(
       `The CustomField lookup for ${object} was refused (${message(err)}), so NO field could be ` +
         `checked for references. Every field below is reported as unknown — this is a failed ` +
@@ -211,9 +172,6 @@ export async function analyzeFieldUsage(
   const rowById = new Map<string, FieldUsageRow>();
   for (const r of idRows) {
     if (!r.Id || !r.DeveloperName) continue;
-    // Describe gives `Region__c`; CustomField gives `Region`. Match on both so a
-    // field whose API name is not simply DeveloperName + `__c` (a managed
-    // package's namespaced field) still lines up.
     const row =
       byName.get(`${r.DeveloperName}__c`.toLowerCase()) ?? byName.get(r.DeveloperName.toLowerCase());
     if (!row) continue;
@@ -237,7 +195,6 @@ export async function analyzeFieldUsage(
     );
   }
 
-  // ---- batched dependency sweep -------------------------------------------
   const ids = [...rowById.keys()];
   const batches = chunk(ids, DEPENDENCY_CHUNK);
   let failedBatches = 0;
@@ -255,9 +212,7 @@ export async function analyzeFieldUsage(
     } catch {
       failedBatches++;
       unscannedByFailure += batch.length;
-      // Leave these rows `scannable: true, unreferenced: null` — we know they
-      // COULD be scanned, we just did not manage it. Marking them unreferenced
-      // is the bug this whole module is shaped to avoid.
+      // GUARD(test: packages/flow-core/test/field-usage.test.ts::marks a failed dependency batch unknown rather than clean): a failed query leaves these fields unknown, not unused
       for (const id of batch) {
         const row = rowById.get(id);
         if (row) row.scannable = false;
@@ -299,9 +254,7 @@ export async function analyzeFieldUsage(
   }
 
   if (ids.length > 0) {
-    // Said on EVERY sweep that scanned anything, including a clean one —
-    // especially a clean one, since that is when it would otherwise be read as
-    // proof.
+    // GUARD(test: packages/flow-core/test/field-usage.test.ts::always states that the dependency API is incomplete once it scanned anything): without this note a clean result would read as proof
     notes.push(
       `References come from the Tooling API's MetadataComponentDependency, which does not record ` +
         `an edge for every kind of reference. "Unreferenced" here means no edge was found — it is ` +
@@ -315,8 +268,6 @@ export async function analyzeFieldUsage(
 
 function finish(object: string, rows: FieldUsageRow[], notes: string[]): FieldUsageVM {
   rows.sort((a, b) => {
-    // Unreferenced first — that is what the user came for — then unknown, then
-    // referenced; alphabetical within each band.
     const rank = (r: FieldUsageRow) => (r.unreferenced === true ? 0 : r.unreferenced === null ? 1 : 2);
     return rank(a) - rank(b) || a.name.localeCompare(b.name);
   });
@@ -337,19 +288,6 @@ function finish(object: string, rows: FieldUsageRow[], notes: string[]): FieldUs
 function message(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
-
-// --------------------------------------------------------------------------
-// Population — the half that makes "safe to remove" mean anything
-// --------------------------------------------------------------------------
-//
-// A metadata sweep alone will call a field with no dependency edge "unused"
-// while it holds two million values. That is the failure mode of every
-// reference-only field-usage tool, and it is the specific thing this module
-// refuses to do: `safeToRemove` stays `null` until a caller has actually
-// counted the data.
-//
-// Counting is opt-in because it is one `COUNT()` per field — cheap per query,
-// but N queries. The caller decides; this function only adjudicates.
 
 /** A measured non-null count for one field. `null` means the count failed. */
 export interface FieldPopulation {
@@ -400,8 +338,7 @@ export function applyPopulation(
       continue;
     }
     if (row.populated === null) {
-      // Unreferenced but uncounted is NOT a candidate. This is the exact case a
-      // metadata-only tool gets wrong.
+      // GUARD(test: packages/flow-core/test/field-usage.test.ts::never counted at all): a field that was not counted may still hold data
       row.safeToRemove = false;
       row.keepReason = 'population not measured';
       continue;

@@ -1,41 +1,27 @@
 /**
- * `sfdt extension` — manage the Chrome native messaging host that bridges
- * the SFDT for Salesforce extension to this CLI when the local
- * `sfdt ui` HTTP server isn't running.
+ * `sfdt extension` — the CLI side of the SFDT for Salesforce Chrome extension.
+ *
+ * The extension reaches this CLI through the localhost bridge that `sfdt ui`
+ * serves. The Chrome native messaging host was a fallback for when that is not
+ * running; it is deprecated, and only a custom build of the extension with the
+ * `nativeMessaging` permission can use it.
  *
  * Subcommands:
- *   install-host  Register the native host manifest with Chrome (or any
- *                 supported Chromium-based browser) so the extension can
- *                 reach sfdt via chrome.runtime.connectNative.
- *   uninstall-host  Remove the manifest. The HTTP transport is unaffected.
- *   status        Report which browsers have the manifest installed and
- *                 where each one points.
+ *   stats           Show the telemetry snapshot the extension pushed.
+ *   status          Report which browsers have the native host installed and
+ *                   where each one points.
+ *   uninstall-host  Remove the native host's manifest and registry keys.
+ *   install-host    Deprecated: register the native host with a browser.
  *
- * The native host itself lives in the @sfdt/host workspace; this command
- * is purely the installer for its registration with Chrome.
+ * Everything but install-host works without host/ (src/lib/native-host.js).
  */
 
 import chalk from 'chalk';
 import fs from 'fs-extra';
 import path from 'path';
 import { fileURLToPath } from 'url';
-// host/ is bundled inside the published @sfdt/cli tarball (see "files" in
-// package.json), and @sfdt/host itself is `"private": true` because it is
-// not a separately consumable npm package — it only makes sense as part of
-// sfdt. That rules out the alternative shape "@sfdt/host" as a named
-// dependency: in development npm workspaces would resolve it locally, but
-// once @sfdt/cli is published the consumer's npm would try to fetch
-// @sfdt/host from the public registry and 404.
-//
-// The relative path is the load-bearing contract: a regression here is
-// caught by test/lib/host-installer-resolves.test.js, which imports the
-// module without mocks so a moved file fails CI immediately rather than
-// surfacing as ERR_MODULE_NOT_FOUND at the user's first `sfdt extension`.
-import {
-  installNativeHost,
-  uninstallNativeHost,
-  nativeHostStatus,
-} from '../../host/installers/install-host.js';
+import { installNativeHost, uninstallNativeHost, nativeHostStatus } from '../lib/native-host.js';
+import { DEPRECATION_NOTICES } from '../lib/deprecations.js';
 import { getConfigDir, loadConfig } from '../lib/config.js';
 import { resolveExitCode } from '../lib/exit-codes.js';
 import { emitJson, emitJsonError } from '../lib/output.js';
@@ -52,20 +38,17 @@ async function cliVersion() {
   }
 }
 
-// Chrome assigns extension IDs as exactly 32 chars from [a-p]
-// (a base-16 mapping of the public-key SHA-256 hash). Validate at parse time
-// so a typo or pasted URL produces a clear error before any installer or
-// registry-write code runs.
+// GUARD(test: test/commands/extension-stats.test.js::rejects a malformed extension ID before the installer runs): bad extension ID must stop before installer and registry code
 const EXTENSION_ID_RE = /^[a-p]{32}$/;
 
 export function registerExtensionCommand(program) {
   const extension = program
     .command('extension')
-    .description('Manage the Chrome extension bridge (native messaging host)');
+    .description('Chrome extension: telemetry snapshot, and status and removal of the deprecated native messaging host');
 
   extension
     .command('install-host')
-    .description('Install the Chrome native messaging host manifest for the SFDT for Salesforce extension')
+    .description('Deprecated: install the Chrome native messaging host manifest (the extension connects through `sfdt ui`)')
     .requiredOption(
       '--extension-id <id>',
       'The Chrome extension ID (32 lowercase letters a–p; find it at chrome://extensions with Developer Mode on)',
@@ -83,6 +66,8 @@ export function registerExtensionCommand(program) {
     .option('--json', 'Emit the result as JSON')
     .action(async (options) => {
       const jsonMode = !!options.json;
+      const warnings = [DEPRECATION_NOTICES.extensionInstallHost];
+      process.stderr.write(`${DEPRECATION_NOTICES.extensionInstallHost}\n`);
       try {
         if (!BROWSER_CHOICES.includes(options.browser)) {
           throw new Error(
@@ -94,12 +79,7 @@ export function registerExtensionCommand(program) {
             `--extension-id must be 32 lowercase letters a–p (Chrome extension IDs are base-16 → a-p). Got: ${options.extensionId}`,
           );
         }
-        // Record the project context so the host can find logs/ + .sfdt/config.json.
-        // Explicit flag wins; otherwise discover the current project (best-effort —
-        // install-host may be run outside a project, which is still valid). When
-        // config loads, pass its resolved configDir/logDir so a custom
-        // config.logDir is persisted; with only --project-root the installer
-        // derives the defaults (<root>/.sfdt, <root>/logs).
+        // GUARD(test: test/commands/extension-stats.test.js::passes the configured configDir and logDir to the installer): custom logDir must be persisted for the host
         let projectRoot = options.projectRoot;
         let configDir;
         let logDir;
@@ -123,7 +103,7 @@ export function registerExtensionCommand(program) {
         });
         if (!result.ok) {
           if (jsonMode) {
-            emitJson(result);
+            emitJson(result, { warnings });
           } else {
             console.error(chalk.red(`Install failed: ${result.error}`));
           }
@@ -131,7 +111,7 @@ export function registerExtensionCommand(program) {
           return;
         }
         if (jsonMode) {
-          emitJson(result);
+          emitJson(result, { warnings });
           return;
         }
         console.log(chalk.green(`\nInstalled native host on ${result.platform}.`));
@@ -153,14 +133,9 @@ export function registerExtensionCommand(program) {
             console.log(`  ${chalk.yellow('•')} ${r.browser}  ${chalk.dim(r.error)}`);
           }
         }
-        console.log(
-          chalk.dim(
-            '\nReload the extension at chrome://extensions and the "native" transport becomes available.',
-          ),
-        );
       } catch (err) {
         if (jsonMode) {
-          emitJsonError(err);
+          emitJsonError(err, { warnings });
         } else {
           console.error(chalk.red(`extension install-host failed: ${err.message}`));
           process.exitCode = resolveExitCode(err);
@@ -170,7 +145,7 @@ export function registerExtensionCommand(program) {
 
   extension
     .command('uninstall-host')
-    .description('Remove the native messaging host manifest from one or all browsers')
+    .description('Remove the deprecated native messaging host (manifest and registry keys) from one or all browsers')
     .option(
       '--browser <browser>',
       `Browser to remove — one of ${BROWSER_CHOICES.join(', ')} (default: all)`,
@@ -277,7 +252,7 @@ export function registerExtensionCommand(program) {
 
   extension
     .command('status')
-    .description('Report which browsers have the native host manifest installed')
+    .description('Report which browsers have the deprecated native messaging host installed')
     .option('--json', 'Emit the result as JSON')
     .action(async (options) => {
       try {

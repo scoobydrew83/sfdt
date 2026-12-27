@@ -1,5 +1,5 @@
 import { query, rawQuery } from './org-query.js';
-import { detectTriggerConflicts, buildSubflowGraph, buildFlowMap } from '@sfdt/flow-core';
+import { detectTriggerConflicts, flowApiName, placeUnreadFlows, buildSubflowGraph, buildFlowMap } from '@sfdt/flow-core';
 import { runFlowQuality } from './flow-quality.js';
 
 const METADATA_FETCH_CONCURRENCY = 5;
@@ -28,7 +28,7 @@ function escapeSoqlString(value) {
 
 export async function listFlowDefinitions(orgAlias) {
   const soql =
-    'SELECT Id, DeveloperName, ActiveVersionId FROM FlowDefinition ' +
+    'SELECT Id, DeveloperName, NamespacePrefix, ActiveVersionId FROM FlowDefinition ' +
     'WHERE ActiveVersionId != null ORDER BY DeveloperName ASC';
   return toolingQuery(orgAlias, soql);
 }
@@ -120,37 +120,67 @@ export async function runFlowScan(orgAlias, currentApiVersion) {
   };
 }
 
+const RECORD_TRIGGERED_VIEW_SOQL =
+  'SELECT ApiName, NamespacePrefix, Label, TriggerType, RecordTriggerType, TriggerObjectOrEvent.QualifiedApiName, ' +
+  'TriggerObjectOrEventLabel, TriggerOrder, ActiveVersionId ' +
+  "FROM FlowDefinitionView WHERE IsActive = true AND TriggerType IN ('RecordBeforeSave', 'RecordAfterSave', 'RecordBeforeDelete')";
+
+/**
+ * Overlapping record-triggered flows, with each group's order. A flow whose
+ * definition cannot be read (typically one from a managed package) is recorded
+ * in `errors` and placed from its FlowDefinitionView row instead; one that
+ * cannot be placed either is named in `unplacedFlows`. Flows are named by their
+ * full API name, with the namespace.
+ */
 export async function runFlowConflicts(orgAlias) {
   const definitions = await listFlowDefinitions(orgAlias);
-  const candidates = [];
+  const read = [];
+  const unread = [];
   const errors = [];
 
   await inParallel(definitions, METADATA_FETCH_CONCURRENCY, async (def) => {
+    const apiName = flowApiName(def.DeveloperName, def.NamespacePrefix);
     try {
       const record = await fetchActiveVersion(orgAlias, def.ActiveVersionId);
-      if (!record?.Metadata) return;
-      candidates.push({
-        flowId: def.DeveloperName,
-        label: record.MasterLabel ?? def.DeveloperName,
-        metadata: record.Metadata,
-      });
+      if (!record?.Metadata) throw new Error(missingMetadataMessage(record));
+      read.push({ flowId: apiName, label: record.MasterLabel ?? apiName, metadata: record.Metadata });
     } catch (err) {
+      unread.push({ flowId: apiName, activeVersionId: def.ActiveVersionId });
       errors.push({
         flowDefinitionId: def.Id,
         developerName: def.DeveloperName,
+        apiName,
         message: err instanceof Error ? err.message : String(err),
       });
     }
   });
 
-  const groups = detectTriggerConflicts(candidates);
+  let placed = { candidates: [], unplaced: [] };
+  if (unread.length > 0) {
+    let rows = null;
+    try {
+      rows = await query(orgAlias, RECORD_TRIGGERED_VIEW_SOQL, { strict: true });
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : String(err);
+      errors.push({
+        flowDefinitionId: null,
+        developerName: null,
+        message: `FlowDefinitionView could not be read: ${reason}`,
+      });
+    }
+    placed = placeUnreadFlows(unread, rows);
+  }
+
+  const groups = detectTriggerConflicts([...read, ...placed.candidates]);
 
   return {
     timestamp: new Date().toISOString(),
     org: orgAlias,
     totalGroups: groups.length,
+    flaggedGroups: groups.filter((g) => g.flagged).length,
     totalFlowsInConflicts: groups.reduce((n, g) => n + g.flows.length, 0),
     groups,
+    unplacedFlows: placed.unplaced,
     errors,
   };
 }
@@ -180,13 +210,11 @@ export async function runFlowGraph(orgAlias) {
 
   const graph = buildSubflowGraph(candidates);
 
-  // Compile Mermaid flowchart string
   const mermaidLines = ['flowchart TD'];
   const nodesMap = {};
   
   for (const [id, node] of graph.nodes.entries()) {
-    // Escape backslashes before quotes so a label like `a\` can't break the
-    // Mermaid `["..."]` string (CodeQL: incomplete string escaping).
+    // GUARD(test: test/lib/flow-analyzer.test.js::escapes backslashes and quotes in node labels for Mermaid): a trailing backslash would break out of the Mermaid string
     const cleanLabel = (node.label ?? id).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
     mermaidLines.push(`  ${id}["${cleanLabel}"]`);
     nodesMap[id] = {
@@ -253,8 +281,7 @@ function cutOffMessage(read, total) {
 
 const RESULT_FIELDS =
   'FlowDefinitionId, FlowDefinition.DeveloperName, FlowTest.DeveloperName, Result, TestStartDateTime';
-// No LIMIT: newest first, so if the CLI's record cap cuts the list it keeps
-// the latest run of every test it reaches, and the cut is reported.
+// GUARD(test: test/lib/flow-map-runner.test.js::G19: reads every FlowTestResult row): newest first, so a record cap keeps the latest runs
 const resultQuery = (fields) => `SELECT ${fields} FROM FlowTestResult ORDER BY TestStartDateTime DESC`;
 const VERSION_LOOKUP_CHUNK = 200;
 
@@ -312,13 +339,7 @@ async function readFlowTestData(orgAlias, activeVersionIds = new Set()) {
     return { testData: null, errors: [{ source: 'FlowTest', message: errorMessage(err) }] };
   }
 
-  // One query per test. Salesforce's Tooling API is known to refuse a query
-  // that selects Metadata and may return more than one row ("the query
-  // qualifications must specify no more than one row for retrieval"). The
-  // org this was tried on did accept a three-row Metadata query on FlowTest
-  // (seen in the org check, not in the saved captures), but one org
-  // and three rows do not show it is safe for every org and test count, so the
-  // single-row read stays.
+  // GUARD(test: test/lib/flow-map-runner.test.js::G19: gives the trigger orders, next runs, test results and coverage the live): the Tooling API can refuse Metadata for more than one row
   const tests = [];
   const unresolvedTests = [];
   await inParallel(testRows, METADATA_FETCH_CONCURRENCY, async (row) => {
@@ -352,9 +373,7 @@ async function readFlowTestData(orgAlias, activeVersionIds = new Set()) {
       return null;
     }
   };
-  // FlowVersionNumber says which version each run tested. The bundled
-  // Salesforce type definitions list it on FlowTestResult; should an org
-  // refuse it, the rows are read without it and their version is unknown.
+  // GUARD(test: test/lib/flow-map-runner.test.js::G19: reads results without FlowVersionNumber when the org refuses the field): an org may lack FlowVersionNumber; results must still be read
   const readResults = async () => {
     let first;
     try {
@@ -382,7 +401,7 @@ async function readFlowTestData(orgAlias, activeVersionIds = new Set()) {
     optional('FlowElementTestCoverage', 'SELECT FlowVersionId, ElementName FROM FlowElementTestCoverage'),
   ]);
 
-  // Partial coverage rows could understate coverage: treat them as unread.
+  // GUARD(test: test/lib/flow-map-runner.test.js::G19: treats coverage rows that were cut off as unread, since a part would): cut-off rows understate coverage
   const coverageRows = coverage?.complete ? coverage.records : null;
   const otherVersionIds = [
     ...new Set(
@@ -444,11 +463,13 @@ export async function runFlowMap(orgAlias, { now = new Date() } = {}) {
   const errors = [];
 
   await inParallel(definitions, METADATA_FETCH_CONCURRENCY, async (def) => {
+    const apiName = flowApiName(def.DeveloperName, def.NamespacePrefix);
     try {
       const record = await fetchActiveVersion(orgAlias, def.ActiveVersionId);
       if (!record?.Metadata) throw new Error(missingMetadataMessage(record));
       candidates.push({
         developerName: def.DeveloperName,
+        apiName,
         label: record.MasterLabel ?? def.DeveloperName,
         flowDefinitionId: def.Id,
         flowVersionId: record.Id,
@@ -456,7 +477,13 @@ export async function runFlowMap(orgAlias, { now = new Date() } = {}) {
         metadata: record.Metadata,
       });
     } catch (err) {
-      errors.push({ source: 'Flow', flowDefinitionId: def.Id, developerName: def.DeveloperName, message: errorMessage(err) });
+      errors.push({
+        source: 'Flow',
+        flowDefinitionId: def.Id,
+        developerName: def.DeveloperName,
+        apiName,
+        message: errorMessage(err),
+      });
     }
   });
 

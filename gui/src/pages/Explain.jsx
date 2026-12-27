@@ -21,18 +21,18 @@ function isAiError(msg) {
 }
 
 export default function ExplainPage() {
-  const [status, setStatus]     = useState('idle'); // idle | running | done | error
+  const [status, setStatus]     = useState('idle');
   const [lines, setLines]       = useState([]);
-  const [result, setResult]     = useState(null);   // { content: string, source: 'ai'|'heuristic' }
+  const [result, setResult]     = useState(null);
   const [errorMsg, setErrorMsg] = useState(null);
   const streamRef  = useRef(null);
   const counterRef = useRef(0);
   const deadRef    = useRef(false);
   const termRef    = useRef(null);
 
-  const [logFiles, setLogFiles]         = useState(null);  // null = not fetched yet
+  const [logFiles, setLogFiles]         = useState(null);
   const [logsLoading, setLogsLoading]   = useState(false);
-  const [selectedLog, setSelectedLog]   = useState('');    // '' = latest
+  const [selectedLog, setSelectedLog]   = useState('');
 
   const chat = useContext(ChatContext);
 
@@ -126,7 +126,6 @@ export default function ExplainPage() {
         </div>
       </div>
 
-      {/* ── Controls zone ─────────────────────────────────────────── */}
       <div className="cmd-runner">
         <div className="cmd-runner-head">
           <IconTerminal size={14} style={{ color: 'var(--fg-muted)' }} />
@@ -196,7 +195,6 @@ export default function ExplainPage() {
         </details>
       </div>
 
-      {/* ── Terminal zone ─────────────────────────────────────────── */}
       {lines.length > 0 && (
         <details open={terminalOpen} style={{ marginTop: 8 }}>
           <summary
@@ -222,7 +220,6 @@ export default function ExplainPage() {
         </details>
       )}
 
-      {/* ── Error display ─────────────────────────────────────────── */}
       {errorMsg && (
         <div style={{
           marginTop: 12,
@@ -237,7 +234,6 @@ export default function ExplainPage() {
         </div>
       )}
 
-      {/* ── Result card ───────────────────────────────────────────── */}
       {result && (
         <div style={{
           marginTop: 16,

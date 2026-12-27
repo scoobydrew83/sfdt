@@ -1,4 +1,3 @@
-// node:sqlite (DatabaseSync) is experimental/stability-1 in Node 22.x — watch Node release notes for API changes.
 import { DatabaseSync } from 'node:sqlite';
 import path from 'path';
 import fs from 'fs-extra';
@@ -16,19 +15,15 @@ const SCHEMA = `
   );
 `;
 
-// Convert ISO 8601 date string to milliseconds for reliable numeric comparison.
-// Returns 0 for null/undefined/invalid dates so they are treated as "oldest possible"
-// rather than NaN (which makes every comparison false, silently skipping changed detection).
+// GUARD(test: test/lib/pull-cache.test.js::a cached date that cannot be read counts as the oldest, so the component is): NaN makes every comparison false, so a change would be missed
 function toMs(dateStr) {
   if (!dateStr) return 0;
   const ms = new Date(dateStr).getTime();
   return isNaN(ms) ? 0 : ms;
 }
 
-/** Path of the cache file for an org alias (whether or not it exists yet). */
 export function cachePath(cacheDir, orgAlias) {
-  // Sanitize orgAlias before using it as a filename component to prevent
-  // path traversal attacks (e.g. aliases containing "../" or other unsafe chars).
+  // GUARD(test: test/lib/pull-cache.test.js::an org alias cannot lead the cache file out of the cache folder): an alias could lead out of the cache folder
   const safeAlias = orgAlias.replace(/[^a-zA-Z0-9_\-\.]/g, '_');
   return path.join(cacheDir, `${safeAlias}.db`);
 }
@@ -42,9 +37,6 @@ export function initCache(cacheDir, orgAlias) {
   return db;
 }
 
-// Columns added after the first release of the cache. A pull records dates
-// only (they stay NULL); the deploy overwrite guard also records who last
-// changed the member, so it can compare the user as well as the date.
 function migrate(db) {
   const cols = new Set(db.prepare('PRAGMA table_info(components)').all().map((c) => c.name));
   if (!cols.has('last_modified_by_id')) db.exec('ALTER TABLE components ADD COLUMN last_modified_by_id TEXT');

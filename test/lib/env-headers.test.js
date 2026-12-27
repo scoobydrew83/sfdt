@@ -1,9 +1,6 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { resolveEnvHeaders } from '../../src/lib/env-headers.js';
 
-// Shared by the notifier's webhook channels and the `http` AI provider. The
-// precedence and unset-var semantics are security-relevant in both, so they are
-// pinned here once rather than re-asserted per consumer.
 describe('resolveEnvHeaders', () => {
   afterEach(() => {
     delete process.env.SFDT_TEST_H1;
@@ -52,8 +49,6 @@ describe('resolveEnvHeaders', () => {
 
   it('never puts the secret value itself in the error message', () => {
     process.env.SFDT_TEST_H1 = 'resolved';
-    // Only the *unset* path throws, but assert the shape holds if it ever changes:
-    // an error naming a variable must not also echo a sibling's resolved value.
     try {
       resolveEnvHeaders({}, { 'X-Ok': 'SFDT_TEST_H1', 'X-Bad': 'SFDT_TEST_H2' });
       throw new Error('expected a throw');

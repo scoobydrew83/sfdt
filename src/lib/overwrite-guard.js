@@ -105,7 +105,6 @@ function normName(name) {
   try {
     n = decodeURIComponent(n);
   } catch {
-    // not URI-encoded — compare as is
   }
   return n.toLowerCase();
 }
@@ -122,7 +121,6 @@ function errorReason(err) {
     const parsed = JSON.parse(err.stdout);
     if (parsed?.message) return oneLine(parsed.message).slice(0, 200);
   } catch {
-    // not the CLI's JSON error envelope
   }
   return oneLine(err.shortMessage || err.message || 'unknown error').slice(0, 200);
 }
@@ -139,8 +137,6 @@ export async function listOrgMembers(org, type, folder, { timeoutMs = DEFAULT_LI
     timedOut: true,
     reason: `sf org list metadata did not answer within ${Math.round(timeoutMs / 100) / 10} s`,
   };
-  // A process group of its own, so that a timeout or an interrupt also ends
-  // the children of `sf`. Windows has no process groups: there only `sf` is ended.
   const sub = execa('sf', args, { detached: process.platform !== 'win32' });
   const release = stopOnInterrupt(sub);
   let timer;
@@ -183,23 +179,15 @@ function stopProcess(sub) {
   try {
     if (sub?.pid && process.platform !== 'win32') process.kill(-sub.pid, 'SIGKILL');
   } catch {
-    // the group is already gone
   }
   try {
     sub?.kill?.('SIGKILL');
     sub?.stdout?.destroy?.();
     sub?.stderr?.destroy?.();
   } catch {
-    // already gone
   }
 }
 
-/*
- * A process group of its own does not get the terminal's Ctrl-C, and execa does
- * not end a detached process when this one exits: do both here while a listing
- * runs. An interrupted listing never answers (see listOrgMembers), so a run
- * that was told to stop cannot go on to deploy.
- */
 const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'];
 const active = new Set();
 let interrupted = false;
@@ -212,8 +200,6 @@ function onSignal(signal) {
   interrupted = true;
   stopAll();
   unwatch();
-  // Send it again without this handler: sfdt ends the way it would have, also
-  // when a cleanup handler (the spinner's) waits to be the last one.
   process.kill(process.pid, signal);
   setTimeout(() => process.exit(128 + os.constants.signals[signal]), 500);
 }
@@ -280,7 +266,6 @@ function toItem(type, name, change, carrier) {
   if (name === '*') {
     item.reason = 'a wildcard member cannot be compared';
   } else if (FOLDER_TYPES.has(type)) {
-    // The folder is everything before the last "/" (nested folders keep their path).
     const slash = name.lastIndexOf('/');
     const folder = name.slice(0, slash);
     if (slash < 0) item.reason = 'folders are not compared';
@@ -343,7 +328,6 @@ async function listAll(org, items, { timeoutMs = DEFAULT_LIST_TIMEOUT_MS } = {})
   }
   const listings = new Map();
   const entries = [...keys.entries()];
-  // Once one call times out the org is not answering: do not queue more waits.
   let gaveUp = false;
   for (let i = 0; i < entries.length; i += LIST_CONCURRENCY) {
     await Promise.all(
@@ -364,7 +348,6 @@ async function listAll(org, items, { timeoutMs = DEFAULT_LIST_TIMEOUT_MS } = {})
 
 function openRecord(cacheDir, org, { create = true } = {}) {
   if (!cacheDir) return { db: null, error: 'no .sfdt directory to keep it in' };
-  // The check only reads: it does not create a cache file that is not there.
   if (!create && !fs.existsSync(cachePath(cacheDir, org))) return { db: null, error: null };
   try {
     return { db: initCache(cacheDir, org), error: null };
@@ -421,7 +404,6 @@ export async function checkOverwrites({ org, additive, destructive, cacheDir, co
       }
       const props = listing.byName.get(normName(it.name));
       if (!props) {
-        // "Not in the org" needs proof: a complete listing without it, and no recorded sync.
         const gap = listingGap(it.type, it.name);
         const recorded = recordOf(it);
         const namespaced = listing.members.find((m) => sameButNamespace(m, it.name));
@@ -591,7 +573,6 @@ export async function recordDeploySync({ config, org, prep, print = defaultPrint
         });
         recorded += 1;
       } else if (it.change === 'deploy' && it.query) {
-        // Deployed, but the org's date could not be read: keep it known, without a date.
         rows.push({ type: it.type, name: it.name, lastModified: '', lastModifiedById: null, lastModifiedByName: null });
         unreadable += 1;
       } else {

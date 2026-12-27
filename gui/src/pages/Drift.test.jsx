@@ -67,7 +67,6 @@ describe('DriftPage', () => {
     });
     render(<DriftPage />);
     await waitFor(() => expect(screen.getByText('MyClass')).toBeInTheDocument());
-    // Only drifted components exist → switching to the "Clean" tab yields no rows.
     fireEvent.click(screen.getByRole('tab', { name: /Clean/i }));
     expect(screen.getByText(/No matches/i)).toBeInTheDocument();
     expect(screen.queryByText('MyClass')).not.toBeInTheDocument();
@@ -102,7 +101,6 @@ describe('DriftPage', () => {
     expect(chat.setPageContext.mock.calls[0][0].data.driftedCount).toBe(3);
     expect(screen.getByText(/3 drifted/)).toBeInTheDocument();
     expect(screen.getByText(/Ask AI about this drift/i)).toBeInTheDocument();
-    // Each row names its drift, never "Unknown".
     for (const label of ['Modified', 'Added', 'Deleted']) {
       expect(screen.getByText(label, { selector: '.badge' })).toBeInTheDocument();
     }

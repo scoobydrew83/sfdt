@@ -3,11 +3,6 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
-// Thin-wrap checks for the bundled agent skills (Salesforce currency audit, item X7).
-// Each skill keeps its name, its routing to sfdt commands and a short raw-`sf`
-// fallback; generic Salesforce guidance that Salesforce's own skills now cover is cut
-// to that fallback and points to Salesforce's skills. These read the REAL files.
-
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 const lines = (text) => text.split('\n');
@@ -30,7 +25,6 @@ describe('sf-deploy skill (thin-wrap)', () => {
     expect(text).toContain('/plugin install salesforce-development@claude-plugins-official');
     const fallback = section(text, 'Raw `sf` fallback');
     expect(fallback, 'a "Raw `sf` fallback" section').not.toBe('');
-    // The generic recipe catalog is gone: one compact block, not one heading per recipe.
     expect(text).not.toMatch(/^### Retrieve specific metadata types/m);
     expect(text).not.toMatch(/^### Deploy entire project/m);
     expect((text.match(/^```bash$/gm) ?? []).length).toBeLessThanOrEqual(3);
@@ -56,8 +50,8 @@ describe('sf-deploy skill (thin-wrap)', () => {
     }
     const gate = section(text, 'Before Deploying — Confirm, Then Check for Production');
     for (const item of [
-      'sf org display --target-org <alias> --json',
-      '`result.isSandbox` is literally `true`',
+      'sf data query --query "SELECT IsSandbox FROM Organization LIMIT 1" --target-org <alias> --json',
+      '`result.records[0].IsSandbox` is literally `true`',
       '- [ ] Validate first: `sf project deploy validate ...` (or `sfdt deploy --smart --dry-run`)',
       '- [ ] Validation passed; tests and coverage meet the threshold',
       '- [ ] Destructive manifest reviewed line by line, if anything is being deleted',
@@ -86,8 +80,6 @@ describe('sf-test, sf-pmd-scan and sf-flow-review skills (thin-wrap)', () => {
     expect(test).not.toContain('public static List<Contact> createContacts');
     expect(test).not.toMatch(/^## Common Coverage Gaps to Check/m);
     expect(lines(test).length).toBeLessThan(140);
-    // The analyzer line goes with a later removal (the N12 follow-up), not here.
-    expect(test).toContain('sfdt test --analyze');
   });
 
   it('V11: each skill keeps its name, its sfdt routing and a short raw-sf fallback', () => {
@@ -122,7 +114,7 @@ describe('sf-test, sf-pmd-scan and sf-flow-review skills (thin-wrap)', () => {
 describe('sf-org-audit skill', () => {
   const text = read('skills/sf-org-audit/SKILL.md');
 
-  it('U121: the fast path names every current audit and monitor check and holds back monitor backup', async () => {
+  it('U121: the fast path names every current audit and monitor check, and monitor backup as a copy to run on request', async () => {
     const { CHECK_IDS: auditChecks } = await import('../../src/lib/audit-runner.js');
     const { CHECK_IDS: monitorChecks } = await import('../../src/lib/monitor-runner.js');
     const fast = section(text, 'Fast path — native sfdt commands');
@@ -130,10 +122,12 @@ describe('sf-org-audit skill', () => {
     for (const id of [...auditChecks, ...monitorChecks]) {
       expect(fast, `fast path names "${id}"`).toContain(`\`${id}\``);
     }
-    // Held back until its retrieve is fixed: not offered as a command to run.
-    expect(fast).not.toMatch(/^sfdt monitor backup/m);
-    expect(fast).not.toContain('--backup --');
-    expect(fast).toMatch(/monitor backup.*(held back|not yet)/i);
+    const prose = fast.replace(/\s+/g, ' ');
+    expect(prose).toContain('`sfdt monitor backup --org <alias>` retrieves the metadata the org lists');
+    expect(prose).toContain('It is not one of the checks of this audit: run it when the user wants a copy.');
+    expect(prose).toMatch(/reports `warn`[^.]*could not confirm every component/);
+    expect(prose).not.toMatch(/held back|not yet|do not rely|until its metadata retrieve is fixed|full metadata backup/i);
+    expect(fast.match(/```bash\n([\s\S]*?)```/)[1]).not.toContain('backup');
   });
 
   it('U120: phases 2, 3 and 5 run Code Analyzer (or sfdt quality) and keep grep only as the fallback without Java or Python', () => {
@@ -160,7 +154,6 @@ describe('sf-data and sf-scratch-org skills (thin-wrap)', () => {
     expect(data).toMatch(/^sf data export bulk .*--output-file \S+.*--result-format csv/m);
     const snapshot = scratch.split('\n').find((l) => /^sf org create scratch .*--snapshot /.test(l));
     expect(snapshot, 'a `sf org create scratch --snapshot` recipe').toBeDefined();
-    // Not confirmed GA: offered as optional, never as the default path.
     expect(scratch).toMatch(/optional[^\n]*snapshot|snapshot[^\n]*optional/i);
     expect(data).toContain('--snapshot');
   });
@@ -170,7 +163,6 @@ describe('sf-data and sf-scratch-org skills (thin-wrap)', () => {
     for (const cmd of ['sfdt data list', 'sfdt data export', 'sfdt data import', 'sfdt data load']) {
       expect(data).toContain(cmd);
     }
-    // The sfdt routing comes before the raw fallback.
     expect(data.indexOf('sfdt data export')).toBeLessThan(data.indexOf('sf data query'));
   });
 
@@ -183,13 +175,11 @@ describe('sf-data and sf-scratch-org skills (thin-wrap)', () => {
     }
     expect(scratch).toContain('sfdt scratch create|delete|list');
     expect(scratch).toContain('sfdt scratch pool');
-    // The confirm-the-org wording stays for agents that have no hook.
     expect(data).toMatch(/Confirm the target org with the user first; on production, get explicit approval\./);
     expect(data).toContain('sf data delete bulk');
     expect(data).toContain('sf apex run');
     expect(scratch).toContain('sf org delete scratch --target-org dev-scratch --no-prompt');
     expect(scratch).toContain('sf org list limits --target-org <devHubAlias>');
-    // The generic recipe catalogs are cut down.
     expect(data).not.toMatch(/^### SOQL Date Literals/m);
     expect(scratch).not.toMatch(/^## User Management/m);
     expect(lines(data).length).toBeLessThan(130);
@@ -217,7 +207,6 @@ describe('sf-lwc and sf-apex-review skills (kept, with a pointer and a deprecati
       expect(first).toContain("Salesforce's");
       expect(text).toMatch(/deprecated and will be removed in a future release/);
     }
-    // Retirement is a later step: both still ship in the pack.
     expect(skillDirs).toEqual(expect.arrayContaining(['sf-lwc', 'sf-apex-review']));
   });
 

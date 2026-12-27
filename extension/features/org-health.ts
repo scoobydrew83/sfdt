@@ -12,10 +12,6 @@ import { button, toolbar } from '../lib/ui-controls.js';
 import { BAND_CLASS } from './org-limits.js';
 import { copyToClipboard } from '../ui/clipboard.js';
 
-// ---------------------------------------------------------------------------
-// Snapshot shapes (mirror src/lib/audit-runner.js / monitor-runner.js output)
-// ---------------------------------------------------------------------------
-
 type CheckStatus = 'ok' | 'warn' | 'fail' | 'error';
 
 interface Check {
@@ -33,10 +29,6 @@ interface Snapshot {
   summary?: { ok?: number; warn?: number; fail?: number; error?: number };
 }
 
-// ---------------------------------------------------------------------------
-// Pure helpers (exported directly for tests)
-// ---------------------------------------------------------------------------
-
 
 export function bandFor(status: string): 'green' | 'amber' | 'red' | 'grey' {
   if (status === 'ok') return 'green';
@@ -44,9 +36,6 @@ export function bandFor(status: string): 'green' | 'amber' | 'red' | 'grey' {
   if (status === 'fail' || status === 'error') return 'red';
   return 'grey';
 }
-
-// describeFinding now lives in @sfdt/flow-core (imported above) so the CLI, GUI,
-// and this panel render findings identically.
 
 /** Normalise a snapshot's checks array, tolerating null/partial payloads. */
 export function shapeChecks(snapshot: Snapshot | null | undefined): Check[] {
@@ -90,10 +79,6 @@ export function indexEvidenceFor(state: PanelState): IndexEvidence {
     liveOrgId: state.liveOrgId ?? null,
   });
 }
-
-// ---------------------------------------------------------------------------
-// Feature
-// ---------------------------------------------------------------------------
 
 interface BridgeLike {
   call(
@@ -230,11 +215,7 @@ export function createOrgHealthFeature(options: OrgHealthOptions = {}): Feature 
       titleEl.className = 'sfdt-subhead';
       titleEl.textContent = c.title;
       const summaryEl = doc.createElement('span');
-      // Same rule as the live rows in org-health-checks.ts: a check summary can
-      // be a failure message, and a Salesforce failure message is multi-line.
-      // These rows come from the CLI snapshot rather than from a settled
-      // rejection, but they are the same field rendered the same way, and half
-      // a fix is the shape this guard keeps shipping.
+      // GUARD(test: extension/test/org-health.test.ts::keeps a snapshot summary on two lines when the CLI reports a two-line failure): the advice would run into the org text
       summaryEl.className = 'sfdt-muted sfdt-msg';
       summaryEl.textContent = c.summary;
       head.appendChild(dot);
@@ -303,8 +284,7 @@ export function createOrgHealthFeature(options: OrgHealthOptions = {}): Feature 
     body.appendChild(intro);
 
     if (evidence.warnings.length) {
-      // Before any dimension: a pack that mixed two orgs would be worse than
-      // no pack, so what was left out — and why — comes first.
+      // GUARD(test: extension/test/org-health.test.ts::refuses CLI snapshots taken against a different org than the browser): evidence of two orgs would be mixed
       const callout = doc.createElement('div');
       callout.classList.add('sfdt-callout', 'sfdt-warn', 'sfdt-stack', 'sfdt-tight', 'sfdt-below');
       const list = doc.createElement('ul');
@@ -380,9 +360,7 @@ export function createOrgHealthFeature(options: OrgHealthOptions = {}): Feature 
     status.textContent = 'Running checks…';
     while (body.firstChild) body.removeChild(body.firstChild);
 
-    // The five in-browser checks ALWAYS run and always render first. They need
-    // no setup, so the panel is never empty and never a dead end — which is what
-    // the separate "Org Health (Live)" feature existed to provide.
+    // GUARD(test: extension/test/org-health-checks.test.ts::runs all checks and renders dot+title rows): the panel would be empty without the CLI
     const [liveRows, liveOrgId] = await Promise.all([live.run(), readOrgId()]);
     renderLiveSection(body, liveRows);
     const liveIssues = liveRows.filter((r) => r.status !== 'green').length;
@@ -399,9 +377,6 @@ export function createOrgHealthFeature(options: OrgHealthOptions = {}): Feature 
             : response.code === 'BRIDGE_UNAUTHORIZED'
               ? ' — open extension settings and paste the bridge token from `~/.sfdt/bridge-token` (created when you run `sfdt ui`).'
               : '';
-        // NOT an error state: the in-browser checks above already ran. This
-        // says what the CLI would ADD, so the depth difference is discoverable
-        // rather than being two tools the user has to know to compare.
         state.offlineReason = `${response.error}${hint}`;
         body.appendChild(buildDeeperChecksNotice(state.offlineReason));
         return state;
@@ -415,7 +390,7 @@ export function createOrgHealthFeature(options: OrgHealthOptions = {}): Feature 
       const auditChecks = shapeChecks(state.audit);
       const monChecks = shapeChecks(state.monitor);
       if (auditChecks.length === 0 && monChecks.length === 0) {
-        // No snapshots yet — don't imply a healthy org with "0 issue(s)".
+        // GUARD(test: extension/test/setup-feature-guards.test.ts::org health says No data when no snapshot has been taken): no snapshot would look like a healthy org
         status.textContent = 'No data';
       } else {
         const issues = [...auditChecks, ...monChecks].filter((c) => c.status !== 'ok').length;
@@ -434,10 +409,6 @@ export function createOrgHealthFeature(options: OrgHealthOptions = {}): Feature 
 
     const body = doc.createElement('div');
     body.className = 'sfdt-view-body';
-    // Status + actions as a real pinned strip. presentView's own header is just
-    // the title + ×, so a view's controls belong at the top of its body — and as
-    // a toolbar rather than a row floating inside the scroll region, so they
-    // stay put while the checks scroll.
     const bar = toolbar(doc);
     const status = doc.createElement('span');
     status.className = 'sfdt-muted';
@@ -466,8 +437,6 @@ export function createOrgHealthFeature(options: OrgHealthOptions = {}): Feature 
       },
     });
 
-    // 'checks' = grouped by source (in-browser, audit, monitor); 'index' = the
-    // same checks grouped by AI-Readiness Index dimension.
     let mode: 'checks' | 'index' = 'checks';
     const viewLabel = viewBtn.querySelector('.sfdt-btn-label');
     const renderMode = (state: PanelState): void => {
@@ -490,7 +459,6 @@ export function createOrgHealthFeature(options: OrgHealthOptions = {}): Feature 
     copyBtn.addEventListener('click', async () => {
       await copyToClipboard(JSON.stringify(state.raw, null, 2), { doc, win: win, label: 'Org health copied as JSON' });
     });
-    // Local clipboard only — the evidence never leaves the browser.
     packBtn.addEventListener('click', async () => {
       await copyToClipboard(renderIndexMarkdown(indexEvidenceFor(state)), {
         doc,

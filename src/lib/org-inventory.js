@@ -1,7 +1,6 @@
 import path from 'path';
 import { execa } from 'execa';
-import { glob } from 'glob';
-import { getMetadataType, getMemberName } from './metadata-mapper.js';
+import { buildSourceInventory } from './source-inventory.js';
 
 const BATCH_SIZE = 5;
 
@@ -27,11 +26,15 @@ export async function fetchInventory(source, config, options = {}) {
  * @param {string[]|null} [options.metadataTypes] - when a non-empty array,
  *   restricts the inventory to these xmlNames instead of querying every type
  *   exposed by the org (`sf org list metadata-types`).
+ * @param {function} [options.onUnlisted] - called with `{ types, total, message }`
+ *   when some of the `total` types could not be listed: they are missing from
+ *   the inventory, which is not the same as having no members. Whoever passes it
+ *   reports them; without it a warning is printed.
  */
 export async function fetchOrgInventory(
   orgAlias,
   _config,
-  { withDates = false, metadataTypes = null } = {},
+  { withDates = false, metadataTypes = null, onUnlisted } = {},
 ) {
   const types = Array.isArray(metadataTypes) && metadataTypes.length > 0
     ? metadataTypes
@@ -60,45 +63,28 @@ export async function fetchOrgInventory(
   }
 
   if (failedTypes.length > 0) {
-    // Strip CR/LF from externally-derived values (metadata type names, org
-    // alias) before logging so they cannot forge additional log lines.
+    // GUARD(test: test/lib/org-inventory.test.js::a line break in a type name or org alias cannot forge a log line): a line break in a name could forge a log line
     const oneLine = (s) => String(s).replace(/\n/g, ' ').replace(/\r/g, ' ');
     const shown = oneLine(failedTypes.slice(0, 10).join(', '));
     const more = failedTypes.length > 10 ? ` (+${failedTypes.length - 10} more)` : '';
     const safeAlias = oneLine(orgAlias);
-    console.warn(
-      `Warning: could not list ${failedTypes.length} metadata type(s) from ${safeAlias}: ${shown}${more}. ` +
-      'Inventory may be incomplete.',
-    );
+    const message = `could not list ${failedTypes.length} metadata type(s) from ${safeAlias}: ${shown}${more}`;
+    if (onUnlisted) onUnlisted({ types: failedTypes, total: types.length, message });
+    else console.warn(`Warning: ${message}. Inventory may be incomplete.`);
   }
 
   return inventory;
 }
 
 /**
- * Fetch inventory from local source files via glob.
+ * Fetch inventory from local source files. Types and members come from the
+ * Salesforce metadata registry (src/lib/source-inventory.js), so a local type
+ * is never missing from the inventory only because sfdt had no row for it.
  */
 export async function fetchLocalInventory(config) {
   const sourcePath = config.defaultSourcePath ?? 'force-app/main/default';
   const root = config._projectRoot ?? process.cwd();
-  const absSource = path.join(root, sourcePath);
-
-  const files = await glob('**/*', {
-    cwd: absSource,
-    nodir: true,
-    absolute: false,
-  });
-
-  const inventory = new Map();
-
-  for (const file of files) {
-    const type = getMetadataType(file);
-    if (type === 'SKIP' || type === 'UNKNOWN') continue;
-    const member = getMemberName(file, type);
-    if (!inventory.has(type)) inventory.set(type, new Set());
-    inventory.get(type).add(member);
-  }
-
+  const { inventory } = await buildSourceInventory(path.join(root, sourcePath), { projectRoot: root });
   return inventory;
 }
 
@@ -150,8 +136,7 @@ export async function listMetadataMembers(orgAlias, metadataType) {
       lastModifiedDate: item.lastModifiedDate ?? '',
     }));
   } catch {
-    // Some metadata types are not listable; null lets the caller distinguish
-    // "failed to list" from "type has no members" and report the gap.
+    // GUARD(test: test/lib/org-inventory.test.js::U159: a caller that asks is told, and told how many were asked for; the others): a failed listing must not look like an empty type
     return null;
   }
 }

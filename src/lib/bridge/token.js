@@ -19,9 +19,7 @@ import fs from 'fs-extra';
 import os from 'os';
 import path from 'path';
 
-// Resolve the path lazily so tests that mock `os.homedir()` see the mocked
-// value. (Resolving at module load freezes whichever homedir was active when
-// token.js was first imported, which defeats the mock.)
+// GUARD(test: test/lib/bridge-token.test.js::returns ~/.sfdt/bridge-token relative to the current home directory): resolving at import freezes the home directory
 function tokenDir() {
   return path.join(os.homedir(), '.sfdt');
 }
@@ -31,10 +29,7 @@ function tokenPath() {
 }
 
 let _cached = null;
-// Promise mutex: serializes concurrent first-startup callers so they all
-// observe the same token instead of each generating their own and racing the
-// final disk write. The cold-start window is narrow but reachable when the
-// bridge fields its first request before any cached token exists.
+// GUARD(test: test/lib/bridge-token.test.js::gives concurrent first callers the same token): concurrent first callers would each write a different token
 let _pending = null;
 
 export function getBridgeTokenPath() {
@@ -53,7 +48,7 @@ async function readOrCreateToken() {
       _cached = token;
       return token;
     }
-    // File exists but looks empty or truncated — rotate it.
+    // GUARD(test: test/lib/bridge-token.test.js::rotates the token if the existing file is too short): a truncated token file must be replaced, never used
   }
 
   const token = crypto.randomBytes(32).toString('base64url');
@@ -61,7 +56,7 @@ async function readOrCreateToken() {
   try {
     await fs.chmod(file, 0o600);
   } catch {
-    // Non-POSIX filesystems (e.g. some Windows setups) ignore chmod silently.
+    // GUARD(test: test/lib/bridge-token.test.js::still returns a token when): some filesystems refuse chmod; the token must still be returned
   }
   _cached = token;
   return token;
@@ -107,7 +102,7 @@ export async function rotateBridgeToken() {
   try {
     await fs.chmod(file, 0o600);
   } catch {
-    // see above
+    // GUARD(test: test/lib/bridge-token.test.js::still returns a token when): some filesystems refuse chmod; the token must still be returned
   }
   _cached = token;
   return token;
@@ -133,12 +128,7 @@ export function constantTimeEqual(a, b) {
   if (typeof a !== 'string' || typeof b !== 'string') return false;
   const ba = Buffer.from(a);
   const bb = Buffer.from(b);
-  // Pad both sides to a common length so timingSafeEqual can run regardless
-  // of input length. The bare length pre-check (`if (ba.length !== bb.length)
-  // return false`) was the canonical timing-leak pattern — observing how
-  // quickly we reject a candidate reveals the expected length. Padding to a
-  // minimum of 1 byte keeps the empty-string == empty-string edge case
-  // working without skipping the constant-time call.
+  // GUARD(test: test/lib/bridge-token.test.js::runs the constant-time compare even when the lengths differ): a length pre-check leaks the expected token length through timing
   const maxLen = Math.max(ba.length, bb.length, 1);
   const paddedA = Buffer.concat([ba, Buffer.alloc(maxLen - ba.length)], maxLen);
   const paddedB = Buffer.concat([bb, Buffer.alloc(maxLen - bb.length)], maxLen);

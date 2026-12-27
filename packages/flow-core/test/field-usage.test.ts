@@ -11,11 +11,6 @@ import {
   type FieldUsageVM,
 } from '../src/field-usage.js';
 
-// This module exists to avoid ONE mistake: calling a field "unused" when all
-// that was established is that a bounded scan found no edge. Nearly every test
-// here is a guard against some path that would silently collapse a three-state
-// answer (referenced / unreferenced / UNKNOWN) into two.
-
 function fakeQueries(
   handlers: Array<[RegExp, unknown[] | Error]>,
 ): FieldUsageQueries & { seen: string[] } {
@@ -64,8 +59,6 @@ describe('query builders', () => {
   });
 
   it('selects RefMetadataComponentId so rows can be attributed back to a field', () => {
-    // Without it a batch is a bag of references with no owner — which is the
-    // whole reason the naive version queries one field at a time.
     const q = dependencyBatchQuery(['00N1', '00N2']);
     expect(q).toContain('SELECT RefMetadataComponentId');
     expect(q).toContain("IN ('00N1','00N2')");
@@ -94,7 +87,6 @@ describe('analyzeFieldUsage — the three-state answer', () => {
 
     expect(byName.Legacy__c.unreferenced).toBe(true);
 
-    // Standard fields have no CustomField row — unknown, never "unreferenced".
     expect(byName.Id.unreferenced).toBeNull();
     expect(byName.Name.unreferenced).toBeNull();
 
@@ -110,8 +102,6 @@ describe('analyzeFieldUsage — the three-state answer', () => {
   });
 
   it('reports every field as unknown when the CustomField lookup is refused', async () => {
-    // The dangerous failure: an empty id list looks exactly like "this object
-    // has no custom fields", which would mark every custom field unreferenced.
     const q = fakeQueries([[/FROM CustomField/, new Error('INSUFFICIENT_ACCESS')]]);
     const vm = await analyzeFieldUsage(q, { object: 'Account', fields: FIELDS });
 
@@ -196,8 +186,6 @@ describe('applyPopulation — what "safe to remove" requires', () => {
   });
 
   it('refuses an unreferenced field that still holds data', async () => {
-    // THE case that separates this from a metadata-only tool. A field with no
-    // dependency edge and two million values is not a cleanup candidate.
     const vm = applyPopulation(await swept(), [{ field: 'Legacy__c', populated: 2_000_000 }]);
     const row = vm.rows.find((r) => r.name === 'Legacy__c')!;
 
@@ -252,7 +240,6 @@ describe('applyPopulation — what "safe to remove" requires', () => {
     ]);
 
     expect(vm.rows.find((r) => r.name === 'Name')!.keepReason).toBe('standard field');
-    // Unknown reference status can never become a removal recommendation.
     expect(vm.rows.every((r) => r.unreferenced === null && r.safeToRemove === true)).toBe(false);
   });
 

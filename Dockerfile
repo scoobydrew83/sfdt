@@ -25,7 +25,8 @@
 #   SF_* or SFDX_AUTH_URL                     — Salesforce CLI auth
 # ─────────────────────────────────────────────────────────────────────────────
 
-# Node 22 is required (>= 22.15 for the built-in node:sqlite used by the pull cache).
+# Node 22 is required (>= 22.19, which a dependency of the Salesforce deploy library needs;
+# node:sqlite, used by the pull cache, is unflagged from 22.15).
 FROM node:22-slim
 
 # ── System packages ───────────────────────────────────────────────────────────

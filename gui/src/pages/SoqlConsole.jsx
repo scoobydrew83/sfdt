@@ -46,32 +46,29 @@ export default function SoqlConsolePage() {
   const [orgs, setOrgs] = useState([]);
   const [org, setOrg]   = useState('');
 
-  // ── Schema browser state ──────────────────────────────────────────────────
   const [term, setTerm]                 = useState('');
   const [category, setCategory]         = useState('all');
-  const [sobjects, setSobjects]         = useState(null); // search response
+  const [sobjects, setSobjects]         = useState(null);
   const [schemaLoading, setSchemaLoading] = useState(false);
   const [schemaError, setSchemaError]   = useState(null);
 
   const [selectedSObject, setSelectedSObject] = useState(null);
   const [describe, setDescribe]         = useState(null);
   const [relationships, setRelationships] = useState(null);
-  const [detailTab, setDetailTab]       = useState('fields'); // 'fields' | 'relationships'
+  const [detailTab, setDetailTab]       = useState('fields');
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError]   = useState(null);
   const [fieldFilter, setFieldFilter]   = useState('');
 
-  // ── Query editor state ────────────────────────────────────────────────────
   const [query, setQuery]     = useState('');
   const [limit, setLimit]     = useState('');
   const [tooling, setTooling] = useState(false);
   const [allRows, setAllRows] = useState(false);
 
-  const [busy, setBusy]       = useState(null);   // 'validate' | 'plan' | 'run' | null
-  const [outcome, setOutcome] = useState(null);   // { kind: 'validate'|'plan'|'run', data }
+  const [busy, setBusy]       = useState(null);
+  const [outcome, setOutcome] = useState(null);
   const [runError, setRunError] = useState(null);
 
-  // ── Bootstrap: orgs + session org (same idiom as ManifestBuilder) ─────────
   useEffect(() => {
     let cancelled = false;
     Promise.all([
@@ -88,7 +85,6 @@ export default function SoqlConsolePage() {
     return () => { cancelled = true; };
   }, []);
 
-  // ── Schema browse ─────────────────────────────────────────────────────────
   const handleSearch = useCallback(async () => {
     if (!org) return;
     setSchemaError(null);
@@ -97,7 +93,6 @@ export default function SoqlConsolePage() {
       const r = await api.soqlSObjects(org, { term: term || undefined, category });
       setSobjects(r);
     } catch (err) {
-      // Real error state, never a fabricated empty list.
       setSchemaError(err.message ?? 'Schema search failed');
       setSobjects(null);
     } finally {
@@ -136,7 +131,6 @@ export default function SoqlConsolePage() {
     }
   }, [org, selectedSObject, relationships]);
 
-  // ── Query actions ─────────────────────────────────────────────────────────
   const runAction = useCallback(async (kind) => {
     if (!query.trim() || busy) return;
     setBusy(kind);
@@ -167,16 +161,13 @@ export default function SoqlConsolePage() {
 
   const exportJson = () => {
     if (!runData) return;
-    // Same shape writeExport puts on disk: raw records, 2-space indent.
     download('soql-results.json', `${JSON.stringify(runData.records, null, 2)}\n`, 'application/json');
   };
   const exportCsv = () => {
     if (!runData) return;
-    // Server-rendered by the runner's toCsv — the single CSV shaping.
     download('soql-results.csv', runData.csv ?? '', 'text/csv');
   };
 
-  // ── Derived view data ─────────────────────────────────────────────────────
   const visibleFields = describe
     ? (fieldFilter
       ? describe.fields.filter((f) =>
@@ -197,7 +188,6 @@ export default function SoqlConsolePage() {
 
   return (
     <div>
-      {/* Page header */}
       <div className="page-header">
         <div className="page-header-text">
           <h1>SOQL Console</h1>
@@ -207,7 +197,6 @@ export default function SoqlConsolePage() {
         </div>
       </div>
 
-      {/* Org picker */}
       <div className="card mb-4">
         <div className="card-body">
           <div style={{ display: 'flex', alignItems: 'flex-end', gap: 'var(--s-4)', flexWrap: 'wrap' }}>
@@ -226,7 +215,6 @@ export default function SoqlConsolePage() {
 
       <div style={{ display: 'grid', gridTemplateColumns: 'minmax(280px, 380px) 1fr', gap: 'var(--s-4)', alignItems: 'start' }}>
 
-        {/* ── Left: schema browser ─────────────────────────────────────────── */}
         <div className="card">
           <div className="card-head"><div className="card-title">Schema</div></div>
           <div className="card-body" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--s-3)' }}>
@@ -288,7 +276,6 @@ export default function SoqlConsolePage() {
               </p>
             )}
 
-            {/* Selected sObject detail */}
             {selectedSObject && (
               <div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 'var(--s-2)', flexWrap: 'wrap' }}>
@@ -365,7 +352,6 @@ export default function SoqlConsolePage() {
           </div>
         </div>
 
-        {/* ── Right: query editor + results ────────────────────────────────── */}
         <div className="card">
           <div className="card-head"><div className="card-title">Query</div></div>
           <div className="card-body" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--s-3)' }}>
@@ -413,7 +399,6 @@ export default function SoqlConsolePage() {
               <div className="alert alert-error" role="alert"><span>{runError}</span></div>
             )}
 
-            {/* Validation outcome */}
             {outcome?.kind === 'validate' && (
               <div className={`alert ${outcome.data.valid ? 'alert-success' : 'alert-error'}`} role="status">
                 <div>
@@ -427,7 +412,6 @@ export default function SoqlConsolePage() {
               </div>
             )}
 
-            {/* Plan outcome */}
             {outcome?.kind === 'plan' && (
               <div>
                 <div className="section-label">
@@ -464,7 +448,6 @@ export default function SoqlConsolePage() {
               </div>
             )}
 
-            {/* Run outcome */}
             {runData && (
               <div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 'var(--s-2)' }}>

@@ -110,10 +110,39 @@ describe('loadConfig', () => {
     ]);
   });
 
+  it('says where the key goes when a config still holds ai.apiKey', async () => {
+    setupFs({
+      existing: [SFDX_PATH, `${PROJECT}/.sfdt`, CONFIG_PATH],
+      json: { [CONFIG_PATH]: { ...VALID_CONFIG, ai: { apiKey: 'placeholder' } } },
+    });
+    await expect(loadConfig(PROJECT)).rejects.toThrow(/no longer a config key[\s\S]*ai\.apiKeyEnv/);
+  });
+
+  it('warns about a removed key once, however often the config is loaded', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    for (let i = 0; i < 2; i++) {
+      setupFs({
+        existing: [SFDX_PATH, `${PROJECT}/.sfdt`, CONFIG_PATH],
+        json: { [CONFIG_PATH]: { ...VALID_CONFIG, mcp: { enabled: true } } },
+      });
+      await loadConfig(PROJECT);
+    }
+    expect(warnSpy.mock.calls.filter(([m]) => /no longer reads/.test(m))).toHaveLength(1);
+  });
+
+  it('reports a malformed sfdx-project.json as a config error', async () => {
+    setupFs({
+      existing: [SFDX_PATH, `${PROJECT}/.sfdt`, CONFIG_PATH],
+      json: { [CONFIG_PATH]: VALID_CONFIG, [SFDX_PATH]: new SyntaxError('Unexpected token') },
+    });
+    const err = await loadConfig(PROJECT).catch((e) => e);
+    expect(err).toBeInstanceOf(ConfigError);
+    expect(err.message).toContain(SFDX_PATH);
+  });
+
   it('warns when a packageDirectories path does not exist on disk', async () => {
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     setupFs({
-      // force-app exists, ghost-pkg does not
       existing: [SFDX_PATH, `${PROJECT}/.sfdt`, CONFIG_PATH, `${PROJECT}/force-app`],
       json: {
         [CONFIG_PATH]: VALID_CONFIG,
@@ -171,6 +200,43 @@ describe('loadConfig', () => {
   });
 });
 
+describe('loadConfig: settings it refused', () => {
+  const load = async (config) => {
+    setupFs({ existing: [SFDX_PATH, `${PROJECT}/.sfdt`, CONFIG_PATH], json: { [CONFIG_PATH]: config } });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const loaded = await loadConfig(PROJECT);
+    return { loaded, warned: warn.mock.calls.map(([text]) => String(text)).join('\n') };
+  };
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('U116: a refused setting is dropped, warned about, and recorded by name on the loaded config', async () => {
+    vi.stubEnv('SFDT_ALLOW_UNSAFE_CONFIG', '');
+    const { loaded, warned } = await load({ ...VALID_CONFIG, monitoring: { backupDir: '../outside' }, manifestDir: '/tmp/elsewhere' });
+
+    expect(loaded.monitoring?.backupDir).toBeUndefined();
+    expect(loaded.manifestDir).toBeUndefined();
+    expect(warned).toMatch(/Refused 2 settings/);
+    expect([...loaded._refusedSettings].sort()).toEqual(['manifestDir', 'monitoring.backupDir']);
+    expect(JSON.stringify(loaded._refusedSettings)).not.toContain('outside');
+  });
+
+  it('U116: nothing is recorded when nothing is refused', async () => {
+    vi.stubEnv('SFDT_ALLOW_UNSAFE_CONFIG', '');
+    const { loaded, warned } = await load({ ...VALID_CONFIG, monitoring: { backupDir: 'backups' } });
+    expect(loaded.monitoring.backupDir).toBe('backups');
+    expect(loaded._refusedSettings).toBeUndefined();
+    expect(warned).not.toMatch(/Refused/);
+  });
+
+  it('U116: with SFDT_ALLOW_UNSAFE_CONFIG=1 the setting loads as before and nothing is recorded', async () => {
+    vi.stubEnv('SFDT_ALLOW_UNSAFE_CONFIG', '1');
+    const { loaded, warned } = await load({ ...VALID_CONFIG, monitoring: { backupDir: '../outside' } });
+    expect(loaded.monitoring.backupDir).toBe('../outside');
+    expect(loaded._refusedSettings).toBeUndefined();
+    expect(warned).not.toMatch(/Refused/);
+  });
+});
+
 describe('validateConfig', () => {
   it('accepts a minimal valid config', () => {
     expect(() => validateConfig(VALID_CONFIG)).not.toThrow();
@@ -191,8 +257,6 @@ describe('validateConfig', () => {
   });
 
   it('accepts the mcp.parking block written by `sfdt init`', () => {
-    // The config template (src/templates/sfdt.config.json) ships mcp.parking and
-    // src/lib/mcp-parking.js consumes it — the schema must allow it.
     const config = {
       ...VALID_CONFIG,
       mcp: {

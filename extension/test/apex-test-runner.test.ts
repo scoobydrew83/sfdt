@@ -47,7 +47,7 @@ describe('shapeTestResults', () => {
     expect(out.passed).toBe(1);
     expect(out.failed).toBe(2);
     expect(out.skipped).toBe(1);
-    expect(out.failures.map((f) => f.name)).toEqual(['CTest.c', 'MyTest.testX']); // sorted
+    expect(out.failures.map((f) => f.name)).toEqual(['CTest.c', 'MyTest.testX']);
     expect(out.failures[0]!.message).toBe('no compile');
   });
 
@@ -71,8 +71,6 @@ describe('apex-test-runner feature', () => {
   beforeEach(clearBody);
 
   it('submits a run, polls for completion, and renders counts + failures', async () => {
-    // A realistic 18-char Salesforce AsyncApexJob id (707 prefix) — the runner now
-    // validates the id format before interpolating it into SOQL.
     const apiRequest = vi.fn((_method: string, _endpoint: string, _body?: unknown) => Promise.resolve('707000000000000001'));
     const toolingQuery = vi.fn(async (soql: string) => {
       if (soql.includes('ApexTestRunResult')) {

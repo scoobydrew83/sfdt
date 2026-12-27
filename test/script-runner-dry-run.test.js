@@ -72,7 +72,6 @@ describe('runScript dry-run mode', () => {
 
   it('does not check if script file exists when dryRun is true', async () => {
     await runScript('core/non-existent.sh', mockConfig, { dryRun: true });
-    // pathExists should not be checked (no throw)
     expect(execa).not.toHaveBeenCalled();
   });
 

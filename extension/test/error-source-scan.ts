@@ -1,57 +1,9 @@
-// The shared answer to "does this line of source render a caught error?"
-//
-// Two guards ask it. `sf-error-panel-contract.test.ts` asks it about the code
-// PATH (rules 2 and 3: a console pane handed an error, a stringified error
-// reaching the shared renderer); `error-render-newlines.test.ts` asks it about
-// the rendered RESULT (an element assigned an error must declare a white-space
-// rule). They are different checks and they stay in different files, but they
-// must not disagree about what an error IS — and for four rounds they did, in
-// both directions:
-//
-//   - `error-render-newlines` accepted `message`/`msg`; rule 2 shipped without
-//     them, and a `.sfdt-console` pane assigned from a `const message` was
-//     invisible to every rule.
-//   - rule 3's `ERRORISH` accepted `ex`/`caught`/`reason`; rule 2 did not, so
-//     `catch (ex) { pane.textContent = String(ex); }` walked through.
-//
-// Patching one alternation to match the other is what produced that cycle. The
-// fix is that there is now ONE definition, here, and it is mostly structural:
-// an identifier bound by `catch` holds an error whatever it is spelled, and so
-// does one bound to an expression that flattens one. The spelling list is the
-// FALLBACK for the one binding this file cannot follow — a function parameter,
-// which is bound by the caller (`showError(message)`, the funnel #308 was
-// reported against).
-//
-// ── Why there is no `LITERAL_ONLY` here ─────────────────────────────────────
-//
-// Both guards used to carry this suppressor:
-//
-//     const LITERAL_ONLY = /=\s*['"`][^'"`]*['"`]\s*;?\s*$/;
-//
-// The intent was sound — fixed copy (`pane.textContent = 'Loading log…'`)
-// cannot carry a thrown error. The execution was not: the character class
-// excludes quotes but not `$` or `{`, so a template literal that INTERPOLATES
-// an error read as fixed copy, and
-//
-//     preview.textContent = `Could not save: ${err instanceof Error ? err.message : String(err)}`;
-//
-// — the #308 defect, in a `.sfdt-console` pane, with no error class and no
-// `role="alert"` — was suppressed on both guards at once.
-//
-// `dynamicParts()` below is the same intent expressed so it cannot fail that
-// way. Instead of asking "is the whole right-hand side one literal?" it DELETES
-// the static text and asks the question of what survives: a template literal's
-// prose goes, its `${…}` holes stay. There is no spelling of a literal that can
-// smuggle a value past it, because a value is exactly what it keeps.
-
 import ts from 'typescript';
 
 /** Every identifier token in a fragment of source. */
 export function identifiersIn(expression: string): string[] {
   return [...expression.matchAll(/\b([A-Za-z_$][\w$]*)\b/g)].map((m) => m[1]!);
 }
-
-// ── Reading one expression out of source ────────────────────────────────────
 
 /**
  * A line that opens with one of these continues the expression above it.
@@ -98,7 +50,7 @@ export function readExpression(source: string, from: number): string {
     }
     if (ch === '(' || ch === '[' || ch === '{') depth++;
     else if (ch === ')' || ch === ']' || ch === '}') {
-      if (depth === 0) return source.slice(from, i); // the call's own closer
+      if (depth === 0) return source.slice(from, i);
       depth--;
     } else if (depth === 0 && ch === ';') {
       return source.slice(from, i);
@@ -113,7 +65,6 @@ export function readExpression(source: string, from: number): string {
   return source.slice(from);
 }
 
-// ── Static copy versus a runtime value ──────────────────────────────────────
 const CACHE_BUDGET_CHARS = 4 * 1024 * 1024;
 
 class MaskCache {
@@ -198,10 +149,6 @@ export function dynamicParts(source: string): string {
   const cached = MASKED.get(source);
   if (cached !== undefined) return cached;
   const masked = maskStaticText(source);
-  // The guards mask the same whole file several times over (once per rule, and
-  // again for the binding scan). Bounded by BYTES, so neither a long run of
-  // unique expression fragments nor a tree-wide property test that masks a
-  // modified copy of every file can grow it without limit — see `MaskCache`.
   MASKED.set(source, masked);
   return masked;
 }
@@ -227,12 +174,11 @@ const MASKED = new MaskCache();
 /** The literal kinds whose TEXT is static copy, and the delimiters to keep. */
 function literalInterior(kind: ts.SyntaxKind, start: number, end: number): [number, number] {
   switch (kind) {
-    // `` `…${ `` and `` }…${ `` — two closing characters, not one.
+    // GUARD(test: extension/test/error-source-scan.test.ts::is idempotent, in every file): the opening of a template hole would be blanked
     case ts.SyntaxKind.TemplateHead:
     case ts.SyntaxKind.TemplateMiddle:
       return [start + 1, end - 2];
-    // A regex is not copy and not a value: blank it whole. This is also what
-    // keeps a backtick inside a character class from ever being read as one.
+    // GUARD(test: extension/test/error-render-newlines.test.ts::every element assigned an error message declares a white-space rule): a backtick inside a regular expression would be read as an opener
     case ts.SyntaxKind.RegularExpressionLiteral:
       return [start, end];
     default:
@@ -320,14 +266,10 @@ function blankLiteralInto(out: string[], from: number, to: number): void {
     if (ch === '\\') {
       const next = out[k + 1];
       if (next !== undefined && LINE_TERMINATOR.test(next)) {
-        // A LineContinuation. Keep the backslash and the terminator it escapes
-        // — CRLF counts as one terminator, so step over both.
+        // GUARD(test: extension/test/error-source-scan.test.ts::masking its own output is always accepted, and always a no-op): a continued string would be read as unterminated
         k += next === '\r' && out[k + 2] === '\n' ? 2 : 1;
         continue;
       }
-      // Any other escape: blank the pair together, so the escaped character
-      // cannot be re-read as an opener on a later pass. Defensive and
-      // unobservable — see the note at the top of this function.
       out[k] = ' ';
       if (k + 1 < end && out[k + 1] !== '\n') out[k + 1] = ' ';
       k += 1;
@@ -405,30 +347,11 @@ function blankLiterals(source: string): string {
       case ts.SyntaxKind.TemplateTail:
       case ts.SyntaxKind.RegularExpressionLiteral: {
         const start = node.getStart(file);
-        // Fail closed: an unterminated literal runs to the end of the buffer
-        // and takes every rule with it. See `refuseRunaway()`.
+        // GUARD(test: extension/test/confirm-dialog-trigger-contract.test.ts::refuses to answer on source no scanner can read): an unterminated literal would hide the rest of the file
         if ((node as ts.LiteralLikeNode).isUnterminated === true) {
           refuseRunaway(ts.SyntaxKind[node.kind]!, source, start);
         }
         const [from, to] = literalInterior(node.kind, start, node.end);
-        // A regex is blanked WHOLE, delimiters included, so there is no
-        // interior to keep alive and a preserved backslash would land in code
-        // position. Everything else keeps its line continuations — see
-        // `blankLiteralInto()`.
-        //
-        // The carve-out is DEFENCE AGAINST A SHAPE THE GRAMMAR FORBIDS, not a
-        // live case, and the round-6 re-review was right that the sentence above
-        // reads as though it were live. A `RegularExpressionLiteral` cannot
-        // contain a line terminator — one that runs to the end of the line is
-        // unterminated, and unterminated is refused three lines up — so
-        // `blankLiteralInto()` could never meet a continuation inside one, and
-        // on a regex the two functions produce the same buffer character for
-        // character. Removing the branch would change nothing today. It stays
-        // because it is the branch that keeps that true if `literalInterior()`
-        // ever stops blanking a regex whole, and because a masker that leaves a
-        // backslash in code position is the exact failure round 6 shipped.
-        // `a regex is blanked whole, and no backslash survives it` pins the
-        // consequence, which is the part a future edit could break.
         if (node.kind === ts.SyntaxKind.RegularExpressionLiteral) blankInto(out, from, to);
         else blankLiteralInto(out, from, to);
         break;
@@ -467,8 +390,7 @@ function commentRanges(source: string): [number, number][] {
       i = end;
     } else if (emptied[i] === '/' && emptied[i + 1] === '*') {
       const close = emptied.indexOf('*/', i + 2);
-      // The other runaway. `close === -1` used to mean "blank everything from
-      // here to EOF", silently. See `refuseRunaway()`.
+      // GUARD(test: extension/test/confirm-dialog-trigger-contract.test.ts::refuses to answer on source no scanner can read): an unclosed comment would hide the rest of the file
       if (close === -1) refuseRunaway('block comment', source, i);
       const end = close + 2;
       ranges.push([i, end]);
@@ -514,32 +436,7 @@ export function withoutComments(source: string): string {
 
 const NO_COMMENTS = new MaskCache();
 
-// ── What an error is called ─────────────────────────────────────────────────
-
-// The spelling fallback, as WORDS rather than as an alternation of whole
-// identifiers. `\berr\b` never matched `errMsg`, `errMessage`, `sfError` or
-// `errorText` — all names this codebase writes — so every compound was a hole
-// that a longer alternation would only have papered over one spelling at a
-// time. Splitting the identifier on its camelCase boundaries and asking whether
-// any WORD is an error word closes the class instead of the instances.
-//
-// Deliberately absent: `reason`, `failure`, `problem`, `thrown`, `detail`,
-// `text`, `bodyText`, `out`, and a bare `e`. They are ordinary English words
-// this codebase uses for things that are not errors — `ui/apex-log-analyzer.ts`
-// names a LOG TRUNCATION reason `reason` and interpolates it into a banner, and
-// claiming that word by spelling flags correct code. None of them needs to be
-// here: as a `catch` binding they are reached by the catch clause, and as
-// `const detail = err instanceof Error ? …` by the binding scan. Structure
-// covers exactly the names spelling cannot afford to claim, which is why the
-// two halves are worth having separately.
-//
-// That last sentence was written as if it covered all of them, and for `reason`
-// it did not. `PromiseRejectedResult.reason` is a property name the LANGUAGE
-// mandates on a settled result — no catch clause reaches it, no declaration
-// binds it, and so nothing here reached it either. It is reached structurally
-// now, scoped to files that provably handle settled results; see
-// `handlesSettledResults()`. `reason` stays off this list, because the
-// apex-log-analyzer case above is exactly why it must.
+// GUARD(test: extension/test/error-render-newlines.test.ts::every element assigned an error message declares a white-space rule): a log truncation reason would count as an error
 const ERROR_WORDS: ReadonlySet<string> = new Set([
   'err',
   'errs',
@@ -557,11 +454,7 @@ function wordsOf(identifier: string): string[] {
     identifier
       .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
       .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
-      // …and a DIGIT is a boundary too. Without this, `err2` is one word and is
-      // not `err`, so a numbered local — the ordinary thing to write in a catch
-      // sitting next to an outer `err` — was off the spelling list entirely.
-      // Review hit it as a control case and had to re-derive why it came back
-      // uncaught (#327, N3).
+      // GUARD(test: extension/test/sf-error-panel-contract.test.ts::rule 2 knows an error by its binding, not only by its spelling): numbered names like err2 would not count as errors
       .replace(/([A-Za-z])(\d)/g, '$1 $2')
       .split(/[^A-Za-z0-9]+/)
       .filter(Boolean)
@@ -574,8 +467,7 @@ export function isErrorName(identifier: string): boolean {
   return wordsOf(identifier).some((w) => ERROR_WORDS.has(w));
 }
 
-// A `.length` is a count, not a message: `${result.errors.length} flows could
-// not be loaded` has no org text in it and no guidance line to preserve.
+// GUARD(test: extension/test/error-render-newlines.test.ts::distinguishes an error VALUE from an error COUNT): a count of errors would count as an error text
 const COUNT_ACCESS = /\b[A-Za-z_$][\w$]*(?:\s*\.\s*[A-Za-z_$][\w$]*)*\s*\.\s*length\b/g;
 
 /** Does this expression name something spelled like an error (a count aside)? */
@@ -583,34 +475,16 @@ export function rendersAnErrorValue(expression: string): boolean {
   return identifiersIn(dynamicParts(expression).replace(COUNT_ACCESS, ' ')).some(isErrorName);
 }
 
-// ── Flattening an error into a string ───────────────────────────────────────
-
-// The idioms that turn an error object into a string, each paired with the
-// SUBJECT it has to be applied to.
-//
-// Pairing them is the point. An earlier form asked "does the expression contain
-// an idiom, AND does it mention an error-ish name anywhere?" — two independent
-// questions, which lets one idiom borrow another expression's subject:
-// `const lines = [summary.message]` in `apex-anonymous.ts` reads as a flattened
-// error, because `.message` is an idiom and `message` is an error word, even
-// though `summary` is an Execute Anonymous RESULT and not a failure at all.
-// Asking each idiom about its own subject cannot make that mistake.
+// GUARD(test: extension/test/sf-error-panel-contract.test.ts::no console pane is handed a caught error directly): message fields of other objects would count as errors
 const IDIOMS: { pattern: RegExp; subject: 'always' | 'group' }[] = [
-  // `x instanceof Error ? …` — a flatten by construction, whatever x is called.
   { pattern: /\binstanceof\s+Error\s*\?/g, subject: 'always' },
-  // `err.message`, `e?.message`, `(err as Error).message`. The OBJECT must be
-  // an error: `response.error` and `summary.message` are payload fields that
-  // never were an Error, so there is no structure to lose.
   { pattern: /([A-Za-z_$][\w$]*)\s*\)?\s*\??\s*\.\s*message\b/g, subject: 'group' },
-  // `String(err)` — the argument must be one.
+  // GUARD(test: extension/test/error-render-newlines.test.ts::every element assigned an error message declares a white-space rule): an id turned into text would count as an error
   { pattern: /\bString\s*\(\s*([^)]*)\)/g, subject: 'group' },
-  // `err.toString()` — the receiver must be one.
+  // GUARD(test: extension/test/source-scan-guards.test.ts::flattens toString only on an error receiver): any object turned into text would count as an error
   { pattern: /([A-Za-z_$][\w$]*)\s*\)?\s*\??\s*\.\s*toString\s*\(\s*\)/g, subject: 'group' },
 ];
 
-// `${err}` — interpolating an Error calls toString() on it. A BARE identifier
-// only, and an error-ish one: `${response.error}` is a bridge reply's string
-// field, and `${root}` in `schema-browser.ts` is an sObject name.
 const BARE_INTERPOLATION = /\$\{\s*([A-Za-z_$][\w$]*)\s*\}/g;
 
 /**
@@ -741,16 +615,10 @@ const SETTLED_STATES = ['rejected', 'fulfilled'] as const;
 
 function handlesSettledResults(code: string, source: string): boolean {
   if (ALL_SETTLED.test(code)) return true;
-  // Matched on the MASKED buffer, so a mention inside a comment or a string is
-  // not evidence — then read back out of the RAW one at the same offset, which
-  // is what the mask's offset preservation is for. The literal's interior is
-  // blanked in `code`, so the state name is only legible in `source`.
+  // GUARD(test: extension/test/error-source-scan.test.ts::leaves the word `reason` alone in a file that settles nothing): a mention in a comment or string would count as evidence
   for (const m of code.matchAll(SETTLED_NARROWING)) {
     const interior = m.index + m[0].length;
-    // The CLOSING quote is part of the comparison. Matching a prefix would let
-    // `s.status === 'rejectedByAdmin'` — a domain state, not a settlement —
-    // scope `reason` for the whole file. None in the tree; a whole word costs
-    // nothing and the round-6 review was right that a prefix is not the test.
+    // GUARD(test: extension/test/error-source-scan.test.ts::knows a rejected settlement's reason, which no catch clause binds): a longer state name would count as a settled result
     for (const state of SETTLED_STATES) {
       if (source.startsWith(state + m[2]!, interior)) return true;
     }
@@ -876,7 +744,7 @@ function memberChain(expression: string): string[] | null {
   parts.push(trimmed.slice(start));
   const chain: string[] = [];
   for (const raw of parts) {
-    // `a?.b` leaves the `?` on the end of the link before the dot.
+    // GUARD(test: extension/test/source-scan-guards.test.ts::follows an optional link to a collection of errors): collections behind an optional link would be missed
     const link = raw.trim().replace(/\?$/, '').trim();
     const m = /^([A-Za-z_$][\w$]*)\s*(\([\s\S]*\))?$/.exec(link);
     if (m === null) return null;
@@ -1057,29 +925,15 @@ export interface ErrorBindings {
 export function errorBoundNames(source: string): ErrorBindings {
   const holdsError = new Set<string>();
   const flattened = new Set<string>();
-  // Masked, so a `X = …` written inside a string literal is not read as a
-  // binding. `features/soql-runner.ts` embeds Python containing `query = """`.
+  // GUARD(test: extension/test/error-render-newlines.test.ts::every element assigned an error message declares a white-space rule): text inside a string literal would be read as a binding
   const code = dynamicParts(source);
   for (const m of code.matchAll(CATCH_BINDING)) holdsError.add(m[1]!);
-  // …and the binding the language makes rather than the author:
-  // `PromiseRejectedResult.reason`. See `handlesSettledResults()` for why this
-  // is scoped to files that provably handle settled results instead of going on
-  // the spelling list, and for the tree-wide measurement behind that scoping.
+  // GUARD(test: extension/test/error-render-newlines.test.ts::every element assigned an error message declares a white-space rule): the word reason would count as an error everywhere
   if (handlesSettledResults(code, source)) holdsError.add('reason');
 
-  // Declarations, and later writes to the same name. The `+=` accumulator —
-  //
-  //     let out = 'Save failed. ';
-  //     out += err instanceof Error ? err.message : String(err);
-  //
-  // — is the natural shape for a lead-in and would otherwise never be a
-  // binding this scan saw, because the declaration alone flattens nothing. A
-  // reassigned name therefore holds the UNION of everything ever written to it,
-  // which is the conservative reading and the one rule 1 already takes.
+  // GUARD(test: extension/test/sf-error-panel-contract.test.ts::rule 2 knows an error by its binding, not only by its spelling): text added with += would not be seen
   const declaration = /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=;]*)?=/g;
-  // `(?![=>])` keeps this off `==` and off `err => …`: an arrow parameter is
-  // not an assignment, and reading the arrow BODY as its right-hand side bound
-  // every `.catch(err => { … })` callback's parameter to whatever it mentioned.
+  // GUARD(test: extension/test/error-render-newlines.test.ts::every element assigned an error message declares a white-space rule): an arrow parameter would be read as an assignment
   const reassignment = /(?<![.\w$])([A-Za-z_$][\w$]*)\s*\+?=(?![=>])/g;
   for (let pass = 0; pass < 4; pass++) {
     const before = holdsError.size + flattened.size;
@@ -1097,20 +951,18 @@ export function errorBoundNames(source: string): ErrorBindings {
         }
       }
     }
-    // …and the declaration neither pattern above can see, because both of them
-    // require an `=` and a for-of head has none. See `FOR_OF_BINDING` for the
-    // two tiers and for the tree-wide measurement behind widening to it.
+    // GUARD(test: extension/test/error-render-newlines.test.ts::knows the name a for-of head binds, which has no `=` in it): names bound by for-of would be missed
     for (const m of code.matchAll(FOR_OF_BINDING)) {
       const name = m[1]!;
       const iterable = readExpression(code, m.index! + m[0].length);
-      // Tier 1, asked of a STRING: the receiver of a `.split()`/`.match()`.
+      // GUARD(test: extension/test/error-source-scan.test.ts::binds the name a `for-of` head declares, which has no `=` in it): lines split from an error text would be missed
       const text = splitReceiver(iterable);
       if (text !== null && carriesAnError(text, holdsError)) {
         holdsError.add(name);
         flattened.add(name);
         continue;
       }
-      // Tier 2, asked of a COLLECTION: the last link that is not a call.
+      // GUARD(test: extension/test/error-source-scan.test.ts::binds the name a `for-of` head declares, which has no `=` in it): members of an error collection would be missed
       if (collectionOfErrors(iterable, (id) => holdsError.has(id) || isErrorName(id))) {
         holdsError.add(name);
       }

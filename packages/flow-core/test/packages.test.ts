@@ -14,16 +14,6 @@ import {
   type PackageQueries,
 } from '../src/packages.js';
 
-// Two things decide whether this module is honest, and both are easy to get
-// silently wrong:
-//
-//   1. **Version comparison must be numeric.** Under a string compare `3.10.0`
-//      sorts BELOW `3.9.0`, so an org two minor versions ahead reports as
-//      behind and a drift gate fires backwards.
-//   2. **"I have nothing to compare against" is not "you are up to date."**
-//      Salesforce exposes no API for the latest available version of a managed
-//      package, so an un-annotated package must come back `unknown`.
-
 const v = (major: number, minor = 0, patch = 0, build = 0) => ({ major, minor, patch, build });
 
 describe('parseVersion', () => {
@@ -35,8 +25,6 @@ describe('parseVersion', () => {
   });
 
   it('returns null rather than a zeroed version for junk', () => {
-    // A version that silently became 0.0.0.0 would compare as "behind
-    // everything" and produce a confident wrong answer.
     for (const bad of ['', 'latest', '3.x', 'Winter 26', null, undefined, '3..1']) {
       expect(parseVersion(bad as string)).toBeNull();
     }
@@ -45,10 +33,8 @@ describe('parseVersion', () => {
 
 describe('compareVersions', () => {
   it('compares NUMERICALLY, so 3.10.0 is newer than 3.9.0', () => {
-    // The whole reason this function exists.
     expect(compareVersions(v(3, 10), v(3, 9))).toBeGreaterThan(0);
     expect(compareVersions(v(3, 9), v(3, 10))).toBeLessThan(0);
-    // And the string form would have said the opposite.
     expect('3.10.0.0' > '3.9.0.0').toBe(false);
   });
 
@@ -91,7 +77,6 @@ describe('toInstalledRow', () => {
     const row = toInstalledRow({ SubscriberPackage: { Name: 'Legacy Tools' } });
     expect(row.namespace).toBeNull();
     expect(row.name).toBe('Legacy Tools');
-    // No version sub-object at all — reported as unreadable, not as 0.0.0.0.
     expect(row.version).toBeNull();
     expect(row.versionText).toBeNull();
   });
@@ -103,8 +88,6 @@ describe('toInstalledRow', () => {
 
 describe('packageKey', () => {
   it('keys on namespace, not the per-org package id', () => {
-    // The annotation is about the PRODUCT, so it must survive being read from a
-    // different org, where the SubscriberPackageId differs.
     expect(packageKey({ namespace: 'acme', name: 'Acme Billing' })).toBe('acme');
   });
 
@@ -121,8 +104,6 @@ describe('classifyUpdate — never claims an API was checked', () => {
   });
 
   it('reports unknown for an unparseable recorded version', () => {
-    // Stored happily but comparable against nothing — the package would sit at
-    // "unknown" forever while its owner believed it was watched.
     expect(classifyUpdate(v(3, 1), { latestKnown: 'Winter 26' }).status).toBe('unknown');
   });
 
@@ -194,8 +175,6 @@ describe('analyzePackages', () => {
   });
 
   it('THROWS when the query fails, rather than reporting an empty org', async () => {
-    // There is exactly one source here. An empty list would read as "this org
-    // has no packages installed" — materially wrong, not merely partial.
     await expect(analyzePackages(queries([], new Error('INSUFFICIENT_ACCESS')))).rejects.toThrow(
       'INSUFFICIENT_ACCESS',
     );
@@ -241,8 +220,6 @@ describe('comparePackageSets — cross-org drift', () => {
   });
 
   it('keeps an unreadable version as unknown, NOT as matching', () => {
-    // Folding it into `same` would let a drift gate pass on a comparison that
-    // never happened.
     const vm = comparePackageSets(
       { org: 'a', rows: [pkg('x', 'X', null)] },
       { org: 'b', rows: [pkg('x', 'X', '1.0')] },

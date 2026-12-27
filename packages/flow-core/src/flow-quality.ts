@@ -1,18 +1,10 @@
-// Wires a Tooling-API Flow.Metadata payload through the normalize → evaluate →
-// score pipeline. Lives in flow-core (browser-safe, zero Node deps) so the CLI
-// bridge, the GUI route, and the Chrome flow-quality tool all produce
-// byte-identical scores from one place — no server round-trip required.
-
 import { normalize, type RawFlowMetadata, type NormalizedMeta, type Dependency } from './normalize.js';
 import { evaluate, type RulesConfig } from './rules.js';
 import { buildIssueFamilies, calculateScore } from './scorer.js';
 import type { Finding, IssueFamily, ScoreSummary } from './types.js';
 import { expectedGaApiVersion } from './org-release.js';
 
-// The target for the "outdated API version" rule when no config is provided:
-// the API version of the currently-GA Salesforce release, derived from the
-// release cadence so it cannot lag a release. Callers should still pass
-// currentApiVersion (the org's version, or sfdx-project.json sourceApiVersion).
+// GUARD(test: packages/flow-core/test/flow-quality.test.ts::U190: the default target is the GA API version from expectedGaApiVersion): a fixed version would fall behind the Salesforce releases
 const FALLBACK_API_VERSION = expectedGaApiVersion();
 
 export const DEFAULT_RULES_CONFIG: RulesConfig = {

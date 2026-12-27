@@ -122,9 +122,6 @@ describe('schema-viewmodel — toFieldTableVM', () => {
 
 describe('schema-viewmodel — flag mapping', () => {
   it('reads the optional flags as `=== true`, so absent means no', () => {
-    // These are optional on FieldDescribe. A truthiness check would be the same
-    // here but `!== false` would flip an absent value to "yes", which for
-    // externalId/unique is a claim about the schema that isn't in the data.
     const vm = toFieldTableVM({
       name: 'Account',
       label: 'Account',
@@ -152,14 +149,12 @@ describe('schema-viewmodel — typeDisplay', () => {
   });
 
   it('omits a size that carries no information', () => {
-    // A length of 0 on a picklist is not "Picklist(0)".
     expect(typeDisplay({ type: 'picklist', length: 0 })).toBe('Picklist');
     expect(typeDisplay({ type: 'string' })).toBe('Text');
     expect(typeDisplay({ type: 'double', precision: 0 })).toBe('Number');
   });
 
   it('degrades to the raw type rather than to nothing', () => {
-    // A field type Salesforce adds after this map was written must still render.
     expect(typeDisplay({ type: 'someFutureType' })).toBe('someFutureType');
   });
 });
@@ -210,8 +205,6 @@ describe('schema-viewmodel — buildObjectGraphVM', () => {
   });
 
   it('lays children left, the object centre, and its lookups right', () => {
-    // Columns follow the direction of reference, which is what makes every
-    // rendered arrow run left-to-right with no special casing.
     const g = buildObjectGraphVM('Account', vm({
       fields: [{ name: 'OwnerId', label: 'Owner', type: 'reference', custom: false, nillable: true, unique: false, externalId: false, autoNumber: false, calculated: false, helpText: '', referenceTo: ['User'] }],
       childRelationships: [{ childSObject: 'Contact', field: 'AccountId', relationshipName: 'Contacts' }],
@@ -224,7 +217,6 @@ describe('schema-viewmodel — buildObjectGraphVM', () => {
   });
 
   it('drops self-references rather than drawing a backwards loop', () => {
-    // Account.ParentId → Account. The field row's Details cell already shows it.
     const g = buildObjectGraphVM('Account', vm({
       fields: [{ name: 'ParentId', label: 'Parent', type: 'reference', custom: false, nillable: true, unique: false, externalId: false, autoNumber: false, calculated: false, helpText: '', referenceTo: ['Account'] }],
     }));
@@ -233,7 +225,6 @@ describe('schema-viewmodel — buildObjectGraphVM', () => {
   });
 
   it('caps neighbours and REPORTS what it dropped', () => {
-    // A silent cap reads as "this is everything". An Account has 60+ children.
     const children = Array.from({ length: MAX_GRAPH_NEIGHBOURS + 5 }, (_, i) => ({
       childSObject: `Child${String(i).padStart(2, '0')}`,
       field: 'AccountId',
@@ -245,8 +236,6 @@ describe('schema-viewmodel — buildObjectGraphVM', () => {
   });
 
   it('declares no cycles — a parent lookup is not a defect', () => {
-    // The renderer paints cycles in the error colour. That is right for a Flow
-    // calling itself and wrong for an object hierarchy.
     expect(buildObjectGraphVM('Account', vm()).cycles).toEqual([]);
   });
 

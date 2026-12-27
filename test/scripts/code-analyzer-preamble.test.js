@@ -21,7 +21,6 @@ beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sfdt-qa-'));
   const classes = path.join(dir, 'force-app', 'main', 'default', 'classes');
   fs.mkdirSync(classes, { recursive: true });
-  // Three .cls files, one of them a test class: a 33% file-count ratio.
   for (const name of ['Alpha', 'Beta', 'AlphaTest']) {
     fs.writeFileSync(path.join(classes, `${name}.cls`), `public with sharing class ${name} {}\n`);
   }

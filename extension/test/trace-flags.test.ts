@@ -42,8 +42,6 @@ async function flush(): Promise<void> {
   for (let i = 0; i < 4; i++) await new Promise((r) => setTimeout(r, 0));
 }
 
-// --- Pure helpers ---------------------------------------------------------
-
 describe('trace-flags — presets', () => {
   it('Basic keeps ApexCode/System at DEBUG', () => {
     const p = presetCategories('basic');
@@ -63,7 +61,6 @@ describe('trace-flags — presets', () => {
     const p = presetCategories('custom', custom);
     expect(p.Callout).toBe('FINEST');
     expect(p.Database).toBe('FINE');
-    // Untouched categories fall back to Basic.
     expect(p.ApexProfiling).toBe('NONE');
   });
 });
@@ -205,8 +202,6 @@ describe('trace-flags — custom preset round-trip', () => {
     expect(read.ApexCode).toBe(PRESET_BASIC.ApexCode);
   });
 });
-
-// --- Feature integration --------------------------------------------------
 
 function fakeApi(overrides: Partial<SalesforceApiClient> = {}): SalesforceApiClient {
   return {
@@ -359,7 +354,6 @@ describe('trace-flags — start a session for me', () => {
         if (endpoint.includes('userinfo')) return { user_id: '005me' };
         return {};
       }) as unknown as SalesforceApiClient['apiGet'],
-      // No managed DebugLevel, no existing TraceFlag, empty list.
       toolingQuery: vi.fn(async () => ({ records: [], size: 0, done: true })) as unknown as SalesforceApiClient['toolingQuery'],
       apiRequest: vi.fn(async (method: string, endpoint: string) => {
         if (endpoint.includes('/DebugLevel')) return { id: '7dlBASIC' };
@@ -373,13 +367,11 @@ describe('trace-flags — start a session for me', () => {
       (b) => b.textContent === 'Me',
     )!.click();
     await flush();
-    // A managed DebugLevel was created…
     expect(api.apiRequest).toHaveBeenCalledWith(
       'POST',
       expect.stringContaining('/DebugLevel'),
       expect.objectContaining({ DeveloperName: MANAGED_LEVEL_NAMES.basic }),
     );
-    // …and a TraceFlag pointing at it, for the current user.
     expect(api.apiRequest).toHaveBeenCalledWith(
       'POST',
       expect.stringContaining('/TraceFlag'),

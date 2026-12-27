@@ -1,21 +1,4 @@
-// A capped, de-duplicating recent-items ring.
-//
-// Four features had their own: SOQL Runner, Execute Anonymous, REST Explorer
-// and SOAP Explorer. Each declared `HISTORY_CAP = 20` and each wrote the same
-// read → drop-duplicate → unshift → slice → write sequence over
-// `chrome.storage.local`.
-//
-// Two things that made the copies worth collapsing beyond the line count:
-//
-//   1. They called `chrome.storage.local` DIRECTLY. That throws synchronously
-//      once the extension is updated under an open tab — the invalidated-context
-//      trap lib/storage.ts exists to absorb. Routing history through it means
-//      recording a query in an orphaned tab fails quietly instead of throwing
-//      onto the Salesforce page.
-//   2. De-duplication was per-feature and easy to get subtly wrong: dropping an
-//      older identical entry is what keeps a re-run query from filling the list
-//      with itself, and the comparison has to cover every field that makes an
-//      entry distinct.
+// GUARD(test: extension/test/history.test.ts::drops the older copy when the same entry is pushed again): a repeated query would fill the list with itself
 
 import { storageGet, storageSet } from './storage.js';
 
@@ -57,9 +40,7 @@ export function createHistory<T>(storageKey: string, opts: HistoryOpts<T> = {}):
 
   async function read(): Promise<T[]> {
     const raw = await storageGet<HistoryRecord<T>>(storageKey);
-    // Tolerate a malformed record rather than throwing: this is user-visible
-    // history, not state anything depends on, and a bad write from an older
-    // build should not brick the feature that reads it.
+    // GUARD(test: extension/test/history.test.ts::reads [] rather): an older version can have stored another shape
     return Array.isArray(raw?.entries) ? raw.entries : [];
   }
 

@@ -9,7 +9,6 @@ import { buildArgs } from './run-json.js';
 /** Quote a single argv token for a POSIX-ish shell if it needs it. */
 export function shellQuote(token: string): string {
   if (token.length > 0 && /^[A-Za-z0-9_./:=@-]+$/.test(token)) return token;
-  // Wrap in single quotes, escaping any embedded single quote.
   return `'${token.replace(/'/g, `'\\''`)}'`;
 }
 

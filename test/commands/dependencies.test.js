@@ -28,12 +28,11 @@ beforeEach(() => {
   resolveExitCode.mockReturnValue(1);
 });
 
-// query() is called: 1) resolve Id, 2) references, 3) referenced-by.
 function wireQueries({ idRows, refRows = [], refByRows = [] }) {
   query
-    .mockResolvedValueOnce(idRows) // resolve
-    .mockResolvedValueOnce(refRows) // references
-    .mockResolvedValueOnce(refByRows); // referenced-by
+    .mockResolvedValueOnce(idRows)
+    .mockResolvedValueOnce(refRows)
+    .mockResolvedValueOnce(refByRows);
 }
 
 describe('dependencies command', () => {
@@ -92,12 +91,11 @@ describe('dependencies command', () => {
   });
 
   it('handles name-not-found gracefully (no error, found:false)', async () => {
-    query.mockResolvedValueOnce([]); // resolve returns nothing
+    query.mockResolvedValueOnce([]);
     const writeSpy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
 
     await createProgram().parseAsync(['node', 'sfdt', 'dependencies', 'Ghost', '--json']);
 
-    // No follow-up reference queries when the component is missing.
     expect(query).toHaveBeenCalledTimes(1);
     const out = JSON.parse(writeSpy.mock.calls.map((c) => c[0]).join(''));
     expect(out.result.found).toBe(false);
@@ -153,8 +151,6 @@ describe('sfdt dependencies --gaps', () => {
         status: 'inferred',
       }],
     });
-    // --json emits via process.stdout.write (see emitJson in output.js), not console.log —
-    // spy on stdout, matching the --json assertions above in this file.
     const writeSpy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
 
     await createProgram().parseAsync(['node', 'sfdt', 'dependencies', 'AccountSvc', '--type', 'ApexClass', '--gaps', '--json']);

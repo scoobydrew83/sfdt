@@ -33,7 +33,7 @@ describe('presentAsModal', () => {
     const onClose = vi.fn();
     presentAsModal({ title: 'T', body: body(), onClose });
     const overlay = document.querySelector('.sfdt-view-overlay') as HTMLElement;
-    overlay.click(); // e.target === overlay
+    overlay.click();
     expect(document.querySelector('.sfdt-view-overlay')).toBeNull();
     expect(onClose).toHaveBeenCalledOnce();
   });
@@ -44,7 +44,6 @@ describe('presentAsModal', () => {
     expect(x.querySelector('svg[data-sfdt-icon]')).not.toBeNull();
     x.click();
     expect(document.querySelector('.sfdt-view-overlay')).toBeNull();
-    // handle.close() is idempotent after an external close.
     expect(() => h.close()).not.toThrow();
   });
 
@@ -60,8 +59,6 @@ describe('presentAsModal', () => {
     const card = document.querySelector('.sfdt-view-overlay > div') as HTMLElement;
     expect(card.getAttribute('role')).toBe('dialog');
     expect(card.getAttribute('aria-modal')).toBe('true');
-    // The name comes from aria-label rather than a heading: features put their
-    // own <h2>s in the body, and a heading here would outrank them.
     expect(card.getAttribute('aria-label')).toBe('My Tool');
     expect(card.querySelector('h2')).toBeNull();
   });
@@ -101,10 +98,6 @@ describe('presentAsModal', () => {
   });
 
   it('Escape closes ONLY the topmost modal when views are stacked', () => {
-    // A feature opening a second view over its own (soql-runner → inspect
-    // record, apex-anonymous → log analyzer) leaves two listeners on the same
-    // document. Without a topmost check one Escape collapsed the whole stack,
-    // discarding the work in the view underneath.
     presentAsModal({ title: 'Under', body: body('under') });
     presentAsModal({ title: 'Over', body: body('over') });
     expect(document.querySelectorAll('.sfdt-view-overlay')).toHaveLength(2);
@@ -123,8 +116,6 @@ describe('presentAsModal', () => {
     h.close();
     presentAsModal({ title: 'Second', body: body('second') });
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
-    // Only the live view's listener ran; a leaked one from the closed view
-    // would have thrown or double-fired.
     expect(document.querySelectorAll('.sfdt-view-overlay')).toHaveLength(0);
   });
 });
@@ -152,7 +143,6 @@ describe('presentView routing', () => {
 
     expect(sink).toHaveBeenCalledWith(opts);
     expect(returned).toBe(handle);
-    // No modal overlay was created — the sink owns placement.
     expect(document.querySelector('.sfdt-view-overlay')).toBeNull();
   });
 });
@@ -178,8 +168,6 @@ describe('presentAsModal — focus trap', () => {
   }
 
   it('wraps Tab from the last control back to the first', () => {
-    // The trap used to be hand-rolled in schema-browser and field-impact and
-    // absent from every other presentView caller. It belongs to the shell.
     const handle = presentAsModal({ title: 'T', body: twoButtonBody() });
     const controls = focusablesOf(handle.root);
     const last = controls[controls.length - 1]!;
@@ -209,8 +197,6 @@ describe('presentAsModal — focus trap', () => {
   });
 
   it('leaves Tab alone in the middle of the ring', () => {
-    // A guard that always preventDefaults would break normal tabbing, which is
-    // a worse bug than the leak it fixes.
     const handle = presentAsModal({ title: 'T', body: twoButtonBody() });
     const first = focusablesOf(handle.root)[0]!;
     first.focus();
@@ -220,8 +206,6 @@ describe('presentAsModal — focus trap', () => {
   });
 
   it('only the topmost modal traps — a stacked dialog owns the keyboard', () => {
-    // Same last-mounted-wins rule as Escape. Without it the card underneath
-    // yanks focus out of the dialog the user is actually looking at.
     const lower = presentAsModal({ title: 'lower', body: twoButtonBody() });
     presentAsModal({ title: 'upper', body: twoButtonBody() });
 
@@ -233,9 +217,6 @@ describe('presentAsModal — focus trap', () => {
   });
 
   it('Escape closes only the topmost modal', () => {
-    // The regression this session fixed for the third time: schema-browser and
-    // field-impact each had a CAPTURE-phase document Escape listener, which
-    // fired before this check and collapsed the whole stack.
     const closedLower = vi.fn();
     presentAsModal({ title: 'lower', body: body(), onClose: closedLower });
     const closedUpper = vi.fn();

@@ -1,27 +1,3 @@
-// Debug Logs → Analyze → flame chart (P3-4). A hand-rolled <canvas> timeline of
-// the parser's invocation tree: one rectangle per frame, width ∝ wall time, y ∝
-// call depth. No chart library (zero new dependency) and no DOM node per tree
-// node — the whole tree draws in one canvas, O(visible rects) per frame.
-//
-// FRAME BUDGET / PERFORMANCE (AC-2):
-//   • Layout (lib/apex-log/flame-layout.ts) is pure and O(n); we call it once
-//     per draw, not per node, and only when the view actually changes (zoom,
-//     theme, hover-target change) — redraws are rAF-throttled, never per
-//     mousemove.
-//   • Draw is O(visible rects): rects culled horizontally (off-screen under
-//     zoom) and skipped entirely when narrower than 0.5px; labels are only
-//     stroked when the rect is wide enough to hold a glyph, so the expensive
-//     fillText path scales with what's readable, not with tree size.
-//   • Colours (canvas can't read CSS vars) are resolved ONCE from the token
-//     block via getComputedStyle and re-resolved on a theme change (observed on
-//     the host <html> data-sfdt-theme attribute), so both themes render right.
-//
-// A11Y TRADEOFF (CONVENTIONS): a <canvas> flame chart is inherently not
-// keyboard-navigable. That is acceptable ONLY because the P3-3 method table is
-// the fully keyboard-accessible representation of the same data and stays the
-// primary path; this canvas is an opt-in visual aid with an aria-label + text
-// summary. Do not let the chart become the only way to reach a datum.
-
 import { layoutFlame, hitTestFlame, DEFAULT_ROW_HEIGHT, type FlameRect } from '../lib/apex-log/flame-layout.js';
 import { methodKey, formatNanosMs } from '../lib/apex-log/viewmodel.js';
 import type { InvocationNode } from '../lib/apex-log/types.js';
@@ -29,8 +5,8 @@ import { button } from '../lib/ui-controls.js';
 
 const ROW_H = DEFAULT_ROW_HEIGHT;
 const DEFAULT_WIDTH = 900;
-const MIN_LABEL_PX = 34; // don't attempt a label narrower than this
-const MIN_DRAW_PX = 0.5; // sub-pixel rects contribute nothing visible
+const MIN_LABEL_PX = 34;
+const MIN_DRAW_PX = 0.5;
 
 export interface FlameChartOptions {
   /** Invocation-tree roots (parsed.tree). */
@@ -88,7 +64,6 @@ function hueFor(node: InvocationNode): number {
 
 function fillFor(node: InvocationNode, dark: boolean): string {
   const h = hueFor(node);
-  // Truncated/dangling frames render muted so they read as "incomplete".
   const sat = node.truncated ? 12 : 62;
   const light = dark ? 42 : 68;
   return `hsl(${h}, ${sat}%, ${light}%)`;
@@ -100,7 +75,6 @@ export function buildFlameChart(opts: FlameChartOptions): FlameChartHandle {
   const element = doc.createElement('div');
   element.style.cssText = 'display: flex; flex-direction: column; gap: 6px; position: relative;';
 
-  // Controls row: Reset zoom + a static text summary (also the a11y summary).
   const controls = doc.createElement('div');
   controls.classList.add('sfdt-row');
   const resetBtn = button({ label: 'Reset zoom', iconName: 'refresh', small: true, disabled: true, doc });
@@ -109,7 +83,6 @@ export function buildFlameChart(opts: FlameChartOptions): FlameChartHandle {
 
   controls.append(resetBtn, summary);
 
-  // Scroll container — the canvas can be taller than the modal for deep trees.
   const scroller = doc.createElement('div');
   scroller.style.cssText =
     'position: relative; overflow: auto; max-height: 320px; border: 1px solid var(--sfdt-color-border); border-radius: 4px; background: var(--sfdt-color-code-bg);';
@@ -127,7 +100,6 @@ export function buildFlameChart(opts: FlameChartOptions): FlameChartHandle {
 
   element.append(controls, scroller);
 
-  // ---- state -------------------------------------------------------------
   let palette = resolvePalette(doc);
   let focus: InvocationNode | null = null;
   let selected: InvocationNode | null = null;
@@ -137,7 +109,6 @@ export function buildFlameChart(opts: FlameChartOptions): FlameChartHandle {
   let cssW = opts.width ?? 0;
   let rafPending = false;
 
-  // parent map for the "% of parent" tooltip figure; built once (O(n)).
   const parentOf = new Map<InvocationNode, InvocationNode | null>();
   const totalNodes = (() => {
     let n = 0;
@@ -179,12 +150,11 @@ export function buildFlameChart(opts: FlameChartOptions): FlameChartHandle {
     canvas.style.width = `${cssW}px`;
     canvas.style.height = `${cssH}px`;
 
-    // Layout drives hit-testing, so it runs regardless of whether a 2d context
-    // is available (drawing is a separate concern from interaction).
+    // GUARD(test: extension/test/apex-log-flame-chart.test.ts::clicking a frame fires): clicks need the layout also without a canvas
     rects = layoutFlame(roots, { rowHeight: ROW_H, focus });
 
     const ctx = canvas.getContext('2d');
-    if (!ctx) return; // happy-dom / no-canvas env: layout + interaction still work.
+    if (!ctx) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, cssW, cssH);
     ctx.font = '10px ui-monospace, monospace';
@@ -193,7 +163,7 @@ export function buildFlameChart(opts: FlameChartOptions): FlameChartHandle {
     for (const rect of rects) {
       const rx = rect.x * cssW;
       const rw = Math.max(rect.width * cssW, 1);
-      if (rx + rw < 0 || rx > cssW) continue; // horizontal cull (zoom)
+      if (rx + rw < 0 || rx > cssW) continue;
       if (rw < MIN_DRAW_PX) continue;
       const node = rect.node;
 
@@ -238,7 +208,6 @@ export function buildFlameChart(opts: FlameChartOptions): FlameChartHandle {
     });
   }
 
-  // ---- interaction -------------------------------------------------------
   function eventXY(e: MouseEvent): { px: number; py: number } {
     const r = canvas.getBoundingClientRect();
     return { px: e.clientX - r.left, py: e.clientY - r.top };
@@ -251,7 +220,7 @@ export function buildFlameChart(opts: FlameChartOptions): FlameChartHandle {
 
   function selectNode(node: InvocationNode | null): void {
     selected = node;
-    focus = node; // clicking a frame also zooms into its subtree
+    focus = node;
     resetBtn.disabled = focus == null;
     opts.onSelectNode?.(node);
     draw();
@@ -273,7 +242,7 @@ export function buildFlameChart(opts: FlameChartOptions): FlameChartHandle {
     hovered = node;
     if (node) {
       showTooltip(node, e);
-      scheduleDraw(); // rAF-throttled — never a synchronous per-move redraw
+      scheduleDraw();
     } else {
       tooltip.style.display = 'none';
       scheduleDraw();
@@ -316,7 +285,6 @@ export function buildFlameChart(opts: FlameChartOptions): FlameChartHandle {
     draw();
   });
 
-  // Re-resolve tokens + redraw when the host theme flips (light/dark).
   const themeObserver = new MutationObserver(() => {
     palette = resolvePalette(doc);
     draw();

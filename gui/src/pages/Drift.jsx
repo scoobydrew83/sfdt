@@ -7,8 +7,7 @@ import EmptyState from '../components/EmptyState.jsx';
 import CommandRunner from '../components/CommandRunner.jsx';
 import { ChatContext } from '../App.jsx';
 
-// The drift script records each differing component as Added, Modified or
-// Deleted (older snapshots used "drift"); only "clean" has not drifted.
+// GUARD(test: gui/src/pages/Drift.test.jsx::U021: components the drift script records as Added, Modified or Deleted count): the drift script writes Added, Modified or Deleted, older snapshots drift
 const isDrifted = (c) => (c.drift ?? '').toLowerCase() !== 'clean';
 
 export default function DriftPage() {
@@ -40,12 +39,12 @@ export default function DriftPage() {
       .finally(() => setLoading(false));
   }, [refreshKey, chat]);
 
-  // A failed check ('error') read nothing: show why, never a count or "Clean".
+  // GUARD(test: gui/src/pages/Drift.test.jsx::U021: a failed drift check says drift is unknown, never clean): a failed check read nothing, so it has no count
   const failed = data?.status === 'error';
   const components = failed ? [] : (data?.components ?? []);
   const driftCount = components.filter(isDrifted).length;
   const cleanCount = components.length - driftCount;
-  // "Clean" only for a check that ran; no snapshot yet is not clean.
+  // GUARD(test: gui/src/pages/Drift.test.jsx::U021: with no drift snapshot yet the page does not say Clean): no snapshot yet is not clean
   const read = data?.status === 'clean' || data?.status === 'drift' || components.length > 0;
 
   const filtered = activeTab === 'All'

@@ -1,9 +1,7 @@
 // Portions derived from SF Flow Utility Toolkit (c) 2026 Mark Jones,
 // MIT License. See THIRD_PARTY_NOTICES.md.
 
-// Prompt bodies are tuned against real model behaviour — edit with care.
-// The draw-io template in particular needs its exact phrasing to keep
-// ChatGPT from wrapping the XML in commentary.
+// GUARD(test: packages/flow-core/test/default-prompts.test.ts::draw-io prompt preserves the exact phrasing that constrains the model): without this wording the model adds text around the XML
 
 export type PromptContext = 'flow-canvas';
 

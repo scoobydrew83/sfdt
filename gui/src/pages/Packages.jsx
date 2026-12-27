@@ -44,9 +44,6 @@ function NoteEditor({ row, onSaved }) {
       await api.savePackageNote(row.key, { url, latestKnown, owner });
       onSaved();
     } catch (err) {
-      // Validation failures come back as 400 with a usable message — an
-      // unparseable version, a non-http URL. Show it rather than a generic
-      // failure, because the fix is in what they typed.
       setError(err.message);
     } finally {
       setBusy(false);

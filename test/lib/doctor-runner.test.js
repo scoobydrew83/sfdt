@@ -39,8 +39,6 @@ import {
   checkSfNodeFloor,
 } from '../../src/lib/doctor-runner.js';
 
-// Captured from the installed Salesforce CLI 2.161.16 (`sf commands --json`, `sf plugins --json`),
-// reduced to the fields doctor reads (command ids; plugin name/version/type). No org data in them.
 const fixture = (name) =>
   JSON.parse(fs.readFileSync(new URL(`../fixtures/sf-2.161.16/${name}.json`, import.meta.url), 'utf8'));
 const jsonOut = (value) => ({ exitCode: 0, stdout: JSON.stringify(value) });
@@ -79,12 +77,28 @@ describe('checkSf', () => {
 
 describe('checkNode', () => {
   it('ok when the running node satisfies the engines floor', async () => {
-    // The test process runs node >=22.15.0 (repo engines), so this is ok here.
     expect((await checkNode()).status).toBe('ok');
   });
   it('ok for an explicit version at/above the floor', async () => {
-    expect((await checkNode('22.15.0')).status).toBe('ok');
+    expect((await checkNode('22.19.0')).status).toBe('ok');
     expect((await checkNode('24.0.0')).status).toBe('ok');
+  });
+  it('X1-node: ok at 22.19.0, the floor a dependency of the Salesforce deploy library sets', async () => {
+    const r = await checkNode('22.19.0');
+    expect(r.status).toBe('ok');
+    expect(r.detail).toContain('>=22.19.0');
+  });
+  it('X1-node: warns below 22.19.0, including the old 22.15 floor', async () => {
+    for (const v of ['22.18.9', '22.15.0']) {
+      const r = await checkNode(v);
+      expect(r.status).toBe('warn');
+      expect(r.detail).toMatch(/below the supported floor >=22\.19\.0/);
+    }
+  });
+  it('X1-node: the doctor floor is the engines.node floor of package.json', async () => {
+    const pkg = JSON.parse(fs.readFileSync(new URL('../../package.json', import.meta.url), 'utf-8'));
+    const floor = pkg.engines.node.match(/>=\s*(\d+\.\d+\.\d+)/)[1];
+    expect((await checkNode(floor)).detail).toContain(`>=${floor}`);
   });
   it('warn when the node version is below the floor', async () => {
     const r = await checkNode('18.20.0');
@@ -92,7 +106,6 @@ describe('checkNode', () => {
     expect(r.detail).toMatch(/below the supported floor/);
   });
   it('warn (not silently ok) when a version segment is unparseable', async () => {
-    // Guards the NaN fall-through: "22.x.0" must not be treated as satisfying.
     expect((await checkNode('22.x.0')).status).toBe('warn');
   });
 });
@@ -180,9 +193,6 @@ describe('checkOrg', () => {
     expect(r.detail).toContain('NA123');
   });
   it('gives checkOrgInfo half the budget so its two sequential sf calls total <= timeoutMs', async () => {
-    // checkOrgInfo runs query + detectOrgRelease back-to-back, each bounded by the timeout it
-    // receives; halving keeps the combined wall-clock within timeoutMs and prevents an orphaned
-    // subprocess from lingering after doctor prints (bin/sfdt.js never calls process.exit()).
     checkOrgInfoSpy.mockResolvedValue({ status: 'ok', summary: 'Production on NA123' });
     await checkOrg('myOrg', 1234);
     expect(checkOrgInfoSpy).toHaveBeenCalledWith('myOrg', { timeoutMs: 617 });
@@ -192,7 +202,7 @@ describe('checkOrg', () => {
     expect((await checkOrg('myOrg', 1000)).status).toBe('warn');
   });
   it('warn on timeout when checkOrgInfo hangs', async () => {
-    checkOrgInfoSpy.mockImplementation(() => new Promise(() => {})); // never resolves
+    checkOrgInfoSpy.mockImplementation(() => new Promise(() => {}));
     const r = await checkOrg('myOrg', 20);
     expect(r.status).toBe('warn');
     expect(r.detail).toMatch(/timed out/i);
@@ -215,13 +225,13 @@ describe('runCoreDoctor', () => {
     getConfigDirSpy.mockReturnValue('/proj/.sfdt');
     pathExistsSpy.mockResolvedValue(true);
     validateConfigSpy.mockReturnValue(undefined);
-    isToolAvailableSpy.mockResolvedValue({ available: false, version: null }); // sf+git fail
+    isToolAvailableSpy.mockResolvedValue({ available: false, version: null });
     execaSpy.mockResolvedValue({ exitCode: 0, stdout: 'true', stderr: '' });
     checkOrgInfoSpy.mockResolvedValue({ status: 'ok', summary: 'Prod' });
 
     const { results, ok } = await runCoreDoctor({ timeoutMs: 50 });
     expect(results).toHaveLength(7);
-    expect(ok).toBe(false); // sf absent → fail
+    expect(ok).toBe(false);
   });
 
   it('ok=true when nothing fails (warns allowed)', async () => {
@@ -245,7 +255,6 @@ describe('sf capability probe', () => {
     const byName = Object.fromEntries(results.map((r) => [r.name, r]));
     expect(byName['sf: org auth show-access-token'].status).toBe('ok');
     expect(byName['sf: agent test run'].status).toBe('ok');
-    // Code Analyzer ships as a just-in-time plugin in 2.161.16 (installs on first use): not a warning.
     expect(byName['sf: Code Analyzer v5'].status).toBe('ok');
     expect(byName['sf: Code Analyzer v5'].detail).toMatch(/5\.17\.0/);
   });
@@ -355,8 +364,6 @@ describe('sf capability probe', () => {
     expect(results[0].detail).toContain('sf doctor');
   });
 
-  // A listing whose child never settles (a wrapper whose own child outlives the kill signal, or a
-  // process that ignores SIGTERM): the probe must still deliver its result by timeoutMs.
   const withinMs = (promise, ms) =>
     Promise.race([promise, new Promise((resolve) => setTimeout(() => resolve('__still_pending__'), ms))]);
   const neverSettles = () => new Promise(() => {});
@@ -369,6 +376,24 @@ describe('sf capability probe', () => {
     expect(results[0].status).toBe('warn');
     expect(results[0].detail).toMatch(/timed out after 50ms/);
     expect(results[0].detail).toContain('sf doctor');
+  });
+
+  it('U183: a listing that never settles is killed, its pipes are closed and it is unreferenced', async () => {
+    const children = [];
+    execaSpy.mockImplementation(() => {
+      const child = Object.assign(new Promise(() => {}), {
+        kill: vi.fn(), unref: vi.fn(), stdin: { destroy: vi.fn() }, stdout: { destroy: vi.fn() }, stderr: { destroy: vi.fn() },
+      });
+      children.push(child);
+      return child;
+    });
+    await checkSfCapabilities(20);
+    expect(children).toHaveLength(2);
+    for (const c of children) {
+      expect(c.kill).toHaveBeenCalledWith('SIGKILL');
+      for (const stream of [c.stdin, c.stdout, c.stderr]) expect(stream.destroy).toHaveBeenCalled();
+      expect(c.unref).toHaveBeenCalled();
+    }
   });
 
   it('U183: runCoreDoctor resolves by timeoutMs with the timeout warning when the listing never settles', async () => {
@@ -415,8 +440,8 @@ describe('sf capability probe', () => {
 });
 
 describe('Node.js against the Salesforce CLI floor', () => {
-  it('N10-a: warns on 22.15 to 22.19, below the 22.20 floor of Salesforce CLI 2.162.7', async () => {
-    for (const v of ['22.15.0', '22.19.9']) {
+  it('N10-a: warns on 22.19, at the sfdt floor but below the 22.20 floor of Salesforce CLI 2.162.7', async () => {
+    for (const v of ['22.19.0', '22.19.9']) {
       const r = await checkSfNodeFloor(v);
       expect(r.status).toBe('warn');
       expect(r.detail).toContain('22.20');

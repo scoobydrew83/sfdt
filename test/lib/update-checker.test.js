@@ -1,7 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 
-// We use vi.stubGlobal to replace the global fetch without touching real network.
-
 describe('fetchLatestVersion', () => {
   afterEach(() => {
     vi.unstubAllGlobals();

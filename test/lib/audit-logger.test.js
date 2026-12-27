@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import path from 'path';
 
-// Mock fs-extra and config
 vi.mock('fs-extra', () => {
   return {
     default: {
@@ -86,7 +85,6 @@ describe('Audit Logger', () => {
 
   describe('logAuditEvent', () => {
     it('appends and caps log entries in logs/audit.json', async () => {
-      // Mock existing logs
       const existing = Array.from({ length: 1005 }, (_, i) => ({
         timestamp: new Date().toISOString(),
         action: `old-action-${i}`,
@@ -105,20 +103,14 @@ describe('Audit Logger', () => {
       expect(fs.outputJson).toHaveBeenCalled();
       
       const loggedArray = fs.outputJson.mock.calls[0][1];
-      // Caps at 1000 items
       expect(loggedArray).toHaveLength(1000);
       
-      // Newest is at index 0 and has redacted metadata
       expect(loggedArray[0].action).toBe('new-action');
       expect(loggedArray[0].metadata.someToken).toBe('[REDACTED_ACCESS_TOKEN]');
     });
   });
 });
 
-// Secrets that arrive as FREE TEXT rather than a known token shape or a JSON
-// key. Diffs, log excerpts, and error messages all pass through redaction on
-// their way to an AI provider, a webhook, or the audit log — the token/key
-// patterns never saw these.
 describe('redactSensitiveData — free-text secrets', () => {
   it('redacts a PEM private key block', () => {
     const key = '-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA\nzzz\n-----END RSA PRIVATE KEY-----';
@@ -142,19 +134,12 @@ describe('redactSensitiveData — free-text secrets', () => {
     expect(out).toBe('Authorization: Bearer [REDACTED]');
   });
 
-  // A base64 `user:password` is as replayable as a bearer token. The scheme word is also an
-  // ordinary English adjective, so the pattern requires the credential to look like base64 —
-  // "Basic authentication required" must survive intact.
   it('redacts a Basic credential but keeps the scheme readable', () => {
     expect(redactSensitiveData('Authorization: Basic dXNlcjpwYXNzd29yZDEyMw==')).toBe(
       'Authorization: Basic [REDACTED]',
     );
   });
 
-  // The scheme token is case-insensitive per RFC 7617 and loggers lowercase header text. This
-  // shipped as `/g` instead of `/gi`, and the miss compounded: SECRET_ASSIGNMENT_RE's bare
-  // alternative skips anything matching `Basic\b` case-INsensitively, on the assumption this
-  // pattern already handled it. Both declined and the credential passed through.
   it.each(['basic', 'BASIC', 'BaSiC'])('redacts a %s credential regardless of case', (scheme) => {
     const out = redactSensitiveData(`authorization: ${scheme} dXNlcjpwYXNzd29yZDEyMw==`);
     expect(out).toContain('[REDACTED]');
@@ -178,8 +163,6 @@ describe('redactSensitiveData — free-text secrets', () => {
     expect(redactSensitiveData('token: "abcd1234"')).toBe('token: "[REDACTED]"');
   });
 
-  // False positives matter as much as coverage — over-redaction destroys the
-  // diagnostic value of the logs and prompts this feeds.
   it('does not redact an env-var NAME reference like apiKeyEnv', () => {
     const s = 'set apiKeyEnv: "OPENROUTER_KEY" in config';
     expect(redactSensitiveData(s)).toBe(s);
@@ -206,15 +189,7 @@ describe('redactSensitiveData — free-text secrets', () => {
 });
 
 describe('session-id redaction covers the secret half (v0.24.0 security gate, H2)', () => {
-  // A Salesforce session id is `<entityId>!<secret>`. The patterns used to end at
-  // `\b`, which stops at the `!`: they redacted the *public* id and left the
-  // credential in place. Worse, the replacement text inserts `[`/`]`, which fall
-  // outside BEARER_RE's character class — so the partial rule prevented the
-  // working rule from ever firing on the same token.
-  // Assembled at runtime, never written as one literal. These fixtures have to
-  // *match* the real token shapes to exercise the patterns, which is exactly what
-  // GitHub push protection scans for — a literal here blocks the push (it did).
-  // Concatenation keeps the shape at runtime without a scannable literal in source.
+  // GUARD(adr: 0039): a secret scanner would block the push
   const SECRET = ['AQoAQ', 'NOT', 'AREAL', 'TOKEN', 'x'.repeat(30)].join('');
   const ORG_ID = '00D' + '5g0000049abcEAA'.replace('abc', 'xxx');
   const USER_ID = '005' + '5g00000AbCdEfAA'.replace('AbC', 'xxx');
@@ -235,25 +210,15 @@ describe('session-id redaction covers the secret half (v0.24.0 security gate, H2
   });
 
   it('redacts refresh tokens whose 5th character is not the literal D', () => {
-    // The pattern hardcoded `5AepD`, matching one org's tokens and passing
-    // every other org's through untouched. Both shapes assembled, not literal.
     const tail = 'NOTAREALTOKEN' + 'y'.repeat(30);
-    const t = '5Aep' + '8' + tail;   // 5th char is not D — previously missed
+    const t = '5Aep' + '8' + tail;
     expect(redactSensitiveData(`refresh_token ${t}`)).not.toContain(t);
-    const d = '5Aep' + 'D' + tail;   // the one shape the old pattern caught
+    const d = '5Aep' + 'D' + tail;
     expect(redactSensitiveData(`refresh_token ${d}`)).not.toContain(d);
   });
 });
 
 describe('the PEM pattern cannot swallow surrounding content (PR #352 review)', () => {
-  // `[\s\S]*?` between BEGIN and END stops at no structural boundary, so two
-  // BEGIN/END-shaped lines anywhere in one string delete everything between them
-  // — and the result stays well-formed, so the loss is silent. The first fix
-  // moved parking to redact objects, which compartmentalises per leaf; it did
-  // NOT help the string branch, and `sfdt_apex_logs` returns a raw log STRING.
-  // Bounding the length alone does not help either: content closer together than
-  // the bound is still swallowed. The body is now constrained to base64, which is
-  // what a PEM body actually is.
   const SECRET = '-----BEGIN RSA PRIVATE KEY-----\n'
     + 'MIIEowIBAAKCAQEAxLd9\n'.repeat(40)
     + '-----END RSA PRIVATE KEY-----';
@@ -290,5 +255,46 @@ describe('the PEM pattern cannot swallow surrounding content (PR #352 review)', 
 
     expect(out).toContain('KEEP_THIS_RECORD');
     expect(JSON.parse(out).records).toHaveLength(3);
+  });
+});
+
+describe('redaction guards', () => {
+  it('redacts secrets inside JSON and XML text', () => {
+    expect(redactSensitiveData('{"password":"hunter2x"}')).toBe('{"password":"[REDACTED]"}');
+    expect(redactSensitiveData('<password>hunter2x</password>')).toBe('<password>[REDACTED]</password>');
+  });
+
+  it('redacts env-var spellings of a secret name', () => {
+    expect(redactSensitiveData('SF_PASSWORD=hunter2x')).toBe('SF_PASSWORD=[REDACTED]');
+    expect(redactSensitiveData('SF_PASSWORD="one two, three"')).toBe('SF_PASSWORD="[REDACTED]"');
+    expect(redactSensitiveData('password: <hunter2>')).not.toContain('hunter2');
+  });
+
+  it('redacts an authorization value that names no scheme', () => {
+    expect(redactSensitiveData('Authorization: abcdef123456')).toBe('Authorization: [REDACTED]');
+  });
+
+  it('leaves the word after a closing tag alone', () => {
+    expect(redactSensitiveData('</token> hardcoded here')).toBe('</token> hardcoded here');
+  });
+
+  it.each(['sessionId', 'session_id', 'sid', 'x-api-key', 'apiKey', 'Authorization', 'Consumer Secret', 'private_key'])(
+    'redacts the value of the object key %s',
+    (key) => {
+      expect(redactSensitiveData({ [key]: 'plain-value' })).toEqual({ [key]: '[REDACTED]' });
+    },
+  );
+
+  it('redacts a whole private key that follows a secret name', () => {
+    const pem = '-----BEGIN RSA PRIVATE KEY-----\nMIIEabc\n-----END RSA PRIVATE KEY-----';
+    expect(redactSensitiveData(`private_key: ${pem}`)).not.toContain('MIIEabc');
+  });
+
+  it('a log folder that cannot be written does not fail the command', async () => {
+    fs.readJson.mockResolvedValue([]);
+    fs.outputJson.mockRejectedValueOnce(new Error('EROFS'));
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await expect(logAuditEvent('deploy')).resolves.toBeUndefined();
+    err.mockRestore();
   });
 });

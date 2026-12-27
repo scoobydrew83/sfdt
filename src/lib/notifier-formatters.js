@@ -65,8 +65,6 @@ export function buildEventMessage(event, { version, org, message, projectName } 
 export function buildSnapshotMessage(snapshot, type = 'monitor') {
   const checks = Array.isArray(snapshot?.checks) ? snapshot.checks : [];
   const s = snapshot?.summary ?? { ok: 0, warn: 0, fail: 0, error: 0 };
-  // severity is computed by the caller (notifier) which owns maxStatus; accept
-  // it on the snapshot if present, else fall back to a coarse derivation.
   const severity = snapshot?._severity
     ?? (s.fail > 0 ? 'fail' : s.error > 0 ? 'error' : s.warn > 0 ? 'warn' : 'ok');
   const style = SEVERITY_STYLE[severity] ?? SEVERITY_STYLE.ok;

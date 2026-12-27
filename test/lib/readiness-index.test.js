@@ -25,8 +25,6 @@ const claimed = new Set([
 ]);
 
 describe('AI-Readiness Index ↔ CLI runners', () => {
-  // The mapping lives in @sfdt/flow-core; the check registries live here. This
-  // is the test that fails when a runner gains a check the Index doesn't place.
   it('every audit check is placed in a dimension', () => {
     expect(AUDIT_IDS.filter((id) => !claimed.has(`audit:${id}`))).toEqual([]);
   });

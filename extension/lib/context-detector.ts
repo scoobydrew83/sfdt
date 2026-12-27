@@ -9,10 +9,6 @@ export const CONTEXTS = {
   FLOW_TRIGGER_EXPLORER: 'flow_trigger_explorer',
   SETUP_OTHER: 'setup_other',
   RECORD_PAGE: 'record_page',
-  // The standalone Workspace tab. No URL maps to it (detectContext never
-  // returns WORKSPACE — the Workspace gives features a synthetic win that
-  // reports a real Salesforce URL). The bucket exists so Workspace-only tools
-  // can declare themselves and the options page can list them.
   WORKSPACE: 'workspace',
   NONE: 'none',
 } as const;
@@ -27,8 +23,7 @@ function isCompareFlows(url: string, doc: Document): boolean {
   if (!isFlowBuilder(url)) return false;
   if (url.includes('compareTargetFlowId')) return true;
 
-  // Compare Versions can load inside Flow Builder without a URL change,
-  // so fall back to DOM probes.
+  // GUARD(test: extension/test/context-detector.test.ts::detects Compare Flows via DOM probe even without compareTargetFlowId in the URL): the compare view opens without a change of the URL
   if (doc.querySelector('[data-testid="baseFlowCompareVersionSelect"]')) return true;
   if (doc.querySelector('[data-testid="secondaryFlowCompareVersionSelect"]')) return true;
   if (doc.querySelector('.test-flow-compare-panel')) return true;
@@ -89,13 +84,12 @@ export function extractRecordContext(url: string): { recordId: string; sobjectNa
       }
     }
   } catch {
-    // Ignore URL parse errors
+    // GUARD(test: extension/test/lib-guards.test.ts::finds no record in something that is not a URL): the URL can be invalid
   }
   return null;
 }
 
-// Order matters: Compare Flows shares its base URL with Flow Builder, so
-// the compare check has to win when both could match.
+// GUARD(test: extension/test/context-detector.test.ts::detectContext — URL-only paths): both views have the same base URL
 export function detectContext(
   win: { location: { href: string } } = window,
   doc: Document = document,
@@ -119,9 +113,6 @@ export function shouldShowSideButton(
   return detectContext(win, doc) !== CONTEXTS.NONE;
 }
 
-// Source of truth for which features show on which page lives on each
-// feature's manifest. content.ts inverts the manifests at boot and calls
-// setContextSource(); getAvailableFeatures() reads back from there.
 interface ContextSource {
   readonly map: Readonly<Record<Context, readonly string[]>>;
 }
@@ -145,7 +136,6 @@ export interface FeatureContextDecl {
   contexts: readonly Context[];
 }
 
-// Pure function — exported so tests can verify without touching module state.
 export function buildContextToFeatures(
   manifests: readonly FeatureContextDecl[],
 ): Readonly<Record<Context, readonly string[]>> {
@@ -172,8 +162,6 @@ export function setContextSource(map: Readonly<Record<Context, readonly string[]
   _source = { map };
 }
 
-// The caller must still gate the result on `settings.features.<id>` and the
-// kill-switch list before showing anything.
 export function getAvailableFeatures(
   win: { location: { href: string } } = window,
   doc: Document = document,

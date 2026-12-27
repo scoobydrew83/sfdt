@@ -31,7 +31,6 @@ describe('preflight log round-trip', () => {
     expect(log.data.status).toBe('PASS');
     expect(log.data.checks).toHaveLength(2);
     expect(log.data.checks[0]).toEqual({ name: 'git', status: 'PASS', message: 'Clean' });
-    // Empty message is stored as-is in the log; normalization to null happens in readPreflight
     expect(log.data.checks[1].message).toBe('');
   });
 });
@@ -78,7 +77,6 @@ describe('test-run log round-trip', () => {
   });
 
   it('latest.json in test-results is not a duplicate when reading archive files', async () => {
-    // Simulate what writeLog does: creates both latest.json and a timestamped archive
     await writeLog(tmpDir, 'test-run', { passed: 5, failed: 0, errors: 0, skipped: 0, coverage: 90, tests: [] }, {});
     await new Promise((r) => setTimeout(r, 2));
     await writeLog(tmpDir, 'test-run', { passed: 7, failed: 0, errors: 0, skipped: 0, coverage: 92, tests: [] }, {});
@@ -87,7 +85,6 @@ describe('test-run log round-trip', () => {
     const entries = await fs.readdir(testResultsDir);
     const archiveFiles = entries.filter((f) => f.endsWith('.json') && f !== 'latest.json');
 
-    // Should have exactly 2 archive files (not 3 counting latest.json)
     expect(archiveFiles).toHaveLength(2);
   });
 });
@@ -98,7 +95,6 @@ describe('readLatestLog returns null for legacy/missing files', () => {
   });
 
   it('returns null for a file without schemaVersion', async () => {
-    // Simulate a legacy raw log file
     await fs.outputJson(path.join(tmpDir, 'preflight-latest.json'), {
       date: '2026-04-25T00:00:00Z',
       command: 'preflight',

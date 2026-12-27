@@ -2,8 +2,6 @@ import { useState, useEffect, useRef } from 'react';
 import { api, stream } from '../../api.js';
 import { IconZap } from '../../Icons.jsx';
 
-// ─── Changelog Step ──────────────────────────────────────────────────────────
-
 export default function ChangelogStep({ aiAvailable, onMarkDone }) {
   const [content, setContent]         = useState('');
   const [loading, setLoading]         = useState(true);

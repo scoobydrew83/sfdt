@@ -130,18 +130,12 @@ describe('ai-assistant — metadata loading branches', () => {
     const feature = createAiAssistantFeature({ api, library: fakeLibrary() });
     feature.onActivate?.();
     await flush();
-    // Was an unstyled `Error: …` line with no role; it is now the shared error
-    // panel, so the org's wording stands alone and the failure is announced.
     const panel = document.querySelector('.sfdt-ai-panel-body .sfdt-console.sfdt-error');
     expect(panel?.getAttribute('role')).toBe('alert');
     expect(panel?.textContent).toBe('403 Forbidden');
   });
 
   it('still says something when the throw carries no value', async () => {
-    // `throw undefined` is legal, and renderSfError deliberately renders NOTHING
-    // for it — an empty panel must not be a live alert region. Swapping the
-    // "Fetching…" line for that empty panel would leave a blank view with no
-    // sign anything had failed.
     const api = fakeApi({
       getFlowMetadata: vi.fn(async () => {
         throw undefined;
@@ -163,7 +157,7 @@ describe('ai-assistant — populated panel', () => {
     const select = document.querySelector<HTMLSelectElement>('.sfdt-ai-panel-body select')!;
     const options = select.querySelectorAll('option');
     expect(options).toHaveLength(2);
-    expect(select.value).toBe('review'); // default prompt id
+    expect(select.value).toBe('review');
   });
 
   it('updates the description when the prompt selection changes', async () => {
@@ -172,7 +166,6 @@ describe('ai-assistant — populated panel', () => {
     feature.onActivate?.();
     await flush();
     const select = document.querySelector<HTMLSelectElement>('.sfdt-ai-panel-body select')!;
-    // Initial description reflects the default ('review').
     const body = document.querySelector('.sfdt-ai-panel-body')!;
     expect(body.textContent).toContain('Reviews');
     select.value = 'doc';
@@ -247,7 +240,6 @@ describe('ai-assistant — Run via sfdt', () => {
       { kind: 'ai', prompt: expect.stringContaining('PROMPT[review]') },
       { timeoutMs: expect.any(Number) },
     );
-    // AI runs exceed the 8s default bridge timeout — the long-running one must be used.
     const timeoutMs = (bridge.call.mock.calls[0]![1] as { timeoutMs: number }).timeoutMs;
     expect(timeoutMs).toBeGreaterThanOrEqual(60000);
   });

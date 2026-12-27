@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { Command } from 'commander';
 
 vi.mock('fs-extra', () => ({
@@ -10,21 +10,22 @@ vi.mock('fs-extra', () => ({
 
 vi.mock('../../src/lib/config.js', () => ({
   getConfigDir: vi.fn(),
+  loadConfig: vi.fn(),
 }));
 
-vi.mock('../../host/installers/install-host.js', () => ({
+vi.mock('../../src/lib/native-host.js', () => ({
   installNativeHost: vi.fn(),
   uninstallNativeHost: vi.fn(),
   nativeHostStatus: vi.fn(),
 }));
 
 import fs from 'fs-extra';
-import { getConfigDir } from '../../src/lib/config.js';
+import { getConfigDir, loadConfig } from '../../src/lib/config.js';
 import {
   installNativeHost,
   uninstallNativeHost,
   nativeHostStatus,
-} from '../../host/installers/install-host.js';
+} from '../../src/lib/native-host.js';
 import { registerExtensionCommand } from '../../src/commands/extension.js';
 
 function createProgram() {
@@ -76,7 +77,6 @@ describe('sfdt extension stats', () => {
     expect(allOutput).toContain('2026-05');
     expect(allOutput).toContain('canvas-search');
     expect(allOutput).toContain('flow-deploy');
-    // canvas-search (5 activations) should come before flow-deploy (1)
     const idxCS = allOutput.indexOf('canvas-search');
     const idxFD = allOutput.indexOf('flow-deploy');
     expect(idxCS).toBeLessThan(idxFD);
@@ -207,6 +207,55 @@ describe('sfdt extension install-host', () => {
   });
 });
 
+describe('sfdt extension: native host deprecation notice', () => {
+  const run = async (...args) => {
+    const chunks = { out: [], err: [] };
+    const spies = [
+      vi.spyOn(process.stdout, 'write').mockImplementation((c) => chunks.out.push(String(c)) > 0),
+      vi.spyOn(process.stderr, 'write').mockImplementation((c) => chunks.err.push(String(c)) > 0),
+      vi.spyOn(console, 'log').mockImplementation((...a) => chunks.out.push(`${a.join(' ')}\n`)),
+      vi.spyOn(console, 'error').mockImplementation((...a) => chunks.err.push(`${a.join(' ')}\n`)),
+    ];
+    try {
+      await createProgram().parseAsync(['node', 'sfdt', 'extension', ...args]);
+    } finally {
+      spies.forEach((s) => s.mockRestore());
+    }
+    return { out: chunks.out.join(''), err: chunks.err.join('') };
+  };
+  const ID = 'abcdefghijklmnopabcdefghijklmnop';
+  const notices = (text) => (text.match(/deprecated/g) ?? []).length;
+
+  it('V18: install-host still installs, with one notice on stderr and none on stdout', async () => {
+    installNativeHost.mockResolvedValue({ ok: true, platform: 'linux', hostPath: '/h', results: [] });
+    const { out, err } = await run('install-host', '--extension-id', ID);
+    expect(installNativeHost).toHaveBeenCalledOnce();
+    expect(out).toContain('Installed native host on linux');
+    expect(out).not.toMatch(/deprecated|becomes available/);
+    expect(notices(err)).toBe(1);
+    expect(err).toMatch(/`sfdt ui`/);
+    expect(err).toMatch(/a future release/);
+    expect(err).toMatch(/`sfdt extension uninstall-host`/);
+  });
+
+  it('V18: --json keeps stdout a single envelope and repeats the notice in warnings', async () => {
+    installNativeHost.mockResolvedValue({ ok: true, platform: 'linux', hostPath: '/h', results: [] });
+    const { out, err } = await run('install-host', '--extension-id', ID, '--json');
+    const parsed = JSON.parse(out);
+    expect(parsed).toMatchObject({ status: 0, result: { ok: true } });
+    expect(parsed.warnings).toHaveLength(1);
+    expect(parsed.warnings[0]).toMatch(/deprecated/);
+    expect(notices(err)).toBe(1);
+  });
+
+  it('V18: uninstall-host and status print no notice', async () => {
+    uninstallNativeHost.mockResolvedValue({ platform: 'linux', results: [{ browser: 'chrome', removed: true, manifestPath: '/m' }] });
+    nativeHostStatus.mockResolvedValue({ platform: 'linux', browsers: [{ browser: 'chrome', installed: false, supported: true }] });
+    expect((await run('uninstall-host')).err).toBe('');
+    expect((await run('status')).err).toBe('');
+  });
+});
+
 describe('sfdt extension uninstall-host', () => {
   it('pretty-prints per-browser removal results', async () => {
     uninstallNativeHost.mockResolvedValue({
@@ -290,5 +339,33 @@ describe('sfdt extension status', () => {
     expect(process.exitCode).toBeGreaterThan(0);
     expect(errSpy.mock.calls.some((c) => String(c[0]).includes('boom'))).toBe(true);
     errSpy.mockRestore();
+  });
+});
+
+describe('sfdt extension install-host guards', () => {
+  let out;
+  beforeEach(() => {
+    out = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    installNativeHost.mockResolvedValue({ ok: true, platform: 'darwin', results: [] });
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  const install = (id) =>
+    createProgram().parseAsync(['node', 'sfdt', 'extension', 'install-host', '--extension-id', id, '--json']);
+
+  it('rejects a malformed extension ID before the installer runs', async () => {
+    await install('https://example.invalid/not-an-id');
+    expect(installNativeHost).not.toHaveBeenCalled();
+    expect(out.mock.calls.flat().join('')).toContain('--extension-id must be 32 lowercase letters');
+    expect(process.exitCode).toBeGreaterThan(0);
+  });
+
+  it('passes the configured configDir and logDir to the installer', async () => {
+    loadConfig.mockResolvedValue({ _projectRoot: '/p', _configDir: '/p/.sfdt', logDir: '/elsewhere/logs' });
+    await install('a'.repeat(32));
+    expect(installNativeHost).toHaveBeenCalledWith(
+      expect.objectContaining({ projectRoot: '/p', configDir: '/p/.sfdt', logDir: '/elsewhere/logs' }),
+    );
   });
 });

@@ -8,9 +8,6 @@ import {
   renderIndexMarkdown,
 } from '../src/readiness-index.js';
 
-// The check ids each runner registers today (src/lib/audit-runner.js CHECKS,
-// src/lib/monitor-runner.js CHECKS, extension/features/org-health-checks.ts).
-// If a runner gains a check, this list and the Index mapping must both move.
 const AUDIT_IDS = [
   'audittrail', 'licenses', 'mfa', 'mfa-readiness', 'soap-logins', 'oauth-flows', 'unused-apex',
   'inactive-users', 'api-versions', 'inactive-flows', 'unused-permsets', 'connected-apps',
@@ -19,7 +16,7 @@ const AUDIT_IDS = [
 ];
 const MONITOR_IDS = [
   'limits', 'errors', 'health', 'org-info', 'deploy-history', 'deprecated-api', 'flow-errors',
-  'apex-compile', 'record-counts', // G12
+  'apex-compile', 'record-counts',
 ];
 const LIVE_IDS = ['apex-coverage', 'inactive-users', 'license-utilisation', 'apex-api-version', 'org-limits'];
 
@@ -94,7 +91,6 @@ describe('buildIndexEvidence', () => {
     expect(perms.checks).toHaveLength(1);
     expect(perms.checks[0]).toMatchObject({ source: 'live', id: 'inactive-users', status: 'warn' });
     expect(ev.dimensions.find((d) => d.id === 'change-safety')!.status).toBe('fail');
-    // CLI refs with no snapshot are reported as not run; superseded live refs are not.
     expect(perms.missing.some((m) => m.source === 'audit' && m.id === 'mfa')).toBe(true);
     expect(perms.missing.some((m) => m.source === 'live')).toBe(false);
   });

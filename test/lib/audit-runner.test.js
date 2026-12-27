@@ -14,8 +14,6 @@ vi.mock('../../src/lib/org-query.js', () => ({
   toSoqlDate: (d) => new Date(d).toISOString().replace(/\.\d{3}Z$/, 'Z'),
 }));
 
-// checkApiVersions dynamically imports org-release.js for the best-effort org
-// ceiling — mock it so tests never spawn a real `sf` subprocess.
 vi.mock('../../src/lib/org-release.js', () => ({
   detectOrgRelease: vi.fn().mockResolvedValue(null),
 }));
@@ -51,12 +49,9 @@ import {
 } from '../../src/lib/audit-runner.js';
 import * as auditRunner from '../../src/lib/audit-runner.js';
 
-// Real LoginHistory describe and rows from a Developer Edition scratch org at
-// API 68.0, scrubbed (test/fixtures/loginhistory-api68/README.md).
 const loginHistoryFixture = (name) =>
   JSON.parse(fs.readFileSync(new URL(`../fixtures/loginhistory-api68/${name}.json`, import.meta.url), 'utf8'));
 
-// UserPermissionAccess answers for the running user.
 const SEES_ALL_LOGINS = [{ PermissionsManageUsers: true, PermissionsMonitorLoginHistory: false }];
 const SEES_OWN_LOGINS = [{ PermissionsManageUsers: false, PermissionsMonitorLoginHistory: false }];
 
@@ -118,7 +113,7 @@ describe('checkLicenses', () => {
 describe('checkMfa', () => {
   it('flags active users without a registered MFA method', async () => {
     query
-      .mockResolvedValueOnce([{ UserId: 'u1' }]) // enrolled
+      .mockResolvedValueOnce([{ UserId: 'u1' }])
       .mockResolvedValueOnce([
         { Id: 'u1', Username: 'a@x.com', Name: 'A' },
         { Id: 'u2', Username: 'b@x.com', Name: 'B' },
@@ -134,6 +129,35 @@ describe('checkMfa', () => {
     expect(r.status).toBe('warn');
     expect(r.summary).toMatch(/unavailable/);
     expect(r.findings).toEqual([]);
+  });
+});
+
+describe('MFA checks at the row cap', () => {
+  const CAP = 2000;
+  const methods = (n) => Array.from({ length: n }, (_, i) => ({ UserId: `u${i}`, HasSecurityKey: true }));
+  const users = (n) => Array.from({ length: n }, (_, i) => ({ Id: `u${i}`, Username: `u${i}@x.com`, Name: `U${i}` }));
+
+  it('checkMfa warns when the MFA method rows were cut off', async () => {
+    query.mockResolvedValueOnce(methods(CAP)).mockResolvedValueOnce(users(1));
+    const r = await checkMfa('dev');
+    expect(r.status).toBe('warn');
+    expect(r.summary).toMatch(/truncated at 2000 rows/);
+  });
+
+  it('checkMfa warns when the user rows were cut off', async () => {
+    query.mockResolvedValueOnce(methods(CAP - 1)).mockResolvedValueOnce(users(CAP - 1).concat({ Id: 'u0' }));
+    const r = await checkMfa('dev');
+    expect(r.findings).toEqual([]);
+    expect(r.status).toBe('warn');
+    expect(r.summary).toMatch(/truncated at 2000 rows/);
+  });
+
+  it('checkMfaReadiness warns when its rows were cut off', async () => {
+    query.mockResolvedValueOnce(methods(CAP)).mockResolvedValueOnce(users(1));
+    const r = await checkMfaReadiness('dev');
+    expect(r.findings).toEqual([]);
+    expect(r.status).toBe('warn');
+    expect(r.summary).toMatch(/truncated at 2000 rows/);
   });
 });
 
@@ -210,7 +234,6 @@ describe('checkSoapLogins', () => {
   });
 
   it('U109: the login query is one the org accepts: no filter on ApiType, grouped, SOAP picked client-side', async () => {
-    // A live org refuses `ApiType LIKE 'SOAP%'` in WHERE and in HAVING.
     query.mockResolvedValueOnce([
       ...loginHistoryFixture('soap-logins-grouped').records,
       { UserId: '005000000000002AAA', ApiType: 'SOAP Partner', ApiVersion: '58.0', Application: 'LegacyBot', logins: 7, lastLogin: '2026-12-11T00:00:00Z' },
@@ -235,7 +258,6 @@ describe('checkSoapLogins', () => {
       .mockResolvedValueOnce([{ AssigneeId: '005000000000001AAA' }, { AssigneeId: '005000000000002AAA' }])
       .mockResolvedValueOnce(SEES_ALL_LOGINS);
     const r = await checkSoapLogins('dev');
-    // Both users were checked for the permission, whatever their version.
     const permCall = query.mock.calls[1][1];
     expect(permCall).toMatch(/FROM PermissionSetAssignment/);
     expect(permCall).toMatch(/'005000000000001AAA'/);
@@ -282,7 +304,6 @@ describe('checkSoapLogins', () => {
     const none = r.findings.find((f) => f.userId === '005000000000004AAA');
     const odd = r.findings.find((f) => f.userId === '005000000000005AAA');
     expect(none).toMatchObject({ apiVersion: null, inRetirementBand: null, useAnyApiAuth: false });
-    // Holding the permission does not clear an unreadable version: it may be in the band.
     expect(odd).toMatchObject({ apiVersion: null, inRetirementBand: null, useAnyApiAuth: true });
     expect(r.status).toBe('warn');
     expect(r.summary).toMatch(/1 user\(s\) without Use Any API Auth/);
@@ -323,7 +344,6 @@ describe('checkSoapLogins', () => {
         { UserId: '005000000000001AAA', ApiType: 'SOAP Partner', ApiVersion: '54.0', Application: 'DataLoader', logins: 1, lastLogin: '2026-12-10T00:00:00Z' },
         { UserId: '005000000000002AAA', ApiType: 'SOAP Enterprise', ApiVersion: '60.0', Application: 'LegacyBot', logins: 1, lastLogin: '2026-12-11T00:00:00Z' },
       ])
-      // PermissionSetAssignment: only user 1 holds Use Any API Auth (from a profile or permission set).
       .mockResolvedValueOnce([{ AssigneeId: '005000000000001AAA' }])
       .mockResolvedValueOnce(SEES_ALL_LOGINS);
     const r = await checkSoapLogins('dev', { lookbackDays: 30 });
@@ -342,7 +362,6 @@ describe('checkSoapLogins', () => {
     expect(missing.detail).toMatch(/lacks the Use Any API Auth permission/);
     expect(r.summary).toMatch(/1 user\(s\) without Use Any API Auth/);
     expect(r.summary).toMatch(/1 December 2026/);
-    // The retirement date is stated, not left as "before the retirement".
     expect(r.summary).toMatch(/retires in Summer '27/);
     expect(r.complete).toBe(true);
   });
@@ -352,7 +371,6 @@ describe('checkSoapLogins', () => {
     const r = await checkSoapLogins('dev');
     expect(r.status).toBe('ok');
     expect(r.summary).toMatch(/retires in Summer '27/);
-    // No user to check, so no permission query.
     expect(query.mock.calls.some(([, soql]) => /PermissionSetAssignment/.test(soql))).toBe(false);
   });
 
@@ -403,7 +421,6 @@ describe('checkOauthFlows', () => {
     UserId: U1, LoginTime: '2026-12-10T00:00:00Z', LoginType: 'Remote Access 2.0',
     LoginSubType: null, Application: 'Ops Script', Status: 'Success', ...over,
   });
-  // Groups raw LoginHistory rows the way the org's aggregate queries do.
   const groupBy = (rows, keys, withLast) => {
     const groups = new Map();
     for (const r of rows) {
@@ -415,9 +432,6 @@ describe('checkOauthFlows', () => {
     }
     return [...groups.values()];
   };
-  // Answers the oauth-flows queries from raw rows, as the org does: the
-  // overview by type, subtype and status; the detail for the subtypes named in
-  // its IN list; the running user's permissions (or an error).
   const orgWith = (rows, perms = SEES_ALL_LOGINS) => query.mockImplementation(async (_alias, soql) => {
     if (/FROM UserPermissionAccess/.test(soql)) {
       if (perms instanceof Error) throw perms;
@@ -795,6 +809,15 @@ describe('checkApiVersions', () => {
     expect(query.mock.calls[0][1]).toContain('ApiVersion < 60');
   });
 
+  it('rejects a non-numeric minApiVersion before it reaches a query', async () => {
+    query.mockResolvedValue([]);
+    const r = await checkApiVersions('dev', { minApiVersion: '45 OR Id != null' });
+    expect(query.mock.calls.every(([, soql]) => !soql.includes('OR Id'))).toBe(true);
+    const bad = await checkApiVersions('dev', { minApiVersion: 'latest' });
+    expect(bad.status).toBe('error');
+    expect(bad.summary).toMatch(/minApiVersion must be a number/);
+  });
+
   it('warnBehind without a detectable ceiling falls back to the plain floor', async () => {
     detectOrgRelease.mockResolvedValueOnce(null);
     query.mockResolvedValue([]);
@@ -1048,6 +1071,12 @@ describe('checkLintAccess', () => {
     const r = await checkLintAccess('dev');
     expect(r.status).toBe('warn');
     expect(r.findings.map((f) => f.name)).toEqual(['Hidden__c']);
+  });
+
+  it('does not treat a name that only resembles the __c suffix as a custom object', async () => {
+    query.mockResolvedValueOnce([{ SobjectType: 'Topic', PermissionsRead: false }]);
+    const r = await checkLintAccess('dev');
+    expect(r.findings).toEqual([]);
   });
 
   it('returns ok when there are no custom-object permission entries', async () => {

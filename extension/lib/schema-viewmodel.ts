@@ -1,6 +1,3 @@
-// Pure describe -> viewmodel mappers for the Schema Browser (P2-1).
-// No DOM, no chrome.*, no I/O — fully unit-testable. The UI layer (a later PR)
-// renders these shapes; the mapping/normalisation all lives here.
 import type {
   GlobalDescribe,
   SObjectDescribe,
@@ -15,9 +12,6 @@ export interface ObjectListItem {
   custom: boolean;
 }
 
-// A filterable object-list viewmodel. `custom` is derived from the API-name
-// suffix (`__c`) since the global describe entry we cache only carries
-// name/label/keyPrefix.
 export function toObjectListVM(global: GlobalDescribe): ObjectListItem[] {
   const sobjects = Array.isArray(global?.sobjects) ? global.sobjects : [];
   return sobjects.map((s) => ({
@@ -37,20 +31,12 @@ export interface FieldRow {
   length?: number;
   precision?: number;
   scale?: number;
-  // Picklist values expanded to plain strings (the raw {value,label} pairs are
-  // collapsed to their `value` for display/filtering).
   picklistValues?: string[];
-  // Reference (lookup/master-detail) targets and the relationship name.
   referenceTo?: string[];
   relationshipName?: string | null;
-  // Formula source, when the field is a formula.
   formula?: string;
-  // Set on a compound field (address/geolocation): the component field names.
   components?: string[];
-  // Set on a component field: the compound parent it belongs to.
   compoundFieldName?: string | null;
-  // Flag columns. Named for the describe attributes rather than the column
-  // headers so the mapping stays one-to-one and greppable.
   unique: boolean;
   externalId: boolean;
   autoNumber: boolean;
@@ -75,9 +61,7 @@ function toFieldRow(field: FieldDescribe, componentsByParent: Map<string, string
     type: field.type,
     custom: field.custom ?? /__c$/i.test(field.name),
     nillable: field.nillable,
-    // `=== true` rather than a truthiness check or `!== false`: these are
-    // optional on FieldDescribe, and an absent value must read as "no", not as
-    // "unknown, assume yes". See the DENY-flag note in lib/describe-cache.ts.
+    // GUARD(test: extension/test/schema-browser.test.ts::marks Req/Unq/Ext with a labelled glyph, and leaves a false flag empty): a missing flag must read as no
     unique: field.unique === true,
     externalId: field.externalId === true,
     autoNumber: field.autoNumber === true,
@@ -113,14 +97,10 @@ function toFieldRow(field: FieldDescribe, componentsByParent: Map<string, string
   return row;
 }
 
-// Field-table viewmodel: flattens compound fields (attaches component names to
-// their address/geolocation parent), expands picklists, resolves reference
-// targets, surfaces formula source, and carries the child-relationship list.
 export function toFieldTableVM(describe: SObjectDescribe): FieldTableVM {
   const fields = Array.isArray(describe?.fields) ? describe.fields : [];
 
-  // Group component fields by their compound parent so the parent row can list
-  // its components (e.g. BillingAddress -> [BillingStreet, BillingCity, ...]).
+  // GUARD(test: extension/test/schema-browser.test.ts::flattens a compound field onto its parent row): the parent field would not list its parts
   const componentsByParent = new Map<string, string[]>();
   for (const f of fields) {
     if (f.compoundFieldName) {
@@ -138,9 +118,6 @@ export function toFieldTableVM(describe: SObjectDescribe): FieldTableVM {
   };
 }
 
-// Display name per describe type. Salesforce's wire types are not what admins
-// call these things ('string' is "Text", 'double' is "Number"), and the type
-// column is read by people who think in the Setup vocabulary.
 const TYPE_LABELS: Readonly<Record<string, string>> = {
   string: 'Text',
   textarea: 'Long Text',
@@ -247,9 +224,6 @@ export function toObjectMetaVM(describe: SObjectDescribe): ObjectMetaVM {
  */
 export const CUSTOM_FIELD_LIMIT = 500;
 
-// A node graph of the object's immediate relationships. Structurally identical
-// to ui/node-graph.ts's NodeGraph — declared here rather than imported so lib/
-// keeps no dependency on ui/, and structural typing makes it assignable anyway.
 export interface ObjectGraphNode {
   id: string;
   label: string;
@@ -265,10 +239,6 @@ export interface ObjectGraphVM {
   truncated: { children: number; parents: number };
 }
 
-// An Account has 60+ child relationships. Rendering them all makes a 2000px
-// column nobody reads, so the graph shows the first N alphabetically and the
-// caller reports the remainder. A cap the user cannot see is a cap that reads
-// as "this is everything".
 export const MAX_GRAPH_NEIGHBOURS = 12;
 
 /**

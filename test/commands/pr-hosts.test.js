@@ -3,7 +3,8 @@ import { Command } from 'commander';
 
 vi.mock('../../src/lib/config.js', () => ({ loadConfig: vi.fn() }));
 vi.mock('../../src/lib/pr-comment.js', async (orig) => ({ ...(await orig()), postHostComment: vi.fn() }));
-vi.mock('../../src/lib/output.js', () => ({
+vi.mock('../../src/lib/output.js', async (importOriginal) => ({
+  ...(await importOriginal()),
   print: { info: vi.fn(), success: vi.fn(), warning: vi.fn(), error: vi.fn(), header: vi.fn(), step: vi.fn() },
 }));
 
@@ -49,7 +50,6 @@ describe('pr comment summary types', () => {
     const spy = vi.spyOn(summary, 'loadSummary');
     await run(['comment', '--type', 'deploy', '--host', 'gitlab', '--json']).catch(() => {});
     out.mockRestore();
-    // Without a deploy snapshot in /p/logs the command fails cleanly before posting.
     expect(postHostComment).not.toHaveBeenCalled();
     expect(process.exitCode).toBeGreaterThan(0);
     spy.mockRestore();

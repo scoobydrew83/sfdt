@@ -1,8 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { XML } from '../lib/xml.js';
 
-// Helper: parse a fragment and hand XML.parse the documentElement, matching how
-// apiSoap feeds it a namespace-prefixed response element.
 function elementOf(xml: string): Element {
   return new DOMParser().parseFromString(xml, 'text/xml').documentElement;
 }
@@ -52,8 +50,6 @@ describe('extension/lib/xml', () => {
         attributes: '',
         value: { item: [{ _: 'a' }, { _: 'b' }] },
       });
-      // happy-dom decorates created elements with an xmlns attr, so match the
-      // opening tag prefix rather than a bare `<item>`.
       expect(out.match(/<item[ >]/g)).toHaveLength(2);
       expect(out).toContain('>a<');
       expect(out).toContain('>b<');

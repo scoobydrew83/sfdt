@@ -1,12 +1,3 @@
-// Clone of the "Show API Name" Web Store extension, rebuilt on sfdt's
-// feature/registry/api infrastructure. Annotates Lightning record detail
-// pages with each field's API name (layout-describe driven, so duplicate
-// labels resolve in layout order), appends the object API name + 18-char id
-// to the record header, and offers copy helpers (18-char Id, Apex insert,
-// record SOQL) from a small panel.
-// ponytail: Lightning record pages only — Classic (.labelCol/.pageType)
-// selectors deferred until someone asks.
-
 import { CONTEXTS, extractRecordContext } from '../lib/context-detector.js';
 import type { Feature } from '../lib/feature-registry.js';
 import { getSalesforceApi, type SalesforceApiClient } from '../lib/salesforce-api.js';
@@ -17,9 +8,6 @@ import { z } from 'zod';
 import { button } from '../lib/ui-controls.js';
 import { copyToClipboard } from '../ui/clipboard.js';
 
-// The display toggle lives in featureSettings — deliberately NOT
-// settings.features['show-api-names'], which would hide the side-button menu
-// item (and with it the copy helpers) whenever the annotations are off.
 const SHOW_API_NAMES_SETTINGS_SCHEMA = z.object({
   showApiNames: z.boolean().default(false),
 });
@@ -30,10 +18,6 @@ const MARKER_CLASS = 'sfdt-api-name';
 const FIELD_LABEL_SELECTOR = '.test-id__field-label-container.slds-form-element__label';
 const HEADER_SELECTOR = '.entityNameTitle';
 const DEFAULT_RECORD_TYPE_ID = '012000000000000AAA';
-
-// ---------------------------------------------------------------------------
-// Pure helpers
-// ---------------------------------------------------------------------------
 
 /** Standard Salesforce 15→18 char id: one checksum char per 5-char block, a
  * bit per uppercase letter, mapped through the base-32 alphabet. */
@@ -159,7 +143,6 @@ export function formatApexLiteral(type: string, value: unknown): string | null {
     return Number.isFinite(Number(value)) ? String(value) : null;
   }
   if (QUOTED_APEX_TYPES.has(type)) return `'${escapeApexString(value)}'`;
-  // Unknown type — infer from the JS value.
   if (typeof value === 'boolean') return value ? 'true' : 'false';
   if (typeof value === 'number') return String(value);
   if (typeof value === 'string') return `'${escapeApexString(value)}'`;
@@ -202,11 +185,7 @@ export function buildSoqlStatement(
   return `SELECT ${fields.join(', ')} FROM ${sobjectName} WHERE Id = '${longId}' LIMIT 1`;
 }
 
-// ---------------------------------------------------------------------------
-// DOM annotation (idempotent — this is what makes the MutationObserver safe:
-// a pass triggered by our own appends finds every label already marked and
-// changes nothing, so the observe→annotate cycle settles)
-// ---------------------------------------------------------------------------
+// GUARD(test: extension/test/show-api-names.test.ts::annotates the header with object API name + 18-char id, once): the observer would answer its own changes without end
 
 function makeApiSpan(doc: Document, text: string): HTMLSpanElement {
   const span = doc.createElement('span');
@@ -230,8 +209,7 @@ export function annotateFieldLabels(doc: Document, maps: LabelMaps): number {
     if (layoutEntry) {
       const n = (occurrences.get(label) ?? 0) + 1;
       occurrences.set(label, n);
-      // Occurrence beyond the layout's count (or ordering mismatch) → any
-      // remaining layout value, mirroring the reference plugin's fallback.
+      // GUARD(test: extension/test/show-api-names.test.ts::overflow occurrences reuse a remaining layout value): extra labels would get no name
       apiName = layoutEntry[n] ?? Object.values(layoutEntry).find(Boolean);
     }
     apiName ??= lookupNormalized(maps.objectLabelMap, label);
@@ -255,10 +233,6 @@ export function annotateHeader(doc: Document, sobjectName: string, longId: strin
 export function clearAnnotations(doc: Document): void {
   doc.querySelectorAll(`.${MARKER_CLASS}`).forEach((el) => el.remove());
 }
-
-// ---------------------------------------------------------------------------
-// Feature
-// ---------------------------------------------------------------------------
 
 export interface ShowApiNamesOptions {
   doc?: Document;
@@ -292,8 +266,6 @@ export function createShowApiNamesFeature(options: ShowApiNamesOptions = {}): Fe
   const labelMapsCache = new Map<string, LabelMaps>();
 
   function getContext(): RecordPageContext | null {
-    // ponytail: /lightning/r/<obj>/<id>/… only — no keyPrefix resolution for
-    // sobject-less or Classic URLs; scope is Lightning record detail pages.
     const url = win.location.href;
     if (!new URL(url).pathname.startsWith('/lightning/r/')) return null;
     const ctx = extractRecordContext(url);
@@ -370,8 +342,7 @@ export function createShowApiNamesFeature(options: ShowApiNamesOptions = {}): Fe
     if (!ctx) return;
     try {
       const maps = await fetchLabelMaps(ctx);
-      // Record changed while we were fetching (SPA nav) → drop stale spans
-      // before annotating with the new record's maps.
+      // GUARD(test: extension/test/setup-feature-guards.test.ts::replaces the names of the previous record after navigation): names of the previous record would stay
       if (currentCtx && currentCtx.recordId !== ctx.recordId) clearAnnotations(doc);
       currentMaps = maps;
       currentCtx = ctx;
@@ -482,10 +453,6 @@ export function createShowApiNamesFeature(options: ShowApiNamesOptions = {}): Fe
     });
     body.appendChild(buttonRow);
 
-    // P4-4 entry point: pick any field of this record's object and ask what
-    // writes it. The analysis lives in features/field-impact.ts; this panel only
-    // launches it. Hidden entirely when the hook isn't wired or we're not on a
-    // record page (no object to scope the picker to).
     if (analyzeFieldImpact && ctx) {
       const impactRow = doc.createElement('div');
       impactRow.classList.add('sfdt-row', 'sfdt-wrap', 'sfdt-bottom');
@@ -566,7 +533,6 @@ export function createShowApiNamesFeature(options: ShowApiNamesOptions = {}): Fe
       if (!getContext()) return;
       if (await isDisplayOn()) await activate();
       if (!unsubscribeSettings) {
-        // React to toggles from the options page / another tab.
         unsubscribeSettings = onSettingsChange((next) => {
           const config = (next.featureSettings?.['show-api-names'] ?? {}) as { showApiNames?: boolean };
           const on = config.showApiNames === true;

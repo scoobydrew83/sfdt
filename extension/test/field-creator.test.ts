@@ -65,52 +65,43 @@ describe('field-creator — UI flow & Tooling API deployment', () => {
     await feature.onActivate?.();
     await new Promise((r) => setTimeout(r, 0));
 
-    // Check overlay
     const overlay = document.querySelector('.sfdt-view-overlay');
     expect(overlay).not.toBeNull();
 
-    // SObject selector
     const sobjSelect = document.querySelector('select') as HTMLSelectElement;
     expect(sobjSelect).not.toBeNull();
     sobjSelect.value = 'Contact';
     sobjSelect.dispatchEvent(new Event('change'));
     await new Promise((r) => setTimeout(r, 0));
 
-    // Input Label to trigger name conversion
     const labelInput = document.querySelector('input[placeholder="Field Label..."]') as HTMLInputElement;
     expect(labelInput).not.toBeNull();
     labelInput.value = 'Test Status';
     labelInput.dispatchEvent(new Event('input'));
     await new Promise((r) => setTimeout(r, 0));
 
-    // Developer name should be auto-set to TestStatus
     const nameInput = document.querySelector('input[placeholder="Developer_Name"]') as HTMLInputElement;
     expect(nameInput).not.toBeNull();
     expect(nameInput.value).toBe('TestStatus');
 
-    // Click FLS button to assign profile permissions
     const flsBtn = Array.from(document.querySelectorAll('button')).find(b => b.textContent?.includes('FLS'));
     expect(flsBtn).not.toBeUndefined();
     flsBtn!.click();
     await new Promise((r) => setTimeout(r, 0));
 
-    // FLS overlay check visible checkbox
     const flsOverlay = document.querySelector('input[type="checkbox"]');
     expect(flsOverlay).not.toBeNull();
-    // Select all for Read
     const checkBoxes = document.querySelectorAll('input[type="checkbox"]');
     const readAllCheck = checkBoxes[0] as HTMLInputElement;
     readAllCheck.click();
     readAllCheck.dispatchEvent(new Event('change'));
     await new Promise((r) => setTimeout(r, 0));
 
-    // Click Save Permissions
     const saveFLSBtn = Array.from(document.querySelectorAll('button')).find(b => b.textContent === 'Save Permissions');
     expect(saveFLSBtn).not.toBeUndefined();
     saveFLSBtn!.click();
     await new Promise((r) => setTimeout(r, 0));
 
-    // Trigger deploy
     const deployBtn = Array.from(document.querySelectorAll('button')).find(b => b.textContent === 'Deploy Fields');
     expect(deployBtn).not.toBeUndefined();
     expect(deployBtn!.disabled).toBe(false);
@@ -119,7 +110,6 @@ describe('field-creator — UI flow & Tooling API deployment', () => {
     await new Promise((r) => setTimeout(r, 0));
     await new Promise((r) => setTimeout(r, 0));
 
-    // Verify CustomField was POSTed to Tooling API
     expect(api.apiRequest).toHaveBeenCalledWith('POST', expect.stringContaining('/tooling/sobjects/CustomField'), expect.objectContaining({
       FullName: 'Contact.TestStatus__c',
       Metadata: expect.objectContaining({
@@ -129,7 +119,6 @@ describe('field-creator — UI flow & Tooling API deployment', () => {
       }),
     }));
 
-    // Verify FieldPermissions was POSTed to standard REST API
     expect(api.apiRequest).toHaveBeenCalledWith('POST', expect.stringContaining('/sobjects/FieldPermissions/'), expect.objectContaining({
       ParentId: '0PS800000000001AAA',
       SobjectType: 'Contact',
@@ -166,7 +155,6 @@ describe('field-creator — UI flow & Tooling API deployment', () => {
     sobjSelect.dispatchEvent(new Event('change'));
     await new Promise((r) => setTimeout(r, 0));
 
-    // Type a label, then manually overwrite the developer name with a trailing __c
     const labelInput = document.querySelector('input[placeholder="Field Label..."]') as HTMLInputElement;
     labelInput.value = 'External Code';
     labelInput.dispatchEvent(new Event('input'));
@@ -177,13 +165,11 @@ describe('field-creator — UI flow & Tooling API deployment', () => {
     nameInput.dispatchEvent(new Event('input'));
     await new Promise((r) => setTimeout(r, 0));
 
-    // Open the Options modal and toggle Required, Unique, External ID
     const optBtn = Array.from(document.querySelectorAll('button')).find(b => b.textContent?.includes('Options'));
     optBtn!.click();
     await new Promise((r) => setTimeout(r, 0));
 
     const optModalCheckboxes = Array.from(document.querySelectorAll('input[type="checkbox"]')) as HTMLInputElement[];
-    // Required, Unique, External ID checkboxes (Text exposes all three)
     expect(optModalCheckboxes.length).toBeGreaterThanOrEqual(3);
     optModalCheckboxes.forEach((cb) => {
       cb.checked = true;
@@ -194,13 +180,11 @@ describe('field-creator — UI flow & Tooling API deployment', () => {
     saveOptBtn!.click();
     await new Promise((r) => setTimeout(r, 0));
 
-    // Deploy
     const deployBtn = Array.from(document.querySelectorAll('button')).find(b => b.textContent === 'Deploy Fields');
     deployBtn!.click();
     await new Promise((r) => setTimeout(r, 0));
     await new Promise((r) => setTimeout(r, 0));
 
-    // The manually-typed __c must be normalized (no Name__c__c) and Text options applied
     expect(api.apiRequest).toHaveBeenCalledWith('POST', expect.stringContaining('/tooling/sobjects/CustomField'), expect.objectContaining({
       FullName: 'Contact.ExternalCode__c',
       Metadata: expect.objectContaining({
@@ -214,13 +198,6 @@ describe('field-creator — UI flow & Tooling API deployment', () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Helpers shared by the logic-focused additions below. These drive the same
-// DOM the production UI builds (the internal helpers — deploySingleField,
-// openOptionsModal, openFLSModal — are not exported, so they're exercised
-// through the rendered controls exactly as a user would).
-// ---------------------------------------------------------------------------
-
 const mockSobjects = {
   sobjects: [
     { name: 'Contact', label: 'Contact', queryable: true, createable: true, updateable: true, keyPrefix: '003' },
@@ -230,7 +207,6 @@ const mockSobjects = {
 const mockPermissionSets = {
   records: [
     { Id: '0PS800000000001AAA', Name: 'Admin', Profile: { Name: 'System Administrator' } },
-    // No Profile => treated as a standalone Permission Set
     { Id: '0PS800000000002AAA', Name: 'CustomPermSet' },
   ],
 };
@@ -274,7 +250,7 @@ async function selectContactAndLabel(label = 'My Field'): Promise<void> {
 
 function setRowType(type: string): void {
   const selects = document.querySelectorAll('select');
-  const typeSel = selects[1] as HTMLSelectElement; // [0] is the SObject selector
+  const typeSel = selects[1] as HTMLSelectElement;
   typeSel.value = type;
   typeSel.dispatchEvent(new Event('change'));
 }
@@ -331,25 +307,21 @@ describe('field-creator — row management & gating', () => {
     await flush();
 
     const deployBtn = btnExact('Deploy Fields')!;
-    expect(deployBtn.disabled).toBe(true); // no SObject yet
+    expect(deployBtn.disabled).toBe(true);
 
-    // Add Field before selecting an object -> validateReady early-return path
     btnIncludes('Add Field')!.click();
     await flush();
     expect(document.querySelectorAll('tbody tr')).toHaveLength(2);
     expect(deployBtn.disabled).toBe(true);
 
-    // Clear All collapses back to a single empty row
     btnIncludes('Clear All')!.click();
     await flush();
     expect(document.querySelectorAll('tbody tr')).toHaveLength(1);
 
-    // Deleting the only row re-seeds an empty row (never zero rows)
     (document.querySelector('td button[title="Delete field definition"]') as HTMLButtonElement).click();
     await flush();
     expect(document.querySelectorAll('tbody tr')).toHaveLength(1);
 
-    // Now make it deployable and clone the row
     await selectContactAndLabel('Score');
     expect(deployBtn.disabled).toBe(false);
     (document.querySelector('td button[title="Clone field definition"]') as HTMLButtonElement).click();
@@ -366,7 +338,6 @@ describe('field-creator — option modal + deploy request shape per type', () =>
     await selectContactAndLabel('Amount');
     setRowType('Number');
     await openOptions();
-    // Description is a free-text option input (exercises the text handler)
     const descRow = Array.from(document.querySelectorAll('label')).find((l) => l.textContent === 'Description');
     const descInput = descRow!.parentElement!.querySelector('input') as HTMLInputElement;
     descInput.value = 'how much';
@@ -448,12 +419,11 @@ describe('field-creator — option modal + deploy request shape per type', () =>
     const area = document.querySelector('textarea') as HTMLTextAreaElement;
     area.value = 'Red\nGreen\n\nBlue';
     area.dispatchEvent(new Event('input'));
-    // checkboxes in the picklist option modal: [Sort Alphabetically, First Value as Default]
     const cbs = Array.from(document.querySelectorAll('input[type="checkbox"]')) as HTMLInputElement[];
     cbs[0]!.checked = true;
-    cbs[0]!.dispatchEvent(new Event('change')); // sortalpha
+    cbs[0]!.dispatchEvent(new Event('change'));
     cbs[1]!.checked = true;
-    cbs[1]!.dispatchEvent(new Event('change')); // firstvaluedefault
+    cbs[1]!.dispatchEvent(new Event('change'));
     btnExact('Save')!.click();
     await flush();
     await deploy();
@@ -462,7 +432,6 @@ describe('field-creator — option modal + deploy request shape per type', () =>
     );
     const vs = call[2].Metadata.valueSet.valueSetDefinition;
     expect(vs.sorted).toBe(true);
-    // empty line filtered out -> three values
     expect(vs.value).toEqual([
       { fullName: 'Red', default: true },
       { fullName: 'Green', default: false },
@@ -527,21 +496,17 @@ describe('field-creator — FLS permissions', () => {
     await flush();
     await selectContactAndLabel('Rating');
 
-    // "Permissions for All" opens the FLS modal with targetField === null
     btnIncludes('Permissions for All')!.click();
     await flush();
 
-    // Initial checkboxes: [readAll, editAll, row1.read, row1.edit, row2.read, row2.edit]
     const cbs = Array.from(document.querySelectorAll('input[type="checkbox"]')) as HTMLInputElement[];
     expect(cbs.length).toBeGreaterThanOrEqual(6);
 
-    // Toggle one row's Read, then its Read-Write (exercises the per-row handlers)
     cbs[2]!.checked = true;
     cbs[2]!.dispatchEvent(new Event('change'));
     cbs[3]!.checked = true;
     cbs[3]!.dispatchEvent(new Event('change'));
 
-    // Select-all Read, then select-all Read-Write (re-renders the body each time)
     const readAll = cbs[0]!;
     const editAll = cbs[1]!;
     readAll.checked = true;
@@ -552,7 +517,6 @@ describe('field-creator — FLS permissions', () => {
     btnExact('Save Permissions')!.click();
     await flush();
 
-    // Re-open single-field FLS to hit the profile pre-load branch
     btnIncludes('FLS')!.click();
     await flush();
     btnExact('Cancel')!.click();
@@ -560,7 +524,6 @@ describe('field-creator — FLS permissions', () => {
 
     await deploy();
 
-    // CustomField + FieldPermissions both posted; edit access => PermissionsEdit true
     expect(api.apiRequest).toHaveBeenCalledWith(
       'POST',
       expect.stringContaining('/sobjects/FieldPermissions/'),
@@ -619,8 +582,6 @@ describe('field-creator — error & resilience branches', () => {
     expect(document.body.textContent).toContain('Error');
   });
 
-  // The SObject-list catch used to log the error and show a fixed string, so
-  // the org's reason never reached the user at all.
   it('surfaces the org reason when the SObject list cannot be loaded', async () => {
     const { feature } = mountFC({
       apiGet: vi.fn(async () => {

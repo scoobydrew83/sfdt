@@ -14,7 +14,6 @@ import {
   shouldFailRadar,
 } from '../../src/lib/retirement-radar.js';
 
-// A fixed clock: 18 December 2026, mid-morning UTC.
 const NOW = new Date('2026-12-18T09:30:00Z');
 
 function tmpProject(files) {
@@ -98,7 +97,7 @@ describe('scanRepository', () => {
       '.github/workflows/deploy.yml': 'jobs:\n  x:\n    run: curl -d "grant_type=password&password=SECRET" https://example.invalid/services/oauth2/token\n',
       '.gitlab-ci.yml': 'script:\n  - sfdx force:user:permset:assign -n Admin\n',
       'sfdx-project.json': JSON.stringify({ sourceApiVersion: '39.0' }),
-      'src/notes.yml': 'grant_type=password\n', // not CI config: not scanned
+      'src/notes.yml': 'grant_type=password\n',
     });
     dirs.push(dir);
     const scan = await scanRepository(dir, loadRetirementRegistry());
@@ -123,7 +122,7 @@ describe('scanRepository hardening', () => {
         'run: curl -d \'{ "grant_type" : "password" }\' https://example.invalid',
         'body: "{\\"grant_type\\":\\"password\\"}"',
         "data: {'grant_type': 'password'}",
-        'run: echo grant_type_password_hint', // not a token request
+        'run: echo grant_type_password_hint',
       ].join('\n'),
     });
     dirs.push(dir);
@@ -202,7 +201,6 @@ describe('runRetirementRadar', () => {
     const perm = report.entries.find((e) => e.id === 'soap-login-use-any-api-auth');
     expect(perm).toMatchObject({ daysLeft: -17, state: 'in-effect' });
     expect(perm.exposure.orgs[0]).toMatchObject({ org: 'prod', exposure: 'exposed', count: 1 });
-    // A degraded check is unknown, never clear.
     expect(perm.exposure.orgs[1]).toMatchObject({ org: 'uat', exposure: 'unknown' });
 
     const soap = report.entries.find((e) => e.id === 'soap-login-retirement');
@@ -232,7 +230,6 @@ describe('runRetirementRadar', () => {
         check('soap-logins', {
           status: 'warn',
           findings: org === 'modern'
-            // API 65.0+ only: nothing retires, but the user still lacks the permission.
             ? [
                 { userId: 'u1', apiVersion: 65, inRetirementBand: false, useAnyApiAuth: false },
                 { userId: 'u1', apiVersion: 66, inRetirementBand: false, useAnyApiAuth: false },

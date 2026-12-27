@@ -43,7 +43,6 @@ export function registerReviewCommand(program) {
 
         print.header(`Code Review (vs ${options.base})`);
 
-        // Get the diff
         const diffResult = await execa('git', ['diff', `${options.base}...HEAD`], {
           cwd: projectRoot,
           reject: false,
@@ -59,9 +58,9 @@ export function registerReviewCommand(program) {
 
         print.info(`Reviewing ${diff.split('\n').length} lines of diff...`);
 
-        // Build structured context in parallel
         const [nameStatusResult, projectCtx, testRuns, preflight] = await Promise.all([
-          execa('git', ['diff', '--name-status', `${options.base}...HEAD`], {
+          // GUARD(test: test/commands/review.test.js::reads the changed file names with -z): without -z git quotes unusual paths
+          execa('git', ['diff', '--name-status', '-z', `${options.base}...HEAD`], {
             cwd: projectRoot,
             reject: false,
           }),

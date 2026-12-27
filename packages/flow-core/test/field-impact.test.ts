@@ -8,24 +8,13 @@ import {
   flowCandidateQuery,
   apexSearchSosl,
   otherReferencesQuery,
+  FLOW_ANALYSE_CAP,
   FLOW_CANDIDATE_CAP,
   REFERENCE_CAP,
   APEX_HIT_CAP,
+  WORKFLOW_METADATA_CAP,
   type FieldImpactQueries,
 } from '../src/field-impact.js';
-
-// The Chrome extension's suite (extension/test/field-impact.test.ts) drives this
-// same module through its re-export shim and covers the rendering. What is
-// asserted HERE is the contract that makes the module shareable at all:
-//
-//   1. a headless caller (no `origin`) gets null links, not root-relative ones;
-//   2. a REFUSED query becomes a note that says so — never silence that reads
-//      as "your org has none of these";
-//   3. the scan never throws outward, so one dead source cannot lose the
-//      answers the other two produced.
-//
-// Those three are exactly what a second, CLI-only implementation would have got
-// subtly wrong.
 
 /** A `FieldImpactQueries` driven by a table of SOQL-substring → response. */
 function fakeQueries(
@@ -61,8 +50,6 @@ describe('pure query builders', () => {
   });
 
   it('escapes a quote rather than letting it close the literal', () => {
-    // The builders are the only place user input reaches SOQL text, so this is
-    // the injection boundary for every surface at once.
     expect(customFieldIdQuery("Acc'ount", 'X__c')).toContain("\\'");
   });
 
@@ -71,8 +58,6 @@ describe('pure query builders', () => {
   });
 
   it('refuses to build a SOSL term from a non-API-name', () => {
-    // Returning null makes the caller disclose a skipped scan; interpolating
-    // would put SOSL syntax inside the braces.
     expect(apexSearchSosl('Region__c')).toContain(`FIND {Region__c}`);
     expect(apexSearchSosl('Region c}')).toBeNull();
     expect(apexSearchSosl('')).toBeNull();
@@ -86,8 +71,6 @@ describe('pure query builders', () => {
 
 describe('deep links for headless callers', () => {
   it('returns null rather than a root-relative path when origin is empty', () => {
-    // The CLI has no host unless it pays for one. `/builder_…` printed in a
-    // terminal is a broken link wearing the shape of a real one.
     expect(flowBuilderUrl('', '301000000000001')).toBeNull();
     expect(setupRecordUrl('', 'ApexClasses', '01p000000000001')).toBeNull();
   });
@@ -110,7 +93,6 @@ describe('analyzeFieldImpact — refusals are reported, not swallowed', () => {
     const refusal = vm.notes.find((n) => n.includes('was refused'));
     expect(refusal).toBeDefined();
     expect(refusal).toContain('INSUFFICIENT_ACCESS');
-    // The distinction the whole vocabulary rests on.
     expect(refusal).toContain('this is a failed query, not a finding about your org');
   });
 
@@ -129,8 +111,6 @@ describe('analyzeFieldImpact — refusals are reported, not swallowed', () => {
   });
 
   it('does not throw when every single source fails — it returns the gaps', async () => {
-    // One dead source must never cost the answers the others produced, so the
-    // scan converts failures to notes rather than rejecting.
     const q = fakeQueries(
       [
         [/FROM CustomField/, new Error('a')],
@@ -160,7 +140,6 @@ describe('analyzeFieldImpact — standard fields take the broad-scan path', () =
     const q = fakeQueries([[/FROM FlowDefinition/, []]]);
     const vm = await analyzeFieldImpact(q, { object: 'Opportunity', field: 'StageName' });
 
-    // Zero flows scanned is zero coverage, not a clean result.
     expect(vm.notes.some((n) => n.includes('NO flow was examined'))).toBe(true);
   });
 });
@@ -210,8 +189,6 @@ describe('analyzeFieldImpact — a confirmed write', () => {
   });
 
   it('always discloses the Flow parser\'s own unmodelled constructs once it parsed anything', async () => {
-    // A flow writing the field only through a Transform or an invocable action
-    // produces no row and no other note — so this caveat is the only trace.
     const q = fakeQueries([
       [/FROM CustomField/, [{ Id: '00N1' }]],
       [/FROM MetadataComponentDependency/, [{ MetadataComponentId: '301x' }]],
@@ -244,17 +221,12 @@ describe('buildFieldImpactVM ordering', () => {
 
 describe('other references — "where does this field appear?"', () => {
   it('excludes flows, which are analysed properly elsewhere', () => {
-    // A flow that merely READS the field must not surface as though it writes
-    // it, so the reference query leaves flows to the write analysis.
     const q = otherReferencesQuery('00N1');
     expect(q).toContain("MetadataComponentType != 'Flow'");
     expect(q).toContain(`LIMIT ${REFERENCE_CAP}`);
   });
 
   it('reports validation rules, layouts and reports in ONE query, grouped by type', async () => {
-    // Four bespoke per-type scans would each need a list-then-read-Metadata
-    // pass and still miss whatever type nobody added. One dependency query gets
-    // every type Salesforce records.
     const q = fakeQueries([
       [/FROM CustomField/, [{ Id: '00N1' }]],
       [/MetadataComponentType != 'Flow'/, [
@@ -273,8 +245,6 @@ describe('other references — "where does this field appear?"', () => {
   });
 
   it('keeps references OUT of the writer rows', async () => {
-    // The whole point of the split: a validation rule is not a writer, and
-    // counting it as one would answer the wrong question.
     const q = fakeQueries([
       [/FROM CustomField/, [{ Id: '00N1' }]],
       [/MetadataComponentType != 'Flow'/, [
@@ -290,7 +260,6 @@ describe('other references — "where does this field appear?"', () => {
   });
 
   it('does not query references for a standard field, and does not repeat the reason', async () => {
-    // No CustomField id exists; the flow scan already explains that in words.
     const q = fakeQueries([[/FROM FlowDefinition/, []]]);
     const vm = await analyzeFieldImpact(q, { object: 'Opportunity', field: 'StageName' });
 
@@ -332,5 +301,102 @@ describe('other references — "where does this field appear?"', () => {
     await analyzeFieldImpact(q, { object: 'Account', field: 'Region__c' });
 
     expect(q.seen.filter((x) => /FROM CustomField/.test(x))).toHaveLength(1);
+  });
+});
+
+describe('analyzeFieldImpact: what may be listed, and what must be said', () => {
+  const FLOW = '301000000000001';
+  const untyped = {
+    assignments: [{
+      name: 'Set', label: 'Set', assignmentItems: [{ assignToReference: 'someRecord.Region__c', operator: 'Assign', value: { stringValue: 'x' } }],
+    }],
+  };
+  const custom = [/FROM CustomField/, [{ Id: '00N1' }]] as [RegExp, unknown[]];
+  const edge = [/FROM MetadataComponentDependency/, [{ MetadataComponentId: FLOW }]] as [RegExp, unknown[]];
+  const recent = [/FROM FlowDefinition/, [{ ActiveVersionId: FLOW }]] as [RegExp, unknown[]];
+  const flow = (record: unknown[]) => [/FROM Flow\b/, record] as [RegExp, unknown[]];
+  const scan = (...handlers: Array<[RegExp, unknown[] | Error]>) =>
+    analyzeFieldImpact(fakeQueries(handlers), { object: 'Account', field: 'Region__c' });
+  const flows = (vm: Awaited<ReturnType<typeof scan>>) => vm.rows.filter((r) => r.sourceType === 'Flow');
+  const says = (vm: { notes: string[] }, text: string) => vm.notes.some((n) => n.includes(text));
+
+  it('an unreadable flow is a lead only when a dependency edge links it to the field', async () => {
+    const linked = await scan(custom, edge, flow([]));
+    expect(flows(linked)).toMatchObject([{ status: 'inferred' }]);
+    expect(says(linked, 'listed as an inferred lead')).toBe(true);
+
+    const unlinked = await scan(recent, flow([]));
+    expect(flows(unlinked)).toEqual([]);
+    expect(says(unlinked, 'are NOT listed')).toBe(true);
+  });
+
+  it('a write to an unknown object counts only when a dependency edge links the flow', async () => {
+    const record = [{ Id: FLOW, MasterLabel: 'F', Metadata: untyped }];
+    const linked = await scan(custom, edge, flow(record));
+    expect(flows(linked)).toHaveLength(1);
+    expect(says(linked, 'not directly comparable')).toBe(true);
+
+    const unlinked = await scan(recent, flow(record));
+    expect(flows(unlinked)).toEqual([]);
+    expect(says(unlinked, 'binds the write')).toBe(true);
+  });
+
+  it('a linked flow that writes nothing to the field is not listed', async () => {
+    const vm = await scan(custom, edge, flow([{ Id: FLOW, MasterLabel: 'F', Metadata: { start: { object: 'Account' } } }]));
+    expect(flows(vm)).toEqual([]);
+  });
+
+  it('a workflow update whose object is unknown is counted in a note, not listed', async () => {
+    const vm = await scan(
+      [/FROM WorkflowFieldUpdate WHERE/, [{ Metadata: { field: 'Region__c' } }]],
+      [/FROM WorkflowFieldUpdate/, [{ Id: '04Y1', Name: 'Update' }]],
+    );
+    expect(vm.rows).toEqual([]);
+    expect(says(vm, 'carried no FullName')).toBe(true);
+  });
+
+  it('says that no CustomField record was found, not that no dependency edge exists', async () => {
+    const vm = await scan(recent, flow([]));
+    expect(says(vm, 'No CustomField record was found')).toBe(true);
+    expect(says(vm, 'No dependency edge was found')).toBe(false);
+  });
+
+  it('without a field id the reference scan adds no second failure note', async () => {
+    const vm = await scan([/FROM CustomField/, new Error('refused')]);
+    expect(says(vm, 'was refused')).toBe(true);
+    expect(says(vm, 'Other references could not be listed')).toBe(false);
+  });
+
+  it('linked flows beyond the analysis cap are still listed, as inferred', async () => {
+    const edges = Array.from({ length: FLOW_ANALYSE_CAP + 2 }, (_, i) => ({ MetadataComponentId: `301${i}` }));
+    const vm = await scan(custom, [/FROM MetadataComponentDependency/, edges], flow([]));
+    expect(flows(vm)).toHaveLength(FLOW_ANALYSE_CAP + 2);
+    expect(flows(vm).every((r) => r.status === 'inferred')).toBe(true);
+  });
+
+  it('an unreadable workflow update on another object is not mentioned', async () => {
+    const vm = await scan(
+      [/FROM WorkflowFieldUpdate WHERE/, [{ FullName: 'Contact.Update' }]],
+      [/FROM WorkflowFieldUpdate/, [{ Id: '04Y1', Name: 'Update' }]],
+    );
+    expect(says(vm, 'returned no readable Metadata')).toBe(false);
+  });
+
+  it('says how many workflow updates were not read', async () => {
+    const listed = Array.from({ length: WORKFLOW_METADATA_CAP + 3 }, (_, i) => ({ Id: `04Y${i}`, Name: `U${i}` }));
+    const vm = await scan([/FROM WorkflowFieldUpdate WHERE/, []], [/FROM WorkflowFieldUpdate/, listed]);
+    expect(says(vm, '3 were not read at all')).toBe(true);
+  });
+
+  it('a capped Apex list is the same whatever order the search returns, and its count is not called a total', async () => {
+    const hits = Array.from({ length: APEX_HIT_CAP + 2 }, (_, i) => ({
+      Id: `01p${i}`, Name: `Class${String(i).padStart(3, '0')}`, attributes: { type: 'ApexClass' },
+    }));
+    const names = async (result: typeof hits) => {
+      const vm = await analyzeFieldImpact(fakeQueries([], result), { object: 'Account', field: 'Region__c' });
+      expect(says(vm, 'not the true number of matches')).toBe(true);
+      return vm.rows.map((r) => r.name);
+    };
+    expect(await names([...hits].reverse())).toEqual(await names(hits));
   });
 });

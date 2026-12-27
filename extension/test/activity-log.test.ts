@@ -63,8 +63,6 @@ describe('lib/activity-log', () => {
     });
 
     it('cannot be padded past the cap with whitespace', () => {
-      // Newlines collapse BEFORE the slice, so padding can't smuggle extra
-      // characters of a WHERE clause into storage.
       const padded = `${'a'.repeat(200)}\n\n\n${'b'.repeat(200)}`;
       expect(truncateResource(padded).length).toBe(RESOURCE_MAX);
     });
@@ -86,7 +84,6 @@ describe('lib/activity-log', () => {
       const merged = mergeEntry(list, entry({ ts: 9_999 }));
       expect(merged.length).toBe(MAX_ENTRIES);
       expect(merged[0]?.ts).toBe(9_999);
-      // The oldest (ts: MAX_ENTRIES - 1, last in the array) fell off the end.
       expect(merged.at(-1)?.ts).toBe(MAX_ENTRIES - 2);
     });
 

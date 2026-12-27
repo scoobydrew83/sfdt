@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import {
   loadRegistry,
   sliceRegistry,
@@ -21,7 +21,7 @@ describe('sliceRegistry', () => {
   });
 
   it('silently skips versions the registry lacks', () => {
-    const slice = sliceRegistry(registry, 40, 46); // 41-44 not curated
+    const slice = sliceRegistry(registry, 40, 46);
     expect(Object.keys(slice)).toEqual(['45', '46']);
   });
 });
@@ -34,7 +34,7 @@ describe('selectComponents', () => {
     { type: 'LWC', name: 'L', apiVersion: 48 },
     { type: 'Aura', name: 'Au', apiVersion: 45 },
     { type: 'ApexClass', name: 'Fresh', apiVersion: 67 },
-    { type: 'Flow', name: 'NoVer', apiVersion: null }, // unspecified — never advised
+    { type: 'Flow', name: 'NoVer', apiVersion: null },
   ];
 
   it('keeps only versioned components below the target', () => {
@@ -72,8 +72,20 @@ describe('buildAdvisorContext', () => {
     const ctx = buildAdvisorContext({ components: many, registry, targetVersion: 67, sourceApiVersion: null });
     expect(ctx.componentsJson).toContain('25 additional component(s) omitted');
     expect(ctx.sourceApiVersion).toBe('not set');
-    // the JSON part still parses (the note is an appended comment line)
     const jsonPart = ctx.componentsJson.slice(0, ctx.componentsJson.lastIndexOf('\n//'));
     expect(JSON.parse(jsonPart)).toHaveLength(ADVISOR_COMPONENT_CAP);
+  });
+});
+
+describe('version registry guards', () => {
+  it('finds its registry when the CWD is outside the package', async () => {
+    const cwd = vi.spyOn(process, 'cwd').mockReturnValue('/somewhere/else');
+    vi.resetModules();
+    try {
+      const { loadRegistry } = await import('../../src/lib/api-version-advisor.js');
+      await expect(loadRegistry()).resolves.toBeTruthy();
+    } finally {
+      cwd.mockRestore();
+    }
   });
 });

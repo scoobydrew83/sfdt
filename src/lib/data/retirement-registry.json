@@ -1,6 +1,54 @@
 {
   "$comment": "Dated registry of Salesforce retirements, restrictions and removals that `sfdt audit retirements` reports on. Every date comes from a Salesforce source quoted in the entry; an entry Salesforce has dated only by release (\"Summer '27\") has date null and the release in `window`, and never an invented day. `org` names the audit check and selector that measure exposure in an org (null: not measured in an org); `repo` lists the patterns matched in a repository's CI config and the sfdx-project.json sourceApiVersion range (null: not measured in a repository). Review every entry each Salesforce release and update `updated`.",
   "updated": "2026-12-18",
+  "callerRules": {
+    "$comment": "Which API callers an announced retirement affects: read by `sfdt audit callermap` and `sfdt audit archive`. Each row was checked against the Salesforce page in `source` on the date in `checked`. `entry` names the registry entry that holds the date; a row without one says its date in `when`. `versions` is the affected API version range; `soapLogin` limits the row to the SOAP login() call; `oauthFlow` names the flow as the oauth-flows check does.",
+    "checked": "2026-12-23",
+    "rules": [
+      {
+        "id": "api-7-30-retired",
+        "title": "SOAP, REST and Bulk API 30.0 and below are retired: calls fail",
+        "appliesTo": "SOAP, REST and Bulk API calls on API 30.0 and below",
+        "versions": { "min": 1, "max": 30 },
+        "when": "retired: 7.0-20.0 in Summer '22, 21.0-30.0 in Summer '25 (Salesforce's table starts at 7.0; anything below counts as retired too)",
+        "source": "https://help.salesforce.com/s/articleView?id=000389618&type=1"
+      },
+      {
+        "id": "api-31-40-deprecation",
+        "entry": "api-31-40-deprecation",
+        "title": "SOAP, REST and Bulk API 31.0-40.0 are deprecated, then retired",
+        "appliesTo": "SOAP, REST and Bulk API calls on API 31.0-40.0",
+        "versions": { "min": 31, "max": 40 },
+        "when": "deprecated in Summer '27, calls fail from Summer '28",
+        "source": "https://help.salesforce.com/s/articleView?id=005321531&type=1"
+      },
+      {
+        "id": "soap-login-retirement",
+        "entry": "soap-login-retirement",
+        "title": "SOAP login() on API 31.0-64.0 retires",
+        "appliesTo": "the SOAP login() call on API 31.0-64.0 (API 65.0 and later do not have it)",
+        "versions": { "min": 31, "max": 64 },
+        "soapLogin": true,
+        "source": "https://help.salesforce.com/s/articleView?id=005132110&type=1"
+      },
+      {
+        "id": "oauth-username-password-flow",
+        "entry": "oauth-username-password-flow",
+        "title": "OAuth username-password flow stops working",
+        "appliesTo": "sign-ins with the OAuth username-password flow, at any API version",
+        "oauthFlow": "username-password",
+        "source": "https://trailhead.salesforce.com/content/learn/modules/salesforce-architect-certification-maintenance-winter-27/discover-whats-new-with-platform-identity-and-access-management-for-winter-27"
+      },
+      {
+        "id": "oauth-user-agent-flow",
+        "entry": "oauth-user-agent-flow",
+        "title": "OAuth user-agent and hybrid user-agent flows retire",
+        "appliesTo": "sign-ins with the OAuth user-agent flows, at any API version",
+        "oauthFlow": "user-agent",
+        "source": "https://trailhead.salesforce.com/content/learn/modules/salesforce-architect-certification-maintenance-winter-27/discover-whats-new-with-platform-identity-and-access-management-for-winter-27"
+      }
+    ]
+  },
   "entries": [
     {
       "id": "oauth-username-password-flow",

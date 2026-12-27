@@ -1,14 +1,3 @@
-// Shared host boot for the standalone Workspace tab (entrypoints/app) and the
-// docked side panel (entrypoints/sidepanel). Both run on their own
-// chrome-extension:// page with no Salesforce host of their own; each gives
-// every feature a *synthetic* window whose location reports the chosen org's
-// Salesforce URL — that single trick satisfies both the API's host derivation
-// and each feature's detectContext() gate, so the existing tools run unchanged.
-//
-// This module is chrome-free (the reload/org-switch behaviour is injected by the
-// entrypoint) so it is unit-testable in happy-dom. The two entrypoints differ
-// only in how they derive the org and where they navigate on switch.
-
 import { createFeatureRegistry, type Feature } from '../lib/feature-registry.js';
 import { lightningHostname, orgDisplayName } from '../lib/hostname.js';
 import {
@@ -58,10 +47,6 @@ import {
   persistLastOrg,
 } from '../features/org-switcher.js';
 
-// The SF-host suffix list + `isAllowedSfHost` moved to the chrome-free, feature-free
-// `lib/sf-panel.js` so the background worker can import the panel predicates
-// without pulling every feature module into the worker bundle. Re-exported here
-// so existing importers (the panel entrypoint, tests) keep working unchanged.
 import { SF_HOST_SUFFIXES, isAllowedSfHost } from '../lib/sf-panel.js';
 export { SF_HOST_SUFFIXES, isAllowedSfHost };
 
@@ -78,14 +63,6 @@ export function orgOriginFor(orgHost: string): string {
   return `https://${lightningHostname(orgHost)}`;
 }
 
-// Layout styles shared by both host surfaces. The tab layout flexes, so the same
-// sheet renders acceptably in a narrow docked panel.
-//
-// SCOPE: this sheet owns *layout only* — the host chrome, sidebar geometry, tab
-// strip, and the Overview grid. Anything reusable (card, button, pill, meter,
-// table, nav item) comes from lib/ui-styles.ts, which both entrypoints inject
-// alongside this. Adding a card/button rule here instead is what created four
-// divergent stylesheets in the first place.
 export const HOST_STYLES = `
   *, *::before, *::after { box-sizing: border-box; }
   body { margin: 0; font: var(--sfdt-type-body-md); color: var(--sfdt-color-text); background: var(--sfdt-color-bg); overflow-x: hidden; }
@@ -233,7 +210,6 @@ function el<K extends keyof HTMLElementTagNameMap>(
 ): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
-  // Strings go through createTextNode, never innerHTML (extension rule #1).
   for (const child of children) {
     node.appendChild(typeof child === 'string' ? document.createTextNode(child) : child);
   }
@@ -267,9 +243,6 @@ function clockTime(ts: number): string {
   return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 }
 
-// Synthetic window: location is overridden to the org's Salesforce URL; every
-// other member (open, prompt, confirm, navigator, scroll*, timers…) delegates
-// to the real window, bound correctly so methods keep working.
 export function makeSyntheticWin(href: string): Window {
   const u = new URL(href);
   const fakeLocation = {
@@ -284,17 +257,7 @@ export function makeSyntheticWin(href: string): Window {
   return new Proxy(window, {
     get(target, prop) {
       if (prop === 'location') return fakeLocation;
-      // Read with the REAL window as receiver, never the proxy.
-      //
-      // `scrollY`, `innerWidth`, `visualViewport` and friends are WebIDL
-      // *accessors* on Window.prototype. Forwarding the proxy as receiver runs
-      // those getters with `this` = proxy, which fails Chrome's brand check with
-      // "TypeError: Illegal invocation" — so any feature reading one through the
-      // synthetic window threw, and the click that triggered it died silently.
-      //
-      // happy-dom exposes the same properties as plain data values, so this was
-      // invisible to every unit test; test/workspace-host.test.ts now simulates
-      // the accessor to keep it that way.
+      // GUARD(test: extension/test/workspace-host.test.ts::reads brand-checked accessors): Chrome refuses window properties read through a proxy
       const value = Reflect.get(target, prop, target);
       return typeof value === 'function' ? (value as () => unknown).bind(target) : value;
     },
@@ -312,8 +275,6 @@ export function renderOrgPicker(root: HTMLElement, opts: OrgPickerOptions): void
   while (root.firstChild) root.removeChild(root.firstChild);
   const wrap = el('div');
   wrap.style.cssText = 'max-width: 480px; margin: 80px auto; background: var(--sfdt-color-surface); border: 1px solid var(--sfdt-color-border); border-radius: 6px; padding: 24px;';
-  // Same treatment as the app bar: a real glyph beside the words, not a
-  // pictograph inside them.
   const h = el('h2');
   h.classList.add('sfdt-row', 'sfdt-snug');
   h.appendChild(icon('bolt', 20));
@@ -346,9 +307,6 @@ export function renderOrgPicker(root: HTMLElement, opts: OrgPickerOptions): void
       return;
     }
     for (const org of orgs) {
-      // '.sfdt-nav-item' is exactly this shape — a full-width, left-aligned,
-      // hoverable row button — and it is already what the Schema Browser's
-      // object list uses.
       const btn = el('button', { class: 'sfdt-nav-item' });
       const name = el('div');
       name.textContent = org.displayName;
@@ -393,7 +351,7 @@ export interface ReleaseBadgeInfo {
  * Split from the DOM so the formatting is testable without a network call.
  */
 export function formatReleaseBadge(info: ReleaseBadgeInfo): string {
-  // parseFloat('65.0') is 65; Salesforce always writes one decimal place.
+  // GUARD(test: extension/test/workspace-host.test.ts::always writes one decimal place): version 65.0 would show as 65
   const parts = [info.release, `v${info.apiVersion.toFixed(1)}`];
   const qualifier = releaseQualifier(info);
   if (qualifier) parts.push(qualifier);
@@ -409,8 +367,6 @@ async function populateReleaseBadge(
     const info = releaseFromVersionList(versions);
     if (!info) return;
     badge.textContent = formatReleaseBadge(info);
-    // The org's kind is not read here, so an org ahead of the calendar is
-    // "ahead of the calendar", never "preview" (U119).
     badge.title = info.preview
       ? `Salesforce API v${info.apiVersion.toFixed(1)} — preview instance (ahead of GA)`
       : info.aheadOfCalendar
@@ -419,7 +375,6 @@ async function populateReleaseBadge(
     badge.classList.toggle('preview', info.preview);
     badge.style.display = 'inline-flex';
   } catch {
-    // Informational only — leave the badge hidden.
   }
 }
 
@@ -488,10 +443,7 @@ async function populateRecent(
     let shown = 0;
     for (const id of recents) {
       if (shown >= RECENT_LIMIT) break;
-      // Skip anything already visible in the Tools group. Recent is for
-      // surfacing what you'd otherwise have to hunt for; listing SOQL Query
-      // Runner twice, six rows apart, is pure noise — and in the panel's rail it
-      // renders as the same icon twice with no way to tell them apart.
+      // GUARD(test: extension/test/workspace-host.test.ts::omits recents that are already visible under Tools): the same tool would be listed twice
       if (alreadyShown.includes(id)) continue;
       const btn = build(id);
       if (!btn) continue;
@@ -503,7 +455,6 @@ async function populateRecent(
       listEl.hidden = false;
     }
   } catch {
-    // A missing MRU is not worth a broken sidebar.
   }
 }
 
@@ -545,14 +496,8 @@ async function populateHealthTiles(tiles: HTMLElement, api: SalesforceApiClient)
     }
     const atRisk = rows.filter((r) => bandFor(r.pct) !== 'green').length;
 
-    // rows is sorted by pct desc (shapeLimits), so the head of the list is
-    // exactly "what is closest to hurting" — which is what a summary should show.
     for (const row of rows.slice(0, 3)) {
       const tile = el('div', { class: 'sfdt-tile' });
-      // Full name on hover; the visible label is clamped by CSS. Salesforce
-      // limit names run long — DailyDurableGenericStreamingApiEvents humanises
-      // to six words, which took four lines of a panel tile and pushed the
-      // number itself off-screen.
       const label = el('span', { class: 'sfdt-caps clamp', title: humaniseName(row.name) });
       label.textContent = humaniseName(row.name);
       tile.appendChild(label);
@@ -624,9 +569,6 @@ function renderOverview(host: HTMLElement, opts: OverviewOptions): void {
 
   const greeting = el('div', { class: 'greeting' });
   const heading = el('div');
-  // Lead with the org's short name rather than a generic sentence plus a raw
-  // 50-character host underneath — the name is the useful part, and the pair
-  // took five lines in the panel to say less than one.
   const h = el('h2', { title: opts.orgHost });
   h.textContent = orgDisplayName(opts.orgHost);
   heading.appendChild(h);
@@ -636,7 +578,6 @@ function renderOverview(host: HTMLElement, opts: OverviewOptions): void {
 
   const bento = el('div', { class: 'sfdt-bento bento' });
 
-  // --- Org health ---
   const health = card('gauge', 'Org health');
   const tiles = el('div', { class: 'tiles' });
   tiles.appendChild(el('div', { class: 'empty' }, 'Reading org limits…'));
@@ -644,9 +585,7 @@ function renderOverview(host: HTMLElement, opts: OverviewOptions): void {
   bento.appendChild(health);
   void populateHealthTiles(tiles, opts.api);
 
-  // --- Quick actions ---
-  // Drawn from the primary set intersected with what's actually enabled, so a
-  // switched-off tool can't appear here either.
+  // GUARD(test: extension/test/workspace-host.test.ts::omits a disabled tool from Quick actions): a tool that is switched off would appear
   const quickIds = WORKSPACE_PRIMARY.filter((id) => opts.enabledTools.includes(id)).slice(0, 4);
   if (quickIds.length > 0) {
     const quick = card('bolt', 'Quick actions');
@@ -666,9 +605,7 @@ function renderOverview(host: HTMLElement, opts: OverviewOptions): void {
   }
   host.appendChild(bento);
 
-  // --- Recent activity ---
-  // Only rendered when the entrypoint wired a loader: in a test (or any caller
-  // that didn't) the panel is absent rather than permanently "Loading…".
+  // GUARD(test: extension/test/workspace-host.test.ts::is absent entirely when no loader is wired): the panel would say Loading forever
   if (!opts.loadActivity) return;
 
   const actions = el('div', { class: 'sfdt-card-actions' });
@@ -709,46 +646,27 @@ export function bootHost(root: HTMLElement, orgHost: string, opts: HostOptions):
   const orgOrigin = orgOriginFor(orgHost);
   const syntheticWin = makeSyntheticWin(`${orgOrigin}/lightning/setup/SetupOneHome/home`);
 
-  // Bind the singleton first, so even features that call getSalesforceApi()
-  // directly (bypassing options.api) get an org-bound client.
+  // GUARD(test: extension/test/ui-guards.test.ts::binds the shared API client to the chosen org): features can call the shared client directly
   configureSalesforceApi({ targetOrigin: orgOrigin });
   const api = new SalesforceApiClient({ win: syntheticWin, targetOrigin: orgOrigin });
-  // Session start: read this org's highest API version once (best-effort,
-  // non-blocking) so every tool uses it instead of the baseline. Calls made
-  // before it answers use the baseline, which every org serves.
   void resolveSessionApiVersion(api);
   void persistLastOrg(orgHost);
 
   const registry = createFeatureRegistry();
   const common = { doc: document, win: syntheticWin, api };
 
-  // Created eagerly so the Flow Scanner can cross-link its dependency rows into
-  // the full org-wide Dependency Explorer (openFor pre-fills + runs the search).
   const depExplorer = createDependencyExplorerFeature(common);
 
-  // Created eagerly so the SOQL Runner's record-Id row menu can hand an Id to
-  // it ("View all fields"). Inspect Record is also a Workspace tool in its own
-  // right, so this is the same instance the sidebar opens.
-  // Built, but deliberately NOT in `factories` below: the Workspace sidebar no
-  // longer lists Inspect Record, because nobody opens an empty inspector and
-  // goes looking for a record. The instance still exists because the SOQL
-  // runner's result-row Id menu opens it directly — that is the path that
-  // matters here, and it does not go through the registry.
   const inspectRecord = createInspectRecordFeature(common);
 
-  // Created eagerly so the Schema Browser can drop a field into the SOQL Runner
-  // draft and export a chosen field subset for a prompt (P2-1 PR-3).
   const soqlRunner = createSoqlRunnerFeature({
     ...common,
     inspectRecord: (recordId) => inspectRecord.openFor(recordId),
   });
   const exportForPrompt = createExportForPromptFeature({ doc: document, win: syntheticWin });
 
-  // Created eagerly so the Schema Browser's per-field "What writes this?" action
-  // can drive it (P4-4). Field Impact is also a Workspace tool in its own right.
   const fieldImpact = createFieldImpactFeature(common);
 
-  // Saved SOQL hands a chosen query to the runner, then asks us to open it.
   const factories: Record<string, () => Feature> = {
     'soql-runner': () => soqlRunner,
     'saved-soql': () =>
@@ -795,9 +713,7 @@ export function bootHost(root: HTMLElement, orgHost: string, opts: HostOptions):
     'metadata-scan': () => createScanFeature(common),
     'org-compare': () => createCompareFeature(common),
   };
-  // The kill-switch gate. Everything downstream — registration, the sidebar,
-  // Recent, quick actions — reads `enabledTools`, so a tool the user switched
-  // off in Settings is not merely hidden, it is never constructed.
+  // GUARD(test: extension/test/workspace-host.test.ts::omits a disabled tool from the sidebar): a tool that is switched off would still be built
   const isEnabled = opts.isEnabled ?? (() => true);
   const enabledTools = WORKSPACE_TOOLS.filter((id) => isEnabled(id));
 
@@ -812,30 +728,14 @@ export function bootHost(root: HTMLElement, orgHost: string, opts: HostOptions):
     onSwitch: opts.onSwitchOrg,
   });
 
-  // --- Layout ---
   while (root.firstChild) root.removeChild(root.firstChild);
-  // Drives every structural difference between the tab and the docked panel.
   root.setAttribute('data-sfdt-surface', opts.variant ?? 'tab');
 
-  // --- Header ---
-  // Lives inside the main column, not as a full-width bar above everything:
-  // product identity belongs to the sidebar, and this row is about the ORG
-  // you're looking at.
   const topbar = el('div', { id: 'sfdt-topbar' });
-  // Short name, full host on hover. The raw host is ~50 characters and the
-  // suffix every org shares carries no information — rendering it in full took
-  // four lines of the panel header before anything else could be shown.
   const orgLabel = el('span', { class: 'org', title: orgHost });
   orgLabel.textContent = orgDisplayName(orgHost);
-  // Release badge: shows the org's Salesforce release (e.g. "Summer '26") and
-  // flags preview instances, matching the CLI's `monitor org-info` wording.
-  // Populated best-effort after boot; stays hidden if release can't be read.
   const releaseBadge = el('span', { class: 'release-badge' });
 
-  // Tool filter. Deliberately NOT the command palette: that needs the describe
-  // cache and the enabled-for-context gate wired into this surface, which is its
-  // own change. Filtering a 25-tool sidebar is the problem the sidebar actually
-  // has, so the placeholder promises exactly that and nothing more.
   const searchWrap = el('div', { class: 'search' });
   const searchInput = el('input', {
     type: 'search',
@@ -850,18 +750,12 @@ export function bootHost(root: HTMLElement, orgHost: string, opts: HostOptions):
 
   const refreshBtn = el('button', {
     type: 'button',
-    // '.sfdt-btn.sfdt-ghost.sfdt-icon' is the shared icon-button; the bar used
-    // to get its look from a bare `#sfdt-topbar button` rule, which is why it
-    // drifted from every other icon button in the product.
     class: 'sfdt-btn sfdt-ghost sfdt-icon',
     'aria-label': 'Refresh Overview',
     title: 'Refresh Overview',
   });
   refreshBtn.appendChild(icon('refresh', 20));
 
-  // Two clusters: what org you're on, then what you can do about it. Grouping
-  // them is what lets the right side stay together when the bar gets tight,
-  // instead of each control wrapping independently.
   const lead = el('div', { class: 'lead' });
   lead.appendChild(orgLabel);
   lead.appendChild(releaseBadge);
@@ -884,41 +778,29 @@ export function bootHost(root: HTMLElement, orgHost: string, opts: HostOptions):
   main.appendChild(tabbar);
   main.appendChild(panes);
 
-  // Brand block — the identity the header used to carry.
   const brand = el('div', { class: 'brandblock' });
   const brandName = el('div', { class: 'name' });
   brandName.appendChild(icon('bolt', 22));
-  // The glyph above IS the mark — callers pass plain text. This used to strip a
-  // leading ⚡ that every caller sent and this line immediately threw away.
   brandName.appendChild(el('span', { class: 'title' }, opts.title));
   brand.appendChild(brandName);
   brand.appendChild(el('div', { class: 'sub' }, 'Salesforce developer tools'));
   sidebar.appendChild(brand);
 
-  // Scrollable nav region, so the brand block stays pinned while tools scroll.
   const nav = el('div', { class: 'nav' });
   sidebar.appendChild(nav);
 
-  // The Overview home. This IS the `welcome` element workspace-tabs shows when
-  // no tool tab is active and hides when one is — so the dashboard costs no
-  // extra routing: open a tool and it's replaced, close the last tab and it's
-  // back.
   const welcome = el('div', { class: 'welcome' });
   panes.appendChild(welcome);
 
-  // Tabbed tool host: tools open as persistent tabs in the main area (state kept
-  // across switches, no click-dismiss). Features render into panes via presentView.
   const workspace = createWorkspaceTabs({
     tabbar,
     panes,
     welcome,
-    dispatch: (id) => void registry.dispatch(id, 'activate'),
+    dispatch: (id) => registry.dispatch(id, 'activate'),
     labelFor: (id) => FEATURE_ICONS[id]?.label ?? id,
   });
 
-  // Single entry point for opening a tool, so the MRU learns from every route
-  // into a tool (sidebar, Recent, quick action) rather than only the command
-  // palette — which is why Recent was empty before this.
+  // GUARD(test: extension/test/workspace-host.test.ts::reports every tool open so the MRU learns from the Workspace): Recent would miss tools opened here
   function openTool(id: string): void {
     workspace.openTool(id);
     opts.onToolOpened?.(id);
@@ -929,9 +811,7 @@ export function bootHost(root: HTMLElement, orgHost: string, opts: HostOptions):
     if (!registry.has(id)) return null;
     const meta = FEATURE_ICONS[id];
     if (!meta) return null;
-    // `title` + `aria-label` are what keep the panel's icon-only rail usable:
-    // the visible label is hidden there, so the name has to survive somewhere
-    // for both pointer hover and assistive tech.
+    // GUARD(test: extension/test/workspace-host.test.ts::keeps every tool name reachable when the rail hides labels): the narrow panel hides the labels
     const tool = el('button', {
       class: 'sfdt-nav-item tool',
       type: 'button',
@@ -949,15 +829,10 @@ export function bootHost(root: HTMLElement, orgHost: string, opts: HostOptions):
     return el('div', { class: 'group sfdt-caps' }, label);
   }
 
-  // Iterate WORKSPACE_PRIMARY, not enabledTools: its order is a curation
-  // decision (query → run → inspect → ship), and filtering enabledTools would
-  // silently re-impose WORKSPACE_TOOLS' order instead.
+  // GUARD(test: extension/test/workspace-host.test.ts::restores the collapsed state exactly when the search is cleared): the order of the primary tools is chosen
   const primary = WORKSPACE_PRIMARY.filter((id) => enabledTools.includes(id));
   const secondary = enabledTools.filter((id) => !WORKSPACE_PRIMARY.includes(id));
 
-  // Recent group — rendered async because the MRU lives in chrome.storage, which
-  // this module can't touch. Inserted above Tools so "the thing I was just
-  // doing" is the first thing on screen.
   const recentGroup = group('Recent');
   const recentList = el('div');
   recentGroup.hidden = true;
@@ -972,9 +847,6 @@ export function bootHost(root: HTMLElement, orgHost: string, opts: HostOptions):
     if (btn) nav.appendChild(btn);
   }
 
-  // "All tools" disclosure. Twenty-five rows in a flat list isn't navigation, so
-  // the long tail is collapsed behind a real aria-expanded button rather than
-  // simply dropped.
   let moreGroup: HTMLElement | null = null;
   let allTools: HTMLElement | null = null;
   let allToolsToggle: HTMLElement | null = null;
@@ -1028,7 +900,7 @@ export function bootHost(root: HTMLElement, orgHost: string, opts: HostOptions):
 
     for (const g of [recentGroup, toolsGroup, moreGroup]) {
       if (!g) continue;
-      // Recent has its own hidden state; don't resurrect it when the filter clears.
+      // GUARD(test: extension/test/workspace-host.test.ts::does not resurrect an empty Recent group when the search clears): an empty Recent group would appear
       if (g === recentGroup) {
         g.hidden = filtering || recentList.hidden;
         continue;
@@ -1066,8 +938,6 @@ export function bootHost(root: HTMLElement, orgHost: string, opts: HostOptions):
     clearActivity: opts.clearActivity,
   };
   renderOverview(welcome, overviewOptions);
-  // Re-reads org limits and the activity log. Rebuilding the panel is cheaper
-  // than threading refresh handles out of every async fill.
   refreshBtn.addEventListener('click', () => renderOverview(welcome, overviewOptions));
 
   layout.appendChild(sidebar);

@@ -11,8 +11,6 @@ import {
   type SmartDeploySummary,
 } from '../src/lib/smart-deploy-output.js';
 
-// What `sfdt deploy --smart --dry-run --json` prints. The CLI's own test
-// (test/commands/deploy.test.js) checks that it emits exactly these files.
 const fixture = (name: string) =>
   readFileSync(new URL(`../../test/fixtures/sfdt-deploy-smart-json/${name}`, import.meta.url), 'utf8');
 const PASSED = fixture('validate-passed.json');
@@ -50,6 +48,7 @@ describe('readSmartDeployJson', () => {
       delCount: 1,
       overwriteProtected: 0,
       unmappedCount: 0,
+      notDeleted: [],
       testLevel: 'RunSpecifiedTests',
       tests: ['N1FixATest'],
       testReason: 'changed Apex',
@@ -164,6 +163,22 @@ describe('summaryLines', () => {
     ]);
   });
 
+  it('U011: names each removed component the CLI did not delete, with its reason, also when nothing else changed', () => {
+    const reason = 'still in the source at force-app/parked/classes/Parked.cls, which is not deployed (.forceignore or __tests__)';
+    const envelope = JSON.parse(PASSED);
+    envelope.result.notDeleted = [{ type: 'ApexClass', member: 'Parked', code: 'in-source-not-deployed', reason, path: 'force-app/parked/classes/Parked.cls' }];
+    const summary = summaryOf(JSON.stringify(envelope));
+
+    expect(summary.notDeleted).toEqual([`ApexClass:Parked: ${reason}`]);
+    expect(summaryLines(summary)).toContain(`Removed, not deleted: ApexClass:Parked: ${reason}`);
+    expect(summaryLines({ ...summary, noChanges: true })).toEqual([
+      'Org: dev  ⚠ PRODUCTION',
+      'Delta range: main...HEAD',
+      'No metadata changes detected — nothing to deploy.',
+      `Removed, not deleted: ApexClass:Parked: ${reason}`,
+    ]);
+  });
+
   it('short-circuits on an empty delta', () => {
     const summary = { ...summaryOf(PASSED), noChanges: true };
     expect(summaryLines(summary)).toEqual(['Org: dev  ⚠ PRODUCTION', 'Delta range: main...HEAD', 'No metadata changes detected — nothing to deploy.']);
@@ -217,10 +232,6 @@ describe('isValidationJobId', () => {
 });
 
 describe('buildQuickDeployCommand', () => {
-  // The command targets the sf CLI directly: the sfdt deployment-assistant
-  // path can't promote a smart-deploy validation job (its quick-deploy
-  // confirm read is not SFDT_NON_INTERACTIVE-gated and its non-interactive
-  // branch requires — and would archive/tag — a manifest/release manifest).
   it('builds the direct sf quick-deploy command', () => {
     expect(buildQuickDeployCommand({ jobId: '0Af5g00000KxYzD', org: 'dev' })).toBe(
       'sf project deploy quick --job-id 0Af5g00000KxYzD --target-org dev',

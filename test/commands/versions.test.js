@@ -134,12 +134,10 @@ describe('versions command', () => {
     await createProgram().parseAsync(['node', 'sfdt', 'versions', '--local-only', '--advise', '--target', '60']);
 
     const [prompt, opts] = runAiPrompt.mock.calls[0];
-    // grounding rules + both JSON payloads present
     expect(prompt).toContain('ONLY from the REGISTRY JSON');
     expect(prompt).toContain('unknown — not in registry');
     expect(prompt).toContain('"ApexClass"');
-    expect(prompt).toContain("Spring '24"); // v60 registry entry made it into the slice
-    // read-only tool sandbox for agentic providers
+    expect(prompt).toContain("Spring '24");
     expect(opts.allowedTools).toEqual(['Read', 'Grep', 'Glob']);
     expect(logSpy.mock.calls.join('\n')).toContain('THE ADVICE');
     expect(process.exitCode).toBeUndefined();

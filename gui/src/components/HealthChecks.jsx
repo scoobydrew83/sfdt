@@ -38,7 +38,7 @@ export default function HealthChecks({ title, subtitle, pageKey, fetcher, comman
           });
         }
       })
-      // Surface fetch failures instead of silently showing an empty state.
+      // GUARD(test: gui/src/components/HealthChecks.test.jsx::a failed request shows its error, not an empty page): a failed request would look like an empty result
       .catch((err) => setError(err?.message || 'Failed to load data'))
       .finally(() => setLoading(false));
   }, [fetcher, chat, title]);

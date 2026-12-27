@@ -26,9 +26,15 @@ import {
 
 beforeEach(() => vi.clearAllMocks());
 
-// ─── parseTestRunLines ────────────────────────────────────────────────────────
-
 describe('parseTestRunLines', () => {
+  it('skips JSON that a wrapper script prints before the test result', () => {
+    const result = parseTestRunLines([
+      '{"level":"info","msg":"starting"}',
+      JSON.stringify({ result: { tests: [{ ApexClass: { Name: 'ATest' }, MethodName: 'm', Outcome: 'Pass' }] } }),
+    ]);
+    expect(result.tests).toHaveLength(1);
+  });
+
   it('returns zero counts when no JSON line is present', () => {
     const result = parseTestRunLines(['[INFO] running tests', '[PASS] done']);
     expect(result).toEqual({
@@ -111,8 +117,6 @@ describe('parseTestRunLines', () => {
   });
 
   it('parses classCoverage from a lines dict (totalLines/lines shape)', () => {
-    // Covers the c.numLocations == null branch: coverage expressed as a
-    // per-line dict where 1 = covered, 0 = not covered.
     const payload = {
       result: {
         summary: { passing: 1, failing: 0, skipped: 0 },
@@ -174,8 +178,6 @@ describe('parseTestRunLines', () => {
     expect(tests[0].durationMs).toBe(50);
   });
 });
-
-// ─── parseQualityLines ────────────────────────────────────────────────────────
 
 describe('parseQualityLines', () => {
   it('returns SKIPPED (never PASS) with no violations when no JSON line found', () => {
@@ -255,14 +257,12 @@ describe('parseQualityLines', () => {
     const result = parseQualityLines([JSON.stringify(payload)]);
     expect(result.status).toBe('FAIL');
     expect(result.violations).toHaveLength(2);
-    // primary location (index 1) is used, not the first
     expect(result.violations[0]).toMatchObject({
       file: 'force-app/MyClass.cls', line: 42, rule: 'ApexCRUDViolation', engine: 'pmd', severity: 1,
     });
-    // missing primaryLocationIndex falls back to locations[0]
     expect(result.violations[1]).toMatchObject({ file: 'force-app/lwc/x/x.js', line: 8, engine: 'eslint' });
-    expect(result.summary.critical).toBe(1); // severity 1
-    expect(result.summary.low).toBe(1); // severity 4
+    expect(result.summary.critical).toBe(1);
+    expect(result.summary.low).toBe(1);
   });
 
   it('returns PASS for a v5 run with an empty violations array', () => {
@@ -314,8 +314,6 @@ describe('parseQualityLines', () => {
   });
 });
 
-// ─── readTestRuns ─────────────────────────────────────────────────────────────
-
 describe('readTestRuns', () => {
   it('returns empty array when results directory does not exist', async () => {
     fs.pathExists.mockResolvedValue(false);
@@ -343,8 +341,6 @@ describe('readTestRuns', () => {
   });
 
   it('skips files that fail to parse as JSON', async () => {
-    // tryReadJson swallows the read/parse error and returns null, so the
-    // file is skipped via the `if (!raw) continue` guard.
     fs.pathExists.mockResolvedValue(true);
     fs.readdir.mockResolvedValue(['corrupt.json']);
     fs.readJson.mockRejectedValue(new Error('Unexpected token'));
@@ -425,8 +421,6 @@ describe('readTestRuns', () => {
   });
 });
 
-// ─── readPreflight ────────────────────────────────────────────────────────────
-
 describe('readPreflight', () => {
   it('returns shaped preflight data from log-writer envelope', async () => {
     readLatestLog.mockResolvedValue({
@@ -454,8 +448,6 @@ describe('readPreflight', () => {
   });
 });
 
-// ─── readQuality ──────────────────────────────────────────────────────────────
-
 describe('readQuality', () => {
   it('returns shaped quality data from log-writer envelope', async () => {
     readLatestLog.mockResolvedValue({
@@ -479,8 +471,6 @@ describe('readQuality', () => {
     expect(await readQuality('/logs')).toBeNull();
   });
 });
-
-// ─── readDrift ────────────────────────────────────────────────────────────────
 
 describe('readDrift', () => {
   it('returns shaped drift data from log-writer envelope', async () => {

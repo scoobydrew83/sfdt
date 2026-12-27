@@ -44,7 +44,7 @@ describe('summarisers', () => {
   it('summariseCoverage handles a percent and a missing value', () => {
     expect(summariseCoverage([{ PercentCovered: 82 }])).toMatchObject({ status: 'amber' });
     expect(summariseCoverage([{ PercentCovered: 95 }]).status).toBe('green');
-    expect(summariseCoverage([]).status).toBe('amber'); // no data
+    expect(summariseCoverage([]).status).toBe('amber');
   });
 
   it('summariseInactiveUsers counts and bands', () => {
@@ -60,19 +60,19 @@ describe('summarisers', () => {
 
   it('summariseLicenses bands at 75/90 and skips unlimited/zero', () => {
     const out = summariseLicenses([
-      { Name: 'Salesforce', TotalLicenses: 100, UsedLicenses: 92 }, // red
-      { Name: 'Platform', TotalLicenses: 100, UsedLicenses: 50 }, // green
-      { Name: 'Unlimited', TotalLicenses: -1, UsedLicenses: 5 }, // skipped
+      { Name: 'Salesforce', TotalLicenses: 100, UsedLicenses: 92 },
+      { Name: 'Platform', TotalLicenses: 100, UsedLicenses: 50 },
+      { Name: 'Unlimited', TotalLicenses: -1, UsedLicenses: 5 },
     ]);
     expect(out.status).toBe('red');
-    expect(out.findings).toHaveLength(2); // unlimited skipped
+    expect(out.findings).toHaveLength(2);
   });
 
   it('summariseApiVersions flags classes ≥10 behind newest', () => {
     const out = summariseApiVersions([
       { ApiVersion: 62 },
       { ApiVersion: 62 },
-      { ApiVersion: 50 }, // 12 behind → stale
+      { ApiVersion: 50 },
     ]);
     expect(out.status).toBe('amber');
     expect(out.findings[0]).toContain('v50');
@@ -81,9 +81,9 @@ describe('summarisers', () => {
 
   it('summariseLimits bands and sorts worst-first', () => {
     const out = summariseLimits({
-      DailyApiRequests: { Max: 100, Remaining: 5 }, // 95% red
-      DataStorageMB: { Max: 100, Remaining: 80 }, // 20% green
-      Zero: { Max: 0, Remaining: 0 }, // skipped
+      DailyApiRequests: { Max: 100, Remaining: 5 },
+      DataStorageMB: { Max: 100, Remaining: 80 },
+      Zero: { Max: 0, Remaining: 0 },
     });
     expect(out.status).toBe('red');
     expect(out.findings[0]).toContain('DailyApiRequests');

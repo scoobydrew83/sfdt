@@ -16,8 +16,6 @@ import { SFDT_COMPONENT_CSS } from '../../lib/ui-styles.js';
 import { icon } from '../../lib/icons.js';
 import { watchTheme, OWN_PAGE_COLOR_SCHEME_CSS, type ThemeSetting } from '../../lib/theme.js';
 
-// Pull every feature factory in so each module's top-level
-// registerSettingsShape() call lands before loadSettings() runs.
 import { createSetupTabsFeature } from '../../features/setup-tabs.js';
 import { createCanvasSearchFeature } from '../../features/canvas-search.js';
 import { createFlowListSearchFeature } from '../../features/flow-list-search.js';
@@ -28,7 +26,7 @@ import { createAiAssistantFeature } from '../../features/ai-assistant.js';
 import { createScheduledFlowExplorerFeature } from '../../features/scheduled-flow-explorer.js';
 import { createApiNameGeneratorFeature } from '../../features/api-name-generator.js';
 import { createComparisonExporterFeature } from '../../features/comparison-exporter.js';
-import { createFlowTriggerExplorerEnhancerFeature } from '../../features/flow-trigger-explorer-enhancer.js';
+import { featureTogglesToSave } from '../../lib/feature-aliases.js';
 import { createTriggerConflictsFeature } from '../../features/trigger-conflicts.js';
 import { createSubflowGraphFeature } from '../../features/subflow-graph.js';
 import { createFlowDeployFeature } from '../../features/flow-deploy.js';
@@ -47,27 +45,7 @@ import { createSoqlNlGenerateFeature } from '../../features/soql-nl-generate.js'
 import { BRIDGE_REQUIRED } from '../../lib/feature-defaults.js';
 
 
-// Options-page LAYOUT only. Card, button and glyph primitives come from
-// lib/ui-styles.ts (SFDT_COMPONENT_CSS), injected alongside this — the `section`
-// and `button` rules that used to live here restated the shared components with
-// slightly different radii and padding, which is the drift this consolidation
-// exists to stop.
-//
-// Bare element selectors are fine on THIS surface (it owns its whole document,
-// unlike the content-script sheet), so form controls stay element-scoped.
-//
-// `.status` carries `white-space: pre-line` because two sites below render an
-// org failure into it — the bridge ping's `response.error` and the save
-// handler's caught value — and since `lib/sf-error-guidance.ts` that text is
-// `[orgText, ...notes].join('\n')`. Without the rule the guidance line runs into
-// the org's own text on one line: the #308 defect, on a surface the newlines
-// guard could not see, because its walk was flat and everything under
-// `entrypoints/*/` was unreachable even with the directory in SCANNED_DIRS.
-//
-// Keep prose out of the sheet itself. `STYLES` is assigned through
-// `styleTag.textContent`, so a CSS comment naming a thrown value makes the
-// stylesheet read as a rendered failure and the guard fires on the style tag —
-// which it did, at `main.ts:221`, on the first draft of this note.
+// GUARD(test: extension/test/error-render-newlines.test.ts::every element assigned an error message declares a white-space rule): the advice under an org error would run into it
 const STYLES = `
   *, *::before, *::after { box-sizing: border-box; }
   body {
@@ -203,7 +181,6 @@ function row(labelStrong: string, labelHelp: string, control: HTMLElement): HTML
   return label;
 }
 
-// createElement-only — no innerHTML, the CSP hook rejects it.
 function buildHintBanner(): HTMLDivElement {
   const hint = el('div', { class: 'hint' });
   const code1 = el('code');
@@ -225,8 +202,6 @@ async function render(): Promise<void> {
   if (!root) return;
 
   const styleTag = document.createElement('style');
-  // Order matters: tokens define the custom properties the component sheet
-  // consumes, and STYLES layers this page's own layout on top of both.
   styleTag.textContent = `${SFDT_TOKENS_CSS}\n${OWN_PAGE_COLOR_SCHEME_CSS}\n${SFDT_COMPONENT_CSS}\n${STYLES}`;
   document.head.appendChild(styleTag);
   const themeController = watchTheme(document);
@@ -242,7 +217,6 @@ async function render(): Promise<void> {
   registry.register(createScheduledFlowExplorerFeature());
   registry.register(createApiNameGeneratorFeature());
   registry.register(createComparisonExporterFeature());
-  registry.register(createFlowTriggerExplorerEnhancerFeature());
   registry.register(createTriggerConflictsFeature());
   registry.register(createSubflowGraphFeature());
   registry.register(createFlowDeployFeature());
@@ -255,15 +229,8 @@ async function render(): Promise<void> {
   registry.register(createSavedSoqlFeature());
   registry.register(createOrgSwitcherFeature());
   registry.register(createContextMenuInspectFeature());
-  // Capability-only, and ships OFF: deleting a record is irreversible.
   registry.register(createRecordDeleteFeature());
-  // C-P4-2. Metadata-only and OFF by default, so its row on this page carries
-  // the "Off by default" pill and is the only way the SOQL runner's Delete
-  // rows control ever appears.
   registry.register(createSoqlBulkDeleteFeature());
-  // C-P4-5. Also OFF by default — it sends org schema through the bridge to an
-  // AI provider — so its row carries the "Off by default" pill and ticking it
-  // is the only way the runner's "Generate query" control is ever built.
   registry.register(createSoqlNlGenerateFeature());
 
   const settings = await loadSettings();
@@ -271,9 +238,6 @@ async function render(): Promise<void> {
 
   const wrap = el('div', { class: 'wrap' });
 
-  // Bolt glyph beside the words, matching the Workspace app bar and the org
-  // picker — the mark is an SVG on every surface now, not a pictograph baked
-  // into a string on some of them.
   const title = el('h1');
   title.classList.add('sfdt-row');
   title.appendChild(icon('bolt', 26));
@@ -287,11 +251,6 @@ async function render(): Promise<void> {
     'Settings sync to chrome.storage.local. Changes apply immediately — no reload needed.';
   wrap.appendChild(subtitle);
 
-  // Two columns. The split is by WEIGHT, not by topic: the left column holds
-  // the things you scroll and read (bridge setup, 47 feature toggles, every
-  // per-feature schema), the right holds the short preference cards. A single
-  // 720px column put nineteen cards in one stack, so the small ones — theme,
-  // telemetry — sat below a very long list and were effectively unfindable.
   const bento = el('div', { class: 'sfdt-bento' });
   const mainCol = el('div', { class: 'sfdt-bento-col' });
   const sideCol = el('div', { class: 'sfdt-bento-col' });
@@ -315,16 +274,21 @@ async function render(): Promise<void> {
 
   const transportSelect = el('select');
   for (const [value, label] of [
-    ['auto', 'Auto (try localhost, fall back to native)'],
+    ['auto', 'Auto'],
     ['localhost', 'Localhost HTTP only (sfdt ui must be running)'],
-    ['native', 'Native messaging host only'],
   ] as const) {
     const opt = el('option', { value });
     opt.textContent = label;
     if (settings.bridge.preferredTransport === value) opt.selected = true;
     transportSelect.appendChild(opt);
   }
-  bridgeSection.appendChild(row('Preferred transport', 'How the extension reaches sfdt.', transportSelect));
+  bridgeSection.appendChild(
+    row(
+      'Preferred transport',
+      'How the extension reaches sfdt. Both use sfdt ui on localhost. Only in a custom build with the nativeMessaging permission does Auto also try the deprecated native messaging host, which will be removed in a future release.',
+      transportSelect,
+    ),
+  );
 
   const portInput = el('input', { type: 'number', min: '1024', max: '65535' });
   portInput.value = String(settings.bridge.localhostPort);
@@ -359,7 +323,6 @@ async function render(): Promise<void> {
   bridgeSection.appendChild(actions);
   mainCol.appendChild(bridgeSection);
 
-  // --- Custom shortcuts (command palette) ---
   const shortcutsSection = el('section', { class: 'sfdt-card sfdt-card-section' });
   shortcutsSection.appendChild(el('h2', {}, 'Custom shortcuts'));
   const shortcutsHelp = el('p', { class: 'section-help' });
@@ -403,9 +366,6 @@ async function render(): Promise<void> {
   shortcutsSection.appendChild(shortcutActions);
   sideCol.appendChild(shortcutsSection);
 
-  // Collect + validate the shortcut rows for the shared Save handler. Throws with
-  // a user-facing message on a duplicate name or a malformed URL (the caller's
-  // try/catch surfaces it in the status pill). Blank rows are dropped.
   const collectShortcuts = (): Array<{ name: string; url: string }> =>
     validateCustomShortcuts(shortcutRows.map((r) => ({ name: r.nameInput.value, url: r.urlInput.value })));
 
@@ -422,9 +382,6 @@ async function render(): Promise<void> {
   }
   const featureRows: FeatureRow[] = [];
 
-  // Forty-four rows is a list you hunt through, not one you scan. The filter
-  // matches the name AND the contexts, so "flow" finds the Flow tools and
-  // "record_page" finds everything that runs on one.
   const featureFilter = el('input', {
     type: 'search',
     class: 'sfdt-field sfdt-search',
@@ -443,9 +400,6 @@ async function render(): Promise<void> {
     const description = `${manifest.contexts.length} context(s): ${manifest.contexts.join(', ') || '—'}`;
     const rowEl = row(manifest.name, description, checkbox);
 
-    // Badges from data the manifests ALREADY carry — not an invented maturity
-    // scale. "Needs CLI" is the one that actually changes what a user should
-    // expect, because those features are inert without `sfdt ui` running.
     const badges = el('span', { class: 'sfdt-row sfdt-tight' });
     if (BRIDGE_REQUIRED.has(manifest.id)) {
       const b = el('span', { class: 'sfdt-pill sfdt-warning' });
@@ -475,7 +429,6 @@ async function render(): Promise<void> {
       f.el.style.display = match ? '' : 'none';
       if (match) shown += 1;
     }
-    // Say BOTH numbers while filtering: "12 features" alone reads as the total.
     featureCount.textContent =
       shown === featureEls.length
         ? `${featureEls.length} features`
@@ -540,19 +493,12 @@ async function render(): Promise<void> {
     if ((settings.theme ?? 'auto') === value) opt.selected = true;
     themeSelect.appendChild(opt);
   }
-  // Live preview: route through the controller (not applyTheme directly) so the
-  // OS-scheme listener tracks the previewed choice — an OS flip during an
-  // unsaved preview keeps the preview, rather than reverting it. Persisted only
-  // on Save (below).
+  // GUARD(test: extension/test/entrypoint-pages.test.ts::previews a theme without saving it, and keeps it when the system theme changes): a change of the system theme would undo the preview
   themeSelect.addEventListener('change', () => {
     themeController.setSetting(themeSelect.value as ThemeSetting);
   });
   appearanceSection.appendChild(row('Theme', 'Light, dark, or follow the OS.', themeSelect));
 
-  // Default tool surface (P2-3 PR-2): where tools open by default. Default
-  // 'modal' preserves the classic centered overlay, so nothing changes unless
-  // opted in. Honoured today by the toolbar popup (promotes "Open side panel");
-  // deep routing of an on-page tool into the open panel is a follow-up.
   const surfaceSelect = el('select', { id: 'sfdt-surface-select' });
   surfaceSelect.setAttribute('aria-label', 'Default tool surface');
   for (const [value, optLabel] of [
@@ -636,9 +582,6 @@ async function render(): Promise<void> {
   }
   sideCol.appendChild(telemetrySection);
 
-  // Best-effort push of the current telemetry snapshot to the bridge so
-  // `sfdt extension stats` has fresh data. Only fires when telemetry is
-  // opted in, never blocks the options page, never throws into the UI.
   if (telemetryCb.checked) {
     void (async () => {
       try {
@@ -656,23 +599,20 @@ async function render(): Promise<void> {
           return !!res.ok;
         });
       } catch {
-        // Snapshot push is best-effort. Failures are invisible to the user.
       }
     })();
   }
 
-  // Pinned, not a card at the end of the page. With nineteen sections above it
-  // you had to scroll past all of them to commit a toggle made at the top —
-  // the same "action scrolled out of reach" problem the SOQL runner and the
-  // data importer had.
   const saveBar = el('div', { class: 'sfdt-savebar' });
   const saveBtn = el('button', { class: 'sfdt-btn sfdt-primary' });
   saveBtn.textContent = 'Save changes';
   const saveStatus = el('span', { class: 'status' });
   saveBtn.addEventListener('click', async () => {
     try {
-      const features: Record<string, boolean> = { ...settings.features };
-      for (const r of featureRows) features[r.id] = r.checkbox.checked;
+      const features = featureTogglesToSave(
+        settings.features,
+        featureRows.map((r) => ({ id: r.id, enabled: r.checkbox.checked })),
+      );
 
       const featureSettings: Record<string, unknown> = { ...(settings.featureSettings ?? {}) };
       for (const group of featureFieldGroups) {
@@ -712,7 +652,6 @@ async function render(): Promise<void> {
   saveActions.appendChild(saveStatus);
   saveBar.appendChild(saveActions);
   root.appendChild(wrap);
-  // Outside .wrap so it spans the window rather than the 1100px content column.
   root.appendChild(saveBar);
 }
 

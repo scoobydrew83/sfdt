@@ -12,7 +12,6 @@ import { select } from 'd3-selection';
 import { zoom as d3Zoom, zoomIdentity as d3ZoomIdentity } from 'd3-zoom';
 import { drag as d3Drag } from 'd3-drag';
 
-// ─── Color map by metadata type (GUI-only; flow-core stays styling-free) ─────
 const TYPE_COLORS = {
   ApexClass:                'var(--brand-500)',
   ApexTrigger:              'var(--status-modified-solid)',
@@ -25,15 +24,13 @@ const TYPE_COLORS = {
   CustomField:              'var(--status-target-solid)',
 };
 
-// Selectable source types + labels come from flow-core so CLI/GUI never drift.
 const ALL_TYPES = GRAPH_SOURCE_TYPES.map((t) => t.type);
 const TYPE_LABELS = Object.fromEntries(GRAPH_SOURCE_TYPES.map((t) => [t.type, t.label]));
 const DEFAULT_ON_TYPES = GRAPH_SOURCE_TYPES.filter((t) => t.graphDefaultOn).map((t) => t.type);
 
-// Seed types must be name-resolvable (CustomObject has no resolver — reachable only via expansion).
+// GUARD(test: gui/src/pages/Dependency.test.jsx::offers only seed types): the server cannot resolve a CustomObject by name
 const SEED_TYPES = METADATA_TYPES;
 
-// Types C1 can source-parse; others return no gaps so we skip them.
 const GAPS_TYPES = new Set(['ApexClass', 'ApexTrigger', 'Flow', 'LightningComponentBundle', 'CustomField']);
 
 function typeColor(type) {
@@ -56,7 +53,6 @@ function pillClass(type) {
   }
 }
 
-// ─── Detail Rail ─────────────────────────────────────────────────────────────
 function DetailRail({ selected, nodes, onSelectNode, onClear }) {
   if (!selected) {
     return (
@@ -150,7 +146,6 @@ function DetailRail({ selected, nodes, onSelectNode, onClear }) {
   );
 }
 
-// ─── D3 Graph Canvas ─────────────────────────────────────────────────────────
 export default function Dependency() {
   const [orgs, setOrgs]               = useState([]);
   const [selectedOrg, setSelectedOrg] = useState('');
@@ -160,27 +155,27 @@ export default function Dependency() {
   const [busy, setBusy]               = useState(false);
   const [error, setError]             = useState(null);
   const [notFound, setNotFound]       = useState(null);
-  const [graphData, setGraphData]     = useState(null); // { nodes, edges }
+  const [graphData, setGraphData]     = useState(null);
   const [expandedIds, setExpandedIds] = useState(() => new Set());
-  const [nodeMeta, setNodeMeta]       = useState(() => new Map()); // id -> { references, referencedBy }
+  const [nodeMeta, setNodeMeta]       = useState(() => new Map());
   const [selectedId, setSelectedId]   = useState(null);
   const [enrichedNodes, setEnrichedNodes] = useState([]);
   const [showGaps, setShowGaps]       = useState(false);
   const [gaps, setGaps]               = useState(null);
   const [gapsBusy, setGapsBusy]       = useState(false);
   const [showInferred, setShowInferred] = useState(false);
-  const [inferredNodes, setInferredNodes] = useState(() => new Map()); // synthetic id -> {id,name,type,inferred:true}
-  const [inferredEdges, setInferredEdges] = useState([]);              // {source,target,provenance:'inferred'}
+  const [inferredNodes, setInferredNodes] = useState(() => new Map());
+  const [inferredEdges, setInferredEdges] = useState([]);
   const [inferredBusy, setInferredBusy]   = useState(false);
 
   const svgRef       = useRef(null);
   const simRef       = useRef(null);
-  const gRef         = useRef(null);   // <g> wrapper inside SVG
+  const gRef         = useRef(null);
   const nodesDataRef = useRef([]);
   const edgesDataRef = useRef([]);
   const selectedIdRef = useRef(null);
   const zoomRef       = useRef(null);
-  const positionsRef  = useRef(new Map()); // id -> {x,y,fx,fy}: preserved across rebuilds so expand doesn't reshuffle
+  const positionsRef  = useRef(new Map());
   const expandedIdsRef = useRef(expandedIds);
   const nodeMetaRef    = useRef(nodeMeta);
   const nodeClickRef   = useRef(() => {});
@@ -188,7 +183,6 @@ export default function Dependency() {
   expandedIdsRef.current = expandedIds;
   nodeMetaRef.current = nodeMeta;
 
-  // Load orgs on mount
   useEffect(() => {
     api.orgs()
       .then(({ orgs: list }) => {
@@ -198,7 +192,6 @@ export default function Dependency() {
       .catch(() => {});
   }, []);
 
-  // Toggle a type filter chip
   const toggleType = useCallback((t) => {
     setActiveTypes((prev) => {
       const next = new Set(prev);
@@ -208,7 +201,6 @@ export default function Dependency() {
     });
   }, []);
 
-  // Confirmed graph + (when toggled on) the inferred overlay, merged for rendering.
   const renderData = useMemo(() => {
     const base = graphData ?? { nodes: [], edges: [] };
     if (!showInferred) return base;
@@ -217,11 +209,9 @@ export default function Dependency() {
     return { nodes: [...base.nodes, ...extraNodes], edges: [...base.edges, ...inferredEdges] };
   }, [graphData, showInferred, inferredNodes, inferredEdges]);
 
-  // Enrich nodes with adjacency info for the detail rail
   useEffect(() => {
     if (!renderData.nodes.length) { setEnrichedNodes([]); return; }
     const { nodes, edges } = renderData;
-    // Build adjacency: deps = outgoing edges (this → target), refs = incoming edges (source → this)
     const deps = {};
     const refs = {};
     nodes.forEach((n) => { deps[n.id] = []; refs[n.id] = []; });
@@ -234,7 +224,6 @@ export default function Dependency() {
     setEnrichedNodes(nodes.map((n) => ({ ...n, deps: deps[n.id] ?? [], refs: refs[n.id] ?? [] })));
   }, [renderData]);
 
-  // Re-filter visible nodes/edges when activeTypes changes (without re-running simulation)
   useEffect(() => {
     if (!nodesDataRef.current.length) return;
     const svgEl = svgRef.current;
@@ -249,7 +238,6 @@ export default function Dependency() {
     });
   }, [activeTypes]);
 
-  // Merge an incoming { nodes, edges } into the accumulated graph (dedupe by id / source|target).
   const mergeGraph = useCallback((prev, incoming, centerNode) => {
     const base = prev ?? { nodes: [], edges: [] };
     const nodes = new Map(base.nodes.map((n) => [n.id, n]));
@@ -328,8 +316,6 @@ export default function Dependency() {
     });
   }, [loadGaps]);
 
-  // ponytail: rebuilds the whole overlay (one /gaps fetch per expanded source) on each change —
-  // fine for the small expanded set; add a per-node cache keyed by id if overlay usage on large graphs gets heavy.
   const buildInferredOverlay = useCallback(async () => {
     if (!selectedOrg || !graphData) return;
     setInferredBusy(true);
@@ -343,7 +329,7 @@ export default function Dependency() {
       for (const node of sources) {
         let data;
         try { data = await api.dependencyGaps(selectedOrg, node.name, node.type); }
-        catch { continue; } // skip this node's overlay on error; others still render
+        catch { continue; }
         for (const g of data.gaps ?? []) {
           if (g.status !== 'missing') continue;
           const key = `${g.ref.toType}:${g.ref.toName}`;
@@ -365,15 +351,11 @@ export default function Dependency() {
 
   const toggleInferred = useCallback(() => setShowInferred((on) => !on), []);
 
-  // Build/refresh the overlay whenever it's on and the expanded set changes; clears on org change.
   useEffect(() => {
     if (showInferred) buildInferredOverlay();
   }, [showInferred, expandedIds]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Switching orgs invalidates the whole graph: the confirmed nodes/edges, the
-  // expanded set, node metadata, and cached positions all belong to the previous
-  // org. Reset them (plus the inferred overlay) so a new org starts clean and the
-  // overlay never parses gaps against stale, other-org node names.
+  // GUARD(test: gui/src/pages/Dependency.test.jsx::clears the graph): the old nodes belong to another org
   useEffect(() => {
     setGraphData(null);
     setExpandedIds(new Set());
@@ -408,27 +390,22 @@ export default function Dependency() {
     }
   };
 
-  // ── Build / rebuild D3 simulation whenever graphData changes ───────────────
   useEffect(() => {
     const svgEl = svgRef.current;
     if (!svgEl) return;
 
-    // Stop any previous simulation
     if (simRef.current) {
       simRef.current.stop();
       simRef.current = null;
     }
 
-    // Clear SVG
     select(svgEl).selectAll('*').remove();
 
     if (!renderData.nodes.length) return;
 
     const { nodes: rawNodes, edges: rawEdges } = renderData;
 
-    // Deep-copy so D3 can mutate x/y without corrupting state. Seed each node's
-    // position from the last simulation so an expand keeps existing nodes in place
-    // (new nodes have no stored position and get laid out fresh).
+    // GUARD(test: gui/src/pages/Dependency.test.jsx::a node the user dragged stays where it is when the graph grows): D3 changes the nodes, and a pinned node must stay in place
     const nodes = rawNodes.map((n) => {
       const p = positionsRef.current.get(n.id);
       return p ? { ...n, x: p.x, y: p.y, fx: p.fx, fy: p.fy } : { ...n };
@@ -443,7 +420,6 @@ export default function Dependency() {
 
     const svg = select(svgEl);
 
-    // Arrow marker
     svg.append('defs').append('marker')
       .attr('id', 'dep-arrow')
       .attr('viewBox', '0 -4 8 8')
@@ -457,11 +433,9 @@ export default function Dependency() {
       .attr('fill', 'var(--fg-muted)')
       .attr('opacity', 0.35);
 
-    // Zoom group
     const g = svg.append('g').attr('class', 'zoom-group');
     gRef.current = g;
 
-    // Zoom behaviour
     const zoomBehavior = d3Zoom()
       .scaleExtent([0.1, 8])
       .on('zoom', (event) => {
@@ -470,7 +444,6 @@ export default function Dependency() {
     zoomRef.current = zoomBehavior;
     svg.call(zoomBehavior);
 
-    // Link layer
     const linkSel = g.append('g').attr('class', 'links')
       .selectAll('line')
       .data(edges)
@@ -481,7 +454,6 @@ export default function Dependency() {
       .attr('stroke-dasharray', (d) => (d.provenance === 'inferred' ? '4 3' : null))
       .attr('marker-end', 'url(#dep-arrow)');
 
-    // Drag behaviour
     const dragBehavior = d3Drag()
       .on('start', (event, d) => {
         if (!event.active) simRef.current?.alphaTarget(0.3).restart();
@@ -494,10 +466,8 @@ export default function Dependency() {
       })
       .on('end', (event) => {
         if (!event.active) simRef.current?.alphaTarget(0);
-        // Keep pinned — user double-clicks to unpin
       });
 
-    // Node group
     const nodeGroup = g.append('g').attr('class', 'nodes')
       .selectAll('g.node-g')
       .data(nodes)
@@ -521,7 +491,6 @@ export default function Dependency() {
       .attr('pointer-events', 'none')
       .attr('font-family', 'var(--font-mono)');
 
-    // Unexpanded nodes get a dashed outer ring signalling "click to expand".
     nodeGroup.filter((d) => !expandedIdsRef.current.has(d.id) && !d.inferred)
       .append('circle')
       .attr('r', 10)
@@ -531,7 +500,6 @@ export default function Dependency() {
       .attr('stroke-dasharray', '2 2')
       .attr('opacity', 0.6);
 
-    // Synthetic inferred nodes (targets the Tooling API never surfaced) get a distinct dashed ring.
     nodeGroup.filter((d) => d.inferred)
       .append('circle')
       .attr('r', 10)
@@ -541,7 +509,6 @@ export default function Dependency() {
       .attr('stroke-dasharray', '3 2')
       .attr('opacity', 0.7);
 
-    // Hub badge: a node whose expand hit the cap in either direction.
     nodeGroup.filter((d) => {
       const m = nodeMetaRef.current.get(d.id);
       return m && (m.references?.hasMore || m.referencedBy?.hasMore);
@@ -555,29 +522,23 @@ export default function Dependency() {
       .attr('fill', 'var(--status-conflict-fg)')
       .attr('font-family', 'var(--font-mono)');
 
-    // Click to select / expand
     nodeGroup.on('click', (event, d) => {
       event.stopPropagation();
       nodeClickRef.current(d.id);
     });
 
-    // Double-click to unpin
     nodeGroup.on('dblclick', (event, d) => {
       event.stopPropagation();
       d.fx = null;
       d.fy = null;
     });
 
-    // Click on SVG background to deselect
     svg.on('click', () => {
       selectedIdRef.current = null;
       setSelectedId(null);
       applyHighlight(nodeGroup, linkSel, nodes, edges, null);
     });
 
-    // Simulation. If most nodes already have positions (an expand, not a first
-    // seed), start with a low alpha so settled nodes barely move and only the new
-    // ones find a spot, instead of re-energising the whole layout.
     const hasPriorPositions = nodes.some((n) => n.x != null);
     const sim = forceSimulation(nodes)
       .force('link', forceLink(edges).id((d) => d.id).distance(60))
@@ -593,7 +554,6 @@ export default function Dependency() {
           .attr('y2', (d) => d.target.y);
 
         nodeGroup.attr('transform', (d) => `translate(${d.x},${d.y})`);
-        // Remember positions (incl. drag pins) for the next rebuild.
         for (const d of nodes) {
           positionsRef.current.set(d.id, { x: d.x, y: d.y, fx: d.fx ?? null, fy: d.fy ?? null });
         }
@@ -601,7 +561,6 @@ export default function Dependency() {
 
     simRef.current = sim;
 
-    // Re-apply highlight for the selected node after a rebuild (e.g. after an expand).
     if (selectedIdRef.current) {
       applyHighlight(nodeGroup, linkSel, nodes, edges, selectedIdRef.current);
     }
@@ -612,7 +571,6 @@ export default function Dependency() {
     };
   }, [renderData]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // ── Highlight helper ────────────────────────────────────────────────────────
   function applyHighlight(nodeGroup, linkSel, _nodes, edges, focusId) {
     if (!focusId) {
       nodeGroup.attr('opacity', 1);
@@ -643,14 +601,12 @@ export default function Dependency() {
     selectedIdRef.current = id;
     const node = nodesDataRef.current.find((n) => n.id === id);
     const svgEl = svgRef.current;
-    // Re-apply highlight for rail-driven selection
     if (svgEl) {
       const svg = select(svgEl);
       const nodeGroup = svg.selectAll('g.node-g');
       const linkSel   = svg.selectAll('g.links line');
       applyHighlight(nodeGroup, linkSel, nodesDataRef.current, edgesDataRef.current, id);
     }
-    // Pan/zoom to center the selected node
     if (node && node.x != null && zoomRef.current && svgEl) {
       const w = svgEl.clientWidth;
       const h = svgEl.clientHeight;
@@ -667,9 +623,7 @@ export default function Dependency() {
 
   return (
     <div className="graph-layout">
-      {/* ── Left: canvas + toolbar ─────────────────────────────────────── */}
       <div className="graph-canvas-wrap">
-        {/* Toolbar */}
         <div className="graph-toolbar">
           <select
             className="graph-select"
@@ -747,7 +701,6 @@ export default function Dependency() {
           )}
         </div>
 
-        {/* SVG area */}
         <div style={{ position: 'relative', flex: 1, minHeight: 0 }}>
           <div style={{ position: 'absolute', inset: 0, display: showGaps ? 'none' : undefined }}>
             {busy && (
@@ -805,7 +758,6 @@ export default function Dependency() {
         </div>
       </div>
 
-      {/* ── Right: detail rail ─────────────────────────────────────────── */}
       <DetailRail
         selected={selectedNode}
         nodes={enrichedNodes}

@@ -1,10 +1,9 @@
 import { useState, useEffect } from 'react';
 import { api } from '../../api.js';
+import NotDeletedList from '../../components/NotDeletedList.jsx';
 import {
   IconPackage, IconCheck, IconDownload, IconZap, IconSearch, IconX,
 } from '../../Icons.jsx';
-
-// ─── Manifest Step ───────────────────────────────────────────────────────────
 
 export default function ManifestStep({ onSelect, selected, onMarkDone, deployMode, setDeployMode, selectedSourceDir, setSelectedSourceDir }) {
   const [manifests, setManifests] = useState([]);
@@ -13,7 +12,7 @@ export default function ManifestStep({ onSelect, selected, onMarkDone, deployMod
   const [head, setHead]           = useState('HEAD');
   const [building, setBuilding]   = useState(false);
   const [buildResult, setBuildResult] = useState(null);
-  const [viewingXml, setViewingXml] = useState(null); // { name, xml, components: [] }
+  const [viewingXml, setViewingXml] = useState(null);
   const [packages, setPackages]   = useState([]);
   const [manifestFilter, setManifestFilter] = useState('');
 
@@ -33,7 +32,6 @@ export default function ManifestStep({ onSelect, selected, onMarkDone, deployMod
     try {
       const res = await api.buildManifestFromGit(base, head);
       setBuildResult(res);
-      // Refresh list
       const d = await api.listManifests();
       setManifests(d.manifests ?? []);
     } catch (err) {
@@ -100,7 +98,6 @@ export default function ManifestStep({ onSelect, selected, onMarkDone, deployMod
       {deployMode === 'manifest' && (
         <div style={{ display: 'grid', gridTemplateColumns: viewingXml ? '1fr 380px' : '1fr', gap: 24, alignItems: 'start' }}>
           <div>
-            {/* Manifest list */}
             <div className="card" style={{ marginBottom: 16 }}>
 
           <div className="card-head" style={{ padding: '10px 14px', fontSize: 12, fontWeight: 600, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
@@ -180,7 +177,6 @@ export default function ManifestStep({ onSelect, selected, onMarkDone, deployMod
           ))}
         </div>
 
-        {/* Generate from git */}
         <div className="card" style={{ marginBottom: 16 }}>
           <div className="card-head" style={{ padding: '10px 14px', fontSize: 12, fontWeight: 600 }}>
             Generate from Git Diff
@@ -211,6 +207,7 @@ export default function ManifestStep({ onSelect, selected, onMarkDone, deployMod
                 </button>
               </div>
             )}
+            <NotDeletedList notDeleted={buildResult?.notDeleted} />
           </div>
         </div>
 
@@ -225,7 +222,6 @@ export default function ManifestStep({ onSelect, selected, onMarkDone, deployMod
         </div>
       </div>
 
-          {/* XML viewer side panel */}
           {viewingXml && (
             <div className="card" style={{ position: 'sticky', top: 20, overflow: 'hidden' }}>
               <div className="card-head" style={{ padding: '10px 14px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>

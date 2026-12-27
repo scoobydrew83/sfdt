@@ -1,25 +1,25 @@
-# Exercises the root composite action (action.yml) on every change to it, so a
-# broken action never reaches a release tag. Runs org-less commands only —
-# auth-method none — which covers setup-node, both CLI installs, the version
-# resolution, and both execution paths (args-json spawn and the hardened
-# legacy command string), plus the security rejections.
 name: Action Self-Test
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - action.yml
       - .github/workflows/action-selftest.yml
   workflow_dispatch: {}
 permissions:
   contents: read
+# GUARD(test: test/ci-cost.test.js::skips drafts and cancels only outdated pull request runs): a run that publishes could be stopped halfway
+concurrency:
+  group: action-selftest-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   selftest:
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      # cli-version: latest (a published version) — 'auto' resolves to the
-      # in-repo package.json version, which on a release PR isn't on npm yet;
-      # auto-resolution is covered by test/action.test.js.
+      # GUARD(test: test/workflow-guards.test.js::the action tests itself with a version that is on npm): the version of a release pull request is not on npm yet
       - name: Run with args-json (preferred path)
         uses: ./
         with:
@@ -67,7 +67,7 @@ jobs:
         with:
           command: --version && sfdt --help
           allow-shell-command: 'true'
-          cli-version: latest   # 'auto' 404s on a release PR (unpublished version)
+          cli-version: latest
       - name: Assert every rejection actually failed
         if: >
           steps.bad-auth.outcome != 'failure' ||

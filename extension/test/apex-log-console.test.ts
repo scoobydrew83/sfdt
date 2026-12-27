@@ -39,7 +39,6 @@ describe('classifyLogLine', () => {
   });
 
   it('leaves the header and unrecognised lines alone', () => {
-    // The header has no pipes at all — it must not be read as an event type.
     expect(classifyLogLine('62.0 APEX_CODE,FINEST;DB,INFO')).toBe('');
     expect(classifyLogLine('')).toBe('');
     expect(classifyLogLine('19:55:30.0 (1)|SOME_FUTURE_EVENT|x')).toBe('');
@@ -54,8 +53,6 @@ describe('renderApexLogBody', () => {
   }
 
   it('is lossless — textContent still equals the log', () => {
-    // This is what makes select-all-copy produce the log rather than one
-    // unbroken line, and it is why the newlines are text nodes, not CSS.
     expect(render(LOG).textContent).toBe(LOG);
     expect(render('').textContent).toBe('');
     expect(render('a\n\nb\n').textContent).toBe('a\n\nb\n');
@@ -67,12 +64,10 @@ describe('renderApexLogBody', () => {
     expect(pre.querySelector('.sfdt-log-error')?.textContent).toContain('NullPointerException');
     expect(pre.querySelectorAll('.sfdt-log-noise')).toHaveLength(2);
     expect(pre.querySelectorAll('.sfdt-log-frame')).toHaveLength(3);
-    // The header line produced no element at all.
     expect(pre.firstChild?.nodeType).toBe(Node.TEXT_NODE);
   });
 
   it('falls back to plain text past the element-count cap', () => {
-    // Element count, not byte count, is what makes a pane janky.
     const huge = Array.from({ length: MAX_TINTED_LINES + 1 }, () => '1|USER_DEBUG|x').join('\n');
     const pre = render(huge);
     expect(pre.querySelectorAll('span')).toHaveLength(0);
@@ -80,8 +75,6 @@ describe('renderApexLogBody', () => {
   });
 
   it('renders org data as text, never as markup', () => {
-    // A log carries arbitrary org content — record names, exception messages,
-    // query text. This is exactly the input an innerHTML path gets wrong.
     const pre = render("19:55:30.0 (1)|USER_DEBUG|[1]|DEBUG|<img src=x onerror=1>");
     expect(pre.querySelector('img')).toBeNull();
     expect(pre.textContent).toContain('<img src=x onerror=1>');

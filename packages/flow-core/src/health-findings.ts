@@ -19,59 +19,41 @@ function str(v: unknown): string | undefined {
 }
 
 export function describeFinding(f: Record<string, unknown>): string {
-  // Setup-audit-trail velocity anomaly: { anomaly:'velocity', user, observed,
-  // windowHours, observedPerDay, baselinePerDay, ratio }. First, and keyed off
-  // an explicit discriminant rather than a shape, because it carries `user` —
-  // which the chain below reads as a person on a CHANGE row, not as the subject
-  // of a rate. Both numbers are in the line: a ratio with no baseline is a
-  // number the reader cannot argue with or act on.
+  // GUARD(test: packages/flow-core/test/health-findings.test.ts::renders a burst of setup changes with both rates): the row also has a user and a name, which later branches read
   if (f.anomaly === 'velocity') {
     return `${str(f.user)}: ${str(f.observed)} setup changes in ${str(f.windowHours)}h ` +
       `(${str(f.observedPerDay)}/day vs a ${str(f.baselinePerDay)}/day baseline — ${str(f.ratio)}×)`;
   }
-  // Granted-permission finding: { permission:'granted', parent, field?, grant }.
-  // Placed HIGH and keyed off an explicit discriminant for the same reason the
-  // velocity anomaly is: a per-user permission row carries `username`, which the
-  // `f.username` arm below would render as an inactive-user line — a finding
-  // about ACCESS reported as a finding about a dormant login. The grant is named
-  // rather than implied, and the wording says "grants", never "has", because a
-  // muting permission set can subtract it.
+  // GUARD(test: packages/flow-core/test/permissions.test.ts::renders a permission finding as a permission line, NOT as an inactive user): the row has a username, which would read as a dormant login
   if (f.permission === 'granted') {
     const who = str(f.username) ?? str(f.parent);
     const what = f.field ? `${str(f.object)}.${str(f.field)}` : str(f.object);
     return `${who} grants ${str(f.grant)} on ${what}`;
   }
-  // Deprecated API versions: { type, name, apiVersion }
   if (f.name != null && f.apiVersion != null) {
     return `${f.type ? `${str(f.type)} ` : ''}${str(f.name)} (API ${str(f.apiVersion)})`;
   }
-  // Inactive / MFA users: { username, name?, lastLogin? }
   if (f.username != null) {
     return `${str(f.name) ?? str(f.username)} <${str(f.username)}>${f.lastLogin ? ` — last login ${str(f.lastLogin)}` : ''}`;
   }
-  // Setup audit trail: { date, action, section, user, severity?, category? }.
-  // severity/category are additive (P4 audit-trail work) — a row from an older
-  // snapshot simply has neither and renders exactly as it always did.
+  // GUARD(test: packages/flow-core/test/health-findings.test.ts::renders a setup audit-trail entry): rows from older snapshots have no severity or category
   if (f.action != null) {
     const sev = f.severity ? `[${str(f.severity)}] ` : '';
     const what = f.category ? `${str(f.category)}: ` : '';
     return `${sev}${str(f.date)}: ${what}${str(f.action)} (${str(f.section)}) by ${str(f.user)}`;
   }
-  // Failed async Apex jobs: { date, job, type, errors, status? (ExtendedStatus) }
   if (f.job != null) {
     const detail = f.status ? ` — ${str(f.status)}` : '';
     return `${str(f.date)}: ${str(f.job)} (${str(f.type)}) — ${str(f.errors)} error(s)${detail}`;
   }
   // License usage emits `total`; governor limits emit `max` (with a `ratio`).
-  // Accept either denominator and append the percentage when a ratio is present.
+  // GUARD(test: packages/flow-core/test/health-findings.test.ts::renders license usage): license rows use total, limit rows use max
   const denom = f.max ?? f.total;
   if (f.name != null && denom != null) {
     const pct = f.ratio != null ? ` (${Math.round(Number(f.ratio) * 100)}%)` : '';
     return `${str(f.name)}: ${str(f.used)}/${str(denom)}${pct}`;
   }
-  // Security health-check score: { score, floor }
   if (f.score != null) return `score ${str(f.score)}% (floor ${str(f.floor)}%)`;
-  // Backup batch error: { batch, error }
   if (f.error != null) return String(f.error);
   if (f.name != null) return String(f.name);
   return JSON.stringify(f);

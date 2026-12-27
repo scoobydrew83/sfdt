@@ -1,39 +1,3 @@
-// "What writes this field?" — pure extraction of every FIELD WRITE a Flow
-// performs, read straight out of Tooling API `Flow.Metadata`.
-//
-// Reads are deliberately NOT writes: Get Records elements, entry criteria,
-// element `filters`, formula resources and decision conditions all reference
-// fields without changing them, and none of them produce a row here.
-//
-// THREE CONSTRUCTS ARE MODELLED — they are the common ones, not the only ones:
-//
-//   1. Create Records  (`recordCreates[].inputAssignments[].field`)
-//   2. Update Records  (`recordUpdates[].inputAssignments[].field`)
-//   3. Assignment      (`assignments[].assignmentItems[].assignToReference`,
-//                       when the target is `<recordRef>.<Field>` — the
-//                       before-save `$Record.Field__c` pattern)
-//
-// NOT MODELLED (a flow writing a field only through one of these yields `[]`,
-// so a caller must disclose the bound rather than present an empty result as
-// proof of no writer):
-//
-//   - Transform elements
-//     (`transforms[].transformValues[].transformValueActions[].outputFieldApiName`,
-//      API 59+), whose output is committed by a downstream Create/Update Records
-//      element via `inputReference`.
-//   - Invocable actions: `actionCalls[].inputParameters[].name` — quick actions
-//     and invocable Apex both write fields the flow never names in an
-//     inputAssignment.
-//   - Subflow bodies: a `subflows[]` call is not followed, so writes performed
-//     by the called flow belong to that flow's own metadata, not this one's.
-//
-// This module is the single Flow-parsing engine for the field-impact feature:
-// the Chrome extension consumes it rather than re-implementing a second parser.
-//
-// Pure — no DOM, no org, no fs, no XML parser. Consumes the same
-// `RawFlowMetadata` shape `normalize()` does, so a caller that already fetched a
-// flow for the quality scan can feed it straight in.
-
 import type { RawFlowMetadata } from './normalize.js';
 
 /** Which Flow construct performed the write. */
@@ -83,11 +47,9 @@ export const FIELD_WRITE_KIND_LABELS: Record<FieldWriteKind, string> = {
   assignment: 'Assignment',
 };
 
-// `$Record` / `$Record__Prior` resolve to the record-triggered start object.
 const RECORD_GLOBALS = ['$Record', '$Record__Prior'];
 
-// Flow globals that are never a writable sObject record — an assignment whose
-// head is one of these is not a field write on a business object.
+// GUARD(test: packages/flow-core/test/field-writes.test.ts::ignores non-record globals): these globals are not records
 const NON_RECORD_GLOBALS = new Set(
   [
     '$Flow', '$User', '$UserRole', '$Profile', '$Organization', '$Setup',
@@ -95,8 +57,6 @@ const NON_RECORD_GLOBALS = new Set(
   ].map((g) => g.toLowerCase()),
 );
 
-// Element collections whose entries carry an `object` and can therefore name the
-// sObject behind an element-scoped reference (`storeOutputAutomatically`).
 const OBJECT_BEARING_COLLECTIONS = [
   'recordLookups',
   'recordCreates',
@@ -135,26 +95,20 @@ function buildObjectResolver(metadata: RawFlowMetadata): (reference: string) => 
     if (!map.has(key)) map.set(key, value);
   };
 
-  // Record-triggered flows: `$Record` IS the start object.
   const startObject = str((metadata.start as Rec | undefined)?.object);
   if (startObject) {
     for (const global of RECORD_GLOBALS) map.set(global.toLowerCase(), startObject);
   }
 
-  // Declared sObject variables carry their own objectType.
   for (const variable of asRecords(metadata.variables)) {
     put(variable.name, variable.objectType);
   }
 
-  // Elements that store output automatically are referenced by element name.
   for (const key of OBJECT_BEARING_COLLECTIONS) {
     for (const element of asRecords(metadata[key])) put(element.name, element.object);
   }
 
-  // A loop variable takes the object of the collection it iterates. Iterated to
-  // a FIXED POINT rather than a fixed pass count, so a chain of loops resolves
-  // whatever order they are declared in. It terminates: a pass only sets
-  // `changed` by adding an entry to a map bounded by the loop count.
+  // GUARD(test: packages/flow-core/test/field-writes.test.ts::binds the same chain declared in REVERSE order): loops may be declared in any order
   const loops = asRecords(metadata.loops);
   for (let changed = true; changed; ) {
     changed = false;
@@ -181,7 +135,7 @@ function dedupe(writes: FlowFieldWrite[]): FlowFieldWrite[] {
     seen.add(key);
     out.push(write);
   }
-  // Deterministic order so snapshots and rendered lists are stable.
+  // GUARD(test: packages/flow-core/test/field-writes.test.ts::reads the field from inputAssignments): snapshots and lists need a fixed order
   return out.sort(
     (a, b) =>
       a.elementName.localeCompare(b.elementName) ||
@@ -200,8 +154,6 @@ export function extractFieldWrites(metadata: RawFlowMetadata | null | undefined)
   const resolve = buildObjectResolver(metadata);
   const writes: FlowFieldWrite[] = [];
 
-  // --- 1 + 2. Create / Update Records: inputAssignments name the field, the
-  // element (or the record variable it updates) names the object. ---
   const recordElements: ReadonlyArray<readonly [FieldWriteKind, string]> = [
     ['recordCreate', 'recordCreates'],
     ['recordUpdate', 'recordUpdates'],
@@ -210,8 +162,7 @@ export function extractFieldWrites(metadata: RawFlowMetadata | null | undefined)
     for (const element of asRecords(metadata[collection])) {
       const elementName = str(element.name);
       const elementLabel = str(element.label) || elementName;
-      // `object` is stated for "use separate resources/criteria"; an
-      // `inputReference`-driven element instead points at a record variable.
+      // GUARD(test: packages/flow-core/test/field-writes.test.ts::takes the object of an update from the record variable it points at): such an element names a record variable, not an object
       let object = str(element.object) || null;
       if (!object) {
         const inputReference = str(element.inputReference);
@@ -233,9 +184,6 @@ export function extractFieldWrites(metadata: RawFlowMetadata | null | undefined)
     }
   }
 
-  // --- 3. Assignment elements writing into a record's field. This is how a
-  // before-save record-triggered flow writes ($Record.Field__c), and how any
-  // flow populates an sObject variable before a Create/Update element. ---
   for (const element of asRecords(metadata.assignments)) {
     const elementName = str(element.name);
     const elementLabel = str(element.label) || elementName;
@@ -243,15 +191,12 @@ export function extractFieldWrites(metadata: RawFlowMetadata | null | undefined)
       const target = str(item.assignToReference);
       if (!target) continue;
       const parts = target.split('.').map((p) => p.trim());
-      // No dot = a plain variable assignment, not a field write.
       if (parts.length < 2) continue;
       const head = parts[0]!;
       const field = parts[parts.length - 1]!;
       if (!head || !field) continue;
-      // `$Flow.CurrentDate` and friends are not records — never a field write.
       if (NON_RECORD_GLOBALS.has(head.toLowerCase())) continue;
-      // More than one hop (`$Record.Owner.Name`) cannot be bound to a concrete
-      // object here; the write is reported, but only as `inferred`.
+      // GUARD(test: packages/flow-core/test/field-writes.test.ts::a relationship hop): a relationship path cannot be bound to an object
       const object = parts.length === 2 ? resolve(head) : null;
       writes.push({
         object,

@@ -4,22 +4,6 @@ import {
   IconCopy, IconDownload, IconAlertTri, IconSearch, IconRefresh, IconX,
 } from '../Icons.jsx';
 
-// Local-source type list mirrors the TYPE_MAP in the server's
-// GET /api/manifest/discover route — types outside this list return no
-// members from the local glob, so offering them would only show empty grids.
-const LOCAL_TYPES = [
-  'ApexClass', 'ApexTrigger', 'ApexPage', 'ApexComponent',
-  'LightningComponentBundle', 'AuraDefinitionBundle',
-  'Flow', 'FlowDefinition',
-  'CustomObject', 'CustomField', 'Layout', 'FlexiPage',
-  'PermissionSet', 'PermissionSetGroup', 'Profile',
-  'StaticResource', 'ContentAsset',
-  'CustomMetadata', 'CustomPermission', 'CustomTab',
-  'ValidationRule', 'EmailTemplate', 'Report', 'Dashboard',
-];
-
-// Where the destructive-changes pairing + deploy timing (SFDT_DESTRUCTIVE_TIMING)
-// behaviour is documented for users.
 const DESTRUCTIVE_DOCS_URL = 'https://sfdt.dev/cli/dashboard#manifest-builder';
 
 const storageKey = (sourceKey) => `sfdt-manifest-builder:${sourceKey}`;
@@ -48,7 +32,7 @@ function persistSelection(sourceKey, sel) {
       wildcards: [...sel.wildcards],
       members: Object.fromEntries([...sel.members].map(([t, ms]) => [t, [...ms]])),
     }));
-  } catch { /* storage unavailable — selection just won't persist */ }
+  } catch { }
 }
 
 /** Flatten a selection into the `[{type, member}]` items the render/save routes take. */
@@ -56,7 +40,7 @@ function selectionToItems(sel) {
   const items = [];
   for (const type of [...sel.wildcards].sort()) items.push({ type, member: '*' });
   for (const [type, members] of [...sel.members].sort(([a], [b]) => a.localeCompare(b))) {
-    if (sel.wildcards.has(type)) continue; // wildcard supersedes explicit members
+    if (sel.wildcards.has(type)) continue;
     for (const member of [...members].sort()) items.push({ type, member });
   }
   return items;
@@ -71,10 +55,10 @@ function download(filename, content) {
 }
 
 export default function ManifestBuilderPage() {
-  const [source, setSource]             = useState('org');   // 'org' | 'local'
+  const [source, setSource]             = useState('org');
   const [orgs, setOrgs]                 = useState([]);
   const [org, setOrg]                   = useState('');
-  const [mode, setMode]                 = useState('additive'); // 'additive' | 'destructive'
+  const [mode, setMode]                 = useState('additive');
 
   const [types, setTypes]               = useState([]);
   const [typesLoading, setTypesLoading] = useState(false);
@@ -82,7 +66,7 @@ export default function ManifestBuilderPage() {
   const [typesCached, setTypesCached]   = useState(false);
 
   const [selectedType, setSelectedType]     = useState(null);
-  const [membersByType, setMembersByType]   = useState({}); // { [type]: string[] }
+  const [membersByType, setMembersByType]   = useState({});
   const [membersLoading, setMembersLoading] = useState(false);
   const [membersError, setMembersError]     = useState(null);
 
@@ -91,9 +75,9 @@ export default function ManifestBuilderPage() {
 
   const [sel, setSel] = useState(emptySelection);
 
-  const [preview, setPreview]           = useState(null); // render response
+  const [preview, setPreview]           = useState(null);
   const [previewError, setPreviewError] = useState(null);
-  const [previewTab, setPreviewTab]     = useState('destructive'); // 'destructive' | 'empty'
+  const [previewTab, setPreviewTab]     = useState('destructive');
 
   const [saveName, setSaveName]     = useState('');
   const [saving, setSaving]         = useState(false);
@@ -101,10 +85,8 @@ export default function ManifestBuilderPage() {
   const [saveError, setSaveError]   = useState(null);
   const [copied, setCopied]         = useState(false);
 
-  // Selections persist per org (and separately for the local source).
   const sourceKey = source === 'org' ? (org || null) : 'local';
 
-  // ── Bootstrap: orgs + session org ─────────────────────────────────────────
   useEffect(() => {
     let cancelled = false;
     Promise.all([
@@ -121,7 +103,6 @@ export default function ManifestBuilderPage() {
     return () => { cancelled = true; };
   }, []);
 
-  // ── Restore persisted selection when the source key changes ───────────────
   useEffect(() => {
     if (!sourceKey) { setSel(emptySelection()); return; }
     setSel(loadSelection(sourceKey));
@@ -131,35 +112,35 @@ export default function ManifestBuilderPage() {
     if (sourceKey) persistSelection(sourceKey, sel);
   }, [sel, sourceKey]);
 
-  // ── Type list per source ──────────────────────────────────────────────────
+  // GUARD(test: gui/src/pages/ManifestBuilder.test.jsx::a late answer): a late org answer would replace the local types
+  const typesRequest = useRef(0);
   const loadTypes = useCallback(async ({ refresh = false } = {}) => {
+    const request = ++typesRequest.current;
+    const isCurrent = () => request === typesRequest.current;
     setTypesError(null);
     setSelectedType(null);
     setMembersByType({});
     setMemberFilter('');
-    if (source === 'local') {
-      setTypes(LOCAL_TYPES);
-      setTypesCached(false);
-      return;
-    }
-    if (!org) { setTypes([]); return; }
+    if (source !== 'local' && !org) { setTypes([]); return; }
     setTypesLoading(true);
     setTypes([]);
     try {
-      const r = await api.discoverOrgTypes(org, { refresh });
+      const r = source === 'local'
+        ? await api.manifestTypes()
+        : await api.discoverOrgTypes(org, { refresh });
+      if (!isCurrent()) return;
       setTypes(r.types ?? []);
-      setTypesCached(Boolean(r.cached));
+      setTypesCached(source !== 'local' && Boolean(r.cached));
     } catch (err) {
-      // Org discovery failed — show the error, never a fabricated empty tree.
-      setTypesError(err.message ?? 'Could not list metadata types');
+      // GUARD(test: gui/src/pages/ManifestBuilder.test.jsx::surfaces a visible error state): a failed lookup must not look like an empty org
+      if (isCurrent()) setTypesError(err.message ?? 'Could not list metadata types');
     } finally {
-      setTypesLoading(false);
+      if (isCurrent()) setTypesLoading(false);
     }
   }, [source, org]);
 
   useEffect(() => { loadTypes(); }, [loadTypes]);
 
-  // ── Members for the selected type ─────────────────────────────────────────
   const loadMembers = useCallback(async (type, { refresh = false } = {}) => {
     setMembersError(null);
     if (!refresh && membersByType[type]) return;
@@ -182,7 +163,6 @@ export default function ManifestBuilderPage() {
     loadMembers(type);
   };
 
-  // ── Selection model ───────────────────────────────────────────────────────
   const toggleMember = (type, member) => setSel((prev) => {
     const members = new Map(prev.members);
     const set = new Set(members.get(type) ?? []);
@@ -215,7 +195,6 @@ export default function ManifestBuilderPage() {
     [sel],
   );
 
-  // ── Live XML preview — server-rendered on every selection tick ────────────
   const previewTimer = useRef(null);
   const previewSeq = useRef(0);
   useEffect(() => {
@@ -230,8 +209,6 @@ export default function ManifestBuilderPage() {
     const seq = ++previewSeq.current;
     previewTimer.current = setTimeout(async () => {
       try {
-        // Single-writer rule: the XML always comes from the server's
-        // renderPackageXml — the page never assembles XML itself.
         const r = await api.renderManifest({ items, mode });
         if (previewSeq.current !== seq) return;
         setPreview(r);
@@ -250,7 +227,6 @@ export default function ManifestBuilderPage() {
       : preview.xml)
     : '';
 
-  // ── Save ──────────────────────────────────────────────────────────────────
   const handleSave = async () => {
     if (!saveName || items.length === 0) return;
     setSaving(true);
@@ -271,7 +247,7 @@ export default function ManifestBuilderPage() {
       await navigator.clipboard.writeText(previewXml ?? '');
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
-    } catch { /* clipboard unavailable */ }
+    } catch { }
   };
 
   const handleDownload = () => {
@@ -283,7 +259,6 @@ export default function ManifestBuilderPage() {
     download(filename, previewXml);
   };
 
-  // ── Derived view data ─────────────────────────────────────────────────────
   const visibleTypes = typeSearch
     ? types.filter((t) => t.toLowerCase().includes(typeSearch.toLowerCase()))
     : types;
@@ -304,7 +279,6 @@ export default function ManifestBuilderPage() {
 
   return (
     <div>
-      {/* Page header */}
       <div className="page-header">
         <div className="page-header-text">
           <h1>Manifest Builder</h1>
@@ -314,11 +288,9 @@ export default function ManifestBuilderPage() {
         </div>
       </div>
 
-      {/* Controls */}
       <div className="card mb-4">
         <div className="card-body">
           <div style={{ display: 'flex', alignItems: 'flex-end', gap: 'var(--s-4)', flexWrap: 'wrap' }}>
-            {/* Source toggle */}
             <div className="input-field">
               <label className="input-label">Source</label>
               <div style={{ display: 'flex', gap: 6 }}>
@@ -334,7 +306,6 @@ export default function ManifestBuilderPage() {
               </div>
             </div>
 
-            {/* Org picker (org source only) */}
             {source === 'org' && (
               <div className="input-field" style={{ minWidth: 180 }}>
                 <label className="input-label">Org</label>
@@ -347,7 +318,6 @@ export default function ManifestBuilderPage() {
               </div>
             )}
 
-            {/* Mode toggle */}
             <div className="input-field">
               <label className="input-label">Mode</label>
               <div style={{ display: 'flex', gap: 6 }}>
@@ -391,7 +361,6 @@ export default function ManifestBuilderPage() {
         </div>
       </div>
 
-      {/* Destructive mode warning */}
       {mode === 'destructive' && (
         <div className="alert alert-warning mb-4" role="alert">
           <IconAlertTri size={15} />
@@ -409,7 +378,6 @@ export default function ManifestBuilderPage() {
         </div>
       )}
 
-      {/* Org discovery error — visible error state, never an empty tree */}
       {typesError && (
         <div className="alert alert-error mb-4" role="alert">
           <span style={{ flex: 1 }}>{typesError}</span>
@@ -417,7 +385,6 @@ export default function ManifestBuilderPage() {
         </div>
       )}
 
-      {/* Bulk bar */}
       {items.length > 0 && (
         <div className="bulk-bar mb-4">
           <span className="bulk-label">
@@ -448,7 +415,6 @@ export default function ManifestBuilderPage() {
           <div className="card-body" style={{ padding: 0, overflow: 'hidden' }}>
             <div style={{ display: 'grid', gridTemplateColumns: '240px 1fr 1fr', height: 560 }}>
 
-              {/* Left panel: type list */}
               <div style={{ borderRight: '1px solid var(--border-subtle)', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
                 <div style={{ padding: 'var(--s-2)', borderBottom: '1px solid var(--border-subtle)' }}>
                   <div className="input-wrap has-icon">
@@ -498,12 +464,10 @@ export default function ManifestBuilderPage() {
                 </div>
               </div>
 
-              {/* Middle panel: member grid */}
               <div style={{ borderRight: '1px solid var(--border-subtle)', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
                 {selectedType ? (
                   <>
                     <div style={{ padding: 'var(--s-2) var(--s-3)', borderBottom: '1px solid var(--border-subtle)', display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                      {/* Per-type header checkbox → wildcard */}
                       <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer', flexShrink: 0 }}>
                         <input
                           type="checkbox"
@@ -586,7 +550,6 @@ export default function ManifestBuilderPage() {
                 )}
               </div>
 
-              {/* Right panel: live XML preview */}
               <div style={{ display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
                 <div style={{ padding: 'var(--s-2) var(--s-3)', borderBottom: '1px solid var(--border-subtle)', display: 'flex', alignItems: 'center', gap: 8 }}>
                   <span className="section-label" style={{ marginBottom: 0 }}>
@@ -621,7 +584,6 @@ export default function ManifestBuilderPage() {
                     : previewXml || 'Tick components to preview the manifest XML.'}
                 </pre>
 
-                {/* Save / copy / download */}
                 <div style={{ padding: 'var(--s-3)', borderTop: '1px solid var(--border-subtle)' }}>
                   <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
                     <input

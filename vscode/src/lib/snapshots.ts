@@ -155,8 +155,5 @@ export function buildHealthTree(
   return nodes;
 }
 
-// describeFinding is the canonical renderer from @sfdt/flow-core (imported at
-// the top of this file); re-exported so the tree provider and tests keep their
 // import path. A local copy previously diverged — it dropped license findings
-// (`total` vs `max`) to raw JSON.
 export { describeFinding };

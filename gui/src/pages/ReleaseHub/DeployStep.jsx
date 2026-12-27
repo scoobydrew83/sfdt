@@ -3,13 +3,8 @@ import { api, stream } from '../../api.js';
 import StreamRunner from '../../components/StreamRunner.jsx';
 import { IconRocket, IconRotateCcw } from '../../Icons.jsx';
 
-// ─── Deploy Step ─────────────────────────────────────────────────────────────
-
-// How long a captured validation job id stays offerable for Quick Deploy.
-// Deliberately short: the banner makes a claim about a *specific* validation
-// run, and an hours-old id is far more likely to describe org state that has
-// since moved on than to save a real test re-run (issue #346).
-const VALIDATION_TTL_MS = 60 * 60 * 1000; // 1 hour
+// GUARD(test: gui/src/pages/ReleaseHub/DeployStep.test.jsx::drops a stored job id older than the TTL): an old validation may not describe the org any more
+const VALIDATION_TTL_MS = 60 * 60 * 1000;
 
 export default function DeployStep({ manifest, sourceDir, onMarkDone }) {
   const [orgs, setOrgs]             = useState([]);
@@ -19,7 +14,7 @@ export default function DeployStep({ manifest, sourceDir, onMarkDone }) {
   const [detectedTests, setDetectedTests] = useState([]);
   const [detecting, setDetecting]     = useState(false);
   const [destructiveTiming, setDestructiveTiming] = useState('post');
-  const [deploymentMode, setDeploymentMode] = useState('deploy'); // 'deploy' or 'validate'
+  const [deploymentMode, setDeploymentMode] = useState('deploy');
   const [tagRelease, setTagRelease]       = useState(false);
   const [createPR, setCreatePR]           = useState(false);
   const [notifySlack, setNotifySlack]     = useState(false);
@@ -28,19 +23,11 @@ export default function DeployStep({ manifest, sourceDir, onMarkDone }) {
   const [streamKey, setStreamKey]   = useState(0);
   const [orgError, setOrgError]     = useState(false);
   const [lastDeployStats, setLastDeployStats] = useState(null);
-  // Captured from a successful validate run so the next Quick Deploy can
-  // reuse the validation job and skip the test re-run.
   const [validationJobId, setValidationJobId] = useState(null);
-  // True only once a validate run has actually finished with exit code 0.
-  // The completion banner is gated on this: it used to render off
-  // `deploymentMode === 'validate'` alone, so it appeared the instant the
-  // stream opened and claimed success before anything had run (issue #346).
+  // GUARD(test: gui/src/pages/ReleaseHub/DeployStep.test.jsx::does not render the banner while): the banner would claim success before the run ends
   const [validationComplete, setValidationComplete] = useState(false);
-  // Salesforce advisories (DeployNotification, e.g. ApexApiVersionRetirement)
-  // the server read from the finished run's deploy report.
   const [advisories, setAdvisories] = useState([]);
-  // True when the server could not read the run's deploy report: say so
-  // rather than show the run as one without advisories.
+  // GUARD(test: gui/src/pages/ReleaseHub/DeployStep.test.jsx::G03: says the advisories could not be read instead of showing a clean run): an unread report must not look like one without advisories
   const [advisoriesUnread, setAdvisoriesUnread] = useState(false);
 
   const updateValidationJobId = (jobId) => {
@@ -64,11 +51,7 @@ export default function DeployStep({ manifest, sourceDir, onMarkDone }) {
     }
   };
 
-  // Rehydrate a previously captured validation job id — but only when it
-  // belongs to the org that is currently selected. This used to restore the id
-  // unconditionally and *overwrite* targetOrg from the stored record, so a
-  // stale entry could silently retarget the deploy and make the banner offer a
-  // Quick Deploy job that belongs to a different org (issue #346).
+  // GUARD(test: gui/src/pages/ReleaseHub/DeployStep.test.jsx::ignores a stored job id belonging to a different org and never retargets): the job belongs to the org it was validated against
   useEffect(() => {
     if (!manifest?.relPath) return;
     const key = `sfdt_validation_${manifest.relPath}`;
@@ -85,8 +68,6 @@ export default function DeployStep({ manifest, sourceDir, onMarkDone }) {
         setValidationJobId(null);
         return;
       }
-      // Keep the record (the user may switch back), but only adopt the id for
-      // the org it was validated against.
       setValidationJobId(parsed.targetOrg === targetOrg ? parsed.validationJobId : null);
     } catch (e) {
       console.error('Failed to load validation from localStorage', e);
@@ -99,14 +80,12 @@ export default function DeployStep({ manifest, sourceDir, onMarkDone }) {
       .then((d) => {
         if (cancelled) return;
         setOrgs(d.orgs ?? []);
-        // Set default org if available
         api.project().then(p => {
           if (!cancelled && p.org) setTargetOrg(p.org);
         }).catch(() => {});
       })
       .catch(() => {})
       .finally(() => { if (!cancelled) setLoadingOrgs(false); });
-    // Load last deploy stats for metrics panel
     api.deployHistory()
       .then((d) => {
         if (cancelled) return;
@@ -168,9 +147,7 @@ export default function DeployStep({ manifest, sourceDir, onMarkDone }) {
 
       {!isRunning ? (
         <div className="deploy-grid">
-          {/* ── Left: main controls ── */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-            {/* Target Org */}
             <div className="card" style={{ padding: 16 }}>
               <label style={{ display: 'block', fontSize: 12, fontWeight: 600, marginBottom: 8 }}>Target Organization</label>
               {loadingOrgs ? (
@@ -184,9 +161,7 @@ export default function DeployStep({ manifest, sourceDir, onMarkDone }) {
                     const newOrg = e.target.value;
                     setTargetOrg(newOrg);
                     if (newOrg) setOrgError(false);
-                    // Drop the in-memory id only — the stored record still
-                    // belongs to the previous org, and the rehydrate effect
-                    // re-adopts it if the user switches back.
+                    // GUARD(test: gui/src/pages/ReleaseHub/DeployStep.test.jsx::looking at another org keeps the validation job of the first): the stored job is still valid for the other org
                     setValidationJobId(null);
                   }}
                 >
@@ -204,7 +179,6 @@ export default function DeployStep({ manifest, sourceDir, onMarkDone }) {
             </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
-              {/* Mode & Tests */}
               <div className="card" style={{ padding: 16 }}>
                 <label style={{ display: 'block', fontSize: 12, fontWeight: 600, marginBottom: 8 }}>Deployment Mode</label>
                 <div style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
@@ -283,7 +257,6 @@ export default function DeployStep({ manifest, sourceDir, onMarkDone }) {
                 )}
               </div>
 
-              {/* Destructive & Advanced */}
               <div className="card" style={{ padding: 16 }}>
                 <label style={{ display: 'block', fontSize: 12, fontWeight: 600, marginBottom: 8 }}>Destructive Changes</label>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -342,7 +315,6 @@ export default function DeployStep({ manifest, sourceDir, onMarkDone }) {
               </div>
             </div>
 
-            {/* CLI Preview */}
             <div style={{
               fontFamily: 'var(--font-mono)',
               fontSize: 11,
@@ -370,7 +342,6 @@ export default function DeployStep({ manifest, sourceDir, onMarkDone }) {
             </div>
           </div>
 
-          {/* ── Right: metrics sidebar ── */}
           <div className="metrics-panel" style={{ alignSelf: 'start' }}>
             <div className="panel-hdr">Last Deploy Metrics</div>
             {!lastDeployStats ? (
@@ -462,8 +433,6 @@ export default function DeployStep({ manifest, sourceDir, onMarkDone }) {
               tagRelease,
               createPR,
               notifySlack,
-              // Only pass the validation job id on a non-validate run — sending
-              // it on the validate path would have no effect server-side.
               ...(deploymentMode === 'deploy' && validationJobId
                 ? { validationJobId }
                 : {}),
@@ -471,28 +440,19 @@ export default function DeployStep({ manifest, sourceDir, onMarkDone }) {
             onComplete={(content) => {
               setAdvisories(Array.isArray(content?.advisories) ? content.advisories : []);
               setAdvisoriesUnread(content?.advisoriesUnread === true);
-              // Validate-mode success captures the job id so a follow-up
-              // Quick Deploy can reuse it. We deliberately do NOT auto-advance
-              // to Rollback — that's the navigation that produced the "black
-              // screen" symptom on production validates.
+              // GUARD(test: gui/src/pages/ReleaseHub/DeployStep.test.jsx::a finished validation stays): moving on after a validation gave a black screen
               if (deploymentMode === 'validate') {
                 if (content?.validationJobId) updateValidationJobId(content.validationJobId);
-                // Only now is the validation actually finished, so only now may
-                // the completion banner make a claim about it.
                 setValidationComplete(true);
                 return;
               }
-              // Real deploy completed — clear any stale job id so the next
-              // validate-then-deploy cycle starts fresh.
+              // GUARD(test: gui/src/pages/ReleaseHub/DeployStep.test.jsx::a finished deploy forgets the validation job it used): a used validation job must not be offered again
               updateValidationJobId(null);
               setValidationComplete(false);
               onMarkDone();
             }}
             onStatusChange={(streamStatus) => {
-              // Any transition away from a finished run (a re-run from the
-              // runner's own "Run again" button, a failure) retracts the
-              // completion claim. 'done' is set by onComplete above, which
-              // fires first on the success path.
+              // GUARD(test: gui/src/pages/ReleaseHub/DeployStep.test.jsx::retracts the banner): a new or failed run is not a completed validation
               if (streamStatus !== 'done') {
                 setValidationComplete(false);
                 setAdvisories([]);

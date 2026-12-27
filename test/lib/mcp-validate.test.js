@@ -111,10 +111,10 @@ suite('MCP sfdt_validate', () => {
     expect(sfCalls).not.toMatch(/project deploy (start|quick)/);
 
     const body = JSON.parse(text);
-    expect(body.exitCode).toBe(0);
-    expect(body.jobId).toBe(JOB_ID);
-    expect(body.stdout).not.toMatch(/\[dry-run\]/);
-    expect(body.stdout).not.toMatch(/Deployment completed successfully/);
+    expect(body.status).toBe(0);
+    expect(body.result.jobId).toBe(JOB_ID);
+    expect(body.result.output).not.toMatch(/\[dry-run\]/);
+    expect(body.result.output).not.toMatch(/Deployment completed successfully/);
   }, 60000);
 
   it('U002: a source directory or job id exported where the server runs cannot turn the validation into a deployment', async () => {
@@ -135,8 +135,8 @@ suite('MCP sfdt_validate', () => {
       expect(sfCalls).not.toMatch(/project deploy (start|quick)/);
       expect(sfCalls).not.toMatch(/--source-dir/);
       const body = JSON.parse(res.content[0].text);
-      expect(body.validated).toBe(true);
-      expect(body.jobId).toBe(JOB_ID);
+      expect(body.result.validated).toBe(true);
+      expect(body.result.jobId).toBe(JOB_ID);
     } finally {
       for (const [k, v] of Object.entries(before)) {
         if (v === undefined) delete process.env[k];

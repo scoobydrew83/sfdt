@@ -1,35 +1,3 @@
-// Design mockups — NOT shipped code.
-//
-// Full-fidelity build of the Stitch "High-Utility Developer Hub" dashboard and
-// popup nav, rendered against the REAL extension palette. Nothing here is
-// imported by the extension; WXT only scans entrypoints/, so this directory
-// never reaches the store build (proven: build output is byte-identical with
-// and without it).
-//
-// Everything here except the palette A/B and the fixtures is now REAL, imported
-// live from lib/ — the design this mock argued for was adopted, so its former
-// local copies of the token scales and the icon set were deleted rather than
-// left to drift:
-//   REAL      — the palette and the non-colour scales (space/radius/type/shadow)
-//               from lib/tokens.ts.
-//   REAL      — the component sheet from lib/ui-styles.ts (this file's own
-//               `.card`/`.btn`/`.pill` rules predate it and are what the shipped
-//               `.sfdt-`-prefixed components were derived from; they stay here
-//               so the mock keeps rendering standalone).
-//   REAL      — the line icons from lib/icons.ts.
-//   REAL      — the theme mechanism: data-sfdt-theme on <html>, the same
-//               attribute lib/theme.ts writes.
-//   REAL      — tool labels and ordering from lib/feature-icons.ts.
-//   A/B       — the Stitch Material-3 palette, behind the SLDS|Stitch toggle, so
-//               the palette decision gets made by eye. See STITCH_PALETTE.
-//               This is the one thing that was NOT adopted.
-//   FIXTURE   — limits numbers, chart series, and the activity rows.
-//
-// House rules still apply: zero innerHTML, no raw hex outside the palette A/B
-// block, foreground colours use the -text/-strong/-on-accent aliases.
-//
-// Run:  cd extension && npx vite mockups
-
 import { SFDT_TOKENS_CSS, THEME_ATTR } from '../lib/tokens.ts';
 import { SFDT_COMPONENT_CSS } from '../lib/ui-styles.ts';
 import { FEATURE_ICONS, WORKSPACE_TOOLS } from '../lib/feature-icons.ts';
@@ -38,18 +6,6 @@ import { icon, featureIcon } from '../lib/icons.ts';
 /** Attribute the mock's palette A/B writes to <html>. Mock-only. */
 const PALETTE_ATTR = 'data-mock-palette';
 
-// ---------------------------------------------------------------------------
-// A/B: the Stitch Material-3 palette, mapped onto the --sfdt-color-* names
-// ---------------------------------------------------------------------------
-// Dark values come straight from the Stitch DESIGN.md frontmatter. Light values
-// are derived from dashboard_light_mode_ide_style_refined/screen.png — Stitch
-// only specified a dark scheme, and its light screen is white cards on a soft
-// grey with a saturated blue accent, which is very close to SLDS already.
-//
-// Only the tokens this mock actually paints with are overridden; anything else
-// falls through to the real palette. Toggle it with the SLDS|Stitch control to
-// see whether the difference justifies re-tuning test/tokens.test.ts and
-// re-rendering 40+ feature files.
 const STITCH_PALETTE = `
 :root[${PALETTE_ATTR}="stitch"] {
   --sfdt-color-bg: #f7f8fa;
@@ -389,10 +345,6 @@ button { font: inherit; color: inherit; cursor: pointer; }
 #notes li strong { color: var(--sfdt-color-text-strong); }
 `;
 
-// ---------------------------------------------------------------------------
-// DOM helpers — createElement + textContent only (extension rule #1).
-// ---------------------------------------------------------------------------
-
 function el<K extends keyof HTMLElementTagNameMap>(
   tag: K,
   attrs: Record<string, string> = {},
@@ -430,14 +382,6 @@ function meter(pct: number, colour: string): HTMLElement {
   return bar;
 }
 
-// ---------------------------------------------------------------------------
-// Fixtures
-// ---------------------------------------------------------------------------
-
-// ponytail: production reads these from features/org-limits.ts — shapeLimits()
-// and bandFor() already return {used, max, pct} and a green/amber/red band.
-// Importing that module here would drag in chrome.* deps, so the mock inlines
-// the shape and duplicates the three-line band rule.
 interface LimitRow {
   name: string;
   used: number;
@@ -492,7 +436,6 @@ interface ActivityEntry {
   status: 'success' | 'running' | 'failed';
 }
 
-// Fixed offsets from a fixed base so the mock renders identically on every load.
 const BASE_TS = Date.UTC(2026, 6, 30, 14, 24, 2);
 
 const ACTIVITY_FIXTURES: ActivityEntry[] = [
@@ -575,10 +518,6 @@ function hhmmss(ts: number): string {
 function labelFor(id: string): string {
   return FEATURE_ICONS[id]?.label ?? id;
 }
-
-// ---------------------------------------------------------------------------
-// Dashboard
-// ---------------------------------------------------------------------------
 
 function tile(label: string, body: HTMLElement, bar: HTMLElement | null): HTMLElement {
   const box = el('div', { class: 'tile' });
@@ -908,10 +847,6 @@ function renderDashboard(root: HTMLElement): void {
   root.appendChild(dash);
 }
 
-// ---------------------------------------------------------------------------
-// Popup comparison
-// ---------------------------------------------------------------------------
-
 function statusRow(label: string, value: string, colour: string): HTMLElement {
   const row = el('div', { class: 'status', role: 'status' });
   row.appendChild(dot(colour));
@@ -955,8 +890,6 @@ function proposedPopup(): HTMLElement {
   head.appendChild(el('h1', {}, 'SFDT for Salesforce'));
   popup.appendChild(head);
 
-  // The Stitch design drops status entirely. Kept here: it is the popup's only
-  // answer to "why isn't the tool working", and colour is never the sole signal.
   const strip = el('div', { class: 'strip' });
   strip.appendChild(statusRow('Org', ORG_HOST, 'var(--sfdt-color-success)'));
   strip.appendChild(statusRow('Session', 'signed in', 'var(--sfdt-color-success)'));
@@ -1030,17 +963,11 @@ function renderPopups(root: HTMLElement): void {
   root.appendChild(notes);
 }
 
-// ---------------------------------------------------------------------------
-// Boot
-// ---------------------------------------------------------------------------
-
 type Screen = 'dashboard' | 'popup';
 type Theme = 'light' | 'dark' | 'auto';
 type Palette = 'slds' | 'stitch';
 
 function applyMockTheme(theme: Theme): void {
-  // Same attribute lib/theme.ts writes: 'auto' means remove it and let the
-  // token sheet's prefers-color-scheme block decide.
   if (theme === 'auto') document.documentElement.removeAttribute(THEME_ATTR);
   else document.documentElement.setAttribute(THEME_ATTR, theme);
 }

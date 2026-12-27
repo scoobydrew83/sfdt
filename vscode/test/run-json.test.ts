@@ -75,6 +75,16 @@ describe('parseEnvelope', () => {
     expect(env?.message).toBe('No org specified');
   });
 
+  it('a later object that only has a numeric status does not replace the envelope', () => {
+    expect(parseEnvelope(`${auditEnvelope}\n{"status":3}`)?.status).toBe(0);
+  });
+
+  it('an object inside the result that looks like an envelope does not replace it', () => {
+    const inner = { status: 9, result: 'nested' };
+    const outer = { status: 0, result: { rows: [inner] }, warnings: [] };
+    expect(parseEnvelope(JSON.stringify(outer, null, 2))).toEqual(outer);
+  });
+
   it('survives an unclosed stray brace earlier in the stream', () => {
     const stdout = `{oops this never closes\n${auditEnvelope}`;
     expect(parseEnvelope(stdout)?.status).toBe(0);
@@ -87,7 +97,6 @@ describe('parseEnvelope', () => {
   });
 
   it('ignores JSON preceded by non-whitespace on the same line', () => {
-    // Only lines that *start* a JSON object are candidates.
     const stdout = 'log: {"status":5,"message":"inline"}';
     expect(parseEnvelope(stdout)).toBeNull();
   });
@@ -125,7 +134,6 @@ describe('interpretCapture', () => {
   });
 
   it('trusts the envelope status over the process exit code', () => {
-    // audit sets process exitCode 1 on failing checks but still emits status 0.
     const run = interpretCapture(cap({ stdout: auditEnvelope, code: 1 }));
     expect(run.ok).toBe(true);
   });
@@ -227,6 +235,18 @@ describe('captureSfdt', () => {
     }
   });
 
+  it('on Windows it starts the script of the CLI with node, since a .cmd file needs a shell', async () => {
+    const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+    Object.defineProperty(process, 'platform', { value: 'win32' });
+    try {
+      spawnMock.mockReturnValue(fakeChild('', '', 0));
+      await captureSfdt(['audit'], { cliPath: 'C:\\tools\\sfdt.js' });
+      expect(spawnMock.mock.calls[0].slice(0, 2)).toEqual(['node', ['C:\\tools\\sfdt.js', 'audit']]);
+    } finally {
+      Object.defineProperty(process, 'platform', platform);
+    }
+  });
+
   it('appends --org via the shared buildArgs convention', async () => {
     spawnMock.mockReturnValue(fakeChild('', '', 0));
     await captureSfdt(['audit', 'all'], { org: 'dev' });
@@ -245,6 +265,20 @@ describe('captureSfdt', () => {
     expect(child.kill).toHaveBeenCalled();
   });
 
+  it.skipIf(process.platform === 'win32')('stops the whole process group, so sf does not go on querying the org', async () => {
+    const kill = vi.spyOn(process, 'kill').mockImplementation(() => true);
+    const child = fakeChild('', '', 0, true);
+    Object.assign(child, { pid: 4242 });
+    spawnMock.mockReturnValue(child);
+    const abort = new AbortController();
+    const promise = captureSfdt(['audit'], { signal: abort.signal });
+    abort.abort();
+    await promise;
+    expect(spawnMock.mock.calls.at(-1)![2]).toMatchObject({ detached: true });
+    expect(kill).toHaveBeenCalledWith(-4242, 'SIGTERM');
+    kill.mockRestore();
+  });
+
   it('resolves with spawnError when the binary cannot be started', async () => {
     const child = fakeChild('', '', 0, true);
     spawnMock.mockReturnValue(child);
@@ -259,7 +293,7 @@ describe('captureSfdt', () => {
     spawnMock.mockReturnValue(child);
     const abort = new AbortController();
     const promise = captureSfdt(['deploy', '--smart', '--dry-run'], { signal: abort.signal });
-    await Promise.resolve(); // let the fake child flush its stdout
+    await Promise.resolve();
     abort.abort();
     const res = await promise;
     expect(res.cancelled).toBe(true);
@@ -282,7 +316,6 @@ describe('captureSfdt', () => {
     const child = fakeChild('slow output', '', 0, true);
     spawnMock.mockReturnValue(child);
     const promise = captureSfdt(['deploy', '--smart', '--dry-run'], { timeoutMs: 0 });
-    // Way past the 10-minute default — a prod validation can run for hours.
     await vi.advanceTimersByTimeAsync(3 * 60 * 60 * 1000);
     expect(child.kill).not.toHaveBeenCalled();
     child.emit('close', 0);

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import Dependency from './Dependency.jsx';
 
@@ -30,8 +30,6 @@ describe('Dependency page — seed + expand', () => {
   beforeEach(() => vi.clearAllMocks());
 
   it('renders a type chip per graph source type using its label', async () => {
-    // Scoped to role=button: the seed-type <select> also renders these labels
-    // as <option> text (shared TYPE_LABELS), so a plain getByText is ambiguous.
     render(<Dependency />);
     await waitFor(() => expect(screen.getByRole('button', { name: 'LWC' })).toBeInTheDocument());
     expect(screen.getByRole('button', { name: 'Custom Object' })).toBeInTheDocument();
@@ -85,13 +83,10 @@ describe('Dependency page — seed + expand', () => {
     ] });
     const user = userEvent.setup();
     const { container } = render(<Dependency />);
-    // seed the graph (AccountSvc becomes an expanded node)
     await user.type(await screen.findByPlaceholderText(/component name/i), 'AccountSvc');
     await user.click(screen.getByRole('button', { name: /add seed/i }));
     await screen.findByText('AccountSvc');
-    // turn on the inferred overlay
     await user.click(screen.getByRole('button', { name: /show inferred/i }));
-    // the missing ref becomes a synthetic node + a dashed edge; the confirmed ref does not
     expect(await screen.findByText('BillingHandler')).toBeInTheDocument();
     expect(screen.queryByText('AlreadyKnown')).toBeNull();
     await waitFor(() => expect(container.querySelector('line[stroke-dasharray]')).toBeTruthy());
@@ -111,15 +106,11 @@ describe('Dependency page — seed + expand', () => {
     ] });
     const user = userEvent.setup();
     const { container } = render(<Dependency />);
-    // seed the graph (AccountSvc becomes an expanded node; HelperSvc is a real neighbor node)
     await user.type(await screen.findByPlaceholderText(/component name/i), 'AccountSvc');
     await user.click(screen.getByRole('button', { name: /add seed/i }));
     await screen.findByText('AccountSvc');
     await screen.findByText('HelperSvc');
-    // turn on the inferred overlay
     await user.click(screen.getByRole('button', { name: /show inferred/i }));
-    // the missing ref resolves onto the existing HelperSvc node — a dashed edge appears,
-    // but no synthetic duplicate node is created (exactly one "HelperSvc" label renders).
     await waitFor(() => expect(container.querySelector('line[stroke-dasharray]')).toBeTruthy());
     expect(screen.getAllByText('HelperSvc').length).toBe(1);
   });
@@ -133,8 +124,40 @@ describe('Dependency page — seed + expand', () => {
     await user.type(await screen.findByPlaceholderText(/component name/i), 'AccountSvc');
     await user.click(screen.getByRole('button', { name: /add seed/i }));
     expect(await screen.findByText('AccountSvc')).toBeInTheDocument();
-    // switch org (the org selector is the first combobox in the toolbar)
     await user.selectOptions(screen.getAllByRole('combobox')[0], 'prod');
     await waitFor(() => expect(screen.queryByText('AccountSvc')).toBeNull());
+  });
+
+  it('offers only seed types whose name the server can resolve', async () => {
+    render(<Dependency />);
+    await screen.findByPlaceholderText(/component name/i);
+    const seeds = screen.getAllByRole('option').map((option) => option.value);
+    expect(seeds).toContain('ApexClass');
+    expect(seeds).not.toContain('CustomObject');
+  });
+
+  it('a node the user dragged stays where it is when the graph grows', async () => {
+    api.resolveDependency.mockResolvedValue({ found: true, id: 'aaa', name: 'AccountSvc', type: 'ApexClass' });
+    api.dependencyNeighbors.mockResolvedValueOnce(seedNeighbors).mockResolvedValue({
+      ...seedNeighbors, nodes: [{ id: 'ccc', name: 'Third', type: 'ApexClass' }], edges: [{ source: 'bbb', target: 'ccc' }],
+    });
+    const user = userEvent.setup();
+    const { container } = render(<Dependency />);
+    await addSeed(user, 'AccountSvc');
+    await screen.findByText('Helper');
+    const node = (name) => [...container.querySelectorAll('g.node-g')].find((g) => g.textContent.includes(name));
+    const at = (name) => node(name).getAttribute('transform')?.match(/-?[\d.]+/g).map(Number);
+    await waitFor(() => expect(at('AccountSvc')).toBeTruthy());
+    const mouse = (type, target, clientX) =>
+      fireEvent(target, Object.assign(new Event(type, { bubbles: true, cancelable: true }), { view: window, clientX, clientY: 0 }));
+    mouse('mousedown', node('AccountSvc'), 0);
+    mouse('mousemove', window, 5000);
+    mouse('mouseup', window, 5000);
+    await waitFor(() => expect(at('AccountSvc')[0]).toBeGreaterThan(4000));
+
+    fireEvent.click(node('Helper'));
+    await screen.findByText('Third');
+    await waitFor(() => expect(at('Third')).toBeTruthy());
+    expect(at('AccountSvc')[0]).toBeGreaterThan(4000);
   });
 });

@@ -7,7 +7,6 @@ import {
 } from '@sfdt/flow-core';
 import { query } from './org-query.js';
 
-// Minimal glob-by-type map (fresh copy of just what C1 needs; gui-server's TYPE_MAP untouched).
 const TYPE_GLOBS = {
   apex: 'classes/*.cls',
   lwcJs: 'lwc/*/*.js',
@@ -29,7 +28,6 @@ export async function enumerateSourceFiles(config) {
   const out = { apex: [], lwcJs: [], fields: [], flows: [] };
   for (const base of bases) {
     for (const [kind, pattern] of Object.entries(TYPE_GLOBS)) {
-      // lwcJs must exclude *.js-meta.xml (glob '*.js' already does, but guard anyway)
       const files = await glob(pattern, { cwd: base, absolute: true });
       out[kind].push(...files.filter((f) => kind !== 'lwcJs' || f.endsWith('.js')));
     }
@@ -50,7 +48,6 @@ export async function gapsForComponent(config, { name, type }) {
     if (f) refs.push(...extractApexRefs(await read(f)));
   }
   if (type === 'LightningComponentBundle') {
-    // the bundle's main JS file lives in lwc/<name>/<name>.js
     const f = files.lwcJs.find((x) => path.basename(path.dirname(x)) === name);
     if (f) refs.push(...extractLwcApexRefs(await read(f)));
   }
@@ -63,7 +60,6 @@ export async function gapsForComponent(config, { name, type }) {
     if (f) refs.push(...extractFlowRefs(await read(f)));
   }
 
-  // dedupe across extractors (same (kind,toType,toName))
   const seen = new Set();
   const deduped = [];
   for (const r of refs) {
@@ -83,14 +79,12 @@ export async function diffAgainstOrg(orgAlias, name, type, refs) {
       toolingNames = new Set(rows.map((r) => r.RefMetadataComponentName));
     }
   } catch {
-    toolingNames = null; // org failure -> degrade to 'inferred' below
+    toolingNames = null;
   }
   return refs.map((ref) => ({
     from: { name, type },
     ref,
-    // Deliberate lenient simplification: match by toName only (not the (toType,toName) pair) —
-    // parsed toType is best-effort/unknown for some extractors, so a stricter match would
-    // produce false "missing" results.
+    // GUARD(test: test/lib/source-dependencies.test.js::confirms a reference by name, whatever type the org gives it): the parsed type is a guess, so comparing it reports false gaps
     status: toolingNames == null ? 'inferred' : (toolingNames.has(ref.toName) ? 'confirmed' : 'missing'),
   }));
 }

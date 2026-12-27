@@ -1,8 +1,3 @@
-// Public types for the Apex debug-log parser (P3-2).
-//
-// PR-1 populates: apiVersion, debugLevels, events, tree, truncation, parseErrors,
-// durationNanos. PR-2 populates the limits/soql/dml/callouts inventories.
-
 export interface ParseOptions {
   /** Collect the flat events[] array. Default true. PR-3 sets false on huge logs. */
   collectEvents?: boolean;
@@ -16,9 +11,9 @@ export type TruncationReason =
 export interface ParsedLog {
   apiVersion: string | null;
   debugLevels: Record<string, string>;
-  events: LogEvent[]; // [] when collectEvents=false
-  tree: InvocationNode[]; // roots
-  limits: NamespaceLimits[]; // per-namespace governor-limit snapshots, document order
+  events: LogEvent[];
+  tree: InvocationNode[];
+  limits: NamespaceLimits[];
   soql: SoqlEntry[];
   dml: DmlEntry[];
   callouts: CalloutEntry[];

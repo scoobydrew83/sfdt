@@ -16,14 +16,6 @@ import {
 } from '../../src/lib/overwrite-guard.js';
 import { initCache, recordMembers, getRecordedMembers, updateCache } from '../../src/lib/pull-cache.js';
 
-/*
- * Fixtures under test/fixtures/sf-2.161.16/org-list-metadata/ are the stdout of
- * the installed `sf org list metadata --json` (CLI 2.161.16, plugin-org 7.0.20)
- * run against a local stand-in for the Metadata API listMetadata call. The
- * JSON envelope, the array coercion of a single result and the empty-result
- * warning are the CLI's own; the FileProperties rows follow the schema in the
- * installed jsforce 3.13.4. Ids, names and the org reference are placeholders.
- */
 const fixture = (name) =>
   fs.readFileSync(new URL(`../fixtures/sf-2.161.16/org-list-metadata/${name}.json`, import.meta.url), 'utf8');
 
@@ -199,7 +191,6 @@ describe('checkOverwrites', () => {
   });
 
   it('G09: a standard field missing from the CustomField listing is unverified, never deployed as new', async () => {
-    // The CustomField listing holds custom fields only.
     stubListing({ CustomField: listingWith('CustomField', ['Account.Region__c', 'Invoice__c.Total__c']) });
 
     const report = await checkOverwrites({ org: 'uat', additive: { CustomField: ['Account.Industry'] }, destructive: {}, cacheDir });
@@ -415,15 +406,8 @@ describe('runOverwriteGuard', () => {
   });
 });
 
-/*
- * What a manifest member carries. `sf project deploy start --manifest` with
- * CustomObject:Foo__c deploys every child the project holds for it, and
- * CustomLabels:CustomLabels every label in the file: converting such a manifest
- * with the source-deploy-retrieve of the installed CLI 2.161.16 (no org) writes
- * one object file with its <fields> and <recordTypes>, and one labels file.
- */
 describe('members the deploy carries along', () => {
-  const DATE = '2026-11-30T10:11:12.000Z'; // the fixture's lastModifiedDate
+  const DATE = '2026-11-30T10:11:12.000Z';
   const OLD = '2026-11-01T00:00:00.000Z';
   const config = () => ({ _projectRoot: tmp, packageDirectories: [{ path: 'force-app' }] });
   const check = (additive, destructive = {}) => checkOverwrites({ org: 'uat', additive, destructive, cacheDir, config: config() });
@@ -607,7 +591,6 @@ describe('recordDeploySync', () => {
         lastModifiedById: '005000000000002AAA',
         lastModifiedByName: 'Placeholder Admin',
       });
-      // A member this deploy did not touch keeps its own record.
       expect(apex.get('orderservice')).toMatchObject({ lastModified: '2026-01-01T00:00:00.000Z', lastModifiedByName: 'Someone Else' });
       expect(getRecordedMembers(db, 'Flow').size).toBe(0);
     } finally {
@@ -632,7 +615,6 @@ describe('recordDeploySync', () => {
       db.close();
     }
 
-    // Next deploy: the org lists it again → unverified (the record has no date).
     stubListing({ ApexClass: fixture('apexclass') });
     const next = await checkOverwrites({ org: 'uat', additive: { ApexClass: ['AccountService'] }, destructive: {}, cacheDir });
     expect(next.unverified.map((m) => m.name)).toEqual(['AccountService']);

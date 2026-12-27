@@ -1,0 +1,32 @@
+{
+  "name": "SourceConflictError",
+  "message": "3 conflicts detected",
+  "exitCode": 1,
+  "context": "RetrieveMetadata",
+  "data": [
+    {
+      "state": "Conflict",
+      "fullName": "Widget_Mute",
+      "type": "MutingPermissionSet",
+      "filePath": "<project>/force-app/main/default/mutingpermissionsets/Widget_Mute.mutingpermissionset-meta.xml"
+    },
+    {
+      "state": "Conflict",
+      "fullName": "Widget_Group",
+      "type": "PermissionSetGroup",
+      "filePath": "<project>/force-app/main/default/permissionsetgroups/Widget_Group.permissionsetgroup-meta.xml"
+    },
+    {
+      "state": "Conflict",
+      "fullName": "Widget_Access",
+      "type": "PermissionSet",
+      "filePath": "<project>/force-app/main/default/permissionsets/Widget_Access.permissionset-meta.xml"
+    }
+  ],
+  "stack": "<stack dropped>",
+  "cause": "<cause dropped>",
+  "warnings": [],
+  "code": "SourceConflictError",
+  "status": 1,
+  "commandName": "RetrieveMetadata"
+}

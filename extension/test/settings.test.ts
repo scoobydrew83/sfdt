@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { z } from 'zod';
+import { storageGet, storageSet } from '../lib/storage.js';
 import {
   _clearSettingsCacheForTests,
   _resetSettingsShapesForTests,
@@ -23,7 +24,6 @@ describe('extension/lib/settings', () => {
 
   it('returns defaults on first load when nothing is stored', async () => {
     const s = await loadSettings();
-    // With the open record, unset feature ids return true (enabled by default).
     expect(isFeatureEnabled(s, 'scheduled-flow-explorer')).toBe(true);
     expect(isFeatureEnabled(s, 'setup-tabs')).toBe(true);
     expect(s.canvasSearch.shortcut).toBe('Ctrl+Shift+F');
@@ -34,9 +34,7 @@ describe('extension/lib/settings', () => {
 
   it('SettingsSchema fills in defaults for partial input', () => {
     const parsed = SettingsSchema.parse({ features: { setupTabs: true } });
-    // setupTabs is stored as a camelCase legacy key; access via isFeatureEnabled.
     expect(isFeatureEnabled(parsed, 'setup-tabs')).toBe(true);
-    // missing-descriptions not in the record — defaults to enabled.
     expect(isFeatureEnabled(parsed, 'missing-descriptions')).toBe(true);
     expect(parsed.bridge.localhostPort).toBe(7654);
   });
@@ -56,20 +54,38 @@ describe('extension/lib/settings', () => {
     expect(merged.bridge.localhostPort).toBe(7654);
   });
 
+  it("V18: a stored 'native' transport loads as 'auto' and keeps the rest of the bridge settings", async () => {
+    await storageSet('sfdt.settings', {
+      bridge: { token: 't', preferredTransport: 'native', localhostPort: 7777 },
+    });
+    const s = await loadSettings();
+    expect(s.bridge).toEqual({ token: 't', preferredTransport: 'auto', localhostPort: 7777 });
+    await patchSettings({ theme: 'dark' } as never);
+    expect((await storageGet<{ bridge: unknown }>('sfdt.settings'))?.bridge).toEqual({
+      token: 't',
+      preferredTransport: 'auto',
+      localhostPort: 7777,
+    });
+  });
+
+  it("V18: 'auto' and 'localhost' are left alone", () => {
+    for (const preferredTransport of ['auto', 'localhost'] as const) {
+      expect(SettingsSchema.parse({ bridge: { preferredTransport } }).bridge.preferredTransport).toBe(preferredTransport);
+    }
+  });
+
   it('onSettingsChange fires when another surface writes', async () => {
     let received: unknown = null;
     const unsubscribe = onSettingsChange((s) => {
       received = isFeatureEnabled(s, 'setup-tabs');
     });
     await saveSettings(SettingsSchema.parse({ features: { setupTabs: true } }));
-    // Listeners fire via queueMicrotask in the test shim — wait a tick.
     await new Promise((r) => setTimeout(r, 0));
     expect(received).toBe(true);
     unsubscribe();
   });
 
   it('rejects writes that violate the schema', async () => {
-    // saveSettings is async, so the schema error surfaces as a rejected promise.
     await expect(
       saveSettings({ bridge: { localhostPort: -1 } } as never),
     ).rejects.toThrow();
@@ -101,7 +117,6 @@ describe('extension/lib/settings', () => {
       const merged = await patchSettings({
         customShortcuts: [{ name: 'B', url: 'https://b.example/' }],
       } as never);
-      // Wholesale replacement — not { 0: {A}, ...{B} } index-keyed object.
       expect(Array.isArray(merged.customShortcuts)).toBe(true);
       expect(merged.customShortcuts).toEqual([{ name: 'B', url: 'https://b.example/' }]);
     });
@@ -152,8 +167,6 @@ describe('settings.features legacy id adapter', () => {
   });
 
   it('defaults an id with no manifest entry to enabled', async () => {
-    // An id we have no manifest for is a stale/legacy storage key, not a
-    // feature that asked to ship off. Enabled is the safe answer.
     chrome.storage.local.set({ 'sfdt.settings': { features: {} } } as any);
     const s = await loadSettings();
     expect(isFeatureEnabled(s, 'never-toggled')).toBe(true);
@@ -197,8 +210,6 @@ describe('isFeatureEnabled honours manifest enabledByDefault', () => {
     _clearFeatureDefaultForTests(IMPLICIT_ID);
   });
 
-  // The main regression risk of making the flag authoritative: a stored choice
-  // must keep beating the manifest, in BOTH directions.
   it('a stored `true` turns on a feature that ships off by default', async () => {
     chrome.storage.local.set({
       'sfdt.settings': { features: { [OFF_ID]: true } },
@@ -224,8 +235,6 @@ describe('isFeatureEnabled honours manifest enabledByDefault', () => {
       const s = await loadSettings();
       expect(isFeatureEnabled(s, 'setup-tabs')).toBe(true);
     } finally {
-      // Must restore even if the expect above throws — otherwise 'setup-tabs'
-      // stays seeded false and cascades into unrelated failures later in the file.
       registerFeatureDefault('setup-tabs', true);
     }
   });
@@ -239,8 +248,6 @@ describe('isFeatureEnabled honours manifest enabledByDefault', () => {
   });
 
   it('a canonical stored preference wins over a conflicting legacy one', async () => {
-    // hasOwnProperty on the canonical id short-circuits before the legacy loop,
-    // so this is deterministic rather than dependent on Object.entries order.
     chrome.storage.local.set({
       'sfdt.settings': { features: { 'setup-tabs': false, setupTabs: true } },
     } as any);
@@ -260,10 +267,8 @@ describe('registerSettingsShape', () => {
     registerSettingsShape('canvas-search', z.object({
       shortcut: z.string().default('Ctrl+Shift+F'),
     }));
-    // When nothing is stored yet, the entry is undefined (allows legacy fallback).
     const sEmpty = await loadSettings();
     expect(sEmpty.featureSettings?.['canvas-search']).toBeUndefined();
-    // Once values are explicitly stored, they are returned.
     chrome.storage.local.set({
       'sfdt.settings': { featureSettings: { 'canvas-search': { shortcut: 'Ctrl+Shift+F' } } },
     } as any);
@@ -291,11 +296,8 @@ describe('registerSettingsShape', () => {
     const s1 = await loadSettings();
     expect(s1.featureSettings?.alpha).toBeUndefined();
     registerSettingsShape('alpha', z.object({ x: z.boolean().default(true) }));
-    // After registration, the cache is invalidated; featureSettings.alpha is
-    // undefined until explicitly stored (optional rather than defaulted).
     const s2 = await loadSettings();
     expect(s2.featureSettings?.alpha).toBeUndefined();
-    // Verify the shape IS honoured when a value is stored.
     chrome.storage.local.set({
       'sfdt.settings': { featureSettings: { alpha: { x: false } } },
     } as any);

@@ -4,8 +4,6 @@
 
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from 'vitest';
 
-// ─── Mocks ──────────────────────────────────────────────────────────────────
-
 vi.mock('../../src/lib/log-writer.js', () => ({
   writeLog: vi.fn(),
   parseSfdtLogLines: vi.fn().mockReturnValue({ checks: [], components: [] }),
@@ -47,13 +45,9 @@ vi.mock('execa', () => ({
   execa: vi.fn().mockResolvedValue({ exitCode: 0, stdout: '', stderr: '' }),
 }));
 
-// ─── Imports ────────────────────────────────────────────────────────────────
-
 import request from 'supertest';
 import { createGuiApp } from '../../src/lib/gui-server/index.js';
 import { fetchInventory } from '../../src/lib/org-inventory.js';
-
-// ─── Shared config ───────────────────────────────────────────────────────────
 
 const MOCK_CONFIG = {
   _projectRoot: '/project',
@@ -70,8 +64,6 @@ const MOCK_CONFIG = {
 
 const VERSION = '0.0.0';
 const PORT = 7654;
-
-// ─── Reset mocks ─────────────────────────────────────────────────────────────
 
 beforeEach(async () => {
   vi.resetAllMocks();
@@ -90,8 +82,6 @@ beforeEach(async () => {
   vi.mocked(fetchInventory).mockResolvedValue(new Map());
 });
 
-// ─── GET /api/scan ────────────────────────────────────────────────────────────
-
 describe('GET /api/scan', () => {
   let app;
 
@@ -104,7 +94,6 @@ describe('GET /api/scan', () => {
   });
 
   it('returns 204 when scan-latest.json does not exist', async () => {
-    // readJson default mock returns null (set in beforeEach)
     const res = await request(app).get('/api/scan');
     expect(res.status).toBe(204);
   });
@@ -126,8 +115,6 @@ describe('GET /api/scan', () => {
     expect(res.body.inventory.ApexClass).toEqual(['Foo', 'Bar']);
   });
 });
-
-// ─── POST /api/scan ───────────────────────────────────────────────────────────
 
 describe('POST /api/scan', () => {
   let app;

@@ -100,7 +100,6 @@ export async function carriedMembers(additive, config) {
           }
           return;
         }
-        // …/objects/<Object>/<folder>/<Child>.<suffix>-meta.xml
         const child = path.basename(file).match(/^(.+)\.(\w+)-meta\.xml$/);
         const type = child && Object.hasOwn(OBJECT_CHILD_SUFFIXES, child[2]) ? OBJECT_CHILD_SUFFIXES[child[2]] : null;
         if (!type) return;

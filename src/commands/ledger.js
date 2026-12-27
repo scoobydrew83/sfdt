@@ -40,8 +40,6 @@ function printChanges(changes) {
     console.log(`    ${chalk.dim(c.id)}  ${c.summary ?? ''}`);
   }
   console.log('');
-  // `pending` is the honest reading of a crash between the write and its
-  // outcome, so it is explained rather than left looking like a bug.
   if (changes.some((c) => c.status === 'pending')) {
     console.log(
       chalk.dim(
@@ -126,8 +124,7 @@ export function registerLedgerCommand(program) {
       try {
         const config = await loadConfig();
         const result = await verifyLedger(logDirFor(config));
-        // A broken chain is a finding, not a crash — but it must not exit 0,
-        // or a CI check on it would be decorative.
+        // GUARD(test: test/commands/ledger.test.js::verify exits 1 on a broken chain): broken ledger chain must exit 1
         if (!result.ok) process.exitCode = 1;
         if (jsonMode) {
           emitJson(result);
@@ -170,11 +167,7 @@ export function registerLedgerCommand(program) {
         const change = await findChange(logDir, id);
         if (!change) throw new Error(`No recorded change with id "${id}".`);
 
-        // An undo is an org WRITE, and the same brakes apply to it as to the
-        // change it reverses. Without this, `automation disable` against
-        // production demands `--production` while undoing it back needs
-        // nothing — and undoing a `permissions grant` REVOKES access in
-        // production. The org comes from the entry, since undo takes no --org.
+        // GUARD(test: test/commands/ledger.test.js::REFUSES a production org without --production, and touches nothing): undo is an org write and needs the same brakes
         if (change.org) {
           await guardProduction(change.org, options, 'reverse a recorded change in it');
         }
@@ -189,10 +182,7 @@ export function registerLedgerCommand(program) {
         );
         if (!ok) return;
 
-        // Undo usually runs long after — and in a different process from — the
-        // command that made the change, so nothing would have imported the
-        // module that knows how to reverse it. Without this every undo would
-        // report "no reverser registered" for a kind that plainly has one.
+        // GUARD(test: test/commands/ledger.test.js::undo registers every reverser before it reverses): undo in a new process has no reversers registered
         await registerAllReversers();
 
         const result = await undoChange(logDir, id, { config, org: change.org });

@@ -78,7 +78,7 @@ async function request(method, url, headers, body) {
     throw new HostError(`http ${res.status} redirect refused: configure the API URL directly`);
   }
   if (!res.ok) {
-    // The body is remote free text and may echo the credential: status only.
+    // GUARD(test: test/lib/pr-comment.test.js::U056: redacts the body and never echoes the token in an error): the body of the reply may repeat the token
     throw new HostError(`http ${res.status} from the ${method} request`);
   }
   try {
@@ -211,7 +211,7 @@ const BACKENDS = {
       for (let page = 0; url && page < 10; page++) {
         const res = await request('GET', url, ctx.headers);
         for (const c of res.values ?? []) out.push({ id: c.id, author: c.user?.uuid, body: c.content?.raw ?? '' });
-        // Only follow a next page on the same API host: the token goes with it.
+        // GUARD(test: test/lib/pr-comment.test.js::Bitbucket never follows a next page on another host, because the token goes): the token is sent with every page
         url = typeof res.next === 'string' && res.next.startsWith(`${BITBUCKET_API}/`) ? res.next : null;
       }
       return out;
@@ -272,8 +272,7 @@ export async function postHostComment(body, { host, pr, cwd, env = process.env, 
   }
 
   if (target === 'github') {
-    // In a pull_request workflow the checkout is a detached merge commit, so
-    // gh cannot find "the PR of the current branch"; GITHUB_REF names it.
+    // GUARD(test: test/lib/pr-comment.test.js::U058: takes the PR number from GITHUB_REF, since the checkout is a detached): a pull request checkout has no branch for gh to look up
     if (pr === undefined || pr === null || String(pr).trim() === '') {
       const m = /^refs\/pull\/([0-9]+)\/(merge|head)$/.exec(String(env.GITHUB_REF || ''));
       if (m) pr = m[1];
@@ -283,7 +282,7 @@ export async function postHostComment(body, { host, pr, cwd, env = process.env, 
     return { ...res, host: 'github', ...(res.ok ? { action: 'created' } : {}) };
   }
 
-  // Same rule as the gh path: an org snapshot never leaves unredacted.
+  // GUARD(test: test/lib/pr-comment.test.js::U056: redacts the body and never echoes the token in an error): org data must not leave unredacted
   const safeBody = redactSensitiveData(marker ? `${marker}\n${body}` : String(body));
   const backend = BACKENDS[target];
   try {
@@ -295,7 +294,6 @@ export async function postHostComment(body, { host, pr, cwd, env = process.env, 
           await backend.update(ctx, existing, safeBody);
           return { ok: true, host: target, action: 'updated', id: existing.id };
         } catch {
-          // Gone, or the edit was refused: post a new marked comment instead.
         }
       }
     }

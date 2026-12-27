@@ -1,14 +1,4 @@
-// Pure provider layer for the command palette (P2-2). Turns injected inputs
-// (feature gate, feature icons, setup deep-links, custom shortcuts, an optional
-// record-Id hint, and a recents list) into an ordered list of categorized
-// candidates. No DOM and no chrome.* access — every dependency is passed in, so
-// this is trivially unit-testable and the overlay UI (PR-2) is the only thing
-// that talks to the browser.
-
 import { isRecordId } from '../features/inspect-record.js';
-// Data only — the icon *builder* stays out of this pure module; this is the
-// same feature-id → glyph map the side menu and the Workspace resolve through,
-// so the three surfaces cannot show different icons for the same tool.
 import { ICON_FOR_FEATURE } from './icons.js';
 import type { TabDefinition } from './setup-links.js';
 
@@ -23,9 +13,6 @@ export type PaletteAction =
   | { kind: 'feature'; featureId: string }
   | { kind: 'url'; url: string; newTab: boolean }
   | { kind: 'inspect-record'; recordId: string }
-  // Objects are assembled by the overlay (ui/command-palette.ts) after first
-  // paint from the describe cache — not by buildPaletteSources — so their action
-  // shape lives here for the shared PaletteCandidate type but is minted there.
   | { kind: 'object'; objectName: string };
 
 export interface PaletteCandidate {
@@ -122,7 +109,6 @@ const CATEGORY_LABELS: Record<PaletteCategory, string> = {
   object: 'Objects',
 };
 
-// Order of the non-recent sections.
 const SECTION_ORDER: PaletteCategory[] = ['record', 'feature', 'setup', 'shortcut', 'object'];
 
 /**
@@ -137,10 +123,7 @@ export function buildPaletteSources(inputs: PaletteSourceInputs): PaletteSection
   const pool: PaletteCandidate[] = [];
   const enabledIds = enabledFeatureIds(inputs.gate);
 
-  // Record (top when present): a single inspect candidate for a real record Id.
-  // Gated on inspect-record being enabled-for-context (not kill-switched /
-  // user-disabled) — selecting it opens that feature, so it must respect the same
-  // gate as the Features section rather than bypass the kill-switch (AC-3).
+  // GUARD(test: extension/test/palette-sources.test.ts::suppresses the record candidate when inspect-record is kill-switched/disabled): the palette would open a feature that is switched off
   if (
     inputs.recordIdHint &&
     isRecordId(inputs.recordIdHint) &&
@@ -156,7 +139,6 @@ export function buildPaletteSources(inputs: PaletteSourceInputs): PaletteSection
     });
   }
 
-  // Features: only the enabled-for-context set (AC-3), rendered via the icon map.
   for (const featureId of enabledIds) {
     const meta = inputs.featureIcons[featureId];
     if (!meta) continue;
@@ -170,7 +152,6 @@ export function buildPaletteSources(inputs: PaletteSourceInputs): PaletteSection
     });
   }
 
-  // Setup deep-links, materialised to concrete URLs for the current org.
   for (const tab of inputs.setupLinks) {
     pool.push({
       id: `setup:${tab.id}`,
@@ -182,7 +163,6 @@ export function buildPaletteSources(inputs: PaletteSourceInputs): PaletteSection
     });
   }
 
-  // Custom shortcuts.
   for (const sc of inputs.customShortcuts ?? []) {
     pool.push({
       id: `shortcut:${sc.id}`,
@@ -193,7 +173,6 @@ export function buildPaletteSources(inputs: PaletteSourceInputs): PaletteSection
     });
   }
 
-  // Objects (loaded lazily after first paint; empty on the synchronous build).
   for (const obj of inputs.objects ?? []) {
     pool.push({
       id: `object:${obj.name}`,
@@ -208,8 +187,6 @@ export function buildPaletteSources(inputs: PaletteSourceInputs): PaletteSection
   const byId = new Map(pool.map((c) => [c.id, c]));
   const sections: PaletteSection[] = [];
 
-  // Recent-first: resolve the recents id list against the pool, preserving the
-  // recents order and skipping ids no longer present in this context.
   const recentCandidates: PaletteCandidate[] = [];
   const seen = new Set<string>();
   for (const id of inputs.recents ?? []) {
@@ -223,8 +200,7 @@ export function buildPaletteSources(inputs: PaletteSourceInputs): PaletteSection
     sections.push({ category: 'recent', label: CATEGORY_LABELS.recent, candidates: recentCandidates });
   }
 
-  // The remaining category sections, in fixed display order. Candidates already
-  // surfaced in "Recent" are not repeated in their home section.
+  // GUARD(test: extension/test/palette-sources.test.ts::orders recents first, resolved against the pool and de-duped from home sections): an entry would appear twice
   for (const category of SECTION_ORDER) {
     const candidates = pool.filter((c) => c.category === category && !seen.has(c.id));
     if (candidates.length > 0) {

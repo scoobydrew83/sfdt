@@ -23,8 +23,6 @@ function node(
   };
 }
 
-// root(0..100) → a(0..100) → b(25..75). At width 400px, b spans px 100..300 in
-// the depth-2 y band (36..54 with ROW_H 18).
 function tree(): InvocationNode[] {
   const b = node('Foo.baz()', 25, 75);
   const a = node('Foo.bar()', 0, 100, [b]);
@@ -61,7 +59,7 @@ describe('apex-log-flame-chart', () => {
     });
     document.body.appendChild(h.element);
 
-    clickAt(h.canvas, 150, 45); // inside Foo.baz() (depth 2)
+    clickAt(h.canvas, 150, 45);
     expect(selected).not.toBeNull();
     expect(selected!.name).toBe('Foo.baz()');
     h.destroy();
@@ -73,7 +71,7 @@ describe('apex-log-flame-chart', () => {
     const reset = h.element.querySelector<HTMLButtonElement>('button')!;
     expect(reset.textContent).toBe('Reset zoom');
     expect(reset.disabled).toBe(true);
-    clickAt(h.canvas, 150, 45); // zoom into a frame
+    clickAt(h.canvas, 150, 45);
     expect(reset.disabled).toBe(false);
     reset.click();
     expect(reset.disabled).toBe(true);

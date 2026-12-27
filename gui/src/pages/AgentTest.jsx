@@ -4,10 +4,17 @@ import CommandRunner from '../components/CommandRunner.jsx';
 
 const SPEC_RE = /^[A-Za-z][A-Za-z0-9_]*$/;
 
+const RUNNERS = [
+  { value: '', label: 'Detect from the definition' },
+  { value: 'agentforce-studio', label: 'Agentforce Studio (AiTestingDefinition)' },
+  { value: 'testing-center', label: 'Testing Center (AiEvaluationDefinition)' },
+];
+
 export default function AgentTestPage() {
   const [orgs, setOrgs] = useState([]);
   const [org, setOrg]   = useState('');
   const [spec, setSpec] = useState('');
+  const [runner, setRunner] = useState('');
 
   useEffect(() => {
     api.orgs()
@@ -25,7 +32,7 @@ export default function AgentTestPage() {
       <div className="page-header">
         <div className="page-header-text">
           <h1>Agent Test</h1>
-          <p className="page-subtitle">Run an Agentforce agent test (AiEvaluationDefinition) as a gate</p>
+          <p className="page-subtitle">Run an Agentforce agent test (AiTestingDefinition or AiEvaluationDefinition) as a gate</p>
         </div>
       </div>
 
@@ -41,6 +48,12 @@ export default function AgentTestPage() {
                 value={spec}
                 onChange={(e) => setSpec(e.target.value.trim())}
               />
+            </div>
+            <div className="input-field" style={{ minWidth: 220 }}>
+              <label className="input-label" htmlFor="agent-test-runner">Test runner</label>
+              <select id="agent-test-runner" className="input" value={runner} onChange={(e) => setRunner(e.target.value)}>
+                {RUNNERS.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
+              </select>
             </div>
             <div className="input-field" style={{ minWidth: 180 }}>
               <label className="input-label">Org</label>
@@ -60,15 +73,15 @@ export default function AgentTestPage() {
 
       {specValid ? (
         <CommandRunner
-          key={`${spec}:${org}`}
+          key={`${spec}:${runner}:${org}`}
           command="agent-test"
-          label={`sfdt agent-test --spec ${spec}${org ? ` --org ${org}` : ''}`}
-          extraParams={{ spec, targetOrg: org || undefined }}
+          label={`sfdt agent-test --spec ${spec}${runner ? ` --test-runner ${runner}` : ''}${org ? ` --org ${org}` : ''}`}
+          extraParams={{ spec, testRunner: runner || undefined, targetOrg: org || undefined }}
         />
       ) : (
         <div className="card">
           <div className="card-body" style={{ color: 'var(--fg-muted)' }}>
-            Enter an agent test spec (the AiEvaluationDefinition API name) to run.
+            Enter an agent test spec (the AiTestingDefinition or AiEvaluationDefinition API name) to run.
           </div>
         </div>
       )}

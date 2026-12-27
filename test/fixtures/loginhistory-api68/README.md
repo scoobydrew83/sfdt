@@ -22,3 +22,7 @@ check created are renamed `Probe App A`, `B` and `C`. Nothing else was changed.
   detail reads the clients of the retiring subtype it found (`LoginSubType IN ('OAuth
   Username-Password')`), grouped by `LoginSubType, Status, UserId, Application` with
   `MAX(LoginTime) lastLogin`.
+- `soap-login-rows.json`: the field values of real SOAP `login()` attempts (partner and enterprise
+  WSDL, API 31.0, a wrong password), read on 2026-12-23 in an org at API 68.0. The user id and the
+  times are placeholders, and `LoginSubType` is left out because it was not recorded. The same org
+  refused `login()` on API 65.0 with `INVALID_OPERATION`.

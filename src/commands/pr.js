@@ -1,7 +1,7 @@
 import path from 'path';
 import fs from 'fs-extra';
 import { loadConfig } from '../lib/config.js';
-import { print } from '../lib/output.js';
+import { print, emitJson, emitJsonError, withConsoleOnStderr } from '../lib/output.js';
 import { resolveExitCode } from '../lib/exit-codes.js';
 import { postHostComment, PR_HOSTS } from '../lib/pr-comment.js';
 import { SUMMARY_TYPES, loadSummary } from '../lib/pr-summary.js';
@@ -22,41 +22,51 @@ async function snapshotMarkdown(type, config) {
 
 const COMMENT_TYPES = ['monitor', 'audit', ...SUMMARY_TYPES];
 
+/** Post the comment; resolves to what postHostComment says about it. */
+async function postComment(options) {
+  if (options.host && !PR_HOSTS.includes(String(options.host).toLowerCase())) {
+    throw new Error(`--host must be one of: ${PR_HOSTS.join(', ')}`);
+  }
+  const config = await loadConfig();
+
+  let body;
+  let stickyKey = options.stickyKey;
+  if (options.body) {
+    body = options.body;
+  } else if (options.file) {
+    body = await fs.readFile(path.resolve(config._projectRoot, options.file), 'utf-8');
+  } else {
+    const type = String(options.type || 'monitor');
+    if (!COMMENT_TYPES.includes(type)) throw new Error(`--type must be one of: ${COMMENT_TYPES.join(', ')}`);
+    body = SUMMARY_TYPES.includes(type) ? await loadSummary(type, config) : await snapshotMarkdown(type, config);
+    stickyKey = stickyKey ?? type;
+  }
+  if (options.sticky === false) stickyKey = undefined;
+
+  return postHostComment(body, { host: options.host, pr: options.pr, cwd: config._projectRoot, stickyKey });
+}
+
 async function runPrComment(options) {
-  const jsonMode = !!options.json;
+  if (options.json) {
+    try {
+      const result = await withConsoleOnStderr(() => postComment(options));
+      if (result.ok) emitJson(result);
+      else emitJsonError(new Error(`Could not post PR comment: ${result.error}`), { data: result, exitCode: 1 });
+    } catch (err) {
+      emitJsonError(err, { data: { ok: false, error: err.message } });
+    }
+    return;
+  }
   try {
-    if (options.host && !PR_HOSTS.includes(String(options.host).toLowerCase())) {
-      throw new Error(`--host must be one of: ${PR_HOSTS.join(', ')}`);
-    }
-    const config = await loadConfig();
-
-    let body;
-    // Snapshot types keep one comment per type; --body/--file only with --sticky-key.
-    let stickyKey = options.stickyKey;
-    if (options.body) {
-      body = options.body;
-    } else if (options.file) {
-      body = await fs.readFile(path.resolve(config._projectRoot, options.file), 'utf-8');
-    } else {
-      const type = String(options.type || 'monitor');
-      if (!COMMENT_TYPES.includes(type)) throw new Error(`--type must be one of: ${COMMENT_TYPES.join(', ')}`);
-      body = SUMMARY_TYPES.includes(type) ? await loadSummary(type, config) : await snapshotMarkdown(type, config);
-      stickyKey = stickyKey ?? type;
-    }
-    if (options.sticky === false) stickyKey = undefined;
-
-    const result = await postHostComment(body, { host: options.host, pr: options.pr, cwd: config._projectRoot, stickyKey });
-    if (jsonMode) {
-      process.stdout.write(JSON.stringify(result) + '\n');
-    } else if (result.ok) {
+    const result = await postComment(options);
+    if (result.ok) {
       print.success(`${result.action === 'updated' ? 'Updated' : 'Posted'} PR comment (${result.host}).`);
     } else {
       print.error(`Could not post PR comment: ${result.error}`);
+      process.exitCode = 1;
     }
-    if (!result.ok) process.exitCode = 1;
   } catch (err) {
-    if (jsonMode) process.stdout.write(JSON.stringify({ ok: false, error: err.message }) + '\n');
-    else print.error(`pr comment failed: ${err.message}`);
+    print.error(`pr comment failed: ${err.message}`);
     process.exitCode = resolveExitCode(err);
   }
 }
@@ -74,7 +84,7 @@ export function registerPrCommand(program) {
     .option('--host <name>', `Git host: ${PR_HOSTS.join(' | ')} (default: detected from the CI job, else github via gh)`)
     .option('--sticky-key <key>', 'Keep one comment for this key: update it on the next run instead of adding one (default for --type: the type)')
     .option('--no-sticky', 'Always add a new comment')
-    .option('--json', 'Emit the result as JSON')
+    .option('--json', 'Emit the result as one JSON envelope on stdout')
     .action((options) => runPrComment(options));
 
   return pr;

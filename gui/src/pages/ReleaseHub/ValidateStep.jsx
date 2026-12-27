@@ -1,8 +1,6 @@
 import { useState } from 'react';
 import CommandRunner from '../../components/CommandRunner.jsx';
 
-// ─── Validate Step ───────────────────────────────────────────────────────────
-
 export default function ValidateStep({ onMarkDone }) {
   const [isValidated, setIsValidated] = useState(false);
 

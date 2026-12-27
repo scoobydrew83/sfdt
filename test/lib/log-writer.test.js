@@ -20,8 +20,6 @@ afterEach(async () => {
   await fs.remove(tmpDir);
 });
 
-// ── parseSfdtLogLines ─────────────────────────────────────────────────────────
-
 describe('parseSfdtLogLines', () => {
   it('parses check lines into checks array', () => {
     const lines = [
@@ -75,8 +73,6 @@ describe('parseSfdtLogLines', () => {
   });
 });
 
-// ── validateLogSchema ─────────────────────────────────────────────────────────
-
 describe('validateLogSchema', () => {
   it('returns true for a valid preflight log', () => {
     const log = {
@@ -109,8 +105,6 @@ describe('validateLogSchema', () => {
   });
 });
 
-// ── writeLog ──────────────────────────────────────────────────────────────────
-
 describe('writeLog', () => {
   it('writes preflight-latest.json with correct envelope', async () => {
     const data = { status: 'PASS', checks: [{ name: 'git', status: 'PASS', message: 'Clean' }] };
@@ -139,7 +133,7 @@ describe('writeLog', () => {
   it('prunes archive to logRetention count', async () => {
     for (let i = 0; i < 5; i++) {
       await writeLog(tmpDir, 'drift', { status: 'clean', components: [] }, { retention: 3 });
-      await new Promise((r) => setTimeout(r, 2)); // ensure distinct ms timestamps in archive filenames
+      await new Promise((r) => setTimeout(r, 2));
     }
     const archiveDir = path.join(tmpDir, 'drift-results');
     const files = await fs.readdir(archiveDir);
@@ -159,8 +153,6 @@ describe('writeLog', () => {
     expect(files.length).toBe(1);
   });
 });
-
-// ── readLatestLog ─────────────────────────────────────────────────────────────
 
 describe('readLatestLog', () => {
   it('returns null when file does not exist', async () => {
@@ -189,8 +181,6 @@ describe('readLatestLog', () => {
     expect(result).toEqual(envelope);
   });
 });
-
-// ── writeRawLog ───────────────────────────────────────────────────────────────
 
 describe('writeRawLog', () => {
   it('writes a JSON envelope to the archive dir', async () => {
@@ -226,7 +216,6 @@ describe('writeRawLog', () => {
   it('prunes oldest files beyond retention limit', async () => {
     for (let i = 0; i < 3; i++) {
       await writeRawLog(tmpDir, 'deploy', `run ${i}`, { org: 'dev', exitCode: 0, retention: 2 });
-      // Small delay to ensure unique timestamps for deterministic sorting in prune logic
       await new Promise((r) => setTimeout(r, 10));
     }
 

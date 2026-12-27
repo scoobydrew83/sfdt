@@ -1,9 +1,3 @@
-// lib/history.ts replaced four hand-rolled recent-item rings. Two properties are
-// worth pinning: the rings all called chrome.storage.local DIRECTLY, which throws
-// synchronously in an orphaned tab; and Execute Anonymous's saved snippets are
-// deliberately UNCAPPED, so a shared helper with one default would silently
-// delete a user's saved work.
-
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { createHistory, DEFAULT_HISTORY_CAP } from '../lib/history.js';
 import { storageGet } from '../lib/storage.js';
@@ -29,8 +23,6 @@ describe('createHistory()', () => {
   });
 
   it('drops the older copy when the same entry is pushed again', async () => {
-    // Without this a re-run query fills the whole list with itself and the
-    // history stops being a history.
     const h = createHistory<Entry>('sfdt.test.history', { sameAs: sameQuery });
     await h.push({ query: 'SELECT Id FROM Account' });
     await h.push({ query: 'SELECT Id FROM Contact' });
@@ -42,8 +34,6 @@ describe('createHistory()', () => {
   });
 
   it('compares every field that makes an entry distinct', async () => {
-    // The same query text against a different org is NOT the same entry — this
-    // is the part per-feature dedupe kept getting subtly wrong.
     const h = createHistory<Entry>('sfdt.test.history', { sameAs: sameQuery });
     await h.push({ query: 'SELECT Id FROM Account', org: 'prod' });
     await h.push({ query: 'SELECT Id FROM Account', org: 'sandbox' });
@@ -55,13 +45,10 @@ describe('createHistory()', () => {
     for (let i = 0; i < 25; i++) await h.push({ query: `q${i}` });
     const entries = await h.read();
     expect(entries).toHaveLength(DEFAULT_HISTORY_CAP);
-    // The cap drops the OLDEST, not the newest.
     expect(entries[0]!.query).toBe('q24');
   });
 
   it('does NOT cap a list the caller declared unbounded', async () => {
-    // Execute Anonymous's saved snippets are keyed by name and are user-authored
-    // work. Quietly applying the default cap here would delete saved code.
     const snippets = createHistory<Entry>('sfdt.test.snippets', {
       cap: Number.POSITIVE_INFINITY,
       sameAs: sameQuery,
@@ -123,10 +110,6 @@ describe('createHistory() in an orphaned tab', () => {
   });
 
   it('records a query quietly instead of throwing', async () => {
-    // This is the whole point of routing through lib/storage.ts. The four
-    // hand-rolled rings called chrome.storage.local directly, so running a query
-    // in a tab whose extension had just updated threw an uncaught error into
-    // Salesforce's own console.
     invalidateContext();
     const h = createHistory<Entry>('sfdt.test.history', { sameAs: sameQuery });
     await expect(h.push({ query: 'SELECT Id FROM Account' })).resolves.toBeUndefined();
