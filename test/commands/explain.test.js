@@ -296,6 +296,23 @@ describe('a structured result larger than the AI provider takes (U063)', () => {
     expect(process.exitCode).toBeUndefined();
   });
 
+  it('U063: a project context of any size never pushes every failure out', async () => {
+    const all = Array.from({ length: 3 }, (_, i) => failure(i));
+    for (let size = 122000; size <= 131000; size += 100) {
+      vi.clearAllMocks();
+      const { prompt, bytes, limit } = await explain(all, { testConfig: { testClasses: ['T'.repeat(size)] } });
+      expect(bytes).toBeLessThanOrEqual(limit);
+      expect(prompt.match(/"name": "Class\d+"/g), `${size} characters of context`).toHaveLength(3);
+      expect(prompt).not.toContain('omittedToFit');
+    }
+  });
+
+  it('U063: a small project context stays when failures are cut', async () => {
+    const { prompt } = await explain(Array.from({ length: 1000 }, (_, i) => failure(i)));
+    expect(prompt).toContain('Org: dev');
+    expect(prompt).toContain('omittedToFit');
+  });
+
   it('U063: an explain prompt that is itself over the limit skips the AI, says so and does not fail', async () => {
     fs.pathExists.mockResolvedValue(true);
     loadConfig.mockResolvedValue({ ...defaultConfig, _configDir: '/project/.sfdt' });

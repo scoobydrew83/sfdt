@@ -21,6 +21,7 @@ import { runHeuristicAnalysis, fitStructuredForAi, NO_MATCH_MESSAGE } from '../l
 
 const MAX_LOG_SIZE_BYTES = 512 * 1024;
 const MAX_STRUCTURED_BYTES = 64 * 1024 * 1024;
+const LARGE_CONTEXT_SHARE = 0.25;
 
 export function registerExplainCommand(program) {
   program
@@ -108,7 +109,8 @@ export function registerExplainCommand(program) {
             return fitted && { ...fitted, prompt: compose(context, fitted.text) };
           };
           let fitted = fitWith(buildContextBlock([contextBlock, structuredBlock]));
-          if (!fitted) {
+          const contextIsLarge = providerPromptBytes(contextBlock) > limitBytes * LARGE_CONTEXT_SHARE;
+          if (!fitted || (fitted.cut && contextIsLarge)) {
             fitted = fitWith(structuredBlock);
             if (fitted) print.warning('The project context is too large for the AI provider and was left out of the AI analysis.');
           }
