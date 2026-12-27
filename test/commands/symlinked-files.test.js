@@ -105,6 +105,17 @@ describe('files a repository commits as symlinks', () => {
     expect(process.exitCode).toBe(1);
   });
 
+  it('changelog release does not write through a linked changelogs folder', async () => {
+    const outside = path.join(dir, 'home', 'core.md');
+    await fs.writeFile(outside, CHANGELOG);
+    await link('changelogs', path.dirname(outside));
+    loadConfig.mockResolvedValue({ _projectRoot: project, packageDirectories: [{ name: 'core', path: 'force-app' }] });
+    await run('changelog', 'release', '1.1.0', '--package', 'core');
+    expect(await fs.readFile(outside, 'utf8')).toBe(CHANGELOG);
+    expect(await fs.readdir(path.dirname(outside))).toEqual(['core.md', 'secret.log']);
+    expect(print.error).toHaveBeenCalledWith(expect.stringContaining('resolves outside the project'));
+  });
+
   it('release does not write AI release notes through a link', async () => {
     await link('release-notes/rl-1.1.0-RELEASE-NOTES.md');
     await run('release', '1.1.0', '--no-commit');

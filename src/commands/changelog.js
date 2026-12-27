@@ -181,6 +181,8 @@ export function registerChangelogCommand(program) {
         const changelogRelPath = resolveChangelogPath(config, options.package);
         const changelogPath = path.join(config._projectRoot, changelogRelPath);
 
+        await readFileContained(containmentRoots(config._projectRoot, path.dirname(changelogPath)), changelogPath, { label: 'changelog' });
+
         print.info(`Releasing version ${version} in ${changelogRelPath}...`);
 
         const scriptPath = path.join(SCRIPTS_DIR, 'lib', 'changelog-utils.sh');
