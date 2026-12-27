@@ -173,6 +173,12 @@ export async function listLinksAtRef(ref, paths, cwd, env = {}) {
     }));
 }
 
+/** Whether git ignores the file of this name in the folder. */
+export async function isIgnoredByGit(folder, name) {
+  const result = await execa('git', ['check-ignore', '-q', '--', `./${name}`], { cwd: folder, env: NO_OUTER_REPOSITORY, reject: false });
+  return result.exitCode === 0;
+}
+
 /** What git sets for a hook, and what would point a command in a submodule at the repository around it. */
 const NO_OUTER_REPOSITORY = {
   GIT_DIR: undefined,

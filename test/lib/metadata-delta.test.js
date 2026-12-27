@@ -381,6 +381,35 @@ describe('a member is deleted only when no component of that name is left at the
       expect((await delta(base)).destructive).toEqual({ ApexClass: ['Gone'] });
     });
 
+    it('still deletes when a symlink that git ignores leads nowhere', async () => {
+      await start('.');
+      await repo.write('.gitignore', 'out/\n');
+      await repo.write('out/log.txt', 'x');
+      await fs.symlink('missing', path.join(repo.root, 'out/latest'));
+      const base = repo.commit('base');
+      await drop('Gone');
+      repo.commit('drop');
+      expect((await delta(base)).destructive).toEqual({ ApexClass: ['Gone'] });
+    });
+
+    it.each([
+      ['holds back every deletion when git wrote a link to a folder as a text file', '../common', {}],
+      ['still deletes when git wrote a link to a file as a text file', '../common/readme.txt', { ApexClass: ['Gone'] }],
+    ])('%s', async (_, target, destructive) => {
+      await start('pkg');
+      await repo.write('pkg/classes/.gitkeep', '');
+      await repo.write('common/readme.txt', 'x');
+      await fs.symlink(target, path.join(repo.root, 'pkg/shared'));
+      const base = repo.commit('base');
+      await drop('Gone');
+      repo.commit('drop');
+      repo.git('config', 'core.symlinks', 'false');
+      await fs.remove(path.join(repo.root, 'pkg/shared'));
+      repo.git('checkout', '--', 'pkg/shared');
+      expect((await fs.lstat(path.join(repo.root, 'pkg/shared'))).isFile()).toBe(true);
+      expect((await delta(base)).destructive).toEqual(destructive);
+    });
+
     it('holds back every deletion when a committed symlink leads nowhere', async () => {
       await start('pkg');
       await repo.write('pkg/classes/.gitkeep', '');

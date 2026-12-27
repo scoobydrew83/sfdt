@@ -1,6 +1,6 @@
 import path from 'path';
 import fs from 'node:fs/promises';
-import { diffNameStatus, listFilesAtRef, listLinksAtRef, listSubmodulesAtRef, showFileAtRef, isSafeGitRef, resolveCommitId } from './git-utils.js';
+import { diffNameStatus, listFilesAtRef, isIgnoredByGit, listLinksAtRef, listSubmodulesAtRef, showFileAtRef, isSafeGitRef, resolveCommitId } from './git-utils.js';
 import { parseDiffToMetadata, parseNameStatus, countMembers } from './metadata-mapper.js';
 import { createForceIgnore, holdsInFileMembers, readInFileMembers } from './metadata-registry.js';
 import { isNeverSource, isUnderFolders, listFilesOnDisk } from './source-dirs.js';
@@ -188,10 +188,14 @@ async function findFilesGitDoesNotList(dirs, { headFiles, head, headName, reacha
       const below = folder === '.' ? link : link.slice(folder.length + 1);
       return !below.split('/').some(isNeverSource);
     });
-  const unanswered = new Set(onDisk.dangling);
+  const unanswered = new Set();
+  for (const link of onDisk.dangling) {
+    const folder = await fs.realpath(path.join(cwd, path.dirname(link)));
+    if (!(await isIgnoredByGit(folder, path.basename(link)))) unanswered.add(link);
+  }
   for (const { path: link, commit } of links ?? []) {
     if (commit || !mayHoldSource(link)) continue;
-    if (!(await fs.stat(path.join(cwd, link)).catch(() => null))) unanswered.add(link);
+    if (!(await leadsSomewhere(path.join(cwd, link)))) unanswered.add(link);
   }
   for (const link of unanswered) unlisted.push(`the link "${link}" leads nowhere`);
   const realCwd = await fs.realpath(cwd).catch(() => cwd);
@@ -199,7 +203,7 @@ async function findFilesGitDoesNotList(dirs, { headFiles, head, headName, reacha
   for (const { path: submodule, current } of submodules ?? []) {
     if (current || !(await isReached(submodule, packageDirs, onDisk.visited))) continue;
     const name = path.relative(realCwd, submodule).split(path.sep).join('/');
-    unlisted.push(`the submodule "${name}" is not checked out at the commit ${headName} has`);
+    unlisted.push(`the submodule "${name}" is not checked out at the commit ${headName} has, or git cannot read it`);
   }
   for (const dir of new Set(dirs)) {
     if ([...headFiles, ...diskFiles].some((file) => isUnderFolders([dir], file))) continue;
@@ -209,6 +213,19 @@ async function findFilesGitDoesNotList(dirs, { headFiles, head, headName, reacha
   }
   const inCheckout = new Set(checkedOut ?? []);
   return { files, tracked: diskFiles.filter((file) => inCheckout.has(file)), unlisted };
+}
+
+/**
+ * Whether what a committed symlink leads to was read. Without symlink support
+ * (`core.symlinks=false`, usual on Windows) git writes a text file that holds the
+ * target: that answers for a link to a file, not for a link to a folder.
+ */
+async function leadsSomewhere(link) {
+  const found = await fs.stat(link).catch(() => null);
+  if (!found?.isFile() || (await fs.lstat(link)).isSymbolicLink()) return found !== null;
+  const target = path.resolve(path.dirname(link), (await fs.readFile(link, 'utf8')).trim());
+  const behind = await fs.stat(target).catch(() => null);
+  return behind !== null && !behind.isDirectory();
 }
 
 /**
