@@ -10,6 +10,7 @@ import { defaultApiVersion } from './api-version-default.js';
 import { renderPackageXml, unmappedFilesError } from './metadata-mapper.js';
 import { computeMetadataDelta } from './metadata-delta.js';
 import { notDeletedReport } from './deletion-safeguard.js';
+import { packageDiffScope } from './source-dirs.js';
 
 /**
  * Write a package.xml from the metadata that changed between two git refs, and
@@ -39,7 +40,6 @@ export async function generateManifest(config, options, { json = false } = {}) {
     warnings.push(msg);
     print.warning(msg);
   };
-  const sourcePath = config.defaultSourcePath || 'force-app/main/default';
   const apiVersion = config.sourceApiVersion || defaultApiVersion();
   const manifestDir = config.manifestDir || 'manifest/release';
 
@@ -59,8 +59,7 @@ export async function generateManifest(config, options, { json = false } = {}) {
   const pkgTarget = options.package || 'all';
   const packages = config.packageDirectories || [];
 
-  let diffPaths;
-  let diffSourcePath = sourcePath;
+  let scope;
   if (pkgTarget !== 'all') {
     if (packages.length === 0) {
       throw new Error(`--package requires packageDirectories to be configured in .sfdt/config.json`);
@@ -69,15 +68,13 @@ export async function generateManifest(config, options, { json = false } = {}) {
     if (!matched) {
       throw new Error(`Unknown package "${pkgTarget}". Available: ${packages.map((p) => p.name).join(', ')}`);
     }
-    diffPaths = [matched.path + '/'];
-    diffSourcePath = matched.path;
+    scope = packageDiffScope(config, [matched]);
   } else {
-    diffPaths = packages.length > 0
-      ? [...new Set(packages.map((p) => p.path.split('/')[0] + '/'))]
-      : [sourcePath.split('/')[0] + '/'];
+    scope = packageDiffScope(config);
   }
 
   print.header(`Smart Manifest (${options.base}...${options.head})${pkgTarget !== 'all' ? ` [${pkgTarget}]` : ''}`);
+  scope.warnings.forEach(warn);
 
   const baseRef = await resolveBaseRef(options.base, options.head, projectRoot);
   if (baseRef !== options.base) {
@@ -87,9 +84,9 @@ export async function generateManifest(config, options, { json = false } = {}) {
   const { additive, destructive, unknown, unlistable, ignored, notDeleted, addCount, delCount } = await computeMetadataDelta({
     baseRef,
     head: options.head,
-    paths: diffPaths,
+    paths: scope.paths,
     cwd: projectRoot,
-    sourcePath: diffSourcePath,
+    protect: scope.leftOut,
   });
 
   // GUARD(test: test/commands/manifest-git.test.js::U009: a changed Data Cloud file fails with the truth about its type, and): a manifest without the unmapped files would look complete

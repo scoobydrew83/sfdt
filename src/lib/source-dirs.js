@@ -1,3 +1,5 @@
+import path from 'path';
+
 /**
  * Build repeated `--source-dir <path>` argument pairs for `sf project
  * retrieve` commands from configured packageDirectories, falling back to
@@ -11,4 +13,89 @@ export function buildSourceDirArgs(config) {
     ? config.packageDirectories.map((d) => d.path)
     : [config.defaultSourcePath ?? 'force-app/main/default'];
   return dirs.flatMap((d) => ['--source-dir', d]);
+}
+
+const toPosix = (p) => p.split(path.sep).join('/');
+
+const projectRootOf = (config) => path.resolve(config._projectRoot ?? process.cwd());
+
+function relativeToRoot(root, dir) {
+  // GUARD(test: test/lib/quality-gate-package-dirs.test.js::G17: package directories become project-relative POSIX paths, "." is the whole): sfdx-project.json may be written on Windows
+  const given = String(dir ?? '').replace(/\\/g, '/');
+  const rel = path.relative(root, path.resolve(root, given.split('/').join(path.sep)));
+  const outside = rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel);
+  return { rel, outside };
+}
+
+/**
+ * The package directories as project-relative POSIX paths, the form git
+ * prints (`git diff --relative`) and Code Analyzer's locations are turned
+ * into: `./force-app`, `force-app/` and `.\force-app` become `force-app`;
+ * `.` or `./` is the whole project and stays `.`. A directory outside the
+ * project root is refused: skipping it would let its changes pass unscanned.
+ */
+export function normalizePackageDirs(config, packages = config.packageDirectories) {
+  const root = projectRootOf(config);
+  const raw = packages?.length
+    ? packages.map((d) => d.path)
+    : [config.defaultSourcePath ?? 'force-app'];
+  const out = [];
+  for (const d of raw) {
+    const { rel, outside } = relativeToRoot(root, d);
+    if (outside) {
+      throw new Error(`package directory "${d}" is outside the project root (${root})`);
+    }
+    const dir = rel === '' ? '.' : toPosix(rel);
+    if (!out.includes(dir)) out.push(dir);
+  }
+  return out;
+}
+
+export function packageDiffPaths(config, packages = config.packageDirectories) {
+  const dirs = packages?.length
+    ? normalizePackageDirs(config, packages)
+    : normalizePackageDirs(config, []).map((dir) => dir.split('/')[0]);
+  return dirs.map((dir) => (dir === '.' ? dir : `${dir}/`));
+}
+
+function outsidePackageDirs(config) {
+  const root = projectRootOf(config);
+  const out = [];
+  for (const d of config.packageDirectories ?? []) {
+    const { rel, outside } = relativeToRoot(root, d.path);
+    if (outside && !out.includes(`${toPosix(rel)}/`)) out.push(`${toPosix(rel)}/`);
+  }
+  return out;
+}
+
+export function packageDiffScope(config, packages = config.packageDirectories) {
+  const root = projectRootOf(config);
+  const listed = packages ?? [];
+  const leftOut = outsidePackageDirs(config);
+  const outside = listed.filter((d) => relativeToRoot(root, d.path).outside);
+  if (outside.length === 0) return { paths: packageDiffPaths(config, listed), warnings: [], leftOut };
+
+  const names = outside.map((d) => `"${d.path}"`).join(', ');
+  const one = outside.length === 1;
+  if (outside.length === listed.length) {
+    throw new Error(
+      `No package directory to compare is inside the project folder (${root}): ${names} ${one ? 'is' : 'are'} outside it.`,
+    );
+  }
+  return {
+    paths: packageDiffPaths(config, listed.filter((d) => !outside.includes(d))),
+    warnings: [
+      one
+        ? `The package directory ${names} is outside the project folder: changes there are not compared, and components it holds are not deleted.`
+        : `The package directories ${names} are outside the project folder: changes there are not compared, and components they hold are not deleted.`,
+    ],
+    leftOut,
+  };
+}
+
+export function isUnderFolders(folders, filePath) {
+  return folders.some((folder) => {
+    const dir = folder.replace(/\/+$/, '');
+    return dir === '.' || filePath.startsWith(`${dir}/`);
+  });
 }

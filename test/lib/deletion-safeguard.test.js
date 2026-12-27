@@ -59,6 +59,23 @@ describe('decideDeletions', () => {
     });
   });
 
+  it('I153: when a package directory could not be listed, nothing is listed as deleted and each member says why', () => {
+    const unlisted = ['git cannot list the package directory "../shared" at HEAD', 'git lists no file in the package directory "../gone" at HEAD'];
+
+    const result = decide(gone, [`${SRC}/classes/Other.cls`, `${SRC}/classes/Other.cls-meta.xml`], { unlisted });
+
+    const reason =
+      'git cannot list the package directory "../shared" at HEAD, and git lists no file in the package directory "../gone" at HEAD, so whether it still holds this component is not known';
+    expect(result).toEqual({
+      deleted: [],
+      notDeleted: [
+        { type: 'ApexClass', member: 'Gone', code: 'source-unlisted', reason, path: null },
+        { type: 'LightningComponentBundle', member: 'card', code: 'source-unlisted', reason, path: null },
+      ],
+    });
+    expect(decide(gone, [`${SRC}/classes/Other.cls`], { unlisted: [] }).notDeleted).toEqual([]);
+  });
+
   it('U011: a file the library cannot place, with the path of a removed file, leaves the name undecided', () => {
     const result = decide(gone, [`force-app/attic/card/card.js`]);
 

@@ -121,6 +121,11 @@ async function runSmartDeploy(config, options, { warnings = [] } = {}) {
     noOverwriteManifest: options.overwriteManifest,
   });
 
+  for (const warning of prep.warnings ?? []) {
+    print.warning(warning);
+    warnings.push(warning);
+  }
+
   const outcome = (fields) => smartDeployOutcome({ options, org, isProd, base, head, prep, ...fields });
   try {
     if (prep.addCount === 0 && prep.delCount === 0) {

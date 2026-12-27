@@ -92,6 +92,62 @@ describe('generateReleaseManifest', () => {
     expect(readme).toContain(`**Generated:** ${formatReleaseDate(new Date())}`);
   });
 
+  it('I153: a release of one package keeps a class its sibling outside the project still holds, and holds back every deletion when git cannot list that sibling', async () => {
+    const repo = await createGitRepo('sfdt-release-outside-');
+    repos.push(repo);
+    const dirs = [{ name: 'force-app', path: 'force-app' }, { name: 'shared', path: '../shared' }];
+    const inApp = { _projectRoot: path.join(repo.root, 'apps/crm'), packageDirectories: dirs };
+    await repo.write('apps/crm/sfdx-project.json', `${JSON.stringify({ packageDirectories: dirs })}\n`);
+    await repo.write('sfdx-project.json', `${JSON.stringify({ packageDirectories: dirs })}\n`);
+    for (const root of ['apps/crm/', '']) {
+      for (const name of ['Alpha', 'Dup', 'Gone']) await writeApexClass(repo, `${root}${SRC}`, name);
+    }
+    await writeApexClass(repo, 'apps/shared/main/default', 'Dup');
+    repo.commit('base');
+    repo.git('tag', 'v1.0.0');
+    for (const root of ['apps/crm/', '']) {
+      for (const file of ['Dup.cls', 'Dup.cls-meta.xml', 'Gone.cls', 'Gone.cls-meta.xml']) await repo.remove(`${root}${SRC}/classes/${file}`);
+      await writeApexClass(repo, `${root}${SRC}`, 'Fresh');
+    }
+    repo.commit('work');
+
+    const below = await generateReleaseManifest(config(repo, inApp), { version: '1.1.0', packageTarget: 'force-app' });
+    expect(below.destructive).toEqual({ ApexClass: ['Gone'] });
+    expect(below.notDeleted.map((d) => `${d.member}: ${d.reason}`)).toEqual([
+      'Dup: still in the source at ../shared/main/default/classes/Dup.cls-meta.xml',
+    ]);
+
+    const atRoot = await generateReleaseManifest(config(repo, { packageDirectories: dirs }), { version: '1.1.0', packageTarget: 'force-app' });
+    expect(atRoot.additive).toEqual({ ApexClass: ['Fresh'] });
+    expect(atRoot.destructive).toEqual({});
+    expect(atRoot.notDeleted.map((d) => `${d.member}: ${d.code}`)).toEqual(['Dup: source-unlisted', 'Gone: source-unlisted']);
+  });
+
+  it('I153: a release of all packages keeps the classes that package directories one and two levels above the project still hold', async () => {
+    const repo = await createGitRepo('sfdt-release-above-');
+    repos.push(repo);
+    const dirs = [{ name: 'force-app', path: 'force-app' }, { name: 'shared', path: '../../shared' }, { name: 'lib', path: '../lib' }];
+    await repo.write('apps/crm/sfdx-project.json', `${JSON.stringify({ packageDirectories: dirs })}\n`);
+    for (const name of ['InLib', 'InShared', 'Gone']) await writeApexClass(repo, `apps/crm/${SRC}`, name);
+    await writeApexClass(repo, 'shared/main/default', 'InShared');
+    await writeApexClass(repo, 'apps/lib/main/default', 'InLib');
+    repo.commit('base');
+    repo.git('tag', 'v1.0.0');
+    for (const name of ['InLib', 'InShared', 'Gone']) {
+      for (const file of [`${name}.cls`, `${name}.cls-meta.xml`]) await repo.remove(`apps/crm/${SRC}/classes/${file}`);
+    }
+    repo.commit('work');
+
+    const inApp = { _projectRoot: path.join(repo.root, 'apps/crm'), packageDirectories: dirs };
+    const release = await generateReleaseManifest(config(repo, inApp), { version: '1.1.0' });
+
+    expect(release.destructive).toEqual({ ApexClass: ['Gone'] });
+    expect(release.notDeleted.map((d) => `${d.member}: ${d.reason}`)).toEqual([
+      'InLib: still in the source at ../lib/main/default/classes/InLib.cls-meta.xml',
+      'InShared: still in the source at ../../shared/main/default/classes/InShared.cls-meta.xml',
+    ]);
+  });
+
   it('V06: a release tag with a character outside the ref pattern (v1.0.0+build.1) is read by the commit it names', async () => {
     const labels = `${SRC}/labels/CustomLabels.labels-meta.xml`;
     const repo = await project({ tag: null });

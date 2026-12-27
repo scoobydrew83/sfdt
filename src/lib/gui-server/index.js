@@ -24,7 +24,7 @@ import { buildScriptEnv } from '../script-runner.js';
 import { defaultApiVersion } from '../api-version-default.js';
 import { fetchOrgInventory, fetchInventory, listMetadataTypes, listMetadataMembers } from '../org-inventory.js';
 import { isSafeGitRef, resolveBaseRef } from '../git-utils.js';
-import { buildSourceDirArgs } from '../source-dirs.js';
+import { buildSourceDirArgs, packageDiffScope } from '../source-dirs.js';
 import { initCache, getDelta, updateCache } from '../pull-cache.js';
 import { DEFAULT_UI_PORT } from '../ui-port.js';
 import { parallelRetrieve } from '../parallel-retrieve.js';
@@ -1714,7 +1714,6 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
       }
       const packages = config.packageDirectories ?? [];
       const projectRoot = config._projectRoot ?? process.cwd();
-      const sourcePath = config.defaultSourcePath ?? 'force-app/main/default';
       const apiVersion = config.sourceApiVersion || defaultApiVersion();
 
       const { renderPackageXml: renderXml, unmappedFilesError } = await import('../metadata-mapper.js');
@@ -1722,25 +1721,25 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
 
       const baseRef = await resolveBaseRef(base, head, projectRoot);
 
-      let diffPaths;
-      let diffSourcePath = sourcePath;
+      let compared = packages;
       if (pkg !== 'all' && packages.length > 0) {
         const matched = packages.find((p) => p.name === pkg);
         if (!matched) return res.status(400).json({ error: `Unknown package "${pkg}"` });
-        diffPaths = [matched.path + '/'];
-        diffSourcePath = matched.path;
-      } else {
-        diffPaths = packages.length > 0
-          ? [...new Set(packages.map((p) => p.path.split('/')[0] + '/'))]
-          : [sourcePath.split('/')[0] + '/'];
+        compared = [matched];
+      }
+      let scope;
+      try {
+        scope = packageDiffScope(config, compared);
+      } catch (err) {
+        return res.status(400).json({ error: err.message });
       }
 
       const { additive, destructive, unknown, unlistable, notDeleted, addCount, delCount } = await computeMetadataDelta({
         baseRef,
         head,
-        paths: diffPaths,
+        paths: scope.paths,
         cwd: projectRoot,
-        sourcePath: diffSourcePath,
+        protect: scope.leftOut,
       });
       const unmapped = unmappedFilesError(unknown, unlistable);
       if (unmapped) {
@@ -1801,7 +1800,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
         }
       }
 
-      res.json({ xml, addCount, delCount, notDeleted, filename, path: savedPath, ok: true });
+      res.json({ xml, addCount, delCount, notDeleted, warnings: scope.warnings, filename, path: savedPath, ok: true });
     } catch (err) {
       res.status(500).json({ error: err.message });
     }

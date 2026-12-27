@@ -13,11 +13,16 @@ import { createForceIgnore, holdsInFileMembers, readInFileMembers } from './meta
  *   member is deleted only when it is gone at the head ref;
  * - the content of files that keep many members inside them (CustomLabels), so
  *   the delta names the labels that changed, not the whole file;
- * - every file the head ref holds in any package directory, and the project's
- *   namespace there, so the last step before a deletion
+ * - every file the head ref holds in the package directories and in the top
+ *   folder of each compared path, and its namespace, so the last step before a deletion
  *   (deletion-safeguard.js) can ask the Salesforce library whether a component
  *   of that name is still in the source. A member it keeps out of
- *   `destructive` comes back in `notDeleted` with the reason.
+ *   `destructive` comes back in `notDeleted` with the reason;
+ * - every file the head ref holds in a package directory outside the project
+ *   (`../shared`), whether `protect` names it or `sfdx-project.json` at the
+ *   head ref does. Such a directory is not compared, and a component it holds
+ *   is not deleted. When git cannot list one, or lists no file in it, no
+ *   deletion is decided: every removed member comes back in `notDeleted`.
  *
  * Every path is relative to `cwd`, the project root, which may be a
  * subdirectory of the repository.
@@ -25,9 +30,11 @@ import { createForceIgnore, holdsInFileMembers, readInFileMembers } from './meta
  * @param {object} args
  * @param {string} args.baseRef - Ref to diff from (already a merge-base when the caller wants one)
  * @param {string} [args.head] - Ref to diff to
- * @param {string[]} args.paths - Path prefixes that scope the diff
+ * @param {string[]} args.paths - Path prefixes that scope the diff: the package
+ *   directories, from packageDiffPaths (src/lib/source-dirs.js)
  * @param {string} args.cwd - Project root
- * @param {string} [args.sourcePath] - See parseDiffToMetadata
+ * @param {string[]} [args.protect] - Package directories outside the project
+ *   that are not compared, relative to `cwd` (`leftOut` of packageDiffScope)
  * @returns {Promise<{
  *   additive: Record<string, string[]>,
  *   destructive: Record<string, string[]>,
@@ -40,12 +47,12 @@ import { createForceIgnore, holdsInFileMembers, readInFileMembers } from './meta
  *   changedFiles: number,
  * }>}
  */
-export async function computeMetadataDelta({ baseRef, head = 'HEAD', paths, cwd, sourcePath }) {
+export async function computeMetadataDelta({ baseRef, head = 'HEAD', paths, cwd, protect }) {
   const diffResult = await diffNameStatus(baseRef, head, paths, cwd);
   if (diffResult.exitCode !== 0) {
     throw new Error(`git diff failed: ${diffResult.stderr || 'unknown error'}`);
   }
-  return metadataDeltaFromDiff(diffResult.stdout, { baseRef, head, paths, cwd, sourcePath });
+  return metadataDeltaFromDiff(diffResult.stdout, { baseRef, head, paths, cwd, protect });
 }
 
 /**
@@ -53,7 +60,10 @@ export async function computeMetadataDelta({ baseRef, head = 'HEAD', paths, cwd,
  * diff must have been taken with `--relative` from `cwd`, and should have been
  * taken with `-z` (diffNameStatus does both).
  */
-export async function metadataDeltaFromDiff(diffOutput, { baseRef: baseName, head: headName = 'HEAD', paths, cwd, sourcePath }) {
+export async function metadataDeltaFromDiff(
+  diffOutput,
+  { baseRef: baseName, head: headName = 'HEAD', paths, cwd, protect = [] },
+) {
   const entries = parseNameStatus(diffOutput || '');
   if (entries.length === 0) {
     return {
@@ -62,6 +72,7 @@ export async function metadataDeltaFromDiff(diffOutput, { baseRef: baseName, hea
       unknown: [],
       unlistable: [],
       ignored: [],
+      outOfScope: [],
       notDeleted: [],
       addCount: 0,
       delCount: 0,
@@ -75,26 +86,38 @@ export async function metadataDeltaFromDiff(diffOutput, { baseRef: baseName, hea
   // GUARD(test: test/lib/metadata-delta.test.js::a class deleted from one package directory and still in another, outside): a component moved to another package directory is still in the source
   const removes = entries.some((e) => e.status === 'D' || e.status === 'R');
   const project = await readProjectAtRef({ head, cwd });
-  const headPaths = [...new Set([...paths, ...project.packageDirectories])];
-  const [headFiles, baseFiles] = await Promise.all([
+  const holding = [...paths, ...project.packageDirectories];
+  const headPaths = [...new Set([...holding, ...holding.map(topFolder)])];
+  const outside = [...new Set([...protect, ...project.outside])].filter((dir) => !paths.includes(dir));
+  const [listed, baseFiles, ...outsideFiles] = await Promise.all([
     listFilesAtRef(head, headPaths, cwd),
     removes ? listFilesAtRef(baseRef, paths, cwd) : Promise.resolve(null),
+    ...outside.map((dir) => listFilesAtRef(head, [dir], cwd)),
   ]);
   // GUARD(test: test/lib/metadata-delta.test.js::V06: a ref git resolves to no commit still fails, and a blob or a range is no): without the lists a deletion is judged from the changed paths alone
-  if (headFiles === null) throw unlistedRefError(headName);
+  if (listed === null) throw unlistedRefError(headName);
   if (removes && baseFiles === null) throw unlistedRefError(baseName);
+
+  // GUARD(test: test/lib/metadata-delta.test.js::U011: a package directory outside the git repository is not read, and holds back every deletion): a directory git cannot list may still hold a removed component
+  const unlisted = [];
+  outside.forEach((dir, i) => {
+    const name = `the package directory "${dir.replace(/\/+$/, '')}" at ${headName}`;
+    if (outsideFiles[i] === null) unlisted.push(`git cannot list ${name}`);
+    else if (outsideFiles[i].length === 0) unlisted.push(`git lists no file in ${name}`);
+  });
+  const headFiles = [...new Set([...listed, ...outsideFiles.flatMap((files) => files ?? [])])];
 
   const inFileChanges = await collectInFileChanges(entries, { baseRef, head, cwd });
   const headMembers = await collectHeadInFileMembers(inFileChanges, { headFiles, head, cwd });
 
   const result = parseDiffToMetadata(diffOutput, {
-    sourcePath,
     projectRoot: cwd,
     headFiles,
     baseFiles: baseFiles ?? undefined,
     inFileChanges,
     headMembers,
     namespace: project.namespace,
+    unlisted,
   });
   return {
     ...result,
@@ -102,6 +125,11 @@ export async function metadataDeltaFromDiff(diffOutput, { baseRef: baseName, hea
     delCount: countMembers(result.destructive),
     changedFiles: entries.length,
   };
+}
+
+function topFolder(prefix) {
+  const first = prefix.split('/')[0];
+  return ['', '.', '..'].includes(first) ? prefix : `${first}/`;
 }
 
 /** `ref` itself when its name is safe to pass on, else the commit id git resolves it to. */
@@ -118,10 +146,11 @@ function unlistedRefError(ref) {
 /**
  * What `sfdx-project.json` says at the head ref: the package directories, as
  * path prefixes, and the namespace. A project file that is missing or
- * unreadable names neither.
+ * unreadable names neither. A package directory outside the project is in
+ * `outside`, relative to `cwd` like the others.
  */
 async function readProjectAtRef({ head, cwd }) {
-  const out = { packageDirectories: [], namespace: undefined };
+  const out = { packageDirectories: [], outside: [], namespace: undefined };
   const text = await showFileAtRef(head, 'sfdx-project.json', cwd);
   if (text === null) return out;
   let project;
@@ -134,9 +163,12 @@ async function readProjectAtRef({ head, cwd }) {
   for (const dir of Array.isArray(project?.packageDirectories) ? project.packageDirectories : []) {
     if (typeof dir?.path !== 'string') continue;
     const clean = path.posix.normalize(dir.path.split('\\').join('/')).replace(/\/+$/, '');
-    // GUARD(test: test/lib/metadata-delta.test.js::U011: a package directory outside the project is not read): files outside the project must not be read
-    if (!clean || clean === '.' || clean.startsWith('../') || clean === '..' || path.posix.isAbsolute(clean)) continue;
-    out.packageDirectories.push(`${clean}/`);
+    const rel = path.posix.isAbsolute(clean) ? path.relative(cwd, clean).split(path.sep).join('/') : clean;
+    if (rel === '..' || rel.startsWith('../') || path.isAbsolute(rel)) {
+      out.outside.push(`${rel}/`);
+      continue;
+    }
+    out.packageDirectories.push(['', '.'].includes(rel) ? '.' : `${rel}/`);
   }
   return out;
 }

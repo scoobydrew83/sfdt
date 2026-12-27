@@ -22,6 +22,8 @@ import { showControlChars } from './control-chars.js';
  *    differently or cannot place it: its name cannot be decided. A file the
  *    library reads as a component of another type does not count.
  * 3. Could the library not read the head ref at all? Then nothing is decided.
+ * 4. Is there a package directory git could not list at the head ref
+ *    (`unlisted`)? Then nothing is decided either: it may hold any of them.
  *
  * Names are compared the way an org compares them: without regard to case,
  * URL-encoding or Unicode form, and without the project's namespace prefix.
@@ -76,13 +78,18 @@ export function createNameKeys(namespace) {
  *   Members the head ref holds inside files (the labels of every CustomLabels file)
  * @param {{ denies: (filePath: string) => boolean }} context.forceIgnore
  * @param {{ nameKey: Function, memberKey: Function }} context.keys - See createNameKeys
+ * @param {string[]} [context.unlisted] - One sentence part for each package directory whose
+ *   files at the head ref are not in `headFiles` because git could not list them
  * @param {Function} [context.read] - Reads a file list as source directories (readSourceComponents)
  * @returns {{
  *   deleted: Array<{ type: string, member: string }>,
  *   notDeleted: Array<{ type: string, member: string, code: string, reason: string, path: string|null }>,
  * }}
  */
-export function decideDeletions(candidates, { head, headFiles, headMembers = [], forceIgnore, keys, read = readSourceComponents }) {
+export function decideDeletions(
+  candidates,
+  { head, headFiles, headMembers = [], forceIgnore, keys, read = readSourceComponents, unlisted = [] },
+) {
   const { nameKey, memberKey } = keys;
   const deleted = [];
   const notDeleted = [];
@@ -107,6 +114,11 @@ export function decideDeletions(candidates, { head, headFiles, headMembers = [],
     }
     return { deleted, notDeleted: sorted(notDeleted) };
   };
+
+  // GUARD(test: test/lib/deletion-safeguard.test.js::I153: when a package directory could not be listed, nothing is listed as deleted): a directory git could not list may still hold any removed component
+  if (unlisted.length > 0) {
+    return keepAll('source-unlisted', `${unlisted.join(', and ')}, so whether it still holds this component is not known`);
+  }
 
   // GUARD(test: test/lib/deletion-safeguard.test.js::U011: files in a bundle folder the change emptied hold back every candidate but): a bundle left without deployable files must hold back other candidates
   const emptied = new Map();

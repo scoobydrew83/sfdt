@@ -9,6 +9,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A change in a package directory other than the default one is no longer left out** (#153). In a
+  project with more than one package directory, `sfdt manifest`, `sfdt deploy --smart`,
+  `sfdt pr-description`, the component list of `sfdt review` and the dashboard's "Build manifest from git
+  diff" counted a changed file only when its path contained the default source path or the text
+  `force-app/`. Additions, changes and deletions elsewhere were dropped without a word: a smart deploy
+  reported success without them, and `sfdt manifest` said "No metadata changes detected". They now
+  compare every package directory of `sfdx-project.json`, each matched as a whole folder (`pkg` is not
+  `pkg2`), and a component moved from one package directory to another is redeployed from its new
+  place. A project whose one package directory is a top-level folder, written as
+  `force-app`, gives the same output as before. What to know when you upgrade:
+  - A changed file with no metadata type in one of those other package directories now stops a manifest
+    or a smart deploy, as it already did in the default one. Add it to `.forceignore` if it is not
+    metadata.
+  - A package directory is compared as written, no longer as its first folder: with `packages/a` and
+    `packages/b`, or the single package directory `force-app/main/default`, a changed file in another
+    folder below `packages/` or `force-app/` is out of scope. A deploy from a manifest could not send it.
+  - Deletions are still judged over the whole first folder: a removed component that is still in the
+    source under `packages/` or `force-app/`, in a package directory or beside one, is not deleted and
+    is named with the reason, also when it was moved there. `sfdt release` now does the same. A copy in a
+    top folder that holds no package directory (`unpackaged/`) does not keep a deletion back. Until now
+    it did when a package directory was written with `./` or `../` in front: `./force-app` now gives the
+    same result as `force-app`.
+  - A package directory outside the project folder (`../shared`) is left out of the comparison: these
+    commands go on with the others and warn once, naming it (with `--json`, in `warnings`). Changes
+    there are not compared, and a component it holds is not deleted, as before: a class or a label
+    removed from the project and still in that directory, or moved there, stays out of the destructive
+    manifest. When git cannot list that directory (it is outside the git repository) or lists no file
+    in it, no deletion of that run is decided: every removed component is named with the reason (code
+    `source-unlisted`) and none is deleted, where these commands used to stop with a git error. They
+    stop when no package directory is inside the project. `sfdt quality --gate` still stops on such a
+    directory.
+  - `--package <name>` can now hold back more deletions: a component removed from the named package
+    and still in another package directory (`.` and one outside the project included), or in a folder
+    beside one, is not deleted.
+  - `sfdt release` now stops on a labels file beside a package directory that cannot be read, as
+    `sfdt manifest` does: a label removed elsewhere may still be in it. With `--package <name>` it
+    also keeps, or holds back, deletions for a package directory outside the project.
+  - With `packageDirectories: []` the top folder of `defaultSourcePath` is compared, as before.
 - **The dashboard's AI chat works again with the Claude provider** (#144). sfdt started Claude Code with
   an option it no longer accepts, without one it requires, and could not read the format it now streams
   text in, so every question ended in an error. The answer now streams as it is written and appears once,

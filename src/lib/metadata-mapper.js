@@ -8,6 +8,7 @@ import {
   resolveSourcePath,
 } from './metadata-registry.js';
 import { createNameKeys, decideDeletions } from './deletion-safeguard.js';
+import { isUnderFolders } from './source-dirs.js';
 
 /**
  * The manifest engine: source file → metadata type and member, a git diff →
@@ -219,7 +220,10 @@ function assertListedAtRef(paths, files, ref) {
  * @param {string} diffOutput - stdout from `git diff --name-status <from> <to>`,
  *   with or without `-z` (see parseNameStatus)
  * @param {object} [options]
- * @param {string} [options.sourcePath] - Restrict to files under this path
+ * @param {string[]} [options.scope] - Folders, relative to the project root as
+ *   the paths of the diff are: only files under one of them count. A folder is
+ *   matched whole and from the start of the path, and `.` is every file.
+ *   Without it every file counts.
  * @param {string} [options.projectRoot] - Project root, to honour its .forceignore
  * @param {string[]} [options.headFiles] - Every source file at the head ref.
  *   Resolution needs a file's neighbours, and "is this member gone?" needs the
@@ -243,9 +247,11 @@ function assertListedAtRef(paths, files, ref) {
  *   unknown: string[],
  *   unlistable: Array<{ file: string, type: string }>,
  *   ignored: string[],
+ *   outOfScope: string[],
  *   notDeleted: Array<{ type: string, member: string, code: string, reason: string, path: string|null }>,
  * }}
- *   `unknown`: changed files with no metadata type. `unlistable`: changed
+ *   `outOfScope`: changed files under no folder of `scope`; they are in no
+ *   other list. `unknown`: changed files with no metadata type. `unlistable`: changed
  *   files of a type no manifest can list (see unmappedFilesError).
  *   `notDeleted`: members whose files were removed and that are not in
  *   `destructive`, each with the reason: the head ref may still hold them, or
@@ -256,7 +262,7 @@ function assertListedAtRef(paths, files, ref) {
  */
 export function parseDiffToMetadata(
   diffOutput,
-  { sourcePath, projectRoot, headFiles, baseFiles, inFileChanges, headMembers, namespace } = {},
+  { scope, projectRoot, headFiles, baseFiles, inFileChanges, headMembers, namespace, unlisted } = {},
 ) {
   const additive = {};
   const destructive = {};
@@ -267,8 +273,12 @@ export function parseDiffToMetadata(
   const keys = createNameKeys(namespace);
   const { memberKey } = keys;
 
-  const inScope = (filePath) =>
-    !sourcePath || filePath.includes(sourcePath) || filePath.includes('force-app/');
+  const outOfScope = [];
+  const inScope = (filePath) => {
+    if (!scope || isUnderFolders(scope, filePath)) return true;
+    if (!outOfScope.includes(filePath)) outOfScope.push(filePath);
+    return false;
+  };
 
   const added = [];
   const removed = [];
@@ -283,7 +293,7 @@ export function parseDiffToMetadata(
   }
 
   if (added.length === 0 && removed.length === 0) {
-    return { additive, destructive, unknown, unlistable, ignored, notDeleted };
+    return { additive, destructive, unknown, unlistable, ignored, outOfScope, notDeleted };
   }
 
   // GUARD(test: test/metadata-mapper.test.js::a changed path the file list of its ref does not hold): a path missing from the list means the deletion check is unreliable
@@ -410,7 +420,7 @@ export function parseDiffToMetadata(
 
   const gone = candidates.filter((c) => !deployedByThisChange(c.type, c.member));
   if (gone.length > 0 && headKnown) {
-    const decision = decideDeletions(gone, { head, headFiles, headMembers, forceIgnore, keys });
+    const decision = decideDeletions(gone, { head, headFiles, headMembers, forceIgnore, keys, unlisted });
     decision.deleted.forEach(listDeleted);
     notDeleted = decision.notDeleted;
   } else {
@@ -427,6 +437,7 @@ export function parseDiffToMetadata(
     unknown,
     unlistable,
     ignored,
+    outOfScope,
     notDeleted,
   };
 }

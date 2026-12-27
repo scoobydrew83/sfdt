@@ -19,7 +19,7 @@ afterEach(async () => {
 });
 
 const delta = (base, head = 'HEAD') =>
-  computeMetadataDelta({ baseRef: base, head, paths: ['force-app/'], cwd: repo.root, sourcePath: SRC });
+  computeMetadataDelta({ baseRef: base, head, paths: ['force-app/'], cwd: repo.root });
 
 describe('computeMetadataDelta', () => {
   it('U009: a lone -meta.xml change resolves through its unchanged neighbour at the head ref', async () => {
@@ -199,7 +199,6 @@ describe('paths git would quote', () => {
       baseRef: base,
       paths: ['force-app/'],
       cwd: path.join(repo.root, 'apps/crm'),
-      sourcePath: SRC,
     });
     expect(result.additive).toEqual({ CustomLabel: ['Greeting'], LightningComponentBundle: ['card'] });
     expect(result.destructive).toEqual({ ApexClass: ['Gone'], CustomLabel: ['Stale'] });
@@ -208,15 +207,117 @@ describe('paths git would quote', () => {
 });
 
 describe('a member is deleted only when no component of that name is left at the head ref', () => {
-  it('U011: a package directory outside the project is not read', async () => {
-    await repo.write('sfdx-project.json', '{"packageDirectories":[{"path":"force-app","default":true},{"path":"../shared"},{"path":"/tmp"}]}\n');
+  it('U011: a package directory outside the git repository is not read, and holds back every deletion', async () => {
+    await repo.write('sfdx-project.json', '{"packageDirectories":[{"path":"force-app","default":true},{"path":"../shared"}]}\n');
     await writeApexClass(repo, SRC, 'Gone');
     await writeApexClass(repo, SRC, 'Kept');
     const base = repo.commit('base');
     await repo.remove(`${SRC}/classes/Gone.cls`);
     await repo.remove(`${SRC}/classes/Gone.cls-meta.xml`);
+    await writeApexClass(repo, SRC, 'Added');
     repo.commit('drop');
-    expect((await delta(base)).destructive).toEqual({ ApexClass: ['Gone'] });
+
+    const result = await delta(base);
+
+    expect(result.additive).toEqual({ ApexClass: ['Added'] });
+    expect(result.destructive).toEqual({});
+    expect(result.delCount).toBe(0);
+    expect(result.notDeleted).toEqual([
+      {
+        type: 'ApexClass',
+        member: 'Gone',
+        code: 'source-unlisted',
+        reason: 'git cannot list the package directory "../shared" at HEAD, so whether it still holds this component is not known',
+        path: null,
+      },
+    ]);
+  });
+
+  describe('a package directory outside the project, in a project below the git root', () => {
+    const APP = 'apps/crm';
+    const IN = `${APP}/force-app/main/default`;
+    const SHARED = 'apps/shared/main/default';
+    const inApp = (base, more = {}) =>
+      computeMetadataDelta({ baseRef: base, head: 'HEAD', paths: ['force-app/'], cwd: path.join(repo.root, APP), ...more });
+    const declare = (dirs) =>
+      repo.write(`${APP}/sfdx-project.json`, `${JSON.stringify({ packageDirectories: dirs.map((d) => ({ path: d })) })}\n`);
+
+    async function dropFromTheApp() {
+      await writeApexClass(repo, IN, 'Dup');
+      await writeApexClass(repo, IN, 'Gone');
+      await writeApexClass(repo, SHARED, 'Dup');
+      const base = repo.commit('base');
+      for (const name of ['Dup', 'Gone']) {
+        await repo.remove(`${IN}/classes/${name}.cls`);
+        await repo.remove(`${IN}/classes/${name}.cls-meta.xml`);
+      }
+      repo.commit('drop');
+      return base;
+    }
+
+    it('I153: one the head ref declares and the caller does not name keeps the component it still holds', async () => {
+      await declare(['force-app', '..\\shared\\']);
+      const base = await dropFromTheApp();
+
+      const result = await inApp(base);
+
+      expect(result.destructive).toEqual({ ApexClass: ['Gone'] });
+      expect(result.notDeleted.map((d) => `${d.member}: ${d.reason}`)).toEqual([
+        'Dup: still in the source at ../shared/main/default/classes/Dup.cls-meta.xml',
+      ]);
+    });
+
+    it('I153: one the caller names in `protect` and the head ref does not declare keeps the component it still holds', async () => {
+      await declare(['force-app']);
+      const base = await dropFromTheApp();
+
+      expect((await inApp(base)).destructive).toEqual({ ApexClass: ['Dup', 'Gone'] });
+      const result = await inApp(base, { protect: ['../shared/'] });
+      expect(result.destructive).toEqual({ ApexClass: ['Gone'] });
+      expect(result.notDeleted.map((d) => d.member)).toEqual(['Dup']);
+    });
+
+    it('I153: one that holds no file at the head ref holds back every deletion, each with the reason', async () => {
+      await declare(['force-app', '../missing']);
+      const base = await dropFromTheApp();
+
+      const result = await inApp(base);
+
+      expect(result.destructive).toEqual({});
+      expect(result.notDeleted.map((d) => `${d.member}: ${d.code}: ${d.reason}`)).toEqual(
+        ['Dup', 'Gone'].map(
+          (name) =>
+            `${name}: source-unlisted: git lists no file in the package directory "../missing" at HEAD, so whether it still holds this component is not known`,
+        ),
+      );
+    });
+
+    it('I153: an absolute package path outside the git repository holds back every deletion', async () => {
+      await declare(['force-app', '/nowhere/shared']);
+      const base = await dropFromTheApp();
+
+      const result = await inApp(base);
+
+      expect(result.destructive).toEqual({});
+      expect(result.notDeleted.map((d) => d.code)).toEqual(['source-unlisted', 'source-unlisted']);
+    });
+
+    it('I153: one that is also a compared path, as in sfdt release, holds nothing back by being empty', async () => {
+      await declare(['force-app', '../shared']);
+      await writeApexClass(repo, IN, 'Gone');
+      await writeApexClass(repo, SHARED, 'Last');
+      const base = repo.commit('base');
+      await repo.remove(`${IN}/classes/Gone.cls`);
+      await repo.remove(`${IN}/classes/Gone.cls-meta.xml`);
+      await repo.remove(`${SHARED}/classes/Last.cls`);
+      await repo.remove(`${SHARED}/classes/Last.cls-meta.xml`);
+      repo.commit('empty the shared directory');
+
+      const result = await inApp(base, { paths: ['force-app/', '../shared/'] });
+
+      expect(result.notDeleted).toEqual([]);
+      expect(result.destructive).toEqual({ ApexClass: ['Gone'] });
+    });
   });
 
   it('U011: a case-only rename of an Apex class deletes nothing', async () => {
@@ -425,13 +526,13 @@ describe('a ref whose name sfdt does not pass on to git as a ref', () => {
     await repo.remove(`${SRC}/classes/Legacy.cls-meta.xml`);
     repo.commit('head');
     const diff = `D\0${SRC}/classes/Legacy.cls\0D\0${SRC}/classes/Legacy.cls-meta.xml\0`;
-    const from = (baseRef) => metadataDeltaFromDiff(diff, { baseRef, head: 'HEAD', paths: ['force-app/'], cwd: repo.root, sourcePath: SRC });
+    const from = (baseRef) => metadataDeltaFromDiff(diff, { baseRef, head: 'HEAD', paths: ['force-app/'], cwd: repo.root });
 
     expect((await from(base)).destructive).toEqual({ ApexClass: ['Legacy'] });
     for (const ref of ['v9.9.9+none', `${base}:sfdx-project.json`, `${base}..HEAD`, '--output=x', `${base} HEAD`]) {
       await expect(from(ref), ref).rejects.toThrow(/git could not list the files of .*Nothing was written/);
     }
-    await expect(metadataDeltaFromDiff(`A\0${SRC}/classes/New.cls\0`, { baseRef: base, head: 'v9.9.9+none', paths: ['force-app/'], cwd: repo.root, sourcePath: SRC }))
+    await expect(metadataDeltaFromDiff(`A\0${SRC}/classes/New.cls\0`, { baseRef: base, head: 'v9.9.9+none', paths: ['force-app/'], cwd: repo.root }))
       .rejects.toThrow(/git could not list the files of v9\.9\.9\+none/);
   });
 });
@@ -627,7 +728,7 @@ describe('a bundle whose name is still at the head ref in a folder that is not d
       repo.commit('move');
 
       for (const paths of [['force-app/', 'pkg2/'], ['force-app/']]) {
-        const result = await computeMetadataDelta({ baseRef: base, paths, cwd: repo.root, sourcePath: SRC });
+        const result = await computeMetadataDelta({ baseRef: base, paths, cwd: repo.root });
         expect(result.destructive, paths.join(' ')).toEqual({});
         expect(result.additive, paths.join(' ')).toEqual({});
       }
@@ -1261,7 +1362,7 @@ describe('a labels file that is renamed, copied or named by .forceignore', () =>
     const copies = [...diff.matchAll(/C\d+\0([^\0]+)\0([^\0]+)/g)].map((m) => `${m[1]} -> ${m[2]}`).sort();
     expect(copies).toEqual([`${LABELS} -> ${EXTRA}`, `${LABELS} -> ${COPY}`, `${SEED} -> ${FROM_SEED}`].sort());
 
-    const result = await metadataDeltaFromDiff(diff, { baseRef: base, head: 'HEAD', paths: ['force-app/'], cwd: repo.root, sourcePath: SRC });
+    const result = await metadataDeltaFromDiff(diff, { baseRef: base, head: 'HEAD', paths: ['force-app/'], cwd: repo.root });
     expect(result.additive).toEqual({ CustomLabel: ['Farewell', 'Greeting', 'Planted', 'Seeded', 'Sown'] });
     expect(result.destructive).toEqual({});
     expect(result.notDeleted).toEqual([]);
@@ -1302,5 +1403,111 @@ describe('a labels file that is renamed, copied or named by .forceignore', () =>
     repo.commit('park the labels');
     expectRename(base);
     await expect(delta(base)).rejects.toThrow(unreadable);
+  });
+});
+
+describe('what the source outside the package directories still protects', () => {
+  const D = 'main/default';
+  const project = (...dirs) =>
+    repo.write('sfdx-project.json', `${JSON.stringify({ packageDirectories: dirs.map((p, i) => ({ path: p, default: i === 0 })) })}\n`);
+  const scoped = (base, ...dirs) =>
+    computeMetadataDelta({ baseRef: base, paths: dirs.map((dir) => `${dir}/`), cwd: repo.root });
+  const dropClass = async (dir, name) => {
+    await repo.remove(`${dir}/classes/${name}.cls`);
+    await repo.remove(`${dir}/classes/${name}.cls-meta.xml`);
+  };
+  const moveClass = (from, to, name) => {
+    for (const file of [`${name}.cls`, `${name}.cls-meta.xml`]) repo.git('mv', `${from}/classes/${file}`, `${to}/classes/${file}`);
+  };
+  const stillAt = (name, dir) => ({
+    type: 'ApexClass',
+    member: name,
+    code: 'in-source',
+    reason: `still in the source at ${dir}/classes/${name}.cls-meta.xml`,
+    path: `${dir}/classes/${name}.cls-meta.xml`,
+  });
+
+  it('I153: a class deleted from a package directory and still in a sibling folder that is no package is not deleted', async () => {
+    await project('packages/a', 'packages/b');
+    await writeApexClass(repo, `packages/a/${D}`, 'Dup');
+    await writeApexClass(repo, `packages/a/${D}`, 'Gone');
+    await writeApexClass(repo, `packages/not-a-package/${D}`, 'Dup');
+    const base = repo.commit('base');
+    await dropClass(`packages/a/${D}`, 'Dup');
+    await dropClass(`packages/a/${D}`, 'Gone');
+    repo.commit('delete');
+
+    const result = await scoped(base, 'packages/a', 'packages/b');
+    expect(result.additive).toEqual({});
+    expect(result.destructive).toEqual({ ApexClass: ['Gone'] });
+    expect(result.notDeleted).toEqual([stillAt('Dup', `packages/not-a-package/${D}`)]);
+  });
+
+  it('I153: a class moved from a package directory to a sibling folder that is no package is not deployed, not deleted, and named', async () => {
+    await project('packages/a', 'packages/b');
+    await writeApexClass(repo, `packages/b/${D}`, 'Moved');
+    await writeApexClass(repo, `packages/not-a-package/${D}`, 'Stray');
+    const base = repo.commit('base');
+    moveClass(`packages/b/${D}`, `packages/not-a-package/${D}`, 'Moved');
+    repo.commit('move out');
+
+    const result = await scoped(base, 'packages/a', 'packages/b');
+    expect(result.additive).toEqual({});
+    expect(result.destructive).toEqual({});
+    expect(result.notDeleted).toEqual([stillAt('Moved', `packages/not-a-package/${D}`)]);
+  });
+
+  it('I153: a class deleted from force-app/main/default, or moved out of it, and now in force-app/other is not deleted', async () => {
+    await project('force-app/main/default');
+    await writeApexClass(repo, SRC, 'Dup');
+    await writeApexClass(repo, SRC, 'Moved');
+    await writeApexClass(repo, SRC, 'Gone');
+    await writeApexClass(repo, 'force-app/other', 'Dup');
+    const base = repo.commit('base');
+    await dropClass(SRC, 'Dup');
+    await dropClass(SRC, 'Gone');
+    moveClass(SRC, 'force-app/other', 'Moved');
+    repo.commit('delete and move out');
+
+    const result = await scoped(base, SRC);
+    expect(result.additive).toEqual({});
+    expect(result.destructive).toEqual({ ApexClass: ['Gone'] });
+    expect(result.notDeleted).toEqual([stillAt('Dup', 'force-app/other'), stillAt('Moved', 'force-app/other')]);
+  });
+
+  it('I153: a label removed from the labels file of a package and still in one beside the package is not deleted', async () => {
+    const OTHER = 'force-app/other/labels/CustomLabels.labels-meta.xml';
+    await project('force-app/main/default');
+    await repo.write(LABELS, customLabelsXml({ Greeting: 'Hello', Shared: 'One', Stale: 'Old' }));
+    await repo.write(OTHER, customLabelsXml({ Shared: 'One' }));
+    const base = repo.commit('base');
+    await repo.write(LABELS, customLabelsXml({ Greeting: 'Hello' }));
+    repo.commit('drop two labels');
+
+    const result = await scoped(base, SRC);
+    expect(result.additive).toEqual({});
+    expect(result.destructive).toEqual({ CustomLabel: ['Stale'] });
+    expect(result.notDeleted).toEqual([
+      { type: 'CustomLabel', member: 'Shared', code: 'in-source', reason: `still in ${OTHER}`, path: OTHER },
+    ]);
+  });
+
+  it('I153: a class still in a top folder outside every package directory does not keep its deletion back', async () => {
+    await project('force-app', 'pkg2');
+    await writeApexClass(repo, SRC, 'First');
+    await writeApexClass(repo, `pkg2/${D}`, 'Second');
+    await writeApexClass(repo, `pkg2/${D}`, 'Moved');
+    await writeApexClass(repo, 'unpackaged', 'First');
+    await writeApexClass(repo, 'unpackaged', 'Second');
+    const base = repo.commit('base');
+    await dropClass(SRC, 'First');
+    await dropClass(`pkg2/${D}`, 'Second');
+    moveClass(`pkg2/${D}`, 'unpackaged', 'Moved');
+    repo.commit('delete and move out');
+
+    const result = await scoped(base, 'force-app', 'pkg2');
+    expect(result.additive).toEqual({});
+    expect(result.destructive).toEqual({ ApexClass: ['First', 'Moved', 'Second'] });
+    expect(result.notDeleted).toEqual([]);
   });
 });

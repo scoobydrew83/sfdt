@@ -439,7 +439,7 @@ describe('manifest command', () => {
     expect(process.exitCode).toBe(1);
   });
 
-  it('diffs the deduplicated package roots when --package=all with multiple packages', async () => {
+  it('I153: diffs each package directory, whole, when --package=all with multiple packages', async () => {
     loadConfig.mockResolvedValue(multiPkgConfig);
     const diffOutput = 'A\tforce-app/marketing/classes/LeadHelper.cls';
     execa
@@ -449,7 +449,7 @@ describe('manifest command', () => {
     await createProgram().parseAsync(['node', 'sfdt', 'manifest']);
 
     const diffCall = execa.mock.calls.find((c) => c[1]?.includes('--name-status'));
-    expect(diffCall[1]).toContain('force-app/');
+    expect(diffCall[1].slice(diffCall[1].indexOf('--') + 1)).toEqual(['force-app/main/default/', 'force-app/marketing/']);
     expect(fs.writeFile).toHaveBeenCalled();
   });
 

@@ -10,6 +10,7 @@ import { safeResolvePath } from '../lib/project-detect.js';
 import { isSafeGitRef, resolveBaseRef } from '../lib/git-utils.js';
 import { computeMetadataDelta } from '../lib/metadata-delta.js';
 import { formatNotDeleted } from '../lib/deletion-safeguard.js';
+import { packageDiffScope } from '../lib/source-dirs.js';
 
 const VALID_FORMATS = ['github', 'slack', 'markdown'];
 
@@ -42,7 +43,6 @@ export function registerPrDescriptionCommand(program) {
 
         const config = await loadConfig();
         const projectRoot = config._projectRoot;
-        const sourcePath = config.defaultSourcePath || 'force-app/main/default';
         const aiEnabled = config.features?.ai;
 
         if (!aiEnabled) {
@@ -61,7 +61,9 @@ export function registerPrDescriptionCommand(program) {
 
         print.header(`PR Description (${options.base}...${options.head}, ${options.format})`);
 
-        const context = await collectDiffContext(projectRoot, sourcePath, options);
+        const scope = packageDiffScope(config);
+        scope.warnings.forEach((warning) => print.warning(warning));
+        const context = await collectDiffContext(projectRoot, scope, options);
 
         if (!context.hasChanges) {
           print.warning(`No commits or metadata changes between ${options.base} and ${options.head}.`);
@@ -114,7 +116,7 @@ export function registerPrDescriptionCommand(program) {
  * Gather the raw inputs the AI will summarize: commit messages, file list,
  * and a structured metadata component breakdown.
  */
-async function collectDiffContext(cwd, sourcePath, options) {
+async function collectDiffContext(cwd, scope, options) {
   const execOpts = { cwd, reject: false };
 
   // GUARD(test: test/commands/prDescription.test.js::U011: a removed component that is not deleted is named in the prompt with its): diverged branch would list older changes
@@ -133,9 +135,9 @@ async function collectDiffContext(cwd, sourcePath, options) {
     metadata = await computeMetadataDelta({
       baseRef,
       head: options.head,
-      paths: [`${sourcePath.split('/')[0]}/`],
+      paths: scope.paths,
       cwd,
-      sourcePath,
+      protect: scope.leftOut,
     });
   } catch {
     metadata = { additive: {}, destructive: {}, unknown: [], unlistable: [], ignored: [], notDeleted: [], addCount: 0, delCount: 0 };
