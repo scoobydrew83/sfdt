@@ -112,7 +112,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
   app.use((_req, res, next) => {
     res.set('X-Content-Type-Options', 'nosniff');
     // GUARD(test: test/lib/gui-server-routes.test.js::sets defence-in-depth response headers on every endpoint): X-Frame-Options would leave the VS Code dashboard panel blank
-    res.set('Content-Security-Policy', "frame-ancestors 'self' vscode-webview:");
+    res.set('Content-Security-Policy', "frame-ancestors 'self' vscode-webview:; img-src 'self' data:");
     next();
   });
 

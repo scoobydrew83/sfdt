@@ -12,6 +12,7 @@ import {
   openFileContainedForWrite,
   resolveForExternalRead,
   resolveInProject,
+  containmentRoots,
 } from '../../src/lib/safe-path.js';
 
 let tmp;
@@ -234,5 +235,12 @@ describe('the refusal of a link that stays inside the project', () => {
     const link = path.join(project, 'logs', 'inside-link.log');
     await fs.symlink(path.join(project, 'logs', 'real.log'), link);
     await expect(readFileContained(project, link)).rejects.toThrow(/symlinks are not allowed/);
+  });
+});
+
+describe('containmentRoots', () => {
+  it('adds the configured folder only when it is outside the project, so a linked folder inside is no root', () => {
+    expect(containmentRoots('/project', '/project/logs')).toEqual(['/project']);
+    expect(containmentRoots('/project', '/var/log/sfdt')).toEqual(['/project', '/var/log/sfdt']);
   });
 });

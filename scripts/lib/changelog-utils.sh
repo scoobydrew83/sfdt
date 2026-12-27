@@ -73,6 +73,14 @@ move_unreleased_to_version() {
         return 1
     fi
 
+    local target
+    for target in "$changelog_file" "${changelog_file}.backup" "${changelog_file}.tmp"; do
+        if [ -L "$target" ]; then
+            echo "Error: $target is a symlink, which is not allowed" >&2
+            return 1
+        fi
+    done
+
     cp "$changelog_file" "${changelog_file}.backup"
 
     local unreleased_content=$(extract_unreleased_section "$changelog_file")

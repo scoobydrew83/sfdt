@@ -14,6 +14,7 @@ import { formatNotDeleted, notDeletedReport } from './deletion-safeguard.js';
 import { buildSourceInventory } from './source-inventory.js';
 import { renderPackageXml, countMembers, unmappedFilesError } from './metadata-mapper.js';
 import { defaultApiVersion } from './api-version-default.js';
+import { containmentRoots, isContainmentRefusal, readFileContained, writeFileContained } from './safe-path.js';
 
 /**
  * The release manifest engine behind `sfdt release`: version, guards, baseline,
@@ -381,7 +382,16 @@ async function runChangelogStep({ cwd, changelogFile, version, date, baseline, p
   const abs = path.resolve(cwd, changelogFile);
   if (!(await fs.pathExists(abs))) return { status: 'missing' };
 
-  let text = await fs.readFile(abs, 'utf-8');
+  const roots = containmentRoots(cwd, path.dirname(abs));
+  const read = () => readFileContained(roots, abs, { label: 'changelog' });
+  let text;
+  try {
+    text = await read();
+  } catch (err) {
+    if (!isContainmentRefusal(err)) throw err;
+    log.warning(`${changelogFile} not updated: ${err.message}`);
+    return { status: 'skipped' };
+  }
   if (hasVersionEntry(text, version)) {
     log.success(`${changelogFile} already contains [${version}]`);
     return { status: 'present' };
@@ -396,7 +406,7 @@ async function runChangelogStep({ cwd, changelogFile, version, date, baseline, p
       changelogFile,
       prompt: `Document and update ${changelogFile} for release ${version}. Review git log for changes since ${baseline || 'initial commit'}.`,
     });
-    text = await fs.readFile(abs, 'utf-8');
+    text = await read();
     return true;
   };
 
@@ -417,7 +427,7 @@ async function runChangelogStep({ cwd, changelogFile, version, date, baseline, p
   if (move) {
     const next = moveUnreleasedToVersion(text, version, date);
     if (next) {
-      await fs.writeFile(abs, next);
+      await writeFileContained(roots, abs, next, { label: 'changelog' });
       log.success(`${changelogFile} updated: [Unreleased] -> [${version}]`);
       return { status: 'moved' };
     }

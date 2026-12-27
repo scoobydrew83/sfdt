@@ -9,6 +9,7 @@ import { getPrompt, interpolate } from '../lib/prompts.js';
 import { print } from '../lib/output.js';
 import { execa } from 'execa';
 import { resolveExitCode } from '../lib/exit-codes.js';
+import { containmentRoots, ensureDirContained, readFileContained, writeFileContained } from '../lib/safe-path.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -58,7 +59,8 @@ export function registerChangelogCommand(program) {
         const changelogRelPath = resolveChangelogPath(config, options.package);
         const changelogPath = path.join(projectRoot, changelogRelPath);
 
-        await fs.ensureDir(path.dirname(changelogPath));
+        const roots = containmentRoots(projectRoot, path.dirname(changelogPath));
+        await ensureDirContained(roots, path.dirname(changelogPath), { label: 'changelog' });
 
         if (!(await fs.pathExists(changelogPath))) {
           const label = options.package ? `${changelogRelPath}` : 'CHANGELOG.md';
@@ -74,7 +76,7 @@ export function registerChangelogCommand(program) {
           if (create) {
             const template =
               '# Changelog\n\nAll notable changes to this project will be documented in this file.\n\n## [Unreleased]\n\n### Added\n\n### Fixed\n\n### Changed\n';
-            await fs.writeFile(changelogPath, template);
+            await writeFileContained(roots, changelogPath, template, { label: 'changelog' });
             print.success(`Created ${label}`);
           } else {
             return;
@@ -134,15 +136,15 @@ export function registerChangelogCommand(program) {
           ]);
 
           if (apply) {
-            const currentContent = await fs.readFile(changelogPath, 'utf8');
+            const currentContent = await readFileContained(roots, changelogPath, { label: 'changelog' });
             const unreleasedTag = '## [Unreleased]';
 
             if (currentContent.includes(unreleasedTag)) {
               const parts = currentContent.split(unreleasedTag);
               const newContent = `${parts[0]}${unreleasedTag}\n\n${entries}\n${parts[1]}`;
-              await fs.writeFile(changelogPath, newContent);
+              await writeFileContained(roots, changelogPath, newContent, { label: 'changelog' });
             } else {
-              await fs.appendFile(changelogPath, `\n\n${entries}\n`);
+              await writeFileContained(roots, changelogPath, `${currentContent}\n\n${entries}\n`, { label: 'changelog' });
             }
             print.success(`Updated ${changelogRelPath}`);
           }
