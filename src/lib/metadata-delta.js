@@ -93,7 +93,7 @@ export async function metadataDeltaFromDiff(
   const project = await readProjectAtRef({ head, cwd });
   const holding = [...paths, ...project.packageDirectories];
   const headPaths = [...new Set([...holding, ...holding.map(topFolder)])];
-  const outside = [...new Set([...protect, ...project.outside])].filter((dir) => !paths.includes(dir));
+  const outside = [...new Set([...protect, ...project.outside])];
   const [listed, baseFiles, ...outsideFiles] = await Promise.all([
     listFilesAtRef(head, headPaths, cwd),
     removes ? listFilesAtRef(baseRef, paths, cwd) : Promise.resolve(null),
@@ -106,6 +106,8 @@ export async function metadataDeltaFromDiff(
   // GUARD(test: test/lib/metadata-delta.test.js::U011: a package directory outside the git repository is not read, and holds back every deletion): a directory git cannot list may still hold a removed component
   const unlisted = [];
   outside.forEach((dir, i) => {
+    const isEmptiedByChange = paths.includes(dir) && baseFiles?.some((file) => isUnderFolders([dir], file));
+    if (isEmptiedByChange && outsideFiles[i]?.length === 0) return;
     const name = `the package directory "${dir.replace(/\/+$/, '')}" at ${headName}`;
     if (outsideFiles[i] === null) unlisted.push(`git cannot list ${name}`);
     else if (outsideFiles[i].length === 0) unlisted.push(`git lists no file in ${name}`);

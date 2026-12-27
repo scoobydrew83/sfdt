@@ -30,7 +30,8 @@ deploy. Details are under Security and Fixed.
   commit `CHANGELOG.md`, `CHANGELOG.md.backup` or a release notes file as a link to a file such as
   `~/.zshrc`, and sfdt wrote changelog text or AI text into it. A linked changelog is now refused, also when
   it points inside the project; `sfdt release` warns and leaves it as it is. The manifests and the README of
-  `sfdt release`, and what the dashboard saves (release notes, changelog, manifests), are refused the same way.
+  `sfdt release`, the files of `sfdt manifest` and `sfdt pr-description --output`, and what the dashboard saves
+  (release notes, changelog, manifests), are refused the same way.
 - **`sfdt explain` no longer reads a log through a symlink**, which could send a private file to your AI
   provider. If your `logs` folder is a link to a place outside the project, pipe the log in with
   `--from-stdin`.

@@ -1,4 +1,3 @@
-import fs from 'fs-extra';
 import path from 'path';
 import { execa } from 'execa';
 import { loadConfig } from '../lib/config.js';
@@ -11,6 +10,7 @@ import { isSafeGitRef, resolveBaseRef } from '../lib/git-utils.js';
 import { computeMetadataDelta } from '../lib/metadata-delta.js';
 import { formatNotDeleted } from '../lib/deletion-safeguard.js';
 import { packageDiffScope } from '../lib/source-dirs.js';
+import { ensureDirContained, writeFileContained } from '../lib/safe-path.js';
 
 const VALID_FORMATS = ['github', 'slack', 'markdown'];
 
@@ -97,8 +97,8 @@ export function registerPrDescriptionCommand(program) {
 
         if (options.output) {
           const absolute = safeResolvePath(projectRoot, options.output);
-          await fs.ensureDir(path.dirname(absolute));
-          await fs.writeFile(absolute, output + '\n');
+          await ensureDirContained(projectRoot, path.dirname(absolute), { label: 'output' });
+          await writeFileContained(projectRoot, absolute, output + '\n', { label: 'output' });
           print.success(`Wrote ${options.format} description → ${path.relative(projectRoot, absolute)}`);
         } else {
           console.log('');

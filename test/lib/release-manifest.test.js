@@ -123,6 +123,39 @@ describe('generateReleaseManifest', () => {
     expect(atRoot.notDeleted.map((d) => `${d.member}: ${d.code}`)).toEqual(['Dup: source-unlisted', 'Gone: source-unlisted']);
   });
 
+  it('a release of all packages holds back every deletion while a package directory outside the project is missing, not once the release empties it', async () => {
+    const repo = await createGitRepo('sfdt-release-missing-');
+    repos.push(repo);
+    const dirs = [{ name: 'force-app', path: 'force-app' }, { name: 'shared', path: '../shared' }];
+    const inApp = config(repo, { _projectRoot: path.join(repo.root, 'app'), packageDirectories: dirs });
+    await repo.write('app/sfdx-project.json', `${JSON.stringify({ packageDirectories: dirs })}\n`);
+    for (const name of ['Alpha', 'Gone', 'Later']) await writeApexClass(repo, `app/${SRC}`, name);
+    const drop = async (at) => {
+      await repo.remove(`${at}.cls`);
+      await repo.remove(`${at}.cls-meta.xml`);
+    };
+    repo.commit('base');
+    repo.git('tag', 'v1.0.0');
+    await drop(`app/${SRC}/classes/Gone`);
+    await writeApexClass(repo, `app/${SRC}`, 'Fresh');
+    repo.commit('drop');
+
+    const missing = await generateReleaseManifest(inApp, { version: '1.1.0' });
+    expect(missing.destructive).toEqual({});
+    expect(missing.notDeleted.map((d) => `${d.member}: ${d.code}`)).toEqual(['Gone: source-unlisted']);
+
+    await writeApexClass(repo, 'shared/main/default', 'Last');
+    repo.commit('shared');
+    repo.git('tag', 'v1.1.0');
+    await drop('shared/main/default/classes/Last');
+    await drop(`app/${SRC}/classes/Later`);
+    repo.commit('empty shared');
+
+    const emptied = await generateReleaseManifest(inApp, { version: '1.2.0' });
+    expect(emptied.destructive).toEqual({ ApexClass: ['Later'] });
+    expect(emptied.notDeleted).toEqual([]);
+  });
+
   it('I153: a release of all packages keeps the classes that package directories one and two levels above the project still hold', async () => {
     const repo = await createGitRepo('sfdt-release-above-');
     repos.push(repo);

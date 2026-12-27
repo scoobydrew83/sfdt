@@ -14,6 +14,9 @@ vi.mock('fs-extra', () => ({
   default: {
     ensureDir: vi.fn(),
     writeFile: vi.fn(),
+    lstat: async () => ({}),
+    mkdir: async () => {},
+    realpath: async (p) => p,
     pathExists: vi.fn(),
   },
 }));
@@ -97,6 +100,7 @@ describe('manifest command', () => {
     expect(fs.writeFile).toHaveBeenCalledWith(
       expect.stringContaining('preview-package.xml'),
       expect.stringContaining('<name>ApexClass</name>'),
+      expect.anything(),
     );
     expect(print.success).toHaveBeenCalledWith(
       expect.stringContaining('preview-package.xml'),
@@ -177,6 +181,7 @@ describe('manifest command', () => {
     expect(fs.writeFile).toHaveBeenCalledWith(
       expect.stringContaining('destructive.xml'),
       expect.stringContaining('<name>ApexClass</name>'),
+      expect.anything(),
     );
   });
 
@@ -313,6 +318,7 @@ describe('manifest command', () => {
     expect(fs.writeFile).toHaveBeenCalledWith(
       expect.stringContaining('rl-1.2.3-package.xml'),
       expect.any(String),
+      expect.anything(),
     );
   });
 
@@ -328,6 +334,7 @@ describe('manifest command', () => {
     expect(fs.writeFile).toHaveBeenCalledWith(
       expect.stringContaining('rl-sprint-42-package.xml'),
       expect.any(String),
+      expect.anything(),
     );
   });
 
@@ -344,6 +351,7 @@ describe('manifest command', () => {
     expect(fs.writeFile).toHaveBeenCalledWith(
       expect.stringContaining(`rl-${today}-package.xml`),
       expect.any(String),
+      expect.anything(),
     );
   });
 
@@ -363,6 +371,7 @@ describe('manifest command', () => {
     expect(fs.writeFile).toHaveBeenCalledWith(
       expect.stringContaining('preview-package.xml'),
       expect.any(String),
+      expect.anything(),
     );
   });
 
@@ -381,6 +390,7 @@ describe('manifest command', () => {
     expect(fs.writeFile).toHaveBeenCalledWith(
       expect.stringContaining('rl-2.0.0-marketing-package.xml'),
       expect.any(String),
+      expect.anything(),
     );
   });
 
@@ -409,6 +419,7 @@ describe('manifest command', () => {
     expect(fs.writeFile).toHaveBeenCalledWith(
       expect.stringContaining(path.join('all', 'rl-3.0.0-package.xml')),
       expect.any(String),
+      expect.anything(),
     );
   });
 
@@ -466,6 +477,7 @@ describe('manifest command', () => {
     expect(fs.writeFile).toHaveBeenCalledWith(
       expect.stringContaining('custom.xml'),
       expect.stringContaining('<name>ApexClass</name>'),
+      expect.anything(),
     );
   });
 
