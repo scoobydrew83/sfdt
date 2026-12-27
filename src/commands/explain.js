@@ -1,7 +1,7 @@
 import fs from 'fs-extra';
 import path from 'path';
 import { loadConfig } from '../lib/config.js';
-import { isAiAvailable, aiUnavailableMessage, runAiPrompt } from '../lib/ai.js';
+import { isAiAvailable, aiUnavailableMessage, runAiPrompt, promptArgumentLimitBytes, providerPromptBytes } from '../lib/ai.js';
 import { getPrompt } from '../lib/prompts.js';
 import { print } from '../lib/output.js';
 import { resolveExitCode } from '../lib/exit-codes.js';
@@ -17,7 +17,7 @@ import {
   formatDeployHistorySection,
 } from '../lib/ai-context.js';
 import { findLatestDeployLog, readLogFile } from '../lib/explain-source.js';
-import { runHeuristicAnalysis, formatStructuredForAi, NO_MATCH_MESSAGE } from '../lib/explain-heuristics.js';
+import { runHeuristicAnalysis, fitStructuredForAi, NO_MATCH_MESSAGE } from '../lib/explain-heuristics.js';
 
 const MAX_LOG_SIZE_BYTES = 512 * 1024;
 const MAX_STRUCTURED_BYTES = 64 * 1024 * 1024;
@@ -97,22 +97,42 @@ export function registerExplainCommand(program) {
           ? '## STRUCTURED DEPLOY RESULT\nThe deployment log below is the structured result of `sf project deploy ... --json`, reduced to its failures, test failures, coverage warnings and notifications.'
           : '';
         const fullContext = buildContextBlock([contextBlock, structuredBlock]);
-        const logForAi = structured ? formatStructuredForAi(structured) : trimmed.content;
-        await runAiPrompt(
-          (fullContext ? fullContext + '\n\n' : '') + explainPrompt + logForAi,
-          {
-            config,
-            allowedTools: ['Read', 'Grep', 'Glob'],
-            cwd: projectRoot,
-            aiEnabled: true,
-            interactive: !options.agent,
-          },
-        );
+        const compose = (log) => (fullContext ? fullContext + '\n\n' : '') + explainPrompt + log;
+        let logForAi = trimmed.content;
+        if (structured) {
+          const fitted = fitStructuredForAi(structured, {
+            limitBytes: promptArgumentLimitBytes(config),
+            promptBytes: (log) => providerPromptBytes(compose(log)),
+          });
+          logForAi = fitted.text;
+          if (fitted.cut) print.warning(describeCut(fitted.omitted));
+        }
+        await runAiPrompt(compose(logForAi), {
+          config,
+          allowedTools: ['Read', 'Grep', 'Glob'],
+          cwd: projectRoot,
+          aiEnabled: true,
+          interactive: !options.agent,
+        });
       } catch (err) {
         print.error(`Explain failed: ${err.message}`);
         process.exitCode = resolveExitCode(err);
       }
     });
+}
+
+const LIST_NAMES = {
+  componentFailures: 'component failures',
+  testFailures: 'test failures',
+  coverageWarnings: 'coverage warnings',
+  notifications: 'notifications',
+};
+
+function describeCut(omitted) {
+  const parts = Object.entries(omitted).map(([list, count]) => `${count} ${LIST_NAMES[list]}`);
+  return parts.length
+    ? `The deploy result is too large for the AI provider: ${parts.join(', ')} left out of the AI analysis.`
+    : 'The deploy result is too large for the AI provider: long messages were cut for the AI analysis.';
 }
 
 /**

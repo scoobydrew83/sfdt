@@ -143,6 +143,59 @@ export function formatStructuredForAi(result) {
   return JSON.stringify(result, null, 2);
 }
 
+const FAILURE_LISTS = ['componentFailures', 'testFailures', 'coverageWarnings', 'notifications'];
+const MAX_CUT_TEXT_CHARS = 1000;
+const MIN_BYTES_PER_ENTRY = 40;
+
+const cutText = (value) =>
+  typeof value === 'string' && value.length > MAX_CUT_TEXT_CHARS ? `${value.slice(0, MAX_CUT_TEXT_CHARS)}… (cut)` : value;
+
+function cutEntry(value) {
+  if (!value || typeof value !== 'object') return cutText(value);
+  return Object.fromEntries(Object.entries(value).map(([key, field]) => [key, cutText(field)]));
+}
+
+function cutStructured(result, perList) {
+  const cut = cutEntry(result);
+  const omitted = {};
+  for (const list of FAILURE_LISTS) {
+    if (!Array.isArray(result[list])) continue;
+    cut[list] = result[list].slice(0, perList).map(cutEntry);
+    if (result[list].length > perList) omitted[list] = result[list].length - perList;
+  }
+  if (Object.keys(omitted).length) cut.omittedToFit = omitted;
+  return { cut, omitted };
+}
+
+export function fitStructuredForAi(result, { limitBytes, promptBytes }) {
+  const whole = formatStructuredForAi(result);
+  if (!limitBytes) return { text: whole, cut: false, omitted: {} };
+  if (Buffer.byteLength(whole) <= limitBytes && promptBytes(whole) <= limitBytes) {
+    return { text: whole, cut: false, omitted: {} };
+  }
+  const longest = Math.max(0, ...FAILURE_LISTS.map((list) => result[list]?.length ?? 0));
+  let low = 0;
+  let high = Math.min(longest, Math.ceil(limitBytes / MIN_BYTES_PER_ENTRY));
+  let best = null;
+  while (low <= high) {
+    const perList = Math.floor((low + high) / 2);
+    const { cut, omitted } = cutStructured(result, perList);
+    const text = formatStructuredForAi(cut);
+    if (promptBytes(text) <= limitBytes) {
+      best = { text, cut: true, omitted };
+      low = perList + 1;
+    } else {
+      high = perList - 1;
+    }
+  }
+  if (!best) {
+    throw new Error(
+      `The deploy result does not fit in the ${Math.floor(limitBytes / 1024)} KB the AI provider takes as one command-line argument.`,
+    );
+  }
+  return best;
+}
+
 export function runHeuristicAnalysis(logContent, { plainText = logContent } = {}) {
   const structured = readDeployResult(logContent);
   const findings = structured ? structuredFindings(structured) : catalogueHints(plainText);

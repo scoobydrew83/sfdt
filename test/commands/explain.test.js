@@ -18,10 +18,16 @@ vi.mock('glob', () => ({
   glob: vi.fn(),
 }));
 
-vi.mock('../../src/lib/ai.js', () => ({
-  isAiAvailable: vi.fn(), aiUnavailableMessage: vi.fn().mockReturnValue("AI provider not available"),
-  runAiPrompt: vi.fn(),
-}));
+vi.mock('../../src/lib/ai.js', async (importActual) => {
+  const { promptArgumentLimitBytes, providerPromptBytes } = await importActual();
+  return {
+    isAiAvailable: vi.fn(),
+    aiUnavailableMessage: vi.fn().mockReturnValue('AI provider not available'),
+    runAiPrompt: vi.fn(),
+    promptArgumentLimitBytes,
+    providerPromptBytes,
+  };
+});
 
 vi.mock('../../src/lib/output.js', () => ({
   print: {
@@ -37,7 +43,7 @@ vi.mock('../../src/lib/output.js', () => ({
 import fs from 'fs-extra';
 import { glob } from 'glob';
 import { loadConfig } from '../../src/lib/config.js';
-import { isAiAvailable, aiUnavailableMessage, runAiPrompt } from '../../src/lib/ai.js';
+import { isAiAvailable, aiUnavailableMessage, runAiPrompt, promptArgumentLimitBytes, providerPromptBytes } from '../../src/lib/ai.js';
 import { print } from '../../src/lib/output.js';
 import { registerExplainCommand } from '../../src/commands/explain.js';
 
@@ -221,6 +227,65 @@ describe('explain on a large log', () => {
     await createProgram().parseAsync(['node', 'sfdt', 'explain', 'logs/deploy.json']);
 
     expect(print.step).toHaveBeenCalledWith(expect.stringContaining('ApexClass First: Invalid type: Missing'));
+    expect(print.warning).not.toHaveBeenCalled();
+  });
+});
+
+describe('a structured result larger than the AI provider takes (U063)', () => {
+  const failure = (i, problem = 'Invalid type: Missing') => ({
+    componentType: 'ApexClass',
+    fullName: `Class${i}`,
+    fileName: `classes/Class${i}.cls`,
+    lineNumber: i,
+    problem,
+  });
+  const failedTest = { name: 'BillingTest', methodName: 'pays', message: 'Assertion Failed', stackTrace: 'line 1' };
+
+  async function explain(componentFailures, config = {}) {
+    const conf = { ...defaultConfig, ...config };
+    loadConfig.mockResolvedValue(conf);
+    fs.pathExists.mockResolvedValue(true);
+    fs.readFile.mockResolvedValue(
+      JSON.stringify({ status: 1, result: { status: 'Failed', details: { componentFailures, runTestResult: { failures: [failedTest] } } } }),
+    );
+    isAiAvailable.mockResolvedValue(true);
+    runAiPrompt.mockResolvedValue({ stdout: '', exitCode: 0 });
+    await createProgram().parseAsync(['node', 'sfdt', 'explain', 'logs/deploy.json']);
+    expect(print.error).not.toHaveBeenCalled();
+    const prompt = runAiPrompt.mock.calls[0][0];
+    return { prompt, bytes: providerPromptBytes(prompt), limit: promptArgumentLimitBytes(conf) };
+  }
+
+  it('U063: 1,000 failures are cut to what the provider takes, and the command says how many are left out', async () => {
+    const { prompt, bytes, limit } = await explain(Array.from({ length: 1000 }, (_, i) => failure(i)));
+
+    expect(bytes).toBeLessThanOrEqual(limit);
+    expect(bytes).toBeGreaterThan(limit * 0.95);
+    expect(prompt).toContain('"Class0"');
+    expect(prompt).toContain('BillingTest');
+    const omitted = Number(prompt.match(/"omittedToFit": \{\s*"componentFailures": (\d+)/)[1]);
+    expect(prompt.match(/"name": "Class\d+"/g)).toHaveLength(1000 - omitted);
+    expect(print.warning).toHaveBeenCalledWith(
+      `The deploy result is too large for the AI provider: ${omitted} component failures left out of the AI analysis.`,
+    );
+  });
+
+  it('U063: one very long message is cut, not dropped', async () => {
+    const { prompt, bytes, limit } = await explain([failure(1, `Start ${'x'.repeat(200 * 1024)}`)]);
+
+    expect(bytes).toBeLessThanOrEqual(limit);
+    expect(prompt).toContain('"problem": "Start xxx');
+    expect(prompt).toContain('… (cut)');
+    expect(print.warning).toHaveBeenCalledWith(expect.stringContaining('long messages were cut'));
+  });
+
+  it('U063: a result that fits, or a provider without a limit, gets every failure', async () => {
+    const small = await explain([failure(1), failure(2)]);
+    expect(small.prompt).not.toContain('omittedToFit');
+    runAiPrompt.mockClear();
+    const http = await explain(Array.from({ length: 1000 }, (_, i) => failure(i)), { ai: { provider: 'http' } });
+    expect(http.limit).toBeNull();
+    expect(http.prompt.match(/"name": "Class\d+"/g)).toHaveLength(1000);
     expect(print.warning).not.toHaveBeenCalled();
   });
 });

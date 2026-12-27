@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`sfdt flow map` no longer shows the test results of another flow with the same name.** A local
   `Sync` and a packaged `pkg__Sync` could show each other's results. A result now belongs to a flow by
   its definition id; the name is used only when an id is missing (#145).
+
 ### Changed
 
 - **`sfdt explain` with no file reads the latest deploy log** (U065). The default (and `--latest`)
@@ -30,7 +31,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `details.componentFailures` (type, name, file, line, problem), every test failure and coverage
   warning from `details.runTestResult`, and the deploy notifications, whatever their wording; an sf
   error envelope is reported by name and message. The regex catalogue now runs on pasted text, and on
-  the problem text of each structured failure. The AI pass gets the failures instead of the whole JSON.
+  the problem text of each structured failure. The AI pass gets the failures instead of the whole JSON;
+  when they are more than the provider takes on a command line, the rest is left out and counted.
   `runHeuristicAnalysis()` also returns `source` (`deploy-result` or `text`) and `structured`. A
   structured result is read whole up to 64 MB; of plain text over 512 KB only the tail is scanned.
 - **`sfdt explain` knows more deploy errors offline** (U064): dependency order (`no <Type> named
