@@ -10,6 +10,7 @@ import {
   resolveBaseRef,
   diffNameStatus,
   listFilesAtRef,
+  listLinksAtRef,
   showFileAtRef,
   resolveCommitId,
 } from '../../src/lib/git-utils.js';
@@ -161,5 +162,21 @@ describe('resolveCommitId', () => {
       expect(await resolveCommitId(ref, '/repo'), String(ref)).toBeNull();
     }
     expect(execa).not.toHaveBeenCalled();
+  });
+});
+
+describe('listLinksAtRef', () => {
+  it('returns the symlinks and submodules of a ref', async () => {
+    execa.mockResolvedValue({ exitCode: 0, stdout: ['100644 blob a\ta.cls', '120000 blob b\tlink', '160000 commit c\tsub mod', ''].join('\0') });
+    expect(await listLinksAtRef('HEAD', ['.'], '/repo')).toEqual([
+      { path: 'link', commit: null },
+      { path: 'sub mod', commit: 'c' },
+    ]);
+  });
+
+  it('returns null, not an empty list, when git fails', async () => {
+    execa.mockResolvedValue({ exitCode: 128, stdout: '' });
+    expect(await listLinksAtRef('HEAD', ['.'], '/repo')).toBeNull();
+    expect(await listLinksAtRef('--output=x', ['.'], '/repo')).toBeNull();
   });
 });

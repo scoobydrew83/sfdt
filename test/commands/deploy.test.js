@@ -842,6 +842,17 @@ describe('deploy --smart reports what sf reported (U006, U176)', () => {
     expect(emitJson.mock.calls[0][1]?.warnings ?? []).toEqual([]);
   });
 
+  it('I153: a warning of the delta (a package directory that is not compared) is printed and is in the envelope warnings', async () => {
+    const WARNING = 'The package directory "../shared" is outside the project folder: changes there are not compared, and components it holds are not deleted.';
+    prepareSmartDeploy.mockResolvedValue({ ...noTestRunPrep, warnings: [WARNING] });
+    sfPrints(sfFixture('project-deploy-start-dry-run-succeeded.json'), 0);
+
+    await createProgram().parseAsync([...SMART_CHECK, '--json']);
+
+    expect(emitJson).toHaveBeenCalledWith(expect.objectContaining({ ok: true }), { warnings: [WARNING] });
+    expect(print.warning.mock.calls.filter(([line]) => line === WARNING)).toHaveLength(1);
+  });
+
   it('U006: the --json envelope keeps that warning when the run stops before the deploy', async () => {
     loadConfig.mockRejectedValue(new Error('No .sfdt/config.json found'));
 

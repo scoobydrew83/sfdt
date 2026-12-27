@@ -217,7 +217,7 @@ export const api = {
   getManifestContent:     (relPath) => fetchJson(`/manifests/content?path=${encodeURIComponent(relPath)}`),
   /**
    * `notDeleted`: removed components kept out of the destructive manifest, each with the reason.
-   * @returns {Promise<{ xml: string, addCount: number, delCount: number, notDeleted: Array<{ type: string, member: string, code: string, reason: string, path: string|null }>, filename: string, path: string, ok: boolean }>}
+   * @returns {Promise<{ xml: string, addCount: number, delCount: number, notDeleted: Array<{ type: string, member: string, code: string, reason: string, path: string|null }>, warnings: string[], filename: string, path: string, ok: boolean }>}
    */
   buildManifestFromGit:   (base, head, opts = {}) => postJson('/manifest/build', { base, head, ...opts }),
   /** @returns {Promise<AiAvailability>} */

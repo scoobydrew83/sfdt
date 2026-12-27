@@ -332,17 +332,63 @@ describe('parseDiffToMetadata', () => {
     expect(result.unknown).toEqual([]);
   });
 
-  it('filters by sourcePath — excludes files not under the source path or force-app/', () => {
+  it('I153: a scope is a list of folders, and a file under none of them is named in outOfScope', () => {
     const diff = [
       'A\tforce-app/main/default/classes/InApp.cls',
-      'A\tsrc/main/default/classes/InSrc.cls',
-      'A\tsome/other/path/Excluded.cls',
+      'A\tpkg2/main/default/classes/InSecond.cls',
+      'A\tpkg/main/default/classes/InPkg.cls',
+      'A\tpkg2-extra/main/default/classes/Beside.cls',
+      'A\tx/force-app/main/default/classes/Nested.cls',
+      'D\tdocs/pkg2/main/default/classes/Mentioned.cls',
     ].join('\n');
 
-    const result = parseDiffToMetadata(diff, { sourcePath: 'src/main/default' });
-    expect(result.additive.ApexClass).toContain('InApp');
-    expect(result.additive.ApexClass).toContain('InSrc');
-    expect(result.additive.ApexClass).not.toContain('Excluded');
+    const result = parseDiffToMetadata(diff, { scope: ['force-app', 'pkg2'] });
+    expect(result.additive).toEqual({ ApexClass: ['InApp', 'InSecond'] });
+    expect(result.destructive).toEqual({});
+    expect(result.outOfScope).toEqual([
+      'pkg/main/default/classes/InPkg.cls',
+      'pkg2-extra/main/default/classes/Beside.cls',
+      'x/force-app/main/default/classes/Nested.cls',
+      'docs/pkg2/main/default/classes/Mentioned.cls',
+    ]);
+  });
+
+  it('I153: a scope folder may end in a slash, and "." is the whole project', () => {
+    const diff = 'A\tpkg2/main/default/classes/InSecond.cls\nA\tmain/default/classes/AtRoot.cls';
+    expect(parseDiffToMetadata(diff, { scope: ['pkg2/'] }).additive).toEqual({ ApexClass: ['InSecond'] });
+    expect(parseDiffToMetadata(diff, { scope: ['pkg2/'] }).outOfScope).toEqual(['main/default/classes/AtRoot.cls']);
+    const whole = parseDiffToMetadata(diff, { scope: ['.'] });
+    expect(whole.additive).toEqual({ ApexClass: ['AtRoot', 'InSecond'] });
+    expect(whole.outOfScope).toEqual([]);
+  });
+
+  it('I153: without a scope every changed file counts, and outOfScope is empty', () => {
+    const diff = 'A\tsome/other/path/classes/Anywhere.cls';
+    const result = parseDiffToMetadata(diff);
+    expect(result.additive).toEqual({ ApexClass: ['Anywhere'] });
+    expect(result.outOfScope).toEqual([]);
+    expect(parseDiffToMetadata('').outOfScope).toEqual([]);
+  });
+
+  it('I153: a move between two folders of the scope redeploys the component and deletes nothing', () => {
+    const diff = [
+      'R100\tforce-app/main/default/classes/Moved.cls\tpkg2/main/default/classes/Moved.cls',
+      'R100\tforce-app/main/default/classes/Moved.cls-meta.xml\tpkg2/main/default/classes/Moved.cls-meta.xml',
+      'D\tpkg2/main/default/classes/Gone.cls',
+      'D\tpkg2/main/default/classes/Gone.cls-meta.xml',
+    ].join('\n');
+    const result = parseDiffToMetadata(diff, { scope: ['force-app', 'pkg2'] });
+    expect(result.additive).toEqual({ ApexClass: ['Moved'] });
+    expect(result.destructive).toEqual({ ApexClass: ['Gone'] });
+    expect(result.outOfScope).toEqual([]);
+  });
+
+  it('I153: a move out of the scope names the new path as out of scope and judges the old one', () => {
+    const diff = 'R100\tpkg2/main/default/classes/Left.cls\tarchive/classes/Left.cls';
+    const result = parseDiffToMetadata(diff, { scope: ['pkg2'] });
+    expect(result.additive).toEqual({});
+    expect(result.destructive).toEqual({ ApexClass: ['Left'] });
+    expect(result.outOfScope).toEqual(['archive/classes/Left.cls']);
   });
 
   it('handles lines without a tab separator gracefully', () => {

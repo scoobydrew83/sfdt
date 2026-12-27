@@ -224,7 +224,7 @@ Claude's interactive mode lets AI commands read your repository files directly w
 
 ### Gemini
 
-Requires the Gemini CLI:
+Requires the Gemini CLI, version 0.40.0 or later:
 
 ```bash
 npm install -g @google/gemini-cli

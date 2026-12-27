@@ -5,6 +5,7 @@ import { getPrompt } from '../lib/prompts.js';
 import { print } from '../lib/output.js';
 import { resolveExitCode } from '../lib/exit-codes.js';
 import { parseDiffToMetadata } from '../lib/metadata-mapper.js';
+import { packageDiffScope } from '../lib/source-dirs.js';
 import {
   buildProjectContext,
   readLatestTestRuns,
@@ -60,7 +61,7 @@ export function registerReviewCommand(program) {
 
         const [nameStatusResult, projectCtx, testRuns, preflight] = await Promise.all([
           // GUARD(test: test/commands/review.test.js::reads the changed file names with -z): without -z git quotes unusual paths
-          execa('git', ['diff', '--name-status', '-z', `${options.base}...HEAD`], {
+          execa('git', ['diff', '--name-status', '-z', '--relative', `${options.base}...HEAD`], {
             cwd: projectRoot,
             reject: false,
           }),
@@ -69,9 +70,11 @@ export function registerReviewCommand(program) {
           readLatestPreflight(config),
         ]);
 
+        const scope = packageDiffScope(config);
+        scope.warnings.forEach((warning) => print.warning(warning));
         const metadataTypes = formatMetadataTypesSection(
           parseDiffToMetadata(nameStatusResult.stdout || '', {
-            sourcePath: config.defaultSourcePath,
+            scope: scope.paths,
           }),
         );
 

@@ -91,7 +91,7 @@ describe('runAiPrompt', () => {
 
   it('routes to claude by default and passes prompt + tools to CLI', async () => {
     execa.mockImplementation(async (_cmd, args) => {
-      if (args[0] === '--version') return { exitCode: 0 };
+      if (args[0] === '--version') return { exitCode: 0, stdout: '0.74.1' };
       return { exitCode: 0, stdout: 'review output', stderr: '' };
     });
 
@@ -111,7 +111,7 @@ describe('runAiPrompt', () => {
 
   it('routes to claude when config.ai.provider is claude', async () => {
     execa.mockImplementation(async (_cmd, args) => {
-      if (args[0] === '--version') return { exitCode: 0 };
+      if (args[0] === '--version') return { exitCode: 0, stdout: '0.74.1' };
       return { exitCode: 0, stdout: 'claude out', stderr: '' };
     });
 
@@ -125,7 +125,7 @@ describe('runAiPrompt', () => {
   });
 
   it('routes to gemini CLI when provider is gemini (read-only sandbox by default)', async () => {
-    execa.mockResolvedValue({ exitCode: 0, stdout: 'gemini result', stderr: '' });
+    execa.mockImplementation(async (_cmd, args) => ({ exitCode: 0, stdout: args[0] === '--version' ? '0.74.1' : 'gemini result', stderr: '' }));
 
     const result = await runAiPrompt('test prompt', {
       config: { ai: { provider: 'gemini' } },
@@ -159,7 +159,7 @@ describe('runAiPrompt', () => {
   });
 
   it('keeps gemini in plan mode when allowedTools is an EMPTY array', async () => {
-    execa.mockResolvedValue({ exitCode: 0, stdout: 'gemini result', stderr: '' });
+    execa.mockImplementation(async (_cmd, args) => ({ exitCode: 0, stdout: args[0] === '--version' ? '0.74.1' : 'gemini result', stderr: '' }));
 
     await runAiPrompt('test prompt', {
       config: { ai: { provider: 'gemini' } },
@@ -240,7 +240,7 @@ describe('streamAiResponse', () => {
     let args;
     let options;
     execa.mockImplementation((_cmd, a, o) => {
-      if (a[0] === '--version') return Promise.resolve({ exitCode: 0 });
+      if (a[0] === '--version') return Promise.resolve({ exitCode: 0, stdout: '0.74.1' });
       args = a;
       options = o;
       return makeCLIProc([output], exitCode, stderr);
@@ -365,7 +365,7 @@ describe('streamAiResponse', () => {
     const jsonLine = claudeLine(textDelta('hello'));
 
     execa.mockImplementation((_cmd, args) => {
-      if (args[0] === '--version') return Promise.resolve({ exitCode: 0 });
+      if (args[0] === '--version') return Promise.resolve({ exitCode: 0, stdout: '0.74.1' });
       return makeCLIProc([jsonLine + '\n']);
     });
 
@@ -381,7 +381,7 @@ describe('streamAiResponse', () => {
 
   it('Claude: throws when claude CLI exits non-zero', async () => {
     execa.mockImplementation((_cmd, args) => {
-      if (args[0] === '--version') return Promise.resolve({ exitCode: 0 });
+      if (args[0] === '--version') return Promise.resolve({ exitCode: 0, stdout: '0.74.1' });
       return makeCLIProc([], 1, 'API error');
     });
 
@@ -415,7 +415,8 @@ describe('streamAiResponse', () => {
   });
 
   it('Gemini: streams stdout chunks from gemini CLI to onChunk', async () => {
-    execa.mockImplementation((cmd) => {
+    execa.mockImplementation((cmd, args) => {
+      if (args[0] === '--version') return Promise.resolve({ exitCode: 0, stdout: '0.74.1' });
       if (cmd === 'gemini') return makeCLIProc(['hi ', 'there']);
       return Promise.resolve({ exitCode: 0 });
     });
@@ -453,7 +454,8 @@ describe('streamAiResponse', () => {
   });
 
   it('Gemini: throws when gemini CLI exits non-zero', async () => {
-    execa.mockImplementation((cmd) => {
+    execa.mockImplementation((cmd, args) => {
+      if (args[0] === '--version') return Promise.resolve({ exitCode: 0, stdout: '0.74.1' });
       if (cmd === 'gemini') return makeCLIProc([], 1, 'gemini error');
       return Promise.resolve({ exitCode: 0 });
     });
@@ -488,7 +490,7 @@ describe('streamAiResponse', () => {
     const jsonLine = claudeLine(textDelta('buffered'));
 
     execa.mockImplementation((_cmd, args) => {
-      if (args[0] === '--version') return Promise.resolve({ exitCode: 0 });
+      if (args[0] === '--version') return Promise.resolve({ exitCode: 0, stdout: '0.74.1' });
       return makeCLIProc([jsonLine]);
     });
 
@@ -507,7 +509,7 @@ describe('streamAiResponse', () => {
 
     let capturedArgs;
     execa.mockImplementation((_cmd, args) => {
-      if (args[0] === '--version') return Promise.resolve({ exitCode: 0 });
+      if (args[0] === '--version') return Promise.resolve({ exitCode: 0, stdout: '0.74.1' });
       capturedArgs = args;
       return makeCLIProc([jsonLine + '\n']);
     });

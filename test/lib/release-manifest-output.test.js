@@ -248,7 +248,7 @@ describe('the files a release writes', () => {
   it('V06: uncommitted changes stop the release on "no" and are left out of it on "yes"', async () => {
     const { repo } = await project(async (r) => {
       await taggedWithWork(r);
-      await writeApexClass(r, SRC, 'Legacy', 'public class Legacy { /* uncommitted */ }');
+      await writeApexClass(r, SRC, 'Draft', 'public class Draft { /* uncommitted */ }');
       r.git('add', '-A');
     });
 

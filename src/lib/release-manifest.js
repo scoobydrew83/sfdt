@@ -14,6 +14,7 @@ import { formatNotDeleted, notDeletedReport } from './deletion-safeguard.js';
 import { buildSourceInventory } from './source-inventory.js';
 import { renderPackageXml, countMembers, unmappedFilesError } from './metadata-mapper.js';
 import { defaultApiVersion } from './api-version-default.js';
+import { containmentRoots, ensureDirContained, isContainmentRefusal, readFileContained, writeFileContained } from './safe-path.js';
 
 /**
  * The release manifest engine behind `sfdt release`: version, guards, baseline,
@@ -379,7 +380,16 @@ async function runChangelogStep({ cwd, changelogFile, version, date, baseline, p
   const abs = path.resolve(cwd, changelogFile);
   if (!(await fs.pathExists(abs))) return { status: 'missing' };
 
-  let text = await fs.readFile(abs, 'utf-8');
+  const roots = containmentRoots(cwd, path.dirname(abs));
+  const read = () => readFileContained(roots, abs, { label: 'changelog' });
+  let text;
+  try {
+    text = await read();
+  } catch (err) {
+    if (!isContainmentRefusal(err)) throw err;
+    log.warning(`${changelogFile} not updated: ${err.message}`);
+    return { status: 'skipped' };
+  }
   if (hasVersionEntry(text, version)) {
     log.success(`${changelogFile} already contains [${version}]`);
     return { status: 'present' };
@@ -394,7 +404,7 @@ async function runChangelogStep({ cwd, changelogFile, version, date, baseline, p
       changelogFile,
       prompt: `Document and update ${changelogFile} for release ${version}. Review git log for changes since ${baseline || 'initial commit'}.`,
     });
-    text = await fs.readFile(abs, 'utf-8');
+    text = await read();
     return true;
   };
 
@@ -415,7 +425,7 @@ async function runChangelogStep({ cwd, changelogFile, version, date, baseline, p
   if (move) {
     const next = moveUnreleasedToVersion(text, version, date);
     if (next) {
-      await fs.writeFile(abs, next);
+      await writeFileContained(roots, abs, next, { label: 'changelog' });
       log.success(`${changelogFile} updated: [Unreleased] -> [${version}]`);
       return { status: 'moved' };
     }
@@ -551,24 +561,26 @@ export async function generateReleaseManifest(config, options = {}) {
   const destructiveChangesPath = `${outputDir}/rl-${version}${suffix}-destructiveChanges.xml`;
   const readmePath = `${outputDir}/rl-${version}-README.md`;
 
-  await fs.ensureDir(path.resolve(cwd, outputDir));
+  const manifestRoots = containmentRoots(cwd, path.resolve(cwd, outputDir));
+  const write = (file, text) => writeFileContained(manifestRoots, path.resolve(cwd, file), text, { label: 'manifest' });
+  await ensureDirContained(manifestRoots, path.resolve(cwd, outputDir), { label: 'manifest' });
   const files = { packageXml: null, destructiveChanges: null, readme: readmePath };
   if (additiveCount > 0) {
-    await fs.writeFile(path.resolve(cwd, packageXmlPath), renderPackageXml(changes.additive, apiVersion));
+    await write(packageXmlPath, renderPackageXml(changes.additive, apiVersion));
     files.packageXml = packageXmlPath;
     log.success(`Generated: ${packageXmlPath}`);
   } else {
     log.warning('No additive components - skipping package.xml');
   }
   if (destructiveCount > 0) {
-    await fs.writeFile(path.resolve(cwd, destructiveChangesPath), renderPackageXml(changes.destructive, apiVersion));
+    await write(destructiveChangesPath, renderPackageXml(changes.destructive, apiVersion));
     files.destructiveChanges = destructiveChangesPath;
     log.success(`Generated: ${destructiveChangesPath}`);
   } else {
     log.success('No destructive components');
   }
-  await fs.writeFile(
-    path.resolve(cwd, readmePath),
+  await write(
+    readmePath,
     renderReleaseReadme({
       version,
       date,

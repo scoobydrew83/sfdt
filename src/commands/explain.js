@@ -7,6 +7,7 @@ import { getPrompt } from '../lib/prompts.js';
 import { print } from '../lib/output.js';
 import { resolveExitCode } from '../lib/exit-codes.js';
 import { safeResolvePath } from '../lib/project-detect.js';
+import { containmentRoots, readFileContained } from '../lib/safe-path.js';
 import {
   buildProjectContext,
   readLatestTestRuns,
@@ -123,7 +124,7 @@ async function resolveLogContent(file, options, config) {
       process.exitCode = 1;
       return null;
     }
-    return fs.readFile(absolute, 'utf8');
+    return readFileContained(projectRoot, absolute, { label: 'log' });
   }
 
   if (options.fromStdin) {
@@ -156,7 +157,7 @@ async function resolveLogContent(file, options, config) {
   statted.sort((a, b) => b.mtime - a.mtime);
   const latest = statted[0].path;
   print.info(`Analyzing latest log: ${path.relative(config._projectRoot, latest)}`);
-  return fs.readFile(latest, 'utf8');
+  return readFileContained(containmentRoots(config._projectRoot, logDir), latest, { label: 'log' });
 }
 
 function readStdin() {
