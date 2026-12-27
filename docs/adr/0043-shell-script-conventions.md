@@ -4,6 +4,8 @@
 
 Accepted. Recorded on 2026-12-24 from comments in the code.
 
+Amended on 2026-12-27: the scripts that the JavaScript engine superseded are removed.
+
 ## Context
 
 The scripts for deployment, tests, preflight, drift and rollback are bash programs that the CLI starts. Their rules were spread over comments.
@@ -46,10 +48,10 @@ The scripts for deployment, tests, preflight, drift and rollback are bash progra
 
 **Bash**
 
-- `generate-release-manifest.sh` needs bash 4 for associative arrays. `install.sh` checks the bash on the path, because that one runs the scripts, and not the one that runs the installer. It never uses
+- `core/enhanced-test-runner.sh` and `ops/smoke.sh` need bash 4 for `mapfile`. `install.sh` checks the bash on the path, because that one runs the scripts, and not the one that runs the installer. It never uses
   `sudo`; it prints advice when the folder for global packages cannot be written.
-- Whether an associative array has entries is found with a loop. Reading the count of an empty one stops the script under `set -u` in some versions.
-- `generate-release-manifest.sh`, `lib/git-utils.sh` and `lib/metadata-parser.sh` are superseded by the JavaScript engine. They stay until a follow-up removes them, and tests compare both.
+- `generate-release-manifest.sh`, `lib/git-utils.sh` and `lib/metadata-parser.sh` are removed. `src/lib/release-manifest.js`, `src/lib/git-utils.js` and `src/lib/metadata-mapper.js` do their work, and
+  `test/lib/release-manifest-output.test.js` pins the files that both release writers gave.
 - The API version is `SFDT_API_VERSION`, which the CLI sets from the project, and otherwise the default of the registry.
 
 **The integration run**

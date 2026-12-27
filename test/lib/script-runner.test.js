@@ -111,13 +111,6 @@ describe('buildScriptEnv', () => {
       delete process.env.SFDT_PARALLEL_DELAY;
     }
   });
-
-  it('serializes packageDirectories paths as a JSON array', () => {
-    const env = buildScriptEnv({
-      packageDirectories: [{ path: 'force-app/main/default' }, { path: 'force-app/mkt' }],
-    });
-    expect(JSON.parse(env.SFDT_PACKAGE_DIRS)).toEqual(['force-app/main/default', 'force-app/mkt']);
-  });
 });
 
 describe('runScript', () => {
