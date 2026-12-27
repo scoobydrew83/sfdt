@@ -1,9 +1,9 @@
 import path from 'path';
 import fs from 'node:fs/promises';
-import { diffNameStatus, listFilesAtRef, listLinksAtRef, showFileAtRef, isSafeGitRef, resolveCommitId } from './git-utils.js';
+import { diffNameStatus, listFilesAtRef, isIgnoredByGit, listRepositoryLinks, showFileAtRef, isSafeGitRef, resolveCommitId } from './git-utils.js';
 import { parseDiffToMetadata, parseNameStatus, countMembers } from './metadata-mapper.js';
 import { createForceIgnore, holdsInFileMembers, readInFileMembers } from './metadata-registry.js';
-import { isUnderFolders, listFilesOnDisk } from './source-dirs.js';
+import { isNeverSource, isUnderFolders, listFilesOnDisk } from './source-dirs.js';
 
 /**
  * The metadata delta between two git refs: one function for every surface that
@@ -114,10 +114,12 @@ export async function metadataDeltaFromDiff(
 
   const inFileChanges = await collectInFileChanges(entries, { baseRef, head, cwd });
   let diskFiles = [];
+  let trackedOnDisk = [];
   if (removes || [...inFileChanges.values()].some((change) => change.removed.length > 0)) {
     const reachable = outside.filter((_, i) => outsideFiles[i]?.length > 0);
     const found = await findFilesGitDoesNotList([...holding, ...reachable], { headFiles, head, headName, reachable, cwd });
     diskFiles = found.files;
+    trackedOnDisk = found.tracked;
     unlisted.push(...found.unlisted);
   }
   const headMembers = [
@@ -131,6 +133,7 @@ export async function metadataDeltaFromDiff(
       read: (file) => fs.readFile(path.join(cwd, file), 'utf8').catch(() => null),
       where: 'on disk',
     })),
+    ...(await collectUncommittedMembers(inFileChanges, trackedOnDisk, cwd)),
   ];
 
   const result = parseDiffToMetadata(diffOutput, {
@@ -156,28 +159,50 @@ export async function metadataDeltaFromDiff(
  * them at the head ref. A file the checked-out commit tracks and the head ref
  * does not is left out: the change deletes it.
  *
- * `unlisted` names what the disk cannot answer for: a symlink or submodule with
- * nothing readable behind it, and a package directory that git has only under
- * another letter case and that is not on disk.
+ * `tracked` are the files on disk that the checked-out commit has too.
+ * `unlisted` names what the disk cannot answer for: a symlink that leads
+ * nowhere, a submodule that is not checked out at its commit, a list git failed
+ * to give, and a package directory that git has only under another letter case
+ * and that is not on disk.
  */
 async function findFilesGitDoesNotList(dirs, { headFiles, head, headName, reachable, cwd }) {
   const everywhere = ['.', ...reachable];
-  const [onDisk, atHead, links, checkedOut] = await Promise.all([
+  const [onDisk, atHead, checkedOut, links] = await Promise.all([
     listFilesOnDisk(dirs, cwd),
     listFilesAtRef(head, everywhere, cwd),
-    listLinksAtRef(head, everywhere, cwd),
     listFilesAtRef('HEAD', everywhere, cwd),
+    listRepositoryLinks(head, cwd),
   ]);
   const tracked = new Set([...headFiles, ...(checkedOut ?? [])]);
   const diskFiles = [...onDisk.files];
   const files = diskFiles.filter((file) => !tracked.has(file));
 
-  const unlisted = onDisk.unreadable.map((dir) => `the folder "${dir}" cannot be read`);
-  for (const link of links) {
-    const holds = isUnderFolders(dirs, link) || dirs.some((dir) => isUnderFolders([link], `${dir.replace(/\/+$/, '')}/`));
-    if (holds && !diskFiles.some((file) => file === link || isUnderFolders([link], file))) {
-      unlisted.push(`git lists no file behind the link or submodule "${link}" at ${headName}`);
-    }
+  const unlisted = [...onDisk.problems];
+  if (links === null || atHead === null) unlisted.push(`git cannot list the links and submodules at ${headName}`);
+  const realCwd = await fs.realpath(cwd).catch(() => cwd);
+  const nameOf = (at) => path.relative(realCwd, at).split(path.sep).join('/');
+  const packageDirs = dirs.map((dir) => path.resolve(realCwd, dir));
+  const mayHoldSource = (link) =>
+    packageDirs.some((dir) => isIn(link, dir) || (isIn(dir, link) && !path.relative(dir, link).split(path.sep).some(isNeverSource)));
+  const unanswered = new Set();
+  for (const link of onDisk.dangling) {
+    const folder = await fs.realpath(path.join(cwd, path.dirname(link))).catch(() => null);
+    if (!folder || !(await isIgnoredByGit(path.join(folder, path.basename(link)), realCwd))) unanswered.add(link);
+  }
+  const symlinks = (links ?? []).filter(({ submodule }) => !submodule).map((link) => link.path);
+  const textLinks = new Set();
+  for (const link of symlinks) {
+    const found = await fs.lstat(link, { bigint: true }).catch(() => null);
+    if (found?.isFile()) textLinks.add(identityOf(found));
+  }
+  for (const link of symlinks) {
+    const isRead = async () => !isNeverSource(path.basename(link)) && onDisk.visited.has(await fs.realpath(path.dirname(link)).catch(() => null));
+    if ((mayHoldSource(link) || (await isRead())) && !(await leadsSomewhere(link, textLinks))) unanswered.add(nameOf(link));
+  }
+  for (const link of unanswered) unlisted.push(`the link "${link}" cannot be followed`);
+  for (const { path: submodule, submodule: isSubmodule, current } of links ?? []) {
+    if (!isSubmodule || current || !(await isReached(submodule, packageDirs, onDisk.visited))) continue;
+    unlisted.push(`the submodule "${nameOf(submodule)}" is not checked out at the commit ${headName} has, or git cannot read it`);
   }
   for (const dir of new Set(dirs)) {
     if ([...headFiles, ...diskFiles].some((file) => isUnderFolders([dir], file))) continue;
@@ -185,7 +210,80 @@ async function findFilesGitDoesNotList(dirs, { headFiles, head, headName, reacha
       unlisted.push(`git lists the package directory "${dir.replace(/\/+$/, '')}" at ${headName} only under another letter case`);
     }
   }
-  return { files, unlisted };
+  const inCheckout = new Set(checkedOut ?? []);
+  return { files, tracked: diskFiles.filter((file) => inCheckout.has(file)), unlisted };
+}
+
+const isIn = (folder, at) => at === folder || at.startsWith(folder.endsWith(path.sep) ? folder : folder + path.sep);
+
+const identityOf = (stat) => `${stat.dev}:${stat.ino}`;
+
+/**
+ * Whether what a committed symlink leads to was read. Without symlink support
+ * (`core.symlinks=false`, usual on Windows) git writes a text file that holds the
+ * target: that answers for a link to a file, not for a link to a folder. A file
+ * that cannot hold a target is one that replaced the link.
+ *
+ * `textLinks` are the identities of the committed links that are files on disk:
+ * one file can be reached by many spellings of its path.
+ */
+async function leadsSomewhere(link, textLinks, followed = []) {
+  const found = await fs.stat(link, { bigint: true }).catch(() => null);
+  if (found === null) return false;
+  if (found.isDirectory()) return followed.length === 0;
+  const identity = identityOf(found);
+  if (!textLinks.has(identity) || found.size === 0n || found.size > 4096n) return true;
+  if (followed.includes(identity)) return false;
+  const real = await fs.realpath(link).catch(() => null);
+  const text = real && (await fs.readFile(real, 'utf8').catch(() => null));
+  if (!text) return false;
+  if (/[\0\r\n]/.test(text)) return true;
+  // GUARD(test: test/lib/metadata-delta.test.js::does not look there, when a link written as text names): on Windows, a look at a network path sends the user's credentials to that host
+  if (path.win32.isAbsolute(text)) return false;
+  return leadsSomewhere(path.resolve(path.dirname(real), text), textLinks, [...followed, identity]);
+}
+
+/**
+ * Whether the package directories lead to a submodule or into it. A folder that
+ * is missing on disk is reached when the folder it belongs in was read.
+ */
+async function isReached(submodule, packageDirs, visited) {
+  if (packageDirs.some((dir) => isIn(submodule, dir))) return true;
+  const missing = [];
+  let at = submodule;
+  for (;;) {
+    const real = await fs.realpath(at).catch(() => null);
+    if (real && missing.length === 0) return [...visited].some((folder) => isIn(real, folder));
+    if (real) return visited.has(real) && !missing.some(isNeverSource);
+    if (path.dirname(at) === at) return false;
+    missing.push(path.basename(at));
+    at = path.dirname(at);
+  }
+}
+
+/**
+ * When a member was removed from a file: the members that uncommitted edits add
+ * to the files the checked-out commit has.
+ */
+async function collectUncommittedMembers(inFileChanges, files, cwd) {
+  const committed = new Map();
+  const edited = new Map();
+  if (![...inFileChanges.values()].some((change) => change.removed.length > 0)) return [];
+  for (const file of files.filter(holdsInFileMembers)) {
+    const [before, now] = await Promise.all([
+      showFileAtRef('HEAD', file, cwd),
+      fs.readFile(path.join(cwd, file), 'utf8').catch(() => null),
+    ]);
+    if (now === before) continue;
+    edited.set(file, now);
+    committed.set(file, (before === null ? null : readInFileMembers(file, before))?.members ?? new Map());
+  }
+  const held = await collectHeadInFileMembers(inFileChanges, {
+    files: [...edited.keys()],
+    read: (file) => edited.get(file),
+    where: 'on disk',
+  });
+  return held.filter(({ file, member }) => !committed.get(file).has(member));
 }
 
 function topFolder(prefix) {

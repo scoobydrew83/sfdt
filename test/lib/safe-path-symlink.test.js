@@ -243,4 +243,17 @@ describe('containmentRoots', () => {
     expect(containmentRoots('/project', '/project/logs')).toEqual(['/project']);
     expect(containmentRoots('/project', '/var/log/sfdt')).toEqual(['/project', '/var/log/sfdt']);
   });
+
+  it('creates a configured folder outside the project that does not exist yet', async () => {
+    const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'sfdt-roots-')));
+    try {
+      const project = path.join(dir, 'project');
+      const outside = path.join(dir, 'shared/manifests');
+      await fs.ensureDir(project);
+      await ensureDirContained(containmentRoots(project, outside), outside);
+      expect(await fs.pathExists(outside)).toBe(true);
+    } finally {
+      await fs.remove(dir);
+    }
+  });
 });

@@ -1,3 +1,5 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
 import { execa } from 'execa';
 
 // GUARD(test: test/lib/git-utils.test.js::rejects refs containing ".."): a leading dash is a git option, and .. a range
@@ -151,20 +153,80 @@ export async function listFilesAtRef(ref, paths, cwd) {
 
 /**
  * The symlinks and submodules at a ref. Git lists each as one entry and never
- * the files behind it.
- * @returns {Promise<string[]>}
+ * the files behind it. `commit` is the one a submodule is at, null for a symlink.
+ * @returns {Promise<Array<{ path: string, commit: string|null }>|null>} null when git cannot list them
  */
-export async function listLinksAtRef(ref, paths, cwd) {
-  if (!isSafeGitRef(ref)) return [];
+export async function listLinksAtRef(ref, paths, cwd, env = {}) {
+  if (!isSafeGitRef(ref)) return null;
   const result = await execa(
     'git',
     ['ls-tree', '-r', '-z', ref, '--', ...paths],
-    { cwd, reject: false, stripFinalNewline: false, maxBuffer: GIT_LIST_BUFFER },
+    { cwd, env, reject: false, stripFinalNewline: false, maxBuffer: GIT_LIST_BUFFER },
   );
+  if (result.exitCode !== 0) return null;
   return (result.stdout || '')
     .split('\0')
     .filter((entry) => /^(120000|160000) /.test(entry))
-    .map((entry) => entry.slice(entry.indexOf('\t') + 1));
+    .map((entry) => ({
+      path: entry.slice(entry.indexOf('\t') + 1),
+      commit: entry.startsWith('160000') ? entry.slice(0, entry.indexOf('\t')).split(' ')[2] : null,
+    }));
+}
+
+const NO_PLANTED_REPOSITORY = ['-c', 'safe.bareRepository=explicit', '-c', 'core.fsmonitor=false'];
+
+/** Whether git, asked from the project directory, ignores the file at an absolute path. */
+export async function isIgnoredByGit(file, cwd) {
+  // GUARD(test: test/lib/metadata-delta.test.js::starts git only in the project): started in a committed folder, git may take it for a repository and run a command its config names
+  const result = await execa('git', [...NO_PLANTED_REPOSITORY, 'check-ignore', '-q', '--', file], { cwd, env: NO_OUTER_REPOSITORY, reject: false });
+  return result.exitCode === 0;
+}
+
+/** What git sets for a hook, and what would point a command in a submodule at the repository around it. */
+const NO_OUTER_REPOSITORY = {
+  GIT_DIR: undefined,
+  GIT_WORK_TREE: undefined,
+  GIT_COMMON_DIR: undefined,
+  GIT_INDEX_FILE: undefined,
+  GIT_PREFIX: undefined,
+  GIT_OBJECT_DIRECTORY: undefined,
+  GIT_ALTERNATE_OBJECT_DIRECTORIES: undefined,
+};
+
+/**
+ * The symlinks and submodules of the whole repository at a ref, also those
+ * beside or above `cwd`, and those inside a submodule. `current` says that a
+ * submodule is checked out at the commit the ref has, so its files are the ones
+ * that belong to it.
+ * @returns {Promise<Array<{ path: string, submodule: boolean, current: boolean }>|null>}
+ *   absolute paths; null when git cannot list them
+ */
+export async function listRepositoryLinks(ref, cwd) {
+  const top = await execa('git', ['rev-parse', '--show-toplevel'], { cwd, reject: false });
+  if (top.exitCode !== 0) return null;
+  const root = (top.stdout || '').trim();
+  const links = await listLinksAtRef(ref, ['.'], root);
+  return links && describeLinks(root, links);
+}
+
+async function describeLinks(root, links) {
+  const described = [];
+  for (const { path: link, commit } of links) {
+    const at = path.join(root, link);
+    const inside = commit && (await isCheckedOutAt(at, commit)) ? await listLinksAtRef('HEAD', ['.'], at, NO_OUTER_REPOSITORY) : null;
+    described.push({ path: at, submodule: commit !== null, current: inside !== null });
+    if (inside) for (const nested of await describeLinks(at, inside)) described.push(nested);
+  }
+  return described;
+}
+
+async function isCheckedOutAt(folder, commit) {
+  // GUARD(test: test/lib/metadata-delta.test.js::starts git only in the project): no commit can hold a .git, so a folder with one is no folder a commit planted
+  if (!(await fs.lstat(path.join(folder, '.git')).catch(() => null))) return false;
+  // GUARD(test: test/lib/metadata-delta.test.js::holds back every deletion, and does not hang, when a submodule has an empty .git folder): there git answers for the repository around the folder, with a prefix
+  const result = await execa('git', [...NO_PLANTED_REPOSITORY, 'rev-parse', '--show-prefix', 'HEAD'], { cwd: folder, env: NO_OUTER_REPOSITORY, reject: false });
+  const [prefix, head] = (result.stdout || '').split('\n');
+  return result.exitCode === 0 && prefix === '' && head === commit;
 }
 
 /**

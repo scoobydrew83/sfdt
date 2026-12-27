@@ -122,11 +122,27 @@ export function decideDeletions(
 
   // GUARD(test: test/lib/deletion-safeguard.test.js::U011: files in a bundle folder the change emptied hold back every candidate but): a bundle left without deployable files must hold back other candidates
   const emptied = new Map();
+  const notDeployed = (filePath) => isUnitTestPath(filePath) || forceIgnore.denies(filePath);
+  const present = new Set(headFiles);
+  const removedOf = new Map();
   for (const c of candidates) {
     if (!c.bundleFolder || !c.file?.startsWith(`${c.bundleFolder}/`)) continue;
-    const key = memberKey(c.type, c.member);
-    if (!emptied.has(key)) emptied.set(key, new Set());
-    emptied.get(key).add(c.bundleFolder);
+    if (!removedOf.has(c.bundleFolder)) removedOf.set(c.bundleFolder, []);
+    removedOf.get(c.bundleFolder).push(c);
+  }
+  // GUARD(test: test/lib/metadata-delta.test.js::holds back a %s taken out of git and still on disk): a bundle whose own files are still on disk is no leftover
+  const keepsItsFiles = (bundle) => {
+    const removed = bundle.map((c) => c.file);
+    const metadata = removed.filter((file) => file.endsWith('-meta.xml'));
+    return (metadata.length ? metadata : removed).some((file) => present.has(file) && !notDeployed(file));
+  };
+  for (const [folder, bundle] of removedOf) {
+    if (keepsItsFiles(bundle)) continue;
+    for (const c of bundle) {
+      const key = memberKey(c.type, c.member);
+      if (!emptied.has(key)) emptied.set(key, new Set());
+      emptied.get(key).add(folder);
+    }
   }
   const inOwnEmptied = (key, at) => {
     const own = emptied.get(key);
@@ -137,7 +153,6 @@ export function decideDeletions(
     }
     return false;
   };
-  const notDeployed = (filePath) => isUnitTestPath(filePath) || forceIgnore.denies(filePath);
 
   const held = new Map();
   const hold = (key, info) => {
