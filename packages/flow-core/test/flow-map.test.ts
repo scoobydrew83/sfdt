@@ -443,3 +443,44 @@ describe('G19: results and coverage from a version other than the active one', (
     });
   });
 });
+
+describe('two flows with the same name in different namespaces', () => {
+  const sync = (apiName: string, flowDefinitionId: string | null): FlowMapCandidate => ({
+    ...recordFlow('Sync', 'Lead', 'RecordAfterSave', 'Create', 10),
+    apiName,
+    flowDefinitionId,
+    flowVersionId: `301_VER_${apiName}`,
+  });
+  const syncRow = (FlowDefinitionId: string | null, test: string, Result: string, TestStartDateTime: string) => ({
+    FlowDefinitionId,
+    FlowDefinition: { DeveloperName: 'Sync' },
+    FlowTest: { DeveloperName: test },
+    Result,
+    TestStartDateTime,
+    FlowVersionNumber: 1,
+  });
+  const localRow = syncRow('300_DEF_local', 'Local_Test', 'Pass', '2026-12-01T10:00:00.000+0000');
+  const packagedRow = syncRow('300_DEF_pkg', 'Packaged_Test', 'Fail', '2026-12-02T10:00:00.000+0000');
+  const testsOf = (flows: FlowMapCandidate[], results: ReturnType<typeof syncRow>[]) =>
+    Object.fromEntries(buildFlowMap(flows, { tests: [], results }, NOW, ORG).flows.map((f) => [f.apiName, f.tests]));
+
+  it('each shows only the test results of its own definition id', () => {
+    const tests = testsOf([sync('Sync', '300_DEF_local'), sync('pkg__Sync', '300_DEF_pkg')], [localRow, packagedRow]);
+    expect(tests['Sync']).toMatchObject({
+      names: ['Local_Test'],
+      latestResults: { Local_Test: 'Pass' },
+      lastRunAt: localRow.TestStartDateTime,
+    });
+    expect(tests['pkg__Sync']).toMatchObject({
+      names: ['Packaged_Test'],
+      latestResults: { Packaged_Test: 'Fail' },
+      lastRunAt: packagedRow.TestStartDateTime,
+    });
+  });
+
+  it('the name still places a result when the row or the flow has no definition id', () => {
+    const rowWithoutId = { ...localRow, FlowDefinitionId: null };
+    expect(testsOf([sync('Sync', '300_DEF_local')], [rowWithoutId])['Sync']!.latestResults).toEqual({ Local_Test: 'Pass' });
+    expect(testsOf([sync('Sync', null)], [localRow])['Sync']!.latestResults).toEqual({ Local_Test: 'Pass' });
+  });
+});

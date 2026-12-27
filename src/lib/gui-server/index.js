@@ -24,7 +24,7 @@ import { buildScriptEnv } from '../script-runner.js';
 import { defaultApiVersion } from '../api-version-default.js';
 import { fetchOrgInventory, fetchInventory, listMetadataTypes, listMetadataMembers } from '../org-inventory.js';
 import { isSafeGitRef, resolveBaseRef } from '../git-utils.js';
-import { buildSourceDirArgs } from '../source-dirs.js';
+import { buildSourceDirArgs, packageDiffScope } from '../source-dirs.js';
 import { initCache, getDelta, updateCache } from '../pull-cache.js';
 import { DEFAULT_UI_PORT } from '../ui-port.js';
 import { parallelRetrieve } from '../parallel-retrieve.js';
@@ -51,7 +51,7 @@ import {
   validateQuery, explainQuery, runQuery, runSearch, toCsv,
 } from '../soql-runner.js';
 import { fetchDeployResult } from '../deploy-advisories.js';
-import { resolveInProject, readFileContained, writeFileContained, isPathWithinRoot, isContainmentRefusal, PROJECT_PATH_CONFIG_KEYS } from '../safe-path.js';
+import { containmentRoots, ensureDirContained, resolveInProject, readFileContained, writeFileContained, isPathWithinRoot, isContainmentRefusal, PROJECT_PATH_CONFIG_KEYS } from '../safe-path.js';
 import { PRIVILEGE_CONFIG_KEYS } from '../config-trust.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -112,7 +112,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
   app.use((_req, res, next) => {
     res.set('X-Content-Type-Options', 'nosniff');
     // GUARD(test: test/lib/gui-server-routes.test.js::sets defence-in-depth response headers on every endpoint): X-Frame-Options would leave the VS Code dashboard panel blank
-    res.set('Content-Security-Policy', "frame-ancestors 'self' vscode-webview:");
+    res.set('Content-Security-Policy', "frame-ancestors 'self' vscode-webview:; img-src 'self' data:");
     next();
   });
 
@@ -1569,7 +1569,8 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
         }
         const projectRoot = config._projectRoot ?? process.cwd();
         const manifestDir = path.join(projectRoot, config.manifestDir ?? 'manifest/release');
-        await fs.ensureDir(manifestDir);
+        const roots = containmentRoots(projectRoot, manifestDir);
+        await ensureDirContained(roots, manifestDir, { label: 'manifest' });
 
         const filename = path.basename(version ? `rl-${version}-package.xml` : `manifest-${Date.now()}.xml`);
         const filePath = path.join(manifestDir, filename);
@@ -1580,7 +1581,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
         if (version && await fs.pathExists(filePath)) {
           return res.status(409).json({ error: `${filename} already exists. Delete it or use a different version.` });
         }
-        await fs.writeFile(filePath, xml);
+        await writeFileContained(roots, filePath, xml, { label: 'manifest' });
         return res.json({ xml, filename, path: path.relative(projectRoot, filePath), ok: true });
       }
 
@@ -1714,7 +1715,6 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
       }
       const packages = config.packageDirectories ?? [];
       const projectRoot = config._projectRoot ?? process.cwd();
-      const sourcePath = config.defaultSourcePath ?? 'force-app/main/default';
       const apiVersion = config.sourceApiVersion || defaultApiVersion();
 
       const { renderPackageXml: renderXml, unmappedFilesError } = await import('../metadata-mapper.js');
@@ -1722,25 +1722,25 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
 
       const baseRef = await resolveBaseRef(base, head, projectRoot);
 
-      let diffPaths;
-      let diffSourcePath = sourcePath;
+      let compared = packages;
       if (pkg !== 'all' && packages.length > 0) {
         const matched = packages.find((p) => p.name === pkg);
         if (!matched) return res.status(400).json({ error: `Unknown package "${pkg}"` });
-        diffPaths = [matched.path + '/'];
-        diffSourcePath = matched.path;
-      } else {
-        diffPaths = packages.length > 0
-          ? [...new Set(packages.map((p) => p.path.split('/')[0] + '/'))]
-          : [sourcePath.split('/')[0] + '/'];
+        compared = [matched];
+      }
+      let scope;
+      try {
+        scope = packageDiffScope(config, compared);
+      } catch (err) {
+        return res.status(400).json({ error: err.message });
       }
 
       const { additive, destructive, unknown, unlistable, notDeleted, addCount, delCount } = await computeMetadataDelta({
         baseRef,
         head,
-        paths: diffPaths,
+        paths: scope.paths,
         cwd: projectRoot,
-        sourcePath: diffSourcePath,
+        protect: scope.leftOut,
       });
       const unmapped = unmappedFilesError(unknown, unlistable);
       if (unmapped) {
@@ -1780,7 +1780,8 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
         if (destFilePath && !path.resolve(destFilePath).startsWith(resolvedManifestBase + path.sep)) {
           return res.status(400).json({ error: 'Invalid destructive changes path' });
         }
-        await fs.ensureDir(manifestDir);
+        const roots = containmentRoots(projectRoot, resolvedManifestBase);
+        await ensureDirContained(roots, manifestDir, { label: 'manifest' });
 
         // GUARD(test: test/lib/gui-server-routes9.test.js::writes neither manifest when only the destructive one exists): a conflict found after the first write leaves half a pair
         if (effectiveName && await fs.pathExists(filePath)) {
@@ -1790,18 +1791,18 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
           return res.status(409).json({ error: `${destFilename} already exists.` });
         }
 
-        await fs.writeFile(filePath, xml);
+        await writeFileContained(roots, filePath, xml, { label: 'manifest' });
         savedPath = path.relative(projectRoot, filePath);
 
         if (delCount > 0) {
           const destXml = renderXml(destructive, apiVersion);
           const resolvedDestFilename = destFilename ?? `destructive-${Date.now()}.xml`;
           const resolvedDestFilePath = destFilePath ?? path.join(manifestDir, resolvedDestFilename);
-          await fs.writeFile(resolvedDestFilePath, destXml);
+          await writeFileContained(roots, resolvedDestFilePath, destXml, { label: 'manifest' });
         }
       }
 
-      res.json({ xml, addCount, delCount, notDeleted, filename, path: savedPath, ok: true });
+      res.json({ xml, addCount, delCount, notDeleted, warnings: scope.warnings, filename, path: savedPath, ok: true });
     } catch (err) {
       res.status(500).json({ error: err.message });
     }
@@ -2111,7 +2112,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
         return res.status(403).json({ error: 'Forbidden' });
       }
 
-      await fs.ensureDir(path.dirname(changelogPath));
+      await ensureDirContained(projectRoot, path.dirname(changelogPath), { label: 'changelog' });
 
       let fullContent = '';
       if (await fs.pathExists(changelogPath)) {
@@ -2158,15 +2159,15 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
         return res.status(403).json({ error: 'Forbidden' });
       }
 
-      await fs.ensureDir(path.dirname(notesPath));
+      await ensureDirContained(projectRoot, path.dirname(notesPath), { label: 'release notes' });
 
       if (await fs.pathExists(notesPath)) {
         return res.status(409).json({ error: `${path.basename(notesPath)} already exists. Delete it to overwrite.` });
       }
-      await fs.writeFile(notesPath, content);
+      await writeFileContained(projectRoot, notesPath, content, { label: 'release notes' });
       res.json({ ok: true, path: path.relative(projectRoot, notesPath) });
     } catch (err) {
-      res.status(err.statusCode ?? 500).json({ error: err.message });
+      res.status(err.statusCode ?? (isContainmentRefusal(err) ? 403 : 500)).json({ error: err.message });
     }
   });
 
@@ -2598,14 +2599,15 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
         return res.status(409).json({ error: `${destructiveFilename} already exists. Delete it or use a different name.` });
       }
 
-      await fs.ensureDir(manifestBase);
+      const roots = containmentRoots(projectRoot, manifestBase);
+      await ensureDirContained(roots, manifestBase, { label: 'manifest' });
 
       if (mode === 'destructive') {
         // GUARD(test: test/lib/gui-server-manifest-builder.test.js::saves the destructive pair): the deploy script finds the two files by their shared name
         const destructiveChangesXml = renderPackageXml(metadata, resolvedVersion);
         const emptyPackageXml = renderPackageXml({}, resolvedVersion);
-        await fs.writeFile(destructivePath, destructiveChangesXml);
-        await fs.writeFile(packagePath, emptyPackageXml);
+        await writeFileContained(roots, destructivePath, destructiveChangesXml, { label: 'manifest' });
+        await writeFileContained(roots, packagePath, emptyPackageXml, { label: 'manifest' });
         return res.json({
           ok: true,
           mode,
@@ -2619,7 +2621,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
       }
 
       const xml = renderPackageXml(metadata, resolvedVersion);
-      await fs.writeFile(packagePath, xml);
+      await writeFileContained(roots, packagePath, xml, { label: 'manifest' });
       res.json({
         ok: true,
         mode,

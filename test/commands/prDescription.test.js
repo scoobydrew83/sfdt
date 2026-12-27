@@ -13,6 +13,9 @@ vi.mock('fs-extra', () => ({
   default: {
     ensureDir: vi.fn(),
     writeFile: vi.fn(),
+    lstat: async () => ({}),
+    mkdir: async () => {},
+    realpath: async (p) => p,
   },
 }));
 
@@ -232,6 +235,7 @@ describe('pr-description command', () => {
     expect(fs.writeFile).toHaveBeenCalledWith(
       expect.stringContaining('pr-body.md'),
       expect.stringContaining('## Summary'),
+      expect.anything(),
     );
     expect(print.success).toHaveBeenCalled();
   });

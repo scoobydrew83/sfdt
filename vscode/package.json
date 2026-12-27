@@ -486,7 +486,7 @@
     }
   },
   "dependencies": {
-    "@sfdt/flow-core": "^0.17.0"
+    "@sfdt/flow-core": "^0.17.1"
   },
   "devDependencies": {
     "@types/node": "^25.9.13",

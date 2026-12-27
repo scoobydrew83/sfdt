@@ -25,6 +25,14 @@ beforeEach(() => {
   vi.resetAllMocks();
 });
 
+function claudeAnswerProc() {
+  const proc = Promise.resolve({ exitCode: 0, stdout: '', stderr: '' });
+  proc.stdout = (async function* () {
+    yield `${JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: 'ok' })}\n`;
+  })();
+  return proc;
+}
+
 describe('getConfiguredProvider', () => {
   it('returns "claude" when config is undefined', () => {
     expect(getConfiguredProvider(undefined)).toBe('claude');
@@ -123,7 +131,7 @@ describe('isAiAvailable (provider delegation)', () => {
   });
 
   it('delegates to isGeminiAvailable when provider is gemini', async () => {
-    execa.mockResolvedValue({ exitCode: 0 });
+    execa.mockResolvedValue({ exitCode: 0, stdout: '0.40.0\n' });
     vi.resetModules();
 
     const { isAiAvailable: fresh } = await import('../../src/lib/ai.js');
@@ -169,6 +177,37 @@ describe('isAiAvailable (provider delegation)', () => {
   });
 });
 
+describe('Gemini CLI minimum version', () => {
+  const config = makeConfig({ ai: { provider: 'gemini' } });
+  const load = async (stdout) => {
+    execa.mockResolvedValue({ exitCode: 0, stdout, stderr: '' });
+    vi.resetModules();
+    return import('../../src/lib/ai.js');
+  };
+
+  it.each(['0.39.0', '0.9.0', '0.40.0-nightly.20260422.gabc', 'unknown', '', undefined])(
+    "refuses Gemini CLI %s, which runs a cloned project's hooks",
+    async (stdout) => {
+      const ai = await load(stdout);
+      const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+
+      expect(await ai.isAiAvailable(config)).toBe(false);
+      expect(await ai.runAiPrompt('hello', { config, aiEnabled: true })).toBeNull();
+      await expect(ai.streamAiResponse([{ role: 'user', content: 'hi' }], 'system', { config }, vi.fn())).rejects.toThrow('0.40.0 or later');
+
+      expect(execa.mock.calls.map(([, args]) => args)).toEqual([['--version']]);
+      expect(ai.aiUnavailableMessage(config)).toContain('npm install -g @google/gemini-cli@latest');
+      expect(log).toHaveBeenCalledWith(expect.stringContaining('0.40.0 or later'));
+      log.mockRestore();
+    },
+  );
+
+  it.each(['0.40.0', '0.74.1\n', '1.0.0', '0.76.0-nightly.20261218.gd2cc59adf', 'a warning line\n0.74.1'])('accepts Gemini CLI %s', async (stdout) => {
+    const ai = await load(stdout);
+    expect(await ai.isAiAvailable(config)).toBe(true);
+  });
+});
+
 describe('availability check caching', () => {
   it('isClaudeAvailable caches the result across repeated calls', async () => {
     execa.mockResolvedValue({ exitCode: 0 });
@@ -185,7 +224,7 @@ describe('availability check caching', () => {
   });
 
   it('isGeminiAvailable caches the result across repeated calls', async () => {
-    execa.mockResolvedValue({ exitCode: 0 });
+    execa.mockResolvedValue({ exitCode: 0, stdout: '0.40.0' });
     vi.resetModules();
 
     const { isGeminiAvailable: fresh } = await import('../../src/lib/ai.js');
@@ -262,10 +301,7 @@ describe('runAiPrompt (provider routing)', () => {
   });
 
   it('never loads the project\'s own Claude settings', async () => {
-    const proc = {
-      stdout: { async *[Symbol.asyncIterator]() {} },
-      then: (resolve) => resolve({ exitCode: 0, stdout: '', stderr: '' }),
-    };
+    const proc = claudeAnswerProc();
     execa.mockImplementation((_cmd, args) =>
       args.includes('stream-json') ? proc : Promise.resolve({ exitCode: 0, stdout: 'ok', stderr: '' }));
 
@@ -316,7 +352,7 @@ describe('runAiPrompt (provider routing)', () => {
   });
 
   it('calls gemini CLI when provider is gemini', async () => {
-    execa.mockResolvedValue({ exitCode: 0, stdout: 'gemini response', stderr: '' });
+    execa.mockImplementation(async (_cmd, args) => ({ exitCode: 0, stdout: args[0] === '--version' ? '0.40.0' : 'gemini response', stderr: '' }));
 
     vi.resetModules();
     const { runAiPrompt: freshRun } = await import('../../src/lib/ai.js');
@@ -460,14 +496,7 @@ describe('streamAiResponse', () => {
   });
 
   it('restricts the claude streaming path to read-only tools (prompt-injection guard)', async () => {
-    const proc = {
-      stdout: {
-        [Symbol.asyncIterator]() {
-          return { next: () => Promise.resolve({ done: true, value: undefined }) };
-        },
-      },
-      then: (resolve) => resolve({ exitCode: 0, stdout: '', stderr: '' }),
-    };
+    const proc = claudeAnswerProc();
     execa
       .mockResolvedValueOnce({ exitCode: 0 })
       .mockReturnValueOnce(proc);

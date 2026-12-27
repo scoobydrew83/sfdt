@@ -257,7 +257,7 @@ export default function ExplainPage() {
           </div>
 
           <div className="result-body" style={{ padding: '16px', overflowX: 'auto' }}>
-            <ReactMarkdown>{result.content}</ReactMarkdown>
+            <ReactMarkdown disallowedElements={['img']}>{result.content}</ReactMarkdown>
           </div>
 
           {chat && (

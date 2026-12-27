@@ -76,6 +76,15 @@ describe('Manifests build from git', () => {
     expect(screen.getByText(`LightningComponentBundle:chip: ${REASON}`)).toBeInTheDocument();
   });
 
+  it('I153: shows a warning of the build, such as a package directory that is not compared', async () => {
+    const WARNING = 'The package directory "../shared" is outside the project folder: changes there are not compared, and components it holds are not deleted.';
+    api.buildManifestFromGit.mockResolvedValue({ ...built([]), warnings: [WARNING] });
+    render(<BuilderSection />);
+    fireEvent.click(screen.getByRole('button', { name: 'Generate & Save' }));
+
+    expect(await screen.findByText(WARNING)).toBeInTheDocument();
+  });
+
   it('U011: says nothing of it when no deletion was held back', async () => {
     api.buildManifestFromGit.mockResolvedValue(built([]));
     render(<BuilderSection />);

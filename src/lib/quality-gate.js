@@ -4,6 +4,7 @@ import fs from 'fs-extra';
 import { execa } from 'execa';
 import { isSafeGitRef, resolveBaseRef } from './git-utils.js';
 import { readLatestApexRun, saveSummarySnapshot } from './pr-summary.js';
+import { normalizePackageDirs } from './source-dirs.js';
 
 /**
  * Delta quality gate (`sfdt quality --gate`).
@@ -29,31 +30,7 @@ export const DEFAULT_SEVERITY_THRESHOLD = 3;
 
 const toPosix = (p) => p.split(path.sep).join('/');
 
-/**
- * The package directories as project-relative POSIX paths, the form git
- * prints (`git diff --relative`) and Code Analyzer's locations are turned
- * into: `./force-app`, `force-app/` and `.\force-app` become `force-app`;
- * `.` or `./` is the whole project and stays `.`. A directory outside the
- * project root is refused: skipping it would let its changes pass unscanned.
- */
-export function normalizePackageDirs(config) {
-  const root = path.resolve(config._projectRoot);
-  const raw = config.packageDirectories?.length
-    ? config.packageDirectories.map((d) => d.path)
-    : [config.defaultSourcePath ?? 'force-app'];
-  const out = [];
-  for (const d of raw) {
-    // GUARD(test: test/lib/quality-gate-package-dirs.test.js::G17: package directories become project-relative POSIX paths, "." is the whole): sfdx-project.json may be written on Windows
-    const given = String(d ?? '').replace(/\\/g, '/');
-    const rel = path.relative(root, path.resolve(root, given.split('/').join(path.sep)));
-    if (rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
-      throw new Error(`package directory "${d}" is outside the project root (${root})`);
-    }
-    const dir = rel === '' ? '.' : toPosix(rel);
-    if (!out.includes(dir)) out.push(dir);
-  }
-  return out;
-}
+export { normalizePackageDirs };
 
 const packageDirs = normalizePackageDirs;
 
