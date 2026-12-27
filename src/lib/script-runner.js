@@ -80,9 +80,6 @@ export function buildScriptEnv(config) {
     }
   }
 
-  if (Array.isArray(config.packageDirectories)) {
-    env.SFDT_PACKAGE_DIRS = JSON.stringify(config.packageDirectories.map((d) => d.path));
-  }
   env.SFDT_MANIFEST_LAYOUT = config.manifestLayout || 'flat';
   env.SFDT_CHANGELOG_DIR = config.changelogDir || 'changelogs';
 

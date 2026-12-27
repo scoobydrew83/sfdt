@@ -151,7 +151,6 @@ These are injected by `loadConfig()` and available to commands:
 | `SFDT_TEST_CLASSES` | `config.testConfig.testClasses` | (comma-separated) |
 | `SFDT_APEX_CLASSES` | `config.testConfig.apexClasses` | (comma-separated) |
 | `SFDT_NON_INTERACTIVE` | detected from `stdin` TTY or `options.interactive` | `'true'` when non-interactive |
-| `SFDT_PACKAGE_DIRS` | `config.packageDirectories` | JSON array of all package paths |
 | `SFDT_MANIFEST_LAYOUT` | `config.manifestLayout` | `'flat'` (`'flat'` or `'subpath'`) |
 | `SFDT_CHANGELOG_DIR` | `config.changelogDir` | `'changelogs'` |
 | `SFDT_PARALLEL_DELAY` | `config.testConfig.parallelDelay` | script default `1` (seconds between parallel batches; exported env wins) |
@@ -165,8 +164,6 @@ Set by individual commands via `env:` option in `runScript()` calls — not part
 |----------|--------|-------|
 | `SFDT_TARGET_ORG` | rollback, smoke, drift, gui-server | `--org` option or `config.defaultOrg` |
 | `SFDT_PREFLIGHT_STRICT` | preflight | `'true'` when `--strict` is passed |
-| `SFDT_PACKAGE_TARGET` | manifest, release, changelog | `'all'` or a specific package name |
-| `SFDT_RELEASE_NAME` | release, manifest | Full release label (semver, free-form, or date) |
 | `SFDT_CHANGELOG_FILE` | release, changelog | Resolved changelog file path |
 | `SFDT_DEPLOY_SOURCE_DIR` | deploy | Source directory path for folder-mode deploys; empty string for manifest-mode |
 | `SFDT_SMOKE_TESTS` | smoke | Comma-joined `config.smokeTests.testClasses` |

@@ -1,8 +1,7 @@
 /**
- * The release engine where the bash writer has no counterpart to compare with:
- * what it does when there is nobody to ask, the registry-resolved types, and
- * the changelog helpers. Real git, no mocks. Parity with the script lives in
- * release-manifest-parity.test.js.
+ * The release engine: what it does when there is nobody to ask, the
+ * registry-resolved types, and the changelog helpers. Real git, no mocks. The
+ * full text of the files it writes is in release-manifest-output.test.js.
  */
 import { describe, it, expect, afterEach } from 'vitest';
 import path from 'path';

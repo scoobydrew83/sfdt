@@ -767,3 +767,60 @@ describe('types a manifest cannot list', () => {
     expect(unmappedFilesError([], [])).toBeNull();
   });
 });
+
+describe('the type and the package.xml member of a source file', () => {
+  const base = 'force-app/main/default';
+
+  it.each([
+    [`${base}/classes/AccountService.cls`, 'ApexClass', 'AccountService'],
+    [`${base}/classes/AccountService.cls-meta.xml`, 'ApexClass', 'AccountService'],
+    [`${base}/triggers/AccountTrigger.trigger`, 'ApexTrigger', 'AccountTrigger'],
+    [`${base}/triggers/AccountTrigger.trigger-meta.xml`, 'ApexTrigger', 'AccountTrigger'],
+    [`${base}/flows/Onboarding.flow-meta.xml`, 'Flow', 'Onboarding'],
+    [`${base}/objects/Invoice__c/Invoice__c.object-meta.xml`, 'CustomObject', 'Invoice__c'],
+    [`${base}/objects/Invoice__c/fields/Total__c.field-meta.xml`, 'CustomField', 'Invoice__c.Total__c'],
+    [`${base}/permissionsets/Billing.permissionset-meta.xml`, 'PermissionSet', 'Billing'],
+    [`${base}/layouts/Invoice__c-Invoice Layout.layout-meta.xml`, 'Layout', 'Invoice__c-Invoice Layout'],
+    [`${base}/pages/Checkout.page-meta.xml`, 'ApexPage', 'Checkout'],
+    [`${base}/components/Banner.component-meta.xml`, 'ApexComponent', 'Banner'],
+    [`${base}/applications/Billing.app-meta.xml`, 'CustomApplication', 'Billing'],
+    [`${base}/tabs/Invoice__c.tab-meta.xml`, 'CustomTab', 'Invoice__c'],
+    [`${base}/labels/CustomLabels.labels-meta.xml`, 'CustomLabels', 'CustomLabels'],
+    [`${base}/customMetadata/Setting.Default.md-meta.xml`, 'CustomMetadata', 'Setting.Default'],
+    [`${base}/externalServiceRegistrations/Erp.externalServiceRegistration-meta.xml`, 'ExternalServiceRegistration', 'Erp'],
+    [`${base}/lwc/invoiceCard/invoiceCard.js`, 'LightningComponentBundle', 'invoiceCard'],
+    [`${base}/lwc/invoiceCard/invoiceCard.html`, 'LightningComponentBundle', 'invoiceCard'],
+    [`${base}/lwc/invoiceCard/invoiceCard.js-meta.xml`, 'LightningComponentBundle', 'invoiceCard'],
+    [`${base}/aura/legacyPanel/legacyPanel.cmp`, 'AuraDefinitionBundle', 'legacyPanel'],
+    [`${base}/aura/legacyPanel/legacyPanelController.js`, 'AuraDefinitionBundle', 'legacyPanel'],
+    [`${base}/aiAuthoringBundles/Concierge/Concierge.agent`, 'AiAuthoringBundle', 'Concierge'],
+    [`${base}/aiAuthoringBundles/Concierge/Concierge.bundle-meta.xml`, 'AiAuthoringBundle', 'Concierge'],
+    [`${base}/bots/Concierge/Concierge.bot-meta.xml`, 'Bot', 'Concierge'],
+    [`${base}/bots/Concierge/v1.botVersion-meta.xml`, 'BotVersion', 'Concierge.v1'],
+    [`${base}/genAiPlanners/Planner.genAiPlanner-meta.xml`, 'GenAiPlanner', 'Planner'],
+    [`${base}/genAiPlannerBundles/Planner/Planner.genAiPlannerBundle-meta.xml`, 'GenAiPlannerBundle', 'Planner'],
+    [`${base}/genAiPlugins/Topic.genAiPlugin-meta.xml`, 'GenAiPlugin', 'Topic'],
+    [`${base}/genAiFunctions/Lookup/Lookup.genAiFunction-meta.xml`, 'GenAiFunction', 'Lookup'],
+    [`${base}/genAiPromptTemplates/Summary.genAiPromptTemplate-meta.xml`, 'GenAiPromptTemplate', 'Summary'],
+    [`${base}/aiEvaluationDefinitions/Check.aiEvaluationDefinition-meta.xml`, 'AiEvaluationDefinition', 'Check'],
+    [`${base}/email/Support/Welcome.email-meta.xml`, 'EmailTemplate', 'Support/Welcome'],
+    [`${base}/objects/Account/validationRules/NeedsOwner.validationRule-meta.xml`, 'ValidationRule', 'Account.NeedsOwner'],
+    [`${base}/objects/Account/recordTypes/Partner.recordType-meta.xml`, 'RecordType', 'Account.Partner'],
+    [`${base}/objects/Account/compactLayouts/Summary.compactLayout-meta.xml`, 'CompactLayout', 'Account.Summary'],
+    [`${base}/objects/Account/listViews/All.listView-meta.xml`, 'ListView', 'Account.All'],
+    [`${base}/flexipages/Home.flexipage-meta.xml`, 'FlexiPage', 'Home'],
+    [`${base}/staticresources/lib.resource-meta.xml`, 'StaticResource', 'lib'],
+    [`${base}/profiles/Admin.profile-meta.xml`, 'Profile', 'Admin'],
+  ])('V02: %s is %s %s', (file, type, member) => {
+    expect(getMetadataType(file)).toBe(type);
+    expect(getMemberName(file, type)).toBe(member);
+  });
+
+  it('V02: a unit test of a component is no component', () => {
+    expect(getMetadataType(`${base}/lwc/invoiceCard/__tests__/invoiceCard.test.js`)).toBe('SKIP');
+  });
+
+  it('V02: a bot version outside a bot folder is named alone', () => {
+    expect(getMemberName('other/v1.botVersion-meta.xml', 'BotVersion')).toBe('v1');
+  });
+});

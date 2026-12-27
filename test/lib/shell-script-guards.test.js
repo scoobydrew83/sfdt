@@ -171,42 +171,6 @@ describe.skipIf(!ready)('the shell scripts keep their workarounds', { timeout: 6
     expect(calls('sleep')).toEqual(['sleep 1', 'sleep 1']);
   });
 
-  describe('generate-release-manifest.sh', () => {
-    const release = (env) => script('core/generate-release-manifest.sh', {
-      SFDT_NON_INTERACTIVE: 'true',
-      SFDT_RELEASE_NAME: '1.0.0',
-      SFDT_API_VERSION: '68.0',
-      SFDT_SOURCE_PATH: 'force-app',
-      ...env,
-    });
-
-    it('prints the version alone on standard output', () => {
-      const res = release();
-      expect(res.status, res.stderr).toBe(0);
-      expect(res.stdout).toBe('1.0.0\n');
-      expect(res.stderr).toContain('Manifests generated');
-    });
-
-    it('asks nothing about uncommitted files when nobody can answer', async () => {
-      await writeApexClass(repo, 'force-app/main/default', 'Demo', 'public class Demo { }');
-      const res = release();
-      expect(res.stderr).toContain('uncommitted changes');
-      expect(res.status, res.stderr).toBe(0);
-    });
-
-    it('finds the files of a first release when the source path already ends in main/default', () => {
-      const res = release({ SFDT_SOURCE_PATH: 'force-app/main/default' });
-      expect(res.status, res.stderr).toBe(0);
-      expect(fs.readFileSync(file('manifest/release/rl-1.0.0-package.xml'), 'utf8')).toContain('<members>Demo</members>');
-    });
-  });
-
-  it('names a bot version alone when its path has no bot', () => {
-    const member = (p) => run(['-c', `source "${SCRIPTS}/lib/metadata-parser.sh"; get_member_name "${p}" BotVersion`]).stdout.trim();
-    expect(member('force-app/main/default/bots/Help/v1.botVersion-meta.xml')).toBe('Help.v1');
-    expect(member('other/v1.botVersion-meta.xml')).toBe('v1');
-  });
-
   it('an org name with a line break does not answer for another org', () => {
     const res = run(['-c', `source "${SCRIPTS}/lib/org-kind.sh"
       sfdt_org_is_sandbox $'prod\\nx' || true

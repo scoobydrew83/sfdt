@@ -71,7 +71,6 @@
   "scripts/ci/partials/gitlab-auth-jwt.yml": 5,
   "scripts/core/deployment-assistant.sh": 11,
   "scripts/core/enhanced-test-runner.sh": 2,
-  "scripts/core/generate-release-manifest.sh": 12,
   "scripts/lib/changelog-utils.sh": 5,
   "scripts/lib/dry-run.sh": 1,
   "scripts/ops/drift.sh": 3,
