@@ -1032,7 +1032,7 @@ describe('API version of each reviewed Apex file (U059)', () => {
     }
   });
 
-  it('U059: a meta file that is not plain, well-formed XML with one version is unknown, not the project version', async () => {
+  it('U059: a meta file without exactly one plain version is unknown, not the project version', async () => {
     const answer = (texts) =>
       Buffer.concat(texts.map((t) => Buffer.concat([Buffer.from(`${'a'.repeat(40)} blob ${Buffer.byteLength(t)}\n`), Buffer.from(t), Buffer.from('\n')])));
     const v = (n) => `<apiVersion>${n}</apiVersion>`;
@@ -1058,6 +1058,13 @@ describe('API version of each reviewed Apex file (U059)', () => {
       [`<ApexClass><apiVersion>67.0</status></ApexClass>`, null],
       ['<ApexClass><apiVersion>67.0</apiVers', null],
       ['<ApexClass><apiVersion/></ApexClass>', null],
+      [`<ApexClass><apiVersion/>${v('67.0')}</ApexClass>`, null],
+      [`<ApexClass><apiVersion></apiVersion>${v('67.0')}</ApexClass>`, null],
+      [`<ApexClass xmlns:m="http://soap.sforce.com/2006/04/metadata"><m:apiVersion>60.0</m:apiVersion>${v('67.0')}</ApexClass>`, null],
+      ['<ApexClass><apiVersion xmlns="urn:other">67.0</apiVersion></ApexClass>', null],
+      [`<ApexClass>${v('66.99999999999999999999')}</ApexClass>`, null],
+      [`<ApexClass><description>a & b</description>${v('67.0')}</ApexClass>`, null],
+      [`<ApexClass><description>a &amp; b</description>${v('100.0')}</ApexClass>`, 100],
       ['<ApexClass><status>Active</status></ApexClass>', null],
       ['', null],
     ];
