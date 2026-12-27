@@ -179,6 +179,43 @@ describe('POST /api/bridge/exchange — dispatch', () => {
     expect(res.body.requestId).toBe('r2');
   });
 
+  describe('ai through the http provider', () => {
+    const KEY = 'plainkey0123456789';
+    const ask = async (reply) => {
+      vi.stubEnv('STUB_AI_KEY', KEY);
+      vi.stubGlobal('fetch', vi.fn(async () => reply()));
+      const aiApp = createGuiApp(
+        { ...MOCK_CONFIG, features: { ai: true }, ai: { provider: 'http', baseURL: 'https://ai.example.invalid/v1', apiKeyEnv: 'STUB_AI_KEY' } },
+        VERSION,
+        PORT,
+      );
+      try {
+        const res = await request(aiApp)
+          .post('/api/bridge/exchange')
+          .set('Authorization', `Bearer ${FIXED_TOKEN}`)
+          .send({ requestId: 'ai', kind: 'ai', prompt: 'hello' });
+        return res.body;
+      } finally {
+        await aiApp.cleanup?.();
+        vi.unstubAllGlobals();
+        vi.unstubAllEnvs();
+      }
+    };
+    const choice = (content, finish_reason = 'stop') => () => Response.json({ choices: [{ message: { content }, finish_reason }] });
+
+    it('returns the text of the answer, and says when it was cut off', async () => {
+      expect(await ask(choice('the answer'))).toMatchObject({ ok: true, data: { response: 'the answer', provider: 'http' } });
+      expect((await ask(choice('half', 'length'))).data.response).toMatch(/^half\n\nThe AI answer is not complete: .*finish_reason: length/);
+    });
+
+    it('answers a failed or empty run with an error that does not hold the key', async () => {
+      const failed = await ask(() => new Response(`no access for ${KEY}`, { status: 401, statusText: 'Unauthorized' }));
+      expect(failed).toMatchObject({ ok: false, code: 'INTERNAL_ERROR' });
+      expect(failed.error).toBe('AI request failed: The AI provider failed: HTTP 401 Unauthorized: no access for [REDACTED].');
+      expect(await ask(choice(''))).toMatchObject({ ok: false, code: 'INTERNAL_ERROR', error: 'AI request failed: The AI provider returned no answer.' });
+    });
+  });
+
   it('returns the version for the version kind', async () => {
     const res = await request(app)
       .post('/api/bridge/exchange')

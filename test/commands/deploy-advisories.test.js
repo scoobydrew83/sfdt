@@ -19,7 +19,7 @@ vi.mock('../../src/lib/smart-deploy.js', async (orig) => ({ ...(await orig()), p
 vi.mock('../../src/lib/pr-comment.js', () => ({ postHostComment: vi.fn() }));
 vi.mock('../../src/lib/pr-summary.js', async (orig) => ({ ...(await orig()), saveSummarySnapshot: vi.fn(), readSummarySnapshot: vi.fn() }));
 vi.mock('../../src/lib/notifier.js', () => ({ dispatch: vi.fn(), notificationsConfigured: vi.fn() }));
-vi.mock('../../src/lib/ai.js', () => ({ isAiAvailable: vi.fn(), runAiPrompt: vi.fn() }));
+vi.mock('../../src/lib/ai.js', () => ({ isAiAvailable: vi.fn(), runAiPrompt: vi.fn(), getConfiguredProvider: () => 'claude' }));
 vi.mock('../../src/lib/agent-loop.js', () => ({ runFixLoop: vi.fn() }));
 
 import { execa } from 'execa';

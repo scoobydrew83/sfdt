@@ -130,6 +130,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   group (at most 50 per group), and the model is told to assume system mode for a file it does not
   name.
 
+### Fixed
+
+- **AI answers that were asked for but never shown** (#164). With the `http` provider, or with
+  `--agent`, some commands printed a heading, no answer, and ended as if all was well. The answer, or
+  the reason there is none, is now shown by `sfdt explain`, `sfdt ai prompt`, `sfdt deploy --smart`
+  (`--ai-fix` explanation and `--ai-deps`), `sfdt quality --fix-plan`, `sfdt manifest` and the
+  changelog step of `sfdt release`. `explain` and `ai prompt` exit 1 when the AI run fails, is empty or
+  is cut off. In `deploy`, `quality` and `manifest` that is a warning (in `warnings` with `--json`) and
+  the exit code stays the same. The shown reason holds no API key or header value. `sfdt release` now
+  says when the changelog was not changed after the AI step. The AI request of the browser extension
+  gets the text of the answer instead of `[object Object]`, and an error when the run failed.
+
 ## [0.30.1] - 2026-12-27
 
 Ships with `@sfdt/flow-core` 0.17.1 and `@sfdt/plugin` 0.30.1. The Chrome extension (0.19.0), the VS Code

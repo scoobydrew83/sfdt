@@ -1,7 +1,8 @@
 import fs from 'fs-extra';
 import path from 'path';
 import { loadConfig } from '../lib/config.js';
-import { isAiAvailable, aiUnavailableMessage, runAiPrompt } from '../lib/ai.js';
+import { isAiAvailable, aiUnavailableMessage } from '../lib/ai.js';
+import { askAi, printAiAnswer } from '../lib/ai-answer.js';
 import { buildExplainPrompt } from '../lib/explain-prompt.js';
 import { print } from '../lib/output.js';
 import { resolveExitCode } from '../lib/exit-codes.js';
@@ -72,13 +73,18 @@ export function registerExplainCommand(program) {
         const { prompt, warnings } = await buildExplainPrompt(config, { structured, logText: trimmed.content });
         for (const warning of warnings) print.warning(warning);
         if (prompt === null) return;
-        await runAiPrompt(prompt, {
+        const run = await askAi(prompt, {
           config,
           allowedTools: ['Read', 'Grep', 'Glob'],
           cwd: projectRoot,
           aiEnabled: true,
           interactive: !options.agent,
         });
+        printAiAnswer(run);
+        if (run.problem) {
+          print.error(run.problem);
+          process.exitCode = 1;
+        }
       } catch (err) {
         print.error(`Explain failed: ${err.message}`);
         process.exitCode = resolveExitCode(err);

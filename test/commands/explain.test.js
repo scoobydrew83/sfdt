@@ -21,11 +21,13 @@ vi.mock('glob', () => ({
 }));
 
 vi.mock('../../src/lib/ai.js', async (importActual) => {
-  const { promptArgumentLimitBytes, providerPromptBytes } = await importActual();
+  const { getConfiguredProvider, getHttpConfig, promptArgumentLimitBytes, providerPromptBytes } = await importActual();
   return {
     isAiAvailable: vi.fn(),
     aiUnavailableMessage: vi.fn().mockReturnValue('AI provider not available'),
     runAiPrompt: vi.fn(),
+    getConfiguredProvider,
+    getHttpConfig,
     promptArgumentLimitBytes,
     providerPromptBytes,
   };
@@ -253,7 +255,7 @@ describe('a structured result larger than the AI provider takes (U063)', () => {
       JSON.stringify({ status: 1, result: { status: 'Failed', details: { componentFailures, runTestResult: { failures: [failedTest] } } } }),
     );
     isAiAvailable.mockResolvedValue(true);
-    runAiPrompt.mockResolvedValue({ stdout: '', exitCode: 0 });
+    runAiPrompt.mockResolvedValue({ stdout: 'analysis', exitCode: 0 });
     await createProgram().parseAsync(['node', 'sfdt', 'explain', 'logs/deploy.json']);
     expect(print.error).not.toHaveBeenCalled();
     const prompt = runAiPrompt.mock.calls[0][0];
@@ -367,7 +369,7 @@ describe('explain guards', () => {
     fs.pathExists.mockResolvedValue(true);
     fs.readFile.mockResolvedValue(`HEAD_MARKER${'x'.repeat(512 * 1024)}TAIL_MARKER`);
     isAiAvailable.mockResolvedValue(true);
-    runAiPrompt.mockResolvedValue({ stdout: '', exitCode: 0 });
+    runAiPrompt.mockResolvedValue({ stdout: 'analysis', exitCode: 0 });
     await createProgram().parseAsync(['node', 'sfdt', 'explain', 'logs/deploy.log']);
     const prompt = runAiPrompt.mock.calls[0][0];
     expect(prompt).toContain('TAIL_MARKER');
