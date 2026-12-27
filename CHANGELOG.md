@@ -32,6 +32,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a permission set split up with the `decomposePermissionSet` source behavior option are compared
   through the permission set, as `sf` sends them. A validation records nothing.
 
+### Removed
+
+- **The bash scripts that the JavaScript engine replaced in 0.30.0** (X1: V02, V06):
+  `scripts/core/generate-release-manifest.sh`, `scripts/lib/metadata-parser.sh` and
+  `scripts/lib/git-utils.sh`. No command ran them any more. `sfdt release` and the MCP tool
+  `sfdt_release` keep every flag, output and file name. The variables that only these scripts read are
+  gone too: sfdt no longer sets `SFDT_PACKAGE_DIRS` for its shell scripts, and `SFDT_PACKAGE_TARGET`
+  and `SFDT_RELEASE_NAME` have no effect.
+
 ## [0.30.1] - 2026-12-27
 
 Ships with `@sfdt/flow-core` 0.17.1 and `@sfdt/plugin` 0.30.1. The Chrome extension (0.19.0), the VS Code
