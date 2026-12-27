@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -191,5 +191,43 @@ describe('answers that name the real problem', () => {
     });
     const res = await request(app).get('/api/data');
     expect(res.body.error).toBe('no data folder');
+  });
+});
+
+describe('files a repository commits as symlinks', () => {
+  let outside;
+
+  beforeEach(() => {
+    outside = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sfdt-gui-outside-')));
+  });
+  afterEach(() => {
+    for (const dir of ['release-notes', 'manifest', 'changelogs']) fs.rmSync(inRoot(dir), { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  });
+
+  const manifest = { items: [{ type: 'ApexClass', member: 'A' }] };
+  const routes = [
+    ['release-notes/rl-1.0.0-RELEASE-NOTES.md', '/api/release-notes/save', { content: 'x', version: '1.0.0' }],
+    ['manifest/release/rl-1.0.0-package.xml', '/api/manifest/save', { ...manifest, name: '1.0.0', mode: 'additive' }],
+    ['manifest/release/rl-1.0.0-destructiveChanges.xml', '/api/manifest/save', { ...manifest, name: '1.0.0', mode: 'destructive' }],
+    ['manifest/release/rl-1.0.0-package.xml', '/api/compare/manifest', { items: [{ type: 'ApexClass', member: 'A' }], save: true, version: '1.0.0' }],
+  ];
+
+  it.each(routes)('a dangling %s is refused by %s and creates nothing', async (file, route, body) => {
+    fs.mkdirSync(path.dirname(inRoot(file)), { recursive: true });
+    fs.symlinkSync(path.join(outside, 'new-file'), inRoot(file));
+    const res = await request(app).post(route).send(body);
+    expect(res.body.error).toMatch(/symlinks are not allowed/);
+    expect(fs.readdirSync(outside)).toEqual([]);
+  });
+
+  it.each([
+    ...routes,
+    ['changelogs/core/x.md', '/api/changelog/save', { content: 'x', package: 'core' }],
+  ])('a linked folder above %s is refused by %s and gets nothing', async (file, route, body) => {
+    fs.symlinkSync(outside, inRoot(file.split('/')[0]));
+    const res = await request(app).post(route).send(body);
+    expect(res.body.error).toMatch(/resolves outside the project/);
+    expect(fs.readdirSync(outside)).toEqual([]);
   });
 });

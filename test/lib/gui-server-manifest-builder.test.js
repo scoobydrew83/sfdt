@@ -37,6 +37,8 @@ vi.mock('fs-extra', () => ({
     outputJson: vi.fn().mockResolvedValue(undefined),
     writeJson: vi.fn().mockResolvedValue(undefined),
     ensureDir: vi.fn().mockResolvedValue(undefined),
+    lstat: async () => ({}),
+    mkdir: async () => {},
     stat: vi.fn().mockResolvedValue({ mtime: new Date(), size: 0, isDirectory: () => false }),
     remove: vi.fn().mockResolvedValue(undefined),
   },

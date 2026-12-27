@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { api } from '../../api.js';
 import NotDeletedList from '../../components/NotDeletedList.jsx';
+import BuildWarnings from '../../components/BuildWarnings.jsx';
 import {
   IconPackage, IconCheck, IconDownload, IconZap, IconSearch, IconX,
 } from '../../Icons.jsx';
@@ -207,6 +208,7 @@ export default function ManifestStep({ onSelect, selected, onMarkDone, deployMod
                 </button>
               </div>
             )}
+            <BuildWarnings warnings={buildResult?.warnings} />
             <NotDeletedList notDeleted={buildResult?.notDeleted} />
           </div>
         </div>

@@ -14,8 +14,9 @@ vi.mock('fs-extra', () => ({
     pathExists: vi.fn(),
     readFile: vi.fn(),
     writeFile: vi.fn(),
-    appendFile: vi.fn(),
-    ensureDir: vi.fn().mockResolvedValue(undefined),
+    lstat: async () => ({}),
+    mkdir: async () => {},
+    realpath: async (p) => p,
   },
 }));
 
@@ -256,6 +257,7 @@ describe('changelog generate command', () => {
     expect(fs.writeFile).toHaveBeenCalledWith(
       expect.stringContaining('CHANGELOG.md'),
       expect.stringContaining('### Added\n- New feature'),
+      expect.anything(),
     );
     expect(print.success).toHaveBeenCalledWith('Updated CHANGELOG.md');
   });
@@ -297,6 +299,7 @@ describe('changelog generate command', () => {
     expect(fs.writeFile).toHaveBeenCalledWith(
       expect.stringContaining('CHANGELOG.md'),
       expect.stringContaining('## [Unreleased]'),
+      expect.anything(),
     );
     expect(print.success).toHaveBeenCalledWith('Created CHANGELOG.md');
   });
@@ -332,11 +335,11 @@ describe('changelog generate command', () => {
 
     await createProgram().parseAsync(['node', 'sfdt', 'changelog', 'generate']);
 
-    expect(fs.appendFile).toHaveBeenCalledWith(
+    expect(fs.writeFile).toHaveBeenCalledWith(
       expect.stringContaining('CHANGELOG.md'),
-      expect.stringContaining('### Added\n- thing'),
+      '# Changelog\n\n## [1.0.0]\n\n\n### Added\n- thing\n',
+      expect.anything(),
     );
-    expect(fs.writeFile).not.toHaveBeenCalled();
   });
 });
 

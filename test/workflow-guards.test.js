@@ -196,8 +196,8 @@ describe('workflows in which a model runs', () => {
     }
   });
 
-  it('the improver has no way around its limits through the GitHub API', () => {
-    expect(tools(run.with.claude_args)).not.toContain('Bash(gh api:*)');
+  it.each([['reviewer', review], ['improver', run]])('the %s has no way around its limits through the GitHub API', (_name, { with: input }) => {
+    expect(tools(input.claude_args).filter((tool) => tool.startsWith('Bash(gh api'))).toEqual([]);
   });
 
   it('the reviewer can post its comments', () => {
