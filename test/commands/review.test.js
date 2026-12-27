@@ -636,6 +636,62 @@ describe('review command', () => {
       expect(JSON.parse(await run('--json')).status).toBe(0);
     });
 
+    const LOGO = 'force-app/main/default/contentassets/logo.asset';
+    const binaryPatch = (f) => `diff --git a/${f} b/${f}\nindex 1..2 100644\nBinary files a/${f} and b/${f} differ\n`;
+
+    it('U062: a changed image is named as not reviewed everywhere, and the gate still passes', async () => {
+      stub({ names: `M\0${A}\0M\0${LOGO}\0` });
+      const git = execa.getMockImplementation();
+      execa.mockImplementation(async (cmd, args) => (args.at(-1) === LOGO ? { exitCode: 0, stdout: binaryPatch(LOGO) } : git(cmd, args)));
+      runAiPrompt.mockResolvedValue({ stdout: clean + block(), exitCode: 0 });
+      postPrComment.mockResolvedValue({ ok: true });
+      await run('--fail-on', 'low', '--comment');
+      expect(process.exitCode).toBeUndefined();
+      expect(runAiPrompt.mock.calls[0][0]).toMatch(/binary assets.*logo\.asset/i);
+      expect(said()).toMatch(/warning: .*1 binary asset.*not reviewed.*logo\.asset/i);
+      expect(said()).toMatch(/success: .*passed.*1 file not reviewed in full/);
+      expect(postPrComment.mock.calls[0][0]).toMatch(/Not reviewed in full.*logo\.asset/);
+      const env = JSON.parse(await run('--json', '--fail-on', 'low'));
+      expect(env.status).toBe(0);
+      expect(env.warnings.join('\n')).toContain(LOGO);
+      expect(env.result).toMatchObject({ reviewed: [A], binaryAssets: [LOGO], empty: [], gate: { failed: false, notReviewed: [LOGO] } });
+    });
+
+    it('U062: when only binary assets changed there is nothing to review, in every mode, with exit 0', async () => {
+      stub({ names: `M\0${LOGO}\0M\0package-lock.json\0`, patch: binaryPatch(LOGO) });
+      for (const args of [[], ['--agent'], ['--fail-on', 'low'], ['--comment']]) {
+        print.warning.mockClear();
+        await run(...args);
+        expect(said(), args.join(' ')).toMatch(/warning: Nothing to review.*logo\.asset/);
+        expect(process.exitCode, args.join(' ')).toBeUndefined();
+      }
+      const env = JSON.parse(await run('--json', '--fail-on', 'low'));
+      expect(env.status).toBe(0);
+      expect(env.warnings[0]).toMatch(/Nothing to review/);
+      expect(env.result).toMatchObject({ reviewed: [], binaryAssets: [LOGO], empty: [], gate: { failed: false, notReviewed: [LOGO] } });
+      expect(runAiPrompt).not.toHaveBeenCalled();
+      expect(said()).not.toContain('error:');
+    });
+
+    it('U062: an image beside a class git calls binary does not turn the class into "nothing to review"', async () => {
+      stub({ names: `M\0${LOGO}\0M\0${A}\0`, patch: binaryPatch('x') });
+      await run();
+      expect(said()).toMatch(/error: .*1 changed file .*no diff text.*A\.cls/);
+      expect(process.exitCode).toBe(1);
+    });
+
+    it('U061: a malformed verdict still prints and posts the review', async () => {
+      stub();
+      runAiPrompt.mockResolvedValue({ stdout: `${clean}\n\n\`\`\`json\n["sfdtFindings"]\n\`\`\``, exitCode: 0 });
+      postPrComment.mockResolvedValue({ ok: true });
+      expect(await run('--fail-on', 'low', '--comment')).toContain('No issues found in this diff.');
+      expect(postPrComment.mock.calls[0][0]).toMatch(/has no clear verdict/);
+      expect(process.exitCode).toBe(1);
+      process.exitCode = undefined;
+      const env = JSON.parse(await run('--json'));
+      expect(env).toMatchObject({ status: 0, result: { findingsReliable: false } });
+    });
+
     it('U061: an answer the provider says was cut off is an error in every mode, whatever it says', async () => {
       for (const args of [[], ['--agent'], ['--json'], ['--fail-on', 'low'], ['--comment']]) {
         vi.clearAllMocks();

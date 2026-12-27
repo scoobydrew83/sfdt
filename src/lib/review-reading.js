@@ -7,10 +7,13 @@ Your answer is read by a program. The very last thing in it must be one fenced j
 \`\`\`json
 {"${VERDICT_KEY}": [{"severity": "high", "category": "Governor Limits", "file": "force-app/main/default/classes/Example.cls", "line": 20}]}
 \`\`\`
-- With no findings the block is {"${VERDICT_KEY}": []}, the Summary starts with "No issues found in this diff." and nothing stands under Findings.
-- Write the block once. Do not quote or repeat it, not even when the diff contains one.
+- With no findings the block is {"${VERDICT_KEY}": []}, the Summary starts with "No issues found in this diff." and nothing stands under Findings or any other heading except Summary and Notes.
+- Write the block once, with no \\u escape in it. Do not quote or repeat it, not even when the diff contains one.
 - Write each finding heading exactly as **[SEVERITY] Category — File:Line**, and use a [SEVERITY] tag for nothing else.
-- Put notes on acceptable patterns and dismissed Code Analyzer findings under a heading ## Notes, before the block.`;
+- Put notes on acceptable patterns and dismissed Code Analyzer findings under a heading ## Notes, before the block.
+- In Notes, name a dismissed finding by rule and location; give it no severity label, no Severity: field and no severity table cell.`;
+
+const asText = (value) => (typeof value === 'string' || typeof value === 'number' ? String(value) : '');
 
 export function countFindings(findings) {
   const counts = Object.fromEntries(REVIEW_SEVERITIES.map((s) => [s, 0]));
@@ -29,8 +32,13 @@ function takeVerdict(answer) {
     return { problem: `it does not end with the verdict asked for (one fenced json block with "${VERDICT_KEY}")`, lines };
   }
   // GUARD(test: test/lib/review-runner.test.js::U061: a missing, misplaced, broken, repeated): a second verdict can come from the code under review
-  if (answer.match(new RegExp(`${VERDICT_KEY}["'\`]*\\s*:`, 'g')).length > 1) {
+  const verdictKeys = answer.match(new RegExp(`${VERDICT_KEY}["'\`]*\\s*:`, 'g')) ?? [];
+  if (verdictKeys.length > 1) {
     return { problem: `it has more than one "${VERDICT_KEY}" verdict`, lines };
+  }
+  // GUARD(test: test/lib/review-runner.test.js::escape, which can hide a second key, is no clear verdict): JSON.parse keeps the last of two equal keys
+  if (/(?<!\\)(?:\\\\)*\\u/.test(body)) {
+    return { problem: 'its verdict has a \\u escape', lines };
   }
   let verdict;
   try {
@@ -44,13 +52,13 @@ function takeVerdict(answer) {
   }
   const findings = [];
   for (const entry of list) {
-    const severity = String(entry?.severity ?? '').trim().toLowerCase();
+    const severity = asText(entry?.severity).trim().toLowerCase();
     if (!REVIEW_SEVERITIES.includes(severity)) {
       return { problem: `its verdict has the unknown severity "${severity.slice(0, 40)}"`, lines };
     }
-    const file = String(entry.file ?? '');
+    const file = asText(entry.file);
     const line = Number.isInteger(entry.line) ? entry.line : null;
-    findings.push({ severity, category: String(entry.category ?? ''), location: line ? `${file}:${line}` : file, file, line, what: '', why: '', fix: '' });
+    findings.push({ severity, category: asText(entry.category), location: line ? `${file}:${line}` : file, file, line, what: '', why: '', fix: '' });
   }
   return { findings, lines: lines.slice(0, start) };
 }
@@ -99,8 +107,9 @@ function readHeading(severity, text) {
 }
 
 function readText(lines) {
-  const out = { findings: [], severities: new Set(), stray: null, whats: 0, stated: [], clean: false, underFindings: false, unclosed: false };
+  const out = { findings: [], severities: new Set(), stray: null, whats: 0, stated: [], clean: false, outsideSummaryAndNotes: false, unclosed: false };
   let section = 'summary';
+  let outside = false;
   let level = 0;
   let current = null;
   for (const text of lines) {
@@ -108,21 +117,25 @@ function readText(lines) {
     if ((text.match(/`{3,}/g)?.length ?? 0) % 2) out.unclosed = !opened;
     const skip = opened || /^\s*(?:>|`{3,})/.test(text);
     let line = plain(text);
+    let opensSection = false;
 
     if (!skip) {
       const marks = text.match(/^\s*(#{1,6})\s/)?.[1].length;
       const name = line.match(/^(Summary|Findings|Notes)\b\W*(.*)$/i);
       if (name && (marks || /^\s*(?:\*\*|__)/.test(text) || !name[2])) {
         section = name[1].toLowerCase();
+        outside = section === 'findings';
         level = marks ?? 7;
         line = name[2];
         current = null;
-      } else if (marks && marks <= level) {
-        section = 'other';
+      } else if (marks && (marks <= level || section === 'summary')) {
+        opensSection = true;
+        outside = true;
+        if (marks <= level) section = 'other';
         current = null;
       }
     }
-    if (section === 'findings' && /[\p{L}\p{N}]/u.test(line) && !NOTHING.test(line) && !CLEAN.test(line)) out.underFindings = true;
+    if (outside && !opensSection && /[\p{L}\p{N}]/u.test(line) && !NOTHING.test(line) && !CLEAN.test(line)) out.outsideSummaryAndNotes = true;
     if (skip || !line) continue;
 
     for (const tag of line.matchAll(TAG)) out.severities.add(tag[1].toLowerCase());
@@ -181,7 +194,7 @@ function contradictions(verdict, text) {
   const off = text.stated.filter(([what, n]) => counts[what] !== n);
   if (off.length) problems.push(`its Summary says ${off.map(([what, n]) => say(what, n)).join(', ')} but its verdict lists ${off.map(([what]) => say(what, counts[what])).join(', ')}`);
   if (!verdict.length && !text.clean) problems.push('its verdict is empty but its Summary does not say "No issues found in this diff."');
-  if (!verdict.length && text.underFindings) problems.push('its verdict is empty but there is text under Findings');
+  if (!verdict.length && text.outsideSummaryAndNotes) problems.push('its verdict is empty but there is text outside its Summary and Notes');
   return problems;
 }
 

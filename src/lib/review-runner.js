@@ -21,7 +21,7 @@ import {
   formatMetadataTypesSection,
 } from './ai-context.js';
 
-export { REVIEW_SEVERITIES, countFindings, evaluateGate, readReview } from './review-reading.js';
+export { REVIEW_SEVERITIES, FINDINGS_BLOCK_SECTION, countFindings, evaluateGate, readReview } from './review-reading.js';
 
 export const DEFAULT_MAX_DIFF_KB = 96;
 
@@ -35,6 +35,20 @@ class ReviewError extends Error {
 // GUARD(test: test/lib/review-runner.test.js::U062: a class git calls binary): file content starts with +, - or a space, so only git can write this line unindented
 const BINARY_PATCH = /(?:^|\n)Binary files [^\n]* differ(?:\n|$)/;
 const BINARY_WHY = 'binary to git: a NUL byte, UTF-16, or a .gitattributes rule';
+
+const BINARY_ASSET_NAMES = [
+  /\.(?:png|jpe?g|gif|bmp|ico|webp|avif|tiff?|heic|psd)$/i,
+  /\.(?:woff2?|ttf|otf|eot)$/i,
+  /\.(?:zip|gz|tgz|tar|bz2|xz|7z|rar)$/i,
+  /\.(?:mp3|mp4|m4a|m4v|wav|ogg|webm|mov|avi|wmv|flac)$/i,
+  /\.(?:pdf|docx?|xlsx?|pptx?)$/i,
+  /(?:^|\/)contentassets\/[^/]+\.asset$/i,
+  /(?:^|\/)siteDotComSites\/[^/]+\.site$/i,
+];
+
+function isBinaryAsset({ path: file, oldPath }) {
+  return [file, oldPath].filter(Boolean).every((p) => BINARY_ASSET_NAMES.some((name) => name.test(p.replace(/\\/g, '/'))));
+}
 
 const CUT_MARKER = '\n[sfdt: diff of this file cut at the size cap]';
 
@@ -139,6 +153,7 @@ export async function collectReviewDiff({ projectRoot, base, files, maxBytes, ex
   const omitted = [];
   const truncated = [];
   const empty = [];
+  const binaryAssets = [];
   let used = 0;
   for (const f of files) {
     if (used >= maxBytes) {
@@ -153,6 +168,11 @@ export async function collectReviewDiff({ projectRoot, base, files, maxBytes, ex
       cache.set(f.path, redactSensitiveData(result.stdout || ''));
     }
     const raw = cache.get(f.path);
+    // GUARD(test: test/lib/review-runner.test.js::U062: a binary asset is listed apart): code that git calls binary must stay in empty, which fails the gate
+    if (BINARY_PATCH.test(raw) && isBinaryAsset(f)) {
+      binaryAssets.push(f.path);
+      continue;
+    }
     if (!raw.trim() || BINARY_PATCH.test(raw)) {
       empty.push(f.path);
       continue;
@@ -171,7 +191,7 @@ export async function collectReviewDiff({ projectRoot, base, files, maxBytes, ex
       omitted.push(f.path);
     }
   }
-  return { diff: kept.join(''), omitted, truncated, empty };
+  return { diff: kept.join(''), omitted, truncated, empty, binaryAssets };
 }
 
 const MIN_DIFF_BYTES = 4 * 1024;
@@ -205,8 +225,8 @@ function nameList(names) {
   return names.slice(0, MAX_NAMES).join(', ') + (more > 0 ? ` and ${more} more` : '');
 }
 
-export function formatDiffScopeSection({ packageDirs, reviewed, excluded, omitted, truncated, empty = [], maxBytes }) {
-  const lines = [`- Reviewed: ${plural(reviewed.length, 'changed file')} under ${packageDirs.join(', ')}.`];
+export function formatDiffScopeSection({ packageDirs, reviewed, excluded, omitted, truncated, empty = [], binaryAssets = [], maxBytes }) {
+  const lines = [`- Reviewed: ${plural(reviewed.length - binaryAssets.length, 'changed file')} under ${packageDirs.join(', ')}.`];
   const outside = excluded.filter((e) => e.reason === 'outside package directories');
   const resources = excluded.filter((e) => e.reason === 'static resource');
   if (outside.length || resources.length) {
@@ -221,6 +241,7 @@ export function formatDiffScopeSection({ packageDirs, reviewed, excluded, omitte
     lines.push(`- Left out by the ${kb} KB size cap (open them with Read if a finding needs them): ${nameList(omitted)}.`);
   }
   if (empty.length) lines.push(`- Changed, but git gave no diff text (binary to git), so you have not seen them: ${nameList(empty)}.`);
+  if (binaryAssets.length) lines.push(`- Changed binary assets (images, fonts, archives, media, documents, site files), which you have not seen: ${nameList(binaryAssets)}.`);
   return `## DIFF SCOPE\n${lines.join('\n')}`;
 }
 
@@ -379,7 +400,7 @@ export function parseMaxDiffKb(value) {
 
 export function buildReviewComment({ base, review, analyzer, notReviewed = [], unclear }) {
   const parts = [`## sfdt review (vs ${base})`, '', String(review ?? '').trim(), ''];
-  if (notReviewed.length) parts.push(`_Not reviewed in full (diff size cap, or no diff text from git): ${nameList(notReviewed)}._`, '');
+  if (notReviewed.length) parts.push(`_Not reviewed in full (diff size cap, binary asset, or no diff text from git): ${nameList(notReviewed)}._`, '');
   if (unclear) parts.push(`_This review has no clear verdict: ${unclear}._`, '');
   if (analyzer?.status === 'ok') {
     const found = `${plural(analyzer.violations.length, 'violation')} on the changed files, passed to the review`;
@@ -390,6 +411,35 @@ export function buildReviewComment({ base, review, analyzer, notReviewed = [], u
     parts.push(`_Code Analyzer: ${analyzer.problems.join('; ')}. This is not a clean result._`);
   }
   return parts.join('\n').trimEnd() + '\n';
+}
+
+function reportNothingToReview({ json, msg, base, packageDirs, excluded, binaryAssets, maxBytes, failOn }) {
+  if (!json) {
+    print.warning(msg);
+    if (!excluded.length && !binaryAssets.length) print.info('Make sure you have commits on your branch that differ from the base.');
+    return;
+  }
+  const gate = evaluateGate({ parsed: true, findings: [] }, failOn);
+  if (gate.failOn && binaryAssets.length) gate.notReviewed = binaryAssets;
+  emitJson(
+    {
+      base,
+      packageDirs,
+      reviewed: [],
+      excluded,
+      omitted: [],
+      truncated: [],
+      empty: [],
+      binaryAssets,
+      maxDiffKb: maxBytes / 1024,
+      codeAnalyzer: null,
+      findings: [],
+      counts: countFindings([]),
+      gate,
+      review: '',
+    },
+    { warnings: [msg] },
+  );
 }
 
 export async function runReview(options) {
@@ -424,17 +474,18 @@ export async function runReview(options) {
       const msg = excluded.length
         ? `Nothing to review between ${base} and HEAD: ${plural(excluded.length, 'changed file')}, all outside the package directories (${dirs}) or static resources.`
         : `No changes found in package directories (${dirs}) between ${base} and HEAD.`;
-      if (json) {
-        const scope = { base, packageDirs, reviewed: [], excluded, omitted: [], truncated: [], maxDiffKb: maxBytes / 1024 };
-        emitJson({ ...scope, codeAnalyzer: null, findings: [], counts: countFindings([]), gate: evaluateGate({ parsed: true, findings: [] }, options.failOn), review: '' }, { warnings: [msg] });
-        return;
-      }
-      print.warning(msg);
-      if (!excluded.length) print.info('Make sure you have commits on your branch that differ from the base.');
+      reportNothingToReview({ json, msg, base, packageDirs, excluded, binaryAssets: [], maxBytes, failOn: options.failOn });
       return;
     }
-    if (!(await collect(maxBytes)).diff.trim()) {
-      throw new ReviewError(`git lists ${plural(reviewed.length, 'changed file')} between ${base} and HEAD but gave no diff text for them (${BINARY_WHY}): ${nameList(reviewed.map((f) => f.path))}`);
+    const firstDiff = await collect(maxBytes);
+    if (!firstDiff.diff.trim()) {
+      if (firstDiff.empty.length) {
+        throw new ReviewError(`git lists ${plural(firstDiff.empty.length, 'changed file')} between ${base} and HEAD but gave no diff text for them (${BINARY_WHY}): ${nameList(firstDiff.empty)}`);
+      }
+      const { binaryAssets } = firstDiff;
+      const msg = `Nothing to review between ${base} and HEAD: the only changes in the package directories are ${plural(binaryAssets.length, 'binary asset')}, not reviewed: ${nameList(binaryAssets)}.`;
+      reportNothingToReview({ json, msg, base, packageDirs, excluded, binaryAssets, maxBytes, failOn: options.failOn });
+      return;
     }
 
     const analyzer =
@@ -466,35 +517,36 @@ export async function runReview(options) {
       maxBytes,
       argLimit,
       collect,
-      compose: ({ diff, omitted, truncated, empty }, capBytes) => {
+      compose: ({ diff, omitted, truncated, empty, binaryAssets }, capBytes) => {
         const contextBlock = buildContextBlock([
           projectCtx,
           metadataTypes,
           formatTestRunsSection(testRuns),
           formatPreflightSection(preflight),
           reviewSecurityGuidance(config.sourceApiVersion),
-          formatDiffScopeSection({ packageDirs, reviewed, excluded, omitted, truncated, empty, maxBytes: capBytes }),
+          formatDiffScopeSection({ packageDirs, reviewed, excluded, omitted, truncated, empty, binaryAssets, maxBytes: capBytes }),
           analyzer ? formatCodeAnalyzerSection(analyzer) : '',
           capture ? FINDINGS_BLOCK_SECTION : '',
         ]);
         return (contextBlock ? contextBlock + '\n\n' : '') + reviewPrompt + diff;
       },
     });
-    const { diff, omitted, truncated, empty } = diffResult;
-    const notReviewed = [...truncated, ...omitted, ...empty];
+    const { diff, omitted, truncated, empty, binaryAssets } = diffResult;
+    const notReviewed = [...truncated, ...omitted, ...empty, ...binaryAssets];
 
     const scope = {
       base,
       packageDirs,
-      reviewed: reviewed.map((f) => f.path),
+      reviewed: reviewed.map((f) => f.path).filter((p) => !binaryAssets.includes(p)),
       excluded,
       omitted,
       truncated,
       empty,
+      binaryAssets,
       maxDiffKb: Math.floor(cap / 1024),
     };
 
-    say('info', `Reviewing ${diff.split('\n').length} lines of diff in ${reviewed.length - omitted.length - empty.length} file(s)...`);
+    say('info', `Reviewing ${diff.split('\n').length} lines of diff in ${reviewed.length - omitted.length - empty.length - binaryAssets.length} file(s)...`);
     if (omitted.length || truncated.length) {
       const why = clamped
         ? ` (the AI provider takes the whole prompt as one command-line argument of at most ${Math.floor(argLimit / 1024)} KB, so the diff cap was lowered from ${maxBytes / 1024} KB)`
@@ -505,6 +557,12 @@ export async function runReview(options) {
     }
     if (empty.length) {
       const msg = `git gave no diff text for ${plural(empty.length, 'changed file')} (${BINARY_WHY}): ${nameList(empty)}. The review did not see them.`;
+      warnings.push(msg);
+      say('warning', msg);
+    }
+
+    if (binaryAssets.length) {
+      const msg = `${plural(binaryAssets.length, 'binary asset')} not reviewed: ${nameList(binaryAssets)}.`;
       warnings.push(msg);
       say('warning', msg);
     }

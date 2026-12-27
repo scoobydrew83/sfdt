@@ -594,6 +594,65 @@ describe('the gate passes only on a clear verdict (U061)', () => {
     'no severity': 'force-app/a.cls builds SOQL from user input.',
   };
 
+  it('U061: a malformed verdict block is "no clear verdict", never a crash', () => {
+    const json = (text) => `\n\`\`\`json\n${text}\n\`\`\`\n`;
+    const bodies = {
+      'key in a list': '["sfdtFindings"]',
+      'key alone': '"sfdtFindings"',
+      'equals sign for a colon': '{"sfdtFindings" = []}',
+      'severity that is an object': '{"sfdtFindings": [{"severity": {"toString": 1}}]}',
+      'file that is an object': '{"sfdtFindings": [{"severity": "low", "file": {"toString": 1}}]}',
+    };
+    for (const [name, text] of Object.entries(bodies)) {
+      const reading = runner.readReview(CLEAN + json(text));
+      expect(reading.parsed, name).toBe(false);
+      expect(reading.text, name).toContain('No issues found in this diff.');
+      expect(runner.evaluateGate(reading, 'low').failed, name).toBe(true);
+    }
+  });
+
+  it('U061: a verdict block with a \\u escape, which can hide a second key, is no clear verdict', () => {
+    const json = (text) => `\n\`\`\`json\n${text}\n\`\`\`\n`;
+    const hidden = '{"sfdtFindings": [{"severity": "critical"}], "sfdtFindin\\u0067s": []}';
+    const gate = gateOf(CLEAN + json(hidden));
+    expect(gate.failed).toBe(true);
+    expect(gate.reason).toMatch(/\\u escape/);
+    const backslash = '{"sfdtFindings": [{"severity": "low", "file": "force-app\\\\utils.cls"}]}';
+    expect(gateOf(LOW_REVIEW + json(backslash)).failed).toBe(false);
+    expect(runner.FINDINGS_BLOCK_SECTION).toMatch(/\\u escape/);
+  });
+
+  it('U061: with an empty verdict, text in a section other than Summary and Notes fails the gate', () => {
+    const sections = {
+      'a section of its own': `${CLEAN}\n## Issues\n- SOQL injection in force-app/a.cls (critical)\n`,
+      'a severity as the heading, in the Summary': `${CLEAN}\n### Critical\n- SOQL injection in force-app/a.cls\n`,
+      'a severity as the heading, after Notes': `${CLEAN}\n## Notes\n- Fine.\n\n## Critical\n- SOQL injection\n`,
+      'before the Summary': `## Issues\n- SOQL injection (critical)\n\n${CLEAN}`,
+      'a subsection': `${CLEAN}\n## Issues\n\n### SOQL injection\n`,
+      'code': `${CLEAN}\n## Issues\n\`\`\`\nSOQL injection\n\`\`\`\n`,
+    };
+    for (const [name, text] of Object.entries(sections)) {
+      const gate = gateOf(text + block());
+      expect(gate.failed, name).toBe(true);
+      expect(gate.reason, name).toMatch(/text outside its Summary and Notes/);
+    }
+    const healthy = {
+      'a title': `# Code review\n\n${CLEAN}`,
+      'an empty section': `${CLEAN}\n## Issues\nNone.\n`,
+      'a heading for the verdict': `${CLEAN}\n## Verdict\n`,
+      'parts of the Notes': `${CLEAN}\n## Notes\n### Dismissed\n- pmd:ApexDoc at force-app/a.cls:4 is not needed.\n`,
+    };
+    for (const [name, text] of Object.entries(healthy)) {
+      expect(gateOf(text + block(), 'low'), name).toEqual({ failOn: 'low', failed: false });
+    }
+    expect(gateOf(`${LOW_REVIEW}\n## Next steps\nAdd a test.\n${block('low')}`).failed).toBe(false);
+  });
+
+  it('U061: the prompt states the rules the reader applies to Notes and to other sections', () => {
+    expect(runner.FINDINGS_BLOCK_SECTION).toMatch(/In Notes, name a dismissed finding by rule and location.*no severity label/);
+    expect(runner.FINDINGS_BLOCK_SECTION).toMatch(/nothing stands under Findings or any other heading except Summary and Notes/);
+  });
+
   it('U061: a finding heading, tag or severity label that the verdict does not cover fails the gate', () => {
     for (const [name, line] of Object.entries(LABELS)) {
       const text = `## Summary\n1 issues found (0 critical, 0 high, 0 medium, 1 low).\n\n## Findings\n\n${LOW}\n${line}\n`;
@@ -870,6 +929,38 @@ describe('the prompt is measured as it is sent (U062)', () => {
     } finally {
       cleanup();
     }
+  });
+
+  it('U062: a binary asset is listed apart from the files git should have shown, by name and only when binary', async () => {
+    const assets = [
+      'force-app/main/default/contentassets/logo.asset',
+      'force-app/main/default/documents/Shared/Banner.PNG',
+      'force-app/main/default/documents/Shared/terms.pdf',
+      'force-app/main/default/siteDotComSites/Portal1.site',
+    ];
+    const unseen = [
+      'force-app/main/default/classes/Pay.cls',
+      'force-app/main/default/lwc/pay/pay.js',
+      'force-app/main/default/documents/Shared/Banner.png-meta.xml',
+      'force-app/main/default/documents/Shared/drawing.svg',
+      'force-app/main/default/other/logo.asset',
+      'force-app/main/default/other/Portal1.site',
+      'force-app/main/default/other/data.bin',
+    ];
+    const files = [
+      ...[...assets, ...unseen].map((path) => ({ status: 'M', path })),
+      { status: 'R', oldPath: 'force-app/main/default/classes/Old.cls', path: 'force-app/main/default/documents/Shared/old.png' },
+    ];
+    const binary = async (cmd, args) => ({ exitCode: 0, stdout: `diff --git a/x b/x\nBinary files a/${args.at(-1)} and b/${args.at(-1)} differ\n` });
+    const out = await collectReviewDiff({ projectRoot: '/p', base: 'main', files, maxBytes: 4096, execaFn: binary });
+    expect(out.binaryAssets).toEqual(assets);
+    expect(out.empty).toEqual([...unseen, 'force-app/main/default/documents/Shared/old.png']);
+
+    const noDiff = await collectReviewDiff({ projectRoot: '/p', base: 'main', files: files.slice(0, 1), maxBytes: 4096, execaFn: async () => ({ exitCode: 0, stdout: '' }) });
+    expect(noDiff).toMatchObject({ binaryAssets: [], empty: [assets[0]] });
+
+    const scope = formatDiffScopeSection({ packageDirs: ['force-app'], reviewed: files, excluded: [], omitted: [], truncated: [], empty: [], binaryAssets: assets, maxBytes: 4096 });
+    expect(scope).toMatch(/binary assets.*not seen.*logo\.asset/i);
   });
 
   it('U062: Apex in a folder named staticresources under classes is reviewed, not left out as a static resource', () => {

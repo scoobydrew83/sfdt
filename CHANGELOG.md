@@ -38,19 +38,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   With any of the three options the prompt also asks for one verdict, a JSON block of findings
   (`sfdtFindings`) that is the last thing in the answer; it is removed before the review is shown,
   posted or returned. The verdict is what the gate judges. When it is missing, not at the end, there
-  twice, malformed, or contradicted by the review's finding headings, severity labels or Summary
-  counts, the review has "no clear verdict": it is still printed, a warning says why, and
+  twice, malformed (a `\u` escape in it counts as that), or contradicted by the review's finding
+  headings, severity labels, Summary counts or, for an empty verdict, text under any heading but
+  Summary and Notes, the review has "no clear verdict": it is still printed, a warning says why, and
   `--fail-on` fails. Severity words in ordinary sentences do not matter. `findingsReliable` in the
   JSON says whether there was a clear verdict. The gate also fails when git gives no text for a
   changed file (a NUL byte, UTF-16 or a `.gitattributes` rule makes it binary), because the review
-  did not see it. A passed gate names how many files the size cap cut or left out.
+  did not see it. Binary assets are the exception: a changed image, font, archive, media, PDF or
+  Office file, `contentassets/*.asset` or `siteDotComSites/*.site` file that git calls binary is
+  named as not reviewed (`binaryAssets` and `gate.notReviewed` in the JSON) and does not fail the
+  gate. A passed gate says how many files were not reviewed in full.
 - **`sfdt review` no longer exits 0 when it does not know the answer** (U061). It exits 1 when `git
   diff` fails (an unknown `--base`), when `--base` or `--fail-on` is empty, when git lists changed
-  files but gives no diff for them, when the AI provider fails, and when it reports that its answer
+  files but gives no diff for them (binary assets aside), when the AI provider fails, and when it reports that its answer
   was cut off (`finish_reason: length` and similar from the `http` provider), in any mode.
   `--agent` prints the review, and so does a plain run with the `http` provider; both used to be
   discarded. Changes that are all outside the package
-  directories or static resources are reported as such, not as "No changes found".
+  directories, static resources or binary assets are reported as such, not as "No changes found".
 - **`sfdt review` grounds the AI pass in Code Analyzer findings** (U060). When Code Analyzer v5 is
   installed, the review first runs `sf code-analyzer run` (Recommended rules) on the changed files
   and passes the violations to the model, which is told to confirm or dismiss each one and to review
