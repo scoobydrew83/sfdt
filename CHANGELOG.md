@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **`sfdt flow map` no longer shows the test results of another flow with the same name.** A local
+  `Sync` and a packaged `pkg__Sync` could show each other's results. A result now belongs to a flow by
+  its definition id; the name is used only when an id is missing (#145).
+
 ## [0.30.0] - 2026-12-26
 
 Ships with `@sfdt/flow-core` 0.17.0, `@sfdt/plugin` 0.30.0, the Chrome extension 0.19.0 and the VS Code
