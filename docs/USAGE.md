@@ -325,14 +325,17 @@ the members of the delta, with the project's `.forceignore`. A child in a subfol
 object's folder, behind a symlink or in another package directory is found the way a deploy finds
 it, and each one is compared too (a labels file is compared label by label) and recorded after the
 deploy. A file `.forceignore` leaves out of a deploy is not compared and not recorded. The library is
-the version sfdt ships with, which can differ from the one in your Salesforce CLI.
+the version sfdt ships with, which can differ from the one in your Salesforce CLI. A part that `sf`
+sends only inside its parent, such as the files of a permission set split up with the
+`decomposePermissionSet` source behavior option, is not a member of its own: the parent is compared.
 
 A member of the delta that the library does not find in the project (the file is not in the working
 tree, or `.forceignore` leaves it out) is unverified and is not recorded, since the deploy would not
 carry it. When the library cannot read the source at all, for example a package directory that does
 not exist or a metadata file without its source file anywhere in the project, every member of the
 delta is unverified; `sf` reads the source the same way, so expect the deploy itself to fail there.
-An object or a labels file whose children cannot be read in full is unverified too.
+An object or a labels file whose children cannot be read in full is unverified too, also when
+another package directory holds a readable copy of it.
 
 In `block` mode, expect an object with standard fields or with children that have no recorded sync
 to stop. Always unverified, even when their own date matches: the deletion of an object, and types

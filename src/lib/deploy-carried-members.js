@@ -69,7 +69,7 @@ export function deploySource(additive, config) {
     const carrier = component.parent ? byKey.get(memberKey(component.parent.type, component.parent.name)) : null;
     if (!carrier) continue;
     inSource.add(memberKey(carrier.type, carrier.name));
-    if (UNLISTED_CARRIER_TYPES.has(carrier.type)) continue;
+    if (UNLISTED_CARRIER_TYPES.has(carrier.type) || !component.sentOnItsOwn) continue;
     result.members.push({ type: component.type, name: component.name, carrier: `${carrier.type}:${carrier.name}` });
   }
   for (const key of byKey.keys()) if (!inSource.has(key)) result.notInSource.add(key);

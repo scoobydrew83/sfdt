@@ -27,7 +27,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   own library (`@salesforce/source-deploy-retrieve`) and the project's `.forceignore`, the way
   `sf project deploy start` reads it: a child in a subfolder or behind a symlink is compared, a file
   `.forceignore` leaves out is neither compared nor recorded, and a member the library does not find,
-  or source it cannot read, is unverified. A validation records nothing.
+  or source it cannot read, is unverified. A labels file or an object that cannot be read in full in
+  one package directory is unverified even when another directory holds a readable one. The files of
+  a permission set split up with the `decomposePermissionSet` source behavior option are compared
+  through the permission set, as `sf` sends them. A validation records nothing.
 
 ### Fixed
 

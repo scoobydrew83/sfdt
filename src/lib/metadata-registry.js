@@ -571,6 +571,8 @@ function childrenInSource(component) {
   return children;
 }
 
+const isSentOnItsOwn = (type) => type.isAddressable !== false;
+
 export function readDeploySource(projectRoot, sourceDirs, members) {
   const lib = loadSdr();
   const registry = new lib.RegistryAccess(undefined, projectRoot);
@@ -581,10 +583,12 @@ export function readDeploySource(projectRoot, sourceDirs, members) {
   for (const component of set.getSourceComponents()) {
     const self = { type: component.type.name, name: component.fullName };
     const parent = component.parent ? { type: component.parent.type.name, name: component.parent.fullName } : null;
-    found.push({ ...self, parent });
+    found.push({ ...self, parent, sentOnItsOwn: isSentOnItsOwn(component.type) });
     if (parent || !component.type.children) continue;
     try {
-      for (const child of childrenInSource(component)) found.push({ type: child.type.name, name: child.fullName, parent: self });
+      for (const child of childrenInSource(component)) {
+        found.push({ type: child.type.name, name: child.fullName, parent: self, sentOnItsOwn: isSentOnItsOwn(child.type) });
+      }
     } catch (err) {
       unreadable.push({ ...self, message: firstLine(err) });
     }

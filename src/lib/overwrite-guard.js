@@ -28,12 +28,6 @@ import { print as defaultPrint } from './output.js';
  * listing that timed out or is not known to be complete, a record that cannot
  * be read), and `block` stops on it. It never deploys, retrieves or deletes
  * anything itself.
- *
- * The check covers what the deploy takes from the project, as Salesforce's own
- * library reads it with the project's `.forceignore`: the fields, record
- * types, … of an object and the labels of a labels file are compared too, and
- * a member the library does not find in the project is unverified
- * (deploy-carried-members.js).
  */
 
 export const OVERWRITE_GUARD_MODES = ['off', 'warn', 'block'];
@@ -288,13 +282,16 @@ function deltaItems(additive = {}, destructive = {}, config) {
     items.push(toItem(type, name, change, carrier));
   };
   const source = deploySource(additive, config);
-  const labelsRead = source.read && source.members.some((m) => m.type === 'CustomLabel');
+  const labelsRead = (name) =>
+    source.read && !source.unreadable.has(memberKey('CustomLabels', name)) && source.members.some((m) => m.type === 'CustomLabel');
   for (const name of toList(additive?.CustomObject)) add('CustomObject', name, 'deploy');
   for (const m of source.members) add(m.type, m.name, 'deploy', m.carrier);
   for (const [change, map] of [['deploy', additive], ['delete', destructive]]) {
     for (const [type, members] of Object.entries(map || {})) {
-      if (type === 'CustomLabels' && change === 'deploy' && labelsRead) continue;
-      for (const name of toList(members)) add(type, name, change);
+      for (const name of toList(members)) {
+        if (type === 'CustomLabels' && change === 'deploy' && labelsRead(name)) continue;
+        add(type, name, change);
+      }
     }
   }
   for (const it of items) {

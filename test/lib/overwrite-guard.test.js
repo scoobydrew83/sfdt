@@ -672,6 +672,156 @@ describe('members the deploy carries along', () => {
     expect(labels(report.unverified)).toEqual(['CustomLabels:CustomLabels']);
     expect(report.unchanged).toEqual([]);
   });
+
+  const twoDirectories = () => ({ _projectRoot: tmp, packageDirectories: [{ path: 'force-app' }, { path: 'pkg2' }] });
+
+  function sourceIn(directory, rel, text = '<x/>') {
+    const file = path.join(tmp, directory, rel);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, text);
+  }
+
+  it('G09: with two labels files, one of which cannot be read in full, the labels file is unverified, not compared by the labels of the other', async () => {
+    source('labels/CustomLabels.labels-meta.xml', '<CustomLabels><labels><fullName>One</fullName></labels>\n<<<<<<< ours\n<labels><fullName>Two</fullName></labels>\n=======\n<labels><fullName>Three</fullName>\n>>>>>>> theirs\n</CustomLabels>');
+    sourceIn('pkg2', 'labels/CustomLabels.labels-meta.xml', '<CustomLabels><labels><fullName>Four</fullName></labels></CustomLabels>');
+    stubListing({ CustomLabel: listingWith('CustomLabel', ['One', 'Two', 'Three', 'Four']) });
+    seedRecord([{ type: 'CustomLabel', name: 'One', lastModified: OLD }, { type: 'CustomLabel', name: 'Four', lastModified: DATE }]);
+
+    const report = await checkOverwrites({ org: 'uat', additive: { CustomLabels: ['CustomLabels'] }, destructive: {}, cacheDir, config: twoDirectories() });
+
+    const file = report.unverified.find((m) => m.type === 'CustomLabels');
+    expect(file).toMatchObject({ name: 'CustomLabels', change: 'deploy' });
+    expect(file.reason).toMatch(/labels could not be read from the project \(the file cannot be read in full\)/);
+    expect(decideOverwriteGuard(report, { mode: 'block' }).block).toBe(true);
+  });
+
+  it('G09: an object in two package directories, one of which cannot be read, is unverified while the children that were read are still compared', async () => {
+    source('objects/Foo__c/Foo__c.object-meta.xml');
+    source('objects/Foo__c/fields/Bar__c.field-meta.xml');
+    sourceIn('pkg2', 'objects/Foo__c/Foo__c.object-meta.xml');
+    sourceIn('pkg2', 'objects/Foo__c/fields/Other__c.field-meta.xml');
+    sourceIn('pkg2', 'objects/Foo__c/oddities/Thing.notAChild-meta.xml');
+    stubListing({ CustomObject: listingWith('CustomObject', ['Foo__c']), CustomField: listingWith('CustomField', ['Foo__c.Bar__c', 'Foo__c.Other__c']) });
+    seedRecord([
+      { type: 'CustomObject', name: 'Foo__c', lastModified: DATE },
+      { type: 'CustomField', name: 'Foo__c.Bar__c', lastModified: OLD },
+      { type: 'CustomField', name: 'Foo__c.Other__c', lastModified: DATE },
+    ]);
+
+    const report = await checkOverwrites({ org: 'uat', additive: { CustomObject: ['Foo__c'] }, destructive: {}, cacheDir, config: twoDirectories() });
+
+    expect(labels(report.unverified)).toEqual(['CustomObject:Foo__c']);
+    expect(report.unverified[0].reason).toMatch(/could not be read from the project/i);
+    expect(labels(report.changed)).toEqual(['CustomField:Foo__c.Bar__c']);
+    expect(labels(report.unchanged)).not.toContain('CustomObject:Foo__c');
+  });
+});
+
+describe('source behavior presets', () => {
+  const DATE = '2026-11-30T10:11:12.000Z';
+  const OLD = '2026-11-01T00:00:00.000Z';
+  const labels = (list) => list.map((m) => `${m.type}:${m.name}`).sort();
+  const listedTypes = () => execa.mock.calls.map(([, args]) => args[args.indexOf('--metadata-type') + 1]).sort();
+
+  function project(sourceBehaviorOptions, files) {
+    fs.writeFileSync(
+      path.join(tmp, 'sfdx-project.json'),
+      JSON.stringify({ packageDirectories: [{ path: 'force-app', default: true }], sourceApiVersion: '62.0', sourceBehaviorOptions }),
+    );
+    for (const [rel, text] of Object.entries(files)) {
+      const file = path.join(tmp, 'force-app/main/default', rel);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, text);
+    }
+    return { _projectRoot: tmp, _configDir: tmp, packageDirectories: [{ path: 'force-app' }] };
+  }
+
+  const decomposedPermissionSet = {
+    'permissionsets/PS/PS.permissionset-meta.xml': '<PermissionSet xmlns="http://soap.sforce.com/2006/04/metadata"><label>PS</label></PermissionSet>',
+    'permissionsets/PS/PS.classAccess-meta.xml': '<PermissionSet><classAccesses><apexClass>A</apexClass><enabled>true</enabled></classAccesses></PermissionSet>',
+    'permissionsets/PS/PS.userPermission-meta.xml': '<PermissionSet><userPermissions><enabled>true</enabled><name>ApiEnabled</name></userPermissions></PermissionSet>',
+    'permissionsets/PS/objectSettings/Foo__c.objectSettings-meta.xml':
+      '<PermissionSet><objectPermissions><allowRead>true</allowRead><object>Foo__c</object></objectPermissions></PermissionSet>',
+  };
+
+  it('G09: the parts of a decomposed permission set are compared through the permission set, not listed as members of their own', async () => {
+    const config = project(['decomposePermissionSetBeta2'], decomposedPermissionSet);
+    stubListing({ PermissionSet: listingWith('PermissionSet', ['PS']) });
+    seedRecord([{ type: 'PermissionSet', name: 'PS', lastModified: DATE }]);
+
+    const report = await checkOverwrites({ org: 'uat', additive: { PermissionSet: ['PS'] }, destructive: {}, cacheDir, config });
+
+    expect(report.unverified).toEqual([]);
+    expect(labels(report.unchanged)).toEqual(['PermissionSet:PS']);
+    expect(listedTypes()).toEqual(['PermissionSet']);
+    expect(decideOverwriteGuard(report, { mode: 'block' }).block).toBe(false);
+  });
+
+  it('G09: a decomposed permission set changed in the org is a change, and a deploy records the permission set alone', async () => {
+    const config = project(['decomposePermissionSetBeta2'], decomposedPermissionSet);
+    stubListing({ PermissionSet: listingWith('PermissionSet', ['PS']) });
+    seedRecord([{ type: 'PermissionSet', name: 'PS', lastModified: OLD }]);
+
+    const report = await checkOverwrites({ org: 'uat', additive: { PermissionSet: ['PS'] }, destructive: {}, cacheDir, config });
+    await recordDeploySync({ config: { ...config, _configDir: tmp }, org: 'uat', prep: { additive: { PermissionSet: ['PS'] }, destructive: {} }, print: { info: vi.fn(), warning: vi.fn() } });
+
+    expect(labels(report.changed)).toEqual(['PermissionSet:PS']);
+    const db = initCache(cacheDir, 'uat');
+    try {
+      expect(db.prepare('SELECT type, name FROM components ORDER BY type, name').all().map((r) => `${r.type}:${r.name}`)).toEqual(['PermissionSet:PS']);
+    } finally {
+      db.close();
+    }
+  });
+
+  it('G09: a decomposed permission set with a part that cannot be read is unverified even when its own date matches', async () => {
+    const config = project(['decomposePermissionSetBeta2'], {
+      ...decomposedPermissionSet,
+      'permissionsets/PS/oddities/Thing.notAPart-meta.xml': '<x/>',
+    });
+    stubListing({ PermissionSet: listingWith('PermissionSet', ['PS']) });
+    seedRecord([{ type: 'PermissionSet', name: 'PS', lastModified: DATE }]);
+
+    const report = await checkOverwrites({ org: 'uat', additive: { PermissionSet: ['PS'] }, destructive: {}, cacheDir, config });
+
+    expect(labels(report.unverified)).toEqual(['PermissionSet:PS']);
+    expect(report.unverified[0].reason).toMatch(/could not be read from the project/i);
+    expect(report.unchanged).toEqual([]);
+  });
+
+  it('G09: decomposed labels, workflows and sharing rules and the children of an object stay compared or unverified under a preset', async () => {
+    const config = project(['decomposePermissionSetBeta2', 'decomposeCustomLabelsBeta2', 'decomposeWorkflowBeta', 'decomposeSharingRulesBeta'], {
+      'labels/CustomLabels.labels-meta.xml': '<CustomLabels xmlns="http://soap.sforce.com/2006/04/metadata"/>',
+      'labels/L1.label-meta.xml': '<CustomLabel xmlns="http://soap.sforce.com/2006/04/metadata"><fullName>L1</fullName><value>v</value></CustomLabel>',
+      'workflows/Foo__c/Foo__c.workflow-meta.xml': '<Workflow xmlns="http://soap.sforce.com/2006/04/metadata"/>',
+      'workflows/Foo__c/workflowRules/Rule1.workflowRule-meta.xml': '<WorkflowRule xmlns="http://soap.sforce.com/2006/04/metadata"><fullName>Rule1</fullName></WorkflowRule>',
+      'sharingRules/Foo__c/Foo__c.sharingRules-meta.xml': '<SharingRules xmlns="http://soap.sforce.com/2006/04/metadata"/>',
+      'sharingRules/Foo__c/sharingCriteriaRules/SC.sharingCriteriaRule-meta.xml': '<SharingCriteriaRule xmlns="http://soap.sforce.com/2006/04/metadata"><fullName>SC</fullName></SharingCriteriaRule>',
+      'objects/Foo__c/Foo__c.object-meta.xml': '<CustomObject xmlns="http://soap.sforce.com/2006/04/metadata"/>',
+      'objects/Foo__c/fields/Bar__c.field-meta.xml': '<CustomField xmlns="http://soap.sforce.com/2006/04/metadata"><fullName>Bar__c</fullName></CustomField>',
+    });
+    stubListing({
+      CustomLabel: listingWith('CustomLabel', ['L1']),
+      Workflow: listingWith('Workflow', ['Foo__c']),
+      SharingRules: listingWith('SharingRules', ['Foo__c']),
+      CustomObject: listingWith('CustomObject', ['Foo__c']),
+      CustomField: listingWith('CustomField', ['Foo__c.Bar__c']),
+    });
+    seedRecord([
+      { type: 'CustomLabel', name: 'L1', lastModified: OLD },
+      { type: 'Workflow', name: 'Foo__c', lastModified: DATE },
+      { type: 'SharingRules', name: 'Foo__c', lastModified: DATE },
+      { type: 'CustomObject', name: 'Foo__c', lastModified: DATE },
+      { type: 'CustomField', name: 'Foo__c.Bar__c', lastModified: OLD },
+    ]);
+    const additive = { CustomLabel: ['L1'], Workflow: ['Foo__c'], SharingRules: ['Foo__c'], CustomObject: ['Foo__c'] };
+
+    const report = await checkOverwrites({ org: 'uat', additive, destructive: {}, cacheDir, config });
+
+    expect(labels(report.changed)).toEqual(['CustomField:Foo__c.Bar__c', 'CustomLabel:L1']);
+    expect(labels(report.unverified)).toEqual(['SharingRules:Foo__c', 'Workflow:Foo__c']);
+    expect(labels(report.unchanged)).toEqual(['CustomObject:Foo__c']);
+  });
 });
 
 describe('other ways past the check', () => {
