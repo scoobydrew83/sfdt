@@ -21,7 +21,7 @@ vi.mock('fs-extra', () => ({
 }));
 
 import fs from 'fs-extra';
-import { diffNameStatus, isSafeGitRef, listFilesAtRef, showFileAtRef } from '../../src/lib/git-utils.js';
+import { diffNameStatus, isSafeGitRef, listFilesAtRef, listLinksAtRef, showFileAtRef } from '../../src/lib/git-utils.js';
 import { sfArgvProblem, sfFixture } from '../helpers/sf-flags.js';
 import {
   computeDelta,
@@ -67,6 +67,14 @@ describe('computeDelta', () => {
     expect(delCount).toBe(1);
     expect(additive.ApexClass).toEqual(['Foo']);
     expect(destructive.ApexClass).toEqual(['Bar']);
+  });
+
+  it('deletes nothing when git cannot list the links and submodules', async () => {
+    diffNameStatus.mockResolvedValueOnce({ exitCode: 0, stdout: 'D\tforce-app/main/default/classes/Bar.cls', stderr: '' });
+    listLinksAtRef.mockResolvedValueOnce(null);
+    const { destructive, notDeleted } = await computeDelta({ base: 'main', projectRoot: '/p', config });
+    expect(destructive).toEqual({});
+    expect(notDeleted[0].reason).toContain('git cannot list the links and submodules');
   });
 
   it('throws on an unsafe git ref', async () => {

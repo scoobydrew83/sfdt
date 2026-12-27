@@ -179,6 +179,9 @@ export async function writeFileAtomicContained(root, absPath, data, { mode = 0o6
 export async function ensureDirContained(root, dir, { mode = 0o777, label = 'path' } = {}) {
   const resolved = path.resolve(dir);
   if (!lexicallyInside(root, resolved)) throw new Error(`Invalid ${label}: resolves outside the project`);
+  const own = toRoots(root).find((r) => lexicallyInside(r, resolved));
+  // GUARD(test: test/lib/safe-path-symlink.test.js::creates a configured folder outside the project that does not exist yet): a missing root would be judged by the folder above it and refused
+  if (!(await fs.lstat(own).catch(() => null))) await fs.mkdir(own, { recursive: true, mode });
   let existing = resolved;
   while (!(await fs.lstat(existing).catch(() => null)) && path.dirname(existing) !== existing) existing = path.dirname(existing);
   const real = await fs.realpath(existing).catch(() => null);

@@ -102,40 +102,56 @@ export function isUnderFolders(folders, filePath) {
 }
 
 const MAX_FILES_ON_DISK = 500_000;
+const MAX_VISITS_OF_ONE_FOLDER = 100;
+
+/** Names no deploy reads: dotfiles and `node_modules`. */
+export const isNeverSource = (name) => name.startsWith('.') || name === 'node_modules';
 
 /**
  * Every file on disk under the folders, through symlinks too, as paths relative
- * to `cwd`. Dotfiles and `node_modules` are left out, as no deploy reads them.
+ * to `cwd`, without the names of isNeverSource.
+ *
+ * `problems` has one sentence part for each folder that could not be read in
+ * full. A folder many links lead to is read a limited number of times, or
+ * folders that link to each other would take forever.
  *
  * @param {string[]} folders - Relative to `cwd`; a missing one holds nothing
- * @returns {Promise<{ files: Set<string>, unreadable: string[] }>}
+ * @returns {Promise<{ files: Set<string>, problems: string[] }>}
  */
 export async function listFilesOnDisk(folders, cwd) {
   const files = new Set();
-  const unreadable = [];
+  const problems = new Set();
+  const visits = new Map();
   const visit = async (rel, parents) => {
-    const abs = path.join(cwd, rel);
+    if (files.size > MAX_FILES_ON_DISK) {
+      problems.add(`there are more than ${MAX_FILES_ON_DISK} files on disk under ${folders.join(', ')}`);
+      return;
+    }
     let real;
     let entries;
     try {
-      real = await fs.realpath(abs);
+      real = await fs.realpath(path.join(cwd, rel));
       if (parents.includes(real)) return;
+      visits.set(real, (visits.get(real) ?? 0) + 1);
+      if (visits.get(real) > MAX_VISITS_OF_ONE_FOLDER) {
+        problems.add(`more than ${MAX_VISITS_OF_ONE_FOLDER} links lead to the folder ${real}`);
+        return;
+      }
       entries = await fs.readdir(real, { withFileTypes: true });
     } catch (err) {
-      if (err.code !== 'ENOENT') unreadable.push(rel);
+      if (err.code !== 'ENOENT') problems.add(`the folder "${rel}" cannot be read`);
       return;
     }
     for (const entry of entries) {
-      if (entry.name.startsWith('.') || entry.name === 'node_modules') continue;
+      if (isNeverSource(entry.name)) continue;
       const child = rel === '.' ? entry.name : `${rel}/${entry.name}`;
       const isDirectory = entry.isSymbolicLink()
         ? await fs.stat(path.join(cwd, child)).then((stat) => stat.isDirectory(), () => null)
         : entry.isDirectory();
       if (isDirectory) await visit(child, [...parents, real]);
       else if (isDirectory === false) files.add(child);
-      if (files.size > MAX_FILES_ON_DISK) throw new Error(`More than ${MAX_FILES_ON_DISK} files under ${folders.join(', ')}`);
     }
   };
   for (const folder of new Set(folders.map((dir) => dir.replace(/\/+$/, '')))) await visit(folder, []);
-  return { files, unreadable };
+  return { files, problems: [...problems] };
 }

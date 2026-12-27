@@ -122,8 +122,10 @@ export function decideDeletions(
 
   // GUARD(test: test/lib/deletion-safeguard.test.js::U011: files in a bundle folder the change emptied hold back every candidate but): a bundle left without deployable files must hold back other candidates
   const emptied = new Map();
+  const notDeployed = (filePath) => isUnitTestPath(filePath) || forceIgnore.denies(filePath);
+  const stillDeploys = (folder) => headFiles.some((f) => f.startsWith(`${folder}/`) && !notDeployed(f));
   for (const c of candidates) {
-    if (!c.bundleFolder || !c.file?.startsWith(`${c.bundleFolder}/`)) continue;
+    if (!c.bundleFolder || !c.file?.startsWith(`${c.bundleFolder}/`) || stillDeploys(c.bundleFolder)) continue;
     const key = memberKey(c.type, c.member);
     if (!emptied.has(key)) emptied.set(key, new Set());
     emptied.get(key).add(c.bundleFolder);
@@ -137,7 +139,6 @@ export function decideDeletions(
     }
     return false;
   };
-  const notDeployed = (filePath) => isUnitTestPath(filePath) || forceIgnore.denies(filePath);
 
   const held = new Map();
   const hold = (key, info) => {

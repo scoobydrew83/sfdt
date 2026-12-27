@@ -152,19 +152,20 @@ export async function listFilesAtRef(ref, paths, cwd) {
 /**
  * The symlinks and submodules at a ref. Git lists each as one entry and never
  * the files behind it.
- * @returns {Promise<string[]>}
+ * @returns {Promise<Array<{ path: string, submodule: boolean }>|null>} null when git cannot list them
  */
 export async function listLinksAtRef(ref, paths, cwd) {
-  if (!isSafeGitRef(ref)) return [];
+  if (!isSafeGitRef(ref)) return null;
   const result = await execa(
     'git',
     ['ls-tree', '-r', '-z', ref, '--', ...paths],
     { cwd, reject: false, stripFinalNewline: false, maxBuffer: GIT_LIST_BUFFER },
   );
+  if (result.exitCode !== 0) return null;
   return (result.stdout || '')
     .split('\0')
     .filter((entry) => /^(120000|160000) /.test(entry))
-    .map((entry) => entry.slice(entry.indexOf('\t') + 1));
+    .map((entry) => ({ path: entry.slice(entry.indexOf('\t') + 1), submodule: entry.startsWith('160000') }));
 }
 
 /**

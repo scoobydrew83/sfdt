@@ -339,6 +339,74 @@ describe('a member is deleted only when no component of that name is left at the
       ]);
     });
 
+    it.each([
+      ['LightningComponentBundle', 'lwc/card/card.js', 'lwc/card/card.js-meta.xml', '<LightningComponentBundle/>'],
+      ['AuraDefinitionBundle', 'aura/card/card.cmp', 'aura/card/card.cmp-meta.xml', '<AuraDefinitionBundle/>'],
+    ])('holds back a %s taken out of git and still on disk', async (type, content, metaFile, xml) => {
+      await repo.write(`${SRC}/${content}`, 'x\n');
+      await repo.write(`${SRC}/${metaFile}`, xml);
+      const base = repo.commit('base');
+      repo.git('rm', '-r', '-q', '--cached', `${SRC}/${path.dirname(content)}`);
+      repo.git('commit', '-q', '-m', 'untrack');
+      const result = await delta(base);
+      expect(result.destructive).toEqual({});
+      expect(result.notDeleted).toEqual([expect.objectContaining({ type, member: 'card', code: 'in-source' })]);
+    });
+
+    it('holds back a label put back in its file and not committed, and no label of another branch', async () => {
+      await repo.write(LABELS, customLabelsXml({ Kept: 'a', Back: 'b', Gone: 'c' }));
+      const base = repo.commit('base');
+      repo.git('checkout', '-q', '-b', 'cleanup');
+      await repo.write(LABELS, customLabelsXml({ Kept: 'a' }));
+      repo.commit('drop');
+      await repo.write(LABELS, customLabelsXml({ Kept: 'a', Back: 'b' }));
+      const result = await delta(base);
+      expect(result.destructive).toEqual({ CustomLabel: ['Gone'] });
+      expect(result.notDeleted.map((d) => d.member)).toEqual(['Back']);
+      repo.git('checkout', '-q', '-f', 'main');
+      expect((await delta(base, 'cleanup')).destructive).toEqual({ CustomLabel: ['Back', 'Gone'] });
+    });
+
+    it('still deletes beside links to dotfiles, to node_modules and to a folder without files', async () => {
+      await start('pkg');
+      await repo.write('.eslintrc.json', '{}');
+      await repo.write('pkg/lwc/.gitkeep', '');
+      await fs.ensureDir(path.join(repo.root, 'empty'));
+      await fs.symlink('../../.eslintrc.json', path.join(repo.root, 'pkg/lwc/.eslintrc.json'));
+      await fs.symlink('../missing', path.join(repo.root, 'pkg/node_modules'));
+      await fs.symlink('../empty', path.join(repo.root, 'pkg/empty'));
+      const base = repo.commit('base');
+      await drop('Gone');
+      repo.commit('drop');
+      expect((await delta(base)).destructive).toEqual({ ApexClass: ['Gone'] });
+    });
+
+    it('holds back every deletion when a committed symlink leads nowhere', async () => {
+      await start('pkg');
+      await repo.write('pkg/classes/.gitkeep', '');
+      await fs.symlink('../missing', path.join(repo.root, 'pkg/main'));
+      const base = repo.commit('base');
+      await drop('Gone');
+      repo.commit('drop');
+      const result = await delta(base);
+      expect(result.destructive).toEqual({});
+      expect(result.notDeleted[0].reason).toContain('behind the link or submodule "pkg/main"');
+    });
+
+    it('holds back every deletion, and does not hang, when folders link to each other', async () => {
+      await start('pkg');
+      for (let i = 0; i < 9; i++) {
+        await repo.write(`pkg/d${i}/.gitkeep`, '');
+        for (let j = 0; j < 9; j++) if (i !== j) await fs.symlink(`../d${j}`, path.join(repo.root, `pkg/d${i}/l${j}`));
+      }
+      const base = repo.commit('base');
+      await drop('Gone');
+      repo.commit('drop');
+      const result = await delta(base);
+      expect(result.destructive).toEqual({});
+      expect(result.notDeleted[0].reason).toContain('links lead to the folder');
+    }, 15_000);
+
     it('survives a symlink that leads back to its own folder', async () => {
       await start('pkg');
       await repo.write('pkg/classes/.gitkeep', '');
