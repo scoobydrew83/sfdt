@@ -1,7 +1,8 @@
 import chalk from 'chalk';
 import { loadConfig } from '../lib/config.js';
 import { runScript } from '../lib/script-runner.js';
-import { isAiAvailable, runAiPrompt } from '../lib/ai.js';
+import { isAiAvailable } from '../lib/ai.js';
+import { askAi, printAiAnswer } from '../lib/ai-answer.js';
 import { getPrompt } from '../lib/prompts.js';
 import { print, emitJson, emitJsonError } from '../lib/output.js';
 import { resolveExitCode } from '../lib/exit-codes.js';
@@ -396,18 +397,15 @@ export function registerQualityCommand(program) {
 
             // GUARD(test: test/commands/quality.test.js::U154: without a terminal the fix plan is one printed answer, never an AI): AI session with no terminal hangs CI
             const interactive = !options.agent && !isNonInteractive();
-            const answer = await runAiPrompt(prompt, {
+            const run = await askAi(prompt, {
               config,
               allowedTools: ['Read', 'Grep'],
               cwd: projectRoot,
               aiEnabled: true,
               interactive,
             });
-            if (!interactive) {
-              const plan = answer?.exitCode ? '' : answer?.stdout?.trim();
-              if (plan) console.log(plan);
-              else print.warning('The AI provider returned no fix plan.');
-            }
+            printAiAnswer(run);
+            if (run.problem) print.warning(run.problem);
           } else {
             print.warning('AI features are not available. Skipping fix plan generation.');
           }

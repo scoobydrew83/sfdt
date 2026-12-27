@@ -554,6 +554,23 @@ describe('generateReleaseManifest', () => {
     );
   });
 
+  it('says that the changelog was not changed when the AI only proposed text', async () => {
+    const repo = await project();
+    await writeApexClass(repo, SRC, 'Beta');
+    const text = '# Changelog\n\n## [Unreleased]\n\n## [1.0.0] - 2026-01-05\n\n- First\n';
+    await repo.write('CHANGELOG.md', text);
+    repo.commit('work');
+    const log = { step: vi.fn(), success: vi.fn(), warning: vi.fn(), info: vi.fn() };
+    const result = await generateReleaseManifest(config(repo), {
+      version: '1.1.0',
+      log,
+      prompts: { confirmAiChangelogUpdate: async () => true, updateChangelogWithAi: async () => {}, confirmChangelogMove: async () => true },
+    });
+    expect(log.warning).toHaveBeenCalledWith('CHANGELOG.md was not changed. To add entries, edit it yourself.');
+    expect(result.changelog).toEqual({ status: 'empty' });
+    expect(await read(repo, 'CHANGELOG.md')).toBe(text);
+  });
+
   it('leaves a changelog that is a symlink out of the project as it is, with a warning', async () => {
     const repo = await project();
     const outside = `${repo.root}-outside.md`;

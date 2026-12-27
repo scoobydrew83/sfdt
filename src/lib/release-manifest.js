@@ -404,7 +404,9 @@ async function runChangelogStep({ cwd, changelogFile, version, date, baseline, p
       changelogFile,
       prompt: `Document and update ${changelogFile} for release ${version}. Review git log for changes since ${baseline || 'initial commit'}.`,
     });
+    const before = text;
     text = await read();
+    if (text === before) log.warning(`${changelogFile} was not changed. To add entries, edit it yourself.`);
     return true;
   };
 

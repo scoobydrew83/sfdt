@@ -1,6 +1,7 @@
 import path from 'path';
 import { isSafeGitRef, resolveBaseRef } from './git-utils.js';
-import { isAiAvailable, runAiPrompt } from './ai.js';
+import { isAiAvailable } from './ai.js';
+import { askAi, printAiAnswer } from './ai-answer.js';
 import { getPrompt } from './prompts.js';
 import { print } from './output.js';
 import { safeResolvePath } from './project-detect.js';
@@ -173,15 +174,16 @@ export async function generateManifest(config, options, { json = false } = {}) {
     print.info('Asking AI to check for missing dependencies...');
 
     const manifestPrompt = await getPrompt('manifest-dependency', config._configDir);
-    const answer = await runAiPrompt(manifestPrompt + packageXml, {
+    const run = await askAi(manifestPrompt + packageXml, {
       config,
       allowedTools: ['Read', 'Grep', 'Glob'],
       cwd: projectRoot,
       aiEnabled: true,
       interactive: !nonInteractive,
     });
-    if (json) result.aiAnswer = answer?.stdout?.trim() || null;
-    else if (nonInteractive && answer?.stdout?.trim()) console.log(answer.stdout.trim());
+    if (json) result.aiAnswer = run.answer || null;
+    else printAiAnswer(run);
+    if (run.problem) warn(run.problem);
   } else if (shouldRunAi && !aiEnabled) {
     print.info('AI features are disabled (features.ai=false) — skipping dependency cleanup.');
   } else if (shouldRunAi) {

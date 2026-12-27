@@ -12,6 +12,7 @@ vi.mock('../../src/lib/ai.js', () => ({
   isAiAvailable: vi.fn(async () => true),
   aiUnavailableMessage: () => 'AI provider not available',
   runAiPrompt: vi.fn(),
+  getConfiguredProvider: (config) => config?.ai?.provider || 'claude',
   providerSupportsAgenticTools: () => true,
 }));
 vi.mock('../../src/lib/output.js', () => ({

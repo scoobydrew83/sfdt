@@ -5,6 +5,7 @@ vi.mock('../../src/lib/ai.js', () => ({
   isAiAvailable: vi.fn(),
   aiUnavailableMessage: vi.fn().mockReturnValue('AI is not available'),
   runAiPrompt: vi.fn(),
+  getConfiguredProvider: (config) => config?.ai?.provider || 'claude',
 }));
 
 vi.mock('../../src/lib/config.js', () => ({

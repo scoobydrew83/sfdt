@@ -51,6 +51,7 @@ vi.mock('../../src/lib/ai.js', async (importOriginal) => ({
   ...(await importOriginal()),
   isAiAvailable: vi.fn(),
   runAiPrompt: vi.fn(),
+  getConfiguredProvider: (config) => config?.ai?.provider || 'claude',
 }));
 
 import { execa } from 'execa';
@@ -519,6 +520,22 @@ describe('deploy command', () => {
 
       expect(listedBeforeAi).toBe(false);
       expect(deployCalls()).toHaveLength(1);
+      fs.rmSync(configDir, { recursive: true, force: true });
+    });
+
+    it('#164: an AI dependency step that throws is a warning, and the deploy goes on', async () => {
+      loadConfig.mockResolvedValue({ _projectRoot: configDir, _configDir: configDir, defaultOrg: 'uat', features: { ai: true } });
+      const manifestPath = path.join(configDir, 'package.xml');
+      fs.writeFileSync(manifestPath, '<Package/>');
+      prepareSmartDeploy.mockResolvedValue({ ...(await prepareSmartDeploy()), manifestPath });
+      isAiAvailable.mockResolvedValue(true);
+      runAiPrompt.mockRejectedValue(new TypeError('Arguments cannot contain null bytes ("\\0"): THE-PROMPT'));
+
+      await createProgram().parseAsync(['node', 'sfdt', 'deploy', '--smart', '--skip-preflight', '--prod', '--ai-deps', '--agent']);
+
+      expect(print.warning).toHaveBeenCalledWith('The AI provider could not be run (TypeError: Arguments cannot contain null bytes ("\\0")).');
+      expect(deployCalls()).toHaveLength(1);
+      expect(process.exitCode).toBeUndefined();
       fs.rmSync(configDir, { recursive: true, force: true });
     });
   });

@@ -1,4 +1,5 @@
-import { runAiPrompt, isAiAvailable, aiUnavailableMessage } from '../lib/ai.js';
+import { isAiAvailable, aiUnavailableMessage } from '../lib/ai.js';
+import { askAi, printAiAnswer } from '../lib/ai-answer.js';
 import { loadConfig } from '../lib/config.js';
 import { print } from '../lib/output.js';
 
@@ -21,7 +22,11 @@ export function registerAiCommand(program) {
         return;
       }
 
-      const result = await runAiPrompt(text, { config, aiEnabled: true, interactive: true });
-      if (!result || result.exitCode !== 0) process.exitCode = 1;
+      const run = await askAi(text, { config, aiEnabled: true, interactive: true });
+      printAiAnswer(run);
+      if (run.problem) {
+        print.error(run.problem);
+        process.exitCode = 1;
+      }
     });
 }

@@ -20,7 +20,8 @@ import {
   clipDeployOutputForAi,
   aiStepFailureWarning,
 } from '../lib/smart-deploy-result.js';
-import { isAiAvailable, runAiPrompt } from '../lib/ai.js';
+import { isAiAvailable } from '../lib/ai.js';
+import { askAi, printAiAnswer } from '../lib/ai-answer.js';
 import { getPrompt } from '../lib/prompts.js';
 import { runFixLoop } from '../lib/agent-loop.js';
 import { postHostComment } from '../lib/pr-comment.js';
@@ -145,13 +146,14 @@ async function runSmartDeploy(config, options, { warnings = [] } = {}) {
       print.header('AI Dependency Cleanup');
       const manifestXml = await fs.readFile(prep.manifestPath, 'utf-8');
       const manifestPrompt = await getPrompt('manifest-dependency', config._configDir);
-      await runAiPrompt(manifestPrompt + manifestXml, {
+      const run = await askAi(manifestPrompt + manifestXml, {
         config,
         allowedTools: ['Read', 'Grep', 'Glob'],
         cwd: projectRoot,
         aiEnabled: true,
         interactive: !options.agent,
       });
+      showAiAdvice(run, warnings);
     }
 
     const guard = await runOverwriteGuard({ config, org, prep, options });
@@ -212,7 +214,7 @@ async function runSmartDeploy(config, options, { warnings = [] } = {}) {
             maxTurns: options.maxTurns ? Number(options.maxTurns) : undefined,
           });
           if (!loop.ran) {
-            await explainDeployFailure(config, run.error, { projectRoot, org, agent: options.agent, output: failureOutput });
+            await explainDeployFailure(config, run.error, { projectRoot, org, agent: options.agent, output: failureOutput, warnings });
           } else if (loop.fixed) {
             print.success(`AI agent resolved the errors in ${loop.turns.length} turn(s); validation now passes. Review the changes, then re-run the deploy.`);
           } else {
@@ -347,7 +349,7 @@ function emitSmartDeployJson(outcome, exitCode, warnings = []) {
  * beyond the captured output (the agentic CLI providers can read the repo).
  * Placeholder-safe when AI is unavailable.
  */
-async function explainDeployFailure(config, deployErr, { projectRoot, org, agent, output: given } = {}) {
+async function explainDeployFailure(config, deployErr, { projectRoot, org, agent, output: given, warnings = [] } = {}) {
   if (!config.features?.ai || !(await isAiAvailable(config))) {
     print.info('AI features unavailable — skipping deploy-error explanation.');
     return;
@@ -360,13 +362,22 @@ async function explainDeployFailure(config, deployErr, { projectRoot, org, agent
   );
   const prompt = await getPrompt('deploy-error', config._configDir);
   print.header('AI Deploy-Error Analysis');
-  await runAiPrompt(`${prompt}\n\nTARGET ORG: ${org}\n\nDEPLOYMENT OUTPUT:\n${output}`, {
+  const run = await askAi(`${prompt}\n\nTARGET ORG: ${org}\n\nDEPLOYMENT OUTPUT:\n${output}`, {
     config,
     allowedTools: ['Read', 'Grep', 'Glob'],
     cwd: projectRoot,
     aiEnabled: true,
     interactive: !agent,
   });
+  if (run.error) throw run.error;
+  showAiAdvice(run, warnings);
+}
+
+function showAiAdvice(run, warnings) {
+  printAiAnswer(run);
+  if (!run.problem) return;
+  print.warning(run.problem);
+  warnings.push(run.problem);
 }
 
 /** What the options of the standard deploy (not --smart) set for its script. */

@@ -1,6 +1,7 @@
 import inquirer from 'inquirer';
 import { execa } from 'execa';
-import { isAiAvailable, aiUnavailableMessage, runAiPrompt } from './ai.js';
+import { isAiAvailable, aiUnavailableMessage } from './ai.js';
+import { askAi, printAiAnswer } from './ai-answer.js';
 import { print } from './output.js';
 
 /**
@@ -78,7 +79,7 @@ export function createReleasePrompts(config) {
       else print.warning('No previous release tag found (first release)');
       const { kind } = await inquirer.prompt([
         {
-          type: 'list',
+          type: 'select',
           name: 'kind',
           message: 'Compare against:',
           choices: options.map((value) => ({ name: labels[value], value })),
@@ -100,7 +101,7 @@ export function createReleasePrompts(config) {
       for (;;) {
         const { choice } = await inquirer.prompt([
           {
-            type: 'list',
+            type: 'select',
             name: 'choice',
             message: `Move [Unreleased] -> [${version}]?`,
             choices: [
@@ -130,8 +131,10 @@ export function createReleasePrompts(config) {
         print.warning(aiUnavailableMessage(config));
         return;
       }
-      print.step('Running AI to update changelog...');
-      await runAiPrompt(prompt, { config, aiEnabled: true, interactive: true });
+      print.step('Asking the AI for the changelog update...');
+      const run = await askAi(prompt, { config, aiEnabled: true, interactive: true });
+      printAiAnswer(run);
+      if (run.problem) print.warning(run.problem);
     },
   };
 }
