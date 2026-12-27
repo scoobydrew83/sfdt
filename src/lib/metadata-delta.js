@@ -1,6 +1,6 @@
 import path from 'path';
 import fs from 'node:fs/promises';
-import { diffNameStatus, listFilesAtRef, isIgnoredByGit, listLinksAtRef, listSubmodulesAtRef, showFileAtRef, isSafeGitRef, resolveCommitId } from './git-utils.js';
+import { diffNameStatus, listFilesAtRef, isIgnoredByGit, listRepositoryLinks, showFileAtRef, isSafeGitRef, resolveCommitId } from './git-utils.js';
 import { parseDiffToMetadata, parseNameStatus, countMembers } from './metadata-mapper.js';
 import { createForceIgnore, holdsInFileMembers, readInFileMembers } from './metadata-registry.js';
 import { isNeverSource, isUnderFolders, listFilesOnDisk } from './source-dirs.js';
@@ -167,43 +167,37 @@ export async function metadataDeltaFromDiff(
  */
 async function findFilesGitDoesNotList(dirs, { headFiles, head, headName, reachable, cwd }) {
   const everywhere = ['.', ...reachable];
-  const [onDisk, atHead, links, checkedOut, submodules] = await Promise.all([
+  const [onDisk, atHead, checkedOut, links] = await Promise.all([
     listFilesOnDisk(dirs, cwd),
     listFilesAtRef(head, everywhere, cwd),
-    listLinksAtRef(head, everywhere, cwd),
     listFilesAtRef('HEAD', everywhere, cwd),
-    listSubmodulesAtRef(head, cwd),
+    listRepositoryLinks(head, cwd),
   ]);
   const tracked = new Set([...headFiles, ...(checkedOut ?? [])]);
   const diskFiles = [...onDisk.files];
   const files = diskFiles.filter((file) => !tracked.has(file));
 
   const unlisted = [...onDisk.problems];
-  if (links === null || atHead === null || submodules === null) unlisted.push(`git cannot list the links and submodules at ${headName}`);
+  if (links === null || atHead === null) unlisted.push(`git cannot list the links and submodules at ${headName}`);
+  const realCwd = await fs.realpath(cwd).catch(() => cwd);
+  const nameOf = (at) => path.relative(realCwd, at).split(path.sep).join('/');
+  const packageDirs = dirs.map((dir) => path.resolve(realCwd, dir));
   const mayHoldSource = (link) =>
-    dirs.some((dir) => {
-      const folder = dir.replace(/\/+$/, '');
-      if (isUnderFolders([link], `${folder}/`)) return true;
-      if (!isUnderFolders([dir], link)) return false;
-      const below = folder === '.' ? link : link.slice(folder.length + 1);
-      return !below.split('/').some(isNeverSource);
-    });
+    packageDirs.some((dir) => isIn(link, dir) || (isIn(dir, link) && !path.relative(dir, link).split(path.sep).some(isNeverSource)));
   const unanswered = new Set();
   for (const link of onDisk.dangling) {
-    const folder = await fs.realpath(path.join(cwd, path.dirname(link)));
-    if (!(await isIgnoredByGit(folder, path.basename(link)))) unanswered.add(link);
+    const folder = await fs.realpath(path.join(cwd, path.dirname(link))).catch(() => null);
+    if (!folder || !(await isIgnoredByGit(folder, path.basename(link)))) unanswered.add(link);
   }
-  for (const { path: link, commit } of links ?? []) {
-    if (commit || !mayHoldSource(link)) continue;
-    if (!(await leadsSomewhere(path.join(cwd, link)))) unanswered.add(link);
+  const symlinks = new Set((links ?? []).filter(({ submodule }) => !submodule).map((link) => link.path));
+  for (const link of symlinks) {
+    const isRead = async () => !isNeverSource(path.basename(link)) && onDisk.visited.has(await fs.realpath(path.dirname(link)).catch(() => null));
+    if ((mayHoldSource(link) || (await isRead())) && !(await leadsSomewhere(link, symlinks))) unanswered.add(nameOf(link));
   }
-  for (const link of unanswered) unlisted.push(`the link "${link}" leads nowhere`);
-  const realCwd = await fs.realpath(cwd).catch(() => cwd);
-  const packageDirs = dirs.map((dir) => path.resolve(realCwd, dir));
-  for (const { path: submodule, current } of submodules ?? []) {
-    if (current || !(await isReached(submodule, packageDirs, onDisk.visited))) continue;
-    const name = path.relative(realCwd, submodule).split(path.sep).join('/');
-    unlisted.push(`the submodule "${name}" is not checked out at the commit ${headName} has, or git cannot read it`);
+  for (const link of unanswered) unlisted.push(`the link "${link}" cannot be followed`);
+  for (const { path: submodule, submodule: isSubmodule, current } of links ?? []) {
+    if (!isSubmodule || current || !(await isReached(submodule, packageDirs, onDisk.visited))) continue;
+    unlisted.push(`the submodule "${nameOf(submodule)}" is not checked out at the commit ${headName} has, or git cannot read it`);
   }
   for (const dir of new Set(dirs)) {
     if ([...headFiles, ...diskFiles].some((file) => isUnderFolders([dir], file))) continue;
@@ -215,17 +209,24 @@ async function findFilesGitDoesNotList(dirs, { headFiles, head, headName, reacha
   return { files, tracked: diskFiles.filter((file) => inCheckout.has(file)), unlisted };
 }
 
+const isIn = (folder, at) => at === folder || at.startsWith(folder.endsWith(path.sep) ? folder : folder + path.sep);
+
 /**
  * Whether what a committed symlink leads to was read. Without symlink support
  * (`core.symlinks=false`, usual on Windows) git writes a text file that holds the
- * target: that answers for a link to a file, not for a link to a folder.
+ * target: that answers for a link to a file, not for a link to a folder. A file
+ * that cannot hold a target is one that replaced the link.
  */
-async function leadsSomewhere(link) {
-  const found = await fs.stat(link).catch(() => null);
-  if (!found?.isFile() || (await fs.lstat(link)).isSymbolicLink()) return found !== null;
-  const target = path.resolve(path.dirname(link), (await fs.readFile(link, 'utf8')).trim());
+async function leadsSomewhere(link, symlinks, followed = []) {
+  const found = await fs.lstat(link).catch(() => null);
+  if (!found?.isFile()) return (await fs.stat(link).catch(() => null)) !== null;
+  if (!symlinks.has(link) || found.size === 0 || found.size > 4096) return true;
+  const text = await fs.readFile(link, 'utf8').catch(() => null);
+  if (text === null || followed.includes(link)) return false;
+  if (/[\0\r\n]/.test(text)) return true;
+  const target = path.resolve(path.dirname(link), text);
   const behind = await fs.stat(target).catch(() => null);
-  return behind !== null && !behind.isDirectory();
+  return behind !== null && !behind.isDirectory() && leadsSomewhere(target, symlinks, [...followed, link]);
 }
 
 /**
@@ -233,7 +234,6 @@ async function leadsSomewhere(link) {
  * is missing on disk is reached when the folder it belongs in was read.
  */
 async function isReached(submodule, packageDirs, visited) {
-  const isIn = (folder, at) => at === folder || at.startsWith(folder + path.sep);
   if (packageDirs.some((dir) => isIn(submodule, dir))) return true;
   const missing = [];
   let at = submodule;

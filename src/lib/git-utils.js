@@ -173,9 +173,12 @@ export async function listLinksAtRef(ref, paths, cwd, env = {}) {
     }));
 }
 
+// GUARD(test: test/lib/metadata-delta.test.js::runs no command from a folder that is laid out as a git repository): a committed folder can carry a git config that runs a command
+const NO_PLANTED_REPOSITORY = ['-c', 'safe.bareRepository=explicit', '-c', 'core.fsmonitor=false'];
+
 /** Whether git ignores the file of this name in the folder. */
 export async function isIgnoredByGit(folder, name) {
-  const result = await execa('git', ['check-ignore', '-q', '--', `./${name}`], { cwd: folder, env: NO_OUTER_REPOSITORY, reject: false });
+  const result = await execa('git', [...NO_PLANTED_REPOSITORY, 'check-ignore', '-q', '--', `./${name}`], { cwd: folder, env: NO_OUTER_REPOSITORY, reject: false });
   return result.exitCode === 0;
 }
 
@@ -191,36 +194,36 @@ const NO_OUTER_REPOSITORY = {
 };
 
 /**
- * The submodules of the whole repository at a ref, also those beside or above
- * `cwd`, and those inside a submodule. `current` says that the folder is checked
- * out at the commit the ref has, so its files are the ones that belong to it.
- * @returns {Promise<Array<{ path: string, current: boolean }>|null>} absolute
- *   paths; null when git cannot list them
+ * The symlinks and submodules of the whole repository at a ref, also those
+ * beside or above `cwd`, and those inside a submodule. `current` says that a
+ * submodule is checked out at the commit the ref has, so its files are the ones
+ * that belong to it.
+ * @returns {Promise<Array<{ path: string, submodule: boolean, current: boolean }>|null>}
+ *   absolute paths; null when git cannot list them
  */
-export async function listSubmodulesAtRef(ref, cwd) {
+export async function listRepositoryLinks(ref, cwd) {
   const top = await execa('git', ['rev-parse', '--show-toplevel'], { cwd, reject: false });
   if (top.exitCode !== 0) return null;
   const root = (top.stdout || '').trim();
   const links = await listLinksAtRef(ref, ['.'], root);
-  return links && describeSubmodules(root, links);
+  return links && describeLinks(root, links);
 }
 
-async function describeSubmodules(root, links) {
-  const submodules = [];
+async function describeLinks(root, links) {
+  const described = [];
   for (const { path: link, commit } of links) {
-    if (!commit) continue;
     const at = path.join(root, link);
-    const inside = (await isCheckedOutAt(at, commit)) ? await listLinksAtRef('HEAD', ['.'], at, NO_OUTER_REPOSITORY) : null;
-    submodules.push({ path: at, current: inside !== null });
-    if (inside) submodules.push(...(await describeSubmodules(at, inside)));
+    const inside = commit && (await isCheckedOutAt(at, commit)) ? await listLinksAtRef('HEAD', ['.'], at, NO_OUTER_REPOSITORY) : null;
+    described.push({ path: at, submodule: commit !== null, current: inside !== null });
+    if (inside) for (const nested of await describeLinks(at, inside)) described.push(nested);
   }
-  return submodules;
+  return described;
 }
 
 async function isCheckedOutAt(folder, commit) {
   if (!(await fs.stat(folder).catch(() => null))?.isDirectory()) return false;
   // GUARD(test: test/lib/metadata-delta.test.js::holds back every deletion, and does not hang, when a submodule has an empty .git folder): there git answers for the repository around the folder, with a prefix
-  const result = await execa('git', ['rev-parse', '--show-prefix', 'HEAD'], { cwd: folder, env: NO_OUTER_REPOSITORY, reject: false });
+  const result = await execa('git', [...NO_PLANTED_REPOSITORY, 'rev-parse', '--show-prefix', 'HEAD'], { cwd: folder, env: NO_OUTER_REPOSITORY, reject: false });
   const [prefix, head] = (result.stdout || '').split('\n');
   return result.exitCode === 0 && prefix === '' && head === commit;
 }

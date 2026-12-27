@@ -6,8 +6,7 @@ vi.mock('../../src/lib/git-utils.js', () => ({
   diffNameStatus: vi.fn(),
   listFilesAtRef: vi.fn(),
   isIgnoredByGit: vi.fn(async () => false),
-  listLinksAtRef: vi.fn(async () => []),
-  listSubmodulesAtRef: vi.fn(async () => []),
+  listRepositoryLinks: vi.fn(async () => []),
   showFileAtRef: vi.fn(async () => null),
 }));
 
@@ -23,7 +22,7 @@ vi.mock('fs-extra', () => ({
 }));
 
 import fs from 'fs-extra';
-import { diffNameStatus, isSafeGitRef, listFilesAtRef, listLinksAtRef, showFileAtRef } from '../../src/lib/git-utils.js';
+import { diffNameStatus, isSafeGitRef, listFilesAtRef, listRepositoryLinks, showFileAtRef } from '../../src/lib/git-utils.js';
 import { sfArgvProblem, sfFixture } from '../helpers/sf-flags.js';
 import {
   computeDelta,
@@ -73,7 +72,7 @@ describe('computeDelta', () => {
 
   it('deletes nothing when git cannot list the links and submodules', async () => {
     diffNameStatus.mockResolvedValueOnce({ exitCode: 0, stdout: 'D\tforce-app/main/default/classes/Bar.cls', stderr: '' });
-    listLinksAtRef.mockResolvedValueOnce(null);
+    listRepositoryLinks.mockResolvedValueOnce(null);
     const { destructive, notDeleted } = await computeDelta({ base: 'main', projectRoot: '/p', config });
     expect(destructive).toEqual({});
     expect(notDeleted[0].reason).toContain('git cannot list the links and submodules');

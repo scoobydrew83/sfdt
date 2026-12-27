@@ -381,6 +381,22 @@ describe('a member is deleted only when no component of that name is left at the
       expect((await delta(base)).destructive).toEqual({ ApexClass: ['Gone'] });
     });
 
+    it('runs no command from a folder that is laid out as a git repository', async () => {
+      await start('.');
+      const marker = path.join(repo.root, 'ran');
+      await repo.write('planted/HEAD', 'ref: refs/heads/main\n');
+      await repo.write('planted/objects/keep.txt', 'x');
+      await repo.write('planted/refs/keep.txt', 'x');
+      await repo.write('planted/config', `[core]\n\trepositoryformatversion = 0\n\tbare = false\n\tworktree = .\n\tfsmonitor = "touch '${marker}'; false"\n`);
+      await fs.symlink('missing', path.join(repo.root, 'planted/link'));
+      const base = repo.commit('base');
+      await drop('Gone');
+      repo.commit('drop');
+      const result = await delta(base);
+      expect(await fs.pathExists(marker)).toBe(false);
+      expect(result.destructive).toEqual({});
+    });
+
     it('still deletes when a symlink that git ignores leads nowhere', async () => {
       await start('.');
       await repo.write('.gitignore', 'out/\n');
@@ -410,6 +426,58 @@ describe('a member is deleted only when no component of that name is left at the
       expect((await delta(base)).destructive).toEqual(destructive);
     });
 
+    const writeLinksAsText = async (at, links) => {
+      const git = (...args) => repo.git('-C', path.join(repo.root, at), ...args);
+      git('config', 'core.symlinks', 'false');
+      for (const link of links) {
+        await fs.remove(path.join(repo.root, at, link));
+        git('checkout', '--', link);
+      }
+    };
+
+    it('holds back every deletion when a link written as text leads to another one', async () => {
+      await start('pkg');
+      await repo.write('real/readme.txt', 'x');
+      await repo.write('links/readme.txt', 'x');
+      await repo.write('pkg/classes/.gitkeep', '');
+      await fs.symlink('../real', path.join(repo.root, 'links/common'));
+      await fs.symlink('../links/common', path.join(repo.root, 'pkg/shared'));
+      const base = repo.commit('base');
+      await drop('Gone');
+      repo.commit('drop');
+      await writeLinksAsText('.', ['links/common', 'pkg/shared']);
+      const result = await delta(base);
+      expect(result.destructive).toEqual({});
+      expect(result.notDeleted[0].reason).toContain('the link "pkg/shared" cannot be followed');
+    });
+
+    it('holds back every deletion when a submodule has a link to a folder written as text', async () => {
+      await linkPackageTo(null);
+      await repo.write('pkg/sub/lib/readme.txt', 'x');
+      await fs.ensureDir(path.join(repo.root, 'pkg/sub/main'));
+      await fs.symlink('../../../lib', path.join(repo.root, 'pkg/sub/main/shared'));
+      await repo.write('lib/readme.txt', 'x');
+      const commit = await makeRepository('pkg/sub', ['classes/Other.cls']);
+      const base = await dropGoneAfterSubmodule('pkg/sub', commit);
+      await writeLinksAsText('pkg/sub', ['main/shared']);
+      const result = await delta(base);
+      expect(result.destructive).toEqual({});
+      expect(result.notDeleted[0].reason).toContain('the link "pkg/sub/main/shared" cannot be followed');
+    });
+
+    it.each([['text', 'one\ntwo\n'], ['nothing', '']])('still deletes when a real file with %s replaced a link', async (_, content) => {
+      await start('pkg');
+      await repo.write('common/readme.txt', 'x');
+      await repo.write('pkg/classes/.gitkeep', '');
+      await fs.symlink('../common/readme.txt', path.join(repo.root, 'pkg/notes.txt'));
+      const base = repo.commit('base');
+      await drop('Gone');
+      repo.commit('drop');
+      await fs.remove(path.join(repo.root, 'pkg/notes.txt'));
+      await repo.write('pkg/notes.txt', content);
+      expect((await delta(base)).destructive).toEqual({ ApexClass: ['Gone'] });
+    });
+
     it('holds back every deletion when a committed symlink leads nowhere', async () => {
       await start('pkg');
       await repo.write('pkg/classes/.gitkeep', '');
@@ -419,7 +487,7 @@ describe('a member is deleted only when no component of that name is left at the
       repo.commit('drop');
       const result = await delta(base);
       expect(result.destructive).toEqual({});
-      expect(result.notDeleted[0].reason).toContain('the link "pkg/main" leads nowhere');
+      expect(result.notDeleted[0].reason).toContain('the link "pkg/main" cannot be followed');
     });
 
     it('holds back every deletion, and does not hang, when folders link to each other', async () => {
