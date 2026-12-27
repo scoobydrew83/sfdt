@@ -27,6 +27,7 @@ import { postHostComment } from '../lib/pr-comment.js';
 import { renderDeploySummary, saveSummarySnapshot } from '../lib/pr-summary.js';
 import { dispatch, notificationsConfigured } from '../lib/notifier.js';
 import { isProductionOrg } from '../lib/org-facts.js';
+import { resolveOverwriteGuardMode, runOverwriteGuard, recordDeploySync } from '../lib/overwrite-guard.js';
 import {
   fetchDeployResult,
   deployJobRecord,
@@ -93,6 +94,7 @@ async function runSmartDeploy(config, options, { warnings = [] } = {}) {
   if (!org) {
     throw new Error('No org specified — pass --org <alias> or set defaultOrg in .sfdt/config.json');
   }
+  resolveOverwriteGuardMode(config, options);
 
   if (!options.skipPreflight) {
     try {
@@ -152,6 +154,12 @@ async function runSmartDeploy(config, options, { warnings = [] } = {}) {
       });
     }
 
+    const guard = await runOverwriteGuard({ config, org, prep, options });
+    if (guard.blocked) {
+      process.exitCode = 1;
+      return outcome({ ok: false, failure: 'Overwrite guard (block): deploy stopped, nothing was deployed.' });
+    }
+
     const buildCmd = (checkOnly) => buildSmartDeployArgs(prep, org, { checkOnly });
 
     // GUARD(test: test/commands/deploy-advisories.test.js::G03: smart deploy does not read the report when nothing uses advisories): most recent job may belong to another org
@@ -173,6 +181,7 @@ async function runSmartDeploy(config, options, { warnings = [] } = {}) {
     if (deployOk) {
       print.success(options.dryRun ? 'Validation succeeded — no changes applied.' : 'Smart deploy completed successfully.');
       printLines(sfLines(true));
+      if (!options.dryRun && guard.mode !== 'off') await recordDeploySync({ config, org, prep });
     } else {
       print.error('Smart deploy failed.');
       const lines = [...sfMessageLines(sf), ...sfLines(false)];
@@ -399,6 +408,7 @@ export function registerDeployCommand(program) {
     .option('--delta-base <ref>', 'Base git ref for the smart delta (default: config or "main")')
     .option('--delta-head <ref>', 'Head git ref for the smart delta', 'HEAD')
     .option('--overwrite-manifest <path>', 'Path to package-no-overwrite.xml (overrides config)')
+    .option('--overwrite-guard <mode>', 'Smart mode: off, warn or block when the org copy of a delta member changed since the last recorded sync (overrides config; default warn)')
     .option('--prod', 'Treat the target org as production (never downgrade tests)')
     .option('--ai-deps', 'Run AI dependency cleanup on the computed delta before deploying')
     .option('--ai-fix', 'On failure, run AI deploy-error analysis, or the bounded write-capable auto-fix loop when SFDT_ALLOW_AI_WRITE=1 (CLI providers only)')

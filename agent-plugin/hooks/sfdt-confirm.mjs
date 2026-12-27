@@ -57,7 +57,7 @@ const DRY_RUN_OK = new Set(['deploy', 'rollback']);
 // GUARD(test: test/agent-plugin.test.js::G04: the hook's lists of deploy, rollback and release options match the command): a new option missing here would be misread as a word
 export const SFDT_OPTIONS = {
   deploy: {
-    value: ['--org', '--source-dir', '--delta-base', '--delta-head', '--overwrite-manifest', '--max-turns'],
+    value: ['--org', '--source-dir', '--delta-base', '--delta-head', '--overwrite-manifest', '--overwrite-guard', '--max-turns'],
     flag: [
       '--skip-preflight', '--dry-run', '--smart', '--prod', '--ai-deps', '--ai-fix',
       '--pr-comment', '--agent', '--tag', '--create-pr', '--notify', '--json',

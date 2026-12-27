@@ -150,6 +150,13 @@
           "description": "Path to package-no-overwrite.xml (overrides config)"
         },
         {
+          "flags": "--overwrite-guard <mode>",
+          "name": "overwriteGuard",
+          "required": false,
+          "default": null,
+          "description": "Smart mode: off, warn or block when the org copy of a delta member changed since the last recorded sync (overrides config; default warn)"
+        },
+        {
           "flags": "--prod",
           "name": "prod",
           "required": false,

@@ -10,6 +10,7 @@ value that could identify an org or a person is a placeholder.
 | `commands.json` | `sf commands --json`, reduced to the command ids | `test/lib/doctor-runner.test.js` |
 | `agent-test-run-no-org.json` | `sf agent test run --json` with an alias that is not signed in (no org was contacted); the stack trace is removed | `test/commands/agent-test.test.js` |
 | `plugins.json` | `sf plugins --json`, reduced to plugin name, version and type | `test/lib/doctor-runner.test.js` |
+| `org-list-metadata/*.json` | `sf org list metadata --json` (plugin-org 7.0.20) run against a local stand-in for the Metadata API `listMetadata` call, no org. The envelope, the array made of a single result and the empty-result warning are the CLI's own; the rows follow the FileProperties schema of the installed jsforce 3.13.4 | `test/lib/overwrite-guard.test.js`, `test/commands/deploy.test.js` |
 
 ## Built from the CLI's sources, not captured from a run
 

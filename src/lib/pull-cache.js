@@ -22,14 +22,25 @@ function toMs(dateStr) {
   return isNaN(ms) ? 0 : ms;
 }
 
-export function initCache(cacheDir, orgAlias) {
-  fs.ensureDirSync(cacheDir);
+export function cachePath(cacheDir, orgAlias) {
   // GUARD(test: test/lib/pull-cache.test.js::an org alias cannot lead the cache file out of the cache folder): an alias could lead out of the cache folder
   const safeAlias = orgAlias.replace(/[^a-zA-Z0-9_\-\.]/g, '_');
-  const dbPath = path.join(cacheDir, `${safeAlias}.db`);
+  return path.join(cacheDir, `${safeAlias}.db`);
+}
+
+export function initCache(cacheDir, orgAlias) {
+  fs.ensureDirSync(cacheDir);
+  const dbPath = cachePath(cacheDir, orgAlias);
   const db = new DatabaseSync(dbPath);
   db.exec(SCHEMA);
+  migrate(db);
   return db;
+}
+
+function migrate(db) {
+  const cols = new Set(db.prepare('PRAGMA table_info(components)').all().map((c) => c.name));
+  if (!cols.has('last_modified_by_id')) db.exec('ALTER TABLE components ADD COLUMN last_modified_by_id TEXT');
+  if (!cols.has('last_modified_by_name')) db.exec('ALTER TABLE components ADD COLUMN last_modified_by_name TEXT');
 }
 
 export function getLastSync(db) {
@@ -98,4 +109,72 @@ export function updateCache(db, retrieved, { fullInventory = null } = {}) {
 export function getCacheStatus(db, orgAlias) {
   const { count } = db.prepare('SELECT COUNT(*) as count FROM components').get();
   return { orgAlias, componentCount: count, lastSync: getLastSync(db) };
+}
+
+/**
+ * Recorded sync state for every member of one type, keyed by lower-cased
+ * member name (Salesforce names are case-insensitive, so a case difference
+ * between source and org must not hide a member).
+ *
+ * @returns {Map<string, {name: string, lastModified: string, lastModifiedById: string|null, lastModifiedByName: string|null}>}
+ */
+export function getRecordedMembers(db, type) {
+  const rows = db
+    .prepare('SELECT name, last_modified, last_modified_by_id, last_modified_by_name FROM components WHERE type = ?')
+    .all(type);
+  const out = new Map();
+  for (const r of rows) {
+    out.set(String(r.name).toLowerCase(), {
+      name: r.name,
+      lastModified: r.last_modified,
+      lastModifiedById: r.last_modified_by_id ?? null,
+      lastModifiedByName: r.last_modified_by_name ?? null,
+    });
+  }
+  return out;
+}
+
+/**
+ * Upsert the sync state of individual members. Unlike `updateCache`, this
+ * never prunes other members of the same type: a deploy only knows about the
+ * members it deployed.
+ *
+ * @param {Array<{type: string, name: string, lastModified: string, lastModifiedById?: string, lastModifiedByName?: string}>} rows
+ */
+export function recordMembers(db, rows, { metaKey = null } = {}) {
+  const drop = db.prepare('DELETE FROM components WHERE type = ? AND lower(name) = lower(?)');
+  const insert = db.prepare(
+    'INSERT INTO components (type, name, last_modified, last_modified_by_id, last_modified_by_name) VALUES (?, ?, ?, ?, ?)',
+  );
+  const setMeta = db.prepare('INSERT OR REPLACE INTO sync_meta (key, value) VALUES (?, ?)');
+  db.exec('BEGIN');
+  try {
+    for (const r of rows) {
+      drop.run(r.type, r.name);
+      insert.run(r.type, r.name, r.lastModified, r.lastModifiedById ?? null, r.lastModifiedByName ?? null);
+    }
+    if (metaKey) setMeta.run(metaKey, new Date().toISOString());
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+}
+
+/**
+ * Drop the sync state of individual members, so the next check treats them as
+ * having no record.
+ *
+ * @param {Array<{type: string, name: string}>} members
+ */
+export function forgetMembers(db, members) {
+  const drop = db.prepare('DELETE FROM components WHERE type = ? AND lower(name) = lower(?)');
+  db.exec('BEGIN');
+  try {
+    for (const m of members) drop.run(m.type, m.name);
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
 }

@@ -288,7 +288,91 @@ sfdt deploy --smart --ai-fix                     # analyse failures with the edi
 | `--pr-comment` | Decorate the current PR with the computed delta and the deploy outcome, on GitHub, GitLab, Azure DevOps or Bitbucket (see [`sfdt pr comment`](#sfdt-pr-comment) for the token each host needs). It is one comment, updated on every run (the sticky `deploy` comment), not a new comment per run. A failed comment never fails the deploy |
 | `--ai-fix` | On failure, analyse the deploy errors via the editable `deploy-error` prompt |
 | `--agent` | Run a non-interactive AI session for the deploy |
+| `--overwrite-guard <mode>` | `off`, `warn` or `block`: what to do when the org copy of a delta member changed since the last recorded sync (overrides `deployment.smart.overwriteGuard`; default `warn`) |
 | `--json` | Print the outcome as one sf-style JSON envelope on stdout (progress lines go to stderr): `validation`, `ok`, `org`, `production`, `base`, `head`, `noChanges`, `addCount`, `delCount`, `overwriteProtected`, `unmapped`, `notDeleted` (the removed components that are not deleted, each with its reason; see [sfdt manifest](#sfdt-manifest)), `testLevel`, `tests`, `testReason`, `sfCommand`, `jobId`, `sfStatus`, `failure`, for a run that reads its [deploy advisories](#deploy-advisories) also `salesforceOk`, `advisoryGate` (`null` unless the gate failed) and `advisories` (`code` and `message` of each, `null` when they could not be read), `details` (`null` when `sf` did not run or printed no JSON object on stdout; else what `sf`'s JSON reported, each text exactly as `sf` sent it but for the two derived ones named here, and `null` for a text `sf` did not send, sent empty or sent as white space only (in four places the entry is left out instead, see the third point under [control characters](#control-characters-in-what-sf-reports)): `errorMessage`, `files` (every file that did not fail, none left out: `state` (`null` when `sf` sent none), `type`, `name`, and `path`), `componentFailures` (`type`, `name`, `problem`, `problemType`, `line`, `column`; when `sf` sent no failure in `details.componentFailures` the failures are read from its failed `files`, and then `problem` is derived from `sf`'s `error` as that third point says, and `error` holds that text as sent), `testFailures` (`name` is derived, the class and the method joined by a dot, the one of the two `sf` sent when it sent only one, `null` when it sent neither; `className`, `methodName`, `message` and `stackTrace` are as sent), `coverageWarnings`, `tests`, `operations`, `notifications`, `extensions`, `warnings`, `actions`, `deployUrl`), `report` (the lines sfdt prints for them, on stderr in a `--json` run, each as its `text` with its `level`; these and `failure` are cleaned text, see [control characters](#control-characters-in-what-sf-reports)) and `quickDeploy` (`eligible`, `reason`, `args`, `command`). A run in which the `sf` call failed is an error envelope with the same object in `data`. A run that fails before `sf` runs carries less: a failed preflight script gives `data` with only `ok`, `org` and `failure`, and an error thrown on the way (no org, a failed git command) gives an error envelope without `data`. A validation exits with the same code as without `--json` (unless `--json` itself is refused, for the missing `--agent` named at the end of this entry). A real deploy can differ: unless `sf` exited with 2 or had started a deploy job (a job that Salesforce rejects is 1), sfdt exits with 3 when the error text of the failed `sf` call matches one of its connection or sign-in patterns, and that text holds `sf`'s output only where sfdt captured it (with `--json` or `--ai-fix`), so the same failure can exit with 1 without them. The envelope's own `warnings` carries the warning that `--tag` and `--create-pr` are ignored with `--smart` (when either was passed), the lines about advisories that could not be read without a gate or a job that has not finished, and the line `The AI step of --ai-fix failed (...)` when the AI step threw an error (an AI CLI that exits non-zero, is killed, cannot be started or is not installed adds nothing to `warnings`; see the last point under [control characters](#control-characters-in-what-sf-reports)). Only with `--smart`; with `--ai-fix` or `--ai-deps` it needs `--agent`, so the AI runs without a terminal and stdout keeps only the envelope |
+
+**Overwrite guard.** Salesforce's own conflict detection only works on orgs that allow source
+tracking, and production orgs never do, so a delta deploy can silently replace a change an admin
+made in the org. Before deploying, the smart path lists each changed and deleted member in the
+target org (`sf org list metadata`, read-only) and compares its last-modified date and user with
+the last recorded sync for that org:
+
+- **changed**: the org copy was modified after the last recorded sync (or by a different user), or
+  the member has a recorded sync but the org no longer lists it (deleted or renamed in the org);
+- **unverified**: it cannot tell — no recorded sync, no date from the org, a type the org cannot
+  list, a folder, a listing that came back empty or did not answer in time (each
+  `sf org list metadata` call is stopped after 120 seconds, and after one call times out the
+  remaining types are not listed), a record that cannot be read, a member missing from a
+  listing that is not known to be complete, or project source that cannot be read or does not
+  hold the member (see below);
+- **not in the org**: the member is missing from a complete listing of its type and has no
+  recorded sync, so it deploys as new. When that member is a custom object, its fields, record types
+  and other children without a recorded sync are not in the org either.
+
+Only some listings count as complete. A missing member is "not in the org" only for these types:
+`ApexClass`, `ApexComponent`, `ApexPage`, `ApexTrigger`, `AuraDefinitionBundle`, `CustomMetadata`,
+`ExternalServiceRegistration`, `Flow`, `GlobalValueSet`, `LightningComponentBundle`, `PermissionSet`,
+`StaticResource`, reports, dashboards, documents and email templates within their folder, custom
+objects (`__c`, `__mdt`, `__e`, `__b`, `__x`) and custom fields (`Object.Field__c`). For every other
+type — standard fields and standard objects, child types such as `RecordType` or `ValidationRule`,
+and types with built-in members such as `Layout` or `Profile` — a member the org does not list is
+unverified. So is a member the org lists only under a namespace of its own (`ns__Util` for `Util`).
+
+The check also covers what the deploy takes along without naming it. With an object in the delta,
+`sf` deploys the fields, record types, validation rules and other children the project holds for
+that object, and with `CustomLabels` every label in the file. Which ones those are is not guessed
+from folder names: the check asks Salesforce's own library (`@salesforce/source-deploy-retrieve`,
+the one behind `sf project deploy start`) to read the package directories of the working tree for
+the members of the delta, with the project's `.forceignore`. A child in a subfolder, directly in the
+object's folder, behind a symlink or in another package directory is found the way a deploy finds
+it, and each one is compared too (a labels file is compared label by label) and recorded after the
+deploy. A file `.forceignore` leaves out of a deploy is not compared and not recorded. The library is
+the version sfdt ships with, which can differ from the one in your Salesforce CLI. A part that `sf`
+sends only inside its parent, such as the files of a permission set split up with the
+`decomposePermissionSet` source behavior option, is not a member of its own: the parent is compared.
+
+A member of the delta that the library does not find in the project (the file is not in the working
+tree, or `.forceignore` leaves it out) is unverified and is not recorded, since the deploy would not
+carry it. When the library cannot read the source at all, for example a package directory that does
+not exist or a metadata file without its source file anywhere in the project, every member of the
+delta is unverified; `sf` reads the source the same way, so expect the deploy itself to fail there.
+An object or a labels file whose children cannot be read in full is unverified too, also when
+another package directory holds a readable copy of it.
+
+In `block` mode, expect an object with standard fields or with children that have no recorded sync
+to stop. Always unverified, even when their own date matches: the deletion of an object, and types
+such as `Workflow` and `Bot`, whose members the check does not compare.
+
+`warn` (the default) prints the changed and unverified members and deploys. `block` stops before
+the deploy when any member is changed or unverified, and deploys nothing; re-run with
+`--overwrite-guard warn` once you have reviewed or retrieved the org changes. A validate-only run
+(`--dry-run`, or `SFDT_DRY_RUN=true`) reports but is never stopped, because it writes nothing, and it
+records no sync. `off` skips the check. With `--json`, a stopped deploy is an error envelope with
+exit code 1 and `data.failure`; the members are listed on stderr. `sfdt retrofit` deploys through the
+same path, so the guard runs there too (see [sfdt retrofit](#sfdt-retrofit)).
+
+The record of the last sync is the per-org cache in `.sfdt/cache/<org>.db`. Two commands write it:
+
+- A successful smart deploy that ran with the guard in `warn` or `block` records the date and user
+  the org reports for each member it deployed, children included, and forgets the members it
+  deleted. A deploy with the guard `off` reads nothing from the org and records nothing: the next
+  guarded deploy of the same members reports your own deploy as a change in the org (or, where
+  there was no record yet, as unverified).
+- `sfdt pull` records the date of each member it retrieved from the default org, for the types it
+  lists: those the org names as metadata types, or `pullConfig.metadataTypes` when that is set. An
+  object is among them; its fields, record types and other children, and single labels, are not
+  unless `pullConfig.metadataTypes` names their types. After a pull alone, a `block` deploy of an
+  existing field therefore still stops with "no recorded sync". A child that is already in the
+  org gets its record from the first guarded deploy that carries it, which has to run in `warn`.
+
+A deployed member whose date it cannot read back is kept without a date, so the next deploy reports
+it as unverified (or as changed if the org no longer lists it) until a pull or a deploy records it.
+A fresh checkout, such as a CI runner, has no record, so every member that exists in the org shows
+as unverified there. After a sandbox refresh, expect changed members until a pull (for the types it
+lists) or a guarded deploy in `warn` records them again.
+The guard never retrieves, deploys or deletes anything itself. It compares once, right before the
+deploy: a change made in the org while the deploy starts, or between the deploy and the moment its
+dates are read back, is not seen.
 
 A validation (`--dry-run`, or `SFDT_DRY_RUN=true`) runs `sf` with `--json` and reads the job id from its result (`result.id`, or else `data.deployId`, where a failed `sf project deploy validate` puts it), not from the lines `sf` prints. After a validation against production that passed with tests and returned a job id, sfdt prints the job id and the command that deploys that validated job without running its tests again:
 
@@ -3270,6 +3354,12 @@ Among other things, the run fails when no metadata type of the source org could 
 The component list and the retrieve both name the `--source` org (`--target-org <source>`); the Salesforce CLI's own default org is not used.
 
 The retrieve runs in batches, like `sfdt pull` (see **A batch that fails** there). When batches failed, the line `Retrieved X/N component(s) from <source> (N batch error(s))` is followed by `N batch(es) had errors:` and the reason of each, up to ten. With `--json`, the result has `retrieveErrors`, a list of all the reasons; the key is absent when no batch failed. The retrofit still carries on with what was retrieved.
+
+The deploy step runs the overwrite guard of `sfdt deploy --smart` against the target org, in the mode
+of `deployment.smart.overwriteGuard` (there is no flag for it here). A validate-only run is never
+stopped. With `--execute` and `block`, a changed or unverified member stops the deploy: the exit code
+is 1 and nothing is deployed, but the retrieved metadata is already committed locally. The last line of
+`--json` still says `"deployed": true` then, as it does after any failed deploy, so check the exit code.
 
 ---
 
