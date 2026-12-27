@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`npm install -g @google/gemini-cli@latest`); `sfdt doctor` says the same. From 0.40.0, Gemini CLI
   itself refuses a folder you have not trusted: start `gemini` in the project once to trust it. If you
   turned its Trusted Folders setting off, a project's hooks still run.
+- **`nodemailer` 10.6.11 or later**, for GHSA-ppgq-hq5v-jvjg: a malformed address could be read as an
+  address at another domain. sfdt takes its addresses from your own configuration, so the risk was low.
 
 ### Fixed
 
