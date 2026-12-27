@@ -132,6 +132,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`sfdt release` works again at a terminal** (#169). Since 0.30.0 it stopped with `Prompt type "list" is
+  not registered` at the first menu it showed: "Compare against" on a work branch, or the question about
+  moving `[Unreleased]` on the main branch, after the manifest was written. Runs with `--yes` or `--json`,
+  or without a terminal, were not affected.
 - **AI answers that were asked for but never shown** (#164). With the `http` provider, or with
   `--agent`, some commands printed a heading, no answer, and ended as if all was well. The answer, or
   the reason there is none, is now shown by `sfdt explain`, `sfdt ai prompt`, `sfdt deploy --smart`

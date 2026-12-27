@@ -79,7 +79,7 @@ export function createReleasePrompts(config) {
       else print.warning('No previous release tag found (first release)');
       const { kind } = await inquirer.prompt([
         {
-          type: 'list',
+          type: 'select',
           name: 'kind',
           message: 'Compare against:',
           choices: options.map((value) => ({ name: labels[value], value })),
@@ -101,7 +101,7 @@ export function createReleasePrompts(config) {
       for (;;) {
         const { choice } = await inquirer.prompt([
           {
-            type: 'list',
+            type: 'select',
             name: 'choice',
             message: `Move [Unreleased] -> [${version}]?`,
             choices: [
