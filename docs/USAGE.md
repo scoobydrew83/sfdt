@@ -159,7 +159,7 @@ sfdt starts Claude with `--setting-sources user`: your own Claude Code settings 
 
 ### Provider: Gemini
 
-Requires the Gemini CLI:
+Requires the Gemini CLI, version 0.40.0 or later:
 
 ```bash
 npm install -g @google/gemini-cli
@@ -175,7 +175,9 @@ Configure:
 
 Authentication and model selection are handled by the Gemini CLI.
 
-Gemini CLI loads a project's `.gemini/settings.json`, including its hooks and MCP servers, unless you turn on its [Trusted Folders](https://github.com/google-gemini/gemini-cli/blob/main/docs/cli/trusted-folders.md) setting. Turn it on before you run sfdt AI commands in a repository you did not write.
+sfdt needs Gemini CLI 0.40.0 or later and refuses an older one. Older versions run the hooks and MCP servers in a project's `.gemini/settings.json` without asking.
+
+From 0.40.0, Gemini CLI does not run in a folder you have not trusted. To trust a project, start `gemini` in it once and accept the prompt. If you turned [Trusted Folders](https://github.com/google-gemini/gemini-cli/blob/main/docs/cli/trusted-folders.md) off (`security.folderTrust.enabled: false`), a project's hooks still run: turn it back on before you run sfdt AI commands in a repository you did not write.
 
 ### Provider: OpenAI
 

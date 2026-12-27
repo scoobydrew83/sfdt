@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- **sfdt refuses Gemini CLI older than 0.40.0** (#147). Those versions run the hooks and MCP servers of
+  any project they start in, also in plan mode, so an sfdt AI command in a cloned repository could run
+  that repository's commands. With the `gemini` provider, sfdt now asks you to upgrade
+  (`npm install -g @google/gemini-cli@latest`); `sfdt doctor` says the same. From 0.40.0, Gemini CLI
+  itself refuses a folder you have not trusted: start `gemini` in the project once to trust it. If you
+  turned its Trusted Folders setting off, a project's hooks still run.
+
 ### Fixed
 
 - **A change in a package directory other than the default one is no longer left out** (#153). In a
