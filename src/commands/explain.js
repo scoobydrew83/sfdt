@@ -39,7 +39,9 @@ export function registerExplainCommand(program) {
 
         const trimmed = truncateLog(logContent);
 
-        const analysis = runHeuristicAnalysis(logContent.length <= MAX_STRUCTURED_BYTES ? logContent : trimmed.content);
+        const analysis = runHeuristicAnalysis(logContent.length <= MAX_STRUCTURED_BYTES ? logContent : trimmed.content, {
+          plainText: trimmed.content,
+        });
         const { found, findings, structured } = analysis;
 
         if (trimmed.truncated && !structured) {

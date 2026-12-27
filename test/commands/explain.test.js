@@ -193,6 +193,38 @@ describe('explain command', () => {
   });
 });
 
+describe('explain on a large log', () => {
+  it('U065: 20 old errors at the start of a large plain-text log do not hide the coverage failure at its end', async () => {
+    loadConfig.mockResolvedValue({ ...defaultConfig, features: { ai: false } });
+    fs.pathExists.mockResolvedValue(true);
+    const old = Array.from({ length: 20 }, (_, i) => `Invalid type: Old${i}\n`).join('');
+    const filler = 'deploying...\n'.repeat(45 * 1024);
+    fs.readFile.mockResolvedValue(
+      `${old}${filler}Average test coverage across all Apex Classes and Triggers is 61%\n`,
+    );
+
+    await createProgram().parseAsync(['node', 'sfdt', 'explain', 'logs/deploy.log']);
+
+    const steps = print.step.mock.calls.map((c) => c[0]);
+    expect(steps).toEqual(['• Overall coverage is 61% — below the 75% org requirement.']);
+    expect(print.warning).toHaveBeenCalledWith(expect.stringContaining('only the tail will be analyzed'));
+  });
+
+  it('U063: a structured result over the plain-text size cap is still read whole', async () => {
+    loadConfig.mockResolvedValue({ ...defaultConfig, features: { ai: false } });
+    fs.pathExists.mockResolvedValue(true);
+    const failure = { componentType: 'ApexClass', fullName: 'First', problem: 'Invalid type: Missing' };
+    fs.readFile.mockResolvedValue(
+      JSON.stringify({ status: 1, result: { status: 'Failed', details: { componentFailures: [failure], pad: 'x'.repeat(600 * 1024) } } }),
+    );
+
+    await createProgram().parseAsync(['node', 'sfdt', 'explain', 'logs/deploy.json']);
+
+    expect(print.step).toHaveBeenCalledWith(expect.stringContaining('ApexClass First: Invalid type: Missing'));
+    expect(print.warning).not.toHaveBeenCalled();
+  });
+});
+
 describe('explain guards', () => {
   it('keeps the tail of a log over the size cap', async () => {
     fs.pathExists.mockResolvedValue(true);

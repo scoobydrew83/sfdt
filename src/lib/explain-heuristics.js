@@ -143,9 +143,9 @@ export function formatStructuredForAi(result) {
   return JSON.stringify(result, null, 2);
 }
 
-export function runHeuristicAnalysis(logContent) {
+export function runHeuristicAnalysis(logContent, { plainText = logContent } = {}) {
   const structured = readDeployResult(logContent);
-  const findings = structured ? structuredFindings(structured) : catalogueHints(logContent);
+  const findings = structured ? structuredFindings(structured) : catalogueHints(plainText);
   const source = structured ? 'deploy-result' : 'text';
 
   const deduped = [...new Set(findings)];

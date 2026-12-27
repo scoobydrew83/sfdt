@@ -970,3 +970,72 @@ describe('the prompt is measured as it is sent (U062)', () => {
     expect(excluded).toEqual([{ path: paths[1], reason: 'static resource' }]);
   });
 });
+
+describe('API version of each reviewed Apex file (U059)', () => {
+  const meta = (v) => `<?xml version="1.0" encoding="UTF-8"?>\n<ApexClass>\n  <apiVersion>${v}</apiVersion>\n  <label>Café</label>\n</ApexClass>\n`;
+
+  it('U059: versions are read at the reviewed side, through changes, renames, deletions and meta-only changes, in a subdirectory project', async () => {
+    const { execa } = await import('execa');
+    const path = await import('path');
+    const { dir, git, cleanup } = await makeRepo();
+    try {
+      const root = path.join(dir, 'sub');
+      const cls = 'force-app/classes';
+      const write = (rel, text) => {
+        fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+        fs.writeFileSync(path.join(root, rel), text);
+      };
+      const body = (n) => `public class ${n} {\n${`  Integer ${n};\n`.repeat(20)}}\n`;
+      for (const n of ['Changed', 'MetaOnly', 'Before', 'Gone', 'NoMeta']) {
+        write(`${cls}/${n}.cls`, body(n));
+        if (n !== 'NoMeta') write(`${cls}/${n}.cls-meta.xml`, meta('60.0'));
+      }
+      await git('add', '-A');
+      await git('commit', '-q', '-m', 'project');
+      await git('branch', 'project-base');
+      write(`${cls}/Changed.cls`, `${body('Changed')}\n\n`);
+      write(`${cls}/NoMeta.cls`, `${body('NoMeta')}\n\n`);
+      write(`${cls}/MetaOnly.cls-meta.xml`, meta('66.0'));
+      write(`${cls}/My Café.cls`, body('Cafe'));
+      write(`${cls}/My Café.cls-meta.xml`, meta('65.0'));
+      write('force-app/triggers/T.trigger', 'trigger T on Account (before insert) {}\n');
+      write('force-app/triggers/T.trigger-meta.xml', meta('59.0'));
+      await git('mv', `sub/${cls}/Before.cls`, `sub/${cls}/After.cls`);
+      await git('mv', `sub/${cls}/Before.cls-meta.xml`, `sub/${cls}/After.cls-meta.xml`);
+      await git('rm', '-q', `sub/${cls}/Gone.cls`, `sub/${cls}/Gone.cls-meta.xml`);
+      await git('add', '-A');
+      await git('commit', '-q', '-m', 'change');
+      write(`${cls}/Changed.cls-meta.xml`, meta('67.0'));
+
+      const files = await runner.listChangedFiles({ projectRoot: root, base: 'project-base', execaFn: execa });
+      const versions = await runner.readApexVersions({ projectRoot: root, files, projectVersion: '67.0', execaFn: execa });
+
+      expect(Object.fromEntries(versions.map((v) => [v.path, v.apiVersion]))).toEqual({
+        [`${cls}/After.cls`]: 60,
+        [`${cls}/Changed.cls`]: 60,
+        [`${cls}/MetaOnly.cls`]: 66,
+        [`${cls}/My Café.cls`]: 65,
+        [`${cls}/NoMeta.cls`]: '67.0',
+        'force-app/triggers/T.trigger': 59,
+      });
+      expect(versions).toHaveLength(6);
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('U059: when git cannot give the versions they are unknown, not the project version', async () => {
+    const files = [{ status: 'M', path: 'force-app/classes/A.cls' }];
+    for (const result of [{ exitCode: 128, stdout: '' }, { exitCode: 0, stdout: '' }]) {
+      const versions = await runner.readApexVersions({ projectRoot: '/p', files, projectVersion: '67.0', execaFn: vi.fn().mockResolvedValue(result) });
+      expect(versions).toEqual([{ path: 'force-app/classes/A.cls', apiVersion: null }]);
+    }
+  });
+
+  it('U059: a change without Apex asks git for no version', async () => {
+    const execaFn = vi.fn();
+    const files = [{ status: 'M', path: 'force-app/lwc/a/a.js' }, { status: 'D', path: 'force-app/classes/Gone.cls' }];
+    expect(await runner.readApexVersions({ projectRoot: '/p', files, projectVersion: '67.0', execaFn })).toEqual([]);
+    expect(execaFn).not.toHaveBeenCalled();
+  });
+});

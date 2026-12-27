@@ -153,7 +153,11 @@ describe('review command', () => {
       sourceApiVersion: '67.0',
     });
     isAiAvailable.mockResolvedValue(true);
-    execa.mockResolvedValue({ stdout: 'M\tforce-app/main/default/classes/A.cls', stderr: '' });
+    execa.mockImplementation(async (cmd, args) =>
+      args[0] === 'cat-file'
+        ? { stdout: 'HEAD:./force-app/main/default/classes/A.cls-meta.xml missing' }
+        : { stdout: 'M\tforce-app/main/default/classes/A.cls', stderr: '' },
+    );
     runAiPrompt.mockResolvedValue({ stdout: '', exitCode: 0 });
 
     await createProgram().parseAsync(['node', 'sfdt', 'review']);
@@ -161,6 +165,28 @@ describe('review command', () => {
     const prompt = runAiPrompt.mock.calls[0][0];
     expect(prompt).toContain('## API VERSION SECURITY (sourceApiVersion: API 67.0)');
     expect(prompt).toMatch(/user mode by default/);
+  });
+
+  it('U059: in a project at 67.0, review names a class saved at 66.0 and gives it the system-mode guidance', async () => {
+    loadConfig.mockResolvedValue({ _projectRoot: '/project', features: { ai: true }, sourceApiVersion: '67.0' });
+    isAiAvailable.mockResolvedValue(true);
+    const xml = (v) => `<ApexClass><apiVersion>${v}</apiVersion></ApexClass>`;
+    const record = (text) => `${'a'.repeat(40)} blob ${Buffer.byteLength(text)}\n${text}\n`;
+    execa.mockImplementation(async (cmd, args) => {
+      if (args.includes('--name-status')) return { stdout: 'M\tforce-app/classes/Old.cls\nM\tforce-app/classes/New.cls' };
+      if (args[0] === 'cat-file') return { stdout: record(xml('66.0')) + record(xml('67.0')) };
+      if (args[0] === 'diff') return { stdout: '+change' };
+      return { stdout: '' };
+    });
+    runAiPrompt.mockResolvedValue({ stdout: '', exitCode: 0 });
+
+    await createProgram().parseAsync(['node', 'sfdt', 'review']);
+
+    const prompt = runAiPrompt.mock.calls[0][0];
+    const below = prompt.split('### ').find((part) => part.startsWith('Below API 67.0'));
+    expect(below).toContain('force-app/classes/Old.cls (API 66.0)');
+    expect(below).toMatch(/system mode by default/);
+    expect(below).not.toContain('New.cls');
   });
 
   it('U062: review sends only the package-directory diff, not lockfiles or static resources', async () => {

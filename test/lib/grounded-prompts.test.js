@@ -52,6 +52,52 @@ describe('review prompt: security guidance (U059)', () => {
     expect(unknown).toContain('WITH USER_MODE');
     expect(unknown).toMatch(/WITH SECURITY_ENFORCED[^\n]*does not compile at API 67\.0/);
   });
+
+  function groups(text) {
+    const [head, ...rest] = text.split('\n### ');
+    return { head, at: rest.find((g) => g.startsWith('API 67.0')), below: rest.find((g) => g.startsWith('Below')), unknown: rest.find((g) => g.startsWith('API version unknown')) };
+  }
+
+  it('U059: files of mixed versions get the guidance per version group, each file named with its version', () => {
+    const text = prompts.reviewSecurityGuidance('67.0', [
+      { path: 'c/New.cls', apiVersion: 67 },
+      { path: 'c/Newer.cls', apiVersion: 68 },
+      { path: 'c/Old.cls', apiVersion: 66 },
+      { path: 't/Older.trigger', apiVersion: 58 },
+      { path: 'c/Odd.cls', apiVersion: null },
+    ]);
+    const { at, below, unknown } = groups(text);
+    expect(at).toContain('c/New.cls (API 67.0), c/Newer.cls (API 68.0)');
+    expect(at).toContain('is not a finding');
+    expect(below).toContain('c/Old.cls (API 66.0), t/Older.trigger (API 58.0)');
+    expect(below).toMatch(/system mode by default/);
+    expect(below).not.toContain('is not a finding');
+    expect(unknown).toContain('c/Odd.cls');
+    expect(unknown).not.toContain('is not a finding');
+  });
+
+  it('U059: when every file has one version the text is that of the version, whatever the project version', () => {
+    const files = (v) => [{ path: 'a.cls', apiVersion: v }, { path: 'b.cls', apiVersion: v }];
+    expect(prompts.reviewSecurityGuidance('67.0', files(67))).toBe(prompts.reviewSecurityGuidance('67.0'));
+    const older = prompts.reviewSecurityGuidance('67.0', files(66));
+    expect(older.split('\n').slice(1)).toEqual(prompts.reviewSecurityGuidance('66.0').split('\n').slice(1));
+    expect(older).toContain('API 66.0');
+    expect(older).not.toContain('sourceApiVersion: API 66.0');
+    expect(prompts.reviewSecurityGuidance('67.0', files(null))).not.toContain('is not a finding');
+  });
+
+  it('U059: the file lists are bounded, and a file left out of them is never taken as 67.0 or later', () => {
+    const files = Array.from({ length: 500 }, (_, i) => ({ path: `c/N${i}.cls`, apiVersion: 67 }));
+    const text = prompts.reviewSecurityGuidance('67.0', [...files, { path: 'c/Old.cls', apiVersion: 66 }]);
+    expect(text).toContain('c/N0.cls (API 67.0)');
+    expect(text).not.toContain('c/N499.cls');
+    expect(text.length).toBeLessThan(6000);
+    const last = text.split('\n').at(-1);
+    expect(last).toMatch(/450 reviewed files/);
+    expect(last).toMatch(/not named above/);
+    expect(last).toMatch(/system mode/);
+    expect(last).toContain('-meta.xml');
+  });
 });
 
 const SF_COMMAND_IDS = new Set(

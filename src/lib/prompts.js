@@ -726,30 +726,65 @@ export function interpolate(template, vars) {
 }
 
 const USER_MODE_DEFAULT_API = 67;
+const MAX_FILES_PER_VERSION_GROUP = 50;
 
-export function reviewSecurityGuidance(sourceApiVersion) {
-  const major = parseInt(String(sourceApiVersion ?? ''), 10);
-  const known = Number.isInteger(major) && major > 0;
-  const shown = known ? `API ${major}.0` : 'API version unknown';
-  const header = `## API VERSION SECURITY (sourceApiVersion: ${shown})`;
-  const never =
-    '- Never recommend WITH SECURITY_ENFORCED: it does not compile at API 67.0 and later. Report each use and suggest WITH USER_MODE.';
-  if (known && major >= USER_MODE_DEFAULT_API) {
+const NEVER_SECURITY_ENFORCED =
+  '- Never recommend WITH SECURITY_ENFORCED: it does not compile at API 67.0 and later. Report each use and suggest WITH USER_MODE.';
+
+function apiMajor(version) {
+  const major = parseInt(String(version ?? ''), 10);
+  return major > 0 ? major : null;
+}
+
+function securityRules(major) {
+  if (major !== null && major >= USER_MODE_DEFAULT_API) {
     return [
-      header,
       '- Apex at this version runs in user mode by default: a query or DML without WITH USER_MODE or AccessLevel.USER_MODE is not a finding on its own.',
       '- WITH SECURITY_ENFORCED does not compile at this version: report every use as a deployment blocker.',
       '- Report WITH SYSTEM_MODE, AccessLevel.SYSTEM_MODE and without sharing that have no stated reason; queries in without sharing classes now throw when the running user lacks field or object access.',
-      never,
-    ].join('\n');
+    ];
   }
-  const lead = known
-    ? `- Apex at this version runs in system mode by default: recommend WITH USER_MODE in SOQL and AccessLevel.USER_MODE on Database methods where the code acts for a user.`
-    : '- The project API version is unknown. Below API 67.0 Apex runs in system mode by default: recommend WITH USER_MODE in SOQL and AccessLevel.USER_MODE on Database methods where the code acts for a user. At API 67.0 and later user mode is the default.';
+  const lead = major !== null
+    ? '- Apex at this version runs in system mode by default: recommend WITH USER_MODE in SOQL and AccessLevel.USER_MODE on Database methods where the code acts for a user.'
+    : '- The API version is unknown. Below API 67.0 Apex runs in system mode by default: recommend WITH USER_MODE in SOQL and AccessLevel.USER_MODE on Database methods where the code acts for a user. At API 67.0 and later user mode is the default.';
   return [
-    header,
     lead,
     '- Raising the version to 67.0 or later makes user mode the default; code that relies on system mode needs WITH SYSTEM_MODE or AccessLevel.SYSTEM_MODE with a stated reason.',
-    never,
-  ].join('\n');
+  ];
+}
+
+function mixedSecurityGuidance(files) {
+  const groups = [
+    { title: 'API 67.0 and later', files: files.filter((f) => f.major !== null && f.major >= USER_MODE_DEFAULT_API) },
+    { title: 'Below API 67.0', files: files.filter((f) => f.major !== null && f.major < USER_MODE_DEFAULT_API) },
+    { title: 'API version unknown', files: files.filter((f) => f.major === null) },
+  ].filter((g) => g.files.length);
+  const lines = [
+    '## API VERSION SECURITY (the reviewed Apex files have different API versions)',
+    '- A class or trigger runs at the apiVersion of its own -meta.xml, not at the project version. Apply each group below only to the files it names.',
+  ];
+  let unnamed = 0;
+  for (const { title, files: members } of groups) {
+    const named = members.slice(0, MAX_FILES_PER_VERSION_GROUP);
+    unnamed += members.length - named.length;
+    const names = named.map((f) => (f.major === null ? f.path : `${f.path} (API ${f.major}.0)`));
+    lines.push(`### ${title}: ${names.join(', ')}`, ...securityRules(members[0].major));
+  }
+  const left = unnamed ? ` (${unnamed} reviewed ${unnamed === 1 ? 'file' : 'files'} did not fit in the lists)` : '';
+  lines.push(
+    '### All Apex files',
+    NEVER_SECURITY_ENFORCED,
+    `- For an Apex file not named above${left}, read its -meta.xml; unless that shows API 67.0 or later, assume system mode by default.`,
+  );
+  return lines.join('\n');
+}
+
+export function reviewSecurityGuidance(sourceApiVersion, apexFiles = []) {
+  const project = apiMajor(sourceApiVersion);
+  const files = apexFiles.map((f) => ({ path: f.path, major: apiMajor(f.apiVersion) }));
+  if (new Set(files.map((f) => f.major)).size > 1) return mixedSecurityGuidance(files);
+  const major = files.length ? files[0].major : project;
+  const label = major === project ? 'sourceApiVersion' : 'apiVersion of the reviewed Apex files';
+  const shown = major !== null ? `API ${major}.0` : 'API version unknown';
+  return [`## API VERSION SECURITY (${label}: ${shown})`, ...securityRules(major), NEVER_SECURITY_ENFORCED].join('\n');
 }

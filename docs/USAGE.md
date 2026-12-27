@@ -1182,7 +1182,7 @@ With no file and no `--from-stdin`, `sfdt explain` reads the newest of: a deploy
 - **Suggested Fixes** — ordered, actionable steps with file paths and commands. The prompt lists the current `sf` commands (checked against Salesforce CLI 2.161.16) and the model may name only those, so it does not suggest retired command names
 - **References** — relevant metadata types or Salesforce documentation
 
-Large logs (>512 KB) are automatically truncated to the tail before being sent to the AI, since deployment errors appear at the bottom.
+For a plain-text log over 512 KB, only the last 512 KB is scanned for the patterns above and sent to the AI, since deployment errors appear at the bottom. A structured result is read whole, up to 64 MB.
 
 ---
 
@@ -1238,7 +1238,7 @@ Requires `features.ai: true` and a configured provider.
 **What it checks:**
 
 - **Governor Limits & Performance** — SOQL/DML inside loops, unbulkified operations, missing LIMIT clauses, inefficient collections
-- **Security** — SOQL and DML that skip the running user's access checks (the fix it suggests is `WITH USER_MODE` in SOQL and `AccessLevel.USER_MODE` on `Database` methods, never `WITH SECURITY_ENFORCED`, which does not compile at API 67.0 and later), `without sharing` or `SYSTEM_MODE` with no stated reason, SOQL injection via string concatenation, sensitive data in debug logs. The guidance follows the project's `sourceApiVersion`: below 67.0 Apex runs in system mode by default, from 67.0 in user mode
+- **Security** — SOQL and DML that skip the running user's access checks (the fix it suggests is `WITH USER_MODE` in SOQL and `AccessLevel.USER_MODE` on `Database` methods, never `WITH SECURITY_ENFORCED`, which does not compile at API 67.0 and later), `without sharing` or `SYSTEM_MODE` with no stated reason, SOQL injection via string concatenation, sensitive data in debug logs. The guidance follows the `apiVersion` in the `-meta.xml` of each reviewed class or trigger, as committed on the branch (the project's `sourceApiVersion` when it has none): below 67.0 Apex runs in system mode by default, from 67.0 in user mode. When the versions differ, the prompt names the files of each group, at most 50 per group, and has the model assume system mode for a file it does not name
 - **Null Safety & Error Handling** — Missing null checks, unhandled exceptions in `@AuraEnabled` methods, missing try/catch around DML
 - **Test Coverage** — Changed Apex classes without corresponding test class updates, missing assertions, no bulk test scenarios
 - **LWC Best Practices** — Wire vs imperative Apex misuse, missing error handling, inline boolean expressions in templates, missing `disconnectedCallback` cleanup

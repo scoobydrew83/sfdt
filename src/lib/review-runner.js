@@ -10,6 +10,7 @@ import { print, emitJson, emitJsonError } from './output.js';
 import { postPrComment } from './github-pr.js';
 import { resolveExitCode } from './exit-codes.js';
 import { parseDiffToMetadata } from './metadata-mapper.js';
+import { parseMetaApiVersion } from './api-readiness.js';
 import { FINDINGS_BLOCK_SECTION, countFindings, evaluateGate, readReview } from './review-reading.js';
 import {
   buildProjectContext,
@@ -192,6 +193,48 @@ export async function collectReviewDiff({ projectRoot, base, files, maxBytes, ex
     }
   }
   return { diff: kept.join(''), omitted, truncated, empty, binaryAssets };
+}
+
+function parseBlobBatch(stdout, count) {
+  const bytes = Buffer.from(stdout ?? '');
+  const blobs = [];
+  let pos = 0;
+  while (blobs.length < count && pos < bytes.length) {
+    const newline = bytes.indexOf('\n', pos);
+    const end = newline === -1 ? bytes.length : newline;
+    const header = bytes.subarray(pos, end).toString();
+    pos = end + 1;
+    if (header.endsWith(' missing')) {
+      blobs.push({ found: false });
+      continue;
+    }
+    const size = /^[0-9a-f]+ blob (\d+)$/.exec(header)?.[1];
+    if (size === undefined) break;
+    blobs.push({ found: true, text: bytes.subarray(pos, pos + Number(size)).toString() });
+    pos += Number(size) + 1;
+  }
+  return blobs;
+}
+
+export async function readApexVersions({ projectRoot, files, projectVersion, execaFn = defaultExeca }) {
+  const apex = new Set();
+  for (const f of files) {
+    const source = f.path.replace(/-meta\.xml$/i, '');
+    if (f.status !== 'D' && /\.(?:cls|trigger)$/i.test(source)) apex.add(source);
+  }
+  if (!apex.size) return [];
+  const askable = [...apex].filter((file) => !file.includes('\n'));
+  const result = await execaFn('git', ['cat-file', '--batch'], {
+    cwd: projectRoot,
+    reject: false,
+    encoding: 'buffer',
+    input: askable.map((file) => `HEAD:./${file}-meta.xml\n`).join(''),
+  });
+  const blobs = gitFailed(result) ? [] : parseBlobBatch(result.stdout, askable.length);
+  const versions = new Map(
+    blobs.map((blob, i) => [askable[i], (blob.found ? parseMetaApiVersion(blob.text) : null) ?? projectVersion ?? null]),
+  );
+  return [...apex].map((file) => ({ path: file, apiVersion: versions.get(file) ?? null }));
 }
 
 const MIN_DIFF_BYTES = 4 * 1024;
@@ -500,11 +543,12 @@ export async function runReview(options) {
       say('warning', msg);
     }
 
-    const [projectCtx, testRuns, preflight, reviewPrompt] = await Promise.all([
+    const [projectCtx, testRuns, preflight, reviewPrompt, apexVersions] = await Promise.all([
       buildProjectContext(config),
       readLatestTestRuns(config, 3),
       readLatestPreflight(config),
       getPrompt('review', config._configDir),
+      readApexVersions({ projectRoot, files: reviewed, projectVersion: config.sourceApiVersion }),
     ]);
 
     const metadataTypes = formatMetadataTypesSection(
@@ -523,7 +567,7 @@ export async function runReview(options) {
           metadataTypes,
           formatTestRunsSection(testRuns),
           formatPreflightSection(preflight),
-          reviewSecurityGuidance(config.sourceApiVersion),
+          reviewSecurityGuidance(config.sourceApiVersion, apexVersions),
           formatDiffScopeSection({ packageDirs, reviewed, excluded, omitted, truncated, empty, binaryAssets, maxBytes: capBytes }),
           analyzer ? formatCodeAnalyzerSection(analyzer) : '',
           capture ? FINDINGS_BLOCK_SECTION : '',
