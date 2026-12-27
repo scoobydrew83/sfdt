@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import path from 'path';
 import fs from 'fs-extra';
@@ -397,6 +398,28 @@ describe('a member is deleted only when no component of that name is left at the
       expect(result.destructive).toEqual({});
     });
 
+    it('starts git only in the project or in a submodule that has a .git', async () => {
+      await start('.');
+      await repo.write('planted/HEAD', 'ref: refs/heads/main\n');
+      await fs.symlink('missing', path.join(repo.root, 'planted/link'));
+      const base = await dropGoneAfterSubmodule('Vendor');
+      await repo.write('Vendor/HEAD', 'ref: refs/heads/main\n');
+      const log = path.join(repo.root, '../', `${path.basename(repo.root)}-git-log`);
+      const bin = `${log}-bin`;
+      const realGit = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
+      await fs.outputFile(path.join(bin, 'git'), `#!/bin/sh\npwd -P >> '${log}'\nexec '${realGit}' "$@"\n`, { mode: 0o755 });
+      vi.stubEnv('PATH', `${bin}:${process.env.PATH}`);
+      try {
+        await delta(base);
+        const folders = new Set((await fs.readFile(log, 'utf8')).trim().split('\n'));
+        expect([...folders]).toEqual([await fs.realpath(repo.root)]);
+      } finally {
+        vi.unstubAllEnvs();
+        await fs.remove(log);
+        await fs.remove(bin);
+      }
+    });
+
     it('still deletes when a symlink that git ignores leads nowhere', async () => {
       await start('.');
       await repo.write('.gitignore', 'out/\n');
@@ -449,6 +472,63 @@ describe('a member is deleted only when no component of that name is left at the
       const result = await delta(base);
       expect(result.destructive).toEqual({});
       expect(result.notDeleted[0].reason).toContain('the link "pkg/shared" cannot be followed');
+    });
+
+    it.each([
+      ['an absolute path', () => path.join(repo.root, 'common/readme.txt')],
+      ['a Windows network path', () => '\\\\host\\share'],
+    ])('holds back every deletion, and does not look there, when a link written as text names %s', async (_, target) => {
+      await start('pkg');
+      await repo.write('common/readme.txt', 'x');
+      await repo.write('pkg/classes/.gitkeep', '');
+      await repo.write('pkg/\\\\host\\share', 'x');
+      await fs.symlink(target(), path.join(repo.root, 'pkg/shared'));
+      const base = repo.commit('base');
+      await drop('Gone');
+      repo.commit('drop');
+      await writeLinksAsText('.', ['pkg/shared']);
+      const result = await delta(base);
+      expect(result.destructive).toEqual({});
+      expect(result.notDeleted[0].reason).toContain('the link "pkg/shared" cannot be followed');
+    });
+
+    it.each([
+      ['through a real link', async () => {
+        await fs.symlink('links', path.join(repo.root, 'via'));
+        await fs.symlink('../via/common', path.join(repo.root, 'pkg/shared'));
+        return ['links/common', 'pkg/shared'];
+      }],
+      ['and is a real link itself', async () => {
+        await fs.symlink('../links/common', path.join(repo.root, 'pkg/shared'));
+        return ['links/common'];
+      }],
+    ])('holds back every deletion when a link leads to a link written as text %s', async (_, link) => {
+      await start('pkg');
+      await repo.write('real/readme.txt', 'x');
+      await repo.write('links/readme.txt', 'x');
+      await repo.write('pkg/classes/.gitkeep', '');
+      await fs.symlink('../real', path.join(repo.root, 'links/common'));
+      const asText = await link();
+      const base = repo.commit('base');
+      await drop('Gone');
+      repo.commit('drop');
+      await writeLinksAsText('.', asText);
+      const result = await delta(base);
+      expect(result.destructive).toEqual({});
+      expect(result.notDeleted[0].reason).toContain('the link "pkg/shared" cannot be followed');
+    });
+
+    it('holds back every deletion when the package directory below a link is a link that leads nowhere', async () => {
+      await start('shared/pkg');
+      await repo.write('common/readme.txt', 'x');
+      await fs.symlink('common', path.join(repo.root, 'shared'));
+      await fs.symlink('../missing', path.join(repo.root, 'common/pkg'));
+      const base = repo.commit('base');
+      await drop('Gone');
+      repo.commit('drop');
+      const result = await delta(base);
+      expect(result.destructive).toEqual({});
+      expect(result.notDeleted[0].reason).toContain('the link "shared/pkg" cannot be followed');
     });
 
     it('holds back every deletion when a submodule has a link to a folder written as text', async () => {

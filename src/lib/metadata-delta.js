@@ -187,12 +187,17 @@ async function findFilesGitDoesNotList(dirs, { headFiles, head, headName, reacha
   const unanswered = new Set();
   for (const link of onDisk.dangling) {
     const folder = await fs.realpath(path.join(cwd, path.dirname(link))).catch(() => null);
-    if (!folder || !(await isIgnoredByGit(folder, path.basename(link)))) unanswered.add(link);
+    if (!folder || !(await isIgnoredByGit(path.join(folder, path.basename(link)), realCwd))) unanswered.add(link);
   }
-  const symlinks = new Set((links ?? []).filter(({ submodule }) => !submodule).map((link) => link.path));
+  const symlinks = (links ?? []).filter(({ submodule }) => !submodule).map((link) => link.path);
+  const textLinks = new Set();
+  for (const link of symlinks) {
+    const found = await fs.lstat(link, { bigint: true }).catch(() => null);
+    if (found?.isFile()) textLinks.add(identityOf(found));
+  }
   for (const link of symlinks) {
     const isRead = async () => !isNeverSource(path.basename(link)) && onDisk.visited.has(await fs.realpath(path.dirname(link)).catch(() => null));
-    if ((mayHoldSource(link) || (await isRead())) && !(await leadsSomewhere(link, symlinks))) unanswered.add(nameOf(link));
+    if ((mayHoldSource(link) || (await isRead())) && !(await leadsSomewhere(link, textLinks))) unanswered.add(nameOf(link));
   }
   for (const link of unanswered) unlisted.push(`the link "${link}" cannot be followed`);
   for (const { path: submodule, submodule: isSubmodule, current } of links ?? []) {
@@ -211,22 +216,31 @@ async function findFilesGitDoesNotList(dirs, { headFiles, head, headName, reacha
 
 const isIn = (folder, at) => at === folder || at.startsWith(folder.endsWith(path.sep) ? folder : folder + path.sep);
 
+const identityOf = (stat) => `${stat.dev}:${stat.ino}`;
+
 /**
  * Whether what a committed symlink leads to was read. Without symlink support
  * (`core.symlinks=false`, usual on Windows) git writes a text file that holds the
  * target: that answers for a link to a file, not for a link to a folder. A file
  * that cannot hold a target is one that replaced the link.
+ *
+ * `textLinks` are the identities of the committed links that are files on disk:
+ * one file can be reached by many spellings of its path.
  */
-async function leadsSomewhere(link, symlinks, followed = []) {
-  const found = await fs.lstat(link).catch(() => null);
-  if (!found?.isFile()) return (await fs.stat(link).catch(() => null)) !== null;
-  if (!symlinks.has(link) || found.size === 0 || found.size > 4096) return true;
-  const text = await fs.readFile(link, 'utf8').catch(() => null);
-  if (text === null || followed.includes(link)) return false;
+async function leadsSomewhere(link, textLinks, followed = []) {
+  const found = await fs.stat(link, { bigint: true }).catch(() => null);
+  if (found === null) return false;
+  if (found.isDirectory()) return followed.length === 0;
+  const identity = identityOf(found);
+  if (!textLinks.has(identity) || found.size === 0n || found.size > 4096n) return true;
+  if (followed.includes(identity)) return false;
+  const real = await fs.realpath(link).catch(() => null);
+  const text = real && (await fs.readFile(real, 'utf8').catch(() => null));
+  if (!text) return false;
   if (/[\0\r\n]/.test(text)) return true;
-  const target = path.resolve(path.dirname(link), text);
-  const behind = await fs.stat(target).catch(() => null);
-  return behind !== null && !behind.isDirectory() && leadsSomewhere(target, symlinks, [...followed, link]);
+  // GUARD(test: test/lib/metadata-delta.test.js::does not look there, when a link written as text names): on Windows, a look at a network path sends the user's credentials to that host
+  if (path.win32.isAbsolute(text)) return false;
+  return leadsSomewhere(path.resolve(path.dirname(real), text), textLinks, [...followed, identity]);
 }
 
 /**

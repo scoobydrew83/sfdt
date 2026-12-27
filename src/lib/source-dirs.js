@@ -107,6 +107,18 @@ const MAX_REPEAT_VISITS = 200_000;
 /** Names no deploy reads: dotfiles and `node_modules`. */
 export const isNeverSource = (name) => name.startsWith('.') || name === 'node_modules';
 
+/** The symlink that leads nowhere on the way to a missing folder, if one is why it is missing. */
+async function danglingLinkOn(folder, cwd) {
+  const parts = folder.split('/');
+  for (let count = 1; count <= parts.length; count++) {
+    const at = parts.slice(0, count).join('/');
+    const found = await fs.lstat(path.join(cwd, at)).catch(() => null);
+    if (!found) return null;
+    if (found.isSymbolicLink() && !(await fs.stat(path.join(cwd, at)).catch(() => null))) return at;
+  }
+  return null;
+}
+
 /**
  * Every file on disk under the folders, through symlinks too, as paths relative
  * to `cwd`, without the names of isNeverSource.
@@ -178,6 +190,8 @@ export async function listFilesOnDisk(folders, cwd) {
       await visit(folder, await fs.realpath(path.join(cwd, folder)), []);
     } catch (err) {
       if (err.code !== 'ENOENT') problems.add(`the folder "${folder}" cannot be read`);
+      const link = await danglingLinkOn(folder, cwd);
+      if (link) dangling.push(link);
     }
   }
   return { files, problems: [...problems], dangling, visited: new Set(listings.keys()) };

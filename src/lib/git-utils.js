@@ -173,12 +173,12 @@ export async function listLinksAtRef(ref, paths, cwd, env = {}) {
     }));
 }
 
-// GUARD(test: test/lib/metadata-delta.test.js::runs no command from a folder that is laid out as a git repository): a committed folder can carry a git config that runs a command
 const NO_PLANTED_REPOSITORY = ['-c', 'safe.bareRepository=explicit', '-c', 'core.fsmonitor=false'];
 
-/** Whether git ignores the file of this name in the folder. */
-export async function isIgnoredByGit(folder, name) {
-  const result = await execa('git', [...NO_PLANTED_REPOSITORY, 'check-ignore', '-q', '--', `./${name}`], { cwd: folder, env: NO_OUTER_REPOSITORY, reject: false });
+/** Whether git, asked from the project directory, ignores the file at an absolute path. */
+export async function isIgnoredByGit(file, cwd) {
+  // GUARD(test: test/lib/metadata-delta.test.js::starts git only in the project): started in a committed folder, git may take it for a repository and run a command its config names
+  const result = await execa('git', [...NO_PLANTED_REPOSITORY, 'check-ignore', '-q', '--', file], { cwd, env: NO_OUTER_REPOSITORY, reject: false });
   return result.exitCode === 0;
 }
 
@@ -221,7 +221,8 @@ async function describeLinks(root, links) {
 }
 
 async function isCheckedOutAt(folder, commit) {
-  if (!(await fs.stat(folder).catch(() => null))?.isDirectory()) return false;
+  // GUARD(test: test/lib/metadata-delta.test.js::starts git only in the project): no commit can hold a .git, so a folder with one is no folder a commit planted
+  if (!(await fs.lstat(path.join(folder, '.git')).catch(() => null))) return false;
   // GUARD(test: test/lib/metadata-delta.test.js::holds back every deletion, and does not hang, when a submodule has an empty .git folder): there git answers for the repository around the folder, with a prefix
   const result = await execa('git', [...NO_PLANTED_REPOSITORY, 'rev-parse', '--show-prefix', 'HEAD'], { cwd: folder, env: NO_OUTER_REPOSITORY, reject: false });
   const [prefix, head] = (result.stdout || '').split('\n');
