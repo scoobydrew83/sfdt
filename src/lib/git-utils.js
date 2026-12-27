@@ -150,17 +150,21 @@ export async function listFilesAtRef(ref, paths, cwd) {
 }
 
 /**
- * Files on disk under a folder that git does not track, ignored ones included.
- * @returns {Promise<string[]|null>} null when git cannot list them
+ * The symlinks and submodules at a ref. Git lists each as one entry and never
+ * the files behind it.
+ * @returns {Promise<string[]>}
  */
-export async function listUntrackedFiles(dir, cwd) {
+export async function listLinksAtRef(ref, paths, cwd) {
+  if (!isSafeGitRef(ref)) return [];
   const result = await execa(
     'git',
-    ['ls-files', '--others', '-z', '--', dir],
+    ['ls-tree', '-r', '-z', ref, '--', ...paths],
     { cwd, reject: false, stripFinalNewline: false, maxBuffer: GIT_LIST_BUFFER },
   );
-  if (result.exitCode !== 0) return null;
-  return (result.stdout || '').split('\0').filter(Boolean);
+  return (result.stdout || '')
+    .split('\0')
+    .filter((entry) => /^(120000|160000) /.test(entry))
+    .map((entry) => entry.slice(entry.indexOf('\t') + 1));
 }
 
 /**

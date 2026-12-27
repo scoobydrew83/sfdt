@@ -229,6 +229,8 @@ function assertListedAtRef(paths, files, ref) {
  *   Resolution needs a file's neighbours, and "is this member gone?" needs the
  *   head tree; without the list both are judged from the changed paths alone.
  *   With the list, an added or changed path that is not in it is an error.
+ * @param {string[]} [options.diskFiles] - Source files on disk that the head ref does not
+ *   list. They only hold deletions back.
  * @param {string[]} [options.baseFiles] - Every source file at the base ref.
  *   A removed path that is not in it is an error.
  * @param {Map<string, {childType: string, changed: string[], removed: string[]}>} [options.inFileChanges] -
@@ -262,7 +264,7 @@ function assertListedAtRef(paths, files, ref) {
  */
 export function parseDiffToMetadata(
   diffOutput,
-  { scope, projectRoot, headFiles, baseFiles, inFileChanges, headMembers, namespace, unlisted } = {},
+  { scope, projectRoot, headFiles, diskFiles = [], baseFiles, inFileChanges, headMembers, namespace, unlisted } = {},
 ) {
   const additive = {};
   const destructive = {};
@@ -420,9 +422,20 @@ export function parseDiffToMetadata(
 
   const gone = candidates.filter((c) => !deployedByThisChange(c.type, c.member));
   if (gone.length > 0 && headKnown) {
-    const decision = decideDeletions(gone, { head, headFiles, headMembers, forceIgnore, keys, unlisted });
+    const holding = [...new Set([...headFiles, ...diskFiles])];
+    const decision = decideDeletions(gone, {
+      head: diskFiles.length ? createSourceResolver(holding) : head,
+      headFiles: holding,
+      headMembers,
+      forceIgnore,
+      keys,
+      unlisted,
+    });
     decision.deleted.forEach(listDeleted);
-    notDeleted = decision.notDeleted;
+    const committed = (at) => headFiles.some((file) => file === at || file.startsWith(`${at}/`));
+    notDeleted = decision.notDeleted.map((kept) =>
+      kept.path && !committed(kept.path) ? { ...kept, reason: `${kept.reason} (on disk, not in git at the head ref)` } : kept,
+    );
   } else {
     gone.forEach(listDeleted);
   }
