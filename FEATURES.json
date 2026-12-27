@@ -471,7 +471,7 @@
         "U066: npx vitest run -t \"U066:\" (for a test that lives in a workspace: npm run test -w <workspace> -- -t \"U066:\") runs at least one test and passes"
       ],
       "passes": true,
-      "evidence": "2026-12-27, branch claude/build-x12-grounded-review, verified at 5bf0658. U059: 5 tests pass. U060: 15 pass. U061: 42 pass. U062: 31 pass. U063: 7 pass. U064: 5 pass. U065: 6 pass. U066: 2 pass (npx vitest run -t \"<id>:\"). Full npm test: 11375 passed, 3 skipped. Re-verified at 3024b63 after the review comments on the pull request: U059 reads each Apex file's own API version, U065 scans only the tail of plain text; npm test 11,401 passed, lint and contract checks pass. U063 at 4d250b5: a structured result larger than the provider takes is cut to fit and the cut is said; npm test 11,410 passed. Its last change came after verify round 12 and was tested by the orchestrator only, as the owner chose."
+      "evidence": "2026-12-27, branch claude/build-x12-grounded-review, verified at 5bf0658. U059: 5 tests pass. U060: 15 pass. U061: 42 pass. U062: 31 pass. U063: 7 pass. U064: 5 pass. U065: 6 pass. U066: 2 pass (npx vitest run -t \"<id>:\"). Full npm test: 11375 passed, 3 skipped. Re-verified at 3024b63 after the review comments on the pull request: U059 reads each Apex file's own API version, U065 scans only the tail of plain text; npm test 11,401 passed, lint and contract checks pass. U063 at 4d250b5: a structured result larger than the provider takes is cut to fit and the cut is said; npm test 11,410 passed. Its last change came after verify round 12 and was tested by the orchestrator only, as the owner chose. Verify round 13 PASS at 57b0634, npm test 11,411 passed."
     },
     {
       "id": "F-X13",
