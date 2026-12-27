@@ -1,27 +1,16 @@
 import fs from 'fs-extra';
 import path from 'path';
 import { loadConfig } from '../lib/config.js';
-import { isAiAvailable, aiUnavailableMessage, runAiPrompt, promptArgumentLimitBytes, providerPromptBytes } from '../lib/ai.js';
-import { getPrompt } from '../lib/prompts.js';
+import { isAiAvailable, aiUnavailableMessage, runAiPrompt } from '../lib/ai.js';
+import { buildExplainPrompt } from '../lib/explain-prompt.js';
 import { print } from '../lib/output.js';
 import { resolveExitCode } from '../lib/exit-codes.js';
 import { safeResolvePath } from '../lib/project-detect.js';
-import {
-  buildProjectContext,
-  readLatestTestRuns,
-  readLatestPreflight,
-  readDeployHistory,
-  buildContextBlock,
-  formatTestRunsSection,
-  formatPreflightSection,
-  formatDeployHistorySection,
-} from '../lib/ai-context.js';
 import { findLatestDeployLog, readLogFile } from '../lib/explain-source.js';
-import { runHeuristicAnalysis, fitStructuredForAi, NO_MATCH_MESSAGE } from '../lib/explain-heuristics.js';
+import { runHeuristicAnalysis, NO_MATCH_MESSAGE } from '../lib/explain-heuristics.js';
 
 const MAX_LOG_SIZE_BYTES = 512 * 1024;
 const MAX_STRUCTURED_BYTES = 64 * 1024 * 1024;
-const LARGE_CONTEXT_SHARE = 0.25;
 
 export function registerExplainCommand(program) {
   program
@@ -79,53 +68,9 @@ export function registerExplainCommand(program) {
 
         print.header('AI Error Analysis');
 
-        const [projectCtx, testRuns, preflight, deployHistory] = await Promise.all([
-          buildProjectContext(config),
-          readLatestTestRuns(config, 1),
-          readLatestPreflight(config),
-          readDeployHistory(config, 3),
-        ]);
-
-        const contextBlock = buildContextBlock([
-          projectCtx,
-          formatDeployHistorySection(deployHistory),
-          formatPreflightSection(preflight),
-          formatTestRunsSection(testRuns),
-        ]);
-
-        const explainPrompt = await getPrompt('explain', config._configDir);
-        const structuredBlock = structured
-          ? '## STRUCTURED DEPLOY RESULT\nThe deployment log below is the structured result of `sf project deploy ... --json`, reduced to its failures, test failures, coverage warnings and notifications.'
-          : '';
-        const compose = (context, log) => (context ? context + '\n\n' : '') + explainPrompt + log;
-        let prompt;
-        if (structured) {
-          const limitBytes = promptArgumentLimitBytes(config);
-          const fitWith = (context) => {
-            const fitted = fitStructuredForAi(structured, {
-              limitBytes,
-              promptBytes: (log) => providerPromptBytes(compose(context, log)),
-            });
-            return fitted && { ...fitted, prompt: compose(context, fitted.text) };
-          };
-          let fitted = fitWith(buildContextBlock([contextBlock, structuredBlock]));
-          const contextIsLarge = providerPromptBytes(contextBlock) > limitBytes * LARGE_CONTEXT_SHARE;
-          const alone = !fitted || (fitted.cut && contextIsLarge) ? fitWith(structuredBlock) : null;
-          if (alone && (!fitted || !alone.cut || countOmitted(alone) < countOmitted(fitted))) {
-            fitted = alone;
-            print.warning('The project context is too large for the AI provider and was left out of the AI analysis.');
-          }
-          if (!fitted) {
-            print.warning(
-              `The explain prompt does not fit in the ${Math.floor(limitBytes / 1024)} KB the AI provider takes as one command-line argument — heuristic analysis only.`,
-            );
-            return;
-          }
-          if (fitted.cut) print.warning(describeCut(fitted.omitted));
-          prompt = fitted.prompt;
-        } else {
-          prompt = compose(contextBlock, trimmed.content);
-        }
+        const { prompt, warnings } = await buildExplainPrompt(config, { structured, logText: trimmed.content });
+        for (const warning of warnings) print.warning(warning);
+        if (prompt === null) return;
         await runAiPrompt(prompt, {
           config,
           allowedTools: ['Read', 'Grep', 'Glob'],
@@ -138,22 +83,6 @@ export function registerExplainCommand(program) {
         process.exitCode = resolveExitCode(err);
       }
     });
-}
-
-const LIST_NAMES = {
-  componentFailures: 'component failures',
-  testFailures: 'test failures',
-  coverageWarnings: 'coverage warnings',
-  notifications: 'notifications',
-};
-
-const countOmitted = ({ omitted }) => Object.values(omitted).reduce((sum, count) => sum + count, 0);
-
-function describeCut(omitted) {
-  const parts = Object.entries(omitted).map(([list, count]) => `${count} ${LIST_NAMES[list]}`);
-  return parts.length
-    ? `The deploy result is too large for the AI provider: ${parts.join(', ')} left out of the AI analysis.`
-    : 'The deploy result is too large for the AI provider: long messages were cut for the AI analysis.';
 }
 
 /**

@@ -18,12 +18,10 @@ function findJsonObject(text) {
   if (!trimmed) return null;
   const whole = parseJsonObject(trimmed);
   if (whole) return whole;
-  const lines = trimmed.split('\n');
-  for (let i = 1; i < lines.length; i++) {
-    if (lines[i].startsWith('{')) {
-      const found = parseJsonObject(lines.slice(i).join('\n'));
-      if (found) return found;
-    }
+  if (!trimmed.endsWith('}')) return null;
+  for (let at = trimmed.indexOf('\n{'); at !== -1; at = trimmed.indexOf('\n{', at + 1)) {
+    const found = parseJsonObject(trimmed.slice(at + 1));
+    if (found) return found;
   }
   return null;
 }

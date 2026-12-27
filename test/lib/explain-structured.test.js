@@ -88,6 +88,13 @@ describe('structured deploy result first (U063)', () => {
     expect(runHeuristicAnalysis(archive).structured.componentFailures).toHaveLength(2);
   });
 
+  it('U063: a log of 60,000 JSON lines is searched once, not once per line, and a result after it is found', () => {
+    const lines = `start\n${`${JSON.stringify({ level: 'info', message: 'x'.repeat(180) })}\n`.repeat(60000)}`;
+    expect(runHeuristicAnalysis(`${lines}end of log`).source).toBe('text');
+    expect(runHeuristicAnalysis(lines).source).toBe('text');
+    expect(runHeuristicAnalysis(lines + FAILED_JSON).structured.componentFailures).toHaveLength(2);
+  });
+
   it('U063: an sf error envelope is reported by its name and message', () => {
     const r = runHeuristicAnalysis(NO_ORG_JSON);
     expect(r.source).toBe('deploy-result');
