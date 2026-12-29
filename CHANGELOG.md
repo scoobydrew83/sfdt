@@ -55,6 +55,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `sfdt pull`, `sfdt retrofit` and the dashboard's delta pull run their batches one at a time against a source-tracked org. Side by side, the `sf` processes could damage the project's source tracking files, after which every retrieve failed. The error now says how to repair them, without the whole `sf` command line. (#122)
+- `sfdt pull` ends with exit code 1 when a batch failed, and `sfdt retrofit` stops before it commits or deploys. Both used to report success, and the retrofit deployed the part it had. (#122)
+- `sfdt pull`, `sfdt retrofit` and the dashboard's delta pull no longer drop the other parts of a workflow, sharing rules, matching rules or similar shared file when only one part is retrieved. (#126)
+- `sfdt retrofit --no-commit` refuses to run on uncommitted metadata changes, like the default mode. It used to overwrite edited labels and workflows without a warning. (#127)
 - **The `openai` provider works without a terminal.** sfdt started the Codex chat, which stops with "stdin is not a
   terminal" when its answer is captured, as in the dashboard, `sfdt pr-description` and `sfdt changelog generate`. sfdt now
   uses `codex exec`. `sfdt review` and `sfdt test` print the answer when it is complete and no longer open a chat.

@@ -6,7 +6,7 @@ import { execa } from '../lib/exec.js';
 import { loadConfig } from '../lib/config.js';
 import { fetchOrgInventory } from '../lib/org-inventory.js';
 import { initCache, getDelta, updateCache, getCacheStatus } from '../lib/pull-cache.js';
-import { parallelRetrieve } from '../lib/parallel-retrieve.js';
+import { failedBatches, parallelRetrieve } from '../lib/parallel-retrieve.js';
 import { buildSourceDirArgs } from '../lib/source-dirs.js';
 import { buildRetrieveArgs, runRetrieveJson } from '../lib/retrieve-runner.js';
 import { print, emitJson, emitJsonError } from '../lib/output.js';
@@ -184,7 +184,8 @@ async function smartPull(config, { projectRoot, cacheDir, orgAlias, full = false
       cwd: projectRoot,
       onProgress: ({ retrieved, total }) => { progressSpinner.text = `Retrieving... ${retrieved}/${total}`; },
     });
-    progressSpinner.succeed(`Retrieved ${result.retrieved}/${result.total} component(s)`);
+    const failed = failedBatches(result).length;
+    progressSpinner[failed ? 'fail' : 'succeed'](`Retrieved ${result.retrieved}/${result.total} component(s)`);
 
     if (result.errors.length > 0) {
       console.error(chalk.yellow(`${result.errors.length} batch(es) had errors:`));
@@ -209,6 +210,7 @@ async function smartPull(config, { projectRoot, cacheDir, orgAlias, full = false
         print.success(`Cache updated for ${result.retrieved} successfully retrieved component(s)`);
       }
     }
+    if (failed) throw new Error(`Retrieved ${result.retrieved} of ${result.total} component(s); ${failed} batch(es) failed.`);
   } finally {
     db.close();
   }

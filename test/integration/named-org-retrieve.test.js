@@ -177,7 +177,8 @@ describe('a source conflict, for the commands that write into the source tree', 
     ]);
 
     expectUnchangedArguments();
-    const { result: out } = JSON.parse(res.stdout);
+    expect(res.status).toBeGreaterThan(0);
+    const { data: out } = JSON.parse(res.stdout);
     expect(out.retrieved).toBe(1);
     expect(out.retrieveErrors).toHaveLength(1);
     expect(out.retrieveErrors[0]).toMatch(/1 conflicts detected/);

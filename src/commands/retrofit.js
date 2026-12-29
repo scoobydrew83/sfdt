@@ -4,7 +4,7 @@ import { loadConfig } from '../lib/config.js';
 import { print, emitJson, emitJsonError, withConsoleOnStderr } from '../lib/output.js';
 import { resolveExitCode } from '../lib/exit-codes.js';
 import { fetchOrgInventory } from '../lib/org-inventory.js';
-import { parallelRetrieve } from '../lib/parallel-retrieve.js';
+import { failedBatches as batchesThatFailed, parallelRetrieve } from '../lib/parallel-retrieve.js';
 import { runSmartDeploy } from './deploy.js';
 import { compareOrgReleases, releaseMismatchWarning } from '../lib/org-release.js';
 
@@ -50,15 +50,13 @@ async function retrofit(options, result, warnings) {
   const stagePaths = (config.packageDirectories?.map((d) => d.path).filter(Boolean))
     || [config.defaultSourcePath || 'force-app'];
 
-  // GUARD(test: test/commands/retrofit.test.js::aborts before retrieving when the source tree is already dirty): uncommitted work would be bundled into the commit
-  if (willCommit) {
-    const pre = await execa('git', ['status', '--porcelain', '--', ...stagePaths], { cwd: projectRoot, reject: false });
-    if ((pre.stdout || '').trim()) {
-      throw new Error(
-        `Uncommitted changes in the metadata source path(s) (${stagePaths.join(', ')}). ` +
-          `Commit or stash them first, or re-run with --no-commit to review and commit the retrofit yourself.`,
-      );
-    }
+  // GUARD(test: test/commands/retrofit.test.js::aborts before retrieving when the source tree is already dirty): the retrieve would overwrite uncommitted work
+  const pre = await execa('git', ['status', '--porcelain', '--', ...stagePaths], { cwd: projectRoot, reject: false });
+  if ((pre.stdout || '').trim()) {
+    throw new Error(
+      `Uncommitted changes in the metadata source path(s) (${stagePaths.join(', ')}). ` +
+        'The retrieve could overwrite them. Commit or stash them first.',
+    );
   }
 
   const metadataTypes = options.metadata
@@ -103,6 +101,15 @@ async function retrofit(options, result, warnings) {
       spinner?.stop();
       showReasons();
       throw new Error(`Nothing could be retrieved from ${source}: ${reasons[0]}`);
+    }
+    if (batchesThatFailed(res).length) {
+      spinner?.stop();
+      showReasons();
+      result.changed = (await gitChangedFiles(projectRoot)).length;
+      throw new Error(
+        `Retrieved ${res.retrieved} of ${res.total} component(s) from ${source}; ${failedBatches} batch(es) failed: ${reasons[0]} ` +
+          'Nothing was committed or deployed. The files that were retrieved are in the project: undo them with git before you run the retrofit again.',
+      );
     }
     if (failedBatches) {
       warnings.push(`Retrieved ${res.retrieved} of ${res.total} component(s) from ${source}; ${failedBatches} batch(es) failed: ${reasons[0]}`);

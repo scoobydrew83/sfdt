@@ -10,7 +10,7 @@ vi.mock('../../src/lib/pull-cache.js', () => ({
   getCacheStatus: vi.fn(),
   getLastSync: vi.fn(),
 }));
-vi.mock('../../src/lib/parallel-retrieve.js', () => ({ parallelRetrieve: vi.fn() }));
+vi.mock('../../src/lib/parallel-retrieve.js', async (importOriginal) => ({ ...(await importOriginal()), parallelRetrieve: vi.fn() }));
 vi.mock('inquirer', () => ({ default: { prompt: vi.fn() } }));
 vi.mock('ora', () => ({
   default: vi.fn(() => ({
@@ -32,6 +32,7 @@ import { parallelRetrieve } from '../../src/lib/parallel-retrieve.js';
 import inquirer from 'inquirer';
 import { execa } from 'execa';
 import { registerPullCommand } from '../../src/commands/pull.js';
+import { print } from '../../src/lib/output.js';
 import { sfArgvProblem } from '../helpers/sf-flags.js';
 
 const MOCK_CONFIG = {
@@ -136,6 +137,22 @@ describe('error handling', () => {
     await createProgram().parseAsync(['node', 'sfdt', 'pull']);
     expect(updateCache).not.toHaveBeenCalled();
     expect(MOCK_DB.close).toHaveBeenCalled();
+    expect(process.exitCode).toBe(1);
+  });
+
+  it('#122: fails when a batch failed, also when others worked, but not for a type sf does not know', async () => {
+    process.stdin.isTTY = false;
+    const partly = { retrieved: 1, total: 2, errors: [{ batch: ['Flow:X'], error: 'failed' }], successfulMembers: ['ApexClass:MyClass'] };
+    parallelRetrieve.mockResolvedValue(partly);
+    await createProgram().parseAsync(['node', 'sfdt', 'pull', '--full']);
+    expect(updateCache).toHaveBeenCalled();
+    expect(process.exitCode).toBe(1);
+    expect(print.error).toHaveBeenCalledWith('Pull failed: Retrieved 1 of 2 component(s); 1 batch(es) failed.');
+
+    process.exitCode = undefined;
+    parallelRetrieve.mockResolvedValue({ ...partly, unknownTypes: ['Flow'] });
+    await createProgram().parseAsync(['node', 'sfdt', 'pull', '--full']);
+    expect(process.exitCode).toBeUndefined();
   });
 });
 
