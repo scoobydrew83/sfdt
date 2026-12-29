@@ -18,9 +18,9 @@ export function resolveLogDir(config) {
 }
 
 /** Reads a log for a prompt; throws when it is behind a link, which could lead to a private file. */
-async function readOwnLog(file) {
+async function readOwnLog(file, read = fs.readJson) {
   assertOwnFile(file);
-  return fs.readFile(file, 'utf8');
+  return read(file, 'utf8');
 }
 
 /**
@@ -86,7 +86,7 @@ export async function readLatestTestRuns(config, limit = 3) {
     if (runs.length >= limit) break;
     let raw;
     try {
-      raw = JSON.parse(await readOwnLog(path.join(resultsDir, file)));
+      raw = await readOwnLog(path.join(resultsDir, file));
     } catch {
       continue;
     }
@@ -148,7 +148,7 @@ export async function readLatestPreflight(config) {
 
   try {
     const primary = path.join(logDir, 'preflight-latest.json');
-    if (await fs.pathExists(primary)) raw = JSON.parse(await readOwnLog(primary));
+    if (await fs.pathExists(primary)) raw = await readOwnLog(primary);
   } catch {
   }
 
@@ -159,7 +159,7 @@ export async function readLatestPreflight(config) {
         .filter((f) => f.startsWith('preflight_') && f.endsWith('.json'))
         .sort()
         .reverse();
-      if (candidates.length) raw = JSON.parse(await readOwnLog(path.join(logDir, candidates[0])));
+      if (candidates.length) raw = await readOwnLog(path.join(logDir, candidates[0]));
     } catch {
     }
   }
@@ -179,7 +179,7 @@ export async function readLatestPreflight(config) {
 export async function readDeployHistory(config, limit = 3) {
   const logDir = resolveLogDir(config);
   try {
-    const history = JSON.parse(await readOwnLog(path.join(logDir, 'deploy-history.json')));
+    const history = await readOwnLog(path.join(logDir, 'deploy-history.json'));
     if (!Array.isArray(history)) return [];
     return history.slice(0, limit);
   } catch {
@@ -304,7 +304,7 @@ export async function gatherLatestTestResults(config, maxChars = 20000) {
   }
 
   try {
-    const raw = await readOwnLog(target);
+    const raw = await readOwnLog(target, fs.readFile);
     return raw.length > maxChars ? raw.slice(0, maxChars) + '\n…(truncated)' : raw;
   } catch {
     return '';
