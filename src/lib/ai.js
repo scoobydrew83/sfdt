@@ -1,4 +1,6 @@
 import { execa } from './exec.js';
+import fs from 'node:fs';
+import path from 'node:path';
 import semver from 'semver';
 import { redactSensitiveData } from './audit-logger.js';
 import { hideHttpSecrets } from './ai-secrets.js';
@@ -284,8 +286,27 @@ async function runGeminiPrompt(prompt, options) {
   return { stdout: result.stdout || '', stderr: result.stderr || '', exitCode: result.exitCode };
 }
 
+function withParents(folder) {
+  const parent = path.dirname(folder);
+  return parent === folder ? [folder] : [folder, ...withParents(parent)];
+}
+
+/**
+ * Arguments that run one prompt with Codex, read-only and without the project's own Codex settings.
+ * Codex looks up trust by folder, and for a worktree also by the main repository. It ignores the
+ * dotted form of this setting (`projects."<path>".trust_level`) without an error.
+ */
+async function codexArgs(prompt, cwd) {
+  const git = await execa('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd, reject: false });
+  const main = git?.exitCode === 0 && git.stdout ? [path.dirname(git.stdout.trim())] : [];
+  const folders = new Set([...withParents(path.resolve(cwd)), ...withParents(fs.realpathSync.native(cwd)), ...main]);
+  const untrusted = [...folders].map((folder) => `${JSON.stringify(folder)}={trust_level="untrusted"}`);
+  // GUARD(test: test/ai.test.js::marks the project untrusted for codex, so its MCP servers do not start): a trusted project's .codex/config.toml starts programs, also in the read-only sandbox
+  return ['exec', '-s', 'read-only', '--skip-git-repo-check', '-c', `projects={${untrusted.join(',')}}`, prompt];
+}
+
 async function runOpenAiPrompt(prompt, options) {
-  const { cwd = process.cwd(), interactive = false, allowedTools } = options;
+  const { cwd = process.cwd(), interactive = false } = options;
 
   const available = await isCodexAvailable();
   if (!available) {
@@ -293,15 +314,8 @@ async function runOpenAiPrompt(prompt, options) {
     return null;
   }
 
-  const execOptions = { cwd, reject: false, timeout: 300_000 };
-  if (interactive) execOptions.stdio = 'inherit';
-  const args = [];
-  // GUARD(test: test/ai.test.js::keeps codex in the read-only sandbox when allowedTools is an EMPTY array): an empty allowedTools list must still be read-only (codex)
-  if (Array.isArray(allowedTools)) {
-    args.push('-s', 'read-only');
-  }
-  args.push(prompt);
-  const result = await execa('codex', args, execOptions);
+  const output = interactive ? 'inherit' : 'pipe';
+  const result = await execa('codex', await codexArgs(prompt, cwd), { cwd, reject: false, timeout: 300_000, stdio: ['ignore', output, output] });
   return { stdout: result.stdout || '', stderr: result.stderr || '', exitCode: result.exitCode };
 }
 
@@ -533,7 +547,7 @@ async function streamOpenAiResponse(messages, systemPrompt, config, onChunk, onP
 
   const serialized = buildSerializedPrompt(messages, systemPrompt);
   // GUARD(test: test/ai.test.js::streams codex in its read-only sandbox): browser text can inject prompts; codex streaming stays read-only
-  const proc = execa('codex', ['-s', 'read-only', serialized], { stdio: ['pipe', 'pipe', 'pipe'], reject: false, timeout: 300_000 });
+  const proc = execa('codex', await codexArgs(serialized, process.cwd()), { stdio: ['ignore', 'pipe', 'pipe'], reject: false, timeout: 300_000 });
   if (onProcess) onProcess(proc);
   for await (const chunk of proc.stdout) {
     onChunk(chunk.toString());

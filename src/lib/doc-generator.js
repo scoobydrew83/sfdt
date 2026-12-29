@@ -1,3 +1,4 @@
+import yaml from 'js-yaml';
 import path from 'path';
 import fs from 'fs-extra';
 import { glob } from 'glob';
@@ -577,14 +578,14 @@ async function buildAiOverview(meta, config) {
 
 export function renderMkDocsConfig(config, meta, { diagram = null } = {}) {
   const name = config.projectName || 'Salesforce Project';
+  const pages = (title, items, folder) => (items?.length ? [{ [title]: items.map((item) => ({ [item.name]: `${folder}/${item.name}.md` })) }] : []);
   const nav = [
-    'nav:',
-    '  - Home: index.md',
-    ...(diagram ? [`  - ER Diagram: ${diagram}`] : []),
-    ...(meta.objects.length ? ['  - Objects:', ...meta.objects.map((o) => `      - ${o.name}: objects/${o.name}.md`)] : []),
-    ...(meta.apex.length ? ['  - Apex:', ...meta.apex.map((a) => `      - ${a.name}: apex/${a.name}.md`)] : []),
-    ...(meta.flows.length ? ['  - Flows:', ...meta.flows.map((f) => `      - ${f.name}: flows/${f.name}.md`)] : []),
-    ...(meta.lwc?.length ? ['  - Lightning Components:', ...meta.lwc.map((c) => `      - ${c.name}: lwc/${c.name}.md`)] : []),
+    { Home: 'index.md' },
+    ...(diagram ? [{ 'ER Diagram': diagram }] : []),
+    ...pages('Objects', meta.objects, 'objects'),
+    ...pages('Apex', meta.apex, 'apex'),
+    ...pages('Flows', meta.flows, 'flows'),
+    ...pages('Lightning Components', meta.lwc, 'lwc'),
   ];
-  return [`site_name: ${name} Documentation`, 'theme:', '  name: material', ...nav, ''].join('\n');
+  return yaml.dump({ site_name: `${name} Documentation`, theme: { name: 'material' }, nav }, { lineWidth: -1, noRefs: true });
 }

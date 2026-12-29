@@ -1,3 +1,6 @@
+import fs from 'fs-extra';
+import os from 'os';
+import path from 'path';
 import { readFileSync } from 'node:fs';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -778,7 +781,28 @@ describe('ai provider guards', () => {
       return proc;
     });
     await streamAiResponse(hi, 'system', { config: { features: { ai: true }, ai: { provider: 'openai' } } }, vi.fn());
-    expect(execa.mock.calls.at(-1)[1].slice(0, 2)).toEqual(['-s', 'read-only']);
+    const [, args, options] = execa.mock.calls.at(-1);
+    expect(args.slice(0, 3)).toEqual(['exec', '-s', 'read-only']);
+    expect(options.stdio[0]).toBe('ignore');
+  });
+
+  it('marks the project untrusted for codex, so its MCP servers do not start', async () => {
+    const top = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'sfdt "codex" ')));
+    try {
+      const cwd = path.join(top, 'wt', 'sub');
+      await fs.ensureDir(cwd);
+      execa.mockImplementation(async (cmd) => ({ exitCode: 0, stdout: cmd === 'git' ? `${top}/main/.git\n` : 'answer', stderr: '' }));
+      await runAiPrompt('hello', { config: { ai: { provider: 'openai' } }, cwd, interactive: true });
+      const [, args, options] = execa.mock.calls.findLast(([cmd]) => cmd === 'codex');
+      const setting = args[args.indexOf('-c') + 1];
+      expect(setting).toMatch(/^projects=\{.*\}$/);
+      for (const folder of [cwd, path.dirname(cwd), top, path.join(top, 'main')]) {
+        expect(setting).toContain(`${JSON.stringify(folder)}={trust_level="untrusted"}`);
+      }
+      expect(options.stdio).toEqual(['ignore', 'inherit', 'inherit']);
+    } finally {
+      await fs.remove(top);
+    }
   });
 
   it('cancelling the http process aborts the request', async () => {

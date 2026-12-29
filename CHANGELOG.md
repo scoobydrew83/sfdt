@@ -40,9 +40,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   then pass the new `--allow-registry-customizations`.
 - **PR comments of `sfdt pr comment` and `sfdt quality --gate` show text from the branch as code**, such as file names,
   rule messages and test names, so it cannot add a link, a mention or formatting.
+- **AI commands with the `openai` provider no longer load the project's own Codex settings.** In a repository you trust in
+  Codex, a branch could add an MCP server to `.codex/config.toml`, and Codex started it, also in the read-only sandbox.
+  sfdt now marks the project as untrusted for its own runs. Your own Codex settings are not changed.
+- **`sfdt docs generate` writes names into `mkdocs.yml` as text.** A crafted `projectName` could add settings such as
+  `hooks`, which run Python code when you start MkDocs.
 - **A branch can no longer choose its own base.** Without `--base`, `sfdt quality --gate` took `defaultBranch` from
   the config of the branch it checks. It now takes it from the default branch of `origin`. Where that branch is not
   known, as in some CI checkouts, the gate stops and asks for `--base`.
+
+### Fixed
+
+- **The `openai` provider works without a terminal.** sfdt started the Codex chat, which stops with "stdin is not a
+  terminal" when its answer is captured, as in the dashboard, `sfdt pr-description` and `sfdt changelog generate`. sfdt now
+  uses `codex exec`. `sfdt review` and `sfdt test` print the answer and no longer open a chat.
 
 ## [0.31.0] - 2026-12-29
 

@@ -195,6 +195,8 @@ npm install -g @openai/codex
 
 Authentication and model selection are handled by the Codex CLI.
 
+sfdt runs `codex exec` in the read-only sandbox: it prints one answer and does not open a chat. For that run sfdt marks the project as untrusted, also when you trust it in Codex, so the MCP servers and other settings in the project's `.codex/` folder are not loaded. Your own Codex settings and MCP servers still apply.
+
 ### Disabling AI
 
 ```json
