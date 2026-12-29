@@ -9,8 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.31.0] - 2026-12-29
 
-Ships with `@sfdt/plugin` 0.31.0. `@sfdt/flow-core` (0.17.1), the Chrome extension (0.19.0), the VS Code
-extension (0.8.0) and the bridge protocol (1.5) do not change.
+Ships with `@sfdt/plugin` 0.31.0 and the VS Code extension 0.9.0. `@sfdt/flow-core` (0.17.1), the Chrome
+extension (0.19.0) and the bridge protocol (1.5) do not change.
 
 **If you run `sfdt release` at a terminal on 0.30.0 or 0.30.1, upgrade:** it stops there with an error at
 its first menu (#169).

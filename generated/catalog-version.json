@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "cliVersion": "0.31.0",
   "extensionVersion": "0.19.0",
-  "vscodeVersion": "0.8.0",
+  "vscodeVersion": "0.9.0",
   "flowCoreVersion": "0.17.1",
   "bridgeProtocol": "1.5"
 }
