@@ -18,7 +18,7 @@
     { "version": "66", "match": "Complex Template Expressions (beta)", "status": "Beta at v66; GA in Winter '27 (v68 entry). Historical label.", "confirmed": true, "against": "v68 entry text", "checked": "2026-12-29"},
     { "version": "66", "match": "Complex template expressions in LWC (beta)", "status": "Beta at v66; GA in Winter '27 (v68 entry). Historical label.", "confirmed": true, "against": "v68 entry text", "checked": "2026-12-29"},
     { "version": "67", "match": "@IntegrationTest annotation (developer preview)", "status": "Still a developer preview.", "confirmed": true, "against": "https://developer.salesforce.com/docs/platform/apex-dev/references/apex-dev/apex-classes-annotation-integrationtest.md (Spring '27 docs)", "checked": "2026-12-29"},
-    { "version": "67", "match": "Elastic Limits for async jobs (beta)", "status": "Beta in Summer '26. The Spring '27 docs page carries no beta label; the release that made it GA is not stated there. Historical label.", "confirmed": true, "against": "https://developer.salesforce.com/docs/platform/apex-dev/references/apex-dev/apex-limits-elastic-limits.md (Spring '27 docs)", "checked": "2026-12-29"},
+    { "version": "67", "match": "Elastic Limits for async jobs (beta)", "status": "Beta in Summer '26. The Spring '27 docs page carries no beta label (the v68.0 copy still says Beta); the release that made it GA is not stated there. Historical label.", "confirmed": true, "against": "https://developer.salesforce.com/docs/platform/apex-dev/references/apex-dev/apex-limits-elastic-limits.md (Spring '27 docs)", "checked": "2026-12-29"},
     { "version": "68", "match": "Symbol Table API (beta)", "status": "Still Beta (named 'Symbol API (beta)' in the v69 entry).", "confirmed": true, "against": "https://developer.salesforce.com/docs/platform/api-tooling/guide/intro-rest-resources-apex-symbols.md (Spring '27 docs)", "checked": "2026-12-29"},
     { "version": "69", "match": "Symbol API (beta)", "status": "Beta in Spring '27 (the newest release in the registry).", "confirmed": true, "against": "https://developer.salesforce.com/docs/platform/api-tooling/guide/intro-rest-resources-apex-symbols.md (Spring '27 docs)", "checked": "2026-12-29"}
   ],
@@ -322,11 +322,11 @@
       "release": "Spring '27",
       "apex": {
         "changes": [
-          "At api >= 69 (Tooling API): executeAnonymous accepts POST requests, with the code in the request body. GET still works, but Salesforce recommends POST and says GET support may be removed in a future release",
+          "At Tooling API request version >= 69 (not the component's apiVersion): executeAnonymous accepts POST requests, with the code in the request body. GET still works, but Salesforce recommends POST because it keeps code out of standard HTTP access logs, and says GET support may be removed in a future release",
           "Symbol API (beta) — also returns SObject information, API and package versioning constraints, and ApexDoc comments for global Apex from installed packages compiled at API 69.0 or later; also reachable through the Salesforce MCP server"
         ],
         "breaking": [
-          "Release-wide (release update 'Apex API Versions 9.0 through 19.0 Retirement', not gated on component apiVersion): once an org enables it, Apex classes and triggers saved at 9.0–19.0 cannot be saved, deployed or run; the minimum is 20.0. Introduced in Spring '27, enforced in Summer '28"
+          "Release-wide (release update 'Apex API Versions 9.0 through 19.0 Retirement'; no bump to 69 is involved): once an org enables it, Apex classes and triggers saved at 9.0–19.0 cannot be saved, deployed or run; the minimum is 20.0. Introduced in Spring '27, enforced in Summer '28"
         ]
       },
       "flow": {
@@ -339,11 +339,9 @@
         "changes": [],
         "breaking": []
       },
-      "featuresUnlocked": [
-        "Anonymous Apex sent in a POST body: no URL length limit and no code in standard HTTP access logs (Tooling API at 69.0 or later)"
-      ],
+      "featuresUnlocked": [],
       "sources": [
-        "https://developer.salesforce.com/docs/atlas.en-us.apexcode.meta/apexcode/versioned_behavior_changes.md (Apex Versioned Behavior Changes, Version 69.0)",
+        "https://developer.salesforce.com/docs/platform/apex-dev/references/apex-dev/versioned-behavior-changes.md (Apex Versioned Behavior Changes, Version 69.0)",
         "https://developer.salesforce.com/docs/platform/apex-dev/references/apex-dev/apex-classes-version-retirement.md",
         "https://developer.salesforce.com/docs/platform/api-tooling/guide/intro-rest-resources-apex-anonymous.md",
         "https://developer.salesforce.com/docs/platform/api-tooling/guide/intro-rest-resources-apex-symbols.md",
