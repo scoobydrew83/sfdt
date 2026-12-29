@@ -9,6 +9,7 @@ vi.mock('execa', async (orig) => {
 });
 import { execa } from 'execa';
 import { runQualityGate, normalizePackageDirs } from '../../src/lib/quality-gate.js';
+import { renderQualitySummary } from '../../src/lib/pr-summary.js';
 
 const realExeca = (await vi.importActual('execa')).execa;
 const CLS = 'force-app/main/default/classes/A.cls';
@@ -121,6 +122,106 @@ describe('package directories as written in sfdx-project.json', () => {
   it('G17: a package directory outside the project root is refused, not silently skipped', async () => {
     await setUp('sfdx');
     await expect(runQualityGate(configFor('../elsewhere'), { base: 'base-ref' })).rejects.toThrow(/outside the project/);
+  });
+});
+
+describe('a link or a submodule cannot hide a change from the gate', () => {
+  const CLASSES = 'force-app/main/default/classes';
+  const BAD = '// VIOLATION ApexCRUDViolation 2: Validate CRUD permission\n';
+  const at = (...p) => path.join(root, ...p);
+  const commit = async (tag) => {
+    await git('add', '-A');
+    await git('commit', '-q', '-m', 'step');
+    if (tag) await git('tag', '-f', tag);
+  };
+  const link = async (file, to) => {
+    await fs.ensureDir(path.dirname(at(file)));
+    await fs.remove(at(file));
+    await fs.symlink(to, at(file));
+  };
+  const gitlink = (file, commitId) => git('update-index', '--add', '--cacheinfo', `160000,${commitId},${file}`);
+  const gate = (pkg = 'force-app', options = {}) => runQualityGate(configFor(pkg), { base: 'start', ...options });
+
+  beforeEach(async () => {
+    await setUp();
+    await writeClass([]);
+    await fs.outputFile(at('docs/old.txt'), 'x\n');
+    await commit('start');
+  });
+
+  const changes = {
+    'a class replaced by a link': [CLS, async () => { await fs.outputFile(at('docs/a.txt'), BAD); await link(CLS, '../../../../docs/a.txt'); }],
+    'a new link': [`${CLASSES}/B.cls`, async () => { await fs.outputFile(at('docs/a.txt'), BAD); await link(`${CLASSES}/B.cls`, '../../../../docs/a.txt'); }],
+    'a new linked folder': ['force-app/more', async () => { await fs.outputFile(at('docs/more/B.cls'), BAD); await link('force-app/more', '../docs/more'); }],
+    'a link above the package directory': ['force-app', async () => { await fs.move(at('force-app'), at('docs/app')); await link('force-app', 'docs/app'); }, 'force-app/main'],
+  };
+  it.each(Object.keys(changes))('%s fails it', async (name) => {
+    const [file, change, pkg] = changes[name];
+    await change();
+    await commit();
+    const { record, exitCode } = await gate(pkg);
+    expect(record.unscannedLinks).toEqual([file]);
+    expect(record).toMatchObject({ passed: false });
+    expect(exitCode).toBe(1);
+    expect(renderQualitySummary(record)).toContain(file);
+  });
+
+  it('a change to the target of a link that is already there fails it, another change does not', async () => {
+    await link(`${CLASSES}/B.cls`, '../../../../docs/old.txt');
+    await commit('start');
+    await fs.outputFile(at('docs/other.txt'), 'y');
+    await commit();
+    expect(await gate()).toMatchObject({ exitCode: 0, record: { unscannedLinks: [] } });
+    await fs.outputFile(at('docs/old.txt'), BAD);
+    await commit();
+    expect(await gate()).toMatchObject({ exitCode: 1, record: { unscannedLinks: [`${CLASSES}/B.cls`] } });
+  });
+
+  it('a submodule fails it, also when .gitmodules hides its changes', async () => {
+    await gitlink('force-app/sub', '1'.repeat(40));
+    await fs.outputFile(at('.gitmodules'), '[submodule "s"]\n\tpath = force-app/sub\n\turl = ./s\n\tignore = all\n');
+    await git('add', '.gitmodules');
+    await git('commit', '-q', '-m', 'sub');
+    await git('tag', '-f', 'start');
+    await gitlink('force-app/sub', '2'.repeat(40));
+    await git('commit', '-q', '-m', 'bump');
+    expect(await gate()).toMatchObject({ exitCode: 1, record: { unscannedLinks: ['force-app/sub'] } });
+  });
+
+  it('a link replaced by a file is scanned like any file', async () => {
+    await link(`${CLASSES}/B.cls`, '../../../../docs/old.txt');
+    await commit('start');
+    await fs.remove(at(CLASSES, 'B.cls'));
+    await fs.outputFile(at(CLASSES, 'B.cls'), BAD);
+    await commit();
+    const { record, exitCode } = await gate();
+    expect(record.unscannedLinks).toEqual([]);
+    expect(record.changedFiles).toEqual([`${CLASSES}/B.cls`]);
+    expect(exitCode).toBe(1);
+  });
+
+  it('links outside the package directories and a project without changes pass', async () => {
+    await link('docs/link.txt', 'old.txt');
+    await commit();
+    expect(await gate()).toMatchObject({ exitCode: 0, record: { unscannedLinks: [] } });
+  });
+
+  it('works in a project in a subdirectory whose link leads elsewhere in the repository', async () => {
+    root = path.join(top, 'sfdx');
+    await fs.outputFile(at('force-app/A.cls'), 'x\n');
+    await fs.symlink('../../docs/old.txt', at('force-app/B.cls'));
+    await commit('start');
+    await fs.outputFile(path.join(top, 'docs/old.txt'), BAD);
+    await commit();
+    expect(await gate()).toMatchObject({ exitCode: 1, record: { unscannedLinks: ['force-app/B.cls'] } });
+  });
+
+  it('a baseline update still writes the baseline and names the link', async () => {
+    await changes['a new link'][1]();
+    await commit();
+    const { record, exitCode } = await gate('force-app', { updateBaseline: true });
+    expect(exitCode).toBe(0);
+    expect(renderQualitySummary(record)).toContain('The baseline does not cover them');
   });
 });
 

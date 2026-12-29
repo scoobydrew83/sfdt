@@ -664,7 +664,9 @@ on old debt. The gate:
    (`sfdt pr comment --type quality` posts it; `--json` prints it).
 
 A scan that cannot run (Code Analyzer missing, or no results) fails the gate rather than passing it.
-No changed source files is a pass. Create the first baseline with
+A changed link (symlink) or submodule in a package directory, or a changed target of such a link, also
+fails the gate, because Code Analyzer does not scan what is behind it; the summary and `unscannedLinks`
+in `--json` name it. Commit the files themselves instead. No changed source files is a pass. Create the first baseline with
 `sfdt quality --gate --update-baseline` and commit `.sfdt/quality-baseline.json`; refresh it the same
 way after a deliberate clean-up. A baseline can hide old debt, so review its diff like code.
 

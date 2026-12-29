@@ -98,7 +98,7 @@ views offer a one-click **Run sfdt init** and links to the install docs.
 
 | Setting | Default | Description |
 | ------- | ------- | ----------- |
-| `sfdt.cliPath` | `sfdt` | Path to the sfdt binary. |
+| `sfdt.cliPath` | `sfdt` | Path to the sfdt binary. Read from your user settings only; a workspace cannot set it. |
 | `sfdt.defaultOrg` | `""` | Org alias passed as `--org`; empty uses the project default. |
 | `sfdt.dashboardPort` | `7654` | Port the `sfdt ui` server listens on. |
 | `sfdt.orgColor` | `false` | Opt-in: tint the window by org type (prod/sandbox/scratch) to prevent wrong-org mistakes. Merges its keys into the workspace `workbench.colorCustomizations` (`.vscode/settings.json`) when enabled, keeping your other colours there; disabling removes only the keys it wrote. While it is on it takes over `activityBar.background`, `titleBar.activeBackground`, `statusBar.background`, `titleBar.activeForeground` and `statusBar.foreground`: your own workspace value for one of them is replaced and not restored when the tint goes off. |

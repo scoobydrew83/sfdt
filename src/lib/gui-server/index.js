@@ -410,6 +410,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
       }
 
       if (!(await fs.pathExists(filePath))) return res.status(404).json({ error: 'Not found' });
+      assertOwnFile(filePath);
       await fs.remove(filePath);
       res.json({ ok: true });
     } catch (err) {
@@ -1260,8 +1261,8 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
       const items = diffInventories(sourceMap, targetMap);
       const payload = { date: new Date().toISOString(), source, target, items };
 
-      const fsExtra = (await import('fs-extra')).default;
-      await fsExtra.outputJson(path.join(logDir, 'compare-latest.json'), payload, { spaces: 2 });
+      assertOwnFile(path.join(logDir, 'compare-latest.json'));
+      await fs.outputJson(path.join(logDir, 'compare-latest.json'), payload, { spaces: 2 });
 
       res.json(payload);
     } catch (err) {

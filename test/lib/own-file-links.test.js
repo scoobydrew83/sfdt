@@ -3,9 +3,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Command } from 'commander';
+import request from 'supertest';
+import { createGuiApp } from '../../src/lib/gui-server/index.js';
 import { registerSkillsCommand } from '../../src/commands/skills.js';
+import { registerFeatureFlagsCommand } from '../../src/commands/feature-flags.js';
 import { registerTestCommand } from '../../src/commands/test.js';
 import { runCiInit } from '../../src/commands/ci.js';
+import { gatherLatestTestResults, readDeployHistory, readLatestPreflight, readLatestTestRuns } from '../../src/lib/ai-context.js';
 import { assertOwnFile } from '../../src/lib/safe-path.js';
 import { archiveSnapshot, writeLog, writeRawLog } from '../../src/lib/log-writer.js';
 import { saveSummarySnapshot } from '../../src/lib/pr-summary.js';
@@ -18,6 +22,8 @@ import { assertScriptResults, runScript } from '../../src/lib/script-runner.js';
 import { exportDataSet } from '../../src/lib/data-runner.js';
 import { generateDocs } from '../../src/lib/doc-generator.js';
 import { persistApexGuruSnapshot } from '../../src/lib/apexguru-runner.js';
+
+vi.mock('../../src/lib/org-inventory.js', async (original) => ({ ...(await original()), fetchInventory: async () => new Map([['ApexClass', new Set(['A'])]]) }));
 
 let top;
 let project;
@@ -163,10 +169,75 @@ describe('sfdt writes none of its own files through a link in the repository', (
     expect(fs.readFileSync(path.join(outside, 'keep'), 'utf8')).toBe('KEEP');
   });
 
+  it('and does not remove the feature flags through one', async () => {
+    fs.rmdirSync(path.join(project, '.sfdt'));
+    fs.writeFileSync(path.join(outside, 'feature-flags.json'), '{}');
+    link('.sfdt', '../outside');
+    vi.spyOn(process, 'cwd').mockReturnValue(project);
+    vi.spyOn(console, 'error').mockReturnValue(undefined);
+    vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+    const program = new Command().exitOverride();
+    registerFeatureFlagsCommand(program);
+    await program.parseAsync(['node', 'sfdt', 'feature-flags', 'clear', '--remove', '--json']);
+    process.exitCode = undefined;
+    expect(fs.readdirSync(outside).sort()).toEqual(['feature-flags.json', 'keep']);
+  });
+
+  it.each([
+    ['logs/test-results/latest.json', gatherLatestTestResults, ''],
+    ['logs/test-results/1.json', gatherLatestTestResults, ''],
+    ['logs/test-results/1.json', readLatestTestRuns, []],
+    ['logs/preflight-latest.json', readLatestPreflight, null],
+    ['logs/preflight_1.json', readLatestPreflight, null],
+    ['logs/deploy-history.json', readDeployHistory, []],
+  ])('and gives an AI prompt nothing from a linked %s', async (at, read, nothing) => {
+    const secret = JSON.stringify([{ secret: 1, result: { summary: { passing: 1 } } }]);
+    const text = at.includes('history') ? secret : secret.slice(1, -1);
+    fs.writeFileSync(path.join(outside, 'secret'), text);
+    link(at, path.join(outside, 'secret'));
+    expect(await read(config())).toEqual(nothing);
+    fs.unlinkSync(path.join(project, at));
+    fs.writeFileSync(path.join(project, at), text);
+    expect(await read(config())).not.toEqual(nothing);
+  });
+
   it('and still writes them in an ordinary project', async () => {
     for (const [, write] of Object.values(writers)) await write();
     expect(await saveSummarySnapshot(config(), 'quality', { passed: true })).toBe(path.join(logs(), 'quality-gate-latest.json'));
     expect(fs.readdirSync(logs()).length).toBeGreaterThan(4);
+  });
+});
+
+describe('the dashboard', () => {
+  const send = async (method, url, body) => {
+    const app = createGuiApp({ _projectRoot: project, _configDir: path.join(project, '.sfdt'), logDir: logs(), features: {} }, '1.0.0', 7654);
+    const res = await request(app)[method](url).set('Authorization', `Bearer ${app.launchToken}`).send(body);
+    app.cleanup?.();
+    return res;
+  };
+  const compare = () => send('post', '/api/compare', { source: 'a', target: 'b' });
+  const remove = () => send('delete', '/api/test-runs/run.json');
+
+  it('does not write the result of Compare through a link', async () => {
+    link('logs/compare-latest.json', '../../outside/keep');
+    expect((await compare()).status).toBe(500);
+    expect(fs.readFileSync(path.join(outside, 'keep'), 'utf8')).toBe('KEEP');
+  });
+
+  it('does not delete a test run through a linked folder', async () => {
+    fs.writeFileSync(path.join(outside, 'run.json'), '{}');
+    link('logs/test-results', '../../outside');
+    expect((await remove()).status).toBe(500);
+    expect(fs.existsSync(path.join(outside, 'run.json'))).toBe(true);
+  });
+
+  it('still does both in an ordinary project', async () => {
+    fs.mkdirSync(path.join(logs(), 'test-results'), { recursive: true });
+    fs.writeFileSync(path.join(logs(), 'test-results/run.json'), '{}');
+    expect((await compare()).status).toBe(200);
+    expect((await remove()).status).toBe(200);
+    expect(fs.readdirSync(path.join(logs(), 'test-results'))).toEqual([]);
+    expect(fs.existsSync(path.join(logs(), 'compare-latest.json'))).toBe(true);
   });
 });
 
@@ -203,20 +274,22 @@ describe('sfdt skills export', () => {
   });
 });
 
-describe('source files that write without a link check', () => {
-  const WRITES = /\b(?:fs|fsExtra|fsp)\.(?:outputJson|outputFile|writeJson|writeFile|appendFile|createWriteStream|copy|move|ensureFile)(?:Sync)?\(|new DatabaseSync\(/;
+describe('functions and routes that write or remove without a link check', () => {
+  const WRITES = /\b(?:fs|fsExtra|fsp)\.(?:outputJson|outputFile|writeJson|writeFile|appendFile|createWriteStream|copy|move|ensureFile|remove|unlink|rm|emptyDir)(?:Sync)?\((?!tmpDir)|new DatabaseSync\(/;
+  const START = /^(?=(?:export |async |function | {2}app\.(?:get|post|put|patch|delete)\())/m;
   const WITHOUT_OWN_FILES = [
-    'commands/docs.js', 'commands/events.js', 'commands/ui.js',
-    'lib/apex-runner.js', 'lib/automation-runner.js', 'lib/bridge/token.js', 'lib/ci-doctor.js', 'lib/file-lock.js',
-    'lib/mcp-server.js', 'lib/parallel-retrieve.js', 'lib/pull-cache.js', 'lib/review-runner.js',
+    'commands/deploy.js', 'commands/docs.js', 'commands/events.js', 'commands/ui.js',
+    'lib/apex-runner.js', 'lib/api-callers.js', 'lib/automation-runner.js', 'lib/bridge/token.js', 'lib/ci-doctor.js', 'lib/file-lock.js',
+    'lib/ledger.js', 'lib/mcp-server.js', 'lib/native-host.js', 'lib/parallel-retrieve.js', 'lib/pull-cache.js',
+    'lib/quality-gate.js', 'lib/review-runner.js',
     'lib/smart-deploy.js', 'lib/soql-runner.js', 'lib/throwaway-project.js',
   ];
 
-  it('are only those that write none of the files of sfdt in a project, or whose callers check', () => {
+  it('are only in files that write none of the files of sfdt in a project, or whose callers check', () => {
     const src = path.resolve('src');
     const found = fs.readdirSync(src, { recursive: true }).filter((file) => file.endsWith('.js')).filter((file) => {
       const text = fs.readFileSync(path.join(src, file), 'utf8');
-      return WRITES.test(text) && !/assertOwnFile|assertNoLinkOut|Contained/.test(text);
+      return text.split(START).some((part) => WRITES.test(part) && !/assertOwnFile|assertNoLinkOut|Contained/.test(part));
     });
     expect(found.map((file) => file.split(path.sep).join('/')).sort()).toEqual(WITHOUT_OWN_FILES);
   });

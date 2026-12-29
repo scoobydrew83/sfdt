@@ -30,6 +30,7 @@ let caResults;
 function wire({ changed = [CLS, FLOW, 'README.md'], analyzer = 'ok' } = {}) {
   execa.mockImplementation(async (cmd, args) => {
     if (cmd === 'git' && args[0] === 'diff') return { exitCode: 0, stdout: changed.map((f) => `M\0${f}\0`).join(''), stderr: '' };
+    if (cmd === 'git' && args[0] === 'ls-tree') return { exitCode: 0, stdout: '', stderr: '' };
     if (cmd === 'git' && args[0] === 'merge-base') return { exitCode: 0, stdout: 'abc1234', stderr: '' };
     if (cmd === 'sf' && args[0] === 'code-analyzer') {
       if (analyzer === 'missing') return { exitCode: 1, stdout: '', stderr: 'command code-analyzer not found' };

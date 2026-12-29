@@ -154,6 +154,7 @@ export function registerFeatureFlagsCommand(program) {
         const file = flagsPath();
         const existed = await fs.pathExists(file);
         if (options.remove) {
+          assertOwnFile(file);
           if (existed) await fs.remove(file);
         } else {
           await writeFlags(file, { disabled: [] });

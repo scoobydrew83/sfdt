@@ -26,6 +26,8 @@ its first menu (#169).
   repository, set `SFDT_ALLOW_UNSAFE_CONFIG=1`.
 - When your `logs` folder is a link that leads out of the project, sfdt no longer writes logs there,
   and `sfdt test`, `sfdt drift` and `sfdt rollback` stop with an error before they start.
+- `sfdt quality --gate` fails when a link or a submodule in a package directory changed, or the target of
+  such a link, because Code Analyzer does not scan what is behind it. Commit the files themselves instead.
 - `sfdt skills export` stops with an error when `AGENTS.md` or another file it writes is a link that leads out
   of the project. Links inside the project work as before.
 - `sfdt explain` with no file reads the latest deploy log only, no longer the newest log of any kind.
@@ -53,7 +55,11 @@ its first menu (#169).
 - **sfdt does not write its own files through a link in the repository.** A link committed as, for example,
   `logs/quality-gate-latest.json` made `sfdt quality --gate` overwrite the file it leads to. The logs,
   results, run history and ledger in the log folder, the files in `.sfdt` and the pages of `sfdt docs generate`
-  are now refused when they are a link or when a linked folder leads out of the project.
+  are now refused when they are a link or when a linked folder leads out of the project. The dashboard's
+  Compare and its delete button for test runs do the same, and AI prompts leave out logs behind such links.
+- **A link or a submodule can no longer hide Apex from `sfdt quality --gate`.** A branch could put a class in
+  a text file outside the package directories and replace the class with a link to it. Code Analyzer reports
+  nothing for a link, so the gate passed, in 0.30.1 and earlier too. The gate now fails and names it.
 - **A repository can no longer read environment variables through `sf`.** `sf` looks for a newer version of
   itself, at the registry an `.npmrc` in the project names, and that file can put environment variables such as
   a CI token into the address. So `sfdt quality --gate` on a branch with such a file could send them to a
