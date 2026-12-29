@@ -9,6 +9,7 @@ import {
   decodedName as decoded,
   hasNoFileOfItsOwn,
   sharedFileOf,
+  wholeFileOf,
 } from './shared-metadata-files.js';
 import { createThrowawayProject, moveFile } from './throwaway-project.js';
 
@@ -53,6 +54,21 @@ function manifestOf(batch) {
     else types.set(type, [name]);
   }
   return buildManifest(types);
+}
+
+async function mayTrackSource(targetOrg, options) {
+  const args = ['sobject', 'describe', '--sobject', 'SourceMember', '--use-tooling-api', '--target-org', targetOrg, '--json'];
+  const described = await execa('sf', args, { ...options, reject: false });
+  return !(described?.exitCode > 0 && String(described.stdout).includes('The requested resource does not exist'));
+}
+
+const DAMAGED_TRACKING_STORE = /Invalid checksum in GitIndex buffer|Index file is empty/;
+
+export const failedBatches = ({ errors, unknownTypes = [] }) =>
+  errors.filter(({ batch }) => !batch?.length || !batch.every((member) => unknownTypes.includes(typeOf(member))));
+
+function withoutCommand(err) {
+  return [err.escapedCommand, err.command].filter(Boolean).reduce((text, command) => text.replaceAll(command, 'sf project retrieve start'), err.message);
 }
 
 const isNamedOrg = (value) => typeof value === 'string' && value.trim() !== '' && !value.startsWith('-');
@@ -174,7 +190,7 @@ export function readReport(stdout) {
 /** Why a batch failed: the message of the error `sf --json` prints, else what execa says. */
 export function failureText(err) {
   const envelope = parseJson(err?.stdout);
-  return typeof envelope?.message === 'string' && envelope.message.trim() ? envelope.message : err.message;
+  return typeof envelope?.message === 'string' && envelope.message.trim() ? envelope.message : withoutCommand(err);
 }
 
 /**
@@ -205,8 +221,8 @@ function unknownTypeIn(batch, error) {
   const unknown = unknownTypeNamed(error);
   if (!unknown) return null;
   const named = unknown.type.toLowerCase();
-  const members = batch.filter((member) => typeOf(member).toLowerCase() === named);
-  return members.length > 0 ? { type: typeOf(members[0]), reason: unknown.reason, members } : null;
+  const members = batch.filter((member) => [member, wholeFileOf(member)].some((m) => typeOf(m).toLowerCase() === named));
+  return members.length > 0 ? { types: [...new Set(members.map(typeOf))], reason: unknown.reason, members } : null;
 }
 
 /**
@@ -367,8 +383,9 @@ async function settleBatch({ batch, staging, report, unreadable }) {
  * local source conflicts with a change in the org (`SourceConflictError`). A
  * throwaway project has no local source, so nothing can conflict there and no
  * batch needs `--ignore-conflicts`. Without `outputDir` the files go into the
- * project's source, so the retrieve runs in the project and a conflict has to
- * fail the batch instead of overwriting the local change.
+ * project's source, so the retrieve runs in the project and a conflict the
+ * Salesforce CLI reports fails the batch. It reports none for a label, and
+ * none without source tracking: those local changes are overwritten.
  *
  * `outputDir` has to be inside the project `cwd`, which must then be the
  * project's root. It must also not be excluded by the project's `.forceignore`
@@ -391,16 +408,15 @@ async function settleBatch({ batch, staging, report, unreadable }) {
  * the project would each write that file, and one would undo the other; with
  * `outputDir` the file of the later batch would replace the earlier one. One
  * request can carry them however many they are, since they are one file of the
- * retrieve; a batch that is larger than `batchSize` for this reason names its
+ * retrieve. Without `outputDir` the parent is requested instead of its parts
+ * (labels excepted, which the Salesforce CLI merges); a batch that is larger than `batchSize` for this reason names its
  * members in a package.xml, because a command line has a limited length.
  *
  * The batches of one window run side by side, each as its own `sf` process.
- * Without `outputDir`, against a source-tracked org, those processes share the
- * project's source-tracking store (`.sf/orgs/<org id>/localSourceTracking`), and
- * a batch can fail on it as a whole: against two scratch orgs, 3 of 8 pull
- * batches ended with "isomorphic-git error: Invalid checksum in GitIndex buffer"
- * (Salesforce CLI 2.161.16). With `outputDir` no two processes share a store;
- * such a batch can still fail as a whole for another reason. So every batch that
+ * Without `outputDir`, against a source-tracked org, those processes would share
+ * the project's source-tracking store (`.sf/orgs/<org id>/localSourceTracking`)
+ * and can damage it (Salesforce CLI 2.161.16), so the batches run one at a time
+ * unless the org is known to have no source tracking. Every batch that
  * failed as a whole (the Salesforce CLI exited with an error, or printed an
  * error instead of a result) is run again after
  * the parallel pass, one at a time and once. A batch that then works counts like
@@ -467,10 +483,12 @@ export async function parallelRetrieve(delta, config, { targetOrg, cwd, outputDi
     const options = { timeout, ...(signal ? { cancelSignal: signal } : {}) };
     let temp = null;
     const argsIn = async (folderForManifest) => {
-      let named = batch.flatMap((m) => ['--metadata', m]);
-      if (batch.length > batchSize) {
+      // GUARD(test: test/lib/parallel-retrieve.test.js::#126: a part of a shared file is retrieved with its whole file, so the other parts stay): sf rewrites the local file with only the parts it retrieved
+      const asked = outputDir ? batch : [...new Set(batch.map(wholeFileOf))];
+      let named = asked.flatMap((m) => ['--metadata', m]);
+      if (asked.length > batchSize) {
         const manifest = path.join(await folderForManifest(), 'package.xml');
-        await fs.writeFile(manifest, manifestOf(batch));
+        await fs.writeFile(manifest, manifestOf(asked));
         named = ['--manifest', manifest];
       }
       return ['project', 'retrieve', 'start', ...named, '--target-org', targetOrg];
@@ -489,7 +507,7 @@ export async function parallelRetrieve(delta, config, { targetOrg, cwd, outputDi
       if (read.failure) return { ...run, ok: false, error: read.failure, again: true };
       return { ...run, ok: true, ...read };
     } catch (err) {
-      return { ...run, ok: false, error: outputDir ? failureText(err) : err.message, again: exitedWithError(err) };
+      return { ...run, ok: false, error: outputDir ? failureText(err) : withoutCommand(err), again: exitedWithError(err) };
     } finally {
       if (temp) await fs.rm(temp, { recursive: true, force: true }).catch(() => {});
     }
@@ -527,8 +545,11 @@ export async function parallelRetrieve(delta, config, { targetOrg, cwd, outputDi
 
   const failed = [];
 
-  for (let i = 0; i < batches.length; i += parallelism) {
-    const window = batches.slice(i, i + parallelism);
+  // GUARD(test: test/lib/parallel-retrieve.test.js::#122: batches run one at a time unless the org is known to have no source tracking): sf processes side by side can damage the project's tracking store
+  const oneAtATime = !outputDir && batches.length > 1 && parallelism > 1 && (await mayTrackSource(targetOrg, { cwd, timeout, ...(signal ? { cancelSignal: signal } : {}) }));
+  const sideBySide = oneAtATime ? 1 : parallelism;
+  for (let i = 0; i < batches.length; i += sideBySide) {
+    const window = batches.slice(i, i + sideBySide);
     const runs = await Promise.all(window.map((batch, offset) => runBatch(batch, i + offset + 1)));
     for (const run of runs) {
       await settle(run);
@@ -551,13 +572,13 @@ export async function parallelRetrieve(delta, config, { targetOrg, cwd, outputDi
       if (unknown && leftOut < MAX_UNKNOWN_TYPES_PER_BATCH) {
         // GUARD(test: test/lib/parallel-retrieve.test.js::U015: a batch that fails on a metadata type the Salesforce CLI does not know is): one unknown type must not cost the batch its other members
         leftOut += 1;
-        unknownTypes.add(unknown.type);
+        unknown.types.forEach((type) => unknownTypes.add(type));
         next = run.batch.filter((member) => !unknown.members.includes(member));
         errors.push({
           batch: unknown.members,
           error:
             `Not retrievable with the Salesforce CLI: ${unknown.reason} The ${unknown.members.length} component(s) of the type ` +
-            `${unknown.type} were left out` +
+            `${unknown.types.join(', ')} were left out` +
             (next.length > 0 ? ' and the rest of their batch was retrieved again.' : '.'),
         });
       } else if (!unknown && !retried && run.again) {
@@ -579,6 +600,14 @@ export async function parallelRetrieve(delta, config, { targetOrg, cwd, outputDi
       });
     }
     progress();
+  }
+
+  const damaged = outputDir ? undefined : errors.find(({ error }) => DAMAGED_TRACKING_STORE.test(error));
+  if (damaged) {
+    damaged.error +=
+      `\nThe source tracking files of this project are damaged. To repair them, note your local changes that are not deployed yet, delete the folder ` +
+      `.sf/orgs/<id of the org>/localSourceTracking in the project, then run "sf project reset tracking --no-prompt --target-org ${targetOrg}". ` +
+      'Afterwards the Salesforce CLI takes the project and the org to be in sync.';
   }
 
   return {

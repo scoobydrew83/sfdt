@@ -28,6 +28,7 @@ import { buildSourceDirArgs, packageDiffScope } from '../source-dirs.js';
 import { initCache, getDelta, updateCache } from '../pull-cache.js';
 import { DEFAULT_UI_PORT } from '../ui-port.js';
 import { parallelRetrieve } from '../parallel-retrieve.js';
+import { wholeFileOf } from '../shared-metadata-files.js';
 import { GRAPH_SOURCE_TYPES, resolveQueryFor, neighborsQuery } from '@sfdt/flow-core';
 import { runGapReport } from '../source-dependencies.js';
 import { listPackages, comparePackages, readPackageNotes, writePackageNote } from '../packages-runner.js';
@@ -1176,7 +1177,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
             emit({ type: 'result', exitCode: 1, retrieved: 0, elapsed });
             return;
           }
-          const typeArgs = group.metadata.flatMap((t) => ['--metadata', t]);
+          const typeArgs = [...new Set(group.metadata.map(wholeFileOf))].flatMap((t) => ['--metadata', t]);
           const exitCode = await streamChild(spawn(toolPath('sf'), ['project', 'retrieve', 'start', ...typeArgs, '--target-org', org], {
             cwd: projectRoot,
             stdio: ['ignore', 'pipe', 'pipe'],

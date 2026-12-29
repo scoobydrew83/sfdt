@@ -6,9 +6,10 @@ import { execa } from '../lib/exec.js';
 import { loadConfig } from '../lib/config.js';
 import { fetchOrgInventory } from '../lib/org-inventory.js';
 import { initCache, getDelta, updateCache, getCacheStatus } from '../lib/pull-cache.js';
-import { parallelRetrieve } from '../lib/parallel-retrieve.js';
+import { failedBatches, parallelRetrieve } from '../lib/parallel-retrieve.js';
 import { buildSourceDirArgs } from '../lib/source-dirs.js';
 import { buildRetrieveArgs, runRetrieveJson } from '../lib/retrieve-runner.js';
+import { wholeFileOf } from '../lib/shared-metadata-files.js';
 import { print, emitJson, emitJsonError } from '../lib/output.js';
 import { resolveExitCode } from '../lib/exit-codes.js';
 
@@ -20,7 +21,7 @@ export function registerPullCommand(program) {
     .option('--full', 'force full retrieve and rebuild cache')
     .option('--status', 'show cache status and exit')
     .option('--org <alias>', 'With --metadata or --manifest: org to retrieve from (default: config.defaultOrg)')
-    .option('--metadata <Type[:Name]>', 'Repeatable. Retrieve exactly this metadata, without the cache', (value, previous) => [...(previous ?? []), value])
+    .option('--metadata <Type[:Name]>', 'Repeatable. Retrieve this metadata, without the cache; a workflow alert or similar part comes with its whole file', (value, previous) => [...(previous ?? []), value])
     .option('--manifest <file>', 'Retrieve exactly the metadata of this package.xml, without the cache')
     .option('--json', 'Emit structured JSON to stdout (with --metadata or --manifest)')
     .action(async (options) => {
@@ -184,7 +185,8 @@ async function smartPull(config, { projectRoot, cacheDir, orgAlias, full = false
       cwd: projectRoot,
       onProgress: ({ retrieved, total }) => { progressSpinner.text = `Retrieving... ${retrieved}/${total}`; },
     });
-    progressSpinner.succeed(`Retrieved ${result.retrieved}/${result.total} component(s)`);
+    const failed = failedBatches(result).length;
+    progressSpinner[failed ? 'fail' : 'succeed'](`Retrieved ${result.retrieved}/${result.total} component(s)`);
 
     if (result.errors.length > 0) {
       console.error(chalk.yellow(`${result.errors.length} batch(es) had errors:`));
@@ -209,6 +211,7 @@ async function smartPull(config, { projectRoot, cacheDir, orgAlias, full = false
         print.success(`Cache updated for ${result.retrieved} successfully retrieved component(s)`);
       }
     }
+    if (failed) throw new Error(`Retrieved ${result.retrieved} of ${result.total} component(s); ${failed} batch(es) failed.`);
   } finally {
     db.close();
   }
@@ -229,6 +232,6 @@ async function pullProfiles(projectRoot, orgAlias) {
 async function pullGroup(config, projectRoot, orgAlias, groupKey) {
   const group = config.pullConfig?.pullGroups?.[groupKey];
   if (!group) throw new Error(`Pull group "${groupKey}" not found in pullConfig`);
-  const typeArgs = (group.metadata ?? []).flatMap((t) => ['--metadata', t]);
+  const typeArgs = [...new Set((group.metadata ?? []).map(wholeFileOf))].flatMap((t) => ['--metadata', t]);
   await execa('sf', ['project', 'retrieve', 'start', ...typeArgs, '--target-org', orgAlias], { stdio: 'inherit', cwd: projectRoot });
 }

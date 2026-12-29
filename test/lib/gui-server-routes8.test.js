@@ -107,7 +107,7 @@ const MOCK_CONFIG = {
   features: { ai: false },
   pullConfig: {
     pullGroups: {
-      ui: { metadata: ['ApexClass:Foo', 'LightningComponentBundle:bar'] },
+      ui: { metadata: ['ApexClass:Foo', 'LightningComponentBundle:bar', 'WorkflowAlert:Account.A1', 'WorkflowRule:Account.R1'] },
       empty: { metadata: [] },
       bad: { metadata: ['Not A Valid Entry'] },
     },
@@ -329,6 +329,7 @@ describe('POST /api/pull — spawning modes', () => {
       .send({ mode: 'group', targetOrg: 'dev', groupKey: 'ui' });
 
     expect(spawn).toHaveBeenCalledOnce();
+    expect(spawn.mock.calls[0][1].filter((arg) => arg.startsWith('Workflow'))).toEqual(['Workflow:Account']);
     const events = collectSse(res.text);
     expect(events.at(-1)).toMatchObject({ type: 'result', exitCode: 0 });
   });

@@ -2,6 +2,7 @@ import path from 'path';
 import { execa } from './exec.js';
 import { failure, plainOutput } from './script-json.js';
 import { safeParse } from './org-query.js';
+import { wholeFileOf } from './shared-metadata-files.js';
 
 /** `Type` or `Type:Name`. A name may hold spaces, slashes and `*`, no control characters. */
 const METADATA_RE = /^[A-Za-z][A-Za-z0-9]*(:[^\u0000-\u001f\u007f]+)?$/;
@@ -19,7 +20,7 @@ export function buildRetrieveArgs({ metadata = [], manifest }, org) {
   for (const item of metadata) {
     if (!METADATA_RE.test(item)) throw new Error(`Not a metadata type or component: "${item}". Use Type or Type:Name, e.g. ApexClass:MyClass.`);
   }
-  const what = manifest ? ['--manifest', manifest] : metadata.flatMap((m) => ['--metadata', m]);
+  const what = manifest ? ['--manifest', manifest] : [...new Set(metadata.map(wholeFileOf))].flatMap((m) => ['--metadata', m]);
   return ['project', 'retrieve', 'start', ...what, '--target-org', org];
 }
 
