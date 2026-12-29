@@ -1,6 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import path from 'path';
 import fs from 'fs-extra';
+import { assertOwnFile } from './safe-path.js';
 
 const SCHEMA = `
   CREATE TABLE IF NOT EXISTS runs (
@@ -24,6 +25,7 @@ function dbPathFor(logDir) {
 }
 
 function openDb(logDir) {
+  for (const suffix of ['', '-journal', '-wal', '-shm']) assertOwnFile(dbPathFor(logDir) + suffix);
   const db = new DatabaseSync(dbPathFor(logDir));
   db.exec(SCHEMA);
   return db;
@@ -46,6 +48,7 @@ function openDb(logDir) {
 export async function recordRun(logDir, run) {
   if (!logDir || !run || !run.type) return;
   try {
+    assertOwnFile(path.join(logDir, 'entry'));
     await fs.ensureDir(logDir);
     const db = openDb(logDir);
     try {

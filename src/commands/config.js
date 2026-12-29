@@ -4,6 +4,7 @@ import { getConfigDir, loadConfig } from '../lib/config.js';
 import { print } from '../lib/output.js';
 import { resolveExitCode } from '../lib/exit-codes.js';
 import { setNestedValue, getNestedValue, coerceConfigValue } from '../lib/config-utils.js';
+import { assertOwnFile } from '../lib/safe-path.js';
 
 export function registerConfigCommand(program) {
   const configCmd = program
@@ -20,6 +21,7 @@ export function registerConfigCommand(program) {
         const obj = await fs.readJson(configPath);
         const coerced = coerceConfigValue(value);
         setNestedValue(obj, key, coerced);
+        assertOwnFile(configPath);
         await fs.writeJson(configPath, obj, { spaces: 2 });
         print.success(`Set ${key} = ${coerced}`);
       } catch (err) {

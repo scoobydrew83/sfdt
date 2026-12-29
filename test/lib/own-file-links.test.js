@@ -1,0 +1,174 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { runCiInit } from '../../src/commands/ci.js';
+import { assertOwnFile } from '../../src/lib/safe-path.js';
+import { archiveSnapshot, writeLog, writeRawLog } from '../../src/lib/log-writer.js';
+import { saveSummarySnapshot } from '../../src/lib/pr-summary.js';
+import { queryRuns, recordRun } from '../../src/lib/run-history.js';
+import { recordIntent } from '../../src/lib/ledger.js';
+import { writePool } from '../../src/lib/scratch-pool.js';
+import { setPromptOverride } from '../../src/lib/prompts.js';
+import { cleanupParkedResults, parkIfNeeded } from '../../src/lib/mcp-parking.js';
+import { assertScriptResults, runScript } from '../../src/lib/script-runner.js';
+import { exportDataSet } from '../../src/lib/data-runner.js';
+import { generateDocs } from '../../src/lib/doc-generator.js';
+import { persistApexGuruSnapshot } from '../../src/lib/apexguru-runner.js';
+
+let top;
+let project;
+let outside;
+const link = (at, to) => {
+  fs.mkdirSync(path.dirname(path.join(project, at)), { recursive: true });
+  fs.symlinkSync(to, path.join(project, at));
+};
+const logs = () => path.join(project, 'logs');
+
+beforeEach(() => {
+  top = fs.mkdtempSync(path.join(os.tmpdir(), 'sfdt-own-'));
+  project = path.join(top, 'project');
+  outside = path.join(top, 'outside');
+  fs.mkdirSync(path.join(project, '.sfdt'), { recursive: true });
+  fs.mkdirSync(outside);
+  fs.writeFileSync(path.join(project, 'sfdx-project.json'), '{}');
+  fs.writeFileSync(path.join(outside, 'keep'), 'KEEP');
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+  fs.rmSync(top, { recursive: true, force: true });
+});
+
+describe('assertOwnFile', () => {
+  it('allows files in the project, new folders, and a log folder that is set outside every project', () => {
+    for (const file of [path.join(logs(), 'a/b/c.json'), path.join(project, '.sfdt/config.json'), path.join(outside, 'logs/x.json')]) {
+      expect(() => assertOwnFile(file)).not.toThrow();
+    }
+  });
+
+  it('refuses a linked file, a linked folder and a link that leads nowhere', () => {
+    link('logs/a.json', '../../outside/keep');
+    link('linked', '../outside');
+    link('dangling', '../outside/none');
+    expect(() => assertOwnFile(path.join(logs(), 'a.json'))).toThrow(/a\.json: symlinks are not allowed/);
+    expect(() => assertOwnFile(path.join(project, 'linked/new/a.json'))).toThrow(/outside the project/);
+    expect(() => assertOwnFile(path.join(project, 'dangling/a.json'))).toThrow(/outside the project/);
+  });
+
+  it('refuses a linked folder that has project files of its own', () => {
+    fs.writeFileSync(path.join(outside, 'sfdx-project.json'), '{}');
+    link('logs', '../outside');
+    expect(() => assertOwnFile(path.join(logs(), 'a.json'))).toThrow(/outside the project/);
+  });
+
+  it('works in a project that is itself opened through a link', () => {
+    fs.symlinkSync(project, path.join(top, 'alias'));
+    expect(() => assertOwnFile(path.join(top, 'alias/logs/a.json'))).not.toThrow();
+  });
+});
+
+describe('a script does not start when its results would go through a link', () => {
+  it.each([
+    ['ops/drift.sh', 'logs/drift-latest.json', 'keep'],
+    ['ops/rollback.sh', 'logs/rollback-backups', ''],
+    ['core/enhanced-test-runner.sh', 'logs/test-results', ''],
+  ])('%s', async (script, at, target) => {
+    expect(() => assertScriptResults(script, { _projectRoot: project })).not.toThrow();
+    link(at, path.join('../../outside', target));
+    await expect(runScript(script, { _projectRoot: project, logDir: logs() })).rejects.toThrow(/outside the project|not allowed/);
+  });
+});
+
+describe('sfdt writes none of its own files through a link in the repository', () => {
+  const config = () => ({ _projectRoot: project, _configDir: path.join(project, '.sfdt'), logDir: logs() });
+  const writers = {
+    'a log': ['logs', () => writeLog(logs(), 'quality', {}, {})],
+    'a raw log': ['logs/deploy-results', () => writeRawLog(logs(), 'deploy', 'x')],
+    'a snapshot': ['logs/audit-results', () => archiveSnapshot(logs(), 'audit-results', {})],
+    'a run': ['logs', () => recordRun(logs(), { type: 'audit' })],
+    'the ledger': ['logs', () => recordIntent(logs(), { org: 'o', kind: 'k', target: 't', summary: 's' })],
+    'the ApexGuru result': ['logs', () => persistApexGuruSnapshot(config(), { findings: [] })],
+    'the scratch pool': ['.sfdt', () => writePool(config(), { members: [] })],
+    'a prompt': ['.sfdt', () => setPromptOverride('review', 'x', config()._configDir)],
+    'a parked result': ['.sfdt/cache', () => parkIfNeeded('x'.repeat(100), { ...config(), mcp: { parking: { enabled: true, thresholdBytes: 1 } } })],
+  };
+
+  it.each(Object.keys(writers))('%s', async (name) => {
+    const [folder, write] = writers[name];
+    if (folder === '.sfdt') fs.rmdirSync(path.join(project, '.sfdt'));
+    link(folder, path.relative(path.dirname(path.join(project, folder)), outside));
+    await Promise.resolve().then(write).catch((err) => expect(err.message).toMatch(/outside the project|not allowed/));
+    expect(fs.readdirSync(outside)).toEqual(['keep']);
+  });
+
+  it.each(['history.db', 'history.db-journal'])('the run history, when %s is a link', async (name) => {
+    link(`logs/${name}`, '../../outside/keep');
+    await recordRun(logs(), { type: 'audit' });
+    expect(queryRuns(logs())).toEqual([]);
+    expect(fs.readFileSync(path.join(outside, 'keep'), 'utf8')).toBe('KEEP');
+    expect(fs.existsSync(path.join(logs(), 'history.db')) && name !== 'history.db').toBe(false);
+  });
+
+  it('the generated docs', async () => {
+    link('docs/index.md', '../../outside/keep');
+    await expect(generateDocs(config())).rejects.toThrow(/not allowed/);
+    expect(fs.readFileSync(path.join(outside, 'keep'), 'utf8')).toBe('KEEP');
+  });
+
+  it.each([['data', ''], ['data/Account.json', 'keep']])('an exported data set, when %s is a link', async (at, target) => {
+    fs.mkdirSync(path.join(project, '.sfdt/data/qa'), { recursive: true });
+    fs.writeFileSync(path.join(project, '.sfdt/data/qa/queries.json'), '["SELECT Id FROM Account"]');
+    link(path.join('.sfdt/data/qa', at), path.join(outside, target));
+    await expect(exportDataSet(config(), 'qa', 'no-such-org')).rejects.toThrow(/outside the project|not allowed/);
+    expect(fs.readdirSync(outside)).toEqual(['keep']);
+  });
+
+  it('a CI template of its own', async () => {
+    link('.sfdt/ci/gitlab-monitor.yml', path.join(outside, 'keep'));
+    vi.spyOn(process, 'cwd').mockReturnValue(project);
+    const out = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+    await runCiInit({ provider: 'gitlab', type: 'monitor', org: 'dev', force: true, json: true });
+    expect(out.mock.calls.join('')).toMatch(/symlinks are not allowed/);
+    process.exitCode = undefined;
+    expect(fs.readFileSync(path.join(outside, 'keep'), 'utf8')).toBe('KEEP');
+  });
+
+  it('and removes no old parked result through one', async () => {
+    fs.writeFileSync(path.join(outside, 'old.json'), '{}');
+    fs.utimesSync(path.join(outside, 'old.json'), 0, 0);
+    link('.sfdt/cache/parked', '../../../outside');
+    await expect(cleanupParkedResults(config())).rejects.toThrow(/outside the project/);
+    expect(fs.existsSync(path.join(outside, 'old.json'))).toBe(true);
+  });
+
+  it('the result of the quality gate, which is a file of a fixed name', async () => {
+    link('logs/quality-gate-latest.json', '../../outside/keep');
+    expect(await saveSummarySnapshot(config(), 'quality', { passed: true })).toBeNull();
+    expect(fs.readFileSync(path.join(outside, 'keep'), 'utf8')).toBe('KEEP');
+  });
+
+  it('and still writes them in an ordinary project', async () => {
+    for (const [, write] of Object.values(writers)) await write();
+    expect(await saveSummarySnapshot(config(), 'quality', { passed: true })).toBe(path.join(logs(), 'quality-gate-latest.json'));
+    expect(fs.readdirSync(logs()).length).toBeGreaterThan(4);
+  });
+});
+
+describe('source files that write without a link check', () => {
+  const WRITES = /\b(?:fs|fsExtra|fsp)\.(?:outputJson|outputFile|writeJson|writeFile|appendFile|createWriteStream|copy|move|ensureFile)(?:Sync)?\(|new DatabaseSync\(/;
+  const WITHOUT_OWN_FILES = [
+    'commands/docs.js', 'commands/events.js', 'commands/skills.js', 'commands/ui.js',
+    'lib/apex-runner.js', 'lib/automation-runner.js', 'lib/bridge/token.js', 'lib/ci-doctor.js', 'lib/file-lock.js',
+    'lib/mcp-server.js', 'lib/parallel-retrieve.js', 'lib/pull-cache.js', 'lib/review-runner.js', 'lib/skills-export.js',
+    'lib/smart-deploy.js', 'lib/soql-runner.js', 'lib/throwaway-project.js',
+  ];
+
+  it('are only those that write none of the files of sfdt in a project, or whose callers check', () => {
+    const src = path.resolve('src');
+    const found = fs.readdirSync(src, { recursive: true }).filter((file) => file.endsWith('.js')).filter((file) => {
+      const text = fs.readFileSync(path.join(src, file), 'utf8');
+      return WRITES.test(text) && !/assertOwnFile|Contained/.test(text);
+    });
+    expect(found.map((file) => file.split(path.sep).join('/')).sort()).toEqual(WITHOUT_OWN_FILES);
+  });
+});

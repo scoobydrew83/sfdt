@@ -9,6 +9,7 @@ import { renderPackageXml } from '../lib/metadata-mapper.js';
 import { safeResolvePath } from '../lib/project-detect.js';
 import { compareOrgReleases, releaseMismatchWarning } from '../lib/org-release.js';
 import { defaultApiVersion } from '../lib/api-version-default.js';
+import { assertOwnFile } from '../lib/safe-path.js';
 
 export function registerCompareCommand(program) {
   program
@@ -40,6 +41,7 @@ export function registerCompareCommand(program) {
         const items = diffInventories(sourceMap, targetMap);
 
         const resultPath = path.join(logDir, 'compare-latest.json');
+        assertOwnFile(resultPath);
         await fs.ensureDir(logDir);
         await fs.outputJson(
           resultPath,

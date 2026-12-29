@@ -1,6 +1,6 @@
 import path from 'path';
 import fs from 'fs-extra';
-import { constants as fsConstants } from 'node:fs';
+import { constants as fsConstants, existsSync, lstatSync, realpathSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 
 /**
@@ -284,6 +284,49 @@ const toRoots = (root) => (Array.isArray(root) ? root : [root]);
  */
 export function containmentRoots(projectRoot, dir) {
   return lexicallyInside(projectRoot, path.resolve(dir)) ? [projectRoot] : [projectRoot, dir];
+}
+
+const PROJECT_FILES = ['sfdx-project.json', path.join('.sfdt', 'config.json')];
+
+const realpathOrNull = (p) => {
+  try {
+    return realpathSync(p);
+  } catch {
+    return null;
+  }
+};
+
+const isSameOrInside = (p, folder) => p === folder || p.startsWith(folder.endsWith(path.sep) ? folder : folder + path.sep);
+
+/**
+ * The project `dir` belongs to: the nearest folder above it with a project file. When a link leads to that
+ * folder from another project above it, the one above counts, or the target of the link would vouch for itself.
+ */
+function projectOf(dir) {
+  let project = null;
+  for (let at = dir; ; at = path.dirname(at)) {
+    if (PROJECT_FILES.some((file) => existsSync(path.join(at, file)))) {
+      if (!project || !isSameOrInside(realpathSync(project), realpathSync(at))) project = at;
+    }
+    if (at === path.dirname(at)) return project;
+  }
+}
+
+/**
+ * Throws when a file sfdt keeps for itself (in the log folder or `.sfdt`) would be written through a link:
+ * the file is one, or a folder on the way leads out of the project. A repository can contain such links.
+ * For writers that know the file but not the project; the others use the contained writers above.
+ */
+export function assertOwnFile(file) {
+  const target = path.resolve(file);
+  const linked = (p) => lstatSync(p, { throwIfNoEntry: false });
+  if (linked(target)?.isSymbolicLink()) throw new Error(`Invalid path ${target}: symlinks are not allowed`);
+  let existing = path.dirname(target);
+  const project = projectOf(existing);
+  if (!project) return;
+  while (!linked(existing)) existing = path.dirname(existing);
+  const real = realpathOrNull(existing);
+  if (!real || !isSameOrInside(real, realpathSync(project))) throw new Error(`Invalid path ${target}: resolves outside the project`);
 }
 
 /** Lexical containment against any of the roots. Cheap pre-check; never a proof on its own. */

@@ -2,6 +2,7 @@ import path from 'path';
 import fs from 'fs-extra';
 import { createHash, randomUUID } from 'node:crypto';
 import { redactSensitiveData } from './audit-logger.js';
+import { assertOwnFile } from './safe-path.js';
 
 /**
  * The change ledger — an append-only, hash-chained record of every org
@@ -252,6 +253,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
  * dependency, and it works across processes because the kernel arbitrates it.
  */
 async function withAppendLock(logDir, fn) {
+  assertOwnFile(ledgerPath(logDir));
   await fs.ensureDir(logDir);
   const lockFile = `${ledgerPath(logDir)}.lock`;
   let handle = null;

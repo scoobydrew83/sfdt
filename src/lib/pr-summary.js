@@ -1,6 +1,7 @@
 import path from 'path';
 import fs from 'fs-extra';
 import { resolveLogDir } from './ai-context.js';
+import { assertOwnFile } from './safe-path.js';
 
 /**
  * Markdown summaries for pull-request comments: deploy or validation, Apex
@@ -58,6 +59,7 @@ export async function saveSummarySnapshot(config, type, data) {
     const file = SNAPSHOT_FILES[type];
     if (!file) return null;
     const out = path.join(logDirOf(config), file);
+    assertOwnFile(out);
     await fs.outputJson(out, { ...data, savedAt: new Date().toISOString() }, { spaces: 2 });
     return out;
   } catch {

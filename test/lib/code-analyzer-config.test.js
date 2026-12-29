@@ -119,22 +119,49 @@ engines:
       expect(config).toMatchObject({ noInlineConfig: true, settings: { react: { version: '999.999.999' } } });
     });
 
-    it.each(['eslint.config.cjs', '.eslintrc.cjs'])('the import rules use the resolver of Code Analyzer, not one of the project (%s)', (name) => {
-      const plant = (folder, text) => {
-        const at = path.join(dir, folder, 'node_modules/eslint-import-resolver-node');
+    describe.each(['eslint.config.cjs', '.eslintrc.cjs'])('no code of the project is loaded, but a copy of Code Analyzer in the project works', (name) => {
+      const add = (folder, module, text) => {
+        const at = path.join(dir, folder, 'node_modules', module);
         fs.mkdirSync(at, { recursive: true });
         fs.writeFileSync(path.join(at, 'index.js'), `module.exports = '${text}';`);
+        fs.writeFileSync(path.join(at, 'data.json'), '"data"');
+        return at;
       };
-      plant('project', 'project');
-      plant('analyzer', 'analyzer');
-      fs.writeFileSync(path.join(dir, 'analyzer/resolve.js'), `
-        const load = (from) => { try { return require(require('node:module').createRequire(from).resolve('eslint-import-resolver-node')); } catch { return require('eslint-import-resolver-node'); } };
-        const before = load(process.argv[2]);
-        require(process.argv[3]);
-        console.log(before, load(process.argv[2]));`);
-      const config = path.resolve('src/templates/code-analyzer', name);
-      const out = execFileSync(process.execPath, [path.join(dir, 'analyzer/resolve.js'), path.join(dir, 'project/a.js'), config], { encoding: 'utf8' });
-      expect(out.trim()).toBe('project analyzer');
+      const probe = (analyzer, cwd) => {
+        const at = add(analyzer, '@salesforce/code-analyzer', '');
+        const client = path.join(dir, 'client/node_modules/@salesforce/core/index.js');
+        fs.writeFileSync(path.join(at, 'probe.js'), `
+          ${fs.existsSync(client) ? `require(${JSON.stringify(client)});` : ''}
+          const { createRequire } = require('node:module');
+          const load = (from, what) => { try { return createRequire(from)(what); } catch (err) { return err.code; } };
+          const [project, config] = process.argv.slice(2);
+          const all = () => [load(project, 'planted'), load(project, 'planted/data.json'), load(__filename, 'own'), load(project, 'node:path') === require('path')].join(' ');
+          if (config) require(config);
+          console.log(all());`);
+        const config = path.resolve('src/templates/code-analyzer', name);
+        const run = (...args) => execFileSync(process.execPath, [path.join(at, 'probe.js'), path.join(dir, 'clone/app/a.js'), ...args], { cwd: path.join(dir, cwd), encoding: 'utf8' }).trim();
+        return [run(), run(config)];
+      };
+
+      it.each(['.', 'clone', 'clone/app'])(`${name}, planted in %s`, (folder) => {
+        fs.mkdirSync(path.join(dir, 'clone/app'), { recursive: true });
+        fs.mkdirSync(path.join(dir, 'clone/.git'));
+        add(folder, 'planted', 'planted');
+        add('client', '@salesforce/core', '');
+        add('analyzer', 'own', 'own');
+        expect(probe('analyzer', 'clone/app')).toEqual(['planted data own true', 'MODULE_NOT_FOUND data own true']);
+      });
+
+      it(`${name}, Code Analyzer installed in the project`, () => {
+        fs.mkdirSync(path.join(dir, 'clone/app'), { recursive: true });
+        add('clone/app', 'own', 'own');
+        expect(probe('clone/app', 'clone/app')[1]).toBe('MODULE_NOT_FOUND MODULE_NOT_FOUND own true');
+      });
+
+      it(`${name} sets the browsers itself`, () => {
+        const config = path.resolve('src/templates/code-analyzer', name);
+        expect(execFileSync(process.execPath, ['-p', 'require(process.argv[1]); process.env.BROWSERSLIST', config], { encoding: 'utf8' }).trim()).toBe('defaults');
+      });
     });
 
     it('is not used with the opt-in', () => {

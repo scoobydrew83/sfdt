@@ -3,6 +3,7 @@ import fs from 'fs-extra';
 import { glob } from 'glob';
 import { runAiPrompt, isAiAvailable, aiUnavailableMessage } from './ai.js';
 import { getPrompt, interpolate } from './prompts.js';
+import { assertOwnFile } from './safe-path.js';
 
 /**
  * Project documentation generator.
@@ -341,6 +342,7 @@ export async function generateDocs(config, { ai = false, roles = null, diagrams 
   const files = [];
   const write = async (rel, content) => {
     const dest = path.join(outDir, rel);
+    assertOwnFile(dest);
     await fs.ensureDir(path.dirname(dest));
     await fs.writeFile(dest, content.endsWith('\n') ? content : `${content}\n`);
     files.push(rel);

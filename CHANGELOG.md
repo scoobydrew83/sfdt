@@ -24,6 +24,8 @@ its first menu (#169).
 - Code Analyzer no longer runs when the project's `code-analyzer.yml` has a setting not known to be safe,
   such as `eslint_config_file` or `custom_rulesets`; `sfdt quality --gate` then fails. If you trust the
   repository, set `SFDT_ALLOW_UNSAFE_CONFIG=1`.
+- When your `logs` folder is a link that leads out of the project, sfdt no longer writes logs there,
+  and `sfdt test`, `sfdt drift` and `sfdt rollback` stop with an error before they start.
 - `sfdt explain` with no file reads the latest deploy log only, no longer the newest log of any kind.
 
 ### Security
@@ -40,11 +42,16 @@ its first menu (#169).
 - **`sfdt pull`, the dashboard and the overwrite guard refuse a linked `.sfdt/cache` folder or database**,
   and a `.sfdt` link that leads outside the project, so
   a link committed in a repository cannot make sfdt write into another database.
-- **Code Analyzer does not load packages from the project's `node_modules` either.** Its React rules loaded
-  `react` to find the version and its import rules loaded `eslint-import-resolver-node`, also without a
-  `code-analyzer.yml`, so such a package committed in a branch could run code during `sfdt quality --gate`.
-  sfdt now names a React version and lets Code Analyzer use its own resolver. The results stay the same,
-  except in a project that sets `eslint_ignore_file`: there `eslint-disable` comments have no effect.
+- **Code Analyzer does not load packages from the project's `node_modules` either.** Its ESLint
+  rules and parser loaded packages such as `react`, `eslint-import-resolver-node` and the one a
+  `browserslist` entry in `package.json` names, also without a `code-analyzer.yml`, so a package committed in
+  a branch could run code during `sfdt quality --gate`, and a broken `browserslist` entry hid every violation
+  in JavaScript files. sfdt now lets ESLint load code from the installation of Code Analyzer only, and names
+  the React version and the browsers itself. The results stay the same, except in a project that sets `eslint_ignore_file`: there `eslint-disable` comments have no effect.
+- **sfdt does not write its own files through a link in the repository.** A link committed as, for example,
+  `logs/quality-gate-latest.json` made `sfdt quality --gate` overwrite the file it leads to. The logs,
+  results, run history and ledger in the log folder, the files in `.sfdt` and the pages of `sfdt docs generate`
+  are now refused when they are a link or when a linked folder leads out of the project.
 - **git does not take a folder with the files of a bare repository for a repository.** When the sfdt project
   is a subfolder of the clone, such files in it could name a command that `sfdt preflight` and other
   commands then ran. sfdt sets git's `safe.bareRepository=explicit` for every program it starts (git 2.38

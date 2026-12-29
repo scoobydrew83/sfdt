@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('execa', () => ({ execa: vi.fn() }));
 vi.mock('glob', () => ({ glob: vi.fn() }));
-vi.mock('fs-extra', () => ({ default: { readJson: vi.fn(), ensureDir: vi.fn() } }));
+vi.mock('fs-extra', () => ({ default: { readJson: vi.fn(), ensureDir: vi.fn(), readdir: vi.fn() } }));
 
 import { execa } from 'execa';
 import { glob } from 'glob';
@@ -29,7 +29,10 @@ import {
 
 const config = { _projectRoot: '/project', data: { dir: '.sfdt/data' } };
 
-beforeEach(() => vi.resetAllMocks());
+beforeEach(() => {
+  vi.resetAllMocks();
+  fs.readdir.mockResolvedValue([]);
+});
 
 describe('extractSObject', () => {
   it('pulls the sObject from a FROM clause', () => {

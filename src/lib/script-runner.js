@@ -4,12 +4,25 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { print } from './output.js';
 import { defaultApiVersion } from './api-version-default.js';
+import { assertOwnFile } from './safe-path.js';
 import { refusedAnalyzerConfig } from './code-analyzer-config.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const SCRIPTS_DIR = path.resolve(__dirname, '..', '..', 'scripts');
+
+const SCRIPT_RESULTS = {
+  'ops/drift.sh': 'drift-latest.json',
+  'ops/rollback.sh': path.join('rollback-backups', 'entry'),
+  'core/enhanced-test-runner.sh': path.join('test-results', 'entry'),
+};
+
+/** Throws when the script would write its results in the log folder through a link (see assertOwnFile). */
+export function assertScriptResults(scriptPath, config) {
+  const result = SCRIPT_RESULTS[scriptPath];
+  if (result) assertOwnFile(path.join(config.logDir ?? path.join(config._projectRoot ?? process.cwd(), 'logs'), result));
+}
 
 /**
  * Build an object of SFDT_ environment variables from a config object.
@@ -138,6 +151,8 @@ export async function runScript(scriptPath, config, options = {}) {
     }
     return { exitCode: 0, stdout: '', stderr: '' };
   }
+
+  assertScriptResults(scriptPath, config);
 
   try {
     await fs.chmod(fullPath, 0o755);

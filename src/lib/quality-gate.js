@@ -6,6 +6,7 @@ import { isSafeGitRef, resolveBaseRef } from './git-utils.js';
 import { readLatestApexRun, saveSummarySnapshot } from './pr-summary.js';
 import { normalizePackageDirs } from './source-dirs.js';
 import { analyzerConfigText, refusedAnalyzerConfig } from './code-analyzer-config.js';
+import { assertOwnFile } from './safe-path.js';
 
 /**
  * Delta quality gate (`sfdt quality --gate`).
@@ -258,6 +259,7 @@ export async function runQualityGate(config, options = {}) {
 
   let baselineInfo = { file: baselineFile.rel, present: !!baseline };
   if (options.updateBaseline && codeAnalyzer.status === 'ok') {
+    assertOwnFile(baselineFile.abs);
     await fs.outputJson(baselineFile.abs, mergeBaseline(baseline, current, changedFiles, { full: fullScan }), { spaces: 2 });
     baselineInfo = { ...baselineInfo, updated: true };
   }

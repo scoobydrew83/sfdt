@@ -1,6 +1,7 @@
 import fs from 'fs-extra';
 import path from 'path';
 import { recordRun } from './run-history.js';
+import { assertOwnFile } from './safe-path.js';
 
 const SCHEMA_VERSION = '1';
 const LOG_TYPES = ['preflight', 'test-run', 'drift', 'quality'];
@@ -89,9 +90,11 @@ export async function writeLog(logDir, type, data, meta = {}) {
   };
 
   const latestPath = path.join(logDir, LATEST_FILES[type]);
+  assertOwnFile(latestPath);
   await fs.outputJson(latestPath, envelope, { spaces: 2 });
 
   const archiveDir = path.join(logDir, ARCHIVE_DIRS[type]);
+  assertOwnFile(path.join(archiveDir, 'entry.json'));
   await fs.ensureDir(archiveDir);
   const suffix = Math.random().toString(36).slice(2, 7);
   const archiveName = timestamp.replace(/:/g, '-').replace(/\./g, '-') + `-${suffix}` + '.json';
@@ -140,6 +143,7 @@ export async function writeRawLog(logDir, type, rawOutput, meta = {}) {
   };
 
   const archiveDir = path.join(logDir, archiveDirName);
+  assertOwnFile(path.join(archiveDir, 'entry.json'));
   await fs.ensureDir(archiveDir);
   const suffix = Math.random().toString(36).slice(2, 7);
   const archiveName = timestamp.replace(/:/g, '-').replace(/\./g, '-') + `-${suffix}.json`;
@@ -177,6 +181,7 @@ export async function archiveSnapshot(logDir, dirName, snapshot, meta = {}) {
   const { retention = 50 } = meta;
   const timestamp = new Date().toISOString();
   const archiveDir = path.join(logDir, dirName);
+  assertOwnFile(path.join(archiveDir, 'entry.json'));
   await fs.ensureDir(archiveDir);
   const suffix = Math.random().toString(36).slice(2, 7);
   const archiveName = timestamp.replace(/:/g, '-').replace(/\./g, '-') + `-${suffix}.json`;
