@@ -12,6 +12,18 @@ export function isSafeGitRef(ref) {
 }
 
 /**
+ * The full name of the branch that `base` names, a remote one first; `base`
+ * unchanged when there is no such branch (a tag, a commit id).
+ */
+export async function branchRef(base, cwd) {
+  // GUARD(test: test/lib/base-ref.test.js::a tag with the name of the base branch does not replace it): git takes a tag before a branch of the same name
+  for (const place of ['refs/remotes/', 'refs/heads/']) {
+    if (await resolveCommitId(`${place}${base}`, cwd)) return `${place}${base}`;
+  }
+  return base;
+}
+
+/**
  * Resolve a diff base ref. If the caller passed a branch name, prefer the
  * merge-base with head so the diff excludes changes already on the base
  * branch. Commit SHAs are trusted as-is.
@@ -19,16 +31,17 @@ export function isSafeGitRef(ref) {
  * @param {string} base - Base ref (branch name or SHA)
  * @param {string} head - Head ref
  * @param {string} cwd - Repository root
- * @returns {Promise<string>} merge-base SHA, or `base` unchanged
+ * @returns {Promise<string>} merge-base SHA, or the ref when there is none
  */
 export async function resolveBaseRef(base, head, cwd) {
   if (/^[0-9a-f]{7,40}$/i.test(base)) return base;
 
-  const mergeBase = await execa('git', ['merge-base', base, head], { cwd, reject: false });
+  const ref = await branchRef(base, cwd);
+  const mergeBase = await execa('git', ['merge-base', ref, head], { cwd, reject: false });
   if (mergeBase.exitCode === 0 && mergeBase.stdout.trim()) {
     return mergeBase.stdout.trim();
   }
-  return base;
+  return ref;
 }
 
 /**

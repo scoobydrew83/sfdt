@@ -63,7 +63,7 @@ describe('resolveBaseRef', () => {
   });
 
   it('returns the merge-base when git resolves one', async () => {
-    execa.mockResolvedValueOnce({ exitCode: 0, stdout: 'deadbee\n' });
+    execa.mockResolvedValueOnce({ exitCode: 1, stdout: '', stderr: '' }).mockResolvedValueOnce({ exitCode: 1, stdout: '', stderr: '' }).mockResolvedValueOnce({ exitCode: 0, stdout: 'deadbee\n' });
     const result = await resolveBaseRef('main', 'HEAD', '/repo');
     expect(execa).toHaveBeenCalledWith(
       'git',
@@ -74,7 +74,7 @@ describe('resolveBaseRef', () => {
   });
 
   it('falls back to the base ref when merge-base fails', async () => {
-    execa.mockResolvedValueOnce({ exitCode: 1, stdout: '' });
+    execa.mockResolvedValueOnce({ exitCode: 1, stdout: '', stderr: '' }).mockResolvedValueOnce({ exitCode: 1, stdout: '', stderr: '' }).mockResolvedValueOnce({ exitCode: 1, stdout: '' });
     expect(await resolveBaseRef('main', 'HEAD', '/repo')).toBe('main');
   });
 });

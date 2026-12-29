@@ -80,6 +80,7 @@ vi.mock('../../src/lib/metadata-delta.js', () => ({
 }));
 
 vi.mock('../../src/lib/git-utils.js', () => ({
+  branchRef: vi.fn(async (base) => `refs/heads/${base}`),
   isSafeGitRef: vi.fn(() => true),
   resolveBaseRef: vi.fn().mockResolvedValue('main'),
 }));
@@ -177,6 +178,7 @@ describe('POST /api/review — AI available', () => {
     await request(app).post('/api/review').set('X-SFDT-CSRF', csrf).send({ base: 'main' });
     const args = execa.mock.calls.map((c) => c[1]).find((a) => a?.includes('--name-status'));
     expect(args).toContain('-z');
+    expect(args).toContain('refs/heads/main...HEAD');
   });
 
   it('short-circuits when the diff is empty', async () => {

@@ -70,6 +70,8 @@ const multiPkgConfig = {
   ],
 };
 
+const NO_BRANCH = { exitCode: 1, stdout: '' };
+
 const stdinWasTTY = process.stdin.isTTY;
 afterAll(() => {
   process.stdin.isTTY = stdinWasTTY;
@@ -93,6 +95,8 @@ describe('manifest command', () => {
     ].join('\n');
 
     execa
+      .mockResolvedValueOnce(NO_BRANCH)
+      .mockResolvedValueOnce(NO_BRANCH)
       .mockResolvedValueOnce({ exitCode: 0, stdout: 'abc1234' })
       .mockResolvedValueOnce({ exitCode: 0, stdout: diffOutput });
 
@@ -113,6 +117,8 @@ describe('manifest command', () => {
     const { sourceApiVersion: _omit, ...noVersion } = defaultConfig;
     loadConfig.mockResolvedValue(noVersion);
     execa
+      .mockResolvedValueOnce(NO_BRANCH)
+      .mockResolvedValueOnce(NO_BRANCH)
       .mockResolvedValueOnce({ exitCode: 0, stdout: 'abc1234' })
       .mockResolvedValueOnce({ exitCode: 0, stdout: 'A\tforce-app/main/default/classes/Foo.cls' });
 
@@ -125,6 +131,8 @@ describe('manifest command', () => {
 
   it('warns when no metadata changes detected', async () => {
     execa
+      .mockResolvedValueOnce(NO_BRANCH)
+      .mockResolvedValueOnce(NO_BRANCH)
       .mockResolvedValueOnce({ exitCode: 0, stdout: 'abc1234' })
       .mockResolvedValueOnce({ exitCode: 0, stdout: '' });
 
@@ -140,6 +148,8 @@ describe('manifest command', () => {
     const diffOutput = 'A\tforce-app/main/default/classes/Foo.cls';
 
     execa
+      .mockResolvedValueOnce(NO_BRANCH)
+      .mockResolvedValueOnce(NO_BRANCH)
       .mockResolvedValueOnce({ exitCode: 0, stdout: 'abc1234' })
       .mockResolvedValueOnce({ exitCode: 0, stdout: diffOutput });
 
@@ -152,6 +162,8 @@ describe('manifest command', () => {
 
   it('reports git diff failure', async () => {
     execa
+      .mockResolvedValueOnce(NO_BRANCH)
+      .mockResolvedValueOnce(NO_BRANCH)
       .mockResolvedValueOnce({ exitCode: 0, stdout: 'abc1234' })
       .mockResolvedValueOnce({ exitCode: 128, stderr: 'bad ref', stdout: '' });
 
@@ -168,6 +180,8 @@ describe('manifest command', () => {
     ].join('\n');
 
     execa
+      .mockResolvedValueOnce(NO_BRANCH)
+      .mockResolvedValueOnce(NO_BRANCH)
       .mockResolvedValueOnce({ exitCode: 0, stdout: 'abc1234' })
       .mockResolvedValueOnce({ exitCode: 0, stdout: diffOutput });
 
@@ -189,6 +203,8 @@ describe('manifest command', () => {
   it('warns about destructive components when deletions found but --destructive not given', async () => {
     const diffOutput = 'D\tforce-app/main/default/classes/OldClass.cls\nD\tforce-app/main/default/classes/OldClass.cls-meta.xml';
     execa
+      .mockResolvedValueOnce(NO_BRANCH)
+      .mockResolvedValueOnce(NO_BRANCH)
       .mockResolvedValueOnce({ exitCode: 0, stdout: 'abc1234' })
       .mockResolvedValueOnce({ exitCode: 0, stdout: diffOutput });
 
@@ -202,6 +218,8 @@ describe('manifest command', () => {
   it('reports AI disabled when --ai-cleanup is set but features.ai is false', async () => {
     const diffOutput = 'A\tforce-app/main/default/classes/Foo.cls';
     execa
+      .mockResolvedValueOnce(NO_BRANCH)
+      .mockResolvedValueOnce(NO_BRANCH)
       .mockResolvedValueOnce({ exitCode: 0, stdout: 'abc1234' })
       .mockResolvedValueOnce({ exitCode: 0, stdout: diffOutput });
 
@@ -219,6 +237,8 @@ describe('manifest command', () => {
 
     const diffOutput = 'A\tforce-app/main/default/classes/Foo.cls';
     execa
+      .mockResolvedValueOnce(NO_BRANCH)
+      .mockResolvedValueOnce(NO_BRANCH)
       .mockResolvedValueOnce({ exitCode: 0, stdout: 'abc1234' })
       .mockResolvedValueOnce({ exitCode: 0, stdout: diffOutput });
 
@@ -236,6 +256,8 @@ describe('manifest command', () => {
 
     const diffOutput = 'A\tforce-app/main/default/classes/Foo.cls';
     execa
+      .mockResolvedValueOnce(NO_BRANCH)
+      .mockResolvedValueOnce(NO_BRANCH)
       .mockResolvedValueOnce({ exitCode: 0, stdout: 'abc1234' })
       .mockResolvedValueOnce({ exitCode: 0, stdout: diffOutput });
 
@@ -254,7 +276,9 @@ describe('manifest command', () => {
       loadConfig.mockResolvedValue({ ...defaultConfig, features: { ai: true } });
       isAiAvailable.mockResolvedValue(true);
       execa
-        .mockResolvedValueOnce({ exitCode: 0, stdout: 'abc1234' })
+        .mockResolvedValueOnce(NO_BRANCH)
+      .mockResolvedValueOnce(NO_BRANCH)
+      .mockResolvedValueOnce({ exitCode: 0, stdout: 'abc1234' })
         .mockResolvedValueOnce({ exitCode: 0, stdout: DIFF });
     });
 
@@ -290,6 +314,8 @@ describe('manifest command', () => {
     loadConfig.mockResolvedValue({ ...defaultConfig, features: { ai: true } });
     isAiAvailable.mockResolvedValue(true);
     execa
+      .mockResolvedValueOnce(NO_BRANCH)
+      .mockResolvedValueOnce(NO_BRANCH)
       .mockResolvedValueOnce({ exitCode: 0, stdout: 'abc1234' })
       .mockResolvedValueOnce({ exitCode: 0, stdout: 'A\tforce-app/main/default/classes/Foo.cls' });
 
@@ -311,6 +337,8 @@ describe('manifest command', () => {
     const diffOutput = 'A\tforce-app/main/default/classes/AccountHelper.cls';
 
     execa
+      .mockResolvedValueOnce(NO_BRANCH)
+      .mockResolvedValueOnce(NO_BRANCH)
       .mockResolvedValueOnce({ exitCode: 0, stdout: 'abc1234' })
       .mockResolvedValueOnce({ exitCode: 0, stdout: diffOutput });
 
@@ -327,6 +355,8 @@ describe('manifest command', () => {
     const diffOutput = 'A\tforce-app/main/default/classes/AccountHelper.cls';
 
     execa
+      .mockResolvedValueOnce(NO_BRANCH)
+      .mockResolvedValueOnce(NO_BRANCH)
       .mockResolvedValueOnce({ exitCode: 0, stdout: 'abc1234' })
       .mockResolvedValueOnce({ exitCode: 0, stdout: diffOutput });
 
@@ -343,6 +373,8 @@ describe('manifest command', () => {
     const diffOutput = 'A\tforce-app/main/default/classes/AccountHelper.cls';
 
     execa
+      .mockResolvedValueOnce(NO_BRANCH)
+      .mockResolvedValueOnce(NO_BRANCH)
       .mockResolvedValueOnce({ exitCode: 0, stdout: 'abc1234' })
       .mockResolvedValueOnce({ exitCode: 0, stdout: diffOutput });
 
@@ -361,6 +393,8 @@ describe('manifest command', () => {
     const diffOutput = 'A\tforce-app/marketing/classes/LeadHelper.cls';
 
     execa
+      .mockResolvedValueOnce(NO_BRANCH)
+      .mockResolvedValueOnce(NO_BRANCH)
       .mockResolvedValueOnce({ exitCode: 0, stdout: 'abc1234' })
       .mockResolvedValueOnce({ exitCode: 0, stdout: diffOutput });
 
@@ -381,6 +415,8 @@ describe('manifest command', () => {
     const diffOutput = 'A\tforce-app/marketing/classes/LeadHelper.cls';
 
     execa
+      .mockResolvedValueOnce(NO_BRANCH)
+      .mockResolvedValueOnce(NO_BRANCH)
       .mockResolvedValueOnce({ exitCode: 0, stdout: 'abc1234' })
       .mockResolvedValueOnce({ exitCode: 0, stdout: diffOutput });
 
@@ -398,7 +434,9 @@ describe('manifest command', () => {
   it('errors when --package names an unknown package', async () => {
     loadConfig.mockResolvedValue(multiPkgConfig);
 
-    execa.mockResolvedValueOnce({ exitCode: 0, stdout: 'abc1234' });
+    execa.mockResolvedValueOnce(NO_BRANCH)
+      .mockResolvedValueOnce(NO_BRANCH)
+      .mockResolvedValueOnce({ exitCode: 0, stdout: 'abc1234' });
 
     await createProgram().parseAsync(['node', 'sfdt', 'manifest', '--package', 'unknown-pkg']);
 
@@ -412,6 +450,8 @@ describe('manifest command', () => {
     const diffOutput = 'A\tforce-app/main/default/classes/AccountHelper.cls';
 
     execa
+      .mockResolvedValueOnce(NO_BRANCH)
+      .mockResolvedValueOnce(NO_BRANCH)
       .mockResolvedValueOnce({ exitCode: 0, stdout: 'abc1234' })
       .mockResolvedValueOnce({ exitCode: 0, stdout: diffOutput });
 
@@ -455,6 +495,8 @@ describe('manifest command', () => {
     loadConfig.mockResolvedValue(multiPkgConfig);
     const diffOutput = 'A\tforce-app/marketing/classes/LeadHelper.cls';
     execa
+      .mockResolvedValueOnce(NO_BRANCH)
+      .mockResolvedValueOnce(NO_BRANCH)
       .mockResolvedValueOnce({ exitCode: 0, stdout: 'abc1234' })
       .mockResolvedValueOnce({ exitCode: 0, stdout: diffOutput });
 
@@ -468,6 +510,8 @@ describe('manifest command', () => {
   it('writes to an explicit --output path', async () => {
     const diffOutput = 'A\tforce-app/main/default/classes/Foo.cls';
     execa
+      .mockResolvedValueOnce(NO_BRANCH)
+      .mockResolvedValueOnce(NO_BRANCH)
       .mockResolvedValueOnce({ exitCode: 0, stdout: 'abc1234' })
       .mockResolvedValueOnce({ exitCode: 0, stdout: diffOutput });
 
@@ -488,6 +532,8 @@ describe('manifest command', () => {
       lines.push(`A\tforce-app/main/default/notes/file${i}.txt`);
     }
     execa
+      .mockResolvedValueOnce(NO_BRANCH)
+      .mockResolvedValueOnce(NO_BRANCH)
       .mockResolvedValueOnce({ exitCode: 0, stdout: 'abc1234' })
       .mockResolvedValueOnce({ exitCode: 0, stdout: lines.join('\n') });
 
@@ -505,6 +551,8 @@ describe('manifest command', () => {
   it('U009: --print does not print a manifest that leaves unmapped files out', async () => {
     const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
     execa
+      .mockResolvedValueOnce(NO_BRANCH)
+      .mockResolvedValueOnce(NO_BRANCH)
       .mockResolvedValueOnce({ exitCode: 0, stdout: 'abc1234' })
       .mockResolvedValueOnce({
         exitCode: 0,
@@ -598,6 +646,8 @@ describe('manifest command', () => {
     const diffOutput = 'A\tforce-app/main/default/classes/AccountHelper.cls';
 
     execa
+      .mockResolvedValueOnce(NO_BRANCH)
+      .mockResolvedValueOnce(NO_BRANCH)
       .mockResolvedValueOnce({ exitCode: 0, stdout: 'abc1234' })
       .mockResolvedValueOnce({ exitCode: 0, stdout: diffOutput });
 

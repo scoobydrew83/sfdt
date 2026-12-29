@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- **A comma in a path no longer hides a file from Code Analyzer.** `sf` splits its list of files at commas, so
+  `sfdt quality --gate` and `sfdt review` could scan other files instead and report nothing. A path with `*` or
+  `?` is a pattern to `sf`: the gate now fails and names it, and the review goes on without Code Analyzer.
+- **A tag can no longer take the place of the base branch.** Git prefers a tag to a branch of the same name, so
+  a tag named `origin/main` made `sfdt quality --gate --base origin/main` compare a branch with itself. When a
+  branch and a tag have the same name, `--base` now means the branch, a remote one first, in the gate,
+  `sfdt review`, `sfdt manifest`, `sfdt pr-description`, `sfdt deploy --smart` and the dashboard. For the tag,
+  write `refs/tags/<name>`.
+
 ## [0.31.0] - 2026-12-29
 
 Ships with `@sfdt/plugin` 0.31.0 and the VS Code extension 0.9.0. `@sfdt/flow-core` (0.17.1), the Chrome

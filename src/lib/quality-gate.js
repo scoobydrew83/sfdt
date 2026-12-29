@@ -6,7 +6,7 @@ import { changedLinks } from './changed-links.js';
 import { isSafeGitRef, listFilesAtRef, listLinksAtRef, resolveBaseRef, showFileAtRef } from './git-utils.js';
 import { readLatestApexRun, saveSummarySnapshot } from './pr-summary.js';
 import { normalizePackageDirs } from './source-dirs.js';
-import { analyzerConfigText, refusedAnalyzerConfig } from './code-analyzer-config.js';
+import { analyzerConfigText, analyzerPath, refusedAnalyzerConfig, refusedAnalyzerPaths } from './code-analyzer-config.js';
 import { assertOwnFile } from './safe-path.js';
 
 /**
@@ -258,7 +258,7 @@ export async function runCodeAnalyzer(projectRoot, targets) {
 
 async function runCodeAnalyzerOnce(projectRoot, targets) {
   // GUARD(test: test/lib/code-analyzer-config.test.js::the quality gate does not start Code Analyzer and fails): the config of the repository can run its code
-  const refused = refusedAnalyzerConfig(projectRoot);
+  const refused = refusedAnalyzerConfig(projectRoot) ?? refusedAnalyzerPaths(targets);
   if (refused) return { status: 'skipped', reason: refused };
   const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'sfdt-gate-'));
   const out = path.join(tmpDir, 'results.json');
@@ -266,7 +266,7 @@ async function runCodeAnalyzerOnce(projectRoot, targets) {
   try {
     const configText = analyzerConfigText(projectRoot);
     if (configText) await fs.writeFile(configFile, configText);
-    const args = ['code-analyzer', 'run', '--workspace', '.', ...targets.flatMap((t) => ['--target', t]), '--output-file', out, ...(configText ? ['--config-file', configFile] : [])];
+    const args = ['code-analyzer', 'run', '--workspace', '.', ...targets.flatMap((t) => ['--target', analyzerPath(t)]), '--output-file', out, ...(configText ? ['--config-file', configFile] : [])];
     let res;
     try {
       res = await execa('sf', args, { cwd: projectRoot, reject: false });

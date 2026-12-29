@@ -106,3 +106,16 @@ export function refusedAnalyzerConfig(projectRoot) {
   }
   return null;
 }
+
+/** A path as a value of `--target` or `--workspace`, which `sf` splits at every comma without a backslash. */
+export function analyzerPath(file) {
+  // GUARD(test: test/lib/code-analyzer-paths.test.js::passes a path with a comma as one path): Code Analyzer would scan other files and miss this one
+  return file.replaceAll(',', '\\,');
+}
+
+/** Why Code Analyzer cannot be told to scan exactly these paths; null when it can. */
+export function refusedAnalyzerPaths(files) {
+  // GUARD(test: test/lib/code-analyzer-paths.test.js::does not scan a path that sf reads as a pattern): the pattern can match other files and not this one
+  const pattern = files.find((file) => /[*?]/.test(file));
+  return pattern ? `Code Analyzer reads * and ? in a path as a pattern, so it cannot scan ${pattern}: rename it` : null;
+}
