@@ -279,6 +279,10 @@ export function renderQualitySummary(g) {
     const more = g.unscannedLinks.length > 10 ? ` and ${g.unscannedLinks.length - 10} more` : '';
     lines.push(`- **Links and submodules:** ${g.unscannedLinks.length} changed or lead to a change that is not scanned: ${g.unscannedLinks.slice(0, 10).map(cell).join(', ')}${more}. ${updated ? 'The baseline does not cover them' : 'The gate fails; commit the files themselves instead'}`);
   }
+  if (g.changedReplacements?.length) {
+    const more = g.changedReplacements.length > 10 ? ` and ${g.changedReplacements.length - 10} more` : '';
+    lines.push(`- **Replacements:** ${g.changedReplacements.length} in sfdx-project.json changed, so sf can deploy other code than was scanned: ${g.changedReplacements.slice(0, 10).map(cell).join(', ')}${more}. ${updated ? 'The baseline does not cover them' : g.replacementsAllowed ? 'Accepted with --allow-replacements' : 'The gate fails; review them, then run it with --allow-replacements'}`);
+  }
   if (g.baseline && !g.baseline.present && !updated) lines.push(`- **Baseline:** none at \`${g.baseline.file}\`; every violation counts as new`);
   if (g.flow) {
     lines.push(

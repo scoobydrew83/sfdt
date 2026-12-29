@@ -1114,7 +1114,7 @@
           "name": "base",
           "required": false,
           "default": null,
-          "description": "With --gate: base git ref for the changed files (default origin/<defaultBranch>)"
+          "description": "With --gate: base git ref for the changed files (default: the defaultBranch in the config on the default branch of origin)"
         },
         {
           "flags": "--baseline <file>",
@@ -1122,6 +1122,13 @@
           "required": false,
           "default": null,
           "description": "With --gate: baseline file inside the project (default .sfdt/quality-baseline.json)"
+        },
+        {
+          "flags": "--allow-replacements",
+          "name": "allowReplacements",
+          "required": false,
+          "default": null,
+          "description": "With --gate: pass although `replacements` in sfdx-project.json changed since the base (review them first)"
         },
         {
           "flags": "--update-baseline",

@@ -47,6 +47,41 @@ async function follow(start, links, keyOf) {
   return { via, end: at.map(keyOf).join('/') };
 }
 
+/** The links and submodules of HEAD, and the paths changed since `from`, by absolute path. */
+async function repositoryAt(root, from) {
+  const [top, prefix] = (await gitOutput(['rev-parse', '--show-toplevel', '--show-prefix'], root)).split('\n');
+  // GUARD(test: test/lib/changed-links.test.js::keeps two links apart whose names differ in letter case only): on Linux both exist, and one must not hide the other
+  const ignoreCase = (await execa('git', ['config', '--type=bool', 'core.ignorecase'], { cwd: root, reject: false })).stdout?.trim() === 'true';
+  const keyOf = ignoreCase ? fold : (p) => p;
+  const all = await listLinksAtRef('HEAD', [], top);
+  if (!all) throw new Error('git ls-tree could not list the links of HEAD');
+  const absolute = (p) => partsOf(path.join(top, p)).map(keyOf).join('/');
+  const links = new Map(all.map((l) => [absolute(l.path), { ...l, key: absolute(l.path), file: path.join(top, l.path) }]));
+  const realName = (name) => fs.realpath(`${top.startsWith('/') ? '/' : ''}${name}`).then((p) => partsOf(p).map(keyOf).join('/')).catch(() => null);
+  const listChanged = async () => {
+    const diff = await gitOutput(['diff', '--name-only', '-z', '--no-renames', '--ignore-submodules=none', '--diff-filter=AMT', from, 'HEAD'], top);
+    return diff.split('\0').filter(Boolean).map(absolute);
+  };
+  return { top, prefix, keyOf, absolute, links, listChanged, realName };
+}
+
+/**
+ * Those of `files` (absolute, or relative to `root`) whose content changed since
+ * `from`: the file itself, or a link or submodule on the way to it.
+ */
+export async function changedFilesThroughLinks(root, from, files) {
+  if (!files.length) return [];
+  const { top, prefix, keyOf, links, listChanged, realName } = await repositoryAt(root, from);
+  const changed = new Set(await listChanged());
+  const found = [];
+  for (const file of files) {
+    const name = path.isAbsolute(file) ? file : path.join(top, prefix, file);
+    const { via, end } = await follow(name, links, keyOf);
+    if (end === null || [...via, end, await realName(partsOf(name).join('/'))].some((p) => changed.has(p))) found.push(file);
+  }
+  return found;
+}
+
 /**
  * The symlinks and submodules in (or above) a package directory that changed
  * since `from`, or lead to a change that is not scanned under its own name.
@@ -60,20 +95,12 @@ async function follow(start, links, keyOf) {
  * @returns {Promise<string[]>} relative to `root`
  */
 export async function changedLinks(root, dirs, from, scanned, newlyPackaged = []) {
-  const [top, prefix] = (await gitOutput(['rev-parse', '--show-toplevel', '--show-prefix'], root)).split('\n');
-  // GUARD(test: test/lib/changed-links.test.js::keeps two links apart whose names differ in letter case only): on Linux both exist, and one must not hide the other
-  const ignoreCase = (await execa('git', ['config', '--type=bool', 'core.ignorecase'], { cwd: root, reject: false })).stdout?.trim() === 'true';
-  const keyOf = ignoreCase ? fold : (p) => p;
-  const all = await listLinksAtRef('HEAD', [], top);
-  if (!all) throw new Error('git ls-tree could not list the links of HEAD');
-  const absolute = (p) => partsOf(path.join(top, p)).map(keyOf).join('/');
-  const links = new Map(all.map((l) => [absolute(l.path), { ...l, key: absolute(l.path), file: path.join(top, l.path) }]));
+  const { prefix, keyOf, absolute, links, listChanged, realName } = await repositoryAt(root, from);
   const packages = dirs.map((d) => absolute(prefix + d));
   const inPackages = [...links.values()].filter(({ key }) => packages.some((p) => fold(key) === fold(p) || isBelow(fold(key), fold(p)) || isBelow(fold(p), fold(key))));
   if (!inPackages.length) return [];
 
-  const diff = await gitOutput(['diff', '--name-only', '-z', '--no-renames', '--ignore-submodules=none', '--diff-filter=AMT', from, 'HEAD'], top);
-  const changed = new Set([...diff.split('\0').filter(Boolean), ...newlyPackaged.map((f) => prefix + f)].map(absolute));
+  const changed = new Set([...(await listChanged()), ...newlyPackaged.map((f) => absolute(prefix + f))]);
   const own = new Set(scanned.map((f) => absolute(prefix + f)).filter((f) => !links.has(f)));
 
   const cached = (find) => {
@@ -84,7 +111,7 @@ export async function changedLinks(root, dirs, from, scanned, newlyPackaged = []
     };
   };
   const byName = cached((name) => follow(name, links, keyOf));
-  const onDisk = cached((name) => fs.realpath(`${top.startsWith('/') ? '/' : ''}${name}`).then((p) => partsOf(p).map(keyOf).join('/')).catch(() => null));
+  const onDisk = cached(realName);
   const hidesChange = async (link) => {
     const seen = new Set([link.key]);
     for (const name of seen) {
