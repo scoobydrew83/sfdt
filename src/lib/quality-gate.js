@@ -65,7 +65,7 @@ const within = (dirs) => (f) => dirs.some((d) => d === '.' || `${f}/`.toLowerCas
 
 const parsed = (text) => {
   try {
-    return JSON.parse(text.replace(/^\uFEFF/, ''));
+    return JSON.parse(text.trim());
   } catch {
     return null;
   }
@@ -125,7 +125,11 @@ async function newlyPackagedFiles(root, dirs, from) {
  */
 async function changedReplacements(root, from) {
   const listOf = (...texts) => [Object.assign({}, ...texts.map((text) => parsed(text ?? ''))).replacements ?? []].flat();
-  const read = (file) => fs.readFile(path.join(root, file), 'utf8').catch(() => null);
+  const read = async (file) => {
+    const text = await fs.readFile(path.join(root, file), 'utf8').catch((err) => (['ENOENT', 'ENOTDIR'].includes(err.code) ? '' : null));
+    if (text === null || (text.trim() && parsed(text) === null)) throw new Error(`${file} could not be read, so its replacements are not known`);
+    return text;
+  };
   const before = listOf(await projectFileAt(from, root), await showFileAtRef(from, '.sf/config.json', root)).map((r) => JSON.stringify(r));
   // GUARD(test: test/lib/quality-gate-default-base.test.js::finds replacements in .sf/config.json): sf lets this file replace keys of sfdx-project.json
   const now = listOf(await read('sfdx-project.json'), await read('.sf/config.json'));

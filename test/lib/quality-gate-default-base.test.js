@@ -115,6 +115,29 @@ it('finds a changed file behind a link outside the repository', async () => {
   }
 });
 
+it.each(['\u00a0', '\ufeff', '\v'])('reads a config that starts with %j, as sf does', async (start) => {
+  await onABranch({ '.sf/config.json': start + JSON.stringify({ replacements: [{ ...ENTRY, filename: 'B.cls' }] }) });
+  expect((await gate({ base: 'base' })).record.changedReplacements).toEqual(['B.cls (text/code.txt)']);
+});
+
+it('stops when it cannot read a config that sf may read', async () => {
+  await onABranch({ '.sf/config.json': '{"replacements": [' });
+  await expect(gate({ base: 'base' })).rejects.toThrow('.sf/config.json could not be read');
+  await commit({ '.sf/config.json': '' });
+  expect((await gate({ base: 'base' })).exitCode).toBe(0);
+});
+
+it('goes through a link before it goes up from there, as reading the file does', async () => {
+  await fs.outputFile(path.join(root, 'evil/deep/keep.txt'), 'keep');
+  await fs.outputFile(path.join(root, 'evil/c.txt'), 'safe');
+  await fs.outputFile(path.join(root, 'sub/c.txt'), 'safe');
+  await fs.symlink('../evil/deep', path.join(root, 'sub/lnk'));
+  const file = `${root}/sub/lnk/../c.txt`;
+  await commit({ 'sfdx-project.json': project([{ ...ENTRY, replaceWithFile: file }]) });
+  await onABranch({ 'evil/c.txt': 'evil' });
+  expect((await gate({ base: 'base' })).record.changedReplacements).toEqual([`force-app/A.cls (${file})`]);
+});
+
 it('finds replacements in .sf/config.json', async () => {
   await onABranch({ '.sf/config.json': { replacements: [{ ...ENTRY, filename: 'B.cls' }] } });
   expect(await gate({ base: 'base' })).toMatchObject({ exitCode: 1, record: { changedReplacements: ['B.cls (text/code.txt)'] } });

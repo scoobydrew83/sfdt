@@ -71,7 +71,7 @@ async function fromTop(file, top) {
   for (let dir = path.dirname(file); dir !== path.dirname(dir); dir = path.dirname(dir)) above.unshift(dir);
   for (const dir of above) {
     const real = await fs.realpath(dir).catch(() => null);
-    if (real && (real === path.resolve(top) || isBelow(real, path.resolve(top)))) return path.join(real, path.relative(dir, file));
+    if (real && (real === path.resolve(top) || isBelow(real, path.resolve(top)))) return `${real}/${file.slice(dir.length)}`;
   }
   return file;
 }
