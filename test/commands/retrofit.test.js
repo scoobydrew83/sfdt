@@ -123,9 +123,10 @@ describe('retrofit', () => {
   });
 
   it('stops before retrieving when git cannot say whether the source tree is dirty', async () => {
-    execa.mockResolvedValue({ failed: true, exitCode: 128, stdout: '' });
+    execa.mockResolvedValue({ failed: true, exitCode: 128, stdout: '', stderr: 'fatal: not a git repository' });
     await run(['--source', 'prod', '--no-deploy', '--no-commit']);
     expect(process.exitCode).toBeGreaterThan(0);
+    expect(print.error).toHaveBeenCalledWith(expect.stringContaining('fatal: not a git repository'));
     expect(parallelRetrieve).not.toHaveBeenCalled();
   });
 
@@ -216,6 +217,14 @@ describe('retrofit', () => {
       });
       await run(['--source', 'prod', '--no-deploy', '--json']);
       expect(envelope().message).toMatch(/; 1 batch\(es\) failed: timed out/);
+
+      out = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+      parallelRetrieve.mockResolvedValue({
+        retrieved: 0, total: 3, unknownTypes: ['Odd'],
+        errors: [{ batch: ['Odd:X'], error: 'Not retrievable' }, { batch: ['Flow:F'], error: 'timed out' }, { batch: ['Flow:G'], error: 'delete localSourceTracking' }],
+      });
+      await run(['--source', 'prod', '--no-deploy', '--json']);
+      expect(envelope().message).toMatch(/^Nothing could be retrieved from prod: delete localSourceTracking/);
 
       out = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
       process.exitCode = undefined;

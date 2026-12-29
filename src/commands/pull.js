@@ -21,7 +21,7 @@ export function registerPullCommand(program) {
     .option('--full', 'force full retrieve and rebuild cache')
     .option('--status', 'show cache status and exit')
     .option('--org <alias>', 'With --metadata or --manifest: org to retrieve from (default: config.defaultOrg)')
-    .option('--metadata <Type[:Name]>', 'Repeatable. Retrieve exactly this metadata, without the cache', (value, previous) => [...(previous ?? []), value])
+    .option('--metadata <Type[:Name]>', 'Repeatable. Retrieve this metadata, without the cache; a workflow alert or similar part comes with its whole file', (value, previous) => [...(previous ?? []), value])
     .option('--manifest <file>', 'Retrieve exactly the metadata of this package.xml, without the cache')
     .option('--json', 'Emit structured JSON to stdout (with --metadata or --manifest)')
     .action(async (options) => {

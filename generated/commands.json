@@ -984,7 +984,7 @@
           "name": "metadata",
           "required": false,
           "default": null,
-          "description": "Repeatable. Retrieve exactly this metadata, without the cache"
+          "description": "Repeatable. Retrieve this metadata, without the cache; a workflow alert or similar part comes with its whole file"
         },
         {
           "flags": "--manifest <file>",

@@ -80,7 +80,7 @@ export function sharedFileOf(type, name) {
 
 export function wholeFileOf(member) {
   const [type, ...rest] = member.split(':');
-  const parent = PARENT_OF.get(type);
+  const parent = [...PARENT_OF].find(([part]) => part.toLowerCase() === type.toLowerCase())?.[1];
   if (!parent || parent === LABELS) return member;
   return rest.length > 0 ? `${parent}:${rest.join(':').split('.')[0]}` : parent;
 }
