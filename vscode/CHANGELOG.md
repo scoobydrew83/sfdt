@@ -14,6 +14,9 @@ All notable changes to the **SFDT for Salesforce** VS Code extension (`sfdt.sfdt
 - **An `.npmrc` in the workspace can no longer read environment variables.** The extension looked up the newest
   sfdt version in the workspace folder, and `sf` did the same for its own, at the registry that file names. The
   extension now looks it up in your home folder and turns the check of `sf` off.
+- **A workspace can no longer choose the `sfdt` program.** `sfdt.cliPath` is now read from your user settings
+  only, so a `.vscode/settings.json` in a project cannot name another program. If you set it in a workspace,
+  move it to your user settings.
 
 ## [0.8.0] - 2026-12-26
 

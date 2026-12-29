@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 
 const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as {
   engines: { vscode: string };
+  contributes: { configuration: { properties: Record<string, { scope?: string }> } };
   devDependencies: Record<string, string>;
 };
 
@@ -17,6 +18,12 @@ function compare(a: [number, number, number], b: [number, number, number]): numb
   for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] - b[i];
   return 0;
 }
+
+describe('settings that name a program', () => {
+  it('cannot be set by a workspace', () => {
+    expect(pkg.contributes.configuration.properties['sfdt.cliPath'].scope).toBe('machine');
+  });
+});
 
 describe('VS Code engine floor', () => {
   it('U170: engines.vscode is at least 1.129.0, the floor of the Salesforce Extension Pack', () => {

@@ -458,8 +458,9 @@
       "properties": {
         "sfdt.cliPath": {
           "type": "string",
+          "scope": "machine",
           "default": "sfdt",
-          "description": "Path to the sfdt CLI binary. Defaults to `sfdt` on PATH."
+          "description": "Path to the sfdt CLI binary. Defaults to `sfdt` on PATH. Set it in your user settings: a workspace cannot set it."
         },
         "sfdt.defaultOrg": {
           "type": "string",

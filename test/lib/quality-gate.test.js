@@ -30,6 +30,10 @@ let caResults;
 function wire({ changed = [CLS, FLOW, 'README.md'], analyzer = 'ok' } = {}) {
   execa.mockImplementation(async (cmd, args) => {
     if (cmd === 'git' && args[0] === 'diff') return { exitCode: 0, stdout: changed.map((f) => `M\0${f}\0`).join(''), stderr: '' };
+    if (cmd === 'git' && args[0] === 'show') return { exitCode: 128, stdout: '', stderr: 'does not exist' };
+    if (cmd === 'git' && args[0] === 'config') return { exitCode: 1, stdout: '', stderr: '' };
+    if (cmd === 'git' && args[0] === 'rev-parse') return { exitCode: 0, stdout: `${root}\n\n`, stderr: '' };
+    if (cmd === 'git' && args[0] === 'ls-tree') return { exitCode: 0, stdout: '', stderr: '' };
     if (cmd === 'git' && args[0] === 'merge-base') return { exitCode: 0, stdout: 'abc1234', stderr: '' };
     if (cmd === 'sf' && args[0] === 'code-analyzer') {
       if (analyzer === 'missing') return { exitCode: 1, stdout: '', stderr: 'command code-analyzer not found' };
@@ -95,7 +99,7 @@ describe('changed files', () => {
     const files = await changedSourceFiles(config, 'origin/main');
     expect(files).toEqual([CLS, FLOW]);
     const diff = execa.mock.calls.find(([c, a]) => c === 'git' && a[0] === 'diff')[1];
-    expect(diff).toEqual(['diff', '--name-status', '-M', '-z', '--relative', '--diff-filter=ACMR', 'abc1234', 'HEAD', '--', ':(icase)force-app']);
+    expect(diff).toEqual(['diff', '--name-status', '-M', '-z', '--relative', '--ignore-submodules=none', '--diff-filter=ACMRT', 'abc1234', 'HEAD', '--', ':(icase)force-app']);
   });
 
   it('G17: refuses a base that is not a plain git ref', async () => {

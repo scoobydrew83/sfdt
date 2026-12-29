@@ -650,9 +650,11 @@ on old debt. The gate:
 1. takes the files changed between `--base` (merge base with `HEAD`) and `HEAD` inside the package
    directories, as paths relative to the project root (`git diff --relative`, so a project in a
    subdirectory of its git repository works and sees only its own changes). A package directory
+   that is new in `sfdx-project.json` since the base is scanned in full. A package directory
    may be written `force-app`, `./force-app`, `force-app/` or `.` (the whole project); one outside
    the project root is an error;
-2. runs `sf code-analyzer run --workspace . --target <file>...` on them;
+2. runs `sf code-analyzer run --workspace . --target <file>...` on them, in several runs when they do
+   not fit on one command line;
 3. compares the violations with the committed baseline file and fails (exit code 1) only on
    violations that are **new** and at or above `--severity-threshold`. A violation matches on
    engine, rule, file and message, not on its line, so moving code does not make it new; the
@@ -664,7 +666,9 @@ on old debt. The gate:
    (`sfdt pr comment --type quality` posts it; `--json` prints it).
 
 A scan that cannot run (Code Analyzer missing, or no results) fails the gate rather than passing it.
-No changed source files is a pass. Create the first baseline with
+A changed link (symlink) or submodule in a package directory, or a change behind such a link that is not
+scanned under its own name, also fails the gate, because Code Analyzer does not scan what is behind it; the summary and `unscannedLinks`
+in `--json` name it. Commit the files themselves instead. No changed source files is a pass. Create the first baseline with
 `sfdt quality --gate --update-baseline` and commit `.sfdt/quality-baseline.json`; refresh it the same
 way after a deliberate clean-up. A baseline can hide old debt, so review its diff like code.
 
