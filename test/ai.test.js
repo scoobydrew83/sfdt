@@ -782,7 +782,7 @@ describe('ai provider guards', () => {
     });
     await streamAiResponse(hi, 'system', { config: { features: { ai: true }, ai: { provider: 'openai' } } }, vi.fn());
     const [, args, options] = execa.mock.calls.at(-1);
-    expect(args.slice(0, 3)).toEqual(['exec', '-s', 'read-only']);
+    expect(args.slice(0, 5)).toEqual(['exec', '--color', 'never', '-s', 'read-only']);
     expect(args.at(-1)).toBe('-');
     expect(options.input).toContain('hi');
   });
@@ -824,20 +824,27 @@ describe('ai provider guards', () => {
     const config = { ai: { provider: 'openai' } };
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const codex = (result) => execa.mockImplementation(async (_cmd, args) => (args[0] === 'exec' ? result : { exitCode: 0, stdout: '' }));
-    const echoed = 'banner\nuser\nERROR: in the diff\nsecret prompt\n';
+    const codex = (result) => execa.mockImplementation(async (_cmd, args, options) => (
+      args[0] === 'exec' ? { ...result, stderr: result.stderr.replace('PROMPT', () => options.input) } : { exitCode: 0, stdout: '' }
+    ));
+    const echoed = 'banner\nuser\nPROMPT\n';
+    const prompt = 'hello\nERROR: in the diff\nsecret prompt';
     try {
       codex({ exitCode: 0, stdout: 'fine \x1b]0;title\x07', stderr: echoed });
-      expect(await runAiPrompt('hello', { config, interactive: true })).toEqual({ stdout: '', stderr: '', exitCode: 0 });
+      expect(await runAiPrompt(prompt, { config, interactive: true })).toEqual({ stdout: '', stderr: '', exitCode: 0 });
       expect(log.mock.calls.flat()).toEqual(['fine \\x1b]0;title\\x07']);
       codex({ exitCode: 1, stdout: '', stderr: `${echoed}ERROR: {\n  "model": "\x1b[2J refused"\n}\n` });
-      expect(await runAiPrompt('hello', { config, interactive: true })).toEqual({ stdout: '', stderr: '', exitCode: 1 });
+      expect(await runAiPrompt(prompt, { config, interactive: true })).toEqual({ stdout: '', stderr: '', exitCode: 1 });
       expect(error.mock.calls.flat()).toEqual(['ERROR: { "model": "\\x1b[2J refused" }']);
-      expect((await runAiPrompt('hello', { config })).stderr).toBe('ERROR: { "model": "\x1b[2J refused" }');
+      expect((await runAiPrompt(prompt, { config })).stderr).toBe('ERROR: { "model": "\x1b[2J refused" }');
+      codex({ exitCode: 3, stdout: '', stderr: `${echoed}stopped early\n` });
+      expect((await runAiPrompt(prompt, { config })).stderr).toBe('stopped early');
+      codex({ exitCode: 1, stdout: '', stderr: 'Error loading config.toml: bad value\n  |\n3 | x\n  | ^\n' });
+      expect((await runAiPrompt(prompt, { config })).stderr).toBe('Error loading config.toml: bad value | 3 | x | ^');
       codex({ exitCode: undefined, timedOut: true, stdout: '', stderr: echoed });
-      expect((await runAiPrompt('hello', { config })).stderr).toBe('Codex did not answer within 300 seconds');
+      expect((await runAiPrompt(prompt, { config })).stderr).toBe('Codex did not answer within 300 seconds');
       codex({ exitCode: 0, stdout: '', stderr: echoed });
-      expect(await runAiPrompt('hello', { config, interactive: true })).toMatchObject({ exitCode: 1 });
+      expect(await runAiPrompt(prompt, { config, interactive: true })).toMatchObject({ exitCode: 1 });
       expect(error).toHaveBeenLastCalledWith('Codex returned no answer');
     } finally {
       log.mockRestore();

@@ -305,15 +305,15 @@ async function codexArgs(cwd) {
   const folders = new Set([...withParents(path.resolve(cwd)), ...withParents(fs.realpathSync.native(cwd)), ...main]);
   const untrusted = [...folders].map((folder) => `${JSON.stringify(folder).replaceAll('\x7f', '\\u007f')}={trust_level="untrusted"}`);
   // GUARD(test: test/ai.test.js::marks the project untrusted for codex, so its MCP servers do not start): a trusted project's .codex/config.toml starts programs, also in the read-only sandbox
-  return ['exec', '-s', 'read-only', '--skip-git-repo-check', '-c', `projects={${untrusted.join(',')}}`, '-'];
+  return ['exec', '--color', 'never', '-s', 'read-only', '--skip-git-repo-check', '-c', `projects={${untrusted.join(',')}}`, '-'];
 }
 
-/** Why Codex failed. Its stderr also repeats the whole prompt, so only its last error is used, as one line. */
-function codexProblem({ stderr, timedOut }) {
+/** Why Codex failed, as one line. Its stderr also repeats the whole prompt, which is left out. */
+function codexProblem({ stderr, timedOut }, prompt) {
   if (timedOut) return `Codex did not answer within ${CODEX_TIMEOUT_MS / 1000} seconds`;
-  const lines = String(stderr ?? '').split('\n').filter((line) => line.trim());
+  const lines = String(stderr ?? '').split(prompt.trim()).at(-1).split('\n');
   const error = lines.findLastIndex((line) => line.startsWith('ERROR: '));
-  return lines.slice(error).join(' ').replace(/\s+/g, ' ').trim().slice(0, 1000);
+  return lines.slice(Math.max(error, 0)).join(' ').replace(/\s+/g, ' ').trim().slice(0, 1000);
 }
 
 async function runOpenAiPrompt(prompt, options) {
@@ -327,7 +327,7 @@ async function runOpenAiPrompt(prompt, options) {
 
   const result = await execa('codex', await codexArgs(cwd), { cwd, reject: false, timeout: CODEX_TIMEOUT_MS, input: prompt });
   const stdout = result.stdout || '';
-  const stderr = result.exitCode === 0 ? '' : codexProblem(result);
+  const stderr = result.exitCode === 0 ? '' : codexProblem(result, prompt);
   if (!interactive) return { stdout, stderr, exitCode: result.exitCode };
 
   if (stdout.trim()) console.log(showControlCharsInAnswer(stdout));
@@ -571,7 +571,7 @@ async function streamOpenAiResponse(messages, systemPrompt, config, onChunk, onP
   }
   const result = await proc;
   if (result.exitCode !== 0) {
-    throw new Error(`codex exited with code ${result.exitCode}: ${codexProblem(result) || 'unknown error'}`);
+    throw new Error(`codex exited with code ${result.exitCode}: ${codexProblem(result, serialized) || 'unknown error'}`);
   }
 }
 
