@@ -331,6 +331,20 @@ describe('a package directory that is new since the base', () => {
     expect(await gate('force-app')).toMatchObject({ exitCode: 0, record: { changedFiles: [] } });
   });
 
+  it.each([['has .. after a linked folder', 'l/../p.json'], ['is absolute', '/p.json']])('is not hidden by a linked project file whose path %s', async (_name, target) => {
+    await start();
+    await fs.outputJson(at('p.json'), { packageDirectories: [{ path: 'force-app' }, { path: 'app2' }] });
+    await fs.outputFile(at('deep/x/keep'), '');
+    await fs.symlink('deep/x', at('l'));
+    await fs.outputJson(at('deep/p.json'), { packageDirectories: [{ path: 'force-app' }] });
+    await fs.remove(at('sfdx-project.json'));
+    await fs.symlink(target, at('sfdx-project.json'));
+    await commit('start');
+    await fs.outputJson(at('deep/p.json'), { packageDirectories: [{ path: 'force-app' }, { path: 'app2' }] });
+    await commit();
+    expect(await gate('force-app', 'app2')).toMatchObject({ exitCode: 1, record: { changedFiles: expect.arrayContaining(['app2/classes/B.cls']) } });
+  });
+
   it('scans more files than fit in one command line, in parts', async () => {
     await start();
     const long = 'x'.repeat(180);

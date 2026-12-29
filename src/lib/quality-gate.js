@@ -70,11 +70,15 @@ const parsed = (text) => {
   }
 };
 
-/** The text of the project file at a ref; git shows a link as the path it leads to. */
+/**
+ * The text of the project file at a ref; git shows a link as the path it leads
+ * to. Empty for a path that can lead elsewhere on disk than its text says.
+ */
 async function projectFileAt(ref, root) {
   let file = 'sfdx-project.json';
   let text = await showFileAtRef(ref, file, root);
   for (let hop = 0; hop < 5 && text && !parsed(text) && !/[\n\0]/.test(text); hop++) {
+    if (path.posix.isAbsolute(text) || path.posix.normalize(text) !== text) return '';
     file = path.posix.join(path.posix.dirname(file), text);
     text = (await showFileAtRef(ref, file, root)) ?? '';
   }
