@@ -13,6 +13,7 @@ import { archiveSnapshot } from '../lib/log-writer.js';
 import { recordRun } from '../lib/run-history.js';
 import { maxStatus } from '../lib/check-status.js';
 import { getOrgId } from '../lib/org-session.js';
+import { assertOwnFile } from '../lib/safe-path.js';
 
 const STATUS_COLOR = {
   ok: chalk.green,
@@ -70,6 +71,7 @@ async function executeMonitor(checks, options, { backup = false } = {}) {
 
     // GUARD(test: test/commands/monitor.test.js::warns on stderr but does not fail the run when the snapshot write fails): snapshot write failure must not fail the run
     try {
+      assertOwnFile(outPath);
       await fs.ensureDir(logDir);
       await fs.writeJson(outPath, snapshot, { spaces: 2 });
     } catch (writeErr) {

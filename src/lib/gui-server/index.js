@@ -51,7 +51,7 @@ import {
   validateQuery, explainQuery, runQuery, runSearch, toCsv,
 } from '../soql-runner.js';
 import { fetchDeployResult } from '../deploy-advisories.js';
-import { containmentRoots, ensureDirContained, resolveInProject, readFileContained, writeFileContained, isPathWithinRoot, isContainmentRefusal, PROJECT_PATH_CONFIG_KEYS } from '../safe-path.js';
+import { assertOwnFile, containmentRoots, ensureDirContained, resolveInProject, readFileContained, writeFileContained, isPathWithinRoot, isContainmentRefusal, PROJECT_PATH_CONFIG_KEYS } from '../safe-path.js';
 import { PRIVILEGE_CONFIG_KEYS } from '../config-trust.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -215,6 +215,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
       const raw = await fs.readJson(rawConfigPath);
       const coerced = coerceConfigValue(String(value));
       setNestedValue(raw, key, coerced);
+      assertOwnFile(rawConfigPath);
       await fs.writeJson(rawConfigPath, raw, { spaces: 2 });
       await logAuditEvent('config-update', { key, value: coerced }, { actor: 'GUI Operator', ip: req.ip });
       const fresh = await loadConfig(config._projectRoot);
@@ -252,6 +253,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
       const template = await fs.readJson(TEMPLATE_PATH);
       const configData = { ...template, projectName: projectName.trim(), defaultOrg };
 
+      assertOwnFile(path.join(configDir, 'config.json'));
       await fs.ensureDir(configDir);
       await fs.writeJson(path.join(configDir, 'config.json'), configData, { spaces: 2 });
       await fs.writeJson(path.join(configDir, 'environments.json'), {
@@ -373,6 +375,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
       const raw = await fs.readJson(configPath);
       if (!raw.testConfig) raw.testConfig = {};
       raw.testConfig.testClasses = discovered;
+      assertOwnFile(configPath);
       await fs.writeJson(configPath, raw, { spaces: 2 });
 
       const fresh = await loadConfig(config._projectRoot);
@@ -1006,6 +1009,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
           lines
         };
         const logFilePath = path.join(projectRoot, cmd.logFile);
+        assertOwnFile(logFilePath);
         await fs.outputJson(logFilePath, logPayload, { spaces: 2 });
       }
 
@@ -1300,6 +1304,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
       const data = await runFlowScan(org.trim(), currentApiVersion);
       
       const scanFile = path.join(logDir, 'flow-scan-latest.json');
+      assertOwnFile(scanFile);
       await fs.outputJson(scanFile, data, { spaces: 2 });
       res.json(data);
     } catch (err) {
@@ -1331,6 +1336,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
 
       const data = await runFlowConflicts(org.trim());
       const conflictsFile = path.join(logDir, 'flow-conflicts-latest.json');
+      assertOwnFile(conflictsFile);
       await fs.outputJson(conflictsFile, data, { spaces: 2 });
       res.json(data);
     } catch (err) {
@@ -1362,6 +1368,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
 
       const data = await runFlowGraph(org.trim());
       const graphFile = path.join(logDir, 'flow-graph-latest.json');
+      assertOwnFile(graphFile);
       await fs.outputJson(graphFile, data, { spaces: 2 });
       res.json(data);
     } catch (err) {
@@ -1406,6 +1413,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
         summary,
       };
 
+      assertOwnFile(path.join(logDir, 'scan-latest.json'));
       await fs.outputJson(path.join(logDir, 'scan-latest.json'), payload, { spaces: 2 });
       res.json(payload);
     } catch (err) {
@@ -1992,6 +2000,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
         ...(advisories.length ? { advisories } : {}),
         ...(advisoriesUnread ? { advisoriesUnread } : {}),
       });
+      assertOwnFile(historyPath);
       await fs.outputJson(historyPath, history.slice(0, 100), { spaces: 2 });
 
       await logAuditEvent(

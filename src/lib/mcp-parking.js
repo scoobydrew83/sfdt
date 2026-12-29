@@ -2,6 +2,7 @@ import fs from 'fs-extra';
 import { redactSensitiveData } from './audit-logger.js';
 import path from 'path';
 import crypto from 'crypto';
+import { assertOwnFile } from './safe-path.js';
 
 const DEFAULT_THRESHOLD_BYTES = 50 * 1024;
 const DEFAULT_TTL_SECONDS = 24 * 60 * 60;
@@ -42,6 +43,7 @@ export async function parkIfNeeded(payload, config) {
 
   const uuid = crypto.randomUUID();
   const cacheDir = path.join(config._configDir, 'cache', 'parked');
+  assertOwnFile(path.join(cacheDir, 'entry.json'));
   await fs.ensureDir(cacheDir);
 
   const filePath = path.join(cacheDir, `${uuid}.json`);
@@ -127,6 +129,7 @@ export async function getParkedResult(ref, config) {
 export async function cleanupParkedResults(config) {
   const cacheDir = path.join(config._configDir, 'cache', 'parked');
   if (!(await fs.pathExists(cacheDir))) return 0;
+  assertOwnFile(path.join(cacheDir, 'entry.json'));
 
   const mcpConfig = config.mcp ?? {};
   const parkingConfig = mcpConfig.parking ?? {};

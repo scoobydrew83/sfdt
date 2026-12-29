@@ -1,6 +1,7 @@
 import fs from 'fs-extra';
 import path from 'path';
 import { loadConfig } from './config.js';
+import { assertOwnFile } from './safe-path.js';
 
 const MAX_AUDIT_LOG_ENTRIES = 1000;
 
@@ -198,6 +199,7 @@ export async function logAuditEvent(action, metadata = {}, context = {}) {
     const logDir = config.logDir ?? path.join(config._projectRoot, 'logs');
     const auditFilePath = path.join(logDir, 'audit.json');
 
+    assertOwnFile(auditFilePath);
     await fs.ensureDir(logDir);
     let existingLogs = await fs.readJson(auditFilePath).catch(() => []);
     if (!Array.isArray(existingLogs)) {

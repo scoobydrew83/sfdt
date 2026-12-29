@@ -1,6 +1,7 @@
 import fs from 'fs-extra';
 import path from 'path';
 import { TRUST_ENV_VAR } from './config-trust.js';
+import { assertOwnFile } from './safe-path.js';
 
 export const PROMPT_META = {
   review: {
@@ -698,6 +699,7 @@ export async function setPromptOverride(key, value, configDir) {
   if (typeof value !== 'string') throw new Error('value must be a string');
   const overrides = await loadOverrides(configDir);
   overrides[key] = value;
+  assertOwnFile(promptsPath(configDir));
   await fs.outputJson(promptsPath(configDir), overrides, { spaces: 2 });
   invalidateCache();
 }
@@ -711,6 +713,7 @@ export async function resetPromptOverride(key, configDir) {
   if (!(key in DEFAULTS)) throw new Error(`Unknown prompt key: "${key}"`);
   const overrides = await loadOverrides(configDir);
   delete overrides[key];
+  assertOwnFile(promptsPath(configDir));
   await fs.outputJson(promptsPath(configDir), overrides, { spaces: 2 });
   invalidateCache();
 }

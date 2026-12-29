@@ -13,6 +13,7 @@ import {
   flowScanGateWarnings,
   parseFlowScanGateOptions,
 } from '../lib/flow-scan-gate.js';
+import { assertOwnFile } from '../lib/safe-path.js';
 
 function printGate(gate) {
   if (!gate) return;
@@ -185,6 +186,7 @@ export function registerFlowCommand(program) {
           emitJson(output, { warnings: gateWarnings });
           return;
         }
+        if (!options.output) assertOwnFile(outPath);
         await fs.ensureDir(path.dirname(outPath));
         await fs.writeJson(outPath, output, { spaces: 2 });
         console.log(chalk.green(`\nReport written to ${outPath}`));
@@ -239,6 +241,7 @@ export function registerFlowCommand(program) {
           emitJson(output);
           return;
         }
+        if (!options.output) assertOwnFile(outPath);
         await fs.ensureDir(path.dirname(outPath));
         await fs.writeJson(outPath, output, { spaces: 2 });
         console.log(chalk.green(`\nReport written to ${outPath}`));
@@ -283,6 +286,7 @@ export function registerFlowCommand(program) {
           emitJson(output);
           return;
         }
+        if (!options.output) assertOwnFile(outPath);
         await fs.ensureDir(path.dirname(outPath));
         await fs.writeJson(outPath, output, { spaces: 2 });
         console.log(chalk.green(`\nReport written to ${outPath}`));
