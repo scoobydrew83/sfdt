@@ -84,15 +84,22 @@ describe('sfdt MCP server definition provider', () => {
       fakeWindows({
         [`${NPM_DIR}\\sfdt.cmd`]: NPM_SHIM,
         [`${NPM_DIR}\\node_modules\\@sfdt\\cli\\bin\\sfdt.js`]: '',
+        [`${NPM_DIR}\\node.exe`]: '',
         'C:\\work\\acme\\sfdx-project.json': '{}',
       }),
     );
     expect(spec).toEqual({
       label: 'sfdt',
-      command: 'node',
+      command: `${NPM_DIR}\\node.exe`,
       args: [`${NPM_DIR}\\node_modules\\@sfdt\\cli\\bin\\sfdt.js`, 'mcp', 'start'],
       cwd: 'C:\\work\\acme',
       env: { SFDT_MCP_PROJECT_ROOTS: 'C:\\work\\acme' },
     });
+  });
+
+  it('on Windows a batch file is named by its full path, not looked up in the project', () => {
+    const files = { [`${NPM_DIR}\\sfdt.cmd`]: '@echo off', 'C:\\work\\acme\\sfdx-project.json': '{}' };
+    const spec = mcpServerSpec({ cliPath: 'sfdt', workspaceRoot: 'C:\\work\\acme' }, fakeWindows(files));
+    expect(spec).toMatchObject({ command: `${NPM_DIR}\\sfdt.cmd`, args: ['mcp', 'start'] });
   });
 });

@@ -24,6 +24,7 @@ const NPM_SHIM = [
 ].join('\r\n');
 
 const NPM_DIR = 'C:\\Users\\dev\\AppData\\Roaming\\npm';
+const NODE = 'C:\\Program Files\\nodejs\\node.exe';
 const SHIM = `${NPM_DIR}\\sfdt.cmd`;
 const ENTRY = `${NPM_DIR}\\node_modules\\@sfdt\\cli\\bin\\sfdt.js`;
 
@@ -31,7 +32,7 @@ function fakeWindows(files: Record<string, string>, env: NodeJS.ProcessEnv = {})
   const lower = new Map(Object.entries(files).map(([k, v]) => [k.toLowerCase(), v]));
   return {
     platform: 'win32' as NodeJS.Platform,
-    env: { Path: `C:\\Windows\\System32;${NPM_DIR}`, PATHEXT: '.COM;.EXE;.BAT;.CMD', ComSpec: 'C:\\Windows\\System32\\cmd.exe', ...env },
+    env: { Path: `C:\\Windows\\System32;C:\\Program Files\\nodejs;${NPM_DIR}`, PATHEXT: '.COM;.EXE;.BAT;.CMD', ComSpec: 'C:\\Windows\\System32\\cmd.exe', ...env },
     exists: (f: string) => lower.has(f.toLowerCase()),
     readFile: (f: string) => {
       const v = lower.get(f.toLowerCase());
@@ -43,10 +44,10 @@ function fakeWindows(files: Record<string, string>, env: NodeJS.ProcessEnv = {})
 
 describe('planSpawn', () => {
   it('U171: runs the npm sfdt.cmd shim as node + the CLI entry point, with no shell', () => {
-    const deps = fakeWindows({ [SHIM]: NPM_SHIM, [ENTRY]: '' });
+    const deps = fakeWindows({ [SHIM]: NPM_SHIM, [ENTRY]: '', [NODE]: '' });
     const plan = planSpawn('sfdt', ['test', '--class-names', 'A&calc', '--org', 'dev|x'], deps);
     expect(plan).toEqual({
-      command: 'node',
+      command: NODE,
       args: [ENTRY, 'test', '--class-names', 'A&calc', '--org', 'dev|x'],
       shell: false,
     });
@@ -58,9 +59,9 @@ describe('planSpawn', () => {
   });
 
   it('U171: runs a .js cliPath with node and spawns an .exe directly', () => {
-    const deps = fakeWindows({ 'C:\\Program Files\\Git\\cmd\\git.exe': '' }, { Path: 'C:\\Program Files\\Git\\cmd' });
+    const deps = fakeWindows({ 'C:\\Program Files\\Git\\cmd\\git.exe': '', [NODE]: '' }, { Path: '"C:\\Program Files\\nodejs";C:\\Program Files\\Git\\cmd' });
     expect(planSpawn('D:\\sfdt\\bin\\sfdt.js', ['ui'], deps)).toEqual({
-      command: 'node',
+      command: NODE,
       args: ['D:\\sfdt\\bin\\sfdt.js', 'ui'],
       shell: false,
     });
@@ -98,8 +99,12 @@ describe('planSpawn', () => {
     });
   });
 
-  it('returns the bare command when Windows cannot find it, so spawn reports ENOENT', () => {
-    expect(planSpawn('sfdt', ['x'], fakeWindows({}))).toEqual({ command: 'sfdt', args: ['x'], shell: false });
+  it('never leaves a bare name or a relative PATH folder to Windows, which would look in the workspace folder', () => {
+    const planted = { 'node.exe': '', 'sfdt.exe': '', '.\\node.exe': '', 'bin\\node.exe': '', 'bin\\sfdt.exe': '' };
+    const deps = fakeWindows({ ...planted, [ENTRY]: '' }, { Path: `.;bin;${NPM_DIR}` });
+    expect(planSpawn('sfdt', ['x'], deps)).toEqual({ command: 'C:\\<not on PATH>\\sfdt', args: ['x'], shell: false });
+    expect(planSpawn(ENTRY, ['x'], deps).command).toBe('C:\\<not on PATH>\\node');
+    expect(planSpawn('sfdt', ['x'], fakeWindows({ ...planted, [SHIM]: NPM_SHIM, [ENTRY]: '' }, { Path: `.;bin;${NPM_DIR}` })).command).toBe('C:\\<not on PATH>\\node');
   });
 });
 

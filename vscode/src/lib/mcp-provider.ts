@@ -53,7 +53,7 @@ export function findProjectRoot(start: string | undefined, deps: Pick<SpawnDeps,
  * nor above it) or its path cannot be one `SFDT_MCP_PROJECT_ROOTS` entry. On
  * Windows an npm `.cmd` shim becomes node plus the CLI entry point (planSpawn),
  * so no shell is involved; a batch file planSpawn could only run through
- * cmd.exe is handed to VS Code as is.
+ * cmd.exe is handed to VS Code by its full path.
  */
 export function mcpServerSpec(
   options: { cliPath?: string; workspaceRoot?: string },
@@ -68,11 +68,10 @@ export function mcpServerSpec(
   const cli = options.cliPath || 'sfdt';
   const args = ['mcp', 'start'];
   const plan = planSpawn(cli, args, deps);
-  const direct = !plan.windowsVerbatimArguments;
   return {
     label: 'sfdt',
-    command: direct ? plan.command : cli,
-    args: direct ? plan.args : args,
+    command: plan.batchFile ?? plan.command,
+    args: plan.batchFile ? args : plan.args,
     cwd: projectRoot,
     env: { SFDT_MCP_PROJECT_ROOTS: projectRoot },
   };
