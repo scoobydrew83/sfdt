@@ -704,6 +704,9 @@ switch (command.id) {
     };
     if (argv.includes('--json')) ok(result);
     if (state.deployHangs) {
+      if (state.deployOnInterrupt) {
+        process.on('SIGINT', () => process.stdout.write(`${state.deployOnInterrupt}\n`, () => process.exit(130)));
+      }
       process.stdout.write('Deploying...\n');
       await new Promise((resolve) => setTimeout(resolve, 20000));
     }

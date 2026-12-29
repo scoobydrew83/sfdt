@@ -60,6 +60,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   its progress as plain lines there, as it already did for a validation. (#188)
 - `sfdt explain` no longer takes the summary of the last smart deploy, or a history entry without output, for a deploy
   log. (#188)
+- After Ctrl-C during `sfdt deploy` in a terminal, sfdt waits for `sf`, saves the deploy history and says that the
+  deployment can go on in the org. (#188)
 - `sfdt pull`, `sfdt retrofit` and the dashboard's delta pull run their batches one at a time against a source-tracked org. Side by side, the `sf` processes could damage the project's source tracking files, after which every retrieve failed. The error now says how to repair them, without the whole `sf` command line. (#122)
 - `sfdt pull` ends with exit code 1 when a batch failed, and `sfdt retrofit` stops before it commits or deploys. Both used to report success, and the retrofit deployed the part it had. (#122)
 - `sfdt pull`, `sfdt retrofit` and the dashboard's delta pull no longer drop the other parts of a workflow, sharing rules, matching rules or similar shared file when only one part is retrieved. With `--manifest`, list the parent yourself. (#126)

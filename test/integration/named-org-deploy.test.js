@@ -95,24 +95,44 @@ suite('sfdt deploy --org', () => {
       expect(entries()).toMatchObject([{ exitCode: 0, rawOutput: expect.stringContaining('Status: Succeeded') }]);
     });
 
-    it('is written when the deploy is interrupted, and the temporary file is gone', async () => {
-      project.setState({ deployHangs: true });
+    const interruptDeploy = async (command, args) => {
       const tmp = path.join(project.root, 'tmp');
       fs.mkdirSync(tmp);
-      const child = spawn(process.execPath, [SFDT_BIN, 'deploy', '--skip-preflight', '--source-dir', 'force-app'], {
+      const child = spawn(command, args, {
         cwd: project.dir, env: { ...project.env(), TMPDIR: tmp }, stdio: ['ignore', 'pipe', 'pipe'], detached: true,
       });
-      const ended = new Promise((resolve) => child.on('close', resolve));
+      const ended = new Promise((resolve) => child.on('close', (_code, signal) => resolve(signal)));
       let shown = '';
       child.stderr.on('data', (text) => { shown += text; });
       child.stdout.on('data', (text) => {
         shown += text;
         if (String(text).includes('Deploying...')) process.kill(-child.pid, 'SIGINT');
       });
-      expect(await ended).toBe(1);
-      expect(shown).toContain('interrupted');
-      expect(entries()).toMatchObject([{ exitCode: 130, rawOutput: 'Deploying...' }]);
+      const signal = await ended;
       expect(fs.readdirSync(tmp).filter((name) => name.startsWith('sfdt-deploy-'))).toEqual([]);
+      return { signal, shown };
+    };
+    const DEPLOY = [SFDT_BIN, 'deploy', '--skip-preflight', '--source-dir', 'force-app'];
+
+    it('is written when the deploy is interrupted, and the temporary file is gone', async () => {
+      project.setState({ deployHangs: true });
+      const { signal, shown } = await interruptDeploy(process.execPath, DEPLOY);
+      expect(signal).toBe('SIGINT');
+      expect(shown).toContain('Deployment interrupted');
+      expect(entries()).toMatchObject([{ exitCode: 130, rawOutput: 'Deploying...' }]);
+    });
+
+    it('keeps what sf prints and returns after an interrupt', async () => {
+      project.setState({ deployHangs: true, deployOnInterrupt: 'cleanup' });
+      expect((await interruptDeploy(process.execPath, DEPLOY)).signal).toBe('SIGINT');
+      expect(entries()).toMatchObject([{ exitCode: 130, rawOutput: 'Deploying...\ncleanup' }]);
+    });
+
+    it('an interrupted deploy stops the bash script around it', async () => {
+      project.setState({ deployHangs: true });
+      const line = [process.execPath, ...DEPLOY].map((part) => `'${part}'`).join(' ');
+      expect((await interruptDeploy('bash', ['-c', `${line}; ${line}`])).signal).toBe('SIGINT');
+      expect(calls('project:deploy:start')).toHaveLength(1);
     });
 
     it('without a file to copy to, the script still says where a deploy failed', () => {

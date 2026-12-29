@@ -52,7 +52,7 @@ run_deploy() {
         return 0
     fi
     local code=0
-    "$@" 2>&1 | tee "$SFDT_DEPLOY_OUTPUT_FILE" || code=${PIPESTATUS[0]}
+    "$@" 2>&1 | tee -i "$SFDT_DEPLOY_OUTPUT_FILE" || code=${PIPESTATUS[0]}
     { printf '%s\n%s\n' "$code" "$TARGET_ORG" > "${SFDT_DEPLOY_OUTPUT_FILE}.result"; } 2>/dev/null || true
     return "$code"
 }
