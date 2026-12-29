@@ -66,7 +66,6 @@ export function showControlCharsInOutput(value) {
   return showControlCharsPerLine(String(value ?? '').replace(COLOUR_CODES, '')).join('\n');
 }
 
-/** An AI answer as it is printed: like other output, with its tabs kept. */
 export const showControlCharsInAnswer = (text) => text.split('\t').map(showControlCharsInOutput).join('\t');
 
 /** The control characters JSON.stringify writes as they are: all of CONTROL_CHARS but C0. */

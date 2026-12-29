@@ -294,11 +294,6 @@ function withParents(folder) {
   return parent === folder ? [folder] : [folder, ...withParents(parent)];
 }
 
-/**
- * Arguments that run the prompt on stdin with Codex, read-only and without the project's own Codex settings.
- * Codex looks up trust by folder, and for a worktree also by the main repository. It ignores the
- * dotted form of this setting (`projects."<path>".trust_level`) without an error.
- */
 async function codexArgs(cwd) {
   const git = await execa('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd, reject: false });
   const main = git?.exitCode === 0 && git.stdout ? [path.dirname(git.stdout.trim())] : [];
@@ -308,7 +303,6 @@ async function codexArgs(cwd) {
   return ['exec', '--color', 'never', '-s', 'read-only', '--skip-git-repo-check', '-c', `projects={${untrusted.join(',')}}`, '-'];
 }
 
-/** Why Codex failed, as one line. Its stderr also repeats the whole prompt, which is left out. */
 function codexProblem({ stderr, timedOut }, prompt) {
   if (timedOut) return `Codex did not answer within ${CODEX_TIMEOUT_MS / 1000} seconds`;
   const lines = String(stderr ?? '').split(prompt.trim()).at(-1).split('\n');
