@@ -1579,7 +1579,7 @@
     {
       "id": "extension-status",
       "label": "Status",
-      "detail": "Show where the deprecated native messaging host is installed",
+      "detail": "Show which browsers still have the native messaging host of an older sfdt",
       "args": [
         "extension",
         "status"
@@ -1599,7 +1599,7 @@
     {
       "id": "extension-uninstall-host",
       "label": "Uninstall Host",
-      "detail": "Remove the deprecated native messaging host from every browser",
+      "detail": "Remove the native messaging host of an older sfdt from every browser",
       "args": [
         "extension",
         "uninstall-host"

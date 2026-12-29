@@ -72,11 +72,6 @@ describe('hardenChildEnvironment', () => {
     expect(fs.existsSync(marker)).toBe(false);
   });
 
-  it('the native messaging host sets it before it reads a message', () => {
-    const host = fs.readFileSync(new URL('../../host/src/index.js', import.meta.url), 'utf8');
-    expect(host).toMatch(/if \(invokedDirectly\) \{\n {2}hardenChildEnvironment\(\);\n {2}main\(\)/);
-  });
-
   it('the CLI sets it before it starts anything', () => {
     const bin = fs.readFileSync(new URL('../../bin/sfdt.js', import.meta.url), 'utf8');
     expect(bin.indexOf('hardenChildEnvironment();')).toBeGreaterThan(-1);

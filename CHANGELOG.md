@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+
+- **The Chrome native messaging host and `sfdt extension install-host`** (V18, V22), deprecated since 0.30.0. Run
+  `sfdt ui` in your Salesforce project instead: the extension connects to it on localhost. If an older version
+  installed the host, `sfdt extension status` and `sfdt doctor` still find it and `sfdt extension uninstall-host`
+  still removes it. `install-host` now ends with "unknown command" and exit code 1.
+
 ## [0.31.0] - 2026-12-29
 
 Ships with `@sfdt/plugin` 0.31.0 and the VS Code extension 0.9.0. `@sfdt/flow-core` (0.17.1), the Chrome

@@ -2,150 +2,33 @@
  * `sfdt extension` — the CLI side of the SFDT for Salesforce Chrome extension.
  *
  * The extension reaches this CLI through the localhost bridge that `sfdt ui`
- * serves. The Chrome native messaging host was a fallback for when that is not
- * running; it is deprecated, and only a custom build of the extension with the
- * `nativeMessaging` permission can use it.
+ * serves.
  *
  * Subcommands:
  *   stats           Show the telemetry snapshot the extension pushed.
- *   status          Report which browsers have the native host installed and
- *                   where each one points.
- *   uninstall-host  Remove the native host's manifest and registry keys.
- *   install-host    Deprecated: register the native host with a browser.
- *
- * Everything but install-host works without host/ (src/lib/native-host.js).
+ *   status          Report which browsers still have the native messaging host
+ *                   that older versions of sfdt could install.
+ *   uninstall-host  Remove that host's manifest and registry keys.
  */
 
 import chalk from 'chalk';
 import fs from 'fs-extra';
 import path from 'path';
-import { fileURLToPath } from 'url';
-import { installNativeHost, uninstallNativeHost, nativeHostStatus } from '../lib/native-host.js';
-import { DEPRECATION_NOTICES } from '../lib/deprecations.js';
-import { getConfigDir, loadConfig } from '../lib/config.js';
+import { LEFTOVER_HOST_ADVICE, uninstallNativeHost, nativeHostStatus } from '../lib/native-host.js';
+import { getConfigDir } from '../lib/config.js';
 import { resolveExitCode } from '../lib/exit-codes.js';
 import { emitJson, emitJsonError } from '../lib/output.js';
 
 const BROWSER_CHOICES = ['chrome', 'edge', 'brave', 'chromium', 'vivaldi', 'all'];
 
-/** The installed @sfdt/cli version, for the host-config record (best-effort). */
-async function cliVersion() {
-  try {
-    const pkgPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'package.json');
-    return (await fs.readJson(pkgPath)).version ?? null;
-  } catch {
-    return null;
-  }
-}
-
-// GUARD(test: test/commands/extension-stats.test.js::rejects a malformed extension ID before the installer runs): bad extension ID must stop before installer and registry code
-const EXTENSION_ID_RE = /^[a-p]{32}$/;
-
 export function registerExtensionCommand(program) {
   const extension = program
     .command('extension')
-    .description('Chrome extension: telemetry snapshot, and status and removal of the deprecated native messaging host');
-
-  extension
-    .command('install-host')
-    .description('Deprecated: install the Chrome native messaging host manifest (the extension connects through `sfdt ui`)')
-    .requiredOption(
-      '--extension-id <id>',
-      'The Chrome extension ID (32 lowercase letters a–p; find it at chrome://extensions with Developer Mode on)',
-    )
-    .option(
-      '--browser <browser>',
-      `Browser to register with — one of ${BROWSER_CHOICES.join(', ')} (default: chrome)`,
-      'chrome',
-    )
-    .option(
-      '--project-root <path>',
-      'Salesforce project root to record for the host (default: the current project). ' +
-        'The host reads this to serve the read-only kinds (drift/scan/compare/org-health).',
-    )
-    .option('--json', 'Emit the result as JSON')
-    .action(async (options) => {
-      const jsonMode = !!options.json;
-      const warnings = [DEPRECATION_NOTICES.extensionInstallHost];
-      process.stderr.write(`${DEPRECATION_NOTICES.extensionInstallHost}\n`);
-      try {
-        if (!BROWSER_CHOICES.includes(options.browser)) {
-          throw new Error(
-            `--browser must be one of: ${BROWSER_CHOICES.join(', ')}. Got: ${options.browser}`,
-          );
-        }
-        if (typeof options.extensionId !== 'string' || !EXTENSION_ID_RE.test(options.extensionId)) {
-          throw new Error(
-            `--extension-id must be 32 lowercase letters a–p (Chrome extension IDs are base-16 → a-p). Got: ${options.extensionId}`,
-          );
-        }
-        // GUARD(test: test/commands/extension-stats.test.js::passes the configured configDir and logDir to the installer): custom logDir must be persisted for the host
-        let projectRoot = options.projectRoot;
-        let configDir;
-        let logDir;
-        if (!projectRoot) {
-          try {
-            const config = await loadConfig();
-            projectRoot = config._projectRoot;
-            configDir = config._configDir;
-            logDir = config.logDir;
-          } catch {
-            projectRoot = undefined;
-          }
-        }
-        const result = await installNativeHost({
-          extensionId: options.extensionId,
-          browser: options.browser,
-          projectRoot,
-          configDir,
-          logDir,
-          cliVersion: await cliVersion(),
-        });
-        if (!result.ok) {
-          if (jsonMode) {
-            emitJson(result, { warnings });
-          } else {
-            console.error(chalk.red(`Install failed: ${result.error}`));
-          }
-          process.exitCode = 1;
-          return;
-        }
-        if (jsonMode) {
-          emitJson(result, { warnings });
-          return;
-        }
-        console.log(chalk.green(`\nInstalled native host on ${result.platform}.`));
-        console.log(chalk.dim(`Host launcher: ${result.hostPath}`));
-        if (result.projectRoot) {
-          console.log(chalk.dim(`Project root recorded: ${result.projectRoot}`));
-        } else {
-          console.log(
-            chalk.yellow(
-              '• No project recorded — run this from your Salesforce project (or pass --project-root) ' +
-                'so the host can serve drift/scan/compare/org-health.',
-            ),
-          );
-        }
-        for (const r of result.results) {
-          if (r.ok) {
-            console.log(`  ${chalk.green('✓')} ${r.browser}  ${chalk.dim(r.manifestPath)}`);
-          } else {
-            console.log(`  ${chalk.yellow('•')} ${r.browser}  ${chalk.dim(r.error)}`);
-          }
-        }
-      } catch (err) {
-        if (jsonMode) {
-          emitJsonError(err, { warnings });
-        } else {
-          console.error(chalk.red(`extension install-host failed: ${err.message}`));
-          process.exitCode = resolveExitCode(err);
-        }
-      }
-    });
+    .description('Chrome extension: telemetry snapshot, and removal of the native messaging host that older versions installed');
 
   extension
     .command('uninstall-host')
-    .description('Remove the deprecated native messaging host (manifest and registry keys) from one or all browsers')
+    .description('Remove the native messaging host that an older version installed (manifest and registry keys) from one or all browsers')
     .option(
       '--browser <browser>',
       `Browser to remove — one of ${BROWSER_CHOICES.join(', ')} (default: all)`,
@@ -252,7 +135,7 @@ export function registerExtensionCommand(program) {
 
   extension
     .command('status')
-    .description('Report which browsers have the deprecated native messaging host installed')
+    .description('Report which browsers still have the native messaging host that an older version installed')
     .option('--json', 'Emit the result as JSON')
     .action(async (options) => {
       try {
@@ -269,6 +152,7 @@ export function registerExtensionCommand(program) {
             console.log(`    ${chalk.dim(`launcher: ${b.hostPath}`)}`);
           }
         }
+        if (status.browsers.some((b) => b.installed)) console.log(`\n${LEFTOVER_HOST_ADVICE}`);
       } catch (err) {
         console.error(chalk.red(`extension status failed: ${err.message}`));
         process.exitCode = resolveExitCode(err);

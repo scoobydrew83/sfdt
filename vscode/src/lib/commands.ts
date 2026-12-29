@@ -323,11 +323,11 @@ export const COMMAND_GROUPS: CommandGroup[] = [
       { id: 'dashboard', label: 'Open Dashboard', detail: 'Open the embedded sfdt dashboard', action: 'dashboard', icon: 'dashboard', docsUrl: 'https://sfdt.dev/cli/dashboard' },
       { id: 'mcp', label: 'Start MCP Server', detail: 'Start the stdio MCP server', args: ['mcp', 'start'], icon: 'server-process', docsUrl: 'https://sfdt.dev/cli/mcp' },
       {
-        id: 'extension', label: 'Browser Extension', detail: 'Telemetry, and removal of the deprecated native messaging host', icon: 'extensions',
+        id: 'extension', label: 'Browser Extension', detail: 'Telemetry, and removal of the native messaging host of an older sfdt', icon: 'extensions',
         children: [
-          { id: 'extension-status', label: 'Status', detail: 'Show where the deprecated native messaging host is installed', args: ['extension', 'status'] },
+          { id: 'extension-status', label: 'Status', detail: 'Show which browsers still have the native messaging host of an older sfdt', args: ['extension', 'status'] },
           { id: 'extension-stats', label: 'Stats', detail: 'Show extension telemetry', args: ['extension', 'stats'] },
-          { id: 'extension-uninstall-host', label: 'Uninstall Host', detail: 'Remove the deprecated native messaging host from every browser', args: ['extension', 'uninstall-host'], noOrg: true },
+          { id: 'extension-uninstall-host', label: 'Uninstall Host', detail: 'Remove the native messaging host of an older sfdt from every browser', args: ['extension', 'uninstall-host'], noOrg: true },
         ],
       },
       {

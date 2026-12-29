@@ -14,7 +14,7 @@ const FORBIDDEN = /Bash\(\s*(git|gh)\b/;
 
 describe('AI tool grants', () => {
   it('never grants git or gh to a model, in JS or in the shipped shell scripts', async () => {
-    const files = await glob(['src/**/*.js', 'bin/**/*.js', 'scripts/**/*.sh', 'host/src/**/*.js'], { cwd: ROOT });
+    const files = await glob(['src/**/*.js', 'bin/**/*.js', 'scripts/**/*.sh'], { cwd: ROOT });
     expect(files.length).toBeGreaterThan(50);
     const offenders = [];
     for (const rel of files) {

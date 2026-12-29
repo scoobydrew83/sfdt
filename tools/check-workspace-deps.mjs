@@ -6,7 +6,7 @@
  *     range, and that range is satisfied by packages/flow-core's own version.
  *     On 0.x a caret range does not cross minors (^0.13.0 rejects 0.15.0), so
  *     a lagging range makes npm install a stale registry copy instead of
- *     linking the workspace — the GUI, VS Code, native host and web quietly
+ *     linking the workspace — the GUI, VS Code and web quietly
  *     ran older flow-core rules than the CLI and Chrome.
  *  2. vscode's @types/vscode floor is not newer than its engines.vscode floor.
  *     `vsce package` refuses to build otherwise.

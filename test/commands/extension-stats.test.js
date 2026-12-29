@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { Command } from 'commander';
 
 vi.mock('fs-extra', () => ({
@@ -10,19 +10,17 @@ vi.mock('fs-extra', () => ({
 
 vi.mock('../../src/lib/config.js', () => ({
   getConfigDir: vi.fn(),
-  loadConfig: vi.fn(),
 }));
 
-vi.mock('../../src/lib/native-host.js', () => ({
-  installNativeHost: vi.fn(),
+vi.mock('../../src/lib/native-host.js', async (importOriginal) => ({
+  ...(await importOriginal()),
   uninstallNativeHost: vi.fn(),
   nativeHostStatus: vi.fn(),
 }));
 
 import fs from 'fs-extra';
-import { getConfigDir, loadConfig } from '../../src/lib/config.js';
+import { getConfigDir } from '../../src/lib/config.js';
 import {
-  installNativeHost,
   uninstallNativeHost,
   nativeHostStatus,
 } from '../../src/lib/native-host.js';
@@ -122,140 +120,6 @@ describe('sfdt extension stats', () => {
   });
 });
 
-describe('sfdt extension install-host', () => {
-  it('installs the native host and pretty-prints per-browser results', async () => {
-    installNativeHost.mockResolvedValue({
-      ok: true,
-      platform: 'darwin',
-      hostPath: '/usr/local/bin/sfdt-host',
-      results: [
-        { browser: 'chrome', ok: true, manifestPath: '/Users/me/Library/Chrome/com.sfdt.host.json' },
-        { browser: 'edge', ok: false, error: 'Edge not installed' },
-      ],
-    });
-    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
-    await createProgram().parseAsync([
-      'node', 'sfdt', 'extension', 'install-host',
-      '--extension-id', 'abcdefghijklmnopabcdefghijklmnop',
-      '--browser', 'chrome',
-    ]);
-    const out = logSpy.mock.calls.map((c) => String(c[0])).join('\n');
-    expect(out).toContain('Installed native host on darwin');
-    expect(out).toContain('/usr/local/bin/sfdt-host');
-    expect(out).toContain('chrome');
-    expect(out).toContain('edge');
-    expect(process.exitCode).toBeFalsy();
-    logSpy.mockRestore();
-  });
-
-  it('--json mode emits the full result envelope', async () => {
-    installNativeHost.mockResolvedValue({
-      ok: true,
-      platform: 'darwin',
-      hostPath: '/usr/local/bin/sfdt-host',
-      results: [{ browser: 'chrome', ok: true, manifestPath: '/m.json' }],
-    });
-    const writeSpy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
-    await createProgram().parseAsync([
-      'node', 'sfdt', 'extension', 'install-host',
-      '--extension-id', 'abcdefghijklmnopabcdefghijklmnop',
-      '--json',
-    ]);
-    const parsed = JSON.parse(writeSpy.mock.calls[0][0]);
-    expect(parsed.result.ok).toBe(true);
-    expect(parsed.result.platform).toBe('darwin');
-    expect(parsed.result.results).toHaveLength(1);
-    writeSpy.mockRestore();
-  });
-
-  it('reports installer failure with exit code 1', async () => {
-    installNativeHost.mockResolvedValue({ ok: false, error: 'Permission denied' });
-    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    await createProgram().parseAsync([
-      'node', 'sfdt', 'extension', 'install-host',
-      '--extension-id', 'abcdefghijklmnopabcdefghijklmnop',
-    ]);
-    expect(process.exitCode).toBe(1);
-    expect(errSpy.mock.calls.some((c) => String(c[0]).includes('Permission denied'))).toBe(true);
-    errSpy.mockRestore();
-  });
-
-  it('rejects an unsupported --browser value', async () => {
-    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    await createProgram().parseAsync([
-      'node', 'sfdt', 'extension', 'install-host',
-      '--extension-id', 'abcdefghijklmnopabcdefghijklmnop',
-      '--browser', 'safari',
-    ]);
-    expect(process.exitCode).toBeGreaterThan(0);
-    expect(errSpy.mock.calls.some((c) => String(c[0]).includes('--browser must be one of'))).toBe(true);
-    errSpy.mockRestore();
-  });
-
-  it('catches installer exceptions and emits JSON error when --json is set', async () => {
-    installNativeHost.mockRejectedValue(new Error('disk full'));
-    const writeSpy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
-    await createProgram().parseAsync([
-      'node', 'sfdt', 'extension', 'install-host',
-      '--extension-id', 'abcdefghijklmnopabcdefghijklmnop',
-      '--json',
-    ]);
-    const parsed = JSON.parse(writeSpy.mock.calls[0][0]);
-    expect(parsed.status).toBe(1);
-    expect(parsed.message).toBe('disk full');
-    writeSpy.mockRestore();
-  });
-});
-
-describe('sfdt extension: native host deprecation notice', () => {
-  const run = async (...args) => {
-    const chunks = { out: [], err: [] };
-    const spies = [
-      vi.spyOn(process.stdout, 'write').mockImplementation((c) => chunks.out.push(String(c)) > 0),
-      vi.spyOn(process.stderr, 'write').mockImplementation((c) => chunks.err.push(String(c)) > 0),
-      vi.spyOn(console, 'log').mockImplementation((...a) => chunks.out.push(`${a.join(' ')}\n`)),
-      vi.spyOn(console, 'error').mockImplementation((...a) => chunks.err.push(`${a.join(' ')}\n`)),
-    ];
-    try {
-      await createProgram().parseAsync(['node', 'sfdt', 'extension', ...args]);
-    } finally {
-      spies.forEach((s) => s.mockRestore());
-    }
-    return { out: chunks.out.join(''), err: chunks.err.join('') };
-  };
-  const ID = 'abcdefghijklmnopabcdefghijklmnop';
-  const notices = (text) => (text.match(/deprecated/g) ?? []).length;
-
-  it('V18: install-host still installs, with one notice on stderr and none on stdout', async () => {
-    installNativeHost.mockResolvedValue({ ok: true, platform: 'linux', hostPath: '/h', results: [] });
-    const { out, err } = await run('install-host', '--extension-id', ID);
-    expect(installNativeHost).toHaveBeenCalledOnce();
-    expect(out).toContain('Installed native host on linux');
-    expect(out).not.toMatch(/deprecated|becomes available/);
-    expect(notices(err)).toBe(1);
-    expect(err).toMatch(/`sfdt ui`/);
-    expect(err).toMatch(/a future release/);
-    expect(err).toMatch(/`sfdt extension uninstall-host`/);
-  });
-
-  it('V18: --json keeps stdout a single envelope and repeats the notice in warnings', async () => {
-    installNativeHost.mockResolvedValue({ ok: true, platform: 'linux', hostPath: '/h', results: [] });
-    const { out, err } = await run('install-host', '--extension-id', ID, '--json');
-    const parsed = JSON.parse(out);
-    expect(parsed).toMatchObject({ status: 0, result: { ok: true } });
-    expect(parsed.warnings).toHaveLength(1);
-    expect(parsed.warnings[0]).toMatch(/deprecated/);
-    expect(notices(err)).toBe(1);
-  });
-
-  it('V18: uninstall-host and status print no notice', async () => {
-    uninstallNativeHost.mockResolvedValue({ platform: 'linux', results: [{ browser: 'chrome', removed: true, manifestPath: '/m' }] });
-    nativeHostStatus.mockResolvedValue({ platform: 'linux', browsers: [{ browser: 'chrome', installed: false, supported: true }] });
-    expect((await run('uninstall-host')).err).toBe('');
-    expect((await run('status')).err).toBe('');
-  });
-});
-
 describe('sfdt extension uninstall-host', () => {
   it('pretty-prints per-browser removal results', async () => {
     uninstallNativeHost.mockResolvedValue({
@@ -304,7 +168,7 @@ describe('sfdt extension status', () => {
     nativeHostStatus.mockResolvedValue({
       platform: 'darwin',
       browsers: [
-        { browser: 'chrome', installed: true, manifestPath: '/path/chrome.json', hostPath: '/usr/local/bin/sfdt-host' },
+        { browser: 'chrome', installed: true, manifestPath: '/path/chrome.json', hostPath: '/opt/sfdt/index.js' },
         { browser: 'edge', installed: false },
       ],
     });
@@ -315,8 +179,25 @@ describe('sfdt extension status', () => {
     expect(out).toContain('chrome');
     expect(out).toContain('edge');
     expect(out).toContain('not installed');
-    expect(out).toContain('launcher: /usr/local/bin/sfdt-host');
+    expect(out).toContain('launcher: /opt/sfdt/index.js');
     logSpy.mockRestore();
+  });
+
+  it.each([
+    ['says that a host found is a leftover and how to remove it', true],
+    ['gives no advice when no host is left', false],
+  ])('V18: %s', async (_name, installed) => {
+    nativeHostStatus.mockResolvedValue({
+      platform: 'win32',
+      browsers: [{ browser: 'chrome', installed, manifestPath: 'C:\\m.json' }],
+    });
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    await createProgram().parseAsync(['node', 'sfdt', 'extension', 'status']);
+    const out = logSpy.mock.calls.map((c) => String(c[0])).join('\n');
+    logSpy.mockRestore();
+    expect(/no longer includes the native messaging host/.test(out)).toBe(installed);
+    expect(/`sfdt extension uninstall-host`/.test(out)).toBe(installed);
+    expect(out).not.toMatch(/deprecated|future release/);
   });
 
   it('--json mode emits the status envelope', async () => {
@@ -339,33 +220,5 @@ describe('sfdt extension status', () => {
     expect(process.exitCode).toBeGreaterThan(0);
     expect(errSpy.mock.calls.some((c) => String(c[0]).includes('boom'))).toBe(true);
     errSpy.mockRestore();
-  });
-});
-
-describe('sfdt extension install-host guards', () => {
-  let out;
-  beforeEach(() => {
-    out = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
-    vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
-    installNativeHost.mockResolvedValue({ ok: true, platform: 'darwin', results: [] });
-  });
-  afterEach(() => vi.restoreAllMocks());
-
-  const install = (id) =>
-    createProgram().parseAsync(['node', 'sfdt', 'extension', 'install-host', '--extension-id', id, '--json']);
-
-  it('rejects a malformed extension ID before the installer runs', async () => {
-    await install('https://example.invalid/not-an-id');
-    expect(installNativeHost).not.toHaveBeenCalled();
-    expect(out.mock.calls.flat().join('')).toContain('--extension-id must be 32 lowercase letters');
-    expect(process.exitCode).toBeGreaterThan(0);
-  });
-
-  it('passes the configured configDir and logDir to the installer', async () => {
-    loadConfig.mockResolvedValue({ _projectRoot: '/p', _configDir: '/p/.sfdt', logDir: '/elsewhere/logs' });
-    await install('a'.repeat(32));
-    expect(installNativeHost).toHaveBeenCalledWith(
-      expect.objectContaining({ projectRoot: '/p', configDir: '/p/.sfdt', logDir: '/elsewhere/logs' }),
-    );
   });
 });

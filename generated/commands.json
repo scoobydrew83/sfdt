@@ -4207,61 +4207,19 @@
       "path": [
         "extension"
       ],
-      "description": "Chrome extension: telemetry snapshot, and status and removal of the deprecated native messaging host",
+      "description": "Chrome extension: telemetry snapshot, and removal of the native messaging host that older versions installed",
       "aliases": [],
       "hidden": false,
       "arguments": [],
       "options": [],
       "subcommands": [
         {
-          "id": "extension install-host",
-          "path": [
-            "extension",
-            "install-host"
-          ],
-          "description": "Deprecated: install the Chrome native messaging host manifest (the extension connects through `sfdt ui`)",
-          "aliases": [],
-          "hidden": false,
-          "arguments": [],
-          "options": [
-            {
-              "flags": "--extension-id <id>",
-              "name": "extensionId",
-              "required": true,
-              "default": null,
-              "description": "The Chrome extension ID (32 lowercase letters a–p; find it at chrome://extensions with Developer Mode on)"
-            },
-            {
-              "flags": "--browser <browser>",
-              "name": "browser",
-              "required": false,
-              "default": "chrome",
-              "description": "Browser to register with — one of chrome, edge, brave, chromium, vivaldi, all (default: chrome)"
-            },
-            {
-              "flags": "--project-root <path>",
-              "name": "projectRoot",
-              "required": false,
-              "default": null,
-              "description": "Salesforce project root to record for the host (default: the current project). The host reads this to serve the read-only kinds (drift/scan/compare/org-health)."
-            },
-            {
-              "flags": "--json",
-              "name": "json",
-              "required": false,
-              "default": null,
-              "description": "Emit the result as JSON"
-            }
-          ],
-          "subcommands": []
-        },
-        {
           "id": "extension uninstall-host",
           "path": [
             "extension",
             "uninstall-host"
           ],
-          "description": "Remove the deprecated native messaging host (manifest and registry keys) from one or all browsers",
+          "description": "Remove the native messaging host that an older version installed (manifest and registry keys) from one or all browsers",
           "aliases": [],
           "hidden": false,
           "arguments": [],
@@ -4317,7 +4275,7 @@
             "extension",
             "status"
           ],
-          "description": "Report which browsers have the deprecated native messaging host installed",
+          "description": "Report which browsers still have the native messaging host that an older version installed",
           "aliases": [],
           "hidden": false,
           "arguments": [],

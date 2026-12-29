@@ -3,73 +3,59 @@
   "kinds": [
     {
       "kind": "ping",
-      "mutating": false,
-      "nativeHost": true
+      "mutating": false
     },
     {
       "kind": "version",
-      "mutating": false,
-      "nativeHost": true
+      "mutating": false
     },
     {
       "kind": "deploy",
-      "mutating": true,
-      "nativeHost": false
+      "mutating": true
     },
     {
       "kind": "rollback",
-      "mutating": true,
-      "nativeHost": false
+      "mutating": true
     },
     {
       "kind": "quality",
-      "mutating": false,
-      "nativeHost": true
+      "mutating": false
     },
     {
       "kind": "quality.results",
-      "mutating": false,
-      "nativeHost": true
+      "mutating": false
     },
     {
       "kind": "ai",
-      "mutating": false,
-      "nativeHost": false
+      "mutating": false
     },
     {
       "kind": "drift",
-      "mutating": false,
-      "nativeHost": true
+      "mutating": false
     },
     {
       "kind": "scan",
-      "mutating": false,
-      "nativeHost": true
+      "mutating": false
     },
     {
       "kind": "compare",
-      "mutating": false,
-      "nativeHost": true
+      "mutating": false
     },
     {
       "kind": "org-health",
-      "mutating": false,
-      "nativeHost": true
+      "mutating": false
     },
     {
       "kind": "telemetry.snapshot",
-      "mutating": false,
-      "nativeHost": true
+      "mutating": false
     },
     {
       "kind": "manifest.discover",
-      "mutating": false,
-      "nativeHost": true
+      "mutating": false
     },
     {
       "kind": "manifest.render",
-      "mutating": false,
-      "nativeHost": true
+      "mutating": false
     }
   ]
 }

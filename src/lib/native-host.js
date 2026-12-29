@@ -1,14 +1,9 @@
 /**
- * The Chrome native messaging host as the CLI still needs it: where its
- * manifests are, what is installed, and how to remove it.
+ * The leftovers of the Chrome native messaging host that older versions of sfdt
+ * could install: where its manifests are, what is still there, and how to
+ * remove it. The host itself is gone; the extension connects through `sfdt ui`.
  *
- * The host itself is deprecated in favour of the localhost bridge (`sfdt ui`).
- * Its code and its installer live in host/, which goes away after the notice
- * period. This module must outlive it, so that users can still remove manifests
- * and registry keys: nothing here imports host/ except `installNativeHost`,
- * which loads the installer only when it is asked to install.
- *
- * Browsers look for native messaging hosts at per-user paths:
+ * Browsers look for the manifests at per-user paths:
  *
  *   macOS    ~/Library/Application Support/Google/Chrome/NativeMessagingHosts/com.sfdt.host.json
  *   Linux    ~/.config/google-chrome/NativeMessagingHosts/com.sfdt.host.json
@@ -21,7 +16,12 @@ import path from 'path';
 import fs from 'fs-extra';
 import { execa } from './exec.js';
 
-export const HOST_NAME = 'com.sfdt.host';
+const HOST_NAME = 'com.sfdt.host';
+
+/** What to tell somebody who still has one. */
+export const LEFTOVER_HOST_ADVICE =
+  'sfdt no longer includes the native messaging host; the extension connects through `sfdt ui`. ' +
+  'Remove what is left of it with `sfdt extension uninstall-host`.';
 
 const BROWSER_DIRS = {
   darwin: {
@@ -47,15 +47,15 @@ const BROWSER_DIRS = {
   },
 };
 
-export const SUPPORTED_BROWSERS = ['chrome', 'edge', 'brave', 'chromium', 'vivaldi'];
+const SUPPORTED_BROWSERS = ['chrome', 'edge', 'brave', 'chromium', 'vivaldi'];
 
-export function expandHome(p) {
+function expandHome(p) {
   if (p.startsWith('~/')) return path.join(os.homedir(), p.slice(2));
   if (p.includes('%APPDATA%')) return p.replace('%APPDATA%', process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'));
   return p;
 }
 
-export function platformKey() {
+function platformKey() {
   if (process.platform === 'darwin') return 'darwin';
   if (process.platform === 'win32') return 'win32';
   return 'linux';
@@ -70,25 +70,6 @@ export function manifestDirsForBrowser(platform, browser) {
   const map = BROWSER_DIRS[platform];
   if (!map) return undefined;
   return map[browser];
-}
-
-/**
- * Install the host's manifest, through the installer in host/ (see there for
- * the options).
- */
-export async function installNativeHost(opts) {
-  let installer;
-  try {
-    installer = await import('../../host/installers/install-host.js');
-  } catch (err) {
-    if (err?.code !== 'ERR_MODULE_NOT_FOUND') throw err;
-    throw new Error(
-      'This version of sfdt no longer includes the native messaging host. ' +
-        'Run `sfdt ui` in your Salesforce project instead: the extension connects to it over localhost.',
-      { cause: err },
-    );
-  }
-  return installer.installNativeHost(opts);
 }
 
 /**
@@ -128,9 +109,7 @@ export async function uninstallNativeHost(opts = {}) {
   return { ok: true, platform, results };
 }
 
-/**
- * Report what is currently installed. Useful for `sfdt extension status`.
- */
+/** What is still installed, for `sfdt extension status` and `sfdt doctor`. */
 export async function nativeHostStatus(opts = {}) {
   const platform = opts.platform ?? platformKey();
   const out = { platform, browsers: [] };

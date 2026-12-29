@@ -392,7 +392,7 @@ function isNonEmptyString(v: unknown): v is string {
   return typeof v === 'string' && v.length > 0;
 }
 
-// GUARD(test: packages/flow-core/test/bridge-contract.test.ts::rejects a requestId longer than 256 characters): the id is echoed in every reply, and native replies are limited to 1 MB
+// GUARD(test: packages/flow-core/test/bridge-contract.test.ts::rejects a requestId longer than 256 characters): the id is echoed in every reply
 const REQUEST_ID_MAX_LEN = 256;
 function isValidRequestId(v: unknown): v is string {
   return typeof v === 'string' && v.length > 0 && v.length <= REQUEST_ID_MAX_LEN;
@@ -453,8 +453,8 @@ export const API_VERSION_RE = /^\d+\.\d+$/;
 
 /**
  * Collapse `[{type, member}]` manifest items into the `{type: members[]}`
- * map that renderPackageXml consumes. Shared by the HTTP bridge, the native
- * host, and any other transport so the filtering semantics cannot drift
+ * map that renderPackageXml consumes. Shared by the HTTP bridge and any other
+ * transport so the filtering semantics cannot drift
  * (mirrors the gui-server's collectManifestItems):
  *   - entries with a malformed type or empty member are skipped;
  *   - members containing XML-special or control characters are skipped so a

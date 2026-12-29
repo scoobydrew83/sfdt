@@ -5,7 +5,6 @@
     "package.json",
     "extension/package.json",
     "gui/package.json",
-    "host/package.json",
     "vscode/package.json",
     "packages/flow-core/package.json",
     "packages/plugin/package.json",
