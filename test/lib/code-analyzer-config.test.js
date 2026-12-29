@@ -113,6 +113,12 @@ engines:
       expect(eslint).toMatchObject({ eslint_ignore_file: '.eslintignore', eslint_config_file: expect.stringMatching(/\.eslintrc\.cjs$/) });
     });
 
+    it('a comment in a scanned file cannot turn on a rule that reads the ESLint config of the project', () => {
+      const file = path.resolve('src/templates/code-analyzer/.eslintrc.cjs');
+      const config = JSON.parse(execFileSync(process.execPath, ['-p', 'JSON.stringify(require(process.argv[1]))', file], { encoding: 'utf8' }));
+      expect(config).toMatchObject({ noInlineConfig: true, settings: { react: { version: '999.999.999' } } });
+    });
+
     it.each(['eslint.config.cjs', '.eslintrc.cjs'])('the import rules use the resolver of Code Analyzer, not one of the project (%s)', (name) => {
       const plant = (folder, text) => {
         const at = path.join(dir, folder, 'node_modules/eslint-import-resolver-node');

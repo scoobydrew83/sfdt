@@ -43,7 +43,8 @@ its first menu (#169).
 - **Code Analyzer does not load packages from the project's `node_modules` either.** Its React rules loaded
   `react` to find the version and its import rules loaded `eslint-import-resolver-node`, also without a
   `code-analyzer.yml`, so such a package committed in a branch could run code during `sfdt quality --gate`.
-  sfdt now names a React version and lets Code Analyzer use its own resolver. The results stay the same.
+  sfdt now names a React version and lets Code Analyzer use its own resolver. The results stay the same,
+  except in a project that sets `eslint_ignore_file`: there `eslint-disable` comments have no effect.
 - **git does not take a folder with the files of a bare repository for a repository.** When the sfdt project
   is a subfolder of the clone, such files in it could name a command that `sfdt preflight` and other
   commands then ran. sfdt sets git's `safe.bareRepository=explicit` for every program it starts (git 2.38
