@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { runCiInit } from '../../src/commands/ci.js';
 import { assertOwnFile } from '../../src/lib/safe-path.js';
 import { archiveSnapshot, writeLog, writeRawLog } from '../../src/lib/log-writer.js';
 import { saveSummarySnapshot } from '../../src/lib/pr-summary.js';
@@ -11,6 +12,7 @@ import { writePool } from '../../src/lib/scratch-pool.js';
 import { setPromptOverride } from '../../src/lib/prompts.js';
 import { cleanupParkedResults, parkIfNeeded } from '../../src/lib/mcp-parking.js';
 import { assertScriptResults, runScript } from '../../src/lib/script-runner.js';
+import { exportDataSet } from '../../src/lib/data-runner.js';
 import { generateDocs } from '../../src/lib/doc-generator.js';
 import { persistApexGuruSnapshot } from '../../src/lib/apexguru-runner.js';
 
@@ -113,6 +115,24 @@ describe('sfdt writes none of its own files through a link in the repository', (
     expect(fs.readFileSync(path.join(outside, 'keep'), 'utf8')).toBe('KEEP');
   });
 
+  it.each([['data', ''], ['data/Account.json', 'keep']])('an exported data set, when %s is a link', async (at, target) => {
+    fs.mkdirSync(path.join(project, '.sfdt/data/qa'), { recursive: true });
+    fs.writeFileSync(path.join(project, '.sfdt/data/qa/queries.json'), '["SELECT Id FROM Account"]');
+    link(path.join('.sfdt/data/qa', at), path.join(outside, target));
+    await expect(exportDataSet(config(), 'qa', 'no-such-org')).rejects.toThrow(/outside the project|not allowed/);
+    expect(fs.readdirSync(outside)).toEqual(['keep']);
+  });
+
+  it('a CI template of its own', async () => {
+    link('.sfdt/ci/gitlab-monitor.yml', path.join(outside, 'keep'));
+    vi.spyOn(process, 'cwd').mockReturnValue(project);
+    const out = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+    await runCiInit({ provider: 'gitlab', type: 'monitor', org: 'dev', force: true, json: true });
+    expect(out.mock.calls.join('')).toMatch(/symlinks are not allowed/);
+    process.exitCode = undefined;
+    expect(fs.readFileSync(path.join(outside, 'keep'), 'utf8')).toBe('KEEP');
+  });
+
   it('and removes no old parked result through one', async () => {
     fs.writeFileSync(path.join(outside, 'old.json'), '{}');
     fs.utimesSync(path.join(outside, 'old.json'), 0, 0);
@@ -131,5 +151,24 @@ describe('sfdt writes none of its own files through a link in the repository', (
     for (const [, write] of Object.values(writers)) await write();
     expect(await saveSummarySnapshot(config(), 'quality', { passed: true })).toBe(path.join(logs(), 'quality-gate-latest.json'));
     expect(fs.readdirSync(logs()).length).toBeGreaterThan(4);
+  });
+});
+
+describe('source files that write without a link check', () => {
+  const WRITES = /\b(?:fs|fsExtra|fsp)\.(?:outputJson|outputFile|writeJson|writeFile|appendFile|createWriteStream|copy|move|ensureFile)(?:Sync)?\(|new DatabaseSync\(/;
+  const WITHOUT_OWN_FILES = [
+    'commands/docs.js', 'commands/events.js', 'commands/skills.js', 'commands/ui.js',
+    'lib/apex-runner.js', 'lib/automation-runner.js', 'lib/bridge/token.js', 'lib/ci-doctor.js', 'lib/file-lock.js',
+    'lib/mcp-server.js', 'lib/parallel-retrieve.js', 'lib/pull-cache.js', 'lib/review-runner.js', 'lib/skills-export.js',
+    'lib/smart-deploy.js', 'lib/soql-runner.js', 'lib/throwaway-project.js',
+  ];
+
+  it('are only those that write none of the files of sfdt in a project, or whose callers check', () => {
+    const src = path.resolve('src');
+    const found = fs.readdirSync(src, { recursive: true }).filter((file) => file.endsWith('.js')).filter((file) => {
+      const text = fs.readFileSync(path.join(src, file), 'utf8');
+      return WRITES.test(text) && !/assertOwnFile|Contained/.test(text);
+    });
+    expect(found.map((file) => file.split(path.sep).join('/')).sort()).toEqual(WITHOUT_OWN_FILES);
   });
 });

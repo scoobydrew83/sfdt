@@ -7,7 +7,7 @@
  */
 
 import { describe, it, expect, vi, beforeAll, beforeEach, afterAll, afterEach } from 'vitest';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PROTOCOL_VERSION } from '@sfdt/flow-core/bridge-contract';
@@ -451,6 +451,25 @@ describe('POST /api/bridge/exchange — telemetry.snapshot dispatch', () => {
     expect(payload.monthKey).toBe('2026-05');
     expect(payload.counters['canvas-search'].activated).toBe(3);
     expect(payload.writtenAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+  });
+
+  it('does not write the snapshot through a link', async () => {
+    outputJsonSpy.mockClear();
+    const dir = await mkdtemp(join(tmpdir(), 'sfdt-bridge-link-'));
+    const linked = createGuiApp({ ...MOCK_CONFIG, _projectRoot: dir, _configDir: join(dir, '.sfdt') }, VERSION, PORT);
+    try {
+      await mkdir(join(dir, '.sfdt'));
+      await symlink(join(dir, 'elsewhere'), join(dir, '.sfdt', 'telemetry-snapshot.json'));
+      const res = await request(linked)
+        .post('/api/bridge/exchange')
+        .set('Authorization', `Bearer ${FIXED_TOKEN}`)
+        .send({ requestId: 'tel-link', kind: 'telemetry.snapshot', monthKey: '2026-05', counters: {} });
+      expect(res.body).toMatchObject({ ok: false, error: expect.stringMatching(/symlinks are not allowed/) });
+      expect(outputJsonSpy).not.toHaveBeenCalled();
+    } finally {
+      await linked.cleanup?.();
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 
   it('returns REQUEST_INVALID when monthKey does not match YYYY-MM', async () => {
