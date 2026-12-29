@@ -18,7 +18,6 @@ import { execa } from './exec.js';
 
 const HOST_NAME = 'com.sfdt.host';
 
-/** What to tell somebody who still has one. */
 export const LEFTOVER_HOST_ADVICE =
   'sfdt no longer includes the native messaging host; the extension connects through `sfdt ui`. ' +
   'Remove what is left of it with `sfdt extension uninstall-host`.';
