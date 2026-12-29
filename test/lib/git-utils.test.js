@@ -55,15 +55,16 @@ describe('isSafeGitRef', () => {
 });
 
 describe('resolveBaseRef', () => {
-  it('returns commit SHAs as-is without invoking git', async () => {
+  it('returns commit SHAs as-is, a full one without invoking git', async () => {
     const sha = 'a'.repeat(40);
     expect(await resolveBaseRef(sha, 'HEAD', '/repo')).toBe(sha);
-    expect(await resolveBaseRef('abc1234', 'HEAD', '/repo')).toBe('abc1234');
     expect(execa).not.toHaveBeenCalled();
+    execa.mockResolvedValueOnce({ exitCode: 0, stdout: '', stderr: '' });
+    expect(await resolveBaseRef('abc1234', 'HEAD', '/repo')).toBe('abc1234');
   });
 
   it('returns the merge-base when git resolves one', async () => {
-    execa.mockResolvedValueOnce({ exitCode: 1, stdout: '', stderr: '' }).mockResolvedValueOnce({ exitCode: 1, stdout: '', stderr: '' }).mockResolvedValueOnce({ exitCode: 0, stdout: 'deadbee\n' });
+    execa.mockResolvedValueOnce({ exitCode: 1, stdout: '', stderr: '' }).mockResolvedValueOnce({ exitCode: 0, stdout: 'deadbee\n' });
     const result = await resolveBaseRef('main', 'HEAD', '/repo');
     expect(execa).toHaveBeenCalledWith(
       'git',
@@ -74,7 +75,7 @@ describe('resolveBaseRef', () => {
   });
 
   it('falls back to the base ref when merge-base fails', async () => {
-    execa.mockResolvedValueOnce({ exitCode: 1, stdout: '', stderr: '' }).mockResolvedValueOnce({ exitCode: 1, stdout: '', stderr: '' }).mockResolvedValueOnce({ exitCode: 1, stdout: '' });
+    execa.mockResolvedValueOnce({ exitCode: 1, stdout: '', stderr: '' }).mockResolvedValueOnce({ exitCode: 1, stdout: '' });
     expect(await resolveBaseRef('main', 'HEAD', '/repo')).toBe('main');
   });
 });

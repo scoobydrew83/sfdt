@@ -34,6 +34,7 @@ function wire({ changed = [CLS, FLOW, 'README.md'], analyzer = 'ok' } = {}) {
     if (cmd === 'git' && args[0] === 'config') return { exitCode: 1, stdout: '', stderr: '' };
     if (cmd === 'git' && args[0] === 'rev-parse') return { exitCode: 0, stdout: `${root}\n\n`, stderr: '' };
     if (cmd === 'git' && args[0] === 'ls-tree') return { exitCode: 0, stdout: '', stderr: '' };
+    if (cmd === 'git' && args[0] === 'for-each-ref') return { exitCode: 0, stdout: '', stderr: '' };
     if (cmd === 'git' && args[0] === 'merge-base') return { exitCode: 0, stdout: 'abc1234', stderr: '' };
     if (cmd === 'sf' && args[0] === 'code-analyzer') {
       if (analyzer === 'missing') return { exitCode: 1, stdout: '', stderr: 'command code-analyzer not found' };
@@ -121,7 +122,7 @@ describe('runQualityGate', () => {
     expect(exitCode).toBe(1);
     const sf = execa.mock.calls.find(([c]) => c === 'sf')[1];
     expect(sf.slice(0, 4)).toEqual(['code-analyzer', 'run', '--workspace', '.']);
-    expect(sf.filter((a, i) => sf[i - 1] === '--target')).toEqual([CLS, FLOW]);
+    expect(sf.filter((a, i) => sf[i - 1] === '--target')).toEqual([`./${CLS}`, `./${FLOW}`]);
 
     const lenient = await runQualityGate(config, { base: 'origin/main', severityThreshold: 1 });
     expect(lenient.record.passed).toBe(true);

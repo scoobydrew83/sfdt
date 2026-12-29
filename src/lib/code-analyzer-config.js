@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import yaml from 'js-yaml';
+import { showControlChars } from './control-chars.js';
 import { TRUST_ENV_VAR } from './config-trust.js';
 
 const CONFIG_FILES = ['code-analyzer.yaml', 'code-analyzer.yml'];
@@ -107,15 +108,20 @@ export function refusedAnalyzerConfig(projectRoot) {
   return null;
 }
 
-/** A path as a value of `--target` or `--workspace`, which `sf` splits at every comma without a backslash. */
+/** A path as a value of `--target` or `--workspace`, which `sf` splits at every comma without a backslash and trims. */
 export function analyzerPath(file) {
   // GUARD(test: test/lib/code-analyzer-paths.test.js::passes a path with a comma as one path): Code Analyzer would scan other files and miss this one
-  return file.replaceAll(',', '\\,');
+  return `${path.isAbsolute(file) ? '' : './'}${file.replaceAll(',', '\\,')}`;
 }
+
+/** True for a path that Code Analyzer reads as another one: `*` and `?` make a pattern, and a backslash becomes a slash. */
+export const isMisreadPath = (file) => /[*?\\]/.test(file);
 
 /** Why Code Analyzer cannot be told to scan exactly these paths; null when it can. */
 export function refusedAnalyzerPaths(files) {
-  // GUARD(test: test/lib/code-analyzer-paths.test.js::does not scan a path that sf reads as a pattern): the pattern can match other files and not this one
-  const pattern = files.find((file) => /[*?]/.test(file));
-  return pattern ? `Code Analyzer reads * and ? in a path as a pattern, so it cannot scan ${pattern}: rename it` : null;
+  // GUARD(test: test/lib/code-analyzer-paths.test.js::does not scan a path that Code Analyzer reads as another one): it would scan other files and miss this one
+  const misread = files.filter(isMisreadPath);
+  if (!misread.length) return null;
+  const more = misread.length > 1 ? ` and ${misread.length - 1} more` : '';
+  return `Code Analyzer reads *, ? and \\ in a path in its own way, so it cannot scan ${showControlChars(misread[0]).slice(0, 200)}${more}: rename it`;
 }

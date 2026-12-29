@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { branchRef, resolveBaseRef } from '../../src/lib/git-utils.js';
+import { resolveBaseRef } from '../../src/lib/git-utils.js';
 import { changedSourceFiles } from '../../src/lib/quality-gate.js';
 
 let root;
@@ -24,25 +24,49 @@ beforeEach(() => {
   fs.writeFileSync(path.join(root, 'sfdx-project.json'), JSON.stringify({ packageDirectories: [{ path: 'force-app', default: true }] }));
   first = commit('A.cls');
   git('update-ref', 'refs/remotes/origin/main', first);
+  git('symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main');
   git('switch', '-q', '-c', 'feature');
   commit('B.cls');
 });
 
 afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
 
-it.each(['origin/main', 'main'])('a tag with the name of the base branch does not replace it: %s', async (base) => {
-  git('tag', base, 'HEAD');
+const config = () => ({ _projectRoot: root, packageDirectories: [{ path: 'force-app' }] });
+
+it.each([
+  ['origin/main', ['origin/main', 'refs/remotes/origin/main', 'refs/heads/origin/main']],
+  ['origin', ['origin', 'refs/remotes/origin']],
+  ['main', ['refs/remotes/main', 'refs/heads/main']],
+  ['refs/heads/main', ['main', 'refs/heads/main', 'refs/tags/refs/heads/main']],
+  ['v1', ['refs/remotes/v1', 'refs/heads/v1', 'refs/tags/v1']],
+  ['refs/tags/v1', ['refs/tags/v1', 'refs/heads/refs/tags/v1']],
+  ['HEAD~1', ['HEAD', 'refs/remotes/HEAD', 'refs/heads/HEAD']],
+])('a tag with the name of the base branch does not replace it: %s', async (base, tags) => {
+  git('tag', 'v1', first);
+  for (const tag of tags) git('update-ref', `refs/tags/${tag}`, 'HEAD');
   expect(await resolveBaseRef(base, 'HEAD', root)).toBe(first);
-  const config = { _projectRoot: root, packageDirectories: [{ path: 'force-app' }] };
-  expect(await changedSourceFiles(config, base)).toEqual(['force-app/B.cls']);
+  expect(await changedSourceFiles(config(), base)).toEqual(['force-app/B.cls']);
 });
 
-it('names a tag, a commit id and a relative base as before', async () => {
+it('does not guess between two commits', async () => {
   git('tag', 'v1', first);
-  expect(await branchRef('v1', root)).toBe('v1');
-  expect(await branchRef('HEAD~1', root)).toBe('HEAD~1');
-  expect(await branchRef(first, root)).toBe(first);
-  expect(await branchRef('refs/tags/v1', root)).toBe('refs/tags/v1');
-  expect(await branchRef('origin/main~0', root)).toBe('refs/remotes/origin/main~0');
-  expect(await resolveBaseRef('v1', 'HEAD', root)).toBe(first);
+  git('branch', 'v1', 'HEAD');
+  git('tag', 'main', 'HEAD');
+  const short = first.slice(0, 9);
+  git('tag', short, 'HEAD');
+  for (const base of ['v1', 'main']) await expect(changedSourceFiles(config(), base)).rejects.toThrow('both a branch and a tag');
+  await expect(changedSourceFiles(config(), short)).rejects.toThrow('both a commit id and the name of refs/tags/');
+  await expect(changedSourceFiles(config(), 'refs/heads/none')).rejects.toThrow('no ref named exactly');
+  expect(await changedSourceFiles(config(), 'refs/tags/v1')).toEqual(['force-app/B.cls']);
+});
+
+it('reads commit ids, tags, branches and suffixes', async () => {
+  git('tag', '-a', '-m', 'one', 'v1', first);
+  git('branch', 'same', first);
+  git('tag', 'same', first);
+  git('branch', 'deadbeef', first);
+  for (const base of ['v1', 'same', 'deadbeef', 'HEAD~1', first, first.slice(0, 8), 'origin/main~0', 'feature~1', 'feature^']) {
+    expect(await changedSourceFiles(config(), base), base).toEqual(['force-app/B.cls']);
+  }
+  await expect(changedSourceFiles(config(), 'nothing')).rejects.toThrow('git diff against nothing failed');
 });

@@ -141,9 +141,9 @@ describe('Code Analyzer grounding (U060)', () => {
       'code-analyzer',
       'run',
       '--workspace',
-      'force-app',
+      './force-app',
       '--target',
-      'force-app/main/default/classes/AccountService.cls',
+      './force-app/main/default/classes/AccountService.cls',
     ]);
     expect(run[1]).not.toContain('force-app/main/default/classes/Gone.cls');
     expect(run[1]).toContain('--output-file');

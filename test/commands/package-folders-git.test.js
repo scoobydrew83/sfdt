@@ -698,6 +698,17 @@ describe('the AI commands read every package directory', () => {
     expect(prompt()).toContain('## AFFECTED METADATA TYPES\n- ApexClass: Invoice, Journal, Ledger, Moved\n- ApexClass (deleted): Gone');
   });
 
+  it('sfdt review compares with the base branch when a tag has its name', async () => {
+    await twoPackages({ ai: true });
+    repo.git('update-ref', 'refs/remotes/origin/main', base);
+    await changeBothPackages();
+    for (const tag of ['origin/main', 'refs/remotes/origin/main']) repo.git('update-ref', `refs/tags/${tag}`, 'HEAD');
+
+    await run(registerReviewCommand, 'review', '--no-code-analyzer', '--base', 'origin/main');
+
+    expect(prompt()).toContain('- ApexClass (deleted): Gone');
+  });
+
   it('I153: sfdt review of a project below the git root reads the package directories of the project', async () => {
     await twoPackages({ projectDir: 'apps/crm', ai: true });
     await addClass('pkg2', 'Journal');

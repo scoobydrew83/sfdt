@@ -12,15 +12,38 @@ export function isSafeGitRef(ref) {
 }
 
 /**
- * The full name of the branch that `base` names, a remote one first; `base`
- * unchanged when there is no such branch (a tag, a commit id).
+ * The commit that `base` names, found by exact ref names: a remote branch
+ * first, then a local branch or a tag, also with a suffix such as `~1`. A
+ * name that is no branch or tag (a commit id, HEAD) is returned as it is.
+ * Throws when it cannot tell which of two commits is meant.
  */
 export async function branchRef(base, cwd) {
-  // GUARD(test: test/lib/base-ref.test.js::a tag with the name of the base branch does not replace it): git takes a tag before a branch of the same name
-  for (const place of ['refs/remotes/', 'refs/heads/']) {
-    if (await resolveCommitId(`${place}${base}`, cwd)) return `${place}${base}`;
+  const [, name, suffix] = /^(.+?)((?:[~^]|@\{).*)?$/s.exec(base) ?? [null, base];
+  if (/^([0-9a-f]{40}|[0-9a-f]{64}|@|([A-Z]+_)?HEAD)$/.test(name)) return base;
+  const [remote, remoteHead, branch, tag] = [`refs/remotes/${name}`, `refs/remotes/${name}/HEAD`, `refs/heads/${name}`, `refs/tags/${name}`];
+  const places = name.startsWith('refs/') ? [name] : [remote, remoteHead, branch, tag];
+  // GUARD(test: test/lib/base-ref.test.js::a tag with the name of the base branch does not replace it): git takes a tag before a branch of the same name, and also one named refs/remotes/main
+  const listed = await execa('git', ['for-each-ref', '--format=%(refname)', ...places], { cwd, reject: false });
+  const names = listed.exitCode === 0 ? (listed.stdout || '').split('\n') : [];
+  const found = places.filter((place) => names.includes(place));
+  if (!found.length) {
+    if (name.startsWith('refs/')) throw new Error(`git has no ref named exactly "${name}"`);
+    return base;
   }
-  return base;
+  // GUARD(test: test/lib/base-ref.test.js::does not guess between two commits): the author of a branch chooses its name, and a name like a commit id or a release tag would hide the changes
+  if (/^[0-9a-f]{7,}$/i.test(name) && (await commitWithPrefix(name, cwd))) {
+    throw new Error(`"${name}" is both a commit id and the name of ${found[0]}: write the full commit id or ${found[0]}`);
+  }
+  const commits = await Promise.all(found.map((ref) => resolveCommitId(`${ref}${suffix ?? ''}`, cwd)));
+  if (found[0] === branch && found.includes(tag) && commits[0] !== commits[1]) {
+    throw new Error(`"${name}" is both a branch and a tag: write ${branch} or ${tag}`);
+  }
+  return commits[0] ?? base;
+}
+
+async function commitWithPrefix(prefix, cwd) {
+  const listed = await execa('git', ['rev-parse', `--disambiguate=${prefix}`], { cwd, reject: false });
+  return listed.exitCode === 0 && !!(listed.stdout || '').trim();
 }
 
 /**
@@ -34,9 +57,8 @@ export async function branchRef(base, cwd) {
  * @returns {Promise<string>} merge-base SHA, or the ref when there is none
  */
 export async function resolveBaseRef(base, head, cwd) {
-  if (/^[0-9a-f]{7,40}$/i.test(base)) return base;
-
   const ref = await branchRef(base, cwd);
+  if (/^[0-9a-f]{7,40}$/i.test(base)) return ref;
   const mergeBase = await execa('git', ['merge-base', ref, head], { cwd, reject: false });
   if (mergeBase.exitCode === 0 && mergeBase.stdout.trim()) {
     return mergeBase.stdout.trim();
