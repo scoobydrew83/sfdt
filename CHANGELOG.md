@@ -13,6 +13,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `sfdt ui` in your Salesforce project instead: the extension connects to it on localhost. If an older version
   installed the host, `sfdt extension status` and `sfdt doctor` still find it and `sfdt extension uninstall-host`
   still removes it. `install-host` now ends with "unknown command" and exit code 1.
+- **The `sf-lwc` and `sf-apex-review` agent skills** (V12), deprecated in 0.30.0. Use Salesforce's
+  skills instead: `experience-lwc-generate` for `sf-lwc` and `platform-apex-generate` for
+  `sf-apex-review`. Install them with `npx skills add forcedotcom/sf-skills` or, in Claude Code,
+  `/plugin install salesforce-development@claude-plugins-official`. In an sfdt project, `sfdt review`
+  reviews the branch's changes. The other eight skills stay, and `sfdt skills export` keeps its targets.
+  A new export with `--target agents` takes the two skills out of the sfdt block in `AGENTS.md` and
+  `llms.txt`. It does not delete folders that an older export wrote, and neither does `--target claude`,
+  so an agent can still find the old skills there. To remove them, delete the folders `sf-lwc` and
+  `sf-apex-review` in `.agents/skills/` and `.claude/skills/`. `--target pack` writes its `skills/`
+  folder anew, so nothing stays there.
 
 ## [0.31.0] - 2026-12-29
 
