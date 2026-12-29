@@ -7,12 +7,14 @@
 - name: Install Code Analyzer
   run: |
     command -v sf > /dev/null || npm install --global @salesforce/cli
-    sf plugins install code-analyzer@latest
+    SF_SKIP_NEW_VERSION_CHECK=true sf plugins install code-analyzer@latest
   continue-on-error: true
 - name: Salesforce Code Analyzer (official action)
   id: code-analyzer
   uses: forcedotcom/run-code-analyzer@v2
   continue-on-error: true
+  env:
+    SF_SKIP_NEW_VERSION_CHECK: 'true'
   with:
     run-arguments: --workspace . --view detail --output-file sfca_results.html --output-file sfca_results.json
     results-artifact-name: salesforce-code-analyzer-results

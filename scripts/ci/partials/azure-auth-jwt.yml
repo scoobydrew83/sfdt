@@ -8,7 +8,7 @@
     KEY_FILE="$(mktemp "${AGENT_TEMPDIRECTORY:-${TMPDIR:-/tmp}}/server.key.XXXXXX")"
     trap 'rm -f "$KEY_FILE"' EXIT
     printf '%s\n' "$SFDX_JWT_SECRET_KEY" > "$KEY_FILE"
-    sf org login jwt --client-id "$SFDX_CONSUMER_KEY" --jwt-key-file "$KEY_FILE" --username "$SFDX_USERNAME" --instance-url "${SFDX_INSTANCE_URL:-https://login.salesforce.com}" --alias {{org}} {{setDefaultFlag}}
+    SF_SKIP_NEW_VERSION_CHECK=true sf org login jwt --client-id "$SFDX_CONSUMER_KEY" --jwt-key-file "$KEY_FILE" --username "$SFDX_USERNAME" --instance-url "${SFDX_INSTANCE_URL:-https://login.salesforce.com}" --alias {{org}} {{setDefaultFlag}}
   displayName: Authenticate to {{org}}
   env:
     SFDX_CONSUMER_KEY: $(SFDX_CONSUMER_KEY)

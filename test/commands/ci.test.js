@@ -441,7 +441,7 @@ describe('generateCi — scratch signup through an External Client App Dev Hub',
     const r = await generateCi({ provider, type: 'scratch', auth: 'jwt', org: 'devhub' });
     const doc = yaml.load(uncomment(r.content));
     const steps = provider === 'github' ? doc.jobs.scratch.steps : doc.steps;
-    const create = steps.find((s) => String(s.run ?? s.script ?? '').startsWith('sf org create scratch'));
+    const create = steps.find((s) => String(s.run ?? s.script ?? '').startsWith('SF_SKIP_NEW_VERSION_CHECK=true sf org create scratch'));
     expect(create.env).toEqual(WORKAROUND);
   });
 
@@ -449,7 +449,7 @@ describe('generateCi — scratch signup through an External Client App Dev Hub',
     const r = await generateCi({ provider, type: 'scratch', auth: 'jwt', org: 'devhub' });
     const doc = yaml.load(uncomment(r.content));
     const script = provider === 'gitlab' ? doc['sfdt-scratch'].script : doc.pipelines['pull-requests']['**'][0].step.script;
-    const createAt = script.findIndex((l) => String(l).startsWith('sf org create scratch'));
+    const createAt = script.findIndex((l) => String(l).startsWith('SF_SKIP_NEW_VERSION_CHECK=true sf org create scratch'));
     for (const [name, value] of Object.entries(WORKAROUND)) {
       const at = script.indexOf(`export ${name}=${value}`);
       expect(at, name).toBeGreaterThanOrEqual(0);
@@ -563,7 +563,7 @@ describe('generateCi — scratch snapshots and faster JWT login', () => {
   it('U072: without --snapshot the scratch create line is unchanged', async () => {
     const r = await generateCi({ provider: 'github', type: 'scratch', org: 'devhub' });
     expect(r.content).toContain(
-      'run: sf org create scratch --definition-file config/project-scratch-def.json --alias sfdt-ci --duration-days 1 --set-default --wait 20\n',
+      'run: SF_SKIP_NEW_VERSION_CHECK=true sf org create scratch --definition-file config/project-scratch-def.json --alias sfdt-ci --duration-days 1 --set-default --wait 20\n',
     );
     expect(r.content).not.toContain('--snapshot');
   });

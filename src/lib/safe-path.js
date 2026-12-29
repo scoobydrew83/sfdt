@@ -296,6 +296,8 @@ const realpathOrNull = (p) => {
   }
 };
 
+const linked = (p) => lstatSync(p, { throwIfNoEntry: false });
+
 const isSameOrInside = (p, folder) => p === folder || p.startsWith(folder.endsWith(path.sep) ? folder : folder + path.sep);
 
 /**
@@ -319,14 +321,18 @@ function projectOf(dir) {
  */
 export function assertOwnFile(file) {
   const target = path.resolve(file);
-  const linked = (p) => lstatSync(p, { throwIfNoEntry: false });
   if (linked(target)?.isSymbolicLink()) throw new Error(`Invalid path ${target}: symlinks are not allowed`);
-  let existing = path.dirname(target);
-  const project = projectOf(existing);
-  if (!project) return;
+  const project = projectOf(path.dirname(target));
+  if (project) assertNoLinkOut(project, path.dirname(target), target);
+}
+
+/** Throws when `file`, or a folder on the way to it, is a link that leads out of `root`. Links inside `root` are fine. */
+export function assertNoLinkOut(root, file, named = file) {
+  if (!linked(root)) return;
+  let existing = path.resolve(file);
   while (!linked(existing)) existing = path.dirname(existing);
   const real = realpathOrNull(existing);
-  if (!real || !isSameOrInside(real, realpathSync(project))) throw new Error(`Invalid path ${target}: resolves outside the project`);
+  if (!real || !isSameOrInside(real, realpathSync(root))) throw new Error(`Invalid path ${named}: resolves outside the project`);
 }
 
 /** Lexical containment against any of the roots. Cheap pre-check; never a proof on its own. */

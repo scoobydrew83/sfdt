@@ -13,6 +13,7 @@ import {
   isEvalFile,
   resolveExportTarget,
 } from '../lib/skills-export.js';
+import { assertNoLinkOut } from '../lib/safe-path.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -76,6 +77,8 @@ function parseFrontmatter(content) {
  */
 async function exportPack(parsedSkills, outOption) {
   const outDir = path.resolve(process.cwd(), outOption || 'sfdt-skills-pack');
+  if (!outOption) assertNoLinkOut(process.cwd(), outDir);
+  for (const name of ['skills', 'manifest.json', 'README.md']) assertNoLinkOut(outDir, path.join(outDir, name));
 
   const allFiles = (await glob('**/*', { cwd: SKILLS_DIR, nodir: true }))
     .map((f) => f.split(path.sep).join('/'))

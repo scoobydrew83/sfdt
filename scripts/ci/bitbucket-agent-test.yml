@@ -34,7 +34,7 @@ pipelines:
           script:
             {{cliSetup}}
             {{authSteps}}
-            - sf agent activate --api-name {{agent}} --version {{agentVersion}} --target-org {{org}} --json
+            - SF_SKIP_NEW_VERSION_CHECK=true sf agent activate --api-name {{agent}} --version {{agentVersion}} --target-org {{org}} --json
             - {{cli}} agent-test --spec {{spec}} --org {{org}} --wait 30 --resume-attempts 2 --threshold 100 --reruns 2 --junit test-results/agent-test
           artifacts:
             - test-results/**

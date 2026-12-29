@@ -45,6 +45,7 @@ describe('hardenChildEnvironment', () => {
     hardenChildEnvironment(env);
     expect(env).toEqual({
       NoDefaultCurrentDirectoryInExePath: '1',
+      SF_SKIP_NEW_VERSION_CHECK: 'true',
       GIT_CONFIG_COUNT: '2',
       GIT_CONFIG_KEY_0: 'a.b',
       GIT_CONFIG_VALUE_0: 'c',

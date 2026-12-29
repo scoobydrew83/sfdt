@@ -19,7 +19,7 @@ jobs:
       - name: Install Salesforce CLI
         run: npm install --global @salesforce/cli
       - name: Authenticate to golden-org
-        run: echo "$SFDX_AUTH_URL" | sf org login sfdx-url --sfdx-url-stdin --alias golden-org --set-default
+        run: echo "$SFDX_AUTH_URL" | SF_SKIP_NEW_VERSION_CHECK=true sf org login sfdx-url --sfdx-url-stdin --alias golden-org --set-default
         env:
           SFDX_AUTH_URL: ${{ secrets.SFDX_AUTH_URL }}
       - name: Code quality scan

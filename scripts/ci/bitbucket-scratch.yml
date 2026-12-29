@@ -27,9 +27,9 @@ pipelines:
             # Leave them commented for a Dev Hub authorised through a connected app.
             # - export SF_SCRATCH_SIGNUP_CONNECTED_APP=PlatformCLI
             # - export SF_SCRATCH_SIGNUP_CALLBACK_URL=http://localhost:1717/OauthRedirect
-            - sf org create scratch {{scratchSource}} --alias sfdt-ci --duration-days 1 --set-default --wait 20
-            - sf project deploy start --target-org sfdt-ci --wait 30
-            - sf apex run test --target-org sfdt-ci --test-level RunLocalTests --code-coverage --result-format human --wait 30
+            - SF_SKIP_NEW_VERSION_CHECK=true sf org create scratch {{scratchSource}} --alias sfdt-ci --duration-days 1 --set-default --wait 20
+            - SF_SKIP_NEW_VERSION_CHECK=true sf project deploy start --target-org sfdt-ci --wait 30
+            - SF_SKIP_NEW_VERSION_CHECK=true sf apex run test --target-org sfdt-ci --test-level RunLocalTests --code-coverage --result-format human --wait 30
             {{lwcTestSteps}}
           after-script:
-            - sf org delete scratch --target-org sfdt-ci --no-prompt || true
+            - SF_SKIP_NEW_VERSION_CHECK=true sf org delete scratch --target-org sfdt-ci --no-prompt || true

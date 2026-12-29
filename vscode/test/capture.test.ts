@@ -57,7 +57,7 @@ describe('captureOutput', () => {
     expect(out).toBe('main\n');
     expect(refused).toEqual([]);
     expect(calls[0].slice(0, 2)).toEqual(['git', ['rev-parse', '--abbrev-ref', 'HEAD']]);
-    expect(calls[0][2]).toMatchObject({ cwd: '/work', shell: false });
+    expect(calls[0][2]).toMatchObject({ cwd: '/work', shell: false, env: { SF_SKIP_NEW_VERSION_CHECK: 'true' } });
   });
 
   it('U171: the extension shows the refusal as an error message', () => {

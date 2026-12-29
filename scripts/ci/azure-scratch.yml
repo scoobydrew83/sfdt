@@ -25,7 +25,7 @@ steps:
   - script: npm install --global @salesforce/cli
     displayName: Install Salesforce CLI
   {{authSteps}}
-  - script: sf org create scratch {{scratchSource}} --alias sfdt-ci --duration-days 1 --set-default --wait 20
+  - script: SF_SKIP_NEW_VERSION_CHECK=true sf org create scratch {{scratchSource}} --alias sfdt-ci --duration-days 1 --set-default --wait 20
     displayName: Create scratch org
     # Dev Hub authorised through an External Client App (for example with JWT)?
     # Scratch org signup can't copy an External Client App into the new org, so
@@ -35,11 +35,11 @@ steps:
     # env:
     #   SF_SCRATCH_SIGNUP_CONNECTED_APP: PlatformCLI
     #   SF_SCRATCH_SIGNUP_CALLBACK_URL: http://localhost:1717/OauthRedirect
-  - script: sf project deploy start --target-org sfdt-ci --wait 30
+  - script: SF_SKIP_NEW_VERSION_CHECK=true sf project deploy start --target-org sfdt-ci --wait 30
     displayName: Deploy source
-  - script: sf apex run test --target-org sfdt-ci --test-level RunLocalTests --code-coverage --result-format human --wait 30
+  - script: SF_SKIP_NEW_VERSION_CHECK=true sf apex run test --target-org sfdt-ci --test-level RunLocalTests --code-coverage --result-format human --wait 30
     displayName: Run Apex tests
   {{lwcTestSteps}}
-  - script: sf org delete scratch --target-org sfdt-ci --no-prompt
+  - script: SF_SKIP_NEW_VERSION_CHECK=true sf org delete scratch --target-org sfdt-ci --no-prompt
     displayName: Delete scratch org
     condition: always()

@@ -50,7 +50,7 @@ export function captureOutput(
     try {
       const child = spawn(plan.command, plan.args, {
         cwd,
-        env: { ...process.env },
+        env: { ...process.env, SF_SKIP_NEW_VERSION_CHECK: 'true' },
         shell: false,
         windowsVerbatimArguments: plan.windowsVerbatimArguments,
       });
