@@ -10,8 +10,8 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
-import { createFakeSfProject, flagValue, NAMED_ORG, DEFAULT_ORG } from '../helpers/fake-sf.js';
+import { spawn, spawnSync } from 'node:child_process';
+import { SFDT_BIN, createFakeSfProject, flagValue, NAMED_ORG, DEFAULT_ORG } from '../helpers/fake-sf.js';
 
 const hasJq = spawnSync('bash', ['-c', 'command -v jq'], { encoding: 'utf8' }).status === 0;
 const suite = hasJq ? describe : describe.skip;
@@ -93,6 +93,35 @@ suite('sfdt deploy --org', () => {
     it('holds what sf printed when the deploy worked', () => {
       expect(project.sfdt(['deploy', '--skip-preflight', '--source-dir', 'force-app']).status).toBe(0);
       expect(entries()).toMatchObject([{ exitCode: 0, rawOutput: expect.stringContaining('Status: Succeeded') }]);
+    });
+
+    it('is written when the deploy is interrupted, and the temporary file is gone', async () => {
+      project.setState({ deployHangs: true });
+      const tmp = path.join(project.root, 'tmp');
+      fs.mkdirSync(tmp);
+      const child = spawn(process.execPath, [SFDT_BIN, 'deploy', '--skip-preflight', '--source-dir', 'force-app'], {
+        cwd: project.dir, env: { ...project.env(), TMPDIR: tmp }, stdio: ['ignore', 'pipe', 'pipe'], detached: true,
+      });
+      const ended = new Promise((resolve) => child.on('close', resolve));
+      let shown = '';
+      child.stderr.on('data', (text) => { shown += text; });
+      child.stdout.on('data', (text) => {
+        shown += text;
+        if (String(text).includes('Deploying...')) process.kill(-child.pid, 'SIGINT');
+      });
+      expect(await ended).toBe(1);
+      expect(shown).toContain('interrupted');
+      expect(entries()).toMatchObject([{ exitCode: 130, rawOutput: 'Deploying...' }]);
+      expect(fs.readdirSync(tmp).filter((name) => name.startsWith('sfdt-deploy-'))).toEqual([]);
+    });
+
+    it('without a file to copy to, the script still says where a deploy failed', () => {
+      project.setState({ deployFailure: 'no' });
+      const res = project.script('core/deployment-assistant.sh', {
+        env: { SFDT_NON_INTERACTIVE: 'true', SFDT_TARGET_ORG: NAMED_ORG, SFDT_DEPLOY_SOURCE_DIR: 'force-app' },
+      });
+      expect(res.status).toBe(1);
+      expect(res.stdout).toContain('Error occurred in deployment script');
     });
 
     it('is not written when the script stopped before it deployed', () => {

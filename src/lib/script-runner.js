@@ -46,6 +46,7 @@ export function buildScriptEnv(config) {
   env.SFDT_LOG_DIR = config.logDir || '';
   // GUARD(test: test/script-runner.test.js::blanks the per-run rollback inputs, so an exported value cannot confirm or): an exported value could confirm a production redeploy or redirect it
   env.SFDT_ROLLBACK_MANIFEST = '';
+  env.SFDT_DEPLOY_OUTPUT_FILE = '';
   env.SFDT_CONFIRM_ORG = '';
   // GUARD(test: test/lib/script-runner.test.js::lets user-exported SFDT_DEFAULT_BRANCH and SFDT_PARALLEL_DELAY win over config): scripts used to read this from the environment, so it wins
   env.SFDT_DEFAULT_BRANCH = process.env.SFDT_DEFAULT_BRANCH || config.defaultBranch || 'main';
@@ -191,6 +192,7 @@ export async function runScript(scriptPath, config, options = {}) {
         (result.stderr ? `\n${result.stderr}` : ''),
     );
     error.exitCode = result.exitCode;
+    error.signal = result.signal;
     error.stdout = result.stdout;
     error.stderr = result.stderr;
     error.all = result.all;

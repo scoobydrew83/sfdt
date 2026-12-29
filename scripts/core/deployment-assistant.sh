@@ -48,10 +48,13 @@ trap 'error_handler $? $LINENO' ERR
 
 run_deploy() {
     if [[ -z "${SFDT_DEPLOY_OUTPUT_FILE:-}" ]]; then
-        "$@"
-        return
+        "$@" || return $?
+        return 0
     fi
-    "$@" 2>&1 | tee "$SFDT_DEPLOY_OUTPUT_FILE" || return "${PIPESTATUS[0]}"
+    local code=0
+    "$@" 2>&1 | tee "$SFDT_DEPLOY_OUTPUT_FILE" || code=${PIPESTATUS[0]}
+    { printf '%s\n%s\n' "$code" "$TARGET_ORG" > "${SFDT_DEPLOY_OUTPUT_FILE}.result"; } 2>/dev/null || true
+    return "$code"
 }
 
 print_header() {

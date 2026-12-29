@@ -703,6 +703,10 @@ switch (command.id) {
       details: { componentFailures: [] },
     };
     if (argv.includes('--json')) ok(result);
+    if (state.deployHangs) {
+      process.stdout.write('Deploying...\n');
+      await new Promise((resolve) => setTimeout(resolve, 20000));
+    }
     if (state.deployFailure) {
       process.stdout.write(`${state.deployFailure}\n`);
       process.exit(1);

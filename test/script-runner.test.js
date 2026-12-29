@@ -25,7 +25,7 @@ describe('buildScriptEnv', () => {
   });
 
   it('blanks the per-run rollback inputs, so an exported value cannot confirm or redirect a run', () => {
-    expect(buildScriptEnv({ _projectRoot: '/project' })).toMatchObject({ SFDT_ROLLBACK_MANIFEST: '', SFDT_CONFIRM_ORG: '' });
+    expect(buildScriptEnv({ _projectRoot: '/project' })).toMatchObject({ SFDT_ROLLBACK_MANIFEST: '', SFDT_CONFIRM_ORG: '', SFDT_DEPLOY_OUTPUT_FILE: '' });
   });
 
   it('returns empty object for non-object config', () => {
