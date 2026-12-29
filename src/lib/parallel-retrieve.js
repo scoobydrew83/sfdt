@@ -9,6 +9,7 @@ import {
   decodedName as decoded,
   hasNoFileOfItsOwn,
   sharedFileOf,
+  wholeFileOf,
 } from './shared-metadata-files.js';
 import { createThrowawayProject, moveFile } from './throwaway-project.js';
 
@@ -54,11 +55,6 @@ function manifestOf(batch) {
   }
   return buildManifest(types);
 }
-
-const parentToRetrieve = (member) => {
-  const file = sharedFileOf(...splitMember(member));
-  return file === null || file === 'CustomLabels:CustomLabels' ? member : file;
-};
 
 async function mayTrackSource(targetOrg, options) {
   const args = ['sobject', 'describe', '--sobject', 'SourceMember', '--use-tooling-api', '--target-org', targetOrg, '--json'];
@@ -225,8 +221,8 @@ function unknownTypeIn(batch, error) {
   const unknown = unknownTypeNamed(error);
   if (!unknown) return null;
   const named = unknown.type.toLowerCase();
-  const members = batch.filter((member) => typeOf(member).toLowerCase() === named);
-  return members.length > 0 ? { type: typeOf(members[0]), reason: unknown.reason, members } : null;
+  const members = batch.filter((member) => [member, wholeFileOf(member)].some((m) => typeOf(m).toLowerCase() === named));
+  return members.length > 0 ? { types: [...new Set(members.map(typeOf))], reason: unknown.reason, members } : null;
 }
 
 /**
@@ -488,7 +484,7 @@ export async function parallelRetrieve(delta, config, { targetOrg, cwd, outputDi
     let temp = null;
     const argsIn = async (folderForManifest) => {
       // GUARD(test: test/lib/parallel-retrieve.test.js::#126: a part of a shared file is retrieved with its whole file, so the other parts stay): sf rewrites the local file with only the parts it retrieved
-      const asked = outputDir ? batch : [...new Set(batch.map(parentToRetrieve))];
+      const asked = outputDir ? batch : [...new Set(batch.map(wholeFileOf))];
       let named = asked.flatMap((m) => ['--metadata', m]);
       if (asked.length > batchSize) {
         const manifest = path.join(await folderForManifest(), 'package.xml');
@@ -576,13 +572,13 @@ export async function parallelRetrieve(delta, config, { targetOrg, cwd, outputDi
       if (unknown && leftOut < MAX_UNKNOWN_TYPES_PER_BATCH) {
         // GUARD(test: test/lib/parallel-retrieve.test.js::U015: a batch that fails on a metadata type the Salesforce CLI does not know is): one unknown type must not cost the batch its other members
         leftOut += 1;
-        unknownTypes.add(unknown.type);
+        unknown.types.forEach((type) => unknownTypes.add(type));
         next = run.batch.filter((member) => !unknown.members.includes(member));
         errors.push({
           batch: unknown.members,
           error:
             `Not retrievable with the Salesforce CLI: ${unknown.reason} The ${unknown.members.length} component(s) of the type ` +
-            `${unknown.type} were left out` +
+            `${unknown.types.join(', ')} were left out` +
             (next.length > 0 ? ' and the rest of their batch was retrieved again.' : '.'),
         });
       } else if (!unknown && !retried && run.again) {
@@ -610,7 +606,7 @@ export async function parallelRetrieve(delta, config, { targetOrg, cwd, outputDi
   if (damaged) {
     damaged.error +=
       `\nThe source tracking files of this project are damaged. To repair them, note your local changes that are not deployed yet, delete the folder ` +
-      `.sf/orgs/<id of the org>/localSourceTracking in the project, then run "sf project reset tracking --target-org ${targetOrg}". ` +
+      `.sf/orgs/<id of the org>/localSourceTracking in the project, then run "sf project reset tracking --no-prompt --target-org ${targetOrg}". ` +
       'Afterwards the Salesforce CLI takes the project and the org to be in sync.';
   }
 

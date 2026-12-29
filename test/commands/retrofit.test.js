@@ -122,6 +122,13 @@ describe('retrofit', () => {
     expect(runSmartDeploy).not.toHaveBeenCalled();
   });
 
+  it('stops before retrieving when git cannot say whether the source tree is dirty', async () => {
+    execa.mockResolvedValue({ failed: true, exitCode: 128, stdout: '' });
+    await run(['--source', 'prod', '--no-deploy', '--no-commit']);
+    expect(process.exitCode).toBeGreaterThan(0);
+    expect(parallelRetrieve).not.toHaveBeenCalled();
+  });
+
   it('commits and validate-deploys to the target by default', async () => {
     execa.mockImplementation((bin, args) => {
       if (args[0] === 'status' && args.includes('--')) return Promise.resolve({ stdout: '' });
@@ -201,6 +208,14 @@ describe('retrofit', () => {
         data: { ok: false, retrieved: 1, committed: false, deployed: false },
       });
       expect(process.exitCode).toBeGreaterThan(0);
+
+      out = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+      parallelRetrieve.mockResolvedValue({
+        retrieved: 1, total: 3, unknownTypes: ['Odd'],
+        errors: [{ batch: ['Odd:X'], error: 'Not retrievable' }, { batch: ['Flow:F'], error: 'timed out' }],
+      });
+      await run(['--source', 'prod', '--no-deploy', '--json']);
+      expect(envelope().message).toMatch(/; 1 batch\(es\) failed: timed out/);
 
       out = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
       process.exitCode = undefined;

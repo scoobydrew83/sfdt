@@ -257,6 +257,24 @@ describe('pull menu option: full', () => {
   });
 });
 
+describe('#126: metadata named by the user', () => {
+  const asked = () => execa.mock.lastCall[1].filter((_, i, args) => args[i - 1] === '--metadata');
+  const named = ['WorkflowAlert:Account.A1', 'WorkflowRule:Account.R1', 'SharingOwnerRule', 'CustomLabel:L1', 'ApexClass:A'];
+  const whole = ['Workflow:Account', 'SharingRules', 'CustomLabel:L1', 'ApexClass:A'];
+
+  it('is retrieved with the whole shared file for --metadata', async () => {
+    await createProgram().parseAsync(['node', 'sfdt', 'pull', ...named.flatMap((m) => ['--metadata', m])]);
+    expect(asked()).toEqual(whole);
+  });
+
+  it('is retrieved with the whole shared file for a pull group', async () => {
+    loadConfig.mockResolvedValue({ ...MOCK_CONFIG, pullConfig: { pullGroups: { g: { metadata: named } } } });
+    inquirer.prompt.mockResolvedValue({ action: 'group:g' });
+    await createProgram().parseAsync(['node', 'sfdt', 'pull']);
+    expect(asked()).toEqual(whole);
+  });
+});
+
 describe('pull menu option: group', () => {
   const GROUP_CONFIG = {
     ...MOCK_CONFIG,

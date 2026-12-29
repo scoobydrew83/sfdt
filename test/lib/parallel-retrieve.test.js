@@ -311,6 +311,17 @@ describe('parallelRetrieve', () => {
       expect(result.errors[0].error).not.toContain('Command failed');
     });
 
+    it('#126: a shared file whose parent type the Salesforce CLI does not know costs the batch nothing else', async () => {
+      execa.mockImplementation(async (_bin, args) => {
+        if (typesOf(args).includes('Form')) throw cliFailure(registryError('Form'), { json: false });
+        return { exitCode: 0 };
+      });
+      const result = await parallelRetrieve(new Map([['FormSection', ['F.S']], ['ApexClass', ['A']]]), CONFIG, { cwd: '/project', targetOrg: 'named-org' });
+      expect(result.successfulMembers).toEqual(['ApexClass:A']);
+      expect(result.unknownTypes).toEqual(['FormSection']);
+      expect(result.errors[0].batch).toEqual(['FormSection:F.S']);
+    });
+
     it('#122: batches run one at a time unless the org is known to have no source tracking', async () => {
       const answers = [
         [NO_SOURCE_TRACKING, 2],
@@ -343,7 +354,7 @@ describe('parallelRetrieve', () => {
       const { errors } = await parallelRetrieve(delta(), CONFIG, { cwd: '/project', targetOrg: 'named-org' });
       expect(errors).toHaveLength(2);
       expect(errors[0].error).toContain('.sf/orgs/<id of the org>/localSourceTracking');
-      expect(errors[0].error).toContain('sf project reset tracking --target-org named-org');
+      expect(errors[0].error).toContain('sf project reset tracking --no-prompt --target-org named-org');
       expect(errors[1].error).not.toContain('localSourceTracking');
       for (const { error } of errors) {
         expect(error).toContain('Invalid checksum in GitIndex buffer');

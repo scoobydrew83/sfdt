@@ -51,7 +51,10 @@ async function retrofit(options, result, warnings) {
     || [config.defaultSourcePath || 'force-app'];
 
   // GUARD(test: test/commands/retrofit.test.js::aborts before retrieving when the source tree is already dirty): the retrieve would overwrite uncommitted work
-  const pre = await execa('git', ['status', '--porcelain', '--', ...stagePaths], { cwd: projectRoot, reject: false });
+  const pre = await execa('git', ['status', '--porcelain', '--untracked-files=all', '--', ...stagePaths], { cwd: projectRoot, reject: false });
+  if (pre.failed) {
+    throw new Error('Git could not say whether the metadata source has uncommitted changes, which the retrieve could overwrite. Run the retrofit in a working git repository.');
+  }
   if ((pre.stdout || '').trim()) {
     throw new Error(
       `Uncommitted changes in the metadata source path(s) (${stagePaths.join(', ')}). ` +
@@ -102,12 +105,13 @@ async function retrofit(options, result, warnings) {
       showReasons();
       throw new Error(`Nothing could be retrieved from ${source}: ${reasons[0]}`);
     }
-    if (batchesThatFailed(res).length) {
+    const failures = batchesThatFailed(res).map((e) => String(e?.error ?? e));
+    if (failures.length) {
       spinner?.stop();
       showReasons();
       result.changed = (await gitChangedFiles(projectRoot)).length;
       throw new Error(
-        `Retrieved ${res.retrieved} of ${res.total} component(s) from ${source}; ${failedBatches} batch(es) failed: ${reasons[0]} ` +
+        `Retrieved ${res.retrieved} of ${res.total} component(s) from ${source}; ${failures.length} batch(es) failed: ${failures.find((f) => f.includes('localSourceTracking')) ?? failures[0]} ` +
           'Nothing was committed or deployed. The files that were retrieved are in the project: undo them with git before you run the retrofit again.',
       );
     }

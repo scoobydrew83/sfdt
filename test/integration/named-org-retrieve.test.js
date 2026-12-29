@@ -172,6 +172,7 @@ describe('a source conflict, for the commands that write into the source tree', 
   it('U041: sfdt retrofit does not ignore a source conflict: same arguments, the batch fails and the local change stays', () => {
     project = createFakeSfProject();
     makeConflict();
+    project.initGit();
     const res = project.sfdt([
       'retrofit', '--source', NAMED_ORG, '--metadata', 'ApexClass', '--no-commit', '--no-deploy', '--json',
     ]);
@@ -269,6 +270,7 @@ describe('labels, which share one file', { timeout: 30_000 }, () => {
   });
 
   it('U015: sfdt retrofit ends with every label in the labels file of the project', () => {
+    project.initGit();
     const res = project.sfdt(['retrofit', '--source', NAMED_ORG, '--no-commit', '--no-deploy', '--json']);
     expect(res.status, res.stderr + res.stdout).toBe(0);
     expect(JSON.parse(res.stdout).result).toMatchObject({ ok: true, retrieved: 5 });
@@ -307,6 +309,7 @@ describe('sfdt retrofit', () => {
   });
 
   it('U041: sfdt retrofit --source retrieves from the source org, not the Salesforce CLI default org', () => {
+    project.initGit();
     const res = project.sfdt([
       'retrofit', '--source', NAMED_ORG, '--metadata', 'ApexClass', '--no-commit', '--no-deploy', '--json',
     ]);

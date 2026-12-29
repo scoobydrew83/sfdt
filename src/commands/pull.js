@@ -9,6 +9,7 @@ import { initCache, getDelta, updateCache, getCacheStatus } from '../lib/pull-ca
 import { failedBatches, parallelRetrieve } from '../lib/parallel-retrieve.js';
 import { buildSourceDirArgs } from '../lib/source-dirs.js';
 import { buildRetrieveArgs, runRetrieveJson } from '../lib/retrieve-runner.js';
+import { wholeFileOf } from '../lib/shared-metadata-files.js';
 import { print, emitJson, emitJsonError } from '../lib/output.js';
 import { resolveExitCode } from '../lib/exit-codes.js';
 
@@ -231,6 +232,6 @@ async function pullProfiles(projectRoot, orgAlias) {
 async function pullGroup(config, projectRoot, orgAlias, groupKey) {
   const group = config.pullConfig?.pullGroups?.[groupKey];
   if (!group) throw new Error(`Pull group "${groupKey}" not found in pullConfig`);
-  const typeArgs = (group.metadata ?? []).flatMap((t) => ['--metadata', t]);
+  const typeArgs = [...new Set((group.metadata ?? []).map(wholeFileOf))].flatMap((t) => ['--metadata', t]);
   await execa('sf', ['project', 'retrieve', 'start', ...typeArgs, '--target-org', orgAlias], { stdio: 'inherit', cwd: projectRoot });
 }
