@@ -1269,7 +1269,7 @@ sfdt explain --latest                 # explicit: same as the default
 | `--from-stdin` | Read log content from stdin (pipe-friendly) |
 | `--latest` | Explicitly use the newest deploy log or deploy-history entry in the configured log directory (the default) |
 
-With no file and no `--from-stdin`, `sfdt explain` reads the newest of: a deploy log at the top of the log directory (`deploy*.log`, `deploy*.txt` or `deploy*.json`, such as `deploy-latest.log` from the dashboard or `sf project deploy report --json > logs/deploy.json`) and a deploy-history entry (`logs/deploy-results/*.json`, written by `sfdt deploy`; its saved output is read). Logs of other kinds, such as test or quality output, are never picked, however new. When there is none it says so and suggests `sf project deploy report --use-most-recent --json | sfdt explain --from-stdin`.
+With no file and no `--from-stdin`, `sfdt explain` reads the newest of: a deploy log at the top of the log directory (`deploy*.log`, `deploy*.txt` or `deploy*.json`, such as `deploy-latest.log` from the dashboard or `sf project deploy report --json > logs/deploy.json`) and a deploy-history entry (`logs/deploy-results/*.json`, written by `sfdt deploy` without `--smart` when it deployed or tried to; it holds what `sf` printed). A validation and `sfdt deploy --smart` write no entry: pipe their result to `--from-stdin`. Logs of other kinds, such as test or quality output, are never picked, however new. When there is none it says so and suggests `sf project deploy report --use-most-recent --json | sfdt explain --from-stdin`.
 
 When the AI run fails, gives no answer or is cut off, the command prints the reason and exits 1. With AI off or not available it prints the pattern-based analysis only and exits 0.
 
@@ -3394,8 +3394,8 @@ The retrofit stops before it retrieves anything when a metadata source path has 
 The deploy step runs the overwrite guard of `sfdt deploy --smart` against the target org, in the mode
 of `deployment.smart.overwriteGuard` (there is no flag for it here). A validate-only run is never
 stopped. With `--execute` and `block`, a changed or unverified member stops the deploy: the exit code
-is 1 and nothing is deployed, but the retrieved metadata is already committed locally. The last line of
-`--json` still says `"deployed": true` then, as it does after any failed deploy, so check the exit code.
+is 1 and nothing is deployed, but the retrieved metadata is already committed locally. With `--json`,
+`data.deployed` is `false` then, as after any failed deploy.
 
 ---
 

@@ -703,6 +703,17 @@ switch (command.id) {
       details: { componentFailures: [] },
     };
     if (argv.includes('--json')) ok(result);
+    if (state.deployHangs) {
+      if (state.deployOnInterrupt) {
+        process.on('SIGINT', () => process.stdout.write(`${state.deployOnInterrupt}\n`, () => process.exit(130)));
+      }
+      process.stdout.write('Deploying...\n');
+      await new Promise((resolve) => setTimeout(resolve, 20000));
+    }
+    if (state.deployFailure) {
+      process.stdout.write(`${state.deployFailure}\n`);
+      process.exit(1);
+    }
     process.stdout.write(`Deploy ID: ${result.id}\nStatus: Succeeded\nTarget Org: ${org}\n`);
     process.exit(0);
     break;
