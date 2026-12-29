@@ -388,7 +388,7 @@ describe('a package directory outside the project', () => {
     runAiPrompt.mockResolvedValue({ stdout: 'text', exitCode: 0 });
     await oneInsideOneOutside({ ai: true });
 
-    await run(registerReviewCommand, 'review', '--base', base);
+    await run(registerReviewCommand, 'review', '--no-code-analyzer', '--base', base);
 
     expect(process.exitCode).toBeUndefined();
     expect(print.error).not.toHaveBeenCalled();
@@ -692,7 +692,7 @@ describe('the AI commands read every package directory', () => {
     await addClass('pkg2-extra', 'Beside');
     repo.commit('a folder that is no package');
 
-    await run(registerReviewCommand, 'review', '--base', base);
+    await run(registerReviewCommand, 'review', '--no-code-analyzer', '--base', base);
 
     expect(process.exitCode).toBeUndefined();
     expect(prompt()).toContain('## AFFECTED METADATA TYPES\n- ApexClass: Invoice, Journal, Ledger, Moved\n- ApexClass (deleted): Gone');
@@ -704,7 +704,7 @@ describe('the AI commands read every package directory', () => {
     await writeApexClass(repo, 'pkg2/main/default', 'AtGitRoot');
     repo.commit('change');
 
-    await run(registerReviewCommand, 'review', '--base', base);
+    await run(registerReviewCommand, 'review', '--no-code-analyzer', '--base', base);
 
     expect(prompt()).toContain('## AFFECTED METADATA TYPES\n- ApexClass: Journal\n');
   });
