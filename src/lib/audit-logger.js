@@ -72,16 +72,22 @@ const SENSITIVE_KEYS = [
 ];
 
 const MAX_PLAIN_CHARS = 4000;
-const VALUE_NAME = '[\\w.$/+~:@#%^!-]*(?:<[\\w.]+>?)?(?:\\(\\))?';
-const PLAIN_VALUE_RE = new RegExp(`^={0,2}\`?[$!]?\\{*!?(?:\\[REDACTED\\w*\\]|${VALUE_NAME})=*[)\\]}:>\`]*(?:<\\/[\\w:-]+>?)*$`);
-const CODE_IN_QUOTED_VALUE_RE = /[\r\n;]|(?<!\w)["'`]|["'`](?!\w)|\*\/|-->|\w\(|\/.*[(=]/;
+const VALUE_PARTS = '(?:[\\w.$/+~:@#%^!-]|\\(\\)|\\[\\d*\\]|\\?\\.)*(?:<[\\w.]+>?)?';
+const PLAIN_VALUE_RE = new RegExp(`^\`?[$!]?\\{*!?(?:\\[REDACTED\\w*\\]|${VALUE_PARTS})=*[)\\]}:>\`]*(?:<\\/[\\w:-]+>?)*$`);
+const COMPARED_NAME_RE = /^={1,2}[\w.$]+(?:\(\))?[)\]}]*\{?$/;
+const HIDDEN_EFFECT_RE = /--!?>|\*\/|\w(?:--|\+\+)/;
+
+const CODE_IN_QUOTED_VALUE_RE = /[\r\n;]|(?<!\w)["'`]|["'`](?!\w)|\*\/|--!?>|\w\(|\/.*\(|\|\||&&|^\s*(?:[+=|&?:),\]}%^]|!=|\.\w|(?:in|instanceof|like|and|or)\b)/i;
+const CODE_BY_ASSIGNMENT_RE = /^\s*[<>*/-].*[=(]|\/.*=/;
+const PLAIN_QUOTED_RE = /^(?:https?:\/\/[^\s"'()]*|[A-Za-z0-9+/]{16,}={0,2}|\s*\+\s*[\w.]+(?:\(\))?\s*\+\s*)$/;
 
 function looksPlain(text) {
-  return text.length <= MAX_PLAIN_CHARS && PLAIN_VALUE_RE.test(text);
+  if (text.length > MAX_PLAIN_CHARS || HIDDEN_EFFECT_RE.test(text)) return false;
+  return text.startsWith('=') ? COMPARED_NAME_RE.test(text) : PLAIN_VALUE_RE.test(text);
 }
 
 function looksPlainQuoted(text) {
-  return !CODE_IN_QUOTED_VALUE_RE.test(text);
+  return PLAIN_QUOTED_RE.test(text) || !(CODE_IN_QUOTED_VALUE_RE.test(text) || CODE_BY_ASSIGNMENT_RE.test(text));
 }
 
 function linesAround(text, start, length) {
