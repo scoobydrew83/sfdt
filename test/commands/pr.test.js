@@ -56,6 +56,18 @@ describe('pr comment', () => {
     expect(body.replace(/`[^`\n]+`/g, '')).not.toMatch(/@team|### passed|<!--|\]\(/);
   });
 
+  it('keeps a long check result and marks one that is cut', async () => {
+    const post = async (summary) => {
+      upsertPrComment.mockClear();
+      fs.pathExists.mockResolvedValue(true);
+      fs.readJson.mockResolvedValue({ org: 'dev', checks: [{ id: 'apps', title: 'Apps', status: 'warn', summary }] });
+      await run(['comment', '--type', 'audit', '--host', 'github', '--json']);
+      return upsertPrComment.mock.calls[0][0];
+    };
+    expect(await post(`${'x'.repeat(1500)} some logins were not read`)).toContain('some logins were not read`');
+    expect(await post('x'.repeat(5000))).toContain('x…`');
+  });
+
   it('posts inline --body text', async () => {
     await run(['comment', '--body', 'hello world', '--json']);
     expect(postPrComment).toHaveBeenCalledWith('hello world', expect.objectContaining({ cwd: '/p' }));

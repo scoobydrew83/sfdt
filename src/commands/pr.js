@@ -17,7 +17,7 @@ async function snapshotMarkdown(type, config) {
   const snapshot = await fs.readJson(snapPath);
   const severity = maxStatus(snapshot.checks);
   const org = snapshot.org && plainText(snapshot.org);
-  const checks = snapshot.checks?.map?.((check) => ({ ...check, summary: plainText(check.summary) }));
+  const checks = snapshot.checks?.map?.((check) => ({ ...check, summary: plainText(check.summary, { limit: 2000 }) }));
   const message = buildSnapshotMessage({ ...snapshot, org, checks, _severity: severity }, type);
   return renderMarkdown(message);
 }

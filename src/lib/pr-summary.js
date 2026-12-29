@@ -52,9 +52,9 @@ const logDirOf = resolveLogDir;
 
 const pct = (n) => (n === null || n === undefined || Number.isNaN(Number(n)) ? 'n/a' : `${Math.round(Number(n) * 10) / 10}%`);
 /** Text that can come from the checked branch as a code span, so nothing in it is a link, a mention or HTML. */
-export const plainText = (s) => {
-  const text = showControlChars(String(s ?? '').replaceAll('`', "'").replace(/\s+/g, ' ')).slice(0, 200);
-  return text ? `\`${text}\`` : '';
+export const plainText = (s, { limit = 200 } = {}) => {
+  const text = showControlChars(String(s ?? '').replaceAll('`', "'").replace(/\s+/g, ' '));
+  return text ? `\`${text.length > limit ? `${text.slice(0, limit)}…` : text}\`` : '';
 };
 
 // GUARD(test: test/lib/pr-summary.test.js::CodeQL #143: a backslash in a cell cannot escape the column pipe): a backslash at the end would undo the escaped column break
