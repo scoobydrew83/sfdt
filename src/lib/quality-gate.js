@@ -3,7 +3,7 @@ import os from 'os';
 import fs from 'fs-extra';
 import { execa } from './exec.js';
 import { changedLinks } from './changed-links.js';
-import { isSafeGitRef, resolveBaseRef } from './git-utils.js';
+import { isSafeGitRef, listFilesAtRef, resolveBaseRef, showFileAtRef } from './git-utils.js';
 import { readLatestApexRun, saveSummarySnapshot } from './pr-summary.js';
 import { normalizePackageDirs } from './source-dirs.js';
 import { analyzerConfigText, refusedAnalyzerConfig } from './code-analyzer-config.js';
@@ -60,11 +60,47 @@ export function parseNameStatusZ(stdout) {
   return out;
 }
 
+const within = (dirs) => (f) => dirs.some((d) => d === '.' || `${f}/`.toLowerCase().startsWith(`${d}/`.toLowerCase()));
+
+const parsed = (text) => {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+};
+
+/** The package directories the base had; none when its project file cannot be read, for example because it is a link. */
+async function packageDirsAt(ref, project, root) {
+  const { packageDirectories } = parsed(project) ?? {};
+  const { defaultSourcePath } = parsed(await showFileAtRef(ref, '.sfdt/config.json', root)) ?? {};
+  try {
+    return parsed(project) ? normalizePackageDirs({ _projectRoot: root, packageDirectories, defaultSourcePath }) : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Every file that is in a package directory now and was in none at the base.
+ * An earlier change may have added it where no gate looked.
+ */
+async function newlyPackagedFiles(root, dirs, from) {
+  const project = await showFileAtRef(from, 'sfdx-project.json', root);
+  if (project === null && (await showFileAtRef('HEAD', 'sfdx-project.json', root)) === null) return [];
+  const wasInPackage = within(await packageDirsAt(from, project, root));
+  if (dirs.every(wasInPackage)) return [];
+  const all = await listFilesAtRef('HEAD', [], root);
+  if (!all) throw new Error('git ls-tree could not list the files of HEAD');
+  return all.filter((f) => within(dirs)(f) && !wasInPackage(f));
+}
+
 /**
  * What changed between the base and HEAD inside the package directories:
  * `files` (added, copied, modified, renamed, changed in type; the new path of a
  * rename), `renames` (`{ from, to }`), so the baseline entries of a renamed file
- * can follow it, and `links` (see changedLinks), which are not in `files`.
+ * can follow it, and `links` (see changedLinks), which are not in `files`. All
+ * files of a package directory that is new since the base count as changed.
  */
 export async function changedSourceChanges(config, base) {
   if (!isSafeGitRef(base)) throw new Error(`--base must be a git ref (branch, tag or commit), got "${base}"`);
@@ -78,7 +114,7 @@ export async function changedSourceChanges(config, base) {
   });
   if (res.exitCode !== 0) throw new Error(`git diff against ${base} failed: ${String(res.stderr || '').trim()}`);
   // GUARD(test: test/lib/quality-gate-package-dirs.test.js::a folder that differs from the package directory only in letter case is scanned): on a Mac or Windows both are one folder
-  const inPackage = (f) => dirs.some((d) => d === '.' || `${f}/`.toLowerCase().startsWith(`${d}/`.toLowerCase()));
+  const inPackage = within(dirs);
   const files = [];
   const renames = [];
   for (const entry of parseNameStatusZ(res.stdout)) {
@@ -86,7 +122,9 @@ export async function changedSourceChanges(config, base) {
     if (!files.includes(entry.path)) files.push(entry.path);
     if (entry.status === 'R') renames.push({ from: entry.from, to: entry.path });
   }
-  const links = await changedLinks(root, dirs, from, files);
+  const newlyPackaged = await newlyPackagedFiles(root, dirs, from);
+  for (const file of newlyPackaged) if (!files.includes(file) && (await fs.pathExists(path.join(root, file)))) files.push(file);
+  const links = await changedLinks(root, dirs, from, files, newlyPackaged);
   return { files: files.filter((f) => !links.includes(f)), renames, links };
 }
 

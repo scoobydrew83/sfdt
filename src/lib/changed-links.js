@@ -4,7 +4,7 @@ import { execa } from './exec.js';
 import { listLinksAtRef } from './git-utils.js';
 
 const MAX_HOPS = 40;
-const keyOf = (p) => p.normalize('NFC').toLowerCase();
+const fold = (p) => p.normalize('NFC').toLowerCase();
 const partsOf = (p) => p.split(path.sep).join('/').split('/').filter((part) => part && part !== '.');
 const isBelow = (p, folder) => p.startsWith(`${folder}/`);
 const suffixOf = (p) => /\..*$/.exec(p.slice(p.lastIndexOf('/') + 1))?.[0] ?? '';
@@ -20,10 +20,11 @@ const readTarget = (file) => fs.readlink(file).catch(() => fs.readFile(file, 'ut
 
 /**
  * Follows a path through the links of the repository, by name only, so a
- * submodule that is not checked out still counts.
+ * submodule that is not checked out still counts. A link that leaves the
+ * repository and comes back is only found on disk (see onDisk).
  * @returns {Promise<{ via: string[], end: string|null }>} the links and submodules passed, and where the path ends
  */
-async function follow(start, links) {
+async function follow(start, links, keyOf) {
   const via = [];
   let at = [];
   let rest = partsOf(start);
@@ -55,33 +56,40 @@ async function follow(start, links) {
  * @param {string[]} dirs - Package directories, relative to `root`
  * @param {string} from - Commit to compare HEAD with
  * @param {string[]} scanned - Changed files that are scanned, relative to `root`
+ * @param {string[]} newlyPackaged - Files, links included, to count as changed, relative to `root`
  * @returns {Promise<string[]>} relative to `root`
  */
-export async function changedLinks(root, dirs, from, scanned) {
+export async function changedLinks(root, dirs, from, scanned, newlyPackaged = []) {
   const [top, prefix] = (await gitOutput(['rev-parse', '--show-toplevel', '--show-prefix'], root)).split('\n');
+  // GUARD(test: test/lib/changed-links.test.js::keeps two links apart whose names differ in letter case only): on Linux both exist, and one must not hide the other
+  const ignoreCase = (await execa('git', ['config', '--type=bool', 'core.ignorecase'], { cwd: root, reject: false })).stdout?.trim() === 'true';
+  const keyOf = ignoreCase ? fold : (p) => p;
   const all = await listLinksAtRef('HEAD', [], top);
   if (!all) throw new Error('git ls-tree could not list the links of HEAD');
   const absolute = (p) => partsOf(path.join(top, p)).map(keyOf).join('/');
   const links = new Map(all.map((l) => [absolute(l.path), { ...l, key: absolute(l.path), file: path.join(top, l.path) }]));
   const packages = dirs.map((d) => absolute(prefix + d));
-  const inPackages = [...links.values()].filter(({ key }) => packages.some((p) => key === p || isBelow(key, p) || isBelow(p, key)));
+  const inPackages = [...links.values()].filter(({ key }) => packages.some((p) => fold(key) === fold(p) || isBelow(fold(key), fold(p)) || isBelow(fold(p), fold(key))));
   if (!inPackages.length) return [];
 
   const diff = await gitOutput(['diff', '--name-only', '-z', '--no-renames', '--ignore-submodules=none', '--diff-filter=AMT', from, 'HEAD'], top);
-  const changed = new Set(diff.split('\0').filter(Boolean).map(absolute));
+  const changed = new Set([...diff.split('\0').filter(Boolean), ...newlyPackaged.map((f) => prefix + f)].map(absolute));
   const own = new Set(scanned.map((f) => absolute(prefix + f)).filter((f) => !links.has(f)));
 
+  const onDisk = (name) => fs.realpath(`${top.startsWith('/') ? '/' : ''}${name}`).then((p) => partsOf(p).map(keyOf).join('/')).catch(() => null);
   const hidesChange = async (link) => {
     const seen = new Set([link.key]);
     for (const name of seen) {
-      const { via, end } = await follow(name, links);
+      const { via, end } = await follow(name, links, keyOf);
       if (via.some((l) => changed.has(l))) return true;
-      if (end === null) continue;
-      for (const file of changed) {
-        if (file === end && (!own.has(file) || suffixOf(file) !== suffixOf(name))) return true;
-        if (isBelow(file, end) && !own.has(file)) return true;
+      for (const place of new Set([end, await onDisk(name)])) {
+        if (place === null) continue;
+        for (const file of changed) {
+          if (file === place && (!own.has(file) || suffixOf(file) !== suffixOf(name))) return true;
+          if (isBelow(file, place) && !own.has(file)) return true;
+        }
+        for (const key of links.keys()) if (isBelow(key, place)) seen.add(key);
       }
-      for (const key of links.keys()) if (isBelow(key, end)) seen.add(key);
     }
     return false;
   };

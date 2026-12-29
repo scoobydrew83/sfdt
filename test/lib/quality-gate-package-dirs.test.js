@@ -226,6 +226,18 @@ describe('a link or a submodule cannot hide a change from the gate', () => {
     expect((await gate()).record.unscannedLinks).toEqual(['force-app/x/B.cls', 'force-app/x/loop']);
   });
 
+  it('a link that leaves the repository and comes back fails it', async () => {
+    const outside = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'sfdt-gate-out-')));
+    await fs.symlink(root, path.join(outside, 'back'));
+    await link('force-app/B.cls', path.join(outside, 'back/docs/old.txt'));
+    await commit('start');
+    await fs.outputFile(at('docs/old.txt'), BAD);
+    await commit();
+    const { record } = await gate();
+    await fs.remove(outside);
+    expect(record.unscannedLinks).toEqual(['force-app/B.cls']);
+  });
+
   it('a new link elsewhere that contains the packages does not flag the links in them', async () => {
     await link(`${CLASSES}/B.cls`, '../../../../docs/old.txt');
     await commit('start');
@@ -268,6 +280,65 @@ describe('a link or a submodule cannot hide a change from the gate', () => {
     const { record, exitCode } = await gate('force-app', { updateBaseline: true });
     expect(exitCode).toBe(0);
     expect(renderQualitySummary(record)).toContain('The baseline does not cover them');
+  });
+});
+
+describe('a package directory that is new since the base', () => {
+  const at = (...p) => path.join(root, ...p);
+  const project = (...dirs) => fs.outputJson(at('sfdx-project.json'), { packageDirectories: dirs.map((d) => ({ path: d })) });
+  const commit = async (tag) => {
+    await git('add', '-A');
+    await git('commit', '-q', '-m', 'step');
+    if (tag) await git('tag', '-f', tag);
+  };
+  const gate = (...dirs) => runQualityGate({ ...configFor('force-app'), packageDirectories: dirs.map((d) => ({ path: d })) }, { base: 'start' });
+  const start = async (subdir) => {
+    await setUp(subdir);
+    await writeClass([]);
+    await project('force-app');
+    await fs.outputFile(at('app2/classes/B.cls'), '// VIOLATION ApexCRUDViolation 2: Validate CRUD permission\n');
+    await commit('start');
+  };
+
+  it.each([['the repository', undefined], ['a subdirectory', 'sfdx']])('is scanned in full, in a project in %s', async (_name, subdir) => {
+    await start(subdir);
+    await project('force-app', 'app2');
+    await commit();
+    const { record, exitCode } = await gate('force-app', 'app2');
+    expect(record.changedFiles).toEqual(['app2/classes/B.cls']);
+    expect(exitCode).toBe(1);
+  });
+
+  it('is scanned in full when sfdx-project.json is a link whose target changed', async () => {
+    await start();
+    await fs.move(at('sfdx-project.json'), at('config/project.json'));
+    await fs.symlink('config/project.json', at('sfdx-project.json'));
+    await commit('start');
+    await fs.outputJson(at('config/project.json'), { packageDirectories: [{ path: 'force-app' }, { path: 'app2' }] });
+    await commit();
+    expect((await gate('force-app', 'app2')).record.changedFiles).toContain('app2/classes/B.cls');
+  });
+
+  it('fails the gate for a link that was already in it', async () => {
+    await start();
+    await fs.outputFile(at('notes.txt'), 'x');
+    await fs.symlink('../notes.txt', at('app2/C.cls'));
+    await commit('start');
+    await project('force-app', 'app2');
+    await commit();
+    expect((await gate('force-app', 'app2')).record.unscannedLinks).toEqual(['app2/C.cls']);
+  });
+
+  it('does not scan the old folders again, also when a wider folder replaces them or only other settings change', async () => {
+    await start();
+    await fs.outputJson(at('sfdx-project.json'), { packageDirectories: [{ path: './force-app/' }], sourceApiVersion: '66.0' });
+    await commit();
+    expect((await gate('force-app')).record.changedFiles).toEqual([]);
+    await project('.');
+    await commit();
+    const { changedFiles } = (await gate('.')).record;
+    expect(changedFiles).toContain('app2/classes/B.cls');
+    expect(changedFiles).not.toContain(CLS);
   });
 });
 

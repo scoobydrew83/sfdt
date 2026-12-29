@@ -650,6 +650,7 @@ on old debt. The gate:
 1. takes the files changed between `--base` (merge base with `HEAD`) and `HEAD` inside the package
    directories, as paths relative to the project root (`git diff --relative`, so a project in a
    subdirectory of its git repository works and sees only its own changes). A package directory
+   that is new in `sfdx-project.json` since the base is scanned in full. A package directory
    may be written `force-app`, `./force-app`, `force-app/` or `.` (the whole project); one outside
    the project root is an error;
 2. runs `sf code-analyzer run --workspace . --target <file>...` on them;
