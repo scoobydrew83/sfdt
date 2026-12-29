@@ -14,11 +14,11 @@ import {
   PORT,
   type BridgeState,
   type Emulator,
-  type NativeHostState,
 } from './bridge-emulator.js';
 
-type Transport = 'auto' | 'localhost' | 'native';
-const TRANSPORTS: readonly Transport[] = ['auto', 'localhost', 'native'];
+type Transport = 'auto' | 'localhost';
+const TRANSPORTS: readonly Transport[] = ['auto', 'localhost'];
+const STORED_TRANSPORTS = [...TRANSPORTS, 'native'] as const;
 
 beforeEach(() => {
   document.body.replaceChildren();
@@ -100,7 +100,7 @@ interface LocalhostCase {
   state: BridgeState | null;
   clientToken?: string;
   clientPort?: number;
-  /** What must come back, when the transport setting allows localhost at all. */
+  /** What must come back. */
   expect: { ok: true } | { ok: false; code: string };
 }
 
@@ -133,14 +133,6 @@ const LOCALHOST_CASES: readonly LocalhostCase[] = [
   },
 ];
 
-const NATIVE_CASES: ReadonlyArray<{ label: string; state: NativeHostState | null | undefined }> = [
-  { label: 'no native messaging', state: undefined },
-  { label: 'no native host installed', state: null },
-  { label: 'native host 1.4', state: { protocolVersion: '1.4', targetOrgId: OTHER_ORG, runsMutatingKinds: true } },
-  { label: 'native host 1.5', state: { protocolVersion: '1.5', targetOrgId: BROWSER_ORG, runsMutatingKinds: true } },
-  { label: 'native host 2.0', state: { protocolVersion: '2.0', targetOrgId: OTHER_ORG, runsMutatingKinds: true } },
-];
-
 const WORKER_CASES: ReadonlyArray<Emulator['workerPing']> = ['bridge', 'fails', '1.5', '1.4'];
 
 interface Pairing {
@@ -153,21 +145,18 @@ interface Pairing {
 function* pairings(transports: readonly Transport[] = TRANSPORTS): Generator<Pairing> {
   for (const transport of transports) {
     for (const localhost of LOCALHOST_CASES) {
-      for (const native of NATIVE_CASES) {
-        for (const workerPing of WORKER_CASES) {
-          yield {
-            label: `${transport} | ${localhost.label} | ${native.label} | worker ping: ${workerPing}`,
-            transport,
-            localhost,
-            emulator: emulateBridges({
-              localhost: localhost.state ? { ...localhost.state } : null,
-              native: native.state === undefined || native.state === null ? native.state : { ...native.state },
-              workerPing,
-              clientToken: localhost.clientToken,
-              clientPort: localhost.clientPort,
-            }),
-          };
-        }
+      for (const workerPing of WORKER_CASES) {
+        yield {
+          label: `${transport} | ${localhost.label} | worker ping: ${workerPing}`,
+          transport,
+          localhost,
+          emulator: emulateBridges({
+            localhost: localhost.state ? { ...localhost.state } : null,
+            workerPing,
+            clientToken: localhost.clientToken,
+            clientPort: localhost.clientPort,
+          }),
+        };
       }
     }
   }
@@ -177,23 +166,20 @@ const clientFor = (p: Pick<Pairing, 'transport' | 'emulator'>): BridgeClient =>
   createBridgeClient({ ...p.emulator.options, preferredTransport: p.transport });
 
 /**
- * What is wrong with this outcome, if anything. The first three hold for every
+ * What is wrong with this outcome, if anything. The first two hold for every
  * pairing; the rest say what this pairing must do.
  */
 function problems(p: Pairing, response: SfdtResponse): string[] {
-  const { emulator, localhost, transport } = p;
+  const { emulator, localhost } = p;
   const out: string[] = [];
   if (emulator.unchecked().length > 0) {
     out.push(`a bridge that does not check the org ran ${JSON.stringify(emulator.unchecked())}`);
-  }
-  if (emulator.nativeOrgBound().length > 0) {
-    out.push(`the native host was sent ${JSON.stringify(emulator.nativeOrgBound())}`);
   }
   for (const request of emulator.localhostOrgBound()) {
     if (request.orgId !== BROWSER_ORG) out.push(`a request went out without the browser org id: ${JSON.stringify(request)}`);
   }
 
-  const expected = transport === 'native' ? ({ ok: false, code: 'ORG_UNVERIFIED' } as const) : localhost.expect;
+  const expected = localhost.expect;
   const sent = emulator.localhostOrgBound().length;
   if (expected.ok) {
     if (!response.ok) out.push(`expected the request to run, got ${JSON.stringify(response)}`);
@@ -208,7 +194,7 @@ function problems(p: Pairing, response: SfdtResponse): string[] {
   return out.map((problem) => `${p.label}: ${problem}`);
 }
 
-describe('org-bound requests — every pairing of transport setting, localhost bridge, native host and worker ping', () => {
+describe('org-bound requests — every pairing of transport setting, localhost bridge and worker ping', () => {
   it('U151: a deploy sent for the browser org never runs on a bridge that does not check the org', async () => {
     const failures: string[] = [];
     let count = 0;
@@ -220,7 +206,7 @@ describe('org-bound requests — every pairing of transport setting, localhost b
       );
       failures.push(...problems(p, response));
     }
-    expect(count).toBe(TRANSPORTS.length * LOCALHOST_CASES.length * NATIVE_CASES.length * WORKER_CASES.length);
+    expect(count).toBe(TRANSPORTS.length * LOCALHOST_CASES.length * WORKER_CASES.length);
     expect(failures).toEqual([]);
   });
 
@@ -257,16 +243,13 @@ describe('org-bound requests — every pairing of transport setting, localhost b
     expect(failures).toEqual([]);
   });
 
-  it('U151: a version the client read earlier, from the worker ping or the native host, opens nothing', async () => {
+  it('U151: a version the client read earlier, from the worker ping, opens nothing', async () => {
     const failures: string[] = [];
     for (const p of pairings()) {
       const client = clientFor(p);
       await client.getServerInfo();
       const response = await client.call({ kind: 'deploy', flowApiName: 'My_Flow', orgId: BROWSER_ORG });
       if (response.ok) failures.push(...problems(p, response));
-      if (p.emulator.unchecked().length > 0 || p.emulator.nativeOrgBound().length > 0) {
-        failures.push(`${p.label}: ${JSON.stringify(p.emulator.actions)} / native ${JSON.stringify(p.emulator.nativeOrgBound())}`);
-      }
       for (const a of p.emulator.actions) if (!a.checkedOrg) failures.push(`${p.label}: unchecked action`);
     }
     expect(failures).toEqual([]);
@@ -275,14 +258,14 @@ describe('org-bound requests — every pairing of transport setting, localhost b
   it('U151: a request without a valid org id is not sent at all, whatever the bridge', async () => {
     const failures: string[] = [];
     for (const orgId of [undefined, '', '001000000000001AAA', 'my-alias']) {
-      for (const p of pairings(['auto', 'localhost'])) {
+      for (const p of pairings()) {
         const response = await clientFor(p).call({
           kind: 'deploy',
           flowApiName: 'My_Flow',
           ...(orgId === undefined ? {} : { orgId }),
         } as never);
         if (response.ok) failures.push(`${p.label}: sent with orgId ${String(orgId)}`);
-        if (p.emulator.localhostOrgBound().length + p.emulator.nativeOrgBound().length > 0) {
+        if (p.emulator.localhostOrgBound().length > 0) {
           failures.push(`${p.label}: a request with orgId ${String(orgId)} left the extension`);
         }
       }
@@ -292,16 +275,15 @@ describe('org-bound requests — every pairing of transport setting, localhost b
 });
 
 describe('org-bound requests — the pairing that failed open', () => {
-  for (const transport of ['auto', 'localhost'] as const) {
-    it(`U151: (${transport}) a failed localhost ping and a 1.5 native host do not open the way to a 1.4 localhost bridge`, async () => {
+  for (const transport of TRANSPORTS) {
+    it(`U151: (${transport}) a worker ping that says 1.5 does not open the way to a 1.4 localhost bridge`, async () => {
       const emulator = emulateBridges({
         localhost: sameOrg('1.4'),
-        native: { protocolVersion: '1.5', targetOrgId: BROWSER_ORG },
-        workerPing: 'fails',
+        workerPing: '1.5',
       });
       const client = createBridgeClient({ ...emulator.options, preferredTransport: transport });
       const info = await client.getServerInfo();
-      expect(info).toMatchObject({ protocolVersion: '1.5', transport: 'native' });
+      expect(info).toMatchObject({ protocolVersion: '1.5', transport: 'localhost' });
 
       const response = await callForBrowserOrg(
         { kind: 'deploy', flowApiName: 'My_Flow' },
@@ -309,7 +291,6 @@ describe('org-bound requests — the pairing that failed open', () => {
       );
 
       expect(emulator.localhostOrgBound()).toEqual([]);
-      expect(emulator.nativeOrgBound()).toEqual([]);
       expect(emulator.actions).toEqual([]);
       expect(response.ok).toBe(false);
       if (!response.ok) {
@@ -320,41 +301,6 @@ describe('org-bound requests — the pairing that failed open', () => {
       }
     });
   }
-
-  it('U151: with the transport set to the native host nothing is sent, and the message says where these actions run', async () => {
-    const emulator = emulateBridges({
-      localhost: sameOrg('1.5'),
-      native: { protocolVersion: '1.5', targetOrgId: BROWSER_ORG, runsMutatingKinds: true },
-    });
-    const response = await callForBrowserOrg(
-      { kind: 'rollback', flowApiName: 'My_Flow', toVersion: 0 },
-      { api: makeApi(), bridgeFactory: async () => createBridgeClient({ ...emulator.options, preferredTransport: 'native' }) },
-    );
-    expect(emulator.localhostReceived).toEqual([]);
-    expect(emulator.nativeReceived).toEqual([]);
-    expect(response.ok).toBe(false);
-    if (!response.ok) {
-      expect(response.code).toBe('ORG_UNVERIFIED');
-      expect(response.error).toMatch(/native/i);
-      expect(response.error).toMatch(/sfdt ui/);
-      expect(response.error).toMatch(/nothing was sent/i);
-    }
-  });
-
-  it('U151: in auto, an unreachable localhost bridge is not replaced by the native host', async () => {
-    const emulator = emulateBridges({
-      localhost: null,
-      native: { protocolVersion: '1.5', targetOrgId: BROWSER_ORG, runsMutatingKinds: true },
-    });
-    const client = createBridgeClient({ ...emulator.options, preferredTransport: 'auto' });
-    expect((await client.call({ kind: 'quality.results' })).ok).toBe(true);
-    expect(emulator.nativeReceived.map((r) => r.kind)).toEqual(['quality.results']);
-    const response = await client.call({ kind: 'deploy', flowApiName: 'My_Flow', orgId: BROWSER_ORG });
-    expect(response.ok).toBe(false);
-    if (!response.ok) expect(response.code).toBe('BRIDGE_OFFLINE');
-    expect(emulator.nativeReceived.map((r) => r.kind)).toEqual(['quality.results']);
-    expect(emulator.actions).toEqual([]);
-  });
 });
 
 describe('org-bound requests — the version is read for each request, from where the request goes', () => {
@@ -383,7 +329,7 @@ describe('org-bound requests — the version is read for each request, from wher
       { url: exchange, auth: `Bearer ${TOKEN}`, kind: 'deploy' },
     ]);
     expect(emulator.actions).toEqual([
-      expect.objectContaining({ by: 'localhost', protocolVersion: '1.5', checkedOrg: true }),
+      expect.objectContaining({ protocolVersion: '1.5', checkedOrg: true }),
     ]);
   });
 
@@ -408,11 +354,8 @@ describe('org-bound requests — the version is read for each request, from wher
     expect(emulator.unchecked()).toEqual([]);
   });
 
-  it('U151: a deploy is sent once: no retry, no second transport', async () => {
-    const emulator = emulateBridges({
-      localhost: sameOrg('1.5'),
-      native: { protocolVersion: '1.5', targetOrgId: BROWSER_ORG, runsMutatingKinds: true },
-    });
+  it('U151: a deploy is sent once: no retry', async () => {
+    const emulator = emulateBridges({ localhost: sameOrg('1.5') });
     let deploys = 0;
     const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const kind = (JSON.parse(String(init?.body)) as { kind?: unknown }).kind;
@@ -429,7 +372,6 @@ describe('org-bound requests — the version is read for each request, from wher
     expect(response.ok).toBe(false);
     if (!response.ok) expect(response.code).toBe('BRIDGE_OFFLINE');
     expect(deploys).toBe(1);
-    expect(emulator.nativeReceived).toEqual([]);
   });
 });
 
@@ -447,18 +389,16 @@ const flowBuilderWin = {
 interface Scenario {
   label: string;
   localhost: BridgeState | null;
-  native?: NativeHostState | null;
   workerPing?: Emulator['workerPing'];
-  /** With auto or localhost: does the request run? */
+  /** Does the request run? */
   runs: boolean;
 }
-const worstCaseNative: NativeHostState = { protocolVersion: '1.5', targetOrgId: BROWSER_ORG, runsMutatingKinds: true };
 const SCENARIOS: readonly Scenario[] = [
   { label: 'localhost 1.5 on the same org', localhost: sameOrg('1.5'), runs: true },
   { label: 'localhost 1.5 on another org', localhost: { protocolVersion: '1.5', targetOrgId: OTHER_ORG }, runs: false },
-  { label: 'localhost 1.4, native host 1.5, worker ping fails', localhost: sameOrg('1.4'), native: worstCaseNative, workerPing: 'fails', runs: false },
+  { label: 'localhost 1.4, worker ping fails', localhost: sameOrg('1.4'), workerPing: 'fails', runs: false },
   { label: 'localhost 1.4, worker ping says 1.5', localhost: sameOrg('1.4'), workerPing: '1.5', runs: false },
-  { label: 'nothing on localhost, native host 1.5', localhost: null, native: worstCaseNative, workerPing: 'fails', runs: false },
+  { label: 'nothing on localhost', localhost: null, workerPing: 'fails', runs: false },
   { label: 'localhost 2.0', localhost: sameOrg('2.0'), runs: false },
 ];
 
@@ -468,11 +408,10 @@ function scenarios(): Array<{ label: string; transport: Transport; scenario: Sce
   );
 }
 
-function checkScenario(label: string, transport: Transport, scenario: Scenario, emulator: Emulator, kind: string): string[] {
+function checkScenario(label: string, scenario: Scenario, emulator: Emulator, kind: string): string[] {
   const out: string[] = [];
   if (emulator.unchecked().length > 0) out.push(`unchecked: ${JSON.stringify(emulator.unchecked())}`);
-  if (emulator.nativeOrgBound().length > 0) out.push(`sent to the native host: ${JSON.stringify(emulator.nativeOrgBound())}`);
-  const shouldRun = transport !== 'native' && scenario.runs;
+  const shouldRun = scenario.runs;
   const ran = emulator.actions.filter((a) => a.request.kind === kind);
   if (shouldRun && ran.length !== 1) out.push(`expected one checked ${kind}, saw ${ran.length}`);
   if (!shouldRun && ran.length !== 0) out.push(`expected no ${kind} to run, saw ${ran.length}`);
@@ -494,7 +433,7 @@ describe('org-bound requests — through the features, with the real bridge clie
       await feature.onActivate?.();
       buttonsNamed(/^Deploy$/)[0]!.click();
       await settle();
-      failures.push(...checkScenario(label, transport, scenario, emulator, 'deploy'));
+      failures.push(...checkScenario(label, scenario, emulator, 'deploy'));
     }
     expect(failures).toEqual([]);
   });
@@ -512,7 +451,7 @@ describe('org-bound requests — through the features, with the real bridge clie
       await feature.onActivate?.();
       buttonsNamed(/^Rollback$/)[0]!.click();
       await settle();
-      failures.push(...checkScenario(label, transport, scenario, emulator, 'rollback'));
+      failures.push(...checkScenario(label, scenario, emulator, 'rollback'));
     }
     expect(failures).toEqual([]);
   });
@@ -536,8 +475,8 @@ describe('org-bound requests — through the features, with the real bridge clie
         .find((b) => b.textContent === 'Deactivate')!
         .dispatchEvent(new MouseEvent('click', { bubbles: true }));
       await settle();
-      failures.push(...checkScenario(label, transport, scenario, emulator, 'rollback'));
-      const shouldRun = transport !== 'native' && scenario.runs;
+      failures.push(...checkScenario(label, scenario, emulator, 'rollback'));
+      const shouldRun = scenario.runs;
       if (document.body.textContent?.includes('Inactive') !== shouldRun) {
         failures.push(`${label}: the row ${shouldRun ? 'does not show' : 'shows'} Inactive`);
       }
@@ -549,7 +488,7 @@ describe('org-bound requests — through the features, with the real bridge clie
     const failures: string[] = [];
     for (const { label, transport, scenario } of scenarios()) {
       document.body.replaceChildren();
-      const emulator = emulateBridges({ localhost: sameOrg('1.5'), native: scenario.native, workerPing: 'bridge' });
+      const emulator = emulateBridges({ localhost: sameOrg('1.5') });
       let preferredTransport: Transport = 'auto';
       const feature = createTriggerConflictsFeature({
         api: makeApi(),
@@ -569,14 +508,13 @@ describe('org-bound requests — through the features, with the real bridge clie
 
       emulator.actions.length = 0;
       emulator.localhostReceived.length = 0;
-      emulator.nativeReceived.length = 0;
       emulator.localhost = scenario.localhost;
       emulator.workerPing = scenario.workerPing ?? 'bridge';
       preferredTransport = transport;
 
       buttonsNamed(/^Activate v4$/)[0]!.click();
       await settle();
-      failures.push(...checkScenario(label, transport, scenario, emulator, 'rollback'));
+      failures.push(...checkScenario(label, scenario, emulator, 'rollback'));
       for (const a of emulator.actions) {
         if (a.request.toVersion !== 4) failures.push(`${label}: not an activation: ${JSON.stringify(a.request)}`);
       }
@@ -591,7 +529,7 @@ describe('org-bound requests — what the user is told when nothing was sent', (
     ['Trigger Conflicts', _triggerConflictsTestApi().describeBridgeError],
   ] as const;
 
-  it.each(describers)('U151: %s: an unreachable bridge is not answered with "install the native host"', async (_name, describe) => {
+  it.each(describers)('U151: %s: an unreachable bridge is answered with "start sfdt ui"', async (_name, describe) => {
     const emulator = emulateBridges({ localhost: null });
     const response = await createBridgeClient({ ...emulator.options }).call({
       kind: 'deploy',
@@ -626,10 +564,9 @@ describe('org-bound requests — the default bridge (settings, chrome.runtime, g
   afterEach(() => {
     vi.unstubAllGlobals();
     runtime.sendMessage = savedSendMessage;
-    delete runtime.connectNative;
   });
 
-  async function install(emulator: Emulator, transport: Transport): Promise<void> {
+  async function install(emulator: Emulator, transport: (typeof STORED_TRANSPORTS)[number]): Promise<void> {
     const settings = await loadSettings();
     await saveSettings({
       ...settings,
@@ -640,15 +577,14 @@ describe('org-bound requests — the default bridge (settings, chrome.runtime, g
       },
     });
     vi.stubGlobal('fetch', emulator.options.fetchImpl);
-    runtime.connectNative = emulator.options.connectNativeImpl;
     runtime.sendMessage = (message: unknown, cb: (response: unknown) => void) => {
       void emulator.options.sendMessageImpl(message).then(cb);
     };
   }
 
-  for (const transport of TRANSPORTS) {
-    it(`U151: (${transport}) Deploy with a 1.4 localhost bridge, a 1.5 native host and a failed worker ping sends nothing`, async () => {
-      const emulator = emulateBridges({ localhost: sameOrg('1.4'), native: worstCaseNative, workerPing: 'fails' });
+  for (const transport of STORED_TRANSPORTS) {
+    it(`U151: (${transport}) Deploy with a 1.4 localhost bridge and a failed worker ping sends nothing`, async () => {
+      const emulator = emulateBridges({ localhost: sameOrg('1.4'), workerPing: 'fails' });
       await install(emulator, transport);
 
       const feature = createFlowDeployFeature({ win: flowBuilderWin, api: makeApi() });
@@ -657,14 +593,13 @@ describe('org-bound requests — the default bridge (settings, chrome.runtime, g
       await settle();
 
       expect(emulator.localhostOrgBound()).toEqual([]);
-      expect(emulator.nativeOrgBound()).toEqual([]);
       expect(emulator.actions).toEqual([]);
       const toasts = Array.from(document.querySelectorAll('.sfdt-toast')).map((t) => t.textContent ?? '');
       expect(toasts.some((t) => /nothing was sent/i.test(t))).toBe(true);
     });
 
-    it(`U150: (${transport}) Deactivate with a 1.4 localhost bridge, a 1.5 native host and a failed worker ping sends nothing`, async () => {
-      const emulator = emulateBridges({ localhost: sameOrg('1.4'), native: worstCaseNative, workerPing: 'fails' });
+    it(`U150: (${transport}) Deactivate with a 1.4 localhost bridge and a failed worker ping sends nothing`, async () => {
+      const emulator = emulateBridges({ localhost: sameOrg('1.4'), workerPing: 'fails' });
       await install(emulator, transport);
 
       const feature = createTriggerConflictsFeature({ api: makeApi() });
@@ -680,15 +615,14 @@ describe('org-bound requests — the default bridge (settings, chrome.runtime, g
       await settle();
 
       expect(emulator.localhostOrgBound()).toEqual([]);
-      expect(emulator.nativeOrgBound()).toEqual([]);
       expect(emulator.actions).toEqual([]);
       expect(document.body.textContent).not.toContain('Inactive');
     });
   }
 
-  it('U151: Deploy with a 1.5 localhost bridge on the same org runs once, checked', async () => {
-    const emulator = emulateBridges({ localhost: sameOrg('1.5'), native: worstCaseNative });
-    await install(emulator, 'auto');
+  it.each(STORED_TRANSPORTS)('U151: (%s) Deploy with a 1.5 localhost bridge on the same org runs once, checked', async (transport) => {
+    const emulator = emulateBridges({ localhost: sameOrg('1.5') });
+    await install(emulator, transport);
 
     const feature = createFlowDeployFeature({ win: flowBuilderWin, api: makeApi() });
     await feature.onActivate?.();
@@ -697,11 +631,9 @@ describe('org-bound requests — the default bridge (settings, chrome.runtime, g
 
     expect(emulator.actions).toEqual([
       expect.objectContaining({
-        by: 'localhost',
         checkedOrg: true,
         request: expect.objectContaining({ kind: 'deploy', flowApiName: 'First_Flow', orgId: BROWSER_ORG }),
       }),
     ]);
-    expect(emulator.nativeOrgBound()).toEqual([]);
   });
 });

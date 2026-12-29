@@ -10,8 +10,6 @@ Five workspaces, different cadences:
 | `@sfdt/extension` | Chrome Web Store, auto-uploaded by `extension.yml` (tag `ext-vX.Y.Z`) | Independent semver in `extension/package.json`. Web Store review is slow — bump on its own schedule. |
 | `sfdt-devtools` (`/vscode`) | VS Code Marketplace as `sfdt.sfdt-devtools` (+ Open VSX), via `vscode-release.yml` (tag `vscode-vX.Y.Z`) | Independent semver in `vscode/package.json`. |
 
-`@sfdt/host` has no independent release — it ships inside `@sfdt/cli`.
-
 ## Wire-protocol version (`PROTOCOL_VERSION`)
 
 Lives in `packages/flow-core/src/bridge-contract.ts`, exchanged on `/api/bridge/ping`.
@@ -196,7 +194,7 @@ All on the release ref, before the release PR merges:
 - [ ] **API-version registry current** — when Salesforce has shipped a new GA release since the last sfdt release, curate it in `src/lib/data/api-version-registry.json` (facts only from the official release notes; empty change lists are fine, wrong facts are not). `test/lib/api-version-registry.test.js` fails automatically when the registry falls behind the GA version. Re-check every Beta, developer-preview and pilot label against the newest release notes too: update its `labelChecks` entry (`status`, `confirmed`, `against`, `checked`), then raise `labelsCheckedThrough` to `maxVersion`; the same test fails while a label has no check or `labelsCheckedThrough` lags.
 - [ ] `npm run build:gui`, `npm run build:ext`, `npm run build:plugin` succeed.
 - [ ] Version-bump commit includes a synced lockfile: `npm install --package-lock-only`, stage `package-lock.json` — or CI's `npm ci` fails on the release commit.
-- [ ] **`@sfdt/flow-core` bumped at its OWN semver level, not the CLI's.** flow-core has no standalone trigger (§1) — it rides the CLI's release commit — so a patch-level CLI release will silently republish it as a patch even when it gained public API. Diff `packages/flow-core/src/index.ts` against the last released tag: any **new export** is a MINOR bump for flow-core (independently of what the CLI is doing), a **changed or removed** export is MAJOR. Move every consumer range (root, `extension/`, `gui/`, `host/`, `vscode/`, `web/`, and any other workspace that declares it) to the new `^` range in the same commit. On 0.x a caret does not cross minors, so a missed consumer silently installs a stale registry copy. `npm run check:workspace-deps` (part of `check:all-contracts`) fails if any range differs from the root's.
+- [ ] **`@sfdt/flow-core` bumped at its OWN semver level, not the CLI's.** flow-core has no standalone trigger (§1) — it rides the CLI's release commit — so a patch-level CLI release will silently republish it as a patch even when it gained public API. Diff `packages/flow-core/src/index.ts` against the last released tag: any **new export** is a MINOR bump for flow-core (independently of what the CLI is doing), a **changed or removed** export is MAJOR. Move every consumer range (root, `extension/`, `gui/`, `vscode/`, `web/`, and any other workspace that declares it) to the new `^` range in the same commit. On 0.x a caret does not cross minors, so a missed consumer silently installs a stale registry copy. `npm run check:workspace-deps` (part of `check:all-contracts`) fails if any range differs from the root's.
 - [ ] `/pre-release-cli-test` run — smoke-tests `--help` for every registered command, derived from the Commander tree (never a hardcoded list or count).
 - [ ] `/pre-release-security` run if anything outside docs/tests changed.
 - [ ] `/pre-release-ui-test` run if anything in `gui/` changed.

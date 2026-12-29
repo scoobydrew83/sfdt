@@ -3407,25 +3407,17 @@ These commands manage the SFDT for Salesforce Chrome extension's connection to t
 # Show the most recent telemetry snapshot the extension pushed
 sfdt extension stats --limit 20
 
-# Show which browsers still have the deprecated native messaging host
+# Show which browsers still have the native messaging host of an older sfdt
 sfdt extension status
 
 # Remove it: the manifest, and on Windows the registry key
 sfdt extension uninstall-host
 ```
 
-**The native messaging host is deprecated** and will be removed in a future release, together with
-`install-host`. It was meant as a second way to reach sfdt when `sfdt ui` was not running. `sfdt ui` on localhost is
-the replacement and serves everything the host did, plus deploy, rollback and AI. Until the removal:
-
-- `install-host` still works and prints one deprecation notice on stderr (and a warning in the `--json` envelope).
-- The published extension cannot use an installed host, because it does not request Chrome's `nativeMessaging`
-  permission. Only a custom build that has `nativeMessaging` can, until the removal.
-- The extension's **Preferred transport** setting "Native messaging host only" is gone; a stored one is read as
-  **Auto**. In such a custom build, Auto tries `sfdt ui` first and then an installed host when `sfdt ui` is not
-  running or has not been paired.
-- `sfdt doctor` warns when a host is installed. `uninstall-host` and `status` stay available after `install-host`
-  is removed.
+**The native messaging host is gone.** Older versions could install it as a second way for the extension to reach
+sfdt. `sfdt ui` on localhost serves everything it did, plus deploy, rollback and AI.
+`sfdt doctor` warns when a browser still has the host; `status` shows which one, and `uninstall-host` removes it. In the
+extension, a stored **Preferred transport** of "Native messaging host only" is read as **Auto**.
 
 **Subcommand options:**
 
@@ -3434,7 +3426,6 @@ the replacement and serves everything the host did, plus deploy, rollback and AI
 | `stats` | `--limit <n>` (default 10), `--json` |
 | `status` | `--json` |
 | `uninstall-host` | `--browser <chrome\|edge\|brave\|chromium\|vivaldi\|all>` (default `all`), `--json` |
-| `install-host` (deprecated) | `--extension-id <id>` (required, 32 lowercase a–p chars), `--browser <name>` (default `chrome`), `--project-root <path>`, `--json` |
 
 ### sfdt doctor
 
@@ -3452,7 +3443,7 @@ check returns), even when `sf` does not stop when asked; a timeout is reported a
 doctor stops the listings and does not wait for them, so they do not keep it running after the report
 (a process that `sf` itself started may outlive doctor briefly). When `sf` itself misbehaves, doctor
 points you to `sf doctor` rather than duplicating its checks. The **extension** group checks the bridge, kill-switch
-file, and telemetry snapshot, and warns when the deprecated native messaging host is still installed. With no
+file, and telemetry snapshot, and warns when the native messaging host of an older sfdt is still installed. With no
 flag both groups run.
 
 ```bash

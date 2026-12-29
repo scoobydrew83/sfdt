@@ -24,11 +24,6 @@ describe('bridge contract — kinds that change an org', () => {
     expect([...ORG_BOUND_KINDS].sort()).toEqual([...mutating].sort());
   });
 
-  it('U151: no org-bound kind is served by the native host', () => {
-    const nativeHost = catalog.kinds.filter((k) => k.nativeHost).map((k) => k.kind);
-    for (const kind of ORG_BOUND_KINDS) expect(nativeHost).not.toContain(kind);
-  });
-
   it('U151: the validator rejects every mutating kind that comes without orgId', () => {
     for (const { kind } of catalog.kinds.filter((k) => k.mutating)) {
       const result = validateSfdtRequest({ requestId: 'r1', kind, flowApiName: 'My_Flow', toVersion: 0 });

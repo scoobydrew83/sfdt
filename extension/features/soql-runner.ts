@@ -600,7 +600,6 @@ function defaultBridgeFactory(): () => Promise<BridgeLike> {
       token: settings.bridge.token,
       preferredTransport: settings.bridge.preferredTransport,
       localhostPort: settings.bridge.localhostPort,
-      connectNativeImpl: chrome.runtime?.connectNative?.bind(chrome.runtime),
     });
   };
 }
@@ -658,7 +657,7 @@ export interface SoqlRunnerOptions {
   /**
    * Bridge client factory for the NL→SOQL generator. Injected the same way
    * features/ai-assistant.ts injects it, so a test drives the AI path without a
-   * running CLI; absent, the real localhost/native client is built lazily on
+   * running CLI; absent, the real localhost client is built lazily on
    * the first Generate click.
    */
   bridgeFactory?: () => Promise<BridgeLike>;

@@ -6,7 +6,7 @@ Accepted. Recorded on 2026-12-24 from comments in the code.
 
 ## Context
 
-The Chrome extension, the native messaging host and curl smoke tests call the bridge on localhost. Only a browser sends an
+The Chrome extension and curl smoke tests call the bridge on localhost. Only a browser sends an
 Origin header, so the bridge cannot use the dashboard's same-origin rule for changing requests.
 
 ## Decision

@@ -15,7 +15,6 @@ export default defineConfig({
       './packages/flow-core/vitest.config.ts',
       './packages/plugin/vitest.config.ts',
       './packages/trailhead-client/vitest.config.ts',
-      './host/vitest.config.js',
       './gui/vitest.config.js',
       './vscode/vitest.config.ts',
     ],

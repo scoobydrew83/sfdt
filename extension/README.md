@@ -2,10 +2,9 @@
 
 A Chrome extension that augments Salesforce Flow Builder and Setup with productivity features for admins and developers. Works standalone; an optional local bridge to the [`@sfdt/cli`](../README.md) unlocks deploy, rollback, quality scoring, and AI-powered analysis directly from the canvas.
 
-This is one of four workspaces in the [`sfdt` monorepo](../README.md):
+This is one of three workspaces in the [`sfdt` monorepo](../README.md):
 - **`@sfdt/cli`** — the npm CLI that owns deployment, testing, release management.
 - **`@sfdt/extension`** — *this package*: the Chrome extension.
-- **`@sfdt/host`** — a native-messaging host, deprecated in favour of the CLI's HTTP bridge.
 - **`@sfdt/flow-core`** — shared TypeScript library used by both the extension and the CLI.
 
 ---
@@ -130,18 +129,15 @@ In the extension's options page, paste the bridge token from `~/.sfdt/bridge-tok
 
 The bridge speaks a versioned wire protocol (`packages/flow-core/src/bridge-contract.ts`). The extension warns on minor mismatches and refuses to send requests on major mismatches.
 
-**Deploy, Rollback, Activate and Deactivate act on one org only.** The bridge runs against the org the sfdt project points at (`defaultOrg` in `.sfdt/config.json`), which need not be the org open in your browser. The extension sends the id of the org in the current tab with each of these requests, and sfdt refuses the request when its target org is a different org: nothing is deployed or changed, and the message names the target alias and both org ids. To act on the org in the browser, set `defaultOrg` to it and restart `sfdt ui`. This needs `@sfdt/cli` with bridge protocol 1.5 or later; with an older CLI the extension sends none of these four requests and asks you to update. The four go to `sfdt ui` on localhost only: the extension asks the bridge for its protocol version on the same address just before each request, and never sends them to the native messaging host. Deactivating a flow from Trigger Conflicts asks for confirmation first.
+**Deploy, Rollback, Activate and Deactivate act on one org only.** The bridge runs against the org the sfdt project points at (`defaultOrg` in `.sfdt/config.json`), which need not be the org open in your browser. The extension sends the id of the org in the current tab with each of these requests, and sfdt refuses the request when its target org is a different org: nothing is deployed or changed, and the message names the target alias and both org ids. To act on the org in the browser, set `defaultOrg` to it and restart `sfdt ui`. This needs `@sfdt/cli` with bridge protocol 1.5 or later; with an older CLI the extension sends none of these four requests and asks you to update. The extension asks the bridge for its protocol version on the same address just before each of these requests. Deactivating a flow from Trigger Conflicts asks for confirmation first.
 
-### Native messaging host (deprecated)
+### Removing an old native messaging host
 
-`sfdt ui` is the supported connection. The native messaging host that could stand in for it is deprecated and
-will be removed in a future release. The published extension cannot use it, because it does not request Chrome's
-`nativeMessaging` permission. Only a custom build with the `nativeMessaging` permission can: there, until the
-removal, the **Auto** transport tries an installed host after `sfdt ui`. A stored "Native messaging host only"
-setting is read as **Auto**. To remove an installed host:
+`sfdt ui` is the only connection. Older versions of the CLI could also install a native messaging host. It is gone from
+the CLI and the extension no longer looks for one. To remove one you installed:
 
 ```bash
-sfdt extension status           # which browsers have it
+sfdt extension status           # which browsers still have it
 sfdt extension uninstall-host
 ```
 

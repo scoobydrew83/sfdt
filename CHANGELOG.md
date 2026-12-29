@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- **The Chrome native messaging host and `sfdt extension install-host`** (V18, V22), deprecated since 0.30.0. Run
+  `sfdt ui` in your Salesforce project instead: the extension connects to it on localhost. If an older version
+  installed the host, `sfdt extension status` and `sfdt doctor` still find it and `sfdt extension uninstall-host`
+  still removes it. `install-host` now ends with "unknown command" and exit code 1.
 - **The `sf-lwc` and `sf-apex-review` agent skills** (V12), deprecated in 0.30.0. Use Salesforce's
   skills instead: `experience-lwc-generate` for `sf-lwc` and `platform-apex-generate` for
   `sf-apex-review`. Install them with `npx skills add forcedotcom/sf-skills` or, in Claude Code,

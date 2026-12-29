@@ -4,6 +4,13 @@ All notable changes to `@sfdt/extension` are documented here. Format follows [Ke
 
 ## [Unreleased]
 
+### Removed
+
+- **The native messaging host as a way to reach sfdt** (V18), deprecated in 0.19.0. `sfdt ui` on localhost is the only
+  connection. This changes something only in a custom build with Chrome's `nativeMessaging` permission, where **Auto**
+  also tried an installed host. A stored "Native messaging host only" setting is still read as **Auto**. Remove an
+  installed host with `sfdt extension uninstall-host`.
+
 ## [0.19.0] - 2026-12-26
 
 Works with `@sfdt/cli` 0.27.0 or later. Activating, deactivating, deploying and rolling back a flow

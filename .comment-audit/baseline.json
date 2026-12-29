@@ -2,7 +2,7 @@
  "paths": [
   "."
  ],
- "total": 707,
+ "total": 706,
  "files": {
   "extension/entrypoints/content.ts": 1,
   "extension/features/ai-assistant.ts": 1,
@@ -87,7 +87,6 @@
   "test/lib/audit-runner.test.js": 41,
   "test/lib/mcp-launch-root-symlink.test.js": 3,
   "test/lib/mcp-server.test.js": 32,
-  "test/lib/native-host-absent.test.js": 1,
   "test/lib/retirement-radar.test.js": 1,
   "tools/check-features-edits.mjs": 1,
   "vscode/src/lib/apex-test-detect.ts": 1,

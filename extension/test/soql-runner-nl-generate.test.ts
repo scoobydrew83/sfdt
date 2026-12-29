@@ -335,9 +335,9 @@ describe('the unavailable state explains how to enable it (AC-3)', () => {
   });
 
   it('survives a transport that threw rather than answered', async () => {
-    await openRunner({ bridgeThrows: new Error('native host disconnected') });
+    await openRunner({ bridgeThrows: new Error('message port closed') });
     await generate();
-    expect(errorBlock()!.textContent).toContain('native host disconnected');
+    expect(errorBlock()!.textContent).toContain('message port closed');
     expect(errorBlock()!.textContent).toContain('sfdt ui');
     expect(byText('Generate')!.disabled).toBe(false);
   });

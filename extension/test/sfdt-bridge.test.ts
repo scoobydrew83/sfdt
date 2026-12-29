@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { createBridgeClient, getBridgeData, type BridgeFailureEvent } from '../lib/sfdt-bridge.js';
-import { SettingsSchema } from '../lib/settings.js';
+import { defaultOrgBoundBridgeFactory } from '../lib/bridge-org.js';
+import { createBridgeClient, getBridgeData, type BridgeClient, type BridgeFailureEvent } from '../lib/sfdt-bridge.js';
+import { _clearSettingsCacheForTests } from '../lib/settings.js';
+import { storageSet } from '../lib/storage.js';
 import { PROTOCOL_VERSION } from '@sfdt/flow-core/bridge-contract';
 import { emulateBridges } from './bridge-emulator.js';
 
@@ -512,141 +514,8 @@ describe('createBridgeClient — bridge failure telemetry hook', () => {
   });
 });
 
-/**
- * Fake chrome.runtime.connectNative port. `handler` maps the posted request to
- * the response delivered on onMessage. Override `onConnect` to simulate connect
- * errors, postMessage throws, or onDisconnect firing.
- */
-function makeNativeConnect(
-  handler: (req: { requestId: string; kind: string }) => unknown,
-  opts: {
-    throwOnConnect?: boolean;
-    throwOnPost?: boolean;
-    disconnect?: boolean;
-    silent?: boolean;
-  } = {},
-): typeof chrome.runtime.connectNative {
-  return ((_name: string) => {
-    if (opts.throwOnConnect) throw new Error('host not found');
-    let msgListener: ((msg: unknown) => void) | undefined;
-    let discListener: (() => void) | undefined;
-    return {
-      onMessage: { addListener: (l: (msg: unknown) => void) => { msgListener = l; } },
-      onDisconnect: { addListener: (l: () => void) => { discListener = l; } },
-      postMessage: (req: { requestId: string; kind: string }) => {
-        if (opts.throwOnPost) throw new Error('pipe broken');
-        if (opts.disconnect) {
-          queueMicrotask(() => discListener?.());
-          return;
-        }
-        if (opts.silent) return;
-        queueMicrotask(() => msgListener?.(handler(req)));
-      },
-      disconnect: () => {},
-    } as unknown as chrome.runtime.Port;
-  }) as unknown as typeof chrome.runtime.connectNative;
-}
-
-function nativePong(req: { requestId: string }) {
-  return {
-    ok: true,
-    requestId: req.requestId,
-    data: {
-      pong: true,
-      serverVersion: '0.9.0',
-      protocolVersion: PROTOCOL_VERSION,
-      transport: 'native',
-      disabledFeatures: [],
-    },
-  };
-}
-
-describe('createBridgeClient — native transport', () => {
-  it('sends over the native host and resolves the port response', async () => {
-    const client = createBridgeClient({
-      token: 'token-x',
-      preferredTransport: 'native',
-      connectNativeImpl: makeNativeConnect((req) => ({ ok: true, requestId: req.requestId, data: { version: '0.9.0' } })),
-    });
-    const res = await client.send({ requestId: 'n1', kind: 'version' });
-    expect(res.ok).toBe(true);
-  });
-
-  it('returns BRIDGE_OFFLINE when connectNative throws', async () => {
-    const client = createBridgeClient({
-      token: 'token-x',
-      preferredTransport: 'native',
-      connectNativeImpl: makeNativeConnect(() => ({}), { throwOnConnect: true }),
-    });
-    const res = await client.send({ requestId: 'n2', kind: 'version' });
-    expect(res.ok).toBe(false);
-    if (!res.ok) {
-      expect(res.code).toBe('BRIDGE_OFFLINE');
-      expect(res.error).toContain('Could not connect to native host');
-    }
-  });
-
-  it('returns BRIDGE_OFFLINE when postMessage throws', async () => {
-    const client = createBridgeClient({
-      token: 'token-x',
-      preferredTransport: 'native',
-      connectNativeImpl: makeNativeConnect(() => ({}), { throwOnPost: true }),
-    });
-    const res = await client.send({ requestId: 'n3', kind: 'version' });
-    expect(res.ok).toBe(false);
-    if (!res.ok) expect(res.error).toContain('postMessage failed');
-  });
-
-  it('returns BRIDGE_OFFLINE when the port disconnects', async () => {
-    const client = createBridgeClient({
-      token: 'token-x',
-      preferredTransport: 'native',
-      connectNativeImpl: makeNativeConnect(() => ({}), { disconnect: true }),
-    });
-    const res = await client.send({ requestId: 'n4', kind: 'version' });
-    expect(res.ok).toBe(false);
-    if (!res.ok) expect(res.code).toBe('BRIDGE_OFFLINE');
-  });
-
-  it('times out a silent native host within the per-call timeout', async () => {
-    const client = createBridgeClient({
-      token: 'token-x',
-      preferredTransport: 'native',
-      connectNativeImpl: makeNativeConnect(() => ({}), { silent: true }),
-    });
-    const res = await client.send({ requestId: 'n5', kind: 'ai', prompt: 'hello' }, { timeoutMs: 30 });
-    expect(res.ok).toBe(false);
-    if (!res.ok) expect(res.error).toContain('timed out');
-  });
-
-  it('reports native host unavailable when no connectNative is provided', async () => {
-    const client = createBridgeClient({
-      token: 'token-x',
-      preferredTransport: 'native',
-    });
-    const res = await client.send({ requestId: 'n6', kind: 'version' });
-    expect(res.ok).toBe(false);
-    if (!res.ok) expect(res.error).toContain('Native messaging host is not available');
-  });
-});
-
-describe('createBridgeClient — auto transport fallback (sendOnce)', () => {
-  it('falls back to native when localhost is BRIDGE_OFFLINE', async () => {
-    const fetchSpy = vi.fn(async () => {
-      throw new Error('connection refused');
-    });
-    const client = createBridgeClient({
-      token: 'token-x',
-      preferredTransport: 'auto',
-      fetchImpl: fetchSpy as unknown as typeof fetch,
-      connectNativeImpl: makeNativeConnect((req) => ({ ok: true, requestId: req.requestId, data: { version: '0.9.0' } })),
-    });
-    const res = await client.send({ requestId: 'a1', kind: 'version' });
-    expect(res.ok).toBe(true);
-    expect(fetchSpy).toHaveBeenCalled();
-  });
-
-  it('surfaces a non-offline localhost error instead of shadowing it with native', async () => {
+describe('createBridgeClient — auto transport', () => {
+  it('surfaces a non-offline localhost error', async () => {
     const fetchSpy = vi.fn(
       async () =>
         new Response(JSON.stringify({ ok: false, requestId: 'a2', error: 'boom', code: 'BRIDGE_INTERNAL' }), {
@@ -654,75 +523,64 @@ describe('createBridgeClient — auto transport fallback (sendOnce)', () => {
           headers: { 'content-type': 'application/json' },
         }),
     );
-    const nativeSpy = vi.fn(makeNativeConnect((req) => ({ ok: true, requestId: req.requestId, data: {} })));
     const client = createBridgeClient({
       token: 'token-x',
       preferredTransport: 'auto',
       fetchImpl: fetchSpy as unknown as typeof fetch,
-      connectNativeImpl: nativeSpy as unknown as typeof chrome.runtime.connectNative,
     });
     const res = await client.send({ requestId: 'a2', kind: 'version' });
     expect(res.ok).toBe(false);
     if (!res.ok) expect(res.code).toBe('BRIDGE_INTERNAL');
-    expect(nativeSpy).not.toHaveBeenCalled();
   });
 
-  const refused = () =>
-    vi.fn(async () => {
-      throw new Error('connection refused');
-    });
-  const rejected = (code: string) =>
-    vi.fn(
-      async () =>
-        new Response(JSON.stringify({ ok: false, requestId: 'x', error: 'no', code }), {
-          status: 401,
-          headers: { 'content-type': 'application/json' },
-        }),
-    );
-  const nativeAnswer = (answer: object) =>
-    makeNativeConnect((req) => ({ requestId: req.requestId, ...answer }));
-
-  it.each([
-    ['no token, sfdt ui not running', '', refused()],
-    ['no token, sfdt ui running', '', rejected('BRIDGE_UNAUTHORIZED')],
-    ['a token, sfdt ui not running', 'token-x', refused()],
-    ['an outdated token, sfdt ui running', 'old', rejected('BRIDGE_UNAUTHORIZED')],
-    ['an origin sfdt ui refuses', 'token-x', rejected('BRIDGE_FORBIDDEN')],
-  ])('V18: auto keeps a working native host: %s', async (_name, token, fetchSpy) => {
-    const stored = SettingsSchema.parse({ bridge: { token, preferredTransport: 'native' } }).bridge;
-    const client = createBridgeClient({
-      token: stored.token,
-      preferredTransport: stored.preferredTransport,
-      fetchImpl: fetchSpy as unknown as typeof fetch,
-      connectNativeImpl: nativeAnswer({ ok: true, data: { via: 'native' } }),
-    });
-    const res = await client.call({ kind: 'drift' });
-    expect(res).toMatchObject({ ok: true, data: { via: 'native' } });
+  it('V18: a missing token and a token the bridge refuses are reported as such', async () => {
+    const missing = await createBridgeClient({ token: '', preferredTransport: 'auto' }).call({ kind: 'drift' });
+    expect(missing).toMatchObject({ ok: false, code: 'BRIDGE_UNAUTHORIZED' });
+    expect((missing as { error: string }).error).toMatch(/pair with sfdt/);
+    for (const code of ['BRIDGE_UNAUTHORIZED', 'BRIDGE_FORBIDDEN']) {
+      const fetchImpl = vi.fn(async () => new Response(JSON.stringify({ ok: false, requestId: 'x', error: 'no', code }), { status: 401 }));
+      const client = createBridgeClient({ token: 'old', preferredTransport: 'auto', fetchImpl: fetchImpl as unknown as typeof fetch });
+      expect(await client.call({ kind: 'drift' })).toMatchObject({ ok: false, code, error: 'no' });
+      expect(fetchImpl).toHaveBeenCalledOnce();
+    }
   });
 
-  it('V18: with no native host answering, a missing token is still reported as such', async () => {
-    const client = createBridgeClient({
-      token: '',
-      preferredTransport: 'auto',
-      connectNativeImpl: makeNativeConnect(() => null, { disconnect: true }),
-    });
-    const res = await client.call({ kind: 'drift' });
-    expect(res).toMatchObject({ ok: false, code: 'BRIDGE_UNAUTHORIZED' });
-  });
+  it.each(['auto', 'localhost', 'native'])(
+    "V18: (stored setting '%s') without sfdt ui a request is offline, also in a build that may open a native messaging host",
+    async (stored) => {
+      const runtime = chrome.runtime as unknown as Record<string, unknown>;
+      const connectNative = vi.fn(() => {
+        throw new Error('host not found');
+      });
+      const { sendMessage } = runtime;
+      runtime.connectNative = connectNative;
+      runtime.sendMessage = (_message: unknown, answer: (response: unknown) => void) => answer({ ok: false });
+      const fetchSpy = vi.fn(async () => {
+        throw new Error('connection refused');
+      });
+      vi.stubGlobal('fetch', fetchSpy);
+      try {
+        await storageSet('sfdt.settings', { bridge: { token: 'token-x', preferredTransport: stored } });
+        _clearSettingsCacheForTests();
+        const client = (await defaultOrgBoundBridgeFactory()) as BridgeClient;
+        const response = await client.call({ kind: 'quality.results' });
+        expect(response).toMatchObject({ ok: false, code: 'BRIDGE_OFFLINE' });
+        expect((response as { error: string }).error).toMatch(/Localhost transport failed/);
+        expect(await client.discover()).toBe('unknown');
+        expect(await client.getServerInfo()).toBeNull();
+        expect(fetchSpy).toHaveBeenCalled();
+        expect(connectNative).not.toHaveBeenCalled();
+      } finally {
+        vi.unstubAllGlobals();
+        delete runtime.connectNative;
+        runtime.sendMessage = sendMessage;
+        await storageSet('sfdt.settings', {});
+        _clearSettingsCacheForTests();
+      }
+    },
+  );
 
-  it('V18: a kind the native host does not serve reports the token, a kind it does serve reports its own error', async () => {
-    const via = (answer: object) =>
-      createBridgeClient({ token: '', preferredTransport: 'auto', connectNativeImpl: nativeAnswer(answer) });
-    const ai = await via({ ok: false, error: 'start sfdt ui', code: 'NOT_IMPLEMENTED' }).call({
-      kind: 'ai',
-      prompt: 'hello',
-    });
-    expect(ai).toMatchObject({ ok: false, code: 'BRIDGE_UNAUTHORIZED' });
-    const drift = await via({ ok: false, error: 'no snapshot', code: 'NOT_FOUND' }).call({ kind: 'drift' });
-    expect(drift).toMatchObject({ ok: false, code: 'NOT_FOUND', error: 'no snapshot' });
-  });
-
-  it('returns the localhost offline result when no native transport exists', async () => {
+  it('returns the localhost offline result', async () => {
     const fetchSpy = vi.fn(async () => {
       throw new Error('connection refused');
     });
@@ -808,25 +666,7 @@ describe('createBridgeClient — discover', () => {
     expect(await client.discover()).toBe('unknown');
   });
 
-  it('native: returns "native" when the probe succeeds', async () => {
-    const client = createBridgeClient({
-      token: 'token-x',
-      preferredTransport: 'native',
-      connectNativeImpl: makeNativeConnect(nativePong),
-    });
-    expect(await client.discover()).toBe('native');
-  });
-
-  it('native: returns "unknown" when the probe disconnects', async () => {
-    const client = createBridgeClient({
-      token: 'token-x',
-      preferredTransport: 'native',
-      connectNativeImpl: makeNativeConnect(() => ({}), { disconnect: true }),
-    });
-    expect(await client.discover()).toBe('unknown');
-  });
-
-  it('auto: the first SUCCESSFUL transport wins (localhost up, no native)', async () => {
+  it('auto: returns "localhost" when the probe succeeds', async () => {
     const fetchSpy = vi.fn(
       async () =>
         new Response(JSON.stringify({ ok: true, requestId: 'discover-local', data: {} }), {
@@ -842,20 +682,7 @@ describe('createBridgeClient — discover', () => {
     expect(await client.discover()).toBe('localhost');
   });
 
-  it('auto: native wins when localhost is down but the native host answers', async () => {
-    const fetchSpy = vi.fn(async () => {
-      throw new Error('refused');
-    });
-    const client = createBridgeClient({
-      token: 'token-x',
-      preferredTransport: 'auto',
-      fetchImpl: fetchSpy as unknown as typeof fetch,
-      connectNativeImpl: makeNativeConnect(nativePong),
-    });
-    expect(await client.discover()).toBe('native');
-  });
-
-  it('auto: returns "unknown" when every probe rejects', async () => {
+  it('auto: returns "unknown" when the probe fails', async () => {
     const fetchSpy = vi.fn(async () => {
       throw new Error('refused');
     });
@@ -921,7 +748,7 @@ describe('createBridgeClient — default chrome.runtime transport (no sendMessag
   });
 });
 
-describe('createBridgeClient — call() and getServerInfo native fallback', () => {
+describe('createBridgeClient — call()', () => {
   it('call() stamps a requestId before sending', async () => {
     const fetchSpy = vi.fn(
       async (_input: RequestInfo | URL, _init?: RequestInit) =>
@@ -939,33 +766,6 @@ describe('createBridgeClient — call() and getServerInfo native fallback', () =
     expect(res.ok).toBe(true);
     const sent = JSON.parse(String(fetchSpy.mock.calls[0]![1]!.body)) as { requestId: string };
     expect(sent.requestId).toBeTruthy();
-  });
-
-  it('getServerInfo falls back to the native host when the worker fetch fails', async () => {
-    const client = createBridgeClient({
-      token: 'token-x',
-      preferredTransport: 'auto',
-      sendMessageImpl: async () => ({ ok: false, error: 'Failed to fetch' }),
-      connectNativeImpl: makeNativeConnect(nativePong),
-    });
-    const info = await client.getServerInfo();
-    expect(info).toEqual({
-      serverVersion: '0.9.0',
-      protocolVersion: PROTOCOL_VERSION,
-      negotiation: { ok: true, severity: 'ok' },
-      transport: 'native',
-      disabledFeatures: [],
-    });
-  });
-
-  it('getServerInfo returns null when neither worker nor native answers', async () => {
-    const client = createBridgeClient({
-      token: 'token-x',
-      preferredTransport: 'auto',
-      sendMessageImpl: async () => ({ ok: false }),
-      connectNativeImpl: makeNativeConnect(() => ({}), { disconnect: true }),
-    });
-    expect(await client.getServerInfo()).toBeNull();
   });
 });
 

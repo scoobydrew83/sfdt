@@ -462,7 +462,7 @@ Compact reference for the rest of the CLI. Run `sfdt <command> --help` for the f
 | `sfdt ui` | Local Express dashboard on port 7654 (requires the pre-built `gui/dist/`) |
 | `sfdt mcp start [--toolsets <list>] [--read-only]` | Start the MCP server exposing sfdt tools to AI agents/IDEs; the options offer only some groups of tools, or none that changes an org or writes files into the project |
 | `sfdt skills export --target agents\|claude\|pack [--out <dir>]` | Export the bundled agent skills, plus one generated skill per sfdt MCP toolset, as per-skill folders (`agents`: `.agents/skills/` + an `AGENTS.md` block + `llms.txt`; `claude`: `.claude/skills/`) or an `npx skills`-compatible pack. `cursor`, `codex` and `windsurf` are deprecated aliases of `agents` |
-| `sfdt extension` / `sfdt feature-flags` | Chrome extension telemetry (`stats`) and removal of the deprecated native messaging host (`status`, `uninstall-host`; the extension connects through `sfdt ui`); extension kill-switches |
+| `sfdt extension` / `sfdt feature-flags` | Chrome extension telemetry (`stats`) and removal of the native messaging host that an older sfdt installed (`status`, `uninstall-host`; the extension connects through `sfdt ui`); extension kill-switches |
 | `sfdt doctor [--extension]` | Diagnose the local install (Node, sf CLI, config, bridge stack) |
 | `sfdt ai` | AI utilities (provider status, prompt management) |
 | `sfdt completion [shell]` | Shell completion script (bash, zsh, fish) |

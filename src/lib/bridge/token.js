@@ -2,10 +2,9 @@
  * Bridge token storage.
  *
  * The bridge token is a USER-global secret (not per-project) that the Chrome
- * extension presents as a Bearer token on every /api/bridge/* request and on
- * every native messaging call. It is created lazily on first read, kept in
- * `~/.sfdt/bridge-token`, and chmodded 0600 so other users on the machine
- * cannot read it.
+ * extension presents as a Bearer token on every /api/bridge/* request. It is
+ * created lazily on first read, kept in `~/.sfdt/bridge-token`, and chmodded
+ * 0600 so other users on the machine cannot read it.
  *
  * Why not the CSRF token? CSRF protects same-origin attacks via cookies. The
  * bridge has no cookies — it accepts cross-origin requests from

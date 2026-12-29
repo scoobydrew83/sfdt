@@ -134,11 +134,16 @@ describe('COMMAND_GROUPS', () => {
     expect(findCommand('drift')?.refreshes).toBe('drift');
   });
 
-  it('V18: offers removal of the deprecated native messaging host, not its installation', () => {
+  it('V18: offers removal of a native messaging host left by an older sfdt, not its installation', () => {
     expect(findCommand('extension-install-host')).toBeUndefined();
     expect(findCommand('extension-uninstall-host')?.noOrg).toBe(true);
     expect(findCommand('extension-status')?.args).toEqual(['extension', 'status']);
     expect(findCommand('doctor-extension')?.detail).not.toMatch(/native/i);
+    for (const id of ['extension-status', 'extension-uninstall-host']) {
+      expect(findCommand(id)?.detail).toMatch(/native messaging host of an older sfdt/);
+    }
+    const group = COMMAND_GROUPS.flatMap((g) => g.entries).find((c) => c.id === 'extension');
+    expect(JSON.stringify(group)).not.toMatch(/deprecated|future release/);
   });
 
   it('exposes the newly-added CLI commands', () => {

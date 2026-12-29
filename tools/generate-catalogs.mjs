@@ -133,14 +133,12 @@ const mcpCatalog = {
   })),
 };
 
-const BRIDGE_ONLY_KINDS = ['deploy', 'rollback', 'ai'];
 const MUTATING_KINDS = ['deploy', 'rollback'];
 const bridgeCatalog = {
   protocolVersion: bridge.PROTOCOL_VERSION,
   kinds: bridge.KNOWN_KINDS.map((kind) => ({
     kind,
     mutating: MUTATING_KINDS.includes(kind),
-    nativeHost: !BRIDGE_ONLY_KINDS.includes(kind),
   })),
 };
 
@@ -156,7 +154,6 @@ const PACKAGE_MANIFESTS = [
   'package.json',
   'extension/package.json',
   'gui/package.json',
-  'host/package.json',
   'vscode/package.json',
   'packages/flow-core/package.json',
   'packages/plugin/package.json',
@@ -228,7 +225,6 @@ const summary = {
   bridge: {
     protocolVersion: bridgeCatalog.protocolVersion,
     kinds: bridgeCatalog.kinds.length,
-    nativeHostKinds: bridgeCatalog.kinds.filter((k) => k.nativeHost).length,
   },
   ci: {
     providers: ciCatalog.providers.length,

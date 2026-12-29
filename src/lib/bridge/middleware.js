@@ -30,7 +30,7 @@ const ALLOWED_ORIGIN_PATTERNS = [
 ];
 
 function isAllowedOrigin(origin, localhostOrigins) {
-  // GUARD(test: test/lib/bridge-middleware.test.js::allows requests with no Origin header): the native host and curl send no Origin; the token is the gate
+  // GUARD(test: test/lib/bridge-middleware.test.js::allows requests with no Origin header): curl sends no Origin; the token is the gate
   if (!origin) return true;
   if (localhostOrigins.has(origin)) return true;
   return ALLOWED_ORIGIN_PATTERNS.some((p) => p.test(origin));
