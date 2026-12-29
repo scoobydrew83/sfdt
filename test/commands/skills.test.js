@@ -44,19 +44,19 @@ beforeEach(() => {
 
   fs.pathExists.mockResolvedValue(true);
   glob.mockResolvedValue([
-    '/mock/skills/sf-apex-review/SKILL.md',
+    '/mock/skills/sf-data/SKILL.md',
     '/mock/skills/sf-flow-review/SKILL.md',
   ]);
 
   fs.readFile.mockImplementation(async (file) => {
-    if (file.includes('sf-apex-review')) {
+    if (file.includes('sf-data')) {
       return `---
-name: sf-apex-review
-description: Production-grade Apex code review
+name: sf-data
+description: Production-grade SOQL and data
 triggers:
-  - apex review
+  - soql
 ---
-Some body text for Apex review.`;
+Some body text for data.`;
     }
     return `---
 name: sf-flow-review
@@ -84,7 +84,7 @@ describe('skills export command', () => {
   describe('U168 layouts', () => {
     beforeEach(() => {
       glob.mockResolvedValue([
-        path.join(SKILLS_DIR, 'sf-apex-review', 'SKILL.md'),
+        path.join(SKILLS_DIR, 'sf-data', 'SKILL.md'),
         path.join(SKILLS_DIR, 'sf-flow-review', 'SKILL.md'),
       ]);
       fs.pathExists.mockImplementation(async (p) => String(p) === SKILLS_DIR);
@@ -105,8 +105,8 @@ describe('skills export command', () => {
       expect(process.exitCode).toBeUndefined();
 
       expect(fs.copy).toHaveBeenCalledWith(
-        path.join(SKILLS_DIR, 'sf-apex-review'),
-        expect.stringContaining(path.join('.agents', 'skills', 'sf-apex-review')),
+        path.join(SKILLS_DIR, 'sf-data'),
+        expect.stringContaining(path.join('.agents', 'skills', 'sf-data')),
         expect.objectContaining({ filter: expect.any(Function) }),
       );
       expect(fs.copy).toHaveBeenCalledWith(
@@ -115,14 +115,14 @@ describe('skills export command', () => {
         expect.objectContaining({ filter: expect.any(Function) }),
       );
       const filter = fs.copy.mock.calls[0][2].filter;
-      expect(filter(path.join(SKILLS_DIR, 'sf-apex-review', 'evals', 'evals.json'))).toBe(false);
-      expect(filter(path.join(SKILLS_DIR, 'sf-apex-review', 'SKILL.md'), path.resolve('.agents/skills/sf-apex-review/SKILL.md'))).toBe(true);
+      expect(filter(path.join(SKILLS_DIR, 'sf-data', 'evals', 'evals.json'))).toBe(false);
+      expect(filter(path.join(SKILLS_DIR, 'sf-data', 'SKILL.md'), path.resolve('.agents/skills/sf-data/SKILL.md'))).toBe(true);
 
       const agentsMd = agentsMdWrite();
       expect(agentsMd, 'AGENTS.md should be written').toBeTruthy();
       expect(agentsMd[1]).toContain('<!-- sfdt:begin -->');
       expect(agentsMd[1]).toContain('<!-- sfdt:end -->');
-      expect(agentsMd[1]).toContain('.agents/skills/sf-apex-review/SKILL.md');
+      expect(agentsMd[1]).toContain('.agents/skills/sf-data/SKILL.md');
       expect(agentsMd[1]).toContain('Production-grade Flow review');
 
       for (const legacy of ['.cursorrules', '.windsurfrules', '.codexrules', '.clauderules', '.claudecode.json']) {
@@ -167,12 +167,12 @@ describe('skills export command', () => {
       expect(process.exitCode).toBeUndefined();
 
       expect(fs.copy).toHaveBeenCalledWith(
-        path.join(SKILLS_DIR, 'sf-apex-review'),
-        expect.stringContaining(path.join('.claude', 'skills', 'sf-apex-review')),
+        path.join(SKILLS_DIR, 'sf-data'),
+        expect.stringContaining(path.join('.claude', 'skills', 'sf-data')),
         expect.objectContaining({ filter: expect.any(Function) }),
       );
       const filter = fs.copy.mock.calls[0][2].filter;
-      expect(filter(path.join(SKILLS_DIR, 'sf-apex-review', 'evals', 'evals.json'))).toBe(false);
+      expect(filter(path.join(SKILLS_DIR, 'sf-data', 'evals', 'evals.json'))).toBe(false);
 
       expect(written().some((f) => f.endsWith('.clauderules'))).toBe(false);
       expect(written().some((f) => f.endsWith('.claudecode.json'))).toBe(false);
@@ -248,7 +248,7 @@ describe('skills export command', () => {
       expect(out).toContain('More of my notes.');
       expect(out).not.toContain('old sfdt text');
       expect(out.match(/<!-- sfdt:begin -->/g)).toHaveLength(1);
-      expect(out).toContain('.agents/skills/sf-apex-review/SKILL.md');
+      expect(out).toContain('.agents/skills/sf-data/SKILL.md');
     });
 
     it('G14: --target agents also writes llms.txt, a command section in AGENTS.md and one skill per MCP toolset', async () => {
@@ -289,7 +289,7 @@ describe('skills export command', () => {
 
   it('emits results as JSON when --json option is passed', async () => {
     glob.mockResolvedValue([
-      path.join(SKILLS_DIR, 'sf-apex-review', 'SKILL.md'),
+      path.join(SKILLS_DIR, 'sf-data', 'SKILL.md'),
       path.join(SKILLS_DIR, 'sf-flow-review', 'SKILL.md'),
     ]);
     fs.pathExists.mockImplementation(async (p) => String(p) === SKILLS_DIR);

@@ -33,7 +33,7 @@ const skillDirs = fs
 
 describe('bundled skills content invariants', () => {
   it('finds the bundled skills', () => {
-    expect(skillDirs.length).toBeGreaterThanOrEqual(10);
+    expect(skillDirs.length).toBeGreaterThanOrEqual(8);
   });
 
   it.each(skillDirs)('%s has valid SKILL.md frontmatter', (dir) => {
