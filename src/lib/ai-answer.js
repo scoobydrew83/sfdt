@@ -1,26 +1,14 @@
 import { getConfiguredProvider, getHttpConfig, runAiPrompt } from './ai.js';
+import { hideHttpSecrets } from './ai-secrets.js';
 import { redactSensitiveData } from './audit-logger.js';
 import { showControlCharsInOutput } from './control-chars.js';
 import { aiErrorCause } from './smart-deploy-result.js';
 
 const REASON_EDGE_CHARS = 300;
-const MIN_SECRET_CHARS = 4;
-const MIN_SECRET_WORD_CHARS = 8;
-
-function configuredSecrets(config) {
-  if (getConfiguredProvider(config) !== 'http') return [];
-  const { apiKey, headers, headersEnv } = getHttpConfig(config);
-  const values = [apiKey, ...Object.values(headers), ...Object.values(headersEnv).map((name) => process.env[name])]
-    .filter(Boolean)
-    .map((value) => String(value).trim());
-  const words = values.flatMap((value) => value.split(/\s+/)).filter((word) => word.length >= MIN_SECRET_WORD_CHARS);
-  const spellings = [...values, ...words].flatMap((value) => [value, JSON.stringify(value).slice(1, -1)]);
-  return [...new Set(spellings)].filter((value) => value.length >= MIN_SECRET_CHARS).sort((a, b) => b.length - a.length);
-}
 
 function readableReason(text, config) {
   let reason = String(text ?? '');
-  for (const secret of configuredSecrets(config)) reason = reason.replaceAll(secret, '[REDACTED]');
+  if (getConfiguredProvider(config) === 'http') reason = hideHttpSecrets(reason, getHttpConfig(config));
   reason = redactSensitiveData(reason).replace(/:\/\/[^\s/@]+@/g, '://[REDACTED]@');
   reason = showControlCharsInOutput(reason.replace(/\s+/g, ' ').trim()).replace(/\.$/, '');
   if (reason.length <= REASON_EDGE_CHARS * 2) return reason;

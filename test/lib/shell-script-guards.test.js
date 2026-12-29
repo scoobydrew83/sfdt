@@ -218,6 +218,13 @@ describe.skipIf(!ready)('the shell scripts keep their workarounds', { timeout: 6
       expect(JSON.parse(res.stdout.split('\n').find((l) => l.startsWith('{')))).toMatchObject({ status: 'skipped', result: [] });
     });
 
+    it('does not start Code Analyzer when its config is refused', () => {
+      const reason = 'code-analyzer.yml sets "x"';
+      const res = script('quality/code-analyzer.sh', { SFDT_ANALYZER_REFUSED: reason });
+      expect(JSON.parse(res.stdout.split('\n').find((l) => l.startsWith('{')))).toMatchObject({ status: 'skipped', reason, result: [] });
+      expect(calls('sf code-analyzer run')).toEqual([]);
+    });
+
     it('also writes the file that was asked for', () => {
       script('quality/code-analyzer.sh', { SFDT_ANALYZER_OUTPUT_FILE: 'out.sarif' });
       expect(calls('sf code-analyzer run')[0]).toMatch(/--output-file out\.sarif --output-file \S+/);

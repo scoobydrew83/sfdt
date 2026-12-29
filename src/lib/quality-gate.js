@@ -5,6 +5,7 @@ import { execa } from 'execa';
 import { isSafeGitRef, resolveBaseRef } from './git-utils.js';
 import { readLatestApexRun, saveSummarySnapshot } from './pr-summary.js';
 import { normalizePackageDirs } from './source-dirs.js';
+import { refusedAnalyzerConfig } from './code-analyzer-config.js';
 
 /**
  * Delta quality gate (`sfdt quality --gate`).
@@ -164,6 +165,9 @@ export function mergeBaseline(baseline, current, scannedFiles, { full = false } 
  * results comes back as `{ status: 'skipped', reason }`.
  */
 export async function runCodeAnalyzer(projectRoot, targets) {
+  // GUARD(test: test/lib/code-analyzer-config.test.js::the quality gate does not start Code Analyzer and fails): the config of the repository can run its code
+  const refused = refusedAnalyzerConfig(projectRoot);
+  if (refused) return { status: 'skipped', reason: refused };
   const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'sfdt-gate-'));
   const out = path.join(tmpDir, 'results.json');
   try {

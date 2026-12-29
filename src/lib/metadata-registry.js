@@ -670,6 +670,16 @@ export function createForceIgnore(projectRoot) {
 }
 
 /**
+ * The metadata folders, in lower case: `all`, and `strict`, whose files the library resolves by the
+ * folder name wherever it is, also inside a static resource.
+ */
+export function metadataFolders() {
+  const types = Object.values(loadSdr().registry.types).filter((type) => type.directoryName);
+  const names = (list) => new Set(list.map((type) => type.directoryName.split('/')[0].toLowerCase()));
+  return { all: names(types), strict: names(types.filter((type) => type.strictDirectoryName)) };
+}
+
+/**
  * Every metadata type the registry knows that a package.xml can name:
  * top-level types and the child types that are members in their own right
  * (CustomField, ValidationRule, CustomLabel, …).

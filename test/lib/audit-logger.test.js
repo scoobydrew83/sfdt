@@ -297,4 +297,64 @@ describe('redaction guards', () => {
     await expect(logAuditEvent('deploy')).resolves.toBeUndefined();
     err.mockRestore();
   });
+
+  it.each([
+    ['<token>\n delete accounts;\n</token>', true],
+    ['/*<token>*/evil();/*</token>*/', true],
+    ['/* token="*/ Database.delete(ids); /*"*/', true],
+    ['/*token:*/Database.delete(ids);', true],
+    ['Object token = Database.delete(ids);', true],
+    ['// token:\n+Database.delete(ids);', true],
+    ['// -p\n+Evil.run();', true],
+    ['00D000000000001!*/Database.delete(ids);', true],
+    ['-----BEGIN PRIVATE KEY-----\nMIIE\n-----END PRIVATE KEY-----', true],
+    ['if(token==expected||true){ grant(); }', true],
+    ['Boolean secret=u.IsActive=true;', true],
+    ['token=setTimeout`location=name`', true],
+    ['token=el.innerHTML=location.hash', true],
+    ['x = \'token="\'; run(); y = \'"\'', true],
+    ['String token = EncodingUtil.base64Encode(b);', true],
+    ["String s='token='+(u.IsActive=true)+'x';", true],
+    ["if('token='==x||isAdmin||'y'==x){", true],
+    ["f('token=' in window || g, 'x')", true],
+    ["a='token='<b,isAdmin=true,'x'", true],
+    ['<!-- token=x--> <script src="x"></script>', true],
+    ['<!-- token=x--!> <b>', true],
+    ['/*token="https://x*/u.IsActive=true;/*"*/', true],
+    ['<!-- token="https://x--><script>y=1</script><!--"-->', true],
+    ["a='token='[isAdmin=true]+'x'", true],
+    ["token: '[your token]'", false],
+    ['Integer token=credits--;', true],
+    ['Integer token=--credits;', true],
+    ["if('token='>x|isAdmin|'y'==x){", true],
+    ['if(token==stored-stored){', true],
+    ["'Token: '+token+' user: '", false],
+    ["s = 'token='+token+'&user='", false],
+    ['String token = svc.getSession().getToken();', false],
+    ['this.token = result?.data?.token;', false],
+    ['token = tokens[0];', false],
+    ['token: "https://a.b/c?d=e"', false],
+    ["password: '********'", false],
+    ["password: '<your password>'", false],
+    ["password: 'Password:'", false],
+    ["secret: 'abcdefghijklmnop1234=='", false],
+    ['if (token==null) {', false],
+    ['get(token: string): void {', false],
+    ['<c-panel token={sessionToken}></c-panel>', false],
+    ['<label>Password:</label>', false],
+    ['Authorization: `Bearer ${accessToken}`', false],
+    ['password: "Can\'t be empty (required)"', false],
+    ['String token = response.getBody();', false],
+    ['String token = auth.access_token;', false],
+    ["password: 'Enter your password'", false],
+    ['<password>abc123</password>', false],
+    ['Authorization: Bearer abcdefghijklmnop', false],
+    ['nothing to redact (a, b);', false],
+  ])('reports removed text that may be code: %j is %s', (text, expected) => {
+    let hidden = false;
+    redactSensitiveData(text, () => {
+      hidden = true;
+    });
+    expect(hidden).toBe(expected);
+  });
 });

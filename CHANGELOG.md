@@ -21,7 +21,25 @@ its first menu (#169).
   changed. Set `deployment.smart.overwriteGuard` to `"off"` to skip those calls.
 - `sfdt review` exits 1 where it used to exit 0 without an answer, for example on an unknown `--base` or
   when the AI provider fails, and sends only files in your package directories to the AI provider.
+- Code Analyzer no longer runs when the project's `code-analyzer.yml` has a setting not known to be safe,
+  such as `eslint_config_file` or `custom_rulesets`; `sfdt quality --gate` then fails. If you trust the
+  repository, set `SFDT_ALLOW_UNSAFE_CONFIG=1`.
 - `sfdt explain` with no file reads the latest deploy log only, no longer the newest log of any kind.
+
+### Security
+
+- **Code Analyzer does not run code from the repository it scans.** Code Analyzer loads
+  `code-analyzer.yml` from the project folder, and settings such as `eslint_config_file` and
+  `python_command` start code from it. So `sfdt quality --gate` in 0.30.1 and earlier could run code
+  from a branch you only wanted to check, and a PMD ruleset (`custom_rulesets`) could send environment
+  variables to a server. `sfdt quality`, its gate, the dashboard and `sfdt review` now
+  read that file first and do not start Code Analyzer when it has a setting not known to be safe; they
+  name the setting. Rule overrides, ignores, suppressions and custom regex rules work as before.
+- **The API key and header values of the `http` AI provider are removed from its error text**, for every
+  command and the dashboard, when the endpoint repeats them in an error.
+- **`sfdt pull`, the dashboard and the overwrite guard refuse a linked `.sfdt/cache` folder or database**,
+  and a `.sfdt` link that leads outside the project, so
+  a link committed in a repository cannot make sfdt write into another database.
 
 ### Added
 
@@ -99,7 +117,9 @@ its first menu (#169).
   did not see it. Binary assets are the exception: a changed image, font, archive, media, PDF or
   Office file, `contentassets/*.asset` or `siteDotComSites/*.site` file that git calls binary is
   named as not reviewed (`binaryAssets` and `gate.notReviewed` in the JSON) and does not fail the
-  gate. A passed gate says how many files were not reviewed in full.
+  gate. The gate fails when any other part of the change was not seen: a file the size cap cut or left out, a symbolic
+  link or submodule (`links` in the JSON), or text that was redacted as a secret and may be code
+  (`redacted`). A file moved into the package directories is sent in full.
 - **`sfdt review` no longer exits 0 when it does not know the answer** (U061). It exits 1 when `git
   diff` fails (an unknown `--base`), when `--base` or `--fail-on` is empty, when git lists changed
   files but gives no diff for them (binary assets aside), when the AI provider fails, and when it reports that its answer
@@ -118,8 +138,8 @@ its first menu (#169).
   matched" instead of "no violations"; failed engines and a non-zero exit code are reported too.
 - **`sfdt review` sends only the package-directory diff, capped in size** (U062). Files outside the
   `packageDirectories` of `sfdx-project.json` (lockfiles, CI files, scripts) and static resources no
-  longer go to the AI provider (Apex in a folder that is only named `staticresources`, inside
-  `classes`, still does), and the diff is capped at 96 KB by default (`--max-diff-kb <n>`, a
+  longer go to the AI provider (code in a folder that is only named `staticresources`, inside
+  `classes` or a bundle, still does), and the diff is capped at 96 KB by default (`--max-diff-kb <n>`, a
   whole number above 0; other values are refused before any work): whole files that do not fit are
   left out, a single larger file is cut, and the prompt names both. Providers that get the prompt as
   one command-line argument (`claude`, `gemini`, `openai`; at most 128 KB on Linux) get a lower cap
