@@ -136,7 +136,7 @@ runs:
           echo "auth-method sfdx-url requires the sfdx-auth-url input (pass a secret)" >&2
           exit 1
         fi
-        echo "$SFDX_AUTH_URL" | sf org login sfdx-url --sfdx-url-stdin --alias "$ORG_ALIAS" --set-default
+        echo "$SFDX_AUTH_URL" | SF_SKIP_NEW_VERSION_CHECK=true sf org login sfdx-url --sfdx-url-stdin --alias "$ORG_ALIAS" --set-default
 
     - name: Authenticate (JWT)
       if: inputs.auth-method == 'jwt'
@@ -156,7 +156,7 @@ runs:
         KEY_FILE="$(mktemp "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/server.key.XXXXXX")"
         trap 'rm -f "$KEY_FILE"' EXIT
         printf '%s\n' "$SFDX_JWT_SECRET_KEY" > "$KEY_FILE"
-        sf org login jwt --client-id "$SFDX_CONSUMER_KEY" --jwt-key-file "$KEY_FILE" --username "$SFDX_USERNAME" --instance-url "${SFDX_INSTANCE_URL:-https://login.salesforce.com}" --alias "$ORG_ALIAS" --set-default
+        SF_SKIP_NEW_VERSION_CHECK=true sf org login jwt --client-id "$SFDX_CONSUMER_KEY" --jwt-key-file "$KEY_FILE" --username "$SFDX_USERNAME" --instance-url "${SFDX_INSTANCE_URL:-https://login.salesforce.com}" --alias "$ORG_ALIAS" --set-default
 
     - name: Run sfdt
       shell: bash

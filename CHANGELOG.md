@@ -57,10 +57,12 @@ its first menu (#169).
 - **A repository can no longer read environment variables through `sf`.** `sf` looks for a newer version of
   itself, at the registry an `.npmrc` in the project names, and that file can put environment variables such as
   a CI token into the address. So `sfdt quality --gate` on a branch with such a file could send them to a
-  server. sfdt now turns that check off (`SF_SKIP_NEW_VERSION_CHECK`) for every program it starts. `sf` commands
-  you run yourself still do it.
+  server. sfdt now turns that check off (`SF_SKIP_NEW_VERSION_CHECK`) for every program it starts, and so do the
+  GitHub Action and the templates of `sfdt ci init`; run it again to update a pipeline you already have. `sf`
+  commands you run yourself still do it. The templates start sfdt with `npx`, which also reads a project's
+  `.npmrc`: do not give secrets to pipelines that run code you do not trust.
 - **`sfdt skills export` does not write through links that lead out of the project.** With `--target pack` it
-  could also empty a folder outside it.
+  could also empty a folder outside it. A folder you name with `--out` can be a link.
 - **git does not take a folder with the files of a bare repository for a repository.** When the sfdt project
   is a subfolder of the clone, such files in it could name a command that `sfdt preflight` and other
   commands then ran. sfdt sets git's `safe.bareRepository=explicit` for every program it starts (git 2.38

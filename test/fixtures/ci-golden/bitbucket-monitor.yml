@@ -6,7 +6,7 @@ pipelines:
           image: node:22
           script:
             - npm install --global @salesforce/cli
-            - echo "$SFDX_AUTH_URL" | sf org login sfdx-url --sfdx-url-stdin --alias golden-org --set-default
+            - echo "$SFDX_AUTH_URL" | SF_SKIP_NEW_VERSION_CHECK=true sf org login sfdx-url --sfdx-url-stdin --alias golden-org --set-default
             - npx --yes @sfdt/cli@latest monitor all --org golden-org --backup --notify --json
             - npx --yes @sfdt/cli@latest audit all --org golden-org --notify --json
           artifacts:

@@ -52,7 +52,7 @@ jobs:
         run: npm install --global @salesforce/cli
       {{authSteps}}
       - name: Activate the agent version under test
-        run: sf agent activate --api-name {{agent}} --version {{agentVersion}} --target-org {{org}} --json
+        run: SF_SKIP_NEW_VERSION_CHECK=true sf agent activate --api-name {{agent}} --version {{agentVersion}} --target-org {{org}} --json
       - name: Agent test gate
         env:
           GH_TOKEN: ${{ github.token }}

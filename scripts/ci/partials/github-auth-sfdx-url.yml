@@ -1,4 +1,4 @@
 - name: Authenticate to {{org}}
-  run: echo "$SFDX_AUTH_URL" | sf org login sfdx-url --sfdx-url-stdin --alias {{org}} {{setDefaultFlag}}
+  run: echo "$SFDX_AUTH_URL" | SF_SKIP_NEW_VERSION_CHECK=true sf org login sfdx-url --sfdx-url-stdin --alias {{org}} {{setDefaultFlag}}
   env:
     SFDX_AUTH_URL: ${{ secrets.SFDX_AUTH_URL }}
