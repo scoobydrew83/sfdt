@@ -188,6 +188,7 @@ async function runGate(options) {
       severityThreshold: options.severityThreshold !== undefined ? Number(options.severityThreshold) : undefined,
       updateBaseline: !!options.updateBaseline,
       allowReplacements: !!options.allowReplacements,
+      allowRegistryCustomizations: !!options.allowRegistryCustomizations,
     });
     if (exitCode) process.exitCode = exitCode;
     const summary = renderQualitySummary(record);
@@ -301,6 +302,7 @@ export function registerQualityCommand(program) {
     .option('--base <ref>', 'With --gate: base git ref for the changed files (default: the defaultBranch in the config on the default branch of origin)')
     .option('--baseline <file>', `With --gate: baseline file inside the project (default ${DEFAULT_BASELINE})`)
     .option('--allow-replacements', 'With --gate: pass although `replacements` in sfdx-project.json or .sf/config.json changed since the base (review them first)')
+    .option('--allow-registry-customizations', 'With --gate: pass although `registryCustomizations` in sfdx-project.json changed since the base (review them first)')
     .option('--update-baseline', 'With --gate: write the current violations to the baseline (a full scan when --base is not given)')
     .option('--severity-threshold <n>', `With --gate: fail on new violations of this severity or worse, 1 (Critical) to 5 (Info) (default ${DEFAULT_SEVERITY_THRESHOLD})`)
     .option('--pr-comment', 'With --gate: post the summary as one PR comment, updated per run (GitHub, GitLab, Azure DevOps, Bitbucket)')

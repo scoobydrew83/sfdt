@@ -146,7 +146,9 @@ it('goes through a link before it goes up from there, as reading the file does',
   await fs.symlink('../evil/deep', path.join(root, 'sub/lnk'));
   const file = `${root}/sub/lnk/../c.txt`;
   await commit({ 'sfdx-project.json': project([{ ...ENTRY, replaceWithFile: file }]) });
-  await onABranch({ 'evil/c.txt': 'evil' });
+  await onABranch({ 'sub/c.txt': 'changed' });
+  expect((await gate({ base: 'base' })).record.changedReplacements).toEqual([]);
+  await commit({ 'evil/c.txt': 'evil' });
   expect((await gate({ base: 'base' })).record.changedReplacements).toEqual([`force-app/A.cls (${file})`]);
 });
 
@@ -155,6 +157,29 @@ it('finds replacements in .sf/config.json', async () => {
   expect(await gate({ base: 'base' })).toMatchObject({ exitCode: 1, record: { changedReplacements: ['B.cls (text/code.txt)'] } });
   await git('tag', '-f', 'base');
   await commit({ 'force-app/A.cls': 'class A { }' });
+  expect((await gate({ base: 'base' })).exitCode).toBe(0);
+});
+
+const CUSTOM = { types: { apexclass: { suffix: 'dat' } }, suffixes: { dat: 'apexclass' } };
+const customized = (registryCustomizations) => ({ ...project([ENTRY, OTHER]), ...(registryCustomizations && { registryCustomizations }) });
+
+it('fails when registryCustomizations is new or changed, and passes when it stays or goes away', async () => {
+  await onABranch({ 'sfdx-project.json': customized(CUSTOM), '.sf/config.json': { registryCustomizations: {} } });
+  const { record, exitCode } = await gate({ base: 'base' });
+  expect(record).toMatchObject({ changedRegistryCustomizations: true, changedReplacements: [] });
+  expect(exitCode).toBe(1);
+  expect(renderQualitySummary(record)).toContain('The gate fails; review it, then run it with --allow-registry-customizations');
+  const allowed = await gate({ base: 'base', allowRegistryCustomizations: true });
+  expect(allowed).toMatchObject({ exitCode: 0, record: { changedRegistryCustomizations: true } });
+  expect(renderQualitySummary(allowed.record)).toContain('Accepted with --allow-registry-customizations');
+  expect((await gate({ base: 'base', allowReplacements: true })).exitCode).toBe(1);
+
+  await git('tag', '-f', 'base');
+  await commit({ 'force-app/A.cls': 'class A { }' });
+  expect(await gate({ base: 'base' })).toMatchObject({ exitCode: 0, record: { changedRegistryCustomizations: false } });
+  await commit({ 'sfdx-project.json': customized({ ...CUSTOM, suffixes: { txt: 'apexclass' } }) });
+  expect((await gate({ base: 'base' })).exitCode).toBe(1);
+  await commit({ 'sfdx-project.json': customized() });
   expect((await gate({ base: 'base' })).exitCode).toBe(0);
 });
 

@@ -1131,6 +1131,13 @@
           "description": "With --gate: pass although `replacements` in sfdx-project.json or .sf/config.json changed since the base (review them first)"
         },
         {
+          "flags": "--allow-registry-customizations",
+          "name": "allowRegistryCustomizations",
+          "required": false,
+          "default": null,
+          "description": "With --gate: pass although `registryCustomizations` in sfdx-project.json changed since the base (review them first)"
+        },
+        {
           "flags": "--update-baseline",
           "name": "updateBaseline",
           "required": false,

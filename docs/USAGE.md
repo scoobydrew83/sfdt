@@ -640,6 +640,7 @@ sfdt quality --fix-plan         # run analyzer + AI fix plan
 | `--base <ref>` | With `--gate`: base git ref for the changed files. Without it sfdt takes `defaultBranch` from `.sfdt/config.json` on the default branch of `origin`, or that branch itself |
 | `--allow-replacements` | With `--gate`: pass although `replacements` in `sfdx-project.json` or `.sf/config.json` changed since the base; review them first |
 | `--baseline <file>` | With `--gate`: baseline file inside the project (default `.sfdt/quality-baseline.json`) |
+| `--allow-registry-customizations` | With `--gate`: pass although `registryCustomizations` in `sfdx-project.json` changed since the base; review them first |
 | `--update-baseline` | With `--gate`: write the current violations to the baseline; without `--base` this scans every package directory |
 | `--severity-threshold <n>` | With `--gate`: fail on new violations of this severity or worse, `1` (Critical) to `5` (Info); default `3` (Moderate) |
 | `--pr-comment` | With `--gate`: post the summary as the sticky `quality` PR comment on GitHub, GitLab, Azure DevOps or Bitbucket |
@@ -673,7 +674,10 @@ scanned under its own name, also fails the gate, because Code Analyzer does not 
 in `--json` name it. Commit the files themselves instead. A new or changed entry of `replacements` in `sfdx-project.json`
 (or in `.sf/config.json`, which `sf` prefers), or a
 change to a file it puts in place (`replaceWithFile`), fails the gate too: `sf` applies these at deploy time, so it can deploy
-other code than was scanned. `changedReplacements` in `--json` lists them; after a review, pass `--allow-replacements`. No changed source files is a pass. Create the first baseline with
+other code than was scanned. `changedReplacements` in `--json` lists them; after a review, pass `--allow-replacements`.
+A new or changed `registryCustomizations` in `sfdx-project.json` also fails the gate: with it `sf` can deploy a file with any suffix as
+Apex, which Code Analyzer does not read as Apex. After a review, pass `--allow-registry-customizations`; later changes to files with
+such a suffix are still not scanned as Apex. No changed source files is a pass. Create the first baseline with
 `sfdt quality --gate --update-baseline` and commit `.sfdt/quality-baseline.json`; refresh it the same
 way after a deliberate clean-up. A baseline can hide old debt, so review its diff like code.
 Without `--base`, the config of the checked branch does not choose the base. A checkout that does not know the default

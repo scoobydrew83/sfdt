@@ -57,7 +57,7 @@ async function repositoryAt(root, from) {
   if (!all) throw new Error('git ls-tree could not list the links of HEAD');
   const absolute = (p) => partsOf(path.join(top, p)).map(keyOf).join('/');
   const links = new Map(all.map((l) => [absolute(l.path), { ...l, key: absolute(l.path), file: path.join(top, l.path) }]));
-  const realName = (name) => fs.realpath(`${top.startsWith('/') ? '/' : ''}${name}`).then((p) => partsOf(p).map(keyOf).join('/')).catch(() => null);
+  const realName = (name) => fs.realpath.native(`${top.startsWith('/') ? '/' : ''}${name}`).then((p) => partsOf(p).map(keyOf).join('/')).catch(() => null);
   const listChanged = async () => {
     const diff = await gitOutput(['diff', '--name-only', '-z', '--no-renames', '--ignore-submodules=none', '--diff-filter=AMT', from, 'HEAD'], top);
     return diff.split('\0').filter(Boolean).map(absolute);
@@ -70,7 +70,7 @@ async function fromTop(file, top) {
   const above = [];
   for (let dir = path.dirname(file); dir !== path.dirname(dir); dir = path.dirname(dir)) above.unshift(dir);
   for (const dir of above) {
-    const real = await fs.realpath(dir).catch(() => null);
+    const real = await fs.realpath.native(dir).catch(() => null);
     if (real && (real === path.resolve(top) || isBelow(real, path.resolve(top)))) return `${real}/${file.slice(dir.length)}`;
   }
   return file;
