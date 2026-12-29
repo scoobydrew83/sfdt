@@ -40,9 +40,10 @@ its first menu (#169).
 - **`sfdt pull`, the dashboard and the overwrite guard refuse a linked `.sfdt/cache` folder or database**,
   and a `.sfdt` link that leads outside the project, so
   a link committed in a repository cannot make sfdt write into another database.
-- **Code Analyzer does not load `node_modules/react` from the project either.** Its React rules did that to
-  find the version, also without a `code-analyzer.yml`, so a `react` package committed in a branch could run
-  code during `sfdt quality --gate`. sfdt now names a version. The results stay the same.
+- **Code Analyzer does not load packages from the project's `node_modules` either.** Its React rules loaded
+  `react` to find the version and its import rules loaded `eslint-import-resolver-node`, also without a
+  `code-analyzer.yml`, so such a package committed in a branch could run code during `sfdt quality --gate`.
+  sfdt now names a React version and lets Code Analyzer use its own resolver. The results stay the same.
 - **git does not take a folder with the files of a bare repository for a repository.** When the sfdt project
   is a subfolder of the clone, such files in it could name a command that `sfdt preflight` and other
   commands then ran. sfdt sets git's `safe.bareRepository=explicit` for every program it starts (git 2.38

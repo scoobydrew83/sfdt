@@ -31,11 +31,19 @@ export function toolPath(command, { env, platform = process.platform, exists = i
   return path.win32.join(NOT_ON_PATH, command);
 }
 
-/** `execa`, with the program looked up by `toolPath`. */
-export function execa(command, ...rest) {
-  const options = Array.isArray(rest[0]) ? rest[1] : rest[0];
-  return runExeca(toolPath(command, { env: options?.env }), ...rest);
+/**
+ * The arguments for `execa` with the program looked up by `toolPath`. Windows cannot start a shell script
+ * itself: the library would look for the `bash` it names in the working directory first, so bash is named here.
+ */
+export function launchArgs([command, ...rest], { platform = process.platform, exists } = {}) {
+  const [args, options] = Array.isArray(rest[0]) ? rest : [[], rest[0]];
+  const find = (name) => toolPath(name, { env: options?.env, platform, exists });
+  if (platform === 'win32' && /\.sh$/i.test(command)) return [find('bash'), [command, ...args], options];
+  return [find(command), ...rest];
 }
+
+/** `execa`, started with `launchArgs`. */
+export const execa = (...args) => runExeca(...launchArgs(args));
 
 /**
  * Settings every program sfdt starts inherits: git does not take a folder with the files of a bare

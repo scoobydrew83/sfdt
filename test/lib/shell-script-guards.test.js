@@ -229,11 +229,18 @@ describe.skipIf(!ready)('the shell scripts keep their workarounds', { timeout: 6
       const res = spawnSync('/bin/bash', [path.join(SCRIPTS, 'quality/code-analyzer.sh')], {
         cwd: repo.root,
         encoding: 'utf8',
-        env: { ...process.env, PATH: `${tools}:${process.env.PATH}`, CALLS: path.join(tools, 'calls'), SFDT_PROJECT_ROOT: repo.root, SFDT_SOURCE_PATH: 'force-app', SFDT_ANALYZER_CONFIG: '{"log_level":4}' },
+        env: { ...process.env, PATH: `${tools}:${process.env.PATH}`, CALLS: path.join(tools, 'calls'), SFDT_PROJECT_ROOT: repo.root, SFDT_SOURCE_PATH: 'force-app', },
       });
       expect(res.stderr).not.toMatch(/unbound variable|integer expression/);
       const run = fs.readFileSync(path.join(tools, 'calls'), 'utf8').split('\n').find((l) => l.startsWith('sf code-analyzer run'));
       expect(run).toMatch(/--config-file \S+\.json --output-file \S+\.json$/);
+    });
+
+    it('does not run Code Analyzer when its config cannot be written', () => {
+      fs.writeFileSync(path.join(tools, 'node'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+      const res = script('quality/code-analyzer.sh', { SFDT_SOURCE_PATH: 'force-app' });
+      expect(res.stdout).toContain('"status":"skipped"');
+      expect(calls('sf code-analyzer run')).toHaveLength(0);
     });
 
     it('scans a project that has no Apex classes', () => {

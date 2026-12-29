@@ -22,7 +22,7 @@
  * single SfdtRequest/SfdtResponse contract regardless of transport.
  */
 
-import { execa } from '../../src/lib/exec.js';
+import { execa, hardenChildEnvironment } from '../../src/lib/exec.js';
 import { createRequire } from 'module';
 import { pathToFileURL } from 'url';
 import path from 'path';
@@ -537,6 +537,7 @@ async function main() {
 const invokedDirectly =
   process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
 if (invokedDirectly) {
+  hardenChildEnvironment();
   main().catch((err) => {
     writeFrame({
       ok: false,

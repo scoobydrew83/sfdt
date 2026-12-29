@@ -35,7 +35,6 @@
 | `SFDT_SMOKE_TESTS` | Per-invocation: comma-joined `config.smokeTests.testClasses`, set by `smoke.js` (a user-exported env value wins) |
 | `SFDT_ANALYZER_INCLUDE_FIXES` | Per-invocation: `"true"` from `quality --include-fixes`; `scripts/quality/code-analyzer.sh` adds `--include-fixes --include-suggestions` to the Code Analyzer v5 run |
 | `SFDT_ANALYZER_OUTPUT_FILE` | Per-invocation: from `quality --output-file <path>`; `scripts/quality/code-analyzer.sh` adds a second `--output-file` to the Code Analyzer v5 run (format inferred from the extension, e.g. `.sarif`) |
-| `SFDT_ANALYZER_CONFIG` | The config `scripts/quality/code-analyzer.sh` gives Code Analyzer with `--config-file`, as JSON: the project's settings plus a fixed React version, or no React rules. Empty when the config is refused or `SFDT_ALLOW_UNSAFE_CONFIG=1` |
 | `SFDT_ANALYZER_REFUSED` | Why the project's `code-analyzer.yml` is refused (a setting not known to be safe), else empty; `scripts/quality/code-analyzer.sh` then reports the scan as skipped with that reason |
 | `SFDT_TAG_RELEASE` / `SFDT_CREATE_PR` / `SFDT_NOTIFY_SLACK` | Per-invocation: `"true"` from `deploy --tag/--create-pr/--notify` (or the GUI Release Hub toggles); drive post-deploy tagging, PR creation, and notifications in `deployment-assistant.sh` |
 | `SFDT_MANIFEST_LAYOUT` | `config.manifestLayout` (`"flat"` or `"subpath"`); default `"flat"` |

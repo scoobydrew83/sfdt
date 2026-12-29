@@ -141,12 +141,15 @@ elif command -v sf &>/dev/null && sf code-analyzer --help &>/dev/null; then
     _ANALYZER_DIR=$(mktemp -d "${TMPDIR:-/tmp}/sfdt-analyzer-XXXXXX")
     _ANALYZER_TMP="$_ANALYZER_DIR/results.json"
     _CONFIG=()
-    if [[ -n "${SFDT_ANALYZER_CONFIG:-}" ]]; then
-        printf '%s' "$SFDT_ANALYZER_CONFIG" > "$_ANALYZER_DIR/code-analyzer.json"
+    _CONFIG_READY=true
+    node --input-type=module -e \
+        "import { pathToFileURL } from 'url'; const m = await import(pathToFileURL(process.argv[1]).href); process.stdout.write(m.analyzerConfigText(process.argv[2]));" \
+        "$SCRIPT_DIR/../../src/lib/code-analyzer-config.js" "${SFDT_PROJECT_ROOT:-$PWD}" > "$_ANALYZER_DIR/code-analyzer.json" || _CONFIG_READY=false
+    if [[ -s "$_ANALYZER_DIR/code-analyzer.json" ]]; then
         _CONFIG=(--config-file "$_ANALYZER_DIR/code-analyzer.json")
     fi
     # GUARD(test: test/lib/quality-analyzer-output.test.js::U087: the dashboard parser reads the script output as FAIL with the violations): the dashboard and sfdt quality read the result as one line
-    if sf code-analyzer run \
+    if [[ "$_CONFIG_READY" == "true" ]] && sf code-analyzer run \
         --workspace "$FORCE_APP_DIR" \
         ${_INCLUDE_FIXES[@]+"${_INCLUDE_FIXES[@]}"} \
         ${_EXTRA_OUT[@]+"${_EXTRA_OUT[@]}"} \

@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { execa, hardenChildEnvironment, toolPath } from '../../src/lib/exec.js';
+import { execa, hardenChildEnvironment, launchArgs, toolPath } from '../../src/lib/exec.js';
 
 describe('toolPath on Windows', () => {
   const env = { Path: '.;relative;;"C:\\Program Files\\sf";C:\\npm', PATHEXT: '.EXE;.CMD' };
@@ -18,6 +18,15 @@ describe('toolPath on Windows', () => {
 
   it('never falls back to the bare name, which Windows looks up in the working directory', () => {
     expect(find('sf', ['sf.CMD', '.\\sf.CMD'])).toMatch(/not-on-path\\sf$/);
+  });
+
+  it('starts a shell script with the bash of PATH', () => {
+    const options = { env };
+    const launch = (args, platform = 'win32') => launchArgs(args, { platform, exists: (file) => ['bash.EXE', 'C:\\npm\\bash.EXE', 'C:\\npm\\sf.CMD'].includes(file) });
+    expect(launch(['C:\\sfdt\\a.sh', ['x'], options])).toEqual(['C:\\npm\\bash.EXE', ['C:\\sfdt\\a.sh', 'x'], options]);
+    expect(launch(['C:\\sfdt\\a.sh', options])).toEqual(['C:\\npm\\bash.EXE', ['C:\\sfdt\\a.sh'], options]);
+    expect(launch(['sf', ['org'], options])).toEqual(['C:\\npm\\sf.CMD', ['org'], options]);
+    expect(launch(['/sfdt/a.sh', ['x'], options], 'linux')).toEqual(['/sfdt/a.sh', ['x'], options]);
   });
 
   it('leaves a path alone, and every command on other systems', () => {
@@ -60,6 +69,11 @@ describe('hardenChildEnvironment', () => {
     hardenChildEnvironment(clean);
     expect((await status(clean)).exitCode).not.toBe(0);
     expect(fs.existsSync(marker)).toBe(false);
+  });
+
+  it('the native messaging host sets it before it reads a message', () => {
+    const host = fs.readFileSync(new URL('../../host/src/index.js', import.meta.url), 'utf8');
+    expect(host).toMatch(/if \(invokedDirectly\) \{\n {2}hardenChildEnvironment\(\);\n {2}main\(\)/);
   });
 
   it('the CLI sets it before it starts anything', () => {

@@ -1348,7 +1348,7 @@ With `--json`, `--fail-on` or `--comment` the AI provider runs without blocking 
 
 Code Analyzer loads `code-analyzer.yml` (or `.yaml`) from the project folder. Some of its settings run code: `eslint_config_file` and `auto_discover_eslint_config` load a JavaScript file, `python_command` and `java_command` start a program, and `java_classpath_entries` loads Java classes. A PMD ruleset (`custom_rulesets`) can read environment variables and local files and send them to a server. A branch you review can set them, so `sfdt review`, `sfdt quality`, `sfdt quality --gate` and the dashboard do not start Code Analyzer when the file has any setting that is not known to be safe. They name the setting; `sfdt quality --gate` then fails, because the scan did not run.
 
-Rule overrides, `ignores`, `suppressions`, custom regex rules and the file `sf code-analyzer config` generates work as before. sfdt gives Code Analyzer these settings with `--config-file` and adds one: a fixed React version, because its React rules would otherwise load `node_modules/react` from the project to ask for it. If you trust the repository, set `SFDT_ALLOW_UNSAFE_CONFIG=1` to run Code Analyzer with every setting.
+Rule overrides, `ignores`, `suppressions`, custom regex rules and the file `sf code-analyzer config` generates work as before. sfdt gives Code Analyzer these settings with `--config-file` and adds an ESLint config of its own, because the React and import rules would otherwise load `react` and `eslint-import-resolver-node` from the project's `node_modules`. If you trust the repository, set `SFDT_ALLOW_UNSAFE_CONFIG=1` to run Code Analyzer with every setting.
 
 ---
 

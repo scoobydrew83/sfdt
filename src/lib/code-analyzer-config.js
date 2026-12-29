@@ -6,7 +6,7 @@ import { TRUST_ENV_VAR } from './config-trust.js';
 
 const CONFIG_FILES = ['code-analyzer.yaml', 'code-analyzer.yml'];
 
-const ESLINT_CONFIG = fileURLToPath(new URL('../templates/code-analyzer-eslint.config.mjs', import.meta.url));
+const eslintConfig = (name) => fileURLToPath(new URL(`../templates/code-analyzer/${name}`, import.meta.url));
 
 const SAFE_SETTINGS = new Set(['log_level', 'rules', 'ignores', 'suppressions']);
 
@@ -66,20 +66,16 @@ function lowerCaseKeys(value) {
 
 /**
  * The config to give Code Analyzer with `--config-file`, as JSON, or '' to let it read the project's own
- * (with the opt-in). Its React rules ask for the installed version, which loads `node_modules/react` of
- * the project; this config names a version instead, or turns these rules off. Call it only when `refusedAnalyzerConfig` is null.
+ * (with the opt-in). Its ESLint rules load `react` and `eslint-import-resolver-node` from the project; the
+ * ESLint config named here prevents both. Call it only when `refusedAnalyzerConfig` is null.
  */
 export function analyzerConfigText(projectRoot) {
   if (!projectRoot || process.env[TRUST_ENV_VAR] === '1') return '';
   const config = lowerCaseKeys(readConfigs(projectRoot)[0]?.config);
   const engines = Object.fromEntries(Object.entries(lowerCaseKeys(config.engines)).map(([name, set]) => [name, lowerCaseKeys(set)]));
-  // GUARD(test: test/lib/code-analyzer-config.test.js::turns the React rules off for a project with an ESLint ignore file): with an ESLint config file Code Analyzer does not read the ignore file
-  const noReactVersion = engines.eslint?.eslint_ignore_file || engines.eslint?.disable_react_base_config;
-  engines.eslint = {
-    ...engines.eslint,
-    auto_discover_eslint_config: false,
-    ...(noReactVersion ? { disable_react_base_config: true } : { eslint_config_file: ESLINT_CONFIG }),
-  };
+  // GUARD(test: test/lib/code-analyzer-config.test.js::uses the older ESLint config for a project with an ESLint ignore file): next to the newer kind Code Analyzer does not read the ignore file
+  const file = eslintConfig(engines.eslint?.eslint_ignore_file ? '.eslintrc.cjs' : 'eslint.config.cjs');
+  engines.eslint = { ...engines.eslint, eslint_config_file: file, auto_discover_eslint_config: false };
   return JSON.stringify({ ...config, config_root: path.resolve(projectRoot), engines });
 }
 

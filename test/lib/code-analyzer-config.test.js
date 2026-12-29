@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -87,13 +88,13 @@ engines:
   });
 
   describe('the config sfdt gives Code Analyzer', () => {
-    const pinned = expect.objectContaining({ eslint_config_file: expect.stringMatching(/code-analyzer-eslint\.config\.mjs$/), auto_discover_eslint_config: false });
+    const pinned = expect.objectContaining({ eslint_config_file: expect.stringMatching(/code-analyzer.eslint\.config\.cjs$/), auto_discover_eslint_config: false });
 
     it('names a React version, so that node_modules/react of the project is not loaded', async () => {
       const config = JSON.parse(analyzerConfigText(dir));
       expect(config).toEqual({ config_root: dir, engines: { eslint: pinned } });
-      const { default: eslint } = await import(config.engines.eslint.eslint_config_file);
-      expect(eslint).toEqual([{ settings: { react: { version: expect.stringMatching(/^\d+\.\d+\.\d+$/) } } }]);
+      const show = (file) => JSON.parse(execFileSync(process.execPath, ['-p', 'JSON.stringify(require(process.argv[1]))', file], { encoding: 'utf8' }));
+      expect(show(config.engines.eslint.eslint_config_file)).toEqual([{ settings: { react: { version: expect.stringMatching(/^\d+\.\d+\.\d+$/) } } }]);
     });
 
     it('keeps the settings of the project, from the file Code Analyzer would read', () => {
@@ -102,15 +103,32 @@ engines:
       expect(JSON.parse(analyzerConfigText(dir))).toEqual({
         config_root: dir,
         rules: { pmd: { ApexDoc: { severity: 5 } } },
-        engines: { eslint: expect.objectContaining({ disable_lwc_base_config: true, eslint_config_file: expect.stringContaining('code-analyzer-eslint') }), pmd: { disable_engine: true } },
+        engines: { eslint: expect.objectContaining({ disable_lwc_base_config: true, eslint_config_file: expect.stringMatching(/eslint\.config\.cjs$/) }), pmd: { disable_engine: true } },
       });
     });
 
-    it.each(['eslint_ignore_file: .eslintignore', 'disable_react_base_config: true'])('turns the React rules off for a project with an ESLint ignore file', (setting) => {
-      write(`engines: { eslint: { ${setting} } }`);
+    it('uses the older ESLint config for a project with an ESLint ignore file', () => {
+      write('engines: { eslint: { eslint_ignore_file: .eslintignore } }');
       const { eslint } = JSON.parse(analyzerConfigText(dir)).engines;
-      expect(eslint).toMatchObject({ disable_react_base_config: true });
-      expect(eslint).not.toHaveProperty('eslint_config_file');
+      expect(eslint).toMatchObject({ eslint_ignore_file: '.eslintignore', eslint_config_file: expect.stringMatching(/\.eslintrc\.cjs$/) });
+    });
+
+    it.each(['eslint.config.cjs', '.eslintrc.cjs'])('the import rules use the resolver of Code Analyzer, not one of the project (%s)', (name) => {
+      const plant = (folder, text) => {
+        const at = path.join(dir, folder, 'node_modules/eslint-import-resolver-node');
+        fs.mkdirSync(at, { recursive: true });
+        fs.writeFileSync(path.join(at, 'index.js'), `module.exports = '${text}';`);
+      };
+      plant('project', 'project');
+      plant('analyzer', 'analyzer');
+      fs.writeFileSync(path.join(dir, 'analyzer/resolve.js'), `
+        const load = (from) => { try { return require(require('node:module').createRequire(from).resolve('eslint-import-resolver-node')); } catch { return require('eslint-import-resolver-node'); } };
+        const before = load(process.argv[2]);
+        require(process.argv[3]);
+        console.log(before, load(process.argv[2]));`);
+      const config = path.resolve('src/templates/code-analyzer', name);
+      const out = execFileSync(process.execPath, [path.join(dir, 'analyzer/resolve.js'), path.join(dir, 'project/a.js'), config], { encoding: 'utf8' });
+      expect(out.trim()).toBe('project analyzer');
     });
 
     it('is not used with the opt-in', () => {
@@ -118,7 +136,7 @@ engines:
       expect(analyzerConfigText(dir)).toBe('');
     });
 
-    it('goes to every run: the quality gate, a review and the script', async () => {
+    it('goes to the quality gate and a review', async () => {
       const seen = [];
       const run = vi.fn(async (cmd, args) => {
         const at = args.indexOf('--config-file');
@@ -128,8 +146,7 @@ engines:
       execa.mockImplementation(run);
       await gate.runCodeAnalyzer(dir, ['a.cls']);
       await review.runCodeAnalyzer({ projectRoot: dir, packageDirs: ['force-app'], files: [{ status: 'M', path: 'a.cls' }], execaFn: run });
-      seen.push(JSON.parse(buildScriptEnv({ _projectRoot: dir }).SFDT_ANALYZER_CONFIG));
-      expect(seen).toEqual(Array(3).fill({ config_root: dir, engines: { eslint: pinned } }));
+      expect(seen).toEqual(Array(2).fill({ config_root: dir, engines: { eslint: pinned } }));
     });
   });
 
@@ -137,6 +154,5 @@ engines:
     expect(buildScriptEnv({ _projectRoot: dir }).SFDT_ANALYZER_REFUSED).toBe('');
     write(RUNS_CODE);
     expect(buildScriptEnv({ _projectRoot: dir }).SFDT_ANALYZER_REFUSED).toContain('eslint_config_file');
-    expect(buildScriptEnv({ _projectRoot: dir }).SFDT_ANALYZER_CONFIG).toBe('');
   });
 });

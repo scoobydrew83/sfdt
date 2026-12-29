@@ -4,7 +4,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { print } from './output.js';
 import { defaultApiVersion } from './api-version-default.js';
-import { analyzerConfigText, refusedAnalyzerConfig } from './code-analyzer-config.js';
+import { refusedAnalyzerConfig } from './code-analyzer-config.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -82,7 +82,6 @@ export function buildScriptEnv(config) {
   }
 
   env.SFDT_ANALYZER_REFUSED = refusedAnalyzerConfig(config._projectRoot) || '';
-  env.SFDT_ANALYZER_CONFIG = env.SFDT_ANALYZER_REFUSED ? '' : analyzerConfigText(config._projectRoot);
   env.SFDT_MANIFEST_LAYOUT = config.manifestLayout || 'flat';
   env.SFDT_CHANGELOG_DIR = config.changelogDir || 'changelogs';
 

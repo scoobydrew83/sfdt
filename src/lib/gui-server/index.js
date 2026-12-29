@@ -902,7 +902,6 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
     });
 
     try {
-      const { execa } = await import('execa');
       const { createInterface } = await import('readline');
 
       const projectRoot = config._projectRoot ?? process.cwd();
@@ -1197,7 +1196,6 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
 
   app.get('/api/orgs', apiLimiter, async (_req, res) => {
     try {
-      const { execa } = await import('execa');
       let sfOrgs = [];
       try {
         const result = await execa('sf', ['org', 'list', '--json']);
