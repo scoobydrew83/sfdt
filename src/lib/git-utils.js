@@ -21,7 +21,7 @@ export async function branchRef(base, cwd) {
   const [, name, suffix] = /^(.+?)((?:[~^]|@\{).*)?$/s.exec(base) ?? [null, base];
   if (/^([0-9a-f]{40}|[0-9a-f]{64}|@|([A-Z]+_)?HEAD)$/.test(name)) return base;
   const [remote, remoteHead, branch, tag] = [`refs/remotes/${name}`, `refs/remotes/${name}/HEAD`, `refs/heads/${name}`, `refs/tags/${name}`];
-  const places = name.startsWith('refs/') ? [name] : [remote, remoteHead, branch, tag];
+  const places = name.startsWith('refs/') ? [name] : [`refs/${name}`, remote, remoteHead, branch, tag];
   // GUARD(test: test/lib/base-ref.test.js::a tag with the name of the base branch does not replace it): git takes a tag before a branch of the same name, and also one named refs/remotes/main
   const listed = await execa('git', ['for-each-ref', '--format=%(refname)', ...places], { cwd, reject: false });
   const names = listed.exitCode === 0 ? (listed.stdout || '').split('\n') : [];

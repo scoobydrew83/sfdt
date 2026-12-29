@@ -40,6 +40,9 @@ it.each([
   ['refs/heads/main', ['main', 'refs/heads/main', 'refs/tags/refs/heads/main']],
   ['v1', ['refs/remotes/v1', 'refs/heads/v1', 'refs/tags/v1']],
   ['refs/tags/v1', ['refs/tags/v1', 'refs/heads/refs/tags/v1']],
+  ['remotes/origin/main', ['remotes/origin/main']],
+  ['heads/main', ['heads/main']],
+  ['tags/v1', ['tags/v1']],
   ['HEAD~1', ['HEAD', 'refs/remotes/HEAD', 'refs/heads/HEAD']],
 ])('a tag with the name of the base branch does not replace it: %s', async (base, tags) => {
   git('tag', 'v1', first);
