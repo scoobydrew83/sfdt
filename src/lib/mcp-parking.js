@@ -112,6 +112,7 @@ export async function getParkedResult(ref, config) {
     throw new Error(`Parked result not found or expired: ${ref}`);
   }
 
+  assertOwnFile(filePath);
   const content = await fs.readFile(filePath, 'utf8');
   try {
     return JSON.parse(content);

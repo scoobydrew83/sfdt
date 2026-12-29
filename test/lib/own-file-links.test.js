@@ -17,7 +17,7 @@ import { queryRuns, recordRun } from '../../src/lib/run-history.js';
 import { recordIntent } from '../../src/lib/ledger.js';
 import { writePool } from '../../src/lib/scratch-pool.js';
 import { setPromptOverride } from '../../src/lib/prompts.js';
-import { cleanupParkedResults, parkIfNeeded } from '../../src/lib/mcp-parking.js';
+import { cleanupParkedResults, getParkedResult, parkIfNeeded } from '../../src/lib/mcp-parking.js';
 import { assertScriptResults, runScript } from '../../src/lib/script-runner.js';
 import { exportDataSet } from '../../src/lib/data-runner.js';
 import { generateDocs } from '../../src/lib/doc-generator.js';
@@ -199,6 +199,12 @@ describe('sfdt writes none of its own files through a link in the repository', (
     fs.unlinkSync(path.join(project, at));
     fs.writeFileSync(path.join(project, at), text);
     expect(await read(config())).not.toEqual(nothing);
+  });
+
+  it('and gives a model no parked result from one', async () => {
+    const id = '0'.repeat(8) + '-0000-0000-0000-' + '0'.repeat(12);
+    link(`.sfdt/cache/parked/${id}.json`, path.join(outside, 'keep'));
+    await expect(getParkedResult(`parked://${id}`, config())).rejects.toThrow(/not allowed/);
   });
 
   it('and still writes them in an ordinary project', async () => {

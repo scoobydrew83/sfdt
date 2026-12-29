@@ -2,7 +2,8 @@ import path from 'path';
 import os from 'os';
 import fs from 'fs-extra';
 import { execa } from './exec.js';
-import { isSafeGitRef, listLinksAtRef, resolveBaseRef } from './git-utils.js';
+import { changedLinks } from './changed-links.js';
+import { isSafeGitRef, resolveBaseRef } from './git-utils.js';
 import { readLatestApexRun, saveSummarySnapshot } from './pr-summary.js';
 import { normalizePackageDirs } from './source-dirs.js';
 import { analyzerConfigText, refusedAnalyzerConfig } from './code-analyzer-config.js';
@@ -59,38 +60,6 @@ export function parseNameStatusZ(stdout) {
   return out;
 }
 
-const overlaps = (a, b) => a === b || a.startsWith(b + path.sep) || b.startsWith(a + path.sep);
-
-async function gitOutput(args, cwd) {
-  const res = await execa('git', args, { cwd, reject: false });
-  if (res.exitCode !== 0) throw new Error(`git ${args[0]} failed: ${String(res.stderr || '').trim()}`);
-  return res.stdout;
-}
-
-/**
- * The symlinks and submodules in (or above) a package directory that changed,
- * or whose target changed. Code Analyzer reports nothing for what is behind them.
- */
-async function changedLinks(root, dirs, from) {
-  const all = await listLinksAtRef('HEAD', [], root);
-  if (!all) throw new Error('git ls-tree could not list the links of HEAD');
-  const links = all.map((l) => l.path).filter((l) => dirs.some((d) => d === '.' || overlaps(path.normalize(l.toLowerCase()), path.normalize(d.toLowerCase()))));
-  if (!links.length) return [];
-  const top = (await gitOutput(['rev-parse', '--show-toplevel'], root)).trim();
-  const diff = await gitOutput(['diff', '--name-only', '-z', '--no-renames', '--no-relative', '--ignore-submodules=none', '--diff-filter=AMT', from, 'HEAD'], root);
-  const changed = diff.split('\0').filter(Boolean).map((f) => path.join(top, f));
-  const real = (f) => fs.realpath(f).catch(() => f);
-  const physicalRoot = await real(root);
-  const targets = await Promise.all(changed.map(real));
-  const found = [];
-  for (const link of links) {
-    const at = path.join(physicalRoot, link);
-    const target = await real(at);
-    if (changed.includes(at) || targets.some((t) => overlaps(t, target))) found.push(link);
-  }
-  return found;
-}
-
 /**
  * What changed between the base and HEAD inside the package directories:
  * `files` (added, copied, modified, renamed, changed in type; the new path of a
@@ -110,15 +79,15 @@ export async function changedSourceChanges(config, base) {
   if (res.exitCode !== 0) throw new Error(`git diff against ${base} failed: ${String(res.stderr || '').trim()}`);
   // GUARD(test: test/lib/quality-gate-package-dirs.test.js::a folder that differs from the package directory only in letter case is scanned): on a Mac or Windows both are one folder
   const inPackage = (f) => dirs.some((d) => d === '.' || `${f}/`.toLowerCase().startsWith(`${d}/`.toLowerCase()));
-  const links = await changedLinks(root, dirs, from);
   const files = [];
   const renames = [];
   for (const entry of parseNameStatusZ(res.stdout)) {
-    if (links.includes(entry.path) || !inPackage(entry.path) || !(await fs.pathExists(path.join(root, entry.path)))) continue;
+    if (!inPackage(entry.path) || !(await fs.pathExists(path.join(root, entry.path)))) continue;
     if (!files.includes(entry.path)) files.push(entry.path);
     if (entry.status === 'R') renames.push({ from: entry.from, to: entry.path });
   }
-  return { files, renames, links };
+  const links = await changedLinks(root, dirs, from, files);
+  return { files: files.filter((f) => !links.includes(f)), renames, links };
 }
 
 /** Files changed between the base and HEAD (added, copied, modified, renamed) inside the package directories. */

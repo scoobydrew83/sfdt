@@ -26,8 +26,8 @@ its first menu (#169).
   repository, set `SFDT_ALLOW_UNSAFE_CONFIG=1`.
 - When your `logs` folder is a link that leads out of the project, sfdt no longer writes logs there,
   and `sfdt test`, `sfdt drift` and `sfdt rollback` stop with an error before they start.
-- `sfdt quality --gate` fails when a link or a submodule in a package directory changed, or the target of
-  such a link, because Code Analyzer does not scan what is behind it. Commit the files themselves instead.
+- `sfdt quality --gate` fails when a link or a submodule in a package directory changed, or a change is
+  behind such a link and not scanned under its own name, because Code Analyzer does not scan what is behind it. Commit the files themselves instead.
 - `sfdt skills export` stops with an error when `AGENTS.md` or another file it writes is a link that leads out
   of the project. Links inside the project work as before.
 - `sfdt explain` with no file reads the latest deploy log only, no longer the newest log of any kind.
@@ -56,7 +56,8 @@ its first menu (#169).
   `logs/quality-gate-latest.json` made `sfdt quality --gate` overwrite the file it leads to. The logs,
   results, run history and ledger in the log folder, the files in `.sfdt` and the pages of `sfdt docs generate`
   are now refused when they are a link or when a linked folder leads out of the project. The dashboard's
-  Compare and its delete button for test runs do the same, and AI prompts leave out logs behind such links.
+  Compare and its delete button for test runs do the same, and AI prompts and the MCP tools do not
+  read logs behind such links.
 - **A link or a submodule can no longer hide Apex from `sfdt quality --gate`.** A branch could put a class in
   a text file outside the package directories and replace the class with a link to it. Code Analyzer reports
   nothing for a link, so the gate passed, in 0.30.1 and earlier too. The gate now fails and names it.

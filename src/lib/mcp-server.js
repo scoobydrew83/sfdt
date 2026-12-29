@@ -2,7 +2,7 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { loadConfig, findProjectRoot } from './config.js';
-import { realpathOrSelf } from './safe-path.js';
+import { assertOwnFile, realpathOrSelf } from './safe-path.js';
 import { parkIfNeeded, getParkedResult } from './mcp-parking.js';
 import { CHECK_IDS as AUDIT_CHECK_IDS } from './audit-runner.js';
 import { CHECK_IDS as MONITOR_CHECK_IDS } from './monitor-runner.js';
@@ -1167,6 +1167,12 @@ function smartDeployArgs(args, { validate = false } = {}) {
   return cliArgs;
 }
 
+/** Reads a result of sfdt for the model; a link could lead to a private file. */
+async function readOwnJson(file) {
+  assertOwnFile(file);
+  return fs.readJson(file);
+}
+
 export class SfdtMcpServer {
   #server;
   #config;
@@ -1814,7 +1820,7 @@ export class SfdtMcpServer {
 
         const latestPath = path.join(logDir, 'compare-latest.json');
         if (exitCode === 0 && await fs.pathExists(latestPath)) {
-          return await fs.readJson(latestPath);
+          return await readOwnJson(latestPath);
         }
         return new ToolOutcome({ exitCode, stdout, stderr }, exitCode !== 0);
       }
@@ -1834,7 +1840,7 @@ export class SfdtMcpServer {
         const { exitCode, stdout, stderr } = await this.#runCliCommand(cmdArgs);
         const latestPath = path.join(logDir, args.apexGuru ? 'apexguru-latest.json' : 'quality-latest.json');
         if (exitCode === 0 && await fs.pathExists(latestPath)) {
-          const latest = await fs.readJson(latestPath);
+          const latest = await readOwnJson(latestPath);
           // GUARD(test: test/lib/mcp-server.test.js::returns the fix plan, which is only in the output of the CLI): the fix plan is only in the output
           return args.fixPlan ? { ...latest, output: stdout } : latest;
         }
@@ -1876,7 +1882,7 @@ export class SfdtMcpServer {
           };
           const filePath = path.join(logDir, fileMap[type]);
           if (await fs.pathExists(filePath)) {
-            return await fs.readJson(filePath);
+            return await readOwnJson(filePath);
           }
           return { error: `No latest log found for type: ${type}` };
         }
@@ -1898,7 +1904,7 @@ export class SfdtMcpServer {
         }
 
         const newestFile = files[files.length - 1];
-        return await fs.readJson(path.join(archiveDir, newestFile));
+        return await readOwnJson(path.join(archiveDir, newestFile));
       }
 
       case 'sfdt_manifest_from_git': {

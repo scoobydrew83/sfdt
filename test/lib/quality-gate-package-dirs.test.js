@@ -188,6 +188,52 @@ describe('a link or a submodule cannot hide a change from the gate', () => {
     expect(await gate()).toMatchObject({ exitCode: 1, record: { unscannedLinks: ['force-app/sub'] } });
   });
 
+  it('a submodule that is not checked out fails it when a link leads into it', async () => {
+    await link('force-app/B.cls', '../sub/B.cls');
+    await gitlink('sub', '1'.repeat(40));
+    await git('add', 'force-app');
+    await git('commit', '-q', '-m', 'sub');
+    await git('tag', '-f', 'start');
+    await gitlink('sub', '2'.repeat(40));
+    await git('commit', '-q', '-m', 'bump');
+    expect(await gate()).toMatchObject({ exitCode: 1, record: { unscannedLinks: ['force-app/B.cls'] } });
+  });
+
+  it('a change behind a link in a linked folder fails it', async () => {
+    await link('docs/more/B.cls', '../old.txt');
+    await link('force-app/more', '../docs/more');
+    await commit('start');
+    await fs.outputFile(at('docs/old.txt'), BAD);
+    await commit();
+    expect(await gate()).toMatchObject({ exitCode: 1, record: { unscannedLinks: ['force-app/more'] } });
+  });
+
+  it('a change that is also scanned under its own name does not fail it, unless the name is of another kind', async () => {
+    await link('force-app/x/A.cls', '../main/default/classes/A.cls');
+    await link('AGENTS.md', 'CLAUDE.md');
+    await fs.outputFile(at('CLAUDE.md'), 'a');
+    await link('force-app/x/loop', '..');
+    await commit('start');
+    await writeClass(['ApexDoc 4: Missing ApexDoc comment']);
+    await fs.outputFile(at('CLAUDE.md'), 'b');
+    await commit();
+    expect(await gate('.')).toMatchObject({ exitCode: 0, record: { unscannedLinks: [], changedFiles: ['CLAUDE.md', CLS] } });
+    await link('force-app/x/B.cls', '../notes.txt');
+    await fs.outputFile(at('force-app/notes.txt'), 'x');
+    await commit('start');
+    await fs.outputFile(at('force-app/notes.txt'), BAD);
+    await commit();
+    expect((await gate()).record.unscannedLinks).toEqual(['force-app/x/B.cls', 'force-app/x/loop']);
+  });
+
+  it('a new link elsewhere that contains the packages does not flag the links in them', async () => {
+    await link(`${CLASSES}/B.cls`, '../../../../docs/old.txt');
+    await commit('start');
+    await link('tools/root', '..');
+    await commit();
+    expect(await gate()).toMatchObject({ exitCode: 0, record: { unscannedLinks: [] } });
+  });
+
   it('a link replaced by a file is scanned like any file', async () => {
     await link(`${CLASSES}/B.cls`, '../../../../docs/old.txt');
     await commit('start');

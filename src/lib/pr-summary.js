@@ -277,7 +277,7 @@ export function renderQualitySummary(g) {
   }
   if (g.unscannedLinks?.length) {
     const more = g.unscannedLinks.length > 10 ? ` and ${g.unscannedLinks.length - 10} more` : '';
-    lines.push(`- **Links and submodules:** ${g.unscannedLinks.length} changed, or their target did, and Code Analyzer does not scan them: ${g.unscannedLinks.slice(0, 10).map(cell).join(', ')}${more}. ${updated ? 'The baseline does not cover them' : 'The gate fails; commit the files themselves instead'}`);
+    lines.push(`- **Links and submodules:** ${g.unscannedLinks.length} changed or lead to a change that is not scanned: ${g.unscannedLinks.slice(0, 10).map(cell).join(', ')}${more}. ${updated ? 'The baseline does not cover them' : 'The gate fails; commit the files themselves instead'}`);
   }
   if (g.baseline && !g.baseline.present && !updated) lines.push(`- **Baseline:** none at \`${g.baseline.file}\`; every violation counts as new`);
   if (g.flow) {
