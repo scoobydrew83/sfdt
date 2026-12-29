@@ -20,6 +20,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `sf-apex-review` in `.agents/skills/` and `.claude/skills/`. `--target pack` writes its `skills/`
   folder anew, so nothing stays there.
 
+### Security
+
+- **A comma in a path no longer hides a file from Code Analyzer.** `sf` splits its list of files at commas, so
+  `sfdt quality --gate` and `sfdt review` could scan other files instead and report nothing. So
+  could a path with `*`, `?` or a backslash: the gate now fails and names it, and the review names it and
+  scans the rest.
+- **A tag can no longer take the place of the base branch.** Git prefers a tag to a branch of the same name, so
+  a tag named `origin/main` made `sfdt quality --gate --base origin/main` compare a branch with itself.
+  `--base` now means a remote branch first. When a local branch and a tag have the same name and differ, or a
+  short commit id is also the name of a branch or tag, the command stops and asks for the full name, such as
+  `refs/tags/<name>`. This applies to the gate, `sfdt review`, `sfdt manifest`, `sfdt pr-description`,
+  `sfdt deploy --smart` and the dashboard.
+
 ## [0.31.0] - 2026-12-29
 
 Ships with `@sfdt/plugin` 0.31.0 and the VS Code extension 0.9.0. `@sfdt/flow-core` (0.17.1), the Chrome

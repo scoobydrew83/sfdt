@@ -23,7 +23,7 @@ import { getPrompt, getAllPrompts, setPromptOverride, resetPromptOverride, inter
 import { assertScriptResults, buildScriptEnv } from '../script-runner.js';
 import { defaultApiVersion } from '../api-version-default.js';
 import { fetchOrgInventory, fetchInventory, listMetadataTypes, listMetadataMembers } from '../org-inventory.js';
-import { isSafeGitRef, resolveBaseRef } from '../git-utils.js';
+import { branchRef, isSafeGitRef, resolveBaseRef } from '../git-utils.js';
 import { buildSourceDirArgs, packageDiffScope } from '../source-dirs.js';
 import { initCache, getDelta, updateCache } from '../pull-cache.js';
 import { DEFAULT_UI_PORT } from '../ui-port.js';
@@ -2903,10 +2903,11 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
       } = await import('../ai-context.js');
       const { parseDiffToMetadata } = await import('../metadata-mapper.js');
 
+      const ref = await branchRef(base, projectRoot);
       const [diffResult, nameStatusResult] = await Promise.all([
-        execa('git', ['diff', `${base}...HEAD`], { cwd: projectRoot, reject: false }),
+        execa('git', ['diff', `${ref}...HEAD`], { cwd: projectRoot, reject: false }),
         // GUARD(test: test/lib/gui-server-routes9.test.js::asks git for exact paths, which it quotes without -z): without -z git quotes and escapes non-ASCII paths
-        execa('git', ['diff', '--name-status', '-z', `${base}...HEAD`], { cwd: projectRoot, reject: false }),
+        execa('git', ['diff', '--name-status', '-z', `${ref}...HEAD`], { cwd: projectRoot, reject: false }),
       ]);
       const diff = diffResult.stdout || '';
 

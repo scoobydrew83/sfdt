@@ -270,7 +270,7 @@ describe('review command', () => {
 
       expect(execa).toHaveBeenCalledWith(
         'sf',
-        expect.arrayContaining(['code-analyzer', 'run', '--target', 'force-app/main/default/classes/AccountService.cls']),
+        expect.arrayContaining(['code-analyzer', 'run', '--target', './force-app/main/default/classes/AccountService.cls']),
         expect.objectContaining({ cwd: '/project' }),
       );
       const prompt = runAiPrompt.mock.calls[0][0];
