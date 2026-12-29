@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -28,11 +28,11 @@ if [ ! -d "$FORCE_APP_DIR" ]; then
     exit 1
 fi
 
-APEX_CLASSES=$(find "$FORCE_APP_DIR/classes" -name "*.cls" 2>/dev/null | wc -l || echo 0)
-APEX_TESTS=$(find "$FORCE_APP_DIR/classes" -name "*Test.cls" 2>/dev/null | wc -l || echo 0)
-LWC_COMPONENTS=$(find "$FORCE_APP_DIR/lwc" -maxdepth 1 -type d 2>/dev/null | tail -n +2 | wc -l || echo 0)
-FLOWS=$(find "$FORCE_APP_DIR/flows" -name "*.flow-meta.xml" 2>/dev/null | wc -l || echo 0)
-OBJECTS=$(find "$FORCE_APP_DIR/objects" -name "*.object-meta.xml" 2>/dev/null | wc -l || echo 0)
+APEX_CLASSES=$(find "$FORCE_APP_DIR/classes" -name "*.cls" 2>/dev/null | wc -l || true)
+APEX_TESTS=$(find "$FORCE_APP_DIR/classes" -name "*Test.cls" 2>/dev/null | wc -l || true)
+LWC_COMPONENTS=$(find "$FORCE_APP_DIR/lwc" -maxdepth 1 -type d 2>/dev/null | tail -n +2 | wc -l || true)
+FLOWS=$(find "$FORCE_APP_DIR/flows" -name "*.flow-meta.xml" 2>/dev/null | wc -l || true)
+OBJECTS=$(find "$FORCE_APP_DIR/objects" -name "*.object-meta.xml" 2>/dev/null | wc -l || true)
 
 log_info "Project Statistics:"
 echo "  Apex Classes: $APEX_CLASSES"
@@ -50,8 +50,8 @@ fi
 
 log_info "Checking for quality issues..."
 
+CLASSES_WITHOUT_TESTS=0
 if [ -d "$FORCE_APP_DIR/classes" ]; then
-    CLASSES_WITHOUT_TESTS=0
     while IFS= read -r -d '' class_file; do
         class_name=$(basename "$class_file" .cls)
         if [[ ! "$class_name" =~ Test$ ]]; then
@@ -137,12 +137,23 @@ if [[ -n "${SFDT_ANALYZER_REFUSED:-}" ]]; then
     jq -nc --arg reason "$SFDT_ANALYZER_REFUSED" '{status: "skipped", reason: $reason, result: [], _sfdt_unavailable: $reason}'
 elif command -v sf &>/dev/null && sf code-analyzer --help &>/dev/null; then
     log_info "Running Salesforce Code Analyzer v5 (sf code-analyzer run)..."
-    _ANALYZER_TMP=$(mktemp -t sfdt-analyzer-XXXXXX.json)
+    # GUARD(test: test/lib/shell-script-guards.test.js::runs Code Analyzer with the bash of macOS and names the files as it needs): the mktemp of macOS adds letters after the extension, and Code Analyzer reads the format from it
+    _ANALYZER_DIR=$(mktemp -d "${TMPDIR:-/tmp}/sfdt-analyzer-XXXXXX")
+    _ANALYZER_TMP="$_ANALYZER_DIR/results.json"
+    _CONFIG=()
+    _CONFIG_READY=true
+    node --input-type=module -e \
+        "import { pathToFileURL } from 'url'; const m = await import(pathToFileURL(process.argv[1]).href); process.stdout.write(m.analyzerConfigText(process.argv[2]));" \
+        "$SCRIPT_DIR/../../src/lib/code-analyzer-config.js" "${SFDT_PROJECT_ROOT:-$PWD}" > "$_ANALYZER_DIR/code-analyzer.json" || _CONFIG_READY=false
+    if [[ -s "$_ANALYZER_DIR/code-analyzer.json" ]]; then
+        _CONFIG=(--config-file "$_ANALYZER_DIR/code-analyzer.json")
+    fi
     # GUARD(test: test/lib/quality-analyzer-output.test.js::U087: the dashboard parser reads the script output as FAIL with the violations): the dashboard and sfdt quality read the result as one line
-    if sf code-analyzer run \
+    if [[ "$_CONFIG_READY" == "true" ]] && sf code-analyzer run \
         --workspace "$FORCE_APP_DIR" \
-        "${_INCLUDE_FIXES[@]}" \
-        "${_EXTRA_OUT[@]}" \
+        ${_INCLUDE_FIXES[@]+"${_INCLUDE_FIXES[@]}"} \
+        ${_EXTRA_OUT[@]+"${_EXTRA_OUT[@]}"} \
+        ${_CONFIG[@]+"${_CONFIG[@]}"} \
         --output-file "$_ANALYZER_TMP" &>/dev/null && [[ -s "$_ANALYZER_TMP" ]]; then
         if ! jq -c . "$_ANALYZER_TMP" 2>/dev/null; then
             printf '{"status":"skipped","reason":"sf code-analyzer run wrote no readable JSON","result":[],"_sfdt_unavailable":"sf code-analyzer run wrote no readable JSON — no violation data available for this run"}\n'
@@ -150,7 +161,7 @@ elif command -v sf &>/dev/null && sf code-analyzer --help &>/dev/null; then
     else
         printf '{"status":"skipped","reason":"sf code-analyzer run failed","result":[],"_sfdt_unavailable":"sf code-analyzer run failed — no violation data available for this run"}\n'
     fi
-    rm -f "$_ANALYZER_TMP"
+    rm -rf "$_ANALYZER_DIR"
 else
     log_warning "Salesforce Code Analyzer not available — static violation analysis SKIPPED (not run)."
     log_warning "It auto-installs with a modern sf CLI, or run:  sf plugins install code-analyzer"

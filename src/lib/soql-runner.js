@@ -1,6 +1,6 @@
 import path from 'path';
 import fs from 'fs-extra';
-import { execa } from 'execa';
+import { execa } from './exec.js';
 import { rawQuery, safeParse } from './org-query.js';
 import { defaultApiVersion } from './api-version-default.js';
 import { tryFetchRecordCounts, sizeHint, LARGE_OBJECT_ROWS } from './record-counts.js';

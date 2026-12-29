@@ -50,7 +50,7 @@ describe('sf doctor hook', () => {
     await hook.call({ log }, { doctor });
 
     const [cmd, args, opts] = execaMock.mock.calls[0] as [string, string[], Record<string, unknown>];
-    expect(cmd).toBe('node');
+    expect(cmd).toBe(process.execPath);
     expect(args).toEqual([FAKE_BIN, 'doctor', '--core', '--json']);
     expect(opts.reject).toBe(false);
     expect((opts.env as Record<string, string>).SFDT_NON_INTERACTIVE).toBe('true');

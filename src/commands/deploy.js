@@ -1,6 +1,6 @@
 import path from 'path';
 import fs from 'fs-extra';
-import { execa } from 'execa';
+import { execa } from '../lib/exec.js';
 import { loadConfig } from '../lib/config.js';
 import { runScript } from '../lib/script-runner.js';
 import { readDryRunEnv } from '../lib/dry-run-env.js';

@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { execa } from 'execa';
+import { execa } from './exec.js';
 
 // GUARD(test: test/lib/git-utils.test.js::rejects refs containing ".."): a leading dash is a git option, and .. a range
 const GIT_LIST_BUFFER = 512 * 1024 * 1024;

@@ -1,4 +1,4 @@
-import { execa } from 'execa';
+import { execa } from './exec.js';
 import semver from 'semver';
 import { redactSensitiveData } from './audit-logger.js';
 import { hideHttpSecrets } from './ai-secrets.js';

@@ -5,6 +5,7 @@ const h = vi.hoisted(() => {
     commands: new Map<string, (...args: unknown[]) => unknown>(),
     listeners: new Map<string, Array<(arg: unknown) => unknown>>(),
     watchers: [] as Array<{ pattern: string; fire: (event: string, uri?: unknown) => void }>,
+    terminals: [] as unknown[],
     sent: [] as Array<{ text: string; execute: boolean }>,
     settings: {} as Record<string, unknown>,
     workspace: '' as string,
@@ -95,7 +96,7 @@ vi.mock('vscode', () => {
       createOutputChannel: () => ({ appendLine() {}, append() {}, show() {}, clear() {}, dispose() {} }),
       createStatusBarItem: () => ({ show() {}, hide() {}, dispose() {} }),
       createTextEditorDecorationType: () => ({ dispose() {} }),
-      createTerminal: () => ({ show() {}, sendText: (text: string, execute: boolean) => state.sent.push({ text, execute }) }),
+      createTerminal: (options: unknown) => (state.terminals.push(options), { show() {}, sendText: (text: string, execute: boolean) => state.sent.push({ text, execute }) }),
       registerTreeDataProvider: () => ({ dispose() {} }),
       setStatusBarMessage() {},
       showErrorMessage: vi.fn(nothing),
@@ -155,6 +156,7 @@ describe('commands in the terminal', () => {
     await call('sfdt.runEntry', { id: 'a', label: 'a', args: ['notify', 'x'] });
     await call('sfdt.runEntry', { id: 'b', label: 'b', args: ['init'], noOrg: true });
     await call('sfdt.runEntry', { id: 'c', label: 'c', args: ['config', 'get'], argsIncomplete: true });
+    expect(state.terminals.at(-1)).toMatchObject({ env: { NoDefaultCurrentDirectoryInExePath: '1' } });
     expect(state.sent).toEqual([
       { text: 'sfdt notify x --org dev', execute: true },
       { text: 'sfdt init', execute: true },

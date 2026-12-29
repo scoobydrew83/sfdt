@@ -40,6 +40,19 @@ its first menu (#169).
 - **`sfdt pull`, the dashboard and the overwrite guard refuse a linked `.sfdt/cache` folder or database**,
   and a `.sfdt` link that leads outside the project, so
   a link committed in a repository cannot make sfdt write into another database.
+- **Code Analyzer does not load packages from the project's `node_modules` either.** Its React rules loaded
+  `react` to find the version and its import rules loaded `eslint-import-resolver-node`, also without a
+  `code-analyzer.yml`, so such a package committed in a branch could run code during `sfdt quality --gate`.
+  sfdt now names a React version and lets Code Analyzer use its own resolver. The results stay the same,
+  except in a project that sets `eslint_ignore_file`: there `eslint-disable` comments have no effect.
+- **git does not take a folder with the files of a bare repository for a repository.** When the sfdt project
+  is a subfolder of the clone, such files in it could name a command that `sfdt preflight` and other
+  commands then ran. sfdt sets git's `safe.bareRepository=explicit` for every program it starts (git 2.38
+  or later).
+- **On Windows, sfdt finds `sf`, `git` and the other tools on `PATH` only.** A `sf.cmd` or `git.exe` in the
+  project folder was started instead of the real tool.
+- **`sfdt explain` and `sfdt review` show terminal control characters** in a deploy result or a review as
+  text and do not send them to the terminal. (A review that the AI tool itself prints is not changed.)
 
 ### Added
 
@@ -168,6 +181,11 @@ its first menu (#169).
 
 ### Fixed
 
+- **`sfdt quality` runs Code Analyzer on a Mac.** With the bash and `mktemp` of macOS the script stopped
+  before the scan, or gave Code Analyzer a file name it does not accept, and the command still exited 0.
+  It also stopped, on every system, in a project without a `classes` folder.
+- **`sfdt quality --gate` scans a folder that differs from the package directory only in letter case**
+  (`Force-App`): on a Mac or Windows both are one folder.
 - **`sfdt release` works again at a terminal** (#169). Since 0.30.0 it stopped with `Prompt type "list" is
   not registered` at the first menu it showed: "Compare against" on a work branch, or the question about
   moving `[Unreleased]` on the main branch, after the manifest was written. Runs with `--yes` or `--json`,

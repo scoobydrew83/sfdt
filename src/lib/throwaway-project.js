@@ -3,7 +3,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import fsp from 'node:fs/promises';
-import { execa } from 'execa';
+import { execa } from './exec.js';
 import { findForceIgnore } from './forceignore.js';
 
 /**

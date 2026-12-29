@@ -25,7 +25,7 @@ describe('forward', () => {
     await expect(forward(['drift', '--json'])).rejects.toThrow('__exit__');
 
     const [cmd, args, opts] = execaMock.mock.calls[0] as [string, string[], Record<string, unknown>];
-    expect(cmd).toBe('node');
+    expect(cmd).toBe(process.execPath);
     expect(args[0]).toBe(FAKE_BIN);
     expect(args.slice(1)).toEqual(['drift', '--json']);
     expect(opts.stdio).toBe('inherit');

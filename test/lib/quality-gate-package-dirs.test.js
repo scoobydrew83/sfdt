@@ -111,6 +111,13 @@ describe('package directories as written in sfdx-project.json', () => {
     expect(exitCode).toBe(1);
   });
 
+  it('a folder that differs from the package directory only in letter case is scanned', async () => {
+    await setUp();
+    const { record, exitCode } = await runQualityGate(configFor('Force-App'), { base: 'base-ref' });
+    expect(record.changedFiles).toEqual([CLS]);
+    expect(exitCode).toBe(1);
+  });
+
   it('G17: a package directory outside the project root is refused, not silently skipped', async () => {
     await setUp('sfdx');
     await expect(runQualityGate(configFor('../elsewhere'), { base: 'base-ref' })).rejects.toThrow(/outside the project/);

@@ -1,4 +1,4 @@
-import { execa } from 'execa';
+import { execa } from './exec.js';
 
 /**
  * The orgs the Salesforce CLI is signed in to, without their secrets.

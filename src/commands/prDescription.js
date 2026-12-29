@@ -1,5 +1,5 @@
 import path from 'path';
-import { execa } from 'execa';
+import { execa } from '../lib/exec.js';
 import { loadConfig } from '../lib/config.js';
 import { isAiAvailable, aiUnavailableMessage, runAiPrompt } from '../lib/ai.js';
 import { getPrompt } from '../lib/prompts.js';

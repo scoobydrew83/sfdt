@@ -1,9 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import yaml from 'js-yaml';
 import { TRUST_ENV_VAR } from './config-trust.js';
 
 const CONFIG_FILES = ['code-analyzer.yaml', 'code-analyzer.yml'];
+
+const eslintConfig = (name) => fileURLToPath(new URL(`../templates/code-analyzer/${name}`, import.meta.url));
 
 const SAFE_SETTINGS = new Set(['log_level', 'rules', 'ignores', 'suppressions']);
 
@@ -49,6 +52,31 @@ function unsafeSettings(config) {
     }
   }
   return found;
+}
+
+function readConfigs(projectRoot) {
+  return CONFIG_FILES.map((name) => ({ name, file: path.join(projectRoot, name) }))
+    .filter(({ file }) => fs.existsSync(file))
+    .map(({ name, file }) => ({ name, config: yaml.load(fs.readFileSync(file, 'utf8')) }));
+}
+
+function lowerCaseKeys(value) {
+  return Object.fromEntries(entriesOf(value).map(([key, set]) => [key.toLowerCase(), set]));
+}
+
+/**
+ * The config to give Code Analyzer with `--config-file`, as JSON, or '' to let it read the project's own
+ * (with the opt-in). Its ESLint rules load `react` and `eslint-import-resolver-node` from the project; the
+ * ESLint config named here prevents both. Call it only when `refusedAnalyzerConfig` is null.
+ */
+export function analyzerConfigText(projectRoot) {
+  if (!projectRoot || process.env[TRUST_ENV_VAR] === '1') return '';
+  const config = lowerCaseKeys(readConfigs(projectRoot)[0]?.config);
+  const engines = Object.fromEntries(Object.entries(lowerCaseKeys(config.engines)).map(([name, set]) => [name, lowerCaseKeys(set)]));
+  // GUARD(test: test/lib/code-analyzer-config.test.js::uses the older ESLint config for a project with an ESLint ignore file): next to the newer kind Code Analyzer does not read the ignore file
+  const file = eslintConfig(engines.eslint?.eslint_ignore_file ? '.eslintrc.cjs' : 'eslint.config.cjs');
+  engines.eslint = { ...engines.eslint, eslint_config_file: file, auto_discover_eslint_config: false };
+  return JSON.stringify({ ...config, config_root: path.resolve(projectRoot), engines });
 }
 
 /**

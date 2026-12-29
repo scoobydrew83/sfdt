@@ -1,4 +1,4 @@
-import { execa } from 'execa';
+import { execa } from './exec.js';
 import { expectedGaApiVersion, releaseFromVersionList } from '@sfdt/flow-core';
 import { safeParse } from './org-query.js';
 

@@ -225,9 +225,36 @@ describe.skipIf(!ready)('the shell scripts keep their workarounds', { timeout: 6
       expect(calls('sf code-analyzer run')).toEqual([]);
     });
 
+    it.skipIf(!fs.existsSync('/bin/bash'))('runs Code Analyzer with the bash of macOS and names the files as it needs', () => {
+      const res = spawnSync('/bin/bash', [path.join(SCRIPTS, 'quality/code-analyzer.sh')], {
+        cwd: repo.root,
+        encoding: 'utf8',
+        env: { ...process.env, PATH: `${tools}:${process.env.PATH}`, CALLS: path.join(tools, 'calls'), SFDT_PROJECT_ROOT: repo.root, SFDT_SOURCE_PATH: 'force-app', },
+      });
+      expect(res.stderr).not.toMatch(/unbound variable|integer expression/);
+      const run = fs.readFileSync(path.join(tools, 'calls'), 'utf8').split('\n').find((l) => l.startsWith('sf code-analyzer run'));
+      expect(run).toMatch(/--config-file \S+\.json --output-file \S+\.json$/);
+    });
+
+    it('does not run Code Analyzer when its config cannot be written', () => {
+      fs.writeFileSync(path.join(tools, 'node'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+      const res = script('quality/code-analyzer.sh', { SFDT_SOURCE_PATH: 'force-app' });
+      expect(res.stdout).toContain('"status":"skipped"');
+      expect(calls('sf code-analyzer run')).toHaveLength(0);
+    });
+
+    it('scans a project that has no Apex classes', () => {
+      fs.mkdirSync(file('lwc-only'));
+      fs.mkdirSync(file('.sfdt'), { recursive: true });
+      for (const name of ['config', 'environments', 'pull-config', 'test-config']) fs.writeFileSync(file('.sfdt', `${name}.json`), '{}');
+      const res = script('quality/code-analyzer.sh', { SFDT_SOURCE_PATH: 'lwc-only', SFDT_CONFIG_DIR: file('.sfdt') });
+      expect(res.stderr).not.toMatch(/unbound variable|integer expression/);
+      expect(calls('sf code-analyzer run')).toHaveLength(1);
+    });
+
     it('also writes the file that was asked for', () => {
       script('quality/code-analyzer.sh', { SFDT_ANALYZER_OUTPUT_FILE: 'out.sarif' });
-      expect(calls('sf code-analyzer run')[0]).toMatch(/--output-file out\.sarif --output-file \S+/);
+      expect(calls('sf code-analyzer run')[0]).toMatch(/--output-file out\.sarif .*--output-file \S+\.json$/);
     });
   });
 });

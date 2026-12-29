@@ -1,7 +1,7 @@
 import os from 'os';
 import path from 'path';
 import fs from 'fs-extra';
-import { execa as defaultExeca } from 'execa';
+import { execa as defaultExeca } from './exec.js';
 import { loadConfig } from './config.js';
 import { isAiAvailable, aiUnavailableMessage, getConfiguredProvider, runAiPrompt, promptArgumentLimitBytes, providerPromptBytes } from './ai.js';
 import { redactSensitiveData } from './audit-logger.js';
@@ -12,7 +12,8 @@ import { resolveExitCode } from './exit-codes.js';
 import { parseDiffToMetadata } from './metadata-mapper.js';
 import { packageDiffScope } from './source-dirs.js';
 import { metadataFolders } from './metadata-registry.js';
-import { refusedAnalyzerConfig } from './code-analyzer-config.js';
+import { showControlCharsInAnswer } from './ai-answer.js';
+import { analyzerConfigText, refusedAnalyzerConfig } from './code-analyzer-config.js';
 import { readApexMetaVersion } from './apex-meta-version.js';
 import { FINDINGS_BLOCK_SECTION, countFindings, evaluateGate, readReview } from './review-reading.js';
 import {
@@ -129,12 +130,13 @@ function normalizeDir(dir) {
 }
 
 export function reviewScope(config) {
-  const { paths, warnings } = packageDiffScope(config);
-  return { packageDirs: paths.map(normalizeDir), scopePaths: paths, warnings };
+  const { paths, warnings, leftOut } = packageDiffScope(config);
+  return { packageDirs: paths.map(normalizeDir), scopePaths: paths, warnings, outsideDirs: leftOut.map(normalizeDir) };
 }
 
+// GUARD(test: test/lib/review-runner.test.js::a folder that differs from the package directory only in letter case is reviewed): on a Mac or Windows both are one folder
 function inDir(file, dir) {
-  return dir === '.' || file === dir || file.startsWith(`${dir}/`);
+  return dir === '.' || `${file}/`.toLowerCase().startsWith(`${dir}/`.toLowerCase());
 }
 
 function isStaticResource(file) {
@@ -147,7 +149,7 @@ function isStaticResource(file) {
 function whyLeftOut(filePath, dirs) {
   const file = filePath.replace(/\\/g, '/');
   // GUARD(test: test/lib/review-runner.test.js::a change to the folder that holds a package directory is in scope): it can only be a link or a submodule, which replaces the package directory
-  if (!dirs.some((d) => inDir(file, d) || d.startsWith(`${file}/`))) return 'outside package directories';
+  if (!dirs.some((d) => inDir(file, d) || inDir(d, file))) return 'outside package directories';
   // GUARD(test: test/lib/review-runner.test.js::code in a bundle above or below a staticresources folder is reviewed): Salesforce deploys it as code, not as a static resource
   return isStaticResource(file) ? 'static resource' : null;
 }
@@ -357,12 +359,19 @@ export async function runCodeAnalyzer({ projectRoot, packageDirs, files, execaFn
   const probe = await codeAnalyzerInstalled(execaFn);
   if (!probe.installed) return { status: 'skipped', reason: probe.reason };
 
-  const outFile = path.join(os.tmpdir(), `sfdt-review-analyzer-${process.pid}-${Date.now()}.json`);
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'sfdt-review-'));
+  const outFile = path.join(tmpDir, 'results.json');
+  const configFile = path.join(tmpDir, 'code-analyzer.json');
   const args = ['code-analyzer', 'run'];
   for (const dir of packageDirs) args.push('--workspace', dir);
   for (const t of targets) args.push('--target', t);
   args.push('--output-file', outFile);
   try {
+    const configText = analyzerConfigText(projectRoot);
+    if (configText) {
+      await fs.writeFile(configFile, configText);
+      args.push('--config-file', configFile);
+    }
     const res = await execaFn('sf', args, { cwd: projectRoot, reject: false, timeout: CODE_ANALYZER_TIMEOUT_MS, env: SF_ENV });
     let parsed;
     try {
@@ -427,7 +436,7 @@ export async function runCodeAnalyzer({ projectRoot, packageDirs, files, execaFn
       problems,
     };
   } finally {
-    await fs.remove(outFile).catch(() => {});
+    await fs.remove(tmpDir).catch(() => {});
   }
 }
 
@@ -490,13 +499,16 @@ export function buildReviewComment({ base, review, analyzer, notReviewed = [], u
   return parts.join('\n').trimEnd() + '\n';
 }
 
-function reportNothingToReview({ json, msg, warnings, base, packageDirs, excluded, binaryAssets, maxBytes, failOn }) {
+function reportNothingToReview({ json, msg, warnings, base, packageDirs, excluded, binaryAssets, maxBytes, failOn, unseenDirs }) {
+  const gate = evaluateGate({ parsed: true, findings: [] }, failOn);
+  if (gate.failOn && unseenDirs) Object.assign(gate, { failed: true, reason: unseenDirs });
+  if (gate.failed) process.exitCode = 1;
   if (!json) {
     print.warning(msg);
     if (!excluded.length && !binaryAssets.length) print.info('Make sure you have commits on your branch that differ from the base.');
+    if (gate.failed) print.error(`Review gate (--fail-on ${gate.failOn}) failed: ${gate.reason}.`);
     return;
   }
-  const gate = evaluateGate({ parsed: true, findings: [] }, failOn);
   if (gate.failOn && binaryAssets.length) gate.notReviewed = binaryAssets;
   emitJson(
     {
@@ -517,7 +529,7 @@ function reportNothingToReview({ json, msg, warnings, base, packageDirs, exclude
       gate,
       review: '',
     },
-    { warnings: [...warnings, msg] },
+    { warnings: [...warnings, msg], exitCode: gate.failed ? 1 : 0 },
   );
 }
 
@@ -541,11 +553,14 @@ export async function runReview(options) {
 
     say('header', `Code Review (vs ${base})`);
 
-    const { packageDirs, scopePaths, warnings: scopeWarnings } = reviewScope(config);
+    const { packageDirs, scopePaths, warnings: scopeWarnings, outsideDirs } = reviewScope(config);
     for (const msg of scopeWarnings) {
       warnings.push(msg);
       say('warning', msg);
     }
+    const unseenDirs = scopeWarnings.length
+      ? `changes in a package directory outside the project folder are not reviewed (${nameList(outsideDirs)})`
+      : '';
     const changed = await listChangedFiles({ projectRoot, base });
     const { reviewed, excluded } = selectReviewFiles(changed, packageDirs);
     const patches = new Map();
@@ -557,7 +572,7 @@ export async function runReview(options) {
       const msg = excluded.length
         ? `Nothing to review between ${base} and HEAD: ${plural(excluded.length, 'changed file')}, all outside the package directories (${dirs}) or static resources.`
         : `No changes found in package directories (${dirs}) between ${base} and HEAD.`;
-      reportNothingToReview({ json, msg, warnings, base, packageDirs, excluded, binaryAssets: [], maxBytes, failOn: options.failOn });
+      reportNothingToReview({ json, msg, warnings, base, packageDirs, excluded, binaryAssets: [], maxBytes, failOn: options.failOn, unseenDirs });
       return;
     }
     const firstDiff = await collect(maxBytes);
@@ -570,7 +585,7 @@ export async function runReview(options) {
       }
       const { binaryAssets } = firstDiff;
       const msg = `Nothing to review between ${base} and HEAD: the only changes in the package directories are ${plural(binaryAssets.length, 'binary asset')}, not reviewed: ${nameList(binaryAssets)}.`;
-      reportNothingToReview({ json, msg, warnings, base, packageDirs, excluded, binaryAssets, maxBytes, failOn: options.failOn });
+      reportNothingToReview({ json, msg, warnings, base, packageDirs, excluded, binaryAssets, maxBytes, failOn: options.failOn, unseenDirs });
       return;
     }
 
@@ -688,7 +703,7 @@ export async function runReview(options) {
     }
     if (streamed) return;
     if (!capture) {
-      console.log(answer);
+      console.log(showControlCharsInAnswer(answer));
       return;
     }
 
@@ -696,9 +711,10 @@ export async function runReview(options) {
     const review = reading.text;
     const gate = evaluateGate(reading, options.failOn);
     if (gate.failOn && notReviewed.length) gate.notReviewed = notReviewed;
-    if (gate.failOn && unseen.length) {
+    if (gate.failOn && (unseen.length || unseenDirs)) {
       const reasons = [
         gate.reason,
+        unseenDirs,
         empty.length && `git gave no diff text for ${nameList(empty)}, so the review did not see ${empty.length === 1 ? 'it' : 'them'}`,
         truncated.length + omitted.length &&
           `${nameList([...truncated, ...omitted])} did not fit in ${scope.maxDiffKb} KB of diff, so the review did not see all of the change (${clamped ? 'use a nearer --base or the http provider' : 'raise --max-diff-kb or use a nearer --base'})`,
@@ -738,7 +754,7 @@ export async function runReview(options) {
         { warnings, exitCode: failed ? 1 : 0 },
       );
     } else {
-      console.log(review);
+      console.log(showControlCharsInAnswer(review));
       console.log('');
       if (comment?.ok) print.success('Posted the review as a PR comment.');
       else if (comment) print.error(`Could not post the review as a PR comment: ${comment.error}`);

@@ -6,6 +6,12 @@ All notable changes to the **SFDT for Salesforce** VS Code extension (`sfdt.sfdt
 
 ## [Unreleased]
 
+### Security
+
+- **On Windows, the extension starts `sfdt`, `sf`, `git` and `node` from `PATH` only.** With npm's `sfdt.cmd` it
+  started a plain `node`, which Windows looks for in the workspace folder first, so a `node.exe` committed in a
+  project could run instead of Node.js. The SFDT terminal tells Command Prompt to do the same.
+
 ## [0.8.0] - 2026-12-26
 
 Needs VS Code 1.129 or later. Made for `@sfdt/cli` 0.30.0.

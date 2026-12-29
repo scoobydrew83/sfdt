@@ -67,6 +67,18 @@ beforeEach(() => {
 });
 
 describe('explain command — additional coverage', () => {
+  it('shows control characters of a deploy result as text', async () => {
+    fs.pathExists.mockResolvedValue(true);
+    const failure = { componentType: 'ApexClass', fullName: 'X', problem: 'bad \u001b]52;c;ZXZpbA==\u0007\u001b[2J end', problemType: 'Error' };
+    const text = JSON.stringify({ status: 1, result: { status: 'Failed', details: { componentFailures: [failure] } } });
+    fs.stat.mockResolvedValue({ size: text.length, isFile: () => true });
+    fs.readFile.mockResolvedValue(text);
+    await createProgram().parseAsync(['node', 'sfdt', 'explain', 'logs/deploy-1.json']);
+    const lines = print.step.mock.calls.flat().join('\n');
+    expect(lines).toContain('ZXZpbA');
+    expect(lines).not.toMatch(/[\u0007\u001b]/);
+  });
+
   it('prints warning when log directory does not exist (no file arg, no --from-stdin)', async () => {
     fs.pathExists.mockResolvedValue(false);
 

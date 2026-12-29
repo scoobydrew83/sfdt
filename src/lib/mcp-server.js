@@ -6,7 +6,7 @@ import { realpathOrSelf } from './safe-path.js';
 import { parkIfNeeded, getParkedResult } from './mcp-parking.js';
 import { CHECK_IDS as AUDIT_CHECK_IDS } from './audit-runner.js';
 import { CHECK_IDS as MONITOR_CHECK_IDS } from './monitor-runner.js';
-import { execa } from 'execa';
+import { execa } from './exec.js';
 import os from 'os';
 import path from 'path';
 import fs from 'fs-extra';

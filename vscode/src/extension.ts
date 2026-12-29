@@ -174,7 +174,11 @@ export function activate(context: vscode.ExtensionContext): void {
   let terminal: vscode.Terminal | undefined;
   const sfdtTerminal = (): vscode.Terminal => {
     if (!terminal || terminal.exitStatus !== undefined) {
-      terminal = vscode.window.createTerminal({ name: 'SFDT', cwd: workspaceRoot() });
+      terminal = vscode.window.createTerminal({
+        name: 'SFDT',
+        cwd: workspaceRoot(),
+        env: { NoDefaultCurrentDirectoryInExePath: '1' },
+      });
     }
     return terminal;
   };

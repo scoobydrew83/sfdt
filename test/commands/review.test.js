@@ -702,6 +702,30 @@ describe('review command', () => {
       expect(env.result).toMatchObject({ redacted: [A, B], gate: { failed: true } });
     });
 
+    it.each([['a reviewed change', `M\0${'force-app/A.cls'}\0`], ['nothing to review', 'M\0README.md\0']])('a package directory outside the project fails the gate, also with %s', async (_, names) => {
+      stub({ names });
+      loadConfig.mockResolvedValue({ _projectRoot: '/project', features: { ai: true }, packageDirectories: [{ path: 'force-app' }, { path: '../extra' }] });
+      runAiPrompt.mockResolvedValue({ stdout: clean + block(), exitCode: 0 });
+      const env = JSON.parse(await run('--json', '--fail-on', 'low'));
+      expect(env.status).toBe(1);
+      expect(env.result.gate).toMatchObject({ failed: true, reason: expect.stringContaining('../extra') });
+      expect(process.exitCode).toBe(1);
+      await run('--fail-on', 'low');
+      expect(said()).toMatch(/error: .*failed: .*\.\.\/extra/);
+      process.exitCode = undefined;
+      expect(JSON.parse(await run('--json')).status).toBe(0);
+    });
+
+    it('control characters in the review do not reach the terminal', async () => {
+      stub({ names: `M\0${A}\0` });
+      runAiPrompt.mockResolvedValue({ stdout: `\u001b]52;c;ZXZpbA==\u0007\u001b[2J${clean}${block()}`, exitCode: 0 });
+      for (const flags of [['--agent'], ['--fail-on', 'low']]) {
+        const out = await run(...flags);
+        expect(out).toContain('ZXZpbA');
+        expect(out).not.toMatch(/[\u0007\u001b]/);
+      }
+    });
+
     const LOGO = 'force-app/main/default/contentassets/logo.asset';
     const binaryPatch = (f) => `diff --git a/${f} b/${f}\nindex 1..2 100644\nBinary files a/${f} and b/${f} differ\n`;
 
