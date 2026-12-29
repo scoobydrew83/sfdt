@@ -8,7 +8,8 @@ import { planSpawn } from './lib/spawn-command.js';
 /** Shell-free command runner (no string interpolation) for the port helpers. */
 const exec: Exec = (cmd, args) =>
   new Promise((resolve, reject) => {
-    execFile(cmd, args, { timeout: 4000 }, (err, stdout) =>
+    const plan = planSpawn(cmd, args);
+    execFile(plan.command, plan.args, { timeout: 4000 }, (err, stdout) =>
       err ? reject(err) : resolve(stdout),
     );
   });

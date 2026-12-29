@@ -1,8 +1,7 @@
 /**
- * The release engine where the bash writer has no counterpart to compare with:
- * what it does when there is nobody to ask, the registry-resolved types, and
- * the changelog helpers. Real git, no mocks. Parity with the script lives in
- * release-manifest-parity.test.js.
+ * The release engine: what it does when there is nobody to ask, the
+ * registry-resolved types, and the changelog helpers. Real git, no mocks. The
+ * full text of the files it writes is in release-manifest-output.test.js.
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import path from 'path';
@@ -52,7 +51,7 @@ const read = (repo, rel) => fs.readFile(path.join(repo.root, rel), 'utf-8');
 const exists = (repo, rel) => fs.pathExists(path.join(repo.root, rel));
 
 describe('generateReleaseManifest', () => {
-  it('U051: names types the bash suffix table never knew, a rename and the individual labels that changed', async () => {
+  it('U051: names types that a suffix table would miss, a rename and the individual labels that changed', async () => {
     const repo = await project();
     await repo.write(`${SRC}/labels/CustomLabels.labels-meta.xml`, customLabelsXml({ Greeting: 'Hello' }));
     await writeApexClass(repo, SRC, 'Legacy');
@@ -553,6 +552,23 @@ describe('generateReleaseManifest', () => {
     expect(await read(repo, 'CHANGELOG.md')).toBe(
       '# Changelog\n\n## [Unreleased]\n\n## [1.1.0] - 2026-12-18\n\n- Beta service\n\n## [1.0.0] - 2026-01-05\n\n- First\n',
     );
+  });
+
+  it('says that the changelog was not changed when the AI only proposed text', async () => {
+    const repo = await project();
+    await writeApexClass(repo, SRC, 'Beta');
+    const text = '# Changelog\n\n## [Unreleased]\n\n## [1.0.0] - 2026-01-05\n\n- First\n';
+    await repo.write('CHANGELOG.md', text);
+    repo.commit('work');
+    const log = { step: vi.fn(), success: vi.fn(), warning: vi.fn(), info: vi.fn() };
+    const result = await generateReleaseManifest(config(repo), {
+      version: '1.1.0',
+      log,
+      prompts: { confirmAiChangelogUpdate: async () => true, updateChangelogWithAi: async () => {}, confirmChangelogMove: async () => true },
+    });
+    expect(log.warning).toHaveBeenCalledWith('CHANGELOG.md was not changed. To add entries, edit it yourself.');
+    expect(result.changelog).toEqual({ status: 'empty' });
+    expect(await read(repo, 'CHANGELOG.md')).toBe(text);
   });
 
   it('leaves a changelog that is a symlink out of the project as it is, with a warning', async () => {

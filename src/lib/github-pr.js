@@ -1,4 +1,4 @@
-import { execa } from 'execa';
+import { execa } from './exec.js';
 import { redactSensitiveData } from './audit-logger.js';
 
 /**

@@ -1,1 +1,1 @@
-- echo "$SFDX_AUTH_URL" | sf org login sfdx-url --sfdx-url-stdin --alias {{org}} {{setDefaultFlag}}
+- echo "$SFDX_AUTH_URL" | SF_SKIP_NEW_VERSION_CHECK=true sf org login sfdx-url --sfdx-url-stdin --alias {{org}} {{setDefaultFlag}}

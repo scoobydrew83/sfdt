@@ -5,6 +5,7 @@ const h = vi.hoisted(() => {
     commands: new Map<string, (...args: unknown[]) => unknown>(),
     listeners: new Map<string, Array<(arg: unknown) => unknown>>(),
     watchers: [] as Array<{ pattern: string; fire: (event: string, uri?: unknown) => void }>,
+    terminals: [] as unknown[],
     sent: [] as Array<{ text: string; execute: boolean }>,
     settings: {} as Record<string, unknown>,
     workspace: '' as string,
@@ -12,6 +13,7 @@ const h = vi.hoisted(() => {
     mcp: undefined as { onDidChangeMcpServerDefinitions: unknown } | undefined,
     mcpFired: 0,
     captured: [] as string[],
+    npmFolders: [] as (string | undefined)[],
     captureReply: (_cmd: string): string => '',
   };
   return { state, run: vi.fn(), captureSfdt: vi.fn(), refreshOrgTint: vi.fn(async () => {}) };
@@ -95,7 +97,7 @@ vi.mock('vscode', () => {
       createOutputChannel: () => ({ appendLine() {}, append() {}, show() {}, clear() {}, dispose() {} }),
       createStatusBarItem: () => ({ show() {}, hide() {}, dispose() {} }),
       createTextEditorDecorationType: () => ({ dispose() {} }),
-      createTerminal: () => ({ show() {}, sendText: (text: string, execute: boolean) => state.sent.push({ text, execute }) }),
+      createTerminal: (options: unknown) => (state.terminals.push(options), { show() {}, sendText: (text: string, execute: boolean) => state.sent.push({ text, execute }) }),
       registerTreeDataProvider: () => ({ dispose() {} }),
       setStatusBarMessage() {},
       showErrorMessage: vi.fn(nothing),
@@ -112,7 +114,8 @@ vi.mock('vscode', () => {
   };
 });
 vi.mock('../src/lib/capture.js', () => ({
-  captureOutput: async (cmd: string, args: string[]) => {
+  captureOutput: async (cmd: string, args: string[], options: { cwd?: string }) => {
+    if (cmd === 'npm') h.state.npmFolders.push(options.cwd);
     h.state.captured.push([cmd, ...args].join(' '));
     return h.state.captureReply(cmd);
   },
@@ -140,7 +143,7 @@ const versionProbes = () => state.captured.filter((line) => line === 'sf --versi
 beforeEach(async () => {
   vi.clearAllMocks();
   Object.assign(state, {
-    commands: new Map(), listeners: new Map(), watchers: [], sent: [], settings: {}, diagnostics: [], captured: [], mcpFired: 0,
+    commands: new Map(), listeners: new Map(), watchers: [], sent: [], settings: {}, diagnostics: [], captured: [], npmFolders: [], mcpFired: 0,
     captureReply: () => '', workspace: fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sfdt-vscode-'))),
   });
   h.run.mockResolvedValue(RUN);
@@ -155,6 +158,7 @@ describe('commands in the terminal', () => {
     await call('sfdt.runEntry', { id: 'a', label: 'a', args: ['notify', 'x'] });
     await call('sfdt.runEntry', { id: 'b', label: 'b', args: ['init'], noOrg: true });
     await call('sfdt.runEntry', { id: 'c', label: 'c', args: ['config', 'get'], argsIncomplete: true });
+    expect(state.terminals.at(-1)).toMatchObject({ env: { NoDefaultCurrentDirectoryInExePath: '1' } });
     expect(state.sent).toEqual([
       { text: 'sfdt notify x --org dev', execute: true },
       { text: 'sfdt init', execute: true },
@@ -212,6 +216,11 @@ describe('refresh', () => {
     fs.writeFileSync(path.join(state.workspace, '.sfdt', 'config.json'), '{}');
     expect(await focus()).toBe(1);
     expect(await focus()).toBe(0);
+  });
+
+  it('looks up the newest version outside the workspace, whose .npmrc could name another registry', () => {
+    expect(state.npmFolders.length).toBeGreaterThan(0);
+    expect(new Set(state.npmFolders)).toEqual(new Set([os.homedir()]));
   });
 
   it('offers the MCP server again when a project file appears or goes', () => {

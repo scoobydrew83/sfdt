@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, it, expect } from 'vitest';
 import { injectBlock, commentBlock, loadPartial, authSecretsDoc, authSecretNames } from '../../src/lib/ci-templates.js';
 
@@ -49,6 +51,16 @@ describe('partials', () => {
 
   it('throws a descriptive error for a missing partial', async () => {
     await expect(loadPartial('github-auth-oauth')).rejects.toThrow('No CI partial');
+  });
+});
+
+describe('sf in the templates and the action', () => {
+  it('does not look for a newer version, at a registry the .npmrc of the project names', () => {
+    const files = fs.readdirSync('scripts/ci', { recursive: true }).filter((file) => file.endsWith('.yml')).map((file) => path.join('scripts/ci', file));
+    const calls = ['action.yml', ...files].flatMap((file) => fs.readFileSync(file, 'utf8').split('\n'))
+      .filter((line) => !/^\s*#/.test(line) && /(?<!-v )\bsf [a-z]+ [a-z]/.test(line));
+    expect(calls.length).toBeGreaterThan(25);
+    expect(calls.filter((line) => !line.includes('SF_SKIP_NEW_VERSION_CHECK=true '))).toEqual([]);
   });
 });
 

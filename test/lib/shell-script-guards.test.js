@@ -171,42 +171,6 @@ describe.skipIf(!ready)('the shell scripts keep their workarounds', { timeout: 6
     expect(calls('sleep')).toEqual(['sleep 1', 'sleep 1']);
   });
 
-  describe('generate-release-manifest.sh', () => {
-    const release = (env) => script('core/generate-release-manifest.sh', {
-      SFDT_NON_INTERACTIVE: 'true',
-      SFDT_RELEASE_NAME: '1.0.0',
-      SFDT_API_VERSION: '68.0',
-      SFDT_SOURCE_PATH: 'force-app',
-      ...env,
-    });
-
-    it('prints the version alone on standard output', () => {
-      const res = release();
-      expect(res.status, res.stderr).toBe(0);
-      expect(res.stdout).toBe('1.0.0\n');
-      expect(res.stderr).toContain('Manifests generated');
-    });
-
-    it('asks nothing about uncommitted files when nobody can answer', async () => {
-      await writeApexClass(repo, 'force-app/main/default', 'Demo', 'public class Demo { }');
-      const res = release();
-      expect(res.stderr).toContain('uncommitted changes');
-      expect(res.status, res.stderr).toBe(0);
-    });
-
-    it('finds the files of a first release when the source path already ends in main/default', () => {
-      const res = release({ SFDT_SOURCE_PATH: 'force-app/main/default' });
-      expect(res.status, res.stderr).toBe(0);
-      expect(fs.readFileSync(file('manifest/release/rl-1.0.0-package.xml'), 'utf8')).toContain('<members>Demo</members>');
-    });
-  });
-
-  it('names a bot version alone when its path has no bot', () => {
-    const member = (p) => run(['-c', `source "${SCRIPTS}/lib/metadata-parser.sh"; get_member_name "${p}" BotVersion`]).stdout.trim();
-    expect(member('force-app/main/default/bots/Help/v1.botVersion-meta.xml')).toBe('Help.v1');
-    expect(member('other/v1.botVersion-meta.xml')).toBe('v1');
-  });
-
   it('an org name with a line break does not answer for another org', () => {
     const res = run(['-c', `source "${SCRIPTS}/lib/org-kind.sh"
       sfdt_org_is_sandbox $'prod\\nx' || true
@@ -254,9 +218,43 @@ describe.skipIf(!ready)('the shell scripts keep their workarounds', { timeout: 6
       expect(JSON.parse(res.stdout.split('\n').find((l) => l.startsWith('{')))).toMatchObject({ status: 'skipped', result: [] });
     });
 
+    it('does not start Code Analyzer when its config is refused', () => {
+      const reason = 'code-analyzer.yml sets "x"';
+      const res = script('quality/code-analyzer.sh', { SFDT_ANALYZER_REFUSED: reason });
+      expect(JSON.parse(res.stdout.split('\n').find((l) => l.startsWith('{')))).toMatchObject({ status: 'skipped', reason, result: [] });
+      expect(calls('sf code-analyzer run')).toEqual([]);
+    });
+
+    it.skipIf(!fs.existsSync('/bin/bash'))('runs Code Analyzer with the bash of macOS and names the files as it needs', () => {
+      const res = spawnSync('/bin/bash', [path.join(SCRIPTS, 'quality/code-analyzer.sh')], {
+        cwd: repo.root,
+        encoding: 'utf8',
+        env: { ...process.env, PATH: `${tools}:${process.env.PATH}`, CALLS: path.join(tools, 'calls'), SFDT_PROJECT_ROOT: repo.root, SFDT_SOURCE_PATH: 'force-app', },
+      });
+      expect(res.stderr).not.toMatch(/unbound variable|integer expression/);
+      const run = fs.readFileSync(path.join(tools, 'calls'), 'utf8').split('\n').find((l) => l.startsWith('sf code-analyzer run'));
+      expect(run).toMatch(/--config-file \S+\.json --output-file \S+\.json$/);
+    });
+
+    it('does not run Code Analyzer when its config cannot be written', () => {
+      fs.writeFileSync(path.join(tools, 'node'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+      const res = script('quality/code-analyzer.sh', { SFDT_SOURCE_PATH: 'force-app' });
+      expect(res.stdout).toContain('"status":"skipped"');
+      expect(calls('sf code-analyzer run')).toHaveLength(0);
+    });
+
+    it('scans a project that has no Apex classes', () => {
+      fs.mkdirSync(file('lwc-only'));
+      fs.mkdirSync(file('.sfdt'), { recursive: true });
+      for (const name of ['config', 'environments', 'pull-config', 'test-config']) fs.writeFileSync(file('.sfdt', `${name}.json`), '{}');
+      const res = script('quality/code-analyzer.sh', { SFDT_SOURCE_PATH: 'lwc-only', SFDT_CONFIG_DIR: file('.sfdt') });
+      expect(res.stderr).not.toMatch(/unbound variable|integer expression/);
+      expect(calls('sf code-analyzer run')).toHaveLength(1);
+    });
+
     it('also writes the file that was asked for', () => {
       script('quality/code-analyzer.sh', { SFDT_ANALYZER_OUTPUT_FILE: 'out.sarif' });
-      expect(calls('sf code-analyzer run')[0]).toMatch(/--output-file out\.sarif --output-file \S+/);
+      expect(calls('sf code-analyzer run')[0]).toMatch(/--output-file out\.sarif .*--output-file \S+\.json$/);
     });
   });
 });

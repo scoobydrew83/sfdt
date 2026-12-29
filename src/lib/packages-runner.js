@@ -8,6 +8,7 @@ import {
   parseVersion,
 } from '@sfdt/flow-core';
 import { query } from './org-query.js';
+import { assertOwnFile } from './safe-path.js';
 
 /**
  * `sfdt packages` — installed package inventory, CLI side.
@@ -171,6 +172,7 @@ export async function writePackageNote(config, key, patch, { now } = {}) {
     packages,
   };
   const file = notesPath(config);
+  assertOwnFile(file);
   await fs.ensureDir(path.dirname(file));
   await fs.writeJson(file, next, { spaces: 2 });
   return { file, key, note: existing };

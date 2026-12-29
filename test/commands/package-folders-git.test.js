@@ -7,7 +7,8 @@ vi.mock('../../src/lib/config.js', () => ({ loadConfig: vi.fn() }));
 vi.mock('../../src/lib/output.js', () => ({
   print: { info: vi.fn(), success: vi.fn(), warning: vi.fn(), error: vi.fn(), header: vi.fn(), step: vi.fn() },
 }));
-vi.mock('../../src/lib/ai.js', () => ({
+vi.mock('../../src/lib/ai.js', async (original) => ({
+  ...(await original()),
   isAiAvailable: vi.fn(),
   aiUnavailableMessage: vi.fn().mockReturnValue('AI provider not available'),
   runAiPrompt: vi.fn(),
@@ -387,7 +388,7 @@ describe('a package directory outside the project', () => {
     runAiPrompt.mockResolvedValue({ stdout: 'text', exitCode: 0 });
     await oneInsideOneOutside({ ai: true });
 
-    await run(registerReviewCommand, 'review', '--base', base);
+    await run(registerReviewCommand, 'review', '--no-code-analyzer', '--base', base);
 
     expect(process.exitCode).toBeUndefined();
     expect(print.error).not.toHaveBeenCalled();
@@ -691,7 +692,7 @@ describe('the AI commands read every package directory', () => {
     await addClass('pkg2-extra', 'Beside');
     repo.commit('a folder that is no package');
 
-    await run(registerReviewCommand, 'review', '--base', base);
+    await run(registerReviewCommand, 'review', '--no-code-analyzer', '--base', base);
 
     expect(process.exitCode).toBeUndefined();
     expect(prompt()).toContain('## AFFECTED METADATA TYPES\n- ApexClass: Invoice, Journal, Ledger, Moved\n- ApexClass (deleted): Gone');
@@ -703,7 +704,7 @@ describe('the AI commands read every package directory', () => {
     await writeApexClass(repo, 'pkg2/main/default', 'AtGitRoot');
     repo.commit('change');
 
-    await run(registerReviewCommand, 'review', '--base', base);
+    await run(registerReviewCommand, 'review', '--no-code-analyzer', '--base', base);
 
     expect(prompt()).toContain('## AFFECTED METADATA TYPES\n- ApexClass: Journal\n');
   });

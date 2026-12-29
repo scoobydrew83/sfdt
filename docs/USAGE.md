@@ -288,7 +288,91 @@ sfdt deploy --smart --ai-fix                     # analyse failures with the edi
 | `--pr-comment` | Decorate the current PR with the computed delta and the deploy outcome, on GitHub, GitLab, Azure DevOps or Bitbucket (see [`sfdt pr comment`](#sfdt-pr-comment) for the token each host needs). It is one comment, updated on every run (the sticky `deploy` comment), not a new comment per run. A failed comment never fails the deploy |
 | `--ai-fix` | On failure, analyse the deploy errors via the editable `deploy-error` prompt |
 | `--agent` | Run a non-interactive AI session for the deploy |
-| `--json` | Print the outcome as one sf-style JSON envelope on stdout (progress lines go to stderr): `validation`, `ok`, `org`, `production`, `base`, `head`, `noChanges`, `addCount`, `delCount`, `overwriteProtected`, `unmapped`, `notDeleted` (the removed components that are not deleted, each with its reason; see [sfdt manifest](#sfdt-manifest)), `testLevel`, `tests`, `testReason`, `sfCommand`, `jobId`, `sfStatus`, `failure`, for a run that reads its [deploy advisories](#deploy-advisories) also `salesforceOk`, `advisoryGate` (`null` unless the gate failed) and `advisories` (`code` and `message` of each, `null` when they could not be read), `details` (`null` when `sf` did not run or printed no JSON object on stdout; else what `sf`'s JSON reported, each text exactly as `sf` sent it but for the two derived ones named here, and `null` for a text `sf` did not send, sent empty or sent as white space only (in four places the entry is left out instead, see the third point under [control characters](#control-characters-in-what-sf-reports)): `errorMessage`, `files` (every file that did not fail, none left out: `state` (`null` when `sf` sent none), `type`, `name`, and `path`), `componentFailures` (`type`, `name`, `problem`, `problemType`, `line`, `column`; when `sf` sent no failure in `details.componentFailures` the failures are read from its failed `files`, and then `problem` is derived from `sf`'s `error` as that third point says, and `error` holds that text as sent), `testFailures` (`name` is derived, the class and the method joined by a dot, the one of the two `sf` sent when it sent only one, `null` when it sent neither; `className`, `methodName`, `message` and `stackTrace` are as sent), `coverageWarnings`, `tests`, `operations`, `notifications`, `extensions`, `warnings`, `actions`, `deployUrl`), `report` (the lines sfdt prints for them, on stderr in a `--json` run, each as its `text` with its `level`; these and `failure` are cleaned text, see [control characters](#control-characters-in-what-sf-reports)) and `quickDeploy` (`eligible`, `reason`, `args`, `command`). A run in which the `sf` call failed is an error envelope with the same object in `data`. A run that fails before `sf` runs carries less: a failed preflight script gives `data` with only `ok`, `org` and `failure`, and an error thrown on the way (no org, a failed git command) gives an error envelope without `data`. A validation exits with the same code as without `--json` (unless `--json` itself is refused, for the missing `--agent` named at the end of this entry). A real deploy can differ: unless `sf` exited with 2 or had started a deploy job (a job that Salesforce rejects is 1), sfdt exits with 3 when the error text of the failed `sf` call matches one of its connection or sign-in patterns, and that text holds `sf`'s output only where sfdt captured it (with `--json` or `--ai-fix`), so the same failure can exit with 1 without them. The envelope's own `warnings` carries the warning that `--tag` and `--create-pr` are ignored with `--smart` (when either was passed), the lines about advisories that could not be read without a gate or a job that has not finished, and the line `The AI step of --ai-fix failed (...)` when the AI step threw an error (an AI CLI that exits non-zero, is killed, cannot be started or is not installed adds nothing to `warnings`; see the last point under [control characters](#control-characters-in-what-sf-reports)). Only with `--smart`; with `--ai-fix` or `--ai-deps` it needs `--agent`, so the AI runs without a terminal and stdout keeps only the envelope |
+| `--overwrite-guard <mode>` | `off`, `warn` or `block`: what to do when the org copy of a delta member changed since the last recorded sync (overrides `deployment.smart.overwriteGuard`; default `warn`) |
+| `--json` | Print the outcome as one sf-style JSON envelope on stdout (progress lines go to stderr): `validation`, `ok`, `org`, `production`, `base`, `head`, `noChanges`, `addCount`, `delCount`, `overwriteProtected`, `unmapped`, `notDeleted` (the removed components that are not deleted, each with its reason; see [sfdt manifest](#sfdt-manifest)), `testLevel`, `tests`, `testReason`, `sfCommand`, `jobId`, `sfStatus`, `failure`, for a run that reads its [deploy advisories](#deploy-advisories) also `salesforceOk`, `advisoryGate` (`null` unless the gate failed) and `advisories` (`code` and `message` of each, `null` when they could not be read), `details` (`null` when `sf` did not run or printed no JSON object on stdout; else what `sf`'s JSON reported, each text exactly as `sf` sent it but for the two derived ones named here, and `null` for a text `sf` did not send, sent empty or sent as white space only (in four places the entry is left out instead, see the third point under [control characters](#control-characters-in-what-sf-reports)): `errorMessage`, `files` (every file that did not fail, none left out: `state` (`null` when `sf` sent none), `type`, `name`, and `path`), `componentFailures` (`type`, `name`, `problem`, `problemType`, `line`, `column`; when `sf` sent no failure in `details.componentFailures` the failures are read from its failed `files`, and then `problem` is derived from `sf`'s `error` as that third point says, and `error` holds that text as sent), `testFailures` (`name` is derived, the class and the method joined by a dot, the one of the two `sf` sent when it sent only one, `null` when it sent neither; `className`, `methodName`, `message` and `stackTrace` are as sent), `coverageWarnings`, `tests`, `operations`, `notifications`, `extensions`, `warnings`, `actions`, `deployUrl`), `report` (the lines sfdt prints for them, on stderr in a `--json` run, each as its `text` with its `level`; these and `failure` are cleaned text, see [control characters](#control-characters-in-what-sf-reports)) and `quickDeploy` (`eligible`, `reason`, `args`, `command`). A run in which the `sf` call failed is an error envelope with the same object in `data`. A run that fails before `sf` runs carries less: a failed preflight script gives `data` with only `ok`, `org` and `failure`, and an error thrown on the way (no org, a failed git command) gives an error envelope without `data`. A validation exits with the same code as without `--json` (unless `--json` itself is refused, for the missing `--agent` named at the end of this entry). A real deploy can differ: unless `sf` exited with 2 or had started a deploy job (a job that Salesforce rejects is 1), sfdt exits with 3 when the error text of the failed `sf` call matches one of its connection or sign-in patterns, and that text holds `sf`'s output only where sfdt captured it (with `--json` or `--ai-fix`), so the same failure can exit with 1 without them. The envelope's own `warnings` carries the warning that `--tag` and `--create-pr` are ignored with `--smart` (when either was passed), the lines about advisories that could not be read without a gate or a job that has not finished, and the line `The AI step of --ai-fix failed (...)` when the AI step threw an error, and the reason when the AI run of the explanation or of `--ai-deps` failed, gave no answer or was cut off (a failed AI run in the write loop, and an AI CLI that is not installed, add nothing to `warnings`; see the last point under [control characters](#control-characters-in-what-sf-reports)). Only with `--smart`; with `--ai-fix` or `--ai-deps` it needs `--agent`, so the AI runs without a terminal and stdout keeps only the envelope |
+
+**Overwrite guard.** Salesforce's own conflict detection only works on orgs that allow source
+tracking, and production orgs never do, so a delta deploy can silently replace a change an admin
+made in the org. Before deploying, the smart path lists each changed and deleted member in the
+target org (`sf org list metadata`, read-only) and compares its last-modified date and user with
+the last recorded sync for that org:
+
+- **changed**: the org copy was modified after the last recorded sync (or by a different user), or
+  the member has a recorded sync but the org no longer lists it (deleted or renamed in the org);
+- **unverified**: it cannot tell — no recorded sync, no date from the org, a type the org cannot
+  list, a folder, a listing that came back empty or did not answer in time (each
+  `sf org list metadata` call is stopped after 120 seconds, and after one call times out the
+  remaining types are not listed), a record that cannot be read, a member missing from a
+  listing that is not known to be complete, or project source that cannot be read or does not
+  hold the member (see below);
+- **not in the org**: the member is missing from a complete listing of its type and has no
+  recorded sync, so it deploys as new. When that member is a custom object, its fields, record types
+  and other children without a recorded sync are not in the org either.
+
+Only some listings count as complete. A missing member is "not in the org" only for these types:
+`ApexClass`, `ApexComponent`, `ApexPage`, `ApexTrigger`, `AuraDefinitionBundle`, `CustomMetadata`,
+`ExternalServiceRegistration`, `Flow`, `GlobalValueSet`, `LightningComponentBundle`, `PermissionSet`,
+`StaticResource`, reports, dashboards, documents and email templates within their folder, custom
+objects (`__c`, `__mdt`, `__e`, `__b`, `__x`) and custom fields (`Object.Field__c`). For every other
+type — standard fields and standard objects, child types such as `RecordType` or `ValidationRule`,
+and types with built-in members such as `Layout` or `Profile` — a member the org does not list is
+unverified. So is a member the org lists only under a namespace of its own (`ns__Util` for `Util`).
+
+The check also covers what the deploy takes along without naming it. With an object in the delta,
+`sf` deploys the fields, record types, validation rules and other children the project holds for
+that object, and with `CustomLabels` every label in the file. Which ones those are is not guessed
+from folder names: the check asks Salesforce's own library (`@salesforce/source-deploy-retrieve`,
+the one behind `sf project deploy start`) to read the package directories of the working tree for
+the members of the delta, with the project's `.forceignore`. A child in a subfolder, directly in the
+object's folder, behind a symlink or in another package directory is found the way a deploy finds
+it, and each one is compared too (a labels file is compared label by label) and recorded after the
+deploy. A file `.forceignore` leaves out of a deploy is not compared and not recorded. The library is
+the version sfdt ships with, which can differ from the one in your Salesforce CLI. A part that `sf`
+sends only inside its parent, such as the files of a permission set split up with the
+`decomposePermissionSet` source behavior option, is not a member of its own: the parent is compared.
+
+A member of the delta that the library does not find in the project (the file is not in the working
+tree, or `.forceignore` leaves it out) is unverified and is not recorded, since the deploy would not
+carry it. When the library cannot read the source at all, for example a package directory that does
+not exist or a metadata file without its source file anywhere in the project, every member of the
+delta is unverified; `sf` reads the source the same way, so expect the deploy itself to fail there.
+An object or a labels file whose children cannot be read in full is unverified too, also when
+another package directory holds a readable copy of it.
+
+In `block` mode, expect an object with standard fields or with children that have no recorded sync
+to stop. Always unverified, even when their own date matches: the deletion of an object, and types
+such as `Workflow` and `Bot`, whose members the check does not compare.
+
+`warn` (the default) prints the changed and unverified members and deploys. `block` stops before
+the deploy when any member is changed or unverified, and deploys nothing; re-run with
+`--overwrite-guard warn` once you have reviewed or retrieved the org changes. A validate-only run
+(`--dry-run`, or `SFDT_DRY_RUN=true`) reports but is never stopped, because it writes nothing, and it
+records no sync. `off` skips the check. With `--json`, a stopped deploy is an error envelope with
+exit code 1 and `data.failure`; the members are listed on stderr. `sfdt retrofit` deploys through the
+same path, so the guard runs there too (see [sfdt retrofit](#sfdt-retrofit)).
+
+The record of the last sync is the per-org cache in `.sfdt/cache/<org>.db`. Two commands write it:
+
+- A successful smart deploy that ran with the guard in `warn` or `block` records the date and user
+  the org reports for each member it deployed, children included, and forgets the members it
+  deleted. A deploy with the guard `off` reads nothing from the org and records nothing: the next
+  guarded deploy of the same members reports your own deploy as a change in the org (or, where
+  there was no record yet, as unverified).
+- `sfdt pull` records the date of each member it retrieved from the default org, for the types it
+  lists: those the org names as metadata types, or `pullConfig.metadataTypes` when that is set. An
+  object is among them; its fields, record types and other children, and single labels, are not
+  unless `pullConfig.metadataTypes` names their types. After a pull alone, a `block` deploy of an
+  existing field therefore still stops with "no recorded sync". A child that is already in the
+  org gets its record from the first guarded deploy that carries it, which has to run in `warn`.
+
+A deployed member whose date it cannot read back is kept without a date, so the next deploy reports
+it as unverified (or as changed if the org no longer lists it) until a pull or a deploy records it.
+A fresh checkout, such as a CI runner, has no record, so every member that exists in the org shows
+as unverified there. After a sandbox refresh, expect changed members until a pull (for the types it
+lists) or a guarded deploy in `warn` records them again.
+The guard never retrieves, deploys or deletes anything itself. It compares once, right before the
+deploy: a change made in the org while the deploy starts, or between the deploy and the moment its
+dates are read back, is not seen.
 
 A validation (`--dry-run`, or `SFDT_DRY_RUN=true`) runs `sf` with `--json` and reads the job id from its result (`result.id`, or else `data.deployId`, where a failed `sf project deploy validate` puts it), not from the lines `sf` prints. After a validation against production that passed with tests and returned a job id, sfdt prints the job id and the command that deploys that validated job without running its tests again:
 
@@ -341,7 +425,7 @@ What it does not show:
 - `--ai-fix` gives the AI cleaned text, never the raw one. The text is the first of these that is not empty: `sf`'s captured output (only a real smart deploy without `--json` captures it); the lines sfdt printed for the failure (`sf`'s message and the `report` lines) followed by `sf`'s stderr, or the one of the two there is; `sf`'s stdout; the error message of the failed `sf` call. `sf`'s captured output is rearranged so that a prompt that takes only its first part keeps the failures: from the first failure table on, then `sf`'s stderr, then the progress above the table; without a failure table it stays as printed, or, when it is longer than one prompt takes, `sf`'s stderr comes first. The text is then cleaned as `sf`'s own output is in the point above. In the write loop the first turn gets that text, and each later turn gets what the re-validation before it printed, in the same order (when it printed nothing, the error message of that `sf` call), cleaned the same way. A text that cleaning leaves empty (one made only of colour codes) is replaced where there is something to replace it: the explanation is given `sf`'s stdout, its stderr and the error message of the call, cleaned, and a later turn of the write loop keeps the text of the turn before; the first turn of the write loop gets the empty text. Every prompt also goes through sfdt's redaction of tokens and secrets before it is sent. (With a CLI provider the text is an argument of the AI CLI's command line, where a NUL would fail the call.)
 - The AI step of `--ai-fix` does not decide how the deploy went. In each of the three cases below the run keeps the deploy's own exit code, and a `--json` run keeps its envelope with `data`. What sfdt prints when the AI step did not work depends on how it failed:
   - **The AI step throws an error.** That is what happens when the call is refused before the AI CLI starts: a NUL in the project's own `deploy-error` prompt (used only with `SFDT_ALLOW_UNSAFE_CONFIG=1`), for example. sfdt prints one line about it, `The AI step of --ai-fix failed (<cause>); the deploy result is unchanged.`, and a `--json` run also carries that line in the envelope's `warnings`. `<cause>` is the error's name, then the first line of its message (of `originalMessage` when the error has one), that line cut after 120 characters with a `…` and the whole cleaned like a one-value field; it is `unknown error` when the error has neither. For a NUL it is `TypeError: Arguments cannot contain null bytes ("\0")`, without the argument (the prompt) that the error quotes after it.
-  - **The AI CLI exits non-zero or is killed, cannot be started, or is given a prompt too long for one argument.** sfdt does not look at how the call ended: it prints no line about it and adds nothing to `warnings`. The explanation has printed its `AI Deploy-Error Analysis` title before the call, and sfdt prints nothing about the AI step after it (what the AI CLI itself writes reaches the terminal only without `--agent`, when it runs attached to it). The write loop re-validates after the turn all the same and, while the validation still fails, ends with `AI agent could not fix the errors within N turn(s) — review the changes it made.` An `http` provider that answers with an error is treated the same: the explanation's title, and no line after it.
+  - **The AI CLI exits non-zero or is killed, cannot be started, or is given a prompt too long for one argument.** The explanation prints the reason after its `AI Deploy-Error Analysis` title, as a warning that starts `The AI provider failed: `, and a `--json` run also carries it in `warnings`. The write loop does not look at how the call ended: it prints no line about it and adds nothing to `warnings`. It re-validates after the turn all the same and, while the validation still fails, ends with `AI agent could not fix the errors within N turn(s) — review the changes it made.` An `http` provider that answers with an error is treated as in the explanation above; an answer that is empty or cut off is a warning too.
   - **The AI CLI is not installed** (its `--version` does not exit 0). The explanation is skipped with `AI features unavailable — skipping deploy-error explanation.`, the line it also prints when `features.ai` is off. The write loop prints, at each turn, the line that names the provider's CLI (`... CLI is not installed or not in PATH. ...`), re-validates and, while the validation still fails, ends with the `could not fix` line above. Nothing is added to `warnings`.
 
 Every line sfdt prints for a row of the table above, except `sf`'s message, is in the `--json` envelope as `report`; the message is in `failure`, and what the lines are built from is in `details`. The VS Code **SFDT Results** channel shows `report`. After a failed validation or `--json` run these lines, `sf`'s message first and then the failures, are also what `--ai-fix` reads. One AI prompt takes the first 12,000 characters of the text it is given, and when the text is longer the prompt ends with a line that says how many characters were left out.
@@ -566,9 +650,11 @@ on old debt. The gate:
 1. takes the files changed between `--base` (merge base with `HEAD`) and `HEAD` inside the package
    directories, as paths relative to the project root (`git diff --relative`, so a project in a
    subdirectory of its git repository works and sees only its own changes). A package directory
+   that is new in `sfdx-project.json` since the base is scanned in full. A package directory
    may be written `force-app`, `./force-app`, `force-app/` or `.` (the whole project); one outside
    the project root is an error;
-2. runs `sf code-analyzer run --workspace . --target <file>...` on them;
+2. runs `sf code-analyzer run --workspace . --target <file>...` on them, in several runs when they do
+   not fit on one command line;
 3. compares the violations with the committed baseline file and fails (exit code 1) only on
    violations that are **new** and at or above `--severity-threshold`. A violation matches on
    engine, rule, file and message, not on its line, so moving code does not make it new; the
@@ -580,7 +666,9 @@ on old debt. The gate:
    (`sfdt pr comment --type quality` posts it; `--json` prints it).
 
 A scan that cannot run (Code Analyzer missing, or no results) fails the gate rather than passing it.
-No changed source files is a pass. Create the first baseline with
+A changed link (symlink) or submodule in a package directory, or a change behind such a link that is not
+scanned under its own name, also fails the gate, because Code Analyzer does not scan what is behind it; the summary and `unscannedLinks`
+in `--json` name it. Commit the files themselves instead. No changed source files is a pass. Create the first baseline with
 `sfdt quality --gate --update-baseline` and commit `.sfdt/quality-baseline.json`; refresh it the same
 way after a deliberate clean-up. A baseline can hide old debt, so review its diff like code.
 
@@ -1050,7 +1138,7 @@ sfdt release 1.5.0 --no-commit --json # only write the files; result as a JSON e
    - **Guards.** The release stops if the tag `v1.5.0` exists, if `rl-1.5.0-package.xml` is already pending or under `deployed/`, or if the directory is not a git repository. With uncommitted changes to tracked files it asks "Continue anyway?".
    - **Baseline.** Normally the newest `v*` tag. On a `feature/`, `bugfix/` or `hotfix/` branch it asks: the branch's divergence from `main`, the previous tag, or a commit you name. With no tag yet it asks: divergence from `main`, the `main` branch, a commit, or the whole source (a first release).
    - **Components.** The same engine as [sfdt manifest](#sfdt-manifest): types from the Salesforce metadata registry, renames and removed components in `destructiveChanges.xml`, individual custom labels. A removed component that is not deleted because the source may still hold it is named with its reason in the progress lines, under "Removed Components Not Deleted" in the README and in `notDeleted` of the `--json` result. A changed file with no metadata type fails the release before anything is written; add it to `.forceignore` if it is not metadata. A changed file of a type no manifest can list (the Data Cloud files of a `d360` folder) fails it too.
-   - **Changelog.** If the changelog has entries under `## [Unreleased]` and no `## [1.5.0]` section yet, it asks whether to move them under `## [1.5.0] - <date>` (you can preview first). If Unreleased is empty it offers to let the AI provider update the changelog.
+   - **Changelog.** If the changelog has entries under `## [Unreleased]` and no `## [1.5.0]` section yet, it asks whether to move them under `## [1.5.0] - <date>` (you can preview first). If Unreleased is empty it offers to ask the AI provider for the update. The AI's answer is printed. sfdt does not write it to the file: when the changelog is the same afterwards, it says that the file was not changed, and you add the entries yourself.
 2. If AI is enabled, prompts: "Generate AI-powered release notes from git log?" If yes, the AI reads recent commits and writes structured release notes to `release-notes/rl-1.5.0-RELEASE-NOTES.md`.
 3. Stages the manifest files, `CHANGELOG.md`, and release notes.
 4. Prompts to commit the staged files with message `release: Generate manifests for 1.5.0`.
@@ -1147,12 +1235,15 @@ Use this as a pre-commit or CI check to enforce that changes are documented befo
 
 Analyzes a Salesforce deployment error log. Always runs a fast heuristic scan first (offline-capable), then optionally passes the log to AI for a deeper analysis with root cause identification, failing component list, and suggested fixes.
 
+The best input is the structured result: `sf project deploy start|validate|report|resume|quick --json`. `sfdt explain` reads it first, from `result.details.componentFailures` and `result.details.runTestResult` (failures, coverage warnings) plus the deploy notifications, so every failure is reported whatever its wording, with its component, file and line. An sf error envelope is reported by its name and message, and an sfdt deploy archive (`logs/deploy-results/*.json`) holding such a result is read the same way. With a structured result the AI gets these failures rather than the whole JSON. When they are more than the AI provider takes as one command-line argument (128 KB, 30 KB on Windows), the first ones of each kind go to it, very long messages are cut, and the command says how many it left out (a project context larger than a quarter of that size is left out first when that lets more of the failures through, which is also said); the summary it prints itself is not affected. The pattern list below is used for pasted terminal text, and on the problem text of each structured failure.
+
 ```bash
-sfdt explain                          # analyze the most recent log file in logs/
+sfdt explain                          # analyze the newest deploy log or deploy-history entry in logs/
 sfdt explain logs/deploy-2026-04.log  # analyze a specific file
 sfdt explain --from-stdin             # pipe a log from another command
+sf project deploy report --job-id <id> --json | sfdt explain --from-stdin   # structured result (best)
 sf project deploy start ... 2>&1 | sfdt explain --from-stdin
-sfdt explain --latest                 # explicit: use most recent log (same as default)
+sfdt explain --latest                 # explicit: same as the default
 ```
 
 **Options:**
@@ -1161,7 +1252,11 @@ sfdt explain --latest                 # explicit: use most recent log (same as d
 |---|---|
 | `[file]` | Path to a log file to analyze |
 | `--from-stdin` | Read log content from stdin (pipe-friendly) |
-| `--latest` | Explicitly use the most recently modified log in the configured log directory |
+| `--latest` | Explicitly use the newest deploy log or deploy-history entry in the configured log directory (the default) |
+
+With no file and no `--from-stdin`, `sfdt explain` reads the newest of: a deploy log at the top of the log directory (`deploy*.log`, `deploy*.txt` or `deploy*.json`, such as `deploy-latest.log` from the dashboard or `sf project deploy report --json > logs/deploy.json`) and a deploy-history entry (`logs/deploy-results/*.json`, written by `sfdt deploy`; its saved output is read). Logs of other kinds, such as test or quality output, are never picked, however new. When there is none it says so and suggests `sf project deploy report --use-most-recent --json | sfdt explain --from-stdin`.
+
+When the AI run fails, gives no answer or is cut off, the command prints the reason and exits 1. With AI off or not available it prints the pattern-based analysis only and exits 0.
 
 **Heuristic patterns (offline, no AI required):**
 
@@ -1170,14 +1265,18 @@ sfdt explain --latest                 # explicit: use most recent log (same as d
 - Undefined types (`Invalid type`)
 - Coverage failures (`Average test coverage ... is X%`)
 - Insufficient access rights, duplicate value constraints, inaccessible entities
+- Dependency order (`no CustomField named ... found`, `Entity of type ... cannot be found`, `INVALID_CROSS_REFERENCE_KEY`): deploy the referenced component first or in the same deployment
+- `CANNOT_INSERT_UPDATE_ACTIVATE_ENTITY`, naming the trigger, flow or validation rule that failed
+- Apex test failures in a deploy (`Test Failures [n]`) and failed assertions
+- API version retirement (`API versions up to N are deprecated`, `The API version must be greater than N`, `UNSUPPORTED_API_VERSION`)
 
 **AI analysis (when enabled):** Produces a structured report with:
 - **Root Cause** — one or two sentences on the most likely failure cause
 - **Failing Components** — bulleted list of component names and their specific errors
-- **Suggested Fixes** — ordered, actionable steps with file paths and commands
+- **Suggested Fixes** — ordered, actionable steps with file paths and commands. The prompt lists the current `sf` commands (checked against Salesforce CLI 2.161.16) and the model may name only those, so it does not suggest retired command names
 - **References** — relevant metadata types or Salesforce documentation
 
-Large logs (>512 KB) are automatically truncated to the tail before being sent to the AI, since deployment errors appear at the bottom.
+For a plain-text log over 512 KB, only the last 512 KB is scanned for the patterns above and sent to the AI, since deployment errors appear at the bottom. A structured result is read whole, up to 64 MB.
 
 ---
 
@@ -1188,25 +1287,72 @@ AI-powered code review of your current branch changes versus a base branch. Anal
 ```bash
 sfdt review
 sfdt review --base develop
+sfdt review --max-diff-kb 512
+sfdt review --base origin/main --fail-on high --comment   # CI: post the review, fail on HIGH or CRITICAL
+sfdt review --json > review.json
 ```
 
 **Options:**
 
 | Option | Description |
 |---|---|
-| `--base <branch>` | Base branch to diff against (default: `main`) |
+| `--base <branch>` | Base branch to diff against (default: `main`). An empty value (an unset CI variable) is refused |
+| `--agent` | Non-interactive agent mode: do not block waiting on the AI session; the review is printed when it is done |
+| `--max-diff-kb <n>` | Cap on the diff sent to the AI, in KB: a whole number above 0 (default `96`; `0`, negatives, fractions and words are refused). Whole files that do not fit are left out and named to the model; a single file larger than the cap is cut. With the `claude`, `gemini` and `openai` providers, which get the whole prompt as one command-line argument (at most 128 KB on Linux), the cap is lowered as needed so the prompt fits as it is sent (after secrets are redacted, which can make it longer), and the review says so |
+| `--no-code-analyzer` | Do not run Salesforce Code Analyzer v5 on the changed files first |
+| `--json` | Print one JSON envelope on stdout: `reviewed`, `excluded`, `omitted`, `truncated`, `empty` (no diff text from git, as for a class it calls binary), `binaryAssets` (images and other binary assets, not reviewed), `links` (symbolic links and submodules, not reviewed) and `redacted` (text that may be code was removed as a secret) files, the Code Analyzer result, `findings` (severity, category, file, line, what, why, fix), `counts` per severity, `findingsReliable` (`false` when the review has no clear verdict; `warnings` says why), the `gate` result, the `comment` result and the review text |
+| `--fail-on <severity>` | Exit `1` when a finding is at or above `critical`, `high`, `medium` or `low`. A review without a clear verdict also fails, with a warning that says why, and so does a change the review did not see in full: a file cut or left out by the size cap, a file git gives no text for (unless it is a binary asset such as an image), a symbolic link or submodule, a package directory outside the project folder, or text that may be code and was redacted (see "How the gate reads a review") |
+| `--comment` | Post the review as a comment on the pull request, through the same sink as `sfdt pr comment` (needs the GitHub CLI, `gh`); exit `1` if it cannot be posted |
+| `--pr <number>` | Pull request number for `--comment` (default: the PR of the current branch) |
+
+Only files under the project's package directories (`packageDirectories` in `sfdx-project.json`) are sent; lockfiles, CI files and other files outside them, and static resources (files under a `staticresources` folder that is not inside another metadata folder such as `classes` or `uiBundles`, and holds no bundle folder such as `lwc`), are not. Any file name works, including names with spaces or non-ASCII characters. The prompt names what was left out: the first 20 files of each kind, and how many more there are. When the project is a subdirectory of the git repository, only changes inside the project are looked at.
+
+If git cannot compute the diff (for example a `--base` that does not exist, as on a shallow CI clone without the base branch fetched), the review stops with git's error and exits `1`; it never reports "No changes found" for a failed git call. It also stops with exit `1` when git lists changed files but gives no diff text for any of them (binary assets such as images aside), when the AI provider fails, and when the provider reports that its answer was cut off, even if it returned some text. The `http` provider reports a cut-off as `finish_reason` (`length`, `content_filter` and similar), and the `claude` and `codex` CLIs are expected to end with a non-zero exit code. The `gemini` CLI prints the partial text and reports nothing, so a cut-off there is noticed only with `--json`, `--fail-on` or `--comment`, where the verdict at the end is missing. When every changed file is outside the package directories, a static resource or a binary asset, it says there is nothing to review, and exits `0` without calling the AI provider.
+
+**How the gate reads a review.** With `--json`, `--fail-on` or `--comment`, the prompt also asks the model for one machine-readable verdict: a fenced JSON block that lists its findings (`{"sfdtFindings": [{"severity": "high", ...}]}`) and is the very last thing in the answer. The verdict is what counts. `sfdt` takes it out before it prints, posts or returns the review. The review has a clear verdict only when the block is at the end, is there once, is valid JSON that holds only that list and no `\u` escape, and has only the severities `critical`, `high`, `medium` and `low`, and when the text does not contradict it in one of these places:
+
+- The finding headings (`**[SEVERITY] Category — File:Line**`) list the same number of findings of each severity, and no heading under Findings or the Summary has a file location with an unknown severity (`[BLOCKER] Security — a.cls:12`).
+- No tag or label (`[CRITICAL]`, `Critical: ...`, a `Severity:` field, a table cell) names a severity above the worst one in the verdict.
+- The counts in the Summary sentence ("2 issues found (0 critical, 1 high, ...)") are those of the verdict.
+- With an empty verdict, the Summary says "No issues found in this diff." and there is no text under Findings or any other heading except Summary and Notes ("None." is fine).
+- Every code block in the text is closed.
+
+Anything else is "no clear verdict": the review is still printed, a warning says why, and `--fail-on` fails; run the review again. The rest of the text is not judged. Severity words in ordinary sentences ("safe for high-volume loads", "the enum value HIGH") do not fail a review, and neither does a problem that the model describes only in a sentence and leaves out of its verdict, so read the review as well. Text in code blocks and quotes is not compared with the verdict, except that with an empty verdict it counts as text under its heading. Dismissed Code Analyzer findings belong under Notes, named by rule and location without a severity label; the prompt asks for that.
+
+The gate judges what the model reported about the diff it was sent. It never passes when git gives no text for a changed file under a package directory, because the review did not see that file; binary assets are the one exception (below). Git calls a file binary when it holds a NUL byte, is saved as UTF-16, or has a `.gitattributes` rule such as `*.cls binary`. The file is named in the warning, in `empty` and in the PR comment: save it as UTF-8 or remove the rule, or review it by hand.
+
+A changed binary asset does not fail the gate, because there is no text in it to review. That is a file git calls binary whose name marks it as an image, font, archive, audio, video, PDF or Office file, or that is a `contentassets/*.asset` or `siteDotComSites/*.site` file. It is named as not reviewed in the prompt, the warning, `binaryAssets`, `gate.notReviewed` and the PR comment. Every other file git calls binary fails the gate, whatever its type. When only binary assets changed, there is nothing to review and the exit code is `0`.
+
+The gate also fails when the review did not see all of the change for one of these reasons. `gate.reason` says which, `gate.notReviewed` lists the files, and the PR comment names them.
+
+- **The size cap** cut a file or left it out. Raise `--max-diff-kb`, or review against a nearer `--base`. When the cap was lowered because the provider takes the prompt as one command-line argument, use the `http` provider.
+- **A symbolic link or a submodule** changed: the diff shows only where it points.
+- **A package directory outside the project folder**, such as `../shared` in `sfdx-project.json`: its changes are not in the diff, so the gate always fails for such a project.
+- **Redaction removed text that may be code.** Secrets are redacted before the diff is sent. When the removed text spans lines, or is an expression such as a call with arguments (`token = sign(user, key)`) or a second assignment, the model did not see that code. A plain value, a name (`auth.token`) or a call without arguments does not fail the gate, and neither does a line the change did not touch.
+
+A file moved into the package directories is sent in full, as a new file.
+
+**Code Analyzer findings as grounding.** Before the AI pass, `sfdt review` runs `sf code-analyzer run` (Recommended rules) on the changed files that still exist, with the package directories as the workspace, and gives the model the findings on those files (violations in files the change did not touch are dropped, and counted). The model is told to confirm or dismiss each one and explain it, and to spend its own review on what rules cannot see, rather than hunting for rule-detectable issues itself. Code Analyzer v5 is a just-in-time plugin of the Salesforce CLI; `sfdt review` runs it only when it is already installed (`sf plugins install code-analyzer`), so a review never installs a plugin. When it is not installed, or its run fails, the review says so and goes on without rule-based findings. The same happens when the project's `code-analyzer.yml` holds a setting not known to be safe (see [Code Analyzer configuration](#code-analyzer-configuration)). When violations were dropped, an engine failed, or the run's exit code or total does not fit its results, the prompt, the console, the PR comment and the `--json` warnings say so. If violations were reported but none matches a reviewed file, the result is "none could be matched" (`codeAnalyzer.status` `unmatched`), not "no violations"; if there are no violations on the reviewed files but the run may be incomplete, the status is `incomplete`.
 
 Requires `features.ai: true` and a configured provider.
 
 **What it checks:**
 
 - **Governor Limits & Performance** — SOQL/DML inside loops, unbulkified operations, missing LIMIT clauses, inefficient collections
-- **Security** — Missing CRUD/FLS checks, SOQL injection via string concatenation, sensitive data in debug logs
+- **Security** — SOQL and DML that skip the running user's access checks (the fix it suggests is `WITH USER_MODE` in SOQL and `AccessLevel.USER_MODE` on `Database` methods, never `WITH SECURITY_ENFORCED`, which does not compile at API 67.0 and later), `without sharing` or `SYSTEM_MODE` with no stated reason, SOQL injection via string concatenation, sensitive data in debug logs. The guidance follows the `apiVersion` in the `-meta.xml` of each reviewed class or trigger, as committed on the branch (the project's `sourceApiVersion` when it has no such file; a file in which sfdt does not find exactly one plain version, for example one with comments or conflict markers, counts as unknown): below 67.0 Apex runs in system mode by default, from 67.0 in user mode. When the versions differ, the prompt names the files of each group, at most 50 per group, and has the model assume system mode for a file it does not name
 - **Null Safety & Error Handling** — Missing null checks, unhandled exceptions in `@AuraEnabled` methods, missing try/catch around DML
 - **Test Coverage** — Changed Apex classes without corresponding test class updates, missing assertions, no bulk test scenarios
 - **LWC Best Practices** — Wire vs imperative Apex misuse, missing error handling, inline boolean expressions in templates, missing `disconnectedCallback` cleanup
 
 Each finding is rated CRITICAL, HIGH, MEDIUM, or LOW with a specific line reference from the diff. The AI can also read the full source files for additional context.
+
+With `--json`, `--fail-on` or `--comment` the AI provider runs without blocking (as with `--agent`) and sfdt reads its answer: the severities come from the verdict at its end, and the category, location, what, why and fix of each finding from the `**[SEVERITY] Category — File:Line**` headings the review prompt asks for (also written as a `###` heading, a list item or a numbered item), or from the verdict when the text has no such headings. The `http` provider does not stream, so without these options its review is printed when it is complete. Without `--fail-on` the exit code does not depend on the findings.
+
+#### Code Analyzer configuration
+
+Code Analyzer loads `code-analyzer.yml` (or `.yaml`) from the project folder. Some of its settings run code: `eslint_config_file` and `auto_discover_eslint_config` load a JavaScript file, `python_command` and `java_command` start a program, and `java_classpath_entries` loads Java classes. A PMD ruleset (`custom_rulesets`) can read environment variables and local files and send them to a server. A branch you review can set them, so `sfdt review`, `sfdt quality`, `sfdt quality --gate` and the dashboard do not start Code Analyzer when the file has any setting that is not known to be safe. They name the setting; `sfdt quality --gate` then fails, because the scan did not run.
+
+Rule overrides, `ignores`, `suppressions`, custom regex rules and the file `sf code-analyzer config` generates work as before. sfdt gives Code Analyzer these settings with `--config-file` and adds an ESLint config of its own, so that ESLint loads code from the installation of Code Analyzer only, not from the project's `node_modules`. In a project that sets `eslint_ignore_file`, ESLint comments in the source (`eslint-disable` and others) then have no effect, because such a comment can turn on a rule that runs the project's `.eslintrc.js`. If you trust the repository, set `SFDT_ALLOW_UNSAFE_CONFIG=1` to run Code Analyzer with every setting.
 
 ---
 
@@ -1245,7 +1391,7 @@ Requires `features.ai: true` and a configured provider.
 
 ### sfdt ai
 
-Run a prompt directly through the configured AI provider and print the result to stdout. Useful for ad-hoc AI queries from scripts or the terminal without opening a chat interface.
+Run a prompt directly through the configured AI provider and print the result to stdout. Useful for ad-hoc AI queries from scripts or the terminal without opening a chat interface. When the provider fails, gives no answer or is cut off, the reason is on stderr and the exit code is 1.
 
 ```bash
 sfdt ai prompt "Summarize the latest deployment log"
@@ -3228,6 +3374,12 @@ The component list and the retrieve both name the `--source` org (`--target-org 
 
 The retrieve runs in batches, like `sfdt pull` (see **A batch that fails** there). When batches failed, the line `Retrieved X/N component(s) from <source> (N batch error(s))` is followed by `N batch(es) had errors:` and the reason of each, up to ten. With `--json`, the result has `retrieveErrors`, a list of all the reasons; the key is absent when no batch failed. The retrofit still carries on with what was retrieved.
 
+The deploy step runs the overwrite guard of `sfdt deploy --smart` against the target org, in the mode
+of `deployment.smart.overwriteGuard` (there is no flag for it here). A validate-only run is never
+stopped. With `--execute` and `block`, a changed or unverified member stops the deploy: the exit code
+is 1 and nothing is deployed, but the retrieved metadata is already committed locally. The last line of
+`--json` still says `"deployed": true` then, as it does after any failed deploy, so check the exit code.
+
 ---
 
 ## Commands: Chrome Extension Bridge
@@ -3408,7 +3560,7 @@ sfdt notify release-created --version 1.5.0
 ### Investigate a failed deployment
 
 ```bash
-sfdt explain                   # analyze the most recent log file
+sfdt explain                   # analyze the newest deploy log or deploy-history entry
 # or pipe directly:
 sf project deploy start ... 2>&1 | sfdt explain --from-stdin
 ```
@@ -3442,6 +3594,8 @@ sfdt pr-description | gh pr create --title "feat: ..." --body-file /dev/stdin
 sfdt review --base main
 # or from the PR:
 sfdt review --base origin/main
+# in CI: post the review on the PR and fail the job on a HIGH or CRITICAL finding
+sfdt review --base origin/main --comment --fail-on high
 ```
 
 ---

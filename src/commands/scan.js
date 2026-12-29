@@ -6,6 +6,7 @@ import { loadConfig } from '../lib/config.js';
 import { fetchInventory } from '../lib/org-inventory.js';
 import { resolveExitCode } from '../lib/exit-codes.js';
 import { emitJson, emitJsonError } from '../lib/output.js';
+import { assertOwnFile } from '../lib/safe-path.js';
 
 export function registerScanCommand(program) {
   program
@@ -56,6 +57,7 @@ export function registerScanCommand(program) {
           return;
         }
 
+        if (!options.output) assertOwnFile(outPath);
         await fs.ensureDir(path.dirname(outPath));
         await fs.writeJson(outPath, output, { spaces: 2 });
 

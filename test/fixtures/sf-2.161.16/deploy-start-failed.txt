@@ -1,0 +1,30 @@
+
+Component Failures [2]
+┌───────────────┬────────────────┬───────────────────────────────────────────────────────────────────┬─────────────┐
+│ Type          │ Name           │ Problem                                                           │ Line:Column │
+├───────────────┼────────────────┼───────────────────────────────────────────────────────────────────┼─────────────┤
+│ ApexClass     │ AccountService │ Variable does not exist: accountRepo (12:9)                       │ 12:9        │
+│ PermissionSet │ Invoice_Access │ In field: field - no CustomField named Invoice__c.Amount__c found │             │
+└───────────────┴────────────────┴───────────────────────────────────────────────────────────────────┴─────────────┘
+
+
+Test Failures [1]
+• AccountServiceTest.createsInvoice
+  message: System.DmlException: Insert failed. First exception on row 0; first error: CANNOT_INSERT_UPDATE_ACTIVATE_ENTITY, AccountTrigger: execution of AfterInsert caused by: System.NullPointerException: Attempt to de-reference a null object: []
+  stacktrace:
+    Class.AccountServiceTest.createsInvoice: line 14, column 1
+
+
+Test Results Summary
+Passing: 1
+Failing: 1
+Total: 2
+Time: 512
+
+Notifications
+┌──────────────────────────┬─────────────────────────────────────────────────────────────────────────────────────────────┐
+│ Code                     │ Message                                                                                     │
+├──────────────────────────┼─────────────────────────────────────────────────────────────────────────────────────────────┤
+│ PLACEHOLDER_NOTIFICATION │ API versions up to 30 are deprecated. See the Salesforce help article for more information. │
+└──────────────────────────┴─────────────────────────────────────────────────────────────────────────────────────────────┘
+

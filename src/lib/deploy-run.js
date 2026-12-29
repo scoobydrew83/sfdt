@@ -1,5 +1,5 @@
 import { StringDecoder } from 'node:string_decoder';
-import { execa } from 'execa';
+import { execa } from './exec.js';
 import { safeParse } from './org-query.js';
 import { print } from './output.js';
 import { resolveExitCode } from './exit-codes.js';

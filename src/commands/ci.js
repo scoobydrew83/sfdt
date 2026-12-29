@@ -32,6 +32,7 @@ import { detectLwcTests } from '../lib/lwc-test.js';
 import { runCiDoctor, formatCiDoctorReport } from '../lib/ci-doctor.js';
 import { describeCi, formatCiDescription } from '../lib/ci-describe.js';
 import { emitJson, emitJsonError } from '../lib/output.js';
+import { assertOwnFile } from '../lib/safe-path.js';
 
 /**
  * Values that land in a shell command or a bare YAML scalar in the pipeline we
@@ -303,6 +304,7 @@ async function runCiInit(options) {
     if ((await fs.pathExists(outFile)) && !options.force) {
       throw new Error(`${outFile} already exists — pass --force to overwrite or --out to choose another path`);
     }
+    if (!options.out) assertOwnFile(outFile);
     await fs.ensureDir(path.dirname(outFile));
     await fs.writeFile(outFile, content, 'utf-8');
 

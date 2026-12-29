@@ -1,4 +1,4 @@
-import { execa } from 'execa';
+import { execa } from '../lib/exec.js';
 import { loadConfig } from '../lib/config.js';
 import { print, emitJson, emitJsonError, withConsoleOnStderr } from '../lib/output.js';
 import { resolveExitCode } from '../lib/exit-codes.js';

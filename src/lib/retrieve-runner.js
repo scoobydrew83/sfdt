@@ -1,5 +1,5 @@
 import path from 'path';
-import { execa } from 'execa';
+import { execa } from './exec.js';
 import { failure, plainOutput } from './script-json.js';
 import { safeParse } from './org-query.js';
 

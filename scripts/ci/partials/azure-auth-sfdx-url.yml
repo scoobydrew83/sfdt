@@ -4,7 +4,7 @@
 # the script text the agent writes to disk before bash runs, so the auth URL —
 # a full, reusable org credential — would land in a file on the agent. The
 # env: mapping hands it to the process instead, and never to the script file.
-- script: echo "$SFDX_AUTH_URL" | sf org login sfdx-url --sfdx-url-stdin --alias {{org}} {{setDefaultFlag}}
+- script: echo "$SFDX_AUTH_URL" | SF_SKIP_NEW_VERSION_CHECK=true sf org login sfdx-url --sfdx-url-stdin --alias {{org}} {{setDefaultFlag}}
   displayName: Authenticate to {{org}}
   env:
     SFDX_AUTH_URL: $(SFDX_AUTH_URL)

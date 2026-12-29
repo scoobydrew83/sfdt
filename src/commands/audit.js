@@ -18,6 +18,7 @@ import { runCallermapProbe, runCallerInventory, CALLERMAP_DEFAULTS } from '../li
 import { runEvidenceArchive, ARCHIVE_DEFAULTS } from '../lib/evidence-archive.js';
 import { maskErrorText } from '../lib/api-callers.js';
 import { runRetirementRadar, shouldFailRadar } from '../lib/retirement-radar.js';
+import { assertOwnFile } from '../lib/safe-path.js';
 
 const STATUS_COLOR = {
   ok: chalk.green,
@@ -108,6 +109,7 @@ async function executeAudit(checks, options) {
  */
 async function writeSnapshot(outPath, data, { text = false } = {}) {
   try {
+    assertOwnFile(outPath);
     await fs.ensureDir(path.dirname(outPath));
     if (text) await fs.writeFile(outPath, data);
     else await fs.writeJson(outPath, data, { spaces: 2 });

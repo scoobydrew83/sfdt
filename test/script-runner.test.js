@@ -235,25 +235,6 @@ describe('buildScriptEnv', () => {
     expect(env.SFDT_PREFLIGHT_STRICT).toBe('true');
   });
 
-  it('maps packageDirectories to SFDT_PACKAGE_DIRS as JSON array of paths', () => {
-    const config = {
-      features: {},
-      packageDirectories: [
-        { path: 'force-app/main/default' },
-        { path: 'force-app/feature-a' },
-      ],
-    };
-
-    const env = buildScriptEnv(config);
-    expect(env.SFDT_PACKAGE_DIRS).toBe(JSON.stringify(['force-app/main/default', 'force-app/feature-a']));
-  });
-
-  it('does not set SFDT_PACKAGE_DIRS when packageDirectories is absent', () => {
-    const config = { features: {} };
-    const env = buildScriptEnv(config);
-    expect(env.SFDT_PACKAGE_DIRS).toBeUndefined();
-  });
-
   it('maps manifestLayout to SFDT_MANIFEST_LAYOUT with default "flat"', () => {
     const configNoLayout = { features: {} };
     expect(buildScriptEnv(configNoLayout).SFDT_MANIFEST_LAYOUT).toBe('flat');

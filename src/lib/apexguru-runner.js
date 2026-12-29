@@ -4,6 +4,7 @@ import { glob } from 'glob';
 import { orgRest, restErrorMessage } from './org-rest.js';
 import { archiveSnapshot } from './log-writer.js';
 import { recordRun } from './run-history.js';
+import { assertOwnFile } from './safe-path.js';
 
 /**
  * ApexGuru org-side analysis runner.
@@ -242,6 +243,7 @@ export async function persistApexGuruSnapshot(config, result) {
   try {
     const logDir = config.logDir ?? path.join(config._projectRoot ?? process.cwd(), 'logs');
     const latestPath = path.join(logDir, 'apexguru-latest.json');
+    assertOwnFile(latestPath);
     await fs.outputJson(latestPath, result, { spaces: 2 });
     await archiveSnapshot(logDir, 'apexguru-results', result, { retention: config.logRetention ?? 50 });
     await recordRun(logDir, {

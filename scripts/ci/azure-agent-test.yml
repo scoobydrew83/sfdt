@@ -40,7 +40,7 @@ steps:
   - script: npm install --global @salesforce/cli
     displayName: Install Salesforce CLI
   {{authSteps}}
-  - script: sf agent activate --api-name {{agent}} --version {{agentVersion}} --target-org {{org}} --json
+  - script: SF_SKIP_NEW_VERSION_CHECK=true sf agent activate --api-name {{agent}} --version {{agentVersion}} --target-org {{org}} --json
     displayName: Activate the agent version under test
   - script: npx --yes @sfdt/cli@latest agent-test --spec {{spec}} --org {{org}} --wait 30 --resume-attempts 2 --threshold 100 --reruns 2 --junit agent-test-results
     displayName: Agent test gate

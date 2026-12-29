@@ -59,7 +59,7 @@ export default async function sfDoctorHook(this: unknown, options: { doctor: SfD
   let stdout = '';
   let failure = '';
   try {
-    const res = await execa('node', [entrypoint(), ...COMMAND], {
+    const res = await execa(process.execPath, [entrypoint(), ...COMMAND], {
       reject: false,
       timeout: 120_000,
       env: { ...process.env, SFDT_NON_INTERACTIVE: 'true' },

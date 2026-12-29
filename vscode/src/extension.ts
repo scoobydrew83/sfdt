@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 import * as path from 'node:path';
 import * as fs from 'node:fs';
+import * as os from 'node:os';
 import { COMMAND_GROUPS, flattenCommands, findCommand, docsUrlFor, type CommandEntry } from './lib/commands.js';
 import { specFromFile, AGENT_TEST_PROMPT, type AgentTestRunner } from './lib/agent-test-spec.js';
 import { isApexTestClass, classNameFromFile, RUN_TEST_CLASS_HINT } from './lib/apex-test-detect.js';
@@ -174,7 +175,11 @@ export function activate(context: vscode.ExtensionContext): void {
   let terminal: vscode.Terminal | undefined;
   const sfdtTerminal = (): vscode.Terminal => {
     if (!terminal || terminal.exitStatus !== undefined) {
-      terminal = vscode.window.createTerminal({ name: 'SFDT', cwd: workspaceRoot() });
+      terminal = vscode.window.createTerminal({
+        name: 'SFDT',
+        cwd: workspaceRoot(),
+        env: { NoDefaultCurrentDirectoryInExePath: '1' },
+      });
     }
     return terminal;
   };
@@ -578,7 +583,7 @@ export function activate(context: vscode.ExtensionContext): void {
   };
 
   const refreshLatestVersion = () => {
-    void capture('npm', ['view', '@sfdt/cli', 'version'], workspaceRoot(), 6000).then((v) => {
+    void capture('npm', ['view', '@sfdt/cli', 'version'], os.homedir(), 6000).then((v) => {
       const trimmed = v.trim();
       if (trimmed) { latestSfdtVersion = trimmed; void status.refresh(); }
     });

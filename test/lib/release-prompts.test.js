@@ -6,6 +6,8 @@ vi.mock('../../src/lib/ai.js', () => ({
   isAiAvailable: vi.fn(),
   aiUnavailableMessage: vi.fn().mockReturnValue('AI provider not available'),
   runAiPrompt: vi.fn(),
+  getConfiguredProvider: (config) => config?.ai?.provider || 'claude',
+  getHttpConfig: () => ({ apiKey: '', headers: {}, headersEnv: {} }),
 }));
 vi.mock('../../src/lib/output.js', () => ({
   print: { info: vi.fn(), success: vi.fn(), warning: vi.fn(), error: vi.fn(), step: vi.fn() },
@@ -110,7 +112,30 @@ describe('createReleasePrompts', () => {
     expect(print.warning).toHaveBeenCalledWith('AI provider not available');
 
     isAiAvailable.mockResolvedValue(true);
+    runAiPrompt.mockResolvedValue({ stdout: '', stderr: '', exitCode: 0 });
+    print.warning.mockClear();
     await prompts.updateChangelogWithAi({ prompt: 'p' });
     expect(runAiPrompt).toHaveBeenCalledWith('p', { config, aiEnabled: true, interactive: true });
+    expect(print.warning).not.toHaveBeenCalled();
+  });
+
+  it('shows the changelog text an http provider proposes, or why there is none', async () => {
+    const httpConfig = { ...config, ai: { provider: 'http' } };
+    const prompts = createReleasePrompts(httpConfig);
+    isAiAvailable.mockResolvedValue(true);
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      runAiPrompt.mockResolvedValue({ stdout: '- Beta service', stderr: '', exitCode: 0 });
+      await prompts.updateChangelogWithAi({ prompt: 'p' });
+      expect(log.mock.calls).toEqual([['- Beta service']]);
+      expect(print.warning).not.toHaveBeenCalled();
+
+      runAiPrompt.mockResolvedValue({ stdout: '', stderr: 'HTTP 500 Internal Server Error: overloaded', exitCode: 1 });
+      await prompts.updateChangelogWithAi({ prompt: 'p' });
+      expect(log).toHaveBeenCalledTimes(1);
+      expect(print.warning).toHaveBeenCalledWith('The AI provider failed: HTTP 500 Internal Server Error: overloaded.');
+    } finally {
+      log.mockRestore();
+    }
   });
 });

@@ -7,6 +7,229 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.31.0] - 2026-12-29
+
+Ships with `@sfdt/plugin` 0.31.0 and the VS Code extension 0.9.0. `@sfdt/flow-core` (0.17.1), the Chrome
+extension (0.19.0) and the bridge protocol (1.5) do not change.
+
+**If you run `sfdt release` at a terminal on 0.30.0 or 0.30.1, upgrade:** it stops there with an error at
+its first menu (#169).
+
+**Before you upgrade:**
+
+- `sfdt deploy --smart` now asks the target org who last changed each member and warns when the org copy
+  changed. Set `deployment.smart.overwriteGuard` to `"off"` to skip those calls.
+- `sfdt review` exits 1 where it used to exit 0 without an answer, for example on an unknown `--base` or
+  when the AI provider fails, and sends only files in your package directories to the AI provider.
+- Code Analyzer no longer runs when the project's `code-analyzer.yml` has a setting not known to be safe,
+  such as `eslint_config_file` or `custom_rulesets`; `sfdt quality --gate` then fails. If you trust the
+  repository, set `SFDT_ALLOW_UNSAFE_CONFIG=1`.
+- When your `logs` folder is a link that leads out of the project, sfdt no longer writes logs there,
+  and `sfdt test`, `sfdt drift` and `sfdt rollback` stop with an error before they start.
+- `sfdt quality --gate` fails when a link or a submodule in a package directory changed, or a change is
+  behind such a link and not scanned under its own name, because Code Analyzer does not scan what is behind it. Commit the files themselves instead.
+- `sfdt quality --gate` scans every file of a package directory that is new in `sfdx-project.json` since the base,
+  so violations already in that folder count as new until you update the baseline.
+- `sfdt skills export` stops with an error when `AGENTS.md` or another file it writes is a link that leads out
+  of the project. Links inside the project work as before.
+- `sfdt explain` with no file reads the latest deploy log only, no longer the newest log of any kind.
+
+### Security
+
+- **Code Analyzer does not run code from the repository it scans.** Code Analyzer loads
+  `code-analyzer.yml` from the project folder, and settings such as `eslint_config_file` and
+  `python_command` start code from it. So `sfdt quality --gate` in 0.30.1 and earlier could run code
+  from a branch you only wanted to check, and a PMD ruleset (`custom_rulesets`) could send environment
+  variables to a server. `sfdt quality`, its gate, the dashboard and `sfdt review` now
+  read that file first and do not start Code Analyzer when it has a setting not known to be safe; they
+  name the setting. Rule overrides, ignores, suppressions and custom regex rules work as before.
+- **The API key and header values of the `http` AI provider are removed from its error text**, for every
+  command and the dashboard, when the endpoint repeats them in an error.
+- **`sfdt pull`, the dashboard and the overwrite guard refuse a linked `.sfdt/cache` folder or database**,
+  and a `.sfdt` link that leads outside the project, so
+  a link committed in a repository cannot make sfdt write into another database.
+- **Code Analyzer does not load packages from the project's `node_modules` either.** Its ESLint
+  rules and parser loaded packages such as `react`, `eslint-import-resolver-node` and the one a
+  `browserslist` entry in `package.json` names, also without a `code-analyzer.yml`, so a package committed in
+  a branch could run code during `sfdt quality --gate`, and a broken `browserslist` entry hid every violation
+  in JavaScript files. sfdt now lets ESLint load code from the installation of Code Analyzer only, and names
+  the React version and the browsers itself. The results stay the same, except in a project that sets `eslint_ignore_file`: there `eslint-disable` comments have no effect.
+- **sfdt does not write its own files through a link in the repository.** A link committed as, for example,
+  `logs/quality-gate-latest.json` made `sfdt quality --gate` overwrite the file it leads to. The logs,
+  results, run history and ledger in the log folder, the files in `.sfdt` and the pages of `sfdt docs generate`
+  are now refused when they are a link or when a linked folder leads out of the project. The dashboard's
+  Compare and its delete button for test runs do the same, and AI prompts and the MCP tools do not
+  read logs behind such links.
+- **A link or a submodule can no longer hide Apex from `sfdt quality --gate`.** A branch could put a class in
+  a text file outside the package directories and replace the class with a link to it. Code Analyzer reports
+  nothing for a link, so the gate passed, in 0.30.1 and earlier too. The gate now fails and names it. A
+  folder that a branch adds to `sfdx-project.json` is now scanned in full: a class added to it by an earlier
+  change was never scanned.
+- **A repository can no longer read environment variables through `sf`.** `sf` looks for a newer version of
+  itself, at the registry an `.npmrc` in the project names, and that file can put environment variables such as
+  a CI token into the address. So `sfdt quality --gate` on a branch with such a file could send them to a
+  server. sfdt now turns that check off (`SF_SKIP_NEW_VERSION_CHECK`) for every program it starts, and so do the
+  GitHub Action and the templates of `sfdt ci init`; to update a pipeline you
+  already have, run it again with `--force`, which replaces your own edits. `sf`
+  commands you run yourself still do it. The templates start sfdt with `npx`, which also reads a project's
+  `.npmrc`: do not give secrets to pipelines that run code you do not trust.
+- **`sfdt skills export` does not write through links that lead out of the project.** With `--target pack` it
+  could also empty a folder outside it. A folder you name with `--out` can be a link.
+- **git does not take a folder with the files of a bare repository for a repository.** When the sfdt project
+  is a subfolder of the clone, such files in it could name a command that `sfdt preflight` and other
+  commands then ran. sfdt sets git's `safe.bareRepository=explicit` for every program it starts (git 2.38
+  or later).
+- **On Windows, sfdt finds `sf`, `git` and the other tools on `PATH` only.** A `sf.cmd` or `git.exe` in the
+  project folder was started instead of the real tool.
+- **`sfdt explain` and `sfdt review` show terminal control characters** in a deploy result or a review as
+  text and do not send them to the terminal. (A review that the AI tool itself prints is not changed.)
+
+### Added
+
+- **Overwrite guard for smart deploys** (G09). Before `sfdt deploy --smart` deploys, it compares
+  each changed or deleted member's last-modified date and user in the target org with the last
+  recorded sync, and warns (`deployment.smart.overwriteGuard: "warn"`, the default) or stops
+  (`"block"`) when the org copy changed. Members it cannot compare are reported as unverified;
+  `block` stops on those too. New flag `--overwrite-guard off|warn|block`. A successful smart
+  deploy now records the org's date and user for the members it deployed in
+  `.sfdt/cache/<org>.db`, next to what `sfdt pull` records; with the guard `off` it records nothing.
+  The check makes one read-only `sf org list metadata` call per type it compares (per folder for
+  reports, dashboards, documents and email templates; an object adds the types of its children),
+  each stopped after 120 seconds, and the same calls again after the deploy to record it. A member is deployed as new only when a
+  complete listing of its type does not have it and there is no recorded sync: a recorded member
+  the org no longer lists counts as changed, and a member missing from a listing that is not known
+  to be complete (standard fields and objects, child types, types with built-in members) is
+  unverified. The fields and other children an object takes along, and each label of a labels file,
+  are compared and recorded as well. What a deploy takes from the project is read with Salesforce's
+  own library (`@salesforce/source-deploy-retrieve`) and the project's `.forceignore`, the way
+  `sf project deploy start` reads it: a child in a subfolder or behind a symlink is compared, a file
+  `.forceignore` leaves out is neither compared nor recorded, and a member the library does not find,
+  or source it cannot read, is unverified. A labels file or an object that cannot be read in full in
+  one package directory is unverified even when another directory holds a readable one. The files of
+  a permission set split up with the `decomposePermissionSet` source behavior option are compared
+  through the permission set, as `sf` sends them. A validation records nothing.
+
+### Removed
+
+- **The bash scripts that the JavaScript engine replaced in 0.30.0** (X1: V02, V06):
+  `scripts/core/generate-release-manifest.sh`, `scripts/lib/metadata-parser.sh` and
+  `scripts/lib/git-utils.sh`. No command ran them any more. `sfdt release` and the MCP tool
+  `sfdt_release` keep every flag, output and file name. The variables that only these scripts read are
+  gone too: sfdt no longer sets `SFDT_PACKAGE_DIRS` for its shell scripts, and `SFDT_PACKAGE_TARGET`
+  and `SFDT_RELEASE_NAME` have no effect.
+
+### Changed
+
+- **`sfdt explain` with no file reads the latest deploy log** (U065). The default (and `--latest`)
+  used to take the newest `.log` or `.txt` file of any kind under the log directory. It now takes the
+  newest deploy log (`deploy*.log|txt|json` at the top of the log directory) or deploy-history entry
+  (`logs/deploy-results/*.json`, read as the deploy output it holds), and when there is none it says
+  so and exits 1 instead of reading a test or quality log.
+- **`sfdt explain` reads the structured deploy result first** (U063). Given the output of
+  `sf project deploy start|validate|report|resume|quick --json` (also after CLI warning lines, as with
+  `2>&1`, or inside an sfdt deploy archive), it reports every component failure from
+  `details.componentFailures` (type, name, file, line, problem), every test failure and coverage
+  warning from `details.runTestResult`, and the deploy notifications, whatever their wording; an sf
+  error envelope is reported by name and message. The regex catalogue now runs on pasted text, and on
+  the problem text of each structured failure. The AI pass gets the failures instead of the whole JSON;
+  when they are more than the provider takes on a command line, the rest is left out and counted.
+  `runHeuristicAnalysis()` also returns `source` (`deploy-result` or `text`) and `structured`. A
+  structured result is read whole up to 64 MB; of plain text over 512 KB only the tail is scanned.
+- **`sfdt explain` knows more deploy errors offline** (U064): dependency order (`no <Type> named
+  <Name> found`, `Entity of type ... cannot be found`, `INVALID_CROSS_REFERENCE_KEY`),
+  `CANNOT_INSERT_UPDATE_ACTIVATE_ENTITY` (naming the trigger, flow or validation rule), Apex test
+  failures in a deploy and failed assertions, and API version retirement (the Salesforce CLI's
+  `API versions up to N are deprecated` and `The API version must be greater than N`, and
+  `UNSUPPORTED_API_VERSION`).
+- **`sfdt review --json`, `--fail-on <severity>` and `--comment`** (U061). `--json` prints one
+  envelope with the reviewed and left-out files, the Code Analyzer result, the findings read from the
+  review (severity, category, file, line, what, why, fix), counts per severity, the gate result and
+  the review text. `--fail-on critical|high|medium|low` exits 1 when a finding is at or above that
+  severity, and also when the review has no clear verdict. `--comment` (with optional `--pr <number>`) posts
+  the review on the pull request through the same sink as `sfdt pr comment`. With any of the three the
+  AI provider runs without blocking; an AI run that returns nothing now fails the command.
+  With any of the three options the prompt also asks for one verdict, a JSON block of findings
+  (`sfdtFindings`) that is the last thing in the answer; it is removed before the review is shown,
+  posted or returned. The verdict is what the gate judges. When it is missing, not at the end, there
+  twice, malformed (a `\u` escape in it counts as that), or contradicted by the review's finding
+  headings, severity labels, Summary counts or, for an empty verdict, text under any heading but
+  Summary and Notes, the review has "no clear verdict": it is still printed, a warning says why, and
+  `--fail-on` fails. Severity words in ordinary sentences do not matter. `findingsReliable` in the
+  JSON says whether there was a clear verdict. The gate also fails when git gives no text for a
+  changed file (a NUL byte, UTF-16 or a `.gitattributes` rule makes it binary), because the review
+  did not see it. Binary assets are the exception: a changed image, font, archive, media, PDF or
+  Office file, `contentassets/*.asset` or `siteDotComSites/*.site` file that git calls binary is
+  named as not reviewed (`binaryAssets` and `gate.notReviewed` in the JSON) and does not fail the
+  gate. The gate fails when any other part of the change was not seen: a file the size cap cut or left out, a symbolic
+  link or submodule (`links` in the JSON), or text that was redacted as a secret and may be code
+  (`redacted`). A file moved into the package directories is sent in full.
+- **`sfdt review` no longer exits 0 when it does not know the answer** (U061). It exits 1 when `git
+  diff` fails (an unknown `--base`), when `--base` or `--fail-on` is empty, when git lists changed
+  files but gives no diff for them (binary assets aside), when the AI provider fails, and when it reports that its answer
+  was cut off (`finish_reason: length` and similar from the `http` provider), in any mode.
+  `--agent` prints the review, and so does a plain run with the `http` provider; both used to be
+  discarded. Changes that are all outside the package
+  directories, static resources or binary assets are reported as such, not as "No changes found".
+- **`sfdt review` grounds the AI pass in Code Analyzer findings** (U060). When Code Analyzer v5 is
+  installed, the review first runs `sf code-analyzer run` (Recommended rules) on the changed files
+  and passes the violations to the model, which is told to confirm or dismiss each one and to review
+  what rules cannot see instead of hunting for rule-detectable issues. A just-in-time plugin that is
+  not installed yet is not run (the review never installs it); the review then says it ran without
+  rule-based findings. `--no-code-analyzer` skips the run. Violations in files the change did not
+  touch are dropped, and the prompt, the console, the PR comment and the `--json` warnings say how
+  many. When none of the reported violations matches a reviewed file, the result is "none could be
+  matched" instead of "no violations"; failed engines and a non-zero exit code are reported too.
+- **`sfdt review` sends only the package-directory diff, capped in size** (U062). Files outside the
+  `packageDirectories` of `sfdx-project.json` (lockfiles, CI files, scripts) and static resources no
+  longer go to the AI provider (code in a folder that is only named `staticresources`, inside
+  `classes` or a bundle, still does), and the diff is capped at 96 KB by default (`--max-diff-kb <n>`, a
+  whole number above 0; other values are refused before any work): whole files that do not fit are
+  left out, a single larger file is cut, and the prompt names both. Providers that get the prompt as
+  one command-line argument (`claude`, `gemini`, `openai`; at most 128 KB on Linux) get a lower cap
+  when needed so the whole prompt fits, instead of failing; the prompt is measured as it is sent,
+  after redaction (`providerPromptBytes()` in `src/lib/ai.js`), and its lists of files and metadata
+  are bounded. A project in a subdirectory of the git repository is reviewed (its changes used to
+  count as outside the package directories), and so is a package directory of `.`. File names are read NUL-separated from
+  git and each file is diffed on its own, so names with spaces or non-ASCII characters are reviewed
+  and named correctly. `promptArgumentLimitBytes()` in `src/lib/ai.js` gives that limit.
+- **`sfdt explain` gives the model the current `sf` command names** (U066). The explain prompt used
+  to ask the model to recall a command; it now lists the `sf` commands a deployment fix may need
+  (`sf project deploy start|validate|quick|report|resume|preview`, `sf project retrieve start`,
+  `sf apex run test`, `sf apex get test`, `sf org list metadata`, `sf data query`), checked against
+  Salesforce CLI 2.161.16, and tells the model to name no other command.
+- **`sfdt review` recommends user mode, not `WITH SECURITY_ENFORCED`** (U059). The Security rule of
+  the review prompt now suggests `WITH USER_MODE` in SOQL and `AccessLevel.USER_MODE` on `Database`
+  methods, and tells the model never to recommend `WITH SECURITY_ENFORCED`, which does not compile at
+  API 67.0 and later and which `sfdt quality --api67` already flags. The review also gets an
+  API VERSION SECURITY section built from the `apiVersion` in the `-meta.xml` of each reviewed class
+  and trigger, as committed on the branch, with the project's `sourceApiVersion` for a class or
+  trigger without that file: below 67.0 Apex runs in system mode by default, from 67.0 in user mode,
+  and an unknown version (also a file without exactly one plain version, for example one with
+  conflict markers) gets both rules. When the versions differ, the section names the files of each
+  group (at most 50 per group), and the model is told to assume system mode for a file it does not
+  name.
+
+### Fixed
+
+- **`sfdt quality` runs Code Analyzer on a Mac.** With the bash and `mktemp` of macOS the script stopped
+  before the scan, or gave Code Analyzer a file name it does not accept, and the command still exited 0.
+  It also stopped, on every system, in a project without a `classes` folder.
+- **`sfdt quality --gate` scans a folder that differs from the package directory only in letter case**
+  (`Force-App`): on a Mac or Windows both are one folder.
+- **`sfdt release` works again at a terminal** (#169). Since 0.30.0 it stopped with `Prompt type "list" is
+  not registered` at the first menu it showed: "Compare against" on a work branch, or the question about
+  moving `[Unreleased]` on the main branch, after the manifest was written. Runs with `--yes` or `--json`,
+  or without a terminal, were not affected.
+- **AI answers that were asked for but never shown** (#164). With the `http` provider, or with
+  `--agent`, some commands printed a heading, no answer, and ended as if all was well. The answer, or
+  the reason there is none, is now shown by `sfdt explain`, `sfdt ai prompt`, `sfdt deploy --smart`
+  (`--ai-fix` explanation and `--ai-deps`), `sfdt quality --fix-plan`, `sfdt manifest` and the
+  changelog step of `sfdt release`. `explain` and `ai prompt` exit 1 when the AI run fails, is empty or
+  is cut off. In `deploy`, `quality` and `manifest` that is a warning (in `warnings` with `--json`) and
+  the exit code stays the same. The shown reason holds no API key or header value. `sfdt release` now
+  says when the changelog was not changed after the AI step. The AI request of the browser extension
+  gets the text of the answer instead of `[object Object]`, and an error when the run failed.
+
 ## [0.30.1] - 2026-12-27
 
 Ships with `@sfdt/flow-core` 0.17.1 and `@sfdt/plugin` 0.30.1. The Chrome extension (0.19.0), the VS Code

@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import { execa } from 'execa';
+import { execa } from './exec.js';
 import { query, safeParse, toSoqlDate } from './org-query.js';
 import { defaultRestApiVersion } from './api-version-default.js';
 

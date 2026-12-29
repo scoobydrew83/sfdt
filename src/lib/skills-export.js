@@ -24,6 +24,7 @@ import {
   renderLlmsTxt,
   renderToolsetSkill,
 } from './agent-context.js';
+import { assertNoLinkOut } from './safe-path.js';
 
 export { MANAGED_BEGIN, MANAGED_END, mergeManagedBlock } from './agent-context.js';
 
@@ -98,13 +99,17 @@ function skillFolder(skill) {
   return path.dirname(skill.file).split(path.sep).join('/');
 }
 
-async function copySkillFolders(parsedSkills, skillsDir, destRoot) {
+async function copySkillFolders(parsedSkills, skillsDir, destRoot, cwd) {
   const written = [];
   for (const skill of parsedSkills) {
     const folderRel = skillFolder(skill);
     const dest = path.join(destRoot, folderRel);
     await fs.copy(path.join(skillsDir, folderRel), dest, {
-      filter: (src) => !isEvalFile(path.relative(skillsDir, src)),
+      filter: (src, to) => {
+        if (isEvalFile(path.relative(skillsDir, src))) return false;
+        assertNoLinkOut(cwd, to);
+        return true;
+      },
     });
     written.push(dest);
   }
@@ -128,10 +133,11 @@ async function loadToolsets() {
   }
 }
 
-async function writeToolsetSkills(toolsets, destRoot) {
+async function writeToolsetSkills(toolsets, destRoot, cwd) {
   const written = [];
   for (const toolset of toolsets) {
     const file = path.join(destRoot, toolset.name, 'SKILL.md');
+    assertNoLinkOut(cwd, file);
     await fs.outputFile(file, renderToolsetSkill(toolset), 'utf-8');
     written.push(file);
   }
@@ -165,8 +171,9 @@ export async function exportAgentsLayout(parsedSkills, { skillsDir, cwd }) {
 
   // GUARD(test: test/lib/managed-block.test.js::a begin marker with no end marker is refused on both runs and the file stays): a file that cannot be merged must stop the export before any write
   const agentsMd = path.join(cwd, 'AGENTS.md');
-  const agentsText = mergeManagedBlock(await readIfExists(agentsMd), block, { file: 'AGENTS.md' });
   const llmsTxt = path.join(cwd, 'llms.txt');
+  for (const file of [agentsMd, llmsTxt, skillsRoot]) assertNoLinkOut(cwd, file);
+  const agentsText = mergeManagedBlock(await readIfExists(agentsMd), block, { file: 'AGENTS.md' });
   const llms = renderLlmsTxt({
     projectName: path.basename(cwd),
     skills,
@@ -175,8 +182,8 @@ export async function exportAgentsLayout(parsedSkills, { skillsDir, cwd }) {
     existing: await readIfExists(llmsTxt),
   });
 
-  const files = await copySkillFolders(parsedSkills, skillsDir, skillsRoot);
-  files.push(...(await writeToolsetSkills(toolsets, skillsRoot)));
+  const files = await copySkillFolders(parsedSkills, skillsDir, skillsRoot, cwd);
+  files.push(...(await writeToolsetSkills(toolsets, skillsRoot, cwd)));
   await fs.writeFile(agentsMd, agentsText, 'utf-8');
   files.push(agentsMd);
   await fs.writeFile(llmsTxt, llms, 'utf-8');
@@ -195,9 +202,9 @@ export async function exportAgentsLayout(parsedSkills, { skillsDir, cwd }) {
  */
 export async function exportClaudeLayout(parsedSkills, { skillsDir, cwd }) {
   const skillsRoot = path.join(cwd, '.claude', 'skills');
-  const files = await copySkillFolders(parsedSkills, skillsDir, skillsRoot);
+  const files = await copySkillFolders(parsedSkills, skillsDir, skillsRoot, cwd);
   const { toolsets, notes } = await loadToolsets();
-  files.push(...(await writeToolsetSkills(toolsets, skillsRoot)));
+  files.push(...(await writeToolsetSkills(toolsets, skillsRoot, cwd)));
   notes.push(...(await legacyNotes(cwd, LEGACY_CLAUDE_FILES, '.claude/skills/')));
   return { files, notes };
 }

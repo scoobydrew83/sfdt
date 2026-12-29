@@ -20,6 +20,7 @@ import path from 'node:path';
 import { createBridgeAuthMiddleware, createBridgeCorsMiddleware } from './middleware.js';
 import { readDisabledFeatures } from './feature-flags.js';
 import { defaultApiVersion } from '../api-version-default.js';
+import { assertOwnFile } from '../safe-path.js';
 
 // GUARD(test: test/lib/bridge-routes.test.js::rejects an over-the-5MB-cap flowXml at the route guard): crafted JSON must be refused before JSON.parse uses the memory
 const MAX_FLOW_XML_BYTES = 5 * 1024 * 1024;
@@ -256,6 +257,7 @@ async function dispatch(request, { version, config, projectRoot, logDir, makeSuc
       const fsExtra = (await import('fs-extra')).default;
       const file = path.join(projectRoot, '.sfdt', 'telemetry-snapshot.json');
       try {
+        assertOwnFile(file);
         await fsExtra.outputJson(
           file,
           {
@@ -448,7 +450,8 @@ async function dispatch(request, { version, config, projectRoot, logDir, makeSuc
       if (!config) {
         return makeErrorResponse(request.requestId, 'No config resolved on the bridge', 'INTERNAL_ERROR');
       }
-      const { isAiAvailable, aiUnavailableMessage, runAiPrompt } = await import('../ai.js');
+      const { isAiAvailable, aiUnavailableMessage } = await import('../ai.js');
+      const { askAi } = await import('../ai-answer.js');
       if (!config.features?.ai) {
         return makeErrorResponse(
           request.requestId,
@@ -463,18 +466,14 @@ async function dispatch(request, { version, config, projectRoot, logDir, makeSuc
       if (request.context && typeof request.context === 'object' && Object.keys(request.context).length > 0) {
         prompt += `\n\n--- Context ---\n${JSON.stringify(request.context, null, 2)}`;
       }
-      try {
-        const result = await runAiPrompt(prompt, { config, aiEnabled: true, interactive: false });
-        if (result == null) {
-          return makeErrorResponse(request.requestId, 'AI provider returned no result.', 'INTERNAL_ERROR');
-        }
-        return makeSuccessResponse(request.requestId, {
-          response: typeof result === 'string' ? result : String(result),
-          provider: config.ai?.provider ?? 'claude',
-        });
-      } catch (err) {
-        return makeErrorResponse(request.requestId, `AI request failed: ${err.message}`, 'INTERNAL_ERROR');
+      const { answer, problem } = await askAi(prompt, { config, aiEnabled: true, interactive: false });
+      if (!answer) {
+        return makeErrorResponse(request.requestId, `AI request failed: ${problem}`, 'INTERNAL_ERROR');
       }
+      return makeSuccessResponse(request.requestId, {
+        response: [answer, problem].filter(Boolean).join('\n\n'),
+        provider: config.ai?.provider ?? 'claude',
+      });
     }
     default:
       return makeErrorResponse(

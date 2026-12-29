@@ -12,13 +12,15 @@
  *
  *  - POSIX: the command as given.
  *  - Windows, a `.js`/`.cjs`/`.mjs` path (for example `sfdt.cliPath` set to the
- *    CLI's `bin/sfdt.js`): `node <path> …args`.
+ *    CLI's `bin/sfdt.js`): the `node` on PATH with `<path> …args`.
  *  - Windows, an `.exe`/`.com` on PATH: that file, spawned directly.
  *  - Windows, an npm `.cmd` shim: the JavaScript entry point the shim names,
- *    run by the `node.exe` beside the shim when there is one, else `node`.
+ *    run by the `node.exe` beside the shim when there is one, else the one on PATH.
  *  - Windows, any other `.cmd`/`.bat` (the Salesforce CLI installer's `sf.cmd`):
  *    cmd.exe with every argument in double quotes, and arguments that cmd.exe
  *    could still expand (`"`, `%`, `!`, line breaks) refused.
+ *  - Windows, a command that is not on PATH: a path that cannot exist. Windows
+ *    would look for the bare name in the workspace folder first.
  *
  * Pure apart from the injected file-system probes, so it is tested with a fake
  * Windows file system on any platform.
@@ -34,6 +36,8 @@ export interface SpawnPlan {
   shell: false;
   /** Set only for the cmd.exe plan, whose command line is already quoted. */
   windowsVerbatimArguments?: boolean;
+  /** Set only for the cmd.exe plan: the batch file it runs. */
+  batchFile?: string;
 }
 
 export interface SpawnDeps {
@@ -74,7 +78,7 @@ function envValue(env: NodeJS.ProcessEnv, name: string): string | undefined {
   return key ? env[key] : undefined;
 }
 
-/** Find `command` the way Windows does: as given, then on PATH, trying each PATHEXT extension. */
+/** Find `command` as given, or in the absolute folders of PATH, trying each PATHEXT extension. */
 function whichWindows(command: string, deps: SpawnDeps): string | null {
   const exts = (envValue(deps.env, 'PATHEXT') || '.COM;.EXE;.BAT;.CMD')
     .split(';')
@@ -83,7 +87,10 @@ function whichWindows(command: string, deps: SpawnDeps): string | null {
   const hasExt = /\.[^\\/.]+$/.test(command);
   const names = hasExt ? [command] : exts.map((e) => command + e);
   const hasDir = /[\\/]/.test(command) || path.win32.isAbsolute(command);
-  const dirs = hasDir ? [''] : (envValue(deps.env, 'PATH') || '').split(';').filter(Boolean);
+  const dirs = hasDir ? [''] : (envValue(deps.env, 'PATH') || '')
+    .split(';')
+    .map((dir) => dir.trim().replace(/^"(.*)"$/, '$1'))
+    .filter((dir) => /^(?:[a-z]:[\\/]|[\\/]{2})/i.test(dir));
   for (const dir of dirs) {
     for (const name of names) {
       const candidate = dir ? path.win32.join(dir, name) : name;
@@ -103,6 +110,11 @@ export function shimEntryPoint(shimPath: string, shimText: string): string | nul
   return path.win32.join(path.win32.dirname(shimPath), m[1]);
 }
 
+const NOT_ON_PATH = 'C:\\<not on PATH>';
+
+const findOnPath = (command: string, deps: SpawnDeps): string =>
+  whichWindows(command, deps) ?? path.win32.join(NOT_ON_PATH, path.win32.basename(command));
+
 /** Double-quote one argument for cmd.exe; refuse what quotes cannot protect. */
 export function quoteForCmd(arg: string): string {
   if (CMD_UNSAFE.test(arg)) throw new UnsafeArgumentError(arg);
@@ -119,10 +131,10 @@ export function planSpawn(command: string, args: string[], overrides: Partial<Sp
   const deps: SpawnDeps = { ...defaultDeps(), ...overrides };
   if (deps.platform !== 'win32') return { command, args, shell: false };
 
-  if (/\.[cm]?js$/i.test(command)) return { command: 'node', args: [command, ...args], shell: false };
+  if (/\.[cm]?js$/i.test(command)) return { command: findOnPath('node', deps), args: [command, ...args], shell: false };
 
   const found = whichWindows(command, deps);
-  if (!found) return { command, args, shell: false };
+  if (!found) return { command: findOnPath(command, deps), args, shell: false };
   if (/\.(exe|com)$/i.test(found)) return { command: found, args, shell: false };
 
   if (/\.(cmd|bat)$/i.test(found)) {
@@ -134,7 +146,7 @@ export function planSpawn(command: string, args: string[], overrides: Partial<Sp
     const entry = shimEntryPoint(found, text);
     if (entry && deps.exists(entry)) {
       const localNode = path.win32.join(path.win32.dirname(found), 'node.exe');
-      return { command: deps.exists(localNode) ? localNode : 'node', args: [entry, ...args], shell: false };
+      return { command: deps.exists(localNode) ? localNode : findOnPath('node', deps), args: [entry, ...args], shell: false };
     }
     const line = [found, ...args].map(quoteForCmd).join(' ');
     return {
@@ -142,6 +154,7 @@ export function planSpawn(command: string, args: string[], overrides: Partial<Sp
       args: ['/d', '/s', '/c', `"${line}"`],
       shell: false,
       windowsVerbatimArguments: true,
+      batchFile: found,
     };
   }
 

@@ -348,7 +348,7 @@ describe('POST /api/bridge/exchange — ai dispatch', () => {
 
   it('runs the prompt through the configured provider when AI is enabled', async () => {
     isAiAvailableSpy.mockResolvedValue(true);
-    runAiPromptSpy.mockResolvedValue('the answer');
+    runAiPromptSpy.mockResolvedValue({ stdout: 'the answer', stderr: '', exitCode: 0 });
     const aiApp = createGuiApp(AI_CONFIG, VERSION, PORT);
     const res = await post(aiApp, { requestId: 'ai1', kind: 'ai', prompt: 'why?' });
     expect(res.status).toBe(200);
@@ -361,7 +361,7 @@ describe('POST /api/bridge/exchange — ai dispatch', () => {
 
   it('folds provided context into the prompt', async () => {
     isAiAvailableSpy.mockResolvedValue(true);
-    runAiPromptSpy.mockResolvedValue('ok');
+    runAiPromptSpy.mockResolvedValue({ stdout: 'ok', stderr: '', exitCode: 0 });
     const aiApp = createGuiApp(AI_CONFIG, VERSION, PORT);
     await post(aiApp, { requestId: 'ai2', kind: 'ai', prompt: 'explain', context: { flow: 'My_Flow' } });
     expect(runAiPromptSpy.mock.calls[0][0]).toMatch(/explain[\s\S]*My_Flow/);

@@ -7,7 +7,7 @@ import { isAiAvailable, runAiPrompt } from '../lib/ai.js';
 import { gatherGitLog, frameProvidedContext } from '../lib/ai-context.js';
 import { getPrompt, interpolate } from '../lib/prompts.js';
 import { print } from '../lib/output.js';
-import { execa } from 'execa';
+import { execa } from '../lib/exec.js';
 import { resolveExitCode } from '../lib/exit-codes.js';
 import { containmentRoots, ensureDirContained, readFileContained, writeFileContained } from '../lib/safe-path.js';
 

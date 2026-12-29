@@ -11,7 +11,7 @@ import express from 'express';
 import fs from 'fs-extra';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { execa } from 'execa';
+import { execa, toolPath } from '../exec.js';
 import { query as orgQuery } from '../org-query.js';
 import { createInterface } from 'readline';
 import { createRequire } from 'module';
@@ -20,7 +20,7 @@ import { writeLog, parseSfdtLogLines, readLatestLog } from '../log-writer.js';
 import { setNestedValue, coerceConfigValue } from '../config-utils.js';
 import { loadConfig } from '../config.js';
 import { getPrompt, getAllPrompts, setPromptOverride, resetPromptOverride, interpolate } from '../prompts.js';
-import { buildScriptEnv } from '../script-runner.js';
+import { assertScriptResults, buildScriptEnv } from '../script-runner.js';
 import { defaultApiVersion } from '../api-version-default.js';
 import { fetchOrgInventory, fetchInventory, listMetadataTypes, listMetadataMembers } from '../org-inventory.js';
 import { isSafeGitRef, resolveBaseRef } from '../git-utils.js';
@@ -51,7 +51,7 @@ import {
   validateQuery, explainQuery, runQuery, runSearch, toCsv,
 } from '../soql-runner.js';
 import { fetchDeployResult } from '../deploy-advisories.js';
-import { containmentRoots, ensureDirContained, resolveInProject, readFileContained, writeFileContained, isPathWithinRoot, isContainmentRefusal, PROJECT_PATH_CONFIG_KEYS } from '../safe-path.js';
+import { assertOwnFile, containmentRoots, ensureDirContained, resolveInProject, readFileContained, writeFileContained, isPathWithinRoot, isContainmentRefusal, PROJECT_PATH_CONFIG_KEYS } from '../safe-path.js';
 import { PRIVILEGE_CONFIG_KEYS } from '../config-trust.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -215,6 +215,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
       const raw = await fs.readJson(rawConfigPath);
       const coerced = coerceConfigValue(String(value));
       setNestedValue(raw, key, coerced);
+      assertOwnFile(rawConfigPath);
       await fs.writeJson(rawConfigPath, raw, { spaces: 2 });
       await logAuditEvent('config-update', { key, value: coerced }, { actor: 'GUI Operator', ip: req.ip });
       const fresh = await loadConfig(config._projectRoot);
@@ -252,6 +253,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
       const template = await fs.readJson(TEMPLATE_PATH);
       const configData = { ...template, projectName: projectName.trim(), defaultOrg };
 
+      for (const name of ['config.json', 'environments.json', 'pull-config.json', 'test-config.json']) assertOwnFile(path.join(configDir, name));
       await fs.ensureDir(configDir);
       await fs.writeJson(path.join(configDir, 'config.json'), configData, { spaces: 2 });
       await fs.writeJson(path.join(configDir, 'environments.json'), {
@@ -373,6 +375,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
       const raw = await fs.readJson(configPath);
       if (!raw.testConfig) raw.testConfig = {};
       raw.testConfig.testClasses = discovered;
+      assertOwnFile(configPath);
       await fs.writeJson(configPath, raw, { spaces: 2 });
 
       const fresh = await loadConfig(config._projectRoot);
@@ -407,6 +410,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
       }
 
       if (!(await fs.pathExists(filePath))) return res.status(404).json({ error: 'Not found' });
+      assertOwnFile(filePath);
       await fs.remove(filePath);
       res.json({ ok: true });
     } catch (err) {
@@ -902,11 +906,11 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
     });
 
     try {
-      const { execa } = await import('execa');
       const { createInterface } = await import('readline');
 
       const projectRoot = config._projectRoot ?? process.cwd();
       const scriptPath = path.join(SCRIPTS_DIR, cmd.script);
+      assertScriptResults(cmd.script, config);
 
       const scriptEnv = {
         ...buildScriptEnv(config),
@@ -1007,6 +1011,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
           lines
         };
         const logFilePath = path.join(projectRoot, cmd.logFile);
+        assertOwnFile(logFilePath);
         await fs.outputJson(logFilePath, logPayload, { spaces: 2 });
       }
 
@@ -1132,7 +1137,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
         }
       } else if (mode === 'full') {
         const sourceDirArgs = buildSourceDirArgs(config);
-        const exitCode = await streamChild(spawn('sf', ['project', 'retrieve', 'start', ...sourceDirArgs, '--target-org', org], {
+        const exitCode = await streamChild(spawn(toolPath('sf'), ['project', 'retrieve', 'start', ...sourceDirArgs, '--target-org', org], {
           cwd: projectRoot,
           stdio: ['ignore', 'pipe', 'pipe'],
         }));
@@ -1140,7 +1145,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
         emit({ type: 'result', exitCode, retrieved: 0, elapsed });
       } else if (mode === 'preview') {
         const sourceDirArgs = buildSourceDirArgs(config);
-        const exitCode = await streamChild(spawn('sf', ['project', 'retrieve', 'preview', ...sourceDirArgs, '--target-org', org], {
+        const exitCode = await streamChild(spawn(toolPath('sf'), ['project', 'retrieve', 'preview', ...sourceDirArgs, '--target-org', org], {
           cwd: projectRoot,
           stdio: ['ignore', 'pipe', 'pipe'],
         }));
@@ -1172,7 +1177,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
             return;
           }
           const typeArgs = group.metadata.flatMap((t) => ['--metadata', t]);
-          const exitCode = await streamChild(spawn('sf', ['project', 'retrieve', 'start', ...typeArgs, '--target-org', org], {
+          const exitCode = await streamChild(spawn(toolPath('sf'), ['project', 'retrieve', 'start', ...typeArgs, '--target-org', org], {
             cwd: projectRoot,
             stdio: ['ignore', 'pipe', 'pipe'],
           }));
@@ -1197,7 +1202,6 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
 
   app.get('/api/orgs', apiLimiter, async (_req, res) => {
     try {
-      const { execa } = await import('execa');
       let sfOrgs = [];
       try {
         const result = await execa('sf', ['org', 'list', '--json']);
@@ -1257,8 +1261,8 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
       const items = diffInventories(sourceMap, targetMap);
       const payload = { date: new Date().toISOString(), source, target, items };
 
-      const fsExtra = (await import('fs-extra')).default;
-      await fsExtra.outputJson(path.join(logDir, 'compare-latest.json'), payload, { spaces: 2 });
+      assertOwnFile(path.join(logDir, 'compare-latest.json'));
+      await fs.outputJson(path.join(logDir, 'compare-latest.json'), payload, { spaces: 2 });
 
       res.json(payload);
     } catch (err) {
@@ -1302,6 +1306,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
       const data = await runFlowScan(org.trim(), currentApiVersion);
       
       const scanFile = path.join(logDir, 'flow-scan-latest.json');
+      assertOwnFile(scanFile);
       await fs.outputJson(scanFile, data, { spaces: 2 });
       res.json(data);
     } catch (err) {
@@ -1333,6 +1338,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
 
       const data = await runFlowConflicts(org.trim());
       const conflictsFile = path.join(logDir, 'flow-conflicts-latest.json');
+      assertOwnFile(conflictsFile);
       await fs.outputJson(conflictsFile, data, { spaces: 2 });
       res.json(data);
     } catch (err) {
@@ -1364,6 +1370,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
 
       const data = await runFlowGraph(org.trim());
       const graphFile = path.join(logDir, 'flow-graph-latest.json');
+      assertOwnFile(graphFile);
       await fs.outputJson(graphFile, data, { spaces: 2 });
       res.json(data);
     } catch (err) {
@@ -1408,6 +1415,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
         summary,
       };
 
+      assertOwnFile(path.join(logDir, 'scan-latest.json'));
       await fs.outputJson(path.join(logDir, 'scan-latest.json'), payload, { spaces: 2 });
       res.json(payload);
     } catch (err) {
@@ -1994,6 +2002,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
         ...(advisories.length ? { advisories } : {}),
         ...(advisoriesUnread ? { advisoriesUnread } : {}),
       });
+      assertOwnFile(historyPath);
       await fs.outputJson(historyPath, history.slice(0, 100), { spaces: 2 });
 
       await logAuditEvent(

@@ -1,10 +1,13 @@
 import path from 'path';
 import os from 'os';
 import fs from 'fs-extra';
-import { execa } from 'execa';
-import { isSafeGitRef, resolveBaseRef } from './git-utils.js';
+import { execa } from './exec.js';
+import { changedLinks } from './changed-links.js';
+import { isSafeGitRef, listFilesAtRef, listLinksAtRef, resolveBaseRef, showFileAtRef } from './git-utils.js';
 import { readLatestApexRun, saveSummarySnapshot } from './pr-summary.js';
 import { normalizePackageDirs } from './source-dirs.js';
+import { analyzerConfigText, refusedAnalyzerConfig } from './code-analyzer-config.js';
+import { assertOwnFile } from './safe-path.js';
 
 /**
  * Delta quality gate (`sfdt quality --gate`).
@@ -57,11 +60,68 @@ export function parseNameStatusZ(stdout) {
   return out;
 }
 
+const within = (dirs) => (f) => dirs.some((d) => d === '.' || `${f}/`.toLowerCase().startsWith(`${d}/`.toLowerCase()));
+
+const parsed = (text) => {
+  try {
+    return JSON.parse(text.replace(/^\uFEFF/, ''));
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * The text of the project file at a ref, through links; null when it is not
+ * there. Empty for a path that can lead elsewhere on disk than its text says.
+ */
+async function projectFileAt(ref, root) {
+  let file = 'sfdx-project.json';
+  for (let hop = 0; hop < 5; hop++) {
+    const text = await showFileAtRef(ref, file, root);
+    if (text === null) return hop ? '' : null;
+    const links = await listLinksAtRef(ref, [file], root);
+    if (!links) return '';
+    if (!links.length) return text;
+    if (path.posix.isAbsolute(text) || path.posix.normalize(text) !== text) return '';
+    file = path.posix.join(path.posix.dirname(file), text);
+  }
+  return '';
+}
+
+/** The package directories the base had; none when its project file cannot be read. */
+async function packageDirsAt(ref, project, root) {
+  const { packageDirectories } = parsed(project) ?? {};
+  const { defaultSourcePath } = parsed(await showFileAtRef(ref, '.sfdt/config.json', root)) ?? {};
+  try {
+    return parsed(project) ? normalizePackageDirs({ _projectRoot: root, packageDirectories, defaultSourcePath }) : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Every file that is in a package directory now and was in none at the base.
+ * An earlier change may have added it where no gate looked. Includes a link or
+ * submodule above a new directory: git lists no files below one.
+ */
+async function newlyPackagedFiles(root, dirs, from) {
+  const project = await projectFileAt(from, root);
+  if (project === null && (await showFileAtRef('HEAD', 'sfdx-project.json', root)) === null) return [];
+  const wasInPackage = within(await packageDirsAt(from, project, root));
+  const added = dirs.filter((d) => !wasInPackage(d));
+  if (!added.length) return [];
+  const all = await listFilesAtRef('HEAD', [], root);
+  if (!all) throw new Error('git ls-tree could not list the files of HEAD');
+  const linkAbove = (f) => added.some(within([f]));
+  return all.filter((f) => (within(dirs)(f) && !wasInPackage(f)) || linkAbove(f));
+}
+
 /**
  * What changed between the base and HEAD inside the package directories:
- * `files` (added, copied, modified, renamed; the new path of a rename) and
- * `renames` (`{ from, to }`), so the baseline entries of a renamed file can
- * follow it.
+ * `files` (added, copied, modified, renamed, changed in type; the new path of a
+ * rename), `renames` (`{ from, to }`), so the baseline entries of a renamed file
+ * can follow it, and `links` (see changedLinks), which are not in `files`. All
+ * files of a package directory that is new since the base count as changed.
  */
 export async function changedSourceChanges(config, base) {
   if (!isSafeGitRef(base)) throw new Error(`--base must be a git ref (branch, tag or commit), got "${base}"`);
@@ -69,12 +129,13 @@ export async function changedSourceChanges(config, base) {
   const dirs = packageDirs(config);
   const from = await resolveBaseRef(base, 'HEAD', root);
   // GUARD(test: test/lib/quality-gate-package-dirs.test.js::G17: a project in a subdirectory of the git repository: paths are read relative): the project can be a subfolder of the repository
-  const res = await execa('git', ['diff', '--name-status', '-M', '-z', '--relative', '--diff-filter=ACMR', from, 'HEAD', '--', ...dirs], {
+  const res = await execa('git', ['diff', '--name-status', '-M', '-z', '--relative', '--ignore-submodules=none', '--diff-filter=ACMRT', from, 'HEAD', '--', ...dirs.map((d) => `:(icase)${d}`)], {
     cwd: root,
     reject: false,
   });
   if (res.exitCode !== 0) throw new Error(`git diff against ${base} failed: ${String(res.stderr || '').trim()}`);
-  const inPackage = (f) => dirs.some((d) => d === '.' || f === d || f.startsWith(`${d}/`));
+  // GUARD(test: test/lib/quality-gate-package-dirs.test.js::a folder that differs from the package directory only in letter case is scanned): on a Mac or Windows both are one folder
+  const inPackage = within(dirs);
   const files = [];
   const renames = [];
   for (const entry of parseNameStatusZ(res.stdout)) {
@@ -82,7 +143,10 @@ export async function changedSourceChanges(config, base) {
     if (!files.includes(entry.path)) files.push(entry.path);
     if (entry.status === 'R') renames.push({ from: entry.from, to: entry.path });
   }
-  return { files, renames };
+  const newlyPackaged = await newlyPackagedFiles(root, dirs, from);
+  for (const file of newlyPackaged) if (!files.includes(file) && (await fs.pathExists(path.join(root, file)))) files.push(file);
+  const links = await changedLinks(root, dirs, from, files, newlyPackaged);
+  return { files: files.filter((f) => !links.includes(f)), renames, links };
 }
 
 /** Files changed between the base and HEAD (added, copied, modified, renamed) inside the package directories. */
@@ -163,11 +227,46 @@ export function mergeBaseline(baseline, current, scannedFiles, { full = false } 
  * Run Code Analyzer on the targets. Never throws: a run that produces no
  * results comes back as `{ status: 'skipped', reason }`.
  */
+// GUARD(test: test/lib/quality-gate-package-dirs.test.js::scans more files than fit in one command line, in parts): a longer command line does not start, and cmd.exe takes 8191 characters
+const MAX_TARGET_CHARS = process.platform === 'win32' ? 6000 : 200_000;
+
+function inBatches(targets) {
+  const batches = [[]];
+  let size = 0;
+  for (const target of targets) {
+    const length = Buffer.byteLength(target) + '--target  '.length;
+    if (size + length > MAX_TARGET_CHARS && batches.at(-1).length) {
+      batches.push([]);
+      size = 0;
+    }
+    batches.at(-1).push(target);
+    size += length;
+  }
+  return batches;
+}
+
+/** Runs Code Analyzer on the targets, in several runs when there are too many for one command line. */
 export async function runCodeAnalyzer(projectRoot, targets) {
+  let results;
+  for (const batch of inBatches(targets)) {
+    const run = await runCodeAnalyzerOnce(projectRoot, batch);
+    if (run.status !== 'ok') return run;
+    results = results ? { ...results, violations: [...(results.violations ?? []), ...(run.results.violations ?? [])] } : run.results;
+  }
+  return { status: 'ok', results };
+}
+
+async function runCodeAnalyzerOnce(projectRoot, targets) {
+  // GUARD(test: test/lib/code-analyzer-config.test.js::the quality gate does not start Code Analyzer and fails): the config of the repository can run its code
+  const refused = refusedAnalyzerConfig(projectRoot);
+  if (refused) return { status: 'skipped', reason: refused };
   const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'sfdt-gate-'));
   const out = path.join(tmpDir, 'results.json');
+  const configFile = path.join(tmpDir, 'code-analyzer.json');
   try {
-    const args = ['code-analyzer', 'run', '--workspace', '.', ...targets.flatMap((t) => ['--target', t]), '--output-file', out];
+    const configText = analyzerConfigText(projectRoot);
+    if (configText) await fs.writeFile(configFile, configText);
+    const args = ['code-analyzer', 'run', '--workspace', '.', ...targets.flatMap((t) => ['--target', t]), '--output-file', out, ...(configText ? ['--config-file', configFile] : [])];
     let res;
     try {
       res = await execa('sf', args, { cwd: projectRoot, reject: false });
@@ -175,7 +274,7 @@ export async function runCodeAnalyzer(projectRoot, targets) {
       return { status: 'skipped', reason: `sf could not run (${err.code || err.message})` };
     }
     if (!(await fs.pathExists(out))) {
-      const why = String(res?.stderr || '').trim().split('\n')[0] || `exit code ${res?.exitCode}`;
+      const why = String(res?.stderr || '').trim().split('\n')[0] || (res?.code ?? `exit code ${res?.exitCode}`);
       return { status: 'skipped', reason: `sf code-analyzer run produced no results: ${why.slice(0, 200)}` };
     }
     return { status: 'ok', results: await fs.readJson(out) };
@@ -195,7 +294,8 @@ function resolveInside(root, file) {
 
 /**
  * Run the gate. Returns `{ record, exitCode }`: exit code 1 when a new violation
- * at or above the threshold exists or the scan could not run, else 0.
+ * at or above the threshold exists, a link or submodule changed, or the scan
+ * could not run, else 0.
  *
  * @param {object} config Loaded sfdt config.
  * @param {object} [options]
@@ -214,8 +314,8 @@ export async function runQualityGate(config, options = {}) {
   const fullScan = !!options.updateBaseline && !options.base;
   const base = options.base || `origin/${config.defaultBranch || 'main'}`;
 
-  const { files: changedFiles, renames } = fullScan
-    ? { files: await allSourceFiles(config), renames: [] }
+  const { files: changedFiles, renames, links } = fullScan
+    ? { files: await allSourceFiles(config), renames: [], links: [] }
     : await changedSourceChanges(config, base);
 
   let baseline = null;
@@ -250,6 +350,7 @@ export async function runQualityGate(config, options = {}) {
 
   let baselineInfo = { file: baselineFile.rel, present: !!baseline };
   if (options.updateBaseline && codeAnalyzer.status === 'ok') {
+    assertOwnFile(baselineFile.abs);
     await fs.outputJson(baselineFile.abs, mergeBaseline(baseline, current, changedFiles, { full: fullScan }), { spaces: 2 });
     baselineInfo = { ...baselineInfo, updated: true };
   }
@@ -265,12 +366,13 @@ export async function runQualityGate(config, options = {}) {
 
   const passed = options.updateBaseline
     ? codeAnalyzer.status === 'ok'
-    : codeAnalyzer.status === 'ok' && codeAnalyzer.blocking === 0;
+    : codeAnalyzer.status === 'ok' && codeAnalyzer.blocking === 0 && links.length === 0;
   const record = {
     passed,
     threshold,
     base: fullScan ? null : base,
     changedFiles: fullScan ? [] : changedFiles,
+    unscannedLinks: links,
     baseline: baselineInfo,
     codeAnalyzer,
     flow,

@@ -1,4 +1,4 @@
-import { execa } from 'execa';
+import { execa } from '../lib/exec.js';
 import ora from 'ora';
 import { loadConfig } from '../lib/config.js';
 import { print, emitJson, emitJsonError, withConsoleOnStderr } from '../lib/output.js';

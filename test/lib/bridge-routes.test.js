@@ -7,7 +7,7 @@
  */
 
 import { describe, it, expect, vi, beforeAll, beforeEach, afterAll, afterEach } from 'vitest';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PROTOCOL_VERSION } from '@sfdt/flow-core/bridge-contract';
@@ -177,6 +177,43 @@ describe('POST /api/bridge/exchange — dispatch', () => {
     expect(res.body.code).toBe('REQUEST_INVALID');
     expect(res.body.error).toMatch(/AI features are disabled/);
     expect(res.body.requestId).toBe('r2');
+  });
+
+  describe('ai through the http provider', () => {
+    const KEY = 'plainkey0123456789';
+    const ask = async (reply) => {
+      vi.stubEnv('STUB_AI_KEY', KEY);
+      vi.stubGlobal('fetch', vi.fn(async () => reply()));
+      const aiApp = createGuiApp(
+        { ...MOCK_CONFIG, features: { ai: true }, ai: { provider: 'http', baseURL: 'https://ai.example.invalid/v1', apiKeyEnv: 'STUB_AI_KEY' } },
+        VERSION,
+        PORT,
+      );
+      try {
+        const res = await request(aiApp)
+          .post('/api/bridge/exchange')
+          .set('Authorization', `Bearer ${FIXED_TOKEN}`)
+          .send({ requestId: 'ai', kind: 'ai', prompt: 'hello' });
+        return res.body;
+      } finally {
+        await aiApp.cleanup?.();
+        vi.unstubAllGlobals();
+        vi.unstubAllEnvs();
+      }
+    };
+    const choice = (content, finish_reason = 'stop') => () => Response.json({ choices: [{ message: { content }, finish_reason }] });
+
+    it('returns the text of the answer, and says when it was cut off', async () => {
+      expect(await ask(choice('the answer'))).toMatchObject({ ok: true, data: { response: 'the answer', provider: 'http' } });
+      expect((await ask(choice('half', 'length'))).data.response).toMatch(/^half\n\nThe AI answer is not complete: .*finish_reason: length/);
+    });
+
+    it('answers a failed or empty run with an error that does not hold the key', async () => {
+      const failed = await ask(() => new Response(`no access for ${KEY}`, { status: 401, statusText: 'Unauthorized' }));
+      expect(failed).toMatchObject({ ok: false, code: 'INTERNAL_ERROR' });
+      expect(failed.error).toBe('AI request failed: The AI provider failed: HTTP 401 Unauthorized: no access for [REDACTED].');
+      expect(await ask(choice(''))).toMatchObject({ ok: false, code: 'INTERNAL_ERROR', error: 'AI request failed: The AI provider returned no answer.' });
+    });
   });
 
   it('returns the version for the version kind', async () => {
@@ -414,6 +451,25 @@ describe('POST /api/bridge/exchange — telemetry.snapshot dispatch', () => {
     expect(payload.monthKey).toBe('2026-05');
     expect(payload.counters['canvas-search'].activated).toBe(3);
     expect(payload.writtenAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+  });
+
+  it('does not write the snapshot through a link', async () => {
+    outputJsonSpy.mockClear();
+    const dir = await mkdtemp(join(tmpdir(), 'sfdt-bridge-link-'));
+    const linked = createGuiApp({ ...MOCK_CONFIG, _projectRoot: dir, _configDir: join(dir, '.sfdt') }, VERSION, PORT);
+    try {
+      await mkdir(join(dir, '.sfdt'));
+      await symlink(join(dir, 'elsewhere'), join(dir, '.sfdt', 'telemetry-snapshot.json'));
+      const res = await request(linked)
+        .post('/api/bridge/exchange')
+        .set('Authorization', `Bearer ${FIXED_TOKEN}`)
+        .send({ requestId: 'tel-link', kind: 'telemetry.snapshot', monthKey: '2026-05', counters: {} });
+      expect(res.body).toMatchObject({ ok: false, error: expect.stringMatching(/symlinks are not allowed/) });
+      expect(outputJsonSpy).not.toHaveBeenCalled();
+    } finally {
+      await linked.cleanup?.();
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 
   it('returns REQUEST_INVALID when monthKey does not match YYYY-MM', async () => {

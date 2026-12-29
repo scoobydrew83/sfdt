@@ -1,7 +1,7 @@
 import os from 'os';
 import path from 'path';
 import fs from 'fs-extra';
-import { execa } from 'execa';
+import { execa } from './exec.js';
 import { query, safeParse } from './org-query.js';
 import { getOrgUsername } from './org-session.js';
 

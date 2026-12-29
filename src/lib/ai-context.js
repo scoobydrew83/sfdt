@@ -1,6 +1,7 @@
 import fs from 'fs-extra';
 import path from 'path';
-import { execa } from 'execa';
+import { execa } from './exec.js';
+import { assertOwnFile } from './safe-path.js';
 
 const SFDX_PROJECT_FILE = 'sfdx-project.json';
 
@@ -14,6 +15,12 @@ export function resolveLogDir(config) {
       : path.join(config._projectRoot, config.logDir);
   }
   return path.join(config._projectRoot, 'logs');
+}
+
+/** Reads a log for a prompt; throws when it is behind a link, which could lead to a private file. */
+async function readOwnLog(file, read = fs.readJson) {
+  assertOwnFile(file);
+  return read(file, 'utf8');
 }
 
 /**
@@ -79,7 +86,7 @@ export async function readLatestTestRuns(config, limit = 3) {
     if (runs.length >= limit) break;
     let raw;
     try {
-      raw = await fs.readJson(path.join(resultsDir, file));
+      raw = await readOwnLog(path.join(resultsDir, file));
     } catch {
       continue;
     }
@@ -141,7 +148,7 @@ export async function readLatestPreflight(config) {
 
   try {
     const primary = path.join(logDir, 'preflight-latest.json');
-    if (await fs.pathExists(primary)) raw = await fs.readJson(primary);
+    if (await fs.pathExists(primary)) raw = await readOwnLog(primary);
   } catch {
   }
 
@@ -152,7 +159,7 @@ export async function readLatestPreflight(config) {
         .filter((f) => f.startsWith('preflight_') && f.endsWith('.json'))
         .sort()
         .reverse();
-      if (candidates.length) raw = await fs.readJson(path.join(logDir, candidates[0]));
+      if (candidates.length) raw = await readOwnLog(path.join(logDir, candidates[0]));
     } catch {
     }
   }
@@ -172,7 +179,7 @@ export async function readLatestPreflight(config) {
 export async function readDeployHistory(config, limit = 3) {
   const logDir = resolveLogDir(config);
   try {
-    const history = await fs.readJson(path.join(logDir, 'deploy-history.json'));
+    const history = await readOwnLog(path.join(logDir, 'deploy-history.json'));
     if (!Array.isArray(history)) return [];
     return history.slice(0, limit);
   } catch {
@@ -297,7 +304,7 @@ export async function gatherLatestTestResults(config, maxChars = 20000) {
   }
 
   try {
-    const raw = await fs.readFile(target, 'utf8');
+    const raw = await readOwnLog(target, fs.readFile);
     return raw.length > maxChars ? raw.slice(0, maxChars) + '\n…(truncated)' : raw;
   } catch {
     return '';
@@ -324,13 +331,17 @@ export function frameProvidedContext(label, content) {
  * Format metadata type breakdown (from parseDiffToMetadata) as a section string.
  * Returns '' if both additive and destructive are empty.
  */
-export function formatMetadataTypesSection(parsed) {
+export function formatMetadataTypesSection(parsed, { maxMembers = Infinity } = {}) {
   const lines = [];
+  const names = (members) =>
+    members.length > maxMembers
+      ? `${members.slice(0, maxMembers).join(', ')} and ${members.length - maxMembers} more`
+      : members.join(', ');
   for (const [type, members] of Object.entries(parsed.additive ?? {})) {
-    if (members.length) lines.push(`- ${type}: ${members.join(', ')}`);
+    if (members.length) lines.push(`- ${type}: ${names(members)}`);
   }
   for (const [type, members] of Object.entries(parsed.destructive ?? {})) {
-    if (members.length) lines.push(`- ${type} (deleted): ${members.join(', ')}`);
+    if (members.length) lines.push(`- ${type} (deleted): ${names(members)}`);
   }
   if (!lines.length) return '';
   return '## AFFECTED METADATA TYPES\n' + lines.join('\n');

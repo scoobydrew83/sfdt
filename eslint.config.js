@@ -23,6 +23,14 @@ export default [
       'no-console': 'off',
     },
   },
+  {
+    files: ['src/**/*.js', 'host/src/**/*.js'],
+    ignores: ['src/lib/exec.js'],
+    rules: {
+      'no-restricted-imports': ['error', { name: 'execa', message: 'Import execa from src/lib/exec.js: on Windows a program in the project folder would run instead of the tool.' }],
+      'no-restricted-syntax': ['error', { selector: "ImportExpression[source.value='execa']", message: 'Import execa from src/lib/exec.js.' }],
+    },
+  },
   ...tseslint.configs.recommended.map((config) => ({
     ...config,
     files: ['**/*.ts', '**/*.tsx'],

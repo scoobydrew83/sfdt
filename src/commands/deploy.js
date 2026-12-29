@@ -1,6 +1,6 @@
 import path from 'path';
 import fs from 'fs-extra';
-import { execa } from 'execa';
+import { execa } from '../lib/exec.js';
 import { loadConfig } from '../lib/config.js';
 import { runScript } from '../lib/script-runner.js';
 import { readDryRunEnv } from '../lib/dry-run-env.js';
@@ -20,13 +20,15 @@ import {
   clipDeployOutputForAi,
   aiStepFailureWarning,
 } from '../lib/smart-deploy-result.js';
-import { isAiAvailable, runAiPrompt } from '../lib/ai.js';
+import { isAiAvailable } from '../lib/ai.js';
+import { askAi, printAiAnswer } from '../lib/ai-answer.js';
 import { getPrompt } from '../lib/prompts.js';
 import { runFixLoop } from '../lib/agent-loop.js';
 import { postHostComment } from '../lib/pr-comment.js';
 import { renderDeploySummary, saveSummarySnapshot } from '../lib/pr-summary.js';
 import { dispatch, notificationsConfigured } from '../lib/notifier.js';
 import { isProductionOrg } from '../lib/org-facts.js';
+import { resolveOverwriteGuardMode, runOverwriteGuard, recordDeploySync } from '../lib/overwrite-guard.js';
 import {
   fetchDeployResult,
   deployJobRecord,
@@ -93,6 +95,7 @@ async function runSmartDeploy(config, options, { warnings = [] } = {}) {
   if (!org) {
     throw new Error('No org specified — pass --org <alias> or set defaultOrg in .sfdt/config.json');
   }
+  resolveOverwriteGuardMode(config, options);
 
   if (!options.skipPreflight) {
     try {
@@ -143,13 +146,20 @@ async function runSmartDeploy(config, options, { warnings = [] } = {}) {
       print.header('AI Dependency Cleanup');
       const manifestXml = await fs.readFile(prep.manifestPath, 'utf-8');
       const manifestPrompt = await getPrompt('manifest-dependency', config._configDir);
-      await runAiPrompt(manifestPrompt + manifestXml, {
+      const run = await askAi(manifestPrompt + manifestXml, {
         config,
         allowedTools: ['Read', 'Grep', 'Glob'],
         cwd: projectRoot,
         aiEnabled: true,
         interactive: !options.agent,
       });
+      showAiAdvice(run, warnings);
+    }
+
+    const guard = await runOverwriteGuard({ config, org, prep, options });
+    if (guard.blocked) {
+      process.exitCode = 1;
+      return outcome({ ok: false, failure: 'Overwrite guard (block): deploy stopped, nothing was deployed.' });
     }
 
     const buildCmd = (checkOnly) => buildSmartDeployArgs(prep, org, { checkOnly });
@@ -173,6 +183,7 @@ async function runSmartDeploy(config, options, { warnings = [] } = {}) {
     if (deployOk) {
       print.success(options.dryRun ? 'Validation succeeded — no changes applied.' : 'Smart deploy completed successfully.');
       printLines(sfLines(true));
+      if (!options.dryRun && guard.mode !== 'off') await recordDeploySync({ config, org, prep });
     } else {
       print.error('Smart deploy failed.');
       const lines = [...sfMessageLines(sf), ...sfLines(false)];
@@ -203,7 +214,7 @@ async function runSmartDeploy(config, options, { warnings = [] } = {}) {
             maxTurns: options.maxTurns ? Number(options.maxTurns) : undefined,
           });
           if (!loop.ran) {
-            await explainDeployFailure(config, run.error, { projectRoot, org, agent: options.agent, output: failureOutput });
+            await explainDeployFailure(config, run.error, { projectRoot, org, agent: options.agent, output: failureOutput, warnings });
           } else if (loop.fixed) {
             print.success(`AI agent resolved the errors in ${loop.turns.length} turn(s); validation now passes. Review the changes, then re-run the deploy.`);
           } else {
@@ -338,7 +349,7 @@ function emitSmartDeployJson(outcome, exitCode, warnings = []) {
  * beyond the captured output (the agentic CLI providers can read the repo).
  * Placeholder-safe when AI is unavailable.
  */
-async function explainDeployFailure(config, deployErr, { projectRoot, org, agent, output: given } = {}) {
+async function explainDeployFailure(config, deployErr, { projectRoot, org, agent, output: given, warnings = [] } = {}) {
   if (!config.features?.ai || !(await isAiAvailable(config))) {
     print.info('AI features unavailable — skipping deploy-error explanation.');
     return;
@@ -351,13 +362,22 @@ async function explainDeployFailure(config, deployErr, { projectRoot, org, agent
   );
   const prompt = await getPrompt('deploy-error', config._configDir);
   print.header('AI Deploy-Error Analysis');
-  await runAiPrompt(`${prompt}\n\nTARGET ORG: ${org}\n\nDEPLOYMENT OUTPUT:\n${output}`, {
+  const run = await askAi(`${prompt}\n\nTARGET ORG: ${org}\n\nDEPLOYMENT OUTPUT:\n${output}`, {
     config,
     allowedTools: ['Read', 'Grep', 'Glob'],
     cwd: projectRoot,
     aiEnabled: true,
     interactive: !agent,
   });
+  if (run.error) throw run.error;
+  showAiAdvice(run, warnings);
+}
+
+function showAiAdvice(run, warnings) {
+  printAiAnswer(run);
+  if (!run.problem) return;
+  print.warning(run.problem);
+  warnings.push(run.problem);
 }
 
 /** What the options of the standard deploy (not --smart) set for its script. */
@@ -399,6 +419,7 @@ export function registerDeployCommand(program) {
     .option('--delta-base <ref>', 'Base git ref for the smart delta (default: config or "main")')
     .option('--delta-head <ref>', 'Head git ref for the smart delta', 'HEAD')
     .option('--overwrite-manifest <path>', 'Path to package-no-overwrite.xml (overrides config)')
+    .option('--overwrite-guard <mode>', 'Smart mode: off, warn or block when the org copy of a delta member changed since the last recorded sync (overrides config; default warn)')
     .option('--prod', 'Treat the target org as production (never downgrade tests)')
     .option('--ai-deps', 'Run AI dependency cleanup on the computed delta before deploying')
     .option('--ai-fix', 'On failure, run AI deploy-error analysis, or the bounded write-capable auto-fix loop when SFDT_ALLOW_AI_WRITE=1 (CLI providers only)')

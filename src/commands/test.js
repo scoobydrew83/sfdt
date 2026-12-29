@@ -1,6 +1,6 @@
 import path from 'path';
 import inquirer from 'inquirer';
-import { execa } from 'execa';
+import { execa } from '../lib/exec.js';
 import { loadConfig } from '../lib/config.js';
 import { runScript } from '../lib/script-runner.js';
 import { isAiAvailable, runAiPrompt, providerSupportsAgenticTools } from '../lib/ai.js';
@@ -11,6 +11,7 @@ import { ExitCode, resolveExitCode } from '../lib/exit-codes.js';
 import { buildLogicTestArgs, detectZeroTests, readLogicTestsRan } from '../lib/logic-test.js';
 import { detectLwcTests, buildLwcTestArgs } from '../lib/lwc-test.js';
 import { apexTestEnv, runApexTestsJson } from '../lib/apex-test-run.js';
+import { assertOwnFile } from '../lib/safe-path.js';
 
 /**
  * On a test failure, offer AI failure analysis (when `features.ai` is on and a
@@ -80,6 +81,8 @@ async function runLogicTests(config, options) {
     print.info(`Would run: sf ${args.join(' ')}`);
     return;
   }
+
+  assertOwnFile(path.join(outputDir, 'entry'));
 
   // GUARD(test: test/commands/test.test.js::captures output and offers AI analysis on failure): capture feeds the zero-test guard and AI analysis
   const capture = { stdout: ['inherit', 'pipe'], stderr: ['inherit', 'pipe'], all: true };

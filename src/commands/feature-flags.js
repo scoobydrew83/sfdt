@@ -3,6 +3,7 @@ import path from 'path';
 import { getConfigDir } from '../lib/config.js';
 import { print, emitJson, emitJsonError } from '../lib/output.js';
 import { resolveExitCode } from '../lib/exit-codes.js';
+import { assertOwnFile } from '../lib/safe-path.js';
 
 const FILE_NAME = 'feature-flags.json';
 
@@ -36,6 +37,7 @@ async function readFlags(file) {
 }
 
 async function writeFlags(file, flags) {
+  assertOwnFile(file);
   await fs.outputJson(file, flags, { spaces: 2 });
 }
 
@@ -152,6 +154,7 @@ export function registerFeatureFlagsCommand(program) {
         const file = flagsPath();
         const existed = await fs.pathExists(file);
         if (options.remove) {
+          assertOwnFile(file);
           if (existed) await fs.remove(file);
         } else {
           await writeFlags(file, { disabled: [] });

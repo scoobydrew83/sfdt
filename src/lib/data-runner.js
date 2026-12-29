@@ -3,9 +3,9 @@ import os from 'os';
 import { mkdtemp, rm } from 'fs/promises';
 import fs from 'fs-extra';
 import { glob } from 'glob';
-import { execa } from 'execa';
+import { execa } from './exec.js';
 import { safeParse } from './org-query.js';
-import { assertSetName, openFileContainedForWrite, resolveForExternalRead } from './safe-path.js';
+import { assertOwnFile, assertSetName, openFileContainedForWrite, resolveForExternalRead } from './safe-path.js';
 
 /**
  * Data set import/export runner.
@@ -92,7 +92,9 @@ export async function listDataSets(config) {
 export async function exportDataSet(config, setName, orgAlias) {
   const queries = await readQueries(config, setName);
   const outDir = path.join(dataSetDir(config, setName), 'data');
+  assertOwnFile(path.join(outDir, 'entry'));
   await fs.ensureDir(outDir);
+  for (const name of await fs.readdir(outDir)) assertOwnFile(path.join(outDir, name));
   const args = buildExportArgs(queries, orgAlias, outDir);
   let result;
   try {

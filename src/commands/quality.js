@@ -1,7 +1,9 @@
+import { TRUST_ENV_VAR } from '../lib/config-trust.js';
 import chalk from 'chalk';
 import { loadConfig } from '../lib/config.js';
 import { runScript } from '../lib/script-runner.js';
-import { isAiAvailable, runAiPrompt } from '../lib/ai.js';
+import { isAiAvailable } from '../lib/ai.js';
+import { askAi, printAiAnswer } from '../lib/ai-answer.js';
 import { getPrompt } from '../lib/prompts.js';
 import { print, emitJson, emitJsonError } from '../lib/output.js';
 import { resolveExitCode } from '../lib/exit-codes.js';
@@ -276,6 +278,10 @@ async function runApi67Scan(options) {
   }
 }
 
+function installHint(reason) {
+  return reason.includes(TRUST_ENV_VAR) ? '' : ' Code Analyzer auto-installs with a modern sf CLI, or run: sf plugins install code-analyzer';
+}
+
 export function registerQualityCommand(program) {
   program
     .command('quality')
@@ -340,7 +346,7 @@ export function registerQualityCommand(program) {
             const skippedReason = detectSkippedScan(output);
             if (skippedReason) {
               print.warning(`${label}: static violation scan was SKIPPED — ${skippedReason}.`);
-              print.warning('No scan was performed; this is NOT a clean result. Code Analyzer auto-installs with a modern sf CLI, or run: sf plugins install code-analyzer');
+              print.warning('No scan was performed; this is NOT a clean result.' + installHint(skippedReason));
               print.success(`${label} completed (scan skipped).`);
             } else {
               print.success(`${label} completed.`);
@@ -351,7 +357,7 @@ export function registerQualityCommand(program) {
             qualityOutput += `\n--- ${label} ---\n${output}\n`;
             const skippedReason = detectSkippedScan(output);
             if (skippedReason) {
-              print.warning(`${label}: static violation scan was SKIPPED — ${skippedReason}. Code Analyzer auto-installs with a modern sf CLI, or run: sf plugins install code-analyzer`);
+              print.warning(`${label}: static violation scan was SKIPPED — ${skippedReason}.${installHint(skippedReason)}`);
             }
             print.warning(`${label} found issues: ${err.message}`);
             return output;
@@ -396,18 +402,15 @@ export function registerQualityCommand(program) {
 
             // GUARD(test: test/commands/quality.test.js::U154: without a terminal the fix plan is one printed answer, never an AI): AI session with no terminal hangs CI
             const interactive = !options.agent && !isNonInteractive();
-            const answer = await runAiPrompt(prompt, {
+            const run = await askAi(prompt, {
               config,
               allowedTools: ['Read', 'Grep'],
               cwd: projectRoot,
               aiEnabled: true,
               interactive,
             });
-            if (!interactive) {
-              const plan = answer?.exitCode ? '' : answer?.stdout?.trim();
-              if (plan) console.log(plan);
-              else print.warning('The AI provider returned no fix plan.');
-            }
+            printAiAnswer(run);
+            if (run.problem) print.warning(run.problem);
           } else {
             print.warning('AI features are not available. Skipping fix plan generation.');
           }

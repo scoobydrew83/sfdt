@@ -1,5 +1,6 @@
 import path from 'path';
 import { createRequire } from 'module';
+import { readFileSync } from 'node:fs';
 
 /**
  * The one place sfdt asks "which metadata type and member is this source
@@ -548,12 +549,51 @@ export function readInFileMembers(filePath, content) {
   }
   if (!childType) return null;
   // GUARD(test: test/lib/metadata-delta.test.js::U011: a labels file committed with merge markers deletes no label: the whole): a member lost by the forgiving XML reader would count as deleted
-  const element = childDefinition?.xmlElementName;
-  if (element) {
-    const written = content.replace(/<!--[\s\S]*?-->/g, '').match(new RegExp(`<${element}[\\s>/]`, 'g')) ?? [];
-    if (written.length !== members.size) return null;
-  }
+  if (!readInFull(childDefinition, content, members.size)) return null;
   return { childType, members };
+}
+
+function readInFull(childDefinition, content, readCount) {
+  const element = childDefinition?.xmlElementName;
+  if (!element) return true;
+  const written = content.replace(/<!--[\s\S]*?-->/g, '').match(new RegExp(`<${element}[\\s>/]`, 'g')) ?? [];
+  return written.length === readCount;
+}
+
+function childrenInSource(component) {
+  const children = component.getChildren();
+  if (component.type.strategies?.transformer !== 'nonDecomposed' || !component.xml) return children;
+  const childDefinition = Object.values(component.type.children?.types ?? {})[0];
+  // GUARD(test: test/lib/overwrite-guard.test.js::G09: a labels file that cannot be read in full is unverified, not compared by the labels that could be read): the forgiving XML reader drops members without saying so
+  if (!readInFull(childDefinition, readFileSync(component.xml, 'utf8'), children.length)) {
+    throw new Error('the file cannot be read in full');
+  }
+  return children;
+}
+
+const isSentOnItsOwn = (type) => type.isAddressable !== false;
+
+export function readDeploySource(projectRoot, sourceDirs, members) {
+  const lib = loadSdr();
+  const registry = new lib.RegistryAccess(undefined, projectRoot);
+  const include = new lib.ComponentSet(members.map(({ type, name }) => ({ type, fullName: name })), registry);
+  const set = lib.ComponentSet.fromSource({ fsPaths: sourceDirs, include, registry });
+  const found = [];
+  const unreadable = [];
+  for (const component of set.getSourceComponents()) {
+    const self = { type: component.type.name, name: component.fullName };
+    const parent = component.parent ? { type: component.parent.type.name, name: component.parent.fullName } : null;
+    found.push({ ...self, parent, sentOnItsOwn: isSentOnItsOwn(component.type) });
+    if (parent || !component.type.children) continue;
+    try {
+      for (const child of childrenInSource(component)) {
+        found.push({ type: child.type.name, name: child.fullName, parent: self, sentOnItsOwn: isSentOnItsOwn(child.type) });
+      }
+    } catch (err) {
+      unreadable.push({ ...self, message: firstLine(err) });
+    }
+  }
+  return { found, unreadable };
 }
 
 /**
@@ -627,6 +667,16 @@ export function createForceIgnore(projectRoot) {
       }
     },
   };
+}
+
+/**
+ * The metadata folders, in lower case: `all`, and `strict`, whose files the library resolves by the
+ * folder name wherever it is, also inside a static resource.
+ */
+export function metadataFolders() {
+  const types = Object.values(loadSdr().registry.types).filter((type) => type.directoryName);
+  const names = (list) => new Set(list.map((type) => type.directoryName.split('/')[0].toLowerCase()));
+  return { all: names(types), strict: names(types.filter((type) => type.strictDirectoryName)) };
 }
 
 /**

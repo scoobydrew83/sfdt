@@ -241,7 +241,7 @@ describe('captureSfdt', () => {
     try {
       spawnMock.mockReturnValue(fakeChild('', '', 0));
       await captureSfdt(['audit'], { cliPath: 'C:\\tools\\sfdt.js' });
-      expect(spawnMock.mock.calls[0].slice(0, 2)).toEqual(['node', ['C:\\tools\\sfdt.js', 'audit']]);
+      expect(spawnMock.mock.calls[0].slice(0, 2)).toEqual([expect.stringMatching(/^C:.*\\node$/), ['C:\\tools\\sfdt.js', 'audit']]);
     } finally {
       Object.defineProperty(process, 'platform', platform);
     }

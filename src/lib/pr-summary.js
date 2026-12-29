@@ -1,6 +1,7 @@
 import path from 'path';
 import fs from 'fs-extra';
 import { resolveLogDir } from './ai-context.js';
+import { assertOwnFile } from './safe-path.js';
 
 /**
  * Markdown summaries for pull-request comments: deploy or validation, Apex
@@ -58,6 +59,7 @@ export async function saveSummarySnapshot(config, type, data) {
     const file = SNAPSHOT_FILES[type];
     if (!file) return null;
     const out = path.join(logDirOf(config), file);
+    assertOwnFile(out);
     await fs.outputJson(out, { ...data, savedAt: new Date().toISOString() }, { spaces: 2 });
     return out;
   } catch {
@@ -272,6 +274,10 @@ export function renderQualitySummary(g) {
       `- **Code Analyzer:** ${fresh} new, ${ca.baselineMatched ?? 0} already in the baseline, ${ca.total ?? 0} in ${g.changedFiles?.length ?? 0} changed file(s)` +
         (g.threshold ? `; fails on new violations of severity ${g.threshold} (${SEVERITY_NAMES[g.threshold] ?? g.threshold}) or worse` : ''),
     );
+  }
+  if (g.unscannedLinks?.length) {
+    const more = g.unscannedLinks.length > 10 ? ` and ${g.unscannedLinks.length - 10} more` : '';
+    lines.push(`- **Links and submodules:** ${g.unscannedLinks.length} changed or lead to a change that is not scanned: ${g.unscannedLinks.slice(0, 10).map(cell).join(', ')}${more}. ${updated ? 'The baseline does not cover them' : 'The gate fails; commit the files themselves instead'}`);
   }
   if (g.baseline && !g.baseline.present && !updated) lines.push(`- **Baseline:** none at \`${g.baseline.file}\`; every violation counts as new`);
   if (g.flow) {

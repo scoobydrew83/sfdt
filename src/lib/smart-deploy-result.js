@@ -367,13 +367,16 @@ export const AI_STEP_ERROR_MAX_CHARS = 120;
  * from another program's text.
  */
 export function aiStepFailureWarning(err) {
+  return showControlChars(`The AI step of --ai-fix failed (${aiErrorCause(err)}); the deploy result is unchanged.`);
+}
+
+export function aiErrorCause(err) {
   const message = text(err?.originalMessage) ?? String(err?.message ?? err ?? '');
   let cause = message.split(/\r?\n/)[0];
   const refusedArgument = /^Arguments cannot contain null bytes[^:]*/.exec(cause);
   if (refusedArgument) cause = refusedArgument[0];
   else if ([...cause].length > AI_STEP_ERROR_MAX_CHARS) cause = `${[...cause].slice(0, AI_STEP_ERROR_MAX_CHARS).join('')}…`;
-  const what = [text(err?.name), cause].filter(Boolean).join(': ') || 'unknown error';
-  return showControlChars(`The AI step of --ai-fix failed (${what}); the deploy result is unchanged.`);
+  return [text(err?.name), cause].filter(Boolean).join(': ') || 'unknown error';
 }
 
 /** The argv that shows a finished deploy or validation in full: `sf project deploy report`. */

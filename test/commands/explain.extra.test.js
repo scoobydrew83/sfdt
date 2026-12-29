@@ -26,6 +26,7 @@ vi.mock('../../src/lib/ai.js', () => ({
   isAiAvailable: vi.fn(),
   aiUnavailableMessage: vi.fn().mockReturnValue('AI provider not available'),
   runAiPrompt: vi.fn(),
+  getConfiguredProvider: (config) => config?.ai?.provider || 'claude',
 }));
 
 vi.mock('../../src/lib/output.js', () => ({
@@ -66,6 +67,18 @@ beforeEach(() => {
 });
 
 describe('explain command — additional coverage', () => {
+  it('shows control characters of a deploy result as text', async () => {
+    fs.pathExists.mockResolvedValue(true);
+    const failure = { componentType: 'ApexClass', fullName: 'X', problem: 'bad \u001b]52;c;ZXZpbA==\u0007\u001b[2J end', problemType: 'Error' };
+    const text = JSON.stringify({ status: 1, result: { status: 'Failed', details: { componentFailures: [failure] } } });
+    fs.stat.mockResolvedValue({ size: text.length, isFile: () => true });
+    fs.readFile.mockResolvedValue(text);
+    await createProgram().parseAsync(['node', 'sfdt', 'explain', 'logs/deploy-1.json']);
+    const lines = print.step.mock.calls.flat().join('\n');
+    expect(lines).toContain('ZXZpbA');
+    expect(lines).not.toMatch(/[\u0007\u001b]/);
+  });
+
   it('prints warning when log directory does not exist (no file arg, no --from-stdin)', async () => {
     fs.pathExists.mockResolvedValue(false);
 
@@ -108,7 +121,8 @@ describe('explain command — additional coverage', () => {
 
     await createProgram().parseAsync(['node', 'sfdt', 'explain']);
 
-    expect(print.warning).toHaveBeenCalledWith(expect.stringContaining('No log files'));
+    expect(globMock).toHaveBeenCalledWith(expect.any(Array), expect.objectContaining({ cwd: '/custom/logs' }));
+    expect(print.warning).toHaveBeenCalledWith(expect.stringContaining('No deploy log'));
     expect(process.exitCode).toBe(1);
   });
 

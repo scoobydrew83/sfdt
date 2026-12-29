@@ -12,6 +12,7 @@ vi.mock('../../src/lib/script-runner.js', () => ({
 vi.mock('../../src/lib/ai.js', () => ({
   isAiAvailable: vi.fn(),
   runAiPrompt: vi.fn(),
+  getConfiguredProvider: (config) => config?.ai?.provider || 'claude',
 }));
 
 vi.mock('../../src/lib/output.js', () => ({
@@ -150,7 +151,7 @@ describe('quality command', () => {
 
       runAiPrompt.mockResolvedValue({ stdout: 'half an', stderr: 'no session', exitCode: 1 });
       await createProgram().parseAsync(['node', 'sfdt', 'quality', '--fix-plan']);
-      expect(print.warning).toHaveBeenCalledWith(expect.stringContaining('no fix plan'));
+      expect(print.warning).toHaveBeenCalledWith('The AI provider failed: no session.');
       expect(log).toHaveBeenCalledTimes(1);
     } finally {
       vi.unstubAllEnvs();

@@ -1,7 +1,8 @@
 import path from 'path';
 import fs from 'fs-extra';
-import { execa } from 'execa';
+import { execa } from './exec.js';
 import { safeParse } from './org-query.js';
+import { assertOwnFile } from './safe-path.js';
 
 /**
  * Scratch org and pool management.
@@ -125,6 +126,7 @@ export async function readPool(config) {
 
 export async function writePool(config, pool) {
   const file = poolFile(config);
+  assertOwnFile(file);
   await fs.ensureDir(path.dirname(file));
   await fs.writeJson(file, pool, { spaces: 2 });
 }

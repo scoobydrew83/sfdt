@@ -384,6 +384,21 @@ suite('MCP tools against a project and an org', () => {
     for (const b of [body, mcp.body]) expect(b).toMatchObject({ status: 0, warnings: [], result: { ok: true, retrieved, changed: 0 } });
   }, 60_000);
 
+  it.each([['quality', 'quality-latest.json'], ['deploy', 'deploy-results']])('sfdt_logs gives the model nothing from behind a link: %s', async (type, at) => {
+    const outside = path.join(dir, `outside-${type}`);
+    fs.mkdirSync(outside);
+    fs.writeFileSync(path.join(outside, '1.json'), '{"secret":"canary"}');
+    const place = path.join(project, 'logs', at);
+    fs.mkdirSync(path.dirname(place), { recursive: true });
+    fs.rmSync(place, { recursive: true, force: true });
+    fs.symlinkSync(type === 'deploy' ? outside : path.join(outside, '1.json'), place);
+    const res = await call(client, 'sfdt_logs', { type });
+    fs.unlinkSync(place);
+    expect(res.isError).toBe(true);
+    expect(res.text).toMatch(/not allowed|outside the project/);
+    expect(res.text).not.toContain('canary');
+  }, 60_000);
+
   it('U159: sfdt_drift returns the drift, not an unreadable run', async () => {
     const res = await call(client, 'sfdt_drift');
     expect(res.isError, res.text).toBe(false);

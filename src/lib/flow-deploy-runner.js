@@ -1,4 +1,4 @@
-import { execa } from 'execa';
+import { execa } from './exec.js';
 import { loadConfig } from './config.js';
 import { verifyBrowserOrg } from './bridge/org-guard.js';
 

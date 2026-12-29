@@ -1,4 +1,4 @@
-import { execa } from 'execa';
+import { execa } from './exec.js';
 
 /**
  * Thin SOQL helper over the Salesforce CLI (`sf data query --json`).

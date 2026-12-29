@@ -7,6 +7,7 @@ import { detectProject, getProjectRoot } from '../lib/project-detect.js';
 import { print } from '../lib/output.js';
 import { resolveExitCode } from '../lib/exit-codes.js';
 import { AI_PROVIDERS, resolveInitOptions, defaultAnswers, orgQuestions } from '../lib/init-options.js';
+import { assertOwnFile } from '../lib/safe-path.js';
 
 const CONFIG_DIR = '.sfdt';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -233,6 +234,7 @@ export function registerInitCommand(program) {
           if (useSubpath) manifestLayout = 'subpath';
         }
 
+        assertOwnFile(path.join(configDir, 'config.json'));
         await fs.ensureDir(configDir);
 
         const config = await buildConfigTemplate({
@@ -274,6 +276,7 @@ export function registerInitCommand(program) {
         ];
 
         for (const file of files) {
+          assertOwnFile(path.join(configDir, file.name));
           await fs.writeJson(path.join(configDir, file.name), file.data, { spaces: 2 });
         }
 

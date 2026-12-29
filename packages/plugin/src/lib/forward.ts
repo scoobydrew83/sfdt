@@ -57,7 +57,7 @@ export function entrypoint(root?: URL): string {
  * @param args - The sfdt argv (command path + flags), e.g. ['scratch','create'].
  */
 export async function forward(args: string[]): Promise<never> {
-  const result = await execa('node', [entrypoint(), ...args], {
+  const result = await execa(process.execPath, [entrypoint(), ...args], {
     stdio: 'inherit',
     env: { ...process.env, SFDT_NON_INTERACTIVE: 'true' },
     reject: false,
