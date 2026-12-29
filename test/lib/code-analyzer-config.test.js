@@ -129,7 +129,9 @@ engines:
       };
       const probe = (analyzer, cwd) => {
         const at = add(analyzer, '@salesforce/code-analyzer', '');
+        const client = path.join(dir, 'client/node_modules/@salesforce/core/index.js');
         fs.writeFileSync(path.join(at, 'probe.js'), `
+          ${fs.existsSync(client) ? `require(${JSON.stringify(client)});` : ''}
           const { createRequire } = require('node:module');
           const load = (from, what) => { try { return createRequire(from)(what); } catch (err) { return err.code; } };
           const [project, config] = process.argv.slice(2);
@@ -141,10 +143,11 @@ engines:
         return [run(), run(config)];
       };
 
-      it.each(['clone', 'clone/app'])(`${name}, planted in %s`, (folder) => {
+      it.each(['.', 'clone', 'clone/app'])(`${name}, planted in %s`, (folder) => {
         fs.mkdirSync(path.join(dir, 'clone/app'), { recursive: true });
         fs.mkdirSync(path.join(dir, 'clone/.git'));
         add(folder, 'planted', 'planted');
+        add('client', '@salesforce/core', '');
         add('analyzer', 'own', 'own');
         expect(probe('analyzer', 'clone/app')).toEqual(['planted data own true', 'MODULE_NOT_FOUND data own true']);
       });

@@ -5,11 +5,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { assertOwnFile } from '../../src/lib/safe-path.js';
 import { archiveSnapshot, writeLog, writeRawLog } from '../../src/lib/log-writer.js';
 import { saveSummarySnapshot } from '../../src/lib/pr-summary.js';
-import { recordRun } from '../../src/lib/run-history.js';
+import { queryRuns, recordRun } from '../../src/lib/run-history.js';
 import { recordIntent } from '../../src/lib/ledger.js';
 import { writePool } from '../../src/lib/scratch-pool.js';
 import { setPromptOverride } from '../../src/lib/prompts.js';
 import { cleanupParkedResults, parkIfNeeded } from '../../src/lib/mcp-parking.js';
+import { assertScriptResults, runScript } from '../../src/lib/script-runner.js';
+import { generateDocs } from '../../src/lib/doc-generator.js';
 import { persistApexGuruSnapshot } from '../../src/lib/apexguru-runner.js';
 
 let top;
@@ -63,6 +65,18 @@ describe('assertOwnFile', () => {
   });
 });
 
+describe('a script does not start when its results would go through a link', () => {
+  it.each([
+    ['ops/drift.sh', 'logs/drift-latest.json', 'keep'],
+    ['ops/rollback.sh', 'logs/rollback-backups', ''],
+    ['core/enhanced-test-runner.sh', 'logs/test-results', ''],
+  ])('%s', async (script, at, target) => {
+    expect(() => assertScriptResults(script, { _projectRoot: project })).not.toThrow();
+    link(at, path.join('../../outside', target));
+    await expect(runScript(script, { _projectRoot: project, logDir: logs() })).rejects.toThrow(/outside the project|not allowed/);
+  });
+});
+
 describe('sfdt writes none of its own files through a link in the repository', () => {
   const config = () => ({ _projectRoot: project, _configDir: path.join(project, '.sfdt'), logDir: logs() });
   const writers = {
@@ -83,6 +97,20 @@ describe('sfdt writes none of its own files through a link in the repository', (
     link(folder, path.relative(path.dirname(path.join(project, folder)), outside));
     await Promise.resolve().then(write).catch((err) => expect(err.message).toMatch(/outside the project|not allowed/));
     expect(fs.readdirSync(outside)).toEqual(['keep']);
+  });
+
+  it.each(['history.db', 'history.db-journal'])('the run history, when %s is a link', async (name) => {
+    link(`logs/${name}`, '../../outside/keep');
+    await recordRun(logs(), { type: 'audit' });
+    expect(queryRuns(logs())).toEqual([]);
+    expect(fs.readFileSync(path.join(outside, 'keep'), 'utf8')).toBe('KEEP');
+    expect(fs.existsSync(path.join(logs(), 'history.db')) && name !== 'history.db').toBe(false);
+  });
+
+  it('the generated docs', async () => {
+    link('docs/index.md', '../../outside/keep');
+    await expect(generateDocs(config())).rejects.toThrow(/not allowed/);
+    expect(fs.readFileSync(path.join(outside, 'keep'), 'utf8')).toBe('KEEP');
   });
 
   it('and removes no old parked result through one', async () => {

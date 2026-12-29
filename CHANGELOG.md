@@ -24,7 +24,8 @@ its first menu (#169).
 - Code Analyzer no longer runs when the project's `code-analyzer.yml` has a setting not known to be safe,
   such as `eslint_config_file` or `custom_rulesets`; `sfdt quality --gate` then fails. If you trust the
   repository, set `SFDT_ALLOW_UNSAFE_CONFIG=1`.
-- When your `logs` folder is a link that leads out of the project, sfdt no longer writes logs there.
+- When your `logs` folder is a link that leads out of the project, sfdt no longer writes logs there,
+  and `sfdt test`, `sfdt drift` and `sfdt rollback` stop with an error before they start.
 - `sfdt explain` with no file reads the latest deploy log only, no longer the newest log of any kind.
 
 ### Security
@@ -49,8 +50,8 @@ its first menu (#169).
   the React version and the browsers itself. The results stay the same, except in a project that sets `eslint_ignore_file`: there `eslint-disable` comments have no effect.
 - **sfdt does not write its own files through a link in the repository.** A link committed as, for example,
   `logs/quality-gate-latest.json` made `sfdt quality --gate` overwrite the file it leads to. The logs,
-  results and ledger in the log folder and the files in `.sfdt` are now refused when they are a link or when
-  a linked folder leads out of the project.
+  results, run history and ledger in the log folder, the files in `.sfdt` and the pages of `sfdt docs generate`
+  are now refused when they are a link or when a linked folder leads out of the project.
 - **git does not take a folder with the files of a bare repository for a repository.** When the sfdt project
   is a subfolder of the clone, such files in it could name a command that `sfdt preflight` and other
   commands then ran. sfdt sets git's `safe.bareRepository=explicit` for every program it starts (git 2.38

@@ -25,6 +25,7 @@ function dbPathFor(logDir) {
 }
 
 function openDb(logDir) {
+  for (const suffix of ['', '-journal', '-wal', '-shm']) assertOwnFile(dbPathFor(logDir) + suffix);
   const db = new DatabaseSync(dbPathFor(logDir));
   db.exec(SCHEMA);
   return db;

@@ -20,7 +20,7 @@ import { writeLog, parseSfdtLogLines, readLatestLog } from '../log-writer.js';
 import { setNestedValue, coerceConfigValue } from '../config-utils.js';
 import { loadConfig } from '../config.js';
 import { getPrompt, getAllPrompts, setPromptOverride, resetPromptOverride, interpolate } from '../prompts.js';
-import { buildScriptEnv } from '../script-runner.js';
+import { assertScriptResults, buildScriptEnv } from '../script-runner.js';
 import { defaultApiVersion } from '../api-version-default.js';
 import { fetchOrgInventory, fetchInventory, listMetadataTypes, listMetadataMembers } from '../org-inventory.js';
 import { isSafeGitRef, resolveBaseRef } from '../git-utils.js';
@@ -253,7 +253,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
       const template = await fs.readJson(TEMPLATE_PATH);
       const configData = { ...template, projectName: projectName.trim(), defaultOrg };
 
-      assertOwnFile(path.join(configDir, 'config.json'));
+      for (const name of ['config.json', 'environments.json', 'pull-config.json', 'test-config.json']) assertOwnFile(path.join(configDir, name));
       await fs.ensureDir(configDir);
       await fs.writeJson(path.join(configDir, 'config.json'), configData, { spaces: 2 });
       await fs.writeJson(path.join(configDir, 'environments.json'), {
@@ -909,6 +909,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
 
       const projectRoot = config._projectRoot ?? process.cwd();
       const scriptPath = path.join(SCRIPTS_DIR, cmd.script);
+      assertScriptResults(cmd.script, config);
 
       const scriptEnv = {
         ...buildScriptEnv(config),
