@@ -147,8 +147,8 @@
         "U191: npx vitest run -t \"U191:\" runs at least one test and passes",
         "U101: npx vitest run -t \"U101:\" runs at least one test and passes"
       ],
-      "passes": false,
-      "evidence": ""
+      "passes": true,
+      "evidence": "2026-12-29, branch claude/build-n7-api-version-source-2. U101's Spring '27 entry: verified at 118c5c0 by an independent verifier (round 1, pass: every fact and source in the API 69.0 entry quoted from Salesforce's developer docs; the two 69 tests fail on develop ec2a9cf and pass on the branch; defaults stay 68.0 until 2027-02-01; the freshness test passes with the clock at 2027-02-01, 03-15 and 05-31). 013b30c then took the verifier's wording suggestions; no code changed. The other 16 ids: verified at 468d078 (round 2, pass) and merged in #99. Titled tests at 013b30c, all passed: U008 3, U012 2, U027 1, U046 1, U054 1, U095 4, U134 1, U135 2, U137 1, U141 2, U146 4, U152 1, U163 1, U178 2, U190 2, U191 4, U101 4. Full run at that commit: 11920 passed, 0 failed; npm run lint and npm run check:all-contracts exit 0."
     },
     {
       "id": "F-N8",
