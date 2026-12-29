@@ -37,7 +37,7 @@ suppressions: { disable_suppressions: false }
 rules: { pmd: { ApexDoc: { severity: 5 } } }
 engines:
   regex: { custom_rules: { NoX: { regex: /x/g, description: d } } }
-  pmd: { java_command: null, custom_rulesets: [rules.xml], java_classpath_entries: [] }
+  pmd: { java_command: null, custom_rulesets: [], java_classpath_entries: [] }
   eslint: { eslint_config_file: null, auto_discover_eslint_config: false }
   flow: { disable_engine: true, python_command: null }
 `);
@@ -53,6 +53,7 @@ engines:
     ['engines.flow.Python_Command', 'ENGINES: { flow: { Python_Command: ./py } }'],
     ['engines.flow.python_command', 'x: &a { python_command: ./py }\nengines: { flow: { <<: *a } }'],
     ['engines.new.unknown_setting', 'engines: { new: { unknown_setting: 1 } }'],
+    ['engines.pmd.custom_rulesets', 'engines: { pmd: { custom_rulesets: [rules.xml] } }'],
     ['log_folder', 'log_folder: /repo'],
   ])('refuses %s', (setting, text) => {
     write(text);

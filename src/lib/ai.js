@@ -609,7 +609,7 @@ async function streamHttpResponse(messages, systemPrompt, config, onChunk, onPro
 
     if (!res.ok || !res.body) {
       const errBody = await res.text().catch(() => '');
-      throw new Error(hideHttpSecrets(`HTTP ${res.status} ${res.statusText}: ${errBody}`, httpCfg));
+      throw new Error(`HTTP ${res.status} ${res.statusText}: ${errBody}`);
     }
 
     const decoder = new TextDecoder();
@@ -641,6 +641,10 @@ async function streamHttpResponse(messages, systemPrompt, config, onChunk, onPro
     // GUARD(test: test/ai.test.js::processes a trailing event when the server closes without [DONE]): the last SSE event can come without a blank line
     buffer += decoder.decode();
     if (buffer.trim()) processEvent(buffer);
+  } catch (err) {
+    const message = hideHttpSecrets(err.message, httpCfg);
+    if (message === err.message) throw err;
+    throw new Error(message);
   } finally {
     clearTimeout(idleTimer);
   }

@@ -12,7 +12,6 @@ const SAFE_ENGINE_SETTINGS = new Set([
   'file_extensions',
   'rule_languages',
   'custom_rules',
-  'custom_rulesets',
   'minimum_tokens',
   'skip_duplicate_files',
   'eslint_ignore_file',
@@ -55,7 +54,8 @@ function unsafeSettings(config) {
 /**
  * Why Code Analyzer must not run in this project, or null. It loads `code-analyzer.yml` from the
  * folder it runs in, and settings such as `eslint_config_file` and `python_command` make it run
- * code from that repository. Only settings known to run nothing are accepted.
+ * code from that repository; a PMD ruleset can read environment variables and send them to a server.
+ * Only settings known to do neither are accepted.
  *
  * @param {string} projectRoot
  * @returns {string|null}
@@ -73,7 +73,7 @@ export function refusedAnalyzerConfig(projectRoot) {
     }
     if (settings.length) {
       const names = settings.map((s) => JSON.stringify(s).slice(1, -1).slice(0, 100)).slice(0, 5).join(', ');
-      return `${name} sets ${names}, which can run code from this repository; set ${TRUST_ENV_VAR}=1 if you trust it`;
+      return `${name} sets ${names}, not on the list of settings known to be safe (some run code from the repository); set ${TRUST_ENV_VAR}=1 if you trust it`;
     }
   }
   return null;

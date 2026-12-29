@@ -43,6 +43,10 @@ describe('guarded workarounds', () => {
     for (const [dir, org] of [['linked-folder', 'dev'], ['cache', 'dev'], ['cache', 'dangling'], ['cache', 'side']]) {
       expect(() => initCache(join(tmpDir, dir), org), `${dir}/${org}`).toThrow(/symlinks are not allowed/);
     }
+    const project = join(tmpDir, 'project');
+    mkdirSync(project);
+    symlinkSync(outside, join(project, '.sfdt'));
+    expect(() => initCache(join(project, '.sfdt', 'cache'), 'dev')).toThrow(/leads outside the project/);
     expect(readdirSync(outside)).toEqual(['app.db']);
     expect(readFileSync(join(outside, 'app.db'), 'utf8')).toBe('');
   });

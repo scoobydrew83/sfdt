@@ -1,3 +1,4 @@
+import { TRUST_ENV_VAR } from '../lib/config-trust.js';
 import chalk from 'chalk';
 import { loadConfig } from '../lib/config.js';
 import { runScript } from '../lib/script-runner.js';
@@ -277,6 +278,10 @@ async function runApi67Scan(options) {
   }
 }
 
+function installHint(reason) {
+  return reason.includes(TRUST_ENV_VAR) ? '' : ' Code Analyzer auto-installs with a modern sf CLI, or run: sf plugins install code-analyzer';
+}
+
 export function registerQualityCommand(program) {
   program
     .command('quality')
@@ -341,7 +346,7 @@ export function registerQualityCommand(program) {
             const skippedReason = detectSkippedScan(output);
             if (skippedReason) {
               print.warning(`${label}: static violation scan was SKIPPED — ${skippedReason}.`);
-              print.warning('No scan was performed; this is NOT a clean result. Code Analyzer auto-installs with a modern sf CLI, or run: sf plugins install code-analyzer');
+              print.warning('No scan was performed; this is NOT a clean result.' + installHint(skippedReason));
               print.success(`${label} completed (scan skipped).`);
             } else {
               print.success(`${label} completed.`);
@@ -352,7 +357,7 @@ export function registerQualityCommand(program) {
             qualityOutput += `\n--- ${label} ---\n${output}\n`;
             const skippedReason = detectSkippedScan(output);
             if (skippedReason) {
-              print.warning(`${label}: static violation scan was SKIPPED — ${skippedReason}. Code Analyzer auto-installs with a modern sf CLI, or run: sf plugins install code-analyzer`);
+              print.warning(`${label}: static violation scan was SKIPPED — ${skippedReason}.${installHint(skippedReason)}`);
             }
             print.warning(`${label} found issues: ${err.message}`);
             return output;

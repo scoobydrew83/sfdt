@@ -673,13 +673,16 @@ describe('http provider — runAiPrompt', () => {
     vi.stubEnv('SFDT_TEST_AI_HEADER', 'fake-gateway-654321');
     const config = { ai: { provider: 'http', baseURL: 'http://localhost:1/v1', apiKeyEnv: 'SFDT_TEST_AI_KEY', headersEnv: { 'x-gw': 'SFDT_TEST_AI_HEADER' } } };
     const echo = 'bad key fake-key-123456 and fake-gateway-654321';
+    vi.stubEnv('SFDT_TEST_AI_ENCODED', 'fake/way=1+2');
+    config.ai.headersEnv['x-enc'] = 'SFDT_TEST_AI_ENCODED';
     try {
       const texts = [];
-      vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 401, statusText: 'Unauthorized', text: async () => echo }));
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 401, statusText: 'Unauthorized', text: async () => `${echo} ${encodeURIComponent('fake/way=1+2')}` }));
       texts.push((await runAiPrompt('p', { config })).stderr);
-      texts.push(await streamAiResponse([{ role: 'user', content: 'p' }], 's', { config, onChunk: () => {} }).then(() => '', (err) => err.message));
+      texts.push(await streamAiResponse([{ role: 'user', content: 'p' }], 's', { config }, () => {}).then(() => '', (err) => err.message));
       vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error(`${echo} at http://me:pass@localhost`)));
       texts.push((await runAiPrompt('p', { config })).stderr);
+      texts.push(await streamAiResponse([{ role: 'user', content: 'p' }], 's', { config }, () => {}).then(() => '', (err) => err.message));
       for (const text of texts) {
         expect(text).toContain('bad key [REDACTED] and [REDACTED]');
         expect(text).not.toMatch(/fake-|me:pass/);

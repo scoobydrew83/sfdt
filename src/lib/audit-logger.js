@@ -71,15 +71,30 @@ const SENSITIVE_KEYS = [
   'sfdxauthurl',
 ];
 
-const CODE_IN_VALUE_RE = /[\s;]|\*\/|-->|\((?!\))/;
-const CODE_IN_QUOTED_VALUE_RE = /[\r\n;"'`]|\*\/|-->|\w\(|\/.*\(/;
+const MAX_PLAIN_CHARS = 4000;
+const VALUE_NAME = '[\\w.$/+~:@#%^!-]*(?:<[\\w.]+>?)?(?:\\(\\))?';
+const PLAIN_VALUE_RE = new RegExp(`^={0,2}\`?[$!]?\\{*!?(?:\\[REDACTED\\w*\\]|${VALUE_NAME})=*[)\\]}:>\`]*(?:<\\/[\\w:-]+>?)*$`);
+const CODE_IN_QUOTED_VALUE_RE = /[\r\n;]|(?<!\w)["'`]|["'`](?!\w)|\*\/|-->|\w\(|\/.*[(=]/;
+
+function looksPlain(text) {
+  return text.length <= MAX_PLAIN_CHARS && PLAIN_VALUE_RE.test(text);
+}
+
+function looksPlainQuoted(text) {
+  return !CODE_IN_QUOTED_VALUE_RE.test(text);
+}
+
+function linesAround(text, start, length) {
+  const end = text.indexOf('\n', start + length);
+  return text.slice(text.lastIndexOf('\n', start - 1) + 1, end === -1 ? text.length : end);
+}
 
 /**
  * Recursively redacts sensitive patterns in strings, arrays, and objects.
  *
  * @param {any} value
- * @param {() => void} [onHiddenCode] Called when the text a redaction removed from a string could
- *   be source code (several lines, a statement, a call with arguments) and not only a secret value.
+ * @param {(lines: string) => void} [onHiddenCode] Called with the lines around a redaction in a string
+ *   when the removed text could be source code and is not a plain value, a name or `name()`.
  * @returns {any}
  */
 export function redactSensitiveData(value, onHiddenCode) {
@@ -88,15 +103,16 @@ export function redactSensitiveData(value, onHiddenCode) {
   }
 
   if (typeof value === 'string') {
-    const hide = (hidden, match = hidden, pattern = CODE_IN_VALUE_RE) => {
-      if (onHiddenCode && (pattern.test(hidden) || /[\r\n]/.test(match))) onHiddenCode();
+    const report = (isPlain, match, offset, text) => {
+      if (onHiddenCode && (!isPlain || /[\r\n]/.test(match))) onHiddenCode(linesAround(text, offset, match.length));
     };
-    const hideAs = (label) => (match) => {
-      hide(match);
+    const hideAs = (label) => (match, ...rest) => {
+      const [offset, text] = rest.slice(-2);
+      report(looksPlain(match), match, offset, text);
       return label;
     };
-    const hideAfterScheme = (match, scheme) => {
-      hide(match.slice(scheme.length).trimStart(), match);
+    const hideAfterScheme = (match, scheme, offset, text) => {
+      report(looksPlain(match.slice(scheme.length).trimStart()), match, offset, text);
       return `${scheme} [REDACTED]`;
     };
 
@@ -105,8 +121,8 @@ export function redactSensitiveData(value, onHiddenCode) {
     redacted = redacted.replace(ACCESS_TOKEN_USER_RE, hideAs('[REDACTED_USER_TOKEN]'));
     redacted = redacted.replace(REFRESH_TOKEN_RE, hideAs('[REDACTED_REFRESH_TOKEN]'));
 
-    redacted = redacted.replace(SENSITIVE_CLI_ARGS_RE, (match, flag, arg) => {
-      hide(arg, match);
+    redacted = redacted.replace(SENSITIVE_CLI_ARGS_RE, (match, flag, arg, offset, text) => {
+      report(looksPlain(arg), match, offset, text);
       return `${flag} [REDACTED]`;
     });
 
@@ -115,19 +131,19 @@ export function redactSensitiveData(value, onHiddenCode) {
     redacted = redacted.replace(SFDX_AUTH_URL_RE, hideAs('[REDACTED_SFDX_AUTH_URL]'));
     redacted = redacted.replace(BEARER_RE, hideAfterScheme);
     redacted = redacted.replace(BASIC_AUTH_RE, hideAfterScheme);
-    redacted = redacted.replace(SECRET_ELEMENT_RE, (match, name, attributes, content, space) => {
-      hide(content);
+    redacted = redacted.replace(SECRET_ELEMENT_RE, (match, name, attributes, content, space, offset, text) => {
+      report(looksPlain(content), match, offset, text);
       return `<${name}${attributes}>[REDACTED]</${name}${space}>`;
     });
     redacted = redacted.replace(
       SECRET_ASSIGNMENT_RE,
       // GUARD(test: test/lib/audit-logger.test.js::preserves the quoting style of a redacted assignment): quotes must survive redaction or JSON breaks
-      (match, key, sep, quote, quoted, bare) => {
+      (match, key, sep, quote, quoted, bare, offset, text) => {
         if (quoted === undefined) {
-          hide(bare, match);
+          report(looksPlain(bare), match, offset, text);
           return `${key}${sep}[REDACTED]`;
         }
-        hide(quoted, match, CODE_IN_QUOTED_VALUE_RE);
+        report(looksPlainQuoted(quoted), match, offset, text);
         return `${key}${sep}${quote}[REDACTED]${quote}`;
       },
     );

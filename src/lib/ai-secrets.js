@@ -6,7 +6,7 @@ function configuredSecrets({ apiKey, headers, headersEnv }) {
     .filter(Boolean)
     .map((value) => String(value).trim());
   const words = values.flatMap((value) => value.split(/\s+/)).filter((word) => word.length >= MIN_SECRET_WORD_CHARS);
-  const spellings = [...values, ...words].flatMap((value) => [value, JSON.stringify(value).slice(1, -1)]);
+  const spellings = [...values, ...words].flatMap((value) => [value, JSON.stringify(value).slice(1, -1), encodeURIComponent(value.toWellFormed())]);
   return [...new Set(spellings)].filter((value) => value.length >= MIN_SECRET_CHARS).sort((a, b) => b.length - a.length);
 }
 

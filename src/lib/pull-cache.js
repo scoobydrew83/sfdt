@@ -36,10 +36,18 @@ function refuseLinks(paths) {
   }
 }
 
+function refuseLinkOutOfProject(configDir) {
+  if (!fs.lstatSync(configDir, { throwIfNoEntry: false })?.isSymbolicLink()) return;
+  const project = fs.realpathSync(path.dirname(configDir));
+  const real = fs.existsSync(configDir) ? fs.realpathSync(configDir) : '';
+  if (!real.startsWith(project + path.sep)) throw new Error(`Invalid cache path: ${configDir} is a link that leads outside the project`);
+}
+
 export function initCache(cacheDir, orgAlias) {
   const dbPath = cachePath(cacheDir, orgAlias);
   // GUARD(test: test/lib/pull-cache.test.js::a linked cache folder or file is refused and what it points to is left alone): a committed link would make sfdt write into another database
   refuseLinks([cacheDir, dbPath, ...['-journal', '-wal', '-shm'].map((suffix) => dbPath + suffix)]);
+  refuseLinkOutOfProject(path.dirname(cacheDir));
   fs.ensureDirSync(cacheDir);
   const db = new DatabaseSync(dbPath);
   db.exec(SCHEMA);

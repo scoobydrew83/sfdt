@@ -1016,6 +1016,14 @@ describe('the prompt is measured as it is sent (U062)', () => {
     }
   });
 
+  it('code in a staticresources folder inside another metadata folder is reviewed', () => {
+    const root = 'force-app/main/default';
+    const bundles = ['uiBundles/app/src', 'experiences/s', 'waveTemplates/w', 'digitalExperiences/site/x', 'lwc/a'].map((d) => `${root}/${d}/staticresources/evil.js`);
+    const { reviewed, excluded } = selectReviewFiles([...bundles, `${root}/staticresources/lib/lwc/a.js`].map((path) => ({ status: 'M', path })), ['force-app']);
+    expect(reviewed.map((f) => f.path)).toEqual(bundles);
+    expect(excluded.map((f) => f.reason)).toEqual(['static resource']);
+  });
+
   it('a change to the folder that holds a package directory is in scope', () => {
     const { reviewed } = selectReviewFiles([{ status: 'M', path: 'packages/core' }, { status: 'M', path: 'packages/co' }], ['packages/core/src']);
     expect(reviewed.map((f) => f.path)).toEqual(['packages/core']);

@@ -11,6 +11,7 @@ import { postPrComment } from './github-pr.js';
 import { resolveExitCode } from './exit-codes.js';
 import { parseDiffToMetadata } from './metadata-mapper.js';
 import { packageDiffScope } from './source-dirs.js';
+import { listRegistryTypes } from './metadata-registry.js';
 import { refusedAnalyzerConfig } from './code-analyzer-config.js';
 import { readApexMetaVersion } from './apex-meta-version.js';
 import { FINDINGS_BLOCK_SECTION, countFindings, evaluateGate, readReview } from './review-reading.js';
@@ -136,14 +137,20 @@ function inDir(file, dir) {
   return dir === '.' || file === dir || file.startsWith(`${dir}/`);
 }
 
+let metadataFolders;
+
+function isMetadataFolder(folder) {
+  metadataFolders ??= new Set(listRegistryTypes().map((type) => type.directoryName?.split('/')[0].toLowerCase()).filter(Boolean));
+  return metadataFolders.has(folder.toLowerCase());
+}
+
 function whyLeftOut(filePath, dirs) {
   const file = filePath.replace(/\\/g, '/');
   // GUARD(test: test/lib/review-runner.test.js::a change to the folder that holds a package directory is in scope): it can only be a link or a submodule, which replaces the package directory
   if (!dirs.some((d) => inDir(file, d) || d.startsWith(`${file}/`))) return 'outside package directories';
-  if (/(?:^|\/)staticresources[/]/.test(file) && !/(?:^|\/)(?:classes|triggers|lwc|aura|pages|components)\/(?:.*\/)?staticresources[/]/.test(file)) {
-    return 'static resource';
-  }
-  return null;
+  const folders = file.split('/').slice(0, -1);
+  // GUARD(test: test/lib/review-runner.test.js::code in a staticresources folder inside another metadata folder is reviewed): a bundle can hold a folder of any name
+  return folders.find(isMetadataFolder) === 'staticresources' ? 'static resource' : null;
 }
 
 export function selectReviewFiles(entries, packageDirs) {
@@ -181,8 +188,8 @@ export async function collectReviewDiff({ projectRoot, base, files, maxBytes, ex
       if (gitFailed(result)) throw gitFailure(`git diff ${base}...HEAD -- ${f.path}`, result);
       // GUARD(test: test/lib/review-runner.test.js::U062: a private key in a file that is cut is redacted): half a private key no longer looks like one
       let hidesCode = false;
-      const patch = redactSensitiveData(result.stdout || '', () => {
-        hidesCode = true;
+      const patch = redactSensitiveData(result.stdout || '', (lines) => {
+        if (/^[+-]/m.test(lines)) hidesCode = true;
       });
       cache.set(f.path, { patch, hidesCode });
     }
