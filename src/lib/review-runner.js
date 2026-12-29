@@ -139,8 +139,9 @@ function inDir(file, dir) {
 
 function isStaticResource(file) {
   const { all, strict } = metadataFolders();
-  const folders = file.toLowerCase().split('/').slice(0, -1).filter((folder) => all.has(folder));
-  return folders[0] === 'staticresources' && !folders.some((folder) => folder !== 'staticresources' && strict.has(folder));
+  const folders = file.split('/').slice(0, -1).filter((folder) => all.has(folder.toLowerCase()));
+  // GUARD(test: test/lib/review-runner.test.js::a folder spelled StaticResources is no static resource folder): Salesforce matches the name with its case and deploys a class in it
+  return folders[0] === 'staticresources' && !folders.some((folder) => folder !== 'staticresources' && strict.has(folder.toLowerCase()));
 }
 
 function whyLeftOut(filePath, dirs) {

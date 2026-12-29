@@ -75,11 +75,11 @@ const MAX_PLAIN_CHARS = 4000;
 const VALUE_PARTS = '(?:[\\w.$/+~:@#%^!-]|\\(\\)|\\[\\d*\\]|\\?\\.)*(?:<[\\w.]+>?)?';
 const PLAIN_VALUE_RE = new RegExp(`^\`?[$!]?\\{*!?(?:\\[REDACTED\\w*\\]|${VALUE_PARTS})=*[)\\]}:>\`]*(?:<\\/[\\w:-]+>?)*$`);
 const COMPARED_NAME_RE = /^={1,2}[\w.$]+(?:\(\))?[)\]}]*\{?$/;
-const HIDDEN_EFFECT_RE = /--!?>|\*\/|\w(?:--|\+\+)/;
+const HIDDEN_EFFECT_RE = /--!?>|\*\/|\w(?:--|\+\+)|(?:--|\+\+)\w/;
 
-const CODE_IN_QUOTED_VALUE_RE = /[\r\n;]|(?<!\w)["'`]|["'`](?!\w)|\*\/|--!?>|\w\(|\/.*\(|\|\||&&|^\s*(?:[+=|&?:),\]}%^]|!=|\.\w|(?:in|instanceof|like|and|or)\b)/i;
-const CODE_BY_ASSIGNMENT_RE = /^\s*[<>*/-].*[=(]|\/.*=/;
-const PLAIN_QUOTED_RE = /^(?:https?:\/\/[^\s"'()]*|[A-Za-z0-9+/]{16,}={0,2}|\s*\+\s*[\w.]+(?:\(\))?\s*\+\s*)$/;
+const CODE_IN_QUOTED_VALUE_RE = /[\r\n;]|(?<!\w)["'`]|["'`](?!\w)|\*\/|--!?>|\w\(|\/.*\(|\|\||&&|^\s*(?:[+=|&?:),\]}%^]|!=|\.\w|\[(?![\w .-]*\]$)|(?:in|instanceof|like|and|or)\b)/i;
+const CODE_BY_ASSIGNMENT_RE = /^\s*[<>*/-].*[=(|&]|\/.*=/;
+const PLAIN_QUOTED_RE = /^(?:https?:\/\/[\w.~:/?#@!$&+,=%-]*|[A-Za-z0-9+/]{16,}={0,2}|\s*\+\s*[\w.]+(?:\(\))?\s*\+\s*)$/;
 
 function looksPlain(text) {
   if (text.length > MAX_PLAIN_CHARS || HIDDEN_EFFECT_RE.test(text)) return false;
