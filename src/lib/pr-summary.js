@@ -1,6 +1,7 @@
 import path from 'path';
 import fs from 'fs-extra';
 import { resolveLogDir } from './ai-context.js';
+import { showControlChars } from './control-chars.js';
 import { assertOwnFile } from './safe-path.js';
 
 /**
@@ -50,11 +51,14 @@ export function stickyMarker(key) {
 const logDirOf = resolveLogDir;
 
 const pct = (n) => (n === null || n === undefined || Number.isNaN(Number(n)) ? 'n/a' : `${Math.round(Number(n) * 10) / 10}%`);
-// GUARD(test: test/lib/pr-summary.test.js::CodeQL #143: a backslash in a cell cannot escape the column pipe): a backslash at the end would undo the escaped column break
-const cell = (s) => String(s ?? '').replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\s+/g, ' ').slice(0, 200);
+/** Text that can come from the checked branch as a code span, so nothing in it is a link, a mention or HTML. */
+export const plainText = (s, { limit = 200 } = {}) => {
+  const text = showControlChars(String(s ?? '').replaceAll('`', "'").replace(/\s+/g, ' '));
+  return text ? `\`${text.length > limit ? `${text.slice(0, limit)}…` : text}\`` : '';
+};
 
-/** A name from the checked branch as a code span, so nothing in it is a link, a mention or HTML. */
-const plainText = (s) => `\`${String(s ?? '').replace(/`/g, "'").replace(/\s+/g, ' ').slice(0, 200)}\``;
+// GUARD(test: test/lib/pr-summary.test.js::CodeQL #143: a backslash in a cell cannot escape the column pipe): a backslash at the end would undo the escaped column break
+const cell = (s) => plainText(s).replace(/\\/g, '\\\\').replace(/\|/g, '\\|');
 
 /** Save the raw record a summary renders from. Best-effort: never throws. */
 export async function saveSummarySnapshot(config, type, data) {
@@ -101,13 +105,13 @@ export function renderDeploySummary(r) {
   if (gate) {
     const why = gate.unread
       ? 'the deploy report could not be read'
-      : `blocking ${(gate.blocking ?? []).map((c) => `\`${cell(c)}\``).join(', ')}`;
+      : `blocking ${(gate.blocking ?? []).map((c) => plainText(c)).join(', ')}`;
     lines.push(`- **Advisory gate:** failed (\`deployment.advisories.failOn\`): ${why}`);
   }
   lines.push(
-    `- **Org:** ${r.org}`,
-    r.base ? `- **Delta:** \`${r.base}...${r.head ?? 'HEAD'}\`, ${r.addCount} additive, ${r.delCount} destructive` : `- **Delta:** ${r.addCount} additive, ${r.delCount} destructive`,
-    `- **Test level:** ${r.testLevel}${r.tests?.length ? ` (${r.tests.join(', ')})` : ''}`,
+    `- **Org:** ${plainText(r.org)}`,
+    r.base ? `- **Delta:** ${plainText(`${r.base}...${r.head ?? 'HEAD'}`)}, ${r.addCount} additive, ${r.delCount} destructive` : `- **Delta:** ${r.addCount} additive, ${r.delCount} destructive`,
+    `- **Test level:** ${plainText(r.testLevel)}${r.tests?.length ? ` (${r.tests.map(plainText).join(', ')})` : ''}`,
   );
   if (r.skipped) lines.push(`- **Overwrite-protected:** ${r.skipped} skipped`);
   return lines.join('\n');
@@ -232,7 +236,7 @@ export function renderTestSummary(run) {
     `- **Results:** ${run.passed} passed, ${run.failed} failed, ${run.skipped} skipped${run.batches > 1 ? ` across ${run.batches} batches` : ''}`,
   ];
   if (unreadable.length) {
-    lines.push(`- **Unreadable results:** ${unreadable.map((f) => `\`${cell(f)}\``).join(', ')}: no test result in the file, so those tests are not counted`);
+    lines.push(`- **Unreadable results:** ${unreadable.map((f) => plainText(f)).join(', ')}: no test result in the file, so those tests are not counted`);
   }
   if (run.testRunCoverage !== null && run.testRunCoverage !== undefined) {
     lines.push(`- **Coverage:** ${pct(run.testRunCoverage)} of the lines these tests touch${run.orgWideCoverage != null ? `, ${pct(run.orgWideCoverage)} org-wide` : ''}`);
@@ -249,7 +253,7 @@ export function renderTestSummary(run) {
 
 export function renderCoverageSummary(c) {
   const below = c.belowThreshold ? ` (below ${c.threshold}%)` : ` (threshold ${c.threshold}%)`;
-  const lines = [`### SFDT Code Coverage: ${pct(c.orgWide)}${below}`, '', `- **Org:** ${c.org}`];
+  const lines = [`### SFDT Code Coverage: ${pct(c.orgWide)}${below}`, '', `- **Org:** ${plainText(c.org)}`];
   const threshold = Number(c.threshold) / 100;
   const weak = (c.classes ?? []).filter((k) => k.pct !== null && k.pct < threshold).slice(0, 15);
   if (weak.length) {
@@ -261,16 +265,15 @@ export function renderCoverageSummary(c) {
 
 export function renderQualitySummary(g) {
   const ca = g.codeAnalyzer ?? {};
-  // A --update-baseline run records what it found instead of judging it.
   const updated = !!g.baseline?.updated;
   const status = updated ? 'baseline updated' : g.passed ? 'passed' : 'failed';
   const lines = [`### SFDT Quality Gate: ${status}`, ''];
   if (updated) {
     lines.push(
-      `- **Code Analyzer:** ${ca.total ?? 0} violation(s) recorded in \`${cell(g.baseline.file)}\` from ${g.changedFiles?.length ? `${g.changedFiles.length} changed file(s)` : 'a full scan'}; the gate compares the next changes with it`,
+      `- **Code Analyzer:** ${ca.total ?? 0} violation(s) recorded in ${plainText(g.baseline.file)} from ${g.changedFiles?.length ? `${g.changedFiles.length} changed file(s)` : 'a full scan'}; the gate compares the next changes with it`,
     );
   } else if (ca.status === 'skipped') {
-    lines.push(`- **Code Analyzer:** skipped (${cell(ca.reason)}): this is not a clean result`);
+    lines.push(`- **Code Analyzer:** skipped (${plainText(ca.reason)}): this is not a clean result`);
   } else {
     const fresh = ca.newViolations?.length ?? 0;
     lines.push(
@@ -286,11 +289,14 @@ export function renderQualitySummary(g) {
     const more = g.changedReplacements.length > 10 ? ` and ${g.changedReplacements.length - 10} more` : '';
     lines.push(`- **Replacements:** ${g.changedReplacements.length} in sfdx-project.json or .sf/config.json changed, so sf can deploy other code than was scanned: ${g.changedReplacements.slice(0, 10).map(plainText).join(', ')}${more}. ${updated ? 'The baseline does not cover them' : g.replacementsAllowed ? 'Accepted with --allow-replacements' : 'The gate fails; review them, then run it with --allow-replacements'}`);
   }
+  if (g.changedRegistryCustomizations) {
+    lines.push(`- **Registry customizations:** \`registryCustomizations\` in sfdx-project.json changed, so sf can deploy files as code that Code Analyzer does not read as code. ${updated ? 'The baseline does not cover them' : g.registryCustomizationsAllowed ? 'Accepted with --allow-registry-customizations' : 'The gate fails; review it, then run it with --allow-registry-customizations'}`);
+  }
   if (g.baseline && !g.baseline.present && !updated) lines.push(`- **Baseline:** none at \`${g.baseline.file}\`; every violation counts as new`);
   if (g.flow) {
     lines.push(
       g.flow.status === 'skipped'
-        ? `- **Flow scan:** skipped (${cell(g.flow.reason)})`
+        ? `- **Flow scan:** skipped (${plainText(g.flow.reason)})`
         : `- **Flow scan:** ${g.flow.findings} finding(s) in ${g.flow.flows} changed flow(s)`,
     );
   }

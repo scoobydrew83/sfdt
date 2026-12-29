@@ -118,31 +118,38 @@ async function newlyPackagedFiles(root, dirs, from) {
 }
 
 /**
- * The entries of `replacements` in sfdx-project.json, or in .sf/config.json, whose
- * keys `sf` prefers to those of the project file, that are new since the base
- * or put a changed file in place: `sf` applies them to the source at deploy time,
- * after the scan, and an entry can also remove text such as comment marks.
+ * What `sf` applies to the source at deploy time, after the scan, and that is new since the base:
+ * - `replacements`: the entries in sfdx-project.json, or in .sf/config.json, whose keys `sf` prefers
+ *   for them, that are new or put a changed file in place. An entry can also remove text such as
+ *   comment marks.
+ * - `registry`: whether `registryCustomizations` is new or changed. It can make `sf` deploy a file
+ *   with any suffix as Apex. `sf` reads it from sfdx-project.json only.
  */
-async function changedReplacements(root, from) {
-  const listOf = (...texts) => [Object.assign({}, ...texts.map((text) => parsed(text ?? ''))).replacements ?? []].flat();
+async function deployChanges(root, from) {
   const read = async (file) => {
     const text = await fs.readFile(path.join(root, file), 'utf8').catch((err) => (['ENOENT', 'ENOTDIR'].includes(err.code) ? '' : null));
     if (text === null || (text.trim() && parsed(text) === null)) throw new Error(`${file} could not be read, so its replacements are not known`);
     return text;
   };
-  const before = listOf(await projectFileAt(from, root), await showFileAtRef(from, '.sf/config.json', root)).map((r) => JSON.stringify(r));
+  const oldProject = parsed((await projectFileAt(from, root)) ?? '');
+  const project = parsed(await read('sfdx-project.json'));
+  const listOf = (...configs) => [Object.assign({}, ...configs).replacements ?? []].flat();
+  const before = listOf(oldProject, parsed((await showFileAtRef(from, '.sf/config.json', root)) ?? '')).map((r) => JSON.stringify(r));
   // GUARD(test: test/lib/quality-gate-default-base.test.js::finds replacements in .sf/config.json): sf lets this file replace keys of sfdx-project.json
-  const now = listOf(await read('sfdx-project.json'), await read('.sf/config.json'));
+  const now = listOf(project, parsed(await read('.sf/config.json')));
+  const custom = project?.registryCustomizations;
+  const registry = !!custom && JSON.stringify(custom) !== JSON.stringify(oldProject?.registryCustomizations);
   const files = now.map((r) => r?.replaceWithFile).filter((file) => typeof file === 'string' && file);
   const changedFiles = await changedFilesThroughLinks(root, from, [...new Set(files)]);
   let next = 0;
-  return now
+  const replacements = now
     .filter((r) => {
       const at = before.indexOf(JSON.stringify(r), next);
       if (at >= 0) next = at + 1;
       return at < 0 || changedFiles.includes(r?.replaceWithFile);
     })
     .map((r) => showControlChars(`${r?.filename ?? r?.glob ?? 'no file'} (${r?.replaceWithFile ?? r?.replaceWithEnv ?? 'no replacement'})`));
+  return { replacements, registry };
 }
 
 /**
@@ -163,7 +170,7 @@ async function defaultBase(root) {
  * `files` (added, copied, modified, renamed, changed in type; the new path of a
  * rename), `renames` (`{ from, to }`), so the baseline entries of a renamed file
  * can follow it, `links` (see changedLinks), which are not in `files`, and
- * `replacements` (see changedReplacements). All files of a package directory that is new since the base count as changed.
+ * `replacements` and `registry` (see deployChanges). All files of a package directory that is new since the base count as changed.
  */
 export async function changedSourceChanges(config, base) {
   if (!isSafeGitRef(base)) throw new Error(`--base must be a git ref (branch, tag or commit), got "${base}"`);
@@ -188,7 +195,7 @@ export async function changedSourceChanges(config, base) {
   const newlyPackaged = await newlyPackagedFiles(root, dirs, from);
   for (const file of newlyPackaged) if (!files.includes(file) && (await fs.pathExists(path.join(root, file)))) files.push(file);
   const links = await changedLinks(root, dirs, from, files, newlyPackaged);
-  return { files: files.filter((f) => !links.includes(f)), renames, links, replacements: await changedReplacements(root, from) };
+  return { files: files.filter((f) => !links.includes(f)), renames, links, ...(await deployChanges(root, from)) };
 }
 
 /** Files changed between the base and HEAD (added, copied, modified, renamed) inside the package directories. */
@@ -345,6 +352,7 @@ function resolveInside(root, file) {
  * @param {string} [options.baseline] Baseline file (default .sfdt/quality-baseline.json).
  * @param {number} [options.severityThreshold] 1 (Critical) to 5 (Info); default 3.
  * @param {boolean} [options.allowReplacements] Pass although `replacements` changed; the record still lists them.
+ * @param {boolean} [options.allowRegistryCustomizations] Pass although `registryCustomizations` changed; the record still says so.
  * @param {boolean} [options.updateBaseline] Write the current violations to the baseline and pass.
  */
 export async function runQualityGate(config, options = {}) {
@@ -357,8 +365,8 @@ export async function runQualityGate(config, options = {}) {
   const fullScan = !!options.updateBaseline && !options.base;
   const base = options.base || (fullScan ? null : await defaultBase(root));
 
-  const { files: changedFiles, renames, links, replacements } = fullScan
-    ? { files: await allSourceFiles(config), renames: [], links: [], replacements: [] }
+  const { files: changedFiles, renames, links, replacements, registry } = fullScan
+    ? { files: await allSourceFiles(config), renames: [], links: [], replacements: [], registry: false }
     : await changedSourceChanges(config, base);
 
   let baseline = null;
@@ -409,7 +417,8 @@ export async function runQualityGate(config, options = {}) {
 
   const passed = options.updateBaseline
     ? codeAnalyzer.status === 'ok'
-    : codeAnalyzer.status === 'ok' && codeAnalyzer.blocking === 0 && links.length === 0 && (replacements.length === 0 || !!options.allowReplacements);
+    : codeAnalyzer.status === 'ok' && codeAnalyzer.blocking === 0 && links.length === 0 && (replacements.length === 0 || !!options.allowReplacements) &&
+      (!registry || !!options.allowRegistryCustomizations);
   const record = {
     passed,
     threshold,
@@ -418,6 +427,8 @@ export async function runQualityGate(config, options = {}) {
     unscannedLinks: links,
     changedReplacements: replacements,
     replacementsAllowed: !!options.allowReplacements,
+    changedRegistryCustomizations: registry,
+    registryCustomizationsAllowed: !!options.allowRegistryCustomizations,
     baseline: baselineInfo,
     codeAnalyzer,
     flow,

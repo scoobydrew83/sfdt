@@ -44,9 +44,9 @@ describe('renderers', () => {
       addCount: 4, delCount: 1, testLevel: 'RunSpecifiedTests', tests: ['InvoiceServiceTest'], skipped: 2,
     });
     expect(md).toMatch(/^### SFDT Smart Validation: failed/m);
-    expect(md).toContain('**Org:** uat');
+    expect(md).toContain('**Org:** `uat`');
     expect(md).toContain('4 additive, 1 destructive');
-    expect(md).toContain('RunSpecifiedTests (InvoiceServiceTest)');
+    expect(md).toContain('`RunSpecifiedTests` (`InvoiceServiceTest`)');
     expect(md).toContain('2 skipped');
     expect(renderDeploySummary({ validation: false, ok: true, org: 'prod', addCount: 1, delCount: 0, testLevel: 'RunLocalTests', tests: [] }))
       .toMatch(/^### SFDT Smart Deploy: passed/m);
@@ -102,7 +102,7 @@ describe('renderers', () => {
       ],
     });
     expect(md).toMatch(/^### SFDT Code Coverage: 71% \(below 75%\)/m);
-    expect(md).toContain('| Weak | 10% |');
+    expect(md).toContain('| `Weak` | 10% |');
     expect(md).not.toContain('| Strong |');
   });
 
@@ -142,6 +142,26 @@ describe('renderers', () => {
     const separators = row.replace(/\\./g, '').match(/\|/g);
     expect(separators).toHaveLength(5);
     expect(row).toContain('ends in a backslash \\\\');
+  });
+
+  it('shows text from the branch as code everywhere in a summary', () => {
+    const evil = '`x` [a](https://example.com) <img src=x> @team #1\n| b\u202e';
+    const quality = { passed: false, changedFiles: [], baseline: { file: 'b.json', present: true } };
+    const v = { rule: evil, engine: 'pmd', severity: 2, file: evil, message: evil };
+    const summaries = [
+      renderQualitySummary({ ...quality, codeAnalyzer: { status: 'skipped', reason: evil }, flow: { status: 'skipped', reason: evil } }),
+      renderQualitySummary({ ...quality, codeAnalyzer: { status: 'ok', newViolations: [v, { ...v, message: '' }, v] } }),
+      renderTestSummary({ passed: 0, failed: 1, skipped: 0, unreadable: [evil], failures: [{ name: evil, message: evil }] }),
+      renderCoverageSummary({ orgWide: 50, threshold: 75, org: evil, classes: [{ name: evil, pct: 0.1, uncovered: 9 }] }),
+      renderDeploySummary({ ok: true, org: evil, base: evil, head: evil, addCount: 1, delCount: 0, testLevel: evil, tests: [evil] }),
+    ];
+    for (const md of summaries) {
+      expect(md).toContain('@team');
+      expect(md.replace(/`[^`\n]+`/g, '')).not.toMatch(/@team|<img|\]\(|#1|`/);
+      expect(md).not.toContain('\u202e');
+    }
+    const row = summaries[1].split('\n').find((l) => l.includes('@team'));
+    expect(row.replace(/\\./g, '').match(/\|/g)).toHaveLength(5);
   });
 });
 

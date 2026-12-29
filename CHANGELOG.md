@@ -35,6 +35,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`sfdt quality --gate` fails when `replacements` in `sfdx-project.json` changed**, or a file an entry puts in
   place. `sf` applies them at deploy time, so a branch could deploy other code than the gate scanned. The gate also
   looks in `.sf/config.json`, which `sf` prefers. Review them, then pass the new `--allow-replacements`.
+- **`sfdt quality --gate` fails when `registryCustomizations` in `sfdx-project.json` is new or changed.** With it a
+  branch could make `sf` deploy a file such as `Evil.dat` as Apex, which Code Analyzer does not read as Apex. Review it,
+  then pass the new `--allow-registry-customizations`.
+- **PR comments of `sfdt pr comment` and `sfdt quality --gate` show text from the branch as code**, such as file names,
+  rule messages and test names, so it cannot add a link, a mention or formatting.
 - **A branch can no longer choose its own base.** Without `--base`, `sfdt quality --gate` took `defaultBranch` from
   the config of the branch it checks. It now takes it from the default branch of `origin`. Where that branch is not
   known, as in some CI checkouts, the gate stops and asks for `--base`.
