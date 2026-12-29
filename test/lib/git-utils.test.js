@@ -5,6 +5,9 @@ vi.mock('execa', () => ({
 }));
 
 import { execa } from 'execa';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import {
   isSafeGitRef,
   resolveBaseRef,
@@ -118,6 +121,24 @@ describe('listFilesAtRef', () => {
     expect(await listFilesAtRef('--output=x', ['force-app/'], '/repo')).toBeNull();
     expect(execa).toHaveBeenCalledTimes(1);
   });
+});
+
+it('lists a path that looks like pathspec magic as the path it is', async () => {
+  const { execa: real } = await vi.importActual('execa');
+  execa.mockImplementation(real);
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sfdt-git-utils-')));
+  const git = (...args) => real('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd: root });
+  fs.mkdirSync(path.join(root, ':'));
+  fs.symlinkSync('../target', path.join(root, ':/x'));
+  fs.writeFileSync(path.join(root, 'x'), 'a file');
+  await git('init', '-q');
+  await git('add', '-A');
+  await git('commit', '-q', '-m', 'first');
+  const files = await listFilesAtRef('HEAD', [':/x'], root);
+  const links = await listLinksAtRef('HEAD', [':/x'], root);
+  fs.rmSync(root, { recursive: true, force: true });
+  expect(files).toEqual([':/x']);
+  expect(links).toEqual([{ path: ':/x', commit: null }]);
 });
 
 describe('showFileAtRef', () => {

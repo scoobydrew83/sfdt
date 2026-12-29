@@ -131,6 +131,9 @@ export async function resolveCommitId(ref, cwd) {
   return /^[0-9a-f]{40,64}$/.test(id) ? id : null;
 }
 
+// GUARD(test: test/lib/git-utils.test.js::lists a path that looks like pathspec magic as the path it is): git would read `:/x` as x in the repository root
+const LITERAL_PATHS = { GIT_LITERAL_PATHSPECS: '1' };
+
 /**
  * Every file under `paths` at a ref, relative to `cwd`. Read NUL-separated
  * (`-z`), so a name is never quoted or escaped whatever characters it holds.
@@ -145,7 +148,7 @@ export async function listFilesAtRef(ref, paths, cwd) {
   const result = await execa(
     'git',
     ['ls-tree', '-r', '--name-only', '-z', ref, '--', ...paths],
-    { cwd, reject: false, stripFinalNewline: false, maxBuffer: GIT_LIST_BUFFER },
+    { cwd, env: LITERAL_PATHS, reject: false, stripFinalNewline: false, maxBuffer: GIT_LIST_BUFFER },
   );
   if (result.exitCode !== 0) return null;
   return [...new Set((result.stdout || '').split('\0').filter(Boolean))];
@@ -161,7 +164,7 @@ export async function listLinksAtRef(ref, paths, cwd, env = {}) {
   const result = await execa(
     'git',
     ['ls-tree', '-r', '-z', ref, '--', ...paths],
-    { cwd, env, reject: false, stripFinalNewline: false, maxBuffer: GIT_LIST_BUFFER },
+    { cwd, env: { ...env, ...LITERAL_PATHS }, reject: false, stripFinalNewline: false, maxBuffer: GIT_LIST_BUFFER },
   );
   if (result.exitCode !== 0) return null;
   return (result.stdout || '')

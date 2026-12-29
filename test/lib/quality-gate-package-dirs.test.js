@@ -331,11 +331,16 @@ describe('a package directory that is new since the base', () => {
     expect(await gate('force-app')).toMatchObject({ exitCode: 0, record: { changedFiles: [] } });
   });
 
-  it.each([['has .. after a linked folder', 'l/../p.json'], ['is absolute', '/p.json'], ['is a project file itself', '{"packageDirectories":[{"path":"force-app"},{"path":"app2"}]}']])('is not hidden by a linked project file whose path %s', async (_name, target) => {
+  it.each([['has .. after a linked folder', 'l/../p.json'], ['is absolute', '/p.json'], ['looks like pathspec magic', ':/x'], ['is a project file itself', '{"packageDirectories":[{"path":"force-app"},{"path":"app2"}]}']])('is not hidden by a linked project file whose path %s', async (_name, target) => {
     await start();
     await fs.outputJson(at('p.json'), { packageDirectories: [{ path: 'force-app' }, { path: 'app2' }] });
     await fs.outputFile(at('deep/x/keep'), '');
     await fs.symlink('deep/x', at('l'));
+    if (target === ':/x') {
+      const lists = '{"packageDirectories":[{"path":"force-app"},{"path":"app2"}]}';
+      await fs.outputJson(at(':', lists), { packageDirectories: [{ path: 'force-app' }] });
+      await fs.symlink(lists, at(':/x'));
+    }
     if (target.startsWith('{')) await fs.outputJson(at(target), { packageDirectories: [{ path: 'force-app' }] });
     await fs.outputJson(at('deep/p.json'), { packageDirectories: [{ path: 'force-app' }] });
     await fs.remove(at('sfdx-project.json'));
