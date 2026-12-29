@@ -354,8 +354,8 @@ describe.each([
 });
 
 describe('the sfdt block, other shapes', () => {
-  it('U168: a symlinked AGENTS.md is written through the link, keeping the user text', async () => {
-    const target = path.join(tmp, 'shared-agents.md');
+  it('U168: an AGENTS.md linked to a file in the project is written through the link, keeping the user text', async () => {
+    const target = path.join(cwd, 'shared-agents.md');
     writeFileSync(target, `# Shared\n\n${KEEP}\n`);
     symlinkSync(target, path.join(cwd, 'AGENTS.md'));
     await exportOnce();

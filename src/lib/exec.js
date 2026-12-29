@@ -47,11 +47,13 @@ export const execa = (...args) => runExeca(...launchArgs(args));
 
 /**
  * Settings every program sfdt starts inherits: git does not take a folder with the files of a bare
- * repository for one (its config can name commands to run), and cmd.exe does not look for programs in
+ * repository for one (its config can name commands to run), `sf` does not look for a newer version (it asks the
+ * registry an `.npmrc` in the project names, with the environment variables that file asks for), and cmd.exe does not look for programs in
  * the working directory.
  */
 export function hardenChildEnvironment(env = process.env) {
   env.NoDefaultCurrentDirectoryInExePath = '1';
+  env.SF_SKIP_NEW_VERSION_CHECK = 'true';
   const count = Number.parseInt(env.GIT_CONFIG_COUNT, 10) || 0;
   const last = count - 1;
   if (env[`GIT_CONFIG_KEY_${last}`] === 'safe.bareRepository' && env[`GIT_CONFIG_VALUE_${last}`] === 'explicit') return;

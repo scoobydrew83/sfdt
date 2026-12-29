@@ -2,6 +2,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Command } from 'commander';
+import { registerSkillsCommand } from '../../src/commands/skills.js';
+import { registerTestCommand } from '../../src/commands/test.js';
 import { runCiInit } from '../../src/commands/ci.js';
 import { assertOwnFile } from '../../src/lib/safe-path.js';
 import { archiveSnapshot, writeLog, writeRawLog } from '../../src/lib/log-writer.js';
@@ -123,6 +126,19 @@ describe('sfdt writes none of its own files through a link in the repository', (
     expect(fs.readdirSync(outside)).toEqual(['keep']);
   });
 
+  it('the results of the unified logic tests', async () => {
+    fs.writeFileSync(path.join(project, '.sfdt/config.json'), JSON.stringify({ projectName: 'x', defaultOrg: 'no-such-org', features: {} }));
+    link('logs/logic-results', outside);
+    vi.spyOn(process, 'cwd').mockReturnValue(project);
+    const err = vi.spyOn(console, 'error').mockReturnValue(undefined);
+    const program = new Command().exitOverride();
+    registerTestCommand(program);
+    await program.parseAsync(['node', 'sfdt', 'test', '--logic']).catch((e) => console.error(e.message));
+    expect(err.mock.calls.join('')).toMatch(/outside the project/);
+    process.exitCode = undefined;
+    expect(fs.readdirSync(outside)).toEqual(['keep']);
+  });
+
   it('a CI template of its own', async () => {
     link('.sfdt/ci/gitlab-monitor.yml', path.join(outside, 'keep'));
     vi.spyOn(process, 'cwd').mockReturnValue(project);
@@ -154,12 +170,45 @@ describe('sfdt writes none of its own files through a link in the repository', (
   });
 });
 
+describe('sfdt skills export', () => {
+  const run = async (...args) => {
+    vi.spyOn(process, 'cwd').mockReturnValue(project);
+    vi.spyOn(console, 'log').mockReturnValue(undefined);
+    const err = vi.spyOn(console, 'error').mockReturnValue(undefined);
+    const program = new Command().exitOverride();
+    registerSkillsCommand(program);
+    await program.parseAsync(['node', 'sfdt', 'skills', 'export', ...args]);
+    process.exitCode = undefined;
+    return err.mock.calls.join('');
+  };
+
+  it.each([
+    ['agents', 'AGENTS.md', 'keep'], ['agents', 'llms.txt', 'keep'], ['agents', '.agents', ''], ['agents', '.agents/skills/sf-deploy', ''],
+    ['claude', '.claude/skills', ''], ['pack', 'sfdt-skills-pack', ''], ['pack', 'sfdt-skills-pack/skills', ''], ['pack', 'sfdt-skills-pack/manifest.json', 'keep'],
+  ])('%s: writes and removes nothing through a linked %s', async (target, at, to) => {
+    link(at, path.join(outside, to));
+    expect(await run('--target', target)).toMatch(/outside the project|Cannot overwrite non-directory/);
+    expect(fs.readdirSync(outside)).toEqual(['keep']);
+    expect(fs.readFileSync(path.join(outside, 'keep'), 'utf8')).toBe('KEEP');
+  });
+
+  it('still follows links that stay in the project', async () => {
+    fs.writeFileSync(path.join(project, 'CLAUDE.md'), '# Mine\n');
+    link('AGENTS.md', 'CLAUDE.md');
+    fs.mkdirSync(path.join(project, '.claude/skills'), { recursive: true });
+    link('.agents/skills', '../.claude/skills');
+    expect(await run('--target', 'agents')).toBe('');
+    expect(fs.readFileSync(path.join(project, 'CLAUDE.md'), 'utf8')).toMatch(/^# Mine[\s\S]*sfdt agent skills/);
+    expect(fs.readdirSync(path.join(project, '.claude/skills')).length).toBeGreaterThan(3);
+  });
+});
+
 describe('source files that write without a link check', () => {
   const WRITES = /\b(?:fs|fsExtra|fsp)\.(?:outputJson|outputFile|writeJson|writeFile|appendFile|createWriteStream|copy|move|ensureFile)(?:Sync)?\(|new DatabaseSync\(/;
   const WITHOUT_OWN_FILES = [
-    'commands/docs.js', 'commands/events.js', 'commands/skills.js', 'commands/ui.js',
+    'commands/docs.js', 'commands/events.js', 'commands/ui.js',
     'lib/apex-runner.js', 'lib/automation-runner.js', 'lib/bridge/token.js', 'lib/ci-doctor.js', 'lib/file-lock.js',
-    'lib/mcp-server.js', 'lib/parallel-retrieve.js', 'lib/pull-cache.js', 'lib/review-runner.js', 'lib/skills-export.js',
+    'lib/mcp-server.js', 'lib/parallel-retrieve.js', 'lib/pull-cache.js', 'lib/review-runner.js',
     'lib/smart-deploy.js', 'lib/soql-runner.js', 'lib/throwaway-project.js',
   ];
 
@@ -167,7 +216,7 @@ describe('source files that write without a link check', () => {
     const src = path.resolve('src');
     const found = fs.readdirSync(src, { recursive: true }).filter((file) => file.endsWith('.js')).filter((file) => {
       const text = fs.readFileSync(path.join(src, file), 'utf8');
-      return WRITES.test(text) && !/assertOwnFile|Contained/.test(text);
+      return WRITES.test(text) && !/assertOwnFile|assertNoLinkOut|Contained/.test(text);
     });
     expect(found.map((file) => file.split(path.sep).join('/')).sort()).toEqual(WITHOUT_OWN_FILES);
   });

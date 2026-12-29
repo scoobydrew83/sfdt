@@ -11,6 +11,9 @@ All notable changes to the **SFDT for Salesforce** VS Code extension (`sfdt.sfdt
 - **On Windows, the extension starts `sfdt`, `sf`, `git` and `node` from `PATH` only.** With npm's `sfdt.cmd` it
   started a plain `node`, which Windows looks for in the workspace folder first, so a `node.exe` committed in a
   project could run instead of Node.js. The SFDT terminal tells Command Prompt to do the same.
+- **An `.npmrc` in the workspace can no longer read environment variables.** The extension looked up the newest
+  sfdt version in the workspace folder, and `sf` did the same for its own, at the registry that file names. The
+  extension now looks it up in your home folder and turns the check of `sf` off.
 
 ## [0.8.0] - 2026-12-26
 

@@ -26,6 +26,8 @@ its first menu (#169).
   repository, set `SFDT_ALLOW_UNSAFE_CONFIG=1`.
 - When your `logs` folder is a link that leads out of the project, sfdt no longer writes logs there,
   and `sfdt test`, `sfdt drift` and `sfdt rollback` stop with an error before they start.
+- `sfdt skills export` stops with an error when `AGENTS.md` or another file it writes is a link that leads out
+  of the project. Links inside the project work as before.
 - `sfdt explain` with no file reads the latest deploy log only, no longer the newest log of any kind.
 
 ### Security
@@ -52,6 +54,13 @@ its first menu (#169).
   `logs/quality-gate-latest.json` made `sfdt quality --gate` overwrite the file it leads to. The logs,
   results, run history and ledger in the log folder, the files in `.sfdt` and the pages of `sfdt docs generate`
   are now refused when they are a link or when a linked folder leads out of the project.
+- **A repository can no longer read environment variables through `sf`.** `sf` looks for a newer version of
+  itself, at the registry an `.npmrc` in the project names, and that file can put environment variables such as
+  a CI token into the address. So `sfdt quality --gate` on a branch with such a file could send them to a
+  server. sfdt now turns that check off (`SF_SKIP_NEW_VERSION_CHECK`) for every program it starts. `sf` commands
+  you run yourself still do it.
+- **`sfdt skills export` does not write through links that lead out of the project.** With `--target pack` it
+  could also empty a folder outside it.
 - **git does not take a folder with the files of a bare repository for a repository.** When the sfdt project
   is a subfolder of the clone, such files in it could name a command that `sfdt preflight` and other
   commands then ran. sfdt sets git's `safe.bareRepository=explicit` for every program it starts (git 2.38

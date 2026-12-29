@@ -116,7 +116,7 @@ describe('skills export command', () => {
       );
       const filter = fs.copy.mock.calls[0][2].filter;
       expect(filter(path.join(SKILLS_DIR, 'sf-apex-review', 'evals', 'evals.json'))).toBe(false);
-      expect(filter(path.join(SKILLS_DIR, 'sf-apex-review', 'SKILL.md'))).toBe(true);
+      expect(filter(path.join(SKILLS_DIR, 'sf-apex-review', 'SKILL.md'), path.resolve('.agents/skills/sf-apex-review/SKILL.md'))).toBe(true);
 
       const agentsMd = agentsMdWrite();
       expect(agentsMd, 'AGENTS.md should be written').toBeTruthy();
