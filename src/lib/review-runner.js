@@ -13,7 +13,7 @@ import { resolveExitCode } from './exit-codes.js';
 import { parseDiffToMetadata } from './metadata-mapper.js';
 import { packageDiffScope } from './source-dirs.js';
 import { metadataFolders } from './metadata-registry.js';
-import { showControlCharsInAnswer } from './ai-answer.js';
+import { showControlCharsInAnswer } from './control-chars.js';
 import { analyzerConfigText, analyzerPath, isMisreadPath, refusedAnalyzerConfig, refusedAnalyzerPaths } from './code-analyzer-config.js';
 import { readApexMetaVersion } from './apex-meta-version.js';
 import { FINDINGS_BLOCK_SECTION, countFindings, evaluateGate, readReview } from './review-reading.js';

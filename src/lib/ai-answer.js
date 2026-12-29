@@ -1,7 +1,7 @@
 import { getConfiguredProvider, getHttpConfig, runAiPrompt } from './ai.js';
 import { hideHttpSecrets } from './ai-secrets.js';
 import { redactSensitiveData } from './audit-logger.js';
-import { showControlCharsInOutput } from './control-chars.js';
+import { showControlCharsInAnswer, showControlCharsInOutput } from './control-chars.js';
 import { aiErrorCause } from './smart-deploy-result.js';
 
 const REASON_EDGE_CHARS = 300;
@@ -41,8 +41,6 @@ export async function askAi(prompt, options) {
   const answer = result?.exitCode === 0 && typeof result.stdout === 'string' ? result.stdout.trim() : '';
   return { answer, printed, problem: describeProblem(result, { answer, printed, config }) };
 }
-
-export const showControlCharsInAnswer = (text) => text.split('\t').map(showControlCharsInOutput).join('\t');
 
 export function printAiAnswer({ answer, printed }) {
   if (printed || !answer) return;

@@ -1,3 +1,4 @@
+import yaml from 'js-yaml';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('glob', () => ({ glob: vi.fn() }));
@@ -135,6 +136,22 @@ describe('renderIndex', () => {
 });
 
 describe('renderMkDocsConfig', () => {
+  it('keeps names from the project as text', () => {
+    const evil = 'Acme\nhooks:\n  - evil.py\n#: !ENV x';
+    const one = [{ name: evil }];
+    const site = yaml.load(renderMkDocsConfig({ projectName: evil }, { objects: one, apex: one, flows: one, lwc: one }, { diagram: 'er.md' }));
+    expect(Object.keys(site)).toEqual(['site_name', 'theme', 'nav']);
+    expect(site.site_name).toBe(`${evil} Documentation`);
+    expect(site.nav).toEqual([
+      { Home: 'index.md' },
+      { 'ER Diagram': 'er.md' },
+      { Objects: [{ [evil]: `objects/${evil}.md` }] },
+      { Apex: [{ [evil]: `apex/${evil}.md` }] },
+      { Flows: [{ [evil]: `flows/${evil}.md` }] },
+      { 'Lightning Components': [{ [evil]: `lwc/${evil}.md` }] },
+    ]);
+  });
+
   it('builds a nav from collected metadata', () => {
     const yml = renderMkDocsConfig({ projectName: 'Acme' }, { objects: [{ name: 'A' }], apex: [], flows: [] });
     expect(yml).toContain('site_name: Acme Documentation');
