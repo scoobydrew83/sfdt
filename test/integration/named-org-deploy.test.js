@@ -74,6 +74,34 @@ suite('sfdt deploy --org', () => {
     expect(calls('project:deploy:start').map((c) => flagValue(c.argv, '--target-org'))).toEqual([NAMED_ORG]);
   });
 
+  describe('#188: the history entry of a deploy in the terminal', () => {
+    const entries = () => {
+      const dir = path.join(project.dir, 'logs', 'deploy-results');
+      return fs.existsSync(dir) ? fs.readdirSync(dir).map((f) => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'))) : [];
+    };
+
+    it('holds what sf printed when the deploy failed, and sfdt explain reads it', () => {
+      project.setState({ deployFailure: 'Component Failures [1]\nVariable does not exist: Foo' });
+      const res = project.sfdt(['deploy', '--skip-preflight', '--source-dir', 'force-app']);
+      expect(res.status).toBe(1);
+      expect(res.stdout).toContain('Variable does not exist: Foo');
+      expect(res.stdout).toContain('Error occurred in deployment script');
+      expect(entries()).toMatchObject([{ exitCode: 1, org: DEFAULT_ORG, rawOutput: 'Component Failures [1]\nVariable does not exist: Foo' }]);
+      expect(project.sfdt(['explain']).stdout).toMatch(/latest deploy-history entry[\s\S]*Foo/);
+    });
+
+    it('holds what sf printed when the deploy worked', () => {
+      expect(project.sfdt(['deploy', '--skip-preflight', '--source-dir', 'force-app']).status).toBe(0);
+      expect(entries()).toMatchObject([{ exitCode: 0, rawOutput: expect.stringContaining('Status: Succeeded') }]);
+    });
+
+    it('is not written when the script stopped before it deployed', () => {
+      fs.rmSync(path.join(project.dir, 'manifest', 'release', 'rl-1.0.0-package.xml'));
+      expect(project.sfdt(['deploy', '--skip-preflight']).status).not.toBe(0);
+      expect(entries()).toEqual([]);
+    });
+  });
+
   it('without --org the deploy still goes to defaultOrg of the sfdt config', () => {
     const res = project.sfdt(['deploy', '--skip-preflight', '--source-dir', 'force-app']);
     expect(res.status, res.stderr + res.stdout).toBe(0);

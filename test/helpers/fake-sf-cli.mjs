@@ -703,6 +703,10 @@ switch (command.id) {
       details: { componentFailures: [] },
     };
     if (argv.includes('--json')) ok(result);
+    if (state.deployFailure) {
+      process.stdout.write(`${state.deployFailure}\n`);
+      process.exit(1);
+    }
     process.stdout.write(`Deploy ID: ${result.id}\nStatus: Succeeded\nTarget Org: ${org}\n`);
     process.exit(0);
     break;

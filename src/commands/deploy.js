@@ -7,7 +7,7 @@ import { readDryRunEnv } from '../lib/dry-run-env.js';
 import { print, emitJson, emitJsonError, withConsoleOnStderr } from '../lib/output.js';
 import { resolveExitCode } from '../lib/exit-codes.js';
 import { showControlCharsInOutput } from '../lib/control-chars.js';
-import { writeRawLog } from '../lib/log-writer.js';
+import { runTerminalDeploy } from '../lib/deploy-terminal.js';
 import { runDeploy, deployExitCode, deployFailureText } from '../lib/deploy-run.js';
 import { prepareSmartDeploy, buildSmartDeployArgs } from '../lib/smart-deploy.js';
 import { notDeletedReport } from '../lib/deletion-safeguard.js';
@@ -442,7 +442,6 @@ export function registerDeployCommand(program) {
         const envDryRunOn = readDryRunEnv();
 
         const config = await loadConfig();
-        const projectRoot = config._projectRoot;
         const orgAlias = options.org || config.defaultOrg;
 
         // GUARD(test: test/commands/deploy.test.js::U002: reports a validation, not a deployment, and writes no deploy log): SFDT_DRY_RUN must never deploy
@@ -473,26 +472,11 @@ export function registerDeployCommand(program) {
           }
         }
 
-        const deployStart = Date.now();
-        const deployResult = await runScript('core/deployment-assistant.sh', config, {
-          cwd: projectRoot,
-          dryRun: options.dryRun,
-          env: extraEnv,
-        });
+        await runTerminalDeploy(config, { org: orgAlias, env: extraEnv, dryRun: options.dryRun, validateOnly });
 
         if (validateOnly) {
           print.success('Validation completed — no changes applied.');
           return;
-        }
-
-        if (!options.dryRun) {
-          const logDir = config.logDir ?? path.join(projectRoot, 'logs');
-          await writeRawLog(logDir, 'deploy', deployResult.stdout ?? '', {
-            org: orgAlias,
-            exitCode: 0,
-            durationMs: Date.now() - deployStart,
-            retention: config.logRetention ?? 50,
-          }).catch((e) => console.debug('Log write failed:', e.message));
         }
 
         print.success(options.dryRun ? 'Dry-run complete — no changes made.' : 'Deployment completed successfully.');

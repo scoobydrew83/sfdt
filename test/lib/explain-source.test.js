@@ -46,6 +46,18 @@ describe('default log for sfdt explain (U065)', () => {
     expect(found.kind).toBe('deploy-history');
   });
 
+  it('#188: skips the smart deploy summary, which is no log', async () => {
+    const log = write('deploy-old.log', 'deploy output', 1000);
+    write('deploy-summary-latest.json', '{"ok":false}', 2000);
+    expect((await findLatestDeployLog(dir)).path).toBe(log);
+  });
+
+  it('#188: skips a deploy-history entry without output', async () => {
+    const log = write('deploy-old.log', 'deploy output', 1000);
+    write('deploy-results/a.json', JSON.stringify({ schemaVersion: 'raw-1', rawOutput: '' }), 2000);
+    expect((await findLatestDeployLog(dir)).path).toBe(log);
+  });
+
   it('U065: no deploy log at all is reported as nothing found, even with other logs present', async () => {
     write('quality.log', 'quality', 3000);
     write('test-run.txt', 'tests', 3000);
