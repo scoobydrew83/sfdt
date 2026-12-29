@@ -59,6 +59,9 @@ it('does not guess between two commits', async () => {
   git('tag', short, 'HEAD');
   for (const base of ['v1', 'main']) await expect(changedSourceFiles(config(), base)).rejects.toThrow('both a branch and a tag');
   await expect(changedSourceFiles(config(), short)).rejects.toThrow('both a commit id and the name of refs/tags/');
+  const shortest = first.slice(0, 4);
+  git('tag', shortest, 'HEAD');
+  await expect(changedSourceFiles(config(), shortest)).rejects.toThrow('both a commit id and the name of refs/tags/');
   await expect(changedSourceFiles(config(), 'refs/heads/none')).rejects.toThrow('no ref named exactly');
   expect(await changedSourceFiles(config(), 'refs/tags/v1')).toEqual(['force-app/B.cls']);
 });
@@ -68,7 +71,9 @@ it('reads commit ids, tags, branches and suffixes', async () => {
   git('branch', 'same', first);
   git('tag', 'same', first);
   git('branch', 'deadbeef', first);
-  for (const base of ['v1', 'same', 'deadbeef', 'HEAD~1', first, first.slice(0, 8), 'origin/main~0', 'feature~1', 'feature^']) {
+  const likeATree = git('rev-parse', 'HEAD^{tree}').slice(0, 6);
+  git('tag', likeATree, first);
+  for (const base of ['v1', 'same', 'deadbeef', likeATree, 'HEAD~1', first, first.slice(0, 8), 'origin/main~0', 'feature~1', 'feature^']) {
     expect(await changedSourceFiles(config(), base), base).toEqual(['force-app/B.cls']);
   }
   await expect(changedSourceFiles(config(), 'nothing')).rejects.toThrow('git diff against nothing failed');

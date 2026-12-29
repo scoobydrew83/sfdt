@@ -31,7 +31,7 @@ export async function branchRef(base, cwd) {
     return base;
   }
   // GUARD(test: test/lib/base-ref.test.js::does not guess between two commits): the author of a branch chooses its name, and a name like a commit id or a release tag would hide the changes
-  if (/^[0-9a-f]{7,}$/i.test(name) && (await commitWithPrefix(name, cwd))) {
+  if (/^[0-9a-f]{4,}$/i.test(name) && (await commitWithPrefix(name, cwd))) {
     throw new Error(`"${name}" is both a commit id and the name of ${found[0]}: write the full commit id or ${found[0]}`);
   }
   const commits = await Promise.all(found.map((ref) => resolveCommitId(`${ref}${suffix ?? ''}`, cwd)));
@@ -43,7 +43,9 @@ export async function branchRef(base, cwd) {
 
 async function commitWithPrefix(prefix, cwd) {
   const listed = await execa('git', ['rev-parse', `--disambiguate=${prefix}`], { cwd, reject: false });
-  return listed.exitCode === 0 && !!(listed.stdout || '').trim();
+  if (listed.exitCode !== 0 || !listed.stdout?.trim()) return false;
+  const types = await execa('git', ['cat-file', '--batch-check=%(objecttype)'], { cwd, reject: false, input: `${listed.stdout.trim()}\n` });
+  return types.exitCode !== 0 || (types.stdout || '').split('\n').includes('commit');
 }
 
 /**
