@@ -71,40 +71,65 @@ const SENSITIVE_KEYS = [
   'sfdxauthurl',
 ];
 
+const CODE_IN_VALUE_RE = /[\s;]|\*\/|-->|\((?!\))/;
+const CODE_IN_QUOTED_VALUE_RE = /[\r\n;"'`]|\*\/|-->|\w\(|\/.*\(/;
+
 /**
  * Recursively redacts sensitive patterns in strings, arrays, and objects.
  *
  * @param {any} value
+ * @param {() => void} [onHiddenCode] Called when the text a redaction removed from a string could
+ *   be source code (several lines, a statement, a call with arguments) and not only a secret value.
  * @returns {any}
  */
-export function redactSensitiveData(value) {
+export function redactSensitiveData(value, onHiddenCode) {
   if (value === null || value === undefined) {
     return value;
   }
 
   if (typeof value === 'string') {
-    let redacted = value;
-    redacted = redacted.replace(ACCESS_TOKEN_RE, '[REDACTED_ACCESS_TOKEN]');
-    redacted = redacted.replace(ACCESS_TOKEN_USER_RE, '[REDACTED_USER_TOKEN]');
-    redacted = redacted.replace(REFRESH_TOKEN_RE, '[REDACTED_REFRESH_TOKEN]');
+    const hide = (hidden, match = hidden, pattern = CODE_IN_VALUE_RE) => {
+      if (onHiddenCode && (pattern.test(hidden) || /[\r\n]/.test(match))) onHiddenCode();
+    };
+    const hideAs = (label) => (match) => {
+      hide(match);
+      return label;
+    };
+    const hideAfterScheme = (match, scheme) => {
+      hide(match.slice(scheme.length).trimStart(), match);
+      return `${scheme} [REDACTED]`;
+    };
 
-    redacted = redacted.replace(SENSITIVE_CLI_ARGS_RE, (match, flag) => {
+    let redacted = value;
+    redacted = redacted.replace(ACCESS_TOKEN_RE, hideAs('[REDACTED_ACCESS_TOKEN]'));
+    redacted = redacted.replace(ACCESS_TOKEN_USER_RE, hideAs('[REDACTED_USER_TOKEN]'));
+    redacted = redacted.replace(REFRESH_TOKEN_RE, hideAs('[REDACTED_REFRESH_TOKEN]'));
+
+    redacted = redacted.replace(SENSITIVE_CLI_ARGS_RE, (match, flag, arg) => {
+      hide(arg, match);
       return `${flag} [REDACTED]`;
     });
 
     // GUARD(test: test/lib/audit-logger.test.js::redacts a whole private key that follows a secret name): private keys must be redacted before single-line patterns
-    redacted = redacted.replace(PRIVATE_KEY_BLOCK_RE, '[REDACTED_PRIVATE_KEY]');
-    redacted = redacted.replace(SFDX_AUTH_URL_RE, '[REDACTED_SFDX_AUTH_URL]');
-    redacted = redacted.replace(BEARER_RE, '$1 [REDACTED]');
-    redacted = redacted.replace(BASIC_AUTH_RE, '$1 [REDACTED]');
-    redacted = redacted.replace(SECRET_ELEMENT_RE, '<$1$2>[REDACTED]</$1$4>');
+    redacted = redacted.replace(PRIVATE_KEY_BLOCK_RE, hideAs('[REDACTED_PRIVATE_KEY]'));
+    redacted = redacted.replace(SFDX_AUTH_URL_RE, hideAs('[REDACTED_SFDX_AUTH_URL]'));
+    redacted = redacted.replace(BEARER_RE, hideAfterScheme);
+    redacted = redacted.replace(BASIC_AUTH_RE, hideAfterScheme);
+    redacted = redacted.replace(SECRET_ELEMENT_RE, (match, name, attributes, content, space) => {
+      hide(content);
+      return `<${name}${attributes}>[REDACTED]</${name}${space}>`;
+    });
     redacted = redacted.replace(
       SECRET_ASSIGNMENT_RE,
       // GUARD(test: test/lib/audit-logger.test.js::preserves the quoting style of a redacted assignment): quotes must survive redaction or JSON breaks
-      (match, key, sep, quote, quoted, _bare) =>
-        quoted !== undefined
-          ? `${key}${sep}${quote}[REDACTED]${quote}`
-          : `${key}${sep}[REDACTED]`,
+      (match, key, sep, quote, quoted, bare) => {
+        if (quoted === undefined) {
+          hide(bare, match);
+          return `${key}${sep}[REDACTED]`;
+        }
+        hide(quoted, match, CODE_IN_QUOTED_VALUE_RE);
+        return `${key}${sep}${quote}[REDACTED]${quote}`;
+      },
     );
 
     return redacted;

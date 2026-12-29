@@ -11,6 +11,7 @@ import { postPrComment } from './github-pr.js';
 import { resolveExitCode } from './exit-codes.js';
 import { parseDiffToMetadata } from './metadata-mapper.js';
 import { packageDiffScope } from './source-dirs.js';
+import { refusedAnalyzerConfig } from './code-analyzer-config.js';
 import { readApexMetaVersion } from './apex-meta-version.js';
 import { FINDINGS_BLOCK_SECTION, countFindings, evaluateGate, readReview } from './review-reading.js';
 import {
@@ -36,6 +37,7 @@ class ReviewError extends Error {
 
 // GUARD(test: test/lib/review-runner.test.js::U062: a class git calls binary): file content starts with +, - or a space, so only git can write this line unindented
 const BINARY_PATCH = /(?:^|\n)Binary files [^\n]* differ(?:\n|$)/;
+const LINK_PATCH = /(?:^|\n)(?:new file mode|new mode|index [0-9a-f]+\.\.[0-9a-f]+) (?:120000|160000)(?:\n|$)/;
 const BINARY_WHY = 'binary to git: a NUL byte, UTF-16, or a .gitattributes rule';
 
 const BINARY_ASSET_NAMES = [
@@ -51,6 +53,9 @@ const BINARY_ASSET_NAMES = [
 function isBinaryAsset({ path: file, oldPath }) {
   return [file, oldPath].filter(Boolean).every((p) => BINARY_ASSET_NAMES.some((name) => name.test(p.replace(/\\/g, '/'))));
 }
+
+// GUARD(test: test/lib/review-runner.test.js::a submodule with ignore = all and a file named like a pathspec are not skipped): the repository can hide a submodule, and a file name can read as a pathspec
+const DIFF_ARGS = ['--literal-pathspecs', 'diff', '--relative', '--ignore-submodules=none', '--submodule=short'];
 
 const CUT_MARKER = '\n[sfdt: diff of this file cut at the size cap]';
 
@@ -105,7 +110,7 @@ export function checkBase(base) {
 
 export async function listChangedFiles({ projectRoot, base, execaFn = defaultExeca }) {
   // GUARD(test: test/commands/review.test.js::reads the changed file names with -z): without -z git quotes unusual paths
-  const result = await execaFn('git', ['diff', '--relative', '--name-status', '-z', `${base}...HEAD`], { cwd: projectRoot, reject: false });
+  const result = await execaFn('git', [...DIFF_ARGS, '--name-status', '-z', `${base}...HEAD`], { cwd: projectRoot, reject: false });
   // GUARD(test: test/lib/review-runner.test.js::U062: a base git cannot resolve is an error): an empty list would read as no changes
   if (gitFailed(result)) throw gitFailure(`git diff ${base}...HEAD`, result);
   const entries = parseNameStatus(result.stdout || '');
@@ -131,19 +136,27 @@ function inDir(file, dir) {
   return dir === '.' || file === dir || file.startsWith(`${dir}/`);
 }
 
+function whyLeftOut(filePath, dirs) {
+  const file = filePath.replace(/\\/g, '/');
+  // GUARD(test: test/lib/review-runner.test.js::a change to the folder that holds a package directory is in scope): it can only be a link or a submodule, which replaces the package directory
+  if (!dirs.some((d) => inDir(file, d) || d.startsWith(`${file}/`))) return 'outside package directories';
+  if (/(?:^|\/)staticresources[/]/.test(file) && !/(?:^|\/)(?:classes|triggers|lwc|aura|pages|components)\/(?:.*\/)?staticresources[/]/.test(file)) {
+    return 'static resource';
+  }
+  return null;
+}
+
 export function selectReviewFiles(entries, packageDirs) {
   const dirs = packageDirs.map(normalizeDir).filter(Boolean);
   const reviewed = [];
   const excluded = [];
   for (const entry of entries) {
-    const file = entry.path.replace(/\\/g, '/');
-    if (!dirs.some((d) => inDir(file, d))) {
-      excluded.push({ path: entry.path, reason: 'outside package directories' });
-    } else if (/(?:^|\/)staticresources[/]/.test(file) && !/(?:^|\/)(?:classes|triggers|lwc|aura|pages|components)\/(?:.*\/)?staticresources[/]/.test(file)) {
-      excluded.push({ path: entry.path, reason: 'static resource' });
-    } else {
-      reviewed.push(entry);
-    }
+    const reason = whyLeftOut(entry.path, dirs);
+    // GUARD(test: test/lib/review-runner.test.js::a file moved into or out of the package directories is reviewed as added or deleted): git shows no content for a pure rename
+    const crosses = entry.oldPath && !reason !== !whyLeftOut(entry.oldPath, dirs);
+    if (reason) excluded.push({ path: entry.path, reason });
+    if (crosses) reviewed.push(reason ? { status: 'D', path: entry.oldPath } : { status: 'A', path: entry.path });
+    else if (!reason) reviewed.push(entry);
   }
   return { reviewed, excluded };
 }
@@ -154,6 +167,8 @@ export async function collectReviewDiff({ projectRoot, base, files, maxBytes, ex
   const truncated = [];
   const empty = [];
   const binaryAssets = [];
+  const links = [];
+  const redacted = [];
   let used = 0;
   for (const f of files) {
     if (used >= maxBytes) {
@@ -162,12 +177,20 @@ export async function collectReviewDiff({ projectRoot, base, files, maxBytes, ex
     }
     if (!cache.has(f.path)) {
       const paths = f.oldPath ? [f.oldPath, f.path] : [f.path];
-      const result = await execaFn('git', ['diff', '--relative', `${base}...HEAD`, '--', ...paths], { cwd: projectRoot, reject: false });
+      const result = await execaFn('git', [...DIFF_ARGS, `${base}...HEAD`, '--', ...paths], { cwd: projectRoot, reject: false });
       if (gitFailed(result)) throw gitFailure(`git diff ${base}...HEAD -- ${f.path}`, result);
       // GUARD(test: test/lib/review-runner.test.js::U062: a private key in a file that is cut is redacted): half a private key no longer looks like one
-      cache.set(f.path, redactSensitiveData(result.stdout || ''));
+      let hidesCode = false;
+      const patch = redactSensitiveData(result.stdout || '', () => {
+        hidesCode = true;
+      });
+      cache.set(f.path, { patch, hidesCode });
     }
-    const raw = cache.get(f.path);
+    const { patch: raw, hidesCode } = cache.get(f.path);
+    if (LINK_PATCH.test(raw)) {
+      links.push(f.path);
+      continue;
+    }
     // GUARD(test: test/lib/review-runner.test.js::U062: a binary asset is listed apart): code that git calls binary must stay in empty, which fails the gate
     if (BINARY_PATCH.test(raw) && isBinaryAsset(f)) {
       binaryAssets.push(f.path);
@@ -180,6 +203,7 @@ export async function collectReviewDiff({ projectRoot, base, files, maxBytes, ex
     const chunk = raw.endsWith('\n') ? raw : `${raw}\n`;
     const size = Buffer.byteLength(chunk);
     if (used + size <= maxBytes) {
+      if (hidesCode) redacted.push(f.path);
       kept.push(chunk);
       used += size;
     } else if (kept.length === 0) {
@@ -191,7 +215,7 @@ export async function collectReviewDiff({ projectRoot, base, files, maxBytes, ex
       omitted.push(f.path);
     }
   }
-  return { diff: kept.join(''), omitted, truncated, empty, binaryAssets };
+  return { diff: kept.join(''), omitted, truncated, empty, binaryAssets, links, redacted };
 }
 
 function parseBlobBatch(stdout, count) {
@@ -267,7 +291,7 @@ function nameList(names) {
   return names.slice(0, MAX_NAMES).join(', ') + (more > 0 ? ` and ${more} more` : '');
 }
 
-export function formatDiffScopeSection({ packageDirs, reviewed, excluded, omitted, truncated, empty = [], binaryAssets = [], maxBytes }) {
+export function formatDiffScopeSection({ packageDirs, reviewed, excluded, omitted, truncated, empty = [], binaryAssets = [], links = [], redacted = [], maxBytes }) {
   const lines = [`- Reviewed: ${plural(reviewed.length - binaryAssets.length, 'changed file')} under ${packageDirs.join(', ')}.`];
   const outside = excluded.filter((e) => e.reason === 'outside package directories');
   const resources = excluded.filter((e) => e.reason === 'static resource');
@@ -284,6 +308,8 @@ export function formatDiffScopeSection({ packageDirs, reviewed, excluded, omitte
   }
   if (empty.length) lines.push(`- Changed, but git gave no diff text (binary to git), so you have not seen them: ${nameList(empty)}.`);
   if (binaryAssets.length) lines.push(`- Changed binary assets (images, fonts, archives, media, documents, site files), which you have not seen: ${nameList(binaryAssets)}.`);
+  if (links.length) lines.push(`- Changed symbolic links and submodules, whose content you have not seen: ${nameList(links)}.`);
+  if (redacted.length) lines.push(`- Text that may be code was replaced by [REDACTED] in: ${nameList(redacted)}.`);
   return `## DIFF SCOPE\n${lines.join('\n')}`;
 }
 
@@ -319,6 +345,9 @@ async function codeAnalyzerInstalled(execaFn) {
 export async function runCodeAnalyzer({ projectRoot, packageDirs, files, execaFn = defaultExeca }) {
   const targets = files.filter((f) => f.status !== 'D').map((f) => f.path);
   if (!targets.length) return { status: 'skipped', reason: 'no changed files to analyze' };
+  // GUARD(test: test/lib/code-analyzer-config.test.js::a review does not start Code Analyzer and says why): the config of the repository can run its code
+  const refused = refusedAnalyzerConfig(projectRoot);
+  if (refused) return { status: 'skipped', reason: refused };
   const probe = await codeAnalyzerInstalled(execaFn);
   if (!probe.installed) return { status: 'skipped', reason: probe.reason };
 
@@ -442,7 +471,7 @@ export function parseMaxDiffKb(value) {
 
 export function buildReviewComment({ base, review, analyzer, notReviewed = [], unclear }) {
   const parts = [`## sfdt review (vs ${base})`, '', String(review ?? '').trim(), ''];
-  if (notReviewed.length) parts.push(`_Not reviewed in full (diff size cap, binary asset, or no diff text from git): ${nameList(notReviewed)}._`, '');
+  if (notReviewed.length) parts.push(`_Not reviewed in full (diff size cap, binary asset, link or submodule, redacted text, or no diff text from git): ${nameList(notReviewed)}._`, '');
   if (unclear) parts.push(`_This review has no clear verdict: ${unclear}._`, '');
   if (analyzer?.status === 'ok') {
     const found = `${plural(analyzer.violations.length, 'violation')} on the changed files, passed to the review`;
@@ -473,6 +502,8 @@ function reportNothingToReview({ json, msg, warnings, base, packageDirs, exclude
       truncated: [],
       empty: [],
       binaryAssets,
+      links: [],
+      redacted: [],
       maxDiffKb: maxBytes / 1024,
       codeAnalyzer: null,
       findings: [],
@@ -528,6 +559,9 @@ export async function runReview(options) {
       if (firstDiff.empty.length) {
         throw new ReviewError(`git lists ${plural(firstDiff.empty.length, 'changed file')} between ${base} and HEAD but gave no diff text for them (${BINARY_WHY}): ${nameList(firstDiff.empty)}`);
       }
+      if (firstDiff.links.length) {
+        throw new ReviewError(`the only changes to review are symbolic links or submodules, and the review cannot see what they point to: ${nameList(firstDiff.links)}`);
+      }
       const { binaryAssets } = firstDiff;
       const msg = `Nothing to review between ${base} and HEAD: the only changes in the package directories are ${plural(binaryAssets.length, 'binary asset')}, not reviewed: ${nameList(binaryAssets)}.`;
       reportNothingToReview({ json, msg, warnings, base, packageDirs, excluded, binaryAssets, maxBytes, failOn: options.failOn });
@@ -564,22 +598,27 @@ export async function runReview(options) {
       maxBytes,
       argLimit,
       collect,
-      compose: ({ diff, omitted, truncated, empty, binaryAssets }, capBytes) => {
+      compose: ({ diff, omitted, truncated, empty, binaryAssets, links, redacted }, capBytes) => {
         const contextBlock = buildContextBlock([
           projectCtx,
           metadataTypes,
           formatTestRunsSection(testRuns),
           formatPreflightSection(preflight),
           reviewSecurityGuidance(config.sourceApiVersion, apexVersions),
-          formatDiffScopeSection({ packageDirs, reviewed, excluded, omitted, truncated, empty, binaryAssets, maxBytes: capBytes }),
+          formatDiffScopeSection({ packageDirs, reviewed, excluded, omitted, truncated, empty, binaryAssets, links, redacted, maxBytes: capBytes }),
           analyzer ? formatCodeAnalyzerSection(analyzer) : '',
           capture ? FINDINGS_BLOCK_SECTION : '',
         ]);
         return (contextBlock ? contextBlock + '\n\n' : '') + reviewPrompt + diff;
       },
     });
-    const { diff, omitted, truncated, empty, binaryAssets } = diffResult;
-    const notReviewed = [...truncated, ...omitted, ...empty, ...binaryAssets];
+    const { diff, omitted, truncated, empty, binaryAssets, links } = diffResult;
+    // GUARD(test: test/commands/review.test.js::text redacted across two files fails the gate): the provider call redacts the whole prompt, which can remove the text between two files
+    const redacted = redactSensitiveData(prompt).includes(diff)
+      ? diffResult.redacted
+      : reviewed.map((f) => f.path).filter((p) => ![...omitted, ...empty, ...binaryAssets, ...links].includes(p));
+    const unseen = [...new Set([...truncated, ...omitted, ...empty, ...links, ...redacted])];
+    const notReviewed = [...unseen, ...binaryAssets];
 
     const scope = {
       base,
@@ -590,10 +629,12 @@ export async function runReview(options) {
       truncated,
       empty,
       binaryAssets,
+      links,
+      redacted,
       maxDiffKb: Math.floor(cap / 1024),
     };
 
-    say('info', `Reviewing ${diff.split('\n').length} lines of diff in ${reviewed.length - omitted.length - empty.length - binaryAssets.length} file(s)...`);
+    say('info', `Reviewing ${diff.split('\n').length} lines of diff in ${reviewed.length - omitted.length - empty.length - binaryAssets.length - links.length} file(s)...`);
     if (omitted.length || truncated.length) {
       const why = clamped
         ? ` (the AI provider takes the whole prompt as one command-line argument of at most ${Math.floor(argLimit / 1024)} KB, so the diff cap was lowered from ${maxBytes / 1024} KB)`
@@ -604,6 +645,18 @@ export async function runReview(options) {
     }
     if (empty.length) {
       const msg = `git gave no diff text for ${plural(empty.length, 'changed file')} (${BINARY_WHY}): ${nameList(empty)}. The review did not see them.`;
+      warnings.push(msg);
+      say('warning', msg);
+    }
+
+    if (links.length) {
+      const msg = `${plural(links.length, 'changed symbolic link')} or submodule(s) not reviewed: ${nameList(links)}. The review cannot see what they point to.`;
+      warnings.push(msg);
+      say('warning', msg);
+    }
+
+    if (redacted.length) {
+      const msg = `Redacting secrets also removed text that may be code from ${plural(redacted.length, 'file')}: ${nameList(redacted)}. The review did not see that text.`;
       warnings.push(msg);
       say('warning', msg);
     }
@@ -624,7 +677,7 @@ export async function runReview(options) {
     const answer = String(aiResult?.stdout ?? '').trim();
     const streamed = !capture && !options.agent && getConfiguredProvider(config) !== 'http';
     if (aiResult?.exitCode !== 0 || aiResult.cutOff || (!answer && !streamed)) {
-      const why = aiResult?.cutOff || String(aiResult?.stderr ?? '').trim().split('\n').pop();
+      const why = aiResult?.cutOff || redactSensitiveData(String(aiResult?.stderr ?? '')).trim().split('\n').pop();
       throw new ReviewError(`The AI provider ${answer ? 'did not finish the review' : 'returned no review'}${why ? `: ${why}` : ''}.`);
     }
     if (streamed) return;
@@ -637,9 +690,16 @@ export async function runReview(options) {
     const review = reading.text;
     const gate = evaluateGate(reading, options.failOn);
     if (gate.failOn && notReviewed.length) gate.notReviewed = notReviewed;
-    if (gate.failOn && empty.length) {
-      const unseen = `git gave no diff text for ${nameList(empty)}, so the review did not see ${empty.length === 1 ? 'it' : 'them'}`;
-      gate.reason = [gate.reason, unseen].filter(Boolean).join('; ');
+    if (gate.failOn && unseen.length) {
+      const reasons = [
+        gate.reason,
+        empty.length && `git gave no diff text for ${nameList(empty)}, so the review did not see ${empty.length === 1 ? 'it' : 'them'}`,
+        truncated.length + omitted.length &&
+          `${nameList([...truncated, ...omitted])} did not fit in ${scope.maxDiffKb} KB of diff, so the review did not see all of the change (${clamped ? 'use a nearer --base or the http provider' : 'raise --max-diff-kb or use a nearer --base'})`,
+        links.length && `the review cannot see what the link or submodule ${nameList(links)} points to`,
+        redacted.length && `text that may be code was redacted in ${nameList(redacted)}`,
+      ];
+      gate.reason = reasons.filter(Boolean).join('; ');
       gate.failed = true;
     }
     if (!reading.parsed) {

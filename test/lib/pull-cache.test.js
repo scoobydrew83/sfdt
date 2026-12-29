@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { existsSync, mkdtempSync, rmSync } from 'fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import {
@@ -28,6 +28,23 @@ describe('guarded workarounds', () => {
     const cacheDir = join(tmpDir, 'cache');
     initCache(cacheDir, '../escaped').close();
     expect(existsSync(join(tmpDir, 'escaped.db'))).toBe(false);
+  });
+
+  it('a linked cache folder or file is refused and what it points to is left alone', () => {
+    const outside = join(tmpDir, 'outside');
+    mkdirSync(outside);
+    writeFileSync(join(outside, 'app.db'), '');
+    symlinkSync(outside, join(tmpDir, 'linked-folder'));
+    const cacheDir = join(tmpDir, 'cache');
+    mkdirSync(cacheDir);
+    symlinkSync(join(outside, 'app.db'), join(cacheDir, 'dev.db'));
+    symlinkSync(join(outside, 'new.db'), join(cacheDir, 'dangling.db'));
+    symlinkSync(join(outside, 'app.db'), join(cacheDir, 'side.db-journal'));
+    for (const [dir, org] of [['linked-folder', 'dev'], ['cache', 'dev'], ['cache', 'dangling'], ['cache', 'side']]) {
+      expect(() => initCache(join(tmpDir, dir), org), `${dir}/${org}`).toThrow(/symlinks are not allowed/);
+    }
+    expect(readdirSync(outside)).toEqual(['app.db']);
+    expect(readFileSync(join(outside, 'app.db'), 'utf8')).toBe('');
   });
 
   it('a cached date that cannot be read counts as the oldest, so the component is retrieved again', () => {

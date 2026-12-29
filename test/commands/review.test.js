@@ -108,7 +108,7 @@ describe('review command', () => {
 
     expect(execa).toHaveBeenCalledWith(
       'git',
-      ['diff', '--relative', 'main...HEAD', '--', 'force-app/main/default/classes/A.cls'],
+      ['--literal-pathspecs', 'diff', '--relative', '--ignore-submodules=none', '--submodule=short', 'main...HEAD', '--', 'force-app/main/default/classes/A.cls'],
       expect.objectContaining({ cwd: '/project' }),
     );
     expect(runAiPrompt).toHaveBeenCalledWith(
@@ -128,10 +128,10 @@ describe('review command', () => {
 
     await createProgram().parseAsync(['node', 'sfdt', 'review', '--base', 'develop']);
 
-    expect(execa).toHaveBeenCalledWith('git', ['diff', '--relative', '--name-status', '-z', 'develop...HEAD'], expect.any(Object));
+    expect(execa).toHaveBeenCalledWith('git', ['--literal-pathspecs', 'diff', '--relative', '--ignore-submodules=none', '--submodule=short', '--name-status', '-z', 'develop...HEAD'], expect.any(Object));
     expect(execa).toHaveBeenCalledWith(
       'git',
-      ['diff', '--relative', 'develop...HEAD', '--', 'force-app/main/default/classes/A.cls'],
+      ['--literal-pathspecs', 'diff', '--relative', '--ignore-submodules=none', '--submodule=short', 'develop...HEAD', '--', 'force-app/main/default/classes/A.cls'],
       expect.any(Object),
     );
   });
@@ -175,7 +175,7 @@ describe('review command', () => {
     execa.mockImplementation(async (cmd, args) => {
       if (args.includes('--name-status')) return { stdout: 'M\tforce-app/classes/Old.cls\nM\tforce-app/classes/New.cls' };
       if (args[0] === 'cat-file') return { stdout: record(xml('66.0')) + record(xml('67.0')) };
-      if (args[0] === 'diff') return { stdout: '+change' };
+      if (args.includes('diff')) return { stdout: '+change' };
       return { stdout: '' };
     });
     runAiPrompt.mockResolvedValue({ stdout: '', exitCode: 0 });
@@ -206,7 +206,7 @@ describe('review command', () => {
           ].join('\n'),
         };
       }
-      if (args[0] === 'diff') {
+      if (args.includes('diff')) {
         return { stdout: 'diff --git a/force-app/main/default/classes/A.cls b/force-app/main/default/classes/A.cls\n+apex change' };
       }
       return { stdout: '' };
@@ -217,7 +217,7 @@ describe('review command', () => {
 
     expect(execa).toHaveBeenCalledWith(
       'git',
-      ['diff', '--relative', 'main...HEAD', '--', 'force-app/main/default/classes/A.cls'],
+      ['--literal-pathspecs', 'diff', '--relative', '--ignore-submodules=none', '--submodule=short', 'main...HEAD', '--', 'force-app/main/default/classes/A.cls'],
       expect.objectContaining({ cwd: '/project' }),
     );
     const prompt = runAiPrompt.mock.calls[0][0];
@@ -231,7 +231,7 @@ describe('review command', () => {
     isAiAvailable.mockResolvedValue(true);
     execa.mockImplementation(async (cmd, args) => {
       if (args.includes('--name-status')) return { stdout: 'M\tforce-app/main/default/classes/A.cls' };
-      if (args[0] === 'diff') return { stdout: 'diff --git a/x b/x\n' + '+y\n'.repeat(2000) };
+      if (args.includes('diff')) return { stdout: 'diff --git a/x b/x\n' + '+y\n'.repeat(2000) };
       return { stdout: '' };
     });
     runAiPrompt.mockResolvedValue({ stdout: '', exitCode: 0 });
@@ -505,7 +505,8 @@ describe('review command', () => {
       expect(providerPromptBytes(prompt)).toBeLessThanOrEqual(48 * 1024);
       expect(prompt).toContain('Left out by the');
       expect(print.warning).toHaveBeenCalledWith(expect.stringMatching(/one command-line argument/));
-      expect(process.exitCode).toBeUndefined();
+      expect(print.error).toHaveBeenCalledWith(expect.stringMatching(/gate .*failed: .*did not fit.*http provider/));
+      expect(process.exitCode).toBe(1);
     });
   });
 
@@ -615,15 +616,16 @@ describe('review command', () => {
       expect(env.warnings[0]).toMatch(/Nothing to review/);
     });
 
-    it('U061: a passed gate says which files the review did not get, in the text, the envelope and the comment', async () => {
+    it('U061: a gate fails on files the size cap left out and names them, in the text, the envelope and the comment', async () => {
       stub({ names: `M\0${A}\0M\0force-app/B.cls\0`, patch: `diff --git a/x b/x\n${'+y\n'.repeat(300)}` });
       runAiPrompt.mockResolvedValue({ stdout: clean + block(), exitCode: 0 });
       postPrComment.mockResolvedValue({ ok: true });
       await run('--fail-on', 'low', '--comment', '--max-diff-kb', '1');
-      expect(said()).toMatch(/success: .*passed.*1 file.* not reviewed in full/);
+      expect(said()).toMatch(/error: Review gate \(--fail-on low\) failed: force-app\/B\.cls did not fit in 1 KB.*--max-diff-kb/);
+      expect(process.exitCode).toBe(1);
       expect(postPrComment.mock.calls[0][0]).toMatch(/Not reviewed in full.*force-app\/B\.cls/);
       const env = JSON.parse(await run('--json', '--fail-on', 'low', '--max-diff-kb', '1'));
-      expect(env.result.gate).toMatchObject({ failed: false, notReviewed: ['force-app/B.cls'] });
+      expect(env.result.gate).toMatchObject({ failed: true, notReviewed: ['force-app/B.cls'] });
     });
 
     it('U061: a provider run that fails or is cut off is an error in every mode, even with output', async () => {
@@ -660,6 +662,44 @@ describe('review command', () => {
       expect(env.result).toMatchObject({ empty: [B], findingsReliable: true, gate: { failed: true, notReviewed: [B] } });
       process.exitCode = undefined;
       expect(JSON.parse(await run('--json')).status).toBe(0);
+    });
+
+    it('a gate fails on a link, and on text that may be code and was redacted', async () => {
+      const B = 'force-app/B.cls';
+      const cases = [
+        { patch: `diff --git a/${B} b/${B}\nnew file mode 120000\nindex 0000000..1234567\n+../../elsewhere\n`, field: 'links', reason: /cannot see what the link or submodule force-app\/B\.cls/ },
+        { patch: `diff --git a/${B} b/${B}\n+// <token>\n+ delete accounts;\n+// </token>\n`, field: 'redacted', reason: /may be code was redacted in force-app\/B\.cls/ },
+      ];
+      for (const { patch, field, reason } of cases) {
+        process.exitCode = undefined;
+        stub({ names: `M\0${A}\0M\0${B}\0` });
+        const git = execa.getMockImplementation();
+        execa.mockImplementation(async (cmd, args) => (args.at(-1) === B ? { exitCode: 0, stdout: patch } : git(cmd, args)));
+        runAiPrompt.mockResolvedValue({ stdout: clean + block(), exitCode: 0 });
+        const env = JSON.parse(await run('--json', '--fail-on', 'low'));
+        expect(env.status, field).toBe(1);
+        expect(env.result).toMatchObject({ [field]: [B], gate: { failed: true, notReviewed: [B] } });
+        expect(env.result.gate.reason).toMatch(reason);
+      }
+      stub({ names: `M\0${B}\0`, patch: cases[0].patch });
+      process.exitCode = undefined;
+      await run('--fail-on', 'low');
+      expect(said()).toMatch(/error: Review failed: the only changes to review are symbolic links/);
+      expect(process.exitCode).toBe(1);
+    });
+
+    it('text redacted across two files fails the gate', async () => {
+      const B = 'force-app/B.cls';
+      stub({ names: `M\0${A}\0M\0${B}\0` });
+      const git = execa.getMockImplementation();
+      execa.mockImplementation(async (cmd, args) => {
+        if (args.at(-1) === A) return { exitCode: 0, stdout: 'diff --git a/x b/x\n+// <token>\n+ delete accounts;\n' };
+        if (args.at(-1) === B) return { exitCode: 0, stdout: 'diff --git a/y b/y\n+// </token>\n' };
+        return git(cmd, args);
+      });
+      runAiPrompt.mockResolvedValue({ stdout: clean + block(), exitCode: 0 });
+      const env = JSON.parse(await run('--json', '--fail-on', 'low'));
+      expect(env.result).toMatchObject({ redacted: [A, B], gate: { failed: true } });
     });
 
     const LOGO = 'force-app/main/default/contentassets/logo.asset';

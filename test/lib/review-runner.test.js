@@ -70,8 +70,8 @@ describe('review diff scope (U062)', () => {
     const out = await collectReviewDiff({ projectRoot: '/p', base: 'main', files, maxBytes: 4096, execaFn });
 
     expect(execaFn.mock.calls.map((c) => c[1])).toEqual([
-      ['diff', '--relative', 'main...HEAD', '--', 'force-app/classes/A.cls'],
-      ['diff', '--relative', 'main...HEAD', '--', 'force-app/classes/B.cls'],
+      ['--literal-pathspecs', 'diff', '--relative', '--ignore-submodules=none', '--submodule=short', 'main...HEAD', '--', 'force-app/classes/A.cls'],
+      ['--literal-pathspecs', 'diff', '--relative', '--ignore-submodules=none', '--submodule=short', 'main...HEAD', '--', 'force-app/classes/B.cls'],
     ]);
     expect(execaFn).toHaveBeenCalledWith('git', expect.any(Array), expect.objectContaining({ cwd: '/p' }));
     expect(out.diff).toContain('+small change');
@@ -969,6 +969,56 @@ describe('the prompt is measured as it is sent (U062)', () => {
 
     const scope = formatDiffScopeSection({ packageDirs: ['force-app'], reviewed: files, excluded: [], omitted: [], truncated: [], empty: [], binaryAssets: assets, maxBytes: 4096 });
     expect(scope).toMatch(/binary assets.*not seen.*logo\.asset/i);
+  });
+
+  it('a submodule with ignore = all and a file named like a pathspec are not skipped', async () => {
+    const { dir, git, cls, cleanup } = await makeRepo();
+    try {
+      const files = { 'd/E.cls': 'class E {}\n', ':/d/E.cls': 'class E { /* second */ }\n', '.gitmodules': `[submodule "lib"]\n\tpath = ${cls}/lib\n\turl = ./lib\n\tignore = all\n` };
+      for (const [file, text] of Object.entries(files)) {
+        fs.mkdirSync(`${dir}/${file}`.replace(/\/[^/]*$/, ''), { recursive: true });
+        fs.writeFileSync(`${dir}/${file}`, text);
+      }
+      fs.symlinkSync('../../../../d', `${dir}/${cls}/linked`);
+      await git('add', '-A');
+      const head = (await git('rev-parse', 'HEAD')).stdout;
+      await git('update-index', '--add', '--cacheinfo', `160000,${head},${cls}/lib`);
+      await git('commit', '-q', '-m', 'links');
+      const { reviewed } = selectReviewFiles(await runner.listChangedFiles({ projectRoot: dir, base: 'main' }), ['.']);
+      const out = await collectReviewDiff({ projectRoot: dir, base: 'main', files: reviewed, maxBytes: 64 * 1024 });
+      expect(out.links.sort()).toEqual([`${cls}/lib`, `${cls}/linked`]);
+      expect(out.diff).toContain('/* second */');
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('a file moved into or out of the package directories is reviewed as added or deleted', async () => {
+    const { dir, git, cls, cleanup } = await makeRepo();
+    try {
+      fs.mkdirSync(`${dir}/samples`);
+      fs.writeFileSync(`${dir}/samples/E.txt`, 'class E { /* moved in */ }\n');
+      await git('checkout', '-q', 'main');
+      await git('add', '-A');
+      await git('commit', '-q', '-m', 'sample');
+      await git('checkout', '-q', '-b', 'move');
+      await git('mv', 'samples/E.txt', `${cls}/E.cls`);
+      await git('mv', `${cls}/Gone.cls`, 'samples/Gone.cls');
+      await git('commit', '-q', '-m', 'move');
+      const { reviewed, excluded } = selectReviewFiles(await runner.listChangedFiles({ projectRoot: dir, base: 'main' }), ['force-app']);
+      expect(reviewed.map((f) => `${f.status} ${f.path}`).sort()).toEqual([`A ${cls}/E.cls`, `D ${cls}/Gone.cls`]);
+      expect(excluded.map((f) => f.path)).toEqual(['samples/Gone.cls']);
+      const out = await collectReviewDiff({ projectRoot: dir, base: 'main', files: reviewed, maxBytes: 64 * 1024 });
+      expect(out.diff).toContain('+class E { /* moved in */ }');
+      expect(out.diff).toContain('-public class Gone {}');
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('a change to the folder that holds a package directory is in scope', () => {
+    const { reviewed } = selectReviewFiles([{ status: 'M', path: 'packages/core' }, { status: 'M', path: 'packages/co' }], ['packages/core/src']);
+    expect(reviewed.map((f) => f.path)).toEqual(['packages/core']);
   });
 
   it('U062: Apex in a folder named staticresources under classes is reviewed, not left out as a static resource', () => {

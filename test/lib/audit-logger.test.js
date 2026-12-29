@@ -297,4 +297,28 @@ describe('redaction guards', () => {
     await expect(logAuditEvent('deploy')).resolves.toBeUndefined();
     err.mockRestore();
   });
+
+  it.each([
+    ['<token>\n delete accounts;\n</token>', true],
+    ['/*<token>*/evil();/*</token>*/', true],
+    ['/* token="*/ Database.delete(ids); /*"*/', true],
+    ['/*token:*/Database.delete(ids);', true],
+    ['Object token = Database.delete(ids);', true],
+    ['// token:\n+Database.delete(ids);', true],
+    ['// -p\n+Evil.run();', true],
+    ['00D000000000001!*/Database.delete(ids);', true],
+    ['-----BEGIN PRIVATE KEY-----\nMIIE\n-----END PRIVATE KEY-----', true],
+    ['String token = response.getBody();', false],
+    ['String token = auth.access_token;', false],
+    ["password: 'Enter your password'", false],
+    ['<password>abc123</password>', false],
+    ['Authorization: Bearer abcdefghijklmnop', false],
+    ['nothing to redact (a, b);', false],
+  ])('reports removed text that may be code: %j is %s', (text, expected) => {
+    let hidden = false;
+    redactSensitiveData(text, () => {
+      hidden = true;
+    });
+    expect(hidden).toBe(expected);
+  });
 });

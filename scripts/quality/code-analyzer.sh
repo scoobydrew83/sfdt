@@ -131,7 +131,11 @@ if [[ -n "${SFDT_ANALYZER_OUTPUT_FILE:-}" ]]; then
     _EXTRA_OUT=(--output-file "$SFDT_ANALYZER_OUTPUT_FILE")
 fi
 
-if command -v sf &>/dev/null && sf code-analyzer --help &>/dev/null; then
+# GUARD(test: test/lib/shell-script-guards.test.js::does not start Code Analyzer when its config is refused): the config of the repository can run its code
+if [[ -n "${SFDT_ANALYZER_REFUSED:-}" ]]; then
+    log_warning "Salesforce Code Analyzer NOT run: $SFDT_ANALYZER_REFUSED"
+    jq -nc --arg reason "$SFDT_ANALYZER_REFUSED" '{status: "skipped", reason: $reason, result: [], _sfdt_unavailable: $reason}'
+elif command -v sf &>/dev/null && sf code-analyzer --help &>/dev/null; then
     log_info "Running Salesforce Code Analyzer v5 (sf code-analyzer run)..."
     _ANALYZER_TMP=$(mktemp -t sfdt-analyzer-XXXXXX.json)
     # GUARD(test: test/lib/quality-analyzer-output.test.js::U087: the dashboard parser reads the script output as FAIL with the violations): the dashboard and sfdt quality read the result as one line

@@ -1,6 +1,7 @@
 import { execa } from 'execa';
 import semver from 'semver';
 import { redactSensitiveData } from './audit-logger.js';
+import { hideHttpSecrets } from './ai-secrets.js';
 import { resolveEnvHeaders } from './env-headers.js';
 import { isLoopbackUrl } from './config-trust.js';
 
@@ -356,7 +357,7 @@ async function runHttpPrompt(prompt, options) {
 
     if (!res.ok) {
       const errBody = await res.text().catch(() => '');
-      return { stdout: '', stderr: `HTTP ${res.status} ${res.statusText}: ${errBody}`, exitCode: 1 };
+      return { stdout: '', stderr: hideHttpSecrets(`HTTP ${res.status} ${res.statusText}: ${errBody}`, httpCfg), exitCode: 1 };
     }
 
     const data = await res.json();
@@ -371,7 +372,7 @@ async function runHttpPrompt(prompt, options) {
     };
   } catch (err) {
     const msg = err.name === 'AbortError' ? `request timed out after ${httpCfg.timeoutMs}ms` : err.message;
-    return { stdout: '', stderr: `HTTP provider request failed: ${msg}`, exitCode: 1 };
+    return { stdout: '', stderr: hideHttpSecrets(`HTTP provider request failed: ${msg}`, httpCfg), exitCode: 1 };
   } finally {
     clearTimeout(timer);
   }
@@ -608,7 +609,7 @@ async function streamHttpResponse(messages, systemPrompt, config, onChunk, onPro
 
     if (!res.ok || !res.body) {
       const errBody = await res.text().catch(() => '');
-      throw new Error(`HTTP ${res.status} ${res.statusText}: ${errBody}`);
+      throw new Error(hideHttpSecrets(`HTTP ${res.status} ${res.statusText}: ${errBody}`, httpCfg));
     }
 
     const decoder = new TextDecoder();
