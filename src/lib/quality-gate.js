@@ -2,12 +2,13 @@ import path from 'path';
 import os from 'os';
 import fs from 'fs-extra';
 import { execa } from './exec.js';
-import { changedLinks } from './changed-links.js';
-import { isSafeGitRef, listFilesAtRef, listLinksAtRef, resolveBaseRef, showFileAtRef } from './git-utils.js';
+import { changedFilesThroughLinks, changedLinks } from './changed-links.js';
+import { branchRef, isSafeGitRef, listFilesAtRef, listLinksAtRef, resolveBaseRef, showFileAtRef } from './git-utils.js';
 import { readLatestApexRun, saveSummarySnapshot } from './pr-summary.js';
 import { normalizePackageDirs } from './source-dirs.js';
 import { analyzerConfigText, analyzerPath, refusedAnalyzerConfig, refusedAnalyzerPaths } from './code-analyzer-config.js';
 import { assertOwnFile } from './safe-path.js';
+import { showControlChars } from './control-chars.js';
 
 /**
  * Delta quality gate (`sfdt quality --gate`).
@@ -64,7 +65,7 @@ const within = (dirs) => (f) => dirs.some((d) => d === '.' || `${f}/`.toLowerCas
 
 const parsed = (text) => {
   try {
-    return JSON.parse(text.replace(/^\uFEFF/, ''));
+    return JSON.parse(text.trim());
   } catch {
     return null;
   }
@@ -117,11 +118,52 @@ async function newlyPackagedFiles(root, dirs, from) {
 }
 
 /**
+ * The entries of `replacements` in sfdx-project.json, or in .sf/config.json, whose
+ * keys `sf` prefers to those of the project file, that are new since the base
+ * or put a changed file in place: `sf` applies them to the source at deploy time,
+ * after the scan, and an entry can also remove text such as comment marks.
+ */
+async function changedReplacements(root, from) {
+  const listOf = (...texts) => [Object.assign({}, ...texts.map((text) => parsed(text ?? ''))).replacements ?? []].flat();
+  const read = async (file) => {
+    const text = await fs.readFile(path.join(root, file), 'utf8').catch((err) => (['ENOENT', 'ENOTDIR'].includes(err.code) ? '' : null));
+    if (text === null || (text.trim() && parsed(text) === null)) throw new Error(`${file} could not be read, so its replacements are not known`);
+    return text;
+  };
+  const before = listOf(await projectFileAt(from, root), await showFileAtRef(from, '.sf/config.json', root)).map((r) => JSON.stringify(r));
+  // GUARD(test: test/lib/quality-gate-default-base.test.js::finds replacements in .sf/config.json): sf lets this file replace keys of sfdx-project.json
+  const now = listOf(await read('sfdx-project.json'), await read('.sf/config.json'));
+  const files = now.map((r) => r?.replaceWithFile).filter((file) => typeof file === 'string' && file);
+  const changedFiles = await changedFilesThroughLinks(root, from, [...new Set(files)]);
+  let next = 0;
+  return now
+    .filter((r) => {
+      const at = before.indexOf(JSON.stringify(r), next);
+      if (at >= 0) next = at + 1;
+      return at < 0 || changedFiles.includes(r?.replaceWithFile);
+    })
+    .map((r) => showControlChars(`${r?.filename ?? r?.glob ?? 'no file'} (${r?.replaceWithFile ?? r?.replaceWithEnv ?? 'no replacement'})`));
+}
+
+/**
+ * The base when none is given. The project's own config can not choose it,
+ * because the branch being checked can change that file.
+ */
+async function defaultBase(root) {
+  const head = 'refs/remotes/origin/HEAD';
+  // GUARD(test: test/lib/quality-gate-default-base.test.js::a branch cannot choose its own base): the config in the working tree belongs to the branch being checked
+  const commit = await branchRef(head, root).catch(() => null);
+  if (!commit) throw new Error('the default branch of origin is not known here: give --base, or run `git remote set-head origin --auto`');
+  const { defaultBranch } = parsed((await showFileAtRef(commit, '.sfdt/config.json', root)) ?? '') ?? {};
+  return defaultBranch ? `refs/remotes/origin/${defaultBranch}` : head;
+}
+
+/**
  * What changed between the base and HEAD inside the package directories:
  * `files` (added, copied, modified, renamed, changed in type; the new path of a
  * rename), `renames` (`{ from, to }`), so the baseline entries of a renamed file
- * can follow it, and `links` (see changedLinks), which are not in `files`. All
- * files of a package directory that is new since the base count as changed.
+ * can follow it, `links` (see changedLinks), which are not in `files`, and
+ * `replacements` (see changedReplacements). All files of a package directory that is new since the base count as changed.
  */
 export async function changedSourceChanges(config, base) {
   if (!isSafeGitRef(base)) throw new Error(`--base must be a git ref (branch, tag or commit), got "${base}"`);
@@ -146,7 +188,7 @@ export async function changedSourceChanges(config, base) {
   const newlyPackaged = await newlyPackagedFiles(root, dirs, from);
   for (const file of newlyPackaged) if (!files.includes(file) && (await fs.pathExists(path.join(root, file)))) files.push(file);
   const links = await changedLinks(root, dirs, from, files, newlyPackaged);
-  return { files: files.filter((f) => !links.includes(f)), renames, links };
+  return { files: files.filter((f) => !links.includes(f)), renames, links, replacements: await changedReplacements(root, from) };
 }
 
 /** Files changed between the base and HEAD (added, copied, modified, renamed) inside the package directories. */
@@ -294,14 +336,15 @@ function resolveInside(root, file) {
 
 /**
  * Run the gate. Returns `{ record, exitCode }`: exit code 1 when a new violation
- * at or above the threshold exists, a link or submodule changed, or the scan
- * could not run, else 0.
+ * at or above the threshold exists, a link, submodule or replacement changed,
+ * or the scan could not run, else 0.
  *
  * @param {object} config Loaded sfdt config.
  * @param {object} [options]
- * @param {string} [options.base] Base git ref (default origin/<defaultBranch>). Omit with updateBaseline for a full scan.
+ * @param {string} [options.base] Base git ref (default: see defaultBase). Omit with updateBaseline for a full scan.
  * @param {string} [options.baseline] Baseline file (default .sfdt/quality-baseline.json).
  * @param {number} [options.severityThreshold] 1 (Critical) to 5 (Info); default 3.
+ * @param {boolean} [options.allowReplacements] Pass although `replacements` changed; the record still lists them.
  * @param {boolean} [options.updateBaseline] Write the current violations to the baseline and pass.
  */
 export async function runQualityGate(config, options = {}) {
@@ -312,10 +355,10 @@ export async function runQualityGate(config, options = {}) {
   }
   const baselineFile = resolveInside(root, options.baseline || DEFAULT_BASELINE);
   const fullScan = !!options.updateBaseline && !options.base;
-  const base = options.base || `origin/${config.defaultBranch || 'main'}`;
+  const base = options.base || (fullScan ? null : await defaultBase(root));
 
-  const { files: changedFiles, renames, links } = fullScan
-    ? { files: await allSourceFiles(config), renames: [], links: [] }
+  const { files: changedFiles, renames, links, replacements } = fullScan
+    ? { files: await allSourceFiles(config), renames: [], links: [], replacements: [] }
     : await changedSourceChanges(config, base);
 
   let baseline = null;
@@ -366,13 +409,15 @@ export async function runQualityGate(config, options = {}) {
 
   const passed = options.updateBaseline
     ? codeAnalyzer.status === 'ok'
-    : codeAnalyzer.status === 'ok' && codeAnalyzer.blocking === 0 && links.length === 0;
+    : codeAnalyzer.status === 'ok' && codeAnalyzer.blocking === 0 && links.length === 0 && (replacements.length === 0 || !!options.allowReplacements);
   const record = {
     passed,
     threshold,
-    base: fullScan ? null : base,
+    base,
     changedFiles: fullScan ? [] : changedFiles,
     unscannedLinks: links,
+    changedReplacements: replacements,
+    replacementsAllowed: !!options.allowReplacements,
     baseline: baselineInfo,
     codeAnalyzer,
     flow,
