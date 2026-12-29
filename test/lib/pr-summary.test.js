@@ -44,9 +44,9 @@ describe('renderers', () => {
       addCount: 4, delCount: 1, testLevel: 'RunSpecifiedTests', tests: ['InvoiceServiceTest'], skipped: 2,
     });
     expect(md).toMatch(/^### SFDT Smart Validation: failed/m);
-    expect(md).toContain('**Org:** uat');
+    expect(md).toContain('**Org:** `uat`');
     expect(md).toContain('4 additive, 1 destructive');
-    expect(md).toContain('RunSpecifiedTests (`InvoiceServiceTest`)');
+    expect(md).toContain('`RunSpecifiedTests` (`InvoiceServiceTest`)');
     expect(md).toContain('2 skipped');
     expect(renderDeploySummary({ validation: false, ok: true, org: 'prod', addCount: 1, delCount: 0, testLevel: 'RunLocalTests', tests: [] }))
       .toMatch(/^### SFDT Smart Deploy: passed/m);
@@ -152,8 +152,8 @@ describe('renderers', () => {
       renderQualitySummary({ ...quality, codeAnalyzer: { status: 'skipped', reason: evil }, flow: { status: 'skipped', reason: evil } }),
       renderQualitySummary({ ...quality, codeAnalyzer: { status: 'ok', newViolations: [v, { ...v, message: '' }, v] } }),
       renderTestSummary({ passed: 0, failed: 1, skipped: 0, unreadable: [evil], failures: [{ name: evil, message: evil }] }),
-      renderCoverageSummary({ orgWide: 50, threshold: 75, org: 'dev', classes: [{ name: evil, pct: 0.1, uncovered: 9 }] }),
-      renderDeploySummary({ ok: true, org: 'dev', addCount: 1, delCount: 0, testLevel: 'RunSpecifiedTests', tests: [evil] }),
+      renderCoverageSummary({ orgWide: 50, threshold: 75, org: evil, classes: [{ name: evil, pct: 0.1, uncovered: 9 }] }),
+      renderDeploySummary({ ok: true, org: evil, base: evil, head: evil, addCount: 1, delCount: 0, testLevel: evil, tests: [evil] }),
     ];
     for (const md of summaries) {
       expect(md).toContain('@team');

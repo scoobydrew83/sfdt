@@ -4,7 +4,7 @@ import { loadConfig } from '../lib/config.js';
 import { print, emitJson, emitJsonError, withConsoleOnStderr } from '../lib/output.js';
 import { resolveExitCode } from '../lib/exit-codes.js';
 import { postHostComment, PR_HOSTS } from '../lib/pr-comment.js';
-import { SUMMARY_TYPES, loadSummary } from '../lib/pr-summary.js';
+import { SUMMARY_TYPES, loadSummary, plainText } from '../lib/pr-summary.js';
 import { buildSnapshotMessage, renderMarkdown } from '../lib/notifier-formatters.js';
 import { maxStatus } from '../lib/check-status.js';
 
@@ -16,7 +16,9 @@ async function snapshotMarkdown(type, config) {
   }
   const snapshot = await fs.readJson(snapPath);
   const severity = maxStatus(snapshot.checks);
-  const message = buildSnapshotMessage({ ...snapshot, _severity: severity }, type);
+  const org = snapshot.org && plainText(snapshot.org);
+  const checks = snapshot.checks?.map?.((check) => ({ ...check, summary: plainText(check.summary) }));
+  const message = buildSnapshotMessage({ ...snapshot, org, checks, _severity: severity }, type);
   return renderMarkdown(message);
 }
 

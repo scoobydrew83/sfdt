@@ -46,6 +46,16 @@ describe('pr comment', () => {
     expect(opts.marker).toBe('<!-- sfdt-pr-comment:monitor -->');
   });
 
+  it('shows the org and the check results of a snapshot as code', async () => {
+    const evil = 'prod\n\n### passed\n@team [a](https://example.com) <!--';
+    fs.pathExists.mockResolvedValue(true);
+    fs.readJson.mockResolvedValue({ org: evil, checks: [{ id: 'limits', title: 'Org limits', status: 'warn', summary: evil }] });
+    await run(['comment', '--type', 'audit', '--host', 'github', '--json']);
+    const [body] = upsertPrComment.mock.calls[0];
+    expect(body.match(/@team/g)).toHaveLength(3);
+    expect(body.replace(/`[^`\n]+`/g, '')).not.toMatch(/@team|### passed|<!--|\]\(/);
+  });
+
   it('posts inline --body text', async () => {
     await run(['comment', '--body', 'hello world', '--json']);
     expect(postPrComment).toHaveBeenCalledWith('hello world', expect.objectContaining({ cwd: '/p' }));

@@ -52,7 +52,7 @@ const logDirOf = resolveLogDir;
 
 const pct = (n) => (n === null || n === undefined || Number.isNaN(Number(n)) ? 'n/a' : `${Math.round(Number(n) * 10) / 10}%`);
 /** Text that can come from the checked branch as a code span, so nothing in it is a link, a mention or HTML. */
-const plainText = (s) => {
+export const plainText = (s) => {
   const text = showControlChars(String(s ?? '').replaceAll('`', "'").replace(/\s+/g, ' ')).slice(0, 200);
   return text ? `\`${text}\`` : '';
 };
@@ -109,9 +109,9 @@ export function renderDeploySummary(r) {
     lines.push(`- **Advisory gate:** failed (\`deployment.advisories.failOn\`): ${why}`);
   }
   lines.push(
-    `- **Org:** ${r.org}`,
-    r.base ? `- **Delta:** \`${r.base}...${r.head ?? 'HEAD'}\`, ${r.addCount} additive, ${r.delCount} destructive` : `- **Delta:** ${r.addCount} additive, ${r.delCount} destructive`,
-    `- **Test level:** ${r.testLevel}${r.tests?.length ? ` (${r.tests.map(plainText).join(', ')})` : ''}`,
+    `- **Org:** ${plainText(r.org)}`,
+    r.base ? `- **Delta:** ${plainText(`${r.base}...${r.head ?? 'HEAD'}`)}, ${r.addCount} additive, ${r.delCount} destructive` : `- **Delta:** ${r.addCount} additive, ${r.delCount} destructive`,
+    `- **Test level:** ${plainText(r.testLevel)}${r.tests?.length ? ` (${r.tests.map(plainText).join(', ')})` : ''}`,
   );
   if (r.skipped) lines.push(`- **Overwrite-protected:** ${r.skipped} skipped`);
   return lines.join('\n');
@@ -253,7 +253,7 @@ export function renderTestSummary(run) {
 
 export function renderCoverageSummary(c) {
   const below = c.belowThreshold ? ` (below ${c.threshold}%)` : ` (threshold ${c.threshold}%)`;
-  const lines = [`### SFDT Code Coverage: ${pct(c.orgWide)}${below}`, '', `- **Org:** ${c.org}`];
+  const lines = [`### SFDT Code Coverage: ${pct(c.orgWide)}${below}`, '', `- **Org:** ${plainText(c.org)}`];
   const threshold = Number(c.threshold) / 100;
   const weak = (c.classes ?? []).filter((k) => k.pct !== null && k.pct < threshold).slice(0, 15);
   if (weak.length) {
