@@ -118,19 +118,26 @@ async function newlyPackagedFiles(root, dirs, from) {
 }
 
 /**
- * The entries of `replacements` in sfdx-project.json that are new since the base
+ * The entries of `replacements` in sfdx-project.json, or in .sf/config.json, whose
+ * keys `sf` prefers to those of the project file, that are new since the base
  * or put a changed file in place: `sf` applies them to the source at deploy time,
  * after the scan, and an entry can also remove text such as comment marks.
  */
 async function changedReplacements(root, from) {
-  const listOf = (text) => [parsed(text ?? '')?.replacements ?? []].flat();
-  const before = listOf(await projectFileAt(from, root)).map((r) => JSON.stringify(r));
-  const now = listOf(await fs.readFile(path.join(root, 'sfdx-project.json'), 'utf8').catch(() => null));
-  const sameOrder = now.map((r) => before.indexOf(JSON.stringify(r))).filter((at) => at >= 0).every((at, i, all) => i === 0 || at >= all[i - 1]);
+  const listOf = (...texts) => [Object.assign({}, ...texts.map((text) => parsed(text ?? ''))).replacements ?? []].flat();
+  const read = (file) => fs.readFile(path.join(root, file), 'utf8').catch(() => null);
+  const before = listOf(await projectFileAt(from, root), await showFileAtRef(from, '.sf/config.json', root)).map((r) => JSON.stringify(r));
+  // GUARD(test: test/lib/quality-gate-default-base.test.js::finds replacements in .sf/config.json): sf lets this file replace keys of sfdx-project.json
+  const now = listOf(await read('sfdx-project.json'), await read('.sf/config.json'));
   const files = now.map((r) => r?.replaceWithFile).filter((file) => typeof file === 'string' && file);
   const changedFiles = await changedFilesThroughLinks(root, from, [...new Set(files)]);
+  let next = 0;
   return now
-    .filter((r) => !sameOrder || !before.includes(JSON.stringify(r)) || changedFiles.includes(r?.replaceWithFile))
+    .filter((r) => {
+      const at = before.indexOf(JSON.stringify(r), next);
+      if (at >= 0) next = at + 1;
+      return at < 0 || changedFiles.includes(r?.replaceWithFile);
+    })
     .map((r) => showControlChars(`${r?.filename ?? r?.glob ?? 'no file'} (${r?.replaceWithFile ?? r?.replaceWithEnv ?? 'no replacement'})`));
 }
 

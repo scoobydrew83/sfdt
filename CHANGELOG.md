@@ -33,8 +33,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `refs/tags/<name>`. This applies to the gate, `sfdt review`, `sfdt manifest`, `sfdt pr-description`,
   `sfdt deploy --smart` and the dashboard.
 - **`sfdt quality --gate` fails when `replacements` in `sfdx-project.json` changed**, or a file an entry puts in
-  place. `sf` applies them at deploy time, so a branch could deploy other code than the gate scanned. Review them,
-  then pass the new `--allow-replacements`.
+  place. `sf` applies them at deploy time, so a branch could deploy other code than the gate scanned. The gate also
+  looks in `.sf/config.json`, which `sf` prefers. Review them, then pass the new `--allow-replacements`.
 - **A branch can no longer choose its own base.** Without `--base`, `sfdt quality --gate` took `defaultBranch` from
   the config of the branch it checks. It now takes it from the default branch of `origin`. Where that branch is not
   known, as in some CI checkouts, the gate stops and asks for `--base`.

@@ -53,7 +53,8 @@ async function onABranch(files) {
 it.each([
   ['a new entry', { 'sfdx-project.json': project([ENTRY, OTHER, { ...ENTRY, filename: 'B.cls' }]) }, ['B.cls (text/code.txt)']],
   ['a changed entry', { 'sfdx-project.json': project([ENTRY, { ...OTHER, stringToReplace: 'z' }]) }, ['**/*.xml (Y)']],
-  ['another order', { 'sfdx-project.json': project([OTHER, ENTRY]) }, ['**/*.xml (Y)', 'force-app/A.cls (text/code.txt)']],
+  ['another order', { 'sfdx-project.json': project([OTHER, ENTRY]) }, ['force-app/A.cls (text/code.txt)']],
+  ['a second copy of an entry', { 'sfdx-project.json': project([ENTRY, OTHER, ENTRY]) }, ['force-app/A.cls (text/code.txt)']],
   ['a changed file', { 'text/code.txt': 'evil' }, ['force-app/A.cls (text/code.txt)']],
 ])('fails when replacements hold %s', async (_name, files, expected) => {
   await onABranch(files);
@@ -93,6 +94,35 @@ it('follows links to a file that replacements put in place', async () => {
   expect((await gate({ base: 'base' })).record.changedReplacements).toEqual(['force-app/A.cls (text/code.txt)']);
 });
 
+it('finds a changed file behind a link outside the repository', async () => {
+  const outside = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'sfdt-gate-outside-')));
+  try {
+    await fs.symlink(root, path.join(outside, 'repo'));
+    await fs.symlink(path.join(outside, 'repo/real'), path.join(root, 'round'));
+    await fs.symlink('safe', path.join(root, 'inner'));
+    const entries = ['round/a.txt', path.join(outside, 'repo/inner/b.txt'), path.join(outside, 'own.txt')].map((file) => ({ ...ENTRY, replaceWithFile: file }));
+    await fs.outputFile(path.join(outside, 'own.txt'), 'made by the pipeline');
+    await commit({ 'sfdx-project.json': project(entries), 'real/a.txt': 'safe', 'safe/b.txt': 'safe', 'evil/b.txt': 'evil' });
+    await git('tag', 'base');
+    await commit({ 'real/a.txt': 'evil' });
+    expect((await gate({ base: 'base' })).record.changedReplacements).toEqual(['force-app/A.cls (round/a.txt)']);
+    await fs.remove(path.join(root, 'inner'));
+    await fs.symlink('evil', path.join(root, 'inner'));
+    await commit({});
+    expect((await gate({ base: 'base' })).record.changedReplacements).toEqual(entries.slice(0, 2).map((e) => `force-app/A.cls (${e.replaceWithFile})`));
+  } finally {
+    await fs.remove(outside);
+  }
+});
+
+it('finds replacements in .sf/config.json', async () => {
+  await onABranch({ '.sf/config.json': { replacements: [{ ...ENTRY, filename: 'B.cls' }] } });
+  expect(await gate({ base: 'base' })).toMatchObject({ exitCode: 1, record: { changedReplacements: ['B.cls (text/code.txt)'] } });
+  await git('tag', '-f', 'base');
+  await commit({ 'force-app/A.cls': 'class A { }' });
+  expect((await gate({ base: 'base' })).exitCode).toBe(0);
+});
+
 it('reads replacements of a project in a subfolder', async () => {
   root = path.join(top, 'sfdx');
   await fs.ensureDir(root);
@@ -125,4 +155,10 @@ it('asks for a base when the default branch of origin is not known', async () =>
   await pushed('main');
   await git('update-ref', 'refs/tags/refs/remotes/origin/HEAD', 'HEAD');
   await expect(gate({}, { defaultBranch: 'main' })).rejects.toThrow('give --base');
+});
+
+it('shows names from the branch as plain text in the summary', () => {
+  const name = '`x` [a](https://example.com) <img src=x> @team\n# passed';
+  const summary = renderQualitySummary({ passed: false, codeAnalyzer: {}, unscannedLinks: [name], changedReplacements: [name] });
+  expect(summary.split("`'x' [a](https://example.com) <img src=x> @team # passed`")).toHaveLength(3);
 });

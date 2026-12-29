@@ -50,11 +50,16 @@ describe('sfdt quality --gate', () => {
     await run(['--gate', '--base', 'origin/develop', '--baseline', 'qa/baseline.json', '--severity-threshold', '2', '--json']);
     expect(runQualityGate).toHaveBeenCalledWith(
       expect.objectContaining({ _projectRoot: '/p' }),
-      expect.objectContaining({ base: 'origin/develop', baseline: 'qa/baseline.json', severityThreshold: 2, updateBaseline: false }),
+      expect.objectContaining({ base: 'origin/develop', baseline: 'qa/baseline.json', severityThreshold: 2, updateBaseline: false, allowReplacements: false }),
     );
     expect(emitJson).toHaveBeenCalledWith(RECORD);
     expect(process.exitCode).toBe(1);
     expect(runScript).not.toHaveBeenCalled();
+  });
+
+  it('passes --allow-replacements to the gate', async () => {
+    await run(['--gate', '--allow-replacements', '--json']);
+    expect(runQualityGate.mock.calls[0][1]).toMatchObject({ allowReplacements: true });
   });
 
   it('G17: --pr-comment posts the quality summary as the sticky quality comment on the CI host', async () => {

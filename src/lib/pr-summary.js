@@ -53,6 +53,9 @@ const pct = (n) => (n === null || n === undefined || Number.isNaN(Number(n)) ? '
 // GUARD(test: test/lib/pr-summary.test.js::CodeQL #143: a backslash in a cell cannot escape the column pipe): a backslash at the end would undo the escaped column break
 const cell = (s) => String(s ?? '').replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\s+/g, ' ').slice(0, 200);
 
+/** A name from the checked branch as a code span, so nothing in it is a link, a mention or HTML. */
+const plainText = (s) => `\`${String(s ?? '').replace(/`/g, "'").replace(/\s+/g, ' ').slice(0, 200)}\``;
+
 /** Save the raw record a summary renders from. Best-effort: never throws. */
 export async function saveSummarySnapshot(config, type, data) {
   try {
@@ -277,11 +280,11 @@ export function renderQualitySummary(g) {
   }
   if (g.unscannedLinks?.length) {
     const more = g.unscannedLinks.length > 10 ? ` and ${g.unscannedLinks.length - 10} more` : '';
-    lines.push(`- **Links and submodules:** ${g.unscannedLinks.length} changed or lead to a change that is not scanned: ${g.unscannedLinks.slice(0, 10).map(cell).join(', ')}${more}. ${updated ? 'The baseline does not cover them' : 'The gate fails; commit the files themselves instead'}`);
+    lines.push(`- **Links and submodules:** ${g.unscannedLinks.length} changed or lead to a change that is not scanned: ${g.unscannedLinks.slice(0, 10).map(plainText).join(', ')}${more}. ${updated ? 'The baseline does not cover them' : 'The gate fails; commit the files themselves instead'}`);
   }
   if (g.changedReplacements?.length) {
     const more = g.changedReplacements.length > 10 ? ` and ${g.changedReplacements.length - 10} more` : '';
-    lines.push(`- **Replacements:** ${g.changedReplacements.length} in sfdx-project.json changed, so sf can deploy other code than was scanned: ${g.changedReplacements.slice(0, 10).map(cell).join(', ')}${more}. ${updated ? 'The baseline does not cover them' : g.replacementsAllowed ? 'Accepted with --allow-replacements' : 'The gate fails; review them, then run it with --allow-replacements'}`);
+    lines.push(`- **Replacements:** ${g.changedReplacements.length} in sfdx-project.json or .sf/config.json changed, so sf can deploy other code than was scanned: ${g.changedReplacements.slice(0, 10).map(plainText).join(', ')}${more}. ${updated ? 'The baseline does not cover them' : g.replacementsAllowed ? 'Accepted with --allow-replacements' : 'The gate fails; review them, then run it with --allow-replacements'}`);
   }
   if (g.baseline && !g.baseline.present && !updated) lines.push(`- **Baseline:** none at \`${g.baseline.file}\`; every violation counts as new`);
   if (g.flow) {

@@ -1128,7 +1128,7 @@
           "name": "allowReplacements",
           "required": false,
           "default": null,
-          "description": "With --gate: pass although `replacements` in sfdx-project.json changed since the base (review them first)"
+          "description": "With --gate: pass although `replacements` in sfdx-project.json or .sf/config.json changed since the base (review them first)"
         },
         {
           "flags": "--update-baseline",

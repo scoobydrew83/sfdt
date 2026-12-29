@@ -638,7 +638,7 @@ sfdt quality --fix-plan         # run analyzer + AI fix plan
 | `--output-file <path>` | Also write the Code Analyzer v5 results to a file; the format follows the extension (e.g. `.sarif` for GitHub code-scanning upload) |
 | `--gate` | Run the delta quality gate (below) instead of the analyzer scripts |
 | `--base <ref>` | With `--gate`: base git ref for the changed files. Without it sfdt takes `defaultBranch` from `.sfdt/config.json` on the default branch of `origin`, or that branch itself |
-| `--allow-replacements` | With `--gate`: pass although `replacements` in `sfdx-project.json` changed since the base; review them first |
+| `--allow-replacements` | With `--gate`: pass although `replacements` in `sfdx-project.json` or `.sf/config.json` changed since the base; review them first |
 | `--baseline <file>` | With `--gate`: baseline file inside the project (default `.sfdt/quality-baseline.json`) |
 | `--update-baseline` | With `--gate`: write the current violations to the baseline; without `--base` this scans every package directory |
 | `--severity-threshold <n>` | With `--gate`: fail on new violations of this severity or worse, `1` (Critical) to `5` (Info); default `3` (Moderate) |
@@ -670,7 +670,8 @@ A scan that cannot run (Code Analyzer missing, or no results) fails the gate rat
 So does a changed file with `*`, `?` or a backslash in its path, which Code Analyzer reads as another path: rename it.
 A changed link (symlink) or submodule in a package directory, or a change behind such a link that is not
 scanned under its own name, also fails the gate, because Code Analyzer does not scan what is behind it; the summary and `unscannedLinks`
-in `--json` name it. Commit the files themselves instead. A new or changed entry of `replacements` in `sfdx-project.json`, or a
+in `--json` name it. Commit the files themselves instead. A new or changed entry of `replacements` in `sfdx-project.json`
+(or in `.sf/config.json`, which `sf` prefers), or a
 change to a file it puts in place (`replaceWithFile`), fails the gate too: `sf` applies these at deploy time, so it can deploy
 other code than was scanned. `changedReplacements` in `--json` lists them; after a review, pass `--allow-replacements`. No changed source files is a pass. Create the first baseline with
 `sfdt quality --gate --update-baseline` and commit `.sfdt/quality-baseline.json`; refresh it the same

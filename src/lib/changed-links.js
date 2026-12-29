@@ -65,6 +65,17 @@ async function repositoryAt(root, from) {
   return { top, prefix, keyOf, absolute, links, listChanged, realName };
 }
 
+/** An absolute path that enters the repository through a link outside it, as git writes the way there. */
+async function fromTop(file, top) {
+  const above = [];
+  for (let dir = path.dirname(file); dir !== path.dirname(dir); dir = path.dirname(dir)) above.unshift(dir);
+  for (const dir of above) {
+    const real = await fs.realpath(dir).catch(() => null);
+    if (real && (real === path.resolve(top) || isBelow(real, path.resolve(top)))) return path.join(real, path.relative(dir, file));
+  }
+  return file;
+}
+
 /**
  * Those of `files` (absolute, or relative to `root`) whose content changed since
  * `from`: the file itself, or a link or submodule on the way to it.
@@ -75,9 +86,9 @@ export async function changedFilesThroughLinks(root, from, files) {
   const changed = new Set(await listChanged());
   const found = [];
   for (const file of files) {
-    const name = path.isAbsolute(file) ? file : path.join(top, prefix, file);
+    const name = path.isAbsolute(file) ? await fromTop(file, top) : path.join(top, prefix, file);
     const { via, end } = await follow(name, links, keyOf);
-    if (end === null || [...via, end, await realName(partsOf(name).join('/'))].some((p) => changed.has(p))) found.push(file);
+    if ([...via, end, await realName(partsOf(name).join('/'))].some((p) => changed.has(p))) found.push(file);
   }
   return found;
 }
