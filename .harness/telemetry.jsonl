@@ -166,3 +166,4 @@
 {"type":"verdict","timestamp":"2026-12-27T13:33:57.551Z","status":"fail","summary":{"phase":"X16 Overwrite guard for untracked orgs","verdict":"FAIL","criteriaCount":1}}
 {"type":"verdict","timestamp":"2026-12-27T13:33:57.603Z","status":"pass","summary":{"phase":"X16 Overwrite guard for untracked orgs","verdict":"PASS","criteriaCount":2}}
 {"type":"verdict","timestamp":"2026-12-27T21:13:23.613Z","status":"pass","summary":{"phase":"issue 164 verify round 1","verdict":"PASS","criteriaCount":6}}
+{"type":"verdict","timestamp":"2026-12-29T19:33:48.410Z","status":"fail","summary":{"phase":"X5-R verify round 1","verdict":"FAIL","criteriaCount":6}}
