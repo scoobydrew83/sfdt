@@ -60,6 +60,16 @@ describe('api-version-registry v68 (Winter \'27)', () => {
   });
 });
 
+describe('api-version-registry v69 (Spring \'27)', () => {
+  it('U101: the v69 entry records the changes Salesforce documents for API 69.0', () => {
+    const v69 = registry.versions['69'];
+    expect(v69.release).toBe("Spring '27");
+    expect(v69.apex.changes.some((s) => /executeAnonymous accepts POST/.test(s))).toBe(true);
+    expect(v69.apex.breaking.some((s) => /9\.0–19\.0/.test(s) && /Summer '28/.test(s))).toBe(true);
+    expect(v69.sources.every((s) => s.startsWith('https://developer.salesforce.com/docs/'))).toBe(true);
+  });
+});
+
 describe('api-version-registry maturity labels', () => {
   const LABEL_RE = /\b(beta|developer preview|pilot)\b/i;
   const labelled = () =>
