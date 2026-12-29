@@ -3,7 +3,7 @@ import os from 'os';
 import fs from 'fs-extra';
 import { execa } from './exec.js';
 import { changedLinks } from './changed-links.js';
-import { isSafeGitRef, listFilesAtRef, resolveBaseRef, showFileAtRef } from './git-utils.js';
+import { isSafeGitRef, listFilesAtRef, listLinksAtRef, resolveBaseRef, showFileAtRef } from './git-utils.js';
 import { readLatestApexRun, saveSummarySnapshot } from './pr-summary.js';
 import { normalizePackageDirs } from './source-dirs.js';
 import { analyzerConfigText, refusedAnalyzerConfig } from './code-analyzer-config.js';
@@ -71,18 +71,21 @@ const parsed = (text) => {
 };
 
 /**
- * The text of the project file at a ref; git shows a link as the path it leads
- * to. Empty for a path that can lead elsewhere on disk than its text says.
+ * The text of the project file at a ref, through links; null when it is not
+ * there. Empty for a path that can lead elsewhere on disk than its text says.
  */
 async function projectFileAt(ref, root) {
   let file = 'sfdx-project.json';
-  let text = await showFileAtRef(ref, file, root);
-  for (let hop = 0; hop < 5 && text && !parsed(text) && !/[\n\0]/.test(text); hop++) {
+  for (let hop = 0; hop < 5; hop++) {
+    const text = await showFileAtRef(ref, file, root);
+    if (text === null) return hop ? '' : null;
+    const links = await listLinksAtRef(ref, [file], root);
+    if (!links) return '';
+    if (!links.length) return text;
     if (path.posix.isAbsolute(text) || path.posix.normalize(text) !== text) return '';
     file = path.posix.join(path.posix.dirname(file), text);
-    text = (await showFileAtRef(ref, file, root)) ?? '';
   }
-  return text;
+  return '';
 }
 
 /** The package directories the base had; none when its project file cannot be read. */
