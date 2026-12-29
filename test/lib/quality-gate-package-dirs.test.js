@@ -329,6 +329,15 @@ describe('a package directory that is new since the base', () => {
     expect((await gate('force-app', 'app2')).record.unscannedLinks).toEqual(['app2/C.cls']);
   });
 
+  it('fails the gate for a link that was already there above it', async () => {
+    await start();
+    await fs.symlink('app2', at('app3'));
+    await commit('start');
+    await project('force-app', 'app3/classes');
+    await commit();
+    expect(await gate('force-app', 'app3/classes')).toMatchObject({ exitCode: 1, record: { unscannedLinks: ['app3'] } });
+  });
+
   it('does not scan the old folders again, also when a wider folder replaces them or only other settings change', async () => {
     await start();
     await fs.outputJson(at('sfdx-project.json'), { packageDirectories: [{ path: './force-app/' }], sourceApiVersion: '66.0' });

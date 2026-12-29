@@ -83,16 +83,19 @@ async function packageDirsAt(ref, project, root) {
 
 /**
  * Every file that is in a package directory now and was in none at the base.
- * An earlier change may have added it where no gate looked.
+ * An earlier change may have added it where no gate looked. Includes a link or
+ * submodule above a new directory: git lists no files below one.
  */
 async function newlyPackagedFiles(root, dirs, from) {
   const project = await showFileAtRef(from, 'sfdx-project.json', root);
   if (project === null && (await showFileAtRef('HEAD', 'sfdx-project.json', root)) === null) return [];
   const wasInPackage = within(await packageDirsAt(from, project, root));
-  if (dirs.every(wasInPackage)) return [];
+  const added = dirs.filter((d) => !wasInPackage(d));
+  if (!added.length) return [];
   const all = await listFilesAtRef('HEAD', [], root);
   if (!all) throw new Error('git ls-tree could not list the files of HEAD');
-  return all.filter((f) => within(dirs)(f) && !wasInPackage(f));
+  const linkAbove = (f) => added.some(within([f]));
+  return all.filter((f) => (within(dirs)(f) && !wasInPackage(f)) || linkAbove(f));
 }
 
 /**
