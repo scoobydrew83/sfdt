@@ -76,11 +76,19 @@ export async function changedLinks(root, dirs, from, scanned, newlyPackaged = []
   const changed = new Set([...diff.split('\0').filter(Boolean), ...newlyPackaged.map((f) => prefix + f)].map(absolute));
   const own = new Set(scanned.map((f) => absolute(prefix + f)).filter((f) => !links.has(f)));
 
-  const onDisk = (name) => fs.realpath(`${top.startsWith('/') ? '/' : ''}${name}`).then((p) => partsOf(p).map(keyOf).join('/')).catch(() => null);
+  const cached = (find) => {
+    const known = new Map();
+    return (name) => {
+      if (!known.has(name)) known.set(name, find(name));
+      return known.get(name);
+    };
+  };
+  const byName = cached((name) => follow(name, links, keyOf));
+  const onDisk = cached((name) => fs.realpath(`${top.startsWith('/') ? '/' : ''}${name}`).then((p) => partsOf(p).map(keyOf).join('/')).catch(() => null));
   const hidesChange = async (link) => {
     const seen = new Set([link.key]);
     for (const name of seen) {
-      const { via, end } = await follow(name, links, keyOf);
+      const { via, end } = await byName(name);
       if (via.some((l) => changed.has(l))) return true;
       for (const place of new Set([end, await onDisk(name)])) {
         if (place === null) continue;

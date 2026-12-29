@@ -653,7 +653,8 @@ on old debt. The gate:
    that is new in `sfdx-project.json` since the base is scanned in full. A package directory
    may be written `force-app`, `./force-app`, `force-app/` or `.` (the whole project); one outside
    the project root is an error;
-2. runs `sf code-analyzer run --workspace . --target <file>...` on them;
+2. runs `sf code-analyzer run --workspace . --target <file>...` on them, in several runs when they do
+   not fit on one command line;
 3. compares the violations with the committed baseline file and fails (exit code 1) only on
    violations that are **new** and at or above `--severity-threshold`. A violation matches on
    engine, rule, file and message, not on its line, so moving code does not make it new; the

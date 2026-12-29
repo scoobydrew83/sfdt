@@ -64,13 +64,24 @@ const within = (dirs) => (f) => dirs.some((d) => d === '.' || `${f}/`.toLowerCas
 
 const parsed = (text) => {
   try {
-    return JSON.parse(text);
+    return JSON.parse(text.replace(/^\uFEFF/, ''));
   } catch {
     return null;
   }
 };
 
-/** The package directories the base had; none when its project file cannot be read, for example because it is a link. */
+/** The text of the project file at a ref; git shows a link as the path it leads to. */
+async function projectFileAt(ref, root) {
+  let file = 'sfdx-project.json';
+  let text = await showFileAtRef(ref, file, root);
+  for (let hop = 0; hop < 5 && text && !parsed(text) && !/[\n\0]/.test(text); hop++) {
+    file = path.posix.join(path.posix.dirname(file), text);
+    text = (await showFileAtRef(ref, file, root)) ?? '';
+  }
+  return text;
+}
+
+/** The package directories the base had; none when its project file cannot be read. */
 async function packageDirsAt(ref, project, root) {
   const { packageDirectories } = parsed(project) ?? {};
   const { defaultSourcePath } = parsed(await showFileAtRef(ref, '.sfdt/config.json', root)) ?? {};
@@ -87,7 +98,7 @@ async function packageDirsAt(ref, project, root) {
  * submodule above a new directory: git lists no files below one.
  */
 async function newlyPackagedFiles(root, dirs, from) {
-  const project = await showFileAtRef(from, 'sfdx-project.json', root);
+  const project = await projectFileAt(from, root);
   if (project === null && (await showFileAtRef('HEAD', 'sfdx-project.json', root)) === null) return [];
   const wasInPackage = within(await packageDirsAt(from, project, root));
   const added = dirs.filter((d) => !wasInPackage(d));
@@ -209,7 +220,36 @@ export function mergeBaseline(baseline, current, scannedFiles, { full = false } 
  * Run Code Analyzer on the targets. Never throws: a run that produces no
  * results comes back as `{ status: 'skipped', reason }`.
  */
+// GUARD(test: test/lib/quality-gate-package-dirs.test.js::scans more files than fit in one command line, in parts): a longer command line does not start, and cmd.exe takes 8191 characters
+const MAX_TARGET_CHARS = process.platform === 'win32' ? 6000 : 200_000;
+
+function inBatches(targets) {
+  const batches = [[]];
+  let size = 0;
+  for (const target of targets) {
+    const length = Buffer.byteLength(target) + '--target  '.length;
+    if (size + length > MAX_TARGET_CHARS && batches.at(-1).length) {
+      batches.push([]);
+      size = 0;
+    }
+    batches.at(-1).push(target);
+    size += length;
+  }
+  return batches;
+}
+
+/** Runs Code Analyzer on the targets, in several runs when there are too many for one command line. */
 export async function runCodeAnalyzer(projectRoot, targets) {
+  let results;
+  for (const batch of inBatches(targets)) {
+    const run = await runCodeAnalyzerOnce(projectRoot, batch);
+    if (run.status !== 'ok') return run;
+    results = results ? { ...results, violations: [...(results.violations ?? []), ...(run.results.violations ?? [])] } : run.results;
+  }
+  return { status: 'ok', results };
+}
+
+async function runCodeAnalyzerOnce(projectRoot, targets) {
   // GUARD(test: test/lib/code-analyzer-config.test.js::the quality gate does not start Code Analyzer and fails): the config of the repository can run its code
   const refused = refusedAnalyzerConfig(projectRoot);
   if (refused) return { status: 'skipped', reason: refused };
@@ -227,7 +267,7 @@ export async function runCodeAnalyzer(projectRoot, targets) {
       return { status: 'skipped', reason: `sf could not run (${err.code || err.message})` };
     }
     if (!(await fs.pathExists(out))) {
-      const why = String(res?.stderr || '').trim().split('\n')[0] || `exit code ${res?.exitCode}`;
+      const why = String(res?.stderr || '').trim().split('\n')[0] || (res?.code ?? `exit code ${res?.exitCode}`);
       return { status: 'skipped', reason: `sf code-analyzer run produced no results: ${why.slice(0, 200)}` };
     }
     return { status: 'ok', results: await fs.readJson(out) };

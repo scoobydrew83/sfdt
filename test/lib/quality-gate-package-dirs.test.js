@@ -319,6 +319,30 @@ describe('a package directory that is new since the base', () => {
     expect((await gate('force-app', 'app2')).record.changedFiles).toContain('app2/classes/B.cls');
   });
 
+  it.each(['a byte order mark', 'a link'])('is not assumed when the project file did not change and has or is %s', async (kind) => {
+    await start();
+    if (kind === 'a link') {
+      await fs.move(at('sfdx-project.json'), at('config/project.json'));
+      await fs.symlink('config/project.json', at('sfdx-project.json'));
+    } else await fs.outputFile(at('sfdx-project.json'), '\uFEFF{"packageDirectories":[{"path":"force-app"}]}');
+    await commit('start');
+    await fs.outputFile(at('README.md'), 'changed');
+    await commit();
+    expect(await gate('force-app')).toMatchObject({ exitCode: 0, record: { changedFiles: [] } });
+  });
+
+  it('scans more files than fit in one command line, in parts', async () => {
+    await start();
+    const long = 'x'.repeat(180);
+    await Promise.all(Array.from({ length: 1500 }, (_, i) => fs.outputFile(at(`app2/more/${long}${i}.cls`), i % 1000 ? '' : '// VIOLATION ApexDoc 2: Missing\n')));
+    await project('force-app', 'app2');
+    await commit();
+    const { record } = await gate('force-app', 'app2');
+    expect(execa.mock.calls.filter(([cmd]) => cmd === 'sf').length).toBeGreaterThan(1);
+    expect(analyzerTargets).toHaveLength(1501);
+    expect(record.codeAnalyzer.newViolations).toHaveLength(3);
+  });
+
   it('fails the gate for a link that was already in it', async () => {
     await start();
     await fs.outputFile(at('notes.txt'), 'x');
