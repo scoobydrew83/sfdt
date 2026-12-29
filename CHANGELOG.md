@@ -53,7 +53,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **The `openai` provider works without a terminal.** sfdt started the Codex chat, which stops with "stdin is not a
   terminal" when its answer is captured, as in the dashboard, `sfdt pr-description` and `sfdt changelog generate`. sfdt now
-  uses `codex exec`. `sfdt review` and `sfdt test` print the answer and no longer open a chat.
+  uses `codex exec`. `sfdt review` and `sfdt test` print the answer when it is complete and no longer open a chat.
 
 ## [0.31.0] - 2026-12-29
 

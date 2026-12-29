@@ -5,6 +5,7 @@ import semver from 'semver';
 import { redactSensitiveData } from './audit-logger.js';
 import { hideHttpSecrets } from './ai-secrets.js';
 import { resolveEnvHeaders } from './env-headers.js';
+import { showControlCharsInAnswer } from './control-chars.js';
 import { isLoopbackUrl } from './config-trust.js';
 
 let claudeAvailableCache = null;
@@ -286,23 +287,33 @@ async function runGeminiPrompt(prompt, options) {
   return { stdout: result.stdout || '', stderr: result.stderr || '', exitCode: result.exitCode };
 }
 
+const CODEX_TIMEOUT_MS = 300_000;
+
 function withParents(folder) {
   const parent = path.dirname(folder);
   return parent === folder ? [folder] : [folder, ...withParents(parent)];
 }
 
 /**
- * Arguments that run one prompt with Codex, read-only and without the project's own Codex settings.
+ * Arguments that run the prompt on stdin with Codex, read-only and without the project's own Codex settings.
  * Codex looks up trust by folder, and for a worktree also by the main repository. It ignores the
  * dotted form of this setting (`projects."<path>".trust_level`) without an error.
  */
-async function codexArgs(prompt, cwd) {
+async function codexArgs(cwd) {
   const git = await execa('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd, reject: false });
   const main = git?.exitCode === 0 && git.stdout ? [path.dirname(git.stdout.trim())] : [];
   const folders = new Set([...withParents(path.resolve(cwd)), ...withParents(fs.realpathSync.native(cwd)), ...main]);
-  const untrusted = [...folders].map((folder) => `${JSON.stringify(folder)}={trust_level="untrusted"}`);
+  const untrusted = [...folders].map((folder) => `${JSON.stringify(folder).replaceAll('\x7f', '\\u007f')}={trust_level="untrusted"}`);
   // GUARD(test: test/ai.test.js::marks the project untrusted for codex, so its MCP servers do not start): a trusted project's .codex/config.toml starts programs, also in the read-only sandbox
-  return ['exec', '-s', 'read-only', '--skip-git-repo-check', '-c', `projects={${untrusted.join(',')}}`, prompt];
+  return ['exec', '-s', 'read-only', '--skip-git-repo-check', '-c', `projects={${untrusted.join(',')}}`, '-'];
+}
+
+/** Why Codex failed. Its stderr also repeats the whole prompt, so only its last error is used, as one line. */
+function codexProblem({ stderr, timedOut }) {
+  if (timedOut) return `Codex did not answer within ${CODEX_TIMEOUT_MS / 1000} seconds`;
+  const lines = String(stderr ?? '').split('\n').filter((line) => line.trim());
+  const error = lines.findLastIndex((line) => line.startsWith('ERROR: '));
+  return lines.slice(error).join(' ').replace(/\s+/g, ' ').trim().slice(0, 1000);
 }
 
 async function runOpenAiPrompt(prompt, options) {
@@ -314,9 +325,15 @@ async function runOpenAiPrompt(prompt, options) {
     return null;
   }
 
-  const output = interactive ? 'inherit' : 'pipe';
-  const result = await execa('codex', await codexArgs(prompt, cwd), { cwd, reject: false, timeout: 300_000, stdio: ['ignore', output, output] });
-  return { stdout: result.stdout || '', stderr: result.stderr || '', exitCode: result.exitCode };
+  const result = await execa('codex', await codexArgs(cwd), { cwd, reject: false, timeout: CODEX_TIMEOUT_MS, input: prompt });
+  const stdout = result.stdout || '';
+  const stderr = result.exitCode === 0 ? '' : codexProblem(result);
+  if (!interactive) return { stdout, stderr, exitCode: result.exitCode };
+
+  if (stdout.trim()) console.log(showControlCharsInAnswer(stdout));
+  const problem = stderr || (stdout.trim() ? '' : 'Codex returned no answer');
+  if (problem) console.error(showControlCharsInAnswer(problem));
+  return { stdout: '', stderr: '', exitCode: problem ? result.exitCode || 1 : 0 };
 }
 
 const CUT_OFF_REASONS = new Set(['length', 'max_tokens', 'model_length', 'content_filter', 'error']);
@@ -547,14 +564,14 @@ async function streamOpenAiResponse(messages, systemPrompt, config, onChunk, onP
 
   const serialized = buildSerializedPrompt(messages, systemPrompt);
   // GUARD(test: test/ai.test.js::streams codex in its read-only sandbox): browser text can inject prompts; codex streaming stays read-only
-  const proc = execa('codex', await codexArgs(serialized, process.cwd()), { stdio: ['ignore', 'pipe', 'pipe'], reject: false, timeout: 300_000 });
+  const proc = execa('codex', await codexArgs(process.cwd()), { input: serialized, reject: false, timeout: CODEX_TIMEOUT_MS });
   if (onProcess) onProcess(proc);
   for await (const chunk of proc.stdout) {
     onChunk(chunk.toString());
   }
   const result = await proc;
   if (result.exitCode !== 0) {
-    throw new Error(`codex exited with code ${result.exitCode}: ${result.stderr || 'unknown error'}`);
+    throw new Error(`codex exited with code ${result.exitCode}: ${codexProblem(result) || 'unknown error'}`);
   }
 }
 
