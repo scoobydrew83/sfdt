@@ -5182,7 +5182,7 @@
           "name": "target",
           "required": false,
           "default": null,
-          "description": "For --advise: target API version (default: the org max, or the registry max offline)"
+          "description": "For --advise: target API version (default: the org max, or the newest generally available version offline)"
         },
         {
           "flags": "--type <family>",

@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Spring '27 (API 69.0) in the API-version registry** (U101), from Salesforce's developer docs, so
+  `sfdt versions --advise --target 69` has facts to work from. It covers POST requests to the Tooling API's
+  `executeAnonymous`, the wider Symbol API (beta) and the retirement of Apex saved at API 9.0–19.0, which
+  Salesforce enforces in Summer '28. LWC changes are not listed yet. No default changes before
+  February 2027, when Spring '27 is due to be generally available.
+
+### Changed
+
+- **`sfdt versions --advise` without an org or `--target` uses the newest generally available API version**, not
+  the newest one in the registry, which can be a release that is still in preview.
+
 ### Removed
 
 - **The Chrome native messaging host and `sfdt extension install-host`** (V18, V22), deprecated since 0.30.0. Run

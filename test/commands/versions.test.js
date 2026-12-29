@@ -164,6 +164,34 @@ describe('versions command', () => {
     logSpy.mockRestore();
   });
 
+  it.each([
+    ['2027-01-31T12:00:00Z', 68],
+    ['2027-02-01T12:00:00Z', 69],
+  ])('U101: --advise without an org on %s targets %i, the newest generally available version', async (now, target) => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(now) });
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      loadConfig.mockResolvedValue({
+        _projectRoot: '/p', _configDir: '/p/.sfdt', defaultOrg: null,
+        audit: {}, features: { ai: true },
+      });
+      isAiAvailable.mockResolvedValue(true);
+      scanLocalApiVersions.mockResolvedValue({
+        components: [{ type: 'ApexClass', name: 'A', apiVersion: 60, file: 'x' }],
+        sourceApiVersion: null,
+      });
+      runAiPrompt.mockResolvedValue({ stdout: 'ok', exitCode: 0 });
+
+      await createProgram().parseAsync(['node', 'sfdt', 'versions', '--local-only', '--advise']);
+
+      expect(logSpy.mock.calls.join('\n')).toContain(`Upgrade advice → v${target}`);
+      expect(runAiPrompt.mock.calls[0][0].includes('executeAnonymous accepts POST')).toBe(target === 69);
+    } finally {
+      logSpy.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
   it('--advise reports nothing-to-do when everything is at or above the target', async () => {
     loadConfig.mockResolvedValue({
       _projectRoot: '/p', _configDir: '/p/.sfdt', defaultOrg: null,

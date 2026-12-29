@@ -1,25 +1,26 @@
 {
   "$comment": "Curated per-API-version facts that GROUND the api-upgrade-advisor prompt — the AI may only cite version facts from this file and must answer 'unknown — not in registry' for gaps. Facts are audited against official Salesforce sources (URLs in each entry's sources; audit 2026-07-14). Two kinds of fact appear and the text says which: VERSIONED changes gate on the component's own apiVersion ('at api >= N'); RELEASE-WIDE changes arrived with that release for everyone and are marked '(release-wide — not gated on component apiVersion)'. Apex language syntax (?., ??, triple-quoted strings) is release-tied compiler grammar, NOT gated on the class's apiVersion. Entries are conservative: gaps are intentional and safe; wrong facts are not — a documented 'no versioned change at this version' is itself recorded where verified. Update cadence: every Salesforce release, as part of the release checklist — test/lib/api-version-registry.test.js fails when maxVersion falls behind the current GA version (the failing test IS the reminder). Beta, developer-preview and pilot labels are facts that go stale: every one is listed in labelChecks with the source it was checked against and the date; each release, re-check them all, update status/confirmed/checked, then raise labelsCheckedThrough to maxVersion — the same test file fails while it lags or while a label has no check.",
   "updated": "2026-12",
-  "maxVersion": 68,
-  "labelsCheckedThrough": 68,
+  "maxVersion": 69,
+  "labelsCheckedThrough": 69,
   "labelChecks": [
-    { "version": "51", "match": "Multi-Column screens (beta", "status": "Beta in Spring '21; GA Summer '21 (stated in the entry). Historical label, correct for that release.", "confirmed": true, "against": "entry text", "checked": "2026-12-19"},
-    { "version": "55", "match": "User-mode database operations introduced (beta", "status": "Beta in Summer '22; GA Spring '23 (stated in the entry). Historical label.", "confirmed": true, "against": "entry text; Apex Developer Guide (versioned behaviour changes)", "checked": "2026-12-19"},
-    { "version": "55", "match": "Apex user-mode DML/SOQL (beta", "status": "Beta at v55; GA Spring '23. Historical label.", "confirmed": true, "against": "entry text; Apex Developer Guide (versioned behaviour changes)", "checked": "2026-12-19"},
-    { "version": "56", "match": "DataWeave in Apex (developer preview)", "status": "Developer preview in Winter '23; beta at v57, GA Winter '24. Historical label.", "confirmed": true, "against": "v57 entry text", "checked": "2026-12-19"},
-    { "version": "57", "match": "DataWeave in Apex (beta", "status": "Beta in Spring '23; GA Winter '24 (stated in the entry). Historical label.", "confirmed": true, "against": "entry text", "checked": "2026-12-19"},
-    { "version": "58", "match": "Reactive screen components (beta", "status": "Beta in Summer '23; GA Winter '24 (stated in the entry). Historical label.", "confirmed": true, "against": "entry text", "checked": "2026-12-19"},
-    { "version": "61", "match": "FormulaEval namespace", "status": "Beta in Summer '24; GA in Winter '25 (v62 entry: 'Dynamic formula evaluation GA'). Historical label.", "confirmed": true, "against": "v62 entry text", "checked": "2026-12-19"},
-    { "version": "61", "match": "Dynamic formula evaluation in Apex (beta)", "status": "Beta in Summer '24; GA in Winter '25 (v62 entry). Historical label.", "confirmed": true, "against": "v62 entry text", "checked": "2026-12-19"},
-    { "version": "66", "match": "RunRelevantTests deploy test level (BETA", "status": "Still Beta.", "confirmed": true, "against": "installed sf 2.161.16: @salesforce/plugin-deploy-retrieve messages label RunRelevantTests '(Beta)'", "checked": "2026-12-19"},
-    { "version": "66", "match": "RunRelevantTests test level (beta", "status": "Still Beta.", "confirmed": true, "against": "installed sf 2.161.16: @salesforce/plugin-deploy-retrieve messages label RunRelevantTests '(Beta)'", "checked": "2026-12-19"},
-    { "version": "66", "match": "sf logic run test (BETA)", "status": "Still Beta.", "confirmed": true, "against": "installed sf 2.161.16: @salesforce/plugin-apex command manifest marks logic run test and logic get test state 'beta'", "checked": "2026-12-19"},
-    { "version": "66", "match": "Complex Template Expressions (beta)", "status": "Beta at v66; GA in Winter '27 (v68 entry). Historical label.", "confirmed": true, "against": "v68 entry text", "checked": "2026-12-19"},
-    { "version": "66", "match": "Complex template expressions in LWC (beta)", "status": "Beta at v66; GA in Winter '27 (v68 entry). Historical label.", "confirmed": true, "against": "v68 entry text", "checked": "2026-12-19"},
-    { "version": "67", "match": "@IntegrationTest annotation (developer preview)", "status": "Developer preview in Summer '26. Whether Winter '27 changed it is NOT confirmed — re-check against the Winter '27 release notes.", "confirmed": false, "against": "Summer '26 developer guide (v67 sources) only", "checked": "2026-12-19"},
-    { "version": "67", "match": "Elastic Limits for async jobs (beta)", "status": "Beta in Summer '26. Whether Winter '27 changed it is NOT confirmed — re-check against the Winter '27 release notes.", "confirmed": false, "against": "Summer '26 developer guide (v67 sources) only", "checked": "2026-12-19"},
-    { "version": "68", "match": "Symbol Table API (beta)", "status": "Beta in Winter '27 (the newest release in the registry).", "confirmed": false, "against": "v68 sources; not re-read in this pass", "checked": "2026-12-19"}
+    { "version": "51", "match": "Multi-Column screens (beta", "status": "Beta in Spring '21; GA Summer '21 (stated in the entry). Historical label, correct for that release.", "confirmed": true, "against": "entry text", "checked": "2026-12-29"},
+    { "version": "55", "match": "User-mode database operations introduced (beta", "status": "Beta in Summer '22; GA Spring '23 (stated in the entry). Historical label.", "confirmed": true, "against": "entry text; Apex Developer Guide (versioned behaviour changes)", "checked": "2026-12-29"},
+    { "version": "55", "match": "Apex user-mode DML/SOQL (beta", "status": "Beta at v55; GA Spring '23. Historical label.", "confirmed": true, "against": "entry text; Apex Developer Guide (versioned behaviour changes)", "checked": "2026-12-29"},
+    { "version": "56", "match": "DataWeave in Apex (developer preview)", "status": "Developer preview in Winter '23; beta at v57, GA Winter '24. Historical label.", "confirmed": true, "against": "v57 entry text", "checked": "2026-12-29"},
+    { "version": "57", "match": "DataWeave in Apex (beta", "status": "Beta in Spring '23; GA Winter '24 (stated in the entry). Historical label.", "confirmed": true, "against": "entry text", "checked": "2026-12-29"},
+    { "version": "58", "match": "Reactive screen components (beta", "status": "Beta in Summer '23; GA Winter '24 (stated in the entry). Historical label.", "confirmed": true, "against": "entry text", "checked": "2026-12-29"},
+    { "version": "61", "match": "FormulaEval namespace", "status": "Beta in Summer '24; GA in Winter '25 (v62 entry: 'Dynamic formula evaluation GA'). Historical label.", "confirmed": true, "against": "v62 entry text", "checked": "2026-12-29"},
+    { "version": "61", "match": "Dynamic formula evaluation in Apex (beta)", "status": "Beta in Summer '24; GA in Winter '25 (v62 entry). Historical label.", "confirmed": true, "against": "v62 entry text", "checked": "2026-12-29"},
+    { "version": "66", "match": "RunRelevantTests deploy test level (BETA", "status": "Still Beta.", "confirmed": true, "against": "@salesforce/plugin-deploy-retrieve 4.4.16 messages label RunRelevantTests '(Beta)'", "checked": "2026-12-29"},
+    { "version": "66", "match": "RunRelevantTests test level (beta", "status": "Still Beta.", "confirmed": true, "against": "@salesforce/plugin-deploy-retrieve 4.4.16 messages label RunRelevantTests '(Beta)'", "checked": "2026-12-29"},
+    { "version": "66", "match": "sf logic run test (BETA)", "status": "Still Beta.", "confirmed": true, "against": "@salesforce/plugin-apex 4.4.12 command manifest marks logic run test and logic get test state 'beta'", "checked": "2026-12-29"},
+    { "version": "66", "match": "Complex Template Expressions (beta)", "status": "Beta at v66; GA in Winter '27 (v68 entry). Historical label.", "confirmed": true, "against": "v68 entry text", "checked": "2026-12-29"},
+    { "version": "66", "match": "Complex template expressions in LWC (beta)", "status": "Beta at v66; GA in Winter '27 (v68 entry). Historical label.", "confirmed": true, "against": "v68 entry text", "checked": "2026-12-29"},
+    { "version": "67", "match": "@IntegrationTest annotation (developer preview)", "status": "Still a developer preview.", "confirmed": true, "against": "https://developer.salesforce.com/docs/platform/apex-dev/references/apex-dev/apex-classes-annotation-integrationtest.md (Spring '27 docs)", "checked": "2026-12-29"},
+    { "version": "67", "match": "Elastic Limits for async jobs (beta)", "status": "Beta in Summer '26. The Spring '27 docs page carries no beta label (the v68.0 copy still says Beta); the release that made it GA is not stated there. Historical label.", "confirmed": true, "against": "https://developer.salesforce.com/docs/platform/apex-dev/references/apex-dev/apex-limits-elastic-limits.md (Spring '27 docs)", "checked": "2026-12-29"},
+    { "version": "68", "match": "Symbol Table API (beta)", "status": "Still Beta (named 'Symbol API (beta)' in the v69 entry).", "confirmed": true, "against": "https://developer.salesforce.com/docs/platform/api-tooling/guide/intro-rest-resources-apex-symbols.md (Spring '27 docs)", "checked": "2026-12-29"},
+    { "version": "69", "match": "Symbol API (beta)", "status": "Beta in Spring '27 (the newest release in the registry).", "confirmed": true, "against": "https://developer.salesforce.com/docs/platform/api-tooling/guide/intro-rest-resources-apex-symbols.md (Spring '27 docs)", "checked": "2026-12-29"}
   ],
   "versions": {
     "45": { "release": "Spring '19", "apex": { "changes": [], "breaking": [] }, "flow": { "changes": [], "breaking": [] }, "lwc": { "changes": ["Lightning Web Components GA — v45 is the minimum LWC api version"], "breaking": [] }, "featuresUnlocked": ["LWC components require apiVersion >= 45"], "sources": ["https://developer.salesforce.com/docs/platform/lwc/guide/get-started-api-versioning.html"] },
@@ -315,6 +316,36 @@
         "https://resources.docs.salesforce.com/latest/latest/en-us/sfdc/pdf/salesforce_apex_developer_guide.pdf (Version 68.0, Winter '27 — Apex Versioned Behavior Changes)",
         "https://developer.salesforce.com/docs/atlas.en-us.264.0.api_meta.meta/api_meta/meta_visual_workflow.htm (Metadata API Developer Guide, Winter '27 — Flow)",
         "https://developer.salesforce.com/blogs/2026/10/developers-guide-to-the-winter-27-release (LWC updates: 'version 68.0 has no version-specific changes', citing the release notes)"
+      ]
+    },
+    "69": {
+      "release": "Spring '27",
+      "apex": {
+        "changes": [
+          "At Tooling API request version >= 69 (not the component's apiVersion): executeAnonymous accepts POST requests, with the code in the request body. GET still works, but Salesforce recommends POST because it keeps code out of standard HTTP access logs, and says GET support may be removed in a future release",
+          "Symbol API (beta) — also returns SObject information, API and package versioning constraints, and ApexDoc comments for global Apex from installed packages compiled at API 69.0 or later; also reachable through the Salesforce MCP server"
+        ],
+        "breaking": [
+          "Release-wide (release update 'Apex API Versions 9.0 through 19.0 Retirement'; no bump to 69 is involved): once an org enables it, Apex classes and triggers saved at 9.0–19.0 cannot be saved, deployed or run; the minimum is 20.0. Introduced in Spring '27, enforced in Summer '28"
+        ]
+      },
+      "flow": {
+        "changes": [
+          "No Flow metadata type or field is marked as new at API 69.0 in the Metadata API reference (Spring '27 docs, read 2026-12-29). Flow run-time changes for 69.0 are not covered here"
+        ],
+        "breaking": []
+      },
+      "lwc": {
+        "changes": [],
+        "breaking": []
+      },
+      "featuresUnlocked": [],
+      "sources": [
+        "https://developer.salesforce.com/docs/platform/apex-dev/references/apex-dev/versioned-behavior-changes.md (Apex Versioned Behavior Changes, Version 69.0)",
+        "https://developer.salesforce.com/docs/platform/apex-dev/references/apex-dev/apex-classes-version-retirement.md",
+        "https://developer.salesforce.com/docs/platform/api-tooling/guide/intro-rest-resources-apex-anonymous.md",
+        "https://developer.salesforce.com/docs/platform/api-tooling/guide/intro-rest-resources-apex-symbols.md",
+        "https://developer.salesforce.com/docs/platform/api-metadata/references/meta-types/metadata-flow.md"
       ]
     }
   }
