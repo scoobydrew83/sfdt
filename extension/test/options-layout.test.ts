@@ -45,18 +45,18 @@ describe('options page — layout', () => {
 });
 
 describe('options page — bridge transport', () => {
-  it('V18: offers localhost transports only, and says the native host is deprecated', () => {
+  it('V18: offers localhost transports only, and does not mention a native host', () => {
     const values = [...SRC.matchAll(/^    \['([a-z]+)', '[^']+'\],$/gm)].map((m) => m[1]);
     expect(values).toContain('auto');
     expect(values).toContain('localhost');
     expect(values).not.toContain('native');
-    expect(SRC).toMatch(/deprecated native messaging host/);
+    expect(SRC).not.toMatch(/native[- ]?messaging/i);
   });
 
-  it('V18: no message tells the user to install the native messaging host', () => {
+  it('V18: an unreachable bridge is answered with `sfdt ui`, not with a native host', () => {
     for (const rel of ['features/flow-deploy.ts', 'features/trigger-conflicts.ts']) {
       const src = readFileSync(path.resolve(HERE, '..', rel), 'utf8');
-      expect(src, rel).not.toMatch(/install the native/);
+      expect(src, rel).not.toMatch(/native (messaging )?host/i);
       expect(src, rel).toMatch(/sfdt is not running\. Start `sfdt ui`/);
     }
   });

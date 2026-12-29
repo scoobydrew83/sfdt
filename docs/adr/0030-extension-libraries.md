@@ -39,8 +39,7 @@ a browser, and copies of it differed.
 
 **Bridge**
 
-- The bridge is `sfdt ui` on localhost. The native messaging host is deprecated and needs a permission that the published extension
-  does not have. `auto` still tries it in a custom build.
+- The bridge is `sfdt ui` on localhost. There is no other transport.
 - A request that changes an org names the org of the tab, goes to localhost only, and is sent once, after a ping to the same address
   has shown a bridge that checks the org. One gap stays: the bridge can be replaced between the ping and the request.
 

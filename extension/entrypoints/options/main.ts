@@ -285,7 +285,7 @@ async function render(): Promise<void> {
   bridgeSection.appendChild(
     row(
       'Preferred transport',
-      'How the extension reaches sfdt. Both use sfdt ui on localhost. Only in a custom build with the nativeMessaging permission does Auto also try the deprecated native messaging host, which will be removed in a future release.',
+      'How the extension reaches sfdt. Both use sfdt ui on localhost.',
       transportSelect,
     ),
   );

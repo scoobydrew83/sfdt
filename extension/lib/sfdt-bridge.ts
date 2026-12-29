@@ -48,12 +48,10 @@ export interface BridgeFailureEvent {
 
 export interface BridgeOptions {
   token: string;
-  /** `native` is deprecated; settings no longer produce it. */
-  preferredTransport?: 'auto' | 'localhost' | 'native';
+  /** Both values mean `sfdt ui` on localhost, the only transport. */
+  preferredTransport?: 'auto' | 'localhost';
   localhostPort?: number;
-  nativeHostName?: string;
   fetchImpl?: typeof fetch;
-  connectNativeImpl?: typeof chrome.runtime.connectNative;
   sendMessageImpl?: (message: unknown) => Promise<unknown>;
   timeoutMs?: number;
   /**
@@ -66,7 +64,7 @@ export interface BridgeOptions {
   onBridgeFailure?: (failure: BridgeFailureEvent) => void;
 }
 
-type Transport = 'localhost' | 'native' | 'unknown';
+type Transport = 'localhost' | 'unknown';
 
 function makeRequestId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -110,12 +108,12 @@ export interface BridgeCallOptions {
 export interface BridgeClient {
   discover(): Promise<Transport>;
 
-  /** Returns null when no transport answered. */
+  /** Returns null when the bridge did not answer. */
   getServerInfo(): Promise<{
     serverVersion: string;
     protocolVersion: string | undefined;
     negotiation: ProtocolNegotiation;
-    transport: 'localhost' | 'native';
+    transport: 'localhost';
     disabledFeatures: readonly string[];
   } | null>;
 
@@ -159,12 +157,9 @@ export function getBridgeData<T extends object>(response: SfdtResponse): Partial
 
 export function createBridgeClient(options: BridgeOptions): BridgeClient {
   const token = options.token;
-  const preferredTransport = options.preferredTransport ?? 'auto';
   const port = options.localhostPort ?? 7654;
-  const nativeHostName = options.nativeHostName ?? 'com.sfdt.host';
   const fetchImpl = options.fetchImpl ?? globalThis.fetch.bind(globalThis);
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  const connectNativeImpl = options.connectNativeImpl;
   const sendMessageImpl =
     options.sendMessageImpl ?? ((message: unknown) => chromeRuntimeSendMessage<unknown>(message));
 
@@ -233,122 +228,17 @@ export function createBridgeClient(options: BridgeOptions): BridgeClient {
     }
   }
 
-  async function sendOverNative(
-    request: SfdtRequest,
-    requestTimeoutMs: number = timeoutMs,
-  ): Promise<SfdtResponse> {
-    if (!connectNativeImpl) {
-      return offlineResponse(request.requestId, 'Native messaging host is not available in this context.');
-    }
-    return new Promise<SfdtResponse>((resolve) => {
-      let port: chrome.runtime.Port;
-      try {
-        port = connectNativeImpl(nativeHostName);
-      } catch (err) {
-        resolve(
-          offlineResponse(
-            request.requestId,
-            `Could not connect to native host: ${err instanceof Error ? err.message : String(err)}`,
-          ),
-        );
-        return;
-      }
-      const timer = setTimeout(() => {
-        try {
-          port.disconnect();
-        } catch {
-        }
-        resolve(
-          offlineResponse(request.requestId, `Native host timed out after ${requestTimeoutMs}ms.`),
-        );
-      }, requestTimeoutMs);
-
-      port.onMessage.addListener((msg: SfdtResponse) => {
-        clearTimeout(timer);
-        try {
-          port.disconnect();
-        } catch {
-        }
-        resolve(msg);
-      });
-      port.onDisconnect.addListener(() => {
-        clearTimeout(timer);
-        const err = chrome.runtime.lastError?.message ?? 'native host disconnected';
-        resolve(offlineResponse(request.requestId, err));
-      });
-      try {
-        port.postMessage(request);
-      } catch (err) {
-        clearTimeout(timer);
-        resolve(
-          offlineResponse(
-            request.requestId,
-            `Native host postMessage failed: ${err instanceof Error ? err.message : String(err)}`,
-          ),
-        );
-      }
-    });
-  }
-
   async function discover(): Promise<Transport> {
-    if (preferredTransport === 'localhost') {
-      const probe = await Promise.race([
-        sendOverLocalhost({ requestId: 'discover', kind: 'ping' } as SfdtRequest),
-        new Promise<SfdtErrorResponse>((resolve) =>
-          setTimeout(
-            () => resolve(offlineResponse('discover', 'localhost discovery timed out')),
-            DISCOVERY_TIMEOUT_MS,
-          ),
+    const probe = await Promise.race([
+      sendOverLocalhost({ requestId: 'discover', kind: 'ping' } as SfdtRequest),
+      new Promise<SfdtErrorResponse>((resolve) =>
+        setTimeout(
+          () => resolve(offlineResponse('discover', 'localhost discovery timed out')),
+          DISCOVERY_TIMEOUT_MS,
         ),
-      ]);
-      return probe.ok ? 'localhost' : 'unknown';
-    }
-    if (preferredTransport === 'native') {
-      const probe = await sendOverNative({ requestId: 'discover', kind: 'ping' } as SfdtRequest);
-      return probe.ok ? 'native' : 'unknown';
-    }
-    // GUARD(test: extension/test/sfdt-bridge.test.ts::the first SUCCESSFUL transport): a fast failure would hide a working transport
-    const localProbe: Promise<Transport> = sendOverLocalhost({
-      requestId: 'discover-local',
-      kind: 'ping',
-    } as SfdtRequest).then((r) => {
-      if (r.ok) return 'localhost' as Transport;
-      throw new Error('localhost probe failed');
-    });
-    const nativeProbe: Promise<Transport> = connectNativeImpl
-      ? sendOverNative({ requestId: 'discover-native', kind: 'ping' } as SfdtRequest).then((r) => {
-          if (r.ok) return 'native' as Transport;
-          throw new Error('native probe failed');
-        })
-      : Promise.reject(new Error('no native messaging'));
-    const timeout = new Promise<Transport>((_resolve, reject) =>
-      setTimeout(() => reject(new Error('discovery timed out')), DISCOVERY_TIMEOUT_MS),
-    );
-    try {
-      return await Promise.any<Transport>([localProbe, nativeProbe, timeout]);
-    } catch {
-      return 'unknown';
-    }
-  }
-
-  async function sendOnce(request: SfdtRequest, requestTimeoutMs: number): Promise<SfdtResponse> {
-    if (preferredTransport === 'localhost') return sendOverLocalhost(request, requestTimeoutMs);
-    if (preferredTransport === 'native') return sendOverNative(request, requestTimeoutMs);
-
-    const local = await sendOverLocalhost(request, requestTimeoutMs);
-    if (local.ok) return local;
-    if (!connectNativeImpl) return local;
-    // GUARD(test: extension/test/sfdt-bridge.test.ts::surfaces a non-offline localhost error instead of shadowing it with native): an error of a running bridge would be hidden
-    const { code } = local as SfdtErrorResponse;
-    const refused = code === 'BRIDGE_UNAUTHORIZED' || code === 'BRIDGE_FORBIDDEN';
-    if (!refused && code && code !== 'BRIDGE_OFFLINE') return local;
-    const native = await sendOverNative(request, requestTimeoutMs);
-    if (refused && !native.ok) {
-      // GUARD(test: extension/test/sfdt-bridge.test.ts::V18: with no native host answering, a missing token is still reported as such): the user has to pair, not to install a host
-      const nativeCode = (native as SfdtErrorResponse).code;
-      if (nativeCode === 'BRIDGE_OFFLINE' || nativeCode === 'NOT_IMPLEMENTED') return local;
-    }
-    return native;
+      ),
+    ]);
+    return probe.ok ? 'localhost' : 'unknown';
   }
 
   // GUARD(test: extension/test/bridge-org-transport.test.ts::a deploy sent for the browser org never): an old bridge would change another org unchecked
@@ -368,16 +258,6 @@ export function createBridgeClient(options: BridgeOptions): BridgeClient {
         response: refuse(
           `A ${request.kind} request needs the id of the org open in the browser, so that sfdt can check it would ` +
             'change the same org. Nothing was sent.',
-          'ORG_UNVERIFIED',
-        ),
-      };
-    }
-    if (preferredTransport === 'native') {
-      return {
-        response: refuse(
-          `The bridge transport is set to the native host, which does not run ${request.kind} requests. ` +
-            'They go only to `sfdt ui` on localhost, where sfdt checks which org it would change. Nothing was sent. ' +
-            'Set "Preferred transport" to Auto or Localhost in the extension options and start `sfdt ui` in your Salesforce project.',
           'ORG_UNVERIFIED',
         ),
       };
@@ -449,13 +329,13 @@ export function createBridgeClient(options: BridgeOptions): BridgeClient {
     request: SfdtRequest,
     requestTimeoutMs: number,
   ): Promise<SfdtResponse> {
-    const first = await sendOnce(request, requestTimeoutMs);
+    const first = await sendOverLocalhost(request, requestTimeoutMs);
     if (first.ok) return first;
     // GUARD(test: extension/test/lib-guards.test.ts::sends a refused request only once): a retry does not fix a wrong token
     if (!IDEMPOTENT_KINDS.has(request.kind)) return first;
     if ((first as SfdtErrorResponse).code !== 'BRIDGE_OFFLINE') return first;
     await sleep(RETRY_DELAY_MS);
-    return sendOnce(request, requestTimeoutMs);
+    return sendOverLocalhost(request, requestTimeoutMs);
   }
 
   async function call<R extends Omit<SfdtRequest, 'requestId'>>(
@@ -469,7 +349,7 @@ export function createBridgeClient(options: BridgeOptions): BridgeClient {
     serverVersion: string;
     protocolVersion: string | undefined;
     negotiation: ProtocolNegotiation;
-    transport: 'localhost' | 'native';
+    transport: 'localhost';
     disabledFeatures: readonly string[];
   } | null> {
     // GUARD(test: extension/test/sfdt-bridge.test.ts::returns the full ping payload): Chrome blocks this request from a Salesforce page
@@ -487,31 +367,12 @@ export function createBridgeClient(options: BridgeOptions): BridgeClient {
             serverVersion: envelope.data.serverVersion,
             protocolVersion: envelope.data.protocolVersion,
             negotiation,
-            transport: envelope.data.transport === 'native' ? 'native' : 'localhost',
+            transport: 'localhost',
             disabledFeatures: expandFeatureAliases(envelope.data.disabledFeatures ?? []),
           };
         }
       }
     } catch {
-    }
-    if (!connectNativeImpl) {
-      emitFailure('ping', 'offline');
-      return null;
-    }
-    const native = await sendOverNative({ requestId: makeRequestId(), kind: 'ping' } as SfdtRequest);
-    if (native.ok) {
-      const data = (native as { data?: PingResponseData }).data;
-      if (data) {
-        const negotiation = negotiateProtocolVersion(data.protocolVersion);
-        cachedNegotiation = negotiation;
-        return {
-          serverVersion: data.serverVersion,
-          protocolVersion: data.protocolVersion,
-          negotiation,
-          transport: 'native',
-          disabledFeatures: expandFeatureAliases(data.disabledFeatures ?? []),
-        };
-      }
     }
     emitFailure('ping', 'offline');
     return null;
