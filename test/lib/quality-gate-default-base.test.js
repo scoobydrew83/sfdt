@@ -127,6 +127,18 @@ it('stops when it cannot read a config that sf may read', async () => {
   expect((await gate({ base: 'base' })).exitCode).toBe(0);
 });
 
+it('shortens a relative path as text before it follows links, as sf does', async () => {
+  await fs.outputFile(path.join(root, 'evil/deep/keep.txt'), 'keep');
+  await fs.outputFile(path.join(root, 'evil/c.txt'), 'safe');
+  await fs.outputFile(path.join(root, 'sub/c.txt'), 'safe');
+  await fs.symlink('../evil/deep', path.join(root, 'sub/lnk'));
+  await commit({ 'sfdx-project.json': project([{ ...ENTRY, replaceWithFile: 'sub/lnk/../c.txt' }]) });
+  await onABranch({ 'evil/c.txt': 'changed' });
+  expect((await gate({ base: 'base' })).record.changedReplacements).toEqual([]);
+  await commit({ 'sub/c.txt': 'changed' });
+  expect((await gate({ base: 'base' })).record.changedReplacements).toEqual(['force-app/A.cls (sub/lnk/../c.txt)']);
+});
+
 it('goes through a link before it goes up from there, as reading the file does', async () => {
   await fs.outputFile(path.join(root, 'evil/deep/keep.txt'), 'keep');
   await fs.outputFile(path.join(root, 'evil/c.txt'), 'safe');
