@@ -6,6 +6,10 @@ All notable changes to the **SFDT for Salesforce** VS Code extension (`sfdt.sfdt
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-29
+
+Needs VS Code 1.129 or later. Made for `@sfdt/cli` 0.31.0.
+
 ### Security
 
 - **On Windows, the extension starts `sfdt`, `sf`, `git` and `node` from `PATH` only.** With npm's `sfdt.cmd` it
