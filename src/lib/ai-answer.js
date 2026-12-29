@@ -42,7 +42,9 @@ export async function askAi(prompt, options) {
   return { answer, printed, problem: describeProblem(result, { answer, printed, config }) };
 }
 
+export const showControlCharsInAnswer = (text) => text.split('\t').map(showControlCharsInOutput).join('\t');
+
 export function printAiAnswer({ answer, printed }) {
   if (printed || !answer) return;
-  console.log(answer.split('\t').map(showControlCharsInOutput).join('\t'));
+  console.log(showControlCharsInAnswer(answer));
 }

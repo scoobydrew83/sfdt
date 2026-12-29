@@ -40,6 +40,17 @@ its first menu (#169).
 - **`sfdt pull`, the dashboard and the overwrite guard refuse a linked `.sfdt/cache` folder or database**,
   and a `.sfdt` link that leads outside the project, so
   a link committed in a repository cannot make sfdt write into another database.
+- **Code Analyzer does not load `node_modules/react` from the project either.** Its React rules did that to
+  find the version, also without a `code-analyzer.yml`, so a `react` package committed in a branch could run
+  code during `sfdt quality --gate`. sfdt now names a version. The results stay the same.
+- **git does not take a folder with the files of a bare repository for a repository.** When the sfdt project
+  is a subfolder of the clone, such files in it could name a command that `sfdt preflight` and other
+  commands then ran. sfdt sets git's `safe.bareRepository=explicit` for every program it starts (git 2.38
+  or later).
+- **On Windows, sfdt finds `sf`, `git` and the other tools on `PATH` only.** A `sf.cmd` or `git.exe` in the
+  project folder was started instead of the real tool.
+- **`sfdt explain` and `sfdt review` show terminal control characters** in a deploy result or a review as
+  text and do not send them to the terminal. (A review that the AI tool itself prints is not changed.)
 
 ### Added
 
@@ -168,6 +179,11 @@ its first menu (#169).
 
 ### Fixed
 
+- **`sfdt quality` runs Code Analyzer on a Mac.** With the bash and `mktemp` of macOS the script stopped
+  before the scan, or gave Code Analyzer a file name it does not accept, and the command still exited 0.
+  It also stopped, on every system, in a project without a `classes` folder.
+- **`sfdt quality --gate` scans a folder that differs from the package directory only in letter case**
+  (`Force-App`): on a Mac or Windows both are one folder.
 - **`sfdt release` works again at a terminal** (#169). Since 0.30.0 it stopped with `Prompt type "list" is
   not registered` at the first menu it showed: "Compare against" on a work branch, or the question about
   moving `[Unreleased]` on the main branch, after the manifest was written. Runs with `--yes` or `--json`,

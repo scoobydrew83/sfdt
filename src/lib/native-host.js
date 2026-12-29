@@ -19,7 +19,7 @@
 import os from 'os';
 import path from 'path';
 import fs from 'fs-extra';
-import { execa } from 'execa';
+import { execa } from './exec.js';
 
 export const HOST_NAME = 'com.sfdt.host';
 

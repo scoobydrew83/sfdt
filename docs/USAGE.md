@@ -1297,7 +1297,7 @@ sfdt review --json > review.json
 | `--max-diff-kb <n>` | Cap on the diff sent to the AI, in KB: a whole number above 0 (default `96`; `0`, negatives, fractions and words are refused). Whole files that do not fit are left out and named to the model; a single file larger than the cap is cut. With the `claude`, `gemini` and `openai` providers, which get the whole prompt as one command-line argument (at most 128 KB on Linux), the cap is lowered as needed so the prompt fits as it is sent (after secrets are redacted, which can make it longer), and the review says so |
 | `--no-code-analyzer` | Do not run Salesforce Code Analyzer v5 on the changed files first |
 | `--json` | Print one JSON envelope on stdout: `reviewed`, `excluded`, `omitted`, `truncated`, `empty` (no diff text from git, as for a class it calls binary), `binaryAssets` (images and other binary assets, not reviewed), `links` (symbolic links and submodules, not reviewed) and `redacted` (text that may be code was removed as a secret) files, the Code Analyzer result, `findings` (severity, category, file, line, what, why, fix), `counts` per severity, `findingsReliable` (`false` when the review has no clear verdict; `warnings` says why), the `gate` result, the `comment` result and the review text |
-| `--fail-on <severity>` | Exit `1` when a finding is at or above `critical`, `high`, `medium` or `low`. A review without a clear verdict also fails, with a warning that says why, and so does a change the review did not see in full: a file cut or left out by the size cap, a file git gives no text for (unless it is a binary asset such as an image), a symbolic link or submodule, or text that may be code and was redacted (see "How the gate reads a review") |
+| `--fail-on <severity>` | Exit `1` when a finding is at or above `critical`, `high`, `medium` or `low`. A review without a clear verdict also fails, with a warning that says why, and so does a change the review did not see in full: a file cut or left out by the size cap, a file git gives no text for (unless it is a binary asset such as an image), a symbolic link or submodule, a package directory outside the project folder, or text that may be code and was redacted (see "How the gate reads a review") |
 | `--comment` | Post the review as a comment on the pull request, through the same sink as `sfdt pr comment` (needs the GitHub CLI, `gh`); exit `1` if it cannot be posted |
 | `--pr <number>` | Pull request number for `--comment` (default: the PR of the current branch) |
 
@@ -1323,6 +1323,7 @@ The gate also fails when the review did not see all of the change for one of the
 
 - **The size cap** cut a file or left it out. Raise `--max-diff-kb`, or review against a nearer `--base`. When the cap was lowered because the provider takes the prompt as one command-line argument, use the `http` provider.
 - **A symbolic link or a submodule** changed: the diff shows only where it points.
+- **A package directory outside the project folder**, such as `../shared` in `sfdx-project.json`: its changes are not in the diff, so the gate always fails for such a project.
 - **Redaction removed text that may be code.** Secrets are redacted before the diff is sent. When the removed text spans lines, or is an expression such as a call with arguments (`token = sign(user, key)`) or a second assignment, the model did not see that code. A plain value, a name (`auth.token`) or a call without arguments does not fail the gate, and neither does a line the change did not touch.
 
 A file moved into the package directories is sent in full, as a new file.
@@ -1347,7 +1348,7 @@ With `--json`, `--fail-on` or `--comment` the AI provider runs without blocking 
 
 Code Analyzer loads `code-analyzer.yml` (or `.yaml`) from the project folder. Some of its settings run code: `eslint_config_file` and `auto_discover_eslint_config` load a JavaScript file, `python_command` and `java_command` start a program, and `java_classpath_entries` loads Java classes. A PMD ruleset (`custom_rulesets`) can read environment variables and local files and send them to a server. A branch you review can set them, so `sfdt review`, `sfdt quality`, `sfdt quality --gate` and the dashboard do not start Code Analyzer when the file has any setting that is not known to be safe. They name the setting; `sfdt quality --gate` then fails, because the scan did not run.
 
-Rule overrides, `ignores`, `suppressions`, custom regex rules and the file `sf code-analyzer config` generates work as before. If you trust the repository, set `SFDT_ALLOW_UNSAFE_CONFIG=1` to run Code Analyzer with every setting.
+Rule overrides, `ignores`, `suppressions`, custom regex rules and the file `sf code-analyzer config` generates work as before. sfdt gives Code Analyzer these settings with `--config-file` and adds one: a fixed React version, because its React rules would otherwise load `node_modules/react` from the project to ask for it. If you trust the repository, set `SFDT_ALLOW_UNSAFE_CONFIG=1` to run Code Analyzer with every setting.
 
 ---
 

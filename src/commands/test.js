@@ -1,6 +1,6 @@
 import path from 'path';
 import inquirer from 'inquirer';
-import { execa } from 'execa';
+import { execa } from '../lib/exec.js';
 import { loadConfig } from '../lib/config.js';
 import { runScript } from '../lib/script-runner.js';
 import { isAiAvailable, runAiPrompt, providerSupportsAgenticTools } from '../lib/ai.js';

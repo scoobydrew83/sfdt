@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
-import { execa } from 'execa';
+import { execa } from './exec.js';
 import { safeParse } from './org-query.js';
 
 /**

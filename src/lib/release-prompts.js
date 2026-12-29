@@ -1,5 +1,5 @@
 import inquirer from 'inquirer';
-import { execa } from 'execa';
+import { execa } from './exec.js';
 import { isAiAvailable, aiUnavailableMessage } from './ai.js';
 import { askAi, printAiAnswer } from './ai-answer.js';
 import { print } from './output.js';

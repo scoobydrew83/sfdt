@@ -1,4 +1,4 @@
-import { execa } from 'execa';
+import { execa } from './exec.js';
 import { query, safeParse } from './org-query.js';
 import { defaultApiVersion } from './api-version-default.js';
 

@@ -1,11 +1,11 @@
 import path from 'path';
 import os from 'os';
 import fs from 'fs-extra';
-import { execa } from 'execa';
+import { execa } from './exec.js';
 import { isSafeGitRef, resolveBaseRef } from './git-utils.js';
 import { readLatestApexRun, saveSummarySnapshot } from './pr-summary.js';
 import { normalizePackageDirs } from './source-dirs.js';
-import { refusedAnalyzerConfig } from './code-analyzer-config.js';
+import { analyzerConfigText, refusedAnalyzerConfig } from './code-analyzer-config.js';
 
 /**
  * Delta quality gate (`sfdt quality --gate`).
@@ -70,12 +70,13 @@ export async function changedSourceChanges(config, base) {
   const dirs = packageDirs(config);
   const from = await resolveBaseRef(base, 'HEAD', root);
   // GUARD(test: test/lib/quality-gate-package-dirs.test.js::G17: a project in a subdirectory of the git repository: paths are read relative): the project can be a subfolder of the repository
-  const res = await execa('git', ['diff', '--name-status', '-M', '-z', '--relative', '--diff-filter=ACMR', from, 'HEAD', '--', ...dirs], {
+  const res = await execa('git', ['diff', '--name-status', '-M', '-z', '--relative', '--diff-filter=ACMR', from, 'HEAD', '--', ...dirs.map((d) => `:(icase)${d}`)], {
     cwd: root,
     reject: false,
   });
   if (res.exitCode !== 0) throw new Error(`git diff against ${base} failed: ${String(res.stderr || '').trim()}`);
-  const inPackage = (f) => dirs.some((d) => d === '.' || f === d || f.startsWith(`${d}/`));
+  // GUARD(test: test/lib/quality-gate-package-dirs.test.js::a folder that differs from the package directory only in letter case is scanned): on a Mac or Windows both are one folder
+  const inPackage = (f) => dirs.some((d) => d === '.' || `${f}/`.toLowerCase().startsWith(`${d}/`.toLowerCase()));
   const files = [];
   const renames = [];
   for (const entry of parseNameStatusZ(res.stdout)) {
@@ -170,8 +171,11 @@ export async function runCodeAnalyzer(projectRoot, targets) {
   if (refused) return { status: 'skipped', reason: refused };
   const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'sfdt-gate-'));
   const out = path.join(tmpDir, 'results.json');
+  const configFile = path.join(tmpDir, 'code-analyzer.json');
   try {
-    const args = ['code-analyzer', 'run', '--workspace', '.', ...targets.flatMap((t) => ['--target', t]), '--output-file', out];
+    const configText = analyzerConfigText(projectRoot);
+    if (configText) await fs.writeFile(configFile, configText);
+    const args = ['code-analyzer', 'run', '--workspace', '.', ...targets.flatMap((t) => ['--target', t]), '--output-file', out, ...(configText ? ['--config-file', configFile] : [])];
     let res;
     try {
       res = await execa('sf', args, { cwd: projectRoot, reject: false });

@@ -22,7 +22,7 @@
  * single SfdtRequest/SfdtResponse contract regardless of transport.
  */
 
-import { execa } from 'execa';
+import { execa } from '../../src/lib/exec.js';
 import { createRequire } from 'module';
 import { pathToFileURL } from 'url';
 import path from 'path';

@@ -2,7 +2,7 @@ import path from 'path';
 import chalk from 'chalk';
 import ora from 'ora';
 import inquirer from 'inquirer';
-import { execa } from 'execa';
+import { execa } from '../lib/exec.js';
 import { loadConfig } from '../lib/config.js';
 import { fetchOrgInventory } from '../lib/org-inventory.js';
 import { initCache, getDelta, updateCache, getCacheStatus } from '../lib/pull-cache.js';

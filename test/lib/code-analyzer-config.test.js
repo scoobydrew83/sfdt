@@ -6,7 +6,7 @@ import path from 'node:path';
 vi.mock('execa', () => ({ execa: vi.fn() }));
 
 const { execa } = await import('execa');
-const { refusedAnalyzerConfig } = await import('../../src/lib/code-analyzer-config.js');
+const { analyzerConfigText, refusedAnalyzerConfig } = await import('../../src/lib/code-analyzer-config.js');
 const gate = await import('../../src/lib/quality-gate.js');
 const review = await import('../../src/lib/review-runner.js');
 const { buildScriptEnv } = await import('../../src/lib/script-runner.js');
@@ -86,9 +86,57 @@ engines:
     expect(execaFn).not.toHaveBeenCalled();
   });
 
+  describe('the config sfdt gives Code Analyzer', () => {
+    const pinned = expect.objectContaining({ eslint_config_file: expect.stringMatching(/code-analyzer-eslint\.config\.mjs$/), auto_discover_eslint_config: false });
+
+    it('names a React version, so that node_modules/react of the project is not loaded', async () => {
+      const config = JSON.parse(analyzerConfigText(dir));
+      expect(config).toEqual({ config_root: dir, engines: { eslint: pinned } });
+      const { default: eslint } = await import(config.engines.eslint.eslint_config_file);
+      expect(eslint).toEqual([{ settings: { react: { version: expect.stringMatching(/^\d+\.\d+\.\d+$/) } } }]);
+    });
+
+    it('keeps the settings of the project, from the file Code Analyzer would read', () => {
+      write('log_level: 1');
+      write('Rules: { pmd: { ApexDoc: { severity: 5 } } }\nENGINES: { ESLint: { Disable_Lwc_Base_Config: true, eslint_config_file: null }, pmd: { disable_engine: true } }', 'code-analyzer.yaml');
+      expect(JSON.parse(analyzerConfigText(dir))).toEqual({
+        config_root: dir,
+        rules: { pmd: { ApexDoc: { severity: 5 } } },
+        engines: { eslint: expect.objectContaining({ disable_lwc_base_config: true, eslint_config_file: expect.stringContaining('code-analyzer-eslint') }), pmd: { disable_engine: true } },
+      });
+    });
+
+    it.each(['eslint_ignore_file: .eslintignore', 'disable_react_base_config: true'])('turns the React rules off for a project with an ESLint ignore file', (setting) => {
+      write(`engines: { eslint: { ${setting} } }`);
+      const { eslint } = JSON.parse(analyzerConfigText(dir)).engines;
+      expect(eslint).toMatchObject({ disable_react_base_config: true });
+      expect(eslint).not.toHaveProperty('eslint_config_file');
+    });
+
+    it('is not used with the opt-in', () => {
+      vi.stubEnv('SFDT_ALLOW_UNSAFE_CONFIG', '1');
+      expect(analyzerConfigText(dir)).toBe('');
+    });
+
+    it('goes to every run: the quality gate, a review and the script', async () => {
+      const seen = [];
+      const run = vi.fn(async (cmd, args) => {
+        const at = args.indexOf('--config-file');
+        if (at > 0) seen.push(JSON.parse(fs.readFileSync(args[at + 1], 'utf8')));
+        return { exitCode: 0, stdout: JSON.stringify([{ name: '@salesforce/plugin-code-analyzer', type: 'user', version: '5.17.0' }]), stderr: '' };
+      });
+      execa.mockImplementation(run);
+      await gate.runCodeAnalyzer(dir, ['a.cls']);
+      await review.runCodeAnalyzer({ projectRoot: dir, packageDirs: ['force-app'], files: [{ status: 'M', path: 'a.cls' }], execaFn: run });
+      seen.push(JSON.parse(buildScriptEnv({ _projectRoot: dir }).SFDT_ANALYZER_CONFIG));
+      expect(seen).toEqual(Array(3).fill({ config_root: dir, engines: { eslint: pinned } }));
+    });
+  });
+
   it('scripts are told, for sfdt quality and the dashboard', () => {
     expect(buildScriptEnv({ _projectRoot: dir }).SFDT_ANALYZER_REFUSED).toBe('');
     write(RUNS_CODE);
     expect(buildScriptEnv({ _projectRoot: dir }).SFDT_ANALYZER_REFUSED).toContain('eslint_config_file');
+    expect(buildScriptEnv({ _projectRoot: dir }).SFDT_ANALYZER_CONFIG).toBe('');
   });
 });

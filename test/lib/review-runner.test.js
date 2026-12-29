@@ -1025,6 +1025,12 @@ describe('the prompt is measured as it is sent (U062)', () => {
     expect(excluded.map((f) => f.reason)).toEqual(['static resource']);
   });
 
+  it('a folder that differs from the package directory only in letter case is reviewed', () => {
+    const { reviewed, excluded } = selectReviewFiles([{ status: 'A', path: 'Force-App/main/default/classes/E.cls' }, { status: 'A', path: 'force-apps/E.cls' }], ['force-app']);
+    expect(reviewed.map((f) => f.path)).toEqual(['Force-App/main/default/classes/E.cls']);
+    expect(excluded.map((f) => f.path)).toEqual(['force-apps/E.cls']);
+  });
+
   it('a folder spelled StaticResources is no static resource folder', () => {
     const paths = ['force-app/main/default/StaticResources/E.cls', 'force-app/main/default/staticresources/LWC/x/x.js'];
     const { reviewed, excluded } = selectReviewFiles(paths.map((path) => ({ status: 'A', path })), ['force-app']);

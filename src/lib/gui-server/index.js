@@ -11,7 +11,7 @@ import express from 'express';
 import fs from 'fs-extra';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { execa } from 'execa';
+import { execa, toolPath } from '../exec.js';
 import { query as orgQuery } from '../org-query.js';
 import { createInterface } from 'readline';
 import { createRequire } from 'module';
@@ -1132,7 +1132,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
         }
       } else if (mode === 'full') {
         const sourceDirArgs = buildSourceDirArgs(config);
-        const exitCode = await streamChild(spawn('sf', ['project', 'retrieve', 'start', ...sourceDirArgs, '--target-org', org], {
+        const exitCode = await streamChild(spawn(toolPath('sf'), ['project', 'retrieve', 'start', ...sourceDirArgs, '--target-org', org], {
           cwd: projectRoot,
           stdio: ['ignore', 'pipe', 'pipe'],
         }));
@@ -1140,7 +1140,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
         emit({ type: 'result', exitCode, retrieved: 0, elapsed });
       } else if (mode === 'preview') {
         const sourceDirArgs = buildSourceDirArgs(config);
-        const exitCode = await streamChild(spawn('sf', ['project', 'retrieve', 'preview', ...sourceDirArgs, '--target-org', org], {
+        const exitCode = await streamChild(spawn(toolPath('sf'), ['project', 'retrieve', 'preview', ...sourceDirArgs, '--target-org', org], {
           cwd: projectRoot,
           stdio: ['ignore', 'pipe', 'pipe'],
         }));
@@ -1172,7 +1172,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
             return;
           }
           const typeArgs = group.metadata.flatMap((t) => ['--metadata', t]);
-          const exitCode = await streamChild(spawn('sf', ['project', 'retrieve', 'start', ...typeArgs, '--target-org', org], {
+          const exitCode = await streamChild(spawn(toolPath('sf'), ['project', 'retrieve', 'start', ...typeArgs, '--target-org', org], {
             cwd: projectRoot,
             stdio: ['ignore', 'pipe', 'pipe'],
           }));

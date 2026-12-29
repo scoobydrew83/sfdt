@@ -1,6 +1,6 @@
 import fs from 'fs-extra';
 import path from 'path';
-import { execa } from 'execa';
+import { execa } from '../exec.js';
 import { readFileContained, isContainmentRefusal } from '../safe-path.js';
 
 export function removeComponentFromXml(xml, type, member) {

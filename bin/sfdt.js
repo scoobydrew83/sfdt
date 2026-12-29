@@ -6,6 +6,9 @@
  */
 
 import { createCli } from '../src/cli.js';
+import { hardenChildEnvironment } from '../src/lib/exec.js';
+
+hardenChildEnvironment();
 
 const program = createCli();
 

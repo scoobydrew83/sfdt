@@ -1,6 +1,6 @@
 import os from 'os';
 import path from 'path';
-import { execa } from 'execa';
+import { execa } from './exec.js';
 import fs from 'fs';
 import { cachePath, initCache, getRecordedMembers, recordMembers, forgetMembers } from './pull-cache.js';
 import { deploySource, memberKey, comparableName, UNLISTED_CARRIER_TYPES } from './deploy-carried-members.js';

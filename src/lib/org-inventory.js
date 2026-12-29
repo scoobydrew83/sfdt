@@ -1,5 +1,5 @@
 import path from 'path';
-import { execa } from 'execa';
+import { execa } from './exec.js';
 import { buildSourceInventory } from './source-inventory.js';
 
 const BATCH_SIZE = 5;

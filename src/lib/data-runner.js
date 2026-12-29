@@ -3,7 +3,7 @@ import os from 'os';
 import { mkdtemp, rm } from 'fs/promises';
 import fs from 'fs-extra';
 import { glob } from 'glob';
-import { execa } from 'execa';
+import { execa } from './exec.js';
 import { safeParse } from './org-query.js';
 import { assertSetName, openFileContainedForWrite, resolveForExternalRead } from './safe-path.js';
 

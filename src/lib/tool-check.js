@@ -1,4 +1,4 @@
-import { execa } from 'execa';
+import { execa } from './exec.js';
 
 export async function isToolAvailable(bin, versionArgs = ['--version']) {
   try {

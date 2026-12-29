@@ -1,7 +1,7 @@
 import { readFileSync } from 'fs';
 import { fileURLToPath } from 'url';
 import path from 'path';
-import { execa } from 'execa';
+import { execa } from '../lib/exec.js';
 import inquirer from 'inquirer';
 import { print, createSpinner } from '../lib/output.js';
 import { fetchLatestVersion, isUpdateAvailable } from '../lib/update-checker.js';

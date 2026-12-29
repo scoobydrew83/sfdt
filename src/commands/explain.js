@@ -5,6 +5,7 @@ import { isAiAvailable, aiUnavailableMessage } from '../lib/ai.js';
 import { askAi, printAiAnswer } from '../lib/ai-answer.js';
 import { buildExplainPrompt } from '../lib/explain-prompt.js';
 import { print } from '../lib/output.js';
+import { showControlCharsInOutput } from '../lib/control-chars.js';
 import { resolveExitCode } from '../lib/exit-codes.js';
 import { safeResolvePath } from '../lib/project-detect.js';
 import { containmentRoots } from '../lib/safe-path.js';
@@ -49,7 +50,7 @@ export function registerExplainCommand(program) {
         );
         if (found) {
           print.header(structured ? 'Deploy Result (structured)' : 'Heuristic Summary');
-          for (const h of findings) print.step(`• ${h}`);
+          for (const h of findings) print.step(`• ${showControlCharsInOutput(h)}`);
           console.log('');
         } else {
           print.info(NO_MATCH_MESSAGE);

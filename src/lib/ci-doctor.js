@@ -27,7 +27,7 @@ import path from 'path';
 import { X509Certificate, createPrivateKey } from 'crypto';
 import chalk from 'chalk';
 import fs from 'fs-extra';
-import { execa } from 'execa';
+import { execa } from './exec.js';
 import { glob } from 'glob';
 import semver from 'semver';
 import { safeParse } from './org-query.js';

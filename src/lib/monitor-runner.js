@@ -2,7 +2,7 @@ import path from 'path';
 import fs from 'fs-extra';
 import { lstatSync, readdirSync, realpathSync } from 'node:fs';
 import { readdir, rm } from 'node:fs/promises';
-import { execa } from 'execa';
+import { execa } from './exec.js';
 import { ORG_HEALTH_THRESHOLDS } from '@sfdt/flow-core';
 import { query, safeParse, toSoqlDate } from './org-query.js';
 import { result, errored, degraded, unreadable, oneLine, summarize } from './check-result.js';
