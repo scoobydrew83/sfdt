@@ -281,6 +281,41 @@ describe('runTrackedPull', () => {
     expect(await runTrackedPull(config(), 'dev', { cwd: project, cacheDir })).toMatchObject({ ok: true });
   });
 
+  it('U019: a file of a deleted component that git ignores stops the pull, and one that is only overwritten does not', async () => {
+    await fs.outputFile(path.join(project, '.gitignore'), '.sfdt/\nIgnored*.cls*\n');
+    git('add', '-A');
+    git('-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-q', '-m', 'ignore');
+    await fs.copy(classFile('Gone'), classFile('Ignored'));
+    await fs.copy(`${classFile('Gone')}-meta.xml`, `${classFile('Ignored')}-meta.xml`);
+    await sfAnswersWith(previewOf({ toRetrieve: ['Changed'], toDelete: ['Gone', 'Ignored'] }));
+
+    const outcome = await runTrackedPull(config(), 'dev', { cwd: project, cacheDir });
+
+    expect(sfCalls).toEqual(['project retrieve preview']);
+    expect(outcome).toMatchObject({ tracked: true, ok: false });
+    expect(outcome.lines.filter((line) => line.startsWith('  force-app'))).toEqual([
+      '  force-app/main/default/classes/Ignored.cls', '  force-app/main/default/classes/Ignored.cls-meta.xml',
+    ]);
+    expect(outcome.lines.join()).toMatch(/2 file\(s\) belong to components that were deleted in dev/);
+    await sfAnswersWith(previewOf({ toRetrieve: ['Ignored'], toDelete: ['Gone'] }));
+    expect(await runTrackedPull(config(), 'dev', { cwd: project, cacheDir })).toMatchObject({ ok: true });
+  });
+
+  it('U019: a package directory next to the project is guarded too', async () => {
+    const inside = path.join(project, 'sf');
+    await fs.outputFile(path.join(project, 'shared/classes/Side.cls'), 'public class Side {}');
+    await fs.ensureDir(inside);
+    git('add', '-A');
+    git('-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-q', '-m', 'side');
+    const { execa: real } = await vi.importActual('execa');
+    execa.mockImplementation(real);
+    const settings = { _projectRoot: inside, packageDirectories: [{ path: 'force-app' }, { path: '../shared' }] };
+    const side = new Map([['ApexClass', new Set(['Side'])]]);
+    expect(await uncommittedFilesOf(settings, side)).toEqual([]);
+    await fs.appendFile(path.join(project, 'shared/classes/Side.cls'), '// work');
+    expect(await uncommittedFilesOf(settings, side)).toEqual(['../shared/classes/Side.cls']);
+  });
+
   it('U019: a conflict in the preview stops the pull before the retrieve, which would already delete what the org deleted, and names every file of the component', async () => {
     await sfAnswersWith(previewOf({ toDelete: ['Gone'], conflicts: ['Changed'] }));
 

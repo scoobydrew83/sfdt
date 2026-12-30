@@ -2,7 +2,6 @@ import path from 'path';
 import { execa } from './exec.js';
 import { safeParse } from './org-query.js';
 import { buildProjectInventory } from './source-inventory.js';
-import { normalizePackageDirs } from './source-dirs.js';
 import { sharedFileOf } from './shared-metadata-files.js';
 import { isNotTrackedError, orgTracksSource } from './source-tracking.js';
 import { initCache, recordMembers, forgetMembers } from './pull-cache.js';
@@ -197,12 +196,15 @@ export const uncommittedLines = (files) => [
   'Commit or stash them, then pull again.',
 ];
 
-/** What to say when a pull would delete files and git cannot tell whether they hold local work. */
-export const unguardedDeletionLines = (org, files) => [
-  `${files.length} file(s) belong to components that were deleted in ${org}, and git could not say whether they hold local changes (no git repository?). Nothing was retrieved:`,
-  ...[...new Set(files)].sort().map((file) => `  ${file}`),
-  'Move or delete these files yourself, or put the project under git, then pull again.',
-];
+export function unguardedDeletionLines(org, files) {
+  const named = [...new Set(files)].sort();
+  return [
+    `${named.length} file(s) belong to components that were deleted in ${org}, and git holds no copy to compare them with (no git repository, or git ignores them). Nothing was retrieved:`,
+    ...named.map((file) => `  ${file}`),
+    'Commit them to git and pull again. Or save what you want to keep, and let the Salesforce CLI delete the components without a check:',
+    `  sf project retrieve start --target-org ${org}`,
+  ];
+}
 
 /**
  * The local files of each component in `delta`, as `Type:name` → paths from the
@@ -226,17 +228,35 @@ const asDelta = (components) => {
   return delta;
 };
 
-/** `conflicts` with one entry per local file of each component; the Salesforce CLI's preview names only one. */
 export async function withEveryFile(config, conflicts) {
   const files = await localFilesOf(config, asDelta(conflicts));
   return conflicts.flatMap((conflict) =>
     (files.get(`${conflict.type}:${conflict.fullName}`) ?? [conflict.filePath]).map((filePath) => ({ ...conflict, filePath })));
 }
 
+async function readGitState(root) {
+  const git = (...args) => execa('git', args, { cwd: root, reject: false });
+  // GUARD(test: test/lib/tracked-pull.test.js::U019: a project in a subfolder of its repository is guarded too): git status --porcelain names files from the root of the repository
+  const answers = await Promise.all([
+    git('status', '--porcelain', '--untracked-files=all', '-z'),
+    git('ls-files', '--full-name', '-z', '--', ':/'),
+    git('rev-parse', '--show-prefix'),
+  ]);
+  if (answers.some((answer) => answer.failed || answer.exitCode !== 0)) return null;
+  const [status, listed, place] = answers.map((answer) => String(answer.stdout ?? ''));
+  const changed = new Set(status.split('\0').filter((entry) => entry.length > 3).map((entry) => entry.slice(3)));
+  const known = new Set(listed.split('\0'));
+  const inRepository = (file) => path.posix.join(place.replace(/\r?\n$/, ''), file);
+  return { isChanged: (file) => changed.has(inRepository(file)), isKnown: (file) => known.has(inRepository(file)) };
+}
+
+const filesIn = async (config, delta) => [...new Set([...(await localFilesOf(config, delta)).values()].flat())].sort();
+
 /**
  * The files of the components in `delta` that git reports as changed, staged
  * or untracked: a retrieve of these components would overwrite them. A
- * component kept inside the file of a parent counts with that file.
+ * component kept inside the file of a parent counts with that file. A file
+ * that git ignores is not among them.
  *
  * @param {object} config - loaded sfdt config
  * @param {Map<string, Iterable<string>>} delta - metadata type → member names
@@ -244,19 +264,13 @@ export async function withEveryFile(config, conflicts) {
  *   when git cannot say (the project is no git repository)
  */
 export async function uncommittedFilesOf(config, delta) {
-  const root = config._projectRoot ?? process.cwd();
-  const status = await execa('git', ['status', '--porcelain', '--untracked-files=all', '-z', '--', ...normalizePackageDirs(config)], { cwd: root, reject: false });
-  // GUARD(test: test/lib/tracked-pull.test.js::U019: a project in a subfolder of its repository is guarded too): git status --porcelain names files from the root of the repository
-  const place = await execa('git', ['rev-parse', '--show-prefix'], { cwd: root, reject: false });
-  if ([status, place].some((answer) => answer.failed || answer.exitCode !== 0)) return null;
-  const prefix = String(place.stdout ?? '').trim();
-  const changed = new Set(
-    String(status.stdout ?? '').split('\0').filter((entry) => entry.length > 3).map((entry) => entry.slice(3 + prefix.length)),
-  );
-  if (changed.size === 0) return [];
+  const state = await readGitState(config._projectRoot ?? process.cwd());
+  return state && (await filesIn(config, delta)).filter(state.isChanged);
+}
 
-  const held = [...(await localFilesOf(config, delta)).values()].flat();
-  return [...new Set(held)].filter((file) => changed.has(file)).sort();
+async function filesWithoutCopyInGit(config, delta) {
+  const state = await readGitState(config._projectRoot ?? process.cwd());
+  return (await filesIn(config, delta)).filter((file) => !state?.isKnown(file));
 }
 
 /**
@@ -264,7 +278,7 @@ export async function uncommittedFilesOf(config, delta) {
  *
  * The preview comes first, and the retrieve runs only when the preview names
  * no conflict and git reports no uncommitted change in a file of a component
- * the pull would touch. When git cannot say, a pull that would delete files stops. Two things the Salesforce CLI (2.161.16) does make
+ * the pull would touch. Two things the Salesforce CLI (2.161.16) does make
  * that necessary: a retrieve that ends with a conflict has already deleted the
  * local files of the components the org deleted, and a component that the org
  * deleted is no conflict for it even when its local file was changed, so the
@@ -286,10 +300,9 @@ export async function runTrackedPull(config, org, { cwd, cacheDir }) {
   const touched = asDelta(preview.changes);
   const uncommitted = await uncommittedFilesOf(config, touched);
   if (uncommitted?.length > 0) return stopped(uncommittedLines(uncommitted));
-  if (uncommitted === null) {
-    const deleted = [...(await localFilesOf(config, asDelta(preview.changes.filter((c) => c.state === 'Deleted')))).values()].flat();
-    if (deleted.length > 0) return stopped(unguardedDeletionLines(org, deleted));
-  }
+  const deleted = preview.changes.filter((change) => change.state === 'Deleted');
+  const unguarded = deleted.length > 0 ? await filesWithoutCopyInGit(config, asDelta(deleted)) : [];
+  if (unguarded.length > 0) return stopped(unguardedDeletionLines(org, unguarded));
 
   const pulled = preview.changes.length > 0 ? await trackedPull(org, { cwd }) : { tracked: true, conflicts: [], synced: [], files: [] };
   if (!pulled.tracked) return { tracked: false };

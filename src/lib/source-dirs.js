@@ -28,6 +28,17 @@ function relativeToRoot(root, dir) {
   return { rel, outside };
 }
 
+const readPackageDirs = (config, packages) => {
+  const root = projectRootOf(config);
+  const raw = packages?.length ? packages.map((d) => d.path) : [config.defaultSourcePath ?? 'force-app'];
+  return raw.map((given) => {
+    const { rel, outside } = relativeToRoot(root, given);
+    return { given, outside, dir: rel === '' ? '.' : toPosix(rel) };
+  });
+};
+
+export const packageDirsOf = (config) => [...new Set(readPackageDirs(config, config.packageDirectories).map(({ dir }) => dir))];
+
 /**
  * The package directories as project-relative POSIX paths, the form git
  * prints (`git diff --relative`) and Code Analyzer's locations are turned
@@ -36,20 +47,10 @@ function relativeToRoot(root, dir) {
  * project root is refused: skipping it would let its changes pass unscanned.
  */
 export function normalizePackageDirs(config, packages = config.packageDirectories) {
-  const root = projectRootOf(config);
-  const raw = packages?.length
-    ? packages.map((d) => d.path)
-    : [config.defaultSourcePath ?? 'force-app'];
-  const out = [];
-  for (const d of raw) {
-    const { rel, outside } = relativeToRoot(root, d);
-    if (outside) {
-      throw new Error(`package directory "${d}" is outside the project root (${root})`);
-    }
-    const dir = rel === '' ? '.' : toPosix(rel);
-    if (!out.includes(dir)) out.push(dir);
-  }
-  return out;
+  const read = readPackageDirs(config, packages);
+  const refused = read.find(({ outside }) => outside);
+  if (refused) throw new Error(`package directory "${refused.given}" is outside the project root (${projectRootOf(config)})`);
+  return [...new Set(read.map(({ dir }) => dir))];
 }
 
 export function packageDiffPaths(config, packages = config.packageDirectories) {
