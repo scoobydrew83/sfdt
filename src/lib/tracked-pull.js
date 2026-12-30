@@ -1,7 +1,7 @@
 import path from 'path';
 import { execa } from './exec.js';
 import { safeParse } from './org-query.js';
-import { buildSourceInventory } from './source-inventory.js';
+import { buildProjectInventory } from './source-inventory.js';
 import { normalizePackageDirs } from './source-dirs.js';
 import { sharedFileOf } from './shared-metadata-files.js';
 import { isNotTrackedError, orgTracksSource } from './source-tracking.js';
@@ -197,24 +197,40 @@ export const uncommittedLines = (files) => [
   'Commit or stash them, then pull again.',
 ];
 
+/** What to say when a pull would delete files and git cannot tell whether they hold local work. */
+export const unguardedDeletionLines = (org, files) => [
+  `${files.length} file(s) belong to components that were deleted in ${org}, and git could not say whether they hold local changes (no git repository?). Nothing was retrieved:`,
+  ...[...new Set(files)].sort().map((file) => `  ${file}`),
+  'Move or delete these files yourself, or put the project under git, then pull again.',
+];
+
 /**
  * The local files of each component in `delta`, as `Type:name` → paths from the
  * project root. A component kept inside the file of a parent has that file.
  */
 async function localFilesOf(config, delta) {
-  const root = config._projectRoot ?? process.cwd();
+  const { files } = await buildProjectInventory(config);
   const found = new Map();
-  for (const dir of normalizePackageDirs(config)) {
-    const { files } = await buildSourceInventory(path.join(root, dir), { projectRoot: root });
-    for (const [type, names] of delta) {
-      for (const name of names) {
-        const key = `${type}:${name}`;
-        const own = files.get(key) ?? files.get(sharedFileOf(type, name)) ?? [];
-        if (own.length > 0) found.set(key, [...(found.get(key) ?? []), ...own]);
-      }
+  for (const [type, names] of delta) {
+    for (const name of names) {
+      const own = files.get(`${type}:${name}`) ?? files.get(sharedFileOf(type, name)) ?? [];
+      if (own.length > 0) found.set(`${type}:${name}`, own);
     }
   }
   return found;
+}
+
+const asDelta = (components) => {
+  const delta = new Map();
+  for (const { type, fullName } of components) delta.set(type, (delta.get(type) ?? new Set()).add(fullName));
+  return delta;
+};
+
+/** `conflicts` with one entry per local file of each component; the Salesforce CLI's preview names only one. */
+export async function withEveryFile(config, conflicts) {
+  const files = await localFilesOf(config, asDelta(conflicts));
+  return conflicts.flatMap((conflict) =>
+    (files.get(`${conflict.type}:${conflict.fullName}`) ?? [conflict.filePath]).map((filePath) => ({ ...conflict, filePath })));
 }
 
 /**
@@ -230,9 +246,12 @@ async function localFilesOf(config, delta) {
 export async function uncommittedFilesOf(config, delta) {
   const root = config._projectRoot ?? process.cwd();
   const status = await execa('git', ['status', '--porcelain', '--untracked-files=all', '-z', '--', ...normalizePackageDirs(config)], { cwd: root, reject: false });
-  if (status.failed || status.exitCode !== 0) return null;
+  // GUARD(test: test/lib/tracked-pull.test.js::U019: a project in a subfolder of its repository is guarded too): git status --porcelain names files from the root of the repository
+  const place = await execa('git', ['rev-parse', '--show-prefix'], { cwd: root, reject: false });
+  if ([status, place].some((answer) => answer.failed || answer.exitCode !== 0)) return null;
+  const prefix = String(place.stdout ?? '').trim();
   const changed = new Set(
-    String(status.stdout ?? '').split('\0').filter((entry) => entry.length > 3).map((entry) => entry.slice(3)),
+    String(status.stdout ?? '').split('\0').filter((entry) => entry.length > 3).map((entry) => entry.slice(3 + prefix.length)),
   );
   if (changed.size === 0) return [];
 
@@ -245,7 +264,7 @@ export async function uncommittedFilesOf(config, delta) {
  *
  * The preview comes first, and the retrieve runs only when the preview names
  * no conflict and git reports no uncommitted change in a file of a component
- * the pull would touch. Two things the Salesforce CLI (2.161.16) does make
+ * the pull would touch. When git cannot say, a pull that would delete files stops. Two things the Salesforce CLI (2.161.16) does make
  * that necessary: a retrieve that ends with a conflict has already deleted the
  * local files of the components the org deleted, and a component that the org
  * deleted is no conflict for it even when its local file was changed, so the
@@ -262,21 +281,15 @@ export async function runTrackedPull(config, org, { cwd, cacheDir }) {
   const preview = await previewTrackedPull(org, { cwd });
   if (!preview.tracked) return { tracked: false };
   const stopped = (lines) => ({ tracked: true, ok: false, components: 0, lines: [trackedWayLine(org), ...lines] });
-  const asDelta = (components) => {
-    const delta = new Map();
-    for (const { type, fullName } of components) delta.set(type, (delta.get(type) ?? new Set()).add(fullName));
-    return delta;
-  };
-  if (preview.conflicts.length > 0) {
-    const files = await localFilesOf(config, asDelta(preview.conflicts));
-    const named = preview.conflicts.flatMap((conflict) =>
-      (files.get(`${conflict.type}:${conflict.fullName}`) ?? [conflict.filePath]).map((filePath) => ({ ...conflict, filePath })));
-    return stopped(conflictLines(org, named));
-  }
+  if (preview.conflicts.length > 0) return stopped(conflictLines(org, await withEveryFile(config, preview.conflicts)));
 
   const touched = asDelta(preview.changes);
   const uncommitted = await uncommittedFilesOf(config, touched);
   if (uncommitted?.length > 0) return stopped(uncommittedLines(uncommitted));
+  if (uncommitted === null) {
+    const deleted = [...(await localFilesOf(config, asDelta(preview.changes.filter((c) => c.state === 'Deleted')))).values()].flat();
+    if (deleted.length > 0) return stopped(unguardedDeletionLines(org, deleted));
+  }
 
   const pulled = preview.changes.length > 0 ? await trackedPull(org, { cwd }) : { tracked: true, conflicts: [], synced: [], files: [] };
   if (!pulled.tracked) return { tracked: false };

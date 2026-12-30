@@ -1,6 +1,5 @@
-import path from 'path';
 import { execa } from './exec.js';
-import { buildSourceInventory } from './source-inventory.js';
+import { buildProjectInventory } from './source-inventory.js';
 import { query } from './org-query.js';
 
 const BATCH_SIZE = 5;
@@ -201,15 +200,12 @@ export async function fetchOrgInventory(
 }
 
 /**
- * Fetch inventory from local source files. Types and members come from the
+ * Fetch inventory from the local source files of every package directory. Types and members come from the
  * Salesforce metadata registry (src/lib/source-inventory.js), so a local type
  * is never missing from the inventory only because sfdt had no row for it.
  */
 export async function fetchLocalInventory(config) {
-  const sourcePath = config.defaultSourcePath ?? 'force-app/main/default';
-  const root = config._projectRoot ?? process.cwd();
-  const { inventory } = await buildSourceInventory(path.join(root, sourcePath), { projectRoot: root });
-  return inventory;
+  return (await buildProjectInventory(config)).inventory;
 }
 
 /**

@@ -35,10 +35,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **A pull never overwrites or deletes uncommitted work** (U019). Before it retrieves, `sfdt pull` asks git about
+- **A pull stops before it overwrites or deletes uncommitted work in a git repository** (U019). Before it retrieves, `sfdt pull` asks git about
   the files of the components it is about to retrieve or delete, and stops with their names when one holds
   uncommitted changes. A pull with the cache overwrote them, and the Salesforce CLI deletes the changed file of a
-  component that was deleted in a source-tracked org without reporting a conflict.
+  component that was deleted in a source-tracked org without reporting a conflict. Where git cannot answer, a pull
+  that would delete files stops; one that only overwrites goes on.
+- **`sfdt compare` with the local source, and the dashboard's compare, read every package directory** and not only
+  the default source path. A component whose files are in more than one of them is listed as not compared.
 - **`sfdt drift` works on an org without source tracking** (U024), such as production. The Salesforce CLI cannot
   say what changed there, and the command stopped with "drift is unknown". It now says that the org has no source
   tracking, retrieves what the local source holds into a temporary project and compares the files. The dashboard

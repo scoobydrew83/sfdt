@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import os from 'node:os';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import fs from 'fs-extra';
@@ -105,6 +106,24 @@ describe('buildSourceInventory', () => {
 });
 
 describe('fetchLocalInventory', () => {
+  it('U024: reads every package directory, not only the default source path', async () => {
+    const project = await fs.mkdtemp(path.join(os.tmpdir(), 'sfdt-x9-dirs-'));
+    try {
+      for (const file of ['force-app/main/default/classes/A.cls', 'force-app/classes/B.cls', 'extra/main/default/classes/C.cls']) {
+        await fs.mkdir(path.join(project, path.dirname(file)), { recursive: true });
+        await fs.writeFile(path.join(project, file), 'public class X {}');
+      }
+      const inventory = await fetchLocalInventory({
+        _projectRoot: project,
+        defaultSourcePath: 'force-app/main/default',
+        packageDirectories: [{ path: 'force-app' }, { path: 'extra' }],
+      });
+      expect([...inventory.get('ApexClass')].sort()).toEqual(['A', 'B', 'C']);
+    } finally {
+      await fs.rm(project, { recursive: true, force: true });
+    }
+  });
+
   it('U026: types the suffix table never knew are in the local inventory, so compare stops calling them target-only', async () => {
     const inventory = await fetchLocalInventory({
       _projectRoot: PROJECT,

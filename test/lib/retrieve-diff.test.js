@@ -28,7 +28,7 @@ let project;
 let orgs;
 let requests;
 let seenFolders;
-const config = () => ({ _projectRoot: project, defaultSourcePath: 'force-app/main/default', pullCache: {} });
+const config = (extra = {}) => ({ _projectRoot: project, defaultSourcePath: 'force-app/main/default', pullCache: {}, ...extra });
 
 const writeAll = async (dir, files) => {
   for (const [file, content] of Object.entries(files)) await fs.outputFile(path.join(dir, file), content);
@@ -106,6 +106,18 @@ describe('compareContent', () => {
     expect(results.get('ApexClass:Same')).toEqual({ status: 'same' });
     expect(results.get('ApexClass:Changed')).toEqual({ status: 'different' });
     expect(requests).toHaveLength(1);
+  });
+
+  it('U024: a member of another package directory is compared, and one that is in two of them is not compared', async () => {
+    const packageDirectories = [{ path: 'force-app' }, { path: 'extra' }];
+    await writeAll(path.join(project, 'force-app/main/default'), filesOf['ApexClass:Same']());
+    await writeAll(path.join(project, 'extra/main/default'), { ...filesOf['ApexClass:Same'](), ...filesOf['ApexClass:Changed']('public class Changed { }') });
+    orgs.dev = { 'ApexClass:Same': filesOf['ApexClass:Same'](), 'ApexClass:Changed': filesOf['ApexClass:Changed']() };
+
+    const { results } = await compareContent(config({ packageDirectories }), { left: 'local', right: 'dev', members: members('ApexClass:Same', 'ApexClass:Changed') });
+
+    expect(results.get('ApexClass:Changed')).toEqual({ status: 'different' });
+    expect(results.get('ApexClass:Same')).toEqual({ status: 'not-compared', reason: 'its files are in more than one package directory' });
   });
 
   it('U025: a member with one more file on one side is different', async () => {

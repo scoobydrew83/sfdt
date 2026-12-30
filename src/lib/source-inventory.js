@@ -2,6 +2,7 @@ import path from 'path';
 import fs from 'fs-extra';
 import { glob } from 'glob';
 import { createSourceResolver, createForceIgnore, holdsInFileMembers, isUnitTestPath } from './metadata-registry.js';
+import { isUnderFolders, normalizePackageDirs } from './source-dirs.js';
 
 /**
  * Which metadata members does a source directory hold? Resolved through the
@@ -78,4 +79,30 @@ export async function buildSourceInventory(absDir, { projectRoot } = {}) {
   }
 
   return { inventory, unmapped, unlistable, files: filesOf };
+}
+
+/**
+ * What the whole project holds: `buildSourceInventory` over every package
+ * directory.
+ *
+ * @param {object} config - loaded sfdt config
+ * @returns {Promise<{ inventory: Map<string, Set<string>>, files: Map<string, string[]>, split: Set<string> }>}
+ *   `split` names each `Type:member` that has files in more than one package directory
+ */
+export async function buildProjectInventory(config) {
+  const root = config._projectRoot ?? process.cwd();
+  const all = normalizePackageDirs(config);
+  const dirs = all.filter((dir) => !all.some((other) => other !== dir && isUnderFolders([other], dir)));
+  const inventory = new Map();
+  const files = new Map();
+  const split = new Set();
+  for (const dir of dirs) {
+    const found = await buildSourceInventory(path.join(root, dir), { projectRoot: root });
+    for (const [type, names] of found.inventory) inventory.set(type, new Set([...(inventory.get(type) ?? []), ...names]));
+    for (const [key, own] of found.files) {
+      if (files.has(key)) split.add(key);
+      files.set(key, [...(files.get(key) ?? []), ...own]);
+    }
+  }
+  return { inventory, files, split };
 }

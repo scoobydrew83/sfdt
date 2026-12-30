@@ -2,7 +2,7 @@ import path from 'path';
 import fs from 'fs-extra';
 import { parallelRetrieve } from './parallel-retrieve.js';
 import { createThrowawayProject } from './throwaway-project.js';
-import { buildSourceInventory } from './source-inventory.js';
+import { buildProjectInventory, buildSourceInventory } from './source-inventory.js';
 import { ACCESS_TYPES } from './access-retrieve.js';
 import { hasNoFileOfItsOwn, sharedFileOf } from './shared-metadata-files.js';
 import { isChildType } from './metadata-registry.js';
@@ -31,8 +31,8 @@ const asDelta = (keys) => {
 
 async function readLocal(config) {
   const root = config._projectRoot ?? process.cwd();
-  const { files } = await buildSourceInventory(path.join(root, config.defaultSourcePath ?? 'force-app/main/default'), { projectRoot: root });
-  return { find: (key) => (files.get(key) ?? []).map((file) => path.join(root, file)), errors: [], remove: async () => {} };
+  const { files, split } = await buildProjectInventory(config);
+  return { split, find: (key) => (files.get(key) ?? []).map((file) => path.join(root, file)), errors: [], remove: async () => {} };
 }
 
 /**
@@ -135,7 +135,9 @@ export async function compareContent(config, { left, right, members, signal }) {
     for (const key of keys) {
       const found = sides.map((side) => side.find(key));
       const missing = names.find((_, i) => found[i].length === 0);
-      if (missing) {
+      if (sides.some((side) => side.split?.has(key))) {
+        results.set(key, { status: 'not-compared', reason: 'its files are in more than one package directory' });
+      } else if (missing) {
         results.set(key, { status: 'not-compared', reason: missing === LOCAL ? 'it has no file in the local source' : `it was not retrieved from ${missing}` });
       } else {
         results.set(key, { status: (await sameFiles(found[0], found[1])) ? 'same' : 'different' });

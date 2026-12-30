@@ -199,6 +199,20 @@ describe('uncommittedFilesOf', () => {
     ]);
   });
 
+  it('U019: a project in a subfolder of its repository is guarded too', async () => {
+    const repository = project;
+    git('init', '-q');
+    await fs.outputFile(path.join(repository, 'README.md'), 'top');
+    project = path.join(repository, 'sf');
+    await writeClass('Edited', 'public class Edited {}');
+    git('add', '-A');
+    git('-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-q', '-m', 'init');
+    await writeClass('Edited', 'public class Edited { /* local work */ }');
+    const found = await uncommittedFilesOf(config(), delta('Edited'));
+    project = repository;
+    expect(found).toEqual(['force-app/main/default/classes/Edited.cls']);
+  });
+
   it('U019: answers null when git cannot say, as in a folder that is no repository', async () => {
     expect(await uncommittedFilesOf(config(), delta('Edited'))).toBeNull();
   });
@@ -252,6 +266,19 @@ describe('runTrackedPull', () => {
     expect(outcome.lines).toContain('1 file(s) that the pull would overwrite or delete hold uncommitted changes. Nothing was retrieved:');
     expect(outcome.lines).toContain('  force-app/main/default/classes/Gone.cls');
     expect(await fs.readFile(classFile('Gone'), 'utf8')).toContain('// uncommitted work');
+  });
+
+  it('U019: without git a pull that would delete files stops and names them, and one that only changes files goes on', async () => {
+    await fs.remove(path.join(project, '.git'));
+    await sfAnswersWith(previewOf({ toRetrieve: ['Changed'], toDelete: ['Gone'] }));
+
+    const outcome = await runTrackedPull(config(), 'dev', { cwd: project, cacheDir });
+
+    expect(sfCalls).toEqual(['project retrieve preview']);
+    expect(outcome).toMatchObject({ tracked: true, ok: false });
+    expect(outcome.lines).toContain('  force-app/main/default/classes/Gone.cls');
+    await sfAnswersWith(previewOf({ toRetrieve: ['Changed'] }));
+    expect(await runTrackedPull(config(), 'dev', { cwd: project, cacheDir })).toMatchObject({ ok: true });
   });
 
   it('U019: a conflict in the preview stops the pull before the retrieve, which would already delete what the org deleted, and names every file of the component', async () => {

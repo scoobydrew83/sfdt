@@ -11,7 +11,7 @@ import { buildSourceDirArgs } from '../lib/source-dirs.js';
 import { buildRetrieveArgs, runRetrieveJson } from '../lib/retrieve-runner.js';
 import { wholeFileOf } from '../lib/shared-metadata-files.js';
 import {
-  whyCache, previewTrackedPull, runTrackedPull, uncommittedFilesOf,
+  whyCache, previewTrackedPull, runTrackedPull, uncommittedFilesOf, withEveryFile,
   trackedWayLine, cacheWayLine, conflictLines, uncommittedLines,
 } from '../lib/tracked-pull.js';
 import { orgTracksSource } from '../lib/source-tracking.js';
@@ -73,9 +73,10 @@ async function runPull(options) {
     const db = initCache(cacheDir, orgAlias);
     const status = getCacheStatus(db, orgAlias);
     db.close();
-    if ((await orgTracksSource(orgAlias)) === true && (await whyCache(config, orgAlias)) === null) console.log(chalk.cyan(`sfdt pull uses the source tracking of ${orgAlias}, and this cache only with --full.`));
+    const usesTracking = (await orgTracksSource(orgAlias)) === true && (await whyCache(config, orgAlias)) === null;
+    if (usesTracking) console.log(chalk.cyan(`sfdt pull uses the source tracking of ${orgAlias}, and this cache only with --full.`));
     if (!status.lastSync) {
-      console.log(chalk.yellow('No cache — run sfdt pull to initialize'));
+      if (!usesTracking) console.log(chalk.yellow('No cache — run sfdt pull to initialize'));
     } else {
       console.log(chalk.green(`Cache: ${status.componentCount} components, last sync ${status.lastSync}`));
     }
@@ -172,7 +173,7 @@ async function pullWithTracking(config, { projectRoot, cacheDir, orgAlias, dryRu
       print.info(`${preview.changes.length} change(s) in ${orgAlias} to pull:`);
       preview.changes.forEach((c) => print.info(`  ${c.state} ${c.type} ${c.fullName}${c.state === 'Deleted' ? ' (the pull deletes its local files)' : ''}`));
     }
-    if (preview.conflicts.length > 0) conflictLines(orgAlias, preview.conflicts, { preview: true }).forEach((line) => print.warning(line));
+    if (preview.conflicts.length > 0) conflictLines(orgAlias, await withEveryFile(config, preview.conflicts), { preview: true }).forEach((line) => print.warning(line));
     return true;
   }
 

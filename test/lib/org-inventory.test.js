@@ -2,12 +2,11 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('execa', () => ({ execa: vi.fn() }));
 vi.mock('../../src/lib/source-inventory.js', () => ({
-  buildSourceInventory: vi.fn(),
+  buildProjectInventory: vi.fn(),
 }));
 
-import path from 'path';
 import { execa } from 'execa';
-import { buildSourceInventory } from '../../src/lib/source-inventory.js';
+import { buildProjectInventory } from '../../src/lib/source-inventory.js';
 import { fetchInventory, fetchOrgInventory, fetchLocalInventory } from '../../src/lib/org-inventory.js';
 
 const BASE_CONFIG = {
@@ -86,24 +85,21 @@ describe('fetchOrgInventory and the types it could not list', () => {
 });
 
 describe('fetchLocalInventory', () => {
-  it('returns the registry-backed inventory of the default source path', async () => {
+  it('returns the registry-backed inventory of the project', async () => {
     const inventory = new Map([
       ['ApexClass', new Set(['MyClass', 'OtherClass'])],
       ['Flow', new Set(['MyFlow'])],
     ]);
-    buildSourceInventory.mockResolvedValue({ inventory, unmapped: [] });
+    buildProjectInventory.mockResolvedValue({ inventory, unmapped: [] });
 
     const map = await fetchLocalInventory(BASE_CONFIG);
 
     expect(map).toBe(inventory);
-    expect(buildSourceInventory).toHaveBeenCalledWith(
-      path.join('/project', 'force-app/main/default'),
-      { projectRoot: '/project' },
-    );
+    expect(buildProjectInventory).toHaveBeenCalledWith(BASE_CONFIG);
   });
 
   it('leaves files with no metadata type out of the inventory', async () => {
-    buildSourceInventory.mockResolvedValue({ inventory: new Map(), unmapped: ['force-app/main/default/unknown/file.xml'] });
+    buildProjectInventory.mockResolvedValue({ inventory: new Map(), unmapped: ['force-app/main/default/unknown/file.xml'] });
 
     const map = await fetchLocalInventory(BASE_CONFIG);
     expect(map.size).toBe(0);
@@ -112,7 +108,7 @@ describe('fetchLocalInventory', () => {
 
 describe('fetchInventory', () => {
   it('calls fetchLocalInventory when source is "local"', async () => {
-    buildSourceInventory.mockResolvedValue({ inventory: new Map(), unmapped: [] });
+    buildProjectInventory.mockResolvedValue({ inventory: new Map(), unmapped: [] });
     const map = await fetchInventory('local', BASE_CONFIG);
     expect(map instanceof Map).toBe(true);
     expect(execa).not.toHaveBeenCalled();
