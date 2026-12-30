@@ -101,6 +101,17 @@ it.each([
   expect(printed).toContain('comes from git');
 });
 
+it.each([['app/logs', 'aPP/logs'], ['outside', 'outside']])('does not post a result from %s when git has it as %s beside the project', async (folder, inGit) => {
+  const repo = path.join(top, 'repo');
+  loadConfig.mockResolvedValue({ _projectRoot: root, logDir: path.join(repo, folder) });
+  await fs.outputJson(path.join(repo, folder, 'quality-gate-latest.json'), RECORDS.quality[1]);
+  const blob = git(repo, 'hash-object', '-w', `${folder}/quality-gate-latest.json`).toString().trim();
+  git(repo, 'update-index', '--add', '--cacheinfo', `100644,${blob},${inGit}/quality-gate-latest.json`);
+  await post('quality');
+  expect(postHostComment).not.toHaveBeenCalled();
+  expect(printed).toContain('comes from git');
+});
+
 it('does not post a result that comes from git through a link that git does not have', async () => {
   await fs.outputJson(path.join(root, 'saved/quality-gate-latest.json'), RECORDS.quality[1]);
   commit(root);

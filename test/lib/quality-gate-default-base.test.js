@@ -219,6 +219,20 @@ async function commitAs(inGit, onDisk, text) {
   return fs.pathExists(path.join(root, inGit));
 }
 
+it('stops when git has the project folder under another name too', async ({ skip }) => {
+  root = path.join(top, 'sfdx');
+  await fs.ensureDir(root);
+  await commit({ 'sfdx-project.json': project(), 'force-app/A.cls': 'class A {}' });
+  await onABranch({ 'force-app/A.cls': 'class A { }' });
+  expect((await gate({ base: 'base' })).record.changedFiles).toEqual(['force-app/A.cls']);
+  await write('force-app/Bad.cls', 'class Bad {}');
+  const blob = await git('hash-object', '-w', 'force-app/Bad.cls');
+  await git('update-index', '--add', '--cacheinfo', `100644,${blob},SFDX/force-app/Bad.cls`);
+  await git('commit', '-q', '-m', 'another name');
+  if (!(await fs.pathExists(path.join(top, 'SFDX')))) skip('this disk keeps the two names apart');
+  await expect(gate({ base: 'base' })).rejects.toThrow('under another name too, SFDX');
+});
+
 it('scans a file whose folder has another name in git than on disk', async ({ skip }) => {
   await git('tag', 'base');
   if (!(await commitAs('\u017frc/Bad.cls', 'src/Bad.cls', 'class Bad {}'))) skip('this disk keeps the two names apart');
@@ -272,6 +286,14 @@ it('fails when the Code Analyzer config leads through a link to a changed file, 
   await fs.remove(path.join(root, 'code-analyzer.yml'));
   await commit({});
   expect(await gate({ base: 'base' })).toMatchObject({ exitCode: 1, record: { changedAnalyzerConfig: ['code-analyzer.yml'] } });
+});
+
+it.each(['.eslintignore', './config/../.eslintignore', '.ESLintignore'])('fails when the ESLint ignore file %s is deleted', async (named) => {
+  await commit({ 'code-analyzer.yml': IGNORE_FILE.replace('.eslintignore', named), '.eslintignore': '*' });
+  await git('tag', 'base');
+  await fs.remove(path.join(root, '.eslintignore'));
+  await commit({});
+  expect(await gate({ base: 'base' })).toMatchObject({ exitCode: 1, record: { changedAnalyzerConfig: [named] } });
 });
 
 it('passes when the Code Analyzer config is as it was at the base, or is not committed', async () => {

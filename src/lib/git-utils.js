@@ -231,24 +231,41 @@ export function foldPath(name) {
 }
 
 export async function isTrackedByGit(target, cwd) {
-  const named = path.resolve(cwd, target);
+  const real = (file) => realpathNative(file).catch(() => file);
+  const root = await real(cwd);
+  const named = path.resolve(root, path.relative(cwd, path.resolve(cwd, target)));
+  const git = (...args) => execa('git', [...NO_PLANTED_REPOSITORY, ...args], { cwd: root, env: { ...NO_OUTER_REPOSITORY, LC_ALL: 'C' }, reject: false, maxBuffer: GIT_LIST_BUFFER });
+  const top = await git('rev-parse', '--show-toplevel');
+  if (/not a git repository/i.test(top.stderr ?? '') || top.code === 'ENOENT') return false;
+  // GUARD(test: test/commands/pr-committed-result.test.js::does not post a result that comes from git in a folder that is a submodule or a link): git lists nothing below a link or submodule, so the whole index is listed
+  const index = await git('ls-files', '-z', '--full-name', '--', ':/');
+  if (top.exitCode !== 0 || index.exitCode !== 0) {
+    throw new Error(`git could not say whether ${target} is committed: ${String(top.stderr || index.stderr || '').trim()}`);
+  }
+  const keyOf = (file) => foldPath(file.split(path.sep).join('/'));
   // GUARD(test: test/commands/pr-committed-result.test.js::does not post a result that comes from git through a link that git does not have): the name alone does not say where the link leads
-  const [onDisk, root] = await Promise.all([named, cwd].map((p) => realpathNative(p).catch(() => p)));
-  return (await tracks(named, cwd)) || (await tracks(onDisk, root));
+  const wanted = [named, await real(named)].map((file) => `${keyOf(file)}/`);
+  const entries = index.stdout.split('\0').filter(Boolean).map((entry) => keyOf(`${top.stdout}/${entry}`));
+  // GUARD(test: test/commands/pr-committed-result.test.js::posts a test result when git has only a placeholder in the folder): only a .json file below the folder is a result
+  return entries.some((entry) => wanted.some((at) => at.startsWith(`${entry}/`) || (entry.startsWith(at) && entry.endsWith('.json'))));
 }
 
-async function tracks(file, cwd) {
-  const wanted = path.relative(cwd, file).split(path.sep).join('/');
-  if (!wanted || wanted === '..' || wanted.startsWith('../') || path.isAbsolute(wanted)) return false;
-  // GUARD(test: test/commands/pr-committed-result.test.js::does not post a result that comes from git in a folder that is a submodule or a link): git lists nothing below a link or submodule, so the whole index is listed
-  const result = await execa('git', [...NO_PLANTED_REPOSITORY, 'ls-files', '-z'], { cwd, env: { ...NO_OUTER_REPOSITORY, LC_ALL: 'C' }, reject: false, maxBuffer: GIT_LIST_BUFFER });
-  if (result.exitCode !== 0) {
-    if (/not a git repository/i.test(result.stderr ?? '') || result.code === 'ENOENT') return false;
-    throw new Error(`git ls-files could not say whether ${file} is committed: ${String(result.stderr || '').trim()}`);
+export async function otherNameOfFolder(root) {
+  const { stdout, exitCode } = await execa('git', ['rev-parse', '--show-toplevel', '--show-prefix'], { cwd: root, reject: false });
+  const [top, prefix] = exitCode === 0 ? stdout.split('\n') : [];
+  if (!prefix) return null;
+  const files = await listFilesAtRef('HEAD', [], top);
+  if (!files) throw new Error('git ls-tree could not list the files of HEAD');
+  const own = prefix.slice(0, -1);
+  const depth = own.split('/').length;
+  const folders = new Set(files.map((file) => file.split('/')).filter((parts) => parts.length > depth).map((parts) => parts.slice(0, depth).join('/')));
+  const here = await fs.stat(root);
+  for (const folder of folders) {
+    if (folder === own || foldPath(folder) !== foldPath(own)) continue;
+    const there = await fs.stat(path.join(top, folder)).catch(() => null);
+    if (there?.ino === here.ino && there.dev === here.dev) return folder;
   }
-  const at = `${foldPath(wanted)}/`;
-  // GUARD(test: test/commands/pr-committed-result.test.js::posts a test result when git has only a placeholder in the folder): only a .json file below the folder is a result
-  return result.stdout.split('\0').filter(Boolean).map(foldPath).some((entry) => at.startsWith(`${entry}/`) || (entry.startsWith(at) && entry.endsWith('.json')));
+  return null;
 }
 
 /** What git sets for a hook, and what would point a command in a submodule at the repository around it. */

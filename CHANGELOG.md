@@ -69,7 +69,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   read through a link either, `sfdt quality --gate` removes the last one before it starts, and the numbers in a comment cannot
   hold HTML or a mention.
 - **On a Mac, `sfdt quality --gate` scans a changed file whose folder is written differently in git**, such as `ſrc` for `src`, which
-  the disk opens as the same folder.
+  the disk opens as the same folder. It stops when git has the folder of the project itself under two such names.
 - **The summary of `sfdt quality --gate` says when the baseline changed since the base**, because the violations in it do not count as new.
 - **`sfdt release` does not take a tag named `main` for the `main` branch.** When both exist and differ, it stops.
 - **PR comments of `sfdt pr comment` and `sfdt quality --gate` show text from the branch as code**, such as file names,

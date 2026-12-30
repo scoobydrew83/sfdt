@@ -3,7 +3,7 @@ import os from 'os';
 import fs from 'fs-extra';
 import { execa } from './exec.js';
 import { changedFilesThroughLinks, changedLinks } from './changed-links.js';
-import { branchRef, foldPath, isSafeGitRef, listFilesAtRef, listLinksAtRef, resolveBaseRef, showFileAtRef } from './git-utils.js';
+import { branchRef, foldPath, isSafeGitRef, listFilesAtRef, listLinksAtRef, otherNameOfFolder, resolveBaseRef, showFileAtRef } from './git-utils.js';
 import { readLatestApexRun, removeSummarySnapshot, saveSummarySnapshot } from './pr-summary.js';
 import { normalizePackageDirs } from './source-dirs.js';
 import { analyzerConfigFiles, analyzerConfigText, analyzerPath, refusedAnalyzerConfig, refusedAnalyzerPaths } from './code-analyzer-config.js';
@@ -157,8 +157,10 @@ async function changedAnalyzerConfig(root, from) {
   const exists = (file) => fs.existsSync(path.resolve(root, file));
   const atBase = await listFilesAtRef(from, [], root);
   if (!atBase) throw new Error('git ls-tree could not list the files of the base');
+  const nameOf = (file) => foldPath(toPosix(path.relative(root, path.resolve(root, file))));
+  const namesAtBase = new Set(atBase.map(foldPath));
   const changed = await changedFilesThroughLinks(root, from, files.filter(exists));
-  return files.filter((file) => (exists(file) ? changed.includes(file) : atBase.includes(file)));
+  return files.filter((file) => (exists(file) ? changed.includes(file) : namesAtBase.has(nameOf(file))));
 }
 
 /**
@@ -186,6 +188,9 @@ export async function changedSourceChanges(config, base) {
   const root = config._projectRoot;
   const dirs = packageDirs(config);
   const from = await resolveBaseRef(base, 'HEAD', root);
+  // GUARD(test: test/lib/quality-gate-default-base.test.js::stops when git has the project folder under another name too): git lists the files under one spelling only, and a Mac opens both as one folder
+  const otherName = await otherNameOfFolder(root);
+  if (otherName) throw new Error(`git has the project folder under another name too, ${showControlChars(otherName)}, so its changes cannot be listed: use one name in git and on disk`);
   // GUARD(test: test/lib/quality-gate-package-dirs.test.js::G17: a project in a subdirectory of the git repository: paths are read relative): the project can be a subfolder of the repository
   const res = await execa('git', ['diff', '--name-status', '-M', '-z', '--relative', '--ignore-submodules=none', '--diff-filter=ACMRT', from, 'HEAD', '--'], {
     cwd: root,
