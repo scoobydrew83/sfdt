@@ -278,6 +278,15 @@ it('shows nothing from a saved record as HTML, a link or a mention', () => {
   for (const text of texts) expect(text.replace(/`[^`]*`/g, '')).not.toMatch(/evil|@org/);
 });
 
+it('writes a list length as a number', () => {
+  const list = { length: '<img src=x>' };
+  const text = [
+    renderQualitySummary({ changedFiles: list, codeAnalyzer: { newViolations: [] } }),
+    renderQualitySummary({ changedFiles: list, codeAnalyzer: {}, baseline: { updated: true, file: 'b' } }),
+  ].join();
+  expect(text).not.toContain('<img');
+});
+
 describe('loadSummary', () => {
   it('U057: renders each type from what the matching command left in logs/', async () => {
     await saveSummarySnapshot(config, 'deploy', { validation: true, ok: true, org: 'uat', addCount: 1, delCount: 0, testLevel: 'NoTestRun', tests: [] });

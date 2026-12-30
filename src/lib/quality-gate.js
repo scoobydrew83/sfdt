@@ -383,6 +383,7 @@ export async function runQualityGate(config, options = {}) {
     ? { files: await allSourceFiles(config), renames: [], links: [], replacements: [], registry: false, analyzerConfig: [] }
     : await changedSourceChanges(config, base);
 
+  const baselineChanged = !fullScan && (await changedFilesThroughLinks(root, await resolveBaseRef(base, 'HEAD', root), [baselineFile.rel])).length > 0;
   let baseline = null;
   try {
     baseline = await fs.readJson(baselineFile.abs);
@@ -413,7 +414,7 @@ export async function runQualityGate(config, options = {}) {
     }
   }
 
-  let baselineInfo = { file: baselineFile.rel, present: !!baseline };
+  let baselineInfo = { file: baselineFile.rel, present: !!baseline, ...(baselineChanged && { changed: true }) };
   if (options.updateBaseline && codeAnalyzer.status === 'ok') {
     assertOwnFile(baselineFile.abs);
     await fs.outputJson(baselineFile.abs, mergeBaseline(baseline, current, changedFiles, { full: fullScan }), { spaces: 2 });

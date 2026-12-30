@@ -222,6 +222,19 @@ export async function isIgnoredByGit(file, cwd) {
   return result.exitCode === 0;
 }
 
+export async function isTrackedByGit(target, cwd) {
+  const wanted = path.relative(cwd, path.resolve(cwd, target)).split(path.sep).join('/');
+  if (!wanted || wanted === '..' || wanted.startsWith('../') || path.isAbsolute(wanted)) return false;
+  // GUARD(test: test/commands/pr-committed-result.test.js::does not post a result that comes from git in a folder that is a submodule or a link): git lists nothing below a link or submodule, so the first folder is listed instead
+  const result = await execa('git', [...NO_PLANTED_REPOSITORY, 'ls-files', '-z', '--', `:(icase,literal)${wanted.split('/')[0]}`], { cwd, env: { ...NO_OUTER_REPOSITORY, LC_ALL: 'C' }, reject: false, maxBuffer: GIT_LIST_BUFFER });
+  if (result.exitCode !== 0) {
+    if (/not a git repository/i.test(result.stderr ?? '') || result.code === 'ENOENT') return false;
+    throw new Error(`git ls-files could not say whether ${target} is committed: ${String(result.stderr || '').trim()}`);
+  }
+  const at = `${wanted.toLowerCase()}/`;
+  return result.stdout.split('\0').filter(Boolean).some((entry) => `${entry.toLowerCase()}/`.startsWith(at) || at.startsWith(`${entry.toLowerCase()}/`));
+}
+
 /** What git sets for a hook, and what would point a command in a submodule at the repository around it. */
 const NO_OUTER_REPOSITORY = {
   GIT_DIR: undefined,

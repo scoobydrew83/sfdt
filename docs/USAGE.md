@@ -685,7 +685,7 @@ such a suffix are still not scanned as Apex. A new, changed or deleted `code-ana
 names, fails the gate as well: `ignores`, `rules`, `suppressions` and `disable_engine` can keep the branch's own files out of the scan.
 `changedAnalyzerConfig` in `--json` lists it; after a review, pass `--allow-analyzer-config`. No changed source files is a pass. Create the first baseline with
 `sfdt quality --gate --update-baseline` and commit `.sfdt/quality-baseline.json`; refresh it the same
-way after a deliberate clean-up. A baseline can hide old debt, so review its diff like code.
+way after a deliberate clean-up. A baseline can hide old debt, so review its diff like code; the summary says when the baseline changed since the base.
 Without `--base`, the config of the checked branch does not choose the base. A checkout that does not know the default
 branch of `origin` (some CI checkouts) needs `--base`, or `git remote set-head origin --auto` first.
 `--base` means a remote branch first, then a local branch or a tag. When these two have the same name and differ,
@@ -3318,6 +3318,8 @@ sfdt pr comment --type quality       # after sfdt quality --gate
 sfdt pr comment --body "Deploy validated cleanly."
 sfdt pr comment --file ./report.md --sticky-key release-notes
 ```
+
+`--type` does not post a saved result that is committed to git, because a branch could have written it. Keep the `logs` folder in `.gitignore`.
 
 Each `--type` renders what the matching command saved in the log directory:
 

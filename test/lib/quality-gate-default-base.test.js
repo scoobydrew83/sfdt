@@ -203,11 +203,22 @@ it('a result committed by the branch is not taken for the result of the gate', a
   await onABranch({ 'logs/quality-gate-latest.json': forged, '.sf/config.json': 'not JSON' });
   const config = { _projectRoot: root, logDir: path.join(root, 'logs') };
   await expect(gate({ base: 'base' })).rejects.toThrow('.sf/config.json could not be read');
-  await expect(loadSummary('quality', config)).rejects.toThrow('sfdt quality --gate');
+  expect(await fs.pathExists(path.join(root, 'logs/quality-gate-latest.json'))).toBe(false);
 
+  await git('rm', '-q', '--cached', 'logs/quality-gate-latest.json');
   await write('forged.json', forged);
   await fs.symlink('../forged.json', path.join(root, 'logs/quality-gate-latest.json'));
   await expect(loadSummary('quality', config)).rejects.toThrow('sfdt quality --gate');
+});
+
+it('says that the baseline changed since the base', async () => {
+  await onABranch({ '.sfdt/quality-baseline.json': { violations: [] }, 'force-app/A.cls': 'class A { }' });
+  const { record, exitCode } = await gate({ base: 'base' });
+  expect(exitCode).toBe(0);
+  expect(renderQualitySummary(record)).toContain('**Baseline changed:** `.sfdt/quality-baseline.json`');
+  await git('tag', '-f', 'base');
+  await commit({ 'force-app/A.cls': 'class A {  }' });
+  expect(renderQualitySummary((await gate({ base: 'base' })).record)).not.toContain('Baseline changed');
 });
 
 const IGNORES = 'ignores:\n  files: ["**/A.cls"]\n';

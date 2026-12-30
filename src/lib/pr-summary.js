@@ -2,6 +2,7 @@ import path from 'path';
 import fs from 'fs-extra';
 import { resolveLogDir } from './ai-context.js';
 import { showControlChars } from './control-chars.js';
+import { isTrackedByGit } from './git-utils.js';
 import { assertOwnFile } from './safe-path.js';
 
 /**
@@ -241,6 +242,13 @@ export async function readLatestApexRun(config, { since } = {}) {
   return null;
 }
 
+export async function assertFromARun(config, file) {
+  // GUARD(test: test/commands/pr-committed-result.test.js::does not post a result that comes from git): a branch could commit a passed result and have it posted
+  if (await isTrackedByGit(file, config._projectRoot)) {
+    throw new Error(`${file} comes from git, so it may not be the result of a run: take it out with git rm --cached and add it to .gitignore`);
+  }
+}
+
 export function renderTestSummary(run) {
   const unreadable = run.unreadable ?? [];
   const parts = [];
@@ -286,14 +294,14 @@ export function renderQualitySummary(g) {
   const lines = [`### SFDT Quality Gate: ${status}`, ''];
   if (updated) {
     lines.push(
-      `- **Code Analyzer:** ${count(ca.total)} violation(s) recorded in ${plainText(g.baseline.file)} from ${g.changedFiles?.length ? `${g.changedFiles.length} changed file(s)` : 'a full scan'}; the gate compares the next changes with it`,
+      `- **Code Analyzer:** ${count(ca.total)} violation(s) recorded in ${plainText(g.baseline.file)} from ${count(g.changedFiles?.length) ? `${count(g.changedFiles.length)} changed file(s)` : 'a full scan'}; the gate compares the next changes with it`,
     );
   } else if (ca.status === 'skipped') {
     lines.push(`- **Code Analyzer:** skipped (${plainText(ca.reason)}): this is not a clean result`);
   } else {
-    const fresh = ca.newViolations?.length ?? 0;
+    const fresh = count(ca.newViolations?.length);
     lines.push(
-      `- **Code Analyzer:** ${fresh} new, ${count(ca.baselineMatched)} already in the baseline, ${count(ca.total)} in ${g.changedFiles?.length ?? 0} changed file(s)` +
+      `- **Code Analyzer:** ${fresh} new, ${count(ca.baselineMatched)} already in the baseline, ${count(ca.total)} in ${count(g.changedFiles?.length)} changed file(s)` +
         (g.threshold ? `; fails on new violations of severity ${count(g.threshold)} (${severity(g.threshold)}) or worse` : ''),
     );
   }
@@ -312,6 +320,7 @@ export function renderQualitySummary(g) {
     lines.push(`- **Code Analyzer config:** ${g.changedAnalyzerConfig.map(plainText).join(', ')} changed, so files or rules can be left out of the scan. ${updated ? 'The baseline was made with it' : g.analyzerConfigAllowed ? 'Accepted with --allow-analyzer-config' : 'The gate fails; review it, then run it with --allow-analyzer-config'}`);
   }
   if (g.baseline && !g.baseline.present && !updated) lines.push(`- **Baseline:** none at ${plainText(g.baseline.file)}; every violation counts as new`);
+  if (g.baseline?.changed && !updated) lines.push(`- **Baseline changed:** ${plainText(g.baseline.file)} is not as it was at the base, and its violations do not count as new. Review its diff`);
   if (g.flow) {
     lines.push(
       g.flow.status === 'skipped'
@@ -343,13 +352,15 @@ export function renderQualitySummary(g) {
  */
 export async function loadSummary(type, config) {
   if (!SUMMARY_TYPES.includes(type)) throw new Error(`unknown summary type "${type}"`);
+  const saved = path.join(logDirOf(config), SNAPSHOT_FILES[type] ?? 'test-results');
+  await assertFromARun(config, saved);
   if (type === 'test') {
     const run = await readLatestApexRun(config);
-    if (!run) throw new Error(`No Apex test results under ${path.join(logDirOf(config), 'test-results')}: ${SOURCE_HINT.test}.`);
+    if (!run) throw new Error(`No Apex test results under ${saved}: ${SOURCE_HINT.test}.`);
     return renderTestSummary(run);
   }
   const data = await readSummarySnapshot(config, type);
-  if (!data) throw new Error(`No ${type} summary at ${path.join(logDirOf(config), SNAPSHOT_FILES[type])}: ${SOURCE_HINT[type]}.`);
+  if (!data) throw new Error(`No ${type} summary at ${saved}: ${SOURCE_HINT[type]}.`);
   if (type === 'deploy') return renderDeploySummary(data);
   if (type === 'coverage') return renderCoverageSummary(data);
   return renderQualitySummary(data);

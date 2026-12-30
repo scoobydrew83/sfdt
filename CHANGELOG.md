@@ -64,8 +64,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Analyzer scans only one of them, so on Linux the gate could pass on code nobody scanned. `sfdt review` names the paths and scans the rest.
 - **A file name can no longer add entries to `package.xml` or `destructiveChanges.xml`.** `sfdt manifest`, `sfdt deploy --smart`,
   `sfdt release`, `sfdt compare` and the dashboard now write names as text. `package-no-overwrite.xml` is read the same way.
-- **`sfdt pr comment` no longer posts a quality result that the branch committed.** `sfdt quality --gate` removes the saved result
-  before it starts, saved results are not read through a link, and numbers and the baseline's name cannot hold HTML or a mention.
+- **`sfdt pr comment` no longer posts a saved result that comes from git**, so a branch cannot commit a "passed" one. If your
+  repository tracks the `logs` folder, take the results out with `git rm --cached` and add them to `.gitignore`. Results are not
+  read through a link either, `sfdt quality --gate` removes the last one before it starts, and the numbers in a comment cannot
+  hold HTML or a mention.
+- **The summary of `sfdt quality --gate` says when the baseline changed since the base**, because the violations in it do not count as new.
 - **`sfdt release` does not take a tag named `main` for the `main` branch.** When both exist and differ, it stops.
 - **PR comments of `sfdt pr comment` and `sfdt quality --gate` show text from the branch as code**, such as file names,
   rule messages and test names, so it cannot add a link, a mention or formatting.
