@@ -18,6 +18,7 @@ vi.mock('../../src/lib/tracked-pull.js', async (importOriginal) => ({
   runTrackedPull: vi.fn(),
   uncommittedFilesOf: vi.fn(),
 }));
+vi.mock('../../src/lib/source-tracking.js', async (importOriginal) => ({ ...(await importOriginal()), orgTracksSource: vi.fn() }));
 vi.mock('inquirer', () => ({ default: { prompt: vi.fn() } }));
 vi.mock('ora', () => ({
   default: vi.fn(() => ({
@@ -38,6 +39,7 @@ import { fetchOrgInventory } from '../../src/lib/org-inventory.js';
 import { initCache, getDelta, updateCache, getCacheStatus } from '../../src/lib/pull-cache.js';
 import { parallelRetrieve } from '../../src/lib/parallel-retrieve.js';
 import { whyCache, previewTrackedPull, runTrackedPull, uncommittedFilesOf } from '../../src/lib/tracked-pull.js';
+import { orgTracksSource } from '../../src/lib/source-tracking.js';
 import inquirer from 'inquirer';
 import { execa } from 'execa';
 import { registerPullCommand } from '../../src/commands/pull.js';
@@ -104,12 +106,23 @@ describe('pull on an org with source tracking', () => {
     expect(process.exitCode).toBeUndefined();
   });
 
-  it('U019: --status says that a pull of this org does not use the cache', async () => {
-    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
-    await createProgram().parseAsync(['node', 'sfdt', 'pull', '--status']);
-    const shown = log.mock.calls.flat().join('\n');
-    log.mockRestore();
-    expect(shown).toContain('sfdt pull uses the source tracking of dev, and this cache only with --full.');
+  it('U019: --status says that a pull of this org does not use the cache, but only when sf records the org as tracking', async () => {
+    const status = async () => {
+      const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+      await createProgram().parseAsync(['node', 'sfdt', 'pull', '--status']);
+      const shown = log.mock.calls.flat().join('\n');
+      log.mockRestore();
+      return shown;
+    };
+    const LINE = 'sfdt pull uses the source tracking of dev, and this cache only with --full.';
+
+    orgTracksSource.mockResolvedValue(true);
+    expect(await status()).toContain(LINE);
+    orgTracksSource.mockResolvedValue(null);
+    expect(await status()).not.toContain(LINE);
+    orgTracksSource.mockResolvedValue(true);
+    whyCache.mockResolvedValue('pullConfig.metadataTypes names the metadata types to pull');
+    expect(await status()).not.toContain(LINE);
     expect(runTrackedPull).not.toHaveBeenCalled();
   });
 

@@ -14,6 +14,7 @@ import {
   whyCache, previewTrackedPull, runTrackedPull, uncommittedFilesOf,
   trackedWayLine, cacheWayLine, conflictLines, uncommittedLines,
 } from '../lib/tracked-pull.js';
+import { orgTracksSource } from '../lib/source-tracking.js';
 import { print, emitJson, emitJsonError } from '../lib/output.js';
 import { resolveExitCode } from '../lib/exit-codes.js';
 
@@ -72,7 +73,7 @@ async function runPull(options) {
     const db = initCache(cacheDir, orgAlias);
     const status = getCacheStatus(db, orgAlias);
     db.close();
-    if ((await whyCache(config, orgAlias)) === null) console.log(chalk.cyan(`sfdt pull uses the source tracking of ${orgAlias}, and this cache only with --full.`));
+    if ((await orgTracksSource(orgAlias)) === true && (await whyCache(config, orgAlias)) === null) console.log(chalk.cyan(`sfdt pull uses the source tracking of ${orgAlias}, and this cache only with --full.`));
     if (!status.lastSync) {
       console.log(chalk.yellow('No cache — run sfdt pull to initialize'));
     } else {
