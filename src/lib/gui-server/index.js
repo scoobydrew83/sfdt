@@ -1122,7 +1122,8 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
             const result = await parallelRetrieve(delta, config, {
               targetOrg: org,
               cwd: projectRoot,
-              ...(mayBeEnded ? { signal: ac.signal } : {}),
+              signal: ac.signal,
+              endRunning: mayBeEnded,
               onProgress: ({ retrieved, total: t }) => emit({ type: 'progress', retrieved, total: t }),
             });
 

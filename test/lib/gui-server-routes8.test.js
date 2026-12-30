@@ -252,7 +252,9 @@ describe('POST /api/pull — delta mode with the cache', () => {
 
     await request(app).post('/api/pull').set('X-SFDT-CSRF', csrf).send({ mode: 'delta', targetOrg: 'dev' });
 
-    expect(parallelRetrieve.mock.calls[0][2].signal instanceof AbortSignal).toBe(ends);
+    const options = parallelRetrieve.mock.calls[0][2];
+    expect(options.signal).toBeInstanceOf(AbortSignal);
+    expect(options.endRunning).toBe(ends);
   });
 
   it.each([true, null])('U019: a client that cancels while sfdt asks whether the org tracks its source starts no retrieve (tracking: %s)', async (tracks) => {
