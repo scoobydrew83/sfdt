@@ -28,6 +28,7 @@ if (command.startsWith('org list metadata')) {
 }
 if (command === 'project retrieve start') {
   const manifest = argv.includes('--manifest') ? fs.readFileSync(valueOf('--manifest'), 'utf8') : null;
+  if (org.retrieveFails) fail(org.retrieveFails);
   if (manifest && org.manifestFails) fail(org.manifestFails);
   const members = manifest
     ? [...manifest.matchAll(/<types>([\s\S]*?)<\/types>/g)].flatMap(([, block]) => {
@@ -56,6 +57,11 @@ if (command === 'project retrieve start') {
       fs.writeFileSync(once, '');
       execSync(org.duringRetrieve, { stdio: 'ignore' });
     }
+  }
+  if (!argv.includes('--output-dir')) {
+    const tracking = path.join(process.cwd(), '.sf', 'orgs', 'org', 'localSourceTracking');
+    fs.mkdirSync(tracking, { recursive: true });
+    fs.writeFileSync(path.join(tracking, 'store'), files.map((file) => file.fullName).join());
   }
   answer({ success: true, status: 'Succeeded', files, fileProperties: [] });
 }

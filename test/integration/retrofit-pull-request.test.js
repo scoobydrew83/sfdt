@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { createBackupProject, startingOrg, classFiles } from '../helpers/file-org.js';
 
@@ -58,6 +59,33 @@ describe('sfdt retrofit --pull-request', () => {
     expect(fs.readdirSync(path.join(project.dir, 'force-app'))).toEqual([]);
     expect(gh().prs).toMatchObject([{ headRefName: BRANCH, baseRefName: 'main', title: 'chore: retrofit metadata from prod' }]);
     expect(project.sfCalls().join()).not.toMatch(/deploy/);
+  });
+
+  const tempFolders = () => fs.readdirSync(os.tmpdir()).filter((name) => name.startsWith('sfdt-retrofit-'));
+
+  it.each([['ignores', '.sf/\n'], ['does not ignore', '']])('G10: never retrieves inside the project, so its source tracking stays as it was, when git %s .sf', (_name, ignored) => {
+    project.write('.gitignore', ignored);
+    project.git('add', '-A');
+    project.git('commit', '-q', '-m', 'ignore');
+    project.git('push', '-q', 'origin', 'main');
+    const before = tempFolders();
+    expect(retrofit().code).toBe(0);
+    expect(fs.existsSync(path.join(project.dir, '.sf', 'orgs'))).toBe(false);
+    expect(project.sfCalls().filter((call) => call.startsWith('project retrieve')).every((call) => call.includes('--ignore-conflicts'))).toBe(true);
+    expect(remoteFiles().filter((file) => file.startsWith('.sf/'))).toEqual([]);
+    expect(project.git('worktree', 'list').split('\n')).toHaveLength(1);
+    expect(tempFolders()).toEqual(before);
+  });
+
+  it('G10: a batch that fails leaves nothing in the project, and the next run works', () => {
+    change((state) => { state.retrieveFails = 'the org did not answer'; });
+    const { code, message } = retrofit();
+    expect(code).toBe(1);
+    expect(message).toMatch(/the org did not answer/);
+    expect(project.git('status', '--porcelain')).toBe('');
+    expect(project.git('worktree', 'list').split('\n')).toHaveLength(1);
+    change((state) => { delete state.retrieveFails; });
+    expect(retrofit().result.pullRequest.action).toBe('created');
   });
 
   it('G10: a second run updates the open pull request instead of opening another', () => {

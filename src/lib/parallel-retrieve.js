@@ -439,6 +439,8 @@ async function settleBatch({ batch, staging, report, unreadable }) {
  * @param {object} config - loaded sfdt config (`pullCache` tunables)
  * @param {object} options
  * @param {string} options.targetOrg - org alias or username to retrieve from
+ * @param {boolean} [options.ignoreConflicts] - only for a copy of the project that is thrown away: its
+ *   source-tracking store is new, so the Salesforce CLI would report every shared component as a conflict
  * @param {string} [options.cwd] - a directory inside the Salesforce DX project; with `outputDir` its root
  * @param {string} [options.outputDir] - absolute directory to retrieve into
  * @param {function} [options.onProgress]
@@ -449,7 +451,7 @@ async function settleBatch({ batch, staging, report, unreadable }) {
  *   not know them. `overwritten`: the files, relative to `outputDir`, that two batches wrote with
  *   different content.
  */
-export async function parallelRetrieve(delta, config, { targetOrg, cwd, outputDir, onProgress, signal } = {}) {
+export async function parallelRetrieve(delta, config, { targetOrg, cwd, outputDir, ignoreConflicts = false, onProgress, signal } = {}) {
   if (!isNamedOrg(targetOrg)) {
     throw new Error(
       targetOrg
@@ -497,7 +499,7 @@ export async function parallelRetrieve(delta, config, { targetOrg, cwd, outputDi
         await fs.writeFile(manifest, manifestOf(asked));
         named = ['--manifest', manifest];
       }
-      return ['project', 'retrieve', 'start', ...named, '--target-org', targetOrg];
+      return ['project', 'retrieve', 'start', ...named, '--target-org', targetOrg, ...(ignoreConflicts ? ['--ignore-conflicts'] : [])];
     };
     try {
       if (!outputDir) {

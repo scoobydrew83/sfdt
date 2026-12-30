@@ -3,7 +3,9 @@ import path from 'node:path';
 import { execa } from './exec.js';
 import { redactSensitiveData } from './audit-logger.js';
 import { isGhAvailable } from './github-pr.js';
-import { gitIn, identity, readRemote, reasonOf, remoteOf, withOwnIndex } from './git-objects.js';
+import { findForceIgnore } from './forceignore.js';
+import { gitIn, identity, readRemote, reasonOf, remoteOf } from './git-objects.js';
+import { createTemporaryFolder, localConfig } from './throwaway-project.js';
 
 const NOT_WITH = { target: '--target', execute: '--execute' };
 const MARK = 'Sfdt-Retrofit';
@@ -45,7 +47,41 @@ async function madeBySfdt(git, commit) {
   return message.includes(`${MARK}: tree=${tree} base=${parents}`);
 }
 
-export async function openRetrofitBranch({ cwd, source }) {
+async function copyWorkingSettings({ cwd, work, top, copy }) {
+  const ignore = findForceIgnore(cwd);
+  for (const file of [path.join(cwd, 'sfdx-project.json'), ignore].filter(Boolean)) {
+    const inRepository = path.relative(top, file);
+    if (inRepository.startsWith('..') || path.isAbsolute(inRepository)) continue;
+    await fs.copyFile(file, path.join(copy, inRepository));
+  }
+  await fs.mkdir(path.join(work, '.sf'), { recursive: true });
+  await fs.writeFile(path.join(work, '.sf', 'config.json'), JSON.stringify(await localConfig(cwd)));
+}
+
+async function checkOutCopy({ git, cwd, head, stagePaths }) {
+  const top = await fs.realpath(await git.must('The repository could not be read', ['rev-parse', '--show-toplevel']));
+  const project = await fs.realpath(cwd);
+  const { folder, remove } = await createTemporaryFolder('sfdt-retrofit-');
+  const copy = path.join(folder, 'project');
+  const close = async () => {
+    await git.run(['worktree', 'remove', '--force', copy]);
+    await remove();
+  };
+  try {
+    await git.must('A temporary checkout could not be made', ['worktree', 'add', '--quiet', '--detach', copy, head]);
+    const work = path.join(copy, path.relative(top, project));
+    for (const source of stagePaths) await fs.mkdir(path.join(work, source), { recursive: true });
+    await copyWorkingSettings({ cwd: project, work, top, copy });
+    return { work, close };
+  } catch (err) {
+    await close();
+    throw err;
+  }
+}
+
+export const sourceOnly = (stagePaths) => [...stagePaths, ':(exclude).sf', ':(exclude).sfdx'];
+
+export async function openRetrofitBranch({ cwd, source, stagePaths }) {
   const git = gitIn(cwd);
   const branch = branchFor(source);
   const ref = `refs/heads/${branch}`;
@@ -86,36 +122,33 @@ export async function openRetrofitBranch({ cwd, source }) {
     if (pushed.failed) throw new Error(`The retrofit could not be pushed to "${branch}": ${reasonOf(pushed)}`);
   };
 
-  const publish = ({ stagePaths, message, warn }) =>
-    withOwnIndex(async (env) => {
-      const failed = 'The retrofit could not be committed';
-      await git.must(failed, ['read-tree', head], { env });
-      await git.must(failed, ['add', '--', ...stagePaths], { env });
-      const tree = await git.must(failed, ['write-tree'], { env });
-      if (tree === (await git.must(failed, ['rev-parse', `${head}^{tree}`]))) return null;
-      try {
-        const alreadyThere = tip && tree === (await git.must(failed, ['rev-parse', `${tip}^{tree}`])) && (await git.commitAt(`${tip}^`)) === head;
-        const sha = alreadyThere
-          ? tip
-          : await git.must(failed, ['commit-tree', tree, '-p', head, '-F', '-'], {
-              env: await identity(git, 'sfdt retrofit'),
-              input: `${message.trimEnd()}\n\n${MARK}: tree=${tree} base=${head}\n`,
-            });
-        if (!alreadyThere) await push(sha);
-        if (open) return { action: alreadyThere ? 'unchanged' : 'updated', branch, base, url: open.url, sha };
-        const body =
-          `Metadata retrieved from the org \`${source}\` with \`sfdt retrofit --pull-request\`.\n\n` +
-          'The next run replaces the commit on this branch, unless the branch holds a commit that sfdt did not make.';
-        const created = await gh(cwd, `"${branch}" is pushed, but the pull request could not be opened`, [
-          'pr', 'create', '--repo', repo, '--head', branch, '--base', base, '--title', redactSensitiveData(message.split('\n')[0]), '--body', redactSensitiveData(body),
-        ]);
-        return { action: 'created', branch, base, url: created.trim().split('\n').at(-1), sha };
-      } finally {
-        const restored = await git.run(['read-tree', '-m', '-u', tree, head], { env });
-        for (const folder of stagePaths) await fs.mkdir(path.join(cwd, folder), { recursive: true });
-        if (restored.failed) warn(`The retrieved files are still in the project, uncommitted: ${reasonOf(restored)}`);
-      }
-    });
+  const { work, close } = await checkOutCopy({ git, cwd, head, stagePaths });
 
-  return { branch, publish };
+  const publish = async ({ message }) => {
+    const failed = 'The retrofit could not be committed';
+    const copy = gitIn(work);
+    for (const folder of stagePaths) await fs.mkdir(path.join(work, folder), { recursive: true });
+    await copy.must(failed, ['add', '--', ...stagePaths]);
+    await copy.must(failed, ['reset', '--quiet', head, '--', '.sf', '.sfdx']);
+    const tree = await copy.must(failed, ['write-tree']);
+    if (tree === (await git.must(failed, ['rev-parse', `${head}^{tree}`]))) return null;
+    const alreadyThere = tip && tree === (await git.must(failed, ['rev-parse', `${tip}^{tree}`])) && (await git.commitAt(`${tip}^`)) === head;
+    const sha = alreadyThere
+      ? tip
+      : await git.must(failed, ['commit-tree', tree, '-p', head, '-F', '-'], {
+          env: await identity(git, 'sfdt retrofit'),
+          input: `${message.trimEnd()}\n\n${MARK}: tree=${tree} base=${head}\n`,
+        });
+    if (!alreadyThere) await push(sha);
+    if (open) return { action: alreadyThere ? 'unchanged' : 'updated', branch, base, url: open.url, sha };
+    const body =
+      `Metadata retrieved from the org \`${source}\` with \`sfdt retrofit --pull-request\`.\n\n` +
+      'The next run replaces the commit on this branch, unless the branch holds a commit that sfdt did not make.';
+    const created = await gh(cwd, `"${branch}" is pushed, but the pull request could not be opened`, [
+      'pr', 'create', '--repo', repo, '--head', branch, '--base', base, '--title', redactSensitiveData(message.split('\n')[0]), '--body', redactSensitiveData(body),
+    ]);
+    return { action: 'created', branch, base, url: created.trim().split('\n').at(-1), sha };
+  };
+
+  return { branch, work, publish, close };
 }

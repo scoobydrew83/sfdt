@@ -189,7 +189,7 @@ export function backupDoc(provider, auth) {
     '',
     'Scheduled backup of the metadata of {{org}} as git history: a run that finds a',
     'change commits it to the branch sfdt-backup/{{org}} and pushes it, never by',
-    'force. Every run sends the list of changes to the notification channels. The',
+    'force. Every run can send the list of changes to the notification channels. The',
     'run fails when the backup, the commit or the push failed.',
     '',
     'WHO CAN READ IT: that branch holds the configuration of the org. Everyone who can',

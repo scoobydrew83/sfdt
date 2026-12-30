@@ -6,7 +6,7 @@ import { resolveExitCode } from '../lib/exit-codes.js';
 import { fetchOrgInventory } from '../lib/org-inventory.js';
 import { failedBatches as batchesThatFailed, parallelRetrieve } from '../lib/parallel-retrieve.js';
 import { runSmartDeploy } from './deploy.js';
-import { assertPullRequestOptions, openRetrofitBranch } from '../lib/retrofit-pull-request.js';
+import { assertPullRequestOptions, openRetrofitBranch, sourceOnly } from '../lib/retrofit-pull-request.js';
 import { compareOrgReleases, releaseMismatchWarning } from '../lib/org-release.js';
 
 const DEFAULT_RETROFIT_TYPES = [
@@ -23,8 +23,8 @@ const DEFAULT_RETROFIT_TYPES = [
 
 const MAX_REASONS_SHOWN = 10;
 
-async function gitChangedFiles(cwd) {
-  const res = await execa('git', ['status', '--porcelain'], { cwd, reject: false });
+async function gitChangedFiles(cwd, paths = []) {
+  const res = await execa('git', ['status', '--porcelain', ...(paths.length ? ['--', ...paths] : [])], { cwd, reject: false });
   return (res.stdout || '').split('\n').map((l) => l.trim()).filter(Boolean);
 }
 
@@ -35,11 +35,12 @@ async function gitChangedFiles(cwd) {
  * @param {object} result filled as the run gets on, so a caller that catches an
  *   error can still say what had happened by then
  * @param {string[]} warnings takes what did not stop the run
+ * @param {{ branch?: object }} opened takes the branch of `--pull-request`, for the caller to close
  */
-async function retrofit(options, result, warnings) {
+async function retrofitSteps(options, result, warnings, opened) {
   const jsonMode = !!options.json;
-  const config = await loadConfig();
-  const projectRoot = config._projectRoot;
+  let config = await loadConfig();
+  let projectRoot = config._projectRoot;
   const source = options.source;
   const target = options.target;
   const willCommit = options.commit !== false;
@@ -67,7 +68,14 @@ async function retrofit(options, result, warnings) {
     );
   }
 
-  const ownBranch = options.pullRequest ? await openRetrofitBranch({ cwd: projectRoot, source }) : null;
+  const ownBranch = options.pullRequest ? await openRetrofitBranch({ cwd: projectRoot, source, stagePaths }) : null;
+  opened.branch = ownBranch;
+  if (ownBranch) {
+    // GUARD(test: test/integration/retrofit-pull-request.test.js::G10: never retrieves inside the project, so its source tracking stays as it was, when git): the Salesforce CLI would take the files missing from the project as deleted and delete them in the source org at the next deploy
+    projectRoot = ownBranch.work;
+    config = { ...config, _projectRoot: projectRoot };
+  }
+  const changedFiles = () => gitChangedFiles(projectRoot, ownBranch ? sourceOnly(stagePaths) : []);
 
   const metadataTypes = options.metadata
     ? options.metadata.split(',').map((s) => s.trim()).filter(Boolean)
@@ -92,6 +100,7 @@ async function retrofit(options, result, warnings) {
     const res = await parallelRetrieve(inventory, config, {
       targetOrg: source,
       cwd: projectRoot,
+      ignoreConflicts: !!ownBranch,
       onProgress: ({ retrieved: r, total: t }) => {
         if (spinner) spinner.text = `Retrieving from ${source}… ${r}/${t}`;
       },
@@ -117,10 +126,12 @@ async function retrofit(options, result, warnings) {
     if (failures.length) {
       spinner?.stop();
       showReasons();
-      result.changed = (await gitChangedFiles(projectRoot)).length;
+      result.changed = (await changedFiles()).length;
       throw new Error(
         `Retrieved ${res.retrieved} of ${res.total} component(s) from ${source}; ${failures.length} batch(es) failed: ${mainReason} ` +
-          'Nothing was committed or deployed. The files that were retrieved are in the project: undo them with git before you run the retrofit again.',
+          (ownBranch
+            ? 'Nothing was committed or pushed, and the project is as it was.'
+            : 'Nothing was committed or deployed. The files that were retrieved are in the project: undo them with git before you run the retrofit again.'),
       );
     }
     if (failedBatches) {
@@ -133,7 +144,7 @@ async function retrofit(options, result, warnings) {
     throw err;
   }
 
-  const changed = await gitChangedFiles(projectRoot);
+  const changed = await changedFiles();
   result.changed = changed.length;
   if (changed.length === 0) {
     if (failedBatches || unlisted) print.warning('No changes in what was retrieved; the rest could not be compared.');
@@ -149,11 +160,7 @@ async function retrofit(options, result, warnings) {
 
   const msg = options.commitMsg || `chore: retrofit metadata from ${source}`;
   if (ownBranch) {
-    const warn = (text) => {
-      print.warning(text);
-      warnings.push(text);
-    };
-    const pullRequest = await ownBranch.publish({ stagePaths, message: msg, warn });
+    const pullRequest = await ownBranch.publish({ message: msg });
     if (!pullRequest) return print.success('Nothing to retrofit — source matches local source.');
     result.committed = true;
     result.pullRequest = pullRequest;
@@ -198,6 +205,15 @@ async function retrofit(options, result, warnings) {
   // GUARD(test: test/commands/retrofit.test.js::leaves a failed deploy to the report runSmartDeploy already printed): non-JSON failure already printed; do not report twice
   if (jsonMode && !deploy?.ok) {
     throw new Error(`The retrofit is committed, but its ${options.execute ? 'deploy' : 'validation'} failed: ${deploy?.failure ?? 'no reason was given'}`);
+  }
+}
+
+async function retrofit(options, result, warnings) {
+  const opened = {};
+  try {
+    await retrofitSteps(options, result, warnings, opened);
+  } finally {
+    await opened.branch?.close();
   }
 }
 
