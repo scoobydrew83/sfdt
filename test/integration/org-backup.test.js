@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import { createBackupProject, startingOrg, classFiles, objectFiles } from '../helpers/file-org.js';
 
@@ -257,8 +258,8 @@ describe('sfdt monitor backup --commit --branch', () => {
     expect(commitsOn()).toBe(1);
   });
 
-  it('G10: --branch and --push without --commit are refused', () => {
-    for (const args of [['--branch', 'x'], ['--push']]) {
+  it('G10: --branch, --push and --notify without --commit are refused', () => {
+    for (const args of [['--branch', 'x'], ['--push'], ['--notify']]) {
       const { code, out } = project.run(['monitor', 'backup', '--json', ...args]);
       expect(code).toBe(1);
       expect(JSON.parse(out).message).toMatch(/--commit/);
@@ -346,5 +347,91 @@ describe('sfdt monitor backup --commit --push', () => {
     const { code, result, err } = project.backup(['--push']);
     expect(code).toBe(1);
     expect(JSON.stringify(result) + err).not.toContain('s3cretpassword');
+  });
+});
+
+describe('sfdt monitor backup --commit --notify', () => {
+  let server;
+  let posts;
+  beforeEach(async () => {
+    posts = [];
+    server = http.createServer((req, res) => {
+      let body = '';
+      req.on('data', (chunk) => (body += chunk));
+      req.on('end', () => {
+        posts.push({ url: req.url, body: JSON.parse(body) });
+        res.end('ok');
+      });
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  });
+  afterEach(() => new Promise((resolve) => server.close(resolve)));
+
+  const hook = (name) => `http://127.0.0.1:${server.address().port}/${name}`;
+  const notifying = (channels, extra = {}) => project.configure({ notifications: { enabled: true, channels, ...extra } });
+  const slack = (extra) => ({ type: 'slack', name: 'team', webhookUrlEnv: 'TEAM_HOOK', ...extra });
+  const run = (args = []) => project.backupAsync(['--notify', ...args], { env: { TEAM_HOOK: hook('team'), NO_PROXY: '*' } });
+  const said = (post) => JSON.stringify(post.body);
+
+  it('G10: sends the change list, and says so when nothing changed', async () => {
+    notifying([slack({ severityThreshold: 'ok' })]);
+    const first = await run();
+    expect(first.result.notified).toMatchObject({ sent: ['team'], failed: [], skipped: [] });
+    expect(said(posts[0])).toContain('first backup');
+    change(({ types }) => { types.ApexClass.Delta = classFiles('Delta'); delete types.ApexClass.Beta; });
+    await run();
+    expect(said(posts[1])).toContain('1 added, 0 changed, 1 deleted');
+    expect(said(posts[1])).toContain('+ ApexClass:Delta');
+    expect(said(posts[1])).toContain('- ApexClass:Beta');
+    await run();
+    expect(posts).toHaveLength(3);
+    expect(said(posts[2])).toContain('no change since the last backup');
+    expect(said(posts[2])).toContain('Backup report');
+  });
+
+  it('G10: a channel whose threshold keeps the message out is named, with what it needs', async () => {
+    notifying([slack(), slack({ name: 'deploys', severityThreshold: 'ok', events: ['deploy-success'] })]);
+    const { result, envelope, code } = await run();
+    expect(code).toBe(0);
+    expect(posts).toEqual([]);
+    expect(result.notified).toMatchObject({ sent: [], skipped: ['team', 'deploys'] });
+    expect(envelope.warnings.join()).toMatch(/team, deploys.*severityThreshold.*"ok".*snapshot/);
+    const text = await project.runAsync(['monitor', 'backup', '--commit', '--notify']);
+    expect(text.err).toMatch(/severityThreshold/);
+  });
+
+  it('G10: without a channel it says that nobody was told', async () => {
+    expect((await run()).envelope.warnings.join()).toMatch(/no notification channel/i);
+  });
+
+  it('G10: a run that failed is told too, also before the org was read', async () => {
+    notifying([slack()]);
+    change((o) => { o.down = true; });
+    expect((await run()).code).toBe(1);
+    expect(said(posts[0])).toContain('the org did not answer');
+    expect((await run(['--branch', 'main'])).code).toBe(1);
+    expect(said(posts[1])).toContain('was not recorded');
+  });
+
+  it('G10: a channel that cannot be reached is a warning', async () => {
+    notifying([slack({ severityThreshold: 'ok', webhookUrlEnv: 'UNSET_HOOK' })]);
+    const { code, result, envelope } = await run();
+    expect(code).toBe(0);
+    expect(result.notified.failed).toHaveLength(1);
+    expect(envelope.warnings.join()).toMatch(/team.*no webhook URL/);
+  });
+
+  it('G10: a long change list and a name with markup stay within what a channel takes', async () => {
+    notifying([slack({ severityThreshold: 'ok' })]);
+    await run();
+    change(({ types }) => {
+      for (let i = 0; i < 60; i++) types.Layout[`Invoice__c-${'x'.repeat(150)}${i}`] = { [`layouts/Invoice__c-${'x'.repeat(150)}${i}.layout-meta.xml`]: '<Layout/>\n' };
+      types.ApexClass['<!channel>'] = { 'classes/<!channel>.cls': 'x\n', 'classes/<!channel>.cls-meta.xml': 'x\n' };
+    });
+    await run();
+    const text = posts[1].body.blocks.map((block) => block.text?.text ?? '');
+    for (const part of text) expect(part.length).toBeLessThan(3000);
+    expect(text.join()).toContain('more)');
+    expect(text.join()).not.toContain('<!channel>');
   });
 });

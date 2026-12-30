@@ -68,7 +68,7 @@ export function buildSnapshotMessage(snapshot, type = 'monitor') {
   const severity = snapshot?._severity
     ?? (s.fail > 0 ? 'fail' : s.error > 0 ? 'error' : s.warn > 0 ? 'warn' : 'ok');
   const style = SEVERITY_STYLE[severity] ?? SEVERITY_STYLE.ok;
-  const label = type === 'audit' ? 'Audit' : 'Monitor';
+  const label = { audit: 'Audit', backup: 'Backup' }[type] ?? 'Monitor';
   const problems = checks
     .filter((c) => c.status && c.status !== 'ok')
     .slice(0, 8)
@@ -83,7 +83,7 @@ export function buildSnapshotMessage(snapshot, type = 'monitor') {
       { label: 'Org', value: snapshot?.org ?? 'unknown' },
       { label: 'Result', value: `${s.ok} ok · ${s.warn} warn · ${s.fail} fail · ${s.error} error` },
     ],
-    text: problems || 'All checks passed.',
+    text: type === 'backup' ? checks.map((c) => c.summary).join('\n') : problems || 'All checks passed.',
     footer: `Sent by sfdt | ${nowIso()}`,
   };
 }

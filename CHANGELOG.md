@@ -11,7 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **A git history of an org** (G10): `sfdt monitor backup --commit` records the backup on a branch of its own
   (`sfdt-backup/<org>`, or `--branch`) and lists what was added, changed and deleted since the last one. `--push`
-  pushes the branch, never by force. A component that could not be listed or retrieved keeps its last recorded
+  pushes the branch, never by force, and `--notify` sends the list to your notification channels, also when nothing
+  changed (a channel needs `severityThreshold: "ok"` for that). A component that could not be listed or retrieved keeps its last recorded
   version. The branch holds the org's configuration: everyone who can read the repository can read it.
 - **Spring '27 (API 69.0) in the API-version registry** (U101), from Salesforce's developer docs, so
   `sfdt versions --advise --target 69` has facts to work from. It covers POST requests to the Tooling API's

@@ -3,7 +3,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { execa } from './exec.js';
 import { runBackup } from './monitor-runner.js';
-import { oneLine, result } from './check-result.js';
+import { oneLine, result, summarize } from './check-result.js';
+import { describeChannels, dispatchSnapshot, summarizeDispatch } from './notifier.js';
+import { meetsThreshold } from './check-status.js';
 import { createSourceResolver } from './metadata-registry.js';
 import { showControlChars } from './control-chars.js';
 import { canBeFoundInSharedFile, componentsInSharedFile, decodedName, sharedFileOf } from './shared-metadata-files.js';
@@ -13,6 +15,8 @@ const MARKER = 'sfdt-backup.json';
 const MAX_ATTEMPTS = 5;
 const MAX_NAMES = 50;
 const MAX_NAME_LENGTH = 200;
+const MAX_NAMES_IN_CHANNEL = 20;
+const MAX_CHANNEL_TEXT = 2800;
 const GIT_OUTPUT = 512 * 1024 * 1024;
 
 const NO_HOOKS_AND_NO_HELPERS = ['-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', '-c', 'core.splitIndex=false'];
@@ -414,4 +418,33 @@ export async function runRecordedBackup(orgAlias, config, { branch = defaultBack
     const failed = result('backup', 'Metadata backup', 'error', `The backup was not recorded: ${err.message}`, backup?.findings ?? []);
     return { ...backup, ...failed };
   }
+}
+
+function textForChannel(res) {
+  const compose = (max) =>
+    (res.status === 'error' || !res.commit
+      ? [res.summary]
+      : [`${res.commit.branch}: ${headline(res.commit)}. ${res.retrieved} of ${res.total} component(s) retrieved.`, ...describeChanges(res.commit, { max })]
+    ).join('\n');
+  let max = MAX_NAMES_IN_CHANNEL;
+  while (max > 0 && compose(max).length > MAX_CHANNEL_TEXT) max -= 1;
+  return compose(max).slice(0, MAX_CHANNEL_TEXT).replaceAll('<', '‹').replaceAll('>', '›');
+}
+
+export async function notifyOfBackup(res, orgAlias, config) {
+  const checks = [result('backup', 'Metadata backup', res.status, textForChannel(res), [])];
+  const snapshot = { timestamp: new Date().toISOString(), org: orgAlias, checks, summary: summarize(checks) };
+  const { severity, results } = await dispatchSnapshot(snapshot, config, { type: 'backup' });
+  const { sent, failed } = summarizeDispatch(results, { type: 'backup' });
+  const isTold = ({ events, severityThreshold }) => (!events || events.includes('snapshot')) && meetsThreshold(severity, severityThreshold);
+  const skipped = describeChannels(config).filter((channel) => !isTold(channel)).map(({ name }) => name);
+  const warnings = failed.map(({ channel, error }) => `The notification to ${channel} failed: ${error}`);
+  if (sent.length + failed.length + skipped.length === 0) warnings.push('--notify was given, but no notification channel is configured, so nobody was told.');
+  if (skipped.length > 0) {
+    warnings.push(
+      `Not notified: ${skipped.join(', ')}. This run is "${severity}". A channel is told about every run when its severityThreshold is "ok" ` +
+        'and its events list, if it has one, holds "snapshot".',
+    );
+  }
+  return { notified: { sent, failed, skipped }, warnings };
 }

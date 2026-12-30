@@ -2166,7 +2166,7 @@ sfdt monitor backup --org production --commit --push   # and record it as git hi
 |---|---|
 | `--org <alias>` | Target org (defaults to `config.defaultOrg`) |
 | `--backup` | With `all`, also back up the metadata the org lists into the configured backup directory (see **Backup** below for what the result covers) |
-| `--commit`, `--branch <name>`, `--push` | With `backup`: record the backup in git (see **A git history of the org** below) |
+| `--commit`, `--branch <name>`, `--push`, `--notify` | With `backup`: record the backup in git (see **A git history of the org** below) |
 | `--json` | Emit the normalised snapshot as JSON |
 
 `monitor` now runs ~7 checks — in addition to the originals it reports org info, deploy history, deprecated API usage, and flow errors. Pass `--notify` to dispatch the snapshot through the notifier. Beta/license-gated checks degrade to `warn` (never `error`) when the org can't run them. `sfdt monitor schedule` is a thin alias for `sfdt ci init --type monitor`.
@@ -2248,6 +2248,7 @@ A component that the batches did not confirm is not added by this request; it al
 - Your checkout, index and current branch are not touched, no git hook runs, and the commit is not signed. Without a git identity the author is `sfdt backup`.
 - A component is recorded as deleted only when the org was asked and does not have it. One that could not be listed or retrieved keeps its last recorded version, and so does a Profile or PermissionSet of which only part of the access came back. The run names these components and is `warn`.
 - `--push` fetches the branch from `origin` (or the only remote) and pushes it afterwards, never by force. If the remote branch moved meanwhile, the backup is compared with its new state and tried again. A push that fails makes the run fail with exit code 1; the commit stays on the local branch, and the next run with `--push` from the same clone delivers it.
+- `--notify` sends the list of changes to the configured notification channels. It also sends when nothing changed and when the run failed, so silence means that the job did not run. A channel is told about every run only when its `severityThreshold` is `"ok"` (the default is `"warn"`) and its `events` list, if it has one, holds `"snapshot"`. The run names the channels that were left out for this reason, on stderr and in `warnings` with `--json`. A notification that fails is a warning, not a failed run.
 - With `--json`, `result.commit` has the lists `added`, `changed`, `deleted`, `kept` (not confirmed, last version kept), `partial` (recorded for the first time with only part of the access) and `unlistedTypes`, and `branch`, `sha`, `first` and `pushed`. The commit message names at most 50 changed components. A component without a file of its own (a label, a workflow alert) shows as a change of the file that holds it.
 - **Everyone who can read the repository can read the branch, and it holds the configuration of the org.** Use a private repository.
 

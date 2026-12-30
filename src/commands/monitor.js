@@ -5,7 +5,7 @@ import chalk from 'chalk';
 import { describeFinding } from '@sfdt/flow-core';
 import { loadConfig } from '../lib/config.js';
 import { runMonitor, runBackup, CHECK_IDS, MONITOR_DEFAULTS, loadRecordCountsBaseline } from '../lib/monitor-runner.js';
-import { runRecordedBackup, describeChanges } from '../lib/org-backup.js';
+import { runRecordedBackup, describeChanges, notifyOfBackup } from '../lib/org-backup.js';
 import { resolveExitCode } from '../lib/exit-codes.js';
 import { dispatchSnapshot } from '../lib/notifier.js';
 import { runCiInit } from './ci.js';
@@ -124,7 +124,7 @@ async function executeMonitor(checks, options, { backup = false } = {}) {
 async function executeBackup(options) {
   const jsonMode = !!options.json;
   try {
-    const needCommit = ['branch', 'push'].filter((name) => options[name] !== undefined && !options.commit);
+    const needCommit = ['branch', 'push', 'notify'].filter((name) => options[name] !== undefined && !options.commit);
     if (needCommit.length > 0) throw new Error(`--${needCommit.join(' and --')} can only be used with --commit`);
     const config = await loadConfig();
     const orgAlias = options.org ?? config.defaultOrg;
@@ -150,11 +150,19 @@ async function executeBackup(options) {
     }
     // GUARD(test: test/commands/monitor.test.js::sets exit code 1 and shows the summary when the backup returns an error status): envelope status must equal the exit code
     const exitCode = res.status === 'error' ? 1 : 0;
-    if (jsonMode) emitJson(res, { exitCode });
+    const warnings = [];
+    if (options.notify) {
+      const told = await notifyOfBackup(res, orgAlias, config).catch((err) => ({ warnings: [`The notification failed: ${err.message}`] }));
+      res = { ...res, notified: told.notified };
+      warnings.push(...told.warnings);
+    }
+    if (jsonMode) emitJson(res, { exitCode, warnings });
     else {
       printFindings(res.findings ?? []);
       for (const line of res.commit ? describeChanges(res.commit) : []) console.log(line);
+      if (res.notified?.sent.length > 0) console.log(chalk.dim(`Notified: ${res.notified.sent.join(', ')}`));
     }
+    for (const warning of jsonMode ? [] : warnings) process.stderr.write(`Warning: ${warning}\n`);
     if (exitCode !== 0) process.exitCode = exitCode;
   } catch (err) {
     if (jsonMode) {
@@ -216,6 +224,7 @@ export function registerMonitorCommand(program) {
     .option('--commit', 'Record the backup as a commit on a branch of its own and list what changed since the last one; your checkout is not touched')
     .option('--branch <name>', 'With --commit: the branch to record on (default: sfdt-backup/<org>)')
     .option('--push', 'With --commit: fetch the branch first and push it afterwards, never by force')
+    .option('--notify', 'With --commit: send the list of changes to the configured notification channels, also when nothing changed')
     .option('--json', 'Emit structured JSON to stdout')
     .action((options) => executeBackup(options));
 

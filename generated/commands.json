@@ -3409,6 +3409,13 @@
               "description": "With --commit: fetch the branch first and push it afterwards, never by force"
             },
             {
+              "flags": "--notify",
+              "name": "notify",
+              "required": false,
+              "default": null,
+              "description": "With --commit: send the list of changes to the configured notification channels, also when nothing changed"
+            },
+            {
               "flags": "--json",
               "name": "json",
               "required": false,

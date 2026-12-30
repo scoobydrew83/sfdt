@@ -317,6 +317,24 @@ describe('dispatchSnapshot (severity routing)', () => {
     expect(JSON.stringify(body)).toContain('AI EXEC SUMMARY');
   });
 
+  it('G10: sends the change list of a backup as it is, without an AI summary', async () => {
+    const { isAiAvailable, runAiPrompt } = await import('../../src/lib/ai.js');
+    const { getPrompt } = await import('../../src/lib/prompts.js');
+    isAiAvailable.mockResolvedValue(true);
+    runAiPrompt.mockClear().mockResolvedValue({ stdout: 'AI EXEC SUMMARY' });
+    getPrompt.mockResolvedValue('Summarize:');
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true });
+    vi.stubGlobal('fetch', fetchMock);
+    const backup = { org: 'prod', checks: [{ id: 'backup', title: 'Metadata backup', status: 'ok', summary: '1 added\n+ ApexClass:A' }], summary: { ok: 1, warn: 0, fail: 0, error: 0 } };
+    await dispatchSnapshot(backup, {
+      features: { ai: true },
+      notifications: { enabled: true, summary: { enabled: true }, channels: [{ type: 'webhook', name: 'gen', url: 'https://hooks.example.test/gen', severityThreshold: 'ok' }] },
+    }, { type: 'backup' });
+    expect(runAiPrompt).not.toHaveBeenCalled();
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(body).toMatchObject({ kind: 'backup-snapshot', title: 'Backup report — prod', text: '1 added\n+ ApexClass:A' });
+  });
+
   it('redacts a whole value below a sensitive key before the AI summary reads the snapshot', async () => {
     const { isAiAvailable, runAiPrompt } = await import('../../src/lib/ai.js');
     isAiAvailable.mockResolvedValue(true);
