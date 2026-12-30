@@ -158,11 +158,24 @@ describe('a component that is not confirmed', () => {
   it('G10: a field that .forceignore started to exclude is not recorded as deleted', () => {
     project.backup();
     project.write('.forceignore', '**/fields/Amount__c.field-meta.xml\n');
-    expect(project.backup().commit).toMatchObject({ deleted: [], kept: ['CustomField:Invoice__c.Amount__c'] });
+    const { result, commit } = project.backup();
+    expect(commit).toMatchObject({ deleted: [], kept: ['CustomField:Invoice__c.Amount__c'] });
+    expect(result.status).toBe('warn');
     change((o) => { delete o.types.CustomObject.Invoice__c['objects/Invoice__c/fields/Due__c.field-meta.xml']; });
     expect(project.backup().commit).toMatchObject({ deleted: ['CustomField:Invoice__c.Due__c'], kept: ['CustomField:Invoice__c.Amount__c'] });
     change((o) => { delete o.types.CustomObject.Invoice__c; });
     expect(project.backup().commit.deleted).toEqual(['CustomField:Invoice__c.Amount__c', 'CustomObject:Invoice__c']);
+  });
+
+  it('G10: a file removed from an unzipped static resource is recorded, also when .forceignore names it', () => {
+    const lib = (files) => ({ 'staticresources/lib.resource-meta.xml': '<StaticResource/>\n', ...Object.fromEntries(files.map((name) => [`staticresources/lib/${name}`, 'x\n'])) });
+    change(({ types }) => { types.StaticResource = { lib: lib(['app.js', 'types.d.ts']) }; });
+    project.write('.forceignore', '**/*.ts\n');
+    project.backup();
+    expect(textOf('staticresources/lib/types.d.ts')).toBe('x');
+    change(({ types }) => { types.StaticResource.lib = lib(['app.js']); });
+    expect(project.backup().commit.changed).toEqual(['StaticResource:lib']);
+    expect(() => textOf('staticresources/lib/types.d.ts')).toThrow();
   });
 
   it('G10: a file of a component that .forceignore started to exclude stays as last recorded', () => {

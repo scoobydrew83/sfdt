@@ -114,8 +114,8 @@ describe('forceIgnoredDirectory', () => {
   it('G10: says of a file whether the rules exclude it, on the path relative to the .forceignore', () => {
     const at = inProject('monitoring-backup', 'org-1');
     expect(forceIgnoredFiles(at)('classes/A.cls')).toBe(false);
-    forceignore('monitoring-backup/org-1/classes/A.cls\n**/fields/**\n');
+    forceignore('monitoring-backup/org-1/classes/A.cls\n**/fields/**\n**/C.cls/\n');
     const excludes = forceIgnoredFiles(at);
-    expect(['classes/A.cls', 'classes/B.cls', 'objects/X/fields/Y.field-meta.xml'].map(excludes)).toEqual([true, false, true]);
+    expect(['classes/A.cls', 'classes/B.cls', 'classes/C.cls', 'objects/X/fields/Y.field-meta.xml'].map(excludes)).toEqual([true, false, true, true]);
   });
 });

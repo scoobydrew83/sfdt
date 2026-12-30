@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
 import path from 'node:path';
-import { forceIgnoredFiles } from '../../src/lib/forceignore.js';
+import ignore from 'ignore';
 
 const argv = process.argv.slice(2);
 const org = JSON.parse(fs.readFileSync(process.env.FILE_ORG, 'utf8'));
@@ -61,7 +61,14 @@ if (command === 'project retrieve start') {
       fs.writeFileSync(path.join(folder, 'late', `${i}.txt`), 'metadata');
     }
   }
-  const excludes = forceIgnoredFiles(path.resolve(folder));
+  const above = (dir) => (fs.existsSync(path.join(dir, '.forceignore')) || path.dirname(dir) === dir ? dir : above(path.dirname(dir)));
+  const top = above(path.resolve(folder));
+  const rules = fs.existsSync(path.join(top, '.forceignore')) ? ignore().add(fs.readFileSync(path.join(top, '.forceignore'), 'utf8')) : null;
+  const excludes = (name) => {
+    if (!rules || (name.startsWith('staticresources/') && name.split('/').length > 2)) return false;
+    const place = path.relative(top, path.resolve(folder, 'main', 'default', name));
+    return rules.ignores(place) || rules.ignores(`${place}/`);
+  };
   for (const member of members) {
     const type = member.slice(0, member.indexOf(':'));
     const fullName = member.slice(type.length + 1);

@@ -13,6 +13,7 @@ import { showControlChars } from './control-chars.js';
 import { canBeFoundInSharedFile, componentsInSharedFile, decodedName, sharedFileOf } from './shared-metadata-files.js';
 
 const SOURCE_DIR = 'force-app/main/default';
+const IN_UNZIPPED_RESOURCE = /^staticresources\/[^/]+\/./;
 const MARKER = 'sfdt-backup.json';
 const MAX_ATTEMPTS = 5;
 const MAX_NAMES = 50;
@@ -297,7 +298,11 @@ async function record(git, place, { branch, orgAlias, push, outDir, evidence }) 
   const retrieved = await hashFiles(git, outDir);
   const seen = readEvidence(evidence);
   const excludes = forceIgnoredFiles(path.join(outDir, stagingDirName(1), 'main', 'default'));
-  const isIgnored = (file) => excludes(file.slice(SOURCE_DIR.length + 1));
+  const isIgnored = (file) => {
+    const name = file.slice(SOURCE_DIR.length + 1);
+    // GUARD(test: test/integration/org-backup.test.js::G10: a file removed from an unzipped static resource is recorded, also when .forceignore names it): sf writes these files without asking the rules
+    return !IN_UNZIPPED_RESOURCE.test(name) && excludes(name);
+  };
   const about = 'Written by "sfdt monitor backup --commit". Each commit on this branch is one backup of the org.';
   const marker = await git.must('The commit could not be prepared', ['hash-object', '-w', '--stdin'], {
     input: `${JSON.stringify({ about, branch, org: orgAlias }, null, 2)}\n`,
