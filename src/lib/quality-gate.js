@@ -3,10 +3,10 @@ import os from 'os';
 import fs from 'fs-extra';
 import { execa } from './exec.js';
 import { changedFilesThroughLinks, changedLinks } from './changed-links.js';
-import { branchRef, isSafeGitRef, listFilesAtRef, listLinksAtRef, resolveBaseRef, showFileAtRef } from './git-utils.js';
-import { readLatestApexRun, saveSummarySnapshot } from './pr-summary.js';
+import { assertOneNameInGit, branchRef, foldPath, inCommit, isSafeGitRef, listFilesAtRef, listLinksAtRef, resolveBaseRef, showFileAtRef } from './git-utils.js';
+import { readLatestApexRun, removeSummarySnapshot, saveSummarySnapshot } from './pr-summary.js';
 import { normalizePackageDirs } from './source-dirs.js';
-import { analyzerConfigText, analyzerPath, refusedAnalyzerConfig, refusedAnalyzerPaths } from './code-analyzer-config.js';
+import { analyzerConfigFiles, analyzerConfigText, analyzerPath, refusedAnalyzerConfig, refusedAnalyzerPaths } from './code-analyzer-config.js';
 import { assertOwnFile } from './safe-path.js';
 import { showControlChars } from './control-chars.js';
 
@@ -61,7 +61,7 @@ export function parseNameStatusZ(stdout) {
   return out;
 }
 
-const within = (dirs) => (f) => dirs.some((d) => d === '.' || `${f}/`.toLowerCase().startsWith(`${d}/`.toLowerCase()));
+const within = (dirs) => (f) => dirs.some((d) => d === '.' || foldPath(`${f}/`).startsWith(foldPath(`${d}/`)));
 
 const parsed = (text) => {
   try {
@@ -152,6 +152,14 @@ async function deployChanges(root, from) {
   return { replacements, registry };
 }
 
+async function changedAnalyzerConfig(root, from) {
+  const files = analyzerConfigFiles(root);
+  const exists = (file) => fs.existsSync(path.resolve(root, file));
+  const wasAtBase = await inCommit(from, root);
+  const changed = await changedFilesThroughLinks(root, from, files.filter(exists));
+  return files.filter((file) => (exists(file) ? changed.includes(file) : wasAtBase(file)));
+}
+
 /**
  * The base when none is given. The project's own config can not choose it,
  * because the branch being checked can change that file.
@@ -170,32 +178,35 @@ async function defaultBase(root) {
  * `files` (added, copied, modified, renamed, changed in type; the new path of a
  * rename), `renames` (`{ from, to }`), so the baseline entries of a renamed file
  * can follow it, `links` (see changedLinks), which are not in `files`, and
- * `replacements` and `registry` (see deployChanges). All files of a package directory that is new since the base count as changed.
+ * `replacements` and `registry` (see deployChanges), and `analyzerConfig` (see changedAnalyzerConfig). All files of a package directory that is new since the base count as changed.
  */
 export async function changedSourceChanges(config, base) {
   if (!isSafeGitRef(base)) throw new Error(`--base must be a git ref (branch, tag or commit), got "${base}"`);
   const root = config._projectRoot;
   const dirs = packageDirs(config);
   const from = await resolveBaseRef(base, 'HEAD', root);
+  // GUARD(test: test/lib/quality-gate-default-base.test.js::stops when git has the project folder under another name too): git lists the files under one spelling only, and a Mac opens both as one folder
+  await assertOneNameInGit(root);
   // GUARD(test: test/lib/quality-gate-package-dirs.test.js::G17: a project in a subdirectory of the git repository: paths are read relative): the project can be a subfolder of the repository
-  const res = await execa('git', ['diff', '--name-status', '-M', '-z', '--relative', '--ignore-submodules=none', '--diff-filter=ACMRT', from, 'HEAD', '--', ...dirs.map((d) => `:(icase)${d}`)], {
+  const res = await execa('git', ['diff', '--name-status', '-M', '-z', '--relative', '--ignore-submodules=none', '--diff-filter=ACMRT', from, 'HEAD', '--'], {
     cwd: root,
     reject: false,
   });
   if (res.exitCode !== 0) throw new Error(`git diff against ${base} failed: ${String(res.stderr || '').trim()}`);
   // GUARD(test: test/lib/quality-gate-package-dirs.test.js::a folder that differs from the package directory only in letter case is scanned): on a Mac or Windows both are one folder
+  // GUARD(test: test/lib/quality-gate-default-base.test.js::scans a file whose folder has another name in git than on disk): git's own path filter misses names that a Mac opens as the package
   const inPackage = within(dirs);
   const files = [];
   const renames = [];
   for (const entry of parseNameStatusZ(res.stdout)) {
     if (!inPackage(entry.path) || !(await fs.pathExists(path.join(root, entry.path)))) continue;
     if (!files.includes(entry.path)) files.push(entry.path);
-    if (entry.status === 'R') renames.push({ from: entry.from, to: entry.path });
+    if (entry.status === 'R' && inPackage(entry.from)) renames.push({ from: entry.from, to: entry.path });
   }
   const newlyPackaged = await newlyPackagedFiles(root, dirs, from);
   for (const file of newlyPackaged) if (!files.includes(file) && (await fs.pathExists(path.join(root, file)))) files.push(file);
   const links = await changedLinks(root, dirs, from, files, newlyPackaged);
-  return { files: files.filter((f) => !links.includes(f)), renames, links, ...(await deployChanges(root, from)) };
+  return { files: files.filter((f) => !links.includes(f)), renames, links, analyzerConfig: await changedAnalyzerConfig(root, from), ...(await deployChanges(root, from)) };
 }
 
 /** Files changed between the base and HEAD (added, copied, modified, renamed) inside the package directories. */
@@ -296,6 +307,8 @@ function inBatches(targets) {
 
 /** Runs Code Analyzer on the targets, in several runs when there are too many for one command line. */
 export async function runCodeAnalyzer(projectRoot, targets) {
+  const refused = refusedAnalyzerPaths(targets);
+  if (refused) return { status: 'skipped', reason: refused };
   let results;
   for (const batch of inBatches(targets)) {
     const run = await runCodeAnalyzerOnce(projectRoot, batch);
@@ -307,7 +320,7 @@ export async function runCodeAnalyzer(projectRoot, targets) {
 
 async function runCodeAnalyzerOnce(projectRoot, targets) {
   // GUARD(test: test/lib/code-analyzer-config.test.js::the quality gate does not start Code Analyzer and fails): the config of the repository can run its code
-  const refused = refusedAnalyzerConfig(projectRoot) ?? refusedAnalyzerPaths(targets);
+  const refused = refusedAnalyzerConfig(projectRoot);
   if (refused) return { status: 'skipped', reason: refused };
   const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'sfdt-gate-'));
   const out = path.join(tmpDir, 'results.json');
@@ -343,7 +356,7 @@ function resolveInside(root, file) {
 
 /**
  * Run the gate. Returns `{ record, exitCode }`: exit code 1 when a new violation
- * at or above the threshold exists, a link, submodule or replacement changed,
+ * at or above the threshold exists, a link, submodule, replacement or the Code Analyzer config changed,
  * or the scan could not run, else 0.
  *
  * @param {object} config Loaded sfdt config.
@@ -353,6 +366,7 @@ function resolveInside(root, file) {
  * @param {number} [options.severityThreshold] 1 (Critical) to 5 (Info); default 3.
  * @param {boolean} [options.allowReplacements] Pass although `replacements` changed; the record still lists them.
  * @param {boolean} [options.allowRegistryCustomizations] Pass although `registryCustomizations` changed; the record still says so.
+ * @param {boolean} [options.allowAnalyzerConfig] Pass although the Code Analyzer config changed; the record still lists it.
  * @param {boolean} [options.updateBaseline] Write the current violations to the baseline and pass.
  */
 export async function runQualityGate(config, options = {}) {
@@ -362,13 +376,16 @@ export async function runQualityGate(config, options = {}) {
     throw new Error('--severity-threshold must be 1 (Critical) to 5 (Info)');
   }
   const baselineFile = resolveInside(root, options.baseline || DEFAULT_BASELINE);
+  // GUARD(test: test/lib/quality-gate-default-base.test.js::a result committed by the branch is not taken for the result of the gate): the branch can commit a passed result, and the gate can stop before it saves its own
+  await removeSummarySnapshot(config, 'quality');
   const fullScan = !!options.updateBaseline && !options.base;
   const base = options.base || (fullScan ? null : await defaultBase(root));
 
-  const { files: changedFiles, renames, links, replacements, registry } = fullScan
-    ? { files: await allSourceFiles(config), renames: [], links: [], replacements: [], registry: false }
+  const { files: changedFiles, renames, links, replacements, registry, analyzerConfig } = fullScan
+    ? { files: await allSourceFiles(config), renames: [], links: [], replacements: [], registry: false, analyzerConfig: [] }
     : await changedSourceChanges(config, base);
 
+  const baselineChanged = !fullScan && (await changedFilesThroughLinks(root, await resolveBaseRef(base, 'HEAD', root), [baselineFile.rel])).length > 0;
   let baseline = null;
   try {
     baseline = await fs.readJson(baselineFile.abs);
@@ -399,7 +416,7 @@ export async function runQualityGate(config, options = {}) {
     }
   }
 
-  let baselineInfo = { file: baselineFile.rel, present: !!baseline };
+  let baselineInfo = { file: baselineFile.rel, present: !!baseline, ...(baselineChanged && { changed: true }) };
   if (options.updateBaseline && codeAnalyzer.status === 'ok') {
     assertOwnFile(baselineFile.abs);
     await fs.outputJson(baselineFile.abs, mergeBaseline(baseline, current, changedFiles, { full: fullScan }), { spaces: 2 });
@@ -418,7 +435,7 @@ export async function runQualityGate(config, options = {}) {
   const passed = options.updateBaseline
     ? codeAnalyzer.status === 'ok'
     : codeAnalyzer.status === 'ok' && codeAnalyzer.blocking === 0 && links.length === 0 && (replacements.length === 0 || !!options.allowReplacements) &&
-      (!registry || !!options.allowRegistryCustomizations);
+      (!registry || !!options.allowRegistryCustomizations) && (analyzerConfig.length === 0 || !!options.allowAnalyzerConfig);
   const record = {
     passed,
     threshold,
@@ -429,6 +446,8 @@ export async function runQualityGate(config, options = {}) {
     replacementsAllowed: !!options.allowReplacements,
     changedRegistryCustomizations: registry,
     registryCustomizationsAllowed: !!options.allowRegistryCustomizations,
+    changedAnalyzerConfig: analyzerConfig.map(showControlChars),
+    analyzerConfigAllowed: !!options.allowAnalyzerConfig,
     baseline: baselineInfo,
     codeAnalyzer,
     flow,

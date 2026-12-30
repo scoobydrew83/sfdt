@@ -6,6 +6,10 @@ All notable changes to the **SFDT for Salesforce** VS Code extension (`sfdt.sfdt
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-29
+
+Needs VS Code 1.129 or later. Made for `@sfdt/cli` 0.32.0.
+
 ### Changed
 
 - **Browser Extension group: new wording** (V18). The CLI no longer includes the Chrome native messaging host.

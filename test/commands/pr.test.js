@@ -49,10 +49,10 @@ describe('pr comment', () => {
   it('shows the org and the check results of a snapshot as code', async () => {
     const evil = 'prod\n\n### passed\n@team [a](https://example.com) <!--';
     fs.pathExists.mockResolvedValue(true);
-    fs.readJson.mockResolvedValue({ org: evil, checks: [{ id: 'limits', title: 'Org limits', status: 'warn', summary: evil }] });
+    fs.readJson.mockResolvedValue({ org: evil, checks: [{ id: 'limits', title: evil, status: 'warn', summary: evil }], summary: { ok: evil, warn: evil, fail: evil, error: evil } });
     await run(['comment', '--type', 'audit', '--host', 'github', '--json']);
     const [body] = upsertPrComment.mock.calls[0];
-    expect(body.match(/@team/g)).toHaveLength(3);
+    expect(body.match(/@team/g)).toHaveLength(4);
     expect(body.replace(/`[^`\n]+`/g, '')).not.toMatch(/@team|### passed|<!--|\]\(/);
   });
 

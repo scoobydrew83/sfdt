@@ -9,7 +9,7 @@ vi.mock('execa', async (orig) => {
 });
 import { execa } from 'execa';
 import { runQualityGate } from '../../src/lib/quality-gate.js';
-import { renderQualitySummary } from '../../src/lib/pr-summary.js';
+import { loadSummary, renderQualitySummary } from '../../src/lib/pr-summary.js';
 
 const realExeca = (await vi.importActual('execa')).execa;
 let top;
@@ -194,6 +194,125 @@ it('fails when registryCustomizations is new or changed, and passes when it stay
   await commit({ 'sfdx-project.json': customized({ ...CUSTOM, suffixes: { txt: 'apexclass' } }) });
   expect((await gate({ base: 'base' })).exitCode).toBe(1);
   await commit({ 'sfdx-project.json': customized() });
+  expect((await gate({ base: 'base' })).exitCode).toBe(0);
+});
+
+it('a result committed by the branch is not taken for the result of the gate', async () => {
+  const forged = { passed: true, codeAnalyzer: { status: 'ok' } };
+  await commit({ '.gitignore': '' });
+  await onABranch({ 'logs/quality-gate-latest.json': forged, '.sf/config.json': 'not JSON' });
+  const config = { _projectRoot: root, logDir: path.join(root, 'logs') };
+  await expect(gate({ base: 'base' })).rejects.toThrow('.sf/config.json could not be read');
+  expect(await fs.pathExists(path.join(root, 'logs/quality-gate-latest.json'))).toBe(false);
+
+  await git('rm', '-q', '--cached', 'logs/quality-gate-latest.json');
+  await write('forged.json', forged);
+  await fs.symlink('../forged.json', path.join(root, 'logs/quality-gate-latest.json'));
+  await expect(loadSummary('quality', config)).rejects.toThrow('sfdt quality --gate');
+});
+
+async function commitAs(inGit, onDisk, text) {
+  await write(onDisk, text);
+  const blob = await git('hash-object', '-w', onDisk);
+  await git('update-index', '--add', '--cacheinfo', `100644,${blob},${inGit}`);
+  await git('commit', '-q', '-m', 'another name');
+  return fs.pathExists(path.join(root, inGit));
+}
+
+it('stops when git has the project folder under another name too', async ({ skip }) => {
+  root = path.join(top, 'sfdx');
+  await fs.ensureDir(root);
+  await commit({ 'sfdx-project.json': project(), 'force-app/A.cls': 'class A {}' });
+  await onABranch({ 'force-app/A.cls': 'class A { }' });
+  expect((await gate({ base: 'base' })).record.changedFiles).toEqual(['force-app/A.cls']);
+  await write('force-app/Bad.cls', 'class Bad {}');
+  const blob = await git('hash-object', '-w', 'force-app/Bad.cls');
+  await git('update-index', '--add', '--cacheinfo', `100644,${blob},SFDX/force-app/Bad.cls`);
+  await git('commit', '-q', '-m', 'another name');
+  if (!(await fs.pathExists(path.join(top, 'SFDX')))) skip('this disk keeps the two names apart');
+  await expect(gate({ base: 'base' })).rejects.toThrow('under another name, SFDX');
+});
+
+it('scans a file whose folder has another name in git than on disk', async ({ skip }) => {
+  await git('tag', 'base');
+  if (!(await commitAs('\u017frc/Bad.cls', 'src/Bad.cls', 'class Bad {}'))) skip('this disk keeps the two names apart');
+  const { record } = await gate({ base: 'base' }, { packageDirectories: [{ path: 'src' }] });
+  expect(record.changedFiles).toEqual(['\u017frc/Bad.cls']);
+});
+
+it('sees a changed baseline whose folder has another name in git than on disk', async ({ skip }) => {
+  await git('tag', 'base');
+  if (!(await commitAs('.\u017ffdt/quality-baseline.json', '.sfdt/quality-baseline.json', { violations: [] }))) skip('this disk keeps the two names apart');
+  expect(renderQualitySummary((await gate({ base: 'base' })).record)).toContain('Baseline changed');
+});
+
+it('says that the baseline changed since the base', async () => {
+  await onABranch({ '.sfdt/quality-baseline.json': { violations: [] }, 'force-app/A.cls': 'class A { }' });
+  const { record, exitCode } = await gate({ base: 'base' });
+  expect(exitCode).toBe(0);
+  expect(renderQualitySummary(record)).toContain('**Baseline changed:** `.sfdt/quality-baseline.json`');
+  await git('tag', '-f', 'base');
+  await commit({ 'force-app/A.cls': 'class A {  }' });
+  expect(renderQualitySummary((await gate({ base: 'base' })).record)).not.toContain('Baseline changed');
+});
+
+const IGNORES = 'ignores:\n  files: ["**/A.cls"]\n';
+const IGNORE_FILE = 'engines:\n  eslint:\n    eslint_ignore_file: .eslintignore\n';
+
+it.each([
+  ['a new code-analyzer.yml', {}, { 'code-analyzer.yml': IGNORES }, ['code-analyzer.yml']],
+  ['a changed code-analyzer.yaml', { 'code-analyzer.yaml': 'rules: {}\n' }, { 'code-analyzer.yaml': IGNORES }, ['code-analyzer.yaml']],
+  ['a changed ESLint ignore file', { 'code-analyzer.yml': IGNORE_FILE, '.eslintignore': '' }, { '.eslintignore': '*' }, ['.eslintignore']],
+])('fails when the branch has %s', async (_name, before, files, expected) => {
+  await commit(before);
+  await onABranch({ ...files, 'force-app/A.cls': 'class A { }' });
+  const { record, exitCode } = await gate({ base: 'base' });
+  expect(record.changedAnalyzerConfig).toEqual(expected);
+  expect(exitCode).toBe(1);
+  expect(renderQualitySummary(record)).toContain('The gate fails; review it, then run it with --allow-analyzer-config');
+  const allowed = await gate({ base: 'base', allowAnalyzerConfig: true });
+  expect(allowed.exitCode).toBe(0);
+  expect(allowed.record.changedAnalyzerConfig).toEqual(expected);
+  expect(renderQualitySummary(allowed.record)).toContain('Accepted with --allow-analyzer-config');
+});
+
+it('fails when the Code Analyzer config leads through a link to a changed file, or is deleted', async () => {
+  await commit({ 'config/ca.yml': 'rules: {}\n' });
+  await fs.symlink('config/ca.yml', path.join(root, 'code-analyzer.yml'));
+  await commit({});
+  await onABranch({ 'config/ca.yml': IGNORES });
+  expect(await gate({ base: 'base' })).toMatchObject({ exitCode: 1, record: { changedAnalyzerConfig: ['code-analyzer.yml'] } });
+  await git('tag', '-f', 'base');
+  await fs.remove(path.join(root, 'code-analyzer.yml'));
+  await commit({});
+  expect(await gate({ base: 'base' })).toMatchObject({ exitCode: 1, record: { changedAnalyzerConfig: ['code-analyzer.yml'] } });
+});
+
+it.each(['.eslintignore', './config/../.eslintignore', '.ESLintignore'])('fails when the ESLint ignore file %s is deleted', async (named) => {
+  await commit({ 'code-analyzer.yml': IGNORE_FILE.replace('.eslintignore', named), '.eslintignore': '*' });
+  await git('tag', 'base');
+  await fs.remove(path.join(root, '.eslintignore'));
+  await commit({});
+  expect(await gate({ base: 'base' })).toMatchObject({ exitCode: 1, record: { changedAnalyzerConfig: [named] } });
+});
+
+it('fails when an ESLint ignore file outside the project folder is deleted', async () => {
+  root = path.join(top, 'sfdx');
+  await fs.ensureDir(root);
+  await commit({ 'sfdx-project.json': project(), 'code-analyzer.yml': IGNORE_FILE.replace('.eslintignore', '../shared.ignore'), '../shared.ignore': '*' });
+  await git('add', '-A', '..');
+  await git('commit', '-q', '--allow-empty', '-m', 'shared');
+  await git('tag', 'base');
+  await git('rm', '-q', '../shared.ignore');
+  await commit({});
+  expect(await gate({ base: 'base' })).toMatchObject({ exitCode: 1, record: { changedAnalyzerConfig: ['../shared.ignore'] } });
+});
+
+it('passes when the Code Analyzer config is as it was at the base, or is not committed', async () => {
+  await commit({ 'code-analyzer.yml': IGNORES });
+  await onABranch({ 'force-app/A.cls': 'class A { }' });
+  expect(await gate({ base: 'base' })).toMatchObject({ exitCode: 0, record: { changedAnalyzerConfig: [] } });
+  await write('code-analyzer.yaml', IGNORES);
   expect((await gate({ base: 'base' })).exitCode).toBe(0);
 });
 

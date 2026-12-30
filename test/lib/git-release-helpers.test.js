@@ -62,6 +62,15 @@ describe('the git helpers of a release, on a real repository', () => {
     expect(await getBranchDivergencePoint('main', repo.root)).toBe(divergence);
   });
 
+  it('getBranchDivergencePoint does not take a tag named like the branch for it', async () => {
+    repo.git('tag', 'main', 'HEAD');
+    try {
+      await expect(getBranchDivergencePoint('main', repo.root)).rejects.toThrow('"main" is both a branch and a tag');
+    } finally {
+      repo.git('tag', '-d', 'main');
+    }
+  });
+
   it('V02: diffNameStatus lists added, deleted and renamed files, separated by NUL', async () => {
     const diff = await diffNameStatus('v0.9.0', 'HEAD', ['force-app/'], repo.root);
     expect(diff.exitCode).toBe(0);

@@ -1,10 +1,9 @@
 import path from 'path';
 import fs from 'fs-extra';
 import { execa } from './exec.js';
-import { listLinksAtRef } from './git-utils.js';
+import { foldPath, listLinksAtRef } from './git-utils.js';
 
 const MAX_HOPS = 40;
-const fold = (p) => p.normalize('NFC').toLowerCase();
 const partsOf = (p) => p.split(path.sep).join('/').split('/').filter((part) => part && part !== '.');
 const isBelow = (p, folder) => p.startsWith(`${folder}/`);
 const suffixOf = (p) => /\..*$/.exec(p.slice(p.lastIndexOf('/') + 1))?.[0] ?? '';
@@ -52,7 +51,7 @@ async function repositoryAt(root, from) {
   const [top, prefix] = (await gitOutput(['rev-parse', '--show-toplevel', '--show-prefix'], root)).split('\n');
   // GUARD(test: test/lib/changed-links.test.js::keeps two links apart whose names differ in letter case only): on Linux both exist, and one must not hide the other
   const ignoreCase = (await execa('git', ['config', '--type=bool', 'core.ignorecase'], { cwd: root, reject: false })).stdout?.trim() === 'true';
-  const keyOf = ignoreCase ? fold : (p) => p;
+  const keyOf = ignoreCase ? foldPath : (p) => p;
   const all = await listLinksAtRef('HEAD', [], top);
   if (!all) throw new Error('git ls-tree could not list the links of HEAD');
   const absolute = (p) => partsOf(path.join(top, p)).map(keyOf).join('/');
@@ -108,7 +107,7 @@ export async function changedFilesThroughLinks(root, from, files) {
 export async function changedLinks(root, dirs, from, scanned, newlyPackaged = []) {
   const { prefix, keyOf, absolute, links, listChanged, realName } = await repositoryAt(root, from);
   const packages = dirs.map((d) => absolute(prefix + d));
-  const inPackages = [...links.values()].filter(({ key }) => packages.some((p) => fold(key) === fold(p) || isBelow(fold(key), fold(p)) || isBelow(fold(p), fold(key))));
+  const inPackages = [...links.values()].filter(({ key }) => packages.some((p) => foldPath(key) === foldPath(p) || isBelow(foldPath(key), foldPath(p)) || isBelow(foldPath(p), foldPath(key))));
   if (!inPackages.length) return [];
 
   const changed = new Set([...(await listChanged()), ...newlyPackaged.map((f) => absolute(prefix + f))]);

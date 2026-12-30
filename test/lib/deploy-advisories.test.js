@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 
 vi.mock('execa', () => ({ execa: vi.fn() }));
+vi.mock('../../src/lib/git-utils.js', async (original) => ({ ...(await original()), isTrackedByGit: async () => false }));
 
 import { execa } from 'execa';
 import * as advisories from '../../src/lib/deploy-advisories.js';

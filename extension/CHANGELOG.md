@@ -4,6 +4,11 @@ All notable changes to `@sfdt/extension` are documented here. Format follows [Ke
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-29
+
+Works with `@sfdt/cli` 0.27.0 or later. Activating, deactivating, deploying and rolling back a flow
+through `sfdt ui` needs `@sfdt/cli` 0.30.0 or later, which speaks bridge protocol 1.5.
+
 ### Changed
 
 - **The Apex Test Runner stays** (V10). 0.18.0 said it would be removed in favour of Salesforce's Web Console.

@@ -47,6 +47,8 @@ export async function computeDelta({ base, head = 'HEAD', projectRoot, config })
   return { baseRef, additive, destructive, unknown, unlistable, ignored, notDeleted, addCount, delCount, warnings: scope.warnings };
 }
 
+const fromXmlText = (text) => text.replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&quot;', '"').replaceAll('&apos;', "'").replaceAll('&amp;', '&');
+
 /**
  * Parse a package-no-overwrite.xml into a `{ type: Set<member> }` map. A '*'
  * member means "protect every member of this type".
@@ -58,7 +60,7 @@ export function parseNoOverwrite(xml) {
   for (const block of typeBlocks) {
     const name = (block.match(/<name>([^<]+)<\/name>/) || [])[1];
     if (!name) continue;
-    const members = [...block.matchAll(/<members>([^<]+)<\/members>/g)].map((m) => m[1].trim());
+    const members = [...block.matchAll(/<members>([^<]+)<\/members>/g)].map((m) => fromXmlText(m[1].trim()));
     map[name.trim()] = new Set(members);
   }
   return map;

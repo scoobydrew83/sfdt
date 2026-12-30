@@ -1,6 +1,6 @@
 import path from 'path';
 import fs from 'node:fs/promises';
-import { diffNameStatus, listFilesAtRef, isIgnoredByGit, listRepositoryLinks, showFileAtRef, isSafeGitRef, resolveCommitId } from './git-utils.js';
+import { assertOneNameInGit, diffNameStatus, listFilesAtRef, isIgnoredByGit, listRepositoryLinks, showFileAtRef, isSafeGitRef, resolveCommitId } from './git-utils.js';
 import { parseDiffToMetadata, parseNameStatus, countMembers } from './metadata-mapper.js';
 import { createForceIgnore, holdsInFileMembers, readInFileMembers } from './metadata-registry.js';
 import { isNeverSource, isUnderFolders, listFilesOnDisk } from './source-dirs.js';
@@ -57,6 +57,8 @@ export async function computeMetadataDelta({ baseRef, head = 'HEAD', paths, cwd,
   if (diffResult.exitCode !== 0) {
     throw new Error(`git diff failed: ${diffResult.stderr || 'unknown error'}`);
   }
+  // GUARD(test: test/lib/metadata-delta.test.js::stops when git has a package directory under another name too): git compares one spelling only, so a change would be left out of the deploy
+  await assertOneNameInGit(cwd, { folders: ['.', ...paths], ref: await readableRef(head, cwd) });
   return metadataDeltaFromDiff(diffResult.stdout, { baseRef, head, paths, cwd, protect });
 }
 
