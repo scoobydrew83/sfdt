@@ -27,6 +27,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **`sfdt versions --advise` without an org or `--target` uses the newest generally available API version**, not
   the newest one in the registry, which can be a release that is still in preview.
+- **`sfdt pull` uses the source tracking of an org that has it** (U019), and so does the dashboard's delta pull.
+  It retrieves what changed in the org since the project last retrieved or deployed, without listing an
+  inventory, and the first line of the output says which way the pull went. When a component changed on both
+  sides, nothing is retrieved: the pull names the files, says how to go on and exits 1. `--dry-run` shows the
+  preview of the org. The cache stays for an org without source tracking, for `--full` and for a project that
+  sets `pullConfig.metadataTypes`.
 
 ### Removed
 
@@ -76,6 +82,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A pull with the cache no longer overwrites uncommitted work** (U019). Before it retrieves, it asks git about
+  the files of the components it is about to retrieve, and stops with their names when one holds uncommitted
+  changes.
 - **`sfdt drift` works on an org without source tracking** (U024), such as production. The Salesforce CLI cannot
   say what changed there, and the command stopped with "drift is unknown". It now says that the org has no source
   tracking, retrieves what the local source holds into a temporary project and compares the files. The dashboard

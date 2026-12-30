@@ -59,6 +59,10 @@ first table.
   `toDeploy` is empty. Unlike the hand-written
   `project-retrieve-preview.json`, the real `ignored` entry for a component that
   exists only in the org carries `operation` and no `path`.
+- `project-retrieve-start-tracked-real.json`: `sf project retrieve start --target-org <alias> --json`
+  without a selection, so that the org's source tracking decides what comes. Captured from a
+  Developer Edition scratch org with source tracking at API 68.0 after one class was changed in
+  the org, then scrubbed (project path, ids, names and dates are placeholders).
 - `project-deploy-preview-real.json`: `sf project deploy preview --json`
   captured from a Developer Edition scratch org with source tracking at API
   68.0 with the installed CLI, then scrubbed (the project path is a placeholder;

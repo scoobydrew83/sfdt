@@ -43,6 +43,14 @@ vi.mock('../../src/lib/parallel-retrieve.js', () => ({
   parallelRetrieve: vi.fn(),
 }));
 
+vi.mock('../../src/lib/tracked-pull.js', async (importActual) => ({
+  ...(await importActual()),
+  whyCache: vi.fn(),
+  trackedPull: vi.fn(),
+  uncommittedFilesOf: vi.fn(),
+  recordTrackedPull: vi.fn(),
+}));
+
 vi.mock('../../src/lib/source-dirs.js', () => ({
   buildSourceDirArgs: vi.fn(() => []),
 }));
@@ -94,6 +102,7 @@ import { createGuiApp } from '../../src/lib/gui-server/index.js';
 import { fetchOrgInventory } from '../../src/lib/org-inventory.js';
 import { getDelta, updateCache } from '../../src/lib/pull-cache.js';
 import { parallelRetrieve } from '../../src/lib/parallel-retrieve.js';
+import { whyCache, trackedPull, uncommittedFilesOf, recordTrackedPull } from '../../src/lib/tracked-pull.js';
 import { readCompare } from '../../src/lib/gui-server/parsers.js';
 import { compareContent } from '../../src/lib/retrieve-diff.js';
 
@@ -149,6 +158,83 @@ afterAll(async () => {
 });
 beforeEach(() => {
   vi.clearAllMocks();
+  whyCache.mockImplementation(async (_config, org) => `${org} has no source tracking`);
+  uncommittedFilesOf.mockResolvedValue([]);
+});
+
+describe('POST /api/pull — delta mode on an org with source tracking', () => {
+  const pull = () => request(app).post('/api/pull').set('X-SFDT-CSRF', csrf).send({ mode: 'delta', targetOrg: 'dev' });
+  const linesOf = (res) => collectSse(res.text).filter((e) => e.type === 'log').map((e) => e.line);
+
+  beforeEach(() => { whyCache.mockResolvedValue(null); });
+
+  it('U019: the dashboard pulls with the tracking of the org, says so and lists no inventory', async () => {
+    trackedPull.mockResolvedValue({
+      tracked: true,
+      conflicts: [],
+      synced: [],
+      files: [
+        { type: 'ApexClass', fullName: 'Foo', state: 'Changed', filePath: 'force-app/main/default/classes/Foo.cls' },
+        { type: 'ApexClass', fullName: 'Foo', state: 'Changed', filePath: 'force-app/main/default/classes/Foo.cls-meta.xml' },
+      ],
+    });
+
+    const res = await pull();
+
+    expect(trackedPull).toHaveBeenCalledWith('dev', { cwd: '/project' });
+    expect(fetchOrgInventory).not.toHaveBeenCalled();
+    expect(parallelRetrieve).not.toHaveBeenCalled();
+    expect(linesOf(res).join('\n')).toContain('Pulling with the source tracking of dev');
+    expect(linesOf(res)).toContain('  Changed ApexClass Foo (force-app/main/default/classes/Foo.cls)');
+    expect(recordTrackedPull).toHaveBeenCalledWith('/project/.sfdt/cache', 'dev', expect.objectContaining({ tracked: true }));
+    expect(collectSse(res.text).at(-1)).toMatchObject({ type: 'result', exitCode: 0, retrieved: 1 });
+  });
+
+  it('U019: a conflict fails the dashboard pull, with the files and how to go on', async () => {
+    trackedPull.mockResolvedValue({
+      tracked: true,
+      files: [],
+      conflicts: [{ type: 'ApexClass', fullName: 'Both', filePath: 'force-app/main/default/classes/Both.cls' }],
+    });
+
+    const res = await pull();
+
+    expect(linesOf(res)).toContain('1 component(s) changed both in dev and in the local source. Nothing was retrieved:');
+    expect(linesOf(res)).toContain('  ApexClass Both: force-app/main/default/classes/Both.cls');
+    expect(linesOf(res)).toContain('  sf project retrieve start --ignore-conflicts --target-org dev');
+    expect(recordTrackedPull).not.toHaveBeenCalled();
+    expect(collectSse(res.text).at(-1)).toMatchObject({ type: 'result', exitCode: 1, retrieved: 0 });
+  });
+
+  it('U019: an org that turns out to have no source tracking is pulled with the cache, and the log says why', async () => {
+    trackedPull.mockResolvedValue({ tracked: false });
+    fetchOrgInventory.mockResolvedValue(new Map([['ApexClass', new Map([['Foo', {}]])]]));
+    getDelta.mockReturnValue(new Map([['ApexClass', new Set(['Foo'])]]));
+    parallelRetrieve.mockResolvedValue({ retrieved: 1, successfulMembers: ['ApexClass:Foo'], errors: [] });
+
+    const res = await pull();
+
+    expect(linesOf(res)).toContain('Pulling with the sfdt cache, because dev has no source tracking.');
+    expect(parallelRetrieve).toHaveBeenCalledOnce();
+  });
+});
+
+describe('POST /api/pull — delta mode with the cache', () => {
+  it('U019: the dashboard stops before the retrieve when a file it would overwrite holds uncommitted changes', async () => {
+    fetchOrgInventory.mockResolvedValue(new Map([['ApexClass', new Map([['Foo', {}]])]]));
+    getDelta.mockReturnValue(new Map([['ApexClass', new Set(['Foo'])]]));
+    uncommittedFilesOf.mockResolvedValue(['force-app/main/default/classes/Foo.cls']);
+
+    const res = await request(app).post('/api/pull').set('X-SFDT-CSRF', csrf).send({ mode: 'delta', targetOrg: 'dev' });
+
+    const lines = collectSse(res.text).filter((e) => e.type === 'log').map((e) => e.line);
+    expect(lines).toContain('Pulling with the sfdt cache, because dev has no source tracking.');
+    expect(lines).toContain('1 file(s) that the pull would overwrite hold uncommitted changes. Nothing was retrieved:');
+    expect(lines).toContain('  force-app/main/default/classes/Foo.cls');
+    expect(parallelRetrieve).not.toHaveBeenCalled();
+    expect(updateCache).not.toHaveBeenCalled();
+    expect(collectSse(res.text).at(-1)).toMatchObject({ type: 'result', exitCode: 1, retrieved: 0 });
+  });
 });
 
 describe('POST /api/pull — delta mode', () => {

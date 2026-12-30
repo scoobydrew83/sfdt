@@ -10,6 +10,10 @@ import { failedBatches, parallelRetrieve } from '../lib/parallel-retrieve.js';
 import { buildSourceDirArgs } from '../lib/source-dirs.js';
 import { buildRetrieveArgs, runRetrieveJson } from '../lib/retrieve-runner.js';
 import { wholeFileOf } from '../lib/shared-metadata-files.js';
+import {
+  whyCache, previewTrackedPull, trackedPull, recordTrackedPull, uncommittedFilesOf,
+  trackedWayLine, cacheWayLine, conflictLines, pulledLines, uncommittedLines,
+} from '../lib/tracked-pull.js';
 import { print, emitJson, emitJsonError } from '../lib/output.js';
 import { resolveExitCode } from '../lib/exit-codes.js';
 
@@ -68,6 +72,7 @@ async function runPull(options) {
     const db = initCache(cacheDir, orgAlias);
     const status = getCacheStatus(db, orgAlias);
     db.close();
+    if ((await whyCache(config, orgAlias)) === null) console.log(chalk.cyan(`sfdt pull uses the source tracking of ${orgAlias}, and this cache only with --full.`));
     if (!status.lastSync) {
       console.log(chalk.yellow('No cache — run sfdt pull to initialize'));
     } else {
@@ -89,14 +94,15 @@ async function runPull(options) {
     return;
   }
 
+  const run = { projectRoot, cacheDir, orgAlias, dryRun: options.dryRun };
   if (options.full) {
-    await smartPull(config, { projectRoot, cacheDir, orgAlias, full: true, dryRun: options.dryRun });
+    await pullChanges(config, { ...run, full: true });
     return;
   }
 
   const nonInteractive = process.env.SFDT_NON_INTERACTIVE === 'true' || !process.stdin.isTTY;
   if (nonInteractive) {
-    await smartPull(config, { projectRoot, cacheDir, orgAlias, dryRun: options.dryRun });
+    await pullChanges(config, run);
     return;
   }
 
@@ -120,10 +126,10 @@ async function runPull(options) {
 
   switch (action) {
     case 'smart':
-      await smartPull(config, { projectRoot, cacheDir, orgAlias, dryRun: options.dryRun });
+      await pullChanges(config, run);
       break;
     case 'full':
-      await smartPull(config, { projectRoot, cacheDir, orgAlias, full: true, dryRun: options.dryRun });
+      await pullChanges(config, { ...run, full: true });
       break;
     case 'preview':
       // GUARD(test: test/commands/pull.test.js::U017: calls sf project retrieve preview with flags the installed CLI accepts): sf retrieve preview has no --source-dir
@@ -143,6 +149,57 @@ async function runPull(options) {
         await pullGroup(config, projectRoot, orgAlias, action.slice(6));
       }
   }
+}
+
+async function pullChanges(config, run) {
+  const { orgAlias, full = false } = run;
+  let why = await whyCache(config, orgAlias, { full });
+  if (!why && !(await pullWithTracking(run))) why = `${orgAlias} has no source tracking`;
+  if (!why) return;
+  print.info(cacheWayLine(why));
+  await smartPull(config, run);
+}
+
+/** @returns {Promise<boolean>} false when the org turned out to have no source tracking: nothing was done */
+async function pullWithTracking({ projectRoot, cacheDir, orgAlias, dryRun = false }) {
+  if (dryRun) {
+    const preview = await previewTrackedPull(orgAlias, { cwd: projectRoot });
+    if (!preview.tracked) return false;
+    print.info(trackedWayLine(orgAlias));
+    if (preview.changes.length === 0) print.info(`Nothing to pull: ${orgAlias} has no changes since the last retrieve or deploy of this project.`);
+    else {
+      print.info(`${preview.changes.length} change(s) in ${orgAlias} to pull:`);
+      preview.changes.forEach((c) => print.info(`  ${c.state} ${c.type} ${c.fullName}${c.state === 'Deleted' ? ' (the pull deletes its local files)' : ''}`));
+    }
+    if (preview.conflicts.length > 0) conflictLines(orgAlias, preview.conflicts, { preview: true }).forEach((line) => print.warning(line));
+    return true;
+  }
+
+  const spinner = ora(`Retrieving what changed in ${orgAlias}...`).start();
+  let pulled;
+  try {
+    pulled = await trackedPull(orgAlias, { cwd: projectRoot });
+  } catch (err) {
+    spinner.fail('Retrieve failed');
+    throw err;
+  }
+  if (!pulled.tracked) {
+    spinner.stop();
+    return false;
+  }
+  if (pulled.conflicts.length > 0) {
+    spinner.fail('Nothing was retrieved');
+    print.info(trackedWayLine(orgAlias));
+    conflictLines(orgAlias, pulled.conflicts).forEach((line) => print.warning(line));
+    throw new Error(`The pull from ${orgAlias} stopped on conflicts; nothing was retrieved.`);
+  }
+  spinner.stop();
+  print.info(trackedWayLine(orgAlias));
+  if (pulled.files.length > 0) recordTrackedPull(cacheDir, orgAlias, pulled);
+  const [summary, ...fileLines] = pulledLines(orgAlias, pulled.files).lines;
+  print.success(summary);
+  fileLines.forEach((line) => print.info(line));
+  return true;
 }
 
 async function smartPull(config, { projectRoot, cacheDir, orgAlias, full = false, dryRun = false }) {
@@ -179,6 +236,12 @@ async function smartPull(config, { projectRoot, cacheDir, orgAlias, full = false
         for (const name of names) console.log(`  ${type}:${name}`);
       }
       return;
+    }
+
+    const uncommitted = await uncommittedFilesOf(config, delta);
+    if (uncommitted?.length > 0) {
+      uncommittedLines(uncommitted).forEach((line) => print.warning(line));
+      throw new Error('The pull would overwrite uncommitted changes; nothing was retrieved.');
     }
 
     const progressSpinner = ora('Retrieving changes...').start();

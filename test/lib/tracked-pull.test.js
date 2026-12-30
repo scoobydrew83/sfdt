@@ -1,0 +1,205 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import fs from 'fs-extra';
+import os from 'os';
+import path from 'path';
+import { execFileSync } from 'child_process';
+import { fileURLToPath } from 'url';
+
+vi.mock('execa', async (original) => ({ ...(await original()), execa: vi.fn() }));
+vi.mock('../../src/lib/source-tracking.js', async (original) => ({ ...(await original()), orgTracksSource: vi.fn() }));
+
+import { execa } from 'execa';
+import { orgTracksSource } from '../../src/lib/source-tracking.js';
+import { whyCache, previewTrackedPull, trackedPull, uncommittedFilesOf, recordTrackedPull, conflictLines } from '../../src/lib/tracked-pull.js';
+import { initCache, getRecordedMembers, recordMembers } from '../../src/lib/pull-cache.js';
+
+const FIXTURES = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'fixtures', 'sf-2.161.16');
+const fixture = (name) => fs.readFileSync(path.join(FIXTURES, name), 'utf8').replaceAll('<project>', '/project');
+const sfAnswers = (name, exitCode = 0) => execa.mockResolvedValue({ exitCode, stdout: fixture(name), stderr: '' });
+
+beforeEach(() => vi.resetAllMocks());
+
+describe('whyCache', () => {
+  it('U019: an org with source tracking, or one sf has no record for, is pulled with its tracking', async () => {
+    orgTracksSource.mockResolvedValue(true);
+    expect(await whyCache({}, 'dev')).toBeNull();
+    orgTracksSource.mockResolvedValue(null);
+    expect(await whyCache({}, 'dev')).toBeNull();
+  });
+
+  it('U019: the cache stays for an org without source tracking, for --full and for a project that names its metadata types', async () => {
+    orgTracksSource.mockResolvedValue(false);
+    expect(await whyCache({}, 'prod')).toMatch(/prod has no source tracking/);
+
+    orgTracksSource.mockResolvedValue(true);
+    expect(await whyCache({}, 'dev', { full: true })).toMatch(/--full/);
+    expect(await whyCache({ pullConfig: { metadataTypes: ['ApexClass'] } }, 'dev')).toMatch(/pullConfig\.metadataTypes/);
+    expect(await whyCache({ pullConfig: { metadataTypes: [] } }, 'dev')).toBeNull();
+  });
+});
+
+describe('previewTrackedPull', () => {
+  it('U019: reads what the org changed, what it deleted and what conflicts from sf project retrieve preview', async () => {
+    sfAnswers('project-retrieve-preview-real.json');
+
+    const preview = await previewTrackedPull('dev', { cwd: '/project' });
+
+    expect(execa).toHaveBeenCalledWith('sf', ['project', 'retrieve', 'preview', '--target-org', 'dev', '--json'], expect.objectContaining({ cwd: '/project' }));
+    expect(preview.tracked).toBe(true);
+    expect(preview.changes).toEqual([
+      { type: 'ApexClass', fullName: 'N1DriftA', state: 'Changed' },
+      { type: 'Profile', fullName: 'Admin', state: 'New' },
+      { type: 'ApexClass', fullName: 'N1DriftE', state: 'New' },
+      { type: 'ApexClass', fullName: 'N1DriftC', state: 'Deleted' },
+    ]);
+    expect(preview.conflicts).toEqual([{ type: 'ApexClass', fullName: 'N1DriftB', filePath: 'force-app/main/default/classes/N1DriftB.cls-meta.xml' }]);
+  });
+
+  it('U019: the error name of an org without source tracking is the answer "not tracked", and any other error is thrown', async () => {
+    sfAnswers('project-retrieve-preview-not-tracked.json', 1);
+    expect(await previewTrackedPull('prod', { cwd: '/project' })).toEqual({ tracked: false });
+
+    execa.mockResolvedValue({ exitCode: 1, stdout: JSON.stringify({ status: 1, name: 'NamedOrgNotFoundError', message: 'No authorization information found for nope.' }), stderr: '' });
+    await expect(previewTrackedPull('nope', { cwd: '/project' })).rejects.toThrow(/No authorization information found for nope/);
+  });
+});
+
+describe('trackedPull', () => {
+  it('U019: retrieves with the tracking of the org and without --ignore-conflicts, and returns the files that changed', async () => {
+    sfAnswers('project-retrieve-start-tracked-real.json');
+
+    const pulled = await trackedPull('dev', { cwd: '/project' });
+
+    const [, args] = execa.mock.calls[0];
+    expect(args).toEqual(['project', 'retrieve', 'start', '--target-org', 'dev', '--json']);
+    expect(args).not.toContain('--ignore-conflicts');
+    expect(pulled).toEqual({
+      tracked: true,
+      conflicts: [],
+      synced: [{ type: 'ApexClass', name: 'X9Beta', lastModified: '2026-12-30T00:00:00.000Z', lastModifiedById: '005000000000000AAA', lastModifiedByName: 'User User' }],
+      files: [
+        { type: 'ApexClass', fullName: 'X9Beta', state: 'Changed', filePath: 'force-app/main/default/classes/X9Beta.cls' },
+        { type: 'ApexClass', fullName: 'X9Beta', state: 'Changed', filePath: 'force-app/main/default/classes/X9Beta.cls-meta.xml' },
+      ],
+    });
+  });
+
+  it('U019: a conflict is returned with the file of each component, and nothing else', async () => {
+    sfAnswers('project-retrieve-start-source-conflict-error-real.json', 1);
+
+    const pulled = await trackedPull('dev', { cwd: '/project' });
+
+    expect(pulled.tracked).toBe(true);
+    expect(pulled.files).toEqual([]);
+    expect(pulled.conflicts).toEqual([
+      { type: 'MutingPermissionSet', fullName: 'Widget_Mute', filePath: 'force-app/main/default/mutingpermissionsets/Widget_Mute.mutingpermissionset-meta.xml' },
+      { type: 'PermissionSetGroup', fullName: 'Widget_Group', filePath: 'force-app/main/default/permissionsetgroups/Widget_Group.permissionsetgroup-meta.xml' },
+      { type: 'PermissionSet', fullName: 'Widget_Access', filePath: 'force-app/main/default/permissionsets/Widget_Access.permissionset-meta.xml' },
+    ]);
+  });
+
+  it('U019: sf saying that the org has no source tracking is the answer "not tracked"', async () => {
+    execa.mockResolvedValue({ exitCode: 1, stdout: JSON.stringify({ status: 1, name: 'noSourceTracking', message: 'Unable to track changes in your source files.' }), stderr: '' });
+    expect(await trackedPull('prod', { cwd: '/project' })).toEqual({ tracked: false });
+  });
+
+  it('U019: a component the org could not give, another error and an unreadable answer are errors', async () => {
+    execa.mockResolvedValue({ exitCode: 0, stdout: JSON.stringify({ status: 0, result: { success: true, files: [{ type: 'ApexClass', fullName: 'Gone', state: 'Failed', error: 'Entity of type ApexClass named Gone cannot be found' }] } }), stderr: '' });
+    await expect(trackedPull('dev', { cwd: '/project' })).rejects.toThrow(/ApexClass Gone: Entity of type ApexClass named Gone cannot be found/);
+
+    execa.mockResolvedValue({ exitCode: 1, stdout: JSON.stringify({ status: 1, name: 'SomethingElse', message: 'boom' }), stderr: '' });
+    await expect(trackedPull('dev', { cwd: '/project' })).rejects.toThrow(/boom/);
+
+    execa.mockResolvedValue({ exitCode: 0, stdout: 'not json', stderr: '' });
+    await expect(trackedPull('dev', { cwd: '/project' })).rejects.toThrow(/could not be read/);
+  });
+});
+
+describe('recordTrackedPull', () => {
+  let cacheDir;
+  beforeEach(async () => { cacheDir = await fs.mkdtemp(path.join(os.tmpdir(), 'sfdt-x9-cache-')); });
+  afterEach(() => fs.remove(cacheDir));
+
+  it('U019: records what the org says about each retrieved component, and drops the record of one it deleted or gave no date for', () => {
+    const seed = initCache(cacheDir, 'dev');
+    recordMembers(seed, ['Kept', 'Changed', 'Gone', 'NoDate'].map((name) => ({ type: 'ApexClass', name, lastModified: '2026-01-01T00:00:00.000Z' })));
+    seed.close();
+
+    recordTrackedPull(cacheDir, 'dev', {
+      synced: [{ type: 'ApexClass', name: 'Changed', lastModified: '2026-12-30T00:00:00.000Z', lastModifiedById: '005000000000000AAA', lastModifiedByName: 'User User' }],
+      files: [
+        { type: 'ApexClass', fullName: 'Changed', state: 'Changed' },
+        { type: 'ApexClass', fullName: 'Gone', state: 'Deleted' },
+        { type: 'ApexClass', fullName: 'NoDate', state: 'Changed' },
+      ],
+    });
+
+    const db = initCache(cacheDir, 'dev');
+    const recorded = getRecordedMembers(db, 'ApexClass');
+    db.close();
+    expect([...recorded.keys()].sort()).toEqual(['changed', 'kept']);
+    expect(recorded.get('changed')).toMatchObject({ lastModified: '2026-12-30T00:00:00.000Z', lastModifiedByName: 'User User' });
+    expect(recorded.get('kept').lastModified).toBe('2026-01-01T00:00:00.000Z');
+  });
+
+  it('U019: a cache that cannot be opened does not fail the pull', () => {
+    expect(() => recordTrackedPull(path.join(cacheDir, 'file\0bad'), 'dev', { synced: [], files: [] })).not.toThrow();
+  });
+});
+
+describe('conflictLines', () => {
+  it('U019: names each component once with all its files, and both ways to go on', () => {
+    const lines = conflictLines('dev', [
+      { type: 'ApexClass', fullName: 'Both', filePath: 'classes/Both.cls' },
+      { type: 'ApexClass', fullName: 'Both', filePath: 'classes/Both.cls-meta.xml' },
+      { type: 'Profile', fullName: 'Admin', filePath: null },
+    ]);
+    expect(lines[0]).toBe('2 component(s) changed both in dev and in the local source. Nothing was retrieved:');
+    expect(lines).toContain('  ApexClass Both: classes/Both.cls, classes/Both.cls-meta.xml');
+    expect(lines).toContain('  Profile Admin');
+    expect(lines.join('\n')).toContain('sf project retrieve start --ignore-conflicts --target-org dev');
+    expect(lines.join('\n')).toContain('sf project deploy start --ignore-conflicts --target-org dev');
+  });
+});
+
+describe('uncommittedFilesOf', () => {
+  let project;
+  const git = (...args) => execFileSync('git', args, { cwd: project, stdio: 'pipe' });
+  const config = () => ({ _projectRoot: project, defaultSourcePath: 'force-app/main/default' });
+  const CLASS_META = '<?xml version="1.0" encoding="UTF-8"?>\n<ApexClass xmlns="http://soap.sforce.com/2006/04/metadata">\n    <apiVersion>68.0</apiVersion>\n</ApexClass>\n';
+  const writeClass = async (name, body) => {
+    await fs.outputFile(path.join(project, 'force-app/main/default/classes', `${name}.cls`), body);
+    await fs.outputFile(path.join(project, 'force-app/main/default/classes', `${name}.cls-meta.xml`), CLASS_META);
+  };
+  const delta = (...names) => new Map([['ApexClass', new Set(names)]]);
+
+  beforeEach(async () => {
+    const { execa: real } = await vi.importActual('execa');
+    execa.mockImplementation(real);
+    project = await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()), 'sfdt-x9-pull-'));
+    await fs.writeJson(path.join(project, 'sfdx-project.json'), { packageDirectories: [{ path: 'force-app', default: true }], sourceApiVersion: '68.0' });
+    await writeClass('Clean', 'public class Clean {}');
+    await writeClass('Edited', 'public class Edited {}');
+  });
+
+  afterEach(() => fs.remove(project));
+
+  it('U019: names the files of the components to retrieve that hold uncommitted changes, and no other file', async () => {
+    git('init', '-q');
+    git('add', '-A');
+    git('-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-q', '-m', 'init');
+    await writeClass('Edited', 'public class Edited { /* local work */ }');
+    await writeClass('Fresh', 'public class Fresh {}');
+
+    expect(await uncommittedFilesOf(config(), delta('Clean'))).toEqual([]);
+    expect(await uncommittedFilesOf(config(), delta('Clean', 'Edited', 'Fresh', 'OnlyInOrg'))).toEqual([
+      'force-app/main/default/classes/Edited.cls',
+      'force-app/main/default/classes/Fresh.cls',
+      'force-app/main/default/classes/Fresh.cls-meta.xml',
+    ]);
+  });
+
+  it('U019: answers null when git cannot say, as in a folder that is no repository', async () => {
+    expect(await uncommittedFilesOf(config(), delta('Edited'))).toBeNull();
+  });
+});

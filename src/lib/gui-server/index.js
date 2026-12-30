@@ -28,6 +28,10 @@ import { buildSourceDirArgs, packageDiffScope } from '../source-dirs.js';
 import { initCache, getDelta, updateCache } from '../pull-cache.js';
 import { DEFAULT_UI_PORT } from '../ui-port.js';
 import { parallelRetrieve } from '../parallel-retrieve.js';
+import {
+  whyCache, trackedPull, recordTrackedPull, uncommittedFilesOf,
+  trackedWayLine, cacheWayLine, conflictLines, pulledLines, uncommittedLines,
+} from '../tracked-pull.js';
 import { wholeFileOf } from '../shared-metadata-files.js';
 import { GRAPH_SOURCE_TYPES, resolveQueryFor, neighborsQuery } from '@sfdt/flow-core';
 import { runGapReport } from '../source-dependencies.js';
@@ -1084,8 +1088,26 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
       });
     });
 
+    const say = (lines) => lines.forEach((line) => emit({ type: 'log', line }));
+    const finish = (exitCode, retrieved) => emit({ type: 'result', exitCode, retrieved, elapsed: Math.round((Date.now() - startTime) / 1000) });
+
     try {
-      if (mode === 'delta') {
+      // GUARD(test: test/lib/gui-server-routes8.test.js::U019: the dashboard pulls with the tracking of the org, says so and lists no inventory): the dashboard and sfdt pull must choose the same way
+      const why = mode === 'delta' ? await whyCache(config, org) : null;
+      const pulled = mode === 'delta' && !why ? await trackedPull(org, { cwd: projectRoot }) : null;
+      if (pulled?.tracked) {
+        say([trackedWayLine(org)]);
+        if (pulled.conflicts.length > 0) {
+          say(conflictLines(org, pulled.conflicts));
+          finish(1, 0);
+        } else {
+          if (pulled.files.length > 0) recordTrackedPull(cacheDir, org, pulled);
+          const { components, lines } = pulledLines(org, pulled.files);
+          say(lines);
+          finish(0, components);
+        }
+      } else if (mode === 'delta') {
+        say([cacheWayLine(why ?? `${org} has no source tracking`)]);
         emit({ type: 'log', line: 'Fetching org inventory…' });
         const freshInventory = await fetchOrgInventory(org, null, { withDates: true });
         const total = [...freshInventory.values()].reduce((n, m) => n + m.size, 0);
@@ -1102,6 +1124,12 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
             emit({ type: 'result', exitCode: 0, retrieved: 0, elapsed });
           } else {
             emit({ type: 'log', line: `${deltaCount} component(s) to retrieve` });
+            const uncommitted = await uncommittedFilesOf(config, delta);
+            if (uncommitted?.length > 0) {
+              say(uncommittedLines(uncommitted));
+              finish(1, 0);
+              return;
+            }
             const result = await parallelRetrieve(delta, config, {
               targetOrg: org,
               cwd: projectRoot,
