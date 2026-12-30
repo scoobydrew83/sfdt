@@ -53,6 +53,7 @@ import {
 } from '../soql-runner.js';
 import { fetchDeployResult } from '../deploy-advisories.js';
 import { assertOwnFile, containmentRoots, ensureDirContained, resolveInProject, readFileContained, writeFileContained, isPathWithinRoot, isContainmentRefusal, PROJECT_PATH_CONFIG_KEYS } from '../safe-path.js';
+import { driftDataOf } from '../drift-status.js';
 import { PRIVILEGE_CONFIG_KEYS } from '../config-trust.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -984,11 +985,8 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
               error: `The drift check exited with code ${exitCode}.`,
             };
           } else {
-            const { components } = parseSfdtLogLines(lines);
-            data = {
-              status: components.length > 0 ? 'drift' : 'clean',
-              components,
-            };
+            // GUARD(test: test/lib/drift-script.test.js::U024: the dashboard derives the same result from the log lines as the script writes): the dashboard would call a check with parts that were not compared clean
+            data = driftDataOf(parseSfdtLogLines(lines));
           }
         } else if (command === 'test') {
           data = parseTestRunLines(lines);

@@ -13,12 +13,13 @@ const listedOnlyByAnOrg = (type) => hasNoFileOfItsOwn(type) && type !== 'CustomL
 
 /**
  * One side of a comparison: its inventory, the types it does not cover (type →
- * why), and where the org says a member comes from.
+ * why), and where the org says a member comes from. With `types`, an org is
+ * asked for these types only, without their child types.
  */
-async function readSide(side, config) {
+export async function readSide(side, config, types = null) {
   if (side === LOCAL) return { inventory: await fetchLocalInventory(config), uncovered: new Map(), origins: new Map() };
 
-  const read = await readOrgInventory(side, { withChildren: true });
+  const read = await readOrgInventory(side, types ? { metadataTypes: types } : { withChildren: true });
   const inventory = new Map([...read.inventory].map(([type, members]) => [type, new Set(members)]));
   for (const [type, folders] of read.folderEntries) {
     if (!inventory.has(type)) inventory.set(type, new Set());

@@ -334,6 +334,18 @@ describe('POST /api/bridge/exchange — scan / compare / drift dispatch', () => 
     expect(res.body.data.components).toEqual([{ name: 'ExampleService', type: 'Unknown', drift: 'Modified' }]);
   });
 
+  it('U024: an incomplete drift check reaches the caller as incomplete, with the reason a component was not compared', async () => {
+    const notCompared = { name: 'Sales/', type: 'Report', drift: 'Not compared', reason: 'a folder' };
+    pathExistsSpy.mockImplementation(async (p) => isTokenPath(p) || String(p).endsWith('drift-latest.json'));
+    readJsonSpy.mockImplementation(async (p) =>
+      String(p).endsWith('drift-latest.json')
+        ? { schemaVersion: '1', type: 'drift', timestamp: '2026-12-30T00:00:00Z', org: 'prod', data: { status: 'incomplete', direction: 'pull', comparedBy: 'content', components: [notCompared] } }
+        : {},
+    );
+    const res = await post(app, { requestId: 'dr24', kind: 'drift', component: 'sales' });
+    expect(res.body.data).toMatchObject({ driftStatus: 'incomplete', comparedBy: 'content', components: [notCompared] });
+  });
+
   it('U021: a failed drift run reaches the caller as an error status, not an empty clean list', async () => {
     pathExistsSpy.mockImplementation(async (p) => isTokenPath(p) || String(p).endsWith('drift-latest.json'));
     readJsonSpy.mockImplementation(async (p) =>

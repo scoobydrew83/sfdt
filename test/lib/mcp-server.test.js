@@ -485,6 +485,14 @@ describe('SfdtMcpServer', () => {
       expect(result.content[0].text).toContain('driftStatus');
     });
 
+    it('U023: sfdt_drift passes the direction on and needs no confirmation for it', async () => {
+      execa.mockResolvedValueOnce({ exitCode: 0, stdout: JSON.stringify({ status: 0, result: { driftStatus: 'incomplete', notCompared: 1 } }), stderr: '' });
+
+      const result = await callTool('sfdt_drift', { org: 'prod', direction: 'deploy' });
+      expect(execa).toHaveBeenCalledWith('node', expect.arrayContaining(['drift', '--json', '--org', 'prod', '--direction', 'deploy']), expect.anything());
+      expect(result.content[0].text).toContain('incomplete');
+    });
+
     it('executes sfdt_coverage (read-only, --json, optional org)', async () => {
       execa.mockResolvedValueOnce({ exitCode: 0, stdout: JSON.stringify({ orgWide: 82 }), stderr: '' });
 

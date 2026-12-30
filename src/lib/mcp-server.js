@@ -51,13 +51,18 @@ export const TOOLS = [
   },
   {
     name: 'sfdt_drift',
-    description: 'Run metadata drift detection between a target Salesforce org and local source directories.',
+    description: 'Run metadata drift detection between a target Salesforce org and local source directories. driftStatus is "clean" only when everything was compared and nothing differs, "drift" when a component differs, and "incomplete" when nothing differs but components were not compared (drift "Not compared", with a reason; notCompared counts them). An org without source tracking is compared by retrieving what the local source holds (comparedBy "content").',
     inputSchema: {
       type: 'object',
       properties: {
-        org: { type: 'string', description: 'Salesforce org alias. Defaults to config defaultOrg.' }
+        org: { type: 'string', description: 'Salesforce org alias. Defaults to config defaultOrg.' },
+        direction: { type: 'string', enum: ['pull', 'deploy'], description: 'pull (default): what a retrieve from the org would change in the local source. deploy: what a deploy of the local source would change in the org.' }
       }
-    }
+    },
+    examples: [
+      { description: 'What changed in the dev sandbox since the last retrieve', input: { org: 'dev' } },
+      { description: 'What a deploy of the local source would change in production', input: { org: 'prod', direction: 'deploy' } }
+    ]
   },
   {
     name: 'sfdt_compare',
@@ -1394,6 +1399,7 @@ export class SfdtMcpServer {
       case 'sfdt_drift': {
         const cmdArgs = ['drift', '--json'];
         if (args.org) cmdArgs.push('--org', args.org);
+        if (args.direction) cmdArgs.push('--direction', args.direction);
 
         return this.#runJson(name, cmdArgs);
       }

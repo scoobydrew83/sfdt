@@ -11,6 +11,8 @@ const CONFIG = {
   warn:          { cls: 'badge-warning',  label: 'Warning' },
   warning:       { cls: 'badge-warning',  label: 'Warning' },
   drift:         { cls: 'badge-warning',  label: 'Drift' },
+  incomplete:    { cls: 'badge-warning',  label: 'Incomplete' },
+  'not compared': { cls: 'badge-neutral', label: 'Not compared' },
   modified:      { cls: 'badge-modified', label: 'Modified' },
   added:         { cls: 'badge-modified', label: 'Added' },
   deleted:       { cls: 'badge-conflict', label: 'Deleted' },

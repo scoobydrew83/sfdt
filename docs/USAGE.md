@@ -1033,6 +1033,8 @@ Detects metadata drift between your local source files and a target org. Drift o
 ```bash
 sfdt drift
 sfdt drift --org staging
+sfdt drift --direction deploy       # what a deploy of the local source would change
+sfdt drift --fail-on-drift          # exit 1 when a component differs
 ```
 
 **Options:**
@@ -1040,10 +1042,24 @@ sfdt drift --org staging
 | Option | Description |
 |---|---|
 | `--org <alias>` | Target org alias to check for drift (defaults to `config.defaultOrg`) |
+| `--direction <pull\|deploy>` | `pull` (default): what a retrieve from the org would change in the local source. `deploy`: what a deploy of the local source would change in the org |
+| `--fail-on-drift` | Exit 1 when the status is `drift`. Without it the exit code says only whether the check ran |
+| `--json` | One JSON envelope on stdout: `driftStatus`, `direction`, `comparedBy`, `notCompared` and `components` |
 
 Use drift detection as a pre-deployment sanity check to ensure no one has been making changes directly in the org that would be overwritten by your deployment.
 
-The check runs `sf project retrieve preview --json`, which needs an org with source tracking (scratch orgs and sandboxes with tracking turned on). It reads the result's `toRetrieve` (changed in the org: **Modified** when a local file backs the component, **Added** when it does not), `toDelete` (**Deleted**: gone from the org, still in local source) and `conflicts` (changed on both sides: listed as conflicts, recorded as **Modified**). Components matched by `.forceignore` are counted and shown but are not drift. Only the JSON on stdout is read; what `sf` prints on stderr (such as an update notice) is shown when the preview fails. The command fails instead of reporting the org as clean when the preview cannot be read: `sf` exits non-zero or returns a non-zero `status`, `toRetrieve`, `toDelete` or `conflicts` is not an array, or a listed component has no `fullName`. A drift run started from the dashboard that fails is recorded in `logs/drift-latest.json` with status `error` ("drift is unknown"), never as clean; the Drift page, the dashboard card and the bridge `drift` kind (Chrome Drift Check tool) show that status.
+**The status** is `clean`, `drift` or `incomplete`. `clean` means that everything was compared and nothing differs. `incomplete` means that nothing that was compared differs, but one or more components were not compared: they are listed with the state **Not compared** and the reason, and `notCompared` counts them. `--fail-on-drift` fails on `drift` only; on `incomplete` it exits 0 and prints a warning. The dashboard (Drift page, dashboard card, Logs), the VS Code Org Health tree, the bridge `drift` kind (Chrome Drift Check tool) and the MCP tool `sfdt_drift` show `incomplete` as its own state, never as clean or in sync.
+
+**`--direction deploy`** reads `sf project deploy preview --json`: `toDeploy` is **Modified** (new or changed in the local source: the preview does not tell the two apart), `toDelete` is **Deleted** (deleted from the local source, still in the org), and `conflicts` are listed as conflicts.
+
+**An org without source tracking** (production, most Developer Edition orgs, a sandbox with tracking turned off). The Salesforce CLI cannot say what changed there, so `sfdt drift` says that the org has no source tracking, retrieves everything the local source holds into a temporary project, never into yours, and compares the files (the same comparison as `sfdt compare --content`). sfdt takes the answer from `tracksSource` in `sf org list`; when sf has no record for the org, the preview runs and its error `NonSourceTrackedOrgError` decides. Any other error of the preview stays an error.
+
+- **Modified**: both sides hold the component and the files differ. A file that was written by hand and deployed, and never retrieved since, also differs, because the org adds default values to it. Retrieve such a component once.
+- **Deleted** (with `--direction deploy`: **Added**): the local source holds it and the org does not. This is said only for a type whose listing in the org is complete; otherwise the component is **Not compared**.
+- **Added** (with `--direction deploy`: **Deleted**): only the org has it. This is reported for the types the local source uses, and only where the org lists nothing but components made by its users (classes, triggers, pages, flows, custom objects and fields and the like). A report, dashboard, document or email template is reported when its folder is in the local source. Standard and managed-package components are left out. Layouts, list views and other types in which the org lists its own components unmarked are not reported; `sfdt compare` lists everything the org holds.
+- **Not compared**: profiles and permission sets (a retrieve returns only a part of them), folders, a component the retrieve did not return, and a type the org could not list (shown under the name `*`). A component kept inside the file of its parent, such as a custom label, is covered by the comparison of that file.
+
+**An org with source tracking** (scratch orgs and sandboxes with tracking turned on). The check runs `sf project retrieve preview --json` and reads the result's `toRetrieve` (changed in the org: **Modified** when a local file backs the component, **Added** when it does not), `toDelete` (**Deleted**: gone from the org, still in local source) and `conflicts` (changed on both sides: listed as conflicts, recorded as **Modified**). Components matched by `.forceignore` are counted and shown but are not drift. Only the JSON on stdout is read; what `sf` prints on stderr (such as an update notice) is shown when the preview fails. The command fails instead of reporting the org as clean when the preview cannot be read: `sf` exits non-zero or returns a non-zero `status`, `toRetrieve`, `toDelete` or `conflicts` is not an array, or a listed component has no `fullName`. A drift run started from the dashboard that fails is recorded in `logs/drift-latest.json` with status `error` ("drift is unknown"), never as clean; the Drift page, the dashboard card and the bridge `drift` kind (Chrome Drift Check tool) show that status.
 
 **See also:** [Drift vs Compare](#drift-vs-compare-choosing-the-right-tool)
 

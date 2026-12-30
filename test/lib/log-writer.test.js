@@ -9,6 +9,7 @@ import {
   parseSfdtLogLines,
   writeRawLog,
 } from '../../src/lib/log-writer.js';
+import { driftStatusOf } from '../../src/lib/drift-status.js';
 
 let tmpDir;
 
@@ -68,8 +69,34 @@ describe('parseSfdtLogLines', () => {
   });
 
   it('returns empty arrays for null or undefined input', () => {
-    expect(parseSfdtLogLines(null)).toEqual({ checks: [], components: [] });
-    expect(parseSfdtLogLines(undefined)).toEqual({ checks: [], components: [] });
+    expect(parseSfdtLogLines(null)).toEqual({ checks: [], components: [], drift: {} });
+    expect(parseSfdtLogLines(undefined)).toEqual({ checks: [], components: [], drift: {} });
+  });
+
+  it('U024: reads the reason of a component that was not compared, and how the drift check compared', () => {
+    const parsed = parseSfdtLogLines([
+      'SFDT_LOG:drift:direction:pull',
+      'SFDT_LOG:drift:comparedBy:content',
+      'SFDT_LOG:component:Changed:ApexClass:Modified',
+      'SFDT_LOG:component:Admin:Profile:Not compared:it is partial: see the docs',
+    ]);
+    expect(parsed.drift).toEqual({ direction: 'pull', comparedBy: 'content' });
+    expect(parsed.components).toEqual([
+      { name: 'Changed', type: 'ApexClass', drift: 'Modified' },
+      { name: 'Admin', type: 'Profile', drift: 'Not compared', reason: 'it is partial: see the docs' },
+    ]);
+  });
+});
+
+describe('driftStatusOf', () => {
+  const notCompared = { name: 'Admin', type: 'Profile', drift: 'Not compared' };
+  const modified = { name: 'Changed', type: 'ApexClass', drift: 'Modified' };
+
+  it('U024: is clean only when there is no component, incomplete when one was not compared, and drift when one differs', () => {
+    expect(driftStatusOf([])).toBe('clean');
+    expect(driftStatusOf([notCompared])).toBe('incomplete');
+    expect(driftStatusOf([notCompared, modified])).toBe('drift');
+    expect(driftStatusOf([modified])).toBe('drift');
   });
 });
 

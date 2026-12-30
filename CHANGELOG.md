@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   copy is retrieved into a temporary project, never into yours. A component is then `different`, or
   `not-compared` with the reason (profiles and permission sets, members kept inside their parent's file, folders,
   and what a retrieve did not return). The dashboard's Compare page has the same option, **Compare content**.
+- **`sfdt drift --direction deploy`** (U023) shows what a deploy of the local source would change in the org,
+  from `sf project deploy preview`. The default, `pull`, is unchanged. The MCP tool `sfdt_drift` takes
+  `direction` as well.
+- **`sfdt drift --fail-on-drift`** (U023) exits 1 when a component differs. Without it the exit code is as before.
 - **Spring '27 (API 69.0) in the API-version registry** (U101), from Salesforce's developer docs, so
   `sfdt versions --advise --target 69` has facts to work from. It covers POST requests to the Tooling API's
   `executeAnonymous`, the wider Symbol API (beta) and the retirement of Apex saved at API 9.0–19.0, which
@@ -72,6 +76,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`sfdt drift` works on an org without source tracking** (U024), such as production. The Salesforce CLI cannot
+  say what changed there, and the command stopped with "drift is unknown". It now says that the org has no source
+  tracking, retrieves what the local source holds into a temporary project and compares the files. The dashboard
+  and the bridge run the same check.
+- **A drift check never calls an org clean when a part was not compared** (U024). Such a result has the new status
+  `incomplete`, and each component that was not compared is listed as **Not compared** with the reason. The
+  dashboard, the VS Code Org Health tree, the bridge and the MCP tool show it as its own state. The VS Code tree
+  showed "in sync" for every drift result, also one with drift or one that had failed; `sfdt drift --json`
+  reported `in_sync` when the check left no result.
+- **The drift result names the metadata type of each component** (U022), in `logs/drift-latest.json`, the
+  dashboard and the bridge. It was `Unknown` for every component.
 - **A comparison by names says so** (U025). `sfdt compare` prints that the content of the components in both was
   not compared, and `contentCompared` is in `logs/compare-latest.json` and in the bridge's answer. The dashboard's
   Compare page no longer compares content on every run, shows a component in both as **In both** rather than as

@@ -298,9 +298,10 @@ Each `failed[].error` is a short classified reason such as `http 404`, `http 307
 ### 3. Analysis & Observe
 
 #### `sfdt_drift`
-Runs metadata drift checks between local directories and the target org.
+Runs metadata drift checks between local directories and the target org. `driftStatus` is `clean` only when everything was compared and nothing differs, `drift` when a component differs, and `incomplete` when nothing differs but components were not compared (their `drift` is `Not compared`, with a `reason`; `notCompared` counts them). An org without source tracking is compared by retrieving what the local source holds (`comparedBy` is `content`); see `sfdt drift` in `docs/USAGE.md`.
 * **Arguments:**
   * `org` (string, optional): Target org.
+  * `direction` (`pull` | `deploy`, optional): `pull` (default) is what a retrieve from the org would change in the local source, `deploy` what a deploy of the local source would change in the org.
 
 #### `sfdt_compare`
 Compares metadata between two orgs, or local source and an org, by name. `contentCompared` in the result is `false`: `both` says that both sides have a member of that name, not that its content is the same. `notCompared` names the types that were left out.

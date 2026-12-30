@@ -1532,6 +1532,20 @@
           "description": "Target org alias to check for drift"
         },
         {
+          "flags": "--direction <pull|deploy>",
+          "name": "direction",
+          "required": false,
+          "default": "pull",
+          "description": "pull: what a retrieve from the org would change in the local source; deploy: what a deploy of the local source would change in the org"
+        },
+        {
+          "flags": "--fail-on-drift",
+          "name": "failOnDrift",
+          "required": false,
+          "default": null,
+          "description": "Exit 1 when drift is found"
+        },
+        {
           "flags": "--json",
           "name": "json",
           "required": false,

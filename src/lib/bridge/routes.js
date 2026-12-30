@@ -384,6 +384,8 @@ async function dispatch(request, { version, config, projectRoot, logDir, makeSuc
         org: snapshot?.org ?? null,
         driftStatus: payload?.status ?? snapshot?.driftStatus ?? null,
         ...(payload?.error ? { error: payload.error } : {}),
+        ...(payload?.direction ? { direction: payload.direction } : {}),
+        ...(payload?.comparedBy ? { comparedBy: payload.comparedBy } : {}),
         timestamp: snapshot?.timestamp ?? snapshot?.date ?? null,
         component: request.component ?? null,
         components,

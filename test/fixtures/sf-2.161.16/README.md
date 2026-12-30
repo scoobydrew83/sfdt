@@ -59,6 +59,21 @@ first table.
   `toDeploy` is empty. Unlike the hand-written
   `project-retrieve-preview.json`, the real `ignored` entry for a component that
   exists only in the org carries `operation` and no `path`.
+- `project-deploy-preview-real.json`: `sf project deploy preview --json`
+  captured from a Developer Edition scratch org with source tracking at API
+  68.0 with the installed CLI, then scrubbed (the project path is a placeholder;
+  no username, org id or URL is in it). The local source had one changed class,
+  one new class and one deleted class: `toDeploy` holds the changed and the new
+  one with nothing that tells them apart, `toDelete` the deleted one.
+- `project-retrieve-preview-not-tracked.json`: NOT captured from an org. No
+  production org may be used by this build, so the envelope is built from the
+  installed CLI's own code: `@salesforce/source-tracking` 8.1.16,
+  `lib/shared/remote/remoteSourceTrackingService.js`, throws
+  `new SfError('This org does not have source tracking.', 'NonSourceTrackedOrgError')`
+  when the org has no `SourceMember` object (production, most Developer Edition
+  orgs, a sandbox without tracking), and `sf project retrieve preview` and
+  `sf project deploy preview` end with it. The other keys follow the error
+  envelope of `project-retrieve-start-source-conflict-error-real.json`.
 - `project-deploy-report-validated.json`: `sf project deploy report --json` for
   a check-only validation that ran tests, captured from a Developer Edition
   scratch org at API 68.0 with the installed CLI, then scrubbed (ids, the
