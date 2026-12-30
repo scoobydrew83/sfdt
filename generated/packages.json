@@ -3,7 +3,7 @@
     {
       "path": "package.json",
       "name": "@sfdt/cli",
-      "version": "0.32.0",
+      "version": "0.32.1",
       "license": "Apache-2.0",
       "private": false,
       "engines": {
@@ -47,7 +47,7 @@
     {
       "path": "packages/plugin/package.json",
       "name": "@sfdt/plugin",
-      "version": "0.32.0",
+      "version": "0.32.1",
       "license": "Apache-2.0",
       "private": false,
       "engines": {
