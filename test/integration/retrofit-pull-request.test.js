@@ -1,6 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { createBackupProject, startingOrg, classFiles } from '../helpers/file-org.js';
 
@@ -30,9 +29,9 @@ const change = (edit) => {
   edit(org);
   project.setOrg(org);
 };
-const start = (args = []) => project.run(['retrofit', '--source', 'prod', '--metadata', 'ApexClass', '--pull-request', ...args], { env: { GH_STATE: ghFile } });
-const retrofit = (args = []) => {
-  const { code, out, err } = start(['--json', ...args]);
+const start = (args = [], env = {}) => project.run(['retrofit', '--source', 'prod', '--metadata', 'ApexClass', '--pull-request', ...args], { env: { GH_STATE: ghFile, ...env } });
+const retrofit = (args = [], env = {}) => {
+  const { code, out, err } = start(['--json', ...args], env);
   if (!out) throw new Error(`no JSON (exit ${code}): ${err}`);
   const envelope = JSON.parse(out);
   return { code, err, envelope, result: envelope.result ?? envelope.data, message: envelope.error?.message ?? envelope.message ?? JSON.stringify(envelope) };
@@ -61,20 +60,20 @@ describe('sfdt retrofit --pull-request', () => {
     expect(project.sfCalls().join()).not.toMatch(/deploy/);
   });
 
-  const tempFolders = () => fs.readdirSync(os.tmpdir()).filter((name) => name.startsWith('sfdt-retrofit-'));
 
   it.each([['ignores', '.sf/\n'], ['does not ignore', '']])('G10: never retrieves inside the project, so its source tracking stays as it was, when git %s .sf', (_name, ignored) => {
     project.write('.gitignore', ignored);
     project.git('add', '-A');
     project.git('commit', '-q', '-m', 'ignore');
     project.git('push', '-q', 'origin', 'main');
-    const before = tempFolders();
-    expect(retrofit().code).toBe(0);
+    const temp = path.join(project.root, 'temp');
+    fs.mkdirSync(temp);
+    expect(retrofit([], { TMPDIR: temp }).code).toBe(0);
     expect(fs.existsSync(path.join(project.dir, '.sf', 'orgs'))).toBe(false);
     expect(project.sfCalls().filter((call) => call.startsWith('project retrieve')).every((call) => call.includes('--ignore-conflicts'))).toBe(true);
     expect(remoteFiles().filter((file) => file.startsWith('.sf/'))).toEqual([]);
     expect(project.git('worktree', 'list').split('\n')).toHaveLength(1);
-    expect(tempFolders()).toEqual(before);
+    expect(fs.readdirSync(temp).filter((name) => name.startsWith('sfdt-retrofit-'))).toEqual([]);
   });
 
   it('G10: a batch that fails leaves nothing in the project, and the next run works', () => {
@@ -86,6 +85,19 @@ describe('sfdt retrofit --pull-request', () => {
     expect(project.git('worktree', 'list').split('\n')).toHaveLength(1);
     change((state) => { delete state.retrieveFails; });
     expect(retrofit().result.pullRequest.action).toBe('created');
+  });
+
+  it.each([['.sf', 0], ['force-app', 1]])('G10: writes nothing through a committed link %s', (link, exitCode) => {
+    const outside = path.join(project.root, 'outside');
+    fs.mkdirSync(outside);
+    fs.rmSync(path.join(project.dir, link), { recursive: true, force: true });
+    fs.symlinkSync(outside, path.join(project.dir, link));
+    project.git('add', '-A');
+    project.git('commit', '-q', '-m', 'link');
+    project.git('push', '-q', 'origin', 'main');
+    expect(retrofit().code).toBe(exitCode);
+    expect(fs.readdirSync(outside)).toEqual([]);
+    expect(project.git('status', '--porcelain')).toBe('');
   });
 
   it('G10: a second run updates the open pull request instead of opening another', () => {

@@ -7,8 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.32.0] - 2026-12-29
-
 ### Added
 
 - **A git history of an org** (G10): `sfdt monitor backup --commit` records the backup on a branch of its own
@@ -20,6 +18,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   holds the org's configuration: everyone who can read the repository can read it.
 - **`sfdt retrofit --pull-request`** (G10): pushes the retrofit commit on a branch of its own and opens a GitHub
   pull request into the current branch instead of deploying. A later run updates the open pull request.
+
+### Changed
+
+- **A backup no longer loses content without a word when two batches write the same file differently**: it is
+  `warn`, and a finding names the file.
+
+## [0.32.0] - 2026-12-29
+
+### Added
+
 - **Spring '27 (API 69.0) in the API-version registry** (U101), from Salesforce's developer docs, so
   `sfdt versions --advise --target 69` has facts to work from. It covers POST requests to the Tooling API's
   `executeAnonymous`, the wider Symbol API (beta) and the retirement of Apex saved at API 9.0–19.0, which
@@ -30,8 +38,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **`sfdt versions --advise` without an org or `--target` uses the newest generally available API version**, not
   the newest one in the registry, which can be a release that is still in preview.
-- **A backup no longer loses content without a word when two batches write the same file differently**: it is
-  `warn`, and a finding names the file.
 
 ### Removed
 

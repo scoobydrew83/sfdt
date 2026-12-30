@@ -52,8 +52,10 @@ async function copyWorkingSettings({ cwd, work, top, copy }) {
   for (const file of [path.join(cwd, 'sfdx-project.json'), ignore].filter(Boolean)) {
     const inRepository = path.relative(top, file);
     if (inRepository.startsWith('..') || path.isAbsolute(inRepository)) continue;
+    await fs.rm(path.join(copy, inRepository), { force: true });
     await fs.copyFile(file, path.join(copy, inRepository));
   }
+  for (const store of ['.sf', '.sfdx']) await fs.rm(path.join(work, store), { recursive: true, force: true });
   await fs.mkdir(path.join(work, '.sf'), { recursive: true });
   await fs.writeFile(path.join(work, '.sf', 'config.json'), JSON.stringify(await localConfig(cwd)));
 }
@@ -70,7 +72,13 @@ async function checkOutCopy({ git, cwd, head, stagePaths }) {
   try {
     await git.must('A temporary checkout could not be made', ['worktree', 'add', '--quiet', '--detach', copy, head]);
     const work = path.join(copy, path.relative(top, project));
-    for (const source of stagePaths) await fs.mkdir(path.join(work, source), { recursive: true });
+    for (const source of stagePaths) {
+      await fs.mkdir(path.join(work, source), { recursive: true });
+      const place = path.relative(copy, await fs.realpath(path.join(work, source)));
+      if (place.startsWith('..') || path.isAbsolute(place)) {
+        throw new Error(`"${source}" is a link that leads out of the repository, so --pull-request cannot retrieve into it.`);
+      }
+    }
     await copyWorkingSettings({ cwd: project, work, top, copy });
     return { work, close };
   } catch (err) {
