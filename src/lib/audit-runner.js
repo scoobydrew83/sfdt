@@ -1166,6 +1166,36 @@ export async function checkFieldDescriptions(orgAlias, { maxMissing = AUDIT_DEFA
   }
 }
 
+const DEPENDENCY_ROW_CAP = 2000;
+const DEPENDENCY_ID_BATCH = 200;
+const APEX_DEPENDENCY_SOQL =
+  "SELECT RefMetadataComponentId FROM MetadataComponentDependency WHERE RefMetadataComponentType = 'ApexClass'";
+
+async function readReferencedApexIds(orgAlias, classIds) {
+  const referenced = new Set();
+  const undecided = new Set();
+  const readRows = async (soql) => {
+    const rows = await query(orgAlias, soql, { tooling: true });
+    for (const row of rows) referenced.add(row.RefMetadataComponentId);
+    return rows.length;
+  };
+
+  if (await readRows(APEX_DEPENDENCY_SOQL) < DEPENDENCY_ROW_CAP) return { referenced, undecided };
+
+  const unseen = (ids) => ids.filter((id) => !referenced.has(id));
+  let pending = unseen(classIds);
+  while (pending.length > 0) {
+    const batch = pending.slice(0, DEPENDENCY_ID_BATCH);
+    const later = pending.slice(DEPENDENCY_ID_BATCH);
+    const idList = batch.map((id) => `'${id}'`).join(',');
+    const rowCount = await readRows(`${APEX_DEPENDENCY_SOQL} AND RefMetadataComponentId IN (${idList})`);
+    const left = rowCount < DEPENDENCY_ROW_CAP ? [] : unseen(batch);
+    if (left.length === batch.length) for (const id of left) undecided.add(id);
+    pending = left.length === batch.length ? later : [...left, ...later];
+  }
+  return { referenced, undecided };
+}
+
 /**
  * Unreferenced Apex — non-test classes that no other metadata component depends
  * on (Tooling MetadataComponentDependency). Complements the coverage-based
@@ -1177,27 +1207,27 @@ export async function checkApexUnreferenced(orgAlias) {
   try {
     const classes = await query(
       orgAlias,
-      `SELECT Name FROM ApexClass WHERE NamespacePrefix = null ORDER BY Name`,
+      `SELECT Id, Name FROM ApexClass WHERE NamespacePrefix = null ORDER BY Name`,
       { tooling: true },
     );
-    const deps = await query(
-      orgAlias,
-      `SELECT RefMetadataComponentName FROM MetadataComponentDependency WHERE RefMetadataComponentType = 'ApexClass'`,
-      { tooling: true },
-    );
+    const candidates = classes.filter((c) => !/(^test|test$)/i.test(c.Name));
+    const { referenced, undecided } = await readReferencedApexIds(orgAlias, candidates.map((c) => c.Id));
     // GUARD(test: test/lib/audit-runner.test.js::when no dependency data is available): with no dependency data every class would look unreferenced
-    if (deps.length === 0) {
+    if (referenced.size === 0) {
       return result(id, title, 'warn',
         'No dependency data available (MetadataComponentDependency empty or unsupported); unreferenced-Apex detection skipped', []);
     }
-    const referenced = new Set(deps.map((d) => d.RefMetadataComponentName));
-    const findings = classes
-      .filter((c) => !/(^test|test$)/i.test(c.Name) && !referenced.has(c.Name))
+    const findings = candidates
+      .filter((c) => !referenced.has(c.Id) && !undecided.has(c.Id))
       .map((c) => ({ name: c.Name }));
-    return result(id, title, findings.length ? 'warn' : 'ok',
-      findings.length
-        ? `${findings.length} Apex class(es) not referenced by any component (review for removal)`
-        : 'All Apex classes are referenced',
+    const undecidedNote = undecided.size
+      ? `; ${undecided.size} class(es) could not be decided because Salesforce cut off the dependency data`
+      : '';
+    const summary = findings.length
+      ? `${findings.length} Apex class(es) not referenced by any component (review for removal)`
+      : undecided.size ? 'No unreferenced Apex class found' : 'All Apex classes are referenced';
+    return result(id, title, findings.length || undecided.size ? 'warn' : 'ok',
+      `${summary}${undecidedNote}. Reports are not covered by this data.`,
       findings);
   } catch (err) {
     // GUARD(test: test/lib/audit-runner.test.js::when the Beta dependency API is rejected): the Beta dependency object is not available in every org

@@ -717,6 +717,7 @@ export default function Dependency() {
               <div className="graph-empty-hint">
                 Pick an org, enter a component name and type, then click <b>Add seed</b> to start
                 exploring. Click any node to expand its dependencies.
+                Salesforce leaves reports out of this data.
               </div>
             )}
 
