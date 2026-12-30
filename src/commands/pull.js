@@ -11,8 +11,8 @@ import { buildSourceDirArgs } from '../lib/source-dirs.js';
 import { buildRetrieveArgs, runRetrieveJson } from '../lib/retrieve-runner.js';
 import { wholeFileOf } from '../lib/shared-metadata-files.js';
 import {
-  whyCache, previewTrackedPull, trackedPull, recordTrackedPull, uncommittedFilesOf,
-  trackedWayLine, cacheWayLine, conflictLines, pulledLines, uncommittedLines,
+  whyCache, previewTrackedPull, runTrackedPull, uncommittedFilesOf,
+  trackedWayLine, cacheWayLine, conflictLines, uncommittedLines,
 } from '../lib/tracked-pull.js';
 import { print, emitJson, emitJsonError } from '../lib/output.js';
 import { resolveExitCode } from '../lib/exit-codes.js';
@@ -154,14 +154,14 @@ async function runPull(options) {
 async function pullChanges(config, run) {
   const { orgAlias, full = false } = run;
   let why = await whyCache(config, orgAlias, { full });
-  if (!why && !(await pullWithTracking(run))) why = `${orgAlias} has no source tracking`;
+  if (!why && !(await pullWithTracking(config, run))) why = `${orgAlias} has no source tracking`;
   if (!why) return;
   print.info(cacheWayLine(why));
   await smartPull(config, run);
 }
 
 /** @returns {Promise<boolean>} false when the org turned out to have no source tracking: nothing was done */
-async function pullWithTracking({ projectRoot, cacheDir, orgAlias, dryRun = false }) {
+async function pullWithTracking(config, { projectRoot, cacheDir, orgAlias, dryRun = false }) {
   if (dryRun) {
     const preview = await previewTrackedPull(orgAlias, { cwd: projectRoot });
     if (!preview.tracked) return false;
@@ -176,29 +176,23 @@ async function pullWithTracking({ projectRoot, cacheDir, orgAlias, dryRun = fals
   }
 
   const spinner = ora(`Retrieving what changed in ${orgAlias}...`).start();
-  let pulled;
+  let outcome;
   try {
-    pulled = await trackedPull(orgAlias, { cwd: projectRoot });
+    outcome = await runTrackedPull(config, orgAlias, { cwd: projectRoot, cacheDir });
   } catch (err) {
     spinner.fail('Retrieve failed');
     throw err;
   }
-  if (!pulled.tracked) {
-    spinner.stop();
-    return false;
-  }
-  if (pulled.conflicts.length > 0) {
-    spinner.fail('Nothing was retrieved');
-    print.info(trackedWayLine(orgAlias));
-    conflictLines(orgAlias, pulled.conflicts).forEach((line) => print.warning(line));
-    throw new Error(`The pull from ${orgAlias} stopped on conflicts; nothing was retrieved.`);
-  }
   spinner.stop();
-  print.info(trackedWayLine(orgAlias));
-  if (pulled.files.length > 0) recordTrackedPull(cacheDir, orgAlias, pulled);
-  const [summary, ...fileLines] = pulledLines(orgAlias, pulled.files).lines;
-  print.success(summary);
-  fileLines.forEach((line) => print.info(line));
+  if (!outcome.tracked) return false;
+  const [way, result, ...rest] = outcome.lines;
+  print.info(way);
+  if (!outcome.ok) {
+    [result, ...rest].forEach((line) => print.warning(line));
+    throw new Error(`The pull from ${orgAlias} stopped; nothing was retrieved.`);
+  }
+  print.success(result);
+  rest.forEach((line) => print.info(line));
   return true;
 }
 

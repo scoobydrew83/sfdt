@@ -10,7 +10,7 @@ vi.mock('../../src/lib/source-tracking.js', async (original) => ({ ...(await ori
 
 import { execa } from 'execa';
 import { orgTracksSource } from '../../src/lib/source-tracking.js';
-import { whyCache, previewTrackedPull, trackedPull, uncommittedFilesOf, recordTrackedPull, conflictLines } from '../../src/lib/tracked-pull.js';
+import { whyCache, previewTrackedPull, trackedPull, runTrackedPull, uncommittedFilesOf, recordTrackedPull, conflictLines } from '../../src/lib/tracked-pull.js';
 import { initCache, getRecordedMembers, recordMembers } from '../../src/lib/pull-cache.js';
 
 const FIXTURES = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'fixtures', 'sf-2.161.16');
@@ -201,5 +201,99 @@ describe('uncommittedFilesOf', () => {
 
   it('U019: answers null when git cannot say, as in a folder that is no repository', async () => {
     expect(await uncommittedFilesOf(config(), delta('Edited'))).toBeNull();
+  });
+});
+
+describe('runTrackedPull', () => {
+  let project;
+  let cacheDir;
+  let sfCalls;
+  const git = (...args) => execFileSync('git', args, { cwd: project, stdio: 'pipe' });
+  const config = () => ({ _projectRoot: project, defaultSourcePath: 'force-app/main/default' });
+  const classFile = (name) => path.join(project, 'force-app/main/default/classes', `${name}.cls`);
+  const previewOf = ({ toRetrieve = [], toDelete = [], conflicts = [] }) => {
+    const row = (name) => ({ type: 'ApexClass', fullName: name, path: classFile(name), projectRelativePath: `force-app/main/default/classes/${name}.cls` });
+    return JSON.stringify({ status: 0, result: { ignored: [], toRetrieve: toRetrieve.map(row), toDelete: toDelete.map(row), conflicts: conflicts.map(row) } });
+  };
+  const sfAnswersWith = async (preview, retrieve = fixture('project-retrieve-start-tracked-real.json')) => {
+    const { execa: real } = await vi.importActual('execa');
+    execa.mockImplementation((bin, args, options) => {
+      if (bin !== 'sf') return real(bin, args, options);
+      sfCalls.push(args.slice(0, 3).join(' '));
+      return Promise.resolve({ exitCode: 0, stdout: args[2] === 'preview' ? preview : retrieve, stderr: '' });
+    });
+  };
+
+  beforeEach(async () => {
+    sfCalls = [];
+    project = await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()), 'sfdt-x9-tracked-'));
+    cacheDir = path.join(project, '.sfdt', 'cache');
+    await fs.writeJson(path.join(project, 'sfdx-project.json'), { packageDirectories: [{ path: 'force-app', default: true }], sourceApiVersion: '68.0' });
+    for (const name of ['Changed', 'Gone']) {
+      await fs.outputFile(classFile(name), `public class ${name} {}`);
+      await fs.outputFile(`${classFile(name)}-meta.xml`, '<?xml version="1.0" encoding="UTF-8"?>\n<ApexClass xmlns="http://soap.sforce.com/2006/04/metadata">\n    <apiVersion>68.0</apiVersion>\n</ApexClass>\n');
+    }
+    await fs.outputFile(path.join(project, '.gitignore'), '.sfdt/\n');
+    git('init', '-q');
+    git('add', '-A');
+    git('-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-q', '-m', 'init');
+  });
+
+  afterEach(() => fs.remove(project));
+
+  it('U019: a class the org deleted that holds uncommitted work stops the pull before the retrieve, which would delete the file without a conflict', async () => {
+    await sfAnswersWith(previewOf({ toRetrieve: ['Changed'], toDelete: ['Gone'] }));
+    await fs.appendFile(classFile('Gone'), '// uncommitted work');
+
+    const outcome = await runTrackedPull(config(), 'dev', { cwd: project, cacheDir });
+
+    expect(sfCalls).toEqual(['project retrieve preview']);
+    expect(outcome).toMatchObject({ tracked: true, ok: false, components: 0 });
+    expect(outcome.lines).toContain('1 file(s) that the pull would overwrite or delete hold uncommitted changes. Nothing was retrieved:');
+    expect(outcome.lines).toContain('  force-app/main/default/classes/Gone.cls');
+    expect(await fs.readFile(classFile('Gone'), 'utf8')).toContain('// uncommitted work');
+  });
+
+  it('U019: a conflict in the preview stops the pull before the retrieve, which would already delete what the org deleted, and names every file of the component', async () => {
+    await sfAnswersWith(previewOf({ toDelete: ['Gone'], conflicts: ['Changed'] }));
+
+    const outcome = await runTrackedPull(config(), 'dev', { cwd: project, cacheDir });
+
+    expect(sfCalls).toEqual(['project retrieve preview']);
+    expect(outcome).toMatchObject({ tracked: true, ok: false, components: 0 });
+    expect(outcome.lines[0]).toMatch(/^Pulling with the source tracking of dev/);
+    expect(outcome.lines).toContain('1 component(s) changed both in dev and in the local source. Nothing was retrieved:');
+    expect(outcome.lines).toContain('  ApexClass Changed: force-app/main/default/classes/Changed.cls, force-app/main/default/classes/Changed.cls-meta.xml');
+  });
+
+  it('U019: with a clean tree it retrieves, records the sync and says what came', async () => {
+    await sfAnswersWith(previewOf({ toRetrieve: ['Changed'] }));
+
+    const outcome = await runTrackedPull(config(), 'dev', { cwd: project, cacheDir });
+
+    expect(sfCalls).toEqual(['project retrieve preview', 'project retrieve start']);
+    expect(outcome).toMatchObject({ tracked: true, ok: true, components: 1 });
+    expect(outcome.lines).toContain('Retrieved 1 component(s) from dev: 1 changed or new, 0 deleted.');
+    const db = initCache(cacheDir, 'dev');
+    const recorded = getRecordedMembers(db, 'ApexClass');
+    db.close();
+    expect([...recorded.keys()]).toEqual(['x9beta']);
+  });
+
+  it('U019: with nothing in the preview it retrieves nothing and says so', async () => {
+    await sfAnswersWith(previewOf({}));
+
+    const outcome = await runTrackedPull(config(), 'dev', { cwd: project, cacheDir });
+
+    expect(sfCalls).toEqual(['project retrieve preview']);
+    expect(outcome).toMatchObject({ tracked: true, ok: true, components: 0 });
+    expect(outcome.lines.at(-1)).toBe('Nothing to pull: dev has no changes since the last retrieve or deploy of this project.');
+  });
+
+  it('U019: an org without source tracking is handed back, by the preview or by the retrieve', async () => {
+    await sfAnswersWith(fixture('project-retrieve-preview-not-tracked.json'));
+    execa.mockImplementation(() => Promise.resolve({ exitCode: 1, stdout: fixture('project-retrieve-preview-not-tracked.json'), stderr: '' }));
+
+    expect(await runTrackedPull(config(), 'prod', { cwd: project, cacheDir })).toEqual({ tracked: false });
   });
 });

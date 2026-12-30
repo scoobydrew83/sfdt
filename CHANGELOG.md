@@ -35,10 +35,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the newest one in the registry, which can be a release that is still in preview.
 - **`sfdt pull` uses the source tracking of an org that has it** (U019), and so does the dashboard's delta pull.
   It retrieves what changed in the org since the project last retrieved or deployed, without listing an
-  inventory, and the first line of the output says which way the pull went. When a component changed on both
-  sides, nothing is retrieved: the pull names the files, says how to go on and exits 1. `--dry-run` shows the
-  preview of the org. The cache stays for an org without source tracking, for `--full` and for a project that
-  sets `pullConfig.metadataTypes`.
+  inventory, and the first line of the output says which way the pull went. It reads the preview of the org first:
+  when a component changed on both sides, nothing is retrieved, and the pull names the files, says how to go on
+  and exits 1. `--dry-run` shows the preview. The cache stays for an org without source tracking, for `--full`
+  and for a project that sets `pullConfig.metadataTypes`.
 
 ### Removed
 
@@ -88,9 +88,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **A pull with the cache no longer overwrites uncommitted work** (U019). Before it retrieves, it asks git about
-  the files of the components it is about to retrieve, and stops with their names when one holds uncommitted
-  changes.
+- **A pull never overwrites or deletes uncommitted work** (U019). Before it retrieves, `sfdt pull` asks git about
+  the files of the components it is about to retrieve or delete, and stops with their names when one holds
+  uncommitted changes. A pull with the cache overwrote them, and the Salesforce CLI deletes the changed file of a
+  component that was deleted in a source-tracked org without reporting a conflict.
 - **`sfdt drift` works on an org without source tracking** (U024), such as production. The Salesforce CLI cannot
   say what changed there, and the command stopped with "drift is unknown". It now says that the org has no source
   tracking, retrieves what the local source holds into a temporary project and compares the files. The dashboard

@@ -28,10 +28,7 @@ import { buildSourceDirArgs, packageDiffScope } from '../source-dirs.js';
 import { initCache, getDelta, updateCache } from '../pull-cache.js';
 import { DEFAULT_UI_PORT } from '../ui-port.js';
 import { parallelRetrieve } from '../parallel-retrieve.js';
-import {
-  whyCache, trackedPull, recordTrackedPull, uncommittedFilesOf,
-  trackedWayLine, cacheWayLine, conflictLines, pulledLines, uncommittedLines,
-} from '../tracked-pull.js';
+import { whyCache, runTrackedPull, uncommittedFilesOf, cacheWayLine, uncommittedLines } from '../tracked-pull.js';
 import { wholeFileOf } from '../shared-metadata-files.js';
 import { GRAPH_SOURCE_TYPES, resolveQueryFor, neighborsQuery } from '@sfdt/flow-core';
 import { runGapReport } from '../source-dependencies.js';
@@ -1094,18 +1091,10 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
     try {
       // GUARD(test: test/lib/gui-server-routes8.test.js::U019: the dashboard pulls with the tracking of the org, says so and lists no inventory): the dashboard and sfdt pull must choose the same way
       const why = mode === 'delta' ? await whyCache(config, org) : null;
-      const pulled = mode === 'delta' && !why ? await trackedPull(org, { cwd: projectRoot }) : null;
+      const pulled = mode === 'delta' && !why ? await runTrackedPull(config, org, { cwd: projectRoot, cacheDir }) : null;
       if (pulled?.tracked) {
-        say([trackedWayLine(org)]);
-        if (pulled.conflicts.length > 0) {
-          say(conflictLines(org, pulled.conflicts));
-          finish(1, 0);
-        } else {
-          if (pulled.files.length > 0) recordTrackedPull(cacheDir, org, pulled);
-          const { components, lines } = pulledLines(org, pulled.files);
-          say(lines);
-          finish(0, components);
-        }
+        say(pulled.lines);
+        finish(pulled.ok ? 0 : 1, pulled.components);
       } else if (mode === 'delta') {
         say([cacheWayLine(why ?? `${org} has no source tracking`)]);
         emit({ type: 'log', line: 'Fetching org inventory…' });

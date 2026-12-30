@@ -190,12 +190,32 @@ export function pulledLines(org, files) {
   };
 }
 
-/** What to say when the files a cache pull would overwrite hold uncommitted changes. */
+/** What to say when the files a pull would overwrite or delete hold uncommitted changes. */
 export const uncommittedLines = (files) => [
-  `${files.length} file(s) that the pull would overwrite hold uncommitted changes. Nothing was retrieved:`,
+  `${files.length} file(s) that the pull would overwrite or delete hold uncommitted changes. Nothing was retrieved:`,
   ...files.map((file) => `  ${file}`),
   'Commit or stash them, then pull again.',
 ];
+
+/**
+ * The local files of each component in `delta`, as `Type:name` → paths from the
+ * project root. A component kept inside the file of a parent has that file.
+ */
+async function localFilesOf(config, delta) {
+  const root = config._projectRoot ?? process.cwd();
+  const found = new Map();
+  for (const dir of normalizePackageDirs(config)) {
+    const { files } = await buildSourceInventory(path.join(root, dir), { projectRoot: root });
+    for (const [type, names] of delta) {
+      for (const name of names) {
+        const key = `${type}:${name}`;
+        const own = files.get(key) ?? files.get(sharedFileOf(type, name)) ?? [];
+        if (own.length > 0) found.set(key, [...(found.get(key) ?? []), ...own]);
+      }
+    }
+  }
+  return found;
+}
 
 /**
  * The files of the components in `delta` that git reports as changed, staged
@@ -216,14 +236,52 @@ export async function uncommittedFilesOf(config, delta) {
   );
   if (changed.size === 0) return [];
 
-  const held = new Set();
-  for (const dir of normalizePackageDirs(config)) {
-    const { files } = await buildSourceInventory(path.join(root, dir), { projectRoot: root });
-    for (const [type, names] of delta) {
-      for (const name of names) {
-        for (const file of files.get(`${type}:${name}`) ?? files.get(sharedFileOf(type, name)) ?? []) held.add(file);
-      }
-    }
+  const held = [...(await localFilesOf(config, delta)).values()].flat();
+  return [...new Set(held)].filter((file) => changed.has(file)).sort();
+}
+
+/**
+ * Pull with the org's source tracking, as `sfdt pull` and the dashboard do it.
+ *
+ * The preview comes first, and the retrieve runs only when the preview names
+ * no conflict and git reports no uncommitted change in a file of a component
+ * the pull would touch. Two things the Salesforce CLI (2.161.16) does make
+ * that necessary: a retrieve that ends with a conflict has already deleted the
+ * local files of the components the org deleted, and a component that the org
+ * deleted is no conflict for it even when its local file was changed, so the
+ * retrieve deletes that file with the changes in it.
+ *
+ * @param {object} config - loaded sfdt config
+ * @param {string} org
+ * @param {{ cwd: string, cacheDir: string }} options
+ * @returns {Promise<{ tracked: false } | { tracked: true, ok: boolean, components: number, lines: string[] }>}
+ *   `tracked: false`: the org has no source tracking and nothing was done.
+ *   `ok: false`: the pull stopped and retrieved nothing; `lines` say why and how to go on.
+ */
+export async function runTrackedPull(config, org, { cwd, cacheDir }) {
+  const preview = await previewTrackedPull(org, { cwd });
+  if (!preview.tracked) return { tracked: false };
+  const stopped = (lines) => ({ tracked: true, ok: false, components: 0, lines: [trackedWayLine(org), ...lines] });
+  const asDelta = (components) => {
+    const delta = new Map();
+    for (const { type, fullName } of components) delta.set(type, (delta.get(type) ?? new Set()).add(fullName));
+    return delta;
+  };
+  if (preview.conflicts.length > 0) {
+    const files = await localFilesOf(config, asDelta(preview.conflicts));
+    const named = preview.conflicts.flatMap((conflict) =>
+      (files.get(`${conflict.type}:${conflict.fullName}`) ?? [conflict.filePath]).map((filePath) => ({ ...conflict, filePath })));
+    return stopped(conflictLines(org, named));
   }
-  return [...held].filter((file) => changed.has(file)).sort();
+
+  const touched = asDelta(preview.changes);
+  const uncommitted = await uncommittedFilesOf(config, touched);
+  if (uncommitted?.length > 0) return stopped(uncommittedLines(uncommitted));
+
+  const pulled = preview.changes.length > 0 ? await trackedPull(org, { cwd }) : { tracked: true, conflicts: [], synced: [], files: [] };
+  if (!pulled.tracked) return { tracked: false };
+  if (pulled.conflicts.length > 0) return stopped(conflictLines(org, pulled.conflicts));
+  if (pulled.files.length > 0) recordTrackedPull(cacheDir, org, pulled);
+  const { components, lines } = pulledLines(org, pulled.files);
+  return { tracked: true, ok: true, components, lines: [trackedWayLine(org), ...lines] };
 }
