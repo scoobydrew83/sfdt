@@ -316,6 +316,21 @@ describe('runTrackedPull', () => {
     expect(await uncommittedFilesOf(settings, side)).toEqual(['../shared/classes/Side.cls']);
   });
 
+  it('U019: a pull that is cancelled during the preview does not retrieve', async () => {
+    const stop = new AbortController();
+    await sfAnswersWith(previewOf({ toRetrieve: ['Changed'], toDelete: ['Gone'] }));
+    const answer = execa.getMockImplementation();
+    execa.mockImplementation((...call) => {
+      if (call[0] === 'sf') stop.abort();
+      return answer(...call);
+    });
+
+    await expect(runTrackedPull(config(), 'dev', { cwd: project, cacheDir, signal: stop.signal })).rejects.toThrow('The pull was cancelled.');
+
+    expect(sfCalls).toEqual(['project retrieve preview']);
+    expect(execa.mock.calls.find(([bin]) => bin === 'sf')[2].cancelSignal).toBe(stop.signal);
+  });
+
   it('U019: a conflict in the preview stops the pull before the retrieve, which would already delete what the org deleted, and names every file of the component', async () => {
     await sfAnswersWith(previewOf({ toDelete: ['Gone'], conflicts: ['Changed'] }));
 

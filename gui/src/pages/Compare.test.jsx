@@ -59,3 +59,16 @@ it('U025: a result whose content was compared shows equal members as a match and
   expect(screen.queryByText(/Names only/)).toBeNull();
   expect(screen.getByTitle('only part of it')).toBeTruthy();
 });
+
+it('U100: a metadata type that was not compared is named, in a saved result and in a new one, and there is no match rate', async () => {
+  const notCompared = [{ type: 'ApexTrigger', reason: 'dev could not list it' }];
+  api.compareResult.mockResolvedValue({ target: 'dev', contentCompared: true, items: [{ type: 'ApexClass', member: 'Equal', status: 'both' }], notCompared });
+  render(<ComparePage />);
+  expect(await screen.findByText('ApexTrigger: dev could not list it')).toBeTruthy();
+  expect(screen.getByText(/Incomplete: 1 metadata type/)).toBeTruthy();
+  expect(screen.queryByText('100.0%')).toBeNull();
+  api.runCompare.mockResolvedValueOnce({ items: [], notCompared: [{ type: 'Flow', reason: 'dev could not list it' }] });
+  fireEvent.click(screen.getByRole('button', { name: 'Run comparison' }));
+  expect(await screen.findByText('Flow: dev could not list it')).toBeTruthy();
+  expect(screen.queryByText(/ApexTrigger/)).toBeNull();
+});

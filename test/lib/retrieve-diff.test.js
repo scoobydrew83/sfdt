@@ -108,6 +108,19 @@ describe('compareContent', () => {
     expect(requests).toHaveLength(1);
   });
 
+  it.each([
+    ['a byte that reads as a space', [0x89, 0x01, 0x02, 0xa0], [0x89, 0x01, 0x02, 0x20]],
+    ['a line break at the end', [0x89, 0x00, 0x02], [0x89, 0x00, 0x02, 0x0a]],
+  ])('U025: binary content is compared byte by byte: %s', async (_what, local, inOrg) => {
+    const image = (bytes) => ({ 'staticresources/Logo.png': Buffer.from(bytes), 'staticresources/Logo.resource-meta.xml': '<StaticResource/>' });
+    await writeAll(path.join(project, 'force-app/main/default'), image(local));
+    orgs.dev = { 'StaticResource:Logo': image(inOrg) };
+
+    const { results } = await compareContent(config(), { left: 'local', right: 'dev', members: members('StaticResource:Logo') });
+
+    expect(results.get('StaticResource:Logo')).toEqual({ status: 'different' });
+  });
+
   it('U024: a member of another package directory is compared, and one that is in two of them is not compared', async () => {
     const packageDirectories = [{ path: 'force-app' }, { path: 'extra' }];
     await writeAll(path.join(project, 'force-app/main/default'), filesOf['ApexClass:Same']());

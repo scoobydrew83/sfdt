@@ -35,6 +35,7 @@ export default function ComparePage() {
   const [running, setRunning]           = useState(false);
   const [items, setItems]               = useState([]);
   const [hasResult, setHasResult]       = useState(false);
+  const [leftOutTypes, setLeftOutTypes] = useState([]);
   const [phase2Active, setPhase2Active] = useState(false);
   const [withContent, setWithContent]   = useState(false);
   const [phase2Done, setPhase2Done]     = useState(0);
@@ -70,8 +71,10 @@ export default function ComparePage() {
   useEffect(() => {
     api.compareResult()
       .then((data) => {
-        if (data?.items?.length) {
-          setItems(data.contentCompared ? data.items.map(asContentStatus) : data.items);
+        if (data?.items?.length || data?.notCompared?.length) {
+          const saved = data.items ?? [];
+          setItems(data.contentCompared ? saved.map(asContentStatus) : saved);
+          setLeftOutTypes(data.notCompared ?? []);
           setHasResult(true);
           if (data.target) setTarget({ id: data.target, label: data.target });
           if (data.date) setLastScannedDate(data.date);
@@ -129,12 +132,14 @@ export default function ComparePage() {
     setStreamError(null);
     setRunning(true);
     setItems([]);
+    setLeftOutTypes([]);
     setHasResult(false);
     setPhase2Active(false);
     setActiveTab('All');
     try {
       const result = await api.runCompare(source.id, target.id);
       setItems(result.items ?? []);
+      setLeftOutTypes(result.notCompared ?? []);
       setHasResult(true);
       setLastScannedDate(result.date ?? new Date().toISOString());
       if (withContent && (result.items ?? []).some((i) => i.status === 'both')) startPhase2();
@@ -198,7 +203,7 @@ export default function ComparePage() {
   const removedCount  = items.filter((i) => i.status === 'target-only').length;
   const conflictCount = items.filter((i) => i.status === 'conflict').length;
   const diffCount     = modifiedCount + addedCount + removedCount + conflictCount;
-  const matchRate     = totalCount > 0 && namesOnlyCount === 0 ? (matchedCount / totalCount * 100).toFixed(1) + '%' : '—';
+  const matchRate     = totalCount > 0 && namesOnlyCount === 0 && leftOutTypes.length === 0 ? (matchedCount / totalCount * 100).toFixed(1) + '%' : '—';
 
   const filterTabs = [
     { label: 'All',       count: totalCount },
@@ -287,6 +292,15 @@ export default function ComparePage() {
           <span>
             Names only: the content of {namesOnlyCount} component(s) both sides hold was not compared. Tick Compare content and run the comparison again to compare it.
           </span>
+        </div>
+      )}
+
+      {hasResult && leftOutTypes.length > 0 && (
+        <div className="alert alert-warning mb-4" role="status">
+          <div>
+            Incomplete: {leftOutTypes.length} metadata type(s) were not compared and are missing below.
+            <ul>{leftOutTypes.map(({ type, reason }) => <li key={type}>{type}: {reason}</li>)}</ul>
+          </div>
         </div>
       )}
 

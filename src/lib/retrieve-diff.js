@@ -1,3 +1,4 @@
+import { isUtf8 } from 'node:buffer';
 import path from 'path';
 import fs from 'fs-extra';
 import { parallelRetrieve } from './parallel-retrieve.js';
@@ -79,11 +80,15 @@ const byPlaceInTheComponent = (files) => {
   return new Map(files.map((file) => [path.relative(base, file), file]));
 };
 
+const holdsText = (bytes) => isUtf8(bytes) && !bytes.includes(0);
+const withoutFinalSpace = (bytes) => bytes.toString('latin1').replace(/[ \t\r\n]+$/, '');
+
 async function sameFile(a, b) {
   const [left, right] = await Promise.all([fs.readFile(a), fs.readFile(b)]);
   if (left.equals(right)) return true;
+  if (!holdsText(left) || !holdsText(right)) return false;
   // GUARD(test: test/lib/retrieve-diff.test.js::U025: the local source is read where it is, and a line break at the end of a file is no difference): a retrieve leaves out the line break at the end of a class that an editor adds
-  return left.toString('latin1').trimEnd() === right.toString('latin1').trimEnd();
+  return withoutFinalSpace(left) === withoutFinalSpace(right);
 }
 
 async function sameFiles(a, b) {
@@ -102,7 +107,7 @@ async function sameFiles(a, b) {
  * member are compared. Nothing is written into the project.
  *
  * A member is `same` only when both sides hold the same files with the same
- * bytes, a line break at the end of a file aside. A member that cannot be
+ * bytes, spaces and line breaks at the end of a text file aside. A member that cannot be
  * compared this way is `not-compared` with the reason: a Profile or permission
  * set (see src/lib/access-retrieve.js), a member kept inside the file of its
  * parent, a folder, and a member a retrieve did not return.

@@ -1067,7 +1067,8 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
     const ac = new AbortController();
     let child;
 
-    req.on('close', () => {
+    // GUARD(test: test/lib/gui-server-routes8.test.js::U019: a client that cancels ends the pull with the tracking of the org): the request of a POST closes once its body is read, not when the client leaves
+    res.on('close', () => {
       ac.abort();
       if (child && !child.killed) child.kill();
     });
@@ -1092,7 +1093,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
     try {
       // GUARD(test: test/lib/gui-server-routes8.test.js::U019: the dashboard pulls with the tracking of the org, says so and lists no inventory): the dashboard and sfdt pull must choose the same way
       const why = mode === 'delta' ? await whyCache(config, org) : null;
-      const pulled = mode === 'delta' && !why ? await runTrackedPull(config, org, { cwd: projectRoot, cacheDir }) : null;
+      const pulled = mode === 'delta' && !why ? await runTrackedPull(config, org, { cwd: projectRoot, cacheDir, signal: ac.signal }) : null;
       if (pulled?.tracked) {
         say(pulled.lines);
         finish(pulled.ok ? 0 : 1, pulled.components);

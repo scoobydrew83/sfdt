@@ -14,6 +14,7 @@
  */
 
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from 'vitest';
+import http from 'node:http';
 import { Readable } from 'stream';
 import { EventEmitter } from 'events';
 
@@ -173,7 +174,7 @@ describe('POST /api/pull — delta mode on an org with source tracking', () => {
 
     const res = await pull();
 
-    expect(runTrackedPull).toHaveBeenCalledWith(MOCK_CONFIG, 'dev', { cwd: '/project', cacheDir: '/project/.sfdt/cache' });
+    expect(runTrackedPull).toHaveBeenCalledWith(MOCK_CONFIG, 'dev', { cwd: '/project', cacheDir: '/project/.sfdt/cache', signal: expect.any(AbortSignal) });
     expect(fetchOrgInventory).not.toHaveBeenCalled();
     expect(parallelRetrieve).not.toHaveBeenCalled();
     expect(linesOf(res)).toEqual(lines);
@@ -188,6 +189,35 @@ describe('POST /api/pull — delta mode on an org with source tracking', () => {
 
     expect(linesOf(res)).toEqual(lines);
     expect(collectSse(res.text).at(-1)).toMatchObject({ type: 'result', exitCode: 1, retrieved: 0 });
+  });
+
+  it('U019: a client that cancels ends the pull with the tracking of the org', async () => {
+    let signal;
+    const started = new Promise((resolve) => {
+      runTrackedPull.mockImplementation((_config, _org, options) => {
+        signal = options.signal;
+        resolve();
+        return new Promise((_resolve, reject) => { signal.addEventListener('abort', () => reject(new Error('The pull was cancelled.'))); });
+      });
+    });
+    const server = app.listen(0);
+    try {
+      const client = http.request({
+        host: '127.0.0.1', port: server.address().port, path: '/api/pull', method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-SFDT-CSRF': csrf, Origin: `http://localhost:${PORT}` },
+      });
+      client.on('error', () => {});
+      const answered = new Promise((resolve) => { client.on('response', resolve); });
+      client.end(JSON.stringify({ mode: 'delta', targetOrg: 'dev' }));
+      expect((await answered).statusCode).toBe(200);
+      await started;
+      await new Promise((resolve) => { setTimeout(resolve, 50); });
+      expect(signal.aborted).toBe(false);
+      client.destroy();
+      await vi.waitFor(() => expect(signal.aborted).toBe(true));
+    } finally {
+      server.close();
+    }
   });
 
   it('U019: an org that turns out to have no source tracking is pulled with the cache, and the log says why', async () => {

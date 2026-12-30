@@ -58,6 +58,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   not compared, and `contentCompared` is in `logs/compare-latest.json` and in the bridge's answer. The dashboard's
   Compare page no longer compares content on every run, shows a component in both as **In both** rather than as
   modified, and no longer shows a component it could not retrieve as modified.
+- **Cancel on the dashboard's Pull page stops the pull** (U019). It ended only the display: the retrieve went on and
+  still changed local files.
 - **Reports, dashboards, documents and email templates are in the org inventory** (U020, U028, U099). The org
   lists none of them without a folder, so `sfdt pull`, `sfdt compare`, `sfdt scan`, `sfdt retrofit` and
   `sfdt monitor backup` saw none. They are now listed folder by folder, a nested report folder under its whole path.
