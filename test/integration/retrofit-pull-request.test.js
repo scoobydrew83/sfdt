@@ -87,6 +87,18 @@ describe('sfdt retrofit --pull-request', () => {
     expect(retrofit().result.pullRequest.action).toBe('created');
   });
 
+  it('G10: leaves nothing behind when the run is interrupted', () => {
+    const temp = path.join(project.root, 'temp');
+    fs.mkdirSync(temp);
+    change((state) => { state.duringRetrieve = `kill -INT $(ps -o ppid= -p $PPID)`; });
+    expect(start([], { TMPDIR: temp }).code).not.toBe(0);
+    expect(fs.readdirSync(temp).filter((name) => name.startsWith('sfdt-retrofit-'))).toEqual([]);
+    expect(project.git('worktree', 'list').split('\n')).toHaveLength(1);
+    expect(project.git('status', '--porcelain')).toBe('');
+    change((state) => { delete state.duringRetrieve; });
+    expect(retrofit().result.pullRequest.action).toBe('created');
+  });
+
   it.each([['.sf', 0], ['force-app', 1]])('G10: writes nothing through a committed link %s', (link, exitCode) => {
     const outside = path.join(project.root, 'outside');
     fs.mkdirSync(outside);

@@ -65,12 +65,14 @@ async function checkOutCopy({ git, cwd, head, stagePaths }) {
   const project = await fs.realpath(cwd);
   const { folder, remove } = await createTemporaryFolder('sfdt-retrofit-');
   const copy = path.join(folder, 'project');
-  const close = async () => {
-    await git.run(['worktree', 'remove', '--force', copy]);
-    await remove();
-  };
   try {
-    await git.must('A temporary checkout could not be made', ['worktree', 'add', '--quiet', '--detach', copy, head]);
+    const failed = 'A temporary checkout could not be made';
+    const gitDir = await git.must(failed, ['rev-parse', '--absolute-git-dir']);
+    const env = { GIT_DIR: gitDir, GIT_WORK_TREE: copy, GIT_INDEX_FILE: path.join(folder, 'index') };
+    await fs.mkdir(copy);
+    const inCopy = gitIn(copy);
+    await inCopy.must(failed, ['read-tree', head], { env });
+    await inCopy.must(failed, ['checkout-index', '--all', '--index', '--quiet'], { env });
     const work = path.join(copy, path.relative(top, project));
     for (const source of stagePaths) {
       await fs.mkdir(path.join(work, source), { recursive: true });
@@ -80,9 +82,9 @@ async function checkOutCopy({ git, cwd, head, stagePaths }) {
       }
     }
     await copyWorkingSettings({ cwd: project, work, top, copy });
-    return { work, close };
+    return { work, env, close: remove };
   } catch (err) {
-    await close();
+    await remove();
     throw err;
   }
 }
@@ -130,15 +132,15 @@ export async function openRetrofitBranch({ cwd, source, stagePaths }) {
     if (pushed.failed) throw new Error(`The retrofit could not be pushed to "${branch}": ${reasonOf(pushed)}`);
   };
 
-  const { work, close } = await checkOutCopy({ git, cwd, head, stagePaths });
+  const { work, env, close } = await checkOutCopy({ git, cwd, head, stagePaths });
 
   const publish = async ({ message }) => {
     const failed = 'The retrofit could not be committed';
     const copy = gitIn(work);
     for (const folder of stagePaths) await fs.mkdir(path.join(work, folder), { recursive: true });
-    await copy.must(failed, ['add', '--', ...stagePaths]);
-    await copy.must(failed, ['reset', '--quiet', head, '--', '.sf', '.sfdx']);
-    const tree = await copy.must(failed, ['write-tree']);
+    await copy.must(failed, ['add', '--', ...stagePaths], { env });
+    await copy.must(failed, ['reset', '--quiet', head, '--', '.sf', '.sfdx'], { env });
+    const tree = await copy.must(failed, ['write-tree'], { env });
     if (tree === (await git.must(failed, ['rev-parse', `${head}^{tree}`]))) return null;
     const alreadyThere = tip && tree === (await git.must(failed, ['rev-parse', `${tip}^{tree}`])) && (await git.commitAt(`${tip}^`)) === head;
     const sha = alreadyThere
@@ -158,5 +160,5 @@ export async function openRetrofitBranch({ cwd, source, stagePaths }) {
     return { action: 'created', branch, base, url: created.trim().split('\n').at(-1), sha };
   };
 
-  return { branch, work, publish, close };
+  return { branch, work, env, publish, close };
 }

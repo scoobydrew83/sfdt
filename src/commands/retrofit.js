@@ -23,8 +23,8 @@ const DEFAULT_RETROFIT_TYPES = [
 
 const MAX_REASONS_SHOWN = 10;
 
-async function gitChangedFiles(cwd, paths = []) {
-  const res = await execa('git', ['status', '--porcelain', ...(paths.length ? ['--', ...paths] : [])], { cwd, reject: false });
+async function gitChangedFiles(cwd, paths = [], env = {}) {
+  const res = await execa('git', ['status', '--porcelain', ...(paths.length ? ['--', ...paths] : [])], { cwd, env, reject: false });
   return (res.stdout || '').split('\n').map((l) => l.trim()).filter(Boolean);
 }
 
@@ -75,7 +75,7 @@ async function retrofitSteps(options, result, warnings, opened) {
     projectRoot = ownBranch.work;
     config = { ...config, _projectRoot: projectRoot };
   }
-  const changedFiles = () => gitChangedFiles(projectRoot, ownBranch ? sourceOnly(stagePaths) : []);
+  const changedFiles = () => gitChangedFiles(projectRoot, ownBranch ? sourceOnly(stagePaths) : [], ownBranch?.env);
 
   const metadataTypes = options.metadata
     ? options.metadata.split(',').map((s) => s.trim()).filter(Boolean)
