@@ -181,8 +181,8 @@ export function checkSecrets(env, auth) {
 }
 
 /**
- * Flags an SFDX auth URL secret. It warns and never fails: whether Refresh
- * Token Rotation invalidates a stored auth URL is not yet confirmed (CHK-02).
+ * Flags an SFDX auth URL secret. It warns and never fails: the Salesforce CLI's
+ * default app keeps a stored auth URL working as long as it is used.
  */
 export function checkAuthUrlSecret(env) {
   const name = 'SFDX auth URL secret';
@@ -191,9 +191,9 @@ export function checkAuthUrlSecret(env) {
     'auth-url',
     name,
     'warn',
-    'SFDX_AUTH_URL stores a refresh token. If the connected app or external client app that issued it uses ' +
-      'Refresh Token Rotation (Salesforce enforces it for new apps that use refresh tokens), the stored token can ' +
-      'stop working once it rotates. JWT stores no refresh token: `sfdt ci init --auth jwt` generates that pipeline.',
+    'SFDX_AUTH_URL stores a refresh token. If it came from the Salesforce CLI default app, Salesforce ends it after ' +
+      '30 days without use. If it came from an app with Refresh Token Rotation (enforced for new apps that use ' +
+      'refresh tokens), it works only once, so it cannot be used for a pipeline. JWT stores no refresh token: `sfdt ci init --auth jwt` generates that pipeline.',
   );
 }
 

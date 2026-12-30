@@ -30,6 +30,7 @@ import { DEFAULT_UI_PORT } from '../ui-port.js';
 import { parallelRetrieve } from '../parallel-retrieve.js';
 import { whyCache, runTrackedPull, uncommittedFilesOf, cacheWayLine, uncommittedLines } from '../tracked-pull.js';
 import { wholeFileOf } from '../shared-metadata-files.js';
+import { checkManifestDependencies } from '../manifest-dependencies.js';
 import { GRAPH_SOURCE_TYPES, resolveQueryFor, neighborsQuery } from '@sfdt/flow-core';
 import { runGapReport } from '../source-dependencies.js';
 import { listPackages, comparePackages, readPackageNotes, writePackageNote } from '../packages-runner.js';
@@ -3247,26 +3248,6 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
   const depCache = new Map();
   const DEP_CACHE_TTL_MS = 5 * 60 * 1000;
 
-  /**
-   * Parse a package.xml string and return a Set of component names.
-   * Includes all <members> values regardless of metadata type.
-   */
-  function parseManifestComponents(xml) {
-    const members = new Set();
-    const matches = xml.matchAll(/<members>([^<]+)<\/members>/g);
-    for (const m of matches) {
-      const name = m[1].trim();
-      if (name && name !== '*') members.add(name);
-    }
-    return members;
-  }
-
-  /** Standard Salesforce types that are always present in an org — skip missing checks for these. */
-  const STANDARD_REF_TYPES = new Set([
-    'CustomObject', 'StandardEntity', 'CustomField', 'FlowDefinition',
-    'StandardField', 'AuraDefinitionBundle', 'LightningComponentBundle',
-  ]);
-
   /** Default graph source types = flow-core's default-on set (keeps API ⇄ GUI in lockstep). */
   const DEFAULT_GRAPH_TYPES = GRAPH_SOURCE_TYPES
     .filter((t) => t.graphDefaultOn)
@@ -3299,7 +3280,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
         return res.json(cached.data);
       }
 
-      const DEP_ROW_LIMIT = 5000;
+      const DEP_ROW_LIMIT = 2000;
       const inClause = typeList.map((t) => `'${t}'`).join(',');
       const soql = [
         'SELECT MetadataComponentId, MetadataComponentName, MetadataComponentType,',
@@ -3344,7 +3325,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
       }
 
       const nodes = [...nodesById.values()];
-      const truncated = records.length === DEP_ROW_LIMIT;
+      const truncated = records.length >= DEP_ROW_LIMIT;
       const payload = {
         nodes,
         edges,
@@ -3512,80 +3493,14 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
       }
 
       const xml = await readFileContained(projectRoot, absManifest, { label: 'manifest' });
-      const manifestComponents = parseManifestComponents(xml);
-
-      if (!manifestComponents.size) {
-        return res.json({ status: 'pass', missing: [], warnings: [] });
-      }
-
-      const nameList = [...manifestComponents].map((n) => `'${n.replace(/'/g, "''")}'`).join(',');
-
-      // GUARD(test: test/lib/gui-server-guards.test.js::does not query dependencies for a manifest too large for one SOQL query): the query would exceed the SOQL length limit
-      if (nameList.length > 15000) {
-        return res.status(200).json({
-          status: 'warn',
-          missing: [],
-          warnings: [{ name: 'MANIFEST_TOO_LARGE', type: 'system', referencedBy: [`Manifest has ${manifestComponents.size} components; dependency check limited to first batch`] }],
-        });
-      }
-
-      const soql = [
-        'SELECT MetadataComponentName, MetadataComponentType,',
-        'RefMetadataComponentName, RefMetadataComponentType',
-        'FROM MetadataComponentDependency',
-        `WHERE MetadataComponentName IN (${nameList})`,
-      ].join(' ');
-
-      let records = [];
       try {
-        records = await runToolingQuery(soql, safeOrg);
-      } catch (execErr) {
-        const errMsg = execErr.message;
+        res.json(await checkManifestDependencies(xml, (soql) => runToolingQuery(soql, safeOrg)));
+      } catch (queryErr) {
         // GUARD(test: test/lib/gui-server-routes.test.js::when MetadataComponentDependency is not queryable, not a 500): some orgs do not offer this object; the manifest is not at fault
-        return res.status(200).json({
-          status: 'warn',
-          missing: [],
-          warnings: [{
-            name: 'DEPENDENCY_API_UNAVAILABLE',
-            type: 'system',
-            referencedBy: [`Dependency data unavailable in this org (MetadataComponentDependency not queryable): ${String(errMsg).replace(/[\r\n]+/g, ' ').slice(0, 300)}`],
-          }],
-        });
+        if (!queryErr.isSfError) throw queryErr;
+        const reason = queryErr.message.replace(/[\r\n]+/g, ' ').slice(0, 300);
+        res.json({ status: 'unavailable', missing: [], notes: [`The dependencies could not be checked: ${reason}`] });
       }
-
-      const missingMap = new Map();
-      const warningsMap = new Map();
-
-      for (const rec of records) {
-        const refName = rec.RefMetadataComponentName;
-        const refType = rec.RefMetadataComponentType;
-        const srcName = rec.MetadataComponentName;
-
-        if (!refName) continue;
-        if (manifestComponents.has(refName)) continue;
-
-        const key = `${refType}:${refName}`;
-        const targetMap = STANDARD_REF_TYPES.has(refType) ? warningsMap : missingMap;
-
-        if (!targetMap.has(key)) {
-          targetMap.set(key, { name: refName, type: refType, referencedBy: [] });
-        }
-        const entry = targetMap.get(key);
-        if (srcName && !entry.referencedBy.includes(srcName)) {
-          entry.referencedBy.push(srcName);
-        }
-      }
-
-      const missing = [...missingMap.values()];
-      const warnings = [...warningsMap.values()];
-      let status = 'pass';
-      if (missing.length > 0) {
-        status = 'fail';
-      } else if (warnings.length > 0) {
-        status = 'warn';
-      }
-
-      res.json({ status, missing, warnings });
     } catch (err) {
       res.status(500).json({ error: err.message });
     }

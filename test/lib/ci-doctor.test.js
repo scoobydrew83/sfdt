@@ -215,6 +215,8 @@ describe('sfdt ci doctor — which secret is stored', () => {
     const r = checkAuthUrlSecret({ SFDX_AUTH_URL: AUTH_URL });
     expect(r.status).toBe('warn');
     expect(r.detail).toMatch(/Refresh Token Rotation/);
+    expect(r.detail).toMatch(/30 days without use/);
+    expect(r.detail).toMatch(/works only once/);
     expect(r.detail).toMatch(/--auth jwt/);
     expect(r.detail).not.toContain(AUTH_URL);
     expect(checkAuthUrlSecret({ ...JWT_ENV }).status).toBe('ok');

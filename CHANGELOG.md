@@ -74,6 +74,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   sign-in are the warning `Apex tests skipped — org unreachable`; every other failed test run is a failure, also
   when its text says "not found". With the installed CLI an alias that is not signed in was a failure before.
 
+### Fixed
+
+- **The dashboard's preflight dependency check works** (#205). Its query used a filter that Salesforce refuses, so it
+  never found anything and showed "Standard type dependencies detected". It now lists the components that the
+  manifest's Apex, flows, Lightning components, Visualforce and custom fields use and that are not in the manifest,
+  as a reminder to make sure the target org has them. It says what it could not check.
+- **Dependency checks take Salesforce's limit of 2,000 rows into account** (#203). `sfdt audit apex-unreferenced`
+  and `sfdt field usage` could call a class or field unreferenced when its references were cut off. They now ask
+  again for the ones they did not see, and report what stays unread as undecided or unknown. `sfdt dependencies`,
+  the dashboard's dependency data and the Dependency Explorer say when a list is incomplete. All of them say that
+  Salesforce leaves reports out of this data.
+- **The warning about SFDX auth URLs in CI says when the stored token ends** (#203): after 30 days without use for
+  the Salesforce CLI's default app, or after one use for an app with Refresh Token Rotation.
+
 ## [0.32.1] - 2026-12-29
 
 ### Changed

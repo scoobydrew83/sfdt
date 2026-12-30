@@ -97,32 +97,40 @@ function DependencyCheckSection() {
       </div>
     );
   } else if (depState === 'done' && depResult) {
-    const { status, missing = [], warnings = [] } = depResult;
+    const { status, missing = [], notes = [] } = depResult;
 
     if (status === 'pass') {
       rows.push(
         <div key="pass" className="subtask done">
           <span className="s-icon"><IconCheckCircle size={14} /></span>
-          <span className="s-name">All dependencies satisfied</span>
+          <span className="s-name">Everything the checked components use is in the manifest</span>
         </div>
       );
-    } else if (status === 'warn') {
+    } else if (status === 'unavailable') {
       rows.push(
-        <div key="warn" className="subtask active">
+        <div key="unavailable" className="subtask active">
+          <span className="s-icon"><IconAlertTri size={14} /></span>
+          <span className="s-name">Dependencies were not checked</span>
+        </div>
+      );
+    } else {
+      rows.push(
+        <div key="summary" className="subtask active">
           <span className="s-icon"><IconAlertTri size={14} /></span>
           <span className="s-name">
-            Standard type dependencies detected ({warnings.length} warning{warnings.length !== 1 ? 's' : ''})
+            {missing.length > 0
+              ? `${missing.length} component${missing.length !== 1 ? 's' : ''} used by this manifest ${missing.length !== 1 ? 'are' : 'is'} not in it. Make sure the target org has ${missing.length !== 1 ? 'them' : 'it'}.`
+              : 'No missing dependency found, but not everything could be checked'}
           </span>
         </div>
       );
-    } else if (status === 'fail') {
       const shown = missing.slice(0, MAX_MISSING_SHOWN);
       const overflow = missing.length - shown.length;
       shown.forEach((item, i) => {
         const referencedBy = item.referencedBy?.[0];
         rows.push(
-          <div key={i} className="subtask fail">
-            <span className="s-icon"><IconXCircle size={14} /></span>
+          <div key={i} className="subtask active">
+            <span className="s-icon"><IconAlertTri size={14} /></span>
             <span className="s-name">
               {item.name} ({item.type}){referencedBy ? ` — referenced by ${referencedBy}` : ''}
             </span>
@@ -131,13 +139,21 @@ function DependencyCheckSection() {
       });
       if (overflow > 0) {
         rows.push(
-          <div key="overflow" className="subtask fail">
+          <div key="overflow" className="subtask active">
             <span className="s-icon"><span style={{ fontSize: 12, lineHeight: 1 }}>—</span></span>
             <span className="s-name" style={{ fontStyle: 'italic' }}>… and {overflow} more</span>
           </div>
         );
       }
     }
+    notes.forEach((note, i) => {
+      rows.push(
+        <div key={`note-${i}`} className="subtask">
+          <span className="s-icon"><span style={{ fontSize: 12, lineHeight: 1 }}>—</span></span>
+          <span className="s-name" style={{ color: 'var(--fg-muted)' }}>{note}</span>
+        </div>
+      );
+    });
   }
 
   return (

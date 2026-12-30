@@ -1703,6 +1703,8 @@ sfdt audit licenses --json
 
 `audit` now runs ~15 checks — in addition to the originals it covers inactive flows, inactive validation rules, inactive workflow rules, unused permission sets, connected apps, missing field descriptions, unreferenced Apex, and object- and field-level access lint. Pass `--notify` to dispatch the resulting snapshot through the notifier. Beta/license-gated checks degrade to `warn` (never `error`) when the org can't run them, so a missing API never fails CI.
 
+`apex-unreferenced` splits its query when Salesforce's limit of 2,000 dependency rows cuts the answer off, so a class in use is not listed because of that limit. Salesforce leaves reports out of this data: check them yourself before you delete a class.
+
 Exits non-zero when any check reports `fail` **or** `error` status, so an unreachable org or a missing permission can't read as healthy in CI. Check thresholds are configured under the `audit` block in `.sfdt/config.json`.
 
 The `api-versions` check (and `sfdt versions`) flags components below `audit.minApiVersion` (default 45) and, by default, components more than `audit.apiVersionWarnBehind` = 8 versions behind the org's newest API version: the org max minus nine and older, about three years. That is the same cut as Salesforce Code Analyzer's `AvoidOldSalesforceApiVersions` rule (versions three or more years old). Set `apiVersionWarnBehind` to `0` to turn the relative check off; older `.sfdt/config.json` files written by `sfdt init` carry `0` and keep the old behaviour until changed.
@@ -2301,6 +2303,8 @@ The summary always says how much was read ("covering 1 of the last 7 days"), nam
 ### sfdt dependencies
 
 Answer "what references this component / what does this component reference" by querying `MetadataComponentDependency` (Tooling API), shaped via `@sfdt/flow-core`.
+
+Salesforce leaves reports out of this data and returns at most 2,000 rows for each direction. The result says so when a list was cut off.
 
 ```bash
 sfdt dependencies MyApexClass --type apex
@@ -3225,12 +3229,12 @@ sfdt ci init --provider github --type archive
   path), `SFDX_USERNAME`, and optionally `SFDX_INSTANCE_URL`. Nothing in these secrets expires on
   its own except the certificate.
 - **`sfdx-url`:** one `SFDX_AUTH_URL` secret (get it with `sf org auth show-sfdx-auth-url`). Still
-  supported, but an auth URL stores a refresh token. If the connected app or external client app
-  that issued it uses Refresh Token Rotation, which Salesforce enforces for new apps that use
-  refresh tokens, the stored token can stop working once it rotates and the pipeline then fails to
-  sign in. `sfdt ci init` prints a warning when it generates an `sfdx-url` pipeline and writes the
-  same warning into the file's header. It warns and does not refuse: whether rotation invalidates
-  a stored auth URL in practice is not yet confirmed.
+  supported, but an auth URL stores a refresh token. If it came from the Salesforce CLI's default
+  app, Salesforce ends the token after 30 days without use, so a pipeline that runs less often
+  stops signing in. If it came from an app with Refresh Token Rotation, which Salesforce enforces
+  for new apps that use refresh tokens, the token works only once, so it cannot be used for a
+  pipeline. `sfdt ci init` prints a warning when it generates an `sfdx-url` pipeline and writes it
+  into the file's header.
 
 **Evidence archive pipelines** (`--type archive`) run `sfdt audit archive --notify --json` every day and
 carry the archive from run to run. Keep the schedule daily. The archive is personal data (see
@@ -3286,7 +3290,7 @@ sfdt ci doctor --no-login --json                 # static checks only
 | Check | What it does | Worst status |
 |---|---|---|
 | CI secret | Finds `SFDX_AUTH_URL` and/or `SFDX_CONSUMER_KEY` + `SFDX_JWT_SECRET_KEY` + `SFDX_USERNAME`; names a missing JWT variable | warn |
-| SFDX auth URL secret | Flags an `SFDX_AUTH_URL` secret: its refresh token can stop working once Refresh Token Rotation rotates it. Warns, never fails | warn |
+| SFDX auth URL secret | Flags an `SFDX_AUTH_URL` secret: its refresh token ends after 30 days without use, or after one use if the app has Refresh Token Rotation on. Warns, never fails | warn |
 | Sign-in | Runs `sf org login sfdx-url` (auth URL through stdin) or `sf org login jwt` (key in a `0600` temp file, `SFDX_INSTANCE_URL` or `https://login.salesforce.com`) exactly as the generated pipelines do, in a throwaway home directory that is removed afterwards (sf telemetry is off for that run, so nothing writes to it later). It does not log out. A secret Salesforce rejects fails, with sf's reason; a sign-in that cannot reach Salesforce (`fetch failed`, DNS or connection errors) is an `error`: the secret was not tested | fail |
 | JWT certificate | With `--cert <file>`: fails when the certificate has expired or does not match `SFDX_JWT_SECRET_KEY`, warns when it expires within 30 days. Skipped without `--cert` | fail |
 | External Client App Dev Hub variables | `SF_SCRATCH_SIGNUP_CONNECTED_APP` and `SF_SCRATCH_SIGNUP_CALLBACK_URL`: warns when only one is set or one is empty | warn |
@@ -3554,7 +3558,7 @@ The dashboard's main pages:
 |---|---|---|
 | **Dashboard** | Summary stat cards: last test run (pass/fail/coverage), preflight status, drift status | `logs/preflight-latest.json`, `logs/drift-latest.json`, `logs/test-results/` |
 | **Test Runs** | Apex test history with coverage colouring; run tests from the UI | `logs/test-results/*.json` |
-| **Preflight** | Per-check pass/warn/fail list; run preflight from the UI | `logs/preflight-latest.json` |
+| **Preflight** | Per-check pass/warn/fail list; run preflight from the UI. The dependency check asks the default org what the first manifest of the Manifests page uses: its Apex, flows, Lightning components, Visualforce and custom fields are followed, and what they use outside the manifest is listed, so you can make sure the target org has it | `logs/preflight-latest.json` |
 | **Drift Detection** | Filterable component table (All / Clean / Drift); run drift check from the UI | `logs/drift-latest.json` |
 | **Compare** | Org comparison results: source-only, target-only, and shared components; XML diff of individual components; export source-only items as `package.xml` | `logs/compare-latest.json` |
 | **Review** | AI-powered code review results for the current branch | `logs/review-latest.json` |

@@ -223,8 +223,8 @@ export async function analyzeFieldUsage(
     if (depRows.length >= DEPENDENCY_ROW_CAP) {
       notes.push(
         `A dependency batch returned the maximum ${DEPENDENCY_ROW_CAP} rows, so references beyond ` +
-          `it were not read. Fields in that batch may show fewer references than they have — and a ` +
-          `field shown as unreferenced there may simply have been cut off.`,
+          `it were not read. Fields in that batch may show fewer references than they have. Fields ` +
+          `with none in it are checked again without the others, or reported as unknown.`,
       );
     }
 
@@ -236,9 +236,17 @@ export async function analyzeFieldUsage(
       list.push(row as unknown as Record<string, unknown>);
       grouped.set(key, list);
     }
+    const cutOff = depRows.length >= DEPENDENCY_ROW_CAP;
+    const unseen = cutOff ? batch.filter((id) => !grouped.has(id)) : [];
+    if (unseen.length > 0 && unseen.length < batch.length) batches.push(unseen);
     for (const id of batch) {
       const row = rowById.get(id);
       if (!row) continue;
+      if (cutOff && !grouped.has(id)) {
+        row.scannable = false;
+        continue;
+      }
+      row.scannable = true;
       const hits = grouped.get(id) ?? [];
       row.references = groupByType(hits, 'MetadataComponentName', 'MetadataComponentType');
       row.referenceCount = hits.length;
@@ -257,7 +265,7 @@ export async function analyzeFieldUsage(
     // GUARD(test: packages/flow-core/test/field-usage.test.ts::always states that the dependency API is incomplete once it scanned anything): without this note a clean result would read as proof
     notes.push(
       `References come from the Tooling API's MetadataComponentDependency, which does not record ` +
-        `an edge for every kind of reference. "Unreferenced" here means no edge was found — it is ` +
+        `an edge for every kind of reference and leaves out reports. "Unreferenced" here means no edge was found — it is ` +
         `not proof the field is unused. Run \`sfdt field impact <Object.Field>\` for a deeper scan ` +
         `of a specific field.`,
     );
