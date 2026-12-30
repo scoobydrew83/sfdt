@@ -11,6 +11,15 @@ import { emitJson, emitJsonError } from '../lib/output.js';
 import { resolveExitCode } from '../lib/exit-codes.js';
 import { runGapReport } from '../lib/source-dependencies.js';
 
+const DEPENDENCY_ROW_CAP = 2000;
+const REPORTS_NOTE = 'Salesforce leaves reports out of this data, so a report that uses the component is not listed.';
+
+function cutOffWarnings(refRows, refByRows) {
+  return [['references', refRows], ['referenced by', refByRows]]
+    .filter(([, rows]) => rows.length >= DEPENDENCY_ROW_CAP)
+    .map(([label]) => `The "${label}" list is incomplete: Salesforce returns at most ${DEPENDENCY_ROW_CAP} rows.`);
+}
+
 /**
  * `sfdt dependencies <name>` — show what a metadata component references and what
  * references it, via the Tooling API's MetadataComponentDependency object.
@@ -73,15 +82,19 @@ export function registerDependenciesCommand(program) {
         const references = groupByType(refRows, 'RefMetadataComponentName', 'RefMetadataComponentType');
         const referencedBy = groupByType(refByRows, 'MetadataComponentName', 'MetadataComponentType');
 
-        const result = { org: orgAlias, type, name, found: true, references, referencedBy };
+        const result = { org: orgAlias, type, name, found: true, references, referencedBy, notes: [REPORTS_NOTE] };
+        const warnings = cutOffWarnings(refRows, refByRows);
 
         if (jsonMode) {
-          emitJson(result);
+          emitJson(result, { warnings });
           return;
         }
 
         printGroups(`${type} ${name} references (${type} → others)`, references);
         printGroups(`Referenced by (others → ${type} ${name})`, referencedBy);
+        console.log('');
+        for (const warning of warnings) console.log(chalk.yellow(`  ${warning}`));
+        console.log(chalk.gray(`  ${REPORTS_NOTE}`));
       } catch (err) {
         if (jsonMode) {
           emitJsonError(err);

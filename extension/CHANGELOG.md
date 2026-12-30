@@ -18,6 +18,11 @@ All notable changes to `@sfdt/extension` are documented here. Format follows [Ke
   also tried an installed host. A stored "Native messaging host only" setting is still read as **Auto**. Remove an
   installed host with `sfdt extension uninstall-host`.
 
+### Fixed
+
+- **Dependency Explorer says when a list is incomplete.** Salesforce returns at most 2,000 rows for each list and
+  leaves reports out of this data; the results now say both.
+
 ## [0.19.0] - 2026-12-26
 
 Works with `@sfdt/cli` 0.27.0 or later. Activating, deactivating, deploying and rolling back a flow

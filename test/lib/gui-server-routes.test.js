@@ -753,12 +753,12 @@ describe('GET /api/dependencies', () => {
     expect(res.body.truncated).toBe(false);
     const call = vi.mocked(execaMock).mock.calls.at(-1);
     const soql = call[1][call[1].indexOf('--query') + 1];
-    expect(soql).toMatch(/LIMIT 5000/);
+    expect(soql).toMatch(/LIMIT 2000/);
   });
 
-  it('sets truncated=true when the record count hits the cap', async () => {
+  it('I203: sets truncated=true when the record count hits the most rows Salesforce returns', async () => {
     const { execa: execaMock } = await import('execa');
-    const records = Array.from({ length: 5000 }, (_, i) => ({
+    const records = Array.from({ length: 2000 }, (_, i) => ({
       MetadataComponentId: `s${i}`, MetadataComponentName: `C${i}`, MetadataComponentType: 'ApexClass',
       RefMetadataComponentId: `r${i}`, RefMetadataComponentName: `H${i}`, RefMetadataComponentType: 'ApexClass',
     }));
@@ -767,7 +767,7 @@ describe('GET /api/dependencies', () => {
     const res = await request(app).get('/api/dependencies?org=trunc');
     expect(res.status).toBe(200);
     expect(res.body.truncated).toBe(true);
-    expect(res.body.limit).toBe(5000);
+    expect(res.body.limit).toBe(2000);
   });
 });
 

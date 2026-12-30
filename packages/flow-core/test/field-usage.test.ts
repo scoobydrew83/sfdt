@@ -136,6 +136,24 @@ describe('analyzeFieldUsage — the three-state answer', () => {
     expect(vm.notes.some((n) => n.includes('maximum'))).toBe(true);
   });
 
+  it('I203: checks a field again when a full batch did not show it, and never calls it unreferenced unread', async () => {
+    const answer = (hidden: boolean) => ({
+      async toolingQuery<T>(soql: string): Promise<{ records: T[] }> {
+        if (soql.includes('FROM CustomField')) {
+          return { records: [{ Id: '00N1', DeveloperName: 'Region' }, { Id: '00N2', DeveloperName: 'Legacy' }] as T[] };
+        }
+        const full = Array(DEPENDENCY_ROW_CAP).fill({ RefMetadataComponentId: hidden ? 'other' : '00N1' });
+        const last = [{ RefMetadataComponentId: '00N2', MetadataComponentName: 'T', MetadataComponentType: 'ApexTrigger' }];
+        return { records: (soql.includes("'00N1'") ? full : last) as T[] };
+      },
+    });
+    const legacy = async (hidden: boolean) => (await analyzeFieldUsage(answer(hidden), { object: 'Account', fields: FIELDS }))
+      .rows.find((r) => r.name === 'Legacy__c');
+
+    expect(await legacy(false)).toMatchObject({ unreferenced: false, referenceCount: 1 });
+    expect(await legacy(true)).toMatchObject({ unreferenced: null, scannable: false });
+  });
+
   it('always states that the dependency API is incomplete once it scanned anything', async () => {
     const q = fakeQueries([[/FROM CustomField/, [{ Id: '00N1', DeveloperName: 'Region' }]]]);
     const vm = await analyzeFieldUsage(q, { object: 'Account', fields: FIELDS });

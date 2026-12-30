@@ -68,6 +68,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Dependency checks take Salesforce's limit of 2,000 rows into account** (#203). `sfdt audit apex-unreferenced`
+  and `sfdt field usage` could call a class or field unreferenced when its references were cut off. They now ask
+  again for the ones they did not see, and report what stays unread as undecided or unknown. `sfdt dependencies`,
+  the dashboard's dependency data and the Dependency Explorer say when a list is incomplete. All of them say that
+  Salesforce leaves reports out of this data.
+- **The warning about SFDX auth URLs in CI says when the stored token ends** (#203): after 30 days without use for
+  the Salesforce CLI's default app, or after one use for an app with Refresh Token Rotation.
 - `sfdt deploy` in a terminal saves what `sf` printed in the deploy history, also when the deploy failed. The entry of a
   successful deploy used to be empty, and a failed one had none, so `sfdt explain` had nothing to read. `sf` now shows
   its progress as plain lines there, as it already did for a validation. (#188)

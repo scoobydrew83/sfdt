@@ -3326,7 +3326,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
         return res.json(cached.data);
       }
 
-      const DEP_ROW_LIMIT = 5000;
+      const DEP_ROW_LIMIT = 2000;
       const inClause = typeList.map((t) => `'${t}'`).join(',');
       const soql = [
         'SELECT MetadataComponentId, MetadataComponentName, MetadataComponentType,',
@@ -3371,7 +3371,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
       }
 
       const nodes = [...nodesById.values()];
-      const truncated = records.length === DEP_ROW_LIMIT;
+      const truncated = records.length >= DEP_ROW_LIMIT;
       const payload = {
         nodes,
         edges,
