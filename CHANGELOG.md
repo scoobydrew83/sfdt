@@ -7,8 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.32.0] - 2026-12-29
-
 ### Added
 
 - **`sfdt compare --content`** (U025) also compares the content of the components both sides hold: each org's
@@ -25,6 +23,57 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   named for a type or folder that could not be listed, and a component whose absence the listing cannot prove is
   listed apart and never removed. The MCP tool `sfdt_retrofit` takes `includeDeletions`. A retrofit of a project
   that holds such components no longer ends with "source matches local source".
+
+### Changed
+
+- **`sfdt pull` uses the source tracking of an org that has it** (U019), and so does the dashboard's delta pull.
+  It retrieves what changed in the org since the project last retrieved or deployed, without listing an
+  inventory, and the first line of the output says which way the pull went. It reads the preview of the org first:
+  when a component changed on both sides, nothing is retrieved, and the pull names the files, says how to go on
+  and exits 1. `--dry-run` shows the preview. The cache stays for an org without source tracking, for `--full`
+  and for a project that sets `pullConfig.metadataTypes`.
+
+### Fixed
+
+- **A pull never overwrites or deletes uncommitted work** (U019). Before it retrieves, `sfdt pull` asks git about
+  the files of the components it is about to retrieve or delete, and stops with their names when one holds
+  uncommitted changes. A pull with the cache overwrote them, and the Salesforce CLI deletes the changed file of a
+  component that was deleted in a source-tracked org without reporting a conflict.
+- **`sfdt drift` works on an org without source tracking** (U024), such as production. The Salesforce CLI cannot
+  say what changed there, and the command stopped with "drift is unknown". It now says that the org has no source
+  tracking, retrieves what the local source holds into a temporary project and compares the files. The dashboard
+  and the bridge run the same check.
+- **A drift check never calls an org clean when a part was not compared** (U024). Such a result has the new status
+  `incomplete`, and each component that was not compared is listed as **Not compared** with the reason. The
+  dashboard, the VS Code Org Health tree, the bridge and the MCP tool show it as its own state. The VS Code tree
+  showed "in sync" for every drift result, also one with drift or one that had failed; `sfdt drift --json`
+  reported `in_sync` when the check left no result.
+- **The drift result names the metadata type of each component** (U022), in `logs/drift-latest.json`, the
+  dashboard and the bridge. It was `Unknown` for every component.
+- **A comparison by names says so** (U025). `sfdt compare` prints that the content of the components in both was
+  not compared, and `contentCompared` is in `logs/compare-latest.json` and in the bridge's answer. The dashboard's
+  Compare page no longer compares content on every run, shows a component in both as **In both** rather than as
+  modified, and no longer shows a component it could not retrieve as modified.
+- **Reports, dashboards, documents and email templates are in the org inventory** (U020, U028, U099). The org
+  lists none of them without a folder, so `sfdt pull`, `sfdt compare`, `sfdt scan`, `sfdt retrofit` and
+  `sfdt monitor backup` saw none. They are now listed folder by folder, a nested report folder under its whole path.
+- **`sfdt scan` and `sfdt compare` list child types** (U099): `CustomField`, `ListView`, `WorkflowAlert` and the
+  others the org names. `sfdt compare` no longer shows a child type as one-sided because only one side lists it.
+- **`sfdt scan`, `sfdt compare`, `sfdt pull` and `sfdt monitor backup` say what the inventory did not cover**
+  (U100): types that could not be listed, types the org cannot list, and folders that could not be listed.
+  `sfdt compare` leaves such a type out instead of showing its members as one-sided (`notCompared`), a pull no
+  longer calls the org up to date, and a backup that could not list a type or folder is `warn`, not `ok`.
+- **`sfdt compare` marks standard and managed-package members that only one side has** (`origin` in
+  `logs/compare-latest.json`), as far as the org says which they are.
+- **`sfdt preflight` reads "org unreachable" from the error name the Salesforce CLI gives** (U036), not from
+  English words in its message. An alias that is not signed in, a domain that does not resolve and an expired
+  sign-in are the warning `Apex tests skipped — org unreachable`; every other failed test run is a failure, also
+  when its text says "not found". With the installed CLI an alias that is not signed in was a failure before.
+
+## [0.32.0] - 2026-12-29
+
+### Added
+
 - **Spring '27 (API 69.0) in the API-version registry** (U101), from Salesforce's developer docs, so
   `sfdt versions --advise --target 69` has facts to work from. It covers POST requests to the Tooling API's
   `executeAnonymous`, the wider Symbol API (beta) and the retirement of Apex saved at API 9.0–19.0, which
@@ -35,12 +84,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **`sfdt versions --advise` without an org or `--target` uses the newest generally available API version**, not
   the newest one in the registry, which can be a release that is still in preview.
-- **`sfdt pull` uses the source tracking of an org that has it** (U019), and so does the dashboard's delta pull.
-  It retrieves what changed in the org since the project last retrieved or deployed, without listing an
-  inventory, and the first line of the output says which way the pull went. It reads the preview of the org first:
-  when a component changed on both sides, nothing is retrieved, and the pull names the files, says how to go on
-  and exits 1. `--dry-run` shows the preview. The cache stays for an org without source tracking, for `--full`
-  and for a project that sets `pullConfig.metadataTypes`.
 
 ### Removed
 
@@ -108,40 +151,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **A pull never overwrites or deletes uncommitted work** (U019). Before it retrieves, `sfdt pull` asks git about
-  the files of the components it is about to retrieve or delete, and stops with their names when one holds
-  uncommitted changes. A pull with the cache overwrote them, and the Salesforce CLI deletes the changed file of a
-  component that was deleted in a source-tracked org without reporting a conflict.
-- **`sfdt drift` works on an org without source tracking** (U024), such as production. The Salesforce CLI cannot
-  say what changed there, and the command stopped with "drift is unknown". It now says that the org has no source
-  tracking, retrieves what the local source holds into a temporary project and compares the files. The dashboard
-  and the bridge run the same check.
-- **A drift check never calls an org clean when a part was not compared** (U024). Such a result has the new status
-  `incomplete`, and each component that was not compared is listed as **Not compared** with the reason. The
-  dashboard, the VS Code Org Health tree, the bridge and the MCP tool show it as its own state. The VS Code tree
-  showed "in sync" for every drift result, also one with drift or one that had failed; `sfdt drift --json`
-  reported `in_sync` when the check left no result.
-- **The drift result names the metadata type of each component** (U022), in `logs/drift-latest.json`, the
-  dashboard and the bridge. It was `Unknown` for every component.
-- **A comparison by names says so** (U025). `sfdt compare` prints that the content of the components in both was
-  not compared, and `contentCompared` is in `logs/compare-latest.json` and in the bridge's answer. The dashboard's
-  Compare page no longer compares content on every run, shows a component in both as **In both** rather than as
-  modified, and no longer shows a component it could not retrieve as modified.
-- **Reports, dashboards, documents and email templates are in the org inventory** (U020, U028, U099). The org
-  lists none of them without a folder, so `sfdt pull`, `sfdt compare`, `sfdt scan`, `sfdt retrofit` and
-  `sfdt monitor backup` saw none. They are now listed folder by folder, a nested report folder under its whole path.
-- **`sfdt scan` and `sfdt compare` list child types** (U099): `CustomField`, `ListView`, `WorkflowAlert` and the
-  others the org names. `sfdt compare` no longer shows a child type as one-sided because only one side lists it.
-- **`sfdt scan`, `sfdt compare`, `sfdt pull` and `sfdt monitor backup` say what the inventory did not cover**
-  (U100): types that could not be listed, types the org cannot list, and folders that could not be listed.
-  `sfdt compare` leaves such a type out instead of showing its members as one-sided (`notCompared`), a pull no
-  longer calls the org up to date, and a backup that could not list a type or folder is `warn`, not `ok`.
-- **`sfdt compare` marks standard and managed-package members that only one side has** (`origin` in
-  `logs/compare-latest.json`), as far as the org says which they are.
-- **`sfdt preflight` reads "org unreachable" from the error name the Salesforce CLI gives** (U036), not from
-  English words in its message. An alias that is not signed in, a domain that does not resolve and an expired
-  sign-in are the warning `Apex tests skipped — org unreachable`; every other failed test run is a failure, also
-  when its text says "not found". With the installed CLI an alias that is not signed in was a failure before.
 - `sfdt deploy` in a terminal saves what `sf` printed in the deploy history, also when the deploy failed. The entry of a
   successful deploy used to be empty, and a failed one had none, so `sfdt explain` had nothing to read. `sf` now shows
   its progress as plain lines there, as it already did for a validation. (#188)
