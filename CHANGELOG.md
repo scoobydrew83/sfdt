@@ -73,9 +73,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   English words in its message. An alias that is not signed in, a domain that does not resolve and an expired
   sign-in are the warning `Apex tests skipped — org unreachable`; every other failed test run is a failure, also
   when its text says "not found". With the installed CLI an alias that is not signed in was a failure before.
-
-### Fixed
-
 - **The dashboard's preflight dependency check works** (#205). Its query used a filter that Salesforce refuses, so it
   never found anything and showed "Standard type dependencies detected". It now lists the components that the
   manifest's Apex, flows, Lightning components, Visualforce and custom fields use and that are not in the manifest,
