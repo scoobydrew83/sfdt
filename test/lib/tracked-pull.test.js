@@ -301,7 +301,7 @@ describe('runTrackedPull', () => {
     expect(await runTrackedPull(config(), 'dev', { cwd: project, cacheDir })).toMatchObject({ ok: true });
   });
 
-  it('U019: a package directory next to the project is guarded too', async () => {
+  it.each(['force-app', '.'])('U019: a package directory next to the project is guarded too, with %s as the other one', async (own) => {
     const inside = path.join(project, 'sf');
     await fs.outputFile(path.join(project, 'shared/classes/Side.cls'), 'public class Side {}');
     await fs.ensureDir(inside);
@@ -309,7 +309,7 @@ describe('runTrackedPull', () => {
     git('-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-q', '-m', 'side');
     const { execa: real } = await vi.importActual('execa');
     execa.mockImplementation(real);
-    const settings = { _projectRoot: inside, packageDirectories: [{ path: 'force-app' }, { path: '../shared' }] };
+    const settings = { _projectRoot: inside, packageDirectories: [{ path: own }, { path: '../shared' }] };
     const side = new Map([['ApexClass', new Set(['Side'])]]);
     expect(await uncommittedFilesOf(settings, side)).toEqual([]);
     await fs.appendFile(path.join(project, 'shared/classes/Side.cls'), '// work');

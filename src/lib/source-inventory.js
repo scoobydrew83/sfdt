@@ -84,7 +84,8 @@ export async function buildSourceInventory(absDir, { projectRoot } = {}) {
 export async function buildProjectInventory(config) {
   const root = config._projectRoot ?? process.cwd();
   const all = packageDirsOf(config);
-  const homeOf = (file) => all.filter((dir) => isUnderFolders([dir], file)).sort((a, b) => b.length - a.length)[0];
+  const depthOf = (dir) => (dir === '.' ? 0 : dir.split('/').length);
+  const homeOf = (file) => all.filter((dir) => isUnderFolders([dir], file)).sort((a, b) => depthOf(b) - depthOf(a))[0];
   const outermost = all.filter((dir) => !all.some((other) => other !== dir && isUnderFolders([other], dir)));
   const inventory = new Map();
   const files = new Map();

@@ -143,6 +143,25 @@ describe('fetchLocalInventory', () => {
     }
   });
 
+  it('U024: a directory outside the project is read next to one that is the whole project', async () => {
+    const area = await fs.mkdtemp(path.join(os.tmpdir(), 'sfdt-x9-whole-'));
+    try {
+      for (const file of ['sf/main/classes/Twice.cls', 'sf/x/classes/Twice.cls', 'shared/classes/Side.cls']) {
+        await fs.mkdir(path.join(area, path.dirname(file)), { recursive: true });
+        await fs.writeFile(path.join(area, file), 'public class X {}');
+      }
+      const { files, split } = await buildProjectInventory({
+        _projectRoot: path.join(area, 'sf'),
+        packageDirectories: [{ path: '.' }, { path: 'x' }, { path: '../shared' }],
+      });
+      expect(files.get('ApexClass:Side')).toEqual(['../shared/classes/Side.cls']);
+      expect(files.get('ApexClass:Twice')).toEqual(['main/classes/Twice.cls', 'x/classes/Twice.cls']);
+      expect([...split]).toEqual(['ApexClass:Twice']);
+    } finally {
+      await fs.rm(area, { recursive: true, force: true });
+    }
+  });
+
   it('U026: types the suffix table never knew are in the local inventory, so compare stops calling them target-only', async () => {
     const inventory = await fetchLocalInventory({
       _projectRoot: PROJECT,

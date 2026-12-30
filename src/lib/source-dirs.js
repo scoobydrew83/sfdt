@@ -98,7 +98,7 @@ export function packageDiffScope(config, packages = config.packageDirectories) {
 export function isUnderFolders(folders, filePath) {
   return folders.some((folder) => {
     const dir = folder.replace(/\/+$/, '');
-    return dir === '.' || filePath.startsWith(`${dir}/`);
+    return dir === '.' ? !/^\.\.(\/|$)/.test(filePath) : filePath.startsWith(`${dir}/`);
   });
 }
 

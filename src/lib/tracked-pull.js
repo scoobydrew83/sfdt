@@ -199,9 +199,9 @@ export const uncommittedLines = (files) => [
 export function unguardedDeletionLines(org, files) {
   const named = [...new Set(files)].sort();
   return [
-    `${named.length} file(s) belong to components that were deleted in ${org}, and git holds no copy to compare them with (no git repository, or git ignores them). Nothing was retrieved:`,
+    `${named.length} file(s) belong to components that were deleted in ${org}, and the project's git repository holds no copy to compare them with (there is none, it ignores them, or they are outside it or in a submodule). Nothing was retrieved:`,
     ...named.map((file) => `  ${file}`),
-    'Commit them to git and pull again. Or save what you want to keep, and let the Salesforce CLI delete the components without a check:',
+    'Commit them there (git add -f for ignored files) and pull again. Or save what you want to keep, and let the Salesforce CLI delete the components without a check:',
     `  sf project retrieve start --target-org ${org}`,
   ];
 }
