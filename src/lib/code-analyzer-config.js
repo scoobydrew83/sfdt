@@ -65,7 +65,6 @@ function lowerCaseKeys(value) {
   return Object.fromEntries(entriesOf(value).map(([key, set]) => [key.toLowerCase(), set]));
 }
 
-/** The files in the project that choose what Code Analyzer reports, whether they exist or not. */
 export function analyzerConfigFiles(projectRoot) {
   let ignoreFile;
   try {

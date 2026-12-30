@@ -152,7 +152,6 @@ async function deployChanges(root, from) {
   return { replacements, registry };
 }
 
-/** The files that choose what Code Analyzer reports and are new, changed or gone since the base. */
 async function changedAnalyzerConfig(root, from) {
   const files = analyzerConfigFiles(root);
   const exists = (file) => fs.existsSync(path.resolve(root, file));
