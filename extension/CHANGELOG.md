@@ -4,6 +4,11 @@ All notable changes to `@sfdt/extension` are documented here. Format follows [Ke
 
 ## [Unreleased]
 
+### Fixed
+
+- **Dependency Explorer says when a list is incomplete.** Salesforce returns at most 2,000 rows for each list and
+  leaves reports out of this data; the results now say both.
+
 ## [0.20.0] - 2026-12-29
 
 Works with `@sfdt/cli` 0.27.0 or later. Activating, deactivating, deploying and rolling back a flow
@@ -22,11 +27,6 @@ through `sfdt ui` needs `@sfdt/cli` 0.30.0 or later, which speaks bridge protoco
   connection. This changes something only in a custom build with Chrome's `nativeMessaging` permission, where **Auto**
   also tried an installed host. A stored "Native messaging host only" setting is still read as **Auto**. Remove an
   installed host with `sfdt extension uninstall-host`.
-
-### Fixed
-
-- **Dependency Explorer says when a list is incomplete.** Salesforce returns at most 2,000 rows for each list and
-  leaves reports out of this data; the results now say both.
 
 ## [0.19.0] - 2026-12-26
 
