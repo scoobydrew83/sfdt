@@ -20,6 +20,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`sfdt versions --advise` without an org or `--target` uses the newest generally available API version**, not
   the newest one in the registry, which can be a release that is still in preview.
 
+### Fixed
+
+- **`sfdt preflight` reads "org unreachable" from the error name the Salesforce CLI gives** (U036), not from
+  English words in its message. An alias that is not signed in, a domain that does not resolve and an expired
+  sign-in are the warning `Apex tests skipped — org unreachable`; every other failed test run is a failure, also
+  when its text says "not found". With the installed CLI an alias that is not signed in was a failure before.
+
 ### Removed
 
 - **The Chrome native messaging host and `sfdt extension install-host`** (V18, V22), deprecated since 0.30.0. Run

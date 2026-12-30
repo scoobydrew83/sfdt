@@ -746,6 +746,36 @@ describe('runBackup', () => {
     expect(r.summary).toBe(`Backed up 2/2 component(s) (3 file(s)) to ${r.outDir}`);
   });
 
+  it('U117: the file count of a backup is what is in its folder, not the count the retrieve returned', async () => {
+    inventoryOf('A', 'B');
+    retrieveLeaving(['classes/A.cls', 'classes/B.cls'], { retrieved: 2, total: 2, errors: [], files: 40 });
+    const r = await runBackup('dev', config);
+    expect(r.files).toBe(2);
+    expect(r.summary).toBe(`Backed up 2/2 component(s) (2 file(s)) to ${r.outDir}`);
+    expect(fs.readdirSync(path.join(r.outDir, 'classes')).sort()).toEqual(['A.cls', 'B.cls']);
+  });
+
+  it('U117: a link in the backup folder is not counted as a file of the backup', async () => {
+    inventoryOf('A');
+    parallelRetrieve.mockImplementationOnce(async (_inventory, _config, { outputDir }) => {
+      fs.mkdirSync(path.join(outputDir, 'classes'), { recursive: true });
+      fs.writeFileSync(path.join(outputDir, 'classes', 'A.cls'), 'A');
+      fs.symlinkSync(path.join(outputDir, 'classes', 'A.cls'), path.join(outputDir, 'classes', 'B.cls'));
+      return { retrieved: 1, total: 1, errors: [] };
+    });
+    const r = await runBackup('dev', config);
+    expect(r.files).toBe(1);
+  });
+
+  it('U117: a retrieve that reports files and leaves none is not a backup', async () => {
+    inventoryOf('A');
+    retrieveLeaving([], { retrieved: 1, total: 1, errors: [], files: 2 });
+    const r = await runBackup('dev', config);
+    expect(r.status).toBe('error');
+    expect(r).toMatchObject({ files: 0, retrieved: 0 });
+    expect(r.summary).toMatch(/^Nothing was backed up: the retrieve of 1 component\(s\) from dev left no file in /);
+  });
+
   it('U115: a backup folder that holds no file is an error, whatever the retrieve counted', async () => {
     inventoryOf('A');
     retrieveLeaving([], { retrieved: 1, total: 1, errors: [] });

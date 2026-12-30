@@ -75,6 +75,12 @@ first table.
   has a part that starts with a dot: same exit code 0, `success: true` and
   `fileProperties`, but `files` is empty and nothing was written. The same
   happens for a directory listed in `.forceignore`.
+- `apex-run-test-fetch-failed-real.json`: the error envelope of `sf apex run test
+  --test-level RunLocalTests --code-coverage --target-org <alias> --json` (exit
+  code 10) when the connection to the org is refused, captured with the installed
+  CLI against a Developer Edition scratch org whose proxy was set to a closed
+  port. `cause` is cut to its first line (the rest is a stack trace with paths of
+  the machine). No username, org id or URL is in it.
 - `data-update-record-metadata-string-real.json`: the error envelope of `sf data
   update record --use-tooling-api --sobject FlowDefinition --record-id <id>
   --values 'Metadata={"activeVersionNumber":0}' --json` (exit code 1), captured
