@@ -95,6 +95,8 @@ export async function readSummarySnapshot(config, type) {
     if (!file) return null;
     const saved = path.join(logDirOf(config), file);
     assertOwnFile(saved);
+    // GUARD(test: test/commands/pr-committed-result.test.js::the preflight gate does not take a deploy result that comes from git): a branch could commit a deploy without advisories
+    if (await isTrackedByGit(saved, config._projectRoot)) return null;
     const data = await fs.readJson(saved);
     return data && typeof data === 'object' && !Array.isArray(data) ? data : null;
   } catch {

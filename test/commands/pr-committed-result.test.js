@@ -10,6 +10,7 @@ vi.mock('../../src/lib/pr-comment.js', async (original) => ({ ...(await original
 
 import { loadConfig } from '../../src/lib/config.js';
 import { postHostComment } from '../../src/lib/pr-comment.js';
+import { savedDeployJob } from '../../src/lib/deploy-advisories.js';
 import { registerPrCommand } from '../../src/commands/pr.js';
 
 const RECORDS = {
@@ -82,6 +83,24 @@ it('does not post a result that comes from git in a folder that is a submodule o
   await post('quality');
   expect(postHostComment).not.toHaveBeenCalled();
   expect(printed).toContain('comes from git');
+});
+
+it('does not post a result that comes from git under a name the disk takes for the same', async ({ skip }) => {
+  await fs.outputJson(path.join(root, 'log\u017f', 'quality-gate-latest.json'), RECORDS.quality[1]);
+  if (!(await fs.pathExists(path.join(root, 'logs')))) skip('this disk keeps the two names apart');
+  commit(root);
+  await post('quality');
+  expect(postHostComment).not.toHaveBeenCalled();
+  expect(printed).toContain('comes from git');
+});
+
+it('the preflight gate does not take a deploy result that comes from git', async () => {
+  const config = { _projectRoot: root, logDir: path.join(root, 'logs') };
+  const jobId = '0Af000000000001AAA';
+  await fs.outputJson(path.join(root, 'logs/deploy-summary-latest.json'), { ok: true, org: 'dev', jobId, jobOrg: 'dev' });
+  expect((await savedDeployJob(config, 'dev')).jobId).toBe(jobId);
+  commit(root);
+  expect((await savedDeployJob(config, 'dev')).jobId).toBeNull();
 });
 
 it('posts a result outside a git repository', async () => {

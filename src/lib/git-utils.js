@@ -1,5 +1,7 @@
 import fs from 'node:fs/promises';
+import { realpath } from 'node:fs';
 import path from 'node:path';
+import { promisify } from 'node:util';
 import { execa } from './exec.js';
 
 // GUARD(test: test/lib/git-utils.test.js::rejects refs containing ".."): a leading dash is a git option, and .. a range
@@ -213,6 +215,7 @@ export async function listLinksAtRef(ref, paths, cwd, env = {}) {
     }));
 }
 
+const realpathNative = promisify(realpath.native);
 const NO_PLANTED_REPOSITORY = ['-c', 'safe.bareRepository=explicit', '-c', 'core.fsmonitor=false'];
 
 /** Whether git, asked from the project directory, ignores the file at an absolute path. */
@@ -223,13 +226,20 @@ export async function isIgnoredByGit(file, cwd) {
 }
 
 export async function isTrackedByGit(target, cwd) {
-  const wanted = path.relative(cwd, path.resolve(cwd, target)).split(path.sep).join('/');
+  const named = path.resolve(cwd, target);
+  // GUARD(test: test/commands/pr-committed-result.test.js::does not post a result that comes from git under a name the disk takes for the same): a Mac opens `log\u017f` as `logs`, so the name on disk is looked up as well
+  const [onDisk, root] = await Promise.all([named, cwd].map((p) => realpathNative(p).catch(() => p)));
+  return (await tracks(named, cwd)) || (await tracks(onDisk, root));
+}
+
+async function tracks(file, cwd) {
+  const wanted = path.relative(cwd, file).split(path.sep).join('/');
   if (!wanted || wanted === '..' || wanted.startsWith('../') || path.isAbsolute(wanted)) return false;
   // GUARD(test: test/commands/pr-committed-result.test.js::does not post a result that comes from git in a folder that is a submodule or a link): git lists nothing below a link or submodule, so the first folder is listed instead
   const result = await execa('git', [...NO_PLANTED_REPOSITORY, 'ls-files', '-z', '--', `:(icase,literal)${wanted.split('/')[0]}`], { cwd, env: { ...NO_OUTER_REPOSITORY, LC_ALL: 'C' }, reject: false, maxBuffer: GIT_LIST_BUFFER });
   if (result.exitCode !== 0) {
     if (/not a git repository/i.test(result.stderr ?? '') || result.code === 'ENOENT') return false;
-    throw new Error(`git ls-files could not say whether ${target} is committed: ${String(result.stderr || '').trim()}`);
+    throw new Error(`git ls-files could not say whether ${file} is committed: ${String(result.stderr || '').trim()}`);
   }
   const at = `${wanted.toLowerCase()}/`;
   return result.stdout.split('\0').filter(Boolean).some((entry) => `${entry.toLowerCase()}/`.startsWith(at) || at.startsWith(`${entry.toLowerCase()}/`));
