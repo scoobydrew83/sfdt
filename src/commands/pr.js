@@ -22,7 +22,7 @@ async function snapshotMarkdown(type, config) {
   const org = snapshot.org && plainText(snapshot.org);
   const titleOf = ({ title }) => (/^[\w ,()'-]*$/.test(title) ? title : plainText(title));
   const checks = snapshot.checks?.map?.((check) => ({ ...check, title: titleOf(check), summary: plainText(check.summary, { limit: 2000 }) }));
-  const summary = snapshot.summary && Object.fromEntries(['ok', 'warn', 'fail', 'error'].map((status) => [status, Number(snapshot.summary[status] ?? 0)]));
+  const summary = snapshot.summary && Object.fromEntries(['ok', 'warn', 'fail', 'error'].map((status) => [status, Number(snapshot.summary[status]) || 0]));
   const message = buildSnapshotMessage({ ...snapshot, org, checks, summary, _severity: severity }, type);
   return renderMarkdown(message);
 }

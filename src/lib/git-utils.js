@@ -225,9 +225,14 @@ export async function isIgnoredByGit(file, cwd) {
   return result.exitCode === 0;
 }
 
+export function foldPath(name) {
+  // GUARD(test: test/lib/fold-path.test.js::folds names as a Mac disk does): git and toLowerCase keep names apart that a Mac opens as one file
+  return name.normalize('NFD').toLowerCase().replace(/[^\u0131]+/g, (part) => part.toUpperCase().toLowerCase()).normalize('NFC');
+}
+
 export async function isTrackedByGit(target, cwd) {
   const named = path.resolve(cwd, target);
-  // GUARD(test: test/commands/pr-committed-result.test.js::does not post a result that comes from git under a name the disk takes for the same): a Mac opens `log\u017f` as `logs`, so the name on disk is looked up as well
+  // GUARD(test: test/commands/pr-committed-result.test.js::does not post a result that comes from git through a link that git does not have): the name alone does not say where the link leads
   const [onDisk, root] = await Promise.all([named, cwd].map((p) => realpathNative(p).catch(() => p)));
   return (await tracks(named, cwd)) || (await tracks(onDisk, root));
 }
@@ -235,14 +240,15 @@ export async function isTrackedByGit(target, cwd) {
 async function tracks(file, cwd) {
   const wanted = path.relative(cwd, file).split(path.sep).join('/');
   if (!wanted || wanted === '..' || wanted.startsWith('../') || path.isAbsolute(wanted)) return false;
-  // GUARD(test: test/commands/pr-committed-result.test.js::does not post a result that comes from git in a folder that is a submodule or a link): git lists nothing below a link or submodule, so the first folder is listed instead
-  const result = await execa('git', [...NO_PLANTED_REPOSITORY, 'ls-files', '-z', '--', `:(icase,literal)${wanted.split('/')[0]}`], { cwd, env: { ...NO_OUTER_REPOSITORY, LC_ALL: 'C' }, reject: false, maxBuffer: GIT_LIST_BUFFER });
+  // GUARD(test: test/commands/pr-committed-result.test.js::does not post a result that comes from git in a folder that is a submodule or a link): git lists nothing below a link or submodule, so the whole index is listed
+  const result = await execa('git', [...NO_PLANTED_REPOSITORY, 'ls-files', '-z'], { cwd, env: { ...NO_OUTER_REPOSITORY, LC_ALL: 'C' }, reject: false, maxBuffer: GIT_LIST_BUFFER });
   if (result.exitCode !== 0) {
     if (/not a git repository/i.test(result.stderr ?? '') || result.code === 'ENOENT') return false;
     throw new Error(`git ls-files could not say whether ${file} is committed: ${String(result.stderr || '').trim()}`);
   }
-  const at = `${wanted.toLowerCase()}/`;
-  return result.stdout.split('\0').filter(Boolean).some((entry) => `${entry.toLowerCase()}/`.startsWith(at) || at.startsWith(`${entry.toLowerCase()}/`));
+  const at = `${foldPath(wanted)}/`;
+  // GUARD(test: test/commands/pr-committed-result.test.js::posts a test result when git has only a placeholder in the folder): only a .json file below the folder is a result
+  return result.stdout.split('\0').filter(Boolean).map(foldPath).some((entry) => at.startsWith(`${entry}/`) || (entry.startsWith(at) && entry.endsWith('.json')));
 }
 
 /** What git sets for a hook, and what would point a command in a submodule at the repository around it. */

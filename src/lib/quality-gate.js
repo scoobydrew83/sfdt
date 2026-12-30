@@ -3,7 +3,7 @@ import os from 'os';
 import fs from 'fs-extra';
 import { execa } from './exec.js';
 import { changedFilesThroughLinks, changedLinks } from './changed-links.js';
-import { branchRef, isSafeGitRef, listFilesAtRef, listLinksAtRef, resolveBaseRef, showFileAtRef } from './git-utils.js';
+import { branchRef, foldPath, isSafeGitRef, listFilesAtRef, listLinksAtRef, resolveBaseRef, showFileAtRef } from './git-utils.js';
 import { readLatestApexRun, removeSummarySnapshot, saveSummarySnapshot } from './pr-summary.js';
 import { normalizePackageDirs } from './source-dirs.js';
 import { analyzerConfigFiles, analyzerConfigText, analyzerPath, refusedAnalyzerConfig, refusedAnalyzerPaths } from './code-analyzer-config.js';
@@ -61,7 +61,7 @@ export function parseNameStatusZ(stdout) {
   return out;
 }
 
-const within = (dirs) => (f) => dirs.some((d) => d === '.' || `${f}/`.toLowerCase().startsWith(`${d}/`.toLowerCase()));
+const within = (dirs) => (f) => dirs.some((d) => d === '.' || foldPath(`${f}/`).startsWith(foldPath(`${d}/`)));
 
 const parsed = (text) => {
   try {
@@ -187,19 +187,20 @@ export async function changedSourceChanges(config, base) {
   const dirs = packageDirs(config);
   const from = await resolveBaseRef(base, 'HEAD', root);
   // GUARD(test: test/lib/quality-gate-package-dirs.test.js::G17: a project in a subdirectory of the git repository: paths are read relative): the project can be a subfolder of the repository
-  const res = await execa('git', ['diff', '--name-status', '-M', '-z', '--relative', '--ignore-submodules=none', '--diff-filter=ACMRT', from, 'HEAD', '--', ...dirs.map((d) => `:(icase)${d}`)], {
+  const res = await execa('git', ['diff', '--name-status', '-M', '-z', '--relative', '--ignore-submodules=none', '--diff-filter=ACMRT', from, 'HEAD', '--'], {
     cwd: root,
     reject: false,
   });
   if (res.exitCode !== 0) throw new Error(`git diff against ${base} failed: ${String(res.stderr || '').trim()}`);
   // GUARD(test: test/lib/quality-gate-package-dirs.test.js::a folder that differs from the package directory only in letter case is scanned): on a Mac or Windows both are one folder
+  // GUARD(test: test/lib/quality-gate-default-base.test.js::scans a file whose folder has another name in git than on disk): git's own path filter misses names that a Mac opens as the package
   const inPackage = within(dirs);
   const files = [];
   const renames = [];
   for (const entry of parseNameStatusZ(res.stdout)) {
     if (!inPackage(entry.path) || !(await fs.pathExists(path.join(root, entry.path)))) continue;
     if (!files.includes(entry.path)) files.push(entry.path);
-    if (entry.status === 'R') renames.push({ from: entry.from, to: entry.path });
+    if (entry.status === 'R' && inPackage(entry.from)) renames.push({ from: entry.from, to: entry.path });
   }
   const newlyPackaged = await newlyPackagedFiles(root, dirs, from);
   for (const file of newlyPackaged) if (!files.includes(file) && (await fs.pathExists(path.join(root, file)))) files.push(file);

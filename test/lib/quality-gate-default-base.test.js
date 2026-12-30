@@ -211,6 +211,27 @@ it('a result committed by the branch is not taken for the result of the gate', a
   await expect(loadSummary('quality', config)).rejects.toThrow('sfdt quality --gate');
 });
 
+async function commitAs(inGit, onDisk, text) {
+  await write(onDisk, text);
+  const blob = await git('hash-object', '-w', onDisk);
+  await git('update-index', '--add', '--cacheinfo', `100644,${blob},${inGit}`);
+  await git('commit', '-q', '-m', 'another name');
+  return fs.pathExists(path.join(root, inGit));
+}
+
+it('scans a file whose folder has another name in git than on disk', async ({ skip }) => {
+  await git('tag', 'base');
+  if (!(await commitAs('\u017frc/Bad.cls', 'src/Bad.cls', 'class Bad {}'))) skip('this disk keeps the two names apart');
+  const { record } = await gate({ base: 'base' }, { packageDirectories: [{ path: 'src' }] });
+  expect(record.changedFiles).toEqual(['\u017frc/Bad.cls']);
+});
+
+it('sees a changed baseline whose folder has another name in git than on disk', async ({ skip }) => {
+  await git('tag', 'base');
+  if (!(await commitAs('.\u017ffdt/quality-baseline.json', '.sfdt/quality-baseline.json', { violations: [] }))) skip('this disk keeps the two names apart');
+  expect(renderQualitySummary((await gate({ base: 'base' })).record)).toContain('Baseline changed');
+});
+
 it('says that the baseline changed since the base', async () => {
   await onABranch({ '.sfdt/quality-baseline.json': { violations: [] }, 'force-app/A.cls': 'class A { }' });
   const { record, exitCode } = await gate({ base: 'base' });

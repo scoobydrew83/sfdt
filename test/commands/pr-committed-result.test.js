@@ -85,13 +85,37 @@ it('does not post a result that comes from git in a folder that is a submodule o
   expect(printed).toContain('comes from git');
 });
 
-it('does not post a result that comes from git under a name the disk takes for the same', async ({ skip }) => {
-  await fs.outputJson(path.join(root, 'log\u017f', 'quality-gate-latest.json'), RECORDS.quality[1]);
-  if (!(await fs.pathExists(path.join(root, 'logs')))) skip('this disk keeps the two names apart');
+it.each([
+  ['logs', 'log\u017f'],
+  ['log\u00df', 'logss'],
+  ['l\u00f6gs', 'LO\u0308GS'],
+])('does not post a result from %s when git has it as %s, which a Mac opens as the same folder', async (folder, inGit) => {
+  loadConfig.mockResolvedValue({ _projectRoot: root, logDir: path.join(root, folder) });
+  await fs.outputJson(path.join(root, folder, 'quality-gate-latest.json'), RECORDS.quality[1]);
+  await post('quality');
+  expect(postHostComment).toHaveBeenCalledTimes(1);
+  const blob = git(root, 'hash-object', '-w', path.join(folder, 'quality-gate-latest.json')).toString().trim();
+  git(root, 'update-index', '--add', '--cacheinfo', `100644,${blob},app/${inGit}/quality-gate-latest.json`);
+  await post('quality');
+  expect(postHostComment).toHaveBeenCalledTimes(1);
+  expect(printed).toContain('comes from git');
+});
+
+it('does not post a result that comes from git through a link that git does not have', async () => {
+  await fs.outputJson(path.join(root, 'saved/quality-gate-latest.json'), RECORDS.quality[1]);
   commit(root);
+  await fs.symlink('saved', path.join(root, 'logs'));
   await post('quality');
   expect(postHostComment).not.toHaveBeenCalled();
   expect(printed).toContain('comes from git');
+});
+
+it('posts a test result when git has only a placeholder in the folder', async () => {
+  await fs.outputFile(path.join(root, 'logs/test-results/.gitkeep'), '');
+  commit(root);
+  await fs.outputJson(path.join(root, 'logs', RECORDS.test[0]), RECORDS.test[1]);
+  await post('test');
+  expect(postHostComment).toHaveBeenCalledTimes(1);
 });
 
 it('the preflight gate does not take a deploy result that comes from git', async () => {
