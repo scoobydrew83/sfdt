@@ -21,6 +21,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The warning about SFDX auth URLs in CI says when the stored token ends** (#203): after 30 days without use for
   the Salesforce CLI's default app, or after one use for an app with Refresh Token Rotation.
 
+## [0.32.1] - 2026-12-29
+
+### Changed
+
+- **Email notifications are stricter about addresses**, because `nodemailer` goes from 10 to 11. A notification now
+  fails with an error when the sender is not a valid email address, or when no recipient is. If your SMTP user is
+  not an email address (`apikey`, for example), set `from` on the channel. When only some of the recipients are
+  valid, the mail goes to those, the others are skipped and sfdt does not report it, so check the `to` list for
+  extra text around an address.
+- Updated `ignore` to 7.0.18, `glob` to 15.0.16 and `ajv` to 8.21.0, and `@oclif/core` to 5.1.20 in `@sfdt/plugin`.
+
+### Security
+
+- Updated `minimatch` in the lockfile to versions without GHSA-p9q2-3w37-w9wr (medium: a crafted glob pattern can
+  block the process).
+
 ## [0.32.0] - 2026-12-29
 
 ### Added
