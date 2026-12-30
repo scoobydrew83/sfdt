@@ -230,7 +230,7 @@ it('stops when git has the project folder under another name too', async ({ skip
   await git('update-index', '--add', '--cacheinfo', `100644,${blob},SFDX/force-app/Bad.cls`);
   await git('commit', '-q', '-m', 'another name');
   if (!(await fs.pathExists(path.join(top, 'SFDX')))) skip('this disk keeps the two names apart');
-  await expect(gate({ base: 'base' })).rejects.toThrow('under another name too, SFDX');
+  await expect(gate({ base: 'base' })).rejects.toThrow('under another name, SFDX');
 });
 
 it('scans a file whose folder has another name in git than on disk', async ({ skip }) => {
@@ -294,6 +294,18 @@ it.each(['.eslintignore', './config/../.eslintignore', '.ESLintignore'])('fails 
   await fs.remove(path.join(root, '.eslintignore'));
   await commit({});
   expect(await gate({ base: 'base' })).toMatchObject({ exitCode: 1, record: { changedAnalyzerConfig: [named] } });
+});
+
+it('fails when an ESLint ignore file outside the project folder is deleted', async () => {
+  root = path.join(top, 'sfdx');
+  await fs.ensureDir(root);
+  await commit({ 'sfdx-project.json': project(), 'code-analyzer.yml': IGNORE_FILE.replace('.eslintignore', '../shared.ignore'), '../shared.ignore': '*' });
+  await git('add', '-A', '..');
+  await git('commit', '-q', '--allow-empty', '-m', 'shared');
+  await git('tag', 'base');
+  await git('rm', '-q', '../shared.ignore');
+  await commit({});
+  expect(await gate({ base: 'base' })).toMatchObject({ exitCode: 1, record: { changedAnalyzerConfig: ['../shared.ignore'] } });
 });
 
 it('passes when the Code Analyzer config is as it was at the base, or is not committed', async () => {

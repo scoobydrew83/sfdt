@@ -23,6 +23,16 @@ const delta = (base, head = 'HEAD') =>
   computeMetadataDelta({ baseRef: base, head, paths: ['force-app/'], cwd: repo.root });
 
 describe('computeMetadataDelta', () => {
+  it('stops when git has a package directory under another name too', async ({ skip }) => {
+    await writeApexClass(repo, SRC, 'Billing');
+    const base = repo.commit('base');
+    const blob = repo.git('rev-parse', `HEAD:${SRC}/classes/Billing.cls`);
+    repo.git('update-index', '--add', '--cacheinfo', `100644,${blob},Force-App/main/default/classes/Bad.cls`);
+    repo.git('commit', '-q', '-m', 'another name');
+    if (!(await fs.pathExists(path.join(repo.root, 'Force-App')))) skip('this disk keeps the two names apart');
+    await expect(delta(base)).rejects.toThrow('git has the folder force-app under another name, Force-App');
+  });
+
   it('U009: a lone -meta.xml change resolves through its unchanged neighbour at the head ref', async () => {
     await writeApexClass(repo, SRC, 'Billing');
     await repo.write(`${SRC}/staticresources/charts.resource-meta.xml`, '<StaticResource/>\n');

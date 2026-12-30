@@ -3,6 +3,7 @@ import { realpath } from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { execa } from './exec.js';
+import { showControlChars } from './control-chars.js';
 
 // GUARD(test: test/lib/git-utils.test.js::rejects refs containing ".."): a leading dash is a git option, and .. a range
 const GIT_LIST_BUFFER = 512 * 1024 * 1024;
@@ -250,22 +251,38 @@ export async function isTrackedByGit(target, cwd) {
   return entries.some((entry) => wanted.some((at) => at.startsWith(`${entry}/`) || (entry.startsWith(at) && entry.endsWith('.json'))));
 }
 
-export async function otherNameOfFolder(root) {
+export async function inCommit(ref, cwd) {
+  const root = await realpathNative(cwd);
+  const { stdout: top, exitCode } = await execa('git', ['rev-parse', '--show-toplevel'], { cwd: root, reject: false });
+  const files = exitCode === 0 ? await listFilesAtRef(ref, [], top) : null;
+  if (!files) throw new Error(`git ls-tree could not list the files of ${ref}`);
+  const keyOf = (file) => foldPath(path.resolve(file).split(path.sep).join('/'));
+  const names = new Set(files.map((file) => keyOf(path.join(top, file))));
+  return (file) => names.has(keyOf(path.resolve(root, file)));
+}
+
+export async function assertOneNameInGit(root, { folders = ['.'], ref = 'HEAD' } = {}) {
   const { stdout, exitCode } = await execa('git', ['rev-parse', '--show-toplevel', '--show-prefix'], { cwd: root, reject: false });
-  const [top, prefix] = exitCode === 0 ? stdout.split('\n') : [];
-  if (!prefix) return null;
-  const files = await listFilesAtRef('HEAD', [], top);
-  if (!files) throw new Error('git ls-tree could not list the files of HEAD');
-  const own = prefix.slice(0, -1);
-  const depth = own.split('/').length;
-  const folders = new Set(files.map((file) => file.split('/')).filter((parts) => parts.length > depth).map((parts) => parts.slice(0, depth).join('/')));
-  const here = await fs.stat(root);
-  for (const folder of folders) {
-    if (folder === own || foldPath(folder) !== foldPath(own)) continue;
-    const there = await fs.stat(path.join(top, folder)).catch(() => null);
-    if (there?.ino === here.ino && there.dev === here.dev) return folder;
+  if (exitCode !== 0) return;
+  const [top, prefix = ''] = (stdout ?? '').split('\n');
+  const wanted = folders.map((folder) => path.posix.join(prefix || '.', folder).replace(/\/$/, '')).filter((folder) => folder !== '.');
+  if (!wanted.length) return;
+  const files = await listFilesAtRef(ref, [], top);
+  if (!files) throw new Error(`git ls-tree could not list the files of ${ref}`);
+  const split = files.map((file) => file.split('/'));
+  for (const own of new Set(wanted)) {
+    const here = await fs.stat(path.join(top, own)).catch(() => null);
+    if (!here) continue;
+    const depth = own.split('/').length;
+    const names = new Set(split.filter((parts) => parts.length > depth).map((parts) => parts.slice(0, depth).join('/')));
+    for (const name of names) {
+      if (name === own || foldPath(name) !== foldPath(own)) continue;
+      const there = await fs.stat(path.join(top, name)).catch(() => null);
+      if (there?.ino === here.ino && there.dev === here.dev) {
+        throw new Error(`git has the folder ${showControlChars(own)} under another name, ${showControlChars(name)}, so its changes cannot be listed: use one name in git, on disk and in sfdx-project.json`);
+      }
+    }
   }
-  return null;
 }
 
 /** What git sets for a hook, and what would point a command in a submodule at the repository around it. */

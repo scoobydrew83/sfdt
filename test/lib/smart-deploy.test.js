@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../src/lib/git-utils.js', () => ({
+  assertOneNameInGit: vi.fn(),
   isSafeGitRef: vi.fn(() => true),
   resolveBaseRef: vi.fn(async (base) => base),
   diffNameStatus: vi.fn(),
