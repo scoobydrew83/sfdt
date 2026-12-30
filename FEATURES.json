@@ -537,8 +537,8 @@
       "steps": [
         "G10: npx vitest run -t \"G10:\" (for a test that lives in a workspace: npm run test -w <workspace> -- -t \"G10:\") runs at least one test and passes"
       ],
-      "passes": false,
-      "evidence": ""
+      "passes": true,
+      "evidence": "2026-12-30, branch claude/build-x17-org-backup. G10: verified at 38a5c3b by an independent verifier (round 3, pass; rounds 1 and 2 failed: the retrofit retrieve reached the project's source tracking, then one test did not prove its claim). npx vitest run -t \"G10:\": 73 passed; they fail on develop. Live in a Developer scratch org, API 68.0: backup first run, no change, change and delete, partial retrieves, push to a local remote; retrofit --pull-request leaves the project and its source tracking unchanged and sf project deploy preview lists nothing to delete. npm test: 12069 passed, 0 failed; npm run lint and npm run check:all-contracts exit 0."
     },
     {
       "id": "F-X18",
