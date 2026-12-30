@@ -1,0 +1,78 @@
+{
+  "status": 0,
+  "result": {
+    "metadataObjects": [
+      {
+        "childXmlNames": [
+          "CustomField",
+          "Index",
+          "BusinessProcess",
+          "RecordType",
+          "CompactLayout",
+          "WebLink",
+          "ValidationRule",
+          "SharingReason",
+          "ListView",
+          "FieldSet"
+        ],
+        "directoryName": "objects",
+        "inFolder": false,
+        "metaFile": false,
+        "suffix": "object",
+        "xmlName": "CustomObject"
+      },
+      {
+        "directoryName": "reports",
+        "inFolder": true,
+        "metaFile": false,
+        "suffix": "report",
+        "xmlName": "Report",
+        "childXmlNames": []
+      },
+      {
+        "directoryName": "email",
+        "inFolder": true,
+        "metaFile": true,
+        "suffix": "email",
+        "xmlName": "EmailTemplate",
+        "childXmlNames": []
+      },
+      {
+        "directoryName": "applications",
+        "inFolder": false,
+        "metaFile": false,
+        "suffix": "app",
+        "xmlName": "CustomApplication",
+        "childXmlNames": []
+      },
+      {
+        "directoryName": "contentWorkspaces",
+        "inFolder": false,
+        "metaFile": false,
+        "suffix": "workspace",
+        "xmlName": "ContentWorkspace",
+        "childXmlNames": []
+      },
+      {
+        "directoryName": "classes",
+        "inFolder": false,
+        "metaFile": true,
+        "suffix": "cls",
+        "xmlName": "ApexClass",
+        "childXmlNames": []
+      },
+      {
+        "directoryName": "permissionsets",
+        "inFolder": false,
+        "metaFile": false,
+        "suffix": "permissionset",
+        "xmlName": "PermissionSet",
+        "childXmlNames": []
+      }
+    ],
+    "organizationNamespace": "",
+    "partialSaveAllowed": true,
+    "testRequired": false
+  },
+  "warnings": []
+}

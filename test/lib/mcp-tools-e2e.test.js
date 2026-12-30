@@ -340,6 +340,24 @@ suite('MCP tools against a project and an org', () => {
     return { text, all: text.stdout + text.stderr, json, body: JSON.parse(json.stdout), mcp };
   }
 
+  it('U043: --include-deletions removes the class the source org does not have in the retrofit commit, on the command line and through MCP', async () => {
+    const fresh = () => { git('reset', '-q', '--hard', 'start'); fs.rmSync(env.SF_LOG, { force: true }); mode({}); };
+    const committed = () => git('show', '--name-status', '--format=', 'HEAD').split('\n').sort();
+    const DELETED = ['D\tforce-app/main/default/classes/Two.cls'];
+
+    fresh();
+    const cli = spawnSync(process.execPath, [CLI, 'retrofit', '--source', 'other', '--target', 'sandbox', '--metadata', 'ApexClass', '--include-deletions'], { cwd: project, env, encoding: 'utf8' });
+    const all = cli.stdout + cli.stderr;
+    expect(all).toMatch(/ApexClass Two \(removed from the local source\)/);
+    expect(committed(), all).toEqual(DELETED);
+    expect(fs.existsSync(path.join(project, 'force-app/main/default/classes/One.cls'))).toBe(true);
+
+    fresh();
+    const mcp = await call(client, 'sfdt_retrofit', { source: 'other', target: 'sandbox', metadata: 'ApexClass', includeDeletions: true, ...X });
+    expect(mcp.body.result ?? mcp.body.data, mcp.text).toMatchObject({ committed: true, changed: 1, notInSource: [{ type: 'ApexClass', name: 'Two', removed: true }] });
+    expect(committed()).toEqual(DELETED);
+  }, 60_000);
+
   it.each([[false], [true]])('U159: a retrofit that can list nothing in the source org fails and changes nothing (execute: %s)', async (execute) => {
     const { text, all, json, body, mcp } = await retrofits({ unlisted: 'all', changes: true }, { metadata: 'ApexClass,Layout', execute });
     expect(text.status).toBeGreaterThan(0);
@@ -373,15 +391,17 @@ suite('MCP tools against a project and an org', () => {
   }, 60_000);
 
   it.each([
-    ['has none of the types', { empty: true }, 0],
-    ['does not differ', {}, 1],
-  ])('U159: a source org that was read and %s is a success without a warning', async (_what, state, retrieved) => {
+    ['has none of the types', { empty: true }, 0, /2 local component\(s\) are not in the listing of other, .* so they were not judged/, { notJudged: [{ type: 'ApexClass', name: 'One' }, { type: 'ApexClass', name: 'Two' }] }],
+    ['does not differ', {}, 1, /1 local component\(s\) are not in other\. Each was deleted there, or was never there:\n\s+ApexClass Two\n/, { notInSource: [{ type: 'ApexClass', name: 'Two', removed: false }] }],
+  ])('U159, U043: a source org that was read and %s is a success without a warning, and names the local components it lacks', async (_what, state, retrieved, report, reported) => {
     const { text, all, json, body, mcp } = await retrofits(state);
     expect(text.status, all).toBe(0);
-    expect(all).toMatch(/Nothing to retrofit/);
+    expect(all).toMatch(report);
+    expect(all).toMatch(/No changes in what was retrieved\./);
+    expect(all).not.toMatch(/Nothing to retrofit/);
     expect(json.status).toBe(0);
     expect(mcp.isError).toBe(false);
-    for (const b of [body, mcp.body]) expect(b).toMatchObject({ status: 0, warnings: [], result: { ok: true, retrieved, changed: 0 } });
+    for (const b of [body, mcp.body]) expect(b).toMatchObject({ status: 0, warnings: [], result: { ok: true, retrieved, changed: 0, ...reported } });
   }, 60_000);
 
   it.each([['quality', 'quality-latest.json'], ['deploy', 'deploy-results']])('sfdt_logs gives the model nothing from behind a link: %s', async (type, at) => {

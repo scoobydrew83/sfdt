@@ -362,6 +362,34 @@ describe('parallelRetrieve', () => {
       }
     });
 
+    it.each([true, false])('U019: a cancel during the question about source tracking starts no batch (endRunning: %s)', async (endRunning) => {
+      const controller = new AbortController();
+      execa.mockReset();
+      describeSourceMember.mockImplementation(async () => {
+        controller.abort();
+        return { exitCode: 0, stdout: '{"status":0,"result":{}}' };
+      });
+      const result = await parallelRetrieve(delta(), CONFIG, { cwd: '/project', targetOrg: 'named-org', signal: controller.signal, endRunning });
+      expect(execa).not.toHaveBeenCalled();
+      expect(result.retrieved).toBe(0);
+      expect(result.errors.map(({ error }) => error)).toEqual(['Cancelled before it was retrieved.', 'Cancelled before it was retrieved.']);
+    });
+
+    it('U019: with endRunning false a cancel leaves the running batch alone and starts no waiting one', async () => {
+      const controller = new AbortController();
+      describeSourceMember.mockResolvedValue({ exitCode: 0, stdout: '{"status":0,"result":{}}' });
+      execa.mockReset();
+      execa.mockImplementation(async () => {
+        controller.abort();
+        return { exitCode: 0 };
+      });
+      const result = await parallelRetrieve(delta(), CONFIG, { cwd: '/project', targetOrg: 'named-org', signal: controller.signal, endRunning: false });
+      expect(execa).toHaveBeenCalledTimes(1);
+      expect(execa.mock.calls[0][2]).not.toHaveProperty('cancelSignal');
+      expect(result.successfulMembers).toHaveLength(2);
+      expect(result.errors).toHaveLength(1);
+    });
+
     it('U015: nothing is run again once the caller has cancelled', async () => {
       const controller = new AbortController();
       execa.mockImplementation(async () => {

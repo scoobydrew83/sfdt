@@ -107,6 +107,37 @@ describe('DriftPage', () => {
     expect(screen.queryByText('Unknown', { selector: '.badge' })).toBeNull();
   });
 
+  it('U024: an incomplete check shows what was not compared with the reason, and neither Clean nor drifted', async () => {
+    api.drift.mockResolvedValue({
+      date: '2026-12-30T12:00:00.000Z',
+      status: 'incomplete',
+      components: [{ name: 'Sales/', type: 'Report', drift: 'Not compared', reason: 'a folder' }],
+    });
+    render(<DriftPage />);
+    await waitFor(() => expect(chat.setPageContext).toHaveBeenCalled());
+    expect(chat.setPageContext.mock.calls[0][0].data.driftedCount).toBe(0);
+    expect(screen.getByText('1 not compared')).toBeInTheDocument();
+    expect(screen.getByText('Not compared', { selector: '.badge' })).toBeInTheDocument();
+    expect(screen.getByText('a folder')).toBeInTheDocument();
+    expect(screen.queryByText('Clean', { ignore: '[role="tab"]' })).toBeNull();
+    expect(screen.queryByText(/drifted/)).toBeNull();
+    expect(screen.queryByText(/Ask AI about this drift/i)).toBeNull();
+  });
+
+  it('U024: components that were not compared do not count as drifted next to those that differ', async () => {
+    api.drift.mockResolvedValue({
+      date: '2026-12-30T12:00:00.000Z',
+      status: 'drift',
+      components: [
+        { name: 'Changed', type: 'ApexClass', drift: 'Modified' },
+        { name: 'Admin', type: 'Profile', drift: 'Not compared', reason: 'it is partial' },
+      ],
+    });
+    render(<DriftPage />);
+    await waitFor(() => expect(screen.getByText(/1 drifted/)).toBeInTheDocument());
+    expect(screen.getByRole('tab', { name: /Not compared/ })).toBeInTheDocument();
+  });
+
   it('U021: with no drift snapshot yet the page does not say Clean', async () => {
     render(<DriftPage />);
     await waitFor(() => expect(screen.getByText(/No drift data/i)).toBeInTheDocument());

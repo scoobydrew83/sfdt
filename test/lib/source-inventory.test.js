@@ -1,8 +1,9 @@
 import { describe, it, expect } from 'vitest';
+import os from 'node:os';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import fs from 'fs-extra';
-import { buildSourceInventory } from '../../src/lib/source-inventory.js';
+import { buildProjectInventory, buildSourceInventory } from '../../src/lib/source-inventory.js';
 import { fetchLocalInventory } from '../../src/lib/org-inventory.js';
 import { renderPackageXml } from '../../src/lib/metadata-mapper.js';
 
@@ -105,6 +106,62 @@ describe('buildSourceInventory', () => {
 });
 
 describe('fetchLocalInventory', () => {
+  it('U024: reads every package directory, not only the default source path', async () => {
+    const project = await fs.mkdtemp(path.join(os.tmpdir(), 'sfdt-x9-dirs-'));
+    try {
+      for (const file of ['force-app/main/default/classes/A.cls', 'force-app/classes/B.cls', 'extra/main/default/classes/C.cls']) {
+        await fs.mkdir(path.join(project, path.dirname(file)), { recursive: true });
+        await fs.writeFile(path.join(project, file), 'public class X {}');
+      }
+      const inventory = await fetchLocalInventory({
+        _projectRoot: project,
+        defaultSourcePath: 'force-app/main/default',
+        packageDirectories: [{ path: 'force-app' }, { path: 'extra' }],
+      });
+      expect([...inventory.get('ApexClass')].sort()).toEqual(['A', 'B', 'C']);
+    } finally {
+      await fs.rm(project, { recursive: true, force: true });
+    }
+  });
+
+  it('U024: a component in two nested package directories is split, and a directory outside the project is read', async () => {
+    const area = await fs.mkdtemp(path.join(os.tmpdir(), 'sfdt-x9-nested-'));
+    try {
+      for (const file of ['sf/force-app/classes/Twice.cls', 'sf/force-app/inner/classes/Twice.cls', 'sf/force-app/inner/classes/Once.cls', 'shared/classes/Side.cls']) {
+        await fs.mkdir(path.join(area, path.dirname(file)), { recursive: true });
+        await fs.writeFile(path.join(area, file), 'public class X {}');
+      }
+      const { files, split } = await buildProjectInventory({
+        _projectRoot: path.join(area, 'sf'),
+        packageDirectories: [{ path: 'force-app' }, { path: 'force-app/inner' }, { path: '../shared' }],
+      });
+      expect([...split]).toEqual(['ApexClass:Twice']);
+      expect(files.get('ApexClass:Once')).toEqual(['force-app/inner/classes/Once.cls']);
+      expect(files.get('ApexClass:Side')).toEqual(['../shared/classes/Side.cls']);
+    } finally {
+      await fs.rm(area, { recursive: true, force: true });
+    }
+  });
+
+  it('U024: a directory outside the project is read next to one that is the whole project', async () => {
+    const area = await fs.mkdtemp(path.join(os.tmpdir(), 'sfdt-x9-whole-'));
+    try {
+      for (const file of ['sf/main/classes/Twice.cls', 'sf/x/classes/Twice.cls', 'shared/classes/Side.cls']) {
+        await fs.mkdir(path.join(area, path.dirname(file)), { recursive: true });
+        await fs.writeFile(path.join(area, file), 'public class X {}');
+      }
+      const { files, split } = await buildProjectInventory({
+        _projectRoot: path.join(area, 'sf'),
+        packageDirectories: [{ path: '.' }, { path: 'x' }, { path: '../shared' }],
+      });
+      expect(files.get('ApexClass:Side')).toEqual(['../shared/classes/Side.cls']);
+      expect(files.get('ApexClass:Twice')).toEqual(['main/classes/Twice.cls', 'x/classes/Twice.cls']);
+      expect([...split]).toEqual(['ApexClass:Twice']);
+    } finally {
+      await fs.rm(area, { recursive: true, force: true });
+    }
+  });
+
   it('U026: types the suffix table never knew are in the local inventory, so compare stops calling them target-only', async () => {
     const inventory = await fetchLocalInventory({
       _projectRoot: PROJECT,

@@ -26,6 +26,8 @@ function orgsOfRetrievedFiles(project, rel) {
   return [...new Set(project.filesUnder(rel).map((f) => readJson(path.join(base, f)).org))];
 }
 
+const CACHE_PULL = { pullConfig: { metadataTypes: ['ApexClass'] } };
+
 let project;
 afterEach(() => project?.cleanup());
 
@@ -50,7 +52,9 @@ describe('sfdt pull', () => {
     expect(orgsOfRetrievedFiles(project, sourceTree)).toEqual([NAMED_ORG]);
   });
 
-  it('U015: the delta pull (no --full) also names the configured org on every retrieve', () => {
+  it('U015, U019: the delta pull with the cache (no --full) also names the configured org on every retrieve', () => {
+    project.cleanup();
+    project = createFakeSfProject({ sfdtDefaultOrg: NAMED_ORG, config: CACHE_PULL });
     const res = project.sfdt(['pull']);
     expect(res.status, res.stderr + res.stdout).toBe(0);
     const calls = retrieves(project);
@@ -157,9 +161,9 @@ describe('a source conflict, for the commands that write into the source tree', 
 
   it.each([
     ['--full', ['pull', '--full']],
-    ['the delta', ['pull']],
-  ])('U015: sfdt pull (%s) does not ignore a source conflict: same arguments, the batch fails and the local change stays', (_what, args) => {
-    project = createFakeSfProject({ sfdtDefaultOrg: NAMED_ORG });
+    ['the delta with the cache', ['pull']],
+  ])('U015, U019: sfdt pull (%s) does not ignore a source conflict: same arguments, the batch fails and the local change stays', (_what, args) => {
+    project = createFakeSfProject({ sfdtDefaultOrg: NAMED_ORG, config: CACHE_PULL });
     makeConflict();
     const res = project.sfdt(args);
     const shown = res.stdout + res.stderr;
@@ -190,7 +194,7 @@ describe('a source conflict, for the commands that write into the source tree', 
     let base;
     let csrf;
     beforeEach(async () => {
-      project = createFakeSfProject({ sfdtDefaultOrg: NAMED_ORG });
+      project = createFakeSfProject({ sfdtDefaultOrg: NAMED_ORG, config: CACHE_PULL });
       makeConflict();
       const home = path.join(project.root, 'home');
       fs.mkdirSync(home, { recursive: true });
@@ -244,7 +248,7 @@ describe('a source conflict, for the commands that write into the source tree', 
         .map((chunk) => JSON.parse(chunk.replace(/^data:\s*/, '')));
     };
 
-    it('U015: the dashboard pull does not ignore a source conflict: same arguments, the batch fails and the local change stays', async () => {
+    it('U015, U019: the dashboard pull with the cache does not ignore a source conflict: same arguments, the batch fails and the local change stays', async () => {
       const events = await pull('delta');
 
       expectUnchangedArguments();

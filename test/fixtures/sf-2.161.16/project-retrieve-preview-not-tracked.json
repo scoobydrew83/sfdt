@@ -1,0 +1,11 @@
+{
+  "name": "NonSourceTrackedOrgError",
+  "message": "This org does not have source tracking.",
+  "exitCode": 1,
+  "context": "RetrieveMetadataPreview",
+  "stack": "<stack dropped>",
+  "warnings": [],
+  "code": "NonSourceTrackedOrgError",
+  "status": 1,
+  "commandName": "RetrieveMetadataPreview"
+}

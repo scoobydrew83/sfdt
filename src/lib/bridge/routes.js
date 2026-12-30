@@ -303,18 +303,19 @@ async function dispatch(request, { version, config, projectRoot, logDir, makeSuc
     }
     case 'scan': {
       try {
-        const { fetchInventory } = await import('../org-inventory.js');
+        const { scanOrg } = await import('../org-inventory.js');
         const org = config?.defaultOrg;
         if (!org) {
           return makeErrorResponse(request.requestId, 'No default org configured for scan', 'REQUEST_INVALID');
         }
-        const inventory = await fetchInventory(org, config);
+        const scan = await scanOrg(org);
         return makeSuccessResponse(request.requestId, {
           org,
           scanType: request.scanType,
-          totalTypes: inventory.size,
-          totalMembers: [...inventory.values()].reduce((n, s) => n + s.size, 0),
-          inventory: Object.fromEntries([...inventory.entries()].map(([k, v]) => [k, [...v]])),
+          totalTypes: scan.summary.totalTypes,
+          totalMembers: scan.summary.totalMembers,
+          inventory: scan.inventory,
+          notCovered: scan.notCovered,
         });
       } catch (err) {
         return makeErrorResponse(request.requestId, `Scan failed: ${err.message}`, 'INTERNAL_ERROR');
@@ -322,20 +323,18 @@ async function dispatch(request, { version, config, projectRoot, logDir, makeSuc
     }
     case 'compare': {
       try {
-        const { fetchInventory } = await import('../org-inventory.js');
-        const { diffInventories } = await import('../org-diff.js');
-        const [leftMap, rightMap] = await Promise.all([
-          fetchInventory(request.left, config),
-          fetchInventory(request.right, config),
-        ]);
-        const items = diffInventories(leftMap, rightMap);
+        const { runCompare, compareCounts } = await import('../compare-run.js');
+        const { items, notCompared, contentCompared } = await runCompare(config, { source: request.left, target: request.right });
+        const { sourceOnly, targetOnly, both } = compareCounts(items);
         return makeSuccessResponse(request.requestId, {
           left: request.left,
           right: request.right,
-          sourceOnly: items.filter((i) => i.status === 'source-only').length,
-          targetOnly: items.filter((i) => i.status === 'target-only').length,
-          both: items.filter((i) => i.status === 'both').length,
+          sourceOnly,
+          targetOnly,
+          both,
           items,
+          contentCompared,
+          notCompared,
         });
       } catch (err) {
         return makeErrorResponse(request.requestId, `Compare failed: ${err.message}`, 'INTERNAL_ERROR');
@@ -385,6 +384,8 @@ async function dispatch(request, { version, config, projectRoot, logDir, makeSuc
         org: snapshot?.org ?? null,
         driftStatus: payload?.status ?? snapshot?.driftStatus ?? null,
         ...(payload?.error ? { error: payload.error } : {}),
+        ...(payload?.direction ? { direction: payload.direction } : {}),
+        ...(payload?.comparedBy ? { comparedBy: payload.comparedBy } : {}),
         timestamp: snapshot?.timestamp ?? snapshot?.date ?? null,
         component: request.component ?? null,
         components,

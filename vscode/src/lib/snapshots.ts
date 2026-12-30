@@ -107,6 +107,7 @@ export interface DriftSnapshot {
   org?: string;
   driftStatus?: string;
   components?: unknown[];
+  data?: { status?: string; components?: unknown[]; error?: string };
 }
 
 function scanNode(scan: ScanSnapshot | null): TreeNode {
@@ -122,17 +123,28 @@ function scanNode(scan: ScanSnapshot | null): TreeNode {
   };
 }
 
+const NOT_COMPARED = 'Not compared';
+
+// GUARD(test: vscode/test/snapshots.test.ts::U024: reads the snapshot the drift check writes, where status and components are under data): the drift check writes status and components under data; older snapshots keep them at the top
 function driftNode(drift: DriftSnapshot | null): TreeNode {
   if (!drift) return { id: 'drift', label: 'Drift', description: 'not run yet', command: ['drift'] };
-  const count = Array.isArray(drift.components) ? drift.components.length : 0;
-  const clean = (drift.driftStatus ?? '').toUpperCase() === 'PASS' || count === 0;
-  return {
-    id: 'drift',
-    label: 'Drift',
-    description: clean ? 'in sync' : `${count} drifted component(s)`,
-    status: clean ? 'ok' : 'warn',
-    command: ['drift'],
-  };
+  const status = String(drift.data?.status ?? drift.driftStatus ?? '').toLowerCase();
+  const listed = drift.data?.components ?? drift.components;
+  const components = Array.isArray(listed) ? listed : [];
+  const notCompared = components.filter((c) => (c as { drift?: string } | null)?.drift === NOT_COMPARED).length;
+  const drifted = components.length - notCompared;
+  const said = status === 'clean' || status === 'pass';
+  // GUARD(test: vscode/test/snapshots.test.ts::U024: a failed check and a snapshot without a status are not in sync): no component listed is not the same as a check that found none
+  const description = said
+    ? 'in sync'
+    : status === 'error'
+      ? 'check failed: drift is unknown'
+      : drifted > 0
+        ? `${drifted} drifted component(s)${notCompared > 0 ? `, ${notCompared} not compared` : ''}`
+        : notCompared > 0 || status === 'incomplete'
+          ? `incomplete: ${notCompared} component(s) not compared`
+          : 'drift is unknown';
+  return { id: 'drift', label: 'Drift', description, status: said ? 'ok' : 'warn', command: ['drift'] };
 }
 
 /**

@@ -1,0 +1,40 @@
+{
+  "status": 0,
+  "result": {
+    "ignored": [],
+    "toDeploy": [
+      {
+        "type": "ApexClass",
+        "fullName": "X9Alpha",
+        "conflict": false,
+        "ignored": false,
+        "path": "<project>/force-app/main/default/classes/X9Alpha.cls-meta.xml",
+        "projectRelativePath": "force-app/main/default/classes/X9Alpha.cls-meta.xml",
+        "operation": "deploy"
+      },
+      {
+        "type": "ApexClass",
+        "fullName": "X9Local",
+        "conflict": false,
+        "ignored": false,
+        "path": "<project>/force-app/main/default/classes/X9Local.cls-meta.xml",
+        "projectRelativePath": "force-app/main/default/classes/X9Local.cls-meta.xml",
+        "operation": "deploy"
+      }
+    ],
+    "toRetrieve": [],
+    "toDelete": [
+      {
+        "type": "ApexClass",
+        "fullName": "X9Gamma",
+        "conflict": false,
+        "ignored": false,
+        "path": "<project>/force-app/main/default/classes/X9Gamma.cls-meta.xml",
+        "projectRelativePath": "force-app/main/default/classes/X9Gamma.cls-meta.xml",
+        "operation": "deletePost"
+      }
+    ],
+    "conflicts": []
+  },
+  "warnings": []
+}

@@ -188,16 +188,36 @@ suite('preflight: the org the Apex tests run in', () => {
       expect(res.status).toBe(1);
     });
 
-    it('I130: a test run that sf refuses (an alias that is not signed in) names the org in the failure', () => {
+    it('I130: a test run that sf refuses (an alias that is not signed in) names the org it could not reach', () => {
       const res = script({
         SFDT_DEFAULT_ORG: 'default-org',
         SFDT_TARGET_ORG: 'named-org',
         FAKE_TEST_RESULT: path.join(FIXTURES, 'apex-run-test-no-org.json'),
         FAKE_TEST_EXIT: '2',
       });
-      expect(checks(res.stdout).some((c) => c.startsWith('Apex test run failed:FAIL:named-org: '))).toBe(true);
-      expect(res.stdout).toMatch(/PREFLIGHT: NO-GO/);
+      expect(checks(res.stdout).some((c) => c.startsWith('Apex tests skipped — org unreachable:WARN:named-org: '))).toBe(true);
+      expect(res.stdout).toMatch(/PREFLIGHT: GO WITH CAUTION/);
+      expect(res.status).toBe(0);
+    });
+
+    it('U036: in strict mode an org that cannot be reached is a NO-GO', () => {
+      const res = script({
+        SFDT_TARGET_ORG: 'named-org',
+        SFDT_PREFLIGHT_STRICT: 'true',
+        FAKE_TEST_RESULT: path.join(FIXTURES, 'apex-run-test-no-org.json'),
+        FAKE_TEST_EXIT: '2',
+      });
+      expect(res.stdout).toMatch(/PREFLIGHT: NO-GO \(strict mode/);
       expect(res.status).toBe(1);
+    });
+
+    it('U035: the one test run of the gate, with its coverage, is in the org of the run and not in the default org', () => {
+      const res = script({ SFDT_DEFAULT_ORG: 'default-org', SFDT_TARGET_ORG: 'deploy-target' });
+
+      expect(testedOrg()).toBe('deploy-target');
+      expect(testRuns()[0]).toContain('[--code-coverage]');
+      expect(sfCalls().some((l) => l.includes('default-org'))).toBe(false);
+      expect(checks(res.stdout)).toContain('Code coverage 82% meets threshold (75%):PASS:');
     });
   });
 
@@ -231,6 +251,15 @@ suite('preflight: the org the Apex tests run in', () => {
       expect(res.text).toContain('Checking Apex tests in named-org...');
       expect(res.text).toContain('1 test(s) failing in named-org');
       stoppedAtPreflight(res);
+    });
+
+    it('U035: deploy --smart --org <alias> --json runs the preflight tests in that org as well', () => {
+      const res = sfdt(['deploy', '--smart', '--org', 'named-org', '--json']);
+
+      expect(testedOrg()).toBe('named-org');
+      expect(res.status).toBe(1);
+      expect(JSON.parse(res.stdout).data).toMatchObject({ ok: false, org: 'named-org' });
+      expect(sfCalls().filter((l) => l.startsWith('[project][deploy]'))).toEqual([]);
     });
 
     it('I130: deploy --smart without --org tests the default org, the org it deploys to, whatever SFDT_TARGET_ORG says', () => {

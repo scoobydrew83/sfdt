@@ -425,8 +425,8 @@
         "U035: npx vitest run -t \"U035:\" (for a test that lives in a workspace: npm run test -w <workspace> -- -t \"U035:\") runs at least one test and passes",
         "U036: npx vitest run -t \"U036:\" (for a test that lives in a workspace: npm run test -w <workspace> -- -t \"U036:\") runs at least one test and passes"
       ],
-      "passes": false,
-      "evidence": ""
+      "passes": true,
+      "evidence": "2026-12-30, branch claude/build-x9-inventory-compare-drift. Verified by an independent verifier at 58e3da3 (round 4, pass). Round 1 passed U020, U028, U099, U100, U025, U022, U023, U043, U117, U035 and U036 by their titled tests and live, and V03 by review (drift's commands, flags and outputs still exist); rounds 2 to 4 re-checked U019 and U024, whose faults (uncommitted, git-ignored and outside files in a pull, several package directories) were fixed after each. The code review of pull request #207 led to more changes for U019, U025 and U100 (cancel of a dashboard pull, binary files, types left out), checked in rounds 5 to 8: round 8 passes at c14012e. npx vitest run -t \"<id>:\" passes for every id and fails on develop. Live in two Developer scratch orgs, API 68.0, one with and one without source tracking. npm test: 12171 passed, 0 failed; npm run lint and npm run check:all-contracts exit 0."
     },
     {
       "id": "F-X10",

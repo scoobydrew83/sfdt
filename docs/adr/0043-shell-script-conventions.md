@@ -19,6 +19,9 @@ The scripts for deployment, tests, preflight, drift and rollback are bash progra
 - `sf apex run test` exits with 100 when a test fails and still prints its result. The result decides, not the exit code. Its JSON has capital keys: `Outcome`, `FullName`, `Message`.
 - `sf project retrieve preview` exits with 0 when it has a result, conflicts included. It answers with `toRetrieve`, `toDelete`, `conflicts` and `ignored`. Anything else is
   an error: a script that cannot read an answer never reports a clean org.
+- `sf project deploy preview` answers the same way, with `toDeploy` in place of `toRetrieve`. Both previews end with the error `NonSourceTrackedOrgError` for an org without
+  source tracking. `ops/drift.sh` then lets `src/lib/drift-content.js` retrieve what the local source holds and compare it, and does the same when `sf org list` records the
+  org as not tracking source. A part that was not compared makes the result `incomplete`, never `clean`.
 - The Code Analyzer version 5 is the only one that is supported. It names the format by the file extension, and `--output-file` may be given twice. `--severity-threshold` is not used,
   since sfdt has its own thresholds. A scan that did not run is `skipped` with a reason, next to the older keys `result` and `_sfdt_unavailable`.
 - The test levels in the menu are the exact values of `--test-level`. `RunRelevantTests` is a beta of Spring '26 and needs API 66 or later. "Skip Tests" is offered only for a sandbox.

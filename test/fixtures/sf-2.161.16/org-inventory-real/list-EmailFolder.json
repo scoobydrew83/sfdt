@@ -1,0 +1,33 @@
+{
+  "status": 0,
+  "result": [
+    {
+      "createdById": "005000000000001AAA",
+      "createdByName": "Placeholder Creator",
+      "createdDate": "1970-01-01T00:00:00.000Z",
+      "fileName": "unfiled$public",
+      "fullName": "unfiled$public",
+      "id": "",
+      "lastModifiedById": "005000000000001AAA",
+      "lastModifiedByName": "Placeholder Creator",
+      "lastModifiedDate": "1970-01-01T00:00:00.000Z",
+      "manageableState": "unmanaged",
+      "namespacePrefix": "",
+      "type": "EmailFolder"
+    },
+    {
+      "createdById": "005000000000001AAA",
+      "createdByName": "Placeholder Creator",
+      "createdDate": "2026-12-01T10:00:00.000Z",
+      "fileName": "email/X9Mail",
+      "fullName": "X9Mail",
+      "id": "00l000000000001AAA",
+      "lastModifiedById": "005000000000001AAA",
+      "lastModifiedByName": "Placeholder Creator",
+      "lastModifiedDate": "2026-12-02T10:00:00.000Z",
+      "manageableState": "unmanaged",
+      "type": "EmailFolder"
+    }
+  ],
+  "warnings": []
+}

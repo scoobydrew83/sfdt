@@ -46,6 +46,7 @@
 | `SFDT_DESTRUCTIVE_TIMING` | Per-invocation: one of `"pre"`, `"post"`, `"none"`, `"only"`; controls when destructive changes are applied during deploy (default: `"post"`). `none` skips destructiveChanges, `only` runs ONLY destructive operations |
 | `SFDT_ROLLBACK_MANIFEST` | Per-invocation (blank in `buildScriptEnv()`, so an ambient value is ignored): from `rollback --manifest <path>`; `ops/rollback.sh` redeploys that archived manifest instead of the previous one |
 | `SFDT_CONFIRM_ORG` | Per-invocation (blank in `buildScriptEnv()`, so an ambient value is ignored): from `rollback --confirm-org <alias>`; a non-interactive `ops/rollback.sh` run against production (an org that does not say it is a sandbox or scratch org counts as production) refuses unless it equals the target org alias |
+| `SFDT_DRIFT_DIRECTION` | Per-invocation (blank in `buildScriptEnv()`, so an ambient value is ignored): `pull` or `deploy`, from `sfdt drift --direction`. Blank means `pull`: `ops/drift.sh` then reads `sf project retrieve preview`, with `deploy` it reads `sf project deploy preview` |
 | `SFDT_VALIDATION_JOB_ID` | Per-invocation: a Salesforce deploy validation Id (`0Af…`) for Quick Deploy; when set, `core/deployment-assistant.sh` calls `sf project deploy quick` to promote the prior validation instead of running a full deploy. A dry run (`SFDT_DRY_RUN`, see its row) wins (the manifest is validated), and the MCP `sfdt_validate` run and `sfdt_deploy` blank it |
 | (removed) | `pullConfig` is consumed directly by `pull.js`; no longer flattened to env vars |
 

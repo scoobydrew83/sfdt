@@ -28,6 +28,10 @@ describe('buildScriptEnv', () => {
     expect(buildScriptEnv({ _projectRoot: '/project' })).toMatchObject({ SFDT_ROLLBACK_MANIFEST: '', SFDT_CONFIRM_ORG: '', SFDT_DEPLOY_OUTPUT_FILE: '' });
   });
 
+  it('U023: blanks the drift direction, so an exported value cannot turn a run of the dashboard or the bridge around', () => {
+    expect(buildScriptEnv({ _projectRoot: '/project' }).SFDT_DRIFT_DIRECTION).toBe('');
+  });
+
   it('returns empty object for non-object config', () => {
     expect(buildScriptEnv('string')).toEqual({});
   });

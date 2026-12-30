@@ -23,12 +23,18 @@ const ARCHIVE_DIRS = {
 /**
  * Parse SFDT_LOG: marker lines from script stdout into structured arrays.
  * Format: SFDT_LOG:kind:name:status-or-type:message (split on first 4 colons only)
+ *
+ * A `component` line is `SFDT_LOG:component:name:type:drift`, with `:reason`
+ * after it for a component that was not compared. A `drift` line is
+ * `SFDT_LOG:drift:key:value` and says how the drift check compared
+ * (`direction`, `comparedBy`).
  */
 export function parseSfdtLogLines(lines) {
-  if (!lines || !Array.isArray(lines)) return { checks: [], components: [] };
+  if (!lines || !Array.isArray(lines)) return { checks: [], components: [], drift: {} };
 
   const checks = [];
   const components = [];
+  const drift = {};
 
   for (const line of lines) {
     if (!line.startsWith('SFDT_LOG:')) continue;
@@ -40,14 +46,14 @@ export function parseSfdtLogLines(lines) {
       const message = parts.slice(4).join(':');
       checks.push({ name, status, message });
     } else if (kind === 'component') {
-      const name = parts[2];
-      const type = parts[3];
-      const drift = parts.slice(4).join(':');
-      components.push({ name, type, drift });
+      const reason = parts.slice(5).join(':');
+      components.push({ name: parts[2], type: parts[3], drift: parts[4], ...(reason ? { reason } : {}) });
+    } else if (kind === 'drift') {
+      drift[parts[2]] = parts.slice(3).join(':');
     }
   }
 
-  return { checks, components };
+  return { checks, components, drift };
 }
 
 /**
