@@ -409,6 +409,13 @@ describe('parseDiffToMetadata', () => {
 });
 
 describe('renderPackageXml', () => {
+  it('writes a name as text, so a file name cannot add another member', () => {
+    const name = 'X</members><members>Payroll__c & Co';
+    const xml = renderPackageXml({ Report: [name] }, '61.0');
+    expect(xml.match(/<members>/g)).toHaveLength(1);
+    expect(xml).toContain('<members>X&lt;/members&gt;&lt;members&gt;Payroll__c &amp; Co</members>');
+  });
+
   it('generates valid XML with sorted types and members', () => {
     const xml = renderPackageXml(
       {

@@ -2,6 +2,7 @@ import path from 'path';
 import fs from 'fs-extra';
 import { resolveLogDir } from './ai-context.js';
 import { showControlChars } from './control-chars.js';
+import { isTrackedByGit } from './git-utils.js';
 import { assertOwnFile } from './safe-path.js';
 
 /**
@@ -57,6 +58,9 @@ export const plainText = (s, { limit = 200 } = {}) => {
   return text ? `\`${text.length > limit ? `${text.slice(0, limit)}…` : text}\`` : '';
 };
 
+const count = (n) => Number(n ?? 0);
+const severity = (n) => SEVERITY_NAMES[Number(n)] ?? Number(n);
+
 // GUARD(test: test/lib/pr-summary.test.js::CodeQL #143: a backslash in a cell cannot escape the column pipe): a backslash at the end would undo the escaped column break
 const cell = (s) => plainText(s).replace(/\\/g, '\\\\').replace(/\|/g, '\\|');
 
@@ -74,12 +78,26 @@ export async function saveSummarySnapshot(config, type, data) {
   }
 }
 
+export async function removeSummarySnapshot(config, type) {
+  try {
+    const file = path.join(logDirOf(config), SNAPSHOT_FILES[type]);
+    assertOwnFile(file);
+    await fs.remove(file);
+  } catch {
+    return;
+  }
+}
+
 /** The raw record `saveSummarySnapshot` saved, or null when there is none or it does not parse. */
 export async function readSummarySnapshot(config, type) {
   try {
     const file = SNAPSHOT_FILES[type];
     if (!file) return null;
-    const data = await fs.readJson(path.join(logDirOf(config), file));
+    const saved = path.join(logDirOf(config), file);
+    assertOwnFile(saved);
+    // GUARD(test: test/commands/pr-committed-result.test.js::the preflight gate does not take a deploy result that comes from git): a branch could commit a deploy without advisories
+    if (await isTrackedByGit(saved, config._projectRoot)) return null;
+    const data = await fs.readJson(saved);
     return data && typeof data === 'object' && !Array.isArray(data) ? data : null;
   } catch {
     return null;
@@ -110,10 +128,10 @@ export function renderDeploySummary(r) {
   }
   lines.push(
     `- **Org:** ${plainText(r.org)}`,
-    r.base ? `- **Delta:** ${plainText(`${r.base}...${r.head ?? 'HEAD'}`)}, ${r.addCount} additive, ${r.delCount} destructive` : `- **Delta:** ${r.addCount} additive, ${r.delCount} destructive`,
+    r.base ? `- **Delta:** ${plainText(`${r.base}...${r.head ?? 'HEAD'}`)}, ${count(r.addCount)} additive, ${count(r.delCount)} destructive` : `- **Delta:** ${count(r.addCount)} additive, ${count(r.delCount)} destructive`,
     `- **Test level:** ${plainText(r.testLevel)}${r.tests?.length ? ` (${r.tests.map(plainText).join(', ')})` : ''}`,
   );
-  if (r.skipped) lines.push(`- **Overwrite-protected:** ${r.skipped} skipped`);
+  if (r.skipped) lines.push(`- **Overwrite-protected:** ${count(r.skipped)} skipped`);
   return lines.join('\n');
 }
 
@@ -212,6 +230,7 @@ export async function readLatestApexRun(config, { since } = {}) {
     const parsed = await Promise.all(
       files.map(async (f) => {
         try {
+          assertOwnFile(path.join(dir, f));
           return parseApexRun(await fs.readJson(path.join(dir, f)));
         } catch {
           return null;
@@ -225,15 +244,22 @@ export async function readLatestApexRun(config, { since } = {}) {
   return null;
 }
 
+export async function assertFromARun(config, file) {
+  // GUARD(test: test/commands/pr-committed-result.test.js::does not post a result that comes from git): a branch could commit a passed result and have it posted
+  if (await isTrackedByGit(file, config._projectRoot)) {
+    throw new Error(`${file} comes from git, so it may not be the result of a run: take it out with git rm --cached and add it to .gitignore`);
+  }
+}
+
 export function renderTestSummary(run) {
   const unreadable = run.unreadable ?? [];
   const parts = [];
-  if (run.failed > 0) parts.push(`${run.failed} failed`);
+  if (run.failed > 0) parts.push(`${count(run.failed)} failed`);
   if (unreadable.length) parts.push(`${unreadable.length} of ${run.batches ?? unreadable.length} batch result(s) could not be read`);
   const lines = [
     `### SFDT Apex Tests: ${parts.length ? parts.join(', ') : 'passed'}`,
     '',
-    `- **Results:** ${run.passed} passed, ${run.failed} failed, ${run.skipped} skipped${run.batches > 1 ? ` across ${run.batches} batches` : ''}`,
+    `- **Results:** ${count(run.passed)} passed, ${count(run.failed)} failed, ${count(run.skipped)} skipped${run.batches > 1 ? ` across ${run.batches} batches` : ''}`,
   ];
   if (unreadable.length) {
     lines.push(`- **Unreadable results:** ${unreadable.map((f) => plainText(f)).join(', ')}: no test result in the file, so those tests are not counted`);
@@ -252,13 +278,13 @@ export function renderTestSummary(run) {
 }
 
 export function renderCoverageSummary(c) {
-  const below = c.belowThreshold ? ` (below ${c.threshold}%)` : ` (threshold ${c.threshold}%)`;
+  const below = c.belowThreshold ? ` (below ${count(c.threshold)}%)` : ` (threshold ${count(c.threshold)}%)`;
   const lines = [`### SFDT Code Coverage: ${pct(c.orgWide)}${below}`, '', `- **Org:** ${plainText(c.org)}`];
   const threshold = Number(c.threshold) / 100;
   const weak = (c.classes ?? []).filter((k) => k.pct !== null && k.pct < threshold).slice(0, 15);
   if (weak.length) {
-    lines.push('', `| Class below ${c.threshold}% | Coverage | Uncovered lines |`, '|---|---|---|');
-    for (const k of weak) lines.push(`| ${cell(k.name)} | ${pct(k.pct * 100)} | ${k.uncovered} |`);
+    lines.push('', `| Class below ${count(c.threshold)}% | Coverage | Uncovered lines |`, '|---|---|---|');
+    for (const k of weak) lines.push(`| ${cell(k.name)} | ${pct(k.pct * 100)} | ${count(k.uncovered)} |`);
   }
   return lines.join('\n');
 }
@@ -270,15 +296,15 @@ export function renderQualitySummary(g) {
   const lines = [`### SFDT Quality Gate: ${status}`, ''];
   if (updated) {
     lines.push(
-      `- **Code Analyzer:** ${ca.total ?? 0} violation(s) recorded in ${plainText(g.baseline.file)} from ${g.changedFiles?.length ? `${g.changedFiles.length} changed file(s)` : 'a full scan'}; the gate compares the next changes with it`,
+      `- **Code Analyzer:** ${count(ca.total)} violation(s) recorded in ${plainText(g.baseline.file)} from ${count(g.changedFiles?.length) ? `${count(g.changedFiles.length)} changed file(s)` : 'a full scan'}; the gate compares the next changes with it`,
     );
   } else if (ca.status === 'skipped') {
     lines.push(`- **Code Analyzer:** skipped (${plainText(ca.reason)}): this is not a clean result`);
   } else {
-    const fresh = ca.newViolations?.length ?? 0;
+    const fresh = count(ca.newViolations?.length);
     lines.push(
-      `- **Code Analyzer:** ${fresh} new, ${ca.baselineMatched ?? 0} already in the baseline, ${ca.total ?? 0} in ${g.changedFiles?.length ?? 0} changed file(s)` +
-        (g.threshold ? `; fails on new violations of severity ${g.threshold} (${SEVERITY_NAMES[g.threshold] ?? g.threshold}) or worse` : ''),
+      `- **Code Analyzer:** ${fresh} new, ${count(ca.baselineMatched)} already in the baseline, ${count(ca.total)} in ${count(g.changedFiles?.length)} changed file(s)` +
+        (g.threshold ? `; fails on new violations of severity ${count(g.threshold)} (${severity(g.threshold)}) or worse` : ''),
     );
   }
   if (g.unscannedLinks?.length) {
@@ -292,12 +318,16 @@ export function renderQualitySummary(g) {
   if (g.changedRegistryCustomizations) {
     lines.push(`- **Registry customizations:** \`registryCustomizations\` in sfdx-project.json changed, so sf can deploy files as code that Code Analyzer does not read as code. ${updated ? 'The baseline does not cover them' : g.registryCustomizationsAllowed ? 'Accepted with --allow-registry-customizations' : 'The gate fails; review it, then run it with --allow-registry-customizations'}`);
   }
-  if (g.baseline && !g.baseline.present && !updated) lines.push(`- **Baseline:** none at \`${g.baseline.file}\`; every violation counts as new`);
+  if (g.changedAnalyzerConfig?.length) {
+    lines.push(`- **Code Analyzer config:** ${g.changedAnalyzerConfig.map(plainText).join(', ')} changed, so files or rules can be left out of the scan. ${updated ? 'The baseline was made with it' : g.analyzerConfigAllowed ? 'Accepted with --allow-analyzer-config' : 'The gate fails; review it, then run it with --allow-analyzer-config'}`);
+  }
+  if (g.baseline && !g.baseline.present && !updated) lines.push(`- **Baseline:** none at ${plainText(g.baseline.file)}; every violation counts as new`);
+  if (g.baseline?.changed && !updated) lines.push(`- **Baseline changed:** ${plainText(g.baseline.file)} is not as it was at the base, and its violations do not count as new. Review its diff`);
   if (g.flow) {
     lines.push(
       g.flow.status === 'skipped'
         ? `- **Flow scan:** skipped (${plainText(g.flow.reason)})`
-        : `- **Flow scan:** ${g.flow.findings} finding(s) in ${g.flow.flows} changed flow(s)`,
+        : `- **Flow scan:** ${count(g.flow.findings)} finding(s) in ${count(g.flow.flows)} changed flow(s)`,
     );
   }
   if (g.coverage) {
@@ -311,7 +341,7 @@ export function renderQualitySummary(g) {
   if (fresh.length) {
     lines.push('', '| Severity | Rule | Location | Message |', '|---|---|---|---|');
     for (const v of fresh.slice(0, 25)) {
-      lines.push(`| ${SEVERITY_NAMES[v.severity] ?? v.severity} | ${cell(`${v.engine}:${v.rule}`)} | ${cell(`${v.file}${v.line ? `:${v.line}` : ''}`)} | ${cell(v.message)} |`);
+      lines.push(`| ${severity(v.severity)} | ${cell(`${v.engine}:${v.rule}`)} | ${cell(`${v.file}${v.line ? `:${v.line}` : ''}`)} | ${cell(v.message)} |`);
     }
     if (fresh.length > 25) lines.push('', `…and ${fresh.length - 25} more.`);
   }
@@ -324,18 +354,15 @@ export function renderQualitySummary(g) {
  */
 export async function loadSummary(type, config) {
   if (!SUMMARY_TYPES.includes(type)) throw new Error(`unknown summary type "${type}"`);
+  const saved = path.join(logDirOf(config), SNAPSHOT_FILES[type] ?? 'test-results');
+  await assertFromARun(config, saved);
   if (type === 'test') {
     const run = await readLatestApexRun(config);
-    if (!run) throw new Error(`No Apex test results under ${path.join(logDirOf(config), 'test-results')}: ${SOURCE_HINT.test}.`);
+    if (!run) throw new Error(`No Apex test results under ${saved}: ${SOURCE_HINT.test}.`);
     return renderTestSummary(run);
   }
-  const file = path.join(logDirOf(config), SNAPSHOT_FILES[type]);
-  let data;
-  try {
-    data = await fs.readJson(file);
-  } catch {
-    throw new Error(`No ${type} summary at ${file}: ${SOURCE_HINT[type]}.`);
-  }
+  const data = await readSummarySnapshot(config, type);
+  if (!data) throw new Error(`No ${type} summary at ${saved}: ${SOURCE_HINT[type]}.`);
   if (type === 'deploy') return renderDeploySummary(data);
   if (type === 'coverage') return renderCoverageSummary(data);
   return renderQualitySummary(data);

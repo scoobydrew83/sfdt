@@ -1,6 +1,9 @@
 import fs from 'node:fs/promises';
+import { realpath } from 'node:fs';
 import path from 'node:path';
+import { promisify } from 'node:util';
 import { execa } from './exec.js';
+import { showControlChars } from './control-chars.js';
 
 // GUARD(test: test/lib/git-utils.test.js::rejects refs containing ".."): a leading dash is a git option, and .. a range
 const GIT_LIST_BUFFER = 512 * 1024 * 1024;
@@ -134,7 +137,7 @@ export async function isGitRepo(cwd) {
  */
 export async function getBranchDivergencePoint(baseBranch = 'main', cwd) {
   if (!isSafeGitRef(baseBranch)) return '';
-  const result = await execa('git', ['merge-base', baseBranch, 'HEAD'], { cwd, reject: false });
+  const result = await execa('git', ['merge-base', await branchRef(baseBranch, cwd), 'HEAD'], { cwd, reject: false });
   return result.exitCode === 0 ? (result.stdout || '').trim() : '';
 }
 
@@ -213,6 +216,7 @@ export async function listLinksAtRef(ref, paths, cwd, env = {}) {
     }));
 }
 
+const realpathNative = promisify(realpath.native);
 const NO_PLANTED_REPOSITORY = ['-c', 'safe.bareRepository=explicit', '-c', 'core.fsmonitor=false'];
 
 /** Whether git, asked from the project directory, ignores the file at an absolute path. */
@@ -220,6 +224,65 @@ export async function isIgnoredByGit(file, cwd) {
   // GUARD(test: test/lib/metadata-delta.test.js::starts git only in the project): started in a committed folder, git may take it for a repository and run a command its config names
   const result = await execa('git', [...NO_PLANTED_REPOSITORY, 'check-ignore', '-q', '--', file], { cwd, env: NO_OUTER_REPOSITORY, reject: false });
   return result.exitCode === 0;
+}
+
+export function foldPath(name) {
+  // GUARD(test: test/lib/fold-path.test.js::folds names as a Mac disk does): git and toLowerCase keep names apart that a Mac opens as one file
+  return name.normalize('NFD').toLowerCase().replace(/[^\u0131]+/g, (part) => part.toUpperCase().toLowerCase()).normalize('NFC');
+}
+
+export async function isTrackedByGit(target, cwd) {
+  const real = (file) => realpathNative(file).catch(() => file);
+  const root = await real(cwd);
+  const named = path.resolve(root, path.relative(cwd, path.resolve(cwd, target)));
+  const git = (...args) => execa('git', [...NO_PLANTED_REPOSITORY, ...args], { cwd: root, env: { ...NO_OUTER_REPOSITORY, LC_ALL: 'C' }, reject: false, maxBuffer: GIT_LIST_BUFFER });
+  const top = await git('rev-parse', '--show-toplevel');
+  if (/not a git repository/i.test(top.stderr ?? '') || top.code === 'ENOENT') return false;
+  // GUARD(test: test/commands/pr-committed-result.test.js::does not post a result that comes from git in a folder that is a submodule or a link): git lists nothing below a link or submodule, so the whole index is listed
+  const index = await git('ls-files', '-z', '--full-name', '--', ':/');
+  if (top.exitCode !== 0 || index.exitCode !== 0) {
+    throw new Error(`git could not say whether ${target} is committed: ${String(top.stderr || index.stderr || '').trim()}`);
+  }
+  const keyOf = (file) => foldPath(file.split(path.sep).join('/'));
+  // GUARD(test: test/commands/pr-committed-result.test.js::does not post a result that comes from git through a link that git does not have): the name alone does not say where the link leads
+  const wanted = [named, await real(named)].map((file) => `${keyOf(file)}/`);
+  const entries = index.stdout.split('\0').filter(Boolean).map((entry) => keyOf(`${top.stdout}/${entry}`));
+  // GUARD(test: test/commands/pr-committed-result.test.js::posts a test result when git has only a placeholder in the folder): only a .json file below the folder is a result
+  return entries.some((entry) => wanted.some((at) => at.startsWith(`${entry}/`) || (entry.startsWith(at) && entry.endsWith('.json'))));
+}
+
+export async function inCommit(ref, cwd) {
+  const root = await realpathNative(cwd);
+  const { stdout: top, exitCode } = await execa('git', ['rev-parse', '--show-toplevel'], { cwd: root, reject: false });
+  const files = exitCode === 0 ? await listFilesAtRef(ref, [], top) : null;
+  if (!files) throw new Error(`git ls-tree could not list the files of ${ref}`);
+  const keyOf = (file) => foldPath(path.resolve(file).split(path.sep).join('/'));
+  const names = new Set(files.map((file) => keyOf(path.join(top, file))));
+  return (file) => names.has(keyOf(path.resolve(root, file)));
+}
+
+export async function assertOneNameInGit(root, { folders = ['.'], ref = 'HEAD' } = {}) {
+  const { stdout, exitCode } = await execa('git', ['rev-parse', '--show-toplevel', '--show-prefix'], { cwd: root, reject: false });
+  if (exitCode !== 0) return;
+  const [top, prefix = ''] = (stdout ?? '').split('\n');
+  const wanted = folders.map((folder) => path.posix.join(prefix || '.', folder).replace(/\/$/, '')).filter((folder) => folder !== '.');
+  if (!wanted.length) return;
+  const files = await listFilesAtRef(ref, [], top);
+  if (!files) throw new Error(`git ls-tree could not list the files of ${ref}`);
+  const split = files.map((file) => file.split('/'));
+  for (const own of new Set(wanted)) {
+    const here = await fs.stat(path.join(top, own)).catch(() => null);
+    if (!here) continue;
+    const depth = own.split('/').length;
+    const names = new Set(split.filter((parts) => parts.length > depth).map((parts) => parts.slice(0, depth).join('/')));
+    for (const name of names) {
+      if (name === own || foldPath(name) !== foldPath(own)) continue;
+      const there = await fs.stat(path.join(top, name)).catch(() => null);
+      if (there?.ino === here.ino && there.dev === here.dev) {
+        throw new Error(`git has the folder ${showControlChars(own)} under another name, ${showControlChars(name)}, so its changes cannot be listed: use one name in git, on disk and in sfdx-project.json`);
+      }
+    }
+  }
 }
 
 /** What git sets for a hook, and what would point a command in a submodule at the repository around it. */
