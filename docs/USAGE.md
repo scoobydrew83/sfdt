@@ -3504,7 +3504,7 @@ The dashboard's main pages:
 |---|---|---|
 | **Dashboard** | Summary stat cards: last test run (pass/fail/coverage), preflight status, drift status | `logs/preflight-latest.json`, `logs/drift-latest.json`, `logs/test-results/` |
 | **Test Runs** | Apex test history with coverage colouring; run tests from the UI | `logs/test-results/*.json` |
-| **Preflight** | Per-check pass/warn/fail list; run preflight from the UI | `logs/preflight-latest.json` |
+| **Preflight** | Per-check pass/warn/fail list; run preflight from the UI. The dependency check asks the default org what the first manifest of the Manifests page uses: its Apex, flows, Lightning components, Visualforce and custom fields are followed, and what they use outside the manifest is listed, so you can make sure the target org has it | `logs/preflight-latest.json` |
 | **Drift Detection** | Filterable component table (All / Clean / Drift); run drift check from the UI | `logs/drift-latest.json` |
 | **Compare** | Org comparison results: source-only, target-only, and shared components; XML diff of individual components; export source-only items as `package.xml` | `logs/compare-latest.json` |
 | **Review** | AI-powered code review results for the current branch | `logs/review-latest.json` |

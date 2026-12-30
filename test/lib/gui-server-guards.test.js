@@ -168,14 +168,6 @@ describe('manifests', () => {
     fs.rmSync(inRoot('force-app'), { recursive: true });
     expect(await members()).toEqual([]);
   });
-
-  it('does not query dependencies for a manifest too large for one SOQL query', async () => {
-    const members = Array.from({ length: 1000 }, (_, i) => `<members>AClassWithALongName${i}</members>`).join('');
-    write('manifest/release/big.xml', `<Package><types>${members}<name>ApexClass</name></types></Package>`);
-    const res = await request(app).get('/api/dependencies/preflight?manifest=manifest/release/big.xml&org=dev');
-    expect(res.body.warnings[0].name).toBe('MANIFEST_TOO_LARGE');
-    expect(execa).not.toHaveBeenCalled();
-  });
 });
 
 describe('answers that name the real problem', () => {

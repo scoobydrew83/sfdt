@@ -68,6 +68,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The dashboard's preflight dependency check works** (#205). Its query used a filter that Salesforce refuses, so it
+  never found anything and showed "Standard type dependencies detected". It now lists the components that the
+  manifest's Apex, flows, Lightning components, Visualforce and custom fields use and that are not in the manifest,
+  as a reminder to make sure the target org has them. It says what it could not check.
 - **Dependency checks take Salesforce's limit of 2,000 rows into account** (#203). `sfdt audit apex-unreferenced`
   and `sfdt field usage` could call a class or field unreferenced when its references were cut off. They now ask
   again for the ones they did not see, and report what stays unread as undecided or unknown. `sfdt dependencies`,
