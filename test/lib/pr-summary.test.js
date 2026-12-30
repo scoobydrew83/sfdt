@@ -261,6 +261,23 @@ describe('quality summary after a baseline update', () => {
   });
 });
 
+it('shows nothing from a saved record as HTML, a link or a mention', () => {
+  const evil = '<img src=https://evil.example/x> @org/admins [a](https://evil.example)';
+  const quality = {
+    threshold: evil, changedFiles: [], baseline: { present: false, file: evil },
+    codeAnalyzer: { status: 'ok', total: evil, baselineMatched: evil, newViolations: [{ severity: evil, engine: evil, rule: evil, file: evil, line: evil, message: evil }] },
+    flow: { status: 'ok', findings: evil, flows: evil }, coverage: { status: 'ok', testRunCoverage: evil, orgWideCoverage: evil },
+  };
+  const texts = [
+    renderQualitySummary(quality),
+    renderQualitySummary({ ...quality, baseline: { updated: true, file: evil } }),
+    renderDeploySummary({ org: evil, base: evil, head: evil, addCount: evil, delCount: evil, skipped: evil, testLevel: evil, tests: [evil] }),
+    renderTestSummary({ passed: evil, failed: evil, skipped: evil, batches: evil, testRunCoverage: evil, failures: [{ name: evil, message: evil }] }),
+    renderCoverageSummary({ org: evil, orgWide: evil, threshold: evil, belowThreshold: evil, classes: [{ name: evil, pct: 0.1, uncovered: evil }] }),
+  ];
+  for (const text of texts) expect(text.replace(/`[^`]*`/g, '')).not.toMatch(/evil|@org/);
+});
+
 describe('loadSummary', () => {
   it('U057: renders each type from what the matching command left in logs/', async () => {
     await saveSummarySnapshot(config, 'deploy', { validation: true, ok: true, org: 'uat', addCount: 1, delCount: 0, testLevel: 'NoTestRun', tests: [] });

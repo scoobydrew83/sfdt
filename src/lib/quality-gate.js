@@ -4,7 +4,7 @@ import fs from 'fs-extra';
 import { execa } from './exec.js';
 import { changedFilesThroughLinks, changedLinks } from './changed-links.js';
 import { branchRef, isSafeGitRef, listFilesAtRef, listLinksAtRef, resolveBaseRef, showFileAtRef } from './git-utils.js';
-import { readLatestApexRun, saveSummarySnapshot } from './pr-summary.js';
+import { readLatestApexRun, removeSummarySnapshot, saveSummarySnapshot } from './pr-summary.js';
 import { normalizePackageDirs } from './source-dirs.js';
 import { analyzerConfigFiles, analyzerConfigText, analyzerPath, refusedAnalyzerConfig, refusedAnalyzerPaths } from './code-analyzer-config.js';
 import { assertOwnFile } from './safe-path.js';
@@ -305,6 +305,8 @@ function inBatches(targets) {
 
 /** Runs Code Analyzer on the targets, in several runs when there are too many for one command line. */
 export async function runCodeAnalyzer(projectRoot, targets) {
+  const refused = refusedAnalyzerPaths(targets);
+  if (refused) return { status: 'skipped', reason: refused };
   let results;
   for (const batch of inBatches(targets)) {
     const run = await runCodeAnalyzerOnce(projectRoot, batch);
@@ -316,7 +318,7 @@ export async function runCodeAnalyzer(projectRoot, targets) {
 
 async function runCodeAnalyzerOnce(projectRoot, targets) {
   // GUARD(test: test/lib/code-analyzer-config.test.js::the quality gate does not start Code Analyzer and fails): the config of the repository can run its code
-  const refused = refusedAnalyzerConfig(projectRoot) ?? refusedAnalyzerPaths(targets);
+  const refused = refusedAnalyzerConfig(projectRoot);
   if (refused) return { status: 'skipped', reason: refused };
   const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'sfdt-gate-'));
   const out = path.join(tmpDir, 'results.json');
@@ -372,6 +374,8 @@ export async function runQualityGate(config, options = {}) {
     throw new Error('--severity-threshold must be 1 (Critical) to 5 (Info)');
   }
   const baselineFile = resolveInside(root, options.baseline || DEFAULT_BASELINE);
+  // GUARD(test: test/lib/quality-gate-default-base.test.js::a result committed by the branch is not taken for the result of the gate): the branch can commit a passed result, and the gate can stop before it saves its own
+  await removeSummarySnapshot(config, 'quality');
   const fullScan = !!options.updateBaseline && !options.base;
   const base = options.base || (fullScan ? null : await defaultBase(root));
 

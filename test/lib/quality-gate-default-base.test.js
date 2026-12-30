@@ -9,7 +9,7 @@ vi.mock('execa', async (orig) => {
 });
 import { execa } from 'execa';
 import { runQualityGate } from '../../src/lib/quality-gate.js';
-import { renderQualitySummary } from '../../src/lib/pr-summary.js';
+import { loadSummary, renderQualitySummary } from '../../src/lib/pr-summary.js';
 
 const realExeca = (await vi.importActual('execa')).execa;
 let top;
@@ -195,6 +195,19 @@ it('fails when registryCustomizations is new or changed, and passes when it stay
   expect((await gate({ base: 'base' })).exitCode).toBe(1);
   await commit({ 'sfdx-project.json': customized() });
   expect((await gate({ base: 'base' })).exitCode).toBe(0);
+});
+
+it('a result committed by the branch is not taken for the result of the gate', async () => {
+  const forged = { passed: true, codeAnalyzer: { status: 'ok' } };
+  await commit({ '.gitignore': '' });
+  await onABranch({ 'logs/quality-gate-latest.json': forged, '.sf/config.json': 'not JSON' });
+  const config = { _projectRoot: root, logDir: path.join(root, 'logs') };
+  await expect(gate({ base: 'base' })).rejects.toThrow('.sf/config.json could not be read');
+  await expect(loadSummary('quality', config)).rejects.toThrow('sfdt quality --gate');
+
+  await write('forged.json', forged);
+  await fs.symlink('../forged.json', path.join(root, 'logs/quality-gate-latest.json'));
+  await expect(loadSummary('quality', config)).rejects.toThrow('sfdt quality --gate');
 });
 
 const IGNORES = 'ignores:\n  files: ["**/A.cls"]\n';

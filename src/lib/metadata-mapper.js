@@ -9,6 +9,7 @@ import {
 } from './metadata-registry.js';
 import { createNameKeys, decideDeletions } from './deletion-safeguard.js';
 import { isUnderFolders } from './source-dirs.js';
+import { xmlText } from './package-xml.js';
 
 /**
  * The manifest engine: source file → metadata type and member, a git diff →
@@ -509,8 +510,8 @@ export function renderPackageXml(metadata, apiVersion = defaultApiVersion()) {
   const body = types
     .map((type) => {
       const members = [...metadata[type]].sort();
-      const memberLines = members.map((m) => `        <members>${m}</members>`).join('\n');
-      return `    <types>\n${memberLines}\n        <name>${type}</name>\n    </types>`;
+      const memberLines = members.map((m) => `        <members>${xmlText(m)}</members>`).join('\n');
+      return `    <types>\n${memberLines}\n        <name>${xmlText(type)}</name>\n    </types>`;
     })
     .join('\n');
 

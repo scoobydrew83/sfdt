@@ -14,7 +14,7 @@ import { parseDiffToMetadata } from './metadata-mapper.js';
 import { packageDiffScope } from './source-dirs.js';
 import { metadataFolders } from './metadata-registry.js';
 import { showControlCharsInAnswer } from './control-chars.js';
-import { analyzerConfigText, analyzerPath, isMisreadPath, refusedAnalyzerConfig, refusedAnalyzerPaths } from './code-analyzer-config.js';
+import { analyzerConfigText, analyzerPath, refusedAnalyzerConfig, refusedAnalyzerPaths, unscannablePaths } from './code-analyzer-config.js';
 import { readApexMetaVersion } from './apex-meta-version.js';
 import { FINDINGS_BLOCK_SECTION, countFindings, evaluateGate, readReview } from './review-reading.js';
 import {
@@ -355,7 +355,8 @@ export async function runCodeAnalyzer({ projectRoot, packageDirs, files, execaFn
   const changed = files.filter((f) => f.status !== 'D').map((f) => f.path);
   if (!changed.length) return { status: 'skipped', reason: 'no changed files to analyze' };
   // GUARD(test: test/lib/code-analyzer-config.test.js::a review does not start Code Analyzer and says why): the config of the repository can run its code
-  const targets = changed.filter((file) => !isMisreadPath(file));
+  const unscannable = new Set(unscannablePaths(changed));
+  const targets = changed.filter((file) => !unscannable.has(file));
   const notScanned = refusedAnalyzerPaths(changed);
   const refused = refusedAnalyzerConfig(projectRoot) ?? refusedAnalyzerPaths(packageDirs) ?? (targets.length ? null : notScanned);
   if (refused) return { status: 'skipped', reason: refused };

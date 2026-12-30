@@ -60,6 +60,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`sfdt quality --gate` fails when `code-analyzer.yml` (or `.yaml`) is new, changed or deleted**, or the ESLint ignore file it
   names. A branch could list its own files under `ignores`, and the gate passed without a word about them. Review it, then
   pass the new `--allow-analyzer-config`.
+- **`sfdt quality --gate` fails when two changed paths differ only in letter case**, such as `foo.cls` and `Foo.cls`. Code
+  Analyzer scans only one of them, so on Linux the gate could pass on code nobody scanned. `sfdt review` names the paths and scans the rest.
+- **A file name can no longer add entries to `package.xml` or `destructiveChanges.xml`.** `sfdt manifest`, `sfdt deploy --smart`,
+  `sfdt release`, `sfdt compare` and the dashboard now write names as text. `package-no-overwrite.xml` is read the same way.
+- **`sfdt pr comment` no longer posts a quality result that the branch committed.** `sfdt quality --gate` removes the saved result
+  before it starts, saved results are not read through a link, and numbers and the baseline's name cannot hold HTML or a mention.
+- **`sfdt release` does not take a tag named `main` for the `main` branch.** When both exist and differ, it stops.
 - **PR comments of `sfdt pr comment` and `sfdt quality --gate` show text from the branch as code**, such as file names,
   rule messages and test names, so it cannot add a link, a mention or formatting.
 - **AI commands with the `openai` provider no longer load the project's own Codex settings.** In a repository you trust in

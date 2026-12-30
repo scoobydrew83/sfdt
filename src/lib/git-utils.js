@@ -134,7 +134,7 @@ export async function isGitRepo(cwd) {
  */
 export async function getBranchDivergencePoint(baseBranch = 'main', cwd) {
   if (!isSafeGitRef(baseBranch)) return '';
-  const result = await execa('git', ['merge-base', baseBranch, 'HEAD'], { cwd, reject: false });
+  const result = await execa('git', ['merge-base', await branchRef(baseBranch, cwd), 'HEAD'], { cwd, reject: false });
   return result.exitCode === 0 ? (result.stdout || '').trim() : '';
 }
 

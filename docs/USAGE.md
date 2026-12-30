@@ -671,7 +671,8 @@ on old debt. The gate:
    (`sfdt pr comment --type quality` posts it; `--json` prints it).
 
 A scan that cannot run (Code Analyzer missing, or no results) fails the gate rather than passing it.
-So does a changed file with `*`, `?` or a backslash in its path, which Code Analyzer reads as another path: rename it.
+So does a changed file with `*`, `?` or a backslash in its path, which Code Analyzer reads as another path, and two changed paths
+that differ only in letter case, of which it scans one: rename them.
 A changed link (symlink) or submodule in a package directory, or a change behind such a link that is not
 scanned under its own name, also fails the gate, because Code Analyzer does not scan what is behind it; the summary and `unscannedLinks`
 in `--json` name it. Commit the files themselves instead. A new or changed entry of `replacements` in `sfdx-project.json`
