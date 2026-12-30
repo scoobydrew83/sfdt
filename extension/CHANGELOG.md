@@ -4,6 +4,13 @@ All notable changes to `@sfdt/extension` are documented here. Format follows [Ke
 
 ## [Unreleased]
 
+### Changed
+
+- **The Apex Test Runner stays** (V10). 0.18.0 said it would be removed in favour of Salesforce's Web Console.
+  That plan is dropped, and the notice is gone from its window.
+- **Code Coverage says how to get data.** With no coverage yet, it now names the Apex Test Runner as the way to
+  run tests.
+
 ### Removed
 
 - **The native messaging host as a way to reach sfdt** (V18), deprecated in 0.19.0. `sfdt ui` on localhost is the only
