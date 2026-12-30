@@ -7,6 +7,8 @@ import { result, summarize } from './check-result.js';
 import { describeChannels, dispatchSnapshot, summarizeDispatch } from './notifier.js';
 import { meetsThreshold } from './check-status.js';
 import { createSourceResolver } from './metadata-registry.js';
+import { forceIgnoredFiles } from './forceignore.js';
+import { stagingDirName } from './parallel-retrieve.js';
 import { showControlChars } from './control-chars.js';
 import { canBeFoundInSharedFile, componentsInSharedFile, decodedName, sharedFileOf } from './shared-metadata-files.js';
 
@@ -162,17 +164,18 @@ function readEvidence({ confirmed, unconfirmed, partial, askedTypes, unlistedTyp
   };
 }
 
-function isGone(component, key, seen) {
+function isGone(component, key, seen, isIgnored) {
   const { type, parent } = component;
   if (!type || seen.unconfirmed.has(key) || seen.confirmed.has(key) || seen.partsOfFile.has(key)) return false;
   const notListed = (name) => seen.unlisted.has(typeOf(name)) || seen.unlistable.has(typeOf(name));
   if (notListed(type) || (parent && notListed(parent.type))) return false;
-  if (parent && seen.confirmed.has(parent.key)) return true;
+  // GUARD(test: test/integration/org-backup.test.js::G10: a field that .forceignore started to exclude is not recorded as deleted): sf leaves out an excluded file and reports success
+  if (parent && seen.confirmed.has(parent.key)) return !component.files.some(isIgnored);
   if (parent && seen.unconfirmed.has(parent.key)) return false;
   return seen.asked.has(typeOf(parent?.type ?? type));
 }
 
-async function compare(git, base, retrieved, seen) {
+async function compare(git, base, retrieved, seen, isIgnored) {
   const recorded = new Map();
   if (base) {
     const listed = await git.must('The last backup could not be read', ['ls-tree', '-r', '-z', '--full-tree', base, '--', SOURCE_DIR]);
@@ -208,7 +211,7 @@ async function compare(git, base, retrieved, seen) {
 
   for (const [key, old] of before) {
     if (now.has(key)) continue;
-    if (isGone(old, key, seen)) {
+    if (isGone(old, key, seen, isIgnored)) {
       report.deleted.push(old.name);
       for (const file of old.files) next.delete(file);
     } else {
@@ -224,7 +227,7 @@ async function compare(git, base, retrieved, seen) {
     if (isPartial(key, component)) report.partial.push(component.name);
     let changed = false;
     for (const file of old?.files ?? []) {
-      if (retrieved.has(file)) continue;
+      if (retrieved.has(file) || isIgnored(file)) continue;
       next.delete(file);
       changed = true;
     }
@@ -293,6 +296,8 @@ async function writeTree(git, { base, recorded, next, marker }) {
 async function record(git, place, { branch, orgAlias, push, outDir, evidence }) {
   const retrieved = await hashFiles(git, outDir);
   const seen = readEvidence(evidence);
+  const excludes = forceIgnoredFiles(path.join(outDir, stagingDirName(1), 'main', 'default'));
+  const isIgnored = (file) => excludes(file.slice(SOURCE_DIR.length + 1));
   const about = 'Written by "sfdt monitor backup --commit". Each commit on this branch is one backup of the org.';
   const marker = await git.must('The commit could not be prepared', ['hash-object', '-w', '--stdin'], {
     input: `${JSON.stringify({ about, branch, org: orgAlias }, null, 2)}\n`,
@@ -300,7 +305,7 @@ async function record(git, place, { branch, orgAlias, push, outDir, evidence }) 
   let lastError;
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
     const { here, there, base } = await place.locate();
-    const { recorded, next, report } = await compare(git, base, retrieved, seen);
+    const { recorded, next, report } = await compare(git, base, retrieved, seen, isIgnored);
     const commit = { branch, first: !base, sha: base, pushed: false, ...report, unlistedTypes: evidence.unlistedTypes };
     if (!base || report.added.length + report.changed.length + report.deleted.length > 0) {
       const tree = await writeTree(git, { base, recorded, next, marker });

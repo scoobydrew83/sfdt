@@ -155,6 +155,27 @@ describe('a component that is not confirmed', () => {
     expect(project.run(['monitor', 'backup', '--commit']).out).toMatch(/kept as last recorded.*ApexClass:Beta/);
   });
 
+  it('G10: a field that .forceignore started to exclude is not recorded as deleted', () => {
+    project.backup();
+    project.write('.forceignore', '**/fields/Amount__c.field-meta.xml\n');
+    expect(project.backup().commit).toMatchObject({ deleted: [], kept: ['CustomField:Invoice__c.Amount__c'] });
+    change((o) => { delete o.types.CustomObject.Invoice__c['objects/Invoice__c/fields/Due__c.field-meta.xml']; });
+    expect(project.backup().commit).toMatchObject({ deleted: ['CustomField:Invoice__c.Due__c'], kept: ['CustomField:Invoice__c.Amount__c'] });
+    change((o) => { delete o.types.CustomObject.Invoice__c; });
+    expect(project.backup().commit.deleted).toEqual(['CustomField:Invoice__c.Amount__c', 'CustomObject:Invoice__c']);
+  });
+
+  it('G10: a file of a component that .forceignore started to exclude stays as last recorded', () => {
+    const card = (body) => ({ 'lwc/card/card.js': `${body}\n`, 'lwc/card/card.css': 'p {}\n', 'lwc/card/card.js-meta.xml': '<LightningComponentBundle/>\n' });
+    change(({ types }) => { types.LightningComponentBundle = { card: card('one') }; });
+    project.backup();
+    project.write('.forceignore', '**/*.css\n');
+    expect(project.backup().commit.changed).toEqual([]);
+    change(({ types }) => { types.LightningComponentBundle.card = card('two'); });
+    expect(project.backup().commit.changed).toEqual(['LightningComponentBundle:card']);
+    expect(textOf('lwc/card/card.css')).toBe('p {}');
+  });
+
   it('G10: keeps its last version when its type could not be listed', () => {
     project.backup();
     change((o) => { o.unlistable = ['ApexClass']; delete o.types.Layout['Invoice__c-Main']; });

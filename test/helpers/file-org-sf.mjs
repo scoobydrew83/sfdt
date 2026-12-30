@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
 import path from 'node:path';
+import { forceIgnoredFiles } from '../../src/lib/forceignore.js';
 
 const argv = process.argv.slice(2);
 const org = JSON.parse(fs.readFileSync(process.env.FILE_ORG, 'utf8'));
@@ -60,11 +61,13 @@ if (command === 'project retrieve start') {
       fs.writeFileSync(path.join(folder, 'late', `${i}.txt`), 'metadata');
     }
   }
+  const excludes = forceIgnoredFiles(path.resolve(folder));
   for (const member of members) {
     const type = member.slice(0, member.indexOf(':'));
     const fullName = member.slice(type.length + 1);
     if (org.lost?.includes(member)) continue;
     for (const [name, content] of Object.entries(org.types[type]?.[fullName] ?? {})) {
+      if (excludes(name)) continue;
       const filePath = path.join(folder, name);
       fs.mkdirSync(path.dirname(filePath), { recursive: true });
       const text = content === 'ACCESS' ? `<Profile>${manifest ? 'all of it' : 'part of it'} ${org.access ?? ''}</Profile>\n` : content;
