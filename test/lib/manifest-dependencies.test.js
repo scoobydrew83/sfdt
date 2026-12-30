@@ -79,6 +79,22 @@ describe('checkManifestDependencies', () => {
     expect(await checkManifestDependencies(manifest({ ApexClass: ['*'] }), org)).toMatchObject({ status: 'pass', missing: [] });
   });
 
+  it('I205: a wildcard for objects covers the fields of custom objects, not those of standard ones', async () => {
+    const org = fakeOrg({
+      classes: { Caller: '01p1' },
+      fields: [REGION, { Id: '00N2', DeveloperName: 'Tier', EntityDefinition: { QualifiedApiName: 'Account' } }],
+      edges: [edge('01p1', 'CustomField', 'Region', '00N1'), edge('01p1', 'CustomField', 'Tier', '00N2')],
+    });
+    const r = await checkManifestDependencies(manifest({ ApexClass: ['*'], CustomObject: ['*'] }), org);
+    expect(r.missing).toEqual([{ name: 'Account.Tier__c', type: 'CustomField', referencedBy: ['Caller'] }]);
+  });
+
+  it.each(['CustomLabels', '*'])('I205: the labels file as a whole, named %s, covers every label', async (member) => {
+    const org = fakeOrg({ classes: { Caller: '01p1' }, edges: [edge('01p1', 'CustomLabel', 'Greeting')] });
+    expect((await checkManifestDependencies(manifest({ ApexClass: ['Caller'], CustomLabels: [member] }), org)).missing).toEqual([]);
+    expect((await checkManifestDependencies(manifest({ ApexClass: ['Caller'] }), org)).missing).toHaveLength(1);
+  });
+
   it('I205: says what was not checked instead of passing', async () => {
     const r = await checkManifestDependencies(manifest({ ApexClass: ['BrandNew'], Layout: ['X'] }), fakeOrg({}));
     expect(r.status).toBe('warn');

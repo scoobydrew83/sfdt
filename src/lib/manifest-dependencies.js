@@ -76,7 +76,14 @@ async function readEdges(runQuery, ids) {
   return { edges, cutOff };
 }
 
+function isFieldOfManifestObject(types, { object }) {
+  const objects = types.get('CustomObject');
+  const isCustom = /__[a-z]+$/i.test(object ?? '');
+  return !!objects && (objects.has(object) || (isCustom && objects.has('*')));
+}
+
 function isInManifest(types, type, name) {
+  if (type === 'CustomLabel' && types.has('CustomLabels')) return true;
   const members = types.get(type === 'FlowDefinition' ? 'Flow' : type);
   if (!members) return false;
   if (members.has('*') || members.has(name)) return true;
@@ -121,7 +128,7 @@ export async function checkManifestDependencies(xml, runQuery) {
     const field = fields.get(edge.RefMetadataComponentId);
     const name = field?.name ?? edge.RefMetadataComponentName;
     if (!name || isInManifest(types, type, name)) continue;
-    if (field && types.get('CustomObject')?.has(field.object)) continue;
+    if (field && isFieldOfManifestObject(types, field)) continue;
     const key = `${type}:${name}`;
     const entry = missing.get(key) ?? { name, type, referencedBy: [] };
     const source = nameById.get(edge.MetadataComponentId);
