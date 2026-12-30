@@ -764,6 +764,14 @@ describe('runBackup', () => {
       ]);
     });
 
+    it('U100: the summary of a partial backup names the type the org itself cannot list as well', async () => {
+      inventoryWith({ failed: ['Layout'], unlistable: ['ContentWorkspace'], folders: [] });
+      retrieveLeaving(['classes/A.cls'], { retrieved: 1, total: 1, errors: [] });
+      const r = await runBackup('dev', config);
+      expect(r.status).toBe('warn');
+      expect(r.summary).toMatch(/^Partial backup: .*1 reason\(s\) reported; the org cannot list 1 metadata type\(s\): ContentWorkspace$/);
+    });
+
     it('U100: a type the org itself cannot list does not make the backup partial, and the summary names it', async () => {
       inventoryWith({ failed: [], unlistable: ['ContentWorkspace'], folders: [] });
       retrieveLeaving(['classes/A.cls'], { retrieved: 1, total: 1, errors: [] });

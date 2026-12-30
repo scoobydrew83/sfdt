@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **A git history of an org** (G10): `sfdt monitor backup --commit` records the backup on a branch of its own
+  (`sfdt-backup/<org>`, or `--branch`) and lists what was added, changed and deleted since the last one.
+  `--push` pushes the branch, never by force, and `--notify` sends the list to your notification channels, also
+  when nothing changed (a channel needs `severityThreshold: "ok"` for that). A component that could not be
+  listed or retrieved keeps its last recorded version. `sfdt ci init --type backup` writes the scheduled job for
+  GitHub, GitLab, Azure DevOps and Bitbucket, and says what you must allow by hand for its push. The branch
+  holds the org's configuration: everyone who can read the repository can read it.
+- **`sfdt retrofit --pull-request`** (G10): pushes the retrofit commit on a branch of its own and opens a GitHub
+  pull request into the current branch instead of deploying. A later run updates the open pull request. With
+  `--include-deletions` the pull request also removes what the source org no longer has.
 - **`sfdt compare --content`** (U025) also compares the content of the components both sides hold: each org's
   copy is retrieved into a temporary project, never into yours. A component is then `different`, or
   `not-compared` with the reason (profiles and permission sets, members kept inside their parent's file, folders,
@@ -32,6 +42,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   when a component changed on both sides, nothing is retrieved, and the pull names the files, says how to go on
   and exits 1. `--dry-run` shows the preview. The cache stays for an org without source tracking, for `--full`
   and for a project that sets `pullConfig.metadataTypes`.
+- **A backup no longer loses content without a word when two batches write the same file differently**: it is
+  `warn`, and a finding names the file.
 
 ### Fixed
 

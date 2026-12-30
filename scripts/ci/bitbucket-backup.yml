@@ -1,0 +1,12 @@
+{{backupDoc}}
+pipelines:
+  custom:
+    sfdt-backup:
+      - step:
+          name: SFDT Org Backup
+          image: {{image}}
+          concurrency-group: sfdt-backup-{{org}}
+          script:
+            {{cliSetup}}
+            {{authSteps}}
+            - {{cli}} monitor backup --org {{org}} --commit --push --notify

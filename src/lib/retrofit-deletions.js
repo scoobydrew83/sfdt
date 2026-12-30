@@ -1,5 +1,6 @@
 import path from 'path';
 import { execa } from './exec.js';
+import { gitIn } from './git-objects.js';
 import { buildSourceInventory } from './source-inventory.js';
 import { normalizePackageDirs } from './source-dirs.js';
 import { listingGap } from './overwrite-guard.js';
@@ -79,11 +80,12 @@ export async function findNotInSource(config, { types, inventory, unlisted, dirs
 
 const insideProject = (file) => !path.isAbsolute(file) && !file.split(/[\\/]/).includes('..');
 
-async function gitOnFiles(projectRoot, args, files) {
+async function gitOnFiles(projectRoot, args, files, env) {
   const out = [];
   for (let i = 0; i < files.length; i += FILES_PER_GIT_CALL) {
-    const res = await execa('git', [...args, '--', ...files.slice(i, i + FILES_PER_GIT_CALL)], { cwd: projectRoot });
-    out.push(res.stdout ?? '');
+    const all = [...args, '--', ...files.slice(i, i + FILES_PER_GIT_CALL)];
+    if (env) out.push(await gitIn(projectRoot).must('The removed components could not be taken out', all, { env }));
+    else out.push((await execa('git', all, { cwd: projectRoot })).stdout ?? '');
   }
   return out.join('');
 }
@@ -96,19 +98,20 @@ async function gitOnFiles(projectRoot, args, files) {
  *
  * @param {string} projectRoot
  * @param {Array<{ type: string, name: string, files: string[], kept?: string }>} components - from `findNotInSource`
+ * @param {{ env?: object }} [options] - `env`: the git environment of a checkout that is not the project's own
  * @returns {Promise<object[]>} the components that were removed
  */
-export async function removeFromSource(projectRoot, components) {
+export async function removeFromSource(projectRoot, components, { env } = {}) {
   const wanted = components.filter((component) => !component.kept && component.files.length > 0);
   const askable = wanted.flatMap((component) => component.files).filter(insideProject);
-  const tracked = new Set((await gitOnFiles(projectRoot, ['ls-files', '-z'], askable)).split('\0').filter(Boolean));
+  const tracked = new Set((await gitOnFiles(projectRoot, ['ls-files', '-z'], askable, env)).split('\0').filter(Boolean));
 
   const removable = [];
   for (const component of wanted) {
     if (component.files.every((file) => tracked.has(file))) removable.push(component);
     else component.kept = 'git does not track all its files';
   }
-  await gitOnFiles(projectRoot, ['rm', '--quiet'], removable.flatMap((component) => component.files));
+  await gitOnFiles(projectRoot, ['rm', '--quiet'], removable.flatMap((component) => component.files), env);
   return removable;
 }
 
@@ -122,22 +125,23 @@ const shown = (rows) => [
  *
  * @param {string} source - the source org
  * @param {{ notInSource: object[], notJudged: object[] }} found - from `findNotInSource`
- * @param {{ removed: object[]|null }} options - what `removeFromSource` returned; null when it did not run
+ * @param {{ removed: object[]|null, where?: string }} options - `removed`: what `removeFromSource`
+ *   returned, null when it did not run; `where`: what the components are removed from
  * @returns {string[]}
  */
-export function notInSourceLines(source, { notInSource, notJudged }, { removed }) {
+export function notInSourceLines(source, { notInSource, notJudged }, { removed, where = 'from the local source' }) {
   const lines = [];
   if (notInSource.length > 0) {
     const gone = new Set(removed ?? []);
     const note = (component) => {
-      if (gone.has(component)) return ' (removed from the local source)';
+      if (gone.has(component)) return ` (removed ${where})`;
       return component.kept ? ` (stays: ${component.kept})` : '';
     };
     lines.push(
       `${notInSource.length} local component(s) are not in ${source}. Each was deleted there, or was never there:`,
       ...shown(notInSource.map((component) => `  ${component.type} ${component.name}${note(component)}`)),
     );
-    if (!removed) lines.push('Nothing was removed. --include-deletions removes them from the local source in the retrofit commit, except those marked "stays".');
+    if (!removed) lines.push(`Nothing was removed. --include-deletions removes them ${where}${where.includes('pull request') ? '' : ' in the retrofit commit'}, except those marked "stays".`);
   }
   if (notJudged.length > 0) {
     lines.push(

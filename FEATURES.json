@@ -537,8 +537,8 @@
       "steps": [
         "G10: npx vitest run -t \"G10:\" (for a test that lives in a workspace: npm run test -w <workspace> -- -t \"G10:\") runs at least one test and passes"
       ],
-      "passes": false,
-      "evidence": ""
+      "passes": true,
+      "evidence": "2026-12-30, branch claude/build-x17-org-backup. Verified by an independent verifier at 62ca891 (round 5, pass); round 4 covered the merge with X9, rounds 1 to 3 the rest. npx vitest run -t \"G10:\" passes and fails on develop. Live in Developer scratch orgs, API 68.0: a backup of the whole org recorded 4,045 components, the next one a deleted class, email template and nested report, a third found no change; retrofit --pull-request with a changed and a deleted class left the project as it was, and sf project deploy preview listed nothing to delete. npm test: 12251 passed, 0 failed; npm run lint and npm run check:all-contracts exit 0."
     },
     {
       "id": "F-X18",

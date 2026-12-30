@@ -3416,6 +3416,34 @@
               "description": "Org alias (defaults to config.defaultOrg)"
             },
             {
+              "flags": "--commit",
+              "name": "commit",
+              "required": false,
+              "default": null,
+              "description": "Record the backup as a commit on a branch of its own and list what changed since the last one; your checkout is not touched"
+            },
+            {
+              "flags": "--branch <name>",
+              "name": "branch",
+              "required": false,
+              "default": null,
+              "description": "With --commit: the branch to record on (default: sfdt-backup/<org>)"
+            },
+            {
+              "flags": "--push",
+              "name": "push",
+              "required": false,
+              "default": null,
+              "description": "With --commit: fetch the branch first and push it afterwards, never by force"
+            },
+            {
+              "flags": "--notify",
+              "name": "notify",
+              "required": false,
+              "default": null,
+              "description": "With --commit: send the list of changes to the configured notification channels, also when nothing changed"
+            },
+            {
               "flags": "--json",
               "name": "json",
               "required": false,
@@ -4677,7 +4705,7 @@
       "path": [
         "ci"
       ],
-      "description": "Generate CI/CD pipeline templates (monitoring, smart deploy, release, scratch-org CI, agent test gate, evidence archive)",
+      "description": "Generate CI/CD pipeline templates (monitoring, smart deploy, release, scratch-org CI, agent test gate, evidence archive, org backup)",
       "aliases": [],
       "hidden": false,
       "arguments": [],
@@ -4706,7 +4734,7 @@
               "name": "type",
               "required": false,
               "default": "monitor",
-              "description": "Workflow type: monitor | deploy | release | scratch | agent-test | archive"
+              "description": "Workflow type: monitor | deploy | release | scratch | agent-test | archive | backup"
             },
             {
               "flags": "--auth <method>",
@@ -4727,7 +4755,7 @@
               "name": "cron",
               "required": false,
               "default": "0 6 * * *",
-              "description": "Cron schedule for monitor and archive workflows (keep archive daily)"
+              "description": "Cron schedule for monitor, archive and backup workflows (keep archive daily)"
             },
             {
               "flags": "--org <alias>",
@@ -5077,6 +5105,13 @@
           "required": false,
           "default": null,
           "description": "Retrieve and commit, but do not deploy to a target"
+        },
+        {
+          "flags": "--pull-request",
+          "name": "pullRequest",
+          "required": false,
+          "default": null,
+          "description": "Push the retrofit commit on a branch of its own and open a GitHub pull request into the current branch, instead of deploying"
         },
         {
           "flags": "--include-deletions",

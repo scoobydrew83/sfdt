@@ -6,6 +6,8 @@ import { resolveExitCode } from '../lib/exit-codes.js';
 import { fetchOrgInventory } from '../lib/org-inventory.js';
 import { failedBatches as batchesThatFailed, parallelRetrieve } from '../lib/parallel-retrieve.js';
 import { runSmartDeploy } from './deploy.js';
+import { assertPullRequestOptions, openRetrofitBranch, sourceOnly } from '../lib/retrofit-pull-request.js';
+import { gitIn } from '../lib/git-objects.js';
 import { compareOrgReleases, releaseMismatchWarning } from '../lib/org-release.js';
 import { findNotInSource, removeFromSource, notInSourceLines } from '../lib/retrofit-deletions.js';
 
@@ -23,8 +25,9 @@ const DEFAULT_RETROFIT_TYPES = [
 
 const MAX_REASONS_SHOWN = 10;
 
-async function gitChangedFiles(cwd) {
-  const res = await execa('git', ['status', '--porcelain'], { cwd, reject: false });
+async function gitChangedFiles(cwd, paths = [], env = null) {
+  const args = ['status', '--porcelain', ...(paths.length ? ['--', ...paths] : [])];
+  const res = env ? await gitIn(cwd).run(args, { env }) : await execa('git', args, { cwd, reject: false });
   return (res.stdout || '').split('\n').map((l) => l.trim()).filter(Boolean);
 }
 
@@ -35,16 +38,18 @@ async function gitChangedFiles(cwd) {
  * @param {object} result filled as the run gets on, so a caller that catches an
  *   error can still say what had happened by then
  * @param {string[]} warnings takes what did not stop the run
+ * @param {{ branch?: object }} opened takes the branch of `--pull-request`, for the caller to close
  */
-async function retrofit(options, result, warnings) {
+async function retrofitSteps(options, result, warnings, opened) {
   const jsonMode = !!options.json;
-  const config = await loadConfig();
-  const projectRoot = config._projectRoot;
+  let config = await loadConfig();
+  let projectRoot = config._projectRoot;
   const source = options.source;
   const target = options.target;
   const willCommit = options.commit !== false;
-  const willDeploy = options.deploy !== false;
+  const willDeploy = options.deploy !== false && !options.pullRequest;
   if (!source) throw new Error('--source <alias> is required (the org to retrofit FROM)');
+  if (options.pullRequest) assertPullRequestOptions(options);
   if (!target && willDeploy) throw new Error('--target <alias> is required (the org to deploy TO), or pass --no-deploy');
 
   // GUARD(test: test/commands/retrofit.test.js::stages only the metadata source directories): git add -A would sweep in unrelated files
@@ -65,6 +70,23 @@ async function retrofit(options, result, warnings) {
         'The retrieve could overwrite them. Commit or stash them first.',
     );
   }
+
+  const ownBranch = options.pullRequest ? await openRetrofitBranch({ cwd: projectRoot, source, stagePaths }) : null;
+  opened.branch = ownBranch;
+  if (ownBranch) {
+    // GUARD(test: test/integration/retrofit-pull-request.test.js::G10: never retrieves inside the project, so its source tracking stays as it was, when git): the Salesforce CLI would take the files missing from the project as deleted and delete them in the source org at the next deploy
+    projectRoot = ownBranch.work;
+    config = { ...config, _projectRoot: projectRoot };
+  }
+  const warnOfStalePullRequest = (removalsMayBeOpen) => {
+    if (!ownBranch?.openUrl) return;
+    const text = removalsMayBeOpen
+      ? `The open pull request ${ownBranch.openUrl} holds changes that this run did not find. Close it, or it brings back what ${source} no longer has when it is merged. Its removals are still right if a run with --include-deletions made it.`
+      : `The open pull request ${ownBranch.openUrl} holds changes that ${source} no longer has. Close it, or it brings them back when it is merged.`;
+    print.warning(text);
+    warnings.push(text);
+  };
+  const changedFiles = () => gitChangedFiles(projectRoot, ownBranch ? sourceOnly(stagePaths) : [], ownBranch?.env);
 
   const metadataTypes = options.metadata
     ? options.metadata.split(',').map((s) => s.trim()).filter(Boolean)
@@ -90,6 +112,7 @@ async function retrofit(options, result, warnings) {
     const res = await parallelRetrieve(inventory, config, {
       targetOrg: source,
       cwd: projectRoot,
+      ...(ownBranch ? { ignoreConflicts: true, sf: ownBranch.sf } : {}),
       onProgress: ({ retrieved: r, total: t }) => {
         if (spinner) spinner.text = `Retrieving from ${source}… ${r}/${t}`;
       },
@@ -115,10 +138,12 @@ async function retrofit(options, result, warnings) {
     if (failures.length) {
       spinner?.stop();
       showReasons();
-      result.changed = (await gitChangedFiles(projectRoot)).length;
+      result.changed = (await changedFiles()).length;
       throw new Error(
         `Retrieved ${res.retrieved} of ${res.total} component(s) from ${source}; ${failures.length} batch(es) failed: ${mainReason} ` +
-          'Nothing was committed or deployed. The files that were retrieved are in the project: undo them with git before you run the retrofit again.',
+          (ownBranch
+            ? 'Nothing was committed or pushed, and the project is as it was.'
+            : 'Nothing was committed or deployed. The files that were retrieved are in the project: undo them with git before you run the retrofit again.'),
       );
     }
     if (failedBatches) {
@@ -133,22 +158,26 @@ async function retrofit(options, result, warnings) {
 
   const found = await findNotInSource(config, { types: metadataTypes, inventory, unlisted, dirs: stagePaths });
   // GUARD(test: test/commands/retrofit.test.js::U043: reports the local components the source org does not have, says that both reasons are possible, and removes nothing): a component that was never in the source org looks like a deleted one, so removing needs the flag
-  const removed = options.includeDeletions ? await removeFromSource(projectRoot, found.notInSource) : null;
+  const removed = options.includeDeletions ? await removeFromSource(projectRoot, found.notInSource, ownBranch ? { env: ownBranch.env } : {}) : null;
   if (found.notInSource.length > 0) {
     result.notInSource = found.notInSource.map(({ type, name, kept }) => ({
       type, name, removed: removed?.some((gone) => gone.type === type && gone.name === name) ?? false, ...(kept ? { kept } : {}),
     }));
   }
   if (found.notJudged.length > 0) result.notJudged = found.notJudged;
-  const absent = notInSourceLines(source, found, { removed });
+  const absent = notInSourceLines(source, found, { removed, where: ownBranch ? 'in the pull request' : undefined });
   absent.forEach((line) => print.warning(line));
+  const removalsMayBeOpen = !options.includeDeletions && found.notInSource.length > 0;
 
-  const changed = await gitChangedFiles(projectRoot);
+  const changed = await changedFiles();
   result.changed = changed.length;
   if (changed.length === 0) {
     if (failedBatches || unlisted) print.warning('No changes in what was retrieved; the rest could not be compared.');
-    else if (absent.length > 0) print.info('No changes in what was retrieved.');
-    else print.success('Nothing to retrofit — source matches local source.');
+    else {
+      if (absent.length > 0) print.info('No changes in what was retrieved.');
+      else print.success('Nothing to retrofit — source matches local source.');
+      warnOfStalePullRequest(removalsMayBeOpen);
+    }
     return;
   }
   print.info(`${changed.length} changed file(s) after retrieve.`);
@@ -159,6 +188,19 @@ async function retrofit(options, result, warnings) {
   }
 
   const msg = options.commitMsg || `chore: retrofit metadata from ${source}`;
+  if (ownBranch) {
+    const pullRequest = await ownBranch.publish({ message: msg });
+    if (!pullRequest) {
+      print.success('Nothing to retrofit — source matches local source.');
+      if (!failedBatches && !unlisted) warnOfStalePullRequest(removalsMayBeOpen);
+      return;
+    }
+    result.committed = true;
+    result.pullRequest = pullRequest;
+    print.success(`Pull request ${pullRequest.action}: ${pullRequest.url}`);
+    return;
+  }
+
   // GUARD(test: test/commands/retrofit.test.js::stages only the metadata source directories): git add -A would sweep in unrelated files
   await execa('git', ['add', '--', ...stagePaths], { cwd: projectRoot });
   await execa('git', ['commit', '-m', msg], { cwd: projectRoot });
@@ -199,6 +241,15 @@ async function retrofit(options, result, warnings) {
   }
 }
 
+async function retrofit(options, result, warnings) {
+  const opened = {};
+  try {
+    await retrofitSteps(options, result, warnings, opened);
+  } finally {
+    await opened.branch?.close();
+  }
+}
+
 async function runRetrofit(options) {
   const result = { ok: true, retrieved: 0, changed: 0, committed: false, deployed: false };
   const warnings = [];
@@ -230,6 +281,7 @@ export function registerRetrofitCommand(program) {
     .option('--commit-msg <msg>', 'Commit message for the retrofit commit')
     .option('--no-commit', 'Retrieve only; leave changes uncommitted for review')
     .option('--no-deploy', 'Retrieve and commit, but do not deploy to a target')
+    .option('--pull-request', 'Push the retrofit commit on a branch of its own and open a GitHub pull request into the current branch, instead of deploying')
     .option('--include-deletions', 'Remove local components the source org does not have, in the retrofit commit (default: only report them)')
     .option('--execute', 'Perform a real deploy to the target (default is validate-only)')
     .option('--skip-preflight', 'Skip preflight checks before deploying')

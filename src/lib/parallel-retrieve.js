@@ -78,19 +78,22 @@ const isNamedOrg = (value) => typeof value === 'string' && value.trim() !== '' &
  * Only folders and ordinary files are moved: the Salesforce CLI writes nothing
  * else, and a link would put a path into the output that leads somewhere else.
  *
+ * @param {string[]} overwritten - takes the path of every file in `dest` that was
+ *   replaced by one with different content
  * @returns {Promise<number>} how many files `dest` gained. A file that replaced
  *   one already there (two batches can write the same path) is not counted twice.
  */
-async function mergeInto(src, dest) {
+async function mergeInto(src, dest, overwritten) {
   await fs.ensureDir(dest);
   let gained = 0;
   for (const entry of await fs.readdir(src, { withFileTypes: true })) {
     const from = path.join(src, entry.name);
     const to = path.join(dest, entry.name);
     if (entry.isDirectory()) {
-      gained += await mergeInto(from, to);
+      gained += await mergeInto(from, to, overwritten);
     } else if (entry.isFile()) {
       const replaced = await fs.pathExists(to);
+      if (replaced && !(await fs.readFile(from)).equals(await fs.readFile(to))) overwritten.push(to);
       await moveFile(from, to);
       if (!replaced) gained += 1;
     }
@@ -436,16 +439,22 @@ async function settleBatch({ batch, staging, report, unreadable }) {
  * @param {object} config - loaded sfdt config (`pullCache` tunables)
  * @param {object} options
  * @param {string} options.targetOrg - org alias or username to retrieve from
+ * @param {boolean} [options.ignoreConflicts] - only for a copy of the project that is thrown away: its
+ *   source-tracking store is new, so the Salesforce CLI would report every shared component as a conflict
+ * @param {(args: string[], options: object) => Promise<object>} [options.sf] - runs `sf` in that copy, and ends
+ *   it when the process is interrupted
  * @param {string} [options.cwd] - a directory inside the Salesforce DX project; with `outputDir` its root
  * @param {string} [options.outputDir] - absolute directory to retrieve into
  * @param {function} [options.onProgress]
  * @param {AbortSignal} [options.signal] - once it is aborted, no batch starts
  * @param {boolean} [options.endRunning=true] - whether `signal` also ends a batch that is running
  * @returns {Promise<{ retrieved: number, total: number, errors: Array<{batch: string[], error: string}>,
- *   successfulMembers?: string[], unknownTypes?: string[], files?: number }>} `unknownTypes`: the
- *   metadata types that were left out of a batch because the Salesforce CLI does not know them.
+ *   successfulMembers?: string[], unknownTypes?: string[], files?: number, overwritten?: string[] }>}
+ *   `unknownTypes`: the metadata types that were left out of a batch because the Salesforce CLI does
+ *   not know them. `overwritten`: the files, relative to `outputDir`, that two batches wrote with
+ *   different content.
  */
-export async function parallelRetrieve(delta, config, { targetOrg, cwd, outputDir, onProgress, signal, endRunning = true } = {}) {
+export async function parallelRetrieve(delta, config, { targetOrg, cwd, outputDir, ignoreConflicts = false, sf = null, onProgress, signal, endRunning = true } = {}) {
   if (!isNamedOrg(targetOrg)) {
     throw new Error(
       targetOrg
@@ -469,6 +478,7 @@ export async function parallelRetrieve(delta, config, { targetOrg, cwd, outputDi
   const errors = [];
   const successfulMembers = [];
   const unknownTypes = new Set();
+  const overwrittenFiles = [];
   let files = 0;
 
   /**
@@ -493,14 +503,14 @@ export async function parallelRetrieve(delta, config, { targetOrg, cwd, outputDi
         await fs.writeFile(manifest, manifestOf(asked));
         named = ['--manifest', manifest];
       }
-      return ['project', 'retrieve', 'start', ...named, '--target-org', targetOrg];
+      return ['project', 'retrieve', 'start', ...named, '--target-org', targetOrg, ...(ignoreConflicts ? ['--ignore-conflicts'] : [])];
     };
     try {
       if (!outputDir) {
         const args = await argsIn(async () => (temp = await fs.mkdtemp(path.join(os.tmpdir(), 'sfdt-manifest-'))));
         const stopped = cancelled();
         if (stopped) return stopped;
-        await execa('sf', args, { cwd, ...options });
+        await (sf ? sf(args, options) : execa('sf', args, { cwd, ...options }));
         return { ...run, ok: true };
       }
       run.project = await createThrowawayProject(cwd ?? process.cwd(), path.join(outputDir, stagingDirName(number)));
@@ -535,7 +545,7 @@ export async function parallelRetrieve(delta, config, { targetOrg, cwd, outputDi
       if (run.ok) {
         const settled = await settleBatch(run);
         errors.push(...settled.problems);
-        if (settled.fileCount > 0) files += await mergeInto(run.staging, outputDir);
+        if (settled.fileCount > 0) files += await mergeInto(run.staging, outputDir, overwrittenFiles);
         // GUARD(test: test/lib/parallel-retrieve.test.js::components whose files could not be moved into the output are not counted): a component counts only once its file is in the output
         successfulMembers.push(...settled.members);
       }
@@ -608,6 +618,15 @@ export async function parallelRetrieve(delta, config, { targetOrg, cwd, outputDi
     progress();
   }
 
+  const overwritten = [...new Set(overwrittenFiles)].map((file) => path.relative(outputDir, file));
+  if (overwritten.length > 0) {
+    const shown = overwritten.slice(0, 10).join(', ') + (overwritten.length > 10 ? ` (+${overwritten.length - 10} more)` : '');
+    errors.push({
+      batch: [],
+      error: `${overwritten.length} file(s) were written by two batches with different content, and only the later one is kept: ${shown}`,
+    });
+  }
+
   const damaged = outputDir ? undefined : errors.find(({ error }) => DAMAGED_TRACKING_STORE.test(error));
   if (damaged) {
     damaged.error +=
@@ -623,5 +642,6 @@ export async function parallelRetrieve(delta, config, { targetOrg, cwd, outputDi
     successfulMembers,
     unknownTypes: [...unknownTypes],
     ...(outputDir ? { files } : {}),
+    ...(overwritten.length > 0 ? { overwritten } : {}),
   };
 }

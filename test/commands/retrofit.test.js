@@ -105,7 +105,7 @@ describe('retrofit and what the source org does not have', () => {
 
     const { result } = await jsonOf(['--source', 'prod', '--target', 'uat', '--include-deletions']);
 
-    expect(removeFromSource).toHaveBeenCalledWith('/p', [GONE, STAYS]);
+    expect(removeFromSource).toHaveBeenCalledWith('/p', [GONE, STAYS], {});
     expect(order.indexOf('remove')).toBeLessThan(order.indexOf('commit'));
     expect(result).toMatchObject({ committed: true, changed: 1 });
     expect(result.notInSource).toEqual([

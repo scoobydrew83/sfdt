@@ -2199,6 +2199,7 @@ sfdt monitor                     # run all monitoring checks
 sfdt monitor limits --org production
 sfdt monitor all --backup        # checks plus a metadata backup
 sfdt monitor backup --org production
+sfdt monitor backup --org production --commit --push   # and record it as git history
 ```
 
 **Arguments:**
@@ -2213,6 +2214,7 @@ sfdt monitor backup --org production
 |---|---|
 | `--org <alias>` | Target org (defaults to `config.defaultOrg`) |
 | `--backup` | With `all`, also back up the metadata the org lists into the configured backup directory (see **Backup** below for what the result covers) |
+| `--commit`, `--branch <name>`, `--push`, `--notify` | With `backup`: record the backup in git (see **A git history of the org** below) |
 | `--json` | Emit the normalised snapshot as JSON |
 
 `monitor` now runs ~7 checks — in addition to the originals it reports org info, deploy history, deprecated API usage, and flow errors. Pass `--notify` to dispatch the snapshot through the notifier. Beta/license-gated checks degrade to `warn` (never `error`) when the org can't run them. `sfdt monitor schedule` is a thin alias for `sfdt ci init --type monitor`.
@@ -2226,9 +2228,7 @@ Two checks read GA Salesforce CLI commands:
 
 **Backup:** `sfdt monitor backup` (and `sfdt monitor all --backup`) retrieves the components that the org's inventory lists into the folder `<monitoring.backupDir>/<org>-<timestamp>/`. The org is the one named with `--org`, otherwise `defaultOrg`; in the folder name, every character of that name other than an ASCII letter, a digit, `_` or `-` is replaced by `_`. The default `monitoring.backupDir` is `monitoring-backup`.
 
-The inventory of a backup holds the types the org lists, without their child types (the parent's retrieve brings them), and reports, dashboards, documents and email templates from every folder. A type or folder that could not be listed makes the backup partial (`warn`), with the finding `Not in the backup: ...`. A type the org itself cannot list is named at the end of the summary and does not make the backup partial.
-
-The inventory is what `sf org list metadata --metadata-type <type>` returns for each type that `sf org list metadata-types` names for the org. A type whose components cannot be listed is left out, with a warning on stderr (`Warning: could not list N metadata type(s) from <org>: ... Inventory may be incomplete.`). The backup's result does not mention such a type, and the backup can still be `ok`.
+The inventory of a backup holds the types the org lists, without their child types (the parent's retrieve brings them), and reports, dashboards, documents and email templates from every folder. The folders themselves (their labels and who may use them) are not in a backup. A type or folder that could not be listed makes the backup partial (`warn`), with the finding `Not in the backup: ...`. A type the org itself cannot list is named at the end of the summary and does not make the backup partial. With `--commit`, `commit.unlistedTypes` names the types that could not be listed or not in full.
 
 Every `sf` call of the backup names the org (`--target-org`), so the backup does not use the Salesforce CLI's default org. `monitoring.backupDir` must be inside the project and outside every package directory of `sfdx-project.json`; any other value is refused before the backup reads the org.
 
@@ -2289,6 +2289,16 @@ Files from two requests are never merged. If the one request cannot give a file 
 A component that the batches did not confirm is not added by this request; it already counts as not confirmed. A backup that is `ok` holds, for every Profile, PermissionSet, MutingPermissionSet and PermissionSetGroup of the inventory, the file that this one request wrote. `sfdt` does not check what the Metadata API put into that file. Do not expect it to hold access to a component the request did not name: one the inventory does not list, or one of a type left out because the Salesforce CLI does not know it.
 
 `sfdt pull` and `sfdt retrofit` do not make this extra request: a Profile or PermissionSet they retrieve in a batch holds only the access for the components of that batch. Retrieve these types together with the components they describe (for example with a pull group, or `sf project retrieve start --manifest`) when you need them whole in your source tree.
+
+**A git history of the org.** `sfdt monitor backup --commit` also records the backup as a commit on a branch of its own, `sfdt-backup/<org>` (`--branch <name>` names another), and says which components were added, changed and deleted since the last backup on that branch. Run it on a schedule with `sfdt ci init --type backup`.
+
+- The files are below `force-app/main/default/` on that branch, at the same path in every run. A run that finds no change makes no commit. The branch starts without a parent; its file `sfdt-backup.json` names the branch and the org. `sfdt` refuses a branch without that file, a branch that holds the backup of another org, the default branch and a branch that is checked out.
+- Your checkout, index and current branch are not touched, no git hook runs, and the commit is not signed. Without a git identity the author is `sfdt backup`.
+- A component is recorded as deleted only when the org was asked and does not have it. One that could not be listed or retrieved keeps its last recorded version, and so does a Profile or PermissionSet of which only part of the access came back, for example because the Apex classes could not be listed. The run names these components and is `warn`.
+- `--push` fetches the branch from `origin` (or the only remote) and pushes it afterwards, never by force. If the remote branch moved meanwhile, the backup is compared with its new state and tried again. A push that fails makes the run fail with exit code 1; the commit stays on the local branch, and the next run with `--push` from the same clone delivers it.
+- `--notify` sends the list of changes to the configured notification channels. It also sends when nothing changed and when the run failed, so silence means that the job did not run. A channel is told about every run only when its `severityThreshold` is `"ok"` (the default is `"warn"`) and its `events` list, if it has one, holds `"snapshot"`. The run names the channels that were left out for this reason, on stderr and in `warnings` with `--json`. A notification that fails is a warning, not a failed run.
+- With `--json`, `result.commit` has the lists `added`, `changed`, `deleted`, `kept` (not confirmed, last version kept), `partial` (recorded for the first time with only part of the access) and `unlistedTypes`, and `branch`, `sha`, `first` and `pushed`. The commit message names at most 50 changed components. A component without a file of its own (a label, a workflow alert) shows as a change of the file that holds it.
+- **Everyone who can read the repository can read the branch, and it holds the configuration of the org.** Use a private repository.
 
 `monitor deprecated-api` downloads each daily API Total Usage event log of the last `monitoring.deprecatedApiLookbackDays` days (default 7: the whole UTC days before today) with `sf api request rest`, counts the calls by `API_VERSION`, and warns only for calls on a retired version (30.0 and below; those calls fail today) or a deprecated one (31.0-40.0; deprecated in Summer '27, calls fail from Summer '28). Each finding names the version and the number of calls. It queries daily logs only (`Interval = 'Daily'`) and falls back to logs of any interval when the org has no daily ones; at most 50 logs are read. It needs read access to EventLogFile and its log files.
 
@@ -3205,6 +3215,7 @@ sfdt ci init --provider bitbucket --type deploy
 sfdt ci init --provider github --type agent-test --org uat-sandbox \
   --agent Support_Agent --agent-version 3 --spec Support_Agent_Test
 sfdt ci init --provider github --type archive
+sfdt ci init --provider github --type backup --org production
 ```
 
 **Options:**
@@ -3212,7 +3223,7 @@ sfdt ci init --provider github --type archive
 | Option | Description |
 |---|---|
 | `--provider <name>` | CI provider: `github`, `gitlab`, `azure`, or `bitbucket` |
-| `--type <kind>` | Pipeline type: `monitor` (scheduled `monitor all --notify`), `deploy` (`deploy --smart` on PRs), `release` (approval-gated deploy), `scratch` (scratch-org CI), `agent-test` (the Agentforce agent test gate on PRs) or `archive` (daily `audit archive`, see below) |
+| `--type <kind>` | Pipeline type: `monitor` (scheduled `monitor all --notify`), `deploy` (`deploy --smart` on PRs), `release` (approval-gated deploy), `scratch` (scratch-org CI), `agent-test` (the Agentforce agent test gate on PRs) `archive` (daily `audit archive`, see below) or `backup` (scheduled `monitor backup --commit --push --notify`, see below) |
 | `--agent <apiName>` | `agent-test` only: the agent to activate before the test |
 | `--agent-version <n>` | `agent-test` only: the agent version to activate (the `vN` of its `BotVersion`). Named explicitly because `sf agent activate --json` without `--version` picks the newest version that is not active, which can be an older one |
 | `--spec <apiName>` | `agent-test` only: the agent test to run (`AiTestingDefinition` or `AiEvaluationDefinition`) |
@@ -3260,6 +3271,21 @@ There is one file per day, so an older artifact can be unpacked into that folder
 days back. A pipeline paused for longer than the artifact is kept loses its history. The templates'
 restore and store commands for GitHub and Bitbucket are tested with stand-ins for `gh` and `curl`; none
 of the four was run on its provider yet. `--runner action` does not offer this type.
+
+**Org backup pipelines** (`--type backup`) run `sfdt monitor backup --commit --push --notify` on the `--cron`
+schedule, so the branch `sfdt-backup/<org>` gets a commit for every run that finds a change (see **A git history
+of the org** under [`sfdt monitor`](#sfdt-monitor)). Everyone who can read the repository can read the
+configuration of the org on that branch; `ci init` prints a warning about it. The job needs to push:
+
+| Provider | Permission for the push | You set by hand | Two runs at once |
+|---|---|---|---|
+| GitHub | `contents: write` for the job token, nothing else | Nothing | Prevented by `concurrency` |
+| GitLab | The job token | **Settings > CI/CD > Job token permissions > Allow Git push requests to the repository** (off by default). The owner of the schedule must be allowed to push | Prevented by `resource_group` |
+| Azure | The build service, through `persistCredentials` | **Contribute** and **Create branch** for `<project> Build Service (<organization>)` in the repository's security settings | Not prevented. The later push compares with the new state of the branch again |
+| Bitbucket | The pipeline's own access | Nothing | Prevented by `concurrency-group` |
+
+A branch rule that covers `sfdt-backup/*` must let the job push. None of the four was run on its provider yet.
+`--runner action` does not offer this type.
 
 **Scratch-org pipelines and External Client App Dev Hubs.** With `--type scratch` the secret
 belongs to the Dev Hub. When the Dev Hub is authorised through an External Client App, scratch org
@@ -3426,6 +3452,7 @@ The deploy covers the whole retrofit commit: compact layouts, list views and eve
 ```bash
 sfdt retrofit --source production --target staging
 sfdt retrofit --source production --target staging --execute
+sfdt retrofit --source production --pull-request
 ```
 
 **Options:**
@@ -3435,6 +3462,7 @@ sfdt retrofit --source production --target staging --execute
 | `--source <alias>` | Org to retrieve metadata from |
 | `--target <alias>` | Org to deploy the retrofit into |
 | `--execute` | Perform a real deploy instead of a validate-only run |
+| `--pull-request` | Deploy nothing: push the retrofit commit on a branch of its own and open a GitHub pull request into the current branch (see below). Not with `--target`, `--execute` or `--no-commit` |
 | `--include-deletions` | Remove the local components the source org does not have, in the retrofit commit. Without it they are only reported |
 | `--json` | Print one JSON envelope on stdout; progress goes to stderr. `result` has `ok`, `retrieved`, `changed`, `committed`, `deployed` (true only after a real deploy), and, when there was something to deploy, `validateOnly`, `releaseMismatch` and `deploy` (the result of [`sfdt deploy --smart --json`](#sfdt-deploy---smart)). A run that fails is an error envelope whose `data` has these fields as far as the run got |
 
@@ -3446,9 +3474,19 @@ The component list and the retrieve both name the `--source` org (`--target-org 
 
 The absence has to be proven by the listing. Nothing is named for a metadata type that could not be listed, for a type with a folder that could not be listed, for a folder itself, or for a standard field or object, because the org lists the custom ones only. Where the listing of a type is not known to be complete (child types such as validation rules, record types and custom labels, and types with built-in members such as layouts, quick actions, Lightning pages and apps), or where it was empty, a missing component is listed apart as not judged (`notJudged` with `--json`) and is never removed. More than 20 entries of a list are shortened on screen and whole with `--json`. A run with nothing else to retrofit then ends with `No changes in what was retrieved.` and not with `Nothing to retrofit — source matches local source.`
 
-The retrieve runs in batches, like `sfdt pull` (see **A batch that fails** there). When batches failed, the line `Retrieved X/N component(s) from <source> (N batch error(s))` is followed by `N batch(es) had errors:` and the reason of each, up to ten. With `--json`, the result has `retrieveErrors`, a list of all the reasons; the key is absent when no batch failed. The run then fails before the commit and the deploy, because a partial retrofit would look complete. What was retrieved stays in the project, uncommitted; undo it with git before the next run. Components left out only because the Salesforce CLI does not know their type are a warning, and the retrofit goes on without them.
+The retrieve runs in batches, like `sfdt pull` (see **A batch that fails** there). When batches failed, the line `Retrieved X/N component(s) from <source> (N batch error(s))` is followed by `N batch(es) had errors:` and the reason of each, up to ten. With `--json`, the result has `retrieveErrors`, a list of all the reasons; the key is absent when no batch failed. The run then fails before the commit and the deploy, because a partial retrofit would look complete. What was retrieved stays in the project, uncommitted; undo it with git before the next run (with `--pull-request` nothing stays in the project). Components left out only because the Salesforce CLI does not know their type are a warning, and the retrofit goes on without them.
 
 The retrofit stops before it retrieves anything when a metadata source path has uncommitted changes, also with `--no-commit`, because the retrieve could overwrite them without a warning. Commit or stash them first. It also stops when git cannot answer, for example outside a git repository.
+
+**A pull request instead of a deploy.** `sfdt retrofit --source <alias> --pull-request` commits what it retrieved on the branch `sfdt-retrofit/<alias>` of `origin` (or of the only remote) and opens a pull request into the branch you are on. It needs the GitHub CLI (`gh`), signed in; in GitHub Actions that is `GH_TOKEN` with `contents: write` and `pull-requests: write`, and the repository setting **Allow GitHub Actions to create and approve pull requests**.
+
+- You stay on your branch, and neither your files nor the Salesforce CLI's source tracking of the project change, also when the run fails: the metadata is retrieved into a temporary checkout of your last commit, which is deleted afterwards. The retrieved files are only on the pushed branch. When a component changed both in your branch and in the org, the pull request has the org's version. No commit or push hook runs, and the commit is not signed.
+- The GitHub repository comes from the address of the remote. When that is not a GitHub address, for example a mirror or an SSH alias, set `GH_REPO` to `owner/name`.
+- The next run replaces the commit on that branch, and the open pull request shows the new state. It stops when the branch holds a commit that `sfdt` did not make, for example one added in the review: merge or close the pull request and delete the branch first.
+- When the org has no differences any more but the pull request of an earlier run is still open, the run changes nothing and warns with its address: close it, or it brings the old changes back when it is merged.
+- It also stops, before it reads the org, when your branch has commits that are not on the remote, or when an open pull request of the retrofit branch goes into another branch.
+- `--include-deletions` works here too: the components are removed on the pull request's branch, and your files stay. Give the flag to every run then: each run that finds changes replaces the commit, and without the flag the new one holds no removals.
+- With `--json`, `result.pullRequest` has `action` (`created`, `updated` or `unchanged`), `url`, `branch`, `base` and `sha`.
 
 The deploy step runs the overwrite guard of `sfdt deploy --smart` against the target org, in the mode
 of `deployment.smart.overwriteGuard` (there is no flag for it here). A validate-only run is never

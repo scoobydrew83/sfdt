@@ -438,7 +438,7 @@ async function buildSnapshotSummary(snapshot, type, config) {
  * @param {object} snapshot - { org, checks, summary }
  * @param {object} config
  * @param {object} [options]
- * @param {'audit'|'monitor'} [options.type]
+ * @param {'audit'|'monitor'|'backup'} [options.type] - a backup is sent as it is, without an AI summary
  * @returns {Promise<{severity, results: Array}>}
  */
 export async function dispatchSnapshot(snapshot, config, { type = 'monitor' } = {}) {
@@ -448,7 +448,7 @@ export async function dispatchSnapshot(snapshot, config, { type = 'monitor' } = 
   );
   if (channels.length === 0) return { severity, results: [] };
   const message = buildSnapshotMessage({ ...snapshot, _severity: severity }, type);
-  if (config?.notifications?.summary?.enabled) {
+  if (config?.notifications?.summary?.enabled && type !== 'backup') {
     const summary = await buildSnapshotSummary(snapshot, type, config);
     if (summary) message.text = summary;
   }

@@ -60,7 +60,7 @@ describe('COMMAND_GROUPS', () => {
 
   it('covers the ci init provider/type matrix', () => {
     for (const provider of ['github', 'gitlab', 'azure', 'bitbucket']) {
-      for (const type of ['monitor', 'deploy', 'release', 'scratch', 'archive']) {
+      for (const type of ['monitor', 'deploy', 'release', 'scratch', 'archive', 'backup']) {
         expect(findCommand(`ci-init-${provider}-${type}`)?.args).toEqual([
           'ci', 'init', '--provider', provider, '--type', type,
         ]);
