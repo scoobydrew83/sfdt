@@ -5,7 +5,10 @@ vi.mock('../../src/lib/org-inventory.js', () => ({
   readOrgInventory: vi.fn(),
 }));
 
+vi.mock('../../src/lib/retrieve-diff.js', () => ({ compareContent: vi.fn() }));
+
 import { fetchLocalInventory, readOrgInventory } from '../../src/lib/org-inventory.js';
+import { compareContent } from '../../src/lib/retrieve-diff.js';
 import { runCompare, compareCounts } from '../../src/lib/compare-run.js';
 
 const inventory = (types) => new Map(Object.entries(types).map(([type, members]) => [type, new Set(members)]));
@@ -114,7 +117,61 @@ describe('runCompare: names', () => {
       { type: 'CustomObject', member: 'Asset', status: 'target-only', origin: 'standard' },
       { type: 'PermissionSet', member: 'ns__Pack', status: 'target-only', origin: 'managed' },
     ]);
-    expect(compareCounts(result.items)).toEqual({ sourceOnly: 0, targetOnly: 3, both: 1, fromTheOrgItself: 2 });
+    expect(compareCounts(result.items)).toEqual({ sourceOnly: 0, targetOnly: 3, both: 1, different: 0, notCompared: 0, fromTheOrgItself: 2 });
     expect(result.contentCompared).toBe(false);
+  });
+});
+
+describe('runCompare: content', () => {
+  const both = () => {
+    fetchLocalInventory.mockResolvedValue(inventory({ ApexClass: ['Same', 'Changed', 'LocalOnly'], Profile: ['Admin'] }));
+    orgs({ dev: orgRead({ ApexClass: ['Same', 'Changed', 'OrgOnly'], Profile: ['Admin'] }) });
+  };
+
+  it('U025: by names only, no content is retrieved and the result says that content was not compared', async () => {
+    both();
+    const result = await runCompare({}, { target: 'dev' });
+    expect(compareContent).not.toHaveBeenCalled();
+    expect(result.contentCompared).toBe(false);
+    expect(statusOf(result, 'ApexClass', 'Changed')).toBe('both');
+  });
+
+  it('U025: with content, the members both sides hold are compared: one that differs is different, one that could not be compared says why', async () => {
+    both();
+    compareContent.mockResolvedValue({
+      results: new Map([
+        ['ApexClass:Same', { status: 'same' }],
+        ['ApexClass:Changed', { status: 'different' }],
+        ['Profile:Admin', { status: 'not-compared', reason: 'only part of it' }],
+      ]),
+      errors: [],
+    });
+
+    const config = { _projectRoot: '/p' };
+    const result = await runCompare(config, { target: 'dev', content: true });
+
+    expect(compareContent).toHaveBeenCalledTimes(1);
+    const [given, asked] = compareContent.mock.calls[0];
+    expect(given).toBe(config);
+    expect(asked.left).toBe('local');
+    expect(asked.right).toBe('dev');
+    expect([...asked.members].map(([type, names]) => [type, [...names].sort()])).toEqual([['ApexClass', ['Changed', 'Same']], ['Profile', ['Admin']]]);
+
+    expect(result.contentCompared).toBe(true);
+    expect(statusOf(result, 'ApexClass', 'Same')).toBe('both');
+    expect(statusOf(result, 'ApexClass', 'Changed')).toBe('different');
+    expect(result.items.find((i) => i.member === 'Admin')).toEqual({ type: 'Profile', member: 'Admin', status: 'not-compared', reason: 'only part of it' });
+    expect(statusOf(result, 'ApexClass', 'LocalOnly')).toBe('source-only');
+    expect(statusOf(result, 'ApexClass', 'OrgOnly')).toBe('target-only');
+    expect(compareCounts(result.items)).toMatchObject({ sourceOnly: 1, targetOnly: 1, both: 1, different: 1, notCompared: 1 });
+  });
+
+  it('U025: a member the comparison gives no answer for is not compared, never the same', async () => {
+    both();
+    compareContent.mockResolvedValue({ results: new Map(), errors: [{ org: 'dev', batch: ['ApexClass:Same'], error: 'timed out' }] });
+    const result = await runCompare({}, { target: 'dev', content: true });
+    expect(result.items.filter((i) => i.status === 'both')).toEqual([]);
+    expect(statusOf(result, 'ApexClass', 'Same')).toBe('not-compared');
+    expect(result.retrieveErrors).toEqual([{ org: 'dev', batch: ['ApexClass:Same'], error: 'timed out' }]);
   });
 });

@@ -124,6 +124,50 @@ describe('compare command', () => {
     expect(fs.outputJson.mock.calls[0][1].notCompared).toEqual([{ type: 'Layout', reason: 'could not be listed in dev' }]);
   });
 
+  it('U025: without --content the output says that the content of the components in both was not compared', async () => {
+    runCompare.mockResolvedValue({
+      contentCompared: false,
+      items: [
+        { type: 'ApexClass', member: 'A', status: 'both' },
+        { type: 'ApexClass', member: 'B', status: 'both' },
+      ],
+      notCompared: [],
+    });
+    await createProgram().parseAsync(['node', 'sfdt', 'compare']);
+    expect(runCompare).toHaveBeenCalledWith(mockConfig, { source: 'local', target: 'dev', content: false });
+    expect(print.success).toHaveBeenCalledWith('Comparison complete. 0 only in source · 0 only in target · 2 in both');
+    expect(print.info).toHaveBeenCalledWith('Names only: the content of the 2 component(s) in both was not compared (--content compares it).');
+  });
+
+  it('U025: with --content the summary counts the different ones and names why others were not compared', async () => {
+    runCompare.mockResolvedValue({
+      contentCompared: true,
+      items: [
+        { type: 'ApexClass', member: 'A', status: 'both' },
+        { type: 'ApexClass', member: 'B', status: 'different' },
+        { type: 'Profile', member: 'Admin', status: 'not-compared', reason: 'only part of it' },
+        { type: 'Profile', member: 'Std', status: 'not-compared', reason: 'only part of it' },
+        { type: 'Report', member: 'Sales/', status: 'not-compared', reason: 'a folder' },
+      ],
+      notCompared: [],
+      retrieveErrors: [{ org: 'dev', batch: ['ApexClass:Z'], error: 'timed out' }],
+    });
+    await createProgram().parseAsync(['node', 'sfdt', 'compare', '--content']);
+    expect(runCompare).toHaveBeenCalledWith(mockConfig, { source: 'local', target: 'dev', content: true });
+    expect(print.success).toHaveBeenCalledWith(
+      'Comparison complete. 0 only in source · 0 only in target · 1 in both with the same content · 1 different · 3 not compared',
+    );
+    const warned = print.warning.mock.calls.map((call) => call[0]);
+    expect(warned).toEqual([
+      '3 component(s) both sides hold were not compared:',
+      '  2: only part of it',
+      '  1: a folder',
+      '1 retrieve(s) reported an error:',
+      '  dev: timed out',
+    ]);
+    expect(print.info).not.toHaveBeenCalledWith(expect.stringContaining('Names only'));
+  });
+
   it('sets exitCode 1 on failure', async () => {
     runCompare.mockRejectedValue(new Error('sf auth expired'));
 

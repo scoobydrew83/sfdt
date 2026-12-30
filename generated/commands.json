@@ -1963,6 +1963,13 @@
           "required": false,
           "default": null,
           "description": "Write a package.xml of source-only items to this file"
+        },
+        {
+          "flags": "--content",
+          "name": "content",
+          "required": false,
+          "default": null,
+          "description": "Also retrieve the components both sides hold and compare their content"
         }
       ],
       "subcommands": [],

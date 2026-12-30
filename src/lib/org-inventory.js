@@ -20,6 +20,9 @@ const FOLDER_TYPES = { Report: 'ReportFolder', Dashboard: 'DashboardFolder', Doc
 
 const NESTED_FOLDER_TYPES = ['Report', 'Dashboard'];
 
+/** True for a folder of a foldered type, as an inventory names it: `Sales/` for reports and dashboards, `Mail` for the others. */
+export const isFolderMember = (type, member) => Object.hasOwn(FOLDER_TYPES, type) && (member.endsWith('/') || !member.includes('/'));
+
 async function inBatches(items, run) {
   for (let i = 0; i < items.length; i += BATCH_SIZE) {
     await Promise.all(items.slice(i, i + BATCH_SIZE).map(run));

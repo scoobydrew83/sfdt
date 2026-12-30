@@ -303,7 +303,7 @@ Runs metadata drift checks between local directories and the target org.
   * `org` (string, optional): Target org.
 
 #### `sfdt_compare`
-Compares metadata between two orgs, or local source and an org.
+Compares metadata between two orgs, or local source and an org, by name. `contentCompared` in the result is `false`: `both` says that both sides have a member of that name, not that its content is the same. `notCompared` names the types that were left out.
 * **Arguments:**
   * `source` (string, required): Source org or "local".
   * `target` (string, required): Target org alias.

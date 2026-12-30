@@ -1,6 +1,7 @@
 import { fetchLocalInventory, readOrgInventory } from './org-inventory.js';
 import { diffInventories } from './org-diff.js';
 import { hasNoFileOfItsOwn } from './shared-metadata-files.js';
+import { compareContent } from './retrieve-diff.js';
 
 const LOCAL = 'local';
 
@@ -40,15 +41,22 @@ const without = (inventory, types) => new Map([...inventory].filter(([type]) => 
  * other side as one-sided. Such a type is left out of `items` and named in
  * `notCompared`.
  *
+ * With `content`, the members both sides hold are retrieved and their files
+ * compared (src/lib/retrieve-diff.js): `both` then means the same content,
+ * `different` that the files differ, and `not-compared`, with a `reason`, that
+ * the member could not be compared. Without it `both` says only that both
+ * sides have a member of that name, and `contentCompared` is false.
+ *
  * @param {object} config - loaded sfdt config
- * @param {{ source?: string, target: string }} options - org aliases; `local` for the project's source
+ * @param {{ source?: string, target: string, content?: boolean }} options - org aliases; `local` for the project's source
  * @returns {Promise<{ date: string, source: string, target: string, contentCompared: boolean,
- *   items: Array<{ type: string, member: string, status: 'source-only'|'target-only'|'both', origin?: 'managed'|'standard' }>,
- *   notCompared: Array<{ type: string, reason: string }> }>} `origin` is set on a
+ *   items: Array<{ type: string, member: string, status: 'source-only'|'target-only'|'both'|'different'|'not-compared', origin?: 'managed'|'standard', reason?: string }>,
+ *   notCompared: Array<{ type: string, reason: string }>,
+ *   retrieveErrors?: Array<{ org: string, batch: string[], error: string }> }>} `origin` is set on a
  *   member that only one side has and that its org marks as standard or as part
  *   of a managed package.
  */
-export async function runCompare(config, { source = LOCAL, target }) {
+export async function runCompare(config, { source = LOCAL, target, content = false }) {
   const [from, to] = await Promise.all([readSide(source, config), readSide(target, config)]);
 
   const skipped = new Map([...from.uncovered, ...to.uncovered]);
@@ -66,11 +74,29 @@ export async function runCompare(config, { source = LOCAL, target }) {
     if (origin) item.origin = origin;
   }
 
+  let retrieveErrors = [];
+  if (content) {
+    const members = new Map();
+    for (const item of items.filter((i) => i.status === 'both')) {
+      if (!members.has(item.type)) members.set(item.type, new Set());
+      members.get(item.type).add(item.member);
+    }
+    const compared = await compareContent(config, { left: source, right: target, members });
+    retrieveErrors = compared.errors;
+    for (const item of items.filter((i) => i.status === 'both')) {
+      const answer = compared.results.get(`${item.type}:${item.member}`) ?? { status: 'not-compared', reason: 'the comparison gave no answer for it' };
+      if (answer.status === 'same') continue;
+      item.status = answer.status;
+      if (answer.reason) item.reason = answer.reason;
+    }
+  }
+
   return {
     date: new Date().toISOString(),
     source,
     target,
-    contentCompared: false,
+    contentCompared: content,
+    ...(retrieveErrors.length > 0 ? { retrieveErrors } : {}),
     items,
     notCompared: [...skipped].map(([type, reason]) => ({ type, reason })).sort((a, b) => a.type.localeCompare(b.type)),
   };
@@ -83,6 +109,8 @@ export function compareCounts(items) {
     sourceOnly: count('source-only'),
     targetOnly: count('target-only'),
     both: count('both'),
+    different: count('different'),
+    notCompared: count('not-compared'),
     fromTheOrgItself: items.filter((item) => item.origin).length,
   };
 }

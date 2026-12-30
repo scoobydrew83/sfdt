@@ -10,7 +10,7 @@
  * parallel-retrieve collaborators; the full/preview/group modes shell out via
  * child_process.spawn, which we replace with a fake EventEmitter child that
  * drains its streams then emits 'close'. compare/stream is driven by a mocked
- * readCompare + batchRetrieveTypeMembers.
+ * readCompare + compareContent.
  */
 
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from 'vitest';
@@ -62,9 +62,10 @@ vi.mock('../../src/lib/gui-server/handlers.js', () => ({
   removeComponentFromXml: vi.fn((xml) => xml),
   addComponentToXml: vi.fn((xml) => xml),
   retrieveComponentXml: vi.fn().mockResolvedValue(null),
-  batchRetrieveTypeMembers: vi.fn().mockResolvedValue(new Map()),
   readLocalComponentXml: vi.fn().mockResolvedValue(null),
 }));
+
+vi.mock('../../src/lib/retrieve-diff.js', () => ({ compareContent: vi.fn() }));
 
 vi.mock('fs-extra', () => ({
   default: {
@@ -94,7 +95,7 @@ import { fetchOrgInventory } from '../../src/lib/org-inventory.js';
 import { getDelta, updateCache } from '../../src/lib/pull-cache.js';
 import { parallelRetrieve } from '../../src/lib/parallel-retrieve.js';
 import { readCompare } from '../../src/lib/gui-server/parsers.js';
-import { batchRetrieveTypeMembers } from '../../src/lib/gui-server/handlers.js';
+import { compareContent } from '../../src/lib/retrieve-diff.js';
 
 const MOCK_CONFIG = {
   _projectRoot: '/project',
@@ -375,37 +376,49 @@ describe('POST /api/pull — spawning modes', () => {
   });
 });
 
-describe('GET /api/compare/stream — diff loop', () => {
-  it('streams per-member diff + progress events for "both" items', async () => {
+describe('GET /api/compare/stream', () => {
+  const compared = (results) => compareContent.mockResolvedValue({ results: new Map(Object.entries(results)), errors: [] });
+
+  it('U025: the content of the members both sides hold is compared by the one retrieve-and-diff engine', async () => {
     readCompare.mockResolvedValue({
       target: 'prod',
       source: 'dev',
       items: [
         { type: 'ApexClass', member: 'Foo', status: 'both' },
         { type: 'ApexClass', member: 'Bar', status: 'both' },
-        { type: 'Flow', member: 'Baz', status: 'only-source' },
+        { type: 'Profile', member: 'Admin', status: 'both' },
+        { type: 'Flow', member: 'Baz', status: 'source-only' },
       ],
     });
-    batchRetrieveTypeMembers.mockImplementation((org, type, members) => {
-      if (org === 'prod') return Promise.resolve(new Map([['Foo', '<x/>'], ['Bar', '<a/>']]));
-      return Promise.resolve(new Map([['Foo', '<x/>'], ['Bar', '<b/>']]));
+    compared({
+      'ApexClass:Foo': { status: 'same' },
+      'ApexClass:Bar': { status: 'different' },
+      'Profile:Admin': { status: 'not-compared', reason: 'only part of it' },
     });
 
     const res = await request(app).get(`/api/compare/stream?csrf=${csrf}`);
     expect(res.status).toBe(200);
     const events = collectSse(res.text);
     const diffs = events.filter((e) => e.type === 'diff');
-    expect(diffs.length).toBe(2);
-    expect(diffs.find((d) => d.member === 'Foo').status).toBe('identical');
-    expect(diffs.find((d) => d.member === 'Bar').status).toBe('modified');
+    expect(diffs).toEqual([
+      { type: 'diff', itemType: 'ApexClass', member: 'Foo', status: 'identical' },
+      { type: 'diff', itemType: 'ApexClass', member: 'Bar', status: 'modified' },
+      { type: 'diff', itemType: 'Profile', member: 'Admin', status: 'not-compared', reason: 'only part of it' },
+    ]);
     expect(events.at(-1)).toEqual({ type: 'done' });
+    const [, asked] = compareContent.mock.calls[0];
+    expect(asked.left).toBe('dev');
+    expect(asked.right).toBe('prod');
+    expect([...asked.members].map(([type, names]) => [type, [...names]])).toEqual([['ApexClass', ['Foo', 'Bar']], ['Profile', ['Admin']]]);
   });
 
-  it('retrieves into a folder that only this request can have', async () => {
-    readCompare.mockResolvedValue({ target: 'prod', source: 'dev', items: [{ type: 'ApexClass', member: 'Foo', status: 'both' }] });
-    batchRetrieveTypeMembers.mockResolvedValue(new Map());
-    await request(app).get(`/api/compare/stream?csrf=${csrf}`);
-    expect(batchRetrieveTypeMembers.mock.calls[0][3]).toMatch(/sfdt-compare-mock$/);
+  it('U025: a member the engine gives no answer for is not compared, never modified or identical', async () => {
+    readCompare.mockResolvedValue({ target: 'prod', source: 'local', items: [{ type: 'ApexClass', member: 'Foo', status: 'both' }] });
+    compared({});
+    const res = await request(app).get(`/api/compare/stream?csrf=${csrf}`);
+    expect(collectSse(res.text).filter((e) => e.type === 'diff')).toEqual([
+      { type: 'diff', itemType: 'ApexClass', member: 'Foo', status: 'not-compared', reason: 'the comparison gave no answer for it' },
+    ]);
   });
 
   it('returns 404 when no comparison result exists', async () => {
@@ -414,13 +427,13 @@ describe('GET /api/compare/stream — diff loop', () => {
     expect(res.status).toBe(404);
   });
 
-  it('emits an SSE error when batch retrieve throws mid-loop', async () => {
+  it('emits an SSE error when the comparison throws', async () => {
     readCompare.mockResolvedValue({
       target: 'prod',
       source: 'local',
       items: [{ type: 'ApexClass', member: 'Foo', status: 'both' }],
     });
-    batchRetrieveTypeMembers.mockRejectedValue(new Error('retrieve failed'));
+    compareContent.mockRejectedValue(new Error('retrieve failed'));
 
     const res = await request(app).get(`/api/compare/stream?csrf=${csrf}`);
     const events = collectSse(res.text);

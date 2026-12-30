@@ -43,7 +43,7 @@ import {
 } from './parsers.js';
 import {
   removeComponentFromXml, addComponentToXml,
-  retrieveComponentXml, batchRetrieveTypeMembers, readLocalComponentXml,
+  retrieveComponentXml, readLocalComponentXml,
 } from './handlers.js';
 import { logAuditEvent, redactSensitiveData } from '../audit-logger.js';
 import { runFlowScan, runFlowConflicts, runFlowGraph } from '../flow-analyzer.js';
@@ -1421,14 +1421,8 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
       clientClosed = true;
     });
 
-    const os = await import('os');
-    // GUARD(test: test/lib/gui-server-routes8.test.js::retrieves into a folder that only this request can have): a predictable folder name can exist already or be shared
-    let tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'sfdt-compare-'));
-
     try {
       const bothItems = data.items.filter((i) => i.status === 'both');
-      let completed = 0;
-
       const sendEvent = (payload) => {
         if (!res.writableEnded) {
           res.write(`data: ${JSON.stringify(payload)}\n\n`);
@@ -1437,41 +1431,24 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
 
       sendEvent({ type: 'progress', total: bothItems.length, completed: 0 });
 
-      const byType = new Map();
+      const members = new Map();
       for (const item of bothItems) {
-        if (!byType.has(item.type)) byType.set(item.type, []);
-        byType.get(item.type).push(item.member);
+        if (!members.has(item.type)) members.set(item.type, new Set());
+        members.get(item.type).add(item.member);
       }
 
-      for (const [type, members] of byType) {
+      const stop = new AbortController();
+      req.on('close', () => stop.abort());
+      const { compareContent } = await import('../retrieve-diff.js');
+      const { results } = await compareContent(config, { left: data.source ?? 'local', right: data.target, members, signal: stop.signal });
+
+      const shown = { same: 'identical', different: 'modified', 'not-compared': 'not-compared' };
+      for (const item of bothItems) {
         if (clientClosed || res.destroyed) break;
-
-        const [targetXmlMap, sourceXmlMap] = await Promise.all([
-          batchRetrieveTypeMembers(data.target, type, members, tmpDir),
-          data.source !== 'local'
-            ? batchRetrieveTypeMembers(data.source, type, members, tmpDir)
-            : Promise.resolve(new Map()),
-        ]);
-
-        for (const member of members) {
-          if (clientClosed || res.destroyed) break;
-
-          const targetXml = targetXmlMap.get(member) ?? null;
-          const sourceXml =
-            data.source === 'local'
-              ? await readLocalComponentXml(config, type, member)
-              : sourceXmlMap.get(member) ?? null;
-
-          const status =
-            sourceXml && targetXml && sourceXml.trim() === targetXml.trim()
-              ? 'identical'
-              : 'modified';
-
-          sendEvent({ type: 'diff', itemType: type, member, status });
-          completed++;
-          sendEvent({ type: 'progress', total: bothItems.length, completed });
-        }
+        const answer = results.get(`${item.type}:${item.member}`) ?? { status: 'not-compared', reason: 'the comparison gave no answer for it' };
+        sendEvent({ type: 'diff', itemType: item.type, member: item.member, status: shown[answer.status], ...(answer.reason ? { reason: answer.reason } : {}) });
       }
+      sendEvent({ type: 'progress', total: bothItems.length, completed: bothItems.length });
 
       sendEvent({ type: 'done' });
     } catch (err) {
@@ -1480,7 +1457,6 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
       }
     } finally {
       if (!res.writableEnded) res.end();
-      await fs.remove(tmpDir).catch(() => {});
     }
   });
 

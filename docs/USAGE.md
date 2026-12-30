@@ -1060,6 +1060,7 @@ sfdt compare                                  # local source vs default org
 sfdt compare --target sandbox-uat            # local source vs a named sandbox
 sfdt compare --source prod --target sandbox  # org-to-org comparison
 sfdt compare --output deploy/missing.xml     # write source-only items as package.xml
+sfdt compare --content                       # also compare the content of what both sides hold
 ```
 
 **Options:**
@@ -1069,6 +1070,7 @@ sfdt compare --output deploy/missing.xml     # write source-only items as packag
 | `--source <alias\|local>` | Source side of the comparison. Use `local` for your checked-out source, or an org alias (default: `local`) |
 | `--target <alias>` | Target org alias to compare against (defaults to `config.defaultOrg`) |
 | `--output <file>` | Write a `package.xml` containing only the source-only items (items in source but not in target) to this file |
+| `--content` | Also retrieve the components both sides hold and compare their files |
 
 **How it works:**
 
@@ -1083,7 +1085,11 @@ sfdt compare --output deploy/missing.xml     # write source-only items as packag
 **Standard and managed components:** a member that only one side has carries `origin` in the results when its org marks it: `managed` for a member of a namespace or of an installed package, `standard` for a standard object and a standard app. `sfdt compare` prints how many there are. The org gives no such mark for standard list views, layouts and profiles, so those are listed as any other member that only the org has.
 4. If `--output` is provided, generates a `package.xml` of source-only components — ready to use as a deployment manifest for promoting source to target.
 
-**Output:** Results are visible in the web dashboard's Compare page, where you can filter by status and trigger an XML diff of individual components that exist in both sides.
+**Names only, unless you ask for content:** without `--content`, `both` says only that both sides have a member of that name. The command prints `Names only: the content of the N component(s) in both was not compared`, and `contentCompared` in `logs/compare-latest.json` is `false`.
+
+**`--content`:** the components both sides hold are retrieved from each org, in source format, into a temporary project that is deleted again; the local side is read where it is. Nothing is written into the project. A component is then `both` when the two sides hold the same files with the same content (a line break at the end of a file aside), `different` when they do not, and `not-compared`, with a `reason`, when it could not be compared: a profile, permission set, muting permission set or permission set group (a retrieve returns only the part of such a file that belongs to the other components of the same request), a component kept inside the file of its parent (a custom label is part of `CustomLabels`, which is compared), a folder, and a component a retrieve did not return (`retrieveErrors` holds what the retrieves reported). An org writes values into a file that a file written by hand can leave out (`<externalId>false</externalId>` in a field, for example), so a local component that was never retrieved from an org can show as `different` from the org it was deployed to. The retrieves take as long as a pull of the same components.
+
+**Output:** Results are visible in the web dashboard's Compare page, where you can filter by status and trigger an XML diff of individual components that exist in both sides. The page compares names; tick **Compare content** before **Run comparison** to compare the content as `--content` does. Without it the page says that content was not compared and shows such a component as **In both**, not as a match or a difference.
 
 **See also:** [Drift vs Compare](#drift-vs-compare-choosing-the-right-tool)
 
@@ -3546,7 +3552,7 @@ These two commands are often confused. Here is when to use each:
 
 **`sfdt drift`** runs `scripts/new/drift.sh` which performs a deep per-component diff between the local source files and the org's deployed state. It tells you which components have content differences.
 
-**`sfdt compare`** uses `org-inventory.js` to enumerate all metadata *members* in both sides and produces a set difference: which members exist only in source, only in target, or in both. It does not compare file content — it compares presence. Use the Compare dashboard page's XML diff feature for content comparison of specific components.
+**`sfdt compare`** uses `org-inventory.js` to enumerate all metadata *members* in both sides and produces a set difference: which members exist only in source, only in target, or in both. It compares presence; with `--content` (or **Compare content** on the dashboard's Compare page) it also compares the files of the members both sides hold.
 
 ---
 

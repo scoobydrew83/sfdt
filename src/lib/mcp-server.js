@@ -61,7 +61,7 @@ export const TOOLS = [
   },
   {
     name: 'sfdt_compare',
-    description: 'Compare metadata between two orgs, or between local source and an org. Returns compare results.',
+    description: 'Compare metadata between two orgs, or between local source and an org, by name: "both" does not say that the content is the same (contentCompared is false). Returns compare results.',
     inputSchema: {
       type: 'object',
       properties: {

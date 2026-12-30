@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`sfdt compare --content`** (U025) also compares the content of the components both sides hold: each org's
+  copy is retrieved into a temporary project, never into yours. A component is then `different`, or
+  `not-compared` with the reason (profiles and permission sets, members kept inside their parent's file, folders,
+  and what a retrieve did not return). The dashboard's Compare page has the same option, **Compare content**.
 - **Spring '27 (API 69.0) in the API-version registry** (U101), from Salesforce's developer docs, so
   `sfdt versions --advise --target 69` has facts to work from. It covers POST requests to the Tooling API's
   `executeAnonymous`, the wider Symbol API (beta) and the retirement of Apex saved at API 9.0–19.0, which
@@ -22,6 +26,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A comparison by names says so** (U025). `sfdt compare` prints that the content of the components in both was
+  not compared, and `contentCompared` is in `logs/compare-latest.json` and in the bridge's answer. The dashboard's
+  Compare page no longer compares content on every run, shows a component in both as **In both** rather than as
+  modified, and no longer shows a component it could not retrieve as modified.
 - **Reports, dashboards, documents and email templates are in the org inventory** (U020, U028, U099). The org
   lists none of them without a folder, so `sfdt pull`, `sfdt compare`, `sfdt scan`, `sfdt retrofit` and
   `sfdt monitor backup` saw none. They are now listed folder by folder, a nested report folder under its whole path.

@@ -25,6 +25,9 @@ function formatRelativeTime(dateStr) {
   return `${diffDay}d ago`;
 }
 
+const CONTENT_STATUS = { both: 'identical', different: 'modified' };
+const asContentStatus = (item) => ({ ...item, status: CONTENT_STATUS[item.status] ?? item.status });
+
 export default function ComparePage() {
   const [orgs, setOrgs]                 = useState([]);
   const [source, setSource]             = useState(LOCAL_OPT);
@@ -33,6 +36,7 @@ export default function ComparePage() {
   const [items, setItems]               = useState([]);
   const [hasResult, setHasResult]       = useState(false);
   const [phase2Active, setPhase2Active] = useState(false);
+  const [withContent, setWithContent]   = useState(false);
   const [phase2Done, setPhase2Done]     = useState(0);
   const [phase2Total, setPhase2Total]   = useState(0);
   const [streamError, setStreamError]   = useState(null);
@@ -67,7 +71,7 @@ export default function ComparePage() {
     api.compareResult()
       .then((data) => {
         if (data?.items?.length) {
-          setItems(data.items);
+          setItems(data.contentCompared ? data.items.map(asContentStatus) : data.items);
           setHasResult(true);
           if (data.target) setTarget({ id: data.target, label: data.target });
           if (data.date) setLastScannedDate(data.date);
@@ -98,7 +102,7 @@ export default function ComparePage() {
       } else if (event.type === 'diff') {
         setItems((prev) => prev.map((i) =>
           i.type === event.itemType && i.member === event.member
-            ? { ...i, status: event.status }
+            ? { ...i, status: event.status, reason: event.reason }
             : i,
         ));
       } else if (event.type === 'done') {
@@ -133,7 +137,7 @@ export default function ComparePage() {
       setItems(result.items ?? []);
       setHasResult(true);
       setLastScannedDate(result.date ?? new Date().toISOString());
-      if ((result.items ?? []).some((i) => i.status === 'both')) startPhase2();
+      if (withContent && (result.items ?? []).some((i) => i.status === 'both')) startPhase2();
     } catch (err) {
       console.error('Compare failed', err);
     } finally {
@@ -187,12 +191,14 @@ export default function ComparePage() {
 
   const totalCount    = items.length;
   const matchedCount  = items.filter((i) => i.status === 'identical' || i.status === 'match').length;
-  const modifiedCount = items.filter((i) => i.status === 'modified' || i.status === 'both').length;
+  const modifiedCount = items.filter((i) => i.status === 'modified').length;
+  const namesOnlyCount = phase2Active ? 0 : items.filter((i) => i.status === 'both').length;
+  const shownItems = phase2Active ? items.map((i) => (i.status === 'both' ? { ...i, status: 'checking' } : i)) : items;
   const addedCount    = items.filter((i) => i.status === 'source-only').length;
   const removedCount  = items.filter((i) => i.status === 'target-only').length;
   const conflictCount = items.filter((i) => i.status === 'conflict').length;
-  const diffCount     = totalCount - matchedCount;
-  const matchRate     = totalCount > 0 ? (matchedCount / totalCount * 100).toFixed(1) + '%' : '—';
+  const diffCount     = modifiedCount + addedCount + removedCount + conflictCount;
+  const matchRate     = totalCount > 0 && namesOnlyCount === 0 ? (matchedCount / totalCount * 100).toFixed(1) + '%' : '—';
 
   const filterTabs = [
     { label: 'All',       count: totalCount },
@@ -256,6 +262,11 @@ export default function ComparePage() {
               </select>
             </div>
 
+            <label style={{ display: 'flex', alignItems: 'center', gap: 'var(--s-2)', paddingBottom: 6, flexShrink: 0, fontSize: 'var(--fs-sm)' }}>
+              <input type="checkbox" checked={withContent} onChange={(e) => setWithContent(e.target.checked)} />
+              Compare content
+            </label>
+
             <button
               className="btn btn-primary"
               disabled={!source || !target || running}
@@ -270,6 +281,14 @@ export default function ComparePage() {
           </p>
         </div>
       </div>
+
+      {hasResult && namesOnlyCount > 0 && (
+        <div className="alert alert-warning mb-4" role="status">
+          <span>
+            Names only: the content of {namesOnlyCount} component(s) both sides hold was not compared. Tick Compare content and run the comparison again to compare it.
+          </span>
+        </div>
+      )}
 
       {phase2Active && (
         <div className="card mb-4">
@@ -363,7 +382,7 @@ export default function ComparePage() {
           <div className="card">
             <div className="card-body">
               <CompareTable
-                items={items}
+                items={shownItems}
                 onSelect={setDiffItem}
                 onBuildManifest={handleBuildManifest}
                 statusFilter={activeTab}
