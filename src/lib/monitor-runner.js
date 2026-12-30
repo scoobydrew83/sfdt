@@ -6,7 +6,7 @@ import { execa } from './exec.js';
 import { ORG_HEALTH_THRESHOLDS } from '@sfdt/flow-core';
 import { query, safeParse, toSoqlDate } from './org-query.js';
 import { result, errored, degraded, unreadable, oneLine, summarize } from './check-result.js';
-import { fetchOrgInventory } from './org-inventory.js';
+import { fetchOrgInventory, listMetadataTypes } from './org-inventory.js';
 import { parallelRetrieve, stagingDirName } from './parallel-retrieve.js';
 import { ACCESS_TYPES, completeAccessFiles } from './access-retrieve.js';
 import { forceIgnoredDirectory } from './forceignore.js';
@@ -904,18 +904,29 @@ async function countFiles(dir) {
  * @param {object} config - loaded sfdt config
  * @param {object} [options]
  * @param {function} [options.onProgress]
+ * @param {(evidence: object) => void} [options.onEvidence] - called before a
+ *   result that is not `error` is returned, with what the org answered:
+ *   `confirmed` and `unconfirmed` (`Type:Name` of the listed components with and
+ *   without a file in the folder), `partial` (the access files that hold only
+ *   part of their access), `askedTypes` and `unlistedTypes` (metadata types), and
+ *   `overwritten` (files that two batches wrote with different content, relative
+ *   to `outDir`). Whoever passes it reports `unlistedTypes`.
  * @returns {Promise<{id, title, status, summary, findings, outDir?, retrieved?, total?, files?}>}
  */
-export async function runBackup(orgAlias, config, { onProgress } = {}) {
+export async function runBackup(orgAlias, config, { onProgress, onEvidence } = {}) {
   const id = 'backup';
   const title = 'Metadata backup';
   try {
     const { projectRoot, outDir } = resolveBackupDir(orgAlias, config);
 
-    const inventory = await fetchOrgInventory(orgAlias, config);
+    const askedTypes = onEvidence ? await listMetadataTypes(orgAlias) : [];
+    const unlistedTypes = [];
+    const inventory = onEvidence
+      ? await fetchOrgInventory(orgAlias, config, { onUnlisted: ({ types }) => unlistedTypes.push(...types) })
+      : await fetchOrgInventory(orgAlias, config);
     await fs.ensureDir(outDir);
 
-    const { retrieved, total, errors, successfulMembers = [], unknownTypes = [] } = await parallelRetrieve(inventory, config, {
+    const { retrieved, total, errors, successfulMembers = [], unknownTypes = [], overwritten = [] } = await parallelRetrieve(inventory, config, {
       targetOrg: orgAlias,
       cwd: projectRoot,
       outputDir: outDir,
@@ -924,7 +935,7 @@ export async function runBackup(orgAlias, config, { onProgress } = {}) {
 
     // GUARD(test: test/lib/monitor-runner.test.js::U115: after the batches, the whole inventory is asked for once more, from the): each batch holds only part of the access in these files
     const accessMembers = successfulMembers.filter((member) => ACCESS_TYPES.includes(member.split(':')[0]));
-    let partialAccess = 0;
+    let partial = [];
     if (accessMembers.length > 0 && (await countFiles(outDir)) > 0) {
       let problems;
       try {
@@ -947,7 +958,7 @@ export async function runBackup(orgAlias, config, { onProgress } = {}) {
         ];
       }
       errors.push(...problems);
-      partialAccess = new Set(problems.flatMap((problem) => problem.batch)).size;
+      partial = [...new Set(problems.flatMap((problem) => problem.batch))];
     }
 
     const files = await countFiles(outDir);
@@ -979,6 +990,12 @@ export async function runBackup(orgAlias, config, { onProgress } = {}) {
         files,
       };
     }
+    if (onEvidence) {
+      const confirmed = new Set(successfulMembers);
+      const listed = [...inventory].flatMap(([type, names]) => [...names].map((name) => `${type}:${name}`));
+      const unconfirmed = listed.filter((member) => !confirmed.has(member));
+      onEvidence({ confirmed: [...confirmed], unconfirmed, partial, askedTypes, unlistedTypes, overwritten });
+    }
     if (missing > 0 || errors.length > 0) {
       return {
         id,
@@ -986,7 +1003,7 @@ export async function runBackup(orgAlias, config, { onProgress } = {}) {
         status: 'warn',
         summary:
           `Partial backup: ${counted} in ${outDir}; ${missing} not confirmed in the backup, ${errors.length} reason(s) reported` +
-          (partialAccess > 0 ? `; ${partialAccess} Profile or PermissionSet file(s) hold only part of their access` : ''),
+          (partial.length > 0 ? `; ${partial.length} Profile or PermissionSet file(s) hold only part of their access` : ''),
         findings,
         outDir,
         retrieved,

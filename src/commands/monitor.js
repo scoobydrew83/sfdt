@@ -5,6 +5,7 @@ import chalk from 'chalk';
 import { describeFinding } from '@sfdt/flow-core';
 import { loadConfig } from '../lib/config.js';
 import { runMonitor, runBackup, CHECK_IDS, MONITOR_DEFAULTS, loadRecordCountsBaseline } from '../lib/monitor-runner.js';
+import { runRecordedBackup, describeChanges } from '../lib/org-backup.js';
 import { resolveExitCode } from '../lib/exit-codes.js';
 import { dispatchSnapshot } from '../lib/notifier.js';
 import { runCiInit } from './ci.js';
@@ -123,6 +124,8 @@ async function executeMonitor(checks, options, { backup = false } = {}) {
 async function executeBackup(options) {
   const jsonMode = !!options.json;
   try {
+    const needCommit = ['branch', 'push'].filter((name) => options[name] !== undefined && !options.commit);
+    if (needCommit.length > 0) throw new Error(`--${needCommit.join(' and --')} can only be used with --commit`);
     const config = await loadConfig();
     const orgAlias = options.org ?? config.defaultOrg;
     if (!orgAlias) {
@@ -131,11 +134,12 @@ async function executeBackup(options) {
     const spinner = jsonMode ? null : ora(`Backing up metadata from ${orgAlias}…`).start();
     let res;
     try {
-      res = await runBackup(orgAlias, config, {
-        onProgress: ({ retrieved, total }) => {
-          if (spinner) spinner.text = `Backing up ${orgAlias}… ${retrieved}/${total}`;
-        },
-      });
+      const onProgress = ({ retrieved, total }) => {
+        if (spinner) spinner.text = `Backing up ${orgAlias}… ${retrieved}/${total}`;
+      };
+      res = options.commit
+        ? await runRecordedBackup(orgAlias, config, { branch: options.branch, push: options.push, onProgress })
+        : await runBackup(orgAlias, config, { onProgress });
       // GUARD(test: test/commands/monitor.test.js::shows why a backup failed): backup error summary shown nowhere else
       if (res.status === 'error') spinner?.fail(res.summary || 'Backup failed');
       else if (res.status === 'warn') spinner?.warn(res.summary);
@@ -147,7 +151,10 @@ async function executeBackup(options) {
     // GUARD(test: test/commands/monitor.test.js::sets exit code 1 and shows the summary when the backup returns an error status): envelope status must equal the exit code
     const exitCode = res.status === 'error' ? 1 : 0;
     if (jsonMode) emitJson(res, { exitCode });
-    else printFindings(res.findings ?? []);
+    else {
+      printFindings(res.findings ?? []);
+      for (const line of res.commit ? describeChanges(res.commit) : []) console.log(line);
+    }
     if (exitCode !== 0) process.exitCode = exitCode;
   } catch (err) {
     if (jsonMode) {
@@ -206,6 +213,9 @@ export function registerMonitorCommand(program) {
     .command('backup')
     .description('Back up the metadata the org lists into the configured backup directory; the result says what is missing or partial')
     .option('--org <alias>', 'Org alias (defaults to config.defaultOrg)')
+    .option('--commit', 'Record the backup as a commit on a branch of its own and list what changed since the last one; your checkout is not touched')
+    .option('--branch <name>', 'With --commit: the branch to record on (default: sfdt-backup/<org>)')
+    .option('--push', 'With --commit: fetch the branch first and push it afterwards, never by force')
     .option('--json', 'Emit structured JSON to stdout')
     .action((options) => executeBackup(options));
 

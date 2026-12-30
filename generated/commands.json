@@ -3388,6 +3388,27 @@
               "description": "Org alias (defaults to config.defaultOrg)"
             },
             {
+              "flags": "--commit",
+              "name": "commit",
+              "required": false,
+              "default": null,
+              "description": "Record the backup as a commit on a branch of its own and list what changed since the last one; your checkout is not touched"
+            },
+            {
+              "flags": "--branch <name>",
+              "name": "branch",
+              "required": false,
+              "default": null,
+              "description": "With --commit: the branch to record on (default: sfdt-backup/<org>)"
+            },
+            {
+              "flags": "--push",
+              "name": "push",
+              "required": false,
+              "default": null,
+              "description": "With --commit: fetch the branch first and push it afterwards, never by force"
+            },
+            {
               "flags": "--json",
               "name": "json",
               "required": false,
