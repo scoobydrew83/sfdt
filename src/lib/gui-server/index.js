@@ -28,6 +28,7 @@ import { buildSourceDirArgs, packageDiffScope } from '../source-dirs.js';
 import { initCache, getDelta, updateCache } from '../pull-cache.js';
 import { DEFAULT_UI_PORT } from '../ui-port.js';
 import { parallelRetrieve } from '../parallel-retrieve.js';
+import { orgTracksSource } from '../source-tracking.js';
 import { whyCache, runTrackedPull, uncommittedFilesOf, cacheWayLine, uncommittedLines } from '../tracked-pull.js';
 import { wholeFileOf } from '../shared-metadata-files.js';
 import { checkManifestDependencies } from '../manifest-dependencies.js';
@@ -1065,16 +1066,10 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
 
     const org = rawOrg;
     const ac = new AbortController();
-    let child;
-
     // GUARD(test: test/lib/gui-server-routes8.test.js::U019: a client that cancels ends the pull with the tracking of the org): the request of a POST closes once its body is read, not when the client leaves
-    res.on('close', () => {
-      ac.abort();
-      if (child && !child.killed) child.kill();
-    });
+    res.on('close', () => ac.abort());
 
-    const streamChild = (spawnedChild) => new Promise((resolve, reject) => {
-      child = spawnedChild;
+    const streamChild = (child) => new Promise((resolve, reject) => {
       child.on('error', reject);
       const rlStdout = createInterface({ input: child.stdout, crlfDelay: Infinity });
       const rlStderr = createInterface({ input: child.stderr, crlfDelay: Infinity });
@@ -1121,10 +1116,13 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
               finish(1, 0);
               return;
             }
+            if (ac.signal.aborted) return;
+            // GUARD(test: test/lib/gui-server-routes8.test.js::U019: a cancel ends running retrieves only for an org without source tracking): ending the Salesforce CLI while it writes its tracking store leaves a store that says the org has no changes
+            const mayBeEnded = pulled?.tracked === false || (await orgTracksSource(org)) === false;
             const result = await parallelRetrieve(delta, config, {
               targetOrg: org,
               cwd: projectRoot,
-              signal: ac.signal,
+              ...(mayBeEnded ? { signal: ac.signal } : {}),
               onProgress: ({ retrieved, total: t }) => emit({ type: 'progress', retrieved, total: t }),
             });
 

@@ -316,7 +316,7 @@ describe('runTrackedPull', () => {
     expect(await uncommittedFilesOf(settings, side)).toEqual(['../shared/classes/Side.cls']);
   });
 
-  it('U019: a pull that is cancelled during the preview does not retrieve', async () => {
+  it('U019: a pull that is cancelled during the preview does not retrieve, and lets the preview end', async () => {
     const stop = new AbortController();
     await sfAnswersWith(previewOf({ toRetrieve: ['Changed'], toDelete: ['Gone'] }));
     const answer = execa.getMockImplementation();
@@ -325,10 +325,20 @@ describe('runTrackedPull', () => {
       return answer(...call);
     });
 
-    await expect(runTrackedPull(config(), 'dev', { cwd: project, cacheDir, signal: stop.signal })).rejects.toThrow('The pull was cancelled.');
+    await expect(runTrackedPull(config(), 'dev', { cwd: project, cacheDir, signal: stop.signal })).rejects.toThrow('The pull was cancelled');
 
     expect(sfCalls).toEqual(['project retrieve preview']);
-    expect(execa.mock.calls.find(([bin]) => bin === 'sf')[2].cancelSignal).toBe(stop.signal);
+    expect(Object.keys(execa.mock.calls.find(([bin]) => bin === 'sf')[2]).sort()).toEqual(['cwd', 'reject']);
+  });
+
+  it('U019: a retrieve that brings none of the changes the preview listed fails, and points to a full pull', async () => {
+    const nothing = JSON.stringify({ status: 0, result: { success: true, files: [], fileProperties: [] } });
+    await sfAnswersWith(previewOf({ toRetrieve: ['Changed'] }), nothing);
+    const outcome = await runTrackedPull(config(), 'dev', { cwd: project, cacheDir });
+    expect(outcome).toMatchObject({ tracked: true, ok: false, components: 0 });
+    expect(outcome.lines.join('\n')).toMatch(/listed 1 component\(s\) to retrieve from dev, but the Salesforce CLI retrieved none[^]*sfdt pull --full/);
+    await sfAnswersWith(previewOf({ toDelete: ['Gone'] }), nothing);
+    expect(await runTrackedPull(config(), 'dev', { cwd: project, cacheDir })).toMatchObject({ ok: true });
   });
 
   it('U019: a conflict in the preview stops the pull before the retrieve, which would already delete what the org deleted, and names every file of the component', async () => {

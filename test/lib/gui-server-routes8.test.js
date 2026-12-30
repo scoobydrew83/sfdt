@@ -51,6 +51,8 @@ vi.mock('../../src/lib/tracked-pull.js', async (importActual) => ({
   uncommittedFilesOf: vi.fn(),
 }));
 
+vi.mock('../../src/lib/source-tracking.js', async (importActual) => ({ ...(await importActual()), orgTracksSource: vi.fn(async () => false) }));
+
 vi.mock('../../src/lib/source-dirs.js', () => ({
   buildSourceDirArgs: vi.fn(() => []),
 }));
@@ -100,6 +102,7 @@ import request from 'supertest';
 import { spawn } from 'child_process';
 import { createGuiApp } from '../../src/lib/gui-server/index.js';
 import { fetchOrgInventory } from '../../src/lib/org-inventory.js';
+import { orgTracksSource } from '../../src/lib/source-tracking.js';
 import { getDelta, updateCache } from '../../src/lib/pull-cache.js';
 import { parallelRetrieve } from '../../src/lib/parallel-retrieve.js';
 import { whyCache, runTrackedPull, uncommittedFilesOf } from '../../src/lib/tracked-pull.js';
@@ -162,6 +165,23 @@ beforeEach(() => {
   uncommittedFilesOf.mockResolvedValue([]);
 });
 
+async function withLeavingClient(steps) {
+  const server = app.listen(0);
+  try {
+    const client = http.request({
+      host: '127.0.0.1', port: server.address().port, path: '/api/pull', method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-SFDT-CSRF': csrf, Origin: `http://localhost:${PORT}` },
+    });
+    client.on('error', () => {});
+    const answered = new Promise((resolve) => { client.on('response', resolve); });
+    client.end(JSON.stringify({ mode: 'delta', targetOrg: 'dev' }));
+    expect((await answered).statusCode).toBe(200);
+    await steps(() => client.destroy());
+  } finally {
+    server.close();
+  }
+}
+
 describe('POST /api/pull — delta mode on an org with source tracking', () => {
   const pull = () => request(app).post('/api/pull').set('X-SFDT-CSRF', csrf).send({ mode: 'delta', targetOrg: 'dev' });
   const linesOf = (res) => collectSse(res.text).filter((e) => e.type === 'log').map((e) => e.line);
@@ -200,24 +220,13 @@ describe('POST /api/pull — delta mode on an org with source tracking', () => {
         return new Promise((_resolve, reject) => { signal.addEventListener('abort', () => reject(new Error('The pull was cancelled.'))); });
       });
     });
-    const server = app.listen(0);
-    try {
-      const client = http.request({
-        host: '127.0.0.1', port: server.address().port, path: '/api/pull', method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-SFDT-CSRF': csrf, Origin: `http://localhost:${PORT}` },
-      });
-      client.on('error', () => {});
-      const answered = new Promise((resolve) => { client.on('response', resolve); });
-      client.end(JSON.stringify({ mode: 'delta', targetOrg: 'dev' }));
-      expect((await answered).statusCode).toBe(200);
+    await withLeavingClient(async (leave) => {
       await started;
       await new Promise((resolve) => { setTimeout(resolve, 50); });
       expect(signal.aborted).toBe(false);
-      client.destroy();
+      leave();
       await vi.waitFor(() => expect(signal.aborted).toBe(true));
-    } finally {
-      server.close();
-    }
+    });
   });
 
   it('U019: an org that turns out to have no source tracking is pulled with the cache, and the log says why', async () => {
@@ -234,6 +243,35 @@ describe('POST /api/pull — delta mode on an org with source tracking', () => {
 });
 
 describe('POST /api/pull — delta mode with the cache', () => {
+  it.each([[true, false], [null, false], [false, true]])('U019: a cancel ends running retrieves only for an org without source tracking (tracking: %s)', async (tracks, ends) => {
+    whyCache.mockResolvedValue('pullConfig.metadataTypes names the metadata types to pull');
+    orgTracksSource.mockResolvedValueOnce(tracks);
+    fetchOrgInventory.mockResolvedValue(new Map([['ApexClass', new Map([['Foo', {}]])]]));
+    getDelta.mockReturnValue(new Map([['ApexClass', new Set(['Foo'])]]));
+    parallelRetrieve.mockResolvedValue({ retrieved: 1, successfulMembers: ['ApexClass:Foo'], errors: [] });
+
+    await request(app).post('/api/pull').set('X-SFDT-CSRF', csrf).send({ mode: 'delta', targetOrg: 'dev' });
+
+    expect(parallelRetrieve.mock.calls[0][2].signal instanceof AbortSignal).toBe(ends);
+  });
+
+  it('U019: a client that cancels while the org is listed starts no retrieve', async () => {
+    let list;
+    const asked = new Promise((resolve) => {
+      fetchOrgInventory.mockImplementation(() => { resolve(); return new Promise((done) => { list = done; }); });
+    });
+    getDelta.mockReturnValue(new Map([['ApexClass', new Set(['Foo'])]]));
+    await withLeavingClient(async (leave) => {
+      await asked;
+      leave();
+      await new Promise((resolve) => { setTimeout(resolve, 100); });
+      list(new Map([['ApexClass', new Map([['Foo', {}]])]]));
+      await vi.waitFor(() => expect(uncommittedFilesOf).toHaveBeenCalled());
+      await new Promise((resolve) => { setTimeout(resolve, 50); });
+    });
+    expect(parallelRetrieve).not.toHaveBeenCalled();
+  });
+
   it('U019: the dashboard stops before the retrieve when a file it would overwrite holds uncommitted changes', async () => {
     fetchOrgInventory.mockResolvedValue(new Map([['ApexClass', new Map([['Foo', {}]])]]));
     getDelta.mockReturnValue(new Map([['ApexClass', new Set(['Foo'])]]));

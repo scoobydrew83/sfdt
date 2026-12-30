@@ -26,13 +26,8 @@ export async function whyCache(config, org, { full = false } = {}) {
   return null;
 }
 
-async function sfJson(args, { cwd, signal }, what) {
-  const stopWhenCancelled = () => {
-    if (signal?.aborted) throw new Error('The pull was cancelled.');
-  };
-  stopWhenCancelled();
-  const res = await execa('sf', [...args, '--json'], { cwd, reject: false, ...(signal ? { cancelSignal: signal } : {}) });
-  stopWhenCancelled();
+async function sfJson(args, cwd, what) {
+  const res = await execa('sf', [...args, '--json'], { cwd, reject: false });
   if (!Number.isInteger(res.exitCode)) throw new Error(`sf could not be run: ${res.shortMessage ?? res.message ?? 'unknown error'}`);
   const reply = safeParse(res.stdout);
   if (!reply || typeof reply !== 'object') throw new Error(`The answer of ${what} could not be read, so it is unknown what the org changed.`);
@@ -50,8 +45,8 @@ const inProject = (cwd, file) => (file ? path.relative(cwd, path.resolve(cwd, fi
  *   conflicts: Array<{ type: string, fullName: string, filePath: string|null }> }>}
  *   `Deleted`: deleted in the org, so the pull deletes its local files.
  */
-export async function previewTrackedPull(org, { cwd, signal }) {
-  const { reply, failed } = await sfJson(['project', 'retrieve', 'preview', '--target-org', org], { cwd, signal }, 'sf project retrieve preview');
+export async function previewTrackedPull(org, { cwd }) {
+  const { reply, failed } = await sfJson(['project', 'retrieve', 'preview', '--target-org', org], cwd, 'sf project retrieve preview');
   if (failed && isNotTrackedError(reply.name)) return { tracked: false };
   const result = reply.result;
   if (failed || ![result?.toRetrieve, result?.toDelete, result?.conflicts].every(Array.isArray)) {
@@ -81,8 +76,8 @@ export async function previewTrackedPull(org, { cwd, signal }) {
  *   conflicts: Array<{ type: string, fullName: string, filePath: string|null }> }>}
  * @throws when sf fails another way or the org could not give a component
  */
-export async function trackedPull(org, { cwd, signal }) {
-  const { reply, failed } = await sfJson(['project', 'retrieve', 'start', '--target-org', org], { cwd, signal }, 'sf project retrieve start');
+export async function trackedPull(org, { cwd }) {
+  const { reply, failed } = await sfJson(['project', 'retrieve', 'start', '--target-org', org], cwd, 'sf project retrieve start');
   if (failed && isNotTrackedError(reply.name)) return { tracked: false };
   if (failed && reply.name === 'SourceConflictError' && Array.isArray(reply.data)) {
     return {
@@ -201,6 +196,12 @@ export const uncommittedLines = (files) => [
   'Commit or stash them, then pull again.',
 ];
 
+const nothingCameLines = (org, expected) => [
+  `The preview listed ${expected} component(s) to retrieve from ${org}, but the Salesforce CLI retrieved none. Its record of what changed there is not complete.`,
+  'Retrieve everything the org lists instead:',
+  '  sfdt pull --full',
+];
+
 export function unguardedDeletionLines(org, files) {
   const named = [...new Set(files)].sort();
   return [
@@ -291,13 +292,17 @@ async function filesWithoutCopyInGit(config, delta) {
  *
  * @param {object} config - loaded sfdt config
  * @param {string} org
- * @param {{ cwd: string, cacheDir: string, signal?: AbortSignal }} options - `signal` ends the running sf command and starts no other
+ * @param {{ cwd: string, cacheDir: string, signal?: AbortSignal }} options - once `signal` is aborted no retrieve starts; a running sf command ends by itself
  * @returns {Promise<{ tracked: false } | { tracked: true, ok: boolean, components: number, lines: string[] }>}
  *   `tracked: false`: the org has no source tracking and nothing was done.
  *   `ok: false`: the pull stopped and retrieved nothing; `lines` say why and how to go on.
  */
 export async function runTrackedPull(config, org, { cwd, cacheDir, signal }) {
-  const preview = await previewTrackedPull(org, { cwd, signal });
+  const stopWhenCancelled = () => {
+    if (signal?.aborted) throw new Error('The pull was cancelled; nothing was retrieved.');
+  };
+  stopWhenCancelled();
+  const preview = await previewTrackedPull(org, { cwd });
   if (!preview.tracked) return { tracked: false };
   const stopped = (lines) => ({ tracked: true, ok: false, components: 0, lines: [trackedWayLine(org), ...lines] });
   if (preview.conflicts.length > 0) return stopped(conflictLines(org, await withEveryFile(config, preview.conflicts)));
@@ -309,9 +314,13 @@ export async function runTrackedPull(config, org, { cwd, cacheDir, signal }) {
   const unguarded = deleted.length > 0 ? await filesWithoutCopyInGit(config, asDelta(deleted)) : [];
   if (unguarded.length > 0) return stopped(unguardedDeletionLines(org, unguarded));
 
-  const pulled = preview.changes.length > 0 ? await trackedPull(org, { cwd, signal }) : { tracked: true, conflicts: [], synced: [], files: [] };
+  // GUARD(test: test/lib/tracked-pull.test.js::U019: a pull that is cancelled during the preview does not retrieve, and lets the preview end): ending the Salesforce CLI while it writes its tracking store leaves a store that says the org has no changes
+  stopWhenCancelled();
+  const pulled = preview.changes.length > 0 ? await trackedPull(org, { cwd }) : { tracked: true, conflicts: [], synced: [], files: [] };
   if (!pulled.tracked) return { tracked: false };
   if (pulled.conflicts.length > 0) return stopped(conflictLines(org, pulled.conflicts));
+  const expected = preview.changes.filter((change) => change.state !== 'Deleted').length;
+  if (expected > 0 && pulled.files.length === 0) return stopped(nothingCameLines(org, expected));
   if (pulled.files.length > 0) recordTrackedPull(cacheDir, org, pulled);
   const { components, lines } = pulledLines(org, pulled.files);
   return { tracked: true, ok: true, components, lines: [trackedWayLine(org), ...lines] };
