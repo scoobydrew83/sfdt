@@ -1036,11 +1036,45 @@ describe('checkFieldDescriptions', () => {
 describe('checkApexUnreferenced', () => {
   it('flags non-test classes absent from the dependency graph', async () => {
     query
-      .mockResolvedValueOnce([{ Name: 'UsedClass' }, { Name: 'OrphanClass' }, { Name: 'MyTest' }]) // ApexClass
-      .mockResolvedValueOnce([{ RefMetadataComponentName: 'UsedClass' }]); // MetadataComponentDependency
+      .mockResolvedValueOnce([{ Id: '01p1', Name: 'UsedClass' }, { Id: '01p2', Name: 'OrphanClass' }, { Id: '01p3', Name: 'MyTest' }]) // ApexClass
+      .mockResolvedValueOnce([{ RefMetadataComponentId: '01p1' }]); // MetadataComponentDependency
     const r = await checkApexUnreferenced('dev');
     expect(r.status).toBe('warn');
     expect(r.findings.map((f) => f.name)).toEqual(['OrphanClass']);
+  });
+
+  const classesNamed = (count) => Array.from({ length: count }, (_, i) => ({ Id: `01p${i}`, Name: `Class${i}` }));
+  const orgAnswering = (classes, references) => query.mockImplementation(async (_org, soql) => {
+    if (soql.includes('FROM ApexClass')) return classes;
+    const asked = soql.match(/IN \((.*)\)/)?.[1].split(',').map((id) => id.replaceAll("'", ''));
+    return references.filter((id) => !asked || asked.includes(id)).slice(0, 2000).map((id) => ({ RefMetadataComponentId: id }));
+  });
+
+  it('I203: does not list a class whose reference was cut off by the 2,000-row limit', async () => {
+    const references = [...Array(2000).fill('01p0'), ...Array(2500).fill('01p1'), '01p2', '01p450'];
+    orgAnswering(classesNamed(451), references);
+    const r = await checkApexUnreferenced('dev');
+    const names = r.findings.map((f) => f.name);
+    for (const used of ['Class0', 'Class1', 'Class2', 'Class450']) expect(names).not.toContain(used);
+    expect(names).toHaveLength(447);
+    expect(r.summary).not.toMatch(/could not be decided/);
+  });
+
+  it('I203: reports classes as undecided when a full answer names none of them', async () => {
+    query.mockImplementation(async (_org, soql) => soql.includes('FROM ApexClass')
+      ? classesNamed(2)
+      : Array(2000).fill({ RefMetadataComponentId: 'other' }));
+    const r = await checkApexUnreferenced('dev');
+    expect(r.status).toBe('warn');
+    expect(r.findings).toEqual([]);
+    expect(r.summary).toMatch(/2 class\(es\) could not be decided/);
+  });
+
+  it('I203: asks once when the answer is below the limit, and says that reports are not covered', async () => {
+    orgAnswering(classesNamed(300), ['01p0']);
+    const r = await checkApexUnreferenced('dev');
+    expect(query).toHaveBeenCalledTimes(2);
+    expect(r.summary).toMatch(/Reports are not covered/);
   });
 
   it('skips (warn) when no dependency data is available', async () => {

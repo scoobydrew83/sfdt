@@ -26,11 +26,11 @@ const AUTH_SECRETS_DOC = {
   'sfdx-url': [
     '#   SFDX_AUTH_URL        sfdx auth URL for {{org}} (sf org auth show-sfdx-auth-url; on sf CLI < 2.136 use sf org display --verbose --json)',
     '#',
-    '#   WARNING: an SFDX auth URL stores a refresh token. If the connected app or',
-    '#   external client app that issued it uses Refresh Token Rotation (Salesforce',
-    '#   enforces rotation for new apps that use refresh tokens), the stored token',
-    '#   can stop working once it rotates. JWT stores no refresh token: regenerate',
-    '#   this file with `sfdt ci init --auth jwt`.',
+    '#   WARNING: an SFDX auth URL stores a refresh token. If it came from the',
+    '#   Salesforce CLI default app, Salesforce ends it after 30 days without use.',
+    '#   If it came from an app with Refresh Token Rotation (enforced for new apps',
+    '#   that use refresh tokens), it works only once. JWT stores no refresh token:',
+    '#   regenerate this file with `sfdt ci init --auth jwt`.',
   ].join('\n'),
   jwt: [
     '#   SFDX_CONSUMER_KEY    consumer key (client id) of the connected app used for the JWT flow',
@@ -47,9 +47,9 @@ const AUTH_SECRET_NAMES = {
 
 const AUTH_WARNINGS = {
   'sfdx-url': [
-    'SFDX_AUTH_URL stores a refresh token. If the connected app or external client app that issued it ' +
-      'uses Refresh Token Rotation, the stored token can stop working once it rotates, and the pipeline ' +
-      'then fails to sign in. JWT stores no refresh token: prefer --auth jwt for CI. ' +
+    'SFDX_AUTH_URL stores a refresh token. If it came from the Salesforce CLI default app, Salesforce ends it ' +
+      'after 30 days without use. If it came from an app with Refresh Token Rotation, it works only once, and ' +
+      'the pipeline then fails to sign in. JWT stores no refresh token: prefer --auth jwt for CI. ' +
       'Run `sfdt ci doctor` in the pipeline to check that the stored secret still signs in.',
   ],
   jwt: [],

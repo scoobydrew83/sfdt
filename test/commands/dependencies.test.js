@@ -104,6 +104,21 @@ describe('dependencies command', () => {
     writeSpy.mockRestore();
   });
 
+  it('I203: warns that a list was cut off and says that reports are missing', async () => {
+    wireQueries({
+      idRows: [{ Id: '01p000000000001' }],
+      refByRows: Array.from({ length: 2000 }, (_, i) => ({ MetadataComponentName: `C${i}`, MetadataComponentType: 'ApexClass' })),
+    });
+    const writeSpy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+
+    await createProgram().parseAsync(['node', 'sfdt', 'dependencies', 'Busy', '--json']);
+
+    const out = JSON.parse(writeSpy.mock.calls.map((c) => c[0]).join(''));
+    expect(out.warnings).toEqual([expect.stringMatching(/"referenced by" list is incomplete/)]);
+    expect(out.result.notes).toEqual([expect.stringMatching(/leaves reports out/)]);
+    writeSpy.mockRestore();
+  });
+
   it('handles an empty dependency set gracefully', async () => {
     wireQueries({ idRows: [{ Id: '01p000000000001' }] });
     const writeSpy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);

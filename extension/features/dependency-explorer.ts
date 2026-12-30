@@ -8,6 +8,7 @@ import { showToast } from '../ui/toast.js';
 import { presentView, type ViewHandle } from '../ui/present-view.js';
 import { renderSfError } from '../ui/panels.js';
 import {
+  DEPENDENCY_ROW_CAP,
   resolveQueryFor,
   referencesQuery,
   referencedByQuery,
@@ -129,6 +130,14 @@ export function createDependencyExplorerFeature(
       const refGroups = groupByType(refs.records, 'RefMetadataComponentName', 'RefMetadataComponentType');
       const refByGroups = groupByType(refBy.records, 'MetadataComponentName', 'MetadataComponentType');
       status.textContent = `${name.trim()} (${type})`;
+
+      const limits = doc.createElement('div');
+      limits.classList.add('sfdt-prose', 'sfdt-muted');
+      const cutOff = [refs, refBy].some((r) => r.records.length >= DEPENDENCY_ROW_CAP);
+      limits.textContent =
+        (cutOff ? `Incomplete: Salesforce returns at most ${DEPENDENCY_ROW_CAP} rows for each list. ` : '') +
+        'Salesforce leaves reports out of this data.';
+      results.appendChild(limits);
 
       if (refs.records.length === 0 && refBy.records.length === 0) {
         const empty = doc.createElement('div');

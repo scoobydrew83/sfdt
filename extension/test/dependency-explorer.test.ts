@@ -168,6 +168,25 @@ describe('dependency-explorer feature', () => {
     expect(document.body.textContent).toContain('No ApexClass named "Nope" found');
   });
 
+  it('I203: says that a list was cut off and that reports are missing', async () => {
+    const toolingQuery = vi.fn(async (soql: string) => {
+      if (soql.startsWith('SELECT Id')) {
+        return { records: [{ Id: '01p000000000001' }], size: 1, done: true };
+      }
+      const records = Array.from({ length: 2000 }, (_, i) => ({ MetadataComponentName: `C${i}`, MetadataComponentType: 'ApexClass' }));
+      return { records, size: 2000, done: true };
+    });
+    const feature = createDependencyExplorerFeature({ api: fakeApi(toolingQuery) });
+    await feature.onActivate?.();
+    await flush();
+
+    runSearch('Busy', 'ApexClass');
+    await flush();
+
+    expect(document.body.textContent).toContain('Incomplete: Salesforce returns at most 2000 rows');
+    expect(document.body.textContent).toContain('leaves reports out');
+  });
+
   it('shows a friendly empty state when there are zero dependencies', async () => {
     const toolingQuery = vi.fn(async (soql: string) => {
       if (soql.startsWith('SELECT Id')) {
