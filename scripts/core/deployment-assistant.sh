@@ -46,6 +46,17 @@ error_handler() {
 
 trap 'error_handler $? $LINENO' ERR
 
+run_deploy() {
+    if [[ -z "${SFDT_DEPLOY_OUTPUT_FILE:-}" ]]; then
+        "$@" || return $?
+        return 0
+    fi
+    local code=0
+    "$@" 2>&1 | tee -i "$SFDT_DEPLOY_OUTPUT_FILE" || code=${PIPESTATUS[0]}
+    { printf '%s\n%s\n' "$code" "$TARGET_ORG" > "${SFDT_DEPLOY_OUTPUT_FILE}.result"; } 2>/dev/null || true
+    return "$code"
+}
+
 print_header() {
     echo -e "\n${BOLD}${BLUE}═══════════════════════════════════════════════════${NC}"
     echo -e "${BOLD}${BLUE}  $1${NC}"
@@ -1171,7 +1182,7 @@ run_quick_deploy() {
     echo -e "${YELLOW}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}\n"
 
     local exit_code=0
-    "${cmd[@]}" || exit_code=$?
+    run_deploy "${cmd[@]}" || exit_code=$?
 
     echo -e "\n${YELLOW}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}\n"
 
@@ -1258,7 +1269,7 @@ XML
     echo -e "${BLUE}Command:${NC} ${cmd[*]}"
     echo -e "${YELLOW}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}\n"
 
-    "${cmd[@]}"
+    run_deploy "${cmd[@]}"
     local exit_code=$?
 
     [ -n "$tmp_empty_manifest" ] && rm -f "$tmp_empty_manifest"
@@ -1434,7 +1445,7 @@ if [[ -n "${SFDT_DEPLOY_SOURCE_DIR:-}" ]]; then
     if [[ "${SOURCE_DIR_TEST_LEVEL}" != "Skip Tests (No Apex deployments)" ]]; then
         sf_cmd+=(--test-level "${SOURCE_DIR_TEST_LEVEL}")
     fi
-    "${sf_cmd[@]}"
+    run_deploy "${sf_cmd[@]}"
     print_success "Source directory deploy complete"
 
     # GUARD(test: test/lib/shell-script-guards.test.js::leaves a manifest for a rollback after a source folder was deployed): a rollback would find no manifest after a folder deployment

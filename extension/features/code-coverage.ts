@@ -84,7 +84,7 @@ export function createCodeCoverageFeature(options: CodeCoverageOptions = {}): Fe
         // GUARD(test: extension/test/code-coverage.test.ts::shows a friendly empty state when there is no coverage data): no test run would look like no coverage
         results.appendChild(
           emptyPanel('No coverage data yet.', {
-            hint: 'Salesforce only reports coverage from the last test run. Run Apex tests in this org first.',
+            hint: 'Salesforce only reports coverage from the last test run. Run tests with the Apex Test Runner, then open this again.',
             iconName: 'gauge',
             doc,
           }),

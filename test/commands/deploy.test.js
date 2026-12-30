@@ -177,11 +177,44 @@ describe('deploy command', () => {
   });
 
   it('U003: the run log names the org given with --org', async () => {
-    runScript.mockResolvedValue({ exitCode: 0, stdout: '' });
+    runScript.mockImplementation(async (_script, _config, { env }) => {
+      fs.writeFileSync(env.SFDT_DEPLOY_OUTPUT_FILE, 'sf output');
+      return { exitCode: 0 };
+    });
 
     await createProgram().parseAsync(['node', 'sfdt', 'deploy', '--skip-preflight', '--org', 'staging']);
 
-    expect(writeRawLog).toHaveBeenCalledWith(expect.anything(), 'deploy', '', expect.objectContaining({ org: 'staging' }));
+    expect(writeRawLog).toHaveBeenCalledWith(expect.anything(), 'deploy', 'sf output', expect.objectContaining({ org: 'staging' }));
+  });
+
+  it('#188: a run that deployed nothing leaves no history entry', async () => {
+    runScript.mockResolvedValue({ exitCode: 0 });
+    await createProgram().parseAsync(['node', 'sfdt', 'deploy', '--skip-preflight']);
+    expect(print.success).toHaveBeenCalledWith('Deployment completed successfully.');
+    expect(writeRawLog).not.toHaveBeenCalled();
+  });
+
+  it('#188: a step after the deployment that fails does not make it a failed deploy', async () => {
+    runScript.mockImplementation(async (_script, _config, { env }) => {
+      fs.writeFileSync(env.SFDT_DEPLOY_OUTPUT_FILE, 'Status: Succeeded');
+      fs.writeFileSync(`${env.SFDT_DEPLOY_OUTPUT_FILE}.result`, '0\npicked-org\n');
+      throw Object.assign(new Error('git commit failed'), { exitCode: 128 });
+    });
+    await createProgram().parseAsync(['node', 'sfdt', 'deploy', '--skip-preflight']);
+    expect(process.exitCode).toBe(1);
+    expect(writeRawLog).toHaveBeenCalledWith('/project/logs', 'deploy', 'Status: Succeeded', expect.objectContaining({ exitCode: 0, org: 'picked-org' }));
+  });
+
+  it('#188: a temporary folder that cannot be made does not stop the deploy', async () => {
+    vi.stubEnv('TMPDIR', '/nonexistent/tmp');
+    try {
+      runScript.mockResolvedValue({ exitCode: 0 });
+      await createProgram().parseAsync(['node', 'sfdt', 'deploy', '--skip-preflight']);
+      expect(runScript).toHaveBeenCalledTimes(1);
+      expect(process.exitCode).toBeUndefined();
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it('leaves SFDT_TARGET_ORG alone without --org, so an exported value (or the MCP tool) still reaches the script', async () => {

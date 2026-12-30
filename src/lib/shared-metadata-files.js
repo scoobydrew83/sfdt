@@ -78,6 +78,13 @@ export function sharedFileOf(type, name) {
   return parent === LABELS ? `${LABELS}:${LABELS}` : `${parent}:${decodedName(name.split('.')[0])}`;
 }
 
+export function wholeFileOf(member) {
+  const [type, ...rest] = member.split(':');
+  const parent = [...PARENT_OF].find(([part]) => part.toLowerCase() === type.toLowerCase())?.[1];
+  if (!parent || parent === LABELS) return member;
+  return rest.length > 0 ? `${parent}:${rest.join(':').split('.')[0]}` : parent;
+}
+
 /** Whether a component of this type is written into the file of a parent. */
 export const hasNoFileOfItsOwn = (type) => PARENT_OF.has(type);
 

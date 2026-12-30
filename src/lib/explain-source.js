@@ -5,7 +5,7 @@ import { readFileContained } from './safe-path.js';
 
 export const DEPLOY_LOG_PATTERNS = ['deploy*.log', 'deploy*.txt', 'deploy*.json', 'deploy-results/*.json'];
 
-const NOT_A_LOG = new Set(['deploy-history.json']);
+const NOT_A_LOG = new Set(['deploy-history.json', 'deploy-summary-latest.json']);
 
 export async function findLatestDeployLog(logDir) {
   const found = await glob(DEPLOY_LOG_PATTERNS, { cwd: logDir, absolute: true, nodir: true });
@@ -19,9 +19,20 @@ export async function findLatestDeployLog(logDir) {
   if (!candidates.length) return null;
   const statted = await Promise.all(candidates.map(async (p) => ({ path: p, mtime: (await fs.stat(p)).mtimeMs })));
   statted.sort((a, b) => b.mtime - a.mtime);
-  const latest = statted[0].path;
-  const kind = path.basename(path.dirname(latest)) === 'deploy-results' ? 'deploy-history' : 'deploy-log';
-  return { path: latest, kind };
+  for (const { path: file } of statted) {
+    const kind = path.basename(path.dirname(file)) === 'deploy-results' ? 'deploy-history' : 'deploy-log';
+    if (kind === 'deploy-history' && (await hasNoOutput(logDir, file))) continue;
+    return { path: file, kind };
+  }
+  return null;
+}
+
+async function hasNoOutput(logDir, file) {
+  try {
+    return !(await readLogFile(logDir, file)).trim();
+  } catch {
+    return false;
+  }
 }
 
 export async function readLogFile(root, file) {

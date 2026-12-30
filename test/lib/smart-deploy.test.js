@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../src/lib/git-utils.js', () => ({
+  assertOneNameInGit: vi.fn(),
   isSafeGitRef: vi.fn(() => true),
   resolveBaseRef: vi.fn(async (base) => base),
   diffNameStatus: vi.fn(),
@@ -98,6 +99,11 @@ describe('parseNoOverwrite + applyOverwriteRules', () => {
     const map = parseNoOverwrite(xml);
     expect(map.ApexClass.has('Locked')).toBe(true);
     expect(map.Profile.has('*')).toBe(true);
+  });
+
+  it('reads a protected name with an escaped character', () => {
+    const map = parseNoOverwrite('<Package><types><members>A &amp; B</members><members>C &amp;lt; D</members><name>Layout</name></types></Package>');
+    expect([...map.Layout]).toEqual(['A & B', 'C &lt; D']);
   });
 
   it('removes protected members (and honours wildcard) from the additive map', () => {

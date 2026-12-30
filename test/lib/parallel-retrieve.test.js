@@ -3,7 +3,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-vi.mock('execa', () => ({ execa: vi.fn() }));
+const describeSourceMember = vi.hoisted(() => vi.fn());
+vi.mock('execa', () => ({
+  execa: new Proxy(vi.fn(), {
+    apply: (retrieve, self, args) => Reflect.apply(args[1][0] === 'sobject' ? describeSourceMember : retrieve, self, args),
+  }),
+}));
 
 import { execa } from 'execa';
 import { parallelRetrieve } from '../../src/lib/parallel-retrieve.js';
@@ -11,6 +16,8 @@ import { parallelRetrieve } from '../../src/lib/parallel-retrieve.js';
 const RETRIEVE_FLAGS = JSON.parse(
   fs.readFileSync(new URL('../fixtures/sf-2.161.16/command-flags-typed.json', import.meta.url), 'utf8'),
 ).find((c) => c.id === 'project:retrieve:start').flags;
+
+const NO_SOURCE_TRACKING = { exitCode: 1, stdout: JSON.stringify({ name: 'NOT_FOUND', message: 'The requested resource does not exist' }) };
 
 const CONFIG = { pullCache: { batchSize: 2, parallelism: 2 } };
 
@@ -58,6 +65,7 @@ const cliFailure = (envelope, { json = true } = {}) => {
 beforeEach(() => {
   vi.resetAllMocks();
   execa.mockResolvedValue({ exitCode: 0 });
+  describeSourceMember.mockResolvedValue(NO_SOURCE_TRACKING);
 });
 
 describe('parallelRetrieve', () => {
@@ -168,8 +176,8 @@ describe('parallelRetrieve', () => {
       expect(execa.mock.calls.map(([, args]) => metadataOf(args))).toEqual([
         ['ApexClass:One'],
         ['CustomLabel:A', 'CustomLabel:B'],
-        ['MatchingRule:Lead.M1', 'MatchingRule:Lead.M2'],
-        ['MatchingRule:Account.M1', 'ApexTrigger:T'],
+        ['MatchingRules:Lead'],
+        ['MatchingRules:Account', 'ApexTrigger:T'],
       ]);
       expect(result.retrieved).toBe(7);
     });
@@ -191,6 +199,14 @@ describe('parallelRetrieve', () => {
         expect(fs.existsSync(path.dirname(file))).toBe(false);
       }
       expect(result.errors.map((e) => e.batch)).toEqual([['CustomLabel:A', 'CustomLabel:B', 'CustomLabel:C']]);
+    });
+
+    it('#126: a part of a shared file is retrieved with its whole file, so the other parts stay', async () => {
+      const parts = ['Account.A1', 'Account.A2', 'Account.A3'];
+      const delta = new Map([['WorkflowAlert', parts], ['Workflow', ['Account']], ['SharingOwnerRule', ['Case.R1']]]);
+      const result = await parallelRetrieve(delta, CONFIG, { cwd: '/project', targetOrg: 'dev' });
+      expect(execa.mock.calls.map(([, args]) => metadataOf(args))).toEqual([['Workflow:Account'], ['SharingRules:Case']]);
+      expect(result.successfulMembers).toEqual([...parts.map((p) => `WorkflowAlert:${p}`), 'Workflow:Account', 'SharingOwnerRule:Case.R1']);
     });
 
     it('U015: without such components the batches are cut by number alone, as before', async () => {
@@ -293,6 +309,57 @@ describe('parallelRetrieve', () => {
       expect(result.errors[0].error).toMatch(/^Not retrievable with the Salesforce CLI: /);
       expect(result.errors[0].error).toContain(REGISTRY_ERROR.message);
       expect(result.errors[0].error).not.toContain('Command failed');
+    });
+
+    it('#126: a shared file whose parent type the Salesforce CLI does not know costs the batch nothing else', async () => {
+      execa.mockImplementation(async (_bin, args) => {
+        if (typesOf(args).includes('Form')) throw cliFailure(registryError('Form'), { json: false });
+        return { exitCode: 0 };
+      });
+      const result = await parallelRetrieve(new Map([['FormSection', ['F.S']], ['ApexClass', ['A']]]), CONFIG, { cwd: '/project', targetOrg: 'named-org' });
+      expect(result.successfulMembers).toEqual(['ApexClass:A']);
+      expect(result.unknownTypes).toEqual(['FormSection']);
+      expect(result.errors[0].batch).toEqual(['FormSection:F.S']);
+    });
+
+    it('#122: batches run one at a time unless the org is known to have no source tracking', async () => {
+      const answers = [
+        [NO_SOURCE_TRACKING, 2],
+        [{ exitCode: 0, stdout: '{"status":0,"result":{}}' }, 1],
+        [{ exitCode: 1, stdout: '{"message":"socket hang up"}' }, 1],
+      ];
+      for (const [answer, most] of answers) {
+        let running = 0;
+        let seen = 0;
+        execa.mockReset();
+        describeSourceMember.mockResolvedValue(answer);
+        execa.mockImplementation(async () => {
+          running += 1;
+          seen = Math.max(seen, running);
+          await new Promise((resolve) => setTimeout(resolve, 20));
+          running -= 1;
+          return { exitCode: 0 };
+        });
+        const result = await parallelRetrieve(delta(), CONFIG, { cwd: '/project', targetOrg: 'named-org' });
+        expect([seen, result.retrieved]).toEqual([most, 3]);
+        expect(describeSourceMember.mock.lastCall[1]).toEqual(['sobject', 'describe', '--sobject', 'SourceMember', '--use-tooling-api', '--target-org', 'named-org', '--json']);
+      }
+    });
+
+    it('#122: a damaged tracking store is explained once, and the long sf command is left out', async () => {
+      const command = `sf project retrieve start ${'--metadata ApexClass:A '.repeat(200)}`;
+      const failure = cliFailure(TRACKING_STORE_ERROR, { json: false });
+      failure.message = failure.message.replace('sf project retrieve start', () => command);
+      execa.mockRejectedValue(Object.assign(failure, { command, escapedCommand: command }));
+      const { errors } = await parallelRetrieve(delta(), CONFIG, { cwd: '/project', targetOrg: 'named-org' });
+      expect(errors).toHaveLength(2);
+      expect(errors[0].error).toContain('.sf/orgs/<id of the org>/localSourceTracking');
+      expect(errors[0].error).toContain('sf project reset tracking --no-prompt --target-org named-org');
+      expect(errors[1].error).not.toContain('localSourceTracking');
+      for (const { error } of errors) {
+        expect(error).toContain('Invalid checksum in GitIndex buffer');
+        expect(error).not.toContain('--metadata');
+      }
     });
 
     it('U015: nothing is run again once the caller has cancelled', async () => {

@@ -66,6 +66,8 @@ export function showControlCharsInOutput(value) {
   return showControlCharsPerLine(String(value ?? '').replace(COLOUR_CODES, '')).join('\n');
 }
 
+export const showControlCharsInAnswer = (text) => text.split('\t').map(showControlCharsInOutput).join('\t');
+
 /** The control characters JSON.stringify writes as they are: all of CONTROL_CHARS but C0. */
 const NOT_ESCAPED_BY_JSON = /[\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g;
 

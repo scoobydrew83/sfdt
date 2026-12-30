@@ -33,14 +33,13 @@ Node version appears agrees with it).
 ## 2. Package topology
 
 The repo is an npm-workspaces monorepo. Root = `@sfdt/cli`; workspaces = `gui`, `extension`,
-`host`, `vscode`, `packages/*` (see `generated/packages.json` for the authoritative list with
-versions).
+`vscode`, `packages/*` (see `generated/packages.json` for the authoritative list with versions).
 
 ```
 @sfdt/flow-core (packages/flow-core)   pure-TS shared core, zero UI deps
-        ▲            ▲          ▲           ▲
-        │            │          │           │
-   @sfdt/cli       gui/    extension/    host/ (@sfdt/host)
+        ▲            ▲          ▲
+        │            │          │
+   @sfdt/cli       gui/    extension/
         ▲
         │ (spawns the sfdt binary / reads its JSON output)
    @sfdt/plugin (packages/plugin)   ·   vscode/ (sfdt-devtools)
@@ -54,9 +53,6 @@ versions).
   path, because npm does not symlink the monorepo *root* package into `node_modules`. It
   declares `@sfdt/cli` as a `>=` dependency (not an exact pin) so the version-bump commit's
   `npm ci` never 404s on a not-yet-published version; the two always publish together.
-- **`@sfdt/host`** (deprecated, see §7) is launched by Chrome (not by the CLI), so it cannot
-  discover a project from its cwd — it reads a pointer file (`~/.config/sfdt-host.json`, written by
-  `sfdt extension install-host`) to find the project's `logs/` and `.sfdt/config.json`.
 - **`vscode/`** publishes to the Marketplace, which rejects scoped names — its manifest `name`
   is unscoped (`sfdt-devtools`), so root scripts select it by path (`-w vscode`), not by name.
 
@@ -170,35 +166,24 @@ It publishes to npm first in every release because `@sfdt/cli` depends on it at 
 imports it lazily in server paths so `sfdt ui` can boot with a helpful error before
 `npm run build:flow-core` has run in a dev checkout.
 
-## 7. Bridge and native host
+## 7. Bridge
 
 The Chrome extension needs local capabilities (drift, quality scoring with project context,
-deploys). The HTTP bridge is the supported transport. A second one, the native messaging host, is
-deprecated and goes away in a future release; until then both serve one contract:
+deploys). It reaches them over the HTTP bridge, which the GUI server (`src/lib/bridge/`) mounts at
+`/api/bridge/`:
 
-1. **HTTP bridge** — mounted at `/api/bridge/` by the GUI server (`src/lib/bridge/`):
-   - `GET /api/bridge/ping` — CORS-only discovery probe; also delivers the kill-switch list.
-   - `POST /api/bridge/exchange` — the request router. Requires a Bearer token and an allowed
-     Origin. Payloads are validated by flow-core's contract validator before any handler runs;
-     each envelope carries a `requestId` echoed back so concurrent calls pair up.
-2. **Native messaging host** (`host/`, deprecated) — in a custom build of the extension only (see
-   below), tried after localhost when a user installed one. Chrome launches it via
-   `chrome.runtime.connectNative('com.sfdt.host')`; messages are
-   length-framed JSON per Chrome's native-messaging protocol. Its dispatcher deliberately mirrors the HTTP one, so the
-   extension is written against a single `SfdtRequest`/`SfdtResponse` contract regardless of
-   transport.
+- `GET /api/bridge/ping` — CORS-only discovery probe; also delivers the kill-switch list.
+- `POST /api/bridge/exchange` — the request router. Requires a Bearer token and an allowed
+  Origin. Payloads are validated by flow-core's contract validator before any handler runs;
+  each envelope carries a `requestId` echoed back so concurrent calls pair up.
 
-The published extension does not request Chrome's `nativeMessaging` permission, so the host is
-reachable only from a custom build that adds `nativeMessaging`. Nothing under `src/` depends on `host/` except
-`sfdt extension install-host`, which loads the installer when it runs: the status and removal code is in
-`src/lib/native-host.js`, so users can still remove a host after `host/` is gone.
+There is no other transport. Older versions could install a Chrome native messaging host;
+`src/lib/native-host.js` finds and removes what is left of it (`sfdt extension status`,
+`sfdt extension uninstall-host`, `sfdt doctor`).
 
 The contract is versioned (`protocolVersion`, currently 1.5 — see
 `generated/bridge-contract.json` for the authoritative kind list). Each kind declares
-`mutating` and `nativeHost`. **The native host is read-only by design**: mutating kinds
-(`deploy`, `rollback`) and `ai` are bridge-only (`nativeHost: false`) — a Chrome-launched
-process with no visible terminal must never deploy or invoke a paid AI backend; those flows
-require the user to have deliberately started `sfdt ui`.
+`mutating`: `deploy` and `rollback` are.
 
 **Mutating kinds are bound to the browser's org.** A deploy or a flow activation starts with a
 click in a browser tab signed in to one org, while the bridge runs `sf` against the project's
@@ -220,15 +205,13 @@ extension: a bridge older than 1.5 ignores `orgId` and cannot defend itself, so 
 never reach one. That is enforced in the bridge client itself (`sendOrgBound` in
 `extension/lib/sfdt-bridge.ts`), for every caller and every transport setting:
 
-- the two kinds (`ORG_BOUND_KINDS` in the contract) go to the localhost bridge only, never to the
-  native host; with the transport set to `native` nothing is sent
-- before each request the client pings the URL the request will go to
-  (`POST /api/bridge/exchange`, same token) and sends only when the answer is protocol 1.5 or later.
+- before each `deploy` or `rollback` (`ORG_BOUND_KINDS` in the contract) the client pings the URL the
+  request will go to (`POST /api/bridge/exchange`, same token) and sends only when the answer is
+  protocol 1.5 or later.
   No other source of a version counts: not the service worker's `GET /api/bridge/ping`
-  (`getServerInfo`, which falls back to the native host), not `discover()`, not an earlier request.
-  The version is never cached, so an older `sfdt ui` started on the same port is refused on the
-  next click
-- one attempt: no retry and no fallback to another transport
+  (`getServerInfo`), not `discover()`, not an earlier request. The version is never cached, so an
+  older `sfdt ui` started on the same port is refused on the next click
+- one attempt: no retry
 - `extension/lib/bridge-org.ts` reads the browser's `Organization.Id` and sends nothing when it
   cannot
 
@@ -268,8 +251,8 @@ through the shared cli-run helpers (`src/lib/gui-server/cli-run.js`).
 
 **Snapshot files are the cross-surface data contract.** Runners write raw JSON snapshots
 (`logs/audit-latest.json`, `logs/monitor-latest.json`, quality/coverage/test logs); the GUI, the
-VS Code extension, the MCP server, and the native host all *read the same files* instead of
-re-running logic. These files are deliberately not wrapped in the `--json` stdout envelope.
+VS Code extension and the MCP server all *read the same files* instead of re-running logic. These
+files are deliberately not wrapped in the `--json` stdout envelope.
 
 The GUI page registry is `gui/src/routes.js` (`GUI_ROUTES`) — plain JS on purpose so the catalog
 generator can import it outside Vite.
@@ -476,7 +459,6 @@ Publishing is **CI-first** (`.github/workflows/ci.yml`); humans merge, CI ships:
 |----------|---------|
 | GUI server | Binds localhost only; launch-token → CSRF-token handshake; origin guard; rate limits; constant-time token compares |
 | HTTP bridge | User-global bearer token (`~/.sfdt/bridge-token`, 0600); anchored-regex origin allowlist (Salesforce domains + `chrome-extension://`); payload validation + size caps before parsing; `deploy` and `rollback` run only when the bridge's target org is the org open in the browser (`orgId`, §7) |
-| Native host (deprecated) | **Read-only** — mutating kinds and `ai` are `nativeHost: false` in the contract; project access only via the explicit install-host pointer file |
 | GitHub Action | `args-json` input is spawned **with no shell** (a JSON argv array); the legacy `command` string is restricted to shell-neutral characters unless `allow-shell-command: true` is explicitly set |
 | MCP | Every mutating tool requires `confirmExecution: true`; enforced by tests, not convention. A write to an org that is not a confirmed sandbox also needs a person's answer through the client, or `confirmOrg` where the client cannot ask; the model can write that argument, so it guards against the wrong org and not against the model (`--read-only` does). Path-shaped arguments (`file`, `manifest`, data-set `set`) are contained by `src/lib/safe-path.js` — the model supplies them, so the confirm gate is not the control |
 | `.sfdt/config.json` | **Untrusted input.** `sfdt init` gitignores only `*.local.json`, so `config.json` is committed and arrives with whatever repo was cloned. `loadConfig()` refuses settings **by capability, not by key name** — the first version enumerated five keys, so every new path-, URL- or privilege-shaped key shipped unguarded until someone remembered it. The classes: **privilege** (`ai.agent.enabled`/`allowWrite`), **destination** (non-loopback `ai.baseURL`; a channel's literal `webhookUrl`/`url`, `*Env` forms still allowed), **path** (every key in `PROJECT_PATH_CONFIG_KEYS`, contained to the project root by `isPathWithinRoot`). All overridable by `SFDT_ALLOW_UNSAFE_CONFIG=1`. The opt-in is an env var **by necessity**: an in-config flag would be set by the same attacker. See `src/lib/config-trust.js` |
@@ -501,8 +483,8 @@ Publishing is **CI-first** (`.github/workflows/ci.yml`); humans merge, CI ships:
   command's `mcpTools` in `COMMAND_POLICY` (or `MCP_INTERNAL_TOOLS`); if mutating, add
   `confirmExecution` to its schema and `orgArg` to its policy entry; regenerate catalogs.
 - **A bridge kind**: add the type + validator arm in `packages/flow-core/src/bridge-contract.ts`
-  (bump `protocolVersion` on shape changes); handler in `src/lib/bridge/routes.js`; mirror it in
-  `host/src/index.js` **only if read-only**; `npm run build:flow-core`; regenerate catalogs.
+  (bump `protocolVersion` on shape changes); handler in `src/lib/bridge/routes.js`;
+  `npm run build:flow-core`; regenerate catalogs.
 - **A config key**: three places in lockstep — `src/templates/sfdt.config.json`,
   `src/lib/config-schema.json`, and the consuming code; if a shell script needs it, extend
   `buildScriptEnv()` and the `SFDT_` table in `docs/ENV-VARS.md`.

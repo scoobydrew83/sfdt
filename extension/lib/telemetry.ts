@@ -11,7 +11,7 @@ export type TelemetryEvent =
 /**
  * Coarse transport-health buckets for bridge call failures.
  *   offline      — bridge endpoint unreachable (BRIDGE_OFFLINE)
- *   timeout      — request aborted / native host timed out
+ *   timeout      — request aborted
  *   unauthorized — bearer token missing/invalid or origin rejected
  *   protocol     — refused locally after a major protocol-version mismatch
  *   other        — any other bridge error code

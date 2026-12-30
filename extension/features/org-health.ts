@@ -126,7 +126,6 @@ export function createOrgHealthFeature(options: OrgHealthOptions = {}): Feature 
         token: settings.bridge.token,
         preferredTransport: settings.bridge.preferredTransport,
         localhostPort: settings.bridge.localhostPort,
-        connectNativeImpl: chrome.runtime?.connectNative?.bind(chrome.runtime),
       });
     });
 

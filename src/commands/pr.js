@@ -4,9 +4,10 @@ import { loadConfig } from '../lib/config.js';
 import { print, emitJson, emitJsonError, withConsoleOnStderr } from '../lib/output.js';
 import { resolveExitCode } from '../lib/exit-codes.js';
 import { postHostComment, PR_HOSTS } from '../lib/pr-comment.js';
-import { SUMMARY_TYPES, loadSummary } from '../lib/pr-summary.js';
+import { SUMMARY_TYPES, assertFromARun, loadSummary, plainText } from '../lib/pr-summary.js';
 import { buildSnapshotMessage, renderMarkdown } from '../lib/notifier-formatters.js';
 import { maxStatus } from '../lib/check-status.js';
+import { assertOwnFile } from '../lib/safe-path.js';
 
 async function snapshotMarkdown(type, config) {
   const logDir = config.logDir ?? path.join(config._projectRoot, 'logs');
@@ -14,9 +15,15 @@ async function snapshotMarkdown(type, config) {
   if (!(await fs.pathExists(snapPath))) {
     throw new Error(`No ${type} snapshot at ${snapPath} — run "sfdt ${type} all" first.`);
   }
+  assertOwnFile(snapPath);
+  await assertFromARun(config, snapPath);
   const snapshot = await fs.readJson(snapPath);
   const severity = maxStatus(snapshot.checks);
-  const message = buildSnapshotMessage({ ...snapshot, _severity: severity }, type);
+  const org = snapshot.org && plainText(snapshot.org);
+  const titleOf = ({ title }) => (/^[\w ,()'-]*$/.test(title) ? title : plainText(title));
+  const checks = snapshot.checks?.map?.((check) => ({ ...check, title: titleOf(check), summary: plainText(check.summary, { limit: 2000 }) }));
+  const summary = snapshot.summary && Object.fromEntries(['ok', 'warn', 'fail', 'error'].map((status) => [status, Number(snapshot.summary[status]) || 0]));
+  const message = buildSnapshotMessage({ ...snapshot, org, checks, summary, _severity: severity }, type);
   return renderMarkdown(message);
 }
 

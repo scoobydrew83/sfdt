@@ -87,7 +87,7 @@ describe('package directories as written in sfdx-project.json', () => {
       await setUp();
       const { record, exitCode } = await runQualityGate(configFor(pkgPath), { base: 'base-ref' });
       expect(record.changedFiles).toEqual([CLS]);
-      expect(analyzerTargets).toEqual([CLS]);
+      expect(analyzerTargets).toEqual([`./${CLS}`]);
       expect(record.codeAnalyzer.newViolations.map((v) => `${v.rule}@${v.file}`)).toEqual([`ApexCRUDViolation@${CLS}`]);
       expect(exitCode).toBe(1);
     });
@@ -97,7 +97,7 @@ describe('package directories as written in sfdx-project.json', () => {
     await setUp('sfdx');
     const { record, exitCode } = await runQualityGate(configFor('force-app'), { base: 'base-ref' });
     expect(record.changedFiles).toEqual([CLS]);
-    expect(analyzerTargets).toEqual([CLS]);
+    expect(analyzerTargets).toEqual([`./${CLS}`]);
     expect(record.codeAnalyzer.newViolations).toHaveLength(1);
     expect(exitCode).toBe(1);
   });

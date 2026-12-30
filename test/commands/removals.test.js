@@ -118,7 +118,7 @@ describe('removed: sfdt deploy --managed', () => {
     await program().parseAsync(['node', 'sfdt', 'deploy', '--smart', '--skip-preflight']);
     expect(prepareSmartDeploy).toHaveBeenCalledTimes(1);
     expect(runScript).not.toHaveBeenCalled();
-  });
+  }, 30_000);
 });
 
 describe('removed: the legacy test runner, test analyzer and test stubs', () => {

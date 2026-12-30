@@ -12,7 +12,8 @@ vi.mock('../../src/lib/config.js', () => ({
   getConfigDir: vi.fn(),
 }));
 
-vi.mock('../../src/lib/native-host.js', () => ({
+vi.mock('../../src/lib/native-host.js', async (importOriginal) => ({
+  ...(await importOriginal()),
   nativeHostStatus: vi.fn(),
 }));
 
@@ -176,7 +177,7 @@ describe('runExtensionDoctor', () => {
     expect(ok).toBe(true);
   });
 
-  it('U185: an installed native host is a warning that says it is deprecated and how to remove it', async () => {
+  it('U185, V18: a native host left by an older sfdt is a warning that says it is gone and how to remove it', async () => {
     nativeHostStatus.mockResolvedValue({
       platform: 'darwin',
       browsers: [{ browser: 'chrome', installed: true }, { browser: 'edge', installed: false }],
@@ -188,7 +189,8 @@ describe('runExtensionDoctor', () => {
     const host = results.find((r) => r.name === 'native messaging host');
     expect(host.status).toBe('warn');
     expect(host.detail).toMatch(/Installed for chrome/);
-    expect(host.detail).toMatch(/deprecated/);
+    expect(host.detail).toMatch(/no longer includes/);
+    expect(host.detail).not.toMatch(/deprecated|future release/);
     expect(host.detail).toMatch(/`sfdt extension uninstall-host`/);
     expect(host.detail).not.toContain('edge');
     expect(ok).toBe(true);

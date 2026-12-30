@@ -1,8 +1,11 @@
 import { execa } from './exec.js';
+import fs from 'node:fs';
+import path from 'node:path';
 import semver from 'semver';
 import { redactSensitiveData } from './audit-logger.js';
 import { hideHttpSecrets } from './ai-secrets.js';
 import { resolveEnvHeaders } from './env-headers.js';
+import { showControlCharsInAnswer } from './control-chars.js';
 import { isLoopbackUrl } from './config-trust.js';
 
 let claudeAvailableCache = null;
@@ -284,8 +287,31 @@ async function runGeminiPrompt(prompt, options) {
   return { stdout: result.stdout || '', stderr: result.stderr || '', exitCode: result.exitCode };
 }
 
+const CODEX_TIMEOUT_MS = 300_000;
+
+function withParents(folder) {
+  const parent = path.dirname(folder);
+  return parent === folder ? [folder] : [folder, ...withParents(parent)];
+}
+
+async function codexArgs(cwd) {
+  const git = await execa('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd, reject: false });
+  const main = git?.exitCode === 0 && git.stdout ? [path.dirname(git.stdout.trim())] : [];
+  const folders = new Set([...withParents(path.resolve(cwd)), ...withParents(fs.realpathSync.native(cwd)), ...main]);
+  const untrusted = [...folders].map((folder) => `${JSON.stringify(folder).replaceAll('\x7f', '\\u007f')}={trust_level="untrusted"}`);
+  // GUARD(test: test/ai.test.js::marks the project untrusted for codex, so its MCP servers do not start): a trusted project's .codex/config.toml starts programs, also in the read-only sandbox
+  return ['exec', '--color', 'never', '-s', 'read-only', '--skip-git-repo-check', '-c', `projects={${untrusted.join(',')}}`, '-'];
+}
+
+function codexProblem({ stderr, timedOut }, prompt) {
+  if (timedOut) return `Codex did not answer within ${CODEX_TIMEOUT_MS / 1000} seconds`;
+  const lines = String(stderr ?? '').split(prompt.trim()).at(-1).split('\n');
+  const error = lines.findLastIndex((line) => line.startsWith('ERROR: '));
+  return lines.slice(Math.max(error, 0)).join(' ').replace(/\s+/g, ' ').trim().slice(0, 1000);
+}
+
 async function runOpenAiPrompt(prompt, options) {
-  const { cwd = process.cwd(), interactive = false, allowedTools } = options;
+  const { cwd = process.cwd(), interactive = false } = options;
 
   const available = await isCodexAvailable();
   if (!available) {
@@ -293,16 +319,15 @@ async function runOpenAiPrompt(prompt, options) {
     return null;
   }
 
-  const execOptions = { cwd, reject: false, timeout: 300_000 };
-  if (interactive) execOptions.stdio = 'inherit';
-  const args = [];
-  // GUARD(test: test/ai.test.js::keeps codex in the read-only sandbox when allowedTools is an EMPTY array): an empty allowedTools list must still be read-only (codex)
-  if (Array.isArray(allowedTools)) {
-    args.push('-s', 'read-only');
-  }
-  args.push(prompt);
-  const result = await execa('codex', args, execOptions);
-  return { stdout: result.stdout || '', stderr: result.stderr || '', exitCode: result.exitCode };
+  const result = await execa('codex', await codexArgs(cwd), { cwd, reject: false, timeout: CODEX_TIMEOUT_MS, input: prompt });
+  const stdout = result.stdout || '';
+  const stderr = result.exitCode === 0 ? '' : codexProblem(result, prompt);
+  if (!interactive) return { stdout, stderr, exitCode: result.exitCode };
+
+  if (stdout.trim()) console.log(showControlCharsInAnswer(stdout));
+  const problem = stderr || (stdout.trim() ? '' : 'Codex returned no answer');
+  if (problem) console.error(showControlCharsInAnswer(problem));
+  return { stdout: '', stderr: '', exitCode: problem ? result.exitCode || 1 : 0 };
 }
 
 const CUT_OFF_REASONS = new Set(['length', 'max_tokens', 'model_length', 'content_filter', 'error']);
@@ -533,14 +558,14 @@ async function streamOpenAiResponse(messages, systemPrompt, config, onChunk, onP
 
   const serialized = buildSerializedPrompt(messages, systemPrompt);
   // GUARD(test: test/ai.test.js::streams codex in its read-only sandbox): browser text can inject prompts; codex streaming stays read-only
-  const proc = execa('codex', ['-s', 'read-only', serialized], { stdio: ['pipe', 'pipe', 'pipe'], reject: false, timeout: 300_000 });
+  const proc = execa('codex', await codexArgs(process.cwd()), { input: serialized, reject: false, timeout: CODEX_TIMEOUT_MS });
   if (onProcess) onProcess(proc);
   for await (const chunk of proc.stdout) {
     onChunk(chunk.toString());
   }
   const result = await proc;
   if (result.exitCode !== 0) {
-    throw new Error(`codex exited with code ${result.exitCode}: ${result.stderr || 'unknown error'}`);
+    throw new Error(`codex exited with code ${result.exitCode}: ${codexProblem(result, serialized) || 'unknown error'}`);
   }
 }
 

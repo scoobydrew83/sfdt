@@ -10,7 +10,7 @@ vi.mock('../../src/lib/pull-cache.js', () => ({
   getCacheStatus: vi.fn(),
   getLastSync: vi.fn(),
 }));
-vi.mock('../../src/lib/parallel-retrieve.js', () => ({ parallelRetrieve: vi.fn() }));
+vi.mock('../../src/lib/parallel-retrieve.js', async (importOriginal) => ({ ...(await importOriginal()), parallelRetrieve: vi.fn() }));
 vi.mock('inquirer', () => ({ default: { prompt: vi.fn() } }));
 vi.mock('ora', () => ({
   default: vi.fn(() => ({
@@ -32,6 +32,7 @@ import { parallelRetrieve } from '../../src/lib/parallel-retrieve.js';
 import inquirer from 'inquirer';
 import { execa } from 'execa';
 import { registerPullCommand } from '../../src/commands/pull.js';
+import { print } from '../../src/lib/output.js';
 import { sfArgvProblem } from '../helpers/sf-flags.js';
 
 const MOCK_CONFIG = {
@@ -136,6 +137,22 @@ describe('error handling', () => {
     await createProgram().parseAsync(['node', 'sfdt', 'pull']);
     expect(updateCache).not.toHaveBeenCalled();
     expect(MOCK_DB.close).toHaveBeenCalled();
+    expect(process.exitCode).toBe(1);
+  });
+
+  it('#122: fails when a batch failed, also when others worked, but not for a type sf does not know', async () => {
+    process.stdin.isTTY = false;
+    const partly = { retrieved: 1, total: 2, errors: [{ batch: ['Flow:X'], error: 'failed' }], successfulMembers: ['ApexClass:MyClass'] };
+    parallelRetrieve.mockResolvedValue(partly);
+    await createProgram().parseAsync(['node', 'sfdt', 'pull', '--full']);
+    expect(updateCache).toHaveBeenCalled();
+    expect(process.exitCode).toBe(1);
+    expect(print.error).toHaveBeenCalledWith('Pull failed: Retrieved 1 of 2 component(s); 1 batch(es) failed.');
+
+    process.exitCode = undefined;
+    parallelRetrieve.mockResolvedValue({ ...partly, unknownTypes: ['Flow'] });
+    await createProgram().parseAsync(['node', 'sfdt', 'pull', '--full']);
+    expect(process.exitCode).toBeUndefined();
   });
 });
 
@@ -237,6 +254,24 @@ describe('pull menu option: full', () => {
     expect(parallelRetrieve).toHaveBeenCalled();
     expect(updateCache).toHaveBeenCalled();
     expect(MOCK_DB.close).toHaveBeenCalled();
+  });
+});
+
+describe('#126: metadata named by the user', () => {
+  const asked = () => execa.mock.lastCall[1].filter((_, i, args) => args[i - 1] === '--metadata');
+  const named = ['WorkflowAlert:Account.A1', 'workflowrule:Account.R1', 'SharingOwnerRule', 'CustomLabel:L1', 'ApexClass:A'];
+  const whole = ['Workflow:Account', 'SharingRules', 'CustomLabel:L1', 'ApexClass:A'];
+
+  it('is retrieved with the whole shared file for --metadata', async () => {
+    await createProgram().parseAsync(['node', 'sfdt', 'pull', ...named.flatMap((m) => ['--metadata', m])]);
+    expect(asked()).toEqual(whole);
+  });
+
+  it('is retrieved with the whole shared file for a pull group', async () => {
+    loadConfig.mockResolvedValue({ ...MOCK_CONFIG, pullConfig: { pullGroups: { g: { metadata: named } } } });
+    inquirer.prompt.mockResolvedValue({ action: 'group:g' });
+    await createProgram().parseAsync(['node', 'sfdt', 'pull']);
+    expect(asked()).toEqual(whole);
   });
 });
 

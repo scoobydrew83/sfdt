@@ -4,6 +4,25 @@ All notable changes to `@sfdt/extension` are documented here. Format follows [Ke
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-29
+
+Works with `@sfdt/cli` 0.27.0 or later. Activating, deactivating, deploying and rolling back a flow
+through `sfdt ui` needs `@sfdt/cli` 0.30.0 or later, which speaks bridge protocol 1.5.
+
+### Changed
+
+- **The Apex Test Runner stays** (V10). 0.18.0 said it would be removed in favour of Salesforce's Web Console.
+  That plan is dropped, and the notice is gone from its window.
+- **Code Coverage says how to get data.** With no coverage yet, it now names the Apex Test Runner as the way to
+  run tests.
+
+### Removed
+
+- **The native messaging host as a way to reach sfdt** (V18), deprecated in 0.19.0. `sfdt ui` on localhost is the only
+  connection. This changes something only in a custom build with Chrome's `nativeMessaging` permission, where **Auto**
+  also tried an installed host. A stored "Native messaging host only" setting is still read as **Auto**. Remove an
+  installed host with `sfdt extension uninstall-host`.
+
 ## [0.19.0] - 2026-12-26
 
 Works with `@sfdt/cli` 0.27.0 or later. Activating, deactivating, deploying and rolling back a flow

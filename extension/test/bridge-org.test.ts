@@ -163,7 +163,6 @@ describe('extension/lib/bridge-org', () => {
     expect(res.ok).toBe(true);
     expect(emulator.actions).toEqual([
       expect.objectContaining({
-        by: 'localhost',
         checkedOrg: true,
         request: expect.objectContaining({ kind: 'rollback', toVersion: 0, orgId: BROWSER_ORG }),
       }),

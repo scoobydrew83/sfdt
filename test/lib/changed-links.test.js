@@ -2,8 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import path from 'path';
 
 vi.mock('../../src/lib/exec.js', () => ({ execa: vi.fn() }));
-vi.mock('../../src/lib/git-utils.js', () => ({ listLinksAtRef: vi.fn() }));
-vi.mock('fs-extra', () => ({ default: { readlink: vi.fn(), readFile: vi.fn(), realpath: vi.fn() } }));
+vi.mock('../../src/lib/git-utils.js', async (original) => ({ ...(await original()), listLinksAtRef: vi.fn() }));
+vi.mock('fs-extra', () => ({ default: { readlink: vi.fn(), readFile: vi.fn(), realpath: { native: vi.fn() } } }));
 import fs from 'fs-extra';
 import { execa } from '../../src/lib/exec.js';
 import { listLinksAtRef } from '../../src/lib/git-utils.js';
@@ -23,7 +23,7 @@ beforeEach(() => {
   }));
   listLinksAtRef.mockImplementation(async () => Object.keys(targets).map((p) => ({ path: p, commit: null })));
   fs.readlink.mockImplementation(async (file) => targets[path.relative(ROOT, file)]);
-  fs.realpath.mockRejectedValue(new Error('ENOENT'));
+  fs.realpath.native.mockRejectedValue(new Error('ENOENT'));
 });
 
 describe('changedLinks', () => {

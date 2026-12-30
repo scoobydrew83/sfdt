@@ -1,7 +1,7 @@
 import chalk from 'chalk';
 import fs from 'fs-extra';
 import path from 'path';
-import { nativeHostStatus } from '../lib/native-host.js';
+import { LEFTOVER_HOST_ADVICE, nativeHostStatus } from '../lib/native-host.js';
 import { getConfigDir } from '../lib/config.js';
 import { resolveExitCode } from '../lib/exit-codes.js';
 import { emitJson, emitJsonError } from '../lib/output.js';
@@ -51,7 +51,8 @@ async function checkBridgePing(port, fetchImpl) {
 }
 
 /**
- * The deprecated native messaging host: a finding only when one is installed.
+ * A native messaging host that an older sfdt installed: a finding only when one
+ * is still there.
  * Resolves to null otherwise, also when that cannot be read.
  */
 async function checkNativeHost() {
@@ -61,10 +62,7 @@ async function checkNativeHost() {
   return {
     name: 'native messaging host',
     status: 'warn',
-    detail:
-      `Installed for ${installed.map((b) => b.browser).join(', ')}. The native messaging host is deprecated and will be ` +
-      'removed in a future release: the extension connects through `sfdt ui`. ' +
-      'Once that works for you, remove the host with `sfdt extension uninstall-host`.',
+    detail: `Installed for ${installed.map((b) => b.browser).join(', ')}. ${LEFTOVER_HOST_ADVICE}`,
   };
 }
 

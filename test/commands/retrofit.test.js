@@ -3,7 +3,7 @@ import { Command } from 'commander';
 
 vi.mock('../../src/lib/config.js', () => ({ loadConfig: vi.fn() }));
 vi.mock('../../src/lib/org-inventory.js', () => ({ fetchOrgInventory: vi.fn() }));
-vi.mock('../../src/lib/parallel-retrieve.js', () => ({ parallelRetrieve: vi.fn() }));
+vi.mock('../../src/lib/parallel-retrieve.js', async (importOriginal) => ({ ...(await importOriginal()), parallelRetrieve: vi.fn() }));
 vi.mock('../../src/commands/deploy.js', () => ({ runSmartDeploy: vi.fn() }));
 vi.mock('execa', () => ({ execa: vi.fn() }));
 vi.mock('ora', () => ({ default: () => ({ start: () => ({ succeed: vi.fn(), fail: vi.fn(), stop: vi.fn(), text: '' }) }) }));
@@ -55,7 +55,7 @@ describe('retrofit', () => {
     ];
     beforeEach(() => {
       parallelRetrieve.mockResolvedValue({ retrieved: 1, total: 3, errors: REASONS });
-      execa.mockResolvedValue({ stdout: ' M force-app/x' });
+      execa.mockImplementation(async (_bin, args) => ({ stdout: args.includes('--') ? '' : ' M force-app/x' }));
     });
 
     it('U015: sfdt retrofit says why, not only how many', async () => {
@@ -69,9 +69,9 @@ describe('retrofit', () => {
     it('U015: sfdt retrofit --json carries the reasons', async () => {
       const writeSpy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
       await run(['--source', 'prod', '--no-deploy', '--no-commit', '--json']);
-      const { result: out } = JSON.parse(writeSpy.mock.calls.map((c) => c[0]).join(''));
+      const { data: out } = JSON.parse(writeSpy.mock.calls.map((c) => c[0]).join(''));
       writeSpy.mockRestore();
-      expect(out).toEqual({ ok: true, retrieved: 1, changed: 1, committed: false, deployed: false, retrieveErrors: REASONS.map((e) => e.error) });
+      expect(out).toMatchObject({ ok: false, retrieved: 1, changed: 1, committed: false, deployed: false, retrieveErrors: REASONS.map((e) => e.error) });
       expect(print.warning).not.toHaveBeenCalled();
     });
 
@@ -96,7 +96,7 @@ describe('retrofit', () => {
   });
 
   it('retrieve-only with --no-commit does not commit or deploy', async () => {
-    execa.mockResolvedValue({ stdout: ' M force-app/x' });
+    execa.mockImplementation(async (_bin, args) => ({ stdout: args.includes('--') ? '' : ' M force-app/x' }));
     await run(['--source', 'prod', '--no-deploy', '--no-commit', '--json']);
     expect(runSmartDeploy).not.toHaveBeenCalled();
     const calledCommit = execa.mock.calls.some((c) => c[1]?.[0] === 'commit');
@@ -109,15 +109,25 @@ describe('retrofit', () => {
     expect(runSmartDeploy).not.toHaveBeenCalled();
   });
 
-  it('aborts before retrieving when the source tree is already dirty (auto-commit mode)', async () => {
+  it.each([[[]], [['--no-commit']]])('aborts before retrieving when the source tree is already dirty %j', async (mode) => {
     execa.mockImplementation((bin, args) => {
       if (args[0] === 'status') return Promise.resolve({ stdout: ' M force-app/wip' });
       return Promise.resolve({ stdout: '' });
     });
-    await run(['--source', 'prod', '--target', 'uat', '--json']);
+    await run(['--source', 'prod', '--target', 'uat', ...mode]);
     expect(process.exitCode).toBeGreaterThan(0);
+    expect(print.error).toHaveBeenCalledWith(expect.stringMatching(/Uncommitted changes.*Commit or stash them first/));
+    expect(print.error).not.toHaveBeenCalledWith(expect.stringContaining('--no-commit'));
     expect(parallelRetrieve).not.toHaveBeenCalled();
     expect(runSmartDeploy).not.toHaveBeenCalled();
+  });
+
+  it('stops before retrieving when git cannot say whether the source tree is dirty', async () => {
+    execa.mockResolvedValue({ failed: true, exitCode: 128, stdout: '', stderr: 'fatal: not a git repository' });
+    await run(['--source', 'prod', '--no-deploy', '--no-commit']);
+    expect(process.exitCode).toBeGreaterThan(0);
+    expect(print.error).toHaveBeenCalledWith(expect.stringContaining('fatal: not a git repository'));
+    expect(parallelRetrieve).not.toHaveBeenCalled();
   });
 
   it('commits and validate-deploys to the target by default', async () => {
@@ -193,7 +203,34 @@ describe('retrofit', () => {
       process.exitCode = undefined;
       parallelRetrieve.mockResolvedValue({ retrieved: 1, total: 2, errors: [{ error: 'timed out' }] });
       await run(['--source', 'prod', '--no-deploy', '--json']);
-      expect(envelope()).toMatchObject({ status: 0, warnings: [expect.stringMatching(/1 of 2 .*timed out/)], result: { committed: true, deployed: false } });
+      expect(envelope()).toMatchObject({
+        status: expect.any(Number),
+        message: expect.stringMatching(/Retrieved 1 of 2 .*timed out.*Nothing was committed or deployed/),
+        data: { ok: false, retrieved: 1, committed: false, deployed: false },
+      });
+      expect(process.exitCode).toBeGreaterThan(0);
+
+      out = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+      parallelRetrieve.mockResolvedValue({
+        retrieved: 1, total: 3, unknownTypes: ['Odd'],
+        errors: [{ batch: ['Odd:X'], error: 'Not retrievable' }, { batch: ['Flow:F'], error: 'timed out' }],
+      });
+      await run(['--source', 'prod', '--no-deploy', '--json']);
+      expect(envelope().message).toMatch(/; 1 batch\(es\) failed: timed out/);
+
+      out = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+      parallelRetrieve.mockResolvedValue({
+        retrieved: 0, total: 3, unknownTypes: ['Odd'],
+        errors: [{ batch: ['Odd:X'], error: 'Not retrievable' }, { batch: ['Flow:F'], error: 'timed out' }, { batch: ['Flow:G'], error: 'delete localSourceTracking' }],
+      });
+      await run(['--source', 'prod', '--no-deploy', '--json']);
+      expect(envelope().message).toMatch(/^Nothing could be retrieved from prod: delete localSourceTracking/);
+
+      out = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+      process.exitCode = undefined;
+      parallelRetrieve.mockResolvedValue({ retrieved: 1, total: 2, errors: [{ batch: ['Odd:X'], error: 'Not retrievable' }], unknownTypes: ['Odd'] });
+      await run(['--source', 'prod', '--no-deploy', '--json']);
+      expect(envelope()).toMatchObject({ status: 0, warnings: [expect.stringMatching(/1 of 2 .*Not retrievable/)], result: { committed: true } });
     });
   });
 });

@@ -314,6 +314,12 @@ describe('the files a release writes', () => {
       expect(await outputs(repo)).toEqual(releaseFiles({ version: '0.1.0', baseline: 'main', additive: { ApexClass: ['Beta'] } }));
     });
 
+    it('the main baseline is the branch, not a tag with its name', async () => {
+      const { repo } = await project(build);
+      repo.git('tag', 'main', 'HEAD');
+      await expect(generate(repo, { version: '0.1.0', prompts: { chooseBaseline: async () => ({ kind: 'main' }) } })).rejects.toThrow('"main" is both a branch and a tag');
+    });
+
     it('V06: a first release can include the whole source', async () => {
       const { repo } = await project(build);
       const result = await generate(repo, { version: '0.1.0', prompts: { chooseBaseline: async () => ({ kind: 'all' }) } });

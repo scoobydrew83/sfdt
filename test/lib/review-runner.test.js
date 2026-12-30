@@ -141,9 +141,9 @@ describe('Code Analyzer grounding (U060)', () => {
       'code-analyzer',
       'run',
       '--workspace',
-      'force-app',
+      './force-app',
       '--target',
-      'force-app/main/default/classes/AccountService.cls',
+      './force-app/main/default/classes/AccountService.cls',
     ]);
     expect(run[1]).not.toContain('force-app/main/default/classes/Gone.cls');
     expect(run[1]).toContain('--output-file');
@@ -278,6 +278,21 @@ async function makeRepo() {
 }
 
 describe('review diff scope on a real git repository (U062)', () => {
+  it('stops when git has the project folder under another name too', async ({ skip }) => {
+    const repo = await makeRepo();
+    try {
+      const app = `${repo.dir}/force-app`;
+      expect((await runner.listChangedFiles({ projectRoot: app, base: 'main' })).length).toBe(4);
+      const { stdout: blob } = await repo.git('rev-parse', `HEAD:${repo.cls}/New.cls`);
+      await repo.git('update-index', '--add', '--cacheinfo', `100644,${blob},Force-App/Bad.cls`);
+      await repo.git('commit', '-q', '-m', 'another name');
+      if (!fs.existsSync(`${repo.dir}/Force-App`)) skip('this disk keeps the two names apart');
+      await expect(runner.listChangedFiles({ projectRoot: app, base: 'main' })).rejects.toThrow('under another name, Force-App');
+    } finally {
+      repo.cleanup();
+    }
+  });
+
   it('U062: a non-ASCII name, a name with spaces, a rename and a deletion are all reviewed and diffed', async () => {
     const repo = await makeRepo();
     try {

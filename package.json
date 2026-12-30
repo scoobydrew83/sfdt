@@ -1,6 +1,6 @@
 {
   "name": "@sfdt/cli",
-  "version": "0.31.0",
+  "version": "0.32.0",
   "description": "Salesforce DevTools — Production-grade CLI for Salesforce DX deployment, testing, quality analysis, and release management",
   "type": "module",
   "bin": {
@@ -21,10 +21,6 @@
     "gui/vite.config.js",
     "gui/index.html",
     "gui/src/",
-    "host/installers/",
-    "host/manifests/",
-    "host/src/",
-    "host/package.json",
     "README.md",
     "LICENSE",
     "THIRD_PARTY_NOTICES.md",
@@ -33,7 +29,6 @@
   "workspaces": [
     "gui",
     "extension",
-    "host",
     "vscode",
     "packages/*",
     "web"
@@ -68,13 +63,12 @@
     "package:vscode": "npm run package -w vscode",
     "test:flow-core": "npm run test -w @sfdt/flow-core",
     "test:extension": "npm run test -w @sfdt/extension",
-    "test:host": "npm run test -w @sfdt/host",
     "test:vscode": "npm run test -w vscode",
     "test:plugin": "npm run test -w @sfdt/plugin",
     "dev:web": "npm run dev -w @sfdt/web",
     "build:web": "npm run build -w @sfdt/web",
     "test:web": "npm run test -w @sfdt/web",
-    "test:all": "npm test && npm run test:flow-core && npm run test:extension && npm run test:host && npm run test:vscode && npm run test:plugin",
+    "test:all": "npm test && npm run test:flow-core && npm run test:extension && npm run test:vscode && npm run test:plugin",
     "dev:ui": "npm run build:gui && npm link && echo '\\n✓ GUI built and linked. cd into your SF project and run: sfdt ui'",
     "postinstall": "node scripts/postinstall.js",
     "prepack": "npm run build:gui",
@@ -102,7 +96,7 @@
   "dependencies": {
     "@modelcontextprotocol/sdk": "~1.32.1",
     "@salesforce/source-deploy-retrieve": "^13.18.0",
-    "@sfdt/flow-core": "^0.17.1",
+    "@sfdt/flow-core": "^0.17.2",
     "ajv": "^8.20.0",
     "ajv-formats": "^3.0.1",
     "chalk": "^6.0.1",

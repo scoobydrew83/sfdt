@@ -1,3 +1,6 @@
+import fs from 'fs-extra';
+import os from 'os';
+import path from 'path';
 import { readFileSync } from 'node:fs';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -154,7 +157,7 @@ describe('runAiPrompt', () => {
     expect(promptCall).toBeDefined();
     expect(promptCall[1]).toContain('-s');
     expect(promptCall[1]).toContain('read-only');
-    expect(promptCall[1][promptCall[1].length - 1]).toContain('test prompt');
+    expect(promptCall[2].input).toContain('test prompt');
     expect(result.stdout).toBe('codex result');
   });
 
@@ -778,7 +781,75 @@ describe('ai provider guards', () => {
       return proc;
     });
     await streamAiResponse(hi, 'system', { config: { features: { ai: true }, ai: { provider: 'openai' } } }, vi.fn());
-    expect(execa.mock.calls.at(-1)[1].slice(0, 2)).toEqual(['-s', 'read-only']);
+    const [, args, options] = execa.mock.calls.at(-1);
+    expect(args.slice(0, 5)).toEqual(['exec', '--color', 'never', '-s', 'read-only']);
+    expect(args.at(-1)).toBe('-');
+    expect(options.input).toContain('hi');
+  });
+
+  it('marks the project untrusted for codex, so its MCP servers do not start', async () => {
+    const top = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'sfdt "codex" \x7f')));
+    const real = path.join(top, 'wt', 'sub');
+    const linked = path.join(top, 'lnk', 'sub');
+    const config = { features: { ai: true }, ai: { provider: 'openai' } };
+    const setting = () => {
+      const [, args] = execa.mock.calls.findLast(([cmd]) => cmd === 'codex');
+      return args[args.indexOf('-c') + 1];
+    };
+    await fs.ensureDir(real);
+    await fs.symlink('wt', path.join(top, 'lnk'));
+    execa.mockImplementation((cmd, args) => {
+      const proc = Promise.resolve({ exitCode: 0, stdout: cmd === 'git' ? `${top}/main/.git\n` : 'answer', stderr: '' });
+      if (cmd === 'codex' && args[0] !== '--version') proc.stdout = (async function* () {})();
+      return proc;
+    });
+    vi.spyOn(process, 'cwd').mockReturnValue(linked);
+    try {
+      await runAiPrompt('hello', { config, cwd: linked });
+      const forPrompt = setting();
+      await streamAiResponse(hi, 'system', { config }, vi.fn());
+      expect(setting()).toBe(forPrompt);
+      expect(forPrompt).toMatch(/^projects=\{.*\}$/);
+      expect(forPrompt).not.toContain('\x7f');
+      for (const folder of [linked, real, path.dirname(real), top, path.join(top, 'main')]) {
+        expect(forPrompt).toContain(`${JSON.stringify(folder).replaceAll('\x7f', '\\u007f')}={trust_level="untrusted"}`);
+      }
+    } finally {
+      process.cwd.mockRestore();
+      await fs.remove(top);
+    }
+  });
+
+  it('prints the codex answer without the prompt or raw control characters', async () => {
+    const config = { ai: { provider: 'openai' } };
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const codex = (result) => execa.mockImplementation(async (_cmd, args, options) => (
+      args[0] === 'exec' ? { ...result, stderr: result.stderr.replace('PROMPT', () => options.input) } : { exitCode: 0, stdout: '' }
+    ));
+    const echoed = 'banner\nuser\nPROMPT\n';
+    const prompt = 'hello\nERROR: in the diff\nsecret prompt';
+    try {
+      codex({ exitCode: 0, stdout: 'fine \x1b]0;title\x07', stderr: echoed });
+      expect(await runAiPrompt(prompt, { config, interactive: true })).toEqual({ stdout: '', stderr: '', exitCode: 0 });
+      expect(log.mock.calls.flat()).toEqual(['fine \\x1b]0;title\\x07']);
+      codex({ exitCode: 1, stdout: '', stderr: `${echoed}ERROR: {\n  "model": "\x1b[2J refused"\n}\n` });
+      expect(await runAiPrompt(prompt, { config, interactive: true })).toEqual({ stdout: '', stderr: '', exitCode: 1 });
+      expect(error.mock.calls.flat()).toEqual(['ERROR: { "model": "\\x1b[2J refused" }']);
+      expect((await runAiPrompt(prompt, { config })).stderr).toBe('ERROR: { "model": "\x1b[2J refused" }');
+      codex({ exitCode: 3, stdout: '', stderr: `${echoed}stopped early\n` });
+      expect((await runAiPrompt(prompt, { config })).stderr).toBe('stopped early');
+      codex({ exitCode: 1, stdout: '', stderr: 'Error loading config.toml: bad value\n  |\n3 | x\n  | ^\n' });
+      expect((await runAiPrompt(prompt, { config })).stderr).toBe('Error loading config.toml: bad value | 3 | x | ^');
+      codex({ exitCode: undefined, timedOut: true, stdout: '', stderr: echoed });
+      expect((await runAiPrompt(prompt, { config })).stderr).toBe('Codex did not answer within 300 seconds');
+      codex({ exitCode: 0, stdout: '', stderr: echoed });
+      expect(await runAiPrompt(prompt, { config, interactive: true })).toMatchObject({ exitCode: 1 });
+      expect(error).toHaveBeenLastCalledWith('Codex returned no answer');
+    } finally {
+      log.mockRestore();
+      error.mockRestore();
+    }
   });
 
   it('cancelling the http process aborts the request', async () => {

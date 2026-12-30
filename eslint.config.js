@@ -24,7 +24,7 @@ export default [
     },
   },
   {
-    files: ['src/**/*.js', 'host/src/**/*.js'],
+    files: ['src/**/*.js'],
     ignores: ['src/lib/exec.js'],
     rules: {
       'no-restricted-imports': ['error', { name: 'execa', message: 'Import execa from src/lib/exec.js: on Windows a program in the project folder would run instead of the tool.' }],

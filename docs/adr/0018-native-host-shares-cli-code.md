@@ -4,6 +4,8 @@
 
 Accepted. Recorded on 2026-12-24 from comments in the code.
 
+Retired on 2026-12-29: the native messaging host is removed. The extension reaches the CLI through the HTTP bridge only.
+
 ## Context
 
 The native messaging host is a deprecated fallback for the HTTP bridge. It is published inside `@sfdt/cli`, next to the `src/` folder of the CLI.

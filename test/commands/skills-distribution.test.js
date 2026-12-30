@@ -187,39 +187,21 @@ describe('sf-data and sf-scratch-org skills (thin-wrap)', () => {
   });
 });
 
-describe('sf-lwc and sf-apex-review skills (kept, with a pointer and a deprecation notice)', () => {
-  const firstBodyLine = (text) =>
-    text.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, '').split('\n').find((l) => l.trim() !== '');
-  const skillDirs = fs
-    .readdirSync(path.join(ROOT, 'skills'), { withFileTypes: true })
-    .filter((d) => d.isDirectory())
-    .map((d) => d.name);
+describe('removed: the sf-lwc and sf-apex-review skills', () => {
+  const REMOVED = ['sf-lwc', 'sf-apex-review'];
 
-  it("V12: each skill's first line points to Salesforce's replacement skill and the skills say they will be removed", () => {
-    for (const [dir, replacement] of [
-      ['sf-lwc', 'experience-lwc-generate'],
-      ['sf-apex-review', 'platform-apex-generate'],
-    ]) {
-      const text = read(`skills/${dir}/SKILL.md`);
-      expect(frontmatterName(text)).toBe(dir);
-      const first = firstBodyLine(text);
-      expect(first, `${dir} first line`).toContain(`\`${replacement}\``);
-      expect(first).toContain("Salesforce's");
-      expect(text).toMatch(/deprecated and will be removed in a future release/);
-    }
-    expect(skillDirs).toEqual(expect.arrayContaining(['sf-lwc', 'sf-apex-review']));
+  it('V12: the skills pack has neither skill', () => {
+    const dirs = fs.readdirSync(path.join(ROOT, 'skills'));
+    expect(dirs).toContain('sf-deploy');
+    expect(dirs.filter((d) => REMOVED.includes(d))).toEqual([]);
   });
 
-  it('V12: no sibling skill hands off to sf-apex-review by name any more', () => {
-    const offenders = skillDirs
-      .filter((d) => d !== 'sf-apex-review')
-      .flatMap((d) =>
-        fs
-          .readdirSync(path.join(ROOT, 'skills', d), { recursive: true })
-          .filter((f) => /\.(md|json)$/.test(f))
-          .filter((f) => read(`skills/${d}/${f}`).includes('sf-apex-review'))
-          .map((f) => `${d}/${f}`),
-      );
-    expect(offenders).toEqual([]);
+  it('V12: no file of the skills pack names either skill', () => {
+    const files = fs
+      .readdirSync(path.join(ROOT, 'skills'), { recursive: true, withFileTypes: true })
+      .filter((f) => f.isFile())
+      .map((f) => path.relative(ROOT, path.join(f.parentPath, f.name)));
+    expect(files.length).toBeGreaterThan(0);
+    expect(files.filter((f) => REMOVED.some((name) => read(f).includes(name)))).toEqual([]);
   });
 });

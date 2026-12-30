@@ -11,6 +11,7 @@ import chalk from 'chalk';
 import { releaseQualifier } from '@sfdt/flow-core';
 import { loadConfig } from '../lib/config.js';
 import { scanLocalApiVersions, fetchOrgApiVersions, buildReport } from '../lib/api-versions.js';
+import { defaultApiVersionNumber } from '../lib/api-version-default.js';
 import { AUDIT_DEFAULTS } from '../lib/audit-runner.js';
 import { resolveExitCode } from '../lib/exit-codes.js';
 import { emitJson, emitJsonError } from '../lib/output.js';
@@ -37,7 +38,7 @@ async function runAdvise(config, report, local, options) {
   const registry = await loadRegistry();
   const target = options.target
     ? Number.parseInt(options.target, 10)
-    : report.org?.ceiling ?? registry.maxVersion;
+    : report.org?.ceiling ?? defaultApiVersionNumber();
   if (!Number.isFinite(target)) throw new Error(`Invalid --target "${options.target}"`);
 
   const components = selectComponents(local.components, target, options.type ?? null);
@@ -99,7 +100,7 @@ export function registerVersionsCommand(program) {
     .option('--org <alias>', 'Target org (default: config.defaultOrg)')
     .option('--local-only', 'Skip the org side even when an org is configured')
     .option('--advise', 'AI upgrade advice for local components below the target version (requires features.ai; grounded by the curated per-version registry)')
-    .option('--target <version>', 'For --advise: target API version (default: the org max, or the registry max offline)')
+    .option('--target <version>', 'For --advise: target API version (default: the org max, or the newest generally available version offline)')
     .option('--type <family>', 'For --advise: restrict to one family — apex | flow | lwc')
     .option('--json', 'Emit the full report as JSON')
     .action(async (options) => {

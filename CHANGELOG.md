@@ -7,6 +7,102 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.32.0] - 2026-12-29
+
+### Added
+
+- **Spring '27 (API 69.0) in the API-version registry** (U101), from Salesforce's developer docs, so
+  `sfdt versions --advise --target 69` has facts to work from. It covers POST requests to the Tooling API's
+  `executeAnonymous`, the wider Symbol API (beta) and the retirement of Apex saved at API 9.0–19.0, which
+  Salesforce enforces in Summer '28. LWC changes are not listed yet. No default changes before
+  February 2027, when Spring '27 is due to be generally available.
+
+### Changed
+
+- **`sfdt versions --advise` without an org or `--target` uses the newest generally available API version**, not
+  the newest one in the registry, which can be a release that is still in preview.
+
+### Removed
+
+- **The Chrome native messaging host and `sfdt extension install-host`** (V18, V22), deprecated since 0.30.0. Run
+  `sfdt ui` in your Salesforce project instead: the extension connects to it on localhost. If an older version
+  installed the host, `sfdt extension status` and `sfdt doctor` still find it and `sfdt extension uninstall-host`
+  still removes it. `install-host` now ends with "unknown command" and exit code 1.
+- **The `sf-lwc` and `sf-apex-review` agent skills** (V12), deprecated in 0.30.0. Use Salesforce's
+  skills instead: `experience-lwc-generate` for `sf-lwc` and `platform-apex-generate` for
+  `sf-apex-review`. Install them with `npx skills add forcedotcom/sf-skills` or, in Claude Code,
+  `/plugin install salesforce-development@claude-plugins-official`. In an sfdt project, `sfdt review`
+  reviews the branch's changes. The other eight skills stay, and `sfdt skills export` keeps its targets.
+  A new export with `--target agents` takes the two skills out of the sfdt block in `AGENTS.md` and
+  `llms.txt`. It does not delete folders that an older export wrote, and neither does `--target claude`,
+  so an agent can still find the old skills there. To remove them, delete the folders `sf-lwc` and
+  `sf-apex-review` in `.agents/skills/` and `.claude/skills/`. `--target pack` writes its `skills/`
+  folder anew, so nothing stays there.
+
+### Security
+
+- **A comma in a path no longer hides a file from Code Analyzer.** `sf` splits its list of files at commas, so
+  `sfdt quality --gate` and `sfdt review` could scan other files instead and report nothing. So
+  could a path with `*`, `?` or a backslash: the gate now fails and names it, and the review names it and
+  scans the rest.
+- **A tag can no longer take the place of the base branch.** Git prefers a tag to a branch of the same name, so
+  a tag named `origin/main` made `sfdt quality --gate --base origin/main` compare a branch with itself.
+  `--base` now means a remote branch first. When a local branch and a tag have the same name and differ, or a
+  short commit id is also the name of a branch or tag, the command stops and asks for the full name, such as
+  `refs/tags/<name>`. This applies to the gate, `sfdt review`, `sfdt manifest`, `sfdt pr-description`,
+  `sfdt deploy --smart` and the dashboard.
+- **`sfdt quality --gate` fails when `replacements` in `sfdx-project.json` changed**, or a file an entry puts in
+  place. `sf` applies them at deploy time, so a branch could deploy other code than the gate scanned. The gate also
+  looks in `.sf/config.json`, which `sf` prefers. Review them, then pass the new `--allow-replacements`.
+- **`sfdt quality --gate` fails when `registryCustomizations` in `sfdx-project.json` is new or changed.** With it a
+  branch could make `sf` deploy a file such as `Evil.dat` as Apex, which Code Analyzer does not read as Apex. Review it,
+  then pass the new `--allow-registry-customizations`.
+- **`sfdt quality --gate` fails when `code-analyzer.yml` (or `.yaml`) is new, changed or deleted**, or the ESLint ignore file it
+  names. A branch could list its own files under `ignores`, and the gate passed without a word about them. Review it, then
+  pass the new `--allow-analyzer-config`.
+- **`sfdt quality --gate` fails when two changed paths differ only in letter case**, such as `foo.cls` and `Foo.cls`. Code
+  Analyzer scans only one of them, so on Linux the gate could pass on code nobody scanned. `sfdt review` names the paths and scans the rest.
+- **A file name can no longer add entries to `package.xml` or `destructiveChanges.xml`.** `sfdt manifest`, `sfdt deploy --smart`,
+  `sfdt release`, `sfdt compare` and the dashboard now write names as text. `package-no-overwrite.xml` is read the same way.
+- **`sfdt pr comment` no longer posts a saved result that comes from git**, so a branch cannot commit a "passed" one. If your
+  repository tracks the `logs` folder, take the results out with `git rm --cached` and add them to `.gitignore`. Results are not
+  read through a link either, `sfdt quality --gate` removes the last one before it starts, and the numbers in a comment cannot
+  hold HTML or a mention.
+- **On a Mac, `sfdt quality --gate` scans a changed file whose folder is written differently in git**, such as `ſrc` for `src`, which
+  the disk opens as the same folder.
+- **On a Mac, `sfdt quality --gate`, `sfdt review` and the changes `sfdt deploy --smart` finds stop when git has the project folder
+  under two such names**, such as `app` and `App`, and the deploy does so for a package directory too. Git lists one of them only, so
+  changes were left out without a word.
+- **The summary of `sfdt quality --gate` says when the baseline changed since the base**, because the violations in it do not count as new.
+- **`sfdt release` does not take a tag named `main` for the `main` branch.** When both exist and differ, it stops.
+- **PR comments of `sfdt pr comment` and `sfdt quality --gate` show text from the branch as code**, such as file names,
+  rule messages and test names, so it cannot add a link, a mention or formatting.
+- **AI commands with the `openai` provider no longer load the project's own Codex settings.** In a repository you trust in
+  Codex, a branch could add an MCP server to `.codex/config.toml`, and Codex started it, also in the read-only sandbox.
+  sfdt now marks the project as untrusted for its own runs. Your own Codex settings are not changed.
+- **`sfdt docs generate` writes names into `mkdocs.yml` as text.** A crafted `projectName` could add settings such as
+  `hooks`, which run Python code when you start MkDocs.
+- **A branch can no longer choose its own base.** Without `--base`, `sfdt quality --gate` took `defaultBranch` from
+  the config of the branch it checks. It now takes it from the default branch of `origin`. Where that branch is not
+  known, as in some CI checkouts, the gate stops and asks for `--base`.
+
+### Fixed
+
+- `sfdt deploy` in a terminal saves what `sf` printed in the deploy history, also when the deploy failed. The entry of a
+  successful deploy used to be empty, and a failed one had none, so `sfdt explain` had nothing to read. `sf` now shows
+  its progress as plain lines there, as it already did for a validation. (#188)
+- `sfdt explain` no longer takes the summary of the last smart deploy, or a history entry without output, for a deploy
+  log. (#188)
+- After Ctrl-C during `sfdt deploy` in a terminal, sfdt waits for `sf`, saves the deploy history and says that the
+  deployment can go on in the org. (#188)
+- `sfdt pull`, `sfdt retrofit` and the dashboard's delta pull run their batches one at a time against a source-tracked org. Side by side, the `sf` processes could damage the project's source tracking files, after which every retrieve failed. The error now says how to repair them, without the whole `sf` command line. (#122)
+- `sfdt pull` ends with exit code 1 when a batch failed, and `sfdt retrofit` stops before it commits or deploys. Both used to report success, and the retrofit deployed the part it had. (#122)
+- `sfdt pull`, `sfdt retrofit` and the dashboard's delta pull no longer drop the other parts of a workflow, sharing rules, matching rules or similar shared file when only one part is retrieved. With `--manifest`, list the parent yourself. (#126)
+- `sfdt retrofit --no-commit` refuses to run on uncommitted metadata changes, like the default mode. It used to overwrite edited labels and workflows without a warning. It also stops when git cannot say whether there are changes, for example outside a git repository. (#127)
+- **The `openai` provider works without a terminal.** sfdt started the Codex chat, which stops with "stdin is not a
+  terminal" when its answer is captured, as in the dashboard, `sfdt pr-description` and `sfdt changelog generate`. sfdt now
+  uses `codex exec`. `sfdt review` and `sfdt test` print the answer when it is complete and no longer open a chat.
+
 ## [0.31.0] - 2026-12-29
 
 Ships with `@sfdt/plugin` 0.31.0 and the VS Code extension 0.9.0. `@sfdt/flow-core` (0.17.1), the Chrome

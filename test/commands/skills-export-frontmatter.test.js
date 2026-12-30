@@ -109,3 +109,18 @@ describe('skill descriptions copied out of the frontmatter', () => {
     expect(wrong).toEqual([]);
   });
 });
+
+describe('removed skills in an export', () => {
+  it.each(['agents', 'claude', 'pack'])('V12: --target %s writes neither sf-lwc nor sf-apex-review', (target) => {
+    const removed = ['sf-lwc', 'sf-apex-review'];
+    const entries = fs.readdirSync(out(target), { recursive: true, withFileTypes: true });
+    expect(entries.map((e) => e.name)).toContain('sf-deploy');
+    expect(entries.map((e) => e.name).filter((name) => removed.includes(name))).toEqual([]);
+    const naming = entries
+      .filter((e) => e.isFile())
+      .map((e) => path.join(e.parentPath, e.name))
+      .filter((f) => removed.some((name) => fs.readFileSync(f, 'utf-8').includes(name)))
+      .map((f) => path.relative(out(target), f));
+    expect(naming).toEqual([]);
+  });
+});

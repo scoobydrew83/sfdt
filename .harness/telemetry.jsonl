@@ -166,3 +166,7 @@
 {"type":"verdict","timestamp":"2026-12-27T13:33:57.551Z","status":"fail","summary":{"phase":"X16 Overwrite guard for untracked orgs","verdict":"FAIL","criteriaCount":1}}
 {"type":"verdict","timestamp":"2026-12-27T13:33:57.603Z","status":"pass","summary":{"phase":"X16 Overwrite guard for untracked orgs","verdict":"PASS","criteriaCount":2}}
 {"type":"verdict","timestamp":"2026-12-27T21:13:23.613Z","status":"pass","summary":{"phase":"issue 164 verify round 1","verdict":"PASS","criteriaCount":6}}
+{"type":"verdict","timestamp":"2026-12-29T19:19:24.933Z","status":"pass","summary":{"phase":"X7-R verify round 1","verdict":"PASS","criteriaCount":5}}
+{"type":"verdict","timestamp":"2026-12-29T19:33:48.410Z","status":"fail","summary":{"phase":"X5-R verify round 1","verdict":"FAIL","criteriaCount":6}}
+{"type":"verdict","timestamp":"2026-12-29T21:36:26.319Z","status":"pass","summary":{"phase":"N7 One source for the API version","verdict":"PASS","criteriaCount":1}}
+{"type":"verdict","timestamp":"2026-12-30T00:28:38.527Z","status":"pass","summary":{"phase":"X5 Consolidate the extension and bridge","verdict":"PASS","criteriaCount":1}}

@@ -3,6 +3,7 @@ import path from 'path';
 import fs from 'fs-extra';
 import { execa as defaultExeca } from './exec.js';
 import { loadConfig } from './config.js';
+import { assertOneNameInGit, branchRef, foldPath } from './git-utils.js';
 import { isAiAvailable, aiUnavailableMessage, getConfiguredProvider, runAiPrompt, promptArgumentLimitBytes, providerPromptBytes } from './ai.js';
 import { redactSensitiveData } from './audit-logger.js';
 import { getPrompt, reviewSecurityGuidance } from './prompts.js';
@@ -12,8 +13,8 @@ import { resolveExitCode } from './exit-codes.js';
 import { parseDiffToMetadata } from './metadata-mapper.js';
 import { packageDiffScope } from './source-dirs.js';
 import { metadataFolders } from './metadata-registry.js';
-import { showControlCharsInAnswer } from './ai-answer.js';
-import { analyzerConfigText, refusedAnalyzerConfig } from './code-analyzer-config.js';
+import { showControlCharsInAnswer } from './control-chars.js';
+import { analyzerConfigText, analyzerPath, refusedAnalyzerConfig, refusedAnalyzerPaths, unscannablePaths } from './code-analyzer-config.js';
 import { readApexMetaVersion } from './apex-meta-version.js';
 import { FINDINGS_BLOCK_SECTION, countFindings, evaluateGate, readReview } from './review-reading.js';
 import {
@@ -111,6 +112,8 @@ export function checkBase(base) {
 }
 
 export async function listChangedFiles({ projectRoot, base, execaFn = defaultExeca }) {
+  // GUARD(test: test/lib/review-runner.test.js::stops when git has the project folder under another name too): git lists the files under one spelling only
+  await assertOneNameInGit(projectRoot);
   // GUARD(test: test/commands/review.test.js::reads the changed file names with -z): without -z git quotes unusual paths
   const result = await execaFn('git', [...DIFF_ARGS, '--name-status', '-z', `${base}...HEAD`], { cwd: projectRoot, reject: false });
   // GUARD(test: test/lib/review-runner.test.js::U062: a base git cannot resolve is an error): an empty list would read as no changes
@@ -136,7 +139,7 @@ export function reviewScope(config) {
 
 // GUARD(test: test/lib/review-runner.test.js::a folder that differs from the package directory only in letter case is reviewed): on a Mac or Windows both are one folder
 function inDir(file, dir) {
-  return dir === '.' || `${file}/`.toLowerCase().startsWith(`${dir}/`.toLowerCase());
+  return dir === '.' || foldPath(`${file}/`).startsWith(foldPath(`${dir}/`));
 }
 
 function isStaticResource(file) {
@@ -351,10 +354,13 @@ async function codeAnalyzerInstalled(execaFn) {
 }
 
 export async function runCodeAnalyzer({ projectRoot, packageDirs, files, execaFn = defaultExeca }) {
-  const targets = files.filter((f) => f.status !== 'D').map((f) => f.path);
-  if (!targets.length) return { status: 'skipped', reason: 'no changed files to analyze' };
+  const changed = files.filter((f) => f.status !== 'D').map((f) => f.path);
+  if (!changed.length) return { status: 'skipped', reason: 'no changed files to analyze' };
   // GUARD(test: test/lib/code-analyzer-config.test.js::a review does not start Code Analyzer and says why): the config of the repository can run its code
-  const refused = refusedAnalyzerConfig(projectRoot);
+  const unscannable = new Set(unscannablePaths(changed));
+  const targets = changed.filter((file) => !unscannable.has(file));
+  const notScanned = refusedAnalyzerPaths(changed);
+  const refused = refusedAnalyzerConfig(projectRoot) ?? refusedAnalyzerPaths(packageDirs) ?? (targets.length ? null : notScanned);
   if (refused) return { status: 'skipped', reason: refused };
   const probe = await codeAnalyzerInstalled(execaFn);
   if (!probe.installed) return { status: 'skipped', reason: probe.reason };
@@ -363,8 +369,8 @@ export async function runCodeAnalyzer({ projectRoot, packageDirs, files, execaFn
   const outFile = path.join(tmpDir, 'results.json');
   const configFile = path.join(tmpDir, 'code-analyzer.json');
   const args = ['code-analyzer', 'run'];
-  for (const dir of packageDirs) args.push('--workspace', dir);
-  for (const t of targets) args.push('--target', t);
+  for (const dir of packageDirs) args.push('--workspace', analyzerPath(dir));
+  for (const t of targets) args.push('--target', analyzerPath(t));
   args.push('--output-file', outFile);
   try {
     const configText = analyzerConfigText(projectRoot);
@@ -412,7 +418,7 @@ export async function runCodeAnalyzer({ projectRoot, packageDirs, files, execaFn
       .map((v) => ({ engine: v.engine, message: v.message.split('\n')[0].slice(0, MAX_MESSAGE_CHARS) }));
     const dropped = all.length - violations.length - engineErrors.length;
 
-    const problems = [];
+    const problems = notScanned ? [notScanned] : [];
     if (dropped && !violations.length) {
       problems.push(`${plural(dropped, 'violation')} reported, but none could be matched to a reviewed file`);
     } else if (dropped) {
@@ -561,11 +567,12 @@ export async function runReview(options) {
     const unseenDirs = scopeWarnings.length
       ? `changes in a package directory outside the project folder are not reviewed (${nameList(outsideDirs)})`
       : '';
-    const changed = await listChangedFiles({ projectRoot, base });
+    const ref = await branchRef(base, projectRoot);
+    const changed = await listChangedFiles({ projectRoot, base: ref });
     const { reviewed, excluded } = selectReviewFiles(changed, packageDirs);
     const patches = new Map();
     const collect = (cap) =>
-      collectReviewDiff({ projectRoot, base, files: reviewed, maxBytes: cap, cache: patches });
+      collectReviewDiff({ projectRoot, base: ref, files: reviewed, maxBytes: cap, cache: patches });
 
     if (!reviewed.length) {
       const dirs = packageDirs.join(', ');

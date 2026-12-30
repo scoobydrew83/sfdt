@@ -195,6 +195,8 @@ npm install -g @openai/codex
 
 Authentication and model selection are handled by the Codex CLI.
 
+sfdt runs `codex exec` in the read-only sandbox: it prints one answer when it is complete and does not open a chat. For that run sfdt marks the project as untrusted, also when you trust it in Codex, so the MCP servers and other settings in the project's `.codex/` folder are not loaded. Your own Codex settings and MCP servers still apply.
+
 ### Disabling AI
 
 ```json
@@ -637,8 +639,11 @@ sfdt quality --fix-plan         # run analyzer + AI fix plan
 | `--include-fixes` | Ask **Code Analyzer v5** for actionable fixes/suggestions in the scan output (`--include-fixes --include-suggestions`); the richer output feeds `--fix-plan` |
 | `--output-file <path>` | Also write the Code Analyzer v5 results to a file; the format follows the extension (e.g. `.sarif` for GitHub code-scanning upload) |
 | `--gate` | Run the delta quality gate (below) instead of the analyzer scripts |
-| `--base <ref>` | With `--gate`: base git ref for the changed files (default `origin/<defaultBranch>`) |
+| `--base <ref>` | With `--gate`: base git ref for the changed files. Without it sfdt takes `defaultBranch` from `.sfdt/config.json` on the default branch of `origin`, or that branch itself |
+| `--allow-replacements` | With `--gate`: pass although `replacements` in `sfdx-project.json` or `.sf/config.json` changed since the base; review them first |
 | `--baseline <file>` | With `--gate`: baseline file inside the project (default `.sfdt/quality-baseline.json`) |
+| `--allow-analyzer-config` | With `--gate`: pass although `code-analyzer.yml` (or `.yaml`), or the ESLint ignore file it names, changed since the base; review it first |
+| `--allow-registry-customizations` | With `--gate`: pass although `registryCustomizations` in `sfdx-project.json` changed since the base; review them first |
 | `--update-baseline` | With `--gate`: write the current violations to the baseline; without `--base` this scans every package directory |
 | `--severity-threshold <n>` | With `--gate`: fail on new violations of this severity or worse, `1` (Critical) to `5` (Info); default `3` (Moderate) |
 | `--pr-comment` | With `--gate`: post the summary as the sticky `quality` PR comment on GitHub, GitLab, Azure DevOps or Bitbucket |
@@ -666,11 +671,25 @@ on old debt. The gate:
    (`sfdt pr comment --type quality` posts it; `--json` prints it).
 
 A scan that cannot run (Code Analyzer missing, or no results) fails the gate rather than passing it.
+So does a changed file with `*`, `?` or a backslash in its path, which Code Analyzer reads as another path, and two changed paths
+that differ only in letter case, of which it scans one: rename them.
 A changed link (symlink) or submodule in a package directory, or a change behind such a link that is not
 scanned under its own name, also fails the gate, because Code Analyzer does not scan what is behind it; the summary and `unscannedLinks`
-in `--json` name it. Commit the files themselves instead. No changed source files is a pass. Create the first baseline with
+in `--json` name it. Commit the files themselves instead. A new or changed entry of `replacements` in `sfdx-project.json`
+(or in `.sf/config.json`, which `sf` prefers), or a
+change to a file it puts in place (`replaceWithFile`), fails the gate too: `sf` applies these at deploy time, so it can deploy
+other code than was scanned. `changedReplacements` in `--json` lists them; after a review, pass `--allow-replacements`.
+A new or changed `registryCustomizations` in `sfdx-project.json` also fails the gate: with it `sf` can deploy a file with any suffix as
+Apex, which Code Analyzer does not read as Apex. After a review, pass `--allow-registry-customizations`; later changes to files with
+such a suffix are still not scanned as Apex. A new, changed or deleted `code-analyzer.yml` (or `.yaml`), or ESLint ignore file it
+names, fails the gate as well: `ignores`, `rules`, `suppressions` and `disable_engine` can keep the branch's own files out of the scan.
+`changedAnalyzerConfig` in `--json` lists it; after a review, pass `--allow-analyzer-config`. No changed source files is a pass. Create the first baseline with
 `sfdt quality --gate --update-baseline` and commit `.sfdt/quality-baseline.json`; refresh it the same
-way after a deliberate clean-up. A baseline can hide old debt, so review its diff like code.
+way after a deliberate clean-up. A baseline can hide old debt, so review its diff like code; the summary says when the baseline changed since the base.
+Without `--base`, the config of the checked branch does not choose the base. A checkout that does not know the default
+branch of `origin` (some CI checkouts) needs `--base`, or `git remote set-head origin --auto` first.
+`--base` means a remote branch first, then a local branch or a tag. When these two have the same name and differ,
+the gate stops: write `refs/heads/<name>` or `refs/tags/<name>`.
 
 ```bash
 sfdt quality --gate --update-baseline                  # first baseline: full scan
@@ -959,7 +978,7 @@ sfdt pull             # incremental — only changed components
 sfdt pull --full      # force full retrieve and rebuild cache
 sfdt pull --status    # show cache status (last pull time, component counts)
 sfdt pull --dry-run   # preview what would be retrieved without making changes
-sfdt pull --metadata ApexClass:MyClass --org uat   # exactly this metadata, from this org
+sfdt pull --metadata ApexClass:MyClass --org uat   # only this metadata, from this org
 ```
 
 `--metadata <Type[:Name]>` (repeatable) or `--manifest <file>` retrieves exactly that metadata with one `sf project retrieve start`, from the default org or the one named with `--org`. It overwrites the local files, and neither reads nor updates the cache. With one of them, `--json` returns the files that were written; a component the org could not give makes it an error, although `sf` itself exits 0.
@@ -1001,9 +1020,9 @@ Add or remove metadata types to control what gets pulled. Run `sfdt pull` after 
 
 **Which org:** `sfdt pull` reads `defaultOrg` of `.sfdt/config.json`. The component list and every retrieve name that org (`--target-org`); the Salesforce CLI's own default org (`sf config get target-org`, `SF_TARGET_ORG`) is not used, even when it is a different org.
 
-**A batch that fails:** the smart pull (also with `--full`) retrieves the components in batches (`pullCache.batchSize`, default 100) that run side by side (`pullCache.parallelism`, default 5), each as its own `sf project retrieve start`. Against a source-tracked org (a scratch org, or a sandbox with source tracking) those processes share the Salesforce CLI's local source-tracking store, and one of them can fail as a whole with `isomorphic-git error: Invalid checksum in GitIndex buffer` (seen with Salesforce CLI 2.161.16). A batch the Salesforce CLI ended with an error is therefore run again after the other batches have finished, one batch at a time: once as it is, unless the error names a metadata type the Salesforce CLI does not know (next paragraph). If it works then, its components count like any others. If it fails again, it is listed once under `N batch(es) had errors`, starting `Retried once on its own and failed again:`. A batch that timed out, was cancelled or could not be started is not run again. `sfdt retrofit`, the dashboard's delta pull and `sfdt monitor backup` also retrieve in batches side by side and run a failed batch again in the same way (a dashboard pull that has been cancelled runs no batch again; the batches of a backup do not share a source-tracking store), and each gives the reasons: `sfdt retrofit` prints `N batch(es) had errors:` and the first ten reasons (all of them in `retrieveErrors` with `--json`), the dashboard lists the first 20 in the log of the pull (followed by `… +N more` when there are more), and a backup has the first 20 of them as findings. When the project's source has local changes that conflict with changes in a source-tracked org, a batch of `sfdt pull` that names such a component can still fail, also with `--full` and also when it is run again: of these four, only a backup is not affected by such a conflict, because it does not retrieve in the project (see **Backup** under `sfdt monitor`).
+**A batch that fails:** the smart pull (also with `--full`) retrieves the components in batches (`pullCache.batchSize`, default 100), each as its own `sf project retrieve start`. When the org has no source tracking, up to `pullCache.parallelism` (default 5) of them run side by side. Against a source-tracked org (a scratch org, or a sandbox with source tracking), or when `sfdt` cannot tell, they run one at a time: those processes share the Salesforce CLI's local source-tracking store, and side by side they can damage it (`isomorphic-git error: Invalid checksum in GitIndex buffer` or `Index file is empty`, seen with Salesforce CLI 2.161.16). Every later retrieve then fails, also a plain `sf project retrieve start`. To repair a damaged store, note the local changes you have not deployed yet, delete the folder `.sf/orgs/<id of the org>/localSourceTracking` in the project and run `sf project reset tracking --no-prompt --target-org <org>`; the Salesforce CLI then takes the project and the org to be in sync. `sf project delete tracking` does not repair it. For the same reason, do not run two pulls or retrofits in one project at the same time, and after cancelling one wait until its `sf` process has ended. A batch the Salesforce CLI ended with an error is run again after the other batches have finished, one batch at a time: once as it is, unless the error names a metadata type the Salesforce CLI does not know (next paragraph). If it works then, its components count like any others. If it fails again, it is listed once under `N batch(es) had errors`, starting `Retried once on its own and failed again:`. A batch that timed out, was cancelled or could not be started is not run again. When a batch failed, `sfdt pull` ends with exit code 1; what was retrieved stays in the project and in the cache, so the next `sfdt pull` asks for the rest. Components left out only because the Salesforce CLI does not know their type do not make it fail. `sfdt retrofit` and the dashboard's delta pull retrieve in the same way, `sfdt monitor backup` always side by side, and all run a failed batch again in the same way (a dashboard pull that has been cancelled runs no batch again; the batches of a backup do not share a source-tracking store), and each gives the reasons: `sfdt retrofit` prints `N batch(es) had errors:` and the first ten reasons (all of them in `retrieveErrors` with `--json`), the dashboard lists the first 20 in the log of the pull (followed by `… +N more` when there are more), and a backup has the first 20 of them as findings. When the project's source has local changes that conflict with changes in a source-tracked org, a batch of `sfdt pull` that names such a component can still fail, also with `--full` and also when it is run again: of these four, only a backup is not affected by such a conflict, because it does not retrieve in the project (see **Backup** under `sfdt monitor`).
 
-**Components that share one file:** some components normally have no file of their own in the project. Every `CustomLabel` is then in `CustomLabels.labels-meta.xml`, and single workflow alerts and rules, sharing rules, matching rules and assignment, auto-response and escalation rules are in the file of their object. A project can change that with `sourceBehaviorOptions` in `sfdx-project.json`: with `decomposeCustomLabelsBeta2` or `decomposeWorkflowBeta`, for example, custom labels or the single parts of a workflow have files of their own. When two batches each retrieve some of the components of one shared file, the file written last can replace the other. `sfdt` therefore puts all the components it retrieves that normally belong in one such file into the same batch, whatever `sourceBehaviorOptions` says, and also when there are more than `pullCache.batchSize`. Such a larger batch names its components in a temporary `package.xml` (`--manifest`) instead of one `--metadata` per component. This holds for `sfdt pull`, `sfdt retrofit` (whose default types include `CustomLabel`), the dashboard's delta pull and `sfdt monitor backup`.
+**Components that share one file:** some components normally have no file of their own in the project. Every `CustomLabel` is then in `CustomLabels.labels-meta.xml`, and single workflow alerts and rules, sharing rules, matching rules and assignment, auto-response and escalation rules are in the file of their object. A project can change that with `sourceBehaviorOptions` in `sfdx-project.json`: with `decomposeCustomLabelsBeta2` or `decomposeWorkflowBeta`, for example, custom labels or the single parts of a workflow have files of their own. When two batches each retrieve some of the components of one shared file, the file written last can replace the other. `sfdt` therefore puts all the components it retrieves that normally belong in one such file into the same batch, whatever `sourceBehaviorOptions` says, and also when there are more than `pullCache.batchSize`. Such a larger batch names its components in a temporary `package.xml` (`--manifest`) instead of one `--metadata` per component. When `sfdt` writes into the project (`sfdt pull`, `sfdt retrofit`, the dashboard's delta pull), it asks for the whole file (for example `Workflow:Account`) even if only one alert in it changed, because the Salesforce CLI would otherwise rewrite the file with only that alert. This also holds for `--metadata` and pull groups, but not for `--manifest`: list the parent in the manifest yourself. Custom labels are the exception: the Salesforce CLI adds them to the labels already in the file. The Salesforce CLI can overwrite local edits of a shared file without reporting a conflict, so commit them before a pull. The one-batch rule holds for `sfdt pull`, `sfdt retrofit` (whose default types include `CustomLabel`), the dashboard's delta pull and `sfdt monitor backup`.
 
 **A metadata type the Salesforce CLI does not know:** an org can list components of a type that the Salesforce CLI's metadata registry does not have (seen with Salesforce CLI 2.161.16: `ContentWorkspacePermission`). The Salesforce CLI then fails the whole batch with `Missing metadata type definition in registry for id '<type>'`, the other components of the batch included. Such a batch is retrieved again without the components of that type, for up to three such types in one batch; a batch that holds nothing else is not retrieved again. The components left out are listed as an error that starts `Not retrievable with the Salesforce CLI:`, and what the new retrieve returns for the rest of the batch counts like any other batch. `sfdt retrofit`, the dashboard's delta pull and `sfdt monitor backup` do the same; in a backup those components are not backed up, and the error is one of the backup's reasons (see **Backup** under `sfdt monitor`).
 
@@ -1254,7 +1273,7 @@ sfdt explain --latest                 # explicit: same as the default
 | `--from-stdin` | Read log content from stdin (pipe-friendly) |
 | `--latest` | Explicitly use the newest deploy log or deploy-history entry in the configured log directory (the default) |
 
-With no file and no `--from-stdin`, `sfdt explain` reads the newest of: a deploy log at the top of the log directory (`deploy*.log`, `deploy*.txt` or `deploy*.json`, such as `deploy-latest.log` from the dashboard or `sf project deploy report --json > logs/deploy.json`) and a deploy-history entry (`logs/deploy-results/*.json`, written by `sfdt deploy`; its saved output is read). Logs of other kinds, such as test or quality output, are never picked, however new. When there is none it says so and suggests `sf project deploy report --use-most-recent --json | sfdt explain --from-stdin`.
+With no file and no `--from-stdin`, `sfdt explain` reads the newest of: a deploy log at the top of the log directory (`deploy*.log`, `deploy*.txt` or `deploy*.json`, such as `deploy-latest.log` from the dashboard or `sf project deploy report --json > logs/deploy.json`) and a deploy-history entry (`logs/deploy-results/*.json`, written by `sfdt deploy` without `--smart` when it deployed or tried to; it holds what `sf` printed). A validation and `sfdt deploy --smart` write no entry: pipe their result to `--from-stdin`. Logs of other kinds, such as test or quality output, are never picked, however new. When there is none it says so and suggests `sf project deploy report --use-most-recent --json | sfdt explain --from-stdin`.
 
 When the AI run fails, gives no answer or is cut off, the command prints the reason and exits 1. With AI off or not available it prints the pattern-based analysis only and exits 0.
 
@@ -1352,7 +1371,7 @@ With `--json`, `--fail-on` or `--comment` the AI provider runs without blocking 
 
 Code Analyzer loads `code-analyzer.yml` (or `.yaml`) from the project folder. Some of its settings run code: `eslint_config_file` and `auto_discover_eslint_config` load a JavaScript file, `python_command` and `java_command` start a program, and `java_classpath_entries` loads Java classes. A PMD ruleset (`custom_rulesets`) can read environment variables and local files and send them to a server. A branch you review can set them, so `sfdt review`, `sfdt quality`, `sfdt quality --gate` and the dashboard do not start Code Analyzer when the file has any setting that is not known to be safe. They name the setting; `sfdt quality --gate` then fails, because the scan did not run.
 
-Rule overrides, `ignores`, `suppressions`, custom regex rules and the file `sf code-analyzer config` generates work as before. sfdt gives Code Analyzer these settings with `--config-file` and adds an ESLint config of its own, so that ESLint loads code from the installation of Code Analyzer only, not from the project's `node_modules`. In a project that sets `eslint_ignore_file`, ESLint comments in the source (`eslint-disable` and others) then have no effect, because such a comment can turn on a rule that runs the project's `.eslintrc.js`. If you trust the repository, set `SFDT_ALLOW_UNSAFE_CONFIG=1` to run Code Analyzer with every setting.
+Rule overrides, `ignores`, `suppressions`, custom regex rules and the file `sf code-analyzer config` generates work as before. `sfdt quality --gate` fails when a branch changes them, until you pass `--allow-analyzer-config`. sfdt gives Code Analyzer these settings with `--config-file` and adds an ESLint config of its own, so that ESLint loads code from the installation of Code Analyzer only, not from the project's `node_modules`. In a project that sets `eslint_ignore_file`, ESLint comments in the source (`eslint-disable` and others) then have no effect, because such a comment can turn on a rule that runs the project's `.eslintrc.js`. If you trust the repository, set `SFDT_ALLOW_UNSAFE_CONFIG=1` to run Code Analyzer with every setting.
 
 ---
 
@@ -3300,6 +3319,8 @@ sfdt pr comment --body "Deploy validated cleanly."
 sfdt pr comment --file ./report.md --sticky-key release-notes
 ```
 
+`--type` does not post a saved result that is committed to git, because a branch could have written it. Keep the `logs` folder in `.gitignore`.
+
 Each `--type` renders what the matching command saved in the log directory:
 
 | Type | Source |
@@ -3368,17 +3389,19 @@ sfdt retrofit --source production --target staging --execute
 | `--execute` | Perform a real deploy instead of a validate-only run |
 | `--json` | Print one JSON envelope on stdout; progress goes to stderr. `result` has `ok`, `retrieved`, `changed`, `committed`, `deployed` (true only after a real deploy), and, when there was something to deploy, `validateOnly`, `releaseMismatch` and `deploy` (the result of [`sfdt deploy --smart --json`](#sfdt-deploy---smart)). A run that fails is an error envelope whose `data` has these fields as far as the run got |
 
-Among other things, the run fails when no metadata type of the source org could be listed (a wrong alias, an expired login), when there were components but none could be retrieved, and when the deploy or validation fails. When only a part could be listed or retrieved, it goes on with that part and warns; with `--json` the warning is in `warnings`. A source org that has none of the types, or no differences, is a success.
+Among other things, the run fails when no metadata type of the source org could be listed (a wrong alias, an expired login), when a batch of the retrieve failed, and when the deploy or validation fails. When only some of the types could be listed, or the Salesforce CLI does not know a type, it goes on with the rest and warns; with `--json` the warning is in `warnings`. A source org that has none of the types, or no differences, is a success.
 
 The component list and the retrieve both name the `--source` org (`--target-org <source>`); the Salesforce CLI's own default org is not used.
 
-The retrieve runs in batches, like `sfdt pull` (see **A batch that fails** there). When batches failed, the line `Retrieved X/N component(s) from <source> (N batch error(s))` is followed by `N batch(es) had errors:` and the reason of each, up to ten. With `--json`, the result has `retrieveErrors`, a list of all the reasons; the key is absent when no batch failed. The retrofit still carries on with what was retrieved.
+The retrieve runs in batches, like `sfdt pull` (see **A batch that fails** there). When batches failed, the line `Retrieved X/N component(s) from <source> (N batch error(s))` is followed by `N batch(es) had errors:` and the reason of each, up to ten. With `--json`, the result has `retrieveErrors`, a list of all the reasons; the key is absent when no batch failed. The run then fails before the commit and the deploy, because a partial retrofit would look complete. What was retrieved stays in the project, uncommitted; undo it with git before the next run. Components left out only because the Salesforce CLI does not know their type are a warning, and the retrofit goes on without them.
+
+The retrofit stops before it retrieves anything when a metadata source path has uncommitted changes, also with `--no-commit`, because the retrieve could overwrite them without a warning. Commit or stash them first. It also stops when git cannot answer, for example outside a git repository.
 
 The deploy step runs the overwrite guard of `sfdt deploy --smart` against the target org, in the mode
 of `deployment.smart.overwriteGuard` (there is no flag for it here). A validate-only run is never
 stopped. With `--execute` and `block`, a changed or unverified member stops the deploy: the exit code
-is 1 and nothing is deployed, but the retrieved metadata is already committed locally. The last line of
-`--json` still says `"deployed": true` then, as it does after any failed deploy, so check the exit code.
+is 1 and nothing is deployed, but the retrieved metadata is already committed locally. With `--json`,
+`data.deployed` is `false` then, as after any failed deploy.
 
 ---
 
@@ -3394,25 +3417,17 @@ These commands manage the SFDT for Salesforce Chrome extension's connection to t
 # Show the most recent telemetry snapshot the extension pushed
 sfdt extension stats --limit 20
 
-# Show which browsers still have the deprecated native messaging host
+# Show which browsers still have the native messaging host of an older sfdt
 sfdt extension status
 
 # Remove it: the manifest, and on Windows the registry key
 sfdt extension uninstall-host
 ```
 
-**The native messaging host is deprecated** and will be removed in a future release, together with
-`install-host`. It was meant as a second way to reach sfdt when `sfdt ui` was not running. `sfdt ui` on localhost is
-the replacement and serves everything the host did, plus deploy, rollback and AI. Until the removal:
-
-- `install-host` still works and prints one deprecation notice on stderr (and a warning in the `--json` envelope).
-- The published extension cannot use an installed host, because it does not request Chrome's `nativeMessaging`
-  permission. Only a custom build that has `nativeMessaging` can, until the removal.
-- The extension's **Preferred transport** setting "Native messaging host only" is gone; a stored one is read as
-  **Auto**. In such a custom build, Auto tries `sfdt ui` first and then an installed host when `sfdt ui` is not
-  running or has not been paired.
-- `sfdt doctor` warns when a host is installed. `uninstall-host` and `status` stay available after `install-host`
-  is removed.
+**The native messaging host is gone.** Older versions could install it as a second way for the extension to reach
+sfdt. `sfdt ui` on localhost serves everything it did, plus deploy, rollback and AI.
+`sfdt doctor` warns when a browser still has the host; `status` shows which one, and `uninstall-host` removes it. In the
+extension, a stored **Preferred transport** of "Native messaging host only" is read as **Auto**.
 
 **Subcommand options:**
 
@@ -3421,7 +3436,6 @@ the replacement and serves everything the host did, plus deploy, rollback and AI
 | `stats` | `--limit <n>` (default 10), `--json` |
 | `status` | `--json` |
 | `uninstall-host` | `--browser <chrome\|edge\|brave\|chromium\|vivaldi\|all>` (default `all`), `--json` |
-| `install-host` (deprecated) | `--extension-id <id>` (required, 32 lowercase a–p chars), `--browser <name>` (default `chrome`), `--project-root <path>`, `--json` |
 
 ### sfdt doctor
 
@@ -3439,7 +3453,7 @@ check returns), even when `sf` does not stop when asked; a timeout is reported a
 doctor stops the listings and does not wait for them, so they do not keep it running after the report
 (a process that `sf` itself started may outlive doctor briefly). When `sf` itself misbehaves, doctor
 points you to `sf doctor` rather than duplicating its checks. The **extension** group checks the bridge, kill-switch
-file, and telemetry snapshot, and warns when the deprecated native messaging host is still installed. With no
+file, and telemetry snapshot, and warns when the native messaging host of an older sfdt is still installed. With no
 flag both groups run.
 
 ```bash

@@ -10,8 +10,8 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
-import { createFakeSfProject, flagValue, NAMED_ORG, DEFAULT_ORG } from '../helpers/fake-sf.js';
+import { spawn, spawnSync } from 'node:child_process';
+import { SFDT_BIN, createFakeSfProject, flagValue, NAMED_ORG, DEFAULT_ORG } from '../helpers/fake-sf.js';
 
 const hasJq = spawnSync('bash', ['-c', 'command -v jq'], { encoding: 'utf8' }).status === 0;
 const suite = hasJq ? describe : describe.skip;
@@ -72,6 +72,83 @@ suite('sfdt deploy --org', () => {
     });
     expect(res.status, res.stderr + res.stdout).toBe(0);
     expect(calls('project:deploy:start').map((c) => flagValue(c.argv, '--target-org'))).toEqual([NAMED_ORG]);
+  });
+
+  describe('#188: the history entry of a deploy in the terminal', () => {
+    const entries = () => {
+      const dir = path.join(project.dir, 'logs', 'deploy-results');
+      return fs.existsSync(dir) ? fs.readdirSync(dir).map((f) => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'))) : [];
+    };
+
+    it('holds what sf printed when the deploy failed, and sfdt explain reads it', () => {
+      project.setState({ deployFailure: 'Component Failures [1]\nVariable does not exist: Foo' });
+      const res = project.sfdt(['deploy', '--skip-preflight', '--source-dir', 'force-app']);
+      expect(res.status).toBe(1);
+      expect(res.stdout).toContain('Variable does not exist: Foo');
+      expect(res.stdout).toContain('Error occurred in deployment script');
+      expect(entries()).toMatchObject([{ exitCode: 1, org: DEFAULT_ORG, rawOutput: 'Component Failures [1]\nVariable does not exist: Foo' }]);
+      expect(project.sfdt(['explain']).stdout).toMatch(/latest deploy-history entry[\s\S]*Foo/);
+    });
+
+    it('holds what sf printed when the deploy worked', () => {
+      expect(project.sfdt(['deploy', '--skip-preflight', '--source-dir', 'force-app']).status).toBe(0);
+      expect(entries()).toMatchObject([{ exitCode: 0, rawOutput: expect.stringContaining('Status: Succeeded') }]);
+    });
+
+    const interruptDeploy = async (command, args) => {
+      const tmp = path.join(project.root, 'tmp');
+      fs.mkdirSync(tmp);
+      const child = spawn(command, args, {
+        cwd: project.dir, env: { ...project.env(), TMPDIR: tmp }, stdio: ['ignore', 'pipe', 'pipe'], detached: true,
+      });
+      const ended = new Promise((resolve) => child.on('close', (_code, signal) => resolve(signal)));
+      let shown = '';
+      child.stderr.on('data', (text) => { shown += text; });
+      child.stdout.on('data', (text) => {
+        shown += text;
+        if (String(text).includes('Deploying...')) process.kill(-child.pid, 'SIGINT');
+      });
+      const signal = await ended;
+      expect(fs.readdirSync(tmp).filter((name) => name.startsWith('sfdt-deploy-'))).toEqual([]);
+      return { signal, shown };
+    };
+    const DEPLOY = [SFDT_BIN, 'deploy', '--skip-preflight', '--source-dir', 'force-app'];
+
+    it('is written when the deploy is interrupted, and the temporary file is gone', async () => {
+      project.setState({ deployHangs: true });
+      const { signal, shown } = await interruptDeploy(process.execPath, DEPLOY);
+      expect(signal).toBe('SIGINT');
+      expect(shown).toContain('Deployment interrupted');
+      expect(entries()).toMatchObject([{ exitCode: 130, rawOutput: 'Deploying...' }]);
+    });
+
+    it('keeps what sf prints and returns after an interrupt', async () => {
+      project.setState({ deployHangs: true, deployOnInterrupt: 'cleanup' });
+      expect((await interruptDeploy(process.execPath, DEPLOY)).signal).toBe('SIGINT');
+      expect(entries()).toMatchObject([{ exitCode: 130, rawOutput: 'Deploying...\ncleanup' }]);
+    });
+
+    it('an interrupted deploy stops the bash script around it', async () => {
+      project.setState({ deployHangs: true });
+      const line = [process.execPath, ...DEPLOY].map((part) => `'${part}'`).join(' ');
+      expect((await interruptDeploy('bash', ['-c', `${line}; ${line}`])).signal).toBe('SIGINT');
+      expect(calls('project:deploy:start')).toHaveLength(1);
+    });
+
+    it('without a file to copy to, the script still says where a deploy failed', () => {
+      project.setState({ deployFailure: 'no' });
+      const res = project.script('core/deployment-assistant.sh', {
+        env: { SFDT_NON_INTERACTIVE: 'true', SFDT_TARGET_ORG: NAMED_ORG, SFDT_DEPLOY_SOURCE_DIR: 'force-app' },
+      });
+      expect(res.status).toBe(1);
+      expect(res.stdout).toContain('Error occurred in deployment script');
+    });
+
+    it('is not written when the script stopped before it deployed', () => {
+      fs.rmSync(path.join(project.dir, 'manifest', 'release', 'rl-1.0.0-package.xml'));
+      expect(project.sfdt(['deploy', '--skip-preflight']).status).not.toBe(0);
+      expect(entries()).toEqual([]);
+    });
   });
 
   it('without --org the deploy still goes to defaultOrg of the sfdt config', () => {
