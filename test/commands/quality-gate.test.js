@@ -62,6 +62,11 @@ describe('sfdt quality --gate', () => {
     expect(runQualityGate.mock.calls[0][1]).toMatchObject({ allowRegistryCustomizations: true, allowReplacements: false });
   });
 
+  it('passes --allow-analyzer-config to the gate', async () => {
+    await run(['--gate', '--allow-analyzer-config', '--json']);
+    expect(runQualityGate.mock.calls[0][1]).toMatchObject({ allowAnalyzerConfig: true, allowReplacements: false });
+  });
+
   it('passes --allow-replacements to the gate', async () => {
     await run(['--gate', '--allow-replacements', '--json']);
     expect(runQualityGate.mock.calls[0][1]).toMatchObject({ allowReplacements: true });

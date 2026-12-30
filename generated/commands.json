@@ -1131,6 +1131,13 @@
           "description": "With --gate: pass although `replacements` in sfdx-project.json or .sf/config.json changed since the base (review them first)"
         },
         {
+          "flags": "--allow-analyzer-config",
+          "name": "allowAnalyzerConfig",
+          "required": false,
+          "default": null,
+          "description": "With --gate: pass although code-analyzer.yml, or the ESLint ignore file it names, changed since the base (review it first)"
+        },
+        {
           "flags": "--allow-registry-customizations",
           "name": "allowRegistryCustomizations",
           "required": false,
