@@ -226,6 +226,19 @@ describe('a component that is not confirmed', () => {
     expect(project.backup().commit).toMatchObject({ changed: ['Profile:Admin'], kept: [] });
   });
 
+  it.each([
+    ['that the branch does not hold is no reason to keep a Profile file', 'Flow', { changed: ['Profile:Admin'], kept: [] }],
+    ['that the branch holds only as a child of an object keeps the Profile file', 'RecordType', { changed: [], kept: ['Profile:Admin'] }],
+  ])('G10: a refused type %s', (_name, type, expected) => {
+    change((o) => {
+      o.types[type] = {};
+      if (type === 'RecordType') o.types.CustomObject.Invoice__c['objects/Invoice__c/recordTypes/Big.recordType-meta.xml'] = '<RecordType><fullName>Big</fullName></RecordType>\n';
+    });
+    project.backup();
+    change((o) => { o.refused = [type]; o.access = 'v2'; });
+    expect(project.backup().commit).toMatchObject(expected);
+  });
+
   it('G10: a Profile file recorded for the first time with only part of its access is named', () => {
     change((o) => { o.manifestFails = 'too large'; });
     expect(project.backup().commit).toMatchObject({ first: true, partial: ['Profile:Admin'] });

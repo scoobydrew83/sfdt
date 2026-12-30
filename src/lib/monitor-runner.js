@@ -890,7 +890,7 @@ async function countFiles(dir) {
  * - `warn`: some could not be confirmed there, or some of those access files
  *   hold only the access for the components of their own batch, or a type or
  *   folder of the org could not be listed, and the findings say which and why.
- *   A type the org itself cannot list is named in the summary of an `ok` backup.
+ *   A type the org itself cannot list is named in the summary of an `ok` or `warn` backup.
  * - `error`: the folder holds nothing (it is removed again), the inventory was
  *   empty, or components are missing and nothing says why.
  *
