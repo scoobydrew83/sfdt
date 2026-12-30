@@ -1,9 +1,8 @@
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
-import { execa } from './exec.js';
+import { gitIn, identity, readRemote, reasonOf, remoteOf, withOwnIndex } from './git-objects.js';
 import { runBackup } from './monitor-runner.js';
-import { oneLine, result, summarize } from './check-result.js';
+import { result, summarize } from './check-result.js';
 import { describeChannels, dispatchSnapshot, summarizeDispatch } from './notifier.js';
 import { meetsThreshold } from './check-status.js';
 import { createSourceResolver } from './metadata-registry.js';
@@ -17,15 +16,6 @@ const MAX_NAMES = 50;
 const MAX_NAME_LENGTH = 200;
 const MAX_NAMES_IN_CHANNEL = 20;
 const MAX_CHANNEL_TEXT = 2800;
-const GIT_OUTPUT = 512 * 1024 * 1024;
-
-const NO_HOOKS_AND_NO_HELPERS = ['-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', '-c', 'core.splitIndex=false'];
-const FALLBACK_IDENTITY = {
-  GIT_AUTHOR_NAME: 'sfdt backup',
-  GIT_AUTHOR_EMAIL: 'sfdt-backup@localhost',
-  GIT_COMMITTER_NAME: 'sfdt backup',
-  GIT_COMMITTER_EMAIL: 'sfdt-backup@localhost',
-};
 const FOLDER_CONTENT = {
   ReportFolder: 'Report',
   DashboardFolder: 'Dashboard',
@@ -36,50 +26,6 @@ const FOLDER_CONTENT = {
 const ORDER_VARIES = new Set(['CleanDataService']);
 
 export const defaultBackupBranch = (orgAlias) => `sfdt-backup/${String(orgAlias).replace(/[^a-z0-9_-]/gi, '_')}`;
-
-const withoutCredentials = (text) => String(text).replace(/:\/\/[^/\s@]+@/g, '://');
-
-function reasonOf(done) {
-  const lines = String(done.stderr || done.stdout || done.shortMessage || 'git gave no reason').split('\n');
-  const said = lines.map((line) => line.trim()).filter((line) => line && !/^(hint|To|warning: push negotiation)\b/.test(line));
-  return showControlChars(oneLine(withoutCredentials(said.join(' ')), 600));
-}
-
-function gitIn(cwd) {
-  const run = (args, { env = {}, ...options } = {}) =>
-    execa('git', [...NO_HOOKS_AND_NO_HELPERS, ...args], {
-      cwd,
-      env: { LC_ALL: 'C', GIT_TERMINAL_PROMPT: '0', ...env },
-      reject: false,
-      maxBuffer: GIT_OUTPUT,
-      ...options,
-    });
-  const must = async (what, args, options) => {
-    const done = await run(args, options);
-    if (done.failed) throw new Error(`${what}: ${reasonOf(done)}`);
-    return done.stdout;
-  };
-  const commitAt = async (ref) => (await run(['rev-parse', '--verify', '--quiet', `${ref}^{commit}`])).stdout?.trim() || null;
-  const isAncestor = async (older, newer) => !(await run(['merge-base', '--is-ancestor', older, newer])).failed;
-  return { run, must, commitAt, isAncestor };
-}
-
-async function remoteOf(git) {
-  const remotes = (await git.must('The remotes could not be read', ['remote'])).split('\n').filter(Boolean);
-  return remotes.includes('origin') ? 'origin' : remotes.length === 1 ? remotes[0] : null;
-}
-
-async function readRemote(git, remote, ref) {
-  const listed = await git.must(`${remote} could not be read`, ['ls-remote', '--symref', remote, 'HEAD', ref]);
-  let tip = null;
-  let defaultBranch = null;
-  for (const line of listed.split('\n')) {
-    const [value, name] = line.split('\t');
-    if (name === ref) tip = value;
-    if (name === 'HEAD' && value.startsWith('ref: refs/heads/')) defaultBranch = value.slice('ref: refs/heads/'.length);
-  }
-  return { tip, defaultBranch };
-}
 
 async function openBranch(git, { branch, orgAlias, config, push }) {
   if ((await git.run(['rev-parse', '--git-dir'])).failed) {
@@ -325,23 +271,12 @@ async function writeTree(git, { base, recorded, next, marker }) {
   const noBlob = '0'.repeat(marker.length);
   const gone = [...recorded.keys()].filter((file) => !next.has(file)).map((file) => `0 ${noBlob}\t${file}\0`);
   const put = [...next].filter(([file, blob]) => recorded.get(file) !== blob).map(([file, blob]) => `100644 ${blob}\t${file}\0`);
-  const folder = await fs.mkdtemp(path.join(os.tmpdir(), 'sfdt-backup-'));
-  try {
-    const env = { GIT_INDEX_FILE: path.join(folder, 'index') };
+  return withOwnIndex(async (env) => {
     const failed = 'The commit could not be prepared';
     await git.must(failed, ['read-tree', base ?? '--empty'], { env });
     await git.must(failed, ['update-index', '-z', '--index-info'], { env, input: `100644 ${marker}\t${MARKER}\0${gone.join('')}${put.join('')}` });
-    return await git.must(failed, ['write-tree'], { env });
-  } finally {
-    await fs.rm(folder, { recursive: true, force: true });
-  }
-}
-
-async function identity(git) {
-  for (const who of ['GIT_AUTHOR_IDENT', 'GIT_COMMITTER_IDENT']) {
-    if ((await git.run(['-c', 'user.useConfigOnly=true', 'var', who])).failed) return FALLBACK_IDENTITY;
-  }
-  return {};
+    return git.must(failed, ['write-tree'], { env });
+  });
 }
 
 async function record(git, place, { branch, orgAlias, push, outDir, evidence }) {
@@ -360,7 +295,7 @@ async function record(git, place, { branch, orgAlias, push, outDir, evidence }) 
       const tree = await writeTree(git, { base, recorded, next, marker });
       const message = [`Org backup (${shownName(orgAlias)}): ${headline(commit)}`, '', ...describeChanges(commit)].join('\n');
       commit.sha = await git.must('The commit could not be made', ['commit-tree', tree, ...(base ? ['-p', base] : []), '-F', '-'], {
-        env: await identity(git),
+        env: await identity(git, 'sfdt backup'),
         input: `${message.trimEnd()}\n`,
       });
     }

@@ -5079,6 +5079,13 @@
           "description": "Retrieve and commit, but do not deploy to a target"
         },
         {
+          "flags": "--pull-request",
+          "name": "pullRequest",
+          "required": false,
+          "default": null,
+          "description": "Push the retrofit commit on a branch of its own and open a GitHub pull request into the current branch, instead of deploying"
+        },
+        {
           "flags": "--execute",
           "name": "execute",
           "required": false,

@@ -3400,6 +3400,7 @@ The deploy covers the whole retrofit commit: compact layouts, list views and eve
 ```bash
 sfdt retrofit --source production --target staging
 sfdt retrofit --source production --target staging --execute
+sfdt retrofit --source production --pull-request
 ```
 
 **Options:**
@@ -3409,6 +3410,7 @@ sfdt retrofit --source production --target staging --execute
 | `--source <alias>` | Org to retrieve metadata from |
 | `--target <alias>` | Org to deploy the retrofit into |
 | `--execute` | Perform a real deploy instead of a validate-only run |
+| `--pull-request` | Deploy nothing: push the retrofit commit on a branch of its own and open a GitHub pull request into the current branch (see below). Not with `--target`, `--execute` or `--no-commit` |
 | `--json` | Print one JSON envelope on stdout; progress goes to stderr. `result` has `ok`, `retrieved`, `changed`, `committed`, `deployed` (true only after a real deploy), and, when there was something to deploy, `validateOnly`, `releaseMismatch` and `deploy` (the result of [`sfdt deploy --smart --json`](#sfdt-deploy---smart)). A run that fails is an error envelope whose `data` has these fields as far as the run got |
 
 Among other things, the run fails when no metadata type of the source org could be listed (a wrong alias, an expired login), when a batch of the retrieve failed, and when the deploy or validation fails. When only some of the types could be listed, or the Salesforce CLI does not know a type, it goes on with the rest and warns; with `--json` the warning is in `warnings`. A source org that has none of the types, or no differences, is a success.
@@ -3418,6 +3420,13 @@ The component list and the retrieve both name the `--source` org (`--target-org 
 The retrieve runs in batches, like `sfdt pull` (see **A batch that fails** there). When batches failed, the line `Retrieved X/N component(s) from <source> (N batch error(s))` is followed by `N batch(es) had errors:` and the reason of each, up to ten. With `--json`, the result has `retrieveErrors`, a list of all the reasons; the key is absent when no batch failed. The run then fails before the commit and the deploy, because a partial retrofit would look complete. What was retrieved stays in the project, uncommitted; undo it with git before the next run. Components left out only because the Salesforce CLI does not know their type are a warning, and the retrofit goes on without them.
 
 The retrofit stops before it retrieves anything when a metadata source path has uncommitted changes, also with `--no-commit`, because the retrieve could overwrite them without a warning. Commit or stash them first. It also stops when git cannot answer, for example outside a git repository.
+
+**A pull request instead of a deploy.** `sfdt retrofit --source <alias> --pull-request` commits what it retrieved on the branch `sfdt-retrofit/<alias>` of `origin` (or of the only remote) and opens a pull request into the branch you are on. It needs the GitHub CLI (`gh`), signed in; in GitHub Actions that is `GH_TOKEN` with `contents: write` and `pull-requests: write`, and the repository setting **Allow GitHub Actions to create and approve pull requests**.
+
+- You stay on your branch. After the run the metadata source is as it was before; the retrieved files are only on the pushed branch. No git hook runs, and the commit is not signed.
+- The next run replaces the commit on that branch, and the open pull request shows the new state. It stops when the branch holds a commit that `sfdt` did not make, for example one added in the review: merge or close the pull request and delete the branch first.
+- It also stops, before it reads the org, when your branch has commits that are not on the remote, or when an open pull request of the retrofit branch goes into another branch.
+- With `--json`, `result.pullRequest` has `action` (`created`, `updated` or `unchanged`), `url`, `branch`, `base` and `sha`.
 
 The deploy step runs the overwrite guard of `sfdt deploy --smart` against the target org, in the mode
 of `deployment.smart.overwriteGuard` (there is no flag for it here). A validate-only run is never

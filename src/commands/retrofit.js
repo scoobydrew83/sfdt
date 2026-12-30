@@ -6,6 +6,7 @@ import { resolveExitCode } from '../lib/exit-codes.js';
 import { fetchOrgInventory } from '../lib/org-inventory.js';
 import { failedBatches as batchesThatFailed, parallelRetrieve } from '../lib/parallel-retrieve.js';
 import { runSmartDeploy } from './deploy.js';
+import { assertPullRequestOptions, openRetrofitBranch } from '../lib/retrofit-pull-request.js';
 import { compareOrgReleases, releaseMismatchWarning } from '../lib/org-release.js';
 
 const DEFAULT_RETROFIT_TYPES = [
@@ -42,8 +43,9 @@ async function retrofit(options, result, warnings) {
   const source = options.source;
   const target = options.target;
   const willCommit = options.commit !== false;
-  const willDeploy = options.deploy !== false;
+  const willDeploy = options.deploy !== false && !options.pullRequest;
   if (!source) throw new Error('--source <alias> is required (the org to retrofit FROM)');
+  if (options.pullRequest) assertPullRequestOptions(options);
   if (!target && willDeploy) throw new Error('--target <alias> is required (the org to deploy TO), or pass --no-deploy');
 
   // GUARD(test: test/commands/retrofit.test.js::stages only the metadata source directories): git add -A would sweep in unrelated files
@@ -64,6 +66,8 @@ async function retrofit(options, result, warnings) {
         'The retrieve could overwrite them. Commit or stash them first.',
     );
   }
+
+  const ownBranch = options.pullRequest ? await openRetrofitBranch({ cwd: projectRoot, source }) : null;
 
   const metadataTypes = options.metadata
     ? options.metadata.split(',').map((s) => s.trim()).filter(Boolean)
@@ -144,6 +148,19 @@ async function retrofit(options, result, warnings) {
   }
 
   const msg = options.commitMsg || `chore: retrofit metadata from ${source}`;
+  if (ownBranch) {
+    const warn = (text) => {
+      print.warning(text);
+      warnings.push(text);
+    };
+    const pullRequest = await ownBranch.publish({ stagePaths, message: msg, warn });
+    if (!pullRequest) return print.success('Nothing to retrofit — source matches local source.');
+    result.committed = true;
+    result.pullRequest = pullRequest;
+    print.success(`Pull request ${pullRequest.action}: ${pullRequest.url}`);
+    return;
+  }
+
   // GUARD(test: test/commands/retrofit.test.js::stages only the metadata source directories): git add -A would sweep in unrelated files
   await execa('git', ['add', '--', ...stagePaths], { cwd: projectRoot });
   await execa('git', ['commit', '-m', msg], { cwd: projectRoot });
@@ -215,6 +232,7 @@ export function registerRetrofitCommand(program) {
     .option('--commit-msg <msg>', 'Commit message for the retrofit commit')
     .option('--no-commit', 'Retrieve only; leave changes uncommitted for review')
     .option('--no-deploy', 'Retrieve and commit, but do not deploy to a target')
+    .option('--pull-request', 'Push the retrofit commit on a branch of its own and open a GitHub pull request into the current branch, instead of deploying')
     .option('--execute', 'Perform a real deploy to the target (default is validate-only)')
     .option('--skip-preflight', 'Skip preflight checks before deploying')
     .option('--json', 'Emit the result as one JSON envelope on stdout')

@@ -36,12 +36,13 @@ if (command === 'project retrieve start') {
       })
     : argv.filter((_, i) => argv[i - 1] === '--metadata');
   const files = [];
+  const folder = argv.includes('--output-dir') ? valueOf('--output-dir') : path.join(process.cwd(), 'force-app', 'main', 'default');
   for (const member of members) {
     const type = member.slice(0, member.indexOf(':'));
     const fullName = member.slice(type.length + 1);
     if (org.lost?.includes(member)) continue;
     for (const [name, content] of Object.entries(org.types[type]?.[fullName] ?? {})) {
-      const filePath = path.join(valueOf('--output-dir'), name);
+      const filePath = path.join(folder, name);
       fs.mkdirSync(path.dirname(filePath), { recursive: true });
       const text = content === 'ACCESS' ? `<Profile>${manifest ? 'all of it' : 'part of it'} ${org.access ?? ''}</Profile>\n` : content;
       fs.writeFileSync(filePath, text);
