@@ -4677,7 +4677,7 @@
       "path": [
         "ci"
       ],
-      "description": "Generate CI/CD pipeline templates (monitoring, smart deploy, release, scratch-org CI, agent test gate, evidence archive)",
+      "description": "Generate CI/CD pipeline templates (monitoring, smart deploy, release, scratch-org CI, agent test gate, evidence archive, org backup)",
       "aliases": [],
       "hidden": false,
       "arguments": [],
@@ -4706,7 +4706,7 @@
               "name": "type",
               "required": false,
               "default": "monitor",
-              "description": "Workflow type: monitor | deploy | release | scratch | agent-test | archive"
+              "description": "Workflow type: monitor | deploy | release | scratch | agent-test | archive | backup"
             },
             {
               "flags": "--auth <method>",
@@ -4727,7 +4727,7 @@
               "name": "cron",
               "required": false,
               "default": "0 6 * * *",
-              "description": "Cron schedule for monitor and archive workflows (keep archive daily)"
+              "description": "Cron schedule for monitor, archive and backup workflows (keep archive daily)"
             },
             {
               "flags": "--org <alias>",

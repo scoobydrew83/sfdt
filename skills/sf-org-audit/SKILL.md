@@ -56,6 +56,10 @@ folder below the backup folder (`monitoring.backupDir` in `.sfdt/config.json`,
 when the user wants a copy. The copy can be partial: the command reports `warn`, and
 still exits 0, when files were written but it could not confirm every component;
 its findings give the reasons.
+With `--commit` the backup also becomes a commit on the branch `sfdt-backup/<org>`,
+with a list of the components added, changed and deleted since the last one; `--push`
+pushes that branch and `--notify` sends the list. The branch holds the configuration
+of the org for everyone who can read the repository: ask before you push it.
 
 Use the source-tree phases below for static analysis when an org connection is
 unavailable, or to complement the live audit.

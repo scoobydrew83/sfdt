@@ -11,7 +11,8 @@
     "release",
     "scratch",
     "agent-test",
-    "archive"
+    "archive",
+    "backup"
   ],
   "authMethods": [
     "sfdx-url",

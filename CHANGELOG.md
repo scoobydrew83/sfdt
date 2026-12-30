@@ -13,7 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`sfdt-backup/<org>`, or `--branch`) and lists what was added, changed and deleted since the last one. `--push`
   pushes the branch, never by force, and `--notify` sends the list to your notification channels, also when nothing
   changed (a channel needs `severityThreshold: "ok"` for that). A component that could not be listed or retrieved keeps its last recorded
-  version. The branch holds the org's configuration: everyone who can read the repository can read it.
+  version. `sfdt ci init --type backup` writes the scheduled job for GitHub, GitLab, Azure DevOps and Bitbucket, and
+  says what you must allow by hand for its push. The branch holds the org's configuration: everyone who can read the repository can read it.
 - **Spring '27 (API 69.0) in the API-version registry** (U101), from Salesforce's developer docs, so
   `sfdt versions --advise --target 69` has facts to work from. It covers POST requests to the Tooling API's
   `executeAnonymous`, the wider Symbol API (beta) and the retirement of Apex saved at API 9.0–19.0, which

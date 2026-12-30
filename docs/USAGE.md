@@ -3165,6 +3165,7 @@ sfdt ci init --provider bitbucket --type deploy
 sfdt ci init --provider github --type agent-test --org uat-sandbox \
   --agent Support_Agent --agent-version 3 --spec Support_Agent_Test
 sfdt ci init --provider github --type archive
+sfdt ci init --provider github --type backup --org production
 ```
 
 **Options:**
@@ -3172,7 +3173,7 @@ sfdt ci init --provider github --type archive
 | Option | Description |
 |---|---|
 | `--provider <name>` | CI provider: `github`, `gitlab`, `azure`, or `bitbucket` |
-| `--type <kind>` | Pipeline type: `monitor` (scheduled `monitor all --notify`), `deploy` (`deploy --smart` on PRs), `release` (approval-gated deploy), `scratch` (scratch-org CI), `agent-test` (the Agentforce agent test gate on PRs) or `archive` (daily `audit archive`, see below) |
+| `--type <kind>` | Pipeline type: `monitor` (scheduled `monitor all --notify`), `deploy` (`deploy --smart` on PRs), `release` (approval-gated deploy), `scratch` (scratch-org CI), `agent-test` (the Agentforce agent test gate on PRs) `archive` (daily `audit archive`, see below) or `backup` (scheduled `monitor backup --commit --push --notify`, see below) |
 | `--agent <apiName>` | `agent-test` only: the agent to activate before the test |
 | `--agent-version <n>` | `agent-test` only: the agent version to activate (the `vN` of its `BotVersion`). Named explicitly because `sf agent activate --json` without `--version` picks the newest version that is not active, which can be an older one |
 | `--spec <apiName>` | `agent-test` only: the agent test to run (`AiTestingDefinition` or `AiEvaluationDefinition`) |
@@ -3220,6 +3221,21 @@ There is one file per day, so an older artifact can be unpacked into that folder
 days back. A pipeline paused for longer than the artifact is kept loses its history. The templates'
 restore and store commands for GitHub and Bitbucket are tested with stand-ins for `gh` and `curl`; none
 of the four was run on its provider yet. `--runner action` does not offer this type.
+
+**Org backup pipelines** (`--type backup`) run `sfdt monitor backup --commit --push --notify` on the `--cron`
+schedule, so the branch `sfdt-backup/<org>` gets a commit for every run that finds a change (see **A git history
+of the org** under [`sfdt monitor`](#sfdt-monitor)). Everyone who can read the repository can read the
+configuration of the org on that branch; `ci init` prints a warning about it. The job needs to push:
+
+| Provider | Permission for the push | You set by hand | Two runs at once |
+|---|---|---|---|
+| GitHub | `contents: write` for the job token, nothing else | Nothing | Prevented by `concurrency` |
+| GitLab | The job token | **Settings > CI/CD > Job token permissions > Allow Git push requests to the repository** (off by default). The owner of the schedule must be allowed to push | Prevented by `resource_group` |
+| Azure | The build service, through `persistCredentials` | **Contribute** and **Create branch** for `<project> Build Service (<organization>)` in the repository's security settings | Not prevented. The later push compares with the new state of the branch again |
+| Bitbucket | The pipeline's own access | Nothing | Prevented by `concurrency-group` |
+
+A branch rule that covers `sfdt-backup/*` must let the job push. None of the four was run on its provider yet.
+`--runner action` does not offer this type.
 
 **Scratch-org pipelines and External Client App Dev Hubs.** With `--type scratch` the secret
 belongs to the Dev Hub. When the Dev Hub is authorised through an External Client App, scratch org
