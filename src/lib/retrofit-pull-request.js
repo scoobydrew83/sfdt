@@ -5,7 +5,7 @@ import { redactSensitiveData } from './audit-logger.js';
 import { isGhAvailable } from './github-pr.js';
 import { findForceIgnore } from './forceignore.js';
 import { gitIn, identity, readRemote, reasonOf, remoteOf } from './git-objects.js';
-import { createTemporaryFolder, localConfig } from './throwaway-project.js';
+import { EXCLUDE_NOTHING, createTemporaryFolder, localConfig } from './throwaway-project.js';
 
 const NOT_WITH = { target: '--target', execute: '--execute' };
 const MARK = 'Sfdt-Retrofit';
@@ -47,34 +47,34 @@ async function madeBySfdt(git, commit) {
   return message.includes(`${MARK}: tree=${tree} base=${parents}`);
 }
 
-async function copyWorkingSettings({ cwd, work, top, copy }) {
-  const ignore = findForceIgnore(cwd);
-  await fs.rm(path.join(work, '.forceignore'), { force: true });
-  for (const file of [path.join(cwd, 'sfdx-project.json'), ignore].filter(Boolean)) {
-    const inRepository = path.relative(top, file);
-    if (inRepository.startsWith('..') || path.isAbsolute(inRepository)) continue;
-    await fs.rm(path.join(copy, inRepository), { force: true });
-    await fs.copyFile(file, path.join(copy, inRepository));
-  }
-  for (const store of ['.sf', '.sfdx']) await fs.rm(path.join(work, store), { recursive: true, force: true });
-  await fs.mkdir(path.join(work, '.sf'), { recursive: true });
-  await fs.writeFile(path.join(work, '.sf', 'config.json'), JSON.stringify(await localConfig(cwd)));
+const isBelow = (folder, file) => {
+  const inside = path.relative(folder, file);
+  return !inside.startsWith('..') && !path.isAbsolute(inside);
+};
+
+async function applyForceIgnore({ ignore, folder, copy, work, placeOf }) {
+  for (let dir = work; isBelow(copy, dir); dir = path.dirname(dir)) await fs.rm(path.join(dir, '.forceignore'), { force: true });
+  if (ignore) await fs.copyFile(ignore, placeOf(ignore));
+  else await fs.writeFile(path.join(folder, '.forceignore'), EXCLUDE_NOTHING);
 }
 
 async function checkOutCopy({ git, cwd, head, stagePaths }) {
   const top = await fs.realpath(await git.must('The repository could not be read', ['rev-parse', '--show-toplevel']));
   const project = await fs.realpath(cwd);
   const { folder, sfIn, remove } = await createTemporaryFolder('sfdt-retrofit-');
-  const copy = path.join(folder, 'project');
+  const ignore = findForceIgnore(project);
+  const outermost = ignore && !isBelow(top, ignore) ? path.dirname(ignore) : path.dirname(top);
+  const placeOf = (original) => path.join(folder, path.relative(outermost, original));
+  const copy = placeOf(top);
   try {
     const failed = 'A temporary checkout could not be made';
     const gitDir = await git.must(failed, ['rev-parse', '--absolute-git-dir']);
-    const env = { GIT_DIR: gitDir, GIT_WORK_TREE: copy, GIT_INDEX_FILE: path.join(folder, 'index') };
-    await fs.mkdir(copy);
+    const env = { GIT_DIR: gitDir, GIT_WORK_TREE: copy, GIT_INDEX_FILE: path.join(folder, '.sfdt-index') };
+    await fs.mkdir(copy, { recursive: true });
     const inCopy = gitIn(copy);
     await inCopy.must(failed, ['read-tree', head], { env });
     await inCopy.must(failed, ['checkout-index', '--all', '--index', '--quiet'], { env });
-    const work = path.join(copy, path.relative(top, project));
+    const work = placeOf(project);
     for (const source of stagePaths) {
       await fs.mkdir(path.join(work, source), { recursive: true });
       const place = path.relative(copy, await fs.realpath(path.join(work, source)));
@@ -82,7 +82,12 @@ async function checkOutCopy({ git, cwd, head, stagePaths }) {
         throw new Error(`"${source}" is a link that leads out of the repository, so --pull-request cannot retrieve into it.`);
       }
     }
-    await copyWorkingSettings({ cwd: project, work, top, copy });
+    for (const store of ['.sf', '.sfdx']) await fs.rm(path.join(work, store), { recursive: true, force: true });
+    await fs.mkdir(path.join(work, '.sf'));
+    await fs.writeFile(path.join(work, '.sf', 'config.json'), JSON.stringify(await localConfig(project)));
+    await fs.rm(path.join(work, 'sfdx-project.json'), { force: true });
+    await fs.copyFile(path.join(project, 'sfdx-project.json'), path.join(work, 'sfdx-project.json'));
+    await applyForceIgnore({ ignore, folder, copy, work, placeOf });
     return { work, env, sf: (args, options) => sfIn(work, args, options), close: remove };
   } catch (err) {
     await remove();
@@ -161,5 +166,5 @@ export async function openRetrofitBranch({ cwd, source, stagePaths }) {
     return { action: 'created', branch, base, url: created.trim().split('\n').at(-1), sha };
   };
 
-  return { branch, work, env, sf, publish, close };
+  return { branch, work, env, sf, openUrl: open?.url ?? null, publish, close };
 }

@@ -3436,6 +3436,7 @@ The retrofit stops before it retrieves anything when a metadata source path has 
 - You stay on your branch, and neither your files nor the Salesforce CLI's source tracking of the project change, also when the run fails: the metadata is retrieved into a temporary checkout of your last commit, which is deleted afterwards. The retrieved files are only on the pushed branch. When a component changed both in your branch and in the org, the pull request has the org's version. No commit or push hook runs, and the commit is not signed.
 - The GitHub repository comes from the address of the remote. When that is not a GitHub address, for example a mirror or an SSH alias, set `GH_REPO` to `owner/name`.
 - The next run replaces the commit on that branch, and the open pull request shows the new state. It stops when the branch holds a commit that `sfdt` did not make, for example one added in the review: merge or close the pull request and delete the branch first.
+- When the org has no differences any more but the pull request of an earlier run is still open, the run changes nothing and warns with its address: close it, or it brings the old changes back when it is merged.
 - It also stops, before it reads the org, when your branch has commits that are not on the remote, or when an open pull request of the retrofit branch goes into another branch.
 - With `--json`, `result.pullRequest` has `action` (`created`, `updated` or `unchanged`), `url`, `branch`, `base` and `sha`.
 

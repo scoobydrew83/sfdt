@@ -34,7 +34,7 @@ const PROJECT_SETTINGS = ['sourceApiVersion', 'registryCustomizations', 'registr
 const CONFIG_SETTINGS = { 'org-api-version': 'apiVersion', 'disable-telemetry': 'disableTelemetry' };
 
 // GUARD(test: test/lib/throwaway-project.test.js::without a .forceignore in the project it writes one that excludes nothing): a file above the temporary folder would apply its rules
-const EXCLUDE_NOTHING = '!**\n';
+export const EXCLUDE_NOTHING = '!**\n';
 
 const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGQUIT'];
 const RM = { recursive: true, force: true, maxRetries: 5, retryDelay: 50 };

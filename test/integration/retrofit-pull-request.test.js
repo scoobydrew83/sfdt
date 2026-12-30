@@ -107,6 +107,38 @@ describe('sfdt retrofit --pull-request', () => {
     expect(remoteFiles()).toContain('.forceignore');
   });
 
+  it('G10: names the open pull request when the org went back to what the branch holds', () => {
+    project.write(`${SOURCE}/classes/.gitkeep`, '');
+    project.git('add', '-A');
+    project.git('commit', '-q', '-m', 'keep');
+    project.git('push', '-q', 'origin', 'main');
+    retrofit();
+    change((state) => { state.types.ApexClass = {}; });
+    const { code, envelope, result } = retrofit();
+    expect(code).toBe(0);
+    expect(result.committed).toBe(false);
+    expect(envelope.warnings.join()).toMatch(/open pull request https:\/\/github\.com\/acme\/app\/pull\/1 holds changes that prod no longer has/);
+    setGh({ prs: [], calls: [] });
+    expect(retrofit().envelope.warnings).toEqual([]);
+  });
+
+  it('G10: keeps the rules of a .forceignore above the repository, and lets none from above the temporary folder in', () => {
+    const above = path.join(project.root, '.forceignore');
+    const seen = path.join(project.root, 'seen');
+    const look = 'd=$PWD; while [ "$d" != / ]; do [ -f "$d/.forceignore" ] && { echo "${PWD#"$d"}"; cat "$d/.forceignore"; break; }; d=$(dirname "$d"); done';
+    change((state) => { state.duringRetrieve = `{ ${look}; } > "${seen}"`; });
+    fs.writeFileSync(above, 'project/force-app/**/Beta.*\n');
+    expect(retrofit().code).toBe(0);
+    expect(fs.readFileSync(seen, 'utf8')).toBe('/project\nproject/force-app/**/Beta.*\n');
+    fs.rmSync(above);
+    const temp = path.join(project.root, 'elsewhere', 'temp');
+    fs.mkdirSync(temp, { recursive: true });
+    fs.writeFileSync(path.join(project.root, 'elsewhere', '.forceignore'), '**\n');
+    change(() => {});
+    expect(retrofit([], { TMPDIR: temp }).code).toBe(0);
+    expect(fs.readFileSync(seen, 'utf8')).toContain('!**');
+  });
+
   it('G10: leaves nothing behind when the run is interrupted', async () => {
     const temp = path.join(project.root, 'temp');
     fs.mkdirSync(temp);

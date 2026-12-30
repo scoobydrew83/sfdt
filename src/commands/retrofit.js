@@ -77,6 +77,12 @@ async function retrofitSteps(options, result, warnings, opened) {
     projectRoot = ownBranch.work;
     config = { ...config, _projectRoot: projectRoot };
   }
+  const warnOfStalePullRequest = () => {
+    if (!ownBranch?.openUrl) return;
+    const text = `The open pull request ${ownBranch.openUrl} holds changes that ${source} no longer has. Close it, or it brings them back when it is merged.`;
+    print.warning(text);
+    warnings.push(text);
+  };
   const changedFiles = () => gitChangedFiles(projectRoot, ownBranch ? sourceOnly(stagePaths) : [], ownBranch?.env);
 
   const metadataTypes = options.metadata
@@ -150,7 +156,10 @@ async function retrofitSteps(options, result, warnings, opened) {
   result.changed = changed.length;
   if (changed.length === 0) {
     if (failedBatches || unlisted) print.warning('No changes in what was retrieved; the rest could not be compared.');
-    else print.success('Nothing to retrofit — source matches local source.');
+    else {
+      print.success('Nothing to retrofit — source matches local source.');
+      warnOfStalePullRequest();
+    }
     return;
   }
   print.info(`${changed.length} changed file(s) after retrieve.`);
@@ -163,7 +172,11 @@ async function retrofitSteps(options, result, warnings, opened) {
   const msg = options.commitMsg || `chore: retrofit metadata from ${source}`;
   if (ownBranch) {
     const pullRequest = await ownBranch.publish({ message: msg });
-    if (!pullRequest) return print.success('Nothing to retrofit — source matches local source.');
+    if (!pullRequest) {
+      print.success('Nothing to retrofit — source matches local source.');
+      if (!failedBatches && !unlisted) warnOfStalePullRequest();
+      return;
+    }
     result.committed = true;
     result.pullRequest = pullRequest;
     print.success(`Pull request ${pullRequest.action}: ${pullRequest.url}`);
