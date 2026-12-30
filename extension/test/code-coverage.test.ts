@@ -93,7 +93,7 @@ describe('code-coverage feature', () => {
     const feature = createCodeCoverageFeature({ api: fakeApi(toolingQuery) });
     await feature.onActivate?.();
     await flush();
-    expect(document.body.textContent).toContain('Run Apex tests');
+    expect(document.body.textContent).toContain('Run tests with the Apex Test Runner');
   });
 
   it('surfaces a query error in an error panel', async () => {

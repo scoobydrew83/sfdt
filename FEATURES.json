@@ -336,8 +336,8 @@
         "U149: npx vitest run -t \"U149:\" (for a test that lives in a workspace: npm run test -w <workspace> -- -t \"U149:\") runs at least one test and passes",
         "V10: npx vitest run -t \"V10:\" (for a test that lives in a workspace: npm run test -w <workspace> -- -t \"V10:\") runs at least one test and passes"
       ],
-      "passes": false,
-      "evidence": ""
+      "passes": true,
+      "evidence": "2026-12-30, branch claude/build-x5-extension-bridge-2. V10: the owner changed DEC-10 on 2026-12-30 to keep the Apex Test Runner, so the removal in this entry's description was not done; its removal notice is gone and the coverage panel's empty state names the runner. Verified at de4ae65 by an independent verifier (round 1, pass; the V10 test and the coverage test fail with develop's source). V18, V22, U185, V17, U096 and U149: verified at de7ea85 (round 4, pass) and merged in #131; the native host removal that follows from V18 and V22 merged in #191. Titled tests at de4ae65 in the root, extension and flow-core suites, all passed: V18 25, V22 17, U185 2, V17 24, U096 67, U149 38, V10 2. Full runs at that commit: root 11944 passed, extension 2547, flow-core 747, 0 failed; lint, check:all-contracts, tsc and the extension build exit 0."
     },
     {
       "id": "F-X6",

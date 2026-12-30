@@ -102,19 +102,12 @@ describe('apex-test-runner feature', () => {
     expect(text).toContain('kaboom');
   });
 
-  it('V10: labels the tool as superseded and links to the Web Console documentation', async () => {
+  it('V10: the window has no removal notice', async () => {
     const feature = createApexTestRunnerFeature({ api: fakeApi({}), pollIntervalMs: 0 });
     await feature.onActivate?.();
     const text = document.body.textContent ?? '';
-    expect(text).toContain('superseded by Web Console');
-    expect(text).toContain('a future release');
-    const link = [...document.querySelectorAll('a')].find((a) => a.textContent === 'Open Web Console guide')!;
-    expect(link).toBeTruthy();
-    expect(link.getAttribute('href')).toBe(
-      'https://developer.salesforce.com/docs/platform/webconsole/guide/webconsole-apex-tests.html',
-    );
-    expect(link.getAttribute('target')).toBe('_blank');
-    expect(link.getAttribute('rel')).toContain('noopener');
+    expect(text).toContain('RunLocalTests');
+    expect(text).not.toMatch(/superseded|removed|Web Console/i);
   });
 
   it('errors when Salesforce returns no run id', async () => {
