@@ -292,6 +292,9 @@ export function renderQualitySummary(g) {
   if (g.changedRegistryCustomizations) {
     lines.push(`- **Registry customizations:** \`registryCustomizations\` in sfdx-project.json changed, so sf can deploy files as code that Code Analyzer does not read as code. ${updated ? 'The baseline does not cover them' : g.registryCustomizationsAllowed ? 'Accepted with --allow-registry-customizations' : 'The gate fails; review it, then run it with --allow-registry-customizations'}`);
   }
+  if (g.changedAnalyzerConfig?.length) {
+    lines.push(`- **Code Analyzer config:** ${g.changedAnalyzerConfig.map(plainText).join(', ')} changed, so files or rules can be left out of the scan. ${updated ? 'The baseline was made with it' : g.analyzerConfigAllowed ? 'Accepted with --allow-analyzer-config' : 'The gate fails; review it, then run it with --allow-analyzer-config'}`);
+  }
   if (g.baseline && !g.baseline.present && !updated) lines.push(`- **Baseline:** none at \`${g.baseline.file}\`; every violation counts as new`);
   if (g.flow) {
     lines.push(

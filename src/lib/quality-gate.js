@@ -6,7 +6,7 @@ import { changedFilesThroughLinks, changedLinks } from './changed-links.js';
 import { branchRef, isSafeGitRef, listFilesAtRef, listLinksAtRef, resolveBaseRef, showFileAtRef } from './git-utils.js';
 import { readLatestApexRun, saveSummarySnapshot } from './pr-summary.js';
 import { normalizePackageDirs } from './source-dirs.js';
-import { analyzerConfigText, analyzerPath, refusedAnalyzerConfig, refusedAnalyzerPaths } from './code-analyzer-config.js';
+import { analyzerConfigFiles, analyzerConfigText, analyzerPath, refusedAnalyzerConfig, refusedAnalyzerPaths } from './code-analyzer-config.js';
 import { assertOwnFile } from './safe-path.js';
 import { showControlChars } from './control-chars.js';
 
@@ -152,6 +152,16 @@ async function deployChanges(root, from) {
   return { replacements, registry };
 }
 
+/** The files that choose what Code Analyzer reports and are new, changed or gone since the base. */
+async function changedAnalyzerConfig(root, from) {
+  const files = analyzerConfigFiles(root);
+  const exists = (file) => fs.existsSync(path.resolve(root, file));
+  const atBase = await listFilesAtRef(from, [], root);
+  if (!atBase) throw new Error('git ls-tree could not list the files of the base');
+  const changed = await changedFilesThroughLinks(root, from, files.filter(exists));
+  return files.filter((file) => (exists(file) ? changed.includes(file) : atBase.includes(file)));
+}
+
 /**
  * The base when none is given. The project's own config can not choose it,
  * because the branch being checked can change that file.
@@ -170,7 +180,7 @@ async function defaultBase(root) {
  * `files` (added, copied, modified, renamed, changed in type; the new path of a
  * rename), `renames` (`{ from, to }`), so the baseline entries of a renamed file
  * can follow it, `links` (see changedLinks), which are not in `files`, and
- * `replacements` and `registry` (see deployChanges). All files of a package directory that is new since the base count as changed.
+ * `replacements` and `registry` (see deployChanges), and `analyzerConfig` (see changedAnalyzerConfig). All files of a package directory that is new since the base count as changed.
  */
 export async function changedSourceChanges(config, base) {
   if (!isSafeGitRef(base)) throw new Error(`--base must be a git ref (branch, tag or commit), got "${base}"`);
@@ -195,7 +205,7 @@ export async function changedSourceChanges(config, base) {
   const newlyPackaged = await newlyPackagedFiles(root, dirs, from);
   for (const file of newlyPackaged) if (!files.includes(file) && (await fs.pathExists(path.join(root, file)))) files.push(file);
   const links = await changedLinks(root, dirs, from, files, newlyPackaged);
-  return { files: files.filter((f) => !links.includes(f)), renames, links, ...(await deployChanges(root, from)) };
+  return { files: files.filter((f) => !links.includes(f)), renames, links, analyzerConfig: await changedAnalyzerConfig(root, from), ...(await deployChanges(root, from)) };
 }
 
 /** Files changed between the base and HEAD (added, copied, modified, renamed) inside the package directories. */
@@ -343,7 +353,7 @@ function resolveInside(root, file) {
 
 /**
  * Run the gate. Returns `{ record, exitCode }`: exit code 1 when a new violation
- * at or above the threshold exists, a link, submodule or replacement changed,
+ * at or above the threshold exists, a link, submodule, replacement or the Code Analyzer config changed,
  * or the scan could not run, else 0.
  *
  * @param {object} config Loaded sfdt config.
@@ -353,6 +363,7 @@ function resolveInside(root, file) {
  * @param {number} [options.severityThreshold] 1 (Critical) to 5 (Info); default 3.
  * @param {boolean} [options.allowReplacements] Pass although `replacements` changed; the record still lists them.
  * @param {boolean} [options.allowRegistryCustomizations] Pass although `registryCustomizations` changed; the record still says so.
+ * @param {boolean} [options.allowAnalyzerConfig] Pass although the Code Analyzer config changed; the record still lists it.
  * @param {boolean} [options.updateBaseline] Write the current violations to the baseline and pass.
  */
 export async function runQualityGate(config, options = {}) {
@@ -365,8 +376,8 @@ export async function runQualityGate(config, options = {}) {
   const fullScan = !!options.updateBaseline && !options.base;
   const base = options.base || (fullScan ? null : await defaultBase(root));
 
-  const { files: changedFiles, renames, links, replacements, registry } = fullScan
-    ? { files: await allSourceFiles(config), renames: [], links: [], replacements: [], registry: false }
+  const { files: changedFiles, renames, links, replacements, registry, analyzerConfig } = fullScan
+    ? { files: await allSourceFiles(config), renames: [], links: [], replacements: [], registry: false, analyzerConfig: [] }
     : await changedSourceChanges(config, base);
 
   let baseline = null;
@@ -418,7 +429,7 @@ export async function runQualityGate(config, options = {}) {
   const passed = options.updateBaseline
     ? codeAnalyzer.status === 'ok'
     : codeAnalyzer.status === 'ok' && codeAnalyzer.blocking === 0 && links.length === 0 && (replacements.length === 0 || !!options.allowReplacements) &&
-      (!registry || !!options.allowRegistryCustomizations);
+      (!registry || !!options.allowRegistryCustomizations) && (analyzerConfig.length === 0 || !!options.allowAnalyzerConfig);
   const record = {
     passed,
     threshold,
@@ -429,6 +440,8 @@ export async function runQualityGate(config, options = {}) {
     replacementsAllowed: !!options.allowReplacements,
     changedRegistryCustomizations: registry,
     registryCustomizationsAllowed: !!options.allowRegistryCustomizations,
+    changedAnalyzerConfig: analyzerConfig.map(showControlChars),
+    analyzerConfigAllowed: !!options.allowAnalyzerConfig,
     baseline: baselineInfo,
     codeAnalyzer,
     flow,

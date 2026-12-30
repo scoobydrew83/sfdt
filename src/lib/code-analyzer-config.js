@@ -65,6 +65,17 @@ function lowerCaseKeys(value) {
   return Object.fromEntries(entriesOf(value).map(([key, set]) => [key.toLowerCase(), set]));
 }
 
+/** The files in the project that choose what Code Analyzer reports, whether they exist or not. */
+export function analyzerConfigFiles(projectRoot) {
+  let ignoreFile;
+  try {
+    ignoreFile = lowerCaseKeys(lowerCaseKeys(lowerCaseKeys(readConfigs(projectRoot)[0]?.config).engines).eslint).eslint_ignore_file;
+  } catch {
+    ignoreFile = null;
+  }
+  return [...CONFIG_FILES, ...(typeof ignoreFile === 'string' && ignoreFile ? [ignoreFile] : [])];
+}
+
 /**
  * The config to give Code Analyzer with `--config-file`, as JSON, or '' to let it read the project's own
  * (with the opt-in). Its ESLint rules load `react` and `eslint-import-resolver-node` from the project; the

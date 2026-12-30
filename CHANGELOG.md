@@ -57,6 +57,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`sfdt quality --gate` fails when `registryCustomizations` in `sfdx-project.json` is new or changed.** With it a
   branch could make `sf` deploy a file such as `Evil.dat` as Apex, which Code Analyzer does not read as Apex. Review it,
   then pass the new `--allow-registry-customizations`.
+- **`sfdt quality --gate` fails when `code-analyzer.yml` (or `.yaml`) is new, changed or deleted**, or the ESLint ignore file it
+  names. A branch could list its own files under `ignores`, and the gate passed without a word about them. Review it, then
+  pass the new `--allow-analyzer-config`.
 - **PR comments of `sfdt pr comment` and `sfdt quality --gate` show text from the branch as code**, such as file names,
   rule messages and test names, so it cannot add a link, a mention or formatting.
 - **AI commands with the `openai` provider no longer load the project's own Codex settings.** In a repository you trust in

@@ -642,6 +642,7 @@ sfdt quality --fix-plan         # run analyzer + AI fix plan
 | `--base <ref>` | With `--gate`: base git ref for the changed files. Without it sfdt takes `defaultBranch` from `.sfdt/config.json` on the default branch of `origin`, or that branch itself |
 | `--allow-replacements` | With `--gate`: pass although `replacements` in `sfdx-project.json` or `.sf/config.json` changed since the base; review them first |
 | `--baseline <file>` | With `--gate`: baseline file inside the project (default `.sfdt/quality-baseline.json`) |
+| `--allow-analyzer-config` | With `--gate`: pass although `code-analyzer.yml` (or `.yaml`), or the ESLint ignore file it names, changed since the base; review it first |
 | `--allow-registry-customizations` | With `--gate`: pass although `registryCustomizations` in `sfdx-project.json` changed since the base; review them first |
 | `--update-baseline` | With `--gate`: write the current violations to the baseline; without `--base` this scans every package directory |
 | `--severity-threshold <n>` | With `--gate`: fail on new violations of this severity or worse, `1` (Critical) to `5` (Info); default `3` (Moderate) |
@@ -679,7 +680,9 @@ change to a file it puts in place (`replaceWithFile`), fails the gate too: `sf` 
 other code than was scanned. `changedReplacements` in `--json` lists them; after a review, pass `--allow-replacements`.
 A new or changed `registryCustomizations` in `sfdx-project.json` also fails the gate: with it `sf` can deploy a file with any suffix as
 Apex, which Code Analyzer does not read as Apex. After a review, pass `--allow-registry-customizations`; later changes to files with
-such a suffix are still not scanned as Apex. No changed source files is a pass. Create the first baseline with
+such a suffix are still not scanned as Apex. A new, changed or deleted `code-analyzer.yml` (or `.yaml`), or ESLint ignore file it
+names, fails the gate as well: `ignores`, `rules`, `suppressions` and `disable_engine` can keep the branch's own files out of the scan.
+`changedAnalyzerConfig` in `--json` lists it; after a review, pass `--allow-analyzer-config`. No changed source files is a pass. Create the first baseline with
 `sfdt quality --gate --update-baseline` and commit `.sfdt/quality-baseline.json`; refresh it the same
 way after a deliberate clean-up. A baseline can hide old debt, so review its diff like code.
 Without `--base`, the config of the checked branch does not choose the base. A checkout that does not know the default
@@ -1367,7 +1370,7 @@ With `--json`, `--fail-on` or `--comment` the AI provider runs without blocking 
 
 Code Analyzer loads `code-analyzer.yml` (or `.yaml`) from the project folder. Some of its settings run code: `eslint_config_file` and `auto_discover_eslint_config` load a JavaScript file, `python_command` and `java_command` start a program, and `java_classpath_entries` loads Java classes. A PMD ruleset (`custom_rulesets`) can read environment variables and local files and send them to a server. A branch you review can set them, so `sfdt review`, `sfdt quality`, `sfdt quality --gate` and the dashboard do not start Code Analyzer when the file has any setting that is not known to be safe. They name the setting; `sfdt quality --gate` then fails, because the scan did not run.
 
-Rule overrides, `ignores`, `suppressions`, custom regex rules and the file `sf code-analyzer config` generates work as before. sfdt gives Code Analyzer these settings with `--config-file` and adds an ESLint config of its own, so that ESLint loads code from the installation of Code Analyzer only, not from the project's `node_modules`. In a project that sets `eslint_ignore_file`, ESLint comments in the source (`eslint-disable` and others) then have no effect, because such a comment can turn on a rule that runs the project's `.eslintrc.js`. If you trust the repository, set `SFDT_ALLOW_UNSAFE_CONFIG=1` to run Code Analyzer with every setting.
+Rule overrides, `ignores`, `suppressions`, custom regex rules and the file `sf code-analyzer config` generates work as before. `sfdt quality --gate` fails when a branch changes them, until you pass `--allow-analyzer-config`. sfdt gives Code Analyzer these settings with `--config-file` and adds an ESLint config of its own, so that ESLint loads code from the installation of Code Analyzer only, not from the project's `node_modules`. In a project that sets `eslint_ignore_file`, ESLint comments in the source (`eslint-disable` and others) then have no effect, because such a comment can turn on a rule that runs the project's `.eslintrc.js`. If you trust the repository, set `SFDT_ALLOW_UNSAFE_CONFIG=1` to run Code Analyzer with every setting.
 
 ---
 

@@ -197,6 +197,46 @@ it('fails when registryCustomizations is new or changed, and passes when it stay
   expect((await gate({ base: 'base' })).exitCode).toBe(0);
 });
 
+const IGNORES = 'ignores:\n  files: ["**/A.cls"]\n';
+const IGNORE_FILE = 'engines:\n  eslint:\n    eslint_ignore_file: .eslintignore\n';
+
+it.each([
+  ['a new code-analyzer.yml', {}, { 'code-analyzer.yml': IGNORES }, ['code-analyzer.yml']],
+  ['a changed code-analyzer.yaml', { 'code-analyzer.yaml': 'rules: {}\n' }, { 'code-analyzer.yaml': IGNORES }, ['code-analyzer.yaml']],
+  ['a changed ESLint ignore file', { 'code-analyzer.yml': IGNORE_FILE, '.eslintignore': '' }, { '.eslintignore': '*' }, ['.eslintignore']],
+])('fails when the branch has %s', async (_name, before, files, expected) => {
+  await commit(before);
+  await onABranch({ ...files, 'force-app/A.cls': 'class A { }' });
+  const { record, exitCode } = await gate({ base: 'base' });
+  expect(record.changedAnalyzerConfig).toEqual(expected);
+  expect(exitCode).toBe(1);
+  expect(renderQualitySummary(record)).toContain('The gate fails; review it, then run it with --allow-analyzer-config');
+  const allowed = await gate({ base: 'base', allowAnalyzerConfig: true });
+  expect(allowed.exitCode).toBe(0);
+  expect(allowed.record.changedAnalyzerConfig).toEqual(expected);
+  expect(renderQualitySummary(allowed.record)).toContain('Accepted with --allow-analyzer-config');
+});
+
+it('fails when the Code Analyzer config leads through a link to a changed file, or is deleted', async () => {
+  await commit({ 'config/ca.yml': 'rules: {}\n' });
+  await fs.symlink('config/ca.yml', path.join(root, 'code-analyzer.yml'));
+  await commit({});
+  await onABranch({ 'config/ca.yml': IGNORES });
+  expect(await gate({ base: 'base' })).toMatchObject({ exitCode: 1, record: { changedAnalyzerConfig: ['code-analyzer.yml'] } });
+  await git('tag', '-f', 'base');
+  await fs.remove(path.join(root, 'code-analyzer.yml'));
+  await commit({});
+  expect(await gate({ base: 'base' })).toMatchObject({ exitCode: 1, record: { changedAnalyzerConfig: ['code-analyzer.yml'] } });
+});
+
+it('passes when the Code Analyzer config is as it was at the base, or is not committed', async () => {
+  await commit({ 'code-analyzer.yml': IGNORES });
+  await onABranch({ 'force-app/A.cls': 'class A { }' });
+  expect(await gate({ base: 'base' })).toMatchObject({ exitCode: 0, record: { changedAnalyzerConfig: [] } });
+  await write('code-analyzer.yaml', IGNORES);
+  expect((await gate({ base: 'base' })).exitCode).toBe(0);
+});
+
 it('reads replacements of a project in a subfolder', async () => {
   root = path.join(top, 'sfdx');
   await fs.ensureDir(root);
