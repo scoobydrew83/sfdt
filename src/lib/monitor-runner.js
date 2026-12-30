@@ -1008,7 +1008,8 @@ export async function runBackup(orgAlias, config, { onProgress, onEvidence } = {
         status: 'warn',
         summary:
           `Partial backup: ${counted} in ${outDir}; ${missing} not confirmed in the backup, ${errors.length + (notAsked ? 1 : 0)} reason(s) reported` +
-          (partial.length > 0 ? `; ${partial.length} Profile or PermissionSet file(s) hold only part of their access` : ''),
+          (partial.length > 0 ? `; ${partial.length} Profile or PermissionSet file(s) hold only part of their access` : '') +
+          `${cannotList && `; ${cannotList}`}`,
         findings,
         outDir,
         retrieved,

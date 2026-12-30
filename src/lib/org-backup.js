@@ -195,7 +195,9 @@ async function compare(git, base, retrieved, seen) {
     }
     return false;
   };
-  const accessIsPartial = TYPES_NAMED_IN_ACCESS_FILES.some((type) => seen.unlisted.has(type));
+  const recordedTypes = new Set([...before.values()].flatMap(({ type, parent }) => [type, parent?.type]));
+  // GUARD(test: test/integration/org-backup.test.js::G10: a Profile file does not lose the access to a type that the org refuses to list, when the branch holds a component of it): a refusal can be a passing fault, and the files then lack the access to that type
+  const accessIsPartial = TYPES_NAMED_IN_ACCESS_FILES.some((type) => seen.unlisted.has(type) || (seen.unlistable.has(type) && recordedTypes.has(type)));
   const isPartial = (key, { type }) => seen.partial.has(key) || (accessIsPartial && ACCESS_TYPES.includes(type));
   const isUncertain = async (key, component, old) =>
     seen.unconfirmed.has(key) ||

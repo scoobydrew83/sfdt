@@ -184,7 +184,7 @@ describe('a component that is not confirmed', () => {
     expect(first.commit).toMatchObject({ unlistedTypes: [], partial: [] });
     change((o) => { o.refused = ['Layout']; });
     const { result, commit } = project.backup();
-    expect(commit).toMatchObject({ deleted: [], kept: ['Layout:Invoice__c-Main'] });
+    expect(commit).toMatchObject({ deleted: [], kept: ['Layout:Invoice__c-Main', 'Profile:Admin'] });
     expect(result.status).toBe('warn');
   });
 
@@ -213,6 +213,16 @@ describe('a component that is not confirmed', () => {
     change((o) => { o.unlistable = ['ApexClass']; o.access = 'v2'; });
     expect(project.backup().commit).toMatchObject({ changed: [], unlistedTypes: ['ApexClass'], kept: expect.arrayContaining(['Profile:Admin']) });
     change((o) => { o.unlistable = ['StaticResource']; });
+    expect(project.backup().commit).toMatchObject({ changed: ['Profile:Admin'], kept: [] });
+  });
+
+  it('G10: a Profile file does not lose the access to a type that the org refuses to list, when the branch holds a component of it', () => {
+    project.backup();
+    change((o) => { o.refused = ['ApexClass']; o.access = 'v2'; });
+    const { result, commit } = project.backup();
+    expect(commit).toMatchObject({ changed: [], deleted: [], kept: expect.arrayContaining(['ApexClass:Alpha', 'Profile:Admin']) });
+    expect(result.status).toBe('warn');
+    change((o) => { delete o.refused; });
     expect(project.backup().commit).toMatchObject({ changed: ['Profile:Admin'], kept: [] });
   });
 
