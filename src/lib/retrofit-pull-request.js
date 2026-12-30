@@ -1,3 +1,5 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
 import { execa } from './exec.js';
 import { redactSensitiveData } from './audit-logger.js';
 import { isGhAvailable } from './github-pr.js';
@@ -110,6 +112,7 @@ export async function openRetrofitBranch({ cwd, source }) {
         return { action: 'created', branch, base, url: created.trim().split('\n').at(-1), sha };
       } finally {
         const restored = await git.run(['read-tree', '-m', '-u', tree, head], { env });
+        for (const folder of stagePaths) await fs.mkdir(path.join(cwd, folder), { recursive: true });
         if (restored.failed) warn(`The retrieved files are still in the project, uncommitted: ${reasonOf(restored)}`);
       }
     });

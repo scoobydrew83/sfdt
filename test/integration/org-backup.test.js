@@ -160,7 +160,7 @@ describe('a component that is not confirmed', () => {
     change((o) => { o.unlistable = ['ApexClass']; delete o.types.Layout['Invoice__c-Main']; });
     const { result, commit } = project.backup();
     expect(commit.deleted).toEqual(['Layout:Invoice__c-Main']);
-    expect(commit.kept).toEqual(['ApexClass:Alpha', 'ApexClass:Beta', 'ApexClass:Gamma']);
+    expect(commit.kept).toEqual(['ApexClass:Alpha', 'ApexClass:Beta', 'ApexClass:Gamma', 'Profile:Admin']);
     expect(commit.unlistedTypes).toEqual(['ApexClass']);
     expect(result.status).toBe('warn');
   });
@@ -182,6 +182,15 @@ describe('a component that is not confirmed', () => {
     expect(textOf('profiles/Admin.profile-meta.xml')).toContain('all of it');
     change((o) => { delete o.manifestFails; });
     expect(project.backup().commit.changed).toEqual(['Profile:Admin']);
+  });
+
+  it('G10: a Profile file does not lose the access to a type that could not be listed', () => {
+    change(({ types }) => { types.StaticResource = {}; });
+    project.backup();
+    change((o) => { o.unlistable = ['ApexClass']; o.access = 'v2'; });
+    expect(project.backup().commit).toMatchObject({ changed: [], unlistedTypes: ['ApexClass'], kept: expect.arrayContaining(['Profile:Admin']) });
+    change((o) => { o.unlistable = ['StaticResource']; });
+    expect(project.backup().commit).toMatchObject({ changed: ['Profile:Admin'], kept: [] });
   });
 
   it('G10: a Profile file recorded for the first time with only part of its access is named', () => {

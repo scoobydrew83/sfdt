@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { ACCESS_TYPES } from './access-retrieve.js';
 import { gitIn, identity, readRemote, reasonOf, remoteOf, withOwnIndex } from './git-objects.js';
 import { runBackup } from './monitor-runner.js';
 import { result, summarize } from './check-result.js';
@@ -23,6 +24,10 @@ const FOLDER_CONTENT = {
   EmailFolder: 'EmailTemplate',
   EmailTemplateFolder: 'EmailTemplate',
 };
+const TYPES_NAMED_IN_ACCESS_FILES = [
+  'ApexClass', 'ApexPage', 'Bot', 'CustomApplication', 'CustomObject', 'CustomPermission', 'CustomTab', 'DataCategoryGroup',
+  'ExternalCredential', 'ExternalDataSource', 'Flow', 'Layout', 'RecordType', 'ServicePresenceStatus',
+];
 const ORDER_VARIES = new Set(['CleanDataService']);
 
 export const defaultBackupBranch = (orgAlias) => `sfdt-backup/${String(orgAlias).replace(/[^a-z0-9_-]/gi, '_')}`;
@@ -188,9 +193,11 @@ async function compare(git, base, retrieved, seen) {
     }
     return false;
   };
+  const accessIsPartial = TYPES_NAMED_IN_ACCESS_FILES.some((type) => seen.unlisted.has(type));
+  const isPartial = (key, { type }) => seen.partial.has(key) || (accessIsPartial && ACCESS_TYPES.includes(type));
   const isUncertain = async (key, component, old) =>
     seen.unconfirmed.has(key) ||
-    seen.partial.has(key) ||
+    isPartial(key, component) ||
     component.files.some((file) => seen.overwritten.has(file)) ||
     (component.parent && seen.unconfirmed.has(component.parent.key) && !seen.confirmed.has(key)) ||
     lacksPart(key, old);
@@ -210,7 +217,7 @@ async function compare(git, base, retrieved, seen) {
       report.kept.push(old.name);
       continue;
     }
-    if (seen.partial.has(key)) report.partial.push(component.name);
+    if (isPartial(key, component)) report.partial.push(component.name);
     let changed = false;
     for (const file of old?.files ?? []) {
       if (retrieved.has(file)) continue;

@@ -55,6 +55,7 @@ describe('sfdt retrofit --pull-request', () => {
     expect(project.git('rev-parse', 'HEAD')).toBe(head);
     expect(project.git('symbolic-ref', '--short', 'HEAD')).toBe('main');
     expect(project.git('status', '--porcelain')).toBe('?? notes.txt');
+    expect(fs.readdirSync(path.join(project.dir, 'force-app'))).toEqual([]);
     expect(gh().prs).toMatchObject([{ headRefName: BRANCH, baseRefName: 'main', title: 'chore: retrofit metadata from prod' }]);
     expect(project.sfCalls().join()).not.toMatch(/deploy/);
   });
