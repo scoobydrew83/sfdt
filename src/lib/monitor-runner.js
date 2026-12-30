@@ -6,7 +6,7 @@ import { execa } from './exec.js';
 import { ORG_HEALTH_THRESHOLDS } from '@sfdt/flow-core';
 import { query, safeParse, toSoqlDate } from './org-query.js';
 import { result, errored, degraded, unreadable, oneLine, summarize } from './check-result.js';
-import { fetchOrgInventory, listMetadataTypes } from './org-inventory.js';
+import { fetchOrgInventory, listMetadataTypes, notCoveredMessage } from './org-inventory.js';
 import { parallelRetrieve, stagingDirName } from './parallel-retrieve.js';
 import { ACCESS_TYPES, completeAccessFiles } from './access-retrieve.js';
 import { forceIgnoredDirectory } from './forceignore.js';
@@ -888,8 +888,9 @@ async function countFiles(dir) {
  *   files that describe access (Profile, PermissionSet, MutingPermissionSet,
  *   PermissionSetGroup) come from one request that named the whole inventory.
  * - `warn`: some could not be confirmed there, or some of those access files
- *   hold only the access for the components of their own batch, and the
- *   findings say which and why.
+ *   hold only the access for the components of their own batch, or a type or
+ *   folder of the org could not be listed, and the findings say which and why.
+ *   A type the org itself cannot list is named in the summary of an `ok` backup.
  * - `error`: the folder holds nothing (it is removed again), the inventory was
  *   empty, or components are missing and nothing says why.
  *
@@ -908,9 +909,10 @@ async function countFiles(dir) {
  *   result that is not `error` is returned, with what the org answered:
  *   `confirmed` and `unconfirmed` (`Type:Name` of the listed components with and
  *   without a file in the folder), `partial` (the access files that hold only
- *   part of their access), `askedTypes` and `unlistedTypes` (metadata types), and
+ *   part of their access), `askedTypes`, `unlistedTypes` (could not be listed, or
+ *   not all their folders could), `unlistableTypes` (the org cannot list them), and
  *   `overwritten` (files that two batches wrote with different content, relative
- *   to `outDir`). Whoever passes it reports `unlistedTypes`.
+ *   to `outDir`).
  * @returns {Promise<{id, title, status, summary, findings, outDir?, retrieved?, total?, files?}>}
  */
 export async function runBackup(orgAlias, config, { onProgress, onEvidence } = {}) {
@@ -920,10 +922,10 @@ export async function runBackup(orgAlias, config, { onProgress, onEvidence } = {
     const { projectRoot, outDir } = resolveBackupDir(orgAlias, config);
 
     const askedTypes = onEvidence ? await listMetadataTypes(orgAlias) : [];
-    const unlistedTypes = [];
-    const inventory = onEvidence
-      ? await fetchOrgInventory(orgAlias, config, { onUnlisted: ({ types }) => unlistedTypes.push(...types) })
-      : await fetchOrgInventory(orgAlias, config);
+    let unlisted = { failed: [], unlistable: [], folders: [] };
+    const inventory = await fetchOrgInventory(orgAlias, config, { onUnlisted: (u) => { unlisted = u; } });
+    const notAsked = notCoveredMessage({ ...unlisted, unlistable: [] }, orgAlias);
+    const cannotList = notCoveredMessage({ failed: [], folders: [], unlistable: unlisted.unlistable }, orgAlias);
     await fs.ensureDir(outDir);
 
     const { retrieved, total, errors, successfulMembers = [], unknownTypes = [], overwritten = [] } = await parallelRetrieve(inventory, config, {
@@ -963,6 +965,8 @@ export async function runBackup(orgAlias, config, { onProgress, onEvidence } = {
 
     const files = await countFiles(outDir);
     const findings = errors.slice(0, 20).map((e) => ({ batch: e.batch, error: oneLine(e.error, FINDING_MAX_LENGTH) }));
+    // GUARD(test: test/lib/monitor-runner.test.js::U100: a backup that could not list a type or a folder is not ok, and says which): what was never listed would pass for backed up
+    if (notAsked) findings.unshift({ batch: [], error: oneLine(`Not in the backup: ${notAsked}`, FINDING_MAX_LENGTH) });
 
     if (files === 0) {
       // GUARD(test: test/lib/monitor-runner.test.js::an empty folder that a failed backup made does not stay): an empty folder would pass for a backup
@@ -994,15 +998,16 @@ export async function runBackup(orgAlias, config, { onProgress, onEvidence } = {
       const confirmed = new Set(successfulMembers);
       const listed = [...inventory].flatMap(([type, names]) => [...names].map((name) => `${type}:${name}`));
       const unconfirmed = listed.filter((member) => !confirmed.has(member));
-      onEvidence({ confirmed: [...confirmed], unconfirmed, partial, askedTypes, unlistedTypes, overwritten });
+      const unlistedTypes = [...new Set([...unlisted.failed, ...unlisted.folders.map(({ type }) => type)])];
+      onEvidence({ confirmed: [...confirmed], unconfirmed, partial, askedTypes, unlistedTypes, unlistableTypes: unlisted.unlistable, overwritten });
     }
-    if (missing > 0 || errors.length > 0) {
+    if (missing > 0 || errors.length > 0 || notAsked) {
       return {
         id,
         title,
         status: 'warn',
         summary:
-          `Partial backup: ${counted} in ${outDir}; ${missing} not confirmed in the backup, ${errors.length} reason(s) reported` +
+          `Partial backup: ${counted} in ${outDir}; ${missing} not confirmed in the backup, ${errors.length + (notAsked ? 1 : 0)} reason(s) reported` +
           (partial.length > 0 ? `; ${partial.length} Profile or PermissionSet file(s) hold only part of their access` : ''),
         findings,
         outDir,
@@ -1015,7 +1020,7 @@ export async function runBackup(orgAlias, config, { onProgress, onEvidence } = {
       id,
       title,
       status: 'ok',
-      summary: `Backed up ${retrieved}/${total} component(s) (${files} file(s)) to ${outDir}`,
+      summary: `Backed up ${retrieved}/${total} component(s) (${files} file(s)) to ${outDir}${cannotList && `; ${cannotList}`}`,
       findings,
       outDir,
       retrieved,

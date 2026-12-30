@@ -49,6 +49,13 @@ export default function ScanPage() {
     ? Object.entries(scanData.inventory).sort(([a], [b]) => a.localeCompare(b))
     : [];
 
+  const missed = scanData?.notCovered ?? {};
+  const notCovered = [
+    missed.failed?.length ? `${missed.failed.length} type(s) could not be listed (${missed.failed.join(', ')})` : null,
+    missed.unlistable?.length ? `the org cannot list ${missed.unlistable.length} type(s) (${missed.unlistable.join(', ')})` : null,
+    missed.folders?.length ? `${missed.folders.length} folder(s) could not be listed (${missed.folders.map((f) => `${f.type} in ${f.folder}`).join(', ')})` : null,
+  ].filter(Boolean);
+
   const currentMembers = scanData && selectedType
     ? (scanData.inventory[selectedType] ?? [])
     : [];
@@ -137,6 +144,11 @@ export default function ScanPage() {
 
       {!running && scanData && (
         <>
+          {notCovered.length > 0 && (
+            <div className="alert alert-warning mb-4" role="alert">
+              <span>Not in this inventory: {notCovered.join('; ')}</span>
+            </div>
+          )}
           <div className="stats-grid mb-6" style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}>
             <StatCard label="Types"   value={scanData.summary.totalTypes}   accent="brand" />
             <StatCard label="Members" value={scanData.summary.totalMembers} accent="brand" />

@@ -137,6 +137,11 @@ function parentTypeOf(type) {
   return parentTypes.get(type.name) ?? null;
 }
 
+/** True for a type whose members belong to a member of another type (CustomField, ListView, WorkflowAlert). */
+export function isChildType(typeName) {
+  return parentTypeOf({ name: typeName }) !== null;
+}
+
 /**
  * See ResolvedComponent.tail. Always the shortest end of the path that can
  * name the component: a tail that is too short only adds doubt, one that is

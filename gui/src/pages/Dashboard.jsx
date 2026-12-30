@@ -66,17 +66,20 @@ export default function Dashboard({ project }) {
 
   // GUARD(test: gui/src/pages/Dashboard.test.jsx::U021: with no drift snapshot yet the card does not say Clean): no snapshot and a failed check are not clean
   const driftFailed     = drift?.status === 'error';
-  const driftRead       = drift?.status === 'drift' || drift?.status === 'clean';
+  const driftRead       = ['drift', 'clean', 'incomplete'].includes(drift?.status);
   const driftComponents = driftRead ? (drift?.components ?? []) : [];
-  const driftedCount    = driftComponents.filter((c) => (c.drift ?? '').toLowerCase() !== 'clean').length;
-  const driftValue      = driftFailed ? 'Error' : driftRead ? (driftedCount === 0 ? 'Clean' : driftedCount) : '—';
+  // GUARD(test: gui/src/pages/Dashboard.test.jsx::U024: an incomplete drift check is shown as incomplete with the number not compared, never as Clean or as no scan): a component that was not compared is neither clean nor drifted
+  const notComparedCount = driftComponents.filter((c) => c.drift === 'Not compared').length;
+  const driftedCount    = driftComponents.filter((c) => (c.drift ?? '').toLowerCase() !== 'clean').length - notComparedCount;
+  const driftIncomplete = driftedCount === 0 && (drift?.status === 'incomplete' || notComparedCount > 0);
+  const driftValue      = driftFailed ? 'Error' : driftRead ? (driftedCount > 0 ? driftedCount : driftIncomplete ? 'Incomplete' : 'Clean') : '—';
   const driftTrend      = driftFailed
     ? 'Check failed'
     : driftRead
-      ? (driftedCount > 0 ? `▲ ${driftedCount} drifted` : 'No drift')
+      ? (driftedCount > 0 ? `▲ ${driftedCount} drifted` : driftIncomplete ? `${notComparedCount} not compared` : 'No drift')
       : undefined;
-  const driftTrendColor = driftFailed || driftedCount > 0 ? 'danger' : 'success';
-  const driftAccent     = driftFailed ? 'red' : !driftRead ? 'brand' : driftedCount > 0 ? 'red' : 'green';
+  const driftTrendColor = driftFailed || driftedCount > 0 || driftIncomplete ? 'danger' : 'success';
+  const driftAccent     = driftFailed ? 'red' : !driftRead ? 'brand' : driftedCount > 0 || driftIncomplete ? 'red' : 'green';
   const driftSparkline  = driftRead ? Array(7).fill(driftedCount) : undefined;
 
   const deployHistory   = deploys?.history ?? [];
@@ -152,7 +155,9 @@ export default function Dashboard({ project }) {
       type: drift.status === 'clean' ? 'success' : driftFailed ? 'error' : 'warn',
       title: driftFailed
         ? 'Drift check failed — drift is unknown'
-        : `Drift check — ${driftedCount} component${driftedCount !== 1 ? 's' : ''} differ`,
+        : driftIncomplete
+          ? `Drift check — incomplete, ${notComparedCount} component${notComparedCount !== 1 ? 's' : ''} not compared`
+          : `Drift check — ${driftedCount} component${driftedCount !== 1 ? 's' : ''} differ`,
       meta: drift.date ? new Date(drift.date).toLocaleString() : '',
       status: drift.status,
     });

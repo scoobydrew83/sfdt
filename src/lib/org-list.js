@@ -12,7 +12,8 @@ import { execa } from './exec.js';
  *
  * @param {{ cwd?: string }} [options] the project whose default org `isDefault` tells
  * @returns {Promise<Array<{alias: string|null, username: string, kind: 'sandbox'|'scratch'|'other',
- *   isDefault: boolean, isDevHub: boolean, expirationDate: string|null, isExpired: boolean}>>}
+ *   isDefault: boolean, isDevHub: boolean, expirationDate: string|null, isExpired: boolean,
+ *   tracksSource: boolean|null}>>} `tracksSource` is null when sf has not recorded it for the org
  */
 export async function listOrgs({ cwd } = {}) {
   let stdout;
@@ -46,6 +47,7 @@ export async function listOrgs({ cwd } = {}) {
         isDevHub: o.isDevHub === true || seen?.isDevHub === true,
         expirationDate: o.expirationDate ?? seen?.expirationDate ?? null,
         isExpired: o.isExpired === true || seen?.isExpired === true,
+        tracksSource: typeof o.tracksSource === 'boolean' ? o.tracksSource : (seen?.tracksSource ?? null),
       });
     }
   }

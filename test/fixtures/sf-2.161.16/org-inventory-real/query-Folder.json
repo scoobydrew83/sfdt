@@ -1,0 +1,40 @@
+{
+  "status": 0,
+  "result": {
+    "records": [
+      {
+        "attributes": {
+          "type": "Folder",
+          "url": "/services/data/v68.0/sobjects/Folder/<id>"
+        },
+        "Id": "00l000000000003AAA",
+        "DeveloperName": "EBotR_v3",
+        "ParentId": null,
+        "Type": "Report"
+      },
+      {
+        "attributes": {
+          "type": "Folder",
+          "url": "/services/data/v68.0/sobjects/Folder/<id>"
+        },
+        "Id": "00l000000000001AAA",
+        "DeveloperName": "X9Folder",
+        "ParentId": null,
+        "Type": "Report"
+      },
+      {
+        "attributes": {
+          "type": "Folder",
+          "url": "/services/data/v68.0/sobjects/Folder/<id>"
+        },
+        "Id": "00l000000000002AAA",
+        "DeveloperName": "X9Sub",
+        "ParentId": "00l000000000001AAA",
+        "Type": "Report"
+      }
+    ],
+    "totalSize": 3,
+    "done": true
+  },
+  "warnings": []
+}

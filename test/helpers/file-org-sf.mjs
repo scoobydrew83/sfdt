@@ -9,8 +9,8 @@ const answer = (result) => {
   process.stdout.write(JSON.stringify({ status: 0, result, warnings: [] }));
   process.exit(0);
 };
-const fail = (message) => {
-  process.stdout.write(JSON.stringify({ status: 1, name: 'Error', message, exitCode: 1 }));
+const fail = (message, name = 'Error') => {
+  process.stdout.write(JSON.stringify({ status: 1, name, message, exitCode: 1 }));
   process.exit(1);
 };
 
@@ -19,11 +19,18 @@ const command = argv.filter((arg) => /^[a-z]/.test(arg)).slice(0, 3).join(' ');
 
 if (command === 'org list metadata-types') {
   if (org.down) fail('the org did not answer');
-  answer({ metadataObjects: Object.keys(org.types).map((xmlName) => ({ xmlName })) });
+  answer({ metadataObjects: Object.keys(org.types).map((xmlName) => ({ xmlName, inFolder: xmlName === 'EmailTemplate' })) });
 }
 if (command.startsWith('org list metadata')) {
   const type = valueOf('--metadata-type');
   if (org.unlistable?.includes(type)) fail(`cannot list ${type}`);
+  if (org.refused?.includes(type)) fail(`INVALID_TYPE: ${type}`, 'sf:INVALID_TYPE');
+  const folderOf = (member) => member.split('/')[0];
+  if (type === 'EmailFolder') answer([...new Set(Object.keys(org.types.EmailTemplate).map(folderOf))].map((fullName) => ({ fullName, type, id: fullName })));
+  if (type === 'EmailTemplate') {
+    if (org.unlistable?.includes(valueOf('--folder'))) fail('cannot list the folder');
+    answer(Object.keys(org.types[type]).filter((member) => folderOf(member) === valueOf('--folder')).map((fullName) => ({ fullName, type })));
+  }
   answer(Object.keys(org.types[type] ?? {}).map((fullName) => ({ fullName, type })));
 }
 if (command === 'project retrieve start') {

@@ -1539,6 +1539,20 @@
           "description": "Target org alias to check for drift"
         },
         {
+          "flags": "--direction <pull|deploy>",
+          "name": "direction",
+          "required": false,
+          "default": "pull",
+          "description": "pull: what a retrieve from the org would change in the local source; deploy: what a deploy of the local source would change in the org"
+        },
+        {
+          "flags": "--fail-on-drift",
+          "name": "failOnDrift",
+          "required": false,
+          "default": null,
+          "description": "Exit 1 when drift is found"
+        },
+        {
           "flags": "--json",
           "name": "json",
           "required": false,
@@ -1970,6 +1984,13 @@
           "required": false,
           "default": null,
           "description": "Write a package.xml of source-only items to this file"
+        },
+        {
+          "flags": "--content",
+          "name": "content",
+          "required": false,
+          "default": null,
+          "description": "Also retrieve the components both sides hold and compare their content"
         }
       ],
       "subcommands": [],
@@ -5091,6 +5112,13 @@
           "required": false,
           "default": null,
           "description": "Push the retrofit commit on a branch of its own and open a GitHub pull request into the current branch, instead of deploying"
+        },
+        {
+          "flags": "--include-deletions",
+          "name": "includeDeletions",
+          "required": false,
+          "default": null,
+          "description": "Remove local components the source org does not have, in the retrofit commit (default: only report them)"
         },
         {
           "flags": "--execute",

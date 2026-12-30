@@ -214,11 +214,19 @@ describe('POST /api/command/run — streaming success', () => {
     expect(writeLog.mock.calls[0][2]).toEqual({ status: 'clean', components: [] });
 
     writeLog.mockClear();
-    parseSfdtLogLines.mockReturnValueOnce({ checks: [], components: [{ name: 'ExampleService', type: 'Unknown', drift: 'Modified' }] });
-    execa.mockReturnValue(fakeChild({ stdout: ['SFDT_LOG:component:ExampleService:Unknown:Modified'], exitCode: 0 }));
+    parseSfdtLogLines.mockReturnValueOnce({ checks: [], components: [{ name: 'ExampleService', type: 'ApexClass', drift: 'Modified' }] });
+    execa.mockReturnValue(fakeChild({ stdout: ['SFDT_LOG:component:ExampleService:ApexClass:Modified'], exitCode: 0 }));
     await request(app).post('/api/command/run').set('X-SFDT-CSRF', csrf).send({ command: 'drift' });
     expect(writeLog.mock.calls[0][2].status).toBe('drift');
     expect(writeLog.mock.calls[0][2].components).toHaveLength(1);
+  });
+
+  it('U024: a drift run whose only components were not compared is incomplete, never clean', async () => {
+    const components = [{ name: 'Sales/', type: 'Report', drift: 'Not compared', reason: 'a folder' }];
+    parseSfdtLogLines.mockReturnValueOnce({ checks: [], components, drift: { direction: 'pull', comparedBy: 'content' } });
+    execa.mockReturnValue(fakeChild({ stdout: ['SFDT_LOG:component:Sales/:Report:Not compared:a folder'], exitCode: 0 }));
+    await request(app).post('/api/command/run').set('X-SFDT-CSRF', csrf).send({ command: 'drift' });
+    expect(writeLog.mock.calls[0][2]).toEqual({ status: 'incomplete', direction: 'pull', comparedBy: 'content', components });
   });
 
   it('writes a raw JSON log for a non-structured command (deploy)', async () => {

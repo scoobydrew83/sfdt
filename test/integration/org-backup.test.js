@@ -165,6 +165,29 @@ describe('a component that is not confirmed', () => {
     expect(result.status).toBe('warn');
   });
 
+  it('G10: records what lives in folders, and keeps all of a type when one of its folders could not be listed', () => {
+    const mail = (name) => ({ [`email/${name}.email`]: `${name}\n`, [`email/${name}.email-meta.xml`]: '<EmailTemplate/>\n' });
+    change(({ types }) => { types.EmailTemplate = { 'Sales/Hi': mail('Sales/Hi'), 'Sales/Bye': mail('Sales/Bye'), 'Help/Yes': mail('Help/Yes') }; });
+    expect(project.backup().commit.added).toEqual(expect.arrayContaining(['EmailTemplate:Help/Yes', 'EmailTemplate:Sales/Bye', 'EmailTemplate:Sales/Hi']));
+    change((o) => { o.unlistable = ['Help']; delete o.types.EmailTemplate['Sales/Bye']; });
+    const { result, commit } = project.backup();
+    expect(commit).toMatchObject({ deleted: [], kept: ['EmailTemplate:Help/Yes', 'EmailTemplate:Sales/Bye'], unlistedTypes: ['EmailTemplate'] });
+    expect(result.status).toBe('warn');
+    change((o) => { delete o.unlistable; });
+    expect(project.backup().commit).toMatchObject({ deleted: ['EmailTemplate:Sales/Bye'], kept: [], unlistedTypes: [] });
+  });
+
+  it('G10: a type that the org refuses to list is no reason to warn, unless the branch holds a component of it', () => {
+    change((o) => { o.types.StaticResource = {}; o.refused = ['StaticResource']; });
+    const first = project.backup();
+    expect(first.result.status).toBe('ok');
+    expect(first.commit).toMatchObject({ unlistedTypes: [], partial: [] });
+    change((o) => { o.refused = ['Layout']; });
+    const { result, commit } = project.backup();
+    expect(commit).toMatchObject({ deleted: [], kept: ['Layout:Invoice__c-Main'] });
+    expect(result.status).toBe('warn');
+  });
+
   it('G10: keeps its last version when the org no longer names its type', () => {
     project.backup();
     change(({ types }) => delete types.Layout);

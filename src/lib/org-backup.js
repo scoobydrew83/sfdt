@@ -142,7 +142,7 @@ function inOneOrder(lines) {
 }
 const ordered = (text) => inOneOrder(text.trimEnd().split(/\r?\n/)).join('\n');
 
-function readEvidence({ confirmed, unconfirmed, partial, askedTypes, unlistedTypes, overwritten }) {
+function readEvidence({ confirmed, unconfirmed, partial, askedTypes, unlistedTypes, unlistableTypes, overwritten }) {
   const partsOfFile = new Map();
   for (const member of unconfirmed) {
     const cut = member.indexOf(':');
@@ -156,6 +156,7 @@ function readEvidence({ confirmed, unconfirmed, partial, askedTypes, unlistedTyp
     partial: new Set(partial.map(keyOfMember)),
     asked: new Set(askedTypes.map(typeOf)),
     unlisted: new Set(unlistedTypes.map(typeOf)),
+    unlistable: new Set(unlistableTypes.map(typeOf)),
     overwritten: new Set(overwritten.map((file) => `${SOURCE_DIR}/${file.split(path.sep).join('/')}`)),
     partsOfFile,
   };
@@ -164,7 +165,8 @@ function readEvidence({ confirmed, unconfirmed, partial, askedTypes, unlistedTyp
 function isGone(component, key, seen) {
   const { type, parent } = component;
   if (!type || seen.unconfirmed.has(key) || seen.confirmed.has(key) || seen.partsOfFile.has(key)) return false;
-  if (seen.unlisted.has(typeOf(type)) || (parent && seen.unlisted.has(typeOf(parent.type)))) return false;
+  const notListed = (name) => seen.unlisted.has(typeOf(name)) || seen.unlistable.has(typeOf(name));
+  if (notListed(type) || (parent && notListed(parent.type))) return false;
   if (parent && seen.confirmed.has(parent.key)) return true;
   if (parent && seen.unconfirmed.has(parent.key)) return false;
   return seen.asked.has(typeOf(parent?.type ?? type));

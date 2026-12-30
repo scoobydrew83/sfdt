@@ -64,12 +64,12 @@ vi.mock('../../src/lib/flow-rollback-runner.js', () => ({
   runFlowRollback: vi.fn(),
 }));
 
-const { fetchInventorySpy, diffInventoriesSpy } = vi.hoisted(() => ({
-  fetchInventorySpy: vi.fn(),
-  diffInventoriesSpy: vi.fn(),
+const { scanOrgSpy, runCompareSpy } = vi.hoisted(() => ({
+  scanOrgSpy: vi.fn(),
+  runCompareSpy: vi.fn(),
 }));
-vi.mock('../../src/lib/org-inventory.js', () => ({ fetchInventory: fetchInventorySpy }));
-vi.mock('../../src/lib/org-diff.js', () => ({ diffInventories: diffInventoriesSpy }));
+vi.mock('../../src/lib/org-inventory.js', () => ({ scanOrg: scanOrgSpy }));
+vi.mock('../../src/lib/compare-run.js', async (original) => ({ ...(await original()), runCompare: runCompareSpy }));
 
 const { runScriptSpy } = vi.hoisted(() => ({ runScriptSpy: vi.fn().mockResolvedValue(undefined) }));
 vi.mock('../../src/lib/script-runner.js', () => ({ runScript: runScriptSpy }));
@@ -124,8 +124,8 @@ beforeEach(() => {
   pathExistsSpy.mockImplementation(async (p) => isTokenPath(p));
   readJsonSpy.mockResolvedValue({});
   outputJsonSpy.mockResolvedValue(undefined);
-  fetchInventorySpy.mockResolvedValue(new Map());
-  diffInventoriesSpy.mockReturnValue([]);
+  scanOrgSpy.mockResolvedValue({ inventory: {}, summary: { totalTypes: 0, totalMembers: 0 }, notCovered: { failed: [], unlistable: [], folders: [] } });
+  runCompareSpy.mockResolvedValue({ items: [], notCompared: [], contentCompared: false });
 });
 
 const ORG_ID = '00D000000000001AAA';
@@ -215,13 +215,18 @@ describe('POST /api/bridge/exchange — rollback dispatch', () => {
 
 describe('POST /api/bridge/exchange — scan / compare / drift dispatch', () => {
   it('scan returns the live metadata inventory', async () => {
-    fetchInventorySpy.mockResolvedValue(new Map([['ApexClass', new Set(['A', 'B'])]]));
+    scanOrgSpy.mockResolvedValue({
+      inventory: { ApexClass: ['A', 'B'] },
+      summary: { totalTypes: 1, totalMembers: 2 },
+      notCovered: { failed: [], unlistable: ['ContentWorkspace'], folders: [] },
+    });
     const res = await post(app, { requestId: 's1', kind: 'scan', scanType: 'all' });
     expect(res.status).toBe(200);
     expect(res.body.ok).toBe(true);
     expect(res.body.data.totalTypes).toBe(1);
     expect(res.body.data.totalMembers).toBe(2);
     expect(res.body.data.inventory.ApexClass).toEqual(['A', 'B']);
+    expect(res.body.data.notCovered.unlistable).toEqual(['ContentWorkspace']);
   });
 
   it('scan errors when no default org is configured', async () => {
@@ -233,19 +238,26 @@ describe('POST /api/bridge/exchange — scan / compare / drift dispatch', () => 
   });
 
   it('compare diffs the two inventories', async () => {
-    diffInventoriesSpy.mockReturnValue([
-      { type: 'ApexClass', member: 'A', status: 'source-only' },
-      { type: 'ApexClass', member: 'B', status: 'both' },
-    ]);
+    runCompareSpy.mockResolvedValue({
+      items: [
+        { type: 'ApexClass', member: 'A', status: 'source-only' },
+        { type: 'ApexClass', member: 'B', status: 'both' },
+      ],
+      notCompared: [{ type: 'Layout', reason: 'could not be listed in dev' }],
+      contentCompared: false,
+    });
     const res = await post(app, { requestId: 'c1', kind: 'compare', left: 'local', right: 'dev' });
     expect(res.status).toBe(200);
     expect(res.body.data.sourceOnly).toBe(1);
     expect(res.body.data.both).toBe(1);
     expect(res.body.data.items).toHaveLength(2);
+    expect(res.body.data.contentCompared).toBe(false);
+    expect(res.body.data.notCompared).toEqual([{ type: 'Layout', reason: 'could not be listed in dev' }]);
+    expect(runCompareSpy).toHaveBeenCalledWith(expect.anything(), { source: 'local', target: 'dev' });
   });
 
   it('compare returns INTERNAL_ERROR when inventory fetch throws', async () => {
-    fetchInventorySpy.mockRejectedValue(new Error('not authed'));
+    runCompareSpy.mockRejectedValue(new Error('not authed'));
     const res = await post(app, { requestId: 'c2', kind: 'compare', left: 'local', right: 'dev' });
     expect(res.body.ok).toBe(false);
     expect(res.body.code).toBe('INTERNAL_ERROR');
@@ -320,6 +332,18 @@ describe('POST /api/bridge/exchange — scan / compare / drift dispatch', () => 
     expect(res.body.data.driftStatus).toBe('drift');
     expect(res.body.data.timestamp).toBe('2026-12-18T00:00:00Z');
     expect(res.body.data.components).toEqual([{ name: 'ExampleService', type: 'Unknown', drift: 'Modified' }]);
+  });
+
+  it('U024: an incomplete drift check reaches the caller as incomplete, with the reason a component was not compared', async () => {
+    const notCompared = { name: 'Sales/', type: 'Report', drift: 'Not compared', reason: 'a folder' };
+    pathExistsSpy.mockImplementation(async (p) => isTokenPath(p) || String(p).endsWith('drift-latest.json'));
+    readJsonSpy.mockImplementation(async (p) =>
+      String(p).endsWith('drift-latest.json')
+        ? { schemaVersion: '1', type: 'drift', timestamp: '2026-12-30T00:00:00Z', org: 'prod', data: { status: 'incomplete', direction: 'pull', comparedBy: 'content', components: [notCompared] } }
+        : {},
+    );
+    const res = await post(app, { requestId: 'dr24', kind: 'drift', component: 'sales' });
+    expect(res.body.data).toMatchObject({ driftStatus: 'incomplete', comparedBy: 'content', components: [notCompared] });
   });
 
   it('U021: a failed drift run reaches the caller as an error status, not an empty clean list', async () => {

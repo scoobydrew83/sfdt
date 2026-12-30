@@ -446,14 +446,15 @@ async function settleBatch({ batch, staging, report, unreadable }) {
  * @param {string} [options.cwd] - a directory inside the Salesforce DX project; with `outputDir` its root
  * @param {string} [options.outputDir] - absolute directory to retrieve into
  * @param {function} [options.onProgress]
- * @param {AbortSignal} [options.signal]
+ * @param {AbortSignal} [options.signal] - once it is aborted, no batch starts
+ * @param {boolean} [options.endRunning=true] - whether `signal` also ends a batch that is running
  * @returns {Promise<{ retrieved: number, total: number, errors: Array<{batch: string[], error: string}>,
  *   successfulMembers?: string[], unknownTypes?: string[], files?: number, overwritten?: string[] }>}
  *   `unknownTypes`: the metadata types that were left out of a batch because the Salesforce CLI does
  *   not know them. `overwritten`: the files, relative to `outputDir`, that two batches wrote with
  *   different content.
  */
-export async function parallelRetrieve(delta, config, { targetOrg, cwd, outputDir, ignoreConflicts = false, sf = null, onProgress, signal } = {}) {
+export async function parallelRetrieve(delta, config, { targetOrg, cwd, outputDir, ignoreConflicts = false, sf = null, onProgress, signal, endRunning = true } = {}) {
   if (!isNamedOrg(targetOrg)) {
     throw new Error(
       targetOrg
@@ -490,7 +491,8 @@ export async function parallelRetrieve(delta, config, { targetOrg, cwd, outputDi
    */
   const runBatch = async (batch, number) => {
     const run = { batch, number };
-    const options = { timeout, ...(signal ? { cancelSignal: signal } : {}) };
+    const options = { timeout, ...(signal && endRunning ? { cancelSignal: signal } : {}) };
+    const cancelled = () => (signal?.aborted ? { ...run, ok: false, error: 'Cancelled before it was retrieved.', again: false } : null);
     let temp = null;
     const argsIn = async (folderForManifest) => {
       // GUARD(test: test/lib/parallel-retrieve.test.js::#126: a part of a shared file is retrieved with its whole file, so the other parts stay): sf rewrites the local file with only the parts it retrieved
@@ -506,12 +508,16 @@ export async function parallelRetrieve(delta, config, { targetOrg, cwd, outputDi
     try {
       if (!outputDir) {
         const args = await argsIn(async () => (temp = await fs.mkdtemp(path.join(os.tmpdir(), 'sfdt-manifest-'))));
+        const stopped = cancelled();
+        if (stopped) return stopped;
         await (sf ? sf(args, options) : execa('sf', args, { cwd, ...options }));
         return { ...run, ok: true };
       }
       run.project = await createThrowawayProject(cwd ?? process.cwd(), path.join(outputDir, stagingDirName(number)));
       run.staging = run.project.outputDir;
       const args = await argsIn(() => run.project.folder);
+      const stopped = cancelled();
+      if (stopped) return stopped;
       const done = await run.project.sf([...args, '--output-dir', run.staging, '--json'], options);
       const read = readReport(done?.stdout);
       if (read.failure) return { ...run, ok: false, error: read.failure, again: true };

@@ -3,13 +3,11 @@ import { Command } from 'commander';
 
 vi.mock('../../src/lib/config.js', () => ({ loadConfig: vi.fn() }));
 vi.mock('../../src/lib/output.js', () => ({
-  print: { header: vi.fn(), success: vi.fn(), error: vi.fn(), info: vi.fn(), step: vi.fn() },
+  print: { header: vi.fn(), success: vi.fn(), error: vi.fn(), info: vi.fn(), step: vi.fn(), warning: vi.fn() },
 }));
-vi.mock('../../src/lib/org-inventory.js', () => ({
-  fetchInventory: vi.fn(),
-}));
-vi.mock('../../src/lib/org-diff.js', () => ({
-  diffInventories: vi.fn(),
+vi.mock('../../src/lib/compare-run.js', async (original) => ({
+  ...(await original()),
+  runCompare: vi.fn(),
 }));
 vi.mock('../../src/lib/org-release.js', () => ({
   compareOrgReleases: vi.fn(),
@@ -24,8 +22,7 @@ vi.mock('fs-extra', () => ({
 
 import { loadConfig } from '../../src/lib/config.js';
 import { print } from '../../src/lib/output.js';
-import { fetchInventory } from '../../src/lib/org-inventory.js';
-import { diffInventories } from '../../src/lib/org-diff.js';
+import { runCompare } from '../../src/lib/compare-run.js';
 import { renderPackageXml } from '../../src/lib/metadata-mapper.js';
 import fs from 'fs-extra';
 import { registerCompareCommand } from '../../src/commands/compare.js';
@@ -48,8 +45,14 @@ beforeEach(() => {
   vi.resetAllMocks();
   process.exitCode = undefined;
   loadConfig.mockResolvedValue(mockConfig);
-  fetchInventory.mockResolvedValue(new Map([['ApexClass', new Set(['MyClass'])]]));
-  diffInventories.mockReturnValue([{ type: 'ApexClass', member: 'MyClass', status: 'source-only' }]);
+  runCompare.mockImplementation(async (_config, { source, target }) => ({
+    date: '2026-12-01T00:00:00.000Z',
+    source,
+    target,
+    contentCompared: false,
+    items: [{ type: 'ApexClass', member: 'MyClass', status: 'source-only' }],
+    notCompared: [],
+  }));
   fs.outputJson.mockResolvedValue(undefined);
   fs.ensureDir.mockResolvedValue(undefined);
 });
@@ -58,15 +61,13 @@ describe('compare command', () => {
   it('uses local as default source and defaultOrg as default target', async () => {
     await createProgram().parseAsync(['node', 'sfdt', 'compare']);
 
-    expect(fetchInventory).toHaveBeenCalledWith('local', mockConfig);
-    expect(fetchInventory).toHaveBeenCalledWith('dev', mockConfig);
+    expect(runCompare).toHaveBeenCalledWith(mockConfig, expect.objectContaining({ source: 'local', target: 'dev' }));
   });
 
   it('respects --source and --target flags', async () => {
     await createProgram().parseAsync(['node', 'sfdt', 'compare', '--source', 'sandbox', '--target', 'prod']);
 
-    expect(fetchInventory).toHaveBeenCalledWith('sandbox', mockConfig);
-    expect(fetchInventory).toHaveBeenCalledWith('prod', mockConfig);
+    expect(runCompare).toHaveBeenCalledWith(mockConfig, expect.objectContaining({ source: 'sandbox', target: 'prod' }));
   });
 
   it('writes compare-latest.json to logs dir', async () => {
@@ -101,8 +102,74 @@ describe('compare command', () => {
     expect(renderPackageXml).toHaveBeenCalledWith(expect.any(Object), CURRENT_API_VERSION);
   });
 
+  it('U100: the types that were not compared are named with the reason, and the count of members the org itself brings', async () => {
+    runCompare.mockResolvedValue({
+      date: '2026-12-01T00:00:00.000Z',
+      source: 'local',
+      target: 'dev',
+      contentCompared: false,
+      items: [
+        { type: 'CustomObject', member: 'Account', status: 'target-only', origin: 'standard' },
+        { type: 'ApexClass', member: 'OnlyInOrg', status: 'target-only' },
+      ],
+      notCompared: [{ type: 'Layout', reason: 'could not be listed in dev' }],
+    });
+
+    await createProgram().parseAsync(['node', 'sfdt', 'compare']);
+
+    expect(print.success).toHaveBeenCalledWith('Comparison complete. 0 only in source · 2 only in target · 0 in both');
+    expect(print.info).toHaveBeenCalledWith(expect.stringContaining('1 of the one-sided components are standard or belong to a managed package'));
+    expect(print.warning).toHaveBeenCalledWith('1 metadata type(s) were not compared:');
+    expect(print.warning).toHaveBeenCalledWith('  Layout: could not be listed in dev');
+    expect(fs.outputJson.mock.calls[0][1].notCompared).toEqual([{ type: 'Layout', reason: 'could not be listed in dev' }]);
+  });
+
+  it('U025: without --content the output says that the content of the components in both was not compared', async () => {
+    runCompare.mockResolvedValue({
+      contentCompared: false,
+      items: [
+        { type: 'ApexClass', member: 'A', status: 'both' },
+        { type: 'ApexClass', member: 'B', status: 'both' },
+      ],
+      notCompared: [],
+    });
+    await createProgram().parseAsync(['node', 'sfdt', 'compare']);
+    expect(runCompare).toHaveBeenCalledWith(mockConfig, { source: 'local', target: 'dev', content: false });
+    expect(print.success).toHaveBeenCalledWith('Comparison complete. 0 only in source · 0 only in target · 2 in both');
+    expect(print.info).toHaveBeenCalledWith('Names only: the content of the 2 component(s) in both was not compared (--content compares it).');
+  });
+
+  it('U025: with --content the summary counts the different ones and names why others were not compared', async () => {
+    runCompare.mockResolvedValue({
+      contentCompared: true,
+      items: [
+        { type: 'ApexClass', member: 'A', status: 'both' },
+        { type: 'ApexClass', member: 'B', status: 'different' },
+        { type: 'Profile', member: 'Admin', status: 'not-compared', reason: 'only part of it' },
+        { type: 'Profile', member: 'Std', status: 'not-compared', reason: 'only part of it' },
+        { type: 'Report', member: 'Sales/', status: 'not-compared', reason: 'a folder' },
+      ],
+      notCompared: [],
+      retrieveErrors: [{ org: 'dev', batch: ['ApexClass:Z'], error: 'timed out' }],
+    });
+    await createProgram().parseAsync(['node', 'sfdt', 'compare', '--content']);
+    expect(runCompare).toHaveBeenCalledWith(mockConfig, { source: 'local', target: 'dev', content: true });
+    expect(print.success).toHaveBeenCalledWith(
+      'Comparison complete. 0 only in source · 0 only in target · 1 in both with the same content · 1 different · 3 not compared',
+    );
+    const warned = print.warning.mock.calls.map((call) => call[0]);
+    expect(warned).toEqual([
+      '3 component(s) both sides hold were not compared:',
+      '  2: only part of it',
+      '  1: a folder',
+      '1 retrieve(s) reported an error:',
+      '  dev: timed out',
+    ]);
+    expect(print.info).not.toHaveBeenCalledWith(expect.stringContaining('Names only'));
+  });
+
   it('sets exitCode 1 on failure', async () => {
-    fetchInventory.mockRejectedValue(new Error('sf auth expired'));
+    runCompare.mockRejectedValue(new Error('sf auth expired'));
 
     await createProgram().parseAsync(['node', 'sfdt', 'compare']);
 

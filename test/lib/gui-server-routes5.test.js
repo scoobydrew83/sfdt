@@ -22,7 +22,7 @@ vi.mock('../../src/lib/config-utils.js', () => ({
 
 vi.mock('../../src/lib/org-inventory.js', () => ({
   fetchOrgInventory: vi.fn(),
-  fetchInventory: vi.fn().mockResolvedValue(new Map()),
+  scanOrg: vi.fn(),
 }));
 
 vi.mock('fs-extra', () => ({
@@ -47,7 +47,15 @@ vi.mock('execa', () => ({
 
 import request from 'supertest';
 import { createGuiApp } from '../../src/lib/gui-server/index.js';
-import { fetchInventory } from '../../src/lib/org-inventory.js';
+import { scanOrg } from '../../src/lib/org-inventory.js';
+
+const scanned = (inventory) => async (org) => ({
+  timestamp: '2026-12-01T00:00:00.000Z',
+  org,
+  inventory,
+  summary: { totalTypes: Object.keys(inventory).length, totalMembers: Object.values(inventory).flat().length },
+  notCovered: { failed: [], unlistable: ['ContentWorkspace'], folders: [] },
+});
 
 const MOCK_CONFIG = {
   _projectRoot: '/project',
@@ -79,7 +87,7 @@ beforeEach(async () => {
   fsMock.ensureDir.mockResolvedValue(undefined);
   fsMock.writeFile.mockResolvedValue(undefined);
   fsMock.writeJson.mockResolvedValue(undefined);
-  vi.mocked(fetchInventory).mockResolvedValue(new Map());
+  vi.mocked(scanOrg).mockImplementation(scanned({}));
 });
 
 describe('GET /api/scan', () => {
@@ -147,13 +155,8 @@ describe('POST /api/scan', () => {
     expect(res.body.error).toMatch(/invalid org alias/i);
   });
 
-  it('returns 200 with correct scan shape when fetchInventory succeeds', async () => {
-    vi.mocked(fetchInventory).mockResolvedValue(
-      new Map([
-        ['ApexClass', new Set(['Foo', 'Bar'])],
-        ['Flow', new Set(['OnboardingFlow'])],
-      ])
-    );
+  it('returns 200 with correct scan shape when the scan succeeds', async () => {
+    vi.mocked(scanOrg).mockImplementation(scanned({ ApexClass: ['Foo', 'Bar'], Flow: ['OnboardingFlow'] }));
 
     const res = await request(app).post('/api/scan').set('X-SFDT-CSRF', csrf).send({ org: 'my-sandbox' });
     expect(res.status).toBe(200);
@@ -163,12 +166,11 @@ describe('POST /api/scan', () => {
     expect(res.body.summary.totalMembers).toBe(3);
     expect(res.body.inventory.ApexClass).toEqual(expect.arrayContaining(['Foo', 'Bar']));
     expect(res.body.inventory.Flow).toEqual(['OnboardingFlow']);
+    expect(res.body.notCovered.unlistable).toEqual(['ContentWorkspace']);
   });
 
-  it('writes scan-latest.json when fetchInventory succeeds', async () => {
-    vi.mocked(fetchInventory).mockResolvedValue(
-      new Map([['ApexClass', new Set(['MyClass'])]])
-    );
+  it('writes scan-latest.json when the scan succeeds', async () => {
+    vi.mocked(scanOrg).mockImplementation(scanned({ ApexClass: ['MyClass'] }));
     const { default: fsMock } = await import('fs-extra');
 
     await request(app).post('/api/scan').set('X-SFDT-CSRF', csrf).send({ org: 'dev' });
@@ -180,8 +182,8 @@ describe('POST /api/scan', () => {
     );
   });
 
-  it('returns 500 when fetchInventory throws', async () => {
-    vi.mocked(fetchInventory).mockRejectedValue(new Error('sf CLI not found'));
+  it('returns 500 when the scan throws', async () => {
+    vi.mocked(scanOrg).mockRejectedValue(new Error('sf CLI not found'));
 
     const res = await request(app).post('/api/scan').set('X-SFDT-CSRF', csrf).send({ org: 'dev' });
     expect(res.status).toBe(500);

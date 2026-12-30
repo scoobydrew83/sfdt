@@ -11,17 +11,26 @@ vi.mock('../../src/lib/pull-cache.js', () => ({
   getLastSync: vi.fn(),
 }));
 vi.mock('../../src/lib/parallel-retrieve.js', async (importOriginal) => ({ ...(await importOriginal()), parallelRetrieve: vi.fn() }));
+vi.mock('../../src/lib/tracked-pull.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  whyCache: vi.fn(),
+  previewTrackedPull: vi.fn(),
+  runTrackedPull: vi.fn(),
+  uncommittedFilesOf: vi.fn(),
+}));
+vi.mock('../../src/lib/source-tracking.js', async (importOriginal) => ({ ...(await importOriginal()), orgTracksSource: vi.fn() }));
 vi.mock('inquirer', () => ({ default: { prompt: vi.fn() } }));
 vi.mock('ora', () => ({
   default: vi.fn(() => ({
     start: vi.fn().mockReturnThis(),
     succeed: vi.fn().mockReturnThis(),
     fail: vi.fn().mockReturnThis(),
+    stop: vi.fn().mockReturnThis(),
     text: '',
   })),
 }));
 vi.mock('../../src/lib/output.js', () => ({
-  print: { header: vi.fn(), success: vi.fn(), error: vi.fn(), info: vi.fn() },
+  print: { header: vi.fn(), success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() },
 }));
 vi.mock('execa', () => ({ execa: vi.fn() }));
 
@@ -29,6 +38,8 @@ import { loadConfig } from '../../src/lib/config.js';
 import { fetchOrgInventory } from '../../src/lib/org-inventory.js';
 import { initCache, getDelta, updateCache, getCacheStatus } from '../../src/lib/pull-cache.js';
 import { parallelRetrieve } from '../../src/lib/parallel-retrieve.js';
+import { whyCache, previewTrackedPull, runTrackedPull, uncommittedFilesOf } from '../../src/lib/tracked-pull.js';
+import { orgTracksSource } from '../../src/lib/source-tracking.js';
 import inquirer from 'inquirer';
 import { execa } from 'execa';
 import { registerPullCommand } from '../../src/commands/pull.js';
@@ -62,6 +73,147 @@ beforeEach(() => {
   getDelta.mockReturnValue(new Map([['ApexClass', new Set(['MyClass'])]]));
   parallelRetrieve.mockResolvedValue({ retrieved: 1, total: 1, errors: [], successfulMembers: ['ApexClass:MyClass'] });
   execa.mockResolvedValue({ exitCode: 0 });
+  whyCache.mockImplementation(async (_config, org, { full } = {}) => (full ? '--full retrieves everything the org lists' : `${org} has no source tracking`));
+  uncommittedFilesOf.mockResolvedValue([]);
+});
+
+const said = () => [print.info, print.warning, print.success, print.error].flatMap((fn) => fn.mock.calls.flat()).join('\n');
+
+describe('pull on an org with source tracking', () => {
+  const WAY = 'Pulling with the source tracking of dev: what changed there since the last retrieve or deploy of this project.';
+
+  beforeEach(() => {
+    process.stdin.isTTY = false;
+    whyCache.mockResolvedValue(null);
+    runTrackedPull.mockResolvedValue({
+      tracked: true,
+      ok: true,
+      components: 2,
+      lines: [WAY, 'Retrieved 2 component(s) from dev: 1 changed or new, 1 deleted.', '  Changed ApexClass Changed (force-app/main/default/classes/Changed.cls)'],
+    });
+  });
+
+  it('U019: retrieves with the tracking of the org, says so, and lists no inventory and reads no cache delta', async () => {
+    await createProgram().parseAsync(['node', 'sfdt', 'pull']);
+
+    expect(runTrackedPull).toHaveBeenCalledWith(MOCK_CONFIG, 'dev', { cwd: '/project', cacheDir: '/project/.sfdt/cache' });
+    expect(fetchOrgInventory).not.toHaveBeenCalled();
+    expect(getDelta).not.toHaveBeenCalled();
+    expect(parallelRetrieve).not.toHaveBeenCalled();
+    expect(print.info).toHaveBeenCalledWith(WAY);
+    expect(print.success).toHaveBeenCalledWith('Retrieved 2 component(s) from dev: 1 changed or new, 1 deleted.');
+    expect(print.info).toHaveBeenCalledWith('  Changed ApexClass Changed (force-app/main/default/classes/Changed.cls)');
+    expect(process.exitCode).toBeUndefined();
+  });
+
+  it('U019: --status says that a pull of this org does not use the cache, but only when sf records the org as tracking', async () => {
+    const status = async () => {
+      const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+      await createProgram().parseAsync(['node', 'sfdt', 'pull', '--status']);
+      const shown = log.mock.calls.flat().join('\n');
+      log.mockRestore();
+      return shown;
+    };
+    const LINE = 'sfdt pull uses the source tracking of dev, and this cache only with --full.';
+
+    orgTracksSource.mockResolvedValue(true);
+    expect(await status()).toContain(LINE);
+    orgTracksSource.mockResolvedValue(null);
+    expect(await status()).not.toContain(LINE);
+    orgTracksSource.mockResolvedValue(true);
+    whyCache.mockResolvedValue('pullConfig.metadataTypes names the metadata types to pull');
+    expect(await status()).not.toContain(LINE);
+    expect(runTrackedPull).not.toHaveBeenCalled();
+  });
+
+  it('U019: the menu entry for a delta pull goes the same way', async () => {
+    process.stdin.isTTY = true;
+    inquirer.prompt.mockResolvedValue({ action: 'smart' });
+    await createProgram().parseAsync(['node', 'sfdt', 'pull']);
+    expect(runTrackedPull).toHaveBeenCalled();
+    expect(parallelRetrieve).not.toHaveBeenCalled();
+  });
+
+  it('U019: a pull that stopped on a conflict or on uncommitted work fails, with the reason and how to go on', async () => {
+    const REASON = [
+      '1 component(s) changed both in dev and in the local source. Nothing was retrieved:',
+      '  ApexClass Both: force-app/main/default/classes/Both.cls',
+      '  sf project retrieve start --ignore-conflicts --target-org dev',
+    ];
+    runTrackedPull.mockResolvedValue({ tracked: true, ok: false, components: 0, lines: [WAY, ...REASON] });
+
+    await createProgram().parseAsync(['node', 'sfdt', 'pull']);
+
+    expect(process.exitCode).toBe(1);
+    for (const line of REASON) expect(print.warning).toHaveBeenCalledWith(line);
+    expect(print.success).not.toHaveBeenCalled();
+    expect(print.error).toHaveBeenCalledWith('Pull failed: The pull from dev stopped; nothing was retrieved.');
+    expect(parallelRetrieve).not.toHaveBeenCalled();
+  });
+
+  it('U019: --dry-run shows the preview of the org and retrieves nothing', async () => {
+    previewTrackedPull.mockResolvedValue({
+      tracked: true,
+      changes: [
+        { type: 'ApexClass', fullName: 'Changed', state: 'Changed' },
+        { type: 'ApexClass', fullName: 'Gone', state: 'Deleted' },
+      ],
+      conflicts: [{ type: 'ApexClass', fullName: 'Both', filePath: 'force-app/main/default/classes/Both.cls' }],
+    });
+
+    await createProgram().parseAsync(['node', 'sfdt', 'pull', '--dry-run']);
+
+    expect(previewTrackedPull).toHaveBeenCalledWith('dev', { cwd: '/project' });
+    expect(runTrackedPull).not.toHaveBeenCalled();
+    expect(said()).toContain('2 change(s) in dev to pull:');
+    expect(said()).toContain('  Changed ApexClass Changed');
+    expect(said()).toContain('  Deleted ApexClass Gone (the pull deletes its local files)');
+    expect(said()).toContain('1 component(s) changed both in dev and in the local source. A pull stops on them and retrieves nothing:');
+    expect(process.exitCode).toBeUndefined();
+  });
+
+  it('U019: an org that turns out to have no source tracking is pulled with the cache, and the output says why', async () => {
+    runTrackedPull.mockResolvedValue({ tracked: false });
+    await createProgram().parseAsync(['node', 'sfdt', 'pull']);
+    expect(said()).toContain('Pulling with the sfdt cache, because dev has no source tracking.');
+    expect(parallelRetrieve).toHaveBeenCalled();
+  });
+});
+
+describe('pull with the cache', () => {
+  beforeEach(() => { process.stdin.isTTY = false; });
+
+  it('U019: --full keeps the cache way on an org with source tracking, and the output says why', async () => {
+    await createProgram().parseAsync(['node', 'sfdt', 'pull', '--full']);
+    expect(whyCache).toHaveBeenCalledWith(MOCK_CONFIG, 'dev', { full: true });
+    expect(runTrackedPull).not.toHaveBeenCalled();
+    expect(said()).toContain('Pulling with the sfdt cache, because --full retrieves everything the org lists.');
+    expect(parallelRetrieve).toHaveBeenCalled();
+  });
+
+  it('U019: stops before the retrieve when a file it would overwrite holds uncommitted changes', async () => {
+    uncommittedFilesOf.mockResolvedValue(['force-app/main/default/classes/MyClass.cls']);
+
+    await createProgram().parseAsync(['node', 'sfdt', 'pull']);
+
+    expect(uncommittedFilesOf).toHaveBeenCalledWith(MOCK_CONFIG, new Map([['ApexClass', new Set(['MyClass'])]]));
+    expect(parallelRetrieve).not.toHaveBeenCalled();
+    expect(updateCache).not.toHaveBeenCalled();
+    expect(process.exitCode).toBe(1);
+    expect(said()).toContain('1 file(s) that the pull would overwrite or delete hold uncommitted changes. Nothing was retrieved:');
+    expect(said()).toContain('  force-app/main/default/classes/MyClass.cls');
+    expect(said()).toContain('Commit or stash them, then pull again.');
+  });
+
+  it('U019: retrieves when git cannot say or nothing is uncommitted, and a dry run does not ask git', async () => {
+    uncommittedFilesOf.mockResolvedValue(null);
+    await createProgram().parseAsync(['node', 'sfdt', 'pull']);
+    expect(parallelRetrieve).toHaveBeenCalledTimes(1);
+
+    uncommittedFilesOf.mockClear();
+    await createProgram().parseAsync(['node', 'sfdt', 'pull', '--dry-run']);
+    expect(uncommittedFilesOf).not.toHaveBeenCalled();
+  });
 });
 
 describe('pull --status', () => {
@@ -78,7 +230,7 @@ describe('pull smart delta (menu option: smart)', () => {
 
   it('fetches inventory with withDates, computes delta, and retrieves', async () => {
     await createProgram().parseAsync(['node', 'sfdt', 'pull']);
-    expect(fetchOrgInventory).toHaveBeenCalledWith('dev', null, { withDates: true, metadataTypes: null });
+    expect(fetchOrgInventory).toHaveBeenCalledWith('dev', null, expect.objectContaining({ withDates: true, metadataTypes: null }));
     expect(getDelta).toHaveBeenCalled();
     expect(parallelRetrieve).toHaveBeenCalled();
     expect(updateCache).toHaveBeenCalled();
@@ -89,6 +241,42 @@ describe('pull smart delta (menu option: smart)', () => {
     getDelta.mockReturnValue(new Map());
     await createProgram().parseAsync(['node', 'sfdt', 'pull']);
     expect(parallelRetrieve).not.toHaveBeenCalled();
+  });
+});
+
+describe('pull and what the inventory did not cover', () => {
+  const unlisted = () =>
+    fetchOrgInventory.mockImplementation(async (_org, _config, { onUnlisted }) => {
+      onUnlisted({
+        types: ['Layout'],
+        total: 2,
+        message: 'could not list 1 metadata type(s) from dev: Layout; could not list 1 folder(s): Report in Sales',
+        failed: ['Layout'],
+        unlistable: [],
+        folders: [{ type: 'Report', folder: 'Sales' }],
+      });
+      return MOCK_INVENTORY;
+    });
+
+  it('U100: names the types and folders that were not listed, and still pulls the rest', async () => {
+    unlisted();
+    await createProgram().parseAsync(['node', 'sfdt', 'pull', '--full']);
+    expect(print.warning).toHaveBeenCalledWith(
+      'The pull is incomplete: could not list 1 metadata type(s) from dev: Layout; could not list 1 folder(s): Report in Sales.',
+    );
+    expect(parallelRetrieve).toHaveBeenCalled();
+  });
+
+  it('U100: with nothing to pull it does not say the org is up to date', async () => {
+    unlisted();
+    getDelta.mockReturnValue(new Map());
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    process.stdin.isTTY = false;
+    await createProgram().parseAsync(['node', 'sfdt', 'pull']);
+    const said = log.mock.calls.flat().join('\n');
+    log.mockRestore();
+    expect(said).toContain('Nothing to pull in what could be listed');
+    expect(said).not.toContain('up to date');
   });
 });
 
@@ -250,7 +438,7 @@ describe('pull menu option: full', () => {
   it('calls smartPull with full:true, retrieves all components and updates cache', async () => {
     inquirer.prompt.mockResolvedValue({ action: 'full' });
     await createProgram().parseAsync(['node', 'sfdt', 'pull']);
-    expect(fetchOrgInventory).toHaveBeenCalledWith('dev', null, { withDates: true, metadataTypes: null });
+    expect(fetchOrgInventory).toHaveBeenCalledWith('dev', null, expect.objectContaining({ withDates: true, metadataTypes: null }));
     expect(parallelRetrieve).toHaveBeenCalled();
     expect(updateCache).toHaveBeenCalled();
     expect(MOCK_DB.close).toHaveBeenCalled();
@@ -317,10 +505,10 @@ describe('pull smart delta respects pullConfig.metadataTypes', () => {
     });
     inquirer.prompt.mockResolvedValue({ action: 'smart' });
     await createProgram().parseAsync(['node', 'sfdt', 'pull']);
-    expect(fetchOrgInventory).toHaveBeenCalledWith('dev', null, {
+    expect(fetchOrgInventory).toHaveBeenCalledWith('dev', null, expect.objectContaining({
       withDates: true,
       metadataTypes: ['ApexClass', 'CustomObject', 'Flow'],
-    });
+    }));
   });
 
   it('passes null metadataTypes when pullConfig.metadataTypes is empty', async () => {
@@ -330,10 +518,10 @@ describe('pull smart delta respects pullConfig.metadataTypes', () => {
     });
     inquirer.prompt.mockResolvedValue({ action: 'smart' });
     await createProgram().parseAsync(['node', 'sfdt', 'pull']);
-    expect(fetchOrgInventory).toHaveBeenCalledWith('dev', null, {
+    expect(fetchOrgInventory).toHaveBeenCalledWith('dev', null, expect.objectContaining({
       withDates: true,
       metadataTypes: null,
-    });
+    }));
   });
 });
 

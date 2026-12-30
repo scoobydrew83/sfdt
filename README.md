@@ -413,7 +413,7 @@ Use `sfdt pull` to retrieve all configured metadata types from `defaultOrg` of `
 
 ### Pull Cache
 
-`sfdt pull` uses a SQLite cache (stored in `.sfdt/cache/`) to track retrieved components and their modification dates. On subsequent runs, only components that have changed in the org are re-fetched, significantly reducing retrieval time for large orgs.
+An org with source tracking is pulled with its own tracking, and a conflict with local changes stops the pull (see `sfdt pull` in `docs/USAGE.md`). For any other org, with `--full`, or when `pullConfig.metadataTypes` is set, `sfdt pull` uses a SQLite cache (stored in `.sfdt/cache/`) to track retrieved components and their modification dates. On subsequent runs, only components that have changed in the org are re-fetched, significantly reducing retrieval time for large orgs.
 
 Cache behavior is controlled via `pullCache` in `.sfdt/config.json`:
 
@@ -429,7 +429,7 @@ Cache behavior is controlled via `pullCache` in `.sfdt/config.json`:
 
 | Flag | Description |
 |------|-------------|
-| `sfdt pull` | Incremental pull — only retrieves changed components |
+| `sfdt pull` | Retrieves what changed in the org |
 | `sfdt pull --full` | Force full retrieve and rebuild the cache |
 | `sfdt pull --status` | Show cache status (last pull time, component counts) |
 

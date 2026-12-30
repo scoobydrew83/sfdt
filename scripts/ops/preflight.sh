@@ -124,7 +124,8 @@ else
                 echo ""
             fi
         else
-            error_msg=$(jq -r '.message // .name // ""' "$TEST_OUTPUT_FILE" 2>/dev/null || true)
+            error_name=$(jq -r '.name // ""' "$TEST_OUTPUT_FILE" 2>/dev/null || true)
+            error_msg=$(jq -r '(.message // .name // "") | gsub("\\s+"; " ")' "$TEST_OUTPUT_FILE" 2>/dev/null || true)
             if [[ -z "$error_msg" ]]; then
                 error_msg=$(head -5 "$TEST_OUTPUT_FILE" 2>/dev/null | tr '\n' ' ' || true)
             fi
@@ -137,13 +138,16 @@ else
                 cat "$TEST_STDERR_FILE" >&2
             fi
 
-            if echo "$error_msg" | grep -qi \
-                "cannot be found\|not found\|not authenticated\|no default\|ECONNREFUSED\|connect ETIMEDOUT\|DomainNotFoundError"; then
-                record_result "WARN" "Apex tests skipped — org unreachable" "${TARGET_ORG}: $error_msg"
-            else
-                record_result "FAIL" "Apex test run failed" "${TARGET_ORG}: $error_msg"
-                TEST_RUN_OK=true
-            fi
+            # GUARD(test: test/lib/preflight-script.test.js::U036: an error under another name is a failed run, also when its text says "not found"): the text of an error is no evidence that the org could not be reached
+            case "$error_name" in
+                NamedOrgNotFoundError|NoDefaultEnvError|DomainNotFoundError|RefreshTokenAuthError)
+                    record_result "WARN" "Apex tests skipped — org unreachable" "${TARGET_ORG}: $error_msg"
+                    ;;
+                *)
+                    record_result "FAIL" "Apex test run failed" "${TARGET_ORG}: $error_msg"
+                    TEST_RUN_OK=true
+                    ;;
+            esac
         fi
 
         if [[ "$TEST_RUN_OK" == "true" ]]; then

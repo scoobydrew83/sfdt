@@ -23,7 +23,14 @@ import { exportDataSet } from '../../src/lib/data-runner.js';
 import { generateDocs } from '../../src/lib/doc-generator.js';
 import { persistApexGuruSnapshot } from '../../src/lib/apexguru-runner.js';
 
-vi.mock('../../src/lib/org-inventory.js', async (original) => ({ ...(await original()), fetchInventory: async () => new Map([['ApexClass', new Set(['A'])]]) }));
+vi.mock('../../src/lib/org-inventory.js', async (original) => ({
+  ...(await original()),
+  scanOrg: async (org) => ({ timestamp: '', org, inventory: { ApexClass: ['A'] }, summary: { totalTypes: 1, totalMembers: 1 }, notCovered: { failed: [], unlistable: [], folders: [] } }),
+}));
+vi.mock('../../src/lib/compare-run.js', async (original) => ({
+  ...(await original()),
+  runCompare: async (_config, { source, target }) => ({ date: '', source, target, contentCompared: false, items: [], notCompared: [] }),
+}));
 
 let top;
 let project;

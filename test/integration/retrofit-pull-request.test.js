@@ -122,6 +122,34 @@ describe('sfdt retrofit --pull-request', () => {
     expect(retrofit().envelope.warnings).toEqual([]);
   });
 
+  it('G10: --include-deletions removes components on the branch of the pull request only, and a run without it keeps them and says so', () => {
+    for (const name of ['Alpha', 'Beta', 'Gamma', 'Old']) {
+      for (const [file, text] of Object.entries(classFiles(name))) project.write(`${SOURCE}/${file}`, text);
+    }
+    project.git('add', '-A');
+    project.git('commit', '-q', '-m', 'classes');
+    project.git('push', '-q', 'origin', 'main');
+    const ran = path.join(project.root, 'hook-ran');
+    fs.writeFileSync(path.join(project.dir, '.git', 'hooks', 'post-index-change'), `#!/bin/sh\necho "$GIT_INDEX_FILE" >> "${ran}"\n`, { mode: 0o755 });
+
+    const { code, result, err } = retrofit(['--include-deletions']);
+    expect(code).toBe(0);
+    expect(result.notInSource).toEqual([{ type: 'ApexClass', name: 'Old', removed: true }]);
+    expect(result.pullRequest.action).toBe('created');
+    expect(err).toContain('ApexClass Old (removed in the pull request)');
+    expect(remoteFiles()).not.toContain(`${SOURCE}/classes/Old.cls`);
+    expect(remoteFiles()).toContain(`${SOURCE}/classes/Alpha.cls`);
+    expect(fs.existsSync(path.join(project.dir, SOURCE, 'classes', 'Old.cls'))).toBe(true);
+    expect(project.git('status', '--porcelain')).toBe('');
+    expect(fs.existsSync(ran) ? fs.readFileSync(ran, 'utf8') : '').not.toContain('.sfdt-index');
+
+    const tip = remoteTip();
+    const plain = retrofit();
+    expect(plain.result.notInSource).toEqual([{ type: 'ApexClass', name: 'Old', removed: false }]);
+    expect(plain.envelope.warnings.join()).toMatch(/holds changes that this run did not find[^]*still right if a run with --include-deletions made it/);
+    expect(remoteTip()).toBe(tip);
+  });
+
   it('G10: keeps the rules of a .forceignore above the repository, and lets none from above the temporary folder in', () => {
     const above = path.join(project.root, '.forceignore');
     const seen = path.join(project.root, 'seen');

@@ -1,0 +1,15 @@
+{
+  "name": "sf:INVALID_FIELD",
+  "message": "INVALID_FIELD: \nDeveloperName, NamespacePrefix, ManageableState, createdById, createdDate\n                                ^\nERROR at Row:1:Column:44\nNo such column 'ManageableState' on entity 'ContentWorkspace'. If you are attempting to use a custom field, be sure to append the '__c' after the custom field name. Please reference your WSDL or the describe call for the appropriate names.",
+  "exitCode": 1,
+  "context": "ListMetadata",
+  "data": {
+    "errorCode": "sf:INVALID_FIELD",
+    "message": "INVALID_FIELD: \nDeveloperName, NamespacePrefix, ManageableState, createdById, createdDate\n                                ^\nERROR at Row:1:Column:44\nNo such column 'ManageableState' on entity 'ContentWorkspace'. If you are attempting to use a custom field, be sure to append the '__c' after the custom field name. Please reference your WSDL or the describe call for the appropriate names."
+  },
+  "cause": "sf:INVALID_FIELD: INVALID_FIELD: ",
+  "warnings": [],
+  "code": "1",
+  "status": 1,
+  "commandName": "ListMetadata"
+}

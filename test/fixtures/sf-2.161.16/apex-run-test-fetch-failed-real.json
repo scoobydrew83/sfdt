@@ -1,0 +1,11 @@
+{
+  "name": "TypeError",
+  "message": "fetch failed",
+  "exitCode": 10,
+  "context": "Test",
+  "cause": "TypeError: fetch failed",
+  "warnings": [],
+  "code": "TypeError",
+  "status": 10,
+  "commandName": "Test"
+}

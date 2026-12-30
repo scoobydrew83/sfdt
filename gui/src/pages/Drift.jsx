@@ -8,7 +8,9 @@ import CommandRunner from '../components/CommandRunner.jsx';
 import { ChatContext } from '../App.jsx';
 
 // GUARD(test: gui/src/pages/Drift.test.jsx::U021: components the drift script records as Added, Modified or Deleted count): the drift script writes Added, Modified or Deleted, older snapshots drift
-const isDrifted = (c) => (c.drift ?? '').toLowerCase() !== 'clean';
+// GUARD(test: gui/src/pages/Drift.test.jsx::U024: an incomplete check shows what was not compared with the reason, and neither Clean nor drifted): a component that was not compared is neither clean nor drifted
+const isNotCompared = (c) => c.drift === 'Not compared';
+const isDrifted = (c) => (c.drift ?? '').toLowerCase() !== 'clean' && !isNotCompared(c);
 
 export default function DriftPage() {
   const [data, setData]             = useState(null);
@@ -43,7 +45,8 @@ export default function DriftPage() {
   const failed = data?.status === 'error';
   const components = failed ? [] : (data?.components ?? []);
   const driftCount = components.filter(isDrifted).length;
-  const cleanCount = components.length - driftCount;
+  const notComparedCount = components.filter(isNotCompared).length;
+  const cleanCount = components.length - driftCount - notComparedCount;
   // GUARD(test: gui/src/pages/Drift.test.jsx::U021: with no drift snapshot yet the page does not say Clean): no snapshot yet is not clean
   const read = data?.status === 'clean' || data?.status === 'drift' || components.length > 0;
 
@@ -51,12 +54,15 @@ export default function DriftPage() {
     ? components
     : activeTab === 'Drifted'
       ? components.filter(isDrifted)
-      : components.filter((c) => !isDrifted(c));
+      : activeTab === 'Not compared'
+        ? components.filter(isNotCompared)
+        : components.filter((c) => !isDrifted(c) && !isNotCompared(c));
 
   const filterTabs = [
     { label: 'All',     count: components.length },
     { label: 'Drifted', count: driftCount, variant: 'mod' },
     { label: 'Clean',   count: cleanCount },
+    ...(notComparedCount > 0 ? [{ label: 'Not compared', count: notComparedCount }] : []),
   ];
 
   return (
@@ -83,9 +89,9 @@ export default function DriftPage() {
         <StatCard
           label="Drifted"
           value={read ? driftCount : '—'}
-          accent={failed ? 'red' : !read ? 'brand' : driftCount > 0 ? 'red' : 'green'}
-          trend={failed ? 'Check failed' : driftCount > 0 ? `▲ ${driftCount} drifted` : read ? 'Clean' : undefined}
-          trendColor={failed || driftCount > 0 ? 'danger' : 'success'}
+          accent={failed ? 'red' : !read ? 'brand' : driftCount > 0 || notComparedCount > 0 ? 'red' : 'green'}
+          trend={failed ? 'Check failed' : driftCount > 0 ? `▲ ${driftCount} drifted` : notComparedCount > 0 ? `${notComparedCount} not compared` : read ? 'Clean' : undefined}
+          trendColor={failed || driftCount > 0 || notComparedCount > 0 ? 'danger' : 'success'}
         />
         <StatCard
           label="Last Scan"
@@ -161,7 +167,10 @@ export default function DriftPage() {
                 <tr key={i}>
                   <td className="td-name">{c.name ?? '—'}</td>
                   <td className="td-mono">{c.type ?? '—'}</td>
-                  <td><StatusBadge status={c.drift ?? 'unknown'} /></td>
+                  <td>
+                    <StatusBadge status={c.drift ?? 'unknown'} />
+                    {c.reason && <span style={{ marginLeft: '8px', color: 'var(--fg-muted)', fontSize: 'var(--fs-xs)' }}>{c.reason}</span>}
+                  </td>
                 </tr>
               ))}
             </tbody>

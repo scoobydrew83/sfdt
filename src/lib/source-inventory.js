@@ -2,6 +2,7 @@ import path from 'path';
 import fs from 'fs-extra';
 import { glob } from 'glob';
 import { createSourceResolver, createForceIgnore, holdsInFileMembers, isUnitTestPath } from './metadata-registry.js';
+import { isUnderFolders, packageDirsOf } from './source-dirs.js';
 
 /**
  * Which metadata members does a source directory hold? Resolved through the
@@ -16,8 +17,11 @@ import { createSourceResolver, createForceIgnore, holdsInFileMembers, isUnitTest
  * @param {object} [options]
  * @param {string} [options.projectRoot] - Project root: paths are reported
  *   relative to it and its .forceignore is honoured. Defaults to `absDir`.
- * @returns {Promise<{ inventory: Map<string, Set<string>>, unmapped: string[], unlistable: Array<{ file: string, type: string }> }>}
+ * @returns {Promise<{ inventory: Map<string, Set<string>>, unmapped: string[], unlistable: Array<{ file: string, type: string }>, files: Map<string, string[]> }>}
  *   `unmapped` lists files that are not ignored and have no metadata type.
+ *   `files` holds, for each `Type:member` with files of its own, their paths
+ *   relative to the project root; a member kept inside the file of its parent
+ *   has no entry.
  *   `unlistable` lists files of a type the registry keeps out of every
  *   manifest (the Data Cloud types of a `d360` folder): they are not part of
  *   the inventory, and they are not unmapped either.
@@ -27,8 +31,9 @@ export async function buildSourceInventory(absDir, { projectRoot } = {}) {
   const inventory = new Map();
   const unmapped = [];
   const unlistable = [];
+  const filesOf = new Map();
 
-  if (!(await fs.pathExists(absDir))) return { inventory, unmapped, unlistable };
+  if (!(await fs.pathExists(absDir))) return { inventory, unmapped, unlistable, files: filesOf };
 
   const found = await glob('**/*', { cwd: absDir, nodir: true, dot: true, absolute: false });
   const prefix = path.relative(root, absDir).split(path.sep).join('/');
@@ -36,7 +41,7 @@ export async function buildSourceInventory(absDir, { projectRoot } = {}) {
     .map((f) => f.split(path.sep).join('/'))
     .map((f) => (prefix ? `${prefix}/${f}` : f))
     .sort();
-  if (files.length === 0) return { inventory, unmapped, unlistable };
+  if (files.length === 0) return { inventory, unmapped, unlistable, files: filesOf };
 
   const forceIgnore = createForceIgnore(root);
   const kept = files.filter((f) => !isUnitTestPath(f) && !forceIgnore.denies(f));
@@ -65,10 +70,30 @@ export async function buildSourceInventory(absDir, { projectRoot } = {}) {
       continue;
     }
     add(resolved.type, resolved.member);
+    const key = `${resolved.type}:${resolved.member}`;
+    if (!filesOf.has(key)) filesOf.set(key, []);
+    filesOf.get(key).push(file);
     if (resolved.childType) {
       for (const child of resolved.children) add(resolved.childType, child);
     }
   }
 
-  return { inventory, unmapped, unlistable };
+  return { inventory, unmapped, unlistable, files: filesOf };
+}
+
+export async function buildProjectInventory(config) {
+  const root = config._projectRoot ?? process.cwd();
+  const all = packageDirsOf(config);
+  const depthOf = (dir) => (dir === '.' ? 0 : dir.split('/').length);
+  const homeOf = (file) => all.filter((dir) => isUnderFolders([dir], file)).sort((a, b) => depthOf(b) - depthOf(a))[0];
+  const outermost = all.filter((dir) => !all.some((other) => other !== dir && isUnderFolders([other], dir)));
+  const inventory = new Map();
+  const files = new Map();
+  for (const dir of outermost) {
+    const found = await buildSourceInventory(path.join(root, dir), { projectRoot: root });
+    for (const [type, names] of found.inventory) inventory.set(type, new Set([...(inventory.get(type) ?? []), ...names]));
+    for (const [key, own] of found.files) files.set(key, [...(files.get(key) ?? []), ...own]);
+  }
+  const split = new Set([...files].filter(([, own]) => new Set(own.map(homeOf)).size > 1).map(([key]) => key));
+  return { inventory, files, split };
 }

@@ -22,12 +22,14 @@ import { loadConfig } from '../config.js';
 import { getPrompt, getAllPrompts, setPromptOverride, resetPromptOverride, interpolate } from '../prompts.js';
 import { assertScriptResults, buildScriptEnv } from '../script-runner.js';
 import { defaultApiVersion } from '../api-version-default.js';
-import { fetchOrgInventory, fetchInventory, listMetadataTypes, listMetadataMembers } from '../org-inventory.js';
+import { fetchOrgInventory, scanOrg, listMetadataTypes, listMetadataMembers } from '../org-inventory.js';
 import { branchRef, isSafeGitRef, resolveBaseRef } from '../git-utils.js';
 import { buildSourceDirArgs, packageDiffScope } from '../source-dirs.js';
 import { initCache, getDelta, updateCache } from '../pull-cache.js';
 import { DEFAULT_UI_PORT } from '../ui-port.js';
 import { parallelRetrieve } from '../parallel-retrieve.js';
+import { orgTracksSource } from '../source-tracking.js';
+import { whyCache, runTrackedPull, uncommittedFilesOf, cacheWayLine, uncommittedLines } from '../tracked-pull.js';
 import { wholeFileOf } from '../shared-metadata-files.js';
 import { checkManifestDependencies } from '../manifest-dependencies.js';
 import { GRAPH_SOURCE_TYPES, resolveQueryFor, neighborsQuery } from '@sfdt/flow-core';
@@ -44,7 +46,7 @@ import {
 } from './parsers.js';
 import {
   removeComponentFromXml, addComponentToXml,
-  retrieveComponentXml, batchRetrieveTypeMembers, readLocalComponentXml,
+  retrieveComponentXml, readLocalComponentXml,
 } from './handlers.js';
 import { logAuditEvent, redactSensitiveData } from '../audit-logger.js';
 import { runFlowScan, runFlowConflicts, runFlowGraph } from '../flow-analyzer.js';
@@ -54,6 +56,7 @@ import {
 } from '../soql-runner.js';
 import { fetchDeployResult } from '../deploy-advisories.js';
 import { assertOwnFile, containmentRoots, ensureDirContained, resolveInProject, readFileContained, writeFileContained, isPathWithinRoot, isContainmentRefusal, PROJECT_PATH_CONFIG_KEYS } from '../safe-path.js';
+import { driftDataOf } from '../drift-status.js';
 import { PRIVILEGE_CONFIG_KEYS } from '../config-trust.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -985,11 +988,8 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
               error: `The drift check exited with code ${exitCode}.`,
             };
           } else {
-            const { components } = parseSfdtLogLines(lines);
-            data = {
-              status: components.length > 0 ? 'drift' : 'clean',
-              components,
-            };
+            // GUARD(test: test/lib/drift-script.test.js::U024: the dashboard derives the same result from the log lines as the script writes): the dashboard would call a check with parts that were not compared clean
+            data = driftDataOf(parseSfdtLogLines(lines));
           }
         } else if (command === 'test') {
           data = parseTestRunLines(lines);
@@ -1066,15 +1066,10 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
 
     const org = rawOrg;
     const ac = new AbortController();
-    let child;
+    // GUARD(test: test/lib/gui-server-routes8.test.js::U019: a client that cancels ends the pull with the tracking of the org): the request of a POST closes once its body is read, not when the client leaves
+    res.on('close', () => ac.abort());
 
-    req.on('close', () => {
-      ac.abort();
-      if (child && !child.killed) child.kill();
-    });
-
-    const streamChild = (spawnedChild) => new Promise((resolve, reject) => {
-      child = spawnedChild;
+    const streamChild = (child) => new Promise((resolve, reject) => {
       child.on('error', reject);
       const rlStdout = createInterface({ input: child.stdout, crlfDelay: Infinity });
       const rlStderr = createInterface({ input: child.stderr, crlfDelay: Infinity });
@@ -1087,8 +1082,18 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
       });
     });
 
+    const say = (lines) => lines.forEach((line) => emit({ type: 'log', line }));
+    const finish = (exitCode, retrieved) => emit({ type: 'result', exitCode, retrieved, elapsed: Math.round((Date.now() - startTime) / 1000) });
+
     try {
-      if (mode === 'delta') {
+      // GUARD(test: test/lib/gui-server-routes8.test.js::U019: the dashboard pulls with the tracking of the org, says so and lists no inventory): the dashboard and sfdt pull must choose the same way
+      const why = mode === 'delta' ? await whyCache(config, org) : null;
+      const pulled = mode === 'delta' && !why ? await runTrackedPull(config, org, { cwd: projectRoot, cacheDir, signal: ac.signal }) : null;
+      if (pulled?.tracked) {
+        say(pulled.lines);
+        finish(pulled.ok ? 0 : 1, pulled.components);
+      } else if (mode === 'delta') {
+        say([cacheWayLine(why ?? `${org} has no source tracking`)]);
         emit({ type: 'log', line: 'Fetching org inventory…' });
         const freshInventory = await fetchOrgInventory(org, null, { withDates: true });
         const total = [...freshInventory.values()].reduce((n, m) => n + m.size, 0);
@@ -1105,10 +1110,20 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
             emit({ type: 'result', exitCode: 0, retrieved: 0, elapsed });
           } else {
             emit({ type: 'log', line: `${deltaCount} component(s) to retrieve` });
+            const uncommitted = await uncommittedFilesOf(config, delta);
+            if (uncommitted?.length > 0) {
+              say(uncommittedLines(uncommitted));
+              finish(1, 0);
+              return;
+            }
+            // GUARD(test: test/lib/gui-server-routes8.test.js::U019: a cancel ends running retrieves only for an org without source tracking): ending the Salesforce CLI while it writes its tracking store leaves a store that says the org has no changes
+            const mayBeEnded = pulled?.tracked === false || (await orgTracksSource(org)) === false;
+            if (ac.signal.aborted) return;
             const result = await parallelRetrieve(delta, config, {
               targetOrg: org,
               cwd: projectRoot,
               signal: ac.signal,
+              endRunning: mayBeEnded,
               onProgress: ({ retrieved, total: t }) => emit({ type: 'progress', retrieved, total: t }),
             });
 
@@ -1252,16 +1267,8 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
       if (!ORG_ALIAS_RE.test(source)) return res.status(400).json({ error: 'Invalid source org alias' });
       if (!ORG_ALIAS_RE.test(target)) return res.status(400).json({ error: 'Invalid target org alias' });
 
-      const { fetchInventory } = await import('../org-inventory.js');
-      const { diffInventories } = await import('../org-diff.js');
-
-      const [sourceMap, targetMap] = await Promise.all([
-        fetchInventory(source, config),
-        fetchInventory(target, config),
-      ]);
-
-      const items = diffInventories(sourceMap, targetMap);
-      const payload = { date: new Date().toISOString(), source, target, items };
+      const { runCompare } = await import('../compare-run.js');
+      const payload = await runCompare(config, { source, target });
 
       assertOwnFile(path.join(logDir, 'compare-latest.json'));
       await fs.outputJson(path.join(logDir, 'compare-latest.json'), payload, { spaces: 2 });
@@ -1405,17 +1412,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
       if (!org || !org.trim()) return res.status(400).json({ error: 'org is required' });
       if (!/^[A-Za-z0-9@][A-Za-z0-9_.\-@]*$/.test(org.trim())) return res.status(400).json({ error: 'Invalid org alias' });
 
-      const inventory = await fetchInventory(org, config);
-      const summary = {
-        totalTypes: inventory.size,
-        totalMembers: [...inventory.values()].reduce((n, s) => n + s.size, 0),
-      };
-      const payload = {
-        timestamp: new Date().toISOString(),
-        org,
-        inventory: Object.fromEntries([...inventory.entries()].map(([k, v]) => [k, [...v]])),
-        summary,
-      };
+      const payload = await scanOrg(org);
 
       assertOwnFile(path.join(logDir, 'scan-latest.json'));
       await fs.outputJson(path.join(logDir, 'scan-latest.json'), payload, { spaces: 2 });
@@ -1440,14 +1437,8 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
       clientClosed = true;
     });
 
-    const os = await import('os');
-    // GUARD(test: test/lib/gui-server-routes8.test.js::retrieves into a folder that only this request can have): a predictable folder name can exist already or be shared
-    let tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'sfdt-compare-'));
-
     try {
       const bothItems = data.items.filter((i) => i.status === 'both');
-      let completed = 0;
-
       const sendEvent = (payload) => {
         if (!res.writableEnded) {
           res.write(`data: ${JSON.stringify(payload)}\n\n`);
@@ -1456,41 +1447,24 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
 
       sendEvent({ type: 'progress', total: bothItems.length, completed: 0 });
 
-      const byType = new Map();
+      const members = new Map();
       for (const item of bothItems) {
-        if (!byType.has(item.type)) byType.set(item.type, []);
-        byType.get(item.type).push(item.member);
+        if (!members.has(item.type)) members.set(item.type, new Set());
+        members.get(item.type).add(item.member);
       }
 
-      for (const [type, members] of byType) {
+      const stop = new AbortController();
+      req.on('close', () => stop.abort());
+      const { compareContent } = await import('../retrieve-diff.js');
+      const { results } = await compareContent(config, { left: data.source ?? 'local', right: data.target, members, signal: stop.signal });
+
+      const shown = { same: 'identical', different: 'modified', 'not-compared': 'not-compared' };
+      for (const item of bothItems) {
         if (clientClosed || res.destroyed) break;
-
-        const [targetXmlMap, sourceXmlMap] = await Promise.all([
-          batchRetrieveTypeMembers(data.target, type, members, tmpDir),
-          data.source !== 'local'
-            ? batchRetrieveTypeMembers(data.source, type, members, tmpDir)
-            : Promise.resolve(new Map()),
-        ]);
-
-        for (const member of members) {
-          if (clientClosed || res.destroyed) break;
-
-          const targetXml = targetXmlMap.get(member) ?? null;
-          const sourceXml =
-            data.source === 'local'
-              ? await readLocalComponentXml(config, type, member)
-              : sourceXmlMap.get(member) ?? null;
-
-          const status =
-            sourceXml && targetXml && sourceXml.trim() === targetXml.trim()
-              ? 'identical'
-              : 'modified';
-
-          sendEvent({ type: 'diff', itemType: type, member, status });
-          completed++;
-          sendEvent({ type: 'progress', total: bothItems.length, completed });
-        }
+        const answer = results.get(`${item.type}:${item.member}`) ?? { status: 'not-compared', reason: 'the comparison gave no answer for it' };
+        sendEvent({ type: 'diff', itemType: item.type, member: item.member, status: shown[answer.status], ...(answer.reason ? { reason: answer.reason } : {}) });
       }
+      sendEvent({ type: 'progress', total: bothItems.length, completed: bothItems.length });
 
       sendEvent({ type: 'done' });
     } catch (err) {
@@ -1499,7 +1473,6 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
       }
     } finally {
       if (!res.writableEnded) res.end();
-      await fs.remove(tmpDir).catch(() => {});
     }
   });
 
