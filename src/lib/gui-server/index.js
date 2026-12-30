@@ -1116,9 +1116,9 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
               finish(1, 0);
               return;
             }
-            if (ac.signal.aborted) return;
             // GUARD(test: test/lib/gui-server-routes8.test.js::U019: a cancel ends running retrieves only for an org without source tracking): ending the Salesforce CLI while it writes its tracking store leaves a store that says the org has no changes
             const mayBeEnded = pulled?.tracked === false || (await orgTracksSource(org)) === false;
+            if (ac.signal.aborted) return;
             const result = await parallelRetrieve(delta, config, {
               targetOrg: org,
               cwd: projectRoot,

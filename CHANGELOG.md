@@ -61,8 +61,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Cancel on the dashboard's Pull page keeps a delta pull from starting its retrieve** (U019). It ended only the
   display. A retrieve that has already started is ended only for an org without source tracking: ending the Salesforce
   CLI while it records the tracking can make it say that the org has no changes. The page says so.
-- **A pull no longer says "Nothing to pull" when the Salesforce CLI listed changes but retrieved none** (U019). It
-  fails and points to `sfdt pull --full`.
+- **A pull no longer says "Nothing to pull" when the Salesforce CLI listed new or changed components but gave no file**
+  (U019). It fails and points to `sfdt pull --full`.
 - **Reports, dashboards, documents and email templates are in the org inventory** (U020, U028, U099). The org
   lists none of them without a folder, so `sfdt pull`, `sfdt compare`, `sfdt scan`, `sfdt retrofit` and
   `sfdt monitor backup` saw none. They are now listed folder by folder, a nested report folder under its whole path.

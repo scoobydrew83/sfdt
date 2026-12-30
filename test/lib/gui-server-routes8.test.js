@@ -255,6 +255,24 @@ describe('POST /api/pull — delta mode with the cache', () => {
     expect(parallelRetrieve.mock.calls[0][2].signal instanceof AbortSignal).toBe(ends);
   });
 
+  it.each([true, null])('U019: a client that cancels while sfdt asks whether the org tracks its source starts no retrieve (tracking: %s)', async (tracks) => {
+    whyCache.mockResolvedValue('pullConfig.metadataTypes names the metadata types to pull');
+    fetchOrgInventory.mockResolvedValue(new Map([['ApexClass', new Map([['Foo', {}]])]]));
+    getDelta.mockReturnValue(new Map([['ApexClass', new Set(['Foo'])]]));
+    let answer;
+    const asked = new Promise((resolve) => {
+      orgTracksSource.mockImplementationOnce(() => { resolve(); return new Promise((done) => { answer = done; }); });
+    });
+    await withLeavingClient(async (leave) => {
+      await asked;
+      leave();
+      await new Promise((resolve) => { setTimeout(resolve, 100); });
+      answer(tracks);
+      await new Promise((resolve) => { setTimeout(resolve, 100); });
+    });
+    expect(parallelRetrieve).not.toHaveBeenCalled();
+  });
+
   it('U019: a client that cancels while the org is listed starts no retrieve', async () => {
     let list;
     const asked = new Promise((resolve) => {
