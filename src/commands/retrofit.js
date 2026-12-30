@@ -7,6 +7,7 @@ import { fetchOrgInventory } from '../lib/org-inventory.js';
 import { failedBatches as batchesThatFailed, parallelRetrieve } from '../lib/parallel-retrieve.js';
 import { runSmartDeploy } from './deploy.js';
 import { assertPullRequestOptions, openRetrofitBranch, sourceOnly } from '../lib/retrofit-pull-request.js';
+import { gitIn } from '../lib/git-objects.js';
 import { compareOrgReleases, releaseMismatchWarning } from '../lib/org-release.js';
 
 const DEFAULT_RETROFIT_TYPES = [
@@ -23,8 +24,9 @@ const DEFAULT_RETROFIT_TYPES = [
 
 const MAX_REASONS_SHOWN = 10;
 
-async function gitChangedFiles(cwd, paths = [], env = {}) {
-  const res = await execa('git', ['status', '--porcelain', ...(paths.length ? ['--', ...paths] : [])], { cwd, env, reject: false });
+async function gitChangedFiles(cwd, paths = [], env = null) {
+  const args = ['status', '--porcelain', ...(paths.length ? ['--', ...paths] : [])];
+  const res = env ? await gitIn(cwd).run(args, { env }) : await execa('git', args, { cwd, reject: false });
   return (res.stdout || '').split('\n').map((l) => l.trim()).filter(Boolean);
 }
 

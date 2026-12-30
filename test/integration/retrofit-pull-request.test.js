@@ -76,15 +76,35 @@ describe('sfdt retrofit --pull-request', () => {
     expect(fs.readdirSync(temp).filter((name) => name.startsWith('sfdt-retrofit-'))).toEqual([]);
   });
 
-  it('G10: a batch that fails leaves nothing in the project, and the next run works', () => {
-    change((state) => { state.retrieveFails = 'the org did not answer'; });
+  it('G10: a batch that fails after another wrote files leaves nothing in the project, and the next run works', () => {
+    change((state) => { state.retrieveFails = 'ApexClass:Gamma'; });
     const { code, message } = retrofit();
     expect(code).toBe(1);
-    expect(message).toMatch(/the org did not answer/);
+    expect(message).toMatch(/Retrieved 2 of 3 [^]*the org did not answer[^]*Nothing was committed or pushed, and the project is as it was\./);
+    expect(remoteFiles).toThrow();
     expect(project.git('status', '--porcelain')).toBe('');
     expect(project.git('worktree', 'list').split('\n')).toHaveLength(1);
     change((state) => { delete state.retrieveFails; });
     expect(retrofit().result.pullRequest.action).toBe('created');
+  });
+
+  it('G10: runs no hook for its checkout or push, and reads the .forceignore as it is in the project, not as it was committed', () => {
+    project.write('.forceignore', '**/Beta.*\n');
+    project.git('add', '-A');
+    project.git('commit', '-q', '-m', 'ignore');
+    project.git('push', '-q', 'origin', 'main');
+    fs.rmSync(path.join(project.dir, '.forceignore'));
+    const ran = path.join(project.root, 'hook-ran');
+    for (const hook of ['post-index-change', 'post-checkout', 'pre-push']) {
+      fs.writeFileSync(path.join(project.dir, '.git', 'hooks', hook), `#!/bin/sh\necho "${hook} $PWD" >> "${ran}"\n`, { mode: 0o755 });
+    }
+    const seen = path.join(project.root, 'seen');
+    change((state) => { state.duringRetrieve = `ls -a > "${seen}"`; });
+    expect(retrofit().code).toBe(0);
+    expect(fs.existsSync(ran) ? fs.readFileSync(ran, 'utf8') : '').not.toMatch(/post-checkout|pre-push|sfdt-retrofit/);
+    expect(fs.readFileSync(seen, 'utf8')).toContain('sfdx-project.json');
+    expect(fs.readFileSync(seen, 'utf8')).not.toContain('.forceignore');
+    expect(remoteFiles()).toContain('.forceignore');
   });
 
   it('G10: leaves nothing behind when the run is interrupted', () => {

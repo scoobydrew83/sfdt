@@ -49,6 +49,7 @@ async function madeBySfdt(git, commit) {
 
 async function copyWorkingSettings({ cwd, work, top, copy }) {
   const ignore = findForceIgnore(cwd);
+  await fs.rm(path.join(work, '.forceignore'), { force: true });
   for (const file of [path.join(cwd, 'sfdx-project.json'), ignore].filter(Boolean)) {
     const inRepository = path.relative(top, file);
     if (inRepository.startsWith('..') || path.isAbsolute(inRepository)) continue;

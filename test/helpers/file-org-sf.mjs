@@ -28,7 +28,6 @@ if (command.startsWith('org list metadata')) {
 }
 if (command === 'project retrieve start') {
   const manifest = argv.includes('--manifest') ? fs.readFileSync(valueOf('--manifest'), 'utf8') : null;
-  if (org.retrieveFails) fail(org.retrieveFails);
   if (manifest && org.manifestFails) fail(org.manifestFails);
   const members = manifest
     ? [...manifest.matchAll(/<types>([\s\S]*?)<\/types>/g)].flatMap(([, block]) => {
@@ -36,6 +35,7 @@ if (command === 'project retrieve start') {
         return [...block.matchAll(/<members>(.*?)<\/members>/g)].map(([, name]) => `${type}:${name}`);
       })
     : argv.filter((_, i) => argv[i - 1] === '--metadata');
+  if (org.retrieveFails && members.includes(org.retrieveFails)) fail('the org did not answer');
   const files = [];
   const folder = argv.includes('--output-dir') ? valueOf('--output-dir') : path.join(process.cwd(), 'force-app', 'main', 'default');
   for (const member of members) {
