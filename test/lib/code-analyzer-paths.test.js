@@ -38,6 +38,30 @@ it.each(['force-app/main/{1..3}*/Evil.cls', 'force-app/main/x\\y/Evil.cls'])('do
   expect(calls).toEqual([]);
 });
 
+it.each([
+  ['two files', ['force-app/foo.cls', 'force-app/Foo.cls'], []],
+  ['a file and a folder', ['force-app/x', 'force-app/X/Evil.cls'], ['force-app/x']],
+])('does not scan paths that differ only in letter case: %s', async (_name, clash, stillScanned) => {
+  const gate = await runForGate(root, ['force-app/A.cls', ...clash]);
+  expect(gate).toEqual({ status: 'skipped', reason: expect.stringContaining('ignores letter case') });
+  expect(calls).toEqual([]);
+
+  const execaFn = async (command, args) => {
+    calls.push(args);
+    if (args.includes('--output-file')) await fs.writeJson(args[args.indexOf('--output-file') + 1], { runDir: root, violations: [] });
+    return { exitCode: 0, stdout: JSON.stringify([{ name: '@salesforce/plugin-code-analyzer', version: '5.17.0' }]), stderr: '' };
+  };
+  const files = ['force-app/A.cls', ...clash].map((name) => ({ status: 'A', path: name }));
+  const review = await runForReview({ projectRoot: root, packageDirs: ['force-app'], files, execaFn });
+  expect(splitLikeSf(calls.at(-1), '--target')).toEqual(['force-app/A.cls', ...stillScanned]);
+  expect(review).toMatchObject({ status: 'incomplete', problems: [expect.stringContaining('ignores letter case')] });
+});
+
+it('scans a folder together with a folder inside it', async () => {
+  await runForGate(root, ['force-app', 'force-app/main', '.']);
+  expect(splitLikeSf(calls.at(-1), '--target')).toEqual(['force-app', 'force-app/main', '.']);
+});
+
 it('a review names the path it cannot scan, without control characters, and scans the rest', async () => {
   const file = 'force-app/main/x*\u001b[2J\u202e/Evil.cls';
   const execaFn = async (command, args) => {

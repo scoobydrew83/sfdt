@@ -100,7 +100,7 @@ describe('changed files', () => {
     const files = await changedSourceFiles(config, 'origin/main');
     expect(files).toEqual([CLS, FLOW]);
     const diff = execa.mock.calls.find(([c, a]) => c === 'git' && a[0] === 'diff')[1];
-    expect(diff).toEqual(['diff', '--name-status', '-M', '-z', '--relative', '--ignore-submodules=none', '--diff-filter=ACMRT', 'abc1234', 'HEAD', '--', ':(icase)force-app']);
+    expect(diff).toEqual(['diff', '--name-status', '-M', '-z', '--relative', '--ignore-submodules=none', '--diff-filter=ACMRT', 'abc1234', 'HEAD', '--']);
   });
 
   it('G17: refuses a base that is not a plain git ref', async () => {

@@ -5,6 +5,7 @@ import {
   tagExists,
   isGitClean,
   isGitRepo,
+  branchRef,
   getBranchDivergencePoint,
   getCurrentBranch,
   isSafeGitRef,
@@ -141,7 +142,7 @@ export async function assertVersionAvailable({ version, cwd, manifestDir, output
  * - No tag yet: `chooseBaseline` picks between divergence, main, a commit and
  *   the whole source. Nobody to ask: the whole source (a first release).
  *
- * @returns {Promise<{ baseline: string, kind: 'tag'|'divergence'|'main'|'commit'|'all', branch: string, latestTag: string }>}
+ * @returns {Promise<{ baseline: string, kind: 'tag'|'divergence'|'main'|'commit'|'all', branch: string, latestTag: string, baseRef?: string }>}
  *   `baseline` is '' for the whole source
  */
 export async function resolveBaseline({ cwd, chooseBaseline }) {
@@ -164,7 +165,7 @@ export async function resolveBaseline({ cwd, chooseBaseline }) {
   const kind = choice?.kind;
   if (kind === 'tag') return { baseline: latestTag, kind, branch, latestTag };
   if (kind === 'all') return { baseline: '', kind, branch, latestTag };
-  if (kind === 'main') return { baseline: 'main', kind, branch, latestTag };
+  if (kind === 'main') return { baseline: 'main', baseRef: await branchRef('main', cwd), kind, branch, latestTag };
   if (kind === 'divergence') {
     const point = await getBranchDivergencePoint('main', cwd);
     if (!point) throw new Error(`Could not find where ${branch} diverged from main`);
@@ -527,12 +528,12 @@ export async function generateReleaseManifest(config, options = {}) {
   }
 
   log.step('Finding previous release tag...');
-  const { baseline, kind: baselineKind, branch } = await resolveBaseline({ cwd, chooseBaseline: prompts.chooseBaseline });
+  const { baseline, baseRef = baseline, kind: baselineKind, branch } = await resolveBaseline({ cwd, chooseBaseline: prompts.chooseBaseline });
   if (baselineKind === 'all') log.info(`No baseline: including all of ${sourcePaths.join(', ')}`);
   else log.success(`Comparing ${baseline.length === 40 ? baseline.slice(0, 7) : baseline} -> v${version}${branch ? ` (branch ${branch})` : ''}`);
 
   log.step('Detecting changed files...');
-  const changes = await collectReleaseChanges({ baseline, sourcePaths, cwd });
+  const changes = await collectReleaseChanges({ baseline: baseRef, sourcePaths, cwd });
 
   // GUARD(test: test/lib/release-manifest.test.js::U053: a changed file with no metadata type fails the release before anything is): a file without a type would be missing from the release
   const unmapped = unmappedFilesError(changes.unknown, changes.unlistable);

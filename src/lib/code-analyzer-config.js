@@ -65,6 +65,16 @@ function lowerCaseKeys(value) {
   return Object.fromEntries(entriesOf(value).map(([key, set]) => [key.toLowerCase(), set]));
 }
 
+export function analyzerConfigFiles(projectRoot) {
+  let ignoreFile;
+  try {
+    ignoreFile = lowerCaseKeys(lowerCaseKeys(lowerCaseKeys(readConfigs(projectRoot)[0]?.config).engines).eslint).eslint_ignore_file;
+  } catch {
+    ignoreFile = null;
+  }
+  return [...CONFIG_FILES, ...(typeof ignoreFile === 'string' && ignoreFile ? [ignoreFile] : [])];
+}
+
 /**
  * The config to give Code Analyzer with `--config-file`, as JSON, or '' to let it read the project's own
  * (with the opt-in). Its ESLint rules load `react` and `eslint-import-resolver-node` from the project; the
@@ -114,14 +124,29 @@ export function analyzerPath(file) {
   return `${path.isAbsolute(file) ? '' : './'}${file.replaceAll(',', '\\,')}`;
 }
 
-/** True for a path that Code Analyzer reads as another one: `*` and `?` make a pattern, and a backslash becomes a slash. */
-export const isMisreadPath = (file) => /[*?\\]/.test(file);
+const isMisreadPath = (file) => /[*?\\]/.test(file);
+
+function pathsHiddenByCase(files) {
+  const byKey = new Map();
+  for (const file of files) byKey.set(file.toLowerCase(), [...(byKey.get(file.toLowerCase()) ?? []), file]);
+  const hides = (other, file) => other !== file && other !== '.' && !file.startsWith(`${other}/`);
+  return files.filter((file) => {
+    const parts = file.toLowerCase().split('/');
+    return parts.some((_, i) => byKey.get(parts.slice(0, i + 1).join('/'))?.some((other) => hides(other, file)));
+  });
+}
+
+export const unscannablePaths = (files) => [...new Set([...files.filter(isMisreadPath), ...pathsHiddenByCase(files)])];
 
 /** Why Code Analyzer cannot be told to scan exactly these paths; null when it can. */
 export function refusedAnalyzerPaths(files) {
+  const named = (list) => `${showControlChars(list[0]).slice(0, 200)}${list.length > 1 ? ` and ${list.length - 1} more` : ''}`;
+  const reasons = [];
   // GUARD(test: test/lib/code-analyzer-paths.test.js::does not scan a path that Code Analyzer reads as another one): it would scan other files and miss this one
   const misread = files.filter(isMisreadPath);
-  if (!misread.length) return null;
-  const more = misread.length > 1 ? ` and ${misread.length - 1} more` : '';
-  return `Code Analyzer reads *, ? and \\ in a path in its own way, so it cannot scan ${showControlChars(misread[0]).slice(0, 200)}${more}: rename it`;
+  if (misread.length) reasons.push(`Code Analyzer reads *, ? and \\ in a path in its own way, so it cannot scan ${named(misread)}: rename it`);
+  // GUARD(test: test/lib/code-analyzer-paths.test.js::does not scan paths that differ only in letter case): it drops one of them without a word
+  const hidden = pathsHiddenByCase(files);
+  if (hidden.length) reasons.push(`Code Analyzer ignores letter case in paths, so it does not scan every one of ${named(hidden)}: rename them`);
+  return reasons.join('; ') || null;
 }
