@@ -364,7 +364,7 @@ Reports Apex code coverage for an org — org-wide percentage plus per-class cov
   * `org` (string, optional): org alias; defaults to `config.defaultOrg`.
 
 #### `sfdt_scan`
-Fetches the complete metadata inventory of an org (all component types and members). Read-only.
+Fetches the metadata inventory of an org: every type the org lists with its child types, and reports, dashboards, documents and email templates folder by folder. `notCovered` in the result names the types that could not be listed (`failed`), the types the org cannot list (`unlistable`) and the folders that could not be listed (`folders`). Read-only.
 * **Arguments:**
   * `org` (string, optional): org alias; defaults to `config.defaultOrg`.
 

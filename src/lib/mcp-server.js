@@ -363,7 +363,7 @@ export const TOOLS = [
   },
   {
     name: 'sfdt_scan',
-    description: 'Fetch the complete metadata inventory of a Salesforce org (all component types and members). Read-only.',
+    description: 'Fetch the metadata inventory of a Salesforce org: every type with its child types, and reports, dashboards, documents and email templates folder by folder. notCovered names what could not be listed. Read-only.',
     inputSchema: {
       type: 'object',
       properties: {

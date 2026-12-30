@@ -1,0 +1,20 @@
+{
+  "status": 0,
+  "result": [
+    {
+      "createdById": "005000000000001AAA",
+      "createdByName": "Placeholder Creator",
+      "createdDate": "2026-12-01T10:00:00.000Z",
+      "fileName": "permissionsets/sfdcInternalInt__sfdc_scrt2.permissionset",
+      "fullName": "sfdcInternalInt__sfdc_scrt2",
+      "id": "0PS000000000001AAA",
+      "lastModifiedById": "005000000000001AAA",
+      "lastModifiedByName": "Placeholder Creator",
+      "lastModifiedDate": "2026-12-02T10:00:00.000Z",
+      "manageableState": "unmanaged",
+      "namespacePrefix": "sfdcInternalInt",
+      "type": "PermissionSet"
+    }
+  ],
+  "warnings": []
+}

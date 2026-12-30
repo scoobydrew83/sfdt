@@ -22,7 +22,7 @@ import { loadConfig } from '../config.js';
 import { getPrompt, getAllPrompts, setPromptOverride, resetPromptOverride, interpolate } from '../prompts.js';
 import { assertScriptResults, buildScriptEnv } from '../script-runner.js';
 import { defaultApiVersion } from '../api-version-default.js';
-import { fetchOrgInventory, fetchInventory, listMetadataTypes, listMetadataMembers } from '../org-inventory.js';
+import { fetchOrgInventory, scanOrg, listMetadataTypes, listMetadataMembers } from '../org-inventory.js';
 import { branchRef, isSafeGitRef, resolveBaseRef } from '../git-utils.js';
 import { buildSourceDirArgs, packageDiffScope } from '../source-dirs.js';
 import { initCache, getDelta, updateCache } from '../pull-cache.js';
@@ -1251,16 +1251,8 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
       if (!ORG_ALIAS_RE.test(source)) return res.status(400).json({ error: 'Invalid source org alias' });
       if (!ORG_ALIAS_RE.test(target)) return res.status(400).json({ error: 'Invalid target org alias' });
 
-      const { fetchInventory } = await import('../org-inventory.js');
-      const { diffInventories } = await import('../org-diff.js');
-
-      const [sourceMap, targetMap] = await Promise.all([
-        fetchInventory(source, config),
-        fetchInventory(target, config),
-      ]);
-
-      const items = diffInventories(sourceMap, targetMap);
-      const payload = { date: new Date().toISOString(), source, target, items };
+      const { runCompare } = await import('../compare-run.js');
+      const payload = await runCompare(config, { source, target });
 
       assertOwnFile(path.join(logDir, 'compare-latest.json'));
       await fs.outputJson(path.join(logDir, 'compare-latest.json'), payload, { spaces: 2 });
@@ -1404,17 +1396,7 @@ export function createGuiApp(config, version, port = DEFAULT_UI_PORT) {
       if (!org || !org.trim()) return res.status(400).json({ error: 'org is required' });
       if (!/^[A-Za-z0-9@][A-Za-z0-9_.\-@]*$/.test(org.trim())) return res.status(400).json({ error: 'Invalid org alias' });
 
-      const inventory = await fetchInventory(org, config);
-      const summary = {
-        totalTypes: inventory.size,
-        totalMembers: [...inventory.values()].reduce((n, s) => n + s.size, 0),
-      };
-      const payload = {
-        timestamp: new Date().toISOString(),
-        org,
-        inventory: Object.fromEntries([...inventory.entries()].map(([k, v]) => [k, [...v]])),
-        summary,
-      };
+      const payload = await scanOrg(org);
 
       assertOwnFile(path.join(logDir, 'scan-latest.json'));
       await fs.outputJson(path.join(logDir, 'scan-latest.json'), payload, { spaces: 2 });

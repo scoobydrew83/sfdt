@@ -21,7 +21,7 @@ vi.mock('ora', () => ({
   })),
 }));
 vi.mock('../../src/lib/output.js', () => ({
-  print: { header: vi.fn(), success: vi.fn(), error: vi.fn(), info: vi.fn() },
+  print: { header: vi.fn(), success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() },
 }));
 vi.mock('execa', () => ({ execa: vi.fn() }));
 
@@ -78,7 +78,7 @@ describe('pull smart delta (menu option: smart)', () => {
 
   it('fetches inventory with withDates, computes delta, and retrieves', async () => {
     await createProgram().parseAsync(['node', 'sfdt', 'pull']);
-    expect(fetchOrgInventory).toHaveBeenCalledWith('dev', null, { withDates: true, metadataTypes: null });
+    expect(fetchOrgInventory).toHaveBeenCalledWith('dev', null, expect.objectContaining({ withDates: true, metadataTypes: null }));
     expect(getDelta).toHaveBeenCalled();
     expect(parallelRetrieve).toHaveBeenCalled();
     expect(updateCache).toHaveBeenCalled();
@@ -89,6 +89,42 @@ describe('pull smart delta (menu option: smart)', () => {
     getDelta.mockReturnValue(new Map());
     await createProgram().parseAsync(['node', 'sfdt', 'pull']);
     expect(parallelRetrieve).not.toHaveBeenCalled();
+  });
+});
+
+describe('pull and what the inventory did not cover', () => {
+  const unlisted = () =>
+    fetchOrgInventory.mockImplementation(async (_org, _config, { onUnlisted }) => {
+      onUnlisted({
+        types: ['Layout'],
+        total: 2,
+        message: 'could not list 1 metadata type(s) from dev: Layout; could not list 1 folder(s): Report in Sales',
+        failed: ['Layout'],
+        unlistable: [],
+        folders: [{ type: 'Report', folder: 'Sales' }],
+      });
+      return MOCK_INVENTORY;
+    });
+
+  it('U100: names the types and folders that were not listed, and still pulls the rest', async () => {
+    unlisted();
+    await createProgram().parseAsync(['node', 'sfdt', 'pull', '--full']);
+    expect(print.warning).toHaveBeenCalledWith(
+      'The pull is incomplete: could not list 1 metadata type(s) from dev: Layout; could not list 1 folder(s): Report in Sales.',
+    );
+    expect(parallelRetrieve).toHaveBeenCalled();
+  });
+
+  it('U100: with nothing to pull it does not say the org is up to date', async () => {
+    unlisted();
+    getDelta.mockReturnValue(new Map());
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    process.stdin.isTTY = false;
+    await createProgram().parseAsync(['node', 'sfdt', 'pull']);
+    const said = log.mock.calls.flat().join('\n');
+    log.mockRestore();
+    expect(said).toContain('Nothing to pull in what could be listed');
+    expect(said).not.toContain('up to date');
   });
 });
 
@@ -250,7 +286,7 @@ describe('pull menu option: full', () => {
   it('calls smartPull with full:true, retrieves all components and updates cache', async () => {
     inquirer.prompt.mockResolvedValue({ action: 'full' });
     await createProgram().parseAsync(['node', 'sfdt', 'pull']);
-    expect(fetchOrgInventory).toHaveBeenCalledWith('dev', null, { withDates: true, metadataTypes: null });
+    expect(fetchOrgInventory).toHaveBeenCalledWith('dev', null, expect.objectContaining({ withDates: true, metadataTypes: null }));
     expect(parallelRetrieve).toHaveBeenCalled();
     expect(updateCache).toHaveBeenCalled();
     expect(MOCK_DB.close).toHaveBeenCalled();
@@ -317,10 +353,10 @@ describe('pull smart delta respects pullConfig.metadataTypes', () => {
     });
     inquirer.prompt.mockResolvedValue({ action: 'smart' });
     await createProgram().parseAsync(['node', 'sfdt', 'pull']);
-    expect(fetchOrgInventory).toHaveBeenCalledWith('dev', null, {
+    expect(fetchOrgInventory).toHaveBeenCalledWith('dev', null, expect.objectContaining({
       withDates: true,
       metadataTypes: ['ApexClass', 'CustomObject', 'Flow'],
-    });
+    }));
   });
 
   it('passes null metadataTypes when pullConfig.metadataTypes is empty', async () => {
@@ -330,10 +366,10 @@ describe('pull smart delta respects pullConfig.metadataTypes', () => {
     });
     inquirer.prompt.mockResolvedValue({ action: 'smart' });
     await createProgram().parseAsync(['node', 'sfdt', 'pull']);
-    expect(fetchOrgInventory).toHaveBeenCalledWith('dev', null, {
+    expect(fetchOrgInventory).toHaveBeenCalledWith('dev', null, expect.objectContaining({
       withDates: true,
       metadataTypes: null,
-    });
+    }));
   });
 });
 

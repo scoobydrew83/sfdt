@@ -22,6 +22,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Reports, dashboards, documents and email templates are in the org inventory** (U020, U028, U099). The org
+  lists none of them without a folder, so `sfdt pull`, `sfdt compare`, `sfdt scan`, `sfdt retrofit` and
+  `sfdt monitor backup` saw none. They are now listed folder by folder, a nested report folder under its whole path.
+- **`sfdt scan` and `sfdt compare` list child types** (U099): `CustomField`, `ListView`, `WorkflowAlert` and the
+  others the org names. `sfdt compare` no longer shows a child type as one-sided because only one side lists it.
+- **`sfdt scan`, `sfdt compare`, `sfdt pull` and `sfdt monitor backup` say what the inventory did not cover**
+  (U100): types that could not be listed, types the org cannot list, and folders that could not be listed.
+  `sfdt compare` leaves such a type out instead of showing its members as one-sided (`notCompared`), a pull no
+  longer calls the org up to date, and a backup that could not list a type or folder is `warn`, not `ok`.
+- **`sfdt compare` marks standard and managed-package members that only one side has** (`origin` in
+  `logs/compare-latest.json`), as far as the org says which they are.
 - **`sfdt preflight` reads "org unreachable" from the error name the Salesforce CLI gives** (U036), not from
   English words in its message. An alias that is not signed in, a domain that does not resolve and an expired
   sign-in are the warning `Apex tests skipped — org unreachable`; every other failed test run is a failure, also

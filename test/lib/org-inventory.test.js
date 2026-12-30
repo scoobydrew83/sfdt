@@ -76,7 +76,7 @@ describe('fetchOrgInventory and the types it could not list', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const onUnlisted = vi.fn();
     const told = await list({ onUnlisted });
-    expect(onUnlisted.mock.calls).toEqual([[{ types: ['Layout'], total: 2, message: expect.stringMatching(/could not list 1 metadata type\(s\) from dev: Layout/) }]]);
+    expect(onUnlisted.mock.calls).toEqual([[{ types: ['Layout'], total: 2, message: 'could not list 1 metadata type(s) from dev: Layout', failed: ['Layout'], unlistable: [], folders: [] }]]);
     expect(warn).not.toHaveBeenCalled();
 
     expect(await list()).toEqual(told);

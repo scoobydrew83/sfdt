@@ -1,0 +1,19 @@
+{
+  "status": 0,
+  "result": [
+    {
+      "createdById": "005000000000001AAA",
+      "createdByName": "Placeholder Creator",
+      "createdDate": "2026-12-01T10:00:00.000Z",
+      "fileName": "reports/X9Folder/X9Sub/X9Nested.report",
+      "fullName": "X9Folder/X9Sub/X9Nested",
+      "id": "00O000000000001AAA",
+      "lastModifiedById": "005000000000001AAA",
+      "lastModifiedByName": "Placeholder Creator",
+      "lastModifiedDate": "2026-12-02T10:00:00.000Z",
+      "manageableState": "unmanaged",
+      "type": "Report"
+    }
+  ],
+  "warnings": []
+}

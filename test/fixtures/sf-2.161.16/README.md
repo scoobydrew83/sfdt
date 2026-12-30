@@ -75,6 +75,15 @@ first table.
   has a part that starts with a dot: same exit code 0, `success: true` and
   `fileProperties`, but `files` is empty and nothing was written. The same
   happens for a directory listed in `.forceignore`.
+- `org-inventory-real/`: what `sf org list metadata-types`, `sf org list metadata
+  --metadata-type <type> [--folder <folder>]` and one `sf data query` on `Folder`
+  printed with `--json` against a Developer Edition scratch org at API 68.0 that
+  held a report folder with a nested folder, an email folder, a custom object
+  and three classes. Each file is cut to the rows the tests read; user ids,
+  names, record ids and dates are placeholders, and the username in the warning
+  of `list-Report-no-folder.json` is `<username>`. `list-ContentWorkspace-fault.json`
+  is the error the CLI prints for a type the org cannot list (exit code 1), with
+  `cause` cut to its first line. Read by `test/lib/org-inventory-coverage.test.js`.
 - `apex-run-test-fetch-failed-real.json`: the error envelope of `sf apex run test
   --test-level RunLocalTests --code-coverage --target-org <alias> --json` (exit
   code 10) when the connection to the org is refused, captured with the installed

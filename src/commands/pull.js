@@ -148,13 +148,15 @@ async function runPull(options) {
 async function smartPull(config, { projectRoot, cacheDir, orgAlias, full = false, dryRun = false }) {
   const spinner = ora('Fetching org inventory...').start();
   let freshInventory;
+  let unlisted = null;
   try {
     const metadataTypes = Array.isArray(config.pullConfig?.metadataTypes) && config.pullConfig.metadataTypes.length > 0
       ? config.pullConfig.metadataTypes
       : null;
-    freshInventory = await fetchOrgInventory(orgAlias, null, { withDates: true, metadataTypes });
+    freshInventory = await fetchOrgInventory(orgAlias, null, { withDates: true, metadataTypes, onUnlisted: (u) => { unlisted = u; } });
     const total = [...freshInventory.values()].reduce((n, m) => n + m.size, 0);
     spinner.succeed(`Fetched ${total} components from org`);
+    if (unlisted) print.warning(`The pull is incomplete: ${unlisted.message}.`);
   } catch (err) {
     spinner.fail('Failed to fetch org inventory');
     throw err;
@@ -166,7 +168,7 @@ async function smartPull(config, { projectRoot, cacheDir, orgAlias, full = false
     const deltaCount = [...delta.values()].reduce((n, s) => n + s.size, 0);
 
     if (deltaCount === 0 && !full) {
-      console.log(chalk.green('Nothing to pull — org is up to date'));
+      console.log(chalk.green(unlisted ? 'Nothing to pull in what could be listed' : 'Nothing to pull — org is up to date'));
       return;
     }
 

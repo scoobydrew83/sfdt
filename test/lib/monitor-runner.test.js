@@ -10,7 +10,7 @@ vi.mock('../../src/lib/org-query.js', () => ({
   safeParse: (t) => { try { return JSON.parse(t); } catch { return null; } },
   toSoqlDate: (d) => new Date(d).toISOString().replace(/\.\d{3}Z$/, 'Z'),
 }));
-vi.mock('../../src/lib/org-inventory.js', () => ({ fetchOrgInventory: vi.fn() }));
+vi.mock('../../src/lib/org-inventory.js', async (original) => ({ ...(await original()), fetchOrgInventory: vi.fn() }));
 vi.mock('../../src/lib/parallel-retrieve.js', async (importOriginal) => ({
   ...(await importOriginal()),
   parallelRetrieve: vi.fn(),
@@ -733,7 +733,7 @@ describe('runBackup', () => {
     inventoryOf('A');
     retrieveLeaving(['classes/A.cls'], { retrieved: 1, total: 1, errors: [] });
     await runBackup('named-org', config);
-    expect(fetchOrgInventory).toHaveBeenCalledWith('named-org', config);
+    expect(fetchOrgInventory).toHaveBeenCalledWith('named-org', config, expect.any(Object));
     expect(parallelRetrieve.mock.calls[0][2]).toMatchObject({ targetOrg: 'named-org' });
   });
 
@@ -744,6 +744,33 @@ describe('runBackup', () => {
     expect(r.status).toBe('ok');
     expect(r).toMatchObject({ retrieved: 2, total: 2, files: 3 });
     expect(r.summary).toBe(`Backed up 2/2 component(s) (3 file(s)) to ${r.outDir}`);
+  });
+
+  describe('what the inventory could not list', () => {
+    const inventoryWith = (unlisted) =>
+      fetchOrgInventory.mockImplementationOnce(async (_org, _config, { onUnlisted }) => {
+        onUnlisted({ types: [...unlisted.failed, ...unlisted.unlistable], total: 9, message: 'unused', ...unlisted });
+        return new Map([['ApexClass', new Set(['A'])]]);
+      });
+
+    it('U100: a backup that could not list a type or a folder is not ok, and says which', async () => {
+      inventoryWith({ failed: ['Layout'], unlistable: [], folders: [{ type: 'Report', folder: 'Sales' }] });
+      retrieveLeaving(['classes/A.cls'], { retrieved: 1, total: 1, errors: [] });
+      const r = await runBackup('dev', config);
+      expect(r.status).toBe('warn');
+      expect(r.summary).toMatch(/^Partial backup: 1 of 1 component\(s\) \(1 file\(s\)\) in /);
+      expect(r.findings).toEqual([
+        { batch: [], error: 'Not in the backup: could not list 1 metadata type(s) from dev: Layout; could not list 1 folder(s): Report in Sales' },
+      ]);
+    });
+
+    it('U100: a type the org itself cannot list does not make the backup partial, and the summary names it', async () => {
+      inventoryWith({ failed: [], unlistable: ['ContentWorkspace'], folders: [] });
+      retrieveLeaving(['classes/A.cls'], { retrieved: 1, total: 1, errors: [] });
+      const r = await runBackup('dev', config);
+      expect(r.status).toBe('ok');
+      expect(r.summary).toBe(`Backed up 1/1 component(s) (1 file(s)) to ${r.outDir}; the org cannot list 1 metadata type(s): ContentWorkspace`);
+    });
   });
 
   it('U117: the file count of a backup is what is in its folder, not the count the retrieve returned', async () => {

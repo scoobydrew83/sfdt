@@ -30,7 +30,7 @@ vi.mock('../../src/lib/update-checker.js', async (importActual) => ({
 
 vi.mock('../../src/lib/org-inventory.js', () => ({
   fetchOrgInventory: vi.fn(),
-  fetchInventory: vi.fn(),
+  scanOrg: vi.fn(),
 }));
 
 vi.mock('../../src/lib/pull-cache.js', () => ({
