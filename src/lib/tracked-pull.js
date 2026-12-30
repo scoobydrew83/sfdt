@@ -2,6 +2,7 @@ import path from 'path';
 import { execa } from './exec.js';
 import { safeParse } from './org-query.js';
 import { buildSourceInventory } from './source-inventory.js';
+import { normalizePackageDirs } from './source-dirs.js';
 import { sharedFileOf } from './shared-metadata-files.js';
 import { isNotTrackedError, orgTracksSource } from './source-tracking.js';
 import { initCache, recordMembers, forgetMembers } from './pull-cache.js';
@@ -196,11 +197,6 @@ export const uncommittedLines = (files) => [
   'Commit or stash them, then pull again.',
 ];
 
-const sourceRoots = (config) => {
-  const dirs = (config.packageDirectories ?? []).map((dir) => dir?.path).filter(Boolean);
-  return dirs.length > 0 ? dirs : [config.defaultSourcePath ?? 'force-app/main/default'];
-};
-
 /**
  * The files of the components in `delta` that git reports as changed, staged
  * or untracked: a retrieve of these components would overwrite them. A
@@ -213,7 +209,7 @@ const sourceRoots = (config) => {
  */
 export async function uncommittedFilesOf(config, delta) {
   const root = config._projectRoot ?? process.cwd();
-  const status = await execa('git', ['status', '--porcelain', '--untracked-files=all', '-z', '--', ...sourceRoots(config)], { cwd: root, reject: false });
+  const status = await execa('git', ['status', '--porcelain', '--untracked-files=all', '-z', '--', ...normalizePackageDirs(config)], { cwd: root, reject: false });
   if (status.failed || status.exitCode !== 0) return null;
   const changed = new Set(
     String(status.stdout ?? '').split('\0').filter((entry) => entry.length > 3).map((entry) => entry.slice(3)),
@@ -221,7 +217,7 @@ export async function uncommittedFilesOf(config, delta) {
   if (changed.size === 0) return [];
 
   const held = new Set();
-  for (const dir of sourceRoots(config)) {
+  for (const dir of normalizePackageDirs(config)) {
     const { files } = await buildSourceInventory(path.join(root, dir), { projectRoot: root });
     for (const [type, names] of delta) {
       for (const name of names) {

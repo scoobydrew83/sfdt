@@ -267,6 +267,9 @@ Deploys a manifest, or with `smart: true` the smart delta, to the target org. It
   and in `sfdt_retrofit`, in the mode of `deployment.smart.overwriteGuard`; no tool argument changes it.
   A validation (the default of `sfdt_retrofit`) is never stopped. In a real deploy with `block`, a changed
   or unverified member stops the deploy and the call fails.
+* `sfdt_retrofit` returns `notInSource`, the local components the source org does not have (deleted there, or
+  never there), and `notJudged`, those its listing cannot prove absent. `includeDeletions: true` removes the
+  first in the retrofit commit; without it nothing is removed (see [USAGE](./USAGE.md#sfdt-retrofit)).
 
 #### `sfdt_quick_deploy`
 Promotes a previously validated metadata validation job (`sf project deploy quick`). The manifest is archived and the `deploy-success` notification is sent only after the promotion succeeds; a failed promotion exits non-zero and archives nothing.

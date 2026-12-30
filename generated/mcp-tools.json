@@ -265,6 +265,7 @@
         "target",
         "metadata",
         "execute",
+        "includeDeletions",
         "confirmExecution",
         "confirmOrg"
       ]

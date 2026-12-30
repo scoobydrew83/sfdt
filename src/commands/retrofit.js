@@ -7,6 +7,7 @@ import { fetchOrgInventory } from '../lib/org-inventory.js';
 import { failedBatches as batchesThatFailed, parallelRetrieve } from '../lib/parallel-retrieve.js';
 import { runSmartDeploy } from './deploy.js';
 import { compareOrgReleases, releaseMismatchWarning } from '../lib/org-release.js';
+import { findNotInSource, removeFromSource, notInSourceLines } from '../lib/retrofit-deletions.js';
 
 const DEFAULT_RETROFIT_TYPES = [
   'CustomField',
@@ -72,8 +73,9 @@ async function retrofit(options, result, warnings) {
   const spinner = jsonMode ? null : ora(`Retrieving ${metadataTypes.length} type(s) from ${source}…`).start();
   let failedBatches = 0;
   let unlisted = null;
+  let inventory;
   try {
-    const inventory = await fetchOrgInventory(source, config, { metadataTypes, onUnlisted: (u) => { unlisted = u; } });
+    inventory = await fetchOrgInventory(source, config, { metadataTypes, onUnlisted: (u) => { unlisted = u; } });
     // GUARD(test: test/commands/retrofit.test.js::fails when no metadata type of the source org could be listed): failed listing must not read as nothing to retrofit
     if (unlisted && unlisted.types.length === unlisted.total) {
       throw new Error(`${unlisted.message}. Nothing was retrieved. Check the org alias, its login and the type names.`);
@@ -129,10 +131,23 @@ async function retrofit(options, result, warnings) {
     throw err;
   }
 
+  const found = await findNotInSource(config, { types: metadataTypes, inventory, unlisted, dirs: stagePaths });
+  // GUARD(test: test/commands/retrofit.test.js::U043: reports the local components the source org does not have, says that both reasons are possible, and removes nothing): a component that was never in the source org looks like a deleted one, so removing needs the flag
+  const removed = options.includeDeletions ? await removeFromSource(projectRoot, found.notInSource) : null;
+  if (found.notInSource.length > 0) {
+    result.notInSource = found.notInSource.map(({ type, name, kept }) => ({
+      type, name, removed: removed?.some((gone) => gone.type === type && gone.name === name) ?? false, ...(kept ? { kept } : {}),
+    }));
+  }
+  if (found.notJudged.length > 0) result.notJudged = found.notJudged;
+  const absent = notInSourceLines(source, found, { removed });
+  absent.forEach((line) => print.warning(line));
+
   const changed = await gitChangedFiles(projectRoot);
   result.changed = changed.length;
   if (changed.length === 0) {
     if (failedBatches || unlisted) print.warning('No changes in what was retrieved; the rest could not be compared.');
+    else if (absent.length > 0) print.info('No changes in what was retrieved.');
     else print.success('Nothing to retrofit — source matches local source.');
     return;
   }
@@ -215,6 +230,7 @@ export function registerRetrofitCommand(program) {
     .option('--commit-msg <msg>', 'Commit message for the retrofit commit')
     .option('--no-commit', 'Retrieve only; leave changes uncommitted for review')
     .option('--no-deploy', 'Retrieve and commit, but do not deploy to a target')
+    .option('--include-deletions', 'Remove local components the source org does not have, in the retrofit commit (default: only report them)')
     .option('--execute', 'Perform a real deploy to the target (default is validate-only)')
     .option('--skip-preflight', 'Skip preflight checks before deploying')
     .option('--json', 'Emit the result as one JSON envelope on stdout')

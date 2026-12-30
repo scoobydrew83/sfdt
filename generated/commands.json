@@ -5072,6 +5072,13 @@
           "description": "Retrieve and commit, but do not deploy to a target"
         },
         {
+          "flags": "--include-deletions",
+          "name": "includeDeletions",
+          "required": false,
+          "default": null,
+          "description": "Remove local components the source org does not have, in the retrofit commit (default: only report them)"
+        },
+        {
           "flags": "--execute",
           "name": "execute",
           "required": false,

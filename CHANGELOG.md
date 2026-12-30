@@ -17,6 +17,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   from `sf project deploy preview`. The default, `pull`, is unchanged. The MCP tool `sfdt_drift` takes
   `direction` as well.
 - **`sfdt drift --fail-on-drift`** (U023) exits 1 when a component differs. Without it the exit code is as before.
+- **`sfdt retrofit` names the local components the source org does not have** (U043), and
+  `--include-deletions` removes them in the retrofit commit, so that the deploy carries the deletions. A
+  component that was never in the source org looks like a deleted one, so the default only reports. Nothing is
+  named for a type or folder that could not be listed, and a component whose absence the listing cannot prove is
+  listed apart and never removed. The MCP tool `sfdt_retrofit` takes `includeDeletions`. A retrofit of a project
+  that holds such components no longer ends with "source matches local source".
 - **Spring '27 (API 69.0) in the API-version registry** (U101), from Salesforce's developer docs, so
   `sfdt versions --advise --target 69` has facts to work from. It covers POST requests to the Tooling API's
   `executeAnonymous`, the wider Symbol API (beta) and the retirement of Apex saved at API 9.0–19.0, which

@@ -304,6 +304,7 @@ export const TOOLS = [
         target: { type: 'string', description: 'Org alias to deploy changes TO.' },
         metadata: { type: 'string', pattern: '^\\s*\\w+(\\s*,\\s*\\w+)*\\s*$', description: 'Comma-separated metadata types (defaults to a common admin-changed set).' },
         execute: { type: 'boolean', description: 'Perform a real deploy to the target (default: validate-only).' },
+        includeDeletions: { type: 'boolean', description: 'Remove the local components the source org does not have (deleted there, or never there) in the retrofit commit. Default: they are only reported, as notInSource.' },
         confirmExecution: { type: 'boolean', description: 'Must be true to overwrite local files and commit them, and with execute=true to deploy.' }
       },
       required: ['source', 'target', 'confirmExecution']
@@ -2037,6 +2038,7 @@ export class SfdtMcpServer {
         const cliArgs = ['retrofit', '--source', args.source, '--target', args.target, '--json'];
         if (args.metadata) cliArgs.push('--metadata', args.metadata);
         if (args.execute) cliArgs.push('--execute');
+        if (args.includeDeletions) cliArgs.push('--include-deletions');
         return this.#runEnvelope(cliArgs);
       }
 
