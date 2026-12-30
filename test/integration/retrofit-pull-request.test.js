@@ -107,15 +107,16 @@ describe('sfdt retrofit --pull-request', () => {
     expect(remoteFiles()).toContain('.forceignore');
   });
 
-  it('G10: leaves nothing behind when the run is interrupted', () => {
+  it('G10: leaves nothing behind when the run is interrupted', async () => {
     const temp = path.join(project.root, 'temp');
     fs.mkdirSync(temp);
-    change((state) => { state.duringRetrieve = `kill -INT $(ps -o ppid= -p $PPID)`; });
+    change((state) => { state.duringRetrieve = `kill -INT $(ps -o ppid= -p $PPID)`; state.keepsWriting = true; });
     expect(start([], { TMPDIR: temp }).code).not.toBe(0);
+    await new Promise((done) => setTimeout(done, 1500));
     expect(fs.readdirSync(temp).filter((name) => name.startsWith('sfdt-retrofit-'))).toEqual([]);
     expect(project.git('worktree', 'list').split('\n')).toHaveLength(1);
     expect(project.git('status', '--porcelain')).toBe('');
-    change((state) => { delete state.duringRetrieve; });
+    change((state) => { delete state.duringRetrieve; delete state.keepsWriting; });
     expect(retrofit().result.pullRequest.action).toBe('created');
   });
 

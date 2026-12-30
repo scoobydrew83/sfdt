@@ -102,7 +102,7 @@ async function retrofitSteps(options, result, warnings, opened) {
     const res = await parallelRetrieve(inventory, config, {
       targetOrg: source,
       cwd: projectRoot,
-      ignoreConflicts: !!ownBranch,
+      ...(ownBranch ? { ignoreConflicts: true, sf: ownBranch.sf } : {}),
       onProgress: ({ retrieved: r, total: t }) => {
         if (spinner) spinner.text = `Retrieving from ${source}… ${r}/${t}`;
       },

@@ -38,6 +38,21 @@ if (command === 'project retrieve start') {
   if (org.retrieveFails && members.includes(org.retrieveFails)) fail('the org did not answer');
   const files = [];
   const folder = argv.includes('--output-dir') ? valueOf('--output-dir') : path.join(process.cwd(), 'force-app', 'main', 'default');
+  if (org.duringRetrieve && !manifest) {
+    const { execSync } = await import('node:child_process');
+    const once = `${process.env.FILE_ORG}.done`;
+    if (!fs.existsSync(once)) {
+      fs.writeFileSync(once, '');
+      execSync(org.duringRetrieve, { stdio: 'ignore' });
+    }
+  }
+  if (org.keepsWriting) {
+    const end = Date.now() + 1000;
+    for (let i = 0; Date.now() < end; i += 1) {
+      fs.mkdirSync(path.join(folder, 'late'), { recursive: true });
+      fs.writeFileSync(path.join(folder, 'late', `${i}.txt`), 'metadata');
+    }
+  }
   for (const member of members) {
     const type = member.slice(0, member.indexOf(':'));
     const fullName = member.slice(type.length + 1);
@@ -48,14 +63,6 @@ if (command === 'project retrieve start') {
       const text = content === 'ACCESS' ? `<Profile>${manifest ? 'all of it' : 'part of it'} ${org.access ?? ''}</Profile>\n` : content;
       fs.writeFileSync(filePath, text);
       files.push({ fullName, type, state: 'Created', filePath });
-    }
-  }
-  if (org.duringRetrieve && !manifest) {
-    const { execSync } = await import('node:child_process');
-    const once = `${process.env.FILE_ORG}.done`;
-    if (!fs.existsSync(once)) {
-      fs.writeFileSync(once, '');
-      execSync(org.duringRetrieve, { stdio: 'ignore' });
     }
   }
   if (!argv.includes('--output-dir')) {

@@ -441,6 +441,8 @@ async function settleBatch({ batch, staging, report, unreadable }) {
  * @param {string} options.targetOrg - org alias or username to retrieve from
  * @param {boolean} [options.ignoreConflicts] - only for a copy of the project that is thrown away: its
  *   source-tracking store is new, so the Salesforce CLI would report every shared component as a conflict
+ * @param {(args: string[], options: object) => Promise<object>} [options.sf] - runs `sf` in that copy, and ends
+ *   it when the process is interrupted
  * @param {string} [options.cwd] - a directory inside the Salesforce DX project; with `outputDir` its root
  * @param {string} [options.outputDir] - absolute directory to retrieve into
  * @param {function} [options.onProgress]
@@ -451,7 +453,7 @@ async function settleBatch({ batch, staging, report, unreadable }) {
  *   not know them. `overwritten`: the files, relative to `outputDir`, that two batches wrote with
  *   different content.
  */
-export async function parallelRetrieve(delta, config, { targetOrg, cwd, outputDir, ignoreConflicts = false, onProgress, signal } = {}) {
+export async function parallelRetrieve(delta, config, { targetOrg, cwd, outputDir, ignoreConflicts = false, sf = null, onProgress, signal } = {}) {
   if (!isNamedOrg(targetOrg)) {
     throw new Error(
       targetOrg
@@ -504,7 +506,7 @@ export async function parallelRetrieve(delta, config, { targetOrg, cwd, outputDi
     try {
       if (!outputDir) {
         const args = await argsIn(async () => (temp = await fs.mkdtemp(path.join(os.tmpdir(), 'sfdt-manifest-'))));
-        await execa('sf', args, { cwd, ...options });
+        await (sf ? sf(args, options) : execa('sf', args, { cwd, ...options }));
         return { ...run, ok: true };
       }
       run.project = await createThrowawayProject(cwd ?? process.cwd(), path.join(outputDir, stagingDirName(number)));

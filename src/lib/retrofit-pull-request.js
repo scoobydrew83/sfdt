@@ -64,7 +64,7 @@ async function copyWorkingSettings({ cwd, work, top, copy }) {
 async function checkOutCopy({ git, cwd, head, stagePaths }) {
   const top = await fs.realpath(await git.must('The repository could not be read', ['rev-parse', '--show-toplevel']));
   const project = await fs.realpath(cwd);
-  const { folder, remove } = await createTemporaryFolder('sfdt-retrofit-');
+  const { folder, sfIn, remove } = await createTemporaryFolder('sfdt-retrofit-');
   const copy = path.join(folder, 'project');
   try {
     const failed = 'A temporary checkout could not be made';
@@ -83,7 +83,7 @@ async function checkOutCopy({ git, cwd, head, stagePaths }) {
       }
     }
     await copyWorkingSettings({ cwd: project, work, top, copy });
-    return { work, env, close: remove };
+    return { work, env, sf: (args, options) => sfIn(work, args, options), close: remove };
   } catch (err) {
     await remove();
     throw err;
@@ -133,7 +133,7 @@ export async function openRetrofitBranch({ cwd, source, stagePaths }) {
     if (pushed.failed) throw new Error(`The retrofit could not be pushed to "${branch}": ${reasonOf(pushed)}`);
   };
 
-  const { work, env, close } = await checkOutCopy({ git, cwd, head, stagePaths });
+  const { work, env, sf, close } = await checkOutCopy({ git, cwd, head, stagePaths });
 
   const publish = async ({ message }) => {
     const failed = 'The retrofit could not be committed';
@@ -161,5 +161,5 @@ export async function openRetrofitBranch({ cwd, source, stagePaths }) {
     return { action: 'created', branch, base, url: created.trim().split('\n').at(-1), sha };
   };
 
-  return { branch, work, env, publish, close };
+  return { branch, work, env, sf, publish, close };
 }

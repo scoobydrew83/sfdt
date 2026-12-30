@@ -39,16 +39,16 @@ const EXCLUDE_NOTHING = '!**\n';
 const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGQUIT'];
 const RM = { recursive: true, force: true, maxRetries: 5, retryDelay: 50 };
 
-/** The throwaway projects that are on disk: folder → the `sf` process running in it, if any. */
+/** The throwaway projects that are on disk: folder → the `sf` processes running in it. */
 const live = new Map();
 /** Whether the listeners below are set: as long as there is a throwaway project. */
 let watching = false;
 
 function removeAllNow() {
-  for (const [folder, child] of live) {
+  for (const [folder, children] of live) {
     try {
       // GUARD(test: test/lib/throwaway-project.test.js::a signal stops sf, deletes the folder and still ends the process): sf would go on writing into the folder being deleted
-      child?.kill?.('SIGKILL');
+      for (const child of children) child.kill?.('SIGKILL');
       rmSync(folder, RM);
     } catch {
     }
@@ -112,10 +112,20 @@ export async function createTemporaryFolder(prefix) {
   try {
     // GUARD(test: test/lib/throwaway-project.test.js::is known to the clean-up at exit from the moment its folder exists): an exit before the folder is recorded would leave org metadata behind
     folder = mkdtempSync(path.join(temp, prefix));
-    live.set(folder, null);
+    live.set(folder, new Set());
   } finally {
     unwatch();
   }
+
+  const sfIn = async (cwd, args, options = {}) => {
+    const child = execa('sf', args, { ...options, cwd });
+    live.get(folder)?.add(child);
+    try {
+      return await child;
+    } finally {
+      live.get(folder)?.delete(child);
+    }
+  };
 
   const remove = async () => {
     try {
@@ -128,7 +138,7 @@ export async function createTemporaryFolder(prefix) {
       console.warn(`Warning: the temporary folder ${folder} could not be deleted (${reason?.code ?? reason?.message}). It can hold metadata of the org.`);
     }
   };
-  return { folder, remove };
+  return { folder, sfIn, remove };
 }
 
 /**
@@ -164,7 +174,7 @@ export async function createThrowawayProject(projectRoot, target) {
   if (relativeTarget === '' || relativeTarget.startsWith('..') || path.isAbsolute(relativeTarget)) {
     throw new Error(`Cannot retrieve into ${target}: it is not a folder inside the project ${projectRoot}.`);
   }
-  const { folder, remove } = await createTemporaryFolder('sfdt-retrieve-');
+  const { folder, sfIn, remove } = await createTemporaryFolder('sfdt-retrieve-');
 
   try {
     const forProject = findForceIgnore(projectRoot);
@@ -195,15 +205,7 @@ export async function createThrowawayProject(projectRoot, target) {
       await fsp.writeFile(path.join(cwd, '.sf', 'config.json'), JSON.stringify(config, null, 2));
     }
 
-    const sf = async (args, options = {}) => {
-      const child = execa('sf', args, { ...options, cwd });
-      live.set(folder, child);
-      try {
-        return await child;
-      } finally {
-        if (live.has(folder)) live.set(folder, null);
-      }
-    };
+    const sf = (args, options) => sfIn(cwd, args, options);
     return { folder, cwd, outputDir, sf, remove };
   } catch (err) {
     await remove();
