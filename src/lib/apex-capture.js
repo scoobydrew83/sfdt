@@ -166,6 +166,15 @@ async function saveLogs(orgAlias, records, { projectRoot, logDir, stamp, fetchLo
   return { roots, dir, label };
 }
 
+function limitsNoteOf({ logs, limits, logsError, collected, username }) {
+  if (logs.length > 0) {
+    return limits.length === 0 ? 'No limits were in the log: the debug level needs Apex profiling at INFO or finer to write them.' : null;
+  }
+  if (logsError) return `The debug logs could not be read (${logsError}), so there are no limits to show.`;
+  if (!collected) return 'No debug logs were collected, so there are no limits to show.';
+  return `No debug log of ${username} was found for the time the command ran.`;
+}
+
 async function capture(orgAlias, options, deps) {
   const {
     command,
@@ -392,12 +401,7 @@ async function capture(orgAlias, options, deps) {
       logs,
       logsError,
       limits,
-      limitsNote:
-        logs.length === 0
-          ? `No debug log of ${who.username} was found for the time the command ran.`
-          : limits.length === 0
-            ? 'No limits were in the log: the debug level needs Apex profiling at INFO or finer to write them.'
-            : null,
+      limitsNote: limitsNoteOf({ logs, limits, logsError, collected: !interrupt.signal, username: who.username }),
     };
     if (folder && logs.length > 0) {
       try {

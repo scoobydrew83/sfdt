@@ -165,6 +165,18 @@ describe('captureApex', () => {
     expect(order().indexOf('deleteTraceFlag')).toBeLessThan(order().indexOf('findLogs'));
   });
 
+  it('G21: the note on the limits says that no log was found only when the logs were read and there were none', async () => {
+    const none = await capture({}, { findLogs: async () => [] });
+    expect(none.result.limitsNote).toBe('No debug log of admin@example.com was found for the time the command ran.');
+
+    const failed = await capture({}, { findLogs: async () => { throw new Error('INVALID_SESSION_ID'); } });
+    expect(failed.result.limitsNote).toBe('The debug logs could not be read (INVALID_SESSION_ID), so there are no limits to show.');
+
+    const signals = new EventEmitter();
+    const interrupted = await capture({}, { signals, run: async () => { signals.emit('SIGTERM'); return { exitCode: 0 }; } });
+    expect(interrupted.result.limitsNote).toBe('No debug logs were collected, so there are no limits to show.');
+  });
+
   it('G21: a flag that cannot be deleted is named with the command that deletes it', async () => {
     const stillThere = { traceFlags: [{ id: '7tf000000000001AAA', tracedEntityId: USER_ID, logType: 'USER_DEBUG', debugLevel: 'SFDT_Trace' }] };
     const listTraceFlags = vi.fn().mockResolvedValueOnce({ traceFlags: [] }).mockResolvedValue(stillThere);
