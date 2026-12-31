@@ -114,6 +114,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Salesforce leaves reports out of this data.
 - **The warning about SFDX auth URLs in CI says when the stored token ends** (#203): after 30 days without use for
   the Salesforce CLI's default app, or after one use for an app with Refresh Token Rotation.
+- **Chrome extension: demo, patch and free orgs are addressed on their own host** (U136). For
+  `acme.demo.lightning.force.com` the extension called `acme.my.salesforce.com`, which is another org. It now
+  calls `acme.demo.my.salesforce.com`, and likewise for `patch` and `free`.
 
 ### Removed
 

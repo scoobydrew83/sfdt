@@ -54,8 +54,8 @@ Facts this decision rests on. They were tried on a scratch org with API 68.0, ex
 - What keeps the token to the worker is the code of the extension, not Chrome. Chrome gives `chrome.storage.session` to the worker
   and to every page of the extension; with the default access level, which the extension does not change, it keeps it from
   content scripts and from web pages. A page of the extension could therefore read the token. None does:
-  `sid-never-leaves-worker.test.ts` scans the features, the shared UI, the Workspace, the options page and the content script for
-  the session store and the other parts of the sign-in.
+  `sid-never-leaves-worker.test.ts` scans the features, the shared UI, the Workspace, the options page, the popup, the side
+  panel and the content script for the session store and the other parts of the sign-in.
 - `chrome.storage.local` holds the host and the consumer key of each app. Neither is secret. A content script can write that
   store, so it could change or remove the host and the consumer key of an app without asking the worker. It never gets the token.
   A changed entry is read at the next sign-in or renewal, whose answer still has to come back on the callback URL of this
@@ -79,6 +79,11 @@ Facts this decision rests on. They were tried on a scratch org with API 68.0, ex
 - REST, Tooling, SOAP and event streaming take this one path. The deploy and the retrieve in the browser use it without a change
   of their own. For an org with a sign-in, the worker sends one read through the path before a stream opens, and opens the
   stream with what was accepted.
+- The path reads the token, tries the session, and reads the token again in the step in which it sends. A token that is gone
+  by then, or that belongs to another org, gives the signed-out answer and nothing is sent. A token that a renewal stored in
+  between is sent in place of the old one. A stream reads the token again before it opens.
+- A stream that was opened with the token asks before each of its requests whether that token is still the stored one. If
+  not, the request is not sent and the stream reports that its sign-in has ended or was renewed. The stream does not renew.
 
 **Renewal and sign-out**
 
@@ -88,15 +93,28 @@ Facts this decision rests on. They were tried on a scratch org with API 68.0, ex
   and the error says to sign in again.
 - Sign out revokes the token at Salesforce and removes it here. It is removed here also when the revoke call fails, and the page
   then says that the revoke failed. Removing an app, or giving an org another consumer key, signs out first.
-- A sign-in or a renewal that stores a token over another one then revokes the one it replaced. That revoke is tried once and
-  never fails the sign-in. Salesforce Help ("Revoke OAuth Tokens") says that revoking an access token ends that token only; this
-  was not tried live. A token that cannot be stored is revoked, and the sign-in fails.
+- Salesforce answers the revoke of a token that has already ended, and of one it does not know, with HTTP 400 and the form
+  body `error=unsupported_token_type` (seen against a scratch org, API 68.0). That answer counts as revoked. Any other answer
+  that is not a success is a failed revoke.
+- When the token cannot be removed from the session store, Sign out, Remove and a Save with another consumer key answer with
+  an error, because the token is still there and would be used. The revoke is sent all the same. The error names no reason
+  from the store.
+- Save and Remove write the list of apps only after they have read it. When it cannot be read, they answer with an error and
+  write nothing, so the apps of other orgs are not lost.
+- A sign-in or a renewal that stores a token over another one then revokes the one it replaced. That revoke is sent once, is
+  not waited for, and never fails the sign-in. Salesforce Help ("Revoke OAuth Tokens") says that revoking an access token ends
+  that token only; this was not tried live. A token that cannot be stored is revoked, and the sign-in fails.
 - Sign out, Remove and another consumer key cancel a sign-in or a renewal that is running for the host. The worker counts these
   endings for each host in memory. A flow notes the count when it is asked for and compares it once before it exchanges the code,
   once in the same step in which it stores the token, and once after the store. A flow that was cancelled stores nothing, gives a
   waiting call nothing and revokes a token that came back, and the page that waits for it is told what cancelled it. The ending
   sends the removal of the token, and the new list of apps, in the step that raises the count, so a call that comes later finds
   neither the token nor the old app. A sign-in that starts afterwards runs on its own.
+- Remove and Save raise the count once more before they read the list of apps, so a renewal that finishes during that read
+  hands out nothing. Save does not know the stored consumer key before it has read the list, so it does this for the same key
+  as well: a sign-in or a renewal that runs at that moment is cancelled, and the stored sign-in stays.
+- A read of the stored token that an ending overtakes gives nothing. That holds for the reads of a renewal, for the read of the
+  request path in the step in which it sends, and for the reads of a stream.
 
 **Errors**
 

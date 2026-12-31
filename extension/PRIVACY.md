@@ -81,7 +81,7 @@ To reach the API of the org you're viewing — including orgs served through Mic
 - It is sent only to the My Domain host of the org you signed in to. It goes with your API calls only when Salesforce refuses the browser session or there is none. It is also sent to that host once after each sign-in or renewal, to read the user name that the options page shows, and when it is revoked: at Sign out, at Remove, when you save another consumer key, when a new sign-in or a renewal replaces it, and when a sign-in is cancelled or cannot be kept.
 - No refresh token is requested, and no consumer secret is asked for or stored.
 - Of a browser session that Salesforce refused, the worker keeps a SHA-256 hash in the same session storage, so it does not try that session again. The session id itself is not stored.
-- **Sign out** on the options page revokes the token at Salesforce and removes it from the browser.
+- **Sign out** on the options page revokes the token at Salesforce and removes it from the browser. If one of the two does not work, the options page says which. A request that is under way at that moment is not sent with the token, and an event stream that was opened with it sends nothing more.
 
 When you use a feature that calls the local bridge (e.g. "Deploy this Flow"), the extension sends the Flow's developer name (e.g. `My_Flow`) and the id of the org open in the tab (e.g. `00D…`) to `http://127.0.0.1:7654` so the local sfdt CLI on your machine can run the deploy, and can refuse it when the CLI is pointed at a different org. The data goes from your browser to a process running on the same machine — it never leaves your device.
 
