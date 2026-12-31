@@ -33,6 +33,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   named for a type or folder that could not be listed, and a component whose absence the listing cannot prove is
   listed apart and never removed. The MCP tool `sfdt_retrofit` takes `includeDeletions`. A retrofit of a project
   that holds such components no longer ends with "source matches local source".
+- **Chrome extension: sign-in for orgs that refuse the browser session** (U136, U147, U047). In an org with API
+  Access Control the extension can sign in through an External Client App of that org (OAuth 2.0 with PKCE, no
+  secret, no refresh token). The browser session stays first, and the token never leaves the background worker.
+  The in-browser deploy and retrieve work through it. Off until you add an app in the options of the extension,
+  which gets the `identity` permission for it.
+- **Chrome extension: Show API Names says "layout not recognised"** (U138) when a record page has neither the
+  field labels nor the header it looks for, where it used to show nothing.
 
 ### Changed
 
@@ -44,6 +51,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and for a project that sets `pullConfig.metadataTypes`.
 - **A backup no longer loses content without a word when two batches write the same file differently**: it is
   `warn`, and a finding names the file.
+- **Chrome extension: the in-browser deploy guards a production org** (U044). In an org that is not a sandbox,
+  or that cannot be asked, Check Only starts on, the test level starts at `RunLocalTests`, and a deploy that
+  changes the org needs the name of the org typed. A sandbox or scratch org behaves as before.
+- **Chrome extension: "Deploy or Rollback…" in Flow Builder is now "Deploy or Deactivate…"** (U045). The action
+  always deactivated the active version of the flow; only its name changes.
 
 ### Fixed
 
@@ -102,6 +114,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Salesforce leaves reports out of this data.
 - **The warning about SFDX auth URLs in CI says when the stored token ends** (#203): after 30 days without use for
   the Salesforce CLI's default app, or after one use for an app with Refresh Token Rotation.
+- **Chrome extension: demo, patch and free orgs are addressed on their own host** (U136). For
+  `acme.demo.lightning.force.com` the extension called `acme.my.salesforce.com`, which is another org. It now
+  calls `acme.demo.my.salesforce.com`, and likewise for `patch` and `free`.
+
+### Removed
+
+- **Chrome extension: the Firefox build** (U148). It was never published, and the bridge of `sfdt ui` never
+  accepted a Firefox extension. Nothing changes in Chrome.
 
 ## [0.32.1] - 2026-12-29
 

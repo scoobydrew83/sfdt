@@ -40,9 +40,10 @@
 > **Permission justifications must be pasted into the item's Privacy practices
 > tab** (not just the description) — the store rejects auto-publish until every
 > permission below has a justification saved. `contextMenus` + `sidePanel` were
-> the two that blocked the v0.8.0 auto-publish. The permission set is **unchanged in
-> 0.15.0** — `storage`, `clipboardWrite`, `cookies`, `contextMenus`, `sidePanel` plus the
-> ten host permissions, verified against `wxt.config.ts`.
+> the two that blocked the v0.8.0 auto-publish. The permission set is
+> `storage`, `clipboardWrite`, `cookies`, `contextMenus`, `sidePanel`, `identity` plus the
+> ten host permissions, verified against `wxt.config.ts`. **`identity` is new since 0.20.0**
+> and needs its justification saved before the next upload.
 >
 > Screenshots, the store icon, and the small promo tile live alongside this file in
 > `extension/store-assets/` (`store-icon-128.png`, `promo-small-440x280.png`, and the
@@ -151,7 +152,7 @@ Privacy policy: https://github.com/scoobydrew83/sfdt/blob/main/extension/PRIVACY
 Third-party open source notices: https://github.com/scoobydrew83/sfdt/blob/main/THIRD_PARTY_NOTICES.md
 
 ## Single purpose
-Enhance Salesforce for admins and developers with opt-in productivity features across Flow Builder, Setup, Object Manager, and record pages — including flow analysis, schema and data tooling, SOQL/REST/SOAP exploration, deploy/rollback via a local CLI bridge, and optional AI assistance.
+Enhance Salesforce for admins and developers with opt-in productivity features across Flow Builder, Setup, Object Manager, and record pages — including flow analysis, schema and data tooling, SOQL/REST/SOAP exploration, deploy/deactivate via a local CLI bridge, and optional AI assistance.
 
 ## Permission justifications
 
@@ -168,7 +169,10 @@ Reads the user's existing Salesforce session cookies so the extension can authen
 Adds an optional right-click "SFDT: Inspect this record" item on the user's Salesforce pages that opens the record inspector for the record Id in the page URL or a right-clicked record link. The menu only reads the URL to locate a record Id — it reads no cookies or session data — and it appears only on Salesforce hosts. It can be turned off from Options → Features.
 
 ### sidePanel
-Lets the user dock the extension's own tool panel beside the Salesforce page (a "Workspace-in-a-dock"), opened from the toolbar popup's "Open side panel" button. It reads no new data and requests no additional host access — the panel resolves the org session the same way the Workspace tab does. Chrome only; on Firefox the same panel opens through the browser's native sidebar with no extra permission.
+Lets the user dock the extension's own tool panel beside the Salesforce page (a "Workspace-in-a-dock"), opened from the toolbar popup's "Open side panel" button. It reads no new data and requests no additional host access — the panel resolves the org session the same way the Workspace tab does.
+
+### identity
+Used only by the optional "Sign-in for orgs that refuse the browser session". Some Salesforce orgs let only approved apps use the API and refuse the browser session the extension normally works with. The user can then add an External Client App that an admin created in their own org and sign in through it. chrome.identity.launchWebAuthFlow opens the login page of the user's own Salesforce org and returns the answer (OAuth 2.0 authorization code with PKCE). Nothing happens until the user adds an app and clicks Sign in. The extension does not use chrome.identity.getAuthToken or getProfileUserInfo, reads no Google account data, and declares no oauth2 block. The access token stays in the background worker and in memory-only session storage, and is sent only to the org it belongs to.
 
 ### host_permissions: https://*.salesforce.com/*, https://*.salesforce-setup.com/*, https://*.my.salesforce.com/*, https://*.lightning.force.com/*
 The extension only operates on Salesforce origins. Required to inject UI and call the Tooling/REST APIs of the user's logged-in org.
@@ -177,12 +181,12 @@ The extension only operates on Salesforce origins. Required to inject UI and cal
 Extends the same Salesforce-only support to orgs served on non-standard domains: US Government Cloud (GovCloud, `.mil`), Salesforce China (`.sfcrmapps.cn`), and orgs fronted by a Microsoft Defender for Cloud Apps reverse proxy (`.mcas.ms`). Used only to resolve and call the user's own org session on those domains; no data leaves the device.
 
 ### host_permissions: http://localhost/*, http://127.0.0.1/*
-Optional connection to the user's local sfdt CLI HTTP bridge (default port 7654) for Flow Deploy, Rollback, and AI Assistant features. Disabled until the user starts the bridge themselves.
+Optional connection to the user's local sfdt CLI HTTP bridge (default port 7654) for Flow Deploy, Deactivate, and AI Assistant features. Disabled until the user starts the bridge themselves.
 
 ## Privacy practices — data usage & certifications
 
 The **Privacy practices** tab is what actually blocks auto-publish, and none of it comes from
-the zip. Alongside the Single purpose and the eight permission justifications above, the tab
+the zip. Alongside the Single purpose and the nine permission justifications above, the tab
 asks for the following. Answers verified against the built manifest and the code on this ref,
 not from memory:
 
@@ -209,7 +213,8 @@ or a third party control**. On that definition the answer is **none of the liste
 | Website content | No |
 
 All Salesforce traffic goes to **the user's own org** — the same origin they are already
-authenticated to — or to **localhost** when they have started the sfdt CLI themselves. Session
+authenticated to — or to **localhost** when they have started the sfdt CLI themselves. The access token of the optional sign-in is
+sent only to the org it was issued by, like the session cookie. Session
 cookies are read locally to resolve the org session and never leave the device
 (`test/sid-never-leaves-worker.test.ts` enforces this with zero allowlisted exceptions).
 Telemetry is off by default, local-only, and has no network egress (`test/telemetry.test.ts`,

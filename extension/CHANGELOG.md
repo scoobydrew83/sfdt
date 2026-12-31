@@ -4,10 +4,56 @@ All notable changes to `@sfdt/extension` are documented here. Format follows [Ke
 
 ## [Unreleased]
 
+### Added
+
+- **Sign-in for orgs that refuse the browser session** (U136, U147, U047). An org with API Access Control lets only
+  approved apps use the API and answers the browser session with `INVALID_SESSION_ID`, so no tool of the extension
+  worked there. You can now add an External Client App that an admin created in the org, with its My Domain host and
+  consumer key on the options page, and sign in through it (OAuth 2.0 with PKCE, scope `api`, no secret and no
+  refresh token). The browser session stays first; the token is used only when Salesforce refuses the session or
+  the browser has none, for REST, Tooling, SOAP and the event stream alike, so the deploy and the retrieve in the
+  browser work in such an org too. The token is kept in the memory of the browser and in the background worker only.
+  An expired token is renewed once without a window; **Sign out** revokes it at Salesforce, and a new sign-in or a
+  renewal revokes the token it replaces. **Sign out**, **Remove** and saving another consumer key end the sign-in
+  and also cancel a sign-in or a renewal that is still running; from then on no request and no event stream sends
+  anything more with the token. Saving the consumer key that is already there changes nothing. When the token
+  cannot be removed from the browser, or Salesforce does not confirm the revoke, the options say so for each of
+  the three. The sign-in sends no request a second time that Salesforce answered: the
+  token is used only for a request that was refused for its session, and a renewal only for one that was refused
+  for its token. Off until you add an app. The setup steps are in the README.
+  **New permission: `identity`**, used for this sign-in only.
+- **The error of a refused session names the cause and the setting** (U136). Without a sign-in for the org it says
+  that the org probably lets only approved apps use the API, and which section of the options to open.
+- **Show API Names says when it does not recognise a record page** (U138). It finds the field labels and the
+  record header by Salesforce's own markup. When neither is on a page that has finished loading, it now says
+  "layout not recognised", once for a record and in its window, where it used to show nothing. The markup of a
+  Winter '27 record page is recognised; a test holds a captured copy.
+
+### Changed
+
+- **Metadata Retrieve & Deploy guards a production org** (U044). The deploy asks the org whether it is a sandbox
+  (`Organization.IsSandbox`), when the window opens and again when you click Deploy. In an org that is not a
+  sandbox, or that cannot be asked, **Check Only** starts on and the test level starts at `RunLocalTests`, and a
+  deploy that changes the org needs the name of the org typed. An option you picked yourself is never changed.
+  A sandbox or scratch org behaves as before: no Check Only, `NoTestRun`, no question.
+- **"Deploy or Rollback…" in Flow Builder is now "Deploy or Deactivate…"** (U045). The second action always
+  deactivated the active version of the flow and never went back to an earlier one, so the button, the dialog and
+  the messages now say Deactivate. What it does is unchanged.
+
+### Removed
+
+- **The Firefox build** (U148). The manifest had a second form for Firefox that was never published or tested, and
+  the local bridge never accepted a Firefox extension. The `dev:firefox` and `build:firefox` scripts are gone. Nothing
+  changes in Chrome.
+
 ### Fixed
 
 - **Dependency Explorer says when a list is incomplete.** Salesforce returns at most 2,000 rows for each list and
   leaves reports out of this data; the results now say both.
+- **Demo, patch and free orgs are addressed on their own host** (U136). A My Domain host carries the kind of org as
+  a part of its name (`sandbox`, `develop`, `scratch`, `trailblaze`, `demo`, `patch`, `free`). The last three were
+  not known, so for `acme.demo.lightning.force.com` the extension called `acme.my.salesforce.com`, which is another
+  org. It now calls `acme.demo.my.salesforce.com`.
 
 ## [0.20.0] - 2026-12-29
 

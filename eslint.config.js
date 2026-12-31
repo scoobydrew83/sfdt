@@ -59,6 +59,11 @@ export default [
             'chrome.cookies is worker-only. Feature/UI code must call the Salesforce API through the sfApiFetch worker route so the sid never reaches the page.',
         },
         {
+          selector: 'MemberExpression[object.name="chrome"][property.name="identity"]',
+          message:
+            'chrome.identity is worker-only. The sign-in runs in the background worker so the access token never reaches the page.',
+        },
+        {
           selector: 'Identifier[name="getSidForUrls"]',
           message:
             'getSidForUrls exposes the sid to the page. Route Salesforce calls through the sfApiFetch worker proxy instead.',

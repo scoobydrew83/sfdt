@@ -1,6 +1,6 @@
 # @sfdt/extension — SFDT for Salesforce
 
-A Chrome extension that augments Salesforce Flow Builder and Setup with productivity features for admins and developers. Works standalone; an optional local bridge to the [`@sfdt/cli`](../README.md) unlocks deploy, rollback, quality scoring, and AI-powered analysis directly from the canvas.
+A Chrome extension that augments Salesforce Flow Builder and Setup with productivity features for admins and developers. Works standalone; an optional local bridge to the [`@sfdt/cli`](../README.md) unlocks deploy, deactivate, quality scoring, and AI-powered analysis directly from the canvas.
 
 This is one of three workspaces in the [`sfdt` monorepo](../README.md):
 - **`@sfdt/cli`** — the npm CLI that owns deployment, testing, release management.
@@ -73,10 +73,11 @@ What those features cover, described in categories that outlive any individual f
   platform-event monitoring.
 - **Record and data tooling** — full record inspection (including from a right-click), inline
   field API names on record pages, guided CSV import, bulk custom-field creation, and metadata
-  retrieve / deploy.
+  retrieve / deploy. In an org that is not a sandbox the deploy starts as a validation (Check
+  Only) with `RunLocalTests`, and a deploy that changes the org asks you to type the org's name.
 - **Org diagnostics** — governor-limit pressure, per-type API-version audits, live org-health
   checks, and the org's release information.
-- **Bridge-backed tools** — deploy, rollback, org compare, drift check, metadata scan and AI
+- **Bridge-backed tools** — deploy, deactivate, org compare, drift check, metadata scan and AI
   analysis, which need the local `@sfdt/cli` bridge described below.
 
 Adding the next feature is a one-file change — see the existing modules in
@@ -116,7 +117,7 @@ contains.
 
 ## Bridge — connecting to a local sfdt CLI
 
-The extension can run completely standalone. To unlock deploy/rollback/quality/AI features, install the sister CLI and start the local server:
+The extension can run completely standalone. To unlock deploy/deactivate/quality/AI features, install the sister CLI and start the local server:
 
 ```bash
 npm install -g @sfdt/cli
@@ -129,7 +130,7 @@ In the extension's options page, paste the bridge token from `~/.sfdt/bridge-tok
 
 The bridge speaks a versioned wire protocol (`packages/flow-core/src/bridge-contract.ts`). The extension warns on minor mismatches and refuses to send requests on major mismatches.
 
-**Deploy, Rollback, Activate and Deactivate act on one org only.** The bridge runs against the org the sfdt project points at (`defaultOrg` in `.sfdt/config.json`), which need not be the org open in your browser. The extension sends the id of the org in the current tab with each of these requests, and sfdt refuses the request when its target org is a different org: nothing is deployed or changed, and the message names the target alias and both org ids. To act on the org in the browser, set `defaultOrg` to it and restart `sfdt ui`. This needs `@sfdt/cli` with bridge protocol 1.5 or later; with an older CLI the extension sends none of these four requests and asks you to update. The extension asks the bridge for its protocol version on the same address just before each of these requests. Deactivating a flow from Trigger Conflicts asks for confirmation first.
+**Deploy, Activate and Deactivate act on one org only.** The bridge runs against the org the sfdt project points at (`defaultOrg` in `.sfdt/config.json`), which need not be the org open in your browser. The extension sends the id of the org in the current tab with each of these requests, and sfdt refuses the request when its target org is a different org: nothing is deployed or changed, and the message names the target alias and both org ids. To act on the org in the browser, set `defaultOrg` to it and restart `sfdt ui`. This needs `@sfdt/cli` with bridge protocol 1.5 or later; with an older CLI the extension sends none of these requests and asks you to update. The extension asks the bridge for its protocol version on the same address just before each of these requests. Deactivating a flow from Trigger Conflicts asks for confirmation first.
 
 ### Removing an old native messaging host
 
@@ -140,6 +141,73 @@ the CLI and the extension no longer looks for one. To remove one you installed:
 sfdt extension status           # which browsers still have it
 sfdt extension uninstall-host
 ```
+
+---
+
+## Sign-in for orgs that refuse the browser session
+
+The extension works with the Salesforce session of your browser. An org can refuse that session for API calls. The usual
+cause is **API Access Control**, where an admin lets only approved apps use the API. Every tool then fails with
+`INVALID_SESSION_ID`, although you are logged in.
+
+For such an org the extension can sign in through an External Client App that an admin creates in that org. It is off until
+you add an app. The browser session stays first: the sign-in is used only when Salesforce refuses the session, or when the
+browser has no session for the org.
+
+### Set it up, once for each org
+
+Steps 2 to 6 need an admin of the org.
+
+1. Open the options of the extension and find **Sign-in for orgs that refuse the browser session**. Click **Copy** next to
+   the callback URL. It looks like `https://<extension id>.chromiumapp.org/oauth2`.
+2. In Salesforce Setup, type `External Client App Manager` into Quick Find and open it. Click **New External Client App**.
+3. Enter a name and a contact email. Leave **Distribution State** on **Local**.
+4. Open **API (Enable OAuth Settings)** and tick **Enable OAuth**. Paste the callback URL into **Callback URL**. Select the
+   scope **Manage user data via APIs (api)** and no other scope.
+5. Tick **Require Proof Key for Code Exchange (PKCE) extension for Supported Authorization Flows**. Untick **Require secret
+   for Web Server Flow**. Create the app.
+6. In the app, open **Settings**, then **OAuth Settings**, then **Consumer Key and Secret**, and copy the **Consumer Key**.
+   Salesforce may ask for a verification code first. Do not copy the secret: the extension never asks for it.
+7. In the options of the extension, enter the My Domain host of the org, for example `mycompany.my.salesforce.com`, and
+   paste the consumer key. Click **Add app**, then **Sign in**. A window of Chrome shows the login page of your org. Log in
+   and allow access.
+
+The options then show who is signed in. Salesforce says that a new app can take up to 30 minutes before it accepts a
+sign-in. In the **Policies** of the app an admin can limit who may use it. In an org with API Access Control the admin also
+has to allow this app for its users, like any other approved app.
+
+The names in steps 2 to 6 are those of Salesforce Help for External Client Apps in Winter '27 (API 68.0). They can differ
+in another release.
+
+### What it does and what it keeps
+
+- The token is kept in the memory of the browser only (`chrome.storage.session`) and is not written to disk. Closing the
+  browser ends the sign-in; click **Sign in** again. While the browser is logged in to the org, that needs no input.
+- Only the background worker of the extension reads the token and sends it, and it gives it to no page. That is how the
+  extension is written, not a wall of Chrome: Chrome keeps this store from web pages and from the part of the extension
+  that runs inside a Salesforce page, but the extension's own pages (options, popup, Workspace, side panel) could read
+  it. None of them does.
+- The host and the consumer key of an app are in the ordinary settings store of the extension. The part of the extension
+  that runs inside a Salesforce page can write that store, so it could change them. It never gets the token.
+- The extension asks for the scope `api` only, for no refresh token and for no consumer secret.
+- A token that has expired is renewed without a window, as long as the browser is logged in to the org as the same user.
+  Otherwise the error says to sign in again.
+- Signing in again, and a renewal, revoke the token they replace.
+- **Sign out** revokes the token at Salesforce and removes it from the browser. **Remove** signs out and forgets the app;
+  saving another consumer key for the org signs out as well. Saving the consumer key that is already there changes
+  nothing. If the token cannot be removed from the browser, the options say so, and the token stays until that works or
+  the browser is closed; **Remove** then keeps the app, so that you can click it again. If Salesforce does not confirm the
+  revoke, the options say that too. Salesforce's answer for a token that had already ended counts as revoked.
+- **Sign out**, **Remove** and saving another consumer key cancel a sign-in or a renewal that is still running: the
+  options say that it was cancelled and why. From then on no request is sent with the token; a request that had already
+  left with it is answered as usual. An event stream that was opened with the token sends nothing more and says that
+  its sign-in has ended; subscribe again after you have signed in.
+- The sign-in serves every tool in the same way, also the deploy and the retrieve in **Metadata Retrieve & Deploy** and the
+  event stream of **Event Monitor**.
+- Calls run as the user who signed in. The options show the name.
+- It is not offered for orgs behind Microsoft Defender for Cloud Apps (`.mcas.ms`).
+
+The decision and its limits are in `docs/adr/0046-extension-sign-in-through-an-external-client-app.md`.
 
 ---
 

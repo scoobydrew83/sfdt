@@ -24,6 +24,9 @@ About thirty features are small panels. Copies of rules, controls and storage co
 - **Quality results** show the last recorded run and never start one.
 - **Show API names** works on Lightning record pages only; Classic pages and URLs without an object name are left out. Its switch is
   a feature setting, because switching the feature off would also hide the copy buttons.
+  It finds the field labels and the record header by Salesforce's own class names, which can change with a release. When
+  neither is on a page that has loaded, is visible and has not changed for five seconds, it says "layout not recognised": once
+  for a record as a message, and in its window. A page that still changes is never called unrecognised.
 - **Shared parts:** histories use `lib/history.ts`, storage uses `lib/storage.ts`, menus use `ui/menu.ts`. Controls sit in a toolbar
   at the top of the body, because the header holds the title only. Colors and tones come from classes. Bare inputs are not used,
   since the page behind them declares no color scheme.

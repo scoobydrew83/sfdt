@@ -2,6 +2,7 @@ import { SalesforceBayeuxClient } from '@sfdt/flow-core';
 import type { BayeuxMessage } from '@sfdt/flow-core';
 import { mySalesforceHostname } from './hostname.js';
 import { SF_API_VERSION, isApiVersion } from './api-version.js';
+import { sfApiFetchTraced, tokenInPlaceOf, type SessionCache, type SignInAccess } from './sf-api-proxy.js';
 
 export { SalesforceBayeuxClient };
 export type { BayeuxMessage };
@@ -11,6 +12,8 @@ export interface StreamProxyDeps {
   cookieGet: (url: string) => Promise<string | null>;
   senderOrigin?: string | null;
   isAllowedOrigin: (url: string) => boolean;
+  cache?: SessionCache;
+  signIn?: SignInAccess;
 }
 
 export interface StreamPort {
@@ -35,19 +38,56 @@ function deriveBaseUrls(originStr: string): string[] {
   return Array.from(new Set([mySfOrigin, url.origin].filter((v): v is string => !!v)));
 }
 
+const STREAM_SIGN_IN_ENDED =
+  'The sign-in that this stream was opened with has ended or was renewed. Subscribe again.';
+
+interface StreamSession {
+  baseUrl: string;
+  sid: string;
+  fetchImpl: typeof fetch;
+}
+
+// GUARD(test: extension/test/sf-sign-in-fallback.test.ts::U147: a stream that was opened with the token sends nothing more after Sign out): a stream keeps the token it was opened with and would send it after the sign-in ended
+function fetchWhileSignedIn(host: string, sid: string, signIn: SignInAccess, fetchImpl: typeof fetch): typeof fetch {
+  return (async (input: RequestInfo | URL, init?: RequestInit) => {
+    if ((await signIn.tokenFor(host))?.accessToken !== sid) throw new Error(STREAM_SIGN_IN_ENDED);
+    return fetchImpl(input, init);
+  }) as typeof fetch;
+}
+
 export async function resolveStreamSession(
   originStr: string,
   deps: StreamProxyDeps,
 ): Promise<{ baseUrl: string; sid: string } | null> {
+  const session = await openStreamSession(originStr, deps);
+  return session && { baseUrl: session.baseUrl, sid: session.sid };
+}
+
+async function openStreamSession(originStr: string, deps: StreamProxyDeps): Promise<StreamSession | null> {
+  const { fetchImpl, signIn } = deps;
   let baseUrls: string[];
   try {
     baseUrls = deriveBaseUrls(originStr);
   } catch {
     return null;
   }
+  const host = mySalesforceHostname(new URL(originStr).hostname);
+  if (signIn && host && (await signIn.tokenFor(host))) {
+    const { response, token } = await sfApiFetchTraced(
+      { kind: 'json', method: 'GET', endpoint: `/services/data/${SF_API_VERSION}/`, targetOrigin: originStr },
+      { fetchImpl, cookieGet: deps.cookieGet, cache: deps.cache, signIn },
+    );
+    if (!response.ok) return null;
+    if (token) {
+      const sid = (await tokenInPlaceOf(token, signIn))?.accessToken;
+      return sid ? { baseUrl: response.baseUrl, sid, fetchImpl: fetchWhileSignedIn(host, sid, signIn, fetchImpl) } : null;
+    }
+    const raw = await deps.cookieGet(response.baseUrl);
+    return raw ? { baseUrl: response.baseUrl, sid: maybeDecodeSid(raw), fetchImpl } : null;
+  }
   for (const baseUrl of baseUrls) {
     const raw = await deps.cookieGet(baseUrl);
-    if (raw) return { baseUrl, sid: maybeDecodeSid(raw) };
+    if (raw) return { baseUrl, sid: maybeDecodeSid(raw), fetchImpl };
   }
   return null;
 }
@@ -113,7 +153,7 @@ export function handleStreamPort(port: StreamPort, deps: StreamProxyDeps): void 
         return;
       }
 
-      const session = await resolveStreamSession(originStr, deps);
+      const session = await openStreamSession(originStr, deps);
       if (aborted) return;
       if (!session) {
         sendStatus('No active Salesforce session found.', true);
@@ -124,7 +164,7 @@ export function handleStreamPort(port: StreamPort, deps: StreamProxyDeps): void 
         session.baseUrl,
         session.sid,
         isApiVersion(cmd.apiVersion) ? cmd.apiVersion : SF_API_VERSION,
-        deps.fetchImpl,
+        session.fetchImpl,
       );
       client.onStatus((status, isError) => sendStatus(status, isError));
       client.onMessage((data) => {

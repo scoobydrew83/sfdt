@@ -1,6 +1,6 @@
 // GUARD(test: extension/test/hostname.test.ts::rebuilds from the first hostname segment): other segments of the host give a name that does not exist
 
-const KNOWN_MIDDLE_SEGMENTS = ['sandbox', 'develop', 'scratch', 'trailblaze'] as const;
+const KNOWN_MIDDLE_SEGMENTS = ['demo', 'develop', 'free', 'patch', 'sandbox', 'scratch', 'trailblaze'] as const;
 
 interface HostFamily {
   api: string;

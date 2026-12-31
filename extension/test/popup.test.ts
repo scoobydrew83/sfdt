@@ -191,7 +191,7 @@ describe('renderPopup', () => {
     expect(handlers.onOpenOptions).toHaveBeenCalledOnce();
   });
 
-  it('hides the "Open side panel" button when chrome.sidePanel is absent (Firefox)', () => {
+  it('hides the "Open side panel" button when chrome.sidePanel is absent', () => {
     renderPopup(
       root(),
       {
@@ -231,7 +231,7 @@ describe('renderPopup', () => {
     expect(buttons[1]?.classList.contains('primary')).toBe(false);
   });
 
-  it("ignores the 'panel' preference on Firefox (no chrome.sidePanel) — Workspace still leads", () => {
+  it("ignores the 'panel' preference without chrome.sidePanel — Workspace still leads", () => {
     renderPopup(
       root(),
       {
