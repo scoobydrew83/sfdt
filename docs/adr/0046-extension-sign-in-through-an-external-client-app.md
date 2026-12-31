@@ -51,11 +51,19 @@ Facts this decision rests on. They were tried on a scratch org with API 68.0, ex
 
 - The token is in `chrome.storage.session` and in the worker, and nowhere else: not in `chrome.storage.local`, not in a message to
   a page or to a page of the extension, not in a log, an error text or telemetry. Closing the browser ends the sign-in.
-- `chrome.storage.local` holds the host and the consumer key of each app. Neither is secret.
+- What keeps the token to the worker is the code of the extension, not Chrome. Chrome gives `chrome.storage.session` to the worker
+  and to every page of the extension; with the default access level, which the extension does not change, it keeps it from
+  content scripts and from web pages. A page of the extension could therefore read the token. None does:
+  `sid-never-leaves-worker.test.ts` scans the features, the shared UI, the Workspace, the options page and the content script for
+  the session store and the other parts of the sign-in.
+- `chrome.storage.local` holds the host and the consumer key of each app. Neither is secret. A content script can write that
+  store, so it could change or remove the host and the consumer key of an app without asking the worker. It never gets the token.
+  A changed entry is read at the next sign-in or renewal, whose answer still has to come back on the callback URL of this
+  extension and name the stored host.
 - The verifier and the `state` of a running flow are in memory only. A worker that Chrome stops during a flow loses the flow, and
   the user clicks Sign in again. Nothing else that matters is in memory only.
 - Only a top-level page of the extension may ask the worker for the status, to add or remove an app, to sign in or to sign out.
-  A content script may not, so a Salesforce page cannot start a sign-in or remove an app.
+  A content script may not, so a Salesforce page cannot start a sign-in or a sign-out through the worker.
 
 **When the token is used**
 

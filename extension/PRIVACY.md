@@ -78,7 +78,7 @@ To reach the API of the org you're viewing — including orgs served through Mic
 **Sign-in for orgs that refuse the browser session — off until you add an app.** Some orgs let only approved apps use the API and refuse the session of your browser. For such an org you can add an External Client App that an admin created in that org, and sign in through it (OAuth 2.0 with PKCE). The sign-in window is opened by Chrome and shows the login page of your own org. The extension then holds an access token for that org:
 
 - The token is kept in memory-only session storage (`chrome.storage.session`) and in the background worker. It is never written to `chrome.storage.local`, never given to a web page or to a page of the extension, and never logged. Closing the browser removes it.
-- It is sent only to the My Domain host of the org you signed in to, and only when Salesforce refuses the browser session or there is none.
+- It is sent only to the My Domain host of the org you signed in to. It goes with your API calls only when Salesforce refuses the browser session or there is none. It is also sent to that host once after each sign-in or renewal, to read the user name that the options page shows, and when it is revoked: at Sign out, at Remove, when you save another consumer key, when a new sign-in or a renewal replaces it, and when a sign-in is cancelled or cannot be kept.
 - No refresh token is requested, and no consumer secret is asked for or stored.
 - Of a browser session that Salesforce refused, the worker keeps a SHA-256 hash in the same session storage, so it does not try that session again. The session id itself is not stored.
 - **Sign out** on the options page revokes the token at Salesforce and removes it from the browser.

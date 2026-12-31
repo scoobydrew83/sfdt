@@ -1,6 +1,6 @@
 # @sfdt/extension — SFDT for Salesforce
 
-A Chrome extension that augments Salesforce Flow Builder and Setup with productivity features for admins and developers. Works standalone; an optional local bridge to the [`@sfdt/cli`](../README.md) unlocks deploy, rollback, quality scoring, and AI-powered analysis directly from the canvas.
+A Chrome extension that augments Salesforce Flow Builder and Setup with productivity features for admins and developers. Works standalone; an optional local bridge to the [`@sfdt/cli`](../README.md) unlocks deploy, deactivate, quality scoring, and AI-powered analysis directly from the canvas.
 
 This is one of three workspaces in the [`sfdt` monorepo](../README.md):
 - **`@sfdt/cli`** — the npm CLI that owns deployment, testing, release management.
@@ -130,7 +130,7 @@ In the extension's options page, paste the bridge token from `~/.sfdt/bridge-tok
 
 The bridge speaks a versioned wire protocol (`packages/flow-core/src/bridge-contract.ts`). The extension warns on minor mismatches and refuses to send requests on major mismatches.
 
-**Deploy, Activate and Deactivate act on one org only.** The bridge runs against the org the sfdt project points at (`defaultOrg` in `.sfdt/config.json`), which need not be the org open in your browser. The extension sends the id of the org in the current tab with each of these requests, and sfdt refuses the request when its target org is a different org: nothing is deployed or changed, and the message names the target alias and both org ids. To act on the org in the browser, set `defaultOrg` to it and restart `sfdt ui`. This needs `@sfdt/cli` with bridge protocol 1.5 or later; with an older CLI the extension sends none of these four requests and asks you to update. The extension asks the bridge for its protocol version on the same address just before each of these requests. Deactivating a flow from Trigger Conflicts asks for confirmation first.
+**Deploy, Activate and Deactivate act on one org only.** The bridge runs against the org the sfdt project points at (`defaultOrg` in `.sfdt/config.json`), which need not be the org open in your browser. The extension sends the id of the org in the current tab with each of these requests, and sfdt refuses the request when its target org is a different org: nothing is deployed or changed, and the message names the target alias and both org ids. To act on the org in the browser, set `defaultOrg` to it and restart `sfdt ui`. This needs `@sfdt/cli` with bridge protocol 1.5 or later; with an older CLI the extension sends none of these requests and asks you to update. The extension asks the bridge for its protocol version on the same address just before each of these requests. Deactivating a flow from Trigger Conflicts asks for confirmation first.
 
 ### Removing an old native messaging host
 
@@ -181,9 +181,14 @@ in another release.
 
 ### What it does and what it keeps
 
-- The token is kept in the memory of the browser only, and only the background worker of the extension can read it. No web
-  page gets it, and it is not written to disk. Closing the browser ends the sign-in; click **Sign in** again. While the
-  browser is logged in to the org, that needs no input.
+- The token is kept in the memory of the browser only (`chrome.storage.session`) and is not written to disk. Closing the
+  browser ends the sign-in; click **Sign in** again. While the browser is logged in to the org, that needs no input.
+- Only the background worker of the extension reads the token and sends it, and it gives it to no page. That is how the
+  extension is written, not a wall of Chrome: Chrome keeps this store from web pages and from the part of the extension
+  that runs inside a Salesforce page, but the extension's own pages (options, popup, Workspace, side panel) could read
+  it. None of them does.
+- The host and the consumer key of an app are in the ordinary settings store of the extension. The part of the extension
+  that runs inside a Salesforce page can write that store, so it could change them. It never gets the token.
 - The extension asks for the scope `api` only, for no refresh token and for no consumer secret.
 - A token that has expired is renewed without a window, as long as the browser is logged in to the org as the same user.
   Otherwise the error says to sign in again.

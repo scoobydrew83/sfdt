@@ -14,9 +14,10 @@ All notable changes to `@sfdt/extension` are documented here. Format follows [Ke
   the browser has none, for REST, Tooling, SOAP and the event stream alike, so the deploy and the retrieve in the
   browser work in such an org too. The token is kept in the memory of the browser and in the background worker only.
   An expired token is renewed once without a window; **Sign out** revokes it at Salesforce, and a new sign-in or a
-  renewal revokes the token it replaces. **Sign out**, **Remove**
-  and another consumer key also cancel a sign-in or a renewal that is still running. A request that
-  Salesforce answered is never sent a second time. Off until you add an app. The setup steps are in the README.
+  renewal revokes the token it replaces. **Sign out**, **Remove** and another consumer key also cancel a sign-in
+  or a renewal that is still running. The sign-in sends no request a second time that Salesforce answered: the
+  token is used only for a request that was refused for its session, and a renewal only for one that was refused
+  for its token. Off until you add an app. The setup steps are in the README.
   **New permission: `identity`**, used for this sign-in only.
 - **The error of a refused session names the cause and the setting** (U136). Without a sign-in for the org it says
   that the org probably lets only approved apps use the API, and which section of the options to open.

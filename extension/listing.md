@@ -169,7 +169,8 @@ Reads the user's existing Salesforce session cookies so the extension can authen
 Adds an optional right-click "SFDT: Inspect this record" item on the user's Salesforce pages that opens the record inspector for the record Id in the page URL or a right-clicked record link. The menu only reads the URL to locate a record Id — it reads no cookies or session data — and it appears only on Salesforce hosts. It can be turned off from Options → Features.
 
 ### sidePanel
-Lets the user dock the extension's own tool panel beside the Salesforce page (a "Workspace-in-a-dock"), opened from the toolbar popup's "Open side panel" button. It reads no new data and requests no additional host access — the panel resolves the org session the same way the Workspace tab does. 
+Lets the user dock the extension's own tool panel beside the Salesforce page (a "Workspace-in-a-dock"), opened from the toolbar popup's "Open side panel" button. It reads no new data and requests no additional host access — the panel resolves the org session the same way the Workspace tab does.
+
 ### identity
 Used only by the optional "Sign-in for orgs that refuse the browser session". Some Salesforce orgs let only approved apps use the API and refuse the browser session the extension normally works with. The user can then add an External Client App that an admin created in their own org and sign in through it. chrome.identity.launchWebAuthFlow opens the login page of the user's own Salesforce org and returns the answer (OAuth 2.0 authorization code with PKCE). Nothing happens until the user adds an app and clicks Sign in. The extension does not use chrome.identity.getAuthToken or getProfileUserInfo, reads no Google account data, and declares no oauth2 block. The access token stays in the background worker and in memory-only session storage, and is sent only to the org it belongs to.
 
