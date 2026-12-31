@@ -187,6 +187,50 @@ describe('startTrace', () => {
     expect(execa).toHaveBeenCalledTimes(1);
   });
 
+  it('G21: the error of a create says whether a signal ended the sf call of the create, and only then', async () => {
+    const endedBySignal = (command) => Object.assign(new Error(`Command was killed with SIGINT (User interruption with CTRL-C): ${command}`), { signal: 'SIGINT', isTerminated: true, stdout: '', stderr: '' });
+    const failure = () => startTrace('dev', { user: 'admin@example.com' }).catch((err) => err);
+
+    execa.mockRejectedValueOnce(endedBySignal('sf apex trace create'));
+    expect(await failure()).toMatchObject({ signal: 'SIGINT', createEndedBySignal: true });
+
+    query.mockResolvedValueOnce([{ Id: USER_ID }]).mockResolvedValueOnce([{ Id: '7dl000000000004AAA' }]);
+    execa.mockRejectedValueOnce(sfRefuses('apex-trace-create-already-traced.json'));
+    const refused = await failure();
+    expect(refused.message).toMatch(/already being traced/);
+    expect(refused.createEndedBySignal).toBe(false);
+
+    query.mockReset();
+    query.mockResolvedValueOnce([{ Id: USER_ID }]).mockRejectedValueOnce(endedBySignal('sf data query'));
+    const inQuery = await failure();
+    expect(inQuery.signal).toBe('SIGINT');
+    expect(inQuery.createEndedBySignal).toBeUndefined();
+    expect(execa).toHaveBeenCalledTimes(2);
+  });
+
+  it('G21: a create that the Salesforce CLI ended by itself after a signal, with exit code 1 and EEXIT: 130 on stderr, counts as ended by a signal', async () => {
+    const exitsWith = (exitCode, stderr) => Object.assign(new Error(`Command failed with exit code ${exitCode}: sf apex trace create`), { exitCode, stdout: '', stderr });
+    const failure = () => startTrace('dev', { user: 'admin@example.com' }).catch((err) => err);
+    const answers = () => query.mockResolvedValueOnce([{ Id: USER_ID }]).mockResolvedValueOnce([{ Id: '7dl000000000004AAA' }]);
+
+    execa.mockRejectedValueOnce(exitsWith(1, fixture('sf-2.161.16/command-ended-by-signal.stderr.txt')));
+    expect((await failure()).createEndedBySignal).toBe(true);
+
+    answers();
+    execa.mockRejectedValueOnce(exitsWith(1, 'Error: read ECONNRESET'));
+    expect((await failure()).createEndedBySignal).toBe(false);
+
+    answers();
+    execa.mockRejectedValueOnce(exitsWith(130, ''));
+    expect((await failure()).createEndedBySignal).toBe(false);
+
+    answers();
+    execa.mockRejectedValueOnce(Object.assign(sfRefuses('apex-trace-create-already-traced.json'), { stderr: 'ExitError: EEXIT: 130' }));
+    const refused = await failure();
+    expect(refused.message).toMatch(/already being traced/);
+    expect(refused.createEndedBySignal).toBe(false);
+  });
+
   it.each([
     ['a timeout', { timedOut: true, exitCode: undefined, stdout: '', stderr: '' }],
     ['a lost connection', { exitCode: 1, stdout: '', stderr: 'Error: read ECONNRESET' }],

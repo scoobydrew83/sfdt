@@ -4,7 +4,7 @@ import fs from 'fs-extra';
 import { execa } from './exec.js';
 import { query, safeParse } from './org-query.js';
 import { containmentRoots, ensureDirContained, writeFileAtomicContained } from './safe-path.js';
-import { awayFromTerminalSignals, endShieldedPrograms } from './terminal-shield.js';
+import { awayFromTerminalSignals, endShieldedPrograms, outliveClosedTerminal } from './terminal-shield.js';
 import {
   DEFAULT_DEBUG_LEVEL,
   deleteTraceFlag,
@@ -29,6 +29,7 @@ const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP', ...(process.platform === 'win32'
 const SIGNALS_THAT_END_A_WAIT = 3;
 
 const sameId = (a, b) => !!a && !!b && String(a).slice(0, 15) === String(b).slice(0, 15);
+const sameName = (a, b) => String(a).toLowerCase() === String(b).toLowerCase();
 const wholeSeconds = (ms) => Math.floor(ms / 1000) * 1000;
 const boundedNumber = (value, fallback, min) => Math.max(Number.isFinite(Number(value)) ? Number(value) : fallback, min);
 
@@ -218,7 +219,6 @@ async function capture(orgAlias, options, deps) {
   };
   let flag = null;
   let flagsBefore = [];
-  let creating = false;
   let ran = null;
   let failure = null;
   let who = null;
@@ -237,7 +237,7 @@ async function capture(orgAlias, options, deps) {
       const { traceFlags } = await d.listTraceFlags(orgAlias);
       // GUARD(test: test/lib/apex-capture-cli.test.js::G21: a create that was interrupted left a flag whose id is unknown: the flag of the user that was not there before is deleted, and no other): a flag that was there before the create is not one sfdt made
       const fresh = traceFlags.filter(
-        (t) => sameId(t.tracedEntityId, who.userId) && t.logType === 'USER_DEBUG' && t.debugLevel === debugLevel && !flagsBefore.some((before) => sameId(before.id, t.id)),
+        (t) => sameId(t.tracedEntityId, who.userId) && t.logType === 'USER_DEBUG' && sameName(t.debugLevel, debugLevel) && !flagsBefore.some((before) => sameId(before.id, t.id)),
       );
       if (fresh.length === 1) {
         onNote(`Creating the trace flag was interrupted. The flag ${fresh[0].id} of ${who.username} was not there before, so it is the one sfdt created.`);
@@ -306,9 +306,7 @@ async function capture(orgAlias, options, deps) {
         flag = { id: active.id, created: false, deleted: false, debugLevel: active.debugLevel, expirationDate: active.expirationDate };
         onNote(`Using the active trace flag ${flag.id} of ${who.username} (debug level ${flag.debugLevel ?? 'unknown'}); it is left as it is.`);
       } else if (!interrupt.signal) {
-        creating = true;
         const made = await d.startTrace(orgAlias, { user: who.username, durationMinutes, debugLevel });
-        creating = false;
         flag = { id: made.traceFlagId, created: true, deleted: false, debugLevel: made.debugLevel, expirationDate: made.expirationDate };
         onNote(`Trace flag ${flag.id} created for ${who.username} (debug level ${flag.debugLevel}).`);
       }
@@ -317,10 +315,11 @@ async function capture(orgAlias, options, deps) {
       endedAt = orgNow();
     } catch (err) {
       failure = err;
+      d.endOwnCalls();
     }
 
     interrupt.count = 0;
-    if (creating && interrupt.signal) flag = await flagLeftByCreate();
+    if (failure?.createEndedBySignal) flag = await flagLeftByCreate();
     if (flag?.created) await deleteCreatedFlag();
     if (failure && !interrupt.signal) {
       if (warnings.length > 0) failure.message = `${failure.message} ${warnings.join(' ')}`;
@@ -419,4 +418,7 @@ async function capture(orgAlias, options, deps) {
   }
 }
 
-export const captureApex = (orgAlias, options = {}, deps = {}) => awayFromTerminalSignals(() => capture(orgAlias, options, deps));
+export function captureApex(orgAlias, options = {}, deps = {}) {
+  outliveClosedTerminal();
+  return awayFromTerminalSignals(() => capture(orgAlias, options, deps));
+}

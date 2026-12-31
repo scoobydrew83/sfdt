@@ -61,6 +61,7 @@ function deps(overrides = {}) {
 const capture = (options = {}, overrides = {}) =>
   captureApex('dev', { command: ['sf', 'apex', 'run', '--file', 'a.apex'], projectRoot: root, logDir: path.join(root, 'logs'), ...options }, deps(overrides));
 const order = () => calls.map((c) => c[0]);
+const endedBy = (signal) => Object.assign(new Error(`Command was killed with ${signal}`), { signal, createEndedBySignal: true });
 const mode = (file) => fs.statSync(file).mode & 0o777;
 
 beforeEach(() => {
@@ -362,7 +363,7 @@ describe('captureApex', () => {
       listTraceFlags,
       startTrace: async () => {
         signals.emit('SIGINT');
-        throw new Error('Command was killed with SIGINT');
+        throw endedBy('SIGINT');
       },
     });
     expect(calls.filter((c) => c[0] === 'deleteTraceFlag').map((c) => c[2])).toEqual(['7tf000000000001AAA']);
@@ -380,7 +381,7 @@ describe('captureApex', () => {
         listTraceFlags: vi.fn().mockResolvedValueOnce({ traceFlags: [] }).mockResolvedValue({ traceFlags: left }),
         startTrace: async () => {
           signals.emit('SIGTERM');
-          throw new Error('killed');
+          throw endedBy('SIGTERM');
         },
       });
       expect(order()).not.toContain('deleteTraceFlag');
@@ -397,7 +398,7 @@ describe('captureApex', () => {
       listTraceFlags: vi.fn().mockResolvedValueOnce({ traceFlags: [] }).mockRejectedValue(new Error('no network')),
       startTrace: async () => {
         signals.emit('SIGINT');
-        throw new Error('killed');
+        throw endedBy('SIGINT');
       },
     });
     expect(warnings.join('\n')).toMatch(/could not check whether a flag was left in the org: no network Look for it with: sfdt apex trace list --org dev Delete it with: sfdt apex trace stop --org dev --user admin@example\.com/);
@@ -409,6 +410,103 @@ describe('captureApex', () => {
     await expect(capture({}, { listTraceFlags, startTrace: async () => { throw new Error('This entity is already being traced.'); } })).rejects.toThrow(/already being traced/);
     expect(listTraceFlags).toHaveBeenCalledTimes(1);
     expect(order()).not.toContain('deleteTraceFlag');
+  });
+
+  it.each([
+    ['the org refused', () => new Error('This entity is already being traced.')],
+    ['failed in a query that a signal ended', () => Object.assign(new Error('Command was killed with SIGINT: sf data query'), { signal: 'SIGINT' })],
+  ])('G21: a signal while a create is pending that %s: nothing is looked for or deleted, and the error of the create is in the output', async (_what, error) => {
+    const signals = new EventEmitter();
+    const other = { id: '7tf000000000001AAA', tracedEntityId: USER_ID, logType: 'USER_DEBUG', debugLevel: 'SFDT_Trace' };
+    const listTraceFlags = vi.fn().mockResolvedValueOnce({ traceFlags: [] }).mockResolvedValue({ traceFlags: [other] });
+    const run = vi.fn();
+    const { result, warnings } = await capture({}, {
+      signals,
+      run,
+      listTraceFlags,
+      startTrace: async () => {
+        signals.emit('SIGINT');
+        throw error();
+      },
+    });
+    expect(listTraceFlags).toHaveBeenCalledTimes(1);
+    expect(order()).not.toContain('deleteTraceFlag');
+    expect(run).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ exitCode: 130, signal: 'SIGINT', traceFlag: null });
+    expect(warnings.join('\n')).toContain(`Stopped by SIGINT: ${error().message}`);
+    expect(warnings.join('\n')).not.toMatch(/Creating the trace flag was interrupted/);
+  });
+
+  it('G21: a create whose sf call a signal ended while no signal reached sfdt: the new flag is deleted and the error of the create is reported', async () => {
+    const row = { id: '7tf000000000001AAA', tracedEntityId: USER_ID, logType: 'USER_DEBUG', debugLevel: 'SFDT_Trace', expirationDate: '2026-12-31T17:05:00.000+0000' };
+    const listTraceFlags = vi.fn().mockResolvedValueOnce({ traceFlags: [] }).mockResolvedValue({ traceFlags: [row] });
+    const run = vi.fn();
+    await expect(capture({}, { run, listTraceFlags, startTrace: async () => { throw endedBy('SIGKILL'); } })).rejects.toThrow(/Command was killed with SIGKILL/);
+    expect(calls.filter((c) => c[0] === 'deleteTraceFlag').map((c) => c[2])).toEqual(['7tf000000000001AAA']);
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it('G21: a create that was interrupted finds its flag also when --level differs from the name in the org only in letter case', async () => {
+    const signals = new EventEmitter();
+    const row = { id: '7tf000000000001AAA', tracedEntityId: USER_ID, logType: 'USER_DEBUG', debugLevel: 'My_Level', expirationDate: '2026-12-31T17:05:00.000+0000' };
+    const { result } = await capture({ debugLevel: 'my_level' }, {
+      signals,
+      listTraceFlags: vi.fn().mockResolvedValueOnce({ traceFlags: [] }).mockResolvedValue({ traceFlags: [row] }),
+      startTrace: async () => {
+        signals.emit('SIGINT');
+        throw endedBy('SIGINT');
+      },
+    });
+    expect(calls.filter((c) => c[0] === 'deleteTraceFlag').map((c) => c[2])).toEqual(['7tf000000000001AAA']);
+    expect(result.traceFlag).toMatchObject({ id: '7tf000000000001AAA', created: true, deleted: true });
+  });
+
+  it('G21: when one call of the start fails while another still runs, the calls of sf are ended before the failure is reported', async () => {
+    const endOwnCalls = vi.fn();
+    const run = vi.fn();
+    const failed = capture({}, {
+      endOwnCalls,
+      run,
+      readOrgClock: () => new Promise(() => {}),
+      getDefaultUsername: async () => { throw new Error('No authorization information found for dev.'); },
+    });
+    await expect(failed).rejects.toThrow(/No authorization information found/);
+    expect(endOwnCalls).toHaveBeenCalledTimes(1);
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it('G21: signals that arrived while the flag was created do not count towards the three that end the wait for the delete', async () => {
+    const signals = new EventEmitter();
+    const endOwnCalls = vi.fn();
+    let deleted;
+    const deleteTraceFlag = vi.fn(() => new Promise((resolve) => { deleted = resolve; }));
+    const pending = capture({}, {
+      signals,
+      endOwnCalls,
+      deleteTraceFlag,
+      startTrace: async () => {
+        signals.emit('SIGINT');
+        signals.emit('SIGINT');
+        return { traceFlagId: '7tf000000000001AAA', debugLevel: 'SFDT_Trace', expirationDate: '2026-12-31T17:05:00Z' };
+      },
+    });
+    await vi.waitFor(() => expect(deleteTraceFlag).toHaveBeenCalledTimes(1));
+    signals.emit('SIGINT');
+    signals.emit('SIGINT');
+    expect(endOwnCalls).not.toHaveBeenCalled();
+    deleted();
+    const { result } = await pending;
+    expect(endOwnCalls).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ exitCode: 130, traceFlag: { created: true, deleted: true } });
+  });
+
+  it('G21: a write to a closed terminal, which fails with EIO, does not end sfdt after a capture; any other write error still does', async () => {
+    await capture();
+    const writeError = (code) => Object.assign(new Error(`write ${code}`), { code });
+    for (const stream of [process.stdout, process.stderr]) {
+      expect(() => stream.emit('error', writeError('EIO'))).not.toThrow();
+      expect(() => stream.emit('error', writeError('EPIPE'))).toThrow(/write EPIPE/);
+    }
   });
 
   it('G21: a delete that failed is checked: a flag that is gone counts as deleted, and one that is still there is deleted again', async () => {
@@ -452,6 +550,25 @@ describe('captureApex', () => {
     expect(deleteTraceFlag).toHaveBeenCalledTimes(1);
     expect(result).toMatchObject({ exitCode: 130, traceFlag: { created: true, deleted: false } });
     expect(warnings.join('\n')).toMatch(/7tf000000000001AAA could not be deleted: sfdt stopped waiting for sf after 3 signals\. Delete it with: sfdt apex trace stop --org dev --user admin@example\.com/);
+  });
+
+  it('G21: the third signal during a create that hangs ends its sf call; sfdt then does not look for a flag and says how to', async () => {
+    const signals = new EventEmitter();
+    let endCreate;
+    const startTrace = vi.fn(() => new Promise((_resolve, reject) => { endCreate = reject; }));
+    const endOwnCalls = vi.fn(() => endCreate(endedBy('SIGTERM')));
+    const listTraceFlags = vi.fn(async () => ({ traceFlags: [] }));
+    const pending = capture({}, { signals, endOwnCalls, startTrace, listTraceFlags });
+    await vi.waitFor(() => expect(startTrace).toHaveBeenCalledTimes(1));
+    signals.emit('SIGINT');
+    signals.emit('SIGINT');
+    expect(endOwnCalls).not.toHaveBeenCalled();
+    signals.emit('SIGINT');
+    const { result, warnings } = await pending;
+    expect(listTraceFlags).toHaveBeenCalledTimes(1);
+    expect(order()).not.toContain('deleteTraceFlag');
+    expect(result).toMatchObject({ exitCode: 130, traceFlag: null });
+    expect(warnings.join('\n')).toMatch(/sfdt did not check whether a flag was left in the org\. Look for it with: sfdt apex trace list --org dev Delete it with: sfdt apex trace stop --org dev --user admin@example\.com/);
   });
 
   it('G21: a signal while the logs are read ends the calls of sf, stops the read and gives 128 plus its number; the flag was deleted before', async () => {

@@ -1,4 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { awayFromTerminalSignals, endShieldedPrograms, startShielded } from '../../src/lib/terminal-shield.js';
 
 const started = (pid = 4242) => {
@@ -7,6 +9,15 @@ const started = (pid = 4242) => {
   child.pid = pid;
   child.kill = vi.fn();
   return { child, settle };
+};
+
+const isRunning = (pid) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
 };
 
 describe('programs started away from the signals of the terminal', () => {
@@ -71,4 +82,24 @@ describe('programs started away from the signals of the terminal', () => {
       kill.mockRestore();
     }
   });
+
+  it.skipIf(process.platform === 'win32')('G21: a program that still runs when sfdt exits is ended with it', async () => {
+    const lib = (name) => JSON.stringify(fileURLToPath(new URL(`../../src/lib/${name}`, import.meta.url)));
+    const script = `
+      import { execa } from ${lib('exec.js')};
+      import { awayFromTerminalSignals } from ${lib('terminal-shield.js')};
+      const program = awayFromTerminalSignals(() => execa(process.execPath, ['-e', 'setInterval(() => {}, 1000)']));
+      program.catch(() => {});
+      console.log(program.pid);
+      process.exit(0);
+    `;
+    const sfdt = spawnSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8' });
+    const pid = Number(sfdt.stdout);
+    expect(pid, sfdt.stderr).toBeGreaterThan(0);
+    try {
+      await vi.waitFor(() => expect(isRunning(pid)).toBe(false), { timeout: 10_000, interval: 100 });
+    } finally {
+      if (isRunning(pid)) process.kill(pid, 'SIGKILL');
+    }
+  }, 30_000);
 });

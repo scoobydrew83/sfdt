@@ -370,6 +370,13 @@ CLI version changes or an org check runs.
   expired flag, in the CLI's own order; `apex-trace-list-class-tracing.json` the list after a
   `CLASS_TRACING` flag was written for a class through the Tooling API; `apex-trace-delete-gone.json`
   the delete of a flag that no longer exists.
+- `command-ended-by-signal.stderr.txt`: what a command of the installed CLI prints on stderr when it
+  gets `SIGINT`, `SIGTERM` or `SIGHUP`. It prints nothing on stdout and ends by itself with exit code 1,
+  so no signal is reported for it; `SIGQUIT` ends it as a signal. Captured without an org and without
+  running `sf`: a stand-in command (`Sleep`, which only waits) built on the `SfCommand` class of the
+  bundled `@salesforce/sf-plugins-core` 13.0.9, whose `_run` answers these signals with `this.exit(130)`,
+  was sent the signal. The install path is a placeholder. Not captured from `sf apex trace create`
+  itself, which needs an org.
 - `../sf-2.152.14/apex-trace-create.stderr.txt`: what Salesforce CLI 2.152.14, which has no
   `sf apex trace`, printed on stderr for `sf apex trace create --json`. It printed nothing on stdout
   and ended with exit code 127.

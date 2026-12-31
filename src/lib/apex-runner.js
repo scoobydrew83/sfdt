@@ -144,6 +144,9 @@ function flagValue(value, what) {
 
 const isMissingCommand = (err) => err?.exitCode === 127 && /is not a sf command/i.test(String(err?.stderr ?? ''));
 
+// GUARD(test: test/lib/apex-runner.test.js::G21: a create that the Salesforce CLI ended by itself after a signal, with exit code 1 and EEXIT: 130 on stderr, counts as ended by a signal): the Salesforce CLI answers SIGINT, SIGTERM and SIGHUP by ending itself this way, so no signal is reported for it
+const endedBySignal = (err) => Boolean(err.signal) || (err.exitCode === 1 && /\bEEXIT: 130\b/.test(String(err.stderr ?? '')));
+
 async function sfTrace(args, viaToolingApi) {
   let result;
   try {
@@ -241,12 +244,15 @@ export async function startTrace(
   const logType = code ? 'CLASS_TRACING' : 'USER_DEBUG';
   const viaToolingApi = () =>
     createTraceFlagRecord(orgAlias, { entityId, logType, debugLevelId: level.id, start, expiration });
-  const result = code
-    ? await viaToolingApi()
-    : await sfTrace(
+  const create = code
+    ? viaToolingApi()
+    : sfTrace(
         ['create', '--traced-entity-id', entityId, '--debug-level', levelName, '--log-type', logType, '--duration', String(minutes), '--target-org', org],
         viaToolingApi,
       );
+  const result = await create.catch((err) => {
+    throw Object.assign(err, { createEndedBySignal: endedBySignal(err) });
+  });
   const traceFlagId = result?.id;
   if (!traceFlagId) {
     throw new Error(`Could not create a trace flag for ${code ? `${code.kind} ${code.name}` : username} in org "${orgAlias}".`);

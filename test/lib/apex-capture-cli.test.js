@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -57,6 +57,7 @@ describe.skipIf(process.platform === 'win32')('sfdt apex capture as a process', 
       return false;
     }
   };
+  const processGroupOf = (pid) => Number(execFileSync('ps', ['-o', 'pgid=', '-p', String(pid)], { encoding: 'utf8' }).trim());
   const flagRow = (id, userId, extra = {}) => ({ ...JSON.parse(fixture('apex-trace-list.json')).result[1], Id: id, TracedEntityId: userId, ...extra });
   const captures = () => path.join(dir, 'logs', 'apex-capture');
   const savedLogs = () => (fs.existsSync(captures())
@@ -240,6 +241,80 @@ describe.skipIf(process.platform === 'win32')('sfdt apex capture as a process', 
     expect(res.stderr).toMatch(/7tf000000000001AAA.*was not there before.*deleted/s);
     expect(fs.existsSync(marker)).toBe(false);
     expect(res.code).toBe(130);
+  }, 60_000);
+
+  it('G21: a create that ended as the Salesforce CLI does after a signal, by itself with exit code 1 and EEXIT: 130, is followed by the search like one that died of the signal', async () => {
+    const before = [flagRow('7tf000000000007AAA', USER_ID, { StartDate: '2020-01-01T00:00:00.000+0000', ExpirationDate: '2020-01-01T01:00:00.000+0000' })];
+    const after = [...before, flagRow('7tf000000000001AAA', USER_ID, { ExpirationDate: '__IN_AN_HOUR__' })];
+    const listed = (rows) => ({ stdout: { status: 0, result: rows, warnings: [] } });
+    project([
+      ...ORG,
+      { match: ['apex', 'trace', 'list'], answers: [listed(before), listed(after)] },
+      { match: ['apex', 'trace', 'create'], sleepMs: 1000, exitCode: 1, stderr: fixture('command-ended-by-signal.stderr.txt') },
+      { match: ['apex', 'trace', 'delete'], stdout: fixture('apex-trace-delete.json') },
+    ]);
+    const { child, done } = start(['--', process.execPath, '-e', '0']);
+    await until(() => called('apex', 'trace', 'create'));
+    child.kill('SIGTERM');
+    const res = await done;
+    const deleted = sf.calls().filter((argv) => argv[2] === 'delete').map((argv) => argv[argv.indexOf('--trace-flag-id') + 1]);
+    expect(deleted, res.stderr).toEqual(['7tf000000000001AAA']);
+    expect(traceCalls()).toEqual(['list', 'create', 'list', 'delete']);
+    expect(res.code).toBe(143);
+  }, 60_000);
+
+  it('G21: Ctrl+C while a create is pending that the org then refuses: no flag is looked for or deleted, and the refusal is reported', async () => {
+    const before = [flagRow('7tf000000000007AAA', USER_ID, { StartDate: '2020-01-01T00:00:00.000+0000', ExpirationDate: '2020-01-01T01:00:00.000+0000' })];
+    const after = [...before, flagRow('7tf000000000001AAA', USER_ID, { ExpirationDate: '__IN_AN_HOUR__' })];
+    const listed = (rows) => ({ stdout: { status: 0, result: rows, warnings: [] } });
+    project([
+      ...ORG,
+      { match: ['apex', 'trace', 'list'], answers: [listed(before), listed(after)] },
+      { match: ['apex', 'trace', 'create'], sleepMs: 1000, exitCode: 1, stdout: fixture('apex-trace-create-already-traced.json') },
+      { match: ['apex', 'trace', 'delete'], stdout: fixture('apex-trace-delete.json') },
+    ]);
+    const marker = path.join(sf.root, 'ran');
+    const { child, done } = start(['--', process.execPath, '-e', `require('fs').writeFileSync(${JSON.stringify(marker)}, '')`]);
+    await until(() => called('apex', 'trace', 'create'));
+    child.kill('SIGINT');
+    const res = await done;
+    expect(traceCalls(), res.stderr).toEqual(['list', 'create']);
+    expect(res.stderr).toMatch(/Stopped by SIGINT: This entity is already being traced/);
+    expect(fs.existsSync(marker)).toBe(false);
+    expect(res.code).toBe(130);
+  }, 60_000);
+
+  it('G21: a call of the start that fails while another hangs: sfdt reports it at once and ends the call that hangs', async () => {
+    project([
+      { match: ['api', 'request'], sleepMs: 120_000, stdout: '{}' },
+      { match: ['org', 'display'], exitCode: 1, stdout: { status: 1, name: 'NamedOrgNotFoundError', message: 'No authorization information found for dev.' } },
+      ...ORG,
+      ...NO_FLAG,
+    ]);
+    const started = Date.now();
+    const res = await run(['--', process.execPath, '-e', '0']);
+    expect(Date.now() - started).toBeLessThan(15_000);
+    expect(res.code, res.stderr).toBe(1);
+    expect(res.stderr).toMatch(/Capture Apex logs failed: No authorization information found for dev\./);
+    expect(traceCalls().filter((name) => name !== 'list')).toEqual([]);
+    const hanging = sf.pids().find(({ argv }) => argv[0] === 'api');
+    await until(() => !isRunning(hanging.pid));
+  }, 40_000);
+
+  it('G21: the command stays in the process group of sfdt, where the Ctrl+C of a terminal reaches it; the sf calls of sfdt do not', async () => {
+    project([...ORG, ...NO_FLAG.map((rule) => (rule.match[2] === 'delete' ? { ...rule, sleepMs: 1500 } : rule))]);
+    const ready = path.join(sf.root, 'ready');
+    const script = `require('fs').writeFileSync(${JSON.stringify(ready)}, String(process.pid)); setInterval(() => {}, 1000);`;
+    const { child, done } = start(['--', process.execPath, '-e', script], { ownGroup: true });
+    await until(() => fs.existsSync(ready) && fs.readFileSync(ready, 'utf8') !== '');
+    expect(processGroupOf(child.pid)).toBe(child.pid);
+    expect(processGroupOf(Number(fs.readFileSync(ready, 'utf8')))).toBe(child.pid);
+    child.kill('SIGTERM');
+    await until(() => called('apex', 'trace', 'delete'));
+    const deleting = sf.pids().find(({ argv }) => argv[2] === 'delete');
+    expect(processGroupOf(deleting.pid)).not.toBe(child.pid);
+    const res = await done;
+    expect(res.code, res.stderr).toBe(143);
   }, 60_000);
 
   it('G21: a delete that was cut short is checked and tried once more', async () => {
