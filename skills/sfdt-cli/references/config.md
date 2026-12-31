@@ -153,7 +153,7 @@ These are injected by `loadConfig()` and available to commands:
 | `SFDT_NON_INTERACTIVE` | detected from `stdin` TTY or `options.interactive` | `'true'` when non-interactive |
 | `SFDT_MANIFEST_LAYOUT` | `config.manifestLayout` | `'flat'` (`'flat'` or `'subpath'`) |
 | `SFDT_CHANGELOG_DIR` | `config.changelogDir` | `'changelogs'` |
-| `SFDT_PARALLEL_DELAY` | `config.testConfig.parallelDelay` | script default `1` (seconds between parallel batches; exported env wins) |
+| `SFDT_PARALLEL_DELAY` | `config.testConfig.parallelDelay` | not used any more: the test runner makes one `sf apex run test` call |
 | `SFDT_DEFAULT_BRANCH` | `config.defaultBranch` | `'main'` (exported env wins) |
 
 ### Per-invocation env vars

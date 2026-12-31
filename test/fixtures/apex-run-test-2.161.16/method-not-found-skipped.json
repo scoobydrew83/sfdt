@@ -1,0 +1,42 @@
+{
+  "status": 0,
+  "result": {
+    "summary": {
+      "failRate": "0%",
+      "failing": 0,
+      "hostname": "https://example.my.salesforce.com",
+      "orgId": "00D000000000013AAA",
+      "outcome": "Skipped",
+      "passRate": "0%",
+      "passing": 0,
+      "skipped": 1,
+      "testRunId": "707000000000036",
+      "testStartTime": "2026-12-31T15:46:12.000Z",
+      "testsRan": 1,
+      "userId": "005000000000003AAA",
+      "username": "user@example.com",
+      "commandTime": "402 ms",
+      "testExecutionTime": "0 ms",
+      "testTotalTime": "0 ms"
+    },
+    "tests": [
+      {
+        "Id": "07M000000000037AAA",
+        "QueueItemId": "709000000000038AAA",
+        "StackTrace": null,
+        "Message": "Method nope does not exist in the the apex class with Id :01p000000000020",
+        "AsyncApexJobId": "707000000000036AAA",
+        "MethodName": "nope",
+        "Outcome": "Skip",
+        "ApexClass": {
+          "Id": "01p000000000020AAA",
+          "Name": "XtwoCalcTest",
+          "NamespacePrefix": null
+        },
+        "RunTime": 0,
+        "FullName": "XtwoCalcTest.nope"
+      }
+    ]
+  },
+  "warnings": []
+}

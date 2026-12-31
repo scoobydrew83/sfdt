@@ -27,10 +27,14 @@
 | `SFDT_DEFAULT_ENV` | `config.environments.default` |
 | `SFDT_ENV_ORGS` | Comma-joined org aliases from `config.environments.orgs` |
 | `SFDT_TEST_*` | Flattened from `config.testConfig` |
-| `SFDT_TEST_CLASSES` | Comma-joined test class names from `config.testConfig.testClasses` |
+| `SFDT_TEST_CLASSES` | Comma-joined test class names from `config.testConfig.testClasses`; `sfdt test --class-names` sets it for one run |
+| `SFDT_TEST_SUITES` | Comma-joined test suite names from `config.testConfig.suites`; `sfdt test --suite-names` sets it for one run. `enhanced-test-runner.sh` runs the suites when no classes are set |
+| `SFDT_TEST_METHODS` | Per-invocation: the tests of `sfdt test --tests` (`Class.method` or a class name, comma-separated). `enhanced-test-runner.sh` runs them in place of the classes and suites |
+| `SFDT_TEST_LEVEL` | `config.testConfig.testLevel`; `sfdt test --test-level` sets it for one run, and `--class-names`, `--suite-names` and `--tests` set it to `RunSpecifiedTests` |
+| `SFDT_TEST_COVERAGE_THRESHOLD` | `config.testConfig.coverageThreshold` (script default `75`). `enhanced-test-runner.sh` warns when the coverage of the run is below it; the run does not fail on it |
 | `SFDT_APEX_CLASSES` | Comma-joined Apex class names from `config.testConfig.apexClasses` |
 | `SFDT_NON_INTERACTIVE` | `"true"` when stdin is not a TTY or `options.interactive === false` |
-| `SFDT_PARALLEL_DELAY` | Seconds between parallel batch launches, from `config.testConfig.parallelDelay` when set (a user-exported env value wins); shell-script default `1` otherwise |
+| `SFDT_PARALLEL_DELAY` | Not used any more. It was the pause between the parallel batches of `enhanced-test-runner.sh`, which now makes one `sf apex run test` call. Still set from `config.testConfig.parallelDelay`, so an existing config keeps loading; no script reads it |
 | `SFDT_DEFAULT_BRANCH` | `config.defaultBranch` (default: `"main"`); a user-exported env value wins. Used by `deployment-assistant.sh` for PR base branch |
 | `SFDT_SMOKE_TESTS` | Per-invocation: comma-joined `config.smokeTests.testClasses`, set by `smoke.js` (a user-exported env value wins) |
 | `SFDT_ANALYZER_INCLUDE_FIXES` | Per-invocation: `"true"` from `quality --include-fixes`; `scripts/quality/code-analyzer.sh` adds `--include-fixes --include-suggestions` to the Code Analyzer v5 run |

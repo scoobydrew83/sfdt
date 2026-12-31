@@ -1,0 +1,10 @@
+{
+  "name": "INVALID_INPUT",
+  "message": "Invalid ID or name: NoSuite",
+  "exitCode": 1,
+  "context": "Test",
+  "warnings": [],
+  "code": "INVALID_INPUT",
+  "status": 1,
+  "commandName": "Test"
+}

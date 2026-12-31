@@ -362,6 +362,13 @@
           "description": "Run only these Apex test classes (comma-separated); overrides the configured test classes for this run"
         },
         {
+          "flags": "--suite-names <list>",
+          "name": "suiteNames",
+          "required": false,
+          "default": null,
+          "description": "Run only these Apex test suites (comma-separated), in place of the configured classes and suites"
+        },
+        {
           "flags": "--logic",
           "name": "logic",
           "required": false,
@@ -387,14 +394,14 @@
           "name": "testLevel",
           "required": false,
           "default": null,
-          "description": "For --logic: RunLocalTests | RunAllTestsInOrg | RunSpecifiedTests"
+          "description": "RunLocalTests | RunAllTestsInOrg | RunSpecifiedTests, for this run in place of the configured level; a whole-org level cannot be combined with --class-names, --suite-names or --tests"
         },
         {
           "flags": "--tests <list>",
           "name": "tests",
           "required": false,
           "default": null,
-          "description": "For --logic: comma-separated test names (Apex classes and FlowTesting.<name>)"
+          "description": "Run only these tests (comma-separated): Class.method or a class name; with --logic also FlowTesting.<name>"
         },
         {
           "flags": "--category <cat>",

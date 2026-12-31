@@ -109,8 +109,61 @@ describe('test command', () => {
     expect(runScript).toHaveBeenCalledWith(
       'core/enhanced-test-runner.sh',
       expect.any(Object),
-      expect.objectContaining({ env: { SFDT_TEST_CLASSES: 'A_Test,B_Test,C_Test', SFDT_TEST_LEVEL: 'RunSpecifiedTests' } }),
+      expect.objectContaining({
+        env: { SFDT_TEST_CLASSES: 'A_Test,B_Test,C_Test', SFDT_TEST_SUITES: '', SFDT_TEST_METHODS: '', SFDT_TEST_LEVEL: 'RunSpecifiedTests' },
+      }),
     );
+  });
+
+  const envOf = async (...flags) => {
+    runScript.mockResolvedValue({ exitCode: 0 });
+    await createProgram().parseAsync(['node', 'sfdt', 'test', ...flags]);
+    return runScript.mock.calls[0]?.[2].env;
+  };
+
+  it('U078: --suite-names runs those suites in place of the configured classes', async () => {
+    expect(await envOf('--suite-names', 'Smoke Suite, Nightly')).toEqual({
+      SFDT_TEST_CLASSES: '',
+      SFDT_TEST_SUITES: 'Smoke Suite,Nightly',
+      SFDT_TEST_METHODS: '',
+      SFDT_TEST_LEVEL: 'RunSpecifiedTests',
+    });
+  });
+
+  it('U078: --tests without --logic runs those methods through the Apex runner', async () => {
+    expect(await envOf('--tests', 'A_Test.one, A_Test.two')).toEqual({
+      SFDT_TEST_CLASSES: '',
+      SFDT_TEST_SUITES: '',
+      SFDT_TEST_METHODS: 'A_Test.one,A_Test.two',
+      SFDT_TEST_LEVEL: 'RunSpecifiedTests',
+    });
+    expect(execa).not.toHaveBeenCalled();
+  });
+
+  it.each(['RunLocalTests', 'RunAllTestsInOrg', 'RunSpecifiedTests'])('U078: --test-level %s without --logic sets the level of the Apex run', async (level) => {
+    expect(await envOf('--test-level', level)).toEqual({ SFDT_TEST_LEVEL: level });
+  });
+
+  it('U078: --test-level RunSpecifiedTests with --class-names is the same run as --class-names alone', async () => {
+    expect(await envOf('--test-level', 'RunSpecifiedTests', '--class-names', 'A_Test')).toMatchObject({
+      SFDT_TEST_CLASSES: 'A_Test',
+      SFDT_TEST_LEVEL: 'RunSpecifiedTests',
+    });
+  });
+
+  it.each([
+    [['--test-level', 'RunLocalTests', '--class-names', 'A_Test'], /--test-level RunLocalTests.*--class-names/],
+    [['--test-level', 'RunAllTestsInOrg', '--tests', 'A_Test.one'], /--test-level RunAllTestsInOrg.*--tests/],
+    [['--test-level', 'RunLocalTests', '--suite-names', 'Nightly'], /--test-level RunLocalTests.*--suite-names/],
+    [['--class-names', 'A_Test', '--suite-names', 'Nightly'], /--class-names.*--suite-names/],
+    [['--class-names', 'A_Test', '--tests', 'A_Test.one'], /--class-names.*--tests/],
+    [['--test-level', 'NoTestRun'], /--test-level must be one of RunLocalTests, RunAllTestsInOrg, RunSpecifiedTests/],
+    [['--class-names', 'A_Test,-x'], /starts with a dash/],
+    [['--org', '--json', '--class-names', 'A_Test'], /starts with a dash/],
+  ])('U078: %j is refused and nothing runs', async (flags, message) => {
+    expect(await envOf(...flags)).toBeUndefined();
+    expect(print.error).toHaveBeenCalledWith(expect.stringMatching(message));
+    expect(process.exitCode).toBe(1);
   });
 
   it('does not set SFDT_TEST_CLASSES when --class-names is omitted', async () => {

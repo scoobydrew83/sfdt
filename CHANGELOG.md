@@ -7,7 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`sfdt test --suite-names`, `--tests` and `--test-level` for the Apex runner** (U078): run named test suites,
+  single methods (`Class.method`) or a whole-org level for one run. Configured `testConfig.suites` now run when
+  no classes are configured; with both, the classes run and the run says that the suites were not used. Two of
+  `--class-names`, `--suite-names` and `--tests` together, or one of them with a whole-org `--test-level`, are
+  refused instead of one being dropped.
+- **Coverage of the run against `testConfig.coverageThreshold`** (U081): `sfdt test` warns when the coverage of
+  the run is below the threshold, and `--json` reports it as `coverage.threshold` and `coverage.belowThreshold`.
+  The run does not fail on it.
+
 ### Changed
+
+- **`sfdt test` makes one `sf apex run test` call** (U077) instead of three concurrent batches whose results it
+  merged. A run writes one result file and ends with the result as one line of JSON, as the whole-org run did.
+  `sf` also writes its own files (JUnit XML, result and coverage JSON, the run id) to
+  `logs/test-results/run_<timestamp>/`. A run in which no test passed or failed now fails for a whole-org level
+  too. `SFDT_PARALLEL_DELAY` and `testConfig.parallelDelay` are no longer used.
 
 - Updated `js-yaml` to 5. A `code-analyzer.yml` that uses `!!binary`, `!!set` or a list or object as a key is now
   refused as one that could not be read. Other files are read as before, also an empty one and merge keys (`<<`).

@@ -71,18 +71,21 @@ Deploy to a Salesforce org — interactive manifest flow by default, or a self-c
 
 Run Apex tests with the enhanced test runner.
 
-**Usage**: `sfdt test [--org <alias>] [--class-names <list>] [--json] [--logic]`
+**Usage**: `sfdt test [--org <alias>] [--class-names <list> | --suite-names <list> | --tests <list>] [--test-level <level>] [--json] [--logic]`
 
 **Options**:
 | Flag | Description |
 |------|-------------|
 | `--class-names <list>` | Run only these Apex test classes (comma-separated), overriding configured classes |
+| `--suite-names <list>` | Run only these Apex test suites (comma-separated) |
+| `--tests <list>` | Run only these tests (`Class.method` or a class name, comma-separated) |
+| `--test-level <level>` | `RunLocalTests`, `RunAllTestsInOrg` or `RunSpecifiedTests` for this run; a whole-org level cannot be combined with the three flags above, and those three exclude each other |
 | `--org <alias>` | Org to run the tests in (default: `defaultOrg`) |
 | `--json` | One JSON envelope with counts, failures and coverage; an error envelope when a test failed, none ran or the results could not be read (Apex runner only) |
 | `--logic` | Run Apex + Flow tests together via `sf logic run test` (beta at time of writing — check `sf logic run test --help`); pairs with `--org`, `--test-level`, `--tests`, `--category`, `--code-coverage`, `--wait` |
 
 **Behavior**:
-1. Runs the test script (catches errors, doesn't immediately exit on failure)
+1. Runs the test script, which makes one `sf apex run test` call (catches errors, doesn't immediately exit on failure). A run in which no test passed or failed fails; coverage below `testConfig.coverageThreshold` is a warning
 2. If tests failed AND AI is enabled: offers AI-powered failure analysis with Bash, Read, Grep tools
 3. Exits with code 1 if tests failed
 

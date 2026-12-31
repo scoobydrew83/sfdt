@@ -575,8 +575,16 @@ It runs the Apex test classes named in `SFDT_SMOKE_TESTS` or `smokeTests.testCla
 
 Runs Apex tests against the configured org using the enhanced test runner. If tests fail and AI is enabled, sfdt offers to analyze the failures automatically.
 
+The runner makes one `sf apex run test` call. What it runs, in this order: a whole-org level (`testConfig.testLevel` or `--test-level` of `RunLocalTests` or `RunAllTestsInOrg`), else the tests of `--tests`, else the classes (`--class-names` or `testConfig.testClasses`), else the suites (`--suite-names` or `testConfig.suites`). `sf` takes classes, suites or tests, never two of them: when classes and suites are both configured the classes run and the run says that the suites were not used. A run in which no test passed or failed is a failure, for example when `--tests` names a method the class does not have: Salesforce skips such a method and `sf` exits 0.
+
+The coverage of the run is compared with `testConfig.coverageThreshold` (75 when not set). Below it the run prints a warning and still passes, because a run of a few classes always covers little.
+
 ```bash
 sfdt test
+sfdt test --class-names AccountServiceTest,ContactTriggerTest
+sfdt test --suite-names Nightly
+sfdt test --tests AccountServiceTest.createsAccount
+sfdt test --test-level RunLocalTests --org uat
 sfdt test --logic                                   # Apex + Flow tests in one pass
 sfdt test --logic --tests FooTest,FlowTesting.MyFlow --code-coverage
 sfdt test --lwc                                      # local LWC (Jest) unit tests
@@ -589,9 +597,10 @@ sfdt test --lwc                                      # local LWC (Jest) unit tes
 | `--class-names <list>` | Run only these Apex test classes (comma-separated) instead of the configured ones, for this run. Forces `RunSpecifiedTests`, so a configured `testConfig.testLevel` of `RunLocalTests` or `RunAllTestsInOrg` does not run the whole org instead |
 | `--logic` | Run Apex **and** Flow tests together via `sf logic run test` (Salesforce Spring '26 beta). Requires the org **"View All Data"** permission. Waits for async results (`--wait`, default 30 min). |
 | `--org <alias>` | Org to run the tests in: the Apex runner's or `--logic`'s (default: `config.defaultOrg`) |
-| `--json` | Print one JSON envelope on stdout: `result` holds `org`, `passed`, `failed`, `skipped`, `failures` (each `name`, `message`) and `coverage` (`testRun`, `orgWide`). `testRun` is `null` when the classes ran in more than one batch, because each batch reports its own coverage. It is an error envelope, with the same fields and the raw `output` in `data`, when a test failed, no test ran, or the results could not be read (then without counts). Apex runner only: not with `--logic`, `--lwc` or `--dry-run` |
-| `--test-level <level>` | For `--logic`: `RunLocalTests` \| `RunAllTestsInOrg` \| `RunSpecifiedTests` |
-| `--tests <list>` | For `--logic`: comma-separated test names — Apex classes and Flow tests as `FlowTesting.<name>` |
+| `--suite-names <list>` | Run only these Apex test suites (comma-separated), in place of the configured classes and suites. Forces `RunSpecifiedTests` |
+| `--tests <list>` | Run only these tests (comma-separated): `Class.method`, or a class name. Forces `RunSpecifiedTests`. With `--logic` the names go to `sf logic run test`, which also takes Flow tests as `FlowTesting.<name>` |
+| `--test-level <level>` | `RunLocalTests` \| `RunAllTestsInOrg` \| `RunSpecifiedTests`, for this run in place of `testConfig.testLevel`. `RunSpecifiedTests` runs the configured classes or suites. A whole-org level together with `--class-names`, `--suite-names` or `--tests` is refused, and so are two of those three together. With `--logic` it is the level of `sf logic run test` |
+| `--json` | Print one JSON envelope on stdout: `result` holds `org`, `passed`, `failed`, `skipped`, `failures` (each `name`, `message`) and `coverage` (`testRun`, `orgWide`, `threshold`, `belowThreshold`). `belowThreshold` is `true` when the coverage of the run is below `testConfig.coverageThreshold`; that is not an error. `testRun` and `belowThreshold` are `null` when the run reported no coverage of its own. It is an error envelope, with the same fields and the raw `output` in `data`, when a test failed, no test ran, or the results could not be read (then without counts). Apex runner only: not with `--logic`, `--lwc` or `--dry-run` |
 | `--category <cat>` | For `--logic`: restrict to `Apex` or `Flow` |
 | `--code-coverage` | For `--logic`: retrieve code coverage results |
 | `--wait <minutes>` | For `--logic`: streaming wait timeout (default 30) |
@@ -609,7 +618,9 @@ If you answer yes, the AI examines the test result output, identifies root cause
 
 An agentic provider may run `sf apex run test` and `sf apex get test` while it investigates (it is granted those two commands and read-only file tools). In a non-interactive run (no terminal on stdin, or `SFDT_NON_INTERACTIVE=true`, as in CI and the MCP tools) there is no prompt and no analysis; sfdt prints a line saying it was skipped.
 
-Test results are written to `logs/test-results/` as JSON files and are visible in the web dashboard.
+Test results are written to `logs/test-results/` as JSON files and are visible in the web dashboard. A run writes one result file (`local_<timestamp>.json` for a whole-org level, `batch_1_<timestamp>.json` otherwise) and the last line it prints is the same result as one line of JSON. The files `sf` writes itself with `--output-dir` (the JUnit XML, its own result and coverage JSON and the test run id) are in `logs/test-results/run_<timestamp>/`.
+
+In a terminal, a run of classes, suites or tests first asks: 1 runs with coverage, 2 without, 5 deletes the stored results.
 
 **Disabling the AI offer:** Set `features.ai: false` in config to skip the prompt entirely.
 
@@ -3401,7 +3412,7 @@ Each `--type` renders what the matching command saved in the log directory:
 |---|---|
 | `monitor`, `audit` | `logs/monitor-latest.json`, `logs/audit-latest.json` |
 | `deploy` | `logs/deploy-summary-latest.json`, written by every `sfdt deploy --smart` run that calls `sf project deploy`, when that command has ended (validation or deploy, outcome, whether Salesforce completed it, a failed advisory gate, org, the deploy job id, its org and the advisories read from it, which `sfdt preflight` gates on, delta, test level). A run that has nothing to deploy, or that stops before that call (a git error, an invalid config such as one without `defaultOrg`, or, in a real deploy, a failed preflight step: with `--dry-run` preflight is printed, not run), writes nothing: the file of the earlier run stays |
-| `test` | the newest `sf apex run test --json` result under `logs/test-results/` (counts, coverage of the run, failing tests). The parallel batches of one `sfdt test` run (`batch_<n>_<timestamp>.json`) are added up; a batch file that cannot be read is named in the comment, and the run is then not reported as passed. With more than one batch only org-wide coverage is shown |
+| `test` | the newest `sf apex run test --json` result under `logs/test-results/` (counts, coverage of the run, failing tests). An `sfdt test` run writes one file. The batch files of a run made by an older sfdt (`batch_<n>_<timestamp>.json`) are still added up; a batch file that cannot be read is named in the comment, and the run is then not reported as passed. With more than one batch only org-wide coverage is shown |
 | `coverage` | `logs/coverage-latest.json`, written by `sfdt coverage` (org-wide against the threshold, the weakest classes) |
 | `quality` | `logs/quality-gate-latest.json`, written by `sfdt quality --gate` |
 

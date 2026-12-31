@@ -1,0 +1,10 @@
+{
+  "name": "INVALID_INPUT",
+  "message": "This class name's value is invalid: NoSuchTest. Provide the name of an Apex class that has test methods.",
+  "exitCode": 1,
+  "context": "Test",
+  "warnings": [],
+  "code": "INVALID_INPUT",
+  "status": 1,
+  "commandName": "Test"
+}
