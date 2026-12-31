@@ -14,10 +14,11 @@ All notable changes to `@sfdt/extension` are documented here. Format follows [Ke
   the browser has none, for REST, Tooling, SOAP and the event stream alike, so the deploy and the retrieve in the
   browser work in such an org too. The token is kept in the memory of the browser and in the background worker only.
   An expired token is renewed once without a window; **Sign out** revokes it at Salesforce, and a new sign-in or a
-  renewal revokes the token it replaces. **Sign out**, **Remove** and saving the app again also cancel a sign-in
-  or a renewal that is still running, and a request or an event stream that is on its way then sends nothing more
-  with the token. When the token cannot be removed from the browser, or Salesforce does not confirm the revoke,
-  the options say so. The sign-in sends no request a second time that Salesforce answered: the
+  renewal revokes the token it replaces. **Sign out**, **Remove** and saving another consumer key end the sign-in
+  and also cancel a sign-in or a renewal that is still running; from then on no request and no event stream sends
+  anything more with the token. Saving the consumer key that is already there changes nothing. When the token
+  cannot be removed from the browser, or Salesforce does not confirm the revoke, the options say so for each of
+  the three. The sign-in sends no request a second time that Salesforce answered: the
   token is used only for a request that was refused for its session, and a renewal only for one that was refused
   for its token. Off until you add an app. The setup steps are in the README.
   **New permission: `identity`**, used for this sign-in only.

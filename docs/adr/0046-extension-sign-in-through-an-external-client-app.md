@@ -91,28 +91,41 @@ Facts this decision rests on. They were tried on a scratch org with API 68.0, ex
   sent once more. One renewal runs at a time.
 - If the renewal fails, or comes back for another user or another org, the token is dropped, a token that came back is revoked,
   and the error says to sign in again.
+- A request that asks for a renewal and finds a newer token in the store takes it only when that token is of the same org as
+  the expired one, as the request path does before it sends. A host can come to stand for another org: the org ID of a sandbox
+  changes each time it is refreshed (Salesforce Help, "Servers and IDs").
 - Sign out revokes the token at Salesforce and removes it here. It is removed here also when the revoke call fails, and the page
-  then says that the revoke failed. Removing an app, or giving an org another consumer key, signs out first.
+  then says that the revoke failed. Removing an app, or giving an org another consumer key, signs out as well, and the page
+  says in the same way when the revoke failed. Saving the consumer key that is already stored changes nothing.
 - Salesforce answers the revoke of a token that has already ended, and of one it does not know, with HTTP 400 and the form
   body `error=unsupported_token_type` (seen against a scratch org, API 68.0). That answer counts as revoked. Any other answer
   that is not a success is a failed revoke.
 - When the token cannot be removed from the session store, Sign out, Remove and a Save with another consumer key answer with
   an error, because the token is still there and would be used. The revoke is sent all the same. The error names no reason
-  from the store.
-- Save and Remove write the list of apps only after they have read it. When it cannot be read, they answer with an error and
-  write nothing, so the apps of other orgs are not lost.
+  from the store. Remove then leaves the app in the list, so the user can try again.
+- Save reads the list of apps before it changes anything. When the list cannot be read, it answers with an error, ends nothing
+  and writes nothing, so the apps of other orgs are not lost. Remove ends the sign-in before it reads the list. When it then
+  cannot read or write the list, the token is removed and revoked all the same, and the error says that the app is still in
+  the list.
 - A sign-in or a renewal that stores a token over another one then revokes the one it replaced. That revoke is sent once, is
   not waited for, and never fails the sign-in. Salesforce Help ("Revoke OAuth Tokens") says that revoking an access token ends
   that token only; this was not tried live. A token that cannot be stored is revoked, and the sign-in fails.
-- Sign out, Remove and another consumer key cancel a sign-in or a renewal that is running for the host. The worker counts these
-  endings for each host in memory. A flow notes the count when it is asked for and compares it once before it exchanges the code,
-  once in the same step in which it stores the token, and once after the store. A flow that was cancelled stores nothing, gives a
-  waiting call nothing and revokes a token that came back, and the page that waits for it is told what cancelled it. The ending
-  sends the removal of the token, and the new list of apps, in the step that raises the count, so a call that comes later finds
-  neither the token nor the old app. A sign-in that starts afterwards runs on its own.
-- Remove and Save raise the count once more before they read the list of apps, so a renewal that finishes during that read
-  hands out nothing. Save does not know the stored consumer key before it has read the list, so it does this for the same key
-  as well: a sign-in or a renewal that runs at that moment is cancelled, and the stored sign-in stays.
+- **An ending is one step.** Sign out, Remove and a Save with another consumer key end the sign-in of a host. The worker counts
+  these endings for each host in memory. Raising the count and sending the removal of the token to the session store happen
+  together, with nothing awaited between them, for all three. Sign out and Remove take this step when they are called, before
+  anything is read. Save reads the list of apps first, because it does not know the stored consumer key before that: with the
+  key that is already stored it ends nothing, cancels nothing and writes to no store, and with another key it takes the step
+  and sends the new list of apps with it. An ending counts from its step. A request that left with the token before it is in
+  flight and is answered; nothing leaves with the token after it.
+- An ending cancels a sign-in or a renewal that is running for the host. A flow notes the count when it is asked for and
+  compares it once before it exchanges the code, once in the same step in which it stores the token, and once after the store.
+  A flow that was cancelled stores nothing, gives a waiting call nothing and revokes a token that came back, and the page that
+  waits for it is told what cancelled it. A sign-in that starts afterwards runs on its own.
+- After a Save with another consumer key, a sign-in that comes later finds the new key, because the new list went out with the
+  step. Remove writes the list after its step and asks Salesforce for the revoke only after that, so a sign-in that comes while
+  Remove waits for Salesforce finds no app. Between the step of Remove and its write of the list the app is still listed: a
+  sign-in that another options page starts in those few calls to the settings store runs with it, and its token stays until
+  the browser closes or the app is added again and signed out.
 - A read of the stored token that an ending overtakes gives nothing. That holds for the reads of a renewal, for the read of the
   request path in the step in which it sends, and for the reads of a stream.
 

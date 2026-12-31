@@ -194,13 +194,14 @@ in another release.
   Otherwise the error says to sign in again.
 - Signing in again, and a renewal, revoke the token they replace.
 - **Sign out** revokes the token at Salesforce and removes it from the browser. **Remove** signs out and forgets the app;
-  saving another consumer key for the org signs out as well. If the token cannot be removed from the browser, the options
-  say so, and the token stays until that works or the browser is closed. If Salesforce does not confirm the revoke, the
-  options say that too. Salesforce's answer for a token that had already ended counts as revoked.
-- **Sign out**, **Remove** and saving the app for the org (also with the same consumer key) cancel a sign-in or a renewal
-  that is still running: the options say that it was cancelled and why. A request that is on its way at that moment is
-  not sent with the token. An event stream that was opened with the token sends nothing more and says that its sign-in
-  has ended; subscribe again after you have signed in.
+  saving another consumer key for the org signs out as well. Saving the consumer key that is already there changes
+  nothing. If the token cannot be removed from the browser, the options say so, and the token stays until that works or
+  the browser is closed; **Remove** then keeps the app, so that you can click it again. If Salesforce does not confirm the
+  revoke, the options say that too. Salesforce's answer for a token that had already ended counts as revoked.
+- **Sign out**, **Remove** and saving another consumer key cancel a sign-in or a renewal that is still running: the
+  options say that it was cancelled and why. From then on no request is sent with the token; a request that had already
+  left with it is answered as usual. An event stream that was opened with the token sends nothing more and says that
+  its sign-in has ended; subscribe again after you have signed in.
 - The sign-in serves every tool in the same way, also the deploy and the retrieve in **Metadata Retrieve & Deploy** and the
   event stream of **Event Monitor**.
 - Calls run as the user who signed in. The options show the name.
