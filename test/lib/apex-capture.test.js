@@ -500,15 +500,6 @@ describe('captureApex', () => {
     expect(result).toMatchObject({ exitCode: 130, traceFlag: { created: true, deleted: true } });
   });
 
-  it('G21: a write to a closed terminal, which fails with EIO, does not end sfdt after a capture; any other write error still does', async () => {
-    await capture();
-    const writeError = (code) => Object.assign(new Error(`write ${code}`), { code });
-    for (const stream of [process.stdout, process.stderr]) {
-      expect(() => stream.emit('error', writeError('EIO'))).not.toThrow();
-      expect(() => stream.emit('error', writeError('EPIPE'))).toThrow(/write EPIPE/);
-    }
-  });
-
   it('G21: a delete that failed is checked: a flag that is gone counts as deleted, and one that is still there is deleted again', async () => {
     const there = { traceFlags: [{ id: '7tf000000000001AAA', tracedEntityId: USER_ID, logType: 'USER_DEBUG', debugLevel: 'SFDT_Trace' }] };
     const gone = await capture({}, { deleteTraceFlag: vi.fn().mockRejectedValue(new Error('cut short')) });

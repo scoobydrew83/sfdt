@@ -15,6 +15,7 @@ import {
 import { captureApex } from '../lib/apex-capture.js';
 import { resolveExitCode } from '../lib/exit-codes.js';
 import { emitJson, emitJsonError } from '../lib/output.js';
+import { outliveWriteErrors } from '../lib/terminal-shield.js';
 
 function resolveOrg(config, options) {
   const org = options.org ?? config.defaultOrg;
@@ -304,6 +305,7 @@ export function registerApexCommand(program) {
     .option('--wait <seconds>', 'How long to wait for logs that arrive after the command ended', '10')
     .option('--max <n>', 'Save at most this many logs', '20')
     .option('--json', 'Emit one JSON envelope on stdout; the output of the command goes to stderr')
+    .hook('preAction', outliveWriteErrors)
     .action(
       makeAction(
         'Capture Apex logs',

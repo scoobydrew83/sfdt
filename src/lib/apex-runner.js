@@ -251,7 +251,7 @@ export async function startTrace(
         viaToolingApi,
       );
   const result = await create.catch((err) => {
-    throw Object.assign(err, { createEndedBySignal: endedBySignal(err) });
+    throw Object.assign(err, endedBySignal(err) ? { createEndedBySignal: true, message: err.shortMessage ?? err.message } : { createEndedBySignal: false });
   });
   const traceFlagId = result?.id;
   if (!traceFlagId) {

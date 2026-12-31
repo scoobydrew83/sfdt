@@ -209,16 +209,23 @@ describe('startTrace', () => {
   });
 
   it('G21: a create that the Salesforce CLI ended by itself after a signal, with exit code 1 and EEXIT: 130 on stderr, counts as ended by a signal', async () => {
-    const exitsWith = (exitCode, stderr) => Object.assign(new Error(`Command failed with exit code ${exitCode}: sf apex trace create`), { exitCode, stdout: '', stderr });
+    const exitsWith = (exitCode, stderr) => {
+      const shortMessage = `Command failed with exit code ${exitCode}: sf apex trace create`;
+      return Object.assign(new Error(`${shortMessage}\n\n${stderr}`), { shortMessage, exitCode, stdout: '', stderr });
+    };
     const failure = () => startTrace('dev', { user: 'admin@example.com' }).catch((err) => err);
     const answers = () => query.mockResolvedValueOnce([{ Id: USER_ID }]).mockResolvedValueOnce([{ Id: '7dl000000000004AAA' }]);
 
     execa.mockRejectedValueOnce(exitsWith(1, fixture('sf-2.161.16/command-ended-by-signal.stderr.txt')));
-    expect((await failure()).createEndedBySignal).toBe(true);
+    const ended = await failure();
+    expect(ended.createEndedBySignal).toBe(true);
+    expect(ended.message).toBe('Command failed with exit code 1: sf apex trace create');
 
     answers();
     execa.mockRejectedValueOnce(exitsWith(1, 'Error: read ECONNRESET'));
-    expect((await failure()).createEndedBySignal).toBe(false);
+    const reset = await failure();
+    expect(reset.createEndedBySignal).toBe(false);
+    expect(reset.message).toMatch(/read ECONNRESET/);
 
     answers();
     execa.mockRejectedValueOnce(exitsWith(130, ''));

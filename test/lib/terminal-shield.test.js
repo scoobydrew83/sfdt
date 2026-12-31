@@ -102,4 +102,24 @@ describe('programs started away from the signals of the terminal', () => {
       if (isRunning(pid)) process.kill(pid, 'SIGKILL');
     }
   }, 30_000);
+
+  it.each([
+    ['a closed terminal, where every write fails with EIO, keeps the 129 of SIGHUP', 'EIO', ['stdout', 'stderr'], 129, 129],
+    ['a closed terminal does not turn 0 into 1 when only stderr was written to', 'EIO', ['stderr'], 0, 0],
+    ['a stderr that cannot be written, whatever the error, leaves the exit code as it is', 'EPIPE', ['stderr', 'stderr'], 0, 0],
+    ['a stdout that cannot be written turns 0 into 1', 'ENOSPC', ['stdout', 'stdout'], 0, 1],
+    ['a stdout that cannot be written leaves another exit code as it is', 'EPIPE', ['stdout'], 3, 3],
+  ])('G21: a write error does not end the process, and %s', (_, code, streams, exitCode, expected) => {
+    const lib = (name) => JSON.stringify(fileURLToPath(new URL(`../../src/lib/${name}`, import.meta.url)));
+    const script = `
+      import { outliveWriteErrors } from ${lib('terminal-shield.js')};
+      const [code, exitCode, ...streams] = process.argv.slice(1);
+      outliveWriteErrors();
+      for (const name of streams) process[name].emit('error', Object.assign(new Error('write ' + code), { code }));
+      process.exitCode = Number(exitCode);
+    `;
+    const sfdt = spawnSync(process.execPath, ['--input-type=module', '-e', script, code, String(exitCode), ...streams], { encoding: 'utf8' });
+    expect(sfdt.stderr).toBe(streams.filter((name) => name === 'stdout').map(() => `sfdt could not write to stdout: write ${code}\n`).join(''));
+    expect(sfdt.status).toBe(expected);
+  }, 30_000);
 });

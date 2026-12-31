@@ -36,13 +36,21 @@ describe.skipIf(process.platform === 'win32')('sfdt apex capture as a process', 
     fs.writeFileSync(path.join(dir, '.sfdt', 'config.json'), JSON.stringify({ defaultOrg: 'dev', features: {}, logDir: 'logs' }));
     fs.writeFileSync(path.join(dir, 'sfdx-project.json'), '{"packageDirectories":[{"path":"force-app","default":true}],"sourceApiVersion":"68.0"}');
   }
-  function start(args, { ownGroup = false } = {}) {
-    const child = spawn(process.execPath, [CLI, 'apex', 'capture', ...args], { cwd: dir, env: sf.env({ HOME: sf.root }), stdio: ['ignore', 'pipe', 'pipe'], detached: ownGroup });
+  function start(args, { ownGroup = false, closed = [], stdio = ['ignore', 'pipe', 'pipe'] } = {}) {
+    const child = spawn(process.execPath, [CLI, 'apex', 'capture', ...args], { cwd: dir, env: sf.env({ HOME: sf.root }), stdio, detached: ownGroup });
     const out = { stdout: '', stderr: '' };
-    child.stdout.on('data', (chunk) => { out.stdout += chunk; });
-    child.stderr.on('data', (chunk) => { out.stderr += chunk; });
+    for (const name of ['stdout', 'stderr']) {
+      if (closed.includes(name)) child[name].destroy();
+      else child[name]?.on('data', (chunk) => { out[name] += chunk; });
+    }
     const done = new Promise((resolve) => child.on('close', (code, signal) => resolve({ code, signal, ...out })));
     return { child, done };
+  }
+  function throughShell(script, values) {
+    const shell = spawn('bash', ['-c', script], { cwd: dir, env: sf.env({ HOME: sf.root, ...values }), stdio: ['ignore', 'pipe', 'pipe'] });
+    let stdout = '';
+    shell.stdout.on('data', (chunk) => { stdout += chunk; });
+    return new Promise((resolve) => shell.on('close', () => resolve(stdout)));
   }
   const run = (args) => start(args).done;
   const traceCalls = () => sf.calls().filter((argv) => argv[1] === 'trace').map((argv) => argv[2]);
@@ -238,7 +246,8 @@ describe.skipIf(process.platform === 'win32')('sfdt apex capture as a process', 
     const deleted = sf.calls().filter((argv) => argv[2] === 'delete').map((argv) => argv[argv.indexOf('--trace-flag-id') + 1]);
     expect(deleted, res.stderr).toEqual(['7tf000000000001AAA']);
     expect(traceCalls()).toEqual(['list', 'create', 'list', 'delete']);
-    expect(res.stderr).toMatch(/7tf000000000001AAA.*was not there before.*deleted/s);
+    expect(res.stderr).toMatch(/The flag 7tf000000000001AAA of admin@example\.com was not there before the create, so sfdt takes it for the one it created and deletes it\./);
+    expect(res.stderr).toMatch(/Trace flag 7tf000000000001AAA deleted/);
     expect(fs.existsSync(marker)).toBe(false);
     expect(res.code).toBe(130);
   }, 60_000);
@@ -260,6 +269,8 @@ describe.skipIf(process.platform === 'win32')('sfdt apex capture as a process', 
     const deleted = sf.calls().filter((argv) => argv[2] === 'delete').map((argv) => argv[argv.indexOf('--trace-flag-id') + 1]);
     expect(deleted, res.stderr).toEqual(['7tf000000000001AAA']);
     expect(traceCalls()).toEqual(['list', 'create', 'list', 'delete']);
+    expect(res.stderr).toMatch(/Stopped by SIGTERM: Command failed with exit code 1: sf apex trace create/);
+    expect(res.stderr).not.toMatch(/ExitError|oclif/);
     expect(res.code).toBe(143);
   }, 60_000);
 
@@ -372,5 +383,78 @@ describe.skipIf(process.platform === 'win32')('sfdt apex capture as a process', 
     expect(envelope.warnings.join('\n')).toMatch(/Interrupted by SIGINT while the debug logs were read/);
     const reading = sf.pids().find(({ argv }) => argv.some((word) => word.includes('FROM ApexLog')));
     await until(() => !isRunning(reading.pid));
+  }, 60_000);
+
+  it('G21: with 2>&1 | head -1, which closes the pipe after the first line, the command runs, the flag is deleted, the log is saved and the exit code is the command\'s', async () => {
+    project([...ORG, ...NO_FLAG]);
+    const marker = path.join(sf.root, 'ran');
+    const stdout = await throughShell(
+      '"$NODE" "$CLI" apex capture --wait 0 -- "$NODE" -e "$COMMAND" 2>&1 | head -1; echo "sfdt ended with ${PIPESTATUS[0]}"',
+      { NODE: process.execPath, CLI, COMMAND: `require('fs').writeFileSync(${JSON.stringify(marker)}, ''); process.exit(3)` },
+    );
+    expect(fs.existsSync(marker), stdout).toBe(true);
+    expect(traceCalls()).toEqual(['list', 'create', 'delete']);
+    expect(savedLogs()).toHaveLength(1);
+    expect(stdout).toMatch(/sfdt ended with 3\n$/);
+    expect(stdout.split('\n')).toHaveLength(3);
+  }, 60_000);
+
+  it('G21: with stderr closed from the start the command runs, the flag is deleted, the log is saved and the exit code is the command\'s', async () => {
+    project([...ORG, ...NO_FLAG]);
+    const marker = path.join(sf.root, 'ran');
+    const script = `require('fs').writeFileSync(${JSON.stringify(marker)}, '')`;
+    const res = await start(['--wait', '0', '--', process.execPath, '-e', script], { closed: ['stderr'] }).done;
+    expect(fs.existsSync(marker)).toBe(true);
+    expect(traceCalls()).toEqual(['list', 'create', 'delete']);
+    expect(savedLogs()).toHaveLength(1);
+    expect(res.code).toBe(0);
+    expect(res.stdout).toBe('');
+  }, 60_000);
+
+  it.each([
+    [0, 1],
+    [3, 3],
+  ])('G21: --json to a closed pipe: the flag is deleted, the log is saved, stderr says that stdout could not be written, and a command that ended with %i gives %i', async (commandCode, code) => {
+    project([...ORG, ...NO_FLAG]);
+    const res = await start(['--wait', '0', '--json', '--', process.execPath, '-e', `process.exit(${commandCode})`], { closed: ['stdout'] }).done;
+    expect(traceCalls()).toEqual(['list', 'create', 'delete']);
+    expect(savedLogs()).toHaveLength(1);
+    expect(res.stderr).toMatch(/could not write to stdout: write EPIPE/);
+    expect(res.stderr).not.toMatch(/\n\s+at /);
+    expect(res.code, res.stderr).toBe(code);
+  }, 60_000);
+
+  it.skipIf(!fs.existsSync('/dev/full'))('G21: on a full disk the command runs and the flag is deleted; the exit code is the command\'s when stderr cannot be written, and 1 when the envelope of --json cannot', async () => {
+    project([...ORG, ...NO_FLAG]);
+    const marker = path.join(sf.root, 'ran');
+    const script = `require('fs').writeFileSync(${JSON.stringify(marker)}, '')`;
+    const fullDisk = fs.openSync('/dev/full', 'w');
+    try {
+      const plain = await start(['--wait', '0', '--', process.execPath, '-e', script], { stdio: ['ignore', 'pipe', fullDisk] }).done;
+      expect(fs.existsSync(marker)).toBe(true);
+      expect(traceCalls()).toEqual(['list', 'create', 'delete']);
+      expect(plain.code).toBe(0);
+
+      const json = await start(['--wait', '0', '--json', '--', process.execPath, '-e', '0'], { stdio: ['ignore', fullDisk, 'pipe'] }).done;
+      expect(traceCalls()).toEqual(['list', 'create', 'delete', 'list', 'create', 'delete']);
+      expect(savedLogs()).toHaveLength(2);
+      expect(json.stderr).toMatch(/could not write to stdout: ENOSPC/);
+      expect(json.code, json.stderr).toBe(1);
+    } finally {
+      fs.closeSync(fullDisk);
+    }
+  }, 60_000);
+
+  it('G21: a terminal closed while the flag is created, as far as that goes without a terminal (stdout and stderr cannot be written, and SIGHUP arrives): the command never starts, the flag is deleted and the exit code is 129', async () => {
+    project([...ORG, ...NO_FLAG.map((rule) => (rule.match[2] === 'create' ? { ...rule, sleepMs: 1500 } : rule))]);
+    const marker = path.join(sf.root, 'ran');
+    const { child, done } = start(['--json', '--', process.execPath, '-e', `require('fs').writeFileSync(${JSON.stringify(marker)}, '')`], { closed: ['stdout', 'stderr'] });
+    await until(() => called('apex', 'trace', 'create'));
+    await pause(300);
+    child.kill('SIGHUP');
+    const res = await done;
+    expect(traceCalls()).toEqual(['list', 'create', 'delete']);
+    expect(fs.existsSync(marker)).toBe(false);
+    expect(res.code).toBe(129);
   }, 60_000);
 });

@@ -4,7 +4,7 @@ import fs from 'fs-extra';
 import { execa } from './exec.js';
 import { query, safeParse } from './org-query.js';
 import { containmentRoots, ensureDirContained, writeFileAtomicContained } from './safe-path.js';
-import { awayFromTerminalSignals, endShieldedPrograms, outliveClosedTerminal } from './terminal-shield.js';
+import { awayFromTerminalSignals, endShieldedPrograms } from './terminal-shield.js';
 import {
   DEFAULT_DEBUG_LEVEL,
   deleteTraceFlag,
@@ -240,7 +240,7 @@ async function capture(orgAlias, options, deps) {
         (t) => sameId(t.tracedEntityId, who.userId) && t.logType === 'USER_DEBUG' && sameName(t.debugLevel, debugLevel) && !flagsBefore.some((before) => sameId(before.id, t.id)),
       );
       if (fresh.length === 1) {
-        onNote(`Creating the trace flag was interrupted. The flag ${fresh[0].id} of ${who.username} was not there before, so it is the one sfdt created.`);
+        onNote(`Creating the trace flag was interrupted. The flag ${fresh[0].id} of ${who.username} was not there before the create, so sfdt takes it for the one it created and deletes it.`);
         return { id: fresh[0].id, created: true, deleted: false, debugLevel: fresh[0].debugLevel, expirationDate: fresh[0].expirationDate };
       }
       if (fresh.length > 1) {
@@ -419,6 +419,5 @@ async function capture(orgAlias, options, deps) {
 }
 
 export function captureApex(orgAlias, options = {}, deps = {}) {
-  outliveClosedTerminal();
   return awayFromTerminalSignals(() => capture(orgAlias, options, deps));
 }

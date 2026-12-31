@@ -3,19 +3,24 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 const shield = new AsyncLocalStorage();
 const running = new Set();
 let endsWithProcess = false;
-let outlivesTerminal = false;
+let outlivesWriteErrors = false;
 
 export const awayFromTerminalSignals = (fn) => shield.run(true, fn);
 
-export function outliveClosedTerminal() {
-  if (outlivesTerminal) return;
-  outlivesTerminal = true;
-  for (const stream of [process.stdout, process.stderr]) {
-    // GUARD(test: test/lib/apex-capture.test.js::G21: a write to a closed terminal, which fails with EIO, does not end sfdt after a capture; any other write error still does): the write fails after console.error returned, and an error that nobody listens for ends sfdt with 1
-    stream.on('error', (err) => {
-      if (err?.code !== 'EIO') throw err;
-    });
-  }
+export function outliveWriteErrors() {
+  if (outlivesWriteErrors) return;
+  outlivesWriteErrors = true;
+  let stdoutLost = false;
+  // GUARD(test: test/lib/apex-capture-cli.test.js::G21: with stderr closed from the start the command runs, the flag is deleted, the log is saved and the exit code is the command's): Node passes over the first write of console.error that fails and ends the process at the second, because nobody listens for the error of the stream
+  process.stderr.on('error', () => {});
+  // GUARD(test: test/lib/apex-capture-cli.test.js::G21: --json to a closed pipe: the flag is deleted, the log is saved, stderr says that stdout could not be written): the envelope is the only thing sfdt writes to stdout, and one that nobody got must not end with 0
+  process.stdout.on('error', (err) => {
+    stdoutLost = true;
+    console.error(`sfdt could not write to stdout: ${err.message}`);
+  });
+  process.once('exit', () => {
+    if (stdoutLost) process.exitCode ||= 1;
+  });
 }
 
 export function endShieldedPrograms() {
