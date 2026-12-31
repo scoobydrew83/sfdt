@@ -58,6 +58,12 @@ async function applyForceIgnore({ ignore, folder, copy, work, placeOf }) {
   else await fs.writeFile(path.join(folder, '.forceignore'), EXCLUDE_NOTHING);
 }
 
+function withoutSparseCheckout() {
+  const count = Number(process.env.GIT_CONFIG_COUNT) || 0;
+  // GUARD(test: test/integration/retrofit-pull-request.test.js::G10: never commits what a link named): with a sparse checkout git drops the skip-worktree mark of a file that is there, and would commit it
+  return { GIT_CONFIG_COUNT: String(count + 1), [`GIT_CONFIG_KEY_${count}`]: 'core.sparseCheckout', [`GIT_CONFIG_VALUE_${count}`]: 'false' };
+}
+
 async function checkOutCopy({ git, cwd, head, stagePaths }) {
   const top = await fs.realpath(await git.must('The repository could not be read', ['rev-parse', '--show-toplevel']));
   const project = await fs.realpath(cwd);
@@ -69,7 +75,7 @@ async function checkOutCopy({ git, cwd, head, stagePaths }) {
   try {
     const failed = 'A temporary checkout could not be made';
     const gitDir = await git.must(failed, ['rev-parse', '--absolute-git-dir']);
-    const env = { GIT_DIR: gitDir, GIT_WORK_TREE: copy, GIT_INDEX_FILE: path.join(folder, '.sfdt-index') };
+    const env = { GIT_DIR: gitDir, GIT_WORK_TREE: copy, GIT_INDEX_FILE: path.join(folder, '.sfdt-index'), ...withoutSparseCheckout() };
     await fs.mkdir(copy, { recursive: true });
     const inCopy = gitIn(copy);
     await inCopy.must(failed, ['read-tree', head], { env });

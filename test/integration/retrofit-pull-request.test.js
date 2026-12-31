@@ -107,7 +107,14 @@ describe('sfdt retrofit --pull-request', () => {
     expect(remoteFiles()).toContain('.forceignore');
   });
 
-  it.each(['.forceignore', 'sfdx-project.json', '.ForceIgnore'])('G10: never commits what a link named %s leads to, with the project root as the package directory', (name) => {
+  it.each([
+    ['.forceignore', 'false'],
+    ['sfdx-project.json', 'false'],
+    ['.ForceIgnore', 'false'],
+    ['.forceignore', 'true'],
+    ['sfdx-project.json', 'true'],
+  ])('G10: never commits what a link named %s leads to, with the project root as the package directory and core.sparseCheckout %s', (name, sparse) => {
+    project.git('config', 'core.sparseCheckout', sparse);
     const settings = { packageDirectories: [{ path: '.', default: true }], sourceApiVersion: '68.0' };
     const outside = path.join(project.root, 'outside');
     fs.writeFileSync(outside, name === 'sfdx-project.json' ? JSON.stringify({ ...settings, note: 'SECRET' }) : '# SECRET\n');
