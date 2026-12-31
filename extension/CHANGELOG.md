@@ -46,6 +46,10 @@ All notable changes to `@sfdt/extension` are documented here. Format follows [Ke
 
 - **Dependency Explorer says when a list is incomplete.** Salesforce returns at most 2,000 rows for each list and
   leaves reports out of this data; the results now say both.
+- **Demo, patch and free orgs are addressed on their own host** (U136). A My Domain host carries the kind of org as
+  a part of its name (`sandbox`, `develop`, `scratch`, `trailblaze`, `demo`, `patch`, `free`). The last three were
+  not known, so for `acme.demo.lightning.force.com` the extension called `acme.my.salesforce.com`, which is another
+  org. It now calls `acme.demo.my.salesforce.com`.
 
 ## [0.20.0] - 2026-12-29
 

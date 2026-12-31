@@ -134,6 +134,26 @@ describe('extension/lib/hostname', () => {
   });
 });
 
+describe('the partition of a My Domain host', () => {
+  const PARTITIONS = ['demo', 'develop', 'free', 'patch', 'sandbox', 'scratch', 'trailblaze'];
+
+  it.each(PARTITIONS)('U136: the API host of acme.%s.lightning.force.com keeps the partition', (partition) => {
+    expect(mySalesforceHostname(`acme.${partition}.lightning.force.com`)).toBe(`acme.${partition}.my.salesforce.com`);
+    expect(mySalesforceHostname(`acme.${partition}.my.salesforce-setup.com`)).toBe(
+      `acme.${partition}.my.salesforce.com`,
+    );
+    expect(mySalesforceHostname(`acme.${partition}.lightning.force.com`)).not.toBe('acme.my.salesforce.com');
+  });
+
+  it.each(PARTITIONS)('U136: the Lightning host of acme.%s.my.salesforce.com keeps the partition', (partition) => {
+    expect(lightningHostname(`acme.${partition}.my.salesforce.com`)).toBe(`acme.${partition}.lightning.force.com`);
+  });
+
+  it.each(PARTITIONS)('U136: a production org whose name is "%s" is not given a partition', (partition) => {
+    expect(mySalesforceHostname(`${partition}.lightning.force.com`)).toBe(`${partition}.my.salesforce.com`);
+  });
+});
+
 describe('orgDisplayName', () => {
   it('drops the suffix that every org shares', () => {
     expect(orgDisplayName('wise-goat-4iv2wx-dev-ed.trailblaze.lightning.force.com')).toBe(

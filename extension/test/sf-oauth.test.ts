@@ -202,6 +202,9 @@ describe('the host of an org', () => {
     ['https://acme.lightning.force.com/lightning/page/home', HOST],
     ['acme.my.salesforce-setup.com', HOST],
     ['acme--dev.sandbox.lightning.force.com', 'acme--dev.sandbox.my.salesforce.com'],
+    ['acme.demo.lightning.force.com', 'acme.demo.my.salesforce.com'],
+    ['acme.patch.lightning.force.com', 'acme.patch.my.salesforce.com'],
+    ['https://acme.free.lightning.force.com/lightning/page/home', 'acme.free.my.salesforce.com'],
     ['acme--dev.sandbox.my.salesforce.com:443', 'acme--dev.sandbox.my.salesforce.com'],
     ['agency.my.salesforce.mil', 'agency.my.salesforce.mil'],
   ])('U136: reads %s as %s', (input, host) => {
