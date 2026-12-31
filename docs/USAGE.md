@@ -562,10 +562,18 @@ sfdt smoke --org production
 | Option | Description |
 |---|---|
 | `--org <alias>` | Target org alias (defaults to `config.defaultOrg`) |
+| `--dry-run` | Show the test engine call and the key classes that would be looked up, and run nothing |
 
-Smoke tests are defined in `scripts/new/smoke.sh`. This command is intended to be run immediately after a successful `sfdt deploy`.
+This command is intended to be run immediately after a successful `sfdt deploy`. It does two things:
 
-It runs the Apex test classes named in `SFDT_SMOKE_TESTS` or `smokeTests.testClasses` with `sf apex run test --json` and records each test by its `FullName` and `Outcome` (a failing test shows its `Message`). The classes listed in `deployment.keyClasses` are checked against `sf org list metadata --metadata-type ApexClass`; when that list cannot be read, the check fails as **Key class check** instead of reporting every class missing.
+1. It runs the Apex test classes named in `SFDT_SMOKE_TESTS` or `smokeTests.testClasses` (an exported `SFDT_SMOKE_TESTS` wins) with the test engine of `sfdt test`: one `sf apex run test` call, without coverage. Each test is a `[PASS]` or `[FAIL]` line under its `FullName`; a failing test shows its `Message`, and a test Salesforce skipped (a method name the class does not have) is a `[FAIL]`. The run also writes a result file to `logs/test-results/`, as `sfdt test` does.
+2. It checks the classes listed in `deployment.keyClasses` against `sf org list metadata --metadata-type ApexClass`; when that list cannot be read, the check fails as **Key class check** instead of reporting every class missing.
+
+When no smoke classes are configured, a terminal is asked whether to run `RunLocalTests` instead. Without a terminal (CI, a pipe), or when the answer is no, the smoke tests are reported as **SKIPPED**, never as passed. The exit code is still 0, so a pipeline that has no smoke classes keeps passing; the key-class check runs all the same and fails the command when a class is missing. Each run is recorded in the run history (`logs/history.db`, type `smoke`) as `pass`, `fail` or `skipped`.
+
+Exit codes: 0 when every check passed or the smoke tests were skipped, 1 when a test or a key class failed, 2 for a configuration error.
+
+`scripts/ops/smoke.sh`, which this command ran before, is deprecated. It still works when called directly and prints a notice; it will be removed in a later release.
 
 ---
 
@@ -575,8 +583,16 @@ It runs the Apex test classes named in `SFDT_SMOKE_TESTS` or `smokeTests.testCla
 
 Runs Apex tests against the configured org using the enhanced test runner. If tests fail and AI is enabled, sfdt offers to analyze the failures automatically.
 
+The runner makes one `sf apex run test` call. What it runs, in this order: a whole-org level (`testConfig.testLevel` or `--test-level` of `RunLocalTests` or `RunAllTestsInOrg`), else the tests of `--tests`, else the classes (`--class-names` or `testConfig.testClasses`), else the suites (`--suite-names` or `testConfig.suites`). `sf` takes classes, suites or tests, never two of them: when classes and suites are both configured the classes run and the run says that the suites were not used. A run in which no test passed or failed is a failure, for example when `--tests` names a method the class does not have: Salesforce skips such a method and `sf` exits 0.
+
+The coverage of the run is compared with `testConfig.coverageThreshold` (75 when not set). Below it the run prints a warning and still passes, because a run of a few classes always covers little.
+
 ```bash
 sfdt test
+sfdt test --class-names AccountServiceTest,ContactTriggerTest
+sfdt test --suite-names Nightly
+sfdt test --tests AccountServiceTest.createsAccount
+sfdt test --test-level RunLocalTests --org uat
 sfdt test --logic                                   # Apex + Flow tests in one pass
 sfdt test --logic --tests FooTest,FlowTesting.MyFlow --code-coverage
 sfdt test --lwc                                      # local LWC (Jest) unit tests
@@ -589,9 +605,10 @@ sfdt test --lwc                                      # local LWC (Jest) unit tes
 | `--class-names <list>` | Run only these Apex test classes (comma-separated) instead of the configured ones, for this run. Forces `RunSpecifiedTests`, so a configured `testConfig.testLevel` of `RunLocalTests` or `RunAllTestsInOrg` does not run the whole org instead |
 | `--logic` | Run Apex **and** Flow tests together via `sf logic run test` (Salesforce Spring '26 beta). Requires the org **"View All Data"** permission. Waits for async results (`--wait`, default 30 min). |
 | `--org <alias>` | Org to run the tests in: the Apex runner's or `--logic`'s (default: `config.defaultOrg`) |
-| `--json` | Print one JSON envelope on stdout: `result` holds `org`, `passed`, `failed`, `skipped`, `failures` (each `name`, `message`) and `coverage` (`testRun`, `orgWide`). `testRun` is `null` when the classes ran in more than one batch, because each batch reports its own coverage. It is an error envelope, with the same fields and the raw `output` in `data`, when a test failed, no test ran, or the results could not be read (then without counts). Apex runner only: not with `--logic`, `--lwc` or `--dry-run` |
-| `--test-level <level>` | For `--logic`: `RunLocalTests` \| `RunAllTestsInOrg` \| `RunSpecifiedTests` |
-| `--tests <list>` | For `--logic`: comma-separated test names — Apex classes and Flow tests as `FlowTesting.<name>` |
+| `--suite-names <list>` | Run only these Apex test suites (comma-separated), in place of the configured classes and suites. Forces `RunSpecifiedTests` |
+| `--tests <list>` | Run only these tests (comma-separated): `Class.method`, or a class name. Forces `RunSpecifiedTests`. With `--logic` the names go to `sf logic run test`, which also takes Flow tests as `FlowTesting.<name>` |
+| `--test-level <level>` | `RunLocalTests` \| `RunAllTestsInOrg` \| `RunSpecifiedTests`, for this run in place of `testConfig.testLevel`. `RunSpecifiedTests` runs the configured classes or suites. A whole-org level together with `--class-names`, `--suite-names` or `--tests` is refused, and so are two of those three together. With `--logic` it is the level of `sf logic run test` |
+| `--json` | Print one JSON envelope on stdout: `result` holds `org`, `passed`, `failed`, `skipped`, `failures` (each `name`, `message`) and `coverage` (`testRun`, `orgWide`, `threshold`, `belowThreshold`). `belowThreshold` is `true` when the coverage of the run is below `testConfig.coverageThreshold`; that is not an error. `testRun` and `belowThreshold` are `null` when the run reported no coverage of its own. It is an error envelope, with the same fields and the raw `output` in `data`, when a test failed, no test ran, or the results could not be read (then without counts). Apex runner only: not with `--logic`, `--lwc` or `--dry-run` |
 | `--category <cat>` | For `--logic`: restrict to `Apex` or `Flow` |
 | `--code-coverage` | For `--logic`: retrieve code coverage results |
 | `--wait <minutes>` | For `--logic`: streaming wait timeout (default 30) |
@@ -609,7 +626,9 @@ If you answer yes, the AI examines the test result output, identifies root cause
 
 An agentic provider may run `sf apex run test` and `sf apex get test` while it investigates (it is granted those two commands and read-only file tools). In a non-interactive run (no terminal on stdin, or `SFDT_NON_INTERACTIVE=true`, as in CI and the MCP tools) there is no prompt and no analysis; sfdt prints a line saying it was skipped.
 
-Test results are written to `logs/test-results/` as JSON files and are visible in the web dashboard.
+Test results are written to `logs/test-results/` as JSON files and are visible in the web dashboard. A run writes one result file (`local_<timestamp>.json` for a whole-org level, `batch_1_<timestamp>.json` otherwise) and the last line it prints is the same result as one line of JSON. The files `sf` writes itself with `--output-dir` (the JUnit XML, its own result and coverage JSON and the test run id) are in `logs/test-results/run_<timestamp>/`.
+
+In a terminal, a run of classes, suites or tests first asks: 1 runs with coverage, 2 without, 5 deletes the stored results.
 
 **Disabling the AI offer:** Set `features.ai: false` in config to skip the prompt entirely.
 
@@ -621,6 +640,9 @@ Runs static code quality analysis and optionally generates an AI fix plan. It ru
 
 ```bash
 sfdt quality                    # code analyzer + additive ApexGuru org-side check (default)
+sfdt quality --severity-threshold 2            # fail on violations of severity High or worse
+sfdt quality --rule-selector pmd:Security      # run these rules in place of the Recommended set
+sfdt quality --target force-app/main/default/classes --config-file ci/code-analyzer.yml
 sfdt quality --api67            # API v67 (Summer '26) user-mode readiness scan only
 sfdt quality --test-hints       # flag @IsTest classes lacking @IsTest(testFor=...) hints
 sfdt quality --apexguru         # ApexGuru org-side analysis only
@@ -640,6 +662,9 @@ sfdt quality --fix-plan         # run analyzer + AI fix plan
 | `--fix-plan` | After analysis, send the output to AI for a prioritized, file-specific fix plan |
 | `--include-fixes` | Ask **Code Analyzer v5** for actionable fixes/suggestions in the scan output (`--include-fixes --include-suggestions`); the richer output feeds `--fix-plan` |
 | `--output-file <path>` | Also write the Code Analyzer v5 results to a file; the format follows the extension (e.g. `.sarif` for GitHub code-scanning upload) |
+| `--rule-selector <selector>` | Code Analyzer rules to run in place of its Recommended set, e.g. `pmd:Security`, `sfge` or a rule name; repeat the flag for more. Engines in preview run only when a selector names them. A selector that matches no rule gives **SKIPPED**, not a clean result |
+| `--target <path>` | Scan this file, folder or glob in place of the package directories; repeat the flag for more. A comma is part of the path |
+| `--config-file <path>` | Code Analyzer config for this run, in place of `code-analyzer.yml`. It goes through the same safety check as `code-analyzer.yml` (below) |
 | `--gate` | Run the delta quality gate (below) instead of the analyzer scripts |
 | `--base <ref>` | With `--gate`: base git ref for the changed files. Without it sfdt takes `defaultBranch` from `.sfdt/config.json` on the default branch of `origin`, or that branch itself |
 | `--allow-replacements` | With `--gate`: pass although `replacements` in `sfdx-project.json` or `.sf/config.json` changed since the base; review them first |
@@ -647,7 +672,7 @@ sfdt quality --fix-plan         # run analyzer + AI fix plan
 | `--allow-analyzer-config` | With `--gate`: pass although `code-analyzer.yml` (or `.yaml`), or the ESLint ignore file it names, changed since the base; review it first |
 | `--allow-registry-customizations` | With `--gate`: pass although `registryCustomizations` in `sfdx-project.json` changed since the base; review them first |
 | `--update-baseline` | With `--gate`: write the current violations to the baseline; without `--base` this scans every package directory |
-| `--severity-threshold <n>` | With `--gate`: fail on new violations of this severity or worse, `1` (Critical) to `5` (Info); default `3` (Moderate) |
+| `--severity-threshold <n>` | Fail (exit code 1) on violations of this severity or worse, `1` (Critical) to `5` (Info), and when the scan did not run. Default: `quality.severityThreshold` of `.sfdt/config.json`, else no threshold. With `--gate`: only new violations count, the default is `3` (Moderate) and the config key is not read |
 | `--pr-comment` | With `--gate`: post the summary as the sticky `quality` PR comment on GitHub, GitLab, Azure DevOps or Bitbucket |
 
 **Delta quality gate (`--gate`).** Code Analyzer can fail a run on a severity threshold, but it has
@@ -699,11 +724,17 @@ sfdt quality --gate --base origin/main --pr-comment    # in a PR pipeline
 sfdt quality --gate --severity-threshold 2 --json
 ```
 
+**What the plain run does.** `sfdt quality` scans every package directory of `sfdx-project.json` (`sf code-analyzer run --workspace <project> --target <directory>...`); a package directory that does not exist is named and left out. It then prints how many violations there are at each severity (`Code Analyzer found 3 violation(s): 0 critical, 1 high, 2 moderate, 0 low, 0 info.`) and stores the result in `logs/quality-latest.json` (with a copy in `logs/quality-results/` and a row in `sfdt history`), which is what the dashboard, the VS Code extension and `sfdt_quality` read. Without a threshold the exit code does not depend on the violations. With `--severity-threshold`, or `"quality": { "severityThreshold": 2 }` in `.sfdt/config.json` (`0` or no key: off), the run exits 1 when a violation is at that severity or worse, and also when the scan did not run: a build that asked for a threshold must not pass on a scan that was skipped. The threshold is also handed to `sf code-analyzer run --severity-threshold`; sfdt reads the results file, not the exit code of `sf`, so a run that met the threshold is a scan with violations and not a failed scan.
+
+A scan is **SKIPPED**, never clean, when Code Analyzer is not available, when it wrote no results, when its config is refused, and when no engine ran (a `--rule-selector` that matches no rule exits 0 with no violations).
+
 **Code Analyzer engine:** `sfdt quality` runs **Salesforce Code Analyzer v5** (`sf code-analyzer run`, a just-in-time plugin that auto-installs on a modern `sf` CLI) — the only supported engine. If v5 is unavailable the scan is reported as **SKIPPED** (never a fabricated clean result). The v5 results are printed on one JSON line; the dashboard also reads them when they are indented over many lines, and output with no result is reported as **SKIPPED** with the reason, never as a pass. Install manually with `sf plugins install code-analyzer` if needed. Legacy Code Analyzer v4 support (and its `--allow-legacy-analyzer` opt-in) was removed at 1.0.
 
 **API v67 readiness (`--api67`):** scans local Apex classes and triggers for the three changes Salesforce made at API 67.0 (Summer '26), as the Apex Developer Guide's "Apex Versioned Behavior Changes" and the Summer '26 release notes describe them: `WITH SECURITY_ENFORCED` no longer compiles (error), a class with no sharing keyword runs `with sharing` (warning), and database operations run in user mode by default, so a `without sharing` class or a trigger doing SOQL or DML should be reviewed (info). Triggers are not exempt: a live API 68.0 org (2026-12-21) showed a trigger saved at 67.0 running its SOQL in user mode and the same trigger at 66.0 in system mode. DML and `Database` methods in a trigger body were not observed there; they are expected to follow the same general 67.0 user-mode rule (seen for classes, stated by the release note), so a trigger doing only DML is flagged too. A trigger never gets the missing-sharing warning, because a trigger has no sharing keyword. Each file is judged by **its own** `apiVersion` from its `-meta.xml` (the project's `sourceApiVersion` only when a file has none), because Apex applies these changes by the version a class is saved at. The scan exits 1 only when an error is in a file saved at 67.0 or later; errors in files still saved below 67.0 are a warning to fix before raising those files' version. Each finding in `--json` carries `fileApiVersion`, `sinceApiVersion` and `applies`. The rules live in one table keyed by API version (`READINESS_RULES` in `src/lib/api-readiness.js`), so a later release's changes are new rows.
 
-**ApexGuru org-side analysis:** alongside the local Code Analyzer v5 scan, `sfdt quality` submits your largest non-test Apex classes (up to 10) to **ApexGuru**, Salesforce's org-side performance/anti-pattern service, via the org REST API (`apexguru/validate` → `apexguru/request` → poll for the report). ApexGuru is **license/edition-gated** and must be enabled by an org admin, so the check follows the established gated-org-check policy: with no org, no license, or the feature disabled it degrades to **skipped** (loudly — never a fabricated pass), and an enabled-but-incomplete analysis degrades to **warn**. It never reports `error` and it is **advisory**: whatever ApexGuru returns, the `sfdt quality` exit code stays what the local analyzers alone would produce. Results print in the CLI, feed the `--fix-plan` context, and are persisted raw to `logs/apexguru-latest.json` (archived under `logs/apexguru-results/`, indexed in `sfdt history` as type `apexguru`).
+**RunRelevantTests hints (`--test-hints`):** lists the Apex test classes with neither `@IsTest(testFor='...')` nor `@IsTest(critical=true)`. When Code Analyzer v5 is installed, the check is its PMD rule `ApexUnitTestClassShouldHaveRunRelevantTestsAnnotation`, run on every package directory; when it is not installed (the check never installs it), its config is refused, the run fails or its version does not have the rule, sfdt's own scanner of the `.cls` files runs instead. The output says which of the two ran (`scanner` and `scannerNote` in `--json`, next to `id`, `title`, `status`, `summary` and `findings[{name, detail}]`). Advisory: the exit code stays 0.
+
+**ApexGuru org-side analysis:** alongside the local Code Analyzer v5 scan, `sfdt quality` asks **ApexGuru**, Salesforce's org-side performance/anti-pattern service, about your largest non-test Apex classes (up to 10), through the `apexguru` engine of Code Analyzer: `sf code-analyzer run --rule-selector apexguru --target-org <org>`, with a time limit of five minutes. ApexGuru is **license/edition-gated** and must be enabled by an org admin, so the check follows the established gated-org-check policy: with no org, an org `sf` does not know, no license, Code Analyzer not installed (the check never installs it), a scan that does not finish in time or a result without the engine's own "completed" status, it degrades to **skipped** (loudly — never a fabricated pass; Code Analyzer itself exits 0 with no violations in these cases), and findings are **warn**. It never reports `error` and it is **advisory**: whatever ApexGuru returns, the `sfdt quality` exit code stays what the local analyzers alone would produce. Results print in the CLI, feed the `--fix-plan` context, and are persisted raw to `logs/apexguru-latest.json` (archived under `logs/apexguru-results/`, indexed in `sfdt history` as type `apexguru`). A finding has `file`, `type` (the rule, e.g. `SoqlInALoop`), `line` and `description`.
 
 **AI fix plan:** The fix plan groups issues by severity (critical, high, medium, low) and provides file locations, descriptions, and concrete code suggestions. It focuses on Salesforce-specific concerns: governor limits, CRUD/FLS enforcement, bulk-safe patterns, and test coverage gaps.
 
@@ -3495,7 +3526,7 @@ Each `--type` renders what the matching command saved in the log directory:
 |---|---|
 | `monitor`, `audit` | `logs/monitor-latest.json`, `logs/audit-latest.json` |
 | `deploy` | `logs/deploy-summary-latest.json`, written by every `sfdt deploy --smart` run that calls `sf project deploy`, when that command has ended (validation or deploy, outcome, whether Salesforce completed it, a failed advisory gate, org, the deploy job id, its org and the advisories read from it, which `sfdt preflight` gates on, delta, test level). A run that has nothing to deploy, or that stops before that call (a git error, an invalid config such as one without `defaultOrg`, or, in a real deploy, a failed preflight step: with `--dry-run` preflight is printed, not run), writes nothing: the file of the earlier run stays |
-| `test` | the newest `sf apex run test --json` result under `logs/test-results/` (counts, coverage of the run, failing tests). The parallel batches of one `sfdt test` run (`batch_<n>_<timestamp>.json`) are added up; a batch file that cannot be read is named in the comment, and the run is then not reported as passed. With more than one batch only org-wide coverage is shown |
+| `test` | the newest `sf apex run test --json` result under `logs/test-results/` (counts, coverage of the run, failing tests). An `sfdt test` run writes one file. The batch files of a run made by an older sfdt (`batch_<n>_<timestamp>.json`) are still added up; a batch file that cannot be read is named in the comment, and the run is then not reported as passed. With more than one batch only org-wide coverage is shown |
 | `coverage` | `logs/coverage-latest.json`, written by `sfdt coverage` (org-wide against the threshold, the weakest classes) |
 | `quality` | `logs/quality-gate-latest.json`, written by `sfdt quality --gate` |
 

@@ -1,5 +1,5 @@
 import { loadConfig } from '../lib/config.js';
-import { runScript } from '../lib/script-runner.js';
+import { runSmoke } from '../lib/smoke.js';
 import { print } from '../lib/output.js';
 import { resolveExitCode } from '../lib/exit-codes.js';
 
@@ -12,32 +12,20 @@ export function registerSmokeCommand(program) {
     .action(async (options) => {
       try {
         const config = await loadConfig();
-        const projectRoot = config._projectRoot;
+        print.header(`Smoke Tests (${options.org || config.defaultOrg})${options.dryRun ? ' [dry-run]' : ''}`);
 
-        const orgAlias = options.org || config.defaultOrg;
-        print.header(`Smoke Tests (${orgAlias})${options.dryRun ? ' [dry-run]' : ''}`);
+        const smoke = await runSmoke(config, options);
 
-        const env = {
-          SFDT_TARGET_ORG: orgAlias,
-        };
-
-        // GUARD(test: test/commands/smoke.test.js::lets a user-exported SFDT_SMOKE_TESTS win over the configured list): exported SFDT_SMOKE_TESTS must win
-        const smokeTestClasses = config.smokeTests?.testClasses;
-        if (!process.env.SFDT_SMOKE_TESTS && Array.isArray(smokeTestClasses) && smokeTestClasses.length > 0) {
-          env.SFDT_SMOKE_TESTS = smokeTestClasses.join(',');
+        if (smoke.status === 'dry-run') {
+          print.success('Dry-run complete — no changes made.');
+        } else if (smoke.status === 'failed') {
+          print.error(`Smoke tests failed on ${smoke.org}: ${smoke.failed} failure(s).`);
+          process.exitCode = 1;
+        } else if (smoke.status === 'skipped') {
+          print.warning(`Smoke tests SKIPPED on ${smoke.org}: no smoke test classes are configured, so nothing was tested.`);
+        } else {
+          print.success(`Smoke tests passed on ${smoke.org}.`);
         }
-
-        await runScript('ops/smoke.sh', config, {
-          cwd: projectRoot,
-          env,
-          dryRun: options.dryRun,
-        });
-
-        print.success(
-          options.dryRun
-            ? 'Dry-run complete — no changes made.'
-            : `Smoke tests passed on ${orgAlias}.`,
-        );
       } catch (err) {
         print.error(`Smoke tests failed: ${err.message}`);
         process.exitCode = resolveExitCode(err);

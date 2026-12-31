@@ -45,7 +45,7 @@ User runs command → Load .sfdt/ config → Set SFDT_* env vars → Execute she
 
 | Command | What it does |
 |---------|-------------|
-| `sfdt test [--logic] [--class-names <list>]` | Run Apex tests (`--logic`: unified Apex + Flow tests) |
+| `sfdt test [--logic] [--class-names <list>] [--suite-names <list>] [--tests <list>]` | Run Apex tests (`--logic`: unified Apex + Flow tests) |
 | `sfdt coverage [--org <alias>] [--threshold <pct>]` | Org-wide + per-class coverage; non-zero exit below threshold |
 | `sfdt quality [--all] [--fix-plan] [--include-fixes]` | Code Analyzer (`--all` is the same as the default); optional AI fix plan |
 | `sfdt review [--base <branch>]` | AI-powered code review of branch diff |

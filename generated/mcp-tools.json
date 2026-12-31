@@ -46,7 +46,7 @@
     },
     {
       "name": "sfdt_quality",
-      "description": "Run Salesforce Code Analyzer on the project, run only the ApexGuru org-side check, or generate an AI fix plan from the results.",
+      "description": "Run Salesforce Code Analyzer on every package directory of the project, run only the ApexGuru org-side check, or generate an AI fix plan from the results. Returns the stored scan: status (PASS, FAIL or SKIPPED; a scan that did not run is SKIPPED, never PASS), summary by severity and violations. With severityThreshold, a violation at or above it or a scan that did not run is an error.",
       "confirmExecution": false,
       "internal": false,
       "toolset": "testing-quality",
@@ -55,6 +55,8 @@
       "orgArg": null,
       "inputProperties": [
         "projectRoot",
+        "ruleSelector",
+        "severityThreshold",
         "fixPlan",
         "apexGuru",
         "org"

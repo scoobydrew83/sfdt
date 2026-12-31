@@ -71,18 +71,21 @@ Deploy to a Salesforce org — interactive manifest flow by default, or a self-c
 
 Run Apex tests with the enhanced test runner.
 
-**Usage**: `sfdt test [--org <alias>] [--class-names <list>] [--json] [--logic]`
+**Usage**: `sfdt test [--org <alias>] [--class-names <list> | --suite-names <list> | --tests <list>] [--test-level <level>] [--json] [--logic]`
 
 **Options**:
 | Flag | Description |
 |------|-------------|
 | `--class-names <list>` | Run only these Apex test classes (comma-separated), overriding configured classes |
+| `--suite-names <list>` | Run only these Apex test suites (comma-separated) |
+| `--tests <list>` | Run only these tests (`Class.method` or a class name, comma-separated) |
+| `--test-level <level>` | `RunLocalTests`, `RunAllTestsInOrg` or `RunSpecifiedTests` for this run; a whole-org level cannot be combined with the three flags above, and those three exclude each other |
 | `--org <alias>` | Org to run the tests in (default: `defaultOrg`) |
 | `--json` | One JSON envelope with counts, failures and coverage; an error envelope when a test failed, none ran or the results could not be read (Apex runner only) |
 | `--logic` | Run Apex + Flow tests together via `sf logic run test` (beta at time of writing — check `sf logic run test --help`); pairs with `--org`, `--test-level`, `--tests`, `--category`, `--code-coverage`, `--wait` |
 
 **Behavior**:
-1. Runs the test script (catches errors, doesn't immediately exit on failure)
+1. Runs the test script, which makes one `sf apex run test` call (catches errors, doesn't immediately exit on failure). A run in which no test passed or failed fails; coverage below `testConfig.coverageThreshold` is a warning
 2. If tests failed AND AI is enabled: offers AI-powered failure analysis with Bash, Read, Grep tools
 3. Exits with code 1 if tests failed
 
@@ -94,7 +97,7 @@ Run Apex tests with the enhanced test runner.
 
 Run code quality analysis and optionally generate an AI fix plan.
 
-**Usage**: `sfdt quality [--all] [--fix-plan] [options]`
+**Usage**: `sfdt quality [--all] [--severity-threshold <n>] [--rule-selector <selector>]... [--target <path>]... [--config-file <path>] [--fix-plan] [options]`
 
 **Options**:
 | Flag | Description |
@@ -102,11 +105,17 @@ Run code quality analysis and optionally generate an AI fix plan.
 | `--all` | Runs code-analyzer (same as the default) |
 | `--fix-plan` | Generate AI-powered fix plan grouped by severity |
 | `--include-fixes` | Ask Code Analyzer v5 for actionable fixes/suggestions (feeds the fix plan) |
-| `--api67` / `--test-hints` | Targeted readiness scans (user-mode API v67; `@IsTest(testFor=...)` hints); both support `--json` |
+| `--severity-threshold <n>` | Exit 1 on violations of this severity or worse (`1` Critical to `5` Info) and when the scan did not run. Default: `quality.severityThreshold` of the config, else none. (`--gate` has its own default, `3`) |
+| `--rule-selector <selector>` | Rules to run in place of the Recommended set (`pmd:Security`, `sfge`, a rule name); repeatable. No matching rule → SKIPPED |
+| `--target <path>` | Scan this path in place of the package directories; repeatable |
+| `--config-file <path>` | Code Analyzer config for this run; refused when it has a setting that could run code from the repository |
+| `--api67` / `--test-hints` | Targeted readiness scans (user-mode API v67; `@IsTest(testFor=...)` hints, by the PMD rule of Code Analyzer when it is installed, else by sfdt's own scanner; `scanner` in the output says which); both support `--json` |
+| `--apexguru` / `--skip-apexguru` / `--org <alias>` | Only, or without, the ApexGuru org-side check (`sf code-analyzer run --rule-selector apexguru --target-org`); advisory, `skipped` when it did not scan |
 | `--agent` | Non-interactive agent mode (don't block on the AI fix-plan session) |
 
 **Behavior**:
-- Default (no flags): runs `quality/code-analyzer.sh` only
+- Default (no flags): runs `quality/code-analyzer.sh` on every package directory, prints the violations per severity and stores the result in `logs/quality-latest.json` for the dashboard; then the advisory ApexGuru check
+- Without a threshold the exit code does not depend on the violations; a scan that did not run is SKIPPED, never clean
 - `--all`: runs code-analyzer (same as the default)
 - `--fix-plan`: takes accumulated output and generates AI fix plan (requires AI enabled)
 
@@ -197,16 +206,17 @@ Redeploy previous manifest to a target org. The command name is kept, but it onl
 
 Run post-deployment smoke tests against a target org.
 
-**Usage**: `sfdt smoke [--org <alias>]`
+**Usage**: `sfdt smoke [--org <alias>] [--dry-run]`
 
 **Options**:
 | Flag | Description |
 |------|-------------|
 | `--org <alias>` | Target org alias (default: config.defaultOrg) |
+| `--dry-run` | Show what would run, and run nothing |
 
-**Environment**: Sets `SFDT_TARGET_ORG` to specified or default org.
+**Behavior**: runs `smokeTests.testClasses` (an exported `SFDT_SMOKE_TESTS` wins) through the test engine of `sfdt test`, prints one `[PASS]`/`[FAIL]` line per test, then checks `deployment.keyClasses` in the org. With no smoke classes and no terminal the result is `SKIPPED` (exit 0), never passed; the key-class check still runs. Exit 1 when a test or key class failed.
 
-**Script invoked**: `scripts/ops/smoke.sh`
+**Script invoked**: `scripts/core/enhanced-test-runner.sh` (`scripts/ops/smoke.sh` is deprecated and no longer used)
 
 ---
 

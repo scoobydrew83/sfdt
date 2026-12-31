@@ -82,6 +82,16 @@ describe('validateConfig — richer error messages', () => {
     ).toThrow('coverageThreshold" must be a number between 0 and 100');
   });
 
+  it('U088: accepts quality.severityThreshold from 0 (off) to 5 and refuses other values', () => {
+    for (const severityThreshold of [0, 1, 5]) {
+      expect(() => validateConfig({ defaultOrg: 'dev', features: {}, quality: { severityThreshold } })).not.toThrow();
+    }
+    for (const severityThreshold of [6, -1, 2.5, 'High']) {
+      expect(() => validateConfig({ defaultOrg: 'dev', features: {}, quality: { severityThreshold } })).toThrow(ConfigError);
+    }
+    expect(() => validateConfig({ defaultOrg: 'dev', features: {}, quality: { threshold: 2 } })).toThrow(ConfigError);
+  });
+
   it('accepts coverageThreshold of 0', () => {
     expect(() =>
       validateConfig({ defaultOrg: 'dev', features: {}, deployment: { coverageThreshold: 0 } }),

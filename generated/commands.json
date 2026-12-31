@@ -362,6 +362,13 @@
           "description": "Run only these Apex test classes (comma-separated); overrides the configured test classes for this run"
         },
         {
+          "flags": "--suite-names <list>",
+          "name": "suiteNames",
+          "required": false,
+          "default": null,
+          "description": "Run only these Apex test suites (comma-separated), in place of the configured classes and suites"
+        },
+        {
           "flags": "--logic",
           "name": "logic",
           "required": false,
@@ -387,14 +394,14 @@
           "name": "testLevel",
           "required": false,
           "default": null,
-          "description": "For --logic: RunLocalTests | RunAllTestsInOrg | RunSpecifiedTests"
+          "description": "RunLocalTests | RunAllTestsInOrg | RunSpecifiedTests, for this run in place of the configured level; a whole-org level cannot be combined with --class-names, --suite-names or --tests"
         },
         {
           "flags": "--tests <list>",
           "name": "tests",
           "required": false,
           "default": null,
-          "description": "For --logic: comma-separated test names (Apex classes and FlowTesting.<name>)"
+          "description": "Run only these tests (comma-separated): Class.method or a class name; with --logic also FlowTesting.<name>"
         },
         {
           "flags": "--category <cat>",
@@ -1191,7 +1198,7 @@
           "name": "testHints",
           "required": false,
           "default": null,
-          "description": "Run only the RunRelevantTests hint check: flag @IsTest classes with no @IsTest(testFor=...) annotation (Spring '26)"
+          "description": "Run only the RunRelevantTests hint check: flag @IsTest classes with no @IsTest(testFor=...) annotation (Spring '26), with the Code Analyzer rule when Code Analyzer is installed"
         },
         {
           "flags": "--apexguru",
@@ -1268,7 +1275,28 @@
           "name": "severityThreshold",
           "required": false,
           "default": null,
-          "description": "With --gate: fail on new violations of this severity or worse, 1 (Critical) to 5 (Info) (default 3)"
+          "description": "Fail on violations of this severity or worse, 1 (Critical) to 5 (Info), and when the scan did not run (default: quality.severityThreshold of the config, else off). With --gate: only new violations count (default 3)"
+        },
+        {
+          "flags": "--rule-selector <selector>",
+          "name": "ruleSelector",
+          "required": false,
+          "default": [],
+          "description": "Code Analyzer rules to run in place of its Recommended set, e.g. pmd:Security or sfge; repeat for more"
+        },
+        {
+          "flags": "--target <path>",
+          "name": "target",
+          "required": false,
+          "default": [],
+          "description": "Scan this file, folder or glob in place of the package directories; repeat for more"
+        },
+        {
+          "flags": "--config-file <path>",
+          "name": "configFile",
+          "required": false,
+          "default": null,
+          "description": "Code Analyzer config for this run, in place of code-analyzer.yml; it goes through the same safety check"
         },
         {
           "flags": "--pr-comment",

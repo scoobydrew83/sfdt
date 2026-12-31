@@ -125,7 +125,7 @@ describe('removed: the legacy test runner, test analyzer and test stubs', () => 
   beforeEach(() => {
     vi.clearAllMocks();
     process.exitCode = undefined;
-    loadConfig.mockResolvedValue({ _projectRoot: '/project', defaultOrg: 'dev', features: {} });
+    loadConfig.mockResolvedValue({ _projectRoot: tmp, defaultOrg: 'dev', features: {} });
     runScript.mockResolvedValue({ exitCode: 0, stdout: '' });
   });
 
@@ -178,7 +178,7 @@ describe('removed: the legacy test runner, test analyzer and test stubs', () => 
   it('the enhanced runner offers no menu entry that does nothing', () => {
     const src = fs.readFileSync(path.join(root, 'scripts/core/enhanced-test-runner.sh'), 'utf8');
     const offered = [...src.matchAll(/^ +echo "(\d)\. /gm)].map((m) => m[1]);
-    const handled = [...src.matchAll(/^ {4}(\d)(?:\|"")?\) +(run_parallel_tests|rm) /gm)].map((m) => m[1]);
+    const handled = [...src.matchAll(/^ {4}(\d)(?:\|"")?\) +(run_tests|rm) /gm)].map((m) => m[1]);
     expect(offered).toEqual(['1', '2', '5']);
     expect(handled).toEqual(offered);
   });

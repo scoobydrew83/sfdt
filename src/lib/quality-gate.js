@@ -1,12 +1,12 @@
 import path from 'path';
-import os from 'os';
 import fs from 'fs-extra';
 import { execa } from './exec.js';
 import { changedFilesThroughLinks, changedLinks } from './changed-links.js';
 import { assertOneNameInGit, branchRef, foldPath, inCommit, isSafeGitRef, listFilesAtRef, listLinksAtRef, resolveBaseRef, showFileAtRef } from './git-utils.js';
 import { readLatestApexRun, removeSummarySnapshot, saveSummarySnapshot } from './pr-summary.js';
 import { normalizePackageDirs } from './source-dirs.js';
-import { analyzerConfigFiles, analyzerConfigText, analyzerPath, refusedAnalyzerConfig, refusedAnalyzerPaths } from './code-analyzer-config.js';
+import { analyzerConfigFiles, refusedAnalyzerPaths } from './code-analyzer-config.js';
+import { runCodeAnalyzerOnce } from './code-analyzer-run.js';
 import { assertOwnFile } from './safe-path.js';
 import { showControlChars } from './control-chars.js';
 
@@ -316,35 +316,6 @@ export async function runCodeAnalyzer(projectRoot, targets) {
     results = results ? { ...results, violations: [...(results.violations ?? []), ...(run.results.violations ?? [])] } : run.results;
   }
   return { status: 'ok', results };
-}
-
-async function runCodeAnalyzerOnce(projectRoot, targets) {
-  // GUARD(test: test/lib/code-analyzer-config.test.js::the quality gate does not start Code Analyzer and fails): the config of the repository can run its code
-  const refused = refusedAnalyzerConfig(projectRoot);
-  if (refused) return { status: 'skipped', reason: refused };
-  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'sfdt-gate-'));
-  const out = path.join(tmpDir, 'results.json');
-  const configFile = path.join(tmpDir, 'code-analyzer.json');
-  try {
-    const configText = analyzerConfigText(projectRoot);
-    if (configText) await fs.writeFile(configFile, configText);
-    const args = ['code-analyzer', 'run', '--workspace', '.', ...targets.flatMap((t) => ['--target', analyzerPath(t)]), '--output-file', out, ...(configText ? ['--config-file', configFile] : [])];
-    let res;
-    try {
-      res = await execa('sf', args, { cwd: projectRoot, reject: false });
-    } catch (err) {
-      return { status: 'skipped', reason: `sf could not run (${err.code || err.message})` };
-    }
-    if (!(await fs.pathExists(out))) {
-      const why = String(res?.stderr || '').trim().split('\n')[0] || (res?.code ?? `exit code ${res?.exitCode}`);
-      return { status: 'skipped', reason: `sf code-analyzer run produced no results: ${why.slice(0, 200)}` };
-    }
-    return { status: 'ok', results: await fs.readJson(out) };
-  } catch (err) {
-    return { status: 'skipped', reason: `could not read the results (${err.message})` };
-  } finally {
-    await fs.remove(tmpDir).catch(() => {});
-  }
 }
 
 function resolveInside(root, file) {

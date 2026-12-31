@@ -82,16 +82,19 @@ export const TOOLS = [
   },
   {
     name: 'sfdt_quality',
-    description: 'Run Salesforce Code Analyzer on the project, run only the ApexGuru org-side check, or generate an AI fix plan from the results.',
+    description: 'Run Salesforce Code Analyzer on every package directory of the project, run only the ApexGuru org-side check, or generate an AI fix plan from the results. Returns the stored scan: status (PASS, FAIL or SKIPPED; a scan that did not run is SKIPPED, never PASS), summary by severity and violations. With severityThreshold, a violation at or above it or a scan that did not run is an error.',
     inputSchema: {
       type: 'object',
       properties: {
+        ruleSelector: { type: 'array', items: { type: 'string' }, description: 'Code Analyzer rule selectors to run in place of its Recommended set, e.g. ["pmd:Security"]. A selector that matches no rule gives SKIPPED.' },
+        severityThreshold: { type: 'number', description: 'Fail on violations of this severity or worse, 1 (Critical) to 5 (Info). Default: quality.severityThreshold of the config, else none.' },
         fixPlan: { type: 'boolean', description: 'Also ask the configured AI provider for a plan to fix what was found; it is in "output". A single answer, never an interactive session.' },
         apexGuru: { type: 'boolean', description: 'Run only the ApexGuru org-side analysis check (license/edition-gated; degrades to skipped, never an error).' },
         org: { type: 'string', description: 'Target org alias for the ApexGuru check (defaults to the configured defaultOrg).' }
       }
     },
     examples: [
+      { description: 'Scan and fail on violations of severity High or worse', input: { severityThreshold: 2 } },
       { description: 'Generate an AI fix plan for the findings', input: { fixPlan: true } },
       { description: 'Run the ApexGuru org-side analysis against the dev sandbox', input: { apexGuru: true, org: 'dev' } }
     ]
@@ -1859,6 +1862,8 @@ export class SfdtMcpServer {
           );
         }
         const cmdArgs = ['quality'];
+        for (const selector of [args.ruleSelector ?? []].flat()) cmdArgs.push('--rule-selector', String(selector));
+        if (args.severityThreshold !== undefined) cmdArgs.push('--severity-threshold', String(args.severityThreshold));
         if (args.fixPlan) cmdArgs.push('--fix-plan');
         if (args.apexGuru) cmdArgs.push('--apexguru');
         if (args.org) cmdArgs.push('--org', args.org);

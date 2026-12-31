@@ -43,3 +43,29 @@ The tests that need a real run directory replace `runDir` with the directory the
 - That an installed plugin is listed by `sf plugins --json` with a `type` other than `jit`.
 - The rule names, severities, tags and messages of the three violations: they are examples, not
   output of the PMD engine.
+
+## Captured results
+
+Unlike the two files above, these were captured from a real run (`sf code-analyzer run --output-file <file>.json`).
+The six files of the table below are result files written by Code Analyzer 5.17.0 (`code-analyzer` 0.54.0 in `versions`) of Salesforce CLI
+2.161.16, run against a scratch org and a small project. They were scrubbed before they were copied
+here: `runDir`, an absolute path of the machine, was removed. In the unscrubbed files the paths in
+`locations[].file` are relative to that `runDir`, as they are here.
+
+| File | What was run | What it shows |
+|---|---|---|
+| `test-hint-rule.json` | the PMD rule `ApexUnitTestClassShouldHaveRunRelevantTestsAnnotation` on two test classes without a hint | two violations of severity 4 |
+| `no-rule-selected.json` | a rule selector that matches no rule | exit 0, no violations, and `versions` lists no engine: nothing was scanned |
+| `apexguru-findings.json` | the `apexguru` engine with a target org, on a class with SOQL and DML in a loop | two violations, `insights.apexguru.status` is `completed` |
+| `apexguru-clean.json` | the `apexguru` engine with a target org, on classes it has nothing to say about | no violations, `completed` |
+| `apexguru-org-not-found.json` | the `apexguru` engine with an org alias that does not exist | exit 0, no violations, `insights.apexguru.status` is `skipped` |
+| `apexguru-no-org.json` | the `apexguru` engine with no target org and no default org | exit 0, no violations, `skipped` |
+
+A run with `--severity-threshold` whose threshold was met wrote the same file as `test-hint-rule.json`,
+printed `Error (ThresholdExceeded): 2 violations met or exceeded the severity threshold of "Info".`
+and exited non-zero. The exit code itself was not captured, so no test depends on its value.
+
+The exact command lines were not kept with the captures.
+
+Read by `test/lib/code-analyzer-script.test.js`, `test/lib/quality-cli.test.js`,
+`test/lib/test-hints.test.js` and `test/lib/apexguru-runner.test.js`.

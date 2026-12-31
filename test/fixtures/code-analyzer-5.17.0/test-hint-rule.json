@@ -1,0 +1,62 @@
+{
+  "violationCounts": {
+    "total": 2,
+    "sev1": 0,
+    "sev2": 0,
+    "sev3": 0,
+    "sev4": 2,
+    "sev5": 0
+  },
+  "versions": {
+    "code-analyzer": "0.54.0",
+    "pmd": "0.48.0"
+  },
+  "violations": [
+    {
+      "rule": "ApexUnitTestClassShouldHaveRunRelevantTestsAnnotation",
+      "engine": "pmd",
+      "severity": 4,
+      "tags": [
+        "BestPractices",
+        "Apex"
+      ],
+      "primaryLocationIndex": 0,
+      "locations": [
+        {
+          "file": "force-app/main/default/classes/XtwoCalcTest.cls",
+          "startLine": 2,
+          "startColumn": 9,
+          "endLine": 5,
+          "endColumn": 2
+        }
+      ],
+      "message": "Apex unit test classes should have either the critical or the testFor modifier of the @IsTest annotation",
+      "resources": [
+        "https://docs.pmd-code.org/pmd-doc-7.29.0/pmd_rules_apex_bestpractices.html#apexunittestclassshouldhaverunrelevanttestsannotation"
+      ]
+    },
+    {
+      "rule": "ApexUnitTestClassShouldHaveRunRelevantTestsAnnotation",
+      "engine": "pmd",
+      "severity": 4,
+      "tags": [
+        "BestPractices",
+        "Apex"
+      ],
+      "primaryLocationIndex": 0,
+      "locations": [
+        {
+          "file": "force-app/main/default/classes/XtwoFailTest.cls",
+          "startLine": 2,
+          "startColumn": 9,
+          "endLine": 4,
+          "endColumn": 2
+        }
+      ],
+      "message": "Apex unit test classes should have either the critical or the testFor modifier of the @IsTest annotation",
+      "resources": [
+        "https://docs.pmd-code.org/pmd-doc-7.29.0/pmd_rules_apex_bestpractices.html#apexunittestclassshouldhaverunrelevanttestsannotation"
+      ]
+    }
+  ]
+}

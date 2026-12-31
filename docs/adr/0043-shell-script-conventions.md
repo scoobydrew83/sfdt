@@ -51,7 +51,7 @@ The scripts for deployment, tests, preflight, drift and rollback are bash progra
 
 **Bash**
 
-- `core/enhanced-test-runner.sh` and `ops/smoke.sh` need bash 4 for `mapfile`. `install.sh` checks the bash on the path, because that one runs the scripts, and not the one that runs the installer. It never uses
+- `ops/smoke.sh` needs bash 4 for `mapfile`. `core/enhanced-test-runner.sh` no longer uses it. `install.sh` checks the bash on the path, because that one runs the scripts, and not the one that runs the installer. It never uses
   `sudo`; it prints advice when the folder for global packages cannot be written.
 - `generate-release-manifest.sh`, `lib/git-utils.sh` and `lib/metadata-parser.sh` are removed. `src/lib/release-manifest.js`, `src/lib/git-utils.js` and `src/lib/metadata-mapper.js` do their work, and
   `test/lib/release-manifest-output.test.js` pins the files that both release writers gave.

@@ -18,238 +18,194 @@ require_jq || exit 1
 TIMESTAMP=$(date +"%Y%m%d_%H%M%S")
 LOG_DIR="${SFDT_LOG_DIR:-${SFDT_PROJECT_ROOT:-$SCRIPT_DIR/../..}/logs}"
 RESULTS_DIR="$LOG_DIR/test-results"
-PARALLEL_JOBS=3
-PARALLEL_BATCH_DELAY=${SFDT_PARALLEL_DELAY:-1}
 MIN_COVERAGE_THRESHOLD=${SFDT_TEST_COVERAGE_THRESHOLD:-75}
 
 mkdir -p "$RESULTS_DIR"
 
+TEST_ARGS=()
+TEST_NAMES=()
+
+refuse_dash() {
+    if [[ "$2" == -* ]]; then
+        log_error "The $1 \"$2\" starts with a dash, so sf would read it as a flag. Nothing was run."
+        exit 1
+    fi
+}
+
+add_names() {
+    local flag=$1 what=$2 item
+    local items=()
+    IFS=',' read -r -a items <<< "$3"
+    for item in ${items[@]+"${items[@]}"}; do
+        item="${item#"${item%%[![:space:]]*}"}"
+        item="${item%"${item##*[![:space:]]}"}"
+        [[ -z "$item" ]] && continue
+        refuse_dash "$what" "$item"
+        TEST_ARGS+=("$flag" "$item")
+        TEST_NAMES+=("$item")
+    done
+}
+
+TARGET_ORG="${SFDT_TARGET_ORG:-${SFDT_DEFAULT_ORG:-}}"
+WHOLE_ORG=false
+
 if [[ "${SFDT_TEST_LEVEL:-}" == "RunLocalTests" || "${SFDT_TEST_LEVEL:-}" == "RunAllTestsInOrg" ]]; then
-    TARGET_ORG="${SFDT_TARGET_ORG:-${SFDT_DEFAULT_ORG:-}}"
-    if [[ -z "$TARGET_ORG" ]]; then
-        log_error "No target org set. Set SFDT_DEFAULT_ORG or SFDT_TARGET_ORG."
+    WHOLE_ORG=true
+    TEST_ARGS=(--test-level "${SFDT_TEST_LEVEL}")
+    OUTPUT_FILE="${RESULTS_DIR}/local_${TIMESTAMP}.json"
+    STDERR_FILE="${RESULTS_DIR}/local_${TIMESTAMP}_stderr.log"
+else
+    TEST_CLASS_LIST="${SFDT_TEST_CLASSES:-}"
+    TEST_CONFIG_FILE="${SFDT_CONFIG_DIR:-${SFDT_PROJECT_ROOT:-.}/.sfdt}/test-config.json"
+    if [[ -z "$TEST_CLASS_LIST" && -z "${SFDT_TEST_SUITES:-}" && -z "${SFDT_TEST_METHODS:-}" && -f "$TEST_CONFIG_FILE" ]]; then
+        TEST_CLASS_LIST=$(jq -r '[.testClasses[]?] | join(",")' "$TEST_CONFIG_FILE" 2>/dev/null || echo "")
+    fi
+
+    if [[ -n "${SFDT_TEST_METHODS:-}" ]]; then
+        add_names --tests "test" "$SFDT_TEST_METHODS"
+        TEST_KIND="test(s)"
+    elif [[ -n "$TEST_CLASS_LIST" ]]; then
+        add_names --class-names "test class" "$TEST_CLASS_LIST"
+        TEST_KIND="test class(es)"
+    elif [[ -n "${SFDT_TEST_SUITES:-}" ]]; then
+        add_names --suite-names "test suite" "$SFDT_TEST_SUITES"
+        TEST_KIND="test suite(s)"
+    fi
+
+    if [ ${#TEST_ARGS[@]} -eq 0 ]; then
+        log_error "No test classes found. Run 'sfdt init' or check your configuration (testConfig.testClasses or testConfig.suites)."
         exit 1
     fi
 
-    log_info "Running sf apex run test --test-level ${SFDT_TEST_LEVEL} on ${TARGET_ORG}"
-
-    OUTPUT_FILE="${RESULTS_DIR}/local_${TIMESTAMP}.json"
-    STDERR_FILE="${RESULTS_DIR}/local_${TIMESTAMP}_stderr.log"
-
-    EXIT_CODE=0
-    sf apex run test \
-        --test-level "${SFDT_TEST_LEVEL}" \
-        --code-coverage \
-        --json \
-        --wait 20 \
-        --target-org "$TARGET_ORG" \
-        > "$OUTPUT_FILE" 2>"$STDERR_FILE" || EXIT_CODE=$?
-
-    if [[ -f "$OUTPUT_FILE" ]]; then
-        jq -c '.' "$OUTPUT_FILE" 2>/dev/null || true
+    log_info "Identified ${#TEST_NAMES[@]} ${TEST_KIND}."
+    if [[ "$TEST_KIND" == "test class(es)" && -n "${SFDT_TEST_SUITES:-}" ]]; then
+        log_warning "The configured suites (${SFDT_TEST_SUITES}) were not used: test classes are configured too, and sf runs classes or suites, not both."
     fi
-
-    exit ${EXIT_CODE}
+    OUTPUT_FILE="${RESULTS_DIR}/batch_1_${TIMESTAMP}.json"
+    STDERR_FILE="${RESULTS_DIR}/batch_1_${TIMESTAMP}.stderr.log"
 fi
 
-if [[ -n "${SFDT_TEST_CLASSES:-}" ]]; then
-    IFS=',' read -r -a PROJECT_TEST_CLASSES <<< "$SFDT_TEST_CLASSES"
-else
-    TEST_CONFIG_FILE="${SFDT_CONFIG_DIR:-${SFDT_PROJECT_ROOT:-.}/.sfdt}/test-config.json"
-    if [[ -f "$TEST_CONFIG_FILE" ]]; then
-        PROJECT_TEST_CLASSES=($(jq -r '.testClasses[]' "$TEST_CONFIG_FILE" 2>/dev/null || echo ""))
-    else
-        PROJECT_TEST_CLASSES=()
-    fi
-fi
-
-if [[ -n "${SFDT_APEX_CLASSES:-}" ]]; then
-    IFS=',' read -r -a PROJECT_APEX_CLASSES <<< "$SFDT_APEX_CLASSES"
-else
-    TEST_CONFIG_FILE="${SFDT_CONFIG_DIR:-${SFDT_PROJECT_ROOT:-.}/.sfdt}/test-config.json"
-    if [[ -f "$TEST_CONFIG_FILE" ]]; then
-        mapfile -t PROJECT_APEX_CLASSES < <(jq -r '.apexClasses[]? // empty' "$TEST_CONFIG_FILE" 2>/dev/null || true)
-    else
-        PROJECT_APEX_CLASSES=()
-    fi
-fi
-
-if [ ${#PROJECT_TEST_CLASSES[@]} -eq 0 ]; then
-    log_error "No test classes found. Run 'sfdt init' or check your configuration."
-    exit 1
-fi
-
-log_info "Identified ${#PROJECT_TEST_CLASSES[@]} test classes."
-
-TARGET_ORG="${SFDT_TARGET_ORG:-${SFDT_DEFAULT_ORG:-}}"
 if [[ -z "$TARGET_ORG" ]]; then
     log_error "No target org set. Set SFDT_DEFAULT_ORG or SFDT_TARGET_ORG."
     exit 1
 fi
+refuse_dash "org" "$TARGET_ORG"
 
 NON_INTERACTIVE="${SFDT_NON_INTERACTIVE:-false}"
 OPTION="1"
+if [[ "${SFDT_TEST_COVERAGE:-}" == "false" ]]; then
+    OPTION="2"
+fi
 
-if [[ "$NON_INTERACTIVE" != "true" ]]; then
+if [[ "$WHOLE_ORG" == "true" ]]; then
+    log_info "Running sf apex run test --test-level ${SFDT_TEST_LEVEL} on ${TARGET_ORG}"
+elif [[ "$NON_INTERACTIVE" != "true" ]]; then
     echo ""
     echo -e "${BLUE}Enhanced Test Execution Options:${NC}"
     echo "=============================================="
-    echo "1. Parallel test execution with coverage (recommended)"
-    echo "2. Quick parallel tests without coverage"
+    echo "1. Run the tests with coverage (recommended)"
+    echo "2. Quick run without coverage"
     echo "5. Clean up test results"
 
     read -p "Choose option (1, 2 or 5): " -n 1 -r OPTION
     echo ""
+elif [[ "$OPTION" == "2" ]]; then
+    log_info "Non-interactive mode: tests without coverage."
 else
-    log_info "Non-interactive mode: Parallel tests with coverage."
+    log_info "Non-interactive mode: tests with coverage."
 fi
 
-run_parallel_tests() {
+run_tests() {
     local with_coverage=$1
-    log_info "Starting parallel execution (${PARALLEL_JOBS} concurrent jobs)"
+    local args=(--target-org "$TARGET_ORG" "${TEST_ARGS[@]}" --json --wait 20 --output-dir "$RESULTS_DIR/run_$TIMESTAMP")
+    [[ "$with_coverage" == "true" ]] && args+=(--code-coverage)
 
-    local total_classes=${#PROJECT_TEST_CLASSES[@]}
-    local batch_size=$(( (total_classes + PARALLEL_JOBS - 1) / PARALLEL_JOBS ))
-    local pids=()
-    local batch_count=0
+    local sf_exit=0
+    # GUARD(test: test/lib/enhanced-test-runner-script.test.js::U076: a --class-names run whose classes pass exits 0 and reports them; sf's): a warning before the JSON hides the results, and sf exits with 100 when a test fails
+    sf apex run test "${args[@]}" > "$OUTPUT_FILE" 2> "$STDERR_FILE" || sf_exit=$?
 
-    for ((i=0; i<total_classes; i+=batch_size)); do
-        local batch=("${PROJECT_TEST_CLASSES[@]:i:batch_size}")
-        local batch_list=$(IFS=,; echo "${batch[*]}")
-        local batch_num=$((i/batch_size + 1))
-
-        log_info "Launching batch ${batch_num} (${#batch[@]} classes)"
-        (
-            local args=("--target-org" "$TARGET_ORG" "--class-names" "$batch_list" "--json" "--wait" "20")
-            [[ "$with_coverage" == "true" ]] && args+=("--code-coverage")
-            # GUARD(test: test/lib/enhanced-test-runner-script.test.js::U076: a --class-names run whose classes pass exits 0 and reports them; sf's): a warning before the JSON hides the results of the batch
-            sf apex run test "${args[@]}" > "$RESULTS_DIR/batch_${batch_num}_$TIMESTAMP.json" \
-                2> "$RESULTS_DIR/batch_${batch_num}_$TIMESTAMP.stderr.log"
-        ) &
-        pids+=($!)
-        batch_count=$batch_num
-
-        # GUARD(test: test/lib/shell-script-guards.test.js::waits between two batches of tests, because an org limits its calls): an org limits its API calls
-        if (( i + batch_size < total_classes )); then
-            sleep "$PARALLEL_BATCH_DELAY"
-        fi
-    done
-
-    show_batch_stderr() {
-        local b err_file
-        for ((b=1; b<=batch_count; b++)); do
-            err_file="$RESULTS_DIR/batch_${b}_$TIMESTAMP.stderr.log"
-            if [[ -s "$err_file" ]]; then
-                echo "  Batch $b stderr:" >&2
-                sed 's/^/    /' "$err_file" >&2
-            fi
-        done
-    }
-
-    log_info "Waiting for ${#pids[@]} batches to complete..."
-    local any_failed=0
-    for pid in "${pids[@]}"; do
-        wait "$pid" || any_failed=1
-    done
-
-    log_success "Parallel batches completed."
-    log_info "Aggregating results..."
-
-    local total_passing=0
-    local total_failing=0
-    local total_ran=0
-    local failed_tests=()
-
-    for ((b=1; b<=batch_count; b++)); do
-        local batch_file="$RESULTS_DIR/batch_${b}_$TIMESTAMP.json"
-        if [[ ! -f "$batch_file" ]]; then
-            log_warning "Batch $b result file not found: $batch_file"
-            continue
-        fi
-
-        local passing failing
-        passing=$(jq -r '.result.summary.passing // 0' "$batch_file" 2>/dev/null || echo 0)
-        failing=$(jq -r '.result.summary.failing // 0' "$batch_file" 2>/dev/null || echo 0)
-        total_passing=$(( total_passing + passing ))
-        total_failing=$(( total_failing + failing ))
-        total_ran=$(( total_ran + passing + failing ))
-
-        if (( failing > 0 )); then
-            while IFS= read -r name; do
-                [[ -n "$name" ]] && failed_tests+=("$name")
-            done < <(jq -r '.result.tests[] | select(.Outcome == "Fail") | .FullName' "$batch_file" 2>/dev/null)
-        fi
-    done
+    local passing failing skipped
+    passing=$(jq -r '.result.summary.passing // 0' "$OUTPUT_FILE" 2>/dev/null || echo 0)
+    failing=$(jq -r '.result.summary.failing // 0' "$OUTPUT_FILE" 2>/dev/null || echo 0)
+    skipped=$(jq -r '.result.summary.skipped // 0' "$OUTPUT_FILE" 2>/dev/null || echo 0)
 
     echo ""
     echo -e "${BLUE}========== Test Summary ==========${NC}"
-    echo -e "  Tests Run : $total_ran"
-    echo -e "  ${GREEN}Passing   : $total_passing${NC}"
-    if (( total_failing > 0 )); then
-        echo -e "  ${RED}Failing   : $total_failing${NC}"
+    echo -e "  Tests Run : $(( passing + failing ))"
+    echo -e "  ${GREEN}Passing   : $passing${NC}"
+    if (( failing > 0 )); then
+        echo -e "  ${RED}Failing   : $failing${NC}"
         echo ""
         log_error "Failing tests:"
-        for t in "${failed_tests[@]}"; do
-            echo "    - $t"
-        done
+        jq -r '.result.tests[]? | select(.Outcome == "Fail" or .Outcome == "CompileFail") | "    - \(.FullName)"' "$OUTPUT_FILE" 2>/dev/null || true
     else
         echo -e "  Failing   : 0"
     fi
+    if (( skipped > 0 )); then
+        echo -e "  Skipped   : $skipped"
+    fi
     echo -e "${BLUE}==================================${NC}"
     echo ""
-
-    # GUARD(test: test/lib/enhanced-test-runner-script.test.js::U076: a --class-names run whose classes pass exits 0 and reports them; sf's): the dashboard reads the result as one line
-    if compgen -G "$RESULTS_DIR/batch_*_${TIMESTAMP}.json" > /dev/null 2>&1; then
-        jq -c -s '
-          reduce .[] as $b (
-            {"result":{"summary":{"passing":0,"failing":0,"skipped":0,"testRunCoverage":null},"tests":[],"codeCoverage":[]}};
-            .result.summary.passing += ($b.result.summary.passing // 0) |
-            .result.summary.failing += ($b.result.summary.failing // 0) |
-            .result.summary.skipped += ($b.result.summary.skipped // 0) |
-            (if ($b.result.summary.testRunCoverage // null) != null then
-              .result.summary.testRunCoverage = $b.result.summary.testRunCoverage
-            else . end) |
-            .result.tests += ($b.result.tests // []) |
-            .result.codeCoverage += ($b.result.details.runTestResult.codeCoverage // [])
-          ) |
-          .result.codeCoverage = (.result.codeCoverage | unique_by(.name))
-        ' "$RESULTS_DIR"/batch_*_"${TIMESTAMP}".json 2>/dev/null || \
-            echo '{"result":{"summary":{"passing":0,"failing":0,"skipped":0},"tests":[],"codeCoverage":[]}}'
+    if (( skipped > 0 )); then
+        log_warning "Skipped tests (a method name the class does not have is skipped, not failed):"
+        jq -r '.result.tests[]? | select(.Outcome == "Skip") | "    - \(.FullName): \(.Message // "skipped")"' "$OUTPUT_FILE" 2>/dev/null || true
     fi
 
-    if (( total_ran == 0 )); then
-        if (( any_failed == 1 )); then
+    local coverage
+    coverage=$(jq -r '.result.summary.testRunCoverage // empty' "$OUTPUT_FILE" 2>/dev/null || true)
+    coverage="${coverage%\%}"
+    if [[ "$with_coverage" == "true" && -n "$coverage" ]] && awk -v c="$coverage" -v t="$MIN_COVERAGE_THRESHOLD" 'BEGIN { exit !(c + 0 < t + 0) }'; then
+        log_warning "Coverage of this run is ${coverage}%, below the ${MIN_COVERAGE_THRESHOLD}% of testConfig.coverageThreshold. This is a warning: the run does not fail on it."
+    fi
+
+    local failed=0
+    if (( passing + failing == 0 )); then
+        failed=1
+        if (( sf_exit != 0 )); then
             log_error "No tests ran — SF CLI reported errors:"
-            for ((b=1; b<=batch_count; b++)); do
-                local batch_file="$RESULTS_DIR/batch_${b}_$TIMESTAMP.json"
-                local sf_msg
-                sf_msg=$(jq -r '.message // empty' "$batch_file" 2>/dev/null || true)
-                [[ -n "$sf_msg" ]] && echo "  Batch $b: $sf_msg"
-            done
-            show_batch_stderr
-            log_error "Ensure the class names exist in the org and have @isTest methods."
+            local sf_msg
+            sf_msg=$(jq -r '.message // empty' "$OUTPUT_FILE" 2>/dev/null || true)
+            [[ -n "$sf_msg" ]] && echo "  $sf_msg"
+            show_stderr
+            log_error "Ensure the names exist in the org and the classes have @isTest methods."
+        elif (( skipped > 0 )); then
+            log_error "No test passed or failed: $skipped skipped."
         else
             log_warning "No tests ran. Verify testConfig.testClasses in .sfdt/config.json."
         fi
-        return 1
-    elif (( total_failing > 0 )); then
-        log_error "Test run failed: $total_failing failing test(s)."
-        return 1
-    elif (( any_failed == 1 )); then
-        log_error "Test run completed with errors (sf apex command returned non-zero)."
-        show_batch_stderr
-        return 1
+    elif (( failing > 0 )); then
+        failed=1
+        log_error "Test run failed: $failing failing test(s)."
+    elif (( sf_exit != 0 )); then
+        failed=1
+        log_error "Test run completed with errors (sf apex run test returned $sf_exit)."
+        show_stderr
+    else
+        log_success "All $passing tests passed."
     fi
 
-    log_success "All $total_passing tests passed."
+    # GUARD(test: test/lib/enhanced-test-runner-script.test.js::U077: the last line of the output is the result as one line of JSON, which the dashboard reads with its coverage): the dashboard reads the result as one line
+    jq -c '.' "$OUTPUT_FILE" 2>/dev/null || true
+
+    if (( failed == 1 )); then
+        if [[ "$WHOLE_ORG" == "true" ]] && (( sf_exit != 0 )); then
+            return "$sf_exit"
+        fi
+        return 1
+    fi
     return 0
 }
 
+show_stderr() {
+    if [[ -s "$STDERR_FILE" ]]; then
+        echo "  sf stderr:" >&2
+        sed 's/^/    /' "$STDERR_FILE" >&2
+    fi
+}
+
 case $OPTION in
-    1|"") run_parallel_tests true ;;
-    2)    run_parallel_tests false ;;
-    5)    rm -f "$RESULTS_DIR"/*.json "$RESULTS_DIR"/*.stderr.log && log_success "Cleanup complete." ;;
+    1|"") run_tests true ;;
+    2)    run_tests false ;;
+    5)    rm -f "$RESULTS_DIR"/*.json "$RESULTS_DIR"/*.stderr.log "$RESULTS_DIR"/*_stderr.log && rm -rf "$RESULTS_DIR"/run_* && log_success "Cleanup complete." ;;
     *)    log_error "Invalid option" && exit 1 ;;
 esac
-
-log_success "Enhanced test execution finished."

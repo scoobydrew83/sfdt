@@ -33,6 +33,14 @@ vi.mock('../../src/lib/api-readiness.js', async (importOriginal) => {
   return { ...actual, scanApexReadiness: vi.fn() };
 });
 
+vi.mock('../../src/lib/test-hints.js', () => ({
+  runTestHintsCheck: vi.fn(),
+}));
+
+vi.mock('../../src/lib/log-writer.js', () => ({
+  writeLog: vi.fn(),
+}));
+
 vi.mock('../../src/lib/apexguru-runner.js', () => ({
   runApexGuruCheck: vi.fn(),
   persistApexGuruSnapshot: vi.fn(),
@@ -44,6 +52,8 @@ import { isAiAvailable, runAiPrompt } from '../../src/lib/ai.js';
 import { print, emitJson, emitJsonError } from '../../src/lib/output.js';
 import { scanApexReadiness } from '../../src/lib/api-readiness.js';
 import { runApexGuruCheck, persistApexGuruSnapshot } from '../../src/lib/apexguru-runner.js';
+import { writeLog } from '../../src/lib/log-writer.js';
+import { runTestHintsCheck } from '../../src/lib/test-hints.js';
 import { registerQualityCommand } from '../../src/commands/quality.js';
 
 function createProgram() {
@@ -241,6 +251,107 @@ describe('quality command', () => {
       expect.stringContaining('sf code-analyzer not installed'),
     );
     expect(print.warning).toHaveBeenCalledWith(expect.stringContaining('found issues'));
+  });
+});
+
+describe('quality: the result of the plain run', () => {
+  const RESULT = JSON.stringify({
+    violationCounts: { total: 1 },
+    versions: { 'code-analyzer': '0.54.0', pmd: '0.48.0' },
+    violations: [{ rule: 'R', engine: 'pmd', severity: 2, primaryLocationIndex: 0, locations: [{ file: 'a.cls', startLine: 3 }], message: 'm' }],
+  });
+
+  it('U088: stores the parsed scan as the quality log of the project', async () => {
+    runScript.mockResolvedValue({ exitCode: 0, stdout: `banner\n${RESULT}\n` });
+
+    await createProgram().parseAsync(['node', 'sfdt', 'quality', '--skip-apexguru']);
+
+    expect(writeLog).toHaveBeenCalledWith(
+      '/project/logs',
+      'quality',
+      expect.objectContaining({ status: 'FAIL', summary: { critical: 0, high: 1, medium: 0, low: 0 } }),
+      expect.objectContaining({ org: 'dev', exitCode: 0 }),
+    );
+    expect(print.info).toHaveBeenCalledWith('Code Analyzer found 1 violation(s): 0 critical, 1 high, 0 moderate, 0 low, 0 info.');
+    expect(process.exitCode).toBeUndefined();
+  });
+
+  it('U088: a result that cannot be stored is a warning and does not fail the run', async () => {
+    runScript.mockResolvedValue({ exitCode: 0, stdout: RESULT });
+    writeLog.mockRejectedValue(new Error('read-only'));
+
+    await createProgram().parseAsync(['node', 'sfdt', 'quality', '--skip-apexguru']);
+
+    expect(print.warning).toHaveBeenCalledWith(expect.stringContaining('could not be stored'));
+    expect(process.exitCode).toBeUndefined();
+  });
+
+  it('U088: the threshold of the config fails the run and is stored with exit code 1; the flag is handed to the script', async () => {
+    loadConfig.mockResolvedValue({ _projectRoot: '/project', defaultOrg: 'dev', features: {}, quality: { severityThreshold: 2 } });
+    runScript.mockRejectedValue(Object.assign(new Error('Script exited with code 1'), { exitCode: 1, stdout: RESULT }));
+
+    await createProgram().parseAsync(['node', 'sfdt', 'quality', '--skip-apexguru']);
+
+    expect(print.error).toHaveBeenCalledWith('Quality check failed: 1 violation(s) at severity 2 (High) or worse.');
+    expect(writeLog.mock.calls[0][3]).toMatchObject({ exitCode: 1 });
+    expect(process.exitCode).toBe(1);
+
+    process.exitCode = undefined;
+    await createProgram().parseAsync(['node', 'sfdt', 'quality', '--skip-apexguru', '--severity-threshold', '1']);
+    expect(runScript.mock.calls.at(-1)[2].env).toEqual({ SFDT_ANALYZER_SEVERITY_THRESHOLD: '1' });
+    expect(process.exitCode).toBeUndefined();
+  });
+
+  it('U091: the choices of the run reach the script as its environment', async () => {
+    runScript.mockResolvedValue({ exitCode: 0, stdout: RESULT });
+
+    await createProgram().parseAsync([
+      'node', 'sfdt', 'quality', '--skip-apexguru',
+      '--rule-selector', 'pmd:Security', '--rule-selector', 'sfge',
+      '--target', 'a dir', '--target', 'b/**/*.cls',
+      '--config-file', '/abs/ci.yml',
+    ]);
+
+    expect(runScript.mock.calls[0][2].env).toEqual({
+      SFDT_ANALYZER_RULE_SELECTOR: 'pmd:Security\nsfge',
+      SFDT_ANALYZER_TARGETS: 'a dir\nb/**/*.cls',
+      SFDT_ANALYZER_CONFIG_FILE: '/abs/ci.yml',
+    });
+  });
+});
+
+describe('quality --test-hints', () => {
+  const check = {
+    id: 'test-for-hints',
+    title: 'Test classes without testFor hints',
+    status: 'warn',
+    summary: "1 of 2 test class(es) lack @IsTest(testFor='...') hints",
+    findings: [{ name: 'A_Test', detail: 'd' }],
+    scanner: 'code-analyzer',
+    scannerNote: 'Code Analyzer 5.17.0, rule ApexUnitTestClassShouldHaveRunRelevantTestsAnnotation (pmd 0.48.0)',
+  };
+
+  it('U090: says which scanner ran, lists the classes and keeps exit code 0', async () => {
+    runTestHintsCheck.mockResolvedValue(check);
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+
+    await createProgram().parseAsync(['node', 'sfdt', 'quality', '--test-hints']);
+
+    expect(print.info).toHaveBeenCalledWith(`Checked with: ${check.scannerNote}`);
+    expect(print.warning).toHaveBeenCalledWith(check.summary);
+    expect(log.mock.calls.flat().join('\n')).toContain('A_Test');
+    expect(runScript).not.toHaveBeenCalled();
+    expect(process.exitCode).toBeUndefined();
+    log.mockRestore();
+  });
+
+  it('U090: --json emits the check with id, title, status, summary, findings and the scanner that ran', async () => {
+    runTestHintsCheck.mockResolvedValue({ ...check, scanner: 'sfdt', scannerNote: "sfdt's own scanner ran, because Code Analyzer did not: not installed" });
+
+    await createProgram().parseAsync(['node', 'sfdt', 'quality', '--test-hints', '--json']);
+
+    expect(emitJson).toHaveBeenCalledWith(expect.objectContaining({ id: 'test-for-hints', title: check.title, status: 'warn', summary: check.summary, findings: check.findings, scanner: 'sfdt' }));
+    expect(print.info).not.toHaveBeenCalled();
   });
 });
 

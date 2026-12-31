@@ -5,8 +5,8 @@ vi.mock('../../src/lib/config.js', () => ({
   loadConfig: vi.fn(),
 }));
 
-vi.mock('../../src/lib/script-runner.js', () => ({
-  runScript: vi.fn(),
+vi.mock('../../src/lib/smoke.js', () => ({
+  runSmoke: vi.fn(),
 }));
 
 vi.mock('../../src/lib/output.js', () => ({
@@ -21,7 +21,7 @@ vi.mock('../../src/lib/output.js', () => ({
 }));
 
 import { loadConfig } from '../../src/lib/config.js';
-import { runScript } from '../../src/lib/script-runner.js';
+import { runSmoke } from '../../src/lib/smoke.js';
 import { print } from '../../src/lib/output.js';
 import { registerSmokeCommand } from '../../src/commands/smoke.js';
 
@@ -32,100 +32,55 @@ function createProgram() {
   return program;
 }
 
+const config = { _projectRoot: '/project', defaultOrg: 'dev', features: {} };
+
 beforeEach(() => {
   vi.resetAllMocks();
   process.exitCode = undefined;
-  loadConfig.mockResolvedValue({
-    _projectRoot: '/project',
-    defaultOrg: 'dev',
-    features: {},
-  });
+  loadConfig.mockResolvedValue(config);
 });
 
 describe('smoke command', () => {
-  it('uses defaultOrg when no --org flag', async () => {
-    runScript.mockResolvedValue({ exitCode: 0 });
-
-    await createProgram().parseAsync(['node', 'sfdt', 'smoke']);
-
-    expect(runScript).toHaveBeenCalledWith(
-      'ops/smoke.sh',
-      expect.any(Object),
-      expect.objectContaining({ env: { SFDT_TARGET_ORG: 'dev' } }),
-    );
-  });
-
-  it('uses --org flag when provided', async () => {
-    runScript.mockResolvedValue({ exitCode: 0 });
+  it('U040: hands --org to the smoke run', async () => {
+    runSmoke.mockResolvedValue({ status: 'passed', org: 'uat', failed: 0 });
 
     await createProgram().parseAsync(['node', 'sfdt', 'smoke', '--org', 'uat']);
 
-    expect(runScript).toHaveBeenCalledWith(
-      'ops/smoke.sh',
-      expect.any(Object),
-      expect.objectContaining({ env: { SFDT_TARGET_ORG: 'uat' } }),
-    );
+    expect(runSmoke).toHaveBeenCalledWith(config, expect.objectContaining({ org: 'uat' }));
+    expect(print.success).toHaveBeenCalledWith('Smoke tests passed on uat.');
+    expect(process.exitCode).toBeUndefined();
   });
 
-  it('passes SFDT_SMOKE_TESTS when smokeTests.testClasses is configured', async () => {
-    runScript.mockResolvedValue({ exitCode: 0 });
-    loadConfig.mockResolvedValue({
-      _projectRoot: '/project',
-      defaultOrg: 'dev',
-      features: {},
-      smokeTests: { testClasses: ['SmokeA_Test', 'SmokeB_Test'] },
-    });
+  it('V04: a failed smoke run sets exit code 1', async () => {
+    runSmoke.mockResolvedValue({ status: 'failed', org: 'dev', failed: 2 });
 
     await createProgram().parseAsync(['node', 'sfdt', 'smoke']);
 
-    expect(runScript).toHaveBeenCalledWith(
-      'ops/smoke.sh',
-      expect.any(Object),
-      expect.objectContaining({
-        env: expect.objectContaining({
-          SFDT_TARGET_ORG: 'dev',
-          SFDT_SMOKE_TESTS: 'SmokeA_Test,SmokeB_Test',
-        }),
-      }),
-    );
+    expect(print.error).toHaveBeenCalledWith('Smoke tests failed on dev: 2 failure(s).');
+    expect(process.exitCode).toBe(1);
   });
 
-  it('lets a user-exported SFDT_SMOKE_TESTS win over the configured list', async () => {
-    runScript.mockResolvedValue({ exitCode: 0 });
-    loadConfig.mockResolvedValue({
-      _projectRoot: '/project',
-      defaultOrg: 'dev',
-      features: {},
-      smokeTests: { testClasses: ['SmokeA_Test'] },
-    });
-    process.env.SFDT_SMOKE_TESTS = 'Quick_Test';
-    try {
-      await createProgram().parseAsync(['node', 'sfdt', 'smoke']);
-    } finally {
-      delete process.env.SFDT_SMOKE_TESTS;
-    }
-
-    const env = runScript.mock.calls[0][2].env;
-    expect(env).not.toHaveProperty('SFDT_SMOKE_TESTS');
-  });
-
-  it('does not set SFDT_SMOKE_TESTS when smokeTests.testClasses is empty or absent', async () => {
-    runScript.mockResolvedValue({ exitCode: 0 });
-    loadConfig.mockResolvedValue({
-      _projectRoot: '/project',
-      defaultOrg: 'dev',
-      features: {},
-      smokeTests: { testClasses: [] },
-    });
+  it('U039: a skipped smoke run is reported as SKIPPED and never as passed, with exit code 0', async () => {
+    runSmoke.mockResolvedValue({ status: 'skipped', org: 'dev', failed: 0 });
 
     await createProgram().parseAsync(['node', 'sfdt', 'smoke']);
 
-    const env = runScript.mock.calls[0][2].env;
-    expect(env).not.toHaveProperty('SFDT_SMOKE_TESTS');
+    expect(print.warning).toHaveBeenCalledWith(expect.stringContaining('SKIPPED'));
+    expect(print.success).not.toHaveBeenCalled();
+    expect(process.exitCode).toBeUndefined();
+  });
+
+  it('V04: --dry-run is handed on and reports that nothing changed', async () => {
+    runSmoke.mockResolvedValue({ status: 'dry-run', org: 'dev' });
+
+    await createProgram().parseAsync(['node', 'sfdt', 'smoke', '--dry-run']);
+
+    expect(runSmoke).toHaveBeenCalledWith(config, expect.objectContaining({ dryRun: true }));
+    expect(print.success).toHaveBeenCalledWith(expect.stringContaining('Dry-run complete'));
   });
 
   it('sets exitCode 1 on failure', async () => {
-    runScript.mockRejectedValue(new Error('smoke failed'));
+    runSmoke.mockRejectedValue(new Error('smoke failed'));
 
     await createProgram().parseAsync(['node', 'sfdt', 'smoke']);
 

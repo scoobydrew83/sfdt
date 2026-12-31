@@ -1,0 +1,170 @@
+{
+  "status": 100,
+  "result": {
+    "summary": {
+      "failRate": "33%",
+      "failing": 1,
+      "hostname": "https://example.my.salesforce.com",
+      "orgId": "00D000000000013AAA",
+      "outcome": "Failed",
+      "passRate": "67%",
+      "passing": 2,
+      "skipped": 0,
+      "testRunId": "707000000000014",
+      "testStartTime": "2026-12-31T15:45:32.000Z",
+      "testsRan": 3,
+      "userId": "005000000000003AAA",
+      "username": "user@example.com",
+      "commandTime": "504 ms",
+      "testExecutionTime": "42 ms",
+      "testTotalTime": "42 ms",
+      "orgWideCoverage": "50%",
+      "testRunCoverage": "50%"
+    },
+    "tests": [
+      {
+        "Id": "07M000000000015AAA",
+        "QueueItemId": "709000000000016AAA",
+        "StackTrace": "Class.XtwoFailTest.fails: line 3, column 1",
+        "Message": "System.AssertException: Assertion Failed: expected four: Expected: 4, Actual: 3",
+        "AsyncApexJobId": "707000000000014AAA",
+        "MethodName": "fails",
+        "Outcome": "Fail",
+        "ApexClass": {
+          "Id": "01p000000000017AAA",
+          "Name": "XtwoFailTest",
+          "NamespacePrefix": null
+        },
+        "RunTime": 28,
+        "FullName": "XtwoFailTest.fails"
+      },
+      {
+        "Id": "07M000000000018AAA",
+        "QueueItemId": "709000000000019AAA",
+        "StackTrace": null,
+        "Message": null,
+        "AsyncApexJobId": "707000000000014AAA",
+        "MethodName": "adds",
+        "Outcome": "Pass",
+        "ApexClass": {
+          "Id": "01p000000000020AAA",
+          "Name": "XtwoCalcTest",
+          "NamespacePrefix": null
+        },
+        "RunTime": 13,
+        "FullName": "XtwoCalcTest.adds"
+      },
+      {
+        "Id": "07M000000000021AAA",
+        "QueueItemId": "709000000000019AAA",
+        "StackTrace": null,
+        "Message": null,
+        "AsyncApexJobId": "707000000000014AAA",
+        "MethodName": "addsZero",
+        "Outcome": "Pass",
+        "ApexClass": {
+          "Id": "01p000000000020AAA",
+          "Name": "XtwoCalcTest",
+          "NamespacePrefix": null
+        },
+        "RunTime": 1,
+        "FullName": "XtwoCalcTest.addsZero"
+      }
+    ],
+    "coverage": {
+      "coverage": [
+        {
+          "id": "01p000000000022AAA",
+          "name": "XtwoCalc",
+          "totalLines": 4,
+          "lines": {
+            "2": 1,
+            "4": 1,
+            "6": 0,
+            "7": 0
+          },
+          "totalCovered": 2,
+          "coveredPercent": 50
+        }
+      ],
+      "records": [
+        {
+          "ApexTestClass": {
+            "Id": "07M000000000015AAA",
+            "Name": "XtwoFailTest"
+          },
+          "Coverage": {
+            "coveredLines": [
+              2,
+              4
+            ],
+            "uncoveredLines": [
+              6,
+              7
+            ]
+          },
+          "TestMethodName": "fails",
+          "NumLinesCovered": 2,
+          "ApexClassOrTrigger": {
+            "Id": "01p000000000022AAA",
+            "Name": "XtwoCalc"
+          },
+          "NumLinesUncovered": 2
+        },
+        {
+          "ApexTestClass": {
+            "Id": "07M000000000018AAA",
+            "Name": "XtwoCalcTest"
+          },
+          "Coverage": {
+            "coveredLines": [
+              2,
+              4
+            ],
+            "uncoveredLines": [
+              6,
+              7
+            ]
+          },
+          "TestMethodName": "adds",
+          "NumLinesCovered": 2,
+          "ApexClassOrTrigger": {
+            "Id": "01p000000000022AAA",
+            "Name": "XtwoCalc"
+          },
+          "NumLinesUncovered": 2
+        },
+        {
+          "ApexTestClass": {
+            "Id": "07M000000000021AAA",
+            "Name": "XtwoCalcTest"
+          },
+          "Coverage": {
+            "coveredLines": [
+              2,
+              4
+            ],
+            "uncoveredLines": [
+              6,
+              7
+            ]
+          },
+          "TestMethodName": "addsZero",
+          "NumLinesCovered": 2,
+          "ApexClassOrTrigger": {
+            "Id": "01p000000000022AAA",
+            "Name": "XtwoCalc"
+          },
+          "NumLinesUncovered": 2
+        }
+      ],
+      "summary": {
+        "totalLines": 4,
+        "coveredLines": 2,
+        "orgWideCoverage": "50%",
+        "testRunCoverage": "50%"
+      }
+    }
+  },
+  "warnings": []
+}

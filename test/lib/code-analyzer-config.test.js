@@ -28,6 +28,37 @@ afterEach(() => {
 });
 
 describe('Code Analyzer config of the repository', () => {
+  it('U091: a config file named for one run goes through the same check as code-analyzer.yml', () => {
+    write(RUNS_CODE, 'ci.yml');
+    write('rules: { pmd: { ApexDoc: { severity: 5 } } }\n', 'safe.yml');
+
+    expect(refusedAnalyzerConfig(dir, 'ci.yml')).toMatch(/^ci\.yml sets engines\.eslint\.eslint_config_file, not on the list/);
+    expect(refusedAnalyzerConfig(dir, path.join(dir, 'ci.yml'))).toMatch(/^ci\.yml sets/);
+    expect(refusedAnalyzerConfig(dir, 'safe.yml')).toBeNull();
+    expect(refusedAnalyzerConfig(dir, 'missing.yml')).toBe('missing.yml could not be read');
+  });
+
+  it('U091: with a config file named for the run, only that file is judged and only its settings are used', () => {
+    write(RUNS_CODE);
+    write('rules: { pmd: { ApexDoc: { severity: 5 } } }\n', 'safe.yml');
+
+    expect(refusedAnalyzerConfig(dir)).toMatch(/^code-analyzer\.yml sets/);
+    expect(refusedAnalyzerConfig(dir, 'safe.yml')).toBeNull();
+    const given = JSON.parse(analyzerConfigText(dir, 'safe.yml'));
+    expect(given.rules).toEqual({ pmd: { ApexDoc: { severity: 5 } } });
+    expect(given.engines.eslint).toMatchObject({ auto_discover_eslint_config: false });
+    expect(given.engines.eslint.eslint_config_file).not.toBe('eslint.config.js');
+  });
+
+  it('U091: a config file that does not exist is refused also when the project is trusted', () => {
+    vi.stubEnv('SFDT_ALLOW_UNSAFE_CONFIG', '1');
+    write(RUNS_CODE, 'ci.yml');
+
+    expect(refusedAnalyzerConfig(dir, 'missing.yml')).toBe('missing.yml could not be read');
+    expect(refusedAnalyzerConfig(dir, 'ci.yml')).toBeNull();
+    expect(analyzerConfigText(dir, 'ci.yml')).toBe('');
+  });
+
   it('accepts no file, a generated file and settings that run nothing', () => {
     expect(refusedAnalyzerConfig(dir)).toBeNull();
     write(`config_root: null
