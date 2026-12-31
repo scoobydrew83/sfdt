@@ -905,13 +905,15 @@ export const TOOLS = [
   },
   {
     name: 'sfdt_apex_trace',
-    description: 'Start or stop Apex debug trace flags: writes TraceFlag records in the org. Mutating — requires confirmExecution. To list them, use sfdt_apex_trace_list.',
+    description: 'Start or stop Apex debug trace flags: writes TraceFlag records in the org, for a user or for one Apex class or trigger. A flag for a class or trigger sets the log levels of that code; a user trace flag is still needed to get a log. Mutating — requires confirmExecution. To list them, use sfdt_apex_trace_list.',
     inputSchema: {
       type: 'object',
       properties: {
         action: { type: 'string', enum: ['start', 'stop'], description: 'Start or stop trace flags.' },
         org: { type: 'string', description: 'Salesforce org alias. Defaults to config defaultOrg.' },
         user: { type: 'string', description: 'Username to trace / stop tracing (defaults to the authenticated user).' },
+        class: { type: 'string', description: 'Apex class name: start or stop the CLASS_TRACING flag of this class in place of a user flag. Not together with user, trigger or all.' },
+        trigger: { type: 'string', description: 'Apex trigger name: start or stop the CLASS_TRACING flag of this trigger in place of a user flag. Not together with user, class or all.' },
         duration: { type: 'number', description: 'start only: trace window in minutes (max 1440).' },
         debugLevel: { type: 'string', description: 'start only: DebugLevel DeveloperName (default SFDT_Trace, created if missing).' },
         all: { type: 'boolean', description: 'stop only: delete every USER_DEBUG trace flag in the org.' },
@@ -921,7 +923,8 @@ export const TOOLS = [
     },
     examples: [
       { description: 'Start a 30-minute trace for a user', input: { action: 'start', org: 'dev', user: 'admin@example.com', duration: 30, confirmExecution: true } },
-      { description: 'Stop the authenticated user\'s trace flags', input: { action: 'stop', org: 'dev', confirmExecution: true } }
+      { description: 'Stop the authenticated user\'s trace flags', input: { action: 'stop', org: 'dev', confirmExecution: true } },
+      { description: 'Set the log levels of one Apex class for 30 minutes', input: { action: 'start', org: 'dev', class: 'AccountService', duration: 30, confirmExecution: true } }
     ]
   },
   {
@@ -1729,6 +1732,8 @@ export class SfdtMcpServer {
         const cliArgs = ['apex', 'trace', action, '--json'];
         if (args.org) cliArgs.push('--org', args.org);
         if (args.user) cliArgs.push('--user', args.user);
+        if (args.class) cliArgs.push('--class', args.class);
+        if (args.trigger) cliArgs.push('--trigger', args.trigger);
         if (action === 'start' && args.duration != null) cliArgs.push('--duration', String(args.duration));
         if (action === 'start' && args.debugLevel) cliArgs.push('--level', args.debugLevel);
         if (action === 'stop' && args.all) cliArgs.push('--all');

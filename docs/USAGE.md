@@ -758,16 +758,19 @@ The statuses that count as finished, for a run and for a test case, are `COMPLET
 
 ### sfdt apex
 
-Apex observability: manage debug **trace flags**, retrieve and **watch debug logs**, and execute **Anonymous Apex** — the debugging loop that complements `sfdt test` (which owns test execution). Debug logs go through the `sf apex` commands; trace flags use the Tooling API, since the `sf` CLI has no first-class trace-flag command. If the `sf apex` plugin is unavailable, commands fail with an actionable install hint (`sf plugins install @salesforce/plugin-apex`) rather than a fabricated result.
+Apex observability: manage debug **trace flags**, retrieve and **watch debug logs**, and execute **Anonymous Apex** — the debugging loop that complements `sfdt test` (which owns test execution). Debug logs and user trace flags go through the `sf apex` commands (`sf apex trace create`, `list` and `delete` for the flags). A Salesforce CLI older than 2.153.5 does not have `sf apex trace`: when it answers that the command does not exist, sfdt writes the same `TraceFlag` record through the Tooling API instead. Any other failure (the org refuses the flag, the connection is lost) is reported as it is and is not tried a second way. If the `sf apex` plugin is unavailable, commands fail with an actionable install hint (`sf plugins install @salesforce/plugin-apex`) rather than a fabricated result.
 
 ```bash
 # Trace flags (mutating — they write TraceFlag records)
 sfdt apex trace start                          # trace the authenticated user for 60 minutes
 sfdt apex trace start --user u@x.com --duration 30
 sfdt apex trace start --level SFDC_DevConsole  # use an existing DebugLevel
+sfdt apex trace start --class AccountService   # set the log levels of one Apex class (see below)
+sfdt apex trace start --trigger AccountTrigger
 sfdt apex trace list                           # read-only
 sfdt apex trace stop                           # delete the authenticated user's USER_DEBUG flags
 sfdt apex trace stop --all                     # delete every USER_DEBUG flag in the org
+sfdt apex trace stop --class AccountService    # delete the CLASS_TRACING flags of that class only
 
 # Debug logs (read-only)
 sfdt apex logs list --limit 10
@@ -789,15 +792,21 @@ echo 'System.debug(UserInfo.getUserName());' | sfdt apex run
 | `--org <alias>` | Target org (default: `config.defaultOrg`); available on every subcommand |
 | `--json` | Emit the structured JSON envelope on stdout; available on every subcommand |
 | `trace start --user <username>` | Username to trace (default: the org's authenticated user) |
+| `trace start --class <name>` / `--trigger <name>` | Create a `CLASS_TRACING` flag for one Apex class or trigger, in place of a user flag. One of `--user`, `--class` and `--trigger` per call |
 | `trace start --duration <minutes>` | Trace window in minutes (default 60, capped at 1440 = the Salesforce 24 h limit) |
 | `trace start --level <developerName>` | DebugLevel DeveloperName. Default: the sfdt-managed `SFDT_Trace`, created on demand; any other missing name is an error — sfdt never silently invents a level you named |
-| `trace stop --user <username>` / `--all` | Whose USER_DEBUG flags to delete (default: the authenticated user), or all of them |
+| `trace stop --user <username>` / `--all` | Whose USER_DEBUG flags to delete (default: the authenticated user), or all of them. Flags of another log type are left alone |
+| `trace stop --class <name>` / `--trigger <name>` | Delete the `CLASS_TRACING` flags of that class or trigger, and no user flag |
 | `logs list --limit <n>` / `--user <name>` | Cap the list (default 20) / only logs from one user |
 | `logs get <logId> --output <file>` | Write the raw log body to a file (the file stays raw; the JSON envelope is stdout-only) |
 | `logs watch --interval <seconds>` | Poll interval (default 5) |
 | `logs watch --duration <seconds>` | Total watch window (default 300; `0` = until interrupted). Bounded by default so it is safe in CI |
 | `logs watch --max <n>` / `--no-body` | Stop after n new logs / report metadata without fetching bodies |
 | `run --file <path>` | Apex file to execute; without it, code is read from stdin (piped input) |
+
+**A trace flag for a class or trigger** sets the log levels of that code. It writes no log of its own: a user trace flag (`sfdt apex trace start`) is still needed to get a log. sfdt writes it through the Tooling API, because `sf apex trace create` offers only the log types `DEVELOPER_LOG` and `USER_DEBUG`, and the org accepts neither for a class or trigger (checked with Salesforce CLI 2.161.16 at API 68.0). A class or trigger of your own code wins over one of the same name in an installed package.
+
+`trace start --json` returns `startDate` and `expirationDate` as before. sfdt computes both, since `sf apex trace create` returns only the flag's id; the org's own times can differ by a second. `trace list` shows every log type, expired flags too, the latest expiry first.
 
 `apex run` reports the full compile/execution diagnostics (`compiled`, `compileProblem`, `exceptionMessage`, stack trace, and the debug log) and exits non-zero when the Apex failed — in `--json` mode the envelope still carries the diagnostics, so CI can branch on `result.success`.
 

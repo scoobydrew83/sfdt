@@ -70,13 +70,18 @@ export function registerApexCommand(program) {
     .command('apex')
     .description('Apex observability — trace flags, debug log retrieve/watch, Anonymous Apex execution (complements `sfdt test`)');
 
-  const trace = apex.command('trace').description('Manage Apex debug trace flags (Tooling API)');
+  const trace = apex.command('trace').description('Manage Apex debug trace flags (sf apex trace; the Tooling API for a class or trigger, and for a CLI without that command)');
+
+  const CODE_FLAG_NOTE =
+    'A trace flag for a class or trigger sets the log levels of that code. It writes no log of its own: a user trace flag is still needed to get a log.';
 
   trace
     .command('start')
-    .description('Start a USER_DEBUG trace flag for a user (creates the sfdt debug level on demand)')
+    .description(`Start a USER_DEBUG trace flag for a user, or a CLASS_TRACING flag for one Apex class or trigger (creates the sfdt debug level on demand). ${CODE_FLAG_NOTE}`)
     .option('--org <alias>', 'Org alias (defaults to config.defaultOrg)')
     .option('--user <username>', 'Username to trace (defaults to the authenticated user)')
+    .option('--class <name>', 'Set the log levels of this Apex class, in place of tracing a user')
+    .option('--trigger <name>', 'Set the log levels of this Apex trigger, in place of tracing a user')
     .option('--duration <minutes>', 'Trace window in minutes (max 1440 = 24 h)', '60')
     .option('--level <developerName>', `DebugLevel DeveloperName (default: ${DEFAULT_DEBUG_LEVEL}, created if missing)`)
     .option('--json', 'Emit structured JSON to stdout')
@@ -84,15 +89,19 @@ export function registerApexCommand(program) {
       makeAction('Start trace flag', async (org, options) => {
         const payload = await startTrace(org, {
           user: options.user,
+          className: options.class,
+          triggerName: options.trigger,
           durationMinutes: Number(options.duration),
           debugLevel: options.level ?? DEFAULT_DEBUG_LEVEL,
         });
         return {
           payload,
           print: () => {
-            console.log(chalk.green(`\nTrace flag ${payload.traceFlagId} active for ${chalk.bold(payload.user)}`));
+            const code = payload.class ? `class ${payload.class}` : payload.trigger ? `trigger ${payload.trigger}` : null;
+            console.log(chalk.green(`\nTrace flag ${payload.traceFlagId} active for ${chalk.bold(code ?? payload.user)}`));
             console.log(chalk.dim(`  Debug level: ${payload.debugLevel}${payload.debugLevelCreated ? ' (created)' : ''}`));
             console.log(chalk.dim(`  Expires:     ${payload.expirationDate}`));
+            if (code) console.log(chalk.dim(`  ${CODE_FLAG_NOTE}`));
           },
         };
       }),
@@ -125,18 +134,26 @@ export function registerApexCommand(program) {
 
   trace
     .command('stop')
-    .description('Delete USER_DEBUG trace flags for a user (or --all for every user)')
+    .description('Delete USER_DEBUG trace flags for a user (or --all for every user), or the CLASS_TRACING flags of one Apex class or trigger')
     .option('--org <alias>', 'Org alias (defaults to config.defaultOrg)')
     .option('--user <username>', 'Username whose flags to delete (defaults to the authenticated user)')
     .option('--all', 'Delete every USER_DEBUG trace flag in the org')
+    .option('--class <name>', 'Delete the CLASS_TRACING flags of this Apex class only')
+    .option('--trigger <name>', 'Delete the CLASS_TRACING flags of this Apex trigger only')
     .option('--json', 'Emit structured JSON to stdout')
     .action(
       makeAction('Stop trace flags', async (org, options) => {
-        const payload = await stopTrace(org, { user: options.user, all: !!options.all });
+        const payload = await stopTrace(org, {
+          user: options.user,
+          all: !!options.all,
+          className: options.class,
+          triggerName: options.trigger,
+        });
         return {
           payload,
           print: () => {
-            console.log(chalk.green(`\nDeleted ${payload.deleted} trace flag(s)${payload.user ? ` for ${payload.user}` : ''}.`));
+            const target = payload.class ? `class ${payload.class}` : payload.trigger ? `trigger ${payload.trigger}` : payload.user;
+            console.log(chalk.green(`\nDeleted ${payload.deleted} trace flag(s)${target ? ` for ${target}` : ''}.`));
           },
         };
       }),

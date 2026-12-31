@@ -586,7 +586,7 @@
             "apex",
             "trace"
           ],
-          "description": "Manage Apex debug trace flags (Tooling API)",
+          "description": "Manage Apex debug trace flags (sf apex trace; the Tooling API for a class or trigger, and for a CLI without that command)",
           "aliases": [],
           "hidden": false,
           "arguments": [],
@@ -599,7 +599,7 @@
                 "trace",
                 "start"
               ],
-              "description": "Start a USER_DEBUG trace flag for a user (creates the sfdt debug level on demand)",
+              "description": "Start a USER_DEBUG trace flag for a user, or a CLASS_TRACING flag for one Apex class or trigger (creates the sfdt debug level on demand). A trace flag for a class or trigger sets the log levels of that code. It writes no log of its own: a user trace flag is still needed to get a log.",
               "aliases": [],
               "hidden": false,
               "arguments": [],
@@ -617,6 +617,20 @@
                   "required": false,
                   "default": null,
                   "description": "Username to trace (defaults to the authenticated user)"
+                },
+                {
+                  "flags": "--class <name>",
+                  "name": "class",
+                  "required": false,
+                  "default": null,
+                  "description": "Set the log levels of this Apex class, in place of tracing a user"
+                },
+                {
+                  "flags": "--trigger <name>",
+                  "name": "trigger",
+                  "required": false,
+                  "default": null,
+                  "description": "Set the log levels of this Apex trigger, in place of tracing a user"
                 },
                 {
                   "flags": "--duration <minutes>",
@@ -678,7 +692,7 @@
                 "trace",
                 "stop"
               ],
-              "description": "Delete USER_DEBUG trace flags for a user (or --all for every user)",
+              "description": "Delete USER_DEBUG trace flags for a user (or --all for every user), or the CLASS_TRACING flags of one Apex class or trigger",
               "aliases": [],
               "hidden": false,
               "arguments": [],
@@ -703,6 +717,20 @@
                   "required": false,
                   "default": null,
                   "description": "Delete every USER_DEBUG trace flag in the org"
+                },
+                {
+                  "flags": "--class <name>",
+                  "name": "class",
+                  "required": false,
+                  "default": null,
+                  "description": "Delete the CLASS_TRACING flags of this Apex class only"
+                },
+                {
+                  "flags": "--trigger <name>",
+                  "name": "trigger",
+                  "required": false,
+                  "default": null,
+                  "description": "Delete the CLASS_TRACING flags of this Apex trigger only"
                 },
                 {
                   "flags": "--json",

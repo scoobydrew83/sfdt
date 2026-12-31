@@ -646,8 +646,10 @@ Lists the Apex debug trace flags of the org. Read-only.
 * **Arguments:** `org`.
 
 #### `sfdt_apex_trace`
-Starts or stops Apex debug trace flags: writes `TraceFlag` records. **Requires `confirmExecution`.**
-* **Arguments:** `action` (`start` | `stop`, **required**), `org`, `user`, `duration` (minutes, start only), `debugLevel` (start only), `all` (stop only), `confirmExecution` (**required**).
+Starts or stops Apex debug trace flags: writes `TraceFlag` records, for a user or for one Apex class or trigger. A flag for a class or trigger sets the log levels of that code; a user trace flag is still needed to get a log. **Requires `confirmExecution`.**
+* **Arguments:** `action` (`start` | `stop`, **required**), `org`, one of `user`, `class` and `trigger`, `duration` (minutes, start only), `debugLevel` (start only), `all` (stop only: every user's `USER_DEBUG` flags), `confirmExecution` (**required**).
+* **Result:** `start` returns `traceFlagId`, `logType`, `user` and `userId` (or `class` or `trigger` with `tracedEntityId`), `debugLevel`, `debugLevelCreated`, `durationMinutes`, `startDate` and `expirationDate`; `stop` returns `deleted` and `ids`.
+* User flags go through `sf apex trace`. With a Salesforce CLI that does not have that command, and for a class or trigger, the Tooling API is used. A flag the org refuses is an error and is not tried a second way.
 
 #### `sfdt_apex_run`
 Executes Anonymous Apex in the org from a project file or inline code. **Requires `confirmExecution`.**

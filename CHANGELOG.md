@@ -7,7 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Trace flags for an Apex class or trigger** (U124): `sfdt apex trace start --class <name>` or `--trigger <name>`,
+  and the same on `trace stop` and in the MCP tool `sfdt_apex_trace` (`class`, `trigger`). Such a flag sets the log
+  levels of that code; a user trace flag is still needed to get a log.
+
 ### Changed
+
+- **User trace flags go through `sf apex trace`** (U122, U165, V14, V19): `sfdt apex trace start`, `list` and
+  `stop`, and the MCP tools on top of them, call `sf apex trace create`, `list` and `delete`. A Salesforce CLI that
+  answers that the command does not exist (older than 2.153.5) gets the Tooling API calls used until now; any
+  other failure is reported as it is. Output and JSON fields are the same, `startDate` and `expirationDate`
+  included; the result of `trace start` also names its `logType`.
 
 - Updated `js-yaml` to 5. A `code-analyzer.yml` that uses `!!binary`, `!!set` or a list or object as a key is now
   refused as one that could not be read. Other files are read as before, also an empty one and merge keys (`<<`).

@@ -896,7 +896,7 @@
     },
     {
       "name": "sfdt_apex_trace",
-      "description": "Start or stop Apex debug trace flags: writes TraceFlag records in the org. Mutating — requires confirmExecution. To list them, use sfdt_apex_trace_list.",
+      "description": "Start or stop Apex debug trace flags: writes TraceFlag records in the org, for a user or for one Apex class or trigger. A flag for a class or trigger sets the log levels of that code; a user trace flag is still needed to get a log. Mutating — requires confirmExecution. To list them, use sfdt_apex_trace_list.",
       "confirmExecution": true,
       "internal": false,
       "toolset": "testing-quality",
@@ -908,6 +908,8 @@
         "action",
         "org",
         "user",
+        "class",
+        "trigger",
         "duration",
         "debugLevel",
         "all",

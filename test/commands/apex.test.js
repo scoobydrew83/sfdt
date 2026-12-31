@@ -85,6 +85,29 @@ describe('apex trace', () => {
     expect(stopTrace).toHaveBeenCalledWith('dev', { user: undefined, all: true });
   });
 
+  it('U124: start and stop pass --class and --trigger to the runner', async () => {
+    await runJson(['apex', 'trace', 'start', '--class', 'XtwoCalc', '--duration', '30', '--json']);
+    expect(startTrace).toHaveBeenLastCalledWith('dev', { user: undefined, className: 'XtwoCalc', triggerName: undefined, durationMinutes: 30, debugLevel: 'SFDT_Trace' });
+    await runJson(['apex', 'trace', 'start', '--trigger', 'AccountTrigger', '--json']);
+    expect(startTrace.mock.calls[1][1]).toMatchObject({ triggerName: 'AccountTrigger' });
+    await runJson(['apex', 'trace', 'stop', '--class', 'XtwoCalc', '--json']);
+    expect(stopTrace).toHaveBeenLastCalledWith('dev', { user: undefined, all: false, className: 'XtwoCalc', triggerName: undefined });
+    await runJson(['apex', 'trace', 'stop', '--trigger', 'AccountTrigger', '--json']);
+    expect(stopTrace.mock.calls[1][1]).toMatchObject({ triggerName: 'AccountTrigger' });
+  });
+
+  it('U124: the help and the result of a class flag say that a user flag is still needed to get a log', async () => {
+    const start = createProgram().commands[0].commands.find((c) => c.name() === 'trace').commands.find((c) => c.name() === 'start');
+    expect(start.helpInformation().replace(/\s+/g, ' ')).toMatch(/sets the log levels of that code.*user trace flag is still needed to get a log/i);
+    startTrace.mockResolvedValue({ org: 'dev', user: null, class: 'XtwoCalc', logType: 'CLASS_TRACING', traceFlagId: '7tf9', debugLevel: 'SFDT_Trace', expirationDate: 'x' });
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    await createProgram().parseAsync(['node', 'sfdt', 'apex', 'trace', 'start', '--class', 'XtwoCalc']);
+    const text = log.mock.calls.map((c) => String(c[0])).join('\n');
+    log.mockRestore();
+    expect(text).toContain('class XtwoCalc');
+    expect(text).toMatch(/user trace flag/);
+  });
+
   it('errors as JSON when no org is configured', async () => {
     loadConfig.mockResolvedValue({ _projectRoot: '/p' });
     const out = await runJson(['apex', 'trace', 'list', '--json']);

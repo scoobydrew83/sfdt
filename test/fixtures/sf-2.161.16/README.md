@@ -353,3 +353,14 @@ CLI version changes or an org check runs.
   The error envelope is on stdout, exit code 2.
 - `command-flags.json` also lists `data:query` (captured with
   `sf commands --json`), the command that asks the org.
+- `apex-trace-*.json`: `sf apex trace create`, `list` and `delete` with `--json`, captured from a
+  Developer Edition scratch org at API 68.0 with the installed CLI, then scrubbed (ids and the user's
+  name are placeholders). `apex-trace-create.json` is a `USER_DEBUG` flag for a user;
+  `apex-trace-create-already-traced.json` the same call repeated while the first flag was active;
+  `apex-trace-list.json` two active flags of one user and one
+  expired flag, in the CLI's own order; `apex-trace-list-class-tracing.json` the list after a
+  `CLASS_TRACING` flag was written for a class through the Tooling API; `apex-trace-delete-gone.json`
+  the delete of a flag that no longer exists.
+- `../sf-2.152.14/apex-trace-create.stderr.txt`: what Salesforce CLI 2.152.14, which has no
+  `sf apex trace`, printed on stderr for `sf apex trace create --json`. It printed nothing on stdout
+  and ended with exit code 127.
