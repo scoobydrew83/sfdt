@@ -194,6 +194,7 @@ export function createOauth(deps: OauthDeps): Oauth {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         body: new URLSearchParams({ token: accessToken }).toString(),
+        redirect: 'error',
       });
       return res.ok;
     } catch {
@@ -207,6 +208,7 @@ export function createOauth(deps: OauthDeps): Oauth {
       const res = await deps.fetchImpl(`https://${host}/services/data/${SF_API_VERSION}/query?${query.toString()}`, {
         method: 'GET',
         headers: { Accept: 'application/json', Authorization: `Bearer ${accessToken}` },
+        redirect: 'error',
       });
       if (!res.ok) return '';
       const body = (await res.json()) as { records?: Array<{ Username?: unknown }> };
@@ -276,6 +278,7 @@ export function createOauth(deps: OauthDeps): Oauth {
           redirect_uri: deps.redirectUrl(),
           code_verifier: verifier,
         }).toString(),
+        redirect: 'error',
       });
     } catch (err) {
       throw new FlowError(`The token request to ${app.host} failed: ${messageOf(err)}`);

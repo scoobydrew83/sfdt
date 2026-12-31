@@ -44,7 +44,7 @@ interface World {
   local: ReturnType<typeof area>;
   session: ReturnType<typeof area>;
   launches: Array<{ url: URL; interactive: boolean }>;
-  requests: Array<{ url: string; method: string; headers: Record<string, string>; body: string }>;
+  requests: Array<{ url: string; method: string; headers: Record<string, string>; body: string; redirect?: string }>;
   tokenAnswers: TokenAnswer[];
   launch: ReturnType<typeof vi.fn>;
   revokeStatus: number;
@@ -68,7 +68,13 @@ function world(overrides: { local?: ReturnType<typeof area>; session?: ReturnTyp
   });
   const fetchImpl = vi.fn(async (input: string, init: RequestInit = {}) => {
     const headers = (init.headers ?? {}) as Record<string, string>;
-    w.requests.push({ url: input, method: init.method ?? 'GET', headers, body: String(init.body ?? '') });
+    w.requests.push({
+      url: input,
+      method: init.method ?? 'GET',
+      headers,
+      body: String(init.body ?? ''),
+      redirect: init.redirect,
+    });
     const url = new URL(input);
     const respond = (status: number, body: unknown) => ({
       ok: status >= 200 && status < 300,
@@ -792,6 +798,41 @@ describe('a sign-out while a flow runs', () => {
     expect(await saving).toEqual({ ok: true, host: HOST });
     expect(w.launches.map((l) => l.url.searchParams.get('client_id'))).toEqual([CLIENT_ID, OTHER_KEY]);
     expect((await oauth.tokenFor(HOST))?.accessToken).toBe(TOKEN_TWO);
+  });
+});
+
+describe('a redirect of an OAuth call', () => {
+  it.each([
+    ['the token exchange', '/services/oauth2/token'],
+    ['the user name query', '/query'],
+    ['the revoke', '/services/oauth2/revoke'],
+  ])('U147: %s refuses a redirect, so the code and the token go to the My Domain host only', async (_what, path) => {
+    const { w, oauth } = await signedIn();
+    await oauth.signOut(HOST);
+    const calls = w.requests.filter((r) => new URL(r.url).pathname.endsWith(path));
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.redirect).toBe('error');
+  });
+
+  it('U147: every call of the sign-in refuses a redirect', async () => {
+    const { w, oauth } = await signedIn();
+    await oauth.renew((await oauth.tokenFor(HOST))!);
+    await oauth.signOut(HOST);
+    expect(w.requests.length).toBeGreaterThanOrEqual(6);
+    expect(w.requests.filter((r) => r.redirect !== 'error')).toEqual([]);
+  });
+
+  it('U136: a token endpoint that redirects ends the sign-in', async () => {
+    const w = world();
+    const oauth = createOauth(w.deps);
+    await oauth.saveApp(HOST, CLIENT_ID);
+    const answer = w.deps.fetchImpl as unknown as (input: string, init?: RequestInit) => Promise<Response>;
+    w.deps.fetchImpl = (async (input: string, init: RequestInit = {}) => {
+      if (init.redirect === 'error' && input.endsWith('/services/oauth2/token')) throw new TypeError('Failed to fetch');
+      return answer(input, init);
+    }) as unknown as typeof fetch;
+    expect(await oauth.signIn(HOST)).toEqual({ ok: false, error: expect.stringMatching(/token request .* failed/i) });
+    expect(w.session.data).toEqual({});
   });
 });
 

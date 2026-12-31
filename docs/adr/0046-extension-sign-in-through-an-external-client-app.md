@@ -41,6 +41,8 @@ Facts this decision rests on. They were tried on a scratch org with API 68.0, ex
   It runs in the background worker only. The authorize and the token endpoint are those of the My Domain host the user entered.
 - The answer is refused unless it comes back on the callback URL of this extension, carries the `state` that was sent, and names
   the same host in `instance_url`. The org of the token and the org of the identity URL must be the same.
+- The three calls the worker makes for the sign-in (the token exchange, the query for the user name and the revoke) refuse a
+  redirect, so the code, the verifier and the token reach the My Domain host and no other.
 - The only scope is `api`. No refresh token is asked for, and one that comes anyway is not kept.
 - One flow runs for a host at a time. A second sign-in joins the running one. A renewal waits for a running sign-in and uses its
   result.
