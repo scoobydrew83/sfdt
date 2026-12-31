@@ -294,7 +294,7 @@ export function registerApexCommand(program) {
 
   apex
     .command('capture')
-    .description('Run a command and save the Apex debug logs its user produced meanwhile, with a governor-limit summary. Creates a user trace flag for the run and always deletes it; an active flag of the user is used and left alone. The exit code is the command\'s')
+    .description('Run a command and save the Apex debug logs its user produced meanwhile, with a governor-limit summary. Creates a user trace flag for the run and deletes it when the command ends, also after Ctrl+C, SIGTERM, SIGHUP or SIGQUIT; when it cannot delete the flag, it says how to. An active flag of the user is used and left alone. The exit code is the command\'s')
     .usage('[options] -- <command> [arguments...]')
     .argument('<command...>', 'The command and its arguments, after "--". It is started without a shell and its arguments are passed as they are')
     .option('--org <alias>', 'Org alias (defaults to config.defaultOrg)')

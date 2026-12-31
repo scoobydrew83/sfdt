@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execa as runExeca } from 'execa';
+import { startShielded } from './terminal-shield.js';
 
 const NOT_ON_PATH = path.join(import.meta.dirname, 'not-on-path');
 
@@ -43,7 +44,7 @@ export function launchArgs([command, ...rest], { platform = process.platform, ex
 }
 
 /** `execa`, started with `launchArgs`. */
-export const execa = (...args) => runExeca(...launchArgs(args));
+export const execa = (...args) => startShielded(runExeca, launchArgs(args));
 
 /**
  * Settings every program sfdt starts inherits: git does not take a folder with the files of a bare

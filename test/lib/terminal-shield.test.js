@@ -1,0 +1,74 @@
+import { describe, it, expect, vi } from 'vitest';
+import { awayFromTerminalSignals, endShieldedPrograms, startShielded } from '../../src/lib/terminal-shield.js';
+
+const started = (pid = 4242) => {
+  let settle;
+  const child = new Promise((resolve) => { settle = resolve; });
+  child.pid = pid;
+  child.kill = vi.fn();
+  return { child, settle };
+};
+
+describe('programs started away from the signals of the terminal', () => {
+  it('G21: outside a capture a program is started exactly as it was asked for', () => {
+    const start = vi.fn(() => 'child');
+    expect(startShielded(start, ['sf', ['org', 'list']])).toBe('child');
+    expect(start).toHaveBeenCalledWith('sf', ['org', 'list']);
+  });
+
+  it('G21: inside a capture a program gets a process group of its own, also after an await', async () => {
+    const start = vi.fn(() => undefined);
+    await awayFromTerminalSignals(async () => {
+      await Promise.resolve();
+      startShielded(start, ['sf', ['apex', 'trace', 'delete'], { timeout: 5 }]);
+      startShielded(start, ['sf', { env: {} }]);
+      startShielded(start, ['sf']);
+    });
+    expect(start.mock.calls).toEqual([
+      ['sf', ['apex', 'trace', 'delete'], { detached: true, timeout: 5 }],
+      ['sf', [], { detached: true, env: {} }],
+      ['sf', [], { detached: true }],
+    ]);
+  });
+
+  it('G21: the command of the user, which asks to stay in the group of the terminal, stays there and is not ended by sfdt', async () => {
+    const { child } = started();
+    const kill = vi.spyOn(process, 'kill').mockImplementation(() => true);
+    try {
+      await awayFromTerminalSignals(async () => {
+        startShielded(() => child, ['node', ['x.js'], { detached: false }]);
+      });
+      endShieldedPrograms();
+      expect(kill).not.toHaveBeenCalled();
+    } finally {
+      kill.mockRestore();
+    }
+  });
+
+  it('G21: on Windows nothing changes: a detached program would open a console window', async () => {
+    const start = vi.fn(() => undefined);
+    await awayFromTerminalSignals(async () => startShielded(start, ['sf', ['org', 'list']], { platform: 'win32' }));
+    expect(start).toHaveBeenCalledWith('sf', ['org', 'list']);
+  });
+
+  it('G21: a program that still runs is ended with its whole group, and one that ended is left alone', async () => {
+    const one = started(4242);
+    const two = started(4343);
+    const kill = vi.spyOn(process, 'kill').mockImplementation(() => true);
+    try {
+      await awayFromTerminalSignals(async () => {
+        startShielded(() => one.child, ['sf', ['a']]);
+        startShielded(() => two.child, ['sf', ['b']]);
+      });
+      two.settle();
+      await two.child;
+      await Promise.resolve();
+      endShieldedPrograms();
+      expect(kill.mock.calls).toEqual([[-4242, 'SIGTERM']]);
+      one.settle();
+      await one.child;
+    } finally {
+      kill.mockRestore();
+    }
+  });
+});

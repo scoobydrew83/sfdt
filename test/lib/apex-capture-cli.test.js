@@ -36,8 +36,8 @@ describe.skipIf(process.platform === 'win32')('sfdt apex capture as a process', 
     fs.writeFileSync(path.join(dir, '.sfdt', 'config.json'), JSON.stringify({ defaultOrg: 'dev', features: {}, logDir: 'logs' }));
     fs.writeFileSync(path.join(dir, 'sfdx-project.json'), '{"packageDirectories":[{"path":"force-app","default":true}],"sourceApiVersion":"68.0"}');
   }
-  function start(args) {
-    const child = spawn(process.execPath, [CLI, 'apex', 'capture', ...args], { cwd: dir, env: sf.env({ HOME: sf.root }), stdio: ['ignore', 'pipe', 'pipe'] });
+  function start(args, { ownGroup = false } = {}) {
+    const child = spawn(process.execPath, [CLI, 'apex', 'capture', ...args], { cwd: dir, env: sf.env({ HOME: sf.root }), stdio: ['ignore', 'pipe', 'pipe'], detached: ownGroup });
     const out = { stdout: '', stderr: '' };
     child.stdout.on('data', (chunk) => { out.stdout += chunk; });
     child.stderr.on('data', (chunk) => { out.stderr += chunk; });
@@ -46,6 +46,18 @@ describe.skipIf(process.platform === 'win32')('sfdt apex capture as a process', 
   }
   const run = (args) => start(args).done;
   const traceCalls = () => sf.calls().filter((argv) => argv[1] === 'trace').map((argv) => argv[2]);
+  const called = (...words) => sf.calls().some((argv) => words.every((word, i) => argv[i] === word));
+  const asTheTerminalDoes = (child, signal) => process.kill(-child.pid, signal);
+  const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const isRunning = (pid) => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const flagRow = (id, userId, extra = {}) => ({ ...JSON.parse(fixture('apex-trace-list.json')).result[1], Id: id, TracedEntityId: userId, ...extra });
   const captures = () => path.join(dir, 'logs', 'apex-capture');
   const savedLogs = () => (fs.existsSync(captures())
     ? fs.readdirSync(captures(), { recursive: true }).map(String).filter((name) => name.endsWith('.log'))
@@ -125,7 +137,7 @@ describe.skipIf(process.platform === 'win32')('sfdt apex capture as a process', 
     expect(sf.calls()).toEqual([]);
   }, 60_000);
 
-  it.each(['SIGTERM', 'SIGINT'])('G21: %s reaches the command, the trace flag is deleted and no log is read', async (signal) => {
+  it.each(['SIGTERM', 'SIGINT', 'SIGHUP', 'SIGQUIT'])('G21: %s reaches the command, the trace flag is deleted and no log is read', async (signal) => {
     project([...ORG, ...NO_FLAG]);
     const ready = path.join(sf.root, 'ready');
     const got = path.join(sf.root, 'got');
@@ -158,5 +170,132 @@ describe.skipIf(process.platform === 'win32')('sfdt apex capture as a process', 
     expect(res.code).toBe(143);
     expect(JSON.parse(res.stdout)).toMatchObject({ status: 143, result: { signal: 'SIGTERM', exitCode: 143, traceFlag: { deleted: true } } });
     expect(traceCalls()).toEqual(['list', 'create', 'delete']);
+  }, 60_000);
+
+  it('G21: SIGHUP that ends the command gives 129, and the flag is deleted', async () => {
+    project([...ORG, ...NO_FLAG]);
+    const ready = path.join(sf.root, 'ready');
+    const script = `require('fs').writeFileSync(${JSON.stringify(ready)}, ''); setInterval(() => {}, 1000);`;
+    const { child, done } = start(['--json', '--', process.execPath, '-e', script]);
+    await until(() => fs.existsSync(ready));
+    child.kill('SIGHUP');
+    const res = await done;
+    expect(res.code).toBe(129);
+    expect(JSON.parse(res.stdout)).toMatchObject({ status: 129, result: { signal: 'SIGHUP', exitCode: 129, traceFlag: { deleted: true } } });
+    expect(traceCalls()).toEqual(['list', 'create', 'delete']);
+  }, 60_000);
+
+  it('G21: Ctrl+C for the whole process group while sf apex trace create runs: the create ends, the command never starts and the flag is deleted', async () => {
+    project([...ORG, ...NO_FLAG.map((rule) => (rule.match[2] === 'create' ? { ...rule, sleepMs: 1500 } : rule))]);
+    const marker = path.join(sf.root, 'ran');
+    const { child, done } = start(['--json', '--', process.execPath, '-e', `require('fs').writeFileSync(${JSON.stringify(marker)}, '')`], { ownGroup: true });
+    await until(() => called('apex', 'trace', 'create'));
+    await pause(300);
+    asTheTerminalDoes(child, 'SIGINT');
+    const res = await done;
+    expect(traceCalls()).toEqual(['list', 'create', 'delete']);
+    expect(fs.existsSync(marker)).toBe(false);
+    expect(res.code, res.stderr).toBe(130);
+    expect(JSON.parse(res.stdout)).toMatchObject({ status: 130, result: { signal: 'SIGINT', exitCode: 130, traceFlag: { id: '7tf000000000001AAA', created: true, deleted: true } } });
+  }, 60_000);
+
+  it('G21: a second Ctrl+C for the whole process group while the flag is being deleted does not stop the delete', async () => {
+    project([...ORG, ...NO_FLAG.map((rule) => (rule.match[2] === 'delete' ? { ...rule, sleepMs: 1500 } : rule))]);
+    const ready = path.join(sf.root, 'ready');
+    const script = `require('fs').writeFileSync(${JSON.stringify(ready)}, ''); setInterval(() => {}, 1000);`;
+    const { child, done } = start(['--json', '--', process.execPath, '-e', script], { ownGroup: true });
+    await until(() => fs.existsSync(ready));
+    asTheTerminalDoes(child, 'SIGINT');
+    await until(() => called('apex', 'trace', 'delete'));
+    await pause(300);
+    asTheTerminalDoes(child, 'SIGINT');
+    const res = await done;
+    expect(res.stderr).not.toMatch(/could not be deleted/);
+    expect(traceCalls()).toEqual(['list', 'create', 'delete']);
+    expect(res.code, res.stderr).toBe(130);
+    expect(JSON.parse(res.stdout)).toMatchObject({ status: 130, result: { exitCode: 130, traceFlag: { created: true, deleted: true } } });
+  }, 60_000);
+
+  it('G21: a create that was interrupted left a flag whose id is unknown: the flag of the user that was not there before is deleted, and no other', async () => {
+    const before = [
+      flagRow('7tf000000000007AAA', USER_ID, { StartDate: '2020-01-01T00:00:00.000+0000', ExpirationDate: '2020-01-01T01:00:00.000+0000' }),
+      flagRow('7tf000000000008AAA', '005000000000099AAA', { ExpirationDate: '__IN_AN_HOUR__' }),
+    ];
+    const after = [...before, flagRow('7tf000000000001AAA', USER_ID, { ExpirationDate: '__IN_AN_HOUR__' })];
+    const listed = (rows) => ({ stdout: { status: 0, result: rows, warnings: [] } });
+    project([
+      ...ORG,
+      { match: ['apex', 'trace', 'list'], answers: [listed(before), listed(after)] },
+      { match: ['apex', 'trace', 'create'], sleepMs: 1000, dieOf: 'SIGINT' },
+      { match: ['apex', 'trace', 'delete'], stdout: fixture('apex-trace-delete.json') },
+    ]);
+    const marker = path.join(sf.root, 'ran');
+    const { child, done } = start(['--', process.execPath, '-e', `require('fs').writeFileSync(${JSON.stringify(marker)}, '')`]);
+    await until(() => called('apex', 'trace', 'create'));
+    child.kill('SIGINT');
+    const res = await done;
+    const deleted = sf.calls().filter((argv) => argv[2] === 'delete').map((argv) => argv[argv.indexOf('--trace-flag-id') + 1]);
+    expect(deleted, res.stderr).toEqual(['7tf000000000001AAA']);
+    expect(traceCalls()).toEqual(['list', 'create', 'list', 'delete']);
+    expect(res.stderr).toMatch(/7tf000000000001AAA.*was not there before.*deleted/s);
+    expect(fs.existsSync(marker)).toBe(false);
+    expect(res.code).toBe(130);
+  }, 60_000);
+
+  it('G21: a delete that was cut short is checked and tried once more', async () => {
+    const there = { stdout: { status: 0, result: [flagRow('7tf000000000001AAA', USER_ID, { ExpirationDate: '__IN_AN_HOUR__' })], warnings: [] } };
+    project([
+      ...ORG,
+      { match: ['apex', 'trace', 'list'], answers: [{ stdout: fixture('apex-trace-list-empty.json') }, there] },
+      { match: ['apex', 'trace', 'create'], stdout: fixture('apex-trace-create.json') },
+      { match: ['apex', 'trace', 'delete'], answers: [{ dieOf: 'SIGINT' }, { stdout: fixture('apex-trace-delete.json') }] },
+    ]);
+    const res = await run(['--wait', '0', '--json', '--', process.execPath, '-e', '0']);
+    expect(traceCalls()).toEqual(['list', 'create', 'delete', 'list', 'delete']);
+    expect(res.code, res.stderr).toBe(0);
+    const envelope = JSON.parse(res.stdout);
+    expect(envelope.result.traceFlag).toMatchObject({ created: true, deleted: true });
+    expect(envelope.warnings.join('\n')).not.toMatch(/could not be deleted/);
+  }, 60_000);
+
+  it('G21: a third signal during a delete that hangs ends the wait: its sf call is ended, and the output names the flag and how to delete it', async () => {
+    project([...ORG, ...NO_FLAG.map((rule) => (rule.match[2] === 'delete' ? { ...rule, sleepMs: 120_000 } : rule))]);
+    const ready = path.join(sf.root, 'ready');
+    const script = `require('fs').writeFileSync(${JSON.stringify(ready)}, ''); setInterval(() => {}, 1000);`;
+    const { child, done } = start(['--', process.execPath, '-e', script], { ownGroup: true });
+    await until(() => fs.existsSync(ready));
+    asTheTerminalDoes(child, 'SIGINT');
+    await until(() => called('apex', 'trace', 'delete'));
+    await pause(300);
+    asTheTerminalDoes(child, 'SIGINT');
+    await pause(300);
+    asTheTerminalDoes(child, 'SIGINT');
+    await pause(700);
+    expect(isRunning(child.pid)).toBe(true);
+    asTheTerminalDoes(child, 'SIGINT');
+    const res = await done;
+    expect(res.code, res.stderr).toBe(130);
+    expect(res.stderr).toMatch(/trace flag 7tf000000000001AAA could not be deleted: sfdt stopped waiting for sf after 3 signals\..*Delete it with: sfdt apex trace stop --org dev --user admin@example\.com/s);
+    const hanging = sf.pids().find(({ argv }) => argv[2] === 'delete');
+    await until(() => !isRunning(hanging.pid));
+  }, 60_000);
+
+  it('G21: Ctrl+C while the logs are read ends the read and its sf call, after the flag was deleted, and gives 130', async () => {
+    project([
+      { match: ['data', 'query'], text: ['FROM ApexLog'], ...sfEnvelope({ records: [LOG_ROW] }), sleepMs: 120_000 },
+      ...ORG,
+      ...NO_FLAG,
+    ]);
+    const { child, done } = start(['--json', '--', process.execPath, '-e', '0'], { ownGroup: true });
+    await until(() => sf.calls().some((argv) => argv.some((word) => word.includes('FROM ApexLog'))));
+    await pause(300);
+    asTheTerminalDoes(child, 'SIGINT');
+    const res = await done;
+    expect(res.code, res.stderr).toBe(130);
+    const envelope = JSON.parse(res.stdout);
+    expect(envelope.result).toMatchObject({ exitCode: 130, signal: 'SIGINT', logs: [], traceFlag: { created: true, deleted: true } });
+    expect(envelope.warnings.join('\n')).toMatch(/Interrupted by SIGINT while the debug logs were read/);
+    const reading = sf.pids().find(({ argv }) => argv.some((word) => word.includes('FROM ApexLog')));
+    await until(() => !isRunning(reading.pid));
   }, 60_000);
 });

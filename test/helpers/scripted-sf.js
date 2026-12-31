@@ -8,6 +8,7 @@ const argv = process.argv.slice(2);
 const log = process.env.SCRIPTED_SF_LOG;
 const before = fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\\n').filter(Boolean).map((l) => JSON.parse(l)) : [];
 fs.appendFileSync(log, JSON.stringify(argv) + '\\n');
+fs.appendFileSync(log + '.pids', JSON.stringify({ pid: process.pid, argv }) + '\\n');
 const rules = JSON.parse(fs.readFileSync(process.env.SCRIPTED_SF_RULES, 'utf8'));
 const fits = (rule, args) => rule.match.every((word, i) => args[i] === word)
   && (rule.has ?? []).every((word) => args.includes(word))
@@ -21,6 +22,11 @@ const earlier = before.filter((args) => rules.find((r) => fits(r, args)) === rul
 const answers = rule.answers ?? [rule];
 const answer = answers[Math.min(earlier, answers.length - 1)];
 const end = () => {
+  if (answer.dieOf) {
+    setInterval(() => {}, 1000);
+    process.kill(process.pid, answer.dieOf);
+    return;
+  }
   if (answer.writes) fs.writeFileSync(argv[argv.indexOf(answer.writes.flag) + 1], answer.writes.content);
   if (answer.stderr) process.stderr.write(answer.stderr);
   if (answer.stdout !== undefined) {
@@ -51,8 +57,9 @@ export function createScriptedSf(rules = []) {
     ...extra,
   });
   const calls = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line)) : []);
+  const pids = () => (fs.existsSync(`${log}.pids`) ? fs.readFileSync(`${log}.pids`, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line)) : []);
   const cleanup = () => fs.rmSync(root, { recursive: true, force: true });
-  return { root, bin, env, calls, setRules, cleanup };
+  return { root, bin, env, calls, pids, setRules, cleanup };
 }
 
 export const sfEnvelope = (result) => ({ stdout: { status: 0, result, warnings: [] } });

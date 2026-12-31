@@ -963,7 +963,7 @@
             "apex",
             "capture"
           ],
-          "description": "Run a command and save the Apex debug logs its user produced meanwhile, with a governor-limit summary. Creates a user trace flag for the run and always deletes it; an active flag of the user is used and left alone. The exit code is the command's",
+          "description": "Run a command and save the Apex debug logs its user produced meanwhile, with a governor-limit summary. Creates a user trace flag for the run and deletes it when the command ends, also after Ctrl+C, SIGTERM, SIGHUP or SIGQUIT; when it cannot delete the flag, it says how to. An active flag of the user is used and left alone. The exit code is the command's",
           "aliases": [],
           "hidden": false,
           "arguments": [
