@@ -12,8 +12,10 @@ const SCANNED_ROOTS = [
   path.join(EXT_ROOT, 'ui'),
   path.join(EXT_ROOT, 'entrypoints', 'app'),
   path.join(EXT_ROOT, 'entrypoints', 'options'),
+  path.join(EXT_ROOT, 'entrypoints', 'popup'),
+  path.join(EXT_ROOT, 'entrypoints', 'sidepanel'),
 ];
-const SCANNED_FILES = [path.join(EXT_ROOT, 'entrypoints', 'content.ts')];
+const SCANNED_FILES = [path.join(EXT_ROOT, 'entrypoints', 'content.ts'), path.join(EXT_ROOT, 'lib', 'popup.ts')];
 
 function collectTsFiles(dir: string): string[] {
   const out: string[] = [];
@@ -66,6 +68,12 @@ describe('sid never leaves the worker (P0-4 guard)', () => {
 
   it('scans a non-trivial set of page-adjacent files', () => {
     expect(files.length).toBeGreaterThan(20);
+  });
+
+  it('U147: the popup and the side panel are among the scanned files', () => {
+    expect(files.map(relative)).toEqual(
+      expect.arrayContaining(['entrypoints/popup/main.ts', 'entrypoints/sidepanel/main.ts', 'lib/popup.ts']),
+    );
   });
 
   it('no feature/UI/entrypoint code reads the sid cookie', () => {

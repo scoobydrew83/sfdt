@@ -748,6 +748,29 @@ describe('a sign-out while a flow runs', () => {
     expect(w.session.data).toEqual({});
   });
 
+  it('U136: a cancelled sign-in whose window closes later leaves the sign-in that came after it to be joined', async () => {
+    const w = world();
+    const oauth = createOauth(w.deps);
+    await oauth.saveApp(HOST, CLIENT_ID);
+    const firstWindow = held(w);
+    const first = oauth.signIn(HOST);
+    await firstWindow.reached;
+    await oauth.signOut(HOST);
+    const secondWindow = held(w);
+    const second = oauth.signIn(HOST);
+    await secondWindow.reached;
+    firstWindow.release();
+    expect(await first).toEqual(cancelled);
+    await tick();
+    const third = oauth.signIn(HOST);
+    await tick();
+    expect(w.launch).toHaveBeenCalledTimes(2);
+    secondWindow.release();
+    expect(await second).toMatchObject({ ok: true });
+    expect(await third).toEqual(await second);
+    expect(tokenRequests(w)).toHaveLength(1);
+  });
+
   it('U147: every request that waits for a cancelled renewal gets nothing', async () => {
     const { w, oauth } = await signedIn();
     const old = (await oauth.tokenFor(HOST))!;
