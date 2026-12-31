@@ -809,6 +809,23 @@ describe('a sign-out while a flow runs', () => {
     expect(w.session.data).toEqual({});
   });
 
+  it('U147: a renewal that a sign-out overtakes while it reads the app list starts no silent flow', async () => {
+    const { w, oauth } = await signedIn();
+    const old = (await oauth.tokenFor(HOST))!;
+    const read = w.local.get;
+    let signOut: Promise<unknown> | null = null;
+    w.local.get = async (key: string) => {
+      const value = await read(key);
+      signOut ??= oauth.signOut(HOST);
+      return value;
+    };
+    expect(await oauth.renew(old)).toBeNull();
+    expect(await signOut).toEqual({ ok: true, host: HOST, wasSignedIn: true, revoked: true });
+    expect(w.launch).toHaveBeenCalledTimes(1);
+    expect(tokenRequests(w)).toHaveLength(1);
+    expect(w.session.data).toEqual({});
+  });
+
   it('U147: a request that comes while Sign out waits for Salesforce finds no sign-in to renew', async () => {
     const { w, oauth } = await signedIn();
     const old = (await oauth.tokenFor(HOST))!;
