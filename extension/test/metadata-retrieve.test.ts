@@ -640,6 +640,251 @@ describe('metadata-retrieve — deploy flow', () => {
   });
 });
 
+describe('metadata-retrieve — production guard on deploy', () => {
+  type OrgAnswer = { Name?: unknown; IsSandbox?: unknown } | Error | null;
+
+  function guardedApi(...answers: OrgAnswer[]) {
+    const soql: string[] = [];
+    let last: OrgAnswer = answers[0] ?? null;
+    const query = vi.fn(async (q: string) => {
+      soql.push(q);
+      if (answers.length > 0) last = answers.shift()!;
+      if (last instanceof Error) throw last;
+      return { records: last ? [last] : [] };
+    });
+    const apiSoap = vi.fn(async (_w: string, method: string) => {
+      if (method === 'describeMetadata') return { metadataObjects: [{ xmlName: 'ApexClass' }] };
+      return {};
+    });
+    const api = fakeApi({
+      query: query as unknown as SalesforceApiClient['query'],
+      apiSoap: apiSoap as unknown as SalesforceApiClient['apiSoap'],
+    });
+    const deploys = (): Array<Record<string, unknown>> =>
+      apiSoap.mock.calls
+        .filter((c) => c[1] === 'deploy')
+        .map((c) => (c as unknown as [string, string, { deployOptions: Record<string, unknown> }])[2].deployOptions);
+    return { api, soql, query, deploys };
+  }
+
+  const PRODUCTION = { Name: 'Acme Corp', IsSandbox: false };
+  const SANDBOX = { Name: 'Acme Corp', IsSandbox: true };
+
+  async function openDeploy(api: SalesforceApiClient): Promise<void> {
+    setSalesforceUrl();
+    await createMetadataRetrieveFeature({ api }).onActivate?.();
+    await settle();
+    btnExact('Deploy')!.click();
+  }
+  async function settle(): Promise<void> {
+    for (let i = 0; i < 10; i += 1) await flush();
+  }
+  function chooseZip(): void {
+    const fileInput = document.querySelector('input[type="file"][accept=".zip"]') as HTMLInputElement;
+    const file = new File([new Uint8Array([80, 75, 3, 4])], 'bundle.zip', { type: 'application/zip' });
+    Object.defineProperty(fileInput, 'files', { value: [file], configurable: true });
+  }
+  function checkOnly(): HTMLInputElement {
+    const label = Array.from(document.querySelectorAll('label')).find((l) =>
+      l.textContent?.includes('Check Only'),
+    )!;
+    return label.querySelector('input[type="checkbox"]') as HTMLInputElement;
+  }
+  function testLevel(): HTMLSelectElement {
+    return Array.from(document.querySelectorAll('select')).find((el) =>
+      Array.from(el.options).some((o) => o.value === 'RunLocalTests'),
+    ) as HTMLSelectElement;
+  }
+  function setCheckOnly(on: boolean): void {
+    checkOnly().checked = on;
+    checkOnly().dispatchEvent(new Event('change'));
+  }
+  function dialog(): HTMLElement | null {
+    return document.querySelector('.sfdt-confirm-card');
+  }
+  function typeIntoDialog(text: string): HTMLButtonElement {
+    const input = dialog()!.querySelector('input') as HTMLInputElement;
+    input.value = text;
+    input.dispatchEvent(new Event('input'));
+    return Array.from(dialog()!.querySelectorAll('button')).find((b) => b.textContent === 'Deploy')!;
+  }
+
+  it('U044: in a production org Check Only starts on and the test level starts at RunLocalTests', async () => {
+    const org = guardedApi(PRODUCTION);
+    await openDeploy(org.api);
+    expect(org.soql).toEqual(['SELECT Name, IsSandbox FROM Organization LIMIT 1']);
+    expect(checkOnly().checked).toBe(true);
+    expect(testLevel().value).toBe('RunLocalTests');
+    expect(document.body.textContent).toMatch(/not a sandbox/i);
+  });
+
+  it.each([
+    ['the query is refused', new Error('INSUFFICIENT_ACCESS')],
+    ['the org returns no row', null],
+    ['the row does not say', { Name: 'Acme Corp' }],
+    ['the value is not a boolean', { Name: 'Acme Corp', IsSandbox: 'true' }],
+  ])('U044: an org counts as production when %s', async (_why, answer) => {
+    const org = guardedApi(answer as OrgAnswer);
+    await openDeploy(org.api);
+    expect(checkOnly().checked).toBe(true);
+    expect(testLevel().value).toBe('RunLocalTests');
+
+    setCheckOnly(false);
+    chooseZip();
+    btnExact('Deploy ZIP')!.click();
+    await settle();
+    expect(dialog()).not.toBeNull();
+    expect(org.deploys()).toEqual([]);
+  });
+
+  it('U044: in a sandbox or scratch org nothing changes: no Check Only, NoTestRun, no question', async () => {
+    const org = guardedApi(SANDBOX);
+    await openDeploy(org.api);
+    expect(checkOnly().checked).toBe(false);
+    expect(testLevel().value).toBe('NoTestRun');
+    expect(document.body.textContent).not.toMatch(/not a sandbox|counts as production/i);
+
+    chooseZip();
+    btnExact('Deploy ZIP')!.click();
+    await settle();
+    expect(dialog()).toBeNull();
+    expect(org.deploys()).toEqual([expect.objectContaining({ checkOnly: false, testLevel: 'NoTestRun' })]);
+  });
+
+  it('U044: a validation of a production org asks for nothing', async () => {
+    const org = guardedApi(PRODUCTION);
+    await openDeploy(org.api);
+    chooseZip();
+    btnExact('Deploy ZIP')!.click();
+    await settle();
+    expect(dialog()).toBeNull();
+    expect(org.deploys()).toEqual([expect.objectContaining({ checkOnly: true, testLevel: 'RunLocalTests' })]);
+  });
+
+  it('U044: a real deploy to a production org needs the name of the org typed', async () => {
+    const org = guardedApi(PRODUCTION);
+    await openDeploy(org.api);
+    setCheckOnly(false);
+    chooseZip();
+    btnExact('Deploy ZIP')!.click();
+    await settle();
+
+    expect(dialog()?.textContent).toContain('Acme Corp');
+    expect(dialog()?.querySelector('input')?.getAttribute('aria-label')).toBe('Type Acme Corp to confirm');
+    expect(org.deploys()).toEqual([]);
+    expect(typeIntoDialog('acme corp').disabled).toBe(true);
+    const confirm = typeIntoDialog('Acme Corp');
+    expect(confirm.disabled).toBe(false);
+    confirm.click();
+    await settle();
+    expect(org.deploys()).toEqual([expect.objectContaining({ checkOnly: false })]);
+  });
+
+  it('U044: without a readable name the word to type is production', async () => {
+    const org = guardedApi(new Error('no access'));
+    await openDeploy(org.api);
+    setCheckOnly(false);
+    chooseZip();
+    btnExact('Deploy ZIP')!.click();
+    await settle();
+    expect(dialog()?.textContent).toMatch(/could not be read/i);
+    typeIntoDialog('production').click();
+    await settle();
+    expect(org.deploys()).toHaveLength(1);
+  });
+
+  it('U044: a cancelled confirmation sends nothing to the org and says so', async () => {
+    const org = guardedApi(PRODUCTION);
+    await openDeploy(org.api);
+    setCheckOnly(false);
+    chooseZip();
+    btnExact('Deploy ZIP')!.click();
+    await settle();
+    Array.from(dialog()!.querySelectorAll('button')).find((b) => b.textContent === 'Cancel')!.click();
+    await settle();
+    expect(org.deploys()).toEqual([]);
+    expect(document.body.textContent).toContain('Deploy cancelled');
+
+    btnExact('Deploy ZIP')!.click();
+    await settle();
+    expect(dialog()).not.toBeNull();
+  });
+
+  it('U044: reads the kind of the org again when Deploy is clicked', async () => {
+    const org = guardedApi(SANDBOX, PRODUCTION);
+    await openDeploy(org.api);
+    expect(checkOnly().checked).toBe(false);
+    chooseZip();
+    btnExact('Deploy ZIP')!.click();
+    await settle();
+    expect(org.query).toHaveBeenCalledTimes(2);
+    expect(dialog()).not.toBeNull();
+    expect(org.deploys()).toEqual([]);
+  });
+
+  it('U044: what the user picked stays when the kind of the org arrives later', async () => {
+    let answer: (rows: never) => void = () => {};
+    const org = guardedApi();
+    org.query.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
+    await openDeploy(org.api);
+    expect(checkOnly().checked).toBe(true);
+    setCheckOnly(false);
+    testLevel().value = 'RunAllTestsInOrg';
+    testLevel().dispatchEvent(new Event('change'));
+    answer({ records: [PRODUCTION] } as never);
+    await settle();
+    expect(checkOnly().checked).toBe(false);
+    expect(testLevel().value).toBe('RunAllTestsInOrg');
+  });
+
+  it('U044: a pick is kept when the window is opened again, and an untouched default follows the org', async () => {
+    const org = guardedApi(PRODUCTION, SANDBOX);
+    setSalesforceUrl();
+    const feature = createMetadataRetrieveFeature({ api: org.api });
+    await feature.onActivate?.();
+    await settle();
+    btnExact('Deploy')!.click();
+    testLevel().value = 'RunAllTestsInOrg';
+    testLevel().dispatchEvent(new Event('change'));
+    (document.querySelector('.sfdt-view-close, [aria-label="Close"]') as HTMLElement).click();
+
+    await feature.onActivate?.();
+    await settle();
+    btnExact('Deploy')!.click();
+    expect(testLevel().value).toBe('RunAllTestsInOrg');
+    expect(checkOnly().checked).toBe(false);
+  });
+
+  it('U044: the deploy uses the options of the click, not a change made while the org is being read', async () => {
+    let answer: (rows: never) => void = () => {};
+    const org = guardedApi(PRODUCTION);
+    await openDeploy(org.api);
+    chooseZip();
+    org.query.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
+    btnExact('Deploy ZIP')!.click();
+    await settle();
+    setCheckOnly(false);
+    answer({ records: [PRODUCTION] } as never);
+    await settle();
+    expect(dialog()).toBeNull();
+    expect(org.deploys()).toEqual([expect.objectContaining({ checkOnly: true })]);
+  });
+
+  it('U044: a second click while the first is being checked starts no second deploy', async () => {
+    const org = guardedApi(PRODUCTION);
+    await openDeploy(org.api);
+    setCheckOnly(false);
+    chooseZip();
+    btnExact('Deploy ZIP')!.click();
+    btnExact('Deploy ZIP')!.click();
+    await settle();
+    expect(document.querySelectorAll('.sfdt-confirm-card')).toHaveLength(1);
+    typeIntoDialog('Acme Corp').click();
+    await settle();
+    expect(org.deploys()).toHaveLength(1);
+  });
+});
+
 describe('metadata-retrieve — toolbar & overlay', () => {
   it('copies and downloads package.xml and switches tabs', async () => {
     setSalesforceUrl();

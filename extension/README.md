@@ -73,7 +73,8 @@ What those features cover, described in categories that outlive any individual f
   platform-event monitoring.
 - **Record and data tooling** — full record inspection (including from a right-click), inline
   field API names on record pages, guided CSV import, bulk custom-field creation, and metadata
-  retrieve / deploy.
+  retrieve / deploy. In an org that is not a sandbox the deploy starts as a validation (Check
+  Only) with `RunLocalTests`, and a deploy that changes the org asks you to type the org's name.
 - **Org diagnostics** — governor-limit pressure, per-type API-version audits, live org-health
   checks, and the org's release information.
 - **Bridge-backed tools** — deploy, deactivate, org compare, drift check, metadata scan and AI

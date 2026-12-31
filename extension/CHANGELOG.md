@@ -13,6 +13,11 @@ All notable changes to `@sfdt/extension` are documented here. Format follows [Ke
 
 ### Changed
 
+- **Metadata Retrieve & Deploy guards a production org** (U044). The deploy asks the org whether it is a sandbox
+  (`Organization.IsSandbox`), when the window opens and again when you click Deploy. In an org that is not a
+  sandbox, or that cannot be asked, **Check Only** starts on and the test level starts at `RunLocalTests`, and a
+  deploy that changes the org needs the name of the org typed. An option you picked yourself is never changed.
+  A sandbox or scratch org behaves as before: no Check Only, `NoTestRun`, no question.
 - **"Deploy or Rollback…" in Flow Builder is now "Deploy or Deactivate…"** (U045). The second action always
   deactivated the active version of the flow and never went back to an earlier one, so the button, the dialog and
   the messages now say Deactivate. What it does is unchanged.
